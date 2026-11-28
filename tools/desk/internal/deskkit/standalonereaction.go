@@ -40,6 +40,7 @@ var standaloneReactionAwards = func() map[string]string {
 // PublishComment. A reaction this identity already gave counts as success.
 func (c *StandaloneChanges) AddReaction(in StandaloneReaction) error {
 	award, admitted := standaloneReactionAwards[in.Content]
+	audit := StandaloneAuditRecord{Operation: AuditOpReaction, Number: in.Number, Head: in.Head}
 	return c.publishToChange(standaloneChangeWrite{
 		number: in.Number, head: in.Head, maxVisibility: in.MaxVisibility,
 		validate: func() error {
@@ -48,6 +49,7 @@ func (c *StandaloneChanges) AddReaction(in StandaloneReaction) error {
 			}
 			return nil
 		},
+		refused: c.singleRefusal(audit),
 		write: func() error {
 			var err error
 			switch f := c.forge.(type) {
@@ -59,8 +61,13 @@ func (c *StandaloneChanges) AddReaction(in StandaloneReaction) error {
 				return errors.New("forge cannot add a change reaction")
 			}
 			if err != nil {
-				return standaloneOperationError("add reaction", err)
+				err = standaloneOperationError("add reaction", err)
+				audit.Result, audit.Reason = AuditFailed, auditReason(err)
+				c.record(audit)
+				return err
 			}
+			audit.Result = AuditPosted
+			c.record(audit)
 			return nil
 		},
 	})

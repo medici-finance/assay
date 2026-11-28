@@ -1,0 +1,89 @@
+{
+  "test": "go test ./forgechange/ ./internal/deskkit/ -count=1 -timeout 300s -run 'Inline|GitLabOldLine|StandaloneChange'",
+  "control": {
+    "name": "CONTROL \u2014 the shared head check no longer compares the current head",
+    "file": "internal/deskkit/standalonecomment.go",
+    "old": "\tif change.HeadSHA != head {",
+    "new": "\tif false && change.HeadSHA != head {"
+  },
+  "mutations": [
+    {
+      "name": "#7853: the GitLab loop drops the head check before each write (reddens TestInlineHeadMovesMidRun/gitlab)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\t\tif err := c.changeAtHead(in.Number, in.Head); err != nil {\n\t\t\treturn failPending(pending[n:], fail, err)\n\t\t}\n\t\tid, err := f.postInlineDiscussion(",
+      "new": "\t\tid, err := f.postInlineDiscussion("
+    },
+    {
+      "name": "#7853: the GitHub one-at-a-time loop drops the head check before each write (reddens TestInlineHeadMovesMidRun/github)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\t\tif err := c.changeAtHead(in.Number, in.Head); err != nil {\n\t\t\treturn failPending(pending[n:], fail, err)\n\t\t}\n\t\tid, err := f.postInlineReview(",
+      "new": "\t\tid, err := f.postInlineReview("
+    },
+    {
+      "name": "#7853: a refused whole review aborts instead of isolating the unplaceable line (reddens TestInlineUnplaceableLine/github)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\tif !inlineUnprocessable(err) {",
+      "new": "\tif true {"
+    },
+    {
+      "name": "#7853: a GitLab position refusal aborts the run (reddens TestInlineUnplaceableLine/gitlab)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\t\t\tsettle(p.index, AuditUnplaceable, 0, \"forge refused the position\")\n",
+      "new": "\t\t\treturn failPending(pending[n:], fail, err)\n"
+    },
+    {
+      "name": "#7853: the run ignores markers already on the change (reddens TestInlineRepeatRun and TestInlineRepeatAfterPartial)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\t\tcase present[inlineMarker(in.Head, keys[i])] != 0:",
+      "new": "\t\tcase false:"
+    },
+    {
+      "name": "#7853: the run ignores the caller's receipt (reddens TestInlineRepeatRun)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\t\tcase comment.AlreadyPosted:",
+      "new": "\t\tcase false:"
+    },
+    {
+      "name": "#7853: another account's marker counts as already present (reddens TestInlineOtherAccountMarker)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "if note.author != author || note.id < 1 {",
+      "new": "if note.id < 1 {"
+    },
+    {
+      "name": "#7853: GitLab old_path ignores the rename (reddens TestInlineGitLabRenamedFile)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\t\tif found && file.PreviousFilename != \"\" {",
+      "new": "\t\tif false {"
+    },
+    {
+      "name": "#7853: GitLab unchanged lines lose old_line (reddens TestInlineGitLabRenamedFile)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\t\t\t\tpos.OldLine = gitlab.Ptr(int64(old))",
+      "new": "\t\t\t\t_ = old"
+    },
+    {
+      "name": "#7853: only the first body is scanned (reddens TestInlineScansEveryBody)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "c.checkComment(in.Number, comment.Body, policy, configured)",
+      "new": "c.checkComment(in.Number, in.Comments[0].Body+comment.Path[:0], policy, configured)"
+    },
+    {
+      "name": "#7853: the audit sink is no longer required (reddens TestInlineRefusesBeforeAnyRead/gitlab/no_audit_sink)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\tif c.audit == nil {\n\t\treturn errors.New(\"inline comments need an audit sink\")",
+      "new": "\tif false {\n\t\treturn errors.New(\"inline comments need an audit sink\")"
+    },
+    {
+      "name": "#7853: a refusal leaves no audit record (reddens TestInlineMovedHead and TestInlineScansEveryBody)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\t\t\t\tc.record(StandaloneAuditRecord{Operation: AuditOpInlineComment, Number: in.Number, Head: in.Head,\n\t\t\t\t\tResult: AuditRefused,",
+      "new": "\t\t\t\t_ = (StandaloneAuditRecord{Operation: AuditOpInlineComment, Number: in.Number, Head: in.Head,\n\t\t\t\t\tResult: AuditRefused,"
+    },
+    {
+      "name": "#7853: a second in-package caller reaches the unguarded GitHub inline write (reddens TestInlineWriteSites)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "// postInlineReview posts one COMMENT review",
+      "new": "func inlineBypass(g *GitHubForge) error {\n\t_, err := g.postInlineReview(ForgeRepo{}, 1, \"\", 0, nil)\n\treturn err\n}\n\n// postInlineReview posts one COMMENT review"
+    }
+  ]
+}

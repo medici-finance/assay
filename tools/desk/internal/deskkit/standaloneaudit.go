@@ -1,0 +1,62 @@
+package deskkit
+
+import (
+	"time"
+)
+
+// StandaloneAuditRecord is the audit line a standalone publication write leaves through
+// the caller's audit sink: one record per PublishComment or AddReaction call, and one per
+// comment for PublishReviewComments. The library keeps no audit file of its own; the
+// caller stores the records it is handed.
+type StandaloneAuditRecord struct {
+	Time       string `json:"ts"` // RFC 3339, UTC
+	Operation  string `json:"operation"`
+	Repository string `json:"repository"`
+	Number     int    `json:"number"`
+	Head       string `json:"head"`
+	// Result is one of the Audit* values below.
+	Result string `json:"result"`
+	// Path, Line and Key identify an inline comment; they are empty for other writes.
+	Path string `json:"path,omitempty"`
+	Line int    `json:"line,omitempty"`
+	Key  string `json:"key,omitempty"`
+	// ForgeID is the forge's id for what was written (a comment, review, reaction or
+	// discussion note), or for the comment found already present. Zero when unknown.
+	ForgeID int64 `json:"forgeId,omitempty"`
+	// Reason is the library's own refusal or failure text. It never quotes a body.
+	Reason string `json:"reason,omitempty"`
+}
+
+// Audit results.
+const (
+	AuditPosted      = "posted"
+	AuditPresent     = "already-present"
+	AuditUnplaceable = "unplaceable"
+	AuditRefused     = "refused"
+	AuditFailed      = "failed"
+)
+
+// Audited operation names.
+const (
+	AuditOpComment       = "comment"
+	AuditOpReaction      = "reaction"
+	AuditOpInlineComment = "inline-comment"
+)
+
+// record hands one audit record to the caller's sink. A client built without a sink
+// records nothing; PublishReviewComments refuses to run without one.
+func (c *StandaloneChanges) record(rec StandaloneAuditRecord) {
+	if c.audit == nil {
+		return
+	}
+	rec.Time = time.Now().UTC().Format(time.RFC3339)
+	rec.Repository = c.repo.Slug()
+	c.audit(rec)
+}
+
+func auditReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
