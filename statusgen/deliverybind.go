@@ -10,6 +10,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // prospectiveDelivery is the exact main integration event under inspection.
@@ -19,7 +21,11 @@ type prospectiveDelivery struct {
 	parents                             []string
 	pr                                  int
 	file                                *BriefFile
+	objects                             *gitcore.Repo
 }
+
+// Bound the two metadata reads before their blobs are opened.
+const deliveryMetadataLimit = 16 << 20
 
 type deliveryBindingPlan struct {
 	Preview      bool     `json:"preview"`
@@ -84,7 +90,11 @@ func readProspectiveDelivery(root, brief, delivery string, pr int) (prospectiveD
 	if !ok || brief != stream+"/"+num || !consumerCommit.MatchString(delivery) || pr < 1 {
 		return input, fmt.Errorf("requires a canonical --brief, positive --pr and full --delivery commit SHA")
 	}
-	if prefix, err := provenanceRootPrefix(root); err != nil || prefix != "" {
+	read := gitCoreForCommits(root, delivery)
+	if read.err != nil || read.native != "" {
+		return input, fmt.Errorf("cannot open the delivery in the canonical Git reader")
+	}
+	if read.prefix != "" {
 		return input, fmt.Errorf("--root must name the repository root")
 	}
 	repo := coverageRepo{root: root}
@@ -100,12 +110,12 @@ func readProspectiveDelivery(root, brief, delivery string, pr int) (prospectiveD
 	if err != nil || !validSiblingRepo(ownerRepo) {
 		return input, fmt.Errorf("cannot identify the checkout's GitHub owner and repository")
 	}
-	parents, err := provenanceParents(root, delivery)
+	parents, err := read.repo.ParentHashes(delivery)
 	if err != nil || len(parents) < 1 || len(parents) > 2 || !consumerCommit.MatchString(parents[0]) {
 		return input, fmt.Errorf("expected one squash parent or two merge parents")
 	}
-	entries, ok := repo.TreeModes(delivery)
-	if !ok {
+	entries, err := read.repo.TreeEntries(delivery, true, false)
+	if err != nil {
 		return input, fmt.Errorf("cannot enumerate the delivery tree")
 	}
 	var rel string
@@ -114,7 +124,7 @@ func readProspectiveDelivery(root, brief, delivery string, pr int) (prospectiveD
 		if !briefPath || id != brief || path.Dir(entry.Path) != "docs/streams/"+stream {
 			continue
 		}
-		if rel != "" || (entry.Mode != "100644" && entry.Mode != "100755") {
+		if rel != "" {
 			return input, fmt.Errorf("the brief must resolve to one regular file in the committed delivery")
 		}
 		rel = entry.Path
@@ -122,17 +132,17 @@ func readProspectiveDelivery(root, brief, delivery string, pr int) (prospectiveD
 	if rel == "" {
 		return input, fmt.Errorf("the brief is absent from the committed delivery")
 	}
-	raw, err := coverageGit(root, "cat-file", "blob", delivery+":"+rel).Output()
-	if err != nil {
-		return input, fmt.Errorf("cannot read the delivered brief")
+	raw, oversized, err := read.repo.FileAtBounded(delivery, rel, deliveryMetadataLimit)
+	if err != nil || oversized {
+		return input, fmt.Errorf("cannot read the delivered brief as a regular blob within the size limit")
 	}
-	file, ok, err := parseBriefFileBytes(rel, raw)
+	file, ok, err := parseBriefFileBytes(rel, []byte(raw))
 	if err != nil || !ok || canonicalBriefKey(file.Brief) != brief || file.Version < 1 || strings.TrimSpace(file.Verify) == "" {
 		return input, fmt.Errorf("the delivered brief must have a matching ID, a version and a Verify table")
 	}
 	return prospectiveDelivery{
 		root: root, repo: ownerRepo, brief: brief, delivery: delivery,
-		parent: parents[0], parents: parents, pr: pr, file: file,
+		parent: parents[0], parents: parents, pr: pr, file: file, objects: read.repo,
 	}, nil
 }
 
@@ -183,11 +193,11 @@ func checkProspectiveDeliveryClaims(input prospectiveDelivery) error {
 		return nil
 	}
 	const rel = "docs/streams/graph-repos.yaml"
-	raw, err := coverageGit(input.root, "cat-file", "blob", input.delivery+":"+rel).Output()
-	if err != nil {
+	raw, oversized, err := input.objects.FileAtBounded(input.delivery, rel, deliveryMetadataLimit)
+	if err != nil || oversized {
 		return fmt.Errorf("cannot resolve committed delivery claims without the repository registry")
 	}
-	reg, err := parseGraphRepos(raw, rel)
+	reg, err := parseGraphRepos([]byte(raw), rel)
 	if err != nil {
 		return fmt.Errorf("cannot read the committed repository registry")
 	}
