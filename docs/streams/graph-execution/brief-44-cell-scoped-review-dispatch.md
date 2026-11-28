@@ -3,7 +3,7 @@ brief: assay:assay:graph-execution:44
 title: Run one cell's review dispatch in a container
 why: A cell should be able to notice a new PR head and dispatch an independent Assay review while its interactive review window is closed.
 schema: brief-v2
-version: 1
+version: 2
 id: 64e66f47-f61c-4057-a66e-99506d844614
 wave: 1
 depends: []
@@ -52,6 +52,7 @@ The adopter owns the workload, image pin, repository map and persistent volume. 
 2. Reconcile the complete observation with the existing selection planner. On selected review work, start one bounded Assay desk pass, hand it the observation and subject, and let the desk allocate independent reviewers. A waiting or ready-only queue consumes zero model calls.
 3. Persist launch intent before spawning. On restart, hold an unresolved attempt at the same repository, PR and head. Admit a selected fix head after fresh collection. Provide an explicit recovery for a reconciled ambiguous launch.
 4. Stage an adopter workload at zero replicas with an immutable image, a cell-local model pin, retained single-writer storage and isolated role credentials. Confirm the prior owner is drained before activation.
+5. Hand the single-repository trial below to the pilot cell operator. The operator uses the first live run to choose the next brief.
 
 ## Verify
 
@@ -68,4 +69,14 @@ Independent verification pending.
 
 ## Review
 
-At the live trial, record both full heads, independent reviewer identity and verdicts, the fix owner and the dispatch count across a restart. The operator accepts pilot custody and rollback after checking the image, cell role, retained state and independent review readbacks.
+**First live run.** Can the worker pick up an independent review finding, push a fix, and receive an independent review of the corrected head without someone prompting either desk? After authorized activation, follow one real PR in the enrolled repository. Arrange one controlled service restart after dispatch and before verdict readback, using the same retained volume.
+
+The pilot cell operator records the PR, both full head SHAs, the finding and each head’s independent verdict, who pushed the fix, and the dispatch attempts for each review lane across the restart. Record any manual prompt or retry, who initiated it, and what the desk was waiting for. Distinguish the planned restart and normal approval acts from an intervention needed to advance the handoff.
+
+| What the operator observes | What to brief next |
+|---|---|
+| The worker acts on the finding, the desk reviews the fix without prompting, and the restart causes no duplicate dispatch for the same head and lane. | Scope a second authorized repository in the same cell to test scheduling across repositories. Enrollment requires separate operator approval. |
+| A handoff stalls, a person has to advance it, or the restart duplicates a dispatch. | Keep the one-repository scope. Brief the first observed failure with its evidence and a replay that would demonstrate recovery. |
+| The PR has no actionable finding, or the run misses the restart or a required readback. | Record the missing observation and repeat that part of the trial before choosing dependent work. |
+
+The operator links the observations and chosen next step in the cell’s trial record. Pilot custody and rollback remain subject to the image, cell-role, retained-state and independent-verdict checks above.
