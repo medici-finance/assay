@@ -162,6 +162,12 @@
       "file": "acceptancetransition.go",
       "old": "path = wd + string(filepath.Separator) + path",
       "new": "path = filepath.Join(wd, path)"
+    },
+    {
+      "name": "containment gate on the cleaned path",
+      "file": "acceptancetransition.go",
+      "old": "canonicalPath, e := filepath.EvalSymlinks(path)",
+      "new": "canonicalPath, e := filepath.EvalSymlinks(filepath.Clean(path))"
     }
   ]
 }

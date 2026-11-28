@@ -1106,7 +1106,7 @@ func briefBesideRoot(t *testing.T, f transitionFixture) string {
 	if err := os.WriteFile(outside, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Remove(outside) })
+	t.Cleanup(func() { _ = os.Remove(outside) })
 	return outside
 }
 
