@@ -406,6 +406,13 @@ dry-run sink. Existing criteria and historical Evidence remain intact.
 
 ## Authority and decisions before implementation
 
+On November 28 the driver approved all three fixed-delivery decisions. The
+separate writer ruling assigns creation of the protected annotated tags to the
+main-branch CI identity. The implementation still needs to demonstrate the
+acceptance cases below. [Decision questions](https://github.com/medici-finance/assay/issues/4380#issuecomment-7181235866) ·
+[Approval](https://github.com/medici-finance/assay/issues/4380#issuecomment-7245341276) ·
+[Writer ruling](https://github.com/medici-finance/assay/issues/4381#issuecomment-6528600579)
+
 The requested direction is captured here. Precise policy is not smuggled into existing
 answers. The following are **proposal-local labels**, not live forge reply tokens:
 
@@ -460,9 +467,9 @@ invalid or unauthorized records. They cannot detect a plausible but wrong review
 The verified binding design's residual must therefore remain explicit, especially for
 backfills; it cannot be described as independently caught by the same resolver twice.
 
-Pickup disposition: **adapt existing unfinished work; hold runtime implementation**.
+Pickup disposition: **adapt the existing unfinished work under the recorded rulings**.
 Pin this proposal, the controlling lifecycle/closure contracts and the then-current
 source/tool revisions at pickup. Recheck the dated work map, including the open PRs,
 /36–38, desk-tools/45–52, handoff/01–06, attribution/custody decisions and actual
-deployed callers before changing them. Existing execution briefs are amended for review
-in this PR; none is implemented or dispatched by this planning change. Preserve the prior verified design and original Evidence.
+deployed callers before changing them. Use the existing execution briefs for implementation
+and qualification. Preserve the prior verified design and original Evidence.
