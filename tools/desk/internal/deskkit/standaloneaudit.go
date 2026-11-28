@@ -21,7 +21,9 @@ type StandaloneAuditRecord struct {
 	Line int    `json:"line,omitempty"`
 	Key  string `json:"key,omitempty"`
 	// ForgeID is the forge's id for what was written (a comment, review, reaction or
-	// discussion note), or for the comment found already present. Zero when unknown.
+	// discussion note), or for the comment found already present. On a failed record it
+	// is set only when the forge answered a write the library could not confirm, so the
+	// record names what may have landed. Zero when unknown.
 	ForgeID int64 `json:"forgeId,omitempty"`
 	// Reason is the library's own refusal or failure text. It never quotes a body.
 	Reason string `json:"reason,omitempty"`

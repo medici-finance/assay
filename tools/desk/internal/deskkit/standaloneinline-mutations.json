@@ -10,26 +10,32 @@
     {
       "name": "#7853: the GitLab loop drops the head check before each write (reddens TestInlineHeadMovesMidRun/gitlab)",
       "file": "internal/deskkit/standaloneinline.go",
-      "old": "\t\tif err := c.changeAtHead(in.Number, in.Head); err != nil {\n\t\t\treturn failPending(pending[n:], fail, err)\n\t\t}\n\t\tid, err := f.postInlineDiscussion(",
+      "old": "\t\tif err := c.changeAtHead(in.Number, in.Head); err != nil {\n\t\t\treturn failPending(pending[n:], fail, err, 0, 0)\n\t\t}\n\t\tid, err := f.postInlineDiscussion(",
       "new": "\t\tid, err := f.postInlineDiscussion("
     },
     {
       "name": "#7853: the GitHub one-at-a-time loop drops the head check before each write (reddens TestInlineHeadMovesMidRun/github)",
       "file": "internal/deskkit/standaloneinline.go",
-      "old": "\t\tif err := c.changeAtHead(in.Number, in.Head); err != nil {\n\t\t\treturn failPending(pending[n:], fail, err)\n\t\t}\n\t\tid, err := f.postInlineReview(",
+      "old": "\t\tif err := c.changeAtHead(in.Number, in.Head); err != nil {\n\t\t\treturn failPending(pending[n:], fail, err, 0, 0)\n\t\t}\n\t\tid, err := f.postInlineReview(",
       "new": "\t\tid, err := f.postInlineReview("
+    },
+    {
+      "name": "F1 on #7883: the GitHub batch review drops its head check (reddens TestInlineHeadMovesBeforeBatch)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\tif err := c.changeAtHead(in.Number, in.Head); err != nil {\n\t\treturn failPending(pending, fail, err, 0, 0)\n\t}\n",
+      "new": ""
     },
     {
       "name": "#7853: a refused whole review aborts instead of isolating the unplaceable line (reddens TestInlineUnplaceableLine/github)",
       "file": "internal/deskkit/standaloneinline.go",
-      "old": "\tif !inlineUnprocessable(err) {",
+      "old": "\tif !githubUnprocessable(err) {",
       "new": "\tif true {"
     },
     {
       "name": "#7853: a GitLab position refusal aborts the run (reddens TestInlineUnplaceableLine/gitlab)",
       "file": "internal/deskkit/standaloneinline.go",
       "old": "\t\t\tsettle(p.index, AuditUnplaceable, 0, \"forge refused the position\")\n",
-      "new": "\t\t\treturn failPending(pending[n:], fail, err)\n"
+      "new": "\t\t\treturn failPending(pending[n:], fail, err, 0, 0)\n"
     },
     {
       "name": "#7853: the run ignores markers already on the change (reddens TestInlineRepeatRun and TestInlineRepeatAfterPartial)",
@@ -84,6 +90,30 @@
       "file": "internal/deskkit/standaloneinline.go",
       "old": "// postInlineReview posts one COMMENT review",
       "new": "func inlineBypass(g *GitHubForge) error {\n\t_, err := g.postInlineReview(ForgeRepo{}, 1, \"\", 0, nil)\n\treturn err\n}\n\n// postInlineReview posts one COMMENT review"
+    },
+    {
+      "name": "F2 on #7883: a GitHub 400 counts as an unplaceable line again (reddens TestInlineGitHubBadRequest)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\treturn forgeAPIStatus(err) == http.StatusUnprocessableEntity\n",
+      "new": "\treturn forgeAPIStatus(err) == http.StatusUnprocessableEntity || forgeAPIStatus(err) == http.StatusBadRequest\n"
+    },
+    {
+      "name": "F3 on #7883: a failed record drops the id of a write that landed (reddens TestInlineUnconfirmedWrite)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "Key: keys[i], ForgeID: forgeID, Reason: auditReason(err)})",
+      "new": "Key: keys[i], ForgeID: forgeID * 0, Reason: auditReason(err)})"
+    },
+    {
+      "name": "F3 on #7883: an unconfirmed GitHub review drops the id the forge gave (reddens TestInlineUnconfirmedWrite/github)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\t\treturn max(out.ID, 0), Unverifiable(\"forge did not confirm the review",
+      "new": "\t\treturn 0, Unverifiable(\"forge did not confirm the review"
+    },
+    {
+      "name": "F3 on #7883: an unconfirmed GitLab note drops the id the forge gave (reddens TestInlineUnconfirmedWrite/gitlab)",
+      "file": "internal/deskkit/standaloneinline.go",
+      "old": "\t\treturn max(note.ID, 0), Unverifiable(",
+      "new": "\t\treturn 0, Unverifiable("
     }
   ]
 }

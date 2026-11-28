@@ -57,8 +57,14 @@ type StandaloneInlineOutcome struct {
 	Path string `json:"path"`
 	Line int    `json:"line"`
 	// Result is AuditPosted, AuditPresent or AuditUnplaceable.
-	Result  string `json:"result"`
-	ForgeID int64  `json:"forgeId,omitempty"`
+	Result string `json:"result"`
+	// ForgeID names what holds the comment on the forge, and its kind depends on the
+	// result and the forge. For AuditPresent it is the id of the existing inline comment
+	// that carries the marker, and zero when only the caller's receipt matched. For
+	// AuditPosted on GitHub it is the id of the review the comment went up in, which every
+	// comment of one batch review shares; on GitLab it is the id of the comment's own
+	// diff note. It is zero for AuditUnplaceable.
+	ForgeID int64 `json:"forgeId,omitempty"`
 }
 
 // InlineCommentKey is the receipt key for one comment at a head: a digest of the head,
@@ -110,10 +116,13 @@ func (c *StandaloneChanges) PublishReviewComments(in StandaloneInlineReview) ([]
 		c.record(StandaloneAuditRecord{Operation: AuditOpInlineComment, Number: in.Number, Head: in.Head,
 			Result: result, Path: comment.Path, Line: comment.Line, Key: keys[i], ForgeID: forgeID, Reason: reason})
 	}
-	fail := func(i int, err error) {
+	// fail records a comment that was not confirmed. forgeID is non-zero when the forge
+	// answered a write with an id the library could not confirm, so the record names what
+	// may have landed.
+	fail := func(i int, forgeID int64, err error) {
 		comment := in.Comments[i]
 		c.record(StandaloneAuditRecord{Operation: AuditOpInlineComment, Number: in.Number, Head: in.Head,
-			Result: AuditFailed, Path: comment.Path, Line: comment.Line, Key: keys[i], Reason: auditReason(err)})
+			Result: AuditFailed, Path: comment.Path, Line: comment.Line, Key: keys[i], ForgeID: forgeID, Reason: auditReason(err)})
 	}
 	err := c.publishToChange(standaloneChangeWrite{
 		number: in.Number, head: in.Head, maxVisibility: in.MaxVisibility,
@@ -198,10 +207,10 @@ func inlinePathValid(path string) bool {
 }
 
 func (c *StandaloneChanges) writeInline(in StandaloneInlineReview, keys, bodies []string,
-	settle func(int, string, int64, string), fail func(int, error)) error {
+	settle func(int, string, int64, string), fail func(int, int64, error)) error {
 	failAll := func(from int, err error) error {
 		for i := from; i < len(in.Comments); i++ {
-			fail(i, err)
+			fail(i, 0, err)
 		}
 		return err
 	}
@@ -254,9 +263,16 @@ func (c *StandaloneChanges) writeInline(in StandaloneInlineReview, keys, bodies 
 	}
 }
 
-func failPending(pending []inlinePending, fail func(int, error), err error) error {
-	for _, p := range pending {
-		fail(p.index, err)
+// failPending records each pending comment failed. landed is the forge id of a write the
+// forge answered but the library could not confirm; it goes on the records of the first
+// covered comments, the ones that write carried.
+func failPending(pending []inlinePending, fail func(int, int64, error), err error, landed int64, covered int) error {
+	for n, p := range pending {
+		var id int64
+		if n < covered {
+			id = landed
+		}
+		fail(p.index, id, err)
 	}
 	return err
 }
@@ -267,9 +283,9 @@ func failPending(pending []inlinePending, fail func(int, error), err error) erro
 // GitHub accepts a commit_id the pull request has moved past, so the head check before
 // each write is the only head binding.
 func (c *StandaloneChanges) writeGitHubInline(f *GitHubForge, in StandaloneInlineReview, author int64,
-	pending []inlinePending, settle func(int, string, int64, string), fail func(int, error)) error {
+	pending []inlinePending, settle func(int, string, int64, string), fail func(int, int64, error)) error {
 	if err := c.changeAtHead(in.Number, in.Head); err != nil {
-		return failPending(pending, fail, err)
+		return failPending(pending, fail, err, 0, 0)
 	}
 	id, err := f.postInlineReview(c.repo, in.Number, in.Head, author, pending)
 	if err == nil {
@@ -278,50 +294,63 @@ func (c *StandaloneChanges) writeGitHubInline(f *GitHubForge, in StandaloneInlin
 		}
 		return nil
 	}
-	if !inlineUnprocessable(err) {
-		return failPending(pending, fail, standaloneOperationError("post inline review", err))
+	if !githubUnprocessable(err) {
+		return failPending(pending, fail, standaloneOperationError("post inline review", err), id, len(pending))
 	}
 	for n, p := range pending {
 		if err := c.changeAtHead(in.Number, in.Head); err != nil {
-			return failPending(pending[n:], fail, err)
+			return failPending(pending[n:], fail, err, 0, 0)
 		}
 		id, err := f.postInlineReview(c.repo, in.Number, in.Head, author, pending[n:n+1])
 		switch {
 		case err == nil:
 			settle(p.index, AuditPosted, id, "")
-		case inlineUnprocessable(err):
+		case githubUnprocessable(err):
 			settle(p.index, AuditUnplaceable, 0, "forge refused the position (HTTP 422)")
 		default:
-			return failPending(pending[n:], fail, standaloneOperationError("post inline review", err))
+			return failPending(pending[n:], fail, standaloneOperationError("post inline review", err), id, 1)
 		}
 	}
 	return nil
 }
 
 func (c *StandaloneChanges) writeGitLabInline(f *GitLabForge, in StandaloneInlineReview, author int64,
-	pending []inlinePending, settle func(int, string, int64, string), fail func(int, error)) error {
+	pending []inlinePending, settle func(int, string, int64, string), fail func(int, int64, error)) error {
 	for n, p := range pending {
 		if err := c.changeAtHead(in.Number, in.Head); err != nil {
-			return failPending(pending[n:], fail, err)
+			return failPending(pending[n:], fail, err, 0, 0)
 		}
 		id, err := f.postInlineDiscussion(c.repo, in.Number, author, p)
 		switch {
 		case err == nil:
 			settle(p.index, AuditPosted, id, "")
-		case inlineUnprocessable(err):
+		case gitlabUnprocessable(err):
 			settle(p.index, AuditUnplaceable, 0, "forge refused the position")
 		default:
-			return failPending(pending[n:], fail, standaloneOperationError("post inline comment", err))
+			return failPending(pending[n:], fail, standaloneOperationError("post inline comment", err), id, 1)
 		}
 	}
 	return nil
 }
 
-// inlineUnprocessable reports a forge refusal of the comment's placement: HTTP 422 on
-// GitHub, and 400 or 422 on GitLab.
-func inlineUnprocessable(err error) bool {
+// githubUnprocessable reports GitHub refusing a review it could not process, HTTP 422.
+// Any other status, a 400 included, is a request failure and stops the run.
+func githubUnprocessable(err error) bool {
+	return forgeAPIStatus(err) == http.StatusUnprocessableEntity
+}
+
+// gitlabUnprocessable reports GitLab refusing a diff position, HTTP 400 or 422.
+func gitlabUnprocessable(err error) bool {
+	status := forgeAPIStatus(err)
+	return status == http.StatusUnprocessableEntity || status == http.StatusBadRequest
+}
+
+func forgeAPIStatus(err error) int {
 	var api *ForgeAPIError
-	return errors.As(err, &api) && (api.Status == http.StatusUnprocessableEntity || api.Status == http.StatusBadRequest)
+	if errors.As(err, &api) {
+		return api.Status
+	}
+	return 0
 }
 
 // existingInlineMarkers maps each inline-comment marker found in a comment by author to
@@ -402,6 +431,8 @@ func (g *GitHubForge) listInlineComments(repo ForgeRepo, number int) ([]inlineNo
 
 // postInlineReview posts one COMMENT review carrying the comments, on the head-side line,
 // and returns the review id. The review body is a hidden marker, which renders empty.
+// When the answer does not confirm the account and head, the error comes back with the
+// id the forge gave, if any, because the review may have landed.
 func (g *GitHubForge) postInlineReview(repo ForgeRepo, number int, head string, author int64, pending []inlinePending) (int64, error) {
 	if g.onlyRepo != "" && !strings.EqualFold(g.onlyRepo, repo.Slug()) {
 		return 0, Refused("inline review is outside the admitted repository")
@@ -425,7 +456,7 @@ func (g *GitHubForge) postInlineReview(repo ForgeRepo, number int, head string, 
 		return 0, err
 	}
 	if out.ID < 1 || out.User == nil || out.User.ID != author || (out.CommitID != "" && out.CommitID != head) {
-		return 0, Unverifiable("forge did not confirm the review for this account and head", nil)
+		return max(out.ID, 0), Unverifiable("forge did not confirm the review for this account and head", nil)
 	}
 	return out.ID, nil
 }
@@ -595,7 +626,8 @@ func (g *GitLabForge) mergeRequestDiffRefs(repo ForgeRepo, number int) (gitlab.M
 
 // postInlineDiscussion opens one diff thread and returns its note id. The answer must
 // show a diff note by the publishing account at the requested position, so a thread
-// the forge created without a position is never reported as placed.
+// the forge created without a position is never reported as placed. When the answer does
+// not confirm it, the error comes back with the note id the forge gave, if any.
 func (g *GitLabForge) postInlineDiscussion(repo ForgeRepo, number int, author int64, p inlinePending) (int64, error) {
 	if g.onlyRepo != "" && !strings.EqualFold(g.onlyRepo, repo.Slug()) {
 		return 0, Refused("inline comment is outside the admitted repository")
@@ -616,7 +648,7 @@ func (g *GitLabForge) postInlineDiscussion(repo ForgeRepo, number int, author in
 	note := discussion.Notes[0]
 	if note.ID < 1 || note.Author.ID != author || note.Position == nil || note.Position.HeadSHA != *p.position.HeadSHA ||
 		note.Position.NewPath != p.comment.Path || note.Position.NewLine != int64(p.comment.Line) {
-		return 0, Unverifiable("forge did not confirm the inline comment's account and position", nil)
+		return max(note.ID, 0), Unverifiable("forge did not confirm the inline comment's account and position", nil)
 	}
 	return note.ID, nil
 }

@@ -17,13 +17,18 @@ type inlineFile struct {
 }
 
 // inlineFixture is a stateful forge: posted comments are listed back on the next read,
-// and the head moves once moveAfter writes have been attempted.
+// and the head moves once moveAfter writes have been attempted, or once the change has
+// been read moveAfterReads times.
 type inlineFixture struct {
 	t               *testing.T
 	forge           string
 	head, movedHead string
-	moveAfter       int          // 0 = never
+	moveAfter       int // 0 = never
+	moveAfterReads  int // 0 = never
+	changeReads     int
 	refuseLines     map[int]bool // lines the forge refuses to place
+	refuseStatus    int          // GitHub's status for a refused review; 0 = 422
+	misplaceEcho    bool         // GitLab answers a note on the line after the requested one
 	files           []inlineFile
 	visibility      string
 	userID          int64 // GitLab GET /user
@@ -35,6 +40,9 @@ type inlineFixture struct {
 
 func (fx *inlineFixture) current() string {
 	if fx.moveAfter > 0 && len(fx.writes) >= fx.moveAfter {
+		return fx.movedHead
+	}
+	if fx.moveAfterReads > 0 && fx.changeReads > fx.moveAfterReads {
 		return fx.movedHead
 	}
 	return fx.head
@@ -52,6 +60,7 @@ func (fx *inlineFixture) client(audit func(AuditRecord)) *Client {
 		case key == "GET "+prefix:
 			return jsonResponse(req, 200, fmt.Sprintf(`{"visibility":%q}`, fx.visibility)), nil
 		case fx.forge == "github" && key == "GET "+prefix+"/pulls/7":
+			fx.changeReads++
 			return jsonResponse(req, 200, fmt.Sprintf(`{"number":7,"state":"open","head":{"sha":%q},"html_url":%q}`,
 				fx.current(), project+"/pull/7")), nil
 		case fx.forge == "github" && key == "GET "+prefix+"/pulls/7/comments":
@@ -60,7 +69,11 @@ func (fx *inlineFixture) client(audit func(AuditRecord)) *Client {
 			payload := fx.decode(req)
 			for _, raw := range payload["comments"].([]any) {
 				if fx.refuseLines[int(raw.(map[string]any)["line"].(float64))] {
-					return jsonResponse(req, 422, `{"message":"Validation Failed"}`), nil
+					status := fx.refuseStatus
+					if status == 0 {
+						status = 422
+					}
+					return jsonResponse(req, status, `{"message":"Validation Failed"}`), nil
 				}
 			}
 			fx.nextID++
@@ -72,6 +85,7 @@ func (fx *inlineFixture) client(audit func(AuditRecord)) *Client {
 		case fx.forge == "gitlab" && key == "GET /prefix/api/v4/user":
 			return jsonResponse(req, 200, fmt.Sprintf(`{"id":%d,"username":"fixture"}`, fx.userID)), nil
 		case fx.forge == "gitlab" && key == "GET "+prefix+"/merge_requests/7":
+			fx.changeReads++
 			return jsonResponse(req, 200, fmt.Sprintf(`{"iid":7,"state":"opened","sha":%q,"changes_count":"%d","web_url":%q,`+
 				`"diff_refs":{"base_sha":%q,"start_sha":%q,"head_sha":%q}}`, fx.current(), len(fx.files),
 				project+"/-/merge_requests/7", strings.Repeat("e", 40), strings.Repeat("f", 40), fx.current())), nil
@@ -95,9 +109,13 @@ func (fx *inlineFixture) client(audit func(AuditRecord)) *Client {
 			fx.nextID++
 			id := 500 + fx.nextID
 			fx.listBack(payload["body"].(string), fx.userID)
+			echoLine := line
+			if fx.misplaceEcho {
+				echoLine++
+			}
 			note, _ := json.Marshal(map[string]any{"id": id, "type": "DiffNote", "body": payload["body"],
 				"author": map[string]any{"id": fx.userID}, "position": map[string]any{"head_sha": pos["head_sha"],
-					"new_path": pos["new_path"], "new_line": line, "old_path": pos["old_path"]}})
+					"new_path": pos["new_path"], "new_line": echoLine, "old_path": pos["old_path"]}})
 			return jsonResponse(req, 201, fmt.Sprintf(`{"id":"d%d","notes":[%s]}`, id, note)), nil
 		}
 		fx.t.Fatalf("unexpected request %s", key)
@@ -214,6 +232,75 @@ func TestInlineHeadMovesMidRun(t *testing.T) {
 			}
 			sameResults(t, "outcomes", outcomeResults(outcomes))
 			sameResults(t, "audit", audit.results(), ResultFailed, ResultFailed, ResultFailed)
+		})
+	}
+}
+
+// regression: F1 on #7883
+func TestInlineHeadMovesBeforeBatch(t *testing.T) {
+	fx := newInlineFixture(t, "github")
+	fx.moveAfterReads = 1 // the guard reads the reviewed head; the head moves before the review
+	var audit auditLog
+	c := fx.client(audit.sink)
+	outcomes, err := c.PublishReviewComments(inlineReview(fx,
+		InlineComment{Path: "app.go", Line: 2, Body: "First."},
+		InlineComment{Path: "app.go", Line: 3, Body: "Second."}))
+	if err == nil || !strings.Contains(err.Error(), "differs from current head") {
+		t.Fatalf("error = %v, want the head check before the review", err)
+	}
+	if len(fx.writes) != 0 {
+		t.Fatalf("writes = %d, want none after the head moved", len(fx.writes))
+	}
+	sameResults(t, "outcomes", outcomeResults(outcomes))
+	sameResults(t, "audit", audit.results(), ResultFailed, ResultFailed)
+}
+
+// regression: F2 on #7883
+func TestInlineGitHubBadRequest(t *testing.T) {
+	fx := newInlineFixture(t, "github")
+	fx.refuseLines[3], fx.refuseStatus = true, 400
+	var audit auditLog
+	c := fx.client(audit.sink)
+	outcomes, err := c.PublishReviewComments(inlineReview(fx,
+		InlineComment{Path: "app.go", Line: 2, Body: "First."},
+		InlineComment{Path: "app.go", Line: 3, Body: "Second."},
+		InlineComment{Path: "app.go", Line: 4, Body: "Third."}))
+	if err == nil {
+		t.Fatal("a GitHub 400 must stop the run, not settle comments unplaceable")
+	}
+	if len(fx.writes) != 1 {
+		t.Fatalf("writes = %d, want only the refused review", len(fx.writes))
+	}
+	sameResults(t, "outcomes", outcomeResults(outcomes))
+	sameResults(t, "audit", audit.results(), ResultFailed, ResultFailed, ResultFailed)
+}
+
+// regression: F3 on #7883
+func TestInlineUnconfirmedWrite(t *testing.T) {
+	for _, forge := range []string{"github", "gitlab"} {
+		t.Run(forge, func(t *testing.T) {
+			fx := newInlineFixture(t, forge)
+			var audit auditLog
+			c := fx.client(audit.sink)
+			review := inlineReview(fx, InlineComment{Path: "app.go", Line: 2, Body: "First."},
+				InlineComment{Path: "app.go", Line: 3, Body: "Second."})
+			// GitHub: the review lands as the fixture's account, not the one the caller named.
+			// GitLab: the note lands on another line than the one requested.
+			landed := 2 // one batch review carries both comments
+			if forge == "github" {
+				review.AuthorID = inlineAuthor + 1
+			} else {
+				fx.misplaceEcho, landed = true, 1 // the run stops after the first discussion
+			}
+			if _, err := c.PublishReviewComments(review); err == nil || !strings.Contains(err.Error(), "could not be verified") {
+				t.Fatalf("error = %v, want an unconfirmed write", err)
+			}
+			sameResults(t, "audit", audit.results(), ResultFailed, ResultFailed)
+			for i, rec := range audit {
+				if (rec.ForgeID >= 1) != (i < landed) {
+					t.Fatalf("failed record %d %+v: want a forge id only on the comments the landed write carried", i+1, rec)
+				}
+			}
 		})
 	}
 }
