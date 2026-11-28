@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -74,6 +73,9 @@ func runDeliveryBind(args []string, out, stderr io.Writer) int {
 	if token == "" {
 		return fail(fmt.Errorf("a GitHub read credential in GH_TOKEN is required"))
 	}
+	if _, err := fmt.Fprintf(stderr, "delivery-bind: checking %s PR #%d\n", preview.repo, preview.pr); err != nil {
+		return fail(err)
+	}
 	plan, err := planDeliveryBinding(preview, ghModelFlipSource{githubToken: token}, modelReviewer())
 	if err != nil {
 		return fail(err)
@@ -112,7 +114,7 @@ func readProspectiveDelivery(root, brief, delivery string, pr int) (prospectiveD
 	}
 	parents, err := read.repo.ParentHashes(delivery)
 	if err != nil || len(parents) < 1 || len(parents) > 2 || !consumerCommit.MatchString(parents[0]) {
-		return input, fmt.Errorf("expected one squash parent or two merge parents")
+		return input, fmt.Errorf("expected one integration parent or two merge parents")
 	}
 	entries, err := read.repo.TreeEntries(delivery, true, false)
 	if err != nil {
@@ -166,6 +168,11 @@ func planDeliveryBinding(input prospectiveDelivery, source modelFlipSource, revi
 		(len(input.parents) == 2 && input.parents[1] != g.cand.SHA) {
 		return plan, fmt.Errorf("the landed main commit and reviewed head do not match the integration event")
 	}
+	// The final commit of a multi-commit rebase also has one parent. Its PR
+	// merge SHA alone cannot establish the main tip before integration.
+	if len(input.parents) == 1 && g.shape.CommitCount != 1 {
+		return plan, fmt.Errorf("one-parent delivery requires exactly one confirmed PR commit to establish the first parent")
+	}
 	if verdict, _ := attributeCandidate(g.shape, input.brief); verdict != candidateCredit {
 		return plan, fmt.Errorf("the PR body and diff do not attribute this delivery to the brief")
 	}
@@ -184,7 +191,7 @@ func planDeliveryBinding(input prospectiveDelivery, source modelFlipSource, revi
 	return deliveryBindingPlan{
 		Preview: true, Repository: input.repo, Brief: input.brief, Version: input.file.Version,
 		PR: input.pr, Delivery: input.delivery, Parent: input.parent, ReviewHead: g.cand.SHA,
-		VerifyDigest: fmt.Sprintf("%x", sha256.Sum256([]byte(input.file.Verify))), Files: paths,
+		VerifyDigest: verifyTableSHA256(input.file.Verify), Files: paths,
 	}, nil
 }
 

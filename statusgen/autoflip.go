@@ -444,6 +444,7 @@ type prShape struct {
 	// The delivery-binding planner checks both against separate observations.
 	MergeCommit string
 	HeadCommit  string
+	CommitCount int
 	// Patches maps a changed path to its unified-diff patch as the forge
 	// reports it. A path with no entry had no patch reported (GitHub omits one
 	// for a binary or very large diff), and evidenceOnlyReason then judges the
@@ -1340,6 +1341,7 @@ type ghPRSummaryJSON struct {
 	Body         string `json:"body"`
 	ChangedFiles int    `json:"changed_files"`
 	MergeCommit  string `json:"merge_commit_sha"`
+	CommitCount  int    `json:"commits"`
 	User         struct {
 		Login string `json:"login"`
 	} `json:"user"`
@@ -1400,6 +1402,7 @@ func (g ghModelFlipSource) PRShape(repo string, pr int) (prShape, error) {
 	shape.Author = v.User.Login
 	shape.MergeCommit = v.MergeCommit
 	shape.HeadCommit = v.Head.SHA
+	shape.CommitCount = v.CommitCount
 	shape.RenamedFrom = renamedFrom
 	shape.Patches = patches
 	if shape.BaseRef, shape.DefaultBranch, err = summaryBase(pr, v); err != nil {

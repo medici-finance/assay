@@ -228,6 +228,9 @@ tip. Use `--root DIR` to name a checkout and supply an authorized `GH_TOKEN` for
 the forge reads. The command uses the existing PR attribution and exact-head
 review checks. It reads the brief's version and Verify table from the delivered
 tree, and reports the declared paths shared by the PR and the landed diff.
+It handles two-parent merges and one-parent landings of single-commit PRs. A
+one-parent landing of a multi-commit PR needs an independently recorded main
+tip from before the integration to distinguish squash from rebase.
 
 The JSON is a preview. The protected tag writer and binding admission for
 closeout will consume the corroborated fields after their own checks. The
