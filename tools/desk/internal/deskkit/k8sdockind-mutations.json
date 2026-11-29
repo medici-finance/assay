@@ -1,0 +1,47 @@
+{
+  "test": "go test ./internal/deskkit/ -count=1 -timeout 300s -run 'TestK8s'",
+  "control": {
+    "name": "CONTROL — disarm the decrypted-k8s-secret arm (a decrypted Secret scans clean in every document position)",
+    "file": "internal/deskkit/bodycheck.go",
+    "old": "\tcase k8sLine(raw) > 0:",
+    "new": "\tcase false && k8sLine(raw) > 0:"
+  },
+  "mutations": [
+    {
+      "name": "F-7893-parent-only: a kind-less nested mapping does not inherit its document's kind (the pre-fix reading: only the immediate parent can prove an owner)",
+      "file": "internal/deskkit/k8sowner.go",
+      "old": "\t\tdefault:\n\t\t\tother = scope == k8sScopeOther\n\t\t}",
+      "new": "\t\tdefault:\n\t\t\tother = false\n\t\t}"
+    },
+    {
+      "name": "F-7893-list-leak: a bare List's items inherit the List's kind instead of proving their own",
+      "file": "internal/deskkit/k8sowner.go",
+      "old": "\t\tcase own == \"List\":\n\t\t\tinner = k8sScopeNone",
+      "new": "\t\tcase own == \"List\":\n\t\t\tinner = k8sScopeOther"
+    },
+    {
+      "name": "F-7893-unsure-inherits: a nested mapping whose tagged key may decode as kind still inherits the document's kind",
+      "file": "internal/deskkit/k8sowner.go",
+      "old": "\t\tcase scope == k8sScopeSecret || unsure:\n\t\tcase kinds > 0:",
+      "new": "\t\tcase scope == k8sScopeSecret:\n\t\tcase kinds > 0:"
+    },
+    {
+      "name": "F-7893-secret-not-sticky: what a Secret encloses is read by the nearest kind below it, so a nested non-Secret kind inside a Secret proves its data",
+      "file": "internal/deskkit/k8sowner.go",
+      "old": "\t\tcase scope == k8sScopeSecret || isSecret || unsure || typedList || (kinds > 0 && !proven):\n\t\t\tinner = k8sScopeSecret",
+      "new": "\t\tcase unsure || typedList || (kinds > 0 && !proven && !isSecret):\n\t\t\tinner = k8sScopeSecret"
+    },
+    {
+      "name": "F-7893-first-doc-only: the first mapping proven to be another kind's ends the check, so a Secret in a later document is never read",
+      "file": "internal/deskkit/bodycheck.go",
+      "old": "\t\t\tcontinue // a YAML parse proves this mapping's owning object is not a Secret",
+      "new": "\t\t\treturn 0 // a YAML parse proves this mapping's owning object is not a Secret"
+    },
+    {
+      "name": "F-7893-plant-carry (PLANTED SECOND INSTANCE, a site the fix does not touch): parseK8sChunk's per-document loop judges each later document under an earlier document's Secret kind, so a nested data mapping is read against ANOTHER document's kind",
+      "file": "internal/deskkit/k8sowner.go",
+      "old": "\tfor {\n\t\tvar doc yaml.Node\n\t\terr := dec.Decode(&doc)\n\t\tif err == io.EOF {\n\t\t\tbreak\n\t\t}\n\t\tif err != nil {\n\t\t\tc.keys = map[int][]k8sKeyRec{}\n\t\t\treturn c // ok stays false: could-not-check\n\t\t}\n\t\tc.index(&doc, start, k8sScopeNone)\n",
+      "new": "\tcarry := k8sScopeNone\n\tfor {\n\t\tvar doc yaml.Node\n\t\terr := dec.Decode(&doc)\n\t\tif err == io.EOF {\n\t\t\tbreak\n\t\t}\n\t\tif err != nil {\n\t\t\tc.keys = map[int][]k8sKeyRec{}\n\t\t\treturn c // ok stays false: could-not-check\n\t\t}\n\t\tc.index(&doc, start, carry)\n\t\tfor i := 0; len(doc.Content) > 0 && i+1 < len(doc.Content[0].Content); i += 2 {\n\t\t\tif doc.Content[0].Content[i].Value == \"kind\" && doc.Content[0].Content[i+1].Value == \"Secret\" {\n\t\t\t\tcarry = k8sScopeSecret\n\t\t\t}\n\t\t}\n"
+    }
+  ]
+}
