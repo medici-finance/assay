@@ -555,6 +555,11 @@ narrowed, between 4 and 154 of the 196 listed tests. 5 mutants sit outside any
 function body and run the full command. Run side by side on one host, the two
 lanes took about the same wall time, 32 and 33 minutes.
 
+The record was taken before the manifest gained its empty `select` block. That
+block is inert: an absent `select` and an empty `always` list both leave the
+selector with no always-run names, so the block does not change what the
+record vouches for.
+
 ## Output
 
 - **stdout** carries only the report.
