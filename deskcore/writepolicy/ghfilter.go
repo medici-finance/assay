@@ -1,6 +1,9 @@
 package writepolicy
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // --- gh output filter that reads beyond the JSON output (#5078) ---
 //
@@ -285,14 +288,32 @@ func (w ghWord) namesDescriptor(s string) bool {
 }
 
 // braceFlag reports whether a brace expansion could produce a filter flag. The
-// expansion is not worked out, so this refuses one it finds that could.
+// expansion is not worked out, so this refuses one it finds that could. Without a
+// range, each word the expansion gives starts with a byte of the text that is first
+// in it or comes right after a brace or a comma: the bytes the shell drops run up to
+// one of those. A flag starts with a `-` there and holds a q after it. A range of
+// characters can give any of them, a `-` or a q too (zsh's {+../}), so a word that
+// could hold one is refused. A range of numbers gives a digit after any `-`.
 func (w ghWord) braceFlag() bool {
 	t := ghStandIns.Replace(w.text)
 	if !w.brace || t == "" || t[0] != '-' && t[0] != '{' {
 		return false
 	}
-	return strings.Contains(t, "-") && (strings.Contains(t, "q") || strings.Contains(t, ".."))
+	if ghCharRange.MatchString(w.text) {
+		return true
+	}
+	for i := 0; i < len(t); i++ {
+		if t[i] == '-' && (i == 0 || strings.IndexByte("{,}", t[i-1]) >= 0) {
+			return strings.Contains(t[i:], "q")
+		}
+	}
+	return false
 }
+
+// ghCharRange matches a brace that could be a range of characters: one character
+// at each end, which quotes, a backslash or an expansion that gives one can spell,
+// and a step.
+var ghCharRange = regexp.MustCompile(`(?s)\{[\x00\x01]*.?[\x00\x01]*\.\.[\x00\x01]*.?[\x00\x01]*(\.\.[^}]*)?\}`)
 
 // word reads the shell word at p. An unterminated quote runs to the end of s.
 func (g *ghFilterScan) word(s string, p, d int) ghWord {

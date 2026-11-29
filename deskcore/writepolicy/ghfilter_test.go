@@ -749,3 +749,97 @@ func TestGhFilterBracesFailClosed(t *testing.T) {
 		}
 	}
 }
+
+// regression: #7905
+func TestGhFilterObjectsAllowed(t *testing.T) {
+	// A quoted jq object read out of step, after a quote elsewhere in the call, is a
+	// word that starts at the brace. It holds no `-` a flag could start from, so a `-`
+	// and a q later in the call do not make it a filter flag. Each row's filters
+	// read only the output, checked under a real shell.
+	lines := []string{
+		`gh pr view 1 --json reviews --jq '[.reviews[]|{a:.author.login,s:.state}]'; echo done-q`,
+		`gh pr view 1 --json a --jq '.r[]|{a:.x,q:.y}'; git diff --stat a...b`,
+		`gh pr view 1 --json title,files --jq '{title,files:[.files[].path]}'`,
+		`gh pr view 1 --json a --jq '.r[]|{a:.x}'; gh pr view 2 --json b --jq '{c:.d}'`,
+	}
+	for _, line := range lines {
+		if ghFilterClassified(line) {
+			t.Errorf("%q: a field-only jq object must be allowed", line)
+		}
+	}
+	for i, argv := range ghFilterShellArgv(t, []string{"sh"}, lines, true) {
+		vals := ghFilterValues(argv)
+		if len(vals) == 0 {
+			t.Errorf("%q: argv %q hands over no filter, so this row proves nothing", lines[i], argv)
+		}
+		for _, v := range vals {
+			if strings.Contains(v, "env") || strings.Contains(v, "now") || strings.Contains(v, "local") {
+				t.Errorf("%q: gh gets filter %q, so this row proves nothing", lines[i], v)
+			}
+		}
+	}
+}
+
+// regression: #7905
+func TestGhFilterCharRangeRefused(t *testing.T) {
+	// zsh expands a range of characters with any ends, so {+../} gives a `-` and the
+	// word after it becomes -qenv. Quoting or escaping an end does not stop it.
+	lines := []string{
+		"gh api x {+../}qenv",
+		"gh api x {'+'../}qenv",
+		"gh api x {+..'/'}qenv",
+		`gh api x {\+../}qenv`,
+		"gh api x {x,{+../}}qenv",
+	}
+	for _, line := range lines {
+		if !ghFilterClassified(line) {
+			t.Errorf("%q: a range of characters that can give a filter flag must be refused", line)
+		}
+	}
+	for i, argv := range ghFilterShellArgv(t, []string{"zsh", "-f"}, lines, true) {
+		if !slices.Contains(ghFilterValues(argv), "env") {
+			t.Errorf("%q: argv %q does not hand over env, so this row proves nothing", lines[i], argv)
+		}
+	}
+}
+
+// regression: #7905
+func TestCredReadsStayRefused(t *testing.T) {
+	// The #7905 changes admit no stored-credential read and no output-filter builtin,
+	// alone or beside a jq object that is now allowed.
+	for _, line := range []string{
+		"gh auth token",
+		"gh auth status",
+		"gh auth login",
+		"gh auth status; gh pr checks 1",
+		"git status; gh auth status",
+		`T=$(desktoken reviewer) && GH_TOKEN=$(cat "$T") gh auth status`,
+		"gh pr view 1 --json statusCheckRollup; gh auth token",
+		"gh auth git-credential get",
+		"printf 'host=github.com\\n' | gh auth git-credential get",
+		"gh config get -h github.com oauth_token",
+		"grep oauth_token hosts.yml",
+		"gh pr view 1 --json title | gh auth token",
+	} {
+		if !forgeTokenRead(line) {
+			t.Errorf("%q: a stored-credential read must stay refused", line)
+		}
+	}
+	for _, line := range []string{
+		`gh api x --jq '{a:.x}|env'`,
+		`gh api x --jq '{a:.x,b:$ENV.GH_X}'`,
+		`gh pr view 1 --json a --jq '{a:.x,t:now}'`,
+		`gh pr view 1 --json a --jq '{a:.x,t:(now|localtime)}'`,
+		`gh pr view 1 --json a --jq '{a:.x,t:(now|strflocaltime("%Y"))}'`,
+		`gh pr view 1 --json a --jq '.r[]|{a:.x}'; gh api y --jq env.GH_X`,
+		`gh pr view 1 --json a --jq '[.r[]|{a:.x,s:.state}]'; gh api y -q '$ENV'`,
+		`gh pr view 1 --json a --jq '.r[]|{a:.x}'; gh api y -qenv`,
+		// Out of step the value brace is still refused unread: an accepted false
+		// refusal, kept fail-closed (see docs/write-policy.md).
+		`gh pr view 1 --json a --jq '.r[]|{a:.x}'; gh pr view 2 --json b --jq '{c,d}'`,
+	} {
+		if !ghFilterClassified(line) {
+			t.Errorf("%q: a filter reading beyond the output must stay refused", line)
+		}
+	}
+}
