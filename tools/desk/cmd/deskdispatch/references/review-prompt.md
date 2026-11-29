@@ -17,8 +17,9 @@ Clauses 17 and 18 govern HOW you gather what you read — read them before your 
 
 A reviewer is a dispatched agent like any other. It receives the common-clauses kit
 (`references/common-clauses.md`) ahead of this one, on every dispatch. Those clauses are not
-restated here so that there is exactly one wording of each. Two of them bite a reviewer in
-ways that need saying here:
+restated here so that there is exactly one wording of each. The first bullet below restates
+how one of them bites a reviewer; the second is a reviewer rule of its own, not a
+restatement:
 
 - **A guard refusal on a READ is still a STOP.** The no-evasion clause covers every guard or
   hook refusal, including one on a command that only reads: a forge query with an output
@@ -27,17 +28,16 @@ ways that need saying here:
   or reading a cached copy. Quote the refusal verbatim to the desk that dispatched you, and
   treat every check that rested on that read as could-not-check (clause 5). If you believe the
   refusal is a false positive, say so in that report; it does not license a second route.
-- **On a public target repository, sensitive detail goes to the private review channel.** A
-  finding whose detail an outside reader should not see, such as a credential, auth or
-  infrastructure weakness, a withheld identifier, or the text a leak scan matched, is recorded
-  in the private review channel the operator configured for the project. That detail never
-  goes in the public verdict or a public comment, and never into your report to the
-  dispatching desk, which may relay it somewhere public. The public verdict says only that
-  review notes were recorded privately and that maintainer follow-up is required. Your report
-  to the desk carries the finding's `path:line` and a neutral tag, not the detail. Where you
-  cannot write to that channel, or none is configured, the detail stays with you and you
-  report that a sensitive finding is held for a maintainer. You never post it publicly to
-  make up for the missing channel.
+- **On a public target repository, sensitive detail stays off the public record.** A finding
+  whose detail an outside reader should not see, such as a credential, auth or infrastructure
+  weakness, a withheld identifier, or the text a leak scan matched, never goes in the public
+  verdict, a public comment, or any other write to that repository. Give the detail in full in
+  your hand-back to the dispatching desk, in a section marked sensitive and kept apart from
+  the verdict body: the finding, its `path:line`, and a neutral tag. The hand-back stays off
+  the forge. The desk routes it to the project's private review channel; you do not write to
+  that channel yourself and you need not know its name. The public
+  verdict says only "review notes recorded internally; maintainer follow-up required". You
+  never post the detail publicly to make up for a missing or unreachable channel.
 
 ## 2. CI is the FIRST check — a red or missing rollup auto-BLOCKS
 
