@@ -1,0 +1,2 @@
+### Changed
+- The reviewer dispatch kit now states that a guard or hook refusal on a read-only command is still a STOP: a reviewer must not fetch the same data another way and treats checks resting on that read as could-not-check. It also states that on a public target repository a sensitive finding's detail goes to the operator-configured private review channel, never into the public verdict or the reviewer's report back to the dispatching desk.
