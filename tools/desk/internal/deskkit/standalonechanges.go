@@ -23,6 +23,10 @@ type StandaloneChangeConfig struct {
 	// policy could not be checked. A nil handler writes the diagnostic to stderr.
 	PublicationNotice func(string)
 
+	// Audit receives one record per publication write outcome. PublishComment and
+	// AddReaction record when it is set; PublishReviewComments requires it.
+	Audit func(StandaloneAuditRecord)
+
 	// GitLabInstance is the preconfigured GitLab installation URL. The project
 	// must match this instance and installation path before any network access.
 	GitLabInstance string
@@ -39,6 +43,7 @@ type StandaloneChanges struct {
 	repo      ForgeRepo
 	changeURL string
 	notice    func(string)
+	audit     func(StandaloneAuditRecord)
 }
 
 var (
@@ -69,7 +74,7 @@ func NewStandaloneChanges(cfg StandaloneChangeConfig) (*StandaloneChanges, error
 	if notice == nil {
 		notice = func(message string) { _, _ = fmt.Fprintln(os.Stderr, message) }
 	}
-	c := &StandaloneChanges{repo: ForgeRepo{Owner: owner, Name: name}, notice: notice}
+	c := &StandaloneChanges{repo: ForgeRepo{Owner: owner, Name: name}, notice: notice, audit: cfg.Audit}
 	var gitlabBase string
 	apiBase := GitHubAPIBase
 	kind := ForgeGitHub
