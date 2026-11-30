@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -21,11 +22,22 @@ func TestHumanSignoffSeparatelyWitnessedRows(t *testing.T) {
 		{"newer failure", false}, {"no later witness", false}, {"missing admission", false},
 		{"older source", false}, {"wrong source", false}, {"reused run", false}, {"worker authored", false}, {"corrupted Rule 51", false},
 		{"plain nonzero", false}, {"unkeyed hold", false},
+		// The held table is one run: its rows agree on one date and one runner.
+		{"held dates disagree", false}, {"held runners disagree", false}, {"future held date", false},
+		// A Verify opener that a rendered page reads as hiding the rest refuses.
+		{"unterminated opener", false},
+		// A checkout whose ordinary reads need the native replacement profile refuses.
+		{"replacement ref", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			opts := vfDefaults()
 			opts.gate, opts.outcome, opts.evidence = "human", "none", ""
 			opts.verify = "| # | Command | Expect |\n|---|---------|--------|\n| 9 | `true` | exit 0 |\n| 10 | `false` | exit 1 |\n| 11 | `statusgen --root . --lint` | exit 0 |\n"
+			if test.name == "unterminated opener" {
+				// Evidence openers already refuse in the span reader; the Verify
+				// section is reached only by the closure audit.
+				opts.verify += "\n<!-- reviewer note\n"
+			}
 
 			root, readme := vfFixture(t, opts)
 			vfGit(t, root, vfMailVerifier, "remote", "add", "origin", "https://github.com/"+repo+".git")
@@ -44,9 +56,18 @@ func TestHumanSignoffSeparatelyWitnessedRows(t *testing.T) {
 			}
 			seed := source()
 			vfGit(t, root, vfMailVerifier, "commit", "--allow-empty", "-m", "new product")
-			historical := strings.ReplaceAll(initial, "| verifier |", "| "+vfRunner+" @ "+source()[:12]+" |")
-			if test.name == "unkeyed hold" {
+			product := source()
+			historical := strings.ReplaceAll(initial, "| verifier |", "| "+vfRunner+" @ "+product[:12]+" |")
+			switch test.name {
+			case "unkeyed hold":
 				historical += "\n\n**HELD** — an unrelated check is blocked."
+			case "held dates disagree":
+				historical = strings.Replace(historical, "| 11 | HELD | 2026-08-12 |", "| 11 | HELD | 2026-08-11 |", 1)
+			case "held runners disagree":
+				// Each row's own runner still names an ancestor of its repair.
+				historical = strings.Replace(historical, "| 11 | HELD | 2026-08-12 | "+vfRunner+" @ "+product[:12], "| 11 | HELD | 2026-08-12 | "+vfRunner+" @ "+seed[:12], 1)
+			case "future held date":
+				historical = strings.ReplaceAll(historical, "| 2026-08-12 |", "| 2099-08-12 |")
 			}
 			vfAppend(t, root, historical)
 			vfCommit(t, root, vfMailVerifier)
@@ -105,6 +126,23 @@ func TestHumanSignoffSeparatelyWitnessedRows(t *testing.T) {
 				vfWriteAt(t, root, rel, []byte(strings.Replace(string(raw), "| 9 | `true` | exit 0 |", change, 1)))
 			}
 			vfCommit(t, root, vfMailVerifier)
+			if test.name == "replacement ref" {
+				// Two unreachable blobs: the replacement leaves this history as it
+				// was, but it selects the native read profile.
+				var ids []string
+				for _, body := range []string{"a\n", "b\n"} {
+					path := filepath.Join(t.TempDir(), "blob")
+					if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					out, err := vfGitCommand(root, "hash-object", "-w", path).Output()
+					if err != nil {
+						t.Fatal(err)
+					}
+					ids = append(ids, strings.TrimSpace(string(out)))
+				}
+				vfGit(t, root, vfMailVerifier, "replace", ids[0], ids[1])
+			}
 			streams, _, err := loadStreams(root)
 			if err != nil {
 				t.Fatal(err)
