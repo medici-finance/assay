@@ -754,7 +754,9 @@ try:
     # This policy version prohibits Opus 5, including direct IDs and context suffixes.
     banned = banned + ["*opus-5*", "*opus5*"]
     names = ("top", "strong", "mid", "fast")
-    aliases = {"fable": "top", "opus": "strong", "sonnet": "mid", "haiku": "fast"}
+    aliases = {"fable": "top", "opus": "strong", "sonnet": "mid", "haiku": "fast",
+               "neon": "strong", "carbon": "strong", "hydrogen": "fast"}
+    claude_slots = ("fable", "opus", "sonnet", "haiku")
     def base(value):
         return re.sub(r"\[1m\]$", "", value, flags=re.I).lower()
     def denied(value):
@@ -844,7 +846,7 @@ try:
     digest = hashlib.sha256(raw).hexdigest()
     env, settings = {}, {}
     if harness == "claude":
-        env = {"ANTHROPIC_DEFAULT_" + alias.upper() + "_MODEL": tiers[tier]["model"] for alias, tier in aliases.items()}
+        env = {"ANTHROPIC_DEFAULT_" + alias.upper() + "_MODEL": tiers[tier]["model"] for alias, tier in aliases.items() if alias in claude_slots}
         env.update(ANTHROPIC_MODEL=model, CLAUDE_CODE_SUBAGENT_MODEL=model, CLAUDE_CODE_EFFORT_LEVEL=effort)
         if provider == "anthropic":
             env["ANTHROPIC_BASE_URL"] = "https://api.anthropic.com"
