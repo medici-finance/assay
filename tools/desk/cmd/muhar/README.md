@@ -546,8 +546,9 @@ sweep standing beside the selected one, because selection never replaces it.
 A parity run vouches only for the suite and spec as they stood on that
 revision.
 
-**Parity record for `cmd/deskwt/prune-mutations.json` (2026-11-28).** Both
-`-j 2` lanes report `Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.` and
+**Parity record for `cmd/deskwt/prune-mutations.json` (2026-11-28, revision
+`05b554492543`).** Both `-j 2` lanes, each run with a `muhar` built from that
+revision, report `Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.` and
 their per-mutant verdict diff is empty. All 9 mutated files are instrumented,
 and no narrowed set is red on pristine source. `select.always` is empty,
 because the selected lane catches every mutant without it. 50 mutants run
@@ -559,6 +560,12 @@ The record was taken before the manifest gained its empty `select` block. That
 block is inert: an absent `select` and an empty `always` list both leave the
 selector with no always-run names, so the block does not change what the
 record vouches for.
+
+`selection.go` also changed after that revision, in one refusal message only.
+The message is printed when `select.always` names a test the suite does not
+list, and now names the spec's `-skip` as well as its `-run`. With an empty
+`always` list it is never printed. By the re-run rule above, the record still
+vouches only for `05b554492543`.
 
 ## Output
 
