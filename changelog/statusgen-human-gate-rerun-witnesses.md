@@ -1,0 +1,1 @@
+- Fix human sign-off for separately attested verification reruns. The card lists the source run for each row, and the close preview uses the same check for historical holds.
