@@ -338,6 +338,10 @@ func ScanSurfaceRulingClaim(surface string, content []byte) error {
 // bounded (benignshapes_test.go).
 // semantic: S-publication-scan
 func scanSurface(surface string, content []byte, rulingClaim bool, reg []benignShape) error {
+	return scanSourceSurface(surface, content, rulingClaim, reg, nil)
+}
+
+func scanSourceSurface(surface string, content []byte, rulingClaim bool, reg []benignShape, pair sourcePair) error {
 	if surface == "" {
 		surface = SurfaceBody
 	}
@@ -490,7 +494,7 @@ func scanSurface(surface string, content []byte, rulingClaim bool, reg []benignS
 	// sanctionedSopsDocument — never by a bracket or a BEGIN line in isolation.
 	walk := newBenignWalk(reg, raw)
 	for _, loc := range reBase64ish.FindAllStringIndex(raw, -1) {
-		if _, ok := walk.admitting(raw, loc[0], loc[1]); ok {
+		if _, ok := walk.admitting(raw, loc[0], loc[1], pair); ok {
 			continue
 		}
 		run := raw[loc[0]:loc[1]]
