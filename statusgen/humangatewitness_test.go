@@ -56,7 +56,7 @@ func TestHumanSignoffSeparatelyWitnessedRows(t *testing.T) {
 			}
 			row9 := wit("9", "true", statePass, first, 0)
 			lint := wit("11", "statusgen --root . --lint", stateFail, first, 1)
-			lane := rule51Stamp{State: statePass, ForgeRC: 0, ForgeOut: "0123456789ab", Pin: "v1.0.94", CredClass: rule51CredClass, CredSum: "abcdef012345"}
+			lane := rule51Stamp{State: statePass, ForgeRC: 0, ForgeOut: "0123456789ab", Pin: "v1.0.94", CredClass: rule51CredClass, CredSum: "0f0f0f0f0f0f"}
 			lint.Rule51 = lane.tokens(lint)
 			if test.name == "corrupted Rule 51" {
 				lint.Rule51 = strings.Replace(lint.Rule51, "forge-rc=0", "forge-rc=1", 1)
