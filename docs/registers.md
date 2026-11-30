@@ -93,9 +93,10 @@ they and the other artifacts in this repo are kept, see
     dated before the finding was opened, or in the future, passes.
   - `effectiveness` and `effectiveness-by` are presence checks on any non-blank scalar.
 
-  Root cause is deliberately **not** a field: a cause stated as a restatement of the
-  symptom passes any presence check, so an obligation on it would be judgement the lint
-  cannot make.
+  Root cause is deliberately **not** a field of an ordinary finding: a cause stated as a
+  restatement of the symptom passes any presence check, so an obligation on it would be
+  judgement the lint cannot make. An incident (below) does carry `root-cause:`, because
+  its postmortem gate puts a human in front of that judgement.
 - **Typed IDs.** Entries reference briefs and each other by typed ID (`stream/NN`,
   `F-<slug>`, `I-<slug>`, `REQ-<slug>`), never prose names.
 
@@ -125,6 +126,57 @@ Resolved: yes | no
   an ungated demotion rule lets anyone drop a rival brief to `todo` by filing a paragraph.
 - A malformed `Ack:` line is a hard error, not a silent skip. Reason: a typo'd gate is a
   disabled gate.
+
+## Incidents — a finding with a severity and a signed postmortem
+
+An incident is something that went wrong in use. It is recorded as a FINDINGS entry with
+`kind: incident`, so it keeps the finding's `F-<slug>` ID, directory, append-only and
+tombstone rules. The normative fields and rules are in
+[`../spec/registers-v1.md`](../spec/registers-v1.md) §4.6; this is the reader's summary.
+
+An incident adds these fields to a finding:
+
+- `sev:` — `minor`, `major` or `critical`, lowest to highest: the same ordered vocabulary
+  requirements and decisions use, judged by what actually happened. Reason: a register
+  that cannot sort its entries by severity reads every entry as equally urgent (spec
+  §3.5). Ordinary findings still have no severity; `sev` exists only on incidents.
+- `trigger:` and `timeline:` — what was observed and how it was detected, then the dated
+  events in order.
+- `root-cause:` — the mechanism that produced the symptom, not the symptom said again.
+  The lint can only see that the field is there and is not a copy of `trigger:`; whether
+  it names a cause is for the person who signs the postmortem.
+- `actions:` and `actions-become:` — what will be done, and the typed brief
+  (`<stream>/<NN>`) or intake (`I-<slug>`) IDs the actions became. Reason: an action
+  that is not tracked work is a promise in a narrative. Listing the IDs sends it through
+  the front door and the ordinary lifecycle.
+- `run-by:` — who ran the incident response.
+
+**The postmortem gate.** An incident may not be closed (`resolved: true`) until
+`postmortem-by:` names a human, with a `human:<name>` stamp, who is not listed in
+`run-by:`. This is a `gate: human` sign-off. A model or a role identity cannot give it,
+and a withdrawal closes through the same signed flip. Reason: an incident marked resolved
+by the people who ran it has had nobody check the cause or the actions.
+
+The gate uses the human-stamp machinery that already exists. `postmortem-by:` is the same
+stamp the Verified, Reviewed and `decided-by` cells use. An optional `postmortem-ruling:`
+link to the signer's comment on the incident's decision issue has the same grammar as a
+decision record's `ruling:` and gets the same corroboration check. Without the link, a
+real-name stamp is corroborated against the pull request that closes the incident, like
+any other human stamp.
+
+Two limits to keep in mind:
+
+- **Independence is checked by name, not by identity.** The gate compares the
+  `postmortem-by:` name with the names in `run-by:`. Corroboration confirms that the
+  signer's account really posted the sign-off, but it cannot show that the account took
+  no part in the response.
+- **Nothing runs.** An incident records and gates. No tool executes, schedules or
+  dispatches anything because of an incident entry; its actions are carried out only as
+  briefs or intake entries.
+
+The reference linter does not check incidents yet. They lint as ordinary findings, and the
+gate is not enforced (see `spec/README.md`, "Known divergences from the reference
+implementation").
 
 ## INTAKE — the raw-idea front door
 
