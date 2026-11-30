@@ -207,6 +207,9 @@ func resolvedHumanGateRows(root string, bf *BriefFile, holds []heldRefusalSignal
 		headers = append(headers, h)
 	}
 	slices.Sort(headers)
+	// Two or more distinct admitted runs: this alternative is for rows settled
+	// by separate runs. A single later run that settles every row is left to
+	// the ordinary latest-run read, so one run here refuses (not an off-by-one).
 	if len(headers) < 2 {
 		return nil, false
 	}
@@ -214,6 +217,8 @@ func resolvedHumanGateRows(root string, bf *BriefFile, holds []heldRefusalSignal
 	seenRuns := map[string]bool{}
 	for _, h := range headers {
 		run := runs[h]
+		// Blame from the first witness row through the admission line; the
+		// header and separator carry no witness content, so they are not read.
 		if seenRuns[run.att.run] || credit.provenanceLines(fileStart+run.header+2, fileStart+run.trailer).verdict != creditCredited {
 			return nil, false
 		}

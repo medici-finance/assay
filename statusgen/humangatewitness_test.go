@@ -151,6 +151,20 @@ func TestHumanSignoffSeparatelyWitnessedRows(t *testing.T) {
 			if (len(issues) == 1) != test.good {
 				t.Errorf("issuer emitted %d cards; want eligible=%v", len(issues), test.good)
 			}
+			// The awaiting board's sign-off act names the card exactly where
+			// the issuer raises one.
+			act := ""
+			for _, s := range streams {
+				for i := range s.Briefs {
+					if s.Name == "vf" && s.Briefs[i].Num == "01" {
+						b, _, ev, _ := awaitInputs(s, &s.Briefs[i])
+						act = signOffAct(b, ev.Text)
+					}
+				}
+			}
+			if want := map[bool]string{true: nextActCloseCard, false: nextActSignOffNoCard}[test.good]; act != want {
+				t.Errorf("signOffAct = %q; want %q", act, want)
+			}
 			// Exercise the ordinary close planner without writing or calling the
 			// separate online final-human-ruling check.
 			_, _, _, err = closeVerifyFlipPlan(root, "vf/01", time.Now())
