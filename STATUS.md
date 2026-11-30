@@ -244,7 +244,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | build-less-brittle | 12 [exec:strong] | implemented | 3630 | 1 | 15d | worker | fix, cite medici-finance/assay#4169 | — | — |
 | forge-neutral | 04 [exec:strong] | implemented | 3630 | 3 | 15d | worker | fix, cite medici-finance/assay#1281 | — | — |
 | statusgen | 44 [exec:strong] | implemented | 3610 | 5 | 13d | worker | fix, cite medici-finance/assay#7771 | — | — |
-| tool-refactoring | 03 [exec:strong] | implemented | 3570 | 3 | 8d | worker | fix, cite medici-finance/assay#7389 | — | — |
+| tool-refactoring | 03 [exec:strong] | implemented | 3570 | 3 | 9d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | tool-refactoring | 06 [exec:strong] | implemented | 3080 | 2 | 9d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | tool-refactoring | 05 [exec:strong] | implemented | 3070 | 2 | 8d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | graph-execution | 41 [exec:strong] | implemented | 3040 | 2 | 5d | worker | fix, cite medici-finance/assay#7134 | — | — |
@@ -278,7 +278,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 28 [exec:strong] | implemented | 1130 | 0 | 15d | worker | fix, cite medici-finance/assay#1735 | — | — |
 | desk-tools | 31 [exec:strong] | implemented | 1130 | 0 | 15d | worker | fix, cite medici-finance/assay#1927 | — | — |
 | desk-tools | 36 [exec:strong] | implemented | 1130 | 0 | 15d | worker | fix, cite medici-finance/assay#2688 | — | — |
-| desk-tools | 56 [exec:strong] | implemented | 1130 | 0 | 14d | worker | fix, cite medici-finance/assay#6659 | — | — |
+| desk-tools | 56 [exec:strong] | implemented | 1130 | 0 | 15d | worker | fix, cite medici-finance/assay#6659 | — | — |
 | desk-tools | 59 | implemented | 1130 | 0 | 15d | worker | fix, cite medici-finance/assay#7752 | — | — |
 | desktools-v2 | 13 [exec:strong] | implemented | 1130 | 0 | 15d | worker | fix, cite medici-finance/assay#4823 | — | — |
 | desktools-v2 | 72 | implemented | 1130 | 0 | 15d | worker | fix, cite medici-finance/assay#6099 | — | — |
@@ -404,7 +404,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desktools-v2 | 71 [exec:strong] | implemented | 1130 | 0 | 15d | verify-desk | dispatch one judge | — | — |
 | harness-portability | 13 [exec:strong] | implemented | 1130 | 0 | 15d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 15 [exec:strong] | implemented | 1130 | 0 | 15d | verify-desk | dispatch one judge | — | — |
-| desk-tools | 30 [exec:strong] | implemented | 1040 | 0 | 5d | verify-desk | dispatch one judge | — | — |
+| desk-tools | 30 [exec:strong] | implemented | 1040 | 0 | 6d | verify-desk | dispatch one judge | — | — |
 
 ### Could-not-check (3)
 
