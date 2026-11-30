@@ -35,7 +35,9 @@ func humanGateRows(verify, evidence, rel, repo string, holds []heldRefusalSignal
 	lines := strings.Split(evidence, "\n")
 	live := heldRender(lines)
 	scope := heldScanScope(evidence, false)
-	if findings := checkWitnesses(verify, evidence); checkExitCode(findings) != verifyrunExitPass {
+	// The closure audit's one witness entry point: an unterminated comment
+	// opener that could hide a row on the rendered page refuses.
+	if findings, refusal := closureWitnesses(verify, evidence); refusal != "" || checkExitCode(findings) != verifyrunExitPass {
 		return nil, false
 	}
 	// Index only literal canonical witness tables followed by their own
@@ -163,15 +165,22 @@ func resolvedHumanGateRows(root string, bf *BriefFile, holds []heldRefusalSignal
 	if !ok {
 		return nil, false
 	}
-	headOut, err := gitHeadOutput(root)
+	// The canonical typed reader, as the acceptance source reads it; a
+	// checkout whose ordinary reads need the native profile refuses.
+	reader := ordinaryGitCore(root)
+	if reader.err != nil || reader.native != "" {
+		return nil, false
+	}
+	head, err := reader.repo.HeadID()
 	if err != nil {
 		return nil, false
 	}
-	head := strings.TrimSpace(string(headOut))
-	raw, err := gitShowObject(root, head, rel)
+	slashRel := filepath.ToSlash(rel)
+	committed, err := reader.repo.FileAt(head, reader.prefix+slashRel)
 	if err != nil {
 		return nil, false
 	}
+	raw := []byte(committed)
 	working, err := os.ReadFile(bf.Path)
 	if err != nil || !bytes.Equal(working, raw) {
 		return nil, false
@@ -221,11 +230,11 @@ func resolvedHumanGateRows(root string, bf *BriefFile, holds []heldRefusalSignal
 			}
 		}
 		previous = source
-		content, err := gitShowObject(root, source, rel)
+		content, err := reader.repo.FileAt(source, reader.prefix+slashRel)
 		if err != nil {
 			return nil, false
 		}
-		atVerify, _ := briefSectionsOf(string(content))
+		atVerify, _ := briefSectionsOf(content)
 		if atVerify != verify {
 			return nil, false
 		}
@@ -238,14 +247,24 @@ func resolvedHumanGateRows(root string, bf *BriefFile, holds []heldRefusalSignal
 	}
 	// Document position cannot turn an execution on an older or unrelated
 	// product revision into the repair for a newer held execution.
-	dated, positions := flipDateRunnerRows(rawLines)
+	// The held row lies in an earlier run, outside the latest PASS span, so it
+	// is read through the shared run reader over its own Date/Runner table:
+	// that table's rows must agree on one date and one `<login> @ <sha>`, and
+	// the held line must be one of its rows.
 	for _, hold := range holds {
 		line := hold.line - 1
-		j := slices.Index(positions, line)
-		if j < 0 {
+		from, to := line, line+1
+		for from > 0 && strings.HasPrefix(strings.TrimSpace(rawLines[from-1]), "|") {
+			from--
+		}
+		for to < len(rawLines) && strings.HasPrefix(strings.TrimSpace(rawLines[to]), "|") {
+			to++
+		}
+		held, err := flipReadRun(rawLines, from, from, to, nil)
+		if err != nil || !slices.Contains(held.Marks[:len(held.Marks)-1], line) {
 			return nil, false
 		}
-		old, ok := readRunnerCell(dated[j][1])
+		old, ok := readRunnerCell(held.Cell)
 		if !ok || old.tree != "" {
 			return nil, false
 		}
