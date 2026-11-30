@@ -167,9 +167,16 @@ any other human stamp.
 Two limits to keep in mind:
 
 - **Independence is checked by name, not by identity.** The gate compares the
-  `postmortem-by:` name with the names in `run-by:`. Corroboration confirms that the
-  signer's account really posted the sign-off, but it cannot show that the account took
-  no part in the response.
+  `postmortem-by:` name with the names in `run-by:`, lowercased, so `human:Ann` and
+  `human:ann` count as the same person. Corroboration confirms that the signer's account
+  really posted the sign-off, but it cannot show that the account took no part in the
+  response.
+- **A placeholder cannot be compared.** The literal `human:<name>` placeholder names
+  nobody. If the signer or any human responder is written as the placeholder, which is
+  every human stamp on a public repository, the independence check is could-not-check,
+  never a pass, and the incident cannot close through the gate. A `postmortem-ruling:`
+  link shows who signed, not who responded, so it does not lift this. Reason: passing
+  here would let a responder sign their own postmortem with every record honest.
 - **Nothing runs.** An incident records and gates. No tool executes, schedules or
   dispatches anything because of an incident entry; its actions are carried out only as
   briefs or intake entries.

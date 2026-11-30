@@ -12,8 +12,8 @@ DECISIONS — that form the system's memory: what invalidated a plan (FINDINGS),
 ideas are queued (INTAKE), what the product was asked to do (REQUIREMENTS), and what was
 decided about how to build it and why (DECISIONS). An incident is a FINDINGS entry with a
 severity, a stated cause, tracked actions and a signed postmortem (section 4.6). A
-conforming implementation MUST
-maintain each register as an append-only log that satisfies every MUST in this document.
+conforming implementation MUST maintain each register as an append-only log that
+satisfies every MUST in this document.
 
 Section 8 (RETRO) is **informative, not normative** — see the note there.
 
@@ -69,7 +69,8 @@ or deleted. Registers are the audit trail; a silent edit erases the record of wh
 decision was made.
 
 Amending an existing entry is permitted only for the transitions section 3.3 names
-(flipping a disposition or resolution, and explaining why). A conforming implementation
+(flipping a disposition or resolution, and explaining why) and, for an incident, the
+additions section 4.6 names. A conforming implementation
 SHOULD detect in-place gutting of an entry's load-bearing fields by comparing against
 the version of the entry that has already landed on the trunk branch.
 
@@ -308,14 +309,23 @@ assigns a default to a finding that is not an incident.
 - `actions` MUST carry at least one action. `actions-become` MUST carry at least one ID,
   and every ID MUST be a typed brief ID (`<stream>/<NN>`) or an INTAKE ID (`I-<slug>`)
   per section 3.4. Prose names MUST NOT be used. This is how an incident's actions land in
-  the front door as tracked work instead of ending in a narrative. An in-repo ID that no
-  brief or INTAKE entry defines MUST be flagged.
+  the front door as tracked work instead of ending in a narrative. An ID that no brief or
+  INTAKE entry in this repository defines MUST be flagged.
 - `run-by` MUST name at least one identity. A human is named with a `human:<name>` token;
   a non-human responder (an agent role, an automation) is named by its role or runner
   token.
 - `affects` MAY be empty for an incident, because an incident can arise outside any
   brief. When it names briefs, section 4.3 applies unchanged: an unresolved incident
-  keeps each affected brief flagged and excluded from Next-up.
+  keeps each affected brief flagged and excluded from Next-up. The rule of section 4.3
+  that `affects` names one or more briefs does not bind an incident.
+
+**When an incident is filed, and what may be added later.** The rules above bind from the
+first commit of the entry, so an incident is filed once its cause and its actions are
+known. Until the entry is resolved, it MAY grow by appending only: new `timeline` events,
+new `actions`, new `actions-become` IDs and new `run-by` identities. An item already
+written MUST NOT be removed or rewritten (section 3.1). `postmortem-by` and
+`postmortem-ruling` are added in the same change that sets `resolved: true`; that change
+is the section 3.3 resolution transition, and adding those two fields is part of it.
 
 **No automatic action tier.** The incident object records and gates; it does not act. A
 conforming implementation MUST NOT run, schedule or dispatch any procedure against a live
@@ -328,12 +338,45 @@ human who did not run it. Concretely, an entry with `kind: incident` MUST NOT ca
 `resolved: true` unless:
 
 1. `postmortem-by` names a human with a `human:<name>` token. It is a `gate: human`
-   sign-off in the sense of `lifecycle-v1.md` §4.3: a model or a role identity MUST NOT
-   stand in for it.
+   sign-off (`lifecycle-v1.md` §4.3), and, as for the design-approval gate
+   (`lifecycle-v1.md` §4.4), a model or a role identity MUST NOT stand in for it.
 2. The name in `postmortem-by` does not appear among the `human:<name>` tokens in
-   `run-by`.
+   `run-by`, evaluated as set out below. Condition 2 passes only when it has been
+   evaluated on real names and they do not match.
 3. The entry still satisfies every rule above. A postmortem is signed on the incident as
    recorded, cause and actions included.
+
+The gate applies to every incident whose `resolved` value parses to boolean true, however
+that value is spelled in the file. An implementation MUST bind the gate to the parsed
+value, never to the literal token `true`, so that another spelling a parser reads as true
+cannot step around it.
+
+**How condition 2 is evaluated.** A real name is the part of a `human:` token after the
+colon when it consists only of `[0-9A-Za-z_]` characters. Names are compared after
+lowercasing, so `human:Ann` and `human:ann` are the same name; this matches the reference
+stamp reader, which lowercases each name it parses and treats a stamp with no real name as
+the placeholder (`statusgen/decisionruling.go:145`, `:698`). The literal placeholder
+`human:<name>` names nobody (section 7.5) and MUST NOT compare equal to anything,
+including another placeholder. So:
+
+- If `run-by` holds no `human:` token (the responders were only agent roles or
+  automations), condition 2 holds.
+- If `postmortem-by` and every `human:` token in `run-by` are real names, condition 2
+  holds exactly when the signer's normalised name is not among the responders'
+  normalised names.
+- Otherwise, when `postmortem-by` or any `human:` token in `run-by` is the placeholder,
+  condition 2 is **could-not-check**. Nothing in the entry identifies the human behind a
+  placeholder responder, so there is nothing to compare the signer with. A
+  `postmortem-ruling` does not change this: it corroborates who signed (section 7.5
+  condition 4), not who responded. Could-not-check MUST fail the gate, under its own
+  named reason (`independence-unchecked`) so that it is not mistaken for a name match,
+  and MUST NEVER be reported as a pass.
+
+The consequence is deliberate. On a public repository the placeholder is the only form a
+human stamp can take (section 7.5), so an incident there that a human responded to cannot
+close through this gate until a later revision defines an anchor that identifies the
+responders. Until then such an incident stays open, and the open entry is what records
+that its independent review has not been shown.
 
 Withdrawal (section 3.3) is a close. An incident judged after the fact not to have been an
 incident is withdrawn by the same signed `resolved: true` flip, with the body explaining
@@ -350,20 +393,26 @@ corroboration check:
   7.5. When present, the section 7.5 corroboration check applies to it unchanged, reading
   the incident's `F-<slug>` wherever that section reads the record's `DR-<slug>`: the
   ruling comment must name the incident's ID, and its decision issue must carry the marker
-  `<!-- decision-gate: F-<slug> -->`. The same failure reasons apply, and so does the
+  `<!-- decision-gate: F-<slug> -->`. Only that marker form satisfies section 7.5
+  condition 6 for an incident: its second branch, a brief whose `design:` cites the
+  record, does not apply, because no brief cites a finding through `design:`. The same
+  failure reasons apply, and so does the
   placeholder rule: a `postmortem-by` placeholder with no resolvable `postmortem-ruling`
   is `placeholder-unratified`.
 - A real-name `postmortem-by` with no `postmortem-ruling` is corroborated the way any
   `human:<name>` stamp is: through the human-login map against the reviews and comments
   on the pull request that sets `resolved: true`.
 
-**What the gate does and does not attest.** Condition 2 compares names as written. It is
-an attribution check on authored text, not an identity check: nothing stops one actor
-from writing a `run-by` list that omits them. Corroboration ties the signer's name to a
-forge account that really posted the sign-off, but it cannot show that account took no
-part in the response. A conforming implementation MUST NOT claim signer≠responder as a
-mechanical boundary. This is the same attribution-not-identity limit section 7.4 declares
-for `decided-by` and `lifecycle-v1.md` §7.1.2 declares for verification.
+**What the gate does and does not attest.** Condition 2 compares normalised names as
+written. It is an attribution check on authored text, not an identity check: nothing
+stops one actor from writing a `run-by` list that omits them. Corroboration ties the
+signer's name to a forge account that really posted the sign-off, but it cannot show that
+account took no part in the response. Where either side is the placeholder, which is
+every human stamp on a public repository, the gate attests nothing about independence: it
+reports could-not-check and the incident stays open. A conforming implementation MUST NOT
+claim signer≠responder as a mechanical boundary. This is the same attribution-not-identity
+limit section 7.4 declares for `decided-by` and `lifecycle-v1.md` §7.1.2 declares for
+verification.
 
 ## 5. INTAKE register
 
@@ -967,8 +1016,10 @@ A conforming linter MUST:
 8. Flag any register entry whose format does not match sections 4.2, 5.2 or 6.2.
    **Diverges for FINDINGS** — the reference implementation validates each `affects:`
    entry it finds, but accepts a finding whose `affects:` is empty, which section 4.3
-   forbids. The INTAKE half (date and disposition key) holds. See the divergence
-   section.
+   forbids. The INTAKE half (date and disposition key) holds. An entry with
+   `kind: incident` is excepted: section 4.6 lets its `affects:` be empty, so an empty
+   `affects:` on an incident is conforming and is not part of this divergence. See the
+   divergence section.
 9. Flag any REQUIREMENTS entry whose `impact` is missing or outside the ordered
    vocabulary of section 6.2, naming the offending value (sections 3.5, 6.3).
 10. Flag any `satisfies:` entry on a brief that does not match the requirement-ref
@@ -992,8 +1043,10 @@ A conforming linter MUST:
     identical to its `trigger`, or whose `actions-become` holds an entry that is not a
     typed brief or INTAKE ID or that dereferences to nothing in this repository. And flag,
     as a hard PROBLEM, any such entry with `resolved: true` that fails the postmortem gate
-    of section 4.6: no `postmortem-by` naming a human, or a `postmortem-by` name that
-    appears in `run-by`.
+    of section 4.6: no `postmortem-by` naming a human, a `postmortem-by` name that
+    appears in `run-by` after normalisation, or an independence check that is
+    could-not-check because either side is the placeholder (`independence-unchecked`,
+    never a pass). The gate binds to the parsed boolean value of `resolved`.
 
 A conforming consumer of the REQUIREMENTS register that dereferences requirement ids on behalf
 of another record (section 6.6) MUST resolve them three-state and MUST NOT treat an unknown,
