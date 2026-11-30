@@ -3420,10 +3420,40 @@ func stripBase64Whitespace(s string) string {
 	}, s)
 }
 
+// ghBlobBytes reads the blob with object id oid through the git blobs API, which serves
+// blobs the Contents API leaves out for size. ok is true only when the answer names oid, is
+// base64-served and its decoded bytes hash to oid as a git blob; any failed or unproven read
+// is ok false, so the caller's read stays unproven and never becomes an empty file.
+func (g *GitHubForge) ghBlobBytes(repo ForgeRepo, oid string) ([]byte, bool) {
+	if len(oid) != 40 && len(oid) != 64 {
+		return nil, false
+	}
+	if _, err := hex.DecodeString(oid); err != nil {
+		return nil, false
+	}
+	var w struct {
+		SHA      string `json:"sha"`
+		Content  string `json:"content"`
+		Encoding string `json:"encoding"`
+	}
+	if err := g.doJSON(http.MethodGet, fmt.Sprintf("/repos/%s/%s/git/blobs/%s", repo.Owner, repo.Name, oid), nil, &w); err != nil {
+		return nil, false
+	}
+	if w.Encoding != "base64" || !strings.EqualFold(w.SHA, oid) {
+		return nil, false
+	}
+	b, err := base64.StdEncoding.DecodeString(stripBase64Whitespace(w.Content))
+	if err != nil || !gitBlobMatches(oid, b) {
+		return nil, false
+	}
+	return b, true
+}
+
 // ReadFile reads a file's content at a ref via the Contents API. A 404 propagates as a
 // *ForgeAPIError (IsForgeNotFound true) so a caller can distinguish "absent" from "unreadable".
 // A read whose bytes are shown to be the served blob costs one more request, the tree-entry
-// lookup that decides whether it is a regular file (ghTreeEntryKind).
+// lookup that decides whether it is a regular file (ghTreeEntryKind); a file served with its
+// content left out for size costs one more again, the blob read (ghBlobBytes).
 func (g *GitHubForge) ReadFile(repo ForgeRepo, in ReadFileInput) (*FileContent, error) {
 	path := fmt.Sprintf("/repos/%s/%s/contents/%s?ref=%s",
 		repo.Owner, repo.Name, in.File, url.QueryEscape(in.Ref))
@@ -3437,6 +3467,13 @@ func (g *GitHubForge) ReadFile(repo ForgeRepo, in ReadFileInput) (*FileContent, 
 	decoded, derr := base64.StdEncoding.DecodeString(stripBase64Whitespace(w.Content))
 	if derr != nil {
 		return nil, Unverifiable("cannot decode base64 content for "+in.File, derr)
+	}
+	if w.Type == "file" && w.Encoding == "none" && w.Content == "" && strings.Trim(w.Path, "/") == strings.Trim(in.File, "/") {
+		// The Contents API leaves out the content of a file over its size limit (#7933).
+		// Read the served blob itself; its bytes stand in only when proven to be that blob.
+		if b, ok := g.ghBlobBytes(repo, w.SHA); ok {
+			decoded, w.Encoding = b, "base64"
+		}
 	}
 	kind := ghContentsKind(w, in.File, decoded)
 	if kind == ghKindBlobProven {
