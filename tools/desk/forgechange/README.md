@@ -12,6 +12,25 @@ The `ForgeID` on an outcome is not always the same kind of id. For `already-pres
 
 Set `Config.Audit` to receive one `AuditRecord` per outcome: the time, operation, repository, change, head, result, the forge id of what was written and, for inline comments, the path, line and key. A refusal before any write is recorded as `refused`, and a write that failed or never ran because the run stopped as `failed`. `PublishComment` and `AddReaction` record when a sink is set. `PublishReviewComments` refuses to run without one. The library keeps no audit file of its own, and a record never quotes a body.
 
+## Issues
+
+`Issue` reads one issue: number, state (`open` or `closed`), title, body, author, created and updated times, URL, GitLab's confidential flag and `Digest`, which is `IssueDigest(title, body)`. A pull request or merge request number is refused. On GitHub the read reports which kind the number is; on GitLab only the issue endpoint is asked, and issue and merge request numbers are separate sequences.
+
+`IssuesUpdatedSince` returns issues updated at or after a bound, in every state, with pull and merge requests left out. Coverage works as for `ChangesUpdatedSince`: an incomplete read leaves `ObservedUpTo` zero, so keep the previous watermark. A listed record carries no confidential flag and no comments, so read the issue with `Issue` before acting on it.
+
+`IssueComments` reads an issue's whole conversation, oldest first. The number is first read as an issue, so a change number is refused. GitLab system notes and internal notes are left out.
+
+`PublishIssueComment` posts a comment on an issue. Pass the `Digest` from the `Issue` read the comment answers. Before writing, or before accepting an already-posted receipt, the library checks that the body is 1 to 16 KiB, the live repository visibility is inside `MaxVisibility`, the body passes the same publication scans as `PublishComment`, and a fresh read shows the issue open, not confidential and still at that digest. An edit to the title or body after the caller's read is refused. Key the caller's receipt store on `IssueCommentKey(number, digest, body)` and set `AlreadyPosted` when it holds one; a replay then records `already-present` and does not write. The audit record has operation `issue-comment` and carries the digest. Labelling, closing, assigning and editing issues are not offered.
+
+Issue permissions:
+
+| Forge | Read (`Issue`, `IssuesUpdatedSince`, `IssueComments`) | Comment (`PublishIssueComment`) |
+|---|---|---|
+| GitHub App installation token | Issues: read, Metadata: read | Issues: write |
+| GitLab token | `read_api` | `api`, held by a project member of Reporter rank or above |
+
+The visibility check reads the repository (GitHub Metadata: read, GitLab `read_api`). GitLab returns a confidential issue only to members who can see it; the library refuses to comment on one, whatever the token can read. Internal notes are dropped from `IssueComments` even when the token can read them.
+
 `ChangedFiles` brackets the file list with change reads and returns the observed head. Compare it with any earlier head before using their data together.
 
 The GitLab conversation list carries comment text and identifiers. For command discovery, fetch the individual MR note using GitLab's notes API for its visibility, author type and unrounded edit timestamps.

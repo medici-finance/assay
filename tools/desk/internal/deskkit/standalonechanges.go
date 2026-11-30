@@ -42,6 +42,7 @@ type StandaloneChanges struct {
 	kind      ForgeKind
 	repo      ForgeRepo
 	changeURL string
+	issueURL  string
 	notice    func(string)
 	audit     func(StandaloneAuditRecord)
 }
@@ -84,6 +85,7 @@ func NewStandaloneChanges(cfg StandaloneChangeConfig) (*StandaloneChanges, error
 			return nil, errors.New("GitHub project must be on github.com")
 		}
 		c.changeURL = cfg.ProjectURL + "/pull/"
+		c.issueURL = cfg.ProjectURL + "/issues/"
 	case cfg.GitLabInstance != "":
 		kind = ForgeGitLab
 		base := *proj
@@ -108,6 +110,7 @@ func NewStandaloneChanges(cfg StandaloneChangeConfig) (*StandaloneChanges, error
 		gitlabBase = base.String()
 		apiBase = gitlabBase
 		c.changeURL = cfg.ProjectURL + "/-/merge_requests/"
+		c.issueURL = cfg.ProjectURL + "/-/issues/"
 	default:
 		return nil, errors.New("project must identify github.com or the configured GitLab installation")
 	}
