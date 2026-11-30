@@ -173,10 +173,15 @@ Two limits to keep in mind:
   response.
 - **A placeholder cannot be compared.** The literal `human:<name>` placeholder names
   nobody. If the signer or any human responder is written as the placeholder, which is
-  every human stamp on a public repository, the independence check is could-not-check,
-  never a pass, and the incident cannot close through the gate. A `postmortem-ruling:`
-  link shows who signed, not who responded, so it does not lift this. Reason: passing
-  here would let a responder sign their own postmortem with every record honest.
+  every human stamp on a public repository, the independence check is could-not-check
+  (`independence-unchecked`), never a pass, and the incident cannot close through the
+  gate. That includes an incident run only by agent roles and signed with the
+  placeholder. A `postmortem-ruling:` link shows who signed, not who responded, so it does
+  not lift this. Reason: passing here would let a responder sign their own postmortem
+  with every record honest.
+- **A stamp must be read whole.** A `human:` stamp that is neither a real name (only
+  letters, digits and `_`) nor the placeholder, such as `human:ann-smith`, is
+  could-not-check too (`stamp-unparsed`). It is never shortened to `ann`.
 - **Nothing runs.** An incident records and gates. No tool executes, schedules or
   dispatches anything because of an incident entry; its actions are carried out only as
   briefs or intake entries.

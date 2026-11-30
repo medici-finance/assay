@@ -341,8 +341,8 @@ human who did not run it. Concretely, an entry with `kind: incident` MUST NOT ca
    sign-off (`lifecycle-v1.md` §4.3), and, as for the design-approval gate
    (`lifecycle-v1.md` §4.4), a model or a role identity MUST NOT stand in for it.
 2. The name in `postmortem-by` does not appear among the `human:<name>` tokens in
-   `run-by`, evaluated as set out below. Condition 2 passes only when it has been
-   evaluated on real names and they do not match.
+   `run-by`, evaluated as set out below. Condition 2 passes only in the two real-name
+   cases listed there; every other case is could-not-check and fails the gate.
 3. The entry still satisfies every rule above. A postmortem is signed on the incident as
    recorded, cause and actions included.
 
@@ -351,31 +351,45 @@ that value is spelled in the file. An implementation MUST bind the gate to the p
 value, never to the literal token `true`, so that another spelling a parser reads as true
 cannot step around it.
 
-**How condition 2 is evaluated.** A real name is the part of a `human:` token after the
-colon when it consists only of `[0-9A-Za-z_]` characters. Names are compared after
-lowercasing, so `human:Ann` and `human:ann` are the same name; this matches the reference
-stamp reader, which lowercases each name it parses and treats a stamp with no real name as
-the placeholder (`statusgen/decisionruling.go:145`, `:698`). The literal placeholder
-`human:<name>` names nobody (section 7.5) and MUST NOT compare equal to anything,
-including another placeholder. So:
+**How condition 2 is evaluated.** Each `human:` token in `postmortem-by` and `run-by` is
+read as a whole: its text runs from just after `human:` to the next whitespace, quote,
+comma or closing bracket, or to the end of the value. That text takes one of three forms:
 
-- If `run-by` holds no `human:` token (the responders were only agent roles or
-  automations), condition 2 holds.
-- If `postmortem-by` and every `human:` token in `run-by` are real names, condition 2
-  holds exactly when the signer's normalised name is not among the responders'
-  normalised names.
-- Otherwise, when `postmortem-by` or any `human:` token in `run-by` is the placeholder,
-  condition 2 is **could-not-check**. Nothing in the entry identifies the human behind a
-  placeholder responder, so there is nothing to compare the signer with. A
+- a **real name**, when every character is in `[0-9A-Za-z_]`. Real names are compared
+  after lowercasing, so `human:Ann` and `human:ann` are the same name. This matches the
+  reference stamp reader, which lowercases each name it parses
+  (`statusgen/decisionruling.go:145`, `:698`);
+- the **placeholder**, the literal `<name>`. It names nobody (section 7.5) and MUST NOT
+  compare equal to anything, including another placeholder;
+- an **unparsed stamp**, anything else (for example `human:ann-smith` or an empty
+  `human:`). It MUST NOT be cut down to a leading run of name characters. The reference
+  stamp pattern (`statusgen/corroborate.go:382`) matches only the leading
+  `[0-9A-Za-z_]` run and would read `human:ann-smith` as `ann`, so an implementation of
+  this gate MUST check that the whole text matched before it uses the name.
+
+Condition 2 is then decided as follows. Only the first two cases are a pass:
+
+- `postmortem-by` is a real name and `run-by` contains no `human:` token (the responders
+  were only agent roles or automations): condition 2 is met.
+- `postmortem-by` and every `human:` token in `run-by` are real names: condition 2 is met
+  exactly when the signer's lowercased name is not among the responders' lowercased
+  names.
+- `postmortem-by` or any `human:` token in `run-by` is the placeholder, on either side
+  and whatever else the entry carries, including a `run-by` of agent roles only:
+  condition 2 is **could-not-check**, reason `independence-unchecked`. A placeholder
+  names nobody, so the entry cannot show that the signer did not respond. A
   `postmortem-ruling` does not change this: it corroborates who signed (section 7.5
-  condition 4), not who responded. Could-not-check MUST fail the gate, under its own
-  named reason (`independence-unchecked`) so that it is not mistaken for a name match,
-  and MUST NEVER be reported as a pass.
+  condition 4), not who responded.
+- `postmortem-by` or any `human:` token in `run-by` is an unparsed stamp, and no
+  placeholder is present: condition 2 is **could-not-check**, reason `stamp-unparsed`.
+
+Could-not-check MUST fail the gate under its named reason, so that it is not mistaken for
+a name match, and MUST NEVER be reported as a pass. No field, link or flag bypasses it.
 
 The consequence is deliberate. On a public repository the placeholder is the only form a
-human stamp can take (section 7.5), so an incident there that a human responded to cannot
-close through this gate until a later revision defines an anchor that identifies the
-responders. Until then such an incident stays open, and the open entry is what records
+human stamp can take (section 7.5), so no incident there can close through this gate,
+whoever responded, until a later revision defines an anchor that identifies the signer and
+the responders. Until then such an incident stays open, and the open entry is what records
 that its independent review has not been shown.
 
 Withdrawal (section 3.3) is a close. An incident judged after the fact not to have been an
@@ -396,9 +410,10 @@ corroboration check:
   `<!-- decision-gate: F-<slug> -->`. Only that marker form satisfies section 7.5
   condition 6 for an incident: its second branch, a brief whose `design:` cites the
   record, does not apply, because no brief cites a finding through `design:`. The same
-  failure reasons apply, and so does the
-  placeholder rule: a `postmortem-by` placeholder with no resolvable `postmortem-ruling`
-  is `placeholder-unratified`.
+  failure reasons apply, and so does the placeholder rule: a `postmortem-by` placeholder
+  with no resolvable `postmortem-ruling` is `placeholder-unratified`. A resolvable ruling
+  corroborates the signature only: condition 2 on a placeholder `postmortem-by` stays
+  could-not-check (`independence-unchecked`), and the gate still fails.
 - A real-name `postmortem-by` with no `postmortem-ruling` is corroborated the way any
   `human:<name>` stamp is: through the human-login map against the reviews and comments
   on the pull request that sets `resolved: true`.
@@ -408,8 +423,10 @@ written. It is an attribution check on authored text, not an identity check: not
 stops one actor from writing a `run-by` list that omits them. Corroboration ties the
 signer's name to a forge account that really posted the sign-off, but it cannot show that
 account took no part in the response. Where either side is the placeholder, which is
-every human stamp on a public repository, the gate attests nothing about independence: it
-reports could-not-check and the incident stays open. A conforming implementation MUST NOT
+every human stamp on a public repository, the gate attests nothing about independence,
+even when every responder is an agent role: it reports could-not-check
+(`independence-unchecked`) and the incident stays open. An unparsed stamp is
+could-not-check in the same way (`stamp-unparsed`). A conforming implementation MUST NOT
 claim signer≠responder as a mechanical boundary. This is the same attribution-not-identity
 limit section 7.4 declares for `decided-by` and `lifecycle-v1.md` §7.1.2 declares for
 verification.
@@ -1045,8 +1062,10 @@ A conforming linter MUST:
     as a hard PROBLEM, any such entry with `resolved: true` that fails the postmortem gate
     of section 4.6: no `postmortem-by` naming a human, a `postmortem-by` name that
     appears in `run-by` after normalisation, or an independence check that is
-    could-not-check because either side is the placeholder (`independence-unchecked`,
-    never a pass). The gate binds to the parsed boolean value of `resolved`.
+    could-not-check because either side is the placeholder, including when `run-by`
+    names only agent roles (`independence-unchecked`), or because a stamp is neither a
+    real name nor the placeholder (`stamp-unparsed`). Neither is ever a pass. The gate
+    binds to the parsed boolean value of `resolved`.
 
 A conforming consumer of the REQUIREMENTS register that dereferences requirement ids on behalf
 of another record (section 6.6) MUST resolve them three-state and MUST NOT treat an unknown,
