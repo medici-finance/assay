@@ -33,7 +33,7 @@ The visibility check reads the repository (GitHub Metadata: read, GitLab `read_a
 
 `ChangedFiles` brackets the file list with change reads and returns the observed head. Compare it with any earlier head before using their data together.
 
-The GitLab conversation list carries comment text and identifiers. For command discovery, fetch the individual MR note using GitLab's notes API for its visibility, author type and unrounded edit timestamps.
+The GitLab conversation list carries comment text and identifiers. System notes and internal notes are left out of it, as they are from `IssueComments`. For command discovery, fetch the individual MR note using GitLab's notes API for its visibility, author type and unrounded edit timestamps.
 
 Build against a pinned Assay source checkout. Add your module and Assay's `tools/desk` module to a temporary Go workspace. The workspace uses the Assay module's sibling replacements.
 

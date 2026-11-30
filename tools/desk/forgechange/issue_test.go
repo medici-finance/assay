@@ -353,3 +353,23 @@ func TestIssueJSONShape(t *testing.T) {
 		t.Fatalf("JSON = %s (%v), want %s", raw, err, want)
 	}
 }
+
+// regression: #7915
+func TestChangeCommentsDropInternal(t *testing.T) {
+	notes := `[{"id":5,"body":"first","author":{"id":3,"username":"a"}},` +
+		`{"id":6,"body":"members only","internal":true,"author":{"id":3,"username":"a"}}]`
+	c, err := New(Config{Forge: "gitlab", ProjectURL: "https://gitlab.example/org/repo", Repository: "org/repo", Token: "fixture",
+		HTTPClient: &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
+			if req.Method != http.MethodGet || req.URL.EscapedPath() != "/api/v4/projects/org%2Frepo/merge_requests/7/notes" {
+				t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
+			}
+			return jsonResponse(req, 200, notes), nil
+		})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Comments(7)
+	if err != nil || len(got) != 1 || got[0].DatabaseID != 5 {
+		t.Fatalf("comments = %+v, %v", got, err)
+	}
+}
