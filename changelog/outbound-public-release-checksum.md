@@ -1,0 +1,1 @@
+- The publication scanner recognizes the cert-manager v1.21.3 manifest checksum when its adjacent download URL and full SHA-256 match independently checked release data. The check runs offline.
