@@ -28,7 +28,10 @@ Before any Verify row or model-attested result, require a successful `deskdispat
 re-reads the dispatcher-owned pre-work record and stamp, binding repository, merged
 source, brief inputs, actual model and tier. PENDING, absent, refused, mismatched or
 unreadable means no admission. Never substitute an implementation PR, self-stamp, or
-write a verification result to obtain admission. Carry the returned
+write a verification result to obtain admission. For a pre-merge target (an UNMERGED
+change head named in your Target repo line) there is no Evidence: report the rows to the
+desk only, and re-run the check before each row, because a moved head voids the run.
+Otherwise, carry the returned
 `Verification-Attestation` binding into Evidence and check it again before landing;
 Evidence-section edits do not change the attested source or Verify commands. Leave the
 home detached at its source and in place when you return: the desk lands your rows from
@@ -218,10 +221,14 @@ credited.
 - **Corroborate closure authority on the host.** For GitHub landings, pass `--acceptance-forge` explicitly to
   `deskevidence` for Evidence, row-flip and outcome landings and to `deskevidence flip`.
   A verified outcome lints the entire landed tree, so a protected transition on another
-  brief also needs this permission. The flag permits fresh read-only approval reads;
+  brief may need this permission. The flag permits fresh read-only approval reads;
   it grants no approval, row credit or lifecycle advancement. Keep authored Verify commands
-  and network-off execution unchanged. An unavailable repository origin or approval read
-  still holds the landing, and a refuted approval still refuses it. Retain the diagnostic
+  and network-off execution unchanged. Submit the verified outcome to `deskevidence`:
+  lint PROBLEMs on other briefs are notices there. A PROBLEM on a brief the record closes
+  or one with no recognizable brief key refuses the record. A Verify row requiring clean
+  repo-wide lint still needs its own pinned host witness under brief rule 51. For the
+  closure being recorded, an unavailable repository origin or approval read still holds
+  the landing, and a refuted approval still refuses it. Retain the diagnostic
   and route the missing capability; never clear Git configuration, substitute an origin
   or borrow a stored human login to make authority pass.
   The landing tool binds its own minted GitHub verifier credential to opted-in host audits,

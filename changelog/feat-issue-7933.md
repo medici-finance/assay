@@ -1,0 +1,2 @@
+### Fixed
+- `deskevidence` can land Evidence again when a file it must read as a plain record has grown past 1 MB. The GitHub Contents API serves such a file with its content left out, which the landing treated as unproven and refused (exit 6). The GitHub forge now reads that file's blob through the git blobs API and accepts the bytes only when they hash to the served blob id; the tree entry's mode still decides whether it is a regular file, and every read the blob API cannot prove stays could-not-check.

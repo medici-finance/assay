@@ -159,9 +159,9 @@
       "owner": "statusgen/containercredit.go — method.placeWitness caller maintainer"
     },
     "s033": {
-      "operation": "historyGit(cc.dir, \"blame\", \"--line-porcelain\", \"-L\", fmt.Sprintf(\"%d,%d\", c.header, c.bracket), \"--\", cc.base)",
+      "operation": "historyGit(cc.dir, \"blame\", \"--line-porcelain\", \"-L\", fmt.Sprintf(\"%d,%d\", first, last), \"--\", cc.base)",
       "why": "Provenance blame retains native execution. TestBlameNativeBoundary reproduces different introducing-commit assignments for a synthetic repeated-line history with the pinned go-git engine. Working-tree callers also require uncommitted-line attribution absent from the upstream committed-blob API. No decoded library author is substituted for the existing raw-header identity authority.",
-      "owner": "statusgen/containercredit.go — method.provenance caller maintainer"
+      "owner": "statusgen/containercredit.go — method.provenanceLines caller maintainer"
     },
     "s034": {
       "operation": "isShallowRepository(cc.dir)",
@@ -404,9 +404,9 @@
       "owner": "statusgen/failfirst_ancestry.go — witnessCommit caller maintainer"
     },
     "s083": {
-      "operation": "exec.Command(\"git\", \"-C\", root, \"remote\", \"get-url\", \"origin\")",
+      "operation": "exec.Command(\"git\", append(args, \"origin\")...)",
       "why": "Native configuration query retains include/scope/environment and URL rewrite behavior. The existing canonical parser/local RemoteURL accessor does not by itself establish the effective native query contract; no additional configuration resolver or authority widening is added.",
-      "owner": "statusgen/forge.go — remoteOriginURL caller maintainer"
+      "owner": "statusgen/forge.go — remoteOriginURL and scanRootPublic caller maintainer"
     },
     "s084": {
       "operation": "exec.Command(d.bin, argv...)",
@@ -1213,8 +1213,8 @@
       "reason": "s032"
     },
     {
-      "key": "containercredit.go::method.provenance::seam#1",
-      "expression": "historyGit(cc.dir, \"blame\", \"--line-porcelain\", \"-L\", fmt.Sprintf(\"%d,%d\", c.header, c.bracket), \"--\", cc.base)",
+      "key": "containercredit.go::method.provenanceLines::seam#1",
+      "expression": "historyGit(cc.dir, \"blame\", \"--line-porcelain\", \"-L\", fmt.Sprintf(\"%d,%d\", first, last), \"--\", cc.base)",
       "disposition": "retained",
       "reason": "s033"
     },
@@ -1531,8 +1531,8 @@
       "reason": "s082"
     },
     {
-      "key": "forge.go::remoteOriginURL::direct#1",
-      "expression": "exec.Command(\"git\", \"-C\", root, \"remote\", \"get-url\", \"origin\")",
+      "key": "forge.go::gitRemoteOriginURLs::direct#1",
+      "expression": "exec.Command(\"git\", append(args, \"origin\")...)",
       "disposition": "retained",
       "reason": "s083"
     },
