@@ -173,8 +173,9 @@ session states the ruled posture rather than improvising it.
 
 ## Freshness
 
-The baseline was measured documentarily on 2026-08-08. The explicitly dated
-0.154.0 rows and the 0.162.1 native Goal qualification above are later measurements.
+The baseline was measured documentarily on 2026-08-08. The 0.162.1 native Goal
+qualification above is a later measurement. The rows labelled 0.172.0 come from
+the re-review described below, which ran no model.
 The binding is registered in `freshness.yaml` (harness-portability/07); an isolated
 Goal probe does not refresh the other capabilities.
 
