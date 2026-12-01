@@ -14,21 +14,25 @@ import (
 )
 
 // readSetRecorderShipped is THE switch for read-set judgement (review S20).
-// It is false while this build carries no recorder: no caller observes a
-// read set, the go floor never runs, and the library judges every
-// `(reads sha256:…)` token could-not-check (evaluation.ReasonNoRecorder),
-// so a row with one comes out exactly as the same row without it. The
-// recorder slice flips it, once it also supplies what the judge then needs:
-// a landing-identity binding on autoflip, a declared compile step for every
-// go row, and the kind of each listed child. It flips only with the known
-// limit brief 15 Task step 2 states accepted: the tracer reads clone3's
-// clone_args and path arguments from tracee memory while sibling threads
-// run, so an adversarial multi-threaded row can race those reads.
-const readSetRecorderShipped = false
+// It is true: this build ships the recorder, so every caller observes a
+// witness's read set, its introduction and the go floor, and the library
+// judges a `(reads sha256:…)` token. It is on because the judge now holds
+// each release path the review drove without it: autoflip runs the same
+// landing-identity binding as the reconcile fold, a go row whose read set
+// declares no compile step is could-not-check and the floor is taken at the
+// item's revision too, and a listing records each child's kind (a listing
+// written before kinds were is could-not-check). Turned false, no caller
+// observes a read set and every token is could-not-check
+// (evaluation.ReasonNoRecorder), so a row with one comes out exactly as the
+// same row without it. It is on with the known limit brief 15 Task step 2
+// states accepted: the tracer reads clone3's clone_args and path arguments
+// from tracee memory while sibling threads run, so an adversarial
+// multi-threaded row can race those reads.
+const readSetRecorderShipped = true
 
 // honourReadSets is what coverageOptionsFor reads. It is
-// readSetRecorderShipped; only tests assign it (recordedReadSets), to drive
-// the recorded path through the real callers.
+// readSetRecorderShipped; only tests assign it (recordedReadSets,
+// unrecordedReadSets), to drive either state through the real callers.
 var honourReadSets = readSetRecorderShipped
 
 // readSetOffLinuxToken is the Runner-cell token a row gets on goos, an OS the

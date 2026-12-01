@@ -650,10 +650,10 @@
    "new": "stop := func() bool { return false }"
   },
   {
-   "name": "switch: the read-set judgement shipped with no recorder (review S20)",
+   "name": "switch: the read-set judgement turned off although the recorder shipped (review S20)",
    "file": "readset_platform.go",
-   "old": "const readSetRecorderShipped = false",
-   "new": "const readSetRecorderShipped = true"
+   "old": "const readSetRecorderShipped = true",
+   "new": "const readSetRecorderShipped = false"
   },
   {
    "name": "switch: the judge honours a token although no recorder is declared (review S20)",

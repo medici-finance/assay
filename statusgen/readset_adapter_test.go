@@ -237,15 +237,16 @@ func coverageAF01(t *testing.T, root string) (modelFlipResult, bool, string) {
 // regression: #2026
 // TestCoverageCallersApplyFloor — build-less-brittle/15 row 11: autoflip's
 // dry run, the reconcile fold and --coverage all take coverageOptionsFor.
-// With no recorder in this build (readSetRecorderShipped false) none of them
-// judges the token: an unrelated change holds through each, as it does for
-// the row without one (review S20). With read sets honoured (the switch the
-// recorder slice flips, injected here) a recorded read set releases an
+// With the switch off (no recorder, unrecordedReadSets) none of them judges
+// the token: an unrelated change holds through each, as it does for the row
+// without one (review S20). With read sets honoured (the switch, on in this
+// build and injected here too) a recorded read set releases an
 // unrelated change through each, and a compiled file planted missing from the
 // record refuses through each with the floor reason — the floor computed by
 // the adapter, never injected.
 func TestCoverageCallersApplyFloor(t *testing.T) {
 	t.Run("with no recorder the token is not judged", func(t *testing.T) {
+		unrecordedReadSets(t)
 		root := afReadSetFixture(t, []string{"a.go", "b.go", "go.mod"})
 		mustWriteFile(t, root, ".claude-plugin/marketplace.json", "{}\n")
 		mustGitCommitAll(t, root, "fixture: unrelated change")
