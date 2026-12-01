@@ -785,14 +785,21 @@ func (k StampKind) SettleRequest(tl StampTimeline, want []string, authority func
 
 // familyWord returns the family word of a versioned slug: the `-`/`.` separated word directly
 // before its first digit-bearing word, when that is not the slug's first (vendor) word.
-// `claude-opus-5-5` gives `opus`; `gpt-6-1-sol` and `opus` give none. The word carries no digit
-// by construction, so a version word (`5`) is never a family; a request is validated to
+// `claude-opus-5-5` gives `opus`. A version-first slug — vendor word, then ONE version word,
+// then the family word, as in `gemini-4-neon` — gives the word directly after the version
+// (#7918). `gpt-6-1-sol`, `gemini-4` and `opus` give none: a multi-word version is followed by
+// a suffix word, never a family, so `sol` stays unsettled. The word carries no digit by
+// construction, so a version word (`5`) is never a family; a request is validated to
 // [a-z0-9.-] before it reaches SettleRequest, so a match is letters only.
 func familyWord(slug string) (string, bool) {
 	words := strings.FieldsFunc(slug, func(r rune) bool { return r == '-' || r == '.' })
+	isVersion := func(w string) bool { return strings.ContainsAny(w, "0123456789") }
 	for i, w := range words {
-		if !strings.ContainsAny(w, "0123456789") {
+		if !isVersion(w) {
 			continue
+		}
+		if i == 1 && i+1 < len(words) && !isVersion(words[i+1]) {
+			return words[i+1], true
 		}
 		if i < 2 {
 			return "", false
