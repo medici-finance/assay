@@ -3185,6 +3185,9 @@ Unix process group or Windows job before releasing repository ownership. A crash
 unproven child cleanup leaves `assay-maintenance-active.json` in the common Git
 directory; subsequent maintenance refuses. An operator must confirm all owned Git
 children stopped before removing that custody marker. Its age alone never clears it.
+A running coordinator holds the repository locks while its own marker and receipts are
+on disk, so a second caller that finds them beside a held lock reports that owner as the
+holder and does no work. With no lock holder, the same custody refuses as above.
 
 These tasks retain **every object ID**, including unreachable objects that an
 unregistered reference clone may still borrow. Git removes only duplicate loose
@@ -3357,8 +3360,9 @@ operation. Unreadable/corrupt timestamps fail closed and require operator inspec
 Apply also owns the shared temporary-ref lock and records durable child custody before
 launching either index task. Process supervision owns the Unix group or Windows job;
 a coordinator crash or uncertain cleanup leaves the shared active marker and holds both
-maintenance modes until an operator confirms all owned Git children stopped. Native Git
-lockfiles are never automatically removed.
+maintenance modes until an operator confirms all owned Git children stopped. While the
+owning coordinator is still running and holds its lock, another caller, including a plan,
+reports `held` instead. Native Git lockfiles are never automatically removed.
 
 This is an explicit command for the repository supervisor to invoke; it does not install
 a scheduler or add work to every agent boot. It disables lazy fetching and all network

@@ -130,12 +130,18 @@ func Run(ctx context.Context, repo string, opts Options) (report Report, err err
 		return report, err
 	}
 	if opts.DryRun {
-		report.Before, err = inspect(ctx, repo)
-		if err != nil {
+		report.Skipped, err = settleCustody(repo, func() (e error) {
+			report.Before, e = inspect(ctx, repo)
+			return e
+		})
+		if err != nil || report.Skipped != "" {
 			return report, err
 		}
 		if pendingTempRefs(report.Before.TemporaryRefs) {
-			report.Skipped = "prior temporary reference cleanup requires operator confirmation"
+			// A live cleanup's pending receipt is its own, not a prior one.
+			if report.Skipped, _ = PreflightCustody(ctx, repo); report.Skipped == "" {
+				report.Skipped = "prior temporary reference cleanup requires operator confirmation"
+			}
 			return report, nil
 		}
 		if len(report.Before.Alternates) != 0 {
@@ -154,7 +160,7 @@ func Run(ctx context.Context, repo string, opts Options) (report Report, err err
 	if err != nil {
 		return report, err
 	}
-	if err := CheckCustody(ctx, repo); err != nil {
+	if report.Skipped, err = PreflightCustody(ctx, repo); err != nil || report.Skipped != "" {
 		return report, err
 	}
 	if _, err = readStamp(report.Before.CommonDir); err != nil {
@@ -186,7 +192,7 @@ func Run(ctx context.Context, repo string, opts Options) (report Report, err err
 	defer f.Close()
 	if err = deskkit.TryLockExclusive(f); err != nil {
 		if errors.Is(err, deskkit.ErrLockBusy) {
-			report.Skipped = "another coordinator is running"
+			report.Skipped = heldCoordinator
 			return report, nil
 		}
 		return report, fmt.Errorf("maintenance: lock could not be acquired: %w", err)
@@ -201,7 +207,7 @@ func Run(ctx context.Context, repo string, opts Options) (report Report, err err
 	defer tempLock.Close()
 	if err = deskkit.TryLockExclusive(tempLock); err != nil {
 		if errors.Is(err, deskkit.ErrLockBusy) {
-			report.Skipped = "another temporary reference cleanup is running"
+			report.Skipped = heldCleanup
 			return report, nil
 		}
 		return report, err
@@ -322,6 +328,60 @@ func pendingTempRefs(rows []TempRefResult) bool {
 		}
 	}
 	return false
+}
+
+// What a coordinator reports instead of working beside a live lock owner.
+const (
+	heldCoordinator = "another coordinator is running"
+	heldCleanup     = "another temporary reference cleanup is running"
+)
+
+// PreflightCustody is the custody gate for a coordinator that holds no lock yet.
+// A live owner writes the same active marker and pending receipts that a dead one
+// leaves behind, so an unlocked CheckCustody refusal is not final: held names a
+// live owner, and the caller must then do no work. It creates and clears nothing.
+// A caller that already holds the locks uses CheckCustody.
+func PreflightCustody(ctx context.Context, repo string) (held string, err error) {
+	return settleCustody(repo, func() error { return CheckCustody(ctx, repo) })
+}
+
+// settleCustody runs an unlocked custody read and, only if it refuses, asks the
+// existing locks whether a live owner explains the refusal. With no exclusive
+// owner it reads again while holding them shared, so the verdict returned cannot
+// belong to an owner that was still working. Shared mode keeps two refusing
+// callers from taking each other for an owner.
+func settleCustody(repo string, read func() error) (held string, err error) {
+	refusal := read()
+	if refusal == nil {
+		return "", nil
+	}
+	common, err := commonDir(repo)
+	if err != nil {
+		return "", refusal
+	}
+	// Same main-then-temprefs order as the coordinators.
+	for _, lock := range []struct{ name, held string }{{lockName, heldCoordinator}, {tempRefLockName, heldCleanup}} {
+		path := filepath.Join(common, lock.name)
+		// Owners create the lock before their custody and never unlink it, so
+		// an absent file has no owner and is not created here.
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return "", errors.Join(refusal, err)
+		}
+		f, err := OpenLock(path)
+		if err != nil {
+			return "", errors.Join(refusal, err)
+		}
+		defer f.Close()
+		if err := deskkit.TryLockShared(f); errors.Is(err, deskkit.ErrLockBusy) {
+			return lock.held, nil
+		} else if err != nil {
+			return "", errors.Join(refusal, err)
+		}
+		defer deskkit.UnlockFile(f)
+	}
+	return "", read()
 }
 
 // CheckCustody is a read-only metadata gate for both maintenance coordinators.
