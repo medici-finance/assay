@@ -56,6 +56,16 @@ const (
 	ReasonFloorOmits        = "the recorded read set omits a file the go toolchain compiles for this row"
 	ReasonFloorMissing      = "the read set records a go build but no compile-input floor was supplied"
 	ReasonReadSetBounds     = "the witness's recorded read set or its introduction could not be observed within the reader's bounds"
+	// ReasonNoCompileStep is why a go row whose read set records no
+	// build-family go invocation is could-not-check: the go floor has no
+	// invocation to compute, so a compiled file the record omits, or one added
+	// after the witness, could not be ruled out (review S20, prerequisite 2).
+	ReasonNoCompileStep = "the row runs go but its recorded read set declares no compile step (no go build, test, vet, run, install or list), so no compile-input floor can bound what it compiled"
+	// ReasonListNoKinds is why a read set holding a `list <path>` entry in
+	// the form written before listings recorded their children is
+	// could-not-check: a listed child that changed kind under one name
+	// cannot be ruled out (review S20, prerequisite 3).
+	ReasonListNoKinds = "the read set's list entry records no child kinds (written before listings recorded them), so a listed child that changed kind cannot be ruled out"
 	// ReasonNoRecorder is why no `(reads sha256:…)` token is judged while
 	// CoverageInput.ReadSetsRecorded is false: no recorder in this build
 	// writes a read set, so a token and its file are self-asserted, whoever
@@ -71,7 +81,7 @@ const (
 const (
 	EntryRead    = "read"    // a file opened for reading, mapped or executed
 	EntryStat    = "stat"    // a tracked file stat-ed or probed; judged by content
-	EntryList    = "list"    // a directory listed: its direct-children names are an input
+	EntryList    = "list"    // a directory listed: its direct children's names and kinds are an input; JSON ListEntry
 	EntryAbsent  = "absent"  // a path looked up and found absent
 	EntryDir     = "dir"     // a directory stat-ed or probed: its existence is an input
 	EntryHistory = "history" // repository history (.git) was read; no path
@@ -93,7 +103,10 @@ type ReadSetHeader struct {
 // the brief file, read from ancestry (its brief file holds the row and no
 // parent's does; a row more than one commit introduced has none), and, there,
 // the row's Runner cell and whether the read-set file existed in that commit.
-// Problem is non-empty when the caller refused to observe the file or the
+// IntroBound is whether the introducing commit's author is an identity the
+// caller's Evidence-actor policy accepts (the bound verifier or a roster
+// human): a read set landed by any other identity is self-asserted and never
+// judged. Problem is non-empty when the caller refused to observe the file or the
 // introduction within its own bounds (an over-size file or history object):
 // the claim is then could-not-check, never today's scope.
 type ReadSetObservation struct {
@@ -102,6 +115,7 @@ type ReadSetObservation struct {
 	IntroFound  bool
 	IntroRunner string
 	IntroFile   bool
+	IntroBound  bool
 	Problem     string
 }
 
@@ -272,6 +286,125 @@ func ParseGoRun(entry string) (GoRun, bool) {
 		}
 	}
 	return g, true
+}
+
+// The kinds a `list` entry records for each direct child, from the child's
+// git mode: a regular file, an executable file, a symbolic link, a
+// submodule, or a directory (a path with tracked entries below it).
+const (
+	KindFile      = "file"
+	KindExec      = "exec"
+	KindSymlink   = "symlink"
+	KindSubmodule = "submodule"
+	KindDir       = "dir"
+)
+
+// KindOfMode is the child kind of a tree entry with git mode m.
+func KindOfMode(m string) string {
+	switch m {
+	case "100755":
+		return KindExec
+	case "120000":
+		return KindSymlink
+	case "160000":
+		return KindSubmodule
+	case "040000", "40000":
+		return KindDir
+	}
+	return KindFile
+}
+
+func knownKind(k string) bool {
+	switch k {
+	case KindFile, KindExec, KindSymlink, KindSubmodule, KindDir:
+		return true
+	}
+	return false
+}
+
+// ChildKinds is the direct children of directory dir ("." the toplevel) in a
+// tree listing, each with its kind: a child with entries below it is a
+// directory, any other takes its own mode's kind.
+func ChildKinds(entries []TreeEntry, dir string) map[string]string {
+	out := map[string]string{}
+	for _, e := range entries {
+		c, ok := underDir(dir, e.Path)
+		if !ok {
+			continue
+		}
+		full := c
+		if dir != "." {
+			full = dir + "/" + c
+		}
+		if e.Path == full {
+			if out[c] != KindDir {
+				out[c] = KindOfMode(e.Mode)
+			}
+			continue
+		}
+		out[c] = KindDir
+	}
+	return out
+}
+
+// ListEntry renders a `list` entry line: the directory and each direct
+// child's name and kind, as encoding/json's Marshal writes the object
+// {"dir":…,"children":{…}} (keys sorted), written without it.
+func ListEntry(dir string, children map[string]string) string {
+	var b strings.Builder
+	b.WriteString(EntryList + ` {"dir":`)
+	writeGoJSONString(&b, dir)
+	b.WriteString(`,"children":{`)
+	names := make([]string, 0, len(children))
+	for n := range children {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for i, n := range names {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		writeGoJSONString(&b, n)
+		b.WriteByte(':')
+		writeGoJSONString(&b, children[n])
+	}
+	b.WriteString("}}")
+	return b.String()
+}
+
+// ParseListEntry reads a `list` entry line in the form ListEntry writes. The
+// body must be one JSON object holding exactly "dir" (a clean in-tree path)
+// and "children" (an object of child names, each one path element, to a
+// known kind); anything else is malformed. legacy is true for the form
+// written before listings recorded kinds (`list <path>`), which names the
+// directory only.
+func ParseListEntry(entry string) (dir string, children map[string]string, legacy, ok bool) {
+	body, found := strings.CutPrefix(entry, EntryList+" ")
+	if !found {
+		return "", nil, false, false
+	}
+	if !strings.HasPrefix(body, "{") {
+		return body, nil, true, readSetPathOK(body)
+	}
+	v, err := decodeJSON([]byte(body))
+	obj, isObj := v.(map[string]any)
+	if err != nil || !isObj || len(obj) != 2 {
+		return "", nil, false, false
+	}
+	d, isStr := obj["dir"].(string)
+	kids, isKids := obj["children"].(map[string]any)
+	if !isStr || !isKids || !readSetPathOK(d) {
+		return "", nil, false, false
+	}
+	children = make(map[string]string, len(kids))
+	for n, k := range kids {
+		ks, isStr := k.(string)
+		if !isStr || !knownKind(ks) || n == "" || n == "." || n == ".." || strings.Contains(n, "/") {
+			return "", nil, false, false
+		}
+		children[n] = ks
+	}
+	return d, children, false, true
 }
 
 // Subcommand is the go tool subcommand the exec ran: Args[1], or the one after
@@ -479,7 +612,11 @@ func ParseReadSet(content []byte) (ReadSetHeader, []string, error) {
 			if _, ok := ParseGoRun(l); !ok {
 				return h, nil, fmt.Errorf("malformed entry %q", l)
 			}
-		case EntryRead, EntryStat, EntryList, EntryAbsent, EntryDir:
+		case EntryList:
+			if _, _, _, ok := ParseListEntry(l); !ok {
+				return h, nil, fmt.Errorf("malformed entry %q", l)
+			}
+		case EntryRead, EntryStat, EntryAbsent, EntryDir:
 			if !readSetPathOK(rest) {
 				return h, nil, fmt.Errorf("malformed path in entry %q", l)
 			}
@@ -502,15 +639,18 @@ func readSetPathOK(p string) bool {
 // readSet is a counted read set, its paths with the exempt ones subtracted.
 // Each kind of entry is a set, so a path recorded twice is judged once.
 type readSet struct {
-	files   map[string]bool // read and stat entries
-	all     map[string]bool // every read and stat path, exempt ones included (the floor's comparison)
-	lists   map[string]bool
+	files   map[string]bool              // read and stat entries
+	all     map[string]bool              // every read and stat path, exempt ones included (the floor's comparison)
+	lists   map[string]map[string]string // a listed directory -> its children's kinds
 	absent  map[string]bool
 	dirs    map[string]bool
 	history bool
 	goRuns  []string
-	paths   int // distinct non-exempt path entries
-	exempt  int // distinct recorded path entries subtracted as bookkeeping
+	// goRow is whether the row runs go: its Command invokes the go tool, or
+	// the set records a go exec or reads a go module or workspace file.
+	goRow  bool
+	paths  int // distinct non-exempt path entries
+	exempt int // distinct recorded path entries subtracted as bookkeeping
 }
 
 // exempt reports whether a change to repo path p can never stale a witness of
@@ -558,13 +698,17 @@ func (x *evalCtx) judgeReadSet(sc witnessScope, r VerifyRow, w Witness) (rs *rea
 	}
 	// The introduction binding: the row arrived carrying this token, with its
 	// file, in one commit. A token or file a later commit added is ignored.
-	if !o.IntroFound || !o.IntroFile {
+	// The landing binding (review S20, prerequisite 1): the introducing
+	// commit was authored by an accepted identity. A read set any other
+	// identity landed is self-asserted, whatever its content says.
+	if !o.IntroFound || !o.IntroFile || !o.IntroBound {
 		return nil, ""
 	}
 	if d, _, ok := ReadSetToken(o.IntroRunner); !ok || d != digest {
 		return nil, ""
 	}
-	rs = &readSet{files: map[string]bool{}, all: map[string]bool{}, lists: map[string]bool{}, absent: map[string]bool{}, dirs: map[string]bool{}}
+	rs = &readSet{files: map[string]bool{}, all: map[string]bool{}, lists: map[string]map[string]string{}, absent: map[string]bool{}, dirs: map[string]bool{}}
+	rs.goRow = commandRunsGo(r.Command)
 	seen := map[string]bool{}
 	for _, e := range entries {
 		if seen[e] {
@@ -572,15 +716,29 @@ func (x *evalCtx) judgeReadSet(sc witnessScope, r VerifyRow, w Witness) (rs *rea
 		}
 		seen[e] = true
 		kind, p, _ := strings.Cut(e, " ")
+		var kids map[string]string
 		switch kind {
 		case EntryHistory:
 			rs.history = true
 			continue
 		case EntryGoRun:
 			rs.goRuns = append(rs.goRuns, e)
+			rs.goRow = true
 			continue
+		case EntryList:
+			d, k, legacy, _ := ParseListEntry(e)
+			if legacy {
+				return nil, ReasonListNoKinds
+			}
+			if prev, twice := rs.lists[d]; twice && !sameKinds(prev, k) {
+				return nil, "the read set lists the directory " + reasonText(d) + " twice with different children, so what the row listed cannot be established"
+			}
+			p, kids = d, k
 		case EntryRead, EntryStat:
 			rs.all[p] = true
+			if goModuleFile(p) {
+				rs.goRow = true
+			}
 		}
 		if sc.exempt(p) {
 			rs.exempt++
@@ -591,7 +749,7 @@ func (x *evalCtx) judgeReadSet(sc witnessScope, r VerifyRow, w Witness) (rs *rea
 		case EntryRead, EntryStat:
 			rs.files[p] = true
 		case EntryList:
-			rs.lists[p] = true
+			rs.lists[p] = kids
 		case EntryAbsent:
 			rs.absent[p] = true
 		case EntryDir:
@@ -602,6 +760,41 @@ func (x *evalCtx) judgeReadSet(sc witnessScope, r VerifyRow, w Witness) (rs *rea
 		return nil, ""
 	}
 	return rs, ""
+}
+
+// commandRunsGo reports whether a Verify row's Command invokes the go tool:
+// a word of it, quotes and grouping stripped, is `go` or a path ending in
+// `/go`. The Command is bound to the read set by its header's digest.
+func commandRunsGo(command string) bool {
+	for _, f := range strings.Fields(command) {
+		f = strings.Trim(f, "'\"`()$;{}")
+		if f == "go" || strings.HasSuffix(f, "/go") {
+			return true
+		}
+	}
+	return false
+}
+
+// goModuleFile reports whether p is a go module or workspace file, which only
+// the go toolchain reads as such.
+func goModuleFile(p string) bool {
+	switch pathpkg.Base(p) {
+	case "go.mod", "go.sum", "go.work", "go.work.sum":
+		return true
+	}
+	return false
+}
+
+func sameKinds(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if w, ok := b[k]; !ok || w != v {
+			return false
+		}
+	}
+	return true
 }
 
 // describe says what a read-set scope covers, for a reason.
@@ -658,28 +851,42 @@ func (x *evalCtx) readSetApplies(sc witnessScope, rs *readSet, w, t, landedNoun 
 			builds++
 		}
 	}
+	// A go row with no build-family exec has no floor to bound it (review
+	// S20, prerequisite 2).
+	if rs.goRow && builds == 0 {
+		return revisionUnestablished, ReasonNoCompileStep, true
+	}
 	if builds > maxFloorRuns {
 		return revisionUnestablished, fmt.Sprintf("the read set records %d go build invocations, over the %d the compile-input floor computes", builds, maxFloorRuns), true
 	}
+	// Each floor is taken at the witness's tree (the record must hold what
+	// the row compiled) and at the item's (a file the same invocation would
+	// compile there, added after the witness, must be recorded too, or a
+	// listing would have to have seen it).
 	for _, e := range rs.goRuns {
 		g, _ := ParseGoRun(e)
 		if !g.BuildFamily() {
 			continue
 		}
-		var fl GoFloor
-		ok := false
-		if x.goFloors != nil {
-			fl, ok = x.goFloors.GoFloor(w, e)
-		}
-		if !ok {
-			return revisionUnestablished, ReasonFloorMissing, true
-		}
-		if fl.Problem != "" {
-			return revisionUnestablished, "the compile-input floor for the row's `" + reasonText(strings.Join(g.Args, " ")) + "` could not be computed (" + reasonText(fl.Problem) + ")", true
-		}
-		for _, f := range fl.Files {
-			if !rs.all[f] {
-				return revisionMismatch, fmt.Sprintf("%s (%s is compiled for `%s` and is not recorded)", ReasonFloorOmits, reasonText(f), reasonText(strings.Join(g.Args, " "))), true
+		for _, at := range []struct{ rev, where string }{{w, "is compiled for"}, {t, "is compiled at the item's revision for"}} {
+			if at.rev == t && t == w {
+				continue
+			}
+			var fl GoFloor
+			ok := false
+			if x.goFloors != nil {
+				fl, ok = x.goFloors.GoFloor(at.rev, e)
+			}
+			if !ok {
+				return revisionUnestablished, ReasonFloorMissing, true
+			}
+			if fl.Problem != "" {
+				return revisionUnestablished, "the compile-input floor for the row's `" + reasonText(strings.Join(g.Args, " ")) + "` could not be computed (" + reasonText(fl.Problem) + ")", true
+			}
+			for _, f := range fl.Files {
+				if !rs.all[f] {
+					return revisionMismatch, fmt.Sprintf("%s (%s %s `%s` and is not recorded)", ReasonFloorOmits, reasonText(f), at.where, reasonText(strings.Join(g.Args, " "))), true
+				}
 			}
 		}
 	}
@@ -767,7 +974,8 @@ func (rs *readSet) stale(x *evalCtx, p, w, t string) (why, unread string) {
 		return files, ""
 	}
 	for _, d := range ancestors {
-		if !rs.lists[d] {
+		kids, listed := rs.lists[d]
+		if !listed {
 			continue
 		}
 		c, _ := underDir(d, p)
@@ -775,16 +983,18 @@ func (rs *readSet) stale(x *evalCtx, p, w, t string) (why, unread string) {
 		if d != "." {
 			entry = d + "/" + c
 		}
-		wf, bad := listing(w)
+		// The recorded children are the listing the row saw; the item's tree
+		// must hold the same entry with the same kind.
+		was, wasThere := kids[c]
+		now, nowThere, bad := x.kindAt(t, entry)
 		if bad != "" {
 			return "", bad
 		}
-		tf, bad := listing(t)
-		if bad != "" {
-			return "", bad
-		}
-		if holds(wf, entry) != holds(tf, entry) {
+		if wasThere != nowThere {
 			return "the row listed the directory " + d + ", whose entry " + c + " was added or removed", ""
+		}
+		if was != now {
+			return "the row listed the directory " + d + ", whose entry " + c + " changed kind (" + was + " to " + now + ")", ""
 		}
 	}
 	for _, d := range ancestors {
@@ -800,6 +1010,36 @@ func (rs *readSet) stale(x *evalCtx, p, w, t string) (why, unread string) {
 		}
 	}
 	return "", ""
+}
+
+// kindAt is the kind of path e in rev's tree (ChildKinds' kinds) and whether
+// it is there at all; unread is set when rev's tree could not be listed.
+func (x *evalCtx) kindAt(rev, e string) (kind string, there bool, unread string) {
+	modes, ok := x.rsModes[rev]
+	if !ok {
+		entries, listed := x.treeModes(rev)
+		if listed {
+			modes = make(map[string]string, len(entries))
+			for _, te := range entries {
+				modes[te.Path] = te.Mode
+			}
+		}
+		if x.rsModes == nil {
+			x.rsModes = map[string]map[string]string{}
+		}
+		x.rsModes[rev] = modes
+	}
+	sorted := x.sortedFiles(rev)
+	if modes == nil || sorted == nil {
+		return "", false, "the tree at " + rev[:min(len(rev), TreeSHALen)] + " could not be listed, so whether a recorded directory changed under " + e + " cannot be established"
+	}
+	if holdsBelow(sorted, e) {
+		return KindDir, true, ""
+	}
+	if m, ok := modes[e]; ok {
+		return KindOfMode(m), true, ""
+	}
+	return "", false, ""
 }
 
 // readSetOverdue is why the caller's read-set time limit has run out

@@ -154,9 +154,11 @@ package main
 // TestApprovalOnlyViaCandidateGate pins that approvalAtHead has no other caller.
 
 import (
+	"github.com/medici-finance/assay/statusgen/evaluation"
 	"github.com/medici-finance/assay/statusgen/workref/trailers"
 
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -1143,6 +1145,18 @@ func autoFlipModel(root string, streams []*Stream, src modelFlipSource, rev revi
 				continue
 			}
 
+			// The landing-identity binding (review S20, prerequisite 1): a row
+			// whose Evidence carries a read-set token may be released by its
+			// recorded read set, so the run must be the bound verifier's or a
+			// roster human's, judged by the same flipProvenance the reconcile
+			// fold and verifyflip run, before any fetch.
+			if evidenceCarriesReadSet(bf.Evidence) {
+				if refused := autoFlipProvenance(path, bf.Brief, bf.Evidence, cvg); refused != nil { // briefid:raw the result's label only, as on every result here
+					results = append(results, *refused)
+					continue
+				}
+			}
+
 			res := decideModelFlip(root, s, path, bf.Brief, bf.Evidence, // briefid:raw label + attributeCandidate, which reduces it via canonicalBriefKey
 				briefFilesOf(bf), src, rev)
 			if res.Outcome != flipDone {
@@ -1183,6 +1197,41 @@ func autoFlipModel(root string, streams []*Stream, src modelFlipSource, rev revi
 		}
 	}
 	return results, nil
+}
+
+// evidenceCarriesReadSet reports whether an Evidence section holds a
+// `(reads sha256:<64 hex>)` read-set token anywhere.
+func evidenceCarriesReadSet(evidence string) bool {
+	const open = "(reads sha256:"
+	for rest := evidence; ; {
+		i := strings.Index(rest, open)
+		if i < 0 {
+			return false
+		}
+		if d, _, ok := evaluation.ReadSetToken(rest[i:]); ok && d != "" {
+			return true
+		}
+		rest = rest[i+len(open):]
+	}
+}
+
+// autoFlipProvenance is the landing-identity binding for one candidate:
+// the latest PASS run coverage credits, and flipProvenance over it. It
+// returns nil when the run is bound, a refusal when flipProvenance refuses
+// it, and a could-not-check when either read could not run.
+func autoFlipProvenance(path, brief, evidence string, cvg Coverage) *modelFlipResult {
+	p, err := latestCoveragePass(evidence, cvg)
+	if err == nil {
+		err = flipProvenance(path, evidence, p.Marks, p.RunStart)
+	}
+	if err == nil {
+		return nil
+	}
+	var r *flipRefusal
+	if errors.As(err, &r) {
+		return &modelFlipResult{Brief: brief, Outcome: flipRefused, Reason: "the read-set row's landing is not bound: " + err.Error()}
+	}
+	return &modelFlipResult{Brief: brief, Outcome: flipUnchecked, Reason: "could-not-check provenance: " + err.Error()}
 }
 
 // ---- the live source ---------------------------------------------------------------

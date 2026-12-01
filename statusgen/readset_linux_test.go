@@ -293,7 +293,7 @@ func TestVerifyrunRecordsReadSet(t *testing.T) {
 		"stat data/link.txt",      // the link itself
 		"read data/target.txt",    // and its target
 		"read data/dir/inner.txt", // relative to a directory descriptor
-		"list data/listed",        // a directory listed
+		evaluation.ListEntry("data/listed", map[string]string{"a.txt": evaluation.KindFile}), // a directory listed, with its children's kinds
 		"stat data/stated.txt",    // a file stat-ed
 		"absent data/missing.txt", // an absent probe
 		"read bin/probe",          // the probe itself

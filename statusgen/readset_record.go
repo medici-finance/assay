@@ -84,13 +84,17 @@ type recordEnv struct {
 	GOTELEMETRYDIR string
 	// TempRoot is the row's temporary-directory root ($TMPDIR, else /tmp).
 	// The go tool opens it (never lists it) to make its work directory.
-	TempRoot  string
-	Home      string
-	GOOS      string
-	GOARCH    string
-	Start     time.Time       // when the verify session began
-	Files     map[string]bool // tracked files at the witness commit
-	Dirs      map[string]bool // directories holding a tracked file
+	TempRoot string
+	Home     string
+	GOOS     string
+	GOARCH   string
+	Start    time.Time       // when the verify session began
+	Files    map[string]bool // tracked files at the witness commit
+	Dirs     map[string]bool // directories holding a tracked file
+	// Kids is each directory's ("." the toplevel) direct children at the
+	// witness commit with their kinds (evaluation.KindOfMode; a child with
+	// entries below it is a directory): what a `list` entry records.
+	Kids      map[string]map[string]string
 	ToolNames map[string]bool // main-package dir names and executable file names in the tree
 	// ModTime is an out-of-tree file's modification time (os.Lstat); a test
 	// seam.
@@ -307,7 +311,7 @@ func (e *recordEnv) one(ev traceEvent, gitDirs []string, l traceLog, set map[str
 		}
 		switch {
 		case ev.Kind == accList && isDir:
-			set[evaluation.EntryList+" "+rel] = true
+			set[evaluation.ListEntry(rel, e.Kids[rel])] = true
 		case isDir:
 			set[evaluation.EntryDir+" "+rel] = true
 		case ev.Kind == accRead || ev.Kind == accExec:
@@ -553,7 +557,7 @@ func newRecordEnv(root string, rowEnv []string, start time.Time) (*recordEnv, st
 		return nil, "", err
 	}
 	dirs := gitDir + "\n" + commonDir
-	e := &recordEnv{Top: top, Start: start, Files: map[string]bool{}, Dirs: map[string]bool{}, ToolNames: map[string]bool{},
+	e := &recordEnv{Top: top, Start: start, Files: map[string]bool{}, Dirs: map[string]bool{}, Kids: map[string]map[string]string{}, ToolNames: map[string]bool{},
 		ModTime: func(p string) (time.Time, bool) {
 			fi, err := os.Lstat(p)
 			if err != nil {
@@ -617,6 +621,7 @@ func newRecordEnv(root string, rowEnv []string, start time.Time) (*recordEnv, st
 		for d := path.Dir(name); d != "."; d = path.Dir(d) {
 			e.Dirs[d] = true
 		}
+		e.addKid(name, meta)
 		if meta == "100755" {
 			e.ToolNames[path.Base(name)] = true
 		}
@@ -632,6 +637,23 @@ func newRecordEnv(root string, rowEnv []string, start time.Time) (*recordEnv, st
 		}
 	}
 	return e, commit, nil
+}
+
+// addKid records tree entry name (git mode meta) as a child of its directory,
+// and each directory above it as a directory child of its own parent.
+func (e *recordEnv) addKid(name, meta string) {
+	kind := evaluation.KindOfMode(meta)
+	for p := name; p != "."; p = path.Dir(p) {
+		d := path.Dir(p)
+		if e.Kids[d] == nil {
+			e.Kids[d] = map[string]string{}
+		}
+		if k, ok := e.Kids[d][path.Base(p)]; ok && k == evaluation.KindDir {
+			return // every directory above is already recorded
+		}
+		e.Kids[d][path.Base(p)] = kind
+		kind = evaluation.KindDir
+	}
 }
 
 // goPackageMain reports whether the Go file at p declares package main.

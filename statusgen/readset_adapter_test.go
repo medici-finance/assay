@@ -126,6 +126,10 @@ type afRS struct {
 	mail             string
 	noGoRun, noToken bool
 	recorded, extra  []string
+	// kinds writes each `list <dir>` entry with the children and kinds the
+	// witness commit holds (evaluation.ListEntry), as the recorder does;
+	// without it the entry keeps the form written before kinds were.
+	kinds bool
 }
 
 // afReadSetBuild is afReadSetFixture shaped by o.
@@ -161,9 +165,19 @@ func afReadSetBuild(t *testing.T, o afRS) string {
 	if !o.noGoRun {
 		entries = append(entries, evaluation.GoRunEntry(evaluation.GoRun{Dir: ".", Args: []string{"go", "vet", "./..."}}))
 	}
+	var modes []evaluation.TreeEntry
+	if o.kinds {
+		for _, l := range strings.Split(strings.TrimSpace(mustGitOut(t, root, "ls-tree", "-r", full)), "\n") {
+			meta, path, _ := strings.Cut(l, "\t")
+			modes = append(modes, evaluation.TreeEntry{Mode: strings.Fields(meta)[0], Path: path})
+		}
+	}
 	for _, p := range recorded {
 		if !strings.Contains(p, " ") {
 			p = "read " + p
+		}
+		if d, ok := strings.CutPrefix(p, "list "); ok && o.kinds {
+			p = evaluation.ListEntry(d, evaluation.ChildKinds(modes, d))
 		}
 		entries = append(entries, p)
 	}

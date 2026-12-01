@@ -2,6 +2,7 @@ package evaluation
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,9 @@ type rsFx struct {
 	// unrecorded judges as a build with no read-set recorder does
 	// (CoverageInput.ReadSetsRecorded false).
 	unrecorded bool
+	// legacyList keeps each `list <dir>` entry in the form written before
+	// listings recorded kinds; by default build writes it with W's children.
+	legacyList bool
 	W, E, T    string
 	digest     string
 	runner     string
@@ -83,9 +87,33 @@ func newRsFx(t *testing.T) *rsFx {
 			"read tools/x/a_test.go",
 			"read tools/x/testdata/in.txt",
 			"list tools/x",
+			rsGoRun,
 		},
 		token: "sha256",
 	}
+}
+
+// rsGoRun is the fixture row's one go tool exec, its compile step.
+var rsGoRun = GoRunEntry(GoRun{Dir: "tools/x", Args: []string{"go", "test", "./..."}})
+
+// treeFloor is the fixture's default compile-input floor: for rsGoRun at a
+// commit, tools/x/go.mod and every .go file directly in tools/x, as
+// `go list -deps -test` names them for the package there.
+type treeFloor struct{ repo *fakeRepo }
+
+func (f treeFloor) GoFloor(commit, entry string) (GoFloor, bool) {
+	c, ok := f.repo.commits[commit]
+	if entry != rsGoRun || !ok {
+		return GoFloor{}, false
+	}
+	var files []string
+	for p := range c.tree {
+		rest, in := strings.CutPrefix(p, "tools/x/")
+		if in && !strings.Contains(rest, "/") && (rest == "go.mod" || strings.HasSuffix(rest, ".go")) {
+			files = append(files, p)
+		}
+	}
+	return GoFloor{Files: files}, true
 }
 
 func rsRow() VerifyRow { return VerifyRow{ID: "1", Command: rsCommand, Expect: "exit 0"} }
@@ -93,6 +121,14 @@ func rsRow() VerifyRow { return VerifyRow{ID: "1", Command: rsCommand, Expect: "
 // build commits W and E; item(change) then commits T.
 func (fx *rsFx) build() {
 	fx.W = fx.repo.commit(nil, "run", fx.tree, fx.attrs)
+	if !fx.legacyList {
+		modes, _ := fx.repo.TreeModes(fx.W)
+		for i, e := range fx.entries {
+			if d, ok := strings.CutPrefix(e, EntryList+" "); ok && !strings.HasPrefix(d, "{") {
+				fx.entries[i] = ListEntry(d, ChildKinds(modes, d))
+			}
+		}
+	}
 	h := ReadSetHeader{Commit: fx.W, Command: ReadSetCommandDigest(rsCommand), Brief: rsBrief, Row: "1"}
 	if fx.header != nil {
 		fx.header(&h)
@@ -143,15 +179,26 @@ func (fx *rsFx) claimAt(rev string) Claim {
 	if cmd == "" {
 		cmd = rsCommand
 	}
-	o := &ReadSetObservation{Content: fx.content, Found: true, IntroFound: true, IntroRunner: runner, IntroFile: true}
+	o := &ReadSetObservation{Content: fx.content, Found: true, IntroFound: true, IntroRunner: runner, IntroFile: true, IntroBound: true}
 	if fx.obs != nil {
 		fx.obs(o)
 	}
 	w := Witness{Command: cmd, State: StatePass, Tree: tree, Runner: runner, Result: "pass", ReadSet: o}
 	b := BriefObservation{ID: rsBriefID, BriefRel: rsBrief, VerifyRows: []VerifyRow{rsRow()}, Witnesses: map[string][]Witness{"1": {w}}}
-	in := CoverageInput{Revision: rev, Briefs: []BriefObservation{b}, GoFloors: fx.floors, ReadSetDeadline: fx.deadline, ReadSetsRecorded: !fx.unrecorded}
-	if fx.src != nil {
+	in := CoverageInput{Revision: rev, Briefs: []BriefObservation{b}, GoFloors: treeFloor{fx.repo}, ReadSetDeadline: fx.deadline, ReadSetsRecorded: !fx.unrecorded}
+	switch {
+	case fx.src != nil:
 		in.GoFloors = fx.src
+	case fx.floors != nil:
+		// A floor a test gives for W holds at the item's revision too.
+		m := GoFloorMap{}
+		for k, f := range fx.floors {
+			m[k] = f
+			if e, ok := strings.CutPrefix(k, fx.W+"\x00"); ok {
+				m[GoFloorKey(rev, e)] = f
+			}
+		}
+		in.GoFloors = m
 	}
 	var repo Repo = rsRepo{fx.repo}
 	if fx.repoFor != nil {
@@ -182,6 +229,23 @@ var unreadOnly = edits(
 	edit(".assay-surfaces", "surface-2\n"),
 	edit(".gitattributes", "*.go text\n*.md text\n"),
 )
+
+// without is entries less every entry in drop.
+func without(entries []string, drop ...string) []string {
+	var out []string
+	for _, e := range entries {
+		if !slices.Contains(drop, e) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// statDirEntries is the default record with tools/x/testdata stat-ed as a
+// directory, not read into, and tools/x not listed.
+func statDirEntries(entries []string) []string {
+	return append(without(entries, "read tools/x/testdata/in.txt", "list tools/x"), "dir tools/x/testdata")
+}
 
 func wantResult(t *testing.T, name string, c Claim, result string, contains ...string) {
 	t.Helper()
@@ -242,12 +306,14 @@ func TestReadSetFloorCatchesUnderRecordedGoInput(t *testing.T) {
 	}
 	changeB := edit("tools/x/b.go", "package x\n\nfunc B() int { return 3 }\n")
 
-	// The upper layer alone (the tree-wise comparison of the recorded set)
-	// releases: b.go is not recorded and is the only change.
+	// The upper layer alone (the tree-wise comparison of the recorded set,
+	// with no go-run recorded) would release: b.go is not recorded and is
+	// the only change. A go row with no compile step is could-not-check
+	// (review S20, prerequisite 2), so it never relies on it.
 	upper := newRsFx(t)
 	under(upper)
-	upper.entries = upper.entries[:len(upper.entries)-1]
-	wantReleased(t, "upper layer alone", upper.item(changeB))
+	upper.entries = without(upper.entries, goRun)
+	wantResult(t, "upper layer alone", upper.item(changeB), ResultCouldNotCheck, ReasonNoCompileStep)
 
 	fx := newRsFx(t)
 	under(fx)
@@ -330,8 +396,10 @@ func TestReadSetHistoryReadNeedsExactRevision(t *testing.T) {
 // regression: #2026
 func TestReadSetNegativeInputsRefuse(t *testing.T) {
 	fx := newRsFx(t)
-	wantResult(t, "file added to a listed directory", fx.item(edit("tools/x/c.go", "package x\n")), ResultWrongRevision,
-		"tools/x/c.go", "listed the directory tools/x")
+	wantResult(t, "file added to a listed directory", fx.item(edit("tools/x/c.txt", "c\n")), ResultWrongRevision,
+		"tools/x/c.txt", "listed the directory tools/x", "added or removed")
+	wantResult(t, "compiled file added", fx.item(edit("tools/x/c.go", "package x\n")), ResultWrongRevision,
+		"tools/x/c.go", "is compiled at the item's revision")
 
 	ab := newRsFx(t)
 	ab.entries = append(ab.entries, "absent tools/y/config.json")
@@ -406,7 +474,7 @@ func TestReadSetAddedAfterWitnessIgnored(t *testing.T) {
 // regression: #2026
 func TestReadSetStatComparesContent(t *testing.T) {
 	fx := newRsFx(t)
-	fx.entries = []string{"read tools/x/a.go", "stat tools/x/testdata/in.txt"}
+	fx.entries = append(without(fx.entries, "read tools/x/testdata/in.txt"), "stat tools/x/testdata/in.txt")
 	wantReleased(t, "stat-ed file unchanged", fx.item(unreadOnly))
 	// Same size, same mode, other content.
 	wantResult(t, "stat-ed file changed", fx.item(edit("tools/x/testdata/in.txt", "fixture-2\n")), ResultWrongRevision,
@@ -416,13 +484,19 @@ func TestReadSetStatComparesContent(t *testing.T) {
 // regression: #2026
 func TestReadSetGoRunWithoutFloorCouldNotCheck(t *testing.T) {
 	fx := newRsFx(t)
-	fx.entries = append(fx.entries, GoRunEntry(GoRun{Dir: "tools/x", Args: []string{"go", "test", "./..."}}))
+	fx.floors = GoFloorMap{}
 	wantResult(t, "no floor", fx.item(unreadOnly), ResultCouldNotCheck, ReasonFloorMissing)
 
-	// A go-run outside the build family (go env) needs no floor.
+	// A go-run outside the build family (go env) needs no floor of its own.
+	goEnv := GoRunEntry(GoRun{Dir: ".", Args: []string{"go", "env", "GOROOT"}})
 	env := newRsFx(t)
-	env.entries = append(env.entries, GoRunEntry(GoRun{Dir: ".", Args: []string{"go", "env", "GOROOT"}}))
-	wantReleased(t, "go env", env.item(unreadOnly))
+	env.entries = append(env.entries, goEnv)
+	wantReleased(t, "go env beside go test", env.item(unreadOnly))
+	// Alone it declares no compile step, so nothing bounds what the row
+	// compiled (review S20, prerequisite 2).
+	alone := newRsFx(t)
+	alone.entries = append(without(alone.entries, rsGoRun), goEnv)
+	wantResult(t, "go env alone", alone.item(unreadOnly), ResultCouldNotCheck, ReasonNoCompileStep)
 
 	// `go -C dir test` is still a test.
 	if g := (GoRun{Args: []string{"go", "-C", "tools/x", "test", "./..."}}); !g.BuildFamily() {
@@ -564,19 +638,24 @@ func (u unlisted) TreeFiles(rev string) []string {
 // stat-ed directory is gone": a file added to a listed directory, with the
 // listing failing at either revision or both, is never released.
 func TestReadSetFailedListingCouldNotCheck(t *testing.T) {
-	added := edit("tools/x/c.go", "package x\n")
+	added := edit("tools/x/c.txt", "c\n")
 	for name, side := range map[string]func(fx *rsFx, rev string) bool{
-		"both sides":    func(*rsFx, string) bool { return true },
-		"the witness's": func(fx *rsFx, rev string) bool { return rev == fx.W },
-		"the item's":    func(fx *rsFx, rev string) bool { return rev == fx.T },
+		"both sides": func(*rsFx, string) bool { return true },
+		"the item's": func(fx *rsFx, rev string) bool { return rev == fx.T },
 	} {
 		fx := newRsFx(t)
 		fx.repoFor = func(r rsRepo) Repo { return unlisted{r, func(rev string) bool { return side(fx, rev) }} }
 		wantResult(t, "listing fails on "+name, fx.item(added), ResultCouldNotCheck, "could not be listed")
 	}
+	// The listing's children are recorded with their kinds, so the
+	// witness's tree is not listed again: a failure there changes nothing
+	// and the added file is still refused.
+	w := newRsFx(t)
+	w.repoFor = func(r rsRepo) Repo { return unlisted{r, func(rev string) bool { return rev == w.W }} }
+	wantResult(t, "listing fails on the witness's", w.item(added), ResultWrongRevision, "tools/x/c.txt", "added or removed")
 	// A stat-ed directory whose listing fails is could-not-check, not gone.
 	fx := newRsFx(t)
-	fx.entries = []string{"read tools/x/a.go", "dir tools/x/testdata"}
+	fx.entries = statDirEntries(fx.entries)
 	fx.repoFor = func(r rsRepo) Repo { return unlisted{r, func(rev string) bool { return rev == fx.T }} }
 	wantResult(t, "stat-ed directory, listing fails", fx.item(edit("tools/x/testdata/in.txt", "fixture-2\n")), ResultCouldNotCheck, "could not be listed")
 }
@@ -600,7 +679,7 @@ func TestReadSetReleaseControlsPinned(t *testing.T) {
 	wantResult(t, "witness tree never landed", never.item(market), ResultWrongRevision, "never landed")
 
 	gone := newRsFx(t)
-	gone.entries = []string{"read tools/x/a.go", "dir tools/x/testdata"}
+	gone.entries = statDirEntries(gone.entries)
 	wantReleased(t, "stat-ed directory still present", gone.item(edit("tools/x/testdata/in.txt", "fixture-2\n")))
 	wantResult(t, "stat-ed directory removed", gone.item(func(tr map[string]fakeEntry, _ map[string][]string) {
 		delete(tr, "tools/x/testdata/in.txt")
@@ -750,7 +829,8 @@ func (l listCount) TreeFiles(rev string) []string {
 // depth, never the read set's size or the tree's: a read set repeating its
 // list, dir and absent entries thousands of times, over a tree of a thousand
 // files, lists each revision as often as a read set naming each once; and
-// repeated go-run entries are one invocation, asked of the floor once.
+// repeated go-run entries are one invocation, asked of the floor once at
+// each revision.
 func TestCoverageReadSetRepeats(t *testing.T) {
 	changes := edits(
 		edit("tools/x/gen/f0001.txt", "y\n"), edit("tools/x/gen/f0002.txt", "y\n"),
@@ -788,7 +868,7 @@ func TestCoverageReadSetRepeats(t *testing.T) {
 	src := &countingFloors{floor: GoFloor{Files: []string{"tools/x/go.mod", "tools/x/a.go"}}}
 	fx.src = src
 	wantReleased(t, "a go-run entry repeated", fx.item(unreadOnly))
-	if len(src.asked) != 1 {
-		t.Errorf("the floor was asked %d times for one repeated go-run entry, want once", len(src.asked))
+	if len(src.asked) != 2 {
+		t.Errorf("the floor was asked %d times for one repeated go-run entry, want once at each of the two revisions", len(src.asked))
 	}
 }
