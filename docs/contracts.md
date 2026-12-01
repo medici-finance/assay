@@ -454,9 +454,11 @@ CI gate (it needs full history, and on a shallow clone it reports could-not-chec
 **Where a mark lands.** (a) A row in the table below. (b) A findings entry with id
 `F-brittle-<module>` under the stream findings directory, `affects:` naming the streams whose
 briefs touch the module and `resolved: false` — the board already renders such an entry under
-"Unresolved findings" and counts it in the change-fail proxy, so no generator change is
-needed; the first mark's entry creates that directory. (c) The label `brittle` on the class
-issue (a label, not a status token).
+"Unresolved findings" until it is resolved. The change-fail proxy treats it like any other
+finding: it counts the entry, resolved or not, only in a window that holds its `date`, so a
+standing mark drops out of a stream's rate once the window moves past that date. No generator
+change is needed; the first mark's entry creates that directory. (c) The label `brittle` on
+the class issue (a label, not a status token).
 
 **Clearing.** A mark is **cleared** when the investigation's recommendation has merged AND the
 next monthly pass no longer nominates the module. The PR that clears it fills the row's
