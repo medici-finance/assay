@@ -448,9 +448,9 @@ func sweep(o options, stdout, stderr io.Writer) (code int) {
 	if buildMode == "direct" {
 		if d, reason := directEligible(s, s.Root, runEnv, os.Getenv("GOFLAGS"), o.useSelect); d != nil {
 			d.wire(h)
-			fmt.Fprintln(stderr, "muhar: build mode direct: one go test -c per mutant, test binaries run directly")
+			_, _ = fmt.Fprintln(stderr, "muhar: build mode direct: one go test -c per mutant, test binaries run directly")
 		} else {
-			fmt.Fprintf(stderr, "muhar: build mode direct unavailable (%s); every mutation runs the classic path\n", reason)
+			_, _ = fmt.Fprintf(stderr, "muhar: build mode direct unavailable (%s); every mutation runs the classic path\n", reason)
 		}
 	}
 	if o.useSelect {

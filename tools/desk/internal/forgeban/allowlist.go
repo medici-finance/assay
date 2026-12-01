@@ -359,6 +359,12 @@ var UnresolvedArgv = []Allowance{
 			"argv[0] is that freshly built path, never a forge CLI; the build itself is a constant `go`.",
 	},
 	{
+		Key: "cmd/muhar/direct.go::directMode.runTest::<unresolved>",
+		Reason: "runs the test binary that muhar's internal direct build mode just wrote with `go test -c -o` " +
+			"into its own temp dir, in the suite's package directory, with the suite's own test flags. argv[0] is " +
+			"that freshly built path, never a forge CLI; the build itself is a constant `go`.",
+	},
+	{
 		Key: "cmd/verifyloop/plan.go::baseQueueRows::<unresolved>",
 		Reason: "the canonical queue base read (two sites: exec.LookPath, then exec.Command): runs the statusgen " +
 			"binary named by STATUSGEN_BIN, else the one on PATH, as `statusgen --gate-scores --root <root>`. " +
