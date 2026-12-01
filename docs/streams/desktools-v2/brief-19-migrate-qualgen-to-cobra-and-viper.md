@@ -389,13 +389,13 @@ Key output per row. The witness keeps only an output digest. sha256:e3b0c44298fc
 - Row 6: exit 0, with no output.
 - Row 7: exit 0. It printed `--- PASS: TestCLIOwnerMigrated (15.58s)`.
 - Row 8: exit 0. All 26 floor seeds passed, including `--- PASS: TestDecisionChildReceivesTheMintedRoleTokenInItsEnvironment (0.53s)`, and the last line is `seed passes=26`.
-- Row 9: exit 0, printing `consumers: no brief files in the diff against 567f05b8d75fe2ce314092ead42778f4d3c62123 — nothing to corroborate`. The diff at merged main is empty, so this row is vacuous (the known shape, #1915).
+- Row 9: exit 0, printing `consumers: no brief files in the diff against 567f05b8d75fe2ce314092ead42778f4d3c62123 — nothing to corroborate`. The diff at merged main is empty, so this row is vacuous (the known shape, #1915). It cannot fail post-merge, so it is counted could-not-check below (#6811).
 
 The row 4, 5, 7, 8 and 9 lines above come from a supplemental re-run in the same home straight after the witness, with logs written outside the home. Rows 5, 7, 8 and 9 were re-run with their exact commands. Row 4 was re-run as muhar alone on the same spec: it exited 0 and its last line was `Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate.` The re-run earns no credit; it only shows what the digests stand for. After every run, git status in the home was empty, ignored files included.
 
 Fail-first: the selection set is empty. Every field in the brief's risk block is "no". No Verify row's Command or Expect text matches the risk-bearing row tag (risk-bearing, live, mutating or end-to-end) that statusgen's fail-first selection uses (riskBearingRowRe @ statusgen/unrun.go:106, applied in failFirstRiskyIDs @ statusgen/failfirst.go:178). No row is risk-bearing, so no base run is owed.
 
-Row accounting: 9 required rows, all 9 checked-clean (row 9 vacuous). 0 could-not-check, 0 failed.
+Row accounting: 9 required rows. 8 checked-clean (rows 1 to 8). 1 could-not-check: row 9 exited 0, but with no pinned --base it compares merged main against itself and cannot fail, so it gave no acceptance result (#6811). 0 failed.
 
 Risk-bearing values. The enumeration covers the delivery diff (8122f1904, #3152) and later qualgen changes up to 567f05b8d75f. Nothing under qualgen changed since 6f3592da5f19. Every line below was re-read at this commit.
 RISK-VALUE: DERIVED — ciWriterToken = "ci" @ qualgen/report.go:38. It is bound only through the env setting quality-writer @ qualgen/cli.go:230 (ciWriterEnv = "QUALGEN_QUALITY_WRITER" @ qualgen/report.go:37), with no flag and no default. The pre-migration code used the same authority (getenv(ciWriterEnv) == ciWriterToken). Because the binding has no flag source, a quality-writer flag is refused as an unknown flag. Unset and empty both resolve to "", and "" does not authorize the committed-view write.
@@ -405,7 +405,7 @@ RISK-VALUE: NAMED, NOT DERIVED — defect-labels default = "bug,defect,incident"
 
 The old parser is gone, re-checked at 567f05b8d75f. The non-test qualgen Go files make no flag-package calls (no flag.NewFlagSet, flag.Parse or flag-definition calls). The only quoted "flag" in them is a string literal naming a setting source (qualgen/cli.go:438). Each invocation builds its own Viper (viper.NewWithOptions @ qualgen/cli.go:505). Cobra's completion command is disabled (DisableDefaultCmd @ qualgen/cli.go:121).
 
-**VERIFY: PASS** — 9/9 rows checked-clean, row 4 mutation `Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate.`, row 8 floor `seed passes=26` with host PATH unchanged; gate: model
+**VERIFY: BLOCKED** — 8/9 rows checked-clean, row 4 mutation `Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate.`, row 8 floor `seed passes=26` with host PATH unchanged, 0 acceptance obligations of this brief failed, row 9 could-not-check (unfailable post-merge: no pinned --base, so it exits 0 whatever the change did; #6811); gate: model
 
 ## Review
 Gate: model. Check legacy-form coverage against the consumers and that the old parser is gone.
