@@ -384,11 +384,8 @@ func planVerifyFlipWithOutcome(root, key, wantSHA, wantRunner string, candidate 
 	// verify-outcome record. Its latest record must name this revision and say
 	// verified; absent, another revision or another result refuses, and an
 	// unreadable record is could-not-check (flipoutcome.go).
-	if candidate != nil {
-		bindings := protectedMarkersNamed(normalizedProtectedEvidence(run), "Verification-Attestation:")
-		if len(bindings) != 1 || !bindings[0].literal || bindings[0].text != candidate.binding {
-			return verifyFlipPlan{}, refuseFlip("the latest PASS must name exactly the admitted verification attestation")
-		}
+	if candidate != nil && !flipRunBinding(run, candidate.binding, findings, bf.Evidence, marks[len(marks)-1]) {
+		return verifyFlipPlan{}, refuseFlip("the latest PASS must name exactly the admitted verification attestation in each native witness")
 	}
 	if err := flipOutcomeCheck(root, key, wantSHA, candidate); err != nil {
 		return verifyFlipPlan{}, err
@@ -412,6 +409,142 @@ func planVerifyFlipWithOutcome(root, key, wantSHA, wantRunner string, candidate 
 		return verifyFlipPlan{}, fmt.Errorf("%s: %w", readme, err)
 	}
 	return verifyFlipPlan{Readme: readme, Stamp: stamp, Updated: []byte(updated)}, nil
+}
+
+// A mixed run has one binding per native witness. Only the already admitted
+// candidate supplies the expected value. Row closure and verifier provenance
+// have both been checked before this function runs.
+func flipRunBinding(run, binding string, findings []checkFinding, evidence string, verdictLine int) bool {
+	bindings := protectedMarkersNamed(normalizedProtectedEvidence(run), "Verification-Attestation:")
+	for _, marker := range bindings {
+		if !marker.literal || marker.text != binding {
+			return false
+		}
+	}
+	if len(bindings) == 0 || len(bindings) > 2 {
+		return false
+	}
+	if !strings.Contains(run, "sandbox="+sandboxContainerNetns) {
+		return len(bindings) == 1
+	}
+	lines := strings.Split(run, "\n")
+	visible := strings.Split(stripCode(run), "\n")
+	var headers []int
+	containerRows, hostRows := 0, 0
+	var displacedBinding bool
+	for i, line := range lines {
+		if visible[i] == "" {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(visible[i]), "Verification-Attestation:") && line != binding {
+			displacedBinding = true
+		}
+		if isWitnessHeaderLine(line) {
+			headers = append(headers, i)
+		}
+		if isWitnessRow(line) {
+			if witnessSandboxOf(line) == sandboxContainerNetns {
+				containerRows++
+			} else {
+				hostRows++
+			}
+		}
+	}
+	if containerRows == 0 || hostRows == 0 {
+		return len(bindings) == 1
+	}
+	if displacedBinding || len(bindings) != 2 || len(headers) != 2 || containerRows+hostRows != len(findings) {
+		return false
+	}
+	checks := bracketChecks(run)
+	if len(checks) != 1 || checks[0].verdict != "match" || len(containerRowsOutsideSpans(run, checks)) != 0 {
+		return false
+	}
+	check := checks[0]
+	owed := make(map[string]bool, len(findings))
+	for _, f := range findings {
+		owed[f.ID] = true
+	}
+	// flipLatestPass strips comments. Check the native spans against their
+	// original file lines so removing a comment cannot repair an altered digest
+	// or turn a commented host marker into native output.
+	literal := func(first, last int) bool { return true }
+	if strings.Contains(evidence, "<!--") {
+		spans, ok := flipStrippedSpans(evidence)
+		from := verdictLine - len(lines)
+		if !ok || from < 0 || verdictLine > len(spans) {
+			return false
+		}
+		raw := strings.Split(evidence, "\n")
+		literal = func(first, last int) bool {
+			return strings.Join(lines[first:last], "\n") == strings.Join(raw[spans[from+first][0]:spans[from+last-1][1]+1], "\n")
+		}
+	}
+	for _, header := range headers {
+		container := header+1 == check.header
+		i, ok := flipNativeRowEnd(lines, header, container, owed)
+		if !ok {
+			return false
+		}
+		if container {
+			if !literal(header, check.bracket) || !flipContainerBinding(lines, header, i, check.bracket-1, binding) {
+				return false
+			}
+			continue
+		}
+		if i < len(lines) && strings.HasPrefix(lines[i], npmStagingPrefix) && sha256DigestRe.MatchString(strings.TrimPrefix(lines[i], npmStagingPrefix)) {
+			i++
+		}
+		if i >= len(lines) || lines[i] != binding || !literal(header, i+1) {
+			return false
+		}
+	}
+	return len(owed) == 0
+}
+
+// Consume each already-audited row exactly once across the two native tables.
+// The returned position starts that table's own metadata.
+func flipNativeRowEnd(lines []string, header int, container bool, owed map[string]bool) (int, bool) {
+	i := header + 2
+	if i >= len(lines) || !isWitnessRow(lines[i]) {
+		return 0, false
+	}
+	tableHeader := lines[header] + "\n" + lines[header+1]
+	if tableHeader != witnessHeader && tableHeader != witnessHeaderFailFirst {
+		return 0, false
+	}
+	for ; i < len(lines); i++ {
+		cells := witnessCells(lines[i])
+		if cells == nil {
+			break
+		}
+		id, sandbox := strings.TrimSpace(cells[0]), witnessSandboxOf(lines[i])
+		if !owed[id] || (sandbox == sandboxContainerNetns) != container {
+			return 0, false
+		}
+		fields := strings.Count(cells[witnessCellResult], "sandbox=")
+		if fields > 1 || fields == 1 && sandbox == "" {
+			return 0, false
+		}
+		delete(owed, id)
+	}
+	return i, true
+}
+
+// The bracket's verified digest covers the optional host observation as well
+// as the container writer's block. Validate the latter with the close reader.
+func flipContainerBinding(lines []string, header, rowEnd, end int, binding string) bool {
+	if end > rowEnd && strings.HasPrefix(lines[end-1], "Kubernetes-Observation: ") {
+		if !sha256DigestRe.MatchString(strings.TrimPrefix(lines[end-1], "Kubernetes-Observation: ")) {
+			return false
+		}
+		end--
+	}
+	if end <= rowEnd {
+		return false
+	}
+	block, err := findContainerBlock(strings.Join(lines[header:end], "\n") + "\n")
+	return err == nil && block.attestation == binding
 }
 
 // flipVerdictTok is one verdict token found in Evidence.
