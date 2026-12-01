@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Differential register lint.
@@ -359,11 +360,22 @@ func short(sha string) string {
 // ---- production wiring ----
 
 func diffLintProductionConfig(root, baseRef string, budget []string, changed, scope string) diffLintConfig {
+	// The merge-base is resolved once per run: the parent and both inner lints
+	// read the same commit even if the ref moves while the run is going.
+	var (
+		once      sync.Once
+		sha, head string
+		resolved  error
+	)
+	resolve := func(string, string) (string, string, error) {
+		once.Do(func() { sha, head, resolved = productionResolveBase(root, baseRef) })
+		return sha, head, resolved
+	}
 	// Both inner runs decide "closed at the base" against the --diff-base
 	// merge-base, not origin/main. An unresolvable one is passed on as such, so
 	// the inner lookup fails and nothing is summarised as historical.
 	recordBase := func() string {
-		sha, _, err := productionResolveBase(root, baseRef)
+		sha, _, err := resolve(root, baseRef)
 		if err != nil || !isObjectID(sha) {
 			return recordBaseUnresolved
 		}
@@ -375,7 +387,7 @@ func diffLintProductionConfig(root, baseRef string, budget []string, changed, sc
 		budget:      budget,
 		changed:     changed,
 		scope:       scope,
-		resolveBase: productionResolveBase,
+		resolveBase: resolve,
 		relFromTop:  productionRelFromTop,
 		worktreeFn:  productionWorktree, // shared with lintaudit.go
 		lintRunner: func(treeRoot string, budget []string, changed, scope string) ([]string, []string, error) {

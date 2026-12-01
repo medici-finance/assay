@@ -239,6 +239,50 @@ func TestReusedNumberNotHistorical(t *testing.T) {
 	})
 }
 
+// One run reads one base commit: the inner lints and the parent get the same
+// one even if the ref moves while the run is going.
+//
+// regression: #4273
+func TestDiffBaseResolvedOnce(t *testing.T) {
+	stub := filepath.Join(t.TempDir(), "lint")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf 'NOTICE: %s\\n' \"$*\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := diffLintExeFn
+	t.Cleanup(func() { diffLintExeFn = old })
+	diffLintExeFn = func() (string, error) { return stub, nil }
+
+	root, _ := standingRepo(t, "todo")
+	gitRun(t, root, "branch", "rel")
+	if err := os.WriteFile(filepath.Join(root, "later.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	standingCommit(t, root, "later")
+
+	cfg := diffLintProductionConfig(root, "refs/heads/rel", nil, "", "")
+	recordBaseOf := func(run func(string, []string, string, string) ([]string, []string, error)) string {
+		_, notices, err := run(root, nil, "", "")
+		if err != nil || len(notices) != 1 {
+			t.Fatalf("stub lint: %v %q", err, notices)
+		}
+		_, after, ok := strings.Cut(notices[0], "--record-base ")
+		if !ok || len(strings.Fields(after)) == 0 {
+			t.Fatalf("no --record-base in %q", notices[0])
+		}
+		return strings.Fields(after)[0]
+	}
+	head := recordBaseOf(cfg.lintRunner)
+	gitRun(t, root, "update-ref", "refs/heads/rel", "HEAD")
+	parent, _, err := cfg.resolveBase(root, "refs/heads/rel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := recordBaseOf(cfg.baseLintRunner)
+	if !isObjectID(head) || parent != head || base != head {
+		t.Errorf("one run read more than one base: head lint %s, parent %s, base lint %s", head, parent, base)
+	}
+}
+
 // The parent runs in this process with its production wiring; only the inner
 // lint is a built binary.
 //
