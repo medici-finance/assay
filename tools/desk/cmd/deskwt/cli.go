@@ -36,7 +36,10 @@ type wtCall struct {
 
 type addOpts struct {
 	name, branch, base, upstream, role, lockSession, adoptRun string
-	detach, dryRun, handoffBrief                              bool
+	detach, dryRun, handoffBrief, verifyParent                bool
+	// siblings are the declared sibling repositories a --verify-parent home gets
+	// read-only merged-main snapshots of (#7972).
+	siblings []string
 }
 
 type removeOpts struct {
@@ -102,6 +105,11 @@ func wtBindings() map[string][]cli.Binding {
 			boolean("handoff-brief", "with --adopt-run: resume this session's earlier worker checkout for the brief delivered by this PR"),
 			str("adopt-run", "", "with --upstream: adopt an existing home stamped with this run key when it is proven finished "+
 				"(registered, unlocked, clean incl. untracked, on --branch at the pinned --base) instead of refusing it"),
+			boolean("verify-parent", "with --detach: place the home in its own per-run parent "+
+				"(<repo-root>/.claude/worktrees/verify-<key>/tracker-<name>) so ../<sibling> resolves to that run's snapshots"),
+			{Key: "sibling", Flag: "sibling", Kind: cli.StringArray, Default: []string(nil),
+				Usage: "with --verify-parent: snapshot this sibling repository's merged main (refs/remotes/origin/main) read-only " +
+					"into the per-run parent (`NAME`, repeatable)"},
 		},
 		"remove": {
 			boolean("dry-run", "print the lifecycle-hook plan (HOOK before_remove: ...) and touch nothing"),
@@ -228,7 +236,8 @@ func newWtCLI(env wtCLI, argv []string) *cobra.Command {
 		func(v *cli.Values, a []string) wtCall {
 			return wtCall{add: addOpts{name: a[0], branch: v.String("branch"), detach: v.Bool("detach"), base: v.String("base"),
 				upstream: v.String("upstream"), role: v.String("role"), dryRun: v.Bool("dry-run"),
-				lockSession: v.String("lock-session"), adoptRun: v.String("adopt-run"), handoffBrief: v.Bool("handoff-brief")}}
+				lockSession: v.String("lock-session"), adoptRun: v.String("adopt-run"), handoffBrief: v.Bool("handoff-brief"),
+				verifyParent: v.Bool("verify-parent"), siblings: v.Strings("sibling")}}
 		}))
 	root.AddCommand(verb("remove <path>", "remove a proven-safe worktree (there is no --force)", removeLong, cobra.ExactArgs(1),
 		func(v *cli.Values, a []string) wtCall {
@@ -353,7 +362,17 @@ func guardedExecute(c wtCall) error {
 // Help prose, one verb per command. It is the text the retired single usage screen carried,
 // split so each `deskwt <verb> --help` prints its own verb's contract.
 const (
-	addLong = `add --base <full-commit> --upstream <full-remote-ref> checks that the remote ref
+	addLong = `add --detach --verify-parent [--sibling NAME]... places a verifier home in its own
+per-run parent, <repo-root>/.claude/worktrees/verify-<key>/tracker-<name> (key = the name less
+a leading "verify-"), under the prefix the path guard already admits. The parent is created
+with an exclusive mkdir, so two runs never share one. Each --sibling is extracted read-only into
+verify-<key>/<NAME> from git archive of that sibling repository's refs/remotes/origin/main
+(the checkout beside this one; never its working tree, and add does not fetch), so ../<NAME>
+from the home resolves to this run's snapshot. An empty per-run module cache,
+verify-<key>/.modcache, goes with it. remove and prune delete the whole parent once its home
+is gone and it holds only its marker, the cache and the snapshots the marker names.
+
+add --base <full-commit> --upstream <full-remote-ref> checks that the remote ref
 resolves to that commit before allocating. It checks out the immutable commit with
 --no-track, then sets branch tracking separately; a failed tracking setup rolls back
 the new worktree. --upstream requires a fully qualified refs/remotes/ ref and is

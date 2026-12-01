@@ -133,6 +133,9 @@ func assemblePrompt(o dispatchOpts, plan dispatchPlan, home string) (string, err
 	}
 	fmt.Fprintf(&b, "- **Checkout base:** `%s` — the `git -C` source your worktree is cut FROM. It is not your writable root.\n", base)
 	fmt.Fprintf(&b, "- **Your home worktree:** `%s` — every file operation stays under it.\n", home)
+	if verifier {
+		writeVerifyParentLine(&b, home, plan.verifySiblings)
+	}
 	// The auto-cut worktree branch is the IMPLEMENTER's output surface. A reviewer produces
 	// no branch and must review the PR's HEAD, not this fresh branch off main, and a verifier's
 	// worktree is a TEMPORARY one cut off origin/main at the merged head and removed when the

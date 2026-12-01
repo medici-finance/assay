@@ -63,6 +63,9 @@ type pruneResult struct {
 	// owning directory this sweep removed. cache.ran is false when --no-cache (or
 	// --branches-only) skipped the pass.
 	cache cacheResult
+	// verifyParents counts the per-run verifier parents removed (verifyparent.go) — under
+	// --dry-run, the ones that would be.
+	verifyParents int
 	// dryRun records which mode produced this result, so the renderer prints the FULL plan
 	// for an inspection run and only the acted-on rows for a live one.
 	dryRun bool
@@ -419,6 +422,7 @@ func pruneSummaryLine(res pruneResult) string {
 		res.removed, plural(res.removed, "", "s"),
 		len(res.skips), res.lockedHeld, len(res.reclaimed), res.reaped, len(res.branches))
 	line += staleRegSegment(len(res.staleRegs))
+	line += verifyParentSegment(res.verifyParents)
 	if res.branchGC.ran {
 		line += fmt.Sprintf(", branches-gc %d (merged %d, cherry-clean %d), branches-held %d",
 			res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
@@ -438,6 +442,7 @@ func pruneAuditDetail(res pruneResult) string {
 	detail := fmt.Sprintf("pruned %d bookkeeping, removed %d, held %d (locked-held %d), locks-reclaimed %d, dead-session-reaped %d, branches-deleted %d",
 		res.bookkept, res.removed, len(res.skips), res.lockedHeld, len(res.reclaimed), res.reaped, len(res.branches))
 	detail += staleRegSegment(len(res.staleRegs))
+	detail += verifyParentSegment(res.verifyParents)
 	if res.branchGC.ran {
 		detail += fmt.Sprintf(", branches-gc %d (merged %d, cherry-clean %d), branches-held %d",
 			res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
@@ -1277,6 +1282,16 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			res.branches = append(res.branches, branch)
 		}
 	}
+
+	// Per-run verifier parents (verifyparent.go, #7972): the `verify-<key>/` directory a
+	// --verify-parent home lived in, with its sibling snapshots and module cache. One whose
+	// home this sweep removed is cleared now; an orphan only past the fresh-worktree window.
+	// Either way only under verifyParentHold: no registered worktree left inside, nothing
+	// in it its marker does not name.
+	vpRemoved, vpSkips, vpWarns := sweepVerifyParents(guard, dir, removedPaths, opts.dryRun, time.Now())
+	res.verifyParents = vpRemoved
+	res.skips = append(res.skips, vpSkips...)
+	res.warns = append(res.warns, vpWarns...)
 
 	// Step D — the CELL-CACHE pressure pass (cachepressure.go), default ON, skipped by
 	// --no-cache. It runs AFTER the worktree arms on purpose: a cache root that lived

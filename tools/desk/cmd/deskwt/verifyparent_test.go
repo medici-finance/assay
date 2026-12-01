@@ -1,0 +1,314 @@
+package main
+
+// Tests for the verifier home's per-run parent (#7972): placement under the already
+// sanctioned <repo-root>/.claude/worktrees/ prefix, read-only sibling snapshots taken from
+// merged main (never a working tree), one parent per run, and removal of the whole parent
+// by remove and by prune.
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+)
+
+// unlockTree restores owner write permission under dir so t.TempDir can clean up a
+// snapshot a test left behind. Registered after the fixture's TempDir, it runs first.
+func unlockTree(t *testing.T, dir string) {
+	t.Helper()
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.Type()&fs.ModeSymlink == 0 {
+				_ = os.Chmod(p, 0o755)
+			}
+			return nil
+		})
+	})
+}
+
+// newSibling makes a sibling repository beside work (the DESK_ROOTS layout) whose merged
+// main carries lib.txt = "merged", then piles local-only state on top: an unpushed commit,
+// a dirty tracked edit and an untracked file. A snapshot must show none of it.
+func newSibling(t *testing.T, work, name string) (string, string) {
+	t.Helper()
+	root := filepath.Dir(work)
+	repo := filepath.Join(root, name)
+	bare := filepath.Join(root, "origin", name+".git")
+	mustGit(t, "", "init", "-b", "main", repo)
+	mustGit(t, repo, "config", "user.email", "t@e.st")
+	mustGit(t, repo, "config", "user.name", "Test")
+	mustGit(t, repo, "config", "commit.gpgsign", "false")
+	mustGit(t, "", "init", "--bare", "-b", "main", bare)
+	mustGit(t, repo, "remote", "add", "origin", bare)
+	writeFile(t, filepath.Join(repo, "lib.txt"), "merged\n")
+	writeFile(t, filepath.Join(repo, "pkg", "tool.sh"), "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(repo, "pkg", "tool.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, repo, "add", ".")
+	mustGit(t, repo, "commit", "-m", "merged")
+	mustGit(t, repo, "push", "--quiet", "origin", "main")
+	sha := mustGit(t, repo, "rev-parse", "HEAD")
+	mustGit(t, repo, "update-ref", "refs/remotes/origin/main", sha)
+
+	writeFile(t, filepath.Join(repo, "lib.txt"), "local commit\n")
+	mustGit(t, repo, "commit", "-am", "unpushed")
+	writeFile(t, filepath.Join(repo, "lib.txt"), "dirty edit\n")
+	writeFile(t, filepath.Join(repo, "untracked.txt"), "untracked\n")
+	return repo, sha
+}
+
+// addVerify runs `deskwt add <name> --detach --verify-parent [--sibling s]...` and returns
+// its stdout and exit code.
+func addVerify(t *testing.T, name string, siblings ...string) (int, string) {
+	t.Helper()
+	args := []string{"add", name, "--detach", "--verify-parent"}
+	for _, s := range siblings {
+		args = append(args, "--sibling", s)
+	}
+	var rc int
+	out := capturePipe(t, &os.Stdout, func() { rc = run(args) })
+	return rc, out
+}
+
+// The on-disk contract, spelled literally so a rename shows up here: the parent is
+// verify-<key> (key = the name less a leading "verify-"), its marker .verify-parent, its
+// module cache .modcache.
+const (
+	vpMarker   = ".verify-parent"
+	vpModCache = ".modcache"
+)
+
+func verifyParentPath(work, name string) string {
+	return filepath.Join(resolvePath(work), ".claude", "worktrees", "verify-"+strings.TrimPrefix(name, "verify-"))
+}
+
+// regression: #7972
+func TestVerifyParentPlacement(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	unlockTree(t, filepath.Dir(work))
+
+	rc, out := addVerify(t, "verify-item-s1")
+	if rc != deskkit.ExitOK {
+		t.Fatalf("add --verify-parent rc = %d, want 0", rc)
+	}
+	parent := verifyParentPath(work, "verify-item-s1")
+	if filepath.Base(parent) != "verify-item-s1" {
+		t.Fatalf("parent %s: the key must not double the verify- prefix", parent)
+	}
+	target := filepath.Join(parent, "tracker-verify-item-s1")
+	if got := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0]); got != target {
+		t.Fatalf("stdout home = %q, want %q", got, target)
+	}
+	if !strings.Contains(mustGit(t, work, "worktree", "list", "--porcelain"), target) {
+		t.Fatalf("%s is not a registered worktree", target)
+	}
+	for _, p := range []string{filepath.Join(parent, vpMarker), filepath.Join(parent, vpModCache)} {
+		assertExists(t, p)
+	}
+	if fi, err := os.Stat(filepath.Join(parent, vpModCache)); err != nil || !fi.IsDir() {
+		t.Fatalf("module cache is not a directory: %v", err)
+	}
+	// Not under the tmp prefix any more: the per-run parent is the home's directory.
+	if _, err := os.Stat(filepath.Join(tmpBaseDir, "tracker-verify-item-s1")); !os.IsNotExist(err) {
+		t.Fatalf("a verify-parent home must not also land under the tmp prefix (err=%v)", err)
+	}
+
+	// The refusals, each before anything is created.
+	for _, args := range [][]string{
+		{"add", "vp-nodetach", "--verify-parent"},
+		{"add", "vp-sibonly", "--detach", "--sibling", "libsib"},
+		{"add", "vp-badsib", "--detach", "--verify-parent", "--sibling", ".."},
+		{"add", "vp-dupsib", "--detach", "--verify-parent", "--sibling", "a", "--sibling", "a"},
+		{"add", "vp-cache", "--detach", "--verify-parent", "--sibling", ".modcache"},
+	} {
+		if rc := run(args); rc != deskkit.ExitRefused {
+			t.Fatalf("%v rc = %d, want %d", args, rc, deskkit.ExitRefused)
+		}
+	}
+	// A sibling with no checkout beside this one is could-not-check, and leaves no parent.
+	if rc, _ := addVerify(t, "verify-nosib", "absent"); rc != deskkit.ExitUnverifiable {
+		t.Fatalf("missing sibling rc = %d, want %d", rc, deskkit.ExitUnverifiable)
+	}
+	if _, err := os.Stat(verifyParentPath(work, "verify-nosib")); !os.IsNotExist(err) {
+		t.Fatalf("a refused add left its parent behind (err=%v)", err)
+	}
+}
+
+// regression: #7972
+func TestSiblingSnapshotReadOnlyMain(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	unlockTree(t, filepath.Dir(work))
+	_, sha := newSibling(t, work, "libsib")
+
+	if rc, _ := addVerify(t, "verify-snap", "libsib"); rc != deskkit.ExitOK {
+		t.Fatalf("add rc = %d, want 0", rc)
+	}
+	parent := verifyParentPath(work, "verify-snap")
+	target := filepath.Join(parent, "tracker-verify-snap")
+
+	// ../libsib from the home resolves to this run's snapshot, at MERGED main.
+	got, err := os.ReadFile(filepath.Join(target, "..", "libsib", "lib.txt"))
+	if err != nil {
+		t.Fatalf("../libsib/lib.txt does not resolve from the home: %v", err)
+	}
+	if string(got) != "merged\n" {
+		t.Fatalf("snapshot lib.txt = %q, want the merged-main content (not a local commit or a dirty edit)", got)
+	}
+	snap := filepath.Join(parent, "libsib")
+	for _, absent := range []string{"untracked.txt", ".git"} {
+		if _, err := os.Lstat(filepath.Join(snap, absent)); !os.IsNotExist(err) {
+			t.Fatalf("snapshot carries %s from the working tree (err=%v)", absent, err)
+		}
+	}
+	marker, _ := os.ReadFile(filepath.Join(parent, vpMarker))
+	if !strings.Contains(string(marker), "sibling libsib "+sha) {
+		t.Fatalf("marker does not record the merged-main sha %s:\n%s", sha, marker)
+	}
+
+	// Read-only: no write bit anywhere, and a new file cannot be created.
+	_ = filepath.WalkDir(snap, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			t.Fatalf("walk %s: %v", p, err)
+		}
+		fi, _ := d.Info()
+		if fi.Mode().Perm()&0o222 != 0 {
+			t.Fatalf("%s is writable (%v)", p, fi.Mode())
+		}
+		return nil
+	})
+	if fi, _ := os.Stat(filepath.Join(snap, "pkg", "tool.sh")); fi.Mode().Perm()&0o111 == 0 {
+		t.Fatalf("the executable bit was lost: %v", fi.Mode())
+	}
+	if os.Geteuid() != 0 {
+		if err := os.WriteFile(filepath.Join(snap, "new.txt"), []byte("x"), 0o644); err == nil {
+			t.Fatalf("wrote a new file into a read-only snapshot")
+		}
+	}
+}
+
+// regression: #7972
+func TestConcurrentHomesDistinct(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	unlockTree(t, filepath.Dir(work))
+	newSibling(t, work, "libsib")
+
+	for _, n := range []string{"verify-run-a", "verify-run-b"} {
+		if rc, _ := addVerify(t, n, "libsib"); rc != deskkit.ExitOK {
+			t.Fatalf("add %s rc = %d, want 0", n, rc)
+		}
+	}
+	a := filepath.Join(verifyParentPath(work, "verify-run-a"), "libsib")
+	b := filepath.Join(verifyParentPath(work, "verify-run-b"), "libsib")
+	if a == b {
+		t.Fatalf("two live homes share one sibling path %s", a)
+	}
+	for _, p := range []string{a, b} {
+		assertExists(t, filepath.Join(p, "lib.txt"))
+	}
+	// Removing one run's home takes its parent and leaves the other run's snapshot whole.
+	if rc := run([]string{"remove", filepath.Join(verifyParentPath(work, "verify-run-a"), "tracker-verify-run-a")}); rc != deskkit.ExitOK {
+		t.Fatalf("remove rc = %d, want 0", rc)
+	}
+	assertExists(t, filepath.Join(b, "lib.txt"))
+
+	// A parent another run already holds is never clobbered: the add refuses and the
+	// existing parent is untouched.
+	held := verifyParentPath(work, "verify-run-c")
+	if err := os.MkdirAll(held, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(held, "other-run.txt"), "mine\n")
+	if rc, _ := addVerify(t, "verify-run-c", "libsib"); rc != deskkit.ExitRefused {
+		t.Fatalf("add over a held parent rc = %d, want %d", rc, deskkit.ExitRefused)
+	}
+	assertExists(t, filepath.Join(held, "other-run.txt"))
+	if _, err := os.Stat(filepath.Join(held, "libsib")); !os.IsNotExist(err) {
+		t.Fatalf("a refused add wrote into another run's parent (err=%v)", err)
+	}
+}
+
+// regression: #7972
+func TestRemoveCleansVerifyParent(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	unlockTree(t, filepath.Dir(work))
+	newSibling(t, work, "libsib")
+
+	if rc, _ := addVerify(t, "verify-rm", "libsib"); rc != deskkit.ExitOK {
+		t.Fatalf("add rc = %d, want 0", rc)
+	}
+	parent := verifyParentPath(work, "verify-rm")
+	if rc := run([]string{"remove", filepath.Join(parent, "tracker-verify-rm")}); rc != deskkit.ExitOK {
+		t.Fatalf("remove rc = %d, want 0", rc)
+	}
+	gone(t, parent, "")
+
+	// A parent holding something its marker does not name is KEPT; the home still goes.
+	if rc, _ := addVerify(t, "verify-keep", "libsib"); rc != deskkit.ExitOK {
+		t.Fatalf("add rc = %d, want 0", rc)
+	}
+	kept := verifyParentPath(work, "verify-keep")
+	writeFile(t, filepath.Join(kept, "notes.txt"), "someone's work\n")
+	rc, errout := runCapErr(t, []string{"remove", filepath.Join(kept, "tracker-verify-keep")})
+	if rc != deskkit.ExitOK {
+		t.Fatalf("remove rc = %d, want 0; stderr:\n%s", rc, errout)
+	}
+	gone(t, filepath.Join(kept, "tracker-verify-keep"), errout)
+	assertExists(t, filepath.Join(kept, "notes.txt"))
+	if !strings.Contains(errout, "kept the per-run parent") {
+		t.Fatalf("a held parent was not reported; stderr:\n%s", errout)
+	}
+}
+
+// regression: #7972
+func TestPruneRemovesVerifyParent(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	unlockTree(t, filepath.Dir(work))
+	newSibling(t, work, "libsib")
+
+	if rc, _ := addVerify(t, "verify-pr", "libsib"); rc != deskkit.ExitOK {
+		t.Fatalf("add rc = %d, want 0", rc)
+	}
+	parent := verifyParentPath(work, "verify-pr")
+	target := filepath.Join(parent, "tracker-verify-pr")
+	advanceMain(t, work, "vp")
+	agedOut(t, work, target)
+
+	// An orphan parent (no home registered) past the fresh window goes too; a fresh one
+	// may still be mid-add and stays.
+	orphan := verifyParentPath(work, "verify-orphan")
+	fresh := verifyParentPath(work, "verify-fresh")
+	for _, p := range []string{orphan, fresh} {
+		if err := os.MkdirAll(filepath.Join(p, vpModCache), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p, vpMarker), []byte("home tracker-x\n"), 0o444); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * freshWorktreeSafetyWindow)
+	if err := os.Chtimes(filepath.Join(orphan, vpMarker), old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	rc, errout := runCapErr(t, []string{"prune", "--no-branches", "--no-cache"})
+	if rc != deskkit.ExitOK {
+		t.Fatalf("prune rc = %d, want 0; stderr:\n%s", rc, errout)
+	}
+	gone(t, target, errout)
+	gone(t, parent, errout)
+	gone(t, orphan, errout)
+	assertExists(t, filepath.Join(fresh, vpMarker))
+	if !strings.Contains(errout, "verify-parents-removed 2") {
+		t.Fatalf("prune summary does not count the parents; stderr:\n%s", errout)
+	}
+}

@@ -44,5 +44,12 @@ func createDispatchWorktree(o dispatchOpts, plan dispatchPlan) runResult {
 		}
 	}
 	args = append(args, "--base", base, "--role", plan.identityRole)
+	if verifierKit(o.kit) {
+		// The verifier's per-run parent and its sibling snapshots (#7972).
+		args = append(args, "--verify-parent")
+		for _, s := range plan.verifySiblings {
+			args = append(args, "--sibling", s)
+		}
+	}
 	return runCmd(o.root, "deskwt", args...)
 }

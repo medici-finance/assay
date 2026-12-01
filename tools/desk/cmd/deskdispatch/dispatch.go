@@ -825,6 +825,10 @@ type dispatchPlan struct {
 	repo                                     string
 	branch                                   string
 	wtName                                   string
+	// verifySiblings are the sibling repositories a verifier's brief declares
+	// (`../<repo>/<path>`), sorted and unique: deskwt snapshots each read-only from its merged
+	// main into the home's per-run parent (#7972). Empty for every other kit.
+	verifySiblings []string
 	// gateHuman is the EFFECTIVE human-decision gate: the explicit --gate-human flag OR a
 	// --brief whose own frontmatter gates on a human (`gate: human`). Derived once here so
 	// the decision-gate step, its pre-claim precondition (the decision script must exist),
@@ -1257,6 +1261,18 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 			return plan, deskkit.Refused(fmt.Sprintf("step %s: %v; nothing was claimed.", stepWorktreeCreate, err))
 		}
 		plan.wtName = scoped
+	}
+	// A verifier home lives in its own per-run parent, with a read-only merged-main snapshot
+	// of each sibling repository its brief declares beside it, so a Verify row's
+	// `../<repo>/...` resolves to this run's snapshot (#7972). A brief whose declarations do
+	// not parse is refused here, before the claim.
+	if verifierKit(o.kit) {
+		sibs, err := verifierSiblings(resolveBriefPath(o))
+		if err != nil {
+			return plan, deskkit.Refused(fmt.Sprintf("step %s: the brief's declared files do not parse (%v), so its "+
+				"sibling repositories cannot be snapshotted; nothing was claimed.", stepWorktreeCreate, err))
+		}
+		plan.verifySiblings = sibs
 	}
 
 	// The consumer scripts' HOME. --root is the ITEM's repo and stays the worktree source;
