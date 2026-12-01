@@ -1552,6 +1552,9 @@ RISK-VALUE: DERIVED — VerifyGateLabel = "verify-gate" @ trust.go:300 — equal
 Outcome record: a `verify-fail` record for this run is written for the landing writer. It sets blocker_kind unknown (the witness does not record row 1's cause), holds row 1, gives row_results for all 17 rows, and lists one uncredited attempt (02:35:50Z to 02:46:44Z, 17 rows, not-credited).
 
 **VERIFY: FAIL** — Row 1 exits 1 in the closed container bracket, and the witness does not record why. A supplemental re-run of the same command in the same image passes, with internal/deskkit at 269s of its 5m timeout; a timeout under host load is the likely cause, but it is not proven. Rows 2-17 pass (16 of 17), including risk-bearing row 16, which the repaired table makes discriminating under fail-first. No implementation defect was found in the deskclose widened lanes, and the supplemental mutation shows the id pin is live.
+#### Credit, read after landing (2026-12-01)
+
+On a clean checkout of this Evidence branch at commit 885bcc746f, where the verifier App's landing commit carries the bracket lines, `statusgen verifyrun --bracket-digest --credit --source afc01d2f9a2450a9ae6bbafa67fe36e7640178ff` printed `credit=credited` for this run's bracket (the bracket line at L1500, witness sha256:ebcb21689401, verdict=match). The not-credited reading quoted above was taken before landing, on the uncommitted edit, whose lines had no author yet. That reading is superseded: this run's one attempt is credited, and its outcome record lists the attempt as credited. The credit covers the bracket rows (1-12, 14 and 17) and does not change row 1's fail result or the fail verdict above.
 
 ## Review
 Gate: **model** (from frontmatter — all four risk answers `no`; see gate-why for the reasoning that
