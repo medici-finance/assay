@@ -23,8 +23,8 @@ exec-tier-why: "One more classifier beside two existing ones, behind the same se
 domain: clear
 outcome: none
 consumers:
-  - "statusgen reconcile: the Brief: trailer fold and the --backfill match (both read nonDelivery): fixed-here"
-  - "the Delivered, record owed section (statusgen/46), which flags a docs-only witness for the brief owner: unchanged; it sees fewer such rows"
+  - "statusgen/briefauthoring.go (nonDelivery, read by the reconcile Brief: trailer fold and the --backfill match): follow-up derived-board/12"
+  - "the Delivered, record owed section (statusgen/46), which flags a docs-only witness for the brief owner: out-of-scope (unchanged; it sees fewer such rows)"
   - "deskdispatch's BriefAuthoringOnly and the shared brief_authoring_vectors.json: out-of-scope (unchanged; this rule is reconcile-only, like the revision rule)"
 ---
 
@@ -32,7 +32,7 @@ consumers:
 
 ## Context
 
-files: `statusgen/briefauthoring.go`, `statusgen/briefauthoring_test.go`, `statusgen/testdata/docs_only_witness/` (planned), `changelog/derived-board-docs-only-witness.md` (planned).
+files: `statusgen/briefauthoring.go`, `statusgen/briefauthoring_test.go` (planned), `statusgen/testdata/docs_only_witness/` (planned), `changelog/derived-board-docs-only-witness.md` (planned).
 
 facts (c08f450727, 1 December 2026):
 - `nonDelivery` (briefauthoring.go) is the one seam both reconcile readers take. It sets aside a
@@ -41,11 +41,11 @@ facts (c08f450727, 1 December 2026):
   only the brief's own file, its own board and changelog fragments) and an Evidence-only one.
   Anything else stays a witness. An unreadable file list derives unknown and refuses `--apply`.
 - PR #3370 (merged 207e928, 2026-10-19) is credited as delivery of graph-execution/27. Its nine
-  files are a changelog fragment, the graph-execution board, briefs 22, 26 and 27 in that stream,
+  changed paths are a changelog fragment, the graph-execution board, briefs 22, 26 and 27 in that stream,
   three desk-tools briefs and `docs/streams/graph-execution/task-workflow-program.md`. The brief
-  plans `tools/desk/internal/loopengine/loopadmin.go`, which does not exist on main.
+  plans a loop-admin Go file under tools/desk/internal/loopengine, which does not exist on main.
 - PR #4410 (merged 1095a3a, 2026-10-25) is credited as delivery of desktools-v2/30. Its two
-  files are `docs/streams/decisions/DR-gitlab-fleet.md` (added) and the brief's own file. The
+  changed paths are `docs/streams/decisions/DR-gitlab-fleet.md` (added) and the brief's own file. The
   brief's deliverables are a Go command under `tools/desk/cmd/deskgitlab`.
 - Neither pull request is authoring-only or revision-only: #3370 touches other briefs and a
   planning document, #4410 adds a design record.
@@ -100,8 +100,8 @@ design-fit:
 ## Deliverables
 
 - The rule and its NOTICE in `statusgen/briefauthoring.go`.
-- Tests in `statusgen/briefauthoring_test.go` and fixtures in `statusgen/testdata/docs_only_witness/`.
-- `changelog/derived-board-docs-only-witness.md`.
+- Tests in `statusgen/briefauthoring_test.go` (planned) and fixtures in `statusgen/testdata/docs_only_witness/`.
+- `changelog/derived-board-docs-only-witness.md` (planned).
 
 ## Verify
 
@@ -110,12 +110,13 @@ matches nothing fails the row.
 
 | # | Class | Command | Expect |
 |---|-------|---------|--------|
-| 1 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessFixtures$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessFixtures " "$out")` | exit 0; PASS line printed. The #3370 file list against graph-execution/27 and the #4410 file list against desktools-v2/30 are each reported as non-delivery with the NOTICE |
+| 1 | check:ci +dereference | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessFixtures$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessFixtures " "$out")` | exit 0; PASS line printed. The #3370 file list against graph-execution/27 and the #4410 file list against desktools-v2/30 are each reported as non-delivery with the NOTICE |
 | 2 | check:ci +neighbour | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessKeepsRealDelivery$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessKeepsRealDelivery " "$out")` | exit 0; PASS line printed. A documentation brief delivered by a documentation-only pull request, a code brief delivered by a pull request with one Go file, an unreadable brief file and an empty file list each keep today's answer |
 | 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessMutation$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessMutation " "$out")` | exit 0; PASS line printed. With the new rule switched off through its test seam, the #3370 fixture is a witness again, and the test asserts that it is |
 | 4 | check:ci +flow | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessBackfill$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessBackfill " "$out")` | exit 0; PASS line printed. Through `applyReconcileBackfillWith`, a documentation-only match for a code brief leaves the row at todo, and the trailer fold gives the same answer |
 | 5 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 -timeout 900s -run 'Authoring\|Revision\|Backfill\|Reconcile' .)` | exit 0; the authoring, revision, backfill and reconcile tests still pass, including the shared-vector coupling test |
 | 6 | check | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-db12" .) && "${TMPDIR:-/tmp}/sg-db12" --root . --lint` | exit 0; output contains "LINT: PASS" |
+| 7 | check | `statusgen --root . --consumers --brief assay:assay:derived-board:12 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pre-merge, on the authoring branch: exit 0; summary 0 corroborated, 0 disproved, 3 unchecked. The delivery PR re-routes each `follow-up derived-board/12` entry to `fixed-here` and pins this row to `--delivery` (its merge commit) and `--base` (that commit's first parent); it then expects every code path named here to be corroborated, none disproved |
 
 ## DoD
 
