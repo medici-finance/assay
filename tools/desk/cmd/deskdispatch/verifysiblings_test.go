@@ -28,7 +28,7 @@ func TestVerifierSnapshotsSiblings(t *testing.T) {
 	if rc != deskkit.ExitOK {
 		t.Fatalf("verifier dispatch rc = %d, want 0", rc)
 	}
-	if !s.ran("--role verifier --verify-parent --sibling alpha --sibling zeta") {
+	if !s.ran("--verify-parent --sibling alpha --sibling zeta --role verifier") {
 		t.Fatalf("the verifier home was not given a per-run parent with its sorted, unique siblings: %v", s.deskwtCalls())
 	}
 	body, err := os.ReadFile(emittedPathFor(prompt))
