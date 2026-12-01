@@ -446,8 +446,9 @@ themselves, and what stays with the Job:
   imports no function from the environment. This holds when the script is
   executed directly, not when it is passed to `bash` as an argument. The rest of
   the environment (`PATH`, the dynamic loader's variables, `HOME` and the `VR_*`
-  test hooks) is not the script's to screen before it starts: the Job's env
-  allowlist covers it.
+  test hooks) is not the script's to screen before it starts: it rests on the
+  Job's env allowlist and admission policy, which are not part of this
+  repository.
 - `stage-cache.sh` refuses a `.` or `..` segment in `--repo`, and a clone whose
   recorded origin is not `https://github.com/<--repo>.git`.
 - It is could-not-check, before any download, when a directory replacement leads
