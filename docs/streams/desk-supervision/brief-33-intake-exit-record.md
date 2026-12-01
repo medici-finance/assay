@@ -842,7 +842,7 @@ Admission and digest checks:
 - `deskdispatch --check-verifier` returned rc=0 before the rows and rc=0 after this Evidence edit, both times with binding run 20ecda061fe0 and source b03d8dace34d.
 - `--bracket-digest` returned verdict=match, rc=0.
 
-**Row 1 (fail, exit 1): the admitted environment drops the witness-skew fixture, not delivered code.** An admitted row keeps only the allow-listed inherited variables (`admittedRowPassNames`, `statusgen/verifieradmission.go:244`, plus the named row inputs). `SG_OLD_BIN` is not on that list, so the runner's export never reaches the row.
+**Row 1 (fail, exit 1): the admitted environment drops the witness-skew fixture, not delivered code (medici-finance/assay#7662).** An admitted row keeps only the allow-listed inherited variables (`admittedRowPassNames`, `statusgen/verifieradmission.go:245`, plus the named row inputs). `SG_OLD_BIN` is not on that list, so the runner's export never reaches the row.
 
 The root statusgen package's `TestWitnessSkewOldReader` and `TestWitnessV1Unchanged` read that variable and never skip (`statusgen/witnessv2_skew_test.go:103` and `:209`). Without it they fail.
 
@@ -856,7 +856,7 @@ What the diagnoses rule out:
 - The 10-minute `go test` package deadline (medici-finance/assay#4391) did not fire in either diagnosis. The 2026-11-24 attempt's `TestHydrateBudget` ratio miss did not recur either.
 - The installed v1.0.94 allow-list is the same code as the home's `statusgen/verifieradmission.go`, which has not changed since v1.0.94's source.
 
-The sibling class for a row precondition variable dropped by admission is medici-finance/assay#7582 (`SIBLING_PR`, desk-supervision/24 row 10). That issue covers its own row, and no issue at this source tracks the dropped `SG_OLD_BIN` fixture variable.
+The sibling class for a row precondition variable dropped by admission is medici-finance/assay#7582 (`SIBLING_PR`, desk-supervision/24 row 10). That issue covers its own row. The dropped `SG_OLD_BIN` fixture variable for this row is tracked by medici-finance/assay#7662.
 
 Row 1's obligation, the whole suite green, is uncovered under admission. Outside admission both halves pass. No intake-exit test fails anywhere.
 
@@ -876,7 +876,8 @@ A read-only forge read as the verifier App dereferenced that artifact: it exists
 
 - `tools/desk/internal/deskkit/verifyoutcomejoin.go` was refactored by desk-supervision/28. Its dispatch-ref pattern now sits at line 34.
 - intake-class-routing/02 made `scanloop land` refuse a bare `bug` or `placeholder` exit without `--handoff` (`tools/desk/cmd/scanloop/landverb.go:90-93`). Its tests moved the `TestExitEvent_` fixtures from `bug` to `finding`, and they still count 4 (row 10). `TestLandVerb_OneExitPerItem` still passes (row 4). This is a later brief's narrowing of which exits `land` accepts. It leaves the one-exit-per-item contract this brief delivered unchanged.
-- `statusgen/main.go` gained only the `--scan-issues --judgments` flags.
+- `statusgen/main.go` gained the `--judgments` and `--scan-target` flags for `--scan-issues`, the `preview-stamps` and `acceptance-route` subcommands, and the milestone-region check.
+- `tools/desk/cmd/scanloop/main.go` changed only its usage text, to name `--handoff` and `--handoff-reader`. `tools/desk/README.md` gained documentation sections. No Verify row reads `statusgen/main.go`'s new flags or subcommands, the usage text or the README.
 
 The exit-record, intake-exits, schema, audit-lock and loop-name files are unchanged, and every literal below re-reads at the same file and line.
 
@@ -889,7 +890,7 @@ RISK-VALUE: DERIVED — trackedExits = [ExitPlaceholder, ExitBug, ExitFinding, E
 RISK-VALUE: NAMED, NOT DERIVED — dispatchRefRe = `^[A-Za-z0-9][A-Za-z0-9._/-]*--[A-Za-z0-9._/-]+@[0-9]{8}T[0-9]{6}Z\.[0-9a-f]{12}$` @ tools/desk/cmd/scanloop/exitrecord.go:100 — not equivalent to the desk-supervision/28 validator at tools/desk/internal/deskkit/verifyoutcomejoin.go:34, which takes a 1 to 226 byte printable-ASCII prefix without '@' and has no `--` requirement; routed to medici-finance/assay#2668, open.
 RISK-VALUE: DERIVED — exitLockWait = deskkit.AuditLockWait = 60 * time.Second @ tools/desk/cmd/scanloop/exitrecord.go:268 and tools/desk/internal/deskkit/auditlock.go:27 — reversible knob, ranked last.
 
-**VERIFY: BLOCKED** — 8 of 10 rows pass, and no delivered obligation was observed failing. Row 1 fails under admission only because the admitted row environment drops `SG_OLD_BIN`, which the witness-skew tests need; with it set, both halves of the row pass. The 10-minute package deadline (medici-finance/assay#4391) did not fire. Row 9 could not run under admission (medici-finance/assay#7086).
+**VERIFY: BLOCKED** — 8 of 10 rows pass, and no delivered obligation was observed failing. Row 1 fails under admission only because the admitted row environment drops `SG_OLD_BIN`, which the witness-skew tests need (medici-finance/assay#7662); with it set, both halves of the row pass. The 10-minute package deadline (medici-finance/assay#4391) did not fire. Row 9 could not run under admission (medici-finance/assay#7086).
 
 ## Review
 Gate: model (from frontmatter — all four risk answers no). Reviewer records verdict + date in the stream README table.
