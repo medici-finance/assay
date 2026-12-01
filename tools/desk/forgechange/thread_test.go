@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -144,8 +145,10 @@ func (fx *threadFixture) client(audit func(AuditRecord)) *Client {
 		case fx.forge == "github" && key == "POST /graphql":
 			return fx.githubGraphQL(req), nil
 		case fx.forge == "github" && strings.HasPrefix(key, "POST "+prefix+"/pulls/7/comments/") && strings.HasSuffix(key, "/replies"):
-			var first int64
-			fmt.Sscanf(strings.TrimPrefix(key, "POST "+prefix+"/pulls/7/comments/"), "%d", &first)
+			first, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(key, "POST "+prefix+"/pulls/7/comments/"), "/replies"), 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("stub: reply path %q has no comment id: %w", key, err)
+			}
 			for _, th := range fx.threads {
 				if th.notes[0].id == first {
 					var payload map[string]string
