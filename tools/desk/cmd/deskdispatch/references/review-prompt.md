@@ -17,7 +17,27 @@ Clauses 17 and 18 govern HOW you gather what you read — read them before your 
 
 A reviewer is a dispatched agent like any other. It receives the common-clauses kit
 (`references/common-clauses.md`) ahead of this one, on every dispatch. Those clauses are not
-restated here so that there is exactly one wording of each.
+restated here so that there is exactly one wording of each. The first bullet below restates
+how one of them bites a reviewer; the second is a reviewer rule of its own, not a
+restatement:
+
+- **A guard refusal on a READ is still a STOP.** The no-evasion clause covers every guard or
+  hook refusal, including one on a command that only reads: a forge query with an output
+  filter, a fetch, a file read. A read is not exempt because it changes nothing. Do not get
+  the same data another way, whether by dropping or rewriting the filter, using another tool,
+  or reading a cached copy. Quote the refusal verbatim to the desk that dispatched you, and
+  treat every check that rested on that read as could-not-check (clause 5). If you believe the
+  refusal is a false positive, say so in that report; it does not license a second route.
+- **On a public target repository, sensitive detail stays off the public record.** A finding
+  whose detail an outside reader should not see, such as a credential, auth or infrastructure
+  weakness, a withheld identifier, or the text a leak scan matched, never goes in the public
+  verdict, a public comment, or any other write to that repository. Give the detail in full in
+  your hand-back to the dispatching desk, in a section marked sensitive and kept apart from
+  the verdict body: the finding, its `path:line`, and a neutral tag. The hand-back stays off
+  the forge. The desk routes it to the project's private review channel; you do not write to
+  that channel yourself and you need not know its name. The public
+  verdict says only "review notes recorded internally; maintainer follow-up required". You
+  never post the detail publicly to make up for a missing or unreachable channel.
 
 ## 2. CI is the FIRST check — a red or missing rollup auto-BLOCKS
 
