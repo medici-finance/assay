@@ -1230,6 +1230,7 @@ Attempts:
 - Attempt 3: started=2026-11-24T17:54:39Z finished=2026-11-24T17:54:56Z rows_run=1 (row 10 fail-first, host), disposition=uncredited/credit-unchecked.
 
 **VERIFY: BLOCKED** — 13 of the 15 Verify rows pass (exit 0) under the admitted container bracket; every row except 10 and 12 passed. Row 12 is held on its check definition: its pinned summary predates the self-route rule of medici-finance/assay#4560, the delivered claims are unchanged and nothing is disproved, so the row needs a re-baseline, not a code fix. Row 10 is blocked by the environment: an admitted host row receives neither `SIBLING_PR` nor a forge credential (medici-finance/assay#4700), so it could not run. No implementation defect was found.
+
 ### Verification — desk-supervision/24, post-merge, non-implementer (2026-12-01, source afc01d2f9a24, brief version 4)
 
 | # | Command | Result | Output | Date | Runner |
@@ -1287,6 +1288,8 @@ Attempts:
 - Attempt 1: started=2026-12-01T01:30:51Z finished=2026-12-01T01:32:15Z rows_run=14 (rows 1-9 and 11-15, container-netns bracket), disposition=uncredited/not-credited. This is the bracketed witness above. `--credit` printed `credit=not-credited` for its bracket in this file.
 - Attempt 2: started=2026-12-01T01:33:33Z finished=2026-12-01T01:33:38Z rows_run=1 (row 10, host), disposition=uncredited/credit-unchecked. This host table carries no admission bracket, so `--credit` printed no credit line for it and its credit was not checked.
 - Attempt 3: started=2026-12-01T01:33:38Z finished=2026-12-01T01:33:50Z rows_run=1 (row 10 fail-first, host), disposition=uncredited/credit-unchecked, for the same reason as attempt 2.
+
+Post-landing credit check: `statusgen verifyrun --bracket-digest --witness docs/streams/desk-supervision/brief-24-per-file-verify-outcomes.md --credit --source afc01d2f9a2450a9ae6bbafa67fe36e7640178ff` printed `bracket=L1256 header=L1236 witness=sha256:98dd0fba03f4b964fe8c83823759b3caf116c33e398d3ea0c51ae03c7b7cda7d recorded=sha256:98dd0fba03f4b964fe8c83823759b3caf116c33e398d3ea0c51ae03c7b7cda7d verdict=match span-lines=tree-digest:1,container-image:1,attestation:1 credit=credited` for this block's bracket after the Evidence landed; attempt 1 is credited.
 
 **VERIFY: BLOCKED** — 14 of the 15 Verify rows pass (exit 0) under the admitted container bracket, row 12 included against its version-4 Expect. Row 10 is blocked by the environment: an admitted host row receives neither `SIBLING_PR` (medici-finance/assay#7582) nor a forge credential (medici-finance/assay#4700), so it could not run. No implementation defect was found.
 
