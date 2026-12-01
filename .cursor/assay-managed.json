@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.96",
+  "version": "1.0.97",
   "files": {
     ".cursor/references/claude-code.md": "631d34768071706854effdc48aa369b7aea9192191c832559a72595932b938f5",
     ".cursor/references/codex.md": "83e0b2ec78ceaa33e28c0569c98dfb93618d641c5552af12de5fb1cac32bec11",
@@ -15,7 +15,7 @@
     ".cursor/references/milestone-authoring.md": "f510d0d74761d1bb7840f26860eb33ac375b9e838678a4c8c45fcf6af4ac6f00",
     ".cursor/references/standing-note.md": "5b846214744e16741227a6f15728f062eb6df8ff2974e007463621f423803fb0",
     ".cursor/references/tick-contract.md": "65e6ac141091a31120f5eefd126891409ed1a92c376d6ef3f99fd8ea52e86ee7",
-    ".cursor/rules/assay.mdc": "a40e2e83ae41b6f7dc337929dc23b80a0dbcc72b3b79072816c87d70f8b3cb0f",
+    ".cursor/rules/assay.mdc": "ccfe39e3b0ad7e6bc7e1a300d6f0c8f7d8f1d920df6f68ccd16db1af1a6a3334",
     ".cursor/skills/adopt/SKILL.md": "e438b5a1993ca87f9e90167e01b7beda8ea772d2378bf7baeb88f0dc3bba9c5c",
     ".cursor/skills/article-craft/SKILL.md": "59c94edeb4af0eb7df0e50b30e4dadbaca39ad898cfd1cdc381dfe170d424d88",
     ".cursor/skills/article-craft/references/editorial-calibration.md": "0b268eb4ac4ed150b4070437c9119aafd3ce07ce5d2bfdaa27b87830ab7ff8f8",
@@ -48,9 +48,9 @@
     ".cursor/skills/trace-path-to-live/references/progress.md": "3802a1f2750f6c2141c818c640078ff921c04c0b441adb2ed364836739cf16a4",
     ".cursor/skills/trace-path-to-live/references/report.md": "a1400f9166900a512ba55e55ed336cb2d12908227838de43200ef10f0e47f4db",
     ".cursor/skills/upgrade-assay/SKILL.md": "629fb0269d7344583a8fca08d801b32a3d8f3dbb28db7fa5af9be732928df775",
-    ".cursor/skills/verify-desk/SKILL.md": "b52d4659ca900822229e09b2ea4f41d505750090422fd688fd9e4b63c4b6029a",
+    ".cursor/skills/verify-desk/SKILL.md": "44341f415c67c722114dabf203ea2a2ed99e25a0cea99043c305cb89c2251039",
     ".cursor/skills/worker-desk/SKILL.md": "cfa8956e3fb3b8e019e091745e3fd771dfa0ba458049445a9127ad45299d6768",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },
-  "bindingsSha256": "23ed11f3ffd1eeaceab3333a85e8716ca397c1e770f4ce959c3b755d78d82903"
+  "bindingsSha256": "f2e7adb1f6270d18f7e3f871d3f85253d393084aede98bd889227c04560c2e99"
 }

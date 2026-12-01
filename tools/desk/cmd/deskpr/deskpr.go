@@ -1146,7 +1146,10 @@ func scanWrite(f *gitFacts, title, verb, override string) error {
 	// refusal points changes. The location is added AFTER HandleScanRefusal has classified
 	// the refusal, so an author-chosen path can never steer that classification.
 	stripped, refs := deskkit.DiffLineIndex(diff)
-	if err := locateDiffFinding(scanWith("branch diff vs "+f.defaultRef, deskkit.ScanSurfaceSecrets,
+	scanDiff := func(surface string, content []byte) error {
+		return deskkit.ScanDiffSecrets(surface, content, refs)
+	}
+	if err := locateDiffFinding(scanWith("branch diff vs "+f.defaultRef, scanDiff,
 		[]byte(stripped)), refs); err != nil {
 		return err
 	}
