@@ -145,7 +145,7 @@ Each of M1 to M4 failed in its named test body ("--- FAIL" line), not at build t
 
 **Attempts.** The verifier is claude-opus-5-5 (strong tier), admitted under Verification-Attestation medici-finance/assay#7943.
 
-- **Attempt 1** (the admitted container bracket, started 2026-12-01T01:52:18Z, finished 2026-12-01T01:54:31Z, rows_run 4): uncredited, reason credit-unchecked. `statusgen verifyrun --bracket-digest --witness <file> --credit --source afc01d2f9a2450a9ae6bbafa67fe36e7640178ff` printed `verdict=match` and then `credit=could-not-check: --credit needs a --witness file inside a git work tree; <scratch witness file> is not in one` (exit 2). No credit=credited line was printed.
+- **Attempt 1** (the admitted container bracket, started 2026-12-01T01:52:18Z, finished 2026-12-01T01:54:31Z, rows_run 4): credited. At run time, `statusgen verifyrun --bracket-digest --witness <file> --credit --source afc01d2f9a2450a9ae6bbafa67fe36e7640178ff` on the scratch witness file printed `verdict=match` and then `credit=could-not-check: --credit needs a --witness file inside a git work tree; <scratch witness file> is not in one` (exit 2), so the run first recorded the attempt as uncredited. After landing, the same command with this brief as the witness, on a clean checkout of the Evidence branch at 734280699fba, printed `bracket=L99 header=L89 witness=sha256:6dfb1d84d07a5b5a55a06080dc3229ec0735a62ef1b9aa904252ae37c8cc48ec recorded=sha256:6dfb1d84d07a5b5a55a06080dc3229ec0735a62ef1b9aa904252ae37c8cc48ec verdict=match span-lines=tree-digest:1,container-image:1,attestation:1 credit=credited` (exit 0). The disposition is corrected to credited.
 
 Probes S1, S2 and M1 to M4 are supplemental observations. They are not acceptance attempts and carry no credit.
 
