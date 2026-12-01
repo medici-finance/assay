@@ -425,6 +425,9 @@ func applyPhantomHolds(root string, streams []*Stream, merged []mergedPR, merged
 			f.Stream.Briefs[f.Index].PhantomFlip = f.Flip.State()
 		}
 	}
+	// The rows the reconcile would flip but holds, named as "delivered, record
+	// owed" (#8008). Here, so every caller of this function reads them too.
+	applyRecordOwed(root, streams, merged, mergedErr)
 }
 
 // planFlipWrites is the reconcile's read-only write path the planner asks. It is
