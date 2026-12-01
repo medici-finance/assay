@@ -30,6 +30,7 @@ func deliveryBindingFixture(t *testing.T) (root, rel, brief string) {
 	return root, rel, brief
 }
 
+// regression: #2026
 func TestProspectiveDeliveryBinding(t *testing.T) {
 	root, rel, brief := deliveryBindingFixture(t)
 	const work = "src/delivery.go"
@@ -131,6 +132,7 @@ func TestProspectiveDeliveryBinding(t *testing.T) {
 	}
 }
 
+// regression: #2026
 func TestProspectiveDeliveryBindingMergeForms(t *testing.T) {
 	const pr = 101
 	const first = "src/first.go"
