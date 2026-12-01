@@ -39,7 +39,7 @@ func newSibling(t *testing.T, work, name string) (string, string) {
 	repo := filepath.Join(root, name)
 	bare := filepath.Join(root, "origin", name+".git")
 	mustGit(t, "", "init", "-b", "main", repo)
-	mustGit(t, repo, "config", "user.email", "t@e.st")
+	mustGit(t, repo, "config", "user.email", "t@example.com")
 	mustGit(t, repo, "config", "user.name", "Test")
 	mustGit(t, repo, "config", "commit.gpgsign", "false")
 	mustGit(t, "", "init", "--bare", "-b", "main", bare)
