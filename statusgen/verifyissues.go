@@ -1358,7 +1358,7 @@ func briefLinkAtCommit(root, rel string) func() string {
 // card by the same route (implemented + recorded **VERIFY: PASS**) and close the
 // same way — the Verified cell is stamped from the recorded model run, the Reviewed
 // cell from the human closer — so the body is otherwise identical.
-func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, card gateCard) string {
+func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, card gateCard, settled ...humanGateRow) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\n", verifyMarker(bf.Brief))
 	b.WriteString(renderCardLinks(card))
@@ -1413,7 +1413,11 @@ func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, ca
 	// Every section below is lifted from the brief and unbounded; each is a
 	// cuttable unit for capIssueBody, which keeps the header above and the
 	// generated prompts and checklist below whole (#4091).
-	sections := append([]string{intro}, verifySections(body, bf.Evidence)...)
+	sections := []string{intro}
+	if len(settled) > 0 {
+		sections = append(sections, humanGateWitnessSummary(settled))
+	}
+	sections = append(sections, verifySections(body, bf.Evidence)...)
 
 	// UNRUN/deferred rows — surfaced prominently.
 	if ur := unrunRowsText(bf.Evidence); ur != "" {
@@ -1534,10 +1538,8 @@ func verifyIssues(root string, streams []*Stream, existing map[string]bool) []ve
 					// a close-time gate, not an emission gate.
 					continue
 				}
-				if held, _ := verifyPassHeldContradiction(bf.Evidence); held {
-					// A PASS line is not a flip signal while a non-deferred
-					// row still reads HELD/could-not-check — no card is
-					// raised on the strength of the marker alone.
+				settled, clear := humanGateHoldDecision(root, bf)
+				if !clear {
 					continue
 				}
 				marker := verifyMarker(bf.Brief)
@@ -1551,7 +1553,7 @@ func verifyIssues(root string, streams []*Stream, existing map[string]bool) []ve
 					Title:  issueTitle("verify-gate: ", bf.Brief, bf.Title),
 					Labels: []string{"verify-gate"},
 					Marker: marker,
-					Body:   renderImplementedGateBody(root, bf, bf.Risk["irreversible"] == "yes", card),
+					Body:   renderImplementedGateBody(root, bf, bf.Risk["irreversible"] == "yes", card, settled...),
 				})
 			}
 		}

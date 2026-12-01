@@ -4,8 +4,49 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// regression: #7918 — Gemini 4 family names resolve to tiers; the Claude slot env is unchanged.
+func TestPolicyGemini4Aliases(t *testing.T) {
+	want := map[string]string{
+		"neon": "strong", "carbon": "strong", "hydrogen": "fast",
+		"fable": "top", "opus": "strong", "sonnet": "mid", "haiku": "fast",
+	}
+	for alias, tier := range want {
+		if got := policyAliasToTier[alias]; got != tier {
+			t.Errorf("policyAliasToTier[%q] = %q, want %q", alias, got, tier)
+		}
+		if !isFloatingAlias(alias) {
+			t.Errorf("isFloatingAlias(%q) = false; a tier must not target the bare alias", alias)
+		}
+	}
+	tiers := map[string]PolicyTier{
+		"top": {Model: "m-top"}, "strong": {Model: "m-strong"},
+		"mid": {Model: "m-mid"}, "fast": {Model: "m-fast"},
+	}
+	for _, c := range []struct{ req, tier string }{{"neon", "strong"}, {"Carbon", "strong"}, {"hydrogen", "fast"}} {
+		spec, tn, err := resolveInTiers(tiers, c.req, nil)
+		if err != nil || tn != c.tier || spec.Model != tiers[c.tier].Model {
+			t.Errorf("resolveInTiers(%q) = (%v, %q, %v), want tier %q", c.req, spec, tn, err, c.tier)
+		}
+	}
+	m := loadExamplePolicy(t)
+	res, err := m.Resolve("pr-review-desk", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots := 0
+	for k := range res.ClaudeEnv {
+		if strings.HasPrefix(k, "ANTHROPIC_DEFAULT_") {
+			slots++
+		}
+	}
+	if slots != 4 {
+		t.Errorf("ClaudeEnv carries %d ANTHROPIC_DEFAULT_* slots, want the 4 Claude Code reads: %v", slots, res.ClaudeEnv)
+	}
+}
 
 // examplePolicyPath is the same fixture tools/cellctl/tests/model-policy.test.py loads
 // (EXAMPLE = CELLCTL.parent / 'examples/model-policy.json'), reached the same way
