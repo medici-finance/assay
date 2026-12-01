@@ -701,7 +701,7 @@ func (g *GitLabForge) getIssue(repo ForgeRepo, number int) (*Issue, error) {
 func gitlabIssueAsIssue(iss *gitlab.Issue) *Issue {
 	out := &Issue{Number: int(iss.IID), Title: iss.Title, State: gitlabState(iss.State), IsPullRequest: false,
 		URL: iss.WebURL, Body: iss.Description, Labels: append([]string(nil), iss.Labels...),
-		CreatedAt: gitlabTime(iss.CreatedAt)}
+		CreatedAt: gitlabTime(iss.CreatedAt), UpdatedAt: gitlabTime(iss.UpdatedAt), Confidential: iss.Confidential}
 	if iss.Author != nil {
 		out.Author = gitlabAccount(iss.Author.ID, iss.Author.Username)
 	}
@@ -4066,6 +4066,8 @@ func (g *GitLabForge) listNotes(repo ForgeRepo, number int, kind TargetKind, com
 				// The note's own updated_at; a note reporting none stays EMPTY
 				// (could-not-check), never CreatedAt (forge-neutral brief 33 Task 2.8).
 				UpdatedAt: gitlabTime(n.UpdatedAt),
+				// An internal note is readable only by project members of Reporter rank and up.
+				Internal: n.Internal,
 			}
 			if kind == TargetChange {
 				c.ID = gitlabNoteID(repo, number, n.ID)

@@ -56,6 +56,11 @@ var reviewObligations = []obligation{
 	{0, "Clauses 17 and 18 govern HOW you gather what you read", bothLanes},
 
 	{1, "It receives the common-clauses kit", bothLanes},
+	{1, "**A guard refusal on a READ is still a STOP.**", bothLanes},
+	{1, "Do not get the same data another way", bothLanes},
+	{1, "**On a public target repository, sensitive detail stays off the public record.**", bothLanes},
+	{1, "your hand-back to the dispatching desk, in a section marked sensitive", bothLanes},
+	{1, "\"review notes recorded internally; maintainer follow-up required\"", bothLanes},
 
 	{2, "is an automatic blocker", bothLanes},
 	{2, "Do NOT approve over red CI whatever local verification shows.", bothLanes},

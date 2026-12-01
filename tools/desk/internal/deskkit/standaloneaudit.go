@@ -5,7 +5,7 @@ import (
 )
 
 // StandaloneAuditRecord is the audit line a standalone publication write leaves through
-// the caller's audit sink: one record per PublishComment or AddReaction call, and one per
+// the caller's audit sink: one record per PublishComment, PublishIssueComment or AddReaction call, and one per
 // comment for PublishReviewComments. The library keeps no audit file of its own; the
 // caller stores the records it is handed.
 type StandaloneAuditRecord struct {
@@ -14,6 +14,8 @@ type StandaloneAuditRecord struct {
 	Repository string `json:"repository"`
 	Number     int    `json:"number"`
 	Head       string `json:"head"`
+	// Digest is the issue digest an issue comment was bound to; empty for change writes.
+	Digest string `json:"digest,omitempty"`
 	// Result is one of the Audit* values below.
 	Result string `json:"result"`
 	// Path, Line and Key identify an inline comment; they are empty for other writes.
@@ -43,6 +45,7 @@ const (
 	AuditOpComment       = "comment"
 	AuditOpReaction      = "reaction"
 	AuditOpInlineComment = "inline-comment"
+	AuditOpIssueComment  = "issue-comment"
 )
 
 // record hands one audit record to the caller's sink. A client built without a sink
