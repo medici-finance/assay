@@ -70,7 +70,7 @@ func TestStaleCustodyStillRefuses(t *testing.T) {
 					report, err := Run(context.Background(), repo, Options{DryRun: dry})
 					refused := err != nil && strings.Contains(err.Error(), "cleanup")
 					planned := dry && receipt && err == nil && strings.Contains(report.Skipped, "operator confirmation")
-					if !(refused || planned) || report.After != nil {
+					if (!refused && !planned) || report.After != nil {
 						t.Fatalf("dry=%v ran over ownerless custody: %#v %v", dry, report, err)
 					}
 				}

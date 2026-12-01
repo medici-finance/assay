@@ -373,13 +373,13 @@ func settleCustody(repo string, read func() error) (held string, err error) {
 		if err != nil {
 			return "", errors.Join(refusal, err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		if err := deskkit.TryLockShared(f); errors.Is(err, deskkit.ErrLockBusy) {
 			return lock.held, nil
 		} else if err != nil {
 			return "", errors.Join(refusal, err)
 		}
-		defer deskkit.UnlockFile(f)
+		defer func() { _ = deskkit.UnlockFile(f) }()
 	}
 	return "", read()
 }
