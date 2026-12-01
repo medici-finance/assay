@@ -95,6 +95,7 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	// notices (the unfailable-row audit runs in all of them), and a closed
 	// record's findings must be counted and bounded there too, not printed one
 	// line each.
+	activeRecordIndex = nil
 	activeRecordIndex = recordIndexFor(root, streams, lintRecordBase)
 	// Product-scoping: per-stream checks may be
 	// restricted to a single product (serves:) so one product's PR is not
