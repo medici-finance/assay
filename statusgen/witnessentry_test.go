@@ -214,3 +214,93 @@ func TestWitnessKeyAdmittedRun(t *testing.T) {
 		t.Fatal("control: a Verify row ran without a receipt")
 	}
 }
+
+// witnessStubs puts stand-ins for the namespace tools and statusgen on a PATH
+// directory. In "writes" mode statusgen writes the witness, reports it and
+// exits 1; in "refuses" mode a file appears at the witness path that statusgen
+// did not write, and it exits 3 as its exclusive create would.
+func witnessStubs(t *testing.T, mode string) (bin, log string) {
+	t.Helper()
+	bin = t.TempDir()
+	log = filepath.Join(t.TempDir(), "calls")
+	putFile(t, log, "")
+	act := `printf 'table\n' > "$w"; printf '\nwitness written to %s; close the bracket on the host with --close-bracket\n' "$w"; exit 1`
+	if mode == "refuses" {
+		act = `printf 'other\n' > "$w"; echo "statusgen verifyrun: open $w: file exists" >&2; exit 3`
+	}
+	for name, body := range map[string]string{
+		"readlink": "#!/bin/sh\necho 'net:[1]'\n",
+		"unshare":  "#!/bin/sh\nshift 3\nexec \"$@\"\n",
+		"statusgen": "#!/bin/sh\n" +
+			"if [ \"$1\" = __verifyrun-netns ]; then shift 2; exec \"$@\"; fi\n" +
+			"echo run >> " + shq(t, log) + "\n" +
+			"w=; prev=\n" +
+			"for a in \"$@\"; do [ \"$prev\" = --witness ] && w=$a; prev=$a; done\n" +
+			act + "\n",
+	} {
+		putFile(t, filepath.Join(bin, name), body)
+		if err := os.Chmod(filepath.Join(bin, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bin, log
+}
+
+// regression: #4268
+// TestWitnessLeftoverFile: a file or a link already at the witness path exits 2
+// before statusgen starts, and neither is printed as this run's witness.
+func TestWitnessLeftoverFile(t *testing.T) {
+	for _, kind := range []string{"file", "dangling link"} {
+		fx := newWitnessFixture(t)
+		bin, log := witnessStubs(t, "refuses")
+		witness := filepath.Join(fx.scratch, "vr-witness.md")
+		if kind == "file" {
+			putFile(t, witness, "left over\n")
+		} else if err := os.Symlink(filepath.Join(fx.scratch, "absent"), witness); err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, stderr := fx.run(t, witnessEntrypoint, bin, "fx/01")
+		if code != 2 || !strings.Contains(stderr, "already exists") || strings.Contains(stdout, "vr-witness ") {
+			t.Errorf("%s: exit %d stdout %q stderr %q, want exit 2 and nothing handed off", kind, code, stdout, stderr)
+		}
+		if calls := getFile(t, log); calls != "" {
+			t.Errorf("%s: statusgen was started: %q", kind, calls)
+		}
+	}
+}
+
+// regression: #4268
+// TestWitnessHandOff: the hand-off line is printed only for a witness statusgen
+// reports writing in this run, and the run keeps statusgen's exit status.
+func TestWitnessHandOff(t *testing.T) {
+	fx := newWitnessFixture(t)
+	bin, _ := witnessStubs(t, "refuses")
+	code, stdout, stderr := fx.run(t, witnessEntrypoint, bin, "fx/01")
+	if code != 3 || strings.Contains(stdout, "vr-witness ") || !strings.Contains(stderr, "nothing is handed off") {
+		t.Errorf("refused write: exit %d stdout %q stderr %q, want exit 3 and nothing handed off", code, stdout, stderr)
+	}
+
+	fx = newWitnessFixture(t)
+	bin, _ = witnessStubs(t, "writes")
+	code, stdout, stderr = fx.run(t, witnessEntrypoint, bin, "fx/01")
+	want := "\nvr-witness " + base64.StdEncoding.EncodeToString([]byte("table\n")) + "\n"
+	if code != 1 || !strings.HasSuffix(stdout, want) {
+		t.Errorf("written witness: exit %d stdout %q stderr %q, want exit 1 ending %q", code, stdout, stderr, want)
+	}
+	if left, err := filepath.Glob(filepath.Join(fx.scratch, "vr-run.*")); err != nil || len(left) != 0 {
+		t.Errorf("the run log was left behind: %v %v", left, err)
+	}
+}
+
+// regression: #4268
+// TestWitnessReportParity: the line witness.sh requires is the one statusgen
+// prints after writing a container witness, so neither can change alone.
+func TestWitnessReportParity(t *testing.T) {
+	const tail = "; close the bracket on the host with --close-bracket"
+	if !strings.Contains(getFile(t, "verifyrun.go"), `witness written to %s`+tail+`\n`) {
+		t.Error("verifyrun.go no longer prints the line witness.sh waits for")
+	}
+	if !strings.Contains(getFile(t, witnessEntrypoint), `wrote="witness written to $WITNESS`+tail+`"`) {
+		t.Error("witness.sh no longer waits for the line verifyrun.go prints")
+	}
+}

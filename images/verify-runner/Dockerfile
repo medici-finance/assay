@@ -222,7 +222,7 @@ RUN set -eu; \
     for f in stage-source.sh stage-cache.sh witness.sh; do \
       chown 0:0 "/usr/local/bin/$f"; \
       chmod 0755 "/usr/local/bin/$f"; \
-      test "$(head -n 1 "/usr/local/bin/$f")" = '#!/bin/bash'; \
+      test "$(head -n 1 "/usr/local/bin/$f")" = '#!/bin/bash -p'; \
     done
 
 # Exact-source library shared with the host adapter; rows cannot replace it.

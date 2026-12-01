@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -p
 # shellcheck shell=bash
 # witness.sh: the one fixed entrypoint of the witness Job, for its init container `seed` and its
 # container `witness`. Baked into the verify-runner image at /usr/local/bin/witness.sh,
@@ -22,7 +22,13 @@
 # image-digest. Without both, or with a digest that is not sha256:<64 hex>, the run exits 2 and
 # no row runs. statusgen itself then refuses any mounted tree that does not digest to the
 # receipt's tree. The witness it writes is printed on the last line of the log, base64 on one
-# line after `vr-witness `, for the host to close the bracket with.
+# line after `vr-witness `, for the host to close the bracket with. Only a file statusgen
+# reports writing in this run is printed: a witness path that already exists exits 2 before any
+# row runs, and a file that appears there without that report is not handed off.
+#
+# bash -p (privileged mode): the shell reads no BASH_ENV or ENV startup file and imports no
+# function from the environment. The rest of the environment (PATH, the loader variables, the
+# VR_* hooks, and what rows inherit) rests on the Job's env allowlist.
 #
 # The run enters the empty network namespace as ONE process tree: this script records its own
 # namespace id, then runs
@@ -238,6 +244,7 @@ case $1 in
     ;;
   *)
     resolve_key "$1"
+    [ ! -e "$WITNESS" ] && [ ! -L "$WITNESS" ] || die "$WITNESS already exists: no row ran"
     if [ "$SOURCE_PROOF" = 1 ]; then
       /usr/bin/python3 -I /usr/local/lib/verify-runner/source_proof.py --check-clone "$WORK" "$SOURCE_SHA" \
         || die "execution source proof failed: no row ran"
@@ -245,12 +252,19 @@ case $1 in
     admission
     [ -z "$DELIVERY_SHA" ] || export ASSAY_DELIVERY_SHA="$DELIVERY_SHA"
     [ -z "$DELIVERY_BASE" ] || export ASSAY_DELIVERY_BASE_SHA="$DELIVERY_BASE"
+    log=$(mktemp "$SCRATCH/vr-run.XXXXXX") || die "no scratch file: no row ran"
     netns_run statusgen verifyrun --sandbox container-netns --brief "$BRIEF" --root "$WORK" \
-      --admission-receipt "$RECEIPT" --container-image-digest "$DIGEST" --witness "$WITNESS"
-    rc=$?
-    if [ -f "$WITNESS" ]; then
+      --admission-receipt "$RECEIPT" --container-image-digest "$DIGEST" --witness "$WITNESS" \
+      | tee "$log"
+    rc=${PIPESTATUS[0]}
+    # statusgen's own line for a witness it wrote (it creates the file itself or refuses)
+    wrote="witness written to $WITNESS; close the bracket on the host with --close-bracket"
+    if grep -q -x -F -e "$wrote" "$log" && [ -f "$WITNESS" ] && [ ! -L "$WITNESS" ]; then
       printf 'vr-witness %s\n' "$(base64 < "$WITNESS" | tr -d '\n')"
+    elif [ -e "$WITNESS" ] || [ -L "$WITNESS" ]; then
+      printf 'witness: statusgen did not report writing %s: nothing is handed off\n' "$WITNESS" >&2
     fi
+    rm -f "$log"
     exit "$rc"
     ;;
 esac
