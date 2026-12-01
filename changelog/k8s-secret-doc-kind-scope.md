@@ -1,2 +1,0 @@
-### Fixed
-- The outbound secret scan's decrypted Kubernetes Secret check now judges a `data:` or `stringData:` mapping by the kind of the document it sits in. A settings mapping nested under another object, such as a custom resource's `spec.configuration.data`, is no longer refused as Secret data because a Secret appears elsewhere in the same diff or body. A decrypted Secret is still refused in any document position, and so is anything nested inside one.
