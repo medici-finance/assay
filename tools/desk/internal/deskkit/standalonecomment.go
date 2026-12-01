@@ -110,15 +110,9 @@ func (c *StandaloneChanges) guardChange(w standaloneChangeWrite) error {
 			return err
 		}
 	}
-	visibility, err := c.forge.RepoVisibility(c.repo)
+	configured, err := c.visibilityWithin(w.maxVisibility)
 	if err != nil {
-		return standaloneOperationError("read repository visibility", err)
-	}
-	configured := ParseVisibility(w.maxVisibility)
-	configuredRank := visibilityExposure(configured)
-	liveRank := visibilityExposure(ParseVisibility(visibility))
-	if liveRank < 0 || configuredRank < liveRank {
-		return errors.New("repository visibility exceeds the configured publication scope or could not be verified")
+		return err
 	}
 	if w.scan != nil {
 		if err := w.scan(configured); err != nil {
@@ -126,6 +120,21 @@ func (c *StandaloneChanges) guardChange(w standaloneChangeWrite) error {
 		}
 	}
 	return c.changeAtHead(w.number, w.head)
+}
+
+// visibilityWithin reads the live repository visibility and refuses unless it is inside
+// the operator-authorized scope. It returns the parsed scope for the content scan.
+func (c *StandaloneChanges) visibilityWithin(maxVisibility string) (Visibility, error) {
+	configured := ParseVisibility(maxVisibility)
+	visibility, err := c.forge.RepoVisibility(c.repo)
+	if err != nil {
+		return configured, standaloneOperationError("read repository visibility", err)
+	}
+	liveRank := visibilityExposure(ParseVisibility(visibility))
+	if liveRank < 0 || visibilityExposure(configured) < liveRank {
+		return configured, errors.New("repository visibility exceeds the configured publication scope or could not be verified")
+	}
+	return configured, nil
 }
 
 // changeAtHead reads the change and refuses unless it is open at the reviewed head. A
