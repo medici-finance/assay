@@ -402,7 +402,10 @@ actionable finding the base did not carry is reported as
 `PROBLEM: [notice-ratchet] new actionable finding on a changed brief, absent at the merge-base`
 and counts toward the exit code. One carried over from the base stays a NOTICE and is counted in
 the summary line `diff-lint: notice-ratchet: N new actionable notice(s) promoted to PROBLEM across
-M changed brief(s), K already at the base stay NOTICE`.
+M compared changed brief(s), K already at the base stay NOTICE`. A changed brief that was closed
+at the base is not compared finding by finding (see below), so it is left out of `M` and reported on
+its own line: `diff-lint: notice-ratchet: H changed brief(s) closed at the base not counted as
+compared`.
 
 **What is compared.** A single classifier turns each NOTICE into a structured finding: the rule,
 the repository-relative path, the Verify row number (or, for a brief-level finding, the
@@ -424,13 +427,20 @@ comparison is lenient by at most one instance. Second, the row number is the who
 and brackets included (`3 (DEREFERENCING)` is one row id): renumbering
 the rows of an edited brief makes carried debt read as new and reports it as a PROBLEM, which is
 stricter, not a bypass. An author who renumbers will see findings on rows they did not otherwise
-change. Third, a brief already closed (verified or done) at the merge-base is a historical record:
-without `--all` the lint reports its findings only as path-less `[historical-notices]` totals, and
-those totals are left as NOTICE like every other historical summary. An edit to such a record is
-therefore not compared finding by finding unless the run passes `--all`, which lists each finding
-and compares it. A brief closed on the branch itself is never historical and is always compared. The dot-root side fix in `normalizeDiffProblem` also changes one outcome: with the default
-`--root .`, a base-side PROBLEM whose line contains a dot used to miss its match and fire at full
-strength, and is now demoted to NOTICE as the `--diff-base` contract documents; no
+change. In a lint line the cell is written with `[` as `\x5b` and each backslash doubled, so a
+bracketed token in the cell (`1 [trivially-green]`) names its own row and is never read as the
+line's rule tag. Third, a brief already closed (verified or done) at the merge-base is a historical
+record: without `--all` the lint reports its findings only as path-less `[historical-notices]`
+totals, and those totals are left as NOTICE like every other historical summary. An edit to such a
+record is therefore not compared finding by finding unless the run passes `--all`, which lists each
+finding and compares it. A brief closed on the branch itself is never historical and is always
+compared. Under `--diff-base` the closed-at-base lookup reads that run's own merge-base; a plain
+`--lint` reads the merge-base with `origin/main`. If the lookup fails, nothing is treated as
+historical and every finding is listed. A brief file the branch adds is never historical, even when
+it reuses the stream and number of a closed record; a record renamed with only its slug changed is
+the same record. The dot-root side fix in `normalizeDiffProblem` also changes one outcome: with the
+default `--root .`, a base-side PROBLEM whose line contains a dot used to miss its match and fire at
+full strength, and is now demoted to NOTICE as the `--diff-base` contract documents; no
 diff-introduced PROBLEM gets weaker.
 
 **Actionable (family A and B of the public rule-family inventory in the statusgen README).**
