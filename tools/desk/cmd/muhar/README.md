@@ -556,6 +556,9 @@ narrowed, between 4 and 154 of the 196 listed tests. 5 mutants sit outside any
 function body and run the full command. Run side by side on one host, the two
 lanes took about the same wall time, 32 and 33 minutes.
 
+The selected lane is not adopted for this manifest. Classic stays its lane: the
+prune brief's mutation Verify row runs it without `-select`. Ruling: https://github.com/medici-finance/assay/issues/7874#issuecomment-7296879463
+
 The record was taken before the manifest gained its empty `select` block. That
 block is inert: an absent `select` and an empty `always` list both leave the
 selector with no always-run names, so the block does not change what the
