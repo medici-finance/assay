@@ -266,6 +266,30 @@
       "new": "\tif err != nil {\n\t\tfree = ^uint64(0)\n\t}"
     },
     {
+      "name": "a checked-clean pass states no launch shortfall",
+      "file": "internal/cellcache/cache.go",
+      "old": "r.LaunchShortfall = m.p.shortfall(*r.After.LogicalBytes, &outside, r.After.AvailableBytes)",
+      "new": "_ = outside"
+    },
+    {
+      "name": "a headroom remedy offers a clean that cannot help",
+      "file": "internal/cellcache/shortfall.go",
+      "old": "if cannot {\n\t\tlead = cleanCannot + \": \"",
+      "new": "if cannot && s == nil {\n\t\tlead = cleanCannot + \": \""
+    },
+    {
+      "name": "a margin refusal drops the judged remedy",
+      "file": "internal/cellcache/launch.go",
+      "old": "remedy = short.Remedy",
+      "new": "_ = short.Remedy"
+    },
+    {
+      "name": "an empty-cache refusal states no remedy",
+      "file": "internal/cellcache/launch.go",
+      "old": "r.LaunchShortfall = short\n\t\t\tr.Reason += \"; \" + short.Remedy",
+      "new": "_ = short"
+    },
+    {
       "name": "admission ignores the budget margin",
       "file": "internal/cellcache/admit.go",
       "old": "if *est > p.Budget/4*3 {",

@@ -2993,7 +2993,17 @@ inventory and lists every observable change.
   name already exists in the shared refs store — a leftover from an abandoned dispatch — it is
   reclaimed only when proven empty (checked out in no worktree AND 0 commits ahead of its
   upstream-or-`--base`); a branch a live worktree holds, or one carrying unpushed commits, is
-  refused (naming the worktree, or the count). A worktree whose DIRECTORY is gone is listed
+  refused (naming the worktree, or the count). A refusal over a branch another worktree holds
+  also reports four checks on that one holder: **clean** (nothing uncommitted or untracked, no
+  merge, cherry-pick, revert or rebase in progress), **head pushed** (`remove`'s upstream gate),
+  **unlocked** (any lock counts) and **claim free** (the dispatch claim of the holder's recorded
+  `assay.runKey` is released, or is the very key this resume holds). Only when all four pass
+  does it print the one `deskwt remove <path>` line; otherwise it names each check that failed
+  or could not be made (a worktree with no recorded run key has no claim to read) and offers
+  nothing. The refusal and its exit code do not change, `add` removes and unlocks nothing,
+  `remove` applies its own gates again, and none of the checks shows whether a process is still
+  working in the directory. Outside a resume, the claim a dispatch holds for the same item
+  reads as held. A worktree whose DIRECTORY is gone is listed
   `prunable` (a `rm -rf` without `git worktree remove`) and is **not** an owner for the holder
   question — the reclaim ignores it; the stale entry itself is `deskwt prune`'s to drop, not
   `add`'s (`add` acquires no second mutation). `add` also settles the new worktree's COMMIT
@@ -3185,6 +3195,9 @@ Unix process group or Windows job before releasing repository ownership. A crash
 unproven child cleanup leaves `assay-maintenance-active.json` in the common Git
 directory; subsequent maintenance refuses. An operator must confirm all owned Git
 children stopped before removing that custody marker. Its age alone never clears it.
+A running coordinator holds the repository locks while its own marker and receipts are
+on disk, so a second caller that finds them beside a held lock reports that owner as the
+holder and does no work. With no lock holder, the same custody refuses as above.
 
 These tasks retain **every object ID**, including unreachable objects that an
 unregistered reference clone may still borrow. Git removes only duplicate loose
@@ -3357,8 +3370,9 @@ operation. Unreadable/corrupt timestamps fail closed and require operator inspec
 Apply also owns the shared temporary-ref lock and records durable child custody before
 launching either index task. Process supervision owns the Unix group or Windows job;
 a coordinator crash or uncertain cleanup leaves the shared active marker and holds both
-maintenance modes until an operator confirms all owned Git children stopped. Native Git
-lockfiles are never automatically removed.
+maintenance modes until an operator confirms all owned Git children stopped. While the
+owning coordinator is still running and holds its lock, another caller, including a plan,
+reports `held` instead. Native Git lockfiles are never automatically removed.
 
 This is an explicit command for the repository supervisor to invoke; it does not install
 a scheduler or add work to every agent boot. It disables lazy fetching and all network

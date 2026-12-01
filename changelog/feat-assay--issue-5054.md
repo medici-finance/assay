@@ -1,0 +1,2 @@
+### Fixed
+- The agentic-admission tests now pin every disposition-to-risk-input entry to a literal value, and check the gate set that human-led, discovery-only and blocked add against the shipped implementation pattern. Before, changing the human-led or discovery-only entry from `human` to `low` left the admission tests green. Five matching mutation entries were added to the admission mutation spec.

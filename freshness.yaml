@@ -58,12 +58,12 @@ artifacts:
     # and the live cross-harness run (§7 BLOCKED) is discharged separately.
 
   - path: plugins/assay/references/codex.md
-    last-reviewed: "2026-08-24"
+    last-reviewed: "2026-12-01"
     max-age-days: 45
     upstreams: []
 
   - path: plugins/assay/references/claude-code.md
-    last-reviewed: "2026-08-24"
+    last-reviewed: "2026-12-01"
     max-age-days: 45
     upstreams: []
 
