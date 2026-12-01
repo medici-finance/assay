@@ -541,7 +541,7 @@ func BenchmarkMutationBuildModes(b *testing.B) {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		fmt.Printf("mode-totals: %s %s\n", name, reportTotals(reports[name]))
+		fmt.Printf("mode-totals: %s %s timeouts=%d\n", name, reportTotals(reports[name]), strings.Count(reports[name], "  (TIMEOUT"))
 		if name != "classic" {
 			same := strings.Join(reportVerdicts(reports[name]), "\n") == strings.Join(reportVerdicts(reports["classic"]), "\n")
 			fmt.Printf("mode-parity: %s vs classic per-mutant verdicts identical=%v\n", name, same)
