@@ -90,7 +90,7 @@ type StandaloneThreadResolve struct {
 	AuthorID      int64
 	MaxVisibility string // operator-authorized private, internal or public
 	// SeenReplies are the ids of the thread's replies the caller read before deciding to
-	// resolve. A reply by anyone else that is not in the list refuses the resolve.
+	// resolve. A visible reply by anyone else that is not in the list refuses the resolve.
 	SeenReplies []int64
 }
 
@@ -238,8 +238,12 @@ func (c *StandaloneChanges) ReplyToThread(in StandaloneThreadReply) error {
 
 // ResolveThread resolves a review thread whose first comment the publishing account
 // wrote. It runs the same checks as ReplyToThread, without a body, and then re-reads the
-// thread immediately before resolving: a reply by anyone else that is not in SeenReplies
-// refuses the resolve. The returned outcome is one of the Resolve* values; the error is
+// thread immediately before resolving: a visible reply by anyone else that is not in
+// SeenReplies refuses the resolve. GitLab internal notes are not read, so a late internal
+// reply does not refuse it. On GitHub the ownership check compares the opener with the
+// caller's AuthorID, which the library cannot confirm is the credential's own account,
+// and the resolve's actor is not checked afterwards: the guard is only as good as
+// AuthorID. The returned outcome is one of the Resolve* values; the error is
 // nil only for ResolveDone and ResolveAlready. The outcome is recorded through the audit
 // sink when one is set.
 func (c *StandaloneChanges) ResolveThread(in StandaloneThreadResolve) (string, error) {

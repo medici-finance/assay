@@ -18,7 +18,7 @@ Set `Config.Audit` to receive one `AuditRecord` per outcome: the time, operation
 
 `ReplyToThread` posts a reply in a thread whose first comment the publishing account wrote. Before writing, or before accepting an already-posted receipt, the library checks that the body with its marker is 1 to 16 KiB, the live repository visibility is inside `MaxVisibility`, the body passes the same publication scans as `PublishComment`, the change is open at the reviewed head, and a fresh read of the thread shows it on this change and opened by the publishing account. A thread opened by anyone else is refused. Key the caller's receipt store on `ThreadReplyKey(number, threadID, head, body)` and set `AlreadyPosted` when it holds one. The posted body ends with a hidden marker carrying that key, so a reply by the publishing account that already carries it is reported `already-present` even when the receipt was lost. On GitHub the reply goes to the thread's first comment through the REST replies endpoint. On GitLab it is a note added to the discussion.
 
-`ResolveThread` resolves a thread the publishing account opened. It makes the same visibility, head and ownership checks, then re-reads the thread immediately before resolving. Pass the ids of the replies the caller read as `SeenReplies`. A reply by anyone else that is not in the list refuses the resolve, so a human's late answer is never resolved away. A thread read in part is refused for the same reason. The returned outcome is one of:
+`ResolveThread` resolves a thread the publishing account opened. It makes the same visibility, head and ownership checks, then re-reads the thread immediately before resolving. Pass the ids of the replies the caller read as `SeenReplies`. A visible reply by anyone else that is not in the list refuses the resolve, so a human's late visible answer is never resolved away. A thread read in part is refused for the same reason. GitLab internal notes are not read, so a late internal note does not refuse a resolve. The returned outcome is one of:
 
 | Outcome | Meaning |
 |---|---|
@@ -28,7 +28,7 @@ Set `Config.Audit` to receive one `AuditRecord` per outcome: the time, operation
 | `failed-before-send` | A read the checks need failed, so the resolve was never sent. The thread is unchanged. |
 | `ambiguous` | The resolve was sent and not confirmed: a server error, a cut connection, or an answer that did not show the thread resolved. It may have landed, so read the thread again. |
 
-On GitHub, pass the publishing account's numeric id as `AuthorID`, as for `PublishReviewComments`. On GitLab the account comes from `GET /user`, and an `AuthorID` that differs from it is refused. Audit records have operation `thread-reply` or `thread-resolve` and carry the thread id. A reply's record also carries its key. A `failed` resolve record's reason starts with its outcome.
+On GitHub, pass the publishing account's numeric id as `AuthorID`, as for `PublishReviewComments`. The ownership check on reply and resolve is only as good as that id: the library cannot confirm it before writing, a reply's answer is checked afterwards, and a resolve's actor is not checked. On GitLab the account comes from `GET /user`, and an `AuthorID` that differs from it is refused. Audit records have operation `thread-reply` or `thread-resolve` and carry the thread id. A reply's record also carries its key. A `failed` resolve record's reason starts with its outcome.
 
 Review-thread permissions:
 
