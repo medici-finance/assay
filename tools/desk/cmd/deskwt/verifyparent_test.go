@@ -83,6 +83,10 @@ const (
 	vpModCache = ".modcache"
 )
 
+// homeLeaf is the leaf deskwt gives a home inside its per-run parent, derived from the
+// worktree name the same way runAdd derives it.
+func homeLeaf(name string) string { return "tracker-" + name }
+
 func verifyParentPath(work, name string) string {
 	return filepath.Join(resolvePath(work), ".claude", "worktrees", "verify-"+strings.TrimPrefix(name, "verify-"))
 }
@@ -101,7 +105,7 @@ func TestVerifyParentPlacement(t *testing.T) {
 	if filepath.Base(parent) != "verify-item-s1" {
 		t.Fatalf("parent %s: the key must not double the verify- prefix", parent)
 	}
-	target := filepath.Join(parent, "tracker-verify-item-s1")
+	target := filepath.Join(parent, homeLeaf("verify-item-s1"))
 	if got := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0]); got != target {
 		t.Fatalf("stdout home = %q, want %q", got, target)
 	}
@@ -115,7 +119,7 @@ func TestVerifyParentPlacement(t *testing.T) {
 		t.Fatalf("module cache is not a directory: %v", err)
 	}
 	// Not under the tmp prefix any more: the per-run parent is the home's directory.
-	if _, err := os.Stat(filepath.Join(tmpBaseDir, "tracker-verify-item-s1")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(tmpBaseDir, homeLeaf("verify-item-s1"))); !os.IsNotExist(err) {
 		t.Fatalf("a verify-parent home must not also land under the tmp prefix (err=%v)", err)
 	}
 
@@ -151,7 +155,7 @@ func TestSiblingSnapshotReadOnlyMain(t *testing.T) {
 		t.Fatalf("add rc = %d, want 0", rc)
 	}
 	parent := verifyParentPath(work, "verify-snap")
-	target := filepath.Join(parent, "tracker-verify-snap")
+	target := filepath.Join(parent, homeLeaf("verify-snap"))
 
 	// ../libsib from the home resolves to this run's snapshot, at MERGED main.
 	got, err := os.ReadFile(filepath.Join(target, "..", "libsib", "lib.txt"))
@@ -214,7 +218,7 @@ func TestConcurrentHomesDistinct(t *testing.T) {
 		assertExists(t, filepath.Join(p, "lib.txt"))
 	}
 	// Removing one run's home takes its parent and leaves the other run's snapshot whole.
-	if rc := run([]string{"remove", filepath.Join(verifyParentPath(work, "verify-run-a"), "tracker-verify-run-a")}); rc != deskkit.ExitOK {
+	if rc := run([]string{"remove", filepath.Join(verifyParentPath(work, "verify-run-a"), homeLeaf("verify-run-a"))}); rc != deskkit.ExitOK {
 		t.Fatalf("remove rc = %d, want 0", rc)
 	}
 	assertExists(t, filepath.Join(b, "lib.txt"))
@@ -246,7 +250,7 @@ func TestRemoveCleansVerifyParent(t *testing.T) {
 		t.Fatalf("add rc = %d, want 0", rc)
 	}
 	parent := verifyParentPath(work, "verify-rm")
-	if rc := run([]string{"remove", filepath.Join(parent, "tracker-verify-rm")}); rc != deskkit.ExitOK {
+	if rc := run([]string{"remove", filepath.Join(parent, homeLeaf("verify-rm"))}); rc != deskkit.ExitOK {
 		t.Fatalf("remove rc = %d, want 0", rc)
 	}
 	gone(t, parent, "")
@@ -257,11 +261,11 @@ func TestRemoveCleansVerifyParent(t *testing.T) {
 	}
 	kept := verifyParentPath(work, "verify-keep")
 	writeFile(t, filepath.Join(kept, "notes.txt"), "someone's work\n")
-	rc, errout := runCapErr(t, []string{"remove", filepath.Join(kept, "tracker-verify-keep")})
+	rc, errout := runCapErr(t, []string{"remove", filepath.Join(kept, homeLeaf("verify-keep"))})
 	if rc != deskkit.ExitOK {
 		t.Fatalf("remove rc = %d, want 0; stderr:\n%s", rc, errout)
 	}
-	gone(t, filepath.Join(kept, "tracker-verify-keep"), errout)
+	gone(t, filepath.Join(kept, homeLeaf("verify-keep")), errout)
 	assertExists(t, filepath.Join(kept, "notes.txt"))
 	if !strings.Contains(errout, "kept the per-run parent") {
 		t.Fatalf("a held parent was not reported; stderr:\n%s", errout)
@@ -279,7 +283,7 @@ func TestPruneRemovesVerifyParent(t *testing.T) {
 		t.Fatalf("add rc = %d, want 0", rc)
 	}
 	parent := verifyParentPath(work, "verify-pr")
-	target := filepath.Join(parent, "tracker-verify-pr")
+	target := filepath.Join(parent, homeLeaf("verify-pr"))
 	advanceMain(t, work, "vp")
 	agedOut(t, work, target)
 
@@ -291,7 +295,7 @@ func TestPruneRemovesVerifyParent(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(p, vpModCache), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(p, vpMarker), []byte("home tracker-x\n"), 0o444); err != nil {
+		if err := os.WriteFile(filepath.Join(p, vpMarker), []byte("home "+homeLeaf("x")+"\n"), 0o444); err != nil {
 			t.Fatal(err)
 		}
 	}
