@@ -46,7 +46,7 @@ func renderDoraGroupedText(rep DoraGroupedReport) string {
 	fmt.Fprintf(&b, "Per-group proxy definitions:\n")
 	fmt.Fprintf(&b, "  deploy freq = briefs reaching done / window weeks (proxy; aggregate uses git commits)\n")
 	fmt.Fprintf(&b, "  lead time   = implemented->done median / p90 from historian\n")
-	fmt.Fprintf(&b, "  change fail = (unresolved findings + reverts) / done briefs (proxy; aggregate uses bug issues / merged PRs)\n")
+	fmt.Fprintf(&b, "  change fail = (findings dated in window + reverts) / done briefs (proxy; aggregate uses bug issues / merged PRs)\n")
 	fmt.Fprintf(&b, "  rework      = unknown (needs: verify-desk|manual, same as aggregate)\n")
 	fmt.Fprintf(&b, "  MTTR        = global-only in v1 (per-group attribution noisy)\n")
 	fmt.Fprintf(&b, "Groups with n < %d briefs annotate every figure with n=<x> (small-n honesty).\n\n", doraSmallNThreshold)
