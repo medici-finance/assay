@@ -269,7 +269,7 @@ func replyIDs(th ReviewThread) []int64 {
 }
 
 // regression: #7974
-func TestReviewThreadsListVisibleNotes(t *testing.T) {
+func TestThreadListVisibleNotes(t *testing.T) {
 	for _, forge := range []string{"github", "gitlab"} {
 		t.Run(forge, func(t *testing.T) {
 			fx := newThreadFixture(t, forge)
@@ -297,7 +297,7 @@ func TestReviewThreadsListVisibleNotes(t *testing.T) {
 }
 
 // regression: #7974
-func TestReviewThreadsReportIncompleteListing(t *testing.T) {
+func TestThreadListIncomplete(t *testing.T) {
 	for _, forge := range []string{"github", "gitlab"} {
 		t.Run(forge, func(t *testing.T) {
 			fx := newThreadFixture(t, forge)
@@ -331,7 +331,7 @@ func TestReviewThreadsReportIncompleteListing(t *testing.T) {
 }
 
 // regression: #7974
-func TestThreadWritesRefuseThreadOpenedByAnotherAccount(t *testing.T) {
+func TestThreadRefusesOtherOpener(t *testing.T) {
 	for _, forge := range []string{"github", "gitlab"} {
 		t.Run(forge, func(t *testing.T) {
 			fx := newThreadFixture(t, forge)
@@ -369,7 +369,7 @@ func TestThreadWritesRefuseThreadOpenedByAnotherAccount(t *testing.T) {
 }
 
 // regression: #7974
-func TestThreadWritesRefuseMovedHead(t *testing.T) {
+func TestThreadRefusesMovedHead(t *testing.T) {
 	for _, forge := range []string{"github", "gitlab"} {
 		t.Run(forge, func(t *testing.T) {
 			fx := newThreadFixture(t, forge)
@@ -401,7 +401,7 @@ func TestThreadWritesRefuseMovedHead(t *testing.T) {
 }
 
 // regression: #7974
-func TestResolveRefusesLateHumanReply(t *testing.T) {
+func TestResolveRefusesLateReply(t *testing.T) {
 	for _, forge := range []string{"github", "gitlab"} {
 		t.Run(forge, func(t *testing.T) {
 			fx := newThreadFixture(t, forge)
@@ -437,7 +437,7 @@ func TestResolveRefusesLateHumanReply(t *testing.T) {
 }
 
 // regression: #7974
-func TestThreadReplyDeduplicatedByReceipt(t *testing.T) {
+func TestThreadReplyDedupe(t *testing.T) {
 	for _, forge := range []string{"github", "gitlab"} {
 		t.Run(forge, func(t *testing.T) {
 			fx := newThreadFixture(t, forge)
