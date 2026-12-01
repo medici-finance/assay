@@ -29,7 +29,14 @@ import (
 var policyTierNames = []string{"top", "strong", "mid", "fast"}
 
 // policyAliasToTier is the model-name alias each tier answers to, on top of the tier name itself.
-var policyAliasToTier = map[string]string{"fable": "top", "opus": "strong", "sonnet": "mid", "haiku": "fast"}
+// The Gemini 4 family words (#7918) answer too: `neon` and `carbon` are strong, `hydrogen` fast.
+var policyAliasToTier = map[string]string{
+	"fable": "top", "opus": "strong", "sonnet": "mid", "haiku": "fast",
+	"neon": "strong", "carbon": "strong", "hydrogen": "fast",
+}
+
+// claudeSlotAliases are the aliases the claude harness exports as ANTHROPIC_DEFAULT_<ALIAS>_MODEL.
+var claudeSlotAliases = []string{"fable", "opus", "sonnet", "haiku"}
 
 // policyKnownRoles is the fixed role set a policy's `roles` map may name.
 var policyKnownRoles = []string{"the-desk", "worker-desk", "pr-review-desk", "verify-desk", "intake-desk"}
@@ -491,8 +498,9 @@ func (m *ModelPolicy) Resolve(role, providerOverride, requested, harnessOverride
 	}
 	if harness == "claude" {
 		env := map[string]string{}
-		for alias, tn := range policyAliasToTier {
-			env["ANTHROPIC_DEFAULT_"+strings.ToUpper(alias)+"_MODEL"] = entry.Tiers[tn].Model
+		// Only the slots Claude Code reads: the other aliases (`neon`, …) name no Claude slot.
+		for _, alias := range claudeSlotAliases {
+			env["ANTHROPIC_DEFAULT_"+strings.ToUpper(alias)+"_MODEL"] = entry.Tiers[policyAliasToTier[alias]].Model
 		}
 		env["ANTHROPIC_MODEL"] = model
 		env["CLAUDE_CODE_SUBAGENT_MODEL"] = model

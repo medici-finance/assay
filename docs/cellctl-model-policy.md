@@ -35,7 +35,8 @@ must match the chosen provider; `--harness codex` selects the `codex` provider. 
 change the policy. Edit the JSON to make a permanent change. A plain `cellctl set` can
 still set the policy path; legacy model keys are ignored while that path is active.
 
-Model requests `fable`, `opus`, `sonnet`, `haiku` resolve to `top`, `strong`, `mid`, `fast`
+Model requests `fable`, `opus`, `sonnet`, `haiku` resolve to `top`, `strong`, `mid`, `fast`, and
+the Gemini 4 names `neon` and `carbon` to `strong` and `hydrogen` to `fast`,
 within the selected provider. The tier names themselves are accepted too. Direct model IDs
 must occur exactly in that provider's map. If an ID occurs in multiple tiers with different
 efforts, request a tier to disambiguate. Context suffixes must already be pinned; an override

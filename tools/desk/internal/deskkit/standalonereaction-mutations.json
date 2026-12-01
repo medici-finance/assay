@@ -3,15 +3,15 @@
   "control": {
     "name": "CONTROL \u2014 the shared guard stops checking that the change is still at the reviewed head",
     "file": "internal/deskkit/standalonecomment.go",
-    "old": "\tif change.HeadSHA != w.head {",
-    "new": "\tif false && change.HeadSHA != w.head {"
+    "old": "\tif change.HeadSHA != head {",
+    "new": "\tif false && change.HeadSHA != head {"
   },
   "mutations": [
     {
       "name": "#7830 (a): the shared guard runs the write before the change read (reddens TestReactionGuardMatchesPublishComment)",
       "file": "internal/deskkit/standalonecomment.go",
-      "old": "\tchange, err := c.Change(w.number)\n",
-      "new": "\tif err := w.write(); err != nil {\n\t\treturn err\n\t}\n\tchange, err := c.Change(w.number)\n"
+      "old": "\tif err := c.guardChange(w); err != nil {\n",
+      "new": "\tif err := w.write(); err != nil {\n\t\treturn err\n\t}\n\tif err := c.guardChange(w); err != nil {\n"
     },
     {
       "name": "#7830: AddReaction widens its own publication scope to public (reddens TestReactionGuardMatchesPublishComment)",
