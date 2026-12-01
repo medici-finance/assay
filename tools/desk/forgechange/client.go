@@ -41,6 +41,9 @@ type Config struct {
 	GitLabLoopback string
 	// PublicationNotice receives sanitized diagnostics. The default is stderr.
 	PublicationNotice func(string)
+	// Audit receives one record per publication outcome. PublishComment and AddReaction
+	// record when it is set; PublishReviewComments refuses to run without it.
+	Audit func(AuditRecord)
 }
 
 // New binds the client to a single configured repository.
@@ -56,6 +59,6 @@ func New(cfg Config) (*Client, error) {
 	return deskkit.NewStandaloneChanges(deskkit.StandaloneChangeConfig{
 		ProjectURL: cfg.ProjectURL, Repository: cfg.Repository, Token: cfg.Token,
 		HTTPClient: cfg.HTTPClient, GitLabInstance: gitlabInstance, GitLabLoopback: cfg.GitLabLoopback,
-		PublicationNotice: cfg.PublicationNotice,
+		PublicationNotice: cfg.PublicationNotice, Audit: cfg.Audit,
 	})
 }
