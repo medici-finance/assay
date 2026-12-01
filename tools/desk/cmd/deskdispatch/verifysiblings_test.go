@@ -48,7 +48,7 @@ func TestWorkerHasNoVerifyParent(t *testing.T) {
 	s := &stub{}
 	_, root := s.install(t)
 	plantScripts(t, root)
-	s.replies = happyReplies("/private/tmp/worker-home")
+	s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
 	if rc := run([]string{"example-stream/07", "--root", root, "--model", "gpt-6-astra",
 		"--prompt-file", filepath.Join(t.TempDir(), "p.md")}); rc != deskkit.ExitOK {
 		t.Fatalf("worker dispatch rc = %d, want 0", rc)
