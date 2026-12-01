@@ -122,7 +122,7 @@ matches nothing fails the row.
 | 4 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestRecordOwedBoardRender$' . > "$out" && grep -F -- "--- PASS: TestRecordOwedBoardRender " "$out")` | exit 0; PASS line printed. The board shows the row as delivered, record owed, never plain todo, names it once in Next-up, and the awaiting count is 0 |
 | 5 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 -timeout 900s -run 'TestPlannerFlipHeld\|Phantom\|NextUp\|Awaiting\|Reconcile' .)` | exit 0; the flip-held planner, board-honesty, Next-up, awaiting and reconcile tests still pass |
 | 6 | check | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-46" .) && "${TMPDIR:-/tmp}/sg-46" --root . --lint` | exit 0; output contains "LINT: PASS" |
-| 7 | check | `statusgen --root . --consumers --brief assay:assay:statusgen:46` | exit 0; every consumer the frontmatter names is corroborated or unchecked, none disproved |
+| 7 | check | `statusgen --root . --consumers --brief assay:assay:statusgen:46 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pre-merge, on the branch: exit 0; summary 2 corroborated, 0 disproved, 2 unchecked (the two unchecked are the STATUS.md follow-up and the out-of-scope reconcile rules). Post-merge, the verifier pins `--delivery` to the merge commit and `--base` to its first parent and expects the same counts |
 
 ## DoD
 
