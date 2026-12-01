@@ -22,9 +22,11 @@
 # image-digest. Without both, or with a digest that is not sha256:<64 hex>, the run exits 2 and
 # no row runs. statusgen itself then refuses any mounted tree that does not digest to the
 # receipt's tree. The witness it writes is printed on the last line of the log, base64 on one
-# line after `vr-witness `, for the host to close the bracket with. Only a file statusgen
-# reports writing in this run is printed: a witness path that already exists exits 2 before any
-# row runs, and a file that appears there without that report is not handed off.
+# line after `vr-witness `, for the host to close the bracket with. A witness path that already
+# exists exits 2 before any row runs, and a file is handed off only when statusgen's last line
+# of output reports writing it. That check is not proof of authorship: rows run as this same
+# user, so a process a row leaves running can still write to that path, or to statusgen's
+# output, after statusgen reports. What binds the witness is the host's --close-bracket check.
 #
 # bash -p (privileged mode): the shell reads no BASH_ENV or ENV startup file and imports no
 # function from the environment. The rest of the environment (PATH, the loader variables, the
@@ -252,19 +254,23 @@ case $1 in
     admission
     [ -z "$DELIVERY_SHA" ] || export ASSAY_DELIVERY_SHA="$DELIVERY_SHA"
     [ -z "$DELIVERY_BASE" ] || export ASSAY_DELIVERY_BASE_SHA="$DELIVERY_BASE"
-    log=$(mktemp "$SCRATCH/vr-run.XXXXXX") || die "no scratch file: no row ran"
-    netns_run statusgen verifyrun --sandbox container-netns --brief "$BRIEF" --root "$WORK" \
+    # statusgen's output goes to the log as it comes and is kept in this shell's memory, never
+    # in a file a row could also write
+    exec 3>&1
+    out=$(netns_run statusgen verifyrun --sandbox container-netns --brief "$BRIEF" --root "$WORK" \
       --admission-receipt "$RECEIPT" --container-image-digest "$DIGEST" --witness "$WITNESS" \
-      | tee "$log"
-    rc=${PIPESTATUS[0]}
-    # statusgen's own line for a witness it wrote (it creates the file itself or refuses)
+      | { while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&3; printf '%s\n' "$l"; done; }
+      exit "${PIPESTATUS[0]}")
+    rc=$?
+    exec 3>&-
+    # statusgen's own last line for a witness it wrote (it creates the file itself or refuses);
+    # the same words earlier in its output are not that report
     wrote="witness written to $WITNESS; close the bracket on the host with --close-bracket"
-    if grep -q -x -F -e "$wrote" "$log" && [ -f "$WITNESS" ] && [ ! -L "$WITNESS" ]; then
+    if [ "${out##*$'\n'}" = "$wrote" ] && [ -f "$WITNESS" ] && [ ! -L "$WITNESS" ]; then
       printf 'vr-witness %s\n' "$(base64 < "$WITNESS" | tr -d '\n')"
     elif [ -e "$WITNESS" ] || [ -L "$WITNESS" ]; then
       printf 'witness: statusgen did not report writing %s: nothing is handed off\n' "$WITNESS" >&2
     fi
-    rm -f "$log"
     exit "$rc"
     ;;
 esac

@@ -218,15 +218,27 @@ func TestWitnessKeyAdmittedRun(t *testing.T) {
 // witnessStubs puts stand-ins for the namespace tools and statusgen on a PATH
 // directory. In "writes" mode statusgen writes the witness, reports it and
 // exits 1; in "refuses" mode a file appears at the witness path that statusgen
-// did not write, and it exits 3 as its exclusive create would.
+// did not write, and it exits 3 as its exclusive create would. The two
+// "forges-" modes are "refuses" with the report's words planted where a row
+// could put them: in a run log file beside the witness, or before the end of
+// statusgen's output.
 func witnessStubs(t *testing.T, mode string) (bin, log string) {
 	t.Helper()
 	bin = t.TempDir()
 	log = filepath.Join(t.TempDir(), "calls")
 	putFile(t, log, "")
 	act := `printf 'table\n' > "$w"; printf '\nwitness written to %s; close the bracket on the host with --close-bracket\n' "$w"; exit 1`
-	if mode == "refuses" {
-		act = `printf 'other\n' > "$w"; echo "statusgen verifyrun: open $w: file exists" >&2; exit 3`
+	// a row that wrote the witness path itself, so statusgen's exclusive create is refused
+	refused := `printf 'other\n' > "$w"; echo "statusgen verifyrun: open $w: file exists" >&2; exit 3`
+	switch mode {
+	case "refuses":
+		act = refused
+	case "forges-log":
+		// the row also appends statusgen's report to any run log beside the witness
+		act = `for f in "${w%/*}"/vr-run.*; do [ -f "$f" ] && printf 'witness written to %s; close the bracket on the host with --close-bracket\n' "$w" >> "$f"; done; ` + refused
+	case "forges-early":
+		// the report's words reach statusgen's output before its own last line
+		act = `printf 'witness written to %s; close the bracket on the host with --close-bracket\n| table |\n' "$w"; ` + refused
 	}
 	for name, body := range map[string]string{
 		"readlink": "#!/bin/sh\necho 'net:[1]'\n",
@@ -302,5 +314,20 @@ func TestWitnessReportParity(t *testing.T) {
 	}
 	if !strings.Contains(getFile(t, witnessEntrypoint), `wrote="witness written to $WITNESS`+tail+`"`) {
 		t.Error("witness.sh no longer waits for the line verifyrun.go prints")
+	}
+}
+
+// regression: #4268 F-sec-1
+// TestWitnessForgedReport: a file statusgen did not write is not handed off when
+// a row plants the report's words in a file beside the witness or earlier in
+// statusgen's output: only statusgen's own last line counts.
+func TestWitnessForgedReport(t *testing.T) {
+	for _, mode := range []string{"forges-log", "forges-early"} {
+		fx := newWitnessFixture(t)
+		bin, _ := witnessStubs(t, mode)
+		code, stdout, stderr := fx.run(t, witnessEntrypoint, bin, "fx/01")
+		if code != 3 || strings.Contains(stdout, "vr-witness ") || !strings.Contains(stderr, "nothing is handed off") {
+			t.Errorf("%s: exit %d stdout %q stderr %q, want exit 3 and nothing handed off", mode, code, stdout, stderr)
+		}
 	}
 }

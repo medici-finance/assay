@@ -459,6 +459,10 @@ themselves, and what stays with the Job:
   clone whose module requires another module under its own owner by version, with
   no directory replacement, is therefore could-not-check on this lane. `deskd`
   in this repository is such a module.
-- `witness.sh` exits 2 before any row when the witness path already exists, and
-  prints the `vr-witness` line only for a file statusgen reports writing in that
-  run.
+- `witness.sh` exits 2 before any row when the witness path already exists. It
+  prints the `vr-witness` line only when statusgen's last line of output reports
+  writing that file. It keeps that output in memory, not in a file a row could
+  write. This is not proof of who wrote the file: rows run as the same user, so
+  a process a row leaves running can still write to the witness path or to
+  statusgen's output after the report. The host's `--close-bracket` check is
+  what binds the witness.
