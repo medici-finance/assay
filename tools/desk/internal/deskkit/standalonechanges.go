@@ -42,6 +42,7 @@ type StandaloneChanges struct {
 	kind      ForgeKind
 	repo      ForgeRepo
 	changeURL string
+	issueURL  string
 	notice    func(string)
 	audit     func(StandaloneAuditRecord)
 }
@@ -84,6 +85,7 @@ func NewStandaloneChanges(cfg StandaloneChangeConfig) (*StandaloneChanges, error
 			return nil, errors.New("GitHub project must be on github.com")
 		}
 		c.changeURL = cfg.ProjectURL + "/pull/"
+		c.issueURL = cfg.ProjectURL + "/issues/"
 	case cfg.GitLabInstance != "":
 		kind = ForgeGitLab
 		base := *proj
@@ -108,6 +110,7 @@ func NewStandaloneChanges(cfg StandaloneChangeConfig) (*StandaloneChanges, error
 		gitlabBase = base.String()
 		apiBase = gitlabBase
 		c.changeURL = cfg.ProjectURL + "/-/merge_requests/"
+		c.issueURL = cfg.ProjectURL + "/-/issues/"
 	default:
 		return nil, errors.New("project must identify github.com or the configured GitLab installation")
 	}
@@ -324,6 +327,10 @@ func (c *StandaloneChanges) Comments(number int) ([]StandaloneChangeComment, err
 	}
 	out := make([]StandaloneChangeComment, 0, len(rows))
 	for _, row := range rows {
+		// A GitLab internal note is for project members only; it is never handed on.
+		if row.Internal {
+			continue
+		}
 		out = append(out, StandaloneChangeComment{row.Author.ID, row.Author.Type, row.DatabaseID, row.URL, row.CreatedAt, row.UpdatedAt, row.Body})
 	}
 	return out, nil
