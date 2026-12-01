@@ -2993,7 +2993,17 @@ inventory and lists every observable change.
   name already exists in the shared refs store — a leftover from an abandoned dispatch — it is
   reclaimed only when proven empty (checked out in no worktree AND 0 commits ahead of its
   upstream-or-`--base`); a branch a live worktree holds, or one carrying unpushed commits, is
-  refused (naming the worktree, or the count). A worktree whose DIRECTORY is gone is listed
+  refused (naming the worktree, or the count). A refusal over a branch another worktree holds
+  also reports four checks on that one holder: **clean** (nothing uncommitted or untracked, no
+  merge, cherry-pick, revert or rebase in progress), **head pushed** (`remove`'s upstream gate),
+  **unlocked** (any lock counts) and **claim free** (the dispatch claim of the holder's recorded
+  `assay.runKey` is released, or is the very key this resume holds). Only when all four pass
+  does it print the one `deskwt remove <path>` line; otherwise it names each check that failed
+  or could not be made (a worktree with no recorded run key has no claim to read) and offers
+  nothing. The refusal and its exit code do not change, `add` removes and unlocks nothing,
+  `remove` applies its own gates again, and none of the checks shows whether a process is still
+  working in the directory. Outside a resume, the claim a dispatch holds for the same item
+  reads as held. A worktree whose DIRECTORY is gone is listed
   `prunable` (a `rm -rf` without `git worktree remove`) and is **not** an owner for the holder
   question — the reclaim ignores it; the stale entry itself is `deskwt prune`'s to drop, not
   `add`'s (`add` acquires no second mutation). `add` also settles the new worktree's COMMIT
