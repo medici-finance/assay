@@ -1,0 +1,2 @@
+### Fixed
+- `statusgen verifyrun --open-bracket` and `--close-bracket` now resolve a relative `--brief` against `--root` instead of the working directory, so the receipt's on-behalf-of attribution and brief binding are the same whichever directory each step runs from. A close that refuses for a brief mismatch now names the home-relative brief the receipt binds and the path this run's brief resolved to, instead of printing the same path twice.
