@@ -798,6 +798,10 @@ write_format_program() {
 # in:  [ <sorted queue item>, <issue detail: {body, comments} or {detailUnavailable:true}> ]
 # out: one rendered item object — header/context/options/reply/verification.
 def clean: gsub("\\p{Cc}|\\p{Cf}"; "");
+# Control characters only. The ruling-command derivation reads its phrase through this one, so
+# a format character in the phrase still reaches the Cf refusal below instead of being
+# quietly removed from a command the desk would post.
+def cleanctl: gsub("\\p{Cc}"; "");
 # The risk-declaration veto (class: field, class table row, one-way / irreversible), read
 # after the text is normalised: entities decoded, zero-width and bidi format characters
 # dropped, fullwidth forms and lookalike colons, dashes and spaces folded to ASCII,
@@ -1099,7 +1103,7 @@ def loginlist: (try fromjson catch [])
   # Visible lines only: HTML comments and Markdown link-reference definitions
   # (`[//]: # "…"`) are not rendered by GitHub.
   ($optionLines | map(select(test("^ {0,3}\\[[^\\]]+\\]:") | not))) as $vis
-| ($vis | nonblank | map(strip | demd | clean)) as $visc
+| ($vis | nonblank | map(strip | demd | cleanctl)) as $visc
 | ($visc | map(select(test("^option:"; "i")) | sub("^option:[[:space:]]*"; ""; "i") | optletter | select(. != null))) as $forkLetters
 | ((($visc | map(select(test("^default:"; "i"))) | .[0]) // "") | sub("^default:[[:space:]]*"; ""; "i") | strip) as $defaultFull
 | ($defaultFull | optletter) as $defaultLetter
@@ -1116,7 +1120,7 @@ def loginlist: (try fromjson catch [])
    end) as $recLetter
 | (if $recLetter == null then null
    else [sectionin($vis; "^[[:space:]]*#{1,6}[[:space:]]*How[[:space:]]+to[[:space:]]+(answer|reply|respond)\\b") | .[]
-         | demd | clean
+         | demd | cleanctl
          | scan("[\"“]([^\"“”]+)[\"”]") | .[0] | strip
          | select(. != "")
          | select(phraseletter == $recLetter)] | first
