@@ -430,7 +430,6 @@ func flipRunBinding(run, binding string, findings []checkFinding, evidence strin
 	lines := strings.Split(run, "\n")
 	visible := strings.Split(stripCode(run), "\n")
 	var headers []int
-	containerRows, hostRows := 0, 0
 	var displacedBinding bool
 	for i, line := range lines {
 		if visible[i] == "" {
@@ -442,8 +441,15 @@ func flipRunBinding(run, binding string, findings []checkFinding, evidence strin
 		if isWitnessHeaderLine(line) {
 			headers = append(headers, i)
 		}
-		if isWitnessRow(line) {
-			if witnessSandboxOf(line) == sandboxContainerNetns {
+	}
+	// Count rows with the parser the row closure used.
+	containerRows, hostRows := 0, 0
+	for _, rows := range parseEvidenceRows(run) {
+		for _, row := range rows {
+			if !isWitnessRow(row.Text) {
+				continue
+			}
+			if witnessSandboxOf(row.Text) == sandboxContainerNetns {
 				containerRows++
 			} else {
 				hostRows++
