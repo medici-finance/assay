@@ -3,7 +3,6 @@ package writepolicy
 import (
 	"regexp"
 	"strings"
-	"unicode/utf8"
 )
 
 // --- gh output filter that reads beyond the JSON output (#5078) ---
@@ -351,9 +350,10 @@ func ghBraceRange(in string) (rng, chars bool) {
 			class = 1
 		case c == '.':
 			class = 2
-		case c >= utf8.RuneSelf: // one character in a UTF-8 locale
-			_, n := utf8.DecodeRuneInString(in[i:])
-			i += n - 1
+		case c >= 0x80: // one character in a UTF-8 locale: skip its continuation bytes
+			for i+1 < len(in) && in[i+1]&0xC0 == 0x80 {
+				i++
+			}
 		}
 		next := uint16(0)
 		for s, to := range ghRangeNext {
