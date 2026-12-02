@@ -84,8 +84,12 @@ silently:
 3. Move to `blocked` and stop that line of work. Do not guess, and do not proceed on an
    assumption you have just written down as an open question.
 
-A guard or hook BLOCK is always this path, never a puzzle to solve differently — the
-common clauses' no-evasion rule (C2) is the same rule stated for that specific case.
+A guard or hook BLOCK takes this path unless it falls under one of the two exits the
+common clauses' no-evasion rule (C2) names: re-issuing the SAME command with absolute
+target paths or a single `cd <abs-dir> && …` chain when the block is a false positive, or,
+when the refusal itself names a data-only remedy, writing the IDENTICAL content to the SAME
+target with a different tool. Outside those two exits a BLOCK is never a puzzle to solve
+differently; C2 is the rule, and this paragraph only applies it to that case.
 
 <!-- kind:shepherding:begin -->
 ## Continuity — read the workpad first
