@@ -245,7 +245,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | statusgen | 44 [exec:strong] | implemented | 3640 | 5 | 14d | worker | fix, cite medici-finance/assay#7771 | — | — |
 | tool-refactoring | 03 [exec:strong] | implemented | 3600 | 3 | 10d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | tool-refactoring | 05 [exec:strong] | implemented | 3100 | 2 | 10d | worker | fix, cite medici-finance/assay#7389 | — | — |
-| tool-refactoring | 06 [exec:strong] | implemented | 3100 | 2 | 10d | worker | fix, cite medici-finance/assay#7389 | — | — |
+| tool-refactoring | 06 [exec:strong] | implemented | 3100 | 2 | 11d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | graph-execution | 41 [exec:strong] | implemented | 3070 | 2 | 7d | worker | fix, cite medici-finance/assay#7134 | — | — |
 | desk-containers | 09 [exec:strong] | implemented | 2660 | 3 | 16d | worker | fix, cite medici-finance/assay#7516 | — | — |
 | desktools-v2 | 60 [exec:strong] | implemented | 2660 | 3 | 16d | worker | fix, cite medici-finance/assay#1927 | — | — |
@@ -387,7 +387,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desktools-v2 | 14 [exec:strong] | verified | 1160 | 0 | 16d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ 91f04b81ba06 (claude-opus-5-5) | — |
 | quality | 19 [exec:strong] | verified | 1160 | 0 | 16d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 3add8a9ae315 (claude-opus-5-5) | — |
 | statusgen | 21 [exec:strong] | verified | 1160 | 0 | 16d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f758 (claude-opus-5-5) | — |
-| desk-tools | 58 [exec:strong] | implemented | 1000 | 0 | <1h | verify runner | none | — | — |
+| desk-tools | 58 [exec:strong] | implemented | 1000 | 0 | 1h | verify runner | none | — | — |
 
 ### Desk-actionable (14)
 
@@ -406,7 +406,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | harness-portability | 13 [exec:strong] | implemented | 1160 | 0 | 16d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 15 [exec:strong] | implemented | 1160 | 0 | 16d | verify-desk | dispatch one judge | — | — |
 | desk-tools | 30 [exec:strong] | implemented | 1070 | 0 | 7d | verify-desk | dispatch one judge | — | — |
-| desk-tools | 55 [exec:strong] | implemented | 1000 | 0 | 21h | verify-desk | triage, then re-bucket | — | — |
+| desk-tools | 55 [exec:strong] | implemented | 1000 | 0 | 22h | verify-desk | triage, then re-bucket | — | — |
 
 ### Could-not-check (3)
 
@@ -443,7 +443,7 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 | statusgen | 16d | 05 |
 | verification-handoff | 16d | 01 |
 | windows-port | 16d | 03 |
-| tool-refactoring | 10d | 06 |
+| tool-refactoring | 11d | 06 |
 | intake-class-routing | 6d | 02 |
 
 ## Unresolved findings
