@@ -12,6 +12,7 @@ gate-why: "It relaxes a verification control that adopters' protected tables rel
 decision-trigger: creation
 decision-issue: 6701
 ruling: "https://github.com/medici-finance/assay/issues/6701#issuecomment-6932269450"
+design: DR-crossrepo-transition
 issues: [6697]
 schema: brief-v2
 version: 1
@@ -77,10 +78,10 @@ The ruling fixes only the design the implementer builds to. It does not approve 
 
 ### Design approval required
 
-Option 1 requires a new design-decision record, `DR-crossrepo-transition`, and the driver's approval of its content before this brief moves to `in-progress`. It is not approved yet, so this brief carries no `design:` key.
+Option 1 requires a new design-decision record, `DR-crossrepo-transition`, and the driver's approval of its content before this brief moves to `in-progress`. Under the driver's ruling A on #8070 (https://github.com/medici-finance/assay/issues/8070#issuecomment-7352906266), the record is drafted and cited in `design:` in one draft pull request, and the driver ratifies it there. Until its `ruling:` links the ratifying comment, the record is unratified and this brief stays `todo`.
 
 - **What the record states.** For a version 2 brief: which repository each `Verification-Table` coordinate (`delivery`, `base`, `original`) names; which commit of each repository the receipt binds (deliverable `source`, `tracking-source`, brief digest); and that the approval repository is `binding.Repo`, the tracking repository the binding attests. A tracking checkout whose `origin` names any other repository refuses. The same rule covers every Evidence-Repair approval in the descriptor: it is read from `binding.Repo`, through the one origin-checked repository the transition approval uses, and a repair approval on any other repository refuses. The record also states the repair round trip for version 2: each repair `commit=` resolves in the tracking checkout, on its first-parent chain after the amendment's parent, and its commit message is read there; the byte-identical Verify round-trip walk (#6599) runs over the tracking checkout's first-parent history from `delivery`. The deliverable home supplies no history to either.
-- **How it is approved.** The driver comments from the driver's own account on a decision issue that carries this brief's decision-gate marker (#6701 does). The comment names both the record id and this brief's board id, and states the coordinate rule. The record's `ruling:` links that comment. Only then is `design: DR-crossrepo-transition` added to this brief.
+- **How it is approved.** The driver comments from the driver's own account on a decision issue that carries this brief's decision-gate marker (#6701 does). The comment names both the record id and this brief's board id, and states the coordinate rule. The record's `ruling:` links that comment.
 - **Who may not approve it.** The implementer, a desk, or any App identity. An agent may draft the record as a proposal marked unratified, but cannot supply the ruling. A record stamped `decided-by: human:<name>` with no ruling comment from a mapped human does not pass row 10.
 - **When it is checked.** Before dispatch (rule 48, at the todo to in-progress transition), and again at verify time by row 10, which resolves the ruling through the forge.
 
