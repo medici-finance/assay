@@ -154,11 +154,11 @@ func TestStampLayoutShapesAllowed(t *testing.T) {
 }
 
 // regression: #5796
-// TestStampLandsCodeSpanInCommandCell: an App login or a bracket expression quoted in a code
+// TestStampLandsCodeInCommand: an App login or a bracket expression quoted in a code
 // span of a cell the lint does not read as Runner (a Command cell, as verifyrun writes one) is
 // no second Runner stamp; the row lands and its own Runner cell is stamped. Under a header and
 // under none, the Runner cell the lint reads is the one that shows as App-run.
-func TestStampLandsCodeSpanInCommandCell(t *testing.T) {
+func TestStampLandsCodeInCommand(t *testing.T) {
 	cmds := []struct{ name, cell string }{
 		{"author-login", "`PR=$(gh pr list --author 'example-app[bot]' --jq .n); gh pr view \"$PR\"`"},
 		{"author-login-escaped-pipe", "`PR=$(gh pr list --author 'example-app[bot]' --jq .n); gh run list --jq '[.[]\\|.name]' \"$PR\"`"},
@@ -192,10 +192,10 @@ func TestStampLandsCodeSpanInCommandCell(t *testing.T) {
 }
 
 // regression: #5796
-// TestStampRefusesShownAppRunBesideCode: a code span in a non-Runner cell exempts only the
+// TestStampRefusesTextBesideCode: a code span in a non-Runner cell exempts only the
 // span's own text; App-run text the cell shows outside its spans, or inside a backtick run no
 // span pairs (an unclosed or escaped one), is still refused.
-func TestStampRefusesShownAppRunBesideCode(t *testing.T) {
+func TestStampRefusesTextBesideCode(t *testing.T) {
 	cases := []struct{ name, cell string }{
 		{"text-before-span", renderApp + " `cmd`"},
 		{"text-between-spans", renderApp + " `a` `b`"},
