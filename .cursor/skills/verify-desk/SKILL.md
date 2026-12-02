@@ -973,15 +973,22 @@ a branch as the target instead of `main`:
    has already moved:
 
    ```
-   git push origin refs/remotes/origin/main:refs/heads/verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>
+   git push origin refs/remotes/origin/main:refs/heads/verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>-<HHMM>
    ```
 
    Spell the source `refs/remotes/origin/main` in full: a bare `origin/main` resolves to a stray LOCAL
    branch of that name wherever one exists, and the push then silently seeds the branch from a stale
    commit.
 
+   The name must be unique to THIS pass. `<YYYYMMDD>` alone is not: a second landing on one brief on
+   the same day derives the name of the change that already merged. Add a time of day or a pass
+   counter (`...-evidence-<YYYYMMDD>-<HHMM>`) and, before cutting, read that no merged or closed change
+   used the name. `deskevidence` backs this up: it refuses a landing on a branch that backs a merged
+   change, or a closed one with no open change beside it. A refusal means cut a fresh name, never
+   push to the old branch again.
+
 1. Use the `deskevidence` forms above with `--root <verifier home>` and target
-   `verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>`. Land the brief's
+   `verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>-<HHMM>`. Land the brief's
    `## Evidence` rows (`--evidence-file` plus `--brief-path`), then the stream README row flip
    `implemented → verified`. On a strict model-gated PASS, use the paired
    `--outcome-record <file> --flip-verified` form for the flip. **Both land on the SAME branch and ride in the SAME PR** — an Evidence PR
