@@ -761,6 +761,7 @@ func TestGhFilterObjectsAllowed(t *testing.T) {
 		`gh pr view 1 --json a --jq '.r[]|{a:.x,q:.y}'; git diff --stat a...b`,
 		`gh pr view 1 --json title,files --jq '{title,files:[.files[].path]}'`,
 		`gh pr view 1 --json a --jq '.r[]|{a:.x}'; gh pr view 2 --json b --jq '{c:.d}'`,
+		`gh pr view 1 --json a --jq '.r[] as $x|{a:$x.b}'`,
 	}
 	for _, line := range lines {
 		if ghFilterClassified(line) {
@@ -783,13 +784,24 @@ func TestGhFilterObjectsAllowed(t *testing.T) {
 // regression: #7905
 func TestGhFilterCharRangeRefused(t *testing.T) {
 	// zsh expands a range of characters with any ends, so {+../} gives a `-` and the
-	// word after it becomes -qenv. Quoting or escaping an end does not stop it.
+	// word after it becomes -qenv. zsh works the range out after the other expansions
+	// and the quotes are gone, so quoting, escaping or an expansion anywhere in the
+	// range, its `..` too, does not stop it ($u is unset, so it gives nothing).
 	lines := []string{
 		"gh api x {+../}qenv",
 		"gh api x {'+'../}qenv",
 		"gh api x {+..'/'}qenv",
 		`gh api x {\+../}qenv`,
 		"gh api x {x,{+../}}qenv",
+		"gh api x {+.$u./}qenv",
+		"gh api x {+.${u}./}qenv",
+		"gh api x {+.''./}qenv",
+		`gh api x {+.\./}qenv`,
+		`gh api x {"+.."/}qenv`,
+		"gh api x {'+../'}qenv",
+		`gh api x {$'\x2b'../}qenv`,
+		`gh api x {+.$'\x2e'/}qenv`,
+		"gh api x {+.$(true)./}qenv",
 	}
 	for _, line := range lines {
 		if !ghFilterClassified(line) {
@@ -797,6 +809,30 @@ func TestGhFilterCharRangeRefused(t *testing.T) {
 		}
 	}
 	for i, argv := range ghFilterShellArgv(t, []string{"zsh", "-f"}, lines, true) {
+		if !slices.Contains(ghFilterValues(argv), "env") {
+			t.Errorf("%q: argv %q does not hand over env, so this row proves nothing", lines[i], argv)
+		}
+	}
+}
+
+// regression: #7905
+func TestGhFilterDollarQuoteBrace(t *testing.T) {
+	// A $'…' or $"…" piece can spell a `-` the text does not hold, and bash drops
+	// what follows a \0 in one, so a `-` after it starts a word. A brace word
+	// holding one is refused; each row hands gh -qenv under bash.
+	lines := []string{
+		`gh api x {,$'\0'-q}env`,
+		`gh api x $'\0'{,-q}env`,
+		`gh api x {,$'\x2d'q}env`,
+		`gh api x {,$'\055'q}env`,
+		`gh api x {,$"-"q}env`,
+	}
+	for _, line := range lines {
+		if !ghFilterClassified(line) {
+			t.Errorf("%q: a brace word holding $'…' that can give a filter flag must be refused", line)
+		}
+	}
+	for i, argv := range ghFilterShellArgv(t, []string{"bash"}, lines, true) {
 		if !slices.Contains(ghFilterValues(argv), "env") {
 			t.Errorf("%q: argv %q does not hand over env, so this row proves nothing", lines[i], argv)
 		}

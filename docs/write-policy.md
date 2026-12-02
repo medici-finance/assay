@@ -223,9 +223,15 @@ plainly quoted. The reader tries to read again a quoted word that could hold a c
 and a substituted command. What the shell expands in a filter is not filter text. A
 brace expansion it finds in a value, or one that could build a filter flag, is refused
 without being worked out. A brace word could build the flag when a `-` comes first in
-it or right after a brace or a comma, with a q after that `-`, or when it holds a range
-of characters, which zsh expands with any ends (`{+../}` gives a `-`). A brace word
-with no such `-`, such as a quoted jq object read out of step, is not a flag.
+it or right after a brace or a comma, with a q after that `-`; when it holds a range of
+characters, which zsh expands with any ends (`{+../}` gives a `-`); or when it holds a
+`$'…'` or `$"…"` piece, which can spell a `-` and, in bash, drop what follows a `\0`.
+zsh works a range out after the other expansions and after taking the quotes out, so
+the reader takes a brace as a range when its text, with the quotes taken out, could be
+`x..y` or `x..y..n` once each expansion in it gives any text, including none
+(`{+.$u./}`, `{+.''./}`, `{'+../'}`). Only a range whose ends and step are digits
+written out gives numbers rather than characters. A brace word with no such `-` or
+range, such as a quoted jq object read out of step, is not a flag.
 
 **Accepted false refusal.** A quote elsewhere in the call (an apostrophe in a comment
 or a heredoc, another quoted filter) can put the reader out of step, so it reads a
@@ -261,7 +267,7 @@ that.
 | 1 | Core: refused and allowed rows, generated words checked against real shells, and work bounded on long inputs | `cd deskcore && go test ./writepolicy/ -run 'TestGhFilter' -count=1` | PASS |
 | 2 | Hook: refused in a desk session, generated words, ordinary filters allowed, silent outside one | `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookGhFilter' -count=1` | PASS |
 | 3 | Positive control: a matcher that never fires is caught | `cd tools/desk && go test ./cmd/writeguard/ -run 'TestWriteHookParity/production-mutations/gh-filter-unmatched' -count=1` | PASS (mutant caught) |
-| 4 | Quoted jq objects allowed out of step, a range of characters that can build the flag refused (checked under zsh), stored-credential reads and filter builtins still refused, and each refusal naming its rule | `cd deskcore && go test ./writepolicy/ -run 'TestGhFilterObjectsAllowed\|TestGhFilterCharRangeRefused\|TestCredReadsStayRefused' -count=1`; `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookRefusalNamesRule' -count=1` | PASS |
+| 4 | Quoted jq objects allowed out of step, a range of characters that can build the flag refused however its ends and `..` are spelled (checked under zsh), a brace word holding `$'…'` refused (checked under bash), stored-credential reads and filter builtins still refused, and each refusal naming its rule | `cd deskcore && go test ./writepolicy/ -run 'TestGhFilterObjectsAllowed\|TestGhFilterCharRangeRefused\|TestGhFilterDollarQuoteBrace\|TestCredReadsStayRefused' -count=1`; `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookRefusalNamesRule' -count=1` | PASS |
 
 ## Consumers and migration
 
