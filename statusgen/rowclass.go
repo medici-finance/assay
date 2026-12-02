@@ -621,7 +621,7 @@ func verifyRowClassProblems(streams []*Stream) []string {
 			verifyRowTable(bf.Verify, func(r verifyRowCells) {
 				where := "a Verify row"
 				if r.Num != "" {
-					where = "Verify row " + r.Num
+					where = "Verify row " + verifyRowCell(r.Num)
 				}
 				// (c) unknown shell (issue #1424). Independent of the Class
 				// column and checked first: an empty cell (or no Shell column)

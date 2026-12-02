@@ -426,6 +426,50 @@ func TestInboxPlaceholderInOtherRoot(t *testing.T) {
 	}
 }
 
+// regression: #7922
+// TestInboxForeignPlaceholderNoHold: a sibling root's placeholder whose source repo is outside
+// the admitted dispatch scope still names WHICH issue it carries. That is enough to index it, so
+// it neither holds every own-repo issue as placeholder could-not-check nor stops carriage.
+func TestInboxForeignPlaceholderNoHold(t *testing.T) {
+	const foreign = "example-unadmitted-owner/third"
+	sibling := t.TempDir()
+	dir := filepath.Join(sibling, "docs", "streams", "issue-loop")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put := func(stem, repo string, n int) {
+		t.Helper()
+		ph := fmt.Sprintf("---\nschema: placeholder-v1\nbrief: issue-loop/%s\nrepo: %s\nissue: %d\n---\n", stem, repo, n)
+		if err := os.WriteFile(filepath.Join(dir, stem+".md"), []byte(ph), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("third-issue-5", foreign, 5)
+	roots := func() ([]deskkit.RootConfig, error) {
+		return []deskkit.RootConfig{{Repo: "example-org/sibling", Path: sibling}}, nil
+	}
+	f := inboxLoop(t, func() ([]InboxIssue, error) { return []InboxIssue{inboxIssue(42, true)}, nil }, nil)
+	f.PlaceholderRoots = roots
+	items, err := f.SelectQueue()
+	if err != nil {
+		t.Fatalf("SelectQueue: %v", err)
+	}
+	if got := itemIDs(items); len(got) != 2 || got[0] != inboxItemID(inboxTestRepo, 42) {
+		t.Fatalf("queue = %v, want the own-repo issue offered; hold = %q", got, holdFor(f, 42))
+	}
+
+	// The same sibling root still carries an own-repo issue when its placeholder names one.
+	put("issue-42", inboxTestRepo, 42)
+	f = inboxLoop(t, func() ([]InboxIssue, error) { return []InboxIssue{inboxIssue(42, true)}, nil }, nil)
+	f.PlaceholderRoots = roots
+	if items, err = f.SelectQueue(); err != nil || len(items) != 1 {
+		t.Fatalf("queue = %v (%v), want only the board row", itemIDs(items), err)
+	}
+	if got := holdFor(f, 42); !strings.Contains(got, "issue-loop/issue-42") {
+		t.Errorf("hold = %q, want the sibling root's placeholder", got)
+	}
+}
+
 // TestLocalIssueClaimHeld: the offline claim read sees a local claim ref in either namespace, and
 // a root that is not a git checkout is could-not-check, never "no claim".
 func TestLocalIssueClaimHeld(t *testing.T) {

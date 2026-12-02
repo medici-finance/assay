@@ -50,6 +50,10 @@ type Report struct {
 	// lock-free test cleared it, "locked: <why>" when the full check ran
 	// because the test could not. Empty for every other caller.
 	Admission string `json:"admission,omitempty"`
+	// LaunchShortfall is present when this report's size or free space is
+	// outside the headroom a bounded launch requires, a checked-clean pass
+	// included.
+	LaunchShortfall *LaunchShortfall `json:"launch_shortfall,omitempty"`
 	// Tmp is what this pass's GOTMPDIR sweep found and removed (sweepTmp). It
 	// is absent when the policy exports no GOTMPDIR or the directory does not
 	// exist yet, so such a pass serializes exactly as before the sweep existed.
@@ -478,6 +482,10 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	} else if (wipe && len(r.SkippedActive) > 0) || pressure(r.After, m.p) {
 		r.Outcome = "storage-deferred"
 		r.Reason = fmt.Sprintf("cache uses %d logical bytes (budget %d); filesystem has %d available bytes (floor %d); active consumers %d", *r.After.LogicalBytes, m.p.Budget, *r.After.AvailableBytes, m.p.Floor, len(r.SkippedActive))
+	} else if r.After.LogicalBytes != nil && r.After.AvailableBytes != nil {
+		// Clean by measurement is not admissible by margin: say which.
+		outside := *r.After.LogicalBytes - r.After.buildBytes
+		r.LaunchShortfall = m.p.shortfall(*r.After.LogicalBytes, &outside, r.After.AvailableBytes)
 	}
 	return r
 }

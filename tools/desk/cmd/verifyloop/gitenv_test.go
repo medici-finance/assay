@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
+	"github.com/medici-finance/assay/tools/desk/internal/regression"
 )
 
 // gitEnvOrigin is the origin URL every gitEnvRepo carries in its own config.
@@ -28,13 +29,15 @@ printf '%s;%s;%s;%s;%s;[%s]' "$u" "$GIT_CONFIG_GLOBAL" "$GIT_CONFIG_NOSYSTEM" "$
 var gitEnvWant = gitEnvOrigin + ";" + os.DevNull + ";1;0;0;[]"
 
 // gitEnvRepo makes a repository with one commit and gitEnvOrigin inline in its own config.
-// It runs before inheritBadGitEnv, so its own git calls see a clean environment.
+// Its git calls run under regression.FixtureEnv, so a GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE
+// the test process inherited cannot send them (or their commits) to another repository (#3834).
 func gitEnvRepo(t *testing.T) (dir, head string) {
 	t.Helper()
 	dir = t.TempDir()
 	run := func(args ...string) string {
 		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid",
 			"-c", "commit.gpgsign=false", "-C", dir}, args...)...)
+		cmd.Env = regression.FixtureEnv()
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
