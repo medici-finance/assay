@@ -153,6 +153,68 @@ func TestStampLayoutShapesAllowed(t *testing.T) {
 	}
 }
 
+// regression: #5796
+// TestStampLandsCodeSpanInCommandCell: an App login or a bracket expression quoted in a code
+// span of a cell the lint does not read as Runner (a Command cell, as verifyrun writes one) is
+// no second Runner stamp; the row lands and its own Runner cell is stamped. Under a header and
+// under none, the Runner cell the lint reads is the one that shows as App-run.
+func TestStampLandsCodeSpanInCommandCell(t *testing.T) {
+	cmds := []struct{ name, cell string }{
+		{"author-login", "`PR=$(gh pr list --author 'example-app[bot]' --jq .n); gh pr view \"$PR\"`"},
+		{"author-login-escaped-pipe", "`PR=$(gh pr list --author 'example-app[bot]' --jq .n); gh run list --jq '[.[]\\|.name]' \"$PR\"`"},
+		{"bracket-expression", "`F=$(a) x@y[0-9a-f] $F`"},
+		{"double-backtick-span", "`` PR=$(a) --author 'example-app[bot]' \"$PR\" ``"},
+	}
+	for _, c := range cmds {
+		if !showsAppRun(c.cell) || showsAppRunOutsideCode(c.cell) {
+			t.Fatalf("%s: cell %q is not the shape this test needs: showsAppRun=%v, outside code=%v", c.name, c.cell,
+				showsAppRun(c.cell), showsAppRunOutsideCode(c.cell))
+		}
+		t.Run("header-"+c.name, func(t *testing.T) {
+			f := setupStamp(t, true)
+			code := landRendered(t, f, restampHead, restampHead+"| 2 | "+c.cell+" | 0 | ok | 2026-10-14 | "+renderApp+" |\n")
+			if code != deskkit.ExitOK {
+				t.Fatalf("exit = %d, want 0: %q", code, lastAudit(t).Detail)
+			}
+			if !strings.Contains(f.putContent, renderApp+" (on-behalf-of human:") {
+				t.Fatalf("the App-run row was not stamped:\n%s", f.putContent)
+			}
+		})
+		t.Run("headerless-"+c.name, func(t *testing.T) {
+			f := setupStamp(t, true)
+			base := "# Brief\n\n## Evidence\n"
+			code := landRendered(t, f, base, base+"| 2 | "+c.cell+" | 0 | ok | 2026-10-14 | "+humanRunner+" |\n")
+			if code != deskkit.ExitOK {
+				t.Fatalf("exit = %d, want 0: %q", code, lastAudit(t).Detail)
+			}
+		})
+	}
+}
+
+// regression: #5796
+// TestStampRefusesShownAppRunBesideCode: a code span in a non-Runner cell exempts only the
+// span's own text; App-run text the cell shows outside its spans, or inside a backtick run no
+// span pairs (an unclosed or escaped one), is still refused.
+func TestStampRefusesShownAppRunBesideCode(t *testing.T) {
+	cases := []struct{ name, cell string }{
+		{"text-before-span", renderApp + " `cmd`"},
+		{"text-between-spans", renderApp + " `a` `b`"},
+		{"unclosed-backtick", renderApp + " `cmd"},
+		{"escaped-backticks", "\\`" + renderApp + "\\`"},
+		{"login-split-by-span", "example-app`x`[bot] @ abc1234"},
+	}
+	for _, tc := range cases {
+		if !showsAppRunOutsideCode(tc.cell) {
+			t.Fatalf("%s: cell %q is not refused outside code spans", tc.name, tc.cell)
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			f := setupStamp(t, true)
+			code := landRendered(t, f, restampHead, restampHead+"| 2 | "+tc.cell+" | 0 | ok | 2026-10-14 | "+humanRunner+" |\n")
+			wantRenderRefusal(t, f, code, "cannot read the way the lint does", "line 7", "cell 2 shows as an App-run")
+		})
+	}
+}
+
 // attestedHead is an Evidence section ending in a table and the pipe-less attestation line a
 // verifier run writes directly under it.
 const attestedHead = restampHead + renderHuman + "Verification-Attestation: example#1 run=abc source=def brief=b.md\n"
