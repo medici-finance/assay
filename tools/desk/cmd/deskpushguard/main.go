@@ -4,6 +4,13 @@
 // confirmation. Fail-OPEN: any ambiguity or error allows the push. This inverts the
 // desk-tools fail-closed convention.
 //
+// A PR lookup has three outcomes, never two: a PR found, positively no PR, or LOOKUP-FAILED
+// (#8022). The lookup tries `gh pr view` (GraphQL) first and, when that fails, the REST pulls
+// endpoint by head branch. When both fail the push is still allowed for now, but the guard
+// prints a LOOKUP-FAILED notice and audits it as could-not-check: a lookup that did not run is
+// never reported the way a clean "no PR" result is. Refusing that state with exit 6 is the
+// planned next step once the REST fallback has proven reliable.
+//
 // It ALSO refuses a push that introduces a new register entry (docs/streams/findings/ or
 // docs/streams/intake/) whose `id:` frontmatter collides with an entry already present on
 // some OTHER open (not-yet-merged) remote branch — see registerid.go. This is #72's second
@@ -173,6 +180,7 @@ func run(args []string, stdin io.Reader, stderr io.Writer) int {
 	// MERGED/CLOSED PR-state check (it needs gh+repo), but still enforce any register-id
 	// collision already found above.
 	var blocked []blockedRef
+	var lookupFailed []uncheckedRef
 	repo, err := deriveRepo(remoteURL, remoteName)
 	if err != nil {
 		fmt.Fprintf(stderr, "deskpushguard: cannot derive repo from remote %q: %v — skipping PR-state check (fail-open)\n", deskkit.RedactRemoteUserinfo(remoteURL), err)
@@ -181,8 +189,13 @@ func run(args []string, stdin io.Reader, stderr io.Writer) int {
 		for _, ref := range refs {
 			info, err := fetchPR(repo, ref.branch)
 			if err != nil {
-				// Fail-OPEN: any gh/network error allows the push.
-				fmt.Fprintf(stderr, "deskpushguard: cannot query PR for %s: %v — allowing push (fail-open)\n", ref.branch, err)
+				// LOOKUP-FAILED (#8022): both the GraphQL and the REST lookup failed, so the
+				// merged/closed check did not run. Still allowed for now, but announced as a
+				// non-pass and audited as could-not-check — never the silence of "no PR".
+				fmt.Fprintf(stderr, "deskpushguard: LOOKUP-FAILED for %s: the merged/closed PR-state check did NOT run (%v). "+
+					"This is NOT a pass. Allowing the push for now (fail-open); check by hand with "+
+					"`gh pr list --repo %s --head %s --state all`.\n", ref.branch, err, repo, ref.branch)
+				lookupFailed = append(lookupFailed, uncheckedRef{branch: ref.branch, reason: err.Error()})
 				continue
 			}
 			if info == nil {
@@ -193,6 +206,9 @@ func run(args []string, stdin io.Reader, stderr io.Writer) int {
 				blocked = append(blocked, blockedRef{branch: ref.branch, pr: info.Number, state: info.State})
 			}
 		}
+	}
+	if len(lookupFailed) > 0 {
+		auditLookupFailed(stderr, lookupFailed)
 	}
 
 	// Foreign-commit / merge-masquerade check (#22, #72): mechanical form of
@@ -466,8 +482,12 @@ func parseRepo(url string) (string, error) {
 	return "", fmt.Errorf("cannot parse repo from URL: %s", deskkit.RedactRemoteUserinfo(url))
 }
 
-// fetchPR returns the PR info for a branch, or nil if no PR exists.
-// Returns an error only on gh/network failures (fail-open).
+// fetchPR returns the PR info for a branch, (nil, nil) when it POSITIVELY found no PR, and an
+// error when the lookup failed — the LOOKUP-FAILED state (#8022). An error, an empty answer
+// and an unparseable answer are all failures: none of them may collapse into "no PR", which
+// the caller treats as a pass. It tries `gh pr view` (GraphQL) first; when that fails it looks
+// the PR up through the REST pulls endpoint, which an App installation token can read even
+// when its GraphQL repository lookup does not resolve.
 func fetchPR(repo, branch string) (*prInfo, error) {
 	// Testing seam: DESKPUSHGUARD_FAKE_STATE overrides gh invocation.
 	if fake := os.Getenv("DESKPUSHGUARD_FAKE_STATE"); fake != "" {
@@ -477,33 +497,98 @@ func fetchPR(repo, branch string) (*prInfo, error) {
 		return &prInfo{State: fake, Number: 42}, nil
 	}
 
+	info, gqlErr := fetchPRGraphQL(repo, branch)
+	if gqlErr == nil {
+		return info, nil
+	}
+	info, restErr := fetchPRREST(repo, branch)
+	if restErr == nil {
+		return info, nil
+	}
+	return nil, fmt.Errorf("GraphQL lookup: %v; REST fallback: %v", gqlErr, restErr)
+}
+
+// fetchPRGraphQL is the `gh pr view` lookup. (nil, nil) only on gh's own "no pull requests
+// found" answer.
+func fetchPRGraphQL(repo, branch string) (*prInfo, error) {
 	cmd := execCommand("gh", "pr", "view", branch, "--repo", repo, "--json", "state,number")
 	var stdout, stderrBuf strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderrBuf
 
 	err := cmd.Run()
+	out := strings.TrimSpace(stdout.String())
 	if err != nil {
 		// "no pull requests found for branch" → exit code 1, not an error for our purposes.
-		out := strings.TrimSpace(stdout.String())
 		errOut := strings.TrimSpace(stderrBuf.String())
 		if strings.Contains(errOut, "no pull requests found") || strings.Contains(out, "no pull requests found") {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("gh pr view: %w (stderr: %s)", err, errOut)
 	}
-
-	out := strings.TrimSpace(stdout.String())
 	if out == "" {
-		return nil, nil
+		return nil, fmt.Errorf("gh pr view: empty answer")
 	}
-
 	var info prInfo
 	if err := json.Unmarshal([]byte(out), &info); err != nil {
-		// Can't parse — fail open.
-		return nil, nil
+		return nil, fmt.Errorf("gh pr view: unparseable answer: %w", err)
+	}
+	if info.Number == 0 || info.State == "" {
+		return nil, fmt.Errorf("gh pr view: answer names no PR number or state")
 	}
 	return &info, nil
+}
+
+// restPull is the subset of a REST pulls-list item the guard reads.
+type restPull struct {
+	Number   int     `json:"number"`
+	State    string  `json:"state"`
+	MergedAt *string `json:"merged_at"`
+}
+
+// fetchPRREST looks the PR up by head branch through the REST pulls endpoint
+// (GET /repos/{owner}/{repo}/pulls?head={owner}:{branch}&state=all). An empty list is a
+// positive "no PR". Like `gh pr view <branch>`, it prefers an open PR, else the newest one.
+func fetchPRREST(repo, branch string) (*prInfo, error) {
+	owner, _, ok := strings.Cut(repo, "/")
+	if !ok || owner == "" {
+		return nil, fmt.Errorf("gh api: cannot take the owner from repo %q", repo)
+	}
+	cmd := execCommand("gh", "api", "-X", "GET", "repos/"+repo+"/pulls",
+		"-f", "head="+owner+":"+branch, "-f", "state=all", "-f", "per_page=100")
+	var stdout, stderrBuf strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderrBuf
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("gh api pulls: %w (stderr: %s)", err, strings.TrimSpace(stderrBuf.String()))
+	}
+	var pulls []restPull
+	if err := json.Unmarshal([]byte(strings.TrimSpace(stdout.String())), &pulls); err != nil {
+		return nil, fmt.Errorf("gh api pulls: unparseable answer: %w", err)
+	}
+	if len(pulls) == 0 {
+		return nil, nil
+	}
+	pick := pulls[0] // the API lists newest first
+	for _, p := range pulls {
+		if p.State == "open" {
+			pick = p
+			break
+		}
+	}
+	var state string
+	switch {
+	case pick.State == "open":
+		state = "OPEN"
+	case pick.State == "closed" && pick.MergedAt != nil:
+		state = "MERGED"
+	case pick.State == "closed":
+		state = "CLOSED"
+	}
+	if pick.Number == 0 || state == "" {
+		return nil, fmt.Errorf("gh api pulls: answer names no PR number or a known state (%q)", pick.State)
+	}
+	return &prInfo{State: state, Number: pick.Number}, nil
 }
 
 // auditSkip logs an audit entry recording that the guard was skipped via DESKPUSHGUARD_OFF.
@@ -582,6 +667,25 @@ func auditUnchecked(stderr io.Writer, unchecked []uncheckedRef) {
 		parts[i] = fmt.Sprintf("%s: %s", u.branch, u.reason)
 	}
 	detail := fmt.Sprintf("base NOT verified (could-not-check), push allowed fail-open: %s", strings.Join(parts, "; "))
+	if err := deskkit.Log(deskkit.Entry{
+		Tool:   "deskpushguard",
+		Verb:   "pre-push",
+		Result: deskkit.ResultUnwritten,
+		Detail: detail,
+	}); err != nil {
+		fmt.Fprintf(stderr, "deskpushguard: audit log error: %v\n", err)
+	}
+}
+
+// auditLookupFailed records the refs whose PR lookup failed on both GraphQL and REST
+// (#8022). Like auditUnchecked it is ResultUnwritten: nothing was determined, so the log must
+// not read as a refusal or as a clean pass.
+func auditLookupFailed(stderr io.Writer, failed []uncheckedRef) {
+	parts := make([]string, len(failed))
+	for i, u := range failed {
+		parts[i] = fmt.Sprintf("%s: %s", u.branch, u.reason)
+	}
+	detail := fmt.Sprintf("PR lookup failed (could-not-check), merged/closed check did not run, push allowed fail-open: %s", strings.Join(parts, "; "))
 	if err := deskkit.Log(deskkit.Entry{
 		Tool:   "deskpushguard",
 		Verb:   "pre-push",

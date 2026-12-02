@@ -20,10 +20,30 @@ const fakeGHSource = `package main
 import (
 	"fmt"
 	"os"
+	"strings"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "api" {
+		if log := os.Getenv("FAKEGH_ARGLOG"); log != "" {
+			_ = os.WriteFile(log, []byte(strings.Join(os.Args[1:], " ")), 0o644)
+		}
+		rest := os.Getenv("FAKEGH_REST")
+		if rest == "" || rest == "ERROR" {
+			fmt.Fprintln(os.Stderr, "gh: HTTP 404: Not Found")
+			os.Exit(1)
+		}
+		fmt.Println(rest)
+		os.Exit(0)
+	}
 	state := os.Getenv("FAKEGH_STATE")
+	if state == "RESOLVE" {
+		fmt.Fprintln(os.Stderr, "GraphQL: Could not resolve to a Repository with the name 'example-org/tracker'. (repository)")
+		os.Exit(1)
+	}
+	if state == "EMPTY" {
+		os.Exit(0)
+	}
 	if state == "CRASH" {
 		fmt.Fprintln(os.Stderr, "gh: connection refused")
 		os.Exit(1)
@@ -241,6 +261,106 @@ func TestGarbageOutputAllowedFailOpen(t *testing.T) {
 	rc := run([]string{"origin", "https://github.com/example-org/tracker.git"}, stdin, &stderr)
 	if rc != deskkit.ExitOK {
 		t.Fatalf("garbage-gh-output rc = %d, want 0 (ExitOK; fail-open)", rc)
+	}
+}
+
+// --- LOOKUP-FAILED and the REST fallback (#8022) ---
+
+// runLookup runs the guard for test-branch with gh's GraphQL lookup answering graphql and the
+// REST pulls endpoint answering rest ("ERROR" or unset fails it).
+func runLookup(t *testing.T, graphql, rest string) (int, string) {
+	t.Helper()
+	withFakeGH(t)
+	t.Setenv("FAKEGH_STATE", graphql)
+	t.Setenv("FAKEGH_REST", rest)
+	stdin := stdinString("refs/heads/test-branch x refs/heads/test-branch y\n")
+	var stderr strings.Builder
+	rc := run([]string{"origin", "https://github.com/example-org/tracker.git"}, stdin, &stderr)
+	return rc, stderr.String()
+}
+
+// Case 1 — lookup error: GraphQL and REST both fail. Allowed for now, but announced as a
+// distinct non-pass state.
+//
+// regression: #8022
+func TestLookupErrorIsLoudNotPass(t *testing.T) {
+	rc, out := runLookup(t, "RESOLVE", "ERROR")
+	if rc != deskkit.ExitOK {
+		t.Fatalf("lookup-failed rc = %d, want %d (allowed for now). stderr: %s", rc, deskkit.ExitOK, out)
+	}
+	for _, want := range []string{"LOOKUP-FAILED for test-branch", "did NOT run", "NOT a pass", "Could not resolve", "REST fallback"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("lookup-failed stderr lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// An unparseable or empty GraphQL answer with no REST answer is LOOKUP-FAILED too, never the
+// silent "no PR" it used to collapse into.
+//
+// regression: #8022
+func TestBadAnswerIsLookupFailed(t *testing.T) {
+	for _, graphql := range []string{"GARBAGE", "EMPTY"} {
+		t.Run(graphql, func(t *testing.T) {
+			rc, out := runLookup(t, graphql, "ERROR")
+			if rc != deskkit.ExitOK || !strings.Contains(out, "LOOKUP-FAILED for test-branch") {
+				t.Errorf("%s answer: rc = %d, want 0 with a LOOKUP-FAILED notice. stderr:\n%s", graphql, rc, out)
+			}
+		})
+	}
+}
+
+// Case 2 — no PR found: GraphQL fails, REST answers an empty list, which is a positive
+// "no PR" and allows the push with no failure notice.
+//
+// regression: #8022
+func TestRESTFallbackNoPR(t *testing.T) {
+	rc, out := runLookup(t, "RESOLVE", "[]")
+	if rc != deskkit.ExitOK {
+		t.Fatalf("REST no-PR rc = %d, want 0. stderr: %s", rc, out)
+	}
+	if strings.Contains(out, "LOOKUP-FAILED") || strings.Contains(out, "cannot query PR") {
+		t.Errorf("REST answered \"no PR\", yet the guard reported a failed lookup:\n%s", out)
+	}
+}
+
+// Case 3 — PR found: GraphQL fails and REST finds the PR, so the merged/closed check runs.
+//
+// regression: #8022
+func TestRESTFallbackFindsPR(t *testing.T) {
+	cases := []struct {
+		name, rest string
+		rc         int
+		want       string
+	}{
+		{"merged", `[{"number":7,"state":"closed","merged_at":"2026-01-01T00:00:00Z"}]`, deskkit.ExitRefused, "PR #7 for test-branch is MERGED"},
+		{"closed", `[{"number":8,"state":"closed","merged_at":null}]`, deskkit.ExitRefused, "PR #8 for test-branch is CLOSED"},
+		{"open preferred", `[{"number":9,"state":"closed","merged_at":"2026-01-01T00:00:00Z"},{"number":3,"state":"open","merged_at":null}]`, deskkit.ExitOK, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			argLog := filepath.Join(t.TempDir(), "args")
+			t.Setenv("FAKEGH_ARGLOG", argLog)
+			rc, out := runLookup(t, "RESOLVE", c.rest)
+			if rc != c.rc {
+				t.Fatalf("rc = %d, want %d. stderr:\n%s", rc, c.rc, out)
+			}
+			if c.want != "" && !strings.Contains(out, c.want) {
+				t.Errorf("stderr lacks %q:\n%s", c.want, out)
+			}
+			if strings.Contains(out, "LOOKUP-FAILED") {
+				t.Errorf("REST found the PR, yet the guard reported a failed lookup:\n%s", out)
+			}
+			args, err := os.ReadFile(argLog)
+			if err != nil {
+				t.Fatalf("the REST fallback never called gh api: %v", err)
+			}
+			for _, want := range []string{"repos/example-org/tracker/pulls", "head=example-org:test-branch", "state=all"} {
+				if !strings.Contains(string(args), want) {
+					t.Errorf("gh api args %q lack %q", args, want)
+				}
+			}
+		})
 	}
 }
 

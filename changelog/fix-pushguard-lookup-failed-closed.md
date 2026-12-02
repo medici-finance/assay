@@ -1,0 +1,2 @@
+### Fixed
+- `deskpushguard` falls back to the REST pulls endpoint when its GraphQL PR lookup fails, and reports a lookup that fails both ways as a distinct LOOKUP-FAILED state (a loud notice and a could-not-check audit line) instead of a one-line "fail-open" notice. An unparseable or empty lookup answer is LOOKUP-FAILED too, no longer read as "no PR". The push is still allowed in that state for now; refusing it with exit 6 is the next step.
