@@ -37,7 +37,7 @@ func discoveryJSON(out, stderr io.Writer, repos []string, observers ...deskkit.R
 		result = append(result, r)
 	}
 	for _, f := range failures {
-		fmt.Fprintf(stderr, "deskinbox: QUERY FAILED for %s: %v\n", f.Repo, f.Err)
+		fmt.Fprintf(stderr, "deskinbox: QUERY FAILED for %s: %v\n", f.Repo, diagText(f.Err))
 	}
 	fmt.Fprintf(stderr, "deskinbox: issue-discovery-v1 population=human escalation labels; freshness=this invocation; requested repos=%d; failed repos=%d; successful enumerations=complete\n", len(repos), len(failures))
 	if err := json.NewEncoder(out).Encode(result); err != nil {

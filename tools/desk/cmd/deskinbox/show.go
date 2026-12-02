@@ -147,8 +147,6 @@ var (
 	rulingLetter  = regexp.MustCompile(`(?i)^(?:option\s+)?([A-D1-4])(?:$|[.)!:,]|\s*[—–-])`)
 	ratifies      = regexp.MustCompile(`(?i)^(?:i\s+)?(?:ratif(?:y|ied)|approved?)\b`)
 	rulingHold    = regexp.MustCompile(`(?i)\?|\b(no|not|hold|wait|later|undecided|unsure|pending)\b|n['’]t\b`)
-	classField    = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]])_*class_*[ \t]*:`)
-	oneWay        = regexp.MustCompile(`(?i)\b(one[-‐‑]way|irreversible)\b`)
 )
 
 func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inboxAction {
@@ -160,12 +158,17 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 	// human's ruling. Only a newly proposed fork moves the anchor.
 	anchor := -1
 	for i, c := range cs {
-		if c.Minimized || c.Author.ID == 0 || c.Author.Type != "Bot" || !deskkit.TrustedAuthorID(c.Author.Login, c.Author.ID) {
+		// A forge that reports no actor type (the GitLab adapter) cannot say whether a
+		// trusted identity is an App or a person: never skip it as if it were neither.
+		if c.Minimized || c.Author.ID == 0 || (c.Author.Type != "Bot" && c.Author.Type != "") || !deskkit.TrustedAuthorID(c.Author.Login, c.Author.ID) {
 			continue
 		}
 		proposal := deskkit.VisibleDecisionText(c.Body)
 		asked := deskkit.ParseDecisionOptions(proposal)
 		if asked.Stated() && (!slices.Equal(asked.Letters, options.Letters) || !slices.Equal(asked.Texts, options.Texts)) {
+			if c.Author.Type == "" {
+				return a.next("unknown", "desk", "Reconcile the proposing identity: the forge reported no actor type for a newly proposed decision.")
+			}
 			if c.UpdatedAt == "" || c.UpdatedAt != c.CreatedAt {
 				return a.next("unknown", "desk", "Reconcile the changed decision's edit history.")
 			}
@@ -175,7 +178,15 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 	}
 	for i := len(cs) - 1; i > anchor; i-- {
 		c := cs[i]
-		if c.Minimized || c.Author.Type != "User" || !deskkit.IsBlessAuthorityIDStrict(c.Author.Login, c.Author.ID) {
+		if c.Minimized || !deskkit.IsBlessAuthorityIDStrict(c.Author.Login, c.Author.ID) {
+			continue
+		}
+		// Ruling authority needs positive evidence of a person. An absent type is not
+		// that evidence, and the reply must not be skipped as though it were not there.
+		if c.Author.Type == "" {
+			return a.next("unknown", "desk", "Reconcile the ratifying identity: the forge reported no actor type for its response.")
+		}
+		if c.Author.Type != "User" {
 			continue
 		}
 		spoke, err := time.Parse(time.RFC3339, c.CreatedAt)
@@ -217,8 +228,7 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 	}
 	// Positive evidence must be visible. Risk declarations are vetoes: Markdown
 	// parsing must never hide them and thereby promote an item to a default.
-	source := demd(raw + "\n" + body + "\n" + issueText)
-	veto := classField.MatchString(source) || oneWay.MatchString(source)
+	veto := riskDeclared(raw + "\n" + body + "\n" + issueText)
 	if !veto && (heading && len(options.Texts) == 1 && listLines == 1 || !heading && len(fields["option"]) == 1 && fields["option"][0] != "") {
 		return a.next("screened", "desk", "No fork. Proceed with the single stated option or route it to its owner.")
 	}

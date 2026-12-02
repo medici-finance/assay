@@ -740,7 +740,7 @@ jq --argjson rankorder '["urgent","needs-decision","question","help wanted"]' '
 ' "$TMP_JSON" > "$TMP_SORTED"
 
 jq -r '
-  def clean: gsub("\\p{Cc}";"");
+  def clean: gsub("\\p{Cc}|\\p{Cf}";"");
   .[]
   | [.rank, ([ .labels[].name | clean ] | join(",")), .repo, ("#" + (.number|tostring)),
      (.title | clean | if length > 57 then .[:57] + "..." else . end), .createdAt, .url]
@@ -797,7 +797,38 @@ write_format_program() {
   cat > "$TMP_FMT" <<'JQFMT'
 # in:  [ <sorted queue item>, <issue detail: {body, comments} or {detailUnavailable:true}> ]
 # out: one rendered item object — header/context/options/reply/verification.
-def clean: gsub("\\p{Cc}"; "");
+def clean: gsub("\\p{Cc}|\\p{Cf}"; "");
+# The risk-declaration veto (class: field, class table row, one-way / irreversible), read
+# after the text is normalised: entities decoded, zero-width and bidi format characters
+# dropped, fullwidth forms and lookalike colons, dashes and spaces folded to ASCII,
+# emphasis, code and escape marks removed, and the text read both as written and with
+# HTML comments and tags cut out. Mirror of tools/desk/cmd/deskinbox/show_risk.go — one
+# case table (TestShowRiskVetoParity) runs through both; change them together.
+def riskchr: if . > 0 and . <= 1114111 and (. < 55296 or . > 57343) then ([.] | implode) else "" end;
+def riskents:
+  {"colon":":","lowbar":"_","ast":"*","nbsp":" ","amp":"&","lt":"<","gt":">","quot":"\"","apos":"'","ndash":"\u2013","mdash":"\u2014","hyphen":"\u2010","dash":"\u2010","shy":"","num":"#","bsol":"\\","grave":"`","vert":"|","verbar":"|"} as $names
+  | def pass:
+      gsub("&#(?<d>[0-9]{1,7});"; (.d | tonumber | riskchr))
+      | gsub("&#[xX](?<h>[0-9A-Fa-f]{1,6});"; (.h | ascii_downcase | explode | reduce .[] as $c (0; . * 16 + (if $c >= 97 then $c - 87 else $c - 48 end)) | riskchr))
+      | gsub("&(?<n>[A-Za-z]{2,8});"; ($names[.n] // ("&" + .n + ";")));
+    pass | pass;
+def riskfold:
+  gsub("\\p{Cf}"; "") | gsub("[\\r*~`\\\\]"; "")
+  | explode
+  | map(if . >= 65281 and . <= 65374 then . - 65248
+        elif . == 720 or . == 8758 or . == 42889 or . == 65043 or . == 65109 then 58
+        elif (. >= 8208 and . <= 8213) or . == 8722 or . == 65112 or . == 65123 then 45
+        elif . == 133 or . == 160 or . == 5760 or (. >= 8192 and . <= 8202) or . == 8232 or . == 8233 or . == 8239 or . == 8287 or . == 12288 then 32
+        else . end)
+  | implode;
+def riskcut: gsub("<!--[\\s\\S]*?-->"; "") | sub("<!--[\\s\\S]*$"; "") | gsub("<[^<>\\n]*>"; "");
+def riskline:
+  test("(?:^|[^A-Za-z0-9])_*class_*[ \\t]*:"; "i")
+  or test("(?:^|\\|)[ \\t]*_*class_*[ \\t]*\\|"; "i")
+  or test("(?:^|[^A-Za-z0-9])(?:one(?:[ \\t]+|[ \\t]*-[ \\t]*)way|irreversible)(?:$|[^A-Za-z0-9])"; "i");
+def riskdeclared:
+  (. // "" | riskents | riskfold) as $t
+  | any(([$t, ($t | riskcut)] | .[] | split("\n") | .[]); riskline);
 def lines: (. // "") | gsub("\r"; "") | split("\n");
 def strip: sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "");
 def nonblank: map(select(test("[^[:space:]]")));
@@ -952,6 +983,13 @@ def loginlist: (try fromjson catch [])
     | ($apps | any(. as $s | $l == $s or $l == ($s + "[bot]") or $l == ("app/" + $s)));
   (($cs | to_entries | map(select(.value.author.login | isapp)) | last | .key) // null) as $appAnchor
 | (if $appAnchor != null then $appAnchor elif $stated then -1 else null end) as $anchor
+# The risk veto reads the body AND every comment a roster App or trusted author wrote: a
+# revised proposal can declare the risk the original body did not. A veto only ever sends an
+# item to the driver, so reading every such comment (not just the newest) errs the safe way.
+| (([($d.body // "")] + ($cs | map(select(((.author.login // "") | ascii_downcase) as $l
+                                          | ($l | isapp) or ($trusted | any(. == $l)))
+                                  | .body)))
+   | join("\n") | riskdeclared) as $riskVeto
 # The letters a ruling may name: the body's own option letters AND the walk's re-lettering
 # (the recommended option is promoted to A), so either reading of "B" is recognised.
 | ((($oraw | map(.let | ascii_upcase)) + ($options | map(.letter))) | unique) as $offered
@@ -992,7 +1030,7 @@ def loginlist: (try fromjson catch [])
 | ($hasOptionsHeading and (($opts | length) == 1) and ($osecListLines <= 1)) as $optionsSingle
 | ($optionLines | nonblank | map(strip | demd | clean) | map(select(test("^option:"; "i"))) | length) as $forkOptionCount
 | (($hasOptionsHeading | not) and ($forkOptionCount == 1)) as $forkSingle
-| ($bodyTrusted and ($optionsSingle or $forkSingle)) as $isNoFork
+| ($bodyTrusted and ($optionsSingle or $forkSingle) and ($riskVeto | not)) as $isNoFork
 
 # --- 3. reversible-default -----------------------------------------------------------------
 | ($bl | nonblank | map(strip | demd | clean)) as $blc
@@ -1005,7 +1043,7 @@ def loginlist: (try fromjson catch [])
 | ((($defaultLines | length) > 0) and ($defaultValue != "")) as $hasDefaultLine
 | (($blc | map(select(test("^class:"; "i"))) | length) == 0) as $noClassLine
 | (($bl | join(" ") | test("\\b(one-way|irreversible)\\b"; "i")) | not) as $noOneWayTerm
-| ($bodyTrusted and $hasCaughtByNonNothing and $hasDefaultLine and $noClassLine and $noOneWayTerm) as $isReversibleDefault
+| ($bodyTrusted and $hasCaughtByNonNothing and $hasDefaultLine and $noClassLine and $noOneWayTerm and ($riskVeto | not)) as $isReversibleDefault
 
 | (if $blind then "genuine"
    elif $isRuled then "already-ruled"

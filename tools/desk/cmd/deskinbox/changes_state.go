@@ -53,7 +53,12 @@ func withChangesState(dir string, fn func(string, *changeState) error) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0600)
+	// An existing scope directory is judged as found, never trusted for having been
+	// created by an earlier run of this tool.
+	if err := checkStateDir(dir); err != nil {
+		return err
+	}
+	lock, err := openStateFile(filepath.Join(dir, "lock"), true)
 	if err != nil {
 		return err
 	}
@@ -66,7 +71,7 @@ func withChangesState(dir string, fn func(string, *changeState) error) error {
 	defer func() { _ = deskkit.UnlockFile(lock) }()
 	path := filepath.Join(dir, "cursor.json")
 	s := changeState{Version: 1, Delivered: make(map[string]deliveredAction)}
-	raw, err := os.ReadFile(path)
+	raw, err := readStateFile(path)
 	if err == nil {
 		var saved changeState
 		if err := json.Unmarshal(raw, &saved); err != nil {
@@ -80,6 +85,15 @@ func withChangesState(dir string, fn func(string, *changeState) error) error {
 		return err
 	}
 	return fn(path, &s)
+}
+
+func readStateFile(path string) ([]byte, error) {
+	f, err := openStateFile(path, false)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(f)
 }
 
 func saveChanges(path string, state *changeState) error {

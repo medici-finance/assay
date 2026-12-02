@@ -244,11 +244,14 @@ func decDemd(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "**", ""), "`", "")
 }
 
+// decClean is the oracle's `clean`: it drops control (Cc) and format (Cf) runes, so option
+// text never carries a bidi override or a zero-width character into a terminal, and the
+// recommendation marker cannot be split by one.
 func decClean(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
-		if !unicode.IsControl(r) {
+		if !unicode.IsControl(r) && !unicode.Is(unicode.Cf, r) {
 			b.WriteRune(r)
 		}
 	}

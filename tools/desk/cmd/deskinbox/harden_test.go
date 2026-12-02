@@ -1,0 +1,276 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+	"unicode"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+)
+
+// hostile is a control sequence plus a bidi override and a zero-width space: the three
+// shapes a forge-supplied string can use to rewrite what an operator's terminal shows.
+const hostile = "\x1b[31m\u202e\u200b"
+
+func noTerminalHazard(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return false
+		}
+	}
+	return true
+}
+
+// regression: #7423
+func TestShowTypelessActors(t *testing.T) {
+	f := readyDecisionFixture(t)
+	a := inboxAction{URL: f.issue.URL}
+	stamp := "2026-01-12T10:00:00Z"
+	f.issue.Body = "## Options\nA. Only route"
+	proposal := deskkit.Comment{Author: deskkit.Account{Login: "example-worker[bot]", ID: 300000006, Type: "Bot"},
+		Body: "## Options\nA. Monday\nB. Tuesday", CreatedAt: stamp, UpdatedAt: stamp}
+	if got := screenDecision(f.issue, a, []deskkit.Comment{proposal}); got.State != "ready" {
+		t.Fatalf("control, typed proposal: %+v", got)
+	}
+	// The GitLab adapter reports no actor type. A trusted newer fork must not be
+	// skipped in favor of the stale single-option body.
+	proposal.Author.Type = ""
+	if got := screenDecision(f.issue, a, []deskkit.Comment{proposal}); got.State != "unknown" || got.Owner != "desk" {
+		t.Fatalf("typeless proposal: %+v", got)
+	}
+	f.issue.Body = "## Options\nA. Today\nB. Tomorrow"
+	ruling := deskkit.Comment{Author: deskkit.Account{Login: "ada", ID: 2001, Type: "User"}, Body: "A.", CreatedAt: stamp, UpdatedAt: stamp}
+	if got := screenDecision(f.issue, a, []deskkit.Comment{ruling}); got.State != "screened" {
+		t.Fatalf("control, typed ruling: %+v", got)
+	}
+	// Missing identity evidence never grants ruling authority, and never lets the
+	// decision go back to the human as if no reply had been given.
+	ruling.Author.Type = ""
+	got := screenDecision(f.issue, a, []deskkit.Comment{ruling})
+	if got.State != "unknown" || got.Owner != "desk" || got.Evidence != "" {
+		t.Fatalf("typeless ruling: %+v", got)
+	}
+	// An unrelated typeless author changes nothing.
+	ruling.Author = deskkit.Account{Login: "stranger", ID: 5}
+	if got := screenDecision(f.issue, a, []deskkit.Comment{ruling}); got.State != "ready" {
+		t.Fatalf("typeless stranger: %+v", got)
+	}
+}
+
+// regression: #7423
+func TestShowStripsFormatChars(t *testing.T) {
+	if got := cleanText("caf\u00e9 \u65e5\u672c \U0001F600 a\u202eb\u200bc\u2066d\ufeffe\u00adf\x1b[0m"); got != "caf\u00e9 \u65e5\u672c \U0001F600 abcdef[0m" {
+		t.Fatalf("cleanText: %q", got)
+	}
+	f := readyDecisionFixture(t)
+	f.issue.Title = "Select\u202e the\u200b date \u00e9\u65e5"
+	f.issue.Body = "## Options\nA. Today\u202e\nB. Tomo\u200brrow (recommended)\u2067"
+	got, err := readInboxAction("example-org/tracker", 7)
+	if err != nil || got.State != "ready" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got.Title != "Select the date \u00e9\u65e5" || !noTerminalHazard(got.Evidence) || !strings.Contains(got.Evidence, "Tomorrow (recommended)") {
+		t.Fatalf("title %q evidence %q", got.Title, got.Evidence)
+	}
+	var out, errb bytes.Buffer
+	if rc := run([]string{"show", "example-org/tracker#7"}, &out, &errb, time.Now()); rc != 0 || !noTerminalHazard(strings.ReplaceAll(out.String(), "\n", " ")) {
+		t.Fatalf("%d %q %q", rc, out.String(), errb.String())
+	}
+}
+
+// riskCase is shared by the Go decision reader and the jq skill screen.
+type riskCase struct{ name, text string }
+
+var riskSpellings = []riskCase{
+	{"plain-class", "class: reserved"},
+	{"plain-one-way", "this step is one-way"},
+	{"plain-irreversible", "this step is irreversible"},
+	{"nbsp-before-colon", "class\u00a0: reserved"},
+	{"ideographic-space", "class\u3000: reserved"},
+	{"fullwidth-colon", "class\uff1a reserved"},
+	{"small-colon", "class\ufe55 reserved"},
+	{"fullwidth-word", "\uff43\uff4c\uff41\uff53\uff53: reserved"},
+	{"entity-decimal", "Class&#58; reserved"},
+	{"entity-hex", "Class&#x3a; reserved"},
+	{"entity-named", "Class&colon; reserved"},
+	{"zero-width-inside", "cl\u200bass: reserved"},
+	{"soft-hyphen-inside", "cl\u00adass: reserved"},
+	{"emphasis", "*class*: reserved"},
+	{"bold-colon-inside", "**class:** reserved"},
+	{"html-tag", "<b>class</b>: reserved"},
+	{"html-tag-split", "cl<b>as</b>s: reserved"},
+	{"escaped-underscore", "\\_class\\_: reserved"},
+	{"table-form", "| Class | reserved |"},
+	{"table-no-pipe", "Class | reserved"},
+	{"one-way-spaced", "this step is one way"},
+	{"one-way-en-dash", "this step is one\u2013way"},
+	{"one-way-em-dash", "this step is one\u2014way"},
+	{"one-way-nbsp", "this step is one\u00a0way"},
+	{"irreversible-zwsp", "this step is irrev\u200bersible"},
+	{"comment-seam", "cla<!-- seam -->ss: reserved"},
+}
+
+var riskControls = []riskCase{
+	{"prose", "see the notes below"},
+	{"subclass", "subclass is a word, not a field"},
+	{"classroom", "classroom: not a risk field"},
+	{"one-and-way", "one thing, and a way to do it"},
+}
+
+// riskBases carry a line the screen would otherwise act on. %s is the case text.
+var riskBases = map[string]string{
+	"single-option":    "## Options\nA. Only route\n%s",
+	"reversible-class": "default: A\ncaught-by: review\n%s",
+}
+
+// regression: #7423
+func TestShowRiskVetoParity(t *testing.T) {
+	requireJQ(t)
+	f := readyDecisionFixture(t)
+	t.Setenv("ASSAY_INBOX_TRUSTED_JSON", `["ada"]`)
+	t.Setenv("ASSAY_INBOX_RATIFIER", "ada")
+	t.Setenv("ASSAY_INBOX_APPS_JSON", `["example-worker"]`)
+	prog := extractJQFMTProgram(t)
+	item := jqItem{Repo: "example-org/tracker", Number: 7, Title: "Decision", URL: f.issue.URL, Labels: []jqLabel{{Name: "needs-decision"}}}
+	stamp := "2026-01-12T10:00:00Z"
+	run := func(t *testing.T, issue, proposal string) (goState, jqClass string) {
+		t.Helper()
+		source := *f.issue
+		source.Body = issue
+		detail := jqDetail{Body: issue, Author: &jqCommentAuthor{Login: "ada"}}
+		var cs []deskkit.Comment
+		if proposal != "" {
+			cs = []deskkit.Comment{{Author: deskkit.Account{Login: "example-worker[bot]", ID: 300000006, Type: "Bot"}, Body: proposal, CreatedAt: stamp, UpdatedAt: stamp}}
+			detail.Comments = []jqComment{{Author: jqCommentAuthor{Login: "example-worker"}, Body: proposal}}
+		}
+		return screenDecision(&source, inboxAction{URL: f.issue.URL}, cs).State, runOracleFormat(t, prog, item, detail, 0, 1).Class
+	}
+	for baseName, base := range riskBases {
+		for _, c := range riskControls {
+			t.Run("control/"+baseName+"/"+c.name, func(t *testing.T) {
+				goState, jqClass := run(t, strings.Replace(base, "%s", c.text, 1), "")
+				if goState != "screened" || jqClass == "genuine" {
+					t.Fatalf("a benign line must still screen: go %s, jq %s", goState, jqClass)
+				}
+			})
+		}
+		for _, c := range riskSpellings {
+			t.Run("issue/"+baseName+"/"+c.name, func(t *testing.T) {
+				goState, jqClass := run(t, strings.Replace(base, "%s", c.text, 1), "")
+				if goState == "screened" || jqClass != "genuine" {
+					t.Fatalf("an ambiguous risk declaration must go to the desk: go %s, jq %s", goState, jqClass)
+				}
+			})
+		}
+	}
+	// A trusted revised proposal carries the declaration; the issue itself is clean.
+	for _, c := range riskSpellings {
+		t.Run("proposal/"+c.name, func(t *testing.T) {
+			goState, jqClass := run(t, "## Options\nA. Only route", "## Options\nA. Other route\n"+c.text)
+			if goState == "screened" || jqClass != "genuine" {
+				t.Fatalf("an ambiguous risk declaration must go to the desk: go %s, jq %s", goState, jqClass)
+			}
+		})
+	}
+	goState, jqClass := run(t, "## Options\nA. Only route", "## Options\nA. Other route\nsee the notes")
+	if goState != "screened" || jqClass != "no-fork" {
+		t.Fatalf("control proposal: go %s, jq %s", goState, jqClass)
+	}
+}
+
+// regression: #7423
+func TestChangesErrorText(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	const repo = "example/repo"
+	withForge(t, map[string]*fakeForge{repo: {issues: []deskkit.IssueSummary{{Number: 7, Labels: []string{"needs-decision"}}}}})
+	save := readChangeAction
+	t.Cleanup(func() { readChangeAction = save })
+	readChangeAction = func(string, int, ...deskkit.RequestObserver) (inboxAction, error) {
+		return inboxAction{}, errors.New("forge said" + hostile + " no")
+	}
+	var out, errb bytes.Buffer
+	if rc := run([]string{"changes", repo}, &out, &errb, time.Now()); rc == 0 || !strings.Contains(errb.String(), "forge said[31m no") || !noTerminalHazard(strings.TrimSuffix(errb.String(), "\n")) {
+		t.Fatalf("%d %q", rc, errb.String())
+	}
+}
+
+// regression: #7423
+func TestListFailureLinesClean(t *testing.T) {
+	const repo = "example-org/bad"
+	stubStatusgenDeskboard(t)
+	withForge(t, map[string]*fakeForge{repo: {err: errors.New("denied" + hostile + "now")}})
+	for _, args := range [][]string{{repo}, {"walk", repo}, {"html", filepath.Join(t.TempDir(), "o.html"), repo}, {"discovery", repo}} {
+		var out, errb bytes.Buffer
+		run(args, &out, &errb, time.Now())
+		if got := errb.String(); !strings.Contains(got, "QUERY FAILED") || !strings.Contains(got, "denied[31mnow") || !noTerminalHazard(strings.ReplaceAll(got, "\n", " ")) {
+			t.Errorf("%v: %q", args, got)
+		}
+	}
+}
+
+// regression: #7423
+func TestChangesStateRefusesLinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("owner-only mode bits are synthetic on windows; links are covered by the reparse refusal")
+	}
+	never := func(string, *changeState) error { t.Fatal("state was used"); return nil }
+	link := func(t *testing.T, dir, name string) string {
+		t.Helper()
+		target := filepath.Join(t.TempDir(), "target")
+		if err := os.WriteFile(target, []byte(`{"Version":1,"Delivered":{}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Skipf("no symlinks here: %v", err)
+		}
+		return target
+	}
+	t.Run("cursor", func(t *testing.T) {
+		dir := t.TempDir()
+		link(t, dir, "cursor.json")
+		if err := withChangesState(dir, never); err == nil {
+			t.Fatal("followed a cursor link")
+		}
+	})
+	t.Run("lock", func(t *testing.T) {
+		dir := t.TempDir()
+		target := link(t, dir, "lock")
+		if err := withChangesState(dir, never); err == nil {
+			t.Fatal("followed a lock link")
+		}
+		if b, _ := os.ReadFile(target); string(b) != `{"Version":1,"Delivered":{}}` {
+			t.Fatalf("the link target was written: %q", b)
+		}
+	})
+	t.Run("wide-directory", func(t *testing.T) {
+		for _, mode := range []os.FileMode{0o750, 0o705, 0o770, 0o777} {
+			dir := filepath.Join(t.TempDir(), "scope")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := withChangesState(dir, never); err == nil {
+				t.Fatalf("accepted a scope directory with mode %o", mode)
+			}
+		}
+	})
+	t.Run("owner-only-directory", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "scope")
+		if err := withChangesState(dir, func(string, *changeState) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if err := withChangesState(dir, func(string, *changeState) error { return nil }); err != nil {
+			t.Fatalf("reopening an owner-only scope: %v", err)
+		}
+	})
+}
