@@ -69,6 +69,40 @@ design-fit:
 ## Evidence
 <!-- Independent verifier appends exact commands, outputs, source/run identity, date and runner. This authoring PR claims no future implementation test executed. -->
 
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && X=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && mkdir "$X/real" && ln -s "$X/real" "$X/link" && L=$(mktemp "${TMPDIR:-/tmp}/dt58-schema.XXXXXX") && TMPDIR="$X/link/" go test ./cmd/muhar -run '^TestSchema' -count=1 -v > "$L" 2>&1 && grep -F -- '--- PASS: TestSchemataOneBuildPerWorker ' "$L" && grep -F -- '--- PASS: TestSchemaPositionsMatchClassic ' "$L"` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && d=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && go test ./cmd/muhar -run '^TestDirect' -count=1 -v > "$d/direct.log" 2>&1 && grep -F -- '--- PASS: TestDirectParity ' "$d/direct.log" && grep -F -- '--- PASS: TestDirectUnsupported ' "$d/direct.log" && rm -rf "$d"` | pass exit=0 sandbox=container-netns | sha256:7361aa493086 | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt58-bench.XXXXXX") && go test ./cmd/muhar -run '^$' -bench '^BenchmarkMutationBuildModes$' -benchtime 1x -timeout 30m > "$L" 2>&1 && grep -F 'BenchmarkMutationBuildModes/classic' "$L" && grep -F 'BenchmarkMutationBuildModes/direct' "$L" && grep -F 'BenchmarkMutationBuildModes/schemata' "$L" && test "$(grep -c -F 'mode-eligibility: ' "$L")" -eq 3` | pass exit=0 sandbox=container-netns | sha256:c28d8e1539d7 | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && d=$(mktemp -d "${TMPDIR:-/tmp}/dt58.XXXXXX") && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "$d/anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "$d/anchors.log" && rm -rf "$d"` | pass exit=0 sandbox=container-netns | sha256:02bc2d4a46f2 | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && test "$(grep -c -e 'build-mode default: classic, decided on' -e 'build-mode default: direct, decided on' cmd/muhar/README.md)" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:b29a927ed4cc2d27b31d08c89a75122a4e1dbec93cbf813e82d17e4ff0086c05
+Container-Image: sha256:4fb5caeee10f1c289d315dffd3b2e0fb62b169c25439ac4b614418a5d547a42b
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8078 run=f81f1dbf60303373370f6466cfb87a236e2e69540eb28919de4b24cf6fccbcc5 source=5fd7d6574dba5ad9d914ee8cc3dea4cb290e0a6c brief=docs/streams/desk-tools/brief-58-benchmark-compile-once-mutation-execution.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=f81f1dbf60303373370f6466cfb87a236e2e69540eb28919de4b24cf6fccbcc5 source=5fd7d6574dba5ad9d914ee8cc3dea4cb290e0a6c tree=sha256:b29a927ed4cc2d27b31d08c89a75122a4e1dbec93cbf813e82d17e4ff0086c05 witness=sha256:6cd518fbd442da9ca412f8cc806af6e269fb978ee2de88a8e274ab4abb615469 opened=2026-12-02T18:53:31Z closed=2026-12-02T18:57:34Z before=receipt after=check-verifier
+
+**VERIFY: FAIL** (4/5 rows pass; row 1 fails: TestSchemaPositionsMatchClassic, the schema mutant reports fx.go:8 where the classic mutant reports fx.go:10, under the row's symlinked TMPDIR on linux, reproduced 3 of 3 times)
+
+Risk-bearing values at 5fd7d6574dba:
+- RISK-VALUE buildMode "classic" (tools/desk/cmd/muhar/direct.go:56): DERIVED. The README measurements (lines 642-647) show a mean direct gain of 12.4%, 20.0 s against 22.9 s, with 1 of 3 runs above 20%, so the 20% bar in Task 5 is not met and classic is the right default. Row 5 pass.
+- RISK-VALUE timeout "10m0s" (direct.go:116): DERIVED. It mirrors the go test default -timeout of 10m.
+- RISK-VALUE count "1" guard, plus -test.count=1 and -test.paniconexit0 (direct.go:138, 141): DERIVED. The brief says results are never reused.
+- RISK-VALUE len(parts) != 4 (direct.go:159): DERIVED. It matches the 4-field go list -f template.
+- RISK-VALUE forgeban allowance key cmd/muhar/direct.go::directMode.runTest::<unresolved> (tools/desk/internal/forgeban/allowlist.go:362): NAMED. Exec-site exemption, reversible.
+- RISK-VALUE README line "build-mode default: classic, decided on 2026-12-01" (tools/desk/cmd/muhar/README.md:647): DERIVED, from the same measurements. Row 5.
+- RISK-VALUE test-only time.Minute (buildmode_test.go:248): ranked low; test harness only.
+
+Attempts:
+- 1, 2026-12-02T18:08:52Z to 2026-12-02T18:38:40Z, 5 rows, discarded env-fault. Ran the linux/amd64 manifest 3cba52312f05 under emulation on a darwin-arm64 host. Row 1's go test hit its 10m default timeout before reaching TestSchemaPositionsMatchClassic. Cause: emulation slowdown, shown in the supplemental probe; no issue filed.
+- 2, 2026-12-02T18:52:25Z to 2026-12-02T18:57:34Z, 5 rows, credited. Ran the native linux/arm64 manifest 4fb5caeee10f of the same pinned v1.0.97 index 06f160b2470a. Bracket closed, bracket-digest verdict=match.
+
+Supplemental, not credited, recorded as diagnosis only. Each run is TestSchemaPositionsMatchClassic on its own:
+- Container arm64, no symlink: PASS.
+- Container arm64, symlinked TMPDIR: FAIL 2 of 2, with GOFLAGS unset and with GOFLAGS=-mod=readonly.
+- Host darwin arm64 (go1.27.4), symlinked TMPDIR: PASS.
+The defect is linux-specific: with the symlinked TMPDIR, the schemata build reports pristine line positions. The file involved, schemata.go, was last changed by PR 3272 and was not touched by PR 8013. Rows 2-5, which cover the work this brief delivered (direct mode, the benchmark, anchors and the default), pass.
+
 ## Failure map
 - Schemata is benchmarked while fundamentally broken on the host: row 1 fails before adoption.
 - Direct execution changes a verdict or drops TestMain/source-reading semantics: row 2 fails.
