@@ -353,6 +353,48 @@ space returns: the gate measures again and normal claim deduplication still
 applies. A held harness launch starts no child; cadence records a failed pass
 and can retry at its next interval.
 
+### Checked-clean is not the same as admissible
+
+A pass reports `checked-clean` while the logical size is within the byte budget
+and free space is at or above the floor. A bounded launch asks for more: size at
+most three quarters of the budget, and free space at least the floor plus a
+quarter of the budget. A cache between the two is clean by measurement and still
+refused at launch. Neither limit moves; the report and the refusal say what the
+gap is.
+
+A report outside either launch margin carries `launch_shortfall`, a
+`checked-clean` one included:
+
+- `size_over_bytes`: how far the size is above three quarters of the budget;
+- `free_short_bytes`: how far free space is below the floor plus a quarter of
+  the budget;
+- `outside_build_bytes`: the measured size not under `build/`, which no trim
+  takes (absent when no pass measured it);
+- `remedy`: the same advice a launch refusal gives.
+
+The remedy depends on what a clean can actually remove:
+
+- **Module data alone is over the size margin.** A clean removes `mod/` only
+  under budget or disk pressure, so a clean alone cannot clear this. Raise
+  `CELL_GO_CACHE_BYTES` to the figure named, or, with no live consumer, run
+  `cellctl cache <cell> wipe`.
+- **Compiler-cache entries are too young to trim.** Wait until enough of them
+  have been unused for the age named, then clean, or raise the budget. The age
+  is the safety floor, or the trim age when data outside `build/` already holds
+  the cache above the low-water mark. Entries that builds keep using stay young.
+- **Free space is short but above the floor.** A clean trims no cache data at
+  that level (it still sweeps leftover `GOTMPDIR` work directories). Free the
+  bytes named on the cache filesystem. A wipe is offered only when the cache is
+  at least as large as the shortfall.
+- **Free space is below the floor.** A clean is named only when what it could
+  remove covers the shortfall.
+
+Raising the budget also raises the free-space requirement; the advice says so
+when the new requirement is not met. A refusal of a measurement older than five
+minutes still just asks for a fresh one. `deskdispatch` and `deskwt` admit
+through the locked check, so a `checked-clean` report with a shortfall does not
+by itself hold a dispatch.
+
 ### `cellctl up` cleans once on a reclaimable deferral
 
 Bounded launch preparation never walks the cache. There are two narrow
@@ -429,7 +471,9 @@ cellctl cache example recover --confirm-stopped
 ```
 
 `status` is dry-run: no initialization, removal or report rewrite. A missing root
-is could-not-check, never invented as zero usage. `clean` writes a report and
+is could-not-check, never invented as zero usage. A `checked-clean` result from
+either command does not promise a launch will admit: read `launch_shortfall`
+(see [Checked-clean is not the same as admissible](#checked-clean-is-not-the-same-as-admissible)). `clean` writes a report and
 removes data only under pressure or above the high-water mark; it does not
 force a warm purge. With consumers live, that removal is the compiler-cache
 trim only. Recovery only

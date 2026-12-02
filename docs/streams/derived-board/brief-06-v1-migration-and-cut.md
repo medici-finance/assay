@@ -34,7 +34,7 @@ consumers:
   - "plugins/assay/paired-versions.yaml: fixed-here"
   - "examples/adopter-scaffold/.assay-versions + its briefs (schema: brief-v2): fixed-here"
   - ".assay-versions of each consumer repo: follow-up derived-board/07"
-version: 1
+version: 2
 id: 0786889c-9b51-4b97-b02d-333c757cca9a
 ---
 
@@ -80,12 +80,12 @@ facts:
 | 2 | check | `cd tools/desk && go test ./internal/deskkit/ -run 'StatusgenRegen' -count=1 && go test ./internal/deskkit/ -run 'Migrat' -count=1` | `ok` |
 | 3 | check | `cd tools/desk && go run ./cmd/deskmigrate --from v0.28.0 --to v1.0.0 --root ../../examples/adopter-scaffold --dry-run; echo rc=$?` | `rc=0`; output lists `0001-v0.28.0-to-v1.0.0`; `git status --porcelain examples/ \| wc -l` → `0` (dry-run wrote nothing) |
 | 4 | check | `rm -rf "$TMPDIR/adopt" && cp -r examples/adopter-scaffold "$TMPDIR/adopt" && cd tools/desk && go run ./cmd/deskmigrate --from v0.28.0 --to v1.0.0 --root "$TMPDIR/adopt" && go run ./cmd/deskmigrate --from v0.28.0 --to v1.0.0 --root "$TMPDIR/adopt"; echo rc=$?; grep -c 'schema: brief-v2' "$TMPDIR"/adopt/docs/streams/example-service/*.md; grep -c -E '^brief: [a-z0-9-]+:[a-z0-9-]+:example-service:0[12]$' "$TMPDIR"/adopt/docs/streams/example-service/*.md; grep -c '^version: 1' "$TMPDIR"/adopt/docs/streams/example-service/*.md` | `rc=0` twice (idempotent); every brief `1` on all three greps |
-| 4b | check | `rm -rf "$TMPDIR/adopt2" && cp -r examples/adopter-scaffold "$TMPDIR/adopt2" && rm "$TMPDIR/adopt2/docs/streams/graph-repos.yaml" && cd tools/desk && go run ./cmd/deskmigrate --from v0.28.0 --to v1.0.0 --root "$TMPDIR/adopt2"; echo rc=$?` | `rc=5`; stderr names `graph-repos.yaml` (registry required before ids can be rewritten) |
+| 4b | check | `rm -rf "$TMPDIR/adopt2" && cp -r examples/adopter-scaffold "$TMPDIR/adopt2" && rm "$TMPDIR/adopt2/docs/streams/graph-repos.yaml" && cd tools/desk && go build -o "$TMPDIR/deskmigrate" ./cmd/deskmigrate && "$TMPDIR/deskmigrate" --from v0.28.0 --to v1.0.0 --root "$TMPDIR/adopt2"; rc=$?; echo rc=$rc; test "$rc" -eq 5` | `rc=5`; stderr names `graph-repos.yaml` (registry required before ids can be rewritten) |
 | 5 | check +mutation | `printf 'statusgen v1.0.0 aaaa\ndesk-tools-linux-amd64 v0.13.0 bbbb\n' > "$TMPDIR/adopt/.assay-versions" && statusgen --root "$TMPDIR/adopt" --lint; echo rc=$?` | `rc=1`; output contains `artifact tags differ` (breaks the one-tag-one-tree guard in `statusgen/main.go`'s `sameTagPinLint`; proves it reddens) |
-| 6 | check +mutation | `cd tools/desk && go build -ldflags '-X main.version=v0.13.0' -o "$TMPDIR/deskboard-old" ./cmd/deskboard && "$TMPDIR/deskboard-old" --root "$TMPDIR/adopt"; echo rc=$?` | `rc=6`; stderr contains `tree is brief-v2` (breaks the brief-reading version gate with a sub-v1.0.0 stamp; proves it reddens) |
-| 7 | check | `python3 -c "import json,yaml;p=json.load(open('plugins/assay/.claude-plugin/plugin.json'))['version'];y=yaml.safe_load(open('plugins/assay/paired-versions.yaml'));assert p==y['plugin']=='1.0.0' and y['statusgen']['tag']==y['desk-tools']['tag'];print('ok')" && bash plugins/assay/scripts/check-paired-versions.sh >/dev/null && echo checked` | `ok` then `checked` — plugin bumped to 1.0.0; paired-versions holds the last real umbrella release tag (one tag, one tree, check green). The v1.0.0 re-pin + `sha256` harvest is cut-release's post-tag step (medici-finance/assay#453) — never hand-typed here |
+| 6 | check +mutation | `cd tools/desk && go build -ldflags '-X main.version=v0.13.0' -o "$TMPDIR/deskboard-old" ./cmd/deskboard && cd "$TMPDIR/adopt" && "$TMPDIR/deskboard-old" prs; rc=$?; echo rc=$rc; test "$rc" -eq 6` | `rc=6`; stderr contains `tree is brief-v2` (breaks the brief-reading version gate with a sub-v1.0.0 stamp; proves it reddens) |
+| 7 | check | `python3 -c "import json,yaml;p=json.load(open('plugins/assay/.claude-plugin/plugin.json'))['version'];y=yaml.safe_load(open('plugins/assay/paired-versions.yaml'));assert p==y['plugin'] and tuple(map(int,p.split('.')))>=(1,0,0) and y['statusgen']['tag']==y['desk-tools']['tag'];print('ok')" && bash plugins/assay/scripts/check-paired-versions.sh >/dev/null && echo checked` | `ok` then `checked` — plugin bumped to 1.0.0; paired-versions holds the last real umbrella release tag (one tag, one tree, check green). The v1.0.0 re-pin + `sha256` harvest is cut-release's post-tag step (medici-finance/assay#453) — never hand-typed here |
 | 8 | check | `! grep -n -E 'v1\.0\.0 [0-9a-f]{64}' plugins/assay/paired-versions.yaml` | exit 0 (no hand-typed hash for the unreleased tag) |
-| 9 | check | `cd tools/desk && go run ./cmd/upgrade-assay --root "$TMPDIR/adopt" --to v1.0.0 --dry-run \| grep -c 'What changed'` | ≥ 1 (release-note prose surfaced before consent) |
+| 9 | check | `rm -rf "$TMPDIR/adopt9" && cp -r examples/adopter-scaffold "$TMPDIR/adopt9" && cd tools/desk && go run ./cmd/upgrade-assay --root "$TMPDIR/adopt9" --to v1.0.0 --dry-run \| grep -c 'What changed'` | ≥ 1 (release-note prose surfaced before consent) |
 | 10 | check | `statusgen --root . --lint` | exit 0 on this repo's own tree after migration |
 
 > **Row 8's premise retired at the cut.** Row 8 asserts that no `v1.0.0 <sha256>` pin line
@@ -96,6 +96,31 @@ facts:
 > below: every pin line's sha256 equals the one the published release's own checksum manifest
 > carries for that artifact. Row 8 is kept, not deleted, so the pre-cut history stays readable;
 > a verifier reads it together with this note.
+
+## Command amendment — 2026-12-01
+
+Version 2 corrects the commands of rows 4b, 6, 7 and 9
+(medici-finance/assay#3838). Row IDs, order, class and every Expect cell are
+unchanged, and so is the historical Evidence.
+
+- Row 4b builds `deskmigrate` and runs the binary. `go run` reports any non-zero
+  child exit as 1, so the expected `rc=5` could not be observed. The command now
+  also exits non-zero unless the binary exited 5.
+- Row 6 runs `deskboard-old prs` from the migrated tree. `deskboard` takes no
+  `--root` flag, so the old line never reached the version gate. The command now
+  also exits non-zero unless the binary exited 6.
+- Row 7 replaces the equality with the literal `1.0.0` by a floor of 1.0.0,
+  because the plugin version is restamped at every cut. The plugin and
+  paired-versions equality, the single tool tag and the shipped pairing check
+  are all retained.
+- Row 9 takes its own fresh scaffold copy. Row 5 rewrites the shared copy's pin
+  file without an umbrella line, and `upgrade-assay` then refuses it.
+
+This edit approves nothing. A separate human acceptance transition has to name
+the delivery, base, original, amendment revision and rows 4b, 6, 7 and 9, and a
+fresh independent verify run is owed after it. The Verify section also changed
+once after the first delivery merge (the note on row 8), so the closure record
+has to name a delivery revision at or after that change.
 
 ## Evidence
 <!-- appended at implementation time -->
