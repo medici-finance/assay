@@ -37,6 +37,18 @@
       "file": "main.go",
       "old": "if *consumersDelivery != \"\" {",
       "new": "if *consumersDelivery != \"\" && false {"
+    },
+    {
+      "name": "link escape clamps at the snapshot root",
+      "file": "consumerdelivery_snapshot.go",
+      "old": "return \"\", fmt.Errorf(\"delivery link escapes snapshot: %s\", name)",
+      "new": "continue"
+    },
+    {
+      "name": "absolute link target is followed in tree",
+      "file": "consumerdelivery_snapshot.go",
+      "old": "strings.HasPrefix(target, \"/\") || filepath.IsAbs(target) || filepath.VolumeName(target) != \"\" ||",
+      "new": "filepath.VolumeName(target) != \"\" ||"
     }
   ]
 }
