@@ -393,7 +393,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| forge-neutral | 48 [exec:strong] | implemented | 14000 | 24 | 2h | verify-desk | triage, then re-bucket | — | — |
+| forge-neutral | 48 [exec:strong] | implemented | 14000 | 24 | 3h | verify-desk | triage, then re-bucket | — | — |
 | milestone-support | 09 [exec:strong] | implemented | 3070 | 4 | 7d | verify-desk | triage, then re-bucket | — | — |
 | composability | 02 | implemented | 2660 | 3 | 16d | verify-desk | triage, then re-bucket | — | — |
 | contributor-trust | 01 [exec:strong] | implemented | 2660 | 1 | 16d | verify-desk | triage, then re-bucket | — | — |
@@ -402,7 +402,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-supervision | 04 [exec:strong] | implemented | 2160 | 2 | 16d | verify-desk | dispatch one judge | — | — |
 | forge-neutral | 17 [exec:strong] | implemented | 2160 | 0 | 16d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 14 [exec:strong] | implemented | 2160 | 2 | 16d | verify-desk | triage, then re-bucket | — | — |
-| desktools-v2 | 73 [exec:strong] | implemented | 1500 | 1 | 2h | verify-desk | triage, then re-bucket | — | — |
+| desktools-v2 | 73 [exec:strong] | implemented | 1500 | 1 | 3h | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 59 | implemented | 1160 | 0 | 16d | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 71 [exec:strong] | implemented | 1160 | 0 | 16d | verify-desk | dispatch one judge | — | — |
 | harness-portability | 13 [exec:strong] | implemented | 1160 | 0 | 16d | verify-desk | triage, then re-bucket | — | — |
