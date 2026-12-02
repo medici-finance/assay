@@ -67,6 +67,73 @@ func TestScopedRemoteQualifiedConfig(t *testing.T) {
 	}
 }
 
+// identityEnv spells the review kit's two author settings literally, so the
+// test does not read the predicate it checks.
+var identityEnv = [][2]string{
+	{"GIT_CONFIG_COUNT", "2"},
+	{"GIT_CONFIG_KEY_0", "user.name"}, {"GIT_CONFIG_VALUE_0", "Review fixture"},
+	{"GIT_CONFIG_KEY_1", "user.email"}, {"GIT_CONFIG_VALUE_1", "review@example.invalid"},
+}
+
+func withIdentity(edit func(env [][2]string) [][2]string) [][2]string {
+	return edit(append([][2]string(nil), identityEnv...))
+}
+
+// TestCommitIdentityConfigOnly: the predicate admits exactly the two author
+// settings, in the order user.name then user.email, each with a non-empty
+// value, and refuses every other shape: another count, a changed or reordered
+// or case-variant key, an empty value, a third setting, and GIT_CONFIG or
+// GIT_CONFIG_PARAMETERS beside the pair.
+// regression: #7509
+func TestCommitIdentityConfigOnly(t *testing.T) {
+	cases := []struct {
+		name string
+		env  [][2]string
+		ok   bool
+	}{
+		{"identity-pair", identityEnv, true},
+		{"count-unset", nil, false},
+		{"count-zero", [][2]string{{"GIT_CONFIG_COUNT", "0"}}, false},
+		{"count-one", withIdentity(func(e [][2]string) [][2]string { e[0][1] = "1"; return e }), false},
+		{"count-three", withIdentity(func(e [][2]string) [][2]string { e[0][1] = "3"; return e }), false},
+		{"count-padded", withIdentity(func(e [][2]string) [][2]string { e[0][1] = "02"; return e }), false},
+		{"empty-name-value", withIdentity(func(e [][2]string) [][2]string { e[2][1] = ""; return e }), false},
+		{"empty-email-value", withIdentity(func(e [][2]string) [][2]string { e[4][1] = ""; return e }), false},
+		{"key-case", withIdentity(func(e [][2]string) [][2]string { e[1][1] = "User.name"; return e }), false},
+		{"key-prefix", withIdentity(func(e [][2]string) [][2]string { e[3][1] = "user.emailX"; return e }), false},
+		{"second-key-replaced", withIdentity(func(e [][2]string) [][2]string { e[3][1] = "core.abbrev"; return e }), false},
+		{"first-key-replaced", withIdentity(func(e [][2]string) [][2]string { e[1][1] = "core.abbrev"; return e }), false},
+		{"reordered", [][2]string{
+			{"GIT_CONFIG_COUNT", "2"},
+			{"GIT_CONFIG_KEY_0", "user.email"}, {"GIT_CONFIG_VALUE_0", "review@example.invalid"},
+			{"GIT_CONFIG_KEY_1", "user.name"}, {"GIT_CONFIG_VALUE_1", "Review fixture"},
+		}, false},
+		{"third-setting", append(withIdentity(func(e [][2]string) [][2]string { e[0][1] = "3"; return e }),
+			[2]string{"GIT_CONFIG_KEY_2", "core.abbrev"}, [2]string{"GIT_CONFIG_VALUE_2", "12"}), false},
+		{"git-config-beside", append(append([][2]string(nil), identityEnv...), [2]string{"GIT_CONFIG", "injected.config"}), false},
+		{"git-config-empty-beside", append(append([][2]string(nil), identityEnv...), [2]string{"GIT_CONFIG", ""}), false},
+		{"parameters-beside", append(append([][2]string(nil), identityEnv...), [2]string{"GIT_CONFIG_PARAMETERS", "'core.abbrev'='12'"}), false},
+		{"parameters-empty-beside", append(append([][2]string(nil), identityEnv...), [2]string{"GIT_CONFIG_PARAMETERS", ""}), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, k := range []string{"GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+				"GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1"} {
+				t.Setenv(k, "") // restored after the test
+				if err := os.Unsetenv(k); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, kv := range tc.env {
+				t.Setenv(kv[0], kv[1])
+			}
+			if got := CommitIdentityConfigOnly(); got != tc.ok {
+				t.Fatalf("CommitIdentityConfigOnly() = %v, want %v", got, tc.ok)
+			}
+		})
+	}
+}
+
 // urlKeys are command-priority keys that can change the URL list native git
 // resolves for a remote, or the repository it reads. Each still refuses alone
 // and beside core.quotePath.
