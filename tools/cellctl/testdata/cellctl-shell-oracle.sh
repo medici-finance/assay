@@ -1844,10 +1844,12 @@ deskd_provision_gitlab(){
 # shellcheck disable=SC2016  # the inline credential-helper function expands at git-invocation
 # time (inside git's own shell), not here — this string is a literal on purpose.
 gitlab_cred_args(){
-  local host=""
-  case "${FORGE_API_BASE:-}" in
-    https://*) host="${FORGE_API_BASE#https://}"; host="${host%%/*}"; [[ "$host" == *@* ]] && host="" ;;
-  esac
+  local host="" base="${FORGE_API_BASE:-}" scheme=""
+  [[ "$base" == *://* ]] && scheme="$(printf '%s' "${base%%://*}" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$scheme" == https ]]; then
+    host="${base#*://}"; host="${host%%[/?#]*}"
+    case "$host" in *@*|*[[:space:]]*) host="" ;; esac
+  fi
   GITLAB_CRED_ARGS=(-c credential.helper= -c http.followRedirects=false)
   [[ -n "$host" ]] || return 0
   GITLAB_CRED_ARGS+=(-c "credential.https://$host.helper="'!f(){ echo username=oauth2; printf "password=%s\n" "$(cat "$DESKD_GITLAB_TOKEN_FILE")"; }; f')
