@@ -86,6 +86,30 @@
       "new": "if _, err := os.Lstat(filepath.Join(common, activeName)); false && err == nil {"
     },
     {
+      "name": "live owner's custody mistaken for a prior run's",
+      "file": "internal/gitmaintenance/maintenance.go",
+      "old": "return lock.held, nil",
+      "new": "return \"\", refusal"
+    },
+    {
+      "name": "ownerless custody reported held",
+      "file": "internal/gitmaintenance/maintenance.go",
+      "old": "return \"\", read()",
+      "new": "return heldCoordinator, nil"
+    },
+    {
+      "name": "custody not read again after the lock probe",
+      "file": "internal/gitmaintenance/maintenance.go",
+      "old": "return \"\", read()",
+      "new": "return \"\", refusal"
+    },
+    {
+      "name": "refusing callers take each other for an owner",
+      "file": "internal/gitmaintenance/maintenance.go",
+      "old": "deskkit.TryLockShared(f)",
+      "new": "deskkit.TryLockExclusive(f)"
+    },
+    {
       "name": "corrupt loose-ref stderr silently accepted",
       "file": "internal/gitmaintenance/native.go",
       "old": "if stderr.Len() != 0 {",
