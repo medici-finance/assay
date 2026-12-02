@@ -541,6 +541,17 @@ func (e expectSpec) verdict(res runResult) (state, note string) {
 		return stateCouldNotRun, res.reason
 	}
 	if res.exit != e.exitCode {
+		// A count-floor row whose upstream stage failed while the last stage counted
+		// nothing never showed the command under test running (#5826): the same
+		// zero count a real regression leaves, but no test failed. could-not-run,
+		// with the stage statuses in the note. Every other piped failure stays fail.
+		if e.exitCode == 0 && e.minSet && res.exit != 0 {
+			if n, ok := lastInt(res.output); ok && n == 0 {
+				if note, hit := upstreamNeverReported(res.stages, e.minCount); hit {
+					return stateCouldNotRun, note
+				}
+			}
+		}
 		return stateFail, fmt.Sprintf("exit %d, expected %d", res.exit, e.exitCode)
 	}
 	if e.wantLine != "" && !outputHasLine(res.output, e.wantLine) {
@@ -627,6 +638,9 @@ type runResult struct {
 	couldNotRun bool
 	reason      string
 	reads       string // the read-set cell the recorder gave this row, if any
+	// stages are the exit statuses of the last pipeline the row's shell ran, in
+	// order (verifypipestage.go). nil is UNKNOWN, never "no failing stage".
+	stages []int
 }
 
 // rowExitError is a traced row's non-zero exit: the recorder reaps the row
@@ -1034,7 +1048,14 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 	// command in such a row is the author's to get right (issue #1424). The
 	// `\|`-unescaping is a MARKDOWN-table convention, so it applies to every shell.
 	argv := append(append([]string{}, wrapper...), shellArgv...)
-	argv = append(argv, unescapePipes(command))
+	// An `sh` row's shell also records its last pipeline's stage statuses
+	// (verifypipestage.go); cmd/pwsh rows have no PIPESTATUS.
+	var probe *pipeProbe
+	if posixShell {
+		probe = newPipeProbe()
+		defer probe.close()
+	}
+	argv = append(argv, probe.wrap(unescapePipes(command)))
 	// The read-set recorder (build-less-brittle/15) traces an `sh` row on
 	// Linux when the run names a target; it reaps the row itself, so it runs
 	// the command its own way. A host that refuses the tracer runs the row
@@ -1046,6 +1067,7 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 			res := classifyRowRun(plan, ctx, timeout, posixShell, tr.output, tr.err)
 			if !res.couldNotRun {
 				res.reads = tr.reads
+				res.stages = probe.stages(res.exit)
 			}
 			return res
 		}
@@ -1055,6 +1077,7 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 	res := classifyRowRun(plan, ctx, timeout, posixShell, out, err)
 	if !res.couldNotRun {
 		res.reads = reads
+		res.stages = probe.stages(res.exit)
 	}
 	return res
 }

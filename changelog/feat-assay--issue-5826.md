@@ -1,0 +1,2 @@
+### Fixed
+- `statusgen verifyrun` now records a piped count-floor Verify row (for example `go test ... 2>&1 | grep -c ...` with Expect `≥ 3`) as could-not-run, not fail, when an upstream stage of the pipeline exited non-zero and the last stage counted nothing. The Evidence note names the failing stage and each stage's exit status. A row whose upstream stages all succeeded and whose count falls short of Expect stays a fail.
