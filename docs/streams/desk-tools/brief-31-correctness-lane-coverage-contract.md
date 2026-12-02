@@ -827,6 +827,90 @@ RISK-VALUE: DERIVED — body-budget = "16 KiB" @ plugins/assay/skills/pr-review-
 RISK-VALUE: DERIVED — delta-scope = "Scope: DELTA" @ tools/desk/cmd/deskdispatch/references/review-prompt.md:727 (full-scope @ :729) — these are the scope tokens clause 19 defines (Context boundary 2).
 
 **VERIFY: BLOCKED** — 5 of 6 rows pass at 77ff0f2222a2 (rows 1 to 4 on the witness; row 6 credited under brief-rules rule 51 by a clean forge-enabled lint plus skillslint exit 0). Row 5 is not run: the check-definition question is still open (medici-finance/assay#1927). No implementation failure was observed.
+### Re-verification 2026-12-02 (source 5fd7d6574dba)
+
+This run used a fresh non-implementer verifier: dispatched model claude-opus-5-5, tier strong, host Darwin arm64, with desk tools and statusgen v1.0.97 installed. Admission (`deskdispatch --check-verifier --root <home> --brief docs/streams/desk-tools/brief-31-correctness-lane-coverage-contract.md`) exited 0 before any row ran and again at hand-back. It binds source 5fd7d6574dba5ad9d914ee8cc3dea4cb290e0a6c (attestation medici-finance/assay#8094). Every row ran from the repo root of the detached admitted home, on a clean tree. The row environment had the declared verifier Git environment, KUBECONFIG=/dev/null and no forge credential. Rows 1 to 4 and 6 ran in the container-netns lane: the host opened the bracket, the container ran the rows, and the host closed the bracket. The container used the native linux/arm64 manifest from the verify-runner v1.0.97 index, with the run's roster copy. The table below is that witness, byte for byte, including its closed Admission-Bracket line. All risk fields are present and all are no. No row is risk-bearing, so no fail-first base run is owed. The brief carries no Verification-Table marker.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -q 'spec-intent' tools/desk/cmd/deskdispatch/references/review-prompt.md && grep -q 'callers-blast-radius' tools/desk/cmd/deskdispatch/references/review-prompt.md && grep -q 'structure-ownership' tools/desk/cmd/deskdispatch/references/review-prompt.md && grep -q 'silence is not accounting' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | pass exit=0 sandbox=container-netns | sha256:dc51b8c96c2d | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | ``grep -c -E '^[\|] `[a-z0-9-]+`[ ]*[\|]' tools/desk/cmd/deskdispatch/references/review-prompt.md > "${TMPDIR:-/tmp}/dt31-reg.txt"; [ "$(cat "${TMPDIR:-/tmp}/dt31-reg.txt")" -ge 14 ] && echo ok`` | pass exit=0 sandbox=container-netns | sha256:dc51b8c96c2d | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `grep -q -F '## Coverage' plugins/assay/skills/pr-review-desk/references/verdict-format.md && grep -q 'checked-clean' plugins/assay/skills/pr-review-desk/references/verdict-format.md && grep -q 'could-not-check' plugins/assay/skills/pr-review-desk/references/verdict-format.md && grep -q '16 KiB' plugins/assay/skills/pr-review-desk/references/verdict-format.md && grep -q 'neither requires nor refuses' plugins/assay/skills/pr-review-desk/references/verdict-format.md && echo ok` | pass exit=0 sandbox=container-netns | sha256:dc51b8c96c2d | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `grep -q 'coverage contract' plugins/assay/skills/pr-review-desk/SKILL.md && grep -q 'never removes a base' plugins/assay/skills/pr-review-desk/SKILL.md && echo ok` | pass exit=0 sandbox=container-netns | sha256:dc51b8c96c2d | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt31-sg" . && "${TMPDIR:-/tmp}/dt31-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && cd ../tools/skillslint && go run . --root ../.. > /dev/null 2>&1 && echo ok` | fail exit=1 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:b29a927ed4cc2d27b31d08c89a75122a4e1dbec93cbf813e82d17e4ff0086c05
+Container-Image: sha256:4fb5caeee10f1c289d315dffd3b2e0fb62b169c25439ac4b614418a5d547a42b
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8094 run=61ea05d05252bc31f28dfe5eabfc67d95b4ec446e23be96bff44cd64c90015c0 source=5fd7d6574dba5ad9d914ee8cc3dea4cb290e0a6c brief=docs/streams/desk-tools/brief-31-correctness-lane-coverage-contract.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=61ea05d05252bc31f28dfe5eabfc67d95b4ec446e23be96bff44cd64c90015c0 source=5fd7d6574dba5ad9d914ee8cc3dea4cb290e0a6c tree=sha256:b29a927ed4cc2d27b31d08c89a75122a4e1dbec93cbf813e82d17e4ff0086c05 witness=sha256:72cce9c375560a36b1c19850f84ac6e11414be1c74c08ec5ab517fc82b1a4f23 opened=2026-12-02T19:19:41Z closed=2026-12-02T19:21:33Z before=receipt after=check-verifier
+
+Two rows ran outside the bracket. Row 5 is prose, so the container cannot witness it. Row 6 ran again in the host lane, as `statusgen verifyrun --rows 6 --dry-run --timeout 40m`, from 2026-12-02T19:23:00Z to 19:23:10Z.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 5 | READ FROM THE FORGE after the first dispatched correctness review post-landing (no command; prose row) | could-not-check | not run: the row names no command and no specific review. The check-definition question of which review it means is open (medici-finance/assay#1927, state OPEN, last updated 2026-11-24, read this run; no comment on desk-tools/31 since the 2026-11-25 block) | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt31-sg" . && "${TMPDIR:-/tmp}/dt31-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && cd ../tools/skillslint && go run . --root ../.. > /dev/null 2>&1 && echo ok` | fail exit=1 | sha256:e3b0c44298fc | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+
+Reading the witness:
+
+- Rows 1 to 4 exit 0 with output hash dc51b8c96c2d, which is the SHA-256 of `ok` plus a newline.
+- Row 2's pattern matches 17 lines of review-prompt.md: the 14 register rows at lines 718 to 731, plus 3 state-table rows (742, 743 and 745).
+- Row 6 exits 1 with empty output (e3b0c44298fc) in both lanes, because the row pipes the lint into `grep -q`.
+- `statusgen verifyrun --bracket-digest --witness` on the closed witness returned verdict=match, witness sha256:72cce9c37556.
+
+Row 6 diagnosis (supplemental rows, labelled, no row credit):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| S1 | container probe, same image and roster copy: the row's `go build`, then the built binary as `--root .. --lint` without the grep | fail exit=1 | LINT: FAIL 34 problem(s). All 34 are environmental: the linked worktree's git directory is outside the mount, so origin/main and history are unreadable. The PROBLEMs are register transitions refused, decision-gate holds refused, a protected table that cannot resolve HEAD, and backticked paths of other briefs that do not resolve. None names desk-tools/31 | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (on-behalf-of human:ian) (forge-identity) |
+| S2 | host probe in the admitted home with the host roster: the row's `go build` (exit 0), then `--root .. --lint` without the grep | fail exit=1 | LINT: FAIL 5 problem(s), each `protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required`. They name agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65 and forge-neutral/54. None names desk-tools/31 | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (on-behalf-of human:ian) (forge-identity) |
+| S3 | host probe: `cd tools/skillslint && go run . --root ../..` | pass exit=0 | all three skillslint checks report PASS (the container probe also exits 0) | 2026-12-02 | assay-verifier-app[bot] @ 5fd7d6574dba (on-behalf-of human:ian) (forge-identity) |
+
+Row 6 is not credited this run.
+
+- **How rule 51 credits a lint.** Brief-rules rule 51 credits a clean repo-wide lint only through the tool-stamped `statusgen verifyrun --rule51` lane (cred=verifier-run-read). Since 2026-11-19 that lane is the only forge-enabled lint that earns credit.
+- **Why row 6 cannot use it.** The lane accepts only a row whose command is exactly the bare repo-wide lint. Row 6 chains a `go build`, a `grep -q` and skillslint, so it falls outside the lane.
+- **Why no hand-run forge lint was done.** A hand-run forge-enabled lint writes no stamp and is never credited.
+- **Why the row cannot pass as authored.** The offline lint cannot pass off the forge while any transitioned brief is closed (rule 51 text).
+
+This is a check-definition defect, not an implementation failure: nothing the lint reports names desk-tools/31 or its files. Row 6 now joins row 5 on the check-definition tracker (medici-finance/assay#1927). The fix is to split the row into two: a bare `statusgen --root . --lint` row, which the rule-51 lane can credit, and a separate skillslint row.
+
+Attempts:
+
+1. 2026-12-02T19:14:48Z to 19:17:22Z, container-netns, all 6 rows. Discarded as env-fault (cause medici-finance/assay#6904). The container had no roster, so the lint refused its configuration (rc 5) and row 6 failed for that reason. The close-bracket also refused, because row 5's could-not-run line is not a witness row, so the bracket never closed.
+2. 2026-12-02T19:18:36Z to 19:21:33Z, container-netns with the roster copy, rows 1, 2, 3, 4 and 6. Uncredited, credit-unchecked: the bracket closed and the digest matched, but credit can be checked only after landing.
+3. 2026-12-02T19:23:00Z to 19:23:10Z, host dry-run, row 6. Uncredited, credit-unchecked.
+
+The delivery is still in place:
+
+- The delivering change is PR #2598, merge commit 7808e0f17daae18a2b38891c1d2d18147fba9459. It is an ancestor of the source (merge-base check exit 0).
+- Clause 21 starts at review-prompt.md line 703. The SKILL.md coverage-contract paragraph is at lines 1114 to 1123.
+- The 14 register rows match the brief's Task 1 table (diff exit 0, this run).
+- verdict-format.md is byte-identical to the 2026-11-25 run (sha256 99ebcc443d5b).
+
+Risk trigger: all risk fields are present and no; the gate is model. The enumeration covered the delivering diff 7808e0f17daa and the literals in the Deliverables, all re-read at 5fd7d6574dba:
+
+- register ids = the 14 kebab ids @ tools/desk/cmd/deskdispatch/references/review-prompt.md:718 to :731.
+- state tokens = finding, checked-clean, n/a and could-not-check @ tools/desk/cmd/deskdispatch/references/review-prompt.md:742 to :745.
+- scope tokens = "Scope: DELTA" / "Scope: FULL PASS" @ tools/desk/cmd/deskdispatch/references/review-prompt.md:747 (defined by clause 19 at :660 to :664).
+- clause-number = 21 @ tools/desk/cmd/deskdispatch/references/review-prompt.md:703 and tools/desk/cmd/deskdispatch/reviewlane_test.go:221 to :224.
+- coverage-heading = "## Coverage" @ plugins/assay/skills/pr-review-desk/references/verdict-format.md:58.
+- base-count = 14 and body-budget = "16 KiB" @ plugins/assay/skills/pr-review-desk/references/verdict-format.md:83 to :84.
+- row 2 threshold = 14 (Verify row 2). It discriminates weakly, because the pattern also counts the 3 state rows (17 today).
+
+Ranking: none of these is irreversible. Each is doctrine text that an edit plus a release undoes.
+
+- Rank 1, where a wrong value narrows what a review accounts for: register ids, state tokens, base-count, body-budget and scope tokens.
+- Rank 2, navigation only: clause-number, heading and the row 2 threshold.
+
+RISK-VALUE: DERIVED — register ids = the 14 kebab ids @ tools/desk/cmd/deskdispatch/references/review-prompt.md:718 — they match the brief's Task 1 table (diff exit 0, this run), and none is a security class (Context boundary 1).
+RISK-VALUE: DERIVED — base-count = 14 @ plugins/assay/skills/pr-review-desk/references/verdict-format.md:83 — two counts agree: the brief's Task 1 table has 14 rows, and review-prompt.md lines 718 to 731 hold 14 rows.
+RISK-VALUE: DERIVED — state tokens = finding / checked-clean / n/a / could-not-check @ tools/desk/cmd/deskdispatch/references/review-prompt.md:742 — the brief requires four mutually exclusive outcomes. checked-clean and could-not-check reuse the existing verdict vocabulary; n/a is the only new shape.
+RISK-VALUE: DERIVED — body-budget = "16 KiB" @ plugins/assay/skills/pr-review-desk/references/verdict-format.md:84 — it equals the enforced cap MaxBodyBytes = deskkit.OutboundBodyMaxBytes @ tools/desk/cmd/deskpost/internal/bodycheck/bodycheck.go:28, which is 16 * 1024 @ tools/desk/internal/deskkit/standalonecomment.go:10, and it equals the schema line at verdict-format.md:43 (16384 bytes). The cap predates this diff. The 14-class register block is about 1.6 KB, roughly 10% of the cap.
+RISK-VALUE: DERIVED — scope tokens = "Scope: DELTA" / "Scope: FULL PASS" @ tools/desk/cmd/deskdispatch/references/review-prompt.md:747 — these are the tokens clause 19 defines at :660 to :664 (Context boundary 2).
+RISK-VALUE: N/A — row 2 threshold = 14 (Verify row 2) — this is a check-definition value, not a delivered value. It passes at 17, so it would not catch the loss of up to 3 register rows. Recorded for the check-definition tracker; it carries no risk.
+
+**VERIFY: BLOCKED** — 4 of 6 rows pass at 5fd7d6574dba (rows 1 to 4, on the closed container witness). Row 5 is not run, because the check-definition question of which review it means is still open (medici-finance/assay#1927). Row 6 fails as authored: the bare offline lint cannot pass off the forge (5 PROBLEMs, all on other briefs, none on desk-tools/31), and the row's composite command is outside the rule-51 credit lane, so it cannot be credited. No implementation failure was observed.
 
 ## Review
 Gate: model (from frontmatter). The reviewer answers, in the verdict: (1) is the register
