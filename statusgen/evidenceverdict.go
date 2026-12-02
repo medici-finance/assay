@@ -160,12 +160,34 @@ func runEvidenceverdict(args []string, stdout, stderr *os.File) int {
 // boardStatusForBriefPath finds the board row whose brief file is rel (relative
 // to absRoot) and returns its key and lower-cased Status. Every way the status
 // can go unresolved is an error, so a caller cannot round it to a status.
+//
+// The brief path must be a regular file at rel. A path that is a symlink supplies
+// no status: following it would let the file it points at stand in for the brief,
+// so it is could-not-check. A symlink elsewhere in the stream that merely
+// resolves to rel is an alias, never the brief, and is passed over.
 func boardStatusForBriefPath(streams []*Stream, absRoot, rel string) (key, status string, err error) {
 	for _, s := range streams {
 		for _, p := range briefFilePaths(s) {
-			r, rerr := filepath.Rel(realPath(absRoot), realPath(p))
-			if rerr != nil || filepath.ToSlash(r) != rel {
+			lexical := false
+			if ap, aerr := filepath.Abs(p); aerr == nil {
+				if r, rerr := filepath.Rel(absRoot, ap); rerr == nil && filepath.ToSlash(r) == rel {
+					lexical = true
+				}
+			}
+			resolved := false
+			if r, rerr := filepath.Rel(realPath(absRoot), realPath(p)); rerr == nil && filepath.ToSlash(r) == rel {
+				resolved = true
+			}
+			if !lexical && !resolved {
 				continue
+			}
+			if fi, lerr := os.Lstat(p); lerr != nil {
+				return "", "", fmt.Errorf("%s: cannot stat the brief file, so its board status cannot be resolved: %v", rel, lerr)
+			} else if fi.Mode()&os.ModeSymlink != 0 {
+				if !lexical {
+					continue
+				}
+				return "", "", fmt.Errorf("%s: the brief path is a symlink, so its board status cannot be resolved", rel)
 			}
 			_, num, ok := expectedBriefID(p)
 			if !ok {

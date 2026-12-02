@@ -1,0 +1,2 @@
+### Fixed
+- `statusgen evidenceverdict` no longer follows a symlinked brief path when it reads a brief's board status. A brief path that is a symlink now exits 2 (could-not-check), and a symlink that points at a real brief can no longer answer with its own board row in place of the real brief's. Tests cover a link that leaves the stream directory, a link to a sibling brief, and an alias that sorts ahead of the real brief.
