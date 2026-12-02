@@ -295,16 +295,22 @@ func TestLookupErrorIsLoudNotPass(t *testing.T) {
 	}
 }
 
-// An unparseable or empty GraphQL answer with no REST answer is LOOKUP-FAILED too, never the
-// silent "no PR" it used to collapse into.
+// An unparseable or empty answer from either lookup is LOOKUP-FAILED too, never the silent
+// "no PR" it used to collapse into.
 //
 // regression: #8022
 func TestBadAnswerIsLookupFailed(t *testing.T) {
-	for _, graphql := range []string{"GARBAGE", "EMPTY"} {
-		t.Run(graphql, func(t *testing.T) {
-			rc, out := runLookup(t, graphql, "ERROR")
+	cases := []struct{ name, graphql, rest string }{
+		{"graphql garbage", "GARBAGE", "ERROR"},
+		{"graphql empty", "EMPTY", "ERROR"},
+		{"rest garbage", "RESOLVE", "not json"},
+		{"rest unknown state", "RESOLVE", `[{"number":4,"state":"draft"}]`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rc, out := runLookup(t, c.graphql, c.rest)
 			if rc != deskkit.ExitOK || !strings.Contains(out, "LOOKUP-FAILED for test-branch") {
-				t.Errorf("%s answer: rc = %d, want 0 with a LOOKUP-FAILED notice. stderr:\n%s", graphql, rc, out)
+				t.Errorf("%s: rc = %d, want 0 with a LOOKUP-FAILED notice. stderr:\n%s", c.name, rc, out)
 			}
 		})
 	}
