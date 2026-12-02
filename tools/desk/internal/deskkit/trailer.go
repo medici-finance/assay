@@ -137,6 +137,14 @@ func ResolveWorkTrailer(v string, declaring *workref.Context, registry workref.R
 // an existing brief checkout belongs to the session resuming its PR.
 const BriefHandoffReceipt = "brief-checkout-handoff-v1"
 
+// HolderRemovableMarker and HolderKeptMarker close deskwt's safety report on a worktree that
+// holds the branch it was asked for (#4827). deskdispatch picks its hint from them. The kept
+// marker wins when both appear, since the report quotes a lock reason somebody else wrote.
+const (
+	HolderRemovableMarker = "All four holder checks passed"
+	HolderKeptMarker      = "Holder kept:"
+)
+
 // DeliveredLocalBrief identifies a single local delivery. An authoring, issue,
 // cross-repo or ambiguous declaration cannot authorize transferring a checkout.
 func DeliveredLocalBrief(body, repo string) string {

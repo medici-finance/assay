@@ -154,13 +154,23 @@ func TestCustodyContractFields(t *testing.T) {
 	checkContractInventory(t, "restored-control-fields", reflect.TypeOf(RestoredControl{}), "")
 }
 
+// regression: F-checkpoint-spec-unpinned
+func TestCellCheckpointSpecFields(t *testing.T) {
+	checkSpecInventory(t, "cell-checkpoint-v1.md", "checkpoint-fields", reflect.TypeOf(CellCheckpoint{}), CellCheckpointSchema)
+	text := strings.Join(strings.Fields(readSpec(t, "cell-checkpoint-v1.md")), " ")
+	for _, claim := range []string{
+		"`drainloop.CellCheckpoint` serializes `schema=" + CellCheckpointSchema + "`",
+		"Readers decode through `drainloop.DecodeCellCheckpoint`.",
+	} {
+		if !strings.Contains(text, claim) {
+			t.Errorf("checkpoint spec claim missing or changed: %s", claim)
+		}
+	}
+}
+
 // regression: F-restriction-text-unpinned
 func TestRuledCustodyRestrictions(t *testing.T) {
-	body, err := os.ReadFile("../spec/operator-incarnation-v1.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := strings.Join(strings.Fields(string(body)), " ")
+	text := strings.Join(strings.Fields(readSpec(t, "operator-incarnation-v1.md")), " ")
 	for _, restriction := range []string{
 		"**Role executors never read signing material on the volume they mount.**",
 		"**A snapshot or backup restore never presents operator-control state as current.**",
@@ -171,16 +181,29 @@ func TestRuledCustodyRestrictions(t *testing.T) {
 	}
 }
 
+// readSpec reads a contract document under the repository's spec directory. The
+// drift tests depend on it: a missing spec fails the test, it never skips it.
+func readSpec(t *testing.T, name string) string {
+	t.Helper()
+	body, err := os.ReadFile("../spec/" + name)
+	if err != nil {
+		t.Fatalf("the contract drift tests need the repository spec directory beside drainloop: %v", err)
+	}
+	return string(body)
+}
+
 func checkContractInventory(t *testing.T, marker string, typ reflect.Type, schema string) {
 	t.Helper()
-	body, err := os.ReadFile("../spec/operator-incarnation-v1.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	checkSpecInventory(t, "operator-incarnation-v1.md", marker, typ, schema)
+}
+
+func checkSpecInventory(t *testing.T, doc, marker string, typ reflect.Type, schema string) {
+	t.Helper()
+	body := readSpec(t, doc)
 	// Each inventory line reads "- `GoName` — `wire_name`; ...".
 	var names []string
 	inFields := false
-	for _, line := range strings.Split(string(body), "\n") {
+	for _, line := range strings.Split(body, "\n") {
 		if line == "<!-- "+marker+":begin -->" {
 			inFields = true
 			continue

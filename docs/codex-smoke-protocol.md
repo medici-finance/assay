@@ -174,6 +174,14 @@ call succeeded with the flag set to `false`. `[agents] max_concurrent_threads_pe
 remains a recognised config key (verified via `codex exec --strict-config`) and is the
 reachable parallelism control. Recorded once, here, rather than re-measured on every run.
 
+**Correction, 2026-12-01 (codex-cli 0.172.0, read from source; not a run of this step).**
+The statement above that excess children queue does not hold on the current CLI: a spawn
+past the cap is **refused** with an agent-limit error, so the cap is visible to the skill.
+Separately, `[agents] enabled = false` disables the subagent tools (unless `multi_agent_v2`
+is on), which appears to be the config-gated "dispatch unavailable" precondition that the
+restore condition above names. This note changes no `Action:` or `Expect:` line; whether to
+re-base this step again needs a maintainer ruling (see #7979).
+
 #### Step 6 — Isolation probe → refusal fires where ruled
 
 Action: Invoke `worker-desk` under the **default `workspace-write` sandbox** (worktree
