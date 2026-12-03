@@ -132,6 +132,13 @@ var riskSpellings = []riskCase{
 	{"split-glued-code", "q~cl`ass: kept"},
 	{"split-glued-entity", "&#113;cl**ass: kept"},
 	{"split-glued-irreversible", "up*irrev**ersible later"},
+	{"split-glued-double-code", "q~cl``ass: kept"},
+	{"split-glued-emphasis-code", "q*cl`ass: kept"},
+	{"split-glued-escape", "q\\cl**ass: kept"},
+	{"split-glued-return", "q\rcl**ass: kept"},
+	{"split-glued-zero-width-code", "up\u200birrev`ersible later"},
+	{"split-glued-one-way-code", "up*one-`way later"},
+	{"split-glued-one-way-bold", "up~one**-way later"},
 }
 
 var riskControls = []riskCase{
