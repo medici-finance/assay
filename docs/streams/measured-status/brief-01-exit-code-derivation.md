@@ -253,5 +253,40 @@ The defect #4170 recorded (row 4 exiting 141 under `bash -o pipefail -c`) is gon
 
 **VERIFY: PASS** — 5/5 rows pass on merged main 612750a12406 under the re-baselined Verify table (statusgen verifyrun witness); the code meets the contract; #4170's check-definition defect is resolved by #5183.
 
+### Re-verification — VERIFY: PASS (5/5, container-netns admission bracket) — 2026-12-03
+
+Fresh non-implementer re-verification on merged main 3cc6967ba3daa2abefce10f94aa99440555a42cb. The work was delivered by 26bf76fc31618e542867b7c9758de74285899d46 (#1726), whose parent b326e9202ed8f8c57eb1adcd629f80d6a4850ad0 is the brief's pre-delivery base; the Verify table is the one re-baselined by 9cf86c5ed73ac594942d193853285540f249e4fb (#5183). Gate: model; all four risk answers are no. `deskdispatch --check-verifier` admitted this run before any row. All five rows ran in one closed admission bracket (statusgen v1.0.97): `--open-bracket` on the host (darwin/arm64) with a fresh module cache and a roster copy, then `verifyrun --sandbox=container-netns --rows 1,2,3,4,5` in the pinned verify-runner image (native arm64, `--network none`, read-only root and home mount, GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly), then `--close-bracket` on the host. `--bracket-digest` reports verdict=match. The witness below is the closed witness file, byte for byte.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go vet ./internal/deskkit/ && go test ./internal/deskkit/ -list "^TestExitCodeTableMatchesDerivation$" -count=1 \| grep -c "^TestExitCodeTableMatchesDerivation$"` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run "^TestExitCodeTableMatchesDerivation$" -count=1 -v 2>&1 \| grep -c -- "^--- PASS: TestExitCodeTableMatchesDerivation "` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && grep -q "Derivation:" internal/deskkit/exitcodes.go` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && grep -c -E -e "[\|']TestExitCodeTableMatchesDerivation[\|']" -e "new.*ExitRateLimited = 5" internal/deskkit/mutations.json` | pass exit=0 sandbox=container-netns | sha256:53c234e5e847 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && d=$(mktemp -d) && sed "s/ExitRateLimited = 4/ExitRateLimited = 5/" internal/deskkit/exitcodes.go > $d/exitcodes.go && printf '{"Replace":{"%s":"%s"}}' "$PWD/internal/deskkit/exitcodes.go" "$d/exitcodes.go" > $d/overlay.json && out=$(go test ./internal/deskkit/ -overlay $d/overlay.json -run "^TestExitCodeTableMatchesDerivation$" -count=1 -v 2>&1); rm -rf $d; printf '%s\n' "$out" \| grep -c -- "^--- FAIL: TestExitCodeTableMatchesDerivation "` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:314960a6e7c2a78f836a91bef9fe64ffef16b80593a3d12c0962af06b19a812c
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8237 run=2a2d8b31373226d9fd25a3ae1235bcbbdaa23ff617127d0617c4ab43778a24d7 source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/measured-status/brief-01-exit-code-derivation.md model=claude-opus-5-5 tier=any
+Admission-Bracket: run=2a2d8b31373226d9fd25a3ae1235bcbbdaa23ff617127d0617c4ab43778a24d7 source=3cc6967ba3daa2abefce10f94aa99440555a42cb tree=sha256:314960a6e7c2a78f836a91bef9fe64ffef16b80593a3d12c0962af06b19a812c witness=sha256:e71923983f68dceac6944b1d7d9bce763dc3cd754d70b3cb71cf077bc706f8ce opened=2026-12-03T09:06:30Z closed=2026-12-03T09:07:54Z before=receipt after=check-verifier
+
+Output digests: rows 1, 2 and 5 printed `1` (sha256:4355a46b19d3 is the digest of "1" plus newline), row 4 printed `2` (sha256:53c234e5e847), and row 3 printed nothing (sha256:e3b0c44298fc, the empty digest). Each matches its Expect cell: the named test is listed once and go vet exits 0; the test ran and printed its own top-level PASS line; the Derivation block is present; the mutations spec carries both the widened `-run` allow-list and the new mutant; and with ExitRateLimited moved to 5 in a temporary overlay the pinning test prints its own top-level FAIL line. The Runner cell's "reads could-not-check" note is the tool's own and does not bear on any row's result.
+
+Risk-bearing values. Risk metadata is present and all four answers are no, including irreversible: no. Enumerated over the delivering diff (exitcodes.go, exitcodes_test.go and mutations.json under tools/desk/internal/deskkit) and the re-baseline diff (Verify table only), re-located at 3cc6967ba3da:
+- ExitOK = 0 @ tools/desk/internal/deskkit/exitcodes.go:41
+- ExitDisabled = 3 @ tools/desk/internal/deskkit/exitcodes.go:44
+- ExitRateLimited = 4 @ tools/desk/internal/deskkit/exitcodes.go:48
+- ExitRefused = 5 @ tools/desk/internal/deskkit/exitcodes.go:51
+- ExitUnverifiable = 6 @ tools/desk/internal/deskkit/exitcodes.go:55
+- the test's want literals 0/3/4/5/6 @ tools/desk/internal/deskkit/exitcodes_test.go:90-94, the shell-reserved literals 1 and 2 @ exitcodes_test.go:105, and the contiguous range 3..6 @ exitcodes_test.go:132 (these mirror the table)
+- the mutant's replacement literal ExitRateLimited = 5 @ tools/desk/internal/deskkit/mutations.json:657, and the same literal in Verify row 5's sed overlay (test data only)
+
+Since the 2026-11-10 run, exitcodes.go gained one unexported DeskError field (lockContended) below the const block, and mutations.json gained unrelated entries that moved the mutant from line 531 to 657. No constant value or const-block line moved. Each value is a reversible caller contract, fixed by an edit and a release; a wrong value costs a caller branching on the wrong integer, a cost that grows with every script that hard-codes the integers. The four refusal codes rank first and ExitOK ranks last.
+
+RISK-VALUE: DERIVED — ExitDisabled = 3 @ tools/desk/internal/deskkit/exitcodes.go:44 — the lowest status that collides with no status the shell itself reports: 0 is success, 1 is the general-error status most utilities use, 2 is the status the bash manual documents for a builtin's incorrect usage, and POSIX XCU 2.8.2 reserves 126, 127 and above 128. A tool's first own code is therefore 3.
+RISK-VALUE: DERIVED — ExitRateLimited = 4, ExitRefused = 5, ExitUnverifiable = 6 @ tools/desk/internal/deskkit/exitcodes.go:48, :51, :55 — one code per caller-distinguishable class (stop / wait and retry the same call / fix the input and re-run / fail closed), assigned contiguously in handling order from 3, all below the 126 floor. Splitting ExitRefused per reason would add no branch a caller could take differently, because every compiled-in refusal gets the same action. Rows 2 and 5 witness the pin at this source: the test passes on the table and fails when ExitRateLimited is moved onto its neighbour's code.
+
+**VERIFY: PASS** — 5/5 rows pass on merged main 3cc6967ba3da in one closed container-netns admission bracket (bracket-digest verdict=match); the code meets the contract.
+
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table.
