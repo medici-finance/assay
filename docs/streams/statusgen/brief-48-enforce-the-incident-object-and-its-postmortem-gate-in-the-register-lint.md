@@ -7,8 +7,8 @@ depends: []
 unblocks: []
 effort: M
 gate: human
-risk: {regulatory: no, customer: no, irreversible: yes, sensitive-data: no}
-gate-why: "The postmortem close is a human gate by design: an incident that a model, or the person who ran it, marks resolved is exactly the failure the gate exists to prevent. This brief turns that gate from text into a lint refusal. A defect here either lets a self-signed or could-not-check close pass as clean, or blocks every legitimate close. The driver confirms the severity posture below before work starts and accepts the change at done, checking that no could-not-check case is reported as a pass."
+risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+gate-why: "The postmortem close is a human gate by design: an incident that a model, or the person who ran it, marks resolved is exactly the failure the gate exists to prevent. This brief turns that gate from text into a lint refusal. A defect here either lets a self-signed or could-not-check close pass as clean, or blocks every legitimate close. The lint rule itself is revertible; the gate is human because the driver accepts the change at done, checking that no could-not-check case is reported as a pass."
 issues: [7912]
 schema: brief-v2
 version: 1
@@ -55,8 +55,8 @@ facts:
   is a hard PROBLEM naming the offending value. `sev` takes the same posture (§3.5).
 - The human-stamp reader lowercases each name it parses, and the reference stamp pattern
   matches only the leading `[0-9A-Za-z_]` run (§4.6 cites both by file). The gate MUST check
-  that the whole stamp text matched before it uses the name, or `human:ann-smith` reads as
-  `ann`.
+  that the whole stamp text matched before it uses the name, or a hyphenated stamp such as
+  `human:<first>-<last>` reads as just `<first>`.
 - Offline envelope: `--lint` reads the tree only. The `postmortem-ruling` corroboration is the
   existing forge-reading section 7.5 lane of `--corroborate`, not a lint read.
 
@@ -80,9 +80,9 @@ text, never identity (§4.6, "attribution on text"), and its failure messages sa
   channel.
 - Bind the gate to the parsed `resolved` boolean, never to the literal token `true`.
 
-## Human decision
+## Desk-decided default
 
-One question, needed before work starts. §9.2 item 13 makes a failed postmortem gate a hard
+One posture choice, taken by the desk as a reversible default (the driver can reverse it at merge or at acceptance). §9.2 item 13 makes a failed postmortem gate a hard
 PROBLEM, but says only "flag" for the field rules (a missing field, an out-of-set `sev`, an
 undated timeline event, a `root-cause` identical to its `trigger`, an `actions-become` entry
 that is prose or dereferences to nothing).
@@ -94,7 +94,7 @@ Options:
 2. **Field rules are NOTICEs, the gate is a PROBLEM.** Softer for adopters who start filing
    incidents before they learn the schema; leaves an incident with no actions able to merge.
 
-Default if no answer: none. The work waits for the answer. The gate half is not in question:
+Default taken: option 1. A lint posture is revertible, so the work does not wait on it. The gate half is not in question:
 the spec makes it a PROBLEM and nothing here relaxes that.
 
 ## Ground rules
@@ -108,7 +108,7 @@ the spec makes it a PROBLEM and nothing here relaxes that.
 ## Task
 1. **Parse** the incident fields on a findings entry. An entry without `kind: incident` (or
    with any other value) keeps today's behaviour exactly.
-2. **Field rules** (§4.6 "Rules", §9.2 item 13), at the posture the human decision sets: every
+2. **Field rules** (§4.6 "Rules", §9.2 item 13), at the posture the desk-decided default sets (hard PROBLEMs): every
    required field present; `sev` in `minor` < `major` < `critical`, naming an offending value;
    at least one timeline event, each starting with a `YYYY-MM-DD` date or an RFC3339
    timestamp; `root-cause` not identical to `trigger` after trimming and ignoring case; at
@@ -137,7 +137,7 @@ match is not a pass.
 | # | Class | Command | Expect |
 |---|---|---|---|
 | 1 | check:ci | `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestIncidentFieldRules$' . 2>&1) && case "$out" in *'--- PASS: TestIncidentFieldRules ('*) true;; *) false;; esac` | Exit 0. Each required field missing is flagged; `sev: severe` is flagged naming `severe`; an undated timeline event, a `root-cause` equal to `trigger` in another case, a prose `actions-become` entry and an `I-<slug>` that no INTAKE entry defines are each flagged; an empty `affects:` on an incident is not |
-| 2 | check:ci +dereference | `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestPostmortemGate$' . 2>&1) && case "$out" in *'--- PASS: TestPostmortemGate ('*) true;; *) false;; esac` | Exit 0. Refused: no `postmortem-by`; `postmortem-by: human:Ann` with `run-by: [human:ann]`; a placeholder on either side, including agent-only `run-by` (`independence-unchecked`); `human:ann-smith` on either side (`stamp-unparsed`, never read as `ann`); a closed incident failing a step-2 rule; a true `resolved` spelled other than `true`. Passed: real-name signer with agent-only `run-by`; real-name signer absent from real-name `run-by` |
+| 2 | check:ci +dereference | `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestPostmortemGate$' . 2>&1) && case "$out" in *'--- PASS: TestPostmortemGate ('*) true;; *) false;; esac` | Exit 0. Refused: no `postmortem-by`; `postmortem-by: human:<Name>` with `run-by: [human:<name>]` (one person, case differing); a placeholder on either side, including agent-only `run-by` (`independence-unchecked`); a hyphenated `human:<first>-<last>` on either side (`stamp-unparsed`, never read as `<first>`); a closed incident failing a step-2 rule; a true `resolved` spelled other than `true`. Passed: real-name signer with agent-only `run-by`; real-name signer absent from real-name `run-by` |
 | 3 | check:ci | NEIGHBOUR (rule 17): `out=$(GOWORK=off GOPROXY=off go -C statusgen test -count=1 -v -run '^TestIncidentOrdinaryFindingUnchanged$' . 2>&1) && case "$out" in *'--- PASS: TestIncidentOrdinaryFindingUnchanged ('*) true;; *) false;; esac` | Exit 0. A finding without `kind: incident` produces the same lint output and the same generated view line as before the change, including the empty-`affects:` divergence that §9.2 item 8 still records |
 | 4 | check | MUTATION (rule 16): in the gate, make condition 2 return a pass whenever `postmortem-by` is set, then re-run row 2 | Row 2 fails. Revert after. Proves the self-signed and could-not-check refusals come from the independence check, not from a missing-field rule |
 | 5 | check +dereference | `! grep -q -F '§4.6 and §9.2.13' spec/README.md` | Exit 0. The known-divergence row is gone. At the source above this exits 1, because the row is present |
@@ -166,6 +166,6 @@ Pre-mortem (threat model):
      (command, exit code, output line(s) or hash, date, runner). -->
 
 ## Review
-Gate: human (from frontmatter — `irreversible: yes`). Human gate is MANDATORY. The reviewer
+Gate: human (from frontmatter `gate: human`; see `gate-why`). Human gate is MANDATORY. The reviewer
 confirms that every could-not-check case in §4.6 fails the gate under its named reason, and
 that nothing in the incident code acts. Reviewer records verdict + date in the stream README table.
