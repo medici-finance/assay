@@ -1,40 +1,31 @@
 ---
 id: DR-crossrepo-transition
 date: "2026-12-02"
-title: "Admit an approved acceptance transition for a cross-repository (version 2) brief on the host lane and in the container-netns bracket: every transition coordinate names the tracking repository, the receipt binds both commits and the brief digest, and the approval repository is binding.Repo (desktools-v2/83, option 1); proposed, not yet ratified"
+title: "Admit an approved acceptance transition for a cross-repository (version 2) brief on the host lane and in the container-netns bracket: every transition coordinate names the tracking repository, the receipt binds both commits and the brief digest, and the approval repository is binding.Repo (desktools-v2/83, option 1)"
 consequence: major
-decided-by: "human:<name>"
+decided-by: "human:ian"
+ruling: "https://github.com/medici-finance/assay/issues/6701#issuecomment-7389218702"
 alternatives:
   - "Option 2 on #6701: admit version 2 transitions on the host lane only and keep the version 2 bracket refused. Not chosen by the ruling on #6701. It is smaller, but a host without `unshare --net` keeps every check:ci row of such a brief could-not-run, which is the case the issue exists to close."
   - "Option 3 on #6701: no mechanism change; reshape or split each affected brief so that its amended rows sit in a same-repository brief. Not chosen by the ruling on #6701. Every such reshape is itself a reviewed Verify-table change, and the next cross-repository brief with an approved transition reopens the gap."
   - "Within option 1, resolve the transition coordinates in the deliverable repository. Not chosen. The protected Verify table, its history and its Evidence live in the tracking repository; the deliverable home holds none of them, so a coordinate resolved there would authenticate a table the approval never named."
   - "Within option 1, read the approval from whichever repository the tracking checkout's `origin` names, as the same-repository path does today. Not chosen. The planner would then trust a value it never compares with the binding: an `origin` changed after the binding was made, for example to a fork or mirror carrying the same history and brief path, would supply an approval the attested tracking repository never recorded. The chosen design reads the approval from `binding.Repo` and refuses when the origin differs from it. That comparison detects an origin that drifted after the binding was made. It does not by itself decide which repository may be `binding.Repo`, because the binding producer takes `binding.Repo` from the same checkout's origin; the threat-model delta names the checks that do."
 accepted:
-  - "Proposed, not ruled. Every coordinate a transition record carries (`delivery`, `base` and `original` on the `Verification-Table:` line; `amendment`, and `predecessor` on a chained link) names a commit of the tracking repository, `binding.Repo`, and resolves only in the tracking checkout. No coordinate names a commit of the deliverable repository."
-  - "Proposed, not ruled. The approval repository is `binding.Repo`. The tracking checkout's github.com `origin` must name that repository (owner/name, case-insensitive) or the run refuses before any forge read. The approval payload's `repo=` must equal it and its `brief=` must be the tracking brief's path. Every Evidence-Repair approval is read from the same repository under the same rule."
-  - "Proposed, not ruled. The receipt's `acceptance` member keeps the deliverable `source` it binds today and gains two fields for a version 2 receipt: the tracking commit and the brief digest. Each must equal the version 2 binding's `tracking-source` and `BriefSHA256`. A version 1 member stays byte-identical to today's."
-  - "Proposed, not ruled. Accepted residual: the planning-time origin comparison detects only an origin changed after the binding was made, because the version 2 binding producer takes `binding.Repo` from the same tracking checkout's fetch origin. A fork or mirror is kept out of `binding.Repo` only by that producer's own checks (a repository in the configured set with an explicitly configured visibility, distinct from the deliverable repository). A fork or mirror that is itself an explicitly configured repository would be accepted as the approval repository."
-  - "Proposed, not ruled. Accepted residual: the design does not relate the tracking `delivery` coordinate to any particular deliverable commit. An approved transition is credited for rows run against whatever deliverable `Source` the version 2 binding pairs with `TrackingSource`; no cross-repository ancestry check ties the delivery commit to the deliverable code."
+  - "Every coordinate a transition record carries (`delivery`, `base` and `original` on the `Verification-Table:` line; `amendment`, and `predecessor` on a chained link) names a commit of the tracking repository, `binding.Repo`, and resolves only in the tracking checkout. No coordinate names a commit of the deliverable repository."
+  - "The approval repository is `binding.Repo`. The tracking checkout's github.com `origin` must name that repository (owner/name, case-insensitive) or the run refuses before any forge read. The approval payload's `repo=` must equal it and its `brief=` must be the tracking brief's path. Every Evidence-Repair approval is read from the same repository under the same rule."
+  - "The receipt's `acceptance` member keeps the deliverable `source` it binds today and gains two fields for a version 2 receipt: the tracking commit and the brief digest. Each must equal the version 2 binding's `tracking-source` and `BriefSHA256`. A version 1 member stays byte-identical to today's."
+  - "Accepted residual: the planning-time origin comparison detects only an origin changed after the binding was made, because the version 2 binding producer takes `binding.Repo` from the same tracking checkout's fetch origin. A fork or mirror is kept out of `binding.Repo` only by that producer's own checks (a repository in the configured set with an explicitly configured visibility, distinct from the deliverable repository). A fork or mirror that is itself an explicitly configured repository would be accepted as the approval repository."
+  - "Accepted residual: the design does not relate the tracking `delivery` coordinate to any particular deliverable commit. An approved transition is credited for rows run against whatever deliverable `Source` the version 2 binding pairs with `TrackingSource`; no cross-repository ancestry check ties the delivery commit to the deliverable code."
   - "Unchanged: rows run only in the admitted deliverable home; the container reads no Git history and no forge and still refuses `--acceptance-forge`; approval reads happen on the dispatch host at open and again at close; `--in-container` and `--check` with `--acceptance-record` keep today's refusal; desktools-v2/71's credit rule and every existing admission refusal (`crossRepoBindingProblem`, `sandboxRefusal`, the loopback precheck, the CI-lane refusal, `RunWorld.Recheck`) stay as they are."
   - "Implementation is desktools-v2/83 (#6697). This record changes no code, no rule text and no skill text."
 ---
 
-**Status:** draft
-
-**Approval state: proposed, unratified. This is not yet an approved design record.**
-It was drafted by a worker under the driver's ruling A on
-[#8070](https://github.com/medici-finance/assay/issues/8070#issuecomment-7352906266), which asks for
-the record and the brief's `design:` edit in one draft pull request and for the driver to ratify
-there before #6697 is built. `decided-by` keeps the public placeholder and the record carries no
-`ruling:` link yet. Under the [register README](README.md), `statusgen --corroborate` reports a
-record in this state as `placeholder-unratified`, and desktools-v2/83 Verify row 10 exits 1 until
-the ruling exists.
-
-Ratification, as the brief's "Design approval required" section states it: an unedited comment
-from the driver's own account on a decision issue that carries the brief's decision-gate marker
-(#6701 does), naming both `DR-crossrepo-transition` and `desktools-v2/83` and stating the
-coordinate rule below. The record's `ruling:` key then links that comment. An agent, a desk or an
-App identity cannot supply it.
+**Ratified.** The driver [ratified this design on 2026-12-03](https://github.com/medici-finance/assay/issues/6701#issuecomment-7389218702)
+on the decision issue for desktools-v2/83, accepting both stated residuals. It was drafted by a
+worker under the driver's ruling A on
+[#8070](https://github.com/medici-finance/assay/issues/8070#issuecomment-7352906266). The ruling
+supplies the design-approval authority; it is not the `gate: human` acceptance of
+desktools-v2/83 at done.
 
 ## Context
 
@@ -66,7 +57,7 @@ tracking checkout, and nothing in this statusgen path compares its origin with `
 ruling fixes the direction. It left this record to state which repository each coordinate names,
 what the receipt binds, and where the approval is read.
 
-## Decision (proposed)
+## Decision
 
 ### 1. Which repository each coordinate names
 
