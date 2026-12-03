@@ -1255,6 +1255,71 @@ Attempts: one, credited (`--credit` on the landed bracket above: credit=credited
 
 **VERIFY: BLOCKED** — 13 of 15 rows meet their Expect. Row 12 exits 1 in packages outside this brief's files (#7192, #4329). Row 14 prints 1 on #4823 and #4599. Row 7's fail-first was refused before any row (#7007, #4689). No failure was observed in this brief's deliverable: cmd/clusterguard is ok in rows 2 to 10 and S1, and row 15's mutation harness exits 0. Status stays implemented.
 
+### Non-implementer verifier run — 2026-12-03 (UTC) claude-opus-5-5 verifier at 5da9177fd7dc (BLOCKED — 13 of 15 rows meet their Expect; row 12 exits 1, row 14 cannot decide its Expect from the witness, and row 7's fail-first has no admissible base)
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/clusterguard/... -count=1` | pass exit=0 sandbox=container-netns | sha256:1be1dbe82235 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/clusterguard/ -run '^TestRefusesWithoutOptIn$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:e204cdc5c867 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./cmd/clusterguard/ -run '^TestRefusesScriptWrappedCall$' -count=1` | pass exit=0 sandbox=container-netns | sha256:ad28722e3118 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./cmd/clusterguard/ -run '^TestPassesThroughWithOptIn$' -count=1 && go test ./cmd/clusterguard/ -run '^TestPassThroughSkipsTheShimDirectory$' -count=1` | pass exit=0 sandbox=container-netns | sha256:ad5de087b315 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/clusterguard/ -run '^TestSymlinkNameDispatch$' -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:bcd227c56de0 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/clusterguard/ -run '^TestVerbClassification$' -count=1 && go test ./cmd/clusterguard/ -run '^TestReadOnlyTierRefusesMutatingVerbs$' -count=1 && go test ./cmd/clusterguard/ -run '^TestUnlistedFlagNotReadOnly$' -count=1 && go test ./cmd/clusterguard/ -run '^TestROTierUnlistedFlagRefuses$' -count=1` | pass exit=0 sandbox=container-netns | sha256:2b0d8cdd9ae3 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/clusterguard/ -run '^TestUnrecognisedOptInValueRefuses$' -count=1 && go test ./cmd/clusterguard/ -run '^TestNoRealBinaryIsUnverifiable$' -count=1 && go test ./cmd/clusterguard/ -run '^TestUnknownInvocationNameIsUnverifiable$' -count=1` | pass exit=0 sandbox=container-netns | sha256:53f6b308e4d5 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./cmd/clusterguard/ -run '^TestStopFlagRefusesEvenWithOptIn$' -count=1` | pass exit=0 sandbox=container-netns | sha256:fcd95ba52962 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/clusterguard/ -run '^TestAbsolutePathInvocationBypassesTheShim$' -count=1 && go test ./cmd/clusterguard/ -run '^TestLogRecordsBothVerdicts$' -count=1 && go test ./cmd/clusterguard/ -run '^TestLogRedactsCredentialArguments$' -count=1` | pass exit=0 sandbox=container-netns | sha256:c9b79e17d460 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && d=$(mktemp -d) && go build -o "$d/clusterguard" ./cmd/clusterguard && "$d/clusterguard" > "$d/usage.out" 2>&1; rc=$?; grep -q 'ASSAY_ALLOW_CLUSTER' "$d/usage.out"; g1=$?; grep -q 'talosctl' "$d/usage.out"; g2=$?; [ "$rc" -eq 0 ] && [ "$g1" -eq 0 ] && [ "$g2" -eq 0 ]` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test ./... -count=1` | fail exit=1 sandbox=container-netns | sha256:a5a447b64542 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 13 | `gofmt -l tools/desk/cmd/clusterguard > /tmp/cg-fmt.out; test ! -s /tmp/cg-fmt.out` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd statusgen && go run . --root .. --lint; echo $?` | pass exit=0 sandbox=container-netns | sha256:7098660d9041 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 15 | `cd tools/desk && go run ./cmd/muhar -spec cmd/clusterguard/mutations.json` | pass exit=0 sandbox=container-netns | sha256:eb22748bb193 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:4ce25f32dc83f1be22d3fbfdd42246d83e4d10cb29afb61dc0d90b9617f63b77
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8136 run=99e6e7b1088aa41c03d3e5f9d5331d9717a30a3514e5d825ceeef5eb43d42903 source=5da9177fd7dca25b034c1eaf95839a68a5650830 brief=docs/streams/desk-tools/brief-07-clusterguard-exec-shim.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=99e6e7b1088aa41c03d3e5f9d5331d9717a30a3514e5d825ceeef5eb43d42903 source=5da9177fd7dca25b034c1eaf95839a68a5650830 tree=sha256:4ce25f32dc83f1be22d3fbfdd42246d83e4d10cb29afb61dc0d90b9617f63b77 witness=sha256:4d3c5d81d63f8f16f6f7ba7f56ebc936aa01dd48ce14de07a9dda8e53d769138 opened=2026-12-03T02:02:00Z closed=2026-12-03T02:28:43Z before=receipt after=check-verifier
+
+Execution witness: all fifteen rows ran in one closed container-netns admission bracket, in the release-pinned verify-runner image for v1.0.97 (the image.lock reference), run by digest on linux/arm64, with no network, a read-only root, all capabilities dropped, the module cache the bracket provisioned and the roster copy mounted read-only. The home was mounted read-only with its git directory read-only. Only tools/desk/cmd/clusterguard was overlaid with a writable copy, so row 15's harness can mutate and restore shim.go; `diff -r` against the source and per-file sha256 both showed the copy byte-identical before and after the run. The container ran from 02:02:54Z to 02:28:24Z with `--timeout 30m`, and `git status --porcelain` in the home was empty after the bracket closed. The bracket digest verdict is match.
+
+Declared inputs since the previous run's source 44a02f3dc7ab, for this brief's `files:` entries only:
+
+- tools/desk/cmd/clusterguard/ is unchanged; its directory digest is b382a490ba85 at both commits.
+- tools/desk/internal/deskkit/rosterconfig.go gained 19 lines (premerge repository settings, #7623). EnvAllowCluster is still at line 291.
+- tools/desk/internal/forgeban/allowlist.go gained 6 lines for a muhar entry. The clusterguard entry at line 307 is unchanged.
+- tools/desk/README.md and docs/adopting-assay.md changed, and no added or removed line in either names clusterguard, ASSAY_ALLOW_CLUSTER, kubectl, talosctl, k9s or the shim.
+
+Fail-first. Row 7 is the risk-bearing row. No fail-first was attempted in this run. Its pre-change base is still inadmissible on #4689, because the brief and its implementation arrived together in ad726983f. The library read path still refuses the declared verifier Git environment's GIT_CONFIG_COUNT=0 (#7007, open).
+
+Row 12. Inside the bracket, `cd tools/desk && go test ./... -count=1` exited 1. The witness records the exit code and an output hash, so it does not name which packages failed. S1 below shows which packages failed when the same command was re-run outside the bracket.
+
+Row 14. The witness records pass exit=0 because the command ends in `; echo $?`, so the exit code belongs to echo. The value it printed is recorded only as an output hash, so the witness cannot decide the Expect, which is the printed value 0 (medici-finance/assay#7745; #1906). S2 printed 1, so row 14 does not meet its Expect. None of the PROBLEMs names desk-tools/07.
+
+| # | Supplemental observation (no acceptance credit) | Result | Date | Runner |
+|---|---|---|---|---|
+| S1 | Row 12's command re-run after the bracket closed (02:28:56Z to 02:47:04Z), in the same image, network off, home read-only | exit 1. 123 ok packages, including cmd/clusterguard and internal/forgeban. Red: internal/forgeservice/auth (TestMutationsShowNestedOutput: the image's Python 3.11.2 rejects tarfile.extractall with filter=, #7756); cmd/deskdispatch (TestResumeOffersStaleHolder, #8096, and a 10-minute test timeout in TestPacketBuildFailureNeverFailsTheDispatch); cmd/deskfile and cmd/desktoken (10-minute test timeouts in TestHelpWritesNoAuditRow and TestTierTwoHelpNoRow, where the stacks show each help path's usage write blocked on an in-process capture pipe for 9 minutes); cmd/deskinbox (TestParityWalk and TestShowScreenOracle among others); cmd/deskperf (TestV4ReadReportFlow); cmd/deskpreflight (TestRealFixtures); cmd/desksourceguard (TestDefaultPlatform). None is in this brief's files | 2026-12-03 | claude-opus-5-5 verifier (assay-verifier-app[bot]) |
+| S2 | Row 14's command on the darwin/arm64 host in the home at the source, with the configured roster (02:29:02Z to 02:32:30Z) | printed 1. LINT: FAIL 5 problem(s), each "protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required": agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65 and forge-neutral/54 | 2026-12-03 | claude-opus-5-5 verifier (assay-verifier-app[bot]) |
+
+Rows not meeting their Expect, and what clears each:
+
+- Row 12 clears on a witness with exit 0. S1's red set is tracked on #7192. Its open issues are #7756 (forgeservice/auth; this run's recorded blocker), #8096 (its fix #8108 merged after this source) and #6547. The capture-pipe timeouts in deskfile and desktoken have no open issue yet. None of it is in this brief's files.
+- Row 14 clears when the row can decide its Expect (medici-finance/assay#7745) and `statusgen --lint` prints 0 at the source (#4823, #4599).
+- Row 7's fail-first clears when #4689 and #7007 both clear.
+
+Risk-bearing value. The enumeration and ranking are unchanged from 2026-11-19. Every literal was re-read at 5da9177fd7dc and sits at the same line.
+
+- RISK-VALUE: DERIVED — flagRestrictedVerbs @ tools/desk/cmd/clusterguard/shim.go:71, enforced by unlistedArg @ shim.go:240 and unlistedIn @ shim.go:256, checked @ shim.go:291. Every argument outside the listed flags is refused, and row 15's spec turns a weakened version red.
+- RISK-VALUE: DERIVED — bareOnlyVerbs = talosctl services @ tools/desk/cmd/clusterguard/shim.go:60, checked @ shim.go:288. The allowlist vouches only for the bare form.
+- RISK-VALUE: DERIVED — verbScan{unlisted: a} @ tools/desk/cmd/clusterguard/shim.go:201. An unknown arity costs a false refusal, never a wider allow.
+- RISK-VALUE: DERIVED — parseTier @ tools/desk/cmd/clusterguard/shim.go:150; off-allowlist, invalid and default all ExitRefused @ shim.go:330, 368 and 376. Empty is tierNone, and "readonly" cannot widen to mutate.
+- RISK-VALUE: DERIVED — "k9s": {} @ tools/desk/cmd/clusterguard/shim.go:51, an empty allowlist as specified.
+- RISK-VALUE: DERIVED — EnvAllowCluster = "ASSAY_ALLOW_CLUSTER" @ tools/desk/internal/deskkit/rosterconfig.go:291; ExitOK=0, ExitDisabled=3, ExitRefused=5, ExitUnverifiable=6 @ tools/desk/internal/deskkit/exitcodes.go:41-55.
+- RISK-VALUE: NAMED, NOT DERIVED — the remaining readOnlyVerbs entries @ tools/desk/cmd/clusterguard/shim.go:43-52, because no live CLIs are available offline.
+
+Attempts: one, uncredited (credit-unchecked; the credit check needs the landed witness). Attempt 1 ran all 15 rows from 2026-12-03T02:02:54Z to 2026-12-03T02:28:24Z, inside the bracket opened 02:02:00Z and closed 02:28:43Z. The supplemental rows ran after the bracket closed and earn no credit.
+
+**VERIFY: BLOCKED** — 13 of 15 rows meet their Expect. Row 12 exits 1, and S1 found failures only in packages outside this brief's files (#7192, #7756). Row 14 cannot decide its Expect from the witness (medici-finance/assay#7745), and S2 printed 1 (#4823, #4599). Row 7's fail-first has no admissible base (#4689, #7007). No failure was observed in this brief's deliverable: cmd/clusterguard is ok in rows 2 to 10 and in S1, and row 15's mutation harness exits 0. Status stays implemented.
+
 ## Review
 
 Gate: model (all four risk answers no). The reviewer records verdict + date in the stream README
