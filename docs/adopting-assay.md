@@ -256,6 +256,11 @@ finished `assay:install` run hands you a checklist rather than the impression th
 5. **Branch protection (recommended-but-optional) + board-writer bypass.** If you enable protection
    on `main`, add the board-writer App to the protect-`main` ruleset bypass **and** — separately —
    to any required-check ruleset (e.g. a leak-sweep); bypassing one ruleset does not bypass another.
+   Within one ruleset the bypass is **ruleset-wide**: GitHub lets a bypass actor skip every rule
+   in that ruleset, so the App also bypasses any required status check that ruleset carries (a
+   leak-sweep included). Its pushes to `main` are not gated by that check. Record that as an
+   accepted exposure, and keep it bounded: grant the App `contents: write` only, and use it only
+   for the generated board push.
    Then **confirm the ruleset actually lists the App** — a workflow can pass YAML review yet be
    rejected at runtime by a ruleset that never got the bypass (§3 `add-statusgen-ci`). (GitLab:
    the protected branch's push-access list naming the board-writer service account, which
