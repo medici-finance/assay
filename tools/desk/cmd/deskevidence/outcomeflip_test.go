@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -20,6 +22,8 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 	}{
 		{name: "record and row in one write"},
 		{name: "dry run", dryRun: true},
+		{name: "mixed conditional write"},
+		{name: "mixed missing host binding", refusal: "latest PASS must name exactly the admitted"},
 		{name: "wrong observation", refusal: "candidate outcome record source_sha"},
 		{name: "different attestation", refusal: "latest PASS must name exactly the admitted"},
 		{name: "newer blocked record", refusal: "candidate outcome record is not the latest"},
@@ -33,7 +37,12 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 					t.Setenv(key, value)
 				}
 			}
-			root, source, head, files := landedFixture(t, false)
+			mixed := strings.HasPrefix(tc.name, "mixed ")
+			var extra []string
+			if mixed {
+				extra = []string{"| 2 | `echo example` | exit 0 |"}
+			}
+			root, source, head, files := landedFixtureRow(t, false, "true", func(string) string { return "pass exit=0" }, extra...)
 			const brief = "docs/streams/vf/brief-01-check.md"
 			const readme = "docs/streams/vf/README.md"
 			receipt := deskkit.VerifierReceipt{
@@ -54,7 +63,11 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 			if tc.name == "different attestation" {
 				binding = strings.Replace(binding, "#41", "#42", 1)
 			}
-			files[brief] = strings.Replace(files[brief], "**VERIFY: PASS**", binding+"\n\n**VERIFY: PASS**", 1)
+			if mixed {
+				files[brief] = mixedOutcomeBrief(t, files[brief], receipt, tc.name == "mixed missing host binding")
+			} else {
+				files[brief] = strings.Replace(files[brief], "**VERIFY: PASS**", binding+"\n\n**VERIFY: PASS**", 1)
+			}
 			if tc.name == "different attestation" {
 				// The admitted marker exists in Evidence, outside the selected PASS.
 				files[brief] = strings.Replace(files[brief], "\n\n## Review", "\n\n"+receipt.EvidenceBinding()+"\n\n## Review", 1)
@@ -149,4 +162,35 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 			}
 		})
 	}
+}
+
+// mixedOutcomeBrief adds the closed container block for row 2 to the landed
+// host witness for row 1. Both bind the dispatch receipt checked by the writer.
+func mixedOutcomeBrief(t *testing.T, body string, receipt deskkit.VerifierReceipt, omitHostBinding bool) string {
+	t.Helper()
+	_, evidence, ok := strings.Cut(body, "## Evidence\n")
+	if !ok {
+		t.Fatal("missing fixture Evidence")
+	}
+	original, _, _ := strings.Cut(strings.TrimSpace(evidence), "\n\n**VERIFY: PASS**")
+	host := strings.Replace(original, "|---|---|---|---|---|---|", "|---|---------|--------|--------|------|--------|", 1)
+	header, sepRows, _ := strings.Cut(host, "\n")
+	sep, row, _ := strings.Cut(sepRows, "\n")
+	row = strings.NewReplacer("| 1 | `true` |", "| 2 | `echo example` |", "pass exit=0", "pass exit=0 sandbox=container-netns").Replace(row)
+	tree := "sha256:" + strings.Repeat("d", 64)
+	binding := receipt.EvidenceBinding()
+	span := strings.Join([]string{header, sep, row, "Tree-Digest: " + tree, "Container-Image: sha256:" + strings.Repeat("c", 64), binding}, "\n")
+	// Ask the installed statusgen built by the test for the immutable span's
+	// actual digest. A draft bracket with an empty digest must report mismatch.
+	draft := writeRepoFile(t, "witness.md", span+"\nAdmission-Bracket: witness=none\n")
+	out, err := exec.Command("statusgen", "verifyrun", "--bracket-digest", "--witness", draft).CombinedOutput()
+	digest := regexp.MustCompile(` witness=(sha256:[a-f0-9]{64}) recorded=none verdict=mismatch`).FindSubmatch(out)
+	if err == nil || len(digest) != 2 {
+		t.Fatalf("no digest for the fixture span: %v %s", err, out)
+	}
+	bracket := fmt.Sprintf("Admission-Bracket: run=%s source=%s tree=%s witness=%s opened=2026-09-22T01:00:00Z closed=2026-09-22T01:01:00Z before=receipt after=check-verifier", receipt.Binding.Run, receipt.Binding.Source, tree, digest[1])
+	if !omitHostBinding {
+		host += "\n" + binding
+	}
+	return strings.Replace(body, original+"\n\n**VERIFY: PASS**", host+"\n\n"+span+"\n"+bracket+"\n\n**VERIFY: PASS**", 1)
 }

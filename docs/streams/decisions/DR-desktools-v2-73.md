@@ -1,36 +1,36 @@
 ---
 id: DR-desktools-v2-73
 date: "2026-11-16"
-title: "deskevidence owns the on-behalf-of principal on Runner cells (desktools-v2/73): option 1, the restamp-or-refuse split, is the driver's chosen option; no comment names this record, so it is placeholder-unratified"
+title: "deskevidence owns the on-behalf-of principal on Runner cells (desktools-v2/73): option 1, the restamp-or-refuse split, ratified by a driver comment that names this record"
 consequence: major
 decided-by: "human:<name>"
+ruling: "https://github.com/medici-finance/assay/issues/4070#issuecomment-7324182388"
 alternatives:
   - "Refuse in every mismatch case — stricter, but it forces verifiers back into hand-editing cells (the brief's `## Human decision` and decision issue #4070). The driver's comment on #4070 chose option 1 over it."
 accepted:
-  - "Proposed record of the chosen option. Restamp a non-principal or non-`human:` annotation to the resolved subject; leave a matching one byte-identical; refuse with exit 5, writing nothing, an annotation naming a different recognised human (the driver's comment on #4070; delivered by #4075)."
-  - "Proposed record of the delivered hardening. A landing whose added Evidence a Markdown renderer and the attribution lint would read differently is refused with exit 5, naming the line; a decorative lead before a human runner is refused too and lands with a plain Runner cell (#4102; `docs/on-behalf-of.md`)."
+  - "The chosen option. Restamp a non-principal or non-`human:` annotation to the resolved subject; leave a matching one byte-identical; refuse with exit 5, writing nothing, an annotation naming a different recognised human (the driver's comment on #4070; delivered by #4075)."
+  - "The delivered hardening. A landing whose added Evidence a Markdown renderer and the attribution lint would read differently is refused with exit 5, naming the line; a decorative lead before a human runner is refused too and lands with a plain Runner cell (#4102; `docs/on-behalf-of.md`)."
   - "Independent verification of the brief's Verify table stays a separate act; this record supplies none."
 ---
 
 ## State and provenance
 
-**Approval state: placeholder-unratified. This is not an approved design record.** The driver
-has chosen an option for desktools-v2/73: an unedited comment from the driver's own account on
+**Ratified — 2026-12-01.** An unedited comment from the driver's own account on
+[issue #4070](https://github.com/medici-finance/assay/issues/4070#issuecomment-7324182388),
+posted 2026-12-01, names `DR-desktools-v2-73` as the design record for the ruling on
+`desktools-v2/73`. This record's `ruling:` key cites that comment. The issue carries the
+decision-gate marker for `assay:assay:desktools-v2:73`, and the brief's `design:` key cites this
+record.
+
+The ruling itself is an earlier unedited comment from the driver's own account on
 [issue #4070](https://github.com/medici-finance/assay/issues/4070#issuecomment-6477323944),
-posted 2026-10-28, names `desktools-v2/73` and option 1, the restamp-or-refuse split. That
-comment does not name `DR-desktools-v2-73`, because this record did not exist when it was posted.
-`statusgen --corroborate` requires the comment's own text to name the record, so a local run is
-expected to report this record `placeholder-unratified` until the driver posts a comment naming
-`DR-desktools-v2-73`.
+posted 2026-10-28, which names `desktools-v2/73` and chooses option 1, the restamp-or-refuse
+split. It did not name this record, because the record did not exist yet; the brief's `ruling:`
+key cites that earlier comment.
 
 The `decided-by` stamp above is the public placeholder and names nobody
-(`spec/registers-v1.md` §7.5). This record carries no `ruling:` link; the `ruling:` key is added
-by a later push, only after a DR-naming comment exists.
-
-The brief's `design:` key is deliberately absent. The design-gate lint
-(`spec/lifecycle-v1.md` §4.4) checks only that a cited record exists, never that it is approved,
-so citing this record now would release the hold before the record is ratified. The `design:` key
-is added in the same push that adds this record's `ruling:` link.
+(`spec/registers-v1.md` §7.5); the `ruling:` link carries the corroboration, which the
+`statusgen --corroborate` check resolves on the forge.
 
 **Written after implementation.** desktools-v2/73 was delivered by
 [#4075](https://github.com/medici-finance/assay/pull/4075), merged 2026-10-22, with the residual
@@ -54,7 +54,7 @@ asks, for acceptance at done, for the restamp-or-refuse split:
    roster resolves; refuse (exit 5, nothing written) when it names a different recognised human.
 2. **Refuse in every mismatch case.**
 
-The driver chose option 1 on 2026-10-28. What remains is a comment naming this record.
+The driver chose option 1 on 2026-10-28 and named this record on 2026-12-01.
 
 ## What this record does not decide
 

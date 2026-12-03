@@ -100,6 +100,11 @@ func TestReworkRefusesForeignRun(t *testing.T) {
 		!strings.Contains(again.stderr, "assay.runKey") {
 		t.Fatalf("foreign home: err=%v, want the held-branch refusal naming the run key; %s", again.err, again.stderr)
 	}
+	// The home above is also clean, pushed, unlocked and unclaimed, which earns the offer
+	// (holderhint_test.go). The guidance pinned here is for a home that still holds work.
+	if err := os.WriteFile(filepath.Join(home, "notes.txt"), []byte("unpushed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	later.resume.handoffBrief = true
 	for _, name := range []string{r.plan.wtName, later.wtName} {
 		later.wtName = name
