@@ -193,10 +193,9 @@ they weaken something the code enforces today.
   the variable.
 - For `github`: today's PEM and model checks, unchanged.
 - For `gitlab`: no PEM is required. The preflight requires:
-  - `GITLAB_API_BASE` is set (B8). **Target behaviour, not current:** the base must use the
-    `https` scheme. At the pinned commit the provider checks only that the base is set, so
-    refusing a non-`https` base is a new control (section 7, item 5). Once it exists, the
-    preflight relies on the provider's check rather than re-implementing it;
+  - `GITLAB_API_BASE` is set (B8). **Target:** the base uses the `https` scheme, refused
+    otherwise by the provider before first contact (section 7, item 5). The preflight relies
+    on that provider check rather than re-implementing it;
   - the role's custody passes the provider's own read-only check. The implementation calls
     the shipped `desktoken --no-rotate <role> --forge gitlab` (no network contact, no
     rotation, prints the path only) rather than re-implementing B5 in shell. Its non-zero exit
@@ -297,10 +296,9 @@ The briefs below are written only after the record above is approved. Each cites
 5. **API base scheme.** The credential provider refuses a non-`https` `GITLAB_API_BASE`
    before first contact, the same way B8 refuses an unset one, with a test that such a base
    is refused before any forge contact and a Verify row. If a loopback exception for a local
-   test stub is kept, the brief names it exactly. This is a new control: §5 states the
-   `https` requirement as target behaviour. The same brief also closes a B2/B3 target: the
-   in-container dispatch path's handling of the GitLab credential in a child process's
-   environment is brought to the B3 shape, with a test and a Verify row.
+   test stub is kept, the brief names it exactly. This is a new control (§5 target). The same
+   brief also covers B2/B3 on the in-container dispatch path: a test and a Verify row show
+   that the GitLab credential reaches no child process's environment there (B3 shape).
 6. **Docs.** `docs/docker.md` and `docs/adopting-assay-gitlab.md` describe the container
    and Kubernetes setup. The public site's GitLab page is built from the site's own source
    repository and changes there, not in this repository.
