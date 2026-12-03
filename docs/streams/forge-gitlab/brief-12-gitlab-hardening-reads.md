@@ -979,6 +979,69 @@ Findings. None touches this brief's implementation. Row 1 still cannot go green 
 
 **VERIFY: BLOCKED** — row 4 (live GitLab read-back under a human-provisioned auditor PAT) could not be checked, and its command still needs the medici-finance/assay#1794 re-authoring. In the closed container bracket, rows 2, 3 and 5 pass. Row 1 is red for lane reasons, not for anything in this brief. Row 6 exits 0 with 0 corroborated, 0 disproved and 5 unchecked, so it judged no routing claim. No implementation defect was observed. Blocker: medici-finance/assay#1794.
 
+### Independent run 2026-12-03 (claude-opus-5-5, strong) — container-netns admission bracket plus host row
+
+Separate run under a fresh admission (attestation medici-finance/assay#8222) at merged head 3cc6967ba3da. It credits nothing from the runs above. Row 6 ran on the host because it reads git history. Rows 1, 2, 3 and 5 ran in one closed admission bracket. Row 4 was not selected (reason below).
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 6 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief forge-gitlab/12 --delivery 4ce477d7100bc65a57e7fd1a1510bc2f86d22b76 --base 39a637693e6257df64ba0a126550d1a0ff070458 > "$o" && cat "$o" && grep -Fx -- 'summary: 5 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:d3741aba1189 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8222 run=1d946a24ceaab462b10c47e01cca7376ea6a254e73753d82a02787730de3dc04 source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/forge-gitlab/brief-12-gitlab-hardening-reads.md model=claude-opus-5-5 tier=strong
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./cmd/repohardenguard ./internal/deskkit && go test -count=1 -timeout 5m ./cmd/repohardenguard ./internal/deskkit` | fail exit=1 sandbox=container-netns | sha256:66fc61c08335 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run TestForgeGitlabGolden -v && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -v && go test ./internal/deskkit/ -run TestForgeNoPassthrough -v` | pass exit=0 sandbox=container-netns | sha256:1d3d5aba47f4 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/repohardenguard/ -run TestGitLabNotAvailableNoRequest -v && go test ./cmd/repohardenguard/ -run TestGitLabTierGateCouldNotCheck -v` | pass exit=0 sandbox=container-netns | sha256:79b21f8a0e6a | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `grep -c 'not available — Premium' docs/adopting-assay-gitlab.md` | pass exit=0 sandbox=container-netns | sha256:53c234e5e847 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:a22ac5a6b0218cc48531dc7f87c03a9444d7132bd405e66c5074efde91e08b7e
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8222 run=1d946a24ceaab462b10c47e01cca7376ea6a254e73753d82a02787730de3dc04 source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/forge-gitlab/brief-12-gitlab-hardening-reads.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=1d946a24ceaab462b10c47e01cca7376ea6a254e73753d82a02787730de3dc04 source=3cc6967ba3daa2abefce10f94aa99440555a42cb tree=sha256:a22ac5a6b0218cc48531dc7f87c03a9444d7132bd405e66c5074efde91e08b7e witness=sha256:051a34676e30b7af218c73e4d63a185b4e1a46a6e3f8e4d9c8e68481f897aa3d opened=2026-12-03T08:33:38Z closed=2026-12-03T08:40:47Z before=receipt after=check-verifier
+
+Host and lane. The host is darwin-arm64 with Docker 29.8.2 and statusgen v1.0.97 as installed. Rows 1, 2, 3 and 5 ran in the pinned verify-runner v1.0.97 image, by digest (above) and with no platform flag. It ran natively as linux/arm64 with go1.27.4, git 2.56.1 and jq-1.6. The container had no network and a read-only root. It held no credentials, its HOME and GOCACHE were on a tmpfs, and it ran as the host's non-root uid with no injected git config. GOPROXY was off, the module cache was the digest-pinned copy above, and the run's roster copy was mounted read-only. The home and its git object store were mounted read-only at their own paths. The bracket closed, and the bracket-digest check printed verdict=match. Row 6 ran on the host, in the home, because its delivery and base come from that checkout's history. It printed the expected summary line, 5 corroborated, 0 disproved, 0 unchecked, so the routing claims are now corroborated at the delivery merge.
+
+Superseded bracket, disclosed. The first container bracket of this run used a launcher that ran as uid 0 and injected safe.directory through GIT_CONFIG_COUNT. Its row 1 failed, and a same-settings diagnostic showed two causes. Three deskkit origin-slug tests correctly refused the injected command-priority git config, and the package also ran out of its 5m budget. That bracket's witness is not landed. The bracket above replaced it with the launcher fixed. One launch in between was refused before any row ran, because the witness path still resolved to the earlier output directory.
+
+Row 1 is red here because the row's fixed 5m go test budget does not fit the deskkit package. No test fails. The witness keeps no per-row output, so the cause rests on two diagnostics (S1, S2) under the same settings:
+- S1 ran the exact row command. The repohardenguard package passed. deskkit printed "test timed out after 5m0s" with TestReviewCallerRollback running, and no test reported --- FAIL.
+- S2 ran deskkit alone with a 30m budget. It passed in 299.265s, exit 0, with a host load average near 18.
+- The admitted bracket ran at a load average of 26 to 33.
+
+The package needs about the whole 300s budget even when it passes, so ordinary verifier-host load pushes it over. This is the open budget class in medici-finance/assay#7027, which asks for the row budget to change. Running as a non-root uid also keeps clear of medici-finance/assay#5628. Row 1 has no passing witness in this run. Its GitLab hardening tests are rows 2 and 3, and both pass in the bracket.
+
+Row 4 was not selected. It needs a live GitLab instance and a human-provisioned auditor personal access token, and its command mints that token through desktoken. GITLAB_API_BASE is not set, and the checkout's origin is a GitHub remote. I re-read the three trackers with the verifier token on 2026-12-03, and all three are open. The row's command still needs re-authoring (medici-finance/assay#1794; the re-authoring tracker is medici-finance/assay#1927). The auditor's minimum roles are still stated rather than measured (medici-finance/assay#1946). The row's claim is unproven.
+
+Row 5 counts 2, the two push-rules rows.
+
+Uncovered obligations and supplemental runs (the S rows carry no acceptance credit):
+
+| # | Command | Expected | Observed | Date | Runner |
+|---|---------|----------|----------|------|--------|
+| 4 | `curl -sS -o /dev/null -w '%{http_code}' -H "PRIVATE-TOKEN: $(cat "$(desktoken auditor --forge gitlab --repo "$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+/[^/]+?)(\.git)?$#\1#')")")" "$GITLAB_API_BASE/projects/$(git config --get remote.origin.url \| sed -E 's#.*[:/]([^/]+)/([^/]+?)(\.git)?$#\1%2F\2#')/protected_branches"` | 200 | could-not-run: the bracket's row filter (rows 1, 2, 3, 5) and the host row filter (row 6) excluded it because it needs a live GitLab instance and a human-provisioned auditor PAT minted through desktoken; GITLAB_API_BASE is not set and origin is a GitHub remote. Blocker medici-finance/assay#1794 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (model verifier) (on-behalf-of human:ian) |
+| 1 | `cd tools/desk && go build ./cmd/repohardenguard ./internal/deskkit && go test -count=1 -timeout 5m ./cmd/repohardenguard ./internal/deskkit` | exit 0 | could-not-check in this lane: exit 1 in the bracket; same-settings diagnostics show the deskkit package hitting the fixed 5m budget with no failing test, and passing in 299.265s with a larger budget. Budget class medici-finance/assay#7027 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (model verifier) (on-behalf-of human:ian) |
+| S1 | `cd tools/desk && go build ./cmd/repohardenguard ./internal/deskkit && go test -count=1 -timeout 5m ./cmd/repohardenguard ./internal/deskkit` (diagnostic, outside the bracket, same container settings) | diagnosis | exit 1; repohardenguard ok; deskkit test timed out after 5m0s at TestReviewCallerRollback; no --- FAIL line | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (model verifier) (on-behalf-of human:ian) |
+| S2 | `go test -count=1 -timeout 30m ./internal/deskkit` in tools/desk (diagnostic, outside the bracket, same container settings) | diagnosis | exit 0; ok in 299.265s | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (model verifier) (on-behalf-of human:ian) |
+
+Risk values at this head. They are re-read at 3cc6967ba3da. Since the 2026-11-25 run, the GitLab backend's line numbers have moved:
+- RISK-VALUE: DERIVED — hardeningGitlabObjectPaths = projects/%s, projects/%s/push_rule, projects/%s/approvals @ tools/desk/internal/deskkit/forge_gitlab.go:2742-2746, and hardeningGitlabListPaths = projects/%s/protected_branches, projects/%s/protected_tags @ forge_gitlab.go:2748-2751. These are GitLab's REST v4 resource paths, as the brief's kind table states. The goldens pin them, and a wrong path fails closed as a 404.
+- RISK-VALUE: DERIVED — gitlabTierGatedHardeningKinds = {push-rules, approvals} @ forge_gitlab.go:2763, with 403 and 404 mapped to could-not-check @ forge_gitlab.go:2822-2825. The brief's kind table gives these two kinds a tier gate, and row 2's golden test pins the could-not-check outcome.
+- RISK-VALUE: DERIVED — empty body refused = len(raw) == 0 @ forge_gitlab.go:2829. An empty answer is not a value. Row 3's premium_null_document_is_not_a_value subtest also pins this for a null document.
+- RISK-VALUE: DERIVED — hardeningKindForge = closed per-forge partition @ tools/desk/internal/deskkit/forge.go:1484. It is one closed vocabulary split by forge, as the brief requires, and row 2's coverage test ran over it.
+- RISK-VALUE: DERIVED — main-no-force = false, main-push-no-one = 0, main-merge-maintainers = 40, release-tags = 40 @ docs/adopting-assay-gitlab.md:1374-1377. GitLab's protected-branches API defines 0 as No one and 40 as Maintainer, which matches each row's stated check. The brief's facts name 0 as the Community Edition form of "no one pushes to main".
+- RISK-VALUE: DERIVED — push-rules-signed, push-rules-secrets = not available — Premium @ docs/adopting-assay-gitlab.md:1381-1382; secret-push-protection = not available — Ultimate @ docs/adopting-assay-gitlab.md:1383. These come from the tiers recorded in the brief's kind table and facts, and row 5 counts the two Premium rows.
+- RISK-VALUE: DERIVED — approvals-reset, approvals-no-author, approvals-no-committer required cells @ docs/adopting-assay-gitlab.md:1378-1380. The rows mark themselves advisory on Community Edition and cite spec controls B3 and B4; no check reads them there.
+- RISK-VALUE: NAMED, NOT DERIVED — auditor roles = Reporter (20), Maintainer (40) @ docs/adopting-assay-gitlab.md:144, role table at :1318-1323. The doc says at :1325 that the Maintainer rows are a stated minimum, not a measured one. Only row 4's live read-back can derive it. Tracked as medici-finance/assay#1946.
+- RISK-VALUE: NAMED, NOT DERIVED — gitlabMaxHardeningPage = 10 @ forge_gitlab.go:2757; gitlabPerPage = 100 @ forge_gitlab.go:465. These are reversible ceilings that fail closed past the cap, so they rank last and need no derivation.
+
+Findings. None touches this brief's implementation:
+- Row 1's fixed 5m budget is about what the deskkit package needs even when it passes, so the row goes red under verifier-host load (medici-finance/assay#7027).
+- Row 4 still needs its re-authoring and a live GitLab read-back (medici-finance/assay#1794, medici-finance/assay#1946).
+
+**VERIFY: BLOCKED** — row 4 (live GitLab read-back under a human-provisioned auditor PAT) could not be checked, and its command still needs the medici-finance/assay#1794 re-authoring. Row 1 exceeded its fixed 5m budget in the bracket with no failing test (medici-finance/assay#7027). In the closed container bracket, rows 2, 3 and 5 pass, and on the host row 6 passes with 5 corroborated, 0 disproved and 0 unchecked. No implementation defect was observed. Blocker: medici-finance/assay#1794.
+
+
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table.
 Reviewer answers: with the checklist's `not available` short-circuit removed, does the backend's
