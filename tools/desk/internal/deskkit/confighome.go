@@ -44,6 +44,14 @@ const DefaultConfigHome = "~/.config/assay"
 // ConfigHomeDirs returns the App-credential search path, most-preferred first:
 // the ASSAY_CONFIG_HOME directory when set, then the shipped default.
 func ConfigHomeDirs() []string {
+	return configHomeDirs()
+}
+
+// configHomeHead is the head of the App-credential search path, unchecked: the directory
+// CheckCellIdentityHome compares with the cell identity marker.
+func configHomeHead() string { return configHomeDirs()[0] }
+
+func configHomeDirs() []string {
 	var dirs []string
 	if v := strings.TrimSpace(os.Getenv(EnvConfigHome)); v != "" {
 		dirs = append(dirs, expandHome(v))
@@ -61,8 +69,14 @@ func ConfigHomeDirs() []string {
 // along with every directory searched. found=false does NOT mean "use a default"
 // — every caller here fails closed on it; the searched list exists so the
 // refusal can name every place it looked instead of one.
+//
+// While the cell identity marker is set (cellidentity.go) and refuses, nothing is read and
+// found is false: the caller's own fail-closed path runs, never a fallback directory.
 func FindConfigFile(name string) (path string, searched []string, found bool) {
 	dirs := ConfigHomeDirs()
+	if CheckCellIdentityHome() != nil {
+		return filepath.Join(dirs[0], name), dirs, false
+	}
 	for _, d := range dirs {
 		p := filepath.Join(d, name)
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
