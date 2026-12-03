@@ -522,7 +522,7 @@ func resolveCfg(e *Env, in string) string {
 // call this, so neither can refuse a plain --kind/--cockpit --set on its own again.
 func refusePolicyPersist(verb string, persist bool, model, harness, provider string) {
 	if persist && anyGiven(model, harness, provider) {
-		die("%s: --set with a model policy is ambiguous for --model, --harness or --provider; edit the policy or provider defaults instead", verb)
+		die("%s: --set with a model policy is ambiguous; edit the policy or provider defaults instead", verb)
 	}
 }
 
