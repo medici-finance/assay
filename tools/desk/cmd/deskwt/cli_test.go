@@ -34,12 +34,13 @@ var cliPaths = []struct {
 	{"maintain objects", []string{"maintain", "objects"}},
 	{"role-init", []string{"role-init"}},
 	{"role-clean", []string{"role-clean"}},
+	{"stranded", []string{"stranded"}},
 }
 
 // cliHelpForms is every help and version spelling across the verbs.
 func cliHelpForms() [][]string {
 	forms := [][]string{{"-h"}, {"--help"}, {"help"}, {"-help"}, {"--version"}, {"-version"}, {"--trace", "--help"}, {"--help", "--trace"}}
-	for _, v := range []string{"add", "remove", "prune", "maintain", "role-init", "role-clean"} {
+	for _, v := range []string{"add", "remove", "prune", "maintain", "role-init", "role-clean", "stranded"} {
 		forms = append(forms, clicontract.HelpForms(v)...)
 		forms = append(forms, clicontract.GoFlagHelpForms(v)...)
 	}
@@ -318,6 +319,8 @@ func cliFields(c wtCall) map[string]any {
 	case "role-init", "role-clean":
 		f := c.role
 		return map[string]any{"role": f.role, "session": f.session, "repo-root": f.repoRoot, "no-fetch": f.noFetch}
+	case "stranded":
+		return map[string]any{"repo": c.stranded.repo}
 	}
 	return nil
 }
