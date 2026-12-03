@@ -460,6 +460,12 @@ func pruneAuditDetail(res pruneResult) string {
 // the sweep could not do. Both are rare and both change on-disk state or explain why it did
 // not change, so both print in one-shot AND in interval mode.
 func renderSweepDetail(w io.Writer, res pruneResult) {
+	// The out-of-prefix count comes FIRST (#8074): those rows can be many, and a view cut
+	// after the first few lines must still say how many there are and where they are judged.
+	if n := protectedOutOfPrefix(res.plan); n > 0 && res.dryRun {
+		_, _ = fmt.Fprintf(w, "  %d worktree(s) outside the sanctioned prefixes are kept (protected; each is listed below). "+
+			"`deskwt stranded` reports which of them a person can clear by hand.\n", n)
+	}
 	// The stale-registration rows print in BOTH modes and always in full: each names a
 	// registration dropped (or, in a dry run, the one that would be) while its directory
 	// stays on disk — a distinction an operator must never have to guess at.
@@ -1355,6 +1361,21 @@ func reapWorktree(sc *sweepCtx, dir, rt string, isLocked bool) (string, error) {
 	return branch, nil
 }
 
+// outOfPrefixReason is protectedReason's text for a tree outside the sanctioned prefixes. The
+// dry-run plan counts its rows by it (protectedOutOfPrefix), so the two cannot drift.
+const outOfPrefixReason = "not under a sanctioned prefix"
+
+// protectedOutOfPrefix counts the plan's KEEP rows for trees outside the sanctioned prefixes.
+func protectedOutOfPrefix(plan []reapVerdict) int {
+	n := 0
+	for _, v := range plan {
+		if !v.reap && v.reason == "protected: "+outOfPrefixReason {
+			n++
+		}
+	}
+	return n
+}
+
 // protectedReason names WHY a registered worktree is not a removal candidate at all, for
 // the three identity refusals no content gate can ever override. It is the single source of
 // those three strings, so the skip listing and the dead-session plan can never describe the
@@ -1366,7 +1387,7 @@ func protectedReason(guard *pathGuard, cwd, rt string) string {
 	case rt == cwd:
 		return "current worktree"
 	default:
-		return "not under a sanctioned prefix"
+		return outOfPrefixReason
 	}
 }
 

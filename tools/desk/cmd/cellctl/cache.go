@@ -21,14 +21,30 @@ func (c *Cell) cachePolicy() (*cellcache.Policy, error) {
 	return cellcache.Resolve(c.Dir, c.Env.Get)
 }
 func (c *Cell) cacheEnv(env []string) []string {
+	env, err := c.cacheEnvErr(env)
+	if err != nil {
+		die("%v", err)
+	}
+	return env
+}
+
+// cachePolicyError is an unresolvable cache policy. Its text is the one cacheEnv has always
+// died with, and the policy's own error stays reachable through Unwrap.
+type cachePolicyError struct{ err error }
+
+func (e cachePolicyError) Error() string { return "Go cache policy: " + e.err.Error() }
+func (e cachePolicyError) Unwrap() error { return e.err }
+
+// cacheEnvErr is cacheEnv returning an unresolvable cache policy instead of dying.
+func (c *Cell) cacheEnvErr(env []string) ([]string, error) {
 	p, err := c.cachePolicy()
 	if err != nil {
-		die("Go cache policy: %v", err)
+		return nil, cachePolicyError{err}
 	}
 	// An ambient policy is not an opt-in for a different cell.
 	env = envUnset(env, cellcache.EnvPolicy)
 	if p == nil {
-		return env
+		return env, nil
 	}
 	ambient := ""
 	for _, kv := range env {
@@ -40,7 +56,7 @@ func (c *Cell) cacheEnv(env []string) []string {
 		k, v, _ := strings.Cut(kv, "=")
 		env = envSet(env, k, v)
 	}
-	return env
+	return env, nil
 }
 func (c *Cell) printCachePolicy() {
 	p, err := c.cachePolicy()
