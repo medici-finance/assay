@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskevidence/ -run '^(TestPrincipalStampRefusesUnreadable|TestLandedPrincipalBackstop|TestPrincipalStampReadsBodyNotFrontmatter|TestPrincipalStampRelandedRowUnderNewHeader|TestPrincipalStampRefusesControlInAnyLine|TestMergeEvidenceLocatesBodySection|TestStampRefusesPipelessRow|TestStampRefusesSecondHeading|TestStampRefusesRunnerMarkup|TestStampRefusesRunnerHeader|TestStampAppendAfterAttest|TestStampRefusesLayoutRows|TestStampRefusesShownComment|TestStampRefusesShownHeading|TestStampRefusesOutsideRows|TestStampLayoutShapesAllowed|TestStampHeaderOnBranchRows|TestStampRefusesLinkedRunner|TestStampRefusesLinkedAppCell|TestStampRefusesLinkedLayout|TestStampLinkShapesAllowed|TestStampRowsAfterAttest|TestStampRefusesFoldedRunner|TestStampRefusesFoldedLayout|TestStampRefusesFoldedNoteLine|TestStampFoldShapesAllowed|TestStampRefusesShapeFamily|TestShowsAppRunAnyNonASCII|TestStampLandsCJKTags|TestStampShapeRegionAllowed|TestStampRefusesShownOnly|TestStampRefusesBlankLead|TestStampRefusesBlankLeadNote|TestShowsAppRunLeadWord|TestShowsTagBlankInside|TestStampBlankLeadAllowed|TestStampCodeSpanTagReading|TestShowsAppRunGlyphLead|TestShowsAppRunShownLead|TestShowsAppRunKeepsRefusalInContext|TestShownTextsFailClosedPastCap|TestMathTextsCharacterCodes|TestHiddenReadingsStopAtBudget|TestMathTextsBarIsNoBracket|TestMathTextsFailClosedOnUnnamedWord|TestStampUnnamedMathLeadRefused|TestStampLandsCodeInCommand|TestStampRefusesTextBesideCode|TestStampLandsAngleBesideCode)$' -count=1 -timeout=300s",
+  "test": "go test ./cmd/deskevidence/ -run '^(TestPrincipalStampRefusesUnreadable|TestLandedPrincipalBackstop|TestPrincipalStampReadsBodyNotFrontmatter|TestPrincipalStampRelandedRowUnderNewHeader|TestPrincipalStampRefusesControlInAnyLine|TestMergeEvidenceLocatesBodySection|TestStampRefusesPipelessRow|TestStampRefusesSecondHeading|TestStampRefusesRunnerMarkup|TestStampRefusesRunnerHeader|TestStampAppendAfterAttest|TestStampRefusesLayoutRows|TestStampRefusesShownComment|TestStampRefusesShownHeading|TestStampRefusesOutsideRows|TestStampLayoutShapesAllowed|TestStampHeaderOnBranchRows|TestStampRefusesLinkedRunner|TestStampRefusesLinkedAppCell|TestStampRefusesLinkedLayout|TestStampLinkShapesAllowed|TestStampRowsAfterAttest|TestStampRefusesFoldedRunner|TestStampRefusesFoldedLayout|TestStampRefusesFoldedNoteLine|TestStampFoldShapesAllowed|TestStampRefusesShapeFamily|TestShowsAppRunAnyNonASCII|TestStampLandsCJKTags|TestStampShapeRegionAllowed|TestStampRefusesShownOnly|TestStampRefusesBlankLead|TestStampRefusesBlankLeadNote|TestShowsAppRunLeadWord|TestShowsTagBlankInside|TestStampBlankLeadAllowed|TestStampCodeSpanTagReading|TestShowsAppRunGlyphLead|TestShowsAppRunShownLead|TestShowsAppRunKeepsRefusalInContext|TestShownTextsFailClosedPastCap|TestMathTextsCharacterCodes|TestHiddenReadingsStopAtBudget|TestMathTextsBarIsNoBracket|TestMathTextsFailClosedOnUnnamedWord|TestStampUnnamedMathLeadRefused|TestStampLandsCodeInCommand|TestStampRefusesTextBesideCode|TestStampLandsAngleBesideCode|TestSpanTouchesTextReadsRunes)$' -count=1 -timeout=300s",
   "control": {
     "name": "unreadable-cell refusal not consulted",
     "file": "cmd/deskevidence/principalstamp.go",
@@ -1162,14 +1162,38 @@
     {
       "name": "a non-Runner cell is read outside its code spans whatever it shows whole",
       "file": "cmd/deskevidence/principalstamp.go",
-      "old": "\tif !showsAppRun(cell) {\n\t\treturn false\n\t}\n\tout := dropCodeSpans(",
-      "new": "\tif false && !showsAppRun(cell) {\n\t\treturn false\n\t}\n\tout := dropCodeSpans("
+      "old": "\tif !showsAppRun(cell) {\n\t\treturn false\n\t}\n\tif !utf8.ValidString(cell) {",
+      "new": "\tif false && !showsAppRun(cell) {\n\t\treturn false\n\t}\n\tif !utf8.ValidString(cell) {"
     },
     {
       "name": "a `<` outside the code spans does not read the cell whole",
       "file": "cmd/deskevidence/principalstamp.go",
-      "old": "return strings.Contains(out, \"<\") || showsAppRun(out)",
+      "old": "if !strings.ContainsRune(\".,:;'\\\"-_/=+@#%?\", rune(c)) {",
+      "new": "if !strings.ContainsRune(\".,:;'\\\"-_/=+@#%?<>\", rune(c)) {"
+    },
+    {
+      "name": "the text outside the code spans is not held to the plain allow-list",
+      "file": "cmd/deskevidence/principalstamp.go",
+      "old": "return !plainOutsideCode(out) || showsAppRun(out)",
       "new": "return showsAppRun(out)"
+    },
+    {
+      "name": "link and image brackets outside the code spans are taken as plain",
+      "file": "cmd/deskevidence/principalstamp.go",
+      "old": "if !strings.ContainsRune(\".,:;'\\\"-_/=+@#%?\", rune(c)) {",
+      "new": "if !strings.ContainsRune(\".,:;'\\\"-_/=+@#%?[]()!\", rune(c)) {"
+    },
+    {
+      "name": "a cell that is not valid UTF-8 is read outside its code spans",
+      "file": "cmd/deskevidence/principalstamp.go",
+      "old": "\tif !utf8.ValidString(cell) {\n\t\treturn true\n\t}\n",
+      "new": ""
+    },
+    {
+      "name": "the character before a code span is read as one byte, not a whole rune",
+      "file": "cmd/deskevidence/principalstamp.go",
+      "old": "if r, _ := utf8.DecodeLastRuneInString(s[:sp[0]]); !unicode.IsSpace(r) {",
+      "new": "if r := rune(s[sp[0]-1]); !unicode.IsSpace(r) {"
     },
     {
       "name": "a code span touching outside text is dropped from the reading",

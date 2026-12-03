@@ -1772,22 +1772,55 @@ func showsAppRun(cell string) bool {
 // math (see mathLikeSpan), which stays in the reading. A span that touches text outside it,
 // with no white space between, also stays in the reading: a reader sees the two as one word,
 // so a login whose tag sits in an adjoining span still shows as one.
-// The tool pairs spans without knowing raw HTML tags or autolinks, which a renderer reads
-// before code spans, so a backtick inside one can pair here and not in a renderer. Every such
-// tag or autolink opens with a `<` this pairing leaves outside its spans, so a cell whose text
-// outside its spans holds a `<` is read whole, as showsAppRun reads it.
+// The tool pairs spans without modelling the inline constructs a renderer reads before code
+// spans (raw HTML tags, autolinks, link and image destinations and titles, and any other), so
+// a backtick inside one can pair here and not in a renderer. The exemption therefore holds only
+// when the text outside the dropped spans is plain (see plainOutsideCode): no character that can
+// open or close such a construct, escape a backtick, or leave a span unpaired. Any other cell,
+// and a cell that is not valid UTF-8, is read whole, as showsAppRun reads it.
 func showsAppRunOutsideCode(cell string) bool {
 	if !showsAppRun(cell) {
 		return false
 	}
+	if !utf8.ValidString(cell) {
+		return true
+	}
 	out := dropCodeSpans(cell, func(sp []int) bool { return !mathLikeSpan(cell, sp) && !spanTouchesText(cell, sp) })
-	return strings.Contains(out, "<") || showsAppRun(out)
+	return !plainOutsideCode(out) || showsAppRun(out)
+}
+
+// plainOutsideCode reports whether s, the text of a cell outside its dropped code spans, holds
+// only characters that open no inline construct: ASCII letters and digits, spaces and tabs, and
+// the punctuation listed below. It is an allow-list, so a construct no one has listed fails closed.
+func plainOutsideCode(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == ' ' || c == '\t' {
+			continue
+		}
+		if !strings.ContainsRune(".,:;'\"-_/=+@#%?", rune(c)) {
+			return false
+		}
+	}
+	return true
 }
 
 // spanTouchesText reports whether the code span s[sp[0]:sp[1]] has text directly before or
-// after it, with no white space between.
+// after it, with no white space between. The neighbours are read as whole runes, never as
+// single bytes: a byte inside a multibyte character is no white space a reader sees, and a
+// byte that does not decode reads as utf8.RuneError, which counts as text.
 func spanTouchesText(s string, sp []int) bool {
-	return sp[0] > 0 && !unicode.IsSpace(rune(s[sp[0]-1])) || sp[1] < len(s) && !unicode.IsSpace(rune(s[sp[1]]))
+	if sp[0] > 0 {
+		if r, _ := utf8.DecodeLastRuneInString(s[:sp[0]]); !unicode.IsSpace(r) {
+			return true
+		}
+	}
+	if sp[1] < len(s) {
+		if r, _ := utf8.DecodeRuneInString(s[sp[1]:]); !unicode.IsSpace(r) {
+			return true
+		}
+	}
+	return false
 }
 
 // mathLikeSpan reports whether the code span s[sp[0]:sp[1]] is one a renderer can typeset as

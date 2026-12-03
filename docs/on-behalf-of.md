@@ -263,10 +263,13 @@ same roster's human set:
     any other cell (under a header or under none), text inside a code span does not count:
     a Command cell may quote an App login or a bracket expression in a backticked command.
     The cell is still refused when the text outside its code spans shows as App-run, when a
-    span touches the text beside it with no white space between (a reader sees one word),
-    or when it shows App-run text anywhere and its text outside the spans holds a `<` (the
-    tool does not read raw HTML tags or autolinks, which a renderer reads before code spans,
-    so that cell is read whole). An unclosed or escaped backtick run is text, and a span a
+    span touches the text beside it with no white space between (a reader sees one word,
+    whatever character sits beside the span), or when it shows App-run text anywhere and its
+    text outside the spans is not plain. Plain is an allow-list: ASCII letters and digits,
+    spaces and tabs, and `. , : ; ' " - _ / = + @ # % ?`. The tool does not model the inline
+    constructs a renderer reads before code spans (raw HTML, autolinks, link and image
+    destinations and titles, among others), so any other character outside the spans, or a
+    cell that is not valid UTF-8, reads the cell whole. An unclosed or escaped backtick run is text, and a span a
     renderer can typeset as math is read as shown. An added row wider than its header is
     refused when the header has no exact `Runner` cell (the lint then reads the row's last
     cell, which a renderer drops).

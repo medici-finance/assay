@@ -195,9 +195,11 @@ func TestStampLandsCodeInCommand(t *testing.T) {
 // TestStampRefusesTextBesideCode: a code span in a non-Runner cell exempts only the
 // span's own text; App-run text the cell shows outside its spans, or inside a backtick run no
 // span pairs (an unclosed or escaped one), is still refused. So is a login whose tag sits in a
-// span touching it (a reader sees one word), and a cell whose spans this tool pairs across
-// backticks a renderer reads as part of a raw HTML tag or an autolink (each opens with a `<`
-// left outside the spans), under a header and under none.
+// span touching it (a reader sees one word, whatever character comes before the span), a cell
+// whose spans this tool pairs across backticks a renderer reads as part of another inline
+// construct (a raw HTML tag, an autolink, a link or image destination or title), since the
+// text outside the spans then holds a character the plain allow-list does not take, and a cell
+// that is not valid UTF-8, under a header and under none.
 func TestStampRefusesTextBesideCode(t *testing.T) {
 	cases := []struct{ name, cell string }{
 		{"text-before-span", renderApp + " `cmd`"},
@@ -210,6 +212,18 @@ func TestStampRefusesTextBesideCode(t *testing.T) {
 		{"ticks-in-autolinks", "<ab:x`> " + renderApp + " <ab:y`>"},
 		{"ticks-in-tag-attributes", "<i data-x='`'></i> " + renderApp + " <i data-x='`'></i>"},
 		{"spaced-ticks-in-attributes", "<i data-x=' ` '></i> " + renderApp + " <i data-x=' ` '></i>"},
+		{"ticks-in-image-titles", "![p](/q \"r `\") " + renderApp + " ![s](/t \"` x\")"},
+		{"ticks-in-empty-link-titles", "[](/q \"r `\") " + renderApp + " [](/t \"` x\")"},
+		{"ticks-in-paren-image-titles", "![p](/q (r `)) " + renderApp + " ![s](/t (` x))"},
+		{"spaced-ticks-in-image-titles", "![p](/q \" ` \") " + renderApp + " ![s](/t \" ` \")"},
+		{"spaced-ticks-in-empty-alt-titles", "![](/q \" ` \") " + renderApp + " ![](/t \" ` \")"},
+		{"spaced-ticks-in-single-quoted-titles", "![p](/q ' ` ') " + renderApp + " ![s](/t ' ` ')"},
+		{"spaced-ticks-in-paren-titles", "![p](/q ( ` )) " + renderApp + " ![s](/t ( ` ))"},
+		{"spaced-ticks-in-empty-link-titles", "[](/q \" ` \") " + renderApp + " [](/t \" ` \")"},
+		{"spaced-ticks-in-image-and-link-titles", "![p](/q \" ` \") " + renderApp + " [](/t \" ` \")"},
+		{"tag-in-span-after-multibyte-a0", "example-ap\u0160`[bot]` @ abc1234"},
+		{"tag-in-span-after-multibyte-85", "example-ap\u0145`[bot]` @ abc1234"},
+		{"invalid-utf8-in-span", "`\xff " + renderApp + "`"},
 	}
 	for _, tc := range cases {
 		if !showsAppRunOutsideCode(tc.cell) {
@@ -226,6 +240,33 @@ func TestStampRefusesTextBesideCode(t *testing.T) {
 			code := landRendered(t, f, base, base+"| 2 | "+tc.cell+" | 0 | ok | 2026-10-14 | "+humanRunner+" |\n")
 			wantRenderRefusal(t, f, code, "cannot read the way the lint does", "line 4", "cell 2 shows as an App-run")
 		})
+	}
+}
+
+// regression: #5796
+// TestSpanTouchesTextReadsRunes: the character beside a code span is read as a whole rune,
+// so a byte inside a multibyte character never reads as white space, and a byte that does not
+// decode counts as text.
+func TestSpanTouchesTextReadsRunes(t *testing.T) {
+	cases := []struct {
+		name, s string
+		want    bool
+	}{
+		{"multibyte-ending-a0-before", "ab\u0160`x` c", true},
+		{"multibyte-ending-85-before", "ab\u0145`x` c", true},
+		{"invalid-byte-before", "ab\xa0`x` c", true},
+		{"multibyte-after", "ab `x`\u0160c", true},
+		{"invalid-byte-after", "ab `x`\x85c", true},
+		{"spaces-both-sides", "ab `x` c", false},
+	}
+	for _, tc := range cases {
+		sp := codeSpans(tc.s)
+		if len(sp) != 1 {
+			t.Fatalf("%s: %q pairs %d spans, want 1", tc.name, tc.s, len(sp))
+		}
+		if got := spanTouchesText(tc.s, sp[0]); got != tc.want {
+			t.Errorf("%s: spanTouchesText(%q) = %v, want %v", tc.name, tc.s, got, tc.want)
+		}
 	}
 }
 
