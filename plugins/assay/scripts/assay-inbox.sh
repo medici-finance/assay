@@ -800,14 +800,17 @@ write_format_program() {
 def clean: gsub("\\p{Cc}|\\p{Cf}"; "");
 # Control characters only. The ruling-command derivation reads its phrase through this one, so
 # a format character in the phrase still reaches the Cf refusal below instead of being
-# quietly removed from a command the desk would post.
+# quietly removed from a command the desk would post. The screen also reads field keys
+# (option:, default:, caught-by:, class:) and ruling lines through this one, as the Go
+# reader does: a format character before a key keeps it from reading as that key in both.
 def cleanctl: gsub("\\p{Cc}"; "");
 # The risk-declaration veto (class: field, class table row, one-way / irreversible), read
 # after the text is normalised: entities decoded, zero-width and bidi format characters
-# dropped, fullwidth forms and lookalike colons, dashes and spaces folded to ASCII,
-# emphasis, code and escape marks removed, and the text read both as written and with
-# HTML comments and tags cut out. Mirror of tools/desk/cmd/deskinbox/show_risk.go — one
-# case table (TestShowRiskVetoParity) runs through both; change them together.
+# dropped (spaced in the spaced views), fullwidth forms and lookalike colons, dashes and
+# spaces folded to ASCII, emphasis, code and escape marks removed, and the text read both
+# as written and with HTML comments and tags cut out. Mirror of tools/desk/cmd/deskinbox/show_risk.go — one
+# case table (TestShowRiskVetoParity) runs through both; change them together. The veto is
+# $baseVeto OR riskdeclared (see the screen below), so it is never narrower than $baseVeto.
 def riskchr: if . > 0 and . <= 1114111 and (. < 55296 or . > 57343) then ([.] | implode) else "" end;
 def riskents:
   {"colon":":","lowbar":"_","ast":"*","nbsp":" ","amp":"&","lt":"<","gt":">","quot":"\"","apos":"'","ndash":"\u2013","mdash":"\u2014","hyphen":"\u2010","dash":"\u2010","shy":"","num":"#","bsol":"\\","grave":"`","vert":"|","verbar":"|"} as $names
@@ -817,7 +820,7 @@ def riskents:
       | gsub("&(?<n>[A-Za-z]{2,8});"; ($names[.n] // ("&" + .n + ";")));
     pass | pass;
 def riskfold($space):
-  gsub("\\p{Cf}"; "") | gsub("\\r"; "") | gsub("[*~`\\\\]"; if $space then " " else "" end)
+  gsub("\\p{Cf}"; if $space then " " else "" end) | gsub("\\r"; "") | gsub("[*~`\\\\]"; if $space then " " else "" end)
   | explode
   | map(if . >= 65281 and . <= 65374 then . - 65248
         elif . == 720 or . == 8758 or . == 42889 or . == 65043 or . == 65109 then 58
@@ -830,11 +833,12 @@ def riskline:
   test("(?:^|[^A-Za-z0-9])_*class_*[ \\t]*:"; "i")
   or test("(?:^|\\|)[ \\t]*_*class_*[ \\t]*\\|"; "i")
   or test("(?:^|[^A-Za-z0-9])(?:one(?:[ \\t]+|[ \\t]*-[ \\t]*)way|irreversible)(?:$|[^A-Za-z0-9])"; "i");
-# The raw text, as written and with bold markers and backticks removed (demd, the input the
-# Go reader's earlier patterns read), is also read with those two patterns, and
-# every view is read with marks dropped, with marks spaced, and with marks spaced and
-# entities left as written: a decoded entity or a dropped mark can glue a letter to the
-# keyword and erase the boundary the patterns need.
+# The raw text, as written and with bold markers and backticks removed (demd), is also read
+# with the Go reader's two earlier patterns. That adds vetoes; it is $baseVeto below, the
+# earlier screen run unchanged, that keeps the veto from ever being narrower. Every view
+# is read with marks dropped, with marks and format characters spaced, and with both
+# spaced and entities left as written: a decoded entity, a dropped mark or a dropped format
+# character can glue a letter to the keyword and erase the boundary the patterns need.
 def riskbase:
   test("(?:^|[^A-Za-z0-9])_*class_*[ \\t]*:"; "i")
   or test("(?:^|[^A-Za-z0-9_])(?:one[-\u2010\u2011]way|irreversible)(?:$|[^A-Za-z0-9_])"; "i");
@@ -997,13 +1001,20 @@ def loginlist: (try fromjson catch [])
     | ($apps | any(. as $s | $l == $s or $l == ($s + "[bot]") or $l == ("app/" + $s)));
   (($cs | to_entries | map(select(.value.author.login | isapp)) | last | .key) // null) as $appAnchor
 | (if $appAnchor != null then $appAnchor elif $stated then -1 else null end) as $anchor
-# The risk veto reads the body AND every comment a roster App or trusted author wrote: a
-# revised proposal can declare the risk the original body did not. A veto only ever sends an
-# item to the driver, so reading every such comment (not just the newest) errs the safe way.
-| (([($d.body // "")] + ($cs | map(select(((.author.login // "") | ascii_downcase) as $l
-                                          | ($l | isapp) or ($trusted | any(. == $l)))
-                                  | .body)))
-   | join("\n") | riskdeclared) as $riskVeto
+# The risk veto is $baseVeto OR riskdeclared. $baseVeto is the screen's veto as it stood
+# before riskdeclared existed, lifted unchanged: the class line of the body's lines, cleaned
+# of control characters only, and the one-way / irreversible term of the body. It still runs
+# on the input it read then, so the veto is never narrower than that screen by
+# construction. riskdeclared only adds vetoes: it reads the body AND every comment a roster
+# App or trusted author wrote, since a revised proposal can declare the risk the original
+# body did not. A veto only ever sends an item to the driver, so it errs the safe way.
+| ((($bl | nonblank | map(strip | demd | cleanctl) | map(select(test("^class:"; "i"))) | length) > 0)
+   or ($bl | join(" ") | test("\\b(one-way|irreversible)\\b"; "i"))) as $baseVeto
+| ($baseVeto or
+   (([($d.body // "")] + ($cs | map(select(((.author.login // "") | ascii_downcase) as $l
+                                           | ($l | isapp) or ($trusted | any(. == $l)))
+                                   | .body)))
+    | join("\n") | riskdeclared)) as $riskVeto
 # The letters a ruling may name: the body's own option letters AND the walk's re-lettering
 # (the recommended option is promoted to A), so either reading of "B" is recognised.
 | ((($oraw | map(.let | ascii_upcase)) + ($options | map(.letter))) | unique) as $offered
@@ -1013,7 +1024,7 @@ def loginlist: (try fromjson catch [])
 # a ruling, whatever else it says.
 | def isruling:
     ((.body // "") | lines | map(select(test("^[[:space:]]*<!--") | not))
-      | nonblank | map(strip | demd | clean)) as $ls
+      | nonblank | map(strip | demd | cleanctl)) as $ls
     | ($ls | join(" ")) as $all
     | ($ls[0] // "") as $first
     | ([$first | capture("^(?:[Oo]ption[[:space:]]+)?(?<l>[A-D1-4])(?:$|[.)!:,]|[[:space:]]*[—–-])")]
@@ -1042,12 +1053,12 @@ def loginlist: (try fromjson catch [])
 | ($osec | nonblank | map(strip)
    | map(select(test("^(?:[-*+][[:space:]]|(?:\\*\\*)?[A-Za-z0-9][.)])"))) | length) as $osecListLines
 | ($hasOptionsHeading and (($opts | length) == 1) and ($osecListLines <= 1)) as $optionsSingle
-| ($optionLines | nonblank | map(strip | demd | clean) | map(select(test("^option:"; "i"))) | length) as $forkOptionCount
+| ($optionLines | nonblank | map(strip | demd | cleanctl) | map(select(test("^option:"; "i"))) | length) as $forkOptionCount
 | (($hasOptionsHeading | not) and ($forkOptionCount == 1)) as $forkSingle
 | ($bodyTrusted and ($optionsSingle or $forkSingle) and ($riskVeto | not)) as $isNoFork
 
 # --- 3. reversible-default -----------------------------------------------------------------
-| ($bl | nonblank | map(strip | demd | clean)) as $blc
+| ($bl | nonblank | map(strip | demd | cleanctl)) as $blc
 | ($blc | map(select(test("^caught-by:"; "i"))) | .[0:1]) as $caughtByLines
 | ((($caughtByLines[0] // "") | sub("^caught-by:[[:space:]]*"; ""; "i") | .[0:60])) as $caughtByValue
 | ((($caughtByLines | length) > 0) and ($caughtByValue != "")
@@ -1074,7 +1085,7 @@ def loginlist: (try fromjson catch [])
    elif $class == "no-fork" then
      "no fork — desk proceeds or re-routes"
    elif $class == "reversible-default" then
-     "proceeding on default " + $defaultValue + "; veto by declining the gate (caught-by: " + $caughtByValue + ")"
+     "proceeding on default " + ($defaultValue | clean) + "; veto by declining the gate (caught-by: " + ($caughtByValue | clean) + ")"
    else ""
    end) as $classEvidence
 

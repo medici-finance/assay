@@ -234,8 +234,10 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 		}
 	}
 	// Positive evidence must be visible. Risk declarations are vetoes: Markdown
-	// parsing must never hide them and thereby promote an item to a default.
-	veto := riskDeclared(raw + "\n" + body + "\n" + issueText + trustedText.String())
+	// parsing must never hide them and thereby promote an item to a default. The base
+	// screen runs unchanged on the inputs it read before, so the veto is never narrower
+	// than it was; the normalised reader adds to it.
+	veto := baseVeto(iss, cs) || riskDeclared(raw+"\n"+body+"\n"+issueText+trustedText.String())
 	if !veto && (heading && len(options.Texts) == 1 && listLines == 1 || !heading && len(fields["option"]) == 1 && fields["option"][0] != "") {
 		return a.next("screened", "desk", "No fork. Proceed with the single stated option or route it to its owner.")
 	}

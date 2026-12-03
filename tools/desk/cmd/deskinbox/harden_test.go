@@ -3,7 +3,10 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -139,6 +142,13 @@ var riskSpellings = []riskCase{
 	{"split-glued-zero-width-code", "up\u200birrev`ersible later"},
 	{"split-glued-one-way-code", "up*one-`way later"},
 	{"split-glued-one-way-bold", "up~one**-way later"},
+	// A format character joins a letter to a keyword that an HTML comment splits. Cutting
+	// the comment and dropping the character would erase the boundary, so the spaced views
+	// space the character instead.
+	{"format-glued-comment-split", "n\u200bcl<!-- aside -->ass: kept"},
+	{"format-glued-comment-irreversible", "go\u200birrev<!-- aside -->ersible later"},
+	{"soft-hyphen-glued-comment-split", "n\u00adcl<!-- -->ass: kept"},
+	{"joiner-glued-comment-one-way", "up\u2060one-<!-- aside -->way later"},
 }
 
 var riskControls = []riskCase{
@@ -213,9 +223,154 @@ func TestShowRiskVetoParity(t *testing.T) {
 			}
 		})
 	}
+	// A trusted comment whose options differ from the issue's only by a format character:
+	// option cleaning drops the character, so the comment does not move the anchor, and its
+	// declaration must still veto in both readers.
+	for _, c := range riskSpellings {
+		t.Run("format-only-options/"+c.name, func(t *testing.T) {
+			goState, jqClass := run(t, "## Options\nA. Only route", "## Options\nA. Only\u200b route\n"+c.text)
+			if goState == "screened" || jqClass != "genuine" {
+				t.Fatalf("a risk declared beside format-only changed options must go to the desk: go %s, jq %s", goState, jqClass)
+			}
+		})
+	}
 	goState, jqClass := run(t, "## Options\nA. Only route", "## Options\nA. Other route\nsee the notes")
 	if goState != "screened" || jqClass != "no-fork" {
 		t.Fatalf("control proposal: go %s, jq %s", goState, jqClass)
+	}
+}
+
+// regression: #7423
+// A format character before a field key keeps it from reading as that key in both readers,
+// so a trusted body screens the same way in each.
+func TestShowFormatCharKeysParity(t *testing.T) {
+	requireJQ(t)
+	f := readyDecisionFixture(t)
+	t.Setenv("ASSAY_INBOX_TRUSTED_JSON", `["ada"]`)
+	t.Setenv("ASSAY_INBOX_RATIFIER", "ada")
+	t.Setenv("ASSAY_INBOX_APPS_JSON", `["example-worker"]`)
+	prog := extractJQFMTProgram(t)
+	item := jqItem{Repo: "example-org/tracker", Number: 7, Title: "Decision", URL: f.issue.URL, Labels: []jqLabel{{Name: "needs-decision"}}}
+	for _, c := range []struct {
+		name, body string
+		screened   bool
+	}{
+		{"default-key", "\u2060default: B\ncaught-by: tests", false},
+		{"option-key", "\ufeffoption: B", false},
+		{"second-option-key", "option: B\n\u2060option: C", true},
+		{"class-key-beside-default", "default: B\ncaught-by: tests\n\ufeffclass: kept", false},
+		{"control-default", "default: B\ncaught-by: tests", true},
+		{"control-option", "option: B", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			source := *f.issue
+			source.Body = c.body
+			goState := screenDecision(&source, inboxAction{URL: f.issue.URL}, nil).State
+			jqClass := runOracleFormat(t, prog, item, jqDetail{Body: c.body, Author: &jqCommentAuthor{Login: "ada"}}, 0, 1).Class
+			jqScreened := jqClass == "no-fork" || jqClass == "reversible-default"
+			if (goState == "screened") != c.screened || jqScreened != c.screened {
+				t.Fatalf("want screened=%v: go %s, jq %s", c.screened, goState, jqClass)
+			}
+		})
+	}
+}
+
+// riskPositions place a case where each screen reads it: the issue in two shapes the
+// screen would otherwise act on, a trusted proposal with changed options, a trusted
+// comment that repeats the options, and one whose options differ only by a format
+// character. %s is the case text.
+var riskPositions = []struct{ name, issue, comment string }{
+	{"issue-single-option", "## Options\nA. Only route\n%s", ""},
+	{"issue-reversible", "default: A\ncaught-by: review\n%s", ""},
+	{"proposal", "## Options\nA. Only route", "## Options\nA. Other route\n%s"},
+	{"same-options", "## Options\nA. Only route", "## Options\nA. Only route\n%s"},
+	{"format-only-options", "## Options\nA. Only route", "## Options\nA. Only\u200b route\n%s"},
+	{"reversible-comment", "default: A\ncaught-by: review", "default: A\ncaught-by: review\n%s"},
+}
+
+// baseJQVeto is the jq screen's risk veto as it stood before the normalised reader, as a
+// standalone program over {body}: a class line among the body's control-cleaned lines, or
+// the one-way / irreversible term in the body.
+const baseJQVeto = `
+def lines: (. // "") | gsub("\r"; "") | split("\n");
+def strip: sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "");
+def nonblank: map(select(test("[^[:space:]]")));
+def demd: gsub("\\*\\*"; "") | gsub("` + "`" + `"; "");
+def clean: gsub("\\p{Cc}"; "");
+(((.body // "") | lines | map(select(test("^[[:space:]]*<!--") | not)))) as $bl
+| ($bl | nonblank | map(strip | demd | clean)) as $blc
+| (($blc | map(select(test("^class:"; "i"))) | length) == 0) as $noClassLine
+| (($bl | join(" ") | test("\\b(one-way|irreversible)\\b"; "i")) | not) as $noOneWayTerm
+| (($noClassLine and $noOneWayTerm) | not)`
+
+// regression: #7423
+// The veto is the base screen's veto OR the normalised reader's, in both readers. Every
+// case, in every position, that the base screen vetoed must still veto at this head: the
+// Go reader must not screen it and the jq screen must not class it as a desk-proceeds
+// answer.
+func TestShowRiskVetoFloor(t *testing.T) {
+	requireJQ(t)
+	f := readyDecisionFixture(t)
+	t.Setenv("ASSAY_INBOX_TRUSTED_JSON", `["ada"]`)
+	t.Setenv("ASSAY_INBOX_RATIFIER", "ada")
+	t.Setenv("ASSAY_INBOX_APPS_JSON", `["example-worker"]`)
+	prog := extractJQFMTProgram(t)
+	item := jqItem{Repo: "example-org/tracker", Number: 7, Title: "Decision", URL: f.issue.URL, Labels: []jqLabel{{Name: "needs-decision"}}}
+	stamp := "2026-01-12T10:00:00Z"
+	cases := append(append([]riskCase{}, riskSpellings...), riskControls...)
+	// Generated lines, fixed seed: a letter, keyword pieces, marks, entities, format
+	// characters and HTML-comment splits in random order, so the floor is checked beyond
+	// the named spellings.
+	pieces := []string{"k", "q", " ", "cl", "ass", "class", ":", "&#58;", "one", "-", "way", "irrev", "ersible",
+		"*", "**", "`", "~", "\\", "\u200b", "\u00ad", "\u2060", "<!-- x -->", "<b>", "</b>", "|", "&#107;"}
+	rng := rand.New(rand.NewPCG(7423, 8073))
+	for i := range 48 {
+		var b strings.Builder
+		for range 3 + rng.IntN(6) {
+			b.WriteString(pieces[rng.IntN(len(pieces))])
+		}
+		cases = append(cases, riskCase{fmt.Sprintf("generated-%02d", i), b.String()})
+	}
+	goFloor, jqFloor, formatOnly := 0, 0, 0
+	for _, p := range riskPositions {
+		for _, c := range cases {
+			t.Run(p.name+"/"+c.name, func(t *testing.T) {
+				source := *f.issue
+				source.Body = strings.Replace(p.issue, "%s", c.text, 1)
+				detail := jqDetail{Body: source.Body, Author: &jqCommentAuthor{Login: "ada"}}
+				var cs []deskkit.Comment
+				if p.comment != "" {
+					body := strings.Replace(p.comment, "%s", c.text, 1)
+					cs = []deskkit.Comment{{Author: deskkit.Account{Login: "example-worker[bot]", ID: 300000006, Type: "Bot"}, Body: body, CreatedAt: stamp, UpdatedAt: stamp}}
+					detail.Comments = []jqComment{{Author: jqCommentAuthor{Login: "example-worker"}, Body: body}}
+				}
+				if baseVeto(&source, cs) {
+					goFloor++
+					if p.name == "format-only-options" {
+						formatOnly++
+					}
+					if got := screenDecision(&source, inboxAction{URL: f.issue.URL}, cs).State; got == "screened" {
+						t.Fatalf("the base screen vetoed this case; the head screens it")
+					}
+				}
+				out, err := exec.Command("jq", "-n", "--arg", "body", source.Body, `{body: $body} | `+baseJQVeto).Output()
+				if err != nil {
+					t.Fatalf("base jq veto: %v", err)
+				}
+				if strings.TrimSpace(string(out)) == "true" {
+					jqFloor++
+					if class := runOracleFormat(t, prog, item, detail, 0, 1).Class; class == "no-fork" || class == "reversible-default" {
+						t.Fatalf("the base jq screen vetoed this case; the head classes it %s", class)
+					}
+				}
+			})
+		}
+	}
+	// The floor must be exercised in both readers, including the format-only options
+	// change, where the base anchored on the comment.
+	t.Logf("base vetoes checked: go %d, jq %d, format-only options %d", goFloor, jqFloor, formatOnly)
+	if goFloor < len(riskPositions) || jqFloor == 0 || formatOnly == 0 {
+		t.Fatalf("floor not exercised: go %d, jq %d, format-only %d", goFloor, jqFloor, formatOnly)
 	}
 }
 

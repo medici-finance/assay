@@ -4,19 +4,28 @@ package main
 //
 // A packet may declare that a step is hard to undo: a `class:` field, a table row headed
 // `class`, or the words "one-way" and "irreversible". Any such declaration is a veto: the
-// desk-proceeds screens (no fork, reversible default) must never fire over it. A veto is
-// only ever too wide, never too narrow, so the text is normalised before it is matched and
-// the same spellings fall to the same answer however the author wrote them.
+// desk-proceeds screens (no fork, reversible default) must never fire over it.
 //
-// The jq screen in plugins/assay/scripts/assay-inbox.sh (def riskdeclared) implements the
-// SAME normalisation, views and patterns; TestShowRiskVetoParity runs one case
-// table through both. Change them together.
+// The veto is baseVeto OR riskDeclared. baseVeto is the screen as it stood before the
+// normalised reader existed, lifted unchanged: the same anchor and option comparison, the
+// same text and the same two patterns. Because it still runs on everything it read then,
+// the veto is never narrower than that screen by construction, whatever the normalised
+// reader does. riskDeclared only adds vetoes: it normalises the text so the same spellings
+// fall to the same answer however the author wrote them, and reads every trusted comment.
+//
+// The jq screen in plugins/assay/scripts/assay-inbox.sh (def riskdeclared, $baseVeto) is
+// built the same way; TestShowRiskVetoParity runs one case table through both, and
+// TestShowRiskVetoFloor checks that both veto every case their base screens vetoed.
+// Change them together.
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // riskEntities is the named-entity set both implementations decode. Numeric references
@@ -37,12 +46,39 @@ var (
 	riskField       = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])_*class_*[ \t]*:`)
 	riskTable       = regexp.MustCompile(`(?i)(?:^|\|)[ \t]*_*class_*[ \t]*\|`)
 	riskOneWay      = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])(?:one(?:[ \t]+|[ \t]*-[ \t]*)way|irreversible)(?:$|[^A-Za-z0-9])`)
-	// The two patterns the veto used before normalisation existed. They are read on the
-	// text as written and on demd of it, the input they had then, so normalising only ever
-	// adds vetoes.
+	// The two patterns the veto used before normalisation existed (baseVeto). riskDeclared
+	// also reads them on every trusted comment, as written and with demd.
 	riskBaseField  = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]])_*class_*[ \t]*:`)
 	riskBaseOneWay = regexp.MustCompile(`(?i)\b(one[-‐‑]way|irreversible)\b`)
 )
+
+// baseVeto is the risk veto exactly as screenDecision computed it before the normalised
+// reader: the anchor loop (trusted App comments only, options compared with control-only
+// cleaning, as the parse cleaned them then) picks raw and body, and the two base patterns
+// read demd of raw, body and the issue's visible text. Where that loop stopped on an edited
+// proposal, the base screen never reached a desk-proceeds answer, so that case vetoes too.
+func baseVeto(iss *deskkit.Issue, cs []deskkit.Comment) bool {
+	raw := iss.Body
+	issueText := deskkit.VisibleDecisionText(raw)
+	body := issueText
+	options := deskkit.ParseDecisionOptionsControlOnly(body)
+	for _, c := range cs {
+		if c.Minimized || c.Author.ID == 0 || c.Author.Type != "Bot" || !deskkit.TrustedAuthorID(c.Author.Login, c.Author.ID) {
+			continue
+		}
+		proposal := deskkit.VisibleDecisionText(c.Body)
+		asked := deskkit.ParseDecisionOptionsControlOnly(proposal)
+		if asked.Stated() && (!slices.Equal(asked.Letters, options.Letters) || !slices.Equal(asked.Texts, options.Texts)) {
+			if c.UpdatedAt == "" || c.UpdatedAt != c.CreatedAt {
+				return true
+			}
+			raw = iss.Body + "\n" + c.Body
+			body, options = proposal, asked
+		}
+	}
+	source := demd(raw + "\n" + body + "\n" + issueText)
+	return riskBaseField.MatchString(source) || riskBaseOneWay.MatchString(source)
+}
 
 func riskDecodeEntities(s string) string {
 	rune1 := func(n int64) string {
@@ -93,8 +129,9 @@ func riskFold(r rune) (rune, bool) {
 	return r, true
 }
 
-// riskNormalise folds s. decode undoes entities first; space turns each mark into a space
-// instead of dropping it.
+// riskNormalise folds s. decode undoes entities first; space turns each mark and each
+// format character into a space instead of dropping it, so neither can join a letter to
+// the keyword in that view.
 func riskNormalise(s string, decode, space bool) string {
 	if decode {
 		s = riskDecodeEntities(s)
@@ -102,7 +139,7 @@ func riskNormalise(s string, decode, space bool) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
-		if space && riskMark(r) {
+		if space && (riskMark(r) || unicode.Is(unicode.Cf, r)) {
 			b.WriteByte(' ')
 		} else if f, ok := riskFold(r); ok {
 			b.WriteRune(f)
@@ -117,9 +154,10 @@ func riskNormalise(s string, decode, space bool) string {
 // out, so `cla<!-- x -->ss:` and `<b>class</b>:` read as the word they spell. Each of those
 // is read three ways: marks dropped, marks spaced, and marks spaced with entities left as
 // written, because a decoded entity or a dropped mark can glue a letter to the keyword and
-// erase the boundary the patterns need. The original two patterns are also read on the
-// text as written and on demd of it (bold markers and backticks removed), which is the
-// text they read before, so every spelling the earlier veto caught still vetoes.
+// erase the boundary the patterns need. The spaced views space format characters too. The original two patterns are also read on the
+// text as written and on demd of it (bold markers and backticks removed). The guarantee
+// that nothing the earlier veto caught now screens comes from baseVeto, not from this
+// function.
 func riskDeclared(text string) bool {
 	for _, t := range []string{text, demd(text)} {
 		if riskBaseField.MatchString(t) || riskBaseOneWay.MatchString(t) {

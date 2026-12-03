@@ -128,6 +128,18 @@ func (o DecisionOptions) Walk() []int {
 // standalone `(recommended)` marker (decMarkerSpans) appears across those options, every
 // marker cut from the text. HTML comments are invisible.
 func ParseDecisionOptions(body string) DecisionOptions {
+	return parseDecisionOptions(body, decClean)
+}
+
+// ParseDecisionOptionsControlOnly is ParseDecisionOptions with the cleaning it had before
+// format (Cf) characters were dropped: control characters only. The inbox risk veto's base
+// screen (deskinbox baseVeto) compares options with it, so it picks the same anchor the
+// screen picked before that change.
+func ParseDecisionOptionsControlOnly(body string) DecisionOptions {
+	return parseDecisionOptions(body, decCleanControl)
+}
+
+func parseDecisionOptions(body string, clean func(string) string) DecisionOptions {
 	bl := decLines(VisibleDecisionText(body))
 	type rawOpt struct{ let, txt string }
 	var raw []rawOpt
@@ -150,7 +162,7 @@ func ParseDecisionOptions(body string) DecisionOptions {
 	}
 	rec, marks := -1, 0
 	for i, o := range raw {
-		if n := len(decMarkerSpans(decStrip(decClean(decDemd(o.txt))))); n > 0 {
+		if n := len(decMarkerSpans(decStrip(clean(decDemd(o.txt))))); n > 0 {
 			rec = i
 			marks += n
 		}
@@ -160,7 +172,7 @@ func ParseDecisionOptions(body string) DecisionOptions {
 	}
 	out := DecisionOptions{Recommended: -1}
 	for i, o := range raw {
-		v := decStrip(decClean(decDemd(o.txt)))
+		v := decStrip(clean(decDemd(o.txt)))
 		v = decStrip(decCutMarkers(v))
 		if v == "" {
 			continue // dropped, as the oracle drops it; a dropped mark is no mark
@@ -252,6 +264,19 @@ func decClean(s string) string {
 	b.Grow(len(s))
 	for _, r := range s {
 		if !unicode.IsControl(r) && !unicode.Is(unicode.Cf, r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// decCleanControl is decClean as it was before format characters were dropped: control
+// runes only.
+func decCleanControl(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if !unicode.IsControl(r) {
 			b.WriteRune(r)
 		}
 	}
