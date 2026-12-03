@@ -304,7 +304,7 @@
     {
       "name": "add --lock-session does not roll the worktree back when the lock fails: the caller gets an unlocked tree it asked to be locked (#3070)",
       "file": "cmd/deskwt/deskwt.go",
-      "old": "\t\tif lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {\n\t\t\tif rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {",
+      "old": "\t\tif lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {\n\t\t\tif rerr := rollback(); rerr != nil {",
       "new": "\t\tif lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {\n\t\t\tif rerr := error(nil); rerr != nil {"
     },
     {

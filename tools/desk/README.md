@@ -104,7 +104,7 @@ changed or discarded.
 | `deskroster` | `set`, `drop`, `list`, `mine`, `width`, `repos`, `apps`, `preflight` | local-only, out-of-git (`preflight` mints a token and runs one read-only transport probe) | no |
 | `muhar` | `-spec <file>` mutation harness, `-j <n>` mutations in flight (isolated tree per worker), `-shard i/n` this invocation's slice of the spec (shards partition it; baseline + control run per shard) | local diagnostic (no `Guard`) | no |
 | `writeguard` | PreToolUse hook (F-34 isolation backstop) | hook | n/a |
-| `deskpushguard` | pre-push hook — refuses a push to a MERGED/CLOSED branch, one carrying a foreign/laundered commit, a single-parent merge masquerade, or a branch point sitting on a stray local `origin/main`, or one introducing a register-entry `id:` collision with an in-flight sibling branch (#22, #72). Every base check uses the remote git is actually pushing to — the hook's first argument, `refs/remotes/<remote>/main` — never an assumed `origin` (#1201). Cannot determine the base (including no remote name, or no `main` on the pushed remote) → prints `COULD-NOT-CHECK` and allows (fail-open, brief-10); that line means UNVERIFIED, not clean | git hook | n/a |
+| `deskpushguard` | pre-push hook — refuses a push to a MERGED/CLOSED branch, one carrying a foreign/laundered commit, a single-parent merge masquerade, or a branch point sitting on a stray local `origin/main`, or one introducing a register-entry `id:` collision with an in-flight sibling branch (#22, #72). Every base check uses the remote git is actually pushing to — the hook's first argument, `refs/remotes/<remote>/main` — never an assumed `origin` (#1201). Cannot determine the base (including no remote name, or no `main` on the pushed remote) → prints `COULD-NOT-CHECK` and allows (fail-open, brief-10); that line means UNVERIFIED, not clean. A failed PR lookup (gh error, an empty, unparseable or stateless answer, or an open state with no PR number) prints `LOOKUP-FAILED`, writes a could-not-check audit line and allows the push for now (#8022); a MERGED/CLOSED answer is refused even without a PR number | git hook | n/a |
 | `desksourceguard` | CI gate — refuses a materialised desk-tools source tree that is not the pinned commit | CI | n/a |
 | `clusterguard` | exec-boundary shim for cluster CLIs (`kubectl`, `flux`, `helm`, `talosctl`, `k9s`) — installed as a directory of symlinks on the FRONT of a session's PATH. Refuses every shimmed CLI unless an operator shell exported `ASSAY_ALLOW_CLUSTER`, logs both verdicts, and otherwise execs the real CLI further along PATH. See [clusterguard — the cluster-CLI exec boundary](#clusterguard--the-cluster-cli-exec-boundary) | PATH shim | n/a |
 
@@ -2303,8 +2303,18 @@ again. A newer observation can supersede the pending receipt. The consumer
 can use each event's stable issue ID to update or withdraw a previously displayed
 request. An empty array requires no delivery or acknowledgement.
 
-A failed discovery or unverifiable item produces a nonzero exit and preserves
-the cursor. Acknowledgement uses local state and requires no new forge read.
+An issue whose action state cannot be verified, or a repository whose issues
+cannot be listed, fails on its own. The batch lists it under `could_not_check`
+with its ID, owner and the act that clears it, and stderr carries one
+`could-not-check` line for each. It yields no event: it is never offered as
+ready, and an earlier offer or delivery for it is neither withdrawn nor
+replaced until a later poll verifies it. An unacknowledged offer or withdrawal
+for it stays pending as held, which supersedes the receipt that carried it.
+Acknowledging a later receipt never confirms a held entry: once a poll can
+check the item again, its act is offered again as `changed` or its withdrawal
+is sent. The verified events are still delivered under the receipt. Only a poll in which no repository could be listed
+exits 6 and preserves the cursor. Acknowledgement uses local state and requires
+no new forge read.
 A corrupt cursor error names its file in the desk state directory under
 `inbox-changes/<scope>/cursor.json`. To recover, pause that consumer, move the
 named file aside for inspection and resume polling. The next complete poll
@@ -2946,6 +2956,7 @@ deskwt prune --no-branches                             # …or skip the branch G
 deskwt prune --no-cache                                # …or skip the cell-cache pressure pass (Step D)
 deskwt role-init <role> [--repo-root <checkout>] [--session <s>] [--no-fetch]   # a desk role's own locked worktree
 deskwt role-clean <role> [--repo-root <checkout>] [--session <s>]              # …and its teardown
+deskwt stranded [--repo <path>]                        # read-only: out-of-prefix, ownerless-locked trees and how to clear them
 ```
 
 `deskwt` generates its help with Cobra: `deskwt --help`, `deskwt <verb> --help` and
@@ -3052,6 +3063,18 @@ inventory and lists every observable change.
   (a worker or review dispatch: this checkout's origin; a cross-repository verifier: its
   tracking repository). The flag must agree with any namespace the home records, and it
   relaxes no other gate.
+
+- **`stranded`** is a READ-ONLY report on the trees no desk verb clears: a registered
+  worktree OUTSIDE the sanctioned prefixes whose lock names no session (`remove` refuses it,
+  `prune` keeps it as protected). It lists every such tree. A tree that is clean (no tracked
+  change, no untracked or ignored file, no operation in progress) and whose HEAD is on a branch
+  equal to its upstream is printed as `CLEAR`, with the `git worktree unlock` and
+  `git worktree remove` commands a person runs; every other one is `KEEP` with the reason.
+  Every row shows the lock reason, so a hold someone wrote by hand is seen before the unlock. It
+  unlocks, removes and resets nothing, and widens no prefix. When such a tree holds the branch
+  `add` was asked for, the held-branch refusal names it on a `Stranded holder:` line and points
+  at this report; `prune --reap-dead-sessions --dry-run` states how many out-of-prefix trees
+  it keeps before it lists them.
 
 - **`prune`** exists because stale worktrees accumulate (the desk loops spawn one per worker
   and rarely remove them — ~1065 observed) until tooling breaks: the bash sandbox hits

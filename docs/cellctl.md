@@ -1712,16 +1712,23 @@ fragment, which `cellctl check` verifies separately (below).
 ### `cellctl check` — the codex harness block
 
 Only asked for when `CELL_HARNESS=codex` (a claude cell reports the whole block `n/a`, never
-silently skipped):
+silently skipped). On a scrubbed cell every row that runs `codex` runs it the way the cell's
+launch does: with `CODEX_HOME=<cell home>/.codex` and the composed launch `PATH` (its trailing part
+is `CELL_PATH`), so a row reads the cell's own Codex home, never the home of the shell running
+`check`. Like `cellctl smoke`, it is handed only the composed environment allowlist, never the
+environment of the shell running `check`. When that environment cannot be composed (an
+unresolvable Go cache policy, or a forge endpoint that cannot be exported), `check` prints one
+`MISS` row naming why and the Codex rows fail; a launch or `smoke` refuses on the same error. A house or k8s cell's launch keeps the operator's own Codex home, so its rows read the
+checker's environment.
 
 | Row | What it proves |
 |---|---|
 | `codex on PATH` | `command -v codex` |
 | `codex --version` | the binary actually runs |
-| `codex authenticated` | `codex login status` (or its `--json` form), whichever the installed build answers |
+| `codex authenticated` | `codex login status` (or its `--json` form), whichever the installed build answers. A saved login passes this even when its credential can no longer refresh; on a scrubbed cell `cellctl smoke <cell>` makes a real call and is the check that it still answers |
 | `[features] multi_agent = true` | read via a `codex config get`-style verb when the build advertises one, else a literal read of `~/.codex/config.toml` (`CODEX_HOME` respected); a `-c` override on the invocation itself is not visible to this row, which the row's own text says |
 | resident-rules fragment present | the checkout's own root `AGENTS.md` (`$CELL_REPO/AGENTS.md`) carries the fragment's marker text |
-| skills discoverable | **either** the marketplace plugin arm (`codex plugin list` reports `assay`) **or** the file-placement arm (`.agents/skills/` holds at least one skill directory) — see `docs/adopting-assay.md`'s two Codex install arms |
+| skills discoverable | **either** the marketplace plugin arm (`codex plugin list`, under the cell's Codex home on a scrubbed cell, reports `assay`) **or** the file-placement arm (`.agents/skills/` holds at least one skill directory) — see `docs/adopting-assay.md`'s two Codex install arms |
 
 Every codex CLI verb this block probes has moved across releases (per the codex-smoke-run
 findings), so the probe is defensive: it tries the documented spelling first and never hard-codes
@@ -2602,7 +2609,7 @@ images. This local command makes no cluster or model call and grants no activati
 `CELL_KIND=k8s` keeps its existing local launch path unless the cell explicitly
 sets `CELL_KUBERNETES_CONFIG` to an absolute `cell-kube-compat-v1` JSON file.
 The closed schema and unresolved example are in
-`containers/k8s/compatibility/`. The example pins the published v1.0.65 role images
+`containers/k8s/compatibility/`. The example pins the candidate's published role images
 for `linux/amd64`, but is not deployable: agent, initialization and actual operator
 values need qualification. A missing or invalid explicit profile makes no API
 operation. There is no ambient context discovery,
@@ -2693,7 +2700,8 @@ continuation and conversation continuation are separate: a PVC only proves the
 filesystem part. A new clean Pod starts a new agent execution; this profile makes
 no conversation-resume or unattended crash/partition recovery promise.
 
-The opt-in component and example bind the published v1.0.65 role manifest digests;
+The opt-in component and example bind the candidate's published role manifest digests,
+which the release roll re-pins once a maintainer applies its staged patch (the CI check catches drift until then);
 its [candidate record and preparation handoff](../containers/k8s/components/compatibility-cellctl/README.md)
 identify the exact release source, artifact checksum and remaining operator acts.
 The historical base still uses v1.0.52. Both select Linux AMD64 nodes; a multi-platform
