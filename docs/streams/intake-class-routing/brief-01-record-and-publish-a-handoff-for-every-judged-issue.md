@@ -241,5 +241,64 @@ Tally: 7 rows. 6 passed (1, 2, 3, 4, 6, 7) in the closed container bracket. 1 co
 
 **VERIFY: BLOCKED** — row 5 could-not-run (it printed 0 in the admitted home with heldByStreamCap 23; the placeholder root is another repository's stream root; medici-finance/assay#6898); rows 1, 2, 3, 4, 6 and 7 pass.
 
+### Verification 2026-12-03 at 3cc6967ba3da
+
+Independent post-merge verification of merged main 3cc6967ba3daa2abefce10f94aa99440555a42cb by a non-implementer verifier: model claude-opus-5-5, tier strong. The delivery is PR #6309 (merge 8a1afee596d8, first parent 83f7b9ebd512). No commit after 77ff0f2222a2 changes the reference, the plant file, the example test or the intake skill. Pre-work admission: deskdispatch --check-verifier exited 0 before any row ran, binding run 20ccfcfe6267, source 3cc6967ba3da, model claude-opus-5-5 and tier strong. The Verify table is not protected; re-derivation (deskpathguard rederive) found 7 rows, every one from-base, and 0 author-added.
+
+Lanes and attempts. The host row ran first and the container bracket last.
+
+1. Attempt 1 (09:04:30Z to 09:04:58Z) ran row 5 (class check +flow, env host:intake-installation) on the host with `statusgen verifyrun --rows 5` in the admitted home. It used the pinned release binary directly, with no forge credential variable in the row environment and an empty gh configuration directory. Its tool-written witness follows.
+2. Attempt 2 (09:06:25Z to 09:07:17Z) ran rows 1, 2, 3, 4, 6 and 7, the check:ci rows, under one closed admission bracket. `--open-bracket` ran on the host with a new empty module cache and a roster copy. `--sandbox=container-netns` ran inside `docker run --rm --network none --read-only` on the release-pinned runner image, referenced by digest only and run natively for arm64: `ghcr.io/medici-finance/verify-runner@sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e`. That digest is read from the v1.0.97 release asset verify-runner-image.txt (sha256 61dd674bdac3d676c30a784b8f400727e71e10fed616c79f08350966bcd6870f, as listed in that release's checksums.txt). `--close-bracket` ran on the host from the same working directory as the open step.
+
+Inside the container the user was non-root (uid 501). The home, its git directory, the receipt, the roster copy and the module cache were mounted read-only. The module proxy was off and the toolchain local. HOME, the build cache and the temp directory were on a container-local tmpfs, with no key, App configuration or forge credential. The declared verifier Git environment was set. Only the witness directory was writable. `statusgen verifyrun --bracket-digest` on the closed witness reports `verdict=match span-lines=tree-digest:1,container-image:1,attestation:1`.
+
+Host witness for row 5 (attempt 1), the tool-written bytes:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 5 | `statusgen --root . --next-up --span 100000 \| grep -c '"stream": *"issue-loop"'` | fail exit=1 | sha256:bd7878bdc0d3 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8235 run=20ccfcfe62679767cb370b18fe62cfb860b26a0ce26fc39d836e601013cdb57b source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/intake-class-routing/brief-01-record-and-publish-a-handoff-for-every-judged-issue.md model=claude-opus-5-5 tier=strong
+
+Row 5 disposition. The tool-written cell reads `fail exit=1` because `grep -c` printed 0 in the admitted home. That is not an observed failure of the row's obligation. The same next-up output in the home, read once more on the host after attempt 1 with no acceptance credit, reports `heldByStreamCap` 19 and no `heldByDriveWorkerCap` (absent, so 0), with 37 eligible rows and 18 shown. The row's Expect states that a printed 0 with either count above 0 is could-not-check. The admitted home also has no issue-loop stream. The row's env is host:intake-installation, the root that holds the placeholder, and on this installation that root is another repository's stream root, which no admitted verifier home is. So row 5 is could-not-run here. It stays held on medici-finance/assay#6898, which is open and records this same hold and the two ways to lift it: a reviewed amendment naming the root row 5 reads, or a verify lane admitting a run at that root.
+
+| # | Command | Expected | Observed | Date | Runner |
+|---|---------|----------|----------|------|--------|
+| 5 | `statusgen --root . --next-up --span 100000 \| grep -c '"stream": *"issue-loop"'` | prints 1 in the root that holds the placeholder, after one direct repair was recorded and published by the reference's steps; a printed 0 with heldByStreamCap or heldByDriveWorkerCap above 0 is could-not-check | could-not-run: the row's root is not the admitted home. In the admitted home the command printed 0 (exit 1), with heldByStreamCap 19 and heldByDriveWorkerCap absent, and the home has no issue-loop stream. The placeholder root is another repository's stream root, which no admitted verifier home is. Blocker: medici-finance/assay#6898 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3daa2abefce10f94aa99440555a42cb (claude-opus-5-5 verifier, tier strong) (on-behalf-of human:ian) |
+
+Container witness (attempt 2), the closed witness file's bytes:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffProcedureExamples$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestHandoffProcedureExamples ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `(cd tools/desk && o=$(mktemp "${TMPDIR:-/tmp}/icr.XXXXXX") && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestHandoffExamplesFlagPlant$' ./cmd/scanloop > "$o" && grep -q -- '--- PASS: TestHandoffExamplesFlagPlant ' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `test "$(wc -l < plugins/assay/skills/intake-desk/SKILL.md)" -le 710 && grep -c 'references/intake-handoff.md' plugins/assay/skills/intake-desk/SKILL.md` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `(cd tools/skillslint && GOWORK=off go test -count=1 ./...)` | pass exit=0 sandbox=container-netns | sha256:d9d396892d0f | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `statusgen --consumers --brief assay:assay:intake-class-routing:01` | pass exit=0 sandbox=container-netns | sha256:53efcb67cc9b | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `(k=$(tr '\n' ' ' < plugins/assay/skills/intake-desk/SKILL.md) && r=$(tr '\n' ' ' < plugins/assay/references/intake-handoff.md) && for p in 'scrub its free-text' 'not an assignment authority' 'Do not promote raw placeholders'; do case "$k" in *"$p"*) ;; *) echo "skill lost: $p"; exit 1;; esac; done && for p in 'scrub its free-text' 'spec/intake-handoff-v1.md'; do case "$r" in *"$p"*) ;; *) echo "reference lacks: $p"; exit 1;; esac; done)` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:432415006cc99a772bdd4eaf55c05b03d63b9b73600b7ebdd1d4ecd1723248b1
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8235 run=20ccfcfe62679767cb370b18fe62cfb860b26a0ce26fc39d836e601013cdb57b source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/intake-class-routing/brief-01-record-and-publish-a-handoff-for-every-judged-issue.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=20ccfcfe62679767cb370b18fe62cfb860b26a0ce26fc39d836e601013cdb57b source=3cc6967ba3daa2abefce10f94aa99440555a42cb tree=sha256:432415006cc99a772bdd4eaf55c05b03d63b9b73600b7ebdd1d4ecd1723248b1 witness=sha256:2bd8020aaf357f93e6a61b8fecf7deb4376a67273b5334fdcb7b1b0b259a036c opened=2026-12-03T09:06:02Z closed=2026-12-03T09:07:30Z before=receipt after=check-verifier
+
+Output assertions. verifyrun grades the exit code. Row 3's output digest sha256:4355a46b19d3 is the digest of the single line "1", so it printed 1. Row 7's digest sha256:e3b0c44298fc is the digest of empty output, so it printed nothing. Row 6 exited 0, and `statusgen --consumers` exits 1 when any routing claim is disproved and 2 when the diff cannot be taken, so the run disproved no claim. Row 4 exited 0 under `go test ./...`, so no package failed.
+
+Risk-bearing values. Every risk answer is "no" and none is irreversible. The enumeration covers the delivering diff 83f7b9ebd512..8a1afee596d8, eight paths: the reference, its generated copy, the skill and its generated copy, the harness digest, the changelog fragment, the example test and the plant file. No later commit changes the reference, the plant file or the example test. The literals it introduces, re-read at 3cc6967ba3da:
+
+- `n != 6` @ tools/desk/cmd/scanloop/procedure_examples_test.go:100
+- `n != 3` @ tools/desk/cmd/scanloop/procedure_examples_test.go:128
+- `len(problems) != 3` @ tools/desk/cmd/scanloop/procedure_examples_test.go:131
+- planted defect lines 8, 31 and 50 @ tools/desk/cmd/scanloop/procedure_examples_test.go:137-139
+- `found != 1` @ tools/desk/cmd/scanloop/procedure_examples_test.go:148
+
+Row 3 also pins the skill bound `-le 710`. The skill is 655 lines at this commit. Each is a test or procedure constant, reversible by an edit, so the ranking only orders them. The example count and the planted lines rank first, because a wrong value there would let the example check pass vacuously.
+
+- RISK-VALUE: DERIVED — `n != 6` @ tools/desk/cmd/scanloop/procedure_examples_test.go:100 — the reference's judgment table has exactly 6 rows (reference lines 34 to 39), and the reference carries exactly 6 expect labels (lines 68, 91, 114, 137, 160 and 183), one per row as Task 2 requires.
+- RISK-VALUE: DERIVED — planted lines 8, 31 and 50 @ tools/desk/cmd/scanloop/procedure_examples_test.go:137-139 — they equal the three expect labels in the plant file (lines 8, 31 and 50). The record after line 50 is the brief's planted direct repair whose successor differs from its item, and the test requires it reported exactly once.
+
+Tally: 7 rows. 6 passed (1, 2, 3, 4, 6, 7) in the closed container bracket. 1 could-not-run (5: the row's root is not the admitted home, medici-finance/assay#6898). No obligation was observed to fail.
+
+**VERIFY: BLOCKED** — row 5 could-not-run (it printed 0 in the admitted home with heldByStreamCap 19; the placeholder root is another repository's stream root; medici-finance/assay#6898); rows 1, 2, 3, 4, 6 and 7 pass.
+
 ## Review
 Gate: model (from frontmatter — all four risk answers no). Reviewer records verdict + date in the stream README table.
