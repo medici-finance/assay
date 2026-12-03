@@ -6,6 +6,7 @@ package main
 // by remove and by prune.
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -166,10 +167,15 @@ func TestSiblingSnapshotReadOnlyMain(t *testing.T) {
 		t.Fatalf("snapshot lib.txt = %q, want the merged-main content (not a local commit or a dirty edit)", got)
 	}
 	snap := filepath.Join(parent, "libsib")
-	for _, absent := range []string{"untracked.txt", ".git"} {
-		if _, err := os.Lstat(filepath.Join(snap, absent)); !os.IsNotExist(err) {
-			t.Fatalf("snapshot carries %s from the working tree (err=%v)", absent, err)
-		}
+	if _, err := os.Lstat(filepath.Join(snap, "untracked.txt")); !os.IsNotExist(err) {
+		t.Fatalf("snapshot carries untracked.txt from the working tree (err=%v)", err)
+	}
+	// Its only .git is the inert boundary file, never the sibling's repository.
+	if fi, err := os.Lstat(filepath.Join(snap, ".git")); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("snapshot .git is not the inert boundary file (err=%v)", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(snap, ".git")); string(b) != "gitdir: .git/verify-snapshot-is-not-a-repository\n" {
+		t.Fatalf("snapshot .git = %q, want the inert boundary", b)
 	}
 	marker, _ := os.ReadFile(filepath.Join(parent, vpMarker))
 	if !strings.Contains(string(marker), "sibling libsib "+sha) {
@@ -315,4 +321,88 @@ func TestPruneRemovesVerifyParent(t *testing.T) {
 	if !strings.Contains(errout, "verify-parents-removed 2") {
 		t.Fatalf("prune summary does not count the parents; stderr:\n%s", errout)
 	}
+}
+
+// assertNoVerifyParent fails when a failed add left its per-run parent behind: a re-dispatch
+// under the same session-scoped name would otherwise be refused until prune's window passes.
+func assertNoVerifyParent(t *testing.T, work, name, errout string) {
+	t.Helper()
+	if _, err := os.Lstat(verifyParentPath(work, name)); !os.IsNotExist(err) {
+		t.Fatalf("a rolled-back add left its per-run parent behind (err=%v); stderr:\n%s", err, errout)
+	}
+}
+
+// A role-transport failure rolls back the per-run parent with the home.
+// regression: #7972
+func TestVPTransportRollback(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	unlockTree(t, filepath.Dir(work))
+	newSibling(t, work, "libsib")
+	sshOperatorCheckout(t, work, "git@corp-alias:example-org/tracker.git")
+	old := sshConfigHostname
+	sshConfigHostname = func(alias string) (string, error) { return alias, nil } // resolves to no qualified host
+	t.Cleanup(func() { sshConfigHostname = old })
+
+	args := []string{"add", "verify-tp", "--detach", "--verify-parent", "--sibling", "libsib", "--role", "verifier"}
+	rc, errout := runCapErr(t, args)
+	if rc != deskkit.ExitRefused || !strings.Contains(errout, "ROLLED BACK") {
+		t.Fatalf("add with a failing transport rc = %d, want %d and a rollback; stderr:\n%s", rc, deskkit.ExitRefused, errout)
+	}
+	assertNoVerifyParent(t, work, "verify-tp", errout)
+	// The same name is not refused as "already exists" on the retry.
+	if _, errout = runCapErr(t, args); strings.Contains(errout, "already exists") {
+		t.Fatalf("a retry was refused over the rolled-back parent; stderr:\n%s", errout)
+	}
+}
+
+// A lock-session failure rolls back the per-run parent with the home.
+// regression: #7972
+func TestVPLockRollback(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	unlockTree(t, filepath.Dir(work))
+	newSibling(t, work, "libsib")
+	old := worktreeLockFn
+	t.Cleanup(func() { worktreeLockFn = old })
+	worktreeLockFn = func(string, string, string) error { return errors.New("lock refused (fixture)") }
+
+	rc, errout := runCapErr(t, []string{"add", "verify-lk", "--detach", "--verify-parent", "--sibling", "libsib",
+		"--lock-session", "sess-42"})
+	if rc != deskkit.ExitUnverifiable || !strings.Contains(errout, "ROLLED BACK") {
+		t.Fatalf("add with a failing lock rc = %d, want %d and a rollback; stderr:\n%s", rc, deskkit.ExitUnverifiable, errout)
+	}
+	assertAddRolledBack(t, work, filepath.Join(verifyParentPath(work, "verify-lk"), homeLeaf("verify-lk")))
+	assertNoVerifyParent(t, work, "verify-lk", errout)
+}
+
+// git run anywhere in the per-run parent outside the home (a snapshot, a directory inside
+// one, the module cache, the parent itself) fails closed instead of walking up to the
+// dispatching repository's shared checkout; the home is still its own worktree.
+// regression: #7972
+func TestSnapshotGitBoundary(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	unlockTree(t, filepath.Dir(work))
+	newSibling(t, work, "libsib")
+
+	if rc, _ := addVerify(t, "verify-gb", "libsib"); rc != deskkit.ExitOK {
+		t.Fatalf("add rc = %d, want 0", rc)
+	}
+	parent := verifyParentPath(work, "verify-gb")
+	for _, d := range []string{filepath.Join(parent, "libsib"), filepath.Join(parent, "libsib", "pkg"),
+		filepath.Join(parent, vpModCache), parent} {
+		if out, err := runGit(d, "rev-parse", "--show-toplevel"); err == nil {
+			t.Fatalf("git in %s resolved a repository (%s) instead of failing closed", d, strings.TrimSpace(out))
+		}
+	}
+	home := filepath.Join(parent, homeLeaf("verify-gb"))
+	if out, err := runGit(home, "rev-parse", "--show-toplevel"); err != nil || resolvePath(strings.TrimSpace(out)) != resolvePath(home) {
+		t.Fatalf("the home is not its own worktree: %q, %v", out, err)
+	}
+	// The home's removal still clears the whole parent, boundary file included.
+	if rc := run([]string{"remove", home}); rc != deskkit.ExitOK {
+		t.Fatalf("remove rc = %d, want 0", rc)
+	}
+	gone(t, parent, "")
 }

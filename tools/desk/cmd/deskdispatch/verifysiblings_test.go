@@ -42,6 +42,12 @@ func TestVerifierSnapshotsSiblings(t *testing.T) {
 			t.Fatalf("prompt does not name %q", want)
 		}
 	}
+	// The module-cache line defers to common clause C7 (pass the inherited caches) rather
+	// than telling the verifier to point GOMODCACHE at a cache of its own.
+	if !strings.Contains(string(body), "Keep passing the inherited `GOCACHE` and `GOMODCACHE`") ||
+		strings.Contains(string(body), "GOPROXY=file://") {
+		t.Fatalf("the module-cache line contradicts C7 (inherited GOCACHE/GOMODCACHE)")
+	}
 }
 
 // A worker home gets no per-run parent.

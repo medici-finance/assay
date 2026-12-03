@@ -643,6 +643,17 @@ func runAdd(o addOpts) (err error) {
 		if snapDetail, err = provisionVerifyParent(guard, parent, "tracker-"+name, sources); err != nil {
 			return err
 		}
+		// The one choke point for the parent: from here on, ANY error return removes it,
+		// whether or not the failing branch remembered to call rollback(). Without this, a
+		// failure branch that removed only the home left verify-<key>/ behind, and every
+		// same-name re-dispatch was refused until prune's fresh-worktree window passed.
+		defer func() {
+			if err != nil {
+				if perr := removeVerifyParent(parent); perr != nil {
+					err = fmt.Errorf("%w; rollback of the per-run parent failed: %v", err, perr)
+				}
+			}
+		}()
 	}
 	// rollback removes the just-made home and, with --verify-parent, its whole parent.
 	rollback := func() error {
@@ -711,7 +722,7 @@ func runAdd(o addOpts) (err error) {
 		// and rolled back when git does not then resolve exactly that transport.
 		transportDetail, terr := wireRoleTransport(resolvePath(target), roleKey, repo)
 		if terr != nil {
-			if rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {
+			if rerr := rollback(); rerr != nil {
 				return fmt.Errorf("%w; rollback failed: %v", terr, rerr)
 			}
 			fmt.Fprintln(os.Stderr, "deskwt: worktree ROLLED BACK")
@@ -745,7 +756,7 @@ func runAdd(o addOpts) (err error) {
 	// treat as ownerless.
 	if *lockSession != "" {
 		if lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {
-			if rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {
+			if rerr := rollback(); rerr != nil {
 				return fmt.Errorf("%w; rollback failed: %v", lerr, rerr)
 			}
 			fmt.Fprintln(os.Stderr, "deskwt: worktree ROLLED BACK")

@@ -55,7 +55,10 @@ func writeVerifyParentLine(b *strings.Builder, home string, siblings []string) {
 			"main (`refs/remotes/origin/main`), owned by this run alone. Never write there; never read a sibling's "+
 			"shared working tree instead.\n", strings.Join(names, ", "))
 	}
-	fmt.Fprintf(b, "- **Module cache:** `%s` — this run's own, empty at start. For an offline build set "+
-		"`GOMODCACHE=%s` with `GOPROXY=off` or `GOPROXY=file://<an existing populated cache>/cache/download`; "+
-		"the parent and everything in it are removed with your home.\n", cache, cache)
+	// The common clause C7 binds every dispatched agent to the INHERITED GOCACHE and
+	// GOMODCACHE, so this line never tells the verifier to point either one elsewhere: the
+	// per-run cache is named only for a run that inherited no module cache at all.
+	fmt.Fprintf(b, "- **Module cache:** `%s` — this run's own, empty at start, removed with your home. "+
+		"Keep passing the inherited `GOCACHE` and `GOMODCACHE` on every Go command (common clause C7); "+
+		"only when this run inherited no `GOMODCACHE` at all, use `GOMODCACHE=%s` with `GOPROXY=off`.\n", cache, cache)
 }

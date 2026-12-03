@@ -46,7 +46,7 @@
     {
       "name": "refuse but do not roll back (the role worktree is left on disk with the inherited transport)",
       "file": "cmd/deskwt/deskwt.go",
-      "old": "transportDetail, terr := wireRoleTransport(resolvePath(target), roleKey, repo)\n\t\tif terr != nil {\n\t\t\tif rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {\n\t\t\t\treturn fmt.Errorf(\"%w; rollback failed: %v\", terr, rerr)\n\t\t\t}\n\t\t\tfmt.Fprintln(os.Stderr, \"deskwt: worktree ROLLED BACK\")\n\t\t\treturn terr\n\t\t}",
+      "old": "transportDetail, terr := wireRoleTransport(resolvePath(target), roleKey, repo)\n\t\tif terr != nil {\n\t\t\tif rerr := rollback(); rerr != nil {\n\t\t\t\treturn fmt.Errorf(\"%w; rollback failed: %v\", terr, rerr)\n\t\t\t}\n\t\t\tfmt.Fprintln(os.Stderr, \"deskwt: worktree ROLLED BACK\")\n\t\t\treturn terr\n\t\t}",
       "new": "transportDetail, terr := wireRoleTransport(resolvePath(target), roleKey, repo)\n\t\tif terr != nil {\n\t\t\treturn terr\n\t\t}"
     },
     {

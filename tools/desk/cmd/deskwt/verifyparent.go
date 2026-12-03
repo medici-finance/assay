@@ -19,8 +19,9 @@ package main
 // The parent is created with an exclusive mkdir, so two runs can never share one, and it
 // carries a marker naming its home leaf and its snapshots. Removal (`deskwt remove` of the
 // home, or a prune sweep) deletes the parent only when no registered worktree remains
-// under it and it holds nothing but the marker, the module cache and the snapshots the
-// marker names.
+// under it and it holds nothing but the marker, the module cache, its inert .git boundary
+// file and the snapshots the marker names. The parent and every snapshot carry that .git
+// file so git run in them fails closed rather than resolving to the shared checkout.
 
 import (
 	"bufio"
@@ -41,6 +42,14 @@ const (
 	verifyParentPrefix = "verify-"
 	verifyParentMarker = ".verify-parent"
 	verifyModCacheDir  = ".modcache"
+	// gitBoundaryName is the inert git file written into the parent and into every snapshot.
+	// Neither is a repository, and both sit inside the dispatching repository's own work tree
+	// (.claude/worktrees/ is ignored, but git discovery does not stop at ignored
+	// directories), so without it git run in a snapshot would walk up to the SHARED checkout
+	// and read, or write, that instead. The file's gitdir names a path under itself, which
+	// can never exist, so git fails closed with "not a git repository" instead.
+	gitBoundaryName    = ".git"
+	gitBoundaryContent = "gitdir: .git/verify-snapshot-is-not-a-repository\n"
 	// snapshotMainRef is the merged-main ref a sibling snapshot is cut from, spelled in
 	// full so a stray local refs/heads/origin/main can never shadow it.
 	snapshotMainRef = "refs/remotes/origin/main"
@@ -168,7 +177,29 @@ func snapshotSibling(src siblingSource, dest string) error {
 	if _, err := repo.MaterialiseTree(src.sha, dest); err != nil {
 		return deskkit.Unverifiable("cannot write the snapshot of sibling "+src.name, err)
 	}
+	// The tree never carries a .git element (materialise refuses one), so this is the
+	// snapshot's only one.
+	if err := writeGitBoundary(dest); err != nil {
+		return err
+	}
 	return makeReadOnly(dest)
+}
+
+// writeGitBoundary writes the inert git file (gitBoundaryName) into dir, exclusively.
+func writeGitBoundary(dir string) error {
+	p := filepath.Join(dir, gitBoundaryName)
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o444)
+	if err != nil {
+		return deskkit.Unverifiable("cannot write the git boundary "+p, err)
+	}
+	_, werr := f.WriteString(gitBoundaryContent)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return deskkit.Unverifiable("cannot write the git boundary "+p, werr)
+	}
+	return nil
 }
 
 // makeReadOnly clears every write bit under root (symlinks are left alone; chmod would
@@ -273,7 +304,7 @@ func verifyParentHold(parent string, registered map[string]bool, homeGoing bool)
 	var stray []string
 	for _, e := range entries {
 		n := e.Name()
-		if n == verifyParentMarker || n == verifyModCacheDir || m.siblings[n] || (homeGoing && n == m.home) {
+		if n == verifyParentMarker || n == verifyModCacheDir || n == gitBoundaryName || m.siblings[n] || (homeGoing && n == m.home) {
 			continue
 		}
 		stray = append(stray, n)
@@ -381,6 +412,11 @@ func provisionVerifyParent(guard *pathGuard, parent, leaf string, sources []sibl
 			return "", fmt.Errorf("%w; rollback of the per-run parent failed: %v", err, rerr)
 		}
 		return "", err
+	}
+	// The parent's own git boundary first: it also covers the module cache, and the
+	// snapshots while they are being written.
+	if err := writeGitBoundary(parent); err != nil {
+		return fail(err)
 	}
 	if err := writeVerifyMarker(parent, leaf, sources); err != nil {
 		return fail(deskkit.Unverifiable("cannot write the per-run parent marker in "+parent, err))

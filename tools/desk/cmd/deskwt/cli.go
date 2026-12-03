@@ -380,8 +380,10 @@ verify-<key>/<NAME> from the tree of that sibling repository's refs/remotes/orig
 from its object store (the checkout beside this one; never its working tree, and add does not
 fetch; regular and executable files only, no symlinks or submodules), so ../<NAME>
 from the home resolves to this run's snapshot. An empty per-run module cache,
-verify-<key>/.modcache, goes with it. remove and prune delete the whole parent once its home
-is gone and it holds only its marker, the cache and the snapshots the marker names.
+verify-<key>/.modcache, goes with it. The parent and each snapshot carry an inert .git file,
+so git run in them fails with "not a git repository" instead of reaching the shared checkout.
+remove and prune delete the whole parent once its home is gone and it holds only its marker,
+the cache, that .git file and the snapshots the marker names.
 
 add --base <full-commit> --upstream <full-remote-ref> checks that the remote ref
 resolves to that commit before allocating. It checks out the immutable commit with
