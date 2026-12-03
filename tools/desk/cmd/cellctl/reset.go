@@ -332,8 +332,16 @@ func (c *Cell) resetCell(plan resetPlan) (err error) {
 		if e = cellcache.Recover(*policy, true); e != nil {
 			return e
 		}
-		if _, e = cellcache.Wipe(*policy, false); e != nil {
+		wiped, e := cellcache.Wipe(*policy, false)
+		if e != nil {
 			return e
+		}
+		// A wipe under a live record now ends clean when it leaves no
+		// pressure, so it no longer fails on the record itself. Reset has just
+		// cleared every record, so one here enrolled after quiescence: the
+		// caches were not wiped, and reset must not report that they were.
+		if n := len(wiped.SkippedActive); n > 0 {
+			return fmt.Errorf("cache wipe kept data for %d consumer record(s) enrolled after quiescence", n)
 		}
 	} else if !os.IsNotExist(e) {
 		return e

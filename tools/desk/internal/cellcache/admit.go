@@ -213,6 +213,11 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 		return no("recorded measurement belongs to another root or domain")
 	}
 	if rep.DryRun || rep.Outcome != "checked-clean" || len(rep.Failures) > 0 {
+		if rep.Wipe {
+			// A wipe that could not end clean leaves that record behind; the
+			// operator's next step is a clean after it, so say so (#8132).
+			return no("last recorded pass was a wipe that did not end in a clean full measurement (outcome %s), so a clean must follow the wipe", rep.Outcome)
+		}
 		return no("last recorded pass was not a clean full measurement")
 	}
 	est := rep.After.LogicalBytes

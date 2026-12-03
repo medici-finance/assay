@@ -252,8 +252,12 @@ trim age and reports the shortfall as untrimmable, rather than evicting every
 entry past the floor on each pass. Pressure with no consumer records still removes the compiler
 and module roots whole, as before. An explicit `cellctl cache <cell> wipe` that
 finds live records runs the same trim with a target of zero, so it removes every
-entry older than the safety floor, and still reports `storage-deferred`,
-because it could not discard the rest. A dry run
+entry older than the safety floor and keeps the rest. Its outcome, like every
+pass's, is decided by the measurement after it: when no pressure remains it
+records `checked-clean` (its reason names the records it kept data for), so the
+next launch admits without a second `clean`; when pressure remains it records
+`storage-deferred`, and a launch refusing that record says that a clean must
+follow the wipe. A dry run
 (`status`, `deskwt prune --dry-run`) trims nothing.
 
 A policy recorded before these settings existed has no trim age, low-water mark

@@ -510,6 +510,24 @@
       "file": "internal/cellcache/tmpsweep.go",
       "old": "res.Held = append(res.Held, fmt.Sprintf(",
       "new": "_ = append(res.Held, fmt.Sprintf("
+    },
+    {
+      "name": "a wipe under live records records storage-deferred though its final measurement shows no pressure (launch then needs a second clean)",
+      "file": "internal/cellcache/cache.go",
+      "old": "} else if pressure(r.After, m.p) {",
+      "new": "} else if (r.Wipe && len(r.SkippedActive) > 0) || pressure(r.After, m.p) {"
+    },
+    {
+      "name": "any trim under live records records storage-deferred though its final measurement shows no pressure (the class beyond the wipe)",
+      "file": "internal/cellcache/cache.go",
+      "old": "} else if pressure(r.After, m.p) {",
+      "new": "} else if pressure(r.After, m.p) || (r.LowWater != nil && len(r.SkippedActive) > 0) {"
+    },
+    {
+      "name": "a launch refusing a wipe that did not end clean does not name the clean that must follow it",
+      "file": "internal/cellcache/admit.go",
+      "old": "\t\tif rep.Wipe {\n",
+      "new": "\t\tif false {\n"
     }
   ]
 }

@@ -1,0 +1,2 @@
+### Fixed
+- `cellctl cache <cell> wipe` under live consumer records now records `checked-clean` when its measurement afterwards shows no pressure, so the next launch admits without a second `clean`. A wipe that leaves pressure still records `storage-deferred`, and the launch refusal says that a `clean` must follow the wipe. `cellctl reset` still fails if a consumer record enrolled after quiescence keeps the wipe from removing everything.
