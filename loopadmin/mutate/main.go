@@ -4,6 +4,11 @@
 // there. The test must FAIL: a mutation that leaves it green means the test
 // does not guard the behaviour it names.
 //
+// Before any mutant is scored, an unmutated control copy must build with its
+// tests. A control that does not build means the harness is broken (the copy
+// does not resolve the way the real build does), and the run stops there
+// rather than reporting every mutant as one that does not build.
+//
 //	cd loopadmin && go run ./mutate -map testdata/mutations.json
 package main
 
@@ -72,6 +77,9 @@ func run(mapPath, only string) error {
 		_ = os.RemoveAll(gocache)
 		os.Exit(130)
 	}()
+	if out, err := control(gocache); err != nil {
+		return fmt.Errorf("harness broken: the unmutated control build failed in the scratch copy, so no mutant was scored: %v\n%s", err, out)
+	}
 	bad := 0
 	ran := 0
 	for _, m := range ms {
@@ -103,13 +111,33 @@ func run(mapPath, only string) error {
 	return nil
 }
 
+// control builds an unmutated scratch copy of the module with its tests
+// (`go test -run '^$'` compiles every package and its test binary, and runs
+// no test). It goes through the same copy every mutant does, so a copy that
+// cannot resolve the module's build fails here, once, before any scoring.
+func control(gocache string) (string, error) {
+	dir, err := os.MkdirTemp("", "loopadmin-mutate-control-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	if err := copyModuleTree(".", dir); err != nil {
+		return "", err
+	}
+	cmd := exec.Command("go", "test", "-count=1", "-timeout=300s", "-run", "^$", "./...")
+	cmd.Dir = dir
+	cmd.Env = append(envWithGOCACHE(os.Environ(), gocache), "GOWORK=off")
+	b, err := cmd.CombinedOutput()
+	return string(b), err
+}
+
 func apply(m mutation, gocache string) (killed bool, out string, err error) {
 	dir, err := os.MkdirTemp("", "loopadmin-mutate-")
 	if err != nil {
 		return false, "", err
 	}
 	defer os.RemoveAll(dir)
-	if err := copyTree(".", dir); err != nil {
+	if err := copyModuleTree(".", dir); err != nil {
 		return false, "", err
 	}
 	target, err := confine(dir, m.File)
