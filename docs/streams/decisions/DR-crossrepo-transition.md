@@ -59,7 +59,7 @@ The planner was written for one repository. `protectedAcceptanceFor`
 the same repository to `corroborateEvidenceRepairs` (`statusgen/evidencerepair.go`). The
 byte-identical Verify round trip (#6599) and the Evidence-Repair ancestry both walk
 `transitionFirstParents` over that directory. For a version 2 brief that directory is the
-tracking checkout, and nothing compares its origin with `binding.Repo`.
+tracking checkout, and nothing in this statusgen path compares its origin with `binding.Repo`.
 
 #6701 ruled option 1, "extend both lanes", for desktools-v2/83
 ([ruling](https://github.com/medici-finance/assay/issues/6701#issuecomment-6932269450)). That
@@ -185,7 +185,11 @@ source. What binds it:
   `binding.Repo` at planning time detects an origin changed after the binding was made. It does
   not on its own establish which repository the approval may come from, because `binding.Repo`
   and that origin have one source. A fork or mirror that is itself an explicitly configured
-  repository is accepted as `binding.Repo`; that residual is listed under `accepted:`.
+  repository is accepted as `binding.Repo`; that residual is listed under `accepted:`. This
+  planning-time comparison is the statusgen-side drift check. It is not the only one: the deskkit
+  verifier already re-checks at each verifier phase, where `verifierCrossRepoCheck` calls
+  `verifierRepoIdentity(tracking, b.Repo)` (`tools/desk/internal/deskkit/verifiercrossrepo.go:380`)
+  to compare the tracking checkout's `remote.origin.url` with `binding.Repo`.
 - **The code comes from the other attested repository.** Rows run in the clean deliverable home at
   `Source`, as every version 2 row does today.
 - **The container gains no capability.** It still reads no Git and no forge; it checks the tracking
