@@ -114,7 +114,9 @@ raw idea to done, and who is allowed to do what at each step.
   automated writes are not product-code merges. For example, the board's single writer
   pushes the generated `STATUS.md`, the verifier lands Evidence and status flips under
   `docs/streams/`, and an optional workflow merges reviewed, verifier-authored Evidence PRs
-  confined to that directory. Each is listed, with its default and the
+  whose files are under that directory when it arms the merge. An armed merge is not
+  re-gated on the paths of a later push, so that scope holds at arming, not at merge;
+  the gap is open (#1625). Each is listed, with its default and the
   setting that controls it, in the
   [autonomy and human-gate control matrix](autonomy-control-matrix.md).
 - **verify** — after merge, a non-implementer re-runs the Verify table on the merged
