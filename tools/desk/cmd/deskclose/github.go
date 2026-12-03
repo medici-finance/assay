@@ -33,7 +33,10 @@ import (
 // item whose ruling has been given and whose TRACKER condition (R-1 lane A: the close
 // comment must NAME the brief/PR/issue carrying the remaining work) this tool cannot
 // discharge. Lane A closes are not in deskclose's mode set.
-var decisionLabels = []string{"needs-decision", "human-decided"}
+//
+// The legacy pending spelling (labelDecisionNeeded) is refused exactly like needs-decision:
+// an issue still carrying it is still waiting on the human.
+var decisionLabels = []string{labelNeedsDecision, labelDecisionNeeded, "human-decided"}
 
 // item is the subset of an issue/PR deskclose reads, built from a single Forge.GetIssue (which
 // carries the item's kind, state, labels and body since the write-verbs-C migration added
