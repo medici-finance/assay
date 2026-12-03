@@ -830,7 +830,8 @@ def riskline:
   test("(?:^|[^A-Za-z0-9])_*class_*[ \\t]*:"; "i")
   or test("(?:^|\\|)[ \\t]*_*class_*[ \\t]*\\|"; "i")
   or test("(?:^|[^A-Za-z0-9])(?:one(?:[ \\t]+|[ \\t]*-[ \\t]*)way|irreversible)(?:$|[^A-Za-z0-9])"; "i");
-# The raw text is also read with the two patterns the veto used before normalisation, and
+# The raw text, as written and with bold markers and backticks removed (demd, the input the
+# Go reader's earlier patterns read), is also read with those two patterns, and
 # every view is read with marks dropped, with marks spaced, and with marks spaced and
 # entities left as written: a decoded entity or a dropped mark can glue a letter to the
 # keyword and erase the boundary the patterns need.
@@ -839,7 +840,7 @@ def riskbase:
   or test("(?:^|[^A-Za-z0-9_])(?:one[-\u2010\u2011]way|irreversible)(?:$|[^A-Za-z0-9_])"; "i");
 def riskdeclared:
   (. // "") as $raw
-  | any(($raw | split("\n") | .[]); riskbase)
+  | any(($raw, ($raw | gsub("\\*\\*"; "") | gsub("`"; "")) | split("\n") | .[]); riskbase)
     or any(([($raw | riskents | riskfold(false)), ($raw | riskents | riskfold(true)), ($raw | riskfold(true))]
             | .[] | (., riskcut) | split("\n") | .[]); riskline);
 def lines: (. // "") | gsub("\r"; "") | split("\n");

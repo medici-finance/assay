@@ -37,8 +37,9 @@ var (
 	riskField       = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])_*class_*[ \t]*:`)
 	riskTable       = regexp.MustCompile(`(?i)(?:^|\|)[ \t]*_*class_*[ \t]*\|`)
 	riskOneWay      = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])(?:one(?:[ \t]+|[ \t]*-[ \t]*)way|irreversible)(?:$|[^A-Za-z0-9])`)
-	// The two patterns the veto used before normalisation existed, read on the text exactly
-	// as written. Normalising must only ever add vetoes, never take one away.
+	// The two patterns the veto used before normalisation existed. They are read on the
+	// text as written and on demd of it, the input they had then, so normalising only ever
+	// adds vetoes.
 	riskBaseField  = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]])_*class_*[ \t]*:`)
 	riskBaseOneWay = regexp.MustCompile(`(?i)\b(one[-‐‑]way|irreversible)\b`)
 )
@@ -116,11 +117,14 @@ func riskNormalise(s string, decode, space bool) string {
 // out, so `cla<!-- x -->ss:` and `<b>class</b>:` read as the word they spell. Each of those
 // is read three ways: marks dropped, marks spaced, and marks spaced with entities left as
 // written, because a decoded entity or a dropped mark can glue a letter to the keyword and
-// erase the boundary the patterns need. The raw text is also read with the original two
-// patterns, so no spelling the earlier veto caught is screened now.
+// erase the boundary the patterns need. The original two patterns are also read on the
+// text as written and on demd of it (bold markers and backticks removed), which is the
+// text they read before, so every spelling the earlier veto caught still vetoes.
 func riskDeclared(text string) bool {
-	if riskBaseField.MatchString(text) || riskBaseOneWay.MatchString(text) {
-		return true
+	for _, t := range []string{text, demd(text)} {
+		if riskBaseField.MatchString(t) || riskBaseOneWay.MatchString(t) {
+			return true
+		}
 	}
 	var views []string
 	for _, t := range []string{riskNormalise(text, true, false), riskNormalise(text, true, true), riskNormalise(text, false, true)} {

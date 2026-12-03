@@ -125,6 +125,13 @@ var riskSpellings = []riskCase{
 	{"glued-zero-width", "k\u200bclass: held"},
 	{"glued-irreversible", "go*irreversible* now"},
 	{"glued-one-way", "go~one-way now"},
+	// The same, with the keyword also split by a bold marker or a backtick, which the
+	// earlier veto removed before it matched.
+	{"split-glued-emphasis", "q*cl**ass: kept"},
+	{"split-glued-zero-width", "q\u200bcl**ass: kept"},
+	{"split-glued-code", "q~cl`ass: kept"},
+	{"split-glued-entity", "&#113;cl**ass: kept"},
+	{"split-glued-irreversible", "up*irrev**ersible later"},
 }
 
 var riskControls = []riskCase{
@@ -242,7 +249,11 @@ func TestChangesStateRefusesLinks(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("owner-only mode bits are synthetic on windows; links are covered by the reparse refusal")
 	}
-	never := func(string, *changeState) error { t.Fatal("state was used"); return nil }
+	// never fails the subtest that passes its own t, so one failing case leaves its
+	// siblings running.
+	never := func(t *testing.T) func(string, *changeState) error {
+		return func(string, *changeState) error { t.Fatal("state was used"); return nil }
+	}
 	// t.TempDir is created with the umask's mode. Each case starts from an owner-only
 	// directory, so a refusal is caused by the one thing the case plants.
 	ownerDir := func(t *testing.T) string {
@@ -267,14 +278,14 @@ func TestChangesStateRefusesLinks(t *testing.T) {
 	t.Run("cursor", func(t *testing.T) {
 		dir := ownerDir(t)
 		link(t, dir, "cursor.json")
-		if err := withChangesState(dir, never); err == nil {
+		if err := withChangesState(dir, never(t)); err == nil {
 			t.Fatal("followed a cursor link")
 		}
 	})
 	t.Run("lock", func(t *testing.T) {
 		dir := ownerDir(t)
 		target := link(t, dir, "lock")
-		if err := withChangesState(dir, never); err == nil {
+		if err := withChangesState(dir, never(t)); err == nil {
 			t.Fatal("followed a lock link")
 		}
 		if b, _ := os.ReadFile(target); string(b) != `{"Version":1,"Delivered":{}}` {
@@ -290,7 +301,7 @@ func TestChangesStateRefusesLinks(t *testing.T) {
 			if err := os.Chmod(dir, mode); err != nil {
 				t.Fatal(err)
 			}
-			if err := withChangesState(dir, never); err == nil {
+			if err := withChangesState(dir, never(t)); err == nil {
 				t.Fatalf("accepted a scope directory with mode %o", mode)
 			}
 		}
@@ -305,7 +316,7 @@ func TestChangesStateRefusesLinks(t *testing.T) {
 			if err := os.Chmod(parent, mode); err != nil {
 				t.Fatal(err)
 			}
-			if err := withChangesState(dir, never); err == nil {
+			if err := withChangesState(dir, never(t)); err == nil {
 				t.Fatalf("accepted a scope whose parent has mode %o", mode)
 			}
 		}
@@ -319,7 +330,7 @@ func TestChangesStateRefusesLinks(t *testing.T) {
 		if err := os.Symlink(real, parent); err != nil {
 			t.Skipf("no symlinks here: %v", err)
 		}
-		if err := withChangesState(filepath.Join(parent, "scope"), never); err == nil {
+		if err := withChangesState(filepath.Join(parent, "scope"), never(t)); err == nil {
 			t.Fatal("accepted a scope reached through a linked parent")
 		}
 	})
