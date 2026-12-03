@@ -454,6 +454,65 @@ Row 9's output, read from a hand re-run of the same command in this home just af
 
 **VERIFY: PASS** — 9 of 9 rows pass (row 9 passing per the ruling above; all other rows pass as written)
 
+Independent post-merge re-verification, 2026-12-03, on merged main source
+9c64e5c4b4b37b7293997973b3f1f1504bca91ad (non-implementer verifier, claude-opus-5-5,
+strong tier, attestation run 4ba48fa0a463). Rows 1–6 (check:ci) ran inside the admission
+bracket in a network-off container on the release-pinned verify-runner v1.0.97 image (digest
+matches the release's verify-runner-image.txt, whose checksum matches checksums.txt). Rows 7–9
+need Git history and ran on the host through a separate, disjoint row selection.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortSource$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortSource' "$o")` | pass exit=0 sandbox=container-netns | sha256:7ce82b248309 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFlow$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFlow' "$o")` | pass exit=0 sandbox=container-netns | sha256:4e3ed117816d | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortPlant$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortPlant' "$o")` | pass exit=0 sandbox=container-netns | sha256:46a12d053148 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFloors$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFloors' "$o")` | pass exit=0 sandbox=container-netns | sha256:ef52ef6b5397 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `(cd statusgen && o=$(mktemp); go test . -run '^TestBoardCohortFull$' -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- '--- PASS: TestBoardCohortFull' "$o")` | pass exit=0 sandbox=container-netns | sha256:40fd6b205801 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `(cd statusgen && for t in TestRolloutSourceAdmission TestCISliceSourceAdmission TestOwedTaskSourceAdmission TestEvidenceAdmission TestAdmissionCacheAndDelivery TestPartialBackfillSkips TestPartialRegenDriftAgrees TestApplyReconcileWrites; do o=$(mktemp); go test . -run "^$t" -count=1 -timeout 60s -v > "$o" 2>&1 && grep -F -- "--- PASS: $t" "$o"; r=$?; if test "$r" -ne 0; then exit "$r"; fi; done)` | pass exit=0 sandbox=container-netns | sha256:eb77833a09e4 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:61cc16f3194b7503564a30d0f8c8b32dbac0c6176fc5a2dfeddd1e03cdd18113
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8167 run=4ba48fa0a463985a74782ce5cb4c7f139e9f9df2b1e475be96fd87a706058a57 source=9c64e5c4b4b37b7293997973b3f1f1504bca91ad brief=docs/streams/derived-board/brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=4ba48fa0a463985a74782ce5cb4c7f139e9f9df2b1e475be96fd87a706058a57 source=9c64e5c4b4b37b7293997973b3f1f1504bca91ad tree=sha256:61cc16f3194b7503564a30d0f8c8b32dbac0c6176fc5a2dfeddd1e03cdd18113 witness=sha256:f60f38eea756bb385a88ddb748ca5e7c72346063edfbe77267184d0281af9393 opened=2026-12-03T03:35:42Z closed=2026-12-03T03:37:51Z before=receipt after=check-verifier
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 7 | `o=$(mktemp); git diff --name-only 44829891e8f74b1520b64f4180910d96e17be96a^1 44829891e8f74b1520b64f4180910d96e17be96a > "$o" && python3 -c 'import pathlib,sys; actual=set(pathlib.Path(sys.argv[1]).read_text().splitlines()); expected={"changelog/statusgen-26-v3.md","docs/streams/statusgen/README.md","docs/telemetry.md","statusgen/brieffile.go","statusgen/dispatchqueue.go","statusgen/forgeread.go","statusgen/load.go","statusgen/main.go","statusgen/parse.go","statusgen/perfrecord.go","statusgen/perfrecord_test.go"}; assert actual==expected, actual; print("PR 3759: exact eleven delivery paths confirmed")' "$o"` | pass exit=0 | sha256:ea0361a76ccf | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief derived-board/11 --delivery 92315c7fa0f0b1e9a5e66a3c6dfdabc8a1d0cde7 --base 5dcdff9fb1ec67c0bf80aa60f778da5aef4687b7 > "$o" && cat "$o" && grep -Fx -- 'summary: 4 corroborated, 0 disproved, 13 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:c2bdb8bc1678 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --root . --lint` | fail exit=1 rule51=pass forge-rc=0 forge-out=sha256:ba0ade31dff1 pin=v1.0.97 cred=verifier-run-read cred-digest=sha256:7ac884d496b7 stamp=sha256:1d50bdb13f134ff4183d8f22afd4023c5581f9fca246158ab9867a1e48942b1e | sha256:9244cd2dd56b | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8167 run=4ba48fa0a463985a74782ce5cb4c7f139e9f9df2b1e475be96fd87a706058a57 source=9c64e5c4b4b37b7293997973b3f1f1504bca91ad brief=docs/streams/derived-board/brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md model=claude-opus-5-5 tier=strong
+
+Key output: rows 1–5 each printed their single PASS line for the named board-cohort test; row 6
+looped all neighbor admission tests to PASS. Row 7 printed "PR 3759: exact eleven delivery paths
+confirmed". Row 8 matched the exact summary line "summary: 4 corroborated, 0 disproved, 13
+unchecked, 0 brief(s) claiming nothing". Row 9's offline lint exited 1 with LINT: FAIL 5
+problem(s). All five are the same could-not-check class, "--acceptance-forge is required", on
+other briefs: agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65 and
+forge-neutral/54. None is on derived-board/11. The rule-51 lane then ran the same pinned release
+binary (v1.0.97) as a forge lint under the verifier's read credential, and it exited 0 with LINT:
+PASS. The row's Result cell carries that stamp. verifyrun --check credits all 9 rows (9 pass, 0
+fail, 0 could-not-run). --bracket-digest reports verdict=match for this run's bracket.
+
+Discarded attempts: none. Two earlier container starts were refused by Docker before any row
+ran ("cannot overwrite digest" with an amd64 platform flag against the locally pulled arm64
+image). They produced no witness and are not attempts. The credited run is the native-platform
+start of the same pinned digest.
+
+Risk values (enumerated, then ranked, then derived; brief risk fields are all no, so the fail-safe
+trigger does not fire):
+
+- Ranked 1: the statusgen/26 delivery declaration "covers: partial" for assay#3759, at line 16 of
+  that brief (now version 5). This value decides whether the audited cohort keeps statusgen/26
+  as incomplete delivery. Derived from row 7 (exact eleven-path set of the delivering merge) and
+  row 8 (consumer summary at the delivery), and pinned by the cohort test's partial assertion.
+- Ranked 2: the consumer summary counts 4 corroborated, 0 disproved, 13 unchecked (row 8 exact
+  match).
+- Ranked 3: test-only cohort bounds in the board-cohort test: members 10 (lines 136 and 347),
+  collection cutoff at least 3803 (line 371), applied rows 9 (line 442). These are fixture
+  assertions with no production consumer; rows 1–5 exercise them. Brief version 4.
+
+**VERIFY: PASS** — 9 of 9 rows pass on merged main 9c64e5c4b4b3 (rows 1–6 container-witnessed in the admission bracket; rows 7–9 on host; row 9 via the rule-51 forge lane)
+
 ## Review
 
 Gate model: all four risks are no for a reversible public source declaration and hermetic controls; no live operation, sensitive data, regulatory or irreversible change is authorized. Human merge remains required. Strong execution follows the cross-artifact flow and recurring class. The fixed cohort and per-member semantic dispositions require full independent review. This is the required bounded design amendment, not an implementation retry or a class-stop waiver.
