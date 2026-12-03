@@ -77,7 +77,7 @@ func TestStrandedGatesHold(t *testing.T) {
 			writeFile(t, filepath.Join(rt, "build.log"), "x\n")
 		}, "ignored files"},
 		{"ahead of upstream", func(t *testing.T, work, rt string) {
-			mustGit(t, rt, "-c", "user.name=T", "-c", "user.email=t@e.st",
+			mustGit(t, rt, "-c", "user.name=T", "-c", "user.email=t@example.com",
 				"commit", "--allow-empty", "-m", "local only")
 		}, "HEAD is not its upstream"},
 		{"no upstream", func(t *testing.T, work, rt string) {
