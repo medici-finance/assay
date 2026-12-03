@@ -304,8 +304,8 @@
     {
       "name": "a code span outside the Evidence section is read as markup",
       "file": "cmd/deskevidence/principalstamp.go",
-      "old": "return []string{codeSpanRe.ReplaceAllString(line, \"\"), b.String()}",
-      "new": "return []string{line, b.String()}"
+      "old": "return []string{codeSpanRe.ReplaceAllString(line, \"\"), b}",
+      "new": "return []string{line, b}"
     },
     {
       "name": "the layout check is not consulted",
@@ -394,8 +394,8 @@
     {
       "name": "an App-run cell outside the lint's Runner column is not refused",
       "file": "cmd/deskevidence/principalstamp.go",
-      "old": "if j != r && (showsAppRun(",
-      "new": "if false && j != r && (showsAppRun("
+      "old": "if j != r && (showsAppRunOutsideCode(",
+      "new": "if false && j != r && (showsAppRunOutsideCode("
     },
     {
       "name": "a repeat of the table's header is refused by the layout check",
@@ -1060,7 +1060,7 @@
     {
       "name": "the raw-tag check outside code spans read only one way",
       "file": "cmd/deskevidence/principalstamp.go",
-      "old": "return []string{codeSpanRe.ReplaceAllString(line, \"\"), b.String()}",
+      "old": "return []string{codeSpanRe.ReplaceAllString(line, \"\"), b}",
       "new": "return []string{codeSpanRe.ReplaceAllString(line, \"\")}"
     },
     {
