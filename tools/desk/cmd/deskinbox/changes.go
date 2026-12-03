@@ -44,7 +44,7 @@ func newChangesCommand(out, stderr io.Writer, now time.Time, pre func(io.Writer)
 				return codeErr(code)
 			}
 			if err := runChanges(out, args, now, opts, *observer); err != nil {
-				_, _ = fmt.Fprintln(stderr, "deskinbox changes:", err)
+				_, _ = fmt.Fprintln(stderr, "deskinbox changes:", diagText(err))
 				return codeErr(deskkit.ExitCodeOf(err))
 			}
 			return nil

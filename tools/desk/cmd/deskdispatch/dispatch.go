@@ -2225,6 +2225,12 @@ func stepStamp(o dispatchOpts, repo string) (string, error) {
 	if o.stampOnly && (change.State != "open" || change.MergedAt != "") {
 		return "", deskkit.Refused("stamp-only requires an open change")
 	}
+	// A resume dispatch onto a change that names a worker attestation never writes the
+	// authoring pair: the record's original author stands, and only --stamp-only, bound to that
+	// record below, may write it (#8122). Read-only; returns before any write or dry-run plan.
+	if held, ok := attestedResumeHold(o, repo, change); ok {
+		return held, nil
+	}
 	// A change admitted under a worker pre-work attestation is stamped only with the selection,
 	// repository, kit and branch that attestation binds (#3056). Read-only; refuses before any write.
 	bound := ""

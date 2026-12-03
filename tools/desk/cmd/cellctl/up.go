@@ -395,9 +395,7 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 		if automate != "" {
 			die("up: --automate cannot propagate model policy; use live desk windows")
 		}
-		if persist {
-			die("up: --set with a model policy is ambiguous; edit the policy or provider defaults instead")
-		}
+		refusePolicyPersist("up", persist, o.Model, o.Harness, o.Provider)
 	}
 	// Resolve the cadence with each role's actual harness, not the cell-wide fallback.
 	// No harness implies a schedule; an explicit cadence retains its per-role route.
