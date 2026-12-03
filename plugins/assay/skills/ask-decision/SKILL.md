@@ -146,7 +146,8 @@ enter.
    and never re-ask. When it is not, the item is genuine — ask it.
 2. **no-fork** — the issue was opened by a trusted author (a roster human or App) and its
    Options section parses to exactly one entry — or, with no Options section, its fork-test
-   block carries exactly one `option:` line. One workable option is not a fork; it is a plan
+   block carries exactly one `option:` line, and neither the body nor a trusted author's comment
+   carries a `class:` line or a one-way term. One workable option is not a fork; it is a plan
    already picked. **Desk action:** proceed or re-route, and notify — do not park it on this
    skill.
 3. **reversible-default** — the issue was opened by a trusted author and carries a live

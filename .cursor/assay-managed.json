@@ -20,7 +20,7 @@
     ".cursor/skills/article-craft/SKILL.md": "59c94edeb4af0eb7df0e50b30e4dadbaca39ad898cfd1cdc381dfe170d424d88",
     ".cursor/skills/article-craft/references/editorial-calibration.md": "0b268eb4ac4ed150b4070437c9119aafd3ce07ce5d2bfdaa27b87830ab7ff8f8",
     ".cursor/skills/article-craft/references/genres.md": "ee92e267fed72fdc2d6a1721db4e3be2d803d5bdd3c8d155093751b6dd67fe0c",
-    ".cursor/skills/ask-decision/SKILL.md": "454e81d5c1ebc0785752554cb026c48038272cc34c761dbaf4d886f50a86237f",
+    ".cursor/skills/ask-decision/SKILL.md": "56a548f4621ffb7f343eba0d7a9e82a91be69e749fe3849d0234f39e8a0f352e",
     ".cursor/skills/author-brief/SKILL.md": "6090d58c6bbefe7f02f72cec481529cd9123eecfc0ad524233cb7fed759283f2",
     ".cursor/skills/author-spec/SKILL.md": "73fdbe7695e9eb83fe0b2aaeffb5dc4a66389a594909ebf9ecc13bbfcbe38f90",
     ".cursor/skills/author-spec/references/quality-requirements.md": "b89b1d814fa8737f73273c964cf94a772321e4006161a8e0422f54c1acb2901b",
@@ -48,7 +48,7 @@
     ".cursor/skills/trace-path-to-live/references/progress.md": "3802a1f2750f6c2141c818c640078ff921c04c0b441adb2ed364836739cf16a4",
     ".cursor/skills/trace-path-to-live/references/report.md": "a1400f9166900a512ba55e55ed336cb2d12908227838de43200ef10f0e47f4db",
     ".cursor/skills/upgrade-assay/SKILL.md": "629fb0269d7344583a8fca08d801b32a3d8f3dbb28db7fa5af9be732928df775",
-    ".cursor/skills/verify-desk/SKILL.md": "44341f415c67c722114dabf203ea2a2ed99e25a0cea99043c305cb89c2251039",
+    ".cursor/skills/verify-desk/SKILL.md": "ee75790c76b99903aec866899cfe1bff0cb7a32438d4b5715c596682f0311803",
     ".cursor/skills/worker-desk/SKILL.md": "cfa8956e3fb3b8e019e091745e3fd771dfa0ba458049445a9127ad45299d6768",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },

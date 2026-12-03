@@ -169,7 +169,8 @@ func TestCLIHelpOffline(t *testing.T) {
 			before := snapshotTree(root)
 			for _, args := range forms {
 				cmd := exec.Command(bin, args...)
-				cmd.Dir, cmd.Env = work, env
+				cmd.Env = env
+				startIn(cmd, work)
 				var out, errb bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &out, &errb
 				if err := cmd.Run(); err != nil {

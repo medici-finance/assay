@@ -250,7 +250,10 @@ are **disjoint** and together cover the whole table. Either landing order works;
 tables in the same run before its verdict line. Before that verdict, `statusgen verifyrun
 --check <brief>` must accept the whole table: every owed row is satisfied and supplemental
 rows remain explicitly uncredited. `--bracket-digest` must report `verdict=match` for the
-container bracket. Never hand-paste or fence a witness table. `--rows`
+container bracket. Keep each emitted attestation attached to its own table. The host and
+container attestations must both name the same admission. After landing both witnesses,
+the admitted verifier submits the verified outcome and board row together with
+`deskevidence --outcome-record <record.json> --flip-verified`. Never hand-paste or fence a witness table. `--rows`
 narrows a run, never an audit: `--check` covers the whole table, the last witness for a row
 wins, and the credit rule above is unchanged. A bad selector (an unknown, empty, repeated or
 shared ID, a table with no `#` column, or `--rows` with an audit or bracket step) is refused
@@ -973,15 +976,22 @@ a branch as the target instead of `main`:
    has already moved:
 
    ```
-   git push origin refs/remotes/origin/main:refs/heads/verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>
+   git push origin refs/remotes/origin/main:refs/heads/verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>-<HHMM>
    ```
 
    Spell the source `refs/remotes/origin/main` in full: a bare `origin/main` resolves to a stray LOCAL
    branch of that name wherever one exists, and the push then silently seeds the branch from a stale
    commit.
 
+   The name must be unique to THIS pass. `<YYYYMMDD>` alone is not: a second landing on one brief on
+   the same day derives the name of the change that already merged. Add a time of day or a pass
+   counter (`...-evidence-<YYYYMMDD>-<HHMM>`) and, before cutting, read that no merged or closed change
+   used the name. `deskevidence` backs this up: it refuses a landing on a branch that backs a merged
+   change, or a closed one with no open change beside it. A refusal means cut a fresh name, never
+   push to the old branch again.
+
 1. Use the `deskevidence` forms above with `--root <verifier home>` and target
-   `verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>`. Land the brief's
+   `verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>-<HHMM>`. Land the brief's
    `## Evidence` rows (`--evidence-file` plus `--brief-path`), then the stream README row flip
    `implemented → verified`. On a strict model-gated PASS, use the paired
    `--outcome-record <file> --flip-verified` form for the flip. **Both land on the SAME branch and ride in the SAME PR** — an Evidence PR
