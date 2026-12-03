@@ -42,8 +42,12 @@ func readAcceptanceDefinition(root string, source acceptanceSource) (acceptanceD
 	}
 	return acceptanceDefinition{
 		version: max(bf.Version, 1), original: plan.Original,
-		tableHash: fmt.Sprintf("%x", sha256.Sum256([]byte(plan.Verify))), verify: plan.Verify,
+		tableHash: verifyTableSHA256(plan.Verify), verify: plan.Verify,
 	}, nil
+}
+
+func verifyTableSHA256(verify string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(verify)))
 }
 
 func (m acceptanceManifest) checkDefinition(current acceptanceDefinition) error {

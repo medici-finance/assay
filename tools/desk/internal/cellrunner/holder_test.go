@@ -112,8 +112,10 @@ func pinned(t *testing.T, p cellcache.Policy, when string) {
 	if r, err := cellcache.Check(p, false); err != nil || len(r.SkippedActive) != 1 {
 		t.Fatalf("%s: clean swept a held record: %+v %v", when, r, err)
 	}
-	if _, err := cellcache.Wipe(p, false); err == nil {
-		t.Fatalf("%s: wipe accepted under a held record", when)
+	// A wipe keeps a held record's data; with no pressure left it records
+	// clean, so the pin is the kept record, not an error (#8132).
+	if r, err := cellcache.Wipe(p, false); err != nil || len(r.SkippedActive) != 1 {
+		t.Fatalf("%s: wipe did not keep the held record: %+v %v", when, r, err)
 	}
 	if ok, err := cellcache.Reap(p); ok || err == nil {
 		t.Fatalf("%s: reap accepted under a held record", when)
