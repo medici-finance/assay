@@ -82,7 +82,9 @@ change there is part 2 (2A).
 
 Each item below is an existing control. No option in this draft may delete, disable or
 relax any of them or the CI assertion behind it. An option that would do so is listed under
-[Rejected](#rejected-options) and nowhere else. `secrets.md:27-31` already states that weakening
+[Rejected](#rejected-options). The one other place it may appear is as the non-default
+alternative of an open decision that needs a human ruling (D2's login form); it is never a
+recommended default. `secrets.md:27-31` already states that weakening
 any of the three layer controls is a human decision.
 
 - **B1 — No secret in any image layer.** Three controls back it: the contract, the
@@ -92,13 +94,14 @@ any of the three layer controls is a human decision.
 - **B2 — Fail closed, no ambient fallback.** A missing credential produces a named error and
   a non-zero exit (78). The desk never starts in a degraded mode and never resolves to a host
   or on-disk credential that the operator did not deliberately supply at runtime. The
-  credential chain must "terminate at the **runtime-injected** credential and nowhere else",
-  and `$HOME`/config resolves to no profile directory the operator did not "deliberately
-  supply as a runtime secret" (`secrets.md:366-371`). The boot check accepts a value in the
-  runtime environment or an explicitly mounted, operator-supplied file (`secrets.md:381-383`)
-  (`secrets.md:356-387`, `entrypoint.sh:9-15`, `entrypoint.sh:107-112`). On the image surface,
-  where `HOME` is the persistent `/work` volume (`containers/base/Dockerfile:274-289`), a CLI
-  login left on that volume is an on-disk profile of the kind this excludes.
+  credential chain must "terminate at the **runtime-injected** credential and nowhere else"
+  (`secrets.md:366-367`), and `$HOME`/config resolves to no host-mounted profile directory the
+  operator did not "deliberately supply as a runtime secret" (`secrets.md:369-371`). The boot
+  check accepts a value in the runtime environment or an explicitly mounted, operator-supplied
+  file (`secrets.md:381-383`) (`secrets.md:356-387`, `entrypoint.sh:9-15`,
+  `entrypoint.sh:107-112`). On the image surface, where `HOME` is the persistent `/work` volume
+  (`containers/base/Dockerfile:274-289`), a CLI login left on that volume is not the
+  runtime-injected credential, so the chain may not terminate there (`secrets.md:366-367`).
 - **B3 — Presence of a value, never a value printed.** The preflight checks that a variable
   is set or a file is readable. It never echoes a value (`entrypoint.sh:21-24`).
 - **B4 — Kubernetes compatibility assertions** in `containers/k8s/check.py`, in
@@ -113,8 +116,16 @@ any of the three layer controls is a human decision.
   mutations (`check.py:493-509`) do the same for that profile, among them `token-automount`,
   `broad-mount` and `missing-network`.
 - **B5 — Cursor isolation.** A Cursor launch strips every `ANTHROPIC_*`, `CLAUDE_CODE_*`
-  and `CLAUDE_CONFIG_DIR` variable from its environment (`cursor.go:58-69`). It refuses a model
-  policy and a provider, so it never borrows a Claude endpoint (`cursor.go:70-83`).
+  and `CLAUDE_CONFIG_DIR` variable from its environment (`cursor.go:58-69`, applied at
+  `launch.go:340`; this is the only place the stripping is implemented). It refuses a model
+  policy and a provider, so it never borrows a Claude endpoint (`cursor.go:70-83`). B5 covers
+  Cursor launches by `cellctl` only. **Codex has no such isolation today:** its process
+  environment "is left as inherited" (`tools/desk/cmd/cellctl/launch.go:298-300`), and its
+  command environment forwards `CLAUDE_CONFIG_DIR` on purpose
+  (`tools/desk/cmd/cellctl/codex_environment.go:52-54` and `:71`). The image surface has none
+  either: `entrypoint.sh:63-105` checks that a credential is present and strips nothing.
+  Extending isolation to Codex and to the image surface would be a new boundary, not an
+  existing one, and is put to the owner as D10.
 - **B6 — Role secrets and the dev-env file stay separate from model credentials.**
   `ASSAY_ROLE_SECRET_*` holding-window rules (`secrets.md:191-271`) and the `DEVENV_*`
   allow-list (`secrets.md:273-352`) are unchanged. A new model-credential name must not fall in
@@ -152,7 +163,7 @@ list is not the fix.
 
 | Option | What it does | Trade-offs |
 |---|---|---|
-| **1A. Harness-keyed preflight, static runtime keys (recommended first)** | The entrypoint reads `CELL_HARNESS` (D4). No new selector variable is added. Unset means `claude`. It checks only that harness's credential set: today's Anthropic set for `claude`; for `codex`, an OpenAI key or an explicit mounted-file form; a Cursor key for `cursor`. A provisioned `codex login` under `CODEX_HOME` (whose presence `codex login status` would report) is added to the `codex` set only if D2 admits it. Until D2 is ruled, the login form is not accepted, and a `codex` container whose only credential is a persisted login exits 78. A value outside the harness vocabulary refuses. That vocabulary has one owner, `cellctl`'s `harnessValues` (`tools/desk/cmd/cellctl/cell.go:31`). The entrypoint keys its table by those values and adds no list of its own, and the brief pins the two together with a parity check. `gemini`/`agy` enter only after D6 adds them there. `secrets.md` §1, §3 and §5 gain a per-harness table. 1A does not reach native container cells, which do not boot through `entrypoint.sh`. The native plan's own closed set (`config.go:254`, `config.go:286`, `config.go:357`) is unchanged by 1A. | Closes the latent gap above as well. Keeps every boundary as long as the login form stays out; admitting it relaxes B2 and is D2's human call. Behaviour for existing `claude` images is unchanged when the variable is unset. No new variable or vocabulary, only a table per harness. Long-lived static keys remain the operator's rotation burden, as today. |
+| **1A. Harness-keyed preflight, static runtime keys (recommended first)** | The entrypoint reads `CELL_HARNESS` (D4). No new selector variable is added. Unset means `claude`. It checks only that harness's credential set: today's Anthropic set for `claude`; for `codex`, an OpenAI key or an explicit mounted-file form; a Cursor key for `cursor`. A provisioned `codex login` under `CODEX_HOME` (whose presence `codex login status` would report) is added to the `codex` set only if D2 admits it. Until D2 is ruled, the login form is not accepted, and a `codex` container whose only credential is a persisted login exits 78. A value outside the harness vocabulary refuses. That vocabulary has one owner, `cellctl`'s `harnessValues` (`tools/desk/cmd/cellctl/cell.go:31`). The entrypoint keys its table by those values and adds no list of its own, and the brief pins the two together with a parity check. `gemini`/`agy` enter only after D6 adds them there. `secrets.md` §1, §3 and §5 gain a per-harness table. 1A does not reach native container cells, which do not boot through `entrypoint.sh`. The native plan's own closed set (`config.go:254`, `config.go:286`, `config.go:357`) is unchanged by 1A. | Closes the latent gap above as well. Keeps every boundary as long as the login form stays out; admitting it relaxes B2 and is D2's human call. Behaviour for existing `claude` images is unchanged when the variable is unset. No new variable or vocabulary, only a table per harness. Long-lived static keys remain the operator's rotation burden, as today. 1A checks presence only and strips nothing, so a `cursor` or `codex` container whose env also carries `ANTHROPIC_*` names still hands them to its CLI; whether the image surface enforces isolation is D10. |
 | **1B. 1A plus file-mounted cloud workload identity on the docker/compose surface** | Accepts AWS web-identity (`AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE`) only when the file is readable at an operator-mounted path. This mirrors the existing `ANTHROPIC_IDENTITY_TOKEN_FILE` and `GOOGLE_APPLICATION_CREDENTIALS` rule that "a bare env pointing at nothing is not a credential" (`entrypoint.sh:75-83`). | Short-lived credentials are a real improvement over static keys. On docker and compose the operator still supplies the file deliberately, so B2 holds. It does **not** extend to the Kubernetes compatibility package, where the file would arrive by a projected volume that B4 forbids. |
 | **1C. A separate, opt-in Kubernetes workload-identity profile** | A new overlay with its own per-role ServiceAccount, an explicit projected-token volume with a fixed audience, and explicit egress to the identity endpoint. It is checked by a **separate** assertion set that is added, not substituted. The base compatibility profile, every B4 assertion in `check.py` and every case in `containers/k8s/testdata/mutations.py` stay byte-identical. | The only route to IRSA or EKS Pod Identity that leaves B4 intact. It turns a ServiceAccount into a credential-bearing identity and adds an egress path, exactly what the base set's `agent-sa-token`, `projected-sa-token` and `open-egress` cases reject. Identity, auth and network policy are human-gated, so it needs its own design-decision record. With IRSA the cluster's admission webhook injects the env and the volume, which the offline render never shows. With Pod Identity the credential source is an out-of-band association plus a node-local endpoint. The new profile's checks must therefore prove what the pod receives at admission, not only what the manifest says. **could-not-check** offline: that is a live qualification row. |
 
@@ -180,7 +191,7 @@ row cannot admit another.
 | Option | What it does | Trade-offs |
 |---|---|---|
 | **2A. Native container surface first (recommended)** | Extend the plan's harness set to `cursor`. Give `cursor` a plan-level credential file like `claude`'s (B7 rules), and carry B5's env stripping into the container launch. `codex` keeps its provisioned login (D2 decides whether a plan-level file is offered as well). Lift the cell-load, shared-check (all four callers) and launch refusals for `CELL_KIND=container` only. Record a live end-to-end desk-loop run per harness. | Reuses the existing credential-file pattern and its checks. Smallest boundary change. Codex already passes the plan validator and has a provisioning path, so its gap is qualification. |
-| **2B. Kubernetes compatibility qualification** | After 1A, run Codex and Cursor in the compatibility package with the harness key in the role's single `envFrom` Secret. No manifest assertion changes. Lift the Cursor refusal for `k8s` cells with `CELL_KUBERNETES_CONFIG` only, with a qualification record. The local `k8s` path and `scrubbed` stay refused. | Needs live cluster runs, which an agent cannot do offline (C3). Comes after 1A, because the package boots through the same entrypoint. |
+| **2B. Kubernetes compatibility qualification** | After 1A, run Codex and Cursor in the compatibility package with the harness key in the role's single `envFrom` Secret. No manifest assertion changes. Lift the Cursor refusal for `k8s` cells with `CELL_KUBERNETES_CONFIG` only, with a qualification record. The local `k8s` path and `scrubbed` stay refused. | Needs live cluster runs, which an agent cannot do offline (C3). Comes after 1A, because the package boots through the same entrypoint. B5 does not reach this surface: an `envFrom` Secret that also carries `ANTHROPIC_*` or `CLAUDE_CODE_*` names hands them to the Cursor or Codex CLI unless D10 adds isolation. |
 | **2C. Both surfaces in one change** | — | Couples a reviewable code change to live qualification on two surfaces. Not recommended. |
 
 The first-run installer currently defaults to the Claude Code package and installs whatever
@@ -206,7 +217,7 @@ ruling exists.
 | # | Decision | Recommended default | Human ruling? |
 |---|---|---|---|
 | D1 | Preflight shape on the image surface: harness-keyed (1A) or a longer harness-agnostic list | Harness-keyed. The longer list is rejected (R1). | **Yes.** It changes the credential-acceptance control. |
-| D2 | Which credential forms each non-Claude harness may use: static key names, a mounted-file form, a provisioned CLI login, and whether an OpenAI-compatible gateway base URL is a supported non-secret selector | One primary key per harness plus an explicit mounted-file form. For `codex`, also admit a provisioned `codex login` on the image surface. That form is not accepted there today: the image-surface contract excludes an on-disk profile not supplied as a runtime secret (`secrets.md:366-371`), so admitting it relaxes B2. It is the documented form on the `house`, `k8s` and `scrubbed` kinds (`new.go:570`, `check.go:553-554`, `check.go:598-602`) and a provisioning operation on native `container` cells, where its check is could-not-check (`docs/cellctl.md:2194-2199`, `check.go:90-121`). Until this decision is ruled, the image surface does not accept the login form. Endpoint selectors are runtime-only non-secret configuration, like `ANTHROPIC_BASE_URL` today. | **Yes.** It widens the accepted credential set on the image surface, and the login form relaxes B2. |
+| D2 | Which credential forms each non-Claude harness may use: static key names, a mounted-file form, a provisioned CLI login, and whether an OpenAI-compatible gateway base URL is a supported non-secret selector | One primary key per harness plus an explicit mounted-file form, and **no** provisioned `codex login` on the image surface, which keeps B2. Why the login stays out: on the image surface it would sit on the `/work` volume (`containers/base/Dockerfile:274-289`; a per-role work PVC in the compatibility package, `containers/k8s/check.py:311-312`), which the agent itself can read and write. And `codex login status`, as the repository uses it, shows only that some login exists, not which account is logged in (`check.go:702-705`); a saved login can pass it and still fail to refresh (`check.go:596-597`). That is close to the "started on an unknown credential" failure `secrets.md:372-375` forbids. The alternative the ruling may choose is to admit the login form there; that relaxes B2 (`secrets.md:366-371`). The login is the documented form on the `house`, `k8s` and `scrubbed` kinds (`new.go:570`, `check.go:553-554`, `check.go:598-602`) and a provisioning operation on native `container` cells, where its check is could-not-check (`docs/cellctl.md:2194-2199`, `check.go:90-121`). Until this decision is ruled, the image surface does not accept the login form. Endpoint selectors, an OpenAI-compatible base URL included, are non-secret, but a selector decides which host receives the key. The brief must therefore require that a selector come only from the operator's runtime environment (env-file, compose env or the role's `envFrom` Secret), never from agent-writable state such as a config file on `/work`, and pin a row for it. Whether `ANTHROPIC_BASE_URL` can be set from agent-writable state today is could-not-check here; the same row should cover it. | **Yes.** It widens the accepted credential set on the image surface. Admitting the login form, the non-default alternative, would relax B2. Open; no ruling recorded. |
 | D3 | Cloud workload identity: none yet, 1B only, or 1B + 1C | None in the first delivery. Take 1B next if wanted. Take 1C only with its own design-decision record. | **Yes.** Identity and auth, plus network policy. |
 | D4 | Harness selector on the image surface | Reuse `CELL_HARNESS` and `cellctl`'s `harnessValues` vocabulary. No new variable and no image-side list. Unset means `claude`, which preserves current behaviour. A value outside the vocabulary refuses. | No. Reversible; the owner may override. |
 | D5 | Where non-Claude CLIs come from in public images | Per-harness first-run install, version-pinned, never baked (licence and B1). Each CLI admitted through a risk-summary issue first. | Dependency admission, not a ruling. A release younger than 7 days needs the driver's bless. |
@@ -214,6 +225,7 @@ ruling exists.
 | D7 | Stream home | Parts 1–2 route to `docs/streams/desk-containers/`, part 3 to `docs/streams/harness-portability/`. | No. |
 | D8 | Layer-scan patterns for new key shapes | Add a pattern for each new credential class whose shape is not already covered. Never retire or narrow an existing pattern. | No for an addition. It strengthens B1 and is reviewed like any security change. Any narrowing is R3. |
 | D9 | Cursor on local `k8s` cells (no `CELL_KUBERNETES_CONFIG`) and `scrubbed` cells | Out of scope here; both stay refused. A separate proposal if a team needs them. | No to keep them refused. Admitting either needs its own design. |
+| D10 | Environment isolation for Codex and on the image surface. Today only a `cellctl` Cursor launch strips `ANTHROPIC_*`, `CLAUDE_CODE_*` and `CLAUDE_CONFIG_DIR` (B5). A `cellctl` Codex launch inherits them (`launch.go:298-300`, `codex_environment.go:52-54` and `:71`), and the image surface strips nothing (`entrypoint.sh:63-105`) | Add a new isolation boundary for the surfaces 1A and 2B open: on the image surface, a `cursor` or `codex` container whose environment also carries an `ANTHROPIC_*` or `CLAUDE_CODE_*` name or `CLAUDE_CONFIG_DIR` either exits 78 naming the variable or has the name removed before the CLI starts. The brief picks one behaviour and pins it. For the `cellctl` Codex launch, the ruling also says whether the process env is stripped the same way, and whether the deliberate `CLAUDE_CONFIG_DIR` forward to Codex command subprocesses stays (it exists so that rechecks can reach Claude routes, `codex_environment.go:52-53`). This is a recommendation only. It is not adopted here, and until it is ruled no brief may treat it as an existing control. The acceptance rows marked D10 apply only if it is adopted. | **Yes.** It adds a security boundary and changes what Codex launches receive. Open; no ruling recorded. |
 
 ## Rejected options
 
@@ -232,8 +244,13 @@ Listed so nobody proposes them again. Each one weakens a control in
 - **R4 — Count an endpoint pointer alone as a credential.** Examples: a container-credentials
   URI variable, or a token-file variable whose file is absent. That is the ambient source B2
   forbids and contradicts `entrypoint.sh:75-77`.
-- **R5 — Let a Cursor or Codex container inherit Anthropic variables or a Claude config
-  directory.** It weakens B5.
+- **R5 — Let a `cellctl` Cursor launch, or the native Cursor container that 2A adds,
+  inherit Anthropic variables or a Claude config directory.** It weakens B5, which
+  `cursor.go:58-69` implements. R5 covers Cursor only. Codex has no such isolation today
+  (`launch.go:298-300`, `codex_environment.go:52-54` and `:71`), and neither does the image
+  surface (`entrypoint.sh:63-105`), so a Codex launch or an image-surface container that
+  inherits these names is current behaviour, not a weakening of an existing control. Whether
+  to add that isolation is D10.
 - **R6 — Lift the Cursor refusal on "not house" or on any `k8s` cell.** A compatibility
   qualification record would then admit Cursor on local `k8s` cells too, which it never
   tested. Each lift is keyed on the kind and profile it qualified.
@@ -242,7 +259,8 @@ Listed so nobody proposes them again. Each one weakens a control in
 
 These are the behaviours the implementation briefs' Verify tables should pin. The P1 rows run
 on the image surface (`entrypoint.sh`); the P2 rows run on `cellctl`. Each set names one
-boundary case.
+boundary case. Rows marked D10 apply only if the owner adopts D10; until then they describe
+a proposed boundary, not an existing one.
 
 - P1: a `claude` container with only an OpenAI key set exits 78 and names the `claude` set.
 - P1: a `codex` container with an OpenAI key passes. A `codex` container whose only credential
@@ -255,8 +273,21 @@ boundary case.
 - P1: preflight output never contains a credential value (B3). The check plants a sentinel
   value and greps the output for it.
 - P1: `layer-secret-scan` goes red on a planted fake key of each newly covered shape (D8).
+- P1: an endpoint selector (an OpenAI-compatible base URL, and `ANTHROPIC_BASE_URL`) takes
+  effect only from the runtime environment. One planted in agent-writable state on `/work`
+  does not change the host the CLI sends its key to (D2).
+- P1, D10 (1A): a `cursor` or `codex` container on `docker run` or compose whose environment
+  also carries an `ANTHROPIC_*` or `CLAUDE_CODE_*` name or `CLAUDE_CONFIG_DIR` exits 78 and
+  names the variable, or, under the behaviour the brief picked, the CLI starts with none of
+  those names in its environment.
+- P1, D10 (2B): in the compatibility package, a Cursor or Codex pod whose role Secret also
+  carries such a name gets the same outcome, and the running CLI's environment carries no
+  `ANTHROPIC_*`, `CLAUDE_CODE_*` or `CLAUDE_CONFIG_DIR` name.
 - P2: a native Cursor container's environment has no `ANTHROPIC_*` or `CLAUDE_CODE_*` name
   (B5).
+- P2, D10: if the ruling extends stripping to the `cellctl` Codex launch, a Codex process
+  environment carries no `ANTHROPIC_*` or `CLAUDE_CODE_*` name, and `CLAUDE_CONFIG_DIR` reaches
+  only what the ruling allows.
 - P2: a Cursor cell of kind `k8s` without `CELL_KUBERNETES_CONFIG`, or of kind `scrubbed`,
   still refuses at cell load, at each of the four shared-check callers and at desk launch
   after 2A and 2B. A `k8s` Cursor cell with `CELL_KUBERNETES_CONFIG` refuses until 2B's
@@ -276,10 +307,11 @@ the PR that lands the ruling (`spec/lifecycle-v1.md` §8.4). Briefs are then aut
 `author-brief` and cite this file in `sources:`. Proposed decomposition:
 
 1. Harness-keyed image preflight and contract tables (1A, D1, D2, D4), plus D8 layer-scan
-   patterns.
+   patterns, and the image-surface isolation rows only if D10 adopts them.
 2. Native container credential path and the Cursor plan (2A). Codex and Cursor live
    qualification records.
-3. Kubernetes compatibility qualification for Codex and Cursor (2B).
+3. Kubernetes compatibility qualification for Codex and Cursor (2B), with the D10 (2B) row
+   if D10 is adopted.
 4. `gemini`/`agy` capability ground-truth spike (3A). A harness column follows only after D6.
 5. Only if D3 selects them: the 1B file-mounted workload-identity brief, and separately the
    1C profile.
