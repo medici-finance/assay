@@ -1,0 +1,2 @@
+### Fixed
+- The `internal/reviewtest` contract-mutation children now compile only the command test binaries the designated test runs, instead of all five per mutant. `TestReviewPlanNoFetch/mutation-controls` drops from about 41s to 21s locally and the package's CPU time roughly halves, taking it back under the shard's 10-minute package timeout. A mutation child that asks for every binary now fails loudly.
