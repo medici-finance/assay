@@ -6,7 +6,7 @@ import (
 
 // StandaloneAuditRecord is the audit line a standalone publication write leaves through
 // the caller's audit sink: one record per PublishComment, PublishIssueComment,
-// AddReaction, ReplyToThread or ResolveThread call, and one per comment for
+// AddReaction, AddCommentReaction, ReplyToThread or ResolveThread call, and one per comment for
 // PublishReviewComments. The library keeps no audit file of its own; the caller stores
 // the records it is handed.
 type StandaloneAuditRecord struct {
@@ -26,6 +26,8 @@ type StandaloneAuditRecord struct {
 	Key  string `json:"key,omitempty"`
 	// Thread is the review thread a thread reply or resolve acted on; empty for other writes.
 	Thread string `json:"thread,omitempty"`
+	// CommentID is the comment a comment reaction was given on; zero for other writes.
+	CommentID int64 `json:"commentId,omitempty"`
 	// ForgeID is the forge's id for what was written (a comment, review, reaction or
 	// discussion note), or for the comment found already present. On a failed record it
 	// is set only when the forge answered a write the library could not confirm, so the
@@ -46,12 +48,13 @@ const (
 
 // Audited operation names.
 const (
-	AuditOpComment       = "comment"
-	AuditOpReaction      = "reaction"
-	AuditOpInlineComment = "inline-comment"
-	AuditOpIssueComment  = "issue-comment"
-	AuditOpThreadReply   = "thread-reply"
-	AuditOpThreadResolve = "thread-resolve"
+	AuditOpComment         = "comment"
+	AuditOpReaction        = "reaction"
+	AuditOpCommentReaction = "comment-reaction"
+	AuditOpInlineComment   = "inline-comment"
+	AuditOpIssueComment    = "issue-comment"
+	AuditOpThreadReply     = "thread-reply"
+	AuditOpThreadResolve   = "thread-resolve"
 )
 
 // record hands one audit record to the caller's sink. A client built without a sink
