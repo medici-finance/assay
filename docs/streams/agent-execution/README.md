@@ -130,6 +130,9 @@ Stream admission under amendment 27 takes effect on the maintainer's merge of
 [PR #4349](https://github.com/medici-finance/assay/pull/4349); it activates no cluster
 profile, and separate profile and deployment gates remain.
 
+Waves recalculated 2026-12-03 (#7811): /08 is wave 14, after graph-execution/21 (wave 9) and
+/25 (wave 13).
+
 ## Interactive Kubernetes standing profile — 20 October 2026
 
 [Amendment 28](../../proposals/non-ci-architecture/28-interactive-kubernetes-desks.md)
@@ -142,6 +145,9 @@ contracts remain. Authoring /09 did not activate a profile, and neither does str
 activation under amendment 27, which takes effect on the maintainer's merge of
 [PR #4349](https://github.com/medici-finance/assay/pull/4349); /09's individual human
 decision and qualification requirements remain.
+
+Waves recalculated 2026-12-03 (#7811): /09 is wave 11, after /03 and graph-execution/27 (both
+wave 10).
 
 
 ## Desk-instance amendment — 25 October 2026

@@ -227,6 +227,10 @@ Amendment 21 is proposed in medici-finance/assay#2890; ratified when that PR is 
   `resume` and 23's `upgrade`).
 - **Wave 13** — `desk-containers/24` (`gc`, reusing 21's classification).
 
+Waves recalculated 2026-12-03 (#7811): /19, /20 and /22 are wave 12, /23 is 13, /21 is 14
+and /24 is 15; /15–/18 are unchanged. The list above keeps the waves as first authored. The
+briefs table is current.
+
 Critical path: `15 → 17 → 18 → 19 → 23 → 21 → 24` (16 joins at 18 and 20). The head was checked:
 nothing in the chain can expose a result or a confirmation to a client before 15 fixes their
 shape, and 18 cannot aim a pause before 16, because today's `STOP` flags live in the operator's
@@ -358,11 +362,17 @@ specs, briefs, code, profiles and generic migration/qualification live in Assay.
 historical facts and old gates; the managed path cannot claim the legacy PEM profile as
 candidate isolation. No cluster was contacted or profile activated by this amendment.
 
+Waves recalculated 2026-12-03 (#7811): agent-execution/09 is wave 11, /28 is 12, and /29 and
+/07 are 13.
+
 ## Desk-instance amendment — 25 October 2026
 
 The [requested instance contract](../../proposals/non-ci-architecture/30-desk-instances-and-rolling-replacement.md) amends unfinished owner briefs (completed ones are left unchanged; unfinished or new owner briefs carry their deltas) without changing lifecycle status or completed Evidence. R2/R3 exact instance ownership and approximate role pacing → standing clients (graph-execution/27) → desired-population adapter (desk-containers/33) → lifecycle/Kubernetes consumers. API contract work can proceed against the declared versioned shape; runtime activation still requires its actual dependencies and independent qualification. Paused instances and draining predecessors remain part of pickup/retirement inventory.
 
 The instance-specific critical path is graph-execution/16 → /26 → /22 and /27 → desk-containers/33 (wave 9) → /19 (10) → /23 (11). Completed /15–/18 are left unchanged; their instance seam, stop, converge and drain deltas are in /33. Status /20 is wave 10; logs /22 is 10, doctor /21 is 12 and GC /24 is 13. Managed rendering /28 remains wave 10 and independent journey /29 remains 11. These are delivery prerequisites, not activation evidence. The actual first blocker remains the existing shared runtime ownership/supervisor qualification; merely lifting cellctl's role lease is not an unblocking implementation.
+
+Waves recalculated 2026-12-03 (#7811): /33 is wave 11; /19, /20, /22 and /28 are 12; /23 and
+/29 are 13; /21 is 14 and /24 is 15.
 
 ## Small interactive Kubernetes compatibility milestone
 

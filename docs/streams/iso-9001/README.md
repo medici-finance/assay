@@ -141,6 +141,9 @@ Waves recalculated 2026-10-13: the non-CI R2 amendment made graph-execution/04, 
 Only the wave numbers changed; 09–11 keep their dependencies and scope. The "waves 0, 8, 9, 10"
 prose below records the original authoring.
 
+Waves recalculated 2026-12-03 (#7811): holding graph-execution/26 until /43 moved
+graph-execution/15 from wave 10 to 12, so 09–11 moved to waves 13–15.
+
 ## Shared conventions (inherited by every brief)
 
 - **Verify rows run from the repo root.** Every row is written repo-relative and is executed

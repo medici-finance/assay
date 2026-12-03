@@ -370,6 +370,7 @@ No historical work/agent/cost inference, recursive child charging or default-pro
 Current local reporting path: `/01 + /63 → /64 and /65 → /02 → /07 → /08`.
 Waves 0,2,3,4,5,6 reflect that path; /09 remains wave 7 due to independent runtime inputs.
 Separate DB/API work /03–05 still starts from /01 and does not block local v3 or reports.
+Waves recalculated 2026-12-03 (#7811): /09 is wave 9, one after graph-execution/26 (wave 8).
 
 ### Query/cache versus provider reporting
 

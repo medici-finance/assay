@@ -352,6 +352,7 @@ unblocking move remains independent /02 verification; a cache daemon or new SCM 
 unblock it. Missing `workflow/` and `statusgen/domain/` at inspected main 9a8df91dc are
 planned deliverables, not a reason to claim the tests already pass. /31's trust-profile
 activation requires its human decision; no automatic waiver or stronger assurance is added.
+Waves recalculated 2026-12-03 (#7811): /25 is wave 13; /19 and /14 stay at 6.
 
 ## Criterion evidence freshness investigation — 2026-10-16
 
