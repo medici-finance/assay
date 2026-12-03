@@ -522,6 +522,18 @@
       "file": "internal/cellcache/cache.go",
       "old": "if uint64(max(r.Before.buildBytes, 0)) < short {",
       "new": "if false {"
+    },
+    {
+      "name": "the margin trim runs the age trim past the shortfall",
+      "file": "internal/cellcache/cache.go",
+      "old": "if est <= target && (!aged || !c.mtime.Before(ageCut)) {",
+      "new": "if est <= target && !c.mtime.Before(ageCut) {"
+    },
+    {
+      "name": "the margin trim goes down to the low-water mark",
+      "file": "internal/cellcache/cache.go",
+      "old": "target = marginTarget(*r.Before.LogicalBytes, short)",
+      "new": "target = min(marginTarget(*r.Before.LogicalBytes, short), m.p.LowWater())"
     }
   ]
 }

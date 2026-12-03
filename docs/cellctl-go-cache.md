@@ -189,11 +189,15 @@ pre-check (`Admit`) requires, so a cache trimmed below it lets the next launch
 admit without waiting on the lock. It also trims, records or none, when free
 space is above the floor but inside the launch's **free-space margin** (the
 floor plus a quarter of the budget, the margin a bounded launch refuses on), so
-the `clean` that refusal names acts on it. That margin trim goes on, oldest
-first, until it has taken the bytes the margin is short, and it runs only when
-the compiler cache is at least that large: when emptying `build/` could not
-clear the margin, nothing is trimmed for it and the shortfall says so. The
-margin is not pressure: it never removes a root whole or touches `mod/`.
+the `clean` that refusal names acts on it. That margin trim takes `build/`
+entries oldest first and stops as soon as it has taken the bytes the margin is
+short: it does not go on to the low-water mark, and it does not run the age
+trim, so the rest of the cache stays warm. It runs only when the compiler
+cache is at least that large: when emptying `build/` could not clear the
+margin, nothing is trimmed for it and the shortfall says so. It applies only
+when the margin is the sole cause; a pass under pressure or above the
+high-water mark trims as it always has. The margin is not pressure: it never
+removes a root whole or touches `mod/`.
 
 A trim lists every selected entry with its modification time and removes them
 **oldest first** until the cache is at or under the **low-water mark**
@@ -390,8 +394,8 @@ The remedy depends on what a clean can actually remove:
   is the safety floor, or the trim age when data outside `build/` already holds
   the cache above the low-water mark. Entries that builds keep using stay young.
 - **Free space is short but above the floor.** A clean trims compiler-cache
-  entries past the safety floor, oldest first, until it has taken the bytes
-  named, so the refusal names a clean first. When the compiler cache is smaller
+  entries past the safety floor, oldest first, and stops once it has taken the
+  bytes named, so the refusal names a clean first. When the compiler cache is smaller
   than the shortfall, a clean cannot clear it and trims nothing for it (it still
   sweeps leftover `GOTMPDIR` work directories): free the bytes named on the
   cache filesystem. A wipe is offered then only when the cache is at least as

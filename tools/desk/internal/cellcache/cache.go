@@ -439,7 +439,15 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 		// gopath/ are left to the records.
 		target := m.p.LowWater()
 		trimTo := target
+		aged := true
 		switch {
+		case trigger == "margin":
+			// Free space alone is short: take exactly the bytes the margin
+			// is short, oldest first, and stop there. Neither the low-water
+			// mark nor the age trim applies, so a cache that is otherwise
+			// within policy stays as warm as the margin allows.
+			target = marginTarget(*r.Before.LogicalBytes, short)
+			trimTo, aged = target, false
 		case wipe:
 			target, trimTo = 0, 0
 		case *r.Before.LogicalBytes-r.Before.buildBytes > target:
@@ -451,17 +459,7 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 			// names the untrimmable bytes as the shortfall.
 			trimTo = *r.Before.LogicalBytes
 		}
-		if !wipe {
-			// Short of the launch's free-space margin, the trim also goes on
-			// (oldest first, never past the safety floor) until it has taken
-			// the bytes the margin is short, so a clean the launch refusal
-			// names can actually clear that refusal.
-			if want := marginTarget(*r.Before.LogicalBytes, short); want < trimTo {
-				trimTo = want
-				target = min(target, want)
-			}
-		}
-		tr = m.trimBuild(time.Now(), *r.Before.LogicalBytes, trimTo)
+		tr = m.trimOldest(time.Now(), *r.Before.LogicalBytes, trimTo, aged)
 		r.TrimmedBuild, r.TrimmedBuildBytes = tr.n, tr.bytes
 		removed = tr.n > 0
 		// A pass that selected nothing and refused nothing changed nothing,
@@ -563,6 +561,12 @@ func Wipe(p Policy, dry bool) (Report, error) {
 // goes through the verified root: Remove for a file (never follows a final
 // symlink) and removeTree, the inactive-cleanup path, for a directory.
 func (m *manager) trimBuild(now time.Time, est, target int64) trimResult {
+	return m.trimOldest(now, est, target, true)
+}
+
+// trimOldest is trimBuild with the age trim optional: with aged false it
+// stops as soon as the estimate reaches target, whatever the entries' age.
+func (m *manager) trimOldest(now time.Time, est, target int64, aged bool) trimResult {
 	const dir = "build"
 	st, err := m.r.Lstat(dir)
 	if os.IsNotExist(err) {
@@ -618,7 +622,7 @@ func (m *manager) trimBuild(now time.Time, est, target int64) trimResult {
 			res.floor = est > target
 			break
 		}
-		if est <= target && !c.mtime.Before(ageCut) {
+		if est <= target && (!aged || !c.mtime.Before(ageCut)) {
 			break
 		}
 		size, removed, err := m.trimEntry(c.path, floorCut)

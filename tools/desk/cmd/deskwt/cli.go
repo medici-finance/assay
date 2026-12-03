@@ -530,7 +530,8 @@ reclaiming over the byte budget or under the free-space floor, and trimming over
 high-water mark (75% of budget) or inside the launch free-space margin (floor plus a quarter
 of budget). Active consumer records protect mod/, gopath/ and whole
 roots; a trim removes build/ entries oldest first down to the low-water mark (60% of budget
-by default), plus any past the policy's trim age, and never one younger than the trim
+by default), plus any past the policy's trim age (inside the free-space margin alone it takes
+exactly the bytes the margin is short instead), and never one younger than the trim
 safety floor (2h by default) — and it reaps a cache root whose owning directory this same sweep removed,
 gated on the root's lease set re-read under its own lock at act time. The pass is SILENT
 when every cache is within policy; the summary gains a cache segment only when it

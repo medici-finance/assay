@@ -192,9 +192,10 @@ type pruneOpts struct {
 //	  measurement is fresh and well inside its thresholds, so a boot-time sweep neither
 //	  takes the cache lock nor walks a large cache; any root it cannot prove falls
 //	  through to the locked cellcache.CheckRecorded, with the package's own semantics: never a warm purge; whole roots go only under
-//	  pressure with no consumer record; otherwise, under pressure, above the
-//	  high-water mark or inside the launch free-space margin, build/ entries are
-//	  trimmed oldest first to the low-water mark (or what the margin is short),
+//	  pressure with no consumer record; otherwise, under pressure or above the
+//	  high-water mark, build/ entries are trimmed oldest first to the low-water
+//	  mark, and inside the launch free-space margin alone exactly the bytes the
+//	  margin is short,
 //	  never below the policy's safety floor, while active records protect mod/ and
 //	  gopath/. A root whose owning directory this sweep just
 //	  removed is reaped as an orphan, gated on its lease set re-read under its own lock
