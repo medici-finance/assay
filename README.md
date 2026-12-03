@@ -76,7 +76,7 @@ Native macOS/Windows binaries are a separate artifact. See
 
 The install guide is [docs/adopting-assay.md](docs/adopting-assay.md). It reads as a runbook for a coding agent to follow step by step, and covers three cases: a green-field repo, an existing suite of repos, and carving a unit out of a larger project.
 
-Some steps are deliberately human-gated and never run autonomously: creating the reviewer GitHub App, choosing the trust-roster values, granting repo admin, and merging to `main`. Agents open draft PRs; a human reviews and merges.
+Some steps are deliberately human-gated and never run autonomously: creating the reviewer GitHub App, choosing the trust-roster values, granting repo admin, and merging product code to `main`. Agents open draft PRs; a human reviews and merges. The few automated writes to `main` that are not product-code merges (the generated board, optional Evidence auto-merge) are listed with their defaults in [docs/autonomy-control-matrix.md](docs/autonomy-control-matrix.md).
 
 ## Links
 
