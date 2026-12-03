@@ -122,7 +122,9 @@ hash, and each role's model, provider and effort. `check` uses the same resolver
 for its role rows; `up` validates every requested role before opening windows.
 Legacy `DESK_MODEL_*` / `TIER_MODEL_*` model pins are superseded while the catalog
 is active; put cell exceptions in the override file instead. With an active
-catalog, `desk/up --set` refuses; use `cellctl set` or edit the files directly.
+catalog, `desk/up --set` refuses only a run that would persist `--model`,
+`--harness` or `--provider`; use `cellctl set` or edit the files directly for
+those. `--kind`, `--cockpit`, `--cadence` and `--tick-budget` persist as usual.
 `up --automate` also refuses because that launch path cannot propagate the policy;
 use live desk windows.
 

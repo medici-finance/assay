@@ -626,3 +626,58 @@ func TestTriageQueueGitLab(t *testing.T) {
 		t.Fatalf("issue: %+v (%v)", it, err)
 	}
 }
+
+// legacyWorld is queuedWorld with the older pending-decision label in place of needs-decision.
+func legacyWorld(t *testing.T, reply string) (*stubRemote, string, string) {
+	t.Helper()
+	s, rul, url := queuedWorld(t, queuedAsk, reply)
+	key := fmt.Sprintf("%s#%d", testRepo, triageIssue)
+	s.items[key] = strings.Replace(s.items[key], `{"name":"needs-decision"}`, `{"name":"decision-needed"}`, 1)
+	return s, rul, url
+}
+
+// regression: #8120
+func TestTriageLegacyDryRun(t *testing.T) {
+	s, rul, url := legacyWorld(t, "sample/02: 1")
+	code, out := recClose(t, rul, url, "--dry-run")
+	if code != 0 || !strings.Contains(out, "decision-needed -> human-decided") {
+		t.Fatalf("dry-run did not describe the legacy transition: code %d: %s", code, out)
+	}
+	assertNoWrites(t, s)
+}
+
+// regression: #8120
+func TestTriageLegacyLabelDecided(t *testing.T) {
+	_, rul, url := legacyWorld(t, "sample/02: 1")
+	if code, out := recClose(t, rul, url); code != 0 {
+		t.Fatalf("close: code %d: %s", code, out)
+	}
+	it, err := fetchItem(testRepo, triageIssue, deskkit.TargetIssue)
+	if err != nil || !it.closed() || hasPendingDecision(it) || !hasLabel(it, dispositionHumanDecided) {
+		t.Fatalf("a closed decided issue kept a pending label or lacks %s: %+v (%v)", dispositionHumanDecided, it, err)
+	}
+}
+
+// regression: #8120
+func TestTriageLegacyRequeued(t *testing.T) {
+	s, rul, url := legacyWorld(t, "sample/02: 1")
+	s.queueLabelEvents = []deskkit.LabelEvent{{Name: labelDecisionNeeded, CreatedAt: recT1}}
+	if code, _ := recClose(t, rul, url); code != deskkit.ExitRefused {
+		t.Fatalf("a ruling that predates a legacy requeue must be refused, got %d", code)
+	}
+	assertNoWrites(t, s)
+}
+
+// regression: #8120
+func TestNotPlannedLegacyRefused(t *testing.T) {
+	s, rul := triageWorld(t)
+	s.items[fmt.Sprintf("%s#%d", testRepo, triageIssue)] =
+		issueJSON(triageIssue, "open", []string{labelDecisionNeeded}, "an idea worth triaging")
+	plantTrustedMarker(s, triageIssue)
+	code, out := execCLI(modeTriage, "-R", testRepo, fmt.Sprint(triageIssue),
+		"--disposition", dispositionNotPlanned, "--rulings", rul)
+	if code != deskkit.ExitRefused {
+		t.Fatalf("a %s issue must never close as not-planned, got %d\n%s", labelDecisionNeeded, code, out)
+	}
+	assertNoWrites(t, s)
+}
