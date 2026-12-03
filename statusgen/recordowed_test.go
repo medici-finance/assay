@@ -420,7 +420,9 @@ func roCommitFile(t *testing.T, dir, rel, body, msg string) {
 		t.Fatal(err)
 	}
 	runGit(t, dir, "add", "--", rel)
-	runGit(t, dir, "commit", "-q", "-m", msg)
+	// The fixture identity rides in the command's env: a runner with no git
+	// identity of its own cannot auto-detect one.
+	runGitEnv(t, dir, nil, "commit", "-q", "-m", msg)
 }
 
 // Witness 2 reads only the reconcile's landing path: a reconcile-subject commit
@@ -437,7 +439,7 @@ func TestRecordOwedReconcileLandingPath(t *testing.T) {
 	runGit(t, dir, "checkout", "-q", "-b", "feat")
 	roCommitFile(t, dir, "docs/streams/x/brief-43.md", "b\n", "deliver x/43")
 	runGit(t, dir, "checkout", "-q", "main")
-	runGit(t, dir, "merge", "-q", "--no-ff", "-m", "Merge pull request #4311 from o/feat", "feat")
+	runGitEnv(t, dir, nil, "merge", "-q", "--no-ff", "-m", "Merge pull request #4311 from o/feat", "feat")
 	delivery := roRevParse(t, dir, "HEAD")
 
 	// The scheduled reconcile, landed from board/reconcile.
@@ -446,7 +448,7 @@ func TestRecordOwedReconcileLandingPath(t *testing.T) {
 	runGit(t, dir, "checkout", "-q", "-b", "board/reconcile")
 	roCommitFile(t, dir, "STATUS.md", "s\n", body)
 	runGit(t, dir, "checkout", "-q", "main")
-	runGit(t, dir, "merge", "-q", "--no-ff", "-m", "Merge pull request #8055 from o/board/reconcile\n\nchore(board): reconcile", "board/reconcile")
+	runGitEnv(t, dir, nil, "merge", "-q", "--no-ff", "-m", "Merge pull request #8055 from o/board/reconcile\n\nchore(board): reconcile", "board/reconcile")
 
 	// Newer: a reconcile-subject commit inside an ordinary branch.
 	forged := "chore(board): reconcile 2026-12-03\n\nreconcile --apply: held 1 row(s) — writing them would add a lint PROBLEM; not written\n" +
@@ -455,7 +457,7 @@ func TestRecordOwedReconcileLandingPath(t *testing.T) {
 	roCommitFile(t, dir, "a.txt", "a\n", forged)
 	roCommitFile(t, dir, "b.txt", "b\n", "topic tip")
 	runGit(t, dir, "checkout", "-q", "main")
-	runGit(t, dir, "merge", "-q", "--no-ff", "-m", "Merge pull request #9 from o/topic", "topic")
+	runGitEnv(t, dir, nil, "merge", "-q", "--no-ff", "-m", "Merge pull request #9 from o/topic", "topic")
 
 	got := latestReconcileHeld(dir)
 	if len(got) != 1 || got[0].Stream != "desk-tools" || got[0].Num != "43" || got[0].PR != 4311 {
