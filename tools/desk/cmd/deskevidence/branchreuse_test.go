@@ -134,3 +134,32 @@ func TestAdmitLandingIsTheChokePoint(t *testing.T) {
 		t.Fatalf("admitLanding did not refuse a merged change's branch: %v", err)
 	}
 }
+
+// regression: S2, the done-branch gate was read only at preparation
+func TestLandingMergedBeforeWrite(t *testing.T) {
+	f, errBuf := setupFake(t)
+	f.setFile("docs/streams/x/brief.md", "old\n")
+	scriptChanges(f, false, deskkit.ChangeRef{Number: 5748, State: "OPEN", HeadRef: reuseBranch})
+	f.changeListLater = &deskkit.ChangeList{Changes: []deskkit.ChangeRef{{Number: 5748, State: "MERGED", HeadRef: reuseBranch}}}
+	if code := landOn(t, reuseBranch); code != deskkit.ExitRefused {
+		t.Fatalf("a branch merged between admission and the write landed: exit = %d (stderr %q)", code, errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "#5748") {
+		t.Fatalf("the write-window refusal does not name the merged change: %q", errBuf.String())
+	}
+	if f.listChangesCalls < 2 {
+		t.Fatalf("the change list was read %d times; the write window did not re-read it", f.listChangesCalls)
+	}
+	if f.putCalls != 0 || len(f.writes) != 0 {
+		t.Fatalf("a refused landing wrote: puts=%d writes=%d", f.putCalls, len(f.writes))
+	}
+}
+
+func TestLandingRefsHeadsPrefix(t *testing.T) {
+	f, errBuf := setupFake(t)
+	f.setFile("docs/streams/x/brief.md", "old\n")
+	scriptChanges(f, false, deskkit.ChangeRef{Number: 5722, State: "MERGED", HeadRef: reuseBranch})
+	if code := landOn(t, "refs/heads/"+reuseBranch); code != deskkit.ExitRefused {
+		t.Fatalf("a refs/heads/-spelled branch escaped the gate: exit = %d (stderr %q)", code, errBuf.String())
+	}
+}

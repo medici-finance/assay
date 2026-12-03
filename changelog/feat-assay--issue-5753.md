@@ -1,2 +1,2 @@
 ### Fixed
-- `deskevidence` refuses a landing on a branch that already backs a merged change, or a closed one with no open change beside it, so a second Evidence landing on one brief on the same day can no longer reuse a finished change's branch. The verify-desk skill now asks for a per-pass branch suffix (date plus time of day).
+- `deskevidence` refuses a landing on a branch that already backs a merged change, or a closed one with no open change beside it, so a second Evidence landing on one brief on the same day can no longer reuse a finished change's branch. The check is read again in the write window, so a change that merges while a landing is in flight also refuses it. The verify-desk skill now asks for a per-pass branch suffix (date plus time of day).

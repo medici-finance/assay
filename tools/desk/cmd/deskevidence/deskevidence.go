@@ -183,6 +183,12 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 		}
 		return nil
 	})
+	// The done-branch gate is re-read in the write window too, through the forge without the
+	// publication snapshot: a change on the branch that merged or closed after preparation
+	// refuses here, before anything is written.
+	ac.addRecheck(func() error {
+		return refuseDoneBranch(fresh, fr, branch)
+	})
 	return fg, fr, receipt, nil
 }
 

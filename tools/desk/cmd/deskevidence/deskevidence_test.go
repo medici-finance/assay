@@ -134,6 +134,9 @@ type fakeForge struct {
 	changeList       *deskkit.ChangeList
 	listChangesErr   error
 	listChangesCalls int
+	// changeListLater, when set, is served from the second read on: the write-window recheck
+	// sees it while admission saw changeList (a change that merged between the two).
+	changeListLater *deskkit.ChangeList
 }
 
 // ListChanges answers the branch-reuse gate: no change on any branch unless a test scripts one.
@@ -144,11 +147,15 @@ func (f *fakeForge) ListChanges(_ deskkit.ForgeRepo, states deskkit.ChangeStates
 	if f.listChangesErr != nil {
 		return nil, f.listChangesErr
 	}
-	if f.changeList == nil {
+	src := f.changeList
+	if f.changeListLater != nil && f.listChangesCalls > 1 {
+		src = f.changeListLater
+	}
+	if src == nil {
 		return &deskkit.ChangeList{}, nil
 	}
-	out := &deskkit.ChangeList{Incomplete: f.changeList.Incomplete}
-	for _, c := range f.changeList.Changes {
+	out := &deskkit.ChangeList{Incomplete: src.Incomplete}
+	for _, c := range src.Changes {
 		if states.Want(c.State) {
 			out.Changes = append(out.Changes, c)
 		}

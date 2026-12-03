@@ -49,11 +49,9 @@ func refuseDoneBranch(fg deskkit.Forge, fr deskkit.ForgeRepo, branch string) err
 	}
 	var open bool
 	var merged, closed *deskkit.ChangeRef
-	for i := range cl.Changes {
-		c := &cl.Changes[i]
-		if c.HeadRef != bare || c.CrossRepo == deskkit.CrossRepoFork {
-			continue
-		}
+	onBranch := deskkit.SameRepoChangesOnBranch(cl.Changes, bare)
+	for i := range onBranch {
+		c := &onBranch[i]
 		switch strings.ToUpper(c.State) {
 		case "OPEN":
 			open = true
