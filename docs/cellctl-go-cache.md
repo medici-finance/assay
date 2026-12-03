@@ -186,7 +186,18 @@ finds byte-budget or free-space pressure with consumer records held, or when
 the cache's logical size is above the **high-water mark** (75% of the budget)
 whether or not records are held. 75% is the margin the lock-free admission
 pre-check (`Admit`) requires, so a cache trimmed below it lets the next launch
-admit without waiting on the lock.
+admit without waiting on the lock. It also trims, records or none, when free
+space is above the floor but inside the launch's **free-space margin** (the
+floor plus a quarter of the budget, the margin a bounded launch refuses on), so
+the `clean` that refusal names acts on it. That margin trim takes `build/`
+entries oldest first and stops as soon as it has taken the bytes the margin is
+short: it does not go on to the low-water mark, and it does not run the age
+trim, so the rest of the cache stays warm. It runs only when the compiler
+cache is at least that large: when emptying `build/` could not clear the
+margin, nothing is trimmed for it and the shortfall says so. It applies only
+when the margin is the sole cause; a pass under pressure or above the
+high-water mark trims as it always has. The margin is not pressure: it never
+removes a root whole or touches `mod/`.
 
 A trim lists every selected entry with its modification time and removes them
 **oldest first** until the cache is at or under the **low-water mark**
@@ -242,8 +253,8 @@ is skipped, never followed, and reported, and the trim continues with the next
 entry; the pass still ends `could-not-check`. Files are unlinked through the verified root, and directories are removed
 by the same verified-descriptor path as inactive cleanup. If the trim clears pressure, admission passes with consumers
 still running. If it does not, the result is `storage-deferred` as before.
-Below the high-water mark and without pressure nothing is trimmed, so warm
-caches stay warm. Above it, with consumers live, every pass trims down to the
+Below the high-water mark, outside the free-space margin and without pressure
+nothing is trimmed, so warm caches stay warm. Above it, with consumers live, every pass trims down to the
 safety floor where it must to reach the low-water mark, so the narrow windows
 above apply on routine passes, not only under pressure. When what a trim can
 never take (the module cache) alone holds the cache above the low-water mark,
@@ -262,7 +273,7 @@ default is not serialized, so a default policy's form is unchanged and
 consumers launched by an older `cellctl` keep their custody.
 
 Each report that trimmed carries a `low_water_trim` object: the trigger
-(`pressure`, `high-water` or `wipe`), the target and floor it used, whether the
+(`pressure`, `high-water`, `margin` or `wipe`), the target and floor it used, whether the
 low-water mark was reached and, when the floor stopped the trim first, the
 `shortfall_bytes` still above the target with a reason naming the floor.
 
@@ -399,10 +410,13 @@ The remedy depends on what a clean can actually remove:
   have been unused for the age named, then clean, or raise the budget. The age
   is the safety floor, or the trim age when data outside `build/` already holds
   the cache above the low-water mark. Entries that builds keep using stay young.
-- **Free space is short but above the floor.** A clean trims no cache data at
-  that level (it still sweeps leftover `GOTMPDIR` work directories). Free the
-  bytes named on the cache filesystem. A wipe is offered only when the cache is
-  at least as large as the shortfall.
+- **Free space is short but above the floor.** A clean trims compiler-cache
+  entries past the safety floor, oldest first, and stops once it has taken the
+  bytes named, so the refusal names a clean first. When the compiler cache is smaller
+  than the shortfall, a clean cannot clear it and trims nothing for it (it still
+  sweeps leftover `GOTMPDIR` work directories): free the bytes named on the
+  cache filesystem. A wipe is offered then only when the cache is at least as
+  large as the shortfall.
 - **Free space is below the floor.** A clean is named only when what it could
   remove covers the shortfall.
 
@@ -491,7 +505,8 @@ cellctl cache example recover --confirm-stopped
 is could-not-check, never invented as zero usage. A `checked-clean` result from
 either command does not promise a launch will admit: read `launch_shortfall`
 (see [Checked-clean is not the same as admissible](#checked-clean-is-not-the-same-as-admissible)). `clean` writes a report and
-removes data only under pressure or above the high-water mark; it does not
+removes data only under pressure, above the high-water mark or inside the
+free-space margin; it does not
 force a warm purge. With consumers live, that removal is the compiler-cache
 trim only. Recovery only
 clears crash custody after explicit operator confirmation. It neither kills tasks
@@ -539,10 +554,17 @@ in one of three states: `CAUGHT`, `MISSED`, or `COULD-NOT-MUTATE` (the mutant
 does not compile, its `file` is absolute, escapes the module or is not a file
 there, its `old` text is empty, equals `new` or no longer matches, or the suite
 timed out; `CELLCACHE_MUTATE_SUITE_TIMEOUT` sets the per-suite limit in seconds,
-default 300, at most 3600; any other value, including `nan`, `inf`, zero, a
+at most 3600, and by default it is twice the largest `-timeout` in the spec's
+test command, at least 300 and at most 3600; any other value, including `nan`, `inf`, zero, a
 negative or non-numeric one, is reported as a broken harness, exit 2, before any
 suite starts). A timeout, or any error while reading a suite's output, kills the
-suite's whole process group. The gate exits 1 on any `MISSED` or `COULD-NOT-MUTATE`. The spec's
+suite's whole process group. A package that hits its own `go test -timeout`
+prints no `--- FAIL:` and judges nothing: a mutant no other package catches is
+`COULD-NOT-MUTATE`, never `MISSED`, and a baseline whose only failures are such
+timeouts is reported `COULD-NOT-CHECK` for those packages rather than as a broken
+harness. The spec's `-timeout` is sized to its slowest package (the cache package
+took about 180s on a loaded developer host, so it is 600s). The gate exits 1 on
+any `MISSED` or `COULD-NOT-MUTATE`, and on a could-not-check baseline. The spec's
 `control` mutation must be caught or the harness is reported broken (exit 2) with
 no per-mutant verdict. SIGTERM and SIGINT stop the running suite and remove the
 copy. The map uses its own runner rather than `muhar` because of one case:
