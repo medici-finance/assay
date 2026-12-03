@@ -291,8 +291,58 @@ when it acts. A root whose owning directory the sweep itself removed
 is reaped as an orphan, gated on its lease set re-read under its own lock.
 
 The same lock serializes cleanup and consumer enrollment. Active records survive
-supervisor crashes and uncertain child-tree cleanup; PID age never proves
-inactivity. Long-running roles can hold the module cache, and compiler-cache
+supervisor crashes and uncertain child-tree cleanup for as long as their holder
+lock (below) is held or the child's process group has a process in it, and a
+timestamp-only record until confirmed recovery. Age never proves inactivity,
+and the only pid read is the process group the record names.
+
+Each record file carries an exclusive holder lock (`flock`), taken before
+the record's content is written. The supervisor holds it for the consumer's
+whole lifetime and passes it to the child as an inherited descriptor
+(without close-on-exec), so the child shares it and it survives `exec`. A
+descendant shares it only while it keeps that descriptor open: the child's
+exec chain and its plain fork/exec descendants (a shell running a command,
+for example) do. A descendant started through a runtime whose spawn API
+passes only stdio does not: Python's `subprocess` defaults, Node's and Bun's
+`child_process` spawns, and a process that closes its descriptors all drop
+it. That includes tool commands, such as a `go build` or `go test`, that an
+agent harness under the supervisor starts.
+
+So the record also names the child's process group. The runner starts the
+child as the leader of a new process group (whose id is the child's pid), and
+the supervisor appends `starting` to the record before the child starts and
+`group <pid>` once it has. A descendant stays in that group, whether or not
+it kept the descriptor, unless it moves itself to another group or session.
+A sweep (clean, wipe and the orphan-root reap) treats a record as stale only
+when the group it names has no process left (`kill(-group, 0)` fails with
+`ESRCH`) and it can then take the record's lock, which means no process still
+holds it. It removes a stale record (reported as `swept_stale`; a dry run
+removes no record) and then treats the cache as having no consumer. A record
+that says `starting` but names no group (the supervisor stopped between the
+two writes) stays pinned until recovery: a child may have started in a group
+nothing names. When the supervisor cannot prove its tree finished, it keeps
+its share of the lock until it exits.
+
+The boundary is a descendant that both drops the lock and leaves the group:
+one started in a new session or process group (`setsid`, Node's `detached`,
+Python's `start_new_session` or `process_group`, a daemon, or a job of an
+interactive shell with job control) that does not keep the inherited
+descriptor. After a supervisor crash, once the group is empty and no process
+holds the lock, a sweep can report the record as `swept_stale` while such a
+process still uses the cache; `mod/`, `gopath/`, `tmp/` and the whole root
+then lose that record's protection. This is the same boundary as the
+runner's own proof that a tree has stopped, which also reads the group.
+Every process holding the lock shares one open file description, so one
+that unlocks it (`flock(fd, LOCK_UN)` on the inherited descriptor, fd 3 when
+it is the only one passed) releases it for all of them while they still run;
+the record then stays live only while its group has a process. A group id
+the system reuses for an unrelated group keeps a record live until that
+group ends; it never sweeps one. This is cooperation inside one OS account,
+as for the owned root, not protection from a process in the consumer's own
+tree. Records written before this lock existed carry only a timestamp and no
+lock to probe. They stay pinned until `cellctl cache <cell> recover --confirm-stopped`.
+
+Long-running roles can hold the module cache, and compiler-cache
 entries younger than the trim age, beyond the byte budget. Existing tasks are
 never killed to meet a floor.
 
