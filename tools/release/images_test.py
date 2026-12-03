@@ -1582,17 +1582,22 @@ if args[:2] == ['image', 'inspect']:
         for names in (contract.NAMES, (), 'deskd', (frozenset(),), (['deskd'],), ({1},)):
             with self.subTest(names=names), self.assertRaises(ValueError):
                 check(complete, names=names)
-        # The real bytes of both pinned pre-deskd records pass only with the legacy set.
+        # The real bytes of the pinned pre-deskd record pass only with the legacy set.
         root = HERE.parents[1]
-        for path in ('containers/k8s/release-images.json',
-                     'containers/k8s/components/compatibility-cellctl/candidate-release-images.json'):
-            with self.subTest(pinned=path):
-                pinned = json.loads((root / path).read_bytes())
-                runner = next(i['ref'] for i in pinned['images'] if i['name'] == 'verify-runner') + '\n'
-                args = (pinned, pinned['version'], pinned['source_revision'], runner, 'medici-finance/assay')
-                self.assertEqual(set(contract.validate(*args, names=both)), set(contract.LEGACY_NAMES))
-                with self.assertRaises(ValueError):
-                    contract.validate(*args)
+
+        def pinned_args(path):
+            pinned = json.loads((root / path).read_bytes())
+            runner = next(i['ref'] for i in pinned['images'] if i['name'] == 'verify-runner') + '\n'
+            return (pinned, pinned['version'], pinned['source_revision'], runner, 'medici-finance/assay')
+
+        legacy = pinned_args('containers/k8s/release-images.json')
+        self.assertEqual(set(contract.validate(*legacy, names=both)), set(contract.LEGACY_NAMES))
+        with self.assertRaises(ValueError):
+            contract.validate(*legacy)
+        # regression: #8261 -- the compatibility candidate is stamped from each
+        # release's own record, so it is a complete current record, deskd included.
+        current = pinned_args('containers/k8s/components/compatibility-cellctl/candidate-release-images.json')
+        self.assertEqual(set(contract.validate(*current)), set(contract.NAMES))
 
     # regression: cell-api/09 f-sec-1
     def test_release_builds_clear_cache_mounts(self):
