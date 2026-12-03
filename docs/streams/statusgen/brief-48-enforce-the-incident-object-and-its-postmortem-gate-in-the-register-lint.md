@@ -1,5 +1,5 @@
 ---
-brief: assay:assay:statusgen:46
+brief: assay:assay:statusgen:48
 title: Enforce the incident object and its postmortem gate in the register lint
 why: "The registers spec now defines an incident (a finding with an ordered sev, a stated cause, actions that become typed brief or intake IDs) and a postmortem gate that stops an incident closing without an independent human sign-off. The reference linter ignores every one of those fields, so an incident with no cause, no tracked actions, or a responder's own sign-off lints clean. The gate is specified and nothing enforces it."
 wave: 1
@@ -29,7 +29,7 @@ consumers:
   - "statusgen --corroborate, the section 7.5 ruling lane: fixed-here (reads an incident's `postmortem-ruling` with F-<slug> in place of DR-<slug>; no new channel)"
 ---
 
-# Brief 46 — Enforce the incident object and its postmortem gate in the register lint
+# Brief 48 — Enforce the incident object and its postmortem gate in the register lint
 
 ## Context
 
