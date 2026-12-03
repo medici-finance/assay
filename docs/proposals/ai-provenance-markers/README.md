@@ -11,8 +11,8 @@ or allow-list change. It records the problem as the source stands, the security 
 feature must not weaken, the options with their costs, and the decisions the owner has to make
 before an implementation brief is written.
 
-All source citations are pinned to commit `4bb62922718c22c3b47333043f1c4115f1de8113` of this
-repository, the `main` head the draft was written against.
+All source citations are pinned to commit `7e38536815113179c656d63bacc1a1cfe31f403a` of this
+repository, the `main` head the draft was last checked against.
 
 ## 1. Problem
 
@@ -39,7 +39,7 @@ offer a configurable marker today. What exists instead:
   the change for Assay's own accounting. It is GitHub-label shaped, applied by a separate
   identity after creation, and its values are not adopter-chosen. It is not a policy marker.
 - **Contributor prose.** The pull-request template asks "Automated assistance" as free text
-  (`.github/PULL_REQUEST_TEMPLATE.md:20`). No tool reads the answer.
+  (`.github/PULL_REQUEST_TEMPLATE.md:20-23`). No tool reads the answer.
 - **A standing rule against attribution lines.** Resident rule R5 forbids `Co-Authored-By`
   lines in commits and generated-with lines in change bodies, issues and comments
   (`plugins/assay/resident-rules.md:48-49`). A provenance trailer is close to that class.
@@ -75,7 +75,8 @@ and GitLab; the failure semantics of each.
 
 **Out of scope:** a cryptographic attestation of authorship (signing, SLSA-style provenance);
 changing who may merge; editing the human pull-request template; any marker on issues or
-comments; markers on commits a human authors; rewriting commits already pushed.
+comments; markers on commits a human authors (except the session-user GitLab case in section
+4.3); rewriting commits already pushed.
 
 **Success observable:** on an adopter with the policy set to `require`, every commit pushed
 through a role's checkout carries exactly one well-formed trailer, a push with a missing or
@@ -92,7 +93,7 @@ of these stops and escalates. It does not relax the control.
 | Control | Where it lives | What must hold |
 |---|---|---|
 | Outbound-write check over commit messages, branch names and added lines | `tools/desk/internal/deskkit/outboundpush.go:1-18` | The trailer is scanned like any other commit text. No allow-list entry, scan exemption or override is added for trailer lines. |
-| `deskpr` body scans (secret, self-containment, link trailer) | `tools/desk/cmd/deskpr/deskpr.go:404-411` | The label adds no body text that bypasses a scan. If a body marker is added (option L2), it is appended the same way `On-behalf-of:` is, after the scans, and from a closed value set only. |
+| `deskpr` body scans (secret, self-containment, link trailer) | `tools/desk/cmd/deskpr/deskpr.go:282` (`scanWrite`) and `:297-308` (`SelfContainCheck`); the `On-behalf-of:` append runs after them at `:404-411` | The label adds no body text that bypasses a scan. If a body marker is added (option L2), it is appended the same way `On-behalf-of:` is, after the scans, and from a closed value set only. |
 | Draft-only creation and the merge hold | `deskpr.go:424` (`CreateHeldDraftChange`) | Label application never opens a change ready and never resolves or skips the GitLab merge-hold thread. |
 | Model-stamp authority | `modelstamp.go:117-127` | The worker never writes `authored-*` or `dispatched-*` labels. The provenance label uses a separate name with no overlap, and no capability floor, auto-lane or verifier admission reads it. |
 | Trust gate | roster trust read | Trailer and label are self-asserted text. No trust, admission or gate decision reads them as identity. |
@@ -123,8 +124,13 @@ them:
 ### 4.1 Configuration
 
 A single policy key per concern, read from the adopter's config home through the existing
-roster/config loader (`tools/desk/internal/deskkit/config.go`), with no repository-tracked file
-the agent could rewrite during its own run:
+roster/config loader (`LoadConfig` at `tools/desk/internal/deskkit/rosterconfig.go:1131`, cached
+by `EffectiveConfig` at `:1116`), with no repository-tracked file the agent could rewrite during
+its own run. Each new key must also be admitted to the known-key schema: `knownRosterKeys`
+(`rosterconfig.go:632`) delegates to `KnownRosterKeys` in `deskcore/trust/roster.go:9`. An
+`ASSAY_` key missing there draws an unknown-key notice from the desk tools and a refusal of the
+whole configuration from `statusgen` (`rosterconfig.go:612-617`). Listing a key there does not
+make anything read it; the loader's parse must read it as well (`rosterconfig.go:623-628`).
 
 - `ASSAY_PROVENANCE_TRAILER` = `off` (default) | `stamp` | `require`
 - `ASSAY_PROVENANCE_TRAILER_KEY`: the trailer key, default `Assay-Role`, validated as a Git
@@ -140,10 +146,33 @@ the same way `ASSAY_GITLAB_ROLE_EMAILS` is shown today.
 ### 4.2 Trailer value check
 
 The trailer is one line, `<Key>: <role>[; harness=<h>][; tier=<t>]`. Each field comes from a
-closed set: the role from the bound roster role names, the tier from the values `deskdispatch`
-accepts for `--tier`, and the harness from a fixed enumeration the implementation must add (the
-desk tools have no harness-name validator at the pinned commit). Any
-other value is refused. Free text is never admitted, so paths, hostnames, account names,
+closed set that already has one owner in the source, and the check reads that owner rather than
+restating it:
+
+- **role:** the bound roster role names.
+- **tier:** the exec-tier vocabulary `execTierValues`
+  (`tools/desk/internal/deskkit/modelstamp.go:183`), read through `CanonicalDispatchTier`
+  (`modelstamp.go:200`), the one normalisation every tier reader already uses.
+- **harness:** `cellctl`'s `harnessValues` (`tools/desk/cmd/cellctl/cell.go:31`: `claude`,
+  `codex`, `cursor`). That list is the one owner of the harness vocabulary: the cell loader,
+  `set`, `show`, `desk`, `up` and `smoke` all validate against it (`cell.go:595`, `set.go:49`,
+  `set.go:486`, `show.go:34`, `desk.go:79`, `up.go:330`, `smoke.go:36`). The trailer check adds
+  no list of its own. `cellctl` is a command package, so the outbound check cannot import the
+  variable where it stands. The implementation moves that one definition, unchanged, into an
+  internal package that both `cellctl` and the check import, so the vocabulary is still
+  defined once. A parity test between two copies is the fallback only if that move is refused
+  (decision D9).
+
+  The harness vocabulary already has drift that this proposal does not fix and does not add
+  to: `envkeys.go:179` restates the three values as a literal; the native container plan
+  accepts only `claude` and `codex` with its own literal test
+  (`tools/desk/internal/cellcontainer/config.go:357-358`); and the refusal text at
+  `desk.go:80`, `up.go:331` and `smoke.go:37` says "claude or codex" while the check above it
+  admits all three values. The trailer admits every value in `harnessValues`, because the
+  field records the harness that made the commit, and `cursor` is a supported harness on house
+  cells. Decision D9 asks the owner to confirm that set.
+
+Any other value is refused. Free text is never admitted, so paths, hostnames, account names,
 session ids, model credentials and token material cannot appear by construction. The outbound
 check still runs over the line as the second layer (R-a).
 
@@ -162,7 +191,11 @@ a commit. The options:
 
 Recommended shape: C1 always when the policy is `require`; C2 as the `stamp` mode; C3 offered
 as an adopter-enabled job, not on by default. Deciding which commits count as "agent-authored"
-uses the role commit identities the roster already binds. A human's commits are never checked.
+uses the role commit identities the roster already binds. A human's commits are not checked
+where the author field tells them apart from role commits. There is one exception: on a
+session-user GitLab adopter the author field cannot tell them apart, so C1 checks every commit
+pushed from a role worktree, a human's included (section 4.4). A human who commits inside a
+role worktree there must add the trailer or commit from their own checkout.
 
 **Merge commits and squash.** A merge the worker makes (merge-never-rebase) is a role commit
 and gets the trailer like any other. A forge squash-merge composes a new commit the tool never
@@ -198,13 +231,13 @@ label is decision D7.
 
 ## 5. Open decisions for the owner
 
-Each decision has a recommended default. "Human ruling" means the decision belongs to the
+Each open decision has a recommended default. "Human ruling" means the decision belongs to the
 fixed human-gated set (a security control, a resident rule, a required check, or identity) and
-cannot be taken as a reversible desk default.
+cannot be taken as a reversible desk default. D1 is decided; D2 to D9 remain open.
 
 | # | Decision | Recommended default | Needs a human ruling? |
 |---|---|---|---|
-| D1 | Does an opt-in provenance trailer and label conflict with resident rule R5 (no attribution lines)? Should R5 be clarified to exempt a policy-configured marker? | Clarify R5: it forbids vendor or harness attribution lines (`Co-Authored-By`, generated-with). An adopter-configured role marker from a closed value set is not one of those. This repository's own policy stays `off`. | **Yes.** R5 is a resident rule shipped to every adopter. |
+| D1 | Does an opt-in provenance trailer and label conflict with resident rule R5 (no attribution lines)? Should R5 be clarified to exempt a policy-configured marker? | **Decided: option A.** R5 is clarified: vendor and harness attribution lines (`Co-Authored-By`, generated-with) stay forbidden, and an adopter-configured role marker from a closed value set, off by default, is allowed. This repository's own policy stays `off`. Ruling: https://github.com/medici-finance/assay/issues/8297#issuecomment-7390436116 | **Yes**, and it is recorded. R5 is a resident rule shipped to every adopter. |
 | D2 | Config key namespace and trailer key default (`ASSAY_PROVENANCE_*`, `Assay-Role`) | As in 4.1 | No. Reversible naming before release. |
 | D3 | Commit enforcement point: C1 / C2 / C3 combination, and confirmation that `writeguard` is not the place | C1 for `require`, C2 for `stamp`, C3 opt-in; `writeguard` unchanged | **Yes** for C1 and C3: the first changes the pre-push guard and the second adds a required check. C2 alone would be a reversible default. |
 | D4 | Does `require` mode refuse at the hook (exit 5) or warn and leave the decision to CI? | Refuse at the hook, but only when the adopter set `require` | Yes, as part of D3. A new refusal in a guard is a control change. |
@@ -212,6 +245,7 @@ cannot be taken as a reversible desk default.
 | D6 | Squash-merge: require adopters to configure a squash template that keeps trailers, or document the gap? | Document the gap and recommend merge commits or a template. Do not enforce it. | No. Documentation. |
 | D7 | Label lifecycle after create: re-apply on `deskpr update` if removed? | No. Apply once at create. Removal is a visible human act. | No. |
 | D8 | L1 or L2 (label only, or label plus body line)? | L1 | No. |
+| D9 | Harness field: which values, and how the check reads them | Every value in `cellctl`'s `harnessValues` (`claude`, `codex`, `cursor`). The one definition moves, unchanged, to an internal package that `cellctl` and the check both import. Alternatives: admit only the `claude`/`codex` subset the native container plan accepts; or keep the list in `cellctl` and pin a second copy to it with a parity test. | No. Reversible; no control or identity changes. |
 
 ## 6. Acceptance examples for the eventual briefs
 
@@ -221,7 +255,10 @@ hermetically against fixture repositories and fake forges. None needs a live ser
 1. Policy unset: a push of unmarked role commits passes the outbound check exactly as before,
    and `deskpr create` applies no label. Regression guard for R-d.
 2. `require` set: a role commit without the trailer is refused, naming the commit and the key.
-   A human-authored commit in the same range is not refused.
+   Where role commits are attributable by author (GitHub, or GitLab with
+   `ASSAY_GITLAB_ROLE_EMAILS` bound), a human-authored commit in the same range is not refused.
+   On a session-user GitLab adopter, an unmarked commit pushed from a role worktree is refused
+   whoever made it (section 4.3, section 4.4).
 3. A trailer carrying a value outside the closed set (a path, a hostname, a free-text harness)
    is refused by the value check and, independently, still scanned by the outbound check.
 4. A trailer whose role disagrees with the bound GitLab role address is refused.
@@ -234,21 +271,29 @@ hermetically against fixture repositories and fake forges. None needs a live ser
 ## 7. How implementation follows
 
 This document is `draft`. Under `spec/lifecycle-v1.md` section 8.4 it becomes `approved` only
-in the change that lands the owner's ruling, at which point it must carry `Routes-to:`.
+in the change that lands the owner's ruling. Under section 8.3 an `approved` document must
+also carry `Routes-to:`.
 
-Two of the decisions (D1 and D3/D4) touch a resident rule, a client-side guard and possibly a
-required check. Briefs that implement them are therefore expected to be risk-gated. Under
-`spec/lifecycle-v1.md` section 4.4, such a brief cannot move from `todo` to `in-progress`
-until it cites an approved `DR-<slug>` design-decision record carrying a dated human
-`decided-by` stamp. No such record exists for this proposal. This draft does not create one
-and does not assert any ruling.
+D1 is ruled (section 5), but this change does not edit R5. The R5 wording change belongs in an
+implementation brief once this draft is approved, so the rule text and the feature it admits
+land together.
+
+D3 and D4 are still open. They touch a client-side guard and possibly a required check, and
+the R5 change touches a resident rule. Briefs that implement them are therefore expected to be
+risk-gated. Under `spec/lifecycle-v1.md` section 4.4, such a brief cannot move from `todo` to
+`in-progress` until it cites an approved `DR-<slug>` design-decision record carrying a dated
+human `decided-by` stamp. No such record exists for this proposal, and the D1 ruling is not
+one. This draft does not create a record and asserts no ruling beyond D1.
 
 Once approved, a likely decomposition is:
 
 1. Configuration keys, validation and effective-config display (no behaviour change when unset).
-2. Trailer value check and the C1 pre-push policy pass.
+2. Trailer value check and the C1 pre-push policy pass. This brief also moves `harnessValues`
+   to the shared internal package (D9), so the check reads the same single list `cellctl` does.
 3. `deskpr create` label (L1) on both forges.
 4. Optional: the C2 `prepare-commit-msg` stamp and the C3 CI job, each gated on its own ruling.
 5. Adopter documentation, including the GitLab identity interaction and the squash gap.
+6. The R5 wording change that carries the D1 ruling, in `plugins/assay/resident-rules.md`.
 
+Brief 6 lands no later than brief 2, so no adopter can turn on a marker that R5 still forbids.
 Brief 1 is independent. Briefs 2 and 3 depend on 1. Brief 4 depends on 2.
