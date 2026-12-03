@@ -4,7 +4,7 @@ title: Expose caller-scoped launch control and qualify the shared journey
 why: "A bounded authenticated entrypoint makes the shared supervisor usable while proving that callers cannot administer profiles, change roles or bypass shared limits."
 wave: 7
 depends: ["graph-execution/42"]
-unblocks: []
+unblocks: ["graph-execution/26"]
 split-from: graph-execution/26
 effort: M
 gate: human
