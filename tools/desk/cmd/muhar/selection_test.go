@@ -245,7 +245,7 @@ func selSpec() spec {
 
 func runGo(root string, args []string) bool {
 	c := exec.Command("go", args...)
-	c.Dir = root
+	startIn(c, root)
 	var out bytes.Buffer
 	c.Stdout, c.Stderr = &out, &out
 	return c.Run() != nil
