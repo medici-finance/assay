@@ -212,6 +212,50 @@ bounds, both reversible by an edit.
 RISK-VALUE: DERIVED — Escalate hand-off bound = ONE @ tools/desk/cmd/deskdispatch/references/review-prompt.md:776 — the brief's Context fixes Escalate as one reviewer-named hand-off, never a fresh finding round.
 RISK-VALUE: DERIVED — legal moves after a disposition = exactly one of two @ tools/desk/cmd/deskdispatch/references/review-prompt.md:756 — the brief's rule names exactly Accept and Escalate, and a re-statement round is neither.
 
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -rq 'resolved-by-author-disposition' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `grep -rq 're-statement round is neither' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `grep -q 'disposition' plugins/assay/skills/pr-review-desk/SKILL.md && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt33-sg" . && "${TMPDIR:-/tmp}/dt33-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && cd ../tools/skillslint && go run . --root ../.. > /dev/null 2>&1 && echo ok` | fail exit=1 | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `grep -rq 'never takes the Accept move' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8198 run=1055ac21a73f8c6268e97824b18280c47215fac67790492e83a6704ba3d5ec21 source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/desk-tools/brief-33-author-disposition-finality.md model=claude-opus-5-5 tier=strong
+
+**VERIFY: BLOCKED** — rows 1, 2, 3 and 5 pass; row 4 exit 1 because the repo-wide offline lint holds 5 could-not-check PROBLEMs on other briefs (none on this brief), tracked at medici-finance/assay#4823.
+
+Post-merge verification on 2026-12-03 by a non-implementer verifier (model claude-opus-5-5,
+tier strong) at merged main 3cc6967ba3da, desk tools v1.0.97, darwin arm64 host, declared
+verifier Git environment, admitted by the attestation line above. The delivery is the merge
+of PR 7643 (f7621fc3966b), an ancestor of the source. Every row is classed check (none
+check:ci), so the rows ran on the host through the installed statusgen verifyrun; the
+witness table above is the single attempt in this dispatch.
+
+- Rows 1, 2 and 5: each prints ok. Clause 22 of the review kit carries the
+  resolved-by-author-disposition resolution form, the sentence "A re-statement round is
+  neither" and the sentence "The security lane never takes the Accept move".
+- Row 3: prints ok. The pr-review-desk skill body carries the disposition paragraph (6
+  matching lines).
+- Row 4: exit 1, no ok, empty output. A supplemental diagnostic outside the witness run (no
+  acceptance credit) built the row's statusgen from the same tree: go build exits 0, its
+  lint exits 1 with LINT: FAIL 5 problem(s), and the skillslint stage exits 0. The five
+  PROBLEMs are agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65 and
+  forge-neutral/54, each "protected table: acceptance transition: could-not-check human
+  authority: --acceptance-forge is required". The pinned statusgen v1.0.97 offline lint over
+  the same tree gives the same five PROBLEMs. No PROBLEM line names desk-tools/33. Each one
+  is an authority read the offline lint cannot make, not an observed defect, and the row's
+  command has no way to pass the forge permission, so the row cannot discharge on any
+  current tree. Verdict BLOCKED, not FAIL: no obligation of this brief was observed to
+  fail. Blocker: medici-finance/assay#4823 (lint red on main from acceptance transitions
+  needing --acceptance-forge).
+
+Risk-bearing values: the brief's risk fields are all no and not irreversible, and the
+delivery touches no risk-classed path. Enumeration over the delivery diff (review kit
+clause 22, the skill paragraph, the mutation and test entries, the changelog fragment)
+found two prose bounds, both reversible by an edit.
+
+RISK-VALUE: DERIVED — Escalate hand-off bound = ONE @ tools/desk/cmd/deskdispatch/references/review-prompt.md:801 — the brief's Context fixes Escalate as one reviewer-named hand-off, never a fresh finding round.
+RISK-VALUE: DERIVED — legal moves after a disposition = exactly one of two @ tools/desk/cmd/deskdispatch/references/review-prompt.md:781 — the brief's rule names exactly Accept and Escalate, and a re-statement round is neither.
+
 
 ## Review
 Gate: model (from frontmatter). The reviewer answers, in the verdict: (1) is the rule
