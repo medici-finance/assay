@@ -3,7 +3,8 @@
 package cellcache
 
 import (
-	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -66,46 +67,67 @@ func TestCacheWipeThenLaunch(t *testing.T) {
 	}
 }
 
-// A wipe that cannot end clean (pressure remains) leaves a record a launch
-// refuses; the refusal names the clean that must follow the wipe.
+// A wipe that cannot end clean leaves a record a launch refuses, and the
+// refusal names a clean only as far as a clean can help: after a wipe that
+// could not measure in full, a clean must follow it; after one that left
+// pressure, the remedy is judged from its measurement, so a cache no clean can
+// bring inside the margins is never sent to one.
 //
 // regression: #8132
 func TestCacheWipeDeferNamesClean(t *testing.T) {
+	cleanAfter := "run cellctl cache <cell> clean before retrying launch"
 	for _, c := range []struct {
-		name  string
-		setup func(t *testing.T, p *Policy)
+		name      string
+		setup     func(t *testing.T, p *Policy)
+		outcome   string
+		want, not []string
 	}{
 		{"records", func(t *testing.T, p *Policy) {
-			// Only a young entry: nothing past the safety floor to trim.
+			// Only a young entry: nothing past the safety floor to trim. A
+			// clean once the record finishes may clear it, a bigger budget will.
 			p.Budget = 100
 			liveRecord(t, *p)
 			material(t, *p, "build/00/young-a", 200)
 			age(t, *p, "build/00/young-a", 30*time.Minute)
-		}},
+		}, "storage-deferred", []string{"a wipe that left the cache under storage pressure", cleanAfter, "raise CELL_GO_CACHE_BYTES"}, []string{"a clean must follow the wipe"}},
 		{"no-records", func(t *testing.T, p *Policy) {
-			// Whole roots go, but the filesystem floor stays out of reach.
+			// Whole roots go, but the filesystem floor stays out of reach:
+			// a clean would measure the same shortfall.
 			if _, err := Check(*p, false); err != nil {
 				t.Fatal(err)
 			}
 			material(t, *p, "build/00/old-a", 10)
 			p.Floor = 1 << 62
-		}},
+		}, "storage-deferred", []string{"a wipe that left the cache under storage pressure", "a clean alone cannot clear this", "free at least"}, []string{"a clean must follow the wipe", cleanAfter}},
+		{"unmeasured", func(t *testing.T, p *Policy) {
+			// A bad entry makes the wipe could-not-check; a clean after the
+			// entry is fixed measures in full.
+			liveRecord(t, *p)
+			material(t, *p, "mod/cache/bad", 10)
+			if err := os.Chmod(filepath.Join(p.Root, "mod/cache/bad"), 0o666); err != nil {
+				t.Fatal(err)
+			}
+		}, "could-not-check", []string{`outcome "could-not-check"`, "a clean must follow the wipe", cleanAfter}, []string{"storage pressure"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := fixture(t)
 			c.setup(t, &p)
 			r, err := Wipe(p, false)
-			var d *Deferred
-			if !errors.As(err, &d) || r.Outcome != "storage-deferred" || !r.Wipe {
-				t.Fatalf("want a storage-deferred wipe record, got %+v %v", r, err)
+			if err == nil || r.Outcome != c.outcome || !r.Wipe {
+				t.Fatalf("want a %s wipe record, got %+v %v", c.outcome, r, err)
 			}
 			_, err = Prepare(p)
 			if err == nil {
-				t.Fatal("launch admitted a cache whose last wipe left pressure")
+				t.Fatal("launch admitted a cache whose last wipe did not end clean")
 			}
-			for _, want := range []string{"a clean must follow the wipe", "run cellctl cache <cell> clean before retrying launch"} {
+			for _, want := range c.want {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("refusal %q does not name %q", err, want)
+				}
+			}
+			for _, not := range c.not {
+				if strings.Contains(err.Error(), not) {
+					t.Errorf("refusal %q names %q", err, not)
 				}
 			}
 		})

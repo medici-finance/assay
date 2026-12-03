@@ -267,8 +267,10 @@ entry older than the safety floor and keeps the rest. Its outcome, like every
 pass's, is decided by the measurement after it: when no pressure remains it
 records `checked-clean` (its reason names the records it kept data for), so the
 next launch admits without a second `clean`; when pressure remains it records
-`storage-deferred`, and a launch refusing that record says that a clean must
-follow the wipe. A dry run
+`storage-deferred`, and a launch refusing that record judges its remedy from
+that measurement, naming a clean only where one could bring the cache inside
+the launch margins. A wipe that could not measure in full leaves a refusal
+saying that a clean must follow the wipe. A dry run
 (`status`, `deskwt prune --dry-run`) trims nothing.
 
 A policy recorded before these settings existed has no trim age, low-water mark

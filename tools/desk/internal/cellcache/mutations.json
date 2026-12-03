@@ -618,6 +618,12 @@
       "file": "cmd/cellctl/reset.go",
       "old": "if n := len(wiped.SkippedActive); n > 0 {",
       "new": "if n := len(wiped.SkippedActive); false && n > 0 {"
+    },
+    {
+      "name": "a launch refusing a wipe that left pressure sends the operator to a clean without judging whether one can reach the margins",
+      "file": "internal/cellcache/admit.go",
+      "old": "rep.Outcome == \"storage-deferred\" && pressure(a, p) {",
+      "new": "false && pressure(a, p) {"
     }
   ]
 }

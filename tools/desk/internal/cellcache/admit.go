@@ -214,9 +214,17 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 	}
 	if rep.DryRun || rep.Outcome != "checked-clean" || len(rep.Failures) > 0 {
 		if rep.Wipe {
-			// A wipe that could not end clean leaves that record behind; the
-			// operator's next step is a clean after it, so say so (#8132).
-			return no("last recorded pass was a wipe that did not end in a clean full measurement (outcome %s), so a clean must follow the wipe", rep.Outcome)
+			// A wipe that ended under pressure measured a cache a clean would
+			// measure the same way: the remedy is judged from that measurement
+			// (see Policy.shortfall), never a clean it cannot reach (#8132).
+			if a := rep.After; rep.Outcome == "storage-deferred" && pressure(a, p) {
+				if short := p.shortfall(*a.LogicalBytes, nil, a.AvailableBytes); short != nil {
+					return Report{LaunchShortfall: short}, fmt.Sprintf("last recorded pass was a wipe that left the cache under storage pressure (outcome %q)", rep.Outcome), refuseOperator
+				}
+			}
+			// Otherwise the wipe did not measure in full (could-not-check, or
+			// a dry run); a clean after it can, so say so (#8132).
+			return no("last recorded pass was a wipe that did not end in a clean full measurement (outcome %q), so a clean must follow the wipe", rep.Outcome)
 		}
 		return no("last recorded pass was not a clean full measurement")
 	}
