@@ -281,8 +281,13 @@ var UnresolvedArgv = []Allowance{
 	},
 	{
 		Key: "cmd/cellctl/check.go::Cell.codexProbeCtx::<unresolved>",
-		Reason: "runs the local Codex harness (argv[0] is `codex`, or its path resolved on a scrubbed " +
-			"cell's composed PATH by lookPathIn) for `cellctl check`'s Codex rows; a harness probe, " +
+		Reason: "runs the local Codex harness (argv[0] is `codex`) for `cellctl check`'s Codex rows on a " +
+			"house or k8s cell, in the checker's own environment; a harness probe, not a forge CLI.",
+	},
+	{
+		Key: "cmd/cellctl/check.go::codexCmdOn::<unresolved>",
+		Reason: "runs the local Codex harness (argv[0] is its path resolved on a scrubbed cell's " +
+			"composed PATH by lookPathIn) for `cellctl check`'s Codex rows; a harness probe, " +
 			"not a forge CLI.",
 	},
 	{

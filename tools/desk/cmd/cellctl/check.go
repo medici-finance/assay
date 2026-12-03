@@ -586,6 +586,12 @@ func (c *Cell) checkCodexHarness(k *checker) {
 		return
 	}
 	k.chk(onPath("codex"), "codex on PATH")
+	if c.Kind == "scrubbed" {
+		// One row naming why: the Codex rows below fail on the same error (codexProbeCtx).
+		if _, _, err := c.codexProbeEnv(); err != nil {
+			k.chk(false, "codex probe environment composes for this cell: %v", err)
+		}
+	}
 	k.chk(onPath("codex") && c.codexProbe("", "--version").Run() == nil, "codex --version")
 	// A saved login passes `codex login status` even when its credential can no longer be
 	// refreshed; only a real call shows that, and `cellctl smoke` (scrubbed cells) makes one.
@@ -627,27 +633,53 @@ func (c *Cell) codexProbe(dir string, args ...string) *exec.Cmd {
 }
 
 func (c *Cell) codexProbeCtx(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	env, bin, found := os.Environ(), "codex", true
-	if c.Kind == "scrubbed" {
-		harnessDir := ""
-		if p, err := exec.LookPath("codex"); err == nil {
-			if abs, aerr := filepath.Abs(filepath.Dir(p)); aerr == nil {
-				harnessDir = abs
-			}
-		}
-		path := c.scrubbedComposedPath(harnessDir)
-		env = c.scrubbedComposeEnvOn(path, "check", "codex", c.Name+"-check").Pairs
-		bin, found = lookPathIn("codex", path)
+	if c.Kind != "scrubbed" {
+		bin := "codex" // the checker's own PATH and environment: a house or k8s launch's
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Dir = dir
+		cmd.Env = os.Environ()
+		return cmd
 	}
+	path, env, err := c.codexProbeEnv()
+	cmd := codexCmdOn(ctx, dir, path, env, args...)
+	if err != nil {
+		// The cell's environment cannot be composed: fail the row with that reason. The
+		// checker's own environment is never a fallback (env is empty here).
+		cmd.Err = err
+	}
+	return cmd
+}
+
+// codexCmdOn is a Codex run resolved on the composed PATH path and handed exactly env. A codex
+// not on that PATH fails the run as an unfindable harness does, rather than let the bare name
+// resolve on this process's own PATH.
+func codexCmdOn(ctx context.Context, dir, path string, env []string, args ...string) *exec.Cmd {
+	bin, found := lookPathIn("codex", path)
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	if !found {
-		// Not on the composed PATH: fail the row as an unfindable harness does, rather than
-		// let the bare name resolve on this process's own PATH.
 		cmd.Err = &exec.Error{Name: "codex", Err: exec.ErrNotFound}
 	}
 	return cmd
+}
+
+// codexProbeEnv is a scrubbed probe's composed PATH and environment, or why this cell's
+// environment cannot be composed (an unresolvable Go cache policy, an unexportable forge
+// endpoint). On an error the environment is empty, never the checker's own.
+func (c *Cell) codexProbeEnv() (string, []string, error) {
+	harnessDir := ""
+	if p, err := exec.LookPath("codex"); err == nil {
+		if abs, aerr := filepath.Abs(filepath.Dir(p)); aerr == nil {
+			harnessDir = abs
+		}
+	}
+	path := c.scrubbedComposedPath(harnessDir)
+	ce, err := c.scrubbedComposeEnvOn(path, "check", "codex", c.Name+"-check")
+	if err != nil {
+		return path, []string{}, err
+	}
+	return path, ce.Pairs, nil
 }
 
 // lookPathIn resolves name on the given PATH value rather than this process's own, and reports

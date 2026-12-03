@@ -3,7 +3,10 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -179,6 +182,71 @@ func TestCodexScrubbedProbeGetsComposedEnv(t *testing.T) {
 				t.Errorf("codex %s was handed %s, which the composed launch allowlist does not carry", f[2], k)
 			}
 		}
+	}
+}
+
+// A scrubbed cell whose launch environment cannot be composed (an unresolvable Go cache policy,
+// a forge endpoint that cannot be exported) is a row in `check`, never an exit: one MISS row
+// names why, the Codex rows fail, and no run reaches the harness with any environment at all.
+func TestCodexUncomposableEnvIsARow(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		set          func(c *Cell)
+	}{
+		{"go cache policy", "Go cache policy: CELL_GO_CACHE must be on or off", func(c *Cell) {
+			c.Env.putFrom("CELL_GO_CACHE", "bogus", layerCellEnv)
+		}},
+		{"forge endpoint", "desk: cell forge endpoint must be parseable", func(c *Cell) {
+			c.Forge = "gitlab"
+			c.Env.putFrom("GITLAB_API_BASE", "https://gitlab.example.com/api/v4?ref=x", layerCellEnv)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, record := codexCheckWorld(t, "scrubbed")
+			cellCodex := filepath.Join(c.Home, ".codex")
+			codexLogin(t, cellCodex)
+			tc.set(c)
+			var out string
+			var ok bool
+			if code := dieRun(func() { out, ok = runCodexRows(t, c) }); code != -1 { // -1: did not exit
+				t.Fatalf("check exited %d instead of reporting a row", code)
+			}
+			if ok || strings.Count(out, "MISS  codex probe environment") != 1 ||
+				!strings.Contains(out, "MISS  codex probe environment composes for this cell: "+tc.reason) {
+				t.Fatalf("want one MISS row naming %q:\n%s", tc.reason, out)
+			}
+			for _, row := range []string{"MISS  codex --version", "MISS  codex authenticated", "MISS  Codex multi_agent"} {
+				if !strings.Contains(out, row) {
+					t.Errorf("missing %q in:\n%s", row, out)
+				}
+			}
+			for _, p := range []string{record, filepath.Join(cellCodex, "record")} {
+				if _, err := os.Stat(p); err == nil {
+					t.Errorf("codex ran although the cell's environment could not be composed (%s)", p)
+				}
+			}
+		})
+	}
+}
+
+// codexCmdOn resolves codex only on the composed PATH it is given. A harness on this process's
+// PATH but not on the composed one fails the run as not found and is never started.
+func TestCodexCmdOnIgnoresProcessPath(t *testing.T) {
+	_, record := codexCheckWorld(t, "scrubbed")
+	env := []string{"CODEX_RECORD=" + record}
+	err := codexCmdOn(context.Background(), "", t.TempDir(), env, "--version").Run()
+	if !errors.Is(err, exec.ErrNotFound) {
+		t.Fatalf("codex missing from the composed PATH: got %v, want not found", err)
+	}
+	if _, err := os.Stat(record); err == nil {
+		t.Fatal("codex was resolved on this process's PATH instead of the composed one")
+	}
+	// Positive control: the same harness on the composed PATH runs.
+	if err := codexCmdOn(context.Background(), "", os.Getenv("PATH"), env, "--version").Run(); err != nil {
+		t.Fatalf("codex on the composed PATH: %v", err)
+	}
+	if _, err := os.Stat(record); err != nil {
+		t.Fatal("positive control: the harness on the composed PATH did not run")
 	}
 }
 
