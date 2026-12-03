@@ -48,7 +48,9 @@ same way and rates part 1 as the security-bearing one.
   a persisted `codex login` under `CODEX_HOME`: `cellctl new` prints that provisioning step
   (`tools/desk/cmd/cellctl/new.go:570`) and `cellctl check` verifies it
   (`tools/desk/cmd/cellctl/check.go:553-554` for `scrubbed`, `check.go:598-602` otherwise).
-  So a provisioned Codex login is the repository's documented credential model. What part 2
+  So on `cellctl` cells, the native container kind included, a provisioned Codex login is the
+  repository's documented credential model. The image surface is different: nothing under
+  `containers/` documents a Codex login there (see B2 and D2). What part 2
   lacks for Codex on a native container is an end-to-end qualification record.
   **could-not-check:** this draft found no such record. On a `container` cell the host-side
   `cellctl check` hands over to the image's own check (`check.go:90-121`); whether that check
@@ -89,8 +91,14 @@ any of the three layer controls is a human decision.
   credential class is runtime-only, like every existing one.
 - **B2 — Fail closed, no ambient fallback.** A missing credential produces a named error and
   a non-zero exit (78). The desk never starts in a degraded mode and never resolves to a host
-  or on-disk credential that the operator did not deliberately supply
-  (`secrets.md:356-387`, `entrypoint.sh:9-15`, `entrypoint.sh:107-112`).
+  or on-disk credential that the operator did not deliberately supply at runtime. The
+  credential chain must "terminate at the **runtime-injected** credential and nowhere else",
+  and `$HOME`/config resolves to no profile directory the operator did not "deliberately
+  supply as a runtime secret" (`secrets.md:366-371`). The boot check accepts a value in the
+  runtime environment or an explicitly mounted, operator-supplied file (`secrets.md:381-383`)
+  (`secrets.md:356-387`, `entrypoint.sh:9-15`, `entrypoint.sh:107-112`). On the image surface,
+  where `HOME` is the persistent `/work` volume (`containers/base/Dockerfile:274-289`), a CLI
+  login left on that volume is an on-disk profile of the kind this excludes.
 - **B3 — Presence of a value, never a value printed.** The preflight checks that a variable
   is set or a file is readable. It never echoes a value (`entrypoint.sh:21-24`).
 - **B4 — Kubernetes compatibility assertions** in `containers/k8s/check.py`, in
@@ -121,14 +129,17 @@ whichever CLI the container will run (`entrypoint.sh:69-88`). Today that is harm
 the recognised set and the default CLI are both Claude's (`containers/base/Dockerfile:255-272`).
 
 The image routes `HOME` and the XDG directories onto the persistent `/work` volume
-(`containers/base/Dockerfile:274-289`), so a CLI's own login survives restarts. For Codex that
-persisted login is not the problem. It is the repository's documented provisioning path (see
-the corrections above), set up deliberately by the operator.
+(`containers/base/Dockerfile:274-289`), so a CLI's own login survives restarts. A provisioned
+`codex login` is the documented provisioning path on `cellctl` cells and native container
+cells (see the corrections above). It is not documented or accepted on the image surface:
+nothing under `containers/` mentions Codex, and B2's contract excludes an on-disk profile that
+was not supplied as a runtime secret (`secrets.md:366-371`). Admitting a provisioned login
+there relaxes B2, so it is D2's human call. It is not part of closing this gap.
 
 The gap is the pairing. Suppose `OPENAI_API_KEY` or `CURSOR_API_KEY` were simply appended to
 the existing loop. A container for harness X could then pass the preflight on harness Y's key.
-The pass would then say nothing about the credential X will use. If X has no provisioned login
-and no key of its own, the container starts anyway and fails later, without the named
+The pass would then say nothing about the credential X will use. If X has no accepted
+credential of its own, the container starts anyway and fails later, without the named
 preflight error. That is the "missing credential ⇒ named error ⇒ non-zero exit" contract B2
 requires (`secrets.md:385-387`) and the "started on an unknown credential" failure it forbids
 (`secrets.md:372-375`). The fix is to key the preflight on the harness, and to list each
@@ -141,7 +152,7 @@ list is not the fix.
 
 | Option | What it does | Trade-offs |
 |---|---|---|
-| **1A. Harness-keyed preflight, static runtime keys (recommended first)** | The entrypoint reads `CELL_HARNESS` (D4). No new selector variable is added. Unset means `claude`. It checks only that harness's credential set: today's Anthropic set for `claude`; for `codex`, an OpenAI key, an explicit mounted-file form, or a provisioned `codex login` under `CODEX_HOME` whose presence `codex login status` reports (D2); a Cursor key for `cursor`. A value outside the harness vocabulary refuses. That vocabulary has one owner, `cellctl`'s `harnessValues` (`tools/desk/cmd/cellctl/cell.go:31`). The entrypoint keys its table by those values and adds no list of its own, and the brief pins the two together with a parity check. `gemini`/`agy` enter only after D6 adds them there. `secrets.md` §1, §3 and §5 gain a per-harness table. 1A does not reach native container cells, which do not boot through `entrypoint.sh`. The native plan's own closed set (`config.go:254`, `config.go:286`, `config.go:357`) is unchanged by 1A. | Closes the latent gap above as well. Keeps every boundary. Behaviour for existing `claude` images is unchanged when the variable is unset. No new variable or vocabulary, only a table per harness. Long-lived static keys remain the operator's rotation burden, as today. |
+| **1A. Harness-keyed preflight, static runtime keys (recommended first)** | The entrypoint reads `CELL_HARNESS` (D4). No new selector variable is added. Unset means `claude`. It checks only that harness's credential set: today's Anthropic set for `claude`; for `codex`, an OpenAI key or an explicit mounted-file form; a Cursor key for `cursor`. A provisioned `codex login` under `CODEX_HOME` (whose presence `codex login status` would report) is added to the `codex` set only if D2 admits it. Until D2 is ruled, the login form is not accepted, and a `codex` container whose only credential is a persisted login exits 78. A value outside the harness vocabulary refuses. That vocabulary has one owner, `cellctl`'s `harnessValues` (`tools/desk/cmd/cellctl/cell.go:31`). The entrypoint keys its table by those values and adds no list of its own, and the brief pins the two together with a parity check. `gemini`/`agy` enter only after D6 adds them there. `secrets.md` §1, §3 and §5 gain a per-harness table. 1A does not reach native container cells, which do not boot through `entrypoint.sh`. The native plan's own closed set (`config.go:254`, `config.go:286`, `config.go:357`) is unchanged by 1A. | Closes the latent gap above as well. Keeps every boundary as long as the login form stays out; admitting it relaxes B2 and is D2's human call. Behaviour for existing `claude` images is unchanged when the variable is unset. No new variable or vocabulary, only a table per harness. Long-lived static keys remain the operator's rotation burden, as today. |
 | **1B. 1A plus file-mounted cloud workload identity on the docker/compose surface** | Accepts AWS web-identity (`AWS_ROLE_ARN` + `AWS_WEB_IDENTITY_TOKEN_FILE`) only when the file is readable at an operator-mounted path. This mirrors the existing `ANTHROPIC_IDENTITY_TOKEN_FILE` and `GOOGLE_APPLICATION_CREDENTIALS` rule that "a bare env pointing at nothing is not a credential" (`entrypoint.sh:75-83`). | Short-lived credentials are a real improvement over static keys. On docker and compose the operator still supplies the file deliberately, so B2 holds. It does **not** extend to the Kubernetes compatibility package, where the file would arrive by a projected volume that B4 forbids. |
 | **1C. A separate, opt-in Kubernetes workload-identity profile** | A new overlay with its own per-role ServiceAccount, an explicit projected-token volume with a fixed audience, and explicit egress to the identity endpoint. It is checked by a **separate** assertion set that is added, not substituted. The base compatibility profile, every B4 assertion in `check.py` and every case in `containers/k8s/testdata/mutations.py` stay byte-identical. | The only route to IRSA or EKS Pod Identity that leaves B4 intact. It turns a ServiceAccount into a credential-bearing identity and adds an egress path, exactly what the base set's `agent-sa-token`, `projected-sa-token` and `open-egress` cases reject. Identity, auth and network policy are human-gated, so it needs its own design-decision record. With IRSA the cluster's admission webhook injects the env and the volume, which the offline render never shows. With Pod Identity the credential source is an out-of-band association plus a node-local endpoint. The new profile's checks must therefore prove what the pod receives at admission, not only what the manifest says. **could-not-check** offline: that is a live qualification row. |
 
@@ -195,7 +206,7 @@ ruling exists.
 | # | Decision | Recommended default | Human ruling? |
 |---|---|---|---|
 | D1 | Preflight shape on the image surface: harness-keyed (1A) or a longer harness-agnostic list | Harness-keyed. The longer list is rejected (R1). | **Yes.** It changes the credential-acceptance control. |
-| D2 | Which credential forms each non-Claude harness may use: static key names, a mounted-file form, a provisioned CLI login, and whether an OpenAI-compatible gateway base URL is a supported non-secret selector | One primary key per harness plus an explicit mounted-file form. For `codex`, a provisioned `codex login` stays an accepted form, as it is on every `cellctl` kind today. Endpoint selectors are runtime-only non-secret configuration, like `ANTHROPIC_BASE_URL` today. | **Yes.** It widens the accepted credential set on the image surface. |
+| D2 | Which credential forms each non-Claude harness may use: static key names, a mounted-file form, a provisioned CLI login, and whether an OpenAI-compatible gateway base URL is a supported non-secret selector | One primary key per harness plus an explicit mounted-file form. For `codex`, also admit a provisioned `codex login` on the image surface. That form is not accepted there today: the image-surface contract excludes an on-disk profile not supplied as a runtime secret (`secrets.md:366-371`), so admitting it relaxes B2. It is the documented form on the `house`, `k8s` and `scrubbed` kinds (`new.go:570`, `check.go:553-554`, `check.go:598-602`) and a provisioning operation on native `container` cells, where its check is could-not-check (`docs/cellctl.md:2194-2199`, `check.go:90-121`). Until this decision is ruled, the image surface does not accept the login form. Endpoint selectors are runtime-only non-secret configuration, like `ANTHROPIC_BASE_URL` today. | **Yes.** It widens the accepted credential set on the image surface, and the login form relaxes B2. |
 | D3 | Cloud workload identity: none yet, 1B only, or 1B + 1C | None in the first delivery. Take 1B next if wanted. Take 1C only with its own design-decision record. | **Yes.** Identity and auth, plus network policy. |
 | D4 | Harness selector on the image surface | Reuse `CELL_HARNESS` and `cellctl`'s `harnessValues` vocabulary. No new variable and no image-side list. Unset means `claude`, which preserves current behaviour. A value outside the vocabulary refuses. | No. Reversible; the owner may override. |
 | D5 | Where non-Claude CLIs come from in public images | Per-harness first-run install, version-pinned, never baked (licence and B1). Each CLI admitted through a risk-summary issue first. | Dependency admission, not a ruling. A release younger than 7 days needs the driver's bless. |
@@ -234,8 +245,9 @@ on the image surface (`entrypoint.sh`); the P2 rows run on `cellctl`. Each set n
 boundary case.
 
 - P1: a `claude` container with only an OpenAI key set exits 78 and names the `claude` set.
-- P1: a `codex` container with an OpenAI key passes. A `codex` container with a provisioned
-  `codex login` under `CODEX_HOME` and no key passes (the documented path, subject to D2). A
+- P1: a `codex` container with an OpenAI key passes. A `codex` container whose only credential
+  is a provisioned `codex login` under `CODEX_HOME` exits 78 and names the `codex` set while D2
+  is unruled or rules the login form out. It passes only if D2 admits that form. A
   `codex` container with neither, but an Anthropic key, exits 78 and names the `codex` set.
 - P1: an empty variable, or a file variable naming an absent file, exits 78. A `CELL_HARNESS`
   value outside `harnessValues` exits 78.
