@@ -14,7 +14,8 @@ delivery:
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: The compatibility profile carries each role's signing and model credentials, so terminal and transcript access are key custody. The human confirms the exact disposable qualification target, authorized custodians and evidence before separately scoped adoption; offline PASS supplies no approval.
 decision-trigger: spec
-ruling: "https://github.com/medici-finance/assay/issues/7346#issuecomment-7387632819"
+decision-issue: 8286
+design: DR-desk-containers-32
 issues: []
 schema: brief-v2
 version: 1
