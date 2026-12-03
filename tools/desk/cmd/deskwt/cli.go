@@ -366,8 +366,9 @@ const (
 per-run parent, <repo-root>/.claude/worktrees/verify-<key>/tracker-<name> (key = the name less
 a leading "verify-"), under the prefix the path guard already admits. The parent is created
 with an exclusive mkdir, so two runs never share one. Each --sibling is extracted read-only into
-verify-<key>/<NAME> from git archive of that sibling repository's refs/remotes/origin/main
-(the checkout beside this one; never its working tree, and add does not fetch), so ../<NAME>
+verify-<key>/<NAME> from the tree of that sibling repository's refs/remotes/origin/main, read
+from its object store (the checkout beside this one; never its working tree, and add does not
+fetch; regular and executable files only, no symlinks or submodules), so ../<NAME>
 from the home resolves to this run's snapshot. An empty per-run module cache,
 verify-<key>/.modcache, goes with it. remove and prune delete the whole parent once its home
 is gone and it holds only its marker, the cache and the snapshots the marker names.

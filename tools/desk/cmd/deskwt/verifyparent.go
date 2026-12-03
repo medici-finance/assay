@@ -9,8 +9,8 @@ package main
 //	<repo-root>/.claude/worktrees/verify-<key>/tracker-<name>
 //
 // and each `--sibling <repo>` is extracted read-only into `verify-<key>/<repo>` from that
-// sibling repository's merged main (`git archive` of its refs/remotes/origin/main, never
-// its working tree), so `../<repo>` resolves to a snapshot owned by this run alone. An
+// sibling repository's merged main (the tree of its refs/remotes/origin/main, read from
+// git's object store in-process, never its working tree), so `../<repo>` resolves to a snapshot owned by this run alone. An
 // empty per-run module-cache directory (`verify-<key>/.modcache`) goes with it.
 //
 // Placement is unchanged: the path is still handed to pathGuard.check, and the existing
@@ -23,19 +23,17 @@ package main
 // marker names.
 
 import (
-	"archive/tar"
 	"bufio"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -133,7 +131,7 @@ func readVerifyMarker(parent string) (verifyMarker, error) {
 	if err != nil {
 		return m, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
@@ -153,121 +151,24 @@ func readVerifyMarker(parent string) (verifyMarker, error) {
 	return m, nil
 }
 
-// snapshotSibling extracts src's merged-main commit into dest (which must not exist) and
-// makes the result read-only. The archive is read from git's own object store, so
-// uncommitted or unpushed local work in the sibling's checkout can never reach it.
+// snapshotSibling writes src's merged-main commit into dest (which must not exist) and
+// makes the result read-only. The tree is read in-process from git's own object store
+// (gitcore), so uncommitted or unpushed local work in the sibling's checkout can never
+// reach it, and no git binary is spawned. Materialisation writes regular and executable
+// files only: a symlink or submodule entry is skipped, and a path that is not local to
+// dest, or carries a .git element, refuses the whole snapshot.
 func snapshotSibling(src siblingSource, dest string) error {
 	if err := os.Mkdir(dest, 0o755); err != nil {
 		return deskkit.Unverifiable("cannot create the snapshot directory "+dest, err)
 	}
-	cmd := execCommand("git", "archive", "--format=tar", "--end-of-options", src.sha)
-	cmd.Dir = src.repo
-	cmd.Env = scrubbedGitEnv()
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.StdoutPipe()
+	repo, err := gitcore.Open(src.repo)
 	if err != nil {
-		return deskkit.Unverifiable("cannot read the archive of sibling "+src.name, err)
+		return deskkit.Unverifiable("cannot open sibling "+src.name+" at "+src.repo, err)
 	}
-	if err := cmd.Start(); err != nil {
-		return deskkit.Unverifiable("cannot run git archive for sibling "+src.name, err)
-	}
-	xerr := extractTar(out, dest)
-	_, _ = io.Copy(io.Discard, out)
-	werr := cmd.Wait()
-	if xerr != nil {
-		return deskkit.Unverifiable("cannot extract the snapshot of sibling "+src.name, xerr)
-	}
-	if werr != nil {
-		return deskkit.Unverifiable("git archive failed for sibling "+src.name+": "+strings.TrimSpace(stderr.String()), werr)
+	if _, err := repo.MaterialiseTree(src.sha, dest); err != nil {
+		return deskkit.Unverifiable("cannot write the snapshot of sibling "+src.name, err)
 	}
 	return makeReadOnly(dest)
-}
-
-// extractTar writes a git archive stream under dest. Every name must be a clean relative
-// path, and no entry may be written through a symlink an earlier entry created.
-func extractTar(r io.Reader, dest string) error {
-	tr := tar.NewReader(r)
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if h.Typeflag == tar.TypeXGlobalHeader {
-			continue
-		}
-		name := strings.TrimSuffix(h.Name, "/")
-		if name == "" || path.IsAbs(name) || path.Clean(name) != name || name == ".." || strings.HasPrefix(name, "../") {
-			return fmt.Errorf("archive entry %q is not a clean relative path", h.Name)
-		}
-		target := filepath.Join(dest, filepath.FromSlash(name))
-		if err := noSymlinkAncestor(dest, filepath.Dir(target)); err != nil {
-			return err
-		}
-		switch h.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return err
-			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
-			}
-			mode := os.FileMode(0o644)
-			if h.FileInfo().Mode()&0o111 != 0 {
-				mode = 0o755
-			}
-			f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-			if err != nil {
-				return err
-			}
-			if _, err := io.Copy(f, tr); err != nil {
-				_ = f.Close()
-				return err
-			}
-			if err := f.Close(); err != nil {
-				return err
-			}
-		case tar.TypeSymlink:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
-			}
-			if err := os.Symlink(h.Linkname, target); err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("archive entry %q has an unsupported type %q", h.Name, string(h.Typeflag))
-		}
-	}
-}
-
-// noSymlinkAncestor refuses a directory under dest that is reached through a symlink.
-func noSymlinkAncestor(dest, dir string) error {
-	rel, err := filepath.Rel(dest, dir)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("archive entry escapes %s", dest)
-	}
-	if rel == "." {
-		return nil
-	}
-	cur := dest
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
-		cur = filepath.Join(cur, part)
-		fi, err := os.Lstat(cur)
-		if os.IsNotExist(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("archive entry is written through the symlink %s", cur)
-		}
-	}
-	return nil
 }
 
 // makeReadOnly clears every write bit under root (symlinks are left alone; chmod would
