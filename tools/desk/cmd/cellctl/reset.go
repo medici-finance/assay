@@ -204,6 +204,11 @@ func acquireCellLock(c *Cell, name string) (*os.File, error) {
 	return f, nil
 }
 
+// resetAfterRecover runs between reset's record recovery and its cache wipe.
+// It does nothing in production; a test enrolls a consumer record there, the
+// race the wipe's kept-record check exists for.
+var resetAfterRecover = func(cellcache.Policy) {}
+
 // Reset stages quiescence before data removal. Its marker blocks new cellctl
 // launches; held custody locks stay on their original inodes until released.
 func (c *Cell) resetCell(plan resetPlan) (err error) {
@@ -332,6 +337,7 @@ func (c *Cell) resetCell(plan resetPlan) (err error) {
 		if e = cellcache.Recover(*policy, true); e != nil {
 			return e
 		}
+		resetAfterRecover(*policy)
 		wiped, e := cellcache.Wipe(*policy, false)
 		if e != nil {
 			return e
