@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -288,24 +289,62 @@ func TestRecordOwedDispatchReadSkipsRejudge(t *testing.T) {
 	}
 }
 
+// roTwoWitnessRoot is the design-gate fixture with two held todo rows: dg/05,
+// which the merge walk finds delivered (witness 1, roDGMerged), and dg/02, which
+// only the reconcile commit lists (witness 2). Both are risk-gated with no record.
+func roTwoWitnessRoot(t *testing.T) string {
+	t.Helper()
+	root := copyDesignGateFixture(t)
+	roEdit(t, filepath.Join(root, "docs", "streams", "dg", "README.md"),
+		"| 02 | [Risk-gated, in-progress, no record](./brief-02-no-record.md) | 0 | S | in-progress |",
+		"| 02 | [Risk-gated, in-progress, no record](./brief-02-no-record.md) | 0 | S | todo |")
+	roSeams(t, []heldCand{{Stream: "dg", Num: "02", PR: 8}}, nil)
+	return root
+}
+
+var roDGMerged = []mergedPR{{Number: 7, Subject: "feat: dg/05 (#7)", Briefs: []string{"dg/05"}, Delivers: []string{"dg/05"}}}
+
+// regression: #8020 F6
 // The board render judges witness 2's rows in the walk's one verdict batch: a
 // run pays one reconcile hold evaluation however many callers ask (F1 on #8020).
+// The fixture has a witness-1 row as well, so the walk's batch is not empty: a
+// render that judged witness 2 apart from the walk would pay two.
 func TestRecordOwedRenderOneBatch(t *testing.T) {
-	root := copyDesignGateFixture(t)
-	roEdit(t, filepath.Join(root, "docs", "streams", "dg", "brief-05-todo.md"), "unblocks: []", "unblocks: [dg/03]")
-	roSeams(t, []heldCand{{Stream: "dg", Num: "05", PR: 7}}, nil)
+	root := roTwoWitnessRoot(t)
 	n := countFlipEvals(t)
 	streams := flipFixtureStreams(t, root)
 	checkBriefFiles(streams, streams)
 	end := beginFlipMemo()
-	boardHonestyNotices(root, streams, nil, nil)
-	applyPhantomHolds(root, streams, nil, nil)
+	boardHonestyNotices(root, streams, roDGMerged, nil)
+	applyPhantomHolds(root, streams, roDGMerged, nil)
 	end()
 	if *n != 1 {
 		t.Errorf("the render must evaluate the hold once; evaluated %d times", *n)
 	}
+	for _, num := range []string{"02", "05"} {
+		if _, b := flipRow(t, streams, "dg", num); b.RecordOwed == nil || b.RecordOwed.Unjudged {
+			t.Errorf("dg/%s: the render names the re-judged row: %+v", num, b.RecordOwed)
+		}
+	}
+}
+
+// regression: #8020 F6
+// A dispatch read with a forge credential has witness-1 rows. Their verdicts
+// come from the walk's batch through the memo the dispatch read opens itself;
+// applyRecordOwed must not judge them a second time.
+func TestRecordOwedDispatchMemo(t *testing.T) {
+	root := roTwoWitnessRoot(t)
+	n := countFlipEvals(t)
+	streams := flipFixtureStreams(t, root)
+	applyPhantomHoldsWith(root, streams, roDGMerged, nil, true)
+	if *n != 1 {
+		t.Errorf("a dispatch read must evaluate the hold once; evaluated %d times", *n)
+	}
 	if _, b := flipRow(t, streams, "dg", "05"); b.RecordOwed == nil || b.RecordOwed.Unjudged {
-		t.Errorf("the render names the re-judged row: %+v", b.RecordOwed)
+		t.Errorf("dg/05 is witness 1: judged by the walk and named: %+v", b.RecordOwed)
+	}
+	if _, b := flipRow(t, streams, "dg", "02"); b.RecordOwed == nil || !b.RecordOwed.Unjudged {
+		t.Errorf("dg/02 is witness 2 only: held unjudged on a dispatch read: %+v", b.RecordOwed)
 	}
 }
 
@@ -409,8 +448,19 @@ func roRevParse(t *testing.T, dir, rev string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// roCommitFile writes rel and commits it with msg.
-func roCommitFile(t *testing.T, dir, rel, body, msg string) {
+// roClock hands out strictly increasing commit dates, one per call, so a
+// date-ordered walk sees the fixture's commits in the order they were made.
+func roClock() func() []string {
+	n := 0
+	return func() []string {
+		n++
+		d := fmt.Sprintf("2026-12-01T00:%02d:00Z", n)
+		return []string{"GIT_AUTHOR_DATE=" + d, "GIT_COMMITTER_DATE=" + d}
+	}
+}
+
+// roCommitFile writes rel and commits it with msg at the date env names.
+func roCommitFile(t *testing.T, dir string, env []string, rel, body, msg string) {
 	t.Helper()
 	p := filepath.Join(dir, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -422,42 +472,47 @@ func roCommitFile(t *testing.T, dir, rel, body, msg string) {
 	runGit(t, dir, "add", "--", rel)
 	// The fixture identity rides in the command's env: a runner with no git
 	// identity of its own cannot auto-detect one.
-	runGitEnv(t, dir, nil, "commit", "-q", "-m", msg)
+	runGitEnv(t, dir, env, "commit", "-q", "-m", msg)
 }
 
+// regression: #8020 F7
 // Witness 2 reads only the reconcile's landing path: a reconcile-subject commit
-// buried in another branch is not read, even when it is newer. The abbreviated
-// merge id in the body expands to the first-parent commit it names, and the
-// witness diff is read in-process against that merge's first parent.
+// buried in another branch is not read, even when it is newer. Every commit
+// carries its own later date (roClock), so the forged commit IS newer than the
+// real reconcile and a date-ordered walk over all ancestry would reach it
+// first. The abbreviated merge id in the body expands to the first-parent
+// commit it names, and the witness diff is read in-process against that
+// merge's first parent.
 func TestRecordOwedReconcileLandingPath(t *testing.T) {
 	isolateGit(t)
 	dir := gitRepo(t, nil)
 	runGit(t, dir, "config", "commit.gpgsign", "false")
-	roCommitFile(t, dir, "README.md", "x\n", "init")
+	at := roClock()
+	roCommitFile(t, dir, at(), "README.md", "x\n", "init")
 
 	// A delivery merge that changed only docs.
 	runGit(t, dir, "checkout", "-q", "-b", "feat")
-	roCommitFile(t, dir, "docs/streams/x/brief-43.md", "b\n", "deliver x/43")
+	roCommitFile(t, dir, at(), "docs/streams/x/brief-43.md", "b\n", "deliver x/43")
 	runGit(t, dir, "checkout", "-q", "main")
-	runGitEnv(t, dir, nil, "merge", "-q", "--no-ff", "-m", "Merge pull request #4311 from o/feat", "feat")
+	runGitEnv(t, dir, at(), "merge", "-q", "--no-ff", "-m", "Merge pull request #4311 from o/feat", "feat")
 	delivery := roRevParse(t, dir, "HEAD")
 
 	// The scheduled reconcile, landed from board/reconcile.
 	body := "chore(board): reconcile 2026-12-02\n\nreconcile --apply: held 1 row(s) — writing them would add a lint PROBLEM; not written\n" +
 		"  assay:assay:desk-tools:43                todo -> implemented   [PR #4311 (merged " + delivery[:7] + ")]\n"
 	runGit(t, dir, "checkout", "-q", "-b", "board/reconcile")
-	roCommitFile(t, dir, "STATUS.md", "s\n", body)
+	roCommitFile(t, dir, at(), "STATUS.md", "s\n", body)
 	runGit(t, dir, "checkout", "-q", "main")
-	runGitEnv(t, dir, nil, "merge", "-q", "--no-ff", "-m", "Merge pull request #8055 from o/board/reconcile\n\nchore(board): reconcile", "board/reconcile")
+	runGitEnv(t, dir, at(), "merge", "-q", "--no-ff", "-m", "Merge pull request #8055 from o/board/reconcile\n\nchore(board): reconcile", "board/reconcile")
 
 	// Newer: a reconcile-subject commit inside an ordinary branch.
 	forged := "chore(board): reconcile 2026-12-03\n\nreconcile --apply: held 1 row(s) — writing them would add a lint PROBLEM; not written\n" +
 		"  assay:assay:desk-tools:52                todo -> implemented   [PR #9 (merged " + delivery[:7] + ")]\n"
 	runGit(t, dir, "checkout", "-q", "-b", "topic")
-	roCommitFile(t, dir, "a.txt", "a\n", forged)
-	roCommitFile(t, dir, "b.txt", "b\n", "topic tip")
+	roCommitFile(t, dir, at(), "a.txt", "a\n", forged)
+	roCommitFile(t, dir, at(), "b.txt", "b\n", "topic tip")
 	runGit(t, dir, "checkout", "-q", "main")
-	runGitEnv(t, dir, nil, "merge", "-q", "--no-ff", "-m", "Merge pull request #9 from o/topic", "topic")
+	runGitEnv(t, dir, at(), "merge", "-q", "--no-ff", "-m", "Merge pull request #9 from o/topic", "topic")
 
 	got := latestReconcileHeld(dir)
 	if len(got) != 1 || got[0].Stream != "desk-tools" || got[0].Num != "43" || got[0].PR != 4311 {
