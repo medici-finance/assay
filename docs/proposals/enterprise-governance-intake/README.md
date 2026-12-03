@@ -2,14 +2,15 @@
 
 Issue: #8304
 
-Status: **draft spec for owner review. It grants no implementation authority.** This document
-changes no code, command, gate, schema, configuration, allow-list or pin. It settles the
-outcomes and boundaries for four separately briefable parts, lists the decisions that remain
-with the owner, and proposes milestones. Briefs come after the owner approves it, under the
-spec lifecycle in `spec/lifecycle-v1.md` §8.
+**Status:** draft — a spec for owner review. It grants no implementation authority.
+
+This document changes no code, command, gate, schema, configuration, allow-list or pin. It
+settles the outcomes and boundaries for four separately briefable parts, lists the decisions
+that remain with the owner, and proposes milestones. Briefs come after the owner approves it,
+under the spec lifecycle in `spec/lifecycle-v1.md` §8.
 
 Every citation below was read at public Assay commit
-`4bb62922718c22c3b47333043f1c4115f1de8113` (main, 2026-12-03). Line numbers refer to that
+`7e38536815113179c656d63bacc1a1cfe31f403a` (main, 2026-12-03). Line numbers refer to that
 commit. Anything not read in code or tested is marked **unverified** or listed as an open item;
 it is never stated as fact.
 
@@ -56,7 +57,7 @@ policy on cannot start desk work on a repository with no current approval record
   checked-clean, checked-failed, could-not-check or not-applicable; any checked-failed or
   could-not-check result fails the whole pass with exit 6
   (`tools/desk/cmd/deskroster/preflight.go:23-67`; check names at
-  `tools/desk/internal/deskkit/preflight.go:122-128`). A seventh check, `run-prerequisites`, is
+  `tools/desk/internal/deskkit/preflight.go:123-128`). A seventh check, `run-prerequisites`, is
   appended only when a caller asks for it (`tools/desk/internal/deskkit/preflight.go:129-132`).
   `deskroster` has no `check` subcommand (`tools/desk/cmd/deskroster/main.go:140-161`); the
   check verb is `cellctl check`.
@@ -65,16 +66,23 @@ policy on cannot start desk work on a repository with no current approval record
   `cmdCheck` at line 54). Its output is human-readable rows, not a schema.
 - **Write scope.** `ASSAY_ALLOWED_REPOS` is the write-authorisation set, entries
   `owner/name[:ci|:no-ci][:public|:private|:internal]` or a bare `owner/*` pattern
-  (`tools/desk/internal/deskkit/rosterconfig.go:101-107`). `deskroster repos` prints it beside
+  (`tools/desk/internal/deskkit/rosterconfig.go:95-101`). `deskroster repos` prints it beside
   the scan scope and the topology set (`tools/desk/cmd/deskroster/sets.go:33-56`). An empty set
   reads as "reads are COULD-NOT-CHECK, writes REFUSE" in the config echo
   (`tools/desk/internal/deskkit/rosterconfig.go:2195-2212`).
 - **Config echo.** Trust-deciding tools echo the effective configuration once per run: one line
   with a sha256 digest by default, the full block on change, in CI or with
-  `ASSAY_CONFIG_ECHO=full` (`tools/desk/internal/deskkit/configecho.go:1-68`). The full block
-  names trusted logins, which are personal data under #8299.
+  `ASSAY_CONFIG_ECHO=full` (`tools/desk/internal/deskkit/configecho.go:1-68`). Inside a
+  `go test` binary it always prints the full block (`configecho.go:48-51`). `cellctl` writes
+  this echo to stderr at the start of every run (`tools/desk/cmd/cellctl/main.go:85-91`). The
+  full block (`EffectiveConfigLines`, `rosterconfig.go:2100`) prints roster values verbatim,
+  among them the trusted logins, the human-name login map, the OS-user login map and the GitLab
+  session and role commit emails (`rosterconfig.go:2228`, `2237`, `2238`, `2253`, `2256`).
+  Those are personal data under #8299. The compact default line carries only counts and a
+  digest (`configecho.go:226-238`). On the default path the echo also records the digest it
+  showed in a state file in the config home (`configecho.go:166-185`).
 - **Extension keys.** An invalid roster extension key does not refuse the configuration; it
-  deactivates the components that require it (`tools/desk/internal/deskkit/rosterconfig.go:917-931`).
+  deactivates the components that require it (`tools/desk/internal/deskkit/rosterconfig.go:919-931`).
   That is fail-open for a gate, and part C must not reuse it (§5.3).
 - **Topology.** `topology.yaml` is never read at run time by the shipped binaries; consumers carry
   a compiled derivation diffed by `TestTopologyValuesMatchSource` (`topology.yaml:26-44`). It
@@ -118,9 +126,18 @@ decision **D1** (§8).
 
 ### 3.2 Behaviour
 
-- **Read-only.** No write to the cell, the roster, the forge or any state file. It does not
-  record a config-echo digest (it runs the echo in its unsurfaced form,
-  `UnsurfacedEchoEnv`, `configecho.go:147`).
+- **Read-only.** The verb makes no write of its own to the cell, the roster, the forge or any
+  state file.
+- **The P3 config echo is unchanged and out of the export.** Like every `cellctl` run, the
+  posture run writes the P3 config echo to **stderr** before the verb starts
+  (`cellctl/main.go:85-91`). The verb does not suppress, bypass or alter it, and this spec adds
+  no exemption to P3. That echo is the compact digest line on an unchanged configuration and
+  the full block otherwise, and the full block names logins, login maps and commit emails
+  (§2). Its digest record in the config home (`configecho.go:166-185`) is the one write the
+  run makes, and every `cellctl` verb already makes it. **The posture document is stdout
+  only.** stderr is not part of the export, and the no-secret rule (§3.4) covers stdout
+  in full and, on stderr, everything except the P3 echo lines. Whether the posture verb should
+  instead suppress or reduce the echo is decision **D8** (§8).
 - **Live or could-not-check.** Every field is a value read at run time or the literal state
   `could-not-check` with a fixed reason token. A field never falls back to a compiled default.
   A key that is legitimately unset reads `unset`, which is a read result, not a default.
@@ -143,8 +160,9 @@ Each field names its source. "Enum" means the value is one of a fixed list in th
 |---|---|---|
 | `cell.kind` | `cell.env` `CELL_KIND` | enum `k8s`/`house`/`container`/`scrubbed` |
 | `cell.harness` | `cell.env` `CELL_HARNESS` | enum `claude`/`codex`/`cursor` |
-| `model.mode` | `cellModelPolicy` (`provider_defaults.go:162`) | enum `pinned`/`auto`/`unset` |
-| `model.pins[]` | the resolved policy | model ids matching a fixed id pattern |
+| `model.policy` | `cellModelPolicy` (`provider_defaults.go:162`): a loaded policy, or nil for legacy behaviour; a load error is could-not-check | enum `present`/`legacy`/`could-not-check` |
+| `model.policy_digest` | `ModelPolicy.SHA256` (`cellctl/policy.go:84`, set at `policy.go:225`) | `sha256:` + 64 lower hex; `unset` when `model.policy` is `legacy` |
+| `model.pins[]` | the loaded policy's tier models (`PolicyTier.Model`, `policy.go:52-56`) | model ids matching a fixed id pattern |
 | `provider.host` | the provider base URL | DNS host name only: no scheme user-info, path, query or port beyond a number |
 | `forge[].repo` | `ASSAY_ALLOWED_REPOS` entries | `owner/name` or `owner/*` slug pattern |
 | `forge[].backend` | forge resolution per repo | enum `github`/`gitlab` |
@@ -156,6 +174,12 @@ Each field names its source. "Enum" means the value is one of a fixed list in th
 | `pins[]` | `.assay-versions` and image references | artifact id enum + `sha256:` 64-hex |
 | `repo_authorization` | part C policy and records | enum `off`/`on`; per repo `current`/`expired`/`missing`/`unreadable`, expiry date. **No record ids** (D5) |
 
+There is no model "mode" field. `ModelPolicy` has no mode (`policy.go:74-85`) and `cellctl` has
+no pinned-versus-auto model setting to read, so the export reports only whether a policy is
+loaded, its digest and its tier models. A mode field would first need a new policy key, which
+is a change to the model-policy schema that its owner, `cellctl`'s model-policy loader
+(`policy.go`), would have to add. This spec does not propose that key.
+
 The autonomy list is not authored here. Each surface (Evidence auto-merge, the auto-approve lane,
 `--auto-flip-model`, `comms:` mode, the deskd chat backend and the others #8310 lists) is read
 where #8296's matrix says its setting lives. A surface whose setting lives on the forge (a
@@ -163,8 +187,10 @@ workflow file, a ruleset bypass) is read through the forge or reads could-not-ch
 
 ### 3.4 No-secret rule (tested)
 
-**Requirement A-NS.** No byte of any secret input appears in the export's stdout or stderr. The
-rule is an **allow-list of emitted shapes**, never redaction:
+**Requirement A-NS.** No byte of any secret input appears in the posture document (stdout).
+No byte of any input appears in any stderr line the verb writes. The one stderr content outside
+the rule is the P3 config echo that `cellctl` prints before the verb runs (§3.2). It is named
+as a residual below. The rule is an **allow-list of emitted shapes**, never redaction:
 
 1. Every leaf in `posture-v1` is one of: a schema enum value, an integer, a `sha256:` + 64 lower
    hex digest, a repo slug matching the `ASSAY_ALLOWED_REPOS` grammar, a DNS host name, an ISO
@@ -175,17 +201,32 @@ rule is an **allow-list of emitted shapes**, never redaction:
    distinct canary value in **every** input: every key of `roster.env`, every key of `cell.env`,
    the provider catalogue and its key variables, `.assay-versions`, each process environment
    variable the verb reads, and every forge read-back fixture response body. It runs the verb and
-   asserts that no canary appears in stdout or stderr. The test enumerates its inputs from the
+   captures **both** streams. It asserts that no canary appears anywhere in stdout. On stderr it
+   first removes exactly the lines the P3 echo prints for the fixture configuration (the
+   fixture's `EffectiveConfigLines`, which a test binary always prints in full,
+   `configecho.go:48-51`). It asserts that those lines were present, so the removal is not
+   vacuous, and that no canary appears in what remains. The test enumerates its inputs from the
    same registries the code reads (`TestEnvKeyRegistryIsComplete`'s table and the roster key list),
    so a new input key without a canary fails the test.
 3. **`TestPostureShapeAllowList`** validates every leaf of the fixture output against the
    allow-list above and fails on any leaf that matches no shape.
-4. **Fail-first.** A committed mutation entry (the package's `mutations.json` convention) that
+4. **Fail-first.** A committed mutation entry (the package's `<name>-mutations.json` convention,
+   for example `tools/desk/cmd/cellctl/budget-mutations.json`) that
    makes one field echo its raw input must turn `TestPostureNoSecret` red. The brief quotes that
    red run.
 
-Logins and personal names are not secrets but are personal data (#8299). The export emits counts
-only, and the same canary test covers `ASSAY_HUMAN_LOGIN_MAP` and the trusted-login keys.
+Logins and personal names are not secrets but are personal data (#8299). The posture document
+emits counts only, and the same canary test covers `ASSAY_HUMAN_LOGIN_MAP` and the trusted-login
+keys on stdout.
+
+**Residual, stated: the stderr echo.** The P3 echo on the same run's stderr prints the full block
+whenever the configuration changed, the run is in CI or `ASSAY_CONFIG_ECHO` forces it
+(`configecho.go:11-28`). That block names the trusted logins, the login maps and the GitLab
+commit emails verbatim (§2). The posture export does not cover it. An adopter attaches stdout
+only. A caller that captures stderr in a log keeps that personal data in the log, as it does
+today for every other `cellctl` verb. The compact form, a digest and counts, is the default
+on an unchanged configuration. Decision **D8** records the alternative of having the posture
+verb suppress or reduce the echo.
 
 ## 4. Part B: compatibility matrix
 
@@ -267,14 +308,21 @@ The exact key or file name is decision **D4**.
   unreadable records source; a malformed record; a record whose `match` is outside the write set;
   an unrecognized policy value. It never warns and never degrades to a NOTICE.
 - **Not the extension-key path.** An invalid extension key deactivates components rather than
-  refusing (`rosterconfig.go:917-931`). The policy setting must refuse on an invalid value, so it
+  refusing (`rosterconfig.go:919-931`). The policy setting must refuse on an invalid value, so it
   is parsed as a trust-surface value (refusal on problem), not as an extension key.
 
 ### 5.3 What it does not cover (residual, stated)
 
 - It gates **preflight**, which a desk runs before claiming work. It is not a per-write check on
-  the roughly thirteen `IsAllowedRepo` call sites (`rosterconfig.go:2206`). A tool run without
-  preflight is not gated. Extending it to every write is decision **D6**.
+  `IsAllowedRepo` call sites. Measured at the pinned commit with
+  `git grep -n 'IsAllowedRepo(' -- 'tools/desk/*.go' ':!*_test.go'`, 62 lines in 45 Go
+  files match. One is the definition (`tools/desk/internal/deskkit/config.go:154`), which
+  leaves 61 call lines: 17 in `internal/deskkit` and 44 across 24 commands under
+  `tools/desk/cmd`. The same grep without the `*.go` filter gives 65 lines in 47 files,
+  because it also matches one line of `tools/desk/README.md` and two lines of a mutation
+  script under `internal/deskkit/testdata`. A code comment at `rosterconfig.go:2206` says
+  "~13"; that figure is stale. A tool run without preflight is not gated. Extending the gate to every write is decision
+  **D6**.
 - A record that expires during a running session is caught at the next preflight, not mid-run.
 - It does not control which model endpoint receives repository context; that is the harness and
   provider configuration (part A reports it; #8298 lists the egress).
@@ -309,7 +357,7 @@ Every answer cites a mechanism; a claim the code does not back is listed as an o
 | # | Question (#8304) | Mechanism to cite | Open items found while scoping |
 |---|---|---|---|
 | 1 | Vendor and licence split: Assay, agent CLI, model endpoint | `LICENSE`, `NOTICE`; #8301's fact sheet and SBOM; part A's `provider.host` | "Zero data sent to upstream maintainers" is **not** backed: `deskgitlab` fetches role icons from `https://assay.guide/assets` by default (`tools/desk/cmd/deskgitlab/tables.go:54`), found in #8309. Until #8298 changes the default, the playbook states it with the opt-out flags |
-| 2 | Bias and automated decisions | `docs/contributor-provenance.md` (what the card never measures); non-author verification (`spec/lifecycle-v1.md` §4.1) | none found |
+| 2 | Bias and automated decisions | `docs/contributor-provenance.md` (what the card never measures); non-author verification (`spec/lifecycle-v1.md` §2.3-§2.4, lines 84-97) | none found |
 | 3 | Copyright and IP in generated code | draft-only PRs and the human merge (#8296's matrix) | "mandatory CI licence and dependency scanning" is an adopter CI choice; this repository ships no such gate for adopters. Open item, not a statement |
 | 4 | Repeatability around non-deterministic models | `statusgen` lint, `verifyrun` witnesses, `muhar` mutation gates (`tools/desk/cmd/muhar/`), three-state could-not-check | none found |
 | 5 | Developer git metadata as personal data | #8299's inventory; `docs/telemetry.md`; part A's `telemetry` and `trust.counts` fields | none beyond #8299 |
@@ -343,14 +391,15 @@ Each needs the owner. Nothing here is chosen silently; the recommendation is a d
 | D3 | Matrix upkeep | (a) hand-authored + `TestCompatMatrixMatchesCode`; (b) generated from a YAML source | (a): states are evidence-backed judgements, not derivable |
 | D4 | Where the authorization records live and their key names | (a) a separate owner-only file in the config home named by a roster key; (b) inline roster.env key | (a): records are multi-field and change on their own cadence |
 | D5 | Is `approval-id` sensitive | (a) treat as sensitive, never emitted; (b) emit in posture | (a) until the owner says otherwise |
-| D6 | Enforcement point | (a) preflight only; (b) preflight + every `IsAllowedRepo` write | (a) for v1, residual stated in §5.3 |
+| D6 | Enforcement point | (a) preflight only; (b) preflight + every `IsAllowedRepo` write. Option (b) touches 61 call lines in `deskkit` and 24 commands (§5.3), or it puts the check inside `IsAllowedRepo` itself. The empty-set echo says reads also depend on the set (`rosterconfig.go:2211`), so a check there could stop reads too. Which read paths call it was not inventoried (**unverified**) | (a) for v1, residual stated in §5.3. Option (b) is a change to every write tool, and it would be its own brief |
 | D7 | Part C design approval | the `DR-<slug>` ruling under lifecycle §4.4 | human only; no recommendation substitutes for it |
+| D8 | The P3 config echo on a posture run | (a) leave the echo unchanged on stderr; the export is stdout only and the echo is a stated residual (§3.2, §3.4); (b) the posture verb suppresses the echo or prints only the counts-and-digest form, with that exemption pinned by a test like the help-screen opt-in set (`configecho.go:104-126`) | (a), the default this spec takes: it adds no exemption to P3 and can be changed later. (b) narrows a trust-surface echo, so it needs the owner's ruling |
 
 ## 9. Acceptance examples
 
 | ID | Condition | Expected | Kind |
 |---|---|---|---|
-| AC-1 | A canary planted in `roster.env` (and in every other input) | absent from posture stdout and stderr (`TestPostureNoSecret`) | failure case |
+| AC-1 | A canary planted in `roster.env` (and in every other input) | absent from posture stdout. Absent from stderr once the fixture's P3 echo lines are removed, and those lines must be present (`TestPostureNoSecret`, §3.4) | failure case |
 | AC-2 | The forge read-back is unreadable (no `auditor` token, or a 403) | `forge[].capabilities` rows read `could-not-check`; exit 6; nothing defaulted | failure case |
 | AC-3 | Policy on, record expired yesterday (UTC) | `deskroster preflight` exits 6, check `repo-authorization` checked-failed, reason `expired` | failure case |
 | AC-4 | No policy set | preflight output and exit code byte-identical to the pre-change binary on the same fixture | boundary |
