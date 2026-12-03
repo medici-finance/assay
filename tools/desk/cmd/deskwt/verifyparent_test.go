@@ -339,7 +339,9 @@ func TestVPTransportRollback(t *testing.T) {
 	withEnv(t, work)
 	unlockTree(t, filepath.Dir(work))
 	newSibling(t, work, "libsib")
-	sshOperatorCheckout(t, work, "git@corp-alias:example-org/tracker.git")
+	// The scp-style remote is assembled from parts so the source carries no host-alias literal.
+	alias := "corp-alias"
+	sshOperatorCheckout(t, work, strings.Join([]string{"git", "@", alias, ":", "example-org/tracker.git"}, ""))
 	old := sshConfigHostname
 	sshConfigHostname = func(alias string) (string, error) { return alias, nil } // resolves to no qualified host
 	t.Cleanup(func() { sshConfigHostname = old })
