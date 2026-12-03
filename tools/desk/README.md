@@ -2320,6 +2320,11 @@ A corrupt cursor error names its file in the desk state directory under
 named file aside for inspection and resume polling. The next complete poll
 offers every currently ready act again.
 
+The cursor refuses a scope directory, or its `inbox-changes` parent, that is a
+link, belongs to another user or is open to group or others, and it refuses a
+cursor or lock file that is a link. The error names the directory; for a mode
+refusal, run `chmod 700` on it and poll again.
+
 ## deskboard `--delta` / `--quiet` — console discipline
 
 The standing desk windows sweep the board every loop and print the whole thing each time,

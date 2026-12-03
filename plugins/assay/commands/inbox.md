@@ -78,7 +78,8 @@ full); see the [`assay:ask-decision`](../skills/ask-decision/SKILL.md) skill for
 classes and what the desk does with each. A class is entered only on evidence from a
 trusted identity: `already-ruled` needs the **ratifying identity's** own unedited ruling
 after the newest ask, and `no-fork` / `reversible-default` read the issue body only when its
-author is a trusted roster human or App. The roster is read from the environment
+author is a trusted roster human or App. The risk veto that blocks both (a `class:` line or a
+one-way term) reads the body and every comment by a trusted author or roster App. The roster is read from the environment
 (`ASSAY_BLESS_LOGIN`, `ASSAY_TRUSTED_LOGINS`, `ASSAY_TRUSTED_BOT_SLUGS`,
 `ASSAY_HUMAN_LOGIN_MAP`), else from the owner-only
 `${ASSAY_CONFIG_HOME:-~/.config/assay}/roster.env` the desk tools read — never from the

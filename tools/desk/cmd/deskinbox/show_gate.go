@@ -120,7 +120,7 @@ func inspectGate(a inboxAction, root, repo, head, body string, packet acceptance
 		if why := gateCheckout(reader, repo, head, packet.Source); why != "" {
 			return a.next("unknown", "reader", why)
 		}
-		a.Evidence = packet.SourceURL + " (verification " + packet.Run + ")"
+		a.Evidence = cleanText(packet.SourceURL) + " (verification " + cleanText(packet.Run) + ")"
 		a.Verify = "The desk reads the close workflow result and confirms the brief is done with the human review stamp on the default branch."
 		return a.next("ready", "human", "Review the evidence and, if accepted, close "+a.URL+" using your authorized human account.")
 	}

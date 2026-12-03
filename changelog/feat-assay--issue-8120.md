@@ -1,0 +1,2 @@
+### Fixed
+- `deskclose triage --disposition human-decided` treats the older `decision-needed` label as a pending decision: it applies `human-decided` and removes `decision-needed` before closing, the dry run names that move, and a later requeue under either label opens a new decision round. `--disposition not-planned` and every other close mode now refuse a `decision-needed` issue as they refuse `needs-decision`.

@@ -44,7 +44,7 @@ func newChangesCommand(out, stderr io.Writer, now time.Time, pre func(io.Writer)
 				return codeErr(code)
 			}
 			if err := runChanges(out, stderr, args, now, opts, *observer); err != nil {
-				_, _ = fmt.Fprintln(stderr, "deskinbox changes:", err)
+				_, _ = fmt.Fprintln(stderr, "deskinbox changes:", diagText(err))
 				return codeErr(deskkit.ExitCodeOf(err))
 			}
 			return nil
@@ -90,7 +90,7 @@ func runChanges(out, stderr io.Writer, args []string, now time.Time, opts change
 			return err
 		}
 		for _, u := range snap.unchecked {
-			_, _ = fmt.Fprintf(stderr, "deskinbox changes: could-not-check %s (%s): %s\n", u.ID, u.Owner, u.Act)
+			_, _ = fmt.Fprintf(stderr, "deskinbox changes: could-not-check %s (%s): %s\n", cleanText(u.ID), cleanText(u.Owner), cleanText(u.Act))
 		}
 		return deliverChanges(out, path, state, snap, now, opts.remindAfter)
 	})
