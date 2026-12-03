@@ -276,6 +276,8 @@ func (ctl *upControl) emit(c *Cell, started time.Time, rows []upRow) {
 }
 
 func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
+	// A peer cell runs its custody rows before any window opens (#5877).
+	c.requirePeerCustody("up")
 	if c.Kind == "container" || c.Kind == "scrubbed" {
 		// Container and scrubbed cells run exactly one desk, and `up` hands it the typed desk
 		// options. The host-cockpit flags have no meaning there, and desk has always refused them

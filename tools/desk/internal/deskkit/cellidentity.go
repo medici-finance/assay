@@ -1,6 +1,6 @@
 package deskkit
 
-// cellidentity.go — the fail-closed marker a peer cell's window carries (desk-containers/41).
+// cellidentity.go — the fail-closed marker a peer cell's window carries (#5877).
 //
 // A peer cell runs the house code path under its OWN roster, apps.env, App keys and token
 // cache, all in <cell>/home/.config/assay. Its window still runs as the operator's OS user,

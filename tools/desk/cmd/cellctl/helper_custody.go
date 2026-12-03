@@ -43,7 +43,12 @@ func (c *Cell) enterDeskCustody() func() {
 		_ = os.Chdir(wd)
 		deskkit.ReloadConfig()
 	}
-	for _, pair := range c.deskHelperEnv(nil, "the-desk", c.Name+"-deskd") {
+	pairs := c.deskHelperEnv(nil, "the-desk", c.Name+"-deskd")
+	if c.Kind == "peer" {
+		// A peer cell's deskd mints only as the cell's own Apps (#5877).
+		pairs = append(pairs, deskkit.EnvCellIdentityHome+"="+c.Config)
+	}
+	for _, pair := range pairs {
 		key, value, _ := strings.Cut(pair, "=")
 		if old, ok := os.LookupEnv(key); ok {
 			previous[key] = &old
@@ -60,5 +65,11 @@ func (c *Cell) enterDeskCustody() func() {
 		die("deskd: cannot enter cell repository: %v", err)
 	}
 	deskkit.ReloadConfig()
+	if c.Kind == "peer" {
+		if err := deskkit.CheckCellIdentityHome(); err != nil {
+			restore()
+			die("deskd: %v", err)
+		}
+	}
 	return restore
 }

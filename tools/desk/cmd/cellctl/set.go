@@ -108,6 +108,15 @@ func envFileValue(envfile, key string) (string, bool) {
 func validateKindChange(envfile, kind string, kvs []string) {
 	need := ""
 	e := effectiveCellEnv(envfile, kvs)
+	from := effectiveCellEnv(envfile, nil).GetOr("CELL_KIND", "k8s")
+	switch {
+	case kind == "house" && from == "peer":
+		die("set: refused: a peer cell does not become a house cell — its own keys would be replaced by a link to the operator's config home; nothing written")
+	case kind == "peer" && from == "house":
+		die("set: refused: a house cell's config home is the operator's, and converting it would mean copying the operator's credentials — scaffold a new peer cell (cellctl new <cell> --kind peer); nothing written")
+	case kind == "peer" && from != "peer" && from != "k8s" && from != "scrubbed":
+		die("set: refused: CELL_KIND=peer is reachable only from k8s or scrubbed, not %s; nothing written", from)
+	}
 	switch kind {
 	case "container":
 		if cfg := e.Get("CELL_CONTAINER_CONFIG"); cfg != "" {
@@ -140,6 +149,12 @@ func validateKindChange(envfile, kind string, kvs []string) {
 	}
 	if kind == "container" && !isExecFile(v) {
 		die("set: CELL_KIND=container needs an absolute executable CELL_CONTAINER_LAUNCHER, got '%s'; nothing written", v)
+	}
+	if kind == "peer" && from != "peer" {
+		c := peerCellForSet(envfile, kvs)
+		if miss := c.peerCustodyMisses(os.Environ()); len(miss) > 0 {
+			die("set: refused: CELL_KIND=peer needs the cell to pass every custody row as it stands on disk (cellctl check %s after the change); nothing written:\n  MISS  %s", c.Name, strings.Join(miss, "\n  MISS  "))
+		}
 	}
 }
 

@@ -49,6 +49,8 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// Role secrets bind only on a verified container surface; every other surface refuses here,
 	// before anything is composed (the native plan re-verifies the files itself).
 	c.roleSecretLaunchGate()
+	// A peer cell runs its custody rows before anything is composed or printed (#5877).
+	c.requirePeerCustody("desk")
 
 	if c.kubeSelected() {
 		c.kubeOptions(o)
@@ -366,8 +368,8 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		if c.KindOverride != "" {
 			kindShown += " (override)"
 		}
-		fmt.Printf("[dry-run] cell=%s kind=%s role=%s model=%s effort=%s provider=%s harness=%s cfg=%s wt=%s session=%s desk_roots=%s shims→HOME=%s\n",
-			c.Name, kindShown, role, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, cfg, wt, session,
+		fmt.Printf("[dry-run] cell=%s kind=%s%s role=%s model=%s effort=%s provider=%s harness=%s cfg=%s wt=%s session=%s desk_roots=%s shims→HOME=%s\n",
+			c.Name, kindShown, c.identityShown(), role, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, cfg, wt, session,
 			orDefault(deskRoots, "unset"), c.Home)
 		if deskRoots != "" && c.wantsSessionRoots(role) {
 			fmt.Printf("[dry-run] verify roots: DESK_ROOTS=%s (per-session trees at each root's origin/main; %s=1 reads the shared checkouts)\n",

@@ -60,7 +60,7 @@ func RenderCellctlShim(cell, home, ghWrap, bin string) string {
 	).Replace(CellctlShimTemplate)
 }
 
-// CellctlPeerShimTemplate is the desk-verb wrapper for a peer cell (desk-containers/41), whose
+// CellctlPeerShimTemplate is the desk-verb wrapper for a peer cell (#5877), whose
 // desks run as the cell's OWN Apps. It never reads the operator's gh login and never sets
 // CELLCTL_GH_AMBIENT (it removes one the caller carried), so a gh child with no role credential
 // of its own fails instead of acting as the operator. It carries the same marker line as

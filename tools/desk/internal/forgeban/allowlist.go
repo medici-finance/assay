@@ -250,6 +250,13 @@ var UnresolvedArgv = []Allowance{
 			"is trusted host code that owns its own runtime custody.",
 	},
 	{
+		Key: "cmd/cellctl/peer.go::Cell.peerEffectiveGitConfig::<unresolved>",
+		Reason: "runs `git config --list --show-origin -z` with the real git found on PATH past the peer " +
+			"cell's own git wrapper, under the composed window environment, outside any repository, to " +
+			"read which config files and credential helper the window's git would load (#5877). It " +
+			"reads local config only; it is not a forge CLI and reaches no network.",
+	},
+	{
 		Key: "cmd/cellctl/cursor.go::cursorHeadlessPreflight::<unresolved>",
 		Reason: "runs the Cursor agent executable with --help under a five-second deadline to verify " +
 			"its documented noninteractive permission flags. Production passes agent; tests pass a " +

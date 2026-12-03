@@ -117,7 +117,7 @@ func shimBody(c *Cell, ghWrapDir, bin string) string {
 }
 
 // shimTemplateFor is the shim template for this cell's kind: a peer cell's shim never reads the
-// operator's gh login (desk-containers/41); every other kind keeps the house template.
+// operator's gh login (#5877); every other kind keeps the house template.
 func (c *Cell) shimTemplateFor() string {
 	if c.Kind == "peer" {
 		return deskkit.CellctlPeerShimTemplate

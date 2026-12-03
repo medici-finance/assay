@@ -61,7 +61,7 @@ func main() {
 		// its own dangerous-command policy through an exported variable. ciEligible=false
 		// says so even when GITHUB_ACTIONS is set.
 		deskkit.SetToolClass(deskkit.ClassForTool(false))
-		// A peer cell's window (desk-containers/41): the cell identity marker is checked FIRST,
+		// A peer cell's window (#5877): the cell identity marker is checked FIRST,
 		// before the echo and the activation check, and a refusal denies on exit 0 — the only
 		// outcome that blocks. Neither the fail-open error path nor exit 6 is reachable then.
 		if reason := cellIdentityGate(); reason != "" {

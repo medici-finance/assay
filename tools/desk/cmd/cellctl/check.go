@@ -271,6 +271,8 @@ func cmdCheck(cell, cfgArg string) {
 	switch c.Kind {
 	case "house":
 		c.checkHouse(k, cfgArg)
+	case "peer":
+		c.checkPeer(k, cfgArg)
 	case "scrubbed":
 		if cfgArg != "" {
 			die("scrubbed check does not accept a host config directory")

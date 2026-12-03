@@ -33,7 +33,7 @@ var (
 )
 
 // houseMechanicsKind reports whether kind runs the house code path: house itself, and peer
-// (desk-containers/41), which runs the same mechanics under the cell's own identities. Custody
+// (#5877), which runs the same mechanics under the cell's own identities. Custody
 // sites (the scaffold, the check's custody rows, the gh config row) never use it; they branch on
 // the kind itself.
 func houseMechanicsKind(kind string) bool { return kind == "house" || kind == "peer" }

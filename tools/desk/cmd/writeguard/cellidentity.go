@@ -6,7 +6,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// cellIdentityGate runs first in a peer cell's window (desk-containers/41), before the config
+// cellIdentityGate runs first in a peer cell's window (#5877), before the config
 // echo and the activation check. The hook runs under the harness's operator HOME, never through
 // the cell shim, and both its error path and the activation exit 6 ALLOW the call — so a marker
 // refusal reaching either would switch the guard off in every peer window.
