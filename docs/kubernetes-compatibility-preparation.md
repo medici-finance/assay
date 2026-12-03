@@ -71,7 +71,7 @@ shasum -a 256 /tmp/assay-preparation/cellctl containers/k8s/compatibility/prepar
 Record the source revision and both checksums with the preparation handoff.
 Copy or mount that binary read-only at `/opt/assay-preparation/cellctl` and the
 matching delegate read-only at `/opt/assay-preparation/prepare.py`. Neither is baked
-into the existing v1.0.65 role images. The binary embeds the preparation domain;
+into the candidate's pinned role images. The binary embeds the preparation domain;
 no additional Python source mount or image release is required. Use the existing
 Python 3 interpreter in the image. Missing/mismatched companion placement holds
 preparation; do not fall back to an old standalone parser.
