@@ -1330,6 +1330,115 @@ RISK-VALUE: DERIVED — help tokens = {"-h","-help","--help"} @ tools/desk/inter
 
 Status stays where it is.
 
+### 2026-12-03 non-implementer verify-desk run on merged main 3cc6967b — admitted container witness (17 of 20 rows green; rows 18, 19 and 20 not settled; no acceptance obligation broken)
+
+This run re-verifies the brief at a newer source, 3cc6967ba3daa2abefce10f94aa99440555a42cb, with statusgen v1.0.97 (verifier model claude-opus-5-5, tier strong). The earlier runs stay as dated history. Since the 2026-11-24 source 4c4ac6e5, three non-merge commits change the deskboard or deskflip packages. ec062a0560 clears the deskflip re-flip latch when its recorded cause no longer holds: it changes only the not-reverted check, which now re-reads the merge requirements (medici-finance/assay#7096). 001fe37fa2 rewords a deskflip test. 85a3c8089c adds muhar manifest mutations that disarm each new latch guard. roots.go, sweep.go, desktoolspin.go, offlinecheck.go and helprequest.go are unchanged since 4c4ac6e5, and the flipConditions list is unchanged.
+
+How it ran:
+
+- The host is darwin, where verifyrun cannot sandbox a check:ci row, so every witnessed row ran inside one closed admission bracket. The bracket was `statusgen verifyrun --open-bracket` on the host with a fresh module cache and `--roster-copy`, then `statusgen verifyrun --sandbox=container-netns` in a `--network none` container, then `statusgen verifyrun --close-bracket` on the host. Every step ran from inside the home.
+- The image is the release verify-runner v1.0.97, pinned by its index digest sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e (the Container-Image below). It ran natively on arm64.
+- The container ran with:
+  - a read-only root;
+  - every capability dropped, with no-new-privileges;
+  - a non-root user;
+  - the fresh module cache (the Module-Cache below) mounted read-only;
+  - an exec-enabled tmpfs at /tmp;
+  - GOPROXY=off, GOTOOLCHAIN=local, -mod=readonly and KUBECONFIG=/dev/null.
+- The container saw the detached home at the source commit, with the repository's git directory mounted read-only. It carried no forge secret. The trust roster reached it only as the bracket's read-only roster copy.
+- The bracket selected rows 1-17, 19 and 20, with `--timeout 45m` so the row 11 mutation harness could finish. The home was writable because that harness edits files in place.
+- Every mutant was restored. `git status` in the home, ignored files included, was clean after the run, and the close step re-digested the same Tree-Digest that the open step recorded.
+- `statusgen verifyrun --bracket-digest` reports `verdict=match` for the Admission-Bracket line below. The row filter left row 18 out; it is recorded below.
+
+Witness bytes, exactly as verifyrun wrote and closed them:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestPooledSweepNamesFailingRepo$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r2-1.out" 2>&1 && grep -F -e '--- PASS: TestPooledSweepNamesFailingRepo' "${TMPDIR:-/tmp}/dt27-r2-1.out"` | pass exit=0 sandbox=container-netns | sha256:e3e125eb0157 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestPooledOutputMatchesSerial$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r3-1.out" 2>&1 && grep -F -e '--- PASS: TestPooledOutputMatchesSerial' "${TMPDIR:-/tmp}/dt27-r3-1.out"` | pass exit=0 sandbox=container-netns | sha256:a55d909797f8 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestOutOfInstallationRepoIsCouldNotCheck$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r4-1.out" 2>&1 && grep -F -e '--- PASS: TestOutOfInstallationRepoIsCouldNotCheck' "${TMPDIR:-/tmp}/dt27-r4-1.out" && go test ./cmd/deskboard/ -run '^TestOtherReadErrorsStillFailTheRunClosed$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r4-2.out" 2>&1 && grep -F -e '--- PASS: TestOtherReadErrorsStillFailTheRunClosed' "${TMPDIR:-/tmp}/dt27-r4-2.out" && go test ./cmd/deskboard/ -run '^TestOutOfInstallationMatcherIsLive$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r4-3.out" 2>&1 && grep -F -e '--- PASS: TestOutOfInstallationMatcherIsLive' "${TMPDIR:-/tmp}/dt27-r4-3.out" && go test ./cmd/deskboard/ -run '^TestPolicyDriftNeverFailsTheRun$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r4-4.out" 2>&1 && grep -F -e '--- PASS: TestPolicyDriftNeverFailsTheRun' "${TMPDIR:-/tmp}/dt27-r4-4.out"` | pass exit=0 sandbox=container-netns | sha256:acaee0246b67 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestPerRootPoolFailsClosed$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r5-1.out" 2>&1 && grep -F -e '--- PASS: TestPerRootPoolFailsClosed' "${TMPDIR:-/tmp}/dt27-r5-1.out" && go test ./cmd/deskboard/ -run '^TestPerRootPoolMatchesSerial$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r5-2.out" 2>&1 && grep -F -e '--- PASS: TestPerRootPoolMatchesSerial' "${TMPDIR:-/tmp}/dt27-r5-2.out" && go test ./cmd/deskboard/ -run '^TestPerRootPoolLowestIndexErr$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r5-3.out" 2>&1 && grep -F -e '--- PASS: TestPerRootPoolLowestIndexErr' "${TMPDIR:-/tmp}/dt27-r5-3.out"` | pass exit=0 sandbox=container-netns | sha256:fe46e186e8cb | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestThroughputResolvesOnce$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r6-1.out" 2>&1 && grep -F -e '--- PASS: TestThroughputResolvesOnce' "${TMPDIR:-/tmp}/dt27-r6-1.out" && go test ./cmd/deskboard/ -run '^TestRootProbesOnlyInResolver$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r6-2.out" 2>&1 && grep -F -e '--- PASS: TestRootProbesOnlyInResolver' "${TMPDIR:-/tmp}/dt27-r6-2.out"` | pass exit=0 sandbox=container-netns | sha256:c781ffb729e6 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestThroughputSharedRootFailureBlindsBothStages$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r7-1.out" 2>&1 && grep -F -e '--- PASS: TestThroughputSharedRootFailureBlindsBothStages' "${TMPDIR:-/tmp}/dt27-r7-1.out" && go test ./cmd/deskboard/ -run '^TestThroughputSharedBlindCount$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r7-2.out" 2>&1 && grep -F -e '--- PASS: TestThroughputSharedBlindCount' "${TMPDIR:-/tmp}/dt27-r7-2.out" && go test ./cmd/deskboard/ -run '^TestThroughputActionsOnlyBlind$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r7-3.out" 2>&1 && grep -F -e '--- PASS: TestThroughputActionsOnlyBlind' "${TMPDIR:-/tmp}/dt27-r7-3.out"` | pass exit=0 sandbox=container-netns | sha256:9b33a4a70745 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/deskboard/ -run '^TestStalePinResolvesPerPlatformArtifact$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r8-1.out" 2>&1 && grep -F -e '--- PASS: TestStalePinResolvesPerPlatformArtifact' "${TMPDIR:-/tmp}/dt27-r8-1.out"` | pass exit=0 sandbox=container-netns | sha256:2a1501131b51 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestConditionListIsTheDocumentedContract$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r9-1.out" 2>&1 && grep -F -e '--- PASS: TestConditionListIsTheDocumentedContract' "${TMPDIR:-/tmp}/dt27-r9-1.out" && go test ./cmd/deskflip/ -count=1` | pass exit=0 sandbox=container-netns | sha256:c1a265f082e3 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestMergeableRefusalCostsOneForgeRead$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r10-1.out" 2>&1 && grep -F -e '--- PASS: TestMergeableRefusalCostsOneForgeRead' "${TMPDIR:-/tmp}/dt27-r10-1.out" && go test ./cmd/deskflip/ -run '^TestRollupIsReadOnceAcrossBothConsumers$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r10-2.out" 2>&1 && grep -F -e '--- PASS: TestRollupIsReadOnceAcrossBothConsumers' "${TMPDIR:-/tmp}/dt27-r10-2.out" && go test ./cmd/deskflip/ -run '^TestSharedRollupFailureKeepsEachConditionsOwnName$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r10-3.out" 2>&1 && grep -F -e '--- PASS: TestSharedRollupFailureKeepsEachConditionsOwnName' "${TMPDIR:-/tmp}/dt27-r10-3.out"` | pass exit=0 sandbox=container-netns | sha256:a342c324c3a3 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && go run ./cmd/muhar -spec cmd/deskboard/mutations.json && go run ./cmd/muhar -spec cmd/deskflip/mutations.json` | pass exit=0 sandbox=container-netns | sha256:31e134a75824 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test -timeout 300s ./cmd/deskboard/... ./cmd/deskflip/... -count=1` | pass exit=0 sandbox=container-netns | sha256:4678cabeeb53 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 13 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestHelpOnlyHasNoFalsePositive$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r13-1.out" 2>&1 && grep -F -e '--- PASS: TestHelpOnlyHasNoFalsePositive' "${TMPDIR:-/tmp}/dt27-r13-1.out"` | pass exit=0 sandbox=container-netns | sha256:2555e4d31979 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd tools/desk && go test ./cmd/deskpr/ -run '^TestHelpWritesNoAuditRow$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r14-1.out" 2>&1 && grep -F -e '--- PASS: TestHelpWritesNoAuditRow' "${TMPDIR:-/tmp}/dt27-r14-1.out" && go test ./cmd/deskwt/ -run '^TestHelpWritesNoAuditRow$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r14-2.out" 2>&1 && grep -F -e '--- PASS: TestHelpWritesNoAuditRow' "${TMPDIR:-/tmp}/dt27-r14-2.out" && go test ./cmd/deskfile/ -run '^TestHelpWritesNoAuditRow$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r14-3.out" 2>&1 && grep -F -e '--- PASS: TestHelpWritesNoAuditRow' "${TMPDIR:-/tmp}/dt27-r14-3.out" && go test ./cmd/desktoken/ -run '^TestTierTwoHelpNoRow$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r14-4.out" 2>&1 && grep -F -e '--- PASS: TestTierTwoHelpNoRow' "${TMPDIR:-/tmp}/dt27-r14-4.out" && go test ./cmd/deskpost/ -run '^TestTierTwoHelpNoRow$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r14-5.out" 2>&1 && grep -F -e '--- PASS: TestTierTwoHelpNoRow' "${TMPDIR:-/tmp}/dt27-r14-5.out" && go test ./cmd/deskreply/ -run '^TestTierTwoHelpNoRow$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r14-6.out" 2>&1 && grep -F -e '--- PASS: TestTierTwoHelpNoRow' "${TMPDIR:-/tmp}/dt27-r14-6.out"` | pass exit=0 sandbox=container-netns | sha256:a7d02a8e403f | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 15 | `cd tools/desk && go test ./cmd/deskpost/internal/bodycheck/ -run '^TestSchemaRefusalNamesTheOfflineCheck$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r15-1.out" 2>&1 && grep -F -e '--- PASS: TestSchemaRefusalNamesTheOfflineCheck' "${TMPDIR:-/tmp}/dt27-r15-1.out" && go test ./cmd/deskpr/ -run '^TestSchemaRefusalNamesTheOfflineCheck$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r15-2.out" 2>&1 && grep -F -e '--- PASS: TestSchemaRefusalNamesTheOfflineCheck' "${TMPDIR:-/tmp}/dt27-r15-2.out" && go test ./cmd/deskreply/ -run '^TestSchemaRefusalNamesTheOfflineCheck$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r15-3.out" 2>&1 && grep -F -e '--- PASS: TestSchemaRefusalNamesTheOfflineCheck' "${TMPDIR:-/tmp}/dt27-r15-3.out"` | pass exit=0 sandbox=container-netns | sha256:4c53541e062a | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 16 | `cd tools/desk && go test ./cmd/deskpr/ -run '^TestCheckIsOfflineAndGatesRatherThanPreviews$' -v -count=1 > "${TMPDIR:-/tmp}/dt27-r16-1.out" 2>&1 && grep -F -e '--- PASS: TestCheckIsOfflineAndGatesRatherThanPreviews' "${TMPDIR:-/tmp}/dt27-r16-1.out"` | pass exit=0 sandbox=container-netns | sha256:48af24ef31d7 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 17 | `cd tools/desk && gofmt -l cmd/deskboard cmd/deskflip cmd/deskpost cmd/deskpr cmd/deskreply cmd/deskwt cmd/deskfile cmd/desktoken internal/deskkit > /tmp/dt27-fmt.out; test ! -s /tmp/dt27-fmt.out` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 19 | `cd statusgen && go run . --root .. --lint; echo $?` | pass exit=0 sandbox=container-netns | sha256:9468672d6acb | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 20 | `cd statusgen && go run . --root .. --consumers --brief assay:assay:desk-tools:27; echo $?` | fail exit=0 sandbox=container-netns | sha256:986536475051 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:314960a6e7c2a78f836a91bef9fe64ffef16b80593a3d12c0962af06b19a812c
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8195 run=4b885358298a05347a2b30ef48f4db327974f1138f1e0d8dcedf4be88fa0beb0 source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/desk-tools/brief-27-deskboard-concurrency-and-refusal-ergonomics.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=4b885358298a05347a2b30ef48f4db327974f1138f1e0d8dcedf4be88fa0beb0 source=3cc6967ba3daa2abefce10f94aa99440555a42cb tree=sha256:314960a6e7c2a78f836a91bef9fe64ffef16b80593a3d12c0962af06b19a812c witness=sha256:4a6c81021945b66bb74e6ecc590f50ad64f13689e6981c5c981c90d75f4c1322 opened=2026-12-03T05:00:54Z closed=2026-12-03T05:36:36Z before=receipt after=check-verifier
+
+Rows the witness does not settle:
+
+| # | Command | Expected | Observed | Date | Runner |
+|---|---------|----------|----------|------|--------|
+| 18 | `for v in prs stalled actions throughput; do /usr/bin/time -p deskboard $v > /dev/null 2> /tmp/dt27-$v.time; grep '^real' /tmp/dt27-$v.time; done` | four real lines recorded against the baseline 20.10 s / 58.48 s / 70.79 s / 82.82 s | could-not-run: the --rows filter kept this row out of the witness. The four timings need live forge reads under App credentials, which the offline, network-off verifier envelope does not allow. A network-off container would only time failing reads, so no timing is recorded or invented. Blocker: medici-finance/assay#4119 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (claude-opus-5-5 verifier) (on-behalf-of human:ian) |
+
+Row 19 is not settled. Its witness `pass` is not a lint pass:
+
+- The command ends in `; echo $?`, so its shell always exits 0, and verifyrun scores the cell `pass` whatever the lint printed. medici-finance/assay#1906 tracks that gap in the lint.
+- A supplemental probe, labelled separately, earns no row credit. It ran the same lint and consumers commands without the trailing echo, from a statusgen built inside the container at the source commit. It used the same image with network none and the home read-only, outside any bracket, after the bracket closed (2026-12-03T05:36:46Z to 05:40:10Z). Its HOME contained a user-owned copy of the roster.
+- The lint printed `LINT: FAIL 5 problem(s)` and exited 1. No PROBLEM line names desk-tools/27.
+- The five come from neighbour briefs: agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65 and forge-neutral/54. Each reads `protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required`, as tracked in medici-finance/assay#4823. The probe ran the lint without `--acceptance-forge`, as the row's command does.
+- The lint printed NOTICE lines that name this brief. Rows 17 and 18 carry `[verify-row-portability]`, and row 20 carries `[consumer-delivery-range]`. A could-not-check stale-FAIL notice also names it. `[risk-files-crossread]` says the brief answers all four risk questions no while it declares tools/desk/cmd/deskboard/board.go, which matches the security-path trigger tools/desk/cmd/deskboard/. A NOTICE does not fail the lint. These question the row definitions and the risk answers, not the deliverable; the Review section below records the model gate and why.
+- The whole-board lint is red at this source only for neighbour briefs, so row 19 cannot be settled.
+
+Row 20 is not settled, and it is not a product failure:
+
+- The witness marks row 20 `fail exit=0`. That cell is the same `; echo $?` scoring artefact (medici-finance/assay#1906).
+- The supplemental probe shows what the command printed. The consumers verb reported COULD-NOT-CHECK: assay:assay:desk-tools:27 is not in the diff against the source commit, and the delivery could not be derived. The committed Evidence has no Verification-Table marker naming the delivery, and three first-parent commits name `Brief: desk-tools/27` (a4700d2bb73a, ea99e24abe00, 061cf3ea336a), so the instrument does not choose between them. No routing claim was corroborated and none was disproved. It exited 2.
+- The row's own Expect cell says exit 2 is reported as itself and never as a pass. This is the structural merged-tree case of medici-finance/assay#1281.
+
+Row 9's Expect text is out of date. This is check-definition drift, not a failure.
+
+- The Expect text says `flipConditions` has ten entries. At this source it has twelve: not-reverted sits directly before head-stable, and authoring-stamp (medici-finance/assay#6855) sits directly after model-floor.
+- `TestConditionListIsTheDocumentedContract` deliberately pins all twelve, with the reason for each addition.
+- The nine conditions this brief ordered keep their relative order, head-stable stays last, and row 9 passes in the witness.
+
+Risk-bearing values, re-checked at 3cc6967b. The brief's risk metadata answers no to every question, including irreversible: no. No Verify row is risk-bearing, so no fail-first witness is owed.
+
+ENUMERATE:
+
+- `flipConditions` @ tools/desk/cmd/deskflip/flip.go:101-114.
+- rootConcurrency = 4 @ tools/desk/cmd/deskboard/roots.go:46, used as rootPoolLimit @ roots.go:52.
+- sweepConcurrency = 6 @ tools/desk/cmd/deskboard/sweep.go:59.
+- DeskToolsArtifact = strings.Join([]string{"desk", "tools"}, "-") @ tools/desk/internal/deskkit/desktoolspin.go:26.
+- deskToolsTarballSuffix = ".tar.gz" @ desktoolspin.go:71.
+- deskPlatform = runtime.GOOS + "-" + runtime.GOARCH @ tools/desk/cmd/deskboard/main.go:895.
+- offlineHintTemplate @ tools/desk/internal/deskkit/offlinecheck.go:34.
+- The help tokens @ tools/desk/internal/deskkit/helprequest.go:51-55.
+
+RANK. The gate order and the help tokens rank first, because each guards an outward act or an audit row. The pin names and the hint text come next: a wrong value gives a drift banner or a weaker message, and nothing is written. The two pool widths rank last, as reversible operational knobs.
+
+RISK-VALUE: DERIVED — flipConditions = [caller-role, app-token, pr-open-draft, mergeable, reviewer-approved, checks-green, desk-decided, model-floor, authoring-stamp, security-verdict, not-reverted, head-stable] @ tools/desk/cmd/deskflip/flip.go:101-114.
+- The flip needs every condition to hold, so the order only chooses which refusal fires first.
+- mergeable reads the PR document that pr-open-draft already fetched, so no condition comes before the read that supplies its input.
+- The medici-finance/assay#7096 change reaches only not-reverted, which still sits directly before head-stable; the list and its order are unchanged since 4c4ac6e5.
+- Rows 9, 10 and 11 pass in the witness, and row 11 now includes the mutations that disarm each latch guard.
+
+RISK-VALUE: DERIVED — help tokens = {"-h","-help","--help"} @ tools/desk/internal/deskkit/helprequest.go:51-55.
+- They are a strict subset of the tokens Go's flag package maps to ErrHelp, and they match only as the sole token after a subcommand.
+- A miss falls through to normal parsing and its audit row, which is the safe direction.
+- Rows 13 and 14 pass in the witness.
+
+**VERIFY: BLOCKED** — 17 of 20 rows passed in the admitted witness, and no acceptance obligation failed.
+- Row 18 was not run, because its live forge timings need a network-on lane with App identity (medici-finance/assay#4119).
+- Row 19 is not settled, and its witness `pass` is the `; echo $?` artefact (medici-finance/assay#1906). The whole-board lint is red only for the five neighbour briefs of medici-finance/assay#4823, none of which is this brief.
+- Row 20 is the structural merged-tree case of medici-finance/assay#1281, and its `fail` cell is the same artefact.
+
+Status stays where it is.
+
 ## Review
 
 Gate: model (all four risk answers no). Model-gated because both hazards are mechanically
