@@ -507,7 +507,9 @@ func disputeProposal(c common, n int, target string, targetKind deskkit.TargetKi
 	}
 	if pending := pendingDecisionOn(it); len(pending) > 0 {
 		a.log(deskkit.ResultNoop, "already on the decision queue")
-		fmt.Fprintf(out, "noop\t%s\talready carries %s — it is the human's\n", itemRef(c.repo, n, labelTargetOf(it)), pending[0])
+		if _, err := fmt.Fprintf(out, "noop\t%s\talready carries %s — it is the human's\n", itemRef(c.repo, n, labelTargetOf(it)), pending[0]); err != nil {
+			return fmt.Errorf("write dispute no-op: %w", err)
+		}
 		return nil
 	}
 	if err := refuseDecisionItem(c.repo, it); err != nil {
