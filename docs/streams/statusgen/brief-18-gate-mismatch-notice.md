@@ -748,5 +748,80 @@ RISK-VALUE: DERIVED — key = repo + "#" + strconv.Itoa(number) @ statusgen/scan
 
 **VERIFY: PASS** — 9 of 9 rows pass at source 77ff0f2222a2 (row 7 in the host lane, rows 1-6, 8 and 9 in the closed container bracket). Gate model, every risk answer no.
 
+### Non-implementer verifier run — 2026-12-03 — claude-opus-5-5 (tier any), source 3cc6967ba3da
+
+Verified on merged main at source 3cc6967ba3daa2abefce10f94aa99440555a42cb in the dispatched detached home (attestation medici-finance/assay#8238, claude-opus-5-5, tier any). The runner is not the implementer. The delivery is medici-finance/assay#4539, merge commit c49e6877db03, first parent f2e232039c99; both are in this checkout's full history. Brief frontmatter: gate model, every risk answer no, not irreversible. No row is tagged risk-bearing, live, mutating or end-to-end, so no fail-first base run is owed. This pass re-runs the whole table at a later source than the 2026-11-25 run at 77ff0f2222a2. Between the two sources the delivered files (statusgen/scanissues.go, statusgen/placeholder.go, statusgen/scanissues_test.go, the intake-desk skill) are unchanged, and the Cursor manifest digest for the intake-desk skill is unchanged; statusgen/main.go, tools/desk and tools/skillslint changed elsewhere, and rows 3, 6 and 9 build from them.
+
+Four attempts under one admission (run 58ffe09f91fc88ea). Each lane ran twice, and only the last pair of witnesses is shown here. The `--rows` selections of the two lanes are disjoint and together cover all 9 rows. The host lane ran before the container bracket each time:
+
+- Attempts 1 and 2 are discarded as superseded. Attempt 1 was row 7 on the host (09:08:32Z-09:08:48Z) and attempt 2 was a container bracket for the other eight rows (opened 09:09:29Z, closed 09:11:05Z, `--bracket-digest` verdict=match). Every row passed. The host run's isolated HOME had no roster file, though, so its Runner cell carried the App identity with no on-behalf-of principal, and the lint flags that. Both witnesses were re-run in order rather than edited by hand: the host cell must not be restamped, and the container bracket has to stay the last attempt.
+- Attempt 3. Row 7 (class check) reads git history, so it ran on the darwin-arm64 host from 09:16:06Z to 09:16:15Z, through the pinned statusgen v1.0.97 release binary as `statusgen verifyrun --rows 7`, which appended the table below to this section itself. It ran under the declared verifier Git environment, offline (GOPROXY=off, GOTOOLCHAIN=local), with a fresh HOME holding only a roster copy, Go caches outside the home, no forge credential in the row environment, and KUBECONFIG pointed at the null device. The table and attestation line are the tool's bytes, unchanged.
+- Attempt 4. The check:ci rows (1-6, 8 and 9) ran from 09:16:55Z to 09:17:58Z in the released verify-runner v1.0.97 image, referenced by digest only (linux/arm64, native, no platform override), inside an admission bracket opened and closed on the host from inside the home, with `--timeout 45m` and every row's command unchanged. The open step filled a new, empty module cache and a roster copy outside the home. The container ran with network none, a read-only root, all capabilities dropped, no-new-privileges, a non-root uid and a private writable /tmp for HOME and GOCACHE. The home, its repository's git directory, the module cache, the roster copy and the receipt were all mounted read-only, and GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly were set. The bracket was opened at 09:16:51Z and closed at 09:18:07Z, and `--bracket-digest` reports verdict=match.
+
+#### Host lane (row 7, class check)
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 7 | `! grep -q -e '[:] follow-up statusgen/18' docs/streams/statusgen/brief-18-gate-mismatch-notice.md && cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg18c" . && cd .. && "${TMPDIR:-/tmp}/sg18c" --root . --consumers --brief statusgen/18 --delivery c49e6877db037fe7595ea863c43bb40eedc771cf --base f2e232039c99455b0b9a7dacfe639f9f68b164d2 > "${TMPDIR:-/tmp}/sg18-r7.out" 2>&1 && grep -q -F -e 'summary: 4 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing' "${TMPDIR:-/tmp}/sg18-r7.out"` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8238 run=58ffe09f91fc88eaedbad0a53e453395bafed767991152aedc1cc0491268131e source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/statusgen/brief-18-gate-mismatch-notice.md model=claude-opus-5-5 tier=any
+
+#### Container-lane witness (rows 1-6, 8, 9)
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd statusgen && GOWORK=off go build ./... && GOWORK=off go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanGateMismatchNotice$' -v . > "${TMPDIR:-/tmp}/sg18-r2.out" 2>&1 && grep -F -e '--- PASS: TestScanGateMismatchNotice' "${TMPDIR:-/tmp}/sg18-r2.out"` | pass exit=0 sandbox=container-netns | sha256:5a42b48343f9 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanGateNoticeWritesNothing$' -v . > "${TMPDIR:-/tmp}/sg18-r3.out" 2>&1 && grep -F -e '--- PASS: TestScanGateNoticeWritesNothing' "${TMPDIR:-/tmp}/sg18-r3.out"` | pass exit=0 sandbox=container-netns | sha256:255fbc5f9354 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd statusgen && : > "${TMPDIR:-/tmp}/sg18-r4.out" && for p in Scan '^TestCloseOut' '^TestRe[oa][pc]' '^TestLabelHold'; do if ! GOWORK=off go test -count=1 -timeout 300s -run "$p" -v . >> "${TMPDIR:-/tmp}/sg18-r4.out" 2>&1; then exit 1; fi; done && grep -F -e '--- PASS: TestScanGateMismatchNotice' "${TMPDIR:-/tmp}/sg18-r4.out" && grep -F -e '--- PASS: TestScanGateNoticeWritesNothing' "${TMPDIR:-/tmp}/sg18-r4.out"` | pass exit=0 sandbox=container-netns | sha256:08099b8bb1dd | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `awk '/^## /{f=/^## Scored triage/} f{$1=$1; printf "%s ", $0}' plugins/assay/skills/intake-desk/SKILL.md > "${TMPDIR:-/tmp}/sg18-r5.txt" && grep -q -e 'in it by hand\. .statusgen --scan-issues. prints one .NOTICE. for each such item on every pass' "${TMPDIR:-/tmp}/sg18-r5.txt" && grep -q -e 'naming the issue and the placeholder file, until the file reads .gate: human.' "${TMPDIR:-/tmp}/sg18-r5.txt" && grep -q -e 'mechanical signal that this edit is still owed' "${TMPDIR:-/tmp}/sg18-r5.txt" && grep -q -e 'scan drain does not show it; read it by running .statusgen --root \. --scan-issues --dry-run., which writes nothing\.' "${TMPDIR:-/tmp}/sg18-r5.txt"` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/skillslint && go build -o "${TMPDIR:-/tmp}/sg18-skl" . && "${TMPDIR:-/tmp}/sg18-skl" --root ../..` | pass exit=0 sandbox=container-netns | sha256:82675ba89442 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd statusgen && GOWORK=off go test -count=1 -timeout 300s -run '^TestScanRiskHighPlaceholderGate$' -v . > "${TMPDIR:-/tmp}/sg18-r8.out" 2>&1 && grep -F -e '--- PASS: TestScanRiskHighPlaceholderGate' "${TMPDIR:-/tmp}/sg18-r8.out"` | pass exit=0 sandbox=container-netns | sha256:0402bb278da5 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | pass exit=0 sandbox=container-netns | sha256:c01df4372c85 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:e9d03f72fe29c21e782168ae2f64ed2f25d2581f3f5951eed6db9d9b3ebc8e6c
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8238 run=58ffe09f91fc88eaedbad0a53e453395bafed767991152aedc1cc0491268131e source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/statusgen/brief-18-gate-mismatch-notice.md model=claude-opus-5-5 tier=any
+Admission-Bracket: run=58ffe09f91fc88eaedbad0a53e453395bafed767991152aedc1cc0491268131e source=3cc6967ba3daa2abefce10f94aa99440555a42cb tree=sha256:e9d03f72fe29c21e782168ae2f64ed2f25d2581f3f5951eed6db9d9b3ebc8e6c witness=sha256:43972ff86e368464aeedf4edb239863e7aa1b3821c248bcd58419dc13b6d97ad opened=2026-12-03T09:16:51Z closed=2026-12-03T09:18:07Z before=receipt after=check-verifier
+
+#### Row accounting
+
+- Row 7 passes in the host lane (attempt 3), and rows 1, 2, 3, 4, 5, 6, 8 and 9 pass inside the closed container bracket (attempt 4): 9 of 9 required rows, none unrun. The superseded attempts 1 and 2 gave the same results.
+- Row 2 passes: through planScan, the three mismatching placeholders each get exactly one notice with the pinned text and the nine others get none, on the first and on a second pass.
+- Row 3 passes through the `--scan-issues` entrypoint with and without `--dry-run`: exit 0, one notice line, the placeholder bytes and the stream listing unchanged.
+- Row 4 is the four-selector form (Scan, ^TestCloseOut, ^TestRe[oa][pc], ^TestLabelHold), and both tests this brief adds are among its PASS lines.
+- Row 7 asserts the consumers output line "summary: 4 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing", pinned to the delivery merge and its first parent.
+- Row 9 passes at this source, so the Cursor twin and its manifest digest still match the bundle.
+- The admission check (`deskdispatch --check-verifier`) returned rc=0 before any row ran, and the open and close steps of both brackets re-admitted the same run. The home held only this Evidence edit after both lanes.
+
+#### Supplemental observations — no acceptance credit
+
+These were recorded on 2026-12-03 by the same verifier session, assay-verifier-app[bot] (claude-opus-5-5), at the same source. They discharge no row.
+
+- **Row 2 discrimination** (09:11:30Z-09:12:03Z, darwin-arm64 host, GOPROXY=off, GOTOOLCHAIN=local, fresh HOME). Each mutation was made in a copy of statusgen and its five local replace modules, extracted with git archive at this source outside the home, and row 2's own test selector was run against it. The home was not touched. With no mutation the test passes. Expected each mutation to turn the row red, and each did:
+  - With the appended notice replaced by a no-op (statusgen/scanissues.go:565), the test fails: "got 0 mismatch notices, want 3".
+  - With the placeholder-gate condition dropped (line 558 reduced to the done check), it fails: "got 6 mismatch notices, want 3". The extra three are the two stored-human cases and the second-repository case.
+  - With the done-status condition dropped (line 558 reduced to the gate check), it fails: "got 4 mismatch notices, want 3". The extra one is the retired placeholder at the stream root.
+
+#### Risk-bearing values
+
+These were enumerated over the delivery diff, merge c49e6877db03 against its first parent f2e232039c99, and re-read at this source. The literals that decide behaviour:
+
+- the derived-gate comparison == "human" (statusgen/scanissues.go:556);
+- the skip conditions ph.Status == "done" and ph.Gate != "model" (statusgen/scanissues.go:558);
+- the notice text (statusgen/scanissues.go:565);
+- the placeholder key repo + "#" + issue number (statusgen/scanissues.go:496 and :554);
+- the label set riskGateLabels = {"funds", "security", "risk:high"} that derivePlaceholderGate reads (statusgen/placeholder.go:93, from statusgen/17; this brief calls it unchanged);
+- the scored-triage sentences (plugins/assay/skills/intake-desk/SKILL.md, the bullet at lines 203-213);
+- the Cursor manifest digest for the intake-desk skill, 24430fdb260e… (.cursor/assay-managed.json:31; row 9 shows it matches);
+- the test's want-count 3 (statusgen/scanissues_test.go:2069).
+
+No value is irreversible: the change only detects and writes nothing, which row 3 pins. The top-ranked values are the gate and status conditions and the key.
+
+RISK-VALUE: DERIVED — derived gate == "human", stored ph.Gate != "model" @ statusgen/scanissues.go:556, :558 — derivePlaceholderGate returns only "human" or "model" (statusgen/placeholder.go:167-179), and Task 2 defines the mismatch as an issue that derives human against a file that reads model. So the notice can only ask for a stricter gate. The supplemental mutation shows the test turns red when the gate condition is dropped.
+RISK-VALUE: DERIVED — ph.Status == "done" @ statusgen/scanissues.go:558 — done is the retired-placeholder status that Task 2 excludes from the notice. The supplemental mutation shows the test turns red (4 notices, not 3) when the condition is dropped.
+RISK-VALUE: DERIVED — key = repo + "#" + strconv.Itoa(number) @ statusgen/scanissues.go:496, :554 — the key carries the repository, so the same issue number on a second repository is a different placeholder. Row 2's fixture covers that second-repository case, and the gate-dropped mutation shows that case is otherwise reported.
+
+**VERIFY: PASS** — 9 of 9 rows pass at source 3cc6967ba3da (row 7 in the host lane, rows 1-6, 8 and 9 in the closed container bracket). Gate model, every risk answer no.
+
 ## Review
 Gate: model (from frontmatter — all four risk answers no). Reviewer records verdict + date in the stream README table.
