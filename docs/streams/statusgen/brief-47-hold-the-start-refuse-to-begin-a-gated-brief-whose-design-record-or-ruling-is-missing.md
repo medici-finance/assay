@@ -34,6 +34,7 @@ outcome: none
 consumers:
   - "statusgen/nextup.go (Next-up picks, --next-up, --roadmap and the eligibility API; changed under options B and C): follow-up statusgen/47"
   - "tools/desk/cmd/deskdispatch/briefadmission.go (fresh-worker admission; deskboard dispatch shares the reader; changed under options B and C): follow-up statusgen/47"
+  - "tools/desk/internal/deskkit/briefadmission.go (deskkit's admission reader, which Task step 2 changes; its BriefDecisionWait ruling reader stays as it is; changed under options B and C): follow-up statusgen/47"
   - "statusgen/decisiongatedelivery.go (the pull-request lint's section 4.4 and 4.5 judgment of a delivery; widened under options A and C): follow-up statusgen/47"
   - "the reconcile's hold and the Delivered, record owed section (statusgen/46): out-of-scope (unchanged; this brief reads neither)"
 ---
@@ -42,7 +43,7 @@ consumers:
 
 ## Context
 
-files: `statusgen/nextup.go`, `statusgen/decisiongatedelivery.go`, `statusgen/decisiongatehold.go`, `statusgen/designgate_start.go` (planned), `statusgen/designgate_start_test.go` (planned), `tools/desk/internal/deskkit/briefadmission.go`, `tools/desk/cmd/deskdispatch/briefadmission.go`, `tools/desk/cmd/deskdispatch/briefadmission_test.go`, `changelog/statusgen-hold-the-start.md` (planned).
+files: `statusgen/nextup.go`, `statusgen/decisiongatedelivery.go`, `statusgen/decisiongatehold.go`, `statusgen/designgate_start.go` (planned), `statusgen/designgate_start_test.go` (planned), `tools/desk/internal/deskkit/briefadmission.go`, `tools/desk/cmd/deskdispatch/briefadmission.go`, `tools/desk/cmd/deskdispatch/briefadmission_test.go`, `changelog/statusgen-hold-the-start.md` (planned)
 
 facts (c08f450727, 1 December 2026):
 - Section 4.4 is a start gate: a risk-gated brief authored after the cutover "may not move to
@@ -96,16 +97,19 @@ A. **Check at the pull request only.** Extend the existing merge check to every 
    what the design gate exists to prevent; a rejected design wastes the build; the pull request
    waits on the human with a worker attached.
 B. **Check at hand-out only.** The queue stops offering, and the dispatcher refuses, an item that
-   needs an approved design and has none, or whose ruling question is open and unanswered. When
-   the approval cannot be read, the item is shown as could-not-check and is not handed out.
+   needs an approved design and has none. The queue also stops offering an item whose ruling
+   question has been filed and has no recorded answer; the dispatcher already refuses that item
+   today, and keeps doing so unchanged. An item whose question has not been filed yet is still
+   offered, so the worker can file it. When the approval cannot be read, the item is shown as
+   could-not-check and is not handed out.
    Pros: nothing is built before its design is approved; this is where the written rule already
    says the gate applies. Cons: about 100 of the 119 open items that need a design record have
    none today, so the queue shrinks at once and those items wait on the human. Work started by
    hand, outside the dispatcher, is not caught.
-C. **Both (recommended).** Hold the design approval at hand-out as in B. Keep the ruling check
-   where it is today at hand-out: an item whose question has not been filed yet is still handed
-   out, so the worker can file it. Add A's merge check on every delivery path as the backstop for
-   hand-started work and for rulings. Pros: the start is held where the rule says, and nothing
+C. **Both (recommended).** Hold at hand-out exactly as in B: the design approval at the queue and
+   the dispatcher, and the filed-but-unanswered ruling question at the queue, with the
+   dispatcher's existing ruling check unchanged. Add A's merge check on every delivery path as
+   the backstop for hand-started work and for rulings. Pros: the start is held where the rule says, and nothing
    escapes through an unchecked path. Cons: B's queue shrink, plus a second check to maintain.
 D. **Change nothing.** Rely on the existing merge check and on the board now naming each held
    item with its owner. Pros: no new rule. Cons: work keeps being built ahead of its design, and
@@ -155,8 +159,16 @@ Steps 1 and 2 apply under options B and C; step 3 under A and C; steps 4 and 5 a
 1. **Board eligibility.** In `eligibleBase`, hold a risk-gated brief authored after the section
    4.4 cutover whose `design:` is absent, names no existing record, or names a record without an
    approving ruling as in the Ground rules. Name each held brief once on the Next-up board with
-   the missing item and the driver as owner. Under C, a `gate: human` brief is also held while
-   its decision issue is open and unruled; one with no decision issue yet is not held.
+   the missing item and the driver as owner. Under B and C alike, a `gate: human` brief is also
+   held while its decision issue is filed and unruled; one with no decision issue yet is not
+   held. Next-up is built offline, so it reads this from the brief's own frontmatter with the
+   offline reader of `statusgen/decisiongatehold.go` (its layer one): `decision-issue:` present
+   and `ruling:` absent is held as unruled; no `decision-issue:` is offered; a `ruling:` link
+   layer one refuses (malformed, or pointing at another issue) is could-not-check, held and
+   named with that reason. It does not read whether the issue is open on the forge: a closed
+   decision issue with no `ruling:` link is still held, as the section 4.5 hold would hold its
+   delivery. Dispatch keeps its forge reader for the same question, deskkit's
+   `BriefDecisionWait`, unchanged.
 2. **Dispatch admission.** Add the same design-record condition to deskkit's admission reader so
    `deskdispatch` refuses a fresh worker dispatch with a marker naming the brief and the missing
    record, and `deskboard dispatch` drops the same rows. Resume (`--pr`), review and verify
@@ -178,7 +190,7 @@ Steps 1 and 2 apply under options B and C; step 3 under A and C; steps 4 and 5 a
 
 ## Verify
 
-Commands run from this repository root. Rows 1 and 2 apply under B and C, row 3 under A and C;
+Commands run from this repository root. Rows 1, 2 and 8 apply under B and C, row 3 under A and C;
 the implementer marks a row "not selected by the ruling" when the chosen option excludes it.
 Each row greps the exact PASS line, so a selector that matches nothing fails the row.
 
@@ -187,10 +199,11 @@ Each row greps the exact PASS line, so a selector that matches nothing fails the
 | 1 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestStartHoldEligibility$' . > "$out" && grep -F -- "--- PASS: TestStartHoldEligibility " "$out")` | exit 0; PASS line printed. A post-cutover risk-gated brief with no record, with a record whose ruling names only the brief, and with an unreadable register is absent from Next-up and named once with its owner; a brief with a record whose ruling names its DR id, and a pre-cutover brief, are offered |
 | 2 | check:ci | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDispatchHoldsMissingDesignRecord$' ./cmd/deskdispatch/ > "$out" && grep -F -- "--- PASS: TestDispatchHoldsMissingDesignRecord " "$out")` | exit 0; PASS line printed. A fresh worker dispatch of a held brief is refused with the hold marker before any claim; a `--pr` resume of it is not |
 | 3 | check:ci +flow +dereference | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestStartHoldBackfillDelivery$' . > "$out" && grep -F -- "--- PASS: TestStartHoldBackfillDelivery " "$out")` | exit 0; PASS line printed. A pull_request event whose body has no `Brief:` trailer but which the reconcile's backfill match credits to a gated brief missing its record is refused by `--lint`, naming the missing key |
-| 4 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestStartHoldMutation$' . > "$out" && grep -F -- "--- PASS: TestStartHoldMutation " "$out")` | exit 0; PASS line printed. With the new condition switched off through its test seam, the row-1 or row-3 fixture (whichever the ruling selected) is offered or passes, and the test asserts that it does |
-| 5 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 -timeout 900s -run 'NextUp\|DecisionGate\|DesignGate\|RecordOwed' .)` | exit 0; the existing Next-up, decision-gate, design-gate and record-owed tests still pass |
-| 6 | check | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-47" .) && "${TMPDIR:-/tmp}/sg-47" --root . --lint` | exit 0; output contains "LINT: PASS" |
-| 7 | check | `statusgen --root . --consumers --brief assay:assay:statusgen:47 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pre-merge, on the authoring branch: exit 0; summary 0 corroborated, 0 disproved, 4 unchecked. The delivery PR re-routes each `follow-up statusgen/47` entry to `fixed-here` and pins this row to `--delivery` (its merge commit) and `--base` (that commit's first parent); it then expects every code path named here to be corroborated, none disproved |
+| 4 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestStartHoldMutation$' . > "$out" && grep -F -- "--- PASS: TestStartHoldMutation " "$out")` | exit 0; PASS line printed. With each new condition switched off through its test seam, the row-1, row-3 or row-8 fixture (whichever the ruling selected) is offered or passes, and the test asserts that it does |
+| 5 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 -timeout 900s -run 'NextUp\|DecisionGate\|DesignGate' .)` | exit 0; the existing Next-up, decision-gate and design-gate tests still pass |
+| 6 | check | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-47" .) && (out=$(mktemp) && trap 'rm -f "$out"' 0 && { "${TMPDIR:-/tmp}/sg-47" --root . --lint > "$out" 2>&1; grep -E '^LINT: ' "$out" && ! grep -e '^PROBLEM: statusgen/47:' -e '^PROBLEM: docs/streams/statusgen/brief-47' "$out"; })` | exit 0: a LINT summary line is printed and no PROBLEM line names this brief. The summary is not the assertion: offline, without `--acceptance-forge`, pre-existing "acceptance transition: could-not-check repository authority" PROBLEMs on other briefs can make it `LINT: FAIL`; CI's run with that flag is the whole-corpus gate |
+| 7 | check | `statusgen --root . --consumers --brief assay:assay:statusgen:47 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pre-merge, on the authoring branch: exit 0; summary 0 corroborated, 0 disproved, 5 unchecked. The delivery PR re-routes each `follow-up statusgen/47` entry to `fixed-here` and pins this row to `--delivery` (its merge commit) and `--base` (that commit's first parent); it then expects every code path named here to be corroborated, none disproved |
+| 8 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestStartHoldRulingEligibility$' . > "$out" && grep -F -- "--- PASS: TestStartHoldRulingEligibility " "$out")` | exit 0; PASS line printed. Through `eligibleBase`, a `gate: human` brief with `decision-issue:` and no `ruling:` is absent from Next-up and named once with the driver as owner; one with no `decision-issue:` is offered; one whose `ruling:` link the offline reader refuses is held as could-not-check with that reason; one with a well-formed `ruling:` link to its decision issue is offered |
 
 ## DoD
 
