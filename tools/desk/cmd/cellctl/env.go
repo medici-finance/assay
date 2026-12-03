@@ -135,14 +135,7 @@ type ComposedEnv struct {
 // CELL_PATH, when cell.env sets it, overrides only the TRAILING system part of the composed
 // PATH — the shim prefix and the resolved harness dir are never overridden.
 func (c *Cell) scrubbedComposeEnv(role, harness, session string) ComposedEnv {
-	harnessDir := scrubbedHarnessPath(harness)
-	tail := scrubbedPathTail
-	if v := c.Env.Get("CELL_PATH"); v != "" {
-		tail = v
-	}
-	composedPath := strings.Join([]string{
-		filepath.Join(c.Dir, "shim"), deskToolsBin(c.Env), harnessDir, tail,
-	}, ":")
+	composedPath := c.scrubbedComposedPath(scrubbedHarnessPath(harness))
 	var ce ComposedEnv
 	for _, k := range scrubbedEnvKeys {
 		v := c.scrubbedEnvValue(k, role, harness, session, composedPath)
@@ -156,6 +149,23 @@ func (c *Cell) scrubbedComposeEnv(role, harness, session string) ComposedEnv {
 	ce.Sorted = append([]string(nil), ce.Pairs...)
 	sort.Strings(ce.Sorted)
 	return ce
+}
+
+// scrubbedComposedPath is the composed launch PATH: the cell's shim directory, the desk tools,
+// the resolved harness directory, then the trailing system part — CELL_PATH when cell.env sets
+// it. The launch and `check`'s Codex probe (codexProbe) both read it from here. An empty
+// harnessDir (check, with no harness on PATH) is left out rather than composed as an empty
+// element, which a PATH lookup would read as the current directory.
+func (c *Cell) scrubbedComposedPath(harnessDir string) string {
+	tail := scrubbedPathTail
+	if v := c.Env.Get("CELL_PATH"); v != "" {
+		tail = v
+	}
+	parts := []string{filepath.Join(c.Dir, "shim"), deskToolsBin(c.Env)}
+	if harnessDir != "" {
+		parts = append(parts, harnessDir)
+	}
+	return strings.Join(append(parts, tail), ":")
 }
 
 // lookBash is the composed SHELL value: the first `bash` on PATH, which is exactly what bash

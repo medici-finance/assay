@@ -1,0 +1,2 @@
+### Fixed
+- `cellctl check` on a scrubbed Codex cell now runs every `codex` row (`--version`, `codex authenticated`, `features list`, `skills discoverable`) with the cell's own `CODEX_HOME=<cell home>/.codex` and composed launch `PATH`, the way the launch does. Before, those rows read the Codex home of the shell running `check`, so a cell with no login could pass and a logged-in cell could fail. The `codex authenticated` row now also says that a saved login can pass it and still fail to refresh, and points at `cellctl smoke` as the check that proves the login answers.

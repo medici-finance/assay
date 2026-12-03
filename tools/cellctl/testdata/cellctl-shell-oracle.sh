@@ -1728,7 +1728,7 @@ check_scrubbed(){
   chk "roster ASSAY_ALLOWED_REPOS is exactly $CELL_REPO_SLUG (a scrubbed cell is scoped to one repo)" '[[ "$allowed" == "$CELL_REPO_SLUG" ]]'
   if [[ "$CELL_HARNESS" == "codex" ]]; then
     chk "harness login under the cell home: codex login status (CODEX_HOME=$CELL_HOME/.codex)" \
-      'env CODEX_HOME="$CELL_HOME/.codex" codex login status >/dev/null 2>&1 || env CODEX_HOME="$CELL_HOME/.codex" codex login status --json >/dev/null 2>&1'
+      'codex_logged_in'
   else
     chk "harness login under the cell home: $CELL_HOME/.claude present, claude --version (CLAUDE_CONFIG_DIR=$CELL_HOME/.claude)" \
       '[[ -d "$CELL_HOME/.claude" ]] && env CLAUDE_CONFIG_DIR="$CELL_HOME/.claude" claude --version >/dev/null 2>&1'
@@ -1944,15 +1944,34 @@ oracle_codex_prompt(){
   sed "s/@ROLE@/$1/g" "$(dirname "$SELF")/codex-standing-prompt.txt"
 }
 
+# codex_probe <args...>: the one way a `check` row runs the Codex CLI (#8114) — in the Codex home
+# and PATH the cell's launch gives the harness. A scrubbed launch composes
+# CODEX_HOME=$CELL_HOME/.codex and the PATH scrubbed_compose_env builds (shim, desk tools, the
+# harness dir when codex is found, then CELL_PATH or the system tail); `env` resolves codex on that
+# PATH. A house or k8s launch keeps the operator's own Codex home: the checker's own environment.
+codex_probe(){
+  if [[ "$CELL_KIND" == scrubbed ]]; then
+    local p hdir="" tail="/usr/bin:/bin:/usr/sbin:/sbin" composed
+    p="$(command -v codex 2>/dev/null)" && hdir="$(cd "$(dirname "$p")" && pwd)"
+    [[ -n "${CELL_PATH:-}" ]] && tail="$CELL_PATH"
+    composed="$CELL_DIR/shim:$DESK_TOOLS_BIN"
+    [[ -n "$hdir" ]] && composed="$composed:$hdir"
+    env CODEX_HOME="$CELL_HOME/.codex" PATH="$composed:$tail" codex "$@"
+  else
+    codex "$@"
+  fi
+}
+
+# codex_logged_in: `codex login status`, or its --json form, under codex_probe's environment.
+codex_logged_in(){
+  codex_probe login status >/dev/null 2>&1 || codex_probe login status --json >/dev/null 2>&1
+}
+
 # Effective feature state belongs to Codex, including managed/profile overrides.
 # A literal config file is not a substitute for the installed CLI's resolver.
 codex_multi_agent_on(){
   local output
-  if [[ "$CELL_KIND" == scrubbed ]]; then
-    output="$(cd "$CELL_REPO" && CODEX_HOME="$CELL_HOME/.codex" codex features list)" || return 1
-  else
-    output="$(cd "$CELL_REPO" && codex features list)" || return 1
-  fi
+  output="$(cd "$CELL_REPO" && codex_probe features list)" || return 1
   printf '%s\n' "$output" | awk '$1 == "multi_agent" { n++; if (NF != 3 || $3 != "true") bad=1 } END { exit(n == 1 && !bad ? 0 : 1) }'
 }
 
@@ -1971,8 +1990,8 @@ oracle_codex_width(){
 # arm B (skills copied into the checkout's .agents/skills/). Checked against CELL_REPO, the
 # checkout the role worktree is cut from, since that is where the fragment/skills need to live.
 codex_skills_discoverable(){
-  if command -v codex >/dev/null 2>&1 && help_has list codex plugin >/dev/null 2>&1; then
-    (cd "$CELL_REPO" && codex plugin list 2>/dev/null) | grep -qi 'assay' && return 0
+  if command -v codex >/dev/null 2>&1 && help_has list codex_probe plugin >/dev/null 2>&1; then
+    (cd "$CELL_REPO" && codex_probe plugin list 2>/dev/null) | grep -qi 'assay' && return 0
   fi
   [[ -d "$CELL_REPO/.agents/skills" ]] \
     && find "$CELL_REPO/.agents/skills" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | grep -q .
@@ -2008,9 +2027,16 @@ check_codex_harness(){
     return
   fi
   chk "codex on PATH" 'command -v codex >/dev/null'
-  chk "codex --version" 'command -v codex >/dev/null && codex --version >/dev/null 2>&1'
-  chk "codex authenticated (codex login status, or equivalent)" \
-    'command -v codex >/dev/null && (codex login status >/dev/null 2>&1 || codex login status --json >/dev/null 2>&1)'
+  chk "codex --version" 'command -v codex >/dev/null && codex_probe --version >/dev/null 2>&1'
+  # A saved login passes `codex login status` even when its credential can no longer be
+  # refreshed; only a real call shows that, and `cellctl smoke` (scrubbed cells) makes one.
+  if [[ "$CELL_KIND" == scrubbed ]]; then
+    chk "codex authenticated (codex login status, or equivalent) under CODEX_HOME=$CELL_HOME/.codex — a saved login can pass here and still fail to refresh; cellctl smoke $CELL proves it answers" \
+      'command -v codex >/dev/null && codex_logged_in'
+  else
+    chk "codex authenticated (codex login status, or equivalent) — a saved login can pass here and still fail to refresh" \
+      'command -v codex >/dev/null && codex_logged_in'
+  fi
   chk "Codex multi_agent effective state is enabled (codex features list)" 'codex_multi_agent_on'
   local capacity_role capacity_width
   for capacity_role in $ROLES; do
@@ -2018,7 +2044,11 @@ check_codex_harness(){
     chk "Codex $capacity_role launch capacity: agents.max_concurrent_threads_per_session=$capacity_width (cell roster; excludes primary thread)" true
   done
   chk "resident-rules fragment present: $CELL_REPO/AGENTS.md" 'grep -qF "Assay resident operating rules" "$CELL_REPO/AGENTS.md" 2>/dev/null'
-  chk "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed" 'codex_skills_discoverable'
+  if [[ "$CELL_KIND" == scrubbed ]]; then
+    chk "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed (CODEX_HOME=$CELL_HOME/.codex)" 'codex_skills_discoverable'
+  else
+    chk "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed" 'codex_skills_discoverable'
+  fi
 }
 
 # ---------------------------------------------------------------- scrubbed cells (desk-containers/09)

@@ -1687,16 +1687,20 @@ the append when it is already present) — belt-and-suspenders alongside a check
 ### `cellctl check` — the codex harness block
 
 Only asked for when `CELL_HARNESS=codex` (a claude cell reports the whole block `n/a`, never
-silently skipped):
+silently skipped). On a scrubbed cell every row that runs `codex` runs it the way the cell's
+launch does: with `CODEX_HOME=<cell home>/.codex` and the composed launch `PATH` (its trailing part
+is `CELL_PATH`), so a row reads the cell's own Codex home, never the home of the shell running
+`check`. A house or k8s cell's launch keeps the operator's own Codex home, so its rows read the
+checker's environment.
 
 | Row | What it proves |
 |---|---|
 | `codex on PATH` | `command -v codex` |
 | `codex --version` | the binary actually runs |
-| `codex authenticated` | `codex login status` (or its `--json` form), whichever the installed build answers |
+| `codex authenticated` | `codex login status` (or its `--json` form), whichever the installed build answers. A saved login passes this even when its credential can no longer refresh; on a scrubbed cell `cellctl smoke <cell>` makes a real call and is the check that it still answers |
 | `[features] multi_agent = true` | read via a `codex config get`-style verb when the build advertises one, else a literal read of `~/.codex/config.toml` (`CODEX_HOME` respected); a `-c` override on the invocation itself is not visible to this row, which the row's own text says |
 | resident-rules fragment present | the checkout's own root `AGENTS.md` (`$CELL_REPO/AGENTS.md`) carries the fragment's marker text |
-| skills discoverable | **either** the marketplace plugin arm (`codex plugin list` reports `assay`) **or** the file-placement arm (`.agents/skills/` holds at least one skill directory) — see `docs/adopting-assay.md`'s two Codex install arms |
+| skills discoverable | **either** the marketplace plugin arm (`codex plugin list`, under the cell's Codex home on a scrubbed cell, reports `assay`) **or** the file-placement arm (`.agents/skills/` holds at least one skill directory) — see `docs/adopting-assay.md`'s two Codex install arms |
 
 Every codex CLI verb this block probes has moved across releases (per the codex-smoke-run
 findings), so the probe is defensive: it tries the documented spelling first and never hard-codes

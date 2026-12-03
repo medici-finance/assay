@@ -34,7 +34,7 @@ func buildTestHarness(t *testing.T, name string) string {
 func TestCodexFeatureProbeUsesEffectiveCLI(t *testing.T) {
 	bin := filepath.Dir(buildTestHarness(t, "codex"))
 	t.Setenv("PATH", bin)
-	c := &Cell{Repo: t.TempDir(), Home: t.TempDir(), Kind: "scrubbed"}
+	c := &Cell{Repo: t.TempDir(), Home: t.TempDir(), Kind: "scrubbed", Env: envWith(nil)}
 	t.Setenv("FEATURE_EXPECT_HOME", filepath.Join(c.Home, ".codex"))
 	t.Setenv("FEATURE_EXPECT_CWD", c.Repo)
 	t.Setenv("FEATURE_OUTPUT", "multi_agent stable true\n")
