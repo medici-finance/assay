@@ -2,8 +2,7 @@ diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
 index 4ab6b03..fd6500e 100644
 --- a/.github/workflows/release.yml
 +++ b/.github/workflows/release.yml
-@@ -2256,6 +2256,19 @@ jobs:
-           git config user.email '319272446+assay-board-writer[bot]@users.noreply.github.com'
+@@ -2257,4 +2257,17 @@ jobs:
            basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
  
 +          # COMPATIBILITY CANDIDATE INPUTS (#8261): the release just published
@@ -21,9 +20,7 @@ index 4ab6b03..fd6500e 100644
 +
            attempts=5
            attempt=1
-           while : ; do
-@@ -2330,6 +2343,22 @@ jobs:
-             else
+@@ -2331,4 +2344,20 @@ jobs:
                echo "spec header already at ${hdr} (above ${cut}) — leaving the pending bump in place."
              fi
 +            # COMPATIBILITY CANDIDATE RE-PIN (#8261), in the same commit: pin
@@ -44,4 +41,3 @@ index 4ab6b03..fd6500e 100644
 +            fi
  
              if git diff --cached --quiet; then
-               echo "Nothing staged — CHANGELOG.md unchanged, no fragments to clear, manifest already bumped."
