@@ -24,7 +24,7 @@ type StandaloneChangeConfig struct {
 	PublicationNotice func(string)
 
 	// Audit receives one record per publication write outcome. PublishComment,
-	// AddReaction, PublishIssueComment, ReplyToThread and ResolveThread record when it is
+	// AddReaction, AddCommentReaction, PublishIssueComment, ReplyToThread and ResolveThread record when it is
 	// set; PublishReviewComments requires it.
 	Audit func(StandaloneAuditRecord)
 

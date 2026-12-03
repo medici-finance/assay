@@ -42,7 +42,7 @@ type Config struct {
 	// PublicationNotice receives sanitized diagnostics. The default is stderr.
 	PublicationNotice func(string)
 	// Audit receives one record per publication outcome. PublishComment, AddReaction,
-	// PublishIssueComment, ReplyToThread and ResolveThread record when it is set;
+	// AddCommentReaction, PublishIssueComment, ReplyToThread and ResolveThread record when it is set;
 	// PublishReviewComments refuses to run without it.
 	Audit func(AuditRecord)
 }
