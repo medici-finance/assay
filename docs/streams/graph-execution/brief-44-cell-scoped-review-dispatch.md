@@ -11,6 +11,7 @@ unblocks: []
 effort: M
 gate: human
 gate-why: The reviewer App can post a consequential verdict. The operator owns the choice of sole review launcher and promotion of its qualified image.
+design: DR-graph-execution-44
 risk: {regulatory: 'no', customer: 'no', irreversible: 'no', sensitive-data: 'yes'}
 issues: []
 authored: 2026-11-28 by worker-desk
