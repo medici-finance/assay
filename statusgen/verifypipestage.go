@@ -44,7 +44,10 @@ func newPipeProbe() *pipeProbe {
 	if err != nil {
 		return nil
 	}
-	f.Close()
+	if err := f.Close(); err != nil {
+		_ = os.Remove(f.Name())
+		return nil
+	}
 	return &pipeProbe{path: f.Name()}
 }
 
@@ -73,7 +76,7 @@ func (p *pipeProbe) stages(exit int) []int {
 
 func (p *pipeProbe) close() {
 	if p != nil {
-		os.Remove(p.path)
+		_ = os.Remove(p.path) // best effort: a leftover temp file is harmless
 	}
 }
 
