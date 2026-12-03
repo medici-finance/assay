@@ -433,9 +433,14 @@ func TestChangesErrorText(t *testing.T) {
 	readChangeAction = func(string, int, ...deskkit.RequestObserver) (inboxAction, error) {
 		return inboxAction{}, errors.New("forge said" + hostile + " no")
 	}
+	// One unreadable issue is a per-item could-not-check (#8158): the poll exits 0 and the
+	// item is named on stderr and in the batch, with the forge text rendered terminal-safe.
 	var out, errb bytes.Buffer
-	if rc := run([]string{"changes", repo}, &out, &errb, time.Now()); rc == 0 || !strings.Contains(errb.String(), "forge said[31m no") || !noTerminalHazard(strings.TrimSuffix(errb.String(), "\n")) {
+	if rc := run([]string{"changes", repo}, &out, &errb, time.Now()); rc != 0 || !strings.Contains(errb.String(), "forge said[31m no") || !noTerminalHazard(strings.TrimSuffix(errb.String(), "\n")) {
 		t.Fatalf("%d %q", rc, errb.String())
+	}
+	if got := out.String(); !strings.Contains(got, `"could_not_check"`) || !strings.Contains(got, "forge said[31m no") || !noTerminalHazard(strings.TrimSuffix(got, "\n")) {
+		t.Fatalf("batch: %q", got)
 	}
 }
 
