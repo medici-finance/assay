@@ -901,6 +901,9 @@ func TestEveryClassPromptCarriesTheCommonClauses(t *testing.T) {
 			"NEVER re-attempt the same effect",    // C2, no-evasion
 			"KUBECONFIG=/dev/null",                // C3, offline envelope
 			"could-not-check",                     // C4, three-state instruments
+			// C2's one tool-change exception, and its condition.
+			"write the IDENTICAL content to the SAME target",
+			"When the refusal itself names a data-only remedy",
 		} {
 			if !strings.Contains(string(body), want) {
 				t.Errorf("the %q prompt is missing the common clause %q", kit, want)
