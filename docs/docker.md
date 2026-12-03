@@ -522,7 +522,7 @@ The historical Kubernetes base still consumes its recorded shell-only v1.0.52
 images. The separate `containers/k8s/components/compatibility-cellctl` template
 selects the new image-owned bounded launcher and installs all roles paused. Its
 candidate record pins the five role manifest references of the latest umbrella
-release, from that release's own image record, and every release re-pins it. All five role images are `linux/amd64`, matching
+release, from that release's own image record. Every release re-pins it once a maintainer applies the staged roll patch, and until then the CI check catches drift. All five role images are `linux/amd64`, matching
 the inherited node selectors; the separate multi-platform verify-runner does not
 provide ARM64 desk images. See the [candidate provenance and preparation handoff](../containers/k8s/components/compatibility-cellctl/README.md).
 Actual launch/init identities, existing role-custodian groups and operator/agent

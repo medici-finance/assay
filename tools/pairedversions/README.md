@@ -64,7 +64,7 @@ the candidate is held to the same guarded repository:
 | **e** | `candidate-release-images.json` is byte-for-byte the `release-images.json` its release published (its sha256 is that release's `checksums.txt` entry). `candidate.json`'s `record_sha256`, `source_revision` and five images match it. `workloads.yaml` and the example profile name every role, and only by its pinned reference. | A digest from a local build, a hand edit or a half-applied re-pin deploys an image no release published. |
 | **f** | no newer published release has gone un-pinned for more than seven days, under the same rule as (d) | Without it, a pin that is consistent but stale passes. |
 
-The release's post-cut roll re-pins the candidate with
+Once a maintainer applies the staged roll step (below), the release's post-cut roll re-pins the candidate with
 `go run . stamp-candidate --root ../.. --record release-images.json --checksums checksums.txt`.
 The stamp checks the record against `checksums.txt` and refuses a record that is
 missing a role image. It leaves a candidate already on a newer release alone and

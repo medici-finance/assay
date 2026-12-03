@@ -17,7 +17,8 @@ import (
 // The compatibility desk candidate pins the five role images of one umbrella
 // release. Its pin went stale for more than thirty releases because no release step
 // moved it and nothing reddened when it fell behind (#8261). Assertions (e) and
-// (f) below are that check; `stamp-candidate` is the release step that moves it.
+// (f) below are that check; `stamp-candidate` is the step that moves it. The
+// release roll runs it once a maintainer applies the staged release.yml.patch.
 const (
 	candidateDir           = "containers/k8s/components/compatibility-cellctl"
 	candidatePath          = candidateDir + "/candidate.json"

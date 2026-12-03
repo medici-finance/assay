@@ -116,16 +116,16 @@ func Check(root string, src releaseSource, now time.Time, out io.Writer) bool {
 	}
 
 	for _, n := range c.notes {
-		fmt.Fprintf(out, "pairedversions: note — %s\n", n)
+		_, _ = fmt.Fprintf(out, "pairedversions: note — %s\n", n)
 	}
 	if len(c.problems) > 0 {
 		for _, p := range c.problems {
-			fmt.Fprintf(out, "pairedversions: FAIL — %s\n", p)
+			_, _ = fmt.Fprintf(out, "pairedversions: FAIL — %s\n", p)
 		}
-		fmt.Fprintf(out, "pairedversions: %d problem(s). The front door is not consistent: re-pin %s (bump the tag and refresh EVERY sha256 from the published release's checksums.txt) or the compatibility candidate (stamp-candidate from the published release-images.json) rather than editing a value in place.\n", len(c.problems), manifestPath)
+		_, _ = fmt.Fprintf(out, "pairedversions: %d problem(s). The front door is not consistent: re-pin %s (bump the tag and refresh EVERY sha256 from the published release's checksums.txt) or the compatibility candidate (stamp-candidate from the published release-images.json) rather than editing a value in place.\n", len(c.problems), manifestPath)
 		return false
 	}
-	fmt.Fprintf(out, "pairedversions: OK — plugin %s; statusgen %s @ %s; desk-tools %s @ %s; every pinned sha256 matches the published release's checksums.txt; the compatibility candidate is the published %s of its release; and no newer release has gone un-pinned past the grace window.\n",
+	_, _ = fmt.Fprintf(out, "pairedversions: OK — plugin %s; statusgen %s @ %s; desk-tools %s @ %s; every pinned sha256 matches the published release's checksums.txt; the compatibility candidate is the published %s of its release; and no newer release has gone un-pinned past the grace window.\n",
 		pluginVer, m.Statusgen.Tag, m.Statusgen.ReleaseHome, m.DeskTools.Tag, m.DeskTools.ReleaseHome, imagesAsset)
 	return true
 }

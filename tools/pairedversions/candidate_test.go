@@ -38,7 +38,7 @@ func edit(t *testing.T, root, rel, old, new string) {
 	if !bytes.Contains(b, []byte(old)) {
 		t.Fatalf("%s does not contain %q", rel, old)
 	}
-	if err := os.WriteFile(p, bytes.Replace(b, []byte(old), []byte(new), -1), 0o644); err != nil {
+	if err := os.WriteFile(p, bytes.ReplaceAll(b, []byte(old), []byte(new)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -107,9 +107,13 @@ func TestCandidateFails(t *testing.T) {
 		},
 		want: "source_revision " + strings.Repeat("b", 40) + " differs",
 	}, {
-		name:  "candidate absent",
-		setup: func(t *testing.T, root string) { os.Remove(filepath.Join(root, candidatePath)) },
-		want:  "could-not-check: reading " + candidatePath,
+		name: "candidate absent",
+		setup: func(t *testing.T, root string) {
+			if err := os.Remove(filepath.Join(root, candidatePath)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		want: "could-not-check: reading " + candidatePath,
 	}, {
 		name: "pinned tag is not a published release",
 		src: func() fakeSource {

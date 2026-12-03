@@ -15,7 +15,9 @@ that release's `checksums.txt` entry; `candidate.json` records it as
 `record_sha256`, with the release's `source_revision`. The release's attestations
 bind the release workflow and that source.
 
-Every release re-pins the candidate after the cut: `pairedversions stamp-candidate`
+Once a maintainer applies the staged roll step (`tools/pairedversions/release.yml.patch`),
+every release re-pins the candidate after the cut. Until then a re-pin is a manual run of
+the same stamp, and the CI check below catches drift. `pairedversions stamp-candidate`
 copies the release's published record, checks it against the same release's
 `checksums.txt`, and rewrites `candidate.json`, the `workloads.yaml` images and the
 example profile's images. It refuses a record missing any role image and never

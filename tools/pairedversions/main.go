@@ -34,7 +34,8 @@
 // It also asserts (e) and (f) over the compatibility desk candidate
 // (candidate.go): its record copy is the published release-images.json of the
 // release it names, every consumer agrees with it, and it has not lagged the
-// latest release past the same grace window. The release re-pins it with:
+// latest release past the same grace window. Re-pin it with the command below;
+// the release roll runs it once a maintainer applies the staged release.yml.patch:
 //
 //	pairedversions stamp-candidate --root DIR --record release-images.json --checksums checksums.txt
 //	pairedversions stamp-candidate --paths   # the files a stamp may write
