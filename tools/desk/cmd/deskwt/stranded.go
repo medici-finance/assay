@@ -142,13 +142,13 @@ func writeStranded(w io.Writer, shared string, verdicts []strandedVerdict) (int,
 	for _, v := range verdicts {
 		if !v.clear {
 			kept++
-			fmt.Fprintf(w, "  KEEP %s — %s\n", v.path, v.why)
+			_, _ = fmt.Fprintf(w, "  KEEP %s — %s\n", v.path, v.why)
 			continue
 		}
 		clearable++
-		fmt.Fprintf(w, "  CLEAR %s — branch %s at %s equals %s\n", v.path, v.branch, shortSHA(v.head), v.upstream)
+		_, _ = fmt.Fprintf(w, "  CLEAR %s — branch %s at %s equals %s\n", v.path, v.branch, shortSHA(v.head), v.upstream)
 		for _, c := range clearCommands(shared, v.path) {
-			fmt.Fprintln(w, "    "+c)
+			_, _ = fmt.Fprintln(w, "    "+c)
 		}
 	}
 	return clearable, kept
@@ -194,10 +194,10 @@ func runStranded(o strandedOpts) (err error) {
 	}
 
 	out := os.Stdout
-	fmt.Fprintln(out, "deskwt stranded: worktrees outside the sanctioned prefixes whose lock names no session "+
+	_, _ = fmt.Fprintln(out, "deskwt stranded: worktrees outside the sanctioned prefixes whose lock names no session "+
 		"(read only; nothing was changed):")
 	clearable, kept := writeStranded(out, guard.sharedCheckout, verdicts)
-	fmt.Fprintf(out, "deskwt stranded: %d clearable, %d kept. A CLEAR tree is clean (ignored files included) and "+
+	_, _ = fmt.Fprintf(out, "deskwt stranded: %d clearable, %d kept. A CLEAR tree is clean (ignored files included) and "+
 		"its HEAD equals its upstream; these checks do not show whether a process is still working there.\n",
 		clearable, kept)
 	ac.detail = fmt.Sprintf("%d clearable, %d kept", clearable, kept)

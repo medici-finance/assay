@@ -137,6 +137,8 @@ A missing census or missing source tree is a skipped (could-not-check) run, neve
 | `tools/desk/cmd/deskwt/roleinit.go` | `runRoleInit` | prompt | managed | WS-03 | the Git effect moves into the allocator's effect adapter; deskwt keeps only a facade that calls it |
 | `tools/desk/cmd/deskwt/stalereg.go` | `clearStaleRegistrations` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
 | `tools/desk/cmd/deskwt/stalereg.go` | `clearStaleRegistrations` | prune | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
+| `tools/desk/cmd/deskwt/stranded.go` | `judgeStranded` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
+| `tools/desk/cmd/deskwt/stranded.go` | `strandedLong` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
 | `tools/desk/cmd/fanoutloop/dispatch.go` | `homeWorktreeClause` | prompt | temporary-compatibility | WS-06 | the dispatched prompt hands the agent the allocator-returned cwd instead of an isolate-yourself recipe |
 | `tools/desk/cmd/muhar/harness.go` | `copyTree` | copy | snapshot | WS-08 | the copy is a cellscratch snapshot of the exact subject; no recursive copy of a live checkout |
 | `tools/desk/cmd/muhar/README.md` | `-` | recipe | temporary-compatibility | WS-10 | the document describes the allocator path (or states why its command is a non-cell developer step) when shipped recipes are rerouted |

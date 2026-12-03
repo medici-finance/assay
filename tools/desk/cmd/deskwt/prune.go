@@ -458,7 +458,7 @@ func renderSweepDetail(w io.Writer, res pruneResult) {
 	// The out-of-prefix count comes FIRST (#8074): those rows can be many, and a view cut
 	// after the first few lines must still say how many there are and where they are judged.
 	if n := protectedOutOfPrefix(res.plan); n > 0 && res.dryRun {
-		fmt.Fprintf(w, "  %d worktree(s) outside the sanctioned prefixes are kept (protected; each is listed below). "+
+		_, _ = fmt.Fprintf(w, "  %d worktree(s) outside the sanctioned prefixes are kept (protected; each is listed below). "+
 			"`deskwt stranded` reports which of them a person can clear by hand.\n", n)
 	}
 	// The stale-registration rows print in BOTH modes and always in full: each names a
