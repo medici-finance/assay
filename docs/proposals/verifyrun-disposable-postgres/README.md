@@ -3,11 +3,12 @@
 Status: **staged design, no code.** Issue #8271 asks for a declared
 `service:disposable-postgres` lane in admitted `statusgen verifyrun`. Every workable shape
 of that lane changes what an admitted row receives, so this page stops at a design and lists
-the decisions a human must record before any of it is built. Nothing in this change alters
-admission, the admitted row environment, the network sandbox, the witness format or any
-runner.
+the decisions a human must record before any of it is built. D1 to D4 are ruled; D5 to D7
+are still open. Nothing in this change alters admission, the admitted row environment, the
+network sandbox, the witness format or any runner.
 
-Source read: `main` at `90ba7ec725d2b1cd0a1e45367dca025b8bfe85fd`.
+Source read: `main` at `90ba7ec725d2b1cd0a1e45367dca025b8bfe85fd`. The host-lane facts in
+"Where it runs" were re-read at `main` `e1f766e357`.
 
 ## The gap
 
@@ -24,38 +25,60 @@ be tested but never credited.
 Rows held this way include graph-execution/41 rows 1, 2, 4, 5 and 8. Other briefs whose
 text names `ASSAY_TEST_POSTGRES_DSN` (graph-execution/19, 26, 36 and 43; forge-neutral/52,
 54, 55, 56 and 58; cell-api/11; desk-containers/26) have not been checked row by row here.
-Which of their rows would take the tag is part of D7.
+Which of their rows would take the tag is part of D7. One approved row already carries it:
+cell-api/11 row 3 declares Env `service:disposable-postgres`, and that brief's Context says
+the runner supplies `ASSAY_TEST_POSTGRES_DSN`. That row fixes the tag name used here and needs
+no table amendment.
 
 ## Recommended shape
 
-Run the server **inside the row's own network namespace**, from binaries in the pinned
-verify-runner image. Do not run it as a separate container.
+Run the server **inside the run's empty network namespace**, from binaries in the pinned
+verify-runner image. Do not run it as a separate container. Today only the Kubernetes witness
+Job gives a run such a namespace (see "Where it runs").
 
 1. **Declaration.** A row asks for the lane through its `Env` cell:
    `service:disposable-postgres`. The `Env` grammar already accepts that form
    ([`rowclass.go`](../../../statusgen/rowclass.go), issue #6065). A row without the
-   tag gets no server and no DSN. The ambient `ASSAY_TEST_POSTGRES_DSN` is still stripped
-   from every row, tagged or not.
-2. **Where it runs.** Only in the two image-pinned lanes: the host's `--sandbox
-   container-netns` run and the Kubernetes witness Job. Both already run every row inside
-   `unshare --user --map-root-user --net` behind statusgen's loopback helper. On the plain
-   host lane, and anywhere the server binaries are missing, a tagged row is could-not-check.
-3. **Lifecycle, per row.** After the netns helper has proved the namespace (loopback up, no
-   other interface up or addressed, a namespace other than the caller's), and before the
-   row's shell starts, verifyrun:
+   tag gets no server and no generated DSN. The grammar's declared-name form,
+   `service:<name>:<DEVENV_…>` (desk-containers/35), is not used: its allow-list admits
+   only `DEVENV_[A-Z0-9_]+`, and the CI fixture reads `ASSAY_TEST_POSTGRES_DSN` by that name.
+   The D1 ruling admits the `ASSAY_TEST_` prefix instead (see "The scrub").
+2. **Where it runs.** Only in the Kubernetes witness Job. Its `witness.sh` enters
+   `unshare --user --map-root-user --net` once, behind statusgen's `__verifyrun-netns`
+   helper, and then runs `verifyrun --sandbox container-netns` inside that namespace.
+   The host's own `--sandbox container-netns` run is not a target lane. That mode exists
+   because the engine's default seccomp profile denies the user-namespace `unshare`, and a
+   custom seccomp profile is deliberately not the route
+   ([`verifysandbox.go`](../../../statusgen/verifysandbox.go)). In that mode verifyrun skips the wrapper, runs only `loopbackOnlyPrecheck` once, and runs
+   every row directly in the container's single namespace (`runWitnessesSandboxed` in
+   [`verifyrun.go`](../../../statusgen/verifyrun.go)). No helper runs there and the nested
+   user namespace in step 3 cannot be made, so a tagged row there is could-not-check by the
+   fail-closed rule in step 6. This scope is the D3 ruling, which keeps the host lane
+   could-not-check for these rows.
+   D3 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387099239
+   On the plain host lane, and anywhere the server binaries are missing, a tagged row is also
+   could-not-check. Both lanes pass `--sandbox container-netns`, so verifyrun does not tell
+   them apart by flag: the refused nested `unshare` is what stops the host lane.
+3. **Lifecycle, per row.** Inside the namespace the helper has proved (loopback up, no other
+   interface up or addressed, a namespace other than the caller's), and before the row's
+   shell starts, verifyrun:
    - makes a fresh 0700 data directory under the row's own scratch;
    - starts `initdb` and `postgres` in a nested user namespace that maps one non-zero uid.
      PostgreSQL refuses to run as uid 0, and inside `--map-root-user` the row is uid 0. The
      nested namespace changes the uid only: the network namespace is shared, so the server
-     is in the row's namespace and in no other;
+     is in the run's namespace and in no other. The Job enters that namespace once for the
+     whole run, and rows run one after another in it, so it is the run's namespace, not a
+     per-row one;
    - listens on `127.0.0.1` and on a socket directory inside the row's scratch, at a port
      chosen per row;
    - generates two random passwords, one for the bootstrap superuser and one for a fixture
      role with `LOGIN CREATEDB NOSUPERUSER` (whether it also gets `CREATEROLE` is decision
      D5). Neither password is derived from, or written next to, anything the run inherited;
    - waits for readiness with a bounded deadline, then sets `ASSAY_TEST_POSTGRES_DSN` in
-     **that row's** environment only, after the scrub. The value is the fixture role's
-     loopback DSN, in the only shape the CI fixture accepts
+     **that row's** environment only, after the scrub. It replaces any inherited value of
+     that name for that row. The value is the fixture role's loopback DSN in URL form,
+     `postgresql://<user>:<password>@127.0.0.1:<port>/postgres?sslmode=disable`, the only
+     shape the CI fixture accepts
      ([`pgtest.Parse`](../../../workflow/internal/pgtest/fixture.go): literal loopback
      host, user, password, port, database `postgres`, `sslmode=disable`).
 4. **Teardown, pass or fail.** When the row's process group ends (exit, timeout or
@@ -63,17 +86,20 @@ verify-runner image. Do not run it as a separate container.
    confirms that no server process of the row survives and the directory is gone.
 5. **Evidence.** The row's witness note records the lane: the server version, the image
    digest it came from (the run's own `Container-Image` digest, because the binaries are in
-   that image) and the teardown result. Whether that note can live in the row's existing
-   cells or needs a new span line is decision D4.
+   that image) and the teardown result. It also names every `ASSAY_TEST_*` variable the row
+   received and that value's origin, `inherited` or `generated`, never the value itself.
+   The note lives in the row's existing witness cells, with no bracket change (D4 ruling).
 6. **Fail closed.** Each of these makes the row could-not-check, never pass and never the
    row's own fail: no server binaries in the image; a lane requested on the plain host lane;
    a failed `initdb`, start or readiness check; a nested user namespace that cannot be
-   made; a teardown that cannot confirm the processes and the directory are gone. The
-   verdict of a row whose teardown failed is withdrawn even when its command passed.
-7. **Scrubbing.** The DSN and both passwords are added to the run's redaction set before
-   the row starts. They are replaced in the captured output, the output hash input, the
-   witness note and every stderr line verifyrun writes. The server log stays in the row's
-   scratch and is removed with it.
+   made (this is what happens in the host container-netns lane); a teardown that cannot
+   confirm the processes and the directory are gone. The verdict of a row whose teardown
+   failed is withdrawn even when its command passed.
+7. **Scrubbing.** The DSN, both passwords and every `ASSAY_TEST_*` value the row receives,
+   inherited or generated, are added to the run's redaction set before the row starts.
+   They are replaced in the captured output, the output hash input, the witness note and
+   every stderr line verifyrun writes. The server log stays in the row's scratch and is
+   removed with it.
 
 ### Why not a container or a sidecar
 
@@ -94,7 +120,8 @@ row's Job. Both widen the boundary:
 
 The in-namespace server needs no new interface, no engine socket, no new capability and no
 Job or NetworkPolicy change. The nested user namespace uses the same `unshare` facility the
-lane already depends on.
+witness Job already depends on. The host container-netns lane lacks that facility (see
+"Where it runs"), so this argument holds for the Job only.
 
 ## Threat model
 
@@ -105,50 +132,59 @@ credential, reach the network, leave a process behind or forge evidence.
 
 | Added | Bounded by |
 |---|---|
-| A PostgreSQL server listening on loopback and on a socket in the row's scratch | The row's own network namespace. The prototype below shows the port refused from the container's namespace while the server is up. |
-| A fixture-role DSN in `ASSAY_TEST_POSTGRES_DSN` | Generated per row, valid only on that server, dead at teardown. It is never read from the invoking environment. |
+| A PostgreSQL server listening on loopback and on a socket in the row's scratch | The run's network namespace in the witness Job, which has no route off the pod. Rows share it one at a time (see "Residual risks"). The prototype below shows the port refused from the container's namespace while the server is up. |
+| A fixture-role DSN in `ASSAY_TEST_POSTGRES_DSN` | Generated per row, valid only on that row's own server, in the redaction set, dead at teardown (D2 ruling). On a tagged row it replaces any inherited value of the name. |
+| Inherited `ASSAY_TEST_*` values (D1 ruling) | They now reach every row, tagged or not. Each one is in the redaction set and the witness records its origin as `inherited`. The run's namespace has only loopback, so an inherited DSN naming another host cannot connect from a row. The lane does not create, check or vouch for an inherited value. |
 | The server's data directory | It sits in the row's scratch. The row runs as the same underlying uid, so it **can** read the bootstrap password and become superuser of its own server, and a superuser can run programs as the server's uid (`COPY ... TO PROGRAM`). That uid is the row's own, so the row gains nothing it did not already have. `NOSUPERUSER` keeps the tests honest about grants. It is not containment. |
 
 **What the lane does not add.** No route off the host: the namespace proof is unchanged.
-No inherited credential: the ambient DSN and every other `ASSAY_*` value stay stripped,
-and the injected DSN is generated by the run. No forge access: the run's read-only forge
-credential lane is untouched. No shared or long-lived database: every server is created
-and destroyed inside one row.
+No other inherited `ASSAY_*` value: everything outside the `ASSAY_TEST_` prefix stays
+stripped, and the injected DSN is generated by the run. No forge access: the run's
+read-only forge credential lane is untouched. No shared or long-lived database: every
+server is created and destroyed inside one row.
 
 **Residual risks.**
 
 - **A process left behind.** A row can fork a process that outlives it. Teardown checks for
   surviving server processes only, and the row's process group handling is unchanged. A
-  stray non-server process is the same risk as today.
+  stray non-server process is the same risk as today, with one addition below.
 - **Cost.** A row can fill the scratch with data. The existing per-row scratch limits apply
   (the Job's bounded temporary storage; the host lane has none).
-- **Same-run readers.** Rows run one at a time. Because the server dies before the next row
-  starts, a later row cannot reach an earlier row's database.
+- **Same-run readers.** Rows run one at a time in the run's one namespace. Because the
+  server dies before the next row starts, a later row cannot reach an earlier row's
+  database. The reverse is bounded by teardown alone, not by the namespace: a stray process
+  left by an earlier row shares loopback and the uid with a later row's server and scratch,
+  so it can connect to that server or read its bootstrap password. That is the same reach
+  as today's same-uid concession between rows of one run.
 
 ## How admission and stripping are preserved
 
 - **Admission is unchanged.** The open, container and close bracket steps, the tree digest,
   the attestation line and the credit rule are untouched. The lane runs only after a row has
   been admitted to run, inside the namespace the helper has already proved.
-- **The scrub is unchanged.** `admittedRowEnv` still drops every inherited `ASSAY_*` value,
-  `ASSAY_TEST_POSTGRES_DSN` among them. The run adds one value back after the scrub, for a
-  tagged row only, the same pattern it already uses for its read-only credential path and
-  the checked replay input (`ASSAY_COHORT_REPLAY`, ruling A on #7454). That add-back is a
-  change to what an admitted row receives, which is why D1 below is a human decision.
+- **The scrub changes by one prefix, and only that.** `admittedRowEnv` still drops every
+  inherited `ASSAY_*` value outside the `ASSAY_TEST_` prefix.
+  D1 ruling (https://github.com/medici-finance/assay/issues/8271#issuecomment-7386971660): an admitted run does not scrub any variable whose name starts with `ASSAY_TEST_`, inherited or generated.
+  For a tagged row the run also sets the generated `ASSAY_TEST_POSTGRES_DSN` after the
+  scrub, the same add-back pattern it uses for its read-only credential path and the
+  checked replay input (`ASSAY_COHORT_REPLAY`, ruling A on #7454). Every `ASSAY_TEST_*`
+  value is redacted and its origin is recorded (Lifecycle, steps 5 and 7).
 - **Could-not-run stays honest.** An untagged row that reads `$ASSAY_TEST_POSTGRES_DSN`
-  stays could-not-run, with today's note.
+  with no inherited value stays could-not-run, with today's note. With an inherited value
+  it runs, and its witness records that value's origin as `inherited`, so it is never read
+  as the lane's.
 
 ## Decisions a human must record first
 
 Each of these is a change to the admitted-run boundary or a new grant. None can be taken as
-a reversible desk default.
+a reversible desk default. D1 to D4 are ruled; D5 to D7 are open.
 
 | # | Decision | Recommended |
 |---|---|---|
-| D1 | Allow the run to add `ASSAY_TEST_POSTGRES_DSN` back, after the scrub, to a row tagged `service:disposable-postgres`, with a value the run generated. This is a carve-out of the `ASSAY_*` refusal, like the replay input's. | Yes, that one name, tagged rows only, generated value only. |
-| D2 | Allow a generated, per-row database credential in an admitted row. Today the only credential an admitted row can receive is the path to the verifier's read-only forge credential. | Yes, bounded as in the threat model: per row, valid only in the row's namespace, destroyed at teardown. |
-| D3 | Which topology: an in-namespace server (recommended), or the issue's container or sidecar, which needs the netns isolation proof relaxed or an engine socket granted. | In-namespace. |
-| D4 | Where the evidence goes: inside the row's existing witness cells (no bracket format change), or new span lines (`Service-Image:`, `Service-Teardown:`), which changes the bracket's `span-lines` contract and the landing checks. | Row cells. No bracket change. |
+| D1 | **Ruled** (https://github.com/medici-finance/assay/issues/8271#issuecomment-7386971660): carve out the `ASSAY_TEST_` prefix. An admitted run does not scrub any variable whose name starts with `ASSAY_TEST_`, inherited or generated. Every other `ASSAY_*` stays scrubbed; admission is unchanged. | Ruled. Supersedes the single-name option. |
+| D2 | **Ruled A** (https://github.com/medici-finance/assay/issues/8271#issuecomment-7387005341): an admitted row may receive a generated per-row database credential: one per row, valid only on that row's own server in its namespace, in the redaction set, destroyed at teardown. | Ruled. |
+| D3 | **Ruled A** (https://github.com/medici-finance/assay/issues/8271#issuecomment-7387099239): the disposable server runs inside the row's own network namespace, in the witness Job lane only. The host lane stays could-not-check for these rows. No container, sidecar or engine socket. | Ruled. |
+| D4 | **Ruled A** (https://github.com/medici-finance/assay/issues/8271#issuecomment-7387134448): service evidence (image digest, teardown result and the origin of each `ASSAY_TEST_*` value) goes in the row's existing witness cells. No bracket span-lines change. | Ruled. |
 | D5 | The fixture role's grants: `CREATEDB` only, as the issue says, or `CREATEDB CREATEROLE`. The CI fixture drops owned `assay_role_*` roles, and graph-execution/41 row 8 tests role grants, so `CREATEDB` alone may not run those rows. | `CREATEDB CREATEROLE NOSUPERUSER`, if the rows need it. |
 | D6 | Add PostgreSQL server binaries to the verify-runner image. This is a new image dependency, so it needs a risk-summary issue and an admission record before install. | Yes, from the distribution's packages, pinned through the image digest like the other row tools. |
 | D7 | Amend the held briefs' Verify tables to add the `Env` tag. These are approved tables, so each change is an acceptance transition. | Per brief, through the existing transition route. |
@@ -158,19 +194,24 @@ a reversible desk default.
 1. **Image (D6).** Add the server binaries to the verify-runner image. Extend the release
    probe to start and stop one server in the probe's own namespace.
 2. **Lane (D1, D2, D3, D5).** One choke point in statusgen that starts, injects and tears
-   down a server for a tagged row in the container-netns lane. The witness Job uses the
-   same statusgen, so it gets the lane with no Job change.
-3. **Evidence (D4).** Add the lane's note to the row's witness cells and the redaction set.
+   down a server for a tagged row under `--sandbox container-netns`. It works only where
+   the run is already inside the helper's namespace and the nested `unshare` is allowed,
+   which is the witness Job. The Job uses the same statusgen, so it gets the lane with no
+   Job change. In the host container-netns lane the nested `unshare` is refused and the
+   row is could-not-check (D3 ruling).
+3. **Evidence (D4, ruled).** Add the lane's note to the row's witness cells and the redaction set.
 4. **Briefs (D7).** Amend the held rows and re-run them through the existing bracket.
 
 ### Tests to write first (fail-first, each with a mutation entry)
 
 | Test | Mutation that must redden it |
 |---|---|
-| A tagged row receives a DSN that connects; an untagged row in the same run receives none. | Inject for every row. |
-| An inherited `ASSAY_TEST_POSTGRES_DSN` is stripped from tagged and untagged rows alike, and the tagged row's value differs from it. | Pass the inherited value through. |
+| A tagged row receives a generated DSN that connects; an untagged row in the same run receives no generated value. | Inject for every row. |
+| An inherited `ASSAY_TEST_*` value passes to tagged and untagged rows, and every other inherited `ASSAY_*` value is still stripped. On a tagged row, `ASSAY_TEST_POSTGRES_DSN` is the generated value, not the inherited one. | Strip an `ASSAY_TEST_*` name; pass another `ASSAY_*` name through; let the inherited DSN win on a tagged row. |
+| Every `ASSAY_TEST_*` value the row receives is in the redaction set, and the witness records each one's origin as `inherited` or `generated`. | Leave an inherited value out of the redaction set; record a generated value as inherited. |
 | No server binaries, a failed `initdb`, a failed start and a readiness timeout each give could-not-check. | Map any of them to pass, or to run without the lane. |
 | The lane on the plain host lane gives could-not-check. | Allow the plain host lane. |
+| Under `--sandbox container-netns` with the nested `unshare` refused (the host lane's default seccomp), a tagged row gives could-not-check. | Start the server without the nested namespace, or treat the refusal as pass. |
 | Teardown leaves no server process and no data directory, after a passing row, a failing row and a timed-out row. | Skip teardown on failure or timeout. |
 | A server process the row leaves running past teardown makes the row could-not-check. | Ignore survivors. |
 | The DSN and both passwords are absent from the output, the output hash input, the witness and stderr. | Remove one value from the redaction set. |
@@ -182,15 +223,16 @@ a reversible desk default.
 
 A throwaway local container, with no cluster and no network: the image CI already pins
 (`postgres:18.6-bookworm`, by digest), run with `--network none` as the image's
-unprivileged user, with statusgen from `main` (above) cross-built for linux/arm64 and
-mounted read-only. Script: [prototype.sh](prototype.sh). Output:
+unprivileged user, with statusgen from this branch's base (above) cross-built for
+linux/arm64 and mounted read-only. Script: [prototype.sh](prototype.sh). Output, captured
+from the current script:
 
 ```
-container: uid=999 outer-net=net:[4026533355]
-row: uid=0 net=net:[4026533344] ifaces=lo tunl0
-server: uid=999 net=net:[4026533344]
-row: fixture role super=f
-row: createdb ok
+container: uid=999 outer-net=net:[4026533656]
+row: uid=0 net=net:[4026533854] ifaces=lo tunl0
+server: uid=999 net=net:[4026533854]
+row: fixture role super|createrole=f|f
+row: createdb ok over the URL-form DSN
 container-ns: server reported up
 container-ns: 127.0.0.1:5432 refused
 row: server still up after outside probe
@@ -199,22 +241,27 @@ container: after row, postgres processes=0
 ```
 
 What it shows: the netns helper accepted the namespace and the row ran as uid 0 in it. The
-server ran as a non-zero uid in the **same** network namespace. A non-superuser fixture role
-could create a database over a literal loopback DSN. The port was refused from the
+server ran as a non-zero uid in the **same** network namespace. A fixture role with the
+recommended baseline grants, `LOGIN CREATEDB NOSUPERUSER` and no `CREATEROLE`, created a
+database over a DSN in the URL form the lane would inject. The port was refused from the
 container's own namespace while the server was up. Teardown left no process and no
-directory.
+directory. This is the witness Job's shape: the Job's outer `unshare` needs the same user
+namespaces.
 
-What it does not show: the run used `--security-opt seccomp=unconfined`. Under the engine's
-default seccomp profile, the lane's existing outer `unshare` already fails (`unshare
-failed: Operation not permitted`) before any server work, so the nested namespace needs no
-permission the current lane lacks. It ran on arm64 only. It was not run in the Kubernetes
-witness Job: could-not-check, that needs the cluster runner. Readiness deadlines, port
-choice and the redaction path are not prototyped.
+What it does not show: the run used `--security-opt seccomp=unconfined` and
+`apparmor=unconfined`. Under the engine's default seccomp profile, which is the host
+container-netns lane's profile, the outer `unshare` fails (`unshare failed: Operation not
+permitted`) before any server work, and the nested one would fail the same way. So it says
+nothing in favour of the host lane, which lacks user namespaces altogether: that lane is
+could-not-check here, as the D3 ruling keeps it. Whether rows that test role grants need
+`CREATEROLE` is D5 and was not exercised. It ran on arm64 only. It was not run in the Kubernetes witness Job:
+could-not-check, that needs the cluster runner. Readiness deadlines, port choice and the
+redaction path are not prototyped, and `pgtest.Parse` itself was not run on the DSN.
 
 Re-run (needs a local container engine):
 
 ```
-GOOS=linux GOARCH=<arch> CGO_ENABLED=0 go build -o <dir>/statusgen ./statusgen
+(cd statusgen && GOOS=linux GOARCH=<arch> CGO_ENABLED=0 go build -o <dir>/statusgen .)
 docker run --rm --network none --security-opt seccomp=unconfined \
   --security-opt apparmor=unconfined -u postgres \
   -v <dir>:/opt/sg:ro -v "$PWD/docs/proposals/verifyrun-disposable-postgres/prototype.sh:/proto.sh:ro" \
@@ -225,5 +272,5 @@ docker run --rm --network none --security-opt seccomp=unconfined \
 ## Out of scope
 
 Any shared or long-lived database for verification. Any change to what makes a run
-admitted. The plain host lane. Other services (`service:<name>` rows that need something
-other than PostgreSQL).
+admitted. The plain host lane. The host container-netns lane (D3 ruling). Other services
+(`service:<name>` rows that need something other than PostgreSQL).

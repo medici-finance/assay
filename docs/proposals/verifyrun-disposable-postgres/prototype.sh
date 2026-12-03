@@ -20,13 +20,13 @@ unshare --user --map-user=999 --map-group=999 /bin/bash -c "
   pg_ctl -D $d/data -l $d/log -o \"-c listen_addresses=127.0.0.1 -c port=5432 -k $d\" -w start >/dev/null
 "
 fpw=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d " \n")
-PGPASSWORD=$pw psql -qAt -h 127.0.0.1 -U fixture_admin -d postgres -c "CREATE ROLE fixture_row LOGIN CREATEDB CREATEROLE NOSUPERUSER PASSWORD '"'"'$fpw'"'"'"
-dsn="host=127.0.0.1 port=5432 user=fixture_row dbname=postgres sslmode=disable"
-echo "row: fixture role super=$(PGPASSWORD=$fpw psql -qAt "$dsn" -c "select rolsuper from pg_roles where rolname=current_user")"
-PGPASSWORD=$fpw psql -qAt "$dsn" -c "CREATE DATABASE assay_pg_probe" && echo "row: createdb ok"
+PGPASSWORD=$pw psql -qAt -h 127.0.0.1 -U fixture_admin -d postgres -c "CREATE ROLE fixture_row LOGIN CREATEDB NOSUPERUSER PASSWORD '"'"'$fpw'"'"'"
+dsn="postgresql://fixture_row:$fpw@127.0.0.1:5432/postgres?sslmode=disable"
+echo "row: fixture role super|createrole=$(psql -qAt "$dsn" -c "select rolsuper, rolcreaterole from pg_roles where rolname=current_user")"
+psql -qAt "$dsn" -c "CREATE DATABASE assay_pg_probe" && echo "row: createdb ok over the URL-form DSN"
 touch $X/up
 for i in $(seq 1 300); do [ -e $X/probed ] && break; sleep 0.1; done
-PGPASSWORD=$fpw psql -qAt "$dsn" -c "select 1" >/dev/null && echo "row: server still up after outside probe"
+psql -qAt "$dsn" -c "select 1" >/dev/null && echo "row: server still up after outside probe"
 unshare --user --map-user=999 --map-group=999 pg_ctl -D $d/data -m immediate -w stop >/dev/null
 rm -rf "$d"
 left=$(cat /proc/[0-9]*/comm 2>/dev/null | grep -c "^postgres" || true)
