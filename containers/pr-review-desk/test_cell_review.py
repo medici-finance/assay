@@ -175,6 +175,30 @@ class ReviewServiceTest(unittest.TestCase):
         self.run_once(1)
         self.assertEqual([], self.prompts())
 
+    # regression: A-untested-branches
+    def test_verdict_at_head_releases(self):
+        # A confirmed review at the held head discharges the attempt, so a
+        # later request at that same head is dispatched again.
+        self.fixture("unreviewed")
+        self.run_once(0)
+        self.fixture("blocked")
+        self.run_once(0)
+        self.fixture("unreviewed")
+        self.run_once(0)
+        self.assertEqual(len(self.prompts()), 2)
+
+    # regression: A-untested-branches
+    def test_roster_subset_stops(self):
+        # A roster that names only some enrolled repositories is still a
+        # mismatch. Every name it carries is enrolled, so only the equality
+        # check stops it before collection.
+        self.enroll("example-org/second")
+        self.fixture("unreviewed")
+        self.write_roster([REPO])
+        self.run_once(1)
+        self.assertFalse((self.home / "reads").exists())
+        self.assertEqual([], self.prompts())
+
     def test_two_repositories_with_same_pr_and_head(self):
         sibling = "example-org/second"
         self.enroll(sibling)
