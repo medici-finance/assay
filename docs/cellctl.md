@@ -2609,7 +2609,7 @@ images. This local command makes no cluster or model call and grants no activati
 `CELL_KIND=k8s` keeps its existing local launch path unless the cell explicitly
 sets `CELL_KUBERNETES_CONFIG` to an absolute `cell-kube-compat-v1` JSON file.
 The closed schema and unresolved example are in
-`containers/k8s/compatibility/`. The example pins the published v1.0.65 role images
+`containers/k8s/compatibility/`. The example pins the candidate's published role images
 for `linux/amd64`, but is not deployable: agent, initialization and actual operator
 values need qualification. A missing or invalid explicit profile makes no API
 operation. There is no ambient context discovery,
@@ -2700,7 +2700,8 @@ continuation and conversation continuation are separate: a PVC only proves the
 filesystem part. A new clean Pod starts a new agent execution; this profile makes
 no conversation-resume or unattended crash/partition recovery promise.
 
-The opt-in component and example bind the published v1.0.65 role manifest digests;
+The opt-in component and example bind the candidate's published role manifest digests,
+which the release roll re-pins once a maintainer applies its staged patch (the CI check catches drift until then);
 its [candidate record and preparation handoff](../containers/k8s/components/compatibility-cellctl/README.md)
 identify the exact release source, artifact checksum and remaining operator acts.
 The historical base still uses v1.0.52. Both select Linux AMD64 nodes; a multi-platform
