@@ -202,12 +202,17 @@ else:
         self.assertEqual(before,self.envfile.read_bytes())
 
     def test_policy_persistence_keeps_unpoliced_keys(self):
-        # regression: #8173 -- only --model/--harness/--provider are policy-governed.
+        # regression: #8173 -- only --model/--harness/--provider (and desk's DESK_MODEL_OVERRIDE)
+        # are policy-governed; --kind and --cockpit persist. The oracle has no --cadence or
+        # --tick-budget flags, so those two are pinned by the Go contract rows only.
         before=self.envfile.read_bytes()
         for verb in (['desk','example','pr-review-desk'],['up','example','--cockpit','tmux']):
             for flags in (['--harness','claude'],['--provider','anthropic']):
                 r=self.run_cell(*verb,*flags,'--set',ok=False)
                 self.assertIn('--set with a model policy is ambiguous',r.stderr)
+        # desk treats DESK_MODEL_OVERRIDE as --model, so it is refused alongside an unpoliced key.
+        r=self.run_cell('desk','example','pr-review-desk','--kind','house','--set',ok=False,env={**self.env,'DESK_MODEL_OVERRIDE':'x'})
+        self.assertIn('--set with a model policy is ambiguous',r.stderr)
         self.assertEqual(before,self.envfile.read_bytes())
         r=self.run_cell('desk','example','pr-review-desk','--cockpit','herdr','--set')
         self.assertIn('would persist CELL_COCKPIT=herdr',r.stdout)

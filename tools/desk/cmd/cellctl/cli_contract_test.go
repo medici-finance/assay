@@ -721,7 +721,8 @@ func TestCLIAdmissionBoundary(t *testing.T) {
 	}
 
 	// regression: #8173 — under a model policy, --set refuses only the keys the policy governs
-	// (--model, --harness, --provider). --kind and --cockpit persist normally, on desk and up.
+	// (--model, --harness, --provider, and desk's DESK_MODEL_OVERRIDE). --kind, --cockpit, --cadence
+	// and --tick-budget persist normally, on desk and up.
 	t.Run("persist-unpoliced-keys-with-policy", func(t *testing.T) {
 		withPolicy := func(t *testing.T) {
 			t.Helper()
@@ -740,6 +741,8 @@ func TestCLIAdmissionBoundary(t *testing.T) {
 		}{
 			{"desk-kind", "CELL_KIND=house\n", []string{"desk", "example", "worker-desk", "--set", "--kind", "house"}},
 			{"desk-cockpit", "CELL_COCKPIT=tmux\n", []string{"desk", "example", "worker-desk", "--set", "--cockpit", "tmux"}},
+			{"desk-cadence", "CELL_CADENCE=10m\n", []string{"desk", "example", "worker-desk", "--set", "--cadence", "10m"}},
+			{"desk-tick-budget", "CELL_TICK_BUDGET=2m\n", []string{"desk", "example", "worker-desk", "--set", "--cadence", "10m", "--tick-budget", "2m"}},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				withPolicy(t)
@@ -766,6 +769,8 @@ func TestCLIAdmissionBoundary(t *testing.T) {
 		}{
 			{"up-kind", "would persist CELL_KIND=house ", []string{"up", "example", "--role", "worker-desk", "--set", "--kind", "house"}},
 			{"up-cockpit", "would persist CELL_COCKPIT=tmux ", []string{"up", "example", "--role", "worker-desk", "--set", "--cockpit", "tmux"}},
+			{"up-cadence", "would persist CELL_CADENCE=10m ", []string{"up", "example", "--role", "worker-desk", "--set", "--cadence", "10m"}},
+			{"up-tick-budget", "would persist CELL_TICK_BUDGET=2m ", []string{"up", "example", "--role", "worker-desk", "--set", "--cadence", "10m", "--tick-budget", "2m"}},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				withPolicy(t)
@@ -775,6 +780,19 @@ func TestCLIAdmissionBoundary(t *testing.T) {
 				}
 			})
 		}
+		// desk treats DESK_MODEL_OVERRIDE as --model, so a --set riding along with it would
+		// persist the override: refused under a policy even though only --kind was named.
+		t.Run("desk-env-override-still-refused", func(t *testing.T) {
+			withPolicy(t)
+			before := string(readFileOrEmpty(envFile))
+			r := w.run(t, []string{"DRY_RUN=1", "DESK_MODEL_OVERRIDE=x"}, "desk", "example", "worker-desk", "--set", "--kind", "house")
+			if r.Code != 3 || !strings.Contains(r.Stderr, "--set with a model policy is ambiguous") {
+				t.Errorf("DESK_MODEL_OVERRIDE with desk --set --kind under a policy: exit %d, want the refusal 3\n%s%s", r.Code, r.Stdout, r.Stderr)
+			}
+			if string(readFileOrEmpty(envFile)) != before {
+				t.Error("a refused desk --set changed cell.env")
+			}
+		})
 		t.Run("up-model-still-refused", func(t *testing.T) {
 			withPolicy(t)
 			before := string(readFileOrEmpty(envFile))

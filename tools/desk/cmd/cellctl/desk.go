@@ -511,9 +511,6 @@ func resolveCfg(e *Env, in string) string {
 	return abs
 }
 
-// anyGiven reports whether any of the per-run overrides was actually given. `--set` persists
-// only what an invocation NAMED — a cell's own values are never re-written by a `--set` that did
-// not name them — so "nothing to persist" is a refusal, not a silent no-op.
 // refusePolicyPersist is the one --set gate under an active model policy (#8173). The policy
 // owns provider, model and harness selection, so persisting --model, --harness or --provider
 // (or DESK_MODEL_OVERRIDE, which desk treats as --model) would write a legacy key the policy
@@ -526,6 +523,9 @@ func refusePolicyPersist(verb string, persist bool, model, harness, provider str
 	}
 }
 
+// anyGiven reports whether any of the per-run overrides was actually given. `--set` persists
+// only what an invocation NAMED — a cell's own values are never re-written by a `--set` that did
+// not name them — so "nothing to persist" is a refusal, not a silent no-op.
 func anyGiven(vals ...string) bool {
 	for _, v := range vals {
 		if v != "" {
