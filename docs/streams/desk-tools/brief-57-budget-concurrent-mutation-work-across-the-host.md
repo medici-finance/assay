@@ -340,6 +340,8 @@ RISK-VALUE: DERIVED — row 4 delivery and base = 18056ac181bcda0b96f2967950884c
 
 **VERIFY: BLOCKED** — 0 of 4 rows credited at merged source 3cc6967ba3da. No obligation failed. All four rows are could-not-run because there is still no corroborated acceptance-transition approval for the post-delivery row 4 amendment 27151ae744db, and an amended protected table runs only on that approval. Blocker: human-action. The cited ruling is on medici-finance/assay#4560, which is now closed without a corroborable payload. Gate: model. All risk answers are no.
 
+Verification-Attestation: medici-finance/assay#8205 run=8cc5a245f5bf93bc3f07fb29106bf413003e07faf097a0db7396f9f94d7f8502 source=3cc6967ba3daa2abefce10f94aa99440555a42cb
+
 ## Failure map
 - Two runs each exceed the host total: TestBudgetBoundsTotal records the excess and fails.
 - Cancellation leaves capacity wedged: TestBudgetReleases fails.
