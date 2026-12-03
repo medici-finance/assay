@@ -117,7 +117,27 @@ document does. The two are kept apart because they collect different things:
 
 These tools do talk to the forge you point them at (GitHub, or GitLab for the GitLab
 commands), because reading and writing issues, pull requests and repository content there is
-their job. That traffic goes to your forge, not to assay.guide.
+their job. The forge is not the only place data goes. Data, including repository content,
+also leaves your machine in these cases:
+
+- **The model endpoint.** A desk session is an AI agent session. `cellctl`, which launches
+  desks, points the agent at the model provider you select (for example
+  `https://api.anthropic.com`, or the preset base URL of another provider in
+  `tools/desk/cmd/cellctl/provider.go`). The agent sends its prompts there, and those prompts
+  include the repository content it reads. Your configuration and that provider's terms
+  govern what it receives; this document does not.
+- **The agent CLI and its own telemetry.** The desk container image does not contain the
+  agent CLI. It ships an installer, `install-agent-cli` (`containers/base/Dockerfile`), that
+  you run on first use to download the CLI from the npm registry into the persistent `/work`
+  volume. That CLI is third-party software and may send its own telemetry to its vendor.
+  Assay does not configure or turn off that telemetry; the CLI vendor's terms and settings
+  govern it.
+- **The opt-in module-cache download.** `statusgen verifyrun --open-bracket --module-cache
+  <dir>` contacts the public Go module proxy and checksum database (`proxy.golang.org`,
+  `sum.golang.org`) and the GitHub API for this public repository. It does so only when you
+  pass the flag.
+
+None of these goes to assay.guide.
 
 One command fetches a file from the website by default: `deskgitlab`, when it sets up
 avatars for a GitLab role fleet, downloads the public role icons from
