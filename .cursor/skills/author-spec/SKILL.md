@@ -96,6 +96,9 @@ Judge safer delivery and reduced recurring complexity, not a lower score in isol
 
 ## Capture delivery milestones
 
+When first use could change a design decision, scope the run and the decision it
+informs using [Plan through first use](../../references/milestone-authoring.md#plan-through-first-use-when-it-can-change-the-design).
+
 For stream scoping, staged delivery or a requested milestone revision, read the
 [shared milestone authoring procedure](../../references/milestone-authoring.md),
 including its support check and **Author-spec** section. Capture useful outcomes as

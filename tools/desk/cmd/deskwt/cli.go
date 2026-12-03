@@ -32,6 +32,7 @@ type wtCall struct {
 	maintain maintainOpts
 	objects  objectsOpts
 	role     roleFlags
+	stranded strandedOpts
 }
 
 type addOpts struct {
@@ -140,6 +141,9 @@ func wtBindings() map[string][]cli.Binding {
 		},
 		"role-init":  roleBindings(),
 		"role-clean": roleBindings(),
+		"stranded": {
+			str("repo", "", "report on this repo instead of the current directory"),
+		},
 	}
 }
 
@@ -261,6 +265,10 @@ func newWtCLI(env wtCLI, argv []string) *cobra.Command {
 	}
 	root.AddCommand(verb("role-init [<role>]", "provision (or reuse) a desk role's own locked, wired worktree; prints its path last", roleLong, cobra.MaximumNArgs(1), role))
 	root.AddCommand(verb("role-clean [<role>]", "unlock and remove a desk role's worktree under remove's guards", roleLong, cobra.MaximumNArgs(1), role))
+	root.AddCommand(verb("stranded", "report out-of-prefix worktrees with an ownerless lock, and the git commands that clear the clean, pushed ones (read only)", strandedLong, cobra.NoArgs,
+		func(v *cli.Values, _ []string) wtCall {
+			return wtCall{stranded: strandedOpts{repo: v.String("repo")}}
+		}))
 	return root
 }
 
@@ -324,6 +332,8 @@ func execute(c wtCall) error {
 		return runRoleInit(c.role)
 	case "role-clean":
 		return runRoleClean(c.role)
+	case "stranded":
+		return runStranded(c.stranded)
 	}
 	return deskkit.Unverifiable("deskwt: no handler for verb "+c.verb, nil)
 }
@@ -527,9 +537,11 @@ Every sweep ALSO runs the CELL-CACHE pressure pass (Step D, default ON; --no-cac
 for each marked cell Go-cache root under the cells root (--cells-root, then $CELLS_ROOT,
 then the compiled per-user default) it runs the managed cache's own pressure check —
 reclaiming over the byte budget or under the free-space floor, and trimming over the
-high-water mark (75% of budget). Active consumer records protect mod/, gopath/ and whole
+high-water mark (75% of budget) or inside the launch free-space margin (floor plus a quarter
+of budget). Active consumer records protect mod/, gopath/ and whole
 roots; a trim removes build/ entries oldest first down to the low-water mark (60% of budget
-by default), plus any past the policy's trim age, and never one younger than the trim
+by default), plus any past the policy's trim age (inside the free-space margin alone it takes
+exactly the bytes the margin is short instead), and never one younger than the trim
 safety floor (2h by default) — and it reaps a cache root whose owning directory this same sweep removed,
 gated on the root's lease set re-read under its own lock at act time. The pass is SILENT
 when every cache is within policy; the summary gains a cache segment only when it
