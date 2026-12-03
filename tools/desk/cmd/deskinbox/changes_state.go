@@ -25,9 +25,13 @@ type deliveredAction struct {
 	At     time.Time
 }
 
+// Held marks an entry carried from an earlier offer while this observation
+// could not check it. The batch did not send it, so its acknowledgement must
+// neither confirm the offer nor apply the withdrawal.
 type pendingChange struct {
 	Kind   string
 	Digest string
+	Held   bool `json:",omitempty"`
 }
 
 type changeState struct {
@@ -120,6 +124,15 @@ func acknowledgeChanges(path string, state *changeState, receipt string, now tim
 		return deskkit.Refused("unknown or superseded delivery receipt; read changes again")
 	}
 	for id, change := range state.Pending {
+		if change.Held {
+			// The offer may have been shown by an earlier batch, but this receipt
+			// never carried it. An empty digest matches no observation, so the act
+			// is offered again (or withdrawn) once a later poll can check it.
+			if prior, ok := state.Delivered[id]; !ok || change.Kind != "withdrawn" {
+				state.Delivered[id] = deliveredAction{At: cmp.Or(prior.At, now.UTC())}
+			}
+			continue
+		}
 		if change.Kind == "withdrawn" {
 			delete(state.Delivered, id)
 		} else {
@@ -172,6 +185,7 @@ func calculatePending(s *changeState, snap changeSnapshot, now time.Time, remind
 			continue
 		}
 		if snap.held(id) {
+			pending.Held = true
 			next[id] = pending
 		} else {
 			next[id] = pendingChange{Kind: "withdrawn"}

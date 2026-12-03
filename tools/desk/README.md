@@ -2308,8 +2308,11 @@ cannot be listed, fails on its own. The batch lists it under `could_not_check`
 with its ID, owner and the act that clears it, and stderr carries one
 `could-not-check` line for each. It yields no event: it is never offered as
 ready, and an earlier offer or delivery for it is neither withdrawn nor
-replaced until a later poll verifies it. The verified events are still
-delivered under the receipt. Only a poll in which no repository could be listed
+replaced until a later poll verifies it. An unacknowledged offer or withdrawal
+for it stays pending as held, which supersedes the receipt that carried it.
+Acknowledging a later receipt never confirms a held entry: once a poll can
+check the item again, its act is offered again as `changed` or its withdrawal
+is sent. The verified events are still delivered under the receipt. Only a poll in which no repository could be listed
 exits 6 and preserves the cursor. Acknowledgement uses local state and requires
 no new forge read.
 A corrupt cursor error names its file in the desk state directory under

@@ -78,17 +78,17 @@ func TestChangesDeliveryAndWithdrawal(t *testing.T) {
 		}
 	}
 	// An unverifiable item is reported, never re-presented, and its pending
-	// offer is carried rather than withdrawn on a guess.
+	// offer is carried as held rather than withdrawn on a guess. The receipt
+	// that carried the offer is superseded, so it cannot settle it either.
 	current.State = "unknown"
-	if b, code := call(now); code != 0 || len(b.Events) != 0 || b.Receipt != first.Receipt ||
+	if b, code := call(now); code != 0 || len(b.Events) != 0 || b.Receipt == first.Receipt ||
 		len(b.CouldNotCheck) != 1 || b.CouldNotCheck[0].ID != repo+"#7" {
 		t.Fatalf("incomplete detail: %+v exit=%d", b, code)
 	}
+	ack(first.Receipt, deskkit.ExitRefused)
 	current.State = "ready"
-	if poll("ready", now).Receipt != first.Receipt {
-		t.Fatal("incomplete observation mutated receipt")
-	}
-	ack(first.Receipt, 0)
+	again := poll("ready", now)
+	ack(again.Receipt, 0)
 	current.Title = "unrelated title edit"
 	poll("", now.Add(5*time.Minute))
 	poll("", now.Add(5*time.Minute), "--remind-after", "1h")
@@ -216,6 +216,75 @@ type failedChangeWriter struct{}
 func (failedChangeWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 // regression: class issue-projection
+// regression: #8158 (review F1). A held entry rides in a receipt that never
+// carried it; acknowledging that receipt must not settle the offer or the
+// withdrawal the consumer was never sent.
+func TestChangesAckSkipsHeldEntries(t *testing.T) {
+	for _, tc := range []struct{ name, last, want string }{
+		{"offer", "ready", "changed"},
+		{"withdrawal", "closed", "withdrawn"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			const held, other = "example/held", "example/other"
+			labels := []string{"verify-gate"}
+			withForge(t, map[string]*fakeForge{
+				held:  {issues: []deskkit.IssueSummary{{Number: 1, Labels: labels}}},
+				other: {issues: []deskkit.IssueSummary{{Number: 2, Labels: labels}}},
+			})
+			heldState, otherState := "ready", "prepare"
+			save := readChangeAction
+			t.Cleanup(func() { readChangeAction = save })
+			readChangeAction = func(repo string, _ int, _ ...deskkit.RequestObserver) (inboxAction, error) {
+				st := otherState
+				if repo == held {
+					st = heldState
+				}
+				return inboxAction{State: st, Owner: "human", Act: "act on " + repo}, nil
+			}
+			now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			poll := func(args ...string) changeBatch {
+				t.Helper()
+				var out, diag bytes.Buffer
+				if code := run(append([]string{"changes", held, other}, args...), &out, &diag, now); code != 0 {
+					t.Fatalf("exit %d: %s", code, diag.String())
+				}
+				var b changeBatch
+				if out.Len() > 0 {
+					if err := json.Unmarshal(out.Bytes(), &b); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return b
+			}
+			b := poll()
+			if tc.name == "withdrawal" {
+				poll("--ack", b.Receipt)
+				heldState = "closed"
+				b = poll()
+				if len(b.Events) != 1 || b.Events[0].Kind != "withdrawn" {
+					t.Fatalf("withdrawal not offered: %+v", b)
+				}
+			}
+			// The pending entry turns unverifiable while another act becomes ready;
+			// the consumer delivers that batch and acknowledges it.
+			heldState, otherState = "unknown", "ready"
+			b = poll()
+			if len(b.Events) != 1 || b.Events[0].ID != other+"#2" {
+				t.Fatalf("mixed batch: %+v", b)
+			}
+			poll("--ack", b.Receipt)
+			heldState = tc.last
+			b = poll()
+			if len(b.Events) != 1 || b.Events[0].ID != held+"#1" || b.Events[0].Kind != tc.want {
+				t.Fatalf("held %s lost after acknowledgement: %+v", tc.name, b)
+			}
+		})
+	}
+}
+
 func TestChangesBrokenPipeReplaysAndContendedCursorIsUntouched(t *testing.T) {
 	dir := t.TempDir()
 	live := map[string]changeAction{"example/repo#1": {Owner: "human", Act: "Review"}}

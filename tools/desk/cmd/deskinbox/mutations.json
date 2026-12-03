@@ -60,6 +60,12 @@
       "file": "cmd/deskinbox/show_gate.go",
       "old": "\t\treturn \"Check out \" + shortRev(head) + \" (default-branch head)",
       "new": "\t\treturn \"Sync the verification checkout to the observed default-branch revision.\" + shortRev(\"\") + \" (default-branch head)"
+    },
+    {
+      "name": "#8158 acknowledging a receipt settles a held entry it never carried",
+      "file": "cmd/deskinbox/changes_state.go",
+      "old": "\t\tif change.Held {",
+      "new": "\t\tif false && change.Held {"
     }
   ]
 }
