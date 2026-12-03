@@ -57,8 +57,8 @@ func newPeerWorld(t *testing.T) *peerWorld {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("GH_CONFIG_DIR", "")
 	t.Setenv(operatorConfigKey, "")
-	os.Unsetenv(operatorConfigKey)
-	os.Unsetenv(deskkit.EnvCellIdentityHome)
+	must(t, os.Unsetenv(operatorConfigKey))
+	must(t, os.Unsetenv(deskkit.EnvCellIdentityHome))
 	return w
 }
 

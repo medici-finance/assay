@@ -42,7 +42,9 @@ func newCellIdentityFixture(t *testing.T) cellIdentityFixture {
 	mustWrite(t, filepath.Join(f.cellConfig, "worker-app.pem"), "cell-key\n", 0o600)
 	for _, k := range []string{EnvCellIdentityHome, EnvConfigHome, "WORKER_APP_ID", "WORKER_APP", "WORKER_PEM", "WORKER_TOKEN", "WORKER_INSTALL_ID"} {
 		t.Setenv(k, "")
-		os.Unsetenv(k)
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ReloadConfig()
 	t.Cleanup(ReloadConfig)

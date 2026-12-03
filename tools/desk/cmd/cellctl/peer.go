@@ -437,7 +437,7 @@ func gitconfigEmptyHelper(file string) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read-only: a close error loses nothing
 	section, set, nonEmpty := "", false, false
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
@@ -483,7 +483,7 @@ func (c *Cell) peerKeyPaths() []string {
 				pemOverrides = append(pemOverrides, v)
 			}
 		}
-		f.Close()
+		_ = f.Close() // read-only: a close error loses nothing
 	}
 	seen := map[string]bool{}
 	var out []string
