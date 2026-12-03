@@ -2,7 +2,7 @@
 brief: assay:assay:performance-collection:09
 title: "Bounded performance issue and repair-PR loop"
 why: "Persistent measured regressions should enter one accountable investigation and repair proposal instead of repeated alerts or speculative automatic changes."
-wave: 7
+wave: 9
 depends: ["performance-collection/08", "graph-execution/04", "graph-execution/09", "graph-execution/14", "graph-execution/16", "graph-execution/26"]
 unblocks: []
 effort: L

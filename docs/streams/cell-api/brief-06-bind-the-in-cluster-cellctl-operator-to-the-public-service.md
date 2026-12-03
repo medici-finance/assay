@@ -2,7 +2,7 @@
 brief: assay:assay:cell-api:06
 title: Bind the in-cluster cellctl operator to the public service
 why: "The dedicated in-cluster operator needs the public service while preserving the existing shared lifecycle path. Binding cellctl to that API prevents a service move from introducing a competing launcher or privileged terminal bypass."
-wave: 15
+wave: 17
 depends: ["cell-api/05", "desk-containers/28"]
 unblocks: ["cell-api/07"]
 effort: M
