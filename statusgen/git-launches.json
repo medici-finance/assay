@@ -851,7 +851,7 @@
     "s173": {
       "operation": "gitShowObject(root, base, filepath.ToSlash(filepath.Join(rel, \"README.md\")))",
       "why": "Generic native treeish/blob rendering is retained. TestTypedHeaderParity records native blob success where the existing canonical full-commit-decoding accessor rejects malformed unrelated headers; arbitrary selectors, relative/noncanonical paths and tree rendering also exceed the qualified typed contract. No custom raw commit/tree/revision parser or failed-read retry is introduced.",
-      "owner": "statusgen/unrun.go — closedAtBase caller maintainer"
+      "owner": "statusgen/unrun.go — closedAtCommit caller maintainer"
     },
     "s174": {
       "operation": "exec.Command(\"git\", \"-C\", root, \"rev-parse\", \"--path-format=absolute\", \"--git-path\", \"assay-verifier-attestation.json\")",
@@ -2083,7 +2083,7 @@
       "reason": "s172"
     },
     {
-      "key": "unrun.go::closedAtBase::seam#1",
+      "key": "unrun.go::closedAtCommit::seam#1",
       "expression": "gitShowObject(root, base, filepath.ToSlash(filepath.Join(rel, \"README.md\")))",
       "disposition": "retained",
       "reason": "s173"

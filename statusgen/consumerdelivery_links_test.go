@@ -348,6 +348,27 @@ func TestDeliveryUnsafeUnchangedLinks(t *testing.T) {
 	}
 }
 
+// regression: #5476
+// An escaping target must refuse even when its trailing names would name a
+// tracked path if the escape were clamped at the snapshot root. Without a
+// target that exists in the tree, a skipped escape check still ends in a
+// "missing target" refusal and the suite cannot tell the two apart.
+func TestDeliveryEscapeReentersTree(t *testing.T) {
+	cases := map[string]map[string]string{
+		"parent escape names a tracked path":   {"aliases/link": "../../web/fixed.go"},
+		"absolute target names a tracked path": {"rootlink": "/web/fixed.go"},
+		"link chain escapes then re-enters":    {"aliases/a": "b", "aliases/b": "../../web/fixed.go"},
+	}
+	for name, links := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, base, delivery := linkedConsumerDelivery(t, links)
+			if got := runDeliveryConsumers(root, base, "alpha/01", delivery); got != 2 {
+				t.Fatalf("escaping link must remain could-not-check, got %d", got)
+			}
+		})
+	}
+}
+
 func TestDeliveryChangedLinkStillRefuses(t *testing.T) {
 	root, _, _ := linkedConsumerDelivery(t, map[string]string{"aliases/view": "../web"})
 	base := mustGitOut(t, root, "rev-parse", "HEAD")

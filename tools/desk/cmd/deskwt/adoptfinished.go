@@ -34,7 +34,8 @@ import (
 //   - its status is empty including untracked files, and no merge, cherry-pick, revert or
 //     rebase is in progress.
 //
-// Any failed clause keeps the original refusal and appends which clause failed.
+// Any failed clause keeps the original refusal and appends which clause failed. A holder of
+// the branch that is not adopted also gets the safety report (holderverdict.go, #4827).
 
 // worktreeConfigEnabled confirms Git has enabled per-worktree configuration for this checkout.
 func worktreeConfigEnabled(dir string) bool {
@@ -85,24 +86,37 @@ func adoptProof(guard *pathGuard, dir, candidate, br, base, runKey string) (stri
 	if status != "" {
 		return "", "it has uncommitted or untracked changes", nil
 	}
+	op, oerr := operationInProgress(rt)
+	if oerr != nil {
+		return "", "", oerr
+	}
+	if op != "" {
+		return "", "it has " + op, nil
+	}
+	return rt, "", nil
+}
+
+// operationInProgress names a merge, cherry-pick, revert or rebase left unfinished in rt,
+// which an empty status alone does not rule out; "" when there is none.
+func operationInProgress(rt string) (string, error) {
 	for _, op := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"} {
 		if _, err := runGit(rt, "rev-parse", "-q", "--verify", op); err == nil {
-			return "", "it has a " + op + " in progress", nil
+			return "a " + op + " in progress", nil
 		}
 	}
 	for _, d := range []string{"rebase-merge", "rebase-apply"} {
 		p, err := runGit(rt, "rev-parse", "--git-path", d)
 		if err != nil {
-			return "", "", deskkit.Unverifiable("cannot locate the rebase state of "+rt, err)
+			return "", deskkit.Unverifiable("cannot locate the rebase state of "+rt, err)
 		}
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(rt, p)
 		}
 		if _, err := os.Stat(p); err == nil {
-			return "", "it has a rebase in progress", nil
+			return "a rebase in progress", nil
 		}
 	}
-	return rt, "", nil
+	return "", nil
 }
 
 // adoptedHome is the identity half of an add, applied to an adopted home: the branch's

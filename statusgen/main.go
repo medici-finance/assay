@@ -96,10 +96,7 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	// record's findings must be counted and bounded there too, not printed one
 	// line each.
 	activeRecordIndex = nil
-	{
-		grandfathered, baseOK := closedAtBase(root, streams)
-		activeRecordIndex = buildRecordIndex(streams, grandfathered, baseOK)
-	}
+	activeRecordIndex = recordIndexFor(root, streams, lintRecordBase)
 	// Product-scoping: per-stream checks may be
 	// restricted to a single product (serves:) so one product's PR is not
 	// red-gated by another product's stream. An explicit --scope wins; otherwise
@@ -1673,6 +1670,7 @@ func main() {
 	allowEmptyRootFlag := flag.Bool("allow-empty-root", false, "allow a root whose docs/streams exists but resolves to 0 streams (default: hard PROBLEM, same class as a missing/unreadable docs/streams); with this flag it downgrades to a NOTICE, for a root that has genuinely adopted the methodology but has not authored a stream yet")
 	allNoticesFlag := flag.Bool("all", false, "--lint only: list every historical notice (a finding about a record already verified/done at the merge-base) as its own line. By default --lint prints actionable findings plus one bounded per-rule historical total; nothing is removed either way and no PROBLEM or exit code changes")
 	diffBaseFlag := flag.String("diff-base", "", "--lint only: make the lint DIFFERENTIAL against this base ref (e.g. refs/remotes/origin/main). Evaluates the register at the merge-base of HEAD and <ref> AND at the working tree, fires PROBLEM only for problems the diff INTRODUCES, demotes pre-existing base-side problems to NOTICE, and promotes an actionable NOTICE the diff introduces on an added or edited brief to PROBLEM (notice ratchet; docs/verify-row-strength.md); always prints a base-vs-diff summary line. Fails safe to a full-strength lint (nothing demoted, ratchet reported could-not-check) when the base cannot be resolved or materialised")
+	recordBaseFlag := flag.String("record-base", "", "internal, --lint only: the commit whose closed rows count as historical notices (--diff-base sets it on its inner runs)")
 	var budget budgetFlags
 	flag.Var(&budget, "budget", "word-budget check: relpath:maxwords (repeatable); overrides --lint's default of "+defaultBudgetSpec)
 	// --sibling-root (siblingmerge.go): overrides where a
@@ -1990,6 +1988,11 @@ func main() {
 	// mean something only for a plain single-root --lint; refuse the rest rather
 	// than accept a flag that silently does nothing.
 	lintDetailAll = *allNoticesFlag
+	lintRecordBase = *recordBaseFlag
+	if *recordBaseFlag != "" && (!*lintMode || *diffBaseFlag != "") {
+		fmt.Fprintln(os.Stderr, "statusgen: --record-base is set by --diff-base on its inner --lint runs; it does not combine with --diff-base or another mode")
+		exitProcess(2)
+	}
 	lintJSONMode = *lintMode && *doraJSON
 	if *allNoticesFlag && !*lintMode {
 		fmt.Fprintln(os.Stderr, "statusgen: --all is only valid with --lint")

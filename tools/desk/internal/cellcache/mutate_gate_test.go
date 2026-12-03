@@ -560,6 +560,73 @@ func TestMutateGateShardsPartitionTheSpec(t *testing.T) {
 	}
 }
 
+// A Go per-package timeout ("panic: test timed out after", no "--- FAIL:")
+// judges nothing: it must surface as could-not-check for the package that hit
+// it, never as a broken baseline and never as MISSED.
+const pkgTimeoutSuite = "go test ./... -count=1 -timeout=2s"
+
+// slowFiles add a second package whose one test outlives pkgTimeoutSuite's
+// -timeout on every run, baseline included.
+var slowFiles = map[string]string{
+	"slow/slow.go": "package slow\n\nfunc Rate() int { return 5 }\n",
+	"slow/slow_test.go": "package slow\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\n" +
+		"func TestRate(t *testing.T) {\n\tif Rate() != 5 {\n\t\tt.Errorf(\"rate\")\n\t}\n" +
+		"\ttime.Sleep(30 * time.Second)\n}\n",
+}
+
+// regression: #8144
+func TestMutateGatePkgTimeoutBaseline(t *testing.T) {
+	mod, spec := fxModuleWith(t, slowFiles, pkgTimeoutSuite, fxControl(),
+		fxCaught("flat rate"),
+		fxMutation{Name: "slow rate", File: "slow/slow.go", Old: "return 5", New: "return 6"})
+	out, code := runGate(t, mod, spec)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1:\n%s", code, out)
+	}
+	if strings.Contains(out, "HARNESS BROKEN") {
+		t.Errorf("one package's timeout broke the whole baseline:\n%s", out)
+	}
+	mustContain(t, out,
+		"COULD-NOT-CHECK baseline: example.com/fx/slow hit its go test -timeout",
+		"control caught",
+		"CAUGHT flat rate",
+		"COULD-NOT-MUTATE slow rate: example.com/fx/slow hit its go test -timeout",
+		"Totals: 1 caught, 0 NOT CAUGHT, 1 could-not-mutate.")
+}
+
+// regression: #8144
+func TestMutateGateHungMutantNotMissed(t *testing.T) {
+	// The planted second site: the baseline is green and the MUTANT hangs.
+	mod, spec := fxModule(t, pkgTimeoutSuite, fxControl(),
+		fxMutation{Name: "loops forever", File: "fx.go", Old: "return 5", New: "for {\n\t}"})
+	out, code := runGate(t, mod, spec)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1:\n%s", code, out)
+	}
+	mustContain(t, out,
+		"COULD-NOT-MUTATE loops forever: example.com/fx hit its go test -timeout",
+		"Totals: 0 caught, 0 NOT CAUGHT, 1 could-not-mutate.")
+}
+
+// regression: #8144
+func TestMutateGateSuiteLimitFitsSpec(t *testing.T) {
+	// The whole-suite limit must outlast the spec's own go test -timeout, or a
+	// slow but healthy package is killed by the gate before go can report it.
+	for _, tc := range []struct{ test, want string }{
+		{"go test ./... -count=1 -timeout=400s", "suite timeout: 800s"},
+		{"go test ./... -count=1 -timeout 10m", "suite timeout: 1200s"},
+		{"go test ./... -count=1 -test.timeout=1h30m", "suite timeout: 3600s"},
+		{goSuite, "suite timeout: 300s"},
+	} {
+		mod, spec := fxModule(t, tc.test, fxControl(), fxCaught("flat rate"))
+		out, code := runGate(t, mod, spec)
+		if code != 0 {
+			t.Fatalf("%s: exit %d, want 0:\n%s", tc.test, code, out)
+		}
+		mustContain(t, out, tc.want)
+	}
+}
+
 func contains(list []string, s string) bool {
 	for _, v := range list {
 		if v == s {
