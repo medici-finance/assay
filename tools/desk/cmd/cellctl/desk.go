@@ -106,7 +106,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 	c.mustRoleContext(role, harness) // CELL_ROLE_CONTEXT (#2438): refuse a broken declaration before anything is created
 
-	if harness == "cursor" && c.Kind != "house" {
+	if harness == "cursor" && !c.houseMechanics() {
 		die("cursor currently requires a house cell")
 	}
 	c.Cadence = resolveDeskCadence(c.Kind, harness, cadence, budget)
@@ -185,7 +185,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 	wt := filepath.Join(c.Dir, "worktrees", role)
 	session := c.Name + "-" + short
-	if c.Kind == "house" || c.Kind == "scrubbed" {
+	if c.houseMechanics() || c.Kind == "scrubbed" {
 		session = c.Name + "-" + role + "-" + utcStamp()
 	}
 	if harness == "codex" {
@@ -348,7 +348,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// The reconcile preflight (#2880): stale state a previous session of this role left behind is
 	// inventoried once, by pid and start time, and on a terminal cleared on one confirmation —
 	// before the lease below is taken, since recovery takes it itself.
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		c.reconcilePreflight("desk", []string{role}, nil, dryRun, "desk: unfinished cadence pass; inspect and reconcile before restarting")
 	}
 
@@ -422,7 +422,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 
 	c.printCachePolicy()
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		lease, err := c.admitRole(role, o.EndStaleLockHolder)
 		if err != nil {
 			die("desk: %v", err)

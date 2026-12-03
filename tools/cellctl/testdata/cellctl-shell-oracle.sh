@@ -6,7 +6,7 @@
 #   cellctl ls                                   cells under $CELLS_ROOT
 #   cellctl providers init                       Go launcher: create shared $CELLS_ROOT/providers.json
 #                                                per-provider desk models/effort; <cell>/providers.json overrides
-#   cellctl new   <cell> [--kind k8s|house|container|scrubbed] [--forge github|gitlab] --repo <checkout> ...
+#   cellctl new   <cell> [--kind k8s|house|container|scrubbed|peer] [--forge github|gitlab] --repo <checkout> ...
 #                        --kind k8s   (default) a full cell: its own deskd, roster and App keys under home/
 #                                     --cells-yaml <file> [forge custody flags]
 #                                     scaffold <cell>/ (cell.env, home/, README) — then YOU fill
@@ -202,7 +202,7 @@
 #   shim/               generated: every desk verb wrapped to run with HOME=<cell>/home
 #
 # cell.env keys that decide the KIND:
-#   CELL_KIND=k8s|house|container   default k8s (a cell scaffolded before kinds existed carries none)
+#   CELL_KIND=k8s|house|container|scrubbed|peer   default k8s (a cell scaffolded before kinds existed carries none)
 #   CELL_ROOTS=<owner>/<repo>=<abs path>,...   exported to every role window as DESK_ROOTS — the stream-root
 #                         map the desk verbs (deskboard / verifyloop / deskdispatch) read. REQUIRED on a house
 #                         cell; optional on k8s, where a boot without it leaves the verbs on their compiled
@@ -320,9 +320,10 @@ load_cell(){ # sets CELL_DIR, CELL_HOME, and everything cell.env exports
       [[ "${CELL_CONTAINER_LAUNCHER:-}" == /* && -f "$CELL_CONTAINER_LAUNCHER" && -x "$CELL_CONTAINER_LAUNCHER" ]] \
         || die "container cell needs an absolute executable CELL_CONTAINER_LAUNCHER"
       ;;
-    house)
+    house|peer)
+      # peer (desk-containers/41) runs the house mechanics under the cell's own identities.
       DESKD="${DESKD:-0}"
-      [[ -n "${CELL_ROOTS:-}" ]] || die "cell.env: CELL_ROOTS (the <owner>/<repo>=<abs path>,... stream-root map) is not set — a house cell needs it"
+      [[ -n "${CELL_ROOTS:-}" ]] || die "cell.env: CELL_ROOTS (the <owner>/<repo>=<abs path>,... stream-root map) is not set — a $CELL_KIND cell needs it"
       ;;
     scrubbed)
       # A scrubbed cell runs the harness ON this host, but inside an environment cellctl fully
@@ -337,7 +338,7 @@ load_cell(){ # sets CELL_DIR, CELL_HOME, and everything cell.env exports
       git -C "$CELL_REPO" rev-parse --git-dir >/dev/null 2>&1 || die "cell.env: CELL_REPO is not a git checkout: $CELL_REPO"
       [[ -n "${CELL_REPO_SLUG:-}" ]] || die "cell.env: CELL_REPO_SLUG (<owner>/<repo>) is not set — a scrubbed cell is scoped to one repo"
       ;;
-    *) die "cell.env: CELL_KIND=$CELL_KIND is not a known kind (k8s|house|container|scrubbed)" ;;
+    *) die "cell.env: CELL_KIND=$CELL_KIND is not a known kind (k8s|house|container|scrubbed|peer)" ;;
   esac
   # Forge awareness. A cell provisioned before forge support carries no CELL_FORGE; it is a
   # GitHub cell by construction, so default there and keep every legacy cell working. The
@@ -1037,7 +1038,7 @@ validate_env_key(){
 # The value sets a per-run `--kind` / `--cockpit` / `--harness` flag (and the matching cell.env key)
 # may take. One list each, read by validate_env_key, the flag parsers and `show`, so a new value is
 # added in exactly one place.
-KIND_VALUES="k8s house container scrubbed"
+KIND_VALUES="k8s house container scrubbed peer"
 COCKPIT_VALUES="auto tmux herdr orca"
 HARNESS_VALUES="claude codex"
 # Only prescan_kind_override in THIS process may set it — cleared here so a value inherited from a
@@ -1086,7 +1087,7 @@ validate_kind_change(){
   local need=""
   case "$kind" in
     container) need="CELL_CONTAINER_LAUNCHER" ;;
-    house)     need="CELL_ROOTS" ;;
+    house|peer) need="CELL_ROOTS" ;;
     scrubbed)  need="CELL_REPO_SLUG" ;;
     *) return 0 ;;
   esac

@@ -2,8 +2,6 @@ package main
 
 import (
 	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -24,23 +22,8 @@ func cellIdentityGate() (refusal string) {
 	if err := deskkit.CheckCellIdentityHomeAt(os.Getenv(deskkit.EnvConfigHome)); err != nil {
 		return err.Error()
 	}
-	// The cell's home is the directory above the marker's .config/assay. The roster resolver
-	// reads $HOME/.config/assay, so HOME names the cell's home only while the roster loads;
-	// everything else in this hook keeps the harness's HOME.
-	cellHome := filepath.Dir(filepath.Dir(filepath.Clean(os.Getenv(deskkit.EnvCellIdentityHome))))
-	prev, had := os.LookupEnv("HOME")
-	_ = os.Setenv("HOME", cellHome)
-	deskkit.ReloadConfig()
-	cfg := deskkit.EffectiveConfig()
-	if had {
-		_ = os.Setenv("HOME", prev)
-	} else {
-		_ = os.Unsetenv("HOME")
-	}
-	for _, p := range cfg.Problems {
-		if strings.HasPrefix(p, "refused: cell identity home") {
-			return p
-		}
+	if err := deskkit.LoadCellIdentityConfig(); err != nil {
+		return err.Error()
 	}
 	return ""
 }

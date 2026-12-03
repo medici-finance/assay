@@ -476,7 +476,7 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 	// stale state: a dead record is cleared by an applied plan (`up --plan`, then `up --apply
 	// <plan-id>` on a terminal), any other by the recover verb its row names (staleRecovery).
 	var commsCfg *deskCommsConfig
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		var cfgErr error
 		commsCfg, cfgErr = c.loadDeskComms()
 		if cfgErr != nil {
@@ -485,7 +485,7 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 	}
 	// probe is the one place roles are classified; a non-house cell has no role lease to read.
 	probe := func(rs []string) ([]upProbe, *reconcileEntry) {
-		if c.Kind != "house" {
+		if !c.houseMechanics() {
 			out := make([]upProbe, len(rs))
 			for i, r := range rs {
 				out[i] = upProbe{Role: r, Kind: probeAbsent}
@@ -645,7 +645,7 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 // --plan` only for a dead record or orphans alone). A dry run prints the inventory and changes
 // nothing.
 func (c *Cell) commsPreflightStale(comms *deskCommsConfig, dryRun bool) {
-	if c.Kind != "house" || comms == nil {
+	if !c.houseMechanics() || comms == nil {
 		return
 	}
 	if err := c.reconcile(nil, comms, reconcileIO{DryRun: dryRun, Out: os.Stdout}); err != nil {
@@ -679,7 +679,7 @@ func knownRolesOrdered(set map[string]bool) []string {
 // no role lease, the fixed stagger the windows have always had, since each one fetches the shared
 // .git and starting them at once puts every window into the fetch lock's retry loop together.
 func (c *Cell) roleGate(wait time.Duration) func(string, time.Time) (string, error) {
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		return func(role string, since time.Time) (string, error) { return c.awaitRoleLease(role, wait, since) }
 	}
 	return func(string, time.Time) (string, error) { time.Sleep(upStagger); return "", nil }

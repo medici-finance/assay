@@ -305,7 +305,7 @@ func cmdCheck(cell, cfgArg string) {
 		}
 	}
 
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		k.chk(onPath("tmux"), "tmux (the always-works cockpit, and every other cockpit's fallback)")
 	}
 	// The COCKPIT row resolves exactly as `up` will and says why, so "which surface will my role
@@ -319,7 +319,7 @@ func cmdCheck(cell, cfgArg string) {
 		res = c.resolveCockpit(want, src)
 	}
 	if res.Err == "" {
-		if c.Kind == "house" {
+		if c.houseMechanics() {
 			if res.Cockpit == "tmux" {
 				k.chk(onPath("tmux"), "tmux (the selected cockpit)")
 			} else {

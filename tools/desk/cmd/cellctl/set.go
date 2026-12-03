@@ -120,7 +120,7 @@ func validateKindChange(envfile, kind string, kvs []string) {
 			return
 		}
 		need = "CELL_CONTAINER_LAUNCHER"
-	case "house":
+	case "house", "peer":
 		need = "CELL_ROOTS"
 	case "scrubbed":
 		need = "CELL_REPO_SLUG"

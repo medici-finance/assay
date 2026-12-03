@@ -116,6 +116,34 @@ func CheckCellIdentityHome() error {
 	return CheckCellIdentityHomeAt(configHomeHead())
 }
 
+// LoadCellIdentityConfig is for a process that runs under the harness's operator HOME (a hook
+// the harness starts, never through the cell shim). With the marker unset it does nothing. With
+// it set, it loads and caches the roster from the cell's home (the directory above the marker's
+// .config/assay): HOME names the cell's home only while the roster loads, and is restored before
+// it returns. It returns the marker refusal the load recorded, or nil.
+func LoadCellIdentityConfig() error {
+	marker, ok := os.LookupEnv(EnvCellIdentityHome)
+	if !ok {
+		return nil
+	}
+	cellHome := filepath.Dir(filepath.Dir(filepath.Clean(marker)))
+	prev, had := os.LookupEnv("HOME")
+	_ = os.Setenv("HOME", cellHome)
+	ReloadConfig()
+	cfg := EffectiveConfig()
+	if had {
+		_ = os.Setenv("HOME", prev)
+	} else {
+		_ = os.Unsetenv("HOME")
+	}
+	for _, p := range cfg.Problems {
+		if strings.HasPrefix(p, ErrCellIdentityHome.Error()) {
+			return errors.New(p)
+		}
+	}
+	return nil
+}
+
 // cellIdentityRefusal is CheckCellIdentityHome as a desk-tools refusal (exit 5), or nil.
 func cellIdentityRefusal() error {
 	if err := CheckCellIdentityHome(); err != nil {
