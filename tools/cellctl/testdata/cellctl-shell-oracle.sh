@@ -2295,7 +2295,10 @@ cmd_desk(){
   local model="" MODEL_POLICY_SETTINGS="" MODEL_POLICY_SHA="" MODEL_POLICY_EFFORT="" MODEL_POLICY_PROVIDER=""
   local -a MODEL_POLICY_ENV=() MODEL_POLICY_ARGS=() MODEL_POLICY_UNSET=()
   if [[ -n "${CELL_MODEL_POLICY:-}" ]]; then
-    [[ "$persist" == 0 ]] || die "--set with a model policy is ambiguous; edit the policy file instead"
+    # #8173: refuse only a --set that would persist a key the policy governs; --kind and
+    # --cockpit persist normally through apply_env_kvs below.
+    [[ "$persist" == 0 || -z "$model_override$harness_flag$provider_flag" ]] \
+      || die "--set with a model policy is ambiguous for --model, --harness or --provider; edit the policy file instead"
     apply_model_policy "$harness_flag" "$provider_flag" "$role" "$model_override"
     MODEL_POLICY_UNSET=(-u MAX_THINKING_TOKENS)
   fi
@@ -2782,7 +2785,10 @@ cmd_up(){
     || die "up: --automate is an orca-only shape (scheduled automations behind an exit-code precheck); the resolved cockpit is $COCKPIT"
   local roles; roles="$(up_roles "$no_the_desk")"
   if [[ -n "${CELL_MODEL_POLICY:-}" ]]; then
-    [[ "$persist" == 0 ]] || die "--set with a model policy is ambiguous; edit the policy file instead"
+    # #8173: refuse only a --set that would persist a key the policy governs; --kind and
+    # --cockpit persist normally through apply_env_kvs below.
+    [[ "$persist" == 0 || -z "$model_override$harness_flag$provider_flag" ]] \
+      || die "--set with a model policy is ambiguous for --model, --harness or --provider; edit the policy file instead"
     [[ -z "$automate" ]] || die "model policy is not supported by Orca automation launches"
     local policy_role
     for policy_role in $roles; do

@@ -84,7 +84,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// resolution below entirely — provider, model AND effort come from the policy file. It is
 	// resolved here, before the kind switch, because a container/scrubbed cell refuses it
 	// outright (same ordering as the oracle's apply_model_policy) and --set combined with an
-	// active policy is refused as ambiguous before any other flag is even inspected.
+	// active policy is refused as ambiguous when it would persist a key the policy governs.
 	var policyRes *PolicyResolution
 	policy, policyAbsPath, err := c.cellModelPolicy()
 	if err != nil {
@@ -94,9 +94,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		if harness == "cursor" {
 			die("model policy does not support cursor; configure Cursor model pins without a model policy")
 		}
-		if persist {
-			die("desk: --set with a model policy is ambiguous; edit the policy or provider defaults instead")
-		}
+		refusePolicyPersist("desk", persist, modelOverride, harnessFlag, providerFlag)
 		if c.Kind == "container" || c.Kind == "scrubbed" {
 			die("model policy currently requires a house or k8s cell; %s cannot apply it", c.Kind)
 		}
@@ -516,6 +514,18 @@ func resolveCfg(e *Env, in string) string {
 // anyGiven reports whether any of the per-run overrides was actually given. `--set` persists
 // only what an invocation NAMED — a cell's own values are never re-written by a `--set` that did
 // not name them — so "nothing to persist" is a refusal, not a silent no-op.
+// refusePolicyPersist is the one --set gate under an active model policy (#8173). The policy
+// owns provider, model and harness selection, so persisting --model, --harness or --provider
+// (or DESK_MODEL_OVERRIDE, which desk treats as --model) would write a legacy key the policy
+// ignores: that is refused as ambiguous. --kind, --cockpit, --cadence and --tick-budget are not
+// policy-governed and persist normally through the same applyEnvKVs path. `up` and `desk` both
+// call this, so neither can refuse a plain --kind/--cockpit --set on its own again.
+func refusePolicyPersist(verb string, persist bool, model, harness, provider string) {
+	if persist && anyGiven(model, harness, provider) {
+		die("%s: --set with a model policy is ambiguous for --model, --harness or --provider; edit the policy or provider defaults instead", verb)
+	}
+}
+
 func anyGiven(vals ...string) bool {
 	for _, v := range vals {
 		if v != "" {

@@ -201,6 +201,19 @@ else:
         self.run_cell('desk','example','pr-review-desk','--model','opus','--set',ok=False)
         self.assertEqual(before,self.envfile.read_bytes())
 
+    def test_policy_persistence_keeps_unpoliced_keys(self):
+        # regression: #8173 -- only --model/--harness/--provider are policy-governed.
+        before=self.envfile.read_bytes()
+        for verb in (['desk','example','pr-review-desk'],['up','example','--cockpit','tmux']):
+            for flags in (['--harness','claude'],['--provider','anthropic']):
+                r=self.run_cell(*verb,*flags,'--set',ok=False)
+                self.assertIn('--set with a model policy is ambiguous',r.stderr)
+        self.assertEqual(before,self.envfile.read_bytes())
+        r=self.run_cell('desk','example','pr-review-desk','--cockpit','herdr','--set')
+        self.assertIn('would persist CELL_COCKPIT=herdr',r.stdout)
+        r=self.run_cell('up','example','--kind','house','--set')
+        self.assertIn('would persist CELL_KIND=house',r.stdout)
+
     def test_unimplemented_launch_paths_refuse(self):
         self.run_cell('up','example','--cockpit','tmux','--automate','every 5 minutes',ok=False)
         self.envfile.write_text(self.envfile.read_text().replace('CELL_KIND=house','CELL_KIND=scrubbed')+'CELL_REPO_SLUG=example-org/example-repo\n')
