@@ -1374,7 +1374,7 @@ Admission-Bracket: run=2cd46b1f6e75ec700eb2620828cf1268c50edd89d47ab71e8771a0dee
 
 | # | Command | Expected | Observed | Date | Runner |
 |---|---------|----------|----------|------|--------|
-| 12 | `git merge-base --is-ancestor 08d96323a459d4f30a5ba2244d6e1109d7464b3a HEAD && o=$(statusgen --root . --consumers --brief apps-installer/02 --delivery 08d96323a459d4f30a5ba2244d6e1109d7464b3a --base ca81ea0a960387bb34f9dbc22b188802097d5251 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 3 corroborated, 0 disproved, 1 unchecked'` | exit 0 (routing claims corroborated against the diff) | could-not-run in a credited lane: the row needs git history at HEAD and a network-off sandbox. The container-netns lane mounts the linked worktree without its git directory (the history pack applies only to fail-first baselines), and the darwin host has no unshare network namespace. Not credited (medici-finance/assay#2810, open). | 2026-12-03 | assay-verifier-app[bot] (on-behalf-of human:ian) |
+| 12 | `git merge-base --is-ancestor 08d96323a459d4f30a5ba2244d6e1109d7464b3a HEAD && o=$(statusgen --root . --consumers --brief apps-installer/02 --delivery 08d96323a459d4f30a5ba2244d6e1109d7464b3a --base ca81ea0a960387bb34f9dbc22b188802097d5251 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 3 corroborated, 0 disproved, 1 unchecked'` | exit 0 (routing claims corroborated against the diff) | could-not-run in a credited lane: the row needs git history at HEAD and a network-off sandbox. The container-netns lane mounts the linked worktree without its git directory (the history pack applies only to fail-first baselines), and the darwin host has no unshare network namespace. Not credited (medici-finance/assay#4327, open). | 2026-12-03 | assay-verifier-app[bot] (on-behalf-of human:ian) |
 
 Supplemental host observation, no acceptance credit (outside the bracket, no network-off sandbox, run after close at 2026-12-03T14:26:51Z in the unmodified home with the declared verifier Git environment and `GOPROXY=off`): the row-12 command exited rc=0, and its `statusgen --consumers` output printed `summary: 3 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing`. This matches the 2026-11-24 pass at 769e2a8b.
 
@@ -1410,7 +1410,7 @@ RISK-VALUE: reversible knob — sweep ticker `15 * time.Second` @ tools/desk/cmd
 
 #### Verdict
 
-**VERIFY: BLOCKED** — at merged main 8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb the closed-bracket container witness (verdict=match) passes 16 of 16 bracketed rows (1–11, 13–17); row 12 could-not-run in any credited network-off lane on this darwin host (medici-finance/assay#2810), though a supplemental host run exits 0; the Ground-rules measurement obligation is still open (medici-finance/assay#2811). No product defect found.
+**VERIFY: BLOCKED** — at merged main 8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb the closed-bracket container witness (verdict=match) passes 16 of 16 bracketed rows (1–11, 13–17); row 12 could-not-run in any credited network-off lane on this darwin host (medici-finance/assay#4327), though a supplemental host run exits 0; the Ground-rules measurement obligation is still open (medici-finance/assay#2811). No product defect found.
 
 ## Review
 Gate: model. Reviewer records verdict + date in the stream README table. Reviewer answers the two
