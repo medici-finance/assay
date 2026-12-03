@@ -370,7 +370,7 @@ func runTable(stdout, stderr io.Writer, repos []string, now time.Time, observers
 	}
 	items, failures := fetchQueue(repos, observers...)
 	for _, f := range failures {
-		fmt.Fprintf(stderr, "deskinbox: QUERY FAILED for %s: %v\n", f.Repo, diagText(f.Err))
+		_, _ = fmt.Fprintf(stderr, "deskinbox: QUERY FAILED for %s: %v\n", f.Repo, diagText(f.Err))
 	}
 	renderTable(stdout, items, now)
 	fmt.Fprintln(stdout, summaryText(len(items), len(repos), failures))

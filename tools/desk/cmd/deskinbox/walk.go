@@ -61,7 +61,7 @@ func runWalk(stdout, stderr io.Writer, repos []string, walkItem int, now time.Ti
 	}
 	items, failures := fetchQueue(repos, observers...)
 	for _, f := range failures {
-		fmt.Fprintf(stderr, "deskinbox: QUERY FAILED for %s: %v\n", f.Repo, diagText(f.Err))
+		_, _ = fmt.Fprintf(stderr, "deskinbox: QUERY FAILED for %s: %v\n", f.Repo, diagText(f.Err))
 	}
 
 	if len(items) == 0 {
