@@ -109,8 +109,16 @@ raw idea to done, and who is allowed to do what at each step.
 - **fan-out** — one or more workers are dispatched, each in its own isolated workspace,
   each owning exactly one brief end to end.
 - **review** — a non-author pass judges quality (claim 3 above) before anything merges.
-- **HUMAN MERGE** — a human presses merge. Nothing in the loop merges itself; this is a
-  deliberate human checkpoint, not an automation gap.
+- **HUMAN MERGE** — a human presses merge. No desk or agent merges a product-code change
+  on its own; this is a deliberate human checkpoint, not an automation gap. A few narrow
+  automated writes are not product-code merges. For example, the board's single writer
+  pushes the generated `STATUS.md`, the verifier lands Evidence and status flips under
+  `docs/streams/`, and an optional workflow merges reviewed, verifier-authored Evidence PRs
+  whose files are under that directory when it arms the merge. An armed merge is not
+  re-gated on the paths of a later push, so that scope holds at arming, not at merge;
+  the gap is open (#1625). Each is listed, with its default and the
+  setting that controls it, in the
+  [autonomy and human-gate control matrix](autonomy-control-matrix.md).
 - **verify** — after merge, a non-implementer re-runs the Verify table on the merged
   result (claim 2) and the brief only now becomes `verified`, then `done` once a review
   verdict is also recorded.
