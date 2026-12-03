@@ -25,9 +25,11 @@ func TestProvisionCheckoutGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// No home directory is set: git's global and system config are pinned off
+	// above, and leaving HOME out keeps every per-user file out of reach without
+	// moving HOME (which the go telemetry class guard would rightly flag).
 	env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
-		"GIT_TERMINAL_PROMPT=0", "KUBECONFIG=" + os.DevNull, "PATH=" + os.Getenv("PATH"),
-		"HOME=" + t.TempDir()}
+		"GIT_TERMINAL_PROMPT=0", "KUBECONFIG=" + os.DevNull, "PATH=" + os.Getenv("PATH")}
 
 	for _, tc := range []struct{ layout, want string }{
 		{"primary", "linked worktree required"},
