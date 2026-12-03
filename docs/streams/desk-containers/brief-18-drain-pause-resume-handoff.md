@@ -741,6 +741,69 @@ Attempts: (1) 2026-11-24T17:10:38Z to 2026-11-24T17:11:13Z, the host verifyrun w
 
 **VERIFY: BLOCKED** — 13 of 15 rows pass on the tool witness (1, 1b, 1c, 1d, 1e, 1f, 2, 3, 4, 5, 6, 8j, 8a). Row 7 is could-not-run: it is the driver's operator row (gate:human) under medici-finance/assay#5472, and a dispatched verifier may not run it. Row 8 is could-not-run, although its witness cell reads fail exit=5: exit 5 is the lint's REFUSED-configuration code, not a lint result, because under v1.0.92 the admitted row's fresh HOME has no roster (medici-finance/assay#7103). With the roster and a forge read credential the same command gives "LINT: PASS". No acceptance obligation of this brief was observed to fail.
 
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `go -C tools/desk test ./cmd/cellctl/ -run 'TestLifecycleTransitions' -count=1 -v` | pass exit=0 | sha256:cfbb40e0d0d6 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 1b | `go -C tools/desk test ./cmd/cellctl/ -run 'TestResumeLeavesForeignStops' -count=1 -v` | pass exit=0 | sha256:6708d196b40f | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 1c | `go -C tools/desk test ./cmd/cellctl/ -run 'TestPauseResumeDrainRefuseOffTTY' -count=1 -v` | pass exit=0 | sha256:6111e90009f3 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 1d | `go -C tools/desk test ./cmd/cellctl/ -run 'TestRecordedResumeNotExecuted' -count=1 -v` | pass exit=0 | sha256:8a1b60936276 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 1e | `go -C tools/desk test ./cmd/cellctl/ -run 'TestPerRoleDownClosesOneSurface' -count=1 -v` | pass exit=0 | sha256:11fce2c3a620 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 1f | `go -C tools/desk test ./cmd/cellctl/ -run 'TestIdleSignalPerMode' -count=1 -v` | pass exit=0 | sha256:74eeda42e736 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `go -C tools/desk test ./cmd/cellctl/ -run 'TestDrainWaitsForInFlight' -count=1 -v` | pass exit=0 | sha256:f47f0b02a938 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `go -C tools/desk test ./cmd/cellctl/ -run 'TestDrainTimeoutDoesNotStop' -count=1 -v` | pass exit=0 | sha256:c307ff8cd253 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `go -C tools/desk test ./cmd/cellctl/ -run 'TestDrainNowInteractiveOnly' -count=1 -v` | pass exit=0 | sha256:3beb8919a123 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `go -C tools/desk test ./cmd/cellctl/ -run 'TestInterimMappingPinned' -count=1 -v` | pass exit=0 | sha256:60e0fe41c687 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `grep -l 'references/handoff-note.md' plugins/assay/skills/the-desk/SKILL.md plugins/assay/skills/pr-review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/intake-desk/SKILL.md \| wc -l` | pass exit=0 | sha256:30179a803d48 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cellctl drain <cell> --timeout 2m` | could-not-run exit=- — unsubstituted placeholder(s) <cell> — the row cannot run as written | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (on-behalf-of human:ian) (forge-identity) |
+| 8j | `go -C tools/desk test ./cmd/cellctl/ -run 'TestDrainEmitsCellOpV1' -count=1 -v` | pass exit=0 | sha256:c5d1bc0b271e | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `statusgen --root . --lint --acceptance-forge` | pass exit=0 | sha256:5728cbb56738 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 8a | `statusgen --root . --consumers --brief desk-containers/18 --delivery 2cbd6178f8400bcb95faae97047a4f38e08be490 --base 560daf9068b8631d945400bf1aa714d0add889f9` | pass exit=0 | sha256:d37c07a45274 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8177 run=766efa0c6f0c541f77c6ec6cefe7599690db19b51e3f2782f62581e7e8f30ec3 source=61cafde24b22edc5db4181e1f605be04889356ef brief=docs/streams/desk-containers/brief-18-drain-pause-resume-handoff.md model=claude-opus-5-5 tier=strong
+
+Verifier notes, 2026-12-03 run at merged main 61cafde24b22 (claude-opus-5-5, strong tier; installed desk-tools and statusgen v1.0.97; darwin-arm64 host; go1.27.4; git 2.56.1; KUBECONFIG=/dev/null; the kit's verifier Git environment). This is a fresh run of the whole table. Since the 2026-11-24 pass at 034614a8c462, none of the delivery's non-test files (drain.go, lifecycle.go, down.go, down_settle.go, cadence.go and role_surface.go under tools/desk/cmd/cellctl), the handoff reference and the cell-op-v1 schema has changed.
+
+- Admission: `deskdispatch --check-verifier` exited 0 before any row ran (medici-finance/assay#8177, run 766efa0c6f0c, capability verifier-attestation=checked-clean, source 61cafde24b22).
+- Table: `deskpathguard rederive` exited 0 and reports 15 rows, 0 author-added, base 61cafde24b22.
+- No row is classed check:ci, so the whole table ran as one host `statusgen verifyrun --acceptance-forge` with no row selection and no container bracket. Fail-first does not apply: all four risk answers are present and no, and no row is risk-bearing.
+- The witness table above is the only record of row results. 14 rows exited 0 and passed (1, 1b, 1c, 1d, 1e, 1f, 2, 3, 4, 5, 6, 8j, 8, 8a). Row 7 is could-not-run. No row is credited by hand.
+- Row 8 passes on its witness with exit 0 under v1.0.97, so the 2026-11-24 REFUSED-configuration exit (medici-finance/assay#7103) did not recur in this run.
+- Row 7 is could-not-run. verifyrun refused it on the unsubstituted placeholder <cell>. Its Expect cell makes it an operator row for the driver at an interactive terminal, never for a dispatched verifier. The next actor is the driver, under the open issue medici-finance/assay#5472.
+- `statusgen verifyrun --check` on this brief exited 2: "14 pass, 0 fail, 1 could-not-run/missing (of 15 Verify rows); 0 author-added with no acceptance credit". Its only non-pass line is "row 7: could-not-run — the witness records could-not-run — the row produced no verdict".
+- Credit check: `statusgen verifyrun --bracket-digest --witness` on this brief with `--credit --source 61cafde24b22edc5db4181e1f605be04889356ef` exited 2, printing "carries no Admission-Bracket: line, so there is nothing to check". The attempt is therefore uncredited (credit-unchecked).
+
+| # | Command | Expected | Observed | Date | Runner |
+|---|---------|----------|----------|------|--------|
+| supp-a | supplemental, no acceptance credit: the eleven go test selectors of rows 1, 1b, 1c, 1d, 1e, 1f, 2, 3, 4, 5 and 8j in one anchored go test invocation with -count=1 -v, plus row 6's grep, run by hand after the witness only to read the PASS lines | every named test PASS; grep lists 5 files | exit 0; eleven "--- PASS" lines, one per named test, and zero "--- FAIL"; "ok github.com/medici-finance/assay/tools/desk/cmd/cellctl 6.019s"; row 6's grep counted 5 | 2026-12-03 | assay-verifier-app[bot] @ 61cafde24b22 (model verifier) (on-behalf-of human:ian) |
+
+Risk-bearing values. Trigger: not fired. All four risk answers are present and no, the item is not irreversible, and no path is risk-classed. The enumeration was done anyway, over the non-test Go files that the delivery diff 560daf9068b8..2cbd6178f840 changes, plus the down.go and down_settle.go constants, re-read at 61cafde24b22. Since the 2026-11-24 pass no literal and no line number has changed. Entries:
+- drainPollMax = 10 * time.Second @ tools/desk/cmd/cellctl/drain.go:23
+- drainDefaultTimeout = 20 * time.Minute @ tools/desk/cmd/cellctl/drain.go:24
+- drainDefaultHandoffWait = 60 * time.Second @ tools/desk/cmd/cellctl/drain.go:25
+- poll floor 10 * time.Millisecond @ tools/desk/cmd/cellctl/drain.go:35
+- cadenceStopWait = 20 * time.Second @ tools/desk/cmd/cellctl/cadence.go:419
+- downOwnerWait = cadenceStopWait @ tools/desk/cmd/cellctl/down.go:79
+- lease poll 100 * time.Millisecond @ tools/desk/cmd/cellctl/cadence.go:484
+- cell-wide STOP file mode 0600 @ tools/desk/cmd/cellctl/cadence.go:325
+- down STOP file mode 0600 (O_CREATE|O_EXCL) @ tools/desk/cmd/cellctl/down_settle.go:194
+- config dir mode 0o700 @ tools/desk/cmd/cellctl/lifecycle.go:310
+- pause flag mode 0o600 (O_CREATE|O_EXCL) @ tools/desk/cmd/cellctl/lifecycle.go:315
+- handoff dir mode 0o700 @ tools/desk/cmd/cellctl/lifecycle.go:647
+- private dir mode 0o700 @ tools/desk/cmd/cellctl/lifecycle.go:853
+- private file mode 0o600 @ tools/desk/cmd/cellctl/lifecycle.go:857
+
+Rank: every entry is a reversible operational knob that an edit and a release can undo. The file modes rank first, because a wider mode would let another account read or plant lifecycle records. The stop and owner waits come next, then the drain timings.
+RISK-VALUE: DERIVED — private file mode = 0o600 @ tools/desk/cmd/cellctl/lifecycle.go:857 — the brief requires receipts written 0600 with O_CREAT|O_EXCL|O_NOFOLLOW into a cell-owned 0700 directory. Owner-only read/write is the narrowest mode that still lets the owning account rewrite the file, and the same call carries O_EXCL and oNoFollow.
+RISK-VALUE: DERIVED — private dir mode = 0o700 @ tools/desk/cmd/cellctl/lifecycle.go:853 — the brief names a cell-owned 0700 directory. Owner-only traversal keeps other accounts from listing it or racing the temporary name.
+RISK-VALUE: DERIVED — cadenceStopWait = 20 * time.Second @ tools/desk/cmd/cellctl/cadence.go:419 — step 1 of the brief's per-role stop is "the role's STOP file, a 20 s lease wait", the same bound that cell-wide down already used. The idle re-measure runs after it.
+RISK-VALUE: DERIVED — downOwnerWait = cadenceStopWait @ tools/desk/cmd/cellctl/down.go:79 — the per-role stop waits for the interactive owner within the same 20 s bound as step 1, so the brief's single stated wait is not widened. It resolves to the literal above.
+RISK-VALUE: DERIVED — drainPollMax = 10 * time.Second @ tools/desk/cmd/cellctl/drain.go:23 — the brief says drain polls "at most every 10s". drainPollCap takes a tenth of the bound, capped at this value.
+RISK-VALUE: DERIVED — drainDefaultHandoffWait = 60 * time.Second @ tools/desk/cmd/cellctl/drain.go:25 — the brief says "drain --now stops after a 60s handoff bound".
+
+Attempts: (1) 2026-12-03T04:01:18Z to 2026-12-03T04:08:01Z, the host verifyrun witness above, 14 rows executed (1, 1b, 1c, 1d, 1e, 1f, 2, 3, 4, 5, 6, 8j, 8, 8a). Row 7 was refused on its placeholder. The attempt is uncredited (credit-unchecked), per the credit check above. The supplemental check ran after it, from 04:08:27Z to 04:08:38Z, and discharges no row.
+
+**VERIFY: BLOCKED** — 14 of 15 rows pass on the tool witness (1, 1b, 1c, 1d, 1e, 1f, 2, 3, 4, 5, 6, 8j, 8, 8a). Row 7 is could-not-run: it is the driver's operator row (gate:human) under medici-finance/assay#5472, and a dispatched verifier is not permitted to execute it. No acceptance obligation was observed to fail.
+
+
 
 
 ## Review
