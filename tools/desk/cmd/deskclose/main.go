@@ -90,8 +90,9 @@ USAGE:
       never authority: when given it must name an EXISTING item (verified by a read),
       and it is required for human-decided (the close NAMES the continuing work). A
       queued decision requires an unedited human choice of an offered option. The
-      command adds and confirms human-decided, then removes needs-decision before
-      closing. not-planned refuses either decision label. PRs are refused; an
+      command adds and confirms human-decided, then removes needs-decision (and the
+      older decision-needed spelling) before closing. not-planned refuses every
+      decision label. PRs are refused; an
       already-closed issue is a no-op.
   deskclose --version
 

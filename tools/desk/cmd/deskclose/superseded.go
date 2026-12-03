@@ -61,6 +61,15 @@ const labelProposed = "superseded?"
 // two agree — the dispute's whole effect is that every later close is refused.
 const labelNeedsDecision = "needs-decision"
 
+// labelDecisionNeeded is the older spelling of the pending-decision label. Adopters still
+// carry it, so every read of "is this issue waiting on a human decision" goes through
+// pendingDecisionLabels / hasPendingDecision, never a comparison with one spelling.
+const labelDecisionNeeded = "decision-needed"
+
+// pendingDecisionLabels are the labels that mean "a human decision is still owed". A
+// human-decided close removes every one of them; a requeue under any of them opens a round.
+var pendingDecisionLabels = []string{labelNeedsDecision, labelDecisionNeeded}
+
 // The proposal and verdict envelopes. HTML comments so they render invisibly; versioned
 // so a schema change is detectable rather than silently mis-parsed. Field lines are
 // plain `Key: value` inside the envelope, tolerant of prose underneath (the same
@@ -496,9 +505,9 @@ func disputeProposal(c common, n int, target string, targetKind deskkit.TargetKi
 		a.log(deskkit.ResultRefused, err.Error())
 		return err
 	}
-	if itemHasLabel(it, labelNeedsDecision) {
+	if pending := pendingDecisionOn(it); len(pending) > 0 {
 		a.log(deskkit.ResultNoop, "already on the decision queue")
-		fmt.Fprintf(out, "noop\t%s\talready carries %s — it is the human's\n", itemRef(c.repo, n, labelTargetOf(it)), labelNeedsDecision)
+		fmt.Fprintf(out, "noop\t%s\talready carries %s — it is the human's\n", itemRef(c.repo, n, labelTargetOf(it)), pending[0])
 		return nil
 	}
 	if err := refuseDecisionItem(c.repo, it); err != nil {

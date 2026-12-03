@@ -234,6 +234,12 @@
       "file": "cmd/deskclose/triage.go",
       "old": "\tif sameRepo && sameItem {",
       "new": "\tif true || sameRepo && sameItem {"
+    },
+    {
+      "name": "the legacy decision-needed spelling stops counting as a pending decision (#8120: a human-decided close leaves it on the issue and applies no human-decided)",
+      "file": "cmd/deskclose/superseded.go",
+      "old": "var pendingDecisionLabels = []string{labelNeedsDecision, labelDecisionNeeded}",
+      "new": "var pendingDecisionLabels = []string{labelNeedsDecision}"
     }
   ]
 }
