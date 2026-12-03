@@ -425,10 +425,11 @@ follow the bundle through the CI drift check. The rules are:
    readers that judge credit (`credit()`, `creditAcceptanceRuns`, `crossCoverageSpan`), the
    format-1 cutoff if O4 adopts one, the held-scan regexes, the verifier prompt and the verify loop's inline clause and probe together.
    Under (d), the same release also ships the image-digest field in the dispatcher
-   record, written from the paired-release pin where the record's binding is built
+   record, taken from the dispatcher's own desk-tools release (see (d)) and written where
+   the record's binding is built
    (`tools/desk/internal/deskkit/verifierattestation.go:381`, `verifiercrossrepo.go:264`,
    on `deskcore/attestation/attestation.go:36-51`), with a fixture in the shared
-   `testdata/credit-records/` set that holds the statusgen and deskkit record readers to
+   `statusgen/testdata/credit-records/` set that holds the statusgen and deskkit record readers to
    the same verdict on it (`statusgen/containercredit.go:27-30`).
    The writer stays inert until a row is tagged `service:<name>` and runs under the D3
    lane.
@@ -437,9 +438,11 @@ follow the bundle through the CI drift check. The rules are:
    statusgen refuses to close the bracket (see the table). That fails closed, but an
    operator sees it as a mysterious refusal, so the pin moves together.
 3. The landing desk runs `--bracket-digest --credit` from a statusgen at or after that
-   release, and the board's cross-repository coverage runs on the paired statusgen. An
-   older reader's silent pass, shown in the table, is the one fail-open path. It is closed
-   by the pin, not by the format.
+   release, and the board's cross-repository coverage runs on the paired statusgen. Among
+   the readers in the table, an older reader's silent pass is the one fail-open path. It
+   is closed by the pin, not by the format. This rule covers that reader pairing only; the
+   S1 format-1 fall-back is a separate open path that no pairing closes (see
+   "Compatibility" and O4).
 4. The plugin bundle that carries the new verify-desk and pr-review-desk landing wording,
    with its regenerated `.cursor` copies, is released at a plugin version that
    `paired-versions.yaml` pairs with that statusgen release. The verify-desk applies the
@@ -500,10 +503,24 @@ judged. The keys O4 offers, measured against that:
   identity today (`statusgen/containercredit.go:440-446`), so (d) needs a new record field.
   The field holds the image digest only, so that case (iii) of A12 compares a digest with
   a digest. The dispatcher side writes it, in deskkit, where the record's binding is
-  built, and takes the value from the paired-release pin it carries, never from an
-  argument passed when the record is prepared, which is how model and tier enter the
-  binding today (`tools/desk/internal/deskkit/verifierattestation.go:324-336`). Rule 1
-  ships it with the writer.
+  built. Where the value comes from decides whether (d) holds:
+  - **Source.** The value ships with the dispatcher's own released desk-tools build, as a
+    value the release publishes and installs beside the binary, and the dispatcher reads
+    it from that install. It is never read from a file in the checked-out tree. deskkit's
+    pin readers read `.assay-versions` from a checkout root
+    (`tools/desk/internal/deskkit/pins.go:100-115`), the verify-runner image pins live in
+    the tree (`docs/release-images.md`, `containers/k8s/release-images.json`), and on the
+    pre-merge route the home the record is prepared against is the head of the change
+    under verification (`tools/desk/internal/deskkit/verifierattestation.go:337-367`). A
+    read from the tree would let that change supply the reference digest, so an older
+    image would land in case (ii) of A12 and reopen S1 with the field present. The value
+    is not compiled in, because rule 2 builds the image from the same release's statusgen,
+    so its digest exists only after the binaries are built.
+  - **Not an argument.** It is never an argument passed when the record is prepared,
+    which is how model and tier enter the binding today
+    (`tools/desk/internal/deskkit/verifierattestation.go:324-336`).
+  - **New work.** Nothing on the dispatcher side reads a verify-runner digest today. Rule
+    1 ships the field, its source and its test with the writer.
   - **Not candidates.** The host's open-step receipt and an admission check run by the
     host fail the same test (c) fails. Both are produced by the bracketing host of the
     run being judged (`statusgen/containerbracket.go:30-33`, 41-42), the host that also
@@ -571,7 +588,7 @@ the lines are text, and the server is not run.
 | A9 | A format-2 witness closed by a statusgen from before the release | The close step refuses | A compatibility note in the release check, run against the previous pinned binary |
 | A10 | `Service-Env: row=1 service=pg-local ASSAY_TEST_DOCKER_HOST=inherited`, or a `Service-Env:` name that row 1's tag does not declare | Refusal (amended D1: those values are always scrubbed, so naming one means the scrub failed or the line is forged). The `DOCKER_` name is refused at close and at credit; the undeclared name at credit, which has the tag | `findContainerBlock` test; `spanServiceProblem` test |
 | A11 (S2) | The run is attested at `source=R`, where row 1 is tagged `service:pg-local`. Its span lacks `Service-Teardown:`. After the run, a commit drops row 1's Env tag (or declares an extra name), and credit runs on the edited brief | `credit=not-credited`. The map read at `R` still requires the teardown, and the current Env differs from it, so the reason names row 1 and the drift. The edit cannot relax the requirement | Credit fixture with a two-commit git history; the same fixture through `creditAcceptanceRuns` with the edited text as `protectedVerify` |
-| A12 (S1, per the O4 ruling) | A tagged row 1 in a format-1 bracket (no service lines), tested for the key O4 chooses only. Case (i): the chosen key's fact is at or after the writer. Case (ii): that fact is older. Under (d), the fact is the writer identity in the dispatcher record, and two more cases apply. Case (iii): the span's `Container-Image:` differs from that identity, naming an older or a newer image. Case (iv): the record carries no writer identity | Under (d): (i) `credit=not-credited`, naming row 1 and the missing service lines; (ii) credited as today; (iii) `credit=not-credited`, naming the disagreement between the span and the recorded identity; (iv) a format-2 span bound to such a record is `credit=not-credited`, naming the missing writer identity; a format-1 row is credited as today if the ruling accepts the residual; if it binds the absent branch to a creation-time fact, a format-1 row is credited as today only where that fact places the run before the field shipped, and `credit=not-credited` otherwise. Under (b) or (c): (i) and (ii) as under (d). Under (a): (i) and (ii) credited as today. If the O4 ruling sets aside a landing-date key, moving the landing date earlier or later changes no result | Credit fixture per case for the chosen key, including, under (d), a fixture whose span names an older image than the record, one whose span names a newer image, one whose record has no writer identity, and, for the rule the ruling chooses, one whose span made after the field shipped names a record without it; if the landing-date key is set aside, a test that varies only the Evidence row's Date cell and asserts the same result |
+| A12 (S1, per the O4 ruling) | A tagged row 1 in a format-1 bracket (no service lines), tested for the key O4 chooses only. Case (i): the chosen key's fact is at or after the writer. Case (ii): that fact is older. Under (d), the fact is the writer identity in the dispatcher record, and two more cases apply. Case (iii): the span's `Container-Image:` differs from that identity, naming an older or a newer image. Case (iv): the record carries no writer identity | Under (d): (i) `credit=not-credited`, naming row 1 and the missing service lines; (ii) credited as today; (iii) `credit=not-credited`, naming the disagreement between the span and the recorded identity; (iv) a format-2 span bound to such a record is `credit=not-credited`, naming the missing writer identity; a format-1 row is credited as today if the ruling accepts the residual; if it binds the absent branch to a creation-time fact, a format-1 row is credited as today only where that fact places the run before the field shipped, and `credit=not-credited` otherwise. Under (b) or (c): (i) and (ii) as under (d). Under (a): (i) and (ii) credited as today. If the O4 ruling sets aside a landing-date key, moving the landing date earlier or later changes no result | Credit fixture per case for the chosen key, including, under (d), a fixture whose span names an older image than the record, one whose span names a newer image, one whose record has no writer identity, and, for the rule the ruling chooses, one whose span made after the field shipped names a record without it; a deskkit test in which the home tree, at a change head that edits the verify-runner pin, names a different image from the dispatcher's released value, and the record carries the released value; if the landing-date key is set aside, a test that varies only the Evidence row's Date cell and asserts the same result |
 | A13 (S3) | A cross-repository source-only pass whose selected run has a matching bracket, row 1 tagged at the `tracking-source=` revision, and no `Service-Teardown:` | `coverageCrossSource` holds, with an `AcceptanceProblem` naming row 1. The row is not covered | `crossCoverageSpan` unit test with a row map; a coverage fixture over a two-repository layout |
 | A14 (S2) | The brief cannot be read at the bound revision (a shallow clone, or the brief path absent there) | `credit=not-credited`, with a reason naming the unreadable revision. Never credited on the current text | Credit fixture with the revision missing from the object store |
 
@@ -589,8 +606,11 @@ Evidence that would show the design is wrong:
 - **Confidentiality.** No value field exists in the grammar. A leak cannot pass a strict
   reader. Shown by A7.
 - **Compatibility.** Format-1 output stays byte-identical (A8). The new format fails closed
-  on old writers and close steps (A9). The one fail-open path is an old `--bracket-digest`
-  reader, closed by the release pairing. An old skill or prompt landing check fails
+  on old writers and close steps (A9). There are two fail-open paths. An old
+  `--bracket-digest` reader is one, and the release pairing closes it (rule 3). The S1
+  format-1 fall-back is the other, and no pairing closes it: a tagged service row in a
+  format-1 bracket stays credited until O4 is ruled, under (a), and under the accept
+  answer to O4's sub-question. Only a cutoff the ruling adopts closes it. An old skill or prompt landing check fails
   closed on the extended `span-lines=` form, and the plugin pairing (rule 4) closes it.
 - **Change risk.** The touched files change often. Commits on main in the 90 days to the pin
   date:
@@ -636,11 +656,13 @@ is three parts, and a fourth under (d):
 - under (d), the dispatcher-side change: the image-digest field in deskkit's record
   binding (`tools/desk/internal/deskkit/verifierattestation.go:381`,
   `verifiercrossrepo.go:264`, on `deskcore/attestation/attestation.go:36-51`), the
-  value taken from the paired-release pin, the reader-parity fixture in
-  `testdata/credit-records/`, and, if the O4 sub-question binds the absent branch to a
+  value shipped with the dispatcher's own desk-tools release and read from that install,
+  never from the checked-out tree (new work), the deskkit test that a change editing the
+  verify-runner pin does not change the recorded digest, the reader-parity fixture in
+  `statusgen/testdata/credit-records/`, and, if the O4 sub-question binds the absent branch to a
   creation-time fact, that fact and its check.
 
-All three ship under the pairing rules above. The Env grammar change that lets a
+All four, the fourth only under (d), ship under the pairing rules above. The Env grammar change that lets a
 `service:` tag declare an `ASSAY_TEST_*` name is not in this split: it belongs to the #8273
 lane under amended D1.
 
