@@ -17,8 +17,15 @@ import (
 // reaction writes in shipped code, keyed by file and enclosing function. The
 // writes sit outside the Forge interface, so the outbound-checked wrappers
 // never see them; only the guarded standalone verb may reach them.
-func standaloneReactionWriteSites(t *testing.T, root string) map[string]int {
+func standaloneReactionWriteSites(t *testing.T, root string, names ...string) map[string]int {
 	t.Helper()
+	if len(names) == 0 {
+		names = []string{"addChangeReaction", "addChangeAward"}
+	}
+	watched := map[string]bool{}
+	for _, name := range names {
+		watched[name] = true
+	}
 	sites := map[string]int{}
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -54,8 +61,7 @@ func standaloneReactionWriteSites(t *testing.T, root string) map[string]int {
 				if !ok {
 					return true
 				}
-				switch sel.Sel.Name {
-				case "addChangeReaction", "addChangeAward":
+				if watched[sel.Sel.Name] {
 					sites[rel+":"+enclosing+":"+sel.Sel.Name]++
 				}
 				return true
@@ -99,6 +105,35 @@ var later = (*GitHubForge).addChangeReaction
 	}
 	if got := standaloneReactionWriteSites(t, root); !reflect.DeepEqual(got, want) {
 		t.Fatalf("scan missed planted reaction writes: got %v, want %v", got, want)
+	}
+}
+
+// regression: #8258
+func TestCommentReactionWriteSites(t *testing.T) {
+	want := map[string]int{
+		"internal/deskkit/standalonecommentreaction.go:AddCommentReaction:addNoteReaction": 1,
+		"internal/deskkit/standalonecommentreaction.go:AddCommentReaction:addNoteAward":    1,
+	}
+	got := standaloneReactionWriteSites(t, deskTreeRoot, "addNoteReaction", "addNoteAward")
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("comment reaction writes must be reached only through the guarded AddCommentReaction: got %v, want %v", got, want)
+	}
+}
+
+func TestCommentReactionScanSeesPlant(t *testing.T) {
+	root := t.TempDir()
+	const source = `package deskkit
+func bypass(g *GitHubForge, l *GitLabForge) {
+	_ = g.addNoteReaction(ForgeRepo{}, 1, 2, "eyes")
+	_ = l.addNoteAward(ForgeRepo{}, 1, 2, "eyes")
+}
+`
+	if err := os.WriteFile(filepath.Join(root, "caller.go"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"caller.go:bypass:addNoteReaction": 1, "caller.go:bypass:addNoteAward": 1}
+	if got := standaloneReactionWriteSites(t, root, "addNoteReaction", "addNoteAward"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("scan missed planted comment reaction writes: got %v, want %v", got, want)
 	}
 }
 
