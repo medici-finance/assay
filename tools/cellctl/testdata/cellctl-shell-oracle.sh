@@ -1980,22 +1980,91 @@ codex_skills_discoverable(){
 
 # ensure_codex_resident_rules <worktree>: codex has no Claude-style SessionStart hook to carry the
 # resident operating rules, so on the codex arm they travel in AGENTS.md instead
-# (docs/adopting-assay.md "Running Assay on Codex" §2). Appends the pre-generated fragment
-# (plugins/assay/codex/AGENTS-assay.md, produced from resident-rules.md by `harnessgen resident`)
-# to the WORKTREE's AGENTS.md at boot, once — idempotent on a marker string unique to the fragment,
-# so a re-boot of the same worktree never duplicates it.
+# (docs/adopting-assay.md "Running Assay on Codex" §2). The fragment is a SHIPPED artifact
+# (codex/AGENTS-assay.md, produced from resident-rules.md by `harnessgen resident`), so it is read
+# from the newest Assay plugin bundle installed in the session's Codex home
+# (<codex home>/plugins/cache/assay/assay/<X.Y.Z>/), never from CELL_REPO: an adopter's checkout
+# carries no plugins/. The block sits inside the shared Assay bindings delimiters. A block whose
+# version stamp is older than the fragment's is replaced, a current one is left alone, and content
+# outside it is kept byte for byte.
+RESIDENT_HEADING="## Assay resident operating rules"
+RESIDENT_TAIL="See the assay skill bodies for the full operating manual."
+RESIDENT_TRANSPORT=$'\n\n**Desk transport for this repo:**'
+BINDINGS_BEGIN="<!-- assay:bindings:begin -->"
+BINDINGS_END="<!-- assay:bindings:end -->"
+resident_stamp(){
+  local m
+  m="$(grep -oE 'RESIDENT OPERATING RULES \(assay plugin v[0-9]+\.[0-9]+\.[0-9]+\)' <<<"$1" | head -n1)" || true
+  [[ -z "$m" ]] || grep -oE '[0-9]+\.[0-9]+\.[0-9]+' <<<"$m"
+}
+version_max(){ grep . | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1; }
+codex_resident_fragment(){
+  local cache="$1/plugins/cache/assay/assay" d v best=""
+  for d in "$cache"/*/; do
+    [[ -d "$d" ]] || continue
+    v="$(basename "$d")"
+    [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    best="$(printf '%s\n%s\n' "$best" "$v" | version_max)"
+  done
+  if [[ -n "$best" ]]; then printf '%s' "$cache/$best/codex/AGENTS-assay.md"; else printf '%s' "$cache/<version>/codex/AGENTS-assay.md"; fi
+}
+# resident_block_action <block> <fragment stamp>: prints the refresh action and returns 0 when the
+# block is older than the fragment (or unstamped), 1 when it is current, 2 when the fragment itself
+# carries no stamp to compare.
+resident_block_action(){
+  local old o="unstamped"; old="$(resident_stamp "$1")"
+  [[ -n "$2" ]] || return 2
+  if [[ -n "$old" && "$(printf '%s\n%s\n' "$old" "$2" | version_max)" == "$old" ]]; then return 1; fi
+  [[ -z "$old" ]] || o="v$old"
+  printf 'refreshed %s -> v%s' "$o" "$2"
+}
 ensure_codex_resident_rules(){
-  local wt="$1" frag="$CELL_REPO/plugins/assay/codex/AGENTS-assay.md" marker="Assay resident operating rules"
-  [[ -f "$frag" ]] || { echo "NOTICE: no resident-rules fragment at $frag — $wt/AGENTS.md not updated" >&2; return 0; }
-  local target="$wt/AGENTS.md"
-  if [[ -f "$target" ]] && grep -qF "$marker" "$target"; then
-    return 0
+  local wt="$1" target="$1/AGENTS.md" home frag body cur="" new_ver action="" out="" why="" rc=0
+  if [[ "$CELL_KIND" == "scrubbed" ]]; then home="$CELL_HOME/.codex"; else home="${CODEX_HOME:-$HOME/.codex}"; fi
+  frag="$(codex_resident_fragment "$home")"
+  [[ -f "$frag" ]] || { echo "NOTICE: no resident-rules fragment in the installed Assay plugin at $frag — $target not updated" >&2; return 0; }
+  body="$(cat "$frag")"   # trailing newlines trimmed, as the Go port's TrimRight
+  if [[ -f "$target" ]]; then IFS= read -r -d '' cur < "$target" || true; fi
+  new_ver="$(resident_stamp "$body")"
+  local nobegin="${cur//"$BINDINGS_BEGIN"/}" noend="${cur//"$BINDINGS_END"/}"
+  local nb=$(( (${#cur} - ${#nobegin}) / ${#BINDINGS_BEGIN} )) ne=$(( (${#cur} - ${#noend}) / ${#BINDINGS_END} ))
+  local pre_b="${cur%%"$BINDINGS_BEGIN"*}" pre_e="${cur%%"$BINDINGS_END"*}"
+  if [[ "$body" != *"$RESIDENT_HEADING"* ]]; then
+    why="the fragment does not open with \"$RESIDENT_HEADING\""
+  elif (( nb != ne || nb > 1 )) || { (( nb == 1 )) && (( ${#pre_e} < ${#pre_b} )); }; then
+    why="malformed or repeated Assay bindings delimiters in AGENTS.md"
+  elif (( nb == 1 )); then
+    local rest="${cur#*"$BINDINGS_BEGIN"}"; local inner="${rest%%"$BINDINGS_END"*}" post="${rest#*"$BINDINGS_END"}" block="$body"
+    if [[ "$inner" != *"$RESIDENT_HEADING"* ]]; then
+      why="the Assay bindings block carries no \"$RESIDENT_HEADING\" heading"
+    else
+      action="$(resident_block_action "$inner" "$new_ver")" || rc=$?
+      if [[ "$inner" == *"$RESIDENT_TRANSPORT"* ]]; then
+        local suffix="$RESIDENT_TRANSPORT${inner#*"$RESIDENT_TRANSPORT"}"
+        block+="${suffix%"${suffix##*[!$'\n']}"}"
+      fi
+      out="$pre_b$BINDINGS_BEGIN"$'\n'"$block"$'\n'"$BINDINGS_END$post"
+    fi
+  elif [[ "$cur" == *"$RESIDENT_HEADING"* ]]; then
+    local pre="${cur%%"$RESIDENT_HEADING"*}"; local after="${cur#"$pre"}"
+    if [[ "$after" != *"$RESIDENT_TAIL"* ]]; then
+      why="a \"$RESIDENT_HEADING\" block with no \"$RESIDENT_TAIL\" line has no bound to replace"
+    else
+      local headpart="${after%%"$RESIDENT_TAIL"*}"; local rem="${after#*"$RESIDENT_TAIL"}"; local line="${rem%%$'\n'*}"
+      local post="${rem#"$line"}"
+      action="$(resident_block_action "$headpart$RESIDENT_TAIL$line" "$new_ver")" || rc=$?
+      out="$pre$BINDINGS_BEGIN"$'\n'"$body"$'\n'"$BINDINGS_END$post"
+    fi
+  else
+    local full="$BINDINGS_BEGIN"$'\n'"$body"$'\n'"$BINDINGS_END"$'\n' sep=$'\n\n'
+    if [[ -z "$cur" ]]; then sep=""; elif [[ "$cur" == *$'\n\n' ]]; then sep=""; elif [[ "$cur" == *$'\n' ]]; then sep=$'\n'; fi
+    out="$cur$sep$full"; action="appended"
   fi
-  # Decide whether a separating blank line is needed BEFORE opening the append redirection below,
-  # so the size check reads the file in one step and the write is a separate one (shellcheck SC2094).
-  local need_nl=0; [[ -s "$target" ]] && need_nl=1
-  { [[ "$need_nl" == "1" ]] && printf '\n'; cat "$frag"; } >> "$target"
-  echo "[codex] resident-rules fragment appended to $target"
+  (( rc != 2 )) || why="the fragment carries no version stamp, so the existing block cannot be compared"
+  if [[ -n "$why" ]]; then echo "NOTICE: $target not updated from $frag: $why" >&2; return 0; fi
+  (( rc == 0 )) || return 0
+  printf '%s' "$out" > "$target" || { echo "NOTICE: could not write the resident-rules block to $target" >&2; return 0; }
+  echo "[codex] resident-rules block $action in $target (from $frag)"
 }
 
 # check_codex_harness: the preconditions Part 3 of issue-946 asks for, run only when this cell's
