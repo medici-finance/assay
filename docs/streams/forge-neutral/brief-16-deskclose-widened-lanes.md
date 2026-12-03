@@ -1598,7 +1598,7 @@ Host rows (verbatim verifyrun table). verifyrun printed "row 16: fail-first — 
 Verification-Attestation: medici-finance/assay#8249 run=5aca78815e4d12d59d55f4b64f6170aeb1ecc920e3fd608762ee9c31cc4c7158 source=8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
 
 Row results against Expect:
-- Row 1 (check:ci): FAIL, exit 1 in the bracket (expected exit 0). The witness keeps no per-row output. A supplemental re-run with no acceptance credit used the exact row 1 command in the same image and mounts, from 14:30:12Z to 14:35:08Z. It exited 0: cmd/deskclose ok in 0.412s and internal/deskkit ok in 254.303s, against the row's 5m -timeout. Host load average from other sessions was about 12-14. No other verifier work overlapped the admitted row. A load-induced timeout is likely but unproven, so blocker_kind is unknown. This is the same budget class as medici-finance/assay#7027. The earlier container-lane red on this row is medici-finance/assay#6382.
+- Row 1 (check:ci): FAIL, exit 1 in the bracket (expected exit 0). The witness keeps no per-row output. A supplemental re-run with no acceptance credit used the exact row 1 command in the same image and mounts, from 14:30:12Z to 14:35:08Z. It exited 0: cmd/deskclose ok in 0.412s and internal/deskkit ok in 254.303s, against the row's 5m -timeout. Host load average from other sessions was about 12-14. No other verifier work overlapped the admitted row. A load-induced timeout is likely but unproven, so blocker_kind is unknown. The budget class is tracked on medici-finance/assay#8186, where this instance is recorded. The earlier container-lane red on this row is medici-finance/assay#6382.
 - Rows 2-12 (the deskclose suite, plus the positive and negative tests for self-withdraw and verify-gate-refire): pass, exit 0.
 - Row 13 (server-side guard grep): pass, exit 0.
 - Row 14 (ReopenIssue pinned on both backends; GitHub and GitLab golden and coverage tests): pass, exit 0 on every chained command.
@@ -1624,6 +1624,8 @@ RISK-VALUE: verifier role = "verifier" (lanes.go:48) = roletoken.go:45 "verify-d
 RISK-VALUE: verify-gate label = "verify-gate" (trust.go:300) = verify-gate-close.yml:67 condition, guard reopens at :142 — DERIVED (rows 11 and 13 pass)
 
 Attempts: attempt 1 started 2026-12-03T14:22:37Z, finished 2026-12-03T14:30:01Z, rows_run 17. Disposition: uncredited, reason credit-unchecked. bracket-digest --credit on the closed witness file printed credit=could-not-check because the witness is not inside a git work tree. The final container bracket does NOT yet read credit=credited. After this block lands, re-run --credit on the landed Evidence. If it prints credit=credited, the disposition becomes credited.
+
+Credit, read after landing (2026-12-03): `statusgen verifyrun --bracket-digest --witness docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md --credit --source 8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb` on the landed brief at 6591626cf9bb prints bracket=L1589 verdict=match credit=credited, so the attempt's disposition is credited.
 
 Supplemental, with no acceptance credit: one diagnostic re-run of row 1 (above). A supplemental grep-count command for rows 13 and 15 was refused by a client-side guard and was not retried. verifyrun's row results for 13 and 15 stand.
 
