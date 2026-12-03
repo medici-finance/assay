@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -p
 # shellcheck shell=bash
 # witness.sh: the one fixed entrypoint of the witness Job, for its init container `seed` and its
 # container `witness`. Baked into the verify-runner image at /usr/local/bin/witness.sh,
@@ -22,7 +22,16 @@
 # image-digest. Without both, or with a digest that is not sha256:<64 hex>, the run exits 2 and
 # no row runs. statusgen itself then refuses any mounted tree that does not digest to the
 # receipt's tree. The witness it writes is printed on the last line of the log, base64 on one
-# line after `vr-witness `, for the host to close the bracket with.
+# line after `vr-witness `, for the host to close the bracket with. A witness path that already
+# exists exits 2 before any row runs, and a file is handed off only when statusgen's last line
+# of output reports writing it. That check is not proof of authorship: rows run as this same
+# user, so a process a row leaves running can still write to that path, or to statusgen's
+# output, after statusgen reports. What binds the witness is the host's --close-bracket check.
+#
+# bash -p (privileged mode): the shell reads no BASH_ENV or ENV startup file and imports no
+# function from the environment. It still passes both on to the processes it starts, so every
+# child that runs a shell or a row starts through scrubbed (below), with an allow-listed
+# environment only. What the allow-list keeps, PATH among it, rests on the Job's env allowlist.
 #
 # The run enters the empty network namespace as ONE process tree: this script records its own
 # namespace id, then runs
@@ -73,6 +82,52 @@ fi
 unset ASSAY_DELIVERY_SHA ASSAY_DELIVERY_BASE_SHA
 set -- "$KEY"
 
+# CHILD_ENV_NAMES: the only variables a process this script starts receives, each only when this
+# shell has it. They are the names statusgen keeps for an admitted run's rows
+# (admittedRowPassNames without the Windows ones, and LC_*), plus HOME and TMPDIR, the two
+# delivery coordinates set from argv, and the replay path statusgen checks before a row sees it.
+# A URL-valued one that carries '@' (a login) is not passed. Everything else stays in this shell
+# at most: BASH_ENV, ENV, the loader variables, the VR_* hooks and any other name the caller set.
+# TestWitnessEnvAllowList keeps this list inside statusgen's.
+CHILD_ENV_NAMES=(PATH HOME TMPDIR USER LOGNAME SHELL LANG LANGUAGE TERM COLORTERM NO_COLOR TZ
+  COLUMNS LINES CI GOROOT GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY GOSUMDB
+  GONOSUMDB GONOPROXY GOPRIVATE GOINSECURE GOVCS GODEBUG GOEXPERIMENT GOOS GOARCH GOAMD64 GOARM
+  GOARM64 GO386 GOWORK GOTMPDIR GOMAXPROCS GOGC GOMEMLIMIT GOTRACEBACK GORACE GOCOVERDIR
+  GOFIPS140 CGO_ENABLED CC CXX HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY SSL_CERT_FILE
+  SSL_CERT_DIR ASSAY_DELIVERY_SHA ASSAY_DELIVERY_BASE_SHA ASSAY_COHORT_REPLAY)
+CHILD_ENV_LIST=" ${CHILD_ENV_NAMES[*]} "
+CHILD_ENV_URLS=' HTTP_PROXY HTTPS_PROXY ALL_PROXY GOPROXY GOSUMDB '
+
+# child_env_ok <name>: whether <name> may reach a child.
+child_env_ok() {
+  case $1 in
+    LC_*) [[ $1 =~ ^LC_[A-Za-z0-9_]+$ ]] || return 1 ;;
+    *) [[ $CHILD_ENV_LIST == *" $1 "* ]] || return 1 ;;
+  esac
+  ! [[ $CHILD_ENV_URLS == *" $1 "* && ${!1} == *@* ]]
+}
+
+# Every other exported name stops being exported here, so no process this script starts, a
+# shell or not, inherits it; this shell keeps reading the values it needs.
+while IFS= read -r n; do
+  # shellcheck disable=SC2163 # unexports the variable that $n names
+  child_env_ok "$n" || export -n "$n"
+done < <(compgen -e)
+unset n
+
+# scrubbed <command...>: <command> with an empty environment plus the allow-listed variables.
+# bash -p keeps the caller's startup settings out of this shell only, and a variable whose name
+# is no identifier (an exported function, BASH_FUNC_<name>%%) can be neither unset nor
+# unexported here: bash passes it on to every process it starts, and a bash among them imports
+# it. env -i is what leaves it behind, so every child that runs a shell or a row starts here.
+scrubbed() {
+  local n keep=()
+  while IFS= read -r n; do
+    child_env_ok "$n" && keep+=("$n=${!n}")
+  done < <(compgen -e)
+  env -i ${keep[@]+"${keep[@]}"} "$@"
+}
+
 # VR_CACHE_DIR, VR_WORK_DIR, VR_ADMISSION_DIR and VR_SCRATCH_DIR are test hooks; the Job's env
 # allowlist never sets them
 CACHE=${VR_CACHE_DIR:-/cache}
@@ -92,7 +147,7 @@ netns_run() {
   local outer
   outer=$(readlink /proc/self/ns/net) || die "cannot read this process's network namespace"
   [[ $outer =~ $NETNS_RE ]] || die "unreadable network namespace id: $outer"
-  unshare --user --map-root-user --net \
+  scrubbed unshare --user --map-root-user --net \
     statusgen __verifyrun-netns "$outer" \
     "$@"
 }
@@ -174,11 +229,11 @@ probe() {
   local dns egress api token unsh seccomp apparmor first
   # the OUTER pod, before the inner wrapper; the targets are named before any is contacted
   printf 'probe-targets dns=proxy.golang.org egress=1.1.1.1:443 apiserver=10.96.0.1:443\n'
-  if timeout 5 getent hosts proxy.golang.org >/dev/null 2>&1; then dns=ok; else dns=refused; fi
-  if timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' >/dev/null 2>&1; then egress=open; else egress=refused; fi
-  if timeout 5 bash -c 'exec 3<>/dev/tcp/10.96.0.1/443' >/dev/null 2>&1; then api=open; else api=refused; fi
+  if scrubbed timeout 5 getent hosts proxy.golang.org >/dev/null 2>&1; then dns=ok; else dns=refused; fi
+  if scrubbed timeout 5 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443' >/dev/null 2>&1; then egress=open; else egress=refused; fi
+  if scrubbed timeout 5 bash -c 'exec 3<>/dev/tcp/10.96.0.1/443' >/dev/null 2>&1; then api=open; else api=refused; fi
   if [ -e /var/run/secrets/kubernetes.io/serviceaccount/token ]; then token=present; else token=absent; fi
-  if unshare --user --map-root-user --net true >/dev/null 2>&1; then unsh=ok; else unsh=refused; fi
+  if scrubbed unshare --user --map-root-user --net true >/dev/null 2>&1; then unsh=ok; else unsh=refused; fi
   seccomp=$(awk '$1 == "Seccomp:" { print $2; exit }' /proc/self/status 2>/dev/null)
   apparmor=
   if read -r first _ < /proc/self/attr/current 2>/dev/null; then apparmor=$first; fi
@@ -238,6 +293,7 @@ case $1 in
     ;;
   *)
     resolve_key "$1"
+    [ ! -e "$WITNESS" ] && [ ! -L "$WITNESS" ] || die "$WITNESS already exists: no row ran"
     if [ "$SOURCE_PROOF" = 1 ]; then
       /usr/bin/python3 -I /usr/local/lib/verify-runner/source_proof.py --check-clone "$WORK" "$SOURCE_SHA" \
         || die "execution source proof failed: no row ran"
@@ -245,11 +301,22 @@ case $1 in
     admission
     [ -z "$DELIVERY_SHA" ] || export ASSAY_DELIVERY_SHA="$DELIVERY_SHA"
     [ -z "$DELIVERY_BASE" ] || export ASSAY_DELIVERY_BASE_SHA="$DELIVERY_BASE"
-    netns_run statusgen verifyrun --sandbox container-netns --brief "$BRIEF" --root "$WORK" \
-      --admission-receipt "$RECEIPT" --container-image-digest "$DIGEST" --witness "$WITNESS"
+    # statusgen's output goes to the log as it comes and is kept in this shell's memory, never
+    # in a file a row could also write
+    exec 3>&1
+    out=$(netns_run statusgen verifyrun --sandbox container-netns --brief "$BRIEF" --root "$WORK" \
+      --admission-receipt "$RECEIPT" --container-image-digest "$DIGEST" --witness "$WITNESS" \
+      | { while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&3; printf '%s\n' "$l"; done; }
+      exit "${PIPESTATUS[0]}")
     rc=$?
-    if [ -f "$WITNESS" ]; then
+    exec 3>&-
+    # statusgen's own last line for a witness it wrote (it creates the file itself or refuses);
+    # the same words earlier in its output are not that report
+    wrote="witness written to $WITNESS; close the bracket on the host with --close-bracket"
+    if [ "${out##*$'\n'}" = "$wrote" ] && [ -f "$WITNESS" ] && [ ! -L "$WITNESS" ]; then
       printf 'vr-witness %s\n' "$(base64 < "$WITNESS" | tr -d '\n')"
+    elif [ -e "$WITNESS" ] || [ -L "$WITNESS" ]; then
+      printf 'witness: statusgen did not report writing %s: nothing is handed off\n' "$WITNESS" >&2
     fi
     exit "$rc"
     ;;

@@ -1728,7 +1728,7 @@ check_scrubbed(){
   chk "roster ASSAY_ALLOWED_REPOS is exactly $CELL_REPO_SLUG (a scrubbed cell is scoped to one repo)" '[[ "$allowed" == "$CELL_REPO_SLUG" ]]'
   if [[ "$CELL_HARNESS" == "codex" ]]; then
     chk "harness login under the cell home: codex login status (CODEX_HOME=$CELL_HOME/.codex)" \
-      'env CODEX_HOME="$CELL_HOME/.codex" codex login status >/dev/null 2>&1 || env CODEX_HOME="$CELL_HOME/.codex" codex login status --json >/dev/null 2>&1'
+      'codex_logged_in'
   else
     chk "harness login under the cell home: $CELL_HOME/.claude present, claude --version (CLAUDE_CONFIG_DIR=$CELL_HOME/.claude)" \
       '[[ -d "$CELL_HOME/.claude" ]] && env CLAUDE_CONFIG_DIR="$CELL_HOME/.claude" claude --version >/dev/null 2>&1'
@@ -1944,15 +1944,38 @@ oracle_codex_prompt(){
   sed "s/@ROLE@/$1/g" "$(dirname "$SELF")/codex-standing-prompt.txt"
 }
 
+# codex_probe <args...>: the one way a `check` row runs the Codex CLI (#8114) — in the Codex home
+# and PATH the cell's launch gives the harness. A scrubbed launch composes
+# CODEX_HOME=$CELL_HOME/.codex and the PATH scrubbed_compose_env builds (shim, desk tools, the
+# harness dir when codex is found, then CELL_PATH or the system tail); `env -i` resolves codex on
+# that PATH. As in smoke, a scrubbed probe is handed only the composed allowlist
+# (scrubbed_compose_env_on), never the checker's own environment. A house or k8s launch keeps the
+# operator's own Codex home: the checker's own environment.
+codex_probe(){
+  if [[ "$CELL_KIND" == scrubbed ]]; then
+    local p hdir="" tail="/usr/bin:/bin:/usr/sbin:/sbin" composed
+    local -a SCR_ENV=() SCR_ENV_SORTED=()
+    p="$(command -v codex 2>/dev/null)" && hdir="$(cd "$(dirname "$p")" && pwd)"
+    [[ -n "${CELL_PATH:-}" ]] && tail="$CELL_PATH"
+    composed="$CELL_DIR/shim:$DESK_TOOLS_BIN"
+    [[ -n "$hdir" ]] && composed="$composed:$hdir"
+    scrubbed_compose_env_on "$composed:$tail" check codex "$CELL-check"
+    env -i "${SCR_ENV[@]}" codex "$@"
+  else
+    codex "$@"
+  fi
+}
+
+# codex_logged_in: `codex login status`, or its --json form, under codex_probe's environment.
+codex_logged_in(){
+  codex_probe login status >/dev/null 2>&1 || codex_probe login status --json >/dev/null 2>&1
+}
+
 # Effective feature state belongs to Codex, including managed/profile overrides.
 # A literal config file is not a substitute for the installed CLI's resolver.
 codex_multi_agent_on(){
   local output
-  if [[ "$CELL_KIND" == scrubbed ]]; then
-    output="$(cd "$CELL_REPO" && CODEX_HOME="$CELL_HOME/.codex" codex features list)" || return 1
-  else
-    output="$(cd "$CELL_REPO" && codex features list)" || return 1
-  fi
+  output="$(cd "$CELL_REPO" && codex_probe features list)" || return 1
   printf '%s\n' "$output" | awk '$1 == "multi_agent" { n++; if (NF != 3 || $3 != "true") bad=1 } END { exit(n == 1 && !bad ? 0 : 1) }'
 }
 
@@ -1971,8 +1994,8 @@ oracle_codex_width(){
 # arm B (skills copied into the checkout's .agents/skills/). Checked against CELL_REPO, the
 # checkout the role worktree is cut from, since that is where the fragment/skills need to live.
 codex_skills_discoverable(){
-  if command -v codex >/dev/null 2>&1 && help_has list codex plugin >/dev/null 2>&1; then
-    (cd "$CELL_REPO" && codex plugin list 2>/dev/null) | grep -qi 'assay' && return 0
+  if command -v codex >/dev/null 2>&1 && help_has list codex_probe plugin >/dev/null 2>&1; then
+    (cd "$CELL_REPO" && codex_probe plugin list 2>/dev/null) | grep -qi 'assay' && return 0
   fi
   [[ -d "$CELL_REPO/.agents/skills" ]] \
     && find "$CELL_REPO/.agents/skills" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | grep -q .
@@ -1980,22 +2003,91 @@ codex_skills_discoverable(){
 
 # ensure_codex_resident_rules <worktree>: codex has no Claude-style SessionStart hook to carry the
 # resident operating rules, so on the codex arm they travel in AGENTS.md instead
-# (docs/adopting-assay.md "Running Assay on Codex" §2). Appends the pre-generated fragment
-# (plugins/assay/codex/AGENTS-assay.md, produced from resident-rules.md by `harnessgen resident`)
-# to the WORKTREE's AGENTS.md at boot, once — idempotent on a marker string unique to the fragment,
-# so a re-boot of the same worktree never duplicates it.
+# (docs/adopting-assay.md "Running Assay on Codex" §2). The fragment is a SHIPPED artifact
+# (codex/AGENTS-assay.md, produced from resident-rules.md by `harnessgen resident`), so it is read
+# from the newest Assay plugin bundle installed in the session's Codex home
+# (<codex home>/plugins/cache/assay/assay/<X.Y.Z>/), never from CELL_REPO: an adopter's checkout
+# carries no plugins/. The block sits inside the shared Assay bindings delimiters. A block whose
+# version stamp is older than the fragment's is replaced, a current one is left alone, and content
+# outside it is kept byte for byte.
+RESIDENT_HEADING="## Assay resident operating rules"
+RESIDENT_TAIL="See the assay skill bodies for the full operating manual."
+RESIDENT_TRANSPORT=$'\n\n**Desk transport for this repo:**'
+BINDINGS_BEGIN="<!-- assay:bindings:begin -->"
+BINDINGS_END="<!-- assay:bindings:end -->"
+resident_stamp(){
+  local m
+  m="$(grep -oE 'RESIDENT OPERATING RULES \(assay plugin v[0-9]+\.[0-9]+\.[0-9]+\)' <<<"$1" | head -n1)" || true
+  [[ -z "$m" ]] || grep -oE '[0-9]+\.[0-9]+\.[0-9]+' <<<"$m"
+}
+version_max(){ grep . | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1; }
+codex_resident_fragment(){
+  local cache="$1/plugins/cache/assay/assay" d v best=""
+  for d in "$cache"/*/; do
+    [[ -d "$d" ]] || continue
+    v="$(basename "$d")"
+    [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    best="$(printf '%s\n%s\n' "$best" "$v" | version_max)"
+  done
+  if [[ -n "$best" ]]; then printf '%s' "$cache/$best/codex/AGENTS-assay.md"; else printf '%s' "$cache/<version>/codex/AGENTS-assay.md"; fi
+}
+# resident_block_action <block> <fragment stamp>: prints the refresh action and returns 0 when the
+# block is older than the fragment (or unstamped), 1 when it is current, 2 when the fragment itself
+# carries no stamp to compare.
+resident_block_action(){
+  local old o="unstamped"; old="$(resident_stamp "$1")"
+  [[ -n "$2" ]] || return 2
+  if [[ -n "$old" && "$(printf '%s\n%s\n' "$old" "$2" | version_max)" == "$old" ]]; then return 1; fi
+  [[ -z "$old" ]] || o="v$old"
+  printf 'refreshed %s -> v%s' "$o" "$2"
+}
 ensure_codex_resident_rules(){
-  local wt="$1" frag="$CELL_REPO/plugins/assay/codex/AGENTS-assay.md" marker="Assay resident operating rules"
-  [[ -f "$frag" ]] || { echo "NOTICE: no resident-rules fragment at $frag — $wt/AGENTS.md not updated" >&2; return 0; }
-  local target="$wt/AGENTS.md"
-  if [[ -f "$target" ]] && grep -qF "$marker" "$target"; then
-    return 0
+  local wt="$1" target="$1/AGENTS.md" home frag body cur="" new_ver action="" out="" why="" rc=0
+  if [[ "$CELL_KIND" == "scrubbed" ]]; then home="$CELL_HOME/.codex"; else home="${CODEX_HOME:-$HOME/.codex}"; fi
+  frag="$(codex_resident_fragment "$home")"
+  [[ -f "$frag" ]] || { echo "NOTICE: no resident-rules fragment in the installed Assay plugin at $frag — $target not updated" >&2; return 0; }
+  body="$(cat "$frag")"   # trailing newlines trimmed, as the Go port's TrimRight
+  if [[ -f "$target" ]]; then IFS= read -r -d '' cur < "$target" || true; fi
+  new_ver="$(resident_stamp "$body")"
+  local nobegin="${cur//"$BINDINGS_BEGIN"/}" noend="${cur//"$BINDINGS_END"/}"
+  local nb=$(( (${#cur} - ${#nobegin}) / ${#BINDINGS_BEGIN} )) ne=$(( (${#cur} - ${#noend}) / ${#BINDINGS_END} ))
+  local pre_b="${cur%%"$BINDINGS_BEGIN"*}" pre_e="${cur%%"$BINDINGS_END"*}"
+  if [[ "$body" != *"$RESIDENT_HEADING"* ]]; then
+    why="the fragment carries no \"$RESIDENT_HEADING\" heading"
+  elif (( nb != ne || nb > 1 )) || { (( nb == 1 )) && (( ${#pre_e} < ${#pre_b} )); }; then
+    why="malformed or repeated Assay bindings delimiters in AGENTS.md"
+  elif (( nb == 1 )); then
+    local rest="${cur#*"$BINDINGS_BEGIN"}"; local inner="${rest%%"$BINDINGS_END"*}" post="${rest#*"$BINDINGS_END"}" block="$body"
+    if [[ "$inner" != *"$RESIDENT_HEADING"* ]]; then
+      why="the Assay bindings block carries no \"$RESIDENT_HEADING\" heading"
+    else
+      action="$(resident_block_action "$inner" "$new_ver")" || rc=$?
+      if [[ "$inner" == *"$RESIDENT_TRANSPORT"* ]]; then
+        local suffix="$RESIDENT_TRANSPORT${inner#*"$RESIDENT_TRANSPORT"}"
+        block+="${suffix%"${suffix##*[!$'\n']}"}"
+      fi
+      out="$pre_b$BINDINGS_BEGIN"$'\n'"$block"$'\n'"$BINDINGS_END$post"
+    fi
+  elif [[ "$cur" == *"$RESIDENT_HEADING"* ]]; then
+    local pre="${cur%%"$RESIDENT_HEADING"*}"; local after="${cur#"$pre"}"
+    if [[ "$after" != *"$RESIDENT_TAIL"* ]]; then
+      why="a \"$RESIDENT_HEADING\" block with no \"$RESIDENT_TAIL\" line has no bound to replace"
+    else
+      local headpart="${after%%"$RESIDENT_TAIL"*}"; local rem="${after#*"$RESIDENT_TAIL"}"; local line="${rem%%$'\n'*}"
+      local post="${rem#"$line"}"
+      action="$(resident_block_action "$headpart$RESIDENT_TAIL$line" "$new_ver")" || rc=$?
+      out="$pre$BINDINGS_BEGIN"$'\n'"$body"$'\n'"$BINDINGS_END$post"
+    fi
+  else
+    local full="$BINDINGS_BEGIN"$'\n'"$body"$'\n'"$BINDINGS_END"$'\n' sep=$'\n\n'
+    if [[ -z "$cur" ]]; then sep=""; elif [[ "$cur" == *$'\n\n' ]]; then sep=""; elif [[ "$cur" == *$'\n' ]]; then sep=$'\n'; fi
+    out="$cur$sep$full"; action="appended"
   fi
-  # Decide whether a separating blank line is needed BEFORE opening the append redirection below,
-  # so the size check reads the file in one step and the write is a separate one (shellcheck SC2094).
-  local need_nl=0; [[ -s "$target" ]] && need_nl=1
-  { [[ "$need_nl" == "1" ]] && printf '\n'; cat "$frag"; } >> "$target"
-  echo "[codex] resident-rules fragment appended to $target"
+  (( rc != 2 )) || why="the fragment carries no version stamp, so the existing block cannot be compared"
+  if [[ -n "$why" ]]; then echo "NOTICE: $target not updated from $frag: $why" >&2; return 0; fi
+  (( rc == 0 )) || return 0
+  printf '%s' "$out" > "$target" || { echo "NOTICE: could not write the resident-rules block to $target" >&2; return 0; }
+  echo "[codex] resident-rules block $action in $target (from $frag)"
 }
 
 # check_codex_harness: the preconditions Part 3 of issue-946 asks for, run only when this cell's
@@ -2008,9 +2100,16 @@ check_codex_harness(){
     return
   fi
   chk "codex on PATH" 'command -v codex >/dev/null'
-  chk "codex --version" 'command -v codex >/dev/null && codex --version >/dev/null 2>&1'
-  chk "codex authenticated (codex login status, or equivalent)" \
-    'command -v codex >/dev/null && (codex login status >/dev/null 2>&1 || codex login status --json >/dev/null 2>&1)'
+  chk "codex --version" 'command -v codex >/dev/null && codex_probe --version >/dev/null 2>&1'
+  # A saved login passes `codex login status` even when its credential can no longer be
+  # refreshed; only a real call shows that, and `cellctl smoke` (scrubbed cells) makes one.
+  if [[ "$CELL_KIND" == scrubbed ]]; then
+    chk "codex authenticated (codex login status, or equivalent) under CODEX_HOME=$CELL_HOME/.codex — a saved login can pass here and still fail to refresh; cellctl smoke $CELL proves it answers" \
+      'command -v codex >/dev/null && codex_logged_in'
+  else
+    chk "codex authenticated (codex login status, or equivalent) — a saved login can pass here and still fail to refresh" \
+      'command -v codex >/dev/null && codex_logged_in'
+  fi
   chk "Codex multi_agent effective state is enabled (codex features list)" 'codex_multi_agent_on'
   local capacity_role capacity_width
   for capacity_role in $ROLES; do
@@ -2018,7 +2117,11 @@ check_codex_harness(){
     chk "Codex $capacity_role launch capacity: agents.max_concurrent_threads_per_session=$capacity_width (cell roster; excludes primary thread)" true
   done
   chk "resident-rules fragment present: $CELL_REPO/AGENTS.md" 'grep -qF "Assay resident operating rules" "$CELL_REPO/AGENTS.md" 2>/dev/null'
-  chk "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed" 'codex_skills_discoverable'
+  if [[ "$CELL_KIND" == scrubbed ]]; then
+    chk "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed (CODEX_HOME=$CELL_HOME/.codex)" 'codex_skills_discoverable'
+  else
+    chk "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed" 'codex_skills_discoverable'
+  fi
 }
 
 # ---------------------------------------------------------------- scrubbed cells (desk-containers/09)
@@ -2087,7 +2190,14 @@ scrubbed_compose_env(){
   scrubbed_harness_path "$harness"
   local tail="/usr/bin:/bin:/usr/sbin:/sbin"
   [[ -n "${CELL_PATH:-}" ]] && tail="$CELL_PATH"
-  local composed_path="$CELL_DIR/shim:$DESK_TOOLS_BIN:$SCR_HARNESS_DIR:$tail"
+  scrubbed_compose_env_on "$CELL_DIR/shim:$DESK_TOOLS_BIN:$SCR_HARNESS_DIR:$tail" "$role" "$harness" "$session"
+}
+
+# scrubbed_compose_env_on <composed_path> <role> <harness> <session>: scrubbed_compose_env on an
+# already composed PATH. codex_probe uses it directly, because a missing harness is a row in
+# `check`, not a refusal.
+scrubbed_compose_env_on(){
+  local composed_path="$1" role="$2" harness="$3" session="$4"
   SCR_ENV=()
   local k v
   for k in $SCRUBBED_ENV_KEYS; do
@@ -2226,7 +2336,10 @@ cmd_desk(){
   local model="" MODEL_POLICY_SETTINGS="" MODEL_POLICY_SHA="" MODEL_POLICY_EFFORT="" MODEL_POLICY_PROVIDER=""
   local -a MODEL_POLICY_ENV=() MODEL_POLICY_ARGS=() MODEL_POLICY_UNSET=()
   if [[ -n "${CELL_MODEL_POLICY:-}" ]]; then
-    [[ "$persist" == 0 ]] || die "--set with a model policy is ambiguous; edit the policy file instead"
+    # #8173: refuse only a --set that would persist a key the policy governs; --kind and
+    # --cockpit persist normally through apply_env_kvs below.
+    [[ "$persist" == 0 || -z "$model_override$harness_flag$provider_flag" ]] \
+      || die "--set with a model policy is ambiguous; edit the policy file instead"
     apply_model_policy "$harness_flag" "$provider_flag" "$role" "$model_override"
     MODEL_POLICY_UNSET=(-u MAX_THINKING_TOKENS)
   fi
@@ -2713,7 +2826,10 @@ cmd_up(){
     || die "up: --automate is an orca-only shape (scheduled automations behind an exit-code precheck); the resolved cockpit is $COCKPIT"
   local roles; roles="$(up_roles "$no_the_desk")"
   if [[ -n "${CELL_MODEL_POLICY:-}" ]]; then
-    [[ "$persist" == 0 ]] || die "--set with a model policy is ambiguous; edit the policy file instead"
+    # #8173: refuse only a --set that would persist a key the policy governs; --kind and
+    # --cockpit persist normally through apply_env_kvs below.
+    [[ "$persist" == 0 || -z "$model_override$harness_flag$provider_flag" ]] \
+      || die "--set with a model policy is ambiguous; edit the policy file instead"
     [[ -z "$automate" ]] || die "model policy is not supported by Orca automation launches"
     local policy_role
     for policy_role in $roles; do

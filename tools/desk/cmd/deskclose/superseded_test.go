@@ -452,6 +452,17 @@ func TestSupersededReviewerDisputes(t *testing.T) {
 		}
 	})
 
+	// regression: #8120
+	t.Run("a legacy decision-needed item is a no-op to dispute", func(t *testing.T) {
+		s, rul := prWorld(t)
+		s.items[testRepo+"#90"] = `{"number":90,"title":"stub pr","state":"open","body":"","labels":[{"name":"` + labelDecisionNeeded + `"}],"pull_request":{"merged_at":null}}`
+		s.plantProposal(testRepo, 90, workerLogin, testRepo+"#40")
+		code, out := execCLI(modeSuperseded, "-R", testRepo, "90", "--by", testRepo+"#40", "--dispute", "again", "--rulings", rul)
+		if code != deskkit.ExitOK || len(s.writes()) != 0 || !strings.Contains(out, "noop") || !strings.Contains(out, labelDecisionNeeded) {
+			t.Fatalf("the legacy spelling is already on the queue: want a no-op naming it (exit %d, writes %v)\n%s", code, s.writes(), out)
+		}
+	})
+
 	t.Run("nothing to dispute without a standing proposal", func(t *testing.T) {
 		s, rul := prWorld(t)
 		err := execErr(modeSuperseded, "-R", testRepo, "90", "--by", testRepo+"#40", "--dispute", "x", "--rulings", rul)

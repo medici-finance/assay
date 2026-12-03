@@ -23,8 +23,9 @@ type StandaloneChangeConfig struct {
 	// policy could not be checked. A nil handler writes the diagnostic to stderr.
 	PublicationNotice func(string)
 
-	// Audit receives one record per publication write outcome. PublishComment and
-	// AddReaction record when it is set; PublishReviewComments requires it.
+	// Audit receives one record per publication write outcome. PublishComment,
+	// AddReaction, PublishIssueComment, ReplyToThread and ResolveThread record when it is
+	// set; PublishReviewComments requires it.
 	Audit func(StandaloneAuditRecord)
 
 	// GitLabInstance is the preconfigured GitLab installation URL. The project
@@ -336,14 +337,25 @@ func (c *StandaloneChanges) Comments(number int) ([]StandaloneChangeComment, err
 	return out, nil
 }
 
+// standaloneReadFailure is a forge operation that did not complete: the forge answered
+// with an error status, the transport failed, or the answer could not be verified. It is
+// distinct from a refusal the library itself decides. Only a transport cause is wrapped.
+type standaloneReadFailure struct {
+	text  string
+	cause error
+}
+
+func (e *standaloneReadFailure) Error() string { return e.text }
+func (e *standaloneReadFailure) Unwrap() error { return e.cause }
+
 func standaloneOperationError(operation string, err error) error {
 	var api *ForgeAPIError
 	if errors.As(err, &api) {
-		return fmt.Errorf("%s failed (HTTP %d)", operation, api.Status)
+		return &standaloneReadFailure{text: fmt.Sprintf("%s failed (HTTP %d)", operation, api.Status)}
 	}
 	var transport *url.Error
 	if errors.As(err, &transport) {
-		return fmt.Errorf("%s failed: %w", operation, transport.Err)
+		return &standaloneReadFailure{text: fmt.Sprintf("%s failed: %v", operation, transport.Err), cause: transport.Err}
 	}
-	return fmt.Errorf("%s could not be verified", operation)
+	return &standaloneReadFailure{text: fmt.Sprintf("%s could not be verified", operation)}
 }

@@ -280,6 +280,22 @@ var UnresolvedArgv = []Allowance{
 			"cell's composed PATH; presence probe, launches nothing.",
 	},
 	{
+		Key: "cmd/cellctl/check.go::Cell.codexProbeCtx::<unresolved>",
+		Reason: "runs the local Codex harness (argv[0] is `codex`) for `cellctl check`'s Codex rows on a " +
+			"house or k8s cell, in the checker's own environment; a harness probe, not a forge CLI.",
+	},
+	{
+		Key: "cmd/cellctl/check.go::codexCmdOn::<unresolved>",
+		Reason: "runs the local Codex harness (argv[0] is its path resolved on a scrubbed cell's " +
+			"composed PATH by lookPathIn) for `cellctl check`'s Codex rows; a harness probe, " +
+			"not a forge CLI.",
+	},
+	{
+		Key: "cmd/cellctl/check.go::lookPathIn::<unresolved>",
+		Reason: "exec.LookPath of the harness name (codex) joined onto each absolute entry of a scrubbed " +
+			"cell's composed PATH, to resolve the binary `check` runs; presence probe, launches nothing.",
+	},
+	{
 		Key: "cmd/cellctl/lifecycle.go::Cell.liveClaims::<unresolved>",
 		Reason: "runs the cell's own desksupervise binary from its pinned desk-tools bin directory " +
 			"(`desksupervise status --json --repo <repo> [--root <path>]`) to read the dispatch claims " +
@@ -357,6 +373,12 @@ var UnresolvedArgv = []Allowance{
 		Reason: "runs the Go test binaries muhar -select just built with `go test -c -cover -o` into its own " +
 			"temp dir (two sites: `-test.list`, then one `-test.run ^Name$ -test.coverprofile` per test). " +
 			"argv[0] is that freshly built path, never a forge CLI; the build itself is a constant `go`.",
+	},
+	{
+		Key: "cmd/muhar/direct.go::directMode.runTest::<unresolved>",
+		Reason: "runs the test binary that muhar's internal direct build mode just wrote with `go test -c -o` " +
+			"into its own temp dir, in the suite's package directory, with the suite's own test flags. argv[0] is " +
+			"that freshly built path, never a forge CLI; the build itself is a constant `go`.",
 	},
 	{
 		Key: "cmd/verifyloop/plan.go::baseQueueRows::<unresolved>",
