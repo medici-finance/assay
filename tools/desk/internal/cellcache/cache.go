@@ -66,6 +66,10 @@ type Report struct {
 	// is absent when the policy exports no GOTMPDIR or the directory does not
 	// exist yet, so such a pass serializes exactly as before the sweep existed.
 	Tmp *TmpSweep `json:"tmp_sweep,omitempty"`
+	// Wipe marks a pass run by an explicit wipe, so a launch refusing a wipe
+	// that did not end clean can name the clean that must follow it. Absent
+	// on every other pass, which serializes exactly as before.
+	Wipe bool `json:"wipe,omitempty"`
 	// reclaimable marks a bounded launch refusal that one explicit clean can
 	// clear: the recorded size or free-space margin, or a measurement that is
 	// aged, unstamped, future-dated, missing or overtaken by a top-level
@@ -362,7 +366,7 @@ func (m *manager) check(dry bool) Report {
 }
 
 func (m *manager) checkMode(dry, wipe bool) Report {
-	r := Report{Schema: schema, Policy: m.p, Filesystem: filesystemName(m.dev), DryRun: dry, Outcome: "checked-clean"}
+	r := Report{Schema: schema, Policy: m.p, Filesystem: filesystemName(m.dev), DryRun: dry, Outcome: "checked-clean", Wipe: wipe}
 	if m.scanLimit == 0 {
 		limit, err := deskkit.MaintenanceEntryLimit()
 		if err != nil {
@@ -509,13 +513,21 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	if r.LowWater != nil {
 		r.LowWater.settle(r.After, tr)
 	}
+	// The outcome is decided by the final measurement alone, never by which
+	// pass took it or by the consumer records it found (#8132): a wipe that
+	// kept live consumers' data but left no pressure has measured a cache
+	// within policy, and recording anything else makes admission refuse that
+	// cache until a second, identical measurement replaces the record.
 	if len(r.Failures) > 0 {
 		r.Outcome = "could-not-check"
 		r.Reason = "partial cache measurement or cleanup; inspect failures"
-	} else if (wipe && len(r.SkippedActive) > 0) || pressure(r.After, m.p) {
+	} else if pressure(r.After, m.p) {
 		r.Outcome = "storage-deferred"
 		r.Reason = fmt.Sprintf("cache uses %d logical bytes (budget %d); filesystem has %d available bytes (floor %d); active consumers %d", *r.After.LogicalBytes, m.p.Budget, *r.After.AvailableBytes, m.p.Floor, len(r.SkippedActive))
 	} else if r.After.LogicalBytes != nil && r.After.AvailableBytes != nil {
+		if wipe && len(r.SkippedActive) > 0 {
+			r.Reason = fmt.Sprintf("wipe kept module data and compiler-cache entries younger than the safety floor for %d active consumer record(s); the measurement after it is within policy", len(r.SkippedActive))
+		}
 		// Clean by measurement is not admissible by margin: say which.
 		outside := *r.After.LogicalBytes - r.After.buildBytes
 		r.LaunchShortfall = m.p.shortfall(*r.After.LogicalBytes, &outside, r.After.AvailableBytes)

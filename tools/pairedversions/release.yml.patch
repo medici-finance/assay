@@ -1,0 +1,43 @@
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 4ab6b03..fd6500e 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -2257,4 +2257,17 @@ jobs:
+           basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+ 
++          # COMPATIBILITY CANDIDATE INPUTS (#8261): the release just published
++          # its image record and checksums.txt. Fetch both once; the stamp in
++          # the loop checks the record against checksums.txt before it writes.
++          # curl, not gh: the self-hosted runner ships no gh CLI.
++          compat="${RUNNER_TEMP}/compat-candidate"
++          mkdir -p "$compat"
++          compat_ok=1
++          for asset in release-images.json checksums.txt; do
++            curl -fsSL --retry 3 --retry-connrefused \
++              "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${asset}" \
++              -o "${compat}/${asset}" || compat_ok=0
++          done
++
+           attempts=5
+           attempt=1
+@@ -2331,4 +2344,20 @@ jobs:
+               echo "spec header already at ${hdr} (above ${cut}) — leaving the pending bump in place."
+             fi
++            # COMPATIBILITY CANDIDATE RE-PIN (#8261), in the same commit: pin
++            # the compatibility desk images to the role images this release
++            # published, from its own record. A candidate already on a newer
++            # release is left alone. A refused stamp writes nothing and does
++            # not hold the roll; the pairedversions check reddens once the pin
++            # lags past its grace window. custody.json is never touched.
++            if [ "$compat_ok" = 1 ] && ( cd tools/pairedversions && go run . stamp-candidate --root ../.. \
++                 --record "${compat}/release-images.json" --checksums "${compat}/checksums.txt" ); then
++              mapfile -t compat_paths < <(cd tools/pairedversions && go run . stamp-candidate --paths)
++              git add -- "${compat_paths[@]}"
++              if ! git diff --cached --quiet -- "${compat_paths[@]}"; then
++                bump="${bump} and re-pin the compatibility candidate to ${RELEASE_TAG}"
++              fi
++            else
++              echo "::warning::compatibility candidate not re-pinned to ${RELEASE_TAG} (inputs unavailable or the stamp refused; see above)."
++            fi
+ 
+             if git diff --cached --quiet; then
