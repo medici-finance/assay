@@ -192,7 +192,7 @@ func run(args []string, stdin io.Reader, stderr io.Writer) int {
 				// LOOKUP-FAILED (#8022): both the GraphQL and the REST lookup failed, so the
 				// merged/closed check did not run. Still allowed for now, but announced as a
 				// non-pass and audited as could-not-check — never the silence of "no PR".
-				fmt.Fprintf(stderr, "deskpushguard: LOOKUP-FAILED for %s: the merged/closed PR-state check did NOT run (%v). "+
+				_, _ = fmt.Fprintf(stderr, "deskpushguard: LOOKUP-FAILED for %s: the merged/closed PR-state check did NOT run (%v). "+
 					"This is NOT a pass. Allowing the push for now (fail-open); check by hand with "+
 					"`gh pr list --repo %s --head %s --state all`.\n", ref.branch, err, repo, ref.branch)
 				lookupFailed = append(lookupFailed, uncheckedRef{branch: ref.branch, reason: err.Error()})
@@ -692,7 +692,7 @@ func auditLookupFailed(stderr io.Writer, failed []uncheckedRef) {
 		Result: deskkit.ResultUnwritten,
 		Detail: detail,
 	}); err != nil {
-		fmt.Fprintf(stderr, "deskpushguard: audit log error: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "deskpushguard: audit log error: %v\n", err)
 	}
 }
 
