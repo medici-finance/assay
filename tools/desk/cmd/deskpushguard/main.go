@@ -482,8 +482,8 @@ func parseRepo(url string) (string, error) {
 }
 
 // fetchPR returns the PR info for a branch, (nil, nil) when it POSITIVELY found no PR, and an
-// error when the lookup failed — the LOOKUP-FAILED state (#8022). An error, an empty answer
-// and an unparseable answer are all failures: none of them may collapse into "no PR", which
+// error when the lookup failed — the LOOKUP-FAILED state (#8022). An error, an empty answer,
+// an unparseable answer and an answer with no state are all failures: none of them may collapse into "no PR", which
 // the caller treats as a pass. (nil, nil) comes only from gh's own "no pull requests found".
 func fetchPR(repo, branch string) (*prInfo, error) {
 	// Testing seam: DESKPUSHGUARD_FAKE_STATE overrides gh invocation.
@@ -516,8 +516,13 @@ func fetchPR(repo, branch string) (*prInfo, error) {
 	if err := json.Unmarshal([]byte(out), &info); err != nil {
 		return nil, fmt.Errorf("gh pr view: unparseable answer: %w", err)
 	}
-	if info.Number == 0 || info.State == "" {
-		return nil, fmt.Errorf("gh pr view: answer names no PR number or state")
+	// A MERGED or CLOSED state is a positive answer and is refused whatever the number
+	// says; only a missing state, or an open state with no PR number, is a failed lookup.
+	if info.State == "" {
+		return nil, fmt.Errorf("gh pr view: answer names no PR state")
+	}
+	if info.Number == 0 && info.State != "MERGED" && info.State != "CLOSED" {
+		return nil, fmt.Errorf("gh pr view: answer names no PR number")
 	}
 	return &info, nil
 }

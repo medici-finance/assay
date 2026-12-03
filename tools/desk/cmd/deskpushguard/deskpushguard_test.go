@@ -43,6 +43,14 @@ func main() {
 		fmt.Println("not json")
 		os.Exit(0)
 	}
+	if state == "BLANK" {
+		fmt.Println("{}")
+		os.Exit(0)
+	}
+	if len(state) > 9 && state[:9] == "NONUMBER_" {
+		fmt.Printf("{\"state\":%q}\n", state[9:])
+		os.Exit(0)
+	}
 	fmt.Printf("{\"state\":%q,\"number\":42}\n", state)
 	os.Exit(0)
 }
@@ -280,16 +288,58 @@ func TestLookupErrorIsLoudNotPass(t *testing.T) {
 	}
 }
 
-// An unparseable or empty answer is LOOKUP-FAILED too, never the silent "no PR" it used to
+// An unparseable or empty answer, an answer with no state, and an open state with no PR
+// number are LOOKUP-FAILED too, never the silent "no PR" it used to
 // collapse into.
 //
 // regression: #8022
 func TestBadAnswerIsLookupFailed(t *testing.T) {
-	for _, state := range []string{"GARBAGE", "EMPTY"} {
+	for _, state := range []string{"GARBAGE", "EMPTY", "BLANK", "NONUMBER_OPEN"} {
 		t.Run(state, func(t *testing.T) {
 			rc, out := runLookup(t, state)
 			if rc != deskkit.ExitOK || !strings.Contains(out, "LOOKUP-FAILED for test-branch") {
 				t.Errorf("%s: rc = %d, want 0 with a LOOKUP-FAILED notice. stderr:\n%s", state, rc, out)
+			}
+		})
+	}
+}
+
+// A failed lookup writes one could-not-check (ResultUnwritten) audit line naming the branch,
+// so the log never reads as a refusal or a clean pass.
+//
+// regression: #8022
+func TestLookupFailedIsAudited(t *testing.T) {
+	_, out := runLookup(t, "RESOLVE")
+	entries, err := deskkit.LoadEntries()
+	if err != nil {
+		t.Fatalf("load audit: %v", err)
+	}
+	var found bool
+	for _, e := range entries {
+		if e.Tool == "deskpushguard" && e.Result == deskkit.ResultUnwritten &&
+			strings.Contains(e.Detail, "PR lookup failed (could-not-check)") &&
+			strings.Contains(e.Detail, "test-branch") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no could-not-check audit line for the failed lookup; entries: %+v\nstderr:\n%s", entries, out)
+	}
+}
+
+// A MERGED or CLOSED answer is a positive determination: refused even when the answer
+// carries no PR number, exactly as before #8022.
+//
+// regression: #8022
+func TestMergedOrClosedWithoutNumberRefused(t *testing.T) {
+	for _, state := range []string{"NONUMBER_MERGED", "NONUMBER_CLOSED"} {
+		t.Run(state, func(t *testing.T) {
+			rc, out := runLookup(t, state)
+			if rc != deskkit.ExitRefused {
+				t.Errorf("%s: rc = %d, want %d (refused). stderr:\n%s", state, rc, deskkit.ExitRefused, out)
+			}
+			if strings.Contains(out, "LOOKUP-FAILED") {
+				t.Errorf("%s: a positive MERGED/CLOSED answer was reported as a failed lookup:\n%s", state, out)
 			}
 		})
 	}
