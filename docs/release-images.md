@@ -449,6 +449,20 @@ themselves, and what stays with the Job:
   test hooks) is not the script's to screen before it starts: it rests on the
   Job's env allowlist and admission policy, which are not part of this
   repository.
+- Bash still passes `BASH_ENV`, `ENV` and exported functions on to the
+  processes it starts, so `witness.sh` hands its children an allow-list.
+  Children get only the names statusgen already passes to an admitted run's
+  rows, plus `HOME`, `TMPDIR`, the two delivery coordinates it sets from its
+  own arguments and `ASSAY_COHORT_REPLAY`. Each name is passed only when the
+  caller set it, and a proxy or module-proxy URL carrying `@` is dropped.
+  Every other variable is unexported when the script starts. Every child that
+  runs a shell or a row (the probe's network checks, the namespace wrapper,
+  statusgen and the rows it runs) starts under `env -i` with only those names.
+  An exported function's variable (`BASH_FUNC_<name>%%`) cannot be unexported
+  from inside bash, so only `env -i` leaves it behind. Other children, such as
+  `readlink` and `cp`, run no shell and can still receive it.
+  `TestWitnessEnvAllowList` fails when the list names a variable statusgen does
+  not pass to a row.
 - `stage-cache.sh` refuses a `.` or `..` segment in `--repo`, and a clone whose
   recorded origin is not `https://github.com/<--repo>.git`.
 - It is could-not-check, before any download, when a directory replacement leads
