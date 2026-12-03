@@ -186,6 +186,70 @@ RISK-VALUE: DERIVED — actor guard Author.Type != "User" @ tools/desk/internal/
 
 **VERIFY: PASS** — 3 of 3 rows pass in the closed container bracket (bracket digest verdict=match), and each row is red at base 034614a8c462 under fail-first. The brief has gate: human and risk sensitive-data: yes, so a model cannot sign it off; sign-off and the cutover question go to the human gate.
 
+### Re-verification at 9c64e5c4b4b3 — 2026-12-03, assay-verifier-app[bot] (claude-opus-5-5, strong)
+
+Independent re-verification by assay-verifier-app[bot], not the implementer, at merged main
+9c64e5c4b4b3 under dispatcher attestation medici-finance/assay#8157 (tier strong). Desk tools and
+statusgen v1.0.97 on a darwin arm64 host, declared verifier Git environment, KUBECONFIG=/dev/null.
+No cluster, production or billed endpoint was contacted. Admission (deskdispatch --check-verifier)
+exited 0 before any row ran. The delivering merge is still d9e5c38b9aa1 (medici-finance/assay#7548);
+no commit between it and this source touches the bridge files it added or changed.
+
+All three Verify rows are check:ci and ran network-off in one closed rule-45 container bracket.
+Host open at 03:04:26Z exported the admitted history pack and provisioned a fresh Go module cache
+(sha256:7f8fa9800956). The release-pinned verify-runner v1.0.97 image ran by digest
+sha256:06f160b2470a, which equals the v1.0.97 release verify-runner-image.txt whose checksums.txt
+line verifies, with --network none, a read-only root, all capabilities dropped and the host UID.
+The home and its Git directory were mounted read-only. Host close at 03:14:03Z appended the bracket
+line, and statusgen verifyrun --bracket-digest reports verdict=match with
+span-lines=tree-digest:1,container-image:1,attestation:1.
+
+Fail-first ran in the same container from the history pack: each row exited 1 at the delivering
+merge's first parent 034614a8c462 and 0 at head (Base column). At that base the named tests are
+absent, so the named-PASS guard is what turns each row red there; the supplemental mutation run
+below shows the tests also discriminate on behavior. The closed witness is verbatim:
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedHandoffSubject$' ./contexthandoff/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedHandoffSubject ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=034614a8c462 red rc=1 · head=9c64e5c4b4b3 · delivering=d9e5c38b9aa1 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
+| 2 | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRulingAliasAuthority$' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestRulingAliasAuthority ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=034614a8c462 red rc=1 · head=9c64e5c4b4b3 · delivering=d9e5c38b9aa1 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000002.log |
+| 3 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedVerifySubject$' ./domain/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedVerifySubject ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=034614a8c462 red rc=1 · head=9c64e5c4b4b3 · delivering=d9e5c38b9aa1 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000003.log |
+Tree-Digest: sha256:61cc16f3194b7503564a30d0f8c8b32dbac0c6176fc5a2dfeddd1e03cdd18113
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8157 run=cbf1271933bf1f9db6068e84f82119e0a5448401511e14413312e328234fe102 source=9c64e5c4b4b37b7293997973b3f1f1504bca91ad brief=docs/streams/milestone-support/brief-09-preserve-workflow-subjects-and-human-rulings-across-aliases.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=cbf1271933bf1f9db6068e84f82119e0a5448401511e14413312e328234fe102 source=9c64e5c4b4b37b7293997973b3f1f1504bca91ad tree=sha256:61cc16f3194b7503564a30d0f8c8b32dbac0c6176fc5a2dfeddd1e03cdd18113 witness=sha256:d4fe46faee04867b7f8d5a8e511b20a74b63daccd2b50d3ea749c9c9880b191f opened=2026-12-03T03:04:26Z closed=2026-12-03T03:14:03Z before=receipt after=check-verifier
+
+Supplemental host check, no acceptance credit. From 03:07:28Z to 03:10:56Z the verifier ran the
+declared mutation manifest (09-mutations.json, through 09-mutate.py) offline (GOPROXY=off) in a
+throwaway clone of this source outside the home. All five baselines passed (TestPrefixedHandoffSubject,
+TestPrefixedVerifySubject, TestDecisionGateRulingSubject, TestRulingAliasAuthority,
+TestEvidenceRulingSubjectGate), and 21 of 21 mutations were caught, each turning its named test red.
+The clone was clean afterwards.
+
+Risk-bearing values. The brief declares sensitive-data: yes and gate: human. Enumeration covers the
+non-test Go files of the delivering merge (base 034614a8c462 to d9e5c38b9aa1); line numbers are at
+this source. Ranked by the harm a wrong value does:
+
+1. RulingSubjectCutover = "2026-12-01T00:00:00Z" @ statusgen/workref/subject.go:66 — which
+   subject-less human rulings keep logical-key-only meaning. A ruling admitted under a wrong value
+   is not undone by a later edit.
+2. EvidenceRevision: return 1 for brief-v2 @ statusgen/domain/records.go:84; return 0 for empty or
+   brief-v1 schema @ statusgen/domain/records.go:81.
+3. Actor guard Author.Type != "User" or a "[bot]" login suffix @ tools/desk/internal/deskkit/rulingsubjectgate.go:119.
+4. Landing selector gate == "human" with a non-empty ruling @ tools/desk/cmd/deskevidence/subjectgate.go:65.
+5. Subject line grammar "Ruling-Subject: (\S+) card=(none|sha256:[0-9a-f]{64})" and card digest
+   shape @ statusgen/workref/subject.go:69-70; prefix "Ruling-Subject:" @ statusgen/workref/subject.go:60.
+6. Marker and path patterns: decision-gate marker @ tools/desk/internal/deskkit/rulingsubjectgate.go:79,
+   brief path @ tools/desk/cmd/deskevidence/subjectgate.go:39, typed brief reference @
+   tools/desk/cmd/deskevidence/subjectgate.go:42. Reversible parsing selectors; ranked last.
+
+RISK-VALUE: NAMED, NOT DERIVED — RulingSubjectCutover = "2026-12-01T00:00:00Z" @ statusgen/workref/subject.go:66 — approved design point 4 calls it "a fixed implementation rollout value, recorded when the bridge is enabled", and neither the DR record, the brief nor the spec fixes the value or says why this date. The instant has now passed, so new subject-less rulings already hold; what remains open is whether subject-less rulings created in the week the bridge was released and the cutover had not yet arrived should keep logical-key-only meaning. That is for the human gate (medici-finance/assay#8142).
+RISK-VALUE: DERIVED — EvidenceRevision brief-v2 default = 1 @ statusgen/domain/records.go:84 — approved design point 3: "An omitted version is 1 for brief-v2 and unrevisioned for brief-v1". Mutation omitted-v2-version-zero is caught.
+RISK-VALUE: DERIVED — actor guard Author.Type != "User" @ tools/desk/internal/deskkit/rulingsubjectgate.go:119 — the preserved Actor rule admits only a personal account mapped as a human; on the forge a personal account has type User, and an absent type is could-not-check at line 117. Mutation bot-actor-accepted is caught.
+
+**VERIFY: PASS** — 3 of 3 rows pass in the closed container bracket (verdict=match) and each is red at base 034614a8c462 under fail-first. Gate: human with sensitive-data: yes, so a model cannot sign this off; sign-off and the cutover question stay with the human gate.
+
 ## Review
 
 Gate: human, derived from the declared risks. Independent review checks compatibility and consumer-flow evidence. No reviewer/worker stamp, release permission or acceptance receipt is created by this authoring change.
