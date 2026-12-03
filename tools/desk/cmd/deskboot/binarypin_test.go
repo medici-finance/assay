@@ -401,3 +401,176 @@ func TestBinaryPinStatusgen(t *testing.T) {
 	_, _, err = f.check()
 	wantPinRefusal(t, err, deskkit.HotfixReasonNoPin, "statusgen", "no statusgen pin line at or above")
 }
+
+// scrubbedCell lays out a scrubbed cell's shim directory: each shim/<tool> is a symlink to a
+// wrapper script <cell>/bin/<tool> that execs the pinned binary under the cell's HOME, and the
+// directory also holds a `hooks` symlink to <cell>/bin/hooks (a directory) and a stale,
+// non-executable receipt.json.
+func (f *pinFixture) scrubbedCell(t *testing.T, tools ...string) string {
+	t.Helper()
+	cellDir := filepath.Dir(f.shimDir)
+	cellBin := filepath.Join(cellDir, "bin")
+	if err := os.MkdirAll(filepath.Join(cellBin, "hooks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cellBin, "hooks", "pre-push"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(cellBin, "hooks"), filepath.Join(f.shimDir, "hooks")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.shimDir, "receipt.json"), []byte(`{"release":"v1.0.40"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools {
+		bin := filepath.Join(f.pinned, tool)
+		if err := os.WriteFile(bin, []byte("pinned\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f.scrubbedWrapper(t, tool, bin)
+	}
+	return cellBin
+}
+
+// scrubbedWrapper writes <cell>/bin/<tool> as a wrapper execing target and links shim/<tool>
+// to it, replacing any shim already there.
+func (f *pinFixture) scrubbedWrapper(t *testing.T, tool, target string) {
+	t.Helper()
+	cellDir := filepath.Dir(f.shimDir)
+	wrapper := filepath.Join(cellDir, "bin", tool)
+	body := fmt.Sprintf("#!/bin/sh\nexec env HOME=%s \"%s\" \"$@\"\n", filepath.Join(cellDir, "home"), target)
+	if err := os.WriteFile(wrapper, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.relink(t, tool, wrapper)
+}
+
+// relink points shim/<tool> at target as a symlink.
+func (f *pinFixture) relink(t *testing.T, tool, target string) {
+	t.Helper()
+	link := filepath.Join(f.shimDir, tool)
+	_ = os.Remove(link)
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// regression: #8119
+// TestBinaryPinScrubbedCell: a scrubbed cell's shim directory (symlinks to wrapper scripts in
+// the cell's own bin/, a `hooks` link to a directory, a stale non-executable receipt) passes:
+// each symlinked shim is classified by the path its wrapper execs, and the entries PATH can
+// never run as a command are not tool shims.
+func TestBinaryPinScrubbedCell(t *testing.T) {
+	f := newPinFixture(t, pinNow)
+	f.scrubbedCell(t, "cellctl", "deskboard")
+	f.pinnedShim(t, "deskstatus") // a regular-file shim beside them still passes
+	lines, hot, err := f.check()
+	if err != nil || hot || len(lines) != 1 || lines[0] != "all pinned (v1.0.42)" {
+		t.Fatalf("scrubbed cell = %q hot=%v err=%v", lines, hot, err)
+	}
+}
+
+// regression: #8119
+// TestBinaryPinScrubbedBypass: following a symlink to its wrapper never widens what passes.
+// Every planted bad shim in a scrubbed layout is refused.
+func TestBinaryPinScrubbedBypass(t *testing.T) {
+	outside := "shim target outside the pinned and hotfix dirs"
+	t.Run("cell wrapper execs a stray binary", func(t *testing.T) {
+		f := newPinFixture(t, pinNow)
+		f.scrubbedCell(t, "deskboard")
+		stray := filepath.Join(t.TempDir(), "deskboard")
+		if err := os.WriteFile(stray, []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f.scrubbedWrapper(t, "deskboard", stray)
+		_, _, err := f.check()
+		wantPinRefusal(t, err, outside, stray)
+	})
+	t.Run("cell wrapper execs a sibling wrapper", func(t *testing.T) {
+		// One hop only: a wrapper whose exec target is another cell file is outside the dirs.
+		f := newPinFixture(t, pinNow)
+		cellBin := f.scrubbedCell(t, "deskboard", "deskstatus")
+		f.scrubbedWrapper(t, "deskboard", filepath.Join(cellBin, "deskstatus"))
+		_, _, err := f.check()
+		wantPinRefusal(t, err, outside)
+	})
+	t.Run("symlink escapes the cell to a wrapper", func(t *testing.T) {
+		// The wrapper's exec line names the pinned binary, but it lives outside the cell:
+		// only a wrapper inside the shim's own cell directory is read.
+		f := newPinFixture(t, pinNow)
+		f.scrubbedCell(t, "deskboard")
+		far := filepath.Join(t.TempDir(), "deskboard")
+		body := fmt.Sprintf("#!/bin/sh\nexec \"%s\" \"$@\"\n", filepath.Join(f.pinned, "deskboard"))
+		if err := os.WriteFile(far, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f.relink(t, "deskboard", far)
+		_, _, err := f.check()
+		wantPinRefusal(t, err, outside)
+	})
+	t.Run("symlink to a wrapper elsewhere in the cell", func(t *testing.T) {
+		// Inside the cell but not in its bin/ directory: not a scrubbed-cell wrapper.
+		f := newPinFixture(t, pinNow)
+		f.scrubbedCell(t, "deskboard")
+		home := filepath.Join(filepath.Dir(f.shimDir), "home")
+		if err := os.MkdirAll(home, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		w := filepath.Join(home, "deskboard")
+		body := fmt.Sprintf("#!/bin/sh\nexec \"%s\" \"$@\"\n", filepath.Join(f.pinned, "deskboard"))
+		if err := os.WriteFile(w, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f.relink(t, "deskboard", w)
+		_, _, err := f.check()
+		wantPinRefusal(t, err, outside)
+	})
+	t.Run("symlink escapes to an arbitrary binary", func(t *testing.T) {
+		f := newPinFixture(t, pinNow)
+		f.scrubbedCell(t, "deskboard")
+		f.relink(t, "deskboard", "/bin/sh")
+		_, _, err := f.check()
+		wantPinRefusal(t, err, outside)
+	})
+	t.Run("cell file that is not a script", func(t *testing.T) {
+		// Bytes that look like an exec line inside a non-#! executable are not a wrapper.
+		f := newPinFixture(t, pinNow)
+		cellBin := f.scrubbedCell(t, "deskboard")
+		blob := filepath.Join(cellBin, "deskboard")
+		body := fmt.Sprintf("\x7fELF\"%s\" \"$@\"\n", filepath.Join(f.pinned, "deskboard"))
+		if err := os.WriteFile(blob, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := f.check()
+		wantPinRefusal(t, err, outside, "no #! line")
+	})
+	t.Run("executable entry naming no binary", func(t *testing.T) {
+		// Only an entry PATH can never run is skipped; an executable one is still a shim.
+		f := newPinFixture(t, pinNow)
+		f.scrubbedCell(t, "deskboard")
+		if err := os.Chmod(filepath.Join(f.shimDir, "receipt.json"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := f.check()
+		wantPinRefusal(t, err, outside, "receipt.json")
+	})
+	t.Run("dangling symlink", func(t *testing.T) {
+		f := newPinFixture(t, pinNow)
+		f.scrubbedCell(t, "deskboard")
+		f.relink(t, "deskboard", filepath.Join(filepath.Dir(f.shimDir), "bin", "gone"))
+		_, _, err := f.check()
+		wantPinRefusal(t, err, outside)
+	})
+	t.Run("symlinked hotfix wrapper is still validated", func(t *testing.T) {
+		// A cell wrapper aimed at the overlay is a hotfix and gets every hotfix check.
+		f := newPinFixture(t, pinBase)
+		f.hotfixShim(t, "deskboard", func(e *deskkit.HotfixEntry) { e.Expires = "2026-10-25T20:00:00Z" })
+		f.scrubbedCell(t)
+		f.scrubbedWrapper(t, "deskboard", deskkit.HotfixBinaryPath(f.overlay, "deskboard"))
+		_, hot, err := f.check()
+		wantPinRefusal(t, err, deskkit.HotfixReasonExpired)
+		if !hot {
+			t.Errorf("a symlinked wrapper execing the overlay was not reported as a hotfix")
+		}
+	})
+}
