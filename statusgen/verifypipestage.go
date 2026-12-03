@@ -4,17 +4,22 @@ package main
 //
 // THE PROBLEM. A row shaped `go test ... 2>&1 | grep -cE ...` (Expect `≥ 3`) runs
 // under `bash -o pipefail`, so the row's one exit code is the LAST non-zero stage's.
-// When `go test` stops before running a test (a module that cannot resolve), grep
-// matches nothing, prints `0` and exits 1, and the pipeline exits 1 either way. The
-// runner saw one exit code and one `0`, and recorded `fail` — the same record a
-// real regression gets, though no test ran.
+// When the upstream command could not be run at all, grep matches nothing, prints
+// `0` and exits 1, and the pipeline exits 1. The runner saw one exit code and one
+// `0`, and recorded `fail`, the same record a real regression gets.
 //
 // THE MECHANISM. The row's shell is given an EXIT trap that writes bash's
 // PIPESTATUS array (the stage statuses of the last pipeline it ran) to a file the
-// runner owns. The runner reads it back and passes it to the verdict, which
-// separates "an upstream stage failed and the last stage found nothing" (the
-// command under test did not demonstrably run: could-not-run) from "every upstream
-// stage succeeded and the count fell short" (a real fail).
+// runner owns. The runner reads it back and passes it to the verdict.
+//
+// THE RULE IS NARROW ON PURPOSE. Only an upstream stage that exited 126 or 127 moves
+// a zero-count row to could-not-run. Those are the two statuses a POSIX shell gives a
+// command it could not execute (126) or could not find (127), the same two
+// classifyRowRun already reads as "the shell never ran the check". Every other
+// non-zero upstream status stays fail: `go test` exits 1 both when a module cannot
+// resolve and when a test runs and fails, and a filter such as `grep` exits 1 on a
+// real no-match, so a status of 1 cannot show that the command under test did not
+// run (security S1, correctness F1 on #8066).
 //
 // A stage record is a CLAIM THE RUNNER CHECKS, not a trusted input: it is used only
 // when the pipefail fold of its stages equals the exit the shell really returned,
@@ -34,13 +39,14 @@ import (
 // is nil-safe so the caller needs no branch where the probe could not be made.
 type pipeProbe struct{ path string }
 
-// newPipeProbe makes the file the trap writes. nil when it cannot be made, or on
-// Windows, where a bash path from Go is not a path bash reads.
-func newPipeProbe() *pipeProbe {
+// newPipeProbe makes the file the trap writes, under dir (the row's own scratch
+// in an admitted run; "" is the runner's temp directory). nil when it cannot be
+// made, or on Windows, where a bash path from Go is not a path bash reads.
+func newPipeProbe(dir string) *pipeProbe {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
-	f, err := os.CreateTemp("", "verifyrun-stages-*")
+	f, err := os.CreateTemp(dir, "verifyrun-stages-*")
 	if err != nil {
 		return nil
 	}
@@ -105,23 +111,27 @@ func parseStages(raw string, exit int) []int {
 	return out
 }
 
-// upstreamStageFailed reports the first stage BEFORE the last that exited
-// non-zero, as a 1-based index. ok is false for a single command, an unknown
-// record, or a pipeline whose every upstream stage succeeded.
-func upstreamStageFailed(stages []int) (idx, code int, ok bool) {
+// shellCouldNotRun reports whether status is one a POSIX shell gives a command it
+// could not execute (126) or could not find (127).
+func shellCouldNotRun(status int) bool { return status == 126 || status == 127 }
+
+// upstreamStageNotRun reports the first stage BEFORE the last that exited 126 or
+// 127, as a 1-based index. ok is false for a single command, an unknown record,
+// or a pipeline whose upstream stages exited any other way, 1 included.
+func upstreamStageNotRun(stages []int) (idx, code int, ok bool) {
 	for i := 0; i+1 < len(stages); i++ {
-		if stages[i] != 0 {
+		if shellCouldNotRun(stages[i]) {
 			return i + 1, stages[i], true
 		}
 	}
 	return 0, 0, false
 }
 
-// upstreamNeverReported is the could-not-run note for a count-floor row whose
-// pipeline had an upstream stage fail while the last stage counted nothing. The
-// stage statuses are named so the Evidence cell shows which stage failed.
-func upstreamNeverReported(stages []int, minCount int) (string, bool) {
-	idx, code, ok := upstreamStageFailed(stages)
+// upstreamNotRunNote is the could-not-run note for a count-floor row whose last
+// stage counted nothing after an upstream stage exited 126 or 127. It states the
+// statuses the runner read and what the shell's status means, and nothing more.
+func upstreamNotRunNote(stages []int, minCount int) (string, bool) {
+	idx, code, ok := upstreamStageNotRun(stages)
 	if !ok {
 		return "", false
 	}
@@ -129,6 +139,10 @@ func upstreamNeverReported(stages []int, minCount int) (string, bool) {
 	for i, s := range stages {
 		parts[i] = strconv.Itoa(s)
 	}
-	return fmt.Sprintf("pipeline stage %d of %d exited %d (stage exits %s) and the last stage counted 0 against a minimum of %d: the command under test stopped before it produced a result, so no test is shown to have failed",
-		idx, len(stages), code, strings.Join(parts, ","), minCount), true
+	meaning := "execute"
+	if code == 127 {
+		meaning = "find"
+	}
+	return fmt.Sprintf("pipeline stage %d of %d exited %d (stage exits %s) and the last stage counted 0 against a minimum of %d: exit %d is the status a POSIX shell gives a command it could not %s",
+		idx, len(stages), code, strings.Join(parts, ","), minCount, code, meaning), true
 }

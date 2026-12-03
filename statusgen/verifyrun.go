@@ -541,13 +541,14 @@ func (e expectSpec) verdict(res runResult) (state, note string) {
 		return stateCouldNotRun, res.reason
 	}
 	if res.exit != e.exitCode {
-		// A count-floor row whose upstream stage failed while the last stage counted
-		// nothing never showed the command under test running (#5826): the same
-		// zero count a real regression leaves, but no test failed. could-not-run,
-		// with the stage statuses in the note. Every other piped failure stays fail.
+		// A count-floor row whose last stage counted 0 after an upstream stage
+		// exited 126 or 127 is could-not-run (#5826): the shell reported that it
+		// could not execute or find that command. Any other upstream status,
+		// 1 included, stays fail: a failing test and a filter with no match both
+		// exit 1, so that status cannot show the command did not run.
 		if e.exitCode == 0 && e.minSet && res.exit != 0 {
 			if n, ok := lastInt(res.output); ok && n == 0 {
-				if note, hit := upstreamNeverReported(res.stages, e.minCount); hit {
+				if note, hit := upstreamNotRunNote(res.stages, e.minCount); hit {
 					return stateCouldNotRun, note
 				}
 			}
@@ -987,7 +988,9 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 		plan.env = append(slices.Clip(plan.rowEnv()), runCredentialEnv+"="+credPath)
 	}
 	// A row of an admitted run gets a HOME and a TMPDIR of its own, so it
-	// finds nothing an earlier row of the run left there.
+	// finds nothing an earlier row of the run left there. rowDir, their parent,
+	// also holds the row's stage-status file (verifypipestage.go).
+	var rowDir string
 	if plan.rowScratch != "" {
 		// A row that reads an input the scrub removed (an ASSAY_* variable, or
 		// any other variable the allow-list drops that the row only reads)
@@ -1008,6 +1011,7 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 		}
 		defer removeRowScratch(dir)
 		plan.env = withRowVars(plan.rowEnv(), vars...)
+		rowDir = dir
 	}
 	// Resolve the concrete interpreter argv for the row's declared shell (issue
 	// #1424). For `sh` this is the bash plan resolved and PROBED once for this run
@@ -1052,7 +1056,7 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 	// (verifypipestage.go); cmd/pwsh rows have no PIPESTATUS.
 	var probe *pipeProbe
 	if posixShell {
-		probe = newPipeProbe()
+		probe = newPipeProbe(rowDir)
 		defer probe.close()
 	}
 	argv = append(argv, probe.wrap(unescapePipes(command)))

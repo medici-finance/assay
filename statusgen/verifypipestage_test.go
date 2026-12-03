@@ -1,6 +1,10 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -11,10 +15,16 @@ import (
 // runWitnesses does: one run, one verdict.
 func verifyStageRow(t *testing.T, command, expect string) (state, note string, res runResult) {
 	t.Helper()
+	return verifyStageRowIn(t, t.TempDir(), command, expect)
+}
+
+// verifyStageRowIn is verifyStageRow with the row run from root.
+func verifyStageRowIn(t *testing.T, root, command, expect string) (state, note string, res runResult) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("PIPESTATUS needs a POSIX shell")
 	}
-	res = runVerifyCommand(t.TempDir(), command, 30*time.Second)
+	res = runVerifyCommand(root, command, 60*time.Second)
 	if res.couldNotRun {
 		t.Fatalf("row did not run: %+v", res)
 	}
@@ -22,16 +32,14 @@ func verifyStageRow(t *testing.T, command, expect string) (state, note string, r
 	return state, note, res
 }
 
-// A count-floor row whose upstream stage failed while the last stage counted
-// nothing is could-not-run: the same `0` a real regression leaves, but no test
-// is shown to have failed.
+// A count-floor row whose last stage counted nothing after an upstream stage
+// exited 127 (not found) or 126 (not executable) is could-not-run: the shell
+// reported that it never ran that command.
 //
 // regression: #5826
 func TestPipedCountRowUpstreamFailureIsCouldNotRun(t *testing.T) {
-	// The command under test stops before it runs anything, as `go test` does on
-	// a module it cannot resolve.
 	state, note, res := verifyStageRow(t,
-		`(echo 'go: module cache missing' >&2; exit 1) 2>&1 \| grep -cE -e 'family.*6 manifests' -e 'team.*2 manifests'`,
+		`no-such-command-5826 2>&1 \| grep -cE -e 'family.*6 manifests' -e 'team.*2 manifests'`,
 		"≥ 3")
 	if res.exit != 1 {
 		t.Fatalf("exit = %d, want 1 (grep -c exits 1 on a zero count)", res.exit)
@@ -39,21 +47,89 @@ func TestPipedCountRowUpstreamFailureIsCouldNotRun(t *testing.T) {
 	if state != stateCouldNotRun {
 		t.Fatalf("state = %q (%s), want %q", state, note, stateCouldNotRun)
 	}
-	// The witness names which stage failed.
-	for _, want := range []string{"stage 1 of 2 exited 1", "stage exits 1,1"} {
+	// The witness names which stage exited how, and what that status means.
+	for _, want := range []string{"stage 1 of 2 exited 127", "stage exits 127,1", "could not find"} {
 		if !strings.Contains(note, want) {
 			t.Errorf("note %q does not contain %q", note, want)
 		}
 	}
-	// A second instance of the class, at a shape the first fixture does not touch:
-	// a different upstream command failing a different way, same zero count.
-	state2, note2, _ := verifyStageRow(t, `cat no-such-file-5826 2>&1 \| grep -c zzzz`, "≥ 1")
-	if state2 != stateCouldNotRun || !strings.Contains(note2, "stage exits 1,1") {
-		t.Errorf("second instance: state = %q (%s), want could-not-run naming the stages", state2, note2)
+	// A second instance of the class: a command found but not executable (126).
+	state2, note2, _ := verifyStageRow(t, `: >notexec; ./notexec 2>&1 \| grep -c zzzz`, "≥ 1")
+	if state2 != stateCouldNotRun || !strings.Contains(note2, "stage exits 126,1") || !strings.Contains(note2, "could not execute") {
+		t.Errorf("exit 126: state = %q (%s), want could-not-run naming the stages", state2, note2)
 	}
 	row := witness{ID: "3", Command: "c", State: state, Exit: res.exit, Note: note}.row()
-	if !strings.Contains(row, "could-not-run exit=1") || !strings.Contains(row, "stage exits 1,1") {
+	if !strings.Contains(row, "could-not-run exit=1") || !strings.Contains(row, "stage exits 127,1") {
 		t.Errorf("witness row %q must carry the state and the stage statuses", row)
+	}
+}
+
+// A real `go test` whose test runs and fails exits 1, the same status as a
+// module that cannot resolve. Piped to a count of its own PASS line, the row
+// must record fail: exit 1 does not show the test never ran.
+//
+// regression: #5826
+func TestGoTestFatalUpstreamStaysFail(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("PIPESTATUS needs a POSIX shell")
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Fatalf("go is not on PATH, so this guard cannot run: %v", err)
+	}
+	mod := t.TempDir()
+	for name, body := range map[string]string{
+		"go.mod":        "module example.test/fatal\n\ngo 1.21\n",
+		"fatal_test.go": "package fatal\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) { t.Fatal(\"planted failure\") }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(mod, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Precondition: the module builds and its test runs and fails. Without this,
+	// a module that could not build would also give stages [1 1].
+	pre := exec.Command("go", "test", ".", "-count=1", "-v")
+	pre.Dir, pre.Env = mod, append(os.Environ(), "GOWORK=off")
+	if out, err := pre.CombinedOutput(); err == nil || !strings.Contains(string(out), "planted failure") || !strings.Contains(string(out), "--- FAIL: TestX") {
+		t.Fatalf("the planted test did not run and fail (err %v): %s", err, out)
+	}
+	for _, c := range []struct{ command, expect string }{
+		{`GOWORK=off go test . -run '^TestX$' -count=1 -v 2>&1 \| grep -c '^--- PASS: TestX'`, "≥ 1"},
+		{`GOWORK=off go test . -count=1 -v 2>&1 \| grep -cE '^--- PASS'`, "≥ 3"},
+	} {
+		state, note, res := verifyStageRowIn(t, mod, c.command, c.expect)
+		if len(res.stages) != 2 || res.stages[0] != 1 || res.stages[1] != 1 {
+			t.Fatalf("%s: stages = %v, want [1 1] (output %q)", c.command, res.stages, res.output)
+		}
+		if state != stateFail {
+			t.Errorf("%s: state = %q (%s), want %q: the test ran and failed", c.command, state, note, stateFail)
+		}
+	}
+}
+
+// A filter stage that matched nothing exits 1. The count of 0 is a real
+// absence, so the row stays fail.
+//
+// regression: #5826
+func TestFilterNoMatchUpstreamStaysFail(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("nothing here\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		command string
+		stages  []int
+	}{
+		{`grep -rn 'assay.roster.trust' . \| wc -l`, []int{1, 0}},
+		{`printf x \| grep zzz \| wc -l`, []int{0, 1, 0}},
+		{`(printf -- '--- FAIL: TestManifest\nFAIL\n'; exit 1) 2>&1 \| grep -c '^--- PASS'`, []int{1, 1}},
+	} {
+		state, note, res := verifyStageRowIn(t, root, c.command, "≥ 1")
+		if fmt.Sprint(res.stages) != fmt.Sprint(c.stages) {
+			t.Fatalf("%s: stages = %v, want %v", c.command, res.stages, c.stages)
+		}
+		if state != stateFail {
+			t.Errorf("%s: state = %q (%s), want %q: an upstream exit of 1 stays fail", c.command, state, note, stateFail)
+		}
 	}
 }
 
@@ -145,7 +221,7 @@ func TestParseStagesFoldsLikePipefail(t *testing.T) {
 // A row is never promoted by the record: the reclassification only moves a fail
 // to could-not-run, and a result whose exit matched Expect is judged as before.
 func TestStageRecordNeverCreatesAPass(t *testing.T) {
-	res := runResult{exit: 1, output: []byte("0\n"), stages: []int{1, 1}}
+	res := runResult{exit: 1, output: []byte("0\n"), stages: []int{127, 1}}
 	for _, expect := range []string{"≥ 3", "exit 0; ≥ `1`", "exit 0; output ≥ 2"} {
 		if got, _ := parseExpect(expect).verdict(res); got == statePass {
 			t.Errorf("Expect %q turned a failed pipeline into a pass", expect)
@@ -154,5 +230,29 @@ func TestStageRecordNeverCreatesAPass(t *testing.T) {
 	// Expect names exit 1 itself: the record plays no part.
 	if got, _ := parseExpect("exit 1; ≥ 3").verdict(res); got != stateFail {
 		t.Errorf("an expected non-zero exit with a short count = %q, want fail", got)
+	}
+}
+
+// An admitted run's stage file lives in the row's own scratch, not the runner's
+// temp directory, and goes with it when the row ends (security S3 on #8066).
+//
+// regression: #5826
+func TestAdmittedRowStageFileInScratch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("PIPESTATUS needs a POSIX shell")
+	}
+	plan := resolveShellPlan()
+	plan.rowScratch = t.TempDir()
+	res := runVerifyCommandWith(t.TempDir(),
+		`case "$__assay_stages" in "$TMPDIR"/*|"$HOME"/*) ;; "${TMPDIR%/tmp}"/*) echo inrow ;; esac; no-such-command-5826 2>&1 \| grep -c zzzz`,
+		30*time.Second, nil, plan, rowShellSh)
+	if fmt.Sprint(res.stages) != "[127 1]" {
+		t.Fatalf("stages = %v, want [127 1] (output %q)", res.stages, res.output)
+	}
+	if !strings.Contains(string(res.output), "inrow") {
+		t.Errorf("the stage file is not directly under the row's scratch (output %q)", res.output)
+	}
+	if left, _ := os.ReadDir(plan.rowScratch); len(left) != 0 {
+		t.Errorf("row scratch not emptied: %v", left)
 	}
 }
