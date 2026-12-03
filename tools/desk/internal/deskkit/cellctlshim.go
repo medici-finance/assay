@@ -60,6 +60,28 @@ func RenderCellctlShim(cell, home, ghWrap, bin string) string {
 	).Replace(CellctlShimTemplate)
 }
 
+// CellctlPeerShimTemplate is the desk-verb wrapper for a peer cell (desk-containers/41), whose
+// desks run as the cell's OWN Apps. It never reads the operator's gh login and never sets
+// CELLCTL_GH_AMBIENT (it removes one the caller carried), so a gh child with no role credential
+// of its own fails instead of acting as the operator. It carries the same marker line as
+// CellctlShimTemplate and is admitted by ShimExecTarget on the same byte-equality terms.
+const CellctlPeerShimTemplate = `#!/usr/bin/env bash
+# cellctl shim (__CELL__): run this desk verb with the CELL config-home. a peer cell's desks act as
+# the cell's own Apps: the operator's gh login is never read here and CELLCTL_GH_AMBIENT is never
+# set, so a ` + "`gh`" + ` child with no role credential fails rather than act as the operator.
+exec env -u CELLCTL_GH_AMBIENT HOME="__CELL_HOME__" "__BIN__" "$@"
+`
+
+// RenderCellctlPeerShim is CellctlPeerShimTemplate for one cell and one desk verb binary, by
+// plain replacement as RenderCellctlShim.
+func RenderCellctlPeerShim(cell, home, bin string) string {
+	return strings.NewReplacer(
+		"__CELL__", cell,
+		"__CELL_HOME__", home,
+		"__BIN__", bin,
+	).Replace(CellctlPeerShimTemplate)
+}
+
 // CellctlShimMarker opens the header comment line of every desk-verb shim cellctl generates.
 // A `#!` script carrying a line that starts with it is treated as a shim: its own bytes are never
 // the pinned binary's, so it is either admitted as exactly the generated shim or not at all.
@@ -68,20 +90,37 @@ const CellctlShimMarker = "# cellctl shim ("
 // shimPlaceholder matches one field slot of CellctlShimTemplate.
 var shimPlaceholder = regexp.MustCompile(`__(?:CELL_HOME|CELL|GH_WRAP|BIN)__`)
 
-// shimShape matches CellctlShimTemplate with every field slot captured, and shimSlots names the
-// slot each capture group fills. Extraction only proposes field values; ShimExecTarget admits a
-// shim on byte equality with the re-rendered template, never on this match alone.
-var shimShape, shimSlots = func() (*regexp.Regexp, []string) {
+// shimForm is one admitted shim template: its shape with every field slot captured, the slot
+// each capture group fills, and its renderer. Extraction only proposes field values;
+// ShimExecTarget admits a shim on byte equality with the re-rendered template, never on the
+// match alone.
+type shimForm struct {
+	shape  *regexp.Regexp
+	slots  []string
+	render func(f map[string]string) string
+}
+
+func newShimForm(tmpl string, render func(f map[string]string) string) shimForm {
 	var pat strings.Builder
 	var slots []string
 	last := 0
-	for _, m := range shimPlaceholder.FindAllStringIndex(CellctlShimTemplate, -1) {
-		pat.WriteString(regexp.QuoteMeta(CellctlShimTemplate[last:m[0]]) + `([^"\n]*)`)
-		slots = append(slots, CellctlShimTemplate[m[0]:m[1]])
+	for _, m := range shimPlaceholder.FindAllStringIndex(tmpl, -1) {
+		pat.WriteString(regexp.QuoteMeta(tmpl[last:m[0]]) + `([^"\n]*)`)
+		slots = append(slots, tmpl[m[0]:m[1]])
 		last = m[1]
 	}
-	return regexp.MustCompile(`\A` + pat.String() + regexp.QuoteMeta(CellctlShimTemplate[last:]) + `\z`), slots
-}()
+	return shimForm{regexp.MustCompile(`\A` + pat.String() + regexp.QuoteMeta(tmpl[last:]) + `\z`), slots, render}
+}
+
+// shimForms are the two generated shims: the house template and the peer template.
+var shimForms = []shimForm{
+	newShimForm(CellctlShimTemplate, func(f map[string]string) string {
+		return RenderCellctlShim(f["__CELL__"], f["__CELL_HOME__"], f["__GH_WRAP__"], f["__BIN__"])
+	}),
+	newShimForm(CellctlPeerShimTemplate, func(f map[string]string) string {
+		return RenderCellctlPeerShim(f["__CELL__"], f["__CELL_HOME__"], f["__BIN__"])
+	}),
+}
 
 // shimFieldUnsafe are the bytes that let a field value change what a rendered shim runs: inside a
 // double-quoted bash word `"`, `$`, backtick and backslash are live, and a line break or NUL
@@ -89,7 +128,8 @@ var shimShape, shimSlots = func() (*regexp.Regexp, []string) {
 const shimFieldUnsafe = "\"$`\\\n\r\x00"
 
 // ShimExecTarget reports whether script is a cellctl shim and, when it is, the one binary it runs.
-// A shim is admitted ONLY when its bytes equal CellctlShimTemplate rendered for the field values
+// A shim is admitted ONLY when its bytes equal one generated template (CellctlShimTemplate or
+// CellctlPeerShimTemplate) rendered for the field values
 // it carries, every value is a plain literal, and the binary is an absolute path env(1) runs as a
 // program. Anything else that carries the marker (a hand edit anywhere in the file, a hotfix
 // shim's run-time "$bin", the bash oracle drifting from the Go template) returns isShim=true with
@@ -98,12 +138,19 @@ func ShimExecTarget(script []byte) (target string, isShim bool, err error) {
 	if !bytes.HasPrefix(script, []byte("#!")) || !bytes.Contains(script, []byte("\n"+CellctlShimMarker)) {
 		return "", false, nil
 	}
-	m := shimShape.FindStringSubmatch(string(script))
+	var form shimForm
+	var m []string
+	for _, sf := range shimForms {
+		if m = sf.shape.FindStringSubmatch(string(script)); m != nil {
+			form = sf
+			break
+		}
+	}
 	if m == nil {
 		return "", true, errors.New("not byte-for-byte a generated cellctl shim")
 	}
 	f := map[string]string{}
-	for i, slot := range shimSlots {
+	for i, slot := range form.slots {
 		v := m[i+1]
 		if prev, seen := f[slot]; seen && prev != v {
 			return "", true, errors.New("not byte-for-byte a generated cellctl shim: " + slot + " differs between its uses")
@@ -117,7 +164,7 @@ func ShimExecTarget(script []byte) (target string, isShim bool, err error) {
 	if !filepath.IsAbs(bin) || strings.Contains(bin, "=") {
 		return "", true, errors.New("cellctl shim binary " + bin + " is not an absolute path env(1) runs as a program")
 	}
-	if RenderCellctlShim(f["__CELL__"], f["__CELL_HOME__"], f["__GH_WRAP__"], bin) != string(script) {
+	if form.render(f) != string(script) {
 		return "", true, errors.New("not byte-for-byte a generated cellctl shim")
 	}
 	return bin, true, nil
