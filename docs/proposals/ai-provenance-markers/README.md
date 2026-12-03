@@ -81,7 +81,8 @@ already pushed.
 
 **Success observable:** on an adopter with the policy set to `require` and the C3 job enabled,
 a change whose role-authored commits lack exactly one well-formed trailer fails that required
-CI check. C3 is the only binding layer. C1 refuses such a push before it leaves the machine
+CI check. Where C3 cannot attribute commits to a role (a session-user GitLab adopter), it
+fails as could-not-check instead, never passes (section 4.4). C3 is the only binding layer. C1 refuses such a push before it leaves the machine
 when the pre-push hook runs, but it is advisory: a push the hook does not run for skips C1
 (section 4.3). Every draft `deskpr create` opens carries the configured label. On an adopter
 with the policy unset, behaviour is byte-identical to today.
@@ -100,7 +101,7 @@ of these stops and escalates. It does not relax the control.
 | Model-stamp authority | `modelstamp.go:117-127` | The worker never writes `authored-*` or `dispatched-*` labels. The provenance label uses a separate name with no overlap, and no capability floor, auto-lane or verifier admission reads it. |
 | Trust gate | roster trust read | Trailer and label are self-asserted text. No trust, admission or gate decision reads them as identity. |
 | Commit identity binding | `roleinit.go:797-801`; `docs/adopting-assay-gitlab.md:184-216` | The trailer supplements commit identity and never replaces it. `ASSAY_GITLAB_ROLE_EMAILS` validation and the commit-identity preflight are unchanged. |
-| Off-by-default | new | With no policy key set, no refusal, stamp or label happens, and no unconfigured adopter is ever refused. A policy key that is set but invalid fails closed (the recommended default): it shows as `INVALID` in the effective-config block and every push the check runs on is refused (exit 5) until it is fixed, following the `ASSAY_GITLAB_ROLE_EMAILS` precedent (`docs/adopting-assay-gitlab.md:209-211`). An invalid value is never read as `off`, because a typo in `require` would then turn enforcement off with no signal. If the configuration cannot be read at all, the check reports could-not-check, never a pass. |
+| Off-by-default | new | With no policy key set, no refusal, stamp or label happens, and no unconfigured adopter is ever refused. A policy key that is set but invalid shows as `INVALID` in the effective-config block and is never read as `off`, because a typo in `require` would then turn enforcement off with no signal. What an invalid value refuses is open decision D11 (section 5), which needs a human ruling. The recommended default refuses only the act that key governs (section 4.1), so an invalid label name never refuses a push. The closest existing handling has the same per-act shape and refuses no push: an invalid `ASSAY_GITLAB_ROLE_EMAILS` makes every GitLab role refuse to stamp (exit 5) while the rest of the roster keeps working (`docs/adopting-assay-gitlab.md:210-211`). If the configuration cannot be read at all, the check reports could-not-check, never a pass. |
 | Leak-sweep and secret-scan gates in CI | existing workflows | Unchanged. No trailer-shaped exemption is added to any pattern file. |
 | No-force-push / merge-never-rebase | push guard | No option may rewrite commits that have already been pushed to add a trailer. |
 
@@ -138,10 +139,16 @@ make anything read it; the loader's parse must read it as well (`rosterconfig.go
 - `ASSAY_PROVENANCE_TRAILER_KEY`: the trailer key, default `Assay-Role`, validated as a Git
   trailer token. A key in the reserved set is refused as invalid, compared case-insensitively.
   The reserved set holds at least `Co-authored-by` and `Signed-off-by` (R5 forbids the first,
-  and forges and DCO tooling read both as authorship or sign-off), and the trailer keys Assay
-  already reads: `Brief`, `Authors`, `Issue`, `Cross-repo-brief` and `On-behalf-of`. So an
-  adopter cannot configure the marker into a vendor attribution line the D1 ruling keeps
-  forbidden. Decision D2 may instead fix the key and drop this setting.
+  and forges and DCO tooling read both as authorship or sign-off), and the keys Assay already
+  reads. Those are the change-body trailers `Brief`, `Authors`, `Issue`, `Cross-repo-brief` and
+  `On-behalf-of`; the body line `Worker-Attestation`
+  (`tools/desk/internal/deskkit/workerattestation.go:38`); and the commit trailer
+  `Retires-test`, which the test ledger parses from commit messages
+  (`tools/desk/internal/testledger/ledger.go:397-401`). This list is the minimum at the pinned
+  commit, not a closed list: the implementing brief re-derives it from the trailer and body-line
+  readers in `tools/desk` at its own head. So an adopter cannot configure the marker into a
+  vendor attribution line the D1 ruling keeps forbidden, or into a key another tool already
+  reads. Decision D2 may instead fix the key and drop this setting.
 - `ASSAY_PROVENANCE_TRAILER_FIELDS`: a subset of `role,harness,tier`, default `role`
 - `ASSAY_PROVENANCE_LABEL`: empty (default, no label) or a label name, validated against the
   forge's label-name rules
@@ -149,6 +156,18 @@ make anything read it; the loader's parse must read it as well (`rosterconfig.go
 The key names are placeholders. Decision D2 asks the owner to confirm the namespace. The
 effective-config block the desk tools already print shows each value, including `INVALID`,
 the same way `ASSAY_GITLAB_ROLE_EMAILS` is shown today.
+
+**An invalid value refuses only the act its key governs (recommended default; open decision
+D11, which needs a human ruling).** The first three keys govern the trailer. An invalid
+`ASSAY_PROVENANCE_TRAILER` refuses the trailer check's push at C1 (exit 5), fails C3 where an
+adopter enabled it, and makes C2 stamp nothing, because the intended mode cannot be known. An
+invalid `ASSAY_PROVENANCE_TRAILER_KEY` or `ASSAY_PROVENANCE_TRAILER_FIELDS` refuses what the
+trailer policy in force would do with it: under `require`, the C1 push (exit 5) and C3; under
+`stamp`, the C2 stamp only, reported, with no push refused; with the trailer policy unset or
+`off`, nothing, and the value is only shown as `INVALID`. An invalid `ASSAY_PROVENANCE_LABEL` refuses only the label
+step at `deskpr create`, reported the way a label-write failure is (section 4.5); it never
+refuses a push or the trailer check. A push refusal for an invalid value is a refusal outside
+D4's bound ("only when the adopter set `require`"), which is why D11 needs its own ruling.
 
 ### 4.2 Trailer value check
 
@@ -222,9 +241,21 @@ one session-user address, so "authored by a role identity" cannot be read from t
 field. Two consequences:
 
 - In `require` mode on a session-user adopter, C1 and C3 cannot tell an agent commit from a
-  human commit by author, and no other binding names the role either. C3 reports
+  human commit by author, and no binding C1 or C3 reads names the role either. C3 reports
   could-not-check for commits it cannot attribute, never a pass. C1's behaviour is open
   decision D10, below.
+
+**The CI conclusion of a C3 could-not-check.** A required check whose run ends `neutral` or
+`skipped` satisfies GitHub branch protection, and a GitLab job marked `allow_failure` does not
+block a merge, so either would turn could-not-check into a pass in effect. C3 therefore ends a
+could-not-check run with a failing conclusion: check-run conclusion `failure` on GitHub, and a
+failed job not marked `allow_failure` on GitLab. Its summary says could-not-check and names the
+unattributable commits, so a reader can tell it from a missing or malformed trailer. The job
+never uses `neutral`, `skipped`, `continue-on-error` or `allow_failure` for this case. The
+consequence on a session-user adopter: with C3 enabled in `require` mode, every change whose
+commits C3 cannot attribute fails C3, so C3 there blocks by blanket refusal until the attribution
+gap is closed. That is why enabling C3 is part of D3, which needs a human ruling, and why an
+adopter on the session-user model is told this before enabling it (brief 5).
 - Under the per-role service-account model (`ASSAY_GITLAB_ROLE_EMAILS` bound), the author
   address identifies the role, and the trailer's role field must agree with it. A mismatch is
   refused.
@@ -245,11 +276,21 @@ limits:
   a session controls its own environment" (`roletoken.go:145-151`). An agent can clear or
   change it, and a human shell that sets it is read as that role.
 - It is often absent. An operator's shell has no `DESK_LOOP`, so its pushes resolve to no role.
-- It names the session, not the worktree. The worktree-scoped configuration `deskwt role-init`
-  writes is `user.name` and `user.email` only (`tools/desk/cmd/deskwt/roleinit.go:797-801`).
-  On a session-user adopter that is the address the human also commits as
-  (`docs/adopting-assay-gitlab.md:212-213`). Nothing on the push path names a role per
-  worktree.
+- It names the session, not the worktree. The pre-push check reads no worktree-scoped role
+  value, and none exists in a form it could read. `deskwt role-init` writes two kinds of
+  worktree-scoped configuration. The first is the commit identity, `user.name` and `user.email`
+  (`tools/desk/cmd/deskwt/roleinit.go:797-801`). On a session-user adopter that is the address
+  the human also commits as (`docs/adopting-assay-gitlab.md:212-213`). The second is the role's
+  Git transport, written through `wireRoleTransport` (`roleinit.go:417`): the worktree's origin
+  fetch and push URLs (`tools/desk/cmd/deskwt/transport.go:240-248`, `:284`), a reset of the
+  unscoped `credential.helper` chain (`roleinit.go:535`, `:560`), and a host-scoped credential
+  helper built from the role (`roleCredentialPath(role, ...)` at `roleinit.go:544`, the helper
+  at `:554-557`, written at `:563`). Git consults that helper when the worktree pushes over
+  https, so a per-worktree value derived from the role does sit on the push path. It is still
+  not a role binding C1 can read. It holds a shell command and the path of a credential file,
+  not a role name; nothing in the pre-push check parses it; reading a role back out of a
+  credential command would couple provenance to credential wiring; and a session can rewrite
+  its own worktree configuration, the same weakness option B of D10 names below.
 
 So `DESK_LOOP` is not an identity signal, consistent with R-e and the Trust gate row in
 section 3. On a session-user adopter, an empty role is not evidence that a push is a human's,
@@ -264,12 +305,17 @@ This draft does not choose.**
   reversed. Cost: on such an adopter C1 enforces nothing, and how the hook acts on that
   could-not-check follows its existing handling (today it announces, audits and allows the
   push: `tools/desk/cmd/deskpushguard/main.go:251-264`). C3 cannot attribute those commits
-  either (example 5), so `require` is not enforced there. It is only made visible.
+  either. Where the adopter has not enabled C3, `require` is therefore not enforced on such an
+  adopter, only made visible. Where the adopter has enabled C3, its could-not-check fails the
+  check (see "The CI conclusion of a C3 could-not-check" above and example 5), so `require`
+  there blocks every unattributable change rather than checking it.
 - **Option B: specify a new worktree role binding.** A role value written into the worktree's
   scoped configuration at `role-init`, read by C1 in place of `DESK_LOOP`. This is a new
   identity signal, so it is a human-ruled identity decision. The brief would have to say who
   may write the binding and why a session cannot rewrite its own, since today nothing stops a
-  session editing its worktree configuration.
+  session editing its worktree configuration. The role-derived credential helper `role-init`
+  already writes (above) does not remove that need: it does not name the role in a form C1
+  reads, and it has the same rewrite weakness.
 
 ### 4.5 Change label
 
@@ -285,20 +331,21 @@ label is decision D7.
 
 Each open decision has a recommended default. "Human ruling" means the decision belongs to the
 fixed human-gated set (a security control, a resident rule, a required check, or identity) and
-cannot be taken as a reversible desk default. D1 is decided; D2 to D10 remain open.
+cannot be taken as a reversible desk default. D1 is decided; D2 to D11 remain open.
 
 | # | Decision | Recommended default | Needs a human ruling? |
 |---|---|---|---|
 | D1 | Does an opt-in provenance trailer and label conflict with resident rule R5 (no attribution lines)? Should R5 be clarified to exempt a policy-configured marker? | **Decided: option A.** R5 is clarified: vendor and harness attribution lines (`Co-Authored-By`, generated-with) stay forbidden, and an adopter-configured role marker from a closed value set, off by default, is allowed. This repository's own policy stays `off`. Ruling: https://github.com/medici-finance/assay/issues/8297#issuecomment-7390436116 | **Yes**, and it is recorded. R5 is a resident rule shipped to every adopter. |
 | D2 | Config key namespace and trailer key default (`ASSAY_PROVENANCE_*`, `Assay-Role`) | As in 4.1, with the reserved-key refusal. Alternative: fix the key and drop `ASSAY_PROVENANCE_TRAILER_KEY`. | No. Reversible naming before release. |
 | D3 | Commit enforcement point: C1 / C2 / C3 combination, and confirmation that `writeguard` is not the place | C1 for `require`, C2 for `stamp`, C3 opt-in; `writeguard` unchanged | **Yes** for C1 and C3: the first changes the pre-push guard and the second adds a required check. C2 alone would be a reversible default. |
-| D4 | Does `require` mode refuse at the hook (exit 5) or warn and leave the decision to CI? | Refuse at the hook, but only when the adopter set `require` | Yes, as part of D3. A new refusal in a guard is a control change. |
+| D4 | Does `require` mode refuse at the hook (exit 5) or warn and leave the decision to CI? | Refuse at the hook, but only when the adopter set `require` | Yes, as part of D3. A new refusal in a guard is a control change. What a set but invalid value refuses is D11. |
 | D5 | Are model ids allowed as a trailer field? | No. Role, harness and tier only. A model id is not a secret, but it changes often and is already recorded by the attested `authored-model:` label. | No. Reversible scope choice. |
 | D6 | Squash-merge: require adopters to configure a squash template that keeps trailers, or document the gap? | Document the gap and recommend merge commits or a template. Do not enforce it. | No. Documentation. |
 | D7 | Label lifecycle after create: re-apply on `deskpr update` if removed? | No. Apply once at create. Removal is a visible human act. | No. |
 | D8 | L1 or L2 (label only, or label plus body line)? | L1 | No. |
 | D9 | Harness field: which values, and how the check reads them | Every value in `cellctl`'s `harnessValues` (`claude`, `codex`, `cursor`). The one definition moves, unchanged, to an internal package that `cellctl` and the check both import. Alternatives: admit only the `claude`/`codex` subset the native container plan accepts; or keep the list in `cellctl` and pin a second copy to it with a parity test. | No. Reversible; no control or identity changes. |
 | D10 | C1 on a session-user GitLab adopter, where no signal attributes a push to a role (section 4.4). **OPEN; owner: the driver.** | Not chosen. Option A, recommended: report could-not-check, never a pass, because it adds no identity surface and can be reversed. Option B: specify a new worktree role binding. | **Yes.** Option B is a new identity signal, so the decision belongs to a human. |
+| D11 | A policy key set to an invalid value (a typo such as `requrie`, a reserved trailer key, a bad label name): what does it refuse? (section 4.1, section 3 Off-by-default row) | Never read as `off`; always shown as `INVALID`. Refuse only the act the key governs: an invalid trailer policy refuses the C1 push (exit 5), fails C3 where enabled and stops C2; an invalid trailer key or field list refuses what the trailer policy in force would do; an invalid label name refuses only the label step at `deskpr create`, never a push. Alternatives: refuse every push while any key is invalid (broader than the problem, and an invalid label would stop every push); or report could-not-check at the hook and leave refusal to C3 (an invalid `require` then enforces nothing client-side). | **Yes.** An invalid-value push refusal is a new guard refusal outside D4's bound (D4 refuses only when the adopter set `require`), so it is a control change. |
 
 ## 6. Acceptance examples for the eventual briefs
 
@@ -319,14 +366,22 @@ hermetically against fixture repositories and fake forges. None needs a live ser
    is refused by the value check and, independently, still scanned by the outbound check.
 4. A trailer whose role disagrees with the bound GitLab role address is refused.
 5. On a session-user GitLab adopter, C3 reports could-not-check for an unattributable commit,
-   never a pass.
+   never a pass: the run ends with conclusion `failure` on the GitHub fake (never `neutral` or
+   `skipped`) and as a failed job not marked `allow_failure` on the GitLab fake, and its summary
+   names could-not-check and the commit (section 4.4).
 6. `deskpr create` with a label configured applies it on both forge fakes. A label-write failure
    after creation is reported and leaves the draft and its merge hold intact.
 7. The provenance label never matches any reader of `authored-*` or `dispatched-*`.
 8. A trailer key set to a reserved key in any letter case (`co-authored-by`, `SIGNED-OFF-BY`,
-   `On-Behalf-Of`) shows as `INVALID` and is refused (section 4.1).
-9. A policy key set to an invalid value (for example `requrie`) shows as `INVALID` and the
-   push is refused (exit 5). It is never treated as `off` (section 3, Off-by-default row).
+   `On-Behalf-Of`, `retires-test`) shows as `INVALID` and is never used as the trailer key.
+   What is refused waits on D11. Under its recommended default: with the trailer policy at
+   `require`, the push is refused at C1 (exit 5) naming the key; at `stamp`, C2 stamps nothing
+   and says so, and no push is refused; at `off` or unset, nothing is refused (section 4.1).
+9. A policy key set to an invalid value shows as `INVALID` and is never treated as `off`
+   (section 3, Off-by-default row). What it refuses waits on D11. Under its recommended
+   default: `ASSAY_PROVENANCE_TRAILER=requrie` refuses the push at C1 (exit 5) naming the key;
+   an invalid `ASSAY_PROVENANCE_LABEL` with the trailer policy unset refuses no push, and
+   `deskpr create` opens the draft, applies no label and reports the invalid label key.
 
 ## 7. How implementation follows
 
@@ -346,7 +401,9 @@ human `decided-by` stamp. No such record exists for this proposal, and the D1 ru
 one. This draft does not create a record and asserts no ruling beyond D1.
 
 D10 is also open and belongs to the driver. Until it is ruled, brief 2 does not specify C1's
-behaviour on a session-user adopter.
+behaviour on a session-user adopter. D11 is open and needs a human ruling too. Until it is
+ruled, briefs 1 to 3 do not specify what an invalid value refuses beyond showing it as
+`INVALID` and never reading it as `off`.
 
 Once approved, a likely decomposition is:
 
@@ -355,7 +412,8 @@ Once approved, a likely decomposition is:
    to the shared internal package (D9), so the check reads the same single list `cellctl` does.
 3. `deskpr create` label (L1) on both forges.
 4. Optional: the C2 `prepare-commit-msg` stamp and the C3 CI job, each gated on its own ruling.
-5. Adopter documentation, including the GitLab identity interaction and the squash gap.
+5. Adopter documentation, including the GitLab identity interaction, what C3 does on a
+   session-user adopter (section 4.4), and the squash gap.
 6. The R5 wording change that carries the D1 ruling, in `plugins/assay/resident-rules.md`.
 
 Brief 6 lands no later than brief 2, so no adopter can turn on a marker that R5 still forbids.
