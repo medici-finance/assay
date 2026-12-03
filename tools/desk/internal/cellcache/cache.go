@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,8 +38,9 @@ type Report struct {
 	After         Measurement `json:"after"`
 	SkippedActive []string    `json:"skipped_active"`
 	// SweptStale names the consumer records this pass proved stale and
-	// removed (a dry run: would remove): records whose holder lock could be
-	// taken, so no process of the consumer's tree is alive. Absent when none.
+	// removed (a dry run: would remove): records whose child process group
+	// had no process left and whose holder lock could be taken, so no process
+	// that stayed in the group or kept the lock is alive. Absent when none.
 	SweptStale []string `json:"swept_stale,omitempty"`
 	Reclaimed  int64    `json:"reclaimed_logical_bytes"`
 	// TrimmedBuild counts compiler-cache entries removed by the age trim, and
@@ -1004,9 +1006,18 @@ func CheckRecorded(root string, dry bool) (Report, error) {
 // The record file carries an exclusive holder lock (flock) taken before its
 // content is written. The supervisor keeps it open for the consumer's whole
 // lifetime and hands it to the child (Inherit) without close-on-exec, so the
-// whole process tree shares it. The kernel drops the lock only when the last
-// process holding it has exited; only then can a sweep take it, and only then
-// is the record stale (liveRecords).
+// child, its exec chain and plain fork/exec descendants that keep the
+// descriptor share it. The kernel drops the lock only when the last
+// descriptor sharing it is closed, or when any holder unlocks it (they share
+// one open file description).
+//
+// A descendant a runtime spawns with only stdio (Python subprocess, Node/Bun
+// child_process) or one that closes the descriptor does not hold the lock, so
+// the record also names the child's process group (process.Starter): the
+// runner starts the child as the leader of a new group, and every descendant
+// stays in it unless it moves itself to another group or session. A record
+// is stale only when its lock can be taken AND that group has no process
+// left (liveRecords).
 type Lease struct {
 	policy Policy
 	record string
@@ -1017,6 +1028,10 @@ type Lease struct {
 	// the enrolling manager has closed.
 	held *deskkit.HeldLock
 	root *os.Root
+	// size is the record's length: Starting and Started append at it with
+	// positioned writes, never at the descriptor's offset, which the child
+	// tree shares.
+	size int64
 }
 
 // recordLockName is the lock name a consumer record's holder lock carries in
@@ -1068,18 +1083,77 @@ func recordName(name string) bool {
 // `recover --confirm-stopped`.
 const recordMarker = "holder-lock-v1"
 
-// recordLimit bounds a record read: a timestamp and the marker.
+// recordStarting is the third line of a marked record, appended before the
+// child starts; recordGroup prefixes the fourth, appended once it has: the
+// child's process group. A record that says starting but names no group
+// (the supervisor stopped in between) is never proved stale: a child may
+// have started, in a group no record names.
+const (
+	recordStarting = "starting"
+	recordGroup    = "group "
+)
+
+// recordLimit bounds a record read: a timestamp, the marker, the starting
+// line and the group line.
 const recordLimit = 128
 
-// parseRecord reads a consumer record: its enrollment time, and whether it
-// carries the holder-lock marker. A timestamp-only record is a legacy one.
-func parseRecord(b []byte) (time.Time, bool, error) {
+// record is a parsed consumer record. group is 0 until the child's process
+// group is recorded.
+type record struct {
+	at       time.Time
+	marked   bool
+	starting bool
+	group    int
+}
+
+// parseRecord reads a consumer record. A timestamp-only record is a legacy
+// one. A record past its marker must end in a newline, so a read that races
+// the group line's append fails here instead of naming a cut-off group.
+func parseRecord(b []byte) (record, error) {
+	bad := fmt.Errorf("unreadable consumer record")
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 	at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(lines[0]))
-	if err != nil || len(lines) > 2 || (len(lines) == 2 && lines[1] != recordMarker) {
-		return time.Time{}, false, fmt.Errorf("unreadable consumer record")
+	if err != nil || len(lines) > 4 || (len(lines) > 2 && !strings.HasSuffix(string(b), "\n")) {
+		return record{}, bad
 	}
-	return at, len(lines) == 2, nil
+	r := record{at: at, marked: len(lines) > 1, starting: len(lines) > 2}
+	if (r.marked && lines[1] != recordMarker) || (r.starting && lines[2] != recordStarting) {
+		return record{}, bad
+	}
+	if len(lines) == 4 {
+		g, ok := strings.CutPrefix(lines[3], recordGroup)
+		n, err := strconv.Atoi(g)
+		if !ok || err != nil || n <= 1 || strconv.Itoa(n) != g {
+			return record{}, bad
+		}
+		r.group = n
+	}
+	return r, nil
+}
+
+// Starting records, before the child starts, that a child may be about to
+// (see process.Starter). From here until Started names its group, a crashed
+// supervisor leaves a record pinned until recovery.
+func (l *Lease) Starting() error { return l.appendLine(recordStarting) }
+
+// Started records the started child's pid, which is its process group.
+func (l *Lease) Started(pid int) error {
+	if pid <= 1 {
+		return fmt.Errorf("invalid child pid %d", pid)
+	}
+	return l.appendLine(recordGroup + strconv.Itoa(pid))
+}
+
+func (l *Lease) appendLine(line string) error {
+	if l == nil {
+		return nil
+	}
+	if l.holder == nil {
+		return fmt.Errorf("cache lease already finished")
+	}
+	n, err := l.holder.WriteAt([]byte(line+"\n"), l.size)
+	l.size += int64(n)
+	return errors.Join(err, l.holder.Sync())
 }
 
 // Inherit is the holder lock the supervised child inherits (see
@@ -1211,7 +1285,8 @@ func Acquire(env []string) (*Lease, error) {
 		return nil, errors.Join(err, lr.Remove(name), lr.Close())
 	}
 	l := &Lease{policy: *p, record: name, stale: stale, holder: f, held: held, root: lr}
-	_, err = f.WriteString(time.Now().UTC().Format(time.RFC3339Nano) + "\n" + recordMarker + "\n")
+	n, err := f.WriteString(time.Now().UTC().Format(time.RFC3339Nano) + "\n" + recordMarker + "\n")
+	l.size = int64(n)
 	if err = errors.Join(err, f.Sync()); err != nil {
 		return nil, errors.Join(err, l.release())
 	}
@@ -1226,8 +1301,9 @@ func Acquire(env []string) (*Lease, error) {
 // Finish releases only after the process supervisor proves its entire child
 // tree has stopped. Uncertain completion deliberately retains the record, and
 // this supervisor's share of its holder lock until the supervisor exits; the
-// record becomes stale only after that and after every descendant still
-// holding the lock has exited.
+// record becomes stale only after that, once no descendant still holds the
+// lock (each exited or closed it, or one unlocked it) and no process is left
+// in the child's process group.
 func (l *Lease) Finish(clean bool) error {
 	if l == nil || !clean {
 		l.retain()
@@ -1276,11 +1352,15 @@ func Recover(p Policy, confirmed bool) error {
 // liveRecords is the one way a deletion path reads the consumer records. It
 // returns the records that still protect the cache and the ones it proved
 // stale; unless dry, each stale record is removed while its lock is held.
-// A record is stale ONLY when it carries the holder-lock marker and its
-// holder lock can be taken, which means every process that inherited the
-// lock has exited. A timestamp-only (legacy) or unreadable record is live:
-// nothing proves its consumer gone. Age and PIDs are never read. A probe
-// that fails for any reason other than a busy lock fails the whole read.
+// A record is stale ONLY when it carries the holder-lock marker, the process
+// group it names (if any) has no process left, and its holder lock can be
+// taken, which means no process still holds it. A descendant that both
+// dropped the lock and left the child's process group is not seen (see
+// Lease). A timestamp-only (legacy) or unreadable record is live, and so is
+// one that says starting but names no group: nothing proves its consumer
+// gone. Age is never read, and a pid only as the group the record names. A
+// probe that fails for any reason other than a busy lock or a live group
+// fails the whole read.
 func (m *manager) liveRecords(dry bool) (live, swept []string, err error) {
 	names, err := m.active()
 	if err != nil {
@@ -1300,9 +1380,11 @@ func (m *manager) liveRecords(dry bool) (live, swept []string, err error) {
 	return live, swept, nil
 }
 
-// sweepRecord probes one record's holder lock under the cache lock (which
-// excludes enrollment, Finish and Recover) and, when it is stale and the pass
-// is not dry, removes it before the probe's lock is let go.
+// sweepRecord probes one record's process group and holder lock under the
+// cache lock (which excludes enrollment, Finish and Recover) and, when it is
+// stale and the pass is not dry, removes it before the probe's lock is let
+// go. The group is probed first and the lock second: a descendant that keeps
+// the lock is seen by the lock probe even if it has left the group.
 //
 // The probe is deskkit.AcquireHeld in Probe mode: a busy lock comes back at
 // once as ErrLockBusy, which is read here as "live", never shown as an error.
@@ -1312,8 +1394,18 @@ func (m *manager) sweepRecord(name string, dry bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if ok, err := m.probeable(f, name); err != nil || !ok {
+	r, ok, err := m.probeable(f, name)
+	if err != nil || !ok {
 		return false, errors.Join(err, f.Close())
+	}
+	if r.group != 0 {
+		empty, err := groupEmpty(r.group)
+		if err != nil {
+			return false, errors.Join(fmt.Errorf("probe process group %d: %w", r.group, err), f.Close())
+		}
+		if !empty {
+			return false, f.Close()
+		}
 	}
 	// AcquireHeld owns f from here: it closes it on every failure.
 	held, err := deskkit.AcquireHeld(m.r, name, f, deskkit.LockSpec{Name: recordLockName, Probe: true})
@@ -1331,31 +1423,34 @@ func (m *manager) sweepRecord(name string, dry bool) (bool, error) {
 	return true, held.Release()
 }
 
-// probeable checks that f is still the regular record name points to and
-// reports whether it carries the holder-lock marker. A record without it
-// (legacy or unreadable content) is never probed: it is live.
-func (m *manager) probeable(f *os.File, name string) (bool, error) {
+// probeable checks that f is still the regular record name points to, reads
+// it, and reports whether it can be probed at all: it carries the
+// holder-lock marker and, if it says starting, names the child's group. Any
+// other record (legacy, unreadable, or started without a group) is never
+// probed: it is live.
+func (m *manager) probeable(f *os.File, name string) (record, bool, error) {
 	st, err := f.Stat()
 	if err == nil {
 		err = checkEntry(st, m.dev)
 	}
 	if err != nil {
-		return false, fmt.Errorf("invalid active cache record: %w", err)
+		return record{}, false, fmt.Errorf("invalid active cache record: %w", err)
 	}
 	if !st.Mode().IsRegular() {
-		return false, fmt.Errorf("invalid active cache record")
+		return record{}, false, fmt.Errorf("invalid active cache record")
 	}
 	if cur, err := m.r.Lstat(name); err != nil || !os.SameFile(st, cur) {
-		return false, fmt.Errorf("active cache record changed during the probe")
+		return record{}, false, fmt.Errorf("active cache record changed during the probe")
 	}
 	b, err := io.ReadAll(io.LimitReader(f, recordLimit+1))
 	if err != nil {
-		return false, err
+		return record{}, false, err
 	}
-	if _, holder, perr := parseRecord(b); perr != nil || len(b) > recordLimit || !holder {
-		return false, nil
+	r, perr := parseRecord(b)
+	if perr != nil || len(b) > recordLimit || !r.marked || (r.starting && r.group == 0) {
+		return record{}, false, nil
 	}
-	return true, nil
+	return r, true, nil
 }
 
 // Paths are diagnostic only, never an invitation to adopt host cache locations.

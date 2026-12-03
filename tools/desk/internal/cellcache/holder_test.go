@@ -7,9 +7,12 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -67,7 +70,7 @@ func TestCacheHolderLockSweep(t *testing.T) {
 		t.Fatal("lease offers no holder lock to inherit")
 	}
 	b, err := os.ReadFile(filepath.Join(p.Root, l.record))
-	if _, v1, perr := parseRecord(b); err != nil || perr != nil || !v1 {
+	if r, perr := parseRecord(b); err != nil || perr != nil || !r.marked {
 		t.Fatalf("record without the holder marker: %q %v %v", b, err, perr)
 	}
 	livePinned(t, p, "holder open")
@@ -83,6 +86,60 @@ func TestCacheHolderLockSweep(t *testing.T) {
 	r, err := Check(p, false)
 	if err != nil || len(r.SweptStale) != 1 || len(r.SkippedActive) != 0 || recordCount(t, p) != 0 {
 		t.Fatalf("released record not swept: %+v %v", r, err)
+	}
+}
+
+// regression: #8133
+func TestCacheGroupKeepsRecord(t *testing.T) {
+	p := fixture(t)
+	if _, err := Check(p, false); err != nil {
+		t.Fatal(err)
+	}
+	material(t, p, "mod/module/file", 64)
+	time.Sleep(AdmitMtimeSlack)
+	if _, err := Check(p, false); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Acquire(p.Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A process group the lock never reached: a leader that is not started
+	// through the lease, as a fd-closing descendant would be.
+	cmd := exec.Command("/bin/sleep", "300")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() })
+	if err = l.Starting(); err != nil {
+		t.Fatal(err)
+	}
+	// The supervisor lets go of the lock (as a crash would): only the record
+	// says whether a child may be running.
+	drop := func() {
+		if err = l.holder.Close(); err != nil {
+			t.Fatal(err)
+		}
+		l.holder = nil
+	}
+	f, err := os.OpenFile(filepath.Join(p.Root, l.record), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	size := l.size
+	drop()
+	livePinned(t, p, "starting, no group")
+	if _, err = f.WriteAt([]byte(recordGroup+strconv.Itoa(cmd.Process.Pid)+"\n"), size); err != nil {
+		t.Fatal(err)
+	}
+	livePinned(t, p, "group alive, lock free")
+	_ = cmd.Process.Kill()
+	_, _ = cmd.Process.Wait()
+	// The group is empty and the lock free: the record is stale.
+	if r, err := Check(p, false); err != nil || len(r.SweptStale) != 1 || recordCount(t, p) != 0 {
+		t.Fatalf("emptied group's record not swept: %+v %v", r, err)
 	}
 }
 
@@ -150,13 +207,25 @@ func TestCacheHolderSidecarName(t *testing.T) {
 
 func TestCacheParseRecord(t *testing.T) {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	for in, v1 := range map[string]bool{now + "\n": false, now + "\n" + recordMarker + "\n": true} {
-		if _, got, err := parseRecord([]byte(in)); err != nil || got != v1 {
-			t.Fatalf("%q: %v %v", in, got, err)
+	m := now + "\n" + recordMarker + "\n"
+	for in, want := range map[string]record{
+		now + "\n":                   {},
+		m:                            {marked: true},
+		m + "starting\n":             {marked: true, starting: true},
+		m + "starting\ngroup 4242\n": {marked: true, starting: true, group: 4242},
+	} {
+		got, err := parseRecord([]byte(in))
+		got.at = time.Time{}
+		if err != nil || got != want {
+			t.Fatalf("%q: %+v %v", in, got, err)
 		}
 	}
-	for _, in := range []string{"", "x", now + "\nholder-lock-v2\n", now + "\n" + recordMarker + "\nmore\n"} {
-		if _, _, err := parseRecord([]byte(in)); err == nil {
+	for _, in := range []string{
+		"", "x", now + "\nholder-lock-v2\n", m + "more\n", m + "starting", m + "starting\ngroup 4242",
+		m + "starting\ngroup 42x\n", m + "starting\ngroup 042\n", m + "starting\ngroup 1\n",
+		m + "starting\ngroup -5\n", m + "group 4242\n", m + "starting\ngroup 4242\nx\n",
+	} {
+		if _, err := parseRecord([]byte(in)); err == nil {
 			t.Fatalf("%q parsed", in)
 		}
 	}

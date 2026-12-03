@@ -49,9 +49,58 @@ type Admission interface {
 // passed as the child's extra descriptors (fd 3 onward), without close-on-exec,
 // so every descendant that does not close them shares them too. A custodian
 // uses this to hand the child a held lock: the lock then outlives the
-// supervisor for exactly as long as any process in the tree is alive.
+// supervisor for as long as any process that kept the descriptor is alive. A
+// descendant spawned with only stdio (Python subprocess, Node/Bun
+// child_process defaults) or one that closes its descriptors never holds it;
+// a Starter learns the process group that still contains such a descendant.
 type Inheritor interface {
 	Inherit() []*os.File
+}
+
+// Starter is an Admission that records where its child runs. Starting is
+// called before the child starts, and Started with the started child's pid,
+// which on unix is also the id of the process group the runner starts it in
+// (every descendant stays in that group unless it leaves it). An error from
+// Starting refuses the launch before anything runs; one from Started aborts
+// it by killing the child's tree, as an observer's error does.
+type Starter interface {
+	Starting() error
+	Started(pid int) error
+}
+
+// admitted wraps a containment setup with what the admission asks of the
+// launch: the files the child inherits (Inheritor) and the start record
+// (Starter). An admission that asks neither leaves setup unchanged.
+func admitted(a Admission, setup func(*exec.Cmd) (processTree, error)) func(*exec.Cmd) (processTree, error) {
+	setup = inheriting(inherited(a), setup)
+	s, ok := a.(Starter)
+	if !ok {
+		return setup
+	}
+	return func(cmd *exec.Cmd) (processTree, error) {
+		tree, err := setup(cmd)
+		if err != nil {
+			return nil, err
+		}
+		if err = s.Starting(); err != nil {
+			return nil, errors.Join(err, tree.close())
+		}
+		return startedTree{tree, s}, nil
+	}
+}
+
+// startedTree reports the started child to its Starter once the containment
+// itself has taken the child.
+type startedTree struct {
+	processTree
+	s Starter
+}
+
+func (t startedTree) started(p *os.Process) error {
+	if err := t.processTree.started(p); err != nil {
+		return err
+	}
+	return t.s.Started(p.Pid)
 }
 
 // inherited returns the files an admission asks the child to inherit, or nil.
@@ -106,16 +155,16 @@ func New(custody Custody) (*Runner, error) {
 // dirty ownership state and refuse further turns. Windows needs native runtime
 // verification in addition to cross-compilation.
 func (r *Runner) Run(ctx context.Context, argv, env []string, dir string, stdout, stderr io.Writer) (exitCode int, uncertain bool, err error) {
-	return r.withCustody(env, func(files []*os.File) (int, bool, error) {
-		return run(ctx, argv, env, dir, stdout, stderr, inheriting(files, newProcessTree))
+	return r.withCustody(env, func(a Admission) (int, bool, error) {
+		return run(ctx, argv, env, dir, stdout, stderr, admitted(a, newProcessTree))
 	})
 }
 
 // RunInteractive preserves stdin and terminal foreground ownership in addition
 // to Run's containment guarantees. It imposes no execution deadline.
 func (r *Runner) RunInteractive(ctx context.Context, argv, env []string, dir string, stdin *os.File, stdout, stderr io.Writer) (int, bool, error) {
-	return r.withCustody(env, func(files []*os.File) (int, bool, error) {
-		return run(ctx, argv, env, dir, stdout, stderr, inheriting(files, func(cmd *exec.Cmd) (processTree, error) {
+	return r.withCustody(env, func(a Admission) (int, bool, error) {
+		return run(ctx, argv, env, dir, stdout, stderr, admitted(a, func(cmd *exec.Cmd) (processTree, error) {
 			if stdin != nil {
 				cmd.Stdin = stdin
 			}
@@ -146,7 +195,7 @@ func observeLaunch(ctx context.Context, started func(int) error) context.Context
 
 // One custody boundary covers cadence, interactive and detached tmux wrappers.
 // A crash or uncertain child cleanup leaves the custodian's dirty record.
-func (r *Runner) withCustody(env []string, child func([]*os.File) (int, bool, error)) (int, bool, error) {
+func (r *Runner) withCustody(env []string, child func(Admission) (int, bool, error)) (int, bool, error) {
 	if r == nil || r.custody == nil {
 		return -1, false, ErrNoCustody
 	}
@@ -157,7 +206,7 @@ func (r *Runner) withCustody(env []string, child func([]*os.File) (int, bool, er
 	if admission == nil {
 		return -1, false, ErrNoAdmission
 	}
-	code, uncertain, err := child(inherited(admission))
+	code, uncertain, err := child(admission)
 	finishErr := admission.Finish(!uncertain)
 	return code, uncertain || finishErr != nil, errors.Join(err, finishErr)
 }

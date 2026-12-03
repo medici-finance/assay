@@ -22,6 +22,10 @@ import (
 // The policy travels as a path, never as the cache variables TestMain clears.
 const holderCell = "CELLRUNNER_HOLDER_CELL"
 
+// holderClose is the env var that makes the helper's grandchild close the
+// inherited holder lock, as a runtime spawn or a descriptor-closing tool does.
+const holderClose = "CELLRUNNER_HOLDER_CLOSE"
+
 func holderPolicy(t *testing.T, cell string) cellcache.Policy {
 	t.Helper()
 	p, err := cellcache.Resolve(cell, func(k string) string {
@@ -50,8 +54,14 @@ func TestCacheHolderHelper(t *testing.T) {
 	p := holderPolicy(t, cell)
 	pids := filepath.Join(cell, "pids")
 	// The child records its own pid and a background grandchild's, then
-	// becomes a long sleep; neither closes the descriptors it inherited.
-	script := `sleep 300 </dev/null >/dev/null 2>&1 & echo $! >"$1.g"; echo $$ >"$1.c"; exec sleep 300 </dev/null >/dev/null 2>&1`
+	// becomes a long sleep. The child keeps the descriptors it inherited; the
+	// grandchild keeps them too, unless holderClose asks it to close fd 3
+	// (the holder lock, the only extra descriptor the runner passes).
+	grand := `sleep 300`
+	if os.Getenv(holderClose) != "" {
+		grand = `sleep 300 3>&-`
+	}
+	script := grand + ` </dev/null >/dev/null 2>&1 & echo $! >"$1.g"; echo $$ >"$1.c"; exec sleep 300 </dev/null >/dev/null 2>&1`
 	_, _, err := Run(context.Background(), []string{"/bin/sh", "-c", script, "sh", pids}, p.Env(), "", io.Discard, io.Discard)
 	t.Fatal("helper supervisor returned", err)
 }
@@ -114,7 +124,16 @@ func pinned(t *testing.T, p cellcache.Policy, when string) {
 }
 
 // regression: #8133
-func TestCacheHolderTree(t *testing.T) {
+func TestCacheHolderTree(t *testing.T) { holderTree(t, false) }
+
+// TestCacheHolderFdClosed is the tree whose grandchild closed the holder
+// lock: once the child exits no process holds the lock, and only the child's
+// process group, which the grandchild is still in, keeps the record live.
+//
+// regression: #8133
+func TestCacheHolderFdClosed(t *testing.T) { holderTree(t, true) }
+
+func holderTree(t *testing.T, closeFD bool) {
 	cell, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -136,6 +155,9 @@ func TestCacheHolderTree(t *testing.T) {
 	}
 	helper := exec.Command(os.Args[0], "-test.run=^TestCacheHolderHelper$", "-test.count=1")
 	helper.Env = append(os.Environ(), holderCell+"="+cell)
+	if closeFD {
+		helper.Env = append(helper.Env, holderClose+"=1")
+	}
 	var out strings.Builder
 	helper.Stdout, helper.Stderr = &out, &out
 	t.Cleanup(func() {

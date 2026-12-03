@@ -570,6 +570,30 @@
       "file": "internal/cellcache/cache.go",
       "old": "target = marginTarget(*r.Before.LogicalBytes, short)",
       "new": "target = min(marginTarget(*r.Before.LogicalBytes, short), m.p.LowWater())"
+    },
+    {
+      "name": "a process group with a process left proves a record stale",
+      "file": "internal/cellcache/cache.go",
+      "old": "\t\tif !empty {\n\t\t\treturn false, f.Close()",
+      "new": "\t\tif false && !empty {\n\t\t\treturn false, f.Close()"
+    },
+    {
+      "name": "a record that says starting but names no group is probed",
+      "file": "internal/cellcache/cache.go",
+      "old": " || (r.starting && r.group == 0) {",
+      "new": " {"
+    },
+    {
+      "name": "the lease never records its child's process group",
+      "file": "internal/cellcache/cache.go",
+      "old": "return l.appendLine(recordGroup + strconv.Itoa(pid))",
+      "new": "return nil"
+    },
+    {
+      "name": "a group line cut off by a racing read is accepted",
+      "file": "internal/cellcache/cache.go",
+      "old": "(len(lines) > 2 && !strings.HasSuffix(string(b), \"\\n\"))",
+      "new": "false"
     }
   ]
 }

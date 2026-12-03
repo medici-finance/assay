@@ -1893,7 +1893,14 @@
     "test": "TestRunInheritsAdmissionFiles",
     "why": "#8133: the runner ignores an inheriting admission",
     "file": "process/run.go",
-    "old": "code, uncertain, err := child(inherited(admission))",
+    "old": "code, uncertain, err := child(admission)",
     "new": "code, uncertain, err := child(nil)"
+  },
+  {
+    "test": "TestRunReportsStartedGroup",
+    "why": "#8133: the runner never tells the custodian which process group its child runs in",
+    "file": "process/run.go",
+    "old": "\treturn t.s.Started(p.Pid)",
+    "new": "\treturn nil"
   }
 ]
