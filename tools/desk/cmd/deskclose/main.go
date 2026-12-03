@@ -66,7 +66,7 @@ USAGE:
       the authoring App closes its OWN DRAFT — pinned by login AND roster bot id;
       no ruling, no disposition record; --because superseded requires --by (recorded,
       not verified), --because abandoned refuses it. Not a draft → refused; another
-      author → refused; needs-decision → refused.
+      author → refused; needs-decision (or older decision-needed) → refused.
   deskclose verify-gate-refire -R <owner/repo> <item> --reason <text> [--kind K]
       the VERIFIER session reopens, comments on, and re-closes a CLOSED issue carrying
       the verify-gate label, so its close event fires again. Any other role → refused
