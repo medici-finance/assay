@@ -99,7 +99,10 @@ Until that issue exists and is confirmed, this brief is held and no image change
    `tools/release/images_test.py` gains the matching case.
 4. Extend the witness Job's probe, `witness.sh probe`, to start and stop one server inside
    the probe's own namespace (the release probe cannot: see Context):
-   nested user namespace with one non-zero uid, `initdb` into the probe scratch, start on
+   nested user namespace with one non-zero uid, `initdb` into the probe scratch with a
+   password client-authentication method (`scram-sha-256`) on both the Unix socket and
+   loopback (`initdb -A scram-sha-256` with the bootstrap password from a file in the probe
+   scratch, or explicit `pg_hba.conf` lines to the same effect, never `initdb`'s default), start on
    `127.0.0.1` at a chosen port, readiness, `pg_ctl stop -m immediate`, remove the data
    directory, confirm no server process survives. Any failure is a probe failure.
 5. Add the new deskkit test file named in `consumers:`, pinning the Dockerfile lines and the record link.
@@ -111,20 +114,22 @@ Until that issue exists and is confirmed, this brief is held and no image change
 | 1 | check:ci +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerImageInstallsPostgres$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerImageInstallsPostgres ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. The Dockerfile's install step carries the PostgreSQL server package with an exact `=<version>` pin, the comment links the risk-summary issue, and no `initdb` or cluster creation runs at build time; mutation: drop the version pin, and the named test must fail |
 | 2 | check:ci +mutation +dereference | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerPostgresRecord$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerPostgresRecord ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. `docs/release-images.md` names every pinned PostgreSQL package and version from the Dockerfile and links the same risk-summary issue; mutation: change the Dockerfile version without the doc, and the named test must fail |
 | 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerProbeStartsPostgres$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerProbeStartsPostgres ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. With fake `unshare`, `initdb`, `postgres` and `pg_ctl` on PATH recording their calls, `witness.sh probe` starts the server only inside `netns_run`, under a nested user namespace with a non-zero uid, listens on `127.0.0.1` only, stops it with `-m immediate`, removes the data directory and fails the probe when a fake server survives or `initdb` fails; mutation: skip the survivor check, and the named test must fail |
-| 4 | check:ci +mutation | `(out=$(mktemp) && trap 'rm -f "$out"' 0 && python3 -B -m unittest tools.release.images_test -v > "$out" 2>&1 && grep -q -- '^test_verify_runner_checks_postgres .* ok$' "$out")` | exit 0; fail-first: the case is absent at the base, so the grep fails there. The release probe script embeds `initdb --version` and `postgres --version` checks that require the pinned major version; mutation: drop the `postgres` check from `check.py`, and the case must fail |
-| 5 | check:ci | `statusgen --consumers --brief verifyrun-services/01 --base $(git merge-base origin/main HEAD)` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
-| 6 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
+| 4 | check:ci +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerProbeRequiresPassword$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerProbeRequiresPassword ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. With fake `initdb` and `postgres` on PATH recording their calls, `witness.sh probe` creates the cluster with a password client-authentication method for both the Unix socket and loopback, and fails the probe when the cluster's `pg_hba.conf` holds any entry that admits a connection without a password. The connection-level check (a wrong or missing password is refused) is brief 03's row 9, because this image carries no client tools; mutation: drop the method so `initdb`'s default applies, and the named test must fail |
+| 5 | check:ci +mutation | `(out=$(mktemp) && trap 'rm -f "$out"' 0 && python3 -B -m unittest tools.release.images_test -v > "$out" 2>&1 && grep -q -- '^test_verify_runner_checks_postgres .* ok$' "$out")` | exit 0; fail-first: the case is absent at the base, so the grep fails there. The release probe script embeds `initdb --version` and `postgres --version` checks that require the pinned major version; mutation: drop the `postgres` check from `check.py`, and the case must fail |
+| 6 | check:ci | `statusgen --consumers --brief verifyrun-services/01 --base $(git merge-base origin/main HEAD)` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 7 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
 
 Pre-mortem (threat model):
 - An unpinned or floating package enters the witness image. Row 1 catches it.
 - The pin moves without its risk summary. Row 2 catches it.
 - The probe starts a server outside the namespace or as root, or leaves it running. Row 3
   catches it.
+- The probe's cluster admits a connection without a password. Row 4 catches it.
 - The package creates a cluster or a service at build time that a row could reach. Row 1
   (no cluster creation) and review.
 
 The first release built after merge shows the real probe output in its build log; the
-verifier records that run's URL and image digest beside row 4.
+verifier records that run's URL and image digest beside row 5.
 
 ## Evidence
 

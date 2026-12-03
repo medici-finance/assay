@@ -31,6 +31,7 @@ consumers:
   - "statusgen/verifyrun.go (admittedScrubbedNote, the new declared-unset note, witness Result and note cells, captured-output and stderr redaction): fixed-here"
   - "statusgen/rowclass.go (rowEnvAllowedNameRe and the disposable-postgres lint): fixed-here"
   - "statusgen/admittedrowcred-mutations.json: fixed-here"
+  - "docs/verify-row-strength.md (\"What an admitted row can reach\", :307-324, the allow-list statement statusgen/verifieradmission.go:214-216 relies on): fixed-here"
   - "server start and DSN injection: follow-up verifyrun-services/03"
 ---
 
@@ -38,7 +39,7 @@ consumers:
 
 ## Context
 
-files: statusgen/verifieradmission.go, statusgen/verifyrun.go, statusgen/rowclass.go, statusgen/admittedrowcred-mutations.json, statusgen/ (new test files only)
+files: statusgen/verifieradmission.go, statusgen/verifyrun.go, statusgen/rowclass.go, statusgen/admittedrowcred-mutations.json, docs/verify-row-strength.md, statusgen/ (new test files only)
 
 facts:
 - `admittedRowEnv` (`statusgen/verifieradmission.go:218`) drops every inherited `ASSAY_*`
@@ -107,6 +108,11 @@ controls. No new option is open.
    the inherited value of each declared name that is set, and nothing else, and only through
    steps 1 and 2.
 6. Add the mutation entries for the tests below to `admittedrowcred-mutations.json`.
+7. **Doc.** In `docs/verify-row-strength.md`, "What an admitted row can reach" (:307-324),
+   add the declared-name add-back to what the run hands the row itself: the inherited value
+   of an `ASSAY_TEST_*` name the row's own service tag declares, with its origin record and
+   redaction. Every other variable is still dropped, so the statement
+   `statusgen/verifieradmission.go:214-216` relies on stays true.
 
 ## Verify
 

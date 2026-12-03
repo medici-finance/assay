@@ -40,7 +40,7 @@ Env tag "through its own acceptance transition", and that assumes the transition
 can carry an Env change. It cannot today. `statusgen/acceptancetransition.go:384` refuses
 any original-row change other than a Command-only or an Expect-only one ("only command-only
 or Expect-only original-row changes are supported"), and the approval columns are
-`Command`, `Expect`, `Command+Expect` and `PlainCommand` only (`:344`, `:363`, `:368`-`:370`, rewritten at `:628`-`:640`). The delivered
+`Command`, `Expect`, `Command+Expect` and `PlainCommand` only (`:344`, `:363`, `:368`-`:370`, rewritten at `:628`-`:642`). The delivered
 targets, graph-execution/41 and forge-neutral/54, have no Env column at all, so adding the
 tag also changes the table layout. So the transition support is its own security-bearing
 statusgen change (brief 04), and it runs in parallel with the lane rather than after it.
