@@ -1693,9 +1693,12 @@ At boot it keeps that block current in the **worktree's own** `AGENTS.md`:
 - A block whose `RESIDENT OPERATING RULES (assay plugin vX.Y.Z)` stamp is older than the
   fragment's (or that carries no stamp) is rewritten, and the boot prints
   `resident-rules block refreshed vOLD -> vNEW`. A block at the same or a newer stamp is left
-  alone, so a boot never downgrades it.
+  alone, so a boot never downgrades it. This stamp rule covers a delimited block and the
+  legacy form below alike.
 - A block an earlier boot appended without delimiters (from the heading through the
-  `See the assay skill bodies…` line) is replaced in place by a delimited one.
+  `See the assay skill bodies…` line) is replaced in place by a delimited one only when its
+  stamp is older than the fragment's or it carries none; the boot prints the same `refreshed`
+  line. A legacy block at the same or a newer stamp is left as it is, still without delimiters.
 - Content outside the block is kept byte for byte. Because the refresh rewrites a tracked
   `AGENTS.md` whenever the installed plugin is newer, expect that file to show as modified in
   a codex worktree.
