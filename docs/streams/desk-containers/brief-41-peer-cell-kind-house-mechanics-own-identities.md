@@ -16,6 +16,7 @@ depends: []
 unblocks: []
 effort: L
 gate: human
+design: DR-desk-containers-41
 gate-why: >-
   This changes credential custody. A desk window in the new kind must mint only as the cell's
   own Apps, never the operator's, and a desk verb must refuse rather than fall back. The human
