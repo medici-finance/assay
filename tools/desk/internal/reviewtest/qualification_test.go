@@ -24,10 +24,15 @@ import (
 	q "github.com/medici-finance/assay/tools/desk/internal/reviewtest"
 )
 
+// qualifiedTools are the command test binaries build compiles when a caller
+// names none. Each is compiled at most once per process.
+var qualifiedTools = []string{"deskboard", "reviewloop", "deskdispatch", "issueboard", "deskinbox"}
+
 var binaries struct {
-	sync.Once
-	dir string
-	err error
+	sync.Mutex
+	dir   string
+	err   error
+	built map[string]error
 }
 
 func TestMain(m *testing.M) {
@@ -47,28 +52,42 @@ func moduleRoot(t *testing.T) string {
 	return root
 }
 
-func build(t *testing.T) string {
+// build compiles the named command test binaries (all of qualifiedTools when
+// none are named) into one shared directory and returns it. A tool is compiled
+// only when a caller first needs it: each contract-mutation child re-runs one
+// test under a fresh overlay, and linking binaries that test never executes
+// was most of that child's cost (#7960).
+func build(t *testing.T, tools ...string) string {
 	t.Helper()
-	binaries.Do(func() {
+	if len(tools) == 0 {
+		tools = qualifiedTools
+	}
+	binaries.Lock()
+	defer binaries.Unlock()
+	if binaries.dir == "" && binaries.err == nil {
 		binaries.dir, binaries.err = os.MkdirTemp("", "review-qualification-")
-		if binaries.err != nil {
-			return
-		}
-		for _, tool := range []string{"deskboard", "reviewloop", "deskdispatch", "issueboard", "deskinbox"} {
+		binaries.built = map[string]error{}
+	}
+	if binaries.err != nil {
+		t.Fatal(binaries.err)
+	}
+	for _, tool := range tools {
+		e, done := binaries.built[tool]
+		if !done {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			cmd := exec.CommandContext(ctx, "go", "test", "-c", "-o", filepath.Join(binaries.dir, tool+".test"), "./cmd/"+tool)
 			cmd.Dir = moduleRoot(t)
 			cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOSUMDB=off")
-			b, e := goquiet.Cmd(cmd).CombinedOutput()
+			b, err := goquiet.Cmd(cmd).CombinedOutput()
 			cancel()
-			if e != nil {
-				binaries.err = fmt.Errorf("build %s: %w\n%s", tool, e, b)
-				return
+			if err != nil {
+				e = fmt.Errorf("build %s: %w\n%s", tool, err, b)
 			}
+			binaries.built[tool] = e
 		}
-	})
-	if binaries.err != nil {
-		t.Fatal(binaries.err)
+		if e != nil {
+			t.Fatal(e)
+		}
 	}
 	return binaries.dir
 }
