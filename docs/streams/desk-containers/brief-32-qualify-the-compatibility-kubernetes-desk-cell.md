@@ -99,6 +99,14 @@ Options:
 
 Default if no answer: none — blocks until answered
 
+**Ruling (2026-12-03), option 1:** authorize ONE identified disposable qualification. Verify row 4 runs only against a run-owned disposable target that the human names at pickup (cluster/context, server identity, five image versions, role custodians, evidence retention); production, ambient contexts and automatic failover are excluded; scoped adoption remains a separate decision. https://github.com/medici-finance/assay/issues/7346#issuecomment-7387632819
+
+**Row 4 is not authorized to run yet.** The ruling authorizes one future run; it does not
+start one. Row 4 waits for the offline suites (the #7346, #7347 and #7348 deliverables),
+for the #8261 re-pin of the compatibility images, and for the human to name the target at
+pickup. Until all three are in place, no worker contacts a cluster, and the offline rows
+remain the only checks any worker runs.
+
 ## Ground rules
 - Branch and draft PR only. Authoring and ordinary implementation checks contact no cluster, production endpoint or real model. Offline fixture mode is the default; never inspect ambient kubeconfig.
 - The real-profile row is a separate human-authorized act against an identified run-owned disposable target. An implementation worker never runs it merely because the harness exists.
