@@ -36,7 +36,7 @@ a from-source pin).
 | GitLab (any edition you will actually run) | Claude Code | macOS / Linux | Turnkey `assay:install` below for the forge-neutral half (acquisition, `statusgen init` writing `.gitlab-ci.yml`, pins, instruction-file bindings) **plus** [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md) for the GitLab half (tier, service accounts, protected branch, runner, CI/CD variables) — read its tier ladder before provisioning anything. No `gh` and no `glab` needed. |
 | GitLab | other harnesses | any | [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md) for the GitLab half, then this file for CORE and the harness row below |
 | GitHub or GitLab | Cursor (IDE or `cursor-agent`) | any | [Cursor section](#running-assay-on-cursor--a-second-first-class-harness): versioned copy-skills + `references/` (pins a release), or a Cursor team-marketplace import (follows a branch) |
-| GitHub or GitLab | Codex (CLI) | any | [Codex section](#running-assay-on-codex): skills into `.agents/skills/`, the `AGENTS.md` fragment, the `multi_agent` flag; not the Claude `/plugin` commands |
+| GitHub or GitLab | Codex (CLI) | any | [Codex section](#running-assay-on-codex): skills into `.agents/skills/`, the `AGENTS.md` fragment, the dispatch config step; not the Claude `/plugin` commands |
 
 A Windows + GitLab + Cursor boot is a **real combination**. It is three documented arms, not
 "unsupported." What it is *not* is the three-line Claude marketplace install.
@@ -52,7 +52,7 @@ true shape on this page and not at step four:
 | **Principals** | **2** — one human, one automation | The human merges and rules on gates; the automation identity is what the fleet runs *as*. They must be distinct (the two-principals prerequisite; GitHub Apps or GitLab service accounts for the automation side). |
 | **GitHub App identities** | **the implementer identity + a separate reviewer App** | This one pair is **load-bearing and non-negotiable**: the identity that *writes* a change and the identity that *approves* it must be different, and the forge will not let a PR author approve their own PR. Everything else is attribution, not separation — see **§1a** and [`docs/enforcement-model.md`](enforcement-model.md). |
 | **Supported platform** | **GitHub** (this file's identity half); **GitLab** (its identity half is [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md)) | The install flow is shared; this page's identity and protection half is GitHub-shaped (Apps, rulesets). GitLab substitutes service accounts for Apps. Self-managed Community Edition is not the same as gitlab.com Free — read the GitLab doc's edition + read-back rules before claiming controls. |
-| **Supported harness** | **Claude Code** (turnkey plugin); **Cursor** (copy-skills); **Codex CLI** (copy-skills + `AGENTS.md` fragment + the `multi_agent` flag) | Desk CLIs are harness-neutral. `/plugin marketplace add` is Claude Code only — Cursor's plugin route is a team-marketplace import that follows a branch, and Codex's is its own `codex plugin marketplace` surface. Codex CLI's default `workspace-write` sandbox makes the implementer skills **refuse**; see the [Codex section](#running-assay-on-codex). |
+| **Supported harness** | **Claude Code** (turnkey plugin); **Cursor** (copy-skills); **Codex CLI** (copy-skills + `AGENTS.md` fragment + the dispatch config step) | Desk CLIs are harness-neutral. `/plugin marketplace add` is Claude Code only — Cursor's plugin route is a team-marketplace import that follows a branch, and Codex's is its own `codex plugin marketplace` surface. Codex CLI's default `workspace-write` sandbox makes the implementer skills **refuse**; see the [Codex section](#running-assay-on-codex). |
 
 **Per-App scope cost.** Every role App you *do* create must carry the **same three write duties** —
 `pull_requests: write`, `issues: write`, `contents: write` (`requiredDuties`; see *The required duty
@@ -781,7 +781,16 @@ dependents.** The six fail-closed trust surfaces — `ASSAY_BLESS_LOGIN`, `ASSAY
 refuse on a malformed value: every acting command refuses exactly as described above.
 `ASSAY_RUN_CREDENTIALS` is a trust surface because it chooses which credential a desk write runs
 as; a malformed entry refuses the whole roster, not only `deskrun` (unset stays valid: no repo is
-bound and `deskrun` dispatches nothing). The adopter-extension
+bound and `deskrun` dispatches nothing). `ASSAY_VERIFIER_PREMERGE_REPOS` (comma-separated full
+`owner/name` slugs) is a trust key for the same reason: it opts a repository in to pre-merge
+verifier runs, whose Verify rows run an unmerged change head with the verifier's credential
+(`deskdispatch --kit verifier --target-change/--target-head`). It is default off, it is read
+from the roster file only, and a malformed entry refuses the whole roster. Opting in does not
+yet make a pre-merge run possible: every pre-merge target is refused until a credential-less,
+contained runner exists. A host-lane Verify row runs as the desk's OS user, so it can reach
+every credential that user can (stored forge logins, App key files, the checkout's credential
+helper, the ssh home, same-user sockets), not only the run's read-only one; see "What an
+admitted row can reach" in `docs/verify-row-strength.md`. The adopter-extension
 surfaces — `ASSAY_REPO_ALIASES`, `ASSAY_REPO_FORGES`, `ASSAY_RISK_CALLOUT`,
 `ASSAY_WRITEGUARD_CALLOUT`, `ASSAY_RELEASE_REPO`, `ASSAY_SCAN_REPOS`,
 `ASSAY_OS_USER_LOGIN_MAP` — no longer collapse the
@@ -2064,66 +2073,53 @@ their one home, exactly as the hook is on Claude.
    (neutral-dispatch wording) without pasting any rule text. Getting the substance back is the
    check; "no such rule", or a request to be handed the rules, means the fragment is not landing.
 
-##### 3. The dispatch config step — `multi_agent` (graduated) and the concurrency cap
+##### 3. The dispatch config step — subagent tools and the concurrency cap
 
 Desk fan-out — `worker-desk`'s pool, `the-desk`'s dispatch, `pr-shepherd`'s discovery mode — binds
-`capability:dispatch-worker`, which on Codex CLI is the subagent tool set (`spawn_agent`,
-`wait_agent`, `send_input`, `resume_agent`, `close_agent`). On **codex-cli 0.154.0** these tools
-are present **whether or not `[features] multi_agent` is set** (that flag has graduated — see below);
-what you configure in `~/.codex/config.toml` is the concurrency cap that bounds how many run at once:
+`capability:dispatch-worker`, which on Codex CLI is the subagent tool set. There are two of them
+(V1 and V2), and which one a session gets is decided by harness settings and the model, not by this
+runbook; the binding file ([`codex.md`](../plugins/assay/references/codex.md)) states the order and
+names each set's tools. What you configure in `~/.codex/config.toml` is the concurrency cap that
+bounds how many children are open at once. The statements in this step were re-read from codex-cli
+0.172.0 source and its `features list` output; **no child was spawned** to confirm them.
 
 ```toml
 [features]
-multi_agent = true    # graduated on 0.154.0 (stable/true) — a legibility note now, not a gate
+multi_agent = true    # deprecated on 0.172.0, default true; `cellctl check` reads its effective state
 
 [agents]
-max_concurrent_threads_per_session = 4   # the real control: caps parallel children; set 1 to serialize
+max_concurrent_threads_per_session = 4   # caps open children (the primary thread is not counted)
 ```
 
-- **`multi_agent` has graduated on codex-cli 0.154.0 and no longer gates dispatch.** `codex
-  features list` reports `multi_agent  stable  true`, and a child was spawned with the flag set
-  `false` (measured on 0.154.0, `#939`). Setting it `true` in your config is now only a legibility
-  note about your posture — it does **not** turn the subagent tools on or off, and setting it
-  `false` does **not** put the harness into a no-dispatch state. Do not rely on this flag to
-  disable dispatch; the earlier "off → dispatch unavailable" reading is retired.
+- **`multi_agent` is not the switch for all subagent tools.** `codex features list` reports it
+  `deprecated`, and a model whose catalog entry names a tool-set version gets that version whatever
+  the flag says. `[agents] enabled = false` disables the tools unless `multi_agent_v2` is on.
 - **`max_concurrent_threads_per_session`** (under `[agents]`; `max_threads` is its legacy alias)
-  is what actually bounds parallelism, and on 0.154.0 it is the reachable way to force serial
-  execution. Assay does not require a particular value — but a desk pool width larger than this
-  cap will **queue, not fan out** (the difference will look like the desk hanging), and setting it
-  to `1` serializes the pool outright.
+  is what bounds parallelism. Assay does not require a particular value. A spawn past the cap is
+  **refused** with an agent-limit error — nothing queues — so a desk pool width larger than this cap
+  has to hold the excess item until a slot frees (on V1, until a finished child is closed). Setting
+  it to `1` allows one child at a time.
 - **Where parallel dispatch is unavailable, the fan-out degrades to serial — and that is a
   *stated* degradation, never a silent one.** The skill runs the fan-out **one item at a time,
   and says so in session.** A silent serial run is a defect in the skill body, not an acceptable
-  posture. (On codex-cli ≥0.154.0 the way to *reach* that unavailability is the concurrency cap
-  above, not the graduated `multi_agent` flag.)
+  posture.
 - **A capped or serialized pool never weakens a gate.** Review still needs its reviewer, evidence
   still needs its command output, isolation still refuses. Serial fan-out is a convenience
   degradation; the three guarantees below are not degradable at all.
 
-*Resolved, in part, on codex-cli 0.154.0:* this bundle's binding file also describes a V2 tool set
-(`send_message` / `followup_task` / `interrupt_agent`) behind `multi_agent_v2.enabled`. `codex
-features list` on 0.154.0 shows the key exists:
-
-```
-multi_agent_v2                           stable             false
-```
-
-So the "does OpenAI's config surface even carry this key" question is settled — it does, it is
-`stable`, and it defaults **off**. *Still could-not-check:* no live session has exercised the V2
-tool set with the flag turned on, so the V2 tool-name behaviour itself remains unverified. Treat V1
-(`[features] multi_agent`) as the configuration this runbook prescribes; if you turn on
-`multi_agent_v2` and exercise the V2 tools, that is beyond what has been checked here.
+*V2.* `multi_agent_v2` is listed `stable` and off by default, but a session can be on V2 without it
+(through the model's catalog entry). *Still could-not-check:* no live session has exercised the V2
+tool set for this runbook, so V2 behaviour is unverified here.
 
 ##### 4. Sandbox posture — the one setting that changes which skills run
 
-Codex CLI's default `workspace-write` sandbox permits `git add` / `git commit` but blocks
-`git checkout -b` (a `.git/refs/heads/` write) and all network, which takes `git push`, `gh pr
-create` and every other forge write with it. On codex-cli 0.154.0, `codex exec --help` gained a
-`--worktree` flag ("Run the session in a new managed Git worktree") — the CLI now has a managed
-worktree-creation path of its own — but that path is a separate, explicit invocation shape, not
-something a skill's own `git worktree add` under `workspace-write` gets for free: the sandbox still
-blocks a plain `.git/refs/heads/` write, so a skill that must isolate via its own `git worktree add`
-call still hits precisely the same refusal.
+Under its default `workspace-write` sandbox, Codex CLI refuses writes to git's own metadata —
+`git add`, `git commit`, `git checkout -b` and `git worktree add` all fail (probed on macOS with
+codex-cli 0.172.0) — and network access is off by default, which takes `git push`, `gh pr create`
+and every other forge write with it. `codex exec --worktree` ("Run the session in a new managed Git
+worktree") makes a detached worktree before the session starts, outside the session's sandbox, but
+a session under `workspace-write` still cannot commit in it, and a skill's own `git worktree add`
+is refused as before.
 
 The consequence is the isolation floor, and it is a **refusal, not a degradation**:
 
@@ -2321,6 +2317,7 @@ These are the surfaces frozen at build time — what your cell cannot change wit
 |---|---|
 | `statusgen/topologyvalues.go` | the system-state and decision-owed label sets, and the default release repo, that `statusgen` reasons about |
 | `tools/desk/cmd/issueboard/board.go` | the system-state and decision-owed label sets the board excludes and escalates on |
+| `tools/desk/cmd/fanoutloop/inbox.go` | the system-state and decision-owed label sets the worker-desk inbox lane holds on |
 | `tools/desk/cmd/deskroster/sets.go` | the cell name, per-repo relationship and App roles `deskroster repos` prints |
 | `tools/desk/cmd/deskrelease/cut.go` | the default repo `deskrelease` cuts a release from |
 | `tools/desk/cmd/desklabel/vocabulary.go` | the decision-owed label set that forms `desklabel`'s shared (any-role) escalation rows |

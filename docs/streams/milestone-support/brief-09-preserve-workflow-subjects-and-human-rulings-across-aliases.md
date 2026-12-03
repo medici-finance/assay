@@ -19,6 +19,9 @@ domain: complicated
 outcome: none
 gate-why: "Changes how human rulings and verification evidence bind aliases and revisions; the bridge must never transfer a ruling or accepted evidence to another subject."
 decision-trigger: spec
+design: DR-milestone-support-09
+decision-issue: 7088
+ruling: "https://github.com/medici-finance/assay/issues/7088#issuecomment-7103065020"
 sources:
   - docs/streams/milestone-support/README.md
   - spec/milestone-v1.md
@@ -27,15 +30,15 @@ sources:
   - docs/library-first.md
   - "freshness-checked 2026-10-22 @ a631d47ea71b3270ab33ba08af47d3dde8c9e7d5"
 consumers:
-  - "statusgen/contexthandoff/: follow-up milestone-support/09 (this delivery; replace with fixed-here in implementation)"
-  - "statusgen/domain/: follow-up milestone-support/09 (this delivery; replace with fixed-here in implementation)"
-  - "statusgen/decisionruling.go: follow-up milestone-support/09 (this delivery; replace with fixed-here in implementation)"
-  - "statusgen/decisiongatehold.go: follow-up milestone-support/09 (this delivery; replace with fixed-here in implementation)"
-  - "tools/desk/internal/deskkit/rulinggate.go: follow-up milestone-support/09 (this delivery; replace with fixed-here in implementation)"
-  - "tools/desk/internal/deskkit/briefschemagate.go: follow-up milestone-support/09 (this delivery; replace with fixed-here in implementation)"
-  - "tools/desk/cmd/deskevidence/: follow-up milestone-support/09 (this delivery; replace with fixed-here in implementation)"
-  - "spec/context-handoff-v1.md: follow-up milestone-support/09 (this delivery; replace with fixed-here in implementation)"
-  - "spec/verification-domain-v1.md: follow-up milestone-support/09 (this delivery; replace with fixed-here in implementation)"
+  - "statusgen/contexthandoff/: fixed-here (ResolveWorkSubject edge adapter; strict grammar and digests unchanged)"
+  - "statusgen/domain/: fixed-here (NewWorkAt, EvidenceRevision and CheckSubject beside the unchanged candidate check)"
+  - "statusgen/decisionruling.go: fixed-here (ruling-link lane binds the comment subject line and card)"
+  - "statusgen/decisiongatehold.go: fixed-here (decision-gate hold binds the explicit version and subject)"
+  - "tools/desk/internal/deskkit/rulinggate.go: out-of-scope (register rulings R-N bind no brief subject; unchanged, per the census)"
+  - "tools/desk/internal/deskkit/briefschemagate.go: fixed-here (unchanged: no prefixed-reference capability is advertised; asserted by TestRulingAliasAuthority)"
+  - "tools/desk/cmd/deskevidence/: fixed-here (in-process RulingSubjectGate and Evidence subject check on landings)"
+  - "spec/context-handoff-v1.md: fixed-here (§2/§6 subject adapter and future-owner obligation)"
+  - "spec/verification-domain-v1.md: fixed-here (Records and identity subject check and future-owner obligation)"
   - "docs/streams/milestone-support/brief-10-enforce-milestone-capabilities-at-dispatch-and-pickup.md: follow-up milestone-support/10 (consumes this delivery; exact runtime readers enumerated at pickup)"
   - "docs/streams/milestone-support/brief-12-preserve-milestone-scope-and-identity-in-history-and-exports.md: follow-up milestone-support/12 (consumes this delivery; exact runtime readers enumerated at pickup)"
 ---
@@ -44,7 +47,7 @@ consumers:
 
 ## Context
 
-files: `statusgen/contexthandoff/`, `statusgen/domain/`, `statusgen/decisionruling.go`, `statusgen/decisiongatehold.go`, `tools/desk/internal/deskkit/rulinggate.go`, `tools/desk/internal/deskkit/briefschemagate.go`, `tools/desk/cmd/deskevidence/`, `spec/context-handoff-v1.md`, `spec/verification-domain-v1.md`, `changelog/milestone-support-09.md` (planned), `statusgen/testdata/milestone-support/09-mutations.json` (planned) — New paths and tests are planned implementation deliverables, not current artifacts.
+files: `statusgen/contexthandoff/`, `statusgen/domain/`, `statusgen/decisionruling.go`, `statusgen/decisiongatehold.go`, `tools/desk/internal/deskkit/rulinggate.go`, `tools/desk/internal/deskkit/briefschemagate.go`, `tools/desk/cmd/deskevidence/`, `spec/context-handoff-v1.md`, `spec/verification-domain-v1.md`, `statusgen/workref/subject.go`, `statusgen/rulingsubject.go`, `tools/desk/internal/deskkit/rulingsubjectgate.go`, `changelog/milestone-support-09.md`, `statusgen/testdata/milestone-support/09-mutations.json`.
 
 facts:
 - Source baseline: merged main `a631d47ea71b3270ab33ba08af47d3dde8c9e7d5`, inspected 22 October 2026.
@@ -100,7 +103,7 @@ Consume only delivered prerequisite APIs at reviewed revisions. Shared core func
 
 ## Verify
 
-The following named tests, fixtures and executable mutation maps are FUTURE DELIVERABLES. They are not authoring-time results. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
+The named tests and the executable mutation map are delivered by the implementation of DR-milestone-support-09; this text records no result. Each test must exercise the production entrypoint/API named in Task and fail under its stated wrong-but-plausible mutation. A named PASS guard prevents an absent `-run` target from appearing green. Record concrete mutation commands in this brief's declared mutation manifest; no test may prove completion by file existence alone.
 
 | # | Class | Shell | Command | Expect |
 |---|---|---|---|---|
@@ -116,18 +119,86 @@ The wrong-but-plausible delivery is the mutation named in each Verify row. Each 
 
 <!-- Empty by design. Independent verifier records actual commit, environment, command/exit, named test and mutation result, coverage/unknowns and evidence location. -->
 
+Independent verification by assay-verifier-app[bot] on 2026-11-25, not the implementer, at merged main
+b03d8dace34d491cf14b46e9d9d96243a7a3b752. The delivering change is 1da47cb40f8c28caee6064c591f1aa9100cf99ad,
+merged by d9e5c38b9aa160c9b24b299de7729d74f2744640 (medici-finance/assay#7548).
+All three Verify rows are check:ci and ran network-off in the rule-45 container bracket on a darwin host:
+host open, then the release-pinned verify-runner v1.0.94 image with no network, then host close. The image
+digest in the Container-Image line matches the v1.0.94 release image pin, whose checksums.txt digest equals
+the house v1.0.94 pin. The open step provisioned the Go module cache recorded in the Module-Cache line.
+
+Fail-first. The brief declares sensitive-data: yes, so every row is risk-bearing. The same container run
+replayed each row at the delivering merge's first parent, 034614a8c462, from the history pack exported by
+the open step. Each row exited 1 there and 0 at head (Base column). The base red comes from the named tests
+being absent at 034614a8c462: none of the three test functions exists there, and each exists once at head.
+The supplemental mutation run below shows the tests also discriminate on behavior.
+
+An earlier bracket on the same tree and run (opened 2026-11-25T01:45:43Z, closed 01:46:35Z) passed all
+three rows but did not run fail-first. It is superseded by the bracket below and earns no credit.
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedHandoffSubject$' ./contexthandoff/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedHandoffSubject ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=034614a8c462 red rc=1 · head=b03d8dace34d · delivering=d9e5c38b9aa1 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
+| 2 | `(cd tools/desk && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestRulingAliasAuthority$' ./internal/deskkit/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestRulingAliasAuthority ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=034614a8c462 red rc=1 · head=b03d8dace34d · delivering=d9e5c38b9aa1 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000002.log |
+| 3 | `(cd statusgen && milestone_verify_out=$(mktemp "${TMPDIR:-/tmp}/milestone-verify.XXXXXX") && trap 'rm -f "$milestone_verify_out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPrefixedVerifySubject$' ./domain/... > "$milestone_verify_out" && grep -q -- '--- PASS: TestPrefixedVerifySubject ' "$milestone_verify_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-11-25 | assay-verifier-app[bot] @ b03d8dace34d (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=034614a8c462 red rc=1 · head=b03d8dace34d · delivering=d9e5c38b9aa1 output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000003.log |
+Tree-Digest: sha256:007edb0104afa72e62bfc880083c700fecec91a78f95c845b3652ce5953c6cae
+Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#7644 run=a5946c973c1715ce57e8137f3094a33b1e327429fd79931de1a53618549390e3 source=b03d8dace34d491cf14b46e9d9d96243a7a3b752 brief=docs/streams/milestone-support/brief-09-preserve-workflow-subjects-and-human-rulings-across-aliases.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=a5946c973c1715ce57e8137f3094a33b1e327429fd79931de1a53618549390e3 source=b03d8dace34d491cf14b46e9d9d96243a7a3b752 tree=sha256:007edb0104afa72e62bfc880083c700fecec91a78f95c845b3652ce5953c6cae witness=sha256:102e9705746e566fa09a245d67fe040583faf0ef3f1bcb15dc3c28795794ef06 opened=2026-11-25T01:53:08Z closed=2026-11-25T02:02:51Z before=receipt after=check-verifier
+
+Supplemental host check, no acceptance credit. On 2026-11-25 the verifier ran the brief's declared
+mutation manifest (09-mutations.json, through 09-mutate.py) against a throwaway snapshot of the same
+tree outside the home. Every baseline passed: TestPrefixedHandoffSubject, TestPrefixedVerifySubject,
+TestDecisionGateRulingSubject, TestRulingAliasAuthority and TestEvidenceRulingSubjectGate. All 21
+mutations were caught, each turning its named test red: handoff-revision-erased,
+subject-by-compatibility-id, verify-revision-erased, omitted-v2-version-zero, legacy-id-erases-revision,
+subject-short-circuits-candidate, statusgen-subject-hook-dropped, statusgen-marker-stream-number-only,
+missing-version-defaults-to-1, bot-actor-accepted, edited-comment-accepted, copied-ruling-accepted,
+card-version-as-authority, card-digest-skipped, unexpected-card-ignored, removed-card-as-legacy,
+cutover-timestamp-omitted, broken-line-falls-to-legacy, same-subject-ignores-revision,
+evidence-subject-check-skipped and landing-ruling-gate-skipped. The manifest carries no separate
+grammar-broadening or digested-revision-field mutation. TestPrefixedHandoffSubject asserts those two
+cases directly instead: it pins the recorded handoff digests and checks that the strict legacy grammar
+refuses prefixed and revisioned spellings. The stream-and-number-only marker mutation is caught by
+TestDecisionGateRulingSubject, which is outside the three Verify rows.
+
+Risk-bearing values. The brief declares sensitive-data: yes. This enumeration covers the non-test Go
+files of the delivering change. Ranked by the harm a wrong value does:
+
+1. RulingSubjectCutover = "2026-12-01T00:00:00Z" @ statusgen/workref/subject.go:66. It decides which
+   subject-less human rulings keep their logical-key-only meaning across revisions. Both the statusgen
+   and deskkit gates read it through workref.BindRulingSubject. A wrong value can let a ruling carry
+   over to a different revision. The constant can be fixed by an edit and a redeploy, but a transition
+   admitted in the meantime is not undone by that.
+2. EvidenceRevision default: return 1 @ statusgen/domain/records.go:84, and brief-v1 or empty schema
+   returns 0 @ statusgen/domain/records.go:81. A wrong default makes Evidence bind the wrong revision.
+3. Actor guard: Author.Type != "User" or a "[bot]" login suffix @ tools/desk/internal/deskkit/rulingsubjectgate.go:119.
+   A wrong value lets a bot or App account rule.
+4. Card digest shape: sha256:[0-9a-f]{64} @ statusgen/workref/subject.go:69-70.
+5. Subject line prefix: "Ruling-Subject:" @ statusgen/workref/subject.go:60.
+6. Brief path pattern @ tools/desk/cmd/deskevidence/subjectgate.go:39. This one selects which landings
+   are checked; it is reversible and ranks last.
+
+RISK-VALUE: NAMED, NOT DERIVED — RulingSubjectCutover = "2026-12-01T00:00:00Z" @ statusgen/workref/subject.go:66 — approved design point 4 calls the cutover "a fixed implementation rollout value, recorded when the bridge is enabled". The delivering change and the v1.0.94 release are both dated 2026-11-24. That leaves about a week in which a new human ruling with no subject line still binds logical-key-only. Neither the DR record nor the brief says why this date was chosen, and the spec fixes no value, so the verifier could not derive it. Whether that window matches the intended enablement point is a question for the human gate.
+RISK-VALUE: DERIVED — EvidenceRevision brief-v2 default = 1 @ statusgen/domain/records.go:84 — approved design point 3: "An omitted version is 1 for brief-v2 and unrevisioned for brief-v1". The mutation omitted-v2-version-zero is caught.
+RISK-VALUE: DERIVED — actor guard Author.Type != "User" @ tools/desk/internal/deskkit/rulingsubjectgate.go:119 — the preserved Actor rule admits only a personal account mapped as a human, never a bot or App. On the forge a personal account has type User, and a missing type holds. The mutation bot-actor-accepted is caught.
+
+**VERIFY: PASS** — 3 of 3 rows pass in the closed container bracket (bracket digest verdict=match), and each row is red at base 034614a8c462 under fail-first. The brief has gate: human and risk sensitive-data: yes, so a model cannot sign it off; sign-off and the cutover question go to the human gate.
+
 ## Review
 
 Gate: human, derived from the declared risks. Independent review checks compatibility and consumer-flow evidence. No reviewer/worker stamp, release permission or acceptance receipt is created by this authoring change.
 
-## Proposed alias and ruling-subject bridge — pending human ruling
+## Approved alias and ruling-subject bridge — DR-milestone-support-09
 
-**Proposal only. No implementation, Task/Verify change, Evidence or lifecycle credit is
-claimed.** This brief is human-gated, and its decision issue is open with no ruling yet.
-This appendix sets out the concrete design that the Human decision section asks for, so
-the maintainer can accept it, correct it or hold it. Until an unedited human ruling
-names this proposal, nothing here changes a shared value, a record digest, a reader
-capability or the meaning of an existing ruling.
+An unedited human ruling on the decision issue accepted option 1, the revised
+bounded bridge reviewed in PR #7091 at `209ea9a125c747497a15be6a7d3daaeb91cd9cf1`,
+and is transcribed in `DR-milestone-support-09`. The ruling comment carries the
+subject line `Ruling-Subject: assay:assay:milestone-support:b-09@1 card=none`.
+The implementation follows the design below and adds nothing beyond it. The
+ruling records no Evidence and advances no lifecycle state; independent
+verification remains required.
 
 ### Architecture pickup and source coverage
 
@@ -153,7 +224,7 @@ Import direction fixes the boundary. `tools/desk` may import public statusgen pa
 `tools/desk/internal`. The shared comparison therefore lives in `statusgen/workref`, and
 each module keeps its own independent check around it.
 
-### Bounded design to rule on
+### Approved bounded design
 
 The design adds one pure value to the existing reference owner, plus thin adapters at
 the existing boundaries. It reuses the typed reference grammar and adds one ruling
@@ -294,48 +365,47 @@ The Human decision section asks for these four rules to be confirmed explicitly.
   existing decision-gate hold, and dispatch admission stays with /10. No new store,
   queue or acceptance authority is introduced.
 
-### Acceptance cases for the post-ruling implementation
+### Acceptance cases
 
-These are proposed cases for the three existing Verify rows. They are not new
-executable checks or reported results. The original commands and Evidence remain
-unchanged.
+These cases are implemented in the three existing Verify rows' tests. They are not
+reported results. The original commands and Evidence remain unchanged.
 
 | Existing future test | Case and expected discrimination |
 |---|---|
-| `TestPrefixedHandoffSubject` (planned) | Recorded handoff fixtures keep their canonical bytes and digests. `ResolveQualifiedID` still refuses `b-09` and `@2` spellings. Mutations: broadening the legacy grammar, or adding a revision field to the digested record, fail. |
-| `TestPrefixedHandoffSubject` (planned) | `ResolveWorkSubject` on `b-09@2` returns the legacy `QID` and revision 2. A milestone reference is refused. A wrong-subject input is refused by `SameSubject` called directly, with the adapter bypassed. Mutation: comparing `Compatibility()` instead of the logical key passes a re-bound alias, so the test fails. |
-| `TestRulingAliasAuthority` (planned) | A mapped human's unedited subject line passes for an alias of the same key and explicit revision, with either the declared absent card or the declared matching card digest. Refuse a copied ruling, different issue or root, wrong or absent explicit version (including a card default of 1), duplicate subject lines, an edited comment, and a bot, App or unmapped actor. Mutations: use the card's version as authority, default a missing brief version to 1, match on stream and number alone, or accept a bot. |
-| `TestRulingAliasAuthority` (planned) | A typed revision-1 ruling holds if its card is edited to version 2 and the brief moves to revision 2. Also hold if the card changes while the brief stays at revision 1, if the card is removed while its marker remains, or if a card is added to a comment that declared `card=none`. Exercise the real lower gate with the upper parser bypassed. Mutations: skip digest verification, treat a removed card as a legacy marker, or ignore unexpected card presence. |
-| `TestRulingAliasAuthority` (planned) | An otherwise valid, unrevisioned pre-cutover ruling keeps logical-key-only meaning. An otherwise identical comment at or after cutover, or with an unknown creation time, holds even on a marker-only issue. A pre-cutover comment with a typed subject and missing card also holds. Mutations: omit the timestamp check or let a failed typed binding fall through to legacy. |
-| `TestPrefixedVerifySubject` (planned) | `NewWorkAt` on `b-09@3` returns the existing `WorkIdentity` and revision 3. Evidence presented for revision 2, or for the legacy id with no revision, is refused (`checked-failed` and `could-not-check` respectively). Mutation: building the subject from the normalized `fullId` erases the revision, so the test fails. |
-| `TestPrefixedVerifySubject` (planned) | With no explicit version, a brief-v2 fixture matches `@1` and holds an unrevisioned reference. A brief-v1 fixture stays unrevisioned. Mutation: treating an omitted brief-v2 version as zero reverses its two outcomes. |
-| `TestPrefixedVerifySubject` (planned) | A matching subject with a stale or substituted candidate is still refused by `AcceptanceBinding.Validate`. Mutation: letting a matching subject short-circuit the candidate check fails. |
+| `TestPrefixedHandoffSubject` | Recorded handoff fixtures keep their canonical bytes and digests. `ResolveQualifiedID` still refuses `b-09` and `@2` spellings. Mutations: broadening the legacy grammar, or adding a revision field to the digested record, fail. |
+| `TestPrefixedHandoffSubject` | `ResolveWorkSubject` on `b-09@2` returns the legacy `QID` and revision 2. A milestone reference is refused. A wrong-subject input is refused by `SameSubject` called directly, with the adapter bypassed. Mutation: comparing `Compatibility()` instead of the logical key passes a re-bound alias, so the test fails. |
+| `TestRulingAliasAuthority` | A mapped human's unedited subject line passes for an alias of the same key and explicit revision, with either the declared absent card or the declared matching card digest. Refuse a copied ruling, different issue or root, wrong or absent explicit version (including a card default of 1), duplicate subject lines, an edited comment, and a bot, App or unmapped actor. Mutations: use the card's version as authority, default a missing brief version to 1, match on stream and number alone, or accept a bot. |
+| `TestRulingAliasAuthority` | A typed revision-1 ruling holds if its card is edited to version 2 and the brief moves to revision 2. Also hold if the card changes while the brief stays at revision 1, if the card is removed while its marker remains, or if a card is added to a comment that declared `card=none`. Exercise the real lower gate with the upper parser bypassed. Mutations: skip digest verification, treat a removed card as a legacy marker, or ignore unexpected card presence. |
+| `TestRulingAliasAuthority` | An otherwise valid, unrevisioned pre-cutover ruling keeps logical-key-only meaning. An otherwise identical comment at or after cutover, or with an unknown creation time, holds even on a marker-only issue. A pre-cutover comment with a typed subject and missing card also holds. Mutations: omit the timestamp check or let a failed typed binding fall through to legacy. |
+| `TestPrefixedVerifySubject` | `NewWorkAt` on `b-09@3` returns the existing `WorkIdentity` and revision 3. Evidence presented for revision 2, or for the legacy id with no revision, is refused (`checked-failed` and `could-not-check` respectively). Mutation: building the subject from the normalized `fullId` erases the revision, so the test fails. |
+| `TestPrefixedVerifySubject` | With no explicit version, a brief-v2 fixture matches `@1` and holds an unrevisioned reference. A brief-v1 fixture stays unrevisioned. Mutation: treating an omitted brief-v2 version as zero reverses its two outcomes. |
+| `TestPrefixedVerifySubject` | A matching subject with a stale or substituted candidate is still refused by `AcceptanceBinding.Validate`. Mutation: letting a matching subject short-circuit the candidate check fails. |
 
-The statusgen decision-gate checks from design point 4 are also covered by existing
-gate test files, extended for the same alias, comment and card cases. After the ruling, these
-cases are implemented through the actual entrypoints. The compiling mutations are
-recorded in the declared `09-mutations.json` (planned), and fail-first results are
-shown before the implementation PR opens. None of the three named tests exists at this
-source revision.
+The statusgen decision-gate checks from design point 4 are covered by
+`TestDecisionGateRulingSubject`, which drives `statusgen --decision-gate` against a
+faked forge for the same alias, comment and card cases. The compiling mutations are
+recorded in the declared `09-mutations.json`; run
+`python3 statusgen/testdata/milestone-support/09-mutate.py` from the repository root
+to apply each mutation and confirm its named test turns red.
 
 ### Consumer census and transition
 
 | Consumer | Disposition |
 |---|---|
-| This brief's design appendix and design changelog fragment | fixed-here: authoring material only; no shared runtime value changes. |
-| `statusgen/workref` (`Subject`, `SameSubject`) and its README | follow-up /09 after the ruling; one pure value and comparison. |
-| `statusgen/contexthandoff/` and `spec/context-handoff-v1.md` §2 and §6 | follow-up /09; the adapter, plus a note that the strict grammar and digests are unchanged. |
-| `statusgen/domain/` and `spec/verification-domain-v1.md` "Records and identity" | follow-up /09; `NewWorkAt` and `CheckSubject` beside the unchanged candidate check, plus the future-workflow obligation. |
-| `statusgen/decisiongatehold.go`, `statusgen/decisionruling.go` and `statusgen/briefruling.go` | follow-up /09; local identity checks and the fetched human-comment binding. |
-| `tools/desk/internal/deskkit/` (`RulingSubjectGate`) and `tools/desk/cmd/deskevidence/` | follow-up /09; the in-process subject check on a landing, beside the unchanged `statusgen --decision-gate` run. |
-| `tools/desk/internal/deskkit/briefschemagate.go` | follow-up /09: an unadvertised prefixed reference stays `could-not-check`. The advertisement itself is follow-up /10. |
+| This brief's design appendix and changelog fragment | fixed-here: the approved design and `changelog/milestone-support-09.md`. |
+| `statusgen/workref` (`Subject`, `SameSubject`) and its README | fixed-here: one pure value and comparison, plus the shared ruling-subject binding rules. |
+| `statusgen/contexthandoff/` and `spec/context-handoff-v1.md` §2 and §6 | fixed-here: the adapter, plus a note that the strict grammar and digests are unchanged. |
+| `statusgen/domain/` and `spec/verification-domain-v1.md` "Records and identity" | fixed-here: `NewWorkAt` and `CheckSubject` beside the unchanged candidate check, plus the future-workflow obligation. |
+| `statusgen/decisiongatehold.go`, `statusgen/decisionruling.go`, `statusgen/rulinggitlab.go` and `statusgen/briefruling.go` | fixed-here: local identity checks and the fetched human-comment binding (`statusgen/rulingsubject.go`). |
+| `tools/desk/internal/deskkit/` (`RulingSubjectGate`) and `tools/desk/cmd/deskevidence/` | fixed-here: the in-process subject check on a landing, beside the unchanged `statusgen --decision-gate` run. |
+| `tools/desk/internal/deskkit/briefschemagate.go` | fixed-here (unchanged): no prefixed-reference capability is advertised, and `TestRulingAliasAuthority` asserts a prefixed-reference requirement is never judged supported. The advertisement itself is follow-up /10. |
 | `tools/desk/internal/deskkit/rulinggate.go`, `signoff.go` and the `deskclose`/`deskmerge` register gates | out-of-scope: register rulings (`R-N`) bind no brief subject; unchanged. |
 | `tools/desk/internal/deskkit/briefadmission.go` and `decisionensure.go` (marker lookup by brief id) | out-of-scope for authority: they find or file the decision issue and grant nothing. Typed marker lookup is follow-up /10 with dispatch admission. |
 | Historical unrevisioned rulings | compatibility only: point 4 uses the forge creation time and existing binding checks; current card absence cannot qualify a new or revision-bound ruling. |
 | Dispatch and pickup, history and exports | follow-up /10 and /12; they consume the bridge. |
 | `workflow/store` and future workflow controller | out-of-scope: the persistence foundation is present and has no ruling-subject consumer. The future controller obligation is documented in the specs only. |
 
-### Decision block
+### Accepted decision block (historical proposal)
 
 **Owner:** the maintainer authorized by the existing /09 decision issue. This gate
 approves how /09 will be implemented. It does not accept any milestone outcome.

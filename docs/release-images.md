@@ -95,16 +95,26 @@ roll remains a separate downstream job under its own existing identity.
    push. A failure stops the same job before any tag or GitHub release write.
 4. Serialize the publication job on the resolved umbrella version before registry
    absence checks, including dispatches with or without a leading `v`.
-   Publish the versioned images and read their registry digests. Refuse an
-   existing image tag, an indeterminate registry lookup, or a missing/wrong
-   digest. verify-runner is pushed as two per-platform tags
-   (`<umbrella-tag>-linux-amd64`, `<umbrella-tag>-linux-arm64`, both
-   absence-checked with the rest), then joined under the umbrella tag as one
-   image index naming those two pushed digests. The index is read back by its
-   digest and must list exactly those two platforms and digests. Attach the references and their checksums to the draft GitHub release
-   before its single immutable publish. A partial registry push is not atomic:
-   if a later push fails, no complete image manifest or GitHub release is
-   published; recover by fixing forward with the next version.
+   Push every image by digest first, under a `staging-<umbrella-tag>` tag in
+   its own repository, and read its registry digest. Refuse an indeterminate
+   registry lookup or a missing/wrong digest. verify-runner is pushed as two
+   per-platform images, then joined as one image index naming those two pushed
+   digests. The index is read back by its digest and must list exactly those
+   two platforms and digests. Only when every push has succeeded are the
+   version tags (the umbrella tag on every image, plus
+   `<umbrella-tag>-linux-amd64` and `<umbrella-tag>-linux-arm64` on the runner
+   platforms) attached, each by digest, and read back. A version tag that
+   already names the digest this run pushed is left as it is; one that names
+   any other digest refuses the release before any tag moves. Attach the
+   references and their checksums to the draft GitHub release before its
+   single immutable publish. A failed push leaves no version tag behind, so the
+   same version can be published again. Tagging is not atomic: if attaching a
+   tag fails part-way, the log lists every tag already written, including one
+   whose read-back failed, and a re-run completes only if its rebuilt images
+   have the same digests; otherwise fix forward with the next version. The
+   `staging-<umbrella-tag>` tags are the publisher's working state, not
+   release references: they can name an image that was never released or one
+   that differs from the published version, so never pin them.
 
 Dry runs use the same one-approval job: they build and check the images but
 push none, write no pinnable-reference files, cut no tag and publish no GitHub
@@ -425,3 +435,48 @@ prints the gap once. A row that exits non-zero naming a missing module is record
 could-not-run with `image module cache predates go.sum (<module> <want> vs <have>)`
 rather than as a failure; rows that do not touch a missing module keep their own
 verdict.
+
+## Cluster entrypoint inputs
+
+What `stage-source.sh`, `stage-cache.sh` and `witness.sh` establish for
+themselves, and what stays with the Job:
+
+- All three, and the credential helper `stage-source.sh` writes, start with
+  `#!/bin/bash -p`. Bash then reads no `BASH_ENV` or `ENV` startup file and
+  imports no function from the environment. This holds when the script is
+  executed directly, not when it is passed to `bash` as an argument. The rest of
+  the environment (`PATH`, the dynamic loader's variables, `HOME` and the `VR_*`
+  test hooks) is not the script's to screen before it starts: it rests on the
+  Job's env allowlist and admission policy, which are not part of this
+  repository.
+- Bash still passes `BASH_ENV`, `ENV` and exported functions on to the
+  processes it starts, so `witness.sh` hands its children an allow-list.
+  Children get only the names statusgen already passes to an admitted run's
+  rows, plus `HOME`, `TMPDIR`, the two delivery coordinates it sets from its
+  own arguments and `ASSAY_COHORT_REPLAY`. Each name is passed only when the
+  caller set it, and a proxy or module-proxy URL carrying `@` is dropped.
+  Every other variable is unexported when the script starts. Every child that
+  runs a shell or a row (the probe's network checks, the namespace wrapper,
+  statusgen and the rows it runs) starts under `env -i` with only those names.
+  An exported function's variable (`BASH_FUNC_<name>%%`) cannot be unexported
+  from inside bash, so only `env -i` leaves it behind. Other children, such as
+  `readlink` and `cp`, run no shell and can still receive it.
+  `TestWitnessEnvAllowList` fails when the list names a variable statusgen does
+  not pass to a row.
+- `stage-cache.sh` refuses a `.` or `..` segment in `--repo`, and a clone whose
+  recorded origin is not `https://github.com/<--repo>.git`.
+- It is could-not-check, before any download, when a directory replacement leads
+  to a `go.mod` that was not screened (under `vendor/` or `testdata/`, outside
+  the clone, or absent).
+- It downloads with `GOENV=off` and `GOPRIVATE` naming the repository owner in
+  any letter case, so with `GOVCS=*:off` no module under the owner is fetched. A
+  clone whose module requires another module under its own owner by version, with
+  no directory replacement, is therefore could-not-check on this lane. `deskd`
+  in this repository is such a module.
+- `witness.sh` exits 2 before any row when the witness path already exists. It
+  prints the `vr-witness` line only when statusgen's last line of output reports
+  writing that file. It keeps that output in memory, not in a file a row could
+  write. This is not proof of who wrote the file: rows run as the same user, so
+  a process a row leaves running can still write to the witness path or to
+  statusgen's output after the report. The host's `--close-bracket` check is
+  what binds the witness.
