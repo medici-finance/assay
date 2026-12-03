@@ -229,8 +229,8 @@ func applyTriage(r triageReq, out io.Writer) error {
 	if r.dryRun {
 		a.log(deskkit.ResultDryRun, joinDetail("dry-run: verified, wrote nothing", recordStatus))
 		fmt.Fprintf(out, "dry-run\t%s\t%s\tdisposition=%s\n", itemRef(r.repo, r.number, deskkit.TargetIssue), modeTriage, r.disposition)
-		if hasLabel(it, labelNeedsDecision) {
-			if _, err := fmt.Fprintln(out, "labels: needs-decision -> human-decided before close"); err != nil {
+		if pending := pendingDecisionOn(it); len(pending) > 0 {
+			if _, err := fmt.Fprintf(out, "labels: %s -> human-decided before close\n", strings.Join(pending, ", ")); err != nil {
 				return fmt.Errorf("write decision label preview: %w", err)
 			}
 		}
@@ -238,7 +238,7 @@ func applyTriage(r triageReq, out io.Writer) error {
 		return nil
 	}
 
-	if hasLabel(it, labelNeedsDecision) {
+	if hasPendingDecision(it) {
 		if err := moveDecidedLabels(r, it, a); err != nil {
 			a.log(resultFor(err), err.Error())
 			return err
@@ -298,7 +298,7 @@ func authorizeTriage(r triageReq, it item) (string, *ghComment, error) {
 		}
 		src = s
 	case dispositionHumanDecided:
-		if hasLabel(it, labelNeedsDecision) || hasLabel(it, dispositionHumanDecided) {
+		if hasPendingDecision(it) || hasLabel(it, dispositionHumanDecided) {
 			if hasLabel(it, deskkit.VerifyGateLabel) || hasLabel(it, "human-only") {
 				return "", nil, deskkit.Refused("refused: this issue reserves closure for its human sign-off")
 			}
