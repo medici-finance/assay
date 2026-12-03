@@ -33,8 +33,23 @@ func TryLockExclusive(f *os.File) error {
 	return err
 }
 
+// TryLockShared is the non-blocking shared form, for a caller that must know
+// whether an exclusive owner is live without being mistaken for one by another
+// such caller. Same contract: ErrLockBusy while an exclusive lock is held, and
+// never success when the lock was not taken.
+func TryLockShared(f *os.File) error {
+	err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return ErrLockBusy
+	}
+	return err
+}
+
 // UnlockFile releases the advisory lock held on f, over the same range
-// TryLockExclusive took.
+// TryLockExclusive and TryLockShared take.
 func UnlockFile(f *os.File) error {
 	return syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 }
