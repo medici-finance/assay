@@ -2941,6 +2941,7 @@ deskwt prune --no-branches                             # …or skip the branch G
 deskwt prune --no-cache                                # …or skip the cell-cache pressure pass (Step D)
 deskwt role-init <role> [--repo-root <checkout>] [--session <s>] [--no-fetch]   # a desk role's own locked worktree
 deskwt role-clean <role> [--repo-root <checkout>] [--session <s>]              # …and its teardown
+deskwt stranded [--repo <path>]                        # read-only: out-of-prefix, ownerless-locked trees and how to clear them
 ```
 
 `deskwt` generates its help with Cobra: `deskwt --help`, `deskwt <verb> --help` and
@@ -3047,6 +3048,17 @@ inventory and lists every observable change.
   (a worker or review dispatch: this checkout's origin; a cross-repository verifier: its
   tracking repository). The flag must agree with any namespace the home records, and it
   relaxes no other gate.
+
+- **`stranded`** is a READ-ONLY report on the trees no desk verb clears: a registered
+  worktree OUTSIDE the sanctioned prefixes whose lock names no session (`remove` refuses it,
+  `prune` keeps it as protected). It lists every such tree. A tree that is clean (no tracked
+  change, no untracked or ignored file, no operation in progress) and whose HEAD is on a branch
+  equal to its upstream is printed as `CLEAR`, with the `git worktree unlock` and
+  `git worktree remove` commands a person runs; every other one is `KEEP` with the reason. It
+  unlocks, removes and resets nothing, and widens no prefix. When such a tree holds the branch
+  `add` was asked for, the held-branch refusal names it on a `Stranded holder:` line and points
+  at this report; `prune --dry-run` states how many out-of-prefix trees it keeps before it lists
+  them.
 
 - **`prune`** exists because stale worktrees accumulate (the desk loops spawn one per worker
   and rarely remove them — ~1065 observed) until tooling breaks: the bash sandbox hits
