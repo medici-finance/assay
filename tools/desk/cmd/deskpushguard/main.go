@@ -5,10 +5,10 @@
 // desk-tools fail-closed convention.
 //
 // A PR lookup has three outcomes, never two: a PR found, positively no PR, or LOOKUP-FAILED
-// (#8022). When the `gh pr view` lookup fails, or answers empty or unparseable, the push is
-// still allowed for now, but the guard prints a LOOKUP-FAILED notice and audits it as
-// could-not-check: a lookup that did not run is never reported the way a clean "no PR" result
-// is. A fallback lookup path and refusing that state with exit 6 are later steps.
+// (#8022). When the `gh pr view` lookup fails, or answers empty, unparseable, with no state,
+// or with an open state and no PR number, the push is still allowed for now, but the guard
+// prints a LOOKUP-FAILED notice and audits it as could-not-check: a lookup that did not run is
+// never reported the way a clean "no PR" result is. Fallback lookup and exit 6 come later.
 //
 // It ALSO refuses a push that introduces a new register entry (docs/streams/findings/ or
 // docs/streams/intake/) whose `id:` frontmatter collides with an entry already present on
