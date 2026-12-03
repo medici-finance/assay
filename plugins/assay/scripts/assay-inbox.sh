@@ -82,10 +82,14 @@ question, help wanted. Sorted urgency-then-age (most urgent, then oldest, first)
 
 Delivery modes require a deskinbox build with the named verb:
   --show ID         look up the live owner, act, and evidence by stable issue ID.
-  --changes         emit one JSON batch, or nothing when the complete poll found no
-                    events. The local cursor belongs to --consumer (default: assay-inbox)
-                    and the repository set. Use --ack only after the destination
-                    confirmed the entire batch. A failed delivery replays on the next poll.
+  --changes         emit one JSON batch, or nothing when the poll found no events and
+                    nothing it could not check. Surface each could_not_check entry (ID,
+                    owner, act; also on stderr) to the reader: those items were not
+                    verified and are held, never offered as ready. The local cursor
+                    belongs to --consumer (default: assay-inbox) and the repository set.
+                    Use --ack only after the destination confirmed the entire batch; a
+                    batch with no events needs no --ack. A failed delivery replays on
+                    the next poll.
 
 Modes (the first three share one ordering and one format builder):
   (none)            the terminal table — one row per item. Carries a `class` column
@@ -160,7 +164,8 @@ Exit codes:
      run, because a caller checking this code is asking whether it saw all the decisions.
   5  --changes or --show refused an argument or producer precondition.
   6  delivery capability unavailable or invalid batch. Producer read failures retain
-     the producer's exit code and diagnostic. In manual modes, 6 means
+     the producer's exit code and diagnostic: --changes exits 6 only when no repository
+     could be read; one unreadable issue or repository is a could_not_check entry. In manual modes, 6 means
      auto discovery lacks a loop identity — no queue read was attempted. Explicitly set
      ASSAY_INBOX_READER=legacy for ambient discovery. Flow modes do not require it.
 EOF
@@ -232,10 +237,16 @@ case "${1:-}" in
         (if .kind == "withdrawn" then .action == null
          else (.kind == "ready" or .kind == "changed" or .kind == "reminder") and
               .action.owner == "human" and (.action.act | type == "string" and length > 0) end);
+      def valid_unchecked:
+        (.id | type == "string" and length > 0) and (.owner | type == "string") and
+        (.act | type == "string" and length > 0);
       if length != 1 or (.[0].events | type) != "array" then error("invalid inbox batch")
       elif (.[0].events | all(.[]; valid_event) | not) then error("invalid inbox event")
-      elif (.[0].events | length) == 0 then empty
-      elif (.[0].receipt | type) != "string" or .[0].receipt == "" then error("missing inbox receipt")
+      elif ((.[0].could_not_check // []) | type != "array" or (all(.[]; valid_unchecked) | not))
+        then error("invalid could_not_check entry")
+      elif (.[0].events | length) == 0 and ((.[0].could_not_check // []) | length) == 0 then empty
+      elif (.[0].events | length) > 0 and ((.[0].receipt | type) != "string" or .[0].receipt == "")
+        then error("missing inbox receipt")
       else .[0] end
     ' <<< "$batch" || exit 6
     exit ;;
