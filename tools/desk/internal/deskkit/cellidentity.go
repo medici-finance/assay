@@ -3,12 +3,12 @@ package deskkit
 // cellidentity.go — the fail-closed marker a peer cell's window carries (#5877).
 //
 // A peer cell runs the house code path under its OWN roster, apps.env, App keys and token
-// cache, all in <cell>/home/.config/assay. Its window still runs as the operator's OS user,
-// under the operator's HOME (the harness login lives there), so a desk verb that misses the
-// cell shim — run by absolute path, or by a hook the harness starts — would otherwise resolve
+// cache, all in the cell's own config home (.config/assay inside the cell's home directory).
+// Its window still runs as the operator's OS user, under the operator's HOME (the harness
+// login lives there), so a desk verb that misses the cell shim — run by absolute path, or by a hook the harness starts — would otherwise resolve
 // the OPERATOR's config home and mint as the operator's Apps.
 //
-// The launcher therefore exports ASSAY_CELL_IDENTITY_HOME=<cell>/home/.config/assay. While it
+// The launcher therefore exports ASSAY_CELL_IDENTITY_HOME set to that config home. While it
 // is set, every resolver of the roster, apps.env, App keys and the token cache first proves the
 // config home it is about to read IS that directory, and refuses otherwise — it never falls
 // back to another one. Unset, nothing changes.
@@ -25,7 +25,8 @@ import (
 )
 
 // EnvCellIdentityHome names the marker. Its value is the cell's config home,
-// <cell>/home/.config/assay; the directory above that `home` is the cell directory.
+// .config/assay inside the cell's home directory; the directory above that home directory is
+// the cell directory.
 const EnvCellIdentityHome = "ASSAY_CELL_IDENTITY_HOME"
 
 // cellIdentitySuffix is what the marker's value must end in.
