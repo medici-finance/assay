@@ -9,6 +9,7 @@ depends:
 - graph-execution/28
 - graph-execution/29
 - graph-execution/16
+- graph-execution/43
 unblocks:
 - delivery-profiles/03
 - graph-execution/22
@@ -342,6 +343,16 @@ child edges are removed by the follow-up PR that cites it.
 No dependency on the children is added to this parent until that review. Its current
 consumers continue to require the full shared-supervisor promise.
 
+### Parent held until /43; row I1 routed to /42 — 2026-12-03
+
+Driver direction, 2026-12-03: this parent stays off Next-up until graph-execution/43 is
+delivered, and it is not dispatched again before then. `depends:` now names
+graph-execution/43, so the board holds it rather than a desk's memory. Row I1
+(`TestDeskInstanceOwners`) had no owner in the child mapping; graph-execution/42 now owns
+it as its row 8, beside the supervisor lifecycle and generation checks it shares. The
+thirteen rows, I1 and I2 stay on this parent unchanged, and /43 still reruns the complete
+table at the joined subject.
+
 ### Architecture pickup and actual critical-path head
 
 Source and packet agree at `7f61cff94b188d46b4e38e6259798d85bb5d4510`.
@@ -383,7 +394,7 @@ source, provider profile, live service, database or model is activated by this p
 |---|---|---|---|---|
 | graph-execution/40 | shipped /20 module | M | Single moved process owner, required custody integration, all current importers and launch/audit guards migrated; current-owner startup repair retained | Parent rows 4,10–12 and preserved containment/cadence/build witnesses |
 | graph-execution/41 | /40 in this conservative serial sequence | L | Separate PostgreSQL process journal, migrations, protected incarnation, shared reservation/brake consumption and passive artifact-aware recovery | Parent rows 6–9 plus passive restore; real owned disposable PostgreSQL |
-| graph-execution/42 | /41 plus existing /16,/28,/29 contracts | M | Shared both-mode lifecycle with deterministic waits, durable identity/reconciliation and per-launch/per-delivery admission | Parent rows 1,2,5,13, no graph-store dependency |
+| graph-execution/42 | /41 plus existing /16,/28,/29 contracts | M | Shared both-mode lifecycle with deterministic waits, durable identity/reconciliation and per-launch/per-delivery admission | Parent rows 1,2,5,13 and I1, no graph-store dependency |
 | graph-execution/43 | /42 | M | Caller-scoped CLI/control boundary and joined CLI→supervisor→journal→fake-adapter qualification | Parent row 3, joined endpoint controls and all thirteen unchanged parent rows on the integrated source |
 
 The source order is /40 → /41 → /42 → /43. /41 has no inherent Go dependency on
@@ -428,6 +439,7 @@ a delivered current-owner repair records reuse and requalification, not new deli
 | Task 5: offline default, separate live activation, ownership/refusal documentation | /43 | 2 plus exact-source independent review; activation excluded |
 | Task 5: artifact-aware backup/restore preserves pause/spend/unknowns and is passive | /41 | 2,5 |
 | Task 6/R2: own PostgreSQL schema/versioned migrations, no fallback, journal transaction | /41 | 1,3,4 |
+| Instance amendment and follow-on from /16: ownership keyed by instance plus execution generation, one owner per instance, unknown stop never released (parent row I1) | /42 | 8 |
 | Task 6/R2: protected incarnation before each launch/delivery and paused mismatch/missing record | /41 | 2; supervisor enforcement /42 rows 1–3 and 7 (stale generation at launch and receipt delivery) |
 | Task 6/R2: no embedded database or workflow import | /41 | 3; /42 row 1 guards graph-free composition |
 | Accounting amendment: launch counts/recursive creation are fail-closed brakes | /41 | 4; constrained endpoint /43 row 1 |
