@@ -529,8 +529,8 @@ and proxy access are disabled.
 ### Mutation gate
 
 Reproducible mutants live in `tools/desk/internal/cellcache/mutations.json`, and
-`python3 internal/cellcache/mutate.py` (run from `tools/desk`, about ten minutes;
-`--shard i/n` runs a slice) plants each one and requires a behaviour test
+`python3 internal/cellcache/mutate.py` (run from `tools/desk`; `--shard i/n` runs
+a slice) plants each one and requires a behaviour test
 (`--- FAIL:`) to catch it. It plants them in a temporary copy of the module, so
 the checkout is never written and a killed run leaves it clean. Every mutant ends
 in one of three states: `CAUGHT`, `MISSED`, or `COULD-NOT-MUTATE` (the mutant
@@ -546,7 +546,11 @@ prints no `--- FAIL:` and judges nothing: a mutant no other package catches is
 `COULD-NOT-MUTATE`, never `MISSED`, and a baseline whose only failures are such
 timeouts is reported `COULD-NOT-CHECK` for those packages rather than as a broken
 harness. The spec's `-timeout` is sized to its slowest package (the cache package
-took about 180s on a loaded developer host, so it is 600s). The gate exits 1 on
+took about 180s on a loaded developer host, so it is 600s). A full run takes
+hours, not minutes: it runs the suite 90 times (the baseline, the control and the
+spec's 88 mutations), each run about as long as its slowest package, and each one
+is capped by the suite limit above, by default 1200s for the shipped spec. A
+`--shard i/n` slice still runs the baseline and the control. The gate exits 1 on
 any `MISSED` or `COULD-NOT-MUTATE`, and on a could-not-check baseline. The spec's
 `control` mutation must be caught or the harness is reported broken (exit 2) with
 no per-mutant verdict. SIGTERM and SIGINT stop the running suite and remove the
