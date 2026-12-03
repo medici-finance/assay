@@ -98,6 +98,10 @@ claim backed by that person's own recorded act for online corroboration. Use pla
 
 ## Map work to delivery milestones
 
+When the design of later work depends on first use, apply
+[Plan through first use](../../references/milestone-authoring.md#plan-through-first-use-when-it-can-change-the-design)
+before decomposing that work into executable briefs.
+
 When the source defines delivery milestones or the request needs staged outcomes,
 read the [shared milestone authoring procedure](../../references/milestone-authoring.md),
 including its support check and **Author-brief** section. Map existing/new briefs to
@@ -909,7 +913,7 @@ layer; the floor does not wait on one.)
 
 1. **Reconcile outcomes and inventory the work** — preserve the source's milestone promises;
    map criterion coverage to existing briefs before adding new units. Follow the shared
-   procedure for milestone dependencies, versions and reader support. Each new unit becomes
+   procedure for milestone dependencies, versions and reader support. Each unit selected for implementation becomes
    a brief; keep them roughly equal-
    sized (split anything too big — e.g. one brief doing two distinct roles becomes two).
 2. **Map dependencies** — for each unit, what must exist first (`Depends on`) and what it enables

@@ -115,8 +115,8 @@ type OutboundWrite struct {
 	NumberHint int
 	// FileSources is for a kind-`file` write only: the FULL new-side content of each file
 	// field, keyed by that field's Name (its path). It is never scanned. It is the evidence
-	// for ONE decision — whether a line of the field's added-lines Text is the brief-v2
-	// frontmatter `id:` line the session-id arm exempts (#2022, briefIDExemptLine). A file
+	// for checking a brief's frontmatter ID (#2022) or corroborating the source
+	// line preceding a published release checksum (#4284). A file
 	// with no entry gets no exemption, so a site that omits it is stricter, never looser;
 	// TestFileKindSitesCarrySources pins that every kind-`file` site supplies it, so the
 	// false refusal cannot come back through a new site.
@@ -348,7 +348,11 @@ func scanOutboundField(w OutboundWrite, fd OutboundField, scanners outboundScann
 	}
 
 	// secret.* — the credential scan, unchanged (every arm, same order, same messages).
-	if err := ScanSurfaceSecrets(surface, []byte(text)); err != nil {
+	var pair sourcePair
+	if w.Kind == OutboundKindFile {
+		pair = fileReleasePair(w.FileSources[fd.Name])
+	}
+	if err := scanSourceSurface(surface, []byte(text), false, benignShapes, pair); err != nil {
 		var f *ScanFinding
 		rule, line := RuleSecretPrefix+"unclassified", 1
 		if errors.As(err, &f) && f != nil {

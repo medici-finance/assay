@@ -16,7 +16,7 @@ exec-tier: "strong"
 exec-tier-why: "Cross-component protocol, recovery and authority boundaries require design judgment."
 domain: "complicated"
 outcome: "none"
-consumers: ["loopadmin/workspace: follow-up agent-execution/02 (this brief; flips to fixed-here when the implementation edits the path)", "loopadmin/supervisor: follow-up agent-execution/03", "workflow/executionqualification: follow-up agent-execution/04", "loopadmin/adapters/axcompat: follow-up agent-execution/06", "workflow/workspace: out-of-scope (candidate freeze and acceptance remain graph-execution/23 and /28)"]
+consumers: ["loopadmin/workspace: fixed-here", "loopadmin/runner: fixed-here (exports DecodeStrict and CheckPreservation for reuse)", "loopadmin/supervisor: follow-up agent-execution/03", "workflow/executionqualification: follow-up agent-execution/04", "loopadmin/adapters/axcompat: follow-up agent-execution/06", "workflow/workspace: out-of-scope (candidate freeze and acceptance remain graph-execution/23 and /28)"]
 version: 3
 id: "d3782f80-bb6f-4b7d-9ed5-36994224e9d9"
 ---
@@ -85,6 +85,73 @@ The plausible wrong deliveries are precisely the mutations listed in Verify. Eac
 ## Evidence
 
 <!-- Independent verifier appends exact command, exit, named result, subject/environment and date. -->
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReadyFlow$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReadyFlow " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentReuseAndPartialFailure$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentReuseAndPartialFailure " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `(cd loopadmin && execution_out=$(mktemp) && trap 'rm -f "$execution_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPreparedEnvironmentSchemaAndSecrets$" ./... > "$execution_out" && grep -q -- "--- PASS: TestPreparedEnvironmentSchemaAndSecrets " "$execution_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| I1 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd loopadmin && GOWORK=off go test -count=1 -v ./runner/... -run '^TestDeskWorkspaceBinding$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskWorkspaceBinding ' "$o")` | pass exit=0 sandbox=container-netns | sha256:131d83f14aa4 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:1fc3789db683ef830a08b305c7d0f0d2c8f594b89bc29c40177e387cde2e231e
+Container-Image: sha256:5cc2c4576396265dd709999e3d87a8293a6b2192816ba53d5efc15b1d1092228
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#7943 run=d9c11607a11ffff2e37411c7ef7223baf304db39de08057515ddb2dcad115795 source=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff brief=docs/streams/agent-execution/brief-02-prepared-environment-receipts.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=d9c11607a11ffff2e37411c7ef7223baf304db39de08057515ddb2dcad115795 source=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff tree=sha256:1fc3789db683ef830a08b305c7d0f0d2c8f594b89bc29c40177e387cde2e231e witness=sha256:6dfb1d84d07a5b5a55a06080dc3229ec0735a62ef1b9aa904252ae37c8cc48ec opened=2026-12-01T01:52:18Z closed=2026-12-01T01:54:31Z before=receipt after=check-verifier
+
+### Non-implementer verifier run, 2026-12-01, merged main at afc01d2f9a24
+
+The witness block above is the closed container-netns admission bracket, kept byte for byte. `statusgen verifyrun --bracket-digest` on the witness file reported `verdict=match` (bracket line 11, header line 1, `span-lines=tree-digest:1,container-image:1,attestation:1`).
+
+- **Delivery.** PR #7866, merge commit f5d9e0a570619970e1be8173a110fbfce3ac23ab. Its first parent 2af225dad6ad798435fb5d595745bc3fffc6da77 is the pre-merge base and its second parent d5c1de3698eb2f26dd35806003e556d8fb100521 is the branch head. The brief is unchanged between that branch head and afc01d2f9a24. `deskpathguard rederive` reports 5 rows, all from base, none author-added.
+- **Environment.** Image verify-runner v1.0.96 (digest above) with statusgen v1.0.96 and go1.27.4 linux/arm64 inside it, under `--network none --read-only` on the OrbStack engine of a darwin-arm64 host. The module cache came from the open step, mounted read-only with GOPROXY=off and GOTOOLCHAIN=local. KUBECONFIG=/dev/null. Host: git 2.56.1, statusgen v1.0.96.
+- **Rows 1, 2, 3 and I1** are the four rows of the witness above, selected with `--rows 1,2,3,I1`. Each passed with exit 0, and each command's own grep checks for its named `--- PASS:` line, so a run that matched zero tests would have failed.
+- **Row 4** was kept out of the container run by that `--rows` selection. It is recorded below as could-not-run.
+- **Close step.** The first `--close-bracket`, run from a scratch working directory, refused with "the receipt admits brief docs/streams/agent-execution/brief-02-prepared-environment-receipts.md, but this run's brief is docs/streams/agent-execution/brief-02-prepared-environment-receipts.md" and appended nothing. That is the cwd-relative path resolution tracked in medici-finance/assay#5182. The same command, run from inside the verifier home, closed the bracket.
+
+| # | Command | Expected | Observed | Date | Runner |
+|---|---------|----------|----------|------|--------|
+| 4 | `statusgen --consumers --brief agent-execution/02 --base $(git merge-base origin/main HEAD)` | exit 0; declared implementation sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved | could-not-run (check-definition). The row is check:ci, and the darwin host has no network sandbox. The container lane carries no git metadata for the merge-base. The authored command is also branch-relative: on merged main, merge-base origin/main HEAD equals HEAD, so the diff is empty. The brief's own Verify preamble says post-merge verification uses the retained branch and base "not an empty main-to-main diff", and the row carries no --delivery/--base binding for that. Supplemental probe S1 below shows exit 2 with COULD-NOT-CHECK for the authored command. The cause class is tracked in medici-finance/assay#6099 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+
+The supplemental observations below get no acceptance credit and discharge no Verify row. They were run by hand on the host, in a scratch shared clone of the checkout base detached at afc01d2f9a24, outside the verifier home, in the declared verifier Git environment.
+
+| Probe | Command | Observed | Date | Runner |
+|-------|---------|----------|------|--------|
+| S1 (row 4 as authored) | `statusgen --consumers --brief agent-execution/02 --base $(git merge-base origin/main HEAD)`, with origin/main set to afc01d2f9a24 | exit 2. "COULD-NOT-CHECK: assay:assay:agent-execution:02 is not in the diff against afc01d2f9a2450a9ae6bbafa67fe36e7640178ff, so this run carries no evidence about its claims" | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| S2 (row 4 bound to the delivery) | `statusgen --consumers --brief agent-execution/02 --delivery f5d9e0a570619970e1be8173a110fbfce3ac23ab --base 2af225dad6ad798435fb5d595745bc3fffc6da77` | exit 0. "summary: 5 corroborated, 0 disproved, 1 unchecked". The two fixed-here sites (loopadmin/workspace, loopadmin/runner) and the three follow-ups (agent-execution/03, /04, /06) are CORROBORATED. workflow/workspace out-of-scope is UNCHECKED. It also printed "PRODUCER-DELIVERY: COULD-NOT-CHECK" | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| M1 (row 1 mutation) | apply the loopadmin mutation map entry for TestPreparedEnvironmentReadyFlow (port.go: the repositories check forced true), then run the row 1 test | exit 1; "--- FAIL: TestPreparedEnvironmentReadyFlow"; "wrong effective revision: got ready, want not-ready on repositories". Restored afterwards | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| M2 (row 2 mutation) | apply the map entry for TestPreparedEnvironmentReuseAndPartialFailure (port.go: the prior-policy comparison deleted), then run the row 2 test | exit 1; "--- FAIL: TestPreparedEnvironmentReuseAndPartialFailure"; "changed policy: got ready applies=1, want a rebind to ready". Restored afterwards | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| M3 (row 3 mutation) | apply the map entry for TestPreparedEnvironmentSchemaAndSecrets (receipt.go: the pointer branch of credentialPath returns empty), then run the row 3 test | exit 1; "--- FAIL: TestPreparedEnvironmentSchemaAndSecrets"; "inputs.restore.source.id: got nil, want ErrCredential". Restored afterwards | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| M4 (row I1 mutation) | apply the map entry for TestDeskWorkspaceBinding (port.go: the workspace key drops the instance id and generation), then run the row I1 test in ./runner/... | exit 1; "--- FAIL: TestDeskWorkspaceBinding"; "instance w2: prepared-environment: receipt does not belong to this binding: receipt.inputs.instance". Restored afterwards | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+
+Each of M1 to M4 failed in its named test body ("--- FAIL" line), not at build time. After each restore, git status in the scratch clone was clean.
+
+**Risk-bearing values.** The brief's risk metadata is all `no`, and it is not irreversible. Enumeration covered the non-test files of the delivery diff 2af225dad6ad..f5d9e0a570 (loopadmin/workspace port and receipt code, the runner request and execution-profile additions, and the prepared-environment v1 schema).
+
+- **Enumerated.**
+  - Version = "prepared-environment/v1" @ loopadmin/workspace/receipt.go:29, plus the schema's matching `const` @ schemas/prepared-environment-v1.json:10
+  - revision = `^([0-9a-f]{40}|[0-9a-f]{64})$` @ loopadmin/workspace/receipt.go:209, plus the matching schema pattern @ schemas/prepared-environment-v1.json:60
+  - digest = `^sha256:[0-9a-f]{64}$` @ loopadmin/workspace/receipt.go:210, plus the matching schema pattern @ schemas/prepared-environment-v1.json:19
+  - the instance workspace key = Cell + "/" + Role + "/" + ID + "#" + Generation @ loopadmin/workspace/port.go:118
+  - the writable-path schema pattern = `^[^\\]*$` @ schemas/prepared-environment-v1.json:128
+  - the closed sets Outcome {unknown, partial, not-ready, ready}, Result {match, mismatch} and Presence {none, present, unknown}, and the five HoldReason strings. These are labels and need no derivation.
+- **Ranked.** Every entry can be undone by an edit and a release.
+  - The workspace key ranks first. If it is wrong, two instances share one writable workspace, which is the isolation failure the instance amendment forbids.
+  - The revision and digest patterns rank next. If either is loose, "ready" could bind to an abbreviated or ambiguous revision or digest.
+  - The version constant and the closed label sets rank last.
+- **Derived.**
+  - RISK-VALUE: DERIVED — workspace key = Cell + "/" + Role + "/" + ID + "#" + Generation @ loopadmin/workspace/port.go:118 — the instance amendment says writable instance workspaces stay separate and that a successor gets its own retained workspace binding. Including the instance id separates same-role instances, and including the generation gives a successor its own binding. Probe M4 shows that dropping both makes TestDeskWorkspaceBinding refuse the swapped instance.
+  - RISK-VALUE: DERIVED — revision = `^([0-9a-f]{40}|[0-9a-f]{64})$` @ loopadmin/workspace/receipt.go:209 — Git object names are 40 lowercase hex characters under SHA-1 and 64 under SHA-256, and Git prints them in lowercase. Accepting only those full lengths enforces the brief's "exact revisions" (Task 1) and refuses abbreviated names. The schema pattern at line 60 is identical.
+  - RISK-VALUE: DERIVED — digest = `^sha256:[0-9a-f]{64}$` @ loopadmin/workspace/receipt.go:210 — a SHA-256 digest is 256 bits, which is 64 hex characters, and `sha256:` is the algorithm prefix that the repo's other contracts use. The schema pattern at line 19 is identical.
+
+**Attempts.** The verifier is claude-opus-5-5 (strong tier), admitted under Verification-Attestation medici-finance/assay#7943.
+
+- **Attempt 1** (the admitted container bracket, started 2026-12-01T01:52:18Z, finished 2026-12-01T01:54:31Z, rows_run 4): credited. At run time, `statusgen verifyrun --bracket-digest --witness <file> --credit --source afc01d2f9a2450a9ae6bbafa67fe36e7640178ff` on the scratch witness file printed `verdict=match` and then `credit=could-not-check: --credit needs a --witness file inside a git work tree; <scratch witness file> is not in one` (exit 2), so the run first recorded the attempt as uncredited. After landing, the same command with this brief as the witness, on a clean checkout of the Evidence branch at 734280699fba, printed `bracket=L99 header=L89 witness=sha256:6dfb1d84d07a5b5a55a06080dc3229ec0735a62ef1b9aa904252ae37c8cc48ec recorded=sha256:6dfb1d84d07a5b5a55a06080dc3229ec0735a62ef1b9aa904252ae37c8cc48ec verdict=match span-lines=tree-digest:1,container-image:1,attestation:1 credit=credited` (exit 0). The disposition is corrected to credited.
+
+Probes S1, S2 and M1 to M4 are supplemental observations. They are not acceptance attempts and carry no credit.
+
+rows_passed=4 rows_total=5
+
+**VERIFY: BLOCKED** — 4 of 5 rows pass at afc01d2f9a24 in the network-off container bracket (rows 1, 2, 3 and I1), and each row's named mutation turns its test red. No acceptance obligation was observed to fail. Row 4 (consumers) could not run: it is check:ci, it is branch-relative with an empty diff on merged main, and it has no --delivery/--base binding (check-definition, medici-finance/assay#6099). The status is unchanged.
 
 ## Review
 

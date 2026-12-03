@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -p
 # shellcheck shell=bash
 # stage-cache.sh: the stage Job's container `cache`, after the init container `source` has
 # exited. Baked into the verify-runner image at /usr/local/bin/stage-cache.sh, root-owned and
@@ -17,6 +17,14 @@
 # Prints `stage-done <sha>` only after the clone is verified AND every module is cached.
 # Anything it cannot fetch from the public proxy under the approved public set is
 # could-not-check (`stage-cnc ...`, exit 3), never a reason to look for a credential.
+#
+# The clone must record the origin of --repo. The download runs with GOPRIVATE naming that
+# repository's owner, so no module under the owner is asked of the public proxy, however the
+# module graph reaches it; with GOVCS=*:off such a module is not fetched at all.
+#
+# bash -p (privileged mode): this shell reads no BASH_ENV or ENV startup file and imports no
+# function from the environment, which the unsets below would be too late for. The rest of the
+# environment (PATH, the loader variables, the VR_* hook) rests on the Job's env allowlist.
 set -u
 
 usage() {
@@ -35,6 +43,7 @@ case $# in
     case $2 in --sha=*) ;; *) usage ;; esac
     MODE=run; REPO=${1#--repo=}; SHA=${2#--sha=}
     [[ $REPO =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || usage
+    case /$REPO/ in */./*|*/../*) usage ;; esac
     [[ $SHA =~ ^[0-9a-f]{40}$ ]] || usage
     ;;
   *) usage ;;
@@ -68,6 +77,8 @@ for v in GOPRIVATE GONOPROXY GONOSUMDB GONOSUMCHECK GOINSECURE GOFLAGS GIT_ASKPA
 done
 # a go.work in the clone, or one named by GOWORK, would bring in its own replacements: off
 export GOWORK=off
+# no Go environment file: every setting is one of the variables checked above or set here
+export GOENV=off
 while IFS= read -r v; do
   case $v in GIT_*) unset "$v" ;; esac
 done < <(compgen -e)
@@ -81,6 +92,9 @@ HEAD_SHA=$(git -c safe.directory="$CLONE" -C "$CLONE" rev-parse --verify 'HEAD^{
 PIN_SHA=$(git -c safe.directory="$CLONE" -C "$CLONE" rev-parse --verify 'refs/remotes/origin/main^{commit}' 2>/dev/null) || die "refs/remotes/origin/main is not pinned"
 [ "$HEAD_SHA" = "$SHA" ] || die "the clone is at a different commit"
 [ "$PIN_SHA" = "$SHA" ] || die "refs/remotes/origin/main is not the selected commit"
+# the owner screened and kept off the proxy below is --repo's: the clone must be that repository
+ORIGIN=$(git -c safe.directory="$CLONE" -C "$CLONE" config --local --get-all remote.origin.url 2>/dev/null) || die "the clone records no origin"
+[ "$ORIGIN" = "https://github.com/$REPO.git" ] || die "the clone's origin is not the selected repository"
 
 # --- the module set: every declared module path, before any proxy request -------------------
 # Approved: the module is declared in this clone (a workspace-local module), or its path is on
@@ -96,17 +110,21 @@ GOMODS=$(find "$CLONE" \( -name .git -o -name vendor -o -name testdata \) -prune
 
 # Each go.mod is read by Go's own parser (`go mod edit -json`, which runs no target code and
 # makes no request), never by a line pattern: every require and every replacement that names a
-# module version is declared; a replacement by a directory is not a module request. A go.mod
-# that does not parse is could-not-check.
+# module version is declared. A replacement by a directory is not a module request, but the
+# go.mod in that directory adds its own requirements, so it must be one of those screened here
+# (not one under vendor/ or testdata/, or outside the clone). A go.mod that does not parse, or
+# a directory replacement that leads to an unscreened one, is could-not-check.
 MODJSON=$(mktemp) || die "no scratch file"
 OWN=
 DECLARED=
+UNSCREENED=
 while IFS= read -r m; do
   go mod edit -json "$m" > "$MODJSON" 2>/dev/null \
     || cnc "${m#"$CLONE"/} does not parse as a go.mod, nothing was sent to the proxy"
   out=$(python3 -I -c '
-import json, sys
+import json, os, sys
 m = json.load(open(sys.argv[1]))
+screened = {os.path.realpath(g) for g in sys.argv[3].split("\n")}
 own = (m.get("Module") or {}).get("Path") or ""
 if not own:
     sys.exit(1)
@@ -114,13 +132,21 @@ print("own", own)
 for r in m.get("Require") or []:
     print("dep", r["Path"])
 for r in m.get("Replace") or []:
-    if r["New"].get("Version"):
-        print("dep", r["New"]["Path"])
-' "$MODJSON") || cnc "${m#"$CLONE"/} names no module, nothing was sent to the proxy"
+    new = r["New"]
+    if new.get("Version"):
+        print("dep", new["Path"])
+        continue
+    # Go joins the directory to the module root lexically, then opens it
+    target = os.path.normpath(os.path.join(os.path.dirname(sys.argv[2]), new["Path"], "go.mod"))
+    if os.path.realpath(target) not in screened:
+        print("unscreened", json.dumps(new["Path"]))
+' "$MODJSON" "$m" "$GOMODS") || cnc "${m#"$CLONE"/} names no module, nothing was sent to the proxy"
   OWN=$OWN$(printf '%s\n' "$out" | sed -n 's/^own //p')$'\n'
   DECLARED=$DECLARED$(printf '%s\n' "$out" | sed -n 's/^dep //p')$'\n'
+  UNSCREENED=$UNSCREENED$(printf '%s\n' "$out" | sed -n 's/^unscreened / /p')
 done <<< "$GOMODS"
 rm -f "$MODJSON"
+[ -z "$UNSCREENED" ] || cnc "a directory replacement leads to a go.mod that was not screened, nothing was sent to the proxy:$UNSCREENED"
 DECLARED=$(printf '%s' "$DECLARED" | sort -u)
 
 BAD=
@@ -135,6 +161,14 @@ done
 [ -z "$BAD" ] || cnc "module paths outside the approved public set, nothing was sent to the proxy:$BAD"
 
 # --- prefetch: the module cache on the PVC, no target code -----------------------------------
+# The screen reads the go.mod files; the module graph can still name more. GOPRIVATE (which
+# GONOPROXY and GONOSUMDB, required empty above, default to) keeps every path under the owner,
+# in any letter case, off the public proxy and checksum database.
+OWNER_GLOB=$(python3 -I -c '
+import sys
+print("".join("[%s%s]" % (c.lower(), c.upper()) if c.isalpha() else c for c in sys.argv[1]))
+' "$OWNER") && [ -n "$OWNER_GLOB" ] || die "could not build the owner pattern"
+export GOPRIVATE="github.com/$OWNER_GLOB"
 mkdir -p "$GOMODCACHE" "$GOCACHE" || die "no module cache directory"
 printf '%s\n' "$GOMODS" | while IFS= read -r m; do
   d=$(dirname "$m")

@@ -21,6 +21,7 @@ type reactionFixture struct {
 	postBody         string
 	userID           int64
 	awards           string
+	audit            func(AuditRecord)
 }
 
 type reactionForge struct {
@@ -100,7 +101,7 @@ func reactionClient(t *testing.T, f reactionForge, fx reactionFixture, requests 
 		}
 	})
 	c, err := New(Config{Forge: f.forge, ProjectURL: f.project, Repository: "org/repo", Token: "fixture",
-		HTTPClient: &http.Client{Transport: transport}, PublicationNotice: func(string) {}})
+		HTTPClient: &http.Client{Transport: transport}, PublicationNotice: func(string) {}, Audit: fx.audit})
 	if err != nil {
 		t.Fatal(err)
 	}
