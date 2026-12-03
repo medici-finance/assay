@@ -60,6 +60,11 @@ func moduleRoot(t *testing.T) string {
 func build(t *testing.T, tools ...string) string {
 	t.Helper()
 	if len(tools) == 0 {
+		// A contract-mutation child must name what it runs; linking every
+		// tool per mutant is what ran the package past its timeout.
+		if os.Getenv("ASSAY_REVIEW_CONTRACT_MUTANT") == "1" {
+			t.Fatal("mutation child called build without naming its tools")
+		}
 		tools = qualifiedTools
 	}
 	binaries.Lock()
