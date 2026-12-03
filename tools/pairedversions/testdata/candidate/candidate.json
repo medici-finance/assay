@@ -1,0 +1,13 @@
+{
+  "schema": "cell-kube-compat-candidate-v1",
+  "state": "published",
+  "source_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "record_sha256": "6ec94032b90a049f5b8a343ff770b546aded23529a9a25fe9ed5eff75ac782dc",
+  "images": {
+    "the-desk": "ghcr.io/example-org/example-releases/the-desk:v1.2.3@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "intake-desk": "ghcr.io/example-org/example-releases/intake-desk:v1.2.3@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "worker-desk": "ghcr.io/example-org/example-releases/worker-desk:v1.2.3@sha256:3333333333333333333333333333333333333333333333333333333333333333",
+    "pr-review-desk": "ghcr.io/example-org/example-releases/pr-review-desk:v1.2.3@sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "verify-desk": "ghcr.io/example-org/example-releases/verify-desk:v1.2.3@sha256:5555555555555555555555555555555555555555555555555555555555555555"
+  }
+}
