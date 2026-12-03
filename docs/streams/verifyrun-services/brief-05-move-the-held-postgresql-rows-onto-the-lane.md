@@ -12,10 +12,12 @@ gate-why: "Changes the acceptance contract of delivered briefs (an Env cell deci
 decision-trigger: creation
 decision-issue: 8271
 issues: []
+outcome: none
 schema: brief-v2
 version: 1
 authored: 2026-12-03 by the-desk (assay:author-brief)
 sources:
+  - docs/streams/verifyrun-services/README.md (stream spec)
   - docs/proposals/verifyrun-disposable-postgres/README.md (Implementation stages, stage 4; Held rows)
   - "D7 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387492669"
   - "D1 amendment: https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987"
@@ -108,7 +110,8 @@ D7 is ruled. One reading inside it is the driver's to confirm before the second 
 | 3 | check:ci | `test "$(grep -c -- 'service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN' docs/streams/forge-neutral/brief-52-canonical-postgresql-mirror-store-without-execution-dependencies.md)" -eq 7 && grep -q '^version: 4$' docs/streams/forge-neutral/brief-52-canonical-postgresql-mirror-store-without-execution-dependencies.md` | exit 0; fail-first: 0 tags and `version: 3` at the base |
 | 4 | check:ci | `test "$(grep -c -- 'service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN' docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md)" -eq 8 && grep -q '^version: 11$' docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md` | exit 0; fail-first: 0 tags and `version: 10` at the base |
 | 5 | gate:human +flow | The verify desk's witness-Job run of graph-execution/41 at its amendment, then of forge-neutral/54 at its amendment, each with its `Acceptance-Transition:` trailer | Each run's receipt accepts the transition; every original row runs; each tagged row's Result cell carries `service-lane=witness-job` and records a pass or the row's own fail, never the scrub could-not-run note; the driver confirms the receipts on the decision issues |
-| 6 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on each amendment branch: exit 0 and `0 diff-introduced problem(s)` |
+| 6 | check:ci | `statusgen --consumers --brief verifyrun-services/05 --base $(git merge-base origin/main HEAD)` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 7 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on each amendment branch: exit 0 and `0 diff-introduced problem(s)` |
 
 Pre-mortem (threat model):
 - An amendment edits a Command or Expect along with the Env. Brief 04's refusals and

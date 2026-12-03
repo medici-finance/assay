@@ -12,10 +12,12 @@ gate-why: "Widens what a human-approved acceptance transition may change on a de
 decision-trigger: creation
 decision-issue: 8271
 issues: []
+outcome: none
 schema: brief-v2
 version: 1
 authored: 2026-12-03 by the-desk (assay:author-brief)
 sources:
+  - docs/streams/verifyrun-services/README.md (stream spec)
   - docs/proposals/verifyrun-disposable-postgres/README.md (Implementation stages, stage 4)
   - "D7 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387492669"
   - "D1 amendment: https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987"
@@ -100,7 +102,8 @@ accept at review, and it is recorded here so it is not taken silently:
 | 5 | check | `git diff --exit-code $(git merge-base refs/remotes/origin/main HEAD) -- statusgen/acceptancetransition_test.go` | pre-merge, on the implementation branch: exit 0; the existing transition tests are not edited, so row 4 tests today's rules |
 | 6 | check:ci +dereference | `(for f in docs/protected-paths.md plugins/assay/skills/verify-desk/SKILL.md; do if ! grep -q -- ':Env' "$f"; then exit 1; fi; done)` | exit 0; fail-first: neither file names the `:Env` token at the base. Both document the Env column token |
 | 7 | check:ci | `cd tools/desk && go run ./cmd/deskinstall --harness cursor --forge github --repo ../.. --bundle ../../plugins/assay --check` | exit 0; no Cursor-mirror drift |
-| 8 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
+| 8 | check:ci | `statusgen --consumers --brief verifyrun-services/04 --base $(git merge-base origin/main HEAD)` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 9 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
 
 Pre-mortem (threat model):
 - A transition quietly gives a row a service tag the human did not approve. Rows 1 and 2

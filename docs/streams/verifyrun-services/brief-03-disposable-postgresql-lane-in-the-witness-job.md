@@ -12,10 +12,12 @@ gate-why: "Starts a process and injects a generated database credential inside a
 decision-trigger: creation
 decision-issue: 8271
 issues: []
+outcome: none
 schema: brief-v2
 version: 1
 authored: 2026-12-03 by the-desk (assay:author-brief)
 sources:
+  - docs/streams/verifyrun-services/README.md (stream spec)
   - docs/proposals/verifyrun-disposable-postgres/README.md (Implementation stages, stage 3; Recommended shape steps 2 to 7; Threat model; Tests to write first)
   - "D2 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387005341"
   - "D3 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387099239"
@@ -123,7 +125,8 @@ server is not needed; row 8 needs the real binaries and runs in the witness Job.
 | 7 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneAfterHelper$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneAfterHelper ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. `netnsWrapperArgv` stays the only namespace argv builder, and the server starts only after the helper has approved; `witness.sh` passes `--service-lane witness-job` on its brief-run command and nowhere else; mutation: start the server before the helper, and the named test must fail |
 | 8 | check +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneRealServer$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneRealServer ' "$out")` | exit 0 and named PASS, run inside the witness Job image with the brief-01 binaries; fail-first: absent at the base. A tagged row's DSN connects as the fixture role; from the runner's own namespace the server's port is refused while the row runs; after teardown no `postgres` process and no data directory remain; mutation: listen on a non-loopback address, and the named test must fail |
 | 9 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestNetnsWrapperArgvShape TestNetnsIsolationProblem TestNetnsRefusalIsCouldNotRun TestSandboxPrecheckLoopback TestSandboxWitnessRecordsMode TestSandboxFlagRefusals TestContainerNetnsReceipt TestAdmittedScrubbedInputCouldNotRun; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)` | exit 0; each existing test is run alone and prints its own named PASS; the namespace proof, the sandbox modes, the receipt and the untagged-row scrub are unchanged |
-| 10 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
+| 10 | check:ci | `statusgen --consumers --brief verifyrun-services/03 --base $(git merge-base origin/main HEAD)` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 11 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
 
 Pre-mortem (threat model):
 - The lane runs on the host container lane because the nested `unshare` happened to work.

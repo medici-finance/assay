@@ -12,10 +12,12 @@ gate-why: "Reopens the admitted-row scrub: a declared ASSAY_TEST_* value is adde
 decision-trigger: creation
 decision-issue: 8271
 issues: []
+outcome: none
 schema: brief-v2
 version: 1
 authored: 2026-12-03 by the-desk (assay:author-brief)
 sources:
+  - docs/streams/verifyrun-services/README.md (stream spec)
   - docs/proposals/verifyrun-disposable-postgres/README.md (Implementation stages, stage 2; Recommended shape step 1; Lifecycle steps 5 and 7; How admission and stripping are preserved; Existing tests the D1 change touches)
   - "D1 amendment: https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987"
   - "D4 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387134448"
@@ -116,7 +118,8 @@ controls. No new option is open.
 | 5 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestRowRedactionAndOrigin$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestRowRedactionAndOrigin ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. Every declared value the row receives is absent from the captured output, the output-hash input, the witness and stderr, and the witness note records each one's origin (`inherited` here); a row whose redaction set or origin record cannot be built is could-not-check; mutations: leave an inherited value out of the redaction set; record a value with the wrong origin; add a value back without the redaction and origin path; each must fail the named test |
 | 6 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestAdmittedScrubbedInputCouldNotRun TestAdmittedRowScrubbedRefs TestAdmittedRowEnvShape TestAdmittedRowsDropForgeTokens TestAdmittedEnvDropsForgeTokens TestAdmittedEnvNarrowOnly; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)` | exit 0; each existing test is run alone and prints its own named PASS; the untagged-row scrub and the forge-credential stripping are unchanged |
 | 7 | check | `git diff --exit-code $(git merge-base refs/remotes/origin/main HEAD) -- statusgen/admittedrowcred_test.go statusgen/admittedrowenv_test.go` | pre-merge, on the implementation branch: exit 0; the existing scrub tests are not edited, so row 6 tests today's rules (a non-empty diff is a `Retires-test:` departure the PR must name) |
-| 8 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
+| 8 | check:ci | `statusgen --consumers --brief verifyrun-services/02 --base $(git merge-base origin/main HEAD)` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 9 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
 
 Pre-mortem (threat model):
 - The add-back lands before or without the controls, so a declared value is written in

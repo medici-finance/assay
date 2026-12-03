@@ -12,10 +12,12 @@ gate-why: "Adds a third-party dependency to the image that runs every admitted w
 decision-trigger: creation
 decision-issue: 8271
 issues: []
+outcome: none
 schema: brief-v2
 version: 1
 authored: 2026-12-03 by the-desk (assay:author-brief)
 sources:
+  - docs/streams/verifyrun-services/README.md (stream spec)
   - docs/proposals/verifyrun-disposable-postgres/README.md (Implementation stages, stage 1; Lifecycle steps 3 and 6)
   - "D6 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387470002"
   - "D3 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387099239"
@@ -99,7 +101,7 @@ Until that issue exists and is confirmed, this brief is held and no image change
    nested user namespace with one non-zero uid, `initdb` into the probe scratch, start on
    `127.0.0.1` at a chosen port, readiness, `pg_ctl stop -m immediate`, remove the data
    directory, confirm no server process survives. Any failure is a probe failure.
-5. Add `verifyrunner_postgres_test.go` pinning the Dockerfile lines and the record link.
+5. Add the new deskkit test file named in `consumers:`, pinning the Dockerfile lines and the record link.
 
 ## Verify
 
@@ -109,7 +111,8 @@ Until that issue exists and is confirmed, this brief is held and no image change
 | 2 | check:ci +mutation +dereference | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerPostgresRecord$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerPostgresRecord ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. `docs/release-images.md` names every pinned PostgreSQL package and version from the Dockerfile and links the same risk-summary issue; mutation: change the Dockerfile version without the doc, and the named test must fail |
 | 3 | check:ci +flow +mutation | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test ./internal/deskkit/ -run '^TestVerifyRunnerProbeStartsPostgres$' -count=1 -v > "$out" 2>&1 && grep -q -- '--- PASS: TestVerifyRunnerProbeStartsPostgres ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. With fake `unshare`, `initdb`, `postgres` and `pg_ctl` on PATH recording their calls, `witness.sh probe` starts the server only inside `netns_run`, under a nested user namespace with a non-zero uid, listens on `127.0.0.1` only, stops it with `-m immediate`, removes the data directory and fails the probe when a fake server survives or `initdb` fails; mutation: skip the survivor check, and the named test must fail |
 | 4 | check:ci +mutation | `(out=$(mktemp) && trap 'rm -f "$out"' 0 && python3 -B -m unittest tools.release.images_test -v > "$out" 2>&1 && grep -q -- '^test_verify_runner_checks_postgres .* ok$' "$out")` | exit 0; fail-first: the case is absent at the base, so the grep fails there. The release probe script embeds `initdb --version` and `postgres --version` checks that require the pinned major version; mutation: drop the `postgres` check from `check.py`, and the case must fail |
-| 5 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
+| 5 | check:ci | `statusgen --consumers --brief verifyrun-services/01 --base $(git merge-base origin/main HEAD)` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 6 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
 
 Pre-mortem (threat model):
 - An unpinned or floating package enters the witness image. Row 1 catches it.
