@@ -5,7 +5,7 @@ why: A cell should be able to notice a new PR head and dispatch an independent A
 schema: brief-v2
 version: 2
 id: 64e66f47-f61c-4057-a66e-99506d844614
-wave: 1
+wave: 3
 depends: ["desktools-v2/16"]
 unblocks: ["desktools-v2/17"]
 effort: M
