@@ -1982,6 +1982,180 @@ the declared GIT_CONFIG_GLOBAL=/dev/null (#7322). Row 15's printed value was not
 
 **VERIFY: BLOCKED** — rows 12 and 15 are could-not-run on this run's witnesses at 4c4ac6e5d650; 14/16 rows pass, and no acceptance obligation was observed to fail. Row 12: deskkit times out at the row's 300s budget under load (#7027; it passes alone in 410s), and six deskwt fixtures cannot configure global git under the declared GIT_CONFIG_GLOBAL=/dev/null (#7322; deskwt passes with it unset). Row 15: its `echo $?` exit decides nothing and its printed value was not retained (#7330). This is not a pass; status stays implemented.
 
+### Non-implementer verifier re-run: 2026-12-03, host witness plus container-netns bracket, merged main 3cc6967ba3daa2abefce10f94aa99440555a42cb
+
+This is a fresh re-verify at the current merged main. Every row was re-run under this run's own admission. No
+earlier witness is reused.
+
+Source: 3cc6967ba3daa2abefce10f94aa99440555a42cb. The delivering change is still
+1003557e167b97c74534d83bf5e47811118fa39c (#729), an ancestor of this source. Since the last witnessed source
+(4c4ac6e5d650; 995 commits), per `git diff 4c4ac6e5d650 3cc6967ba3da` over this brief's declared inputs:
+
+- trace.go, runtool.go, scrub.go, exitcodes.go, trace_test.go and trace-mutations.json are byte-unchanged, and so
+  are the retrofit files exec.go and worktree.go in cmd/deskdispatch, exec.go in cmd/deskwt and cmd/deskfile,
+  desktoken.go, and the four verbs' trace_test.go files.
+- cmd/muhar changed (17 files: an internal direct build mode, with classic still the default, and test commands
+  started through startIn). Row 16 runs muhar, so its result below is this source's muhar, not the earlier one.
+- The brief's only change in the span is the landing of the 2026-11-24 Evidence entry above; the Verify table
+  is unchanged (16 rows).
+- The other changed files in the five touched packages (128 files in all) are behaviour outside this brief's
+  retrofits. None of the test files named under row 12 below changed in this span.
+
+No Verify row carries a risk-bearing, live, mutating or end-to-end tag. Every answer under the brief's risk
+questions is no, so no row owes a fail-first witness.
+
+Admission: `deskdispatch --check-verifier --root <home> --brief docs/streams/desk-tools/brief-21-desk-trace-and-cause-carrying-errors.md`
+exited 0 for this detached home at the source above (desk tools v1.0.97, attestation #8193, model
+claude-opus-5-5, tier strong) before any row ran. Every row ran under the declared Git environment: all GIT_*
+variables and SSH_ASKPASS unset, then GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_COUNT=0 and
+GIT_TERMINAL_PROMPT=0, with KUBECONFIG=/dev/null. The rows were split into two disjoint selections that together
+cover all 16 rows.
+
+- Rows 1-4 and 6-15 ran in the container-netns sandbox. The host ran `statusgen verifyrun --open-bracket` with
+  the receipt, a fresh module cache and a roster copy, all outside the home (opened 05:00:43Z). On this Docker
+  Desktop host a bind mount of the home at its own path showed an empty directory, so the container instead
+  mounted a byte copy: a clone of the home checked out detached at the admitted commit, with its own .git, whose
+  working files a recursive diff against the home found identical. The container then ran
+  `statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4,6,7,8,9,10,11,12,13,14,15` under
+  `docker run --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges`, on the
+  verify-runner v1.0.97 image by its published multi-arch index digest (the arm64 manifest, run natively, with
+  no platform override), 05:01:47Z-05:12:43Z (container
+  1-minute load 5.27 at the start). Its settings:
+  - the byte copy mounted read-only at /work/checkout, the receipt, module cache and roster copy read-only;
+  - uid 501, with a read-only /etc/passwd entry for it;
+  - GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, the declared Git environment and KUBECONFIG=/dev/null;
+  - HOME=/tmp/home and GOCACHE=/tmp/gocache on an executable, writable tmpfs /tmp;
+  - no forge credential and no injected git identity.
+- The host then ran `statusgen verifyrun --close-bracket` from inside the home, which exited 0 on the first
+  attempt (closed 05:13:12Z). The tree digest it recomputed equals the receipt's and the witness's
+  Tree-Digest. `--bracket-digest` then read bracket=L21 verdict=match. The second table below, with its
+  Tree-Digest, Container-Image, Module-Cache, attestation and Admission-Bracket lines, is that witness file's
+  bytes (witness sha256:fcded505f95e).
+- Rows 5 and 16 ran on the host (darwin/arm64, the declared Git environment, KUBECONFIG=/dev/null, no forge
+  credential in the row environment, a fresh scratch HOME, XDG directories and Go build cache outside the home,
+  the bracket's downloaded module cache with GOPROXY=off), 05:13:26Z-05:17:32Z (host 1-minute load 28.48 at the
+  start). They ran there because muhar writes its mutants into the source tree, and the container mounts that
+  tree read-only. The first table below is the tool's own write-mode `statusgen verifyrun --rows 5,16` output
+  (exit 0), left as written.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestTraceNeverPrintsACredential$' -count=1` | pass exit=0 | sha256:5f5cb5079399 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 16 | `cd tools/desk && go run ./cmd/muhar -spec internal/deskkit/trace-mutations.json` | pass exit=0 | sha256:78108d2a2169 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8193 run=a44edcd018b16bc5417f2c53021773bf2caabb2481e6a5281395221883342bcd source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/desk-tools/brief-21-desk-trace-and-cause-carrying-errors.md model=claude-opus-5-5 tier=strong
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./... && go vet ./...` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestToolRunSaidSkipsPreambleAndCarriesTheToolsOwnMessage$' -count=1 && go test ./internal/deskkit/ -run '^TestToolRunFailShapeAndCarriedDetail$' -count=1` | pass exit=0 sandbox=container-netns | sha256:90d7b21157fe | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestReportErrorOffIsByteIdentical$' -count=1 && go test ./internal/deskkit/ -run '^TestReportErrorOnPrintsChainCommandsAndTimings$' -count=1` | pass exit=0 sandbox=container-netns | sha256:2a2063301399 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestScrubRedactsEveryTransportShape$' -count=1` | pass exit=0 sandbox=container-netns | sha256:b386aa97700a | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestRefusedWithCauseStaysARefusal$' -count=1 && go test ./internal/deskkit/ -run '^TestTraceEnabledReadsTheEnvSpellings$' -count=1` | pass exit=0 sandbox=container-netns | sha256:9f21315dc077 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestClaimAcquireFailureNamesTheClaimToolsOwnMessage$' -count=1 && go test ./cmd/deskdispatch/ -run '^TestGitOutFailureCarriesGitStderr$' -count=1` | pass exit=0 sandbox=container-netns | sha256:c2a492be7f6a | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/deskdispatch/ -run '^TestWorktreeCreateFailureCarriesDeskwtStderrAndTheCommandLine$' -count=1 && go test ./cmd/deskdispatch/ -run '^TestTraceIsOffByDefaultAndOutputIsUnchanged$' -count=1` | pass exit=0 sandbox=container-netns | sha256:73f28cc968d1 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./cmd/deskwt/ -run '^TestRunGitFailureCarriesStderrCommandAndExitStatus$' -count=1 && go test ./cmd/deskwt/ -run '^TestDeskwtTraceOffIsByteIdenticalAndOnCarriesTheCommand$' -count=1` | pass exit=0 sandbox=container-netns | sha256:78de1e041f7a | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/desktoken/ -run '^TestTokenPathNoticeIsPrintedOnStderrNotStdout$' -count=1` | pass exit=0 sandbox=container-netns | sha256:1061d3055e86 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && go test ./cmd/deskfile/ -run '^TestDedupeSearchPropagatesTheForgeDiagnosis$' -count=1 && go test ./cmd/deskfile/ -run '^TestDedupeSearchControlBytesStrippedByBackend$' -count=1` | pass exit=0 sandbox=container-netns | sha256:74727561042c | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test -timeout 300s ./internal/deskkit/... ./cmd/deskdispatch/... ./cmd/deskwt/... ./cmd/desktoken/... ./cmd/deskfile/... -count=1` | fail exit=1 sandbox=container-netns | sha256:3c3bc4362ef3 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 13 | `cd tools/desk && go test ./internal/deskkit/ -run 'TestS2' -count=1 && go test ./internal/deskkit/ -run 'TestCorpus' -count=1` | pass exit=0 sandbox=container-netns | sha256:ae134374c851 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd tools/desk && gofmt -l internal/deskkit/trace.go internal/deskkit/runtool.go internal/deskkit/scrub.go internal/deskkit/exitcodes.go cmd/deskdispatch cmd/deskwt cmd/desktoken cmd/deskfile > /tmp/dt21-fmt.out; test ! -s /tmp/dt21-fmt.out` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 15 | `cd statusgen && go run . --root .. --lint; echo $?` | pass exit=0 sandbox=container-netns | sha256:fcdee44c7e2e | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:314960a6e7c2a78f836a91bef9fe64ffef16b80593a3d12c0962af06b19a812c
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8193 run=a44edcd018b16bc5417f2c53021773bf2caabb2481e6a5281395221883342bcd source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/desk-tools/brief-21-desk-trace-and-cause-carrying-errors.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=a44edcd018b16bc5417f2c53021773bf2caabb2481e6a5281395221883342bcd source=3cc6967ba3daa2abefce10f94aa99440555a42cb tree=sha256:314960a6e7c2a78f836a91bef9fe64ffef16b80593a3d12c0962af06b19a812c witness=sha256:fcded505f95e3b70e6cc280c89a87502fc4571e62856d5fde79545c63a6c73ec opened=2026-12-03T05:00:43Z closed=2026-12-03T05:13:12Z before=receipt after=check-verifier
+
+How each row is counted:
+
+- Rows 1-4, 6-11, 13 and 14 pass on the container-netns witness (exit 0, sandbox=container-netns).
+- Row 5 passes on the host witness (exit 0).
+- Row 16 passes on the host witness (exit 0). muhar exits 0 even when a mutant survives (#4383), and the witness
+  keeps only an output digest. So the Totals line was read from a labelled supplemental run of the same
+  command, from the same home at the same source, after the host rows (05:17:48Z-05:21:19Z, no acceptance
+  credit). It reads "Harness healthy: baseline GREEN, positive control CAUGHT." and "Totals: 10 caught, 0 NOT
+  CAUGHT, 0 could-not-mutate.", with each of the ten named mutations CAUGHT: the three redactor shapes (GitHub
+  token prefixes, URL userinfo, secret-shaped environment assignments), the unconditional trace block,
+  RefusedWithCause softened to unverifiable, the preamble strip disabled, an empty DESK_TRACE treated as on,
+  deskwt's refusal flattened in the worktree-create step, the claim step's raw first stderr line, and gitOut
+  dropping git's stderr. That matches the row's Expect. After the run the home held only this Evidence edit.
+- Row 15: could-not-run. The container witness reads pass exit=0, but the row's command ends in `echo $?`, so
+  that exit is the status of `echo` and decides nothing; the Expect `0` is the printed value. The witness kept
+  only the output digest (sha256:fcdee44c7e2e), not the printed value. A labelled reproduction of the exact row
+  command in the same image and mounts, with the bracket's roster copy under HOME (05:30:57Z-05:32:12Z, no
+  acceptance credit), printed `1` after "LINT: FAIL 7 problem(s)". None of the seven concerns this brief:
+  - five are "acceptance transition: could-not-check human authority: --acceptance-forge is required", on
+    agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65 and forge-neutral/54;
+  - two are desk-tools/brief-39 stream-README sign-off stamp checks (a Reviewed and a Verified cell).
+
+  Off the forge, the bare repo-wide lint cannot come back clean once a transitioned brief is closed
+  (brief-rules rule 51). So the row is not credited. Its shape is a check-definition defect; repairing it is a
+  Verify-row amendment for the driver (#7330), and this entry records the row as run, unedited.
+- Row 12: could-not-run. The container witness reads fail exit=1, but no test of the delivered change was
+  observed to fail. Two labelled diagnostics in the same image and mounts (no acceptance credit) show the same
+  two environmental causes as on 2026-11-20 and 2026-11-24:
+  - Diagnostic 1 re-ran the unchanged row 12 command under the declared Git environment, 05:18:04Z-05:23:49Z
+    (container 1-minute load 6.41 at the start; git 2.56.1 in the image). deskdispatch, desktoken, deskfile and
+    untrustcorpus were `ok`.
+  - In that run deskkit hit `panic: test timed out after 5m0s` (300.120s), with TestReviewCallerRollback
+    running and no deskkit `--- FAIL` line. This is the row's fixed `-timeout 300s` budget, filed for this row
+    as #7027 (environment class #4179).
+  - In that run deskwt reported FAIL (78.541s) in the same six tests as before: TestMaintenanceHookPolicy,
+    TestRoleInitPartialProvision, TestRoleInitBadTransport, TestRoleFetchCredentialIsolation,
+    TestRoleFetchTLSPathContext and TestAddRoleRefusesWhenGitResolvesAnotherTransport. Four of them stop in
+    fixture setup at a `git config --global ...` write that exits 255, with "could not lock config file
+    /dev/null" (40 such lines in the log), at maintenancehooks_test.go:30 and :60, roleboottransport_test.go:99,
+    rolefetch_isolation_test.go:56 and rolefetch_test.go:209.
+  - The other two, TestRoleInitBadTransport (roleboottransport_test.go:161, rc=0, want transport refusal) and
+    TestAddRoleRefusesWhenGitResolvesAnotherTransport (roletransport_test.go:202, rc = 0, want 5), write an
+    insteadOf rule into $HOME/.gitconfig. Git never reads that file while GIT_CONFIG_GLOBAL=/dev/null, so the
+    fixture's precondition is never set and the refusal under test cannot occur.
+  - Diagnostic 2, 05:24:05Z-05:30:49Z (container 1-minute load 10.17 at the start), ran deskkit alone with a
+    1200s budget and `-json` under the declared Git environment. The package passed in 317.216s, with 7449
+    test-level pass events and 0 fail events. It then ran deskwt with only GIT_CONFIG_GLOBAL unset: `ok` in
+    52.115s.
+
+  The row is counted could-not-run: the instrument did not reach the property under test. Brief-rules rule 37
+  names a timeout as could-not-run, and a fail is reserved for an obligation that was checked and failed.
+  The two blockers:
+  - The deskkit 300s budget (#7027; environment class #4179). deskkit passes, but even at this run's low
+    container load it needs about 317s against the row's 300s budget (410s on 2026-11-24).
+  - The deskwt fixtures against GIT_CONFIG_GLOBAL=/dev/null (#7322). The fixtures configure global git
+    through HOME, and the declared verifier environment pins GIT_CONFIG_GLOBAL=/dev/null, which statusgen's
+    admitted row environment keeps.
+
+  None of the failing tests touches this brief's files. Their test files are maintenancehooks_test.go,
+  roleboottransport_test.go, rolefetch_isolation_test.go, rolefetch_test.go and roletransport_test.go in
+  cmd/deskwt, plus reviewcallers_test.go in internal/deskkit (the test running at the deskkit timeout). None of
+  these is among this brief's declared files or the files #729 delivered. blocker_kind check-definition,
+  blocker_ref #7027 (its remedy is a change to the row's fixed budget); the fixture conflict is #7322.
+
+Risk-bearing values, enumerated over trace.go, runtool.go, scrub.go and exitcodes.go at this source (re-read at
+3cc6967ba3da; each literal below is at the same line as at 4c4ac6e5d650):
+
+- `traceStepCap = 200` @ tools/desk/internal/deskkit/trace.go:54. Ledger size; a reversible operational knob.
+- `envTruthy` spellings `"1", "true", "yes", "on"` @ tools/desk/internal/deskkit/trace.go:98. Reversible.
+- `redactedMarker = "<redacted>"` @ tools/desk/internal/deskkit/scrub.go:51. Reversible display text.
+- `reURLUserinfo`, `reAuthHeader` and `reSecretEnvAssign` @ tools/desk/internal/deskkit/scrub.go:33, :38 and
+  :44-45. These rank first: once a trace that printed a credential has been shared, no redeploy can withdraw it.
+- `RefusedWithCause` builds `Code: ExitRefused` @ tools/desk/internal/deskkit/exitcodes.go:197, with
+  `ExitRefused = 5` @ exitcodes.go:51. A changed code would let a caller treat a refusal as something else;
+  an edit would reverse it.
+- These four files are byte-unchanged since the last witness, so no literal constant, bound or threshold in
+  them changed.
+
+RISK-VALUE: DERIVED — reURLUserinfo = `://([^:/@\s]*):([^@\s]+)@` @ tools/desk/internal/deskkit/scrub.go:33 — RFC 3986 userinfo is `user:password` ending at the first `@` before the host. The user part may be empty, and an `@` inside a password must be percent-encoded. So `[^:/@\s]*` covers every user part, including the empty one of the password-only form, and `[^@\s]+` after the colon spans the whole password of any well-formed URL.
+RISK-VALUE: DERIVED — RefusedWithCause Code = ExitRefused (5) @ tools/desk/internal/deskkit/exitcodes.go:197 — the brief's ground rule "no exit code changes", and its design fact that RefusedWithCause stays a refusal, require the code `Refused` returns (exitcodes.go:183).
+RISK-VALUE: NAMED, NOT DERIVED — reSecretEnvAssign name keywords TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|API_KEY|PRIVATE_KEY|CREDENTIAL|PAT @ tools/desk/internal/deskkit/scrub.go:44-45 — a keyword list is a heuristic with no closed derivation. A credential variable named outside it (for example, one ending in _AUTH or _KEY) is caught only if its value matches a body-scanner shape. Completeness is tracked by #1616.
+RISK-VALUE: NAMED, NOT DERIVED — reAuthHeader = `(?i)(authorization\s*[:=]\s*)(token |bearer |basic )?\S+` @ tools/desk/internal/deskkit/scrub.go:38 — it redacts only the first whitespace-free run after the optional scheme word, which covers the three named schemes. For any other scheme word, the scheme word itself is what gets redacted, and the credential after it is left to the body-scanner shapes. No spec text fixes the scheme set (#1616).
+
+After this edit, `deskdispatch --check-verifier` was re-run against the same home and brief, and
+`statusgen verifyrun --bracket-digest` re-read the pasted container witness in this file.
+
+Tally: 14/16 rows pass (1-11, 13, 14 and 16); rows 12 and 15 are could-not-run; no row fails on an obligation
+that was checked.
+
+**VERIFY: BLOCKED** — rows 12 and 15 are could-not-run on this run's witnesses at 3cc6967ba3da; 14/16 rows pass, and no acceptance obligation was observed to fail. Row 12: deskkit times out at the row's 300s budget even at low load (#7027; it passes alone in 317s), and six deskwt fixtures cannot configure global git under the declared GIT_CONFIG_GLOBAL=/dev/null (#7322; deskwt passes with it unset). Row 15: its `echo $?` exit decides nothing, and the printed value was 1 from other briefs' lint problems (#7330). This is not a pass; status stays implemented.
 
 ## Review
 
