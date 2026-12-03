@@ -1457,6 +1457,75 @@ Result: rows_passed=14, rows_total=15, 0 failed. Rows 1 to 6 and 8 to 15 met the
 
 **VERIFY: BLOCKED** — at 034614a8c462: 14 of 15 rows meet their Expect with every obligation met, in one container-netns bracket, and 0 fail. Row 7 meets its Expect at the source, but its fail-first is unproven at base 4e213c78271b because its suite did not exist before the delivering commit. Row 7 needs re-authoring so it can run at the base, or the verifyrun change tracked in medici-finance/assay#7516.
 
+### Non-implementer verifier re-run — 2026-12-03 assay-verifier-app[bot] @ 9c64e5c4b4b3 (claude-opus-5-5)
+
+This is a fresh verify pass on merged main 9c64e5c4b4b37b7293997973b3f1f1504bca91ad, in a clean detached worktree cut at that commit, under desk tools v1.0.97. The verifier did not implement this item and reused no results from earlier runs. Admission (`deskdispatch --check-verifier`, record medici-finance/assay#8170) passed before any row ran, at the bracket open, at the bracket close, and again after this Evidence edit. Gate: model; all four risk answers are no.
+
+Why this re-pass: the claim was re-dispatched at 9c64e5c4b4b3. Since the previous landed pass at 034614a8c462, tools/desk/cmd/cellctl/ (full-package timeout and parity fixtures, unix socket test dirs) and the verify-runner entrypoints changed, so every row was run again. The blocker the previous pass recorded, medici-finance/assay#7516, is still open at this pass.
+
+Expected values, taken from the brief before any row ran: every row exits 0, and row 13 prints 1.
+
+How the rows ran. All 15 rows ran in one closed admission bracket, under the interim container-lane ruling.
+- The host opened the bracket with `statusgen verifyrun --open-bracket --history-out --module-cache --roster-copy`. The module cache was a new empty directory outside the worktree, digest sha256:7f8fa9800956; the roster copy digest is sha256:f95257488efc.
+- The container ran `statusgen verifyrun --sandbox=container-netns --fail-first --delivering-commit 58a019271393 --history-pack` over the whole table, with no `--rows` filter.
+- The image was the v1.0.97 verify-runner (`ghcr.io/medici-finance/verify-runner:v1.0.97`), run by digest sha256:06f160b2470a (the Container-Image line below), linux/arm64, statusgen v1.0.97, go 1.27.4.
+- It ran on OrbStack with `--network none`, a read-only root, an exec-enabled tmpfs at /tmp, all capabilities dropped, no-new-privileges, uid 501, the module cache mounted read-only at /go/pkg/mod, `GOPROXY=off`, `GOTOOLCHAIN=local` and `GOFLAGS=-mod=readonly`.
+- The worktree and its git common directory were bind-mounted read-only at their host paths, so row 14's `git merge-base` resolved.
+- The delivering commit is 58a019271393 (medici-finance/assay#1263, the squash merge of this item); its first parent 4e213c78271b is the fail-first base.
+- The container step exited 2. Every row printed pass; the only other line it printed is the fail-first result for row 7 (`unproven at base 4e213c78271b`), described below.
+- The host closed the bracket with `--close-bracket` from inside the worktree. `--bracket-digest` reports `verdict=match`, with one Tree-Digest line, one Container-Image line and one attestation line in the span. The worktree was clean after the container step and before the close.
+
+The witness follows as the tool wrote it.
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `shellcheck tools/cellctl/testdata/cellctl-shell-oracle.sh` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 2 | `bash tools/cellctl/tests/scrubbed-cell.test.sh --case check-pass` | pass exit=0 sandbox=container-netns | sha256:1671b0e17981 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 3 | `bash tools/cellctl/tests/scrubbed-cell.test.sh --case env-scrub` | pass exit=0 sandbox=container-netns | sha256:060acf87d1cd | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 4 | `bash tools/cellctl/tests/scrubbed-cell.test.sh --case plan-grammar` | pass exit=0 sandbox=container-netns | sha256:ea5b02b5a052 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 5 | `bash tools/cellctl/tests/scrubbed-cell.test.sh --case smoke-ready` | pass exit=0 sandbox=container-netns | sha256:ffe0fc02199a | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 6 | `bash tools/cellctl/tests/scrubbed-cell.test.sh --case smoke-not-ready` | pass exit=0 sandbox=container-netns | sha256:75434b257259 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 7 | `bash tools/cellctl/tests/scrubbed-cell.test.sh --case lock` | pass exit=0 sandbox=container-netns | sha256:98d859828b9a | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=4e213c78271b unproven · head=9c64e5c4b4b3 |
+| 8 | `bash tools/cellctl/tests/scrubbed-cell.test.sh --case check-pem` | pass exit=0 sandbox=container-netns | sha256:01001ee90144 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 9 | `bash tools/cellctl/tests/house-cell.test.sh` | pass exit=0 sandbox=container-netns | sha256:42357ffdc08e | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 10 | `bash tools/cellctl/tests/scrubbed-cell.test.sh --case check-roster` | pass exit=0 sandbox=container-netns | sha256:98f07031cd37 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 11 | `d=$(mktemp -d); mkdir -p "$d/x"; printf 'CELL_KIND=scrubbed\nCELL_REPO=%s\nCELL_REPO_SLUG=example-org/example-repo\nCELL_HARNESS=codex\n' "$PWD" > "$d/x/cell.env"; b="$(mktemp -d)/cellctl"; (cd tools/desk && go build -o "$b" ./cmd/cellctl); CELLS_ROOT="$d" "$b" check x; test $? -eq 1` | pass exit=0 sandbox=container-netns | sha256:78a08b69e4e3 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 12 | `for k in HOME ZDOTDIR PATH TMPDIR KUBECONFIG ASSAY_CONFIG_HOME GH_CONFIG_DIR GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM GIT_TERMINAL_PROMPT CODEX_HOME CLAUDE_CONFIG_DIR DESK_LOOP DESK_SESSION DESK_ROOTS; do grep -qF "\| $k \|" docs/cellctl.md \|\| { echo "missing env row: $k"; exit 1; }; done` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 13 | `grep -c '^## Scrubbed cells' docs/cellctl.md` | pass exit=0 sandbox=container-netns | sha256:4355a46b19d3 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 14 | `statusgen --consumers --root . --base $(git merge-base origin/main HEAD)` | pass exit=0 sandbox=container-netns | sha256:d30218af5b88 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 15 | `bash tools/cellctl/tests/scrubbed-cell.test.sh --case check-home-mode` | pass exit=0 sandbox=container-netns | sha256:6d62b83fd53a | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+Tree-Digest: sha256:61cc16f3194b7503564a30d0f8c8b32dbac0c6176fc5a2dfeddd1e03cdd18113
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8170 run=a50bc88d2b3c7391095126559e8572f79c1e8befefeed8d4aeb00c3257ce385f source=9c64e5c4b4b37b7293997973b3f1f1504bca91ad brief=docs/streams/desk-containers/brief-09-scrubbed-host-cell.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=a50bc88d2b3c7391095126559e8572f79c1e8befefeed8d4aeb00c3257ce385f source=9c64e5c4b4b37b7293997973b3f1f1504bca91ad tree=sha256:61cc16f3194b7503564a30d0f8c8b32dbac0c6176fc5a2dfeddd1e03cdd18113 witness=sha256:933aa23b23799e44c92ab5243107633a003eb91cc5438c9b45d2dfe605fa8d36 opened=2026-12-03T03:47:43Z closed=2026-12-03T03:59:25Z before=receipt after=check-verifier
+
+Compared with the previous landed pass at 034614a8c462, every row still passes. The output digests of rows 1 to 10, 12, 13 and 15 are identical to that pass. The digests of rows 11 and 14 changed with the launcher sources and the diff base; both rows still exit 0. Row 13's output digest, sha256:4355a46b19d3, is the sha256 of `1` followed by a newline. The custody rows (8, 15 and the PEM and config-home rows inside 2) pass under GNU coreutils in the image.
+
+Fail-first. The tool selected row 7 as risk-bearing, because its Expect contains the word "live" (a live pid). No other row matches, and all four brief-wide risk answers are no. At base 4e213c78271b, row 7 is `unproven`: tools/cellctl/tests/scrubbed-cell.test.sh does not exist before the delivering commit, so the row cannot execute at that base and no admissible base can show it red. At head, the row passes. This is the same fail-first result all nine earlier passes recorded, and the tool exits 2 on it. Running the row again at a later head cannot close the brief while no base can show it red. Row 7 needs one of two things: a re-authored row that can run at the base, or the verifyrun change tracked in medici-finance/assay#7516 (open at this pass), which would record tests a delivery adds as a proven red at base.
+
+RISK-BEARING VALUE. Risk metadata is present, and all four answers are no, including irreversible: no. The literals enumerated over the deliverable at 9c64e5c4b4b3 (the Go launcher under tools/desk/cmd/cellctl and the shell oracle) are below.
+- pem-mode = 0o600 @ tools/desk/cmd/cellctl/check.go:542 (oracle :1721, `scrubbed_mode_is "$f" 600`)
+- config-home-mode = 0o700 @ tools/desk/cmd/cellctl/check.go:502 (oracle :1697, `scrubbed_mode_is "$CELL_CONFIG" 700`)
+- run-dir mode = 0o700 @ tools/desk/cmd/cellctl/check.go:584
+- scrubbedPathTail = "/usr/bin:/bin:/usr/sbin:/sbin" @ tools/desk/cmd/cellctl/envkeys.go:89
+- SCRUBBED_ENV_KEYS (20 keys) @ tools/cellctl/testdata/cellctl-shell-oracle.sh:2032
+- lock refusal exit code 4 @ tools/desk/cmd/cellctl/lock.go:28
+- smoke prompt "Reply with the single word READY and nothing else." @ tools/desk/cmd/cellctl/smoke.go:58
+
+Ranking, highest first: (1) the two custody modes, because a widened mode exposes an App private key and a key once read stays read; (2) the PATH tail and the allowlist, because a mistake leaks parent authority into the harness, fixable by an edit and a redeploy; (3) the run-dir mode, the exit code and the smoke prompt, reversible local contracts.
+
+- RISK-VALUE: DERIVED — pem-mode = 0o600 @ tools/desk/cmd/cellctl/check.go:542 — owner read and write is the narrowest mode that still lets the owning user's desk tools read an App private key; any group or other bit lets a second local principal read it. Rows 2 and 8 exercise it (0644 is a MISS, 0600 is ok) and both pass.
+- RISK-VALUE: DERIVED — config-home-mode = 0o700 @ tools/desk/cmd/cellctl/check.go:502 — owner list and traverse is the least the owner needs on the directory that holds the keys; a group or world bit exposes key names and mtimes, as the brief's facts state. Rows 2 and 15 exercise it (0755 is a MISS, 0700 is ok) and both pass.
+- RISK-VALUE: DERIVED — scrubbedPathTail = "/usr/bin:/bin:/usr/sbin:/sbin" @ tools/desk/cmd/cellctl/envkeys.go:89 — the four standard system directories and nothing from the parent PATH; this is the brief's seven-element contract minus the shim, the desk-tools bindir and the harness dir, and row 3, which asserts the exact composed PATH, passed.
+- RISK-VALUE: NAMED, NOT DERIVED — SCRUBBED_ENV_KEYS, run-dir mode 0o700, lock exit code 4 and the smoke prompt rank lower and can be reversed by an edit and a redeploy; rows 4, 7 and 5/6 pin their behaviour.
+
+Accounting: this dispatch ran the Verify table once. Attempt 1 (started 2026-12-03T03:45:54Z, finished 2026-12-03T03:59:26Z) ran all 15 rows under one bracket (opened 03:47:43Z, closed 03:59:25Z, `verdict=match`) and is the witness above. Before landing, `--bracket-digest --credit` reports credit=could-not-check, because the witness file is not yet inside a git work tree, so attempt 1 is recorded as uncredited (credit-unchecked). No attempt was discarded.
+
+Result: rows_passed=14, rows_total=15, 0 failed. Rows 1 to 6 and 8 to 15 met their Expect with every obligation met. Row 7 also met its Expect at the source, but its risk-bearing obligation is not met because its fail-first is unproven, so it is counted as could-not-run. No defect in the delivery was found. The blocker is the row's check definition, tracked in medici-finance/assay#7516. The outcome is recorded as blocked and the status stays implemented.
+
+**VERIFY: BLOCKED** — at 9c64e5c4b4b3: 14 of 15 rows meet their Expect with every obligation met, in one container-netns bracket, and 0 fail. Row 7 meets its Expect at the source, but its fail-first is unproven at base 4e213c78271b because its suite did not exist before the delivering commit. Row 7 needs re-authoring so it can run at the base, or the verifyrun change tracked in medici-finance/assay#7516.
+
 ## Review
 Gate: model (all four risk answers no — a new cell kind plus three verbs on a host launcher;
 it composes an environment with STRICTLY LESS of the operator's authority than the existing
