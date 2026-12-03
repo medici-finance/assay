@@ -6,8 +6,9 @@ Status: **draft for owner review; no implementation authority.** This document c
 code, image, manifest, script or normative contract. `containers/entrypoint.sh`,
 `containers/secrets.md`, `containers/desk-run.sh`, `containers/k8s/**` and
 `containers/base/Dockerfile` are untouched by the change that adds it. It proposes a
-design, names the controls it must not weaken, and lists the decisions that need the
-owner before any implementation brief can start.
+design, names the controls it must not weaken and the one guard narrowing its recommended
+option needs (B9), and lists the decisions that need the owner before any implementation
+brief can start.
 
 Every citation below was read at public Assay commit
 `7e38536815113179c656d63bacc1a1cfe31f403a` (main, 2026-12-03). Line numbers refer to that
@@ -72,8 +73,12 @@ The Status column says, row by row, what the cited code enforces today. **Enforc
 the cited lines implement the control at the pinned commit. **Target** means the control is
 not implemented on the cited paths today; the implementation brief must add it as a new
 control, with a test and a Verify row, rather than rely on it. A design option that weakens
-an enforced control is rejected (section 4), not traded off. `containers/secrets.md` lines 28–31 already make weakening any of its controls
-a human decision.
+an enforced control is rejected (section 4), not traded off, with one named exception: the
+recommended Option A narrows B9, which is Enforced, by letting the guard accept one fixed seed
+init container. That narrowing is the **one** change to an enforced control in this design,
+and it is not taken here: D1 and D2 (section 6) decide it, and no implementation brief may
+make it without that ruling. `containers/secrets.md` lines 28–31 already make weakening any
+of its controls a human decision.
 
 | # | Control | Cited code | Status | What the GitLab design must preserve |
 |---|---|---|---|---|
@@ -156,13 +161,16 @@ Rejected under B9: the pod would need a service-account token with `update` on S
 That is a cluster credential the guard forbids today (`automountServiceAccountToken: false`).
 It also grants write access to a Secret other pods may read.
 
-## 4. Rejected options (each weakens a control)
+## 4. Rejected options (each weakens a control or defeats a target)
 
 Listed so that no implementation brief reaches for them. Each is a **STOP**, not a trade-off.
+Some rows cite a control that is Target rather than Enforced (section 2). Those options are
+rejected because they would build the opposite of the target into the design, not because
+they weaken something the code enforces today.
 
 | Option | Why rejected |
 |---|---|
-| Supply the role PAT as an env var (`envFrom` a Secret holding `GITLAB_TOKEN`) and let the preflight accept it | Puts the credential in the environment (B2, B3; adopting-assay-gitlab.md line 1266). Every child process inherits it, and rotate-on-mint has nowhere to persist the successor. |
+| Supply the role PAT as an env var (`envFrom` a Secret holding `GITLAB_TOKEN`) and let the preflight accept it | Defeats the B2 and B3 targets (both Target, not enforced today: section 2) by making an environment token the designed credential source, against adopting-assay-gitlab.md line 1266. Every child process inherits it, and rotate-on-mint has nowhere to persist the successor. |
 | Skip or relax the PEM check whenever the PEM is absent, or default the forge to GitLab when no PEM is mounted | Converts a missing credential into a different forge selection. The preflight would then pass on an absent credential (B1). Forge selection must be explicit. |
 | Mount the Secret read-write, or relax `defaultMode`/`0600` to let a rotation write into it | secrets.md §2 lines 66–67 forbid a writable mount. It also does not work: Secret volumes are projected read-only. Relaxing the `0600` check weakens B5. |
 | Disable rotate-on-mint in containers (mint with `--no-rotate` everywhere and have an outside actor rotate and push a fresh Secret) | Removes the "captured token dies at the next mint" property (spec §5, B6). The custody guarantee becomes an operator schedule. |
@@ -177,8 +185,10 @@ Listed so that no implementation brief reaches for them. Each is a **STOP**, not
   the variable.
 - For `github`: today's PEM and model checks, unchanged.
 - For `gitlab`: no PEM is required. The preflight requires:
-  - `GITLAB_API_BASE` is set (the `https` scheme is enforced by the provider, not
-    re-implemented);
+  - `GITLAB_API_BASE` is set (B8). **Target behaviour, not current:** the base must use the
+    `https` scheme. At the pinned commit the provider checks only that the base is set, so
+    refusing a non-`https` base is a new control (section 7, item 5). Once it exists, the
+    preflight relies on the provider's check rather than re-implementing it;
   - the role's custody passes the provider's own read-only check. The implementation calls
     the shipped `desktoken --no-rotate <role> --forge gitlab` (no network contact, no
     rotation, prints the path only) rather than re-implementing B5 in shell. Its non-zero exit
@@ -252,7 +262,14 @@ The briefs below are written only after the record above is approved. Each cites
 
    Each check that needs a GitLab instance names a **non-production** instance in the
    Verify table's `Env` column (`service:<name>`). These checks are never hermetic CI.
-5. **Docs.** `docs/docker.md` and `docs/adopting-assay-gitlab.md` describe the container
+5. **API base scheme.** The credential provider refuses a non-`https` `GITLAB_API_BASE`
+   before first contact, the same way B8 refuses an unset one, with a test that such a base
+   is refused before any forge contact and a Verify row. If a loopback exception for a local
+   test stub is kept, the brief names it exactly. This is a new control: §5 states the
+   `https` requirement as target behaviour. The same brief also closes a B2/B3 target: the
+   in-container dispatch path's handling of the GitLab credential in a child process's
+   environment is brought to the B3 shape, with a test and a Verify row.
+6. **Docs.** `docs/docker.md` and `docs/adopting-assay-gitlab.md` describe the container
    and Kubernetes setup. The public site's GitLab page is built from the site's own source
    repository and changes there, not in this repository.
 
