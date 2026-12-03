@@ -77,9 +77,12 @@ func TestChangesDeliveryAndWithdrawal(t *testing.T) {
 			t.Fatal("receipt reused across scopes")
 		}
 	}
+	// An unverifiable item is reported, never re-presented, and its pending
+	// offer is carried rather than withdrawn on a guess.
 	current.State = "unknown"
-	if _, code := call(now); code != deskkit.ExitUnverifiable {
-		t.Fatalf("incomplete detail exit=%d", code)
+	if b, code := call(now); code != 0 || len(b.Events) != 0 || b.Receipt != first.Receipt ||
+		len(b.CouldNotCheck) != 1 || b.CouldNotCheck[0].ID != repo+"#7" {
+		t.Fatalf("incomplete detail: %+v exit=%d", b, code)
 	}
 	current.State = "ready"
 	if poll("ready", now).Receipt != first.Receipt {
@@ -131,6 +134,83 @@ func TestChangesDeliveryAndWithdrawal(t *testing.T) {
 	poll("withdrawn", now)
 }
 
+// regression: #8158
+func TestChangesFailsPerItem(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	const ready, gate, planted = "example/ready", "example/gate", "example/planted"
+	gateLabel := []string{"verify-gate"}
+	forges := map[string]*fakeForge{
+		ready:   {issues: []deskkit.IssueSummary{{Number: 1, Labels: gateLabel}}},
+		gate:    {issues: []deskkit.IssueSummary{{Number: 2, Labels: gateLabel}}},
+		planted: {issues: []deskkit.IssueSummary{{Number: 3, Labels: gateLabel}}},
+	}
+	withForge(t, forges)
+	readyState := "ready"
+	save := readChangeAction
+	t.Cleanup(func() { readChangeAction = save })
+	readChangeAction = func(repo string, _ int, _ ...deskkit.RequestObserver) (inboxAction, error) {
+		switch repo {
+		case ready:
+			return inboxAction{State: readyState, Owner: "human", Act: "close the gate", URL: "https://example.org/1"}, nil
+		case gate:
+			return inboxAction{State: "unknown", Owner: "verifier", Act: "re-verify"}, nil
+		}
+		return inboxAction{}, errors.New("observation timed out")
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	call := func(want int, args ...string) (changeBatch, string) {
+		t.Helper()
+		var out, diag bytes.Buffer
+		code := run(append([]string{"changes", ready, gate, planted}, args...), &out, &diag, now)
+		var b changeBatch
+		if out.Len() > 0 {
+			if err := json.Unmarshal(out.Bytes(), &b); err != nil {
+				t.Fatalf("%s: %v", out.String(), err)
+			}
+		}
+		if code != want {
+			t.Fatalf("exit %d want %d: %s", code, want, diag.String())
+		}
+		return b, diag.String()
+	}
+	unchecked := func(b changeBatch) string {
+		var ids []string
+		for _, u := range b.CouldNotCheck {
+			ids = append(ids, u.ID+"/"+u.Owner)
+		}
+		return strings.Join(ids, " ")
+	}
+	b, diag := call(0)
+	if len(b.Events) != 1 || b.Events[0].ID != ready+"#1" || b.Events[0].Kind != "ready" || b.Receipt == "" {
+		t.Fatalf("verified event suppressed: %+v", b)
+	}
+	if got := unchecked(b); got != gate+"#2/verifier "+planted+"#3/reader" {
+		t.Fatalf("could_not_check = %q", got)
+	}
+	if !strings.Contains(diag, "could-not-check "+gate+"#2 (verifier): re-verify") {
+		t.Fatalf("stderr did not name the item, owner and act: %q", diag)
+	}
+	call(0, "--ack", b.Receipt)
+	// A delivered act that turns unverifiable is held, not re-offered or withdrawn.
+	readyState = "unknown"
+	if b, _ = call(0); len(b.Events) != 0 || !strings.Contains(unchecked(b), ready+"#1") {
+		t.Fatalf("unverified delivered act: %+v", b)
+	}
+	readyState = "ready"
+	if b, _ = call(0); len(b.Events) != 0 {
+		t.Fatalf("held act re-paged: %+v", b)
+	}
+	// An unreadable repository holds its items without blinding the others.
+	forges[ready].err = errors.New("listing unavailable")
+	if b, _ = call(0); len(b.Events) != 0 || !strings.Contains(unchecked(b), ready+"/reader") {
+		t.Fatalf("unreadable repository: %+v", b)
+	}
+	forges[gate].err, forges[planted].err = forges[ready].err, forges[ready].err
+	call(deskkit.ExitUnverifiable)
+}
+
 type failedChangeWriter struct{}
 
 func (failedChangeWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
@@ -145,7 +225,7 @@ func TestChangesBrokenPipeReplaysAndContendedCursorIsUntouched(t *testing.T) {
 		if err := withChangesState(dir, func(string, *changeState) error { t.Fatal("acquired a contended cursor"); return nil }); !errors.Is(err, deskkit.ErrLockBusy) {
 			t.Fatalf("second reader %v", err)
 		}
-		err := deliverChanges(failedChangeWriter{}, path, s, live, now, 0)
+		err := deliverChanges(failedChangeWriter{}, path, s, changeSnapshot{live: live}, now, 0)
 		receipt = s.Receipt
 		return err
 	})
@@ -154,7 +234,7 @@ func TestChangesBrokenPipeReplaysAndContendedCursorIsUntouched(t *testing.T) {
 	}
 	err = withChangesState(dir, func(path string, s *changeState) error {
 		var b bytes.Buffer
-		if err := deliverChanges(&b, path, s, live, now, 0); err != nil {
+		if err := deliverChanges(&b, path, s, changeSnapshot{live: live}, now, 0); err != nil {
 			return err
 		}
 		var batch changeBatch
@@ -187,7 +267,7 @@ func TestChangesKeepsUrgentActsFirstAfterWithdrawals(t *testing.T) {
 		"urgent older": {rank: 0, createdAt: "2023", Act: "urgent"},
 	}
 	var out bytes.Buffer
-	if err := deliverChanges(&out, filepath.Join(t.TempDir(), "cursor.json"), &state, live, time.Now(), 0); err != nil {
+	if err := deliverChanges(&out, filepath.Join(t.TempDir(), "cursor.json"), &state, changeSnapshot{live: live}, time.Now(), 0); err != nil {
 		t.Fatal(err)
 	}
 	var result changeBatch

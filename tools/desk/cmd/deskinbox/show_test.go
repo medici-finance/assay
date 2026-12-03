@@ -261,8 +261,18 @@ func TestShowCanonicalGate(t *testing.T) {
 		}
 	}
 	closeErr = nil
+	// regression: #8158 — the act names the checkout this reader resolved and
+	// both revisions; "sync the verification checkout" cleared nothing.
+	moved := strings.Repeat("c", 40)
+	f.commits = []deskkit.RepoCommit{{SHA: moved}}
+	if got := runGate(); got.State != "unknown" || got.Owner != "reader" ||
+		!strings.Contains(got.Act, "Check out "+moved[:12]) || !strings.Contains(got.Act, "it is at "+sha[:12]) ||
+		!strings.Contains(got.Act, "example-org/tracker checkout this reader resolved") {
+		t.Fatalf("behind checkout: %+v", got)
+	}
+	f.commits = []deskkit.RepoCommit{{SHA: sha}}
 	want = "changed evidence"
-	if got := runGate(); got.State != "stale" {
+	if got := runGate(); got.State != "stale" || !strings.Contains(got.Act, "Re-verify at "+sha[:12]) {
 		t.Fatal(got)
 	}
 	if e := os.WriteFile(filepath.Join(fixture.Dir, "dirty"), []byte("unmerged"), 0600); e != nil {

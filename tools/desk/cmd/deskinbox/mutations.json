@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes'",
+  "test": "go test ./cmd/deskinbox/ -count=1 -timeout 120s -run 'TestComments|TestParityHTMLLoginShapes|TestChanges|TestShowCanonicalGate'",
   "control": {
     "name": "CONTROL — stop normalising a REST App login (comment authors keep the [bot] suffix)",
     "file": "cmd/deskinbox/detail.go",
@@ -30,6 +30,36 @@
       "file": "cmd/deskinbox/detail.go",
       "old": "\t\tif rerr != nil {\n\t\t\t// A body cut off mid-read",
       "new": "\t\tif false && rerr != nil {\n\t\t\t// A body cut off mid-read"
+    },
+    {
+      "name": "#8158 one unverifiable item fails the whole batch again (the reported defect)",
+      "file": "cmd/deskinbox/changes.go",
+      "old": "\t\t\tsnap.unchecked = append(snap.unchecked, uncheckedItem{ID: id, Owner: a.Owner, Act: a.Act})",
+      "new": "\t\t\treturn changeSnapshot{}, deskkit.Unverifiable(\"unverified action state for \"+id, nil)"
+    },
+    {
+      "name": "#8158 one unreadable repository fails the whole batch again",
+      "file": "cmd/deskinbox/changes.go",
+      "old": "\tif len(failures) > 0 && len(failures) >= len(repos) {",
+      "new": "\tif len(failures) > 0 {"
+    },
+    {
+      "name": "#8158 a could-not-check item is withdrawn on a guess",
+      "file": "cmd/deskinbox/changes_state.go",
+      "old": "\t\tif _, ok := live[id]; !ok && !snap.held(id) {",
+      "new": "\t\tif _, ok := live[id]; !ok {"
+    },
+    {
+      "name": "#8158 an unverified pending offer is re-presented",
+      "file": "cmd/deskinbox/changes_state.go",
+      "old": "\t\tif snap.held(id) {\n\t\t\t// Never re-present",
+      "new": "\t\tif false && snap.held(id) {\n\t\t\t// Never re-present"
+    },
+    {
+      "name": "#8158 the behind-checkout act stops naming the checkout and revisions",
+      "file": "cmd/deskinbox/show_gate.go",
+      "old": "\t\treturn \"Check out \" + shortRev(head) + \" (default-branch head)",
+      "new": "\t\treturn \"Sync the verification checkout to the observed default-branch revision.\" + shortRev(\"\") + \" (default-branch head)"
     }
   ]
 }

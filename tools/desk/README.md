@@ -2303,8 +2303,15 @@ again. A newer observation can supersede the pending receipt. The consumer
 can use each event's stable issue ID to update or withdraw a previously displayed
 request. An empty array requires no delivery or acknowledgement.
 
-A failed discovery or unverifiable item produces a nonzero exit and preserves
-the cursor. Acknowledgement uses local state and requires no new forge read.
+An issue whose action state cannot be verified, or a repository whose issues
+cannot be listed, fails on its own. The batch lists it under `could_not_check`
+with its ID, owner and the act that clears it, and stderr carries one
+`could-not-check` line for each. It yields no event: it is never offered as
+ready, and an earlier offer or delivery for it is neither withdrawn nor
+replaced until a later poll verifies it. The verified events are still
+delivered under the receipt. Only a poll in which no repository could be listed
+exits 6 and preserves the cursor. Acknowledgement uses local state and requires
+no new forge read.
 A corrupt cursor error names its file in the desk state directory under
 `inbox-changes/<scope>/cursor.json`. To recover, pause that consumer, move the
 named file aside for inspection and resume polling. The next complete poll
