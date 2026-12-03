@@ -40,6 +40,7 @@ type strandedVerdict struct {
 	path, branch, head, upstream string
 	clear                        bool
 	why                          string // the KEEP reason; "" when clear
+	lockReason                   string // the lock reason as git records it, shown on every row
 }
 
 // strandedCandidate reports whether rt is in the report's scope: registered, outside the
@@ -130,9 +131,10 @@ func shellQuote(p string) string {
 
 // clearCommands are the two git commands a person runs to clear a stranded tree.
 func clearCommands(shared, rt string) []string {
+	sh, q := shellQuote(shared), shellQuote(rt)
 	return []string{
-		"git -C " + shellQuote(shared) + " worktree unlock " + shellQuote(rt),
-		"git -C " + shellQuote(shared) + " worktree remove " + shellQuote(rt),
+		fmt.Sprintf("git -C %s worktree unlock %s", sh, q),
+		fmt.Sprintf("git -C %s worktree remove %s", sh, q),
 	}
 }
 
@@ -142,11 +144,12 @@ func writeStranded(w io.Writer, shared string, verdicts []strandedVerdict) (int,
 	for _, v := range verdicts {
 		if !v.clear {
 			kept++
-			_, _ = fmt.Fprintf(w, "  KEEP %s — %s\n", v.path, v.why)
+			_, _ = fmt.Fprintf(w, "  KEEP %s — %s (lock: %s)\n", v.path, v.why, lockReasonText(v.lockReason))
 			continue
 		}
 		clearable++
-		_, _ = fmt.Fprintf(w, "  CLEAR %s — branch %s at %s equals %s\n", v.path, v.branch, shortSHA(v.head), v.upstream)
+		_, _ = fmt.Fprintf(w, "  CLEAR %s — branch %s at %s equals %s (lock: %s)\n", v.path, v.branch, shortSHA(v.head), v.upstream,
+			lockReasonText(v.lockReason))
 		for _, c := range clearCommands(shared, v.path) {
 			_, _ = fmt.Fprintln(w, "    "+c)
 		}
@@ -189,7 +192,9 @@ func runStranded(o strandedOpts) (err error) {
 	var verdicts []strandedVerdict
 	for _, rt := range roots {
 		if strandedCandidate(guard, locked, rt) {
-			verdicts = append(verdicts, judgeStranded(rt))
+			v := judgeStranded(rt)
+			v.lockReason = locked[rt]
+			verdicts = append(verdicts, v)
 		}
 	}
 

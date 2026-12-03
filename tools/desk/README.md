@@ -3054,11 +3054,12 @@ inventory and lists every observable change.
   `prune` keeps it as protected). It lists every such tree. A tree that is clean (no tracked
   change, no untracked or ignored file, no operation in progress) and whose HEAD is on a branch
   equal to its upstream is printed as `CLEAR`, with the `git worktree unlock` and
-  `git worktree remove` commands a person runs; every other one is `KEEP` with the reason. It
+  `git worktree remove` commands a person runs; every other one is `KEEP` with the reason.
+  Every row shows the lock reason, so a hold someone wrote by hand is seen before the unlock. It
   unlocks, removes and resets nothing, and widens no prefix. When such a tree holds the branch
   `add` was asked for, the held-branch refusal names it on a `Stranded holder:` line and points
-  at this report; `prune --dry-run` states how many out-of-prefix trees it keeps before it lists
-  them.
+  at this report; `prune --reap-dead-sessions --dry-run` states how many out-of-prefix trees
+  it keeps before it lists them.
 
 - **`prune`** exists because stale worktrees accumulate (the desk loops spawn one per worker
   and rarely remove them — ~1065 observed) until tooling breaks: the bash sandbox hits

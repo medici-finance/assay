@@ -137,6 +137,7 @@ A missing census or missing source tree is a skipped (could-not-check) run, neve
 | `tools/desk/cmd/deskwt/roleinit.go` | `runRoleInit` | prompt | managed | WS-03 | the Git effect moves into the allocator's effect adapter; deskwt keeps only a facade that calls it |
 | `tools/desk/cmd/deskwt/stalereg.go` | `clearStaleRegistrations` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
 | `tools/desk/cmd/deskwt/stalereg.go` | `clearStaleRegistrations` | prune | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
+| `tools/desk/cmd/deskwt/stranded.go` | `clearCommands` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
 | `tools/desk/cmd/deskwt/stranded.go` | `judgeStranded` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
 | `tools/desk/cmd/deskwt/stranded.go` | `strandedLong` | prompt | managed | WS-04 | removal and pruning run through the allocator's retention and retirement rules; deskwt keeps only a facade |
 | `tools/desk/cmd/fanoutloop/dispatch.go` | `homeWorktreeClause` | prompt | temporary-compatibility | WS-06 | the dispatched prompt hands the agent the allocator-returned cwd instead of an isolate-yourself recipe |

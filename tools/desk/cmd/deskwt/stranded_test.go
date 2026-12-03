@@ -154,6 +154,11 @@ func TestAddNamesStrandedHolder(t *testing.T) {
 		t.Fatalf("rc=%d, want the held-branch refusal:\n%s", rc, stderr)
 	}
 	wantAll(t, stderr, holderKept, deskkit.HolderStrandedMarker, rt, "deskwt stranded")
+	// deskdispatch selects its hint on the marker at the START of a line (prompt.go); a marker
+	// moved mid-line would silence that hint without failing anything else.
+	if !strings.Contains(stderr, "\n"+deskkit.HolderStrandedMarker+" ") {
+		t.Fatalf("%q does not start a line:\n%s", deskkit.HolderStrandedMarker, stderr)
+	}
 	if strings.Contains(stderr, holderOffer) {
 		t.Fatalf("a path outside the prefixes was offered for removal:\n%s", stderr)
 	}
@@ -195,5 +200,67 @@ func TestPruneCountsProtected(t *testing.T) {
 	wantAll(t, stderr, head, "deskwt stranded")
 	if strings.Index(stderr, head) > strings.Index(stderr, "  KEEP ") {
 		t.Fatalf("the count must precede the plan rows:\n%s", stderr)
+	}
+}
+
+// The count line belongs to the dry-run plan only (Desk-decided item 3): a live
+// `prune --reap-dead-sessions` keeps the same trees and lists them, without the header.
+//
+// regression: #8074
+func TestPruneLiveOmitsProtectedCount(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	a := strandedTree(t, work, "strand-g")
+	b := strandedTree(t, work, "strand-h")
+
+	rc, stderr := runCapErr(t, []string{"prune", "--reap-dead-sessions", "--no-singleton"})
+	if rc != deskkit.ExitOK {
+		t.Fatalf("rc=%d:\n%s", rc, stderr)
+	}
+	if strings.Contains(stderr, "outside the sanctioned prefixes are kept") {
+		t.Fatalf("a live sweep printed the dry-run count line:\n%s", stderr)
+	}
+	for _, rt := range []string{a, b} {
+		if !isLocked(t, work, rt) {
+			t.Fatalf("a live sweep touched the out-of-prefix tree %s:\n%s", rt, stderr)
+		}
+	}
+}
+
+// Every row shows the lock reason a CLEAR advises lifting, so a deliberate free-text hold is
+// visible before anyone runs `git worktree unlock` (security review S3).
+//
+// regression: #8074
+func TestStrandedShowsLockReason(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	bare := strandedTree(t, work, "strand-r1")
+	held := branchHeld(t, work, "strand-r2")
+	mustGit(t, held, "branch", "--set-upstream-to", "refs/remotes/origin/main")
+	mustGit(t, work, "worktree", "lock", "--reason", "kept for the audit, ask before clearing", held)
+	held = resolvePath(held)
+	writeFile(t, filepath.Join(held, "notes.txt"), "x\n") // a KEEP row carries the reason too
+
+	rc, stdout, stderr := runCapBoth(t, []string{"stranded"})
+	if rc != deskkit.ExitOK {
+		t.Fatalf("rc=%d, want 0:\n%s%s", rc, stdout, stderr)
+	}
+	rows := map[string]string{
+		"CLEAR " + bare: `(lock: (no reason given))`,
+		"KEEP " + held:  `(lock: "kept for the audit, ask before clearing")`,
+	}
+	for prefix, want := range rows {
+		found := false
+		for _, line := range strings.Split(stdout, "\n") {
+			if strings.Contains(line, prefix+" ") {
+				found = true
+				if !strings.Contains(line, want) {
+					t.Fatalf("row %q lacks %s:\n%s", prefix, want, stdout)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("no row %q:\n%s", prefix, stdout)
+		}
 	}
 }
