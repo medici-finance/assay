@@ -27,8 +27,9 @@ revision adds cite the new pin.
   credit is O4, and it stays open. Neither key the first revision offered closes S1: the
   bound source revision names the deliverable, not the writer, and the span's
   `Container-Image:` digest is a host-supplied value that nothing binds to the image that
-  ran. This revision adds an option that keys the cutoff to a fact fixed outside the span,
-  recommends it, and asks the driver to set aside a key on the landing date. See
+  ran. This revision adds option (d), which keys the cutoff to a writer identity in the
+  dispatcher record that `record()` reads, a fact the run being judged does not author. It
+  recommends (d), and asks the driver to set aside a key on the landing date. See
   "Migration from D4=A" and O4.
 - **S2, which Env is authoritative.** Credit reads the Verify Env map at the revision the
   attestation binds, the way `VerifyExpectAt` reads Expect, never from the brief as it
@@ -289,7 +290,9 @@ its Env cells. This is the read `VerifyExpectAt` makes for Expect
 - **Acceptance-route credit** reads the map for each selected run at that run's bound
   revision. The protected Verify definition it is passed (`creditAcceptanceRuns`,
   `statusgen/acceptanceroutecredit.go:19`) is compared with that map, never used as the
-  map.
+  map. The read follows that run's `cc.credit()` (`statusgen/acceptanceroutecredit.go:93`),
+  so `record()` has already fixed the run's bound revision. It is never placed in the
+  per-run loop before that call (`statusgen/acceptanceroutecredit.go:78`).
 - **Cross-repository coverage** reads the map at the `tracking-source=` revision that
   `coverageCrossSource` has already parsed (`statusgen/coverage_crossrepo.go:47-53`).
   Coverage makes no `record()` or provenance check; its own header calls it "not
@@ -383,7 +386,7 @@ as today.
 | `--bracket-digest` driver, `bracketChecks` at `statusgen/verifyrun.go:2637`, printing through `bracketCheck.String` (`statusgen/containerbracket.go:1190-1199`) and `spanLineCounts` (1356-1369) | Count the new kinds. Append `,service-image:<n>,service-teardown:<n>,service-env:<n>` to `span-lines=` **only when any is non-zero** (O2). | Ignores the lines: the verdict is still `match` and the output keeps the three-count form. **The service evidence goes unchecked**, which is a silent pass. The release pairing closes this gap, and the skill and prompt landing checks below then see a form they expect. |
 | Span ownership, `spanOwnLines` (1346-1352) and `spanBindingProblem` (1288-1331) | Unchanged for the three existing kinds. Add `spanServiceProblem(span, rows)`, which applies every rule in "Where each rule is enforced", with `rows` the (row, Env tag, declared names) map. | Ignores the lines, with the same silent pass as above. |
 | Credit, `credit()` (`statusgen/containercredit.go:227-255`) | After the `record()` step, build the row map from the brief read at the attestation's bound revision (S2), with `verifyRowTable` (`statusgen/verifyrows.go:1130`) over its Verify section, compare it with the current brief's Env, and call `spanServiceProblem`. If O4 adopts a format-1 cutoff, apply it (S1). Any problem makes the result `creditNot`, naming the row and the rule. | Credits the bracket without checking service evidence. |
-| Acceptance-route credit, `creditAcceptanceRuns` (`statusgen/acceptanceroutecredit.go:19`, its `bracketChecks` loop at 43-47) | For each selected run, build the row map at that run's bound revision (S2), compare it with the `protectedVerify` argument, and call `spanServiceProblem`, plus the format-1 cutoff if O4 adopts one, as `credit()` does. | Credits the run without checking service evidence. |
+| Acceptance-route credit, `creditAcceptanceRuns` (`statusgen/acceptanceroutecredit.go:19`, its `bracketChecks` loop at 43-47) | For each selected run, after that run's `cc.credit()` (93), build the row map at that run's bound revision (S2), compare it with the `protectedVerify` argument, and call `spanServiceProblem`, plus the format-1 cutoff if O4 adopts one, as `credit()` does. | Credits the run without checking service evidence. |
 | Cross-repository coverage (S3), `crossCoverageSpan` (`statusgen/coverage_crossrepo.go:118-152`, main `99918498be`), called from `coverageCrossSource` at 59 | **Affected.** It accepts a source-only pass on `verdict=match` for every bracket (123-127) plus a `container-netns` witness per row (137-142); the host-row branch at 143-148 errors only for a `check:ci` row and otherwise needs unchanged tracking inputs. It never reaches `credit()`, so today it would accept a tagged service row with no teardown evidence. Add a row-map argument read at the version-2 line's `tracking-source=` revision (S2), compare it with `obs.VerifyRows`, and call `spanServiceProblem`, plus the format-1 cutoff if O4 adopts one, on each bracket of the selected run. Any problem returns an error, which `coverageCrossSource` turns into an `AcceptanceProblem` hold (28-31). | Reads only verdicts, so it accepts a format-2 bracket without checking service evidence: the same silent pass as an old `--bracket-digest` reader. Closed by the release pairing (rule 3 below), because the board's statusgen is the paired one. |
 | Held-scan allow-list, `heldWitnessTrailerRes` (`statusgen/heldscope.go:1699-1707`), reached through `heldScanScope` by `statusgen/humangatewitness.go:37,248` and `statusgen/verifyissues.go:1019` | Add the three anchored regexes. | `heldWitnessTrailerEnd` (1710-1737) stops at the first service line, and that line "still counts against the entry (heldScanScope)". Conservative and visible. |
 | Lint of the Env grammar (`statusgen/rowclass.go:350-391`) | None here. Admitting declared `ASSAY_TEST_*` names on a `service:` tag is the #8273 lane's change under amended D1. | Unaffected. |
@@ -482,19 +485,31 @@ judged. The keys O4 offers, measured against that:
   image the rows ran in or to the paired-release pin, and the attestation record carries
   no image or writer identity (`statusgen/containercredit.go:440-446`). A key that the run
   being judged supplies cannot decide whether that run is credited.
-- **(d) A writer identity fixed outside the span.** Key the cutoff to the image digest or
-  writer version recorded where the run does not choose it, and compare the span with it.
-  The candidates are the dispatcher record, which credit already reads in `record()`; the
-  host's open-step receipt, which the container step already reads (`verifyrun
-  --open-bracket`, `statusgen/containerbracket.go:32-45`); or admission that refuses any
-  image outside the current paired pin. Each needs a field or a check that does not exist
-  today, and the ruling has to name which one, and why the run cannot set it.
+- **(d) A writer identity in the dispatcher record.** Key the cutoff to an image digest or
+  writer version carried by the dispatcher-authored attestation record that `record()`
+  reads (`statusgen/containercredit.go:14-16`, 32-34, `record()` at 321), and compare the
+  span's `Container-Image:` with it. That record is the one source credit already
+  authenticates that the run being judged does not author. It carries no image or writer
+  identity today (`statusgen/containercredit.go:440-446`), so (d) needs a new record field,
+  written by the dispatcher from the release that ships the writer (rule 1).
+  - **Not candidates.** The host's open-step receipt and an admission check run by the
+    host fail the same test (c) fails. Both are produced by the bracketing host of the
+    run being judged (`statusgen/containerbracket.go:30-33`, 41-42), the host that also
+    supplies the span's image digest (`statusgen/verifyrun.go:2537`). The earlier draft of
+    this revision listed them as candidates; that was wrong, and they are dropped.
+  - **A record with no writer identity.** Every record written before the field ships has
+    none, and that is not the same as an identity older than the writer. The
+    recommendation is fail-closed: such a record earns no format-2 credit, and its row is
+    treated as pre-cutoff. A tagged row in a format-1 bracket keeps today's credit, and a
+    format-2 span bound to it is not credited as format 2. This keeps old Evidence valid
+    only while no new record can lack the field, which is why the field ships with the
+    writer. The O4 ruling covers this outcome too.
 
 The span digest does not close the gap. It makes a change to either span value after the
 close step a `mismatch` (A5), but the bracket digest is keyless and provenance is
 author-asserted (`statusgen/containercredit.go:6-7`, 32-34; `provenance()` at 270), so it says nothing about a
-value chosen before close, which is the S1 case. This revision recommends (d). O4 records
-the choice.
+value chosen before close, which is the S1 case. This revision recommends (d), keyed on the
+dispatcher record. O4 records the choice.
 
 **Wait or ship first (O1).** The lane can ship on witness cells under D4=A and migrate
 later, or it can wait for this spec. That choice is the driver's.
@@ -527,7 +542,7 @@ the lines are text, and the server is not run.
 | A9 | A format-2 witness closed by a statusgen from before the release | The close step refuses | A compatibility note in the release check, run against the previous pinned binary |
 | A10 | `Service-Env: row=1 service=pg-local ASSAY_TEST_DOCKER_HOST=inherited`, or a `Service-Env:` name that row 1's tag does not declare | Refusal (amended D1: those values are always scrubbed, so naming one means the scrub failed or the line is forged). The `DOCKER_` name is refused at close and at credit; the undeclared name at credit, which has the tag | `findContainerBlock` test; `spanServiceProblem` test |
 | A11 (S2) | The run is attested at `source=R`, where row 1 is tagged `service:pg-local`. Its span lacks `Service-Teardown:`. After the run, a commit drops row 1's Env tag (or declares an extra name), and credit runs on the edited brief | `credit=not-credited`. The map read at `R` still requires the teardown, and the current Env differs from it, so the reason names row 1 and the drift. The edit cannot relax the requirement | Credit fixture with a two-commit git history; the same fixture through `creditAcceptanceRuns` with the edited text as `protectedVerify` |
-| A12 (S1, per the O4 ruling) | A tagged row 1 in a format-1 bracket (no service lines), tested for the key O4 chooses only. Case (i): the chosen key's fact is at or after the writer. Case (ii): that fact is older. Under (d), case (iii): the span's `Container-Image:` names an older image than the one the record, receipt or admission fixes for the run | Under (d): (i) `credit=not-credited`, naming row 1 and the missing service lines; (ii) credited as today; (iii) `credit=not-credited`, naming the disagreement between the span and the fixed identity. Under (b) or (c): (i) and (ii) as under (d). Under (a): (i) and (ii) credited as today. Under any ruling, moving the landing date earlier or later changes no result | Credit fixture per case for the chosen key, including, under (d), a fixture whose span names an older image than the receipt or record; a test that varies only the Evidence row's Date cell and asserts the same result |
+| A12 (S1, per the O4 ruling) | A tagged row 1 in a format-1 bracket (no service lines), tested for the key O4 chooses only. Case (i): the chosen key's fact is at or after the writer. Case (ii): that fact is older. Under (d), the fact is the writer identity in the dispatcher record, and two more cases apply. Case (iii): the span's `Container-Image:` differs from that identity, naming an older or a newer image. Case (iv): the record carries no writer identity | Under (d): (i) `credit=not-credited`, naming row 1 and the missing service lines; (ii) credited as today; (iii) `credit=not-credited`, naming the disagreement between the span and the recorded identity; (iv) treated as pre-cutoff, so credited as today, and a format-2 span bound to such a record is not credited as format 2. Under (b) or (c): (i) and (ii) as under (d). Under (a): (i) and (ii) credited as today. If the O4 ruling sets aside a landing-date key, moving the landing date earlier or later changes no result | Credit fixture per case for the chosen key, including, under (d), a fixture whose span names an older image than the record, one whose span names a newer image, and one whose record has no writer identity; if the landing-date key is set aside, a test that varies only the Evidence row's Date cell and asserts the same result |
 | A13 (S3) | A cross-repository source-only pass whose selected run has a matching bracket, row 1 tagged at the `tracking-source=` revision, and no `Service-Teardown:` | `coverageCrossSource` holds, with an `AcceptanceProblem` naming row 1. The row is not covered | `crossCoverageSpan` unit test with a row map; a coverage fixture over a two-repository layout |
 | A14 (S2) | The brief cannot be read at the bound revision (a shallow clone, or the brief path absent there) | `credit=not-credited`, with a reason naming the unreadable revision. Never credited on the current text | Credit fixture with the revision missing from the object store |
 
@@ -569,10 +584,10 @@ None of these is chosen here.
 | O1 | Does the in-namespace lane wait for span lines, or ship on witness cells first? | The driver | (a) Ship on cells under D4=A, then migrate under this spec. (b) Wait, and ship the lane with span lines only. | (a). The lane's value does not depend on the format. D4=A is already ruled. The migration is additive and rewrites nothing. |
 | O2 | How is the format version marked? | The driver; the bracket format owner implements | (a) Presence of service lines only, with `span-lines=` extended only when non-zero. (b) A `format=2` token on `Admission-Bracket:`. (c) A separate `Bracket-Format: 2` trailer line. | (a). Format-1 bytes and outputs stay unchanged. (b) changes a pinned line grammar and every landed regex. (c) adds a line every reader must learn, for no extra safety. |
 | O3 | Should the outcome record carry service evidence? | The driver | (a) No: the record keeps IDs and counts, and the Evidence block is the source. (b) An optional `services` array (row, service, teardown) in a new record schema version. | (a), until a consumer needs it. The record has no bracket fields today. |
-| O4 | After the release, what happens to a tagged service row in a format-1 bracket (cell note only)? Revised for S1. | The driver | (a) Credit as today: format 1 stays valid indefinitely. (b) Refuse when the attested source revision descends from the format-2 writer's commit. (c) Refuse when the span's `Container-Image:` is the first format-2 verify-runner image or a later paired one. (d) Refuse when a writer identity fixed outside the span (the dispatcher record, the host's open-step receipt, or admission against the paired pin) is at or after the format-2 writer, and refuse a span whose `Container-Image:` disagrees with it. The desk also asks the driver to set aside a cutoff keyed on the landing date, because the lander sets that date after the run (S1); that is part of this ruling, not recorded here. | (d), naming which of the three fixes the identity. Neither (b) nor (c) closes S1: (b) binds the deliverable, not the writer, and never fires outside the repository that carries statusgen; (c) keys on a host-supplied value checked for shape only (see "Migration from D4=A"). Under (d), rows whose fixed identity predates the writer keep (a), so old Evidence stays valid. |
-| O7 | Should cross-repository coverage authenticate the `tracking-source=` revision it reads the Env map at? Added for S2 and S3. | The driver | (a) No: coverage stays an applicability observation, and its bound revision is as trustworthy as the marker. (b) Route coverage's revision through the same `record()` check credit makes. | (a) while coverage carries no credit weight, since the gap predates this spec. If coverage carries credit weight, this becomes blocking and (b) is required. Whether it does today is not settled here. |
+| O4 | After the release, what happens to a tagged service row in a format-1 bracket (cell note only)? Revised for S1. | The driver | (a) Credit as today: format 1 stays valid indefinitely. (b) Refuse when the attested source revision descends from the format-2 writer's commit. (c) Refuse when the span's `Container-Image:` is the first format-2 verify-runner image or a later paired one. (d) Refuse when the writer identity in the dispatcher record that `record()` reads is at or after the format-2 writer, and refuse a span whose `Container-Image:` differs from it. A record with no writer identity earns no format-2 credit and is treated as pre-cutoff. The desk also asks the driver to set aside a cutoff keyed on the landing date, because the lander sets that date after the run (S1); that is part of this ruling, not recorded here. | (d). Neither (b) nor (c) closes S1, and neither would an open-step receipt or a host-run admission check, since the bracketing host of the judged run produces both: (b) binds the deliverable, not the writer, and never fires outside the repository that carries statusgen; (c) keys on a host-supplied value checked for shape only (see "Migration from D4=A"). Under (d), rows whose recorded identity predates the writer, or whose record has none, keep (a), so old Evidence stays valid. |
 | O5 | Should `Service-Image:` carry the server version? | The bracket format owner | (a) No: under D3 the version follows from the image digest. (b) Add `version=<semver>`. | (a). A version string is free text a forged run could set. The digest already pins it. |
 | O6 | Is `Service-Env:` a separate line, or folded into `Service-Teardown:`? | The bracket format owner | (a) A separate line, absent when the row received no declared `ASSAY_TEST_*` variable. (b) Fold the origins into `Service-Teardown:`. | (a). Each line keeps one meaning, and its regex stays simple. |
+| O7 | Should cross-repository coverage authenticate the `tracking-source=` revision it reads the Env map at? Added for S2 and S3. | The driver | (a) No: coverage stays an applicability observation, and its bound revision is as trustworthy as the marker. (b) Route coverage's revision through the same `record()` check credit makes. | (a) while coverage carries no credit weight, since the gap predates this spec. If coverage carries credit weight, this becomes blocking and (b) is required. Whether it does today is not settled here. (b) would also reach a read that exists today: the same `tracking-source=` sets the acceptance definition revision that Expect is read at (`statusgen/coverage_crossrepo.go:83`) and the host-row tracking check (57). That part is pre-existing; it is a linked follow-up to file, not a fix in this spec. |
 
 ## Next authorized step
 
@@ -582,7 +597,7 @@ is three parts:
 - the statusgen change (writer, readers, `spanServiceProblem` on all three readers that
   judge credit (`credit()`, `creditAcceptanceRuns`, `crossCoverageSpan`), the Env map read
   at the bound revision (S2), read after `record()` on `--credit`, the format-1 cutoff on
-  the key O4 chooses if it adopts one, with the record, receipt or admission field it needs
+  the key O4 chooses if it adopts one, with the dispatcher-record field it needs
   under (d), held-scan and docs) with its acceptance fixtures;
 - the verifier prompt, the verify loop's inline clause and probe with their sync tests, the
   `deskevidence` format-2 landing fixture, and the paired image release;
