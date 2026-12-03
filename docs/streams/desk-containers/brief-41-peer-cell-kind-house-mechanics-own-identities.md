@@ -65,7 +65,7 @@ files: `tools/desk/cmd/cellctl/{cell.go,new.go,check.go,desk.go,launch.go,shims.
 facts (freshness-checked 2026-12-03 @ 61cafde24b):
 
 - **Kinds.** `kindValues` is `k8s`, `house`, `container`, `scrubbed` (`cell.go:29`); an absent
-  `CELL_KIND` is `k8s` (`cell.go:506`). The cell's config home is always `$CELL_DIR/home/.config/assay`
+  `CELL_KIND` is `k8s` (`cell.go:506`). The cell's config home is always `home/.config/assay` (cell paths in this brief are relative to the cell directory)
   (`cell.go`, `c.Config`). The kind decides what that path is.
 - **House.** `newHouse` links `home/.config/assay` to the operator's config home
   (`new.go:364`, `new.go:385`) and links the gh config and `.gitconfig` the same way.
@@ -234,9 +234,9 @@ are written to fit either option and do not change.
      land under a sanctioned prefix.
 4. **Window environment and the fail-closed marker.** For a peer cell, both the claude and codex
    arms compose the window from the launching shell with every name in Task 3's list removed.
-   Then they set `ASSAY_CONFIG_HOME=$CELL_DIR/home/.config/assay` and
-   `GH_CONFIG_DIR=$CELL_DIR/home/.config/gh`, plus a new marker,
-   `ASSAY_CELL_IDENTITY_HOME=$CELL_DIR/home/.config/assay`. The shim template for a peer cell does
+   Then they set `ASSAY_CONFIG_HOME=home/.config/assay` and
+   `GH_CONFIG_DIR=home/.config/gh`, plus a new marker,
+   `ASSAY_CELL_IDENTITY_HOME=home/.config/assay`. The shim template for a peer cell does
    not read the operator's gh login, so `CELLCTL_GH_AMBIENT` is never set. A `gh` child that has
    no role credential fails instead of acting as the operator. The harness-login keep-list
    names the harness's own login variables, which the operator's sign-in needs. Those
@@ -250,7 +250,7 @@ are written to fit either option and do not change.
 5. **Parity with house.** `up` opens every role in `ROLES`. `down`, `cadence`, `status`,
    `reset`, `reconcile` and `desk` behave as on a house cell. The verify-desk window gets
    per-session verify roots. `cellctl status` prints per-role cadence status. The
-   `[dry-run]`/`[launch]` lines print `kind=peer` and `identity=cell ($CELL_DIR/home/.config/assay)`.
+   `[dry-run]`/`[launch]` lines print `kind=peer` and `identity=cell (home/.config/assay)`.
 6. **Kind change.** `cellctl set <cell> --kind peer` is allowed from `k8s` (any `DESKD`) and from
    `scrubbed` when the config home is already a real directory holding `roster.env`, and
    `CELL_ROOTS` is in `cell.env` or given in the same call. A scrubbed cell keeps its `ROLES`
