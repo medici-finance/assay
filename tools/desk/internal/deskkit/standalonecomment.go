@@ -25,6 +25,7 @@ type StandalonePublication struct {
 }
 
 func (c *StandaloneChanges) PublishComment(in StandalonePublication) error {
+	audit := StandaloneAuditRecord{Operation: AuditOpComment, Number: in.Number, Head: in.Head}
 	return c.publishToChange(standaloneChangeWrite{
 		number: in.Number, head: in.Head, maxVisibility: in.MaxVisibility,
 		validate: func() error {
@@ -33,21 +34,38 @@ func (c *StandaloneChanges) PublishComment(in StandalonePublication) error {
 			}
 			return nil
 		},
-		scan: func(configured Visibility) error { return c.checkComment(in, configured) },
+		scan:    func(configured Visibility) error { return c.checkComment(in.Number, in.Body, in, configured) },
+		refused: c.singleRefusal(audit),
 		write: func() error {
 			if in.AlreadyPosted {
+				audit.Result = AuditPresent
+				c.record(audit)
 				return nil
 			}
 			ref, err := c.forge.PostCommentTyped(c.repo, in.Number, TargetChange, in.Body)
 			if err != nil {
-				return standaloneOperationError("post comment", err)
+				err = standaloneOperationError("post comment", err)
+			} else if ref == nil || ref.DatabaseID < 1 {
+				err = errors.New("forge did not confirm the posted comment")
 			}
-			if ref == nil || ref.DatabaseID < 1 {
-				return errors.New("forge did not confirm the posted comment")
+			if err != nil {
+				audit.Result, audit.Reason = AuditFailed, auditReason(err)
+				c.record(audit)
+				return err
 			}
+			audit.Result, audit.ForgeID = AuditPosted, ref.DatabaseID
+			c.record(audit)
 			return nil
 		},
 	})
+}
+
+// singleRefusal records a guard refusal for a verb that makes one write.
+func (c *StandaloneChanges) singleRefusal(rec StandaloneAuditRecord) func(error) {
+	return func(err error) {
+		rec.Result, rec.Reason = AuditRefused, auditReason(err)
+		c.record(rec)
+	}
 }
 
 // standaloneChangeWrite is one outward write to a change. Every standalone
@@ -62,7 +80,10 @@ type standaloneChangeWrite struct {
 	// scan checks verb content against the configured publication scope after
 	// the live visibility is known to be inside it. Nil means no free text.
 	scan func(configured Visibility) error
-	// write runs only after every check passed for the current head.
+	// refused records a refusal by the guard itself, before write runs. Nil records nothing.
+	refused func(error)
+	// write runs only after every check passed for the current head. It records its own
+	// outcome.
 	write func() error
 }
 
@@ -71,6 +92,16 @@ type standaloneChangeWrite struct {
 // the operator-authorized scope, the verb's content scan, and an open change
 // whose current head is the reviewed head.
 func (c *StandaloneChanges) publishToChange(w standaloneChangeWrite) error {
+	if err := c.guardChange(w); err != nil {
+		if w.refused != nil {
+			w.refused(err)
+		}
+		return err
+	}
+	return w.write()
+}
+
+func (c *StandaloneChanges) guardChange(w standaloneChangeWrite) error {
 	if !standaloneSHAPattern.MatchString(w.head) {
 		return errors.New("a full reviewed head is required to publish")
 	}
@@ -79,37 +110,52 @@ func (c *StandaloneChanges) publishToChange(w standaloneChangeWrite) error {
 			return err
 		}
 	}
-	visibility, err := c.forge.RepoVisibility(c.repo)
+	configured, err := c.visibilityWithin(w.maxVisibility)
 	if err != nil {
-		return standaloneOperationError("read repository visibility", err)
-	}
-	configured := ParseVisibility(w.maxVisibility)
-	configuredRank := visibilityExposure(configured)
-	liveRank := visibilityExposure(ParseVisibility(visibility))
-	if liveRank < 0 || configuredRank < liveRank {
-		return errors.New("repository visibility exceeds the configured publication scope or could not be verified")
+		return err
 	}
 	if w.scan != nil {
 		if err := w.scan(configured); err != nil {
 			return err
 		}
 	}
-	change, err := c.Change(w.number)
+	return c.changeAtHead(w.number, w.head)
+}
+
+// visibilityWithin reads the live repository visibility and refuses unless it is inside
+// the operator-authorized scope. It returns the parsed scope for the content scan.
+func (c *StandaloneChanges) visibilityWithin(maxVisibility string) (Visibility, error) {
+	configured := ParseVisibility(maxVisibility)
+	visibility, err := c.forge.RepoVisibility(c.repo)
+	if err != nil {
+		return configured, standaloneOperationError("read repository visibility", err)
+	}
+	liveRank := visibilityExposure(ParseVisibility(visibility))
+	if liveRank < 0 || visibilityExposure(configured) < liveRank {
+		return configured, errors.New("repository visibility exceeds the configured publication scope or could not be verified")
+	}
+	return configured, nil
+}
+
+// changeAtHead reads the change and refuses unless it is open at the reviewed head. A
+// verb that makes several writes calls it again before each one.
+func (c *StandaloneChanges) changeAtHead(number int, head string) error {
+	change, err := c.Change(number)
 	if err != nil {
 		return err
 	}
 	if change.State != "open" && change.State != "opened" {
 		return errors.New("change is no longer open")
 	}
-	if change.HeadSHA != w.head {
-		return fmt.Errorf("reviewed head %s differs from current head %s", w.head, change.HeadSHA)
+	if change.HeadSHA != head {
+		return fmt.Errorf("reviewed head %s differs from current head %s", head, change.HeadSHA)
 	}
-	return w.write()
+	return nil
 }
 
 // checkComment scans a comment body. publishToChange has already checked that
 // the live visibility is inside the configured scope.
-func (c *StandaloneChanges) checkComment(in StandalonePublication, configured Visibility) error {
+func (c *StandaloneChanges) checkComment(number int, body string, in StandalonePublication, configured Visibility) error {
 	configuredRank := visibilityExposure(configured)
 	humans := splitWithheldIdentifiers(strings.Join(in.HumanLogins, ","))
 	scanners := outboundScanners{
@@ -139,8 +185,8 @@ func (c *StandaloneChanges) checkComment(in StandalonePublication, configured Vi
 			return scanSelfContainment(surface, text, opts, private, shorts, withheld)
 		}
 	}
-	write := OutboundWrite{Repo: repo, Kind: OutboundKindComment, NumberHint: in.Number, Visibility: configured}
-	findings, notices := scanOutboundField(write, OutboundField{Name: "body", Text: in.Body}, scanners)
+	write := OutboundWrite{Repo: repo, Kind: OutboundKindComment, NumberHint: number, Visibility: configured}
+	findings, notices := scanOutboundField(write, OutboundField{Name: "body", Text: body}, scanners)
 	if len(findings) != 0 {
 		first := findings[0]
 		// Logs may be shared with a wider audience than the comment being checked.

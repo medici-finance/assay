@@ -375,7 +375,7 @@ func localIssueClaimHeld(root, repo string, n int) (bool, error) {
 // plan would otherwise offer. Any root that cannot be read is an error: the lane cannot tell which
 // issues it carries, so it must not offer any issue as uncarried.
 func (f *FanoutLoop) allPlaceholderIssues() (map[string]string, error) {
-	out, err := placeholderIssues(f.Root, f.issueBoardRepo)
+	out, err := placeholderIssues(f.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +392,7 @@ func (f *FanoutLoop) allPlaceholderIssues() (map[string]string, error) {
 		if rerr != nil {
 			return nil, rerr
 		}
-		more, perr := placeholderIssues(abs, rc.Repo)
+		more, perr := placeholderIssues(abs)
 		if perr != nil {
 			return nil, perr
 		}
@@ -408,7 +408,7 @@ func (f *FanoutLoop) allPlaceholderIssues() (map[string]string, error) {
 // placeholderIssues maps every issue-loop placeholder under root to the source issue it carries
 // (`owner/name#N`, lower-cased -> placeholder id). An unreadable placeholder is an error: the lane
 // cannot tell which issue it carries, so it must not offer any issue as uncarried.
-func placeholderIssues(root, boardRepo string) (map[string]string, error) {
+func placeholderIssues(root string) (map[string]string, error) {
 	out := map[string]string{}
 	if strings.TrimSpace(root) == "" {
 		return out, nil
@@ -423,7 +423,8 @@ func placeholderIssues(root, boardRepo string) (map[string]string, error) {
 			continue
 		}
 		id := filepath.Base(filepath.Dir(m)) + "/" + stem
-		issue, perr := deskkit.DispatchPlaceholder(root, boardRepo, id)
+		// Carriage, not admission: an out-of-scope source repo still names the issue it carries.
+		issue, perr := deskkit.PlaceholderCarries(root, id)
 		if perr != nil {
 			return nil, perr
 		}
