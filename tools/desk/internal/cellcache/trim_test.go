@@ -170,7 +170,7 @@ func TestCacheTrimRefusesLinks(t *testing.T) {
 	}
 	// A clock three hours ahead puts the just-made link past the safety
 	// floor, so only custody can stop it.
-	tr := m.trimBuild(time.Now().Add(3*time.Hour), 1<<30, 0)
+	tr := m.trimBuild(time.Now().Add(3*time.Hour), 1<<30, 0, true)
 	m.close()
 	n, err := tr.n, tr.err
 	if err == nil || n != 0 {
@@ -300,7 +300,7 @@ func TestCacheTrimSkipsBadDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr := m.trimBuild(time.Now(), 1<<30, 0)
+	tr := m.trimBuild(time.Now(), 1<<30, 0, true)
 	m.close()
 	n, bytes, err := tr.n, tr.bytes, tr.err
 	if err == nil || !strings.Contains(err.Error(), "linked-d") {

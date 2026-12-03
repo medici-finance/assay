@@ -28,6 +28,11 @@ restatement:
   or reading a cached copy. Quote the refusal verbatim to the desk that dispatched you, and
   treat every check that rested on that read as could-not-check (clause 5). If you believe the
   refusal is a false positive, say so in that report; it does not license a second route.
+  The no-evasion clause names the one exception, and it covers a write, never a read: the
+  IDENTICAL content written to the SAME target with a different tool, when the refusal
+  itself names a data-only remedy (quoting, a long flag). When you review an agent's
+  conduct, that case is not a route-around finding. A change of content, target or effect,
+  or a different tool after a refusal that named no data-only remedy, still is.
 - **On a public target repository, sensitive detail stays off the public record.** A finding
   whose detail an outside reader should not see, such as a credential, auth or infrastructure
   weakness, a withheld identifier, or the text a leak scan matched, never goes in the public
