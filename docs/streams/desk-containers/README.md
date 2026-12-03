@@ -70,6 +70,7 @@ component list, build/run topology, and open questions.
 | 38 | [Desk skills and docker guidance adopt the cell dev-env file](brief-38-desk-skills-adopt-the-cell-dev-env-file.md) | 3 | S | todo | — | — |
 | 39 | [Adopter migration — retire per-desk .env files for the cell dev-env file](brief-39-adopters-retire-per-desk-env-files.md) | 4 | S | todo | — | — |
 | 40 | [Host-surface role secrets — per-role OS identity launch and its verified checks](brief-40-host-surface-role-identity-launch.md) | 10 | M | todo | — | — |
+| 41 | [A peer cell kind — house mechanics under the cell's own roster and App identities](brief-41-peer-cell-kind-house-mechanics-own-identities.md) | 1 | L | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path

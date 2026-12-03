@@ -1,0 +1,1 @@
+- An admitted verifier can record a verified outcome and board row together when a closed container witness and a host witness cover disjoint rows of the same run. Each native witness retains its own attestation.

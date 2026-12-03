@@ -177,7 +177,7 @@ func clusterRowProblems(streams []*Stream) []string {
 				}
 				where := "a Verify row"
 				if r.Num != "" {
-					where = "Verify row " + r.Num
+					where = "Verify row " + verifyRowCell(r.Num)
 				}
 				probe := clusterProbe(r.Command)
 				switch {
