@@ -255,7 +255,11 @@ func TestCacheResetKeepsLateRecord(t *testing.T) {
 			t.Fatal(err)
 		}
 		enrolled = true
-		t.Cleanup(func() { l.Finish(true) })
+		t.Cleanup(func() {
+			if err := l.Finish(true); err != nil {
+				t.Errorf("finish the late lease: %v", err)
+			}
+		})
 	}
 	plan, err := c.planReset(false)
 	if err != nil {
