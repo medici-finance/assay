@@ -546,9 +546,11 @@ Every sweep ALSO runs the CELL-CACHE pressure pass (Step D, default ON; --no-cac
 for each marked cell Go-cache root under the cells root (--cells-root, then $CELLS_ROOT,
 then the compiled per-user default) it runs the managed cache's own pressure check —
 reclaiming over the byte budget or under the free-space floor, and trimming over the
-high-water mark (75% of budget). Active consumer records protect mod/, gopath/ and whole
+high-water mark (75% of budget) or inside the launch free-space margin (floor plus a quarter
+of budget). Active consumer records protect mod/, gopath/ and whole
 roots; a trim removes build/ entries oldest first down to the low-water mark (60% of budget
-by default), plus any past the policy's trim age, and never one younger than the trim
+by default), plus any past the policy's trim age (inside the free-space margin alone it takes
+exactly the bytes the margin is short instead), and never one younger than the trim
 safety floor (2h by default) — and it reaps a cache root whose owning directory this same sweep removed,
 gated on the root's lease set re-read under its own lock at act time. The pass is SILENT
 when every cache is within policy; the summary gains a cache segment only when it

@@ -237,6 +237,19 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 		}
 		return Report{}, fmt.Sprintf(format, a...), refuseReclaim
 	}
+	// A margin refusal of a fresh measurement also states what can close the
+	// gap. A stale one does not: it has to be measured again first.
+	margin := func(free *uint64, format string, a ...any) (Report, string, refusal) {
+		_, why, kind := reclaim(format, a...)
+		if kind != refuseReclaim {
+			return Report{}, why, kind
+		}
+		var outside *int64
+		if rep.LaunchShortfall != nil {
+			outside = rep.LaunchShortfall.OutsideBuildBytes
+		}
+		return Report{LaunchShortfall: p.shortfall(*est, outside, free)}, why, kind
+	}
 	for _, name := range []string{"build", "mod"} {
 		st, err := r.Lstat(name)
 		if os.IsNotExist(err) {
@@ -258,15 +271,20 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 		}
 	}
 	if *est > p.Budget/4*3 {
-		return reclaim("recorded size %d is within a quarter of budget %d", *est, p.Budget)
+		// Free space only informs the remedy here; the size already refuses.
+		var avail *uint64
+		if f, err := env.free(p.Root); err == nil {
+			avail = &f
+		}
+		return margin(avail, "recorded size %d is within a quarter of budget %d", *est, p.Budget)
 	}
 	free, err := env.free(p.Root)
 	if err != nil {
 		return no("available bytes: %v", err)
 	}
-	need := p.Floor + uint64(p.Budget/4)
+	need := p.freeNeed()
 	if need < p.Floor || free < need {
-		return reclaim("free space %d is within the margin of floor %d", free, p.Floor)
+		return margin(&free, "free space %d is within the margin of floor %d", free, p.Floor)
 	}
 	at := now
 	size := *est

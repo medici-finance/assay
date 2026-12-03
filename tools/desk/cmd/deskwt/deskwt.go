@@ -536,7 +536,7 @@ func runAdd(o addOpts) (err error) {
 	}
 	// adopt hands a proven-finished home back as this call's home (adoptfinished.go), or
 	// keeps the refusal it was offered and says which clause of the proof failed.
-	adopt := func(candidate, refusal string) error {
+	adopt := func(candidate, refusal string, report func() string) error {
 		rt, why, aerr := adoptProof(guard, dir, candidate, br, *base, *adoptRun)
 		if aerr != nil {
 			return aerr
@@ -545,11 +545,11 @@ func runAdd(o addOpts) (err error) {
 		if why != "" {
 			refusal += " Not adopted as a finished home of run " + *adoptRun + ": " + why + "."
 			if !o.handoffBrief {
-				return deskkit.Refused(refusal)
+				return deskkit.Refused(refusal + report())
 			}
 			rt, aerr = briefHandoff(guard, dir, candidate, repo, br, *base, *adoptRun)
 			if aerr != nil {
-				return fmt.Errorf("%s Brief handoff: %w", refusal, aerr)
+				return fmt.Errorf("%s Brief handoff: %w%s", refusal, aerr, report())
 			}
 			handoff = true
 		}
@@ -576,7 +576,7 @@ func runAdd(o addOpts) (err error) {
 	if _, serr := os.Lstat(target); serr == nil {
 		refusal := "refused: target already exists (never clobbered): " + target
 		if *adoptRun != "" {
-			return adopt(target, refusal)
+			return adopt(target, refusal, func() string { return "" })
 		}
 		return deskkit.Refused(refusal)
 	} else if !os.IsNotExist(serr) {
@@ -603,7 +603,7 @@ func runAdd(o addOpts) (err error) {
 			return herr
 		}
 		if wt, held := holders["refs/heads/"+br]; held {
-			return adopt(wt, heldBranchRefusal(br, wt))
+			return adopt(wt, heldBranchRefusal(br, wt), func() string { return holderReport(guard, dir, wt, *adoptRun) })
 		}
 	}
 
@@ -616,7 +616,7 @@ func runAdd(o addOpts) (err error) {
 	reclaimed := ""
 	if !*detach {
 		var cerr error
-		reclaimed, cerr = reclaimStaleBranch(dir, br, *base)
+		reclaimed, cerr = reclaimStaleBranch(guard, dir, br, *base)
 		if cerr != nil {
 			return cerr
 		}
