@@ -9,7 +9,7 @@ package main
 // the same spellings fall to the same answer however the author wrote them.
 //
 // The jq screen in plugins/assay/scripts/assay-inbox.sh (def riskdeclared) implements the
-// SAME normalisation and the SAME three patterns; TestShowRiskVetoParity runs one case
+// SAME normalisation, views and patterns; TestShowRiskVetoParity runs one case
 // table through both. Change them together.
 
 import (
@@ -37,6 +37,10 @@ var (
 	riskField       = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])_*class_*[ \t]*:`)
 	riskTable       = regexp.MustCompile(`(?i)(?:^|\|)[ \t]*_*class_*[ \t]*\|`)
 	riskOneWay      = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])(?:one(?:[ \t]+|[ \t]*-[ \t]*)way|irreversible)(?:$|[^A-Za-z0-9])`)
+	// The two patterns the veto used before normalisation existed, read on the text exactly
+	// as written. Normalising must only ever add vetoes, never take one away.
+	riskBaseField  = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]])_*class_*[ \t]*:`)
+	riskBaseOneWay = regexp.MustCompile(`(?i)\b(one[-‐‑]way|irreversible)\b`)
 )
 
 func riskDecodeEntities(s string) string {
@@ -65,10 +69,14 @@ func riskDecodeEntities(s string) string {
 	return s
 }
 
+// riskMark reports the emphasis, code and escape marks. Dropping one can join a letter to
+// the keyword, so every view that drops them is read beside one that spaces them.
+func riskMark(r rune) bool { return r == '*' || r == '~' || r == '`' || r == '\\' }
+
 // riskFold maps one rune onto the ASCII it imitates, or drops it (ok=false).
 func riskFold(r rune) (rune, bool) {
 	switch {
-	case r == '\r' || r == '*' || r == '~' || r == '`' || r == '\\':
+	case r == '\r' || riskMark(r):
 		return 0, false // carriage returns, emphasis and code markers, escapes
 	case unicode.Is(unicode.Cf, r):
 		return 0, false // zero-width, soft hyphen, bidi controls, BOM
@@ -84,12 +92,18 @@ func riskFold(r rune) (rune, bool) {
 	return r, true
 }
 
-func riskNormalise(s string) string {
-	s = riskDecodeEntities(s)
+// riskNormalise folds s. decode undoes entities first; space turns each mark into a space
+// instead of dropping it.
+func riskNormalise(s string, decode, space bool) string {
+	if decode {
+		s = riskDecodeEntities(s)
+	}
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
-		if f, ok := riskFold(r); ok {
+		if space && riskMark(r) {
+			b.WriteByte(' ')
+		} else if f, ok := riskFold(r); ok {
 			b.WriteRune(f)
 		}
 	}
@@ -99,11 +113,20 @@ func riskNormalise(s string) string {
 // riskDeclared reports whether text declares, in any spelling the grammar knows, that a
 // step is one-way or classed. It reads the text twice: as written (an HTML comment's
 // content counts, because a veto must not hide in markup) and with comments and tags cut
-// out, so `cla<!-- x -->ss:` and `<b>class</b>:` read as the word they spell.
+// out, so `cla<!-- x -->ss:` and `<b>class</b>:` read as the word they spell. Each of those
+// is read three ways: marks dropped, marks spaced, and marks spaced with entities left as
+// written, because a decoded entity or a dropped mark can glue a letter to the keyword and
+// erase the boundary the patterns need. The raw text is also read with the original two
+// patterns, so no spelling the earlier veto caught is screened now.
 func riskDeclared(text string) bool {
-	t := riskNormalise(text)
-	cut := riskTag.ReplaceAllString(riskOpenComment.ReplaceAllString(riskComment.ReplaceAllString(t, ""), ""), "")
-	for _, view := range []string{t, cut} {
+	if riskBaseField.MatchString(text) || riskBaseOneWay.MatchString(text) {
+		return true
+	}
+	var views []string
+	for _, t := range []string{riskNormalise(text, true, false), riskNormalise(text, true, true), riskNormalise(text, false, true)} {
+		views = append(views, t, riskTag.ReplaceAllString(riskOpenComment.ReplaceAllString(riskComment.ReplaceAllString(t, ""), ""), ""))
+	}
+	for _, view := range views {
 		for _, line := range strings.Split(view, "\n") {
 			if riskField.MatchString(line) || riskTable.MatchString(line) || riskOneWay.MatchString(line) {
 				return true

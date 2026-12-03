@@ -114,6 +114,17 @@ var riskSpellings = []riskCase{
 	{"one-way-nbsp", "this step is one\u00a0way"},
 	{"irreversible-zwsp", "this step is irrev\u200bersible"},
 	{"comment-seam", "cla<!-- seam -->ss: reserved"},
+	// A letter or digit joined to the keyword through a mark the fold drops, or through an
+	// entity it decodes, must not lose the boundary the earlier veto read.
+	{"glued-emphasis", "k*class: held"},
+	{"glued-strike", "k~class: held"},
+	{"glued-code", "k`class: held"},
+	{"glued-escape", "k\\class: held"},
+	{"glued-entity", "&#107;class: held"},
+	{"glued-hex-entity", "7&#x2a;class: held"},
+	{"glued-zero-width", "k\u200bclass: held"},
+	{"glued-irreversible", "go*irreversible* now"},
+	{"glued-one-way", "go~one-way now"},
 }
 
 var riskControls = []riskCase{
@@ -178,6 +189,16 @@ func TestShowRiskVetoParity(t *testing.T) {
 			}
 		})
 	}
+	// A trusted comment that puts the same options again is not a new proposal, but a risk
+	// it declares still vetoes, in both readers.
+	for _, c := range riskSpellings {
+		t.Run("same-options/"+c.name, func(t *testing.T) {
+			goState, jqClass := run(t, "## Options\nA. Only route", "## Options\nA. Only route\n"+c.text)
+			if goState == "screened" || jqClass != "genuine" {
+				t.Fatalf("a risk declared beside the same options must go to the desk: go %s, jq %s", goState, jqClass)
+			}
+		})
+	}
 	goState, jqClass := run(t, "## Options\nA. Only route", "## Options\nA. Other route\nsee the notes")
 	if goState != "screened" || jqClass != "no-fork" {
 		t.Fatalf("control proposal: go %s, jq %s", goState, jqClass)
@@ -222,6 +243,16 @@ func TestChangesStateRefusesLinks(t *testing.T) {
 		t.Skip("owner-only mode bits are synthetic on windows; links are covered by the reparse refusal")
 	}
 	never := func(string, *changeState) error { t.Fatal("state was used"); return nil }
+	// t.TempDir is created with the umask's mode. Each case starts from an owner-only
+	// directory, so a refusal is caused by the one thing the case plants.
+	ownerDir := func(t *testing.T) string {
+		t.Helper()
+		d := t.TempDir()
+		if err := os.Chmod(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
 	link := func(t *testing.T, dir, name string) string {
 		t.Helper()
 		target := filepath.Join(t.TempDir(), "target")
@@ -234,14 +265,14 @@ func TestChangesStateRefusesLinks(t *testing.T) {
 		return target
 	}
 	t.Run("cursor", func(t *testing.T) {
-		dir := t.TempDir()
+		dir := ownerDir(t)
 		link(t, dir, "cursor.json")
 		if err := withChangesState(dir, never); err == nil {
 			t.Fatal("followed a cursor link")
 		}
 	})
 	t.Run("lock", func(t *testing.T) {
-		dir := t.TempDir()
+		dir := ownerDir(t)
 		target := link(t, dir, "lock")
 		if err := withChangesState(dir, never); err == nil {
 			t.Fatal("followed a lock link")
@@ -252,7 +283,7 @@ func TestChangesStateRefusesLinks(t *testing.T) {
 	})
 	t.Run("wide-directory", func(t *testing.T) {
 		for _, mode := range []os.FileMode{0o750, 0o705, 0o770, 0o777} {
-			dir := filepath.Join(t.TempDir(), "scope")
+			dir := filepath.Join(ownerDir(t), "scope")
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -264,8 +295,36 @@ func TestChangesStateRefusesLinks(t *testing.T) {
 			}
 		}
 	})
+	t.Run("wide-parent", func(t *testing.T) {
+		for _, mode := range []os.FileMode{0o750, 0o705, 0o770, 0o777} {
+			parent := filepath.Join(ownerDir(t), "inbox-changes")
+			dir := filepath.Join(parent, "scope")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(parent, mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := withChangesState(dir, never); err == nil {
+				t.Fatalf("accepted a scope whose parent has mode %o", mode)
+			}
+		}
+	})
+	t.Run("linked-parent", func(t *testing.T) {
+		real := filepath.Join(ownerDir(t), "real")
+		if err := os.MkdirAll(filepath.Join(real, "scope"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		parent := filepath.Join(ownerDir(t), "inbox-changes")
+		if err := os.Symlink(real, parent); err != nil {
+			t.Skipf("no symlinks here: %v", err)
+		}
+		if err := withChangesState(filepath.Join(parent, "scope"), never); err == nil {
+			t.Fatal("accepted a scope reached through a linked parent")
+		}
+	})
 	t.Run("owner-only-directory", func(t *testing.T) {
-		dir := filepath.Join(t.TempDir(), "scope")
+		dir := filepath.Join(ownerDir(t), "scope")
 		if err := withChangesState(dir, func(string, *changeState) error { return nil }); err != nil {
 			t.Fatal(err)
 		}

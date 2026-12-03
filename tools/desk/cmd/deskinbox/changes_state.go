@@ -54,9 +54,12 @@ func withChangesState(dir string, fn func(string, *changeState) error) error {
 		return err
 	}
 	// An existing scope directory is judged as found, never trusted for having been
-	// created by an earlier run of this tool.
-	if err := checkStateDir(dir); err != nil {
-		return err
+	// created by an earlier run of this tool. Its parent is judged the same way: whoever
+	// can write the parent can swap the scope directory between this check and the open.
+	for _, d := range []string{filepath.Dir(dir), dir} {
+		if err := checkStateDir(d); err != nil {
+			return err
+		}
 	}
 	lock, err := openStateFile(filepath.Join(dir, "lock"), true)
 	if err != nil {

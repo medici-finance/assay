@@ -816,8 +816,8 @@ def riskents:
       | gsub("&#[xX](?<h>[0-9A-Fa-f]{1,6});"; (.h | ascii_downcase | explode | reduce .[] as $c (0; . * 16 + (if $c >= 97 then $c - 87 else $c - 48 end)) | riskchr))
       | gsub("&(?<n>[A-Za-z]{2,8});"; ($names[.n] // ("&" + .n + ";")));
     pass | pass;
-def riskfold:
-  gsub("\\p{Cf}"; "") | gsub("[\\r*~`\\\\]"; "")
+def riskfold($space):
+  gsub("\\p{Cf}"; "") | gsub("\\r"; "") | gsub("[*~`\\\\]"; if $space then " " else "" end)
   | explode
   | map(if . >= 65281 and . <= 65374 then . - 65248
         elif . == 720 or . == 8758 or . == 42889 or . == 65043 or . == 65109 then 58
@@ -830,9 +830,18 @@ def riskline:
   test("(?:^|[^A-Za-z0-9])_*class_*[ \\t]*:"; "i")
   or test("(?:^|\\|)[ \\t]*_*class_*[ \\t]*\\|"; "i")
   or test("(?:^|[^A-Za-z0-9])(?:one(?:[ \\t]+|[ \\t]*-[ \\t]*)way|irreversible)(?:$|[^A-Za-z0-9])"; "i");
+# The raw text is also read with the two patterns the veto used before normalisation, and
+# every view is read with marks dropped, with marks spaced, and with marks spaced and
+# entities left as written: a decoded entity or a dropped mark can glue a letter to the
+# keyword and erase the boundary the patterns need.
+def riskbase:
+  test("(?:^|[^A-Za-z0-9])_*class_*[ \\t]*:"; "i")
+  or test("(?:^|[^A-Za-z0-9_])(?:one[-\u2010\u2011]way|irreversible)(?:$|[^A-Za-z0-9_])"; "i");
 def riskdeclared:
-  (. // "" | riskents | riskfold) as $t
-  | any(([$t, ($t | riskcut)] | .[] | split("\n") | .[]); riskline);
+  (. // "") as $raw
+  | any(($raw | split("\n") | .[]); riskbase)
+    or any(([($raw | riskents | riskfold(false)), ($raw | riskents | riskfold(true)), ($raw | riskfold(true))]
+            | .[] | (., riskcut) | split("\n") | .[]); riskline);
 def lines: (. // "") | gsub("\r"; "") | split("\n");
 def strip: sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "");
 def nonblank: map(select(test("[^[:space:]]")));
