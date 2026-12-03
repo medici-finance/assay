@@ -408,5 +408,61 @@ Old parser gone, re-checked at afc01d2f9a24: the non-test qualgen Go files have 
 
 **VERIFY: BLOCKED** — 8/9 rows checked-clean, row 4 mutation `Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate.`, 0 acceptance obligations failed, row 9 could-not-check (the post-merge consumers row has no pinned base and cannot fail, #6811); gate: model
 
+### Non-implementer verifier re-run — 2026-12-03 claude-opus-5-5 verifier at 8d4c6d5088dd (rows 1-8 checked-clean; row 9 could-not-check: consumers row cannot fail post-merge)
+
+Fresh non-implementer run on merged main 8d4c6d5088dd in a detached home, offline (KUBECONFIG=/dev/null, GOPROXY=off, GOTOOLCHAIN=local, no forge credential in the run environment, the declared verifier Git environment), statusgen and desk-tools v1.0.97 on darwin-arm64, git 2.56.1. `deskdispatch --check-verifier` admitted the run (exit 0, attestation #8248) before the first row and again after the last run. Rows 1-3 and 5-9 ran in a closed container-netns admission bracket: pinned verify-runner v1.0.97 image by digest (sha256:06f160b2470a, go1.27.4 linux/arm64), `--network none`, read-only root and home, the module cache the open step filled, mounted read-only. `statusgen verifyrun --bracket-digest` on the closed witness reported verdict=match. The witness below is that file's bytes, copied unchanged.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd qualgen && go test -count=1 ./...` | pass exit=0 sandbox=container-netns | sha256:afede6884ba0 | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd qualgen && GOOS=windows go vet .` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 sandbox=container-netns | sha256:fe14a60209f1 | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 sandbox=container-netns | sha256:8b467b7fd58c | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --root . --consumers` | pass exit=0 sandbox=container-netns | sha256:f1b80bfd5a2a | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:0bdb76c1fe1b07dea6094cc1c7c8ff609aee3c3c6330fba9a62bfe3dba622ca6
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8248 run=756bca1dd53dcf942a75b166604a0a9d4e142d10fac6ceda0094d2d6a07caae0 source=8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb brief=docs/streams/desktools-v2/brief-19-migrate-qualgen-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=756bca1dd53dcf942a75b166604a0a9d4e142d10fac6ceda0094d2d6a07caae0 source=8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb tree=sha256:0bdb76c1fe1b07dea6094cc1c7c8ff609aee3c3c6330fba9a62bfe3dba622ca6 witness=sha256:8fbc507ca6bd4f13fc1fabe3281fbcf1cba249792781fac5b1d15bffc78a910d opened=2026-12-03T14:29:16Z closed=2026-12-03T14:31:35Z before=receipt after=check-verifier
+
+Row 4 runs on the host lane, because muhar plants and restores its mutants in the tree and the bracket mounts the home read-only (#6444). The same split was used for desktools-v2/21 (#6358). A first whole-table bracket here (opened 14:23:33Z, closed 14:27:42Z, verdict=match) recorded row 4 as fail exit=1. A labelled diagnostic re-run of muhar in the same image and mounts printed `HARNESS BROKEN — run discarded.` and `positive control could not be validated (... restore ../../qualgen/cli.go: open ../../qualgen/cli.go: read-only file system)`. That is the #6444 environment fault, not a result on the code, so the first bracket was discarded and the remaining rows were run again in the bracket above. Row 4 was then run on the host with `statusgen verifyrun --rows 4 --dry-run --timeout 30m`, which printed this witness row (the brief was not written):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-19.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:637bf255ce96 | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8248 run=756bca1dd53dcf942a75b166604a0a9d4e142d10fac6ceda0094d2d6a07caae0 source=8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb brief=docs/streams/desktools-v2/brief-19-migrate-qualgen-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
+
+Key output per row (the witness keeps only an output digest; sha256:e3b0c44298fc is the empty output of rows 1, 2, 3 and 6, whose commands send the test log to a file):
+- Rows 1, 2 and 3: exit 0, so each log held exactly one top-level PASS line for its test.
+- Row 4: exit 0 on the host. muhar printed `Harness healthy: baseline GREEN, positive control CAUGHT.`, eight CAUGHT lines (help before config read twice, undeclared key binding twice, legacy flag forms three times, completion entrypoint reopened once), and the last line `Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate.`
+- Row 5: exit 0; 11 `ok` package lines and no FAIL line, including `ok github.com/medici-finance/assay/qualgen 8.412s`.
+- Row 6: exit 0; no output.
+- Row 7: exit 0; printed `--- PASS: TestCLIOwnerMigrated (3.98s)`.
+- Row 8: exit 0; the floor ended `seed passes=26`.
+- Row 9: exit 0; `consumers: no brief files in the diff against 8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb — nothing to corroborate`.
+
+The row 4 detail and the row 5, 7, 8 and 9 lines come from a supplemental host re-run in the same home straight after the witnesses, with logs written outside the home: rows 5, 7, 8 and 9 as written, and row 4's muhar invocation run directly with its output kept in a file. That re-run earns no credit; it only shows what the digests stand for. After every run, git status in the home was empty, ignored files included.
+
+Credit: `statusgen verifyrun --bracket-digest --witness <witness file> --credit --source 8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb` printed verdict=match and `credit=could-not-check` (`--credit needs a --witness file inside a git work tree`), because the witness sits outside the home before landing. The host row 4 run has no bracket, so its credit is unchecked too.
+
+Row 9 disposition. The witness records pass exit=0, but the row produced no verdict on its Expect. Run at merged main without a pinned base, the consumers check diffs the tree against itself, finds no brief files and corroborates nothing, so it cannot fail post-merge. Under rule 37 a row that produced no verdict is could-not-check: it is not a pass, and nothing it showed is a failure. The row definition is unchanged at this source. The repair (a pinned base for the post-merge run, or an equivalent check definition) is tracked on #6811, which is open.
+
+Fail-first: the selection set is empty. Every field in the brief's risk block is "no", and no Verify row's Command or Expect text matches the risk-bearing row tag (risk-bearing, live, mutating or end-to-end) that statusgen's fail-first selection uses (riskBearingRowRe @ statusgen/unrun.go:108, applied in failFirstRiskyIDs @ statusgen/failfirst.go:180). No row is risk-bearing, so no base run is owed.
+
+Row accounting: 9 required rows. 8 checked-clean (rows 1-3 and 5-8 in the container bracket, row 4 on the host lane). 1 could-not-check: row 9 (cannot fail post-merge, #6811). 0 acceptance obligations failed.
+
+Risk-bearing values. The enumeration covers the delivery diff (8122f1904, #3152) and later qualgen changes up to 8d4c6d5088dd. qualgen has not changed since the 2026-12-01 run at afc01d2f9a24; the json and literal-paths check settings (both bool, default false, flag only, qualgen/cli.go lines 282-283) are reversible output switches outside this brief's contract. Every line below was re-read at this commit.
+RISK-VALUE: DERIVED — ciWriterToken = "ci" @ qualgen/report.go:38, bound only through the env setting quality-writer (ciWriterEnv = "QUALGEN_QUALITY_WRITER" @ qualgen/report.go:37; no flag, no default) @ qualgen/cli.go:230. The pre-migration code used the same authority (getenv(ciWriterEnv) == ciWriterToken). The binding has no flag source, so a quality-writer flag is refused as an unknown flag. Unset and empty both resolve to "", which does not authorize the committed-view write.
+RISK-VALUE: DERIVED — exitUsage = 2 @ qualgen/cli.go:35. The old dispatcher returned 2 on a usage error, as Go's flag package does, and cli-contract.md says an unknown input exits 2 (ExitUsage).
+RISK-VALUE: DERIVED — DefaultBlockMin = 4 @ qualgen/taxonomy.go:40 and DefaultChurnWindowDays = 14 @ qualgen/churn.go:22. The migration did not change either value, and both are still the mine defaults (qualgen/cli.go lines 190-191), as in the old FlagSet. They are reversible metric knobs.
+RISK-VALUE: NAMED, NOT DERIVED — defect-labels default = "bug,defect,incident" @ qualgen/cli.go:195. PR #3226 added it after this brief's delivery, so it is outside this brief's contract. It is a reversible label filter and is active only with fix-source. Deriving it belongs to that change's own brief.
+
+Old parser gone, re-checked at 8d4c6d5088dd: no non-test qualgen Go file imports the flag package or calls flag.NewFlagSet or flag.Parse (the only "flag" text is a setting-source name string at qualgen/cli.go:442). Each invocation builds its own Viper (viper.NewWithOptions @ qualgen/cli.go:509). Cobra's completion command is disabled (DisableDefaultCmd @ qualgen/cli.go:121) and completion requests are refused (refuseCompletionRequests @ qualgen/cli.go:149).
+
+**VERIFY: BLOCKED** — 8/9 rows checked-clean, row 4 mutation `Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate.` (host lane, #6444), 0 acceptance obligations failed, row 9 could-not-check (the post-merge consumers row has no pinned base and cannot fail, #6811); gate: model
+
 ## Review
 Gate: model. Check legacy-form coverage against the consumers and that the old parser is gone.
