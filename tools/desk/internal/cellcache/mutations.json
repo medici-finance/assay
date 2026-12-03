@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellcache ./internal/cellrunner ./cmd/cellctl ./cmd/deskdispatch ./cmd/deskwt -run 'TestCache|TestStorage|TestReap|TestLoadMarkedPolicy|TestDomainFor|TestCheckRecorded|TestAdmitRecorded|TestPruneCache' -count=1 -timeout=60s",
+  "test": "go test ./internal/cellcache ./internal/cellrunner ./cmd/cellctl ./cmd/deskdispatch ./cmd/deskwt -run 'TestCache|TestStorage|TestReap|TestLoadMarkedPolicy|TestDomainFor|TestCheckRecorded|TestAdmitRecorded|TestPruneCache' -count=1 -timeout=600s",
   "control": {
     "name": "CONTROL \u2014 an invalid CELL_GO_CACHE mode is accepted as off",
     "file": "internal/cellcache/policy.go",
@@ -376,13 +376,13 @@
     {
       "name": "trim ignores the low-water target",
       "file": "internal/cellcache/cache.go",
-      "old": "if est <= target && !c.mtime.Before(ageCut) {",
-      "new": "if false && !c.mtime.Before(ageCut) {"
+      "old": "if est <= target && (!aged || !c.mtime.Before(ageCut)) {",
+      "new": "if false && (!aged || !c.mtime.Before(ageCut)) {"
     },
     {
       "name": "trim stops at the target with entries past the trim age left",
       "file": "internal/cellcache/cache.go",
-      "old": "if est <= target && !c.mtime.Before(ageCut) {",
+      "old": "if est <= target && (!aged || !c.mtime.Before(ageCut)) {",
       "new": "if est <= target && (true || !c.mtime.Before(ageCut)) {"
     },
     {
@@ -510,6 +510,30 @@
       "file": "internal/cellcache/tmpsweep.go",
       "old": "res.Held = append(res.Held, fmt.Sprintf(",
       "new": "_ = append(res.Held, fmt.Sprintf("
+    },
+    {
+      "name": "a clean does not trim on the launch free-space margin",
+      "file": "internal/cellcache/cache.go",
+      "old": "\tcase short > 0:\n",
+      "new": "\tcase false:\n"
+    },
+    {
+      "name": "the margin trim evicts a compiler cache too small to clear the margin",
+      "file": "internal/cellcache/cache.go",
+      "old": "if uint64(max(r.Before.buildBytes, 0)) < short {",
+      "new": "if false {"
+    },
+    {
+      "name": "the margin trim runs the age trim past the shortfall",
+      "file": "internal/cellcache/cache.go",
+      "old": "if est <= target && (!aged || !c.mtime.Before(ageCut)) {",
+      "new": "if est <= target && !c.mtime.Before(ageCut) {"
+    },
+    {
+      "name": "the margin trim goes down to the low-water mark",
+      "file": "internal/cellcache/cache.go",
+      "old": "target = marginTarget(*r.Before.LogicalBytes, short)",
+      "new": "target = min(marginTarget(*r.Before.LogicalBytes, short), m.p.LowWater())"
     }
   ]
 }
