@@ -138,6 +138,10 @@ func (failedChangeWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPip
 // regression: class issue-projection
 func TestChangesBrokenPipeReplaysAndContendedCursorIsUntouched(t *testing.T) {
 	dir := t.TempDir()
+	// t.TempDir is created with the umask's mode; the cursor scope must be owner-only.
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	live := map[string]changeAction{"example/repo#1": {Owner: "human", Act: "Review"}}
 	now := time.Now()
 	var receipt string
