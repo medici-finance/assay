@@ -8,15 +8,21 @@ reviewed copy; do not apply this template. The existing base and its v1.0.52 rel
 record stay unchanged. The inherited node selectors restrict all five workloads to
 `linux/amd64`; these role images do not provide ARM64 support.
 
-`candidate.json` binds the five role manifest references from the byte-identical
-`candidate-release-images.json` published in [v1.0.65](https://github.com/medici-finance/assay/releases/tag/v1.0.65).
-The [successful producer run](https://github.com/medici-finance/assay/actions/runs/40884178309)
-built source `fc0da35c571c9c01e23b1499b594f275fa2c2c61`.
-The release record SHA-256 is
-`6f0a71fd6a9887ff2810e1f047b3df2fc3031400f76393bd20f7eeb3b2914b4e`;
-its published `checksums.txt` SHA-256 is
-`36ae76a69952c5c8fe69f3694be840c560ac6c8a4e3ef0f092caf38ae7d82caf`.
-Both artifacts' attestations bind the release workflow and that source. The source
+`candidate.json` binds the five role manifest references from
+`candidate-release-images.json`, a byte-identical copy of the `release-images.json`
+published by the umbrella release whose tag the references carry. Its SHA-256 is
+that release's `checksums.txt` entry; `candidate.json` records it as
+`record_sha256`, with the release's `source_revision`. The release's attestations
+bind the release workflow and that source.
+
+Every release re-pins the candidate after the cut: `pairedversions stamp-candidate`
+copies the release's published record, checks it against the same release's
+`checksums.txt`, and rewrites `candidate.json`, the `workloads.yaml` images and the
+example profile's images. It refuses a record missing any role image and never
+touches `custody.json`. The `pairedversions` check (`make paired-versions`) fails
+when the copy is not the published record, when a consumer names another image, or
+when a newer release has gone un-pinned for more than seven days. Re-pin only
+through the stamp, from the published record, never from a local build. The source
 packages the bounded launcher through desk-base into each role image, preserving
 its credential entrypoint. These are published manifest references, not local
 Docker config IDs, source hashes or synthetic fixture pins. The multi-platform

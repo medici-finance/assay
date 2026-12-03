@@ -402,7 +402,7 @@ def candidate_images():
         sys.path.pop(0)
     refs = {item['name']: item['ref'] for item in record['images']}
     try:
-        # The pinned v1.0.65 candidate record predates deskd; accept that set by name.
+        # A candidate record cut before deskd joined the release lacks it; accept that set by name.
         images = validate(record, record['version'], record['source_revision'],
                           refs['verify-runner'] + '\n', 'medici-finance/assay',
                           names=(NAMES, LEGACY_NAMES))

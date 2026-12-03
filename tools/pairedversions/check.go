@@ -110,6 +110,9 @@ func Check(root string, src releaseSource, now time.Time, out io.Writer) bool {
 		c.checkPluginPairing(pluginVer, m)
 		c.checkSection("statusgen", m.Statusgen)
 		c.checkSection("desk-tools", m.DeskTools)
+		// The candidate's images come from the same umbrella release home as
+		// statusgen, so that guarded value names the home its record must match.
+		c.checkCandidate(root, m.Statusgen.ReleaseHome)
 	}
 
 	for _, n := range c.notes {
@@ -119,11 +122,11 @@ func Check(root string, src releaseSource, now time.Time, out io.Writer) bool {
 		for _, p := range c.problems {
 			fmt.Fprintf(out, "pairedversions: FAIL — %s\n", p)
 		}
-		fmt.Fprintf(out, "pairedversions: %d problem(s). The front door is not consistent: re-pin %s (bump the tag and refresh EVERY sha256 from the published release's checksums.txt) rather than editing a value in place.\n", len(c.problems), manifestPath)
+		fmt.Fprintf(out, "pairedversions: %d problem(s). The front door is not consistent: re-pin %s (bump the tag and refresh EVERY sha256 from the published release's checksums.txt) or the compatibility candidate (stamp-candidate from the published release-images.json) rather than editing a value in place.\n", len(c.problems), manifestPath)
 		return false
 	}
-	fmt.Fprintf(out, "pairedversions: OK — plugin %s; statusgen %s @ %s; desk-tools %s @ %s; every pinned sha256 matches the published release's checksums.txt, and no newer release has gone un-pinned past the grace window.\n",
-		pluginVer, m.Statusgen.Tag, m.Statusgen.ReleaseHome, m.DeskTools.Tag, m.DeskTools.ReleaseHome)
+	fmt.Fprintf(out, "pairedversions: OK — plugin %s; statusgen %s @ %s; desk-tools %s @ %s; every pinned sha256 matches the published release's checksums.txt; the compatibility candidate is the published %s of its release; and no newer release has gone un-pinned past the grace window.\n",
+		pluginVer, m.Statusgen.Tag, m.Statusgen.ReleaseHome, m.DeskTools.Tag, m.DeskTools.ReleaseHome, imagesAsset)
 	return true
 }
 
@@ -248,17 +251,43 @@ func (c *checker) checkSection(name string, s section) {
 // releases an adopter should be moved to, and a tag that is not a plain
 // vX.Y.Z (a per-artifact tag) is not an umbrella release, so both are ignored.
 func (c *checker) checkCurrency(name string, s section) {
-	pinned, ok := parseTag(s.Tag)
-	if !ok {
-		c.failf("could-not-check: %s: section `%s` pins tag %q, which is not a plain vX.Y.Z tag, so it cannot be ordered against the releases of %s",
-			manifestPath, name, s.Tag, s.ReleaseHome)
+	l := c.lagBehind(fmt.Sprintf("%s: section `%s`", manifestPath, name), s.ReleaseHome, s.Tag)
+	if l == nil {
 		return
 	}
-	list, err := c.releases(s.ReleaseHome)
-	if err != nil {
-		c.failf("could-not-check: %s: section `%s`: could not list the releases of %s: %v — whether %s is still the latest release is unknown, so this run is not green",
-			manifestPath, name, s.ReleaseHome, err, s.Tag)
+	newest, firstMissed, missed, lag := l.newest, l.firstMissed, l.missed, l.lag
+	if lag <= currencyGrace {
+		c.notef("section `%s` pins %s; %s is the latest published release of %s (%d newer). The pin has lagged since %s was published %s, %s ago, inside the %s grace window. Re-pin before %s, when this becomes a failure.",
+			name, s.Tag, newest.Tag, s.ReleaseHome, missed, firstMissed.Tag, firstMissed.PublishedAt.UTC().Format(time.RFC3339), days(lag), days(currencyGrace), firstMissed.PublishedAt.Add(currencyGrace).UTC().Format(time.RFC3339))
 		return
+	}
+	c.failf("%s: section `%s` pins %s, but %s is the latest published release of %s (%d newer). The pin has lagged since %s was published %s, %s ago, past the %s grace window, so `assay:install` hands every new adopter %s. Re-pin: set every tag in %s to %s, take each per-platform sha256 from that release's checksums.txt and the harness digest from the registry, then run `make paired-versions` and `bash plugins/assay/scripts/check-paired-versions.sh`.",
+		manifestPath, name, s.Tag, newest.Tag, s.ReleaseHome, missed, firstMissed.Tag, firstMissed.PublishedAt.UTC().Format(time.RFC3339), days(lag), days(currencyGrace), s.Tag, manifestPath, newest.Tag)
+}
+
+// lagInfo is how far a pinned tag has fallen behind its release home.
+type lagInfo struct {
+	newest, firstMissed *releaseMeta
+	missed              int
+	lag                 time.Duration
+}
+
+// lagBehind orders tag against every published plain vX.Y.Z release of home.
+// It returns nil when nothing newer exists or when it could not tell; the
+// latter is reported as could-not-check under subject. Drafts, pre-releases
+// and per-artifact tags are never releases a pin is behind.
+func (c *checker) lagBehind(subject, home, tag string) *lagInfo {
+	pinned, ok := parseTag(tag)
+	if !ok {
+		c.failf("could-not-check: %s pins tag %q, which is not a plain vX.Y.Z tag, so it cannot be ordered against the releases of %s",
+			subject, tag, home)
+		return nil
+	}
+	list, err := c.releases(home)
+	if err != nil {
+		c.failf("could-not-check: %s: could not list the releases of %s: %v — whether %s is still the latest release is unknown, so this run is not green",
+			subject, home, err, tag)
+		return nil
 	}
 
 	var newest, firstMissed *releaseMeta
@@ -266,7 +295,7 @@ func (c *checker) checkCurrency(name string, s section) {
 	sawPinned, missed := false, 0
 	for i := range list {
 		r := &list[i]
-		if r.Tag == s.Tag {
+		if r.Tag == tag {
 			sawPinned = true
 		}
 		if r.Draft || r.Prerelease {
@@ -285,28 +314,21 @@ func (c *checker) checkCurrency(name string, s section) {
 		}
 	}
 	if !sawPinned {
-		// (b) just found the pinned release, so a list without it is not the
-		// complete list, and "nothing newer" read off it would be a guess.
-		c.failf("could-not-check: %s: section `%s`: the release list of %s does not include the pinned %s, so it is not a complete list and cannot show whether a newer release exists",
-			manifestPath, name, s.ReleaseHome, s.Tag)
-		return
+		// The caller just found the pinned release, so a list without it is
+		// not the complete list, and "nothing newer" read off it would be a guess.
+		c.failf("could-not-check: %s: the release list of %s does not include the pinned %s, so it is not a complete list and cannot show whether a newer release exists",
+			subject, home, tag)
+		return nil
 	}
 	if newest == nil {
-		return
+		return nil
 	}
 	if firstMissed.PublishedAt.IsZero() {
-		c.failf("could-not-check: %s: section `%s`: release %s of %s, newer than the pinned %s, carries no publish time, so how long the pin has lagged it is unknown",
-			manifestPath, name, firstMissed.Tag, s.ReleaseHome, s.Tag)
-		return
+		c.failf("could-not-check: %s: release %s of %s, newer than the pinned %s, carries no publish time, so how long the pin has lagged it is unknown",
+			subject, firstMissed.Tag, home, tag)
+		return nil
 	}
-	lag := c.now.Sub(firstMissed.PublishedAt)
-	if lag <= currencyGrace {
-		c.notef("section `%s` pins %s; %s is the latest published release of %s (%d newer). The pin has lagged since %s was published %s, %s ago, inside the %s grace window. Re-pin before %s, when this becomes a failure.",
-			name, s.Tag, newest.Tag, s.ReleaseHome, missed, firstMissed.Tag, firstMissed.PublishedAt.UTC().Format(time.RFC3339), days(lag), days(currencyGrace), firstMissed.PublishedAt.Add(currencyGrace).UTC().Format(time.RFC3339))
-		return
-	}
-	c.failf("%s: section `%s` pins %s, but %s is the latest published release of %s (%d newer). The pin has lagged since %s was published %s, %s ago, past the %s grace window, so `assay:install` hands every new adopter %s. Re-pin: set every tag in %s to %s, take each per-platform sha256 from that release's checksums.txt and the harness digest from the registry, then run `make paired-versions` and `bash plugins/assay/scripts/check-paired-versions.sh`.",
-		manifestPath, name, s.Tag, newest.Tag, s.ReleaseHome, missed, firstMissed.Tag, firstMissed.PublishedAt.UTC().Format(time.RFC3339), days(lag), days(currencyGrace), s.Tag, manifestPath, newest.Tag)
+	return &lagInfo{newest: newest, firstMissed: firstMissed, missed: missed, lag: c.now.Sub(firstMissed.PublishedAt)}
 }
 
 // parseTag reads a plain umbrella tag `vX.Y.Z`. Anything else — a
