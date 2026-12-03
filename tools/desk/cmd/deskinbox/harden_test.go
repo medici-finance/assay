@@ -275,6 +275,53 @@ func TestShowFormatCharKeysParity(t *testing.T) {
 	}
 }
 
+// regression: #7423
+// A trusted re-post whose options differ from the anchored ones only by a format
+// character is a new proposal, as it was when options were compared after control-only
+// cleaning: a ruling given before it does not carry over, and the item is asked again.
+// The same re-post with identical options keeps the ruling.
+func TestShowFormatOnlyRepostMovesAnchor(t *testing.T) {
+	requireJQ(t)
+	f := readyDecisionFixture(t)
+	t.Setenv("ASSAY_INBOX_TRUSTED_JSON", `["ada"]`)
+	t.Setenv("ASSAY_INBOX_RATIFIER", "ada")
+	t.Setenv("ASSAY_INBOX_APPS_JSON", `["example-worker"]`)
+	prog := extractJQFMTProgram(t)
+	item := jqItem{Repo: "example-org/tracker", Number: 7, Title: "Decision", URL: f.issue.URL, Labels: []jqLabel{{Name: "needs-decision"}}}
+	stamp, later := "2026-01-12T10:00:00Z", "2026-01-12T11:00:00Z"
+	issue := "## Options\nA. Today\nB. Tomorrow"
+	bot := deskkit.Account{Login: "example-worker[bot]", ID: 300000006, Type: "Bot"}
+	for _, c := range []struct {
+		name, repost, edited, goState string
+		jqRuled                       bool
+	}{
+		{"zero-width-space", "## Options\nA. To\u200bday\nB. Tomorrow", stamp, "ready", false},
+		{"word-joiner", "## Options\nA. Today\nB. Tomor\u2060row", stamp, "ready", false},
+		{"soft-hyphen", "## Options\nA. To\u00adday\nB. Tomorrow", stamp, "ready", false},
+		{"edited-repost", "## Options\nA. To\ufeffday\nB. Tomorrow", later, "unknown", false},
+		{"identical-repost", issue, stamp, "screened", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			source := *f.issue
+			source.Body = issue
+			cs := []deskkit.Comment{
+				{Author: f.issue.Author, Body: "A.", CreatedAt: stamp, UpdatedAt: stamp},
+				{Author: bot, Body: c.repost, CreatedAt: stamp, UpdatedAt: c.edited},
+			}
+			if got := screenDecision(&source, inboxAction{URL: f.issue.URL}, cs).State; got != c.goState {
+				t.Fatalf("go: want %s, got %s", c.goState, got)
+			}
+			detail := jqDetail{Body: issue, Author: &jqCommentAuthor{Login: "ada"}, Comments: []jqComment{
+				{Author: jqCommentAuthor{Login: "ada"}, Body: "A."},
+				{Author: jqCommentAuthor{Login: "example-worker"}, Body: c.repost},
+			}}
+			if class := runOracleFormat(t, prog, item, detail, 0, 1).Class; (class == "already-ruled") != c.jqRuled {
+				t.Fatalf("jq: want already-ruled=%v, got %s", c.jqRuled, class)
+			}
+		})
+	}
+}
+
 // riskPositions place a case where each screen reads it: the issue in two shapes the
 // screen would otherwise act on, a trusted proposal with changed options, a trusted
 // comment that repeats the options, and one whose options differ only by a format

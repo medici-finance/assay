@@ -155,7 +155,10 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 	body := issueText
 	options := deskkit.ParseDecisionOptions(body)
 	// A status update or repetition of the same options cannot erase a
-	// human's ruling. Only a newly proposed fork moves the anchor.
+	// human's ruling. Only a newly proposed fork moves the anchor. Options that differ
+	// only by format characters are a new fork too: the anchor compares them both ways,
+	// so a ruling never carries over to a re-post the control-only comparison calls new.
+	optionsCtl := deskkit.ParseDecisionOptionsControlOnly(body)
 	anchor := -1
 	// The risk veto reads every comment a trusted author wrote, the way the skill screen
 	// does: a comment that repeats the options can still declare a risk. A veto only ever
@@ -172,7 +175,10 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 		}
 		proposal := deskkit.VisibleDecisionText(c.Body)
 		asked := deskkit.ParseDecisionOptions(proposal)
-		if asked.Stated() && (!slices.Equal(asked.Letters, options.Letters) || !slices.Equal(asked.Texts, options.Texts)) {
+		askedCtl := deskkit.ParseDecisionOptionsControlOnly(proposal)
+		changed := asked.Stated() && (!slices.Equal(asked.Letters, options.Letters) || !slices.Equal(asked.Texts, options.Texts))
+		changed = changed || askedCtl.Stated() && (!slices.Equal(askedCtl.Letters, optionsCtl.Letters) || !slices.Equal(askedCtl.Texts, optionsCtl.Texts))
+		if changed {
 			if c.Author.Type == "" {
 				return a.next("unknown", "desk", "Reconcile the proposing identity: the forge reported no actor type for a newly proposed decision.")
 			}
@@ -180,7 +186,7 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 				return a.next("unknown", "desk", "Reconcile the changed decision's edit history.")
 			}
 			raw = iss.Body + "\n" + c.Body
-			anchor, body, options = i, proposal, asked
+			anchor, body, options, optionsCtl = i, proposal, asked, askedCtl
 		}
 	}
 	for i := len(cs) - 1; i > anchor; i-- {

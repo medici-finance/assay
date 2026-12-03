@@ -154,10 +154,12 @@ func riskNormalise(s string, decode, space bool) string {
 // out, so `cla<!-- x -->ss:` and `<b>class</b>:` read as the word they spell. Each of those
 // is read three ways: marks dropped, marks spaced, and marks spaced with entities left as
 // written, because a decoded entity or a dropped mark can glue a letter to the keyword and
-// erase the boundary the patterns need. The spaced views space format characters too. The original two patterns are also read on the
-// text as written and on demd of it (bold markers and backticks removed). The guarantee
-// that nothing the earlier veto caught now screens comes from baseVeto, not from this
-// function.
+// erase the boundary the patterns need. The spaced views space format characters too. The
+// original two patterns are also read on the text as written and on demd of it (bold
+// markers and backticks removed). The guarantee that the veto holds wherever the earlier
+// veto did comes from baseVeto, not from this function. It covers the veto only: the
+// already-ruled check in screenDecision runs before the veto and is scoped by its own
+// anchor, which moves wherever the earlier control-only comparison moved it.
 func riskDeclared(text string) bool {
 	for _, t := range []string{text, demd(text)} {
 		if riskBaseField.MatchString(t) || riskBaseOneWay.MatchString(t) {
