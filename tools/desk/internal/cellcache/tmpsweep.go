@@ -151,7 +151,7 @@ func (m *manager) tmpCut(ageCut time.Time) (time.Time, string, error) {
 		if err != nil {
 			return time.Time{}, "", err
 		}
-		at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(string(b)))
+		at, _, err := parseRecord(b)
 		if err != nil {
 			return time.Time{}, "", fmt.Errorf("unreadable enrollment time in %s", name)
 		}

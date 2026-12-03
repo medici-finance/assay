@@ -277,7 +277,24 @@ is reaped as an orphan, gated on its lease set re-read under its own lock.
 
 The same lock serializes cleanup and consumer enrollment. Active records survive
 supervisor crashes and uncertain child-tree cleanup; PID age never proves
-inactivity. Long-running roles can hold the module cache, and compiler-cache
+inactivity.
+
+Each record file carries an exclusive holder lock (`flock`), taken before
+the record's content is written. The supervisor holds it for the consumer's
+whole lifetime and passes it to the child as an inherited descriptor
+(without close-on-exec), so every process in the consumer's tree shares
+it and it survives `exec`. A record is stale only when a sweep can take
+its lock, which means every process in the tree has exited. Clean, wipe and
+the orphan-root reap remove a stale record (reported as `swept_stale`;
+a dry run reports without removing) and then treat the cache as having no
+consumer. When the supervisor cannot prove its tree finished, it keeps its
+share of the lock until it exits. A descendant that closes the descriptors
+it inherited (a daemon that closes every fd, for example) no longer holds
+the lock, so the lock covers only processes that keep it. Records written
+before this lock existed carry only a timestamp and no lock to probe. They
+stay pinned until `cellctl cache <cell> recover --confirm-stopped`.
+
+Long-running roles can hold the module cache, and compiler-cache
 entries younger than the trim age, beyond the byte budget. Existing tasks are
 never killed to meet a floor.
 

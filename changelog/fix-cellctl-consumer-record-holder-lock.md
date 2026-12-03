@@ -1,0 +1,2 @@
+### Fixed
+- A cell Go cache consumer record left by a crashed supervisor no longer pins the cache forever. Each new record carries an exclusive holder lock that the supervisor holds and the consumer's whole process tree inherits. `cellctl cache clean`, `wipe` and the orphan-root reap remove a record only when they can take that lock, which means every process in the tree has exited, and report it as `swept_stale`. Records written before this change carry only a timestamp; they stay pinned until `cellctl cache <cell> recover --confirm-stopped`. PID age is still never read.

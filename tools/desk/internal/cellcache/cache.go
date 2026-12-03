@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -34,7 +36,11 @@ type Report struct {
 	Before        Measurement `json:"before"`
 	After         Measurement `json:"after"`
 	SkippedActive []string    `json:"skipped_active"`
-	Reclaimed     int64       `json:"reclaimed_logical_bytes"`
+	// SweptStale names the consumer records this pass proved stale and
+	// removed (a dry run: would remove): records whose holder lock could be
+	// taken, so no process of the consumer's tree is alive. Absent when none.
+	SweptStale []string `json:"swept_stale,omitempty"`
+	Reclaimed  int64    `json:"reclaimed_logical_bytes"`
 	// TrimmedBuild counts compiler-cache entries removed by the age trim, and
 	// TrimmedBuildBytes their summed logical sizes. Unlike Reclaimed (a
 	// before/after difference that concurrent builds can blur), these are
@@ -387,7 +393,7 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 		r.Before.AvailableBytes = &free
 	}
 	var err error
-	r.SkippedActive, err = m.active()
+	r.SkippedActive, r.SweptStale, err = m.liveRecords(dry)
 	if err != nil {
 		r.Failures = append(r.Failures, "active custody: "+err.Error())
 	}
@@ -935,15 +941,82 @@ func CheckRecorded(root string, dry bool) (Report, error) {
 	return finish(m, m.check(dry))
 }
 
-// Lease is durable custody, even if the supervisor crashes: while any record
-// is held, mod/ and gopath/ are never reclaimed and no root is removed whole;
-// only compiler-cache entries older than the policy's trim age may be trimmed
-// under pressure (trimBuild). No PID or age is accepted as proof that
+// Lease is durable custody, even if the supervisor crashes: while any live
+// record is held, mod/ and gopath/ are never reclaimed and no root is removed
+// whole; only compiler-cache entries older than the policy's trim age may be
+// trimmed under pressure (trimBuild). No PID or age is accepted as proof that
 // consumers exited.
+//
+// The record file carries an exclusive holder lock (flock) taken before its
+// content is written. The supervisor keeps it open for the consumer's whole
+// lifetime and hands it to the child (Inherit) without close-on-exec, so the
+// whole process tree shares it. The kernel drops the lock only when the last
+// process holding it has exited; only then can a sweep take it, and only then
+// is the record stale (liveRecords).
 type Lease struct {
 	policy Policy
 	record string
 	stale  string
+	holder *os.File
+}
+
+// recordMarker is the second line of a record whose file carries a holder
+// lock. A record without it (written before the lock existed) has no lock a
+// sweep could read, so it is never proved stale: it stays pinned until
+// `recover --confirm-stopped`.
+const recordMarker = "holder-lock-v1"
+
+// recordLimit bounds a record read: a timestamp and the marker.
+const recordLimit = 128
+
+// parseRecord reads a consumer record: its enrollment time, and whether it
+// carries the holder-lock marker. A timestamp-only record is a legacy one.
+func parseRecord(b []byte) (time.Time, bool, error) {
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(lines[0]))
+	if err != nil || len(lines) > 2 || (len(lines) == 2 && lines[1] != recordMarker) {
+		return time.Time{}, false, fmt.Errorf("unreadable consumer record")
+	}
+	return at, len(lines) == 2, nil
+}
+
+// Inherit is the holder lock the supervised child inherits (see
+// process.Inheritor). Nil once the lease has finished, and for a nil lease.
+func (l *Lease) Inherit() []*os.File {
+	if l == nil || l.holder == nil {
+		return nil
+	}
+	return []*os.File{l.holder}
+}
+
+// retained keeps the holder lock of every lease whose finish was not proven
+// clean open until this supervisor exits. Without it the file's finalizer
+// could close it at the next collection and unpin a record while this
+// process, still the supervisor, has not proved its tree stopped.
+var retained struct {
+	sync.Mutex
+	files []*os.File
+}
+
+func (l *Lease) retain() {
+	if l == nil || l.holder == nil {
+		return
+	}
+	retained.Lock()
+	retained.files = append(retained.files, l.holder)
+	retained.Unlock()
+	l.holder = nil
+}
+
+// release closes the supervisor's share of the holder lock once its record
+// is gone.
+func (l *Lease) release() error {
+	if l.holder == nil {
+		return nil
+	}
+	err := l.holder.Close()
+	l.holder = nil
+	return err
 }
 
 // Stale is the enrollment's stale-measurement report, or "" when the
@@ -1011,34 +1084,52 @@ func Acquire(env []string) (*Lease, error) {
 		return nil, err
 	}
 	name := "active-" + hex.EncodeToString(id)
-	f, err := m.r.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := m.r.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR|noFollow, 0600)
 	if err != nil {
 		return nil, err
 	}
-	_, err = f.WriteString(time.Now().UTC().Format(time.RFC3339Nano) + "\n")
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+	// The lock is taken before the marker is written, so a record that
+	// carries the marker always had a holder. A crash before the write leaves
+	// a record no sweep can prove stale.
+	if err = deskkit.TryLockExclusive(f); err != nil {
+		f.Close()
+		return nil, errors.Join(err, m.r.Remove(name))
+	}
+	_, err = f.WriteString(time.Now().UTC().Format(time.RFC3339Nano) + "\n" + recordMarker + "\n")
+	if err = errors.Join(err, f.Sync()); err != nil {
+		f.Close()
 		return nil, err
 	}
 	// A new enrollment invalidates an in-flight inventory even if the child
 	// exits and releases its active record before that inventory reacquires.
 	if err = m.writeMeta("enrollment", []byte(name)); err != nil {
+		f.Close()
 		return nil, err
 	}
-	return &Lease{policy: *p, record: name, stale: stale}, nil
+	return &Lease{policy: *p, record: name, stale: stale, holder: f}, nil
 }
 
 // Finish releases only after the process supervisor proves its entire child
-// tree has stopped. Uncertain completion deliberately retains the record.
+// tree has stopped. Uncertain completion deliberately retains the record, and
+// this supervisor's share of its holder lock until the supervisor exits; the
+// record becomes stale only after that and after every descendant still
+// holding the lock has exited.
 func (l *Lease) Finish(clean bool) error {
 	if l == nil || !clean {
+		l.retain()
 		return nil
 	}
 	m, err := open(l.policy, false)
 	if err != nil {
+		l.retain()
 		return err
 	}
 	defer m.close()
-	return m.r.Remove(l.record)
+	if err = m.r.Remove(l.record); err != nil {
+		l.retain()
+		return err
+	}
+	return l.release()
 }
 
 // Recover requires an operator's external proof that ALL cache consumers have
@@ -1062,6 +1153,73 @@ func Recover(p Policy, confirmed bool) error {
 		}
 	}
 	return nil
+}
+
+// liveRecords is the one way a deletion path reads the consumer records. It
+// returns the records that still protect the cache and the ones it proved
+// stale; unless dry, each stale record is removed while its lock is held.
+// A record is stale ONLY when it carries the holder-lock marker and its
+// holder lock can be taken, which means every process that inherited the
+// lock has exited. A timestamp-only (legacy) or unreadable record is live:
+// nothing proves its consumer gone. Age and PIDs are never read. A probe
+// that fails for any reason other than a busy lock fails the whole read.
+func (m *manager) liveRecords(dry bool) (live, swept []string, err error) {
+	names, err := m.active()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, name := range names {
+		stale, err := m.sweepRecord(name, dry)
+		if err != nil {
+			return nil, nil, fmt.Errorf("consumer record %s: %w", name, err)
+		}
+		if stale {
+			swept = append(swept, name)
+		} else {
+			live = append(live, name)
+		}
+	}
+	return live, swept, nil
+}
+
+// sweepRecord probes one record's holder lock under the cache lock (which
+// excludes enrollment, Finish and Recover) and, when it is stale and the pass
+// is not dry, removes it before the probe's lock is let go.
+func (m *manager) sweepRecord(name string, dry bool) (bool, error) {
+	f, err := m.r.OpenFile(name, os.O_RDONLY|noFollow|noBlock, 0)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return false, err
+	}
+	if err = checkEntry(st, m.dev); err != nil || !st.Mode().IsRegular() {
+		return false, fmt.Errorf("invalid active cache record")
+	}
+	if cur, err := m.r.Lstat(name); err != nil || !os.SameFile(st, cur) {
+		return false, fmt.Errorf("active cache record changed during the probe")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, recordLimit+1))
+	if err != nil {
+		return false, err
+	}
+	if _, holder, perr := parseRecord(b); perr != nil || len(b) > recordLimit || !holder {
+		return false, nil
+	}
+	switch err = deskkit.TryLockExclusive(f); {
+	case errors.Is(err, deskkit.ErrLockBusy):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	if !dry {
+		if err = m.r.Remove(name); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // Paths are diagnostic only, never an invitation to adopt host cache locations.

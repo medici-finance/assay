@@ -105,7 +105,7 @@ func TestRunnerCustodyBoundary(t *testing.T) {
 	// An uncertain cleanup is reported to the custodian as not clean, so it
 	// keeps its dirty ownership record.
 	c.finished = nil
-	if _, uncertain, err := r.withCustody(env, func() (int, bool, error) { return 0, true, nil }); !uncertain || err != nil {
+	if _, uncertain, err := r.withCustody(env, func([]*os.File) (int, bool, error) { return 0, true, nil }); !uncertain || err != nil {
 		t.Fatalf("uncertain child: %v %v", uncertain, err)
 	}
 	if len(c.finished) != 1 || c.finished[0] {
