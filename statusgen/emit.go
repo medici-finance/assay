@@ -517,9 +517,9 @@ func emit(streams []*Stream, findings []Finding, nu NextUp, ages map[string]stri
 	// held by the reconcile on a missing record. Named here so the Next-up
 	// reader knows why the row is absent; the detail is its own section below.
 	if len(nu.RecordOwed) > 0 {
-		w("> **Delivered, record owed — held out of dispatch (%d):** %s. A merged PR delivered each one; the "+
+		w("> **Delivered, record owed — held out of dispatch (%d in active streams):** %s. A merged PR delivered each one; the "+
 			"reconcile holds the row on a missing design record, decision issue or ruling. The missing item, the "+
-			"next act and its owner are in `## Delivered, record owed` below.",
+			"next act and its owner are in `## Delivered, record owed` below, which also lists rows in streams that are not active.",
 			len(nu.RecordOwed), strings.Join(nu.RecordOwed, ", "))
 		w("")
 	}

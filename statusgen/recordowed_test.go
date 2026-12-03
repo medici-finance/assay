@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -128,6 +129,9 @@ func TestRecordOwedDocsOnly(t *testing.T) {
 		{nil, false},
 		{[]string{"docs/streams/x/README.md", "changelog/a.md", "STATUS.md"}, true},
 		{[]string{"docs/streams/x/README.md", "statusgen/main.go"}, false},
+		// A skill or prompt file is behaviour, not documentation.
+		{[]string{"docs/streams/x/README.md", "skills/x/SKILL.md"}, false},
+		{[]string{"skills/x/references/y.md"}, false},
 	} {
 		if got := docsOnlyChange(c.files); got != c.want {
 			t.Errorf("docsOnlyChange(%q) = %v, want %v", c.files, got, c.want)
@@ -180,7 +184,9 @@ func TestRecordOwedDesignRecordRow(t *testing.T) {
 	if b.RecordOwed == nil {
 		t.Fatal("dg/05 is delivered and held on §4.4: it must read as delivered, record owed")
 	}
-	if b.RecordOwed.PR != "PR #7" || strings.Join(b.RecordOwed.Missing, "|") != "design record" || b.RecordOwed.Owner != ownerDriver {
+	// dg/05 records no decision issue, so there is none to comment on yet:
+	// filing it is the desk's act.
+	if b.RecordOwed.PR != "PR #7" || strings.Join(b.RecordOwed.Missing, "|") != "design record" || b.RecordOwed.Owner != roOwnerDesk {
 		t.Errorf("entry = %+v", b.RecordOwed)
 	}
 	if b.Status != "todo" {
@@ -240,6 +246,66 @@ func TestRecordOwedAdmittedRowNotNamed(t *testing.T) {
 		if _, b := flipRow(t, streams, "dg", num); b.RecordOwed != nil {
 			t.Errorf("dg/%s: the reconcile admits the row, so it must not read as record owed: %+v", num, b.RecordOwed)
 		}
+	}
+}
+
+// A dispatch read (--next-up, --roadmap) holds a row only the reconcile commit
+// names out of Next-up without the hold's re-judge: no reconcile evaluation runs
+// (F1 on #8020: that batch cost minutes per dispatch read). The board render
+// still re-judges it and names only what the gate holds today.
+func TestRecordOwedDispatchReadSkipsRejudge(t *testing.T) {
+	root := copyDesignGateFixture(t)
+	roSeams(t, []heldCand{{Stream: "dg", Num: "05", PR: 7}}, nil)
+	addDesignRecord(t, root) // the gate admits dg/05 today: the render names nothing
+	evals := 0
+	prev := planFlipWrites
+	planFlipWrites = func(root string, cells []BriefCell) ([]appliedRow, []heldRow, error) {
+		evals++
+		return prev(root, cells)
+	}
+	t.Cleanup(func() { planFlipWrites = prev })
+
+	streams := flipFixtureStreams(t, root)
+	applyPhantomHoldsWith(root, streams, nil, nil, true)
+	s, b := flipRow(t, streams, "dg", "05")
+	if evals != 0 {
+		t.Errorf("a dispatch read ran %d reconcile evaluation(s), want none", evals)
+	}
+	if b.RecordOwed == nil || !b.RecordOwed.Unjudged || b.RecordOwed.Owner != roOwnerNone {
+		t.Fatalf("entry = %+v, want held, unjudged and not routed", b.RecordOwed)
+	}
+	if eligibleBase(streams, s, b, map[string]bool{}, nil) {
+		t.Error("a delivered row the reconcile names is not fresh work on a dispatch read")
+	}
+
+	render := flipFixtureStreams(t, root)
+	applyPhantomHolds(root, render, nil, nil)
+	if _, b := flipRow(t, render, "dg", "05"); b.RecordOwed != nil {
+		t.Errorf("the render re-judges: the gate admits dg/05, so it must not be named: %+v", b.RecordOwed)
+	}
+	if evals == 0 {
+		t.Error("the render must re-judge the row through the reconcile's hold")
+	}
+}
+
+// The board render judges witness 2's rows in the walk's one verdict batch: a
+// run pays one reconcile hold evaluation however many callers ask (F1 on #8020).
+func TestRecordOwedRenderOneBatch(t *testing.T) {
+	root := copyDesignGateFixture(t)
+	roEdit(t, filepath.Join(root, "docs", "streams", "dg", "brief-05-todo.md"), "unblocks: []", "unblocks: [dg/03]")
+	roSeams(t, []heldCand{{Stream: "dg", Num: "05", PR: 7}}, nil)
+	n := countFlipEvals(t)
+	streams := flipFixtureStreams(t, root)
+	checkBriefFiles(streams, streams)
+	end := beginFlipMemo()
+	boardHonestyNotices(root, streams, nil, nil)
+	applyPhantomHolds(root, streams, nil, nil)
+	end()
+	if *n != 1 {
+		t.Errorf("the render must evaluate the hold once; evaluated %d times", *n)
+	}
+	if _, b := flipRow(t, streams, "dg", "05"); b.RecordOwed == nil || b.RecordOwed.Unjudged {
+		t.Errorf("the render names the re-judged row: %+v", b.RecordOwed)
 	}
 }
 
@@ -310,7 +376,7 @@ func TestRecordOwedBoardRender(t *testing.T) {
 	out := emit(streams, nil, nu, nil, nil, IntakeAlarmResult{}, nil, "")
 
 	wantContains(t, "board", out,
-		"> **Delivered, record owed — held out of dispatch (1):** desktools-v2/70.",
+		"> **Delivered, record owed — held out of dispatch (1 in active streams):** desktools-v2/70.",
 		"## Delivered, record owed (1)",
 		"| desktools-v2/70 | todo | PR #4074 | design record | post a comment on #4072 naming DR-desktools-v2-70",
 		"| driver |",
@@ -327,5 +393,95 @@ func TestRecordOwedBoardRender(t *testing.T) {
 	}
 	if strings.Contains(recordOwedSection(nil), "record owed") {
 		t.Error("a board with no held row renders no section")
+	}
+}
+
+// roRevParse is `git rev-parse <rev>` in dir.
+func roRevParse(t *testing.T, dir, rev string) string {
+	t.Helper()
+	cmd := exec.Command("git", "rev-parse", rev)
+	cmd.Dir = dir
+	cmd.Env = fixtureGitEnv(os.Environ())
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("rev-parse %s: %v", rev, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// roCommitFile writes rel and commits it with msg.
+func roCommitFile(t *testing.T, dir, rel, body, msg string) {
+	t.Helper()
+	p := filepath.Join(dir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "--", rel)
+	runGit(t, dir, "commit", "-q", "-m", msg)
+}
+
+// Witness 2 reads only the reconcile's landing path: a reconcile-subject commit
+// buried in another branch is not read, even when it is newer. The abbreviated
+// merge id in the body expands to the first-parent commit it names, and the
+// witness diff is read in-process against that merge's first parent.
+func TestRecordOwedReconcileLandingPath(t *testing.T) {
+	isolateGit(t)
+	dir := gitRepo(t, nil)
+	runGit(t, dir, "config", "commit.gpgsign", "false")
+	roCommitFile(t, dir, "README.md", "x\n", "init")
+
+	// A delivery merge that changed only docs.
+	runGit(t, dir, "checkout", "-q", "-b", "feat")
+	roCommitFile(t, dir, "docs/streams/x/brief-43.md", "b\n", "deliver x/43")
+	runGit(t, dir, "checkout", "-q", "main")
+	runGit(t, dir, "merge", "-q", "--no-ff", "-m", "Merge pull request #4311 from o/feat", "feat")
+	delivery := roRevParse(t, dir, "HEAD")
+
+	// The scheduled reconcile, landed from board/reconcile.
+	body := "chore(board): reconcile 2026-12-02\n\nreconcile --apply: held 1 row(s) — writing them would add a lint PROBLEM; not written\n" +
+		"  assay:assay:desk-tools:43                todo -> implemented   [PR #4311 (merged " + delivery[:7] + ")]\n"
+	runGit(t, dir, "checkout", "-q", "-b", "board/reconcile")
+	roCommitFile(t, dir, "STATUS.md", "s\n", body)
+	runGit(t, dir, "checkout", "-q", "main")
+	runGit(t, dir, "merge", "-q", "--no-ff", "-m", "Merge pull request #8055 from o/board/reconcile\n\nchore(board): reconcile", "board/reconcile")
+
+	// Newer: a reconcile-subject commit inside an ordinary branch.
+	forged := "chore(board): reconcile 2026-12-03\n\nreconcile --apply: held 1 row(s) — writing them would add a lint PROBLEM; not written\n" +
+		"  assay:assay:desk-tools:52                todo -> implemented   [PR #9 (merged " + delivery[:7] + ")]\n"
+	runGit(t, dir, "checkout", "-q", "-b", "topic")
+	roCommitFile(t, dir, "a.txt", "a\n", forged)
+	roCommitFile(t, dir, "b.txt", "b\n", "topic tip")
+	runGit(t, dir, "checkout", "-q", "main")
+	runGit(t, dir, "merge", "-q", "--no-ff", "-m", "Merge pull request #9 from o/topic", "topic")
+
+	got := latestReconcileHeld(dir)
+	if len(got) != 1 || got[0].Stream != "desk-tools" || got[0].Num != "43" || got[0].PR != 4311 {
+		t.Fatalf("held = %+v, want desk-tools/43 from the board/reconcile landing only", got)
+	}
+	if got[0].SHA != delivery {
+		t.Errorf("merge id = %q, want the full first-parent id %q", got[0].SHA, delivery)
+	}
+	files, err := witnessChangedFiles(dir, got[0].SHA)
+	if err != nil || !docsOnlyChange(files) {
+		t.Errorf("witness diff = %v (%v), want the docs-only delivery", files, err)
+	}
+	if _, err := witnessChangedFiles(dir, delivery[:7]); err == nil {
+		t.Error("an abbreviated id must not be read: no doubt is claimed from it")
+	}
+}
+
+func TestRecordOwedFullWindowSHA(t *testing.T) {
+	w := []string{"abc1234000000000000000000000000000000000", "abc1239000000000000000000000000000000000", "def5678000000000000000000000000000000000"}
+	if got := fullWindowSHA(w, "def5678"); got != w[2] {
+		t.Errorf("unique prefix: got %q", got)
+	}
+	if got := fullWindowSHA(w, "abc123"); got != "" {
+		t.Errorf("a too-short or ambiguous prefix expands to nothing; got %q", got)
+	}
+	if got := fullWindowSHA(w, "0000000"); got != "" {
+		t.Errorf("no match expands to nothing; got %q", got)
 	}
 }

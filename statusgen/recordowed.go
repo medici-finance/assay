@@ -22,11 +22,17 @@ package main
 //     `chore(board): reconcile <date>` commit. The newest such commit's list
 //     reaches rows whose merge is older than the walk's history window.
 //
-// Every candidate is then re-judged NOW by the same decision path the reconcile
-// uses (reconcileFlipVerdicts → planReconcileWrites), against the current tree.
-// Only a row that path holds today is named. A clean or could-not-check verdict
-// names nothing, so a stale or forged commit body can at most hide a row the gate
-// itself would still hold from dispatch; it can never show a row the gate admits.
+// On the board render every candidate is then re-judged NOW by the same decision
+// path the reconcile uses (reconcileFlipVerdicts → planReconcileWrites), against
+// the current tree. Only a row that path holds today is named. A clean or
+// could-not-check verdict names nothing, so a stale commit body can never show a
+// row the gate admits. Witness 2 reads only the reconcile's landing path (a
+// first-parent commit, or the second parent of a merged board/reconcile PR).
+//
+// A dispatch read (--next-up, --roadmap) skips the re-judge for a row only
+// witness 2 names (applyRecordOwed): it holds the row out of Next-up and routes
+// nothing. A merged PR the scheduled reconcile names delivered that row, so it is
+// not fresh work even if its record has landed since; the next reconcile writes it.
 //
 // Routing. Each named row carries what is missing (a design record, a decision
 // issue, a ruling on decision issue #N) and the next act with its owner:
@@ -48,7 +54,6 @@ package main
 
 import (
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -64,6 +69,9 @@ type recordOwed struct {
 	Owner    string   // driver | desk | brief owner | "—" when not routed
 	Doubt    string   // why the delivery witness is in doubt; "" when it is not
 	Blocking bool     // a live brief depends on this one (#5145 backfill rule)
+	// Unjudged marks a dispatch read's hold on a row only the reconcile commit
+	// names: held out of Next-up, not re-judged, not routed (applyRecordOwed).
+	Unjudged bool
 }
 
 // Owners beside ownerDriver (awaiting_bucket.go), the human who rules: the desk
@@ -83,6 +91,7 @@ type heldCand struct {
 	PR          int
 	Repo        string // "" for this repository
 	SHA         string // the merge commit, when known
+	Walk        bool   // witness 1: the walk already judged this row (memoized verdict)
 }
 
 // reconcileSubjectRe is the scheduled reconcile commit's exact subject.
@@ -131,65 +140,174 @@ func parseReconcileHeld(body string) (cands []heldCand, ok bool) {
 // variable so a test can supply the list without a commit.
 var reconcileHeldFn = latestReconcileHeld
 
-// latestReconcileHeld finds the newest `chore(board): reconcile <date>` commit
-// reachable from HEAD whose body carries the reconcile report, and returns its
-// held list. No .git, a git error, or no such commit: nil, and nothing is named
-// from this witness.
+// heldListMemo holds the reconcile commit's held list per root for the life of
+// one verdict memo (beginFlipMemo), so the walk's fold and applyRecordOwed read
+// it once. Nil outside a memo: every call reads afresh.
+var heldListMemo map[string][]heldCand
+
+// reconcileHeld is reconcileHeldFn through heldListMemo.
+func reconcileHeld(root string) []heldCand {
+	if heldListMemo == nil {
+		return reconcileHeldFn(root)
+	}
+	if c, ok := heldListMemo[root]; ok {
+		return c
+	}
+	c := reconcileHeldFn(root)
+	heldListMemo[root] = c
+	return c
+}
+
+// recordOwedListed maps the reconcile key of every todo|in-progress row the
+// newest reconcile commit lists as held to its delivery PR: the witness-2 rows
+// the walk folds into its one verdict batch (phantomFindingsWith).
+func recordOwedListed(root string, streams []*Stream) map[string]int {
+	listed := reconcileHeld(root)
+	if len(listed) == 0 {
+		return nil
+	}
+	open := map[string]bool{}
+	for _, s := range streams {
+		for _, b := range s.Briefs {
+			if b.Status == "todo" || b.Status == "in-progress" {
+				open[filepath.Base(s.Dir)+"/"+b.Num] = true
+			}
+		}
+	}
+	out := map[string]int{}
+	for _, c := range listed {
+		if k := c.Stream + "/" + c.Num; open[k] {
+			if _, dup := out[k]; !dup {
+				out[k] = c.PR
+			}
+		}
+	}
+	return out
+}
+
+// reconcileBranch is the branch the scheduled reconcile lands its commit from.
+const reconcileBranch = "board/reconcile"
+
+// latestReconcileHeld returns the held list of the newest scheduled reconcile
+// commit on the board's integration line, read through the same first-parent
+// window and length-prefixed message read the merge walk uses (mergedPRsFromGit):
+// no Git launch of its own.
+//
+// Only the reconcile's landing path counts: a first-parent commit whose subject
+// is the reconcile's, or the second parent of a first-parent `Merge pull request
+// #N from <owner>/board/reconcile` merge whose subject is the reconcile's. A
+// commit with that subject anywhere else (inside some other branch, say) is not
+// read. No .git, a git error, or no such commit: nil, and nothing is named from
+// this witness.
 func latestReconcileHeld(root string) []heldCand {
 	if hasNoGitDir(root) {
 		return nil
 	}
-	out, err := exec.Command("git", "-C", root, "log", "-n", "20", "-E",
-		`--grep=^chore\(board\): reconcile [0-9]{4}-[0-9]{2}-[0-9]{2}$`, "--format=%H", "HEAD").Output()
+	window, parents, err := revListParents(root, []string{"--first-parent", "-n", strconv.Itoa(mergedPRLimit)}, "HEAD")
+	if err != nil || len(window) == 0 {
+		return nil
+	}
+	msgs, err := commitMessages(root, window)
 	if err != nil {
 		return nil
 	}
-	shas := strings.Fields(string(out))
-	msgs, err := commitMessages(root, shas)
-	if err != nil {
-		return nil
+	// Each first-parent commit, newest first, and the commit it lands: itself, or
+	// a reconcile-branch merge's second parent.
+	landed := make([]string, 0, len(window))
+	var tips []string
+	for _, sha := range window {
+		subject, _ := splitCommitMessage(msgs[sha])
+		if m := mergeSubjectRe.FindStringSubmatch(subject); m != nil && m[2] == reconcileBranch && len(parents[sha]) == 2 {
+			landed = append(landed, parents[sha][1])
+			tips = append(tips, parents[sha][1])
+			continue
+		}
+		landed = append(landed, sha)
 	}
-	for _, sha := range shas {
+	if len(tips) > 0 {
+		tipMsgs, err := commitMessages(root, tips)
+		if err != nil {
+			return nil
+		}
+		for k, v := range tipMsgs {
+			msgs[k] = v
+		}
+	}
+	for _, sha := range landed {
 		subject, body := splitCommitMessage(msgs[sha])
 		if !reconcileSubjectRe.MatchString(subject) {
 			continue
 		}
 		if cands, ok := parseReconcileHeld(body); ok {
+			for i := range cands {
+				cands[i].SHA = fullWindowSHA(window, cands[i].SHA)
+			}
 			return cands
 		}
 	}
 	return nil
 }
 
+// fullWindowSHA expands the reconcile body's abbreviated merge id to the one
+// first-parent commit it prefixes, or "" when none or more than one does (the
+// witness-doubt read then claims nothing).
+func fullWindowSHA(window []string, short string) string {
+	if !roSHARe.MatchString(short) {
+		return ""
+	}
+	found := ""
+	for _, sha := range window {
+		if strings.HasPrefix(sha, short) {
+			if found != "" {
+				return ""
+			}
+			found = sha
+		}
+	}
+	return found
+}
+
 // witnessChangedFn lists the files a merge commit changed against its first
 // parent. A variable so a test can stub the diff.
 var witnessChangedFn = witnessChangedFiles
 
+// witnessChangedFiles is the typed gitcore read of a full commit id (no Git
+// launch). A repository profile or selector gitcore does not read in-process
+// (gitCoreForCommits's native reason) is an error here, so no doubt is claimed:
+// this witness has no native fallback.
 func witnessChangedFiles(root, sha string) ([]string, error) {
-	if !roSHARe.MatchString(sha) {
-		return nil, fmt.Errorf("not a commit id: %q", sha)
+	if !mergeSHARe.MatchString(sha) {
+		return nil, fmt.Errorf("not a full commit id: %q", sha)
 	}
-	out, err := exec.Command("git", "-C", root, "diff", "--name-only", "-z", sha+"^1", sha).Output()
+	read := gitCoreForCommits(root, sha)
+	if read.err != nil {
+		return nil, read.err
+	}
+	if read.native != "" || read.repo == nil {
+		return nil, fmt.Errorf("typed read unavailable: %s", read.native)
+	}
+	parents, err := read.repo.ParentHashes(sha)
 	if err != nil {
 		return nil, err
 	}
-	var files []string
-	for _, f := range strings.Split(string(out), "\x00") {
-		if f != "" {
-			files = append(files, f)
-		}
+	if len(parents) == 0 {
+		return nil, fmt.Errorf("%s has no parent", sha)
 	}
-	return files, nil
+	return read.repo.DiffNames(parents[0], sha)
 }
 
 // docsOnlyChange reports whether every changed path is documentation or a
-// changelog fragment. An empty list is not docs-only: nothing was read.
+// changelog fragment: under docs/ or changelog/, or a top-level *.md file. A
+// *.md file deeper in the tree (a SKILL.md, a references/*.md prompt) is not
+// documentation: it can change behaviour. An empty list is not docs-only:
+// nothing was read.
 func docsOnlyChange(files []string) bool {
 	if len(files) == 0 {
 		return false
 	}
 	for _, f := range files {
-		if !strings.HasPrefix(f, "docs/") && !strings.HasPrefix(f, "changelog/") && !strings.HasSuffix(f, ".md") {
+		topMD := !strings.Contains(f, "/") && strings.HasSuffix(f, ".md")
+		if !strings.HasPrefix(f, "docs/") && !strings.HasPrefix(f, "changelog/") && !topMD {
 			return false
 		}
 	}
@@ -211,8 +329,15 @@ func witnessDoubt(root string, c heldCand) string {
 // applyRecordOwed sets Brief.RecordOwed on every todo|in-progress row the
 // reconcile would flip but holds. merged/mergedErr are the walk's merge history
 // (witness 1); the newest reconcile commit is witness 2. Called from
-// applyPhantomHolds, so STATUS.md, --next-up and --roadmap read the same rows.
-func applyRecordOwed(root string, streams []*Stream, merged []mergedPR, mergedErr error) {
+// applyPhantomHolds, so STATUS.md, --next-up and --roadmap hold the same rows.
+//
+// dispatchRead (--next-up, --roadmap) does not re-judge a witness-2-only row:
+// that re-judge is a whole reconcile hold evaluation, minutes on a large board,
+// and a dispatch read needs only the exclusion. The row is still held out of
+// Next-up — a merged PR the scheduled reconcile names delivered it, so it is
+// not fresh work whatever its record says — and marked Unjudged. The board
+// render re-judges it and names only what the gate holds today.
+func applyRecordOwed(root string, streams []*Stream, merged []mergedPR, mergedErr error, dispatchRead bool) {
 	type rowRef struct {
 		s *Stream
 		i int
@@ -247,14 +372,14 @@ func applyRecordOwed(root string, streams []*Stream, merged []mergedPR, mergedEr
 			for _, pr := range merged {
 				if pr.deliveryOf(id) == mergeDelivered {
 					stream, num, _ := strings.Cut(k, "/")
-					add(heldCand{Stream: stream, Num: num, PR: pr.Number, Repo: pr.Repo, SHA: pr.SHA})
+					add(heldCand{Stream: stream, Num: num, PR: pr.Number, Repo: pr.Repo, SHA: pr.SHA, Walk: true})
 					break
 				}
 			}
 		}
 	}
 	// Witness 2: the scheduled reconcile's own held list.
-	for _, c := range reconcileHeldFn(root) {
+	for _, c := range reconcileHeld(root) {
 		add(c)
 	}
 	if len(cands) == 0 {
@@ -262,6 +387,9 @@ func applyRecordOwed(root string, streams []*Stream, merged []mergedPR, mergedEr
 	}
 	ids, prs := map[string]string{}, map[string]int{}
 	for k, c := range cands {
+		if dispatchRead && !c.Walk {
+			continue
+		}
 		ids[k], prs[k] = k, c.PR
 	}
 	verdicts := reconcileFlipVerdicts(root, ids, prs)
@@ -272,13 +400,18 @@ func applyRecordOwed(root string, streams []*Stream, merged []mergedPR, mergedEr
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		v := verdicts[k]
-		if v.State() != phantomFlipHeld {
-			continue // admitted now, or could-not-check: no conclusion drawn
-		}
 		c, r := cands[k], rows[k]
 		b := &r.s.Briefs[r.i]
 		id := r.s.Name + "/" + b.Num
+		v, judged := verdicts[k]
+		if !judged {
+			b.RecordOwed = &recordOwed{PR: fmt.Sprintf("PR #%d", c.PR), Owner: roOwnerNone, Unjudged: true,
+				NextAct: "held out of dispatch on the scheduled reconcile's held list; the board render routes it"}
+			continue
+		}
+		if v.State() != phantomFlipHeld {
+			continue // admitted now, or could-not-check: no conclusion drawn
+		}
 		var bf *BriefFile
 		if p := briefPathFor(r.s, b.Num); p != "" {
 			if parsed, ok, err := parseBriefFile(p); err == nil && ok {
@@ -417,6 +550,10 @@ func classifyRecordOwed(id, pr string, problems []string, bf *BriefFile, doubt s
 	case noRuling:
 		ro.Owner = ownerDriver
 		ro.NextAct = fmt.Sprintf("rule on %s in a comment naming %s; the desk then links it in ruling:", issueRef, id)
+	case design && issueNum == 0:
+		// No decision issue is on record to comment on: filing one comes first.
+		ro.Owner = roOwnerDesk
+		ro.NextAct = fmt.Sprintf("file the decision issue for %s and record it in decision-issue:; the driver then rules in a comment naming %s", id, dr)
 	case design:
 		ro.Owner = ownerDriver
 		ro.NextAct = fmt.Sprintf("post a comment on %s naming %s (registers-v1 §7.5 condition 5: a ruling that names only the brief does not corroborate the record); the desk then lands design: and ruling: in one push", issueRef, dr)

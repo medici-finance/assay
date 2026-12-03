@@ -83,10 +83,16 @@ design-fit:
 ## Task
 
 1. Collect held candidates from two witnesses: rows the board-honesty walk already reads as
-   flip-held, and the held list in the newest `chore(board): reconcile <date>` commit body
-   reachable from HEAD. No `.git`, or no such commit, names nothing from that witness.
-2. Re-judge every candidate with `reconcileFlipVerdicts` (the reconcile's own path). Only a
-   row it holds now is named, so a stale or forged commit body cannot show an admitted row.
+   flip-held, and the held list in the newest `chore(board): reconcile <date>` commit on the
+   reconcile's landing path (a first-parent commit, or the second parent of a merged
+   `board/reconcile` PR). No `.git`, or no such commit, names nothing from that witness. Read
+   it through the merge walk's existing Git reads; add no Git launch site.
+2. On the board render, re-judge every candidate with `reconcileFlipVerdicts` (the
+   reconcile's own path) in the walk's one verdict batch: the batch costs a whole-board
+   baseline, nearly flat in rows. Only a row it holds now is named, so a stale commit body
+   cannot show an admitted row. A dispatch read (`--next-up`, `--roadmap`) holds a
+   witness-2-only row out of Next-up without the re-judge: a merged PR delivered it, so it is
+   not fresh work either way.
 3. For each named row record the delivery PR, what is missing (design record, decision issue,
    ruling on decision issue N) and the next act with its owner:
    - not blocking (no live brief depends on it and no live `unblocks:` target): named, not
@@ -121,8 +127,9 @@ matches nothing fails the row.
 | 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestRecordOwedAdmittedRowNotNamed$' . > "$out" && grep -F -- "--- PASS: TestRecordOwedAdmittedRowNotNamed " "$out")` | exit 0; PASS line printed. A row in the held list that the reconcile would admit today is not named |
 | 4 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestRecordOwedBoardRender$' . > "$out" && grep -F -- "--- PASS: TestRecordOwedBoardRender " "$out")` | exit 0; PASS line printed. The board shows the row as delivered, record owed, never plain todo, names it once in Next-up, and the awaiting count is 0 |
 | 5 | check:ci +neighbour | `(cd statusgen && GOWORK=off go test -count=1 -timeout 900s -run 'TestPlannerFlipHeld\|Phantom\|NextUp\|Awaiting\|Reconcile' .)` | exit 0; the flip-held planner, board-honesty, Next-up, awaiting and reconcile tests still pass |
-| 6 | check | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-46" .) && "${TMPDIR:-/tmp}/sg-46" --root . --lint` | exit 0; output contains "LINT: PASS" |
-| 7 | check | `statusgen --root . --consumers --brief assay:assay:statusgen:46 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pre-merge, on the branch: exit 0; summary 2 corroborated, 0 disproved, 2 unchecked (the two unchecked are the STATUS.md follow-up and the out-of-scope reconcile rules). Post-merge, the verifier pins `--delivery` to the merge commit and `--base` to its first parent and expects the same counts |
+| 6 | check:ci +cost | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestRecordOwed(DispatchReadSkipsRejudge\|RenderOneBatch\|ReconcileLandingPath)$' . > "$out" && grep -c -F -e "--- PASS: TestRecordOwedDispatchReadSkipsRejudge " -e "--- PASS: TestRecordOwedRenderOneBatch " -e "--- PASS: TestRecordOwedReconcileLandingPath " "$out" \| grep -qx 3)` | exit 0. A dispatch read runs no hold evaluation and still holds the row; the render runs one; only the reconcile's landing path is read |
+| 7 | check | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-46" .) && "${TMPDIR:-/tmp}/sg-46" --root . --lint` | exit 0; output contains "LINT: PASS" |
+| 8 | check | `statusgen --root . --consumers --brief assay:assay:statusgen:46 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pre-merge, on the branch: exit 0; summary 2 corroborated, 0 disproved, 2 unchecked (the two unchecked are the STATUS.md follow-up and the out-of-scope reconcile rules). Post-merge, the verifier pins `--delivery` to the merge commit and `--base` to its first parent and expects the same counts |
 
 ## DoD
 
