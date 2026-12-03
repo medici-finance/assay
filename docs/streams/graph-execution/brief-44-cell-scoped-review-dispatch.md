@@ -6,8 +6,8 @@ schema: brief-v2
 version: 2
 id: 64e66f47-f61c-4057-a66e-99506d844614
 wave: 1
-depends: []
-unblocks: []
+depends: ["desktools-v2/16"]
+unblocks: ["desktools-v2/17"]
 effort: M
 gate: human
 gate-why: The reviewer App can post a consequential verdict. The operator owns the choice of sole review launcher and promotion of its qualified image.
@@ -63,6 +63,7 @@ The adopter owns the workload, image pin, repository map and persistent volume. 
 | 2 | check +flow | host:desk-tools | `python3 containers/pr-review-desk/test_cell_review.py ReviewServiceTest.test_two_repositories_with_same_pr_and_head -v` | Two enrolled repositories with identical PR number and SHA each receive one dispatch. |
 | 3 | check +flow | host:desk-tools | `python3 containers/pr-review-desk/test_cell_review.py ReviewServiceTest.test_misbound_roster_busy_owner_or_failed_read ReviewServiceTest.test_uncertain_exit_and_reconciled_retry -v` | Roster mismatch stops before collection. A second owner, failed read or outstanding attempt starts no reviewer. Only the reconciled target retries. |
 | 4 | check +dereference | tree | `statusgen --root . --consumers --brief graph-execution/44 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | After landing, corroborate each fixed-here consumer on the delivery and its first parent. Require zero disproved and zero unchecked. |
+| 5 | check:ci +dereference | tree | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestCLIInventory$' ./internal/clicontract > "$o" && grep -F -- '--- PASS: TestCLIInventory ' "$o")` | exit 0; named PASS. `cell-review.py` has an explicit owned `pending` route with reference and final-gate links and no scanner exception; removing the row or reclassifying it as an exclusion fails the inventory. |
 
 ## Evidence
 
