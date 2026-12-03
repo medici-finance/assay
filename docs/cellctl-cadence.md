@@ -320,7 +320,9 @@ Final process enrollment never recursively inventories the cache, and neither do
 Managed Go-cache preparation, with the two narrow exceptions below. Clean accounting,
 current free-space headroom and owned root metadata are required; missing, unstamped,
 future-dated, dirty or corrupt accounting refuses with a request to run
-`cellctl cache <cell> clean`. Accounting that is only stale admits and is reported
+`cellctl cache <cell> clean`. A size or free-space margin refusal names a clean
+only when one can help
+([Checked-clean is not the same as admissible](cellctl-go-cache.md#checked-clean-is-not-the-same-as-admissible)). Accounting that is only stale admits and is reported
 stale with its age, unless the policy sets a freshness bound it exceeds
 ([Managed Go caches](cellctl-go-cache.md#consumer-enrollment-and-the-recorded-measurement)).
 Two launch owners run that clean themselves, once, then prepare again: `cellctl up`,

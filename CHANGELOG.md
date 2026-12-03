@@ -23,6 +23,30 @@ Pending notable changes are recorded as one-file-per-PR fragments under
 here at release time. This section is written only by the release workflow;
 do not add highlight bullets to it directly.
 
+## v1.0.97 — 2026-12-01
+
+### Added
+- Design record `DR-desk-containers-27` for the CloudNativePG PostgreSQL brief (`desk-containers/27`), carrying the driver's design ruling; the brief now cites it with `design:`.
+- The registers spec defines an incident object: a findings entry with `kind: incident` that records an ordered `sev` (`minor` < `major` < `critical`), a trigger, a dated timeline, a root cause stated as a cause, corrective actions, and the brief or intake IDs those actions became (`actions-become:`). An incident cannot close until a human who did not run it signs the postmortem, using the existing human stamp and its corroboration. Independence is checked by lowercased name, not by identity; where the signer or a responder is the `human:<name>` placeholder, as every human stamp on a public repository is, the check reports could-not-check and the incident stays open, even when every responder is an agent role. A stamp that is neither a real name nor the placeholder is could-not-check as well. The incident object only records and gates; it never runs anything. The reference linter does not enforce it yet, and the spec lists this as a known divergence.
+- `forgechange` reads issues on GitHub and GitLab (`Issue`, `IssuesUpdatedSince`, `IssueComments`) and posts an issue comment with `PublishIssueComment`, which is bound to a digest of the issue's title and body and refused when the issue was edited, closed or made confidential, or is a pull or merge request.
+
+### Fixed
+- The `desktoken` mutation spec's private-key-mode, owner-sidecar and two 404-invalidation entries now produce compiling mutants. Before, each one failed to build with a `declared and not used` error and was reported as could-not-mutate, so those four guards had no mutation coverage.
+- The outbound secret scan's decrypted Kubernetes Secret check now judges a `data:` or `stringData:` mapping by the kind of the document it sits in. A settings mapping nested under another object, such as a custom resource's `spec.configuration.data`, is no longer refused as Secret data because a Secret appears elsewhere in the same diff or body. A decrypted Secret is still refused in any document position, and so is anything nested inside one.
+- The worker-desk plan no longer holds every addressed inbox issue as `placeholder could-not-check` when one configured root carries a placeholder whose source repo is outside the admitted dispatch scope. Checking which issues a board already carries now reads only the placeholder's declared issue; the scope check still applies when that placeholder itself is dispatched.
+- `deskevidence` can land Evidence again when a file it must read as a plain record has grown past 1 MB. The GitHub Contents API serves such a file with its content left out, which the landing treated as unproven and refused (exit 6). The GitHub forge now reads that file's blob through the git blobs API and accepts the bytes only when they hash to the served blob id; the tree entry's mode still decides whether it is a regular file, and every read the blob API cannot prove stays could-not-check.
+- `desksupervise status` (including `status --stops`) with no `--repo` now reads every repo the roster names, instead of failing with an empty repo slug. When the roster names no repo it refuses and names `--repo`. The claim-namespace reader refuses an empty slug for every caller.
+- `forgechange` `Comments` no longer returns GitLab internal notes on a merge request, which only project members can read.
+- `go-analysis acquire` no longer writes to the checkout. Each module's `go mod download` runs against a copy of its go.mod and go.sum in the cache, and acquisition fails if the work tree changed while it ran.
+- `scripts/go-analysis.sh` keeps its cache outside the checkout: the default is a per-checkout directory under the user cache, and a `--cache` path inside the analyzed tree is refused. Tests that walk the checkout no longer read the toolchains and module cache.
+
+### Changed
+- Fix human sign-off for separately attested verification reruns. The card lists the source run for each row, and the close preview and the awaiting board's sign-off act use the same check for historical holds.
+- Gemini 4 model names: the risk-keyed verifier floor now rejects the `hydrogen` and `argon` families (capability, not price); the stamp family parser reads version-first ids such as `gemini-4-neon` as family `neon`; and `cellctl` model policy accepts `neon` and `carbon` as `strong` and `hydrogen` as `fast`, without adding Claude Code alias slots for them.
+- The public installer pairing (`plugins/assay/paired-versions.yaml`) now selects the published v1.0.96 statusgen, desk-tools and harness image, with every binary hash taken from the v1.0.96 `checksums.txt` and the image digest from its `release-images.json`; the coupled `containers/base/Dockerfile` desk-tools image pin moves with it.
+- The publication scanner recognizes the cert-manager v1.21.3 manifest checksum when its adjacent download URL and full SHA-256 match independently checked release data. The check runs offline.
+- The reviewer dispatch kit now states that a guard or hook refusal on a read-only command is still a STOP: a reviewer must not fetch the same data another way and treats checks resting on that read as could-not-check. It also states that on a public target repository a sensitive finding's detail never goes in the public verdict or any other write to that repository: the reviewer gives it in full to the dispatching desk in a hand-back section marked sensitive, the desk routes it to the private review channel, and the public verdict says only "review notes recorded internally; maintainer follow-up required".
+
 ## v1.0.96 — 2026-11-29
 
 ### Added

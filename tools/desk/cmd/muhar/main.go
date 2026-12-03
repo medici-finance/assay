@@ -442,6 +442,17 @@ func sweep(o options, stdout, stderr io.Writer) (code int) {
 			return buildMutation(root, m, s.Build, s.Test, runEnv, timeout)
 		},
 	}
+	// The direct build mode (direct.go) is internal: only a build that sets
+	// buildMode reaches it, and it keeps the classic path for anything it
+	// cannot model, saying why.
+	if buildMode == "direct" {
+		if d, reason := directEligible(s, s.Root, runEnv, os.Getenv("GOFLAGS"), o.useSelect); d != nil {
+			d.wire(h)
+			_, _ = fmt.Fprintln(stderr, "muhar: build mode direct: one go test -c per mutant, test binaries run directly")
+		} else {
+			_, _ = fmt.Fprintf(stderr, "muhar: build mode direct unavailable (%s); every mutation runs the classic path\n", reason)
+		}
+	}
 	if o.useSelect {
 		cmd, err := parseGoTest(s.Test)
 		if err != nil {
