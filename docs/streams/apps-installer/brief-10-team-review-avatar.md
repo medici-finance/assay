@@ -388,5 +388,57 @@ The row 5 bullet above gives the wrong test count. The verbose package run at th
 
 **VERIFY: BLOCKED** — rows 1, 5 and 6, human-action, #4560: all 6 rows pass at 7ded00183785 on the current (amended) table. But this is a protected record whose Verify section differs from the delivery, and no human approval binds amendment 706d7deb9179 for rows 1, 5 and 6. Next actor: the driver posts the acceptance-transition approval on a decision issue that carries this brief's marker. A fresh dispatch then runs `statusgen verifyrun --acceptance-record` with the transition descriptor and `--acceptance-forge`.
 
+### 2026-12-03 re-pass at the current source (fresh verifier, admitted run)
+
+Observed source: 9c64e5c4b4b37b7293997973b3f1f1504bca91ad (merged main, detached home, clean before the run). Delivery: squash commit f52610f4e036de6b8e01e16c6f7aadde168b5b25 (#3171) on the first-parent chain, single parent 59246f0b7a95c5ac600ef209d6731fd378125e6e. Amendment merge 706d7deb9179b70e256b1e483c8de9ad28c8d830 (#5184) is on the same first-parent chain, and `version:` is still 2. Dispatcher admission check passed before any row ran (Verification-Attestation #8160, run 61042005c81f5e57cbded195683f3c1753371e6a9991c5b05863e8ffe0111990, brief sha256 36c87d4d5e4c32d6b7438961dd97a57e7442ec51f83f1321d7c54e83b133e271, model claude-opus-5-5, tier any). Toolchain: go1.27.4 darwin/arm64, git 2.56.1, statusgen v1.0.97 (installed release). KUBECONFIG=/dev/null, the declared verifier Git environment, and no forge read variable set for the run.
+
+Source currency: `git diff --stat f52610f4e036de6b8e01e16c6f7aadde168b5b25..9c64e5c4b4b37b7293997973b3f1f1504bca91ad` over the delivered code and docs (the avatar package, the deskavatar command, the deskavatar doc, the stream design note) printed nothing. Since the 2026-11-06 source the brief changed only by Evidence landings.
+
+Table re-derivation: `deskpathguard rederive --main 59246f0b7a95c5ac600ef209d6731fd378125e6e` reports 6 rows, 0 author-added, all from-base, and re-derives rows 1, 5 and 6 to their pre-amendment commands. No row is classed check:ci, so the darwin network-off sandbox gap does not apply and the rows run on the host. No row carries a risk-bearing, live, mutating or end-to-end tag, and every brief-wide risk field is no, so `--fail-first` selects no row at base.
+
+Verification-Table: delivery=f52610f4e036de6b8e01e16c6f7aadde168b5b25 base=59246f0b7a95c5ac600ef209d6731fd378125e6e original=59246f0b7a95c5ac600ef209d6731fd378125e6e
+
+Execution witness (written by `statusgen verifyrun --fail-first --base 59246f0b7a95c5ac600ef209d6731fd378125e6e --delivering-commit f52610f4e036de6b8e01e16c6f7aadde168b5b25` at the observed source, over the current table; left as the tool wrote it). Without `--delivering-commit`, statusgen v1.0.97 refused the older base before any row ran (exit 2); that refused invocation ran no row:
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `cd tools/desk && d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && go build -o "$d/deskavatar" ./cmd/deskavatar && "$d/deskavatar" --org example --tier team --out "$d/av" --sizes 200 && ls "$d/av" \| grep -cE -e '^example-read\.' -e '^example-act\.' -e '^example-review\.'` | pass exit=0 | sha256:06e9d52c1720 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 2 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeam.*Proof' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeam.*Proof'` | pass exit=0 | sha256:53c234e5e847 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 3 | `cd tools/desk && go test ./internal/avatar/ -run 'TestTeamReadActUnchanged' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestTeamReadActUnchanged'` | pass exit=0 | sha256:4355a46b19d3 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 4 | `cd tools/desk && go test ./internal/avatar/ -run 'TestProofRejects' -count=1 -v 2>&1 \| grep -c -- '--- PASS: TestProofRejects'` | pass exit=0 | sha256:4355a46b19d3 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 5 | `cd tools/desk && go test ./internal/avatar/ -count=1 && test "$(od -An -j19 -N1 -tu1 internal/avatar/testdata/golden/team-20px.png \| tr -d ' ')" = 60` | pass exit=0 | sha256:bb2586e62a27 | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+| 6 | `o=$(statusgen --root . --consumers --brief apps-installer/10 --delivery f52610f4e036de6b8e01e16c6f7aadde168b5b25 --base 59246f0b7a95c5ac600ef209d6731fd378125e6e 2>&1) && printf '%s\n' "$o" \| grep -q '^summary: 4 corroborated, 0 disproved, 0 unchecked'` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 9c64e5c4b4b3 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9c64e5c4b4b3 |
+Verification-Attestation: medici-finance/assay#8160 run=61042005c81f5e57cbded195683f3c1753371e6a9991c5b05863e8ffe0111990 source=9c64e5c4b4b37b7293997973b3f1f1504bca91ad brief=docs/streams/apps-installer/brief-10-team-review-avatar.md model=claude-opus-5-5 tier=any
+
+Output inspection. The witness records hashes only. The small outputs were checked against their hashes, and rows 5 and 6 were also run directly at the same source, with output kept outside the home:
+
+- Row 1: hash 06e9d52c1720 is the sha256 of "6" plus newline, so the count is 6, as Expect requires.
+- Row 2: hash 53c234e5e847 is "2" plus newline. TestTeamThreeTileProof (logins example, acme, a and a 39-character login) and TestTeamProofEveryHue both PASS.
+- Row 3: hash 4355a46b19d3 is "1" plus newline. TestTeamReadActUnchanged PASS, comparing the read and act SVG bytes with the pre-change goldens.
+- Row 4: hash 4355a46b19d3 is "1" plus newline. TestProofRejectsReviewLikeRead PASS: the forced review-equals-read set makes Generate return a *ProofError naming both Apps.
+- Row 5: exit 0. A direct verbose package run printed 21 top-level `--- PASS` lines and 0 `--- FAIL` lines, TestGenerateTeamNamesAndCount and TestGolden20px among them, and ended `ok github.com/medici-finance/assay/tools/desk/internal/avatar`. The output hash varies run to run with the elapsed-time suffix. The width byte the row reads from the team strip golden (offset 19) is 60 at this source and 40 at base 59246f0b7a95.
+- Row 6: exit 0 and empty output (grep -q); e3b0c44298fc is the empty-input hash. A direct run of the inner statusgen command reported base 59246f0b7a95c5ac600ef209d6731fd378125e6e..f52610f4e036de6b8e01e16c6f7aadde168b5b25 (immutable delivered snapshot), each of the four consumer entries CORROBORATED, and the line `summary: 4 corroborated, 0 disproved, 0 unchecked, 0 brief(s) claiming nothing`.
+
+Protected-table closure status: this brief's Evidence carries Verification-Table markers, so it is a protected record, and rows 1, 5 and 6 of the current Verify section differ from the delivered section (the #5184 amendment). A dry-run probe with no credit ran no row: `statusgen verifyrun --acceptance-record` with the coordinate-only Verification-Table line refused with `protected table: current Verify section differs from immutable delivery` (exit 2). The decision issue for the transition now exists: https://github.com/medici-finance/assay/issues/8086 carries this brief's acceptance-transition marker and asks for approval of amendment 706d7deb9179b70e256b1e483c8de9ad28c8d830, rows 1, 5 and 6. A read of that issue at this run found no comments, so no approval payload exists to bind. Until a mapped human posts it there, rows 1, 5 and 6 earn no acceptance credit and no transition descriptor can be written. #4560 is closed, and its closure does not resolve this brief. No acceptance obligation failed.
+
+Risk-bearing value enumeration. Diff scope: the delivery's changes to generate.go and to the deskavatar main.go, the literals the brief names, and the amendment's row literals. Tests and docs carry no runtime constant. The item is not irreversible and has full risk metadata, all no.
+
+- reviewBody mix ratio = 0.55 @ tools/desk/internal/avatar/generate.go:183 (introduced).
+- review tile App name = org + "-review" @ tools/desk/internal/avatar/generate.go:185 (introduced; the third tile's file name).
+- review glyph = GlyphDisc @ tools/desk/internal/avatar/generate.go:185 (introduced for the team tier).
+- review glyph colour colGlyphLite = "#EAF0FF" @ tools/desk/internal/avatar/compose.go:15 (existed before; reused).
+- proof thresholds proofDeltaE = 25.0 and proofIoU = 0.6 @ tools/desk/internal/avatar/proof.go:12 and :13 (named in the brief; the delivery does not touch proof.go).
+- team strip width assertion = 60 in Verify row 5 (introduced by the amendment).
+
+Ranking: every entry is cosmetic or a check literal, and each can be undone by an edit and a redeploy. The proof thresholds rank first, because lowering them would let indistinct tiles through. The row 5 width literal ranks next, then the tone ratio.
+
+RISK-VALUE: DERIVED — proofDeltaE = 25.0 @ tools/desk/internal/avatar/proof.go:12 and proofIoU = 0.6 @ tools/desk/internal/avatar/proof.go:13 — these are the values the brief's facts state as the proof contract, its ground rule forbids lowering them, and the delivery leaves proof.go untouched.
+
+RISK-VALUE: DERIVED — team strip width = 60 in Verify row 5 — the 20 px strip sets the three team tiles side by side, so 3 × 20 = 60 px. The PNG IHDR width is a 4-byte big-endian field at offsets 16 to 19, and for a width under 256 its offset-19 byte is the whole width. The two-tile strip at base reads 40, which the row tells apart.
+
+RISK-VALUE: DERIVED — reviewBody mix ratio = 0.55 @ tools/desk/internal/avatar/generate.go:183 — a cosmetic tone choice that can be undone, placing the review body between read's dark body and act's accent body. The brief's acceptance is the unchanged 20 px proof, which rows 2 and 5 show passing, with TestTeamProofEveryHue covering the whole hue circle.
+
+**VERIFY: BLOCKED** — rows 1, 5 and 6, human-action, https://github.com/medici-finance/assay/issues/8086: all 6 rows pass at 9c64e5c4b4b3 on the current (amended) table; rows 2, 3 and 4 are unamended from the delivery. This is a protected record whose Verify section differs from the delivery, and no human approval yet binds amendment 706d7deb9179 for rows 1, 5 and 6. Next actor: the driver posts the acceptance-transition approval payload as a comment on that issue. A fresh dispatch then runs `statusgen verifyrun --acceptance-record` with the transition descriptor and `--acceptance-forge`.
+
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table.
