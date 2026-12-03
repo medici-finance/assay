@@ -85,4 +85,18 @@ Some steps are deliberately human-gated and never run autonomously: creating the
 
 ## License
 
-Apache 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Before contributing, read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md); report security issues per [SECURITY.md](SECURITY.md).
+Apache 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+The licence covers the repository's documentation as well as its code. A directory that carries its own licence file is governed by that file instead. Two directories do today:
+
+- [`plugins/editorial/skills/humanizer/`](plugins/editorial/skills/humanizer/LICENSE.txt) is under the MIT licence, with a third-party copyright.
+- [`containers/k8s/schemas/`](containers/k8s/schemas/LICENSE) holds unmodified upstream Kubernetes schemas under Apache-2.0, with third-party copyright holders that the root NOTICE does not cover.
+
+The documentation, specifications, templates and diagrams in [`docs/`](docs/), [`spec/`](spec/) and [`examples/`](examples/) are licensed under Apache-2.0 for commercial and non-commercial use alike. You may copy, adapt and include them in internal or external documentation, subject to the licence's conditions, which include keeping the licence and NOTICE attribution and marking the files you changed. No file in those directories carries a different licence header or notice. Two limits still apply:
+
+- Short quotations of third-party sources, such as vendor documentation cited in a table, remain under their owners' terms.
+- The licence grants no trademark rights (Apache-2.0, section 6).
+
+The [assay.guide](https://assay.guide/) site publishes under its own terms. Those terms do not narrow the licence on files in this repository: material taken from this repository is available under Apache-2.0, whether or not a site page also shows it.
+
+Before contributing, read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md); report security issues per [SECURITY.md](SECURITY.md).
