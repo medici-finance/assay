@@ -537,10 +537,17 @@ in one of three states: `CAUGHT`, `MISSED`, or `COULD-NOT-MUTATE` (the mutant
 does not compile, its `file` is absolute, escapes the module or is not a file
 there, its `old` text is empty, equals `new` or no longer matches, or the suite
 timed out; `CELLCACHE_MUTATE_SUITE_TIMEOUT` sets the per-suite limit in seconds,
-default 300, at most 3600; any other value, including `nan`, `inf`, zero, a
+at most 3600, and by default it is twice the largest `-timeout` in the spec's
+test command, at least 300 and at most 3600; any other value, including `nan`, `inf`, zero, a
 negative or non-numeric one, is reported as a broken harness, exit 2, before any
 suite starts). A timeout, or any error while reading a suite's output, kills the
-suite's whole process group. The gate exits 1 on any `MISSED` or `COULD-NOT-MUTATE`. The spec's
+suite's whole process group. A package that hits its own `go test -timeout`
+prints no `--- FAIL:` and judges nothing: a mutant no other package catches is
+`COULD-NOT-MUTATE`, never `MISSED`, and a baseline whose only failures are such
+timeouts is reported `COULD-NOT-CHECK` for those packages rather than as a broken
+harness. The spec's `-timeout` is sized to its slowest package (the cache package
+took about 180s on a loaded developer host, so it is 600s). The gate exits 1 on
+any `MISSED` or `COULD-NOT-MUTATE`, and on a could-not-check baseline. The spec's
 `control` mutation must be caught or the harness is reported broken (exit 2) with
 no per-mutant verdict. SIGTERM and SIGINT stop the running suite and remove the
 copy. The map uses its own runner rather than `muhar` because of one case:
