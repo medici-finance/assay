@@ -250,7 +250,10 @@ are **disjoint** and together cover the whole table. Either landing order works;
 tables in the same run before its verdict line. Before that verdict, `statusgen verifyrun
 --check <brief>` must accept the whole table: every owed row is satisfied and supplemental
 rows remain explicitly uncredited. `--bracket-digest` must report `verdict=match` for the
-container bracket. Never hand-paste or fence a witness table. `--rows`
+container bracket. Keep each emitted attestation attached to its own table. The host and
+container attestations must both name the same admission. After landing both witnesses,
+the admitted verifier submits the verified outcome and board row together with
+`deskevidence --outcome-record <record.json> --flip-verified`. Never hand-paste or fence a witness table. `--rows`
 narrows a run, never an audit: `--check` covers the whole table, the last witness for a row
 wins, and the credit rule above is unchanged. A bad selector (an unknown, empty, repeated or
 shared ID, a table with no `#` column, or `--rows` with an audit or bracket step) is refused
