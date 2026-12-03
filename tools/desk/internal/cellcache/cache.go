@@ -1336,10 +1336,13 @@ func (m *manager) sweepRecord(name string, dry bool) (bool, error) {
 // (legacy or unreadable content) is never probed: it is live.
 func (m *manager) probeable(f *os.File, name string) (bool, error) {
 	st, err := f.Stat()
-	if err != nil {
-		return false, err
+	if err == nil {
+		err = checkEntry(st, m.dev)
 	}
-	if err = checkEntry(st, m.dev); err != nil || !st.Mode().IsRegular() {
+	if err != nil {
+		return false, fmt.Errorf("invalid active cache record: %w", err)
+	}
+	if !st.Mode().IsRegular() {
 		return false, fmt.Errorf("invalid active cache record")
 	}
 	if cur, err := m.r.Lstat(name); err != nil || !os.SameFile(st, cur) {
