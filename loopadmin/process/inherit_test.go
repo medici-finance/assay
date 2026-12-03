@@ -23,14 +23,14 @@ func TestRunInheritsAdmissionFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rd.Close()
+	defer func() { _ = rd.Close() }()
 	r, err := New(inheritCustody{[]*os.File{wr}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A grandchild, not only the direct child, writes to the inherited fd 3.
 	code, uncertain, err := r.Run(context.Background(), []string{"/bin/sh", "-c", `/bin/sh -c 'echo ok >&3'`}, os.Environ(), "", io.Discard, io.Discard)
-	wr.Close()
+	_ = wr.Close()
 	if code != 0 || uncertain || err != nil {
 		t.Fatal(code, uncertain, err)
 	}

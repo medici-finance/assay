@@ -336,6 +336,9 @@ func (m *manager) active() ([]string, error) {
 	}
 	var active []string
 	for _, d := range entries {
+		if holderSidecar(d.Name()) {
+			continue
+		}
 		if len(d.Name()) > 7 && d.Name()[:7] == "active-" {
 			st, err := m.r.Lstat(d.Name())
 			if err != nil {
@@ -1009,6 +1012,54 @@ type Lease struct {
 	record string
 	stale  string
 	holder *os.File
+	// held is the holder lock as deskkit.AcquireHeld took it, and root the
+	// lease's own handle on the cache root, which its Release needs after
+	// the enrolling manager has closed.
+	held *deskkit.HeldLock
+	root *os.Root
+}
+
+// recordLockName is the lock name a consumer record's holder lock carries in
+// its owner record and in any busy-lock report.
+const recordLockName = "cell Go cache consumer record"
+
+// holderSidecar reports whether name is the owner record deskkit.AcquireHeld
+// writes beside a consumer record it locks: "<record>.holder", or that file's
+// in-flight "<record>.holder.<pid>.tmp". It is diagnostic evidence about who
+// took the lock, never a consumer record, so the record listing skips it.
+func holderSidecar(name string) bool {
+	rec, rest, ok := strings.Cut(name, ".holder")
+	if !ok || !recordName(rec) {
+		return false
+	}
+	if rest == "" {
+		return true
+	}
+	pid, ok := strings.CutSuffix(strings.TrimPrefix(rest, "."), ".tmp")
+	if !ok || pid == "" || !strings.HasPrefix(rest, ".") {
+		return false
+	}
+	for _, c := range pid {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// recordName reports whether name is one Acquire gives a consumer record:
+// "active-" and 32 lower-case hex digits.
+func recordName(name string) bool {
+	id, ok := strings.CutPrefix(name, "active-")
+	if !ok || len(id) != 32 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // recordMarker is the second line of a record whose file carries a holder
@@ -1056,7 +1107,11 @@ func (l *Lease) retain() {
 	retained.Lock()
 	retained.files = append(retained.files, l.holder)
 	retained.Unlock()
-	l.holder = nil
+	l.holder, l.held = nil, nil
+	if l.root != nil {
+		_ = l.root.Close()
+		l.root = nil
+	}
 }
 
 // release closes the supervisor's share of the holder lock once its record
@@ -1065,8 +1120,11 @@ func (l *Lease) release() error {
 	if l.holder == nil {
 		return nil
 	}
-	err := l.holder.Close()
-	l.holder = nil
+	err := l.held.Release()
+	if l.root != nil {
+		err = errors.Join(err, l.root.Close())
+	}
+	l.holder, l.held, l.root = nil, nil, nil
 	return err
 }
 
@@ -1135,29 +1193,34 @@ func Acquire(env []string) (*Lease, error) {
 		return nil, err
 	}
 	name := "active-" + hex.EncodeToString(id)
-	f, err := m.r.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR|noFollow, 0600)
+	// The lease's own handle on the validated root outlives this manager.
+	lr, err := m.r.OpenRoot(".")
 	if err != nil {
 		return nil, err
 	}
+	f, err := lr.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR|noFollow, 0600)
+	if err != nil {
+		return nil, errors.Join(err, lr.Close())
+	}
 	// The lock is taken before the marker is written, so a record that
 	// carries the marker always had a holder. A crash before the write leaves
-	// a record no sweep can prove stale.
-	if err = deskkit.TryLockExclusive(f); err != nil {
-		f.Close()
-		return nil, errors.Join(err, m.r.Remove(name))
+	// a record no sweep can prove stale. A fresh record cannot be busy; if it
+	// ever is, AcquireHeld names the lock and its holder.
+	held, err := deskkit.AcquireHeld(lr, name, f, deskkit.LockSpec{Name: recordLockName})
+	if err != nil {
+		return nil, errors.Join(err, lr.Remove(name), lr.Close())
 	}
+	l := &Lease{policy: *p, record: name, stale: stale, holder: f, held: held, root: lr}
 	_, err = f.WriteString(time.Now().UTC().Format(time.RFC3339Nano) + "\n" + recordMarker + "\n")
 	if err = errors.Join(err, f.Sync()); err != nil {
-		f.Close()
-		return nil, err
+		return nil, errors.Join(err, l.release())
 	}
 	// A new enrollment invalidates an in-flight inventory even if the child
 	// exits and releases its active record before that inventory reacquires.
 	if err = m.writeMeta("enrollment", []byte(name)); err != nil {
-		f.Close()
-		return nil, err
+		return nil, errors.Join(err, l.release())
 	}
-	return &Lease{policy: *p, record: name, stale: stale, holder: f}, nil
+	return l, nil
 }
 
 // Finish releases only after the process supervisor proves its entire child
@@ -1202,6 +1265,10 @@ func Recover(p Policy, confirmed bool) error {
 		if err = m.r.Remove(name); err != nil {
 			return err
 		}
+		// The record's lock owner record, if a holder ever took it.
+		if err = m.r.Remove(name + ".holder"); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
 	return nil
 }
@@ -1236,12 +1303,38 @@ func (m *manager) liveRecords(dry bool) (live, swept []string, err error) {
 // sweepRecord probes one record's holder lock under the cache lock (which
 // excludes enrollment, Finish and Recover) and, when it is stale and the pass
 // is not dry, removes it before the probe's lock is let go.
+//
+// The probe is deskkit.AcquireHeld in Probe mode: a busy lock comes back at
+// once as ErrLockBusy, which is read here as "live", never shown as an error.
+// A lock taken is held, with its owner record, until the record is gone.
 func (m *manager) sweepRecord(name string, dry bool) (bool, error) {
 	f, err := m.r.OpenFile(name, os.O_RDONLY|noFollow|noBlock, 0)
 	if err != nil {
 		return false, err
 	}
-	defer f.Close()
+	if ok, err := m.probeable(f, name); err != nil || !ok {
+		return false, errors.Join(err, f.Close())
+	}
+	// AcquireHeld owns f from here: it closes it on every failure.
+	held, err := deskkit.AcquireHeld(m.r, name, f, deskkit.LockSpec{Name: recordLockName, Probe: true})
+	switch {
+	case errors.Is(err, deskkit.ErrLockBusy):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	if !dry {
+		if err = m.r.Remove(name); err != nil {
+			return false, errors.Join(err, held.Release())
+		}
+	}
+	return true, held.Release()
+}
+
+// probeable checks that f is still the regular record name points to and
+// reports whether it carries the holder-lock marker. A record without it
+// (legacy or unreadable content) is never probed: it is live.
+func (m *manager) probeable(f *os.File, name string) (bool, error) {
 	st, err := f.Stat()
 	if err != nil {
 		return false, err
@@ -1258,17 +1351,6 @@ func (m *manager) sweepRecord(name string, dry bool) (bool, error) {
 	}
 	if _, holder, perr := parseRecord(b); perr != nil || len(b) > recordLimit || !holder {
 		return false, nil
-	}
-	switch err = deskkit.TryLockExclusive(f); {
-	case errors.Is(err, deskkit.ErrLockBusy):
-		return false, nil
-	case err != nil:
-		return false, err
-	}
-	if !dry {
-		if err = m.r.Remove(name); err != nil {
-			return false, err
-		}
 	}
 	return true, nil
 }

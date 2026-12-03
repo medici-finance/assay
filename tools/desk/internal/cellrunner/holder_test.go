@@ -85,7 +85,9 @@ func killAndWait(t *testing.T, pid int) {
 
 func records(t *testing.T, p cellcache.Policy) int {
 	t.Helper()
-	m, err := filepath.Glob(filepath.Join(p.Root, "active-*"))
+	// A record is "active-" and 32 hex digits; the lock's owner record beside
+	// it ("<record>.holder") is not one.
+	m, err := filepath.Glob(filepath.Join(p.Root, "active-"+strings.Repeat("?", 32)))
 	if err != nil {
 		t.Fatal(err)
 	}

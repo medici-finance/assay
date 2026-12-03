@@ -20,7 +20,13 @@ func recordCount(t *testing.T, p Policy) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return len(m)
+	n := 0
+	for _, name := range m {
+		if !holderSidecar(filepath.Base(name)) {
+			n++
+		}
+	}
+	return n
 }
 
 // livePinned asserts that clean, wipe and the whole-root reclaim all leave the
@@ -123,6 +129,22 @@ func TestCacheUncertainKeepsHolder(t *testing.T) {
 	}
 	if err = Recover(p, true); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// regression: #8133
+func TestCacheHolderSidecarName(t *testing.T) {
+	rec := "active-" + strings.Repeat("a1", 16)
+	for name, want := range map[string]bool{
+		rec + ".holder": true, rec + ".holder.4242.tmp": true,
+		rec: false, rec + ".holderx": false, rec + ".holder.42x.tmp": false,
+		rec + ".holder..tmp": false, rec + ".holder.42": false, rec + ".holder.42.tmp.x": false,
+		"active-" + strings.Repeat("A1", 16) + ".holder": false, "active-1.holder": false,
+		"lock.holder": false,
+	} {
+		if got := holderSidecar(name); got != want {
+			t.Errorf("holderSidecar(%q) = %v, want %v", name, got, want)
+		}
 	}
 }
 

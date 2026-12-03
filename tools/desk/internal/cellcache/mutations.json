@@ -526,8 +526,14 @@
     {
       "name": "enrollment writes the holder marker without taking the lock",
       "file": "internal/cellcache/cache.go",
-      "old": "if err = deskkit.TryLockExclusive(f); err != nil {",
-      "new": "if false {"
+      "old": "held, err := deskkit.AcquireHeld(lr, name, f, deskkit.LockSpec{Name: recordLockName})",
+      "new": "held, err := (*deskkit.HeldLock)(nil), error(nil)"
+    },
+    {
+      "name": "the holder lock's owner record is listed as a live consumer record",
+      "file": "internal/cellcache/cache.go",
+      "old": "if holderSidecar(d.Name()) {",
+      "new": "if false && holderSidecar(d.Name()) {"
     },
     {
       "name": "uncertain finish lets go of the holder lock",
