@@ -74,7 +74,7 @@ func refuseDoneBranch(fg deskkit.Forge, fr deskkit.ForgeRepo, branch string) err
 		return doneBranchRefusal(bare, closed, "closed")
 	}
 	if cl.Incomplete && !open {
-		fmt.Fprintln(stderr, "deskevidence: could-not-check: the change list for "+bare+
+		_, _ = fmt.Fprintln(stderr, "deskevidence: could-not-check: the change list for "+bare+
 			" was cut off at its ceiling, so an older merged or closed change on this branch would not have been seen")
 	}
 	return nil
