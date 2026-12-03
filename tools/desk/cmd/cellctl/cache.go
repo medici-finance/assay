@@ -127,7 +127,8 @@ func (c *Cell) launchCacheClean(label, why string) error {
 	// admission clock margin; settle it before measuring, as maintenance does.
 	time.Sleep(cellcache.AdmitMtimeSlack)
 	r, err := cellcache.Check(*p, false)
-	why, _, _ = strings.Cut(why, "; run cellctl cache")
+	// The refusal's remedy text is not this line's subject; keep the cause.
+	why, _, _ = strings.Cut(why, "; ")
 	fmt.Fprintf(os.Stderr, "%s: %s; logical bytes before %s, after %s, reclaimed %d; outcome %s\n",
 		label, why, logicalBytes(r.Before), logicalBytes(r.After), r.Reclaimed, r.Outcome)
 	return err

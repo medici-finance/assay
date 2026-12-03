@@ -13,6 +13,7 @@ gate-why: "Admitted private forge reads cross this native response boundary. Hum
 decision-trigger: spec
 decision-issue: 5384
 ruling: "https://github.com/medici-finance/assay/issues/5384#issuecomment-6923691729"
+design: DR-forge-neutral-48
 issues: []
 schema: brief-v2
 version: 3
