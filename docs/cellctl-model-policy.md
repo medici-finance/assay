@@ -31,8 +31,10 @@ With a policy enabled, it replaces legacy `DESK_MODEL_*`, `CODEX_MODEL_*`, tier 
 and `--model` remain per-run requests validated against the policy. A harness override
 must match the chosen provider; `--harness codex` selects the `codex` provider. Use
 `--provider anthropic --harness claude` to override a Codex role back to native Claude.
-`--set` on `desk`/`up` is refused in policy mode because persisting a legacy pin would not
-change the policy. Edit the JSON to make a permanent change. A plain `cellctl set` can
+`--set` on `desk`/`up` is refused in policy mode when it would persist `--model`, `--harness`
+or `--provider`, because persisting a legacy pin would not change the policy. Edit the JSON to
+make a permanent change. `--set` with only `--kind`, `--cockpit`, `--cadence` or `--tick-budget`
+persists those keys as usual, since the policy does not govern them. A plain `cellctl set` can
 still set the policy path; legacy model keys are ignored while that path is active.
 
 Model requests `fable`, `opus`, `sonnet`, `haiku` resolve to `top`, `strong`, `mid`, `fast`, and
