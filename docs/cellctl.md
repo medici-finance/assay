@@ -1677,12 +1677,34 @@ would for claude; nothing stops a codex the-desk from being pointed at a nonsens
 same as any other role.
 
 **The resident-rules fragment.** Codex has no Claude-style `SessionStart` hook to carry the
-methodology's resident operating rules, so on this arm they travel in `AGENTS.md` instead
-(`plugins/assay/codex/AGENTS-assay.md`, generated from `resident-rules.md` — see
-`docs/adopting-assay.md`'s *Running Assay on Codex*). `cellctl desk --harness codex` appends that
-fragment to the **worktree's own** `AGENTS.md` at boot, idempotently (a marker-string check skips
-the append when it is already present) — belt-and-suspenders alongside a checkout whose root
-`AGENTS.md` already carries it, which `cellctl check` verifies separately (below).
+methodology's resident operating rules, so on this arm they travel in `AGENTS.md` instead. The
+fragment is the shipped `codex/AGENTS-assay.md` (generated from `resident-rules.md`; see
+`docs/adopting-assay.md`'s *Running Assay on Codex*), and `cellctl desk --harness codex` reads it
+from the Assay plugin bundle installed in the session's Codex home, never from the cell's
+checkout: `<codex home>/plugins/cache/assay/assay/<X.Y.Z>/codex/AGENTS-assay.md`, where the codex
+home is `$CODEX_HOME` (else `~/.codex`) on a host cell and `<cell home>/.codex` on a scrubbed cell.
+When several versions are cached, the newest version directory wins, even if Codex has an older
+one enabled.
+
+At boot it keeps that block current in the **worktree's own** `AGENTS.md`:
+
+- With no block yet, it appends the fragment inside the shared Assay bindings delimiters
+  (`<!-- assay:bindings:begin -->` / `<!-- assay:bindings:end -->`).
+- A block whose `RESIDENT OPERATING RULES (assay plugin vX.Y.Z)` stamp is older than the
+  fragment's (or that carries no stamp) is rewritten, and the boot prints
+  `resident-rules block refreshed vOLD -> vNEW`. A block at the same or a newer stamp is left
+  alone, so a boot never downgrades it.
+- A block an earlier boot appended without delimiters (from the heading through the
+  `See the assay skill bodies…` line) is replaced in place by a delimited one.
+- Content outside the block is kept byte for byte. Because the refresh rewrites a tracked
+  `AGENTS.md` whenever the installed plugin is newer, expect that file to show as modified in
+  a codex worktree.
+- With no bundle installed, the boot prints a `NOTICE: no resident-rules fragment in the
+  installed Assay plugin at <path>` line naming the path it tried, and leaves `AGENTS.md`
+  untouched.
+
+This is belt-and-suspenders alongside a checkout whose root `AGENTS.md` already carries the
+fragment, which `cellctl check` verifies separately (below).
 
 ### `cellctl check` — the codex harness block
 

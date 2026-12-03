@@ -2030,7 +2030,7 @@ ensure_codex_resident_rules(){
   local nb=$(( (${#cur} - ${#nobegin}) / ${#BINDINGS_BEGIN} )) ne=$(( (${#cur} - ${#noend}) / ${#BINDINGS_END} ))
   local pre_b="${cur%%"$BINDINGS_BEGIN"*}" pre_e="${cur%%"$BINDINGS_END"*}"
   if [[ "$body" != *"$RESIDENT_HEADING"* ]]; then
-    why="the fragment does not open with \"$RESIDENT_HEADING\""
+    why="the fragment carries no \"$RESIDENT_HEADING\" heading"
   elif (( nb != ne || nb > 1 )) || { (( nb == 1 )) && (( ${#pre_e} < ${#pre_b} )); }; then
     why="malformed or repeated Assay bindings delimiters in AGENTS.md"
   elif (( nb == 1 )); then

@@ -105,7 +105,7 @@ func codexResidentFragment(codexHome string) string {
 func mergeResidentRules(existing, fragment []byte) ([]byte, string, error) {
 	frag := strings.TrimRight(string(fragment), "\n")
 	if !strings.Contains(frag, residentRulesHeading) {
-		return nil, "", fmt.Errorf("the fragment does not open with %q", residentRulesHeading)
+		return nil, "", fmt.Errorf("the fragment carries no %q heading", residentRulesHeading)
 	}
 	if err := cursorbundle.ValidateBindings(existing); err != nil {
 		return nil, "", err
