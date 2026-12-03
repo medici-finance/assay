@@ -1881,5 +1881,19 @@
     "file": "workspace/port.go",
     "old": "\tif pres, err := p.Git.Unpublished(ctx, ws); err != nil || pres != PresenceNone {\n\t\treturn &Hold{HoldUnpublished}\n\t}\n\tif err := effect(); err != nil {",
     "new": "\tif err := effect(); err != nil {"
+  },
+  {
+    "test": "TestRunInheritsAdmissionFiles",
+    "why": "#8133: the child tree does not inherit the admission's holder lock",
+    "file": "process/run.go",
+    "old": "cmd.ExtraFiles = append(append([]*os.File{}, cmd.ExtraFiles...), files...)",
+    "new": "_ = files"
+  },
+  {
+    "test": "TestRunInheritsAdmissionFiles",
+    "why": "#8133: the runner ignores an inheriting admission",
+    "file": "process/run.go",
+    "old": "code, uncertain, err := child(inherited(admission))",
+    "new": "code, uncertain, err := child(nil)"
   }
 ]
