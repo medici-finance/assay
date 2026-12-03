@@ -8,11 +8,13 @@ alternatives:
   - "Option 2 on #6701: admit version 2 transitions on the host lane only and keep the version 2 bracket refused. Not chosen by the ruling on #6701. It is smaller, but a host without `unshare --net` keeps every check:ci row of such a brief could-not-run, which is the case the issue exists to close."
   - "Option 3 on #6701: no mechanism change; reshape or split each affected brief so that its amended rows sit in a same-repository brief. Not chosen by the ruling on #6701. Every such reshape is itself a reviewed Verify-table change, and the next cross-repository brief with an approved transition reopens the gap."
   - "Within option 1, resolve the transition coordinates in the deliverable repository. Not chosen. The protected Verify table, its history and its Evidence live in the tracking repository; the deliverable home holds none of them, so a coordinate resolved there would authenticate a table the approval never named."
-  - "Within option 1, read the approval from whichever repository the tracking checkout's `origin` names, as the same-repository path does today. Not chosen. A fork or mirror carrying the same history and brief path would then supply an approval the attested tracking repository never recorded. The origin is checked against `binding.Repo` instead of trusted."
+  - "Within option 1, read the approval from whichever repository the tracking checkout's `origin` names, as the same-repository path does today. Not chosen. The planner would then trust a value it never compares with the binding: an `origin` changed after the binding was made, for example to a fork or mirror carrying the same history and brief path, would supply an approval the attested tracking repository never recorded. The chosen design reads the approval from `binding.Repo` and refuses when the origin differs from it. That comparison detects an origin that drifted after the binding was made. It does not by itself decide which repository may be `binding.Repo`, because the binding producer takes `binding.Repo` from the same checkout's origin; the threat-model delta names the checks that do."
 accepted:
   - "Proposed, not ruled. Every coordinate a transition record carries (`delivery`, `base` and `original` on the `Verification-Table:` line; `amendment`, and `predecessor` on a chained link) names a commit of the tracking repository, `binding.Repo`, and resolves only in the tracking checkout. No coordinate names a commit of the deliverable repository."
   - "Proposed, not ruled. The approval repository is `binding.Repo`. The tracking checkout's github.com `origin` must name that repository (owner/name, case-insensitive) or the run refuses before any forge read. The approval payload's `repo=` must equal it and its `brief=` must be the tracking brief's path. Every Evidence-Repair approval is read from the same repository under the same rule."
   - "Proposed, not ruled. The receipt's `acceptance` member keeps the deliverable `source` it binds today and gains two fields for a version 2 receipt: the tracking commit and the brief digest. Each must equal the version 2 binding's `tracking-source` and `BriefSHA256`. A version 1 member stays byte-identical to today's."
+  - "Proposed, not ruled. Accepted residual: the planning-time origin comparison detects only an origin changed after the binding was made, because the version 2 binding producer takes `binding.Repo` from the same tracking checkout's fetch origin. A fork or mirror is kept out of `binding.Repo` only by that producer's own checks (a repository in the configured set with an explicitly configured visibility, distinct from the deliverable repository). A fork or mirror that is itself an explicitly configured repository would be accepted as the approval repository."
+  - "Proposed, not ruled. Accepted residual: the design does not relate the tracking `delivery` coordinate to any particular deliverable commit. An approved transition is credited for rows run against whatever deliverable `Source` the version 2 binding pairs with `TrackingSource`; no cross-repository ancestry check ties the delivery commit to the deliverable code."
   - "Unchanged: rows run only in the admitted deliverable home; the container reads no Git history and no forge and still refuses `--acceptance-forge`; approval reads happen on the dispatch host at open and again at close; `--in-container` and `--check` with `--acceptance-record` keep today's refusal; desktools-v2/71's credit rule and every existing admission refusal (`crossRepoBindingProblem`, `sandboxRefusal`, the loopback precheck, the CI-lane refusal, `RunWorld.Recheck`) stay as they are."
   - "Implementation is desktools-v2/83 (#6697). This record changes no code, no rule text and no skill text."
 ---
@@ -169,8 +171,21 @@ source. What binds it:
 
 - **Table and approval come from one attested repository.** Coordinates, history, the brief bytes
   and the approval all resolve in `binding.Repo`, at `TrackingSource`, with the brief digest equal
-  to `BriefSHA256`. The origin comparison stops a fork or mirror with the same history and path from
-  supplying the approval.
+  to `BriefSHA256`.
+- **Where `binding.Repo` comes from.** The only producer of a version 2 binding today, the
+  verifier's cross-repository prepare step (`tools/desk/internal/deskkit/verifiercrossrepo.go`),
+  takes `Repo` from the tracking checkout's own fetch origin when the binding is made. It refuses
+  unless that origin matches the checkout's configured `remote.origin.url`, names a repository in
+  the configured repository set whose visibility is configured explicitly (an unknown visibility
+  refuses), differs from the deliverable repository and is no more visible than it, and the
+  tracking checkout's HEAD equals its fetched `origin/main`. These prepare-time checks are what
+  keep a fork or mirror out of `binding.Repo`: one outside the configured set, or without an
+  explicit visibility, is refused there.
+- **What the origin comparison adds.** Comparing the tracking checkout's origin with
+  `binding.Repo` at planning time detects an origin changed after the binding was made. It does
+  not on its own establish which repository the approval may come from, because `binding.Repo`
+  and that origin have one source. A fork or mirror that is itself an explicitly configured
+  repository is accepted as `binding.Repo`; that residual is listed under `accepted:`.
 - **The code comes from the other attested repository.** Rows run in the clean deliverable home at
   `Source`, as every version 2 row does today.
 - **The container gains no capability.** It still reads no Git and no forge; it checks the tracking
@@ -180,7 +195,8 @@ source. What binds it:
 
 - It does not relate the tracking `delivery` coordinate to any particular deliverable commit.
   The version 2 binding already pairs `TrackingSource` with `Source`; this design adds no further
-  cross-repository ancestry check, and none is required by #6701.
+  cross-repository ancestry check, and none is required by #6701. The resulting residual is
+  listed under `accepted:`.
 - Fail-first base selection and history-pack import for version 2 briefs (delivered by #5550 and
   #5553), container and post-merge cross-repository fail-first runs (waiting on #2721), row
   retirement, class or shell changes, row add, delete or renumber, and table-layout migration all
