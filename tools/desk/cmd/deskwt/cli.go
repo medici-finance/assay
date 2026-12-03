@@ -32,6 +32,7 @@ type wtCall struct {
 	maintain maintainOpts
 	objects  objectsOpts
 	role     roleFlags
+	stranded strandedOpts
 }
 
 type addOpts struct {
@@ -140,6 +141,9 @@ func wtBindings() map[string][]cli.Binding {
 		},
 		"role-init":  roleBindings(),
 		"role-clean": roleBindings(),
+		"stranded": {
+			str("repo", "", "report on this repo instead of the current directory"),
+		},
 	}
 }
 
@@ -261,6 +265,10 @@ func newWtCLI(env wtCLI, argv []string) *cobra.Command {
 	}
 	root.AddCommand(verb("role-init [<role>]", "provision (or reuse) a desk role's own locked, wired worktree; prints its path last", roleLong, cobra.MaximumNArgs(1), role))
 	root.AddCommand(verb("role-clean [<role>]", "unlock and remove a desk role's worktree under remove's guards", roleLong, cobra.MaximumNArgs(1), role))
+	root.AddCommand(verb("stranded", "report out-of-prefix worktrees with an ownerless lock, and the git commands that clear the clean, pushed ones (read only)", strandedLong, cobra.NoArgs,
+		func(v *cli.Values, _ []string) wtCall {
+			return wtCall{stranded: strandedOpts{repo: v.String("repo")}}
+		}))
 	return root
 }
 
@@ -324,6 +332,8 @@ func execute(c wtCall) error {
 		return runRoleInit(c.role)
 	case "role-clean":
 		return runRoleClean(c.role)
+	case "stranded":
+		return runStranded(c.stranded)
 	}
 	return deskkit.Unverifiable("deskwt: no handler for verb "+c.verb, nil)
 }

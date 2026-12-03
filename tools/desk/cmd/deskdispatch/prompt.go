@@ -324,6 +324,13 @@ func worktreeCreateHint(kit, branch, deskwtSaid string) string {
 		return "The branch " + branch + " is held by another worktree that is clean, pushed, unlocked and " +
 			"unclaimed (deskwt reports each check below). Nothing was removed. Once no process is still working " +
 			"there, run the `deskwt remove` line deskwt printed, then re-dispatch."
+	// The holder sits outside the sanctioned prefixes, so no desk verb removes it, but deskwt
+	// found it clean, pushed and locked by no session (#8074). Its marker opens a line of
+	// deskwt's own; a quoted lock reason sits mid-line, so it cannot select this hint.
+	case strings.Contains(deskwtSaid, "\n"+deskkit.HolderStrandedMarker):
+		return "The branch " + branch + " is held by a worktree outside the sanctioned prefixes that is clean, " +
+			"pushed and locked by no session (deskwt names it below). No desk verb removes it: a person runs the " +
+			"two git commands `deskwt stranded` prints for it, then re-dispatches."
 	// A resume's earlier home was found but failed deskwt's finished-home proof (#4272): it
 	// holds something the forge does not, is locked, or belongs to another run. Removing it
 	// blind would lose exactly that, so the hint points at the clause deskwt named.

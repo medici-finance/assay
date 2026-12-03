@@ -46,8 +46,8 @@
     {
       "name": "omit scrubbed propagation",
       "file": "cmd/cellctl/env.go",
-      "old": "ce.Pairs = c.cacheEnv(ce.Pairs)",
-      "new": "// cache propagation omitted"
+      "old": "pairs, err := c.cacheEnvErr(ce.Pairs)",
+      "new": "pairs, err := ce.Pairs, error(nil) // cache propagation omitted"
     },
     {
       "name": "omit dispatch storage gate",
