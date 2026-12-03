@@ -645,7 +645,9 @@ func (c *Cell) codexProbeCtx(ctx context.Context, dir string, args ...string) *e
 
 // lookPathIn resolves name on the given PATH value rather than this process's own. Only
 // absolute entries are searched; with no match the bare name is returned, which fails to run
-// the same way an unfindable harness does.
+// the same way an unfindable harness does. The oracle's `env PATH=… codex` would also search a
+// relative entry; the composed PATH has none (shim, desk-tools bin, absolute harness dir, then
+// the system tail), so the two agree in practice.
 func lookPathIn(name, path string) string {
 	for _, d := range filepath.SplitList(path) {
 		if !filepath.IsAbs(d) {

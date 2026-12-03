@@ -106,8 +106,8 @@
     {
       "name": "a scrubbed child's PATH ignores the tool directory the defaults file names (TestCellDefaultsDoNotWidenAScrubbedLaunch)",
       "file": "cmd/cellctl/env.go",
-      "old": "filepath.Join(c.Dir, \"shim\"), deskToolsBin(c.Env), harnessDir, tail,",
-      "new": "filepath.Join(c.Dir, \"shim\"), \"/opt/desk-tools/bin\", harnessDir, tail,"
+      "old": "filepath.Join(c.Dir, \"shim\"), deskToolsBin(c.Env)}",
+      "new": "filepath.Join(c.Dir, \"shim\"), \"/opt/desk-tools/bin\"}"
     },
     {
       "name": "a scrubbed child's TERM is a constant, not the launching shell's (TestCellDefaultsDoNotWidenAScrubbedLaunch)",

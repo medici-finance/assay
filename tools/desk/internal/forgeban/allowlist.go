@@ -280,6 +280,17 @@ var UnresolvedArgv = []Allowance{
 			"cell's composed PATH; presence probe, launches nothing.",
 	},
 	{
+		Key: "cmd/cellctl/check.go::Cell.codexProbeCtx::<unresolved>",
+		Reason: "runs the local Codex harness (argv[0] is `codex`, or its path resolved on a scrubbed " +
+			"cell's composed PATH by lookPathIn) for `cellctl check`'s Codex rows; a harness probe, " +
+			"not a forge CLI.",
+	},
+	{
+		Key: "cmd/cellctl/check.go::lookPathIn::<unresolved>",
+		Reason: "exec.LookPath of the harness name (codex) joined onto each absolute entry of a scrubbed " +
+			"cell's composed PATH, to resolve the binary `check` runs; presence probe, launches nothing.",
+	},
+	{
 		Key: "cmd/cellctl/lifecycle.go::Cell.liveClaims::<unresolved>",
 		Reason: "runs the cell's own desksupervise binary from its pinned desk-tools bin directory " +
 			"(`desksupervise status --json --repo <repo> [--root <path>]`) to read the dispatch claims " +
