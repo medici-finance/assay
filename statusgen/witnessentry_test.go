@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -212,5 +214,231 @@ func TestWitnessKeyAdmittedRun(t *testing.T) {
 	}
 	if _, err := os.Stat(fx.marker); err == nil {
 		t.Fatal("control: a Verify row ran without a receipt")
+	}
+}
+
+// witnessStubs puts stand-ins for the namespace tools and statusgen on a PATH
+// directory. In "writes" mode statusgen writes the witness, reports it and
+// exits 1; in "refuses" mode a file appears at the witness path that statusgen
+// did not write, and it exits 3 as its exclusive create would. The two
+// "forges-" modes are "refuses" with the report's words planted where a row
+// could put them: in a run log file beside the witness, or before the end of
+// statusgen's output.
+func witnessStubs(t *testing.T, mode string) (bin, log string) {
+	t.Helper()
+	bin = t.TempDir()
+	log = filepath.Join(t.TempDir(), "calls")
+	putFile(t, log, "")
+	act := `printf 'table\n' > "$w"; printf '\nwitness written to %s; close the bracket on the host with --close-bracket\n' "$w"; exit 1`
+	// a row that wrote the witness path itself, so statusgen's exclusive create is refused
+	refused := `printf 'other\n' > "$w"; echo "statusgen verifyrun: open $w: file exists" >&2; exit 3`
+	switch mode {
+	case "refuses":
+		act = refused
+	case "forges-log":
+		// the row also appends statusgen's report to any run log beside the witness
+		act = `for f in "${w%/*}"/vr-run.*; do [ -f "$f" ] && printf 'witness written to %s; close the bracket on the host with --close-bracket\n' "$w" >> "$f"; done; ` + refused
+	case "forges-early":
+		// the report's words reach statusgen's output before its own last line
+		act = `printf 'witness written to %s; close the bracket on the host with --close-bracket\n| table |\n' "$w"; ` + refused
+	}
+	for name, body := range map[string]string{
+		"readlink": "#!/bin/sh\necho 'net:[1]'\n",
+		"unshare":  "#!/bin/sh\nshift 3\nexec \"$@\"\n",
+		"statusgen": "#!/bin/sh\n" +
+			"if [ \"$1\" = __verifyrun-netns ]; then shift 2; exec \"$@\"; fi\n" +
+			"echo run >> " + shq(t, log) + "\n" +
+			"w=; prev=\n" +
+			"for a in \"$@\"; do [ \"$prev\" = --witness ] && w=$a; prev=$a; done\n" +
+			act + "\n",
+	} {
+		putFile(t, filepath.Join(bin, name), body)
+		if err := os.Chmod(filepath.Join(bin, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bin, log
+}
+
+// regression: #4268
+// TestWitnessLeftoverFile: a file or a link already at the witness path exits 2
+// before statusgen starts, and neither is printed as this run's witness.
+func TestWitnessLeftoverFile(t *testing.T) {
+	for _, kind := range []string{"file", "dangling link"} {
+		fx := newWitnessFixture(t)
+		bin, log := witnessStubs(t, "refuses")
+		witness := filepath.Join(fx.scratch, "vr-witness.md")
+		if kind == "file" {
+			putFile(t, witness, "left over\n")
+		} else if err := os.Symlink(filepath.Join(fx.scratch, "absent"), witness); err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, stderr := fx.run(t, witnessEntrypoint, bin, "fx/01")
+		if code != 2 || !strings.Contains(stderr, "already exists") || strings.Contains(stdout, "vr-witness ") {
+			t.Errorf("%s: exit %d stdout %q stderr %q, want exit 2 and nothing handed off", kind, code, stdout, stderr)
+		}
+		if calls := getFile(t, log); calls != "" {
+			t.Errorf("%s: statusgen was started: %q", kind, calls)
+		}
+	}
+}
+
+// regression: #4268
+// TestWitnessHandOff: the hand-off line is printed only for a witness statusgen
+// reports writing in this run, and the run keeps statusgen's exit status.
+func TestWitnessHandOff(t *testing.T) {
+	fx := newWitnessFixture(t)
+	bin, _ := witnessStubs(t, "refuses")
+	code, stdout, stderr := fx.run(t, witnessEntrypoint, bin, "fx/01")
+	if code != 3 || strings.Contains(stdout, "vr-witness ") || !strings.Contains(stderr, "nothing is handed off") {
+		t.Errorf("refused write: exit %d stdout %q stderr %q, want exit 3 and nothing handed off", code, stdout, stderr)
+	}
+
+	fx = newWitnessFixture(t)
+	bin, _ = witnessStubs(t, "writes")
+	code, stdout, stderr = fx.run(t, witnessEntrypoint, bin, "fx/01")
+	want := "\nvr-witness " + base64.StdEncoding.EncodeToString([]byte("table\n")) + "\n"
+	if code != 1 || !strings.HasSuffix(stdout, want) {
+		t.Errorf("written witness: exit %d stdout %q stderr %q, want exit 1 ending %q", code, stdout, stderr, want)
+	}
+	if left, err := filepath.Glob(filepath.Join(fx.scratch, "vr-run.*")); err != nil || len(left) != 0 {
+		t.Errorf("the run log was left behind: %v %v", left, err)
+	}
+}
+
+// regression: #4268
+// TestWitnessReportParity: the line witness.sh requires is the one statusgen
+// prints after writing a container witness, so neither can change alone.
+func TestWitnessReportParity(t *testing.T) {
+	const tail = "; close the bracket on the host with --close-bracket"
+	if !strings.Contains(getFile(t, "verifyrun.go"), `witness written to %s`+tail+`\n`) {
+		t.Error("verifyrun.go no longer prints the line witness.sh waits for")
+	}
+	if !strings.Contains(getFile(t, witnessEntrypoint), `wrote="witness written to $WITNESS`+tail+`"`) {
+		t.Error("witness.sh no longer waits for the line verifyrun.go prints")
+	}
+}
+
+// regression: #8033
+// TestWitnessChildEnv: executed directly with a startup file in BASH_ENV and
+// ENV, an exported function and a stray variable in its environment, the
+// entrypoint starts every child that runs a shell (the probe's checks, the
+// namespace wrapper, statusgen and the rows behind it) with none of them. The
+// children are bash stand-ins, so a startup setting that reached one would run.
+// Each child still gets PATH and HOME.
+func TestWitnessChildEnv(t *testing.T) {
+	requireStageBash(t)
+	for _, key := range []string{"probe", "fx/01"} {
+		fx := newWitnessFixture(t)
+		dir := t.TempDir()
+		marker, rec, rc := filepath.Join(dir, "ran"), filepath.Join(dir, "env"), filepath.Join(dir, "startup")
+		putFile(t, rc, "echo startup-file >> "+shq(t, marker)+"\n")
+		bin := t.TempDir()
+		record := func(name string) string {
+			return "{ echo '== " + name + "'; env; } >> " + shq(t, rec) + "\n"
+		}
+		for name, body := range map[string]string{
+			"readlink":  "echo 'net:[1]'\n",
+			"unshare":   record("unshare") + "shift 3\nexec \"$@\"\n",
+			"statusgen": record("statusgen") + "if [ \"$1\" = __verifyrun-netns ]; then shift 2; exec \"$@\"; fi\n",
+			"timeout":   record("timeout") + "exit 1\n",
+			"getent":    "exit 1\n",
+			"go":        "exit 1\n",
+		} {
+			putFile(t, filepath.Join(bin, name), "#!/bin/bash\n"+body)
+			if err := os.Chmod(filepath.Join(bin, name), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		script, err := filepath.Abs(witnessEntrypoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(script, key)
+		cmd.Env = []string{
+			"PATH=" + bin + string(os.PathListSeparator) + "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+			"HOME=" + fx.scratch,
+			"VR_WORK_DIR=" + fx.home,
+			"VR_ADMISSION_DIR=" + fx.admit,
+			"VR_SCRATCH_DIR=" + fx.scratch,
+			"BASH_ENV=" + rc,
+			"ENV=" + rc,
+			"BASH_FUNC_env%%=() { echo exported-function >> " + shq(t, marker) + "; }",
+			"WITNESS_STRAY=1",
+		}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", key, err, out)
+		}
+		if got, err := os.ReadFile(marker); err == nil {
+			t.Errorf("%s: a child ran the caller's startup settings: %q", key, got)
+		}
+		sections := strings.Split(getFile(t, rec), "== ")[1:]
+		if len(sections) < 2 {
+			t.Fatalf("%s: %d children recorded, want the wrapper and statusgen at least", key, len(sections))
+		}
+		for _, s := range sections {
+			name, env, _ := strings.Cut(s, "\n")
+			for _, kv := range strings.Split(env, "\n") {
+				for _, bad := range []string{"BASH_ENV=", "ENV=", "BASH_FUNC_", "WITNESS_STRAY=", "VR_"} {
+					if strings.HasPrefix(kv, bad) {
+						t.Errorf("%s: %s was started with %q", key, name, kv)
+					}
+				}
+			}
+			for _, want := range []string{"\nPATH=" + bin, "\nHOME=" + fx.scratch + "\n"} {
+				if !strings.Contains("\n"+env, want) {
+					t.Errorf("%s: %s was started without %q", key, name, strings.TrimSpace(want))
+				}
+			}
+		}
+	}
+}
+
+// regression: #8033
+// TestWitnessEnvAllowList: the names the entrypoint lets reach its children
+// are ones statusgen already lets reach an admitted run's rows (or HOME and
+// TMPDIR, which its rows get from the run itself), and the URL-valued names it
+// drops a login from are statusgen's. A name added to the entrypoint alone
+// would widen what the hand-off passes on.
+func TestWitnessEnvAllowList(t *testing.T) {
+	src := getFile(t, witnessEntrypoint)
+	list := func(re string) []string {
+		m := regexp.MustCompile(re).FindStringSubmatch(src)
+		if m == nil {
+			t.Fatalf("%s: no match for %s", witnessEntrypoint, re)
+		}
+		return strings.Fields(m[1])
+	}
+	names := list(`(?s)\nCHILD_ENV_NAMES=\(([^)]*)\)\n`)
+	ok := append([]string{"HOME", "TMPDIR", admittedReplayInputVar}, admittedRowPassNames...)
+	ok = append(ok, admittedRowInputs...)
+	for _, n := range names {
+		if !slices.Contains(ok, n) {
+			t.Errorf("CHILD_ENV_NAMES carries %s, which statusgen does not pass to a row", n)
+		}
+	}
+	if len(names) < 10 || !slices.Contains(names, "PATH") {
+		t.Errorf("CHILD_ENV_NAMES parsed as %q", names)
+	}
+	urls := list(`\nCHILD_ENV_URLS='([^']*)'\n`)
+	slices.Sort(urls)
+	want := slices.Sorted(slices.Values(admittedRowURLNames))
+	if !slices.Equal(urls, want) {
+		t.Errorf("CHILD_ENV_URLS = %q, want statusgen's %q", urls, want)
+	}
+}
+
+// regression: #4268 F-sec-1
+// TestWitnessForgedReport: a file statusgen did not write is not handed off when
+// a row plants the report's words in a file beside the witness or earlier in
+// statusgen's output: only statusgen's own last line counts.
+func TestWitnessForgedReport(t *testing.T) {
+	for _, mode := range []string{"forges-log", "forges-early"} {
+		fx := newWitnessFixture(t)
+		bin, _ := witnessStubs(t, mode)
+		code, stdout, stderr := fx.run(t, witnessEntrypoint, bin, "fx/01")
+		if code != 3 || strings.Contains(stdout, "vr-witness ") || !strings.Contains(stderr, "nothing is handed off") {
+			t.Errorf("%s: exit %d stdout %q stderr %q, want exit 3 and nothing handed off", mode, code, stdout, stderr)
+		}
 	}
 }
