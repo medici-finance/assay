@@ -7,13 +7,22 @@ is raised and every test still runs exactly once.
 
 Apply with `git apply ci/staged-patches/statusgen-test-shards.patch`.
 
-Companion edits the maintainer makes in the same change (not in this patch):
+Companion edits the maintainer makes in the same change (not in this patch),
+all three of them:
 - tools/desk/internal/deskkit/citrigger_test.go: the six registry rows whose
   runInvokes name `cd statusgen && go test ./...` (three of them with
   `&& go vet ./...`) must name `bash statusgen/test-sharded.sh` instead, or
-  TestCrossModuleTestsAreTriggeredByWhatTheyRead reports the command gone.
+  TestCIMatrixLegsRunTheirRows (tools/desk/internal/deskkit/ciscope_test.go)
+  fails once per row: no step the build-test-shard (rest) leg runs contains
+  the old command. (TestCrossModuleTestsAreTriggeredByWhatTheyRead reads the
+  same rows but skips in this repository: its tools.yml fixture is absent.)
 - .github/workflows/release.yml, step "Test and vet statusgen": the same
   two-line replacement, so the release gate keeps matching PR CI.
+- ci/staged-workflows/release.yml, the same step: the same two-line
+  replacement. ci/staged-workflows/declared-changes.json declares this file
+  `identical` to the live release.yml, so without it TestStagedDrift
+  (tools/desk/internal/deskkit/stageddrift_test.go) fails with
+  "release.yml: undeclared drift from live".
 
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
 index eeaa32fa09..ea3ea1d0af 100644
