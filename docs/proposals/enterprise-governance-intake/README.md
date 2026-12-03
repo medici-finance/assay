@@ -11,8 +11,9 @@ under the spec lifecycle in `spec/lifecycle-v1.md` §8.
 
 Every citation below was read at public Assay commit
 `7e38536815113179c656d63bacc1a1cfe31f403a` (main, 2026-12-03). Line numbers refer to that
-commit. Anything not read in code or tested is marked **unverified** or listed as an open item;
-it is never stated as fact.
+commit. Main at `d68ece1cad4c6798ce3a1f0c094890c4d8d23859` changes only the top-level
+`README.md` since then, so every cited code line is the same there. Anything not read in code
+or tested is marked **unverified** or listed as an open item; it is never stated as fact.
 
 ## 1. Problem and scope
 
@@ -22,7 +23,7 @@ security reviews answers the same questions each time, by hand, from source file
 
 | Part | What it delivers | Kind | Risk |
 |---|---|---|---|
-| A | A read-only, secret-free **posture export** of one cell's live configuration | new read-only command + tests | medium: an export that could leak configuration |
+| A | A secret-free **posture export** of one cell's live configuration, for the adopter's internal review; every write a run can make is named (§3.2) | new reporting command + tests | medium: an export that could leak configuration, and an optional forge read-back that mints a credential |
 | B | One **compatibility matrix** across forge and edition, runtime and harness | document + lint test | low |
 | C | An optional **repository authorization binding** enforced by `deskroster preflight` | new fail-closed gate | **security-bearing, human-gated** |
 | D | An **enterprise AI review playbook** mapping six recurring questions to mechanisms | document | low |
@@ -70,17 +71,27 @@ policy on cannot start desk work on a repository with no current approval record
   the scan scope and the topology set (`tools/desk/cmd/deskroster/sets.go:33-56`). An empty set
   reads as "reads are COULD-NOT-CHECK, writes REFUSE" in the config echo
   (`tools/desk/internal/deskkit/rosterconfig.go:2195-2212`).
-- **Config echo.** Trust-deciding tools echo the effective configuration once per run: one line
-  with a sha256 digest by default, the full block on change, in CI or with
-  `ASSAY_CONFIG_ECHO=full` (`tools/desk/internal/deskkit/configecho.go:1-68`). Inside a
-  `go test` binary it always prints the full block (`configecho.go:48-51`). `cellctl` writes
-  this echo to stderr at the start of every run (`tools/desk/cmd/cellctl/main.go:85-91`). The
-  full block (`EffectiveConfigLines`, `rosterconfig.go:2100`) prints roster values verbatim,
-  among them the trusted logins, the human-name login map, the OS-user login map and the GitLab
-  session and role commit emails (`rosterconfig.go:2228`, `2237`, `2238`, `2253`, `2256`).
-  Those are personal data under #8299. The compact default line carries only counts and a
-  digest (`configecho.go:226-238`). On the default path the echo also records the digest it
-  showed in a state file in the config home (`configecho.go:166-185`).
+- **Config echo.** Trust-deciding tools echo the effective configuration once per run
+  (`tools/desk/internal/deskkit/configecho.go:1-68`). The default is one line with a sha256
+  digest. The full block prints instead when the configuration carries a problem, an
+  unrecognised key or a NOTICE; when the run is in CI; when `ASSAY_CONFIG_ECHO` holds any value
+  other than `compact`; when the digest differs from the last recorded one; or when that record
+  cannot be read, as on the first run in a config home (`configecho.go:11-28`, `252-271`). So
+  in CI the full block prints even on an unchanged configuration. Inside a `go test` binary it
+  always prints the full block (`configecho.go:48-51`, `260-261`). `cellctl` writes this echo
+  to stderr from its pre-run hook (`tools/desk/cmd/cellctl/cobra.go:476-487`, which calls
+  `echoEffectiveConfig`, `main.go:85-91`). Two cases skip that hook's echo: a verb annotated
+  `noEcho` (`cobra.go:266`, `481-483`; set at `cobra.go:510`, `cobra.go:550`, `hotfix.go:70`
+  and `kube_compat_preparation.go:13`), and `deskd`, which echoes later, inside the selected
+  cell's custody (`cobra.go:484-487`). The full block (`EffectiveConfigLines`,
+  `rosterconfig.go:2100`) prints roster values verbatim. Among them are the trusted logins, the
+  human-name login map, the OS-user login map and the GitLab session and role commit emails
+  (`rosterconfig.go:2228`, `2237`, `2238`, `2253`, `2256`), which are personal data under
+  #8299. It also prints operator configuration: the write and scan sets, repo aliases, repo
+  forges and callout settings (`rosterconfig.go:2235-2248`). The compact line carries only
+  counts and a digest (`configecho.go:226-238`). The echo records the digest it showed in a
+  state file in the config home only when the full block was due on the stateful path and was
+  written without error (`configecho.go:166-185`).
 - **Extension keys.** An invalid roster extension key does not refuse the configuration; it
   deactivates the components that require it (`tools/desk/internal/deskkit/rosterconfig.go:919-931`).
   That is fail-open for a gate, and part C must not reuse it (§5.3).
@@ -94,6 +105,22 @@ policy on cannot start desk work on a repository with no current approval record
   adopter supplies one with `--checklist`. GitLab edition-gated reads degrade to `not available`
   or could-not-check (`tools/desk/internal/deskkit/forge.go:1437-1459`,
   `tools/desk/internal/deskkit/forge_gitlab.go:1615-1647`).
+- **The forge read-back mints a credential.** The reader is GET-only against the forge, but on
+  a GitHub-resolved repo it first mints the `auditor` App installation token in-process
+  (`tools/desk/cmd/repohardenguard/forge.go:38-54`, `81-101`). The call chain is
+  `deskkit.GitHubRoleToken`, then `RoleTokenForOwner`
+  (`tools/desk/internal/deskkit/roletoken.go:390-435`), then `providerMint`
+  (`tools/desk/internal/deskkit/credentialprovider.go:196-229`). That mint writes two
+  things into the operator's config home: the cached installation token file, whose path the
+  minter returns and `RoleTokenForOwner` reads back (`roletoken.go:406-424`), and an audit row
+  appended to the audit ledger (`credentialprovider.go:210-217`; `deskkit.Log`,
+  `audit.go:308-314`). A reuse of a valid cached token writes no audit row
+  (`credentialprovider.go:197-199`). A refused mint, for example with no App ID, still writes
+  its audit row (`credentialprovider.go:218-221`). The `auditor` App's private key comes from
+  `<PREFIX>_PEM` or from `<app-name>.pem` on the App-credential search path
+  (`credentialprovider.go:43-70`, `79-106`). A cell's configuration does not provision that key
+  today. With no minted token the reader refuses and never falls back to an ambient forge
+  identity (`forge.go:48-51`).
 - **Runtime and harness values.** Cell kinds are `k8s`, `house`, `container`, `scrubbed`;
   harnesses are `claude`, `codex`, `cursor` (`tools/desk/cmd/cellctl/cell.go:29-31`,
   validated at lines 558 and 594-596). Code restrictions: Cursor requires a house cell
@@ -116,28 +143,49 @@ six) and `cellctl` (part A adds one verb). Neither part needs a refactor first.
 
 ### 3.1 Owner command
 
-**Proposed:** a new read-only verb on `cellctl`, `cellctl posture <cell> --json`. No new binary.
+**Proposed:** a new reporting verb on `cellctl`, `cellctl posture <cell> --json`. No new binary.
 `cellctl` already owns the cell reads the export needs (kind, harness, model policy, telemetry
 pass-through, `cell.env`) and already reads the roster write set (`check.go:551`). The forge
 read-back is composed from `repohardenguard`'s existing reader under the `auditor` identity, not a
-second reader. `deskroster` owns roster sets and preflight, not cell configuration; putting the
+second reader. That reader mints a credential (§2), so whether and how a posture run may use it
+is open decision **D9**, and its writes are named in §3.2. `deskroster` owns roster sets and preflight, not cell configuration; putting the
 export there would make it read `cell.env`, which it does not do today. The alternatives are
 decision **D1** (§8).
 
 ### 3.2 Behaviour
 
-- **Read-only.** The verb makes no write of its own to the cell, the roster, the forge or any
-  state file.
-- **The P3 config echo is unchanged and out of the export.** Like every `cellctl` run, the
-  posture run writes the P3 config echo to **stderr** before the verb starts
-  (`cellctl/main.go:85-91`). The verb does not suppress, bypass or alter it, and this spec adds
-  no exemption to P3. That echo is the compact digest line on an unchanged configuration and
-  the full block otherwise, and the full block names logins, login maps and commit emails
-  (§2). Its digest record in the config home (`configecho.go:166-185`) is the one write the
-  run makes, and every `cellctl` verb already makes it. **The posture document is stdout
-  only.** stderr is not part of the export, and the no-secret rule (§3.4) covers stdout
-  in full and, on stderr, everything except the P3 echo lines. Whether the posture verb should
-  instead suppress or reduce the echo is decision **D8** (§8).
+- **Writes, named.** The verb is not read-only, and this spec does not call it that. It writes
+  nothing to the cell, the roster or the forge. Two records in the operator's config home can
+  still be written during a run:
+  1. **The P3 echo's digest record** (`configecho.go:166-185`), written only when the full
+     block was due on the stateful path. Every `cellctl` verb that echoes shares it; the
+     posture verb adds nothing to it.
+  2. **The `auditor` credential mint, only if the forge read-back runs.** Reading
+     `forge[].capabilities` through `repohardenguard`'s reader mints the `auditor` App
+     installation token in-process. That writes the cached token file and an audit-ledger row
+     (§2; `forge.go:81-101`, `roletoken.go:390-435`, `credentialprovider.go:196-229`). A refused
+     mint also writes its audit row. The verb never prints, stores or forwards the token.
+- **Forge read-back is off unless decided otherwise (D9).** Where the `auditor` key is held for a
+  posture run is an open decision for the human driver (**D9**, §8). This spec does not settle
+  it. Whatever D9 rules, two things hold. First, with no `auditor` key present, every
+  `forge[].capabilities` row reads `could-not-check` and the run exits 6 (AC-2); the reader
+  never falls back to another identity (`forge.go:48-51`). Second, until D9 is ruled the
+  brief's default is that the verb does not call the reader at all: those rows read
+  `could-not-check` with reason `forge-readback-off`, and no mint is attempted, so no token
+  file or audit row is written.
+- **The P3 config echo is unchanged and out of the export.** `posture` is not annotated
+  `noEcho`, so the `cellctl` pre-run hook writes the P3 config echo to **stderr** before the
+  verb starts (`cobra.go:476-487`; `noEcho` verbs and `deskd` are the exceptions, §2). The verb
+  does not suppress, bypass or alter it, and this spec adds no exemption to P3. That echo is
+  the compact digest line or the full block under the conditions in §2, and the full block
+  names logins, login maps and commit emails. **The posture document is stdout only.** stderr
+  is not part of the export. The no-secret rule (§3.4) covers stdout in full and, on stderr,
+  everything except the one P3 echo block at its head. Whether the posture verb should instead
+  suppress or reduce the echo is decision **D8** (§8).
+- **Audience: internal only.** The posture document names the adopter's repository slugs,
+  private and internal ones included, its provider host names and its forge settings. It is
+  meant for the adopter's own internal review. It is not a public attachment, and the schema
+  marks it so (a fixed `"audience": "internal"` leaf).
 - **Live or could-not-check.** Every field is a value read at run time or the literal state
   `could-not-check` with a fixed reason token. A field never falls back to a compiled default.
   A key that is legitimately unset reads `unset`, which is a read result, not a default.
@@ -163,10 +211,11 @@ Each field names its source. "Enum" means the value is one of a fixed list in th
 | `model.policy` | `cellModelPolicy` (`provider_defaults.go:162`): a loaded policy, or nil for legacy behaviour; a load error is could-not-check | enum `present`/`legacy`/`could-not-check` |
 | `model.policy_digest` | `ModelPolicy.SHA256` (`cellctl/policy.go:84`, set at `policy.go:225`) | `sha256:` + 64 lower hex; `unset` when `model.policy` is `legacy` |
 | `model.pins[]` | the loaded policy's tier models (`PolicyTier.Model`, `policy.go:52-56`) | model ids matching a fixed id pattern |
-| `provider.host` | the provider base URL | DNS host name only: no scheme user-info, path, query or port beyond a number |
+| `audience` | fixed by the schema | the literal `internal` (§3.2) |
+| `provider.host` | `CELL_PROVIDER_<NAME>_BASE_URL` (`cellctl/envkeys.go:395-400`), read the way `providerCredential` reads it (`cellctl/provider.go:88`). The verb parses the host only. It never reads `CELL_PROVIDER_<NAME>_TOKEN_ENV` or the variable that key names, so it never calls `providerCredential`, which reads that token (`provider.go:89`, `98`) | DNS host name only: no scheme user-info, path, query or port beyond a number |
 | `forge[].repo` | `ASSAY_ALLOWED_REPOS` entries | `owner/name` or `owner/*` slug pattern |
 | `forge[].backend` | forge resolution per repo | enum `github`/`gitlab` |
-| `forge[].capabilities` | `repohardenguard` rows under `auditor` | per row: enum `checked-ok`/`checked-wrong`/`not-available`/`could-not-check` |
+| `forge[].capabilities` | `repohardenguard` rows under `auditor`, only when the forge read-back runs (§3.2, D9); otherwise every row reads `could-not-check` | per row: enum `checked-ok`/`checked-wrong`/`not-available`/`could-not-check` |
 | `scope.write`, `scope.scan` | `deskroster repos` sets | slug lists |
 | `trust.counts` | roster | integers (humans, bots, roles). **Never logins** |
 | `autonomy[]` | one entry per surface listed by #8296's matrix | enum `off`/`on`/`could-not-check`, plus the surface id |
@@ -187,10 +236,12 @@ workflow file, a ruleset bypass) is read through the forge or reads could-not-ch
 
 ### 3.4 No-secret rule (tested)
 
-**Requirement A-NS.** No byte of any secret input appears in the posture document (stdout).
-No byte of any input appears in any stderr line the verb writes. The one stderr content outside
-the rule is the P3 config echo that `cellctl` prints before the verb runs (§3.2). It is named
-as a residual below. The rule is an **allow-list of emitted shapes**, never redaction:
+**Requirement A-NS.** No byte of any secret-class input (item 2) appears in the posture
+document (stdout). An emitted-by-design input appears only in the leaf the field list assigns
+it. No byte of any input appears in any stderr line the verb writes. The one stderr content
+outside the rule is the P3 config echo block that `cellctl` prints before the verb runs (§3.2).
+It is named as a residual below. The rule is an **allow-list of emitted shapes**, never
+redaction:
 
 1. Every leaf in `posture-v1` is one of: a schema enum value, an integer, a `sha256:` + 64 lower
    hex digest, a repo slug matching the `ASSAY_ALLOWED_REPOS` grammar, a DNS host name, an ISO
@@ -198,16 +249,42 @@ as a residual below. The rule is an **allow-list of emitted shapes**, never reda
    has **no free-form string field**. A diagnostic string, an error message or a raw config value
    is never emitted; a reason is a fixed token.
 2. **`TestPostureNoSecret`** (in `tools/desk/cmd/cellctl`) builds a fixture cell and plants a
-   distinct canary value in **every** input: every key of `roster.env`, every key of `cell.env`,
-   the provider catalogue and its key variables, `.assay-versions`, each process environment
-   variable the verb reads, and every forge read-back fixture response body. It runs the verb and
-   captures **both** streams. It asserts that no canary appears anywhere in stdout. On stderr it
-   first removes exactly the lines the P3 echo prints for the fixture configuration (the
-   fixture's `EffectiveConfigLines`, which a test binary always prints in full,
-   `configecho.go:48-51`). It asserts that those lines were present, so the removal is not
-   vacuous, and that no canary appears in what remains. The test enumerates its inputs from the
-   same registries the code reads (`TestEnvKeyRegistryIsComplete`'s table and the roster key list),
-   so a new input key without a canary fails the test.
+   distinct canary value in **every** input. The inputs fall into two classes, and the test
+   carries the classification as a table:
+   - **Emitted by design.** An input whose value a field prints: `ASSAY_ALLOWED_REPOS` entries
+     and the scan set (`forge[].repo`, `scope.write`, `scope.scan`), the policy's tier models
+     (`model.pins[]`), the host of `CELL_PROVIDER_<NAME>_BASE_URL` (`provider.host`) and the
+     `.assay-versions` digests (`pins[]`). Each gets a **shape-valid** canary: a valid slug, a
+     valid model id, a valid host, a valid digest. The test asserts each one appears in its
+     designated leaf and nowhere else on stdout.
+   - **Secret class.** Every other input: every other key of `roster.env` and `cell.env`
+     (logins, login maps and commit emails included), the provider catalogue, every process
+     environment variable the verb reads, and every forge read-back fixture response body. It
+     also covers credentials the verb must never read. The variable each
+     `CELL_PROVIDER_<NAME>_TOKEN_ENV` names (`envkeys.go:395-400`) holds a canary token. So do
+     the role credential fixtures: an `auditor` App key file on the fixture's App-credential
+     search path, a `<PREFIX>_TOKEN` cached-token file, and the token file whose path a stub minter
+     returns (`deskkit.SetRoleTokenMinter`, `roletoken.go:242-248`). The test asserts none of these
+     canaries appears anywhere on stdout.
+   - **Non-vacuity.** A canary that a loader refuses or does not apply turns its field into
+     `could-not-check`, and the test would then pass without the emit path running. So the test
+     asserts that the fixture configuration carries no problem, unrecognised key or NOTICE
+     (`configecho.go:14-16`, `253`). It also asserts that every field the fixture feeds reads a
+     value, never `could-not-check` or `unset`, and that every emitted-by-design canary was
+     found in its leaf. If D9 keeps a forge read-back, this case turns it on against a stub
+     forge and the stub minter, so `forge[].capabilities` is read too.
+   - **stderr, positional.** The test captures **both** streams. On stderr it expects the P3
+     echo as **one contiguous block at the head of stderr, before any verb output**, equal line
+     for line to the fixture's `EffectiveConfigLines` (a test binary always prints the full
+     block, `configecho.go:48-51`). It asserts that the block occurs exactly once, removes that
+     one block only, and asserts that no canary appears in what remains. A later line that
+     repeats an echo line, such as a forwarded child's stderr, is not removed, so a leak through
+     it still fails the test.
+   - **Registry-driven.** The test enumerates its inputs from the same registries the code reads
+     (`TestEnvKeyRegistryIsComplete`'s table and the roster key list). A new input key with no
+     canary and no class fails the test.
+   A second case runs with the forge read-back off (§3.2). It asserts that the stub minter is
+   never called and that no token file or audit row appears in the fixture config home.
 3. **`TestPostureShapeAllowList`** validates every leaf of the fixture output against the
    allow-list above and fails on any leaf that matches no shape.
 4. **Fail-first.** A committed mutation entry (the package's `<name>-mutations.json` convention,
@@ -216,17 +293,20 @@ as a residual below. The rule is an **allow-list of emitted shapes**, never reda
    red run.
 
 Logins and personal names are not secrets but are personal data (#8299). The posture document
-emits counts only, and the same canary test covers `ASSAY_HUMAN_LOGIN_MAP` and the trusted-login
-keys on stdout.
+emits counts only. `ASSAY_HUMAN_LOGIN_MAP` and the trusted-login keys are secret-class inputs
+in the canary test, so the test covers them on stdout.
 
 **Residual, stated: the stderr echo.** The P3 echo on the same run's stderr prints the full block
-whenever the configuration changed, the run is in CI or `ASSAY_CONFIG_ECHO` forces it
-(`configecho.go:11-28`). That block names the trusted logins, the login maps and the GitLab
-commit emails verbatim (§2). The posture export does not cover it. An adopter attaches stdout
-only. A caller that captures stderr in a log keeps that personal data in the log, as it does
-today for every other `cellctl` verb. The compact form, a digest and counts, is the default
-on an unchanged configuration. Decision **D8** records the alternative of having the posture
-verb suppress or reduce the echo.
+under any condition listed in §2: a configuration problem, an unrecognised key or a NOTICE; a run
+in CI; `ASSAY_CONFIG_ECHO` set to anything but `compact`; a changed digest; or a state record
+that cannot be read (`configecho.go:11-28`, `252-271`). That block names the trusted logins, the
+login maps and the GitLab commit emails verbatim, along with the write and scan sets, repo
+aliases, repo forges and callout settings (§2). The posture export does not cover it. An
+adopter attaches stdout only. A caller that captures stderr in a log keeps that data in the
+log, as it does today for every other echoing `cellctl` verb. The compact form, a digest and
+counts, prints only outside CI, on an unchanged configuration with a readable record and no
+problem or NOTICE. Decision **D8** records the alternative of having the posture verb suppress
+or reduce the echo.
 
 ## 4. Part B: compatibility matrix
 
@@ -393,14 +473,15 @@ Each needs the owner. Nothing here is chosen silently; the recommendation is a d
 | D5 | Is `approval-id` sensitive | (a) treat as sensitive, never emitted; (b) emit in posture | (a) until the owner says otherwise |
 | D6 | Enforcement point | (a) preflight only; (b) preflight + every `IsAllowedRepo` write. Option (b) touches 61 call lines in `deskkit` and 24 commands (§5.3), or it puts the check inside `IsAllowedRepo` itself. The empty-set echo says reads also depend on the set (`rosterconfig.go:2211`), so a check there could stop reads too. Which read paths call it was not inventoried (**unverified**) | (a) for v1, residual stated in §5.3. Option (b) is a change to every write tool, and it would be its own brief |
 | D7 | Part C design approval | the `DR-<slug>` ruling under lifecycle §4.4 | human only; no recommendation substitutes for it |
-| D8 | The P3 config echo on a posture run | (a) leave the echo unchanged on stderr; the export is stdout only and the echo is a stated residual (§3.2, §3.4); (b) the posture verb suppresses the echo or prints only the counts-and-digest form, with that exemption pinned by a test like the help-screen opt-in set (`configecho.go:104-126`) | (a), the default this spec takes: it adds no exemption to P3 and can be changed later. (b) narrows a trust-surface echo, so it needs the owner's ruling |
+| D8 | The P3 config echo on a posture run | (a) leave the echo unchanged on stderr; the export is stdout only and the echo is a stated residual (§3.2, §3.4); (b) the posture verb suppresses the echo or prints only the counts-and-digest form, with that exemption pinned by a test like the help-screen opt-in set (`configecho.go:104-126`). `cellctl` already has a per-verb opt-out, the `noEcho` annotation (`cobra.go:266`, `481-483`), which (b) could reuse | (a), the default this spec takes: it adds no exemption to P3 and can be changed later. (b) narrows a trust-surface echo, so it needs the owner's ruling |
+| D9 | **Open, for the human driver.** `auditor` key custody for the posture forge read-back. Reading `forge[].capabilities` mints the `auditor` App installation token, which writes a cached token file and an audit-ledger row (§2, §3.2). A cell's configuration does not hold that App's key today | (a) no forge read-back in `cellctl posture`: `forge[].capabilities` always reads `could-not-check`, and the adopter runs `repohardenguard` separately where the `auditor` key already lives; (b) an explicit per-run opt-in flag that uses the `auditor` key only if the operator has already placed it on the App-credential search path, with `could-not-check` when it is absent; (c) provision the `auditor` key into every cell's config home so posture always reads the forge | (a) for v1: no App credential is added to any cell's custody and the posture run makes no mint. (b) is the smallest widening if the driver wants live forge rows; (c) widens custody for every cell. This is a credential-custody decision, so it is the human driver's to rule; this spec takes none of the options. Until it is ruled, a brief implements the §3.2 interim default (no read-back, no mint). That default behaves like (a) but is not a ruling on it |
 
 ## 9. Acceptance examples
 
 | ID | Condition | Expected | Kind |
 |---|---|---|---|
-| AC-1 | A canary planted in `roster.env` (and in every other input) | absent from posture stdout. Absent from stderr once the fixture's P3 echo lines are removed, and those lines must be present (`TestPostureNoSecret`, §3.4) | failure case |
-| AC-2 | The forge read-back is unreadable (no `auditor` token, or a 403) | `forge[].capabilities` rows read `could-not-check`; exit 6; nothing defaulted | failure case |
+| AC-1 | A canary planted in `roster.env` and in every other input, the `_TOKEN_ENV` target and the role credential fixtures included | a secret-class canary is absent from posture stdout; an emitted-by-design canary is in its designated leaf only, and every fixture-fed field read a value. On stderr, the one P3 echo block at the head is present exactly once and is removed; no canary is in what remains (`TestPostureNoSecret`, §3.4) | failure case |
+| AC-2 | The forge read-back is off (the §3.2 default), or on with no `auditor` key, or the forge answers 403 | `forge[].capabilities` rows read `could-not-check`; exit 6; nothing defaulted. When it is off, no mint is attempted and no token file or audit row is written | failure case |
 | AC-3 | Policy on, record expired yesterday (UTC) | `deskroster preflight` exits 6, check `repo-authorization` checked-failed, reason `expired` | failure case |
 | AC-4 | No policy set | preflight output and exit code byte-identical to the pre-change binary on the same fixture | boundary |
 | AC-5 | The matrix marks Cursor on `k8s` as `supported` | `TestCompatMatrixMatchesCode` fails, naming the cell and `cursor.go` | failure case |
