@@ -10,7 +10,7 @@ design, names the controls it must not weaken, and lists the decisions that need
 owner before any implementation brief can start.
 
 Every citation below was read at public Assay commit
-`4bb62922718c22c3b47333043f1c4115f1de8113` (main, 2026-12-03). Line numbers refer to that
+`7e38536815113179c656d63bacc1a1cfe31f403a` (main, 2026-12-03). Line numbers refer to that
 commit. Behaviour that was not exercised (for example how a given cluster's kubelet lays out
 a Secret volume) is marked **unverified** and becomes a Verify row in a later brief, never an
 assumption here.
@@ -34,9 +34,11 @@ Observed at the pinned commit:
 2. **The manifests and their guard pin the PEM shape.** `containers/k8s/base/worker-desk.yaml`
    mounts a Secret read-only at `/run/secrets/assay` with `defaultMode: 0440` (lines 66–79)
    and runs as `999:999` with `fsGroup: 999` (lines 28–33). `containers/k8s/check.py`
-   (lines 290–309) requires exactly that inline env (`ASSAY_DESK`, `ASSAY_APP_PEM_FILE`,
+   (lines 290–307) requires exactly that inline env (`ASSAY_DESK`, `ASSAY_APP_PEM_FILE`,
    `GODEBUG`), exactly one Secret volume named `app-pem` with mode `0440`, and exactly the
-   `work` and read-only `app-pem` mounts. Any GitLab variant fails the guard today.
+   `work` and read-only `app-pem` mounts. It also refuses any pod that sets `initContainers`
+   (lines 260–262, "host namespaces and additional containers forbidden"), which the seed
+   step of Option A needs (section 3). Any GitLab variant fails the guard today.
 3. **Rotate-on-mint writes back; a Secret mount cannot take the write.** A rotation in
    `tools/desk/internal/credential/gitlab.go`:
    - opens a lock file **beside the custody path** with `O_CREATE` before contacting the
@@ -66,21 +68,24 @@ Observed at the pinned commit:
 
 ## 2. Security-control boundaries (must not weaken)
 
-These hold today. A design option that weakens any of them is rejected (section 4), not
-traded off. `containers/secrets.md` lines 28–31 already make weakening any of its controls
+The Status column says, row by row, what the cited code enforces today. **Enforced** means
+the cited lines implement the control at the pinned commit. **Target** means the control is
+not implemented on the cited paths today; the implementation brief must add it as a new
+control, with a test and a Verify row, rather than rely on it. A design option that weakens
+an enforced control is rejected (section 4), not traded off. `containers/secrets.md` lines 28–31 already make weakening any of its controls
 a human decision.
 
-| # | Control | Where it holds today | What the GitLab design must preserve |
-|---|---|---|---|
-| B1 | **Fail-closed preflight, exit 78.** A missing credential is a named error and a non-zero exit, with no degraded or anonymous mode. | entrypoint.sh 43–112; secrets.md §5 | A GitLab pod with no usable custody for its role exits `78` with the expected path named. An unset or unknown forge selector never relaxes a check. The GitHub path stays byte-for-byte the same in behaviour. |
-| B2 | **No ambient credential.** Nothing falls back to a host profile, a stored CLI login or an environment token the operator did not deliberately supply. | secrets.md §5 lines 360–375; entrypoint.sh 63–105 | The role credential comes only from the role's custody file. `GITLAB_TOKEN`, `GITLAB_PRIVATE_TOKEN`, `GH_TOKEN` or a `glab`/`gh` stored login never satisfies the preflight or a mint. |
-| B3 | **Credential never printed, never in env or argv.** | entrypoint.sh 21–24; adopting-assay-gitlab.md line 1266; gitlab.go (path-only output) | The preflight checks presence and shape and prints paths only. The token never enters an env var, a manifest, a command line or a log line. |
-| B4 | **No secret in any image layer.** | secrets.md §6; `scripts/layer-secret-scan.sh` | Unchanged. Adding `glab` (if ever chosen) changes no credential handling. |
-| B5 | **Custody file shape.** Regular file or same-directory link, mode exactly `0600`, owned by the desk user, no other role's file reachable through a link. | custodyowner_unix.go 23–27; gitlab.go 131–152, 236–250 | Unchanged. The container layout must satisfy it rather than the check being relaxed. |
-| B6 | **Rotate-on-mint atomicity.** One valid credential per role at any moment. Rotations are serialised by a per-role lock taken before the forge call. The successor is written temp-file → fsync → rename → dir-fsync and read back through the custody path. A post-rotation self-check must return 200. | gitlab.go 166–229, 432–470; spec.md §5 | Unchanged. The custody directory must be writable by the desk user so that both the lock and the rename succeed. A read-only target must fail **before** the forge call (it does today, through the lock open), never after. |
-| B7 | **Role separation.** Each role holds only its own credential. The manifests forbid a Secret shared between roles. | check.py 307–309; secrets.md §4.4 | One custody location per role, on that role's own volume. No volume holding custody is mounted into another role's pod. |
-| B8 | **No guessed API host.** Rotation refuses before contact when `GITLAB_API_BASE` is unset. | desktoken/gitlab.go 26–41; credential/gitlab.go 179–187 | Unchanged. The preflight requires it for a GitLab pod. It is a non-secret value and may be inline manifest env. |
-| B9 | **Pod isolation already enforced by the guard**: non-root `999:999`, no privilege escalation, dropped capabilities, no service-account token automount, no host or projected volumes. | worker-desk.yaml 22–35, 55–58; check.py 259, 282–286, 297–300 | Unchanged. In particular the pod gains no Kubernetes API credential (this rules out a self-writing Secret; see option C). |
+| # | Control | Cited code | Status | What the GitLab design must preserve |
+|---|---|---|---|---|
+| B1 | **Fail-closed preflight, exit 78.** A missing credential is a named error and a non-zero exit, with no degraded or anonymous mode. | entrypoint.sh 43–112; secrets.md §5 | Enforced | A GitLab pod with no usable custody for its role exits `78` with the expected path named. An unset or unknown forge selector never relaxes a check. The GitHub path stays byte-for-byte the same in behaviour. |
+| B2 | **No ambient credential.** Nothing falls back to a host profile, a stored CLI login or an environment token the operator did not deliberately supply. | secrets.md §5 lines 360–375; entrypoint.sh 63–105 | Target | The role credential comes only from the role's custody file. `GITLAB_TOKEN`, `GITLAB_PRIVATE_TOKEN`, `GH_TOKEN` or a `glab`/`gh` stored login never satisfies the preflight or a mint. |
+| B3 | **Credential never printed, never in env or argv.** | entrypoint.sh 21–24; adopting-assay-gitlab.md line 1266; gitlab.go (path-only output) | Target | The preflight checks presence and shape and prints paths only. The token never enters an env var, a manifest, a command line or a log line. |
+| B4 | **No secret in any image layer.** | secrets.md §6; `containers/scripts/layer-secret-scan.sh` | Enforced | Unchanged. Adding `glab` (if ever chosen) changes no credential handling. |
+| B5 | **Custody file shape.** Regular file or same-directory link, mode exactly `0600`, owned by the desk user, no other role's file reachable through a link. | custodyowner_unix.go 23–27; gitlab.go 131–152, 236–250 | Target (ownership); enforced (mode, link rule) | The mode and link checks are unchanged; the container layout must satisfy them rather than the check being relaxed. Ownership by the desk user is **not** checked today: `custodyowner_unix.go` 23–27 tests the permission bits only (`perm != 0o600`). The implementation brief adds an owner check as a new control, with a test and a Verify row. |
+| B6 | **Rotate-on-mint atomicity.** One valid credential per role at any moment. Rotations are serialised by a per-role lock taken before the forge call. The successor is written temp-file → fsync → rename → dir-fsync and read back through the custody path. A post-rotation self-check must return 200. | gitlab.go 166–229, 432–470; spec.md §5 | Enforced | Unchanged. The custody directory must be writable by the desk user so that both the lock and the rename succeed. A read-only target must fail **before** the forge call (it does today, through the lock open), never after. |
+| B7 | **Role separation.** Each role holds only its own credential. The manifests forbid a Secret shared between roles. | check.py 308–310 | Enforced | One custody location per role, on that role's own volume. No volume holding custody is mounted into another role's pod. |
+| B8 | **No guessed API host.** Rotation refuses before contact when `GITLAB_API_BASE` is unset. | desktoken/gitlab.go 26–41; credential/gitlab.go 179–187 | Enforced | Unchanged. The preflight requires it for a GitLab pod. It is a non-secret value and may be inline manifest env. |
+| B9 | **Pod isolation already enforced by the guard**: non-root `999:999`, no privilege escalation, dropped capabilities, no service-account token automount, no host or projected volumes. | worker-desk.yaml 22–35, 55–58; check.py 258–262, 282–286, 298–300 | Enforced | **Must narrow under Option A.** check.py 260–262 refuses any pod that sets `initContainers`. Option A's seed step needs one, so that refusal must narrow to exactly one init container with a fixed image, command, mounts and securityContext; every other init container, and everything else the guard refuses today, stays refused. The narrowing is part of the D1/D2 ruling (section 6). Under A′ the refusal is unchanged. In every option the pod gains no Kubernetes API credential (this rules out a self-writing Secret; see option C). |
 
 ## 3. Design options
 
@@ -88,7 +93,8 @@ a human decision.
 
 The role's custody file lives at the default config-home path on its own `work` PVC
 (`/work/.config/assay/gitlab-<role>.token`, `0600`, owner `999`). The directory is `0700`
-and owned by `999`. Rotation then works unchanged: the lock and the temp file land in a
+and owned by `999`. The provider checks the `0600` mode but not the owner today (B5); the
+owner check is a new control the implementation adds. Rotation then works unchanged: the lock and the temp file land in a
 directory only the desk user can write, and the successor persists across pod restarts
 because the PVC is retained (`persistentVolumeClaimRetentionPolicy: Retain`,
 worker-desk.yaml lines 10–12).
@@ -97,7 +103,8 @@ The first value has to get onto the PVC once. Proposed: a **seed-if-absent** ste
 an init container that mounts the role's seed Secret read-only plus the `work` PVC, and
 copies the seed into custody (`0600`) **only when no custody file exists**. The main
 container never mounts the seed Secret, so the running desk cannot see the seed path. After
-the first rotation the seed value is dead at the forge.
+the first rotation the seed value is dead at the forge. The guard refuses every init
+container today (check.py 260–262), so choosing A means narrowing that refusal (B9, D1/D2).
 
 - **Restart:** custody already exists, so the seed step does nothing and the live value is
   kept. It never overwrites live custody with the (dead) seed. Doing that would be the
@@ -114,11 +121,16 @@ the first rotation the seed value is dead at the forge.
   expiry backstop (spec §5) bounds that window, and the decision on whether to require
   encrypted, non-backed-up storage is D5. The role's agent can read its own credential, as
   it can read the PEM today. That is not a change in exposure.
+- **Group bits from `fsGroup` (unverified).** The pods set `fsGroup: 999` with
+  `fsGroupChangePolicy: OnRootMismatch` (worker-desk.yaml lines 28–33). Kubelet ownership
+  management on a volume can add group read/write bits to its files. A custody file left at
+  `0660`, for example after a volume restore, would fail the exact-`0600` check (B5) and lock
+  the role out. This was not exercised and becomes a Verify row (section 7, item 4).
 
 ### Option A′ — the same, seeded by the entrypoint instead of an init container
 
 The same layout, but `entrypoint.sh` performs seed-if-absent from a read-only seed mount in
-the main container. It is simpler (no init container, a smaller `check.py` change), but the
+the main container. It is simpler (no init container, so the `initContainers` refusal stays as it is), but the
 boot script becomes a credential **writer**, and the dead seed stays mounted beside the
 running agent for the life of the pod. It is acceptable on the boundaries above. It is not
 recommended because it widens what the entrypoint does from "check presence" to "write
@@ -188,8 +200,8 @@ brief may start. None is decided by this draft. Each has a recommended default.
 
 | # | Decision | Options | Recommended default |
 |---|---|---|---|
-| D1 | Custody location | A (PVC, init-container seed) · A′ (PVC, entrypoint seed) · B (external store) | **A**. B stays a later, separately ruled extension. |
-| D2 | Seed lifecycle | seed-if-absent only · operator places the first file by hand (no seed Secret at all) | **Seed-if-absent**, init container only, seed never mounted in the main container. Never overwrite existing custody. |
+| D1 | Custody location | A (PVC, init-container seed) · A′ (PVC, entrypoint seed) · B (external store) | **A**. B stays a later, separately ruled extension. Choosing A also rules on narrowing the guard's `initContainers` refusal (check.py 260–262; B9) to the one seed container shaped in D2. A′ leaves that refusal unchanged. |
+| D2 | Seed lifecycle | seed-if-absent only · operator places the first file by hand (no seed Secret at all) | **Seed-if-absent**, init container only, seed never mounted in the main container. Never overwrite existing custody. The ruling fixes the one init container the guard will then accept: its image, command, mounts and securityContext. |
 | D3 | Forge selector default | unset → `github` · unset → exit 78 (explicit everywhere) | **Unset → `github`**, so existing manifests and `desk-run.sh` users see no change. An unknown value exits 78. |
 | D4 | `glab` in the base image | add a pinned `glab` · leave it out | **Leave it out.** No desk path needs it; renewal is a human-run, owner-PAT operation outside the desk. |
 | D5 | At-rest requirements for the custody PVC | document only · require an encrypted StorageClass and exclusion from backups in the GitLab overlay | **Document and make it a `check.py` NOTICE**, not a hard refusal, because the StorageClass is cluster-specific. Open to a stricter ruling. |
@@ -220,14 +232,23 @@ The briefs below are written only after the record above is approved. Each cites
    and a mutation proof that dropping any check turns a test red. `desk-run.sh` gains the
    matching docker/compose surface.
 3. **Kubernetes.** A GitLab component or overlay (init-container seed, no `app-pem` volume,
-   `ASSAY_FORGE`/`GITLAB_API_BASE` inline env). `check.py` accepts exactly that variant and
-   still refuses everything it refuses today. A positive-control fixture shows a GitLab
-   manifest that mounts the seed in the main container, or puts a token in env, is refused.
+   `ASSAY_FORGE`/`GITLAB_API_BASE` inline env). Under Option A, `check.py`'s `initContainers`
+   refusal (lines 260–262) narrows to exactly this rule: a GitLab pod may set one init
+   container, and only one, whose image, command, mounts (the role's seed Secret read-only
+   and the `work` PVC) and securityContext equal the values fixed by the D2 ruling. Any other
+   init container, a second one, or any `ephemeralContainers`, is still refused, and so is
+   everything else the guard refuses today. Positive-control fixtures, each of which the
+   guard must refuse: a GitLab manifest with an init container that differs from the accepted
+   one in image, command, mounts or securityContext; one with two init containers; a GitHub
+   manifest with any init container; one that mounts the seed in the main container; and one
+   that puts a token in env.
 4. **Rotation under the container user.** Tests as `999:999` on a non-root filesystem:
    - rotate succeeds and persists;
    - a restart keeps the live value, and the seed never overwrites it;
    - a read-only custody directory refuses **before** any forge contact;
-   - a lost PVC reports the lockout with the recovery path named.
+   - a lost PVC reports the lockout with the recovery path named;
+   - custody stays exactly `0600` across a pod restart and a volume re-attach under
+     `fsGroup: 999` (Option A, **unverified** today; see "Group bits from `fsGroup`").
 
    Each check that needs a GitLab instance names a **non-production** instance in the
    Verify table's `Env` column (`service:<name>`). These checks are never hermetic CI.
