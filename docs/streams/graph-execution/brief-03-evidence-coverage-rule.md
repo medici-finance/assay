@@ -1451,6 +1451,95 @@ Ranking: the revision-shape bounds come first, then the exit codes, then the sea
 
 **VERIFY: BLOCKED** — row 9 recorded fail and held on its check definition (medici-finance/assay#7773, open; main-wide lint red medici-finance/assay#4823 as context), and row 10 recorded could-not-run and held on its check definition (medici-finance/assay#1927, open). Witness at 77ff0f2222a2: the other 12 rows pass with their Expect met (10 in the bracketed network-off container, digest match, row 1 included; 2 on the host). No delivered obligation was observed failing. Coverage stays held.
 
+### Non-implementer verifier re-run — 2026-12-03 claude-opus-5-5 verifier at 3cc6967ba3da (container + host verifyrun witness; BLOCKED: row 10 held on check-definition, medici-finance/assay#1927; row 9 credited through the rule-51 lane)
+
+A fresh, independent claude-opus-5-5 verifier (tier strong) ran this pass against merged main 3cc6967ba3daa2abefce10f94aa99440555a42cb. The runner is not the implementer. Frontmatter: `gate: model`, `risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}`.
+
+`deskdispatch --check-verifier` admitted the run before any row ran (rc=0, attestation medici-finance/assay#8228). `deskpathguard rederive` re-derived all 14 rows from the base 3cc6967ba3da, with 0 author-added.
+
+The home was a clean detached checkout of that commit. The host lane ran first on the clean tree and appended its witness to this section; the admission bracket then admitted the tree carrying that append, and nothing in the home changed between open and close.
+
+Tools came from the installed release v1.0.97 (statusgen v1.0.97, git 2.56.1 on the host). The verify-runner image was the v1.0.97 release image pinned by digest (the house pin), launched by digest only and run natively, with git 2.56.1 and go1.27.4 (linux/arm64) inside it.
+
+Times are UTC, 2026-12-03. This is one admission, in two lanes with disjoint `--rows` selections that together cover the whole table. The host lane ran first and the bracketed container lane last:
+- Host rows 6, 7, 9 and 10 ran 08:44:51Z to 08:53:32Z through `statusgen verifyrun --rows 6,7,9,10 --rule51`, with a fresh HOME and no forge credential in the row environment.
+- A supplemental reading of row 10 followed at 08:53:50Z to 08:53:55Z.
+- The admission bracket opened at 08:55:09Z, with a fresh module cache and a roster copy. Container rows 1, 2, 3, 4, 5, 8, 11, 12, 13 and 14 ran 08:55:43Z to 08:57:19Z under `--network none`, a read-only root and checkout, `--cap-drop ALL`, no-new-privileges, a non-root uid, the module cache mounted read-only and GOPROXY=off. The checkout was a byte copy of the home with its own .git at the same source; the container run re-derived the receipt's tree digest from it. The bracket closed at 08:57:40Z, and `--bracket-digest` reported verdict=match.
+
+**Changes since the prior source, 77ff0f2222a2.**
+- This brief changed in two ways: the 2026-11-25 Evidence appends, and the Verify-row repair merged in medici-finance/assay#7786 (dd00cdc5b2, 38267e4575, 4322ea54d8). That repair rewrote row 9 to `cd statusgen && go run . --root .. --lint` with Expect `exit 0; LINT: PASS`, which is rule 51's exact class, and added the line naming the `--rule51` host lane. Rows 1 to 8 and 10 to 14 are unchanged.
+- The only coverage-adjacent code change is 61527f5738, which compares evidence coverage across local revisions (a new replay path and flag). It adds no risk literal.
+- Each claim's exit codes, revision bounds and tree-SHA truncation keep the same values; only line numbers moved.
+
+**Container witness** (bracketed, network-off, release-pinned image):
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd statusgen && go test -run TestCoverage ./...` | pass exit=0 sandbox=container-netns | sha256:c55819521569 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd statusgen && go test -run TestCoverageWrongRevisionHolds ./...` | pass exit=0 sandbox=container-netns | sha256:163e777ace05 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd statusgen && go test -run TestCoverageCouldNotCheckIsNotPass ./...` | pass exit=0 sandbox=container-netns | sha256:8a8e3c4f2a56 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd statusgen && go test -run TestAutoFlipRefusesUnreleasedCoverage ./...` | pass exit=0 sandbox=container-netns | sha256:3b182e294323 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd statusgen && go test -run TestCoverageJoinRequiresIntegrationRow ./...` | pass exit=0 sandbox=container-netns | sha256:2c5f5b41dedd | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd statusgen && go test -run TestAutoFlipNoOverride ./... && go test -run TestEvidenceActor ./...` | pass exit=0 sandbox=container-netns | sha256:fbfb44ec7f17 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd statusgen && go test -count=1 -v -run TestCoverageAdviceCannotSupplyWitness ./...` | pass exit=0 sandbox=container-netns | sha256:c71b347ad097 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd statusgen && go test -count=1 -v -run TestCoverageAcceptanceDigestChanged ./...` | pass exit=0 sandbox=container-netns | sha256:3446a740973b | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 13 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestCoveragePolicyDependencyChanged.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestCoveragePolicyDependencyChanged$" ./... > "$wi_out" && grep -q -- "--- PASS: TestCoveragePolicyDependencyChanged " "$wi_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `(cd statusgen && wi_out=$(mktemp "${TMPDIR:-/tmp}/assay-TestCoverageReuseDoesNotRetargetPass.XXXXXX") && trap 'rm -f "$wi_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestCoverageReuseDoesNotRetargetPass$" ./... > "$wi_out" && grep -q -- "--- PASS: TestCoverageReuseDoesNotRetargetPass " "$wi_out")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:bed8688325001d4b525d1087e317f9587a87e4234a5ba7cd034bd8386846be93
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8228 run=5d6b9ac2e4a85ec38eae47a5582880580f68391c5cf37e376cd2b86f904d646b source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/graph-execution/brief-03-evidence-coverage-rule.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=5d6b9ac2e4a85ec38eae47a5582880580f68391c5cf37e376cd2b86f904d646b source=3cc6967ba3daa2abefce10f94aa99440555a42cb tree=sha256:bed8688325001d4b525d1087e317f9587a87e4234a5ba7cd034bd8386846be93 witness=sha256:0af3856050e657019a1022cb32e90ca86af378d118140e80132b696830b22fe7 opened=2026-12-03T08:55:09Z closed=2026-12-03T08:57:40Z before=receipt after=check-verifier
+
+**Host witness** (rows 6, 7, 9 and 10, `statusgen verifyrun --rows 6,7,9,10 --rule51`, in the same home at the same source):
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 6 | `statusgen --coverage --json --root . > /tmp/ge03.json; python3 -c 'import json;d=json.load(open("/tmp/ge03.json"));print(sorted({c["result"] for b in d for c in b["claims"]}))'` | pass exit=0 | sha256:8140107c23b5 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `grep -c 'observe' spec/workflow-pattern-v1.md schemas/workflow-pattern-v1.json spec/lifecycle-v1.md` | pass exit=0 | sha256:38af6536faaa | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd statusgen && go run . --root .. --lint` | fail exit=1 rule51=pass forge-rc=0 forge-out=sha256:f58edb2a069b pin=v1.0.97 cred=verifier-run-read cred-digest=sha256:704e0e524935 stamp=sha256:ca391c87a46e3a5e6e4bdf3866c7ef764d224aea410bd889609c39e3362126e0 | sha256:9b05aa05e8c2 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `statusgen --consumers --brief graph-execution/03 --root .; echo rc=$?` | fail exit=0 | sha256:45d17d315ca8 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8228 run=5d6b9ac2e4a85ec38eae47a5582880580f68391c5cf37e376cd2b86f904d646b source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/graph-execution/brief-03-evidence-coverage-rule.md model=claude-opus-5-5 tier=strong
+
+**Supplemental readings (no acceptance credit).**
+- Row 10, run directly with the same installed binary and a fresh HOME, derives the delivery from history without a Verification-Table marker: 909101d1aa20 (its message names Brief: graph-execution/03), pinned to its first parent de45ad17171a. It found 4 routing claims corroborated, 0 disproved and 2 unchecked (the two out-of-scope entries), printed PRODUCER-DELIVERY: COULD-NOT-CHECK, and exited 0. The verifyrun cell records exit 0 against an Expect it reads as 2, because `; echo rc=$?` masks the exit status and the Expect names two outcomes. That check-definition question stays on medici-finance/assay#1927, read open during this run; this pass does not credit the row.
+- Row 7's output hash (sha256:38af6536faaa) is byte-identical to the 2026-11-25 run's, so its counts are unchanged.
+
+**Reasoning.** Thirteen of the fourteen rows pass under a tree-stamped verifyrun witness on merged main 3cc6967ba3da:
+- 10 rows in the bracketed network-off container (digest match): rows 1, 2, 3, 4, 5, 8, 11, 12, 13 and 14. Rows 2, 3, 4, 5, 11, 12, 13 and 14 each select their test by its full name. Rows 13 and 14 hash to the empty output, because the row redirects go test into a temp file and passes only on its grep.
+- 3 rows on the host: rows 6 and 7 pass exit=0, and row 9 passes through the rule-51 lane. Row 9's offline lint exited 1, and the admitted forge-backed run of the pinned v1.0.97 binary exited 0 with LINT: PASS under the run's verifier read credential (`rule51=pass forge-rc=0`, stamp bound in the Result cell). Rule 51 credits that stamp, so row 9 counts as pass. The redefinition in medici-finance/assay#7786 answers the question medici-finance/assay#7773 tracked; this pass records the credited result and does not close that issue.
+
+One row does not pass, and it is not an observed failure of an obligation this brief delivered:
+- Row 10 is recorded `could-not-run` and stays held on its check definition (medici-finance/assay#1927). The consumers gate produced no decisive reading for the row's Expect: it printed PRODUCER-DELIVERY: COULD-NOT-CHECK with 0 disproved.
+
+The run is therefore recorded as BLOCKED against row 10's check definition. A fresh verifier dispatch is due once medici-finance/assay#1927 re-authors row 10.
+
+**Risk-bearing values.** The trigger did not fire. Risk metadata is present, irreversible is no, and the change is statusgen tooling. The values were enumerated anyway and re-read at 3cc6967ba3da over statusgen/coverage.go, statusgen/evaluation/coverage.go, coverage_api.go, coverage_repo.go, identity.go and the verifyrun truncation. The read-set floor's own constants belong to build-less-brittle/15 and are not enumerated here. Every entry can be reversed by an edit and a redeploy.
+
+Ranking: the revision-shape bounds come first, then the exit codes, then the search bound and the version label.
+- RISK-VALUE: DERIVED — TreeSHALen = 12 @ statusgen/evaluation/coverage_api.go:22.
+  - statusgen/coverage.go:51 aliases it, and statusgen/coverage.go:360-361 and statusgen/verifyrun.go:1417-1418 truncate to it. The witness writer and the coverage reader share one constant.
+  - At 12 hex digits, the chance that a random tree SHA matches by coincidence is 2^-48.
+- RISK-VALUE: DERIVED — hexRevisionRe = `^[0-9a-fA-F]{12,40}$` @ statusgen/evaluation/coverage.go:581.
+  - The lower bound equals TreeSHALen, the exact length verifyrun writes, and 40 is a full SHA-1 id.
+  - Hex-only stops a symbolic ref from tracking HEAD. A longer value is refused, and that can only hold a claim, never release it.
+- RISK-VALUE: DERIVED — minRevisionTokenLen = TreeSHALen (12) @ statusgen/evaluation/coverage.go:567. It is the same floor, and a shorter value resolves could-not-check.
+- RISK-VALUE: DERIVED — acceptance revision length 40 or 64, lowercase hex only @ statusgen/evaluation/coverage.go:453.
+  - These are full SHA-1 and SHA-256 object ids, the two git object formats.
+  - An abbreviated or symbolic value resolves could-not-check, so a wrong value can only over-hold.
+- RISK-VALUE: DERIVED — coverageExitOK = 0, coverageExitCouldNot = 2 @ statusgen/coverage.go:427-428.
+  - This is Task 5's literal contract, "Exit 0; exit 2 on an unreadable tree".
+  - Row 6's witness observed exit 0 on the real tree.
+- RISK-VALUE: DERIVED — DefaultMaxLandingCandidates = 1000 @ statusgen/evaluation/coverage_repo.go:105.
+  - It bounds the cost of the squash-landing search. A witness past the bound is could-not-check, never assumed landed, so the bound can only over-hold.
+  - It is a reversible operational knob and ranks last.
+- RISK-VALUE: DERIVED — EvaluatorVersion = "statusgen-evaluation/6" @ statusgen/evaluation/identity.go:13.
+  - It is a label, not a threshold. It must change whenever a verdict can change for the same observations; it is unchanged since 321cdceb0.
+  - Its exact value carries no bound.
+- RISK-VALUE: NAMED, NOT DERIVED — isBoardBookkeepingPath: p == "STATUS.md" or prefix "docs/streams/" @ statusgen/evaluation/coverage.go:841-842 — accepted residual, ruled on medici-finance/assay#2339 (decision A, recorded in this brief's Review section). It is not counted as a row failure.
+  - A change made only under docs/streams, or only to STATUS.md, never stales a witness in the conservative scope.
+  - A row that reads docs/streams could keep a reused pass after an edit there.
+
+**VERIFY: BLOCKED** — row 10 recorded could-not-run and held on its check definition (medici-finance/assay#1927, open). Witness at 3cc6967ba3da: the other 13 rows pass (10 in the bracketed network-off container, digest match; 3 on the host, row 9 credited through the rule-51 lane). No delivered obligation was observed failing. Coverage stays held on row 10.
+
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table.
 Reviewer question: name one input state in which coverage reports `released` while a
