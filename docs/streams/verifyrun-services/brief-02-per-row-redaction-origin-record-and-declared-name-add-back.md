@@ -11,6 +11,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: "Reopens the admitted-row scrub: a declared ASSAY_TEST_* value is added back to a tagged row after the scrub. The human confirms the add-back is reachable only through the redaction and origin path, that ASSAY_TEST_DOCKER_* never passes, and that untagged rows are unchanged."
 decision-trigger: creation
 decision-issue: 8271
+design: DR-verifyrun-pg-lane
 issues: []
 outcome: none
 schema: brief-v2

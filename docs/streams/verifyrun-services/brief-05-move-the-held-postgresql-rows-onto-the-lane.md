@@ -11,6 +11,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: "Changes the acceptance contract of delivered briefs (an Env cell decides what a row receives) and re-opens their verification. The driver approves each transition by name, row by row; no earlier result gains credit."
 decision-trigger: creation
 decision-issue: 8271
+design: DR-verifyrun-pg-lane
 issues: []
 outcome: none
 schema: brief-v2

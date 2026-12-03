@@ -11,6 +11,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: "Starts a process and injects a generated database credential inside admitted rows. The human confirms the lane is reachable only in the witness Job with the explicit flag, fails closed everywhere else, tears down every server, and keeps the credential out of every record."
 decision-trigger: creation
 decision-issue: 8271
+design: DR-verifyrun-pg-lane
 issues: []
 outcome: none
 schema: brief-v2
