@@ -27,7 +27,7 @@ gate-why: >-
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 decision-trigger: creation
 decision-issue: 5877
-ruling: "https://github.com/medici-finance/assay/issues/5877#issuecomment-7381248822"
+ruling: "https://github.com/medici-finance/assay/issues/5877#issuecomment-7382159805"
 issues: [5877]
 schema: brief-v2
 version: 1
