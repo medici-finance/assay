@@ -4,10 +4,14 @@ Runs the statusgen root package as two `go test` processes over a verified
 disjoint split of its top-level tests (statusgen/test-sharded.sh), so each
 process keeps go test's default 10m package timeout with margin. No timeout
 is raised and every test still runs exactly once: the script exits non-zero,
-before running any test, if the test list has a line it cannot select by
-exact name, if the list is empty, if a declared Test is missing from it, if
-the shard count is not an integer of at least 1, or if a shard's -run pattern
-is over Linux's single-argument limit; and it exits 1 unless every shard ran.
+before running any test, if `go list ./...` (given the same build flags as
+the tests) fails, prints nothing or omits the root package, if the test list
+has a line it cannot select by exact name, if the list is empty, if a
+declared Test is missing from it, if the shard count is not an integer of at
+least 1, if a shard's -run pattern would be over Linux's single-argument
+limit, or if a flag would skip or select tests (-run, -skip, -count below 1,
+-args, -C, on the command line or in GOFLAGS); and it exits 1 unless every
+shard was started and none reported no tests to run.
 
 Until a maintainer applies this patch, no CI job runs statusgen/test-sharded.sh:
 CI on the pull request that adds it is green without exercising it.
