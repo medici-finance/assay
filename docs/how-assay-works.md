@@ -111,9 +111,10 @@ raw idea to done, and who is allowed to do what at each step.
 - **review** — a non-author pass judges quality (claim 3 above) before anything merges.
 - **HUMAN MERGE** — a human presses merge. No desk or agent merges a product-code change
   on its own; this is a deliberate human checkpoint, not an automation gap. A few narrow
-  automated writes are not product-code merges: the board's single writer pushes the
-  generated `STATUS.md`, and an optional workflow merges reviewed, verifier-authored
-  Evidence PRs confined to `docs/streams/`. Each is listed, with its default and the
+  automated writes are not product-code merges. For example, the board's single writer
+  pushes the generated `STATUS.md`, the verifier lands Evidence and status flips under
+  `docs/streams/`, and an optional workflow merges reviewed, verifier-authored Evidence PRs
+  confined to that directory. Each is listed, with its default and the
   setting that controls it, in the
   [autonomy and human-gate control matrix](autonomy-control-matrix.md).
 - **verify** — after merge, a non-implementer re-runs the Verify table on the merged
