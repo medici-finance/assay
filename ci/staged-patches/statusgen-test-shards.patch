@@ -1,0 +1,40 @@
+Staged for a maintainer: workflow files are not changed by this pull request.
+
+Runs the statusgen root package as two `go test` processes over a verified
+disjoint split of its top-level tests (statusgen/test-sharded.sh), so each
+process keeps go test's default 10m package timeout with margin. No timeout
+is raised and every test still runs exactly once.
+
+Apply with `git apply ci/staged-patches/statusgen-test-shards.patch`.
+
+Companion edits the maintainer makes in the same change (not in this patch):
+- tools/desk/internal/deskkit/citrigger_test.go: the six registry rows whose
+  runInvokes name `cd statusgen && go test ./...` (three of them with
+  `&& go vet ./...`) must name `bash statusgen/test-sharded.sh` instead, or
+  TestCrossModuleTestsAreTriggeredByWhatTheyRead reports the command gone.
+- .github/workflows/release.yml, step "Test and vet statusgen": the same
+  two-line replacement, so the release gate keeps matching PR CI.
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index eeaa32fa09..ea3ea1d0af 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -235,13 +235,17 @@ jobs:
+
+       # Run before the all-module sweep: statusgen alone does not depend on the
+       # desk child compiled by its offline bridge test. Match the release gate.
++      # The root package runs as two `go test` processes over a verified
++      # disjoint split of its top-level tests (test-sharded.sh), so each keeps
++      # the default 10m package timeout with margin; one process ran 377-534s.
+       - name: Test and vet statusgen
+         if: matrix.shard == 'rest'
+         run: |
+           set -euo pipefail
+           go version
+           bash statusgen/prepare-test-deps.test.sh
+-          cd statusgen && go test ./... && go vet ./...
++          bash statusgen/test-sharded.sh
++          cd statusgen && go vet ./...
+
+       - name: Build and vet every module
+         if: matrix.shard == 'rest'
