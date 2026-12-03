@@ -26,6 +26,8 @@ gate-why: >-
   the one the implementation enforces.
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 decision-trigger: creation
+decision-issue: 5877
+ruling: "https://github.com/medici-finance/assay/issues/5877#issuecomment-7382159805"
 issues: [5877]
 schema: brief-v2
 version: 1
@@ -185,10 +187,15 @@ Options:
 3. **Hold.** Keep the hand-written k8s `DESKD=0` recipe and close #5877 for k8s cells only.
    The second cell still has no cadence or status.
 
-Default if no answer: none. This blocks until answered. Nothing in this brief is built under
-option 3, and a credential path is not opened by silence. If option 2 is chosen, replace
-`CELL_KIND=peer` with `CELL_KIND=house` plus `CELL_IDENTITY=cell` throughout. The test names
-are written to fit either option and do not change.
+Default if no answer: none — blocks until answered
+
+Nothing in this brief is built under option 3, and a credential path is not opened by
+silence. If option 2 is chosen, replace `CELL_KIND=peer` with `CELL_KIND=house` plus
+`CELL_IDENTITY=cell` throughout. The test names are written to fit either option and do not
+change.
+
+**Ruled 2026-12-03: option 1, a new kind `peer`, with the boundary above accepted**
+(#5877, the comment linked in this brief's `ruling:` field).
 
 ## Ground rules
 
