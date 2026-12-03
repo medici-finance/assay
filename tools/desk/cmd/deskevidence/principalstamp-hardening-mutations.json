@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskevidence/ -run '^(TestPrincipalStampRefusesUnreadable|TestLandedPrincipalBackstop|TestPrincipalStampReadsBodyNotFrontmatter|TestPrincipalStampRelandedRowUnderNewHeader|TestPrincipalStampRefusesControlInAnyLine|TestMergeEvidenceLocatesBodySection|TestStampRefusesPipelessRow|TestStampRefusesSecondHeading|TestStampRefusesRunnerMarkup|TestStampRefusesRunnerHeader|TestStampAppendAfterAttest|TestStampRefusesLayoutRows|TestStampRefusesShownComment|TestStampRefusesShownHeading|TestStampRefusesOutsideRows|TestStampLayoutShapesAllowed|TestStampHeaderOnBranchRows|TestStampRefusesLinkedRunner|TestStampRefusesLinkedAppCell|TestStampRefusesLinkedLayout|TestStampLinkShapesAllowed|TestStampRowsAfterAttest|TestStampRefusesFoldedRunner|TestStampRefusesFoldedLayout|TestStampRefusesFoldedNoteLine|TestStampFoldShapesAllowed|TestStampRefusesShapeFamily|TestShowsAppRunAnyNonASCII|TestStampLandsCJKTags|TestStampShapeRegionAllowed|TestStampRefusesShownOnly|TestStampRefusesBlankLead|TestStampRefusesBlankLeadNote|TestShowsAppRunLeadWord|TestShowsTagBlankInside|TestStampBlankLeadAllowed|TestStampCodeSpanTagReading|TestShowsAppRunGlyphLead|TestShowsAppRunShownLead|TestShowsAppRunKeepsRefusalInContext|TestShownTextsFailClosedPastCap|TestMathTextsCharacterCodes|TestHiddenReadingsStopAtBudget|TestMathTextsBarIsNoBracket|TestMathTextsFailClosedOnUnnamedWord|TestStampUnnamedMathLeadRefused)$' -count=1 -timeout=300s",
+  "test": "go test ./cmd/deskevidence/ -run '^(TestPrincipalStampRefusesUnreadable|TestLandedPrincipalBackstop|TestPrincipalStampReadsBodyNotFrontmatter|TestPrincipalStampRelandedRowUnderNewHeader|TestPrincipalStampRefusesControlInAnyLine|TestMergeEvidenceLocatesBodySection|TestStampRefusesPipelessRow|TestStampRefusesSecondHeading|TestStampRefusesRunnerMarkup|TestStampRefusesRunnerHeader|TestStampAppendAfterAttest|TestStampRefusesLayoutRows|TestStampRefusesShownComment|TestStampRefusesShownHeading|TestStampRefusesOutsideRows|TestStampLayoutShapesAllowed|TestStampHeaderOnBranchRows|TestStampRefusesLinkedRunner|TestStampRefusesLinkedAppCell|TestStampRefusesLinkedLayout|TestStampLinkShapesAllowed|TestStampRowsAfterAttest|TestStampRefusesFoldedRunner|TestStampRefusesFoldedLayout|TestStampRefusesFoldedNoteLine|TestStampFoldShapesAllowed|TestStampRefusesShapeFamily|TestShowsAppRunAnyNonASCII|TestStampLandsCJKTags|TestStampShapeRegionAllowed|TestStampRefusesShownOnly|TestStampRefusesBlankLead|TestStampRefusesBlankLeadNote|TestShowsAppRunLeadWord|TestShowsTagBlankInside|TestStampBlankLeadAllowed|TestStampCodeSpanTagReading|TestShowsAppRunGlyphLead|TestShowsAppRunShownLead|TestShowsAppRunKeepsRefusalInContext|TestShownTextsFailClosedPastCap|TestMathTextsCharacterCodes|TestHiddenReadingsStopAtBudget|TestMathTextsBarIsNoBracket|TestMathTextsFailClosedOnUnnamedWord|TestStampUnnamedMathLeadRefused|TestStampLandsCodeInCommand|TestStampRefusesTextBesideCode|TestStampLandsAngleBesideCode)$' -count=1 -timeout=300s",
   "control": {
     "name": "unreadable-cell refusal not consulted",
     "file": "cmd/deskevidence/principalstamp.go",
@@ -1158,6 +1158,24 @@
       "file": "cmd/deskevidence/principalstamp.go",
       "old": "\t\tunread = unread || slices.ContainsFunc(toks, func(t mathToken) bool { return t.unnamed })\n",
       "new": "\t\tunread = unread || !collapse && slices.ContainsFunc(toks, func(t mathToken) bool { return t.unnamed })\n"
+    },
+    {
+      "name": "a non-Runner cell is read outside its code spans whatever it shows whole",
+      "file": "cmd/deskevidence/principalstamp.go",
+      "old": "\tif !showsAppRun(cell) {\n\t\treturn false\n\t}\n\tout := dropCodeSpans(",
+      "new": "\tif false && !showsAppRun(cell) {\n\t\treturn false\n\t}\n\tout := dropCodeSpans("
+    },
+    {
+      "name": "a `<` outside the code spans does not read the cell whole",
+      "file": "cmd/deskevidence/principalstamp.go",
+      "old": "return strings.Contains(out, \"<\") || showsAppRun(out)",
+      "new": "return showsAppRun(out)"
+    },
+    {
+      "name": "a code span touching outside text is dropped from the reading",
+      "file": "cmd/deskevidence/principalstamp.go",
+      "old": "!mathLikeSpan(cell, sp) && !spanTouchesText(cell, sp) })",
+      "new": "!mathLikeSpan(cell, sp) })"
     }
   ]
 }

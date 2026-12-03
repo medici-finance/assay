@@ -194,7 +194,10 @@ func TestStampLandsCodeInCommand(t *testing.T) {
 // regression: #5796
 // TestStampRefusesTextBesideCode: a code span in a non-Runner cell exempts only the
 // span's own text; App-run text the cell shows outside its spans, or inside a backtick run no
-// span pairs (an unclosed or escaped one), is still refused.
+// span pairs (an unclosed or escaped one), is still refused. So is a login whose tag sits in a
+// span touching it (a reader sees one word), and a cell whose spans this tool pairs across
+// backticks a renderer reads as part of a raw HTML tag or an autolink (each opens with a `<`
+// left outside the spans), under a header and under none.
 func TestStampRefusesTextBesideCode(t *testing.T) {
 	cases := []struct{ name, cell string }{
 		{"text-before-span", renderApp + " `cmd`"},
@@ -202,6 +205,11 @@ func TestStampRefusesTextBesideCode(t *testing.T) {
 		{"unclosed-backtick", renderApp + " `cmd"},
 		{"escaped-backticks", "\\`" + renderApp + "\\`"},
 		{"login-split-by-span", "example-app`x`[bot] @ abc1234"},
+		{"tag-in-touching-span", "example-app`[bot]` @ abc1234"},
+		{"login-in-touching-span", "`example-app`[bot] @ abc1234"},
+		{"ticks-in-autolinks", "<ab:x`> " + renderApp + " <ab:y`>"},
+		{"ticks-in-tag-attributes", "<i data-x='`'></i> " + renderApp + " <i data-x='`'></i>"},
+		{"spaced-ticks-in-attributes", "<i data-x=' ` '></i> " + renderApp + " <i data-x=' ` '></i>"},
 	}
 	for _, tc := range cases {
 		if !showsAppRunOutsideCode(tc.cell) {
@@ -212,6 +220,28 @@ func TestStampRefusesTextBesideCode(t *testing.T) {
 			code := landRendered(t, f, restampHead, restampHead+"| 2 | "+tc.cell+" | 0 | ok | 2026-10-14 | "+humanRunner+" |\n")
 			wantRenderRefusal(t, f, code, "cannot read the way the lint does", "line 7", "cell 2 shows as an App-run")
 		})
+		t.Run("headerless-"+tc.name, func(t *testing.T) {
+			f := setupStamp(t, true)
+			base := "# Brief\n\n## Evidence\n"
+			code := landRendered(t, f, base, base+"| 2 | "+tc.cell+" | 0 | ok | 2026-10-14 | "+humanRunner+" |\n")
+			wantRenderRefusal(t, f, code, "cannot read the way the lint does", "line 4", "cell 2 shows as an App-run")
+		})
+	}
+}
+
+// regression: #5796
+// TestStampLandsAngleBesideCode: a `<` outside the code spans of a non-Runner cell reads
+// the cell whole, which refuses it only when the whole cell shows as App-run; a cell that shows
+// no App-run text lands whatever it holds.
+func TestStampLandsAngleBesideCode(t *testing.T) {
+	cell := "`sort` < `in.txt`"
+	if showsAppRun(cell) || showsAppRunOutsideCode(cell) {
+		t.Fatalf("cell %q is not the shape this test needs", cell)
+	}
+	f := setupStamp(t, true)
+	code := landRendered(t, f, restampHead, restampHead+"| 2 | "+cell+" | 0 | ok | 2026-10-14 | "+renderApp+" |\n")
+	if code != deskkit.ExitOK {
+		t.Fatalf("exit = %d, want 0: %q", code, lastAudit(t).Detail)
 	}
 }
 

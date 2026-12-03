@@ -1769,9 +1769,25 @@ func showsAppRun(cell string) bool {
 // so a cell that shows App-run text outside its spans is refused whatever its spans hold.
 // Spans pair as CommonMark pairs them (see codeSpans); a backtick run no span closes, or one a
 // backslash escapes, is text and is read as shown, and so is a span a renderer can typeset as
-// math (see mathLikeSpan), which stays in the reading.
+// math (see mathLikeSpan), which stays in the reading. A span that touches text outside it,
+// with no white space between, also stays in the reading: a reader sees the two as one word,
+// so a login whose tag sits in an adjoining span still shows as one.
+// The tool pairs spans without knowing raw HTML tags or autolinks, which a renderer reads
+// before code spans, so a backtick inside one can pair here and not in a renderer. Every such
+// tag or autolink opens with a `<` this pairing leaves outside its spans, so a cell whose text
+// outside its spans holds a `<` is read whole, as showsAppRun reads it.
 func showsAppRunOutsideCode(cell string) bool {
-	return showsAppRun(cell) && showsAppRun(dropCodeSpans(cell, func(sp []int) bool { return !mathLikeSpan(cell, sp) }))
+	if !showsAppRun(cell) {
+		return false
+	}
+	out := dropCodeSpans(cell, func(sp []int) bool { return !mathLikeSpan(cell, sp) && !spanTouchesText(cell, sp) })
+	return strings.Contains(out, "<") || showsAppRun(out)
+}
+
+// spanTouchesText reports whether the code span s[sp[0]:sp[1]] has text directly before or
+// after it, with no white space between.
+func spanTouchesText(s string, sp []int) bool {
+	return sp[0] > 0 && !unicode.IsSpace(rune(s[sp[0]-1])) || sp[1] < len(s) && !unicode.IsSpace(rune(s[sp[1]]))
 }
 
 // mathLikeSpan reports whether the code span s[sp[0]:sp[1]] is one a renderer can typeset as
