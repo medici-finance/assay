@@ -1,0 +1,2 @@
+### Fixed
+- The cell Go-cache mutation gate (`tools/desk/internal/cellcache/mutate.py`) no longer reports a package that hits its own `go test -timeout` as a broken baseline or a `MISSED` mutant: the package is could-not-check, and a mutant no other package catches is `COULD-NOT-MUTATE`. The shipped spec's per-package `-timeout` is raised from 60s to 600s to fit its slowest package, and the gate's whole-suite limit now defaults to twice that `-timeout` so it never kills a healthy slow package first.

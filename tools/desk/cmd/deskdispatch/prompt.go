@@ -316,6 +316,14 @@ func worktreeCreateHint(kit, branch, deskwtSaid string) string {
 	// open PR when the real obstruction was an unrelated stale local directory. "never clobbered"
 	// appears in that message and in no branch message, so it is the discriminator. The answer
 	// mirrors the verifier arm above — point at the stale dir and `deskwt remove`, never at a PR.
+	// The branch holder passed all four of deskwt's checks (#4827), the dead-session leftover.
+	// Tested before the two cases below, whose advice is to leave the tree alone. The kept
+	// marker wins: the report quotes text, such as a lock reason, that somebody else wrote.
+	case strings.Contains(deskwtSaid, deskkit.HolderRemovableMarker) &&
+		!strings.Contains(deskwtSaid, deskkit.HolderKeptMarker):
+		return "The branch " + branch + " is held by another worktree that is clean, pushed, unlocked and " +
+			"unclaimed (deskwt reports each check below). Nothing was removed. Once no process is still working " +
+			"there, run the `deskwt remove` line deskwt printed, then re-dispatch."
 	// A resume's earlier home was found but failed deskwt's finished-home proof (#4272): it
 	// holds something the forge does not, is locked, or belongs to another run. Removing it
 	// blind would lose exactly that, so the hint points at the clause deskwt named.

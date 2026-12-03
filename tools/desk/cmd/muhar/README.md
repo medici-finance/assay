@@ -570,6 +570,103 @@ list, and now names the spec's `-skip` as well as its `-run`. With an empty
 `always` list it is never printed. By the re-run rule above, the record still
 vouches only for `05b554492543`.
 
+## Build modes
+
+`muhar` has three ways to execute a mutant's suite:
+
+- **classic.** This is the default and the only mode a shipped build uses.
+  It checks that the mutant compiles (see `build` under [Spec reference](#spec-reference)),
+  then runs the spec's `test` command.
+- **schemata.** This mode is opt-in through the spec's `"schemata": true`.
+  Each worker builds the eligible mutants once, and a run selects one mutant
+  at a time. Only a red schemata run is taken as a verdict; every other
+  mutant runs the classic path.
+- **direct.** This mode is internal, and no flag or spec field selects it. A
+  build sets `main.buildMode=direct` at link time
+  (`go build -ldflags=-X=main.buildMode=direct`); the benchmark below does
+  this. Direct runs one `go test -c` per mutant for every package the suite
+  names. It then runs each test binary in its own package directory, in a
+  fresh process, with `-test.count=1` and the suite's `-run`, `-skip`, `-v`,
+  `-short`, `-failfast` and `-timeout`.
+
+Direct reports the classic verdict, and it never turns a build error or an
+infrastructure error into `CAUGHT`:
+
+- When the one-shot compile fails, the classic build step decides the
+  verdict. If the mutated package does not compile, the mutant is
+  `COULD_NOT_MUTATE`. If it compiles, the failure is one the spec's own
+  `go test` also fails on, such as a vet finding or a dependent package
+  broken by the mutant. Classic reports that as `CAUGHT`, so direct does too.
+- A compile that times out or cannot run is an error, which makes the mutant
+  `COULD_NOT_MUTATE` and a broken baseline `HARNESS BROKEN`.
+- A mutant whose file lies outside the suite's packages, and every non-Go
+  mutant, keeps the classic build step.
+
+Direct keeps the classic path for anything it cannot model. It prints
+`muhar: build mode direct unavailable (<reason>)` to stderr when it falls back.
+The reasons are:
+
+- a `test` that is not a plain `go test` the `-select` parser accepts, such as
+  a pipe, a leading `cd`, environment assignments or another flag;
+- `-count` other than 1;
+- a spec `build` command, `-select`, schemata or a non-empty `GOFLAGS`;
+- a test package with a `TestMain`;
+- a test that reads files or source from disk, or that starts subprocesses;
+- two test packages with the same base name.
+
+`TestDirectParity` and `TestDirectUnsupported` pin these rules.
+
+**Measurements (2026-12-01).** Each line below is one run of
+`go test ./cmd/muhar -run '^$' -bench '^BenchmarkMutationBuildModes$' -benchtime 1x`
+from `tools/desk`. The toolchain was go1.27.4 on darwin/arm64, and the host
+class was a 16-core Apple-silicon laptop with 128 GiB of memory, running
+other work. The workload is the committed fixture in `buildmode_test.go`: a
+two-package module whose mutated package links `net/http`, `crypto/tls`,
+`go/types`, `encoding/json` and `text/template` into its test binary. It has
+1 control and 8 mutations, runs at `-j 1` from a fresh copy and a fresh
+`muhar` process per mode, and its suite is `go test -count=1 ./...`.
+
+Each mode printed `mode-eligibility: <mode>=eligible`. Every mode reported
+`Totals: 5 caught, 2 NOT CAUGHT, 1 could-not-mutate.` with no timeouts, and
+both direct and schemata had per-mutant verdicts identical to classic. Wall
+time is in seconds; CPU is the user and system time of `muhar` and every
+process it waited for.
+
+| Run | classic wall / CPU / peak RSS | direct wall / CPU / peak RSS | schemata wall / CPU / peak RSS | direct wall vs classic |
+|---|---|---|---|---|
+| 1 | 22.7 s / 61.2 s / 272 MB | 20.5 s / 58.4 s / 302 MB | 20.6 s / 61.7 s / 286 MB | 9.8% lower |
+| 2 | 25.7 s / 61.7 s / 264 MB | 19.7 s / 56.9 s / 303 MB | 21.4 s / 61.1 s / 286 MB | 23.3% lower |
+| 3 | 20.2 s / 60.0 s / 273 MB | 19.9 s / 57.0 s / 293 MB | 23.5 s / 62.9 s / 290 MB | 1.6% lower |
+
+Over the three runs, direct's mean wall time was 12.4% lower than classic's
+(20.0 s against 22.9 s), and only one run passed 20%. Direct used about 5%
+less CPU and about 10% more peak memory. Schemata was not faster than classic
+on this fixture. Parity held, but the wall-time gain did not meet the 20% bar
+across repeated runs, so classic stays the default:
+
+build-mode default: classic, decided on 2026-12-01 against the recorded measurements
+
+**Limitations, and what adoption still needs.**
+
+- The parity evidence covers the committed fixtures only. Before any real
+  manifest uses direct or schemata (the prune manifest included), it needs
+  its own classic-versus-mode run on one revision. That run must show
+  identical per-mutant verdicts, the manifest's exact totals and no extra
+  timeout or `COULD_NOT_MUTATE` outcomes, as for `-select` above.
+- The file-reading and subprocess checks are textual screens over test files.
+  They refuse conservatively and do not prove a test is free of file or
+  process use.
+- Direct observes a termination-signal death of the test binary itself. In
+  classic, `go test` stands between `muhar` and the binary, so the same death
+  surfaces as an ordinary failure. In this one case the modes can differ:
+  direct reports `COULD_NOT_MUTATE` where classic reports `CAUGHT`.
+- Direct runs the test binaries one after another under one per-mutation
+  limit, where `go test` runs packages in parallel. A suite with many slow
+  packages can therefore time out under direct when it would not under
+  classic.
+- The one-shot compile counts as test time, not build time, in `-state`
+  records.
+
 ## Output
 
 - **stdout** carries only the report.
