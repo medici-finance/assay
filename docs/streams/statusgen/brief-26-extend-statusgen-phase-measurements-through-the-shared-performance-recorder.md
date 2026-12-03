@@ -442,6 +442,62 @@ RISK-VALUE: NAMED, NOT DERIVED — deskread probe timeout = 15*time.Second @ sta
 
 **VERIFY: BLOCKED** — rows 1-3 pass at source 77ff0f2222a2 in the closed container bracket (verdict=match); row 4 exits 1 because its pinned 12/0/3 summary predates the #4560 self-route fix shipped in v1.0.94, which now prints 10 corroborated, 0 disproved, 5 unchecked (check-definition, #4560). No acceptance obligation was observed to fail.
 
+### Non-implementer verifier run — 2026-12-03 — claude-opus-5-5 (strong), source 3cc6967ba3da
+
+Fresh re-verification of statusgen/26 at merged main 3cc6967ba3daa2abefce10f94aa99440555a42cb in a new dispatched detached home (attestation medici-finance/assay#8239, claude-opus-5-5, tier strong). The runner is not the implementer. This block is a new run under a new admission and changes nothing in the blocks above. Deliveries: PR #3759 (merge 44829891e8f7) and its follow-up PR #4541 (merge 5a4a3edda5c8, first parent 4264d1027198, an ancestor of the verified head). Brief frontmatter: gate model, every risk answer no, not irreversible. Installed statusgen and deskdispatch v1.0.97 throughout; no locally built binary. `deskdispatch --check-verifier` returned rc=0 before any row ran.
+
+Changes since the 2026-11-25 pass: over the brief's Context files and consumers entries, `git diff --stat 77ff0f2222a2 3cc6967ba3da` shows 2 files changed, +26/-5: statusgen/main.go (an internal --record-base lint flag, a --coverage-replay-at flag and its usage guard, and a reworded --brief help string) and docs/streams/desktools-v2/cli-migration.json. Row 4's Expect now pins the 10 corroborated, 0 disproved, 5 unchecked summary, so the check-definition blocker recorded in the 2026-11-25 block no longer applies.
+
+Two attempts under one admission (run 41ac81c827774492), in lanes whose `--rows` selections are disjoint and together cover all 4 rows. The host lane ran first and the container bracket last:
+
+- Attempt 1, row 4 (class check): this row reads git history, so it ran on the darwin-arm64 host from 09:10:38Z to 09:10:46Z as `statusgen verifyrun --rows 4 --dry-run`, in the declared verifier Git environment (git 2.56.1), offline, with KUBECONFIG pointed at the null device, the forge CLI pointed at an empty config directory and no forge credential in the environment. The table and attestation line below are reproduced unchanged, and nothing was written to the home.
+- Attempt 2, rows 1-3 (check:ci): these ran in the released verify-runner v1.0.97 image (linux/arm64, native; statusgen v1.0.97, go1.27.4, git 2.56.1), launched by digest only (the Container-Image line), with `--timeout 45m` and every row's command unchanged, inside an admission bracket opened and closed on the host. The open step (opened 09:11:28Z) filled a new, empty module cache outside the home and wrote a roster copy outside the home. The container ran from 09:11:54Z to 09:12:59Z with network none, a read-only root, all capabilities dropped, no-new-privileges and a non-root uid. The home, its repository's git directory, the module cache, the roster copy and the receipt were mounted read-only, with GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly; HOME and GOCACHE pointed at a container-private tmpfs. The witness below is reproduced byte for byte.
+
+#### Host lane (row 4, class check)
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 4 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief statusgen/26 --delivery 5a4a3edda5c801b72e4e40bd17d68bfc6f946550 --base 4264d1027198b8f257a95e1630f07cac358fcd6f > "$o" && cat "$o" && grep -Fx -- 'summary: 10 corroborated, 0 disproved, 5 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:c5daac7694d1 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8239 run=41ac81c8277744927ab5c32f1b4c6feef55eb87008652109574b5f923b851f94 source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/statusgen/brief-26-extend-statusgen-phase-measurements-through-the-shared-performance-recorder.md model=claude-opus-5-5 tier=strong
+
+#### Container-lane witness (rows 1-3)
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestSharedPhaseRecorderFlow$' ./... > "$out" && grep -F -- '--- PASS: TestSharedPhaseRecorderFlow ' "$out")` | pass exit=0 sandbox=container-netns | sha256:02f6aae3cbf8 | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestInvocationSnapshotReuseParity$' ./... > "$out" && grep -F -- '--- PASS: TestInvocationSnapshotReuseParity ' "$out")` | pass exit=0 sandbox=container-netns | sha256:28c2cf895dcd | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestPerformanceKeepsCredentialBoundary$' ./... > "$out" && grep -F -- '--- PASS: TestPerformanceKeepsCredentialBoundary ' "$out")` | pass exit=0 sandbox=container-netns | sha256:9d19f252406b | 2026-12-03 | assay-verifier-app[bot] @ 3cc6967ba3da (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:314960a6e7c2a78f836a91bef9fe64ffef16b80593a3d12c0962af06b19a812c
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8239 run=41ac81c8277744927ab5c32f1b4c6feef55eb87008652109574b5f923b851f94 source=3cc6967ba3daa2abefce10f94aa99440555a42cb brief=docs/streams/statusgen/brief-26-extend-statusgen-phase-measurements-through-the-shared-performance-recorder.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=41ac81c8277744927ab5c32f1b4c6feef55eb87008652109574b5f923b851f94 source=3cc6967ba3daa2abefce10f94aa99440555a42cb tree=sha256:314960a6e7c2a78f836a91bef9fe64ffef16b80593a3d12c0962af06b19a812c witness=sha256:bd5d1147c32a362f03364222c20e4ebad444684dadd42033b7adb4b2bf9c07db opened=2026-12-03T09:11:28Z closed=2026-12-03T09:13:09Z before=receipt after=check-verifier
+
+#### Row accounting
+
+- Rows 1, 2 and 3 pass inside the container bracket. Each greps its own named PASS line, so a missing selector would have failed the row.
+- Row 4 passes in the host lane: exit 0, and its exact-line grep matched "summary: 10 corroborated, 0 disproved, 5 unchecked, 0 brief(s) claiming nothing".
+- 4 rows total: 4 passed, 0 failed, 0 could-not-check.
+- `statusgen verifyrun --bracket-digest` on the closed witness reported witness=sha256:bd5d1147c32a362f03364222c20e4ebad444684dadd42033b7adb4b2bf9c07db recorded=sha256:bd5d1147c32a362f03364222c20e4ebad444684dadd42033b7adb4b2bf9c07db verdict=match span-lines=tree-digest:1,container-image:1,attestation:1 (exit 0).
+- The home was clean (no tracked, untracked or ignored change) before and after both lanes.
+
+#### Supplemental observations — no acceptance credit
+
+These were recorded on 2026-12-03 by the same verifier session (claude-opus-5-5) at the same source. They discharge no row.
+
+- S1 (09:10:53Z to 09:10:55Z, darwin-arm64 host, clean home, declared verifier Git environment, no forge credential): the row 4 statusgen command without the grep exited 0 and printed the same summary line. The 5 unchecked entries are the two self-routes "statusgen/go.mod and go.sum: follow-up statusgen/26" and "tools/desk/cmd/deskperf/: follow-up statusgen/26 (read actual statusgen records)", and the brief's three declared out-of-scope claims (tools/desk/cmd/deskread, statusgen/contexthandoff/ and qualgen/), left to review as the row's Expect states.
+- Negative controls: statusgen/perfrecord_test.go and statusgen/perfsnapshot_test.go are unchanged since the 2026-11-25 pass, so the planted-break controls that block cites (copied-writer parity, head-only and prior-readset mutants, direct credential getter) are the ones these rows exercised.
+
+#### Risk-bearing values
+
+Brief risk metadata is present and every field is no; the item is not irreversible. Enumerated over the literals the deliveries introduce in statusgen/perfrecord.go, statusgen/readmemo.go, statusgen/bench/perfworkload.sh and statusgen/testdata/perfworkload/sizes.json, re-read at this source. None of those four files changed since the 2026-11-25 pass, and every literal sits at the line that block names. The statusgen/main.go change since then adds flags and a usage guard with no new performance literal. The highest-ranked is the phase roster, because records written under a wrong roster stay wrong for deskperf readers; it is still reversible by an edit and a release.
+
+RISK-VALUE: DERIVED — perfV3Phases = {"discover","parse","evaluate","render","write","deskread"} @ statusgen/perfrecord.go:261 — covers the brief's Interface contract (discovery/load, parse, evaluation, rendering, and the deskread child), plus the write phase, and matches the phase roster docs/telemetry.md line 370 documents element for element.
+RISK-VALUE: DERIVED — perfToolName = "statusgen" @ statusgen/perfrecord.go:51 — the record's tool field, a constant rather than argv[0], so a renamed or wrapped binary still emits records under the tool name the brief names.
+RISK-VALUE: NAMED, NOT DERIVED — deskread probe timeout = 15*time.Second @ statusgen/perfrecord.go:436, cmd.WaitDelay = time.Second @ statusgen/perfrecord.go:440, bench SAMPLES default 20 @ statusgen/bench/perfworkload.sh:13, go test -timeout=240s @ statusgen/bench/perfworkload.sh:16, workload sizes small 2x4, large 12x20 and real-shape 4x8 with 24 merges @ statusgen/testdata/perfworkload/sizes.json:1 — reversible operational knobs and fixture sizes; ranked last and out of scope for derivation by design.
+
+**VERIFY: PASS** — 4 of 4 rows pass at source 3cc6967ba3da (rows 1-3 in the closed container bracket, verdict=match; row 4 in the host lane with its pinned delivery range and amended 10/0/5 summary). Gate model, every risk answer no.
+
 ## Review
 
 Gate: model; all risk answers are no. Reject false-zero, stale-hit, silently changed legacy semantics or unmeasured savings claims.
