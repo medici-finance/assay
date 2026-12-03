@@ -251,9 +251,9 @@ linux/arm64 and mounted read-only. Script: [prototype.sh](prototype.sh). Output,
 from the current script:
 
 ```
-container: uid=999 outer-net=net:[4026533656]
-row: uid=0 net=net:[4026533854] ifaces=lo tunl0
-server: uid=999 net=net:[4026533854]
+container: uid=999 outer-net=net:[4026534946]
+row: uid=0 net=net:[4026535046] ifaces=lo tunl0
+server: uid=999 net=net:[4026535046]
 row: fixture role super|createrole=f|t
 row: createdb ok over the URL-form DSN
 container-ns: server reported up

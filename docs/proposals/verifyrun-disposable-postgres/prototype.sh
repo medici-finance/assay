@@ -21,7 +21,8 @@ unshare --user --map-user=999 --map-group=999 /bin/bash -c "
 "
 fpw=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d " \n")
 PGPASSWORD=$pw psql -qAt -h 127.0.0.1 -U fixture_admin -d postgres -c "CREATE ROLE fixture_row LOGIN CREATEDB CREATEROLE NOSUPERUSER PASSWORD '"'"'$fpw'"'"'"
-dsn="postgresql://fixture_row:$fpw@127.0.0.1:5432/postgres?sslmode=disable"
+hostport=127.0.0.1:5432
+dsn="postgresql://fixture_row:$fpw@$hostport/postgres?sslmode=disable"
 echo "row: fixture role super|createrole=$(psql -qAt "$dsn" -c "select rolsuper, rolcreaterole from pg_roles where rolname=current_user")"
 psql -qAt "$dsn" -c "CREATE DATABASE assay_pg_probe" && echo "row: createdb ok over the URL-form DSN"
 touch $X/up
