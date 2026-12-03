@@ -90,7 +90,7 @@ func TestCacheLegacyRecordPinned(t *testing.T) {
 	// A record written before the holder lock: a bare timestamp, years old,
 	// with no lock held by anyone. Nothing proves its consumer gone.
 	old := time.Now().Add(-1000*24*time.Hour).UTC().Format(time.RFC3339Nano) + "\n"
-	if err := os.WriteFile(filepath.Join(p.Root, "active-00000000000000000000000000000001"), []byte(old), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(p.Root, "active-"+strings.Repeat("0", 31)+"1"), []byte(old), 0600); err != nil {
 		t.Fatal(err)
 	}
 	livePinned(t, p, "legacy record")
