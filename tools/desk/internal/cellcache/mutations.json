@@ -510,6 +510,18 @@
       "file": "internal/cellcache/tmpsweep.go",
       "old": "res.Held = append(res.Held, fmt.Sprintf(",
       "new": "_ = append(res.Held, fmt.Sprintf("
+    },
+    {
+      "name": "a clean does not trim on the launch free-space margin",
+      "file": "internal/cellcache/cache.go",
+      "old": "\tcase short > 0:\n",
+      "new": "\tcase false:\n"
+    },
+    {
+      "name": "the margin trim evicts a compiler cache too small to clear the margin",
+      "file": "internal/cellcache/cache.go",
+      "old": "if uint64(max(r.Before.buildBytes, 0)) < short {",
+      "new": "if false {"
     }
   ]
 }

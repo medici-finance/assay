@@ -186,7 +186,14 @@ finds byte-budget or free-space pressure with consumer records held, or when
 the cache's logical size is above the **high-water mark** (75% of the budget)
 whether or not records are held. 75% is the margin the lock-free admission
 pre-check (`Admit`) requires, so a cache trimmed below it lets the next launch
-admit without waiting on the lock.
+admit without waiting on the lock. It also trims, records or none, when free
+space is above the floor but inside the launch's **free-space margin** (the
+floor plus a quarter of the budget, the margin a bounded launch refuses on), so
+the `clean` that refusal names acts on it. That margin trim goes on, oldest
+first, until it has taken the bytes the margin is short, and it runs only when
+the compiler cache is at least that large: when emptying `build/` could not
+clear the margin, nothing is trimmed for it and the shortfall says so. The
+margin is not pressure: it never removes a root whole or touches `mod/`.
 
 A trim lists every selected entry with its modification time and removes them
 **oldest first** until the cache is at or under the **low-water mark**
@@ -242,8 +249,8 @@ is skipped, never followed, and reported, and the trim continues with the next
 entry; the pass still ends `could-not-check`. Files are unlinked through the verified root, and directories are removed
 by the same verified-descriptor path as inactive cleanup. If the trim clears pressure, admission passes with consumers
 still running. If it does not, the result is `storage-deferred` as before.
-Below the high-water mark and without pressure nothing is trimmed, so warm
-caches stay warm. Above it, with consumers live, every pass trims down to the
+Below the high-water mark, outside the free-space margin and without pressure
+nothing is trimmed, so warm caches stay warm. Above it, with consumers live, every pass trims down to the
 safety floor where it must to reach the low-water mark, so the narrow windows
 above apply on routine passes, not only under pressure. When what a trim can
 never take (the module cache) alone holds the cache above the low-water mark,
@@ -262,7 +269,7 @@ default is not serialized, so a default policy's form is unchanged and
 consumers launched by an older `cellctl` keep their custody.
 
 Each report that trimmed carries a `low_water_trim` object: the trigger
-(`pressure`, `high-water` or `wipe`), the target and floor it used, whether the
+(`pressure`, `high-water`, `margin` or `wipe`), the target and floor it used, whether the
 low-water mark was reached and, when the floor stopped the trim first, the
 `shortfall_bytes` still above the target with a reason naming the floor.
 
@@ -382,10 +389,13 @@ The remedy depends on what a clean can actually remove:
   have been unused for the age named, then clean, or raise the budget. The age
   is the safety floor, or the trim age when data outside `build/` already holds
   the cache above the low-water mark. Entries that builds keep using stay young.
-- **Free space is short but above the floor.** A clean trims no cache data at
-  that level (it still sweeps leftover `GOTMPDIR` work directories). Free the
-  bytes named on the cache filesystem. A wipe is offered only when the cache is
-  at least as large as the shortfall.
+- **Free space is short but above the floor.** A clean trims compiler-cache
+  entries past the safety floor, oldest first, until it has taken the bytes
+  named, so the refusal names a clean first. When the compiler cache is smaller
+  than the shortfall, a clean cannot clear it and trims nothing for it (it still
+  sweeps leftover `GOTMPDIR` work directories): free the bytes named on the
+  cache filesystem. A wipe is offered then only when the cache is at least as
+  large as the shortfall.
 - **Free space is below the floor.** A clean is named only when what it could
   remove covers the shortfall.
 
@@ -474,7 +484,8 @@ cellctl cache example recover --confirm-stopped
 is could-not-check, never invented as zero usage. A `checked-clean` result from
 either command does not promise a launch will admit: read `launch_shortfall`
 (see [Checked-clean is not the same as admissible](#checked-clean-is-not-the-same-as-admissible)). `clean` writes a report and
-removes data only under pressure or above the high-water mark; it does not
+removes data only under pressure, above the high-water mark or inside the
+free-space margin; it does not
 force a warm purge. With consumers live, that removal is the compiler-cache
 trim only. Recovery only
 clears crash custody after explicit operator confirmation. It neither kills tasks

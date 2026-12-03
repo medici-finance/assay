@@ -88,7 +88,7 @@ func (r Report) Reclaimable() bool { return r.reclaimable }
 // touches). A shortfall is reported, never forced: the floor is not relaxed
 // to reach the target.
 type LowWaterTrim struct {
-	// Trigger is "pressure", "high-water" or "wipe".
+	// Trigger is "pressure", "high-water", "margin" or "wipe".
 	Trigger       string `json:"trigger"`
 	TargetBytes   int64  `json:"target_bytes"`
 	MinAgeSeconds int64  `json:"min_age_seconds"`
@@ -404,6 +404,14 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	// existed. Every other pass that has cause to act trims instead.
 	whole := (wipe || pressed) && len(r.SkippedActive) == 0
 	var tr trimResult
+	// short is how far free space sits inside the launch's margin, counted
+	// only when the compiler cache could cover it: below that, emptying
+	// build/ cannot clear the margin, and the shortfall says so instead of a
+	// clean evicting warm entries on every pass for nothing.
+	short := m.p.marginShort(r.Before)
+	if uint64(max(r.Before.buildBytes, 0)) < short {
+		short = 0
+	}
 	trigger := ""
 	switch {
 	case wipe:
@@ -412,6 +420,12 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 		trigger = "pressure"
 	case highWater(r.Before, m.p):
 		trigger = "high-water"
+	case short > 0:
+		// Free space above the floor but inside the launch margin (floor
+		// plus a quarter of the budget): the same margin a bounded launch
+		// refuses on, so the clean its refusal names acts on it. Only the
+		// build trim ever runs for it, records or none.
+		trigger = "margin"
 	}
 	if len(r.Failures) == 0 && trigger != "" && !whole && !dry {
 		// Live consumer records protect mod/, gopath/ and whole-root removal,
@@ -436,6 +450,16 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 			// the current size), and the report keeps the real target and
 			// names the untrimmable bytes as the shortfall.
 			trimTo = *r.Before.LogicalBytes
+		}
+		if !wipe {
+			// Short of the launch's free-space margin, the trim also goes on
+			// (oldest first, never past the safety floor) until it has taken
+			// the bytes the margin is short, so a clean the launch refusal
+			// names can actually clear that refusal.
+			if want := marginTarget(*r.Before.LogicalBytes, short); want < trimTo {
+				trimTo = want
+				target = min(target, want)
+			}
 		}
 		tr = m.trimBuild(time.Now(), *r.Before.LogicalBytes, trimTo)
 		r.TrimmedBuild, r.TrimmedBuildBytes = tr.n, tr.bytes
@@ -636,6 +660,33 @@ type trimResult struct {
 // highWater reports a measured size above the policy's high-water mark.
 func highWater(v Measurement, p Policy) bool {
 	return v.LogicalBytes != nil && *v.LogicalBytes > p.HighWater()
+}
+
+// marginShort is how far measured free space sits below the free-space margin
+// a bounded launch requires (the floor plus a quarter of the budget, the
+// margin precheck refuses on), or zero when it does not, when free space or
+// size is unknown, or when the configured floor makes the margin unsatisfiable.
+func (p Policy) marginShort(v Measurement) uint64 {
+	if v.LogicalBytes == nil || v.AvailableBytes == nil {
+		return 0
+	}
+	need := p.freeNeed()
+	if need < p.Floor || *v.AvailableBytes >= need {
+		return 0
+	}
+	return need - *v.AvailableBytes
+}
+
+// marginTarget is the logical size a trim must reach to take short bytes off
+// a cache of size bytes, or size itself when nothing is short.
+func marginTarget(size int64, short uint64) int64 {
+	if short == 0 || size <= 0 {
+		return max(size, 0)
+	}
+	if short >= uint64(size) {
+		return 0
+	}
+	return size - int64(short)
 }
 
 // settle records, from the pass's final measurement, whether the trim reached
