@@ -459,7 +459,7 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 			// names the untrimmable bytes as the shortfall.
 			trimTo = *r.Before.LogicalBytes
 		}
-		tr = m.trimOldest(time.Now(), *r.Before.LogicalBytes, trimTo, aged)
+		tr = m.trimBuild(time.Now(), *r.Before.LogicalBytes, trimTo, aged)
 		r.TrimmedBuild, r.TrimmedBuildBytes = tr.n, tr.bytes
 		removed = tr.n > 0
 		// A pass that selected nothing and refused nothing changed nothing,
@@ -560,13 +560,9 @@ func Wipe(p Policy, dry bool) (Report, error) {
 // returned in the error, so the pass still reports could-not-check. Removal
 // goes through the verified root: Remove for a file (never follows a final
 // symlink) and removeTree, the inactive-cleanup path, for a directory.
-func (m *manager) trimBuild(now time.Time, est, target int64) trimResult {
-	return m.trimOldest(now, est, target, true)
-}
-
-// trimOldest is trimBuild with the age trim optional: with aged false it
-// stops as soon as the estimate reaches target, whatever the entries' age.
-func (m *manager) trimOldest(now time.Time, est, target int64, aged bool) trimResult {
+// With aged false the age trim is off: the trim stops as soon as the
+// estimate reaches target, whatever the entries' age.
+func (m *manager) trimBuild(now time.Time, est, target int64, aged bool) trimResult {
 	const dir = "build"
 	st, err := m.r.Lstat(dir)
 	if os.IsNotExist(err) {
