@@ -29,13 +29,13 @@ profile. Later adoption, profile qualification and activation gates remain separ
 |---|-------|------|--------|--------|----------|----------|
 | 01 | [Qualified harness, model and backend capability contract](brief-01-qualified-execution-profile.md) | 1 | M | verified | 2026-11-28 assay-verifier-app[bot] @ 7c898ad4973ffff3afc873a76c07bb0a0e2db54a (forge-identity) | — |
 | 02 | [Prepared-environment receipts and reusable workspace port](brief-02-prepared-environment-receipts.md) | 2 | M | implemented | — | — |
-| 03 | [Enforce qualified profiles and workspace readiness in local execution](brief-03-local-readiness-enforcement.md) | 8 | M | todo | — | — |
-| 04 | [Qualify restored execution against ownership and external effects](brief-04-recovery-effect-qualification.md) | 12 | M | todo | — | — |
-| 05 | [Expose preparation, execution, recovery and acceptance separately](brief-05-lifecycle-projection.md) | 13 | M | todo | — | — |
+| 03 | [Enforce qualified profiles and workspace readiness in local execution](brief-03-local-readiness-enforcement.md) | 10 | M | todo | — | — |
+| 04 | [Qualify restored execution against ownership and external effects](brief-04-recovery-effect-qualification.md) | 14 | M | todo | — | — |
+| 05 | [Expose preparation, execution, recovery and acceptance separately](brief-05-lifecycle-projection.md) | 15 | M | todo | — | — |
 | 06 | [Investigate AX compatibility through offline contract fixtures](brief-06-ax-offline-compatibility.md) | 3 | M | todo | — | — |
 | 07 | [Evaluate governed harness refinement with isolated offline fixtures](brief-07-harness-refinement-evaluation.md) | 3 | M | todo | — | — |
-| 08 | [Qualify a Kubernetes verification runner through the existing supervisor](brief-08-qualify-a-kubernetes-verification-runner-through-the-existing-supervisor.md) | 12 | M | todo | — | — |
-| 09 | [Qualify interactive Kubernetes standing desks through the shared runner](brief-09-qualify-interactive-kubernetes-standing-desks-through-the-shared-runner.md) | 9 | M | todo | — | — |
+| 08 | [Qualify a Kubernetes verification runner through the existing supervisor](brief-08-qualify-a-kubernetes-verification-runner-through-the-existing-supervisor.md) | 14 | M | todo | — | — |
+| 09 | [Qualify interactive Kubernetes standing desks through the shared runner](brief-09-qualify-interactive-kubernetes-standing-desks-through-the-shared-runner.md) | 11 | M | todo | — | — |
 | 10 | [Evaluate a Pi Durable runner with offline recovery fixtures](brief-10-evaluate-a-pi-durable-runner-with-offline-recovery-fixtures.md) | 1 | M | implemented | — | — |
 <!-- statusgen:briefs:end -->
 
@@ -81,9 +81,9 @@ Global waves include the existing graph-execution prerequisites:
 | 1 | 01 qualified execution profile contract; 10 offline Pi Durable runner investigation (optional input, not a prerequisite) | graph-execution/20, wave 0 |
 | 2 | 02 prepared-environment receipt and workspace port | 01 |
 | 3 | 06 AX compatibility and 07 Harness² refinement investigations | 01–02; independent of core integration |
-| 8 | 03 local supervisor/adapter readiness enforcement | 02 and graph-execution/22 (7), /26 (6) |
-| 12 | 04 recovery and external-effect qualification; 08 Kubernetes executor profile | 03 and graph-execution/21 (7), /25 (11) |
-| 13 | 05 lifecycle projection and operator status | 03–04 and graph-execution/27 (8) |
+| 10 | 03 local supervisor/adapter readiness enforcement | 02 and graph-execution/22 (9), /26 (8) |
+| 14 | 04 recovery and external-effect qualification; 08 Kubernetes executor profile | 03 and graph-execution/21 (9), /25 (13) |
+| 15 | 05 lifecycle projection and operator status | 03–04 and graph-execution/27 (10) |
 
 ## Existing owners and completion boundary
 

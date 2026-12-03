@@ -13,7 +13,7 @@ gate-why: "Composes durable process state with role/profile/generation and launc
 decision-trigger: spec
 issues: [5492]
 schema: brief-v2
-version: 1
+version: 2
 id: 4665c5e6-0de1-49c5-a39f-4dd335bac0ed
 authored: 2026-11-05 by statusgen newbrief
 sources:

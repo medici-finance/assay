@@ -75,9 +75,9 @@ chain. Related, adjacent, cite both, never conflate them.
 | 06 | [The auditor one-pager — what Assay is and is not](brief-06-auditor-one-pager.md) | 2 | S | implemented | — | — |
 | 07 | [Release by merge — the human merge is the cut and the authorizer](brief-07-release-by-merge.md) | 2 | M | blocked | — | — |
 | 08 | [Versioned source obligations and project applicability](brief-08-source-applicability.md) | 0 | M | implemented | — | — |
-| 09 | [Prepare project assurance reviews from canonical evidence](brief-09-project-review-packet.md) | 11 | M | todo | — | — |
-| 10 | [Reassess affected project reviews after source changes](brief-10-source-change-impact.md) | 12 | M | todo | — | — |
-| 11 | [Qualify project assurance preparation on an offline corpus](brief-11-assurance-review-qualification.md) | 13 | M | todo | — | — |
+| 09 | [Prepare project assurance reviews from canonical evidence](brief-09-project-review-packet.md) | 13 | M | todo | — | — |
+| 10 | [Reassess affected project reviews after source changes](brief-10-source-change-impact.md) | 14 | M | todo | — | — |
+| 11 | [Qualify project assurance preparation on an offline corpus](brief-11-assurance-review-qualification.md) | 15 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path

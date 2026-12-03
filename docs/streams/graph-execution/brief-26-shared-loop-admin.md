@@ -3,7 +3,7 @@ brief: assay:assay:graph-execution:26
 title: Shared loop-admin launch supervision for desks and workflows
 why: A reusable launch supervisor lets standing desks and graph stages share provider adapters, cancellation, recovery
   and cost controls without sharing scheduling authority.
-wave: 6
+wave: 8
 depends:
 - graph-execution/20
 - graph-execution/28
@@ -345,13 +345,15 @@ consumers continue to require the full shared-supervisor promise.
 
 ### Parent held until /43; row I1 routed to /42 — 2026-12-03
 
-Driver direction, 2026-12-03: this parent stays off Next-up until graph-execution/43 is
-delivered, and it is not dispatched again before then. `depends:` now names
-graph-execution/43, so the board holds it rather than a desk's memory. Row I1
-(`TestDeskInstanceOwners`) had no owner in the child mapping; graph-execution/42 now owns
-it as its row 8, beside the supervisor lifecycle and generation checks it shares. The
-thirteen rows, I1 and I2 stay on this parent unchanged, and /43 still reruns the complete
-table at the joined subject.
+As requested in #7811 (option (a)): this parent stays off Next-up until graph-execution/43
+is delivered, and it is not dispatched again before then. `depends:` now names
+graph-execution/43, so the board holds it rather than a desk's memory. Its wave moves from 6
+to 8, one after /43, and the waves of the briefs that depend on it, directly or
+transitively, move with it. Row I1 (`TestDeskInstanceOwners`) had no owner in the child
+mapping; graph-execution/42 now owns it as its row 8, beside the supervisor lifecycle and
+generation checks it shares. The follow-on from /16 (row I2, the drainloop obligation)
+keeps this parent as its owner; no child takes it. The thirteen rows, I1 and I2 stay on
+this parent unchanged, and /43 still reruns the thirteen-row table at the joined subject.
 
 ### Architecture pickup and actual critical-path head
 
@@ -439,7 +441,7 @@ a delivered current-owner repair records reuse and requalification, not new deli
 | Task 5: offline default, separate live activation, ownership/refusal documentation | /43 | 2 plus exact-source independent review; activation excluded |
 | Task 5: artifact-aware backup/restore preserves pause/spend/unknowns and is passive | /41 | 2,5 |
 | Task 6/R2: own PostgreSQL schema/versioned migrations, no fallback, journal transaction | /41 | 1,3,4 |
-| Instance amendment and follow-on from /16: ownership keyed by instance plus execution generation, one owner per instance, unknown stop never released (parent row I1) | /42 | 8 |
+| Instance amendment (parent row I1): ownership keyed by instance plus execution generation, one owner per instance, unknown stop never released. The follow-on from /16 (row I2) stays on this parent | /42 | 8 |
 | Task 6/R2: protected incarnation before each launch/delivery and paused mismatch/missing record | /41 | 2; supervisor enforcement /42 rows 1–3 and 7 (stale generation at launch and receipt delivery) |
 | Task 6/R2: no embedded database or workflow import | /41 | 3; /42 row 1 guards graph-free composition |
 | Accounting amendment: launch counts/recursive creation are fail-closed brakes | /41 | 4; constrained endpoint /43 row 1 |

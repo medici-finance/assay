@@ -228,7 +228,7 @@ adapters and preservation tests; do not use missing quality evidence to justify 
 | 06 | [Collection replay, retention, recovery and release qualification](brief-06-collection-replay-retention-recovery-and-release-qualification.md) | 5 | M | todo | — | — |
 | 07 | [On-demand three-report bundle and thin skill](brief-07-on-demand-operating-reports.md) | 5 | L | todo | — | — |
 | 08 | [Daily report generation and report-pack qualification](brief-08-daily-report-generation.md) | 6 | M | todo | — | — |
-| 09 | [Bounded performance issue and repair-PR loop](brief-09-bounded-performance-repair-loop.md) | 7 | L | todo | — | — |
+| 09 | [Bounded performance issue and repair-PR loop](brief-09-bounded-performance-repair-loop.md) | 9 | L | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path and dependency waves
