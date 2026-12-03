@@ -48,20 +48,41 @@ type goModReplace struct {
 
 // relinkLocalReplaces applies copyModuleTree's rewrite to every go.mod under
 // dst that the go command would treat as a module root; it skips the
-// directories the go command itself ignores (testdata, and names starting
-// with "." or "_"), so a fixture go.mod is copied byte-for-byte.
+// directories the go command itself ignores (testdata, names starting with
+// "." or "_", and the paths the module's own go.mod `ignore`s), so a go.mod
+// there is copied byte-for-byte and never parsed.
 func relinkLocalReplaces(src, dst string) error {
 	absSrc, err := filepath.Abs(src)
 	if err != nil {
 		return err
+	}
+	var ignored []string
+	if _, err := os.Stat(filepath.Join(dst, "go.mod")); err == nil {
+		mod, err := readModFile(filepath.Join(dst, "go.mod"))
+		if err != nil {
+			return err
+		}
+		for _, ig := range mod.Ignore {
+			ignored = append(ignored, ig.Path)
+		}
 	}
 	return filepath.WalkDir(dst, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
+			if path == dst {
+				return nil
+			}
 			name := d.Name()
-			if path != dst && (name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+			if name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+				return filepath.SkipDir
+			}
+			rel, err := filepath.Rel(dst, path)
+			if err != nil {
+				return err
+			}
+			if ignoredDir(filepath.ToSlash(rel), ignored) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -141,9 +162,44 @@ func replaceKey(r goModReplace) string {
 	return r.Old.Path
 }
 
-// readReplaces parses the replace directives of the go.mod at path with the go
-// command's own parser, so no hand-rolled go.mod grammar can drift from it.
+// ignoredDir reports whether rel (slash-separated, relative to the module
+// root) is a directory a go.mod `ignore` directive names. A path starting with
+// "./" is rooted at the module; any other path matches a directory with that
+// path at any depth, as the go command reads the directive.
+func ignoredDir(rel string, ignored []string) bool {
+	for _, ig := range ignored {
+		ig = strings.TrimSuffix(ig, "/")
+		if rooted, ok := strings.CutPrefix(ig, "./"); ok {
+			if rel == rooted {
+				return true
+			}
+			continue
+		}
+		if rel == ig || strings.HasSuffix(rel, "/"+ig) {
+			return true
+		}
+	}
+	return false
+}
+
+// goModFile is the slice of `go mod edit -json` output this file reads.
+type goModFile struct {
+	Replace []goModReplace
+	Ignore  []struct{ Path string }
+}
+
+// readReplaces parses the replace directives of the go.mod at path.
 func readReplaces(path string) ([]goModReplace, error) {
+	mod, err := readModFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return mod.Replace, nil
+}
+
+// readModFile parses the go.mod at path with the go command's own parser, so
+// no hand-rolled go.mod grammar can drift from it.
+func readModFile(path string) (goModFile, error) {
 	cmd := exec.Command("go", "mod", "edit", "-json", path)
 	cmd.Env = append(os.Environ(), "GOWORK=off")
 	out, err := cmd.Output()
@@ -153,13 +209,13 @@ func readReplaces(path string) ([]goModReplace, error) {
 		if errors.As(err, &ee) {
 			stderr = strings.TrimSpace(string(ee.Stderr))
 		}
-		return nil, fmt.Errorf("read replace directives of %s: %v %s", path, err, stderr)
+		return goModFile{}, fmt.Errorf("read replace directives of %s: %v %s", path, err, stderr)
 	}
-	var mod struct{ Replace []goModReplace }
+	var mod goModFile
 	if err := json.Unmarshal(out, &mod); err != nil {
-		return nil, fmt.Errorf("parse `go mod edit -json` for %s: %w", path, err)
+		return goModFile{}, fmt.Errorf("parse `go mod edit -json` for %s: %w", path, err)
 	}
-	return mod.Replace, nil
+	return mod, nil
 }
 
 // within reports whether target is root itself or lies under it. Both are

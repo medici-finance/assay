@@ -120,7 +120,7 @@ func control(gocache string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	if err := copyModuleTree(".", dir); err != nil {
 		return "", err
 	}
@@ -136,7 +136,7 @@ func apply(m mutation, gocache string) (killed bool, out string, err error) {
 	if err != nil {
 		return false, "", err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	if err := copyModuleTree(".", dir); err != nil {
 		return false, "", err
 	}
