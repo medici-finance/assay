@@ -131,9 +131,9 @@ extension section below):
 
 ```
 Wave 0: [08]
-Wave 11: [09] ← {08, iso-9001/03, iso-9001/04, graph-execution/02, graph-execution/03, graph-execution/15 (wave 10)}
-Wave 12: [10] ← 09
-Wave 13: [11] ← 10
+Wave 13: [09] ← {08, iso-9001/03, iso-9001/04, graph-execution/02, graph-execution/03, graph-execution/15 (wave 12)}
+Wave 14: [10] ← 09
+Wave 15: [11] ← 10
 ```
 
 Waves recalculated 2026-10-13: the non-CI R2 amendment made graph-execution/04, /16, /19 and

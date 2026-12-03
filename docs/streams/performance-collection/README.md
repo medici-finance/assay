@@ -245,8 +245,8 @@ full managed runtime is a prerequisite for local reporting.
 - Wave 4: 02 — version-selected real source adapters after /01 and /63–65.
 - Wave 5: 07 — on-demand three-report bundle; 06 — remote-path qualification.
 - Wave 6: 08 — daily generation through the same report entrypoint.
-- Wave 7: 09 — bounded issue/repair proposal loop, held by its typed graph-execution
-  prerequisites (graph-execution/14 and /26 are wave 6, /16 wave 5). Those external
+- Wave 9: 09 — bounded issue/repair proposal loop, held by its typed graph-execution
+  prerequisites (graph-execution/14 is wave 6, /26 wave 8, /16 wave 5). Those external
   prerequisites can dominate delivery time.
 
 The remote path remains `01 → 03 → 04 → 06`, with 02 and 05 also required by 06.
