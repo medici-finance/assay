@@ -34,19 +34,22 @@ func buildTestHarness(t *testing.T, name string) string {
 func TestCodexFeatureProbeUsesEffectiveCLI(t *testing.T) {
 	bin := filepath.Dir(buildTestHarness(t, "codex"))
 	t.Setenv("PATH", bin)
-	c := &Cell{Repo: t.TempDir(), Home: t.TempDir(), Kind: "scrubbed", Env: envWith(nil)}
-	t.Setenv("FEATURE_EXPECT_HOME", filepath.Join(c.Home, ".codex"))
-	t.Setenv("FEATURE_EXPECT_CWD", c.Repo)
-	t.Setenv("FEATURE_OUTPUT", "multi_agent stable true\n")
+	c := &Cell{Repo: t.TempDir(), Home: t.TempDir(), Dir: t.TempDir(), Kind: "scrubbed", Env: envWith(nil)}
+	// A scrubbed probe is handed only the composed environment, so the harness's settings
+	// reach it through the cell's Codex home (harness knob), not this process's environment.
+	cellCodex := filepath.Join(c.Home, ".codex")
+	harnessKnob(t, cellCodex, "FEATURE_EXPECT_HOME", cellCodex)
+	harnessKnob(t, cellCodex, "FEATURE_EXPECT_CWD", c.Repo)
+	harnessKnob(t, cellCodex, "FEATURE_OUTPUT", "multi_agent stable true\n")
 	if !c.codexMultiAgentOn() {
 		t.Fatal("effective default-on rejected")
 	}
-	t.Setenv("FEATURE_OUTPUT", "multi_agent stable false\n")
+	harnessKnob(t, cellCodex, "FEATURE_OUTPUT", "multi_agent stable false\n")
 	if c.codexMultiAgentOn() {
 		t.Fatal("explicit effective false admitted")
 	}
-	t.Setenv("FEATURE_OUTPUT", "multi_agent stable true\n")
-	t.Setenv("FEATURE_FAIL", "1")
+	harnessKnob(t, cellCodex, "FEATURE_OUTPUT", "multi_agent stable true\n")
+	harnessKnob(t, cellCodex, "FEATURE_FAIL", "1")
 	if c.codexMultiAgentOn() {
 		t.Fatal("failed CLI probe admitted")
 	}
@@ -147,5 +150,18 @@ func TestCodexCapacityRefreshReplacesAliases(t *testing.T) {
 	}
 	if _, err := c.refreshCodexCapacity("worker-desk", nil); err == nil {
 		t.Fatal("empty argv admitted")
+	}
+}
+
+// harnessKnob sets one test-harness setting for runs that use the Codex home codexHome: the
+// harness reads fixture/<name> there when its environment does not carry the setting.
+func harnessKnob(t *testing.T, codexHome, name, value string) {
+	t.Helper()
+	dir := filepath.Join(codexHome, "fixture")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

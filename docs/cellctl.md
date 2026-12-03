@@ -1690,7 +1690,8 @@ Only asked for when `CELL_HARNESS=codex` (a claude cell reports the whole block 
 silently skipped). On a scrubbed cell every row that runs `codex` runs it the way the cell's
 launch does: with `CODEX_HOME=<cell home>/.codex` and the composed launch `PATH` (its trailing part
 is `CELL_PATH`), so a row reads the cell's own Codex home, never the home of the shell running
-`check`. A house or k8s cell's launch keeps the operator's own Codex home, so its rows read the
+`check`. Like `cellctl smoke`, it is handed only the composed environment allowlist, never the
+environment of the shell running `check`. A house or k8s cell's launch keeps the operator's own Codex home, so its rows read the
 checker's environment.
 
 | Row | What it proves |

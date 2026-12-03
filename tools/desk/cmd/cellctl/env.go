@@ -135,7 +135,12 @@ type ComposedEnv struct {
 // CELL_PATH, when cell.env sets it, overrides only the TRAILING system part of the composed
 // PATH — the shim prefix and the resolved harness dir are never overridden.
 func (c *Cell) scrubbedComposeEnv(role, harness, session string) ComposedEnv {
-	composedPath := c.scrubbedComposedPath(scrubbedHarnessPath(harness))
+	return c.scrubbedComposeEnvOn(c.scrubbedComposedPath(scrubbedHarnessPath(harness)), role, harness, session)
+}
+
+// scrubbedComposeEnvOn is scrubbedComposeEnv on an already composed PATH. `check`'s Codex probe
+// (codexProbe) uses it directly, because a missing harness is a row there, not a refusal.
+func (c *Cell) scrubbedComposeEnvOn(composedPath, role, harness, session string) ComposedEnv {
 	var ce ComposedEnv
 	for _, k := range scrubbedEnvKeys {
 		v := c.scrubbedEnvValue(k, role, harness, session, composedPath)

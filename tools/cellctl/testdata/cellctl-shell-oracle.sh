@@ -1947,16 +1947,20 @@ oracle_codex_prompt(){
 # codex_probe <args...>: the one way a `check` row runs the Codex CLI (#8114) — in the Codex home
 # and PATH the cell's launch gives the harness. A scrubbed launch composes
 # CODEX_HOME=$CELL_HOME/.codex and the PATH scrubbed_compose_env builds (shim, desk tools, the
-# harness dir when codex is found, then CELL_PATH or the system tail); `env` resolves codex on that
-# PATH. A house or k8s launch keeps the operator's own Codex home: the checker's own environment.
+# harness dir when codex is found, then CELL_PATH or the system tail); `env -i` resolves codex on
+# that PATH. As in smoke, a scrubbed probe is handed only the composed allowlist
+# (scrubbed_compose_env_on), never the checker's own environment. A house or k8s launch keeps the
+# operator's own Codex home: the checker's own environment.
 codex_probe(){
   if [[ "$CELL_KIND" == scrubbed ]]; then
     local p hdir="" tail="/usr/bin:/bin:/usr/sbin:/sbin" composed
+    local -a SCR_ENV=() SCR_ENV_SORTED=()
     p="$(command -v codex 2>/dev/null)" && hdir="$(cd "$(dirname "$p")" && pwd)"
     [[ -n "${CELL_PATH:-}" ]] && tail="$CELL_PATH"
     composed="$CELL_DIR/shim:$DESK_TOOLS_BIN"
     [[ -n "$hdir" ]] && composed="$composed:$hdir"
-    env CODEX_HOME="$CELL_HOME/.codex" PATH="$composed:$tail" codex "$@"
+    scrubbed_compose_env_on "$composed:$tail" check codex "$CELL-check"
+    env -i "${SCR_ENV[@]}" codex "$@"
   else
     codex "$@"
   fi
@@ -2117,7 +2121,14 @@ scrubbed_compose_env(){
   scrubbed_harness_path "$harness"
   local tail="/usr/bin:/bin:/usr/sbin:/sbin"
   [[ -n "${CELL_PATH:-}" ]] && tail="$CELL_PATH"
-  local composed_path="$CELL_DIR/shim:$DESK_TOOLS_BIN:$SCR_HARNESS_DIR:$tail"
+  scrubbed_compose_env_on "$CELL_DIR/shim:$DESK_TOOLS_BIN:$SCR_HARNESS_DIR:$tail" "$role" "$harness" "$session"
+}
+
+# scrubbed_compose_env_on <composed_path> <role> <harness> <session>: scrubbed_compose_env on an
+# already composed PATH. codex_probe uses it directly, because a missing harness is a row in
+# `check`, not a refusal.
+scrubbed_compose_env_on(){
+  local composed_path="$1" role="$2" harness="$3" session="$4"
   SCR_ENV=()
   local k v
   for k in $SCRUBBED_ENV_KEYS; do

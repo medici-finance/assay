@@ -616,16 +616,18 @@ func (c *Cell) checkCodexHarness(k *checker) {
 // codexProbe is the one way a `check` row runs the Codex CLI (#8114): in the Codex home and
 // PATH the cell's launch gives the harness, so the row reads what a launch will read. A
 // scrubbed launch composes CODEX_HOME=<cell home>/.codex and scrubbedComposedPath's PATH (its
-// trailing part is CELL_PATH), and the binary is resolved on that PATH. A house or k8s launch
-// keeps the operator's own Codex home (codexCommandEnvironment), which is the checker's own
-// environment. Run in the checker's environment, a scrubbed row read the caller's ~/.codex: a
-// false MISS from a shell with none, a false pass from the operator's own.
+// trailing part is CELL_PATH), and the binary is resolved on that PATH. As in `cellctl smoke`,
+// a scrubbed probe is handed only the composed allowlist (scrubbedComposeEnvOn), never the
+// checker's own environment: the composed PATH starts in the cell's shim directory. A house or
+// k8s launch keeps the operator's own Codex home (codexCommandEnvironment), which is the
+// checker's own environment. Run in the checker's environment, a scrubbed row read the caller's
+// ~/.codex: a false MISS from a shell with none, a false pass from the operator's own.
 func (c *Cell) codexProbe(dir string, args ...string) *exec.Cmd {
 	return c.codexProbeCtx(context.Background(), dir, args...)
 }
 
 func (c *Cell) codexProbeCtx(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	env, bin := os.Environ(), "codex"
+	env, bin, found := os.Environ(), "codex", true
 	if c.Kind == "scrubbed" {
 		harnessDir := ""
 		if p, err := exec.LookPath("codex"); err == nil {
@@ -634,30 +636,34 @@ func (c *Cell) codexProbeCtx(ctx context.Context, dir string, args ...string) *e
 			}
 		}
 		path := c.scrubbedComposedPath(harnessDir)
-		env = envSet(envSet(env, "CODEX_HOME", filepath.Join(c.Home, ".codex")), "PATH", path)
-		bin = lookPathIn("codex", path)
+		env = c.scrubbedComposeEnvOn(path, "check", "codex", c.Name+"-check").Pairs
+		bin, found = lookPathIn("codex", path)
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = env
+	if !found {
+		// Not on the composed PATH: fail the row as an unfindable harness does, rather than
+		// let the bare name resolve on this process's own PATH.
+		cmd.Err = &exec.Error{Name: "codex", Err: exec.ErrNotFound}
+	}
 	return cmd
 }
 
-// lookPathIn resolves name on the given PATH value rather than this process's own. Only
-// absolute entries are searched; with no match the bare name is returned, which fails to run
-// the same way an unfindable harness does. The oracle's `env PATH=… codex` would also search a
-// relative entry; the composed PATH has none (shim, desk-tools bin, absolute harness dir, then
-// the system tail), so the two agree in practice.
-func lookPathIn(name, path string) string {
+// lookPathIn resolves name on the given PATH value rather than this process's own, and reports
+// whether it found it. Only absolute entries are searched. The oracle's `env -i PATH=… codex`
+// would also search a relative entry; the composed PATH has none (shim, desk-tools bin,
+// absolute harness dir, then the system tail), so the two agree in practice.
+func lookPathIn(name, path string) (string, bool) {
 	for _, d := range filepath.SplitList(path) {
 		if !filepath.IsAbs(d) {
 			continue
 		}
 		if p, err := exec.LookPath(filepath.Join(d, name)); err == nil {
-			return p
+			return p, true
 		}
 	}
-	return name
+	return name, false
 }
 
 // codexLoggedIn: `codex login status`, or its --json form, under codexProbe's environment.

@@ -24,7 +24,38 @@ func codexCheckWorld(t *testing.T, kind string) (*Cell, string) {
 	c := &Cell{Name: "example-cell", Kind: kind, Harness: "codex", Home: t.TempDir(), Repo: t.TempDir(), Dir: t.TempDir(),
 		Env: envWith(map[string]string{"CELL_PATH": "/usr/bin:/bin", "DESK_TOOLS_BIN": t.TempDir()})}
 	writeTestFile(t, filepath.Join(c.Repo, "AGENTS.md"), "Assay resident operating rules\n")
+	// A scrubbed probe is handed only the composed environment, so it reads this setting
+	// from the cell's Codex home; a house probe reads FEATURE_OUTPUT above.
+	harnessKnob(t, filepath.Join(c.Home, ".codex"), "FEATURE_OUTPUT", "multi_agent stable true\n")
 	return c, record
+}
+
+// codexRuns reads every run the harness recorded: to CODEX_RECORD when the run inherited it,
+// else to record under the Codex home it was given. Each run is its Codex home, PATH,
+// arguments, and the comma-joined names of its environment.
+func codexRuns(t *testing.T, files ...string) [][]string {
+	t.Helper()
+	var runs [][]string
+	for _, p := range files {
+		raw, err := os.ReadFile(p)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(strings.TrimRight(string(raw), "\n"), "\n") {
+			f := strings.SplitN(line, "\t", 4)
+			if len(f) != 4 {
+				t.Fatalf("malformed record line %q", line)
+			}
+			runs = append(runs, f)
+		}
+	}
+	if len(runs) == 0 {
+		t.Fatal("the harness recorded no runs")
+	}
+	return runs
 }
 
 // codexLogin gives a Codex home a saved login and the assay@assay plugin, as the harness reads them.
@@ -76,17 +107,10 @@ func TestCodexRowsReadCellHome(t *testing.T) {
 	if !ok {
 		t.Fatalf("a cell home with a login and the plugin was not clean:\n%s", out)
 	}
-	raw, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	calls := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
 	seen := map[string]bool{}
-	for _, line := range calls {
-		f := strings.SplitN(line, "\t", 3)
-		if len(f) != 3 {
-			t.Fatalf("malformed record line %q", line)
-		}
+	var calls []string
+	for _, f := range codexRuns(t, record, filepath.Join(cellCodex, "record")) {
+		calls = append(calls, f[2])
 		seen[f[2]] = true
 		if f[0] != cellCodex {
 			t.Errorf("codex %s ran with CODEX_HOME=%q, want the cell's %q", f[2], f[0], cellCodex)
@@ -124,13 +148,36 @@ func TestCodexHouseRowsUseShell(t *testing.T) {
 	if !ok || strings.Contains(out, "cellctl smoke") {
 		t.Fatalf("house rows:\n%s", out)
 	}
-	raw, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatal(err)
+	for _, f := range codexRuns(t, record) {
+		if f[0] != "" {
+			t.Errorf("house row imposed a Codex home: %q", f)
+		}
 	}
-	for _, line := range strings.Split(strings.TrimRight(string(raw), "\n"), "\n") {
-		if !strings.HasPrefix(line, "\t") {
-			t.Errorf("house row imposed a Codex home: %q", line)
+}
+
+// A scrubbed cell's launch hands the harness only the composed allowlist, and its composed PATH
+// starts in the cell's shim directory. So every Codex run `check` makes for a scrubbed cell must
+// carry only allowlisted variables, never the checker's own environment: here a canary
+// credential and an agent socket in the caller's environment must not reach any run. As in
+// `cellctl smoke`, the probe's environment is the composed allowlist.
+func TestCodexScrubbedProbeGetsComposedEnv(t *testing.T) {
+	c, record := codexCheckWorld(t, "scrubbed")
+	cellCodex := filepath.Join(c.Home, ".codex")
+	codexLogin(t, cellCodex)
+	t.Setenv("GH_TOKEN", "canary-not-a-credential")
+	t.Setenv("SSH_AUTH_SOCK", filepath.Join(t.TempDir(), "agent"))
+	if out, ok := runCodexRows(t, c); !ok {
+		t.Fatalf("a logged-in cell home was not clean:\n%s", out)
+	}
+	allowed := map[string]bool{}
+	for _, k := range scrubbedEnvKeys {
+		allowed[k] = true
+	}
+	for _, f := range codexRuns(t, record, filepath.Join(cellCodex, "record")) {
+		for _, k := range strings.Split(f[3], ",") {
+			if k != "" && !allowed[k] {
+				t.Errorf("codex %s was handed %s, which the composed launch allowlist does not carry", f[2], k)
+			}
 		}
 	}
 }
