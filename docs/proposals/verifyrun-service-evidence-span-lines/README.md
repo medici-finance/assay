@@ -524,17 +524,25 @@ judged. The keys O4 offers, measured against that:
     checksums the binaries before rule 2 builds the image from the same release's
     statusgen (`docs/release-images.md:18-31`), so the digest exists only afterwards.
   - **Required properties of the source.** Each is new work; none exists today.
-    1. *Install-time integrity.* The installer verifies the asset against a checksum the
-       release publishes, tied to the same pin line as the tarball. Today both installers
-       verify only the pinned tarball (`plugins/assay/scripts/assay-install.sh:45`,
-       196-233; `tools/desk/cmd/deskinstall/install.go:204-218`).
+    1. *Install-time integrity.* The installer verifies the asset against an expected
+       digest it takes from the reviewed pin line, as it takes the tarball's
+       (`plugins/assay/scripts/assay-install.sh:12-14`), or from the release attestation.
+       It never takes it from a checksum fetched beside the asset, because that would let
+       the asset vouch for itself. Today both installers verify only the pinned tarball
+       (`plugins/assay/scripts/assay-install.sh:45`, 196-233;
+       `tools/desk/cmd/deskinstall/install.go:171-200`).
     2. *Write rights.* Only the install step may write the directory the value is read
        from. The bracketing host of a run may not. A value the bracketing host can write
-       gives no more than (c).
+       gives no more than (c). The dispatcher checks the owner and mode of the value and
+       its directory before reading, and refuses on a wrong owner or a writable mode, as
+       the hotfix self-check does for its overlay
+       (`tools/desk/internal/deskkit/hotfixself.go:18-27`).
     3. *Resolution.* The dispatcher reads the value beside its running executable, with
        links resolved, as `executablePath` does
-       (`tools/desk/internal/deskkit/hotfixself.go:267-276`). It never resolves it through
-       an environment-named directory (`DESK_TOOLS_BIN`, `DESK_TOOLS_HOTFIX`;
+       (`tools/desk/internal/deskkit/hotfixself.go:267-276`). That helper falls back to an
+       empty path or to the unresolved path when resolution fails; the dispatcher instead
+       refuses to prepare when the executable path cannot be resolved. It never resolves
+       the value through an environment-named directory (`DESK_TOOLS_BIN`, `DESK_TOOLS_HOTFIX`;
        `tools/desk/internal/deskkit/hotfix.go:33-41`).
     4. *Non-release builds refuse.* A binary not built by a release refuses to prepare a
        record: `make desk-install` (`Makefile:92-118`), a local `go build` or `go run`,
@@ -545,7 +553,7 @@ judged. The keys O4 offers, measured against that:
        the dispatcher refuses to prepare the record. It never writes a field-less record.
   - **A field-present downgrade.** Every release that ships the field ships a digest at or
     after the writer, so a record whose field names an older image can come only from a
-    value written outside a release. Properties 1 and 2 rule that out. Where they do not
+    value written outside a release. Properties 1 to 3 rule that out. Where they do not
     hold, it is a residual: such a record lands in case (ii) and is credited as today.
   - **Not an argument.** It is never an argument passed when the record is prepared,
     which is how model and tier enter the binding today
@@ -622,7 +630,7 @@ the lines are text, and the server is not run.
 | A9 | A format-2 witness closed by a statusgen from before the release | The close step refuses | A compatibility note in the release check, run against the previous pinned binary |
 | A10 | `Service-Env: row=1 service=pg-local ASSAY_TEST_DOCKER_HOST=inherited`, or a `Service-Env:` name that row 1's tag does not declare | Refusal (amended D1: those values are always scrubbed, so naming one means the scrub failed or the line is forged). The `DOCKER_` name is refused at close and at credit; the undeclared name at credit, which has the tag | `findContainerBlock` test; `spanServiceProblem` test |
 | A11 (S2) | The run is attested at `source=R`, where row 1 is tagged `service:pg-local`. Its span lacks `Service-Teardown:`. After the run, a commit drops row 1's Env tag (or declares an extra name), and credit runs on the edited brief | `credit=not-credited`. The map read at `R` still requires the teardown, and the current Env differs from it, so the reason names row 1 and the drift. The edit cannot relax the requirement | Credit fixture with a two-commit git history; the same fixture through `creditAcceptanceRuns` with the edited text as `protectedVerify` |
-| A12 (S1, per the O4 ruling) | A tagged row 1 in a format-1 bracket (no service lines), tested for the key O4 chooses only. Case (i): the chosen key's fact is at or after the writer. Case (ii): that fact is older. Under (d), the fact is the writer identity in the dispatcher record, and two more cases apply. Case (iii): the span's `Container-Image:` per-platform digest equals none of the record's per-platform digests, naming an older or a newer image. Case (iv): the record carries no writer identity | Under (d): (i) `credit=not-credited`, naming row 1 and the missing service lines; (ii) credited as today; (iii) `credit=not-credited`, naming the disagreement between the span and the recorded identity; (iv) a format-2 span bound to such a record is `credit=not-credited`, naming the missing writer identity; a format-1 row is credited as today if the ruling accepts the residual; if it binds the absent branch to a creation-time fact, a format-1 row is credited as today only where that fact places the run before the field shipped, and `credit=not-credited` otherwise. Under (b) or (c): (i) and (ii) as under (d). Under (a): (i) and (ii) credited as today. If the O4 ruling sets aside a landing-date key, moving the landing date earlier or later changes no result | Credit fixture per case for the chosen key, including, under (d), a fixture whose span names an older image than the record, one whose span names a newer image, one whose record has no writer identity, and, for the rule the ruling chooses, one whose span made after the field shipped names a record without it; a deskkit test in which the home tree, at a change head that edits the verify-runner pin, names a different image from the dispatcher's released value, and the record carries the released value; deskkit tests that prepare refuses when the released value is absent, unreadable or malformed, when the binary is a non-release build, and when an environment-named directory holds a different value from the one beside the resolved executable; if the landing-date key is set aside, a test that varies only the Evidence row's Date cell and asserts the same result |
+| A12 (S1, per the O4 ruling) | A tagged row 1 in a format-1 bracket (no service lines), tested for the key O4 chooses only. Case (i): the chosen key's fact is at or after the writer. Case (ii): that fact is older. Under (d), the fact is the writer identity in the dispatcher record, and two more cases apply. Case (iii): the span's `Container-Image:` per-platform digest equals none of the record's per-platform digests, naming an older or a newer image. Case (iv): the record carries no writer identity | Under (d): (i) `credit=not-credited`, naming row 1 and the missing service lines; (ii) credited as today; (iii) `credit=not-credited`, naming the disagreement between the span and the recorded identity; (iv) a format-2 span bound to such a record is `credit=not-credited`, naming the missing writer identity; a format-1 row is credited as today if the ruling accepts the residual; if it binds the absent branch to a creation-time fact, a format-1 row is credited as today only where that fact places the run before the field shipped, and `credit=not-credited` otherwise. Under (b) or (c): (i) and (ii) as under (d). Under (a): (i) and (ii) credited as today. If the O4 ruling sets aside a landing-date key, moving the landing date earlier or later changes no result | Credit fixture per case for the chosen key, including, under (d), a fixture whose span names an older image than the record, one whose span names a newer image, one whose record has no writer identity, and, for the rule the ruling chooses, one whose span made after the field shipped names a record without it; a deskkit test in which the home tree, at a change head that edits the verify-runner pin, names a different image from the dispatcher's released value, and the record carries the released value; deskkit tests that prepare refuses when the released value is absent, unreadable or malformed, when the binary is a non-release build, when the executable path cannot be resolved, when the value or its directory has a wrong owner or a writable mode, and when an environment-named directory holds a different value from the one beside the resolved executable; installer tests that an asset whose digest differs from the pin line's or the attestation's is refused, and that a checksum fetched beside the asset is not accepted as the expected digest; if the landing-date key is set aside, a test that varies only the Evidence row's Date cell and asserts the same result |
 | A13 (S3) | A cross-repository source-only pass whose selected run has a matching bracket, row 1 tagged at the `tracking-source=` revision, and no `Service-Teardown:` | `coverageCrossSource` holds, with an `AcceptanceProblem` naming row 1. The row is not covered | `crossCoverageSpan` unit test with a row map; a coverage fixture over a two-repository layout |
 | A14 (S2) | The brief cannot be read at the bound revision (a shallow clone, or the brief path absent there) | `credit=not-credited`, with a reason naming the unreadable revision. Never credited on the current text | Credit fixture with the revision missing from the object store |
 
@@ -645,7 +653,8 @@ Evidence that would show the design is wrong:
   format-1 fall-back is the other, and no pairing closes it: a tagged service row in a
   format-1 bracket stays credited until O4 is ruled. It stays open under (a), (b) and
   (c), since neither (b) nor (c) closes S1 (see "Migration from D4=A"), and under (d) with
-  the accept answer to O4's sub-question. Only (d) with the bind answer closes it. An old skill or prompt landing check fails
+  the accept answer to O4's sub-question. Only (d) with the bind answer closes it, and
+  only where the field's source meets the properties in (d). An old skill or prompt landing check fails
   closed on the extended `span-lines=` form, and the plugin pairing (rule 4) closes it.
 - **Change risk.** The touched files change often. Commits on main in the 90 days to the pin
   date:
