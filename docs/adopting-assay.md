@@ -260,7 +260,8 @@ finished `assay:install` run hands you a checklist rather than the impression th
    in that ruleset, so the App also bypasses any required status check that ruleset carries (a
    leak-sweep included). Its pushes to `main` are not gated by that check. Record that as an
    accepted exposure, and keep it bounded: grant the App `contents: write` only, and use it only
-   for the generated board push.
+   for the generated board push. Optionally, run the same sweep on every push to `main` as well:
+   it cannot block the App's push, but it shows you anything that push carried past the check.
    Then **confirm the ruleset actually lists the App** — a workflow can pass YAML review yet be
    rejected at runtime by a ruleset that never got the bypass (§3 `add-statusgen-ci`). (GitLab:
    the protected branch's push-access list naming the board-writer service account, which
