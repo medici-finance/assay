@@ -1,7 +1,7 @@
 # tools/desk — desk-tools binaries
 
 Purpose-built, policy-in-code Go tools that make the methodology's standing loops
-(pr-review-desk, verify-desk, worker-desk, next-job) zero-prompt for **workflow
+(review-desk, verify-desk, worker-desk, next-job) zero-prompt for **workflow
 verbs** while keeping per-brief payload gating intact. The scoping and threat
 model — constraints **C-1…C-10**, binding here — are maintained in the desk-tools
 operator notes, kept outside this published tree.
@@ -71,7 +71,7 @@ changed or discarded.
 | `issueboard` | `board`, `issues`, `intake` | read-only | no |
 | `verifyloop` | `plan` | read-only (spawns nothing, writes nothing) | no |
 | `scanloop` | `plan` (read-only queue print), `run` (one drain pass), `land` (record a judgment exit for a parked item) — the intake desk's drain consumer: it wraps the durable inbound poller, applies the trust gate BEFORE queueing, dispatches the whole-scope scan ONCE per pass (batching every mechanical item behind one branch and one PR), bounds the scan-PR coalesce window, regenerates the scan PR's title/body on every push, and records exactly ONE tracked exit per inbound item, each also appended as an `intake-exit-v1` record to `<state dir>/intake-exits.jsonl` (schema: `spec/intake-exit-v1.md`) | read-only (`plan`) / outward write (`run`, through `deskpr` and `deskfile`) / local state (`land`) | yes (`run`) |
-| `reviewloop` | `plan` — pr-review-desk's BOARD REACTOR: classifies a `deskboard` sweep against an action table derived from deskboard's own ACTION constants, coalesces outward verbs on `(repo, pr, head, verb)`, and answers the #79 idle question in THREE states. Not a drain: it does not link `internal/loopengine`. `--records <thread.json>` additionally derives the PERSISTENT REVIEW-FINDING ledger for one PR (`review-finding/v1`; `deskkit.DeriveLedger`): outstanding findings, per-class rounds against the existing cap, the single arbiter packet, and every could-not-check — so finding IDs and round counts survive a replacement agent | read-only (spawns nothing, writes nothing, makes no GitHub call) | no |
+| `reviewloop` | `plan` — review-desk's BOARD REACTOR: classifies a `deskboard` sweep against an action table derived from deskboard's own ACTION constants, coalesces outward verbs on `(repo, pr, head, verb)`, and answers the #79 idle question in THREE states. Not a drain: it does not link `internal/loopengine`. `--records <thread.json>` additionally derives the PERSISTENT REVIEW-FINDING ledger for one PR (`review-finding/v1`; `deskkit.DeriveLedger`): outstanding findings, per-class rounds against the existing cap, the single arbiter packet, and every could-not-check — so finding IDs and round counts survive a replacement agent | read-only (spawns nothing, writes nothing, makes no GitHub call) | no |
 | `deskboot` | `<role>` — the adapter verb for a loop's BOOT seam: loop identity, worktree prune + lock, roster register, envelope preflight, token-mint proof, board summary, worktree currency, first-sweep prerequisites (a roster forge mapping for the repo; desk-tools provenance — a pin line or the in-tree source, never statusgen lines alone). Fails closed with the step NAMED | local-only (delegates every step to the verb that owns it) | no |
 | `deskdispatch` | `<item-key>` — the adapter verb for a loop's DISPATCH seam: durable claim, worktree in the item's own repo, the `before_run` [lifecycle hook](../../docs/desk-tools/hooks.md) (failure ⇒ exit 6, no prompt, claim released), roster register, human-decision gate, model-stamp labels, assembled agent prompt from `cmd/deskdispatch/references/` | outward write (the wrapped claim + stamp) | no |
 | `deskflip` | `<N>` — the adapter verb for a loop's LAND seam: the ready-flip gate. Refuses unless the reviewer App approved AT HEAD, checks are green, the PR is mergeable, the `desk-decided` label and body block agree with no standing `Undeclared-desk-decision:` finding, a risk-classed PR carries a security verdict at head, and the caller is the review role | outward write | no |
@@ -765,7 +765,7 @@ At runtime the tools read/write, under `~/.config/assay/`:
     `[a-z0-9-]` (for example `../x` or `a/b`) is refused **exit 6 (unverifiable)**:
     the Guard cannot name the file that would speak for that session, so it never
     reports "not stopped".
-  - **Two layers.** The iteration-boundary check of `pr-review-desk`, `verify-desk`
+  - **Two layers.** The iteration-boundary check of `review-desk`, `verify-desk`
     and `worker-desk` reads both cell flags in the skill body, and the Guard refuses
     every outward verb independently. `intake-desk` and `the-desk` have no
     iteration-boundary check and rely on the Guard alone.
@@ -799,7 +799,9 @@ At runtime the tools read/write, under `~/.config/assay/`:
   The guard is unchanged: a stale lease refuses every verb, including the act that would
   have renewed it.
 - Loop-name registry (canonical names for `DESK_LOOP` and `STOP.<name>`):
-  `pr-review-desk`, `verify-desk`, `worker-desk`, `the-desk`. Ad-hoc `/loop`
+  `review-desk`, `verify-desk`, `worker-desk`, `the-desk`. `review-desk` was
+  renamed from `pr-review-desk`, which stays a permanent alias: a held
+  `STOP.pr-review-desk` still halts it. Ad-hoc `/loop`
   or Monitor sessions pick a name at arm time and state it in their description.
   Each loop session sets `DESK_LOOP=<canonical-name>` at boot so Guard honours its
   per-loop flag.
@@ -2090,7 +2092,7 @@ there was no way to say which stage that was — nor any value to move once you 
   guessed occupancy would look precise while being a guess.
 - **The knob — `deskroster set --role <loop> --width N`**, read back with
   `deskroster width --role <loop>`. Keyed by canonical LOOP name (`worker-desk`,
-  `pr-review-desk`, `verify-desk`, `intake-desk`, `the-desk`) through the same equivalence class
+  `review-desk`, `verify-desk`, `intake-desk`, `the-desk`) through the same equivalence class
   the stop flag uses, so a rename cannot reset a pool. A set width **decays after an hour**: a
   coordinator that died cannot leave a pool permanently wide.
 - **The per-class reservation — `deskroster width --role <loop> --reserve resume=N,rework=M`**
@@ -2977,7 +2979,7 @@ inventory and lists every observable change.
   worktree's ABSOLUTE path as its last stdout line — the launcher contract,
   `cd "$(deskwt role-init <role> --repo-root <checkout>)"`. `<role>` is EVERY role `desktoken`
   mints (`desk`, `worker`, `reviewer`, `verifier`, `issue-loop`, `intake-loop`), spelled as that
-  token role OR as the loop name `deskboot` boots (`the-desk`, `worker-desk`, `pr-review-desk`,
+  token role OR as the loop name `deskboot` boots (`the-desk`, `worker-desk`, `review-desk`,
   `verify-desk`, `intake-desk`), positionally or as `--role`; a spelling in neither vocabulary
   refuses (exit 5) naming both. An existing valid worktree is reused (idempotent); a stray or
   foreign-repo path is refused, never clobbered; a fetch that cannot run is could-not-check
@@ -3456,7 +3458,7 @@ with whatever runs it. Only the **supervisor** differs by environment:
   **Installing/loading it is Ada's act** (a machine action — like `sudo make desk-install`);
   no agent loads it. Install steps: `scripts/launchd/README.md`.
 
-Each desk **loop skill** (the-desk, worker-desk, pr-review-desk, verify-desk, issue-loop)
+Each desk **loop skill** (the-desk, worker-desk, review-desk, verify-desk, issue-loop)
 also runs a one-shot `deskwt prune` at boot so a session starts on a pruned workspace; the
 `--interval` supervisor is the steady-state timer. For a manual sweep across all sibling
 repos, `scripts/deskwt-prune-all.sh` invokes `deskwt prune --repo <path>` per existing repo
@@ -3745,7 +3747,7 @@ window takes its claim as the verifier App, so that window advances and releases
 its own credential and no `--cross-role` mint (#7815). It also includes the role a dispatched agent mints, and `worker` or
 `verifier` wherever `deskreply` or `deskevidence` runs. A review kit claims and stamps as
 `reviewer` wherever it is dispatched, and the table gives `the-desk` no `reviewer` key, so
-review kits are dispatched from `pr-review-desk`; from a `the-desk` home provisioned by the
+review kits are dispatched from `review-desk`; from a `the-desk` home provisioned by the
 table, a review dispatch fails closed at the reviewer claim mint. Keep no role key in `~/.config/assay`,
 which the search path always reads last. A separate OS user per role is what turns that split
 into a boundary. The per-window table is in `plugins/assay/references/desk-shell.md`
@@ -4403,7 +4405,7 @@ unbound role would mint a metric category nothing else will ever populate.
 
 Note the consequence for the strings: the roles are the ROSTER's names (`reviewer`,
 `verifier`, `worker`, `issue-loop`, `intake-loop`, `desk`), **not** the skill file names
-(`pr-review-desk`, `verify-desk`, `worker-desk`, `intake-desk`). The skills' own
+(`review-desk`, `verify-desk`, `worker-desk`, `intake-desk`). The skills' own
 `--raised-by` instructions are copies, and `raisedbyskills_test.go` diffs them against the
 roster so a skill naming an unbound role fails in CI rather than at exit 5 mid-filing.
 
@@ -5368,7 +5370,7 @@ close before the lane gains a merge write.
 `dry-run: would eject: <reasons>` and exits 5 with no label swap, no comment and no latch;
 `merge` without `--dry-run`, like `recompute`, performs the ejection.
 
-`merge` evaluates, in a pinned order: `caller-role` (the `pr-review-desk` loop, whose App is
+`merge` evaluates, in a pinned order: `caller-role` (the `review-desk` loop, whose App is
 the reviewer role), `config`, `app-token`, `pr-open-ready`, `prior-ejection` (the latch: the
 local `autolane:eject` audit line OR the reviewer App's marked ejection comment on the PR, so a
 second host or a fresh `HOME` still sees it; with neither set, an unreadable half is
@@ -8456,9 +8458,9 @@ the record.
 | 2 | Issue → worker (issue-lane dispatch) | CLAIMED (same primitive) | intake-desk |
 | 3 | Worker → PR (branch-as-claim) | CLAIMED (#146 closed: skill docs call `deskclaim`) | intake/fanout |
 | 4 | Inbound event → routing action | UNCLAIMED (#129) | intake-desk vs the-desk |
-| 5 | Review pass → new issue (filing) | PARTIAL — pr-review-desk's own dual-track race closed (#157: hold-until-both-tracks + union-dedup + `deskfile` compose); #156's fan-out-to-two-workers mechanism (intake-desk claims lock) tracked separately, still OPEN | pr-review-desk |
-| 6 | PR → reviewer lanes (review dispatch) | PARTIAL (resume-worker only) | pr-review-desk |
-| 7 | Reviewer verdict → ready-flip/merge | UNCLAIMED (human-gated) | pr-review-desk |
+| 5 | Review pass → new issue (filing) | PARTIAL — review-desk's own dual-track race closed (#157: hold-until-both-tracks + union-dedup + `deskfile` compose); #156's fan-out-to-two-workers mechanism (intake-desk claims lock) tracked separately, still OPEN | review-desk |
+| 6 | PR → reviewer lanes (review dispatch) | PARTIAL (resume-worker only) | review-desk |
+| 7 | Reviewer verdict → ready-flip/merge | UNCLAIMED (human-gated) | review-desk |
 | 8 | Merged/Awaiting brief → verify dispatch | CLAIMED (loopengine/verifyloop) | verify-desk |
 | 9 | Merged PR → issue closure | UNCLAIMED (#158) — BLOCKED on deskclose #282 | intake-desk |
 

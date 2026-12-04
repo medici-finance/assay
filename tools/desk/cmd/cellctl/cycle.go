@@ -675,7 +675,7 @@ func (c *Cell) cycleHarness(role string) (string, error) {
 }
 
 func (c *Cell) cycleSync(role string) syncReport {
-	wt := filepath.Join(c.Dir, "worktrees", role)
+	wt := roleStatePath(filepath.Join(c.Dir, "worktrees"), role)
 	harness, err := c.cycleHarness(role)
 	if err != nil {
 		return syncReport{Harness: "unknown", Outcome: syncCouldNotCheck, Detail: "the role's harness could not be resolved: " + err.Error()}

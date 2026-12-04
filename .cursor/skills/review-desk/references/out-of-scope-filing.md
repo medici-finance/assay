@@ -1,8 +1,8 @@
-<!-- GENERATED from plugins/assay/skills/pr-review-desk/references/out-of-scope-filing.md by deskinstall --harness cursor. Do not edit. -->
+<!-- GENERATED from plugins/assay/skills/review-desk/references/out-of-scope-filing.md by deskinstall --harness cursor. Do not edit. -->
 # Out-of-scope discoveries → file an issue, not an in-review flag
 
 The filing contract for anything a reviewer discovers that the PR's author cannot fix on that PR.
-`pr-review-desk/SKILL.md` § The reviewer's bar points here. Convention settled 2026-07-14; the
+`review-desk/SKILL.md` § The reviewer's bar points here. Convention settled 2026-07-14; the
 dual-track rule added 2026-08 after the desk filed the same defect twice off its own two lanes.
 
 ## The line

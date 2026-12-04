@@ -450,11 +450,11 @@ func cmdSet(cell string, v *cli.Values, pos []string) {
 		switch {
 		case strings.Contains(a, "="):
 			kvs = append(kvs, a)
-		case valueIn(a, knownRoles):
+		case valueIn(normalizeRole(a), knownRoles):
 			if role != "" {
 				die("set: '%s' — a role was already given ('%s'); only one role-sugar call at a time", a, role)
 			}
-			role = a
+			role = normalizeRole(a)
 		default:
 			die("set: '%s' is not KEY=VALUE (or a role name, with --model and optionally --harness)", a)
 		}

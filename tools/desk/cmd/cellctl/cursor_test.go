@@ -126,7 +126,7 @@ func TestCursorSetRefusalIsAtomic(t *testing.T) {
 }
 
 func TestCursorSkillDiscoveryRequiresEnabledRoles(t *testing.T) {
-	c := &Cell{Repo: t.TempDir(), Dir: t.TempDir(), Roles: []string{"worker-desk", "pr-review-desk"}}
+	c := &Cell{Repo: t.TempDir(), Dir: t.TempDir(), Roles: []string{"worker-desk", "review-desk"}}
 	for _, role := range c.Roles {
 		if c.cursorSkillsDiscoverable() {
 			t.Fatal("missing role skill passed discovery")

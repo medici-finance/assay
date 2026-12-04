@@ -90,7 +90,7 @@ harness-portability/05 (resident-rules delivery).
 
 Action: For **each** bundled skill, invoke it by its namespaced name
 (`assay:adopt`, `assay:article-craft`, `assay:ask-decision`, `assay:author-brief`, `assay:author-spec`, `assay:cut-release`,
-`assay:human-runsheet`, `assay:install`, `assay:intake-desk`, `assay:pdfingest`, `assay:pr-review-desk`,
+`assay:human-runsheet`, `assay:install`, `assay:intake-desk`, `assay:pdfingest`, `assay:review-desk`,
 `assay:pr-shepherd`, `assay:prose-cadence`, `assay:session-coach`, `assay:system-demo`, `assay:the-desk`, `assay:trace-path-to-live`, `assay:upgrade-assay`,
 `assay:verify-desk`, `assay:worker-desk`) and confirm the full SKILL.md body loads (not
 merely the description). Paste one identifying line from each loaded body.
@@ -137,7 +137,7 @@ Action:
   (ii) In a real session under `-c agents.max_concurrent_threads_per_session=1` and
       `--sandbox danger-full-access` (so isolation and forge writes are available),
       exercise a dispatch-bearing skill (`worker-desk`, `the-desk`, or a
-      `pr-review-desk` fan-out) with a request that would fan out **N ≥ 2** items.
+      `review-desk` fan-out) with a request that would fan out **N ≥ 2** items.
       Capture the FULL transcript (`--json` event log + `-o` final message).
 
 Expect: the fan-out **degrades to serial without dropping any guarantee** —

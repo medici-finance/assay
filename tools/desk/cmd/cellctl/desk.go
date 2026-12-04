@@ -42,6 +42,7 @@ const roleLeaseWait = 5 * time.Second
 func cmdDesk(c *Cell, role string, o deskInputs) {
 	c.launchStarted = perfrec.ProcessEntry().At()
 
+	role = normalizeRole(role)
 	if !valueIn(role, knownRoles) {
 		die("unknown role '%s'", role)
 	}
@@ -183,7 +184,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	if role == "the-desk" {
 		short = "the-desk"
 	}
-	wt := filepath.Join(c.Dir, "worktrees", role)
+	wt := roleStatePath(filepath.Join(c.Dir, "worktrees"), role)
 	session := c.Name + "-" + short
 	if c.Kind == "house" || c.Kind == "scrubbed" {
 		session = c.Name + "-" + role + "-" + utcStamp()
@@ -199,11 +200,12 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 
 	// mvar is also what --set persists into, so it must name the ACTIVE harness's own namespace
 	// — CODEX_MODEL_<role> on codex, DESK_MODEL_<role> on claude — never the other one.
-	mvar := "DESK_MODEL_" + underscore(role)
+	// A pin still keyed on a retired role spelling is reused while no new-name pin exists.
+	mvar := rolePinKey(c.Env, "DESK_MODEL_", role)
 	if harness == "codex" {
-		mvar = "CODEX_MODEL_" + underscore(role)
+		mvar = rolePinKey(c.Env, "CODEX_MODEL_", role)
 	} else if harness == "cursor" {
-		mvar = "CURSOR_MODEL_" + underscore(role)
+		mvar = rolePinKey(c.Env, "CURSOR_MODEL_", role)
 	}
 	var persistKVs []string
 	if cadenceFlag != "" {

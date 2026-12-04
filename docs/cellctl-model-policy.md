@@ -64,7 +64,7 @@ it on each cell that needs the prohibition.
 
 `cellctl providers init` creates `CELLS_ROOT/providers.json` from the embedded seed and never
 overwrites an existing file. The seed gives `intake-desk` tier `strong` under every provider, like
-`pr-review-desk` and `verify-desk`; `worker-desk` and the other desks stay as they were. The intake
+`review-desk` and `verify-desk`; `worker-desk` and the other desks stay as they were. The intake
 skill reserves its judgment work for a strong tier, and a session on a lower one does mechanical
 work only. New cells also scaffold `DESK_MODEL_intake_desk=opus`, which is what decides on a
 container or scrubbed cell, because those never take provider defaults. A house or k8s cell reads

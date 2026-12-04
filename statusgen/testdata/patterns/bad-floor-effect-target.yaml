@@ -2,7 +2,7 @@
 # an independent reviewer checks it, desk clears the gate the risk class
 # requires, an independent verifier proves the merged result, desk closes.
 #
-# This is the shape `worker-desk` -> `pr-review-desk` -> `verify-desk` already
+# This is the shape `worker-desk` -> `review-desk` -> `verify-desk` already
 # runs; the pattern states it as one reviewed, versioned artifact rather than
 # leaving it implicit across three skills' procedure text.
 #

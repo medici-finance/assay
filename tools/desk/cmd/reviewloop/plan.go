@@ -79,7 +79,7 @@ func cmdPlan(args []string, stdout io.Writer) error {
 		return err // already a typed deskkit error carrying its exit code
 	}
 
-	fmt.Fprintf(stdout, "reviewloop plan — board-reactor for pr-review-desk (archetype B; NOT a drain)\n")
+	fmt.Fprintf(stdout, "reviewloop plan — board-reactor for review-desk (archetype B; NOT a drain)\n")
 	fmt.Fprintf(stdout, "swept %s · %d row(s) · action table watches %d ACTION(s)\n",
 		board.AsOf.Format(time.RFC3339), len(board.Rows), len(KnownActions()))
 	if board.Scope != nil {

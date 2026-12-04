@@ -131,6 +131,11 @@ func claimMessage(id, owner, state, branch, note string) (string, error) {
 	}
 
 	msg := "dispatch-claim " + id + " owner=" + owner + " state=" + state + " branch=" + dashIfEmpty(branch)
+	// The writing session's cell marker, so a later advance can tell two cells whose
+	// session names spell the same string apart (sameClaimSession). Absent when unset.
+	if cell := cellMarker(); cell != "" {
+		msg += " cell=" + cell
+	}
 	if note != "" {
 		msg += " note=" + sanitizeNote(note)
 	}
@@ -301,8 +306,8 @@ func cmdProgress(id, owner, branch string) int {
 		errf("unverifiable: selected subject required to advance a negotiated claim")
 		return exitUnverifiable
 	}
-	if holder := fieldOf(ref.Msg, "owner"); holder != "" && holder != owner {
-		errf("refused: %s is held by %s, not %s — only the holder advances its own claim", id, holder, owner)
+	if holder := fieldOf(ref.Msg, "owner"); holder != "" && !sameClaimSession(ref.Msg, owner) {
+		errf("refused: %s is held by %s, not %s — only the holder advances its own claim", id, claimHolderText(ref.Msg), owner)
 		return exitRefused
 	}
 	// Advancing a claim is still a claim on the PR: refuse while another spelling is live.
@@ -338,7 +343,7 @@ func cmdRelease(id, repo, owner string) int {
 		return exitUnverifiable
 	}
 	holder := fieldOf(ref.Msg, "owner")
-	if owner == "" || owner == "unknown" || holder != owner {
+	if owner == "" || owner == "unknown" || !sameClaimSession(ref.Msg, owner) {
 		errf("refused: %s is held by %s; only the identified holder may release it", id, dashOrValue(holder))
 		return exitRefused
 	}
@@ -535,4 +540,45 @@ func cmdList() int {
 			listed, blind, exitPartial)
 		return exitPartial
 	}
+}
+
+// cellMarker is the advancing (or acquiring) session's own cell marker (ASSAY_CELL), or "" when
+// unset or not a single wire token.
+func cellMarker() string {
+	c := strings.TrimSpace(os.Getenv(deskkit.CellMarkerEnv))
+	if c == "" || strings.IndexFunc(c, unicode.IsSpace) >= 0 || strings.Contains(c, "=") {
+		return ""
+	}
+	return c
+}
+
+// sameClaimSession reports whether owner may act as the holder of the claim msg.
+//
+//   - A claim that recorded a cell marker is the holder's only when the acting session carries
+//     the SAME marker, even when the owner strings match exactly. That separates cell `acme`
+//     from cell `acme-pr`, whose review sessions can spell the same string across the
+//     review-desk rename.
+//   - The owner strings match exactly, or
+//   - the review-desk rename: with ASSAY_CELL=C, a holder `C-pr-review` is the same session as
+//     owner `C-review`. The equivalence is bound to the acting session's own marker, never to
+//     the shape of the strings, and nothing else folds (no stamped form, no other role).
+func sameClaimSession(msg, owner string) bool {
+	holder := fieldOf(msg, "owner")
+	cell := cellMarker()
+	if recorded := fieldOf(msg, "cell"); recorded != "" && recorded != cell {
+		return false
+	}
+	if holder == owner {
+		return true
+	}
+	return cell != "" && holder == cell+"-pr-review" && owner == cell+"-review"
+}
+
+// claimHolderText names the holder in a refusal, with its recorded cell marker when it has one.
+func claimHolderText(msg string) string {
+	h := dashOrValue(fieldOf(msg, "owner"))
+	if c := fieldOf(msg, "cell"); c != "" {
+		return h + " (cell " + c + ")"
+	}
+	return h
 }

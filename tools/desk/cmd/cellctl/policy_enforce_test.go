@@ -141,7 +141,7 @@ func TestBinaryLaunchInstallsAllowlistAndHooks(t *testing.T) {
 	f := newPolicyFixture(t, "2.1.278")
 	f.prepareLocalLaunch(t)
 	recordingClaude(t, f)
-	s, argv := launchPolicyDesk(t, f, "pr-review-desk")
+	s, argv := launchPolicyDesk(t, f, "review-desk")
 
 	want := []string{"claude-fable-5-1", "claude-opus-4-8[1m]", "claude-sonnet-5"}
 	got := append([]string(nil), s.AvailableModels...)
@@ -182,7 +182,7 @@ func TestBinaryHooksRefuseDeniedAndUnpinnedModels(t *testing.T) {
 	f := newPolicyFixture(t, "2.1.278")
 	f.prepareLocalLaunch(t)
 	recordingClaude(t, f)
-	s, _ := launchPolicyDesk(t, f, "pr-review-desk")
+	s, _ := launchPolicyDesk(t, f, "review-desk")
 	command := s.Hooks["PreToolUse"][0].Hooks[0].Command
 	cases := []struct {
 		name  string
@@ -243,17 +243,17 @@ func TestBinaryHookFailsClosed(t *testing.T) {
 		return strings.Join(quoted, " ")
 	}
 	ev := agentEvent("opus")
-	if code, stderr := runHook(t, f, hook("hook", f.cellDir, "pr-review-desk", "anthropic", "", "claude", sha), ev); code != 0 {
+	if code, stderr := runHook(t, f, hook("hook", f.cellDir, "review-desk", "anthropic", "", "claude", sha), ev); code != 0 {
 		t.Fatalf("baseline hook should allow: exit %d %s", code, stderr)
 	}
 	for name, cmd := range map[string]string{
-		"wrong arity":   hook("hook", f.cellDir, "pr-review-desk"),
-		"no pinned sha": hook("hook", f.cellDir, "pr-review-desk", "anthropic", "", "claude"),
-		"empty sha":     hook("hook", f.cellDir, "pr-review-desk", "anthropic", "", "claude", ""),
-		"other sha":     hook("hook", f.cellDir, "pr-review-desk", "anthropic", "", "claude", strings.Repeat("0", 64)),
-		"not hook":      hook("resolve", f.cellDir, "pr-review-desk", "anthropic", "", "claude", sha),
-		"relative dir":  hook("hook", "example", "pr-review-desk", "anthropic", "", "claude", sha),
-		"missing cell":  hook("hook", filepath.Join(f.cellsRoot, "no-such-cell"), "pr-review-desk", "anthropic", "", "claude", sha),
+		"wrong arity":   hook("hook", f.cellDir, "review-desk"),
+		"no pinned sha": hook("hook", f.cellDir, "review-desk", "anthropic", "", "claude"),
+		"empty sha":     hook("hook", f.cellDir, "review-desk", "anthropic", "", "claude", ""),
+		"other sha":     hook("hook", f.cellDir, "review-desk", "anthropic", "", "claude", strings.Repeat("0", 64)),
+		"not hook":      hook("resolve", f.cellDir, "review-desk", "anthropic", "", "claude", sha),
+		"relative dir":  hook("hook", "example", "review-desk", "anthropic", "", "claude", sha),
+		"missing cell":  hook("hook", filepath.Join(f.cellsRoot, "no-such-cell"), "review-desk", "anthropic", "", "claude", sha),
 		"unknown role":  hook("hook", f.cellDir, "typo-desk", "anthropic", "", "claude", sha),
 	} {
 		if code, stderr := runHook(t, f, cmd, ev); code != wantBlock {
@@ -264,7 +264,7 @@ func TestBinaryHookFailsClosed(t *testing.T) {
 	if err := os.Remove(f.policy); err != nil {
 		t.Fatal(err)
 	}
-	if code, stderr := runHook(t, f, hook("hook", f.cellDir, "pr-review-desk", "anthropic", "", "claude", sha), ev); code != wantBlock {
+	if code, stderr := runHook(t, f, hook("hook", f.cellDir, "review-desk", "anthropic", "", "claude", sha), ev); code != wantBlock {
 		t.Errorf("missing policy: exit %d, want %d; stderr: %s", code, wantBlock, stderr)
 	}
 }
@@ -278,7 +278,7 @@ func TestBinaryHookRefusesChildWithoutInheritedEffort(t *testing.T) {
 		fast["effort"] = "low"
 		fast["supported_efforts"] = []any{"low"}
 	})
-	cmd := strings.Join([]string{bashQuote(cellctlBinary(t)), "model-policy", "hook", bashQuote(f.cellDir), "pr-review-desk", "anthropic", "''", "claude", bashQuote(policySHA(t, f.policy))}, " ")
+	cmd := strings.Join([]string{bashQuote(cellctlBinary(t)), "model-policy", "hook", bashQuote(f.cellDir), "review-desk", "anthropic", "''", "claude", bashQuote(policySHA(t, f.policy))}, " ")
 	code, stderr := runHook(t, f, cmd, agentEvent("haiku"))
 	if code != wantBlock || !strings.Contains(stderr, "inherited effort high") {
 		t.Fatalf("child without the parent's effort: exit %d, stderr %s", code, stderr)
@@ -298,7 +298,7 @@ func TestBinaryHookUsesLaunchRequestedModel(t *testing.T) {
 	})
 	f.prepareLocalLaunch(t)
 	recordingClaude(t, f)
-	s, argv := launchPolicyDesk(t, f, "pr-review-desk", "--model", "haiku")
+	s, argv := launchPolicyDesk(t, f, "review-desk", "--model", "haiku")
 	if !contains(argv, "--effort") || !contains(argv, "low") {
 		t.Fatalf("fixture: --model haiku should launch at the fast tier's low effort: %v", argv)
 	}
@@ -384,7 +384,7 @@ func TestBinaryHookFailsClosedWhenBinaryUnrunnable(t *testing.T) {
 	f := newPolicyFixture(t, "2.1.278")
 	f.prepareLocalLaunch(t)
 	recordingClaude(t, f)
-	s, _ := launchPolicyDesk(t, f, "pr-review-desk")
+	s, _ := launchPolicyDesk(t, f, "review-desk")
 	command := s.Hooks["PreToolUse"][0].Hooks[0].Command
 	prefix := bashQuote(cellctlBinary(t)) + " "
 	if !strings.HasPrefix(command, prefix) {
@@ -465,7 +465,7 @@ func TestBinarySettingsConflictScan(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			r := f.dryRunDesk(t, "pr-review-desk")
+			r := f.dryRunDesk(t, "review-desk")
 			if tc.refuse == "" {
 				if r.code != 0 {
 					t.Fatalf("must pass: exit %d %s", r.code, r.stderr)
@@ -504,10 +504,10 @@ func TestBinaryWorktreeRecheckedBeforeLaunch(t *testing.T) {
 	if err := os.WriteFile(bad, []byte(`{"availableModels":["claude-opus-5"]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if r := f.dryRunDesk(t, "pr-review-desk"); r.code != 0 {
+	if r := f.dryRunDesk(t, "review-desk"); r.code != 0 {
 		t.Fatalf("dry run (checkout only) should pass: %s", r.stderr)
 	}
-	r := f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "example", "pr-review-desk")
+	r := f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "example", "review-desk")
 	if r.code == 0 || !strings.Contains(r.stderr, "availableModels conflicts") || !strings.Contains(r.stderr, bad) {
 		t.Fatalf("worktree recheck missed: exit %d stderr %s", r.code, r.stderr)
 	}
@@ -585,7 +585,7 @@ func TestBinaryCheckRunsPolicyPreflight(t *testing.T) {
 		}
 	}
 	r := f.run(t, nil, "check", "example")
-	for _, role := range []string{"the-desk", "pr-review-desk", "worker-desk", "intake-desk"} {
+	for _, role := range []string{"the-desk", "review-desk", "worker-desk", "intake-desk"} {
 		if !strings.Contains(r.stdout, "  ok    model policy: "+role+"\n") {
 			t.Errorf("check has no ok preflight row for %s:\n%s", role, r.stdout)
 		}
@@ -595,7 +595,7 @@ func TestBinaryCheckRunsPolicyPreflight(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = f.run(t, nil, "check", "example")
-	if r.code == 0 || !strings.Contains(r.stdout, "  MISS  model policy: pr-review-desk — model-policy: "+bad+": modelOverrides must be removed") {
+	if r.code == 0 || !strings.Contains(r.stdout, "  MISS  model policy: review-desk — model-policy: "+bad+": modelOverrides must be removed") {
 		t.Errorf("check did not MISS the conflicting settings file (exit %d):\n%s", r.code, r.stdout)
 	}
 	// The codex-harness role has no Claude settings to conflict with.
@@ -714,10 +714,10 @@ func TestBinaryCheckRechecksRoleWorktree(t *testing.T) {
 	if err := os.WriteFile(bad, []byte(`{"availableModels":["claude-opus-5"]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if r := f.run(t, nil, "check", "example"); !strings.Contains(r.stdout, "  ok    model policy: pr-review-desk\n") {
+	if r := f.run(t, nil, "check", "example"); !strings.Contains(r.stdout, "  ok    model policy: review-desk\n") {
 		t.Fatalf("no worktree yet: the checkout scan alone should pass:\n%s", r.stdout)
 	}
-	if err := os.MkdirAll(filepath.Join(f.cellDir, "worktrees", "pr-review-desk", ".git"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(f.cellDir, "worktrees", "review-desk", ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// The scan walks the worktree's REAL parents (symlinks resolved, e.g. /var → /private/var).
@@ -726,7 +726,7 @@ func TestBinaryCheckRechecksRoleWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := f.run(t, nil, "check", "example")
-	if r.code == 0 || !strings.Contains(r.stdout, "  MISS  model policy: pr-review-desk — model-policy: "+filepath.Join(realDir, "settings.json")+": availableModels conflicts") {
+	if r.code == 0 || !strings.Contains(r.stdout, "  MISS  model policy: review-desk — model-policy: "+filepath.Join(realDir, "settings.json")+": availableModels conflicts") {
 		t.Errorf("check did not rescan the role worktree (exit %d):\n%s", r.code, r.stdout)
 	}
 	if !strings.Contains(r.stdout, "  ok    model policy: the-desk\n") {

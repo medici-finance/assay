@@ -176,6 +176,7 @@ func (c *Cell) upTargets(requested []string, noTheDesk bool) []string {
 	}
 	want := map[string]bool{}
 	for _, r := range requested {
+		r = normalizeRole(r) // a retired role name (pr-review-desk) selects its renamed window
 		if !valueIn(r, all) {
 			die("up: --role %s is not a role of cell '%s' (roles: %s)", r, c.Name, strings.Join(all, " "))
 		}

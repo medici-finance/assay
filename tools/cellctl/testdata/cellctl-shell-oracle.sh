@@ -260,7 +260,26 @@ CELLS_ROOT="${CELLS_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/assay/cells}"
 DESK_TOOLS_BIN="${DESK_TOOLS_BIN:-/opt/desk-tools/bin}"
 # The operator's REAL config home — the one holding the App private keys the cell symlinks to.
 REAL_CONFIG_HOME="${ASSAY_CONFIG_HOME:-$HOME/.config/assay}"
-ROLES_DEFAULT="the-desk pr-review-desk verify-desk intake-desk worker-desk"
+ROLES_DEFAULT="the-desk review-desk verify-desk intake-desk worker-desk"
+# The review desk's retired name stays a permanent alias: normalize_role folds it onto
+# review-desk wherever a role argument or ROLES entry is read, and role_state_path /
+# role_pin_var keep honouring a worktree or model pin a cell recorded under it.
+normalize_role(){ case "$1" in pr-review-desk) echo review-desk;; *) echo "$1";; esac; }
+retired_role_name(){ case "$1" in review-desk) echo pr-review-desk;; esac; }
+normalize_roles(){
+  local r n out="" seen=" "
+  for r in $1; do n="$(normalize_role "$r")"; [[ "$seen" == *" $n "* ]] && continue; seen+="$n "; out+="${out:+ }$n"; done
+  printf '%s' "$out"
+}
+role_state_path(){
+  local dir="$1" role="$2" old; old="$(retired_role_name "$role")"
+  if [[ -e "$dir/$role" || -z "$old" || ! -e "$dir/$old" ]]; then printf '%s' "$dir/$role"; else printf '%s' "$dir/$old"; fi
+}
+role_pin_var(){
+  local prefix="$1" role="$2" v o old; v="${prefix}${role//-/_}"; old="$(retired_role_name "$role")"
+  if [[ -z "${!v-}" && -n "$old" ]]; then o="${prefix}${old//-/_}"; [[ -n "${!o-}" ]] && v="$o"; fi
+  printf '%s' "$v"
+}
 # The desk verbs a house cell's `check` proves are installed: the boot/roster pair every role
 # needs, the board/dispatch/worktree verbs the loops call, and the write verbs the roles post with.
 HOUSE_VERBS="deskboot deskroster deskwt deskboard deskdispatch deskpr deskfile deskpost desktoken"
@@ -360,6 +379,7 @@ load_cell(){ # sets CELL_DIR, CELL_HOME, and everything cell.env exports
   esac
   if [[ "$CELL_KIND" == "container" ]]; then ROLES="${ROLES:-the-desk}"
   else ROLES="${ROLES:-$ROLES_DEFAULT}"; fi
+  ROLES="$(normalize_roles "$ROLES")"
   DESK_MODEL_DEFAULT="${DESK_MODEL_DEFAULT:-sonnet}"
   # The harness a role window boots on, pinned the same way a model is: cell.env CELL_HARNESS
   # (default claude — a cell scaffolded before harness support carries none), `--harness` on
@@ -658,8 +678,8 @@ role_tier(){
 # keeps `--harness claude` unaffected by any of this (#986's own backward-compat requirement).
 resolve_role_model(){
   local role="$1" harness="$2" rvar dvar tier tvar
-  if [[ "$harness" == "codex" ]]; then rvar="CODEX_MODEL_${role//-/_}"; dvar="CODEX_MODEL_default"
-  else rvar="DESK_MODEL_${role//-/_}"; dvar="DESK_MODEL_DEFAULT"
+  if [[ "$harness" == "codex" ]]; then rvar="$(role_pin_var CODEX_MODEL_ "$role")"; dvar="CODEX_MODEL_default"
+  else rvar="$(role_pin_var DESK_MODEL_ "$role")"; dvar="DESK_MODEL_DEFAULT"
   fi
   if [[ -n "${!rvar-}" ]]; then RESOLVED_MODEL="${!rvar}"; RESOLVED_MODEL_SRC="$rvar"; return 0; fi
   if [[ -n "${!dvar-}" ]]; then RESOLVED_MODEL="${!dvar}"; RESOLVED_MODEL_SRC="$dvar"; return 0; fi
@@ -789,8 +809,11 @@ try:
             if (value.startswith("glm-5.3") or base(value) in ("k3", "k3-256k")) and any(x not in {"low", "high", "max"} for x in supported):
                 fail("GLM 5.3 and Kimi K3 support low, high or max effort")
     roles = policy["roles"]
+    if "pr-review-desk" in roles:
+        roles.setdefault("review-desk", roles["pr-review-desk"])
+        del roles["pr-review-desk"]
     for name, assignment in roles.items():
-        if name not in ("the-desk", "worker-desk", "pr-review-desk", "verify-desk", "intake-desk"):
+        if name not in ("the-desk", "worker-desk", "review-desk", "pr-review-desk", "verify-desk", "intake-desk"):
             fail("unknown role " + name)
         if set(assignment) != {"provider", "tier"}:
             fail("role must contain provider and tier")
@@ -951,8 +974,9 @@ policy_preflight(){ (
   [[ -z "$provider" ]] || resolve_provider "$provider"
   command -v "$harness" >/dev/null || die "policy harness is not on PATH: $harness"
   policy_claude_preflight "${5:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}" "$CELL_REPO" || exit $?
-  if [[ -e "$CELL_DIR/worktrees/$1/.git" ]]; then
-    policy_claude_preflight "${5:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}" "$CELL_DIR/worktrees/$1" || exit $?
+  local policy_wt; policy_wt="$(role_state_path "$CELL_DIR/worktrees" "$1")"
+  if [[ -e "$policy_wt/.git" ]]; then
+    policy_claude_preflight "${5:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}" "$policy_wt" || exit $?
   fi
   printf "[model-policy] role=%s provider=%s harness=%s model=%s effort=%s sha256=%s\n"     "$1" "$MODEL_POLICY_PROVIDER" "$harness" "$model" "$MODEL_POLICY_EFFORT" "$MODEL_POLICY_SHA"
 ); }
@@ -1177,9 +1201,9 @@ cmd_set(){
     --provider) provider="${2:?--provider needs a value (kimi|glm, or a name with CELL_PROVIDER_<NAME>_BASE_URL/_TOKEN_ENV in cell.env)}"; shift 2;;
     --*) die "set: unknown flag $1";;
     *=*) kvs+=("$1"); shift;;
-    the-desk|worker-desk|pr-review-desk|verify-desk|intake-desk)
+    the-desk|worker-desk|review-desk|pr-review-desk|verify-desk|intake-desk)
       [[ -z "$role" ]] || die "set: '$1' — a role was already given ('$role'); only one role-sugar call at a time"
-      role="$1"; shift;;
+      role="$(normalize_role "$1")"; shift;;
     *) die "set: '$1' is not KEY=VALUE (or a role name, with --model and optionally --harness)";;
   esac; done
   [[ -n "$kind" ]] && sugar+=("CELL_KIND=$kind")
@@ -1984,7 +2008,7 @@ codex_multi_agent_on(){
 oracle_codex_width(){
   [[ ! -e "$CELL_CONFIG/roster/width/$1.json" ]] || die "oracle: stored Codex width requires a dedicated fixture"
   case "$1" in
-    worker-desk) echo 8;; pr-review-desk) echo 5;; verify-desk) echo 6;;
+    worker-desk) echo 8;; review-desk) echo 5;; verify-desk) echo 6;;
     the-desk|intake-desk) echo 1;; *) die "oracle: unknown capacity role '$1'";;
   esac
 }
@@ -2298,7 +2322,8 @@ cmd_desk(){
   # defaults are asserted there, so an override has to be in force by then.
   prescan_kind_override "$@"
   load_cell "$cell"
-  case "$role" in intake-desk|worker-desk|pr-review-desk|verify-desk|the-desk) ;; *) die "unknown role '$role'";; esac
+  role="$(normalize_role "$role")"
+  case "$role" in intake-desk|worker-desk|review-desk|verify-desk|the-desk) ;; *) die "unknown role '$role'";; esac
   # --model overrides the cell.env pin for THIS run only — it wins over DESK_MODEL_<role> and
   # DESK_MODEL_DEFAULT below, but never touches cell.env. DESK_MODEL_OVERRIDE is the equivalent
   # env form for a wrapper that cannot pass a flag; an explicit --model wins when both are given.
@@ -2369,7 +2394,7 @@ cmd_desk(){
   # A house cell stamps the boot time on: its windows are re-booted by hand across days, and the
   # roster / claims should tell one boot from the next.
   local short="${role%-desk}"; [[ "$role" == "the-desk" ]] && short="the-desk"
-  local wt="$CELL_DIR/worktrees/$role" session="${CELL}-${short}"
+  local wt; wt="$(role_state_path "$CELL_DIR/worktrees" "$role")"; local session="${CELL}-${short}"
   [[ "$CELL_KIND" == "house" || "$CELL_KIND" == "scrubbed" ]] && session="${CELL}-${role}-$(date -u +%Y%m%dT%H%M%SZ)"
   # The harness is NOTED on the roster beacon/session name when it is not the claude default, so
   # "which harness is this window on" is answerable from the roster the same way the model is.
@@ -2381,7 +2406,7 @@ cmd_desk(){
   # also what `--set` persists into below, so it must name the ACTIVE harness's own namespace —
   # CODEX_MODEL_<role> on codex, DESK_MODEL_<role> on claude — never the other one, whichever
   # harness this run resolves to.
-  local mvar; if [[ "$harness" == "codex" ]]; then mvar="CODEX_MODEL_${role//-/_}"; else mvar="DESK_MODEL_${role//-/_}"; fi
+  local mvar; if [[ "$harness" == "codex" ]]; then mvar="$(role_pin_var CODEX_MODEL_ "$role")"; else mvar="$(role_pin_var DESK_MODEL_ "$role")"; fi
   # What --set persists: every override GIVEN on this invocation, each to its own key (#1303
   # scope 2). Built once here so the container, dry-run and live branches below agree.
   local -a persist_kvs=()
@@ -2695,7 +2720,7 @@ cmd_status(){
   load_cell "${1:?cell}"
   if [[ "$CELL_KIND" == house ]]; then
     local role
-    for role in intake-desk worker-desk pr-review-desk verify-desk the-desk; do
+    for role in intake-desk worker-desk review-desk verify-desk the-desk; do
       [[ ! -e "$CELL_DIR/run/cadence/$role/checkpoint.json" ]] || die "oracle: configured cadence status requires a dedicated fixture"
       echo "[cadence] role=$role not-configured"
     done
@@ -3491,7 +3516,7 @@ new_container(){
   [[ -n "$repo" ]] || die "container new needs --repo <repo-id>"
   [[ "$launcher" == /* && -f "$launcher" && -x "$launcher" ]] || die "container new needs --launcher <absolute-executable>"
   [[ -n "$roles" ]] || die "container new needs at least one role"
-  for role in $roles; do case "$role" in intake-desk|worker-desk|pr-review-desk|verify-desk|the-desk) ;; *) die "unknown container role '$role'";; esac; done
+  for role in $roles; do case "$role" in intake-desk|worker-desk|review-desk|pr-review-desk|verify-desk|the-desk) ;; *) die "unknown container role '$role'";; esac; done
   local d="$CELLS_ROOT/$cell"
   [[ ! -e "$d" ]] || die "$d already exists (cellctl new never overwrites a cell)"
   mkdir -p "$CELLS_ROOT"

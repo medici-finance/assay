@@ -122,7 +122,7 @@ func goldenCases() []goldenCase {
 			stEnv(dry, "desk", "scrub", "worker-desk", "--harness", "codex"),
 		}},
 		{name: "desk-policy", policy: true, steps: []goldenStep{
-			stEnv(dry, "desk", "example", "pr-review-desk"),
+			stEnv(dry, "desk", "example", "review-desk"),
 			stEnv(dry, "desk", "example", "worker-desk"),
 			stEnv(dry, "desk", "example", "worker-desk", "--model", "glm-5.3-flash[1m]"),
 			stEnv(dry, "desk", "example", "worker-desk", "--model", "x", "--set"),

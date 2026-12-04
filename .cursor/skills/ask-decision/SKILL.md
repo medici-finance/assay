@@ -468,7 +468,7 @@ Rules that make the relay honest:
 
 - **Never write in the driver's voice.** Do not sign it as them, do not phrase it as their
   own comment, do not present a model's inference as their words. An agent relaying a real
-  human decision says so and links where it was given — the `pr-review-desk` skill states the
+  human decision says so and links where it was given — the `review-desk` skill states the
   same boundary for review verdicts, and it is the same boundary here.
 - **Relay only what was actually said.** If the driver answered "B" and you believe B implies
   three follow-on choices, the relay records "B"; the follow-ons are NEW questions for a

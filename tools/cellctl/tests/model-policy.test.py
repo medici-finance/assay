@@ -68,7 +68,7 @@ class ModelPolicyTests(unittest.TestCase):
             'CELL_REPO='+shlex.quote(str(self.repo)),
             'CELL_ROOTS='+shlex.quote('example-org/example-repo='+str(self.repo)),
             'CELL_MODEL_POLICY=policy.json',
-            'DESK_MODEL_pr_review_desk=sonnet', # Policy replaces legacy pins.
+            'DESK_MODEL_review_desk=sonnet', # Policy replaces legacy pins.
             'CELL_PROVIDER=kimi', # Policy provider replaces legacy default.
             ''
         ]))
@@ -114,7 +114,7 @@ else:
             self.assertNotEqual(result.returncode,0,result.stdout+result.stderr)
         return result
 
-    def resolve(self,role='pr-review-desk',provider='',requested='',harness='',ok=True):
+    def resolve(self,role='review-desk',provider='',requested='',harness='',ok=True):
         r=self.run_cell('model-policy','resolve',str(self.path),provider,role,requested,str(CELLCTL),harness,ok=ok)
         return json.loads(r.stdout) if ok else r
 
@@ -182,7 +182,7 @@ else:
     def test_desk_show_and_up_agree_on_mixed_providers(self):
         show=self.run_cell('show','example').stdout
         up=self.run_cell('up','example','--cockpit','tmux').stdout
-        for role,provider,model,effort in [('pr-review-desk','anthropic','claude-opus-4-8[1m]','high'),('worker-desk','glm','glm-5.3-flash[1m]','high'),('intake-desk','codex','gpt-5.6-terra','medium')]:
+        for role,provider,model,effort in [('review-desk','anthropic','claude-opus-4-8[1m]','high'),('worker-desk','glm','glm-5.3-flash[1m]','high'),('intake-desk','codex','gpt-5.6-terra','medium')]:
             desk=self.run_cell('desk','example',role).stdout
             for output in (show,up,desk):
                 self.assertIn(model,output)
@@ -198,7 +198,7 @@ else:
 
     def test_policy_persistence_refuses_ignored_legacy_pin(self):
         before=self.envfile.read_bytes()
-        self.run_cell('desk','example','pr-review-desk','--model','opus','--set',ok=False)
+        self.run_cell('desk','example','review-desk','--model','opus','--set',ok=False)
         self.assertEqual(before,self.envfile.read_bytes())
 
     def test_policy_persistence_keeps_unpoliced_keys(self):
@@ -206,15 +206,15 @@ else:
         # are policy-governed; --kind and --cockpit persist. The oracle has no --cadence or
         # --tick-budget flags, so those two are pinned by the Go contract rows only.
         before=self.envfile.read_bytes()
-        for verb in (['desk','example','pr-review-desk'],['up','example','--cockpit','tmux']):
+        for verb in (['desk','example','review-desk'],['up','example','--cockpit','tmux']):
             for flags in (['--harness','claude'],['--provider','anthropic']):
                 r=self.run_cell(*verb,*flags,'--set',ok=False)
                 self.assertIn('--set with a model policy is ambiguous',r.stderr)
         # desk treats DESK_MODEL_OVERRIDE as --model, so it is refused alongside an unpoliced key.
-        r=self.run_cell('desk','example','pr-review-desk','--kind','house','--set',ok=False,env={**self.env,'DESK_MODEL_OVERRIDE':'x'})
+        r=self.run_cell('desk','example','review-desk','--kind','house','--set',ok=False,env={**self.env,'DESK_MODEL_OVERRIDE':'x'})
         self.assertIn('--set with a model policy is ambiguous',r.stderr)
         self.assertEqual(before,self.envfile.read_bytes())
-        r=self.run_cell('desk','example','pr-review-desk','--cockpit','herdr','--set')
+        r=self.run_cell('desk','example','review-desk','--cockpit','herdr','--set')
         self.assertIn('would persist CELL_COCKPIT=herdr',r.stdout)
         r=self.run_cell('up','example','--kind','house','--set')
         self.assertIn('would persist CELL_KIND=house',r.stdout)
@@ -226,17 +226,17 @@ else:
 
     def test_competing_allowlist_refuses_before_launch(self):
         (self.cfg/'settings.json').write_text(json.dumps({'availableModels':['claude-opus-5']}))
-        r=self.run_cell('desk','example','pr-review-desk',ok=False)
+        r=self.run_cell('desk','example','review-desk',ok=False)
         self.assertIn('availableModels conflicts',r.stderr)
         self.assertFalse((self.cell/'worktrees').exists())
 
     def test_old_harness_refuses_before_launch(self):
         p=self.bin/'claude'; p.write_text(p.read_text().replace('2.1.278','2.1.200'))
-        r=self.run_cell('desk','example','pr-review-desk',ok=False)
+        r=self.run_cell('desk','example','review-desk',ok=False)
         self.assertIn('>=2.1.251',r.stderr)
 
     def test_unknown_effort_field_refuses(self):
-        self.policy['roles']['pr-review-desk']['effort']='max'
+        self.policy['roles']['review-desk']['effort']='max'
         self.save(); self.resolve(ok=False)
 
     def test_fetch_stub_writes_fetch_head(self):
@@ -260,7 +260,7 @@ else:
     def test_real_exec_argv_and_env(self):
         # Reuse local worktrees; launcher fetch is stubbed, model binaries only record argv.
         env=dict(self.env); env.pop('DRY_RUN')
-        for role in ('pr-review-desk','worker-desk','intake-desk'):
+        for role in ('review-desk','worker-desk','intake-desk'):
             wt=self.cell/'worktrees'/role; wt.parent.mkdir(exist_ok=True)
             self.git('worktree','add','-q',str(wt),'-b',role)
             self.run_cell('desk','example',role,env=env)

@@ -28,7 +28,7 @@ const exampleRoleContextPath = "../../../cellctl/examples/role-context.json"
 func roleContextCell(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for _, d := range []string{"memory/pr-review-desk", "context"} {
+	for _, d := range []string{"memory/review-desk", "context"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +39,7 @@ func roleContextCell(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	write("memory/pr-review-desk/MEMORY.md", "- review notes\n")
+	write("memory/review-desk/MEMORY.md", "- review notes\n")
 	write("context/review.md", "Review one change at a time.\n")
 	write("context/fixer.json", `{"name":"fixer","description":"Applies a named fix.","prompt":"Apply the fix you were given.","capabilities":["file-read","shell"]}`)
 	return dir
@@ -63,7 +63,7 @@ func fullRole(cellDir string) map[string]any {
 	return map[string]any{
 		"plugins_off":      []string{"extras@example-market"},
 		"skills_off":       []string{"weekly-report"},
-		"memory_dir":       "memory/pr-review-desk",
+		"memory_dir":       "memory/review-desk",
 		"instructions":     "context/review.md",
 		"instructions_off": []string{"**/NOTES.md"},
 		"agents":           []string{"builtin:lean-reviewer", "context/fixer.json"},
@@ -77,11 +77,11 @@ func fullRole(cellDir string) map[string]any {
 func loadFull(t *testing.T) (*roleContext, string) {
 	t.Helper()
 	dir := roleContextCell(t)
-	d, err := loadRoleContext(writeRoleContext(t, dir, map[string]any{"pr-review-desk": fullRole(dir)}), dir)
+	d, err := loadRoleContext(writeRoleContext(t, dir, map[string]any{"review-desk": fullRole(dir)}), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return d.Roles["pr-review-desk"], dir
+	return d.Roles["review-desk"], dir
 }
 
 // flagValue is the element after flag in argv, "" when the flag is absent.
@@ -111,12 +111,12 @@ func TestRoleContextUndeclaredLeavesArgvUntouched(t *testing.T) {
 
 func TestRoleContextApply(t *testing.T) {
 	rc, dir := loadFull(t)
-	argv := []string{"claude", "--name", "s", "--model", "m", "/assay:pr-review-desk"}
+	argv := []string{"claude", "--name", "s", "--model", "m", "/assay:review-desk"}
 	out, err := applyClaudeRoleContext(argv, rc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out[0] != "claude" || out[len(out)-1] != "/assay:pr-review-desk" {
+	if out[0] != "claude" || out[len(out)-1] != "/assay:review-desk" {
 		t.Fatalf("executable or prompt moved: %q", out)
 	}
 	if !contains(out, "--strict-mcp-config") {
@@ -124,7 +124,7 @@ func TestRoleContextApply(t *testing.T) {
 	}
 	// The window is given the RESOLVED memory directory: containment is judged on the real path,
 	// so the real path is what is passed on.
-	memoryDir, err := filepath.EvalSymlinks(filepath.Join(dir, "memory", "pr-review-desk"))
+	memoryDir, err := filepath.EvalSymlinks(filepath.Join(dir, "memory", "review-desk"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestRoleContextApply(t *testing.T) {
 func TestRoleContextKeepsLauncherSettings(t *testing.T) {
 	rc, _ := loadFull(t)
 	policy := `{"availableModels":["m<1>&[1m]"],"env":{"ANTHROPIC_MODEL":"m<1>&[1m]"},"hooks":{"PreToolUse":[{"hooks":[{"command":"'/x y/cellctl' model-policy hook","timeout":10,"type":"command"}],"matcher":"Agent|Task"}]}}`
-	argv := []string{"claude", "--effort", "high", "--settings", policy, "--name", "s", "--model", "m", "/assay:pr-review-desk"}
+	argv := []string{"claude", "--effort", "high", "--settings", policy, "--name", "s", "--model", "m", "/assay:review-desk"}
 	out, err := applyClaudeRoleContext(argv, rc)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func TestRoleContextKeepsLauncherSettings(t *testing.T) {
 	}
 
 	// A key the launcher already owns is never overridden — not merged, refused.
-	clash := []string{"claude", "--settings", `{"permissions":{"allow":["Bash"]}}`, "/assay:pr-review-desk"}
+	clash := []string{"claude", "--settings", `{"permissions":{"allow":["Bash"]}}`, "/assay:review-desk"}
 	if _, err := applyClaudeRoleContext(clash, rc); err == nil || !strings.Contains(err.Error(), `"permissions" is already set by the launcher`) {
 		t.Errorf("want a refusal on a colliding settings key, got %v", err)
 	}
@@ -210,7 +210,7 @@ func TestRoleContextKeepsLauncherSettings(t *testing.T) {
 // able to swallow the prompt.
 func TestRoleContextSurvivesTickLaunch(t *testing.T) {
 	rc, _ := loadFull(t)
-	out, err := applyClaudeRoleContext([]string{"claude", "--name", "s", "--model", "m", "/assay:pr-review-desk"}, rc)
+	out, err := applyClaudeRoleContext([]string{"claude", "--name", "s", "--model", "m", "/assay:review-desk"}, rc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestRoleContextSurvivesTickLaunch(t *testing.T) {
 	if !reflect.DeepEqual(tick[:4], []string{"claude", "--print", "--output-format", "text"}) {
 		t.Errorf("tick prefix = %q", tick[:4])
 	}
-	if !strings.HasPrefix(tick[len(tick)-1], "/assay:pr-review-desk\n") {
+	if !strings.HasPrefix(tick[len(tick)-1], "/assay:review-desk\n") {
 		t.Errorf("tick prompt = %q", tick[len(tick)-1])
 	}
 	valueFlags := map[string]bool{"--output-format": true, "--agents": true, "--append-system-prompt": true, "--settings": true, "--name": true, "--model": true}
@@ -293,7 +293,7 @@ func TestRoleContextRefusals(t *testing.T) {
 		for i := 0; i < len(kv); i += 2 {
 			m[kv[i].(string)] = kv[i+1]
 		}
-		return map[string]any{"pr-review-desk": m}
+		return map[string]any{"review-desk": m}
 	}
 	for _, tc := range []struct {
 		name, want string
@@ -306,7 +306,7 @@ func TestRoleContextRefusals(t *testing.T) {
 		{"plugin skill", "plugin's skill", role("skills_off", []string{"assay:the-desk"}), nil},
 		{"permission rule as tool", `"Bash(rm *)" is not a valid name`, role("tools_off", []string{"Bash(rm *)"}), nil},
 		{"duplicate", "listed twice", role("tools_off", []string{"WebFetch", "WebFetch"}), nil},
-		{"memory both", "mutually exclusive", role("memory_dir", "memory/pr-review-desk", "memory_off", true), nil},
+		{"memory both", "mutually exclusive", role("memory_dir", "memory/review-desk", "memory_off", true), nil},
 		{"memory dir missing", "memory_dir", role("memory_dir", "memory/absent"), nil},
 		{"memory dir is a file", "is not a directory", role("memory_dir", "context/review.md"), nil},
 		{"instructions missing", "instructions:", role("instructions", "context/absent.md"), nil},
@@ -394,8 +394,8 @@ func TestRoleContextOversizedDeclarationRefusedAtLoad(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p := writeRoleContext(t, dir, map[string]any{"pr-review-desk": map[string]any{"agents": []string{"context/one.json", "context/two.json"}}})
-	if _, err := loadRoleContext(p, dir); err == nil || !strings.Contains(err.Error(), "over the") || !strings.Contains(err.Error(), "role pr-review-desk") {
+	p := writeRoleContext(t, dir, map[string]any{"review-desk": map[string]any{"agents": []string{"context/one.json", "context/two.json"}}})
+	if _, err := loadRoleContext(p, dir); err == nil || !strings.Contains(err.Error(), "over the") || !strings.Contains(err.Error(), "role review-desk") {
 		t.Fatalf("want an oversize refusal naming the role, got %v", err)
 	}
 }
@@ -424,7 +424,7 @@ func TestRoleContextShippedExample(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the shipped example does not validate: %v", err)
 	}
-	rc := d.Roles["pr-review-desk"]
+	rc := d.Roles["review-desk"]
 	if rc == nil || len(rc.Agents) != 1 || rc.Agents[0].Name != "lean-reviewer" || rc.Spec.DispatchAgent != "lean-reviewer" {
 		t.Fatalf("example should install and dispatch the lean reviewer: %+v", rc)
 	}
@@ -441,10 +441,10 @@ func TestRoleContextShippedExample(t *testing.T) {
 
 func (f *policyFixture) declareRoleContext(t *testing.T, roles map[string]any) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(f.cellDir, "memory", "pr-review-desk"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(f.cellDir, "memory", "review-desk"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f.cellDir, "memory", "pr-review-desk", "MEMORY.md"), []byte("- review notes\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(f.cellDir, "memory", "review-desk", "MEMORY.md"), []byte("- review notes\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	writeRoleContext(t, f.cellDir, roles)
@@ -462,7 +462,7 @@ func (f *policyFixture) declareRoleContext(t *testing.T, roles map[string]any) {
 
 func reviewRole() map[string]any {
 	return map[string]any{
-		"memory_dir":     "memory/pr-review-desk",
+		"memory_dir":     "memory/review-desk",
 		"agents":         []string{"builtin:lean-reviewer"},
 		"dispatch_agent": "lean-reviewer",
 		"agents_off":     []string{"general-purpose"},
@@ -479,11 +479,11 @@ func TestBinaryRoleContextLaunch(t *testing.T) {
 	f.prepareLocalLaunch(t)
 	recordingClaude(t, f)
 
-	_, reviewBefore := launchPolicyDesk(t, f, "pr-review-desk")
+	_, reviewBefore := launchPolicyDesk(t, f, "review-desk")
 	_, deskBefore := launchPolicyDesk(t, f, "the-desk")
 
-	f.declareRoleContext(t, map[string]any{"pr-review-desk": reviewRole()})
-	_, reviewAfter := launchPolicyDesk(t, f, "pr-review-desk")
+	f.declareRoleContext(t, map[string]any{"review-desk": reviewRole()})
+	_, reviewAfter := launchPolicyDesk(t, f, "review-desk")
 	_, deskAfter := launchPolicyDesk(t, f, "the-desk")
 
 	// The session name carries a launch timestamp; everything else must be identical.
@@ -500,7 +500,7 @@ func TestBinaryRoleContextLaunch(t *testing.T) {
 	if !reflect.DeepEqual(deskAfter, deskBefore) {
 		t.Errorf("a role with no entry changed its launch:\n before %q\n after  %q", deskBefore, deskAfter)
 	}
-	if reviewAfter[len(reviewAfter)-1] != "/assay:pr-review-desk" {
+	if reviewAfter[len(reviewAfter)-1] != "/assay:review-desk" {
 		t.Errorf("prompt is not the last argument: %q", reviewAfter)
 	}
 	var before, after map[string]json.RawMessage
@@ -515,7 +515,7 @@ func TestBinaryRoleContextLaunch(t *testing.T) {
 			t.Errorf("model policy settings key %s changed under a role context:\n %s\n->\n %s", k, before[k], after[k])
 		}
 	}
-	memory, _ := filepath.EvalSymlinks(filepath.Join(f.cellDir, "memory", "pr-review-desk"))
+	memory, _ := filepath.EvalSymlinks(filepath.Join(f.cellDir, "memory", "review-desk"))
 	var gotMemory string
 	_ = json.Unmarshal(after["autoMemoryDirectory"], &gotMemory)
 	if resolved, _ := filepath.EvalSymlinks(gotMemory); resolved != memory || !filepath.IsAbs(gotMemory) {
@@ -544,7 +544,7 @@ func TestBinaryRoleContextSilentWhenUndeclared(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, r := range []runResult{f.dryRunDesk(t, "pr-review-desk"), f.run(t, nil, "check", "example")} {
+	for _, r := range []runResult{f.dryRunDesk(t, "review-desk"), f.run(t, nil, "check", "example")} {
 		if out := r.stdout + r.stderr; strings.Contains(out, "context") {
 			t.Errorf("an undeclared cell mentions role context:\n%s", out)
 		}
@@ -558,10 +558,10 @@ func TestBinaryRoleContextDryRunAndCheck(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f.declareRoleContext(t, map[string]any{"pr-review-desk": reviewRole()})
+	f.declareRoleContext(t, map[string]any{"review-desk": reviewRole()})
 
-	r := f.dryRunDesk(t, "pr-review-desk")
-	if r.code != 0 || !strings.Contains(r.stdout, "[dry-run] context role=pr-review-desk source=") ||
+	r := f.dryRunDesk(t, "review-desk")
+	if r.code != 0 || !strings.Contains(r.stdout, "[dry-run] context role=review-desk source=") ||
 		!strings.Contains(r.stdout, "agents=lean-reviewer dispatch_agent=lean-reviewer agents_off=general-purpose tools_off=none connectors=off") ||
 		!strings.Contains(r.stdout, "[dry-run] context flags: --strict-mcp-config --agents=<") ||
 		!strings.Contains(r.stdout, "--settings+=autoMemoryDirectory,disableClaudeAiConnectors,permissions") {
@@ -577,9 +577,9 @@ func TestBinaryRoleContextDryRunAndCheck(t *testing.T) {
 	r = f.run(t, nil, "check", "example")
 	for _, want := range []string{
 		"  ok    role context: source=",
-		"  ok    role context: pr-review-desk plugins_off=none skills_off=none memory=",
+		"  ok    role context: review-desk plugins_off=none skills_off=none memory=",
 		"  n/a   role context: the-desk — nothing declared; starts with the cell-wide context",
-		"  warn  role context: pr-review-desk agent lean-reviewer does not inherit",
+		"  warn  role context: review-desk agent lean-reviewer does not inherit",
 	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("check is missing %q:\n%s", want, r.stdout)
@@ -590,7 +590,7 @@ func TestBinaryRoleContextDryRunAndCheck(t *testing.T) {
 	}
 
 	// An empty role directory is valid but starts the role with no memory at all — say so.
-	if err := os.Remove(filepath.Join(f.cellDir, "memory", "pr-review-desk", "MEMORY.md")); err != nil {
+	if err := os.Remove(filepath.Join(f.cellDir, "memory", "review-desk", "MEMORY.md")); err != nil {
 		t.Fatal(err)
 	}
 	if r := f.run(t, nil, "check", "example"); !strings.Contains(r.stdout, "has no MEMORY.md") {
@@ -615,21 +615,21 @@ func TestBinaryRoleContextRefusals(t *testing.T) {
 		recordingClaude(t, f)
 		role := reviewRole()
 		role["memory_dir"] = "memory/absent"
-		f.declareRoleContext(t, map[string]any{"pr-review-desk": role})
+		f.declareRoleContext(t, map[string]any{"review-desk": role})
 
-		if r := f.run(t, nil, "check", "example"); r.code == 0 || !strings.Contains(r.stdout, "  MISS  role-context: role pr-review-desk: memory_dir ") {
+		if r := f.run(t, nil, "check", "example"); r.code == 0 || !strings.Contains(r.stdout, "  MISS  role-context: role review-desk: memory_dir ") {
 			t.Errorf("check should MISS and fail: %+v", r)
 		}
-		r := f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "example", "pr-review-desk")
-		if r.code == 0 || !strings.Contains(r.stderr, "role-context: role pr-review-desk: memory_dir") || len(launchArgv(r.stdout)) != 0 {
+		r := f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "example", "review-desk")
+		if r.code == 0 || !strings.Contains(r.stderr, "role-context: role review-desk: memory_dir") || len(launchArgv(r.stdout)) != 0 {
 			t.Errorf("desk should refuse before launching: %+v", r)
 		}
-		if _, err := os.Stat(filepath.Join(f.cellDir, "worktrees", "pr-review-desk")); err == nil {
+		if _, err := os.Stat(filepath.Join(f.cellDir, "worktrees", "review-desk")); err == nil {
 			t.Error("the refusal came after the role worktree was created")
 		}
 		// One broken entry stops every window, including roles the declaration does not name.
 		r = f.run(t, []string{"DRY_RUN=1", "PATH=" + f.binDir + ":/usr/bin:/bin"}, "up", "example", "--cockpit", "tmux", "--no-attach")
-		if r.code == 0 || !strings.Contains(r.stderr, "role-context: role pr-review-desk: memory_dir") || !strings.Contains(r.stderr, "no role windows launched") || strings.Contains(r.stdout, "[dry-run] ") {
+		if r.code == 0 || !strings.Contains(r.stderr, "role-context: role review-desk: memory_dir") || !strings.Contains(r.stderr, "no role windows launched") || strings.Contains(r.stdout, "[dry-run] ") {
 			t.Errorf("up should open no window: %+v", r)
 		}
 	})
@@ -645,7 +645,7 @@ func TestBinaryRoleContextRefusals(t *testing.T) {
 			t.Errorf("desk should refuse: %+v", r)
 		}
 		// Roles on the bound harness are not held hostage by it.
-		if r := f.dryRunDesk(t, "pr-review-desk"); r.code != 0 {
+		if r := f.dryRunDesk(t, "review-desk"); r.code != 0 {
 			t.Errorf("a claude role should still plan: %+v", r)
 		}
 	})
@@ -656,12 +656,12 @@ func TestBinaryRoleContextRefusals(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(f.cellDir, "cell.env"), []byte(env), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		f.declareRoleContext(t, map[string]any{"pr-review-desk": reviewRole()})
+		f.declareRoleContext(t, map[string]any{"review-desk": reviewRole()})
 		launcher := filepath.Join(f.binDir, "fake-launcher")
 		if err := os.WriteFile(launcher, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		r := f.run(t, []string{"DRY_RUN=1", "CELL_CONTAINER_LAUNCHER=" + launcher}, "desk", "example", "pr-review-desk", "--kind", "container")
+		r := f.run(t, []string{"DRY_RUN=1", "CELL_CONTAINER_LAUNCHER=" + launcher}, "desk", "example", "review-desk", "--kind", "container")
 		if r.code == 0 || !strings.Contains(r.stderr, "CELL_ROLE_CONTEXT currently requires a house or k8s cell") {
 			t.Errorf("a container cell must refuse a role context: %+v", r)
 		}
@@ -680,10 +680,10 @@ func TestBinarySetAcceptsRoleContextKey(t *testing.T) {
 
 // ── review follow-ups ───────────────────────────────────────────────────────────────────────
 
-// loadRoleEntry loads a declaration with one pr-review-desk entry from a fresh fixture cell.
+// loadRoleEntry loads a declaration with one review-desk entry from a fresh fixture cell.
 func loadRoleEntry(t *testing.T, dir string, entry map[string]any) (*roleContextDecl, error) {
 	t.Helper()
-	return loadRoleContext(writeRoleContext(t, dir, map[string]any{"pr-review-desk": entry}), dir)
+	return loadRoleContext(writeRoleContext(t, dir, map[string]any{"review-desk": entry}), dir)
 }
 
 func mustSymlink(t *testing.T, target, link string) {
@@ -722,17 +722,17 @@ func TestRoleContextMemoryContained(t *testing.T) {
 		{"filesystem root", string(filepath.Separator), [2]string{}},
 		{"cell home", "home", [2]string{}},
 		{"worktrees", "worktrees", [2]string{}},
-		{"a role worktree", "worktrees/pr-review-desk", [2]string{}},
+		{"a role worktree", "worktrees/review-desk", [2]string{}},
 		{"the memory root itself", "memory", [2]string{}},
 		{"another cell subdirectory", "context", [2]string{}},
 		{"absolute path outside the cell", outside, [2]string{}},
-		{"dot-dot back to the cell", "memory/pr-review-desk/../..", [2]string{}},
+		{"dot-dot back to the cell", "memory/review-desk/../..", [2]string{}},
 		{"symlink to the cell directory", "memory/up", [2]string{"..", "memory/up"}},
 		{"symlink out of the cell", "memory/out", [2]string{outside, "memory/out"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := roleContextCell(t)
-			for _, d := range []string{"home", "worktrees/pr-review-desk"} {
+			for _, d := range []string{"home", "worktrees/review-desk"} {
 				if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -749,16 +749,16 @@ func TestRoleContextMemoryContained(t *testing.T) {
 
 	t.Run("a symlink that stays below memory is followed and the real path is used", func(t *testing.T) {
 		dir := roleContextCell(t)
-		mustSymlink(t, "pr-review-desk", filepath.Join(dir, "memory", "alias"))
+		mustSymlink(t, "review-desk", filepath.Join(dir, "memory", "alias"))
 		d, err := loadRoleEntry(t, dir, map[string]any{"memory_dir": "memory/alias"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := filepath.EvalSymlinks(filepath.Join(dir, "memory", "pr-review-desk"))
+		want, err := filepath.EvalSymlinks(filepath.Join(dir, "memory", "review-desk"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := d.Roles["pr-review-desk"].MemoryDir; got != want {
+		if got := d.Roles["review-desk"].MemoryDir; got != want {
 			t.Errorf("MemoryDir = %q, want the resolved directory %q", got, want)
 		}
 	})
@@ -778,7 +778,7 @@ func TestRoleContextMemoryContained(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(dir, "worktrees"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		mustSymlink(t, tree, filepath.Join(dir, "worktrees", "pr-review-desk"))
+		mustSymlink(t, tree, filepath.Join(dir, "worktrees", "review-desk"))
 		mustSymlink(t, tree, filepath.Join(dir, "memory"))
 		_, err := loadRoleEntry(t, dir, map[string]any{"memory_dir": "memory/notes"})
 		if err == nil || !strings.Contains(err.Error(), "must be a directory below") {
@@ -792,7 +792,7 @@ func TestRoleContextMemoryContained(t *testing.T) {
 		if lerr != nil || uerr != nil || !os.SameFile(lower, upper) {
 			t.Skip("this volume tells letter case apart: a case-variant path names no directory here")
 		}
-		for _, value := range []string{"MEMORY/pr-review-desk", "Memory/pr-review-desk"} {
+		for _, value := range []string{"MEMORY/review-desk", "Memory/review-desk"} {
 			_, err := loadRoleEntry(t, dir, map[string]any{"memory_dir": value})
 			if err == nil || !strings.Contains(err.Error(), "must be a directory below") {
 				t.Fatalf("memory_dir %q: want a containment refusal, got %v", value, err)
@@ -809,14 +809,14 @@ func TestRoleContextFileCustody(t *testing.T) {
 	setup := func(t *testing.T) string {
 		t.Helper()
 		dir := roleContextCell(t)
-		if err := os.MkdirAll(filepath.Join(dir, "worktrees", "pr-review-desk"), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(dir, "worktrees", "review-desk"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		for rel, body := range map[string]string{
-			"worktrees/pr-review-desk/notes.md":     "Notes.\n",
-			"worktrees/pr-review-desk/a.json":       agent,
-			"memory/pr-review-desk/instructions.md": "Notes.\n",
-			"memory/pr-review-desk/a.json":          agent,
+			"worktrees/review-desk/notes.md":     "Notes.\n",
+			"worktrees/review-desk/a.json":       agent,
+			"memory/review-desk/instructions.md": "Notes.\n",
+			"memory/review-desk/a.json":          agent,
 		} {
 			if err := os.WriteFile(filepath.Join(dir, rel), []byte(body), 0o644); err != nil {
 				t.Fatal(err)
@@ -826,10 +826,10 @@ func TestRoleContextFileCustody(t *testing.T) {
 	}
 	const want = "which a role session can write"
 	for name, entry := range map[string]map[string]any{
-		"instructions in a role worktree":     {"instructions": "worktrees/pr-review-desk/notes.md"},
-		"instructions in a memory directory":  {"instructions": "memory/pr-review-desk/instructions.md"},
-		"agent definition in a role worktree": {"agents": []string{"worktrees/pr-review-desk/a.json"}},
-		"agent definition in a memory dir":    {"agents": []string{"memory/pr-review-desk/a.json"}},
+		"instructions in a role worktree":     {"instructions": "worktrees/review-desk/notes.md"},
+		"instructions in a memory directory":  {"instructions": "memory/review-desk/instructions.md"},
+		"agent definition in a role worktree": {"agents": []string{"worktrees/review-desk/a.json"}},
+		"agent definition in a memory dir":    {"agents": []string{"memory/review-desk/a.json"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadRoleEntry(t, setup(t), entry); err == nil || !strings.Contains(err.Error(), want) {
@@ -839,12 +839,12 @@ func TestRoleContextFileCustody(t *testing.T) {
 	}
 	t.Run("instructions through a symlink", func(t *testing.T) {
 		dir := setup(t)
-		mustSymlink(t, filepath.Join("..", "worktrees", "pr-review-desk", "notes.md"), filepath.Join(dir, "context", "link.md"))
+		mustSymlink(t, filepath.Join("..", "worktrees", "review-desk", "notes.md"), filepath.Join(dir, "context", "link.md"))
 		if _, err := loadRoleEntry(t, dir, map[string]any{"instructions": "context/link.md"}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("want a custody refusal, got %v", err)
 		}
 	})
-	for _, where := range []string{"worktrees/pr-review-desk", "memory/pr-review-desk"} {
+	for _, where := range []string{"worktrees/review-desk", "memory/review-desk"} {
 		t.Run("declaration in "+where, func(t *testing.T) {
 			dir := setup(t)
 			p := filepath.Join(dir, filepath.FromSlash(where), "role-context.json")
@@ -884,7 +884,7 @@ func TestRoleContextLinkedWorktree(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(dir, "worktrees"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		mustSymlink(t, tree, filepath.Join(dir, "worktrees", "pr-review-desk"))
+		mustSymlink(t, tree, filepath.Join(dir, "worktrees", "review-desk"))
 		if err := os.MkdirAll(filepath.Join(tree, "docs"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -896,7 +896,7 @@ func TestRoleContextLinkedWorktree(t *testing.T) {
 	for _, spelling := range []string{"through the link", "by its own path"} {
 		at := func(dir, tree, rel string) string {
 			if spelling == "through the link" {
-				return filepath.Join("worktrees", "pr-review-desk", rel)
+				return filepath.Join("worktrees", "review-desk", rel)
 			}
 			return filepath.Join(tree, rel)
 		}
@@ -935,7 +935,7 @@ func TestRoleContextLinkedWorktree(t *testing.T) {
 	t.Run("the refusal names the role worktree", func(t *testing.T) {
 		dir, tree := setup(t)
 		_, err := loadRoleEntry(t, dir, map[string]any{"instructions": filepath.Join(tree, "notes.md")})
-		if err == nil || !strings.Contains(err.Error(), "the role worktree "+filepath.Join(dir, "worktrees", "pr-review-desk")) {
+		if err == nil || !strings.Contains(err.Error(), "the role worktree "+filepath.Join(dir, "worktrees", "review-desk")) {
 			t.Fatalf("want the refusal to name the cell's link to the tree, got %v", err)
 		}
 	})
@@ -955,11 +955,11 @@ func TestRoleContextCustodyCaseVariant(t *testing.T) {
 	setup := func(t *testing.T) string {
 		t.Helper()
 		dir := roleContextCell(t)
-		if err := os.MkdirAll(filepath.Join(dir, "worktrees", "pr-review-desk"), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(dir, "worktrees", "review-desk"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		custodyFiles(t, filepath.Join(dir, "worktrees", "pr-review-desk"))
-		custodyFiles(t, filepath.Join(dir, "memory", "pr-review-desk"))
+		custodyFiles(t, filepath.Join(dir, "worktrees", "review-desk"))
+		custodyFiles(t, filepath.Join(dir, "memory", "review-desk"))
 		return dir
 	}
 	probe := setup(t)
@@ -969,7 +969,7 @@ func TestRoleContextCustodyCaseVariant(t *testing.T) {
 		t.Skip("this volume tells letter case apart: a case-variant path names no file here")
 	}
 	for _, place := range []string{"WORKTREES", "Worktrees", "MEMORY", "Memory"} {
-		under := filepath.Join(place, "pr-review-desk")
+		under := filepath.Join(place, "review-desk")
 		t.Run("instructions under "+place, func(t *testing.T) {
 			if _, err := loadRoleEntry(t, setup(t), map[string]any{"instructions": filepath.Join(under, "notes.md")}); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("want a custody refusal, got %v", err)
@@ -1062,11 +1062,11 @@ func TestRoleContextCustodyFailsClosed(t *testing.T) {
 // would drop the earlier entry without a word. Every level refuses it.
 func TestRoleContextDuplicateKeys(t *testing.T) {
 	for name, tc := range map[string]struct{ body, key string }{
-		"role twice":                 {`{"version":1,"roles":{"pr-review-desk":{"connectors_off":true,"tools_off":["WebFetch"]},"pr-review-desk":{}}}`, `"pr-review-desk"`},
-		"key within a role twice":    {`{"version":1,"roles":{"pr-review-desk":{"connectors_off":true,"connectors_off":false}}}`, `"connectors_off"`},
+		"role twice":                 {`{"version":1,"roles":{"review-desk":{"connectors_off":true,"tools_off":["WebFetch"]},"review-desk":{}}}`, `"review-desk"`},
+		"key within a role twice":    {`{"version":1,"roles":{"review-desk":{"connectors_off":true,"connectors_off":false}}}`, `"connectors_off"`},
 		"version twice":              {`{"version":2,"version":1,"roles":{}}`, `"version"`},
-		"roles twice":                {`{"version":1,"roles":{"pr-review-desk":{"connectors_off":true}},"roles":{}}`, `"roles"`},
-		"key differing only by case": {`{"version":1,"roles":{"pr-review-desk":{"connectors_off":true,"Connectors_Off":false}}}`, `"Connectors_Off"`},
+		"roles twice":                {`{"version":1,"roles":{"review-desk":{"connectors_off":true}},"roles":{}}`, `"roles"`},
+		"key differing only by case": {`{"version":1,"roles":{"review-desk":{"connectors_off":true,"Connectors_Off":false}}}`, `"Connectors_Off"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := roleContextCell(t)
@@ -1084,7 +1084,7 @@ func TestRoleContextDuplicateKeys(t *testing.T) {
 	t.Run("role differing only by case", func(t *testing.T) {
 		dir := roleContextCell(t)
 		p := filepath.Join(dir, "role-context.json")
-		if err := os.WriteFile(p, []byte(`{"version":1,"roles":{"pr-review-desk":{},"PR-Review-Desk":{}}}`), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte(`{"version":1,"roles":{"review-desk":{},"PR-Review-Desk":{}}}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		_, err := loadRoleContext(p, dir)
@@ -1168,9 +1168,9 @@ func TestBinaryCheckUnsetNoHome(t *testing.T) {
 
 	// Declared, with plugins_off: the lookup that needs the directory degrades to a warn row.
 	f.plainCell(t)
-	f.declareRoleContext(t, map[string]any{"pr-review-desk": map[string]any{"plugins_off": []string{"extras@example-market"}}})
+	f.declareRoleContext(t, map[string]any{"review-desk": map[string]any{"plugins_off": []string{"extras@example-market"}}})
 	r = f.run(t, noHome, "check", "example")
-	if !strings.Contains(r.stdout, "  warn  role context: pr-review-desk cannot tell which plugins are enabled") {
+	if !strings.Contains(r.stdout, "  warn  role context: review-desk cannot tell which plugins are enabled") {
 		t.Errorf("want a warn row for the unresolvable config directory:\n%s\n%s", r.stdout, r.stderr)
 	}
 }
@@ -1192,7 +1192,7 @@ func TestBinaryCheckContainer(t *testing.T) {
 	if r := f.run(t, []string{f.hermeticPath()}, "check", "example"); r.code != 0 || !strings.Contains(r.stdout, "container-check-ran") || strings.Contains(r.stdout, "context") {
 		t.Fatalf("a container cell with no declaration checks as before: %+v", r)
 	}
-	f.declareRoleContext(t, map[string]any{"pr-review-desk": reviewRole()})
+	f.declareRoleContext(t, map[string]any{"review-desk": reviewRole()})
 	r := f.run(t, []string{f.hermeticPath()}, "check", "example")
 	if r.code == 0 || !strings.Contains(r.stdout, "  MISS  role-context: CELL_ROLE_CONTEXT currently requires a house or k8s cell; container cannot apply it") {
 		t.Errorf("check on a container cell with a declaration must MISS and exit non-zero: %+v", r)
@@ -1215,9 +1215,9 @@ func TestBinaryUpAutomateRefused(t *testing.T) {
 	if r := up(); r.code != 0 || !strings.Contains(r.stdout, "orca automations create") {
 		t.Fatalf("fixture: an undeclared cell should plan its automations: %+v", r)
 	}
-	f.declareRoleContext(t, map[string]any{"pr-review-desk": reviewRole()})
+	f.declareRoleContext(t, map[string]any{"review-desk": reviewRole()})
 	r := up()
-	if r.code == 0 || !strings.Contains(r.stderr, "--automate cannot apply the role context declared for pr-review-desk") {
+	if r.code == 0 || !strings.Contains(r.stderr, "--automate cannot apply the role context declared for review-desk") {
 		t.Errorf("up --automate must refuse a role with a declared context: %+v", r)
 	}
 	if strings.Contains(r.stdout, "orca automations create") {
@@ -1232,7 +1232,7 @@ func TestBinaryVersionFloorWarn(t *testing.T) {
 	f := newPolicyFixture(t, "2.1.295")
 	f.plainCell(t)
 	f.stub(t, "tmux", "#!/bin/sh\nexit 0\n")
-	f.declareRoleContext(t, map[string]any{"pr-review-desk": reviewRole()})
+	f.declareRoleContext(t, map[string]any{"review-desk": reviewRole()})
 	version := func(line string) {
 		f.stub(t, "claude", "#!/bin/sh\ncase \"$1\" in\n --version) echo '"+line+"'; exit 0;;\n plugin) exit 0;;\nesac\nfor a in \"$@\"; do printf 'ARG=%s\\n' \"$a\"; done\n")
 	}
@@ -1253,7 +1253,7 @@ func TestBinaryVersionFloorWarn(t *testing.T) {
 
 	f.prepareLocalLaunch(t)
 	launch := func() runResult {
-		return f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "example", "pr-review-desk")
+		return f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "example", "review-desk")
 	}
 	version("2.1.200 (stub)")
 	if r := launch(); r.code != 0 || !strings.Contains(r.stderr, "NOTICE: "+older) || !contains(launchArgv(r.stdout), "--strict-mcp-config") {
@@ -1275,17 +1275,17 @@ func TestBinaryLaunchBanner(t *testing.T) {
 	f.stub(t, "claude", "#!/bin/sh\ncase \"$1\" in\n --version) echo '2.1.295 (stub)'; exit 0;;\n plugin) exit 0;;\nesac\nfor a in \"$@\"; do printf 'ARG=%s\\n' \"$a\"; done\n")
 	role := reviewRole()
 	role["plugins_off"] = []string{"extras@example-market"}
-	f.declareRoleContext(t, map[string]any{"pr-review-desk": role})
+	f.declareRoleContext(t, map[string]any{"review-desk": role})
 
-	r := f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "example", "pr-review-desk")
+	r := f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "example", "review-desk")
 	if r.code != 0 {
 		t.Fatalf("launch: %+v", r)
 	}
 	for _, want := range []string{
-		"[context] role=pr-review-desk source=",
+		"[context] role=review-desk source=",
 		" sha256=",
 		"plugins_off=extras@example-market",
-		"[context] role=pr-review-desk plugins_off switches off the whole plugin extras@example-market for this window: its skills, agents, connectors, commands and hooks",
+		"[context] role=review-desk plugins_off switches off the whole plugin extras@example-market for this window: its skills, agents, connectors, commands and hooks",
 	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("launch output is missing %q:\n%s", want, r.stdout)
@@ -1304,14 +1304,14 @@ func TestBinaryCheckWarnRows(t *testing.T) {
 	f := newPolicyFixture(t, "2.1.295")
 	f.plainCell(t)
 	f.stub(t, "tmux", "#!/bin/sh\nexit 0\n")
-	f.declareRoleContext(t, map[string]any{"pr-review-desk": map[string]any{
+	f.declareRoleContext(t, map[string]any{"review-desk": map[string]any{
 		"plugins_off":      []string{"extras@example-market"},
 		"instructions_off": []string{"**/NOTES.md", "**/CLAUDE.md"},
 	}})
 	r := f.run(t, []string{f.hermeticPath()}, "check", "example")
 	for _, want := range []string{
-		"  warn  role context: pr-review-desk plugins_off switches off the whole plugin extras@example-market for this window: its skills, agents, connectors, commands and hooks",
-		`  warn  role context: pr-review-desk instructions_off "**/CLAUDE.md" matches the project's own instruction file`,
+		"  warn  role context: review-desk plugins_off switches off the whole plugin extras@example-market for this window: its skills, agents, connectors, commands and hooks",
+		`  warn  role context: review-desk instructions_off "**/CLAUDE.md" matches the project's own instruction file`,
 	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("check is missing %q:\n%s", want, r.stdout)
@@ -1320,7 +1320,7 @@ func TestBinaryCheckWarnRows(t *testing.T) {
 	if strings.Contains(r.stdout, `instructions_off "**/NOTES.md" matches`) {
 		t.Errorf("an entry that leaves the project's instruction file alone should not warn:\n%s", r.stdout)
 	}
-	if d := f.dryRunDesk(t, "pr-review-desk"); d.code != 0 || !strings.Contains(d.stdout, "[dry-run] context role=pr-review-desk plugins_off switches off the whole plugin extras@example-market") {
+	if d := f.dryRunDesk(t, "review-desk"); d.code != 0 || !strings.Contains(d.stdout, "[dry-run] context role=review-desk plugins_off switches off the whole plugin extras@example-market") {
 		t.Errorf("a dry run should name what plugins_off takes with it: %+v", d)
 	}
 }
@@ -1369,13 +1369,13 @@ func TestBinaryLinkedWorktreeCustody(t *testing.T) {
 	tree := filepath.Join(t.TempDir(), "review-tree")
 	f.stub(t, "deskwt", "#!/bin/sh\n[ \"$2\" = --help ] && exit 0\n[ -e \"$STUB_TREE/.git\" ] || git worktree add -q \"$STUB_TREE\" -b \"stub-$2\" >&2 || exit 1\nprintf '%s\\n' \"$STUB_TREE\"\n")
 	env := []string{"STUB_TREE=" + tree}
-	link := filepath.Join(f.cellDir, "worktrees", "pr-review-desk")
+	link := filepath.Join(f.cellDir, "worktrees", "review-desk")
 	linked := func() bool {
 		fi, err := os.Lstat(link)
 		return err == nil && fi.Mode()&os.ModeSymlink != 0
 	}
 
-	r := f.run(t, env, "desk", "example", "pr-review-desk")
+	r := f.run(t, env, "desk", "example", "review-desk")
 	if r.code != 0 || !strings.Contains(r.stdout, "(linked from ") || !linked() {
 		t.Fatalf("the first launch should link the role worktree to the tool's tree: %+v", r)
 	}
@@ -1383,7 +1383,7 @@ func TestBinaryLinkedWorktreeCustody(t *testing.T) {
 	const secret = "Notes."
 	declare := func(t *testing.T, source string, entry map[string]any) {
 		t.Helper()
-		raw, err := json.Marshal(map[string]any{"version": 1, "roles": map[string]any{"pr-review-desk": entry}})
+		raw, err := json.Marshal(map[string]any{"version": 1, "roles": map[string]any{"review-desk": entry}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1401,12 +1401,12 @@ func TestBinaryLinkedWorktreeCustody(t *testing.T) {
 		if r := f.run(t, append([]string{f.hermeticPath()}, env...), "check", "example"); r.code == 0 || !strings.Contains(r.stdout, "  MISS  role-context: ") || !strings.Contains(r.stdout, want) {
 			t.Errorf("check should MISS and fail: %+v", r)
 		}
-		r := f.run(t, env, "desk", "example", "pr-review-desk")
+		r := f.run(t, env, "desk", "example", "review-desk")
 		if r.code != 3 || !strings.Contains(r.stderr, want) || len(launchArgv(r.stdout)) != 0 || strings.Contains(r.stdout, secret) {
 			t.Errorf("desk should refuse and never start the harness: %+v", r)
 		}
 	}
-	inLink := filepath.Join("worktrees", "pr-review-desk")
+	inLink := filepath.Join("worktrees", "review-desk")
 	t.Run("declaration and instructions through the link", func(t *testing.T) {
 		declare(t, filepath.Join(inLink, "role-context.json"), map[string]any{"instructions": filepath.Join(inLink, "notes.md")})
 		refused(t)
@@ -1431,7 +1431,7 @@ func TestBinaryLinkedWorktreeCustody(t *testing.T) {
 			t.Fatal(err)
 		}
 		declare(t, "role-context.json", map[string]any{"instructions": filepath.Join(tree, "notes.md")})
-		r := f.run(t, env, "desk", "example", "pr-review-desk")
+		r := f.run(t, env, "desk", "example", "review-desk")
 		if !linked() {
 			t.Fatalf("this launch should have linked the role worktree again: %+v", r)
 		}
@@ -1448,7 +1448,7 @@ func TestBinaryCheckUndeclaredRoleRows(t *testing.T) {
 	f.plainCell(t, "ROLES=the-desk")
 	f.stub(t, "tmux", "#!/bin/sh\nexit 0\n")
 	off := map[string]any{"connectors_off": true}
-	f.declareRoleContext(t, map[string]any{"worker-desk": off, "verify-desk": off, "pr-review-desk": off, "intake-desk": off})
+	f.declareRoleContext(t, map[string]any{"worker-desk": off, "verify-desk": off, "review-desk": off, "intake-desk": off})
 	for i := 0; i < 3; i++ {
 		r := f.run(t, []string{f.hermeticPath()}, "check", "example")
 		var got []string
@@ -1457,7 +1457,7 @@ func TestBinaryCheckUndeclaredRoleRows(t *testing.T) {
 				got = append(got, role[strings.LastIndex(role, " ")+1:])
 			}
 		}
-		if want := []string{"intake-desk", "pr-review-desk", "verify-desk", "worker-desk"}; !reflect.DeepEqual(got, want) {
+		if want := []string{"intake-desk", "review-desk", "verify-desk", "worker-desk"}; !reflect.DeepEqual(got, want) {
 			t.Fatalf("run %d: rows for roles the cell does not run = %v, want %v\n%s", i, got, want, r.stdout)
 		}
 	}
@@ -1484,7 +1484,7 @@ func TestBinaryRoleContextKeySource(t *testing.T) {
 				f.plainCell(t, tc.line)
 			}
 			f.stub(t, "tmux", "#!/bin/sh\nexit 0\n")
-			raw, err := os.ReadFile(writeRoleContext(t, f.cellDir, map[string]any{"pr-review-desk": map[string]any{"connectors_off": true}}))
+			raw, err := os.ReadFile(writeRoleContext(t, f.cellDir, map[string]any{"review-desk": map[string]any{"connectors_off": true}}))
 			if err != nil {
 				t.Fatal(err)
 			}

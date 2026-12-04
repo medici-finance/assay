@@ -260,17 +260,20 @@ func TestIntakeExitSchema_MatchesDoc(t *testing.T) {
 	if !reflect.DeepEqual(a, b) {
 		t.Errorf("closed role set differs from the schema document\n writer: %v\n    doc: %v", a, b)
 	}
-	// The five desk loop names in the set are exactly the canonical loop registry's names.
-	var loops []string
-	for _, r := range intakeExitRoles {
-		if r != "driver" {
-			loops = append(loops, r)
-		}
-	}
+	// The five desk loop names in the set are exactly the canonical loop registry's names; the
+	// only other loop name allowed is a retired alias the registry still resolves.
 	known := deskkit.KnownLoopNames()
-	for _, l := range loops {
-		if c, ok := deskkit.CanonicalLoopName(l); !ok || c != l {
-			t.Errorf("role %q is not a canonical loop name (registry: %v)", l, known)
+	for _, l := range intakeExitRoles {
+		if l == "driver" {
+			continue
+		}
+		c, ok := deskkit.CanonicalLoopName(l)
+		if !ok {
+			t.Errorf("role %q is not a known loop name (registry: %v)", l, known)
+			continue
+		}
+		if c != l && !memberOf(c, intakeExitRoles) {
+			t.Errorf("retired role %q resolves to %q, which is not in the closed set", l, c)
 		}
 	}
 }
@@ -426,5 +429,27 @@ func TestLand_DryRunWritesNoRecord(t *testing.T) {
 	}
 	if lines := readRecordLines(t, stateDir); len(lines) != 0 {
 		t.Fatalf("a dry-run wrote %d record line(s)", len(lines))
+	}
+}
+
+// TestIntakeExitAcceptsBothReviewNames — the review loop was renamed from pr-review-desk to
+// review-desk. A record already written with the retired name keeps validating, a new record
+// with the new name validates, and a name nobody declared is still refused.
+func TestIntakeExitAcceptsBothReviewNames(t *testing.T) {
+	for _, role := range []string{"pr-review-desk", "review-desk"} {
+		r := validJudgment()
+		r.TriagerRole = role
+		if err := r.Validate(); err != nil {
+			t.Errorf("triager_role %q refused: %v", role, err)
+		}
+	}
+	r := validJudgment()
+	r.TriagerRole = "reviewer-desk"
+	if err := r.Validate(); deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
+		t.Errorf("unlisted triager_role reviewer-desk was not refused: %v", err)
+	}
+	// A session still presenting the retired name lands under the new one.
+	if got, err := landRole("pr-review-desk"); err != nil || got != "review-desk" {
+		t.Errorf("landRole(pr-review-desk) = %q, %v; want review-desk", got, err)
 	}
 }

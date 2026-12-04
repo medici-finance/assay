@@ -1,20 +1,20 @@
 ---
 name: verify-desk
-description: Run the post-merge VERIFY role of the process desk — the standing window that drains the "Awaiting verification / review" queue. Merging a brief-PR does NOT complete it; a NON-implementer must run the brief's Verify table on merged main, fill Evidence, and advance implemented-to-verified-to-done. Use when starting/resuming the verify window, when asked to "run the verifier loop / drain the awaiting queue / verify merged briefs / turn merged into done", or when the coordinator delegates the verify half. Mirrors pr-review-desk but POST-merge. Role window, no persona (Bob belongs to the-desk only); driver human:<name>.
+description: Run the post-merge VERIFY role of the process desk — the standing window that drains the "Awaiting verification / review" queue. Merging a brief-PR does NOT complete it; a NON-implementer must run the brief's Verify table on merged main, fill Evidence, and advance implemented-to-verified-to-done. Use when starting/resuming the verify window, when asked to "run the verifier loop / drain the awaiting queue / verify merged briefs / turn merged into done", or when the coordinator delegates the verify half. Mirrors review-desk but POST-merge. Role window, no persona (Bob belongs to the-desk only); driver human:<name>.
 ---
 <!-- GENERATED from plugins/assay/skills/verify-desk/SKILL.md by deskinstall --harness cursor. Do not edit. -->
 
 # Verify Desk
 
 The **post-merge verify half** of the four-role pipeline: worker-desk implements behind draft PRs →
-pr-review-desk reviews and flips ready → **human:<name> merges** → **verify-desk** (this skill, its own
+review-desk reviews and flips ready → **human:<name> merges** → **verify-desk** (this skill, its own
 window) runs each merged brief's Verify table on merged main as a NON-implementer, fills Evidence,
 advances `implemented → verified → done`. Merging is deployment frequency, not completion, and an
 unwatched Awaiting queue is how briefs rot at `implemented`; this loop is the **Change Lead Time** fix
 and the **Change Failure Rate** sensor (the `docs/streams/verify-outcomes/` record directory is its
 input — one file per outcome, since #882; a legacy `verify-outcomes.jsonl` line still counts for as
 long as that log is not yet retired). It does not run the
-PR event watcher (`capability:durable-monitor`) — that is pr-review-desk's.
+PR event watcher (`capability:durable-monitor`) — that is review-desk's.
 
 **The stream board is a derived, generated surface** — this
 desk's deliverable is the witness (the Evidence row, the verifyrun log, the App approval); it never
@@ -649,7 +649,7 @@ gives example `input → expected` pairs, the verifier re-derives each expected 
 or output. A value copied from the work under test verifies only that the work agrees with itself.
 
 - **`wrote-to-the-test` labelled brief — re-derive the table from the merge-base, never as
-  merged.** On a brief whose delivering PR carries `pr-review-desk`'s `wrote-to-the-test` label
+  merged.** On a brief whose delivering PR carries `review-desk`'s `wrote-to-the-test` label
   (see `docs/protected-paths.md`), run `deskpathguard rederive --root <this checkout> --brief
   <path/to/brief.md>` BEFORE running any row. It reads the `## Verify` table as it stood at the
   merge-base of the delivering PR with `origin/main` and diffs it against the table at HEAD: a
@@ -889,7 +889,7 @@ desk posts goes out under the role App via the desk verbs (`deskpr` / `deskreply
 `deskfile --raised-by verifier`), resolved with `desktoken --no-rotate verifier --repo <slug>` —
 never a bare forge call.
 For comments, use `deskfile attach` on issues or `deskreply` on this desk's own PRs;
-`deskpost comment` is reserved for `pr-review-desk`.
+`deskpost comment` is reserved for `review-desk`.
 
 ### Break-glass — `deskevidence`
 

@@ -179,7 +179,7 @@ func cmdCheck(cell, cfgArg string) {
 			continue
 		}
 		rm := c.resolveRoleModel(role, c.Harness)
-		if c.Kind == "scrubbed" && c.Harness == "claude" && c.Env.Get("CELL_PROVIDER") != "" && rm.Src != "DESK_MODEL_"+underscore(role) {
+		if c.Kind == "scrubbed" && c.Harness == "claude" && c.Env.Get("CELL_PROVIDER") != "" && rm.Src != rolePinKey(c.Env, "DESK_MODEL_", role) {
 			if model, _ := c.providerValue(c.Env.Get("CELL_PROVIDER"), "MODEL"); model != "" {
 				rm.Model, rm.Src, rm.OK = model, "provider:"+c.Env.Get("CELL_PROVIDER"), true
 			}
