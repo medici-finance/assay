@@ -128,7 +128,7 @@ func (c *Cell) reconcilePreflight(verb string, roles []string, comms *deskCommsC
 var errReconcileRefused = errors.New("stale cell state; reconcile before restarting (inventory and commands above)")
 
 func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO) error {
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		return nil
 	}
 	plan := c.reconcileInventory(roles, comms)

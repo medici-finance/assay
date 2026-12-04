@@ -5,6 +5,9 @@
 # What it proves (each an `assert` below):
 #   desk   on a gitlab cell, the boot fetch in cmd_desk runs with GIT_TERMINAL_PROMPT=0 and the
 #          inline credential helper reading DESKD_GITLAB_TOKEN_FILE — never a token in the URL,
+#          installed only on the host-scoped key credential.https://<API host>.helper (never the
+#          bare credential.helper key), with the keychain/repo helper reset first and
+#          http.followRedirects=false pinned; an API base with no https host installs no helper;
 #          never persisted into the operator's git config (a stray git-credential-store cache is
 #          untouched); on a github cell the fetch is the plain, unchanged form; a fetch that fails
 #          outright stops the boot (exit 3, naming the recovery, releasing the fetch lock); a
@@ -112,9 +115,13 @@ write_roster(){ mkdir -p "$1/home/.config/assay"; printf 'ASSAY_BLESS_LOGIN=exam
 # ---------------------------------------------------------------- gitlab cell: boot fetch
 echo "[desk: gitlab arm boot fetch]"
 mkdir -p "$T/gitlab-tokens"
+# The cell's GitLab host: the ONE host the deskd credential may be answered for (host:port, as git
+# matches credential.https://<host>.helper keys on scheme, host and port).
+GLHOST="gitlab.example.test:8443"
 printf 'super-secret-pat\n' > "$T/gitlab-tokens/gitlab-deskd.token"; chmod 600 "$T/gitlab-tokens/gitlab-deskd.token"
 "$CELLCTL" new gl-cell --kind k8s --forge gitlab --repo "$T/gl-checkout" --cells-yaml "$T/cells.yaml" \
-  --group example-group --gitlab-token-store "$T/gitlab-tokens" >/dev/null
+  --group example-group --gitlab-token-store "$T/gitlab-tokens" \
+  --gitlab-api-base "https://$GLHOST/api/v4" >/dev/null
 GLCELL="$CELLS_ROOT/gl-cell"
 # DESKD defaults to 1 on a k8s cell.env unless stated — force it off so this fixture never needs
 # deskd binaries; unrelated to the fetch-transport fix under test.
@@ -128,12 +135,55 @@ assert "gitlab cell boots (exit 0)" '[[ $rc -eq 0 ]]'
 [[ "$rc" -eq 0 ]] || echo "$out"
 assert "boot fetch logged exactly once" '[[ "$(wc -l < "$CELLCTL_TEST_GIT_LOG" | tr -d " ")" -eq 1 ]]'
 assert "boot fetch ran with GIT_TERMINAL_PROMPT=0" 'grep -q "^GIT_TERMINAL_PROMPT=0 " "$CELLCTL_TEST_GIT_LOG"'
-assert "boot fetch cleared the credential helper before setting its own (no OS keychain shadow)" 'grep -q -- "-c credential.helper= -c credential.helper=" "$CELLCTL_TEST_GIT_LOG"'
+assert "boot fetch cleared the credential helper FIRST (no OS keychain or repo helper shadow)" 'grep -q "ARGS=-c credential.helper= " "$CELLCTL_TEST_GIT_LOG"'
+assert "boot fetch pins http.followRedirects=false" 'grep -qF -- "-c http.followRedirects=false" "$CELLCTL_TEST_GIT_LOG"'
+assert "boot fetch's helper sits on the host-scoped key for the cell's API host" 'grep -qF -- "-c credential.https://$GLHOST.helper=!f()" "$CELLCTL_TEST_GIT_LOG"'
+assert "boot fetch installs no helper on the bare unscoped key (only the clearing form)" '! grep -qE -- "-c credential\.helper=[^ ]" "$CELLCTL_TEST_GIT_LOG"'
+assert "the only scoped key names the API host, no other host" '[[ "$(grep -o "credential\.https://[^=]*" "$CELLCTL_TEST_GIT_LOG" | sort -u)" == "credential.https://$GLHOST.helper" ]]'
 assert "boot fetch's inline helper reads DESKD_GITLAB_TOKEN_FILE, never a literal token" 'grep -qF "cat \"\$DESKD_GITLAB_TOKEN_FILE\"" "$CELLCTL_TEST_GIT_LOG" && ! grep -q "super-secret-pat" "$CELLCTL_TEST_GIT_LOG"'
 assert "boot fetch's helper answers username=oauth2" 'grep -qF "username=oauth2" "$CELLCTL_TEST_GIT_LOG"'
 assert "still the same fetch: --no-tags origin main" 'grep -q -- "fetch --no-tags origin main" "$CELLCTL_TEST_GIT_LOG"'
 assert "the operator git config carries no persisted credential.helper (only ever passed with -c)" '! "$REALGIT" config --global --get-all credential.helper >/dev/null 2>&1'
 assert "worktree boot itself still succeeded (fetch is not the only thing that has to work)" '[[ -e "$GLCELL/worktrees/worker-desk/.git" ]]'
+
+# ---------------------------------------------------------------- gitlab cell: API base shapes
+# The helper's host comes from the cell's API base alone. A base with no https host (plain http,
+# userinfo) installs NO helper, so the fetch fails closed on auth; a base spelled with an
+# upper-case scheme or a trailing query still scopes to its host (the Go and shell implementations
+# parse the same way).
+echo "[desk: gitlab arm boot fetch — API base shapes]"
+# set_glbase rewrites every API base key in cell.env with an extended regex (BSD and GNU sed both
+# accept -E and a plain (a|b) group; the escaped-bar basic form is GNU-only and a silent no-op on
+# BSD sed), then succeeds only if every such key now carries the new base, so a rewrite that
+# changes nothing fails its row instead of letting the boot rows run against the old base.
+set_glbase(){ # <api base>
+  local n_keys n_set
+  sed -E -i.bak "s#^(FORGE|GITLAB)_API_BASE=.*#\1_API_BASE=$1#" "$GLCELL/cell.env"; rm -f "$GLCELL/cell.env.bak"
+  n_keys="$(grep -cE '^(FORGE|GITLAB)_API_BASE=' "$GLCELL/cell.env" || true)"
+  n_set="$(grep -cxF -e "FORGE_API_BASE=$1" -e "GITLAB_API_BASE=$1" "$GLCELL/cell.env" || true)"
+  [[ "$n_keys" -ge 1 && "$n_set" == "$n_keys" ]]
+}
+glbase_case(){ # <api base> <expected host, or "none">
+  # shellcheck disable=SC2034 # read inside the assert's eval string below
+  glbase="$1"
+  assert "[$1] cell.env carries this API base before the boot" 'set_glbase "$glbase"'
+  want_host="$2"; : > "$CELLCTL_TEST_GIT_LOG"
+  out="$("$CELLCTL" desk gl-cell worker-desk 2>&1)" && rc=0 || rc=$?
+  assert "[$1] boots (exit 0)" '[[ $rc -eq 0 ]]'
+  [[ "$rc" -eq 0 ]] || echo "$out"
+  assert "[$1] reset first, redirects pinned" 'grep -q "ARGS=-c credential.helper= -c http.followRedirects=false " "$CELLCTL_TEST_GIT_LOG"'
+  if [[ "$want_host" == none ]]; then
+    assert "[$1] installs no helper at all" '! grep -q "credential\.https://" "$CELLCTL_TEST_GIT_LOG" && ! grep -q "DESKD_GITLAB_TOKEN_FILE" "$CELLCTL_TEST_GIT_LOG" && ! grep -qE -- "-c credential\.helper=[^ ]" "$CELLCTL_TEST_GIT_LOG"'
+  else
+    assert "[$1] helper scoped to $2 only" '[[ "$(grep -o "credential\.https://[^=]*" "$CELLCTL_TEST_GIT_LOG" | sort -u)" == "credential.https://$want_host.helper" ]] && ! grep -qE -- "-c credential\.helper=[^ ]" "$CELLCTL_TEST_GIT_LOG"'
+  fi
+}
+export CELLCTL_TEST_GIT_LOG="$T/git-gitlab-shapes.log" CELLCTL_TEST_OUT="$T/launch-gitlab-shapes.env"
+glbase_case "http://gitlab.example.test/api/v4" none
+glbase_case "https://deploy@gitlab.example.test/api/v4" none
+glbase_case "HTTPS://gitlab.example.test:8443/api/v4" "gitlab.example.test:8443"
+glbase_case "https://gitlab.example.test:8443?x=1" "gitlab.example.test:8443"
+assert "cell.env carries the original API base again" 'set_glbase "https://$GLHOST/api/v4"'
 
 # ---------------------------------------------------------------- github cell: unchanged
 echo "[desk: github arm unchanged]"
@@ -236,9 +286,11 @@ fi
 
 # ---------------------------------------------------------------- check: the new gitlab-arm row
 echo "[check: gitlab fetch-transport row]"
+export CELLCTL_TEST_GIT_LOG="$T/git-gitlab-check.log"; : > "$CELLCTL_TEST_GIT_LOG"
 out="$("$CELLCTL" check gl-cell 2>&1)" && rc=0 || rc=$?
 assert "check passes when the token is readable and the remote answers" '[[ $rc -eq 0 ]]'
 assert "check's new row is ok" 'grep -q "ok    GitLab fetch transport reachable" <<<"$out"'
+assert "the check probe carries the same reset, redirect pin and host-scoped helper as the boot fetch" 'grep -q "ARGS=-c credential.helper= -c http.followRedirects=false -c credential.https://$GLHOST.helper=!f()" "$CELLCTL_TEST_GIT_LOG" && grep -q " ls-remote " "$CELLCTL_TEST_GIT_LOG" && ! grep -qE -- "-c credential\.helper=[^ ]" "$CELLCTL_TEST_GIT_LOG"'
 
 echo "[check: gitlab fetch-transport row — token unreadable]"
 mv "$T/gitlab-tokens/gitlab-deskd.token" "$T/gitlab-deskd.token.bak"

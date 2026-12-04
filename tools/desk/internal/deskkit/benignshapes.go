@@ -203,6 +203,13 @@ var benignShapes = []benignShape{
 		},
 	},
 	{
+		ID: "cnpg-wait-condition", Context: ctxLine, Issue: "#4284",
+		Doc:      "the complete kubectl wait argument that waits for the CloudNativePG ContinuousArchiving condition, standing alone",
+		Admitted: []string{"case:cnpg-wait-line"},
+		Bounds:   []string{"case:cnpg-other-condition", "case:cnpg-glued-token", "case:cnpg-no-dashes", "case:cnpg-glued-front"},
+		line:     isCNPGWaitArg,
+	},
+	{
 		ID: "go-sum", Context: ctxArtifact, Issue: "#778",
 		Doc:      "a go.sum h1: digest (exactly 43 base64 and one pad behind the h1: marker)",
 		Admitted: []string{"neg-go-sum-checksums.txt"},

@@ -79,7 +79,9 @@ func cmdPlan(args []string, stdout io.Writer) error {
 		return err // already a typed deskkit error carrying its exit code
 	}
 
-	fmt.Fprintf(stdout, "reviewloop plan — board-reactor for pr-review-desk (archetype B; NOT a drain)\n")
+	if _, err := io.WriteString(stdout, "reviewloop plan — board-reactor for review-desk (archetype B; NOT a drain)\n"); err != nil {
+		return deskkit.Unverifiable("reviewloop plan: cannot write the plan", err)
+	}
 	fmt.Fprintf(stdout, "swept %s · %d row(s) · action table watches %d ACTION(s)\n",
 		board.AsOf.Format(time.RFC3339), len(board.Rows), len(KnownActions()))
 	if board.Scope != nil {

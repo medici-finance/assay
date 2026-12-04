@@ -763,6 +763,9 @@ func parseForgeSlug(repo string) ForgeRepo {
 // the rotate's preconditions without performing it — the read-only analogue of
 // the GitHub cold mint, which writes only its 0600 cache and touches no repo.
 func gitlabColdCustodyProbe(role string) (string, error) {
+	if err := cellIdentityRefusal(); err != nil {
+		return "", err
+	}
 	name := gitlabTokenFileName(role)
 	path, searched, found := FindConfigFile(name)
 	if !found {

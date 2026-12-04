@@ -65,13 +65,16 @@ home/               the CELL config-home: .config/assay/roster.env (this cell's 
                     .gitconfig symlinked to the operator's real ones.
                     A HOUSE cell symlinks the whole .config/assay to the operator's real config
                     home instead — the desks ARE the operator's desks; nothing is copied.
+                    A PEER cell runs the house mechanics but keeps .config/assay a REAL 0700
+                    directory with its OWN roster, apps.env and App keys; its windows carry
+                    ASSAY_CELL_IDENTITY_HOME and the desk verbs refuse any other config home.
 bin/                deskd + deskcli for this cell (k8s kind, or a house cell with DESKD=1)
 index/              the persistent deskd index
 worktrees/<role>/   one worktree per role, fast-forwarded to origin/main at every boot
 shim/               generated: every desk verb wrapped to run with HOME=<cell>/home
 
 cell.env keys that decide the KIND:
-CELL_KIND=k8s|house|container   default k8s (a cell scaffolded before kinds existed carries none)
+CELL_KIND=k8s|house|container|scrubbed|peer   default k8s (a cell scaffolded before kinds existed carries none)
 CELL_ROOTS=<owner>/<repo>=<abs path>,...   exported to every role window as DESK_ROOTS — the stream-root
                       map the desk verbs (deskboard / verifyloop / deskdispatch) read. REQUIRED on a house
                       cell; optional on k8s, where a boot without it leaves the verbs on their compiled

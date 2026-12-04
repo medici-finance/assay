@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -66,7 +68,7 @@ func cmdCheck(cell, cfgArg string) {
 		die("%s", policyErr)
 	}
 	if c.Harness == "cursor" {
-		if err := cursorConfigurationError(c.Kind, c.Env.Get("CELL_PROVIDER"), policy != nil); err != nil {
+		if err := cursorConfigurationError(c.Kind, c.Env.Get("CELL_PROVIDER"), policy); err != nil {
 			die("check: %v", err)
 		}
 	}
@@ -160,7 +162,7 @@ func cmdCheck(cell, cfgArg string) {
 	// surfaced HERE rather than discovered as a startup failure.
 	for _, role := range c.Roles {
 		if policy != nil {
-			route, err := policy.Resolve(role, "", "", "")
+			route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, ""))
 			if err != nil {
 				k.chk(false, "%s", err)
 				continue
@@ -177,7 +179,7 @@ func cmdCheck(cell, cfgArg string) {
 			continue
 		}
 		rm := c.resolveRoleModel(role, c.Harness)
-		if c.Kind == "scrubbed" && c.Harness == "claude" && c.Env.Get("CELL_PROVIDER") != "" && rm.Src != "DESK_MODEL_"+underscore(role) {
+		if c.Kind == "scrubbed" && c.Harness == "claude" && c.Env.Get("CELL_PROVIDER") != "" && rm.Src != rolePinKey(c.Env, "DESK_MODEL_", role) {
 			if model, _ := c.providerValue(c.Env.Get("CELL_PROVIDER"), "MODEL"); model != "" {
 				rm.Model, rm.Src, rm.OK = model, "provider:"+c.Env.Get("CELL_PROVIDER"), true
 			}
@@ -194,7 +196,7 @@ func cmdCheck(cell, cfgArg string) {
 	// Per-role starting context (#2438). No rows at all unless CELL_ROLE_CONTEXT is set.
 	c.checkRoleContext(k, cfgArg, func(role string) string {
 		if policy != nil {
-			if route, err := policy.Resolve(role, "", "", ""); err == nil {
+			if route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, "")); err == nil {
 				return route.Harness
 			}
 		}
@@ -208,12 +210,12 @@ func cmdCheck(cell, cfgArg string) {
 	if policy != nil {
 		seen := map[string]bool{}
 		for _, role := range c.Roles {
-			route, err := policy.Resolve(role, "", "", "")
+			route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, ""))
 			if err != nil || seen[route.Provider] {
 				continue
 			}
 			seen[route.Provider] = true
-			if route.Provider == "anthropic" || route.Provider == "codex" {
+			if route.nativeAuth() {
 				k.na("provider %s uses native harness authentication", route.Provider)
 				continue
 			}
@@ -256,12 +258,31 @@ func cmdCheck(cell, cfgArg string) {
 	// Role secrets: a host kind binds none, so a cell that sets the keys gets a MISS.
 	c.checkRoleSecrets(k)
 
+	// Under a policy each role carries its own harness, so the checks follow the SET of
+	// routed harnesses: the codex preconditions run when any role routes to codex, and a
+	// Cursor row runs when any role routes to cursor, whatever order the roles resolve in.
 	harnessCheck := *c
 	if policy != nil {
-		harnessCheck.Harness = "claude"
+		routed := map[string]bool{}
 		for _, role := range c.Roles {
-			if route, err := policy.Resolve(role, "", "", ""); err == nil && route.Harness == "codex" {
-				harnessCheck.Harness = "codex"
+			if route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, "")); err == nil {
+				routed[route.Harness] = true
+			}
+		}
+		switch {
+		case routed["codex"]:
+			harnessCheck.Harness = "codex"
+		case c.Harness == "cursor":
+			harnessCheck.Harness = "cursor"
+		default:
+			harnessCheck.Harness = "claude"
+		}
+		if routed["cursor"] && c.Harness != "cursor" {
+			// A cursor cell gets its Cursor rows from the kind's own section.
+			if err := cursorConfigurationError(c.Kind, "", policy); err != nil {
+				k.chk(false, "a role routes to cursor: %v", err)
+			} else {
+				k.chk(onPath("agent"), "Cursor Agent (agent) on PATH (a role routes to cursor)")
 			}
 		}
 	}
@@ -269,6 +290,8 @@ func cmdCheck(cell, cfgArg string) {
 	switch c.Kind {
 	case "house":
 		c.checkHouse(k, cfgArg)
+	case "peer":
+		c.checkPeer(k, cfgArg)
 	case "scrubbed":
 		if cfgArg != "" {
 			die("scrubbed check does not accept a host config directory")
@@ -303,7 +326,7 @@ func cmdCheck(cell, cfgArg string) {
 		}
 	}
 
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		k.chk(onPath("tmux"), "tmux (the always-works cockpit, and every other cockpit's fallback)")
 	}
 	// The COCKPIT row resolves exactly as `up` will and says why, so "which surface will my role
@@ -317,7 +340,7 @@ func cmdCheck(cell, cfgArg string) {
 		res = c.resolveCockpit(want, src)
 	}
 	if res.Err == "" {
-		if c.Kind == "house" {
+		if c.houseMechanics() {
 			if res.Cockpit == "tmux" {
 				k.chk(onPath("tmux"), "tmux (the selected cockpit)")
 			} else {
@@ -549,15 +572,7 @@ func (c *Cell) checkScrubbed(k *checker) {
 		"roster ASSAY_ALLOWED_REPOS is exactly %s (a scrubbed cell is scoped to one repo)", c.Env.Get("CELL_REPO_SLUG"))
 
 	if c.Harness == "codex" {
-		cmd := exec.Command("codex", "login", "status")
-		cmd.Env = append(os.Environ(), "CODEX_HOME="+filepath.Join(c.Home, ".codex"))
-		ok := cmd.Run() == nil
-		if !ok {
-			cmd = exec.Command("codex", "login", "status", "--json")
-			cmd.Env = append(os.Environ(), "CODEX_HOME="+filepath.Join(c.Home, ".codex"))
-			ok = cmd.Run() == nil
-		}
-		k.chk(ok, "harness login under the cell home: codex login status (CODEX_HOME=%s/.codex)", c.Home)
+		k.chk(c.codexLoggedIn(), "harness login under the cell home: codex login status (CODEX_HOME=%s/.codex)", c.Home)
 	} else {
 		ok := isDir(filepath.Join(c.Home, ".claude"))
 		if ok {
@@ -592,10 +607,21 @@ func (c *Cell) checkCodexHarness(k *checker) {
 		return
 	}
 	k.chk(onPath("codex"), "codex on PATH")
-	k.chk(onPath("codex") && exec.Command("codex", "--version").Run() == nil, "codex --version")
-	authed := onPath("codex") && (exec.Command("codex", "login", "status").Run() == nil ||
-		exec.Command("codex", "login", "status", "--json").Run() == nil)
-	k.chk(authed, "codex authenticated (codex login status, or equivalent)")
+	if c.Kind == "scrubbed" {
+		// One row naming why: the Codex rows below fail on the same error (codexProbeCtx).
+		if _, _, err := c.codexProbeEnv(); err != nil {
+			k.chk(false, "codex probe environment composes for this cell: %v", err)
+		}
+	}
+	k.chk(onPath("codex") && c.codexProbe("", "--version").Run() == nil, "codex --version")
+	// A saved login passes `codex login status` even when its credential can no longer be
+	// refreshed; only a real call shows that, and `cellctl smoke` (scrubbed cells) makes one.
+	authed := onPath("codex") && c.codexLoggedIn()
+	if c.Kind == "scrubbed" {
+		k.chk(authed, "codex authenticated (codex login status, or equivalent) under CODEX_HOME=%s/.codex — a saved login can pass here and still fail to refresh; cellctl smoke %s proves it answers", c.Home, c.Name)
+	} else {
+		k.chk(authed, "codex authenticated (codex login status, or equivalent) — a saved login can pass here and still fail to refresh")
+	}
 	k.chk(c.codexMultiAgentOn(), "Codex multi_agent effective state is enabled (codex features list)")
 	for _, role := range c.Roles {
 		args, err := c.codexCapacityArgs(role)
@@ -607,16 +633,113 @@ func (c *Cell) checkCodexHarness(k *checker) {
 	}
 	k.chk(fileContains(filepath.Join(c.Repo, "AGENTS.md"), "Assay resident operating rules"),
 		"resident-rules fragment present: %s/AGENTS.md", c.Repo)
-	k.chk(c.codexSkillsDiscoverable(), "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed")
+	if c.Kind == "scrubbed" {
+		k.chk(c.codexSkillsDiscoverable(), "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed (CODEX_HOME=%s/.codex)", c.Home)
+	} else {
+		k.chk(c.codexSkillsDiscoverable(), "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed")
+	}
+}
+
+// codexProbe is the one way a `check` row runs the Codex CLI (#8114): in the Codex home and
+// PATH the cell's launch gives the harness, so the row reads what a launch will read. A
+// scrubbed launch composes CODEX_HOME=<cell home>/.codex and scrubbedComposedPath's PATH (its
+// trailing part is CELL_PATH), and the binary is resolved on that PATH. As in `cellctl smoke`,
+// a scrubbed probe is handed only the composed allowlist (scrubbedComposeEnvOn), never the
+// checker's own environment: the composed PATH starts in the cell's shim directory. A house or
+// k8s launch keeps the operator's own Codex home (codexCommandEnvironment), which is the
+// checker's own environment. Run in the checker's environment, a scrubbed row read the caller's
+// ~/.codex: a false MISS from a shell with none, a false pass from the operator's own.
+func (c *Cell) codexProbe(dir string, args ...string) *exec.Cmd {
+	return c.codexProbeCtx(context.Background(), dir, args...)
+}
+
+func (c *Cell) codexProbeCtx(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	if c.Kind != "scrubbed" {
+		bin := "codex" // the checker's own PATH and environment: a house or k8s launch's
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Dir = dir
+		cmd.Env = os.Environ()
+		return cmd
+	}
+	path, env, err := c.codexProbeEnv()
+	cmd := codexCmdOn(ctx, dir, path, env, args...)
+	if err != nil {
+		// The cell's environment cannot be composed: fail the row with that reason. The
+		// checker's own environment is never a fallback (env is empty here).
+		cmd.Err = err
+	}
+	return cmd
+}
+
+// codexCmdOn is a Codex run resolved on the composed PATH path and handed exactly env. A codex
+// not on that PATH fails the run as an unfindable harness does, rather than let the bare name
+// resolve on this process's own PATH.
+func codexCmdOn(ctx context.Context, dir, path string, env []string, args ...string) *exec.Cmd {
+	bin, found := lookPathIn("codex", path)
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	if !found {
+		cmd.Err = &exec.Error{Name: "codex", Err: exec.ErrNotFound}
+	}
+	return cmd
+}
+
+// codexProbeEnv is a scrubbed probe's composed PATH and environment, or why this cell's
+// environment cannot be composed (an unresolvable Go cache policy, an unexportable forge
+// endpoint). On an error the environment is empty, never the checker's own.
+func (c *Cell) codexProbeEnv() (string, []string, error) {
+	harnessDir := ""
+	if p, err := exec.LookPath("codex"); err == nil {
+		if abs, aerr := filepath.Abs(filepath.Dir(p)); aerr == nil {
+			harnessDir = abs
+		}
+	}
+	path := c.scrubbedComposedPath(harnessDir)
+	ce, err := c.scrubbedComposeEnvOn(path, "check", "codex", c.Name+"-check")
+	if err != nil {
+		return path, []string{}, err
+	}
+	return path, ce.Pairs, nil
+}
+
+// lookPathIn resolves name on the given PATH value rather than this process's own, and reports
+// whether it found it. Only absolute entries are searched. The oracle's `env -i PATH=… codex`
+// would also search a relative entry; the composed PATH has none (shim, desk-tools bin,
+// absolute harness dir, then the system tail), so the two agree in practice.
+func lookPathIn(name, path string) (string, bool) {
+	for _, d := range filepath.SplitList(path) {
+		if !filepath.IsAbs(d) {
+			continue
+		}
+		if p, err := exec.LookPath(filepath.Join(d, name)); err == nil {
+			return p, true
+		}
+	}
+	return name, false
+}
+
+// codexLoggedIn: `codex login status`, or its --json form, under codexProbe's environment.
+func (c *Cell) codexLoggedIn() bool {
+	return c.codexProbe("", "login", "status").Run() == nil ||
+		c.codexProbe("", "login", "status", "--json").Run() == nil
+}
+
+// codexHelpHas is helpHas for the Codex CLI, run under codexProbe's environment.
+func (c *Cell) codexHelpHas(tok string, args ...string) bool {
+	var out bytes.Buffer
+	cmd := c.codexProbe("", append(args, "--help")...)
+	cmd.Stdout, cmd.Stderr = &out, &out
+	_ = cmd.Run()
+	return helpAdvertises(out.String(), tok)
 }
 
 // codexSkillsDiscoverable: either discovery arm satisfies invoke-by-name — arm A (marketplace
 // plugin assay@assay installed) or arm B (skills copied into the checkout's .agents/skills/).
 // Checked against CELL_REPO, the checkout the role worktree is cut from.
 func (c *Cell) codexSkillsDiscoverable() bool {
-	if onPath("codex") && helpHas("list", "codex", "plugin") {
-		cmd := exec.Command("codex", "plugin", "list")
-		cmd.Dir = c.Repo
+	if onPath("codex") && c.codexHelpHas("list", "plugin") {
+		cmd := c.codexProbe(c.Repo, "plugin", "list")
 		if out, err := cmd.Output(); err == nil && strings.Contains(strings.ToLower(string(out)), "assay") {
 			return true
 		}

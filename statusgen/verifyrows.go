@@ -1166,6 +1166,16 @@ func unfailableRowNotices(streams []*Stream) []string {
 	return notices
 }
 
+// rowCellEscaper takes every "[" out of a "#" cell. Backslash is doubled first,
+// so two different cells never render alike.
+var rowCellEscaper = strings.NewReplacer(`\`, `\\`, "[", `\x5b`)
+
+// verifyRowCell is the one rendering of a row's "#" cell in a lint line. The
+// cell is author text, and the notice classifiers read a bracketed tag after
+// "Verify row " as the emitter's own, so a cell such as `1 [trivially-green]`
+// must not carry one. TestRowCellOneRenderer fails on a raw cell there.
+func verifyRowCell(num string) string { return rowCellEscaper.Replace(num) }
+
 // unfailableRowAudit applies every row rule (rowFindingsCtx) and the per-table
 // R13 check to every brief. With baseOK, a brief whose README status is
 // verified/done and which is NOT in grandfathered is a closure THIS branch made
@@ -1204,7 +1214,7 @@ func unfailableRowAudit(streams []*Stream, grandfathered map[string]bool, baseOK
 			verifyRowTable(verify, func(r verifyRowCells) {
 				where := "a Verify row"
 				if r.Num != "" {
-					where = "Verify row " + r.Num
+					where = "Verify row " + verifyRowCell(r.Num)
 				}
 				if c := briefdoc.VerifyCommand(r.Command); c != "" {
 					cmds = append(cmds, c)

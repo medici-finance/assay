@@ -1,0 +1,144 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeTree(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for rel, body := range files {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+// realEntries picks entries from the real allowlist by pattern, so the test
+// exercises the shipped entries rather than look-alikes.
+func realEntries(t *testing.T, patterns ...string) []retiredNameAllow {
+	t.Helper()
+	var out []retiredNameAllow
+	for _, p := range patterns {
+		found := false
+		for _, a := range retiredNameAllowlist {
+			if a.Pattern == p {
+				out = append(out, a)
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("pattern %q is not in retiredNameAllowlist", p)
+		}
+	}
+	return out
+}
+
+func TestRetiredReviewNameGate(t *testing.T) {
+	allow := realEntries(t,
+		"tools/desk/internal/deskkit/loopnames.go", // exact path
+		"docs/streams/",           // directory prefix
+		"tools/desk/**/*_test.go", // recursive glob
+		"changelog/*.md",          // single-level glob
+	)
+
+	t.Run("allowlisted sites pass", func(t *testing.T) {
+		root := writeTree(t, map[string]string{
+			"tools/desk/internal/deskkit/loopnames.go":  `"review-desk": {"pr-review-desk"},`,
+			"docs/streams/x/brief-01.md":                "ran pr-review-desk",
+			"tools/desk/cmd/deskwt/alias_test.go":       `loop := "pr-review-desk"`,
+			"changelog/rename.md":                       "renamed from pr-review-desk",
+			"plugins/assay/skills/worker-desk/SKILL.md": "hand off to review-desk",
+		})
+		checked, issues, err := RetiredNameIssues(root, allow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(issues) != 0 {
+			t.Fatalf("want no issues, got %v", issues)
+		}
+		if checked != 5 {
+			t.Fatalf("checked = %d, want 5", checked)
+		}
+	})
+
+	t.Run("a missed rename fails with file:line", func(t *testing.T) {
+		root := writeTree(t, map[string]string{
+			"tools/desk/internal/deskkit/loopnames.go":  `"review-desk": {"pr-review-desk"},`,
+			"docs/streams/x/brief-01.md":                "ran pr-review-desk",
+			"tools/desk/cmd/deskwt/alias_test.go":       `loop := "pr-review-desk"`,
+			"changelog/rename.md":                       "renamed from pr-review-desk",
+			"plugins/assay/skills/worker-desk/SKILL.md": "line one\nhand off to pr-review-desk\n",
+			"docs/cellctl.md":                           "set DESK_MODEL_pr_review_desk\n",
+			"tools/desk/cmd/deskwt/main.go":             "// not a test file: pr-review-desk\n",
+			"changelog/sub/nested.md":                   "single-level glob must not reach pr-review-desk\n",
+		})
+		_, issues, err := RetiredNameIssues(root, allow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, is := range issues {
+			got[is.Path] = true
+		}
+		for _, want := range []string{
+			"plugins/assay/skills/worker-desk/SKILL.md:2",
+			"docs/cellctl.md:1",
+			"tools/desk/cmd/deskwt/main.go:1",
+			"changelog/sub/nested.md:1",
+		} {
+			if !got[want] {
+				t.Errorf("missing issue %s; got %v", want, issues)
+			}
+		}
+		if len(issues) != 4 {
+			t.Fatalf("want 4 issues, got %d: %v", len(issues), issues)
+		}
+	})
+
+	t.Run("a stale allowlist entry fails", func(t *testing.T) {
+		root := writeTree(t, map[string]string{
+			"tools/desk/internal/deskkit/loopnames.go": `"review-desk": {}`, // alias dropped
+			"docs/streams/x/brief-01.md":               "ran pr-review-desk",
+			"tools/desk/cmd/deskwt/alias_test.go":      `loop := "pr-review-desk"`,
+			"changelog/rename.md":                      "renamed from pr-review-desk",
+		})
+		_, issues, err := RetiredNameIssues(root, allow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(issues) != 1 || !strings.Contains(issues[0].Msg, `stale allowlist entry "tools/desk/internal/deskkit/loopnames.go"`) {
+			t.Fatalf("want one stale-entry issue for loopnames.go, got %v", issues)
+		}
+	})
+
+	t.Run("a missing root is could-not-check, never a pass", func(t *testing.T) {
+		_, _, err := RetiredNameIssues(filepath.Join(t.TempDir(), "absent"), allow)
+		if err == nil {
+			t.Fatal("want an error for a missing root")
+		}
+	})
+
+	t.Run("an empty root is could-not-check, never a pass", func(t *testing.T) {
+		_, _, err := RetiredNameIssues(t.TempDir(), allow)
+		if err == nil {
+			t.Fatal("want an error for an empty root")
+		}
+	})
+
+	t.Run("every real entry has a one-line reason", func(t *testing.T) {
+		for _, a := range retiredNameAllowlist {
+			if strings.TrimSpace(a.Reason) == "" || strings.Contains(a.Reason, "\n") {
+				t.Errorf("entry %q needs a one-line reason", a.Pattern)
+			}
+		}
+	})
+}

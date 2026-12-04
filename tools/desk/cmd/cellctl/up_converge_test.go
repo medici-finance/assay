@@ -197,7 +197,7 @@ func serialViolations(timeline, roles []string) []string {
 	return bad
 }
 
-const upFive = "worker-desk verify-desk intake-desk pr-review-desk"
+const upFive = "worker-desk verify-desk intake-desk review-desk"
 
 var upFiveRoles = strings.Fields("the-desk " + upFive)
 
@@ -227,7 +227,7 @@ func TestUpConverge(t *testing.T) {
 		writeStale(t, w.cell(), "intake-desk", deadPID(t), "", 0, "")
 		r := w.up(t)
 		states, details, _ := upTable(t, r.Stdout)
-		want := map[string]string{"the-desk": "up", "worker-desk": "already-up", "verify-desk": "already-up", "intake-desk": "failed", "pr-review-desk": "up"}
+		want := map[string]string{"the-desk": "up", "worker-desk": "already-up", "verify-desk": "already-up", "intake-desk": "failed", "review-desk": "up"}
 		for role, st := range want {
 			if states[role] != st {
 				t.Errorf("%s: state %q, want %q\n%s", role, states[role], st, r.Stdout)
@@ -239,7 +239,7 @@ func TestUpConverge(t *testing.T) {
 		if !strings.Contains(details["intake-desk"], "up example --plan") {
 			t.Errorf("the stale row does not name the recovery: %q", details["intake-desk"])
 		}
-		if got := startedRoles(w.timeline(t)); strings.Join(got, " ") != "the-desk pr-review-desk" {
+		if got := startedRoles(w.timeline(t)); strings.Join(got, " ") != "the-desk review-desk" {
 			t.Errorf("only the absent roles open a window, got %v", got)
 		}
 		if strings.Contains(w.calls(t), "new-session") {

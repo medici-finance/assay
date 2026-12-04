@@ -86,7 +86,7 @@ func prNeedsAttention(r prRow) bool {
 // `deskboard actions --delta --quiet` per cadence tick surfaces a fresh NEEDS-REVIEW
 // row within one tick, at any age.
 //
-// Actionable = NEEDS-REVIEW + RE-REVIEW — the pr-review-desk dispatch gate (its idle
+// Actionable = NEEDS-REVIEW + RE-REVIEW — the review-desk dispatch gate (its idle
 // gate reads exactly these two buckets), labelled so the count can never degenerate
 // into a bare len(rows).
 //

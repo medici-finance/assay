@@ -146,7 +146,7 @@ var blindSpots = []string{
 	"SEMANTIC collisions in any hand-maintained namespace other than docs/brief-rules.md rule numbers: issue/finding IDs, board rows, config keys, generated-artifact contents.",
 	"Collisions with a PR that is OPEN but NOT YET MERGED. The trial merge is against the base ref only; two open PRs that collide with each other are invisible until the first one lands.",
 	"APPROVAL currency — see the file header. The available signal (review commit_id) has been observed once to disagree with the head named in a review body, and the direction and frequency of that error are unmeasured, so it is not a sound staleness signal in either direction and is reported as could-not-check rather than measured.",
-	"PR-BODY and Verify-table claims contradicted by the diff (#74). That is a reviewer-discipline rule here (docs/brief-rules.md, pr-review-desk SKILL.md), not a mechanised probe: deciding whether a body's prose still describes a diff is a judgement.",
+	"PR-BODY and Verify-table claims contradicted by the diff (#74). That is a reviewer-discipline rule here (docs/brief-rules.md, review-desk SKILL.md), not a mechanised probe: deciding whether a body's prose still describes a diff is a judgement.",
 	"Anything the base ref does not yet contain. `mergecheck` is only as current as the last fetch; run with --fetch, or fetch first, or the answer is about yesterday's main.",
 }
 

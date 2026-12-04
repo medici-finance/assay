@@ -33,7 +33,7 @@ func resolveCadence(kind, interval, budget string) *cadenceOptions {
 		}
 		return nil
 	}
-	if kind != "house" {
+	if !houseMechanicsKind(kind) {
 		die("cadence currently requires a house cell")
 	}
 	d, err := time.ParseDuration(interval)
@@ -292,7 +292,7 @@ func (w *tailWriter) String() string { w.mu.Lock(); defer w.mu.Unlock(); return 
 
 func cmdCadence(cell string, args []string) {
 	c := loadCell(cell)
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		die("cadence is only defined for house cells")
 	}
 	if len(args) == 0 {
@@ -403,7 +403,7 @@ func (c *Cell) printCadenceStatus(role string) {
 // Request cancellation before closing cockpit panes, which otherwise could kill
 // the supervisor before it reaps its active harness. No PID is used as authority.
 func (c *Cell) stopCadences() error {
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		return nil
 	}
 	for _, role := range knownRoles {

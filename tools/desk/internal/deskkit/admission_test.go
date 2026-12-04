@@ -489,6 +489,69 @@ func TestAgenticAdmissionRiskInputUnion(t *testing.T) {
 	}
 }
 
+// TestAgenticAdmissionRiskPins pins every dispositionRiskInput entry to a LITERAL. The
+// other admission tests compare against DispositionRiskInput(d), the function under
+// test, so a changed entry moves their expectation with it; this test does not read the
+// map. It also holds the gate sets the restrictive dispositions must add against the
+// SHIPPED implementation pattern, where "human" gates strictly more than "low" and
+// "standard", so lowering one of those entries drops a required gate.
+//
+// regression: #5054
+func TestAgenticAdmissionRiskPins(t *testing.T) {
+	want := map[AdmissionDisposition]string{
+		AdmitBoundedAgentWork: "standard",
+		AdmitSupervisedAgent:  "elevated",
+		AdmitHumanLed:         "human",
+		AdmitDiscoveryOnly:    "human",
+		AdmitBlocked:          "human",
+	}
+	if len(want) != len(admissionOrder) {
+		t.Fatalf("pinned %d dispositions, vocabulary has %d: pin the new entry too", len(want), len(admissionOrder))
+	}
+	for _, d := range admissionOrder {
+		w, ok := want[d]
+		if !ok {
+			t.Fatalf("disposition %q has no pinned risk input", d)
+		}
+		if got := DispositionRiskInput(d); got != w {
+			t.Errorf("DispositionRiskInput(%q) = %q, want %q", d, got, w)
+		}
+		if got := dispositionRiskInput[d]; got != w {
+			t.Errorf("dispositionRiskInput[%q] = %q, want %q", d, got, w)
+		}
+	}
+	if len(dispositionRiskInput) != len(want) {
+		t.Errorf("dispositionRiskInput has %d entries, want %d", len(dispositionRiskInput), len(want))
+	}
+	// A value outside the vocabulary maps to the most gated verdict.
+	if got := DispositionRiskInput(AdmissionDisposition("not-a-disposition")); got != "human" {
+		t.Errorf("unknown disposition maps to %q, want human", got)
+	}
+
+	// Against the shipped pattern table, with a "low" brief so the disposition alone
+	// decides the extra gates: the three restrictive dispositions must carry exactly the
+	// shipped "human" gate set, which is more than "low" requires.
+	ri, err := LoadPatternRiskInput(filepath.Join(repoPatternDir, "implementation-v1.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	human := ri.Gates["human"]
+	if len(human) <= len(ri.Gates["low"]) {
+		t.Fatalf("shipped human gates %v are not stricter than low gates %v: the pin below proves nothing", human, ri.Gates["low"])
+	}
+	wantGates := append([]string(nil), human...)
+	sort.Strings(wantGates)
+	for _, d := range []AdmissionDisposition{AdmitHumanLed, AdmitDiscoveryOnly, AdmitBlocked} {
+		gates, err := MandatoryGates(ri, "low", d)
+		if err != nil {
+			t.Fatalf("MandatoryGates(low, %s): %v", d, err)
+		}
+		if strings.Join(gates, ",") != strings.Join(wantGates, ",") {
+			t.Errorf("MandatoryGates(low, %s) = %v, want the shipped human gate set %v", d, gates, wantGates)
+		}
+	}
+}
+
 func assertSuperset(t *testing.T, what string, got, want []string) {
 	t.Helper()
 	have := map[string]bool{}

@@ -2,7 +2,7 @@
 brief: assay:assay:delivery-profiles:03
 title: "Build the isolated local profile lifecycle in the existing service host"
 why: "An early delivery must start and clean up predictably without reading operational credentials or leaving processes behind."
-wave: 14
+wave: 16
 depends: ["delivery-profiles/01", "cell-api/02", "graph-execution/26", "cell-api/03"]
 unblocks: ["delivery-profiles/05"]
 effort: M

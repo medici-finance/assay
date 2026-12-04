@@ -67,6 +67,7 @@ type reapVerdict struct {
 	reap    bool
 	reason  string
 	branch  string // local branch deleted with the tree; "" when none was
+	role    string // the desk loop whose role-init leaf the path carries; "" when none
 }
 
 // owner renders the session field for the plan, naming the unowned case explicitly rather
@@ -85,6 +86,9 @@ func (v reapVerdict) planLine() string {
 	if v.reap {
 		verdict = "REAP"
 	}
+	if v.role != "" {
+		return fmt.Sprintf("  %s %s — session %s — role %s — %s", verdict, v.path, v.owner(), v.role, v.reason)
+	}
 	return fmt.Sprintf("  %s %s — session %s — %s", verdict, v.path, v.owner(), v.reason)
 }
 
@@ -99,7 +103,7 @@ func (v reapVerdict) planLine() string {
 func judgeReap(sc *sweepCtx, rt, lockReason string, isLocked bool, mt time.Time, haveMtime bool,
 	ttl time.Duration, rosterDir string, now time.Time, claim runClaim) reapVerdict {
 
-	v := reapVerdict{path: rt}
+	v := reapVerdict{path: rt, role: roleOfWorktreePath(rt)}
 
 	// --- CLAIM -------------------------------------------------------------------
 	// A dispatched home's run is live while its dispatch claim is (claimfree.go): held, or
@@ -364,10 +368,17 @@ func scrubbedGitEnv() []string {
 	return env
 }
 
+// reviewInventory runs one git read, or the non-forced removal, against a checkout before a
+// destructive step. core.fsmonitor is pinned off on the command line, which outranks every
+// file and reaches the child that `git worktree remove` starts to check cleanliness (the
+// rule targetGitStatus follows). That pin alone does not stop the checkout's per-worktree
+// config.worktree from naming a program (a clean filter, for one); review retirement first
+// holds any checkout whose config.worktree sets a key that is neither data-only nor the
+// role transport exactly as deskwt provisioned it (reviewConfigHold).
 func reviewInventory(rt string, args ...string) (string, error) {
 	env := scrubbedGitEnv()
 	result := deskkit.Run(deskkit.ToolCall{
-		Name: "git", Args: args,
+		Name: "git", Args: append([]string{"-c", "core.fsmonitor=false"}, args...),
 		Dir: rt, Env: env, Start: execCommand,
 	})
 	if result.Failed() {
