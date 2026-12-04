@@ -122,11 +122,11 @@ func validateReceiptInputsCoverDeliverables(root string, wr deskkit.WakeReceipt)
 	if err != nil {
 		return err
 	}
-	for _, p := range scope.Files {
-		if _, ok := wr.Inputs["file:"+p]; !ok {
-			return deskkit.Refused("refused: receipt inputs omits declared deliverable file:" + p +
-				" for " + wr.Brief + " (declared in ## Context files: at " + sha + ")")
-		}
+	// A file is covered by its own file:<path> key or by its declared directory's
+	// file:<dir>/ key (#4865); one member's key never covers the directory.
+	if missing := scope.Uncovered(wr.Inputs); len(missing) > 0 {
+		return deskkit.Refused("refused: receipt inputs omits declared deliverable file:" + missing[0] +
+			" for " + wr.Brief + " (declared in ## Context files: at " + sha + ")")
 	}
 	// Not dead code: on this validator path this is the only check that binds
 	// a ../<sibling>/ declaration (TestSiblingCoverageValidator). In the full
@@ -159,7 +159,11 @@ func validateReceiptBlockerRef(fg deskkit.Forge, defaultOwner, defaultName, raw 
 		_, lerr = fg.RunStatus(repo, deskkit.RunRef{ID: runID})
 	case "change":
 		_, lerr = fg.GetIssueTyped(repo, number, deskkit.TargetChange)
-	default: // "numbered" (ambiguous on GitHub) and "issue" both read via GetIssue
+	case "issue":
+		// An /issues/ URL states its kind; on GitLab issue #N and merge request !N coexist and
+		// the bare resolver refuses such a number, so the read is typed (#6264).
+		_, lerr = fg.GetIssueTyped(repo, number, deskkit.TargetIssue)
+	default: // "numbered" (#N names no kind) reads via the bare resolver, which may refuse
 		_, lerr = fg.GetIssue(repo, number)
 	}
 	if lerr == nil {

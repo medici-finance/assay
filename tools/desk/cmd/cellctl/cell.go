@@ -26,11 +26,20 @@ const houseVerbs = "deskboot deskroster deskwt deskboard deskdispatch deskpr des
 // may take. One list each, read by the validators, the flag parsers and `show`, so a new value
 // is added in exactly one place.
 var (
-	kindValues    = []string{"k8s", "house", "container", "scrubbed"}
+	kindValues    = []string{"k8s", "house", "container", "scrubbed", "peer"}
 	cockpitValues = []string{"auto", "tmux", "herdr", "orca"}
 	harnessValues = []string{"claude", "codex", "cursor"}
 	knownRoles    = []string{"intake-desk", "worker-desk", "pr-review-desk", "verify-desk", "the-desk"}
 )
+
+// houseMechanicsKind reports whether kind runs the house code path: house itself, and peer
+// (#5877), which runs the same mechanics under the cell's own identities. Custody
+// sites (the scaffold, the check's custody rows, the gh config row) never use it; they branch on
+// the kind itself.
+func houseMechanicsKind(kind string) bool { return kind == "house" || kind == "peer" }
+
+// houseMechanics is houseMechanicsKind for this cell's kind.
+func (c *Cell) houseMechanics() bool { return houseMechanicsKind(c.Kind) }
 
 func valueIn(v string, set []string) bool {
 	for _, w := range set {
@@ -328,9 +337,15 @@ func expandVar(s string, e *Env) (int, string) {
 // defaults it asserts, and the variable environment every later step reads.
 type Cell struct {
 	launchStarted time.Time
-	Cadence       *cadenceOptions
-	cadenceLease  *cellcadence.Lease
-	Env           *Env
+	// pendingSurfaces is each role's surface as its cockpit opened it, bound into the role's
+	// surface receipt once the role's lease confirms the start (role_surface.go).
+	pendingSurfaces map[string]surfaceReceipt
+	Cadence         *cadenceOptions
+	cadenceLease    *cellcadence.Lease
+	// sessionRoots are a house verify-desk window's per-session stream-root trees, refreshed
+	// before every cadence pass (sessionroots.go).
+	sessionRoots []sessionRoot
+	Env          *Env
 
 	Name string
 	Dir  string
@@ -499,6 +514,11 @@ func loadCell(name string) *Cell {
 
 	c.Kind = e.GetOr("CELL_KIND", "k8s")
 	if ko := e.Get("CELL_KIND_OVERRIDE_INTERNAL"); ko != "" {
+		// A peer cell runs only as peer: a per-run --kind other than peer is refused, as `set`
+		// refuses the persisted change (#5877).
+		if c.Kind == "peer" && ko != "peer" {
+			die("refused: cell %s is a peer cell (CELL_KIND=peer); a per-run --kind %s is never applied to it — nothing launched", c.Name, ko)
+		}
 		c.Kind = ko
 		c.KindOverride = ko
 	}
@@ -529,10 +549,10 @@ func loadCell(name string) *Cell {
 		} else if !isExecFile(l) {
 			die("container cell needs an absolute executable CELL_CONTAINER_LAUNCHER")
 		}
-	case "house":
+	case "house", "peer":
 		c.Deskd = e.GetOr("DESKD", "0")
 		if e.Get("CELL_ROOTS") == "" {
-			die("cell.env: CELL_ROOTS (the <owner>/<repo>=<abs path>,... stream-root map) is not set — a house cell needs it")
+			die("cell.env: CELL_ROOTS (the <owner>/<repo>=<abs path>,... stream-root map) is not set — a %s cell needs it", c.Kind)
 		}
 	case "scrubbed":
 		if e.GetOr("DESKD", "0") != "0" {
@@ -549,7 +569,7 @@ func loadCell(name string) *Cell {
 			die("cell.env: CELL_REPO_SLUG (<owner>/<repo>) is not set — a scrubbed cell is scoped to one repo")
 		}
 	default:
-		die("cell.env: CELL_KIND=%s is not a known kind (k8s|house|container|scrubbed)", c.Kind)
+		die("cell.env: CELL_KIND=%s is not a known kind (k8s|house|container|scrubbed|peer)", c.Kind)
 	}
 
 	// Forge awareness. The endpoint is DERIVED from the forge, never a hardcoded host, so no
@@ -589,7 +609,7 @@ func loadCell(name string) *Cell {
 	if !valueIn(c.Harness, harnessValues) {
 		die("cell.env: CELL_HARNESS=%s is not a known harness (%s)", c.Harness, joinPipe(harnessValues))
 	}
-	if c.Harness == "cursor" && c.Kind != "house" {
+	if c.Harness == "cursor" && !c.houseMechanics() {
 		die("cursor currently requires a house cell; %s is unsupported", c.Kind)
 	}
 

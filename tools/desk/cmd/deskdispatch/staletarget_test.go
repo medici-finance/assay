@@ -34,24 +34,20 @@ func TestHintNamesTheExactReclaimCommand(t *testing.T) {
 
 // regression: #2746
 //
-// A post-claim abort leaves the worktree this run created in place. The abort report must
-// name it and the exact command that reclaims it, so the same-key re-dispatch is not a
-// "target exists" dead end the operator has to diagnose by hand.
+// A post-claim abort whose home could not be removed leaves the worktree in place. The
+// abort report must name it and the exact command that reclaims it, so the same-key
+// re-dispatch is not a "target exists" dead end the operator has to diagnose by hand. That
+// holds both when deskwt refuses the removal and when the claim could not be released.
 func TestAbortNamesTheWorktreeItLeft(t *testing.T) {
-	s := &stub{}
-	_, root := s.install(t)
-	plantScripts(t, root)
-	home := t.TempDir()
-	s.replies = happyReplies(home)
-	writeStateHooks(t, "before_run: exit 1\n")
-
-	promptFile := filepath.Join(t.TempDir(), "prompt.md")
-	rc, stderr := runCapturingStderr(t, []string{"example-stream--07", "--root", root, "--repo", allowedRepo, "--prompt-file", promptFile})
-	if rc != deskkit.ExitUnverifiable {
-		t.Fatalf("before_run failure rc = %d, want %d", rc, deskkit.ExitUnverifiable)
+	_, home, stderr := gateRefusal(t,
+		reply{match: "deskwt remove", stderr: "refused: dirty", code: deskkit.ExitRefused})
+	if want := removeCommand(home); !strings.Contains(stderr, want) {
+		t.Errorf("a refused removal does not carry %s:\n%s", want, stderr)
 	}
-	if want := "`deskwt remove " + home + "`"; !strings.Contains(stderr, want) {
-		t.Errorf("the abort report does not carry %s:\n%s", want, stderr)
+	_, home, stderr = gateRefusal(t,
+		reply{match: "dispatch-claim.sh release", stderr: "forge down", code: deskkit.ExitUnverifiable})
+	if want := removeCommand(home); !strings.Contains(stderr, want) {
+		t.Errorf("a home kept behind a held claim does not carry %s:\n%s", want, stderr)
 	}
 }
 

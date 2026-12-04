@@ -56,6 +56,18 @@ var emailAllowedExact = []string{"noreply" + "@" + "github.com"}
 // emailAllowed reports whether addr is on the compiled allow-list or is the no-reply
 // address of one of the roster's own bot identities.
 func emailAllowed(addr string) bool {
+	if defaultEmailAllowed(addr) {
+		return true
+	}
+	for _, b := range EffectiveConfig().BotIdents {
+		if b.CommitEmailSpec().Accepts(strings.ToLower(addr)) {
+			return true
+		}
+	}
+	return false
+}
+
+func defaultEmailAllowed(addr string) bool {
 	a := strings.ToLower(addr)
 	for _, e := range emailAllowedExact {
 		if a == e {
@@ -80,11 +92,6 @@ func emailAllowed(addr string) bool {
 			}
 		}
 	}
-	for _, b := range EffectiveConfig().BotIdents {
-		if b.CommitEmailSpec().Accepts(a) {
-			return true
-		}
-	}
 	return false
 }
 
@@ -98,10 +105,14 @@ type piiFinding struct {
 // personalDataScan returns every personal-data finding in s, refusals and notices alike,
 // in text order per rule. It is pure: no I/O beyond the roster accessor emailAllowed reads.
 func personalDataScan(s string) []piiFinding {
+	return scanPersonalData(s, emailAllowed)
+}
+
+func scanPersonalData(s string, allowEmail func(string) bool) []piiFinding {
 	var out []piiFinding
 	for _, loc := range reEmail.FindAllStringIndex(s, -1) {
 		span := s[loc[0]:loc[1]]
-		if emailAllowed(span) || isGitRemoteUserinfo(s, loc[0], loc[1]) {
+		if allowEmail(span) || isGitRemoteUserinfo(s, loc[0], loc[1]) {
 			continue
 		}
 		out = append(out, piiFinding{rule: RulePIIEmail, line: lineOf(s, loc[0]), span: span})
@@ -145,21 +156,36 @@ func personalDataScan(s string) []piiFinding {
 // the userinfo of a URL (`scheme://user@host/...`). Both are transport syntax that every
 // clone instruction carries, and neither addresses a person.
 func isGitRemoteUserinfo(s string, start, end int) bool {
-	if end+1 < len(s) && s[end] == ':' {
-		c := s[end+1]
-		if c == '/' || c == '~' || c == '_' || c == '.' || c == '-' || isAlnumByte(c) {
-			return true
-		}
-	}
 	tokStart := start
 	for tokStart > 0 && !piiDelimByte(s[tokStart-1]) {
 		tokStart--
 	}
-	return strings.Contains(s[tokStart:start], "://")
+	prefix := s[tokStart:start]
+	scheme := strings.Index(prefix, "://")
+	if scheme < 0 {
+		if end+1 < len(s) && s[end] == ':' {
+			c := s[end+1]
+			return c == '/' || c == '~' || c == '_' || c == '.' || c == '-' || isAlnumByte(c)
+		}
+		return false
+	}
+	// Only the URL authority can contain transport userinfo. A URL elsewhere
+	// in this token must not exempt an address in its path, query or fragment.
+	authorityStart := tokStart + scheme + 3
+	authorityEnd := authorityStart
+	for authorityEnd < len(s) && !piiDelimByte(s[authorityEnd]) && !strings.ContainsRune("/?#", rune(s[authorityEnd])) {
+		authorityEnd++
+	}
+	if start < authorityStart || end > authorityEnd {
+		return false
+	}
+	authority := s[authorityStart:authorityEnd]
+	// Multiple unescaped at-signs are ambiguous, never a userinfo allowance.
+	return strings.Count(authority, "@") == 1 && authorityStart+strings.IndexByte(authority, '@') == start+strings.LastIndexByte(s[start:end], '@')
 }
 
 func piiDelimByte(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '"' || c == '\'' || c == '(' || c == '<' || c == '`'
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '"' || c == '\'' || c == '(' || c == '<' || c == '`' || c == ',' || c == ';' || c == ')' || c == '>' || c == ']' || c == '}'
 }
 
 func countDigits(s string) int {

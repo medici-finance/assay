@@ -11,8 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
 )
 
 // skipEntry records a worktree that prune LEFT untouched, with why. The reason vocabulary
@@ -63,6 +63,9 @@ type pruneResult struct {
 	// owning directory this sweep removed. cache.ran is false when --no-cache (or
 	// --branches-only) skipped the pass.
 	cache cacheResult
+	// verifyParents counts the per-run verifier parents removed (verifyparent.go) — under
+	// --dry-run, the ones that would be.
+	verifyParents int
 	// dryRun records which mode produced this result, so the renderer prints the FULL plan
 	// for an inspection run and only the acted-on rows for a live one.
 	dryRun bool
@@ -193,7 +196,9 @@ type pruneOpts struct {
 //	  takes the cache lock nor walks a large cache; any root it cannot prove falls
 //	  through to the locked cellcache.CheckRecorded, with the package's own semantics: never a warm purge; whole roots go only under
 //	  pressure with no consumer record; otherwise, under pressure or above the
-//	  high-water mark, build/ entries are trimmed oldest first to the low-water mark,
+//	  high-water mark, build/ entries are trimmed oldest first to the low-water
+//	  mark, and inside the launch free-space margin alone exactly the bytes the
+//	  margin is short,
 //	  never below the policy's safety floor, while active records protect mod/ and
 //	  gopath/. A root whose owning directory this sweep just
 //	  removed is reaped as an orphan, gated on its lease set re-read under its own lock
@@ -419,6 +424,7 @@ func pruneSummaryLine(res pruneResult) string {
 		res.removed, plural(res.removed, "", "s"),
 		len(res.skips), res.lockedHeld, len(res.reclaimed), res.reaped, len(res.branches))
 	line += staleRegSegment(len(res.staleRegs))
+	line += verifyParentSegment(res.verifyParents)
 	if res.branchGC.ran {
 		line += fmt.Sprintf(", branches-gc %d (merged %d, cherry-clean %d), branches-held %d",
 			res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
@@ -438,6 +444,7 @@ func pruneAuditDetail(res pruneResult) string {
 	detail := fmt.Sprintf("pruned %d bookkeeping, removed %d, held %d (locked-held %d), locks-reclaimed %d, dead-session-reaped %d, branches-deleted %d",
 		res.bookkept, res.removed, len(res.skips), res.lockedHeld, len(res.reclaimed), res.reaped, len(res.branches))
 	detail += staleRegSegment(len(res.staleRegs))
+	detail += verifyParentSegment(res.verifyParents)
 	if res.branchGC.ran {
 		detail += fmt.Sprintf(", branches-gc %d (merged %d, cherry-clean %d), branches-held %d",
 			res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
@@ -453,6 +460,12 @@ func pruneAuditDetail(res pruneResult) string {
 // the sweep could not do. Both are rare and both change on-disk state or explain why it did
 // not change, so both print in one-shot AND in interval mode.
 func renderSweepDetail(w io.Writer, res pruneResult) {
+	// The out-of-prefix count comes FIRST (#8074): those rows can be many, and a view cut
+	// after the first few lines must still say how many there are and where they are judged.
+	if n := protectedOutOfPrefix(res.plan); n > 0 && res.dryRun {
+		_, _ = fmt.Fprintf(w, "  %d worktree(s) outside the sanctioned prefixes are kept (protected; each is listed below). "+
+			"`deskwt stranded` reports which of them a person can clear by hand.\n", n)
+	}
 	// The stale-registration rows print in BOTH modes and always in full: each names a
 	// registration dropped (or, in a dry run, the one that would be) while its directory
 	// stays on disk — a distinction an operator must never have to guess at.
@@ -644,6 +657,15 @@ type sweepCtx struct {
 	mainTip    string
 	ancestry   map[ancestryQuery]bool
 	admins     *worktreeAdminIndex
+	claims     map[string]*claimListing // one dispatch-claim listing per claim repository, read lazily (claimfree.go)
+
+	// origin is this checkout's origin as owner/name, and originURL the URL it was read from,
+	// both read lazily (claimfree.go): a claim is proved released only against the repository
+	// it was taken in.
+	origin     string
+	originURL  string
+	originErr  error
+	originRead bool
 
 	// mainAncestors is nil when the set could not be built; ancestorErr then says why.
 	mainAncestors map[string]struct{}
@@ -1011,7 +1033,17 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 
 		if opts.reapDeadSessions && !protected && admHold == "" && idleHold == "" {
 			mt, haveMtime := reapMtimes[rt]
-			v := judgeReap(sc, rt, reason, isLocked, mt, haveMtime, opts.lockTTL, reapRoster, reapNow)
+			rc := sc.claimFor(guard, dir, rt)
+			v := judgeReap(sc, rt, reason, isLocked, mt, haveMtime, opts.lockTTL, reapRoster, reapNow, rc)
+			if v.reap && rc.releasedOwner() && !opts.dryRun {
+				// The sweep's listing may be minutes old by now: a resume that re-acquired the
+				// claim and adopted this home since is a live run. Re-read the one key just
+				// before the unlock and the delete (claimStillFree).
+				if why := claimStillFree(dir, rc.remote, rc.key); why != "" {
+					v.reap = false
+					v.reason += "; " + why
+				}
+			}
 			if v.reap {
 				// --dry-run stops here exactly as the ordinary arm does: count the
 				// would-be reap, record the plan row, delete nothing and unlock nothing.
@@ -1063,6 +1095,14 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		// in use is held whatever its content would prove.
 		if idleHold != "" {
 			res.skips = append(res.skips, skipEntry{rt, idleHold})
+			continue
+		}
+		// Claim gate: a dispatched home whose dispatch claim is held (or unreadable) is a
+		// live run's, whatever its content would prove (claimfree.go). A tree recording no
+		// run key passes untouched, and its listing is never read; a broken sibling admin
+		// entry does not change that (the run key is then read from the tree's own entry).
+		if c := sc.claimFor(guard, dir, rt); c.holds() {
+			res.skips = append(res.skips, skipEntry{rt, "held: " + c.why})
 			continue
 		}
 
@@ -1251,6 +1291,16 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		}
 	}
 
+	// Per-run verifier parents (verifyparent.go, #7972): the `verify-<key>/` directory a
+	// --verify-parent home lived in, with its sibling snapshots and module cache. One whose
+	// home this sweep removed is cleared now; an orphan only past the fresh-worktree window.
+	// Either way only under verifyParentHold: no registered worktree left inside, nothing
+	// in it its marker does not name.
+	vpRemoved, vpSkips, vpWarns := sweepVerifyParents(guard, dir, removedPaths, opts.dryRun, time.Now())
+	res.verifyParents = vpRemoved
+	res.skips = append(res.skips, vpSkips...)
+	res.warns = append(res.warns, vpWarns...)
+
 	// Step D — the CELL-CACHE pressure pass (cachepressure.go), default ON, skipped by
 	// --no-cache. It runs AFTER the worktree arms on purpose: a cache root that lived
 	// inside a tree this sweep just removed is already gone — silently absent from
@@ -1311,6 +1361,21 @@ func reapWorktree(sc *sweepCtx, dir, rt string, isLocked bool) (string, error) {
 	return branch, nil
 }
 
+// outOfPrefixReason is protectedReason's text for a tree outside the sanctioned prefixes. The
+// dry-run plan counts its rows by it (protectedOutOfPrefix), so the two cannot drift.
+const outOfPrefixReason = "not under a sanctioned prefix"
+
+// protectedOutOfPrefix counts the plan's KEEP rows for trees outside the sanctioned prefixes.
+func protectedOutOfPrefix(plan []reapVerdict) int {
+	n := 0
+	for _, v := range plan {
+		if !v.reap && v.reason == "protected: "+outOfPrefixReason {
+			n++
+		}
+	}
+	return n
+}
+
 // protectedReason names WHY a registered worktree is not a removal candidate at all, for
 // the three identity refusals no content gate can ever override. It is the single source of
 // those three strings, so the skip listing and the dead-session plan can never describe the
@@ -1322,7 +1387,7 @@ func protectedReason(guard *pathGuard, cwd, rt string) string {
 	case rt == cwd:
 		return "current worktree"
 	default:
-		return "not under a sanctioned prefix"
+		return outOfPrefixReason
 	}
 }
 

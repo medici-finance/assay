@@ -4,7 +4,9 @@
 # Two implementations, one fixture, one diff. For every cell in the matrix below this runs
 # `DRY_RUN=1 <impl> <verb> <args>` under BOTH implementations against byte-identical fixtures,
 # normalises the two things that legitimately differ (the implementation's own path, and the
-# fixture root each copy was given), and diffs stdout+stderr and the exit code. Any difference is
+# fixture root each copy was given), adds the explicitly declared Go extensions to
+# the frozen oracle expectation (parity-extensions.sh), and diffs stdout+stderr and
+# the exit code. Any difference is
 # a divergence naming `<kind>/<harness>/<cockpit>/<verb>`, and the harness exits 1.
 #
 #   CELLCTL_A=tools/cellctl/testdata/cellctl-shell-oracle.sh CELLCTL_B=tools/desk/cellctl bash tools/cellctl/tests/parity.test.sh
@@ -36,6 +38,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=parity-extensions.sh
+source "$HERE/parity-extensions.sh" || exit 2
 abspath(){ case "$1" in /*) printf '%s\n' "$1";; *) printf '%s\n' "$PWD/$1";; esac; }
 CELLCTL_A="$(abspath "${CELLCTL_A:-$HERE/../testdata/cellctl-shell-oracle.sh}")"
 CELLCTL_B="$(abspath "${CELLCTL_B:-$HERE/../testdata/cellctl-shell-oracle.sh}")"
@@ -44,15 +49,19 @@ CELLCTL_B="$(abspath "${CELLCTL_B:-$HERE/../testdata/cellctl-shell-oracle.sh}")"
 
 # /tmp, never $TMPDIR: a scrubbed fixture's cell dir carries `run/tmux.sock`, and `sun_path` has a
 # hard ~104-byte limit macOS's default $TMPDIR blows on its own (scrubbed-cell.test.sh's note).
-T="$(cd "$(mktemp -d /tmp/cellctl-parity.XXXXXX)" && pwd -P)"
+# Fail closed before the EXIT trap: on bash 3.2 `cd ""` succeeds, so a failed mktemp
+# must never leave T at the caller's directory for the trap to delete (#6161).
+made="$(mktemp -d /tmp/cellctl-parity.XXXXXX)" || exit 1
+[ -n "$made" ] && [ -d "$made" ] || exit 1
+T="$(cd "$made" && pwd -P)" || exit 1
+[ -n "$T" ] || exit 1
 trap 'rm -rf "$T"' EXIT
 
 ONLY="${PARITY_ONLY:-}"
 cells=0; divergent=0; divergent_names=()
 
 # -------------------- stubs
-# Written once into $T/stub and symlinked into every fixture's own bin, so the two implementations
-# see the SAME stub behaviour and a stub's own path normalises away with the fixture root.
+# Each fixture has the same stub behaviour. A stub's own path normalises away with its fixture root.
 mk_stubs(){
   local b="$1"
   mkdir -p "$b"
@@ -73,6 +82,7 @@ EOF
 #!/usr/bin/env bash
 case "${1:-}" in
   --version) echo "codex 0.154.0 (stub)"; exit 0;;
+  features) [[ "${2:-}" == list ]] && { echo 'multi_agent stable true'; exit 0; }; exit 2;;
   login) echo "Logged in (stub)"; exit 0;;
   config) case "${2:-}" in --help) echo "Usage: codex config <get|set>"; exit 0;; get) echo true; exit 0;; esac; exit 0;;
   plugin) case "${2:-}" in --help) echo "Usage: codex plugin <list>"; exit 0;; list) echo "assay@assay"; exit 0;; esac; exit 0;;
@@ -350,9 +360,9 @@ normalise(){
     -e 's#scaffolded [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}#scaffolded <date>#g'
 }
 
-# run_impl <root> <impl> <outfile> <verb-and-args...>
+# run_impl <root> <impl> <outfile> <kind> <harness> <verb-and-args...>
 run_impl(){
-  local root="$1" impl="$2" out="$3"; shift 3
+  local root="$1" impl="$2" out="$3" kind="$4" harness="$5"; shift 5
   local rc=0
   env -i \
     HOME="$root/home" \
@@ -372,7 +382,10 @@ run_impl(){
     ${CELLCTL_PARITY_MUTATE:+CELLCTL_PARITY_MUTATE="$CELLCTL_PARITY_MUTATE"} \
     DRY_RUN=1 \
     "$impl" "$@" > "$out.raw" 2>&1 < /dev/null || rc=$?
-  normalise "$root" "$impl" < "$out.raw" > "$out"
+  if ! normalise "$root" "$impl" < "$out.raw" | expect_extensions "$impl" "$kind" "$harness" "$@" > "$out"; then
+    echo "parity: could not construct expected output for $kind/$harness/$1" >&2
+    exit 2
+  fi
   printf 'exit=%d\n' "$rc" >> "$out"
 }
 
@@ -382,7 +395,7 @@ tree_manifest(){
   local root="$1" impl="$2" dir="$3" p mode
   [[ -d "$dir" ]] || { echo "<no tree>"; return 0; }
   while IFS= read -r p; do
-    mode="$(stat -f '%Lp' "$p" 2>/dev/null || stat -c '%a' "$p" 2>/dev/null)"
+    mode="$(stat -c '%a' "$p" 2>/dev/null || stat -f '%Lp' "$p" 2>/dev/null)"
     printf '%s %s %s\n' "$(printf '%s' "${p#$dir}")" "$mode" "$( [[ -L "$p" ]] && echo link || ( [[ -d "$p" ]] && echo dir || echo file ) )"
     if [[ -f "$p" && ! -L "$p" ]]; then
       normalise "$root" "$impl" < "$p" | sed 's/^/    | /'
@@ -421,17 +434,36 @@ verdict(){
 }
 
 # -------------------- one matrix cell
+# All eight verbs for a kind/harness/cockpit start from the same state. Build
+# that state once per side. Give every verb its own copy, including Git files,
+# mode bits and symlinks. Root-relative configuration and the fixture's own
+# absolute symlinks resolve at the same path whenever the copy is restored.
+fresh_verb_fixture(){
+  local root="$1"; shift
+  if [[ -e "$root" ]]; then
+    echo "parity: previous fixture still exists: $root" >&2
+    return 1
+  fi
+  if [[ -d "$root.pristine" ]]; then
+    cp -pRP "$root.pristine" "$root"
+  else
+    mkdir -p "$root" || return 1
+    mk_fixture "$root" "$@" github || return 1
+    cp -pRP "$root" "$root.pristine"
+  fi
+}
+
 # cell_case <id> <kind> <harness> <cockpit> <verb-and-args...>
 cell_case(){
   local id="$1" kind="$2" harness="$3" cockpit="$4"; shift 4
   [[ -z "$ONLY" || "$id" == *"$ONLY"* ]] || return 0
-  local rootA="$T/a/$cells" rootB="$T/b/$cells"
-  mkdir -p "$rootA" "$rootB"
-  mk_fixture "$rootA" "$kind" "$harness" "$cockpit" github
-  mk_fixture "$rootB" "$kind" "$harness" "$cockpit" github
+  local key="$kind-$harness-$cockpit"
+  local rootA="$T/a/$key" rootB="$T/b/$key"
+  fresh_verb_fixture "$rootA" "$kind" "$harness" "$cockpit" || exit 2
+  fresh_verb_fixture "$rootB" "$kind" "$harness" "$cockpit" || exit 2
   fixture_ok "$id" "$rootA" "$rootB" || return 0
-  run_impl "$rootA" "$CELLCTL_A" "$T/outA" "$@"
-  run_impl "$rootB" "$CELLCTL_B" "$T/outB" "$@"
+  run_impl "$rootA" "$CELLCTL_A" "$T/outA" "$kind" "$harness" "$@"
+  run_impl "$rootB" "$CELLCTL_B" "$T/outB" "$kind" "$harness" "$@"
   cells=$((cells+1))
   verdict "$id"
   rm -rf "$rootA" "$rootB"
@@ -471,8 +503,8 @@ new_case(){
     sa="${a//ROOT/$rootA}"; sa="${sa//REPO/$rootA/repo}"; argsA+=("$sa")
     sb="${a//ROOT/$rootB}"; sb="${sb//REPO/$rootB/repo}"; argsB+=("$sb")
   done
-  run_impl "$rootA" "$CELLCTL_A" "$T/outA" "${argsA[@]}"
-  run_impl "$rootB" "$CELLCTL_B" "$T/outB" "${argsB[@]}"
+  run_impl "$rootA" "$CELLCTL_A" "$T/outA" "$kind" claude "${argsA[@]}"
+  run_impl "$rootB" "$CELLCTL_B" "$T/outB" "$kind" claude "${argsB[@]}"
   tree_manifest "$rootA" "$CELLCTL_A" "$rootA/cells/${cell%%/*}" >> "$T/outA"
   tree_manifest "$rootB" "$CELLCTL_B" "$rootB/cells/${cell%%/*}" >> "$T/outB"
   cells=$((cells+1))

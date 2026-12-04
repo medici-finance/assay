@@ -115,6 +115,11 @@ func TestTierPolicy_NeverRoutesToAHumanTier(t *testing.T) {
 // TestClassify_UnreadableLocalStateRoutesToJudgment — the bounded direction. A mechanical lane must
 // never act on state it could not read.
 func TestClassify_UnreadableLocalStateRoutesToJudgment(t *testing.T) {
+	// A uid-0 runner (a container row as root, #6998) still reads a mode-000
+	// directory, so the unreadable state cannot be staged there.
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-000 directory")
+	}
 	root := t.TempDir()
 	dir := filepath.Join(root, deskkit.ScanDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -465,6 +470,7 @@ func TestRun_RelativeWorktreeBaseRefuses(t *testing.T) {
 // TestWorktreeFor_IsOutsideTheTargetCheckout — the lane's guard is the backstop; the default path
 // must not need it.
 func TestWorktreeFor_IsOutsideTheTargetCheckout(t *testing.T) {
+	pinScanTmpBase(t)
 	root := filepath.Join(t.TempDir(), "target")
 	s := &ScanLoop{Root: root}
 	wt := s.worktreeFor(loopengine.Item{ID: "example-org/tracker#5"})
@@ -484,6 +490,7 @@ func TestWorktreeFor_IsOutsideTheTargetCheckout(t *testing.T) {
 // pass, is second-granular, and carries a random suffix, so neither two items in a pass nor two
 // passes in a second can produce the same name.
 func TestBranchFor_IsPerPassAndSecondGranular(t *testing.T) {
+	pinScanTmpBase(t)
 	s := &ScanLoop{Now: func() time.Time { return coalesceNow }}
 	first := s.branchFor(loopengine.Item{ID: "a#1"})
 	second := s.branchFor(loopengine.Item{ID: "a#2"})

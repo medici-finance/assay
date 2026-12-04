@@ -71,6 +71,12 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	// In a window carrying the cell identity marker, init runs only against the cell's own
+	// config home: it reads and rewrites apps.env and writes App keys there (#5877).
+	if err := deskkit.CheckCellIdentityHome(); err != nil {
+		_, _ = fmt.Fprintln(stderr, "deskapps init:", err)
+		return deskkit.ExitRefused
+	}
 
 	// --tier has a non-empty default ("team"), so "was --tier given" has to be read off
 	// which flags were actually set on the command line, not off *tier's value.
@@ -115,7 +121,7 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 
 	specs, err := TierManifests(*tier, resolvedPrefix)
 	if err != nil {
-		fmt.Fprintln(stderr, "deskapps init:", err)
+		_, _ = fmt.Fprintln(stderr, "deskapps init:", err)
 		return 2
 	}
 
@@ -132,7 +138,7 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 func runInitManifest(path, org string, port int, noBrowser, dryRun bool, stdout, stderr io.Writer) int {
 	mf, err := LoadManifestFile(path)
 	if err != nil {
-		fmt.Fprintln(stderr, "deskapps init:", err)
+		_, _ = fmt.Fprintln(stderr, "deskapps init:", err)
 		return 2
 	}
 	spec := ManifestAppSpec(mf)

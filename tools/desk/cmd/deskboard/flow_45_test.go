@@ -90,7 +90,15 @@ func flowReport(t *testing.T, tolerant bool) (*nextupReport, error) {
 	return awaitingQueue(Header{}, "awaiting", rs, tolerant)
 }
 
+// regression: F-queue-contract
 func TestFlowQueue(t *testing.T) {
+	t.Run("unsupported vocabulary is coverage gap", func(t *testing.T) {
+		row := gateScoreRow{Brief: "second/01", Status: "implemented", QueueVersion: queueContractVersion, QueueClass: "future-class", QueueValid: true}
+		coverage := coverageOf(deskkit.RootConfig{Repo: "example-org/second"}, []gateScoreRow{row}, nil)
+		if rowSupported(row) || coverage.State != rootUnsupported || coverage.Unknown != 1 {
+			t.Fatal("future class counted as healthy", coverage)
+		}
+	})
 	installFlowShim(t)
 	golden := flowRows(t)
 	wantClass := map[string]string{}
@@ -244,6 +252,7 @@ func TestFlowQueue(t *testing.T) {
 			t.Fatalf("advice on a partial depth must name the gap and not widen: %q", adv)
 		}
 		rep.Stages[0].Partial = ""
+		rep.Stages[0].landCap = &deskkit.LoopCapacity{Repo: "acme/alpha", InFlight: 1, Items: 9, WritesPerItem: 2}
 		if adv := throughputAdvice(rep); !strings.Contains(adv, "deskroster set") {
 			t.Fatalf("a complete depth may widen: %q", adv)
 		}

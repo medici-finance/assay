@@ -112,6 +112,19 @@ type evalCtx struct {
 	repo       Repo
 	maxLanding int
 	landed     map[string]landedResult
+	// v2 is the witness-v2 read cache (witness.go); policy and forge are the
+	// caller's environment rule and optional forge seam.
+	v2     *v2Ctx
+	policy WitnessPolicy
+	forge  Forge
+	// goFloors is CoverageInput.GoFloors and readSetsRecorded
+	// CoverageInput.ReadSetsRecorded (readset.go).
+	goFloors         GoFloorSource
+	readSetsRecorded bool
+	// readSetDeadline is CoverageInput.ReadSetDeadline, and rsSorted holds
+	// each revision's file listing sorted for presence lookups (readset.go).
+	readSetDeadline func() string
+	rsSorted        map[string][]string
 }
 
 func newEvalCtx(repo Repo, maxLanding int) *evalCtx {
@@ -121,7 +134,7 @@ func newEvalCtx(repo Repo, maxLanding int) *evalCtx {
 	if maxLanding <= 0 {
 		maxLanding = DefaultMaxLandingCandidates
 	}
-	return &evalCtx{repo: repo, maxLanding: maxLanding, landed: map[string]landedResult{}}
+	return &evalCtx{repo: repo, maxLanding: maxLanding, landed: map[string]landedResult{}, v2: newV2Ctx()}
 }
 
 type landedResult struct {

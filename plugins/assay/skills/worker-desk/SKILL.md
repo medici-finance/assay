@@ -28,7 +28,7 @@ maintainer rather than applied by any automation. This paragraph
 binds the DESK's own writes; the worker is bound to the same fragment rule through the changelog clause
 `deskdispatch` emits verbatim in the worker kit.
 
-The "one item = one branch = one PR, and a merged or closed PR is DONE" invariant now has a mechanical
+The "one item = one branch = one PR, and a merged or closed PR is DONE" invariant has a mechanical
 backstop: the `desksupervise` observer reconciles every in-flight dispatch claim each tick and STOPS
 (and, for a terminal verdict, releases) any run whose item became ineligible mid-run — its PR was merged
 or closed, its board row flipped off `todo`/`in-progress`, or its claim was released/stolen — so the rule
@@ -44,7 +44,9 @@ fires within one observer interval instead of relying on a worker to remember it
 > Disposable task output follows [desk-shell.md §Managed task scratch](../../references/desk-shell.md#managed-task-scratch). Use inherited owned scratch, complete canonical evidence handoff before acknowledgment, and let the runtime reclaim it. A delegated agent must never acknowledge its parent’s scratch.
 
 
-> The loop-continuity note this role writes at each iteration boundary and before any long wait — nine sections, re-probe rather than cache — is [`../../references/standing-note.md`](../../references/standing-note.md).
+> The loop-continuity note this role writes at each iteration boundary and before any long wait — nine sections, re-probe rather than cache, every carried hold naming its source on the same line and re-checked at the next fresh sweep (lifted only when its own lift condition is met or the identity that set it releases it; a hold whose source cannot be read, or cannot be found, is kept and reported, never dropped) — is [`../../references/standing-note.md`](../../references/standing-note.md).
+
+> In a cell, a drain asks this role for a handoff record before it is stopped, and the next boot reads it before the first sweep. The record's five sections, where it lives, how it is reconciled and marked read, and how each hold it carries is re-checked against its source are in [`../../references/handoff-note.md`](../../references/handoff-note.md).
 
 > Procedure every desk role shares — liveness, supervision and context, worktree hygiene, the driver-act runsheet entry — is stated once in [`../../references/desk-common.md`](../../references/desk-common.md); read it at boot. Hard gates never move there: they stay resident in this body.
 
@@ -109,7 +111,8 @@ slots, and a sweep proving nothing eligible exists (§HARD GATE).
     default) and file it. Ignorance never widens a pool.
 - **The reservation is the code-enforced form of the next two rules** (desk-supervision/05):
   `deskroster width --role worker-desk --reserve resume=N,rework=M` floors N/M slots for orphan
-  resumes and `Awaiting implementer rework` rows, riding the same entry as the width and decaying
+  resumes and the `rework` class (durable repair obligations, row 5b, and an `Awaiting implementer
+  rework` row only when its status could not be read), riding the same entry as the width and decaying
   with it. `fanoutloop plan` classifies its queue and states the floor whenever a reserved class
   is actually waiting (`fresh capped at <k> by reservation`) — **it never idles a slot** for a
   class with nothing queued, which is what keeps this a floor and not a second cap. worker-desk
@@ -144,8 +147,9 @@ slots, and a sweep proving nothing eligible exists (§HARD GATE).
   window neither ends nor asks the driver what to do next (§Liveness contract).
 - **Concurrency (N) is DECOUPLED from the span-of-control display cap (20)**, which bounds what the
   board SHOWS. The 4-per-stream cap is an anti-monopoly guard that must **never idle a slot**: fill
-  under-N cycles with WIP-draining work first — orphan resumes, `Awaiting implementer rework` rows,
-  `CONFLICTING` PRs, red checks — then un-briefed issues, before leaving one empty.
+  under-N cycles with WIP-draining work first — orphan resumes, the cited blockers of
+  `Awaiting implementer rework` rows (row 5), `CONFLICTING` PRs, red checks — then un-briefed
+  issues, before leaving one empty.
 - **Scan the active PR queue on every tick** for dispatched PRs owing a worker action
   (`CHANGES_REQUESTED` at head, `CONFLICTING`, a stale draft); **resuming started work outranks a
   fresh brief** (mm/10). Distinct from pr-review-desk's *review* monitor; both run.
@@ -162,9 +166,10 @@ empty. Repos and roots come from §THE REPO SET, never a pasted list.
 | 2 | Rows **held back** by the 4-per-stream cap, the span cap, or the drive worker floor | `deskboard dispatch` — it reports the held-back decomposition (N by per-stream caps, M by span, K by the drive worker floor) plus per-root claim degradation, so an EMPTY queue is distinguishable from a THROTTLED one |
 | 3 | Orphan PRs owing a worker action, `CONFLICTING` PRs, red checks | the per-slug PR + disposition reads in [`references/dispatch-runbook.md`](references/dispatch-runbook.md) §The tick sweep, with the disposition read FIRST |
 | 4 | Stale drafts (reviewer verdict `CHANGES_REQUESTED` at head, author silent) | `deskboard stalled [--min-age-hours N]` — the purpose-built detector; its disposition column is advisory (shepherd / close-candidate / reconcile) |
-| 5 | `Awaiting implementer rework` board rows | `fanoutloop plan --root <root>` (desk-supervision/05: read per root from `refs/remotes/origin/main:STATUS.md`, the SAME offline ref read row 1 uses — no separate sweep) |
+| 5 | `Awaiting implementer rework` board rows | `fanoutloop plan --root <root>` (desk-supervision/05: read per root from `refs/remotes/origin/main:STATUS.md`, the SAME offline ref read row 1 uses — no separate sweep). A verification already FAILED each such row with a cited blocker, so it is worker-owned: `plan` lists it under `AWAITING REWORK, owner worker` with the section's next act (`fix, cite <ref>`) and never offers the delivered brief as IMPLEMENT. The owed work is that cited blocker, worked as its own item (row 6 when it is a trusted work-ready issue; otherwise apply the trust gate before acting on it). Only a row whose status could not be read at all is still offered. Any other brief row whose status is not `todo`/`in-progress` is listed under `WITHHELD BY STATUS` with what it waits on (implemented or verified: the verify-desk queue) |
 | 5b | **Durable repair obligations** — a failed/blocked verification's actionable, still-unresolved obligation (desk-supervision/17) | `fanoutloop plan --root <root>` reads the reconciled obligations across the configured roots' `docs/streams/repair-obligations.jsonl` and surfaces the ASSIGNABLE ones (actionable, unresolved, awaiting-assignment or dead-lease) in the SAME rework lane as row 5. The item's ID is the IMMUTABLE obligation key, so a replacement worker resumes the SAME obligation after a dead lease — never a duplicate |
 | 6 | Un-briefed trusted work-ready issues (§Un-briefed issues) | `issueboard issues --projection work-ready` — fail-closed |
+| 6b | **Addressed inbox** — open `to:worker` issues in the root's own repo (work-ready excludes them) | `fanoutloop plan --root <root>` reads only the repo that root maps to, and offers an issue in the leading addressed lane only when it passes row 6's trust gate, carries no `needs-decision` / `question` / `help wanted` / system-state label, its label history holds no event for one of those labels (a removed park is still held: the label-removal hold decides it, not this lane), and no issue-loop placeholder in any configured root, open or merged PR (`Issue:` trailer) or live `<repo>--issue-<NN>` claim carries it. Every other one, a malformed `to:` address naming this desk included, is listed under `INBOX NOT OFFERED` with why (untrusted = QUARANTINED); a failed read prints `INBOX LANE HELD:`, which is could-not-check, never empty. `issueboard issues --projection inbox --to worker` is the cross-check. The live source reads through the forge the PR index uses; a GitLab root follows that index's support |
 | 7 | A red default branch on a watched repo | `deskboard health` — three-state (green / RED / COULD-NOT-CHECK) |
 | 8 | Cross-root coverage: a board root that no sweep reaches, or a scanned repo with no board | the BOARD ROOTS ∪ SCAN REPOS symmetric difference printed at boot (§THE REPO SET) |
 | 9 | Queue **suppressors** — expired `refs/heads/dispatch/*` claims and dead branch-claims from merged/closed PRs | `desksupervise status --stops` (the liveness observer's runtime snapshot: per-claim liveness, timers-to-fire, and which stops are armed — the one structured read the sweep uses instead of guessing); the raw `git ls-remote origin 'refs/heads/dispatch/*'` + the claim tool's `list`/`show` verbs (`deskclaim-ref`, installed with desk-tools; a repo that ships its own `tools/dispatch-claim.sh` uses that instead) stay as the fallback — run BOTH, since the tool lists the `refs/dispatch/*` namespace it acquires in while that `ls-remote` pattern lists the `refs/heads/dispatch/*` branch refs the Go claim readers use |
@@ -312,7 +317,7 @@ work-readiness checks below until the pin is deliberately upgraded. Do not retry
 failed projected sweep through a broad read. Reverting the plugin and producer pins
 restores the old sweep. See [the compatibility matrix](https://github.com/medici-finance/assay/blob/main/docs/issue-projections.md).
 An empty work-ready observation covers only unrepresented issue candidates; intake,
-addressed inbox, representation/PR checks and watcher health still need their own reads.
+addressed inbox (§Sources of work row 6b), representation/PR checks and watcher health still need their own reads.
 
 ## Un-briefed issues — trusted, work-ready, on NO board (human:<name> 2026-08-13)
 
@@ -394,7 +399,20 @@ could-not-check, never "no repos".
   draft is the reviewers' to retire through the ruled lanes above.
 - A red default branch is work: where the fix is mechanical this desk dispatches it like any other
   item; where it is not, it is filed (§Output contract) and named in the tick's line.
-- The un-briefed-issue sweep (§Un-briefed issues) runs over the same set in the same tick.
+- The un-briefed-issue sweep (§Un-briefed issues) runs over the same set in the same tick, and so
+  does the addressed inbox (§Sources of work row 6b): an inbox issue `plan` OFFERS beside an idle
+  pool is a defect to file, never an idle tick. Issues listed under `INBOX NOT OFFERED` are held on
+  purpose and are not that defect.
+- **Re-read every carried decision hold this tick, never carry it forward on memory.** Pass each one to
+  `plan` as `--decision-hold <item>=<owner/name>#<N>`, where `<item>` is the item's DISPATCH ID as
+  `plan` prints it (`alpha/01`, `<repo>--issue-<NN>`), its claim key (`alpha--01`), or the
+  repo-qualified claim key `deskdispatch` acquires (`<repo>--alpha--01`). A standing hold that names
+  nothing in the queue prints `HOLD UNMATCHED:` and withholds nothing: check the `<item>` spelling; an
+  item not in this run's queue (in flight, withheld or landed) also reads unmatched.
+  Its decision issue closed with `human-decided`
+  lifts it (`DROPPED HOLD: <item> (lift met: ...)`) and the item is offered again; open, closed without
+  that label, or unreadable keeps it (`HOLD LIVE:` / `HOLD COULD-NOT-CHECK:`), each with its source on
+  the same line.
 
 **1. Plan, per root.** `(cd "$root" && deskgit fetch --as worker) && fanoutloop plan --root "$root"` for every BOARD
 ROOT. `plan` is the SHOWN queue: orphan resumes first, then the board in board order, `issue-<NN>`
@@ -403,11 +421,14 @@ carrying its tier and its exact dispatch instruction. It spawns nothing, writes 
 no network** — the chained fetch is the freshness guarantee. Exits 3 disabled · 5 refused · 6
 unverifiable · 7 author==runner: none of them is an empty queue.
 
-**`plan` is not the whole queue, and a zero from it is not an idle claim.** It carries no
-`Awaiting implementer rework` row and no held-back row; run `deskboard dispatch` beside it every tick
-for the held-back decomposition, and read the rework section off each root's board (§Sources of work
-rows 2 and 5). Where the two disagree, the wider reading wins and the narrower one is a defect to
-file, never a queue to route around.
+**`plan` is not the whole queue, and a zero from it is not an idle claim.** It dispatches no
+`Awaiting implementer rework` row — it LISTS each under `AWAITING REWORK, owner worker` with its
+cited blocker, and that blocker is the work to start — and it carries no held-back row; run
+`deskboard dispatch` beside it every tick for the held-back decomposition, and compare the
+`AWAITING REWORK` listing with the rework section on each root's board (§Sources of work rows 2 and
+5). Where the two disagree on which rows await rework, the wider reading wins and the narrower one
+is a defect to file, never a queue to route around. Neither reading licenses dispatching the
+delivered brief itself as IMPLEMENT.
 
 **The drive worker floor is the one exception: for drive work, the FLOORED reading wins.** While a
 drive is active, drive work takes at most 6 of 8 workers (statusgen's `driveWorkerCap`; the tool's
@@ -450,7 +471,8 @@ the one state in which this desk has nothing new to START, and it is never a sta
 window stops, hands back, or asks the driver for direction.
 
 1. **Drain WIP before pulling more.** In this state the desk works the WIP-draining sources FIRST and
-   in this order: orphan resumes (§Sources of work row 3), `Awaiting implementer rework` rows (row 5),
+   in this order: orphan resumes (§Sources of work row 3), the cited blockers of `Awaiting implementer
+   rework` rows (row 5) and durable repair obligations (row 5b),
    `CONFLICTING` PRs and red checks on PRs this desk dispatched, stalled drafts (row 4). Only when
    those are genuinely clear does a fresh start go into a free slot. The board's own overflow line
    says the same thing — a persistently overflowing Next-up is an alarm about load, and refilling to 8
@@ -500,6 +522,13 @@ and the coordinator's `--stamp-only` call (optionally `--attestation <N>`) refus
 whose branch, kit or model/tier disagrees with that record. The record constrains the PR
 stamp; it never stands in for it.
 
+This hand-off is the FAST path, not the only one. `--stamp-only` refuses a merged change, so two
+backstops cover a dropped hand-off. The coordinator's every-sweep authoring-stamp step (`the-desk`
+§The loop) lists each open PR whose `Worker-Attestation:` line has no complete `authored-*` pair
+(`deskboard prs`, `authoringStamp` / `stampOnly`) and runs the printed line. And both ready-flip
+verbs refuse that PR (condition `authoring-stamp`) until the pair stands and matches the record.
+Send the hand-off anyway: it lands the stamp a sweep earlier, and nothing in this desk's own lane changes.
+
 ## Dispatch — `deskdispatch <item-key>` runs the ceremony
 
 The per-item ceremony is mechanical and lives in the verb: claim-acquire → worktree-create in the
@@ -512,6 +541,17 @@ deskdispatch <item-key> [--tier strong|any] [--kit worker] [--repo O/N] [--root 
              [--model SLUG] [--brief PATH] [--gate-human] [--pr N] [--dry-run]
 ```
 
+- **Context pickup receipt** (statusgen/21; deskdispatch from the first release whose
+  `CHANGELOG.md` names `--context-snapshot`). When the brief was authored against a context
+  receipt, pass `--context-snapshot DIR --context-receipt FILE` with an implementer kit. Before the claim, deskdispatch runs the shipped `statusgen context recheck`
+  semantics over them: a current receipt, an unrelated edit or a product change to assess is
+  admitted and carried into the prompt's `## Context pickup receipt` section; a conflict to
+  reconcile, an unavailable input or partial coverage is HELD (exit 5, `dispatch HELD on context
+  pickup`, nothing claimed): a delay, not a verdict. A receipt schema this build does not
+  validate is refused, never admitted unchecked. Without the flags, or on an older install, the
+  kit's Architecture pickup is the **manual bootstrap** of the
+  [implementation pickup procedure](../../references/implementation-pickup.md), the one
+  procedure the author skills also follow.
 - **The item key passes through UNCHANGED** — `<repo>--<stream>--<NN>`, or `<repo>--issue-<NN>` for
   issue-shaped work. A key a dispatcher reshaped would not collide with the one another desk holds,
   and a claim that does not collide is not a claim.
@@ -626,10 +666,24 @@ deskdispatch <item-key> [--tier strong|any] [--kit worker] [--repo O/N] [--root 
   a Verify row or a human gate, never marks the item done or blocked by itself, and nothing in
   the tooling stops, closes or reverts work because of it. Spend the worker cannot read is
   reported on its workpad as could-not-check, never as "under budget".
-- **Cheap implementers run below the floor, but authority-bearing writes do not**: a review verdict and a ready-flip enforce a model-capability floor keyed on the dispatcher's attested tier, so a dispatch ATTESTED below the strong tier is refused those writes even though it may implement freely — delegate downward, and escalate a verdict or flip to a strong-tier session rather than route around the refusal. A `dispatched-tier:any` stamp is not such an attestation (`any` is the brief's "no tier demanded"), so it proceeds with a NOTICE; nor is a stamp whose dispatch claim has since been RELEASED — a dead cycle's stamp ages out and the PR reads unstamped, rather than being refused harder than an unstamped one. **The unstamped/NOTICE path is RISK-CONDITIONAL for a review verdict (ruling 3):** on a risk-classed PR (every public-repo PR, or a diff touching a security path) a security-review-bearing verdict must carry a trustable strong-tier attestation, so an UNSTAMPED verdict there REFUSES; the NOTICE-proceed holds only for an unstamped NON-risk PR. The convention to escalate still stands.
+- **Cheap implementers run below the floor, but authority-bearing writes do not**: a review verdict and a ready-flip enforce a model-capability floor keyed on the dispatcher's attested tier, so a dispatch ATTESTED below the strong tier is refused those writes even though it may implement freely — delegate downward, and never route around the refusal. A `dispatched-tier:any` stamp is not such an attestation (`any` is the brief's "no tier demanded"), so it proceeds with a NOTICE. Nor is a stamp whose dispatch claim has since been RELEASED, but only `deskpost` can tell: on a review verdict and on `deskpost ready` a dead cycle's stamp ages out and the PR reads unstamped, rather than being refused harder than an unstamped one, while `deskflip` cannot read claim liveness and leaves that stamp standing. **The unstamped/NOTICE path is RISK-CONDITIONAL for a review verdict (ruling 3):** on a risk-classed PR (every public-repo PR, or a diff touching a security path) a security-review-bearing verdict must carry a trustable strong-tier attestation, so an UNSTAMPED verdict there REFUSES; the NOTICE-proceed holds only for an unstamped NON-risk PR. Escalate by authority-bearing write: a verdict comes from a strong-tier reviewer dispatch, and a ready-flip is the pr-review-desk's, which follows the #7794 rule: a session not on a confirmed strong tier spawns a sub-agent on a NAMED strong-tier model id to run `deskflip`, and hands the flip off only when no strong-tier id is configured. Never retry a refusal from another session.
 - **Serialize out-of-repo items** — no worktree isolation, no branch-as-claim: at most ONE in
   flight across all streams, the declaration is the claim, so check in-flight PRs for overlaps first.
 - **Placeholders are dispatchable** (ruling 2, 2026-08-24); `fanoutloop plan` includes them.
+- **A window holding a project role secret dispatches only work proven trusted.** A native container
+  cell can export a project role secret into a worker window as a path variable,
+  `ASSAY_ROLE_SECRET_<SERVICE>_FILE` (`containers/secrets.md` §4.4). Every agent dispatched from that
+  window inherits the variable, so `deskdispatch` refuses, before the claim, the following:
+  - any brief-keyed or review-kit item;
+  - an issue or change whose author is not trusted and that carries no current blessing;
+  - a `--pr` item whose head commits are not all on the base repository, with a linked author and
+    committer that are both roster logins (commit attribution, not proof of who pushed).
+
+  Unreadable forge data counts as untrusted. Treat that refusal like any guard refusal: it is a
+  STOP for the item in that window. Never route around it by unsetting the variable: the
+  file stays mounted, and an existing `/run/secrets/role-*` file makes the window a holding one
+  anyway. `deskdispatch` also strips every such variable from the tool processes it
+  starts.
 
 ## Cockpit-aware worktree creation — additive, chosen by `ASSAY_COCKPIT` or detected on PATH, never required
 
@@ -705,7 +759,7 @@ item, and the cockpit is only a nicer way to reach it.
 `gate: human` / `irreversible: yes` items DISPATCH NORMALLY (2026-07-10): the gate binds APPROVAL —
 review, merge, verify sign-off — not implementation, and every human control point sits downstream.
 But **a human gate with no filed issue is an empty decision surface** (human:<name> 2026-08-23), so pass
-`--gate-human` (or a `--brief` whose metadata gates), which runs `decision-issue ensure … --at start` between claim and launch — idempotent by its hidden marker, swept `--state all`, landing a
+`--gate-human` (or a `--brief` whose metadata gates; with no `--brief`, a brief-shaped item key's own brief gates the same way, and a key whose brief does not resolve is refused pre-claim), which runs `decision-issue ensure … --at start` between claim and launch — idempotent by its hidden marker, swept `--state all`, landing a
 `needs-decision` issue that enters the weekly digest. Three non-filing outcomes: `deferred:
 decision-trigger=spec` — the decision is only well-formed at the pickup design step, so the prompt
 instructs the executor to author the brief's `## Human decision` section in its PR and report
@@ -884,12 +938,17 @@ A hit means exit cleanly (restart by `rm <flag>` + re-arm); never halt mid-dispa
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
   standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`). **The verify desk lands its own work**: its Evidence + status flips commit
-  straight to `main` as the project directs — no push-go is needed there and none should be waited
-  for. Any `main` push not covered by a standing authorization is gated on the driver's explicit go;
-  committing local work is always fine. A guard/hook-BLOCKED push is a STOP signal — never route the
-  same write through another tool. Each desk's own grants and denials (what it may flip, file, close,
-  or land) stay in its skill, directly below this block.
+  `gh pr create --draft`).
+  **The verify desk lands verdicts through the project's verdict-transcription lane** where the
+  project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
+  push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need
+  no push-go and none should be waited for; a break-glass `main` write in a project where the
+  lane is armed is NOT one of them: it is for when the lane is down, and it waits for the
+  driver's go. Any `main` push not covered by a standing authorization is
+  gated on the driver's explicit go; committing local work is always fine. A guard/hook-BLOCKED
+  push is a STOP signal — never route the same write through another tool. Each desk's own
+  grants and denials (what it may flip, file, close, or land) stay in its skill, directly below
+  this block.
   - Desk-specific: **any cluster or live-infrastructure contact is outside a worker's envelope —
     read-only included.** Mutating verbs stay denied for every desk role; a worker that needs live
     state reports could-not-check + BLOCKED-ON-HUMAN, never a probe.
@@ -941,7 +1000,11 @@ A hit means exit cleanly (restart by `rm <flag>` + re-arm); never halt mid-dispa
   is a floor, not the reversibility test above: an item that test calls one-way is filed
   `caught-by: nothing`, and so stays on the driver's queue, whatever the keywords say.
 - No attribution lines anywhere: no `Co-Authored-By`, no "Generated with …" in commits, PRs, issues,
-  or comments.
+  or comments. If a push is refused over an attribution trailer your harness added, not you (on
+  Cursor the host setting `attribution.attributeCommitsToAgent`, and `attribution.attributePRsToAgent`
+  for PR footers; both default to true), STOP: never rewrite history or re-commit to strip it, and
+  never push by another route. Report the setting and the refusal line; the host's operator sets
+  it to false.
 
 ## Cross-desk hand-offs — the lane verbs
 
@@ -1039,10 +1102,18 @@ worker-desk's own.
   bindings), the desk falls back to the event-driven + fixed-cadence board sweep at the same 30-minute
   cadence and **states the gap in-session**; a durable wake is a convenience, never one of the three
   never-degrade guarantees.
-- **A tick keeps the dead-man lease fresh.** The desk tools refuse to run when the `HEARTBEAT`
-  file in the config home (desk-shell.md §Config home: `~/.config/assay`) has not been touched
-  inside its staleness window, so the standing loop is the thing that keeps it current: touch
-  it on every tick, including a quiet one.
+- **A tick never renews the dead-man lease; only progress does.** When the `HEARTBEAT` file in the
+  config home (desk-shell.md §Config home: `~/.config/assay`) exists and was last touched outside
+  its staleness window, the desk tools refuse to run: that is STOP-ALL by construction. A FRESH
+  lease is renewed by the desk tools themselves, and only when a verb completes an outward act the
+  forge confirmed (a push, a PR, a review or comment, an issue, an Evidence landing, a ready flip);
+  the act's audit row records it (desk-shell.md §HEARTBEAT lease). A tick, a read, a mint or a
+  failed act renews nothing, so a loop that only polls still lapses. A LAPSED lease is revived only
+  by a human: the driver, or a cron the driver owns, touches the file. No agent or loop touches,
+  creates or deletes it by hand, on any tick. A `heartbeat stale (age …)` refusal is the lease
+  firing. Quote it verbatim
+  in the hand-off note, print ONE loud line naming it, and stand down. Never ask the driver how
+  to proceed.
 - **A tick reads the armed per-run stops and stops each run's worker.** Every tick, read the armed
   per-run stops (`desksupervise status --stops`) and, for each one, `capability:stop-worker` the matching
   dispatched worker — the cooperative `STOP.run.<key>` flag already refuses that run's next desk verb,

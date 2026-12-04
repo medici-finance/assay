@@ -115,7 +115,13 @@ func runMeasured(args []string, performance verifyPerformance) int {
 		}
 		// The boot just admitted each root's prerequisite record, so this pass binds every
 		// run to one (example-stream/50). A plan entered without the boot has no record to bind.
-		return loopengine.ExitCodeOf(cmdPlanWorld(args[1:], performance, planWorldGate()))
+		// cmdPlanWorld RETURNS its refusal and prints none of it (buildPlan prints nothing by
+		// contract); the exit code alone never says why (#5029). Print it here, once.
+		err = cmdPlanWorld(args[1:], performance, planWorldGate())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+		}
+		return loopengine.ExitCodeOf(err)
 	default:
 		fmt.Fprintf(os.Stderr, "verifyloop: unknown subcommand %q\n\n%s", args[0], usage)
 		return deskkit.ExitRefused
@@ -305,6 +311,21 @@ canonical queue does not have, or a statusgen that predates the contract is coul
 dispatch. A DISPATCH-FOR-EVIDENCE item stays Evidence-only: human-action and judgment-dispatch keep
 it, the other classes demote it, and it never gains flip authority. Without --base-queue the plan
 is exactly the overlay plan.
+
+Under --base-queue, the JSON also includes candidateObservation for the pure
+internal/verifyflow.PlanCandidates API. It binds the observed rows, overlays, exact subject
+revisions (--sha or the item's source snapshot, else in multi-root mode its root's merged-main
+snapshot) and root/source coverage. Policy owner/revision, time cutoff and capacity
+are explicit planner inputs, never read from ambient state. An explicit --root is a scoped
+observation, not proof that all roots are idle. Evidence-repair discovery remains unknown
+until the repair-discovery owner supplies that lane; empty Awaiting alone never establishes desk idle.
+
+LANDING CAPACITY is not a plan input and the plan never sizes a pool. Each DISPATCH item still
+has to land its Evidence through deskevidence's own write budget (two writes per item: the row
+and the outcome record). Before widening verify-desk on a deep plan, read
+'deskroster capacity --role verify-desk --repo <owner/name> --depth <dispatch count>': it reads
+that enforced meter (never a copied cap), reserves the in-flight items, and says COULD-NOT-CHECK
+rather than spare capacity when the meter is unreadable.
 
 'plan' FAILS SAFE on risk: any brief with gate:human OR any risk answer yes (irreversible
 first) is bucketed under awaiting-human / ROUTE-HUMAN, never DISPATCH. A model MAY gather

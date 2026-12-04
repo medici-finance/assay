@@ -318,6 +318,890 @@ RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskk
 RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
 RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner bits.
 RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a held lock adds at most 2 s to a flip or board read.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner bits.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a held lock adds at most 2 s to a flip or board read.
+
+### Non-implementer verification — 2026-10-29
+
+Prior attempts on 2026-10-11, 2026-10-15, 2026-10-21, 2026-10-24 and 2026-10-26 were BLOCKED. The last two satisfied rows 2–10 and left row 1 could-not-check on its instrument. This re-run is at source 711d8740e8ca (delivery: squash ccc4318c397d, #2423; parent 69ca08c699a1). Since the 2026-10-26 source f2e232039c99, the only delivering file that changed is forge_github.go: commit facc077f0 paginates the deskboard reads and commit d6bccf9c9 batches the issueboard reads. The CheckRun databaseId selections that feed the attempt key are still in both GraphQL queries. The record writer, its tests, the schema doc and the deskflip flow test are byte-identical.
+
+Runner class: container-netns. The pinned verify-runner v1.0.65 image (index sha256:1af55e60c9222ad09dab8376b629725135c54912bb3583c13591833db90f2d8f) ran by its linux/arm64 manifest digest, natively, with no emulation (statusgen v1.0.65, go 1.27.3, git 2.56.0, jq present, GOTOOLCHAIN=local, GOPROXY=off, GOFLAGS=-mod=readonly). The container had --network none, a read-only root, all capabilities dropped, no-new-privileges and uid 65534, with HOME, GOCACHE and TMPDIR on tmpfs. The verified tree and its git dir were mounted read-only, and the tree digest inside the container matched the admitted one. No instrument input was added: no seeded module cache, no passwd file and no trust roster. Rows 1–9 ran in the container under the admission bracket (opened 20:28:02Z, closed 20:46:06Z; the bracket digest reports verdict=match). Row 10 reads the desk host's own record file, so it ran on the host after the bracket closed.
+
+Row 1 exited 1 in the container. A supplemental diagnostic re-run of the same command in the same image and envelope, outside the bracket and not for credit (20:46Z to 21:03Z), passed 65 packages and failed 6. The failures fall into five instrument groups, and none is in a file the delivering change touched. (a) internal/deskkit and cmd/deskevidence hit go test's default 10-minute per-package timeout on a contended runner: 6 CPUs shared with other verifier containers, at a host load average of about 23 to 28. This is the same class as #4391. The tests in flight at the deadline were TestNewDeskCommandsAppendPerformance and TestLandingCommitReceipt, neither a CI-history test. (b) cmd/deskinbox's TestParityWalk and TestParityHTMLLoginShapes stopped on "jq: error: scan/2 is not defined"; the image's jq predates the two-argument scan. (c) cmd/deskperf's TestV4ReadReportFlow builds a fresh deskperf, which needs module versions the image's cache does not carry ("module lookup disabled by GOPROXY=off"; #4683). (d) cmd/deskpreflight's TestRealFixtures/clean and TestRealRepo_GitStorageIsOutOfScope stopped on "LINT: REFUSED configuration", because the container HOME has no trust configuration. (e) cmd/desksourceguard's TestDefaultPlatform refuses the derived platform "linux-arm64" as one desk-tools does not publish, which is an artefact of the arm64 lane. Every CI-reader package passed: cmd/deskflip, cmd/deskboard, cmd/deskdispatch, cmd/deskpost, cmd/deskautolane, cmd/deskmonitor, cmd/deskroster and cmd/deskdisposition. The internal/deskkit CI-history tests passed on their own in rows 2–5, 7 and 8. Row 1 is therefore could-not-check on this instrument, and no failure is attributable to the deliverable.
+
+Row 10's local command ran on the desk host. Before the run, the record file held 4744 lines, 4612 of them numeric-attempt check-run lines, written by deskboard (4334), deskdispatch (383) and deskflip (27); the newest observed_at was 2026-10-29T20:28:33Z. The forge dereference used the verifier identity's read-only check-runs access. Record attempt 123708035872 (medici-finance/assay, build-test-shard (rest), conclusion success, head 9ded17ff6e3f5185ddd788303b465d8b77ab554a): the check-runs endpoint returned conclusion success and head_sha 9ded17ff6e3f5185ddd788303b465d8b77ab554a, both matching. Record attempt 123666051424 (changelog, conclusion failure, head 0d82c475472cc1364278f3bb466f58d137722ea0, from #4840) also matched the forge on conclusion and head_sha. Row 10's Expect is satisfied.
+
+Container witness, rows 1–9, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/...` | fail exit=1 sandbox=container-netns | sha256:687b634337fe | 2026-10-29 | assay-verifier-app[bot] @ 711d8740e8ca (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_RecordsBothKinds$' -v > "${TMPDIR:-/tmp}/b31-kinds.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_RecordsBothKinds' "${TMPDIR:-/tmp}/b31-kinds.out"` | pass exit=0 sandbox=container-netns | sha256:82ff82e2c8dc | 2026-10-29 | assay-verifier-app[bot] @ 711d8740e8ca (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_Dedupe$' -v > "${TMPDIR:-/tmp}/b31-dedupe.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_Dedupe' "${TMPDIR:-/tmp}/b31-dedupe.out"` | pass exit=0 sandbox=container-netns | sha256:751a04cb7776 | 2026-10-29 | assay-verifier-app[bot] @ 711d8740e8ca (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_NoExtraForgeReads$' -v > "${TMPDIR:-/tmp}/b31-reads.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_NoExtraForgeReads' "${TMPDIR:-/tmp}/b31-reads.out"` | pass exit=0 sandbox=container-netns | sha256:a7afb9ff11ef | 2026-10-29 | assay-verifier-app[bot] @ 711d8740e8ca (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_ReadUnchangedOnRecorderFailure$' -v > "${TMPDIR:-/tmp}/b31-fail.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_ReadUnchangedOnRecorderFailure' "${TMPDIR:-/tmp}/b31-fail.out"` | pass exit=0 sandbox=container-netns | sha256:62f4a53823fb | 2026-10-29 | assay-verifier-app[bot] @ 711d8740e8ca (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | pass exit=0 sandbox=container-netns | sha256:45048e6d098f | 2026-10-29 | assay-verifier-app[bot] @ 711d8740e8ca (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | pass exit=0 sandbox=container-netns | sha256:dfedeac01d9e | 2026-10-29 | assay-verifier-app[bot] @ 711d8740e8ca (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | pass exit=0 sandbox=container-netns | sha256:5a13ee747e97 | 2026-10-29 | assay-verifier-app[bot] @ 711d8740e8ca (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:394fd5e7b5ad | 2026-10-29 | assay-verifier-app[bot] @ 711d8740e8ca (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:6becf45565b3507f2a6d7a9bace7779b5382ebc55eaf8ac5e6e9ad08f2a4ef9c
+Container-Image: sha256:55083b1293c9c57d20e5701ac41237445b4a93b9c5a7f9100f97477423f80053
+Verification-Attestation: medici-finance/assay#4877 run=2b74efa744a3a14f29892fbc6bfe51709e66b698b37114fab8e33ceb1b214ad8 source=711d8740e8caf8aa561113ec54c97fc06c021784 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=2b74efa744a3a14f29892fbc6bfe51709e66b698b37114fab8e33ceb1b214ad8 source=711d8740e8caf8aa561113ec54c97fc06c021784 tree=sha256:6becf45565b3507f2a6d7a9bace7779b5382ebc55eaf8ac5e6e9ad08f2a4ef9c witness=sha256:000c5042b295ab4ff18dea3a5d687b13543d84457f772fb56679b4c45cd63083 opened=2026-10-29T20:28:02Z closed=2026-10-29T20:46:06Z before=receipt after=check-verifier
+
+Host witness, row 10, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | pass exit=0 | sha256:07f271dd3e8a | 2026-10-29 | assay-verifier-app[bot] @ 711d8740e8ca (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#4877 run=2b74efa744a3a14f29892fbc6bfe51709e66b698b37114fab8e33ceb1b214ad8 source=711d8740e8caf8aa561113ec54c97fc06c021784 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+
+Risk enumeration: every risk literal is unchanged since the 2026-10-26 source and stands at the same place in cicheckhistory.go: CICheckSchema = "ci-check-v1" (line 47); ciMaxWriteLine = 64 << 10 (61); ciMaxReadLine = 1 << 20 (64); key separator "\x1f" (97); ciLockWait = 2 * time.Second (104); directory mode 0o700 (375); file and lock mode 0o600 (426, 470); group/other mask 0o077 (449–450); lock poll 10 * time.Millisecond (488). Ranking: the privacy modes and the mask come first, because disclosure cannot be undone. The bounded lock wait comes next, because it bounds latency on the flip and board read paths. The schema, key and size literals are analysis-integrity identifiers whose vocabulary the Task defines.
+
+**VERIFY: BLOCKED** — 9 of 10 rows satisfied (2–10). Rows 2–9 pass in the closed container bracket. Row 10's host witness passes, and its forge dereference matches on conclusion and head_sha for two attempts. Row 1 is could-not-check. Its exact command, the row 1 Command in the container witness above, exited 1 on the native-arm64 v1.0.65 runner image. Two packages hit the default 10-minute test timeout on a contended runner (same class as #4391). Four more failures came from the instrument: the image's jq lacks scan/2, its module cache lacks the modules a fresh deskperf build needs (#4683), the container HOME has no trust configuration, and the platform derived from the arm64 lane is linux-arm64. internal/deskkit's CI-history tests and every CI-reader package passed. Next actor: verify-desk, to re-run row 1 on an uncontended runner whose image carries a current jq, a module cache matching main, and a trust configuration, on a published platform. Status remains implemented.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+
+### Non-implementer verification — 2026-10-30
+
+Prior attempts on 2026-10-11, 2026-10-15, 2026-10-21, 2026-10-24, 2026-10-26 and 2026-10-29 were BLOCKED. The last three satisfied rows 2–10 and left row 1 could-not-check on its instrument. This re-run is at source 011f14965ef2 (delivery: squash ccc4318c397d, #2423). Since the 2026-10-29 source 711d8740e8ca, the record writer, its tests, its mutation manifest and the deskflip flow test are byte-identical. Among the delivering files, only the README, forge.go and forge_github.go changed. The CheckRun databaseId selections that feed the attempt key are still in both GraphQL queries.
+
+Runner class: container-netns. The pinned verify-runner v1.0.67 image ran by its linux/arm64 manifest digest, natively, with no emulation (statusgen v1.0.67, go 1.27.3, git 2.56.0, jq 1.6). The container had --network none, a read-only root, all capabilities dropped and no-new-privileges, with HOME, GOCACHE and TMPDIR on tmpfs. The verified tree and its git dir were mounted read-only. Three instrument inputs were added for this run and are disclosed here: a read-only module cache at the image's GOMODCACHE path, a passwd entry for the runner uid, and a copy of the desk's trust configuration in the throwaway HOME. These cleared the 2026-10-29 module-resolution and trust-configuration failures, except as noted for deskperf below. Rows 1–9 ran under the admission bracket (opened 23:03:44Z, closed 23:08:04Z; the bracket digest reports verdict=match). Row 10 reads the desk host's own record file, so it ran on the host.
+
+Row 1 exited 1 in the container. A supplemental diagnostic re-run of the same command in the same image and envelope, outside the bracket and for no credit, passed 70 packages and failed 4 tests in 3 packages. Neither package timed out this time: internal/deskkit passed in 482 s. No failing test is in a file the delivering change touched. (a) cmd/deskinbox's TestParityWalk and TestParityHTMLLoginShapes stopped on "jq: error: scan/2 is not defined"; the image pins jq 1.6, which has no two-argument scan. (b) cmd/desksourceguard's TestDefaultPlatform refuses the derived platform "linux-arm64", which is an artefact of the arm64 lane. (c) cmd/deskperf's TestV4ReadReportFlow builds a fresh deskperf after resolving the module cache with GOMODCACHE and GOPATH dropped from its environment, so it reads an empty cache under HOME and stops on "module lookup disabled by GOPROXY=off". Every CI-reader package passed: cmd/deskflip, cmd/deskboard, cmd/deskdispatch, cmd/deskpost, cmd/deskautolane, cmd/deskmonitor, cmd/deskroster and cmd/deskdisposition. Row 1 is therefore could-not-check on this instrument, and no failure is attributable to the deliverable. Blocker attached to #4683.
+
+Two further supplemental observations earn no row credit. The forge reports build-test and its four shards green at this source. A run of the row 1 command on an archived copy of the source on the darwin-arm64 host, with a throwaway HOME, also exited 1, and it does not discharge row 1. That copy has no git remote and the host was under heavy load (load average above 40). It failed tests in seven packages, among them an internal/deskkit timeout at the 10-minute default, plus TestV4ReadReportFlow with the same cause as (c). That run proves nothing about the deliverable either way, and its failures were triaged only as far as this paragraph states.
+
+Supporting mutation check (rows 2–7, class +mutation; no row credit): the shipped manifest ran on an archived copy of the verified source outside the verified tree. Baseline was green, the positive control was caught, and 31 of 31 mutations were caught, none uncaught and none could-not-mutate. #2667 stays open: row 3's selected rerun fixture changes both ID and conclusion, so that case alone cannot isolate the attempt key. The attempt-key mutation is caught by the manifest's wider TestCI selection. Row 3's Expect as written (a re-run with a new ID and the same name gives two lines) is met.
+
+Row 10's local command ran on the desk host. At 23:04Z the record file held 6200 numeric-attempt check-run lines, and the newest observed_at was 2026-10-30T23:00:19Z; the writers present were deskboard, deskdispatch, deskdisposition and deskflip. The forge dereference used the verifier identity's read-only check-runs access. Record attempt 124357129510 (medici-finance/assay, changelog, conclusion success, head 8b387b0b3105d08d8063b0379e092a95fadd489a): the check-runs endpoint returned conclusion success and that head_sha, both matching. Record attempt 124322590159 (build-test, conclusion failure, head 00ce99f521c92bffe6c49864f657ee4068bf5fdf) also matched the forge on conclusion and head_sha. Row 10's Expect is satisfied.
+
+Container witness, rows 1–9, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/...` | fail exit=1 sandbox=container-netns | sha256:db4c19d3c450 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_RecordsBothKinds$' -v > "${TMPDIR:-/tmp}/b31-kinds.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_RecordsBothKinds' "${TMPDIR:-/tmp}/b31-kinds.out"` | pass exit=0 sandbox=container-netns | sha256:82ff82e2c8dc | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_Dedupe$' -v > "${TMPDIR:-/tmp}/b31-dedupe.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_Dedupe' "${TMPDIR:-/tmp}/b31-dedupe.out"` | pass exit=0 sandbox=container-netns | sha256:c14d30247d7d | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_NoExtraForgeReads$' -v > "${TMPDIR:-/tmp}/b31-reads.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_NoExtraForgeReads' "${TMPDIR:-/tmp}/b31-reads.out"` | pass exit=0 sandbox=container-netns | sha256:cb20a2435756 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_ReadUnchangedOnRecorderFailure$' -v > "${TMPDIR:-/tmp}/b31-fail.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_ReadUnchangedOnRecorderFailure' "${TMPDIR:-/tmp}/b31-fail.out"` | pass exit=0 sandbox=container-netns | sha256:62f4a53823fb | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | pass exit=0 sandbox=container-netns | sha256:839a8e328c01 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | pass exit=0 sandbox=container-netns | sha256:dfedeac01d9e | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | pass exit=0 sandbox=container-netns | sha256:2dade2fa254b | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:6bedfa12b0a7 | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:8efeda67ba2e48ea5955b3b46beac792fba116f581ab6029ab97c0c654ca294d
+Container-Image: sha256:5fa242b9d02a5f769fe9d541f5a8ad33ae291e418a735617faf4812ef21e8629
+Verification-Attestation: medici-finance/assay#5061 run=eed8f029b8609e2a599a4b6c0da638820b6631cafe2239a50bae19873a861c0d source=011f14965ef2cf173ee6be4ec3d4f319bb55ccae brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=eed8f029b8609e2a599a4b6c0da638820b6631cafe2239a50bae19873a861c0d source=011f14965ef2cf173ee6be4ec3d4f319bb55ccae tree=sha256:8efeda67ba2e48ea5955b3b46beac792fba116f581ab6029ab97c0c654ca294d witness=sha256:84dd95520c036d8512cc8dc03eef10c03aebf35a8045633066af49533e4b07a8 opened=2026-10-30T23:03:44Z closed=2026-10-30T23:08:04Z before=receipt after=check-verifier
+
+Host witness, row 10, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | pass exit=0 | sha256:99da548c830c | 2026-10-30 | assay-verifier-app[bot] @ 011f14965ef2 (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#5061 run=eed8f029b8609e2a599a4b6c0da638820b6631cafe2239a50bae19873a861c0d source=011f14965ef2cf173ee6be4ec3d4f319bb55ccae brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+
+Risk enumeration: every risk literal is unchanged since the 2026-10-29 source and stands at the same place in cicheckhistory.go: CICheckSchema = "ci-check-v1" (line 47); ciMaxWriteLine = 64 << 10 (61); ciMaxReadLine = 1 << 20 (64); key separator "\x1f" (97); ciLockWait = 2 * time.Second (104); directory mode 0o700 (375); file and lock mode 0o600 (426, 470); group/other mask 0o077 (449–450); lock poll 10 * time.Millisecond (488). Ranking: the privacy modes and the mask come first, because disclosure cannot be undone. The bounded lock wait comes next, because it bounds latency on the flip and board read paths. The schema, key and size literals are analysis-integrity identifiers whose vocabulary the Task defines, and the poll interval comes last.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner permissions.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a held lock adds at most 2 s to a flip or board read.
+
+**VERIFY: BLOCKED** — 9 of 10 rows satisfied (2–10). Rows 2–9 pass in the closed container bracket. Row 10's host witness passes, and its forge dereference matches on conclusion and head_sha for two attempts. Row 1 is could-not-check: its exact command, the row 1 Command in the container witness above, exited 1 on the native-arm64 v1.0.67 runner image, on the three instrument causes above (#4683). Next actor: worker-desk or the image owner, to give the image a jq with scan/2, settle whether linux-arm64 is an admitted lane for TestDefaultPlatform, and pass the caller's GOMODCACHE and GOPATH through in the deskperf test helper; then verify-desk re-runs row 1. Status remains implemented.
+
+### Non-implementer verification — 2026-11-06
+
+Prior attempts from 2026-10-11 through 2026-10-30 were BLOCKED; the last four satisfied rows 2–10 and left row 1 not run to a pass on its instrument. This re-run is at source 75c8d54da108 (delivery: squash ccc4318c397d, #2423). Since the 2026-10-30 source 011f14965ef2, the record writer, its tests, its mutation manifest, outboundforge.go, forge_github.go and the ci-check-v1 schema doc are byte-identical. forge.go only adds the ChangesUpdatedSince and IssuesUpdatedSince interface methods; the deskflip changes do not touch the recorder. The CheckRun databaseId selections that feed the attempt key are still in both rollup queries (forge_github.go:787, :818).
+
+Runner class: container-netns. The pinned verify-runner v1.0.75 image (index sha256:732786a33ebf…, the ci/acceptance-activation/release.json pin) ran by its linux/arm64 member digest, natively (statusgen v1.0.75, go 1.27.3, git 2.56.0, jq 1.6). The container had --network none, a read-only root, all capabilities dropped and no-new-privileges, ran as uid 501, and had HOME, GOCACHE and TMPDIR on tmpfs, with GOPROXY=off and GOFLAGS=-mod=readonly. The verified tree and its git dir were mounted read-only; the only added input was a read-only copy of the desk's roster file in HOME. No module cache or passwd entry was added this time. Rows 1–9 ran under the admission bracket (opened 16:39:10Z, closed 16:48:43Z; the bracket digest reports verdict=match). Row 10 reads the desk host's own record file, so it ran on the host.
+
+Row 1 exited 1 in the container. A supplemental re-run of the same command in the same image and envelope, outside the bracket and for no credit, passed 67 packages and failed 6. No failing test is in a file the delivering change touched, and every CI-reader package passed: cmd/deskflip, cmd/deskboard, cmd/deskdispatch, cmd/deskpost, cmd/deskautolane, cmd/deskmonitor, cmd/deskroster and cmd/deskdisposition. (a) internal/deskkit: TestOverrideIdentityResolvesRosterLogin panics with a nil pointer at scanoverride_identity_test.go:105. With no passwd entry for the runner uid, user.Current() returns a nil user and an error, and the Skipf message then dereferences u.Username. That is a test defect in the skip path, outside this deliverable. (b) cmd/cellctl: TestResetRetentionUsesFilesystemIdentity stops on the 10 GiB free-space floor (the tmpfs had 10544357376 bytes). (c) cmd/deskinbox: TestParityWalk and TestParityHTMLLoginShapes stop on "jq: error: scan/2 is not defined" (jq 1.6). (d) cmd/deskperf: TestV4ReadReportFlow stops on "module lookup disabled by GOPROXY=off"; the image's module cache is incomplete. (e) cmd/deskpreflight: two tests stop on "statusgen --lint exited 5 … LINT: REFUSED configuration"; the roster copy alone does not satisfy the lint's trust configuration. (f) cmd/desksourceguard: TestDefaultPlatform refuses the derived platform "linux-arm64". Row 1 is therefore not run to a pass on this instrument, and no failure is attributable to the deliverable. Blocker attached to #4683.
+
+The supporting mutation check (rows 2–7, class +mutation) was not run this time: the writer, its tests and its manifest are byte-identical to the 2026-10-30 source, where 31 of 31 mutations were caught. #2667 stays open for row 3's rerun fixture.
+
+Row 10's local command ran on the desk host. The record file grew from 3557 lines at the first read to 3622 when verifyrun ran row 10, and both dereferenced attempts are in it. At the first read, numeric-attempt check-run records came from deskboard (3156), deskdispatch (241), deskroster (10) and deskflip (8), and the newest observed_at was 2026-11-06T16:39:40Z. The forge dereference read the public check-runs endpoint without credentials. Record attempt 128016798939 (medici-finance/assay, build-test, conclusion success, head 7ba8b081b8e16a2d07e3b9147b6cca56c0f9771e) matched the forge on conclusion and head_sha. Record attempt 128006847703 (build-test-shard (desk-1), conclusion failure, head 4d1e55cd2b8f1ba2390df471d30d762987403706) also matched on both. Row 10's Expect is satisfied.
+
+Container witness, rows 1–9, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/...` | fail exit=1 sandbox=container-netns | sha256:0a8476a3e20c | 2026-11-06 | assay-verifier-app[bot] @ 75c8d54da108 (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_RecordsBothKinds$' -v > "${TMPDIR:-/tmp}/b31-kinds.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_RecordsBothKinds' "${TMPDIR:-/tmp}/b31-kinds.out"` | pass exit=0 sandbox=container-netns | sha256:82ff82e2c8dc | 2026-11-06 | assay-verifier-app[bot] @ 75c8d54da108 (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_Dedupe$' -v > "${TMPDIR:-/tmp}/b31-dedupe.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_Dedupe' "${TMPDIR:-/tmp}/b31-dedupe.out"` | pass exit=0 sandbox=container-netns | sha256:99e7d76cef72 | 2026-11-06 | assay-verifier-app[bot] @ 75c8d54da108 (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_NoExtraForgeReads$' -v > "${TMPDIR:-/tmp}/b31-reads.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_NoExtraForgeReads' "${TMPDIR:-/tmp}/b31-reads.out"` | pass exit=0 sandbox=container-netns | sha256:934d5afc7a4c | 2026-11-06 | assay-verifier-app[bot] @ 75c8d54da108 (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_ReadUnchangedOnRecorderFailure$' -v > "${TMPDIR:-/tmp}/b31-fail.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_ReadUnchangedOnRecorderFailure' "${TMPDIR:-/tmp}/b31-fail.out"` | pass exit=0 sandbox=container-netns | sha256:62f4a53823fb | 2026-11-06 | assay-verifier-app[bot] @ 75c8d54da108 (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | pass exit=0 sandbox=container-netns | sha256:f33a18764f6d | 2026-11-06 | assay-verifier-app[bot] @ 75c8d54da108 (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | pass exit=0 sandbox=container-netns | sha256:dfedeac01d9e | 2026-11-06 | assay-verifier-app[bot] @ 75c8d54da108 (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | pass exit=0 sandbox=container-netns | sha256:c5fb4f99cde0 | 2026-11-06 | assay-verifier-app[bot] @ 75c8d54da108 (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:a1c9e5711a19 | 2026-11-06 | assay-verifier-app[bot] @ 75c8d54da108 (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:926ed845203f0c8d3f003a640060f788c08bb1479f53c5da88469c9b334ed2cb
+Container-Image: sha256:576cb2e49407447769b79a32af370a23e1c108d62842b8f1772a809d1d3b7617
+Verification-Attestation: medici-finance/assay#5597 run=a9aab8428024599b6b6c4ebba2cecc14bff57ce95f3fc99c6d47218a07136604 source=75c8d54da108ba3706f4b23ff3491fa94dad5a05 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=a9aab8428024599b6b6c4ebba2cecc14bff57ce95f3fc99c6d47218a07136604 source=75c8d54da108ba3706f4b23ff3491fa94dad5a05 tree=sha256:926ed845203f0c8d3f003a640060f788c08bb1479f53c5da88469c9b334ed2cb witness=sha256:8fb398fedf98b8e1b82c76b5132426b6859f3e62630b4ebcc7c4a42d83a42470 opened=2026-11-06T16:39:10Z closed=2026-11-06T16:48:43Z before=receipt after=check-verifier
+
+Host witness, row 10, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | pass exit=0 | sha256:32ddfa094d64 | 2026-11-06 | assay-verifier-app[bot] @ 75c8d54da108 (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#5597 run=a9aab8428024599b6b6c4ebba2cecc14bff57ce95f3fc99c6d47218a07136604 source=75c8d54da108ba3706f4b23ff3491fa94dad5a05 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+
+
+Risk enumeration: every risk literal is unchanged since the 2026-10-30 source and sits at the same line of cicheckhistory.go: CICheckSchema = "ci-check-v1" (line 47); ciMaxWriteLine = 64 << 10 (61); ciMaxReadLine = 1 << 20 (64); key separator "\x1f" (97); ciLockWait = 2 * time.Second (104); directory mode 0o700 (375); file and lock mode 0o600 (426, 470); group/other mask 0o077 (449–450); lock poll 10 * time.Millisecond (488). The privacy modes and the mask rank first, because disclosure cannot be undone; the bounded lock wait next, because it bounds latency on the flip and board read paths; the schema, key and size literals are analysis-integrity identifiers whose vocabulary the Task defines; the poll interval is last. The brief's risk block is all "no" and no row's Command or Expect carries a risk-bearing keyword, so statusgen names no fail-first rows; no fail-first witness was run.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner permissions.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a busy lock adds at most 2 s to a flip or board read.
+
+**VERIFY: BLOCKED** — 9 of 10 rows satisfied (2–10). Rows 2–9 pass in the closed container bracket. Row 10's host witness passes, and its forge dereference matches on conclusion and head_sha for two attempts. Row 1 is not run to a pass: its exact command, the row 1 Command in the container witness above, exited 1 on the native-arm64 v1.0.75 runner image, on the six causes above, none in the deliverable (#4683). Next actor: worker-desk or the image owner, to fix the nil-user skip path in TestOverrideIdentityResolvesRosterLogin, give the image a jq with scan/2 and a complete module cache, settle whether linux-arm64 is an admitted lane for TestDefaultPlatform, and size the runner's scratch above the cellctl free-space floor; then verify-desk re-runs row 1. Status remains implemented.
+
+### Non-implementer verification — 2026-11-08
+
+Earlier attempts from 2026-10-11 through 2026-11-06 did not advance the item; the last five satisfied rows 2–10 and left row 1 not run to a pass on its instrument. This re-run is at source ac53f30aad5e (delivery: squash ccc4318c397d, #2423), under desk tools v1.0.78. Since the 2026-11-06 source 75c8d54da108, the record writer, its tests, its mutation manifest, outboundforge.go, outbound_test.go, the ci-check-v1 schema doc, the README, the changelog fragment and the deskflip flow test are byte-identical. forge.go and forge_github.go changed in one commit (0f530bb92, #3096), which pages the open-PR read: forge.go changes only comments on the truncation fields, and both rollup queries gain paging arguments. The CheckRun databaseId selections that feed the attempt key are still in both rollup queries (forge_github.go:797, :829), and ghOpenChange still maps them through checkRunID (:1048).
+
+Runner class: container-netns. The pinned verify-runner v1.0.78 image (index sha256:c56e458da79c…) ran by its linux/arm64 member digest, natively (statusgen v1.0.78, go 1.27.3, git 2.56.0, jq 1.6). The container had --network none, a read-only root, all capabilities dropped, no-new-privileges and private IPC, and ran as uid 501. A 20 GiB tmpfs at /tmp carried HOME, GOCACHE and TMPDIR, with GOPROXY=off and GOFLAGS=-mod=readonly. The verified tree and its git dir were mounted read-only, with a read-only copy of the desk's roster file in HOME. verifyrun ran with a 30-minute row timeout (default 10 minutes).
+
+Two attempts ran. Attempt 1 (bracket opened 01:00:46Z, not closed and not landed) used only the image's own module cache. verifyrun reported that the image module cache does not match go.sum for 13 modules (for example github.com/jackc/pgx/v5 v5.12.0 is absent): tools/desk's go.mod changed after the v1.0.78 release, and no release yet contains that change. Row 1 was recorded could-not-run on that cause. Rows 2–8 were recorded exit 1 with empty output. A supplemental probe of row 2's go test in that envelope, for no credit, stopped at "[setup failed]" on module resolution before any test ran. So those exits came from the instrument, not the deliverable. Attempt 1 is discarded as an environment fault. Attempt 2 added one input, disclosed here: the desk host's Go module cache, mounted read-only at the image's GOMODCACHE path. Rows 1–9 ran under the admission bracket (opened 01:02:02Z, closed 01:07:56Z; the bracket digest reports verdict=match). Row 10 reads the desk host's own record file, so it ran on the host.
+
+A note on the instrument: for rows 2–8, which send go test output to a file, verifyrun's module-cache check recorded a plain failure instead of could-not-run, because the module error never reached the row's captured output.
+
+Row 1 exited 1 in the container. A supplemental re-run of the same command in the same image and envelope, outside the bracket and for no credit, passed 64 packages and failed 9. No failing test is in a file the delivering change touched, and every CI-reader package passed: cmd/deskflip, cmd/deskboard, cmd/deskdispatch, cmd/deskpost, cmd/deskautolane, cmd/deskmonitor, cmd/deskroster and cmd/deskdisposition. One package the delivery touched did fail: internal/deskkit, which holds cicheckhistory.go, cicheckhistory_test.go, forge.go, forge_github.go and outboundforge.go, failed on the panic in cause (a), in a test file the delivery did not touch. go test runs a package's tests in source-file name order, so the CI-history tests in cicheckhistory_test.go ran before that panic, and the log shows no failure ahead of it. The run was not verbose, so it does not name the passing tests. Rows 2–7 run the CI-history tests directly and pass in the bracket. The causes: (a) internal/deskkit: TestOverrideIdentityResolvesRosterLogin still panics with a nil pointer at scanoverride_identity_test.go:105, because its skip path dereferences the nil user that user.Current() returns when the runner uid has no passwd entry; the panic also stops the rest of that package's tests. (b) cmd/deskinbox: TestParityWalk and TestParityHTMLLoginShapes stop on "jq: error: scan/2 is not defined" (jq 1.6). (c) cmd/desksourceguard: TestDefaultPlatform refuses the derived platform "linux-arm64". (d) cmd/deskpreflight: two tests stop on "statusgen --lint exited 5 … LINT: REFUSED configuration". (e) cmd/deskperf: TestV4ReadReportFlow cannot create its build cache under HOME (its mkdir of the build cache under HOME failed with "permission denied"), an artefact of the roster bind under HOME. (f) cmd/cellctl TestReconcileHandClosedWindows ("orphan … still running") and cmd/muhar TestInterruptKillsSuite ("the suite's child … is still running after muhar exited on SIGINT"): the container ran with no init process to reap orphaned children. (g) cmd/deskwt: TestLegacyDeadlineTree reports "confirmed deadline cleanup retained marker". (h) cmd/deskevidence: TestLandedApprovalContext reports "remote-url origin: no URL configured". Causes (g) and (h) were traced only as far as stated here. Row 1 is therefore not run to a pass on this instrument, and no traced failure is attributable to the deliverable. Blocker attached to #4683.
+
+The supporting mutation check (rows 2–7, class +mutation) was not run this time: the writer, its tests and its manifest are byte-identical to the 2026-10-30 source, where 31 of 31 mutations were caught. #2667 stays open for row 3's rerun fixture.
+
+Row 10's local command ran on the desk host. The record file grew from 2298 lines at the first read to 2381 when verifyrun ran row 10. At the second read, numeric-attempt check-run records came from deskboard (2178), deskdispatch (75) and deskflip (16). At the first read, the newest observed_at was 2026-11-08T00:59:07Z. This verifier did not run the forge dereference half of row 10's Expect, because under this dispatch the desk performs every forge read. Two attempts are named for that read: 128581147757 (medici-finance/assay, build-test-shard (desk-2), conclusion success, head b72323e93ba3e0b52e555f9bb0855a0a61902d9f) and 128580563022 (medici-finance/assay, corroborate, conclusion failure, head 82a2e9a0ad3ca94e430f41dfb5d0a54b2414108d). Row 10's local command exits 0 and prints records.
+
+Desk dereference for row 10, 2026-11-08T04:41Z: the desk read both named attempts from the forge as the verifier App, with `gh api repos/medici-finance/assay/check-runs/<attempt>`. Attempt 128581147757 is build-test-shard (desk-2), conclusion success, head_sha b72323e93ba3e0b52e555f9bb0855a0a61902d9f. Attempt 128580563022 is corroborate, conclusion failure, head_sha 82a2e9a0ad3ca94e430f41dfb5d0a54b2414108d. Both conclusions and both head_sha values equal the record's, so both halves of row 10's Expect are met.
+
+Container witness, rows 1–9, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/...` | fail exit=1 sandbox=container-netns | sha256:40cef3ad98b2 | 2026-11-08 | assay-verifier-app[bot] @ ac53f30aad5e (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_RecordsBothKinds$' -v > "${TMPDIR:-/tmp}/b31-kinds.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_RecordsBothKinds' "${TMPDIR:-/tmp}/b31-kinds.out"` | pass exit=0 sandbox=container-netns | sha256:82ff82e2c8dc | 2026-11-08 | assay-verifier-app[bot] @ ac53f30aad5e (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_Dedupe$' -v > "${TMPDIR:-/tmp}/b31-dedupe.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_Dedupe' "${TMPDIR:-/tmp}/b31-dedupe.out"` | pass exit=0 sandbox=container-netns | sha256:c14d30247d7d | 2026-11-08 | assay-verifier-app[bot] @ ac53f30aad5e (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_NoExtraForgeReads$' -v > "${TMPDIR:-/tmp}/b31-reads.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_NoExtraForgeReads' "${TMPDIR:-/tmp}/b31-reads.out"` | pass exit=0 sandbox=container-netns | sha256:cb20a2435756 | 2026-11-08 | assay-verifier-app[bot] @ ac53f30aad5e (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_ReadUnchangedOnRecorderFailure$' -v > "${TMPDIR:-/tmp}/b31-fail.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_ReadUnchangedOnRecorderFailure' "${TMPDIR:-/tmp}/b31-fail.out"` | pass exit=0 sandbox=container-netns | sha256:2f2c3af0c7b9 | 2026-11-08 | assay-verifier-app[bot] @ ac53f30aad5e (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | pass exit=0 sandbox=container-netns | sha256:d38dfe014c15 | 2026-11-08 | assay-verifier-app[bot] @ ac53f30aad5e (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | pass exit=0 sandbox=container-netns | sha256:dfedeac01d9e | 2026-11-08 | assay-verifier-app[bot] @ ac53f30aad5e (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | pass exit=0 sandbox=container-netns | sha256:d29320b10c8f | 2026-11-08 | assay-verifier-app[bot] @ ac53f30aad5e (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:7ad196985492 | 2026-11-08 | assay-verifier-app[bot] @ ac53f30aad5e (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:140de362d04dafa6fc5821dad725698fcc739d49aa854b2aaaf80c0e9293d19a
+Container-Image: sha256:3cb0014a71faf50db03e13189af8e2505a310473e41111c24c559e5dee2a519b
+Verification-Attestation: medici-finance/assay#5729 run=7bc82fd32200b1c6a48de792695e939b49e986ee5e8659229a2132126552c7f2 source=ac53f30aad5e91b717cb9790efef8c4a8917e661 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=7bc82fd32200b1c6a48de792695e939b49e986ee5e8659229a2132126552c7f2 source=ac53f30aad5e91b717cb9790efef8c4a8917e661 tree=sha256:140de362d04dafa6fc5821dad725698fcc739d49aa854b2aaaf80c0e9293d19a witness=sha256:20ebced2d269e8cc374070e288ff2d3df6bfd4f6bd6f6f90f1a7dae97736a02c opened=2026-11-08T01:02:02Z closed=2026-11-08T01:07:56Z before=receipt after=check-verifier
+
+Host witness, row 10, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | pass exit=0 | sha256:4aea1e226f40 | 2026-11-08 | assay-verifier-app[bot] @ ac53f30aad5e (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#5729 run=7bc82fd32200b1c6a48de792695e939b49e986ee5e8659229a2132126552c7f2 source=ac53f30aad5e91b717cb9790efef8c4a8917e661 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+
+Risk enumeration: every risk literal is unchanged since the 2026-10-30 source and still sits at the same line of cicheckhistory.go: CICheckSchema = "ci-check-v1" (line 47); ciMaxWriteLine = 64 << 10 (61); ciMaxReadLine = 1 << 20 (64); key separator "\x1f" (97); ciLockWait = 2 * time.Second (104); directory mode 0o700 (375); file and lock mode 0o600 (426, 470); group/other mask 0o077 (449–450); lock poll 10 * time.Millisecond (488). The ranking is unchanged. The privacy modes and the mask come first, because a disclosure cannot be undone. The bounded lock wait comes next, because it bounds latency on the flip and board read paths. The schema, key and size literals follow; they are analysis-integrity identifiers whose vocabulary the Task defines. The poll interval comes last. The brief's risk block is all "no", and no row's Command or Expect carries a risk-bearing keyword, so statusgen names no fail-first rows. No fail-first witness is owed, and none was run.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner permissions.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a busy lock adds at most 2 s to a flip or board read.
+
+**VERIFY: BLOCKED** — 9 of 10 rows pass the witness (2–10). Rows 2–9 pass in the closed container bracket, and row 10's local command passes on the host. Row 1 is not run to a pass. Its exact command, the row 1 Command in the container witness above, exited 1 on the native-arm64 v1.0.78 runner image for causes (a)–(h) above, none of them in the deliverable (#4683). Row 10's forge dereference was read by the desk at 04:41Z for both named attempts, and both match the record. Next actor: worker-desk or the image owner. The open fixes are the nil-user skip path in TestOverrideIdentityResolvesRosterLogin, a jq with scan/2 in the image, an image module cache matching the current go.sum, whether linux-arm64 is an admitted lane for TestDefaultPlatform, and an init process for the runner so orphaned children are reaped. After those, verify-desk re-runs row 1. Status remains implemented.
+### Non-implementer verification — 2026-11-10
+
+Earlier attempts from 2026-10-11 through 2026-11-08 did not advance the item; the last six satisfied rows 2–10 and left row 1 not run to a pass on its instrument. This re-run is at source 612750a12406 (delivery: squash ccc4318c397d, #2423), under desk tools v1.0.81. Since the 2026-11-08 source ac53f30aad5e, the record writer, its tests, its mutation manifest, outboundforge.go, outbound_test.go, forge.go, forge_github.go, forgeresolve.go, the ci-check-v1 schema doc, the changelog fragment and the deskflip package are byte-identical. tools/desk/README.md gained one unrelated paragraph on the deskevidence outcome-record dry run (#4554); its CI check history paragraph is unchanged. The CheckRun databaseId selections that feed the attempt key are still in both rollup queries (forge_github.go:797, :829), and ghOpenChange still maps them through checkRunID (:1048).
+
+Runner class: container-netns. The pinned verify-runner v1.0.81 image (index sha256:03a2949dfe48…, the house image.lock pin copied from the published v1.0.81 verify-runner-image.txt) ran by its linux/arm64 member digest, natively (statusgen v1.0.81, go 1.27.3, git 2.56.0, jq 1.6). The container had --network none, a read-only root, all capabilities dropped, no-new-privileges, private IPC and an init process, and ran as uid 501. A 20 GiB tmpfs at /tmp carried TMPDIR and GOCACHE, with GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly. The module cache was the fresh one the open step downloaded against the home's go.sum for every listed module root, mounted read-only at /go/pkg/mod (Module-Cache line below). The verified tree and its git dir were mounted read-only. Three inputs were added and are disclosed here: a read-only /etc/passwd and /etc/group (the image's own files plus one entry for uid 501), and a writable scratch HOME outside the home holding a copy of the desk's roster file. Rows 1–9 ran under the admission bracket (opened 06:32:54Z, closed 06:47:11Z; the bracket digest reports verdict=match). Row 10 reads the desk host's own record file, so it ran on the host through verifyrun --rows 10.
+
+Row 1 exited 1 in the container. A supplemental re-run of the same command in the same image and envelope, outside the bracket and for no credit, passed 69 packages and failed 4 (73 tested). Every CI-reader package passed: cmd/deskflip, cmd/deskboard, cmd/deskdispatch, cmd/deskpost, cmd/deskautolane, cmd/deskmonitor, cmd/deskroster and cmd/deskdisposition. With the uid 501 passwd entry and the init process, four earlier causes no longer appear: the nil-user panic in TestOverrideIdentityResolvesRosterLogin (it now passes), and the cellctl, muhar, deskwt, deskevidence and deskpreflight failures. The four failures: (a) internal/deskkit, which holds the delivered code, was stopped by go test's default 10-minute package timeout ("panic: test timed out after 10m0s") while TestVerifierCrossRepoTampering had been running for 3 s. No test in it failed an assertion. A second supplemental probe ran that package alone in the same envelope, verbose and with -timeout 30m, again for no credit: it passed in 247.8 s with 1949 PASS and 22 SKIP lines and no FAIL. TestCICheckHistory_RecordsBothKinds, TestCICheckHistory_Dedupe, TestCICheckHistory_NoExtraForgeReads, TestCICheckHistory_ReadUnchangedOnRecorderFailure, TestCICheckRecord_NoFreeTextFields, TestOverrideIdentityResolvesRosterLogin and TestVerifierCrossRepoTampering all passed. So the timeout comes from running all 73 packages at once on a 6-CPU runner. It is a capacity limit of this instrument, not a defect in the deliverable. (b) cmd/deskinbox: TestParityWalk and TestParityHTMLLoginShapes stop on "jq: error: scan/2 is not defined" (the image ships jq 1.6). (c) cmd/deskperf: TestV4ReadReportFlow's child build of deskperf stops on "module lookup disabled by GOPROXY=off", so that child build does not resolve modules from the mounted cache. (d) cmd/desksourceguard: TestDefaultPlatform refuses the derived platform "linux-arm64". No failing test is in a file the delivering change touched. Row 1 is therefore not run to a pass on this instrument, and no failure is attributable to the deliverable. Blocker attached to #4683.
+
+The supporting mutation check (rows 2–7, class +mutation) was not run this time: the writer, its tests and its manifest are byte-identical to the 2026-10-30 source, where 31 of 31 mutations were caught. #2667 stays open for row 3's rerun fixture.
+
+Row 10's local command ran on the desk host and exited 0 with records printed. At this verifier's read just before verifyrun ran row 10, the record file held 3151 lines, 2505 of them numeric-attempt check-run records for medici-finance/assay. Those medici-finance/assay records came from deskboard (2004), deskmonitor (399), deskdispatch (78), deskflip (18) and deskroster (6), and the newest observed_at was 2026-11-10T06:34:15Z. This verifier did not complete the forge dereference half of row 10's Expect: its read of the check-runs endpoint as the verifier App was refused by the session's write guard (an ambient-credential rule), and per that refusal it was not retried. Two attempts are named for the desk's dereference: 129672793303 (medici-finance/assay, build-test, conclusion success, head 336e43f512b270d81cbeffc66291a330023b15fb) and 129657082520 (medici-finance/assay, build-test, conclusion failure, head 30744b1a6431b2f6924acb1ac00bb82bde159e20).
+
+Container witness, rows 1–9, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/...` | fail exit=1 sandbox=container-netns | sha256:8a960d51c90a | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_RecordsBothKinds$' -v > "${TMPDIR:-/tmp}/b31-kinds.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_RecordsBothKinds' "${TMPDIR:-/tmp}/b31-kinds.out"` | pass exit=0 sandbox=container-netns | sha256:82ff82e2c8dc | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_Dedupe$' -v > "${TMPDIR:-/tmp}/b31-dedupe.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_Dedupe' "${TMPDIR:-/tmp}/b31-dedupe.out"` | pass exit=0 sandbox=container-netns | sha256:80890170167e | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_NoExtraForgeReads$' -v > "${TMPDIR:-/tmp}/b31-reads.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_NoExtraForgeReads' "${TMPDIR:-/tmp}/b31-reads.out"` | pass exit=0 sandbox=container-netns | sha256:934d5afc7a4c | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_ReadUnchangedOnRecorderFailure$' -v > "${TMPDIR:-/tmp}/b31-fail.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_ReadUnchangedOnRecorderFailure' "${TMPDIR:-/tmp}/b31-fail.out"` | pass exit=0 sandbox=container-netns | sha256:dd8b06f8f412 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | pass exit=0 sandbox=container-netns | sha256:839a8e328c01 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | pass exit=0 sandbox=container-netns | sha256:dfedeac01d9e | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | pass exit=0 sandbox=container-netns | sha256:46f18df04c29 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:c12f9e464b06 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6
+Container-Image: sha256:41ac76c853fbb5b5feebd9b1f302de531d879080e9dafe10b086691751de6f74
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#5975 run=1f4ecdb3dfddb767a3328e8e9012f67feaa9490475218aa0946c41061ef69014 source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=1f4ecdb3dfddb767a3328e8e9012f67feaa9490475218aa0946c41061ef69014 source=612750a12406f19a96a83e6ea7687d794f772f9f tree=sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6 witness=sha256:3227d1054ec206ca90554d692f40af63c0b3a6237f7f8811ba1ff674156c9081 opened=2026-11-10T06:32:54Z closed=2026-11-10T06:47:11Z before=receipt after=check-verifier
+
+Host witness, row 10, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | pass exit=0 | sha256:92e41caacea0 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#5975 run=1f4ecdb3dfddb767a3328e8e9012f67feaa9490475218aa0946c41061ef69014 source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+
+Risk enumeration: every risk literal is unchanged since the 2026-10-30 source and still sits at the same line of cicheckhistory.go: CICheckSchema = "ci-check-v1" (line 47); ciMaxWriteLine = 64 << 10 (61); ciMaxReadLine = 1 << 20 (64); key separator "\x1f" (97); ciLockWait = 2 * time.Second (104); directory mode 0o700 (375); file and lock mode 0o600 (426, 470); group/other mask 0o077 (449–450); lock poll 10 * time.Millisecond (488). The ranking is unchanged. The privacy modes and the mask come first, because a disclosure cannot be undone. The bounded lock wait comes next, because it bounds latency on the flip and board read paths. The schema, key and size literals follow; they are analysis-integrity identifiers whose vocabulary the Task defines. The poll interval comes last. The brief's risk block is all "no", and no row's Command or Expect carries a risk-bearing keyword, so no fail-first witness is owed, and none was run.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner permissions.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a busy lock adds at most 2 s to a flip or board read.
+
+**VERIFY: BLOCKED** — 9 of 10 rows pass the witness (2–10). Rows 2–9 pass in the closed container bracket, and row 10's local command passes on the host. Row 10's forge dereference is owed to the desk for the two named attempts. Row 1 is not run to a pass. Its exact command, the row 1 Command in the container witness above, exited 1 on the native-arm64 v1.0.81 runner image for causes (a)–(d) above, none of them in the deliverable (#4683). Next actor: worker-desk or the image owner. The open fixes are runner capacity or a longer package timeout so internal/deskkit finishes inside a whole-tree run, a jq with scan/2 in the image, deskperf's child build resolving modules offline from the mounted cache, and whether linux-arm64 is an admitted lane for TestDefaultPlatform. The image should also carry a passwd entry for its runner uid and an init process, which this run supplied. After those, verify-desk re-runs row 1. Status remains implemented.
+
+### Non-implementer verification — 2026-11-12
+
+Earlier attempts from 2026-10-11 through 2026-11-10 did not advance the item. The last seven satisfied rows 2–10 and left row 1 not run to a pass on its instrument. This re-run is at source 680102a08777 (delivery: squash ccc4318c397d, #2423), under desk tools v1.0.83. Since the 2026-11-10 source 612750a12406, the delivered files are byte-identical: the record writer, its tests, its mutation manifest, outboundforge.go, forgeresolve.go and its test, the ci-check-v1 schema doc and the changelog fragment. The README's CI check history paragraph is also unchanged. Some neighbours changed. forge.go adds CheckSuitesAtHead and DecisionGateLegacy (#6234), outbound_test.go classes CheckSuitesAtHead as a read, and deskflip gains a check-suites hold. The CheckRun databaseId selections that feed the attempt key are still in both rollup queries (forge_github.go:812, :844), and the rollup mapping still routes them through checkRunID (:1063).
+
+Runner class: container-netns. The pinned verify-runner v1.0.83 image (sha256:472a3fce50e1…, the house image.lock pin) ran natively on linux/arm64 with statusgen v1.0.83, go 1.27.3, git 2.56.0 and jq 1.6. The container ran with these settings:
+
+- network: --network none
+- filesystem: read-only root, with a 20 GiB tmpfs at /tmp carrying TMPDIR and GOCACHE
+- privileges: all capabilities dropped, no-new-privileges, private IPC, an init process, uid 501
+- Go: GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly
+- module cache: the fresh one the open step downloaded against the home's go.sum for every listed module root, mounted read-only at /go/pkg/mod (Module-Cache line below)
+- mounts: the verified tree and its git dir, read-only
+
+The run added these inputs, disclosed here:
+
+- a read-only /etc/passwd and /etc/group: the image's own files plus one entry for uid 501
+- a writable scratch HOME outside the home, holding a copy of the desk's roster file
+- one command-priority git config entry (GIT_CONFIG_COUNT=1, safe.directory=*) so git accepts the read-only mounted tree
+
+Rows 1–9 ran under the admission bracket, opened 20:24:05Z and closed 20:29:43Z; the bracket digest reports verdict=match. Row 10 reads the desk host's own record file, so it ran on the host through verifyrun --rows 10.
+
+Row 1 exited 1 in the container, about 5 minutes into the bracket, so this time it did not hit go test's package timeout. A supplemental re-run of the same command in the same image and envelope, outside the bracket and for no credit, passed 70 packages and failed 4. Every CI-reader package passed: cmd/deskflip, cmd/deskboard, cmd/deskdispatch, cmd/deskpost, cmd/deskautolane, cmd/deskmonitor, cmd/deskroster and cmd/deskdisposition. internal/deskkit, which holds the delivered code, passed whole in 215.5 s, so cause (a) of 2026-11-10 (the package timeout) no longer appears.
+
+The four failures:
+
+- **(a) cmd/deskevidence:** TestLandedApprovalContext failed with "closure … lost repository authority: origin=\"\" err=gitcore: remote-url origin: no URL configured". gitcore deliberately refuses an origin lookup while command-priority git config is injected (OriginConfigInjected), and the safe.directory entry listed above is such an injection. A second probe for no credit ran in the same envelope without that entry and ran only this test. It passed. So this failure comes from the instrument's git configuration, not from a defect.
+- **(b) cmd/deskinbox:** TestParityWalk and TestParityHTMLLoginShapes stop on "jq: error: scan/2 is not defined". The image ships jq 1.6.
+- **(c) cmd/deskperf:** TestV4ReadReportFlow's child build of deskperf stops on "module lookup disabled by GOPROXY=off". That child build does not resolve modules from the mounted cache.
+- **(d) cmd/desksourceguard:** TestDefaultPlatform refuses the derived platform "linux-arm64".
+
+No failing test is in a file the delivering change touched. Row 1 is therefore not run to a pass on this instrument, and no failure is attributable to the deliverable. Blocker attached to #4683.
+
+The supporting mutation check (rows 2–7, class +mutation) was not run this time. The writer, its tests and its manifest are byte-identical to the 2026-10-30 source, where 31 of 31 mutations were caught. #2667 stays open for row 3's rerun fixture.
+
+Row 10's local command ran on the desk host (20:33:04Z–20:33:07Z) and exited 0 with records printed. Just before verifyrun ran row 10, this verifier read the record file. It held 6108 lines, and the newest observed_at was 2026-11-12T20:32:48Z. 5842 of the lines were numeric-attempt check-run records.
+
+- by tool: deskmonitor 4071, deskboard 1376, deskdispatch 367, deskflip 25, deskroster 2, deskdisposition 1
+- by repository: medici-finance/assay 4064, five other repositories 1778
+
+The forge dereference half of row 10's Expect was completed this time. This verifier read the check-runs endpoint of medici-finance/assay as the verifier App at 20:33:16Z for two recorded attempts:
+
+- 131471704857: recorded by deskboard as lint, success, at head 4d0043afa1909301f9b76aaf106a935a29155c98. The forge returned lint, success, same head.
+- 131457240255: recorded by deskmonitor as build-test, failure, at head f89e33981ba9b9fc5b3fd2e5288816c4797cd35c. The forge returned build-test, failure, same head.
+
+Both attempts dereference to the recorded conclusion and head.
+
+Container witness, rows 1–9, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/...` | fail exit=1 sandbox=container-netns | sha256:cbdfbf8a4e50 | 2026-11-12 | assay-verifier-app[bot] @ 680102a08777 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_RecordsBothKinds$' -v > "${TMPDIR:-/tmp}/b31-kinds.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_RecordsBothKinds' "${TMPDIR:-/tmp}/b31-kinds.out"` | pass exit=0 sandbox=container-netns | sha256:82ff82e2c8dc | 2026-11-12 | assay-verifier-app[bot] @ 680102a08777 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_Dedupe$' -v > "${TMPDIR:-/tmp}/b31-dedupe.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_Dedupe' "${TMPDIR:-/tmp}/b31-dedupe.out"` | pass exit=0 sandbox=container-netns | sha256:99e7d76cef72 | 2026-11-12 | assay-verifier-app[bot] @ 680102a08777 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_NoExtraForgeReads$' -v > "${TMPDIR:-/tmp}/b31-reads.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_NoExtraForgeReads' "${TMPDIR:-/tmp}/b31-reads.out"` | pass exit=0 sandbox=container-netns | sha256:abfb1211696b | 2026-11-12 | assay-verifier-app[bot] @ 680102a08777 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_ReadUnchangedOnRecorderFailure$' -v > "${TMPDIR:-/tmp}/b31-fail.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_ReadUnchangedOnRecorderFailure' "${TMPDIR:-/tmp}/b31-fail.out"` | pass exit=0 sandbox=container-netns | sha256:62f4a53823fb | 2026-11-12 | assay-verifier-app[bot] @ 680102a08777 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | pass exit=0 sandbox=container-netns | sha256:c802cf2a0cd5 | 2026-11-12 | assay-verifier-app[bot] @ 680102a08777 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | pass exit=0 sandbox=container-netns | sha256:dfedeac01d9e | 2026-11-12 | assay-verifier-app[bot] @ 680102a08777 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | pass exit=0 sandbox=container-netns | sha256:6b45ebae9883 | 2026-11-12 | assay-verifier-app[bot] @ 680102a08777 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:73c08ec8f327 | 2026-11-12 | assay-verifier-app[bot] @ 680102a08777 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:f248930a0b58b0881b8dd4d1a4ee31e42201ff3a11b9e2dcc2f255b3264942b9
+Container-Image: sha256:472a3fce50e18c742c36ac54d6898331ea7edad409c2499dc2d8855e8dac71b4
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#6289 run=9228ad1dfa76378caaa26c6ef95ec4e6a5d0ed57626d32be38965c84c2214f5b source=680102a0877755feab9ef85dc4e1d3f52a137a54 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=9228ad1dfa76378caaa26c6ef95ec4e6a5d0ed57626d32be38965c84c2214f5b source=680102a0877755feab9ef85dc4e1d3f52a137a54 tree=sha256:f248930a0b58b0881b8dd4d1a4ee31e42201ff3a11b9e2dcc2f255b3264942b9 witness=sha256:490cb9ad786f52a61c74764873b32c087635042671413514fcddd25ce19689a6 opened=2026-11-12T20:24:05Z closed=2026-11-12T20:29:43Z before=receipt after=check-verifier
+
+Host witness, row 10, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | pass exit=0 | sha256:c0f94566c467 | 2026-11-12 | assay-verifier-app[bot] @ 680102a08777 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#6289 run=9228ad1dfa76378caaa26c6ef95ec4e6a5d0ed57626d32be38965c84c2214f5b source=680102a0877755feab9ef85dc4e1d3f52a137a54 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+
+Risk enumeration: every risk literal is unchanged since the 2026-10-30 source and still sits on the same line of cicheckhistory.go.
+
+- CICheckSchema = "ci-check-v1" (line 47)
+- ciMaxWriteLine = 64 << 10 (61)
+- ciMaxReadLine = 1 << 20 (64)
+- key separator "\x1f" (97)
+- ciLockWait = 2 * time.Second (104)
+- directory mode 0o700 (375)
+- file mode 0o600 (426) and lock-file mode 0o600 (470)
+- group/other mask 0o077 (449–450)
+- lock poll 10 * time.Millisecond (488)
+
+The ranking is unchanged:
+
+1. The privacy modes and the mask, because a disclosure cannot be undone.
+2. The bounded lock wait, because it bounds latency on the flip and board read paths.
+3. The schema, key and size literals. These are analysis-integrity identifiers whose vocabulary the Task defines.
+4. The poll interval.
+
+The brief's risk block is all "no", and no row's Command or Expect carries a risk-bearing keyword. So no fail-first witness is owed, and none was run.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner permissions.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a busy lock adds at most 2 s to a flip or board read.
+
+**VERIFY: BLOCKED** — 9 of 10 rows pass the witness (2–10). Rows 2–9 pass in the closed container bracket. Row 10's local command passes on the host, and its forge dereference matches for both named attempts. Row 1 is not run to a pass: its exact command, the row 1 Command in the container witness above, exited 1 on the native-arm64 v1.0.83 runner image. The causes are (a)–(d) above, none of them in the deliverable (#4683).
+
+Next actor: worker-desk or the image owner. Four fixes are open:
+
+- a way for git to accept the mounted tree without command-priority config, such as the runner uid owning the tree or a repository-scoped safe.directory in the image
+- a jq with scan/2 in the image
+- deskperf's child build resolving modules offline from the mounted cache
+- a decision on whether linux-arm64 is an admitted lane for TestDefaultPlatform
+
+The image should also carry a passwd entry for its runner uid and an init process, which this run supplied. After those fixes, verify-desk re-runs row 1. Status remains implemented.
+
+### Non-implementer verification — 2026-11-14
+
+This re-run is at merged main 876ca4bca37c (delivery: squash ccc4318c397d, #2423), under desk tools v1.0.84 with a fresh admission (attestation #6469). The verify-runner image named for it is ghcr.io/medici-finance/verify-runner:v1.0.84 (sha256:a0d6bbd15f1e…). Between the 2026-11-14 v1.0.83 draft source 48e6fddbec36 and this source, only docs, STATUS.md and verify-outcome records changed, so nothing under tools/desk changed. Since the 2026-11-12 source 680102a08777, the delivered record writer, its tests, its mutation manifest, forgeresolve.go, the ci-check-v1 schema doc and deskflip's cicheck_test.go are all byte-identical. Neighbours forge.go, forge_github.go, outboundforge.go and one forge golden file changed. The databaseId selections the record's attempt field reads are still at forge_github.go:836 and :868, and checkRunID still maps from them at :1089.
+
+Rows 1–9 (all check:ci) did not run, because no admission bracket opened. Four opens of the container-netns bracket ran against this home with a new empty module cache each time. All four refused in the open step, and no receipt was written, so no container row ran and no attempt is credited. They started at 02:22:15Z, 02:35:57Z, 02:49:11Z and 03:19:07Z. The third set GODEBUG=http2client=0 to force HTTP/1.1 and failed the same way. The fourth opened after row 10's host run had appended its witness below. Each refusal was a transient HTTP/2 stream error from the public Go module proxy during the open step's `go mod download`. The failing modules varied between attempts (golang.org/x/image, golang.org/x/text, golang.org/x/crypto, github.com/pjbgf/sha1cd, google.golang.org/protobuf, k8s.io/api, k8s.io/client-go, k8s.io/kube-openapi). The fourth refusal, verbatim up to its first module:
+
+```
+statusgen verifyrun --open-bracket: refused, no receipt written: could-not-check — `go mod download` for tools/desk failed (exit status 1): go: golang.org/x/image@v0.47.0: read "https://proxy.golang.org/golang.org/x/image/@v/v0.47.0.zip": stream error: stream ID 495; INTERNAL_ERROR; received from peer
+```
+
+Other verifiers' open steps were downloading into their own caches at the same time. The open step downloads at all because the image's baked cache predates main's go.mod (#4683). No row 1–9 result from an earlier source carries over to this one.
+
+Row 10's local command ran on the desk host (03:18:24Z–03:18:28Z) and exited 0 with records printed. Just before verifyrun ran row 10, this verifier read the record file. It held 3668 lines, and the newest observed_at was 2026-11-14T02:52:01Z. 3490 of the lines were numeric-attempt check-run records.
+
+- by tool: deskboard 2451, deskmonitor 1009, deskdispatch 27, deskflip 3
+- by repository: medici-finance/assay 2579, five other repositories 911
+
+This verifier completed the forge dereference half of row 10's Expect. It read the check-runs endpoint of medici-finance/assay as the verifier App at 03:18:54Z for the newest recorded attempt from each of the two main recording tools:
+
+- 132302430675: recorded by deskboard as close, skipped, at head 876ca4bca37c465d80158bc8c11a5f9346736ef0. The forge returned close, skipped, same head.
+- 132305042178: recorded by deskmonitor as build-test, success, at head fe5d63a2a714417192c43a804fd53b154ab2ea07. The forge returned build-test, success, same head.
+
+Both attempts dereference to the recorded conclusion and head.
+
+Host witness, row 10, verbatim:
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | pass exit=0 | sha256:4ac68d960d8d | 2026-11-14 | assay-verifier-app[bot] @ 876ca4bca37c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#6469 run=05dc0732af25d0e9cef8a8ccf9f8700288e20751671391fb4734a227fbe2fa58 source=876ca4bca37c465d80158bc8c11a5f9346736ef0 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+
+Risk enumeration: cicheckhistory.go was last changed by the delivery (ccc4318c3), so every risk literal is unchanged and on the same line as on 2026-10-30.
+
+- CICheckSchema = "ci-check-v1" (line 47)
+- ciMaxWriteLine = 64 << 10 (61)
+- ciMaxReadLine = 1 << 20 (64)
+- key separator "\x1f" (97)
+- ciLockWait = 2 * time.Second (104)
+- directory mode 0o700 (375)
+- file mode 0o600 (426) and lock-file mode 0o600 (470)
+- group/other mask 0o077 (449–450)
+- lock poll 10 * time.Millisecond (488)
+
+The ranking is unchanged:
+
+1. The privacy modes and the mask, because a disclosure cannot be undone.
+2. The bounded lock wait, because it bounds latency on the flip and board read paths.
+3. The schema, key and size literals. These are analysis-integrity identifiers whose vocabulary the Task defines.
+4. The poll interval.
+
+The brief's risk block is all "no", and no row's Command or Expect carries a risk-bearing keyword. So no fail-first witness is owed, and none was run.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner permissions.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a busy lock adds at most 2 s to a flip or board read.
+
+**VERIFY: BLOCKED** — 1 of 10 rows passes the witness (10). Row 10's local command passes on the host, and its forge dereference matches for both named attempts. Rows 1–9 could not run on this source: every open of the v1.0.84 container-netns admission bracket refused in its module download, as quoted above, so no bracket witness exists. No acceptance obligation was observed failing in the deliverable. Blocker attached to #4683.
+
+Next actor: verify-desk. Re-run rows 1–9 in a container-netns bracket once an open step completes its module download, either when proxy load is lower or once the image's cache covers main's go.mod (#4683). Row 1's image causes (b)–(d) of 2026-11-12 are still open in #4683 as well. Status remains implemented.
+
+### Non-implementer verification — 2026-11-18
+
+This re-run is at merged main 9c845402c8c0 (delivery: squash ccc4318c397d, #2423), under desk tools v1.0.87 with a fresh admission (attestation #6956). Since the 2026-11-14 source 876ca4bca37c, the delivered record writer, its tests, its mutation manifest, outboundforge.go, the ci-check-v1 schema doc, deskflip's cicheck_test.go and the changelog fragment are byte-identical, as is the forge golden snapshot. Three delivered files did change: forge.go (+39/−9), forge_github.go (+134/−81) and tools/desk/README.md (+178/−47), from later merges including #6766 and #6754. No added or removed line in the forge.go or forge_github.go diffs touches the databaseId selections, RollupNode or checkRunID, and the README's CI check history paragraph is unchanged. Outside the delivery, the neighbouring forgeresolve.go and its test also changed (forge-host normalisation and redacted remote-parse refusals, #6754), with no change to ResolveForge's single construction site. The databaseId selections the attempt key reads are still in both rollup queries (forge_github.go:858, :890), and the rollup mapping still routes them through checkRunID (:1119).
+
+Runner class: container-netns. The pinned verify-runner v1.0.87 image (sha256:c67baa7a3c8b…, the image.lock pin) ran natively on linux/arm64 with statusgen v1.0.87, go 1.27.4, git 2.56.1 and jq 1.6. The container ran with these settings:
+
+- network: --network none
+- filesystem: read-only root, with a 20 GiB tmpfs at /tmp carrying TMPDIR and GOCACHE
+- privileges: all capabilities dropped, no-new-privileges, private IPC, an init process, uid 501
+- Go: GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly
+- module cache: the fresh one the open step downloaded against the home's go.sum for every listed module root, mounted read-only at /go/pkg/mod (Module-Cache line below)
+- mounts: the verified tree and its git dir, read-only
+
+The run added these inputs, disclosed here:
+
+- a read-only /etc/passwd and /etc/group: the image's own files plus one entry for uid 501
+- a writable scratch HOME outside the home, holding a copy of the desk's roster file
+
+No git configuration was injected. The container runs as the uid that owns the mounted tree, so git accepts it without a safe.directory entry.
+
+The open step's module download completed this time, on its first try. The bracket opened at 17:09:56Z and closed at 17:28:36Z, and the bracket digest reports verdict=match. The container run covered the whole table, rows 1–10, in one attempt (17:17:40Z–17:28:08Z).
+
+- Rows 2–9 pass in the container.
+- Row 1 reached verifyrun's default 10-minute row limit and is could-not-run. No verdict was produced.
+- Row 10 in the container exited 2. It reads the desk host's own record file, which the container does not hold, so that cell reflects the instrument, not the deliverable. The host run of row 10 below is its later witness.
+
+Container witness, rows 1–10, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/...` | could-not-run exit=- sandbox=container-netns — timed out after 10m0s — no verdict was produced | sha256:e3b0c44298fc | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_RecordsBothKinds$' -v > "${TMPDIR:-/tmp}/b31-kinds.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_RecordsBothKinds' "${TMPDIR:-/tmp}/b31-kinds.out"` | pass exit=0 sandbox=container-netns | sha256:82ff82e2c8dc | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_Dedupe$' -v > "${TMPDIR:-/tmp}/b31-dedupe.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_Dedupe' "${TMPDIR:-/tmp}/b31-dedupe.out"` | pass exit=0 sandbox=container-netns | sha256:c14d30247d7d | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_NoExtraForgeReads$' -v > "${TMPDIR:-/tmp}/b31-reads.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_NoExtraForgeReads' "${TMPDIR:-/tmp}/b31-reads.out"` | pass exit=0 sandbox=container-netns | sha256:934d5afc7a4c | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_ReadUnchangedOnRecorderFailure$' -v > "${TMPDIR:-/tmp}/b31-fail.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_ReadUnchangedOnRecorderFailure' "${TMPDIR:-/tmp}/b31-fail.out"` | pass exit=0 sandbox=container-netns | sha256:8e43614e6a50 | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | pass exit=0 sandbox=container-netns | sha256:665ad72ae4fc | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | pass exit=0 sandbox=container-netns | sha256:dfedeac01d9e | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | pass exit=0 sandbox=container-netns | sha256:4c684aab7a9d | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:be257d45aef2 | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | fail exit=2 sandbox=container-netns | sha256:e81bc9cd3039 | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:2ded1bc2b15c8ec9dd8a3fa08a545caa03889f4360b13d60c31e628b8a9b2715
+Container-Image: sha256:c67baa7a3c8ba3d514128f31340489146525a50c29ebb641a68899c650d354a1
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#6956 run=a45e59a5c62ed65acacf00c1e98ed5d4fbad31c0382014a818fb525408a2ddc6 source=9c845402c8c00d7c14bda75cd5222fff907fd05d brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=a45e59a5c62ed65acacf00c1e98ed5d4fbad31c0382014a818fb525408a2ddc6 source=9c845402c8c00d7c14bda75cd5222fff907fd05d tree=sha256:2ded1bc2b15c8ec9dd8a3fa08a545caa03889f4360b13d60c31e628b8a9b2715 witness=sha256:259cb9885cde46d43deca12a4eefb44b8da3f672499ea935e5b23be4c1707e82 opened=2026-11-18T17:09:56Z closed=2026-11-18T17:28:36Z before=receipt after=check-verifier
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | fail exit=2 | sha256:16b42c4db76a | 2026-11-18 | assay-verifier-app[bot] @ 9c845402c8c0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#6956 run=a45e59a5c62ed65acacf00c1e98ed5d4fbad31c0382014a818fb525408a2ddc6 source=9c845402c8c00d7c14bda75cd5222fff907fd05d brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+
+The host witness of row 10 above is from the same admitted attempt (17:29:38Z–17:29:42Z). It ran after the bracket closed, from the home's root, under the desk host's own account. It also exited 2, and the cause is the instrument again, not the deliverable. Since #6773 (statusgen v1.0.87), every admitted row gets its own fresh, empty HOME and TMPDIR. Row 10's Command reads its input from `~/.config/assay/ci-checks.jsonl`. Under the row's own HOME that path does not exist, so jq stops before it reads a record. The desk host's record file was live while the row ran: it held 5371 records, 5227 of them check-runs with a numeric attempt, from all four recording tools, and the newest was observed at 17:29:15Z. The verifier did not change the row's environment to point it at that file. The forge dereference in row 10's Expect was not run, because no admitted read of the record file exists to compare against. Row 10 is therefore could-not-run on this source. Making it runnable takes either a Verify-row amendment that names the record file through an input the admitted environment carries, or a sanctioned lane for host-state rows. Both are outside this verifier's remit.
+
+Risk literals: tools/desk/internal/deskkit/cicheckhistory.go is byte-identical to 876ca4bca37c, so the enumeration of 2026-11-14 stands unchanged:
+
+- CICheckSchema = "ci-check-v1" (line 47)
+- ciMaxWriteLine = 64 << 10 (61)
+- ciMaxReadLine = 1 << 20 (64)
+- key separator "\x1f" (97)
+- ciLockWait = 2 * time.Second (104)
+- directory mode 0o700 (375)
+- file mode 0o600 (426) and lock-file mode 0o600 (470)
+- group/other mask 0o077 (449–450)
+- lock poll 10 * time.Millisecond (488)
+
+The ranking is unchanged:
+
+1. The privacy modes and the mask, because a disclosure cannot be undone.
+2. The bounded lock wait, because it bounds latency on the flip and board read paths.
+3. The schema, key and size literals. These are analysis-integrity identifiers whose vocabulary the Task defines.
+4. The poll interval.
+
+The brief's risk block is all "no", and no row's Command or Expect carries a risk-bearing keyword. So no fail-first witness is owed, and none was run.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner permissions.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a busy lock adds at most 2 s to a flip or board read.
+
+**VERIFY: BLOCKED** — 8 of 10 rows pass the container-netns bracket witness (2–9), and the bracket digest matches. Row 1 could not run: it reached verifyrun's 10-minute row limit in the container, and no verdict was produced. Row 10 could not run: its Command reads a path under HOME, and v1.0.87's admitted rows get their own empty HOME (#6773), so the row never read the record file, in the container or on the host. No acceptance obligation was observed failing in the deliverable. Blocker attached to #4683.
+
+Next actor: verify-desk. Re-run row 1 in a container-netns bracket on a less-loaded host, or once the runner's row limit fits the full tools/desk suite (#4683). Row 10 needs a driver-approved Verify-row amendment or a sanctioned lane for host-state rows before it can run under admission. Status remains implemented.
+### Correction note: 2026-11-18, verifier App (claude-opus-5-5 verifier, strong tier), merged main c5df2f7f09bb355c9fcd4aad94994a781112c191
+
+This note re-issues the blocked outcome of the 2026-11-18 pass above. No Verify row was re-run for it, and that pass's per-row results, tally and verdict stand unchanged.
+
+- Why: the Evidence edit at 290fd9d11e40 corrected that pass's inventory sentence after its outcome record was written. The record's brief input therefore hashed the brief as it stood before that edit, not as it lands (review finding F2 on #6990). This note exists only so the same blocked outcome can be recorded again as the last write of this landing.
+- The re-issued record carries the same outcome (blocked), rows (1 and 10), row results, attempt and blocker (#4683) as the original. It supersedes the outcome record stamped 2026-11-18T17:31:55Z (receipt vw1-552bf9effb96835f), which is removed in this change.
+- The declared deliverables are byte-identical between the observed source 9c845402c8c0 and this note's admitted source c5df2f7f09bb, so the record's deliverable inputs are unchanged.
+
+Verification-Attestation: medici-finance/assay#7054 run=c1b642bab4274685ac3d352f1eff871ca0aa697a3fca2bd9ad4c3aa1b232278a source=c5df2f7f09bb355c9fcd4aad94994a781112c191 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+
+**VERIFY: BLOCKED** — 8 of 10 rows pass (2–9); rows 1 and 10 could-not-run (unchanged from the 2026-11-18 pass above).
+
+### Non-implementer verification — 2026-11-19
+
+This re-run is at merged main ebe1601c784b (delivery: squash ccc4318c397d, #2423), under desk tools v1.0.89 with a fresh admission (attestation #7240). Since the 2026-11-18 source 9c845402c8c0, the delivered record writer, its tests, its mutation manifest, the ci-check-v1 schema doc, deskflip's cicheck_test.go, tools/desk/README.md, the changelog fragment, forgeresolve.go and its test are byte-identical. Three delivered neighbours changed, all from #7234 (adb3f979a8, deskevidence lands a read-set file with its witness row): forge.go adds WriteFileInput.Companions and CompanionFile (+13), forge_github.go routes companions to a paired write (+4/−1), and outboundforge.go's WriteFile scans companion fields (+8/−2). None of those lines touches the three recording read overrides, RollupNode, the databaseId selections or checkRunID. The databaseId selections the attempt key reads are still in both rollup queries (forge_github.go:858, :890), and the rollup mapping still routes them through checkRunID (:1119).
+
+Runner class: container-netns. The verify-runner v1.0.89 image (ghcr.io/medici-finance/verify-runner:v1.0.89@sha256:9e1c42a6c8a8…, the reference in the v1.0.89 release's verify-runner-image.txt, checksum-verified against that release's checksums.txt) ran natively on linux/arm64 with statusgen v1.0.89, go 1.27.4, git 2.56.1 and jq 1.6. The container ran with these settings:
+
+- network: --network none
+- filesystem: read-only root, with a 20 GiB tmpfs at /tmp carrying TMPDIR and GOCACHE
+- privileges: all capabilities dropped, no-new-privileges, private IPC, an init process, uid 501
+- Go: GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly
+- module cache: the fresh one the open step downloaded against the home's go.sum for every listed module root, mounted read-only at /go/pkg/mod (Module-Cache line below)
+- roster: the open step's --roster-copy, mounted read-only at /run/assay-roster/roster.env
+- mounts: the verified tree and its git dir, read-only
+- git: GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_COUNT=0, GIT_TERMINAL_PROMPT=0 (the declared verifier Git environment); no git configuration entry was injected
+
+The run added a read-only /etc/passwd and /etc/group (the image's own files plus one entry for uid 501), disclosed here. The container run passed --timeout 40m to verifyrun, raising its per-row wall-clock limit from the 10-minute default that row 1 reached on 2026-11-18; no row Command, filter or sandbox setting changed.
+
+The open step's module download completed on its first try. The bracket opened at 20:23:39Z and closed at 20:32:22Z, and the bracket digest reports verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The container run covered the whole table, rows 1–10, in one attempt (20:24:01Z–20:32:09Z).
+
+Container witness, rows 1–10, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/...` | fail exit=1 sandbox=container-netns | sha256:8661eeb05c23 | 2026-11-19 | assay-verifier-app[bot] @ ebe1601c784b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_RecordsBothKinds$' -v > "${TMPDIR:-/tmp}/b31-kinds.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_RecordsBothKinds' "${TMPDIR:-/tmp}/b31-kinds.out"` | pass exit=0 sandbox=container-netns | sha256:82ff82e2c8dc | 2026-11-19 | assay-verifier-app[bot] @ ebe1601c784b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_Dedupe$' -v > "${TMPDIR:-/tmp}/b31-dedupe.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_Dedupe' "${TMPDIR:-/tmp}/b31-dedupe.out"` | pass exit=0 sandbox=container-netns | sha256:99e7d76cef72 | 2026-11-19 | assay-verifier-app[bot] @ ebe1601c784b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_NoExtraForgeReads$' -v > "${TMPDIR:-/tmp}/b31-reads.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_NoExtraForgeReads' "${TMPDIR:-/tmp}/b31-reads.out"` | pass exit=0 sandbox=container-netns | sha256:cb20a2435756 | 2026-11-19 | assay-verifier-app[bot] @ ebe1601c784b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_ReadUnchangedOnRecorderFailure$' -v > "${TMPDIR:-/tmp}/b31-fail.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_ReadUnchangedOnRecorderFailure' "${TMPDIR:-/tmp}/b31-fail.out"` | pass exit=0 sandbox=container-netns | sha256:65a645fec4fb | 2026-11-19 | assay-verifier-app[bot] @ ebe1601c784b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | pass exit=0 sandbox=container-netns | sha256:f99eb1e0d71c | 2026-11-19 | assay-verifier-app[bot] @ ebe1601c784b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | pass exit=0 sandbox=container-netns | sha256:dfedeac01d9e | 2026-11-19 | assay-verifier-app[bot] @ ebe1601c784b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | pass exit=0 sandbox=container-netns | sha256:26180ac5cf64 | 2026-11-19 | assay-verifier-app[bot] @ ebe1601c784b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:4f4159c7da13 | 2026-11-19 | assay-verifier-app[bot] @ ebe1601c784b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | fail exit=2 sandbox=container-netns | sha256:5a563f3b392c | 2026-11-19 | assay-verifier-app[bot] @ ebe1601c784b (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:a04de6435dde967254bbea1ddaf40fb12d67dcbfdb6a3c2291c8b82efdea4664
+Container-Image: sha256:9e1c42a6c8a894ff2e81915f3247ce300f7d7ee0f436321c4c4880ce9b0b3c4f
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#7240 run=33223d7ce5de5cc456715c7591be95f207575a9d412ff0f56e81dbb2fffdcc7d source=ebe1601c784b5e412590e7c6b814854a0f8ef791 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=33223d7ce5de5cc456715c7591be95f207575a9d412ff0f56e81dbb2fffdcc7d source=ebe1601c784b5e412590e7c6b814854a0f8ef791 tree=sha256:a04de6435dde967254bbea1ddaf40fb12d67dcbfdb6a3c2291c8b82efdea4664 witness=sha256:1f0c70c77e206dbea39ab3dc483480deffbd40a7d2c1b25d032da25dc0d78887 opened=2026-11-19T20:23:39Z closed=2026-11-19T20:32:22Z before=receipt after=check-verifier
+
+Row results, one class per row:
+
+- Rows 2–8 pass in the container.
+- Row 1 could not run to a verdict on this instrument (the witness cell reads fail exit=1). It finished inside the raised limit this time. A supplemental re-run of the same command in the same image and envelope, outside the bracket and for no credit (20:32:32Z–20:43:40Z), passed 69 packages and failed 5. Every CI-reader package passed (cmd/deskflip, cmd/deskboard, cmd/deskdispatch, cmd/deskpost, cmd/deskautolane, cmd/deskmonitor, cmd/deskroster, cmd/deskdisposition), as did cmd/deskevidence and internal/deskkit, which holds the delivered code (496.3 s). Three failures are the open runner gaps of #6547: cmd/deskinbox (TestParityWalk, TestParityHTMLLoginShapes: "jq: error: scan/2 is not defined", the image ships jq 1.6), cmd/deskperf (TestV4ReadReportFlow: its child build of deskperf tries to download modules offline) and cmd/desksourceguard (TestDefaultPlatform: derived platform "linux-arm64" is not one desk-tools publishes). The other two, cmd/deskpreflight and cmd/deskwt, came from that probe's own envelope (no roster in HOME; git --global writes refused against GIT_CONFIG_GLOBAL=/dev/null): a second supplemental probe of just those two packages, with the roster copy in HOME and no GIT_CONFIG variables (20:44:20Z–20:45:33Z), exited 0 with both ok. No failing test is in a file the delivering change touched. The probes carry no acceptance credit and do not prove which tests failed inside the admitted row.
+- Row 9 could not run (check-definition; the witness cell reads pass exit=0). On merged main the command has no delivery diff to judge: a supplemental host run at this source printed "consumers: no brief files in the diff against ebe1601c784b… — nothing to corroborate" and exited 0, so the routing property is never observed (#5346). Per driver ruling (a) on medici-finance/assay#4560, the next actor is #3481.
+- Row 10 could not run (the witness cell reads fail exit=2). Its Command reads `~/.config/assay/ci-checks.jsonl`, and admitted rows get their own fresh, empty HOME (#6773), so jq stops on the missing file before it reads a record; the container holds no desk-host state at all. The forge dereference half of its Expect was not run, because no admitted read of the record file exists to compare against. The row is routed in #6991 (needs-decision).
+
+statusgen verifyrun --check on this brief reports 8 pass and 2 fail (exit 1), because it reads the witness cells as written: row 9's pass exit=0 and rows 1 and 10's fail cells. The classification above is the standing one for those three rows (a row stopped before its property is observed is could-not-run; a consumers row with nothing to corroborate earns no credit), so this pass counts 7 pass and 3 could-not-run.
+
+Credit: statusgen verifyrun --bracket-digest --credit on the closed witness file printed credit=could-not-check (the file sits outside a git work tree), so the attempt is recorded uncredited (credit-unchecked) until landing.
+
+Risk literals: tools/desk/internal/deskkit/cicheckhistory.go is byte-identical to 9c845402c8c0, and each literal was re-read at this source on the same line:
+
+- CICheckSchema = "ci-check-v1" (line 47)
+- ciMaxWriteLine = 64 << 10 (61)
+- ciMaxReadLine = 1 << 20 (64)
+- key separator "\x1f" (97)
+- ciLockWait = 2 * time.Second (104)
+- directory mode 0o700 (375)
+- file mode 0o600 (426) and lock-file mode 0o600 (470)
+- group/other mask 0o077 (449–450)
+- lock poll 10 * time.Millisecond (488)
+
+The ranking is unchanged:
+
+1. The privacy modes and the mask, because a disclosure cannot be undone.
+2. The bounded lock wait, because it bounds latency on the flip and board read paths.
+3. The schema, key and size literals. These are analysis-integrity identifiers whose vocabulary the Task defines.
+4. The poll interval.
+
+The brief's risk block is all "no", and no row's Command or Expect carries a risk-bearing keyword. So no fail-first witness is owed, and none was run.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner permissions.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a busy lock adds at most 2 s to a flip or board read.
+
+Post-edit checks, run in the home after this subsection was written:
+
+- `deskdispatch --check-verifier --root <home> --brief docs/streams/desk-supervision/brief-31-ci-check-history.md` exited 0. It printed "Issue":7240 with Run 33223d7ce5de…, Source ebe1601c784b…, Model claude-opus-5-5, Tier strong and capability verifier-attestation=checked-clean, tool v1.0.89.
+- `statusgen verifyrun --bracket-digest --witness docs/streams/desk-supervision/brief-31-ci-check-history.md` exited 0. Its line for this subsection reads "bracket=L859 header=L843 witness=sha256:1f0c70c77e206dbea39ab3dc483480deffbd40a7d2c1b25d032da25dc0d78887 recorded=sha256:1f0c70c77e206dbea39ab3dc483480deffbd40a7d2c1b25d032da25dc0d78887 verdict=match span-lines=tree-digest:1,container-image:1,attestation:1".
+
+**VERIFY: BLOCKED** — 7 of 10 rows pass the container-netns bracket witness (2–8), and the bracket digest matches. Rows 1, 9 and 10 could not run: row 1 stops on the runner gaps of #6547 outside the delivered code, row 9's command has nothing to corroborate on merged main (next actor #3481, per ruling (a) on medici-finance/assay#4560), and row 10 reads a path under HOME that admitted rows never carry (#6991). No acceptance obligation was observed failing in the deliverable.
+
+Next actor: #6547 for row 1 (runner image: jq 1.7 or later, offline deskperf child build, linux-arm64 platform), #3481 for row 9, and the driver decision on #6991 for row 10. Status remains implemented.
+
+### Non-implementer verification — 2026-11-24
+
+This re-run is at merged main f7e97e6a9e47 (delivery: squash ccc4318c397d, #2423), under desk tools v1.0.92 with a fresh admission (attestation #7575). Since the 2026-11-19 source ebe1601c784b, the delivered record writer, its tests, its mutation manifest, the ci-check-v1 schema doc, deskflip's cicheck_test.go, the changelog fragment, forgeresolve.go and its test are byte-identical. Four delivered files changed through later merges. In outboundforge.go only backendOf changed: it now also unwraps the evidence-landing read scope (#5913). The three recording read overrides (ChecksAtHead, ListOpenChanges and ReviewQueueSnapshot, lines 257, 269 and 285) are unchanged. In forge.go and forge_github.go, the REST ChecksAtHead read now also fills CheckRun.URL, RunID and JobID. CICheckRecord has no such field and cicheckhistory.go is byte-identical, so none of them reaches a record. No changed line touches RollupNode or the databaseId selections. The databaseId selections the attempt key reads are still in both rollup queries (forge_github.go:865, :897), and the rollup mapping still routes them through checkRunID (:1126). The README's CI check history paragraph is unchanged.
+
+Runner class: container-netns. The verify-runner v1.0.92 image (sha256:d3d958719dea…) ran natively on linux/arm64 with statusgen v1.0.92, go 1.27.4, git 2.56.1 and jq 1.6. The container ran with these settings:
+
+- network: --network none
+- filesystem: read-only root, with a 20 GiB exec tmpfs at /tmp carrying HOME, TMPDIR and GOCACHE
+- privileges: all capabilities dropped, no-new-privileges, private IPC, an init process, uid 501
+- Go: GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly
+- module cache: the fresh one the open step downloaded against the home's go.sum for every listed module root, mounted read-only at /go/pkg/mod (Module-Cache line below)
+- roster: the open step's --roster-copy (sha256:8ae054f4fdd1), mounted read-only at /run/assay-roster/roster.env
+- mounts: the verified tree and its git dir, read-only
+- git: GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_COUNT=0, GIT_TERMINAL_PROMPT=0 (the declared verifier Git environment); no git configuration entry was injected
+
+The run added a read-only /etc/passwd and /etc/group (the image's own files plus one entry for uid 501), disclosed here. The container run passed --timeout 40m to verifyrun. No row Command, filter or sandbox setting changed.
+
+The open step's module download completed on its first try. The bracket opened at 17:37:14Z and closed at 17:56:12Z, and the bracket digest reports verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The container run covered the whole table, rows 1–10, in one attempt (17:37:34Z–17:55:37Z).
+
+Container witness, rows 1–10, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/...` | fail exit=1 sandbox=container-netns | sha256:6143079ab691 | 2026-11-24 | assay-verifier-app[bot] @ f7e97e6a9e47 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_RecordsBothKinds$' -v > "${TMPDIR:-/tmp}/b31-kinds.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_RecordsBothKinds' "${TMPDIR:-/tmp}/b31-kinds.out"` | pass exit=0 sandbox=container-netns | sha256:82ff82e2c8dc | 2026-11-24 | assay-verifier-app[bot] @ f7e97e6a9e47 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_Dedupe$' -v > "${TMPDIR:-/tmp}/b31-dedupe.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_Dedupe' "${TMPDIR:-/tmp}/b31-dedupe.out"` | pass exit=0 sandbox=container-netns | sha256:80890170167e | 2026-11-24 | assay-verifier-app[bot] @ f7e97e6a9e47 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_NoExtraForgeReads$' -v > "${TMPDIR:-/tmp}/b31-reads.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_NoExtraForgeReads' "${TMPDIR:-/tmp}/b31-reads.out"` | pass exit=0 sandbox=container-netns | sha256:d2e188ad6869 | 2026-11-24 | assay-verifier-app[bot] @ f7e97e6a9e47 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_ReadUnchangedOnRecorderFailure$' -v > "${TMPDIR:-/tmp}/b31-fail.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_ReadUnchangedOnRecorderFailure' "${TMPDIR:-/tmp}/b31-fail.out"` | pass exit=0 sandbox=container-netns | sha256:2f2c3af0c7b9 | 2026-11-24 | assay-verifier-app[bot] @ f7e97e6a9e47 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | pass exit=0 sandbox=container-netns | sha256:28d9feefc3d8 | 2026-11-24 | assay-verifier-app[bot] @ f7e97e6a9e47 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | pass exit=0 sandbox=container-netns | sha256:dfedeac01d9e | 2026-11-24 | assay-verifier-app[bot] @ f7e97e6a9e47 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | pass exit=0 sandbox=container-netns | sha256:0986d7574381 | 2026-11-24 | assay-verifier-app[bot] @ f7e97e6a9e47 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:3658caacc7e7 | 2026-11-24 | assay-verifier-app[bot] @ f7e97e6a9e47 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | fail exit=2 sandbox=container-netns | sha256:84f3b04d10ed | 2026-11-24 | assay-verifier-app[bot] @ f7e97e6a9e47 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:4658ba1b5b06e4f45dbbc88207aa95ac62c12d294cd5bccdb02b9cb2937c3324
+Container-Image: sha256:d3d958719dea47fc611e096612c1478bcc07376b7f9783f92433ac8faeeee380
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#7575 run=b162fd91fcc4ab821af9c892b6d664d71ee8ad07312b60a8a470271b99ce8f51 source=f7e97e6a9e47467a9d9bb117692541dde0f35dc1 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=b162fd91fcc4ab821af9c892b6d664d71ee8ad07312b60a8a470271b99ce8f51 source=f7e97e6a9e47467a9d9bb117692541dde0f35dc1 tree=sha256:4658ba1b5b06e4f45dbbc88207aa95ac62c12d294cd5bccdb02b9cb2937c3324 witness=sha256:394a9585ec198e7b357976968484a8d08201fee58c20b333165642ce21deebbb opened=2026-11-24T17:37:14Z closed=2026-11-24T17:56:12Z before=receipt after=check-verifier
+
+Row results, one class per row:
+
+- Rows 2–8 pass in the container.
+- Row 1 could not run to a verdict on this instrument (the witness cell reads fail exit=1). Three supplemental re-runs of its scope ran afterwards in the same image and envelope, outside the bracket and for no credit:
+  - The full command (17:56:26Z–18:11:12Z) passed 67 packages and failed 7. Every CI-reader package passed: cmd/deskflip, cmd/deskboard, cmd/deskdispatch, cmd/deskpost, cmd/deskautolane, cmd/deskmonitor, cmd/deskroster and cmd/deskdisposition, as did cmd/deskevidence.
+  - Three of the failures are the open runner gaps of #6547. cmd/deskinbox fails TestParityWalk, TestParityHTMLLoginShapes and TestShowScreenOracle with "jq: error: scan/2 is not defined", because the image still ships jq 1.6. cmd/deskperf fails TestV4ReadReportFlow because its child build of deskperf tries to download modules offline. cmd/desksourceguard fails TestDefaultPlatform: derived platform "linux-arm64" is not one desk-tools publishes.
+  - internal/deskkit, which holds the delivered code, hit go test's default 10-minute package limit. The test running at the time was TestReviewCallerRollback, which builds and runs a nested go test of internal/reviewtest. A second probe of internal/deskkit alone with -timeout 40m (18:11:50Z–18:20:21Z) exited 0: ok in 466.9 s. The 2026-11-19 probe took 496.3 s for the same package. The limit is reached only when the package shares the container with the rest of the suite.
+  - cmd/cellctl (TestScrubbedCellShellSuite/env-scrub) and cmd/deskpreflight (TestRealFixtures, TestRealRepo_GitStorageIsOutOfScope: "LINT: REFUSED configuration") failed because the probe's own envelope has no roster in HOME. The admitted row carries the cause of the cmd/deskwt failure too. Admitted rows keep the declared verifier Git pin GIT_CONFIG_GLOBAL=/dev/null, and six deskwt tests either write global git config during fixture setup ("could not lock config file /dev/null") or depend on a $HOME/.gitconfig that git never reads under the pin (medici-finance/assay#7322). A third probe of just those three packages (18:20:38Z–18:26:34Z), with the roster copy in HOME and no GIT_CONFIG variables, exited 0 with all three ok. That probe lifted the pin, so it does not clear cmd/deskwt for row 1. A later scratch re-run of cmd/deskwt alone at this source, on a darwin host with an empty HOME (22:26:26Z–22:33:54Z, no credit), failed TestMaintenanceHookPolicy, TestRoleInitPartialProvision, TestRoleInitBadTransport, TestRoleFetchCredentialIsolation, TestRoleFetchTLSPathContext and TestAddRoleRefusesWhenGitResolvesAnotherTransport with the declared verifier Git variables set, and passed with none set.
+  - No failing or timed-out test is in a file the delivering change touched. The probes carry no acceptance credit and do not prove which packages failed inside the admitted row.
+- Row 9 could not run (check-definition; the witness cell reads pass exit=0). On merged main the command has no delivery diff to judge. A supplemental host run at this source (17:56:29Z) printed "consumers: no brief files in the diff against f7e97e6a9e47… — nothing to corroborate" and exited 0, so the routing property is never observed. medici-finance/assay#5346 names this brief's bare --consumers row among the rows that pass without judging anything once the brief has merged. The next actor is medici-finance/assay#3481, whose open second case is that --delivery is not bound to the brief's delivering change.
+- Row 10 could not run (the witness cell reads fail exit=2). Its Command reads the record file under HOME, and admitted rows get their own fresh, empty HOME (#6773), so jq stops on the missing file before it reads a record. The container also holds no desk-host state. The forge dereference half of its Expect has no admitted read to compare against. The row is routed in #6991 (needs-decision). As a supplemental host observation (no credit), the desk host's record file at 17:37Z held 4251 records written by deskboard, deskdispatch, deskflip, deskmonitor and deskroster, and the row's jq filter printed 4104 lines from it.
+
+statusgen verifyrun --check on this subsection's table reads the witness cells as written: row 9 as pass exit=0 and rows 1 and 10 as fail. The classification above is the standing one for those three rows: a row stopped before its property is observed is could-not-run, and a consumers row with nothing to corroborate earns no credit. This pass therefore counts 7 pass and 3 could-not-run.
+
+Credit: statusgen verifyrun --bracket-digest --credit on the scratch witness file printed credit=could-not-check, because that file sits outside a git work tree. The outcome record lists the attempt as uncredited (credit-unchecked).
+
+Risk literals: tools/desk/internal/deskkit/cicheckhistory.go is byte-identical to ebe1601c784b, and each literal was re-read at this source on the same line:
+
+- CICheckSchema = "ci-check-v1" (line 47)
+- ciMaxWriteLine = 64 << 10 (61)
+- ciMaxReadLine = 1 << 20 (64)
+- key separator "\x1f" (97)
+- ciLockWait = 2 * time.Second (104)
+- directory mode 0o700 (375)
+- file mode 0o600 (426) and lock-file mode 0o600 (470)
+- group/other mask 0o077 (449–450)
+- lock poll 10 * time.Millisecond (488)
+
+The ranking is unchanged:
+
+1. The privacy modes and the mask, because a disclosure cannot be undone.
+2. The bounded lock wait, because it bounds latency on the flip and board read paths.
+3. The schema, key and size literals. These are analysis-integrity identifiers whose vocabulary the Task defines.
+4. The poll interval.
+
+The brief's risk block is all "no", and no row's Command or Expect carries a risk-bearing keyword. So no fail-first witness is owed, and none was run.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner permissions.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a busy lock adds at most 2 s to a flip or board read.
+
+**VERIFY: BLOCKED** — 7 of 10 rows pass the container-netns bracket witness (2–8), and the bracket digest matches. Rows 1, 9 and 10 could not run. Row 1 stops on the runner gaps of medici-finance/assay#6547, on the declared verifier Git pin that admitted rows keep (cmd/deskwt, medici-finance/assay#7322), and on its package time limit under whole-suite load, all outside the delivered code. Row 9's command has nothing to corroborate on merged main (medici-finance/assay#5346; next actor medici-finance/assay#3481). Row 10 reads a path under HOME that admitted rows never carry (medici-finance/assay#6991). No acceptance obligation was observed failing in the deliverable.
+
+Next actor: medici-finance/assay#6547 for row 1 (runner image: jq 1.7 or later, offline deskperf child build, linux-arm64 platform), and medici-finance/assay#7322 for row 1's cmd/deskwt tests under the admitted GIT_CONFIG_GLOBAL=/dev/null pin; row 1 also needs a runner on which internal/deskkit finishes inside go test's 10-minute package limit under whole-suite load. medici-finance/assay#3481 for row 9, and the driver decision on medici-finance/assay#6991 for row 10. Status remains implemented.
+
+### Non-implementer verification — 2026-11-25
+
+This re-run is at merged main 77ff0f2222a2 (delivery: squash ccc4318c397d, #2423), under desk tools v1.0.94 with a fresh admission (attestation #7675). Since the 2026-11-24 source f7e97e6a9e47, the only delivered paths that changed are this brief (its Evidence landing) and tools/desk/README.md. The README changes are four hunks outside its CI check history paragraph, which is unchanged. The record writer, its tests, its mutation manifest, the ci-check-v1 schema doc, outboundforge.go, forge.go, forge_github.go, deskflip's cicheck_test.go, its golden fixture, forgeresolve.go and its test are byte-identical. The changelog fragment, changelog/desk-supervision-31.md, is absent at both sources; the v1.0.39 changelog aggregation cleared it. The databaseId selections the attempt key reads are still in both rollup queries (forge_github.go:865, :897), and the rollup mapping still routes them through checkRunID (:1126).
+
+Runner class: container-netns. The verify-runner v1.0.94 image (sha256:79e23ec185b1…, the digest the house release pin names) ran natively on linux/arm64 with statusgen v1.0.94, go 1.27.4, git 2.56.1 and jq 1.6. The container ran with these settings:
+
+- network: --network none
+- filesystem: read-only root, with a 20 GiB exec tmpfs at /tmp carrying HOME, TMPDIR and GOCACHE
+- privileges: all capabilities dropped, no-new-privileges, private IPC, an init process, uid 501
+- Go: GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly
+- module cache: the fresh one the open step downloaded against the home's go.sum for every listed module root, mounted read-only at /go/pkg/mod (Module-Cache line below)
+- roster: the open step's --roster-copy (sha256:8ae054f4fdd1), mounted read-only at /run/assay-roster/roster.env
+- mounts: the verified tree and its git dir, read-only
+- git: GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_COUNT=0, GIT_TERMINAL_PROMPT=0 (the declared verifier Git environment); no git configuration entry was injected
+
+The run added a read-only /etc/passwd and /etc/group (the image's own files plus one entry for uid 501), disclosed here. The container run passed --timeout 40m to verifyrun. No row Command, filter or sandbox setting changed.
+
+The open step's module download completed on its first try. The bracket opened at 03:55:51Z and closed at 04:01:34Z, and the bracket digest reports verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The container run covered the whole table, rows 1–10, in one attempt (03:56:01Z–04:01:18Z).
+
+Container witness, rows 1–10, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/...` | fail exit=1 sandbox=container-netns | sha256:adaefd30d0ba | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_RecordsBothKinds$' -v > "${TMPDIR:-/tmp}/b31-kinds.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_RecordsBothKinds' "${TMPDIR:-/tmp}/b31-kinds.out"` | pass exit=0 sandbox=container-netns | sha256:82ff82e2c8dc | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_Dedupe$' -v > "${TMPDIR:-/tmp}/b31-dedupe.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_Dedupe' "${TMPDIR:-/tmp}/b31-dedupe.out"` | pass exit=0 sandbox=container-netns | sha256:c14d30247d7d | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_NoExtraForgeReads$' -v > "${TMPDIR:-/tmp}/b31-reads.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_NoExtraForgeReads' "${TMPDIR:-/tmp}/b31-reads.out"` | pass exit=0 sandbox=container-netns | sha256:abfb1211696b | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_ReadUnchangedOnRecorderFailure$' -v > "${TMPDIR:-/tmp}/b31-fail.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_ReadUnchangedOnRecorderFailure' "${TMPDIR:-/tmp}/b31-fail.out"` | pass exit=0 sandbox=container-netns | sha256:98264bacd569 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | pass exit=0 sandbox=container-netns | sha256:34ab899c6784 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | pass exit=0 sandbox=container-netns | sha256:dfedeac01d9e | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | pass exit=0 sandbox=container-netns | sha256:85b0285f6c4a | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:178c9ae83e9a | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | fail exit=2 sandbox=container-netns | sha256:999024fcb921 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:9f9dc8e41b551f84bcb466458b62ba7a4d70436974ad0e17cc8ba433bcd1ccc6
+Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#7675 run=9087c0a8acb4da0af5563cb43ef87c5456a6040691255c7d9f30ab4b63f09d1f source=77ff0f2222a28df926c38ad30fea4a368173712e brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=9087c0a8acb4da0af5563cb43ef87c5456a6040691255c7d9f30ab4b63f09d1f source=77ff0f2222a28df926c38ad30fea4a368173712e tree=sha256:9f9dc8e41b551f84bcb466458b62ba7a4d70436974ad0e17cc8ba433bcd1ccc6 witness=sha256:ad39339af4cb8ef71b0617a781b7cf8ce76d5a451ad84abdc5247256a16f2ee5 opened=2026-11-25T03:55:51Z closed=2026-11-25T04:01:34Z before=receipt after=check-verifier
+
+Row results, one class per row:
+
+- Rows 2–8 pass in the container.
+- Row 1 could not run to a verdict on this instrument (the witness cell reads fail exit=1). A supplemental re-run of the full command ran afterwards in the same image and envelope, without the roster mount, outside the bracket and for no credit (04:01:46Z–04:08:06Z, exit 1):
+  - It passed 68 packages and failed 6. Every CI-reader package passed: cmd/deskflip, cmd/deskboard, cmd/deskdispatch, cmd/deskpost, cmd/deskautolane, cmd/deskmonitor, cmd/deskroster and cmd/deskdisposition, as did cmd/deskevidence. internal/deskkit, which holds the delivered code, passed inside go test's default package limit this time (ok in 308.8 s).
+  - Three of the failures are the open runner gaps of medici-finance/assay#6547. cmd/deskinbox fails TestParityHTMLLoginShapes, TestShowScreenOracle and its parity tests with "jq: error: scan/2 is not defined", because the image still ships jq 1.6. cmd/deskperf fails TestV4ReadReportFlow because its child build of deskperf tries to look modules up with GOPROXY=off. cmd/desksourceguard fails TestDefaultPlatform: derived platform "linux-arm64" is not one desk-tools publishes.
+  - cmd/deskwt fails its role-init and maintenance fixture tests under the declared verifier Git pin, which admitted rows keep (fixture setup "git config --global ...: exit status 255"; medici-finance/assay#7322).
+  - cmd/deskpreflight (TestRealFixtures, TestRealRepo_GitStorageIsOutOfScope) and cmd/cellctl (TestScrubbedCellShellSuite/check-roster) fail where the probe's own envelope has no roster in HOME. cmd/cellctl's binary tests also fail building cellctl with "error obtaining VCS status: exit status 128". A plain go build of cmd/cellctl in the same image, mounts and Git environment (no credit) exited 0, and git status and git log read the tree there. The cause is not isolated and is tracked in #7788. cmd/cellctl is outside the delivered code.
+  - No failing test is in a file the delivering change touched. The probe carries no acceptance credit and does not prove which packages failed inside the admitted row.
+- Row 9 could not run (check-definition; the witness cell reads pass exit=0). On merged main the command has no delivery diff to judge. A supplemental host run at this source (04:01:54Z) printed "consumers: no brief files in the diff against 77ff0f2222a28df926c38ad30fea4a368173712e — nothing to corroborate" and exited 0, so the routing property is never observed. medici-finance/assay#5346 names this brief's bare --consumers row among the rows that pass without judging anything once the brief has merged. The next actor is medici-finance/assay#3481, whose open second case is that --delivery is not bound to the brief's delivering change.
+- Row 10 could not run (the witness cell reads fail exit=2). Its Command reads the record file under HOME, and admitted rows get their own fresh, empty HOME (#6773), so jq stops on the missing file before it reads a record. The container also holds no desk-host state. The forge dereference half of its Expect has no admitted read to compare against. The row is routed in medici-finance/assay#6991 (needs-decision, no driver ruling yet). As a supplemental host observation (no credit), the desk host's record file at 04:01Z held 3855 records written by deskboard, deskmonitor, deskdispatch, deskflip, deskdisposition and deskroster, and the row's jq filter printed 3685 lines from it. The forge dereference was not run.
+
+statusgen verifyrun --check on this subsection's table reads the witness cells as written: row 9 as pass exit=0 and rows 1 and 10 as fail. The classification above is the standing one for those three rows: a row stopped before its property is observed is could-not-run, and a consumers row with nothing to corroborate earns no credit. This pass therefore counts 7 pass and 3 could-not-run.
+
+Credit: statusgen verifyrun --bracket-digest --credit on the scratch witness file printed credit=could-not-check, because that file sits outside a git work tree. After this Evidence landed, the same check on the landed brief with --source 77ff0f2222a2 printed verdict=match credit=credited for this subsection's bracket (opened 03:55:51Z, closed 04:01:34Z). Attempt 1 (03:56:01Z–04:01:18Z) is the only attempt inside it, so the outcome record lists that attempt as credited.
+
+Risk literals: tools/desk/internal/deskkit/cicheckhistory.go is byte-identical to f7e97e6a9e47, and each literal was re-read at this source on the same line:
+
+- CICheckSchema = "ci-check-v1" (line 47)
+- ciMaxWriteLine = 64 << 10 (61)
+- ciMaxReadLine = 1 << 20 (64)
+- key separator "\x1f" (97)
+- ciLockWait = 2 * time.Second (104)
+- directory mode 0o700 (375)
+- file mode 0o600 (426) and lock-file mode 0o600 (470)
+- group/other mask 0o077 (449–450)
+- lock poll 10 * time.Millisecond (488)
+
+The ranking is unchanged:
+
+1. The privacy modes and the mask, because a disclosure cannot be undone.
+2. The bounded lock wait, because it bounds latency on the flip and board read paths.
+3. The schema, key and size literals. These are analysis-integrity identifiers whose vocabulary the Task defines.
+4. The poll interval.
+
+The brief's risk block is all "no", and no row's Command or Expect carries a risk-bearing keyword. So no fail-first witness is owed, and none was run.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner permissions.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a busy lock adds at most 2 s to a flip or board read.
+
+**VERIFY: BLOCKED** — 7 of 10 rows pass the container-netns bracket witness (2–8), and the bracket digest matches. Rows 1, 9 and 10 could not run. Row 1 stops on the runner gaps of medici-finance/assay#6547 and on the declared verifier Git pin that admitted rows keep (cmd/deskwt, medici-finance/assay#7322), and on a cmd/cellctl test build that cannot read VCS status (#7788), all outside the delivered code. Row 9's command has nothing to corroborate on merged main (medici-finance/assay#5346; next actor medici-finance/assay#3481). Row 10 reads a path under HOME that admitted rows never carry (medici-finance/assay#6991). No acceptance obligation was observed failing in the deliverable.
+
+Next actor: medici-finance/assay#6547 for row 1 (runner image: jq 1.7 or later, offline deskperf child build, linux-arm64 platform), and medici-finance/assay#7322 for row 1's cmd/deskwt tests under the admitted GIT_CONFIG_GLOBAL=/dev/null pin; #7788 for row 1's cmd/cellctl VCS-status build failure. medici-finance/assay#3481 for row 9, and the driver decision on medici-finance/assay#6991 for row 10. Status remains implemented.
+
+### Non-implementer verification — 2026-12-03
+
+This re-run is at merged main d78ad5a18857 (delivery: squash ccc4318c397d, #2423), under desk tools v1.0.97 with a fresh admission (attestation medici-finance/assay#8267). Since the 2026-11-25 source 77ff0f2222a2, five delivered paths changed:
+
+- this brief: its Evidence landing.
+- the stream index: another brief's status cell.
+- tools/desk/README.md: hunks outside its CI check history paragraph, which is unchanged.
+- tools/desk/internal/deskkit/forge.go: new Issue and Comment fields.
+- tools/desk/internal/deskkit/forge_github.go: a new open-change rows query that requests no status rollup, an author numeric-id mapping, and an oversize-file blob read.
+
+The record writer, its tests, its mutation manifest, the ci-check-v1 schema doc, outboundforge.go, deskflip's cicheck_test.go and its golden fixture are byte-identical. No change since the 2026-11-25 source touches a check-run or status read, and both rollup queries still select the check-run id. Row 4 is the rows' own guard on extra forge reads. The changelog fragment, changelog/desk-supervision-31.md, is still absent: the v1.0.39 release aggregation consumed it.
+
+Runner class: container-netns. The verify-runner v1.0.97 image (sha256:06f160b2470a…, the digest the release pin names) ran natively on linux/arm64 with statusgen v1.0.97, go 1.27.4, git 2.56.1 and jq 1.6. The container ran with these settings:
+
+- network: --network none
+- filesystem: read-only root, with a 20 GiB exec tmpfs at /tmp carrying HOME, TMPDIR and GOCACHE
+- privileges: all capabilities dropped, no-new-privileges, private IPC, an init process, uid 501
+- Go: GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly
+- module cache: the fresh one the open step downloaded against the home's go.sum for every listed module root, mounted read-only at /go/pkg/mod (Module-Cache line below)
+- roster: the open step's --roster-copy (sha256:f95257488efc), mounted read-only at /run/assay-roster/roster.env
+- mounts: the verified tree and its git dir, read-only
+- git: GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_COUNT=0, GIT_TERMINAL_PROMPT=0 (the declared verifier Git environment); no git configuration entry was injected
+
+The run added a read-only /etc/passwd and /etc/group, disclosed here: the image's own files plus one entry for uid 501. The container run passed --timeout 40m to verifyrun. No row's Command, filter or sandbox setting changed.
+
+The open step's module download completed on its first try. The bracket opened at 16:58:05Z and closed at 17:12:35Z. The bracket digest reports verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1.
+
+The rows are split into two disjoint selections:
+
+- The container bracket ran rows 1–8 in one attempt (16:58:39Z–17:10:58Z).
+- Rows 9 and 10 ran on the host as a --rows 9,10 selection (17:13:09Z–17:13:34Z). Row 9 needs the repository's diff history, and row 10 reads desk-host state.
+
+Container witness, rows 1–8, verbatim:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./internal/deskkit/... ./cmd/...` | fail exit=1 sandbox=container-netns | sha256:80e21470bdd6 | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_RecordsBothKinds$' -v > "${TMPDIR:-/tmp}/b31-kinds.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_RecordsBothKinds' "${TMPDIR:-/tmp}/b31-kinds.out"` | pass exit=0 sandbox=container-netns | sha256:82ff82e2c8dc | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_Dedupe$' -v > "${TMPDIR:-/tmp}/b31-dedupe.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_Dedupe' "${TMPDIR:-/tmp}/b31-dedupe.out"` | pass exit=0 sandbox=container-netns | sha256:99e7d76cef72 | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_NoExtraForgeReads$' -v > "${TMPDIR:-/tmp}/b31-reads.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_NoExtraForgeReads' "${TMPDIR:-/tmp}/b31-reads.out"` | pass exit=0 sandbox=container-netns | sha256:a7afb9ff11ef | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckHistory_ReadUnchangedOnRecorderFailure$' -v > "${TMPDIR:-/tmp}/b31-fail.out" 2>&1 && grep -F -e '--- PASS: TestCICheckHistory_ReadUnchangedOnRecorderFailure' "${TMPDIR:-/tmp}/b31-fail.out"` | pass exit=0 sandbox=container-netns | sha256:62f4a53823fb | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskflip/ -run '^TestFlip_LeavesCICheckRecords$' -v > "${TMPDIR:-/tmp}/b31-flow.out" 2>&1 && grep -F -e '--- PASS: TestFlip_LeavesCICheckRecords' "${TMPDIR:-/tmp}/b31-flow.out"` | pass exit=0 sandbox=container-netns | sha256:4ed0fbef9957 | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestCICheckRecord_NoFreeTextFields$' -v > "${TMPDIR:-/tmp}/b31-fields.out" 2>&1 && grep -F -e '--- PASS: TestCICheckRecord_NoFreeTextFields' "${TMPDIR:-/tmp}/b31-fields.out"` | pass exit=0 sandbox=container-netns | sha256:dfedeac01d9e | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./internal/deskkit/ -run '^TestForgeSingleConstructionSite$' -v > "${TMPDIR:-/tmp}/b31-site.out" 2>&1 && grep -F -e '--- PASS: TestForgeSingleConstructionSite' "${TMPDIR:-/tmp}/b31-site.out"` | pass exit=0 sandbox=container-netns | sha256:45c5e59f506a | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:86aa8e022f83ca98c8f920a5b263a57422d6931127686fdd0233dda5adf16dea
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8267 run=29f9ed9005fbd1aef6a887afffe156d77679336c6a54295bc427a0c6e031bf5e source=d78ad5a18857a78fb9aee62c7f746e8f02b564f1 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=29f9ed9005fbd1aef6a887afffe156d77679336c6a54295bc427a0c6e031bf5e source=d78ad5a18857a78fb9aee62c7f746e8f02b564f1 tree=sha256:86aa8e022f83ca98c8f920a5b263a57422d6931127686fdd0233dda5adf16dea witness=sha256:3e134a2de5ef38d2d6323d2d47dd5ecd94f5a7127a7869cef0d5db35b5f47a51 opened=2026-12-03T16:58:05Z closed=2026-12-03T17:12:35Z before=receipt after=check-verifier
+
+Host witness, rows 9–10, verbatim (statusgen verifyrun --rows 9,10 on the darwin host, exit 2):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 9 | `statusgen --consumers --root .` | could-not-run exit=- sandbox=unshare — check:ci hermetic execution requires a network-off sandbox, unavailable on this host: the network sandbox uses `unshare --net`, a Linux facility, and this host is darwin. check:ci rows are re-executed network-off by design (verdict-lane/02, R-6 c.6) — run on a Linux runner that provides `unshare --net` | sha256:e3b0c44298fc | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (on-behalf-of human:ian) (forge-identity) |
+| 10 | `jq -r 'select(.kind=="check-run" and (.attempt\|test("^[0-9]+$"))) \| "\(.repo) \(.attempt) \(.conclusion)"' ~/.config/assay/ci-checks.jsonl` | fail exit=2 | sha256:8871fb894c23 | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8267 run=29f9ed9005fbd1aef6a887afffe156d77679336c6a54295bc427a0c6e031bf5e source=d78ad5a18857a78fb9aee62c7f746e8f02b564f1 brief=docs/streams/desk-supervision/brief-31-ci-check-history.md model=claude-opus-5-5 tier=strong
+
+Row results, one class per row:
+
+- Rows 2–8 pass in the container.
+- Row 1 could not run to a verdict on this instrument; the witness cell reads fail exit=1. A supplemental re-run of the full command ran afterwards in the same image and envelope, outside the bracket and for no credit (17:13:03Z–17:25:01Z, exit 1). It passed 69 packages and failed 5:
+  - The delivered code's package passed: internal/deskkit (ok in 493.2 s).
+  - Every CI-reader package passed: cmd/deskflip, cmd/deskboard, cmd/deskdispatch, cmd/deskpost, cmd/deskautolane, cmd/deskmonitor, cmd/deskroster and cmd/deskdisposition. So did cmd/deskevidence.
+  - cmd/cellctl passed this time, so the VCS-status build failure of medici-finance/assay#7788 was not observed.
+  - Three failures are the open runner gaps of medici-finance/assay#6547:
+    - cmd/deskinbox fails its parity, show and risk-veto tests with "jq: error: scan/2 is not defined", because the image still ships jq 1.6.
+    - cmd/deskperf fails TestV4ReadReportFlow because its child build of deskperf tries to download modules under GOPROXY=off.
+    - cmd/desksourceguard fails TestDefaultPlatform with: derived platform "linux-arm64" is not one desk-tools publishes.
+  - cmd/deskwt fails its maintenance-hook and role-init fixture tests under the declared verifier Git pin, which admitted rows keep (medici-finance/assay#7322). The fixture setup fails with "git config --global ...: exit status 255" and "error: could not lock config file /dev/null: Permission denied".
+  - cmd/deskpreflight fails TestRealFixtures and TestRealRepo_GitStorageIsOutOfScope with "statusgen --lint exited 5 ... LINT: REFUSED configuration", because the probe's own envelope has no roster in HOME.
+  - No failing test is in a file the delivering change touched. The probe carries no acceptance credit and does not prove which packages failed inside the admitted row.
+- Row 9 could not run. The host witness cell carries the sandbox refusal verbatim: darwin has no unshare --net network-off sandbox. Even where the row can run, on merged main the command has no delivery diff to judge (check-definition). A supplemental host run at this source (17:13:53Z, no credit) printed "consumers: no brief files in the diff against d78ad5a18857a78fb9aee62c7f746e8f02b564f1 — nothing to corroborate" and exited 0, so the routing property is never observed. medici-finance/assay#5346 names this brief's bare --consumers row among the rows that pass without judging anything once the brief has merged. The next actor is medici-finance/assay#3481, whose open second case is that --delivery is not bound to the brief's delivering change.
+- Row 10 could not run; the host witness cell reads fail exit=2. Exit 2 is jq's could-not-open status. Its Command reads the record file under HOME, and admitted rows run with their own fresh, empty HOME (medici-finance/assay#6773), so jq stops before it reads a record. The forge-dereference half of its Expect has no admitted read to compare against. The row is routed in medici-finance/assay#6991, which is needs-decision with no driver ruling yet.
+
+  A supplemental host observation (17:13:59Z, no credit) read the desk host's record file:
+  - it held 7726 ci-check-v1 records: 7459 check-run and 267 status;
+  - deskboard wrote 5240 of them, deskmonitor 2267, deskdispatch 193, deskroster 19 and deskflip 7;
+  - the row's jq filter exited 0 and printed 7459 lines.
+
+  No forge dereference was run.
+
+statusgen verifyrun --check reads these witness cells as written: rows 1 and 10 as fail, and row 9 as could-not-run. The classification above is the standing one for those three rows: a row stopped before its property is observed is could-not-run, and a consumers row with nothing to corroborate earns no credit. This pass therefore counts 7 pass and 3 could-not-run.
+
+Credit: statusgen verifyrun --bracket-digest --credit on the scratch witness file printed credit=could-not-check, because that file sits outside a git work tree. Attempt 1, the container run of rows 1–8 (16:58:39Z–17:10:58Z), is the only attempt inside the bracket, which opened at 16:58:05Z and closed at 17:12:35Z. Attempt 2, the host run of rows 9–10 (17:13:09Z–17:13:34Z), is outside the bracket and earns no credit.
+
+Risk literals: tools/desk/internal/deskkit/cicheckhistory.go is byte-identical to 77ff0f2222a2, and each literal was re-read at this source on the same line:
+
+- CICheckSchema = "ci-check-v1" @ tools/desk/internal/deskkit/cicheckhistory.go:47
+- ciMaxWriteLine = 64 << 10 @ tools/desk/internal/deskkit/cicheckhistory.go:61
+- ciMaxReadLine = 1 << 20 @ tools/desk/internal/deskkit/cicheckhistory.go:64
+- record key separator = "\x1f" @ tools/desk/internal/deskkit/cicheckhistory.go:97
+- ciLockWait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104
+- directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375
+- file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426
+- group/other mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 (cleared at 450)
+- lock-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:470
+- lock poll = 10 * time.Millisecond @ tools/desk/internal/deskkit/cicheckhistory.go:488
+
+The ranking is unchanged:
+
+1. The privacy modes and the mask, because a disclosure cannot be undone.
+2. The bounded lock wait, because it bounds latency on the flip and board read paths.
+3. The schema, key and size literals. These are analysis-integrity identifiers whose vocabulary the Task defines.
+4. The poll interval.
+
+The brief's risk block is all "no", and no row's Command or Expect carries a risk-bearing keyword. So no fail-first witness is owed, and none was run.
+
+RISK-VALUE: DERIVED — state-directory mode = 0o700 @ tools/desk/internal/deskkit/cicheckhistory.go:375 — Task 5 fixes the directory at 0700, so only the owning account can list, create or traverse record files.
+RISK-VALUE: DERIVED — record-file mode = 0o600 @ tools/desk/internal/deskkit/cicheckhistory.go:426 — Task 5 fixes the file at 0600, so only the owner can read or append records; the lock file uses the same 0o600 at line 470.
+RISK-VALUE: DERIVED — group/other permission mask = 0o077 @ tools/desk/internal/deskkit/cicheckhistory.go:449 — octal 077 is exactly the group and other rwx bits; clearing them at line 450 narrows a pre-existing wider file to owner-only without adding owner permissions.
+RISK-VALUE: DERIVED — recorder lock wait = 2 * time.Second @ tools/desk/internal/deskkit/cicheckhistory.go:104 — Task 4 bounds the lock wait at ≤ 2 s before the batch is dropped, so a busy lock adds at most 2 s to a flip or board read.
+
+**VERIFY: BLOCKED** — 7 of 10 rows pass the container-netns bracket witness (2–8), and the bracket digest matches. Rows 1, 9 and 10 could not run:
+
+- Row 1 stops on the runner gaps of medici-finance/assay#6547, on the declared verifier Git pin that admitted rows keep (cmd/deskwt, medici-finance/assay#7322), and on a probe-envelope roster refusal in cmd/deskpreflight, all outside the delivered code.
+- Row 9 has no network-off sandbox on the darwin host, and its command has nothing to corroborate on merged main (medici-finance/assay#5346; next actor medici-finance/assay#3481).
+- Row 10 reads a path under HOME that admitted rows never carry (medici-finance/assay#6991).
+
+No acceptance obligation was observed failing in the deliverable.
+
+Next actors:
+
+- Row 1: medici-finance/assay#6547 (runner image: jq 1.7 or later, an offline deskperf child build, the linux-arm64 platform), and medici-finance/assay#7322 for the cmd/deskwt tests under the admitted GIT_CONFIG_GLOBAL=/dev/null pin.
+- Row 9: medici-finance/assay#3481.
+- Row 10: the driver decision on medici-finance/assay#6991.
+
+Status remains implemented.
 
 ## Review
 Gate: model (from frontmatter — all four risk answers no). Reviewer records verdict + date in the stream README table.

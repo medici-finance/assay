@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -20,6 +21,7 @@ var scrubbedEnvKeys = []string{
 	"HOME", "ZDOTDIR", "SHELL", "PATH", "TMPDIR", "KUBECONFIG", "ASSAY_CONFIG_HOME", envAssayTelemetry,
 	"GH_CONFIG_DIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT",
 	"CODEX_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "DESK_LOOP", "DESK_SESSION", "DESK_ROOTS", "TERM", "LANG",
+	envCellDBDSN, envCellDBPassfile, "GITLAB_API_BASE",
 }
 
 // scrubbedHarnessPath resolves the harness binary ONCE, on the PARENT shell's PATH — the one
@@ -44,70 +46,84 @@ func scrubbedHarnessPath(harness string) string {
 //
 // Switching on scrubbedEnvKeys itself is what keeps the [plan] lines, the live launch and this
 // function from drifting apart: a KEY added to the list with no case arm here is a silent no-op,
-// caught by the parity diff.
-func (c *Cell) scrubbedEnvValue(key, role, harness, session, composedPath string) string {
+// caught by the parity diff. An error is a value this cell cannot compose (an unexportable forge
+// endpoint); the launch dies on it, `check` reports it as a row.
+func (c *Cell) scrubbedEnvValue(key, role, harness, session, composedPath string) (string, error) {
 	switch key {
 	case envAssayTelemetry:
 		if !c.Env.IsSet(envAssayTelemetry) {
-			return "" // env -i already makes an absent opt-in off
+			return "", nil // env -i already makes an absent opt-in off
 		}
-		return c.telemetryValue()
+		return c.telemetryValue(), nil
 	case "HOME":
-		return c.Home
+		return c.Home, nil
 	case "ZDOTDIR":
-		return c.Home
+		return c.Home, nil
 	case "SHELL":
 		// The oracle emits $BASH — the interpreter bash itself resolved for the script, which
 		// under `#!/usr/bin/env bash` is the FIRST bash on PATH. The port has no interpreter of
 		// its own, so it resolves the same thing the same way rather than passing the launching
 		// shell's $SHELL through (which would be a parent-derived value the scrub exists to
 		// keep out).
-		return lookBash()
+		return lookBash(), nil
 	case "PATH":
-		return composedPath
+		return composedPath, nil
 	case "TMPDIR":
-		return filepath.Join(c.Dir, "tmp")
+		return filepath.Join(c.Dir, "tmp"), nil
 	case "KUBECONFIG":
 		// The cluster-isolation control. Row 5's mutation drops exactly this line, and row 13
 		// re-proves it is still here in a build with no `parity` tag.
-		return "/dev/null"
+		return "/dev/null", nil
 	case "ASSAY_CONFIG_HOME":
-		return c.Config
+		return c.Config, nil
 	case "GH_CONFIG_DIR":
-		return filepath.Join(c.Home, ghConfigRelPath)
+		return filepath.Join(c.Home, ghConfigRelPath), nil
 	case "GIT_CONFIG_GLOBAL":
-		return filepath.Join(c.Home, ".gitconfig")
+		return filepath.Join(c.Home, ".gitconfig"), nil
 	case "GIT_CONFIG_NOSYSTEM":
-		return "1"
+		return "1", nil
 	case "GIT_TERMINAL_PROMPT":
-		return "0"
+		return "0", nil
 	case "CODEX_HOME":
 		if harness == "codex" {
-			return filepath.Join(c.Home, ".codex")
+			return filepath.Join(c.Home, ".codex"), nil
 		}
-		return ""
+		return "", nil
 	case "CLAUDE_CONFIG_DIR":
 		if harness == "claude" {
-			return filepath.Join(c.Home, ".claude")
+			return filepath.Join(c.Home, ".claude"), nil
 		}
-		return ""
+		return "", nil
 	case "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION":
 		if harness == "claude" {
-			return "false"
+			return "false", nil
 		}
-		return ""
+		return "", nil
 	case "DESK_LOOP":
-		return role
+		return role, nil
 	case "DESK_SESSION":
-		return session
+		return session, nil
 	case "DESK_ROOTS":
-		return c.Env.Get("CELL_ROOTS")
+		return c.Env.Get("CELL_ROOTS"), nil
 	case "TERM":
-		return c.Env.Get("TERM")
+		return c.Env.Get("TERM"), nil
 	case "LANG":
-		return c.Env.Get("LANG")
+		return c.Env.Get("LANG"), nil
+	case "GITLAB_API_BASE":
+		base, err := c.forgeEndpointExportBase()
+		if err != nil {
+			return "", fmt.Errorf("desk: %w", err)
+		}
+		return base, nil
+	case envCellDBDSN:
+		// "" when CELL_DB_DSN is unset: a cell with no database composes neither variable.
+		dsn, _ := c.cellDBComposed()
+		return dsn, nil
+	case envCellDBPassfile:
+		_, passfile := c.cellDBComposed()
+		return passfile, nil
 	}
-	return ""
+	return "", nil
 }
 
 // ComposedEnv is what `env -i` is handed (Pairs, order irrelevant there) and what the [plan]
@@ -121,26 +137,54 @@ type ComposedEnv struct {
 // CELL_PATH, when cell.env sets it, overrides only the TRAILING system part of the composed
 // PATH — the shim prefix and the resolved harness dir are never overridden.
 func (c *Cell) scrubbedComposeEnv(role, harness, session string) ComposedEnv {
-	harnessDir := scrubbedHarnessPath(harness)
-	tail := scrubbedPathTail
-	if v := c.Env.Get("CELL_PATH"); v != "" {
-		tail = v
+	ce, err := c.scrubbedComposeEnvOn(c.scrubbedComposedPath(scrubbedHarnessPath(harness)), role, harness, session)
+	if err != nil {
+		die("%v", err)
 	}
-	composedPath := strings.Join([]string{
-		filepath.Join(c.Dir, "shim"), deskToolsBin(c.Env), harnessDir, tail,
-	}, ":")
+	return ce
+}
+
+// scrubbedComposeEnvOn is scrubbedComposeEnv on an already composed PATH, returning what it
+// cannot compose instead of dying. `check`'s Codex probe (codexProbe) uses it directly, because a
+// missing harness or an uncomposable environment is a row there, not a refusal.
+func (c *Cell) scrubbedComposeEnvOn(composedPath, role, harness, session string) (ComposedEnv, error) {
 	var ce ComposedEnv
 	for _, k := range scrubbedEnvKeys {
-		v := c.scrubbedEnvValue(k, role, harness, session, composedPath)
+		v, err := c.scrubbedEnvValue(k, role, harness, session, composedPath)
+		if err != nil {
+			return ComposedEnv{}, err
+		}
 		if v == "" {
 			continue
 		}
 		ce.Pairs = append(ce.Pairs, k+"="+v)
 	}
-	ce.Pairs = c.cacheEnv(ce.Pairs)
+	ce.Pairs = c.muharBudgetEnv(ce.Pairs)
+	pairs, err := c.cacheEnvErr(ce.Pairs)
+	if err != nil {
+		return ComposedEnv{}, err
+	}
+	ce.Pairs = pairs
 	ce.Sorted = append([]string(nil), ce.Pairs...)
 	sort.Strings(ce.Sorted)
-	return ce
+	return ce, nil
+}
+
+// scrubbedComposedPath is the composed launch PATH: the cell's shim directory, the desk tools,
+// the resolved harness directory, then the trailing system part — CELL_PATH when cell.env sets
+// it. The launch and `check`'s Codex probe (codexProbe) both read it from here. An empty
+// harnessDir (check, with no harness on PATH) is left out rather than composed as an empty
+// element, which a PATH lookup would read as the current directory.
+func (c *Cell) scrubbedComposedPath(harnessDir string) string {
+	tail := scrubbedPathTail
+	if v := c.Env.Get("CELL_PATH"); v != "" {
+		tail = v
+	}
+	parts := []string{filepath.Join(c.Dir, "shim"), deskToolsBin(c.Env)}
+	if harnessDir != "" {
+		parts = append(parts, harnessDir)
+	}
+	return strings.Join(append(parts, tail), ":")
 }
 
 // lookBash is the composed SHELL value: the first `bash` on PATH, which is exactly what bash

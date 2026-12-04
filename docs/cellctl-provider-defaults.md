@@ -8,8 +8,10 @@ credentials remain in the existing provider credential environment.
 cellctl providers init
 ```
 
-This creates `$CELLS_ROOT/providers.json` with Anthropic, GLM, Kimi and Codex
-profiles. When `CELLS_ROOT` is unset, the file is under
+This creates `$CELLS_ROOT/providers.json` with Anthropic, GLM, Kimi, Codex and
+Cursor profiles. The Cursor profile's model IDs are placeholders to replace with
+exact IDs from your Cursor account
+([Cell model policy](cellctl-model-policy.md#harness-adapters-and-child-agents)). When `CELLS_ROOT` is unset, the file is under
 `${XDG_DATA_HOME:-$HOME/.local/share}/assay/cells/`. Initialization refuses to
 replace an existing file. Installing a newer binary does not overwrite it.
 The checked-in seed is [providers.json](../tools/desk/cmd/cellctl/providers.json).
@@ -56,6 +58,8 @@ The entire catalog is validated, including currently unused providers and desks.
 
 `default_provider` selects the default provider. `CELL_PROVIDER` selects another
 provider for a cell, or `CELL_HARNESS=codex` selects Codex when no provider is set.
+`CELL_HARNESS=cursor` always selects the `cursor` provider; a catalog without one
+refuses Cursor desks.
 The catalog's optional `roles` map selects providers for individual desks:
 
 ```json
@@ -122,7 +126,9 @@ hash, and each role's model, provider and effort. `check` uses the same resolver
 for its role rows; `up` validates every requested role before opening windows.
 Legacy `DESK_MODEL_*` / `TIER_MODEL_*` model pins are superseded while the catalog
 is active; put cell exceptions in the override file instead. With an active
-catalog, `desk/up --set` refuses; use `cellctl set` or edit the files directly.
+catalog, `desk/up --set` refuses only a run that would persist `--model`,
+`--harness` or `--provider`; use `cellctl set` or edit the files directly for
+those. `--kind`, `--cockpit`, `--cadence` and `--tick-budget` persist as usual.
 `up --automate` also refuses because that launch path cannot propagate the policy;
 use live desk windows.
 

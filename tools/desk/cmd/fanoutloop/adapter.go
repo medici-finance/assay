@@ -38,8 +38,11 @@ import (
 // structured Result back. The autonomous cutover — the standing fanout window actually booting this
 // as its driver — is gate:human (BLOCKED-ON-IAN); the SKILL.md repoint is staged, not applied.
 type FanoutLoop struct {
-	Root      string // repo root the default board read scans (STATUS.md + brief files)
-	TargetSHA string // merged-main SHA stamped onto every dispatched Item
+	issueIndex     *deskkit.IssuePRIndex
+	issueBoardRepo string
+	issuePRHolds   []string
+	Root           string // repo root the default board read scans (STATUS.md + brief files)
+	TargetSHA      string // merged-main SHA stamped onto every dispatched Item
 	// RunnerID is intentionally EMPTY for batch-fanout: authorship differs per worker (each draft
 	// PR is authored by the worker App, not this dispatcher), so the engine's author!=runner guard
 	// is disabled and attribution is the adapter's own — exactly the case Config.RunnerID's doc
@@ -83,7 +86,10 @@ type FanoutLoop struct {
 	// live one; tests inject fixtures). The source builds the map with deskkit.RepresentedBriefPRs
 	// over the repo's open+merged PRs — keyed on each PR's `Brief:` trailer, NEVER a branch name (a
 	// branch spelled differently from the derived pattern is exactly the phantom this reconciliation
-	// exists to catch).
+	// exists to catch). A MERGED PR the brief's own `delivery:` list declares `covers: partial` is
+	// work in progress, not the delivery, so the live source sets it aside before routing (#6751,
+	// represented.go): a brief whose only merged PRs are declared partials is not represented and
+	// its row is offered, as statusgen offers it.
 	//
 	// It governs FRESH Next-up rows AND `### Awaiting implementer rework` STATUS.md rows
 	// (#1028: a rework row whose deliverable already merged is a phantom this lane used to
@@ -98,6 +104,32 @@ type FanoutLoop struct {
 	// (the two that consult it) are HELD, so a phantom can never slip through on a failed read, while
 	// the exempt lanes still flow. SelectQueue records the hold reason in freshHeld for the plan output.
 	Represented func() (map[string]deskkit.RepresentedPR, error)
+
+	// Inbox is the addressed-inbox source: open issues labelled `to:<this desk's role>` in the plan's
+	// own repo (the repo --root maps to). nil = NONE (the offline reference build reads no forge); cmdPlan wires the live
+	// source beside the PR index. Each issue is offered in the leading addressed lane only if it
+	// passes the trust, decision and dedupe gates in inbox.go; a source error HOLDS the lane.
+	Inbox func() ([]InboxIssue, error)
+	// IssueClaim reports whether a live dispatch claim names an inbox issue. nil reads the root
+	// checkout's local claim refs; cmdPlan wires the forge listing. An error is could-not-check
+	// and holds that issue.
+	IssueClaim func(repo string, n int) (bool, error)
+	// LabelHistory reads an inbox issue's whole label history for the label-removal hold. nil HOLDS
+	// the inbox lane (an issue is never offered on its current labels alone); cmdPlan wires the
+	// forge read. An error or an incomplete history is could-not-check and holds that issue.
+	LabelHistory func(repo string, n int) (*deskkit.LabelHistory, error)
+	// PlaceholderRoots lists the configured roots whose issue-loop placeholders the inbox lane
+	// dedupes against, beside Root. nil reads deskkit.ConfiguredRoots. An error, or a root that
+	// cannot be resolved, is could-not-check and holds the inbox lane.
+	PlaceholderRoots func() ([]deskkit.RootConfig, error)
+	// DecisionHolds are decision holds carried from an earlier tick. SelectQueue re-reads each
+	// one's decision issue on EVERY call: a closed issue carrying `human-decided` lifts the hold;
+	// an open one (or one closed without that label, or an unreadable one) keeps it, and the held
+	// item is withheld from the queue.
+	DecisionHolds []CarriedHold
+	// ReadDecisionHold overrides how a carried hold's issue is re-read. nil reads it through the
+	// session's forge (deskkit.RereadDecisionHold). Tests inject here.
+	ReadDecisionHold func(repo deskkit.ForgeRepo, issue int) deskkit.DecisionHold
 
 	// Emit is where interim-mode dispatch instructions are printed. nil = stdout.
 	Emit io.Writer
@@ -137,6 +169,64 @@ type FanoutLoop struct {
 	// under mu, so a re-poll never reports a stale run's diagnostics.
 	landedUnreconciled []landedRow
 	freshHeld          string
+	// awaitingRework and withheld are the two #5853 plan diagnostics statusWithheld writes.
+	// awaitingRework lists the `### Awaiting implementer rework` rows at implemented/verified: a
+	// verification already FAILED them with a cited blocker, so they are WORKER-owned and listed with
+	// that blocker (BoardRow.NextAct). withheld lists every other brief row whose known Status is not
+	// `todo`/`in-progress` (implemented, verified, done, blocked, or malformed). Neither is dispatched.
+	awaitingRework []BoardRow
+	withheld       []BoardRow
+	// inboxHolds / inboxHeld are the inbox lane's plan diagnostics: each inbox issue read and not
+	// offered (with why), and the reason the whole lane was held, if it was. carriedHolds is this
+	// run's re-read of every carried decision hold. All three are reset at the top of SelectQueue.
+	inboxHolds   []inboxHold
+	inboxHeld    string
+	carriedHolds []carriedHoldResult
+}
+
+// statusWithheld is the single choke point that keeps a brief row whose work is not open out of
+// IMPLEMENT (#5853): a row whose live Status is KNOWN and not `todo`/`in-progress` is recorded for
+// one of renderPlan's two headings and reported as withheld. Every brief lane (fresh Next-up and the
+// STATUS.md rework section) passes through it, whatever source produced the row. A rework-lane row
+// at implemented/verified goes to AWAITING REWORK (owner worker, with its cited blocker); any other
+// withheld row goes to WITHHELD BY STATUS. An unknown Status ("") is could-not-check and is never
+// rounded to delivered, so it stays dispatchable. Durable repair obligations are not brief rows and
+// do not pass through here. Whether a row is withheld is decided by withheldByStatus alone, the
+// side-effect-free predicate candidateBriefIDs shares, so the rows this withholds are exactly the
+// rows never looked up past an incomplete window.
+func (f *FanoutLoop) statusWithheld(r BoardRow, reworkLane bool) bool {
+	if !withheldByStatus(r) {
+		return false
+	}
+	f.mu.Lock()
+	if reworkLane && dispatchableAsRework(r.Status) {
+		f.awaitingRework = append(f.awaitingRework, r)
+	} else {
+		f.withheld = append(f.withheld, r)
+	}
+	f.mu.Unlock()
+	return true
+}
+
+// withheldByStatus reports whether statusWithheld withholds r: its Status is known and is not
+// `todo`/`in-progress`. It records nothing, so the candidate set (candidateBriefIDs) can apply the
+// same test before any lookup is spent (#5853).
+func withheldByStatus(r BoardRow) bool {
+	return strings.TrimSpace(r.Status) != "" && !isDispatchableStatus(r.Status)
+}
+
+// awaitingReworkRows returns the rework-lane rows the last SelectQueue listed as AWAITING REWORK.
+func (f *FanoutLoop) awaitingReworkRows() []BoardRow {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]BoardRow(nil), f.awaitingRework...)
+}
+
+// withheldRows returns the other rows the last SelectQueue withheld by status.
+func (f *FanoutLoop) withheldRows() []BoardRow {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]BoardRow(nil), f.withheld...)
 }
 
 // landedRow is one fresh Next-up row whose brief already has a MERGED PR: its board cell simply never
@@ -144,15 +234,20 @@ type FanoutLoop struct {
 type landedRow struct {
 	briefID string // `<stream>/<NN>`
 	pr      int    // the merged PR's number
+	// unchecked, when non-empty, marks a COULD-NOT-CHECK row instead (#5853): its representing PR
+	// could not be determined (pr is 0) and renderPlan lists it under its own heading with this reason.
+	unchecked string
 }
 
 func (f *FanoutLoop) Name() string { return "worker-desk" }
 
 // SelectQueue is the deterministic board read. A fresh row addressed to THIS desk
 // (`to:worker`) is a DIRECTED message and LEADS the whole queue;
-// after the addressed lead it returns ORPHAN RESUMES, then
-// AWAITING-IMPLEMENTER-REWORK rows (both outrank ordinary fresh dispatch — worker-desk SKILL.md §Sources
-// of work rows 3 and 5: "resuming started work outranks a fresh brief"), then the Next-up rows
+// after the addressed lead it returns ORPHAN RESUMES, then the rework class — durable repair
+// obligations, plus an Awaiting-implementer-rework row ONLY when its Status could not be read
+// (both outrank ordinary fresh dispatch — worker-desk SKILL.md §Sources of work rows 3, 5 and 5b:
+// "resuming started work outranks a fresh brief"). A rework row whose Status is known is withheld and
+// listed under the plan's AWAITING REWORK heading instead (statusWithheld, #5853). Then the Next-up rows
 // in board order, each already priority/staleness/cap/dep-filtered by statusgen — so every fresh
 // row it sees is already `todo` and unclaimed. It INCLUDES `issue-<NN>` placeholder rows: those
 // ARE this loop's work (worker-desk dispatch spec, Procedure 2 — "INCLUDE issue-placeholders —
@@ -163,7 +258,13 @@ func (f *FanoutLoop) SelectQueue() ([]loopengine.Item, error) {
 	// Reset the plan diagnostics up front so a re-poll never reports a stale run's landed/held state.
 	f.mu.Lock()
 	f.landedUnreconciled = nil
+	f.issuePRHolds = nil
+	f.awaitingRework = nil
+	f.withheld = nil
 	f.freshHeld = ""
+	f.inboxHolds = nil
+	f.inboxHeld = ""
+	f.carriedHolds = nil
 	f.mu.Unlock()
 
 	// Each lane is assembled into its own slice so the final concatenation states the priority order
@@ -215,16 +316,25 @@ func (f *FanoutLoop) SelectQueue() ([]loopengine.Item, error) {
 	// OPEN or MERGED PR is a phantom this lane used to skip. Held on could-not-check. The DURABLE repair
 	// obligations (step 2b) stay EXEMPT: a repair obligation legitimately reworks a MERGED original via a
 	// fresh follow-up branch (§Sources of work row 5b), so a representing PR is expected there.
+	// A row at implemented/verified — by construction every row of that section, whose own Status
+	// column reads implemented/verified — failed verification with a cited blocker: statusWithheld lists
+	// it under AWAITING REWORK (owner worker, with that blocker) and it is never offered as IMPLEMENT
+	// (#5853). The owed work is the cited blocker, not a re-run of the delivered brief. Only a row whose
+	// Status could not be read at all ("") still reaches reworkItems.
 	rework, err := f.reworkSource()
 	if err != nil {
 		return nil, err
 	}
 	if !held {
 		for _, r := range rework {
-			if f.isHandled(r.ID()) {
+			if f.isHandled(r.ID()) || f.statusWithheld(r, true) {
 				continue
 			}
-			if _, ok := represented[strings.ToLower(r.Stream+"/"+r.Num)]; ok {
+			if f.issueRepresentationHolds(r) {
+				continue
+			}
+			if rp, ok := represented[strings.ToLower(r.Stream+"/"+r.Num)]; ok {
+				f.noteUnchecked(r, rp)
 				continue
 			}
 			reworkItems = append(reworkItems, r.toReworkItem(f.TargetSHA))
@@ -251,7 +361,8 @@ func (f *FanoutLoop) SelectQueue() ([]loopengine.Item, error) {
 	// landed-unreconciled (its board cell just never flipped after the merge) and is recorded for the
 	// plan's own heading, never dispatched; an OPEN PR → the row is started work, routed to the RESUME
 	// lane (deduped against an orphan already covering that PR); no PR → fresh dispatch. The match is on
-	// the brief id keyed against the PR's `Brief:` trailer, never a branch name.
+	// the brief id keyed against the PR's `Brief:` trailer, never a branch name. A merged PR the brief
+	// declares `covers: partial` never reaches this map (#6751): the source set it aside.
 	rows, err := f.boardSource()
 	if err != nil {
 		return nil, err
@@ -264,10 +375,16 @@ func (f *FanoutLoop) SelectQueue() ([]loopengine.Item, error) {
 				// NOT dropped here — they ARE this loop's work (Procedure 2) and flow through below.
 				continue
 			}
-			if f.isHandled(r.ID()) {
+			if f.isHandled(r.ID()) || f.statusWithheld(r, false) {
+				continue
+			}
+			if f.issueRepresentationHolds(r) {
 				continue
 			}
 			if rp, ok := represented[strings.ToLower(r.Stream+"/"+r.Num)]; ok {
+				if f.noteUnchecked(r, rp) {
+					continue
+				}
 				if rp.Merged {
 					// Landed-unreconciled: the deliverable merged, the board row just never reconciled.
 					// A plan diagnostic, never a dispatch — recorded for renderPlan's own heading.
@@ -295,6 +412,11 @@ func (f *FanoutLoop) SelectQueue() ([]loopengine.Item, error) {
 		}
 	}
 
+	// 4. Addressed INBOX issues with no placeholder (inbox.go): directed messages to this desk that
+	// no board row carries. They join the leading addressed lane after the addressed board rows,
+	// each one only past the trust, decision and dedupe gates; a failed read holds, never offers.
+	addressed = append(addressed, f.inboxLane(inbox)...)
+
 	// Concatenate in priority order: addressed, resume (orphans then open-PR resumes), rework, repair,
 	// fresh. Board order is preserved within each lane.
 	out := addressed
@@ -303,7 +425,9 @@ func (f *FanoutLoop) SelectQueue() ([]loopengine.Item, error) {
 	out = append(out, reworkItems...)
 	out = append(out, repairItems...)
 	out = append(out, freshItems...)
-	return out, nil
+	// Carried decision holds are re-read on every call, never remembered: an item whose hold still
+	// stands this run is withheld, and one whose hold lifted is offered again.
+	return f.applyCarriedHolds(out), nil
 }
 
 // landedUnreconciledRows returns the fresh rows the last SelectQueue found already MERGED (a plan
@@ -313,6 +437,18 @@ func (f *FanoutLoop) landedUnreconciledRows() []landedRow {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]landedRow(nil), f.landedUnreconciled...)
+}
+
+// noteUnchecked records a row whose representing PR could not be determined (#5853) under the plan's
+// COULD-NOT-CHECK heading and reports true; such a row is never dispatched and never landed.
+func (f *FanoutLoop) noteUnchecked(r BoardRow, rp deskkit.RepresentedPR) bool {
+	if rp.Unchecked == "" {
+		return false
+	}
+	f.mu.Lock()
+	f.landedUnreconciled = append(f.landedUnreconciled, landedRow{briefID: r.Stream + "/" + r.Num, unchecked: rp.Unchecked})
+	f.mu.Unlock()
+	return true
 }
 
 // freshHoldReason returns the reason the last SelectQueue HELD the fresh lane (a could-not-check
@@ -592,3 +728,29 @@ func (h *handle) Item() loopengine.Item          { return h.item }
 // brief. If the frozen Loop interface ever needed a new hook to fit batch-fanout, THIS line would
 // stop compiling, which is the contract-erosion tripwire.
 var _ loopengine.Loop = (*FanoutLoop)(nil)
+
+// issueRepresentationHolds reports the exact source-repository PR even when the
+// placeholder is hosted on another board and PR numbers overlap between repos.
+func (f *FanoutLoop) issueRepresentationHolds(row BoardRow) bool {
+	if f.issueIndex == nil || deskkit.PlaceholderIssueNumber(row.Num) == 0 {
+		return false
+	}
+	id := row.Stream + "/" + row.Num
+	why, unknown := f.issueIndex.PlaceholderHold(f.Root, f.issueBoardRepo, id)
+	if unknown {
+		return f.noteUnchecked(row, deskkit.RepresentedPR{Unchecked: why})
+	}
+	if why == "" {
+		return false
+	}
+	f.mu.Lock()
+	f.issuePRHolds = append(f.issuePRHolds, id+": "+why)
+	f.mu.Unlock()
+	return true
+}
+
+func (f *FanoutLoop) issuePRHoldRows() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.issuePRHolds...)
+}

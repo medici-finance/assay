@@ -19,20 +19,16 @@ import (
 	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/commsqueue"
 	"github.com/medici-finance/assay/tools/desk/internal/commstransport"
+	"github.com/medici-finance/assay/tools/desk/internal/socktest"
 )
 
 // Two independent session contexts use shipped client, gateway, drain and reader
 // binaries. Only the model response is a deterministic offline fixture.
+//
+// regression: #3214
 func TestTwoSessionsCommsHelloRoundTrip(t *testing.T) {
-	root, err := os.MkdirTemp("", "ch-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(root) })
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// initComms puts the gateway socket at <cell dir>/comms/gateway.sock.
+	root := socktest.Dir(t, "ch-", filepath.Join("comms", "gateway.sock"))
 	bin := filepath.Join(root, "bin")
 	os.Mkdir(bin, 0700)
 	module, err := filepath.Abs("../..")

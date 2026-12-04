@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // This file ports the RUNTIME half of the CELL_MODEL_POLICY contract from the shell oracle
@@ -188,6 +190,13 @@ func cmdModelPolicy(args []string) {
 		hookFail("%v", err)
 	}
 	c := loadCell(ref)
+	// A peer cell's window must carry this cell's identity marker (#5877): a window
+	// whose marker names another config home cannot switch model or start an agent here.
+	if c.Kind == "peer" {
+		if err := deskkit.CheckCellIdentityHomeAt(c.Config); err != nil {
+			hookFail("%v", err)
+		}
+	}
 	policy, _, err := c.cellModelPolicy()
 	if err != nil {
 		hookFail("%s", strings.TrimPrefix(err.Error(), "model-policy: "))
@@ -383,13 +392,15 @@ func claudePolicyPreflight(res *PolicyResolution, config, project string) error 
 // preflight against the cell's checkout and — when it already exists — the role's own worktree.
 // `up` refuses to open ANY window when one role fails it; `check` reports it per role.
 func (c *Cell) policyPreflight(res *PolicyResolution, config string) error {
-	if res.Provider != "anthropic" && res.Provider != "codex" {
+	// Cursor, like the native providers, carries no CELL_PROVIDER_* credential row: it uses
+	// the Cursor agent's own authentication.
+	if res.Provider != "anthropic" && res.Provider != "codex" && res.Harness != "cursor" {
 		if _, err := c.providerCredential(res.Provider); err != nil {
 			return err
 		}
 	}
-	if !onPath(res.Harness) {
-		return policyFail("policy harness is not on PATH: %s", res.Harness)
+	if !onPath(policyHarnessBinary(res.Harness)) {
+		return policyFail("policy harness is not on PATH: %s", policyHarnessBinary(res.Harness))
 	}
 	if err := claudePolicyPreflight(res, config, c.Repo); err != nil {
 		return err

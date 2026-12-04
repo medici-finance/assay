@@ -56,6 +56,15 @@ type VerifierReceipt struct {
 	// (example-stream/50), local-only like BriefRoot and never part of the issue
 	// body. Admission rechecks it before rows execute, and landing consumes it.
 	World *RunWorld `json:",omitempty"`
+	// ToolUpgrade is the desk-tools upgrade an Evidence admission accepted when
+	// it rechecked World (#7353). It is never persisted: the landing that was
+	// admitted records it in its own landing record (ToolUpgrade.Trailer).
+	ToolUpgrade *ToolUpgrade `json:"-"`
+	// NpmStaging is the run's admitted npm dependency set (#7572), bound once by
+	// StageVerifierNpm and local-only like World. Admission passes over its
+	// staged directories only while their bytes hash to its digest; the
+	// executor writes that digest on the witness as its Npm-Staging line.
+	NpmStaging *NpmStaging `json:",omitempty"`
 }
 type verifierLocal struct {
 	VerifierReceipt
@@ -75,19 +84,14 @@ func verifierDigest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeT
 
 // verifierEnv is the environment for every admission git read: inherited GIT_*
 // variables (which can redirect the repository, index, object store, config or
-// replace-ref base) are dropped, replacement objects are disabled, system
+// replace-ref base) and SSH_ASKPASS are dropped by the same filter the verifier
+// launch environment uses (withoutInheritedGit), replacement objects are disabled, system
 // attributes and system config are ignored, and git may not prompt or run an
 // askpass helper, so the reads resolve the dispatched commit's own objects, and
 // the index the Verify rows read, in the home itself. An admitted run's rows
 // read with the same settings, so a home admission probes is read the same way.
 func verifierEnv() []string {
-	var env []string
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(kv), "GIT_") {
-			env = append(env, kv)
-		}
-	}
-	return append(env, "GIT_NO_REPLACE_OBJECTS=1", "GIT_ATTR_NOSYSTEM=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=")
+	return append(withoutInheritedGit(os.Environ()), "GIT_NO_REPLACE_OBJECTS=1", "GIT_ATTR_NOSYSTEM=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=")
 }
 
 // VerifierReadEnv gives outcome readers the same Git environment as admission.
@@ -102,7 +106,7 @@ func verifierGitBytes(root string, args ...string) ([]byte, error) {
 func verifierGit(root string, args ...string) (string, error) {
 	out, err := verifierGitBytes(root, args...)
 	if err != nil {
-		return "", Unverifiable("cannot establish verifier source: git "+strings.Join(args, " "), err)
+		return "", Unverifiable("cannot establish verifier source: git "+RedactRemoteArgv(args), err)
 	}
 	for _, arg := range args {
 		if arg == "-z" {
@@ -184,6 +188,11 @@ func verifierLocalCheck(root, brief string, r verifierLocal, phase verifierPhase
 	if b.Version != 1 || len(b.Run) != 64 || len(b.Source) != 40 || b.Repo == "" || b.Brief == "" {
 		return Refused("invalid verifier binding")
 	}
+	if b.Targeted() {
+		if why := attestation.PreMergeProblem(b); why != "" {
+			return Refused("invalid pre-merge verifier binding: " + why)
+		}
+	}
 	if _, err := hex.DecodeString(b.Run); err != nil {
 		return Refused("invalid verifier run identifier")
 	}
@@ -243,8 +252,20 @@ func verifierLocalCheck(root, brief string, r verifierLocal, phase verifierPhase
 	if phase == verifierEvidence {
 		allowed[index] = true
 	}
-	if err := verifierSourceClosure(home, b.Source, checkout, allowed); err != nil {
+	// A run with an npm staging record (#7572) has its staged directories passed
+	// over by the closure, and only then if their bytes still hash to the
+	// recorded digest. Without a record nothing is passed over.
+	var staged []string
+	if r.NpmStaging != nil {
+		staged = r.NpmStaging.stagedDirs()
+	}
+	if err := verifierSourceClosureStaged(home, b.Source, checkout, allowed, staged); err != nil {
 		return err
+	}
+	if r.NpmStaging != nil {
+		if err := verifierNpmCheck(home, b.Source, *r.NpmStaging); err != nil {
+			return err
+		}
 	}
 	if phase == verifierEvidence {
 		_, nn, _ := r.VerifierReceipt.verifierBriefKey()
@@ -272,9 +293,35 @@ func verifierLocalCheck(root, brief string, r verifierLocal, phase verifierPhase
 
 // PrepareVerifierAttestation persists the nonce BEFORE the first forge write.
 func PrepareVerifierAttestation(root, repo, brief, model, tier string) error {
+	return PrepareVerifierAttestationAt(root, repo, brief, model, tier, "")
+}
+
+// PrepareVerifierAttestationAt repeats the dispatcher's tracking-checkout check
+// against the actual brief immediately before preparing a cross-repository run.
+func PrepareVerifierAttestationAt(root, repo, brief, model, tier, expectedTrackingRoot string) error {
 	if filepath.IsAbs(brief) && !verifierContains(root, brief) {
-		return prepareVerifierCrossRepo(root, repo, brief, model, tier)
+		return prepareVerifierCrossRepo(root, repo, brief, model, tier, expectedTrackingRoot)
 	}
+	return prepareVerifierAt(root, repo, brief, model, tier, VerifierHeadTarget{}, nil)
+}
+
+// PrepareVerifierHeadAttestationAt prepares a PRE-MERGE run (#7623): the home
+// is detached at t.Head, an unmerged change head, rather than at origin/main.
+// The run is admitted only when AdmitVerifierHead admits t against f, and the
+// binding records t, so every later admission re-reads the change and refuses
+// a moved head. Cross-repository runs are refused: a pre-merge target is a
+// same-repository change only.
+func PrepareVerifierHeadAttestationAt(root, repo, brief, model, tier string, t VerifierHeadTarget, f Forge) error {
+	if t.IsZero() {
+		return Refused("a pre-merge verifier run needs a target change and head")
+	}
+	if filepath.IsAbs(brief) && !verifierContains(root, brief) {
+		return Refused("a pre-merge verifier run is same-repository only; a cross-repository brief is refused")
+	}
+	return prepareVerifierAt(root, repo, brief, model, tier, t, f)
+}
+
+func prepareVerifierAt(root, repo, brief, model, tier string, t VerifierHeadTarget, f Forge) error {
 	desk, _ := RoleAppLogin(DispatcherRole)
 	if !verifierAuthority(desk) {
 		return Refused("pre-work attestation requires distinct configured desk and verifier actors")
@@ -303,12 +350,21 @@ func PrepareVerifierAttestation(root, repo, brief, model, tier string) error {
 	if err != nil {
 		return err
 	}
-	main, err := verifierGit(home, "rev-parse", "refs/remotes/origin/main")
-	if err != nil {
-		return err
-	}
-	if head != main {
-		return Refused("fresh verifier source is not origin/main")
+	if t.IsZero() {
+		main, err := verifierGit(home, "rev-parse", "refs/remotes/origin/main")
+		if err != nil {
+			return err
+		}
+		if head != main {
+			return Refused("fresh verifier source is not origin/main")
+		}
+	} else {
+		if head != t.Head {
+			return Refused("fresh pre-merge verifier source is not the target head")
+		}
+		if err := AdmitVerifierHead(f, repo, t); err != nil {
+			return err
+		}
 	}
 	original, err := os.ReadFile(path)
 	if err != nil {
@@ -322,7 +378,7 @@ func PrepareVerifierAttestation(root, repo, brief, model, tier string) error {
 	if _, err = rand.Read(nonce); err != nil {
 		return err
 	}
-	r := verifierLocal{Home: home, VerifierReceipt: VerifierReceipt{Binding: VerifierBinding{Version: 1, Run: verifierDigest(nonce), HomeSHA256: verifierDigest([]byte(home)), Repo: repo, Source: head, Brief: filepath.ToSlash(rel), BriefSHA256: verifierDigest(original), PlanSHA256: verifierDigest(withoutEvidence(original)), Model: stamp.Model, Tier: stamp.Tier, Checkout: checkout.String()}}}
+	r := verifierLocal{Home: home, VerifierReceipt: VerifierReceipt{Binding: VerifierBinding{Version: 1, Run: verifierDigest(nonce), HomeSHA256: verifierDigest([]byte(home)), Repo: repo, Source: head, Brief: filepath.ToSlash(rel), BriefSHA256: verifierDigest(original), PlanSHA256: verifierDigest(withoutEvidence(original)), Model: stamp.Model, Tier: stamp.Tier, Checkout: checkout.String(), TargetChange: t.Change, TargetHead: t.Head}}}
 	record, err := verifierRecordPath(home)
 	if err != nil {
 		return err
@@ -443,11 +499,36 @@ func checkVerifierRun(root, brief string, f Forge, phase verifierPhase, requireW
 	if err = verifierLocalCheck(root, brief, r, phase); err != nil {
 		return r.VerifierReceipt, err
 	}
+	if r.Binding.Targeted() {
+		// A pre-merge run (#7623) never lands Evidence or advances lifecycle:
+		// the merged-main run is still owed. At every other use point the
+		// change is read again, so a moved head voids the admission.
+		if phase == verifierEvidence {
+			return r.VerifierReceipt, Refused("a pre-merge verifier run never lands Evidence; verify merged main for the Evidence row")
+		}
+		if err = AdmitVerifierHead(f, r.Binding.Repo, bindingHeadTarget(r.Binding)); err != nil {
+			return r.VerifierReceipt, err
+		}
+	}
 	if requireWorld && r.WorldRequired && r.World == nil {
 		return r.VerifierReceipt, Refused("verifier run has no admitted prerequisite record (its prepare-step admission was held or could not check); no Verify rows or Evidence admitted; recover with deskdispatch --attest-verifier --root <home>, which re-admits it")
 	}
 	if r.World != nil {
-		if err = r.World.Recheck(worldRecheckProbes); err != nil {
+		if phase == verifierEvidence {
+			// Evidence admission is the landing: it alone may accept a desk-tools
+			// upgrade, against the pin on the tracking repo's current main, and it
+			// returns what it accepted for the landing record (#7353).
+			fr, rerr := verifierRepo(r.Binding.Repo)
+			if rerr != nil {
+				return r.VerifierReceipt, rerr
+			}
+			host := worldRecheckProbes.withDefaults().Runtime()
+			u, werr := r.World.RecheckLanding(worldRecheckProbes, ForgeMainToolPin(f, fr, r.Binding.Repo, host))
+			if werr != nil {
+				return r.VerifierReceipt, werr
+			}
+			r.ToolUpgrade = u
+		} else if err = r.World.Recheck(worldRecheckProbes); err != nil {
 			return r.VerifierReceipt, err
 		}
 	}
@@ -555,6 +636,9 @@ func readVerifierAttestation(f verifierAttestationReader, repo ForgeRepo, n int)
 	b := r.Binding
 	if why := attestation.BindingProblem(b, repo.Slug(), attestation.GeneralV1V2, IsAllowedRepo(b.SourceRepo)); why != "" {
 		return r, Refused("invalid verifier attestation binding: " + why)
+	}
+	if _, err := VerifierSiblingSources(b); err != nil {
+		return r, err
 	}
 	if err := r.CheckEvidenceTarget(b.Brief); err != nil {
 		return r, err
@@ -807,4 +891,19 @@ func PlanVerifierAttestation(root, brief string) error {
 		brief = r.Binding.Brief
 	}
 	return verifierLocalCheck(root, brief, r, verifierExecution)
+}
+
+// VerifierSiblingSources decodes a binding's further sibling sources (#4876),
+// each in the configured repository set, as an outcome record's input.
+func VerifierSiblingSources(b VerifierBinding) (map[string]string, error) {
+	siblings, err := attestation.ParseSiblingSources(b.SiblingSources)
+	if err != nil {
+		return nil, Refused("invalid verifier attestation binding: " + err.Error())
+	}
+	for repo := range siblings {
+		if !IsAllowedRepo(repo) {
+			return nil, Refused("invalid verifier attestation binding: sibling source " + repo + " is outside the configured repository set")
+		}
+	}
+	return siblings, nil
 }

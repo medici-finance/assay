@@ -5,14 +5,21 @@ carries a wake receipt (`wake_schema: verify-wake-v1`). `deskevidence --outcome-
 derives the receipt when it lands the record:
 
 - `inputs` holds one `file:<path>` key per path in the brief's `## Context` `files:` list that
-  exists at the admitted observation's Source commit. A listed directory contributes every
-  file under it. The keys also include the brief itself, hashed as its Evidence lands, and
+  exists at the admitted observation's Source commit. A listed directory contributes one
+  `file:<dir>/` key whose digest covers every file under it, so a change to any member wakes
+  the held work. The keys also include the brief itself, hashed as its Evidence lands, and
   the tool version. The record's `sha` names that Evidence commit, which may follow a repair;
   hashes of observed content ensure an existing-file content repair wakes the failed work.
   A change to declared paths, path kinds or a declared directory's file membership between
   Source and Evidence requires fresh independent dispatch and verification at the current
   target branch before recording an outcome. The old run cannot provide hashes for new files;
   existing input-coverage checks remain enforced.
+- One record names no Evidence commit: a `blocked` or `needs_context` re-run of a brief that
+  is already verified or done, whose Evidence append `deskevidence` refuses. It lands with
+  `--outcome-record <file> --outcome-only`, states
+  `"evidence_withheld":"non-decisive-verdict-on-verified-brief"`, and its `sha` is the
+  admitted observation's Source commit. The writer accepts that mode only when the Evidence
+  append would be refused, and refuses `evidence_withheld` on any other record.
 - `blocker_kind` and `blocker_ref` come from the caller and are required. `blocker_ref` must be
   a reference: `#N`, `<owner>/<repo>#N`, or an issue, pull-request or CI-run URL. A
   placeholder such as `to file` is refused with exit 5. A run URL is accepted, but a run has
@@ -32,7 +39,9 @@ predicates retain their existing contracts.
 makes two independent reads, and each one can return could-not-check:
 
 - **Inputs.** Every declared input is hashed again at the current tree and compared with the
-  receipt.
+  receipt. When the tool version is the only input that differs, the inputs read as unchanged
+  (#2310): a tool release by itself does not move a blocker. A tool change together with any
+  other changed input still reads as changed.
 - **Blocker issue.** The issue named by `blocker_ref` is read through the forge as the verifier
   App. A bare `#N` is read in the record's `repo`, or, when the record has none, in the plan
   root's own repository (its `origin` remote). The read is could-not-check, never "closed", in

@@ -28,7 +28,10 @@ Before any Verify row or model-attested result, require a successful `deskdispat
 re-reads the dispatcher-owned pre-work record and stamp, binding repository, merged
 source, brief inputs, actual model and tier. PENDING, absent, refused, mismatched or
 unreadable means no admission. Never substitute an implementation PR, self-stamp, or
-write a verification result to obtain admission. Carry the returned
+write a verification result to obtain admission. For a pre-merge target (an UNMERGED
+change head named in your Target repo line) there is no Evidence: report the rows to the
+desk only, and re-run the check before each row, because a moved head voids the run.
+Otherwise, carry the returned
 `Verification-Attestation` binding into Evidence and check it again before landing;
 Evidence-section edits do not change the attested source or Verify commands. Leave the
 home detached at its source and in place when you return: the desk lands your rows from
@@ -78,7 +81,7 @@ refuses.
   `Verification-Table` marker required by the protected-table closure contract.
 - Run EVERY Verify row. Record `command → exit code → key output line` — real observed
   output, never a claim.
-- **A `check:ci` row the host cannot sandbox runs in the container lane.** Where the default `unshare --net` sandbox is unavailable (a non-Linux host such as darwin, or a Linux host with unprivileged user namespaces disabled), run the row inside the closed admission bracket that `docs/brief-rules.md` rule 45 and the verify-desk skill's "Pre-work admission" section define, within one dispatch and with no edit to the home between the steps: (1) on the host, `statusgen verifyrun --open-bracket --root <home> --brief <path> --out <receipt>`, with `<receipt>` outside the home; (2) in a `--network none` container with the receipt mounted read-only, `statusgen verifyrun --sandbox=container-netns --brief <path> --admission-receipt <receipt> --container-image-digest sha256:<64 hex> --witness <file>`, with `<file>` a new file outside the home; (3) on the host, `statusgen verifyrun --close-bracket --root <home> --brief <path> --admission-receipt <receipt> --witness <file>`. Land the closed witness file's bytes, its `Admission-Bracket:` line included, as the Evidence block, after `statusgen verifyrun --bracket-digest --witness <file>` reports `verdict=match`. Record the row as could-not-run only when the installed statusgen has no `--open-bracket` or a bracket step refuses, quoting the refusal. Never substitute a locally built binary in an admitted run.
+- **A `check:ci` row the host cannot sandbox runs in the container lane.** Where the default `unshare --net` sandbox is unavailable (a non-Linux host such as darwin, or a Linux host with unprivileged user namespaces disabled), run the row inside the closed admission bracket that `docs/brief-rules.md` rule 45 and the verify-desk skill's "Pre-work admission" section define, within one dispatch and with no edit to the home between the steps: (1) on the host, `statusgen verifyrun --open-bracket --root <home> --brief <path> --out <receipt>`, with `<receipt>` outside the home, adding `--module-cache <dir>` (a new empty directory outside the home, never the host's own module cache) when the home lists Go module roots in `images/verify-runner/go-module-roots.txt`; (2) in a `--network none` container started by digest from the pinned verify-runner image (`docs/release-images.md`), with the receipt mounted read-only and with the container flags the open step prints (the module cache mounted read-only, `GOPROXY=off`, `GOTOOLCHAIN=local`), `statusgen verifyrun --sandbox=container-netns --brief <path> --admission-receipt <receipt> --container-image-digest sha256:<64 hex> --witness <file>`, with `<file>` a new file outside the home and the digest that of the pinned image the container actually started from, never any other well-formed value; (3) on the host, `statusgen verifyrun --close-bracket --root <home> --brief <path> --admission-receipt <receipt> --witness <file>`. Land the closed witness file's bytes, its `Admission-Bracket:` line included, as the Evidence block with `deskevidence`, after `statusgen verifyrun --bracket-digest --witness <file>` reports `verdict=match`. After landing, `statusgen verifyrun --bracket-digest --witness <brief>` on the landed brief must report `verdict=match` and `span-lines=tree-digest:1,container-image:1,attestation:1` on that bracket's own `bracket=` line. `verdict=match` is not credit: the landing desk still requires `credit=credited` from `statusgen verifyrun --bracket-digest --witness <brief> --credit --source <40 hex>`. A usage refusal (the message names a flag or output path of your own invocation as missing, malformed or misplaced) says nothing about the row: correct only that argument and run the step again, never by dropping or relaxing a sandbox or admission requirement. An admission refusal (of the home, receipt, witness, identity or admission check) ends the attempt: record the row as could-not-run, quoting it, and never alter the home, receipt or witness to get past it. Both exit 2, so tell them apart by the message, and treat a doubtful one as an admission refusal. Also record the row as could-not-run, with the reason, when the installed statusgen has no `--open-bracket`; when there is no container engine or the pinned image is not available offline; and when the bracket digest does not match. A mismatch is any verdict other than `match` before landing (do not land the table), or such a verdict or other `span-lines` after landing (the row is not attested); repair it only by a fresh admitted run, never by editing the witness or bracket. A row that needs git history runs in this lane only when the open step also took `--git-history <dir>` (a new directory outside the home) and the container mounts that directory read-only exactly as the open step prints, because a linked worktree's git directory is not otherwise mounted in the container; without it, run the row on the host, splitting a mixed table with `--rows`, and where the host cannot sandbox it either, record it as could-not-run. Pass the `--user` flag the open step prints, so rows run as the host user and not as root. A cross-repository (version 2) receipt uses the same bracket, with `--root` naming the deliverable home and `--brief` the tracking repository's brief outside it, and is credited only when both repositories pass the repository checks. Never substitute a locally built binary in an admitted run. Never substitute another image, or an unsandboxed run, for a missing engine or pinned image.
 - A row that cannot run (no toolchain, no environment) is recorded as EXPLICITLY unrun,
   with the reason. It is never silently skipped and never assumed to pass.
   Add `could-not-run` accounting for that row. Include every required row in the totals and
@@ -199,8 +202,42 @@ presence; inability to inspect that artifact is **VERIFY: BLOCKED** if no other 
 A runner launch failure, unknown baseline or empty re-derivation establishes no acceptance
 result. A zero process exit establishes neither coverage nor installed-runner qualification.
 
+### Attempts
+
+Every run of the Verify table in this dispatch, full or partial, is one attempt. Report each one
+in order for the outcome record's `attempts` list: its `started` and `finished` (RFC3339 UTC),
+its `rows_run`, and a disposition and reason from these closed sets only. `credited` takes no
+reason; there is at most one, and it is the last attempt. `uncredited` takes `local-build` (a
+locally built binary in an admitted run), `not-credited` (`--credit` printed
+`credit=not-credited`) or `credit-unchecked` (`credit=could-not-check`). `discarded` takes
+`env-fault` (an environmental cause failed rows and the run was thrown away and re-run; give its
+`cause_ref`) or `superseded` (replaced by a later attempt for any other stated cause).
+Discarding a run never deletes its entry. The list records what was run, not what was kept.
+The count measures environment waste, not the verifier. It changes nothing about what is
+credited.
+
 ## 6. What a verifier may and may not flip
 
+- **Corroborate closure authority on the host.** For GitHub landings, pass `--acceptance-forge` explicitly to
+  `deskevidence` for Evidence, row-flip and outcome landings and to `deskevidence flip`.
+  A verified outcome lints the entire landed tree, so a protected transition on another
+  brief may need this permission. The flag permits fresh read-only approval reads;
+  it grants no approval, row credit or lifecycle advancement. Keep authored Verify commands
+  and network-off execution unchanged. Submit the verified outcome to `deskevidence`:
+  lint PROBLEMs on other briefs are notices there. A PROBLEM on a brief the record closes
+  or one with no recognizable brief key refuses the record. A Verify row requiring clean
+  repo-wide lint still needs its own pinned host witness under brief rule 51. For the
+  closure being recorded, an unavailable repository origin or approval read still holds
+  the landing, and a refuted approval still refuses it. Retain the diagnostic
+  and route the missing capability; never clear Git configuration, substitute an origin
+  or borrow a stored human login to make authority pass.
+  The landing tool binds its own minted GitHub verifier credential to opted-in host audits,
+  including recorded human rulings. Missing or foreign custody holds before launch. Without
+  opt-in, audits receive a noncredential refusal marker that closes stored-login fallback;
+  a decision gate requiring a recorded ruling remains held because it cannot authenticate.
+  Local flip corroboration requires the current
+  verifier session's own authority and a proven authorized origin, and never changes roles.
+  Other forges retain the ordinary landing path; unsupported GitHub approval reads remain held.
 - Record Evidence and the verdict. Land Evidence as it is produced — a PASS in hand and not
   landed within one cycle is a defect: the board then shows phantom verification debt,
   other sessions re-report the item as stuck, and the lead-time number inflates by pure

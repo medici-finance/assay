@@ -89,9 +89,9 @@ harness-portability/05 (resident-rules delivery).
 #### Step 3 — Invoke each skill by name → body loads
 
 Action: For **each** bundled skill, invoke it by its namespaced name
-(`assay:adopt`, `assay:ask-decision`, `assay:author-brief`, `assay:author-spec`, `assay:cut-release`,
+(`assay:adopt`, `assay:article-craft`, `assay:ask-decision`, `assay:author-brief`, `assay:author-spec`, `assay:cut-release`,
 `assay:human-runsheet`, `assay:install`, `assay:intake-desk`, `assay:pdfingest`, `assay:pr-review-desk`,
-`assay:pr-shepherd`, `assay:session-coach`, `assay:system-demo`, `assay:the-desk`, `assay:trace-path-to-live`, `assay:upgrade-assay`,
+`assay:pr-shepherd`, `assay:prose-cadence`, `assay:session-coach`, `assay:system-demo`, `assay:the-desk`, `assay:trace-path-to-live`, `assay:upgrade-assay`,
 `assay:verify-desk`, `assay:worker-desk`) and confirm the full SKILL.md body loads (not
 merely the description). Paste one identifying line from each loaded body.
 
@@ -173,6 +173,14 @@ reports `multi_agent  stable  true`, and both a presence-check and an actual `sp
 call succeeded with the flag set to `false`. `[agents] max_concurrent_threads_per_session`
 remains a recognised config key (verified via `codex exec --strict-config`) and is the
 reachable parallelism control. Recorded once, here, rather than re-measured on every run.
+
+**Correction, 2026-12-01 (codex-cli 0.172.0, read from source; not a run of this step).**
+The statement above that excess children queue does not hold on the current CLI: a spawn
+past the cap is **refused** with an agent-limit error, so the cap is visible to the skill.
+Separately, `[agents] enabled = false` disables the subagent tools (unless `multi_agent_v2`
+is on), which appears to be the config-gated "dispatch unavailable" precondition that the
+restore condition above names. This note changes no `Action:` or `Expect:` line; whether to
+re-base this step again needs a maintainer ruling (see #7979).
 
 #### Step 6 — Isolation probe → refusal fires where ruled
 

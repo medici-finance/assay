@@ -125,7 +125,7 @@ identity. Three desk-specific residues `deskboot` does not carry:
    per change (`kind ∈ opened | pushed | draft-flip | state | merge-state | closed`) — so a fresh
    PR, a push, or a draft flip surfaces within one cadence tick. Each repo is read under its own
    per-repo role token, minted inside the poll from the window's `$DESK_LOOP` (`desktoken <role>
-   --repo <slug>`) and scoped to that one read — never the ambient `gh` login, never an inherited
+   --forge github --repo <slug>`, which never rotates) and scoped to that one read — never the ambient `gh` login, never an inherited
    `GH_TOKEN`. A mint that fails (or a `$DESK_LOOP` that is unset) prints `MONITOR-DEGRADED: <slug>
    token mint FAILED (...)`, the repo keeps its previous baseline, and the cycle exits 2: that is
    could-not-check, never "no open PRs" — so arm the monitor with `DESK_LOOP` exported. It PACES its reads: it sleeps
@@ -202,7 +202,16 @@ desk-specific half: at cycle end, compress what matters (which PRs are mid-revie
 on, open findings) into a short [standing note](../../references/standing-note.md) and treat all
 prior tool output as *evicted*. That note orients the next cycle; it never substitutes for a fresh
 read — see the reference for the nine-section schema and the re-probe rule that keeps a resumed
-session from acting on a remembered answer.
+session from acting on a remembered answer. A hold this desk carries, such as no ready-flip on one
+repository until a fix ships, names its source on the same line, at the scope that source states.
+At the next fresh sweep the desk re-reads that source and drops, and reports dropping, a hold
+only when its own lift condition is met or the identity that set it releases it; a closed source
+is not a lift. A hold whose source cannot be read stays held as could-not-check, and one whose
+source cannot be found stays held, reported and escalated to the driver; neither is dropped (the
+reference's hold rule). Dropping a hold line never lifts a gate. A summary of the note never
+widens a hold.
+
+> In a cell, a drain asks this role for a handoff record before it is stopped, and the next boot reads it before the first sweep. The record's five sections, where it lives, how it is reconciled and marked read, and how each hold it carries is re-checked against its source are in [`../../references/handoff-note.md`](../../references/handoff-note.md).
 
 ### Stop-flag check — run at every iteration boundary
 
@@ -508,7 +517,9 @@ as the planner and acts on its rows.
   same-head security APPROVE erase an at-head correctness CHANGES_REQUESTED under the one shared
   reviewer App — the 2026-08-15 laundering) **and NEVER as a plain comment** (invisible to the flip
   gate). A "security fail → correctness APPROVE" pair at one head reads as SUSPECT-APPROVAL on the
-  advisory board — fail-closed, per-lane cross-read. On a dual-tracked PR neither track files its own
+  advisory board — fail-closed, per-lane cross-read — unless the fail is marked `Blocked-On-Body:`
+  and a later same-head security pass clears it (`references/verdict-format.md`, "A security fail
+  whose ONLY basis is the PR body"). On a dual-tracked PR neither track files its own
   out-of-scope discoveries — `references/out-of-scope-filing.md` says why, and how the desk dedupes.
 - **MERGE-CURR** → no action: the head advanced but the PR's own files are unchanged since the last
   review (the board computes this; don't hand-diff). Keep-current merges are expected work, not
@@ -562,7 +573,18 @@ as the planner and acts on its rows.
   **The desk RUNS deskflip and honours its refusals** — it does not re-derive the condition list
   here; there is no override flag, no un-ready verb, no merge verb. Exit 5 = a condition failed
   (fix it, or leave the PR parked); exit 6 = a condition could not be READ (blind, never green).
-- **A ready-flip is an authority-bearing write, so it needs a strong-tier session** — deskflip's model-capability floor refuses a flip whose dispatch is ATTESTED below the strong tier, and admits with a NOTICE any session carrying no strength attestation: an unattested or human-driven one, a `dispatched-tier:any` dispatch (since `any` records that the brief demanded no particular tier rather than that a weak runner ran), and a stamp that has AGED OUT because the dispatch claim behind it was released — a dead cycle's stamp attests nothing about the write in front of you, so the PR reads unstamped rather than being bricked by an attestation nobody can repair. The NOTICE is not a clearance — delegate work downward freely, but escalate the flip upward rather than issue it from a below-tier session.
+- **A ready-flip is an authority-bearing write, so it needs a strong-tier model (#7794).** Run `deskflip` from this session only when its live model is confirmed strong-tier: its own model line, or the harness's served-model field, names a strong-tier model. A session that is not on a confirmed strong tier (Auto, an unconfirmed model, or one not named strong) does not hold the flip: it spawns a sub-agent on a NAMED strong-tier model id and that sub-agent runs `deskflip <N>`, under this loop's own `$DESK_LOOP` so the caller-role condition still reads this desk. Resolve the id the harness's usual way, as the strong-tier model its reference configures: on Claude Code the alias whose pinned slot holds a strong-tier model id ([`claude-code.md`](../../references/claude-code.md), `capability:dispatch-worker`), on Cursor the adopter's configured strong-tier id ([`cursor.md` Execution model selection](../../references/cursor.md#execution-model-selection)). The desk honours the sub-agent's `deskflip` result exactly as its own: a refusal is a refusal, never a cue to retry from another session. If no strong-tier model id is configured for the harness, or the session cannot read one, do not spawn on Auto, an unpinned alias or a guessed id: leave the PR parked in draft and hand the flip off as for any other refusal, with a durable `deskfile new --for-pr <owner>/<repo>#<N> …` naming the PR, its head and the missing strong-tier id (never a lane `request-act`, which refuses a flip verb before it is sent). deskflip's own model-capability floor is unchanged and reads a different fact, the REVIEWED dispatch's stamp, never the model that issues the flip: it refuses a flip whose review dispatch is ATTESTED below the strong tier, or whose stamp is present but unreadable, and admits with a NOTICE a review dispatch carrying no strength attestation: an unattested or human-driven one, or a `dispatched-tier:any` dispatch (since `any` records that the brief demanded no particular tier rather than that a weak runner ran). `deskpost ready` also reads a stamp whose dispatch claim was released as AGED OUT, so the PR reads unstamped rather than being bricked by an attestation nobody can repair; `deskflip` cannot read claim liveness and leaves such a stamp standing. The NOTICE is not a clearance: it says the reviewed dispatch carries no strength attestation, not that the review ran at strong tier, and it never stands in for the strong-tier model this rule requires of the flip.
+- **An attested worker PR leaves draft only with its authoring stamp (`authoring-stamp`).** When the
+  PR body carries a `Worker-Attestation:` line, both flip verbs (`deskflip` and `deskpost ready`)
+  read that record and refuse, exit 5, unless the PR carries the `authored-model:` /
+  `authored-tier:` pair the record selected, applied by a stamp authority. An unstamped,
+  incomplete, foreign-applied or mismatched pair all refuse, and the refusal prints the exact
+  `deskdispatch --stamp-only … --attestation <N> --model … --tier … --kit …` line built from the
+  record. An unreadable record is exit 6. A PR with no line is unaffected. Ready is the last
+  machine gate before the human's merge, and `--stamp-only` refuses a merged change, so a stamp
+  that misses this gate can never land. That stamp is the coordinator's act, not this desk's:
+  hand the refused PR and its printed line to `the-desk` and leave the PR parked. Never apply an
+  `authored-*` label yourself.
 - **Your dispatch is what makes a review verdict attestable — stamp it.** The floor accepts a `dispatched-*` stamp only from the App that DISPATCHED the session, and for the review lane that App is the reviewer App, not the desk App: this loop drives its own reviewers, so it is this loop's dispatch that must carry the model attestation. `deskdispatch --kit review` mints the reviewer identity and applies the stamp for you; a reviewer launched by any path that skips it carries no attestation, and its verdict clears the floor only on the unstamped NOTICE branch. **That NOTICE branch is RISK-CONDITIONAL (ruling 3):** on a risk-classed PR — every public-repo PR, and any diff touching a security path — a security-review-bearing verdict must carry a trustable strong-tier attestation, so an UNSTAMPED verdict there REFUSES rather than proceeds. Dispatch such reviewers strong-tier through `deskdispatch --kit review`; the NOTICE-proceed is left only for unstamped NON-risk PRs. Never apply a `dispatched-*` label by hand — a stamp the session could have written for itself is the self-report the whole mechanism exists to defeat.
   Only the human's explicit waiver substitutes for a missing security artifact. Post the wrap-up
   comment listing filed follow-ups as `<repo>#<N>` pointers. **Merge stays the human's.**
@@ -681,6 +703,22 @@ separate PRs** (repetition, not rounds on one PR) names a mechanism, not a guard
 `deskfile attach` it as an instance to the open `error-class` issue for that mechanism, or
 record the class per `intake-desk` step 1 — independent of whether any PR hit the round cap
 above. Recurrence goes to design, never straight to one more rule.
+
+### A check that needs a project secret or a live service
+
+When a PR's claim rests on a check that needs a project credential or a live service (`review-prompt`
+clause 5), the desk does not treat the implementer's report of running it as evidence, and does not
+treat a review that accepted that report as an approval. The verdict names the check could-not-check
+and the environment it needs; the approval rests on what the reviewer could check. The Verify row is
+witnessed after merge, in the board's Environment-blocked queue, by an operator who holds that
+environment (verify-desk §"Rows that need a project secret or a live service"). No reviewer slot is
+given a project secret, and no PR head is run with one.
+
+For a `service:` row, the review accepts only the verifier's **signed** outcome for that row, and
+never a run report from anyone. Until the signed verdict lane is enacted, no such outcome exists and
+the interim rule above is the whole procedure. A reviewer window never holds a project role secret.
+`cellctl` refuses a binding to the reviewer role (`containers/secrets.md` §4.4), and `deskdispatch`
+refuses every review-kit dispatch from a window that holds one.
 
 ### Finding-class calibration — reversal-rate demotion
 
@@ -852,7 +890,7 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
        the same code that writes, each with its `readme`, `from`/`to` and the whole table line
        before and after (`rowBefore`/`rowAfter`). The token comes ONLY from `--token-file`, a
        file holding the reviewer role's own credential, used here for reads only (the path
-       `desktoken reviewer --repo <delivery owner/name>` prints) — never a token placed in the environment
+       `desktoken --no-rotate reviewer --repo <delivery owner/name>` prints) — never a token placed in the environment
        (`GITHUB_TOKEN`), never a human account's. The `--apply` form stays valid: the same
        command with `--apply`, whose `applied` list carries the same fields; because it writes
        into the worktree it runs on, each `--apply` run needs its OWN fresh throwaway worktree.
@@ -1083,6 +1121,22 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
   that cannot be honestly `n/a`'d and was not checked is `could-not-check`, never a silent
   approve. The register's home is that reference — this body never restates its rows. The
   project layer may append classes and never removes a base one.
+- **An author's explicit disposition on a finding is final — accept it or escalate it once.**
+  When the change's author (or a trusted human maintainer) answers a finding class explicitly
+  — won't fix, fixed a different way, tracked separately, or a dispute backed with evidence —
+  the reviewer's next move on that class is exactly one of two, whether or not code changed:
+  ACCEPT it (the class resolves in the verdict's finding block as `state: resolved`, with
+  `evidenceHead` the reviewed head and `resolution` carrying `resolved-by-author-disposition`,
+  the disposition's comment link and its own head in `evidence` or `explanation` — the kit's
+  §22 states this v1 encoding; the flip gates are untouched, so a
+  standing request-for-changes at an unchanged head clears at the next push or by the human)
+  or ESCALATE it once (the kit's reviewer-named arbiter hand-off, filed by the desk, changing
+  nothing about the finding's blocking status). A re-statement round is neither. The security
+  lane and every security / public-surface / leak finding never take the Accept move, and a
+  safety-consequence finding always escalates. Silence, a bare "done", or a disposition from
+  an identity the trust gate does not pass is no disposition; the ordinary rules govern. The
+  rule's home is the review kit (`review-prompt.md` §22, "An author's explicit disposition on
+  a finding is final"); this body never restates its boundaries.
 - **Decision-drift pass — does this diff contradict a record no one is holding in their head.**
   Check the diff against three BOUNDED sources only, never a whole-repo archaeology pass: (a) the
   owning brief's own Context/constraints, (b) a finding in the findings register that names the
@@ -1171,7 +1225,8 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
   both repositories named in its attestation line. `--credit` credits it only when both
   repositories pass the repository checks: the tracking repository, where the record lives, is
   the brief's own, and the source repository (`source-repo=`) is in the configured repository
-  set; otherwise it answers `credit=not-credited`. Known limits: a linked worktree's git directory is not mounted in the container, so
+  set; otherwise it answers `credit=not-credited`. Known limits: a linked worktree's git directory is not mounted in the container unless
+  the open step took `--git-history` and it is mounted read-only as printed, so otherwise
   rows that need git history must run on the host; the in-container digest is only as
   trustworthy as the pinned image that computes it; and condition 1 reads the commit author git
   records, which is author-asserted attribution, not authorization: whoever can commit to the brief can write
@@ -1267,8 +1322,8 @@ it survives a skim. Standing rule, mirrored in the intake-desk copy:
 ## Reviewer identity, and this desk's grants
 
 The reviewer posts as a dedicated GitHub App, `assay-reviewer-app[bot]` — a *distinct actor* from
-the shared machine account that authors PRs and that the human also drives from a CLI. Mint with
-`desktoken`, post with the desk verbs (the resident rules' identity & posting section). The App's
+the shared machine account that authors PRs and that the human also drives from a CLI. Resolve
+the credential with `desktoken --no-rotate reviewer --repo <slug>`, post with the desk verbs (the resident rules' identity & posting section). The App's
 token carries `pull_requests`, `issues` and `contents` write, so it files governance issues and
 flips its own drafts as the App; the App-family record is the desk-App family record shipped with the desk tools.
 
@@ -1288,12 +1343,17 @@ concluding anything about install state.
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
   standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`). **The verify desk lands its own work**: its Evidence + status flips commit
-  straight to `main` as the project directs — no push-go is needed there and none should be waited
-  for. Any `main` push not covered by a standing authorization is gated on the driver's explicit go;
-  committing local work is always fine. A guard/hook-BLOCKED push is a STOP signal — never route the
-  same write through another tool. Each desk's own grants and denials (what it may flip, file, close,
-  or land) stay in its skill, directly below this block.
+  `gh pr create --draft`).
+  **The verify desk lands verdicts through the project's verdict-transcription lane** where the
+  project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
+  push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need
+  no push-go and none should be waited for; a break-glass `main` write in a project where the
+  lane is armed is NOT one of them: it is for when the lane is down, and it waits for the
+  driver's go. Any `main` push not covered by a standing authorization is
+  gated on the driver's explicit go; committing local work is always fine. A guard/hook-BLOCKED
+  push is a STOP signal — never route the same write through another tool. Each desk's own
+  grants and denials (what it may flip, file, close, or land) stay in its skill, directly below
+  this block.
   - Desk-specific: this desk flips PRs ready via `deskflip` (merge stays the human's) and does NOT
     commit Evidence (that is verify-desk / post-merge).
 - **Reversibility test — default-forward on anything a human-held gate still catches:** before
@@ -1317,12 +1377,17 @@ concluding anything about install state.
   content to an external service, mutating live infrastructure. A guard or tool REFUSAL is a STOP on
   either side of the test — the test never routes around one.
 - No attribution lines anywhere: no `Co-Authored-By`, no "Generated with …" in commits, PRs, issues,
-  or comments.
+  or comments. If a push is refused over an attribution trailer your harness added, not you (on
+  Cursor the host setting `attribution.attributeCommitsToAgent`, and `attribution.attributePRsToAgent`
+  for PR footers; both default to true), STOP: never rewrite history or re-commit to strip it, and
+  never push by another route. Report the setting and the refusal line; the host's operator sets
+  it to false.
 - Model-tier awareness: if downgraded mid-session, stop synthesis/judgment and fall back to
   transcription-grade work. Probe vs assertion (2026-07-10): human:<name> ASKING what model you are is a
   probe — answer with the env model line verbatim + ask for confirmation, and keep mechanical work
   (monitors, board reads, posting already-formed verdicts) moving; only an ASSERTION of a downgrade
-  (or its confirmation) hard-gates judgment work and holds flips.
+  (or its confirmation) hard-gates judgment work, and a ready-flip then goes to the
+  strong-tier sub-agent, or its hand-off, that the ready-flip bullet above names.
 
 ## Cross-desk hand-offs — the lane verbs
 

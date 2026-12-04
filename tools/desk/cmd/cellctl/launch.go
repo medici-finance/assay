@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +31,117 @@ func (c *Cell) repairAdmissionValue() string {
 	return ""
 }
 
+// The two variables a cell with a database composes into every role window, from its cell.env
+// CELL_DB_DSN and CELL_DB_PASSFILE (docs/postgres.md). libpq reads PGPASSFILE itself, so the
+// password is never an environment value or an argv element: only the DSN (which `check` proves
+// carries no password) and the path of the 0600 credential file are composed.
+const (
+	envCellDBDSN      = "ASSAY_CELL_DB_DSN"
+	envCellDBPassfile = "PGPASSFILE"
+)
+
+// cellDBValues is the (DSN, passfile path) pair this cell composes into a launched desk's
+// environment. Both are "" when CELL_DB_DSN is unset: a cell with no database is unchanged, as
+// with repairAdmissionValue. With the DSN set and CELL_DB_PASSFILE unset the path is "" (and so
+// not composed); `check` reports that as a MISS.
+func (c *Cell) cellDBValues() (dsn, passfile string) {
+	dsn = strings.TrimSpace(c.Env.Get("CELL_DB_DSN"))
+	if dsn == "" {
+		return "", ""
+	}
+	return dsn, strings.TrimSpace(c.Env.Get("CELL_DB_PASSFILE"))
+}
+
+// cellDBComposed is the pair cellDBValues returns, withheld ("", "") when the DSN carries a
+// password: no compose site (host launch, scrubbed launch, codex argv, dry-run plan) ever sees a
+// password-bearing value, and desk refuses the launch itself (cellDBRefusal).
+func (c *Cell) cellDBComposed() (dsn, passfile string) {
+	dsn, passfile = c.cellDBValues()
+	if dsnCarriesPassword(dsn) {
+		return "", ""
+	}
+	return dsn, passfile
+}
+
+// cellDBRefusal is the reason `desk` refuses to launch, or "" when the cell may launch: a
+// CELL_DB_DSN that carries a password is never composed into a window or onto a harness argv.
+func (c *Cell) cellDBRefusal() string {
+	if dsn, _ := c.cellDBValues(); dsn != "" && dsnCarriesPassword(dsn) {
+		return "desk: CELL_DB_DSN carries a password (a password= keyword or URI userinfo) — remove it; libpq reads the password from CELL_DB_PASSFILE (the value is not printed)"
+	}
+	return ""
+}
+
+// cellDBEnv composes the cell database variables into a host launch environment. An empty value
+// is skipped, never exported as `KEY=`, and a key this cell does not compose is REMOVED: the
+// launching shell may already carry another cell's ASSAY_CELL_DB_DSN or PGPASSFILE (every role
+// window of a database cell does), and a cell with no database, or with no passfile, must not
+// inherit it.
+func (c *Cell) cellDBEnv(env []string) []string {
+	dsn, passfile := c.cellDBComposed()
+	env = envUnset(env, envCellDBDSN)
+	env = envUnset(env, envCellDBPassfile)
+	if dsn != "" {
+		env = envSet(env, envCellDBDSN, dsn)
+	}
+	if passfile != "" {
+		env = envSet(env, envCellDBPassfile, passfile)
+	}
+	return env
+}
+
+// forgeEndpointEnv sets GITLAB_API_BASE in a host role window to the GitLab base this cell's own
+// cell.env states (#4841), over any value the launching shell carried. desktoken reads that key
+// from its process environment and deliberately has no default, so a cell that sets its base
+// only in cell.env could not cold-mint from inside its own role window.
+//
+// The base is cell.env's GITLAB_API_BASE when it is set non-empty, else cell.env's
+// FORGE_API_BASE (the key loadCell treats as primary for a GitLab cell) — what loadCell resolves
+// with no inherited environment. Only a GitLab cell has one. A cell.env that states neither
+// leaves the inherited environment exactly as it was: cellctl's compiled gitlab.com fallback is
+// never forwarded, so desktoken's refusal on an unconfigured GitLab base still stands.
+// FORGE_API_BASE itself is not exported: nothing in the window reads it, and a nested cellctl
+// would rank it over its own cell's cell.env.
+func (c *Cell) forgeEndpointEnv(env []string) []string {
+	if base := c.forgeEndpointBase(); base != "" {
+		env = envSet(env, "GITLAB_API_BASE", base)
+	}
+	return env
+}
+
+// forgeEndpointBase is shared by host, Codex command and scrubbed environments.
+// Only the cell.env layer can declare a destination; never forward defaults or
+// arbitrary inherited values onto Codex argv or across the scrubbed boundary.
+// Changes to this credential destination require security review (#4845).
+func (c *Cell) forgeEndpointBase() string {
+	if c.Forge != "gitlab" {
+		return ""
+	}
+	if v := c.Env.Get("GITLAB_API_BASE"); strings.TrimSpace(v) != "" && c.Env.Source("GITLAB_API_BASE") == layerCellEnv {
+		return v
+	}
+	if v := c.Env.Get("FORGE_API_BASE"); strings.TrimSpace(v) != "" && c.Env.Source("FORGE_API_BASE") == layerCellEnv {
+		return v
+	}
+	return ""
+}
+
+// forgeEndpointExportBase guards the new argv/plan surfaces. URL userinfo,
+// queries and fragments can hold credentials, so refuse them before output.
+// Keep the host-window resolver unchanged; HTTPS, inheritance and conflicting
+// keys remain separate policy work. Never echo the URL or a parser error.
+func (c *Cell) forgeEndpointExportBase() (string, error) {
+	base := c.forgeEndpointBase()
+	if base == "" {
+		return "", nil
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("cell forge endpoint must be parseable and contain no URL userinfo, query or fragment before export to Codex commands or scrubbed plans")
+	}
+	return base, nil
+}
+
 // deskLaunch is the LIVE (non-dry-run) half of `desk`: persist what --set asked for, enable the
 // plugin on the claude arm, fetch the shared checkout under a lock, bring the role worktree up
 // to main, generate the shims, and exec the harness.
@@ -39,7 +151,7 @@ func (c *Cell) repairAdmissionValue() string {
 func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, provider string, prov Provider, deskRoots string, persist bool, persistKVs []string, policyRes *PolicyResolution, cockpit cockpitResolution, performance ...perfrec.Context) {
 	// Refuse storage-heavy boot work before fetch/worktree creation as well as
 	// atomically rechecking at child enrollment in the process supervisor.
-	if err := launchStep("launch-storage-admission", func() error { _, err := c.prepareLaunch(); return err }); err != nil {
+	if err := launchStep("launch-storage-admission", func() error { _, err := c.launchPrepareLaunch(); return err }); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		exitWith(6)
 	}
@@ -88,6 +200,9 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	// session. Re-locking an already-locked tree is a no-op here, not a failure.
 	_ = c.git(c.Repo, "worktree", "lock", "--reason", "cellctl "+c.Name+"/"+role+" live session", wt)
 	fmt.Printf("[worktree] %s @ %s (locked)\n", wt, short8(sha))
+	if deskRoots != "" && c.wantsSessionRoots(role) {
+		launchStepV("launch-session-roots", func() { deskRoots = c.prepareSessionRoots(deskRoots) })
+	}
 
 	if c.Deskd == "1" && !c.deskdUp() {
 		fmt.Fprintf(os.Stderr, "NOTICE: cell deskd is NOT up on %s — in your shell: CELL_ATTENDED=1 cellctl deskd %s\n", c.DeskdAddr, c.Name)
@@ -121,16 +236,27 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	if cockpit.Cockpit != "" {
 		fmt.Printf("[cockpit] %s=%s (%s)\n", envAssayCockpit, cockpit.Cockpit, cockpit.Why)
 	}
-	fmt.Printf("[launch] %s/%s kind=%s model=%s effort=%s provider=%s harness=%s session=%s config=%s cwd=%s desk_roots=%s (desk verbs → HOME=%s)\n",
-		c.Name, role, c.Kind, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, session, cfg, wt, orDefault(deskRoots, "unset"), c.Home)
+	fmt.Printf("[launch] %s/%s kind=%s%s model=%s effort=%s provider=%s harness=%s session=%s config=%s cwd=%s desk_roots=%s (desk verbs → HOME=%s)\n",
+		c.Name, role, c.Kind, c.identityShown(), modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, session, cfg, wt, orDefault(deskRoots, "unset"), c.Home)
 
-	env := c.telemetryEnv(c.cacheEnv(os.Environ()))
+	// A host window binds no role secret (rolesecret.go): a path variable the launching shell
+	// carried is removed, so no host window looks like, or is, a holding window.
+	env := unsetRoleSecretEnv(c.muharBudgetEnv(c.telemetryEnv(c.cacheEnv(os.Environ()))))
 	if len(performance) > 0 {
 		child := deskkit.PerfAgentContext(performance[0], perfDeskFunction(role), nil, nil)
 		env = deskkit.PerfContextEnv(env, child, false)
 	}
 	if harness != "codex" {
 		env = envSet(env, "PATH", filepath.Join(c.Dir, "shim")+string(filepath.ListSeparator)+c.Env.Get("PATH"))
+	}
+	// A peer window (#5877) is composed from this shell with every identity, git,
+	// ssh and netrc name removed and the cell's own paths and the fail-closed marker set, by the
+	// same function the custody check composes with. Both harness arms take it.
+	if c.Kind == "peer" {
+		if err := c.writePeerGitWrapper(); err != nil {
+			die("desk: %v", err)
+		}
+		env, _ = c.peerWindowEnv(env)
 	}
 	// The pinned desk-tools directory the shims above were generated against (genShims reads
 	// the same deskToolsBin), so deskboot's binary-pin step classifies them against the SAME
@@ -143,6 +269,9 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	// The cell marker every child of this role inherits: the only proof of ownership a later
 	// reconcile accepts before it stops a process this role's dead session left behind.
 	env = c.stampCellMarker(env, role)
+	// CELL_ROLE_CONTEXT dispatch_instructions: the role's own value, or none —
+	// an inherited ASSAY_DISPATCH_INSTRUCTIONS is removed either way. Every harness carries it.
+	env = c.dispatchInstructionsEnv(role, harness, env)
 	var commsErr error
 	env, commsErr = c.deskCommsEnv(role, env)
 	if commsErr != nil {
@@ -159,10 +288,19 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	if rav := c.repairAdmissionValue(); rav != "" {
 		env = envSet(env, deskkit.EnvRepairAdmission, rav)
 	}
+	// The cell's database pointer (CELL_DB_DSN / CELL_DB_PASSFILE), composed for every role and
+	// absent when the cell has none. The codex arm forwards both by name.
+	env = c.cellDBEnv(env)
 	// The cell's one resolved cockpit (see cmdDesk) — ALWAYS set on a host window, so an
 	// ASSAY_COCKPIT the launching shell happened to carry never outlives the cell's own value.
 	if cockpit.Cockpit != "" {
 		env = envSet(env, envAssayCockpit, cockpit.Cockpit)
+	}
+	// The host harnesses receive the endpoint here. Codex resolves the same
+	// cell-declared base in codexCommandEnvironment, keeping its operator process
+	// environment intact and exposing only the endpoint to command subprocesses.
+	if harness != "codex" {
+		env = c.forgeEndpointEnv(env)
 	}
 	var argv []string
 	if harness == "codex" {
@@ -195,6 +333,9 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 		if c.Cadence == nil {
 			argv[len(argv)-1] = codexStandingPrompt(role, argv[len(argv)-1])
 		}
+		// CELL_ROLE_CONTEXT instructions: one inline developer-instructions
+		// override before the prompt, so the standing and the cadence form both carry it.
+		argv = c.roleContextArgv(role, harness, argv)
 	} else if harness == "cursor" {
 		if err := c.prepareCursorWorkspace(role, wt); err != nil {
 			die("cursor workspace: %v", err)
@@ -204,7 +345,7 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 				die("cursor cadence: %v", err)
 			}
 		}
-		argv = cursorLaunchArgv(role, model, session, wt)
+		argv = c.cursorLaunchArgv(role, model, wt, policyRes)
 		env = cursorLaunchEnv(env)
 	} else {
 		env = envSet(env, "CLAUDE_CONFIG_DIR", cfg)
@@ -258,7 +399,7 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 		}
 		// CELL_ROLE_CONTEXT (#2438): the role's own starting context, added to whichever argv the
 		// lines above composed. Unchanged when the cell declares nothing for this role.
-		argv = c.roleContextArgv(role, argv)
+		argv = c.roleContextArgv(role, harness, argv)
 	}
 	if c.Cadence != nil {
 		c.runCadencedHarness(role, harness, argv, env, wt)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/cmd/deskpost/internal/bodycheck"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -11,7 +12,12 @@ import (
 
 // runReady flips a converged draft PR to ready-for-HUMAN-review. It re-verifies EVERY
 // precondition in-tool immediately before acting — it never trusts the
-// caller's claim of state. It has NO other power: no un-ready, no merge, no close.
+// caller's claim of state. It has NO other power: no merge, no close, and no un-ready
+// except the post-flip backstop's (below), which returns the PR to draft only when the forge
+// reports it DIRTY right after the flip, or BLOCKED with a merge requirement unmet or
+// unreadable (#6508: BLOCKED alone is viewer-relative) — ready means mergeable per the forge.
+// The un-ready is never a verb of its own. Ruling:
+// https://github.com/medici-finance/assay/issues/6242#issuecomment-6812384155
 // The flip is not an approval and not a merge; the merge stays the owner's.
 //
 // Preconditions (all re-read here, in order):
@@ -22,13 +28,22 @@ import (
 //	    the PR carries a CURRENT blessing (deskkit/trust.go)
 //	(b) the reviewer App's latest verdict is APPROVED, submitted at the CURRENT head
 //	(c) the CI rollup at the head is green (per-repo policy for an empty rollup)
+//	(c') no check suite at the head is unconcluded (deskkit.PendingCheckSuites, #6234)
 //	(e) if the PR is risk-classed — repo visibility (a PUBLIC repo always is, the public-repo risk rule)
 //	    or the repo's path triggers — an App review at the CURRENT head carries the
 //	    literal `Security-Review: pass` line (#216)
 //	(f) desk-decided (attention-budget/19, #1694): the SAME condition deskflip enforces —
 //	    deskkit.DeskDecidedRefusal, one shared implementation
+//	(g) authoring-stamp (#6855): the SAME condition deskflip enforces — a PR whose body names
+//	    a `Worker-Attestation:` record must carry the matching stamp-authority authored-model /
+//	    authored-tier pair; deskkit.AuthoringStampGate, one shared implementation
+//	(h) not-reverted (#6254): the SAME condition deskflip enforces — a head the post-flip
+//	    backstop already returned to draft is not flipped again while the cause its revert
+//	    recorded still holds on a fresh requirement read (deskkit.NotRevertedHold, #7096). This
+//	    is the ONE read of the comment surface `ready` makes, and it is refuse-only: a match can
+//	    only stop the flip, nothing read there can admit one (#513)
 //	TOCTOU: re-read the PR immediately before the flip; if the head moved, refuse; and
-//	    re-run (f) against the re-read body, labels and reviews
+//	    re-run (f) and (g) against the re-read body, labels and reviews
 func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 	repo := owner + "/" + name
 
@@ -110,7 +125,8 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		}
 
 		// Public-repo gate: refuse an outward write unless the repo is authorized
-		// (private, or a listed :public allowed-repos entry — see deskkit.PublicRepoGate).
+		// (private, or a listed allowed-repos entry whose :public or :internal tag is at least
+		// as exposed as the live visibility — see deskkit.PublicRepoGate).
 		if gerr := deskkit.PublicRepoGate(client, owner, name); gerr != nil {
 			return fromErr("ready", repo, pr, head, gerr)
 		}
@@ -218,6 +234,25 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 			// proceed
 		}
 
+		// (c') No check suite at the head holds the forge's merge gate (#6234). A suite with no
+		// conclusion and no runs adds nothing to either rollup above, so they read green while
+		// the forge reads BLOCKED. Which suites hold is deskkit.PendingCheckSuites, the rule
+		// deskflip and deskautolane merge share.
+		suites, err := client.checkSuitesAt(head)
+		if err != nil {
+			return fromReadErr("ready", repo, pr, head, ciReadErr("check suites", head, err))
+		}
+		if suites == nil || suites.TotalCount > len(suites.Suites) {
+			return unverifiableNoWrite("ready", repo, pr, head,
+				"the check suites at "+short(head)+" could not be read in full — a pending suite may be in "+
+					"the part not read, so green cannot be verified", nil)
+		}
+		if held := deskkit.PendingCheckSuites(suites.Suites); len(held) > 0 {
+			return unverifiableNoWrite("ready", repo, pr, head,
+				"the rollups at "+short(head)+" read green, but check suite(s) at that head have not concluded ("+
+					strings.Join(held, "; ")+") — the forge holds the merge gate on them, so green cannot be verified", nil)
+		}
+
 		// (e0) An explicit security FAIL at head blocks the flip, RISK-CLASSED OR NOT.
 		//
 		// This is unconditional on purpose. A `Security-Review: fail` is a reviewer's
@@ -276,6 +311,40 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 			return refused("ready", repo, pr, head, reason)
 		}
 
+		// (g) authoring-stamp (#6855). `deskdispatch --stamp-only` refuses a merged change, so an
+		// attested worker change that leaves draft unstamped can be merged past the only point its
+		// stamp could land. deskflip holds ready on it; this verb performs the same mutation, so it
+		// holds on the SAME shared condition (deskkit.AuthoringStampGate). The record is read at
+		// most once per invocation, through the reviewer App's forge.
+		fr := deskkit.ForgeRepo{Owner: owner, Name: name}
+		readRecord := onceWorkerRecord()
+		if res, stop := authoringStamp(repo, pr, head, info.Head.Ref, fr, info.Body, tl, readRecord); stop {
+			return res
+		}
+
+		// (h) not-reverted (#6254). A head the post-flip backstop already returned to draft would be
+		// reverted again by the same flip, so refuse it here exactly as deskflip does (the shared
+		// deskkit.NotRevertedHold). This is the ONLY place `ready` reads the comment surface, and the
+		// read is REFUSE-ONLY (#513): the verdict, CI, security and stamp gates above are decided
+		// from reviews, rollups and labels alone, and no comment can satisfy any of them. A thread
+		// that cannot be read is could-not-check, never "not reverted".
+		comments, err := client.listChangeComments(pr)
+		if err != nil {
+			return unverifiableNoWrite("ready", repo, pr, head,
+				"PR #"+fmt.Sprint(pr)+"'s comments could not be read, so whether the post-flip check already "+
+					"reverted this head is unknown: "+firstLineOf(err.Error()), err)
+		}
+		// The revert stops holding only when a fresh requirement read shows its recorded cause
+		// cleared (#7096); that read can only release this refuse-only hold, never admit a gate.
+		reread := func() (*deskkit.MergeRequirements, error) { return client.mergeRequirements(pr) }
+		reason, held := deskkit.NotRevertedHold(comments, pr, head, short(head), reread)
+		if held {
+			return unverifiableNoWrite("ready", repo, pr, head, reason, nil)
+		}
+		if reason != "" {
+			_, _ = fmt.Fprintf(stderr, "deskpost: not-reverted: %s\n", reason)
+		}
+
 		// TOCTOU: re-read the PR immediately before the flip. If the head moved since the
 		// checks above, refuse — the verified state is stale (GitHub's ready mutation has
 		// no compare-and-swap).
@@ -299,15 +368,25 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		if reason := deskDecidedRefusal(pr, info2, reviews2, head); reason != "" {
 			return refused("ready", repo, pr, head, reason)
 		}
+		// (g) again on the re-read body and present labels: a line added, or a stamp removed,
+		// between the reads moves no head. The attributed events are the first read's.
+		tl2 := deskkit.StampTimeline{Present: info2.labelNames(), Events: tl.Events}
+		if res, stop := authoringStamp(repo, pr, head, info2.Head.Ref, fr, info2.Body, tl2, readRecord); stop {
+			return res
+		}
 
 		if opts.dryRun {
 			return dryRun("ready", repo, pr, head,
 				"DRY RUN: every ready precondition holds at "+short(head)+" (open+draft, trusted author, "+
-					"App APPROVED at head, CI green, security-review gate satisfied, desk-decided clear, head stable) — "+
+					"App APPROVED at head, CI green, security-review gate satisfied, desk-decided clear, authoring stamp clear, not reverted, head stable) — "+
 					"stopped before markPullRequestReadyForReview")
 		}
 		if err := client.markReadyForReview(info.NodeID); err != nil {
 			return fromErr("ready", repo, pr, head, err)
+		}
+		// The post-flip backstop (#6242): ready means mergeable per the forge.
+		if out := readyBackstop(client, repo, pr, info.NodeID, head); out.Err != nil {
+			return fromErr("ready", repo, pr, head, out.Err)
 		}
 		return done("ready", repo, pr, head, "", "flipped PR #"+fmt.Sprint(pr)+" ready-for-human at "+short(head))
 	})

@@ -29,13 +29,17 @@ file, including providers a particular role does not currently use.
 With a policy enabled, it replaces legacy `DESK_MODEL_*`, `CODEX_MODEL_*`, tier defaults,
 `CELL_PROVIDER` and `CELL_HARNESS` for role selection. Explicit `--provider`, `--harness`
 and `--model` remain per-run requests validated against the policy. A harness override
-must match the chosen provider; `--harness codex` selects the `codex` provider. Use
+must match the chosen provider; `--harness codex` selects the `codex` provider and
+`--harness cursor` (or `CELL_HARNESS=cursor`) selects the `cursor` provider. Use
 `--provider anthropic --harness claude` to override a Codex role back to native Claude.
-`--set` on `desk`/`up` is refused in policy mode because persisting a legacy pin would not
-change the policy. Edit the JSON to make a permanent change. A plain `cellctl set` can
+`--set` on `desk`/`up` is refused in policy mode when it would persist `--model`, `--harness`
+or `--provider`, because persisting a legacy pin would not change the policy. Edit the JSON to
+make a permanent change. `--set` with only `--kind`, `--cockpit`, `--cadence` or `--tick-budget`
+persists those keys as usual, since the policy does not govern them. A plain `cellctl set` can
 still set the policy path; legacy model keys are ignored while that path is active.
 
-Model requests `fable`, `opus`, `sonnet`, `haiku` resolve to `top`, `strong`, `mid`, `fast`
+Model requests `fable`, `opus`, `sonnet`, `haiku` resolve to `top`, `strong`, `mid`, `fast`, and
+the Gemini 4 names `neon` and `carbon` to `strong` and `hydrogen` to `fast`,
 within the selected provider. The tier names themselves are accepted too. Direct model IDs
 must occur exactly in that provider's map. If an ID occurs in multiple tiers with different
 efforts, request a tier to disambiguate. Context suffixes must already be pinned; an override
@@ -56,6 +60,32 @@ with no code edit — a deliberate, documented trade (the "Opus 5.0 was a bad ti
 number" lesson makes auto-adopting a future Opus a choice, reversible by raising the floor).
 Without `CELL_MODEL_POLICY`, existing launcher behavior is unchanged; rollout must enable
 it on each cell that needs the prohibition.
+
+## Seeded desk tiers and the intake pin
+
+`cellctl providers init` creates `CELLS_ROOT/providers.json` from the embedded seed and never
+overwrites an existing file. The seed gives `intake-desk` tier `strong` under every provider, like
+`pr-review-desk` and `verify-desk`; `worker-desk` and the other desks stay as they were. The intake
+skill reserves its judgment work for a strong tier, and a session on a lower one does mechanical
+work only. New cells also scaffold `DESK_MODEL_intake_desk=opus`, which is what decides on a
+container or scrubbed cell, because those never take provider defaults. A house or k8s cell reads
+the pins only while it resolves through neither a `CELL_MODEL_POLICY` nor provider defaults, which is
+the case when no shared `CELLS_ROOT/providers.json` exists and no `CELL_PROVIDER_DEFAULTS` or
+`CELL_PROVIDER_OVERRIDES` is set; a freshly scaffolded house cell is in that state until
+`cellctl providers init` runs. Once a shared provider-defaults file exists, or a policy is set, that
+file decides instead and the `DESK_MODEL_*` pins are not read.
+
+Existing installations are not rewritten. To move one: set `intake-desk` to tier `strong` in the
+shared provider-defaults file (every cell); put only that key in the cell's own `providers.json`, or
+the file `CELL_PROVIDER_OVERRIDES` names, which is merged over the shared file (one cell; the shared
+file must already exist, because with it absent and a per-cell file present `cellctl desk`, `up` and
+`check` refuse with `cannot read provider defaults`, so run `cellctl providers init` first, which
+moves every house or k8s cell without a policy from its pins to the provider defaults); or, on a
+cell that resolves through neither, run `cellctl set <cell> DESK_MODEL_intake_desk=opus`. A cell
+carrying `CELL_MODEL_POLICY` takes its whole policy from that file, so edit the file. A window pins
+the policy it launched under and refuses once it changes, so changing a provider-defaults file a
+running cell reads requires restarting that cell's windows. `cellctl set` prints a notice, and still
+writes, when a model pin it wrote is not read by the cell.
 
 ## Harness adapters and child agents
 
@@ -101,6 +131,38 @@ Codex receives `model_provider="openai"`, the exact model, `model_reasoning_effo
 configuration overrides. Explicit Codex child-agent arguments can override those defaults;
 this increment does not install a Codex child-model enforcement hook. It supports OpenAI
 through Codex and Anthropic-compatible providers through Claude, not arbitrary Codex gateways.
+
+Cursor runs under the policy only through a provider named `cursor` with `"harness": "cursor"`;
+the name and harness must match both ways. A Cursor cell, or a `--harness cursor` run, always
+resolves that provider. When the active policy or provider catalog has no `cursor` provider,
+`desk`, `up`, `check` and `show` refuse the Cursor launch rather than fall back to legacy
+`CURSOR_MODEL_*` pins or another harness, and `cellctl set` refuses `CELL_HARNESS=cursor` with a
+`CELL_MODEL_POLICY` file that has no `cursor` provider or cannot be loaded. Cursor tiers name exact Cursor model IDs, and the same
+floating-alias and deny checks apply; `auto` is refused as a floating selector, and Cursor's
+bracket-parameter IDs (`model[key=value]`) and the Claude Code `[1m]` context suffix are not
+accepted. The Cursor agent has no effort flag,
+so the cursor effort vocabulary is the single value `default`, meaning the selected model's own
+level; pick a different reasoning level by pinning a different exact ID. Cursor receives only
+`--model <exact id>`, uses its own authentication, and takes no `--provider` other than `cursor`.
+A requested `--model` resolves within the cursor tiers like any other provider. `check` and
+`cycle` resolve a Cursor cell the same way, and `check` treats the `cursor` provider as native
+authentication on any cell. A standing Cursor desk's boot prompt names the `cursor` provider's
+`top` tier as its strong-tier subagent model; a legacy `TIER_MODEL_TOP_CURSOR` value is not read
+under a policy. This increment installs no Cursor child-model hook. The embedded seed carries a `cursor` entry whose model IDs
+are placeholders (`example-cursor-*`); replace them with exact IDs from your Cursor account
+before launching a Cursor desk. An entry for one tier looks like:
+
+```json
+"cursor": {
+  "harness": "cursor",
+  "tiers": {
+    "mid": {"model": "example-cursor-mid", "effort": "default", "supported_efforts": ["default"]}
+  }
+}
+```
+
+(All four tiers are required.) Cursor's own commit and pull-request attribution settings are
+outside the policy.
 
 Effort names are provider capabilities, not interchangeable measures of reasoning or cost.
 The resolver restricts GLM 5.3 and Kimi K3 to low/high/max and rejects Codex `max`. Other

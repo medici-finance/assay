@@ -21,8 +21,9 @@ import (
 //   - up:     a live process holds the role's cadence lease. The role is left alone: no second launch,
 //     no window closed, no window re-created.
 //   - stale:  the lease is free but the checkpoint still says running, or a marked orphan is left. Plain
-//     `up` never reconciles it; `up --plan` writes ONE cell-op plan for the whole cell and
-//     `up --apply <plan-id>` clears it on a terminal, after the typed confirm.
+//     `up` never reconciles it. A dead record (or orphans alone): `up --plan` writes ONE cell-op plan
+//     for the whole cell and `up --apply <plan-id>` clears it on a terminal, after the typed confirm.
+//     Any other class is refused by --plan; its row names its own recovery (staleRecovery).
 //   - absent: nothing is running and nothing is left. The role is launched.
 //
 // Launches are serialized: the next role's window opens only once the previous role's launch has
@@ -55,9 +56,9 @@ func upDryRunRow(c *Cell, p upProbe) upRow {
 
 // The classes a role is probed into.
 const (
-	probeUp     = "up"
-	probeStale  = "stale"
-	probeAbsent = "absent"
+	probeUp     = cellcadence.KindUp
+	probeStale  = cellcadence.KindStale
+	probeAbsent = cellcadence.KindAbsent
 )
 
 // upPoll is how often a launch waits on the lease record of the role it just opened.
@@ -74,21 +75,26 @@ type upProbe struct {
 	Since  time.Time
 	Entry  *reconcileEntry // the stale evidence, when there is a record
 	Orphan bool            // a marked orphan of a free role was found
+	// Running are this stale role's processes still running: the record's live pids and the
+	// marked processes of the role. A record --plan cannot clear names them, so the operator
+	// knows what must stop before `cadence recover --confirm-stopped`.
+	Running []int
 }
 
 // class is the reconcile class that decides whether a stale role can be planned: only a proven-dead
 // record (or orphans alone) is.
-func (p upProbe) class() string {
-	switch {
-	case p.Entry != nil:
-		return p.Entry.Class
-	case p.Orphan:
-		return reconcileDead
-	}
-	return "-"
-}
+func (p upProbe) class() string { return p.observation().Class() }
 
-func (p upProbe) planned() bool { return p.Kind == probeStale && p.class() == reconcileDead }
+func (p upProbe) planned() bool { return p.observation().Plannable() }
+
+// observation is the probe as the lifecycle model judges it.
+func (p upProbe) observation() cellcadence.RoleObservation {
+	o := cellcadence.RoleObservation{Kind: p.Kind, HasRecord: p.Entry != nil, Orphan: p.Orphan}
+	if p.Entry != nil {
+		o.RecordClass = p.Entry.Class
+	}
+	return o
+}
 
 // probeUpRoles classifies roles. comms, when configured, is inventoried too: a stale comms record
 // is reported through the returned plan, not as a role.
@@ -109,7 +115,7 @@ func (c *Cell) probeUpRoles(roles []string, comms *deskCommsConfig) ([]upProbe, 
 		switch {
 		case err != nil:
 			p.Kind = probeStale
-			p.Entry = &reconcileEntry{Role: role, Class: reconcileCNC, Evidence: []string{"the lease could not be probed: " + err.Error()}}
+			p.Entry = &reconcileEntry{Role: role, Class: reconcileCNC, unprobed: true, Evidence: []string{"the lease could not be probed: " + err.Error()}}
 		case busy:
 			p.Kind = probeUp
 			if h, herr := cellcadence.Holder(c.cadenceDir(role)); herr == nil && h != nil {
@@ -121,6 +127,9 @@ func (c *Cell) probeUpRoles(roles []string, comms *deskCommsConfig) ([]upProbe, 
 			p.Kind, p.Orphan = probeStale, true
 		default:
 			p.Kind = probeAbsent
+		}
+		if p.Kind == probeStale && p.Entry != nil {
+			p.Running = p.Entry.running()
 		}
 		out = append(out, p)
 	}
@@ -185,15 +194,59 @@ func (c *Cell) upTargets(requested []string, noTheDesk bool) []string {
 func (c *Cell) staleHint(p upProbe) string {
 	why := "stale state from a previous session"
 	if p.Entry != nil && len(p.Entry.Evidence) > 0 {
-		why = p.Entry.Evidence[0]
+		why = staleWhy(p.Entry.Evidence, p.class())
 	} else if p.Orphan {
 		why = "a marked process of this role survived its window"
 	}
-	cmd := "cellctl up " + c.Name + " --plan"
-	if p.class() != reconcileDead {
-		cmd = "inspect it first (" + p.class() + "): cellctl up " + c.Name + " --plan names what can be cleared"
+	unprobed := p.Entry != nil && p.Entry.unprobed
+	return "stale (" + why + "); not reconciled by up: " + c.staleRecovery(p.Role, p.class(), unprobed, p.Running)
+}
+
+// commsStaleHint is staleHint for the comms service's stale record.
+func (c *Cell) commsStaleHint(e *reconcileEntry) string {
+	why := "stale state from a previous session"
+	if len(e.Evidence) > 0 {
+		why = staleWhy(e.Evidence, e.Class)
 	}
-	return "stale (" + why + "); not reconciled by up: " + cmd
+	return "stale (" + why + "); not reconciled by up: " + c.staleRecovery("comms", e.Class, e.unprobed, e.running())
+}
+
+// staleWhy is the evidence a stale hint shows. A proven-dead record shows its first line, as it
+// always has. Any other class shows every line: the first alone ("no owner record survived ...")
+// does not say what made the record alive or could-not-check, and the rest names the pids.
+func staleWhy(evidence []string, class string) string {
+	if class == reconcileDead {
+		return evidence[0]
+	}
+	return strings.Join(evidence, "; ")
+}
+
+// staleRecovery names the way out of a stale role (or comms) record by the one verb that accepts
+// its class (#6192). `up --plan` plans only a proven-dead record, so only that class is pointed at
+// it. Any other record whose lease is free (alive, or could-not-check: no owner record survived
+// with a start time, an unreadable or foreign checkpoint) is refused by --plan and cleared by
+// `cadence recover --confirm-stopped` (`comms recover --confirm-stopped` for the service) once the
+// operator has confirmed the prior harness stopped. A lease that could not be probed is refused by
+// both, since each takes the lease; it is named as such, never pointed at either.
+func (c *Cell) staleRecovery(role, class string, unprobed bool, running []int) string {
+	if class == reconcileDead {
+		return "cellctl up " + c.Name + " --plan"
+	}
+	recheckCmd := "check it with cellctl cadence " + c.Name + " status " + role + ", then run cellctl up " + c.Name + " --role " + role
+	recoverCmd := "cellctl cadence " + c.Name + " recover " + role + " --confirm-stopped, then cellctl up " + c.Name + " --role " + role
+	stopped := "the prior harness and all its children have stopped"
+	if role == "comms" {
+		recheckCmd = "run cellctl up " + c.Name
+		recoverCmd = "cellctl comms " + c.Name + " recover --confirm-stopped, then cellctl up " + c.Name
+		stopped = "the prior gateway, drain and every owned child have stopped"
+	}
+	if len(running) > 0 {
+		stopped += " (still running: pid " + joinInts(running) + ")"
+	}
+	if unprobed {
+		return "neither --plan nor a recover verb can clear it (" + class + ": its lease could not be probed, and both take the lease): once " + stopped + ", repair the lease file by hand, then " + recheckCmd
+	}
+	return "--plan does not clear it (" + class + "): once " + stopped + ", run " + recoverCmd
 }
 
 // awaitRoleLease waits for the window just opened for role to take the role lease and start its
@@ -278,6 +331,10 @@ func (c *Cell) convergeRoles(probes []upProbe, reconciled map[string]bool, gate 
 				rows = append(rows, upRow{Role: p.Role, State: upStateFailed, Detail: firstOutLine(err.Error())})
 				continue
 			}
+			if sched == "" && c.houseMechanics() {
+				// The lease holder now running in the window completes the role's surface receipt.
+				c.bindSurface(p.Role)
+			}
 			if sched == "" {
 				confirmed++
 				if confirmed == 1 {
@@ -351,6 +408,14 @@ func upResult(cell string, started time.Time, rows []upRow) cellop.Result {
 
 func roleKey(role, what string) string { return "role/" + role + "/" + what }
 
+// planPreconditions is the ONE place a role's state and class preconditions are built, for the plan
+// `up --plan` stores and for the fresh measurement `up --apply` compares it with, so the two
+// cannot disagree about what a role's class is. The values are the lifecycle model's.
+func planPreconditions(role string, obs cellcadence.RoleObservation) []cellop.Precondition {
+	state, class := obs.Preconditions()
+	return []cellop.Precondition{{Key: roleKey(role, "state"), Value: state}, {Key: roleKey(role, "class"), Value: class}}
+}
+
 const reconcilePrefix = "reconcile-"
 
 // upActions is the ONE reconcile plan's action list for the whole cell: one action per stale role
@@ -367,25 +432,19 @@ func (c *Cell) upActions(probes []upProbe, comms *reconcileEntry) (actions []cel
 		}
 		actions = append(actions, cellop.Action{
 			ID: reconcilePrefix + p.Role, Cell: c.Name,
-			Summary: "clear " + p.Role + "'s stale checkpoint and stop its marked orphans (never a live process)",
-			Preconditions: []cellop.Precondition{
-				{Key: roleKey(p.Role, "state"), Value: probeStale},
-				{Key: roleKey(p.Role, "class"), Value: p.class()},
-			},
+			Summary:       "clear " + p.Role + "'s stale checkpoint and stop its marked orphans (never a live process)",
+			Preconditions: planPreconditions(p.Role, p.observation()),
 		})
 	}
 	if comms != nil {
 		if comms.Class == reconcileDead {
 			actions = append(actions, cellop.Action{
 				ID: reconcilePrefix + "comms", Cell: c.Name,
-				Summary: "clear the comms service's stale checkpoint (never a live process)",
-				Preconditions: []cellop.Precondition{
-					{Key: roleKey("comms", "state"), Value: probeStale},
-					{Key: roleKey("comms", "class"), Value: comms.Class},
-				},
+				Summary:       "clear the comms service's stale checkpoint (never a live process)",
+				Preconditions: planPreconditions("comms", cellcadence.RoleObservation{Kind: probeStale, HasRecord: true, RecordClass: comms.Class}),
 			})
 		} else {
-			notPlanned = append(notPlanned, "comms: "+comms.Class+": inspect it first")
+			notPlanned = append(notPlanned, "comms: "+c.commsStaleHint(comms))
 		}
 	}
 	return actions, notPlanned
@@ -394,7 +453,7 @@ func (c *Cell) upActions(probes []upProbe, comms *reconcileEntry) (actions []cel
 // upPlan is `up --plan [--json]`: one plan for the whole cell, or an ok result saying there is
 // nothing stale to plan. It changes nothing but the plan store.
 func upPlan(cmd *cobra.Command, c *Cell, roles []string) {
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		die("up: --plan is for house cells; '%s' is a %s cell", c.Name, c.Kind)
 	}
 	commsCfg, err := c.loadDeskComms()
@@ -437,15 +496,14 @@ func upVerb(comms *deskCommsConfig, dry bool) cellopVerb {
 				}
 				plan := c.reconcileInventory(nil, comms)
 				e := commsStale(plan)
-				state, class := probeAbsent, "-"
+				obs := cellcadence.RoleObservation{Kind: probeAbsent}
 				if e != nil {
-					state, class = probeStale, e.Class
+					obs = cellcadence.RoleObservation{Kind: probeStale, HasRecord: true, RecordClass: e.Class}
 				}
-				return []cellop.Precondition{{Key: roleKey(role, "state"), Value: state}, {Key: roleKey(role, "class"), Value: class}}, nil
+				return planPreconditions(role, obs), nil
 			}
 			probes, _ := c.probeUpRoles([]string{role}, nil)
-			p := probes[0]
-			return []cellop.Precondition{{Key: roleKey(role, "state"), Value: p.Kind}, {Key: roleKey(role, "class"), Value: p.class()}}, nil
+			return planPreconditions(role, probes[0].observation()), nil
 		},
 		Run: func(c *Cell, a cellop.Action) (string, error) {
 			if dry {

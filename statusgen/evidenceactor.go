@@ -26,7 +26,8 @@ package main
 // which topology.yaml names as "the identity whose Evidence commits count as
 // PROVEN attribution". Nothing is hardcoded here and no new roster key is added —
 // a second key would have to be recognised by BOTH readers of one roster.env, and
-// an unknown ASSAY_ key collapses the other reader's whole configuration.
+// an unknown ASSAY_ key draws a NOTICE from the desk-tools reader (#1261) and still
+// refuses statusgen's whole configuration.
 //
 // ── WHICH SIGNAL IS TRUSTED, AND WHY (this is the load-bearing decision) ───────
 //
@@ -294,7 +295,7 @@ func evidenceActorPolicyFromRoster() evidenceActorPolicy {
 		return evidenceActorPolicy{Unavailable: fmt.Sprintf(
 			"the trust roster (%s) is absent or invalid, so no accepted verifier identity could be "+
 				"resolved (%d configuration problem(s), first: %s)",
-			scanConfigHomePath(), len(cfg.Problems), cfg.Problems[0])}
+			scanShownPath(scanConfigHomePath()), len(cfg.Problems), scanProblemText(cfg.Problems[:1], ""))}
 	}
 
 	slug := strings.TrimSpace(cfg.RoleBots["verifier"])
@@ -823,7 +824,16 @@ func rawCommitAuthor(dir, c string) (blameAuthor, error) {
 	if a, ok := rawCommitAuthors.Load(c); ok {
 		return a.(blameAuthor), nil
 	}
-	out, err := historyGit(dir, "cat-file", "commit", c).Output()
+	read := gitCoreFor(dir)
+	var out []byte
+	err := read.err
+	if err == nil {
+		if read.native != "" {
+			out, err = historyGit(dir, "cat-file", "commit", c).Output()
+		} else {
+			out, err = read.repo.RawCommit(c)
+		}
+	}
 	if err != nil {
 		return blameAuthor{}, fmt.Errorf("git cat-file commit %.12s: %v", c, err)
 	}
@@ -945,11 +955,8 @@ func historyGit(dir string, args ...string) *exec.Cmd {
 // shallow-aware path only ever RELAXES a reject to could-not-check, so failing that
 // signal closed keeps the ordinary tamper detection fully armed.
 func isShallowRepository(root string) bool {
-	out, err := exec.Command("git", "-C", root, "rev-parse", "--is-shallow-repository").Output()
-	if err != nil {
-		return false
-	}
-	return strings.TrimSpace(string(out)) == "true"
+	out, err := gitShallowOutput(root)
+	return err == nil && strings.TrimSpace(string(out)) == "true"
 }
 
 // ---------------------------------------------------------------------------

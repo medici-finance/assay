@@ -17,7 +17,32 @@ Clauses 17 and 18 govern HOW you gather what you read — read them before your 
 
 A reviewer is a dispatched agent like any other. It receives the common-clauses kit
 (`references/common-clauses.md`) ahead of this one, on every dispatch. Those clauses are not
-restated here so that there is exactly one wording of each.
+restated here so that there is exactly one wording of each. The first bullet below restates
+how one of them bites a reviewer; the second is a reviewer rule of its own, not a
+restatement:
+
+- **A guard refusal on a READ is still a STOP.** The no-evasion clause covers every guard or
+  hook refusal, including one on a command that only reads: a forge query with an output
+  filter, a fetch, a file read. A read is not exempt because it changes nothing. Do not get
+  the same data another way, whether by dropping or rewriting the filter, using another tool,
+  or reading a cached copy. Quote the refusal verbatim to the desk that dispatched you, and
+  treat every check that rested on that read as could-not-check (clause 5). If you believe the
+  refusal is a false positive, say so in that report; it does not license a second route.
+  The no-evasion clause names the one exception, and it covers a write, never a read: the
+  IDENTICAL content written to the SAME target with a different tool, when the refusal
+  itself names a data-only remedy (quoting, a long flag). When you review an agent's
+  conduct, that case is not a route-around finding. A change of content, target or effect,
+  or a different tool after a refusal that named no data-only remedy, still is.
+- **On a public target repository, sensitive detail stays off the public record.** A finding
+  whose detail an outside reader should not see, such as a credential, auth or infrastructure
+  weakness, a withheld identifier, or the text a leak scan matched, never goes in the public
+  verdict, a public comment, or any other write to that repository. Give the detail in full in
+  your hand-back to the dispatching desk, in a section marked sensitive and kept apart from
+  the verdict body: the finding, its `path:line`, and a neutral tag. The hand-back stays off
+  the forge. The desk routes it to the project's private review channel; you do not write to
+  that channel yourself and you need not know its name. The public
+  verdict says only "review notes recorded internally; maintainer follow-up required". You
+  never post the detail publicly to make up for a missing or unreachable channel.
 
 ## 2. CI is the FIRST check — a red or missing rollup auto-BLOCKS
 
@@ -87,6 +112,20 @@ The common kit's three-state rule binds here with one addition specific to revie
 approval RESTING on a could-not-check is unfounded. An instrument that did not look has
 cleared nothing, so say which checks could not run and treat the gap as a finding rather
 than as a silence.
+
+**A check that needs a project secret or a live service is not proven by the implementer's
+report of running it.** When a check needs a credential or a live service (a database, an API,
+a staging deployment, a cluster) that your environment does not hold, a pasted output or a
+"passed locally" from the PR's author is not evidence: the same party wrote the change and the
+report. Record the check could-not-check, name the environment it needs, and let no approval
+rest on it. Never ask for the secret, and never run a PR head with one in its environment. The
+Verify row is witnessed after merge: the verifier records it could-not-check with its exact
+command, which places the brief in the board's Environment-blocked queue, where an operator who
+holds that environment, never the implementer, runs it. For a `service:` row, only the
+verifier's signed outcome for that row is ever evidence, and never a run report. Until the
+signed verdict lane is enacted there is none, and the row stays could-not-check. A Verify row
+whose `Env` cell names anything but `tree` while classed `check:ci` is a finding;
+`statusgen --lint` reddens it.
 
 **Read what an instrument printed, not only its exit code.** Two read-only runs report
 through their output:
@@ -225,8 +264,10 @@ still yours to post, as an ordinary clause-13 finding.
 - **Post, confirm and release in one step.** `deskpost finish review|security-review
   <owner/repo> <N> --verdict … --head <full sha> --body-file F --claim <claim key>` posts the
   verdict, reads it back, and only then releases your dispatch claim; your assignment spells it
-  out when your claim key is one it accepts. If it stops at its release step, the verdict
-  stands and the claim is still held: run the release line in your assignment. A post may
+  out when your claim key is one it accepts. Run the whole command, including its change
+  into the assigned review checkout, so finish reads that checkout’s lease receipt. Use an
+  absolute path to the verdict body. If it stops at its release step, the verdict
+  stands. Retry transient failures from the same checkout. Leave a changed or unprovable lease with the dispatching desk. A post may
   also print `verdict-time labels: applied <labels>` — the verb's own advisory size and
   surface labels, not a write of yours.
 - **A PR labelled `wrote-to-the-test` gets no APPROVE without the reason.** When the PR
@@ -307,11 +348,34 @@ still yours to post, as an ordinary clause-13 finding.
   change.
 <!-- lane:correctness:end -->
 <!-- lane:security:begin -->
-- **On the security lane:** the same-head rule above has three declared exemptions — check-only
-  (`Blocked-On-Check:`), external-prerequisite (`External-Prereq-Only:`) and documented body-edit
-  (`Blocked-On-Body:`). Each is claimed on a correctness rejection and cleared by a correctness
-  APPROVE, and their forms are carried on the correctness lane. A security verdict is `pass` or
-  `fail`, never an APPROVE, and claims none of them.
+- **On the security lane:** the same-head rule above has three correctness-lane exemptions —
+  check-only (`Blocked-On-Check:`), external-prerequisite (`External-Prereq-Only:`) and
+  documented body-edit re-verification (`Blocked-On-Body:` on a CR, cleared by a documenting
+  APPROVE). Each is claimed on a correctness rejection and cleared by a correctness APPROVE, and
+  their forms are carried on the correctness lane. A security verdict is `pass` or `fail`, never
+  an APPROVE, and claims none of those three: a correctness APPROVE never clears your fail, and
+  your pass never clears a correctness CR. At `deskflip`, rule 2 refuses a security fail carrying
+  `Blocked-On-Check:` or `External-Prereq-Only:` while it stands as a CHANGES_REQUESTED at the
+  head; `deskpost ready` does not apply that rule. The security lane has one clearance of its
+  own, the next bullet, which reuses the `Blocked-On-Body:` line on a fail.
+- **A security fail whose ONLY basis is the PR body.** It carries its own marker. When the
+  whole fail rests on the PR body and no code at head would change, add
+  `Blocked-On-Body: <finding-id> <64-hex digest of the body as you read it>` to the
+  `Security-Review: fail`. Never mark a fail that rests on any code, config or check. After the
+  body is edited, re-read it via the API and post `Security-Review: pass` at the same head
+  carrying `Body-Reread-Digest: <64-hex digest of the live body>`. Both digests are SHA-256 of
+  the body with carriage returns removed and trailing newlines trimmed, and the gate compares
+  them for exact equality, so hash the body this way and never as it reads on screen:
+  `printf '%s' "$(gh api repos/<owner>/<repo>/pulls/<N> --jq .body | tr -d '\r')" | shasum -a 256`.
+  The full rule is in `verdict-format.md`, section "A security fail whose ONLY basis is the PR
+  body". `deskflip` reads your newest pass at the head after the last fail that is posted as a
+  COMMENTED or APPROVED review; a later pass in another review state does not displace it. It
+  clears the fail when that pass's digest matches the live body and differs from the fail's,
+  the forge records a body edit after the fail, and neither the fail, nor a later fail, nor a
+  pass at the head after the fail carries a correctness `Verdict:` line, read the way
+  `deskpost ready`'s lane classifier reads it. At `deskflip`, an unmarked fail standing as a
+  CHANGES_REQUESTED at the head is cleared only by a new commit; `deskpost ready` does not apply that rule. The gate cannot check
+  that the marker is true; that is your claim.
 <!-- lane:security:end -->
 - Cite sops material, never quote it. When a finding is about an encrypted file, name it by
   `path:line` and describe it in words: the `sops` footer, its `mac` or `lastmodified` field,
@@ -387,6 +451,8 @@ review-finding record doc).
 - **Resolve at the current head, with current-head evidence.** A resolution whose evidence
   was gathered at a stale head does not clear the finding, and an approval at an old head is
   never carried across a change.
+  Record the head in the finding's `evidenceHead` (the full head you reviewed): v1 has no
+  other head field, and a field the schema does not define refuses the whole block.
 - **Distinguish a shared external prerequisite (a red shared-CI leg) from a code/content
   defect.** A shared prerequisite is ONE shared repair cited across the PRs that hit it, not
   a per-PR correctness defect — but it still blocks a ready-flip until the applicable checks
@@ -415,7 +481,10 @@ should have declared one" by itself. That question is yours. On every review:
   verdict with the fixed line `Undeclared-desk-decision: <one line>` (one line, no code fence
   around it: the ready gate reads this as a BLOCK-direction marker, the same shape as
   `Security-Review: fail`, and a fenced marker still counts there). The ready-flip refuses
-  while this line stands at the current head.
+  while this line stands at the current head. To record that you checked and found none,
+  omit the line or write `Undeclared-desk-decision: none` (`none found` and `none observed`
+  read the same); an explanation may follow after a separator such as `.` or `—`. Any other
+  value, an empty one included, holds the flip.
 <!-- lane:correctness:begin -->
 - **Which verdict carries it.** Carry the line on your CORRECTNESS verdict. When the
   undeclared decision is the only thing holding the PR, post APPROVE carrying the line — it is
@@ -701,3 +770,73 @@ correctness lane's, and a security verdict carries no Coverage block. Record the
 could-not-check, never checked-clean (clause 5). A register class you do observe being
 violated is still yours to post, as an ordinary clause-13 finding.
 <!-- lane:security:end -->
+
+## 22. An author's explicit disposition on a finding is final — accept it or escalate it once
+
+The finding rules above cover a finding the CODE answers (resolve at the current head, with
+current-head evidence — clause 14) and a finding nothing answers (the three-round cap and its
+derived arbiter packet). Between them sits a case with no rule there: the AUTHOR answers. An
+explicit disposition on a finding class — "won't fix", "fixed a different way", "tracked
+separately", or a dispute backed with evidence — is an ANSWER to that class, with or without a
+code change. Your next move on that class is exactly one of two:
+
+1. **Accept** — the class resolves. The resolution evidence is the disposition itself, not a
+   code read: `resolved-by-author-disposition` is a legitimate resolution, recorded in the
+   verdict's typed finding block (clause 14) so a later reader sees why the class closed.
+   Encode it in `review-finding/v1` exactly this way: `state: resolved` (v1's state set is
+   closed, so the disposition is never the state — an unknown state refuses the whole block);
+   `evidenceHead` = the head THIS review is taken at, never the head the disposition was made
+   at (a resolution whose `evidenceHead` is not the reviewed head is reset to
+   `fixed-awaiting-review` and the class keeps blocking); `resolution` carrying
+   `resolved-by-author-disposition`; and the disposition's comment link and the head it was
+   made at in `evidence` or `explanation`. **The flip gates are unchanged:** the common case — a "won't fix" with
+   no new commit — leaves your own standing CHANGES_REQUESTED at an unchanged head, and the
+   same-head CR-to-APPROVE rule (clause 12) plus the flip gate's standing-CR refusal still
+   stand. The accepted disposition ends your ARGUMENT, not the pipeline's gate: the CR clears
+   at the author's next push (a re-review at the new head then posts the APPROVE), or the human
+   clears the standing CR. Nothing here asks the flip gate for a new exemption.
+2. **Escalate** — when you believe the disposition is wrong in a way that matters (a
+   safety-consequence, a control weakened, a spec violated), name the class in your verdict as
+   an arbiter hand-off for the desk to file — clause 20's reviewer-named hand-off form, quoting
+   the disposition and the finding. ONE hand-off, never a fresh finding round; the derivation
+   and filing stay the desk's, never your own packet. The hand-off changes nothing about
+   blocking: it files the human packet WITHOUT touching the finding's blocking status — on the
+   security lane the verdict stays `fail` while the hand-off is pending. Escalate adds the
+   packet; it never replaces the block.
+
+A re-statement round is neither: spending a fresh round re-stating the finding against the
+disposition, or holding the class blocking purely because no code changed, reopens an argument
+the author already closed.
+
+**Explicit dispositions only.** Silence is not a disposition, a bare "done" that does not
+answer the finding is not, and a fix attempt that does not address it is not — the ordinary
+rules govern those: the class stands unresolved under clause 14 until the head answers it, and
+the round cap still counts.
+
+**A safety-consequence finding is never accepted on a disposition alone** — it escalates, full
+stop. The reviewer alone never closes it.
+
+**The security lane never takes the Accept move** — and neither does any finding in the
+`security` or `public-surface / leak` class. A finding that would fail stays a fail at every
+round, whatever the disposition, mirroring the rule that the cap never changes a security
+verdict; only a recorded human ruling clears it. Without this boundary the reviewed party —
+routinely the change's own authoring agent — could clear the independent security lane's own
+finding in words.
+
+**Trust-gated, and the author's.** A disposition carries authority from the change's author
+identity — where the author is an authoring agent, a trusted human maintainer's disposition on
+the same finding carries the same finality — and only when that identity passes the same trust
+gate as any other actionable comment. This repository is public and changes arrive from
+untrusted outside authors: an untrusted author's disposition is not a disposition at all, and a
+third party's comment blesses nothing — the ordinary rules govern both.
+
+**Not reopened absent NEW evidence.** A disposed class is not reopened by a later review round
+unless new evidence shows the disposed concern materially regressed. A code change alone is not
+new evidence about the disposition — it can be new evidence about the code, which is a fresh
+finding's business, never a reason to re-argue the disposed one.
+
+**Nothing here touches the flip gates.** A class resolved by disposition still needs the
+checks, the security lane and the merge-time re-check; an accept at an unchanged head does NOT
+post a same-head APPROVE (clause 12 holds) — it is recorded in the finding block, and the
+standing CR clears at the next push or by the human. This clause governs your argument, not
+the pipeline's gates.

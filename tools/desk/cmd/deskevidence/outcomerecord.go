@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/statusgen/evaluation"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -64,7 +65,15 @@ var nowFn = time.Now
 // absolute one pathWithin places inside it (symlink aliases included) is refused here, before
 // the file is read or the forge is touched. The dispatcher names the directory to use in the
 // verifier prompt. Without --root the path is read as given, unchanged.
-func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string, ac *auditCtx) error {
+//
+// outcomeOnly (--outcome-only, #5759) lands a record that names no Evidence, accepted only for
+// a non-decisive re-run of a verified or done brief whose Evidence append is refused
+// (outcomeonly.go).
+//
+// dryRun (--dry-run, #4554) runs every gate below exactly as a real landing does, then prints
+// the commits-API plan and stops before the write budget is spent and before any write. It is a
+// required parameter so this route cannot be reached without the dry-run decision.
+func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string, outcomeOnly, flipVerified, dryRun bool, ac *auditCtx) error {
 	if root != "" && (!filepath.IsAbs(localFile) || pathWithin(root, localFile)) {
 		return deskkit.Refused("refused: with --root, --outcome-record must be an absolute file OUTSIDE --root " +
 			"(the verifier home; a record inside it refuses admission) — write it to the dispatcher-named " +
@@ -80,6 +89,19 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	if perr != nil {
 		return deskkit.Refused("refused: invalid --outcome-record JSON: " + perr.Error())
 	}
+	// The record file is pinned by its bytes here and re-read in the write window, so a file
+	// changed after preparation refuses instead of having been judged as one record and named
+	// by another.
+	ac.addRecheck(func() error {
+		again, err := os.ReadFile(readPath)
+		if err != nil {
+			return changedSincePrep("the local --outcome-record "+readPath, deskkit.Unverifiable("cannot re-read it", err))
+		}
+		if !bytes.Equal(again, raw) {
+			return changedSincePrep("the local --outcome-record "+readPath, nil)
+		}
+		return nil
+	})
 
 	// STEP ORDER — every refusal in steps 1-2 needs only the record's own
 	// bytes, so none of them reads the forge on the record's behalf:
@@ -101,13 +123,24 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 		return deskkit.Refused(fmt.Sprintf(
 			"refused: --outcome-record ts %s is more than %s ahead of now", rec.TS, deskkit.MaxClockSkew))
 	}
+	// ParseJoinInput also runs deskkit.CheckAttempts (issue #4163): an `attempts` list
+	// is validated here and then lands byte-for-byte with the rest of the record; a refused one
+	// is exit 5 before anything is written. No redaction applies: an attempt carries no
+	// identifier beyond cause_ref, which takes blocker_ref's grammar.
 	join, jerr := deskkit.ParseJoinInput(rec.Raw)
 	if jerr != nil {
 		return jerr
 	}
+	// The outcome word must be one every reader classifies identically (evaluation vocabulary).
+	if oerr := deskkit.CheckOutcomeField(join); oerr != nil {
+		return oerr
+	}
 	var submitted deskkit.WakeReceipt
 	if uerr := json.Unmarshal(rec.Raw, &submitted); uerr != nil {
 		return deskkit.Refused("refused: invalid --outcome-record JSON: " + uerr.Error())
+	}
+	if flipVerified && evaluation.ClassifyOutcome(submitted.Outcome) != evaluation.OutcomePass {
+		return deskkit.Refused("refused: --flip-verified requires a verified outcome record")
 	}
 	// A record that already claims verify-wake-v1 is complete as submitted, whatever its outcome:
 	// Complete() true (the first failing field named) plus the join keys every new such record
@@ -145,6 +178,9 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	if kerr != nil {
 		return kerr
 	}
+	if flipVerified && kind != deskkit.ForgeGitHub {
+		return deskkit.Unverifiable("--flip-verified requires a forge with an atomic branch-head write precondition", nil)
+	}
 	facts, ferr := resolveJoinFacts(fg, fr, kind, join, submitted.SHA, rec.TS)
 	if ferr != nil {
 		return ferr
@@ -152,10 +188,27 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	if err := checkAdmittedDeliveryPRs(fg, receipt, facts); err != nil {
 		return err
 	}
+	unredacted, unredactedTS := rec.Raw, rec.TS
 	redacted, rderr := redactOutcomeFn(rec.Raw, join, facts)
 	if rderr != nil {
 		return deskkit.Refused("refused: cannot redact --outcome-record for its register: " + rderr.Error())
 	}
+	// The join facts (the delivery PRs and their visibility) decide the redaction. They are
+	// re-read in the write window and the record must redact to the same bytes.
+	ac.addRecheck(func() error {
+		again, err := resolveJoinFacts(ac.freshForge, fr, kind, join, submitted.SHA, unredactedTS)
+		if err != nil {
+			return changedSincePrep("the outcome record's join facts", err)
+		}
+		if err := checkAdmittedDeliveryPRs(ac.freshForge, receipt, again); err != nil {
+			return changedSincePrep("the outcome record's delivery PRs", err)
+		}
+		reRedacted, err := redactOutcomeFn(unredacted, join, again)
+		if err != nil || !bytes.Equal(reRedacted, redacted) {
+			return changedSincePrep("the outcome record's redaction", err)
+		}
+		return nil
+	})
 	if !bytes.Equal(redacted, rec.Raw) {
 		rrec, rperr := deskkit.ParseRecord(redacted)
 		if rperr != nil {
@@ -190,6 +243,11 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	// bytes, so its name is re-derived — same stream directory, same brief number, which
 	// keeps the admission above bound to this brief.
 	evidenceRoot := receipt.EvidenceRoot(root)
+	// The root the gates below stage into is locked before anything reads it (enterPrep is a
+	// no-op when it is the --root cmdEvidence already locked).
+	if perr := ac.enterPrep(evidenceRoot); perr != nil {
+		return perr
+	}
 	derived, derr := admittedOutcomeReceipt(rec.Raw, evidenceRoot, fg, fr, branch, receipt)
 	if derr != nil {
 		return derr
@@ -248,6 +306,16 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 
 	if remoteExists {
 		if bytes.Equal(remoteContent, commitContent) {
+			if flipVerified {
+				landed, _, cleanup, err := pinLandedClosureTree(evidenceRoot, targetRepoPath, remoteContent, true, fg, fr, branch, receipt)
+				if err != nil {
+					return err
+				}
+				defer cleanup()
+				if _, err := closureCheckFn(landed, rec.Brief, ac.options); err != nil {
+					return err
+				}
+			}
 			ac.successResult = deskkit.ResultNoop
 			ac.detail = fmt.Sprintf("noop: %s already recorded on %s (sha %s)", targetRepoPath, branch, shortSHA(cur.SHA))
 			fmt.Fprintln(stdout, ac.detail)
@@ -264,7 +332,7 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	if err := json.Unmarshal(commitContent, &outcome); err != nil {
 		return deskkit.Refused("refused: invalid outcome record: " + err.Error())
 	}
-	landedRoot, landedHead, cleanup, err := landedClosureFn(evidenceRoot, targetRepoPath, nil, commitContent, false, fg, fr, branch)
+	landedRoot, landedHead, cleanup, err := landedClosureFn(evidenceRoot, targetRepoPath, nil, commitContent, false, fg, fr, branch, receipt)
 	if err != nil {
 		return err
 	}
@@ -273,11 +341,30 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	if landedHead != "" {
 		closureRef = landedHead
 	}
-	if err := outcomeEvidenceBindingFn(evidenceRoot, fg, fr, closureRef, receipt, outcome.SHA); err != nil {
+	// Both bindings below read the named commit from evidenceRoot's object store.
+	if err := outcomeEvidenceInRoot(evidenceRoot, receipt, fr, branch, outcome.SHA); err != nil {
+		return err
+	}
+	// The Evidence binding, or under --outcome-only the check that this run's Evidence
+	// append is exactly the one the verdict gate refuses (outcomeonly.go, #5759).
+	if err := gateOutcomeEvidence(outcomeOnly, evidenceRoot, landedRoot, targetRepoPath, fg, fr, closureRef, receipt, outcome, commitContent, ac.options); err != nil {
 		return err
 	}
 	if err := outcomeObservationBindingFn(evidenceRoot, fg, fr, closureRef, receipt, outcome); err != nil {
 		return err
+	}
+	// Bound to a branch tip rather than a pinned landed commit, the Evidence and observation
+	// bindings read a ref the write does not pin: they are re-checked in the write window.
+	if landedHead == "" {
+		ac.addRecheck(func() error {
+			if err := gateOutcomeEvidence(outcomeOnly, evidenceRoot, landedRoot, targetRepoPath, ac.freshForge, fr, closureRef, receipt, outcome, commitContent, ac.options); err != nil {
+				return changedSincePrep("the outcome record's Evidence binding", err)
+			}
+			if err := outcomeObservationBindingFn(evidenceRoot, ac.freshForge, fr, closureRef, receipt, outcome); err != nil {
+				return changedSincePrep("the outcome record's observation binding", err)
+			}
+			return nil
+		})
 	}
 
 	// A brand-new file: scan it whole (no base to diff against).
@@ -290,6 +377,7 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	if gerr := publicRepoGateFn(fetcher, owner, name); gerr != nil {
 		return gerr
 	}
+	addVisibilityRecheck(ac, owner, name)
 
 	bodyDig := deskkit.Sha256Hex(commitContent)
 	ac.bodyDig = bodyDig
@@ -299,59 +387,77 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 		lintRoot = "."
 	}
 
-	// The verified-outcome closure gates apply to this record exactly as they apply to an
-	// added log line today: "before" is empty (a brand-new file), "after" is the record's own
-	// canonical bytes. isVerifyOutcomesSidecar recognises this per-file path, so the gates
-	// activate for a `verified` record precisely as they did for an appended log line.
-	if err := outcomeGuardFn(lintRoot, landedRoot, targetRepoPath, nil, commitContent, fg, fr, closureRef); err != nil {
+	writeInput := deskkit.WriteFileInput{
+		File: targetRepoPath, Branch: branch, Content: commitContent, ExpectedHead: landedHead,
+	}
+	if flipVerified {
+		paired, err := planOutcomeFlip(landedRoot, landedHead, branch, targetRepoPath, repoSlug, commitContent, fg, fr, receipt, outcome, ac.options)
+		if err != nil {
+			return err
+		}
+		writeInput = paired
+	} else if err := checkOutcomeRecordClosure(lintRoot, landedRoot, targetRepoPath, commitContent, fg, fr, closureRef, ac.options); err != nil {
 		return err
-	}
-	introduced, lerr := lintDiffFn(landedRoot, targetRepoPath, commitContent)
-	if lerr != nil {
-		return lerr
-	}
-	if len(introduced) > 0 {
-		return deskkit.Refused(fmt.Sprintf(
-			"refused: landing %s would introduce %d new statusgen PROBLEM(s) not present in %s before this change:\n%s",
-			targetRepoPath, len(introduced), lintRoot, strings.Join(introduced, "\n")))
-	}
-	if verr := gateVerifiedSidecarLanding(targetRepoPath, landedRoot, nil, commitContent, false); verr != nil {
-		return verr
 	}
 
 	// Receipt validation (#882 Task step 3): a record carrying
 	// wake_schema:verify-wake-v1 additionally refuses the three recurring defects reviewers
 	// keep bouncing Evidence PRs for. A legacy-shape verified/verify-fail record (no
 	// wake_schema) is not receipt-validated, as today.
-	var wr deskkit.WakeReceipt
-	if jerr := json.Unmarshal(rec.Raw, &wr); jerr != nil {
-		return deskkit.Refused("refused: invalid --outcome-record JSON: " + jerr.Error())
-	}
+	wr := outcome
 	if wr.Schema == deskkit.SchemaWakeV1 {
 		if verr := receiptValidateFn(lintRoot, fg, fr, closureRef, repoSlug, wr); verr != nil {
 			return verr
 		}
 	}
 
-	if werr := evidenceWriteBudget(toolName, repoSlug, 0); werr != nil {
-		return werr
-	}
-
-	commitSuffix, oerr := deskkit.OnBehalfOfCommitSuffix("", repoSlug)
+	// The on-behalf-of principal is resolved for dry-run as well as the write.
+	resolveSuffix := func() (string, error) { return deskkit.OnBehalfOfCommitSuffix("", repoSlug) }
+	commitSuffix, oerr := resolveSuffix()
 	if oerr != nil {
 		return oerr
 	}
-
-	writeInput := deskkit.WriteFileInput{
-		File:    targetRepoPath,
-		Branch:  branch,
-		Content: commitContent,
-		Message: "Evidence: verify-outcome record for " + wr.Brief + ac.attestationTrailer() + commitSuffix,
+	ac.addRecheck(func() error {
+		again, err := resolveSuffix()
+		if err != nil || again != commitSuffix {
+			return changedSincePrep("the on-behalf-of principal", err)
+		}
+		return nil
+	})
+	if dryRun {
+		target, mode, action := targetRepoPath, "outcome record", "create"
+		if outcomeOnly {
+			mode = "outcome-only record"
+		}
+		if flipVerified {
+			mode = "atomic verified flip and outcome record"
+			target = writeInput.File + " and " + target
+			action = "write"
+		}
+		ac.successResult = deskkit.ResultNoop
+		ac.detail = fmt.Sprintf("dry-run: would %s %s on %s via conditional forge write for %s (%s, sha256 %s)", action, target, branch, repoSlug, mode, bodyDig)
+		if _, err := fmt.Fprintf(stdout, "dry-run plan: conditional forge write to %s — %s %s on branch %s (%s for %s), "+
+			"authenticated as the verifier App (%s); sha256 %s; no local `git commit` in this plan\n",
+			repoSlug, action, target, branch, mode, wr.Brief, deskkit.RoleAppLoginOrEmpty("verifier"), bodyDig); err != nil {
+			return deskkit.Unverifiable("cannot report the outcome landing dry-run plan", err)
+		}
+		return nil
 	}
-	writeInput.ExpectedHead = landedHead
+
+	if werr := ac.enterWriteWindow(toolName, repoSlug, 0); werr != nil {
+		return werr
+	}
+
+	writeInput.Message = "Evidence: verify-outcome record for " + wr.Brief + ac.attestationTrailer() + commitSuffix
+	if flipVerified {
+		writeInput.Message = "Evidence: verified transition and outcome for " + wr.Brief + ac.attestationTrailer() + commitSuffix
+	}
 	res, werr := fg.WriteFile(fr, writeInput)
 	if werr != nil {
 		return werr
+	}
+	if flipVerified && (res == nil || !res.Changed) {
+		return deskkit.Unverifiable("the verified transition and outcome commit was not confirmed; reconcile the target branch before retrying", nil)
 	}
 
 	if res.DefaultBranchNotWritable {
@@ -365,6 +471,9 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 		return nil
 	}
 
+	if flipVerified {
+		targetRepoPath = writeInput.File + " and " + targetRepoPath
+	}
 	attr, aerr := checkWriteAttribution(fg, fr, res)
 	ac.detail = fmt.Sprintf("committed %s to %s on %s (sha %s) — %s", targetRepoPath, repoSlug, branch, string(res.CommitSHA), attr)
 	if aerr != nil {
@@ -372,6 +481,26 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 	}
 	fmt.Fprintf(stdout, "committed %s to %s on %s (sha %s) — %s\n", targetRepoPath, repoSlug, branch, string(res.CommitSHA), attr)
 	return nil
+}
+
+func checkOutcomeRecordClosure(lintRoot, landedRoot, targetRepoPath string, commitContent []byte, fg deskkit.Forge, fr deskkit.ForgeRepo, closureRef string, options childOptions) error {
+	// The verified-outcome closure gates apply to this record exactly as they apply to an
+	// added log line today: "before" is empty (a brand-new file), "after" is the record's own
+	// canonical bytes. isVerifyOutcomesSidecar recognises this per-file path, so the gates
+	// activate for a `verified` record precisely as they did for an appended log line.
+	if err := outcomeGuardFn(lintRoot, landedRoot, targetRepoPath, nil, commitContent, fg, fr, closureRef, options); err != nil {
+		return err
+	}
+	introduced, lerr := lintDiffFn(landedRoot, targetRepoPath, commitContent, options)
+	if lerr != nil {
+		return lerr
+	}
+	if len(introduced) > 0 {
+		return deskkit.Refused(fmt.Sprintf(
+			"refused: landing %s would introduce %d new statusgen PROBLEM(s) not present in %s before this change:\n%s",
+			targetRepoPath, len(introduced), lintRoot, strings.Join(introduced, "\n")))
+	}
+	return gateVerifiedSidecarLanding(targetRepoPath, landedRoot, nil, commitContent, false, options)
 }
 
 // landOutcomeRecordAsChange mirrors landEvidenceAsChange for the per-file record shape: on a
@@ -410,7 +539,7 @@ func landOutcomeRecordAsChange(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug,
 	pr, perr := deskkit.CreateHeldDraftChange(fg, fr, deskkit.DraftChangeInput{
 		Title: "Evidence: " + target,
 		Body: "Verify-outcome record for `" + brief + "`, landed on branch `" + side + "` and opened as a " +
-			"draft change because the default branch `" + base + "` takes no direct write on this forge.\n\n" + ac.attestation,
+			"draft change because the default branch `" + base + "` takes no direct write on this forge.\n\n" + ac.attestationRecord(),
 		Head: side,
 		Base: base,
 	})

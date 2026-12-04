@@ -12,6 +12,7 @@ package main
 
 import (
 	"crypto/rsa"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -61,6 +62,11 @@ type auditCtx struct {
 	// skips (skip), exactly as a refusal by run()'s guard writes no desktoken row.
 	recorded bool
 	skip     bool
+	// override is the audit text of a --cross-role mint (#6069). When set, finalize always
+	// writes the row, even for a cache reuse, and leads its detail with this text: an
+	// override that left no trace would be exactly the unaudited cross-role mint the check
+	// exists to stop.
+	override string
 }
 
 func (a *auditCtx) log(result, detail string) {
@@ -79,14 +85,17 @@ func (a *auditCtx) finalize(err error) {
 	// A help screen is not an invocation of the verb, so it appends NO row. The ledger this
 	// would land in is append-only, never rotated, and counted per tool for the write budget
 	// and the circuit breaker (deskkit/audit.go, ratelimit.go) — see helprequest.go.
-	if deskkit.IsHelpRequest(err) || a.skip {
+	if deskkit.IsHelpRequest(err) {
+		return
+	}
+	if a.skip && a.override == "" {
 		return
 	}
 	if err == nil {
-		if a.suppress {
+		if a.suppress && a.override == "" {
 			return // a cache reuse performed no act — see auditCtx.suppress
 		}
-		a.log(deskkit.ResultOK, a.detail)
+		a.log(deskkit.ResultOK, joinDetail(a.override, a.detail))
 		return
 	}
 	var result string
@@ -100,7 +109,18 @@ func (a *auditCtx) finalize(err error) {
 	default:
 		result = deskkit.ResultUnverifiable
 	}
-	a.log(result, err.Error())
+	a.log(result, joinDetail(a.override, err.Error()))
+}
+
+// joinDetail leads an audit detail with the cross-role override text, when there is one.
+func joinDetail(override, detail string) string {
+	switch {
+	case override == "":
+		return detail
+	case detail == "":
+		return override
+	}
+	return override + "; " + detail
 }
 
 // adapters wires the provider to this invocation: deskkit's controls (the same ones the
@@ -129,8 +149,10 @@ func (a *auditCtx) providerFailed(err error) error {
 	return deskkit.CredentialError(err)
 }
 
-// httpClient is a test hook — production code uses http.DefaultClient.
-var httpClient = http.DefaultClient
+// httpClient is a test hook. Production uses a client bounded by deskkit.ForgeRequestTimeout,
+// never the deadline-free http.DefaultClient: deskrelease runs this binary while it holds the
+// shared audit lock, so a stalled mint would otherwise hold that lock with it.
+var httpClient = deskkit.BoundedHTTPClient()
 
 // --- helpers --------------------------------------------------------------------
 
@@ -285,13 +307,24 @@ func exchangeJWT(jwt, installID string, clients ...*http.Client) (*tokenResult, 
 // forge's own expires_at, recorded at mint (`expiry=recorded`) — or, for a cache minted
 // before expiry was recorded, to the conservative reuse bound mtime + 50m (`expiry=bound`),
 // never to a lifetime nobody observed.
+//
+// The cache is stat'd with deskkit.LstatCustody under CustodyNoLinks, as the provider's own
+// reuse path reads it: a symlink at the cache path is refused, never reported as the role's
+// cache with the TTL and age of whatever it points at (#1573).
 func printTTL(tokenPath string) error {
-	fi, err := os.Stat(tokenPath)
+	_, fi, err := deskkit.LstatCustody(tokenPath, deskkit.CustodyNoLinks)
 	if err != nil {
+		var le *deskkit.CustodyLinkError
+		if errors.As(err, &le) {
+			return deskkit.Unverifiable(le.Error(), nil)
+		}
 		if os.IsNotExist(err) {
 			return deskkit.Unverifiable("no cached token at "+tokenPath, nil)
 		}
 		return deskkit.Unverifiable("cannot stat cached token", err)
+	}
+	if !fi.Mode().IsRegular() {
+		return deskkit.Unverifiable("cached token at "+tokenPath+" is not a regular file", nil)
 	}
 	expires, recorded, eerr := credential.CacheExpiry(tokenPath)
 	if eerr != nil {
@@ -506,7 +539,9 @@ func cmdTokenMeasured(args []string, measurement *perfrec.Session, sinks ...func
 	forge := fs.String("forge", "", "forge backend: empty/github (default) mints a GitHub App installation token; gitlab rotates the role's PAT in place (rotate-on-mint custody)")
 	ttl := fs.Bool("ttl", false, "print remaining TTL of cached token (does not mint)")
 	fresh := fs.Bool("fresh", false, "delete any cached token and its .perms/.owner sidecars before minting, and bypass the install-id caches — forces a fresh mint after a GitHub-App permission change (the cached token otherwise carries the old grant for up to the ~50-min reuse window)")
+	crossRole := fs.String("cross-role", "", "take a role's credential from a window whose loop acts as another role (#6069). The value is the reason, and the audit log records it with the loop and role on every use, a cache reuse included")
 	noRotate := fs.Bool("no-rotate", false, "read-only credential lookup: verify the role's existing custody and print its PATH without performing a destructive rotation. GitLab: skips the self-rotation (and its network contact) entirely — the shape a read-only or dry-run verb asks for. GitHub: no effect, the App mint is cached and non-destructive already, so the flag is accepted for callers that do not know the forge before they ask")
+	readOnlyOut := fs.String("read-only-out", "", "GitHub only: mint a RUN-SCOPED READ-ONLY credential instead of the role's cached one — narrowed at the forge to read permissions on the one --repo (owner/name), never cached, written once to this absolute path (which must not exist, in a private 0700 directory) with a .perms sidecar holding the granted map; a grant wider than read is refused and revoked. The caller owns its lifetime (statusgen verifyrun revokes it and removes the directory when the run ends)")
 
 	positionals, perr := parseInterspersed(fs, args)
 	selected()
@@ -527,6 +562,9 @@ func cmdTokenMeasured(args []string, measurement *perfrec.Session, sinks ...func
 		return deskkit.Refused("unknown role " + role + "; valid: " + strings.Join(roleNames(), ", "))
 	}
 	ac.role = role
+	if err := admitLoopRole(role, *crossRole, ac); err != nil {
+		return err
+	}
 
 	// Forge dispatch. gitlab takes an entirely different custody path — rotate-on-mint
 	// against an existing PAT file — and needs no App PEM or App ID, so it dispatches BEFORE
@@ -548,6 +586,22 @@ func cmdTokenMeasured(args []string, measurement *perfrec.Session, sinks ...func
 	// makes stay byte-identical to the rotating one — a read verb that accepted custody the
 	// write verb would refuse is a difference an operator would only discover at the moment
 	// it mattered. On the GitHub path it is a no-op: mint-or-reuse is already non-destructive.
+	//
+	// --read-only-out is the run-scoped read-only GitHub credential (credential.ScopeReadOnly).
+	// It names exactly one repository, so --repo must be owner/name; it is never cached, so
+	// --ttl and --fresh do not apply; and it has no GitLab arm, so a GitLab forge refuses it
+	// rather than handing back the role's rotating PAT under a read-only name.
+	if *readOnlyOut != "" {
+		if strings.Count(*repo, "/") != 1 || strings.HasPrefix(*repo, "/") || strings.HasSuffix(*repo, "/") {
+			return deskkit.Refused("--read-only-out narrows the credential to one repository: --repo owner/name is required")
+		}
+		if *ttl || *fresh {
+			return deskkit.Refused("--read-only-out mints a credential that is never cached: --ttl and --fresh do not apply")
+		}
+		if f := strings.ToLower(strings.TrimSpace(*forge)); f == "gitlab" || (f == "" && gitlabRepoResolved(*repo)) {
+			return deskkit.Refused("--read-only-out has no GitLab arm: a read-only run-scoped credential is minted for GitHub only")
+		}
+	}
 	switch strings.ToLower(strings.TrimSpace(*forge)) {
 	case "":
 		if gitlabRepoResolved(*repo) {
@@ -590,6 +644,11 @@ func cmdTokenMeasured(args []string, measurement *perfrec.Session, sinks ...func
 	req.Fresh = *fresh
 	req.PathOnly = *ttl
 	req.BeforeRename = beforeTokenCacheRename
+	if *readOnlyOut != "" {
+		req.Scope = credential.ScopeReadOnly
+		req.Repository = (*repo)[strings.Index(*repo, "/")+1:]
+		req.TokenPath = *readOnlyOut
+	}
 
 	cred, gerr := credential.GitHub(req, ac.adapters(authHTTP([]*http.Client{authClient})))
 	if gerr != nil {
@@ -607,5 +666,23 @@ func cmdTokenMeasured(args []string, measurement *perfrec.Session, sinks ...func
 	if cred.Outcome == credential.OutcomeReused {
 		ac.suppress = true // no network call, no mint, nothing changed — no audit row
 	}
+	return nil
+}
+
+// admitLoopRole refuses a credential for a role the calling window's loop does not act as
+// (deskkit.RequireLoopRole, #6069), before any custody is read on either forge. A refusal
+// passes only with a non-empty --cross-role reason, and that reason goes into this
+// invocation's audit row.
+func admitLoopRole(role, reason string, ac *auditCtx) error {
+	loop, loopRole, err := deskkit.RequireLoopRole("desktoken "+role, role)
+	if err == nil {
+		return nil
+	}
+	reason = strings.Join(strings.Fields(reason), " ")
+	if deskkit.ExitCodeOf(err) != deskkit.ExitRefused || reason == "" {
+		return err
+	}
+	ac.override = fmt.Sprintf("cross-role override: loop=%s acts-as=%s role=%s reason=%q", loop, loopRole, role, reason)
+	fmt.Fprintf(os.Stderr, "desktoken: %s (recorded in the audit log)\n", ac.override)
 	return nil
 }

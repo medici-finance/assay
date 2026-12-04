@@ -43,8 +43,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
 )
 
 // huskLsofTimeout bounds the open-handle probe: a probe that hangs is could-not-check.
@@ -154,7 +154,7 @@ func removeHusk(guard *pathGuard, dir, rt string) (handled bool, detail string, 
 	}
 
 	if isLocked {
-		if _, uerr := runGit(dir, "worktree", "unlock", rt); uerr != nil {
+		if uerr := worktreeUnlock(dir, rt); uerr != nil {
 			return true, "", deskkit.Unverifiable("could not unlock the husk registration "+rt, uerr)
 		}
 	}

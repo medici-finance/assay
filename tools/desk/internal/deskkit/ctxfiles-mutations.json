@@ -1,0 +1,29 @@
+{
+  "test": "go test ./internal/deskkit/ -count=1 -timeout=180s -run '^(TestCtx[A-Za-z]+|TestSiblingEscapeRefused|TestDeclaredRefusesAmbiguity)$'",
+  "control": {
+    "name": "CONTROL — a trailing /** matches nothing below its directory, so the recursive glob selects no file",
+    "file": "internal/deskkit/declaredscope.go",
+    "old": "pattern = dir + \"/*\"",
+    "new": "pattern = dir + \"/x\""
+  },
+  "mutations": [
+    {
+      "name": "an unbound marker stands beside a repo-source pin",
+      "file": "internal/deskkit/declaredscope.go",
+      "old": "isMarker && (crossRepo ||",
+      "new": "isMarker && (false ||"
+    },
+    {
+      "name": "a marker for an undeclared path is accepted",
+      "file": "internal/deskkit/declaredscope.go",
+      "old": "v != DeclaredUnbound || !declared[decl])",
+      "new": "v != DeclaredUnbound || !declared[decl] && false)"
+    },
+    {
+      "name": "the planner reads an unbound sibling marker as unchanged",
+      "file": "internal/deskkit/verifywake.go",
+      "old": "return \"\", false\n\tcase strings.HasPrefix(input, InputKeyRepoSourcePrefix):",
+      "new": "return DeclaredUnbound, true\n\tcase strings.HasPrefix(input, InputKeyRepoSourcePrefix):"
+    }
+  ]
+}
