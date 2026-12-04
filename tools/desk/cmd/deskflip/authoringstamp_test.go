@@ -28,7 +28,7 @@ func attestedRecord(t *testing.T) *int {
 			t.Errorf("record read for %s#%d, want %s#41", fr.Slug(), n, privateCIRepo)
 		}
 		return deskkit.WorkerReceipt{Issue: 41, Binding: deskkit.WorkerBinding{Version: 1, Run: attestRun,
-			Repo: privateCIRepo, Kit: "worker", Model: "opus-4.8", Tier: "strong"}}, nil
+			Repo: privateCIRepo, Kit: "worker", Branch: "feat/x", Model: "opus-4.8", Tier: "strong"}}, nil
 	}
 	t.Cleanup(func() { readWorkerRecordFn = old })
 	return &reads

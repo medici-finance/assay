@@ -6794,6 +6794,13 @@ open, edited, PENDING or unstamped record is never admitted. The change stamp is
 inferred from the record: the record only constrains it. A change that names no record
 takes the plain path above, unchanged.
 
+A change re-cut onto a new branch cannot be stamped against its original record, and no
+verb re-attests an open change (#8380). Close the re-cut change and dispatch the item fresh
+with `--attest-worker`, so the new run's record binds the branch the dispatcher allocated
+before any work. `deskboard prs` and both ready-flip verbs report such a change with the
+`--stamp-only` refusal and print no fix line. The reasons are in
+[docs/desk-tools/deskdispatch.md](../../docs/desk-tools/deskdispatch.md).
+
 **Two label pairs (#2760).** A worker kit (the default) writes the AUTHORING pair,
 `authored-model:<slug>` + `authored-tier:<tier>`: which model the coordinator launched to
 write the change. `--kit review` writes `dispatched-model:<slug>` + `dispatched-tier:<tier>`:

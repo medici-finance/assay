@@ -20,7 +20,7 @@ func TestPRsListsWorkerStampGap(t *testing.T) {
 		line := deskkit.WorkerAttestationLinePrefix + " " + repo + "#41 run=" + listRun + "\n"
 		ch := func(n int, body string, labels ...string) deskkit.OpenChange {
 			return deskkit.OpenChange{Number: n, Title: "a change", Body: body, State: "OPEN", Draft: true,
-				Author: deskkit.Account{Login: "ada"}, CreatedAt: "2026-01-01T00:00:00Z", HeadSHA: "abc123",
+				Author: deskkit.Account{Login: "ada"}, CreatedAt: "2026-01-01T00:00:00Z", HeadSHA: "abc123", HeadRef: "feat/a",
 				MergeStateStatus: "CLEAN", Labels: labels,
 				Rollup: []deskkit.RollupNode{{Typename: "CheckRun", Name: "ci", Status: "COMPLETED", Conclusion: "SUCCESS"}}}
 		}
@@ -35,7 +35,7 @@ func TestPRsListsWorkerStampGap(t *testing.T) {
 	readWorkerRecordFn = func(_ deskkit.Forge, fr deskkit.ForgeRepo, n int) (deskkit.WorkerReceipt, error) {
 		reads.Add(1)
 		return deskkit.WorkerReceipt{Issue: n, Binding: deskkit.WorkerBinding{Run: listRun, Repo: fr.Slug(),
-			Kit: "worker", Model: "m", Tier: "strong"}}, nil
+			Kit: "worker", Branch: "feat/a", Model: "m", Tier: "strong"}}, nil
 	}
 	t.Cleanup(func() { readWorkerRecordFn = prev })
 

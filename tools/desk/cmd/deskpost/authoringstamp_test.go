@@ -31,7 +31,7 @@ func postRecord(t *testing.T) *int {
 			t.Errorf("record read for %s#%d, want %s#41", fr.Slug(), n, exampleRepo)
 		}
 		return deskkit.WorkerReceipt{Issue: 41, Binding: deskkit.WorkerBinding{Version: 1, Run: postAttestRun,
-			Repo: exampleRepo, Kit: "worker", Model: "opus-4.8", Tier: "strong"}}, nil
+			Repo: exampleRepo, Kit: "worker", Branch: "feat/x", Model: "opus-4.8", Tier: "strong"}}, nil
 	}
 	t.Cleanup(func() { readWorkerRecord = old })
 	return &reads
