@@ -1,0 +1,10 @@
+<!-- Counter-fixture: a documentation brief. Every path it names is documentation. -->
+
+## Context
+
+files: `docs/streams/example-docs/guide.md`, `docs/example-guide.md`, `changelog/example-guide.md` (planned)
+
+## Deliverables
+
+- `docs/example-guide.md` and `docs/streams/example-docs/guide.md`, rewritten.
+- `changelog/example-guide.md`.

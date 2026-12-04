@@ -206,7 +206,7 @@ mk_fixture(){
   git -C "$repo" remote add origin "$repo" >/dev/null 2>&1
   mkdir -p "$d/home/.config/assay" "$d/worktrees" "$d/index" "$d/bin"
   local roots="example-org/example-repo=$repo"
-  local common="ROLES=\"the-desk pr-review-desk verify-desk intake-desk worker-desk\"
+  local common="ROLES=\"the-desk review-desk verify-desk intake-desk worker-desk\"
 CELL_COCKPIT=$cockpit
 DESK_MODEL_DEFAULT=sonnet
 DESK_MODEL_the_desk=fable

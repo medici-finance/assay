@@ -8,6 +8,7 @@ package main
 // help and version read nothing.
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -219,7 +220,7 @@ func newFleetCLI(e *env) *cobra.Command {
 	provision.RunE = func(_ *cobra.Command, _ []string) error {
 		v, err := pset.Resolve(cli.Inputs{LookupEnv: e.lookupEnv})
 		if err != nil {
-			fmt.Fprintf(e.stderr, "deskfleet provision: %v\n", err)
+			_, _ = fmt.Fprintf(e.stderr, "deskfleet provision: %v\n", err)
 			return exitErr(exitUsage)
 		}
 		if onResolve != nil {
@@ -227,7 +228,10 @@ func newFleetCLI(e *env) *cobra.Command {
 		}
 		o := provisionOptsFrom(v)
 		if err := validateProvision(&o); err != nil {
-			fmt.Fprintf(e.stderr, "deskfleet provision: %v\n", err)
+			_, _ = fmt.Fprintf(e.stderr, "deskfleet provision: %v\n", err)
+			if errors.Is(err, deskkit.ErrCellIdentityHome) {
+				return exitErr(exitRefused)
+			}
 			return exitErr(exitUsage)
 		}
 		return codeErr(provisionFn(o, e))

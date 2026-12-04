@@ -76,12 +76,16 @@ its own Apps, its own `deskd` port, and its own tmux session. They share nothing
 
 Pick the kind before `cellctl new`. Only the operator can make this choice, so a session setting up
 a cell asks rather than picking one. The kind decides whose roster the desks read and how many desks
-can run at once, and changing it later means building a new cell directory.
+can run at once. Changing it later means building a new cell directory, with two exceptions: a
+`k8s` or `scrubbed` cell can become `peer` with `cellctl set <cell> --kind peer` once it passes
+every peer custody row, and nothing else changes into or out of `peer` (see
+[Peer cells](#peer-cells----kind-peer)).
 
 | The operator wants | Kind | Roster and Apps | Desks at once |
 |---|---|---|---|
 | Their own desks on the repos already in `~/.config/assay` | `house` | the operator's, by symlink | all roles |
-| A second cell beside the house cell: another repo set, its own roster and Apps, every desk running | `k8s` with `DESKD=0` — **recommended for a second cell** | the cell's own, in the cell directory's `home/.config/assay`, only when launched from a shell that does not point elsewhere (see below) | all roles |
+| A second cell beside the house cell: another repo set, its own roster and Apps, every desk running | `peer` — **recommended for a second cell** | the cell's own, in a real `home/.config/assay` inside the cell; the window strips the launching shell's identity variables and `check`, `up` and `desk` refuse a cell that fails a custody row | all roles |
+| The same, without the peer custody rows | `k8s` with `DESKD=0` — use `peer` instead | the cell's own, in the cell directory's `home/.config/assay`, only when launched from a shell that does not point elsewhere (see below) | all roles |
 | A cell that serves cross-org reads through a persistent `deskd` | `k8s` (`DESKD` unset or `1`) | the cell's own, only when launched from a shell that does not point elsewhere (see below) | all roles |
 | A harness that must inherit nothing from the launching shell | `scrubbed` | the cell's own, one repo only | **one role** |
 | An existing container deployment | `container` | the container's | one via `up` (the-desk); other roles by explicit `cellctl desk` |
@@ -92,7 +96,8 @@ Two points are easy to miss:
   [The session lock](#the-session-lock--two-independent-layers)). `cellctl up` on a scrubbed cell
   starts only the first entry in `ROLES`. Choose it when isolation matters more than a parallel desk
   pool, and say so to the operator when you choose it.
-- **`k8s` with `DESKD=0` is written by hand today.** `cellctl new --kind k8s` requires the deskd App
+- **`k8s` with `DESKD=0` is written by hand today.** `cellctl new --kind peer` scaffolds the same
+  shape with the custody rows; prefer it. `cellctl new --kind k8s` requires the deskd App
   PEM and `--orgs`. To get the no-deskd shape, write the directory from
   [What a cell is, on a laptop](#what-a-cell-is-on-a-laptop) without `bin/` and `index/`. Create
   `home`, `home/.config` and `home/.config/assay` mode 0700, as `cellctl new` does: that directory
@@ -105,7 +110,7 @@ Two points are easy to miss:
   CELL_REPO=<checkout>
   CELL_ROOTS=<owner>/<repo>=<checkout>
   CELLS_CONFIG=<cells-root>/<cell>/cells-<cell>.yaml
-  ROLES="the-desk pr-review-desk verify-desk intake-desk worker-desk"
+  ROLES="the-desk review-desk verify-desk intake-desk worker-desk"
   DESKD=0
   ```
 
@@ -158,8 +163,9 @@ resolvers read these variables ahead of the cell's own `apps.env` and key files:
 So a launching shell that exports any of these for another cell or config home makes this cell's
 desks read this cell's roster but mint as, or reuse the cached token of, another App. Run
 `cellctl check`, `desk` and `up` for this cell from a shell that exports none of them, or only
-values that point at this cell's own `home/.config/assay` and Apps. `cellctl check` does not test
-this yet (#5877).
+values that point at this cell's own `home/.config/assay` and Apps. On a `k8s` cell `cellctl check`
+does not test this (#5877). A `peer` cell strips these names from every window and its `check` row
+names any the launching shell holds (see [Peer cells](#peer-cells----kind-peer)).
 
 Before the first `up`, prove each role in the environment its window will get. In the shell you will
 launch from, first confirm that none of the variables above is set for anything but this cell:
@@ -460,6 +466,123 @@ never moved. `CELL_VERIFY_SHARED_ROOTS=1` in `cell.env` restores the shared chec
 prints the planned map on a `[dry-run] verify roots:` line. The trees share the root's object
 database, so the refresh before each pass is what keeps them current: a window without a cadence
 gets the boot refresh only.
+
+---
+
+## Peer cells — `--kind peer`
+
+A **peer** cell runs the house mechanics under its own identities. `CELL_KIND=peer` takes the house
+code path for every mechanics site: `up` opens every role, cadence, `status`, `down`, `reset`,
+`reconcile`, `desk` leases, the boot-stamped `DESK_SESSION` and the per-session verify roots. The
+custody sites take their own branch: the config home, gh config and `.gitconfig` are the cell's
+own real files, never links to the operator's, and the desks mint as the cell's own GitHub Apps.
+The harness login stays the operator's, as in a house cell. A cellctl binary older than this kind
+refuses the cell (`not a known kind`) rather than launch it as a house cell.
+
+```bash
+cellctl new peer1 --kind peer \
+  --repo /path/to/checkout \
+  --roots 'example-org/example-repo=/path/to/checkout' \
+  [--port 8787]
+# hand steps (see the scaffolded README): apps.env, the role keys, the roster's trust lines
+cellctl check peer1
+cellctl up peer1
+```
+
+`new --kind peer` needs `--repo` and `--roots`, as a house cell does; GitHub only (`--forge`
+other than `github`, `--yaml`, `--orgs`, `--pem`, `--group`, the token store, `--gitlab-api-base`
+and `--roles` are refused;
+narrow `ROLES` afterwards with `cellctl set`). It writes `cell.env` with `CELL_KIND=peer`, `CELL_ROOTS`, the five roles and `DESKD=0`. It creates
+`home`, `home/.config`, `home/.config/assay` and `home/.config/gh` as real directories mode 0700;
+`roster.env` (mode 0600) lists only the `--roots` repos; `home/.gitconfig` (mode 0600) sets the
+empty `credential.helper`, which resets git's helper list. Nothing is read, copied or linked from
+the operator's config home, gh config or `.gitconfig`; `roster.env` and `.gitconfig` are
+created at mode 0600. An existing cell directory is refused. The
+hand steps are `apps.env`, each role's key under both names (`<slug>.pem` and `<role>-app.pem`) as
+regular 0600 files or links that resolve inside the cell, and the roster's trust lines.
+
+**The window environment.** Both harness arms (the claude shim and the codex command environment)
+compose each role window from the launching shell like this:
+
+- Stripped: `ASSAY_CONFIG_HOME`, `CELLCTL_OPERATOR_CONFIG_HOME`, `CELLCTL_GH_AMBIENT`, `GH_TOKEN`,
+  `GH_ENTERPRISE_TOKEN`, `GITHUB_TOKEN`, and every name matching
+  `_(APP|APP_ID|PEM|TOKEN|INSTALL_ID(_[A-Z0-9_]+)?)$` except the harness keep-list, which is exactly
+  `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_AUTH_TOKEN`. Any other harness or tool variable that ends
+  in `_TOKEN` is stripped too.
+- Stripped: `GIT_CONFIG*` (including `GIT_CONFIG_COUNT` injections), `SSH_AUTH_SOCK`,
+  `SSH_AGENT_PID`, `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_PROXY_COMMAND`
+  and `NETRC`.
+- Set to the cell's values: `ASSAY_CONFIG_HOME` and `ASSAY_CELL_IDENTITY_HOME` (the cell's
+  `home/.config/assay`), `GH_CONFIG_DIR` (the cell's `home/.config/gh`), `GIT_CONFIG_GLOBAL`
+  (`home/.gitconfig`), `GIT_CONFIG_NOSYSTEM=1`, `GIT_TERMINAL_PROMPT=0`, `NETRC=/dev/null`, and a
+  pinned `GIT_SSH_COMMAND` (no agent, `IdentityFile /dev/null`).
+- `<cell>/shim-git` is first on `PATH`. Its `git` runs the real git with `HOME` and
+  `XDG_CONFIG_HOME` set to the cell home, so the `.netrc` and XDG git config git can read are the
+  cell's. The window's own `XDG_CONFIG_HOME` is left alone (the cursor harness and the writeguard
+  sentinel read it); gh is pinned by `GH_CONFIG_DIR` instead.
+- The generated desk-verb shim never reads the operator's gh login.
+
+A house cell's window is unchanged.
+
+**The marker `ASSAY_CELL_IDENTITY_HOME`.** Every peer window carries it, naming the cell's
+`home/.config/assay`. With it set, deskkit's roster, `apps.env`, App-key and token-cache resolvers
+refuse (exit 5, `refused: cell identity home: …`) unless the config home they would read resolves
+to the marker and the marker resolves inside its cell. A desk verb run by absolute path with the
+operator's `HOME` therefore refuses instead of minting as the operator's Apps. The same check runs
+in writeguard (a refusal is a deny on exit 0), the model-policy hook (a refusal blocks with exit 2)
+and `cellctl deskd`'s custody (a refusal stops before any credential is read). With the marker
+unset, every resolver behaves as before.
+
+**`check` on a peer cell** runs the house mechanics rows (checkout, `CELL_ROOTS`, desk verbs,
+harness, plugin, run dir; deskd `n/a` with `DESKD=0`) and then the custody rows:
+
+- the config home is a real directory, mode 0700, not the operator's config home nor inside it
+  (a link and a bind-style alias that is `os.SameFile` both MISS);
+- every config-home entry resolves inside the cell;
+- `roster.env` is a regular 0600 file and parses under the cell home; `apps.env` is a regular 0600
+  file inside the cell;
+- every role key (`<role>-app.pem`, the bound `<slug>.pem`, any `_PEM` path `apps.env` names)
+  resolves to a regular 0600 file inside the cell;
+- with `DESKD=1`, `DESKD_APP_PEM` resolves to a regular 0600 file inside the cell;
+- every generated desk-verb shim in `<cell>/shim` is the peer form (it pins the cell home and never
+  reads the operator's gh login), a link there read through to its target; a house-form shim
+  MISSes until it is removed, and the next launch regenerates it;
+- the gh config is a real directory, not the operator's;
+- `.gitconfig` is a regular file, never a link, and sets the empty `credential.helper`;
+- an `ok` row listing the names the composition strips from this launching shell (names only);
+- the composed window holds no operator identity name, and its git, ssh, netrc and config-home
+  names carry only the cell's values (the row names the variable, never its value);
+- the composed window's effective git config (`git config --list --show-origin`, outside any
+  repository) names only files in the cell and sets no non-empty credential helper;
+- the repository and worktree scope of `CELL_REPO` and every `CELL_ROOTS` checkout, read by the same
+  git under the same composition from inside each, sets no credential helper, extra HTTP header,
+  cookie file or askpass program and no URL with userinfo (a remote URL or push URL, an `insteadOf`
+  rewrite, or a URL-scoped section); the row names the checkout and the key shape, never a value,
+  and a checkout whose config cannot be read MISSes;
+- `CELLCTL_DESKWT` is not `0` and `deskwt` is installed.
+
+`cellctl up` and `cellctl desk` run the same custody rows first and refuse on any MISS, naming each
+failing row, before a window opens. A per-run `--kind` other than `peer` on a peer cell is refused
+when the cell loads, before any shim is written or window opened. The helpers cellctl starts for a peer cell (deskwt, gc) and its deskd are
+composed as the window is: every identity, git, ssh and netrc name the launching shell carries is
+removed and the cell's own values are set.
+
+**What this boundary is.** The window still runs as the operator's OS user. Peer stops
+accidental use of the operator's credentials, and every desk verb fails closed. It is not
+isolation from a hostile process: a process that calls git by absolute path, reads the
+operator's files directly or talks to the keychain is out of reach here. That isolation
+comes from a per-role OS identity, which is desk-containers/40's scope. One more limit: the
+marker refusals apply only where the marker is set.
+
+**Changing the kind.** `cellctl set <cell> --kind peer` (or `CELL_KIND=peer`) is accepted from
+`k8s` or `scrubbed` only, and only when the cell as the change would leave it passes every custody
+row, with `CELL_ROOTS` in `cell.env` or given in the same call. A k8s cell as `cellctl new --kind
+k8s` leaves it fails: its `.gitconfig` is a link to the operator's and its README's key links point
+into the operator's config home, so replace those with the cell's own files first. The refusal names
+each failing row and writes nothing, no backup either. A scrubbed cell keeps its `ROLES` line.
+From `house` the change is refused (its config home is the operator's; scaffold a new peer cell),
+and so is `container`. No change leads out of `peer`, so a cell's own keys are never replaced
+by a link; scaffold a new cell of the kind you want.
 
 ---
 
@@ -804,7 +927,7 @@ unattended path announces that it is not.
 cellctl desk <cell> <role> [--model <m>] [--set] [--provider <name>] [--harness <claude|codex>] [CLAUDE_CONFIG_DIR]
 ```
 
-`<role>` is one of `the-desk`, `intake-desk`, `worker-desk`, `pr-review-desk`, `verify-desk`. The
+`<role>` is one of `the-desk`, `intake-desk`, `worker-desk`, `review-desk`, `verify-desk`. The
 config dir defaults to `$CLAUDE_CONFIG_DIR`, then `~/.claude`, and is resolved against the real
 `HOME`. `DRY_RUN=1` prints the plan — cell, role, config dir, worktree, session name, shim target,
 model, provider and harness — and touches nothing. `--model` and `--set` are the per-run override
@@ -1296,7 +1419,7 @@ DESK_MODEL_intake_desk=opus   # the intake role's judgment work needs a strong t
 ```
 
 An override is `DESK_MODEL_<role>` with hyphens replaced by underscores — `DESK_MODEL_the_desk`,
-`DESK_MODEL_pr_review_desk`, `DESK_MODEL_verify_desk`, and so on. Values are whatever
+`DESK_MODEL_review_desk` (a pin still set under the retired `DESK_MODEL_pr_review_desk` is honoured when the new key is unset), `DESK_MODEL_verify_desk`, and so on. Values are whatever
 `claude --model` accepts: an alias (`fable`, `opus`, `sonnet`, `haiku`) or a full model id, including
 a long-context variant. `DESK_MODEL_DEFAULT` itself falls back to `sonnet` if `cell.env` omits it, and
 `cellctl new` scaffolds all three lines above so a fresh cell is pinned from the start.
@@ -1532,7 +1655,8 @@ cellctl show <cell>        [--kind <k>] [--cockpit <c>] [--harness <h>] [--provi
   `CELL_HARNESS`, `CELL_PROVIDER`, the model pin) without touching the file. `--kind` is applied
   *before* the cell loads — the kind's own preconditions are asserted at load, so `--kind house` on
   a cell with no `CELL_ROOTS`, or `--kind container` with no `CELL_CONTAINER_LAUNCHER`, refuses
-  right there naming the missing key, exactly as a `cell.env` carrying that kind would. `--cockpit`
+  right there naming the missing key, exactly as a `cell.env` carrying that kind would. On a
+  `peer` cell any `--kind` other than `peer` is refused at load. `--cockpit`
   on a single `desk` window is accepted (and persistable) but drives nothing in that window —
   a `desk` boot opens in the calling terminal; the cockpit is `up`'s concern. A per-run `--kind`
   is reported as `kind=<k> (override)` on the `[dry-run]`/`[launch]` lines.
@@ -1547,9 +1671,11 @@ cellctl show <cell>        [--kind <k>] [--cockpit <c>] [--harness <h>] [--provi
   `KEY=VALUE`, validated by the same rules: an unknown kind/cockpit/harness is refused before
   anything is written, and a kind change refuses when the target kind's own precondition
   (`container`: an absolute executable `CELL_CONTAINER_LAUNCHER`; `house`: `CELL_ROOTS`; `scrubbed`:
-  `CELL_REPO_SLUG`) is neither already in `cell.env` nor given in the same call — so `cellctl set
+  `CELL_REPO_SLUG`; `peer`: `CELL_ROOTS`, a `k8s` or `scrubbed` source kind, and every peer custody
+  row) is neither already in `cell.env` nor given in the same call — so `cellctl set
   <cell> --kind house CELL_ROOTS=…` in one call passes while `--kind house` alone on an
-  un-rooted cell does not, and nothing (no backup either) is written on the refusal. With a role
+  un-rooted cell does not, and nothing (no backup either) is written on the refusal. `house` to
+  `peer` and any change out of `peer` are always refused. With a role
   name, `--harness` keeps its `#986` meaning — it *selects* the namespace for `--model` and is not
   itself persisted; without a role it is the `CELL_HARNESS` sugar. `--model` on `set` still needs a
   role (the harness-wide default is the `KEY=VALUE` form).
@@ -1677,26 +1803,58 @@ would for claude; nothing stops a codex the-desk from being pointed at a nonsens
 same as any other role.
 
 **The resident-rules fragment.** Codex has no Claude-style `SessionStart` hook to carry the
-methodology's resident operating rules, so on this arm they travel in `AGENTS.md` instead
-(`plugins/assay/codex/AGENTS-assay.md`, generated from `resident-rules.md` — see
-`docs/adopting-assay.md`'s *Running Assay on Codex*). `cellctl desk --harness codex` appends that
-fragment to the **worktree's own** `AGENTS.md` at boot, idempotently (a marker-string check skips
-the append when it is already present) — belt-and-suspenders alongside a checkout whose root
-`AGENTS.md` already carries it, which `cellctl check` verifies separately (below).
+methodology's resident operating rules, so on this arm they travel in `AGENTS.md` instead. The
+fragment is the shipped `codex/AGENTS-assay.md` (generated from `resident-rules.md`; see
+`docs/adopting-assay.md`'s *Running Assay on Codex*), and `cellctl desk --harness codex` reads it
+from the Assay plugin bundle installed in the session's Codex home, never from the cell's
+checkout: `<codex home>/plugins/cache/assay/assay/<X.Y.Z>/codex/AGENTS-assay.md`, where the codex
+home is `$CODEX_HOME` (else `~/.codex`) on a host cell and `<cell home>/.codex` on a scrubbed cell.
+When several versions are cached, the newest version directory wins, even if Codex has an older
+one enabled.
+
+At boot it keeps that block current in the **worktree's own** `AGENTS.md`:
+
+- With no block yet, it appends the fragment inside the shared Assay bindings delimiters
+  (`<!-- assay:bindings:begin -->` / `<!-- assay:bindings:end -->`).
+- A block whose `RESIDENT OPERATING RULES (assay plugin vX.Y.Z)` stamp is older than the
+  fragment's (or that carries no stamp) is rewritten, and the boot prints
+  `resident-rules block refreshed vOLD -> vNEW`. A block at the same or a newer stamp is left
+  alone, so a boot never downgrades it. This stamp rule covers a delimited block and the
+  legacy form below alike.
+- A block an earlier boot appended without delimiters (from the heading through the
+  `See the assay skill bodies…` line) is replaced in place by a delimited one only when its
+  stamp is older than the fragment's or it carries none; the boot prints the same `refreshed`
+  line. A legacy block at the same or a newer stamp is left as it is, still without delimiters.
+- Content outside the block is kept byte for byte. Because the refresh rewrites a tracked
+  `AGENTS.md` whenever the installed plugin is newer, expect that file to show as modified in
+  a codex worktree.
+- With no bundle installed, the boot prints a `NOTICE: no resident-rules fragment in the
+  installed Assay plugin at <path>` line naming the path it tried, and leaves `AGENTS.md`
+  untouched.
+
+This is belt-and-suspenders alongside a checkout whose root `AGENTS.md` already carries the
+fragment, which `cellctl check` verifies separately (below).
 
 ### `cellctl check` — the codex harness block
 
 Only asked for when `CELL_HARNESS=codex` (a claude cell reports the whole block `n/a`, never
-silently skipped):
+silently skipped). On a scrubbed cell every row that runs `codex` runs it the way the cell's
+launch does: with `CODEX_HOME=<cell home>/.codex` and the composed launch `PATH` (its trailing part
+is `CELL_PATH`), so a row reads the cell's own Codex home, never the home of the shell running
+`check`. Like `cellctl smoke`, it is handed only the composed environment allowlist, never the
+environment of the shell running `check`. When that environment cannot be composed (an
+unresolvable Go cache policy, or a forge endpoint that cannot be exported), `check` prints one
+`MISS` row naming why and the Codex rows fail; a launch or `smoke` refuses on the same error. A house or k8s cell's launch keeps the operator's own Codex home, so its rows read the
+checker's environment.
 
 | Row | What it proves |
 |---|---|
 | `codex on PATH` | `command -v codex` |
 | `codex --version` | the binary actually runs |
-| `codex authenticated` | `codex login status` (or its `--json` form), whichever the installed build answers |
+| `codex authenticated` | `codex login status` (or its `--json` form), whichever the installed build answers. A saved login passes this even when its credential can no longer refresh; on a scrubbed cell `cellctl smoke <cell>` makes a real call and is the check that it still answers |
 | `[features] multi_agent = true` | read via a `codex config get`-style verb when the build advertises one, else a literal read of `~/.codex/config.toml` (`CODEX_HOME` respected); a `-c` override on the invocation itself is not visible to this row, which the row's own text says |
 | resident-rules fragment present | the checkout's own root `AGENTS.md` (`$CELL_REPO/AGENTS.md`) carries the fragment's marker text |
-| skills discoverable | **either** the marketplace plugin arm (`codex plugin list` reports `assay`) **or** the file-placement arm (`.agents/skills/` holds at least one skill directory) — see `docs/adopting-assay.md`'s two Codex install arms |
+| skills discoverable | **either** the marketplace plugin arm (`codex plugin list`, under the cell's Codex home on a scrubbed cell, reports `assay`) **or** the file-placement arm (`.agents/skills/` holds at least one skill directory) — see `docs/adopting-assay.md`'s two Codex install arms |
 
 Every codex CLI verb this block probes has moved across releases (per the codex-smoke-run
 findings), so the probe is defensive: it tries the documented spelling first and never hard-codes
@@ -1830,7 +1988,7 @@ is refused rather than launching codex against Anthropic with a provider the ope
 | `CODEX_MODEL_<role>` | **codex**-namespace per-role model override, same `-`-as-`_` role naming; the Opus refusal does NOT apply here (Opus is a Claude-only concept) |
 | `TIER_MODEL_TOP_CLAUDE` / `_MID_CLAUDE` / `_FAST_CLAUDE` | overrides one entry of the claude column of the tier-map fallback (compiled defaults `fable`/`sonnet`/`haiku`) |
 | `TIER_MODEL_TOP_CODEX` / `_MID_CODEX` / `_FAST_CODEX` | overrides one entry of the codex column of the tier-map fallback (compiled default `gpt-5.6-terra` for all three today) |
-| `TIER_MODEL_TOP_CURSOR` / `_MID_CURSOR` / `_FAST_CURSOR` | overrides one entry of the cursor column of the tier-map fallback (no compiled default). `TIER_MODEL_TOP_CURSOR` has a second meaning: it is the strong-tier model id the standing Cursor desk boot prompt names for a strong subagent; unset or `auto`, the prompt names no id and the hold stays unless the session's own model is confirmed strong |
+| `TIER_MODEL_TOP_CURSOR` / `_MID_CURSOR` / `_FAST_CURSOR` | overrides one entry of the cursor column of the tier-map fallback (no compiled default). `TIER_MODEL_TOP_CURSOR` has a second meaning when no model policy is active: it is the strong-tier model id the standing Cursor desk boot prompt names for a strong subagent (under a policy the prompt names the policy's `cursor` top tier and this variable is not read); unset or `auto`, the prompt names no id and the hold stays unless the session's own model is confirmed strong |
 | `CELL_HARNESS` | the harness every role window boots on: `claude` (default) or `codex`; `--harness` overrides it per run (see *Harnesses*); `--set` persists the override, `cellctl set --harness` the same without a boot |
 | `CELL_KIND` / `CELL_COCKPIT` / `CELL_PROVIDER` | overridable per run with `--kind` / `--cockpit` / `--provider` on `desk`/`up`, persisted by `--set` or `cellctl set --kind/--cockpit/--provider`, read back by `cellctl show` (see *Every per-run choice*) |
 | `CELL_PROVIDER` | the default provider name for `cellctl desk`/`up` (unset = Anthropic); `--provider` overrides it per run — see *Providers* |
@@ -2577,7 +2735,7 @@ images. This local command makes no cluster or model call and grants no activati
 `CELL_KIND=k8s` keeps its existing local launch path unless the cell explicitly
 sets `CELL_KUBERNETES_CONFIG` to an absolute `cell-kube-compat-v1` JSON file.
 The closed schema and unresolved example are in
-`containers/k8s/compatibility/`. The example pins the published v1.0.65 role images
+`containers/k8s/compatibility/`. The example pins the candidate's published role images
 for `linux/amd64`, but is not deployable: agent, initialization and actual operator
 values need qualification. A missing or invalid explicit profile makes no API
 operation. There is no ambient context discovery,
@@ -2668,7 +2826,8 @@ continuation and conversation continuation are separate: a PVC only proves the
 filesystem part. A new clean Pod starts a new agent execution; this profile makes
 no conversation-resume or unattended crash/partition recovery promise.
 
-The opt-in component and example bind the published v1.0.65 role manifest digests;
+The opt-in component and example bind the candidate's published role manifest digests,
+which the release roll re-pins once a maintainer applies its staged patch (the CI check catches drift until then);
 its [candidate record and preparation handoff](../containers/k8s/components/compatibility-cellctl/README.md)
 identify the exact release source, artifact checksum and remaining operator acts.
 The historical base still uses v1.0.52. Both select Linux AMD64 nodes; a multi-platform
