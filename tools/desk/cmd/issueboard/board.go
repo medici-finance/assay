@@ -336,7 +336,10 @@ func (r *issueReader) planIssueEvents(issues []ghIssue, byKey map[string]placeho
 		decisionOwed := hasDecisionLabel(names)
 		role, state := deskkit.AddressedToOf(names)
 		addressed := state == deskkit.RaisedByStamped
-		if !(decisionOwed || addressed) || toFilter != "" && (!addressed || !strings.EqualFold(role, toFilter)) {
+		if !decisionOwed && !addressed {
+			continue
+		}
+		if toFilter != "" && (!addressed || !addresseeMatches(role, toFilter)) {
 			continue
 		}
 		_, hasPh := byKey[r.repo.Slug()+"#"+strconv.Itoa(candidate.Number)]
@@ -846,7 +849,7 @@ func computeProjection(root string, now time.Time, slaDays int, toFilter string,
 
 			// The --to view shows ONLY that role's inbox: an issue addressed to a different
 			// role (or to nobody) is not part of it and is dropped before any extra read.
-			if toFilter != "" && (!addressed || !strings.EqualFold(addrRole, toFilter)) {
+			if toFilter != "" && (!addressed || !addresseeMatches(addrRole, toFilter)) {
 				continue
 			}
 
@@ -1262,4 +1265,11 @@ func cmdProjection(root string, now time.Time, slaDays int, to string, p issuefl
 		renderIssueLane(w, rows)
 		renderExternalLane(w, external)
 	}}, nil
+}
+
+// addresseeMatches compares an issue's folded `to:` role with an inbox filter. Both sides go
+// through deskkit.FoldAddressee, so a filter spelled as a loop name (`review-desk`, or the
+// retired `pr-review-desk`) reaches the same inbox as its role (`reviewer`).
+func addresseeMatches(role, filter string) bool {
+	return deskkit.FoldAddressee(role) == deskkit.FoldAddressee(filter)
 }

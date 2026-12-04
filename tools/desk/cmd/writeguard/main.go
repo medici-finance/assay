@@ -61,6 +61,12 @@ func main() {
 		// its own dangerous-command policy through an exported variable. ciEligible=false
 		// says so even when GITHUB_ACTIONS is set.
 		deskkit.SetToolClass(deskkit.ClassForTool(false))
+		// A peer cell's window (#5877): the cell identity marker is checked FIRST,
+		// before the echo and the activation check, and a refusal denies on exit 0 — the only
+		// outcome that blocks. Neither the fail-open error path nor exit 6 is reachable then.
+		if reason := cellIdentityGate(); reason != "" {
+			return emitDeny(reason)
+		}
 		// P3: echo the effective roster once per run, like every other tool that reads a
 		// configured control surface. It goes to stderr, which a PreToolUse hook exiting 0
 		// does not surface to the user — so the visibility is there for a debug run and
@@ -81,21 +87,28 @@ func main() {
 			return 0
 		}
 		if v.Block {
-			var out hookOutput
-			out.HookSpecificOutput.HookEventName = "PreToolUse"
-			out.HookSpecificOutput.PermissionDecision = "deny"
-			out.HookSpecificOutput.PermissionDecisionReason = v.Reason
-			enc, err := json.Marshal(out)
-			if err != nil {
-				// Last-resort blocking path; only reachable if marshaling a
-				// plain struct fails, but keep the guard from silently allowing.
-				fmt.Fprintln(os.Stderr, v.Reason)
-				return 2
-			}
-			fmt.Println(string(enc))
+			return emitDeny(v.Reason)
 		}
 		return 0
 	}))
+}
+
+// emitDeny prints the PreToolUse deny envelope for reason and returns exit 0, the code on
+// which the harness parses it.
+func emitDeny(reason string) int {
+	var out hookOutput
+	out.HookSpecificOutput.HookEventName = "PreToolUse"
+	out.HookSpecificOutput.PermissionDecision = "deny"
+	out.HookSpecificOutput.PermissionDecisionReason = reason
+	enc, err := json.Marshal(out)
+	if err != nil {
+		// Last-resort blocking path; only reachable if marshaling a
+		// plain struct fails, but keep the guard from silently allowing.
+		fmt.Fprintln(os.Stderr, reason)
+		return 2
+	}
+	fmt.Println(string(enc))
+	return 0
 }
 
 func run(stdin io.Reader) (Verdict, error) {

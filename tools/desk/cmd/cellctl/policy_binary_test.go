@@ -215,7 +215,7 @@ func TestBinarySetShowRoundTrip(t *testing.T) {
 		t.Errorf("show does not print the policy path: %s", r.stdout)
 	}
 	want := []string{
-		"model pr-review-desk=claude-opus-4-8[1m] provider=anthropic harness=claude effort=high",
+		"model review-desk=claude-opus-4-8[1m] provider=anthropic harness=claude effort=high",
 		"model worker-desk=glm-5.3-flash[1m] provider=glm harness=claude effort=high",
 		"model intake-desk=gpt-5.6-terra provider=codex harness=codex effort=medium",
 	}
@@ -232,7 +232,7 @@ func TestBinaryDryRunResolvesEveryRole(t *testing.T) {
 	f := newPolicyFixture(t, "2.1.278")
 	cases := []struct{ role, model, provider, harness, effort string }{
 		{"the-desk", "claude-fable-5-1", "anthropic", "claude", "high"},
-		{"pr-review-desk", "claude-opus-4-8[1m]", "anthropic", "claude", "high"},
+		{"review-desk", "claude-opus-4-8[1m]", "anthropic", "claude", "high"},
 		{"verify-desk", "claude-opus-4-8[1m]", "anthropic", "claude", "high"},
 		{"worker-desk", "glm-5.3-flash[1m]", "glm", "claude", "high"},
 		{"intake-desk", "gpt-5.6-terra", "codex", "codex", "medium"},
@@ -261,7 +261,7 @@ func TestBinaryDryRunResolvesEveryRole(t *testing.T) {
 // with a non-zero exit, never fall back to the role's own tier.
 func TestBinaryOpusFiveDeniedOnOverride(t *testing.T) {
 	f := newPolicyFixture(t, "2.1.278")
-	r := f.dryRunDesk(t, "pr-review-desk", "--model", "claude-opus-5")
+	r := f.dryRunDesk(t, "review-desk", "--model", "claude-opus-5")
 	if r.code == 0 {
 		t.Fatalf("an Opus-5 override must refuse, got exit 0: %s", r.stdout)
 	}
@@ -277,7 +277,7 @@ func TestBinaryOpusFiveDeniedEvenWithEmptyDenyList(t *testing.T) {
 		m["deny"] = []any{}
 		m["providers"].(map[string]any)["anthropic"].(map[string]any)["tiers"].(map[string]any)["strong"].(map[string]any)["model"] = "claude-opus-5"
 	})
-	r := f.dryRunDesk(t, "pr-review-desk")
+	r := f.dryRunDesk(t, "review-desk")
 	if r.code == 0 {
 		t.Fatalf("Opus-5 must be refused even with deny=[], got exit 0: %s", r.stdout)
 	}
@@ -340,7 +340,7 @@ func TestBinaryNegativeEffortOmitted(t *testing.T) {
 		tier := m["providers"].(map[string]any)["anthropic"].(map[string]any)["tiers"].(map[string]any)["strong"].(map[string]any)
 		delete(tier, "effort")
 	})
-	r := f.dryRunDesk(t, "pr-review-desk")
+	r := f.dryRunDesk(t, "review-desk")
 	if r.code == 0 {
 		t.Fatalf("a tier with no effort field must refuse, got exit 0: %s", r.stdout)
 	}
@@ -351,7 +351,7 @@ func TestBinaryNegativeEffortOmitted(t *testing.T) {
 // dry-run included.
 func TestBinaryNegativeHarnessBelowMinimum(t *testing.T) {
 	f := newPolicyFixture(t, "2.1.200")
-	r := f.dryRunDesk(t, "pr-review-desk")
+	r := f.dryRunDesk(t, "review-desk")
 	if r.code == 0 {
 		t.Fatalf("a below-minimum Claude Code must refuse, got exit 0: %s", r.stdout)
 	}
@@ -374,7 +374,7 @@ func TestBinaryCodexRoleSkipsClaudeVersionCheck(t *testing.T) {
 // persisting a pin the policy would ignore on the next boot.
 func TestBinarySetWithPolicyIsAmbiguous(t *testing.T) {
 	f := newPolicyFixture(t, "2.1.278")
-	r := f.run(t, []string{"DRY_RUN=1"}, "desk", "example", "pr-review-desk", "--model", "opus", "--set")
+	r := f.run(t, []string{"DRY_RUN=1"}, "desk", "example", "review-desk", "--model", "opus", "--set")
 	if r.code == 0 {
 		t.Fatalf("--set with a model policy active must refuse, got exit 0: %s", r.stdout)
 	}

@@ -174,6 +174,9 @@ var lintRuleRegistry = []LintRule{
 	{rulePatternReviewSameRole, "a pattern node whose evidence includes a review claim but shares its role with the node that produced its input — the implementer<->reviewer separation is not machine-checked", StatusFatal},
 	{rulePatternJoinNotCheck, "a pattern's `join` names a node whose kind is not `check` — the pattern has no independent integration check", StatusFatal},
 	{rulePatternRiskInputMissing, "a pattern's `risk-input` omits one of the four risk-class verdicts (low/standard/elevated/human) — an instance of that risk class has no declared mandatory gates", StatusFatal},
+	{rulePatternHumanFloor, "a pattern node that outputs a human-floor artifact (`merge-commit`, `release`, `deployment`) without being a human decision, or any effect targeting one — an automated node could take an act reserved to a person", StatusFatal},
+	{rulePatternHumanRole, "a pattern node with `role: human` that is not a `kind: decision` or that declares effects — human ownership could become an automated act", StatusFatal},
+	{rulePatternSchemaViolation, "a pattern file that breaks workflow-pattern-v1's shape (an unknown key, a missing field, a value outside its enum) — a generated instance would read a pattern the schema does not describe", StatusFatal},
 	{rulePatternEffectTargetUnowned, "a non-effect-kind pattern node declares an effect whose target is not among its own outputs — a node claiming a consequence outside its own declared output boundary", StatusFatal},
 	{rulePatternSignalInput, "a signal pattern whose signal input is malformed or off an entry node, whose input classes differ from the declared signal classes, that has a node unreachable from the signal input, or whose class names a missing exit or an incomplete gate-red record — a class could escape the rules that range over the input", StatusFatal},
 	{rulePatternReplayMandatory, "a signal pattern with no node producing the reserved `replay-fixture` artifact, or a producer that owes it under no mandatory command claim — a fix could land with no reproduction of the failure", StatusFatal},
@@ -237,7 +240,7 @@ func renderEnforcementBlock(rules []LintRule) (string, error) {
 	b.WriteString("## Enforcement status of these rules (generated — do not hand-edit)\n")
 	b.WriteString("\n")
 	b.WriteString("Regenerate with `statusgen enforcement-status` piped through the skillslint sync\n")
-	b.WriteString("(`go run ./tools/skillslint --sync`); the byte-diff gate in the skillslint CI job fails\n")
+	b.WriteString("(`cd tools/skillslint && go run . --sync --root ../..`); the byte-diff gate in the skillslint CI job fails\n")
 	b.WriteString("if this block drifts from the lint's rule registry. Hand-edit it and the gate reddens.\n")
 	b.WriteString("\n")
 	b.WriteString("This table reports what `statusgen --lint` enforces, **not** what the methodology\n")

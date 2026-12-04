@@ -565,6 +565,21 @@ func writeStatusJSON(path string, snap StatusSnapshot) error {
 	return nil
 }
 
+// statusRepos resolves the repos a live `status` reads. An explicit --repo is the only repo
+// read. With no --repo, the repo set comes from the roster (deskkit.AllowedRepos), the set the
+// other desk read verbs sweep. If the roster names no repo, status refuses and names the
+// missing flag; it never lists the claim namespace of the empty slug (#7921).
+func statusRepos(flagRepo string) ([]string, error) {
+	if r := strings.TrimSpace(flagRepo); r != "" {
+		return []string{r}, nil
+	}
+	if err := deskkit.BoardScopeError(); err != nil {
+		return nil, deskkit.RefusedWithCause(
+			"refused: status needs --repo OWNER/NAME when the roster names no repo to read", err)
+	}
+	return deskkit.AllowedRepos(), nil
+}
+
 // cmdStatus implements the `status` verb. It is a PURE READ — no claim is released, no issue
 // filed, no journal line written — so it takes no --dry-run (there is nothing to suppress).
 func cmdStatus(args []string) (err error) {
@@ -575,7 +590,7 @@ func cmdStatus(args []string) (err error) {
 	fs.SetOutput(new(strings.Builder))
 	jsonOut := fs.Bool("json", false, "emit the schema-validated JSON document instead of the human table")
 	stopsOnly := fs.Bool("stops", false, "render only claims carrying an armed stop")
-	repo := fs.String("repo", "", "owner/name of the repo whose dispatch claims to snapshot (live mode)")
+	repo := fs.String("repo", "", "owner/name of the repo whose dispatch claims to snapshot (live mode; default: every roster repo)")
 	root := fs.String("root", "", "repo root to read a live claim tool against (default: cwd)")
 	nowStr := fs.String("now", "", "RFC3339 clock override — Verify-fixture use only; a live run always uses the real clock")
 	claimsFixture := fs.String("claims-fixture", "", "JSON array of claim records — bypasses the live claim tool")
@@ -630,11 +645,17 @@ func cmdStatus(args []string) (err error) {
 			}
 			dir = wd
 		}
-		liveClaims, cerr := readLiveClaims(dir, *repo, now)
-		if cerr != nil {
-			return cerr
+		repos, rerr := statusRepos(*repo)
+		if rerr != nil {
+			return rerr
 		}
-		claims = liveClaims
+		for _, r := range repos {
+			liveClaims, cerr := readLiveClaims(dir, r, now)
+			if cerr != nil {
+				return cerr
+			}
+			claims = append(claims, liveClaims...)
+		}
 		obsSource = liveStatusObs(loopengine.HouseProbes())
 	}
 

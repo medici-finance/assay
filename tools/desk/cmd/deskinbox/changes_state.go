@@ -25,9 +25,13 @@ type deliveredAction struct {
 	At     time.Time
 }
 
+// Held marks an entry carried from an earlier offer while this observation
+// could not check it. The batch did not send it, so its acknowledgement must
+// neither confirm the offer nor apply the withdrawal.
 type pendingChange struct {
 	Kind   string
 	Digest string
+	Held   bool `json:",omitempty"`
 }
 
 type changeState struct {
@@ -45,26 +49,37 @@ type changeEvent struct {
 }
 
 type changeBatch struct {
-	Receipt string        `json:"receipt,omitempty"`
-	Events  []changeEvent `json:"events"`
+	Receipt       string          `json:"receipt,omitempty"`
+	Events        []changeEvent   `json:"events"`
+	CouldNotCheck []uncheckedItem `json:"could_not_check,omitempty"`
 }
 
 func withChangesState(dir string, fn func(string, *changeState) error) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0600)
+	// An existing scope directory is judged as found, never trusted for having been
+	// created by an earlier run of this tool. Its parent is judged the same way: whoever
+	// can write the parent can swap the scope directory between this check and the open.
+	for _, d := range []string{filepath.Dir(dir), dir} {
+		if err := checkStateDir(d); err != nil {
+			return err
+		}
+	}
+	lock, err := openStateFile(filepath.Join(dir, "lock"), true)
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	// The lock file carries no data, and closing it releases the lock, so
+	// neither the unlock nor the close has an error the caller could act on.
+	defer func() { _ = lock.Close() }()
 	if err := deskkit.TryLockExclusive(lock); err != nil {
 		return fmt.Errorf("cannot acquire inbox cursor lock: %w", err)
 	}
-	defer deskkit.UnlockFile(lock)
+	defer func() { _ = deskkit.UnlockFile(lock) }()
 	path := filepath.Join(dir, "cursor.json")
 	s := changeState{Version: 1, Delivered: make(map[string]deliveredAction)}
-	raw, err := os.ReadFile(path)
+	raw, err := readStateFile(path)
 	if err == nil {
 		var saved changeState
 		if err := json.Unmarshal(raw, &saved); err != nil {
@@ -80,12 +95,23 @@ func withChangesState(dir string, fn func(string, *changeState) error) error {
 	return fn(path, &s)
 }
 
+func readStateFile(path string) ([]byte, error) {
+	f, err := openStateFile(path, false)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(f)
+}
+
 func saveChanges(path string, state *changeState) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".cursor-*")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	// After a successful rename the temporary name no longer exists, so this
+	// cleanup fails by design on the success path.
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	if err = json.NewEncoder(tmp).Encode(state); err == nil {
 		err = tmp.Sync()
 	}
@@ -115,6 +141,15 @@ func acknowledgeChanges(path string, state *changeState, receipt string, now tim
 		return deskkit.Refused("unknown or superseded delivery receipt; read changes again")
 	}
 	for id, change := range state.Pending {
+		if change.Held {
+			// The offer may have been shown by an earlier batch, but this receipt
+			// never carried it. An empty digest matches no observation, so the act
+			// is offered again (or withdrawn) once a later poll can check it.
+			if prior, ok := state.Delivered[id]; !ok || change.Kind != "withdrawn" {
+				state.Delivered[id] = deliveredAction{At: cmp.Or(prior.At, now.UTC())}
+			}
+			continue
+		}
 		if change.Kind == "withdrawn" {
 			delete(state.Delivered, id)
 		} else {
@@ -128,7 +163,10 @@ func acknowledgeChanges(path string, state *changeState, receipt string, now tim
 // calculatePending compares against both the last successful delivery and the
 // unacknowledged offer. A retry reproduces the same event. A superseding
 // observation replaces it, including when an earlier change has since reverted.
-func calculatePending(s *changeState, live map[string]changeAction, now time.Time, remindAfter time.Duration) map[string]pendingChange {
+// A held ID (its issue or repository could not be checked) is neither offered
+// nor withdrawn: its delivered baseline stays and an earlier offer is carried.
+func calculatePending(s *changeState, snap changeSnapshot, now time.Time, remindAfter time.Duration) map[string]pendingChange {
+	live := snap.live
 	next := make(map[string]pendingChange)
 	for id, action := range live {
 		// The title is context for a human, outside the delivery identity.
@@ -155,20 +193,27 @@ func calculatePending(s *changeState, live map[string]changeAction, now time.Tim
 		next[id] = pendingChange{Kind: kind, Digest: sum}
 	}
 	for id := range s.Delivered {
-		if _, ok := live[id]; !ok {
+		if _, ok := live[id]; !ok && !snap.held(id) {
 			next[id] = pendingChange{Kind: "withdrawn"}
 		}
 	}
-	for id := range s.Pending {
-		if _, ok := live[id]; !ok {
+	for id, pending := range s.Pending {
+		if _, ok := live[id]; ok {
+			continue
+		}
+		if snap.held(id) {
+			pending.Held = true
+			next[id] = pending
+		} else {
 			next[id] = pendingChange{Kind: "withdrawn"}
 		}
 	}
 	return next
 }
 
-func deliverChanges(out io.Writer, path string, s *changeState, live map[string]changeAction, now time.Time, remindAfter time.Duration) error {
-	next := calculatePending(s, live, now, remindAfter)
+func deliverChanges(out io.Writer, path string, s *changeState, snap changeSnapshot, now time.Time, remindAfter time.Duration) error {
+	live := snap.live
+	next := calculatePending(s, snap, now, remindAfter)
 	if !maps.Equal(next, s.Pending) {
 		var nonce [16]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
@@ -181,7 +226,7 @@ func deliverChanges(out io.Writer, path string, s *changeState, live map[string]
 			return err
 		}
 	}
-	result := changeBatch{Receipt: s.Receipt, Events: make([]changeEvent, 0, len(next))}
+	result := changeBatch{Receipt: s.Receipt, Events: make([]changeEvent, 0, len(next)), CouldNotCheck: snap.unchecked}
 	// Withdraw stale instructions first, then present live acts in the inbox's
 	// urgency/age order. A stable ID breaks ties across repositories.
 	ids := slices.Collect(maps.Keys(next))
@@ -198,6 +243,10 @@ func deliverChanges(out io.Writer, path string, s *changeState, live map[string]
 		}
 	})
 	for _, id := range ids {
+		if snap.held(id) {
+			// Never re-present an offer this observation could not verify.
+			continue
+		}
 		e := changeEvent{ID: id, Kind: next[id].Kind}
 		if action, ok := live[id]; ok {
 			e.Action = &action
