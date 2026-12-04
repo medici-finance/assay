@@ -63,8 +63,17 @@ func (c *Cell) codexCommandEnvironment(env []string) (map[string]string, error) 
 	// Record the operator context only when capture found an operator-side
 	// resource. From an already cell-scoped parent it stays unset, and the house
 	// check then refuses the cell link compared with itself.
-	if operatorConfig != "" {
+	if operatorConfig != "" && c.Kind != "peer" {
 		values[operatorConfigKey] = operatorConfig
+	}
+	// A peer cell's command shells get the cell's gh config, the fail-closed marker and the git,
+	// ssh and netrc values (#5877), with the cell's git wrapper first on PATH. The
+	// operator config context is never recorded for it.
+	if c.Kind == "peer" {
+		for _, v := range c.peerWindowValues() {
+			values[v[0]] = v[1]
+		}
+		values["PATH"] = c.peerGitWrapDir() + string(filepath.ListSeparator) + values["PATH"]
 	}
 	// Forward only named non-secret launch context. Values are config overrides
 	// on argv, so copying the entire environment here would disclose credentials.

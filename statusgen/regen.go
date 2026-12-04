@@ -26,6 +26,7 @@ func runRegen(args []string, stdout, stderr *os.File) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() {}
 	readmes := fs.Bool("readmes", false, "regenerate the marker-wrapped Briefs table in every board: generated stream README")
+	checkGenerated := fs.Bool("check-generated", false, "verify every discovered stream declares a generated board and has its table markers, without writing")
 	root := fs.String("root", ".", "repository root whose stream READMEs to regenerate")
 	offline := fs.Bool("offline", false, "do not touch the network; PR-derived cells are unknown, so no drift NOTICE fires")
 	repo := fs.String("repo", "", "owner/name to read PRs from for the drift comparator (online mode)")
@@ -35,6 +36,45 @@ func runRegen(args []string, stdout, stderr *os.File) int {
 			return reconcileOK
 		}
 		return reconcileUsageErr
+	}
+	if *checkGenerated {
+		if fs.NArg() != 0 {
+			_, _ = fmt.Fprintln(stderr, "statusgen regen: --check-generated does not accept positional arguments")
+			return reconcileUsageErr
+		}
+		if *readmes || *repo != "" {
+			_, _ = fmt.Fprintln(stderr, "statusgen regen: --check-generated is a read-only local check and takes no --readmes or --repo")
+			return reconcileUsageErr
+		}
+		streams, _, err := loadStreams(*root)
+		if err != nil || len(streams) == 0 {
+			_, _ = fmt.Fprintf(stderr, "board scan incomplete: %d streams, error=%v\n", len(streams), err)
+			return reconcileUsageErr
+		}
+		failures := 0
+		for _, stream := range streams {
+			if stream.Board != "generated" {
+				_, _ = fmt.Fprintf(stderr, "%s: board is not generated\n", stream.Name)
+				failures++
+				continue
+			}
+			raw, err := os.ReadFile(stream.Dir + "/README.md")
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, err)
+				return reconcileUsageErr
+			}
+			if _, _, _, ok := extractRegion(string(raw)); !ok {
+				_, _ = fmt.Fprintf(stderr, "%s: missing generated board markers\n", stream.Name)
+				failures++
+			}
+		}
+		if _, err := fmt.Fprintf(stdout, "checked %d stream boards, %d ungenerated or unmarked\n", len(streams), failures); err != nil {
+			return reconcileUsageErr
+		}
+		if failures != 0 {
+			return 1
+		}
+		return reconcileOK
 	}
 	if !*readmes {
 		fmt.Fprintln(stderr, "statusgen regen: nothing to do — pass --readmes to regenerate stream README tables")

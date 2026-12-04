@@ -103,13 +103,22 @@ func scaffoldCell(cell string, v *cli.Values) bool {
 	}
 	switch kind {
 	case "k8s":
+	case "peer":
+		if anyGiven(yaml, orgs, pem, group, tokenStore, gitlabAPIBase) || (forge != "" && forge != "github") {
+			die("peer new does not accept host credential, deskd or gitlab configuration (a peer cell's identities are its own, filled by hand)")
+		}
+		if rolesSet {
+			die("peer new writes all five roles; narrow them afterwards with cellctl set <cell> ROLES=...")
+		}
+		newPeer(e, root, cell, repo, roots, port)
+		return true
 	case "house":
 		hf := houseForge{forge: forge, group: group, apiBase: gitlabAPIBase, tokenStore: tokenStore}
 		d := newHouse(e, root, cell, repo, roots, roles, port, hf)
 		return ensureCellLabels(hf.labelsForge(), hf.labelsAPIBase(e), labelRepos(roots),
 			boundRolesUnder(filepath.Join(d, "home")), labelsToken)
 	default:
-		die("new: --kind must be k8s, house, container or scrubbed, got '%s'", kind)
+		die("new: --kind must be k8s, house, container, scrubbed or peer, got '%s'", kind)
 	}
 	if forge != "github" && forge != "gitlab" {
 		die("new: --forge must be github or gitlab, got '%s'", forge)
@@ -595,7 +604,13 @@ func chmod700(paths ...string) {
 }
 
 func writeFile(p, body string) {
-	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+	writeFileMode(p, 0o644, body)
+}
+
+// writeFileMode is writeFile creating the file with mode (subject to the umask), so a file that
+// must be private is never readable by others between its write and a later chmod.
+func writeFileMode(p string, mode os.FileMode, body string) {
+	if err := os.WriteFile(p, []byte(body), mode); err != nil {
 		die("new: cannot write %s: %v", p, err)
 	}
 }

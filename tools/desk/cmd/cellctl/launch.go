@@ -236,8 +236,8 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	if cockpit.Cockpit != "" {
 		fmt.Printf("[cockpit] %s=%s (%s)\n", envAssayCockpit, cockpit.Cockpit, cockpit.Why)
 	}
-	fmt.Printf("[launch] %s/%s kind=%s model=%s effort=%s provider=%s harness=%s session=%s config=%s cwd=%s desk_roots=%s (desk verbs → HOME=%s)\n",
-		c.Name, role, c.Kind, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, session, cfg, wt, orDefault(deskRoots, "unset"), c.Home)
+	fmt.Printf("[launch] %s/%s kind=%s%s model=%s effort=%s provider=%s harness=%s session=%s config=%s cwd=%s desk_roots=%s (desk verbs → HOME=%s)\n",
+		c.Name, role, c.Kind, c.identityShown(), modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, session, cfg, wt, orDefault(deskRoots, "unset"), c.Home)
 
 	// A host window binds no role secret (rolesecret.go): a path variable the launching shell
 	// carried is removed, so no host window looks like, or is, a holding window.
@@ -248,6 +248,15 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	}
 	if harness != "codex" {
 		env = envSet(env, "PATH", filepath.Join(c.Dir, "shim")+string(filepath.ListSeparator)+c.Env.Get("PATH"))
+	}
+	// A peer window (#5877) is composed from this shell with every identity, git,
+	// ssh and netrc name removed and the cell's own paths and the fail-closed marker set, by the
+	// same function the custody check composes with. Both harness arms take it.
+	if c.Kind == "peer" {
+		if err := c.writePeerGitWrapper(); err != nil {
+			die("desk: %v", err)
+		}
+		env, _ = c.peerWindowEnv(env)
 	}
 	// The pinned desk-tools directory the shims above were generated against (genShims reads
 	// the same deskToolsBin), so deskboot's binary-pin step classifies them against the SAME

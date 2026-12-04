@@ -20,7 +20,7 @@ func TestStandaloneChangeClientExposesOnlyScopedOperations(t *testing.T) {
 	for i := 0; i < typ.NumMethod(); i++ {
 		methods = append(methods, typ.Method(i).Name)
 	}
-	want := []string{"AddReaction", "Change", "ChangedFiles", "ChangesUpdatedSince", "Comments", "Issue", "IssueComments",
+	want := []string{"AddCommentReaction", "AddReaction", "Change", "ChangedFiles", "ChangesUpdatedSince", "Comments", "Issue", "IssueComments",
 		"IssuesUpdatedSince", "OpenChangeRows", "OpenChanges", "PublishComment", "PublishIssueComment", "PublishReviewComments",
 		"ReplyToThread", "ResolveThread", "ReviewThreads"}
 	if typ != reflect.TypeOf((*StandaloneChanges)(nil)) || !reflect.DeepEqual(methods, want) {

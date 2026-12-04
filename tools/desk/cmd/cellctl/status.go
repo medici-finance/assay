@@ -44,7 +44,7 @@ func cmdStatus(cell string) {
 		c.containerRun("status")
 		return
 	}
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		for _, role := range knownRoles {
 			c.printCadenceStatus(role)
 		}
