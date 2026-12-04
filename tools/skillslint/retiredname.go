@@ -60,7 +60,7 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"tools/desk/cmd/cellctl/up_converge.go", "normalizes the retired role argument"},
 	{"tools/desk/cmd/commsloop/roleprofile.go", "the alias selects the same comms profile"},
 	{"tools/desk/cmd/deskwt/cli.go", "help text: the retired role still resolves"},
-	{"tools/desk/cmd/deskwt/roleinit.go", "adopts a session's tracker-pr-review-desk-* worktree"},
+	{"tools/desk/cmd/deskwt/roleinit.go", "adopts a session's worktree under the old prefix"},
 	{"tools/desk/cmd/issueboard/board.go", "inbox folding of the alias"},
 	{"tools/desk/cmd/issueboard/main.go", "--loop accepts the alias"},
 	{"tools/desk/cmd/scanloop/exitrecord.go", "intake-exit closed role set keeps the alias"},

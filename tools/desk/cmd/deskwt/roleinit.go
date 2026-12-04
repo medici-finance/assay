@@ -95,7 +95,7 @@ var roleWorktreeConfig = map[string]roleWTConfig{
 	"reviewer": {
 		branchPrefix: "review-desk",
 		// The review loop was renamed from pr-review-desk; a session's existing
-		// tracker-pr-review-desk-<session> worktree is still its own.
+		// worktree under the old prefix is still its own.
 		retiredPrefixes: []string{"pr-review-desk"},
 	},
 	"verifier": {
