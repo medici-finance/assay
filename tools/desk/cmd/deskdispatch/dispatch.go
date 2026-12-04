@@ -356,7 +356,8 @@ func dispatch(o dispatchOpts) error {
 	// has an OPEN or MERGED PR is refused here, keyed on that PR's `Brief:` trailer rather than a
 	// derived branch name, so the branch-naming mismatch that let phantom rows through is closed. It
 	// wedges nothing (no claim yet) and is a no-op for a review/verifier dispatch or a --pr resume.
-	// A --rework dispatch whose brief already has a MERGED PR comes back as a FOLLOW-UP: the plan's
+	// A --rework dispatch whose brief already has a MERGED PR, and a fresh dispatch whose only merged
+	// PRs are declared `covers: partial` deliveries (#8364), come back as a FOLLOW-UP: the plan's
 	// branch is moved off the merged branch's name here, still pre-claim, so the worktree, the claim
 	// and the prompt all see the follow-up branch. With no --brief it reads the brief the item key
 	// names (plan.gateOpts), so the `delivery:` set-aside (#6751) holds on the key-only path too.
@@ -387,8 +388,13 @@ func dispatch(o dispatchOpts) error {
 			return err
 		}
 		branch = plan.branch
-		o.say("%s FOLLOW-UP: %s was delivered by merged %s#%d; this rework dispatches on a NEW branch %s",
-			stepClaimAcquire, briefIDFromItem(o.item), repo, followUp.pr, branch)
+		if followUp.partial {
+			o.say("%s FOLLOW-UP: %s has a merged partial delivery %s#%d; this dispatch continues it on a NEW branch %s",
+				stepClaimAcquire, briefIDFromItem(o.item), repo, followUp.pr, branch)
+		} else {
+			o.say("%s FOLLOW-UP: %s was delivered by merged %s#%d; this rework dispatches on a NEW branch %s",
+				stepClaimAcquire, briefIDFromItem(o.item), repo, followUp.pr, branch)
+		}
 	}
 
 	// DECISION HOLD — before the claim (briefadmission.go). A fresh worker dispatch of a
@@ -904,8 +910,10 @@ type dispatchPlan struct {
 	// pickup is the admitted context recheck (pickup.go), or nil when no receipt was given.
 	pickup *pickupResult
 	// followUpOf is the MERGED PR a --rework dispatch follows up (0 = not a follow-up). Set by
-	// applyFollowUp, pre-claim, so the worktree branch and the prompt agree.
-	followUpOf int
+	// applyFollowUp, pre-claim, so the worktree branch and the prompt agree. followUpPartial marks a
+	// fresh dispatch following a declared `covers: partial` merged PR (#8364) rather than a rework.
+	followUpOf      int
+	followUpPartial bool
 	// now and entropy are the clock and the secure entropy source the dispatch_ref is minted
 	// from — fields on the plan so a test can fix both.
 	now     func() time.Time
