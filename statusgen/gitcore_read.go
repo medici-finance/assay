@@ -98,8 +98,9 @@ const configCountVar = "GIT_CONFIG_COUNT"
 
 // configCountNative reports whether GIT_CONFIG_COUNT is present with a value
 // the library does not qualify. The verifier's own git config env (a count of
-// 0, or exactly an admitted row's grep pins) keeps a read on the library path;
-// any other count, an empty one included, selects the native profile (#7007).
+// 0, or exactly an admitted row's grep pins) and exactly core.quotePath=false
+// keep a read on the library path; any other count, an empty one included,
+// selects the native profile (#7007, #7533).
 // It is the one place statusgen reads the count (TestConfigCountOneOwner).
 func configCountNative() bool {
 	_, present := os.LookupEnv(configCountVar)
@@ -107,6 +108,10 @@ func configCountNative() bool {
 }
 
 func gitCoreFor(root string) gitCoreRead {
+	return gitCoreForConfig(root, configCountNative())
+}
+
+func gitCoreForConfig(root string, nativeCommandConfig bool) gitCoreRead {
 	// These unstripped native policies are observed per operation, including
 	// explicitly empty values. They are never frozen in the repository cache.
 	for _, key := range []string{"GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_CONFIG_PARAMETERS", "GIT_SHALLOW_FILE"} {
@@ -114,7 +119,7 @@ func gitCoreFor(root string) gitCoreRead {
 			return gitCoreRead{native: "native discovery/config/shallow environment profile"}
 		}
 	}
-	if configCountNative() {
+	if nativeCommandConfig {
 		return gitCoreRead{native: "native discovery/config/shallow environment profile"}
 	}
 	if activeGitReads == nil {

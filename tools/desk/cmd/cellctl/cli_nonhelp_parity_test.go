@@ -190,7 +190,13 @@ func goldenCases() []goldenCase {
 			st("new", "x", "--container-config", "<ROOT>/none.json"),
 			st("new", "x", "--forge", "bogus"),
 		}},
-		{name: "check", steps: []goldenStep{st("check", "example"), st("check", "example", "<ROOT>/claude-config"), st("check", "scrub")}},
+		{name: "check", setup: func(t *testing.T, w *cliWorld) {
+			// The recorded scrubbed check reports a mode violation. MkdirAll
+			// honors umask, so establish this negative control explicitly.
+			if err := os.Chmod(filepath.Join(w.cellsRoot, "scrub", "home", ".config", "assay"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, steps: []goldenStep{st("check", "example"), st("check", "example", "<ROOT>/claude-config"), st("check", "scrub")}},
 		{name: "cadence", steps: []goldenStep{
 			st("cadence", "example", "status"),
 			st("cadence", "example", "stop", "worker-desk"),
@@ -590,6 +596,34 @@ var deliberateDiffs = map[string]deliberateDiff{
 	"cells-root-spellings/2": {code: 3, stderr: unknownCmd("--cells-root=<ROOT>/cells"), why: whyParseText},
 	"cells-root-spellings/3": {code: 2, stderr: unknownCmd("--cells-root=<ROOT>/cells"), why: whyParseText + "; " + whyHookBlocks},
 	"cells-root-spellings/4": {code: 2, stderr: unknownCmd("-cells-root"), why: whyParseText + "; " + whyHookBlocks},
+
+	// #5877 adds the peer kind, so every refusal that lists the kinds names it; all other
+	// transcript bytes stay identical.
+	"show-refusals/2":       peerKindDiff(kindListOld, kindListNew),
+	"desk-refusals/4":       peerKindDiff(kindListOld, kindListNew),
+	"set-refusals/6":        peerKindDiff(kindListOld, kindListNew),
+	"kind-whole-line/4":     peerKindDiff(kindListOld, kindListNew),
+	"kind-whole-line/3":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/7":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/8":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/10":    peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/11":    peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"new-refusals/1":        peerKindDiff(kindProseOld, kindProseNew),
+	"new-trailing-value/10": peerKindDiff(kindProseOld, kindProseNew),
+}
+
+const (
+	kindListOld  = "k8s|house|container|scrubbed, got"
+	kindListNew  = "k8s|house|container|scrubbed|peer, got"
+	kindNeedsOld = "(k8s|house|container|scrubbed)"
+	kindNeedsNew = "(k8s|house|container|scrubbed|peer)"
+	kindProseOld = "k8s, house, container or scrubbed, got"
+	kindProseNew = "k8s, house, container, scrubbed or peer, got"
+)
+
+// peerKindDiff is the #5877 refusal-text change: the kind list gains peer, exit 3 unchanged.
+func peerKindDiff(from, to string) deliberateDiff {
+	return deliberateDiff{code: 3, stderrReplace: []string{from, to}, why: "#5877: the kind list gains peer"}
 }
 
 // cacheTrimFields is the #2879 report change, plus the policy's default GOFLAGS and managed
@@ -678,45 +712,47 @@ func TestCLINonHelpParity(t *testing.T) {
 	if g.BaseSHA == "" || len(g.Cases) == 0 {
 		t.Fatal("golden file has no base_sha or no cases")
 	}
+	bin := cellctlBinary(t)
 	for _, c := range cases {
-		want, ok := g.Cases[c.name]
-		if !ok {
-			t.Errorf("case %s has no recorded transcript", c.name)
-			continue
-		}
-		got := runGoldenCase(t, cellctlBinary(t), c)
-		got = append([]cliRun(nil), got...)
-		want = append([]cliRun(nil), want...)
-		for i := range got {
-			got[i].Stdout, got[i].Stderr = hostNorm(got[i].Stdout), hostNorm(got[i].Stderr)
-		}
-		for i := range want {
-			want[i].Stdout, want[i].Stderr = hostNorm(want[i].Stdout), hostNorm(want[i].Stderr)
-		}
-		if len(got) != len(want) {
-			t.Errorf("case %s: %d steps recorded, %d run", c.name, len(want), len(got))
-			continue
-		}
-		for i := range want {
-			key := fmt.Sprintf("%s/%d", c.name, i)
-			if d, ok := deliberateDiffs[key]; ok {
-				same := got[i].Code == want[i].Code && got[i].Stdout == want[i].Stdout && got[i].Stderr == want[i].Stderr
-				if same {
-					t.Errorf("%s is listed as a deliberate difference but matches the pre-migration transcript: drop the entry", key)
-				}
-				if !diffHolds(d, got[i], want[i]) {
-					t.Errorf("%s %v: the deliberate difference (%s) no longer holds\n  exit   want %d got %d\n  stdout want %q got %q\n  stderr want %q\n         got  %q",
-						key, want[i].Args, d.why, d.code, got[i].Code, want[i].Stdout, got[i].Stdout, d.stderr, got[i].Stderr)
-				}
-				continue
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			want, ok := g.Cases[c.name]
+			if !ok {
+				t.Fatalf("case %s has no recorded transcript", c.name)
 			}
-			if got[i].Code != want[i].Code || got[i].Stdout != want[i].Stdout || got[i].Stderr != want[i].Stderr {
-				t.Errorf("case %s step %d %v diverges from the pre-migration transcript (%s)\n"+
-					"  exit   want %d got %d\n  stdout want %q\n         got  %q\n  stderr want %q\n         got  %q",
-					c.name, i, want[i].Args, g.BaseSHA, want[i].Code, got[i].Code,
-					want[i].Stdout, got[i].Stdout, want[i].Stderr, got[i].Stderr)
+			got := runGoldenCase(t, bin, c)
+			got = append([]cliRun(nil), got...)
+			want = append([]cliRun(nil), want...)
+			for i := range got {
+				got[i].Stdout, got[i].Stderr = hostNorm(got[i].Stdout), hostNorm(got[i].Stderr)
 			}
-		}
+			for i := range want {
+				want[i].Stdout, want[i].Stderr = hostNorm(want[i].Stdout), hostNorm(want[i].Stderr)
+			}
+			if len(got) != len(want) {
+				t.Fatalf("case %s: %d steps recorded, %d run", c.name, len(want), len(got))
+			}
+			for i := range want {
+				key := fmt.Sprintf("%s/%d", c.name, i)
+				if d, ok := deliberateDiffs[key]; ok {
+					same := got[i].Code == want[i].Code && got[i].Stdout == want[i].Stdout && got[i].Stderr == want[i].Stderr
+					if same {
+						t.Errorf("%s is listed as a deliberate difference but matches the pre-migration transcript: drop the entry", key)
+					}
+					if !diffHolds(d, got[i], want[i]) {
+						t.Errorf("%s %v: the deliberate difference (%s) no longer holds\n  exit   want %d got %d\n  stdout want %q got %q\n  stderr want %q\n         got  %q",
+							key, want[i].Args, d.why, d.code, got[i].Code, want[i].Stdout, got[i].Stdout, d.stderr, got[i].Stderr)
+					}
+					continue
+				}
+				if got[i].Code != want[i].Code || got[i].Stdout != want[i].Stdout || got[i].Stderr != want[i].Stderr {
+					t.Errorf("case %s step %d %v diverges from the pre-migration transcript (%s)\n"+
+						"  exit   want %d got %d\n  stdout want %q\n         got  %q\n  stderr want %q\n         got  %q",
+						c.name, i, want[i].Args, g.BaseSHA, want[i].Code, got[i].Code,
+						want[i].Stdout, got[i].Stdout, want[i].Stderr, got[i].Stderr)
+				}
+			}
+		})
 	}
 	if len(g.Cases) != len(cases) {
 		t.Errorf("golden file holds %d cases, the table has %d: regenerate or remove the stale ones", len(g.Cases), len(cases))

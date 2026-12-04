@@ -206,7 +206,7 @@ func rulingStampResult(s stamp, o rulingOutcome) corroborateResult {
 				Verdict: verdictCorroborated,
 				Login:   o.Author,
 				Evidence: fmt.Sprintf("ruling comment by %s (mapped human %q) on this record's decision issue: %s",
-					o.Author, o.Name, o.Detail),
+					scanShownMapped(o.Author), o.Name, o.Detail),
 			}
 		}
 		// A co-signer: the record's ruling link is present and resolves, but to a
@@ -216,7 +216,7 @@ func rulingStampResult(s stamp, o rulingOutcome) corroborateResult {
 			Verdict: verdictMissing,
 			Login:   o.Author,
 			Evidence: fmt.Sprintf("ruling %s: the ruling comment %s is by %s (mapped human %q), but decided-by also names human:%s — a ruling link corroborates only the human who wrote it (registers-v1 §7.5)",
-				rulingWrongAuthor, o.Detail, o.Author, o.Name, s.Name),
+				rulingWrongAuthor, o.Detail, o.Author, scanShownMapped(o.Name), s.Name),
 		}
 	}
 	reason, detail := o.Reason, o.Detail
@@ -272,6 +272,11 @@ type rulingIssueBinding struct {
 	// names the record; a non-empty result refuses with that detail. Only an
 	// Evidence-Repair approval sets it (#6616).
 	comment func(body string) string
+	// subject, when set, binds the ruling to the exact work subject after the
+	// issue is shown to rule on the record (milestone-support/09): the comment
+	// body and the forge's creation time, and the current issue body. A
+	// non-empty reason refuses with that detail.
+	subject func(comment, createdAt, issueBody string) (rulingReason, string)
 }
 
 // resolveRulingOn is resolveRuling with condition 6 supplied by the caller. Every
@@ -435,6 +440,13 @@ func resolveRulingOn(c *ghClient, prRepo string, rec decisionRecordStamp, humanL
 		return refuse(rulingUnrelatedIssue, "%s#%d carries no decision-gate marker for %s — the comment is not on this record's decision issue", link.Repo, link.Issue, binding.what)
 	}
 
+	// 7. The ruling binds the exact work subject (only when the caller says so).
+	if binding.subject != nil {
+		if r, why := binding.subject(cm.Body, cm.CreatedAt, iss.Body); r != rulingOK {
+			return refuse(r, "comment %d on %s#%d: %s", link.CommentID, link.Repo, link.Issue, why)
+		}
+	}
+
 	out.Reason = rulingOK
 	out.Body = cm.Body
 	url := cm.HTMLURL
@@ -462,7 +474,7 @@ func rulingAuthorName(rec decisionRecordStamp, humanLogins map[string]string, lo
 			want = append(want, fmt.Sprintf("human:%s (no mapping in %s)", n, scanEnvHumanLoginMap))
 			continue
 		}
-		want = append(want, fmt.Sprintf("human:%s → %s", n, l))
+		want = append(want, fmt.Sprintf("human:%s → %s", n, scanShownMapped(l)))
 		if strings.EqualFold(l, login) {
 			return n, ""
 		}

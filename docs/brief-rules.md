@@ -866,8 +866,9 @@ passing run — which is why they are lint rules and not review vigilance.
       version 2 span whose source repository is outside that set is
       `credit=not-credited`.
       Known limits: a
-      linked worktree's git directory is not mounted in the container, so rows
-      that need git history run on the host, and the container takes its
+      linked worktree's git directory is not mounted in the container unless the
+      open step took `--git-history` and it is mounted read-only as printed, so
+      otherwise rows that need git history run on the host, and the container takes its
       Runner cell only from the receipt, which is keyless: the close step's
       host re-derivation is what confirms it, and a receipt written by an
       older `statusgen` (no `runner` or `runner_tree`) is refused; the
@@ -926,8 +927,11 @@ passing run — which is why they are lint rules and not review vigilance.
       **container-netns transition bracket**, opened and closed on the dispatch
       host with the same `--acceptance-record` descriptor. The host plans and
       re-plans through the shared evaluator, re-reading transition approvals
-      with `--acceptance-forge`. Inside it the container executes the receipt's
-      planned table, not the current table; the container refuses forge reads.
+      with `--acceptance-forge`. By default the container takes the same descriptor and executes the
+      table carried in the receipt. If that table is byte-identical to admitted source,
+      the host may add `--source-acceptance` at open. The container then takes only the
+      receipt, checks its approval coordinates and reads the digest-bound table from
+      its explicit `--root`. Both forms keep approval reads on the host.
       Close compares the exact table, descriptor, source, changes and witness
       commands. `deskdispatch --check-verifier` runs only on the dispatch host:
       a different runtime still refuses `environment changed since admission:

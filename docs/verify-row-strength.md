@@ -330,9 +330,27 @@ tells the verifier to export. It leaves out a name the scrub already dropped bef
 existed (a forge credential, `GIT_*`, `GH_*`), a name the shell or the run sets (`PWD`, `RANDOM`,
 `TMPDIR`), a lower-case or mixed-case `$name` (a shell local; the `$env:` and `%NAME%` forms count
 in any case), and a name the row also assigns or names bare (`NAME=...`, `for NAME in`,
-`printenv NAME`). The rule reads the row's text, not the shell's parse, so a read with a default
-(`${NAME:-}`) counts too. A row that reads a dropped variable some other way, or names it bare,
-runs and sees it unset. The note is not permission to run the row outside admission: which rows to
+`printenv NAME`). It also leaves out, for any dropped name, `ASSAY_*` included, a name the row
+binds itself, because the row then sees its own value and never an inherited one: every read is a
+non-empty default (`${NAME:-x}`, `${NAME:=x}`, `${NAME-x}`, `${NAME=x}`), or comes after the row's
+own `NAME=value` or `export NAME=value` at the start of a top-level command, or after a
+`${NAME:=x}` made in the row's own shell, or sits in a single-quoted script under a leading
+`NAME=value cmd`. With no such binding, a read is not the row's own: a bare read, an empty default
+(`${NAME:-}`), `${NAME:?}`, `${NAME:+x}`, a read before the assignment, or a read in the prefixed
+command's own arguments. An `$env:NAME` or `%NAME%` read never is. An assignment made in a
+subshell (`( )`, `$( )` or a backquote pair), a pipeline, after `||` or in the background binds
+nothing, whether written `NAME=value` or `${NAME:=x}`, and neither does a `${NAME:=x}` behind an
+escaped `$` in a child script. Quotes and `then`/`do`/`else` differ between the two forms.
+`NAME=value` binds nothing inside a quoted string, or after `then`, `do` or `else` on the same
+line. A double-quoted `"${NAME:=x}"` in the row's own shell does bind, one inside a single-quoted
+string binds only for reads in that same string, and `then : "${NAME:=x}"` binds. The rule reads
+the row's text, not the shell's parse or its control flow, so it can take an assignment the shell
+skips or does not keep as binding: for example one after `false &&`; one after a `)` inside `( )`
+or `$( )` that belongs to a `case` pattern or a comment; one inside a `$( )` in a double-quoted
+string that holds double quotes of its own; one in a `{ }` group or loop that is piped or
+backgrounded as a whole, in a pipeline continued on the next line, or in an `&&` list sent to the
+background; or a `${NAME:=x}` written in a comment. Such a row runs and sees the name unset.
+A row that reads a dropped variable some other way, or names it bare, runs and sees it unset. The note is not permission to run the row outside admission: which rows to
 amend, or which inputs to carry in, is the author's call.
 
 What a row can still reach today, because it runs as the invoking user:
@@ -384,7 +402,10 @@ actionable finding the base did not carry is reported as
 `PROBLEM: [notice-ratchet] new actionable finding on a changed brief, absent at the merge-base`
 and counts toward the exit code. One carried over from the base stays a NOTICE and is counted in
 the summary line `diff-lint: notice-ratchet: N new actionable notice(s) promoted to PROBLEM across
-M changed brief(s), K already at the base stay NOTICE`.
+M compared changed brief(s), K already at the base stay NOTICE`. A changed brief that was closed
+at the base is not compared finding by finding (see below), so it is left out of `M` and reported on
+its own line: `diff-lint: notice-ratchet: H changed brief(s) closed at the base not counted as
+compared`.
 
 **What is compared.** A single classifier turns each NOTICE into a structured finding: the rule,
 the repository-relative path, the Verify row number (or, for a brief-level finding, the
@@ -406,13 +427,20 @@ comparison is lenient by at most one instance. Second, the row number is the who
 and brackets included (`3 (DEREFERENCING)` is one row id): renumbering
 the rows of an edited brief makes carried debt read as new and reports it as a PROBLEM, which is
 stricter, not a bypass. An author who renumbers will see findings on rows they did not otherwise
-change. Third, a brief already closed (verified or done) at the merge-base is a historical record:
-without `--all` the lint reports its findings only as path-less `[historical-notices]` totals, and
-those totals are left as NOTICE like every other historical summary. An edit to such a record is
-therefore not compared finding by finding unless the run passes `--all`, which lists each finding
-and compares it. A brief closed on the branch itself is never historical and is always compared. The dot-root side fix in `normalizeDiffProblem` also changes one outcome: with the default
-`--root .`, a base-side PROBLEM whose line contains a dot used to miss its match and fire at full
-strength, and is now demoted to NOTICE as the `--diff-base` contract documents; no
+change. In a lint line the cell is written with `[` as `\x5b` and each backslash doubled, so a
+bracketed token in the cell (`1 [trivially-green]`) names its own row and is never read as the
+line's rule tag. Third, a brief already closed (verified or done) at the merge-base is a historical
+record: without `--all` the lint reports its findings only as path-less `[historical-notices]`
+totals, and those totals are left as NOTICE like every other historical summary. An edit to such a
+record is therefore not compared finding by finding unless the run passes `--all`, which lists each
+finding and compares it. A brief closed on the branch itself is never historical and is always
+compared. Under `--diff-base` the closed-at-base lookup reads that run's own merge-base; a plain
+`--lint` reads the merge-base with `origin/main`. If the lookup fails, nothing is treated as
+historical and every finding is listed. A brief file the branch adds is never historical, even when
+it reuses the stream and number of a closed record; a record renamed with only its slug changed is
+the same record. The dot-root side fix in `normalizeDiffProblem` also changes one outcome: with the
+default `--root .`, a base-side PROBLEM whose line contains a dot used to miss its match and fire at
+full strength, and is now demoted to NOTICE as the `--diff-base` contract documents; no
 diff-introduced PROBLEM gets weaker.
 
 **Actionable (family A and B of the public rule-family inventory in the statusgen README).**

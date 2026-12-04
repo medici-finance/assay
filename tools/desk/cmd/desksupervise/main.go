@@ -110,7 +110,9 @@ status renders the observer's per-claim runtime state as ONE structured record â
 table, or (--json) a document validating against schemas/desksupervise-status-v1.json: per
 claim its liveness, the three remaining-time timers, its armed stop (if any), and token
 accounting (could-not-check BY DESIGN â€” the harness holds usage, no desk read path exists,
-so it is NEVER rendered as zero). --stops filters to claims carrying an armed stop. status
+so it is NEVER rendered as zero). --stops filters to claims carrying an armed stop. A live
+status with no --repo reads every repo the roster names (ASSAY_ALLOWED_REPOS), and refuses,
+naming --repo, when the roster names none. status
 is a PURE READ (no reclaim, no filing, no journal) and, like tick, exits 6 when any claim
 was COULD-NOT-CHECK this tick. run --interval additionally writes this JSON to
 <StateDir>/supervise/status.json atomically each tick for a local reader.

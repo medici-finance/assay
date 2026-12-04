@@ -18,9 +18,9 @@ import (
 // It returns the attestation line, the brief to read and, for a version-2
 // (cross-repository) receipt, the admitted deliverable home the rows must run
 // in; a version-1 or unadmitted run returns no home.
-func verifierAdmission(root, brief string) (string, string, string, error) {
+func verifierAdmission(root, brief string) (string, string, string, string, error) {
 	if !verifierAdmissionMarked(root) {
-		return "", brief, "", nil
+		return "", brief, "", "", nil
 	}
 	out, err := exec.Command("deskdispatch", "--check-verifier", "--root", root, "--brief", brief).Output()
 	if err != nil {
@@ -28,9 +28,43 @@ func verifierAdmission(root, brief string) (string, string, string, error) {
 		if exit, ok := err.(*exec.ExitError); ok {
 			detail = strings.TrimSpace(string(exit.Stderr))
 		}
-		return "", "", "", fmt.Errorf("pre-work verifier admission failed; no Verify rows executed: %w: %s", err, detail)
+		return "", "", "", "", fmt.Errorf("pre-work verifier admission failed; no Verify rows executed: %w: %s", err, detail)
 	}
-	return verifierAdmissionReceipt(out, brief)
+	line, path, home, err := verifierAdmissionReceipt(out, brief)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	npm, err := verifierNpmStagingLine(out)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	return line, path, home, npm, nil
+}
+
+// npmStagingPrefix opens the witness line an admitted run with an npm staging
+// record carries (#7572): the npm counterpart of the container bracket's
+// Module-Cache line, written directly above the attestation line.
+const npmStagingPrefix = "Npm-Staging: "
+
+var npmStagingDigestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// verifierNpmStagingLine is the Npm-Staging witness line for an admission
+// receipt, or "" when the run has no npm staging record. Admission has already
+// bound the staged directories to this digest; a malformed digest refuses.
+func verifierNpmStagingLine(out []byte) (string, error) {
+	var receipt struct {
+		NpmStaging *struct{ Digest string }
+	}
+	if err := json.Unmarshal(out, &receipt); err != nil {
+		return "", fmt.Errorf("unreadable pre-work verifier receipt: %w", err)
+	}
+	if receipt.NpmStaging == nil {
+		return "", nil
+	}
+	if !npmStagingDigestRe.MatchString(receipt.NpmStaging.Digest) {
+		return "", fmt.Errorf("pre-work verifier receipt carries a malformed npm staging digest")
+	}
+	return npmStagingPrefix + receipt.NpmStaging.Digest, nil
 }
 
 func verifierAdmissionReceipt(out []byte, brief string) (string, string, string, error) {
@@ -132,7 +166,8 @@ func sameDirectory(a, b string) bool {
 // directory, a profile location) does not reach a row by default. A listed
 // proxy or module proxy whose URL carries a user name is dropped as well. A row
 // that reads a dropped variable by name is could-not-run, not fail
-// (admittedRowScrubbedRefs).
+// (admittedRowScrubbedRefs), unless the row binds that name itself
+// (admittedRowSelfBound): the scrub has still removed the inherited value.
 //
 // The named refusals below (admittedRowDenied) are checked first, so a name
 // added to the pass list later cannot carry one of them through.
@@ -429,12 +464,18 @@ func admittedRowEnvShaped(name string) bool {
 // after the scrub (its run credential path, for a forge row) is in env and does
 // not count.
 //
-// The rule reads the command's text, not the shell's parse. Any $NAME, ${NAME
-// or %NAME% counts, wherever it sits: inside single quotes, in an echo or
-// comment, in a grep pattern, with or without a default (${NAME:-x}). That errs
-// to could-not-run. A read written without that syntax (printenv NAME, env |
-// grep NAME, or a program the row starts reading the variable itself) does not
-// count, and the row runs as before, seeing the variable unset.
+// A name the row binds for itself does not count in either set
+// (admittedRowSelfBound, #7134): every read of it supplies its own non-empty
+// default or follows the row's own assignment, so the row sees its own value
+// and never an inherited one. The scrub still removes the inherited value; this
+// only stops the refusal of a row that does not need it.
+//
+// The rule reads the command's text, not the shell's parse. Any other $NAME,
+// ${NAME or %NAME% counts, wherever it sits: inside single quotes, in an echo
+// or comment, in a grep pattern, or with an empty default (${NAME:-}). That
+// errs to could-not-run. A read written without that syntax (printenv NAME,
+// env | grep NAME, or a program the row starts reading the variable itself)
+// does not count, and the row runs as before, seeing the variable unset.
 func admittedRowScrubbedRefs(command string, env []string) []string {
 	var names []string
 	for _, m := range admittedRowRefRe.FindAllStringSubmatch(command, -1) {
@@ -450,6 +491,9 @@ func admittedRowScrubbedRefs(command string, env []string) []string {
 		}
 		probe := name + "=" + strings.Repeat("0", 40)
 		if slices.Contains(admittedRowEnv([]string{probe}), probe) {
+			continue
+		}
+		if admittedRowSelfBound(command, name) {
 			continue
 		}
 		if !strings.HasPrefix(strings.ToUpper(name), "ASSAY_") {

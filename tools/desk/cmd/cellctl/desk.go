@@ -49,6 +49,8 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// Role secrets bind only on a verified container surface; every other surface refuses here,
 	// before anything is composed (the native plan re-verifies the files itself).
 	c.roleSecretLaunchGate()
+	// A peer cell runs its custody rows before anything is composed or printed (#5877).
+	c.requirePeerCustody("desk")
 
 	if c.kubeSelected() {
 		c.kubeOptions(o)
@@ -84,23 +86,23 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// resolution below entirely — provider, model AND effort come from the policy file. It is
 	// resolved here, before the kind switch, because a container/scrubbed cell refuses it
 	// outright (same ordering as the oracle's apply_model_policy) and --set combined with an
-	// active policy is refused as ambiguous before any other flag is even inspected.
+	// active policy is refused as ambiguous when it would persist a key the policy governs.
 	var policyRes *PolicyResolution
 	policy, policyAbsPath, err := c.cellModelPolicy()
 	if err != nil {
 		die("%s", err)
 	}
 	if policy != nil {
-		if harness == "cursor" {
-			die("model policy does not support cursor; configure Cursor model pins without a model policy")
+		// Cursor goes through the same Resolve as every other harness: a policy with no
+		// cursor provider refuses here, and one with a cursor provider resolves the model.
+		if harness == "cursor" && !policy.HasCursorProvider() {
+			die("%s", errNoCursorProvider())
 		}
-		if persist {
-			die("desk: --set with a model policy is ambiguous; edit the policy or provider defaults instead")
-		}
+		refusePolicyPersist("desk", persist, modelOverride, harnessFlag, providerFlag)
 		if c.Kind == "container" || c.Kind == "scrubbed" {
 			die("model policy currently requires a house or k8s cell; %s cannot apply it", c.Kind)
 		}
-		policyRes, err = policy.Resolve(role, providerFlag, modelOverride, harnessFlag)
+		policyRes, err = policy.Resolve(role, providerFlag, modelOverride, policyHarnessRequest(harness, harnessFlag))
 		if err != nil {
 			die("%s", err)
 		}
@@ -108,7 +110,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 	c.mustRoleContext(role, harness) // CELL_ROLE_CONTEXT (#2438): refuse a broken declaration before anything is created
 
-	if harness == "cursor" && c.Kind != "house" {
+	if harness == "cursor" && !c.houseMechanics() {
 		die("cursor currently requires a house cell")
 	}
 	c.Cadence = resolveDeskCadence(c.Kind, harness, cadence, budget)
@@ -161,11 +163,11 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 
 	if policyRes != nil {
-		// Native providers (anthropic/codex) carry no CELL_PROVIDER_* credential row of their
+		// Native providers (anthropic/codex/cursor) carry no CELL_PROVIDER_* credential row of their
 		// own — the policy's env/args ARE the credential switch. glm/kimi still resolve through
 		// the existing preset/cell.env provider machinery below for BASE_URL/TOKEN_ENV/TOKEN_VAL;
 		// only the MODEL comes from the policy, never from the provider's own preset model.
-		if policyRes.Provider == "anthropic" || policyRes.Provider == "codex" {
+		if policyRes.nativeAuth() {
 			provider = ""
 		} else {
 			provider = policyRes.Provider
@@ -187,7 +189,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 	wt := filepath.Join(c.Dir, "worktrees", role)
 	session := c.Name + "-" + short
-	if c.Kind == "house" || c.Kind == "scrubbed" {
+	if c.houseMechanics() || c.Kind == "scrubbed" {
 		session = c.Name + "-" + role + "-" + utcStamp()
 	}
 	if harness == "codex" {
@@ -350,7 +352,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// The reconcile preflight (#2880): stale state a previous session of this role left behind is
 	// inventoried once, by pid and start time, and on a terminal cleared on one confirmation —
 	// before the lease below is taken, since recovery takes it itself.
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		c.reconcilePreflight("desk", []string{role}, nil, dryRun, "desk: unfinished cadence pass; inspect and reconcile before restarting")
 	}
 
@@ -368,8 +370,8 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		if c.KindOverride != "" {
 			kindShown += " (override)"
 		}
-		fmt.Printf("[dry-run] cell=%s kind=%s role=%s model=%s effort=%s provider=%s harness=%s cfg=%s wt=%s session=%s desk_roots=%s shims→HOME=%s\n",
-			c.Name, kindShown, role, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, cfg, wt, session,
+		fmt.Printf("[dry-run] cell=%s kind=%s%s role=%s model=%s effort=%s provider=%s harness=%s cfg=%s wt=%s session=%s desk_roots=%s shims→HOME=%s\n",
+			c.Name, kindShown, c.identityShown(), role, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, cfg, wt, session,
 			orDefault(deskRoots, "unset"), c.Home)
 		if deskRoots != "" && c.wantsSessionRoots(role) {
 			fmt.Printf("[dry-run] verify roots: DESK_ROOTS=%s (per-session trees at each root's origin/main; %s=1 reads the shared checkouts)\n",
@@ -424,7 +426,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 
 	c.printCachePolicy()
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		lease, err := c.admitRole(role, o.EndStaleLockHolder)
 		if err != nil {
 			die("desk: %v", err)
@@ -511,6 +513,18 @@ func resolveCfg(e *Env, in string) string {
 		die("CLAUDE_CONFIG_DIR not a directory: %s", in)
 	}
 	return abs
+}
+
+// refusePolicyPersist is the one --set gate under an active model policy (#8173). The policy
+// owns provider, model and harness selection, so persisting --model, --harness or --provider
+// (or DESK_MODEL_OVERRIDE, which desk treats as --model) would write a legacy key the policy
+// ignores: that is refused as ambiguous. --kind, --cockpit, --cadence and --tick-budget are not
+// policy-governed and persist normally through the same applyEnvKVs path. `up` and `desk` both
+// call this, so neither can refuse a plain --kind/--cockpit --set on its own again.
+func refusePolicyPersist(verb string, persist bool, model, harness, provider string) {
+	if persist && anyGiven(model, harness, provider) {
+		die("%s: --set with a model policy is ambiguous; edit the policy or provider defaults instead", verb)
+	}
 }
 
 // anyGiven reports whether any of the per-run overrides was actually given. `--set` persists

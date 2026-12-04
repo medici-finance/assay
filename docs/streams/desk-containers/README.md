@@ -36,7 +36,7 @@ component list, build/run topology, and open questions.
 | 04 | [interactive desktop launch script (desk-run.sh)](brief-04-launch-script.md) | 3 | M | done | 2026-11-08 assay-verifier-app[bot] @ d725ec020dd6 (forge-identity) | 2026-11-08 assay-reviewer-app[bot] (approved PR #5152 @ 8b40c4a5d843e533de7a0201504df4d3e1a33835) |
 | 05 | [docker-compose definition for the five desks](brief-05-docker-compose.md) | 3 | S | verified | 2026-11-02 assay-verifier-app[bot] @ dbfa166d5d96 (forge-identity) | — |
 | 06 | [Kubernetes manifests for the five desks](brief-06-k8s-manifests.md) | 3 | M | verified | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
-| 07 | [Optional Linux operator terminal layout over the shared desk attach path](brief-07-desk-control-layer.md) | 11 | M | todo | — | — |
+| 07 | [Optional Linux operator terminal layout over the shared desk attach path](brief-07-desk-control-layer.md) | 13 | M | todo | — | — |
 | 08 | [A tick contract: one bounded pass when the harness says `--tick`, so a loop pod can finish](brief-08-tick-contract-for-desk-skills.md) | 3 | M | implemented | — | — |
 | 09 | [cellctl: host-local harness cell — scrubbed per-cell environment, `smoke`, `status`, session lock, stricter `check`](brief-09-scrubbed-host-cell.md) | 0 | M | implemented | — | — |
 | 10 | [cellctl in Go: `tools/desk/cmd/cellctl`, bash kept as the oracle until parity](brief-10-cellctl-go-port.md) | 1 | L | implemented | — | — |
@@ -48,27 +48,29 @@ component list, build/run topology, and open questions.
 | 16 | [Interim mechanism for the runner-lifecycle `pause` transition — cell-scoped stop flags `STOP.cell.<cell>[.<loop>]`, honoured by the Guard for any session carrying the cell marker](brief-16-cell-scoped-stop-flags.md) | 7 | M | implemented | — | — |
 | 17 | [`cellctl up <cell>` converges the cell — already-up roles are skipped, stale ones reconciled, launches serialized, one summary table](brief-17-up-converges-the-cell.md) | 8 | M | implemented | — | — |
 | 18 | [`cellctl drain\|pause\|resume <cell> [role...]` — CLI adapter onto the runner-lifecycle drain/pause/resume transitions and the handoff record, implemented on today's stop flags and cadence as the interim mechanism](brief-18-drain-pause-resume-handoff.md) | 9 | M | implemented | — | — |
-| 19 | [`cellctl restart <cell> [role...]` — CLI adapter onto the runner-lifecycle restart sequence (drain → stop → start per role, rolling), so the pipeline never fully stops](brief-19-restart-rolling.md) | 10 | M | todo | — | — |
-| 20 | [`cellctl status <cell>` as a cell overview — per-role liveness, model, heartbeat, claims, stop state, plus comms, cache, locks and tool version](brief-20-status-overview.md) | 10 | M | todo | — | — |
-| 21 | [`cellctl doctor <cell>` — diagnose every known way a cell gets stuck, name the cause, and offer the fix as one confirmed plan](brief-21-doctor.md) | 12 | M | todo | — | — |
-| 22 | [`cellctl logs <cell> [role] [--lines N]` — read a desk window's recent output from whichever cockpit holds it](brief-22-logs.md) | 10 | S | todo | — | — |
-| 23 | [`cellctl upgrade <cell>` — install the pinned desk-tools release and plugin, verify them, then rolling-restart the cell onto them](brief-23-upgrade.md) | 11 | M | todo | — | — |
-| 24 | [`cellctl gc <cell>` — one housekeeping verb, plan-first: cache, scratch, worktrees, stale claims, orphaned processes, expired plans](brief-24-gc.md) | 13 | M | todo | — | — |
+| 19 | [`cellctl restart <cell> [role...]` — CLI adapter onto the runner-lifecycle restart sequence (drain → stop → start per role, rolling), so the pipeline never fully stops](brief-19-restart-rolling.md) | 12 | M | todo | — | — |
+| 20 | [`cellctl status <cell>` as a cell overview — per-role liveness, model, heartbeat, claims, stop state, plus comms, cache, locks and tool version](brief-20-status-overview.md) | 12 | M | todo | — | — |
+| 21 | [`cellctl doctor <cell>` — diagnose every known way a cell gets stuck, name the cause, and offer the fix as one confirmed plan](brief-21-doctor.md) | 14 | M | todo | — | — |
+| 22 | [`cellctl logs <cell> [role] [--lines N]` — read a desk window's recent output from whichever cockpit holds it](brief-22-logs.md) | 12 | S | todo | — | — |
+| 23 | [`cellctl upgrade <cell>` — install the pinned desk-tools release and plugin, verify them, then rolling-restart the cell onto them](brief-23-upgrade.md) | 13 | M | todo | — | — |
+| 24 | [`cellctl gc <cell>` — one housekeeping verb, plan-first: cache, scratch, worktrees, stale claims, orphaned processes, expired plans](brief-24-gc.md) | 15 | M | todo | — | — |
 | 25 | [`cellctl desk --force` — diagnose a failed desk boot, repair what it can, ask before each destructive step, `-y` answers yes](brief-25-desk-force-repair.md) | 2 | M | todo | — | — |
 | 26 | [Local PostgreSQL in Docker for a multi-cell host — pinned image, one database and restricted role per cell, runtime credentials, backup and restore drill, and the `cell.env` keys a cell reads its DSN from](brief-26-local-docker-postgres.md) | 3 | M | implemented | — | — |
 | 27 | [PostgreSQL on Kubernetes with CloudNativePG — a Kustomize component with one Cluster, a database and role per cell, out-of-band Secrets, object-store backups, and the explicit local-to-CNPG migration procedure](brief-27-cnpg-kubernetes-postgres.md) | 4 | L | todo | — | — |
-| 28 | [Package in-cluster cellctl and bind the interactive desk profile](brief-28-package-in-cluster-cellctl-and-bind-the-interactive-desk-profile.md) | 10 | M | todo | — | — |
-| 29 | [Qualify the Kubernetes desk cell and operator recovery end to end](brief-29-qualify-the-kubernetes-desk-cell-and-operator-recovery-end-to-end.md) | 11 | M | todo | — | — |
+| 28 | [Package in-cluster cellctl and bind the interactive desk profile](brief-28-package-in-cluster-cellctl-and-bind-the-interactive-desk-profile.md) | 12 | M | todo | — | — |
+| 29 | [Qualify the Kubernetes desk cell and operator recovery end to end](brief-29-qualify-the-kubernetes-desk-cell-and-operator-recovery-end-to-end.md) | 13 | M | todo | — | — |
 | 30 | [Role instructions for Codex windows and dispatched agents](brief-30-role-instructions-for-codex-windows-and-dispatched-agents.md) | 0 | L | implemented | — | — |
 | 31 | [Operate trusted compatibility Kubernetes desks through cellctl](brief-31-operate-trusted-compatibility-kubernetes-desks-through-cellctl.md) | 8 | M | blocked | — | — |
 | 32 | [Qualify the compatibility Kubernetes desk cell](brief-32-qualify-the-compatibility-kubernetes-desk-cell.md) | 9 | M | todo | — | — |
-| 33 | [Automatic desk instances and desired population through the shared runtime](brief-33-automatic-desk-instances-and-desired-population-through-the-shared-runtime.md) | 9 | M | todo | — | — |
+| 33 | [Automatic desk instances and desired population through the shared runtime](brief-33-automatic-desk-instances-and-desired-population-through-the-shared-runtime.md) | 11 | M | todo | — | — |
 | 34 | [Project secrets reach dispatched worker and verifier windows, never an untrusted head](brief-34-project-secrets-reach-dispatched-windows.md) | 9 | M | implemented | — | — |
 | 35 | [Cell dev-env file contract — one coordinator-owned file per cell, names declared by Verify rows](brief-35-cell-dev-env-file-contract.md) | 1 | M | todo | — | — |
 | 36 | [Verifier admits only declared dev-env names, attests names and digest, redacts values](brief-36-verifier-admits-declared-dev-env-names.md) | 2 | M | todo | — | — |
 | 37 | [cellctl projects the cell dev-env file path to each role and gives the coordinator its write verb](brief-37-cellctl-projects-dev-env-file.md) | 2 | M | todo | — | — |
 | 38 | [Desk skills and docker guidance adopt the cell dev-env file](brief-38-desk-skills-adopt-the-cell-dev-env-file.md) | 3 | S | todo | — | — |
 | 39 | [Adopter migration — retire per-desk .env files for the cell dev-env file](brief-39-adopters-retire-per-desk-env-files.md) | 4 | S | todo | — | — |
+| 40 | [Host-surface role secrets — per-role OS identity launch and its verified checks](brief-40-host-surface-role-identity-launch.md) | 10 | M | todo | — | — |
+| 41 | [A peer cell kind — house mechanics under the cell's own roster and App identities](brief-41-peer-cell-kind-house-mechanics-own-identities.md) | 1 | L | implemented | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
@@ -225,6 +227,10 @@ Amendment 21 is proposed in medici-finance/assay#2890; ratified when that PR is 
   `resume` and 23's `upgrade`).
 - **Wave 13** — `desk-containers/24` (`gc`, reusing 21's classification).
 
+Waves recalculated 2026-12-03 (#7811): /19, /20 and /22 are wave 12, /23 is 13, /21 is 14
+and /24 is 15; /15–/18 are unchanged. The list above keeps the waves as first authored. The
+briefs table is current.
+
 Critical path: `15 → 17 → 18 → 19 → 23 → 21 → 24` (16 joins at 18 and 20). The head was checked:
 nothing in the chain can expose a result or a confirmation to a client before 15 fixes their
 shape, and 18 cannot aim a pause before 16, because today's `STOP` flags live in the operator's
@@ -298,6 +304,30 @@ Tempting-but-wrong first step: having cellctl export the file path to every wind
 before 35's decision). Without the write-surface proof that would put one shared credential file
 in every role window of a single-user cell, which is the per-desk sprawl in one place.
 
+### Host-surface role secrets — `40` (added 2026-11-17, issue #6520)
+
+desk-containers/34 built role secrets on the container surface only, under the driver's scope
+ruling on #6065, and refuses every host-surface binding. `desk-containers/40` builds the host
+half: the role-to-identity map, the identity, elevation and writable-path checks, and a launch
+that starts each role window under its own OS identity. Its two flow tests are the ones rows 5
+and 9 of desk-containers/34 name. The driver ruled on #6301 to leave that Verify table as written,
+so desk-containers/34 stays `implemented` until 40 merges and a fresh independent verification
+passes those rows.
+
+- **Wave 10** — `desk-containers/40` (human gate: how the launcher switches to a role's OS
+  identity). It declares no `depends:` edge on 34: 34's code is already on main, and an edge
+  would hold 40 until 34 is verified, which needs 40 first. <!-- graph: not-a-gate -->
+
+I verified desk-containers/40 is the real head by reading `tools/desk/cmd/cellctl/rolesecret.go`:
+"`=host is not built yet (per-role OS identity launch is a follow-up)`"; it showed the host
+surface is refused by one case in `roleSecretSurfaceProblem()`, with no partial host code behind
+it, and `grep -rn -E "func TestRoleSecret(LaunchFlow|ReadDenyFlow)" tools/desk` exits 1, so
+nothing upstream has to land first. The pacing item is 40's human decision.
+
+Tempting-but-wrong first step: deleting the host case in `roleSecretSurfaceProblem()` and adding
+the map before the probes exist. That would let a one-user desktop cell bind a secret that every
+window can open.
+
 ## Shared conventions
 
 - All container assets live under `containers/`; docs land in `docs/docker.md`
@@ -332,11 +362,17 @@ specs, briefs, code, profiles and generic migration/qualification live in Assay.
 historical facts and old gates; the managed path cannot claim the legacy PEM profile as
 candidate isolation. No cluster was contacted or profile activated by this amendment.
 
+Waves recalculated 2026-12-03 (#7811): agent-execution/09 is wave 11, /28 is 12, and /29 and
+/07 are 13.
+
 ## Desk-instance amendment — 25 October 2026
 
 The [requested instance contract](../../proposals/non-ci-architecture/30-desk-instances-and-rolling-replacement.md) amends unfinished owner briefs (completed ones are left unchanged; unfinished or new owner briefs carry their deltas) without changing lifecycle status or completed Evidence. R2/R3 exact instance ownership and approximate role pacing → standing clients (graph-execution/27) → desired-population adapter (desk-containers/33) → lifecycle/Kubernetes consumers. API contract work can proceed against the declared versioned shape; runtime activation still requires its actual dependencies and independent qualification. Paused instances and draining predecessors remain part of pickup/retirement inventory.
 
 The instance-specific critical path is graph-execution/16 → /26 → /22 and /27 → desk-containers/33 (wave 9) → /19 (10) → /23 (11). Completed /15–/18 are left unchanged; their instance seam, stop, converge and drain deltas are in /33. Status /20 is wave 10; logs /22 is 10, doctor /21 is 12 and GC /24 is 13. Managed rendering /28 remains wave 10 and independent journey /29 remains 11. These are delivery prerequisites, not activation evidence. The actual first blocker remains the existing shared runtime ownership/supervisor qualification; merely lifting cellctl's role lease is not an unblocking implementation.
+
+Waves recalculated 2026-12-03 (#7811): /33 is wave 11; /19, /20, /22 and /28 are 12; /23 and
+/29 are 13; /21 is 14 and /24 is 15.
 
 ## Small interactive Kubernetes compatibility milestone
 

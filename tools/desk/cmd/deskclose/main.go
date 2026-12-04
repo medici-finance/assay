@@ -66,7 +66,7 @@ USAGE:
       the authoring App closes its OWN DRAFT — pinned by login AND roster bot id;
       no ruling, no disposition record; --because superseded requires --by (recorded,
       not verified), --because abandoned refuses it. Not a draft → refused; another
-      author → refused; needs-decision → refused.
+      author → refused; needs-decision (or older decision-needed) → refused.
   deskclose verify-gate-refire -R <owner/repo> <item> --reason <text> [--kind K]
       the VERIFIER session reopens, comments on, and re-closes a CLOSED issue carrying
       the verify-gate label, so its close event fires again. Any other role → refused
@@ -89,8 +89,11 @@ USAGE:
       stands in for it. --tracker is
       never authority: when given it must name an EXISTING item (verified by a read),
       and it is required for human-decided (the close NAMES the continuing work). A
-      needs-decision item is refused in both dispositions; not-planned also refuses a
-      human-decided item; a pull-request target is refused; already-closed is a no-op.
+      queued decision requires an unedited human choice of an offered option. The
+      command adds and confirms human-decided, then removes needs-decision (and the
+      older decision-needed spelling) before closing. not-planned refuses every
+      decision label. PRs are refused; an
+      already-closed issue is a no-op.
   deskclose --version
 
 Every mode accepts --dry-run (validate + read the remote, write nothing) and

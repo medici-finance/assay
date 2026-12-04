@@ -468,7 +468,7 @@ func flip(o flipOpts) error {
 	// before it leaves draft: `--stamp-only` refuses a merged change, so a stamp missing at
 	// merge can never land. Reads the SAME timeline model-floor just read, plus the record.
 	readRecord := onceWorkerRecord(fg)
-	if err := checkAuthoringStamp(o, fr, pr.Body, stampTimelineOf(pr.Labels, events), readRecord); err != nil {
+	if err := checkAuthoringStamp(o, fr, pr.HeadRef, pr.Body, stampTimelineOf(pr.Labels, events), readRecord); err != nil {
 		return err
 	}
 
@@ -561,7 +561,7 @@ func flip(o flipOpts) error {
 	}
 	// authoring-stamp re-runs against the re-read body and labels: a stamp removed, or a body
 	// line edited, between the reads moves no head. The record read is reused, not repeated.
-	if err := checkAuthoringStamp(o, fr, body2, stampTimelineOf(labels2, events), readRecord); err != nil {
+	if err := checkAuthoringStamp(o, fr, pr.HeadRef, body2, stampTimelineOf(labels2, events), readRecord); err != nil {
 		return err
 	}
 	o.say("%s OK: still %s, and the verdicts at that head are unchanged", condHeadStable, short(head))
@@ -640,10 +640,12 @@ func flip(o flipOpts) error {
 
 // checkNotReverted refuses a head the post-flip backstop already returned to draft
 // (medici-finance/assay#6253 review F2). The backstop's revert comment carries a hidden marker
-// naming the head (deskkit.ReadyBackstopRevertMarker); a trusted comment carrying it for the
-// CURRENT head means this flip would be reverted again, so the flip stops as could-not-check
-// and names the comment. A new head clears it. An unreadable comment thread is could-not-check
-// too: the condition cannot be shown to hold.
+// naming the head and the causes it reverted for (deskkit.ReadyBackstopRevertMarkerFor); a
+// trusted comment carrying it for the CURRENT head means this flip would be reverted again,
+// so the flip stops as could-not-check and names the comment, until a fresh read of the merge
+// requirements shows the recorded cause no longer holds (#7096, deskkit.NotRevertedHold). A
+// new head clears it too. An unreadable comment thread, or a fresh read that fails, is
+// could-not-check: the condition cannot be shown to hold.
 func checkNotReverted(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, head string) error {
 	comments, err := fg.ListCommentsTyped(fr, o.pr, deskkit.TargetChange)
 	if err != nil {
@@ -651,15 +653,14 @@ func checkNotReverted(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, head s
 			"condition %s: PR #%d's comments could not be read, so whether the post-flip check already "+
 				"reverted this head is unknown: %s", condNotReverted, o.pr, firstLine(err.Error())), err)
 	}
-	if c, ok := deskkit.FindReadyBackstopRevert(comments, head); ok {
-		ref := c.URL
-		if ref == "" {
-			ref = fmt.Sprintf("comment %d", c.DatabaseID)
-		}
-		return deskkit.Unverifiable(fmt.Sprintf(
-			"condition %s: the post-flip check already returned PR #%d to draft at %s (%s): the forge "+
-				"reported it not mergeable right after a flip at this head, so flipping it again would be "+
-				"reverted again. A new head clears this condition.", condNotReverted, o.pr, short(head), ref), nil)
+	reread := func() (*deskkit.MergeRequirements, error) { return fg.MergeRequirements(fr, o.pr) }
+	reason, held := deskkit.NotRevertedHold(comments, o.pr, head, short(head), reread)
+	if held {
+		return deskkit.Unverifiable(fmt.Sprintf("condition %s: %s", condNotReverted, reason), nil)
+	}
+	if reason != "" {
+		o.say("%s OK: %s", condNotReverted, reason)
+		return nil
 	}
 	o.say("%s OK: no post-flip revert recorded at %s", condNotReverted, short(head))
 	return nil
@@ -858,9 +859,9 @@ func onceWorkerRecord(fg deskkit.Forge) deskkit.WorkerRecordReader {
 // checkAuthoringStamp is the authoring-stamp condition (#6855), decided by the ONE shared
 // implementation `deskpost ready` also calls (deskkit.AuthoringStampGate), so the two flip
 // verbs cannot drift. A refusal names the condition and carries the exact `--stamp-only` line.
-func checkAuthoringStamp(o flipOpts, fr deskkit.ForgeRepo, body string, tl deskkit.StampTimeline,
+func checkAuthoringStamp(o flipOpts, fr deskkit.ForgeRepo, headRef, body string, tl deskkit.StampTimeline,
 	read deskkit.WorkerRecordReader) error {
-	msg, err := deskkit.AuthoringStampGate(fr, o.pr, body, tl, read)
+	msg, err := deskkit.AuthoringStampGate(fr, o.pr, headRef, body, tl, read)
 	if err != nil {
 		return err
 	}
@@ -1812,6 +1813,7 @@ type prInfo struct {
 	IsDraft      bool
 	Mergeable    string
 	HeadRefOid   string
+	HeadRef      string // source branch; authoring-stamp compares it with the record's (#8380)
 	BaseRef      string
 	ChangedFiles int
 	Labels       []labelInfo
@@ -1982,6 +1984,7 @@ func readPR(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (prInfo, error) 
 		IsDraft:      ch.Draft,
 		Mergeable:    ch.Mergeable,
 		HeadRefOid:   ch.HeadSHA,
+		HeadRef:      ch.HeadRef,
 		BaseRef:      ch.BaseRef,
 		ChangedFiles: ch.ChangedFiles,
 		Labels:       labels,

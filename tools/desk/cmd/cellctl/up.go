@@ -276,6 +276,8 @@ func (ctl *upControl) emit(c *Cell, started time.Time, rows []upRow) {
 }
 
 func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
+	// A peer cell runs its custody rows before any window opens (#5877).
+	c.requirePeerCustody("up")
 	if c.Kind == "container" || c.Kind == "scrubbed" {
 		// Container and scrubbed cells run exactly one desk, and `up` hands it the typed desk
 		// options. The host-cockpit flags have no meaning there, and desk has always refused them
@@ -367,37 +369,34 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 		die("up: --apply changes state and cannot persist overrides (--set)")
 	}
 
+	policy, policySource, err := c.cellModelPolicy()
+	if err != nil {
+		die("%s", err)
+	}
 	if effectiveHarness == "cursor" {
 		provider := o.Provider
 		if provider == "" {
 			provider = c.Env.Get("CELL_PROVIDER")
 		}
-		if err := cursorConfigurationError(c.Kind, provider, false); err != nil {
+		// Under a policy, a cursor provider is required (no provider refuses) and the
+		// per-role Resolve below picks each model; without one, the Cursor pins must.
+		if err := cursorConfigurationError(c.Kind, provider, policy); err != nil {
 			die("up: %v", err)
 		}
 		if _, err := exec.LookPath("agent"); err != nil {
 			die("up: Cursor agent executable is unavailable")
 		}
 		for _, role := range roles {
-			if o.Model == "" && !c.resolveRoleModel(role, "cursor").OK {
+			if policy == nil && o.Model == "" && !c.resolveRoleModel(role, "cursor").OK {
 				die("up: no Cursor model configured for %s", role)
 			}
 		}
 	}
-	policy, policySource, err := c.cellModelPolicy()
-	if err != nil {
-		die("%s", err)
-	}
 	if policy != nil {
-		if effectiveHarness == "cursor" {
-			die("model policy does not support cursor; configure Cursor model pins without a model policy")
-		}
 		if automate != "" {
 			die("up: --automate cannot propagate model policy; use live desk windows")
 		}
-		if persist {
-			die("up: --set with a model policy is ambiguous; edit the policy or provider defaults instead")
-		}
+		refusePolicyPersist("up", persist, o.Model, o.Harness, o.Provider)
 	}
 	// Resolve the cadence with each role's actual harness, not the cell-wide fallback.
 	// No harness implies a schedule; an explicit cadence retains its per-role route.
@@ -409,7 +408,7 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 			die("up comms: %v; no role windows launched", err)
 		}
 		if policy != nil {
-			route, err := policy.Resolve(role, o.Provider, o.Model, o.Harness)
+			route, err := policy.Resolve(role, o.Provider, o.Model, policyHarnessRequest(effectiveHarness, o.Harness))
 			if err != nil {
 				die("%s", err)
 			}
@@ -478,7 +477,7 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 	// stale state: a dead record is cleared by an applied plan (`up --plan`, then `up --apply
 	// <plan-id>` on a terminal), any other by the recover verb its row names (staleRecovery).
 	var commsCfg *deskCommsConfig
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		var cfgErr error
 		commsCfg, cfgErr = c.loadDeskComms()
 		if cfgErr != nil {
@@ -487,7 +486,7 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 	}
 	// probe is the one place roles are classified; a non-house cell has no role lease to read.
 	probe := func(rs []string) ([]upProbe, *reconcileEntry) {
-		if c.Kind != "house" {
+		if !c.houseMechanics() {
 			out := make([]upProbe, len(rs))
 			for i, r := range rs {
 				out[i] = upProbe{Role: r, Kind: probeAbsent}
@@ -647,7 +646,7 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 // --plan` only for a dead record or orphans alone). A dry run prints the inventory and changes
 // nothing.
 func (c *Cell) commsPreflightStale(comms *deskCommsConfig, dryRun bool) {
-	if c.Kind != "house" || comms == nil {
+	if !c.houseMechanics() || comms == nil {
 		return
 	}
 	if err := c.reconcile(nil, comms, reconcileIO{DryRun: dryRun, Out: os.Stdout}); err != nil {
@@ -681,7 +680,7 @@ func knownRolesOrdered(set map[string]bool) []string {
 // no role lease, the fixed stagger the windows have always had, since each one fetches the shared
 // .git and starting them at once puts every window into the fetch lock's retry loop together.
 func (c *Cell) roleGate(wait time.Duration) func(string, time.Time) (string, error) {
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		return func(role string, since time.Time) (string, error) { return c.awaitRoleLease(role, wait, since) }
 	}
 	return func(string, time.Time) (string, error) { time.Sleep(upStagger); return "", nil }

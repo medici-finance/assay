@@ -34,12 +34,13 @@ var cliPaths = []struct {
 	{"maintain objects", []string{"maintain", "objects"}},
 	{"role-init", []string{"role-init"}},
 	{"role-clean", []string{"role-clean"}},
+	{"stranded", []string{"stranded"}},
 }
 
 // cliHelpForms is every help and version spelling across the verbs.
 func cliHelpForms() [][]string {
 	forms := [][]string{{"-h"}, {"--help"}, {"help"}, {"-help"}, {"--version"}, {"-version"}, {"--trace", "--help"}, {"--help", "--trace"}}
-	for _, v := range []string{"add", "remove", "prune", "maintain", "role-init", "role-clean"} {
+	for _, v := range []string{"add", "remove", "prune", "maintain", "role-init", "role-clean", "stranded"} {
 		forms = append(forms, clicontract.HelpForms(v)...)
 		forms = append(forms, clicontract.GoFlagHelpForms(v)...)
 	}
@@ -273,6 +274,8 @@ func cliDefault(path, key string) any {
 	switch path + "/" + key {
 	case "add/base":
 		return "origin/main"
+	case "add/sibling":
+		return []string(nil)
 	case "prune/lock-ttl":
 		return "0"
 	case "prune/singleton-ttl":
@@ -287,7 +290,7 @@ func cliDefault(path, key string) any {
 		return 2 * time.Minute
 	}
 	switch key {
-	case "detach", "handoff-brief", "dry-run", "reclaim-stale-locks", "reap-dead-sessions", "no-singleton", "no-branches",
+	case "detach", "handoff-brief", "verify-parent", "dry-run", "reclaim-stale-locks", "reap-dead-sessions", "no-singleton", "no-branches",
 		"branches-only", "no-maintenance", "no-cache", "apply", "json", "no-fetch":
 		return false
 	}
@@ -300,7 +303,8 @@ func cliFields(c wtCall) map[string]any {
 	case "add":
 		o := c.add
 		return map[string]any{"branch": o.branch, "detach": o.detach, "base": o.base, "upstream": o.upstream, "role": o.role,
-			"dry-run": o.dryRun, "lock-session": o.lockSession, "adopt-run": o.adoptRun, "handoff-brief": o.handoffBrief}
+			"dry-run": o.dryRun, "lock-session": o.lockSession, "adopt-run": o.adoptRun, "handoff-brief": o.handoffBrief,
+			"verify-parent": o.verifyParent, "sibling": o.siblings}
 	case "remove":
 		return map[string]any{"dry-run": c.remove.dryRun, "claim-repo": c.remove.claimRepo}
 	case "prune":
@@ -318,6 +322,8 @@ func cliFields(c wtCall) map[string]any {
 	case "role-init", "role-clean":
 		f := c.role
 		return map[string]any{"role": f.role, "session": f.session, "repo-root": f.repoRoot, "no-fetch": f.noFetch}
+	case "stranded":
+		return map[string]any{"repo": c.stranded.repo}
 	}
 	return nil
 }
@@ -379,6 +385,8 @@ func TestCLIConfigFlow(t *testing.T) {
 							val, want = "true", true
 						case cli.Duration:
 							val, want = "90m", 90*time.Minute
+						case cli.StringArray:
+							want = []string{val}
 						default:
 							want = val
 						}
@@ -472,6 +480,8 @@ func TestCLILegacyForms(t *testing.T) {
 				first, last, want = "true", "false", false
 			case cli.Duration:
 				first, last, want = "2h", "3h", 3*time.Hour
+			case cli.StringArray:
+				want = []string{first, last} // a repeatable flag accumulates (#7972)
 			}
 			args := append(append([]string{}, p.words...), "--"+b.Flag+"="+first, "-"+b.Flag+"="+last)
 			calls := 0

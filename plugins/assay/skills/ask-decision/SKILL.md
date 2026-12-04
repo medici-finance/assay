@@ -146,7 +146,8 @@ enter.
    and never re-ask. When it is not, the item is genuine — ask it.
 2. **no-fork** — the issue was opened by a trusted author (a roster human or App) and its
    Options section parses to exactly one entry — or, with no Options section, its fork-test
-   block carries exactly one `option:` line. One workable option is not a fork; it is a plan
+   block carries exactly one `option:` line, and neither the body nor a trusted author's comment
+   carries a `class:` line or a one-way term. One workable option is not a fork; it is a plan
    already picked. **Desk action:** proceed or re-route, and notify — do not park it on this
    skill.
 3. **reversible-default** — the issue was opened by a trusted author and carries a live
@@ -472,10 +473,9 @@ Rules that make the relay honest:
   three follow-on choices, the relay records "B"; the follow-ons are NEW questions for a
   later turn.
 - **A silence is not a ruling.** No answer means the item stays in the queue.
-- **Then move the label.** Adjust or remove the escalation label per the vocabulary the
-  `intake-desk` skill defines — that relabel, not the close, is what takes the item off the
-  driver's queue. Close authority, and the rule that a decided issue's close comment must name
-  the tracker carrying the remaining work, are that skill's; follow them there.
+- **Record the queue transition.** The human-decided close below verifies the reply
+  and tracker, then moves `needs-decision` to `human-decided`. Preview with `--dry-run`.
+  The intake desk’s close rules still govern when the continuing work has a tracker.
 
 To close a ruled decision, use `deskclose triage --disposition human-decided --decision
 <the ruling's permalink> --tracker <ref>`, never a hand close first. That lane writes the

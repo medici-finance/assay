@@ -108,6 +108,18 @@ func envFileValue(envfile, key string) (string, bool) {
 func validateKindChange(envfile, kind string, kvs []string) {
 	need := ""
 	e := effectiveCellEnv(envfile, kvs)
+	from := effectiveCellEnv(envfile, nil).GetOr("CELL_KIND", "k8s")
+	switch {
+	case kind == "house" && from == "peer":
+		die("set: refused: a peer cell does not become a house cell — its own keys would be replaced by a link to the operator's config home; nothing written")
+	case from == "peer" && kind != "peer":
+		// No kind change leads out of peer (#5877).
+		die("set: refused: a peer cell keeps CELL_KIND=peer — no kind change leads out of peer (scaffold a new cell of the kind you want); nothing written")
+	case kind == "peer" && from == "house":
+		die("set: refused: a house cell's config home is the operator's, and converting it would mean copying the operator's credentials — scaffold a new peer cell (cellctl new <cell> --kind peer); nothing written")
+	case kind == "peer" && from != "peer" && from != "k8s" && from != "scrubbed":
+		die("set: refused: CELL_KIND=peer is reachable only from k8s or scrubbed, not %s; nothing written", from)
+	}
 	switch kind {
 	case "container":
 		if cfg := e.Get("CELL_CONTAINER_CONFIG"); cfg != "" {
@@ -120,7 +132,7 @@ func validateKindChange(envfile, kind string, kvs []string) {
 			return
 		}
 		need = "CELL_CONTAINER_LAUNCHER"
-	case "house":
+	case "house", "peer":
 		need = "CELL_ROOTS"
 	case "scrubbed":
 		need = "CELL_REPO_SLUG"
@@ -140,6 +152,12 @@ func validateKindChange(envfile, kind string, kvs []string) {
 	}
 	if kind == "container" && !isExecFile(v) {
 		die("set: CELL_KIND=container needs an absolute executable CELL_CONTAINER_LAUNCHER, got '%s'; nothing written", v)
+	}
+	if kind == "peer" && from != "peer" {
+		c := peerCellForSet(envfile, kvs)
+		if miss := c.peerCustodyMisses(os.Environ()); len(miss) > 0 {
+			die("set: refused: CELL_KIND=peer needs the cell to pass every custody row as it stands on disk (cellctl check %s after the change); nothing written:\n  MISS  %s", c.Name, strings.Join(miss, "\n  MISS  "))
+		}
 	}
 }
 
@@ -229,7 +247,20 @@ func applyEnvKVsKind(e *Env, envfile string, force bool, kvs []string, pinKind s
 	// house cell is accepted atomically and an unsupported combination writes nothing.
 	final := envWithFileForCursor(envfile, kvs)
 	if final.Get("CELL_HARNESS") == "cursor" {
-		if err := cursorConfigurationError(final.GetOr("CELL_KIND", "k8s"), final.Get("CELL_PROVIDER"), final.Get("CELL_MODEL_POLICY") != ""); err != nil {
+		// A named policy is judged by its contents, fail-closed: one that cannot be loaded,
+		// or that has no cursor provider, refuses the Cursor configuration.
+		var policy *ModelPolicy
+		if path := final.Get("CELL_MODEL_POLICY"); path != "" {
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(filepath.Dir(envfile), path)
+			}
+			m, err := loadModelPolicy(path)
+			if err != nil {
+				die("set: cursor cannot be checked against CELL_MODEL_POLICY: %v; nothing written", err)
+			}
+			policy = m
+		}
+		if err := cursorConfigurationError(final.GetOr("CELL_KIND", "k8s"), final.Get("CELL_PROVIDER"), policy); err != nil {
 			die("set: %v; nothing written", err)
 		}
 	}
