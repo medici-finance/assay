@@ -59,7 +59,7 @@ func TestCodexCapacityUsesCellPool(t *testing.T) {
 	t.Setenv(deskkit.EnvTokenConcurrencyTrip, "")
 	c := &Cell{Config: t.TempDir()}
 	for _, tc := range []struct{ role, want string }{
-		{"worker-desk", "8"}, {"pr-review-desk", "5"}, {"verify-desk", "6"},
+		{"worker-desk", "8"}, {"review-desk", "5"}, {"verify-desk", "6"},
 		{"intake-desk", "1"}, {"the-desk", "1"},
 	} {
 		args, err := c.codexCapacityArgs(tc.role)

@@ -392,18 +392,20 @@ func claudePolicyPreflight(res *PolicyResolution, config, project string) error 
 // preflight against the cell's checkout and — when it already exists — the role's own worktree.
 // `up` refuses to open ANY window when one role fails it; `check` reports it per role.
 func (c *Cell) policyPreflight(res *PolicyResolution, config string) error {
-	if res.Provider != "anthropic" && res.Provider != "codex" {
+	// Cursor, like the native providers, carries no CELL_PROVIDER_* credential row: it uses
+	// the Cursor agent's own authentication.
+	if res.Provider != "anthropic" && res.Provider != "codex" && res.Harness != "cursor" {
 		if _, err := c.providerCredential(res.Provider); err != nil {
 			return err
 		}
 	}
-	if !onPath(res.Harness) {
-		return policyFail("policy harness is not on PATH: %s", res.Harness)
+	if !onPath(policyHarnessBinary(res.Harness)) {
+		return policyFail("policy harness is not on PATH: %s", policyHarnessBinary(res.Harness))
 	}
 	if err := claudePolicyPreflight(res, config, c.Repo); err != nil {
 		return err
 	}
-	wt := filepath.Join(c.Dir, "worktrees", res.Role)
+	wt := roleStatePath(filepath.Join(c.Dir, "worktrees"), res.Role)
 	if _, err := os.Stat(filepath.Join(wt, ".git")); err == nil && res.Harness == "claude" {
 		return scanClaudeSettingsConflicts(res.allowedModels(), config, wt)
 	}

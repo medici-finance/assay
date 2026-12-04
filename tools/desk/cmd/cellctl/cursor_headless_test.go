@@ -93,7 +93,7 @@ func TestCursorHeadlessRouteAppliesAllowedEditsAndKeepsDenials(t *testing.T) {
 		t.Fatal(err)
 	}
 	cell := &Cell{Cadence: resolveDeskCadence("house", "cursor", "30m", "")}
-	argv := cell.cursorLaunchArgv("worker-desk", "explicit-model", wt)
+	argv := cell.cursorLaunchArgv("worker-desk", "explicit-model", wt, nil)
 	if got := argv[len(argv)-1]; got != `Invoke the "assay:worker-desk" skill now.` {
 		t.Fatalf("headless launch got standing instructions: %q", got)
 	}

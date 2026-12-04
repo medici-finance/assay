@@ -42,6 +42,7 @@ const roleLeaseWait = 5 * time.Second
 func cmdDesk(c *Cell, role string, o deskInputs) {
 	c.launchStarted = perfrec.ProcessEntry().At()
 
+	role = normalizeRole(role)
 	if !valueIn(role, knownRoles) {
 		die("unknown role '%s'", role)
 	}
@@ -93,14 +94,16 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		die("%s", err)
 	}
 	if policy != nil {
-		if harness == "cursor" {
-			die("model policy does not support cursor; configure Cursor model pins without a model policy")
+		// Cursor goes through the same Resolve as every other harness: a policy with no
+		// cursor provider refuses here, and one with a cursor provider resolves the model.
+		if harness == "cursor" && !policy.HasCursorProvider() {
+			die("%s", errNoCursorProvider())
 		}
 		refusePolicyPersist("desk", persist, modelOverride, harnessFlag, providerFlag)
 		if c.Kind == "container" || c.Kind == "scrubbed" {
 			die("model policy currently requires a house or k8s cell; %s cannot apply it", c.Kind)
 		}
-		policyRes, err = policy.Resolve(role, providerFlag, modelOverride, harnessFlag)
+		policyRes, err = policy.Resolve(role, providerFlag, modelOverride, policyHarnessRequest(harness, harnessFlag))
 		if err != nil {
 			die("%s", err)
 		}
@@ -161,11 +164,11 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 
 	if policyRes != nil {
-		// Native providers (anthropic/codex) carry no CELL_PROVIDER_* credential row of their
+		// Native providers (anthropic/codex/cursor) carry no CELL_PROVIDER_* credential row of their
 		// own — the policy's env/args ARE the credential switch. glm/kimi still resolve through
 		// the existing preset/cell.env provider machinery below for BASE_URL/TOKEN_ENV/TOKEN_VAL;
 		// only the MODEL comes from the policy, never from the provider's own preset model.
-		if policyRes.Provider == "anthropic" || policyRes.Provider == "codex" {
+		if policyRes.nativeAuth() {
 			provider = ""
 		} else {
 			provider = policyRes.Provider
@@ -185,7 +188,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	if role == "the-desk" {
 		short = "the-desk"
 	}
-	wt := filepath.Join(c.Dir, "worktrees", role)
+	wt := roleStatePath(filepath.Join(c.Dir, "worktrees"), role)
 	session := c.Name + "-" + short
 	if c.houseMechanics() || c.Kind == "scrubbed" {
 		session = c.Name + "-" + role + "-" + utcStamp()
@@ -201,12 +204,15 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 
 	// mvar is also what --set persists into, so it must name the ACTIVE harness's own namespace
 	// — CODEX_MODEL_<role> on codex, DESK_MODEL_<role> on claude — never the other one.
-	mvar := "DESK_MODEL_" + underscore(role)
-	if harness == "codex" {
-		mvar = "CODEX_MODEL_" + underscore(role)
-	} else if harness == "cursor" {
-		mvar = "CURSOR_MODEL_" + underscore(role)
+	// A pin still keyed on a retired role spelling is reused while no new-name pin exists.
+	pinPrefix := "DESK_MODEL_"
+	switch harness {
+	case "codex":
+		pinPrefix = "CODEX_MODEL_"
+	case "cursor":
+		pinPrefix = "CURSOR_MODEL_"
 	}
+	mvar := rolePinKey(c.Env, pinPrefix, role)
 	var persistKVs []string
 	if cadenceFlag != "" {
 		persistKVs = append(persistKVs, "CELL_CADENCE="+cadenceFlag)

@@ -247,7 +247,20 @@ func applyEnvKVsKind(e *Env, envfile string, force bool, kvs []string, pinKind s
 	// house cell is accepted atomically and an unsupported combination writes nothing.
 	final := envWithFileForCursor(envfile, kvs)
 	if final.Get("CELL_HARNESS") == "cursor" {
-		if err := cursorConfigurationError(final.GetOr("CELL_KIND", "k8s"), final.Get("CELL_PROVIDER"), final.Get("CELL_MODEL_POLICY") != ""); err != nil {
+		// A named policy is judged by its contents, fail-closed: one that cannot be loaded,
+		// or that has no cursor provider, refuses the Cursor configuration.
+		var policy *ModelPolicy
+		if path := final.Get("CELL_MODEL_POLICY"); path != "" {
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(filepath.Dir(envfile), path)
+			}
+			m, err := loadModelPolicy(path)
+			if err != nil {
+				die("set: cursor cannot be checked against CELL_MODEL_POLICY: %v; nothing written", err)
+			}
+			policy = m
+		}
+		if err := cursorConfigurationError(final.GetOr("CELL_KIND", "k8s"), final.Get("CELL_PROVIDER"), policy); err != nil {
 			die("set: %v; nothing written", err)
 		}
 	}
@@ -468,11 +481,11 @@ func cmdSet(cell string, v *cli.Values, pos []string) {
 		switch {
 		case strings.Contains(a, "="):
 			kvs = append(kvs, a)
-		case valueIn(a, knownRoles):
+		case valueIn(normalizeRole(a), knownRoles):
 			if role != "" {
 				die("set: '%s' — a role was already given ('%s'); only one role-sugar call at a time", a, role)
 			}
-			role = a
+			role = normalizeRole(a)
 		default:
 			die("set: '%s' is not KEY=VALUE (or a role name, with --model and optionally --harness)", a)
 		}

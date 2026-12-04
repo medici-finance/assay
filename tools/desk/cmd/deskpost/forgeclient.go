@@ -167,6 +167,7 @@ func (b *forgeBackend) getPR(pr int) (*prInfo, error) {
 	out.User.Login = p.Author.Login
 	out.User.ID = p.Author.ID
 	out.Head.SHA = p.HeadSHA
+	out.Head.Ref = p.HeadRef // the authoring-stamp gate compares it with the record's branch (#8380)
 	for _, l := range p.Labels {
 		out.Labels = append(out.Labels, prLabel{Name: l})
 	}

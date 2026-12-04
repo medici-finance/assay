@@ -51,12 +51,18 @@ route. `deskboard prs` lists, per open change, `authoringStamp` and `stampOnly` 
 description names a Worker-Attestation: record and the labels lack a complete authored-model /
 authored-tier pair. `stampOnly` is this verb's exact --stamp-only line, with --attestation,
 --model, --tier and --kit taken from the validated record. A record that does not validate is
-listed as refused or could-not-check, with no line. The coordinator runs that listing on every
+listed as refused or could-not-check, with no line. A change whose branch is not the record's
+branch (a re-cut) is listed as refused with the exact reason --stamp-only gives, and no line:
+the listing offers only a line this verb would take (#8380). The coordinator runs that listing on every
 sweep. Both ready-flip verbs (deskflip and deskpost ready) then hold the change in draft under
 the condition authoring-stamp. A change naming a record must carry the stamp-authority
 authored-* pair equal to the record's Model and Tier. An unstamped, indeterminate or mismatched
-pair refuses (exit 5) and prints the same line; an unreadable record is exit 6. A change with
-no line is unaffected. The shared implementation is deskkit.AuthoringStampGate.
+pair refuses (exit 5) and prints the same line, or, for a re-cut change, the --stamp-only
+refusal in its place. When the change's source branch could not be read, the refusal says so
+and prints no line, because whether --stamp-only would take one is unknown. An unreadable
+record is exit 6. A change with no line is unaffected. The
+shared implementation is deskkit.AuthoringStampGate, and deskkit.StampOnlyFix is the only
+producer of the line for all three readers.
 
 The shared model vocabulary is open: gpt-6-astra and gpt-6.1-sol round-trip unchanged.
 gpt-6-1-sol is also a valid opaque slug, not an alias for gpt-6.1-sol. Use the identifier
@@ -150,6 +156,24 @@ description. Any failure (create, stamp, close, readback) releases the claim, ke
 worktree, emits NO prompt and exits 6; a record left behind stays open, never binds a
 change and, like the verifier's, is excluded from issue intake, boards and sweeps.
 --dry-run names the record it would create and writes nothing.
+
+A RE-CUT IS A FRESH DISPATCH (#8380). A worker attestation is bound to the branch its run
+was admitted on, and no verb re-attests an open change. When an attested change has to move
+to a new branch, close the re-cut change and dispatch the item fresh with --attest-worker. The
+new run gets its own record, its own branch and its own Worker-Attestation: line. Moving the
+binding onto an existing change was rejected for three reasons. The record is a PRE-WORK
+attestation: PrepareWorkerBinding reads the branch and base commit from the worktree the
+dispatcher allocated, before any work exists. A record minted for an open change's branch
+would attest a branch the dispatcher never allocated, after the work is done, which is the
+gap the pre-work record closes. The branch check in --stamp-only, the record's immutability
+and the distinct desk/worker actor check would all still pass for such a record, so none of
+them would notice it. And the only property that could stand in for allocation, that the new
+branch carries exactly the original run's tree, is not something the record binds today. The
+cost is a new change number and a fresh review of an unchanged tree. Do not remove the
+Worker-Attestation: line to clear the refusal. The gate would then treat the change as
+unattested and let it through, which discards the binding the change was dispatched under
+rather than satisfying it. deskboard prs lists a re-cut change as refused (above), so the
+coordinator sees the re-cut rather than a line that fails.
 
 STEPS, in order. Each prints one line; the first red one stops the dispatch and NAMES itself.
 

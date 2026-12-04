@@ -1,2 +1,0 @@
-### Changed
-- `article-craft` now has full article drafts open with a visual overview (a flow, timeline or comparison table) of the relationship the reader needs, unless the assignment is prose-only or the lead already conveys it; the editorial reviewer checks what a reader would infer from that figure against the records and reads it at phone width. The standalone `editorial` plugin moves to 1.0.3.

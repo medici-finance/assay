@@ -35,6 +35,13 @@ package main
 // stream's board or another brief stays a witness. This rule is NOT part of the shared vector
 // and the dispatcher's rule is unchanged.
 //
+// THE RECONCILE-ONLY DOCS-ONLY RULE (derived-board/12). A PR that rewrites several briefs, a
+// board, a design record or a planning document passes both rules above. For a CODE brief (its
+// Context `files:` paths or its Deliverables name a path outside docs/, changelog/ and *.md) the
+// reconcile also sets aside a PR whose every path, both halves of a rename included, is
+// documentation (notImplementation, briefevidence.go). A brief that cannot be read or parsed is
+// not a code brief. Like the revision rule, it is not part of the shared vector.
+//
 // THREE-STATE. A PR whose file list cannot be read, or cannot be proved complete, is neither
 // answer. The brief derives `unknown` and the read is disclosed in `unread`, which refuses
 // `--apply` (reconcile.go) — it is never guessed in either direction.
@@ -233,6 +240,9 @@ type authoringClassifier struct {
 	// partials is the run's declared-partial deliveries (briefdelivery.go), set by
 	// admitPRWitnesses so the --backfill match skips them too.
 	partials declaredPartials
+	// codeBriefs is the run's code briefs by canonical key (readCodeBriefs), set by
+	// admitPRWitnesses; a brief absent here keeps every documentation-only witness.
+	codeBriefs map[string]bool
 }
 
 // authoringReadWorkers bounds the concurrent file-list reads a prefetch makes:
@@ -275,7 +285,8 @@ func (a *authoringClassifier) authoringOnly(number int, briefID string) (bool, e
 }
 
 // nonDelivery reports whether PR number is NOT a delivery of briefID: the brief declares it a
-// partial delivery (briefdelivery.go, #2703), or it only authored the brief or recorded Evidence. It is the seam the
+// partial delivery (briefdelivery.go, #2703), or it only authored the brief or recorded Evidence, or it changed only
+// documentation for a brief whose deliverables include code (derived-board/12). It is the seam the
 // --backfill match takes, so the two readers that turn a PR into a witness exempt the same PRs.
 func (a *authoringClassifier) nonDelivery(number int, briefID string) (bool, error) {
 	if a.partials.partial(number, briefID) {
@@ -538,6 +549,7 @@ func admitPRWitnesses(in *LifecycleInput, client *ghClient, repo, root string, s
 	boardRoot, found := findBoardRoot(root)
 	if found {
 		cl.partials = readDeclaredPartials(boardRoot, repo)
+		cl.codeBriefs = readCodeBriefs(boardRoot)
 	}
 	// dropAuthoringPRs reads one file list per in-scope open or merged PR;
 	// read exactly those in parallel first, so its walk answers from the cache.

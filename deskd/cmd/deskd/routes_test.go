@@ -27,7 +27,7 @@ func stubs() []mountedRoute {
 //
 // This is the baseline TestRouteTableWalkAgainstProduction below walks the
 // REAL table against (via identityRoutes(stubs()), not a table synthesized
-// from this map) — the pr-review-desk finding on the service contract was that
+// from this map) — the review-desk finding on the service contract was that
 // internal/identity's own TestRouteTableWalk only ever compared a baseline
 // against a table built FROM that same baseline, so it could not observe a
 // regression in cmd/deskd/routes.go's actual protectedRoutes(). This does.
