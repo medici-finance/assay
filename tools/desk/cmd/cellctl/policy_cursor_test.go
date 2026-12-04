@@ -108,6 +108,7 @@ func TestCursorPolicyRefusesModels(t *testing.T) {
 		{"tier-alias", "sonnet", "floating aliases"},
 		{"auto", "auto", "floating aliases"},
 		{"bracket", "example[effort=high]", "invalid exact model ID"},
+		{"context-suffix", "example-cursor-mid-1[1m]", "invalid exact model ID"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := writeMutatedPolicy(t, withCursorProvider(cursorTopModel, tc.model))
@@ -171,5 +172,99 @@ func TestCursorSeedCatalog(t *testing.T) {
 	res, err := policy.Resolve("worker-desk", "", "", "cursor")
 	if err != nil || res.Harness != "cursor" {
 		t.Fatalf("embedded cursor provider does not resolve: %+v %v", res, err)
+	}
+}
+
+// loadFixtureCell loads the fixture's cell in process, with no launch setting inherited
+// from the test's own environment.
+func loadFixtureCell(t *testing.T, f *policyFixture) *Cell {
+	t.Helper()
+	t.Setenv("CELLS_ROOT", f.cellsRoot)
+	t.Setenv("HOME", f.cellDir)
+	for _, k := range []string{"CELL_MODEL_POLICY", "CELL_HARNESS", "CELL_PROVIDER", "DRY_RUN"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	return loadCell("example")
+}
+
+// regression: F-c2
+func TestCursorPolicyCycleHarness(t *testing.T) {
+	f := cursorFixture(t)
+	f.rewritePolicy(t, withCursorProvider(cursorTopModel, cursorMidModel))
+	c := loadFixtureCell(t, f)
+	for _, role := range c.Roles {
+		if h, err := c.cycleHarness(role); err != nil || h != "cursor" {
+			t.Errorf("cycle resolves %s on a cursor cell as %q (%v); desk and up launch it as cursor", role, h, err)
+		}
+	}
+}
+
+// regression: F-c3
+func TestCursorPolicyCheckProviders(t *testing.T) {
+	f := cursorFixture(t)
+	f.rewritePolicy(t, withCursorProvider(cursorTopModel, cursorMidModel))
+	if err := os.WriteFile(filepath.Join(f.binDir, "tmux"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := f.run(t, nil, "check", "example")
+	if !strings.Contains(r.stdout, "provider cursor uses native harness authentication") {
+		t.Errorf("check does not report the cursor provider on a cursor cell:\n%s", r.stdout)
+	}
+	for _, unused := range []string{"provider anthropic", "provider codex", "provider glm"} {
+		if strings.Contains(r.stdout, unused) {
+			t.Errorf("check reports %q, which no window on a cursor cell uses:\n%s", unused, r.stdout)
+		}
+	}
+	// A role context is checked against the harness the role launches on.
+	f.declareRoleContext(t, map[string]any{"pr-review-desk": reviewRole()})
+	r = f.run(t, nil, "check", "example")
+	if !strings.Contains(r.stdout, "role context: pr-review-desk runs on cursor") {
+		t.Errorf("check validates the role context against another harness on a cursor cell:\n%s", r.stdout)
+	}
+}
+
+// regression: F-c3
+func TestCursorPolicyClaudeCellRoute(t *testing.T) {
+	f := newPolicyFixture(t, "2.1.278")
+	for _, n := range []string{"agent", "tmux", "codex"} {
+		if err := os.WriteFile(filepath.Join(f.binDir, n), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.rewritePolicy(t, func(m map[string]any) {
+		withCursorProvider(cursorTopModel, cursorMidModel)(m)
+		m["roles"].(map[string]any)["worker-desk"] = map[string]any{"provider": "cursor", "tier": "mid"}
+	})
+	r := f.dryRunDesk(t, "worker-desk")
+	for _, want := range []string{"model=" + cursorMidModel + " (policy:", "provider=cursor", "harness=cursor"} {
+		if r.code != 0 || !strings.Contains(r.stdout, want) {
+			t.Fatalf("claude cell routing worker-desk to cursor: missing %q: %+v", want, r)
+		}
+	}
+	r = f.run(t, nil, "check", "example")
+	if strings.Contains(r.stdout, "MISS  provider cursor") || !strings.Contains(r.stdout, "provider cursor uses native harness authentication") {
+		t.Errorf("check treats the cursor provider as a credentialed endpoint:\n%s", r.stdout)
+	}
+}
+
+// regression: F-cursor-strong-note
+func TestCursorPolicyStrongNote(t *testing.T) {
+	m, err := loadModelPolicy(writeMutatedPolicy(t, withCursorProvider(cursorTopModel, cursorMidModel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The legacy setting names a model the policy denies; the policy must win.
+	cell := &Cell{Env: envWith(map[string]string{"TIER_MODEL_TOP_CURSOR": "claude-opus-5"})}
+	for _, role := range knownRoles {
+		res, err := m.Resolve(role, "", "", "cursor")
+		if err != nil {
+			t.Fatal(err)
+		}
+		argv := cell.cursorLaunchArgv(role, res.Model, t.TempDir(), res)
+		p := argv[len(argv)-1]
+		if strings.Contains(p, "claude-opus-5") || !strings.Contains(p, `"`+cursorTopModel+`"`) {
+			t.Errorf("%s boot prompt does not name the policy's cursor top tier: %q", role, p)
+		}
 	}
 }

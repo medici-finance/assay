@@ -15,7 +15,7 @@ import (
 // Cursor Agent is the agent executable, not the Cursor desktop editor. Keep
 // arguments separate and use only flags advertised by its CLI. Session identity
 // travels through DESK_SESSION because this CLI has no --name flag.
-func (c *Cell) cursorLaunchArgv(role, model, wt string) []string {
+func (c *Cell) cursorLaunchArgv(role, model, wt string, policyRes *PolicyResolution) []string {
 	prompt := fmt.Sprintf("Invoke the %q skill now.", "assay:"+role)
 	if c.Cadence == nil {
 		prompt += " This is a standing interactive desk. Read .cursor/references/cursor.md and apply its Interactive desk cadence section during role boot. " + c.cursorStrongNote(role)
