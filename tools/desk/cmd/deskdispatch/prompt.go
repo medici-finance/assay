@@ -581,8 +581,15 @@ func writeReviewFinish(b *strings.Builder, o dispatchOpts, plan dispatchPlan, re
 		verb, verdicts = "security-review", "pass|fail"
 	}
 	b.WriteString("Post your verdict, confirm it and release the dispatch claim in ONE step from the assigned review checkout. Supply the verdict body file by absolute path:\n\n")
-	fmt.Fprintf(b, "```\ncd -- %s && deskpost finish %s %s %d --verdict %s --head <full head sha> --body-file <file> --claim %q\n```\n\n",
-		deskkit.ShellSingleQuote(home), verb, repo, o.pr, verdicts, plan.claimKey)
+	var handoff string
+	if o.run != nil && o.run.reviewHomeStamped {
+		handoff = " --review-home " + deskkit.ShellSingleQuote(home) + " --dispatch-ref " + deskkit.ShellSingleQuote(o.run.dispatchRef)
+	}
+	fmt.Fprintf(b, "```\ncd -- %s && deskpost finish %s %s %d --verdict %s --head <full head sha> --body-file <file> --claim %q%s\n```\n\n",
+		deskkit.ShellSingleQuote(home), verb, repo, o.pr, verdicts, plan.claimKey, handoff)
+	if handoff != "" {
+		fmt.Fprintf(b, "Save supporting evidence outside the checkout and return its location with the verdict. After the reviewer exits, the dispatching desk runs this from the checkout base named above (the repository the checkout was cut from, which may differ from the PR's repository): `deskwt review-exited %s %s`. Retirement also waits for the prune idle window (60 minutes by default), so the command usually queues the checkout for a later sweep.\n\n", deskkit.ShellSingleQuote(home), deskkit.ShellSingleQuote(o.run.dispatchRef))
+	}
 	return true
 }
 

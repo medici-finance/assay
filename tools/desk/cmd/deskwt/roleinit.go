@@ -561,7 +561,7 @@ func wireRoleCredential(target, role, repo, username string) error {
 	if strings.ContainsAny(path, "'\n") {
 		return deskkit.Refused("refused: token path " + path + " cannot be quoted into a credential helper")
 	}
-	scopedKey := "credential.https://" + host + ".helper"
+	scopedKey := roleHelperKey(host)
 	// The ONE helper shape the preflight's credential-chain check accepts as the App token
 	// helper (deskkit.AppTokenHelper) — built by the same function, so the two cannot drift.
 	helper := deskkit.AppTokenHelper(username, path)
