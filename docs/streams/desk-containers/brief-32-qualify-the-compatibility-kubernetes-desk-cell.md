@@ -101,12 +101,13 @@ Options:
 
 Default if no answer: none — blocks until answered
 
-**Ruling (2026-12-03), option 1:** authorize ONE identified disposable qualification. Verify row 4 runs only against a run-owned disposable target that the human names at pickup (cluster/context, server identity, five image versions, role custodians, evidence retention); production, ambient contexts and automatic failover are excluded; scoped adoption remains a separate decision. https://github.com/medici-finance/assay/issues/7346#issuecomment-7387632819
+**Proposed, not ruled (option 1; awaiting the driver's ruling on #8286):** this text was given on 2026-12-03 on #7346, which is not this brief's decision issue, so it records no ruling for this brief. It proposes: authorize ONE identified disposable qualification. Verify row 4 runs only against a run-owned disposable target that the human names at pickup (cluster/context, server identity, five image versions, role custodians, evidence retention); production, ambient contexts and automatic failover are excluded; scoped adoption remains a separate decision. https://github.com/medici-finance/assay/issues/7346#issuecomment-7387632819
 
-**Row 4 is not authorized to run yet.** The ruling authorizes one future run; it does not
-start one. Row 4 waits for the offline suites (the #7346, #7347 and #7348 deliverables),
+**Row 4 is not authorized to run.** No run is authorized until the driver rules on #8286.
+Once ratified, the ruling would authorize one future run; it does not start one. Row 4 then
+also waits for the offline suites (the #7346, #7347 and #7348 deliverables),
 for the #8261 re-pin of the compatibility images, and for the human to name the target at
-pickup. Until all three are in place, no worker contacts a cluster, and the offline rows
+pickup. Until the ruling and all three are in place, no worker contacts a cluster, and the offline rows
 remain the only checks any worker runs.
 
 ## Ground rules
