@@ -223,7 +223,9 @@ plainly quoted. The reader tries to read again a quoted word that could hold a c
 and a substituted command. What the shell expands in a filter is not filter text. A
 brace expansion it finds in a value, or one that could build a filter flag, is refused
 without being worked out. A brace word could build the flag when a `-` comes first in
-it or right after a brace or a comma, with a q after that `-`; when it holds a range of
+it or right after a brace, a comma or an expansion, with a q after that `-`; an
+unquoted expansion can split the word, so `{x,y$IFS-q}env` gives `-qenv`, and a brace
+word holding an expansion is judged this way whatever byte starts it; when it holds a range of
 characters, which zsh expands with any ends (`{+../}` gives a `-`); or when it holds a
 `$'…'` or `$"…"` piece, which can spell a `-` and, in bash, drop what follows a `\0`.
 zsh works a range out after the other expansions and after taking the quotes out, so
@@ -242,8 +244,10 @@ then refused as a brace in a value. Allowing it would mean allowing an unquoted
 to run that gh call as its own Bash call.
 
 Text the reader does not model can put it out of step with the shell. To recover, it
-reads the text again, under a budget. A call that spends the budget is judged whole,
-with no string taken as a string.
+reads the text again, under a budget. Matching each closed brace against the range
+form reads the text since its `{`, so nested braces are charged to the same budget. A
+call that spends the budget is judged whole, with no string taken as a string, and a
+brace closed after that is taken as a range of characters.
 
 **Limit: this is not a complete control.** It reads against that list, which was
 checked on gh 2.102.0 alone, and on `sh`, `dash`, `bash` and `zsh` with their usual
@@ -267,7 +271,7 @@ that.
 | 1 | Core: refused and allowed rows, generated words checked against real shells, and work bounded on long inputs | `cd deskcore && go test ./writepolicy/ -run 'TestGhFilter' -count=1` | PASS |
 | 2 | Hook: refused in a desk session, generated words, ordinary filters allowed, silent outside one | `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookGhFilter' -count=1` | PASS |
 | 3 | Positive control: a matcher that never fires is caught | `cd tools/desk && go test ./cmd/writeguard/ -run 'TestWriteHookParity/production-mutations/gh-filter-unmatched' -count=1` | PASS (mutant caught) |
-| 4 | Quoted jq objects allowed out of step, a range of characters that can build the flag refused however its ends and `..` are spelled (checked under zsh), a brace word holding `$'…'` refused (checked under bash), stored-credential reads and filter builtins still refused, and each refusal naming its rule | `cd deskcore && go test ./writepolicy/ -run 'TestGhFilterObjectsAllowed\|TestGhFilterCharRangeRefused\|TestGhFilterDollarQuoteBrace\|TestCredReadsStayRefused' -count=1`; `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookRefusalNamesRule' -count=1` | PASS |
+| 4 | Quoted jq objects allowed out of step, a range of characters that can build the flag refused however its ends and `..` are spelled (checked under zsh), a brace word holding `$'…'` refused (checked under bash), a brace word an expansion can split into the flag refused (checked under bash and zsh), nested braces bounded and failing closed once the budget is spent, stored-credential reads and filter builtins still refused, and each refusal naming its rule | `cd deskcore && go test ./writepolicy/ -run 'TestGhFilterObjectsAllowed\|TestGhFilterCharRangeRefused\|TestGhFilterDollarQuoteBrace\|TestGhFilterSplitBraceRefused\|TestGhFilterBraceNestBounded\|TestCredReadsStayRefused' -count=1`; `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookRefusalNamesRule' -count=1` | PASS |
 
 ## Consumers and migration
 

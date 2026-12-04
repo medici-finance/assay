@@ -24,7 +24,9 @@ import (
 //
 // Cost: one pass for the gh word, at most ghFilterDepth+1 passes over any byte in
 // each reading, each of which reads a filter value at most twice, and a shared
-// budget for reading again: spent, the whole text is judged with no string credit.
+// budget for reading again and for matching each closed brace against a range:
+// spent, the whole text is judged with no string credit, and a brace closed after
+// that is taken as a range of characters.
 func ghFilterReads(s string) bool {
 	if !forgeHasWord(s, "gh", true) {
 		return false
@@ -292,28 +294,30 @@ func (w ghWord) namesDescriptor(s string) bool {
 // expansion is not worked out, so this refuses one it finds that could. A $'…' or
 // $"…" piece can spell any byte, and bash drops what follows a \0 in one, so a brace
 // word holding one is refused. Otherwise each word the expansion gives starts with a
-// byte of the text that is first in it or comes right after a brace or a comma: the
-// only other bytes the shell drops are quotes, a backslash and an expansion that
-// gives nothing, which the text no longer holds. A flag starts with a `-` there and
-// holds a q after it. A range of characters can give any byte, a `-` or a q too
-// (zsh's {+../}), so a word that could hold one is refused. A range of numbers gives
-// a digit after any `-`.
+// byte of the text that is first in it, comes right after a brace or a comma, or
+// comes right after an expansion, which can give nothing or split the word in two:
+// the only other bytes the shell drops are quotes and a backslash, which the text no
+// longer holds. A word with no expansion that starts with neither a `-` nor a brace
+// gives only words starting with that byte. A flag starts with a `-` at one of those
+// places and holds a q after it. A range of characters can give any byte, a `-` or a
+// q too (zsh's {+../}), so a word that could hold one is refused. A range of numbers
+// gives a digit after any `-`.
 func (w ghWord) braceFlag() bool {
-	if !w.brace {
+	t := w.text
+	if !w.brace || t == "" {
 		return false
 	}
-	if strings.IndexByte(w.text, ghDollarQuote) >= 0 {
+	if strings.IndexByte(t, ghDollarQuote) >= 0 {
 		return true
 	}
-	t := ghStandIns.Replace(w.text)
-	if t == "" || t[0] != '-' && t[0] != '{' {
+	if t[0] != '-' && t[0] != '{' && strings.IndexByte(t, ghExpansion) < 0 {
 		return false
 	}
 	if w.chars {
 		return true
 	}
 	for i := 0; i < len(t); i++ {
-		if t[i] == '-' && (i == 0 || strings.IndexByte("{,}", t[i-1]) >= 0) {
+		if t[i] == '-' && (i == 0 || strings.IndexByte("{,}\x00", t[i-1]) >= 0) {
 			return strings.Contains(t[i:], "q")
 		}
 	}
@@ -478,8 +482,15 @@ func (g *ghFilterScan) word(s string, p, d int) ghWord {
 				parted = true
 			case c == '}':
 				if n := len(opens); n > 0 {
-					rng, chars := ghBraceRange(b.String()[opens[n-1]+1:])
+					// The match reads the text since the `{`, so nested braces
+					// would make it quadratic: it is charged to the budget, and once
+					// that is spent the brace is taken as a range of characters.
+					in := b.String()[opens[n-1]+1:]
 					opens = opens[:n-1]
+					rng, chars := true, true
+					if !g.spent && g.spend(len(in)) {
+						rng, chars = ghBraceRange(in)
+					}
 					w.brace, w.chars = w.brace || rng, w.chars || chars
 				}
 				w.brace = w.brace || parted

@@ -879,3 +879,65 @@ func TestCredReadsStayRefused(t *testing.T) {
 		}
 	}
 }
+
+// regression: #7905
+func TestGhFilterSplitBraceRefused(t *testing.T) {
+	// An unquoted expansion can split the word, so a `-` right after one can start a
+	// new word whatever comes before it: {x,y$IFS-q}env gives -qenv. A brace word
+	// holding an expansion is judged with that in mind, whatever byte starts it.
+	bashRows := []string{
+		`gh api x {x,y$IFS-q}env`,
+		`gh api x {x,y${IFS}-q}env`,
+		`gh api x {x,y$(printf ' ')-q}env`,
+		"gh api x {x,y`printf ' '`-q}env",
+		`gh api x y{a,b}$IFS-qenv`,
+	}
+	zshRows := []string{
+		`gh api x y${=IFS}{+../}qenv`,
+		`gh api x y$(printf ' '){+../}qenv`,
+	}
+	for _, line := range append(append([]string{}, bashRows...), zshRows...) {
+		if !ghFilterClassified(line) {
+			t.Errorf("%q: a brace word an expansion can split into a filter flag must be refused", line)
+		}
+	}
+	for _, c := range []struct {
+		shell []string
+		lines []string
+	}{{[]string{"bash"}, bashRows}, {[]string{"zsh", "-f"}, zshRows}} {
+		for i, argv := range ghFilterShellArgv(t, c.shell, c.lines, true) {
+			if !slices.Contains(ghFilterValues(argv), "env") {
+				t.Errorf("%v %q: argv %q does not hand over env, so this row proves nothing", c.shell, c.lines[i], argv)
+			}
+		}
+	}
+}
+
+// regression: #7905
+func TestGhFilterBraceNestBounded(t *testing.T) {
+	// Each closed brace is matched against the range form, which reads the text
+	// since its `{`. Nested, that work is charged to the budget, so it stays bounded;
+	// a brace closed once the budget is spent is taken as a range of characters.
+	for _, cmd := range []string{
+		"gh " + strings.Repeat("{..", 600000) + strings.Repeat("}", 600000),
+		"gh " + strings.Repeat("{1", 600000) + strings.Repeat("}", 600000),
+		"gh " + strings.Repeat("{$u", 600000) + strings.Repeat("}", 600000),
+	} {
+		start := time.Now()
+		ghFilterReads(cmd)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%.40q…: took %v", cmd, d)
+		}
+	}
+	// A nest in a word that starts with a letter gives no flag, but it spends the
+	// budget before the next word is read; the range in that word still counts.
+	pad := "gh a" + strings.Repeat("{..", 600000) + strings.Repeat("}", 600000)
+	for _, tail := range []string{" {+../}qenv", " {x,y$IFS-q}env"} {
+		if !ghFilterReads(pad + tail) {
+			t.Errorf("padding then %q: a spent budget must not admit a brace flag", tail)
+		}
+	}
+	if ghFilterReads(pad + " --jq .a") {
+		t.Errorf("padding then an ordinary filter: holds no name, must stay allowed")
+	}
+}
