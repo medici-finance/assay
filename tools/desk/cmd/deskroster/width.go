@@ -143,7 +143,7 @@ func setReserve(rawLoop string, reserve map[string]int, setBy string, now time.T
 // --verbose adds the ceiling and the width's own source on stderr, as before.
 func cmdWidth(args []string) error {
 	fs := flag.NewFlagSet("width", flag.ContinueOnError)
-	role := fs.String("role", "", "Loop whose pool width to read (e.g. worker-desk, pr-review-desk)")
+	role := fs.String("role", "", "Loop whose pool width to read (e.g. worker-desk, review-desk)")
 	verbose := fs.Bool("verbose", false, "Also print where the width came from and the ceiling that bounds it")
 	reserve := fs.String("reserve", "", "SET this loop's per-class concurrency reservation, e.g. resume=2,rework=1 "+
 		"— a floor of slots held for resume/rework items so fresh dispatch cannot crowd them out even under a "+

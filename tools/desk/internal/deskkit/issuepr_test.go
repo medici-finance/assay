@@ -51,7 +51,9 @@ func TestDispatchIssuePastWindow(t *testing.T) {
 		if got := r.URL.Query().Get("q"); got != `repo:example-org/target is:pr "42" in:body` {
 			t.Errorf("query %q", got)
 		}
-		fmt.Fprint(w, `{"total_count":2,"incomplete_results":false,"items":[{"number":81,"state":"closed","body":"Fixes: #42","pull_request":{"merged_at":"2026-01-02T00:00:00Z"}},{"number":82,"state":"open","body":"Issue: #420","pull_request":{}}]}`)
+		if _, err := fmt.Fprint(w, `{"total_count":2,"incomplete_results":false,"items":[{"number":81,"state":"closed","body":"Fixes: #42","pull_request":{"merged_at":"2026-01-02T00:00:00Z"}},{"number":82,"state":"open","body":"Issue: #420","pull_request":{}}]}`); err != nil {
+			t.Errorf("write search response: %v", err)
+		}
 	})
 	calls := 0
 	idx := IssuePRIndex{Lookup: func(_ string, id string) ([]PRRef, error) {
@@ -106,5 +108,31 @@ func TestDispatchPlaceholderSource(t *testing.T) {
 	}
 	if _, err := DispatchPlaceholder(root, "example-org/tracking", "../issue-7"); err == nil || !strings.Contains(err.Error(), "invalid") {
 		t.Fatal(err)
+	}
+}
+
+// regression: #7922
+// TestPlaceholderCarriesUnadmitted: reading carriage never applies the dispatch scope check.
+func TestPlaceholderCarriesUnadmitted(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "docs", "streams", "issue-loop")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	withRoster(t, map[string]string{"ASSAY_ALLOWED_REPOS": "example-org/target:ci:public"})
+	ph := "---\nschema: placeholder-v1\nbrief: issue-loop/other-issue-9\nissue: 9\nrepo: example-other/unlisted\n---\n"
+	if err := os.WriteFile(filepath.Join(dir, "other-issue-9.md"), []byte(ph), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := "issue-loop/other-issue-9"
+	if _, err := DispatchPlaceholder(root, "example-org/tracking", id); err == nil || !strings.Contains(err.Error(), "admitted scope") {
+		t.Fatalf("dispatch admitted an unlisted source repo: %v", err)
+	}
+	issue, err := PlaceholderCarries(root, id)
+	if err != nil || issue.Repo != "example-other/unlisted" || issue.Number != 9 {
+		t.Fatalf("carriage = %+v %v", issue, err)
+	}
+	if _, err := PlaceholderCarries(root, "issue-loop/missing-issue-9"); err == nil {
+		t.Fatal("unreadable placeholder read as carrying nothing")
 	}
 }

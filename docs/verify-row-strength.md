@@ -304,6 +304,89 @@ skill allows beside the Verify table, a `Row | The mutation that must redden it`
 (`Class | Meaning`) are not Verify-shaped, so they stay where the skill tells authors to put them.
 Registry entry: `verify-unplaced-rows`.
 
+### What an admitted row can reach
+
+An admitted run (one with a verifier admission receipt) does not hand its rows the invoking
+environment. Each row gets a fresh, empty `HOME` and `TMPDIR` of its own, and its environment is
+built from an allow-list: an inherited variable reaches the row only when it is the search path
+(`PATH`), the account and shell names (`USER`, `LOGNAME`, `SHELL`), the bare `CI` flag, a locale
+or terminal setting (`LANG`, `LC_*`, `TERM`, `TZ` and similar), a Go toolchain
+setting (`GOFLAGS`, `GOPROXY`, `GOMODCACHE`, `GOTOOLCHAIN` and the rest of the build settings), a
+proxy or trust-root setting, a Windows system location, or a delivery coordinate
+(`ASSAY_DELIVERY_SHA`, `ASSAY_DELIVERY_BASE_SHA`, or the unprefixed `DELIVERY_HEAD` and
+`DELIVERY_BASE` that older consumer-diff rows read, and only while each holds a full commit id).
+Every other variable is dropped, whatever its family: a forge token, another tool's config
+pointer, an agent socket, a runtime directory, a Windows profile location and a CI runtime
+variable (`GITHUB_ACTIONS`, `RUNNER_TEMP` and the like) alike. A listed proxy or module proxy whose
+URL carries a user name is dropped too; one that carries a secret elsewhere in its URL (a path or
+query) is not checked for it and passes. The run then adds what it hands the
+row itself: the git narrowing settings, its row-read socket, and its read-only credential path for
+a row that passes `--acceptance-forge`. A row that reads a dropped variable by name (`$NAME`,
+`${NAME}`, `$env:NAME` or `%NAME%`) is recorded could-not-run, never fail, with a note naming it:
+it cannot run as written under admission, and its own guard on the missing value would otherwise
+read as a defect in the delivery. That covers every `ASSAY_*` variable and every other variable the
+allow-list drops that the row only reads, such as a kit path or a pull-request number the brief
+tells the verifier to export. It leaves out a name the scrub already dropped before the allow-list
+existed (a forge credential, `GIT_*`, `GH_*`), a name the shell or the run sets (`PWD`, `RANDOM`,
+`TMPDIR`), a lower-case or mixed-case `$name` (a shell local; the `$env:` and `%NAME%` forms count
+in any case), and a name the row also assigns or names bare (`NAME=...`, `for NAME in`,
+`printenv NAME`). It also leaves out, for any dropped name, `ASSAY_*` included, a name the row
+binds itself, because the row then sees its own value and never an inherited one: every read is a
+non-empty default (`${NAME:-x}`, `${NAME:=x}`, `${NAME-x}`, `${NAME=x}`), or comes after the row's
+own `NAME=value` or `export NAME=value` at the start of a top-level command, or after a
+`${NAME:=x}` made in the row's own shell, or sits in a single-quoted script under a leading
+`NAME=value cmd`. With no such binding, a read is not the row's own: a bare read, an empty default
+(`${NAME:-}`), `${NAME:?}`, `${NAME:+x}`, a read before the assignment, or a read in the prefixed
+command's own arguments. An `$env:NAME` or `%NAME%` read never is. An assignment made in a
+subshell (`( )`, `$( )` or a backquote pair), a pipeline, after `||` or in the background binds
+nothing, whether written `NAME=value` or `${NAME:=x}`, and neither does a `${NAME:=x}` behind an
+escaped `$` in a child script. Quotes and `then`/`do`/`else` differ between the two forms.
+`NAME=value` binds nothing inside a quoted string, or after `then`, `do` or `else` on the same
+line. A double-quoted `"${NAME:=x}"` in the row's own shell does bind, one inside a single-quoted
+string binds only for reads in that same string, and `then : "${NAME:=x}"` binds. The rule reads
+the row's text, not the shell's parse or its control flow, so it can take an assignment the shell
+skips or does not keep as binding: for example one after `false &&`; one after a `)` inside `( )`
+or `$( )` that belongs to a `case` pattern or a comment; one inside a `$( )` in a double-quoted
+string that holds double quotes of its own; one in a `{ }` group or loop that is piped or
+backgrounded as a whole, in a pipeline continued on the next line, or in an `&&` list sent to the
+background; or a `${NAME:=x}` written in a comment. Such a row runs and sees the name unset.
+A row that reads a dropped variable some other way, or names it bare, runs and sees it unset. The note is not permission to run the row outside admission: which rows to
+amend, or which inputs to carry in, is the author's call.
+
+What a row can still reach today, because it runs as the invoking user:
+
+- **Files by path.** The scrub removes pointers, not files. A row can open any file the user can,
+  a stored forge login or a key file included, at a path it already knows.
+- **Git configuration in the checkout.** A credential helper configured in the checkout's own git
+  config still applies to the row's git.
+- **The account's home directory.** A tool that resolves home from the user's account record
+  rather than from `HOME` (ssh does) finds the real one.
+- **The user's Windows temp directory.** On a Windows host, `TEMP` and `TMP` are on the pass
+  list, so a row inherits the invoking user's temp directory (under the user profile); only
+  `TMPDIR` is replaced per row.
+- **Same-user local endpoints.** An agent socket, another run's row-read socket, or any other
+  local service the user can connect to, at a path the row knows or can list.
+- **Other processes' environments.** A same-user process can generally read another's startup
+  environment (`ps -E` on macOS, `/proc/<pid>/environ` on Linux), including the invoking
+  process's, which still holds every variable the scrub removed.
+
+So a row that looks for a credential on purpose can still find one; the scrub stops one being
+found by default. The container lane narrows some of this (a fresh filesystem and no network),
+not all of it.
+
+**Design note: a credential-less runner.** Containment needs a runner that holds no credential
+but the verifier's own run-scoped read-only one. The intended shape: rows execute as a separate,
+unprivileged identity (a dedicated user or a user namespace) that owns no stored login, no key
+file and no home of the invoking user, in a filesystem view where the invoking user's home and
+runtime directories are absent, not merely unnamed. The verifier's process stays outside that
+boundary and answers forge reads over the run's row-read socket, which is the only endpoint
+mounted in. Process listing across the boundary is denied, so the invoking process's environment
+is out of reach. The open questions are portability (macOS has no user namespaces, so the host
+lane needs a separate user or the container lane), how a row's Go build and module caches are
+provided without sharing the invoking user's, and whether host-lane admitted runs are retired in
+favour of the container lane. Until that runner exists, the reach listed above stands, and no
+change here widens it.
+
 ## Notice ratchet on changed briefs (`--diff-base`)
 
 `statusgen --lint --diff-base <ref>` compares problems: a problem the diff introduces fires, one
@@ -319,7 +402,10 @@ actionable finding the base did not carry is reported as
 `PROBLEM: [notice-ratchet] new actionable finding on a changed brief, absent at the merge-base`
 and counts toward the exit code. One carried over from the base stays a NOTICE and is counted in
 the summary line `diff-lint: notice-ratchet: N new actionable notice(s) promoted to PROBLEM across
-M changed brief(s), K already at the base stay NOTICE`.
+M compared changed brief(s), K already at the base stay NOTICE`. A changed brief that was closed
+at the base is not compared finding by finding (see below), so it is left out of `M` and reported on
+its own line: `diff-lint: notice-ratchet: H changed brief(s) closed at the base not counted as
+compared`.
 
 **What is compared.** A single classifier turns each NOTICE into a structured finding: the rule,
 the repository-relative path, the Verify row number (or, for a brief-level finding, the
@@ -341,13 +427,20 @@ comparison is lenient by at most one instance. Second, the row number is the who
 and brackets included (`3 (DEREFERENCING)` is one row id): renumbering
 the rows of an edited brief makes carried debt read as new and reports it as a PROBLEM, which is
 stricter, not a bypass. An author who renumbers will see findings on rows they did not otherwise
-change. Third, a brief already closed (verified or done) at the merge-base is a historical record:
-without `--all` the lint reports its findings only as path-less `[historical-notices]` totals, and
-those totals are left as NOTICE like every other historical summary. An edit to such a record is
-therefore not compared finding by finding unless the run passes `--all`, which lists each finding
-and compares it. A brief closed on the branch itself is never historical and is always compared. The dot-root side fix in `normalizeDiffProblem` also changes one outcome: with the default
-`--root .`, a base-side PROBLEM whose line contains a dot used to miss its match and fire at full
-strength, and is now demoted to NOTICE as the `--diff-base` contract documents; no
+change. In a lint line the cell is written with `[` as `\x5b` and each backslash doubled, so a
+bracketed token in the cell (`1 [trivially-green]`) names its own row and is never read as the
+line's rule tag. Third, a brief already closed (verified or done) at the merge-base is a historical
+record: without `--all` the lint reports its findings only as path-less `[historical-notices]`
+totals, and those totals are left as NOTICE like every other historical summary. An edit to such a
+record is therefore not compared finding by finding unless the run passes `--all`, which lists each
+finding and compares it. A brief closed on the branch itself is never historical and is always
+compared. Under `--diff-base` the closed-at-base lookup reads that run's own merge-base; a plain
+`--lint` reads the merge-base with `origin/main`. If the lookup fails, nothing is treated as
+historical and every finding is listed. A brief file the branch adds is never historical, even when
+it reuses the stream and number of a closed record; a record renamed with only its slug changed is
+the same record. The dot-root side fix in `normalizeDiffProblem` also changes one outcome: with the
+default `--root .`, a base-side PROBLEM whose line contains a dot used to miss its match and fire at
+full strength, and is now demoted to NOTICE as the `--diff-base` contract documents; no
 diff-introduced PROBLEM gets weaker.
 
 **Actionable (family A and B of the public rule-family inventory in the statusgen README).**

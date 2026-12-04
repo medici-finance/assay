@@ -67,7 +67,7 @@ supply to *drive a desk*, independent of jcode:
 | P2 | **Tool surface — MCP (browser)** | `claude-in-chrome` is the one true MCP surface a desk uses (UI estate / live-verify). Needs an MCP client **or** a native browser-automation equivalent | degradable (UI-verify only) |
 | P3 | **Resident-rules injection at session start** | Assay ships exactly ONE hook — SessionStart — and it is *the load-bearing delivery mechanism*: the resident rules (AGENTS.md content, the register/evidence discipline) must arrive in **every** session **without manual paste**, deterministically | **non-degradable** (method must arrive) |
 | P4 | **Persistent memory equivalent** | The desks carry state across sessions (registers, MEMORY, claim locks). A durable memory the model can query | degradable (git registers already carry the durable state) |
-| P5 | **Background / parallel sub-agents** | `worker-desk` fans out **8** workers; intake arms a persistent monitor; pr-review-desk runs a PR monitor. Needs spawn + message + completion-signal | degradable → **serial with stated degradation** (stream ruling) |
+| P5 | **Background / parallel sub-agents** | `worker-desk` fans out **8** workers; intake arms a persistent monitor; review-desk runs a PR monitor. Needs spawn + message + completion-signal | degradable → **serial with stated degradation** (stream ruling) |
 | P6 | **Workspace isolation the writeguard assumes** | Every implementer works in its **own git worktree**; the writeguard + deskkit refuse a shared-checkout write. The stream's own ruling: a harness that **cannot isolate an implementer refuses the fanout** rather than working in the shared checkout | **non-degradable** (isolation is a hard guarantee) |
 | P7 | **Per-task model binding (exec-tier)** | Not a desk *requirement* but the brief's first-class **adoption reason**: can `exec-tier: strong/weak` become a runtime guarantee (a strong parent spawning a weak child, model chosen from a per-task field) rather than the honour-system annotation it is today? | adoption lever, not a gate |
 
@@ -133,7 +133,7 @@ public docs (cited); the **live** confirmation is BLOCKED offline and names the 
 ### P5 — background / parallel sub-agents
 - **Documentary verdict: `present`.** `jcode-swarm-core`: spawn teammates via a swarm tool, DM /
   broadcast / repo-only messaging, vendor claims 10+ parallel streams — covers worker-desk's fan-out
-  of 8 and the messaging pr-review-desk/verify-desk use. (Depth of the completion-signal / durable
+  of 8 and the messaging review-desk/verify-desk use. (Depth of the completion-signal / durable
   resume across process restarts is **unmeasured** — the Codex sibling doc found exactly that class
   of resume bug, so probe it.)
 - **Live probe (BLOCKED):** spawn one child agent, message it, confirm a completion signal reaches

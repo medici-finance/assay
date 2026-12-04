@@ -28,6 +28,11 @@
     },
     {
       "class": "test",
+      "pattern": "containers/k8s/compatibility/qualify_custody_target.py",
+      "reason": "desk-containers/32 source-only custody and target qualification fixture invoked by qualify.sh using local manifests and a synthetic Kubernetes API."
+    },
+    {
+      "class": "test",
       "pattern": "containers/k8s/compatibility/desk-session.test.sh",
       "reason": "desk-containers/31 offline private-Linux-PID1 regression fixture; synthetic agent, explicit local daemon, cached image and no network"
     },
@@ -80,6 +85,11 @@
       "class": "test",
       "pattern": "statusgen/test-role-claims.sh",
       "reason": "offline fixed-selector transport regression suite shared by PR CI and mutation qualification; never installed or released as an operator entrypoint (#3327)"
+    },
+    {
+      "class": "test",
+      "pattern": "statusgen/test-sharded.sh",
+      "reason": "test runner that splits the statusgen root package across separate go test processes over a checked disjoint partition of its top-level tests; run by CI and developers, never installed or released as an operator entrypoint (#8161)"
     },
     {
       "class": "test",
@@ -273,6 +283,11 @@
     },
     {
       "class": "test",
+      "pattern": "tests/windows-port",
+      "reason": "windows-port/00 source-only syscall and build-constraint checker invoked by Verify row 8; never installed or released as an operator CLI"
+    },
+    {
+      "class": "test",
       "pattern": "tests/brief-flow/**",
       "reason": "offline acceptance runner for the brief-flow event contract; CI and verifiers run it, never an operator entrypoint"
     },
@@ -365,6 +380,11 @@
       "class": "fixture",
       "pattern": "tools/skillbench/fixtures/**",
       "reason": "skill-benchmark fixture checks executed by skillbench, not by operators"
+    },
+    {
+      "class": "demo",
+      "pattern": "docs/proposals/verifyrun-disposable-postgres/prototype.sh",
+      "reason": "throwaway prototype for the staged design of issue #8271: run by hand inside a local --network none container per the proposal page, named by no workflow, Makefile or plugin bundle, never installed or released as an operator CLI"
     },
     {
       "class": "fixture",

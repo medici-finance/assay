@@ -40,7 +40,7 @@ func run(args []string) int {
 	// iteration boundary of a reactor whose iteration is one plan pass. Precedence
 	// DISABLED > STOP > STOP.<DESK_LOOP> is enforced inside deskkit.Guard.
 	if os.Getenv("DESK_LOOP") == "" {
-		_ = os.Setenv("DESK_LOOP", "pr-review-desk")
+		_ = os.Setenv("DESK_LOOP", "review-desk")
 	}
 	if err := deskkit.Guard(); err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
@@ -61,7 +61,7 @@ func run(args []string) int {
 	}
 }
 
-const usage = `reviewloop — pr-review-desk's board-reactor driver (archetype B; NOT a drain).
+const usage = `reviewloop — review-desk's board-reactor driver (archetype B; NOT a drain).
 
 USAGE:
   reviewloop plan --actions <actions.json|-> [--prs <prs.json>] [--now <RFC3339>] [--dry-run]

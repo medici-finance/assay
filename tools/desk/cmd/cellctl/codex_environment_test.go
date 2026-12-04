@@ -228,7 +228,7 @@ func TestCodexStampModesAcrossPaths(t *testing.T) {
 		"host-windows": codexRolePrompt("worker-desk", "windows", ""),
 		"scrubbed":     scrubbed[len(scrubbed)-1],
 	}
-	for _, role := range []string{"the-desk", "pr-review-desk", "verify-desk", "intake-desk"} {
+	for _, role := range []string{"the-desk", "review-desk", "verify-desk", "intake-desk"} {
 		prompts["host-"+role] = codexRolePrompt(role, "linux", "/bin/bash")
 		argv := harnessArgv("codex", role, "selected-model", "session", "/wt")
 		prompts["scrubbed-"+role] = argv[len(argv)-1]

@@ -2,7 +2,7 @@
 brief: assay:assay:cell-api:07
 title: Qualify handover rollback and last-consumer retirement
 why: "Public code and green fixtures do not retire existing service consumers or writers. A complete inventory and reversible handover proof prevent orphaned clients, lost history and simultaneous authority during the move."
-wave: 16
+wave: 18
 depends: ["cell-api/04", "cell-api/06", "desk-containers/29", "forge-neutral/45", "composability/03"]
 unblocks: []
 effort: M

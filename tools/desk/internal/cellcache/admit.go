@@ -213,6 +213,19 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 		return no("recorded measurement belongs to another root or domain")
 	}
 	if rep.DryRun || rep.Outcome != "checked-clean" || len(rep.Failures) > 0 {
+		if rep.Wipe {
+			// A wipe that ended under pressure measured a cache a clean would
+			// measure the same way: the remedy is judged from that measurement
+			// (see Policy.shortfall), never a clean it cannot reach (#8132).
+			if a := rep.After; rep.Outcome == "storage-deferred" && pressure(a, p) {
+				if short := p.shortfall(*a.LogicalBytes, nil, a.AvailableBytes); short != nil {
+					return Report{LaunchShortfall: short}, fmt.Sprintf("last recorded pass was a wipe that left the cache under storage pressure (outcome %q)", rep.Outcome), refuseOperator
+				}
+			}
+			// Otherwise the wipe did not measure in full (could-not-check, or
+			// a dry run); a clean after it can, so say so (#8132).
+			return no("last recorded pass was a wipe that did not end in a clean full measurement (outcome %q), so a clean must follow the wipe", rep.Outcome)
+		}
 		return no("last recorded pass was not a clean full measurement")
 	}
 	est := rep.After.LogicalBytes
@@ -237,6 +250,19 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 		}
 		return Report{}, fmt.Sprintf(format, a...), refuseReclaim
 	}
+	// A margin refusal of a fresh measurement also states what can close the
+	// gap. A stale one does not: it has to be measured again first.
+	margin := func(free *uint64, format string, a ...any) (Report, string, refusal) {
+		_, why, kind := reclaim(format, a...)
+		if kind != refuseReclaim {
+			return Report{}, why, kind
+		}
+		var outside *int64
+		if rep.LaunchShortfall != nil {
+			outside = rep.LaunchShortfall.OutsideBuildBytes
+		}
+		return Report{LaunchShortfall: p.shortfall(*est, outside, free)}, why, kind
+	}
 	for _, name := range []string{"build", "mod"} {
 		st, err := r.Lstat(name)
 		if os.IsNotExist(err) {
@@ -258,15 +284,20 @@ func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, st
 		}
 	}
 	if *est > p.Budget/4*3 {
-		return reclaim("recorded size %d is within a quarter of budget %d", *est, p.Budget)
+		// Free space only informs the remedy here; the size already refuses.
+		var avail *uint64
+		if f, err := env.free(p.Root); err == nil {
+			avail = &f
+		}
+		return margin(avail, "recorded size %d is within a quarter of budget %d", *est, p.Budget)
 	}
 	free, err := env.free(p.Root)
 	if err != nil {
 		return no("available bytes: %v", err)
 	}
-	need := p.Floor + uint64(p.Budget/4)
+	need := p.freeNeed()
 	if need < p.Floor || free < need {
-		return reclaim("free space %d is within the margin of floor %d", free, p.Floor)
+		return margin(&free, "free space %d is within the margin of floor %d", free, p.Floor)
 	}
 	at := now
 	size := *est

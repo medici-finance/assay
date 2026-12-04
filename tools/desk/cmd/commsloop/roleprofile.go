@@ -31,15 +31,28 @@ import (
 
 // KnownRoles is the closed set of target desk roles the executor leg can fire an ACP
 // session at — the five desk roles a cell runs (the-desk, intake-desk, worker-desk,
-// pr-review-desk, verify-desk). A role outside this set is refused at
+// review-desk, verify-desk). A role outside this set is refused at
 // resolveRoleProfile, before any worktree or spawn — "unknown role = refuse dispatch,
 // never a permissive default profile" (the executor dispatch leg's own ground rule).
+// Members are CANONICAL loop names; a retired spelling is folded through the loop-name
+// registry (canonicalRole) before it is looked up, so it is never listed here.
 var KnownRoles = map[string]bool{
-	"the-desk":       true,
-	"intake-desk":    true,
-	"worker-desk":    true,
-	"pr-review-desk": true,
-	"verify-desk":    true,
+	"the-desk":    true,
+	"intake-desk": true,
+	"worker-desk": true,
+	"review-desk": true,
+	"verify-desk": true,
+}
+
+// canonicalRole folds a role name through the loop-name registry, so a retired spelling
+// (`pr-review-desk`) selects the same profile as its canonical name. A name the registry
+// does not know is returned trimmed and unchanged, and the KnownRoles check refuses it.
+func canonicalRole(role string) string {
+	role = strings.TrimSpace(role)
+	if c, ok := deskkit.CanonicalLoopName(role); ok {
+		return c
+	}
+	return role
 }
 
 // knownRoleNames returns KnownRoles's members, sorted, for refusal messages.
@@ -58,11 +71,11 @@ func knownRoleNames() []string {
 // default-deny posture verify-desk's own profile already uses
 // (cmd/verifyloop/dispatch_native.go's verifyDeskAllows), generalized per role here.
 var roleAllowsMutation = map[string]bool{
-	"the-desk":       false,
-	"intake-desk":    false,
-	"worker-desk":    true,
-	"pr-review-desk": false,
-	"verify-desk":    false,
+	"the-desk":    false,
+	"intake-desk": false,
+	"worker-desk": true,
+	"review-desk": false,
+	"verify-desk": false,
 }
 
 // roleCommandPrefixes is the allowlist of leading tokens an execute/other tool call may
@@ -85,7 +98,7 @@ var roleCommandPrefixes = map[string][]string{
 		"git status", "git diff", "git show", "git log", "git add", "git commit", "git rev-parse",
 		"ls", "cat", "head", "tail", "grep", "rg", "wc", "true",
 	},
-	"pr-review-desk": {
+	"review-desk": {
 		"gh pr", "go build", "go test", "go vet",
 		"git diff", "git show", "git log", "git status",
 		"ls", "cat", "head", "tail", "grep", "rg", "wc",
@@ -112,7 +125,7 @@ type RoleProfile struct {
 // resolveRoleProfile refuses on any role outside KnownRoles. Called BEFORE a worktree is
 // created or a runner resolved: an unknown role never reaches acp.Spawn at all.
 func resolveRoleProfile(role string) error {
-	if !KnownRoles[strings.TrimSpace(role)] {
+	if !KnownRoles[canonicalRole(role)] {
 		return deskkit.Refused(fmt.Sprintf(
 			"roleprofile: unknown target role %q — refusing dispatch (no permissive default profile; known roles: %s)",
 			role, strings.Join(knownRoleNames(), ", ")))
@@ -163,7 +176,7 @@ func roleAllows(role string, req acp.PermissionRequest) (allow bool, reason stri
 		// there even if a read tool call is permitted here.
 		return true, "allow-read"
 	case "edit", "delete", "move", "rename", "create":
-		if roleAllowsMutation[role] {
+		if roleAllowsMutation[canonicalRole(role)] {
 			return true, "allow-mutation"
 		}
 		// This is the fence a mis-routed dispatch (a worker-shaped payload fired under a
@@ -191,7 +204,7 @@ func isRoleCommand(role, cmd string) bool {
 	if strings.ContainsAny(cmd, ";|&<>`\n") || strings.Contains(cmd, "$(") {
 		return false
 	}
-	for _, p := range roleCommandPrefixes[role] {
+	for _, p := range roleCommandPrefixes[canonicalRole(role)] {
 		if cmd == p || strings.HasPrefix(cmd, p+" ") {
 			return true
 		}
