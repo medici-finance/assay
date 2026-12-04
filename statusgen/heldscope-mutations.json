@@ -1763,7 +1763,7 @@
       "name": "3d: an upper-case VERIFY with no separator is not a verdict",
       "file": "heldscope.go",
       "old": "if !sep && label != \"VERIFY\" {",
-      "new": "if !sep {"
+      "new": "if !sep && label == label {"
     },
     {
       "name": "3d: a word that only contains verify counts as a verdict",
