@@ -225,3 +225,28 @@ func TestPeerHelperEnvStripsIdentity(t *testing.T) {
 		}
 	}
 }
+
+// regression: #5877
+func TestPeerHelperEnvStripsGit(t *testing.T) {
+	inherited := []string{"SSH_AUTH_SOCK=/op/agent", "GIT_ASKPASS=/op/askpass", "SSH_ASKPASS=/op/askpass",
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=store",
+		"GIT_CONFIG_PARAMETERS='credential.helper'='store'", "GIT_CONFIG_GLOBAL=/op/.gitconfig", "NETRC=/op/.netrc"}
+	parent := append([]string{"KEEP=value"}, inherited...)
+	for _, kind := range []string{"peer", "house"} {
+		c := &Cell{Kind: kind, Dir: "/cells/demo", Home: "/cell/home", Config: "/cell/config", Env: envWith(nil)}
+		got := c.deskHelperEnv(parent, "worker-desk", "s")
+		for _, kv := range inherited {
+			if present := valueIn(kv, got); present != (kind == "house") {
+				t.Errorf("%s helper env, %s present=%v", kind, kv, present)
+			}
+		}
+		if kind != "peer" {
+			continue
+		}
+		for _, v := range c.peerWindowValues() {
+			if lookupEnv(got, v[0]) != v[1] {
+				t.Errorf("peer helper env %s=%q, want the window's %q", v[0], lookupEnv(got, v[0]), v[1])
+			}
+		}
+	}
+}

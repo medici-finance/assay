@@ -16,13 +16,18 @@ func (c *Cell) deskHelperEnv(parent []string, role, session string) []string {
 	}
 	env := parent
 	if c.Kind == "peer" {
-		// A peer cell's helpers never inherit the launching shell's identity names, so a
-		// forge credential exported there does not reach deskwt or gc (#5877).
+		// A peer cell's helpers are composed as its window is: every identity, git, ssh and
+		// netrc name the launching shell carries is removed and the cell's own values are set,
+		// so neither a forge credential nor a git or ssh credential exported there reaches
+		// deskwt, gc or deskd (#5877).
 		env = nil
 		for _, kv := range parent {
-			if key, _, _ := strings.Cut(kv, "="); !peerIdentityName(key) {
+			if key, _, _ := strings.Cut(kv, "="); !peerStripName(key) {
 				env = append(env, kv)
 			}
+		}
+		for _, v := range c.peerWindowValues() {
+			env = envSet(env, v[0], v[1])
 		}
 	}
 	// Empty cell roots deliberately clear inherited operator roots. envSet also
@@ -55,15 +60,38 @@ func (c *Cell) enterDeskCustody() func() {
 	}
 	pairs := c.deskHelperEnv(nil, "the-desk", c.Name+"-deskd")
 	if c.Kind == "peer" {
-		// A peer cell's deskd mints only as the cell's own Apps (#5877).
+		// A peer cell's deskd mints only as the cell's own Apps (#5877), and neither it nor the
+		// deskd it starts holds a name the cell's helper composition removes.
 		pairs = append(pairs, deskkit.EnvCellIdentityHome+"="+c.Config)
+		set := map[string]bool{}
+		for _, pair := range pairs {
+			key, _, _ := strings.Cut(pair, "=")
+			set[key] = true
+		}
+		for _, kv := range os.Environ() {
+			key, old, _ := strings.Cut(kv, "=")
+			if !peerStripName(key) || set[key] {
+				continue
+			}
+			if _, done := previous[key]; done {
+				continue
+			}
+			previous[key] = &old
+			if err := os.Unsetenv(key); err != nil {
+				restore()
+				die("deskd: cannot select cell custody: %v", err)
+			}
+		}
 	}
 	for _, pair := range pairs {
 		key, value, _ := strings.Cut(pair, "=")
-		if old, ok := os.LookupEnv(key); ok {
-			previous[key] = &old
-		} else {
-			previous[key] = nil
+		// A name set twice keeps the value from before the first set, so restore returns it.
+		if _, done := previous[key]; !done {
+			if old, ok := os.LookupEnv(key); ok {
+				previous[key] = &old
+			} else {
+				previous[key] = nil
+			}
 		}
 		if err := os.Setenv(key, value); err != nil {
 			restore()

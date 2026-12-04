@@ -786,6 +786,110 @@ func TestPeerShimFormRow(t *testing.T) {
 }
 
 // regression: #5877
+func TestPeerShimLinkFormRow(t *testing.T) {
+	w := newPeerWorld(t)
+	d := w.complete(t, "p")
+	c := loadCell("p")
+	const row = "desk-verb shims are the peer form"
+	verb := filepath.Join(w.bin, "deskpr")
+	h := *c
+	h.Kind = "house"
+	// A link in the shim dir to a house-form shim, inside or outside the cell, is read through.
+	for _, target := range []string{filepath.Join(d, "bin", "deskpr"), filepath.Join(w.tmp, "house-shim")} {
+		must(t, os.MkdirAll(filepath.Dir(target), 0o755))
+		must(t, os.WriteFile(target, []byte(shimBody(&h, filepath.Join(d, "shim-gh"), verb)), 0o755))
+		link := filepath.Join(d, "shim", "deskpr")
+		_ = os.Remove(link)
+		must(t, os.Symlink(target, link))
+		if !anyContains(misses(c.peerCustodyRows(nil)), row+": "+filepath.Join(d, "shim")) {
+			t.Errorf("a link to a house-form shim (%s) passes the shim row", target)
+		}
+		must(t, os.WriteFile(target, []byte(shimBody(c, filepath.Join(d, "shim-gh"), verb)), 0o755))
+		if anyContains(misses(c.peerCustodyRows(nil)), row) {
+			t.Errorf("a link to a peer-form shim (%s) fails the shim row", target)
+		}
+	}
+	// A link to a plain binary (no shim marker) is not a shim.
+	must(t, os.Remove(filepath.Join(d, "shim", "deskpr")))
+	must(t, os.Symlink(verb, filepath.Join(d, "shim", "deskpr")))
+	if anyContains(misses(c.peerCustodyRows(nil)), row) {
+		t.Error("a link to a plain desk-tools binary fails the shim row")
+	}
+}
+
+// regression: #5877
+func TestPeerRepoGitConfigRow(t *testing.T) {
+	const row = "holds no credential"
+	const secret = "fixture-value-never-printed"
+	git := func(t *testing.T, repo string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	t.Run("clean repository and ssh remote pass", func(t *testing.T) {
+		w := newPeerWorld(t)
+		w.complete(t, "p")
+		git(t, w.repo, "remote", "add", "origin", "git@github.com:example-org/example-repo.git")
+		git(t, w.repo, "config", "credential.helper", "")
+		if m := misses(loadCell("p").peerCustodyRows(nil)); len(m) > 0 {
+			t.Fatalf("clean repository config misses:\n%s", strings.Join(m, "\n"))
+		}
+	})
+	cases := []struct {
+		name string
+		args [][]string
+	}{
+		{"local helper", [][]string{{"config", "credential.helper", "store"}}},
+		{"url-scoped helper", [][]string{{"config", "credential.https://example.invalid.helper", "!echo " + secret}}},
+		{"extraheader", [][]string{{"config", "http.extraheader", "Authorization: Bearer " + secret}}},
+		{"url-scoped extraheader", [][]string{{"config", "http.https://example.invalid/.extraheader", "Authorization: Bearer " + secret}}},
+		{"remote userinfo", [][]string{{"remote", "add", "origin", "https://x-access-token:" + secret + "@example.invalid/o/r.git"}}},
+		{"pushurl userinfo", [][]string{{"remote", "add", "origin", "https://example.invalid/o/r.git"}, {"config", "remote.origin.pushurl", "https://" + secret + "@example.invalid/o/r.git"}}},
+		{"insteadof userinfo", [][]string{{"config", "url.https://u:" + secret + "@example.invalid/.insteadof", "https://example.invalid/"}}},
+		{"worktree helper", [][]string{{"config", "extensions.worktreeConfig", "true"}, {"config", "--worktree", "credential.helper", "store"}}},
+	}
+	for _, tc := range cases {
+		for _, where := range []string{"repo", "root"} {
+			t.Run(tc.name+" in "+where, func(t *testing.T) {
+				w := newPeerWorld(t)
+				d := w.complete(t, "p")
+				target := w.repo
+				if where == "root" {
+					target = filepath.Join(w.tmp, "root2")
+					must(t, os.MkdirAll(filepath.Join(target, "docs", "streams"), 0o700))
+					gitInit(t, target)
+					appendCellEnv(t, d, "CELL_ROOTS=example-org/example-repo="+w.repo+",example-org/second="+target)
+				}
+				for _, a := range tc.args {
+					git(t, target, a...)
+				}
+				rows := loadCell("p").peerCustodyRows(nil)
+				m := misses(rows)
+				if !anyContains(m, row) || !anyContains(m, target) {
+					t.Fatalf("no MISS naming %s; misses:\n%s", target, strings.Join(m, "\n"))
+				}
+				for _, r := range rows {
+					if strings.Contains(r.text, secret) {
+						t.Errorf("row prints the value: %q", r.text)
+					}
+				}
+			})
+		}
+	}
+	t.Run("unreadable repository config fails closed", func(t *testing.T) {
+		w := newPeerWorld(t)
+		w.complete(t, "p")
+		must(t, os.WriteFile(filepath.Join(w.repo, ".git", "config"), []byte("[core\n"), 0o600))
+		if m := misses(loadCell("p").peerCustodyRows(nil)); !anyContains(m, w.repo) {
+			t.Fatalf("a broken repository config passes: %v", m)
+		}
+	})
+}
+
+// regression: #5877
 func TestOwnIdentityDeskdCustody(t *testing.T) {
 	enter := func(c *Cell) (restore func(), code int) {
 		defer func() {
@@ -845,12 +949,17 @@ func TestOwnIdentityDeskdCustody(t *testing.T) {
 		w := newPeerWorld(t)
 		w.complete(t, "p")
 		c := loadCell("p")
+		t.Setenv("SSH_AUTH_SOCK", "/op/agent")
 		restore, code := enter(c)
 		if code != 0 {
 			t.Fatalf("enterDeskCustody refused a passing peer cell: %d", code)
 		}
 		got := map[string]string{"HOME": os.Getenv("HOME"), "ASSAY_CONFIG_HOME": os.Getenv("ASSAY_CONFIG_HOME"), deskkit.EnvCellIdentityHome: os.Getenv(deskkit.EnvCellIdentityHome)}
+		_, agentHeld := os.LookupEnv("SSH_AUTH_SOCK")
 		restore()
+		if agentHeld || os.Getenv("SSH_AUTH_SOCK") != "/op/agent" {
+			t.Errorf("deskd custody: SSH_AUTH_SOCK held in custody=%v, restored=%q", agentHeld, os.Getenv("SSH_AUTH_SOCK"))
+		}
 		want := map[string]string{"HOME": c.Home, "ASSAY_CONFIG_HOME": c.Config, deskkit.EnvCellIdentityHome: c.Config}
 		for k, v := range want {
 			if got[k] != v {

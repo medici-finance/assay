@@ -251,9 +251,10 @@ var UnresolvedArgv = []Allowance{
 	},
 	{
 		Key: "cmd/cellctl/peer.go::Cell.peerEffectiveGitConfig::<unresolved>",
-		Reason: "runs `git config --list --show-origin -z` with the real git found on PATH past the peer " +
-			"cell's own git wrapper, under the composed window environment, outside any repository, to " +
-			"read which config files and credential helper the window's git would load (#5877). It " +
+		Reason: "runs `git config --list --show-scope --show-origin -z` with the real git found on PATH " +
+			"past the peer cell's own git wrapper, under the composed window environment, outside any " +
+			"repository and inside CELL_REPO and each CELL_ROOTS checkout, to read which config files, " +
+			"credential helpers and credential-bearing keys the window's git would load (#5877). It " +
 			"reads local config only; it is not a forge CLI and reaches no network.",
 	},
 	{

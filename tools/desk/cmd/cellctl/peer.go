@@ -13,8 +13,10 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -318,26 +320,85 @@ func (c *Cell) peerCustodyRows(shell []string) []custodyRow {
 	return rows
 }
 
-// peerComposedRows are the rows read from a composed window: its identity names and what its
-// git reads.
+// peerComposedRows are the rows read from a composed window: its identity names, what its
+// git reads outside any repository, and the repository-scope config of every checkout it works in.
 func (c *Cell) peerComposedRows(composed []string) []custodyRow {
 	rows := c.peerEnvRows(composed)
 	cellReal, cellErr := filepath.EvalSymlinks(c.Dir)
-	origins, helper, err := c.peerEffectiveGitConfig(composed)
+	entries, err := c.peerEffectiveGitConfig(composed, "")
 	if err != nil {
-		return append(rows, custodyRow{false, fmt.Sprintf("window git config readable (git config --list --show-origin, outside any repository): %v", err)})
-	}
-	var outside []string
-	for _, o := range origins {
-		p, isFile := strings.CutPrefix(o, "file:")
-		r, rerr := filepath.EvalSymlinks(p)
-		if !isFile || cellErr != nil || rerr != nil || !pathWithin(r, cellReal) {
-			outside = append(outside, o)
+		rows = append(rows, custodyRow{false, fmt.Sprintf("window git config readable (git config --list --show-origin, outside any repository): %v", err)})
+	} else {
+		var outside []string
+		seen := map[string]bool{}
+		for _, e := range entries {
+			if seen[e.origin] {
+				continue
+			}
+			seen[e.origin] = true
+			p, isFile := strings.CutPrefix(e.origin, "file:")
+			r, rerr := filepath.EvalSymlinks(p)
+			if !isFile || cellErr != nil || rerr != nil || !pathWithin(r, cellReal) {
+				outside = append(outside, e.origin)
+			}
 		}
+		helper := false
+		for _, e := range entries {
+			helper = helper || gitConfigHelper(e.key, e.value)
+		}
+		rows = append(rows,
+			custodyRow{len(outside) == 0, "window git config names only files in the cell" + listSuffix(outside)},
+			custodyRow{!helper, "window git config sets no non-empty credential.helper"})
 	}
-	return append(rows,
-		custodyRow{len(outside) == 0, "window git config names only files in the cell" + listSuffix(outside)},
-		custodyRow{!helper, "window git config sets no non-empty credential.helper"})
+	return append(rows, c.peerRepoConfigRows(composed)...)
+}
+
+// peerRepoConfigRows read the repository and worktree scope of CELL_REPO and every CELL_ROOTS
+// checkout, the config the window's git adds inside them, and refuse one that carries a
+// credential: a credential helper, an extra HTTP header, a cookie file, an askpass program, or
+// a URL with userinfo. A row names the checkout and the key names only, never a value, and a
+// checkout whose config cannot be read fails closed.
+func (c *Cell) peerRepoConfigRows(composed []string) []custodyRow {
+	var rows []custodyRow
+	seen := map[string]bool{}
+	repos := []string{c.Repo}
+	for _, e := range rootEntries(c.Env.Get("CELL_ROOTS")) {
+		repos = append(repos, e[1])
+	}
+	for _, repo := range repos {
+		id := repo
+		if r, err := filepath.EvalSymlinks(repo); err == nil {
+			id = r
+		}
+		if repo == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		const text = "repository git config (local and worktree scope) holds no credential: %s"
+		if !isGitCheckout(repo) {
+			rows = append(rows, custodyRow{false, fmt.Sprintf(text+" (not a git checkout)", repo)})
+			continue
+		}
+		entries, err := c.peerEffectiveGitConfig(composed, repo)
+		if err != nil {
+			rows = append(rows, custodyRow{false, fmt.Sprintf(text+" (unreadable: %v)", repo, err)})
+			continue
+		}
+		var held []string
+		named := map[string]bool{}
+		for _, e := range entries {
+			if e.scope != "local" && e.scope != "worktree" {
+				continue
+			}
+			if name := e.scope + " " + gitConfigKeyShape(e.key); gitConfigCredential(e.key, e.value) && !named[name] {
+				named[name] = true
+				held = append(held, name)
+			}
+		}
+		sort.Strings(held)
+		rows = append(rows, custodyRow{len(held) == 0, fmt.Sprintf(text, repo) + listSuffix(held)})
+	}
+	return rows
 }
 
 // peerRosterParses is rosterParses with the config home pinned to the cell's own as well as
@@ -398,51 +459,111 @@ func (c *Cell) peerEnvRows(composed []string) []custodyRow {
 	}
 }
 
-// peerEffectiveGitConfig reads what the window's git reads: `git config --list --show-origin`
-// under the composed environment as the cell's git wrapper runs it (HOME and XDG_CONFIG_HOME at
-// the cell home), from the cell home with discovery stopped there, so no repository config is
-// read. It returns every origin (never a value) and whether any non-empty credential.helper is
-// set.
-func (c *Cell) peerEffectiveGitConfig(composed []string) (origins []string, helper bool, err error) {
+// gitConfigEntry is one `git config --list --show-scope --show-origin` entry.
+type gitConfigEntry struct{ scope, origin, key, value string }
+
+// peerEffectiveGitConfig reads what the window's git reads: `git config --list --show-scope
+// --show-origin` under the composed environment as the cell's git wrapper runs it (HOME and
+// XDG_CONFIG_HOME at the cell home). With repo empty it runs from the cell home with discovery
+// stopped there, so no repository config is read; with repo set it runs inside that checkout, so
+// its repository and worktree scope are read as well. The caller never prints a value.
+func (c *Cell) peerEffectiveGitConfig(composed []string, repo string) ([]gitConfigEntry, error) {
 	git, gerr := c.realGit()
 	if gerr != nil {
-		return nil, false, gerr
+		return nil, gerr
 	}
 	env := envSet(composed, "HOME", c.Home)
 	env = envSet(env, "XDG_CONFIG_HOME", filepath.Join(c.Home, ".config"))
-	env = envSet(env, "GIT_CEILING_DIRECTORIES", c.Home)
 	env = envUnset(env, "GIT_DIR")
 	env = envUnset(env, "GIT_WORK_TREE")
-	cmd := exec.Command(git, "config", "--list", "--show-origin", "-z")
+	dir := repo
+	if repo == "" {
+		dir = c.Home
+		env = envSet(env, "GIT_CEILING_DIRECTORIES", c.Home)
+	} else {
+		env = envUnset(env, "GIT_CEILING_DIRECTORIES")
+	}
+	cmd := exec.Command(git, "config", "--list", "--show-scope", "--show-origin", "-z")
 	cmd.Env = env
-	cmd.Dir = c.Home
+	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
 		// Exit 1 with no output is an empty config.
 		if errors.As(err, &ee) && ee.ExitCode() == 1 && len(out) == 0 {
-			return nil, false, nil
+			return nil, nil
 		}
-		return nil, false, fmt.Errorf("git config: %v", err)
+		return nil, fmt.Errorf("git config: %v", err)
 	}
-	// -z: origin NUL key NEWLINE value NUL ...
+	// -z: scope NUL origin NUL key NEWLINE value NUL ...
 	fields := strings.Split(string(out), "\x00")
-	seen := map[string]bool{}
-	for i := 0; i+1 < len(fields); i += 2 {
-		origin := fields[i]
-		key, value, _ := strings.Cut(fields[i+1], "\n")
-		if !seen[origin] {
-			seen[origin] = true
-			origins = append(origins, origin)
-		}
-		if strings.EqualFold(key, "credential.helper") && strings.TrimSpace(value) != "" {
-			helper = true
-		}
-		if strings.HasPrefix(strings.ToLower(key), "credential.") && strings.HasSuffix(strings.ToLower(key), ".helper") && strings.TrimSpace(value) != "" {
-			helper = true
-		}
+	var entries []gitConfigEntry
+	for i := 0; i+2 < len(fields); i += 3 {
+		key, value, _ := strings.Cut(fields[i+2], "\n")
+		entries = append(entries, gitConfigEntry{fields[i], fields[i+1], strings.ToLower(key), value})
 	}
-	return origins, helper, nil
+	return entries, nil
+}
+
+// gitConfigHelper reports a non-empty credential.helper or credential.<url>.helper.
+func gitConfigHelper(key, value string) bool {
+	return strings.HasPrefix(key, "credential.") && strings.HasSuffix(key, ".helper") && strings.TrimSpace(value) != ""
+}
+
+// gitConfigCredential reports a repository config entry that hands git a credential: a helper,
+// an extra HTTP header or cookie file, an askpass program, or a URL carrying userinfo in a
+// remote, an insteadOf rewrite (either side) or a URL-scoped section name.
+func gitConfigCredential(key, value string) bool {
+	section, rest, _ := strings.Cut(key, ".")
+	sub, name := "", rest
+	if i := strings.LastIndex(rest, "."); i >= 0 {
+		sub, name = rest[:i], rest[i+1:]
+	}
+	nonEmpty := strings.TrimSpace(value) != ""
+	switch {
+	case gitConfigHelper(key, value):
+		return true
+	case section == "http" && (name == "extraheader" || name == "cookiefile") && nonEmpty:
+		return true
+	case key == "core.askpass" && nonEmpty:
+		return true
+	case section == "remote" && (name == "url" || name == "pushurl") && urlHasUserinfo(value):
+		return true
+	case section == "url" && (urlHasUserinfo(sub) || ((name == "insteadof" || name == "pushinsteadof") && urlHasUserinfo(value))):
+		return true
+	}
+	return sub != "" && urlHasUserinfo(sub)
+}
+
+// urlHasUserinfo reports a URL that carries a credential: any userinfo on http(s), a password
+// on any scheme, or a value that does not parse. An scp-like or ssh user (git@host) is not one.
+func urlHasUserinfo(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	scheme, rest, ok := strings.Cut(raw, "://")
+	if !ok {
+		return false
+	}
+	host, _, _ := strings.Cut(rest, "/")
+	at := strings.LastIndex(host, "@")
+	if at < 0 {
+		return false
+	}
+	user, pass, hasPass := strings.Cut(host[:at], ":")
+	switch strings.ToLower(scheme) {
+	case "http", "https", "ftp", "ftps":
+		return user != "" || hasPass
+	}
+	return hasPass && pass != ""
+}
+
+// gitConfigKeyShape is a key with its URL subsection elided, so a row never prints a URL that
+// may hold the credential it reports.
+func gitConfigKeyShape(key string) string {
+	section, rest, _ := strings.Cut(key, ".")
+	if i := strings.LastIndex(rest, "."); i >= 0 {
+		return section + ".<subsection>." + rest[i+1:]
+	}
+	return key
 }
 
 // gitconfigEmptyHelper reports whether file sets credential.helper, and every value it sets is
@@ -573,11 +694,19 @@ func (c *Cell) peerForeignShims() []string {
 	var bad []string
 	for _, en := range ents {
 		p := filepath.Join(dir, en.Name())
-		st, lerr := os.Lstat(p)
-		if lerr != nil || !st.Mode().IsRegular() {
+		// A link is read through: genShims links <cell>/bin into this directory, and a link to a
+		// house-form shim runs exactly as one. A dangling link runs nothing.
+		st, serr := os.Stat(p)
+		if serr != nil {
+			if !errors.Is(serr, os.ErrNotExist) {
+				bad = append(bad, en.Name())
+			}
 			continue
 		}
-		b, rerr := os.ReadFile(p)
+		if !st.Mode().IsRegular() {
+			continue
+		}
+		b, rerr := readShimCandidate(p)
 		if rerr != nil {
 			bad = append(bad, en.Name())
 			continue
@@ -592,6 +721,30 @@ func (c *Cell) peerForeignShims() []string {
 	}
 	sort.Strings(bad)
 	return bad
+}
+
+// readShimCandidate reads p unless it opens with a native executable's magic number (ELF,
+// Mach-O, PE), which is never a shim, so a linked desk-tools binary is not read whole.
+func readShimCandidate(p string) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }() // read-only: a close error loses nothing
+	head := make([]byte, 4)
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	head = head[:n]
+	for _, magic := range [][]byte{{0x7f, 'E', 'L', 'F'}, {0xfe, 0xed, 0xfa, 0xce}, {0xfe, 0xed, 0xfa, 0xcf},
+		{0xce, 0xfa, 0xed, 0xfe}, {0xcf, 0xfa, 0xed, 0xfe}, {0xca, 0xfe, 0xba, 0xbe}, {'M', 'Z'}} {
+		if bytes.HasPrefix(head, magic) {
+			return nil, nil
+		}
+	}
+	rest, err := io.ReadAll(f)
+	return append(head, rest...), err
 }
 
 // requirePeerCustody refuses verb on a peer cell that fails any custody row, before any window
@@ -716,11 +869,11 @@ still runs as your OS user, so a process that calls git by absolute path, reads 
 directly or talks to the keychain is out of reach here. Per-role OS identity is a
 separate change. Within that boundary:
 
-- The custody rows read the window's global git config only, never the checkout's own
-  ` + "`.git/config`" + `: keep credentials out of that file.
+- The custody rows refuse a credential in the repository config of CELL_REPO or any
+  CELL_ROOTS checkout (a helper, an extra header, a URL with userinfo).
 - The marker refusals apply only where the marker is set, as in this cell's windows.
-- Helpers cellctl starts for this cell (deskwt, gc) drop the shell's identity variables and
-  otherwise inherit the launching shell's environment.
+- Helpers cellctl starts for this cell (deskwt, gc, deskd) are composed as the window is:
+  the shell's identity, git, ssh and netrc variables are removed.
 - A per-run ` + "`--kind`" + ` other than peer is refused for this cell, and no kind change leads out of
   peer: scaffold a new cell of the kind you want.
 

@@ -545,8 +545,8 @@ harness, plugin, run dir; deskd `n/a` with `DESKD=0`) and then the custody rows:
   resolves to a regular 0600 file inside the cell;
 - with `DESKD=1`, `DESKD_APP_PEM` resolves to a regular 0600 file inside the cell;
 - every generated desk-verb shim in `<cell>/shim` is the peer form (it pins the cell home and never
-  reads the operator's gh login); a house-form shim MISSes until it is removed, and the next launch
-  regenerates it;
+  reads the operator's gh login), a link there read through to its target; a house-form shim
+  MISSes until it is removed, and the next launch regenerates it;
 - the gh config is a real directory, not the operator's;
 - `.gitconfig` is a regular file, never a link, and sets the empty `credential.helper`;
 - an `ok` row listing the names the composition strips from this launching shell (names only);
@@ -554,21 +554,25 @@ harness, plugin, run dir; deskd `n/a` with `DESKD=0`) and then the custody rows:
   names carry only the cell's values (the row names the variable, never its value);
 - the composed window's effective git config (`git config --list --show-origin`, outside any
   repository) names only files in the cell and sets no non-empty credential helper;
+- the repository and worktree scope of `CELL_REPO` and every `CELL_ROOTS` checkout, read by the same
+  git under the same composition from inside each, sets no credential helper, extra HTTP header,
+  cookie file or askpass program and no URL with userinfo (a remote URL or push URL, an `insteadOf`
+  rewrite, or a URL-scoped section); the row names the checkout and the key shape, never a value,
+  and a checkout whose config cannot be read MISSes;
 - `CELLCTL_DESKWT` is not `0` and `deskwt` is installed.
 
 `cellctl up` and `cellctl desk` run the same custody rows first and refuse on any MISS, naming each
 failing row, before a window opens. A per-run `--kind` other than `peer` on a peer cell is refused
-when the cell loads, before any shim is written or window opened. The helpers cellctl starts for a peer cell (deskwt, gc) drop the launching
-shell's identity variables.
+when the cell loads, before any shim is written or window opened. The helpers cellctl starts for a peer cell (deskwt, gc) and its deskd are
+composed as the window is: every identity, git, ssh and netrc name the launching shell carries is
+removed and the cell's own values are set.
 
 **What this boundary is.** The window still runs as the operator's OS user. Peer stops
 accidental use of the operator's credentials, and every desk verb fails closed. It is not
 isolation from a hostile process: a process that calls git by absolute path, reads the
 operator's files directly or talks to the keychain is out of reach here. That isolation
-comes from a per-role OS identity, which is desk-containers/40's scope. Two more limits: the
-git-config custody row reads the window's global git config outside any repository, never the
-configured checkout's own `.git/config`, so keep credentials out of that file; and the marker
-refusals apply only where the marker is set.
+comes from a per-role OS identity, which is desk-containers/40's scope. One more limit: the
+marker refusals apply only where the marker is set.
 
 **Changing the kind.** `cellctl set <cell> --kind peer` (or `CELL_KIND=peer`) is accepted from
 `k8s` or `scrubbed` only, and only when the cell as the change would leave it passes every custody
