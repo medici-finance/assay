@@ -203,6 +203,39 @@ it — a stale install otherwise produces a stale board with no signal. The tag 
 stamped at link time by `release-statusgen.yml`
 (`-ldflags "-X main.statusgenVersion=<tag>"`).
 
+### Replay coverage at an earlier commit
+
+```sh
+statusgen --coverage --brief <stream>/<NN> --coverage-replay-at <full-commit-sha> --json
+```
+
+The offline comparison applies the existing coverage evaluator to the checkout's
+Verify and Evidence sections at both `HEAD` and a named local ancestor. Each
+side reports per-row results, reasons and any available execution revision. Use
+an ancestor that contains the Evidence records to examine the effect of later
+pin or input changes. For example, a v2 record introduced after the supplied
+commit will still report a missing record there. Cross-repository attestations
+require separate source history and are outside this comparison.
+
+The output is advisory. No Verify rows run, and the command grants no closure
+credit. Omit `--json` for a text report.
+
+### Preview a prospective delivery binding
+
+`statusgen delivery-bind --dry-run --brief STREAM/NN --pr NUMBER --delivery SHA`
+checks one GitHub merge against checkout `HEAD` and the checkout's `origin/main`
+tip. Use `--root DIR` to name a checkout and supply an authorized `GH_TOKEN` for
+the forge reads. The command uses the existing PR attribution and exact-head
+review checks. It reads the brief's version and Verify table from the delivered
+tree, and reports the declared paths shared by the PR and the landed diff.
+It handles two-parent merges and one-parent landings of single-commit PRs. A
+one-parent landing of a multi-commit PR needs an independently recorded main
+tip from before the integration to distinguish squash from rebase.
+
+The JSON is a preview. The protected tag writer and binding admission for
+closeout will consume the corroborated fields after their own checks. The
+command creates no ref, allows no historical backfill, and grants no credit.
+
 ### `reconcile` — derive lifecycle state from PRs, witnesses and approvals
 
 `statusgen reconcile` is a positional sub-command (like `verifyrun`) that derives

@@ -361,6 +361,13 @@ type Issue struct {
 	// from the issue's opening. omitempty keeps every issue read that
 	// predates this field byte-identical in the golden corpus.
 	CreatedAt string `json:",omitempty"`
+	// UpdatedAt is the issue's last-update time (RFC3339) as the forge reports it, EMPTY where
+	// the read did not report one. Consumer: the forgechange issue read. omitempty keeps every
+	// issue read that predates this field byte-identical in the golden corpus.
+	UpdatedAt string `json:",omitempty"`
+	// Confidential is GitLab's confidential-issue flag. GitHub has no such flag and leaves it
+	// false. Consumer: the forgechange issue comment, which refuses a confidential issue.
+	Confidential bool `json:",omitempty"`
 }
 
 // Review is one review/approval on a change (GitHub review ↔ GitLab MR approval). CommitID
@@ -550,6 +557,10 @@ type EditChangeInput struct {
 // interface's own parameter names) does not read a `query` argument as an endpoint address.
 type SearchIssuesInput struct {
 	Query string
+	// OpenOnly scopes the free-text search to OPEN issues on the backend (`is:open` on GitHub,
+	// `state=opened` on GitLab), so closed issues cannot fill the forge's one result page ahead of
+	// the open ones a dedupe must score. It applies to free-text mode only.
+	OpenOnly bool
 	// DecisionGateMarkers selects the fixed, repo-scoped decision-marker discovery
 	// query instead of free text. Both backends walk every page or return an error;
 	// only this mode carries Body. Query must be empty in this mode. Consumers must
@@ -683,6 +694,11 @@ type Comment struct {
 	// check (forge-neutral brief 35). omitempty keeps every comment read that predates this field
 	// byte-identical in the golden corpus.
 	UpdatedAt string `json:",omitempty"`
+	// Internal marks a GitLab internal note (formerly "confidential"), which only project
+	// members of Reporter rank and above can read. GitHub has no such note and leaves it false.
+	// Consumer: the forgechange issue comment read, which excludes internal notes. omitempty
+	// keeps every comment read that predates this field byte-identical in the golden corpus.
+	Internal bool `json:",omitempty"`
 }
 
 // CommentRef identifies a comment that was just posted. ID is the SAME opaque id

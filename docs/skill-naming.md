@@ -22,7 +22,7 @@ to carry.
 
 | Category | What it is | Form | Examples |
 |---|---|---|---|
-| **Role / desk** | A standing window an agent *becomes*. Two kinds: the three **brief-pipeline automation loops** that each own a lifecycle phase (`worker-desk`, `pr-review-desk`, `verify-desk`) and the single **coordinator** (`the-desk`) that orchestrates them — not itself a loop. (A fourth role skill, `issue-loop`, runs the inbound/issue queue — a separate loop that feeds briefs into the pipeline; it is also a rename candidate to `issue-desk` in §5.) | **`<role>-desk` suffix** (noun) | `worker-desk`, `pr-review-desk`, `verify-desk`; coordinator `the-desk` |
+| **Role / desk** | A standing window an agent *becomes*. Two kinds: the three **brief-pipeline automation loops** that each own a lifecycle phase (`worker-desk`, `review-desk`, `verify-desk`) and the single **coordinator** (`the-desk`) that orchestrates them — not itself a loop. (A fourth role skill, `issue-loop`, runs the inbound/issue queue — a separate loop that feeds briefs into the pipeline; it is also a rename candidate to `issue-desk` in §5.) | **`<role>-desk` suffix** (noun) | `worker-desk`, `review-desk`, `verify-desk`; coordinator `the-desk` |
 | **Action** | Do one thing and stop | **`verb-noun`** | `author-brief`, `ship-release`, `smoke-test` |
 | **Domain / tool** | Project-specific diagnostics/ops over a named subsystem | **`<domain>-<thing>` prefix** | `payments-auth-doctor`, `payments-query`, `deploy-ops` |
 
@@ -66,7 +66,7 @@ Two homes, and the **name itself signals which**:
   same bare name from shadowing the project one (see the plugin `skills/README.md`).
 - **Membership rule:** a methodology skill must be domain-neutral. If you want a project domain token in the name of
   an `assay:` skill, it belongs in `.claude/skills/` instead.
-- The canonical `assay:` skills (`author-brief`, `worker-desk`, `pr-review-desk`, `verify-desk`,
+- The canonical `assay:` skills (`author-brief`, `worker-desk`, `review-desk`, `verify-desk`,
   `the-desk`) are the five core members; repo entries for them are thin pointers to the canonical
   bodies.
 
@@ -85,11 +85,11 @@ active records… Triggers: 'is the API up', '400 Missing required field', 413 o
 /v2/records, CORS blocked from localhost:5173."*
 
 **Bad** (workflow leaking in): *"…Reads STATUS.md Next-up (already priority + staleness + 2-per-stream-
-capped), dispatches one worker per brief, and hands the resulting draft PRs to the pr-review-desk
+capped), dispatches one worker per brief, and hands the resulting draft PRs to the review-desk
 window."* — that second sentence is a workflow summary; move it to the body.
 
 **Audit finding — description-trim (non-breaking) is the real migration action:** `batch-fanout`,
-`pr-review-desk`, `verify-desk`, and `the-desk` all carry step-by-step workflow + persona narration in
+`review-desk`, `verify-desk`, and `the-desk` all carry step-by-step workflow + persona narration in
 their descriptions. Trim them to triggers-only. The domain skills (`payments-*`, `deploy-ops`, `ship-release`)
 are already close to the model.
 
@@ -108,7 +108,7 @@ that bar, **almost everything is kept** — the scheme mostly ratifies what exis
 | `debug-agent` | action/domain | **KEEP** | Verb-noun, reads fine. |
 | `deploy-ops` | domain | **KEEP** | `deploy-*` prefix; `-ops` clear. |
 | `issue-loop` | role | **RENAME → `issue-desk`** | A `-desk` role named by mechanism, not function — same pattern as `batch-fanout`. Runs the inbound/issue-queue (the front-door twin of `pr-review-desk`), feeding briefs into the pipeline. By convention belongs with the `-desk` suffix. |
-| `pr-review-desk` | role | **KEEP** | Correct `-desk` suffix. |
+| `pr-review-desk` | role | **RENAME → `review-desk`** | Kept at first for its `-desk` suffix, but it was the one phase role still named after its object (PRs) rather than its phase, beside `worker-desk` and `verify-desk`. Renamed later, the same way as the two above: `pr-review-desk` stays a permanent alias everywhere a loop name is read (stop flags, `DESK_LOOP`, cellctl role arguments, worktrees, claims), the skill keeps a deprecated redirect stub for at least one release, and the `to:reviewer` / `raised-by:reviewer` labels do not change. The published container image keeps its name until a separate decision. |
 | `ship-release` | action | **KEEP** | Correct verb-noun. |
 | `smoke-test` | action | **KEEP** | Established test-type noun. |
 | `the-desk` | role (coordinator) | **KEEP** | The **coordinator** that orchestrates the three brief-pipeline automation loops — NOT itself a loop. The definite article marks the singular orchestrator; `/the-desk` entry point. |
@@ -116,7 +116,7 @@ that bar, **almost everything is kept** — the scheme mostly ratifies what exis
 
 **Net: two renames** — `batch-fanout` → `worker-desk` and `issue-loop` → `issue-desk`, so the role
 skills are consistently `<role>-desk`, the three **brief-pipeline automation loops** are consistently
-`<phase>-desk` (`worker-desk` / `pr-review-desk` / `verify-desk`), and `the-desk` is the coordinator
+`<phase>-desk` (`worker-desk` / `review-desk` / `verify-desk`), and `the-desk` is the coordinator
 that runs them — no exception to carry. `issue-desk` is the inbound loop (issues → briefs), feeding
 the pipeline rather than part of it. Everything else is kept. The rename is a coordinated change (skill
 dir + `name:` field + the handful of by-name refs); sequence it after in-flight PRs that target the

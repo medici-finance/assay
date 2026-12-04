@@ -175,6 +175,9 @@ func isAppTokenHelper(helper, appTokenPath string) bool {
 	return sameFile(path, want)
 }
 
+// ParseAppTokenHelper is parseAppTokenHelper for callers outside this package.
+func ParseAppTokenHelper(h string) (name, path string, ok bool) { return parseAppTokenHelper(h) }
+
 // parseAppTokenHelper splits a helper built by AppTokenHelper back into its username and token
 // path. ok is false for any other command.
 func parseAppTokenHelper(h string) (name, path string, ok bool) {

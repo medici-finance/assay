@@ -397,15 +397,15 @@ def candidate_images():
     need(record.get('source_revision') == candidate.get('source_revision'), 'candidate source differs')
     sys.path.insert(0, str(ROOT / 'tools/release'))
     try:
-        from images_contract import LEGACY_NAMES, NAMES, validate
+        from images_contract import validate
     finally:
         sys.path.pop(0)
     refs = {item['name']: item['ref'] for item in record['images']}
     try:
-        # The pinned v1.0.65 candidate record predates deskd; accept that set by name.
+        # The candidate is stamped from each release's own record, so it carries
+        # the full current set (deskd included); a pre-deskd record is refused.
         images = validate(record, record['version'], record['source_revision'],
-                          refs['verify-runner'] + '\n', 'medici-finance/assay',
-                          names=(NAMES, LEGACY_NAMES))
+                          refs['verify-runner'] + '\n', 'medici-finance/assay')
     except (KeyError, ValueError, TypeError) as error:
         raise Invalid('candidate record is not actual release-images-v1') from error
     need(candidate.get('images') == {role: images[role] for role in roles()}, 'candidate image consumers differ')

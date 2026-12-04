@@ -30,6 +30,36 @@
       "file": "github.go",
       "old": "\traw, err := readCapped(resp.Body, \"GET \"+url, maxAPIBodyBytes)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tvar batch []ghReleaseMeta",
       "new": "\traw, err := io.ReadAll(resp.Body)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tvar batch []ghReleaseMeta"
+    },
+    {
+      "name": "candidate currency never fails (a pin lagging past the grace window is only a note)",
+      "file": "candidate.go",
+      "old": "\tif l.lag <= currencyGrace {\n\t\tc.notef(\"%s pins %s;",
+      "new": "\tif true {\n\t\tc.notef(\"%s pins %s;"
+    },
+    {
+      "name": "candidate record copy is never compared with the published checksums.txt",
+      "file": "candidate.go",
+      "old": "\t} else if want != recSHA {\n\t\tc.failf(\"%s hashes to %s but release",
+      "new": "\t} else if want != recSHA && false {\n\t\tc.failf(\"%s hashes to %s but release"
+    },
+    {
+      "name": "candidate consumers are never read (workloads may name any image)",
+      "file": "candidate.go",
+      "old": "\tfor _, consumer := range candidateConsumers {\n\t\tc.checkConsumer(root, consumer, refs)\n\t}",
+      "new": "\tfor range candidateConsumers {\n\t}"
+    },
+    {
+      "name": "candidate record_sha256 is not compared with the record copy",
+      "file": "candidate.go",
+      "old": "\tif recSHA != cand.RecordSHA256 {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "stamp accepts a record the checksums do not list",
+      "file": "candidate.go",
+      "old": "\t} else if want != recSHA {\n\t\treturn \"\", fmt.Errorf",
+      "new": "\t} else if want != recSHA && false {\n\t\treturn \"\", fmt.Errorf"
     }
   ]
 }

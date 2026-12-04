@@ -28,7 +28,7 @@ func attestedRecord(t *testing.T) *int {
 			t.Errorf("record read for %s#%d, want %s#41", fr.Slug(), n, privateCIRepo)
 		}
 		return deskkit.WorkerReceipt{Issue: 41, Binding: deskkit.WorkerBinding{Version: 1, Run: attestRun,
-			Repo: privateCIRepo, Kit: "worker", Model: "opus-4.8", Tier: "strong"}}, nil
+			Repo: privateCIRepo, Kit: "worker", Branch: "feat/x", Model: "opus-4.8", Tier: "strong"}}, nil
 	}
 	t.Cleanup(func() { readWorkerRecordFn = old })
 	return &reads
@@ -112,5 +112,27 @@ func TestAuthoringNoLineUnaffected(t *testing.T) {
 	}
 	if *reads != 0 || !strings.Contains(out, authoringCond+" OK: no "+deskkit.WorkerAttestationLinePrefix) {
 		t.Errorf("no line must read no record (got %d) and say the condition does not apply:\n%s", *reads, out)
+	}
+}
+
+// regression: #8380
+// A change whose branch is not the record's (a re-cut) still refuses, but with no fix line:
+// `--stamp-only` would refuse that line, so the refusal names the branch mismatch instead.
+func TestAuthoringBranchNoFixLine(t *testing.T) {
+	s := attestedStub(t)
+	old := readWorkerRecordFn
+	readWorkerRecordFn = func(_ deskkit.Forge, _ deskkit.ForgeRepo, n int) (deskkit.WorkerReceipt, error) {
+		return deskkit.WorkerReceipt{Issue: n, Binding: deskkit.WorkerBinding{Version: 1, Run: attestRun,
+			Repo: privateCIRepo, Kit: "worker", Branch: "feat/original", Model: "opus-4.8", Tier: "strong"}}, nil
+	}
+	t.Cleanup(func() { readWorkerRecordFn = old })
+	var rc int
+	out := captureStderr(t, func() { rc = run([]string{"7", "--repo", privateCIRepo}) })
+	if rc != deskkit.ExitRefused || s.flipped() {
+		t.Fatalf("rc = %d flipped = %t, want %d and no flip:\n%s", rc, s.flipped(), deskkit.ExitRefused, out)
+	}
+	if strings.Contains(out, "deskdispatch --stamp-only") ||
+		!strings.Contains(out, `change branch "feat/x" != attested "feat/original"`) {
+		t.Errorf("the refusal must name the branch mismatch and print no fix line:\n%s", out)
 	}
 }

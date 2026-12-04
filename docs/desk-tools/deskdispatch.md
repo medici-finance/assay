@@ -51,12 +51,18 @@ route. `deskboard prs` lists, per open change, `authoringStamp` and `stampOnly` 
 description names a Worker-Attestation: record and the labels lack a complete authored-model /
 authored-tier pair. `stampOnly` is this verb's exact --stamp-only line, with --attestation,
 --model, --tier and --kit taken from the validated record. A record that does not validate is
-listed as refused or could-not-check, with no line. The coordinator runs that listing on every
+listed as refused or could-not-check, with no line. A change whose branch is not the record's
+branch (a re-cut) is listed as refused with the exact reason --stamp-only gives, and no line:
+the listing offers only a line this verb would take (#8380). The coordinator runs that listing on every
 sweep. Both ready-flip verbs (deskflip and deskpost ready) then hold the change in draft under
 the condition authoring-stamp. A change naming a record must carry the stamp-authority
 authored-* pair equal to the record's Model and Tier. An unstamped, indeterminate or mismatched
-pair refuses (exit 5) and prints the same line; an unreadable record is exit 6. A change with
-no line is unaffected. The shared implementation is deskkit.AuthoringStampGate.
+pair refuses (exit 5) and prints the same line, or, for a re-cut change, the --stamp-only
+refusal in its place. When the change's source branch could not be read, the refusal says so
+and prints no line, because whether --stamp-only would take one is unknown. An unreadable
+record is exit 6. A change with no line is unaffected. The
+shared implementation is deskkit.AuthoringStampGate, and deskkit.StampOnlyFix is the only
+producer of the line for all three readers.
 
 The shared model vocabulary is open: gpt-6-astra and gpt-6.1-sol round-trip unchanged.
 gpt-6-1-sol is also a valid opaque slug, not an alias for gpt-6.1-sol. Use the identifier
@@ -96,6 +102,46 @@ deskdispatch --attest-verifier --root HOME [--dry-run]
   search result cannot authorize another issue. Failed dispatch releases its claim and
   retains the worktree for recovery. Reacquire that claim before launching a recovered run.
   PENDING, failed, mismatched or unreadable stamps never admit verification.
+deskdispatch <item> --kit verifier ... --target-change N --target-head SHA
+  PRE-MERGE TARGET (#7623). Runs the Verify table at an UNMERGED change head instead of
+  merged main, so the verifier's credential meets code that review approved but no merge
+  has accepted. INERT TODAY: every target is refused, before the claim and at every use
+  point, until a credential-less, contained runner exists, because a host-lane row runs as
+  the desk's OS user with every same-user credential in reach (stored forge logins, App
+  key files, the credential helper, the ssh home, same-user sockets). The guards below
+  all still run and report. Default off: the repository must be listed on the owner-held roster key
+  ASSAY_VERIFIER_PREMERGE_REPOS (full owner/name slugs; a malformed value refuses the whole
+  roster) and on ASSAY_ALLOWED_REPOS. SHA is the full 40-hex head, already fetched into
+  --root (deskdispatch never fetches it); the home is cut detached at exactly SHA.
+  Admission requires the change open at exactly SHA, the reviewer App's own decisive
+  verdict at SHA APPROVED with no reviewer-App request for changes at SHA (human and other
+  Apps' reviews are not read), the reviewer App's security lane `Security-Review: pass` at
+  SHA in a submitted comment review of its own with no correctness verdict line, and no
+  security fail at SHA (one review body grants one lane: an approval that speaks for the
+  security lane is not the correctness approval), a head branch in the base repository (a fork, or an
+  unreadable head repository, refuses), an author who is a trusted role App or
+  accountable human on the roster, and a change author that is none of the verifier,
+  reviewer or dispatching desk Apps. The head is read again after the reviews, and the whole rule is
+  re-run at every --check-verifier and --attest-verifier: a moved head, a withdrawn
+  approval, a closed change or a removed opt-in refuses (exit 5), and an unreadable forge
+  is could-not-check (exit 6), never admitted. A pre-merge run never lands Evidence and is
+  never credited or scheduled; the merged-main run stays owed. Cross-repository briefs
+  and --cross-repo are refused.
+deskdispatch --stage-npm --root HOME --package DIR --cache CACHE [--build] [--brief PATH]
+  The admitted npm staging step (#7572), the npm counterpart of the container bracket's
+  Go module cache. The home must first pass local pre-work admission. It then runs
+  npm ci --offline --ignore-scripts --cache CACHE in the home-relative package DIR
+  against its attested package-lock.json (CACHE is filled before the run, outside the
+  home) and, with --build, the package's own build script. Both npm commands run under
+  an allow-listed environment with a fresh, empty HOME and TMPDIR, as an admitted
+  Verify row does, so no inherited token, npm config or proxy login reaches them. A
+  staged symlink must resolve, through its whole chain, to an existing path inside
+  its staged directory. It re-closes the home so the
+  step wrote nothing but DIR/node_modules (and DIR/dist with --build), and binds their
+  digest to the run record once. --check-verifier then passes over only those staged
+  directories, and only while they still hash to that digest; any other unattested file,
+  and any staged change, still refuses with exit 5. statusgen verifyrun writes the digest
+  on the host-lane witness as an Npm-Staging: sha256:<hex> line. Same-repository runs only.
 
 WORKER PRE-WORK (--attest-worker, opt-in). A fresh worker dispatch (no --pr) otherwise
 reports its stamp PENDING until the change opens. With --attest-worker (worker kits only;
@@ -110,6 +156,24 @@ description. Any failure (create, stamp, close, readback) releases the claim, ke
 worktree, emits NO prompt and exits 6; a record left behind stays open, never binds a
 change and, like the verifier's, is excluded from issue intake, boards and sweeps.
 --dry-run names the record it would create and writes nothing.
+
+A RE-CUT IS A FRESH DISPATCH (#8380). A worker attestation is bound to the branch its run
+was admitted on, and no verb re-attests an open change. When an attested change has to move
+to a new branch, close the re-cut change and dispatch the item fresh with --attest-worker. The
+new run gets its own record, its own branch and its own Worker-Attestation: line. Moving the
+binding onto an existing change was rejected for three reasons. The record is a PRE-WORK
+attestation: PrepareWorkerBinding reads the branch and base commit from the worktree the
+dispatcher allocated, before any work exists. A record minted for an open change's branch
+would attest a branch the dispatcher never allocated, after the work is done, which is the
+gap the pre-work record closes. The branch check in --stamp-only, the record's immutability
+and the distinct desk/worker actor check would all still pass for such a record, so none of
+them would notice it. And the only property that could stand in for allocation, that the new
+branch carries exactly the original run's tree, is not something the record binds today. The
+cost is a new change number and a fresh review of an unchanged tree. Do not remove the
+Worker-Attestation: line to clear the refusal. The gate would then treat the change as
+unattested and let it through, which discards the binding the change was dispatched under
+rather than satisfying it. deskboard prs lists a re-cut change as refused (above), so the
+coordinator sees the re-cut rather than a line that fails.
 
 STEPS, in order. Each prints one line; the first red one stops the dispatch and NAMES itself.
 

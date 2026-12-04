@@ -2,7 +2,7 @@
 brief: "assay:assay:agent-execution:04"
 title: "Qualify restored execution against ownership and external effects"
 why: "Restoring an environment cannot establish that its worker still owns the work or that an earlier publication failed. Integrated fault tests must catch duplicate effects and stale restored owners."
-wave: 12
+wave: 14
 depends: ["agent-execution/03", "graph-execution/21", "graph-execution/25"]
 unblocks: ["agent-execution/05"]
 effort: "M"

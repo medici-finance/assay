@@ -73,20 +73,17 @@ reviewable artifact, not a run.
   Until then the cellop sweep runs only by hand
   (`cd tools/desk && go run ./cmd/muhar -j 0 -spec internal/cellop/mutations.json`); its
   anchors are still dry-run on every PR by the muhar stale-anchor guard.
-- `assay-statusgen.yml` — a STAGED TWIN of the live `.github/workflows/assay-statusgen.yml`
-  carrying the decision-gate hold's network layer (`spec/lifecycle-v1.md` §4.5), alongside
-  the classified board push (#2910) described below, which `declared-changes.json` classes
-  `pending`: the
-  corroborate job gains `issues: read` and a `statusgen --decision-gate --pr <N>` step after
-  the corroborate step. The step has no shell path pre-filter: the binary decides from the
-  PR's own file listing whether the board (`docs/streams/` or `docs/archive/`) was touched, and
-  it exits 0 with a notice while the base-built statusgen predates `--decision-gate`. **Pending promotion**:
-  re-base on the live file (three-way) and copy it over the live one in a
-  maintainer-credentialled commit. Promoting it does NOT make the check required; that is a
-  separate branch-protection act. Until promotion, the hold's offline layer still runs in
-  `--lint`; the live corroborate step's `--corroborate --pr` runs the network lane only on PRs
-  that touch a findings entry; and `deskevidence` / `--close-verify` run the network check
-  themselves.
+- `assay-statusgen.yml` stages the decision-gate hold's network check
+  (`spec/lifecycle-v1.md` §4.5) and the classified board push (#2910) described below.
+  The live corroborate job already has `issues: read` and runs the base-built
+  `statusgen --corroborate --pr` on changes under `docs/streams/` or `docs/archive/`.
+  The staged twin adds a separate `statusgen --decision-gate --pr <N>` step after
+  corroboration. That command uses the PR file list to decide whether to check
+  the board. The step skips with a notice if the base binary predates the flag.
+  To promote the twin, reconcile it with the live workflow and have a maintainer
+  commit it. Making the check required is a separate branch-protection change.
+  The hold's offline check runs in `--lint`. `deskevidence` and `--close-verify`
+  run the network check themselves.
 - `verify-gate-open.yml` and `verify-gate-close.yml` — live workflow twins,
   byte-identical to their live counterparts and enforced by
   `declared-changes.json`. They carry the canonical adjudicated acceptance route
@@ -124,8 +121,9 @@ reviewable artifact, not a run.
   `python3 internal/cellcache/mutate.py --shard i/3` from `tools/desk` on path triggers for the
   cache, process and launcher packages, and fails on any `MISSED` mutant and on any
   `COULD-NOT-MUTATE` one (a mutant that does not compile, a `file` that escapes the module, a
-  stale anchor, a suite timeout). No existing job runs it: the suite takes about ten minutes, far
-  past what `ci.yml`'s `build-test` job should absorb per PR. That job instead runs the
+  stale anchor, a suite timeout). No existing job runs it: a full run takes hours (90 suite
+  runs, each capped by the suite limit in `docs/cellctl-go-cache.md`), far past what `ci.yml`'s
+  `build-test` job should absorb per PR. That job instead runs the
   `TestMutateGate*` tests, which prove each state the gate reports against a throwaway module.
   **Staged, not live** - a maintainer promotes it (`git mv ci/staged-workflows/cellcache-mutate.yml
   .github/workflows/cellcache-mutate.yml`); until then the gate is run by hand, as
@@ -176,6 +174,21 @@ reviewable artifact, not a run.
   ```
   git mv ci/staged-workflows/gremlins-daily.yml .github/workflows/gremlins-daily.yml
   git commit -m "ci: activate gremlins-daily.yml"
+  git push
+  ```
+- `go-analysis-debt-report.yml` — the weekly Go analysis debt report (#7421). The
+  pull-request `go-lint` gate compares each head with its merge base and fails only on what
+  the head adds, so main's existing findings no longer show on pull requests; this job lists
+  them. It runs `./actions/go-analysis` with `mode: report` on main only, exits 0 on any
+  complete scan whatever it found, and fails only when the scan could not complete.
+  **Reporting, never a gate**: it must not become a required check. Weekly cron at 04:29 UTC
+  on Mondays plus `workflow_dispatch`, `contents: read`, one concurrency group, writes
+  nothing to the repository. `go-analysis-debt-report.yml.pending` classifies it. **Staged,
+  not live** — a maintainer promotes it:
+  ```
+  git mv ci/staged-workflows/go-analysis-debt-report.yml .github/workflows/go-analysis-debt-report.yml
+  git rm ci/staged-workflows/go-analysis-debt-report.yml.pending
+  git commit -m "ci: activate go-analysis-debt-report.yml"
   git push
   ```
 - `assay-statusgen.yml` — sign-off digest part: the hourly `reconcile` job gains a read-only
