@@ -3,7 +3,8 @@ id: DR-verifyrun-pg-lane
 date: "2026-12-03"
 title: "Admitted Verify rows that need PostgreSQL get a disposable per-row server inside the witness Job's namespace, with only tag-declared values unscrubbed"
 consequence: major
-decided-by: "human:<name>"
+decided-by: "human:ian"
+ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7398004848"
 alternatives:
   - "Carve out the whole ASSAY_TEST_* prefix from the admitted-run scrub, inherited or generated (the original D1 ruling): superseded by the D1 amendment, because a prefix carve-out lets an undeclared or inherited value, ASSAY_TEST_DOCKER_* included, reach an admitted row."
   - "Add back only the one name ASSAY_TEST_POSTGRES_DSN with a generated value (the first D1 option): superseded by the prefix carve-out and then by the amendment, which ties the add-back to the names a row's own service:<name> Env tag declares."
@@ -19,14 +20,7 @@ accepted:
   - "Held briefs change their approved Verify tables through acceptance transitions after the lane ships; a brief already done reopens to awaiting verification until its re-run."
 ---
 
-**Transcribed rulings — ratification naming this record is owed.** Every design choice below
-was ruled on the decision issue by the driver's own account, each in an unedited comment
-linked on its own line. None of those comments names this record's id, so this record
-carries no `ruling:` link: under `spec/registers-v1.md` §7.5 a link to any of them would fail
-corroboration as `record-not-named`. The record is ratified when the driver posts one comment
-on medici-finance/assay#8271 that names `DR-verifyrun-pg-lane`; a follow-up
-commit then adds that comment as `ruling:`. Until then the corroborate check reports this
-record as unratified, by design, and no brief that cites it moves to `in-progress`.
+The driver [ratified this design record](https://github.com/medici-finance/assay/issues/8271#issuecomment-7398004848) for verifyrun-services/01 through /05. The ratification covers D1 through D7, including the D1 amendment and D3 clarification. Each brief retains its implementation and verification gates.
 
 The design and its threat model are in
 [docs/proposals/verifyrun-disposable-postgres/README.md](../../proposals/verifyrun-disposable-postgres/README.md).
