@@ -20,6 +20,10 @@ import (
 
 const errRedactSecret = "example-secret-value"
 
+// errRedactHead is a password prefix the Unicode-space cases put before the space, so a
+// redaction that masks only the text after the space still fails.
+const errRedactHead = "example-head-value"
+
 // chainErrCases are config shapes the resolver cannot judge, each carrying a userinfo
 // credential in the subsection name, with the redacted rendering the error must show.
 var chainErrCases = []struct {
@@ -35,6 +39,18 @@ var chainErrCases = []struct {
 	{
 		"encoded newline in userinfo",
 		"[credential \"u:" + errRedactSecret + "%0A@example.invalid\"]\n\thelper = store\n",
+		"<redacted>@example.invalid cannot be parsed as a partial URL",
+	},
+	// The partial-URL error quotes the subsection through oneLine before the exit redacts
+	// it, so a Unicode space in the userinfo must not become a token boundary on the way.
+	{
+		"no-break space in password",
+		"[credential \"u:" + errRedactHead + " " + errRedactSecret + "%0A@example.invalid\"]\n\thelper = store\n",
+		"<redacted>@example.invalid cannot be parsed as a partial URL",
+	},
+	{
+		"line separator before at",
+		"[credential \"u:" + errRedactSecret + "%0A @example.invalid\"]\n\thelper = store\n",
 		"<redacted>@example.invalid cannot be parsed as a partial URL",
 	},
 	{
@@ -65,7 +81,8 @@ func TestChainErrRedactsConfigName(t *testing.T) {
 			if cerr == nil {
 				t.Fatalf("credTransportMatchesApp = nil error; want could-not-check")
 			}
-			if msg := cerr.Error(); strings.Contains(msg, errRedactSecret) || !strings.Contains(msg, c.want) {
+			if msg := cerr.Error(); strings.Contains(msg, errRedactSecret) || strings.Contains(msg, errRedactHead) ||
+				!strings.Contains(msg, c.want) {
 				t.Fatalf("could-not-check error = %q\nwant it to contain %q and not the credential", msg, c.want)
 			}
 
@@ -74,7 +91,8 @@ func TestChainErrRedactsConfigName(t *testing.T) {
 			if chk.State != CouldNotCheck {
 				t.Fatalf("ambient transport check = %v (%q); want could-not-check", chk.State, chk.Detail)
 			}
-			if strings.Contains(chk.Detail+chk.Remediation, errRedactSecret) || !strings.Contains(chk.Detail, c.want) {
+			if all := chk.Detail + chk.Remediation; strings.Contains(all, errRedactSecret) ||
+				strings.Contains(all, errRedactHead) || !strings.Contains(chk.Detail, c.want) {
 				t.Fatalf("preflight Check detail = %q\nwant it to contain %q and not the credential", chk.Detail, c.want)
 			}
 		})
@@ -84,15 +102,62 @@ func TestChainErrRedactsConfigName(t *testing.T) {
 // regression: class credchain-error-redaction
 // The red verdict's detail quotes the helper command git would run; a helper that carries a
 // userinfo URL must reach the detail masked, through the same exit.
+// The helper command reaches the detail through oneLine, so the Unicode-space userinfos are
+// pinned here too, at the resolver exit and in the preflight Check that quotes the detail.
 func TestChainDetailRedactsHelper(t *testing.T) {
-	r := newChainRepo(t)
-	r.local("credential.helper", "!f(){ echo password=$(cat https://u:"+errRedactSecret+"@example.invalid/t); }; f")
-	ok, detail, err := credTransportMatchesApp(r.dir, chainURL, r.token)
-	if err != nil || ok {
-		t.Fatalf("credTransportMatchesApp = %v, %q, %v; want a red verdict", ok, detail, err)
+	for name, userinfo := range map[string]string{
+		"ascii":                    "u:" + errRedactSecret,
+		"no-break space":           "u:" + errRedactHead + " " + errRedactSecret,
+		"line separator before at": "u:" + errRedactSecret + " ",
+		"next line in password":    "u:" + errRedactHead + "\u0085" + errRedactSecret,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newChainRepo(t)
+			r.local("credential.helper", "!f(){ echo password=$(cat https://"+userinfo+"@example.invalid/t); }; f")
+			ok, detail, err := credTransportMatchesApp(r.dir, chainURL, r.token)
+			if err != nil || ok {
+				t.Fatalf("credTransportMatchesApp = %v, %q, %v; want a red verdict", ok, detail, err)
+			}
+			want := "https://<redacted>@example.invalid/t"
+			if strings.Contains(detail, errRedactSecret) || strings.Contains(detail, errRedactHead) ||
+				!strings.Contains(detail, want) {
+				t.Fatalf("red detail = %q\nwant it to contain %q and not the credential", detail, want)
+			}
+
+			p := PreflightProbes{CredHelperMatchesApp: credHelperMatchesAppProbe}
+			chk := checkAmbientTransport(p, Landing{Dir: r.dir, Remote: "origin"}, r.token, "the worker App", "")
+			if all := chk.Detail + chk.Remediation; strings.Contains(all, errRedactSecret) ||
+				strings.Contains(all, errRedactHead) || !strings.Contains(chk.Detail, want) {
+				t.Fatalf("preflight Check detail = %q\nwant it to contain %q and not the credential", chk.Detail, want)
+			}
+		})
 	}
-	if want := "https://<redacted>@example.invalid/t"; strings.Contains(detail, errRedactSecret) || !strings.Contains(detail, want) {
-		t.Fatalf("red detail = %q\nwant it to contain %q and not the credential", detail, want)
+}
+
+// regression: class normalise-before-redact
+// oneLine runs on text the redactor reads afterwards, in the resolver and wherever else a
+// caller flattens before it redacts. It must never turn a character inside a userinfo into a
+// token boundary, and it must still leave no line break in its output.
+func TestOneLineKeepsUserinfoWhole(t *testing.T) {
+	for _, sp := range []string{" ", " ", " ", "\u0085", "　", " "} {
+		for _, in := range []string{
+			"see https://u:" + errRedactHead + sp + errRedactSecret + "@example.invalid/o/r now",
+			"see https://u:" + errRedactHead + errRedactSecret + sp + "@example.invalid/o/r now",
+		} {
+			out := oneLine(in)
+			if strings.ContainsAny(out, "\n\r\t\v\f\u0085  ") {
+				t.Errorf("oneLine(%q) = %q, want no line break", in, out)
+			}
+			got := RedactRemoteUserinfo(out)
+			if strings.Contains(got, errRedactSecret) || strings.Contains(got, errRedactHead) ||
+				!strings.Contains(got, "https://<redacted>@example.invalid/o/r") {
+				t.Errorf("RedactRemoteUserinfo(oneLine(%q)) = %q, want the whole userinfo masked", in, got)
+			}
+		}
+	}
+	// Control: ASCII whitespace still collapses to one space.
+	if got := oneLine(" a \t\n b\r\v\fc "); got != "a b c" {
+		t.Errorf("oneLine ascii control = %q, want %q", got, "a b c")
 	}
 }
 

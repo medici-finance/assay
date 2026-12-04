@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit/ -count=1 -timeout 300s -run 'TestChainErrRedactsConfigName|TestChainDetailRedactsHelper|TestRedactorEdgeChars|TestCredDetailRedactsToken'",
+  "test": "go test ./internal/deskkit/ -count=1 -timeout 300s -run 'TestChainErrRedactsConfigName|TestChainDetailRedactsHelper|TestRedactorEdgeChars|TestCredDetailRedactsToken|TestOneLineKeepsUserinfoWhole'",
   "control": {
     "name": "CONTROL — the resolver's error leaves its exit unredacted (a credential.<url> / http.<url> name reaches the error and the preflight Check raw)",
     "file": "internal/deskkit/credhelperchain.go",
@@ -30,6 +30,18 @@
       "file": "internal/deskkit/remoterepo.go",
       "old": "const lookalikeAts = \"\\uff20\\ufe6b\"",
       "new": "const lookalikeAts = \"\""
+    },
+    {
+      "name": "oneLine folds Unicode spaces into ASCII spaces again (a no-break space or line separator inside a userinfo becomes a token boundary before the exit redacts)",
+      "file": "internal/deskkit/preflight.go",
+      "old": "\t\tcase ' ', '\\t', '\\n', '\\v', '\\f', '\\r':\n\t\t\tgap = b.Len() > 0\n",
+      "new": "\t\tcase ' ', '\\t', '\\n', '\\v', '\\f', '\\r', '\\u00a0', '\\u2028', '\\u2029', '\\u0085', '\\u3000', '\\u1680':\n\t\t\tgap = b.Len() > 0\n"
+    },
+    {
+      "name": "oneLine passes a Unicode line break through raw (the flattened text is no longer one line)",
+      "file": "internal/deskkit/preflight.go",
+      "old": "\t\t\tfmt.Fprintf(&b, `\\u%04X`, r)\n",
+      "new": "\t\t\tb.WriteRune(r)\n"
     }
   ]
 }

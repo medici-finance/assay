@@ -293,17 +293,37 @@ func (r PreflightReport) SummaryLine() string {
 	return oneLine(b.String())
 }
 
-// oneLine collapses any newline/CR/tab run into a single space so a captured
-// stderr can never turn the summary into a multi-line boot dump.
+// oneLine collapses every ASCII whitespace run into a single space so a captured
+// stderr can never turn the summary into a multi-line boot dump. A Unicode line
+// break (U+0085, U+2028, U+2029) is written as its \u escape, so it cannot break
+// the line either.
+//
+// Only ASCII whitespace separates: a Unicode space is kept as it is. oneLine often
+// runs before RedactRemoteUserinfo reads the text, and that redactor ends a token
+// only at ASCII whitespace. Folding a no-break space or a line separator inside a
+// userinfo into an ASCII space would end the masked span there and leave the rest
+// of the userinfo visible.
 func oneLine(s string) string {
-	s = strings.Map(func(r rune) rune {
+	var b strings.Builder
+	gap := false
+	for _, r := range s {
 		switch r {
-		case '\n', '\r', '\t':
-			return ' '
+		case ' ', '\t', '\n', '\v', '\f', '\r':
+			gap = b.Len() > 0
+			continue
 		}
-		return r
-	}, s)
-	return strings.Join(strings.Fields(s), " ")
+		if gap {
+			b.WriteByte(' ')
+			gap = false
+		}
+		switch r {
+		case '\u0085', ' ', ' ':
+			fmt.Fprintf(&b, `\u%04X`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // Err maps a non-green report to the canonical COULD-NOT-RUN refusal.
