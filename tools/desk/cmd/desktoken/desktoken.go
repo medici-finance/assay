@@ -572,7 +572,7 @@ func cmdTokenMeasured(args []string, measurement *perfrec.Session, sinks ...func
 	//
 	//   - An EXPLICIT --forge is authoritative: `gitlab` takes the PAT path, `github` forces
 	//     the App mint even against a GitLab-resolved repo (an operator override).
-	//   - With NO --forge (the common shell + the shape deskfile/pr-review-desk invoke), the
+	//   - With NO --forge (the common shell + the shape deskfile/review-desk invoke), the
 	//     forge is RESOLVED from --repo: a repo that AFFIRMATIVELY resolves to GitLab takes the
 	//     PAT path, so `desktoken reviewer --repo <gitlab-slug>` no longer dies in the GitHub
 	//     App mint with `no App ID for App "reviewer-app"` — the credential a PAT-backed GitLab

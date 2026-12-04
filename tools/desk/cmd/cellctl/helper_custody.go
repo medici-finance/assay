@@ -14,9 +14,24 @@ func (c *Cell) deskHelperEnv(parent []string, role, session string) []string {
 		"HOME": c.Home, "USERPROFILE": c.Home, "ASSAY_CONFIG_HOME": c.Config,
 		"DESK_LOOP": role, "DESK_SESSION": session, "DESK_ROOTS": c.Env.Get("CELL_ROOTS"),
 	}
+	env := parent
+	if c.Kind == "peer" {
+		// A peer cell's helpers are composed as its window is: every identity, git, ssh and
+		// netrc name the launching shell carries is removed and the cell's own values are set,
+		// so neither a forge credential nor a git or ssh credential exported there reaches
+		// deskwt, gc or deskd (#5877).
+		env = nil
+		for _, kv := range parent {
+			if key, _, _ := strings.Cut(kv, "="); !peerStripName(key) {
+				env = append(env, kv)
+			}
+		}
+		for _, v := range c.peerWindowValues() {
+			env = envSet(env, v[0], v[1])
+		}
+	}
 	// Empty cell roots deliberately clear inherited operator roots. envSet also
 	// removes case variants on Windows without changing the parent's slice.
-	env := parent
 	for key, value := range values {
 		env = envSet(env, key, value)
 	}
@@ -43,12 +58,40 @@ func (c *Cell) enterDeskCustody() func() {
 		_ = os.Chdir(wd)
 		deskkit.ReloadConfig()
 	}
-	for _, pair := range c.deskHelperEnv(nil, "the-desk", c.Name+"-deskd") {
-		key, value, _ := strings.Cut(pair, "=")
-		if old, ok := os.LookupEnv(key); ok {
+	pairs := c.deskHelperEnv(nil, "the-desk", c.Name+"-deskd")
+	if c.Kind == "peer" {
+		// A peer cell's deskd mints only as the cell's own Apps (#5877), and neither it nor the
+		// deskd it starts holds a name the cell's helper composition removes.
+		pairs = append(pairs, deskkit.EnvCellIdentityHome+"="+c.Config)
+		set := map[string]bool{}
+		for _, pair := range pairs {
+			key, _, _ := strings.Cut(pair, "=")
+			set[key] = true
+		}
+		for _, kv := range os.Environ() {
+			key, old, _ := strings.Cut(kv, "=")
+			if !peerStripName(key) || set[key] {
+				continue
+			}
+			if _, done := previous[key]; done {
+				continue
+			}
 			previous[key] = &old
-		} else {
-			previous[key] = nil
+			if err := os.Unsetenv(key); err != nil {
+				restore()
+				die("deskd: cannot select cell custody: %v", err)
+			}
+		}
+	}
+	for _, pair := range pairs {
+		key, value, _ := strings.Cut(pair, "=")
+		// A name set twice keeps the value from before the first set, so restore returns it.
+		if _, done := previous[key]; !done {
+			if old, ok := os.LookupEnv(key); ok {
+				previous[key] = &old
+			} else {
+				previous[key] = nil
+			}
 		}
 		if err := os.Setenv(key, value); err != nil {
 			restore()
@@ -60,5 +103,11 @@ func (c *Cell) enterDeskCustody() func() {
 		die("deskd: cannot enter cell repository: %v", err)
 	}
 	deskkit.ReloadConfig()
+	if c.Kind == "peer" {
+		if err := deskkit.CheckCellIdentityHome(); err != nil {
+			restore()
+			die("deskd: %v", err)
+		}
+	}
 	return restore
 }

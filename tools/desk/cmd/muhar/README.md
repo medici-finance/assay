@@ -334,6 +334,7 @@ The spec is one JSON object. Fields not listed here are ignored.
 | `control` | yes | A mutation object (below) the suite **must** catch. `control.name` and `control.old` must be non-empty, or `muhar` exits 1 before running anything. |
 | `mutations` | no | An array of mutation objects, run in order. An empty or missing array is allowed: the run checks the baseline and the control, then reports `Totals: 0 caught, …`. |
 | `root` | no | The directory that relative `file` paths resolve against and that the test command runs in. If it is empty, both use the directory `muhar` was started in. A relative `root` is resolved from that directory too, not from the spec file's location. |
+| `select` | no | Object with `always`, a list of top-level test names added to every narrowed run. It is read only under `-select`. List only tests that can catch a mutation without executing the mutated function, such as a test that reads source text or a golden file. Leave it empty when no such test exists. Never use it to put the broad suite back. See [Coverage selection](#coverage-selection--select). |
 
 A mutation object:
 
@@ -510,6 +511,161 @@ Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate.
 
 You are responsible for running all `n` shards. `i` must satisfy `0 <= i < n`
 and `n >= 1`; anything else (`3/3`, `-1/3`, `0/0`, `a/3`, `0 / 3`) exits 1.
+
+### Coverage selection (`-select`)
+
+`-select` runs each mutant against only the tests that executed the mutated
+function on pristine source, plus the spec's `select.always` list. The test
+command must be a plain `go test` that selection can model. It may carry `-run`
+and `-skip`, each once and each a top-level pattern. A test the spec's `-skip`
+matches is never listed, attributed or run alone, and every narrowed command
+keeps that `-skip` unchanged. Any other flag that selection does not model is
+refused. A mutation that cannot be attributed runs the full command, and
+stderr says so with `full suite (`. Examples are a mutation in a non-Go file,
+outside any function body, or one that adds or removes a declaration.
+
+**Parity comes before adoption.** Selection can report `CAUGHT` for a mutant
+the full command lets survive. This happens when a test it drops sets or
+clears shared state that a selected test reads (see the package comment in
+`selection.go`). Before a gate relies on `-select`, run the classic sweep and
+the selected sweep of that gate's spec on one revision. Strip each `CAUGHT`
+and `NOT_CAUGHT` line's trailing timeout or error suffix and diff the two
+lists. Adopt only when the per-mutant verdicts are identical and both lanes
+report the gate's exact totals. Equal totals are not enough. Keep the classic
+sweep standing beside the selected one, because selection never replaces it.
+
+**Re-run parity whenever any of these changes:**
+
+- the suite: a test added, removed, renamed or reordered, or a change to
+  shared fixtures, package variables or caches that tests read;
+- the spec: its `test` command, its mutations, its control or
+  `select.always`;
+- the selector: `selection.go`, or the go toolchain's coverage or
+  `-test.list` behaviour.
+
+A parity run vouches only for the suite and spec as they stood on that
+revision.
+
+**Parity record for `cmd/deskwt/prune-mutations.json` (2026-11-28, revision
+`05b554492543`).** Both `-j 2` lanes, each run with a `muhar` built from that
+revision, report `Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.` and
+their per-mutant verdict diff is empty. All 9 mutated files are instrumented,
+and no narrowed set is red on pristine source. `select.always` is empty,
+because the selected lane catches every mutant without it. 50 mutants run
+narrowed, between 4 and 154 of the 196 listed tests. 5 mutants sit outside any
+function body and run the full command. Run side by side on one host, the two
+lanes took about the same wall time, 32 and 33 minutes.
+
+The selected lane is not adopted for this manifest. Classic stays its lane: the
+prune brief's mutation Verify row runs it without `-select`. Ruling: https://github.com/medici-finance/assay/issues/7874#issuecomment-7296879463
+
+The record was taken before the manifest gained its empty `select` block. That
+block is inert: an absent `select` and an empty `always` list both leave the
+selector with no always-run names, so the block does not change what the
+record vouches for.
+
+`selection.go` also changed after that revision, in one refusal message only.
+The message is printed when `select.always` names a test the suite does not
+list, and now names the spec's `-skip` as well as its `-run`. With an empty
+`always` list it is never printed. By the re-run rule above, the record still
+vouches only for `05b554492543`.
+
+## Build modes
+
+`muhar` has three ways to execute a mutant's suite:
+
+- **classic.** This is the default and the only mode a shipped build uses.
+  It checks that the mutant compiles (see `build` under [Spec reference](#spec-reference)),
+  then runs the spec's `test` command.
+- **schemata.** This mode is opt-in through the spec's `"schemata": true`.
+  Each worker builds the eligible mutants once, and a run selects one mutant
+  at a time. Only a red schemata run is taken as a verdict; every other
+  mutant runs the classic path.
+- **direct.** This mode is internal, and no flag or spec field selects it. A
+  build sets `main.buildMode=direct` at link time
+  (`go build -ldflags=-X=main.buildMode=direct`); the benchmark below does
+  this. Direct runs one `go test -c` per mutant for every package the suite
+  names. It then runs each test binary in its own package directory, in a
+  fresh process, with `-test.count=1` and the suite's `-run`, `-skip`, `-v`,
+  `-short`, `-failfast` and `-timeout`.
+
+Direct reports the classic verdict, and it never turns a build error or an
+infrastructure error into `CAUGHT`:
+
+- When the one-shot compile fails, the classic build step decides the
+  verdict. If the mutated package does not compile, the mutant is
+  `COULD_NOT_MUTATE`. If it compiles, the failure is one the spec's own
+  `go test` also fails on, such as a vet finding or a dependent package
+  broken by the mutant. Classic reports that as `CAUGHT`, so direct does too.
+- A compile that times out or cannot run is an error, which makes the mutant
+  `COULD_NOT_MUTATE` and a broken baseline `HARNESS BROKEN`.
+- A mutant whose file lies outside the suite's packages, and every non-Go
+  mutant, keeps the classic build step.
+
+Direct keeps the classic path for anything it cannot model. It prints
+`muhar: build mode direct unavailable (<reason>)` to stderr when it falls back.
+The reasons are:
+
+- a `test` that is not a plain `go test` the `-select` parser accepts, such as
+  a pipe, a leading `cd`, environment assignments or another flag;
+- `-count` other than 1;
+- a spec `build` command, `-select`, schemata or a non-empty `GOFLAGS`;
+- a test package with a `TestMain`;
+- a test that reads files or source from disk, or that starts subprocesses;
+- two test packages with the same base name.
+
+`TestDirectParity` and `TestDirectUnsupported` pin these rules.
+
+**Measurements (2026-12-01).** Each line below is one run of
+`go test ./cmd/muhar -run '^$' -bench '^BenchmarkMutationBuildModes$' -benchtime 1x`
+from `tools/desk`. The toolchain was go1.27.4 on darwin/arm64, and the host
+class was a 16-core Apple-silicon laptop with 128 GiB of memory, running
+other work. The workload is the committed fixture in `buildmode_test.go`: a
+two-package module whose mutated package links `net/http`, `crypto/tls`,
+`go/types`, `encoding/json` and `text/template` into its test binary. It has
+1 control and 8 mutations, runs at `-j 1` from a fresh copy and a fresh
+`muhar` process per mode, and its suite is `go test -count=1 ./...`.
+
+Each mode printed `mode-eligibility: <mode>=eligible`. Every mode reported
+`Totals: 5 caught, 2 NOT CAUGHT, 1 could-not-mutate.` with no timeouts, and
+both direct and schemata had per-mutant verdicts identical to classic. Wall
+time is in seconds; CPU is the user and system time of `muhar` and every
+process it waited for.
+
+| Run | classic wall / CPU / peak RSS | direct wall / CPU / peak RSS | schemata wall / CPU / peak RSS | direct wall vs classic |
+|---|---|---|---|---|
+| 1 | 22.7 s / 61.2 s / 272 MB | 20.5 s / 58.4 s / 302 MB | 20.6 s / 61.7 s / 286 MB | 9.8% lower |
+| 2 | 25.7 s / 61.7 s / 264 MB | 19.7 s / 56.9 s / 303 MB | 21.4 s / 61.1 s / 286 MB | 23.3% lower |
+| 3 | 20.2 s / 60.0 s / 273 MB | 19.9 s / 57.0 s / 293 MB | 23.5 s / 62.9 s / 290 MB | 1.6% lower |
+
+Over the three runs, direct's mean wall time was 12.4% lower than classic's
+(20.0 s against 22.9 s), and only one run passed 20%. Direct used about 5%
+less CPU and about 10% more peak memory. Schemata was not faster than classic
+on this fixture. Parity held, but the wall-time gain did not meet the 20% bar
+across repeated runs, so classic stays the default:
+
+build-mode default: classic, decided on 2026-12-01 against the recorded measurements
+
+**Limitations, and what adoption still needs.**
+
+- The parity evidence covers the committed fixtures only. Before any real
+  manifest uses direct or schemata (the prune manifest included), it needs
+  its own classic-versus-mode run on one revision. That run must show
+  identical per-mutant verdicts, the manifest's exact totals and no extra
+  timeout or `COULD_NOT_MUTATE` outcomes, as for `-select` above.
+- The file-reading and subprocess checks are textual screens over test files.
+  They refuse conservatively and do not prove a test is free of file or
+  process use.
+- Direct observes a termination-signal death of the test binary itself. In
+  classic, `go test` stands between `muhar` and the binary, so the same death
+  surfaces as an ordinary failure. In this one case the modes can differ:
+  direct reports `COULD_NOT_MUTATE` where classic reports `CAUGHT`.
+- Direct runs the test binaries one after another under one per-mutation
+  limit, where `go test` runs packages in parallel. A suite with many slow
+  packages can therefore time out under direct when it would not under
+  classic.
+- The one-shot compile counts as test time, not build time, in `-state`
+  records.
 
 ## Output
 

@@ -368,7 +368,8 @@ func (f *fakeGH) handler(w http.ResponseWriter, r *http.Request) {
 			ChangedFiles: f.reportedChangedFiles(),
 			Head: struct {
 				SHA string `json:"sha"`
-			}{SHA: f.headFor(call)},
+				Ref string `json:"ref"`
+			}{SHA: f.headFor(call), Ref: "feat/x"},
 			Body: f.prBody,
 		}
 		f.mu.Lock()

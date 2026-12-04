@@ -119,8 +119,8 @@ func labelSetHas(labels []string, set map[string]bool) (string, bool) {
 
 // carriesAddress reports whether labels include `to:<role>` (case-insensitive).
 func carriesAddress(labels []string, role string) bool {
-	want := "to:" + strings.ToLower(strings.TrimSpace(role))
-	for _, l := range labels {
+	want := "to:" + deskkit.FoldAddressee(role)
+	for _, l := range deskkit.FoldAddressedToLoopNames(labels) {
 		if strings.ToLower(strings.TrimSpace(l)) == want {
 			return true
 		}
@@ -233,7 +233,7 @@ func (f *FanoutLoop) inboxLane(role string) []loopengine.Item {
 			continue
 		}
 		seen[key] = true
-		cand := issueflow.CandidateForLabels(issueflow.Candidate{}, iss.Labels)
+		cand := issueflow.CandidateForLabels(issueflow.Candidate{}, deskkit.FoldAddressedToLoopNames(iss.Labels))
 		if cand.AddressUnknown && carriesAddress(iss.Labels, role) {
 			// It names this desk but its address is malformed or conflicting: listed, never offered.
 			f.noteInboxHold(ref, "address could-not-check: its to: labels are malformed or conflicting")
@@ -375,7 +375,7 @@ func localIssueClaimHeld(root, repo string, n int) (bool, error) {
 // plan would otherwise offer. Any root that cannot be read is an error: the lane cannot tell which
 // issues it carries, so it must not offer any issue as uncarried.
 func (f *FanoutLoop) allPlaceholderIssues() (map[string]string, error) {
-	out, err := placeholderIssues(f.Root, f.issueBoardRepo)
+	out, err := placeholderIssues(f.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +392,7 @@ func (f *FanoutLoop) allPlaceholderIssues() (map[string]string, error) {
 		if rerr != nil {
 			return nil, rerr
 		}
-		more, perr := placeholderIssues(abs, rc.Repo)
+		more, perr := placeholderIssues(abs)
 		if perr != nil {
 			return nil, perr
 		}
@@ -408,7 +408,7 @@ func (f *FanoutLoop) allPlaceholderIssues() (map[string]string, error) {
 // placeholderIssues maps every issue-loop placeholder under root to the source issue it carries
 // (`owner/name#N`, lower-cased -> placeholder id). An unreadable placeholder is an error: the lane
 // cannot tell which issue it carries, so it must not offer any issue as uncarried.
-func placeholderIssues(root, boardRepo string) (map[string]string, error) {
+func placeholderIssues(root string) (map[string]string, error) {
 	out := map[string]string{}
 	if strings.TrimSpace(root) == "" {
 		return out, nil
@@ -423,7 +423,8 @@ func placeholderIssues(root, boardRepo string) (map[string]string, error) {
 			continue
 		}
 		id := filepath.Base(filepath.Dir(m)) + "/" + stem
-		issue, perr := deskkit.DispatchPlaceholder(root, boardRepo, id)
+		// Carriage, not admission: an out-of-scope source repo still names the issue it carries.
+		issue, perr := deskkit.PlaceholderCarries(root, id)
 		if perr != nil {
 			return nil, perr
 		}
@@ -595,7 +596,7 @@ func liveInboxIssues(repo, role string, resolve forgeResolver) func() ([]InboxIs
 		}
 		var out []InboxIssue
 		for _, is := range issues {
-			cand := issueflow.CandidateForLabels(issueflow.Candidate{}, is.Labels)
+			cand := issueflow.CandidateForLabels(issueflow.Candidate{}, deskkit.FoldAddressedToLoopNames(is.Labels))
 			// A malformed address that names this desk is kept so the lane lists it as held.
 			malformed := cand.AddressUnknown && carriesAddress(is.Labels, role)
 			if !malformed && !issueflow.Select(issueflow.Inbox, cand, role) {

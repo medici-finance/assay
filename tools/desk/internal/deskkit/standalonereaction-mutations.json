@@ -3,15 +3,15 @@
   "control": {
     "name": "CONTROL \u2014 the shared guard stops checking that the change is still at the reviewed head",
     "file": "internal/deskkit/standalonecomment.go",
-    "old": "\tif change.HeadSHA != w.head {",
-    "new": "\tif false && change.HeadSHA != w.head {"
+    "old": "\tif change.HeadSHA != head {",
+    "new": "\tif false && change.HeadSHA != head {"
   },
   "mutations": [
     {
       "name": "#7830 (a): the shared guard runs the write before the change read (reddens TestReactionGuardMatchesPublishComment)",
       "file": "internal/deskkit/standalonecomment.go",
-      "old": "\tchange, err := c.Change(w.number)\n",
-      "new": "\tif err := w.write(); err != nil {\n\t\treturn err\n\t}\n\tchange, err := c.Change(w.number)\n"
+      "old": "\tif err := c.guardChange(w); err != nil {\n",
+      "new": "\tif err := w.write(); err != nil {\n\t\treturn err\n\t}\n\tif err := c.guardChange(w); err != nil {\n"
     },
     {
       "name": "#7830: AddReaction widens its own publication scope to public (reddens TestReactionGuardMatchesPublishComment)",
@@ -60,6 +60,54 @@
       "file": "internal/deskkit/standalonereaction.go",
       "old": "// addChangeReaction posts one reaction",
       "new": "func reactionBypass(g *GitHubForge) error { return g.addChangeReaction(ForgeRepo{}, 1, \"eyes\") }\n\n// addChangeReaction posts one reaction"
+    },
+    {
+      "name": "#8258: AddCommentReaction drops the admitted check, so +1 reaches the forge (reddens TestCommentReactionRefusals)",
+      "file": "internal/deskkit/standalonecommentreaction.go",
+      "old": "\t\t\tif !admitted {",
+      "new": "\t\t\tif false && !admitted {"
+    },
+    {
+      "name": "#8258: AddCommentReaction widens its own publication scope to public (reddens TestCommentReactionGuard)",
+      "file": "internal/deskkit/standalonecommentreaction.go",
+      "old": "number: in.Number, head: in.Head, maxVisibility: in.MaxVisibility,",
+      "new": "number: in.Number, head: in.Head, maxVisibility: \"public\","
+    },
+    {
+      "name": "#8258: GitHub skips the check that the comment is on this change (reddens TestCommentReactionOutcomes/github/comment_on_another_change)",
+      "file": "internal/deskkit/standalonecommentreaction.go",
+      "old": "if found.ID != comment || !strings.HasSuffix(",
+      "new": "if false && found.ID != comment || false && !strings.HasSuffix("
+    },
+    {
+      "name": "#8258: GitHub accepts a confirmation of a different reaction (reddens TestCommentReactionOutcomes/github/mismatched_confirmation)",
+      "file": "internal/deskkit/standalonecommentreaction.go",
+      "old": "out.ID < 1 || out.Content != content",
+      "new": "out.ID < 1"
+    },
+    {
+      "name": "#8258: GitLab counts any 404 as a duplicate without the readback (reddens TestCommentReactionOutcomes/gitlab/missing_note)",
+      "file": "internal/deskkit/standalonecommentreaction.go",
+      "old": "\tuser, _, uerr := cl.Users.CurrentUser()",
+      "new": "\tif api.Status == http.StatusNotFound {\n\t\treturn nil\n\t}\n\tuser, _, uerr := cl.Users.CurrentUser()"
+    },
+    {
+      "name": "#8258: GitLab duplicate confirmation accepts the user's award of any name (reddens TestCommentReactionOutcomes/gitlab/404_without_own_award)",
+      "file": "internal/deskkit/standalonecommentreaction.go",
+      "old": "a.Name == name && a.User.ID == user.ID",
+      "new": "a.User.ID == user.ID"
+    },
+    {
+      "name": "#8258: GitLab treats a 403 as a possible duplicate and reads awards (reddens TestCommentReactionOutcomes/gitlab/forbidden)",
+      "file": "internal/deskkit/standalonecommentreaction.go",
+      "old": "!errors.As(mapped, &api) || (",
+      "new": "!errors.As(mapped, &api) || false && ("
+    },
+    {
+      "name": "#8258: a second in-package caller reaches the unguarded GitLab note award (reddens TestCommentReactionWriteSites)",
+      "file": "internal/deskkit/standalonecommentreaction.go",
+      "old": "// addNoteAward awards one emoji",
+      "new": "func noteAwardBypass(l *GitLabForge) error { return l.addNoteAward(ForgeRepo{}, 1, 2, \"eyes\") }\n\n// addNoteAward awards one emoji"
     }
   ]
 }

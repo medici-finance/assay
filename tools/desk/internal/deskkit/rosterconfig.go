@@ -57,6 +57,7 @@ package deskkit
 import (
 	trustcore "github.com/medici-finance/assay/deskcore/trust"
 
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1184,6 +1185,10 @@ func readRawConfig(class ToolClass) (map[string]string, string, []string) {
 		// A read-only tool does not refuse on a bad config file: env may have
 		// supplied everything. The problem is still surfaced by the echo.
 		var probs []string
+		if errors.Is(ferr, ErrCellIdentityHome) {
+			// Never answered from the environment instead: the marker refusal fails closed.
+			return nil, "config file " + path + " (refused)", []string{ferr.Error()}
+		}
 		if ferr != nil && !os.IsNotExist(ferr) {
 			probs = nil // recorded via source, never fatal for a read-only caller
 			src = "environment (config file unusable: " + ferr.Error() + ")"
@@ -1196,6 +1201,9 @@ func readRawConfig(class ToolClass) (map[string]string, string, []string) {
 		// through an env var. TestWriteToolsRefuseEnvRoster pins it.
 		file, path, ferr := readConfigFile()
 		if ferr != nil {
+			if errors.Is(ferr, ErrCellIdentityHome) {
+				return nil, "config file " + path + " (refused)", []string{ferr.Error()}
+			}
 			if os.IsNotExist(ferr) {
 				return nil, "config file " + path + " (absent)", []string{fmt.Sprintf(
 					"no roster configured: %s does not exist. Write-class tools read the roster "+
@@ -1217,6 +1225,11 @@ func ConfigHomePath() string { return expandHome(configHomeFile) }
 // and on its directory.
 func readConfigFile() (map[string]string, string, error) {
 	path := ConfigHomePath()
+	// A peer cell's window: the roster is read only from the cell's own config home, proven
+	// first, before any file is opened (cellidentity.go).
+	if err := CheckCellIdentityHome(); err != nil {
+		return nil, path, err
+	}
 	if err := checkOwnerPerms(filepath.Dir(path), true); err != nil {
 		return nil, path, err
 	}
@@ -2322,7 +2335,7 @@ func RosterUnconfiguredError() error {
 	if c.Configured() {
 		return nil
 	}
-	detail := strings.Join(c.Problems, "\n  - ")
+	detail := problemText(c.Problems, "\n  - ")
 	if detail == "" {
 		detail = fmt.Sprintf("%s and %s are unset", EnvBlessLogin, EnvTrustedLogins)
 	}

@@ -304,8 +304,8 @@
     {
       "name": "add --lock-session does not roll the worktree back when the lock fails: the caller gets an unlocked tree it asked to be locked (#3070)",
       "file": "cmd/deskwt/deskwt.go",
-      "old": "\t\tif lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {\n\t\t\tif rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {",
-      "new": "\t\tif lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {\n\t\t\tif rerr := error(nil); rerr != nil {"
+      "old": "\t\tif lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {\n\t\t\treturn lerr",
+      "new": "\t\tif lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {\n\t\t\towned = nil\n\t\t\treturn lerr"
     },
     {
       "name": "ORIG_HEAD is no longer activity evidence: a tree whose only recent activity is a merge, reset or rebase reads as idle",
@@ -337,5 +337,8 @@
       "old": "\t\t\tdotGit = filepath.Join(admin, dotGit)\n",
       "new": ""
     }
-  ]
+  ],
+  "select": {
+    "always": []
+  }
 }

@@ -47,9 +47,10 @@ const (
 	ctxRun      = "run"
 	ctxLine     = "line"
 	ctxArtifact = "artifact"
+	ctxPair     = "source-pair"
 )
 
-// benignShape is one declared admission of the high-entropy loop. Exactly one of run, line
+// benignShape is one declared admission of the high-entropy loop. Exactly one of run, line, pair
 // and spans is set, matching Context.
 type benignShape struct {
 	ID       string
@@ -62,6 +63,9 @@ type benignShape struct {
 	run   func(run string) bool
 	line  func(raw string, start, end int) bool
 	spans func(raw string) []span
+	// A paired entry needs the preceding source line. Readers that assemble
+	// text from a diff must corroborate the adjacency of the two lines.
+	pair func(raw string, start, end int, previous sourcePair) bool
 }
 
 // benignShapes is the production registry: the one value scanSurface walks. Order does
@@ -151,6 +155,13 @@ var benignShapes = []benignShape{
 		},
 	},
 	{
+		ID: "public-release-checksum", Context: ctxPair, Issue: "#4284",
+		Doc:      "a release checksum and adjacent asset URL that match one independently published record shipped with the scanner",
+		Admitted: []string{"case:published-release-pin"},
+		Bounds:   []string{"case:changed-release-pin", "case:missing-release-url"},
+		pair:     isPublishedReleasePin,
+	},
+	{
 		ID: "caps-key", Context: ctxLine, Issue: "#1642",
 		Doc: "an ALL-CAPS env-var key of up to 16 letters in front of a value exempt on its own, " +
 			"unless the name carries a credential stem such as TOKEN, SECRET, KEY or PASS, or a digest stem",
@@ -190,6 +201,13 @@ var benignShapes = []benignShape{
 		line: func(raw string, start, _ int) bool {
 			return isGoDebugList(raw, start)
 		},
+	},
+	{
+		ID: "cnpg-wait-condition", Context: ctxLine, Issue: "#4284",
+		Doc:      "the complete kubectl wait argument that waits for the CloudNativePG ContinuousArchiving condition, standing alone",
+		Admitted: []string{"case:cnpg-wait-line"},
+		Bounds:   []string{"case:cnpg-other-condition", "case:cnpg-glued-token", "case:cnpg-no-dashes", "case:cnpg-glued-front"},
+		line:     isCNPGWaitArg,
 	},
 	{
 		ID: "go-sum", Context: ctxArtifact, Issue: "#778",
@@ -331,9 +349,12 @@ func newBenignWalk(reg []benignShape, raw string) benignWalk {
 
 // admitting returns the index of the first entry that admits the run raw[lo:hi], or
 // -1 and false when none does and the run must be refused.
-func (w benignWalk) admitting(raw string, lo, hi int) (int, bool) {
+func (w benignWalk) admitting(raw string, lo, hi int, pair sourcePair) (int, bool) {
 	for i, e := range w.reg {
 		if e.run != nil && e.run(raw[lo:hi]) {
+			return i, true
+		}
+		if e.pair != nil && e.pair(raw, lo, hi, pair) {
 			return i, true
 		}
 		if e.line != nil && e.line(raw, lo, hi) {

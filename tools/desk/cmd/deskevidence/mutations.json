@@ -678,6 +678,18 @@
       "file": "cmd/deskevidence/outcomebinding.go",
       "old": "\tif receipt.Binding.Version != 2 || len(sha) != 40 {",
       "new": "\tif len(sha) != 40 {"
+    },
+    {
+      "name": "the done-branch gate is disarmed (a landing writes to a branch a merged or closed change already used \u2014 the second-landing branch reuse of a merged Evidence change)",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "\tif derr := refuseDoneBranch(fg, fr, branch); derr != nil {",
+      "new": "\tif derr := refuseDoneBranch(fg, fr, branch); false && derr != nil {"
+    },
+    {
+      "name": "the done-branch gate is not re-read in the write window (a change on the branch that merged after preparation still receives the landing)",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "\t\treturn refuseDoneBranch(fresh, fr, branch)\n",
+      "new": "\t\treturn nil\n"
     }
   ]
 }

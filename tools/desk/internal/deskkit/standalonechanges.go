@@ -23,6 +23,11 @@ type StandaloneChangeConfig struct {
 	// policy could not be checked. A nil handler writes the diagnostic to stderr.
 	PublicationNotice func(string)
 
+	// Audit receives one record per publication write outcome. PublishComment,
+	// AddReaction, AddCommentReaction, PublishIssueComment, ReplyToThread and ResolveThread record when it is
+	// set; PublishReviewComments requires it.
+	Audit func(StandaloneAuditRecord)
+
 	// GitLabInstance is the preconfigured GitLab installation URL. The project
 	// must match this instance and installation path before any network access.
 	GitLabInstance string
@@ -38,7 +43,9 @@ type StandaloneChanges struct {
 	kind      ForgeKind
 	repo      ForgeRepo
 	changeURL string
+	issueURL  string
 	notice    func(string)
+	audit     func(StandaloneAuditRecord)
 }
 
 var (
@@ -69,7 +76,7 @@ func NewStandaloneChanges(cfg StandaloneChangeConfig) (*StandaloneChanges, error
 	if notice == nil {
 		notice = func(message string) { _, _ = fmt.Fprintln(os.Stderr, message) }
 	}
-	c := &StandaloneChanges{repo: ForgeRepo{Owner: owner, Name: name}, notice: notice}
+	c := &StandaloneChanges{repo: ForgeRepo{Owner: owner, Name: name}, notice: notice, audit: cfg.Audit}
 	var gitlabBase string
 	apiBase := GitHubAPIBase
 	kind := ForgeGitHub
@@ -79,6 +86,7 @@ func NewStandaloneChanges(cfg StandaloneChangeConfig) (*StandaloneChanges, error
 			return nil, errors.New("GitHub project must be on github.com")
 		}
 		c.changeURL = cfg.ProjectURL + "/pull/"
+		c.issueURL = cfg.ProjectURL + "/issues/"
 	case cfg.GitLabInstance != "":
 		kind = ForgeGitLab
 		base := *proj
@@ -103,6 +111,7 @@ func NewStandaloneChanges(cfg StandaloneChangeConfig) (*StandaloneChanges, error
 		gitlabBase = base.String()
 		apiBase = gitlabBase
 		c.changeURL = cfg.ProjectURL + "/-/merge_requests/"
+		c.issueURL = cfg.ProjectURL + "/-/issues/"
 	default:
 		return nil, errors.New("project must identify github.com or the configured GitLab installation")
 	}
@@ -319,19 +328,34 @@ func (c *StandaloneChanges) Comments(number int) ([]StandaloneChangeComment, err
 	}
 	out := make([]StandaloneChangeComment, 0, len(rows))
 	for _, row := range rows {
+		// A GitLab internal note is for project members only; it is never handed on.
+		if row.Internal {
+			continue
+		}
 		out = append(out, StandaloneChangeComment{row.Author.ID, row.Author.Type, row.DatabaseID, row.URL, row.CreatedAt, row.UpdatedAt, row.Body})
 	}
 	return out, nil
 }
 
+// standaloneReadFailure is a forge operation that did not complete: the forge answered
+// with an error status, the transport failed, or the answer could not be verified. It is
+// distinct from a refusal the library itself decides. Only a transport cause is wrapped.
+type standaloneReadFailure struct {
+	text  string
+	cause error
+}
+
+func (e *standaloneReadFailure) Error() string { return e.text }
+func (e *standaloneReadFailure) Unwrap() error { return e.cause }
+
 func standaloneOperationError(operation string, err error) error {
 	var api *ForgeAPIError
 	if errors.As(err, &api) {
-		return fmt.Errorf("%s failed (HTTP %d)", operation, api.Status)
+		return &standaloneReadFailure{text: fmt.Sprintf("%s failed (HTTP %d)", operation, api.Status)}
 	}
 	var transport *url.Error
 	if errors.As(err, &transport) {
-		return fmt.Errorf("%s failed: %w", operation, transport.Err)
+		return &standaloneReadFailure{text: fmt.Sprintf("%s failed: %v", operation, transport.Err), cause: transport.Err}
 	}
-	return fmt.Errorf("%s could not be verified", operation)
+	return &standaloneReadFailure{text: fmt.Sprintf("%s could not be verified", operation)}
 }

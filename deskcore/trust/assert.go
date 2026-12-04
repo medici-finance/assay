@@ -89,7 +89,7 @@ func ParseHumanAssertions(raw string, botLogins map[string]bool) (HumanAssertion
 			continue
 		}
 		if other, dup := byID[id]; dup {
-			bad("id %d is asserted for both %q and %q — one forge id is one account", id, other, login)
+			bad("id \"%d\" is asserted for both %q and %q — one forge id is one account", id, other, login)
 			continue
 		}
 		out[login] = id

@@ -38,21 +38,27 @@ const (
 // benignAdmitCases are the in-test examples an entry admits: clean under the production
 // registry, refused once the entry is removed.
 func benignAdmitCases() map[string]string {
+	p := publishedReleasePins[0]
 	return map[string]string{
-		"git-sha-40":         "merged at " + benignRand("git-sha-40", benignLowerHex, 40),
-		"git-sha-64":         "object " + benignRand("git-sha-64", benignLowerHex, 64),
-		"go-subtest-name":    "run BenchmarkSupersede" + "MarkerCitation/ok/go here",
-		"diffstat-bar":       "docs/a.md | 52 " + strings.Repeat("+", 52),
-		"digest-key-sha":     "ARG BASE_DIGEST_HEX=" + benignRand("digest-key-sha", benignLowerHex, 64),
-		"caps-key-test-name": "make test TEST=TestBenignEntries" + "AreBoundedByRefusals",
-		"pgp-recipient":      "creation_rules:\n  - pgp: " + benignRand("pgp-recipient", benignUpperHex, 40) + "\n",
+		"published-release-pin": p.binding + "_URL=" + p.url + "\n" + p.binding + "_SHA=" + p.sha256,
+		"git-sha-40":            "merged at " + benignRand("git-sha-40", benignLowerHex, 40),
+		"git-sha-64":            "object " + benignRand("git-sha-64", benignLowerHex, 64),
+		"go-subtest-name":       "run BenchmarkSupersede" + "MarkerCitation/ok/go here",
+		"diffstat-bar":          "docs/a.md | 52 " + strings.Repeat("+", 52),
+		"digest-key-sha":        "ARG BASE_DIGEST_HEX=" + benignRand("digest-key-sha", benignLowerHex, 64),
+		"caps-key-test-name":    "make test TEST=TestBenignEntries" + "AreBoundedByRefusals",
+		"pgp-recipient":         "creation_rules:\n  - pgp: " + benignRand("pgp-recipient", benignUpperHex, 40) + "\n",
+		"cnpg-wait-line":        "\tk -n \"$NS\" wait --" + cnpgWaitFlag + cnpgWaitCond + " \"clusters.postgresql.cnpg.io/$CLUSTER\" --timeout=300s",
 	}
 }
 
 // benignBoundCases are the in-test refusals that bound an entry: refused by the high-entropy
 // loop under the production registry. Each is the entry's own shape one step outside it.
 func benignBoundCases() map[string]string {
+	p := publishedReleasePins[0]
 	return map[string]string{
+		"changed-release-pin":  p.binding + "_URL=" + p.url + "\n" + p.binding + "_SHA=" + benignRand("other-release", benignLowerHex, 64),
+		"missing-release-url":  p.binding + "_SHA=" + p.sha256,
 		"hex-41":               "merged at " + benignRand("hex-41", benignLowerHex, 41),
 		"hex-upper-40":         "merged at " + benignRand("hex-upper-40", benignUpperHex, 40),
 		"mixed-case-base62":    "value " + benignRand("mixed-case-base62", benignBase62, 40),
@@ -63,6 +69,10 @@ func benignBoundCases() map[string]string {
 		"credential-key-sha":   "SIGNING_SEC" + "RET_SHA=" + benignRand("credential-key-sha", benignLowerHex, 64),
 		"credential-key-ident": "DB_PA" + "SS=TestBenignEntries" + "AreBoundedByRefusals",
 		"upper-hex-unnamed":    "value " + benignRand("upper-hex-unnamed", benignUpperHex, 40),
+		"cnpg-other-condition": "wait --" + cnpgWaitFlag + benignRand("cnpg-other-condition", benignBase62, 24),
+		"cnpg-glued-token":     "wait --" + cnpgWaitFlag + cnpgWaitCond + "-" + benignRand("cnpg-glued-token", benignBase62, 8),
+		"cnpg-no-dashes":       "wait '-" + cnpgWaitFlag + cnpgWaitCond,
+		"cnpg-glued-front":     "wait x--" + cnpgWaitFlag + cnpgWaitCond,
 	}
 }
 
@@ -132,12 +142,14 @@ func benignInputs(t *testing.T, names []string, cases map[string]string) map[str
 
 // forcedOpen returns e with its admission forced to true for every run.
 func forcedOpen(e benignShape) benignShape {
-	e.run, e.line, e.spans = nil, nil, nil
+	e.run, e.line, e.spans, e.pair = nil, nil, nil, nil
 	switch e.Context {
 	case ctxRun:
 		e.run = func(string) bool { return true }
 	case ctxLine:
 		e.line = func(string, int, int) bool { return true }
+	case ctxPair:
+		e.pair = func(string, int, int, sourcePair) bool { return true }
 	case ctxArtifact:
 		e.spans = func(raw string) []span { return []span{{0, len(raw)}} }
 	}
@@ -166,12 +178,12 @@ func TestBenignRegistryComplete(t *testing.T) {
 		}
 		seen[e.ID] = true
 		funcs := 0
-		for _, set := range []bool{e.run != nil, e.line != nil, e.spans != nil} {
+		for _, set := range []bool{e.run != nil, e.line != nil, e.spans != nil, e.pair != nil} {
 			if set {
 				funcs++
 			}
 		}
-		want := map[string]bool{ctxRun: e.run != nil, ctxLine: e.line != nil, ctxArtifact: e.spans != nil}
+		want := map[string]bool{ctxRun: e.run != nil, ctxLine: e.line != nil, ctxArtifact: e.spans != nil, ctxPair: e.pair != nil}
 		if set, known := want[e.Context]; !known || !set || funcs != 1 {
 			t.Errorf("%s: Context %q needs exactly its one admission function (have %d)", e.ID, e.Context, funcs)
 		}

@@ -338,6 +338,10 @@ func ScanSurfaceRulingClaim(surface string, content []byte) error {
 // bounded (benignshapes_test.go).
 // semantic: S-publication-scan
 func scanSurface(surface string, content []byte, rulingClaim bool, reg []benignShape) error {
+	return scanSourceSurface(surface, content, rulingClaim, reg, nil)
+}
+
+func scanSourceSurface(surface string, content []byte, rulingClaim bool, reg []benignShape, pair sourcePair) error {
 	if surface == "" {
 		surface = SurfaceBody
 	}
@@ -448,6 +452,16 @@ func scanSurface(surface string, content []byte, rulingClaim bool, reg []benignS
 	//     parse rather than a wider regex, which is its own change. A LONG value in
 	//     either shape still refuses on entropy; a SHORT one is admitted, which is the
 	//     same blind spot recorded above for short plaintext generally.
+	//   - A data/stringData mapping is judged against the kind of the DOCUMENT it sits in
+	//     (k8sOwnerIndex, #7893): a mapping nested under a non-Secret object, such as a
+	//     custom resource's `spec.configuration.data`, is that object's setting, not Secret
+	//     data, and a Secret elsewhere in the same text no longer arms the rule for it. A
+	//     plaintext credential placed in such a nested mapping therefore has exactly the
+	//     coverage plaintext in any non-Secret document has (the prefix, AWS key ID, JWT,
+	//     PEM and high-entropy arms) and no more: a SHORT one is admitted, the same blind
+	//     spot recorded above. A document with no kind, an item of a bare List without its
+	//     own kind, and anything under a Secret, a typed list or an unreadable kind are
+	//     never narrowed.
 	//   - The `kind:`/`data:` match is CASE-SENSITIVE, matching Kubernetes' own
 	//     case-sensitivity. `kind: secret` or `Data:` is therefore admitted by this rule —
 	//     measured — but such a manifest is not a Secret Kubernetes would accept either,
@@ -480,7 +494,7 @@ func scanSurface(surface string, content []byte, rulingClaim bool, reg []benignS
 	// sanctionedSopsDocument — never by a bracket or a BEGIN line in isolation.
 	walk := newBenignWalk(reg, raw)
 	for _, loc := range reBase64ish.FindAllStringIndex(raw, -1) {
-		if _, ok := walk.admitting(raw, loc[0], loc[1]); ok {
+		if _, ok := walk.admitting(raw, loc[0], loc[1], pair); ok {
 			continue
 		}
 		run := raw[loc[0]:loc[1]]
@@ -874,6 +888,36 @@ func isGoDebugSetting(item string) bool {
 		}
 	}
 	return digits <= maxGoDebugNameDigits
+}
+
+// cnpgWaitArg is the one kubectl wait argument Rule 10 admits, without its leading
+// dashes: CloudNativePG's ContinuousArchiving condition, as its v1.30.2 docs spell it.
+const cnpgWaitArg = "for=condition=" + "ContinuousArchiving"
+
+// isCNPGWaitArg reports whether the run raw[start:end] is the complete kubectl wait
+// argument `--for=condition=` then `ContinuousArchiving` (Rule 10, #4284,
+// DR-scan-admission). The argument is a fixed public string of 33 characters, one past
+// runThreshold, and no other rule reads it: the value carries a second '='.
+//
+// The run must be exactly cnpgWaitArg, so no other condition name, glued token or case
+// change is admitted. It must sit behind `--`, that behind the start of the surface or an
+// argument delimiter (blank or quote), and end at the end of the surface or a delimiter.
+// Every other run on the line, including the command's other operands, is still scanned
+// on its own (TestBodycheckCNPGWaitPaired, TestBodycheckCNPGWaitOthers).
+func isCNPGWaitArg(raw string, start, end int) bool {
+	if raw[start:end] != cnpgWaitArg || start < 2 || raw[start-2:start] != "--" {
+		return false
+	}
+	if start > 2 && !isArgDelim(raw[start-3]) {
+		return false
+	}
+	return end == len(raw) || isArgDelim(raw[end])
+}
+
+// isArgDelim reports whether c ends a shell or markdown argument: a blank, a line break
+// or a quote.
+func isArgDelim(c byte) bool {
+	return strings.IndexByte(" \t\r\n\"'`", c) >= 0
 }
 
 // regexFinding builds the explain ScanFinding for a literal-marker arm: the rule id, the

@@ -73,7 +73,7 @@ type Rule struct {
 // TestActionTableIsExhaustiveOverDeskboard parses those constants out of
 // tools/desk/cmd/deskboard/board.go and fails on any action missing here.
 //
-// The nine actions the pr-review-desk skill names (NEEDS-REVIEW, RE-REVIEW, BLOCKED,
+// The nine actions the review-desk skill names (NEEDS-REVIEW, RE-REVIEW, BLOCKED,
 // CHECK, WAIT-CI, CI-RED, MERGE-CURR, FLIP, READY) are a SUBSET of what the board
 // computes. The others are the ones a reactor written from the skill would drop.
 //
@@ -90,7 +90,7 @@ var actionTable = map[string]Rule{
 	"RE-REVIEW":    {DispositionDispatch, "review", "head advanced past the last review and the PR's own files changed — delta re-review; resume the original reviewer where its session survives"},
 
 	// ---- the outward-write state ----
-	// PR-state labels (pr-review-desk skill, §PR-state labels): the desk executing this
+	// PR-state labels (review-desk skill, §PR-state labels): the desk executing this
 	// verb also swaps `authorization-needed` → `approval-needed` in the same turn — the
 	// review lane has approved everything, so the PR now visibly waits on the HUMAN's
 	// merge approval. The swap rides the executed verb; this planner stays read-only and
@@ -105,7 +105,7 @@ var actionTable = map[string]Rule{
 	"WAIT-CI": {DispositionWait, "", "CI is still running at head — waiting, not idle"},
 	// PR-state labels: a READY row carries `approval-needed` until the human merges; the
 	// sweep that observes the row gone because the PR merged clears the label (skill-side —
-	// see pr-review-desk §PR-state labels; this planner never writes).
+	// see review-desk §PR-state labels; this planner never writes).
 	"READY": {DispositionWait, "", "already flipped ready; waiting on the human's merge — the desk does not merge"},
 
 	// ---- work items with no automatic verb ----

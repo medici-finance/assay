@@ -1,13 +1,13 @@
 ---
 name: worker-desk
-description: Run the work-dispatch role of the process desk — keep a standing pool of parallel worker agents full at the width the roster declares, each implementing one item in its own worktree behind a draft PR. Use when human:<name> says "fan out the next batch / work the next N briefs in parallel / do what's next in parallel / fan out", i.e. the plural of "work on what's next". Reads the Next-up board of every stream root (this repo + each sibling carrying docs/streams, e.g. ../repo-a and ../repo-b; already priority + staleness + 4-per-stream-capped) PLUS trusted work-ready GitHub issues on no board, dispatches one worker per item, refills each slot the moment its worker finishes (never wave-and-stop), and hands the resulting draft PRs to the pr-review-desk window. Runs SILENT — anything needing a human is a filed GitHub issue (question / help wanted / needs-decision), never console narration. Role window, no persona (Bob belongs to the-desk only); driver human:<name>; the human merges.
+description: Run the work-dispatch role of the process desk — keep a standing pool of parallel worker agents full at the width the roster declares, each implementing one item in its own worktree behind a draft PR. Use when human:<name> says "fan out the next batch / work the next N briefs in parallel / do what's next in parallel / fan out", i.e. the plural of "work on what's next". Reads the Next-up board of every stream root (this repo + each sibling carrying docs/streams, e.g. ../repo-a and ../repo-b; already priority + staleness + 4-per-stream-capped) PLUS trusted work-ready GitHub issues on no board, dispatches one worker per item, refills each slot the moment its worker finishes (never wave-and-stop), and hands the resulting draft PRs to the review-desk window. Runs SILENT — anything needing a human is a filed GitHub issue (question / help wanted / needs-decision), never console narration. Role window, no persona (Bob belongs to the-desk only); driver human:<name>; the human merges.
 ---
 <!-- GENERATED from plugins/assay/skills/worker-desk/SKILL.md by deskinstall --harness cursor. Do not edit. -->
 
 # worker-desk — the dispatch half
 
 **worker-desk** (this skill, its own window) turns eligible work into worker agents + draft PRs;
-**pr-review-desk** (a separate window) reviews those PRs and flips them ready; **human:<name>** merges. Run it
+**review-desk** (a separate window) reviews those PRs and flips them ready; **human:<name>** merges. Run it
 in its own window as a standing loop — ONE window at capacity replaces running two.
 
 **The stream board is a derived, generated surface** — this
@@ -153,7 +153,7 @@ slots, and a sweep proving nothing eligible exists (§HARD GATE).
   issues, before leaving one empty.
 - **Scan the active PR queue on every tick** for dispatched PRs owing a worker action
   (`CHANGES_REQUESTED` at head, `CONFLICTING`, a stale draft); **resuming started work outranks a
-  fresh brief** (mm/10). Distinct from pr-review-desk's *review* monitor; both run.
+  fresh brief** (mm/10). Distinct from review-desk's *review* monitor; both run.
 
 ## Sources of work — the complete list, each with its own instrument
 
@@ -202,8 +202,8 @@ candidate: check the claims before concluding the stream is drained, and file wh
 
 **Explicitly OTHER desks' lanes — named so the boundary is stated, not so this desk works them.**
 Open `verify-gate` / re-baseline issues (`deskboard queue`) belong to **verify-desk**. Review-request
-items belong to **pr-review-desk** — `plan` deliberately skips their dispatch tokens. Decayed
-approvals and the stale-approval resync class belong to **pr-review-desk's** freshness tick. This desk
+items belong to **review-desk** — `plan` deliberately skips their dispatch tokens. Decayed
+approvals and the stale-approval resync class belong to **review-desk's** freshness tick. This desk
 neither works nor counts them; where one of them surfaces as a plain implementable issue it arrives
 through row 6 like any other, on row 6's four rules.
 
@@ -385,7 +385,7 @@ could-not-check, never "no repos".
   <target>`: under a worker-bound token the tool applies `superseded?`, posts the proposal naming
   the target, and STOPS — it cannot close, cannot confirm and cannot dispute, whatever flags it is
   handed, because the role is read from the token's roster binding, not from the caller. The close
-  is pr-review-desk's confirm (once the target has merged); a `needs-decision` on the PR means the
+  is review-desk's confirm (once the target has merged); a `needs-decision` on the PR means the
   reviewer disputed it and the item is human:<name>'s. A dispute leaves the `superseded?` marker in
   place; it is the WORKER's label, and `desklabel rm <repo> <N> 'superseded?'` under the worker
   token clears it (any other role is refused, exit 5) — never a raw label write. A worker that closes its own PR as superseded
@@ -452,7 +452,7 @@ human:<name> ("next 3") takes the top N **of the merged order** — scoping boun
 **3. Dispatch** each item with `deskdispatch` (below) — one `capability:dispatch-worker` per item, all
 in a single batch.
 
-**4. Refill — do NOT hand off and stop.** The draft PRs reach pr-review-desk's review monitor by
+**4. Refill — do NOT hand off and stop.** The draft PRs reach review-desk's review monitor by
 themselves (you never review your own dispatched work). On each completion re-run the sweep and
 **dispatch the next eligible item into the freed slot immediately**, holding the pool at the current
 N (`deskroster width --role worker-desk`, re-read this tick — §The pool); re-plan
@@ -667,7 +667,7 @@ deskdispatch <item-key> [--tier strong|any] [--kit worker] [--repo O/N] [--root 
   a Verify row or a human gate, never marks the item done or blocked by itself, and nothing in
   the tooling stops, closes or reverts work because of it. Spend the worker cannot read is
   reported on its workpad as could-not-check, never as "under budget".
-- **Cheap implementers run below the floor, but authority-bearing writes do not**: a review verdict and a ready-flip enforce a model-capability floor keyed on the dispatcher's attested tier, so a dispatch ATTESTED below the strong tier is refused those writes even though it may implement freely — delegate downward, and escalate a verdict or flip to a strong-tier session rather than route around the refusal. A `dispatched-tier:any` stamp is not such an attestation (`any` is the brief's "no tier demanded"), so it proceeds with a NOTICE; nor is a stamp whose dispatch claim has since been RELEASED — a dead cycle's stamp ages out and the PR reads unstamped, rather than being refused harder than an unstamped one. **The unstamped/NOTICE path is RISK-CONDITIONAL for a review verdict (ruling 3):** on a risk-classed PR (every public-repo PR, or a diff touching a security path) a security-review-bearing verdict must carry a trustable strong-tier attestation, so an UNSTAMPED verdict there REFUSES; the NOTICE-proceed holds only for an unstamped NON-risk PR. The convention to escalate still stands.
+- **Cheap implementers run below the floor, but authority-bearing writes do not**: a review verdict and a ready-flip enforce a model-capability floor keyed on the dispatcher's attested tier, so a dispatch ATTESTED below the strong tier is refused those writes even though it may implement freely — delegate downward, and never route around the refusal. A `dispatched-tier:any` stamp is not such an attestation (`any` is the brief's "no tier demanded"), so it proceeds with a NOTICE. Nor is a stamp whose dispatch claim has since been RELEASED, but only `deskpost` can tell: on a review verdict and on `deskpost ready` a dead cycle's stamp ages out and the PR reads unstamped, rather than being refused harder than an unstamped one, while `deskflip` cannot read claim liveness and leaves that stamp standing. **The unstamped/NOTICE path is RISK-CONDITIONAL for a review verdict (ruling 3):** on a risk-classed PR (every public-repo PR, or a diff touching a security path) a security-review-bearing verdict must carry a trustable strong-tier attestation, so an UNSTAMPED verdict there REFUSES; the NOTICE-proceed holds only for an unstamped NON-risk PR. Escalate by authority-bearing write: a verdict comes from a strong-tier reviewer dispatch, and a ready-flip is the review-desk's, which follows the #7794 rule: a session not on a confirmed strong tier spawns a sub-agent on a NAMED strong-tier model id to run `deskflip`, and hands the flip off only when no strong-tier id is configured. Never retry a refusal from another session.
 - **Serialize out-of-repo items** — no worktree isolation, no branch-as-claim: at most ONE in
   flight across all streams, the declaration is the claim, so check in-flight PRs for overlaps first.
 - **Placeholders are dispatchable** (ruling 2, 2026-08-24); `fanoutloop plan` includes them.
