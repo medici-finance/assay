@@ -107,6 +107,7 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"tools/desk/README.md", "documents the alias and a legacy file path"},
 	{"docs/cellctl.md", "documents the retired DESK_MODEL key still honoured"},
 	{"docs/skill-naming.md", "the naming record of the rename itself"},
+	{"docs/codex-smoke-protocol.md", "Step 3 lists the alias stub skill, which still ships"},
 
 	// --- the container image keeps its name until a separate decision
 	{"containers/pr-review-desk/", "image directory keeps its name"},
