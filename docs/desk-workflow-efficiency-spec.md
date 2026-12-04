@@ -39,7 +39,7 @@ automatic merge or authority to publish. It does not redesign every desk command
 
 At the source pin:
 
-- `plugins/assay/skills/pr-review-desk/SKILL.md` runs `deskboard actions`, then `deskboard prs`,
+- `plugins/assay/skills/review-desk/SKILL.md` runs `deskboard actions`, then `deskboard prs`,
   then `reviewloop plan --actions ... --prs ...`. `actionRow` omits the head SHA already in
   the collected PR; the second read supplies it. `reviewloop/plan.go` explains the join.
 - `deskboard/throughput.go` calls the full actions report for review depth. `main.go` applies

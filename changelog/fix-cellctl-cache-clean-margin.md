@@ -1,2 +1,0 @@
-### Fixed
-- `cellctl cache <cell> clean` now acts on the free-space margin a bounded launch defers on (free space above the floor but under the floor plus a quarter of the budget): it trims compiler-cache entries oldest first, never past the safety floor, and stops once it has taken exactly the bytes the margin is short (no low-water or age trim on that pass), so the clean that refusal names can clear it. When the compiler cache is too small to cover the shortfall, the clean trims nothing for it and the refusal says a clean alone cannot clear it.

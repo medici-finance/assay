@@ -44,7 +44,7 @@ type interactiveOwner struct {
 
 // interactiveOwners lists the interactive owners holding this cell's role leases right now.
 func (c *Cell) interactiveOwners() ([]interactiveOwner, error) {
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		return nil, nil
 	}
 	var out []interactiveOwner

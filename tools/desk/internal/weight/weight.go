@@ -98,10 +98,18 @@ var ruleTextFiles = []string{
 	"plugins/assay/skills/the-desk/SKILL.md",
 	"plugins/assay/skills/intake-desk/SKILL.md",
 	"plugins/assay/skills/worker-desk/SKILL.md",
-	"plugins/assay/skills/pr-review-desk/SKILL.md",
+	"plugins/assay/skills/review-desk/SKILL.md",
 	"plugins/assay/skills/verify-desk/SKILL.md",
 	"plugins/assay/skills/author-brief/SKILL.md",
 	"plugins/assay/skills/pr-shepherd/SKILL.md",
+}
+
+// ruleTextRetiredHomes maps a listed skill body to the path it had before its role was
+// renamed. A revision from before the rename has only the old body, which is the same rule
+// text, so that body is counted there. When the new path exists it always wins: the old
+// path then holds only a thin redirect stub nobody is dispatched with.
+var ruleTextRetiredHomes = map[string]string{
+	"plugins/assay/skills/review-desk/SKILL.md": "plugins/assay/skills/pr-review-desk/SKILL.md",
 }
 
 // ruleTextReferencesDir holds deskdispatch's per-role reference markdown, globbed for
@@ -458,6 +466,13 @@ func countRuleText(fsys fs.FS) (n int, ok bool, reason string, err error) {
 
 	total := 0
 	for _, p := range all {
+		if old, ok := ruleTextRetiredHomes[p]; ok {
+			if _, statErr := fs.Lstat(fsys, p); statErr != nil {
+				if _, oldErr := fs.Lstat(fsys, old); oldErr == nil {
+					p = old
+				}
+			}
+		}
 		if _, statErr := fs.Lstat(fsys, p); statErr != nil {
 			// The plugin tree is present but a listed body is not: a rename the fixed
 			// list was not updated for. Still could-not-check (never a silent 0), but

@@ -58,7 +58,7 @@
           "tier": "top",
           "effort": "high"
         },
-        "pr-review-desk": {
+        "review-desk": {
           "tier": "strong",
           "effort": "high"
         },
@@ -121,7 +121,7 @@
           "tier": "top",
           "effort": "high"
         },
-        "pr-review-desk": {
+        "review-desk": {
           "tier": "strong",
           "effort": "high"
         },
@@ -184,7 +184,7 @@
           "tier": "top",
           "effort": "high"
         },
-        "pr-review-desk": {
+        "review-desk": {
           "tier": "strong",
           "effort": "high"
         },
@@ -247,7 +247,7 @@
           "tier": "top",
           "effort": "high"
         },
-        "pr-review-desk": {
+        "review-desk": {
           "tier": "strong",
           "effort": "high"
         },
@@ -262,6 +262,61 @@
         "intake-desk": {
           "tier": "strong",
           "effort": "medium"
+        }
+      }
+    },
+    "cursor": {
+      "harness": "cursor",
+      "tiers": {
+        "top": {
+          "model": "example-cursor-top",
+          "effort": "default",
+          "supported_efforts": [
+            "default"
+          ]
+        },
+        "strong": {
+          "model": "example-cursor-strong",
+          "effort": "default",
+          "supported_efforts": [
+            "default"
+          ]
+        },
+        "mid": {
+          "model": "example-cursor-mid",
+          "effort": "default",
+          "supported_efforts": [
+            "default"
+          ]
+        },
+        "fast": {
+          "model": "example-cursor-fast",
+          "effort": "default",
+          "supported_efforts": [
+            "default"
+          ]
+        }
+      },
+      "desks": {
+        "the-desk": {
+          "tier": "top",
+          "effort": "default"
+        },
+        "review-desk": {
+          "tier": "strong",
+          "effort": "default"
+        },
+        "verify-desk": {
+          "tier": "strong",
+          "effort": "default"
+        },
+        "worker-desk": {
+          "tier": "mid",
+          "effort": "default"
+        },
+        "intake-desk": {
+          "tier": "strong",
+          "effort": "default"
         }
       }
     }

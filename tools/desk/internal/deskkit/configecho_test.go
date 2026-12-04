@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	trustcore "github.com/medici-finance/assay/deskcore/trust"
 )
 
 // The echo-form tests. Each pins one row of the full-echo conditions in configecho.go, plus the
@@ -467,4 +469,66 @@ func rewriteRoster(t *testing.T, home string, vals map[string]string) {
 func sha256Hex(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:])
+}
+
+// echoMaskProbes are placeholder values set in the roster by the masking tests below; none may
+// reach a CI-form echo.
+var echoMaskProbes = []string{"probe-name-qx", "probe-login-qx", "ada:2001", "shared-agent", "assay-desk-app"}
+
+func maskProbeRoster() map[string]string {
+	r := goldenRoster()
+	r[EnvHumanLoginMap] = "probe-name-qx:probe-login-qx"
+	return r
+}
+
+// regression: #8360
+func TestEchoMaskedInCI(t *testing.T) {
+	for _, kv := range [][2]string{{"CI", "true"}, {"CI", "1"}, {"GITHUB_ACTIONS", "true"}} {
+		t.Run(kv[0]+"="+kv[1], func(t *testing.T) {
+			quietEchoEnv(t)
+			prev := configEchoMaskCI
+			configEchoMaskCI = true
+			t.Cleanup(func() { configEchoMaskCI = prev })
+			withRoster(t, maskProbeRoster())
+			// Positive control: outside CI the same roster echoes its values.
+			if out := echoOnce(t); !strings.Contains(out, "probe-login-qx") {
+				t.Fatalf("control: outside CI the echo must carry the configured value:\n%s", out)
+			}
+			t.Setenv(kv[0], kv[1])
+			var unsurfaced bytes.Buffer
+			EchoEffectiveConfigUnsurfaced(&unsurfaced)
+			for name, out := range map[string]string{"stateful": echoOnce(t), "unsurfaced": unsurfaced.String()} {
+				for _, v := range echoMaskProbes {
+					if strings.Contains(out, v) {
+						t.Errorf("%s CI echo carries a configured value:\n%s", name, out)
+					}
+				}
+				want := strings.Join(trustcore.MaskEchoLines(EffectiveConfig().EffectiveConfigLines()), "\n") + "\n"
+				if out != want {
+					t.Errorf("%s CI echo is not the whole masked block:\n%s", name, out)
+				}
+				if !strings.Contains(out, "assay-config: "+EnvHumanLoginMap+"=(1 entr(ies), masked in CI)") {
+					t.Errorf("%s CI echo lost the key line:\n%s", name, out)
+				}
+			}
+		})
+	}
+	t.Run("refused-detail", func(t *testing.T) {
+		quietEchoEnv(t)
+		prev := configEchoMaskCI
+		configEchoMaskCI = true
+		t.Cleanup(func() { configEchoMaskCI = prev })
+		r := goldenRoster()
+		r[EnvBlessLogin] = "probe-login-qx"
+		withRoster(t, r)
+		t.Setenv("CI", "true")
+		err := RosterUnconfiguredError()
+		if err == nil {
+			t.Fatal("control: a bless login without an id must refuse the roster")
+		}
+		out := echoOnce(t) + err.Error()
+		if !strings.Contains(out, "REFUSED") || strings.Contains(out, "probe-login-qx") {
+			t.Fatalf("a CI refusal must keep its REFUSED line and mask the value:\n%s", out)
+		}
+	})
 }

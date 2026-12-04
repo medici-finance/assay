@@ -528,7 +528,7 @@ for mode in mintblank mintnopath; do
 done
 
 # G7 — $DESK_LOOP maps to the App role exactly as the compiled loop-to-role table does.
-for pair in the-desk:desk worker-desk:worker batch-fanout:worker pr-review-desk:reviewer \
+for pair in the-desk:desk worker-desk:worker batch-fanout:worker review-desk:reviewer pr-review-desk:reviewer \
             verify-desk:verifier intake-desk:issue-loop issue-loop:issue-loop; do
   loop="${pair%%:*}"; role="${pair#*:}"
   w="$TMPROOT/g7-gh"; st="$TMPROOT/g7-state"; rm -rf "$w" "$st"; multi_gh "$w"
