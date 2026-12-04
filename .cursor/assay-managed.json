@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.98",
+  "version": "1.0.99",
   "files": {
     ".cursor/references/claude-code.md": "63cd8043647d68f47d8c51ce214e63ee1f5168fe96db5b177312e15470ee4232",
     ".cursor/references/codex.md": "15c0587edc4855bbc31a936914118204f510c4b34cdc681b0079e1c3f3838bc2",
@@ -15,7 +15,7 @@
     ".cursor/references/milestone-authoring.md": "a115b13658f2ecb4ee995378c5349b8b3f98f61ae788ec2b39e20d4c79dc1cf1",
     ".cursor/references/standing-note.md": "f08c7aa81ecb6b4a73b89e587a273c984dacaa5aa965d4447e21963e90197654",
     ".cursor/references/tick-contract.md": "8b7fcdae2657afa49eb996ba7ab0e7e68c33bf51fbe35df2bb17fa20669736a2",
-    ".cursor/rules/assay.mdc": "04b472a7f39626d31c4dc58feff62a8c60ec7e352ebdb3a461175d748ed97a4a",
+    ".cursor/rules/assay.mdc": "60f6a975c6669bd9b99c73bab74dd3e3b085a6838d4fa1f64e556a05c46328fa",
     ".cursor/skills/adopt/SKILL.md": "e741da3638da505916ba67c91d4b9c40c935daf846696439cec2d0a3c4f634bf",
     ".cursor/skills/article-craft/SKILL.md": "bdf878bc649f477478a6d6def8e2d24b9665c907e85cc91daaf96f67541f6346",
     ".cursor/skills/article-craft/references/editorial-calibration.md": "427332c31e29a73f2b10ad50b5f87dab868787eeeac8f625179396c5d7cd193f",
@@ -34,7 +34,7 @@
     ".cursor/skills/pr-review-desk/SKILL.md": "fc73a4b7ba27f7f46c31a83dd5c6d4678f0fdd02eb78978b49850e5653ef6d51",
     ".cursor/skills/pr-shepherd/SKILL.md": "355a288e05a54085fdd8523f2975971a7f65d19bd1ccff62b496d5ca64ea8af1",
     ".cursor/skills/prose-cadence/SKILL.md": "aafd8c3e67018c75957acd962e8179dee5b594e6396689516256ee4c92ba0b3c",
-    ".cursor/skills/review-desk/SKILL.md": "fac9d90fa7d7729e30740b3dfa4d6b3c09479c293f39dbeef0c79a7e85adfa70",
+    ".cursor/skills/review-desk/SKILL.md": "2b94c33cf11aca23d7ae808fa5c3ac923f6cdb7e4f73c097872869741afb06c6",
     ".cursor/skills/review-desk/references/leak-audience-check.md": "520aa93226ca819dc1552ff8bb5e9538973a55d00258dc04a1a57e1acc6a55d1",
     ".cursor/skills/review-desk/references/merge-time-recheck.md": "93b9f930a81a5d9711f817c51b800201ad50e8bd8731ec7d6380fbdfdc15d891",
     ".cursor/skills/review-desk/references/out-of-scope-filing.md": "81fea11039f21c387fae4ca52ff5441fdcf6d6efcf9ac17ff41e5f7cb83c3380",
@@ -53,5 +53,5 @@
     ".cursor/skills/worker-desk/SKILL.md": "0a8ce8063096999c46f806449dbbdd2b4df200cffb0f0fc0bd1a0226ac1f9b26",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },
-  "bindingsSha256": "4623c6514cb3549904526cbc2fdafd6c6bb307765e54d487e0d2b8ac1f30019b"
+  "bindingsSha256": "6f155deaef50d68aa2eefdf1bcf238b5c7cd4ecedfa6405907c31493b08facd2"
 }

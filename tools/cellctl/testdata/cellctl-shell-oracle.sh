@@ -1866,11 +1866,22 @@ deskd_provision_gitlab(){
 # otherwise shadow this one; the inline function reads the hand-provisioned deskd read token from
 # its FILE and never a token in the URL, never persisted into the operator's git config. Shared
 # verbatim between the boot fetch below and the check-time ls-remote probe (gitlab_fetch_reachable)
-# so the two never drift apart.
+# so the two never drift apart. The helper is installed only under credential.https://<host>.helper,
+# the host of the cell's https GitLab API base, and redirects are not followed, so an origin on
+# another host, a url.*.insteadOf rewrite or a redirect is never answered with the deskd
+# credential. An API base with no https host installs no helper (mirrors the Go cellctl).
 # shellcheck disable=SC2016  # the inline credential-helper function expands at git-invocation
 # time (inside git's own shell), not here — this string is a literal on purpose.
 gitlab_cred_args(){
-  GITLAB_CRED_ARGS=(-c credential.helper= -c credential.helper='!f(){ echo username=oauth2; printf "password=%s\n" "$(cat "$DESKD_GITLAB_TOKEN_FILE")"; }; f')
+  local host="" base="${FORGE_API_BASE:-}" scheme=""
+  [[ "$base" == *://* ]] && scheme="$(printf '%s' "${base%%://*}" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$scheme" == https ]]; then
+    host="${base#*://}"; host="${host%%[/?#]*}"
+    case "$host" in *@*|*[[:space:]]*) host="" ;; esac
+  fi
+  GITLAB_CRED_ARGS=(-c credential.helper= -c http.followRedirects=false)
+  [[ -n "$host" ]] || return 0
+  GITLAB_CRED_ARGS+=(-c "credential.https://$host.helper="'!f(){ echo username=oauth2; printf "password=%s\n" "$(cat "$DESKD_GITLAB_TOKEN_FILE")"; }; f')
 }
 
 # gitlab_fetch_reachable: the check-time probe for the gitlab arm's fetch transport, proving a

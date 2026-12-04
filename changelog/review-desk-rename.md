@@ -1,6 +1,0 @@
-### Changed
-- The review desk role is now `review-desk` (it was `pr-review-desk`). The old name stays a permanent alias everywhere a loop name is read: `DESK_LOOP`, a held `STOP.pr-review-desk` or `STOP.cell.<cell>.pr-review-desk` flag, `cellctl` role arguments and `DESK_MODEL_pr_review_desk`, existing worktrees named for the old role, and dispatch claims. A window that has not been relaunched keeps working.
-- `/assay:pr-review-desk` is now a deprecated stub that redirects to `/assay:review-desk`. It ships in this release and the next one, and may be removed no earlier than the release after that.
-- Labels do not change: the review desk is still addressed by `to:reviewer` and files as `raised-by:reviewer`. Readers now also fold a hand-applied `to:review-desk` or `to:pr-review-desk` onto the same addressee.
-- The container image, its directory and its compose and Kubernetes service names keep the `pr-review-desk` name until a separate decision renames them. Its `ASSAY_DESK` value stays `pr-review-desk`, so the container points at the redirect stub.
-- `skillslint` fails on the retired name anywhere outside an allowlisted alias site or historical record, and fails on an allowlist entry that no longer covers any match.

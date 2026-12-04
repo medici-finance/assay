@@ -3501,6 +3501,46 @@ sweep.
 retire without unlocking any of them, deletes no worktree, and writes no singleton stamp.
 It still REPORTS everything a real sweep would do.
 
+### Finished review checkouts
+
+Review dispatch supplies `deskpost finish` with `--review-home` and `--dispatch-ref`.
+After reading back the verdict and its body at the reviewed commit, finish records the
+handoff in the checkout's Git administration directory before releasing the claim.
+The parent runs the emitted `deskwt review-exited <checkout> <dispatch-ref>` from the
+checkout base, the repository the checkout was cut from, after the reviewer exits and its
+supporting evidence is saved outside the checkout.
+
+Retirement checks the registered checkout, dispatch attempt, detached checkout commit,
+claim release, lock, activity window (the prune `--min-idle` window, 60 minutes by
+default, so a fresh exit usually queues) and local files, including ignored evidence.
+The checkout's per-worktree `config.worktree` can be written by the reviewer, so
+retirement holds the checkout unless every key in that file is either data-only
+(`user.name`, `user.email` and `assay.*`) or part of the role transport `deskwt add --role`
+wrote, with exactly the values it wrote for a checkout cut from this checkout base:
+`credential.helper` reset to one empty value and, for a network origin,
+`remote.origin.url` and `remote.origin.pushurl` reset and set to the base's
+`https://<host>:443/<repo>.git`, plus the single App helper under
+`credential.https://<host>.helper`. That helper's credential file is resolved at
+provisioning, so retirement checks only that the value is the fixed helper command for
+the role username and one absolute file path. Any other value, a second value, or a key
+such as `core.fsmonitor`, `core.sshCommand`, `core.attributesFile`, a `filter.<driver>`
+program or `include.path` keeps the checkout until the file is corrected. Just before
+the removal, retirement moves `config.worktree` aside in the administration directory,
+checks the moved copy again, and puts it back if that check or the removal fails. Its Git
+reads also pin `core.fsmonitor` off. Programs from the shared repository, user and system
+configuration, such as a filter driver a tracked `.gitattributes` names, are the desk's
+own and are not covered by this hold. The checkout commit must be reachable from a remote-tracking ref or still
+advertised as the confirmed PR head by the PR's repository, the one the claim was read
+in, which can differ from the checkout base's origin. A confirmed checkout can retire
+while the PR is open. On a hold or
+an interruption after exit acknowledgement, ordinary `deskwt prune` retries. Each
+worktree sweep reports the remaining count, logical file bytes and oldest age since
+confirmation, plus the count of entries with unavailable size or age. The size walks
+share a budget of 200,000 entries per sweep; a checkout the budget cannot finish counts
+as unavailable size. A dry run reports
+projected removals and the projected remaining backlog. Historical checkouts without
+a confirmed handoff follow their existing cleanup rules.
+
 ## clusterguard — the cluster-CLI exec boundary
 
 A permission rule that matches on command TEXT cannot see a cluster call made from inside a
