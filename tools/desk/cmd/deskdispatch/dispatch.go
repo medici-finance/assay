@@ -723,6 +723,7 @@ func dispatch(o dispatchOpts) error {
 	}
 	if serr != nil {
 		if o.kit == "verifier" {
+			held.home = "" // retained on purpose, and the message below says how to recover it
 			released := held.release()
 			return held.settle(deskkit.Unverifiable(fmt.Sprintf("verifier attestation failed; NO prompt emitted. Claim %s; retained worktree %s for recovery (deskdispatch --attest-verifier --root <home>). Reacquire the original claim before launching a recovered run: %v", released, home, serr), serr))
 		}
@@ -1671,8 +1672,10 @@ type heldClaim struct {
 	tool, key    string
 	repo, phrase string
 	auth         claimAuth
-	// home is the worktree this run created, set once it stands; "" when there is none or
-	// it must be kept. A release that succeeds removes it (abortHome).
+	// home is the worktree this run created, set once it stands; "" when there is none, when
+	// it must be kept (an adopted or custody home, an attestation-bound one), or once abortHome
+	// has handled it. A release that succeeds removes it (abortHome); when the release fails
+	// the home stays, and settle names the exact command that reclaims it.
 	home string
 }
 
@@ -1683,6 +1686,7 @@ func (h *heldClaim) release() string {
 		h.phrase = releaseClaim(h.o, h.tool, h.auth, h.key, h.repo)
 		if h.home != "" && h.phrase == "released" {
 			h.phrase += abortHome(h.o, h.home)
+			h.home = "" // handled: the phrase above says whether it went
 		}
 	}
 	return h.phrase
@@ -1696,7 +1700,7 @@ func (h *heldClaim) release() string {
 func abortHome(o dispatchOpts, home string) string {
 	r := runCmd(o.root, "deskwt", "remove", home)
 	if r.err != nil {
-		return "; its worktree " + home + " was NOT removed (" + r.run.Said() + ") — remove it with `deskwt remove " + home + "`"
+		return "; its worktree " + home + " was NOT removed (" + r.run.Said() + ") — remove it with " + removeCommand(home)
 	}
 	return "; its worktree " + home + " was removed"
 }
@@ -1705,10 +1709,20 @@ func abortHome(o dispatchOpts, home string) string {
 // non-nil one releases the claim — unless an abort path already did and named it in its own
 // message — and appends the outcome to the error, keeping its exit code.
 func (h *heldClaim) settle(err error) error {
-	if err == nil || h.phrase != "" {
+	if err == nil {
 		return err
 	}
-	note := fmt.Sprintf(" The dispatch claim %s was %s, so a re-run is not refused behind it.", h.key, h.release())
+	note := ""
+	if h.phrase == "" {
+		note = fmt.Sprintf(" The dispatch claim %s was %s, so a re-run is not refused behind it.", h.key, h.release())
+	}
+	if h.home != "" {
+		note += fmt.Sprintf(" The worktree %s this run created is still in place; reclaim it with %s once the claim is released. "+
+			"Cleanup is needed before reusing this directory name; review passes use fresh names.", h.home, removeCommand(h.home))
+	}
+	if note == "" {
+		return err
+	}
 	if de, ok := err.(*deskkit.DeskError); ok {
 		cp := *de
 		cp.Msg += note
