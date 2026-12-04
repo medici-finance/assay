@@ -172,6 +172,15 @@ func (g gtGateClass) catchCounts() (blocked int, known bool) {
 	return
 }
 
+// The new window separates unknown attribution from a negative judgement.
+func loadGateClasses(root string) ([]gtGateClass, gtSource, error) {
+	name := "gate-events.json"
+	if _, err := os.Stat(filepath.Join(root, name)); os.IsNotExist(err) {
+		name = "gates.json"
+	}
+	return loadGtJSON[gtGateClass](filepath.Join(root, name), name)
+}
+
 // gtGateClass is one row of gates.json — a gate class (App review verdict,
 // security review, statusgen lint PROBLEM, corroborate, deskpost refusals, CI
 // red, ...) with its fire record and mutation-test marker (brief-rules 16).
@@ -265,7 +274,7 @@ func runGateTelemetry(root string) int {
 		fmt.Fprintln(os.Stderr, "statusgen: gate-telemetry: defect-findings.json:", err)
 		return gtExitCheckedFailed
 	}
-	gates, gatesSrc, err := loadGtJSON[gtGateClass](filepath.Join(root, "gates.json"), "gates.json")
+	gates, gatesSrc, err := loadGateClasses(root)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "statusgen: gate-telemetry: gates.json:", err)
 		return gtExitCheckedFailed

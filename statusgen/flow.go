@@ -518,7 +518,7 @@ func computeGateCatchOverride(root string) FlowGateCatchOverride {
 	if err != nil {
 		return FlowGateCatchOverride{Status: "could-not-check", Reason: "pr-verdicts.json: " + err.Error()}
 	}
-	gates, gatesSrc, err := loadGtJSON[gtGateClass](filepath.Join(root, "gates.json"), "gates.json")
+	gates, gatesSrc, err := loadGateClasses(root)
 	if err != nil {
 		return FlowGateCatchOverride{Status: "could-not-check", Reason: "gates.json: " + err.Error()}
 	}

@@ -509,7 +509,8 @@ func TestGateTelemetryMalformedAuditLine(t *testing.T) {
 
 // regression: #8336
 func TestInlineGateUnknownAttribution(t *testing.T) {
-	root := gtWindow(t, "", "", `[{"class":"ci-red","fires":[{"pr":1,"blockedDefect":true},{"pr":2,"blockedDefect":null},{"pr":3}]}]`, "")
+	root := gtWindow(t, "", "", `[]`, "")
+	writeTemp(t, root, "gate-events.json", `[{"class":"ci-red","fires":[{"pr":1,"blockedDefect":true},{"pr":2,"blockedDefect":null},{"pr":3}]}]`)
 	text := captureStdout(t, func() { runGateTelemetry(root) })
 	if !strings.Contains(text, "fires=3 mutationTested=false catch-rate=could-not-check") {
 		t.Fatal(text)
