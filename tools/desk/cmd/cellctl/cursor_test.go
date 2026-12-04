@@ -58,15 +58,23 @@ func TestCursorLaunchPreservesSelection(t *testing.T) {
 }
 
 func TestCursorRejectsUnsupportedRouting(t *testing.T) {
-	if err := cursorConfigurationError("house", "", false); err != nil {
-		t.Fatal(err)
+	noCursor := &ModelPolicy{Providers: map[string]PolicyProvider{"anthropic": {Harness: "claude"}}}
+	withCursor := &ModelPolicy{Providers: map[string]PolicyProvider{"cursor": {Harness: "cursor"}}}
+	for _, tc := range []struct {
+		provider string
+		policy   *ModelPolicy
+	}{{"", nil}, {"", withCursor}, {"cursor", withCursor}} {
+		if err := cursorConfigurationError("house", tc.provider, tc.policy); err != nil {
+			t.Fatalf("refused supported Cursor route %+v: %v", tc, err)
+		}
 	}
 	for _, tc := range []struct {
 		kind, provider string
-		policy         bool
+		policy         *ModelPolicy
 	}{
-		{"k8s", "", false}, {"container", "", false}, {"scrubbed", "", false},
-		{"house", "glm", false}, {"house", "", true},
+		{"k8s", "", nil}, {"container", "", nil}, {"scrubbed", "", nil},
+		{"house", "glm", nil}, {"house", "", noCursor}, {"house", "glm", withCursor},
+		{"k8s", "", withCursor},
 	} {
 		if cursorConfigurationError(tc.kind, tc.provider, tc.policy) == nil {
 			t.Fatalf("accepted unsupported Cursor route %+v", tc)

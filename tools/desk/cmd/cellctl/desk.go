@@ -93,14 +93,16 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		die("%s", err)
 	}
 	if policy != nil {
-		if harness == "cursor" {
-			die("model policy does not support cursor; configure Cursor model pins without a model policy")
+		// Cursor goes through the same Resolve as every other harness: a policy with no
+		// cursor provider refuses here, and one with a cursor provider resolves the model.
+		if harness == "cursor" && !policy.HasCursorProvider() {
+			die("%s", errNoCursorProvider())
 		}
 		refusePolicyPersist("desk", persist, modelOverride, harnessFlag, providerFlag)
 		if c.Kind == "container" || c.Kind == "scrubbed" {
 			die("model policy currently requires a house or k8s cell; %s cannot apply it", c.Kind)
 		}
-		policyRes, err = policy.Resolve(role, providerFlag, modelOverride, harnessFlag)
+		policyRes, err = policy.Resolve(role, providerFlag, modelOverride, policyHarnessRequest(harness, harnessFlag))
 		if err != nil {
 			die("%s", err)
 		}
@@ -161,11 +163,11 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 
 	if policyRes != nil {
-		// Native providers (anthropic/codex) carry no CELL_PROVIDER_* credential row of their
+		// Native providers (anthropic/codex/cursor) carry no CELL_PROVIDER_* credential row of their
 		// own — the policy's env/args ARE the credential switch. glm/kimi still resolve through
 		// the existing preset/cell.env provider machinery below for BASE_URL/TOKEN_ENV/TOKEN_VAL;
 		// only the MODEL comes from the policy, never from the provider's own preset model.
-		if policyRes.Provider == "anthropic" || policyRes.Provider == "codex" {
+		if policyRes.Provider == "anthropic" || policyRes.Provider == "codex" || policyRes.Harness == "cursor" {
 			provider = ""
 		} else {
 			provider = policyRes.Provider

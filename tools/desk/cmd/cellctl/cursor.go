@@ -67,14 +67,22 @@ func cursorLaunchEnv(env []string) []string {
 	return out
 }
 
-// Cursor has no mapping in the Claude/Codex model-policy schema. Refuse rather
-// than falling through to a different harness or borrowing a Claude endpoint.
-func cursorConfigurationError(kind, provider string, hasPolicy bool) error {
+// cursorConfigurationError refuses a Cursor route that would fall through to a
+// different harness or borrow a Claude endpoint. Under a model policy, Cursor is
+// governed only by the policy's cursor provider: a policy without one refuses, and
+// no other provider may be named for it.
+func cursorConfigurationError(kind, provider string, policy *ModelPolicy) error {
 	if !houseMechanicsKind(kind) {
 		return fmt.Errorf("cursor currently requires a house cell; %s is unsupported", kind)
 	}
-	if hasPolicy {
-		return fmt.Errorf("cursor does not support CELL_MODEL_POLICY; use an explicit Cursor model or CURSOR_MODEL_<role>/CURSOR_MODEL_default")
+	if policy != nil {
+		if !policy.HasCursorProvider() {
+			return errNoCursorProvider()
+		}
+		if provider != "" && provider != "cursor" {
+			return fmt.Errorf("cursor under a model policy uses only the policy's cursor provider; CELL_PROVIDER and --provider %s are unsupported", provider)
+		}
+		return nil
 	}
 	if provider != "" {
 		return fmt.Errorf("cursor uses its own authentication; CELL_PROVIDER and --provider are unsupported")

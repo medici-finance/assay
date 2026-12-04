@@ -29,7 +29,8 @@ file, including providers a particular role does not currently use.
 With a policy enabled, it replaces legacy `DESK_MODEL_*`, `CODEX_MODEL_*`, tier defaults,
 `CELL_PROVIDER` and `CELL_HARNESS` for role selection. Explicit `--provider`, `--harness`
 and `--model` remain per-run requests validated against the policy. A harness override
-must match the chosen provider; `--harness codex` selects the `codex` provider. Use
+must match the chosen provider; `--harness codex` selects the `codex` provider and
+`--harness cursor` (or `CELL_HARNESS=cursor`) selects the `cursor` provider. Use
 `--provider anthropic --harness claude` to override a Codex role back to native Claude.
 `--set` on `desk`/`up` is refused in policy mode when it would persist `--model`, `--harness`
 or `--provider`, because persisting a legacy pin would not change the policy. Edit the JSON to
@@ -130,6 +131,34 @@ Codex receives `model_provider="openai"`, the exact model, `model_reasoning_effo
 configuration overrides. Explicit Codex child-agent arguments can override those defaults;
 this increment does not install a Codex child-model enforcement hook. It supports OpenAI
 through Codex and Anthropic-compatible providers through Claude, not arbitrary Codex gateways.
+
+Cursor runs under the policy only through a provider named `cursor` with `"harness": "cursor"`;
+the name and harness must match both ways. A Cursor cell, or a `--harness cursor` run, always
+resolves that provider. When the active policy or provider catalog has no `cursor` provider,
+`desk`, `up`, `check` and `show` refuse the Cursor launch rather than fall back to legacy
+`CURSOR_MODEL_*` pins or another harness, and `cellctl set` refuses `CELL_HARNESS=cursor` with a
+`CELL_MODEL_POLICY` file that has no `cursor` provider or cannot be loaded. Cursor tiers name exact Cursor model IDs, and the same
+floating-alias and deny checks apply; `auto` is refused as a floating selector, and Cursor's
+bracket-parameter IDs (`model[key=value]`) are not accepted. The Cursor agent has no effort flag,
+so the cursor effort vocabulary is the single value `default`, meaning the selected model's own
+level; pick a different reasoning level by pinning a different exact ID. Cursor receives only
+`--model <exact id>`, uses its own authentication, and takes no `--provider` other than `cursor`.
+A requested `--model` resolves within the cursor tiers like any other provider. This increment
+installs no Cursor child-model hook. The embedded seed carries a `cursor` entry whose model IDs
+are placeholders (`example-cursor-*`); replace them with exact IDs from your Cursor account
+before launching a Cursor desk. An entry for one tier looks like:
+
+```json
+"cursor": {
+  "harness": "cursor",
+  "tiers": {
+    "mid": {"model": "example-cursor-mid", "effort": "default", "supported_efforts": ["default"]}
+  }
+}
+```
+
+(All four tiers are required.) Cursor's own commit and pull-request attribution settings are
+outside the policy.
 
 Effort names are provider capabilities, not interchangeable measures of reasoning or cost.
 The resolver restricts GLM 5.3 and Kimi K3 to low/high/max and rejects Codex `max`. Other

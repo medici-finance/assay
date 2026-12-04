@@ -68,7 +68,7 @@ func cmdCheck(cell, cfgArg string) {
 		die("%s", policyErr)
 	}
 	if c.Harness == "cursor" {
-		if err := cursorConfigurationError(c.Kind, c.Env.Get("CELL_PROVIDER"), policy != nil); err != nil {
+		if err := cursorConfigurationError(c.Kind, c.Env.Get("CELL_PROVIDER"), policy); err != nil {
 			die("check: %v", err)
 		}
 	}
@@ -162,7 +162,7 @@ func cmdCheck(cell, cfgArg string) {
 	// surfaced HERE rather than discovered as a startup failure.
 	for _, role := range c.Roles {
 		if policy != nil {
-			route, err := policy.Resolve(role, "", "", "")
+			route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, ""))
 			if err != nil {
 				k.chk(false, "%s", err)
 				continue
@@ -262,8 +262,8 @@ func cmdCheck(cell, cfgArg string) {
 	if policy != nil {
 		harnessCheck.Harness = "claude"
 		for _, role := range c.Roles {
-			if route, err := policy.Resolve(role, "", "", ""); err == nil && route.Harness == "codex" {
-				harnessCheck.Harness = "codex"
+			if route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, "")); err == nil && route.Harness != "claude" {
+				harnessCheck.Harness = route.Harness
 			}
 		}
 	}
