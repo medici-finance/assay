@@ -17,7 +17,7 @@ func TestDedupeSearchOpenOnlyGitHub(t *testing.T) {
 		var gotQ string
 		gh := newB33GitHub(t, func(w http.ResponseWriter, r *http.Request, _ string) {
 			gotQ = r.URL.Query().Get("q")
-			fmt.Fprint(w, `{"total_count":0,"incomplete_results":false,"items":[]}`)
+			_, _ = fmt.Fprint(w, `{"total_count":0,"incomplete_results":false,"items":[]}`)
 		})
 		if _, err := gh.forge().SearchIssues(forgeTestRepo, SearchIssuesInput{Query: "release history", OpenOnly: open}); err != nil {
 			t.Fatalf("OpenOnly=%v: %v", open, err)
@@ -37,7 +37,7 @@ func TestDedupeSearchOpenOnlyGitLab(t *testing.T) {
 	var state string
 	s := newB33GitHub(t, func(w http.ResponseWriter, r *http.Request, _ string) {
 		state = r.URL.Query().Get("state")
-		fmt.Fprint(w, `[]`)
+		_, _ = fmt.Fprint(w, `[]`)
 	})
 	f := &GitLabForge{Token: "fixture-token", BaseURL: s.srv.URL}
 	if _, err := f.SearchIssues(forgeTestRepo, SearchIssuesInput{Query: "release history", OpenOnly: true}); err != nil {
@@ -51,7 +51,7 @@ func TestDedupeSearchOpenOnlyGitLab(t *testing.T) {
 // regression: #8023
 func TestDedupeSearchIncompleteGitHub(t *testing.T) {
 	gh := newB33GitHub(t, func(w http.ResponseWriter, r *http.Request, _ string) {
-		fmt.Fprint(w, `{"total_count":3,"incomplete_results":true,"items":[{"number":1,"title":"x","state":"open"}]}`)
+		_, _ = fmt.Fprint(w, `{"total_count":3,"incomplete_results":true,"items":[{"number":1,"title":"x","state":"open"}]}`)
 	})
 	got, err := gh.forge().SearchIssues(forgeTestRepo, SearchIssuesInput{Query: "release history", OpenOnly: true})
 	if err == nil || !strings.Contains(err.Error(), "incomplete") {
