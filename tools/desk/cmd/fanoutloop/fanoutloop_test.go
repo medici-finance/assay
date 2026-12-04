@@ -648,6 +648,7 @@ func TestDispatchPrompt_CarriesSkillEssentials(t *testing.T) {
 		"KUBECONFIG=/dev/null",                               // offline envelope
 		"BLOCKED-ON-HUMAN — security-gate removal",           // security-gate clause
 		"A task completed via substitution is a failed task", // no-evasion clause
+		"write the IDENTICAL content to the SAME target",     // no-evasion: the tool-change exception
 		"merge, NEVER rebase",                                // merge-not-rebase
 		"One brief = one branch = one PR",                    // one-brief-one-branch-one-PR
 		"Stop at `implemented`",                              // stop-at-implemented

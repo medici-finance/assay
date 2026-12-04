@@ -4,71 +4,52 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-func init() {
-	if os.Getenv("CELLCTL_FEATURE_FIXTURE") != "1" {
-		return
-	}
-	if len(os.Args) != 3 || os.Args[1] != "features" || os.Args[2] != "list" {
-		os.Exit(23)
-	}
-	if expected := os.Getenv("FEATURE_EXPECT_HOME"); expected != "" && os.Getenv("CODEX_HOME") != expected {
-		os.Exit(24)
-	}
-	if expected := os.Getenv("FEATURE_EXPECT_CWD"); expected != "" {
-		cwd, _ := os.Getwd()
-		real, _ := filepath.EvalSymlinks(expected)
-		if cwd != real {
-			os.Exit(25)
-		}
-	}
-	if os.Getenv("FEATURE_FAIL") == "1" {
-		os.Exit(26)
-	}
-	_, _ = os.Stdout.WriteString(os.Getenv("FEATURE_OUTPUT"))
-	os.Exit(0)
-}
-
-func TestCodexFeatureProbeUsesEffectiveCLI(t *testing.T) {
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	name := "codex"
+// Build a small CLI before the production clock starts. The probes exercise
+// process startup and exit, without charging initialization of the entire Go
+// test binary against a feature or cadence deadline.
+func buildTestHarness(t *testing.T, name string) string {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	if err := os.WriteFile(filepath.Join(bin, name), b, 0700); err != nil {
-		t.Fatal(err)
+	out := filepath.Join(t.TempDir(), name)
+	cmd := exec.Command("go", "build", "-o", out, "./testdata/harness")
+	if b, err := goquiet.Cmd(cmd).CombinedOutput(); err != nil {
+		t.Fatalf("building test harness: %v\n%s", err, b)
 	}
+	return out
+}
+
+func TestCodexFeatureProbeUsesEffectiveCLI(t *testing.T) {
+	bin := filepath.Dir(buildTestHarness(t, "codex"))
 	t.Setenv("PATH", bin)
-	t.Setenv("CELLCTL_FEATURE_FIXTURE", "1")
-	c := &Cell{Repo: t.TempDir(), Home: t.TempDir(), Kind: "scrubbed"}
-	t.Setenv("FEATURE_EXPECT_HOME", filepath.Join(c.Home, ".codex"))
-	t.Setenv("FEATURE_EXPECT_CWD", c.Repo)
-	t.Setenv("FEATURE_OUTPUT", "multi_agent stable true\n")
+	c := &Cell{Repo: t.TempDir(), Home: t.TempDir(), Dir: t.TempDir(), Kind: "scrubbed", Env: envWith(nil)}
+	// A scrubbed probe is handed only the composed environment, so the harness's settings
+	// reach it through the cell's Codex home (harness knob), not this process's environment.
+	cellCodex := filepath.Join(c.Home, ".codex")
+	harnessKnob(t, cellCodex, "FEATURE_EXPECT_HOME", cellCodex)
+	harnessKnob(t, cellCodex, "FEATURE_EXPECT_CWD", c.Repo)
+	harnessKnob(t, cellCodex, "FEATURE_OUTPUT", "multi_agent stable true\n")
 	if !c.codexMultiAgentOn() {
 		t.Fatal("effective default-on rejected")
 	}
-	t.Setenv("FEATURE_OUTPUT", "multi_agent stable false\n")
+	harnessKnob(t, cellCodex, "FEATURE_OUTPUT", "multi_agent stable false\n")
 	if c.codexMultiAgentOn() {
 		t.Fatal("explicit effective false admitted")
 	}
-	t.Setenv("FEATURE_OUTPUT", "multi_agent stable true\n")
-	t.Setenv("FEATURE_FAIL", "1")
+	harnessKnob(t, cellCodex, "FEATURE_OUTPUT", "multi_agent stable true\n")
+	harnessKnob(t, cellCodex, "FEATURE_FAIL", "1")
 	if c.codexMultiAgentOn() {
 		t.Fatal("failed CLI probe admitted")
 	}
@@ -78,7 +59,7 @@ func TestCodexCapacityUsesCellPool(t *testing.T) {
 	t.Setenv(deskkit.EnvTokenConcurrencyTrip, "")
 	c := &Cell{Config: t.TempDir()}
 	for _, tc := range []struct{ role, want string }{
-		{"worker-desk", "8"}, {"pr-review-desk", "5"}, {"verify-desk", "6"},
+		{"worker-desk", "8"}, {"review-desk", "5"}, {"verify-desk", "6"},
 		{"intake-desk", "1"}, {"the-desk", "1"},
 	} {
 		args, err := c.codexCapacityArgs(tc.role)
@@ -169,5 +150,18 @@ func TestCodexCapacityRefreshReplacesAliases(t *testing.T) {
 	}
 	if _, err := c.refreshCodexCapacity("worker-desk", nil); err == nil {
 		t.Fatal("empty argv admitted")
+	}
+}
+
+// harnessKnob sets one test-harness setting for runs that use the Codex home codexHome: the
+// harness reads fixture/<name> there when its environment does not carry the setting.
+func harnessKnob(t *testing.T, codexHome, name, value string) {
+	t.Helper()
+	dir := filepath.Join(codexHome, "fixture")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -45,6 +45,13 @@ func parseProviderCatalog(raw []byte, source, selectedProvider string) (*ModelPo
 	if !json.Valid(raw) {
 		return nil, policyFail("invalid provider defaults %s", source)
 	}
+	// A catalog written before the review-desk rename keys the review role by its retired
+	// spelling; fold it, with a new-name entry winning when both are present.
+	for name, p := range catalog.Providers {
+		p.Desks = foldRoleKeys(p.Desks)
+		catalog.Providers[name] = p
+	}
+	catalog.Roles = foldRoleKeys(catalog.Roles)
 	if _, ok := catalog.Providers[catalog.DefaultProvider]; !ok {
 		return nil, policyFail("unknown default_provider %q", catalog.DefaultProvider)
 	}

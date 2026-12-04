@@ -24,6 +24,9 @@ var operatorContextAllowed = map[string]bool{
 	// The registry of environment keys classifies the name (a key defaults.env
 	// refuses); it neither reads nor writes a value.
 	"envkeys.go:buildEnvKeys": true,
+	// The peer window's strip list names the key so the composition removes it from the
+	// launching shell (#5877); it neither reads nor writes a value.
+	"peer.go:peerIdentityNames": true,
 }
 
 func isOperatorKey(n ast.Node) bool {

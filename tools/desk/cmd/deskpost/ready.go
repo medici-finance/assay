@@ -38,7 +38,8 @@ import (
 //	    a `Worker-Attestation:` record must carry the matching stamp-authority authored-model /
 //	    authored-tier pair; deskkit.AuthoringStampGate, one shared implementation
 //	(h) not-reverted (#6254): the SAME condition deskflip enforces — a head the post-flip
-//	    backstop already returned to draft is not flipped again (deskkit.NotRevertedHold). This
+//	    backstop already returned to draft is not flipped again while the cause its revert
+//	    recorded still holds on a fresh requirement read (deskkit.NotRevertedHold, #7096). This
 //	    is the ONE read of the comment surface `ready` makes, and it is refuse-only: a match can
 //	    only stop the flip, nothing read there can admit one (#513)
 //	TOCTOU: re-read the PR immediately before the flip; if the head moved, refuse; and
@@ -317,7 +318,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		// most once per invocation, through the reviewer App's forge.
 		fr := deskkit.ForgeRepo{Owner: owner, Name: name}
 		readRecord := onceWorkerRecord()
-		if res, stop := authoringStamp(repo, pr, head, fr, info.Body, tl, readRecord); stop {
+		if res, stop := authoringStamp(repo, pr, head, info.Head.Ref, fr, info.Body, tl, readRecord); stop {
 			return res
 		}
 
@@ -333,8 +334,15 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 				"PR #"+fmt.Sprint(pr)+"'s comments could not be read, so whether the post-flip check already "+
 					"reverted this head is unknown: "+firstLineOf(err.Error()), err)
 		}
-		if reason, held := deskkit.NotRevertedHold(comments, pr, head, short(head)); held {
+		// The revert stops holding only when a fresh requirement read shows its recorded cause
+		// cleared (#7096); that read can only release this refuse-only hold, never admit a gate.
+		reread := func() (*deskkit.MergeRequirements, error) { return client.mergeRequirements(pr) }
+		reason, held := deskkit.NotRevertedHold(comments, pr, head, short(head), reread)
+		if held {
 			return unverifiableNoWrite("ready", repo, pr, head, reason, nil)
+		}
+		if reason != "" {
+			_, _ = fmt.Fprintf(stderr, "deskpost: not-reverted: %s\n", reason)
 		}
 
 		// TOCTOU: re-read the PR immediately before the flip. If the head moved since the
@@ -363,7 +371,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		// (g) again on the re-read body and present labels: a line added, or a stamp removed,
 		// between the reads moves no head. The attributed events are the first read's.
 		tl2 := deskkit.StampTimeline{Present: info2.labelNames(), Events: tl.Events}
-		if res, stop := authoringStamp(repo, pr, head, fr, info2.Body, tl2, readRecord); stop {
+		if res, stop := authoringStamp(repo, pr, head, info2.Head.Ref, fr, info2.Body, tl2, readRecord); stop {
 			return res
 		}
 
@@ -758,7 +766,7 @@ func securityGrantOf(r reviewInfo) secVerdict {
 // WHY COMMENTED IS ADMITTED, since NB2 excluded it deliberately. NB2's rule was derived
 // from the convention of the day — "the convention posted a pass as `--approve`, so a
 // non-APPROVED state is not that artifact" — and the convention is what #513 changed. The
-// pr-review-desk skill required the clean security pass to be posted in a shape that does
+// review-desk skill required the clean security pass to be posted in a shape that does
 // NOT flip the board's review state to APPROVED while correctness findings stand, and the
 // only shape it had was an issue COMMENT, which no review reader can see. gate (e)
 // therefore could not be satisfied by the artifact it exists for, on any risk-classed PR.

@@ -4,8 +4,49 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// regression: #7918 — Gemini 4 family names resolve to tiers; the Claude slot env is unchanged.
+func TestPolicyGemini4Aliases(t *testing.T) {
+	want := map[string]string{
+		"neon": "strong", "carbon": "strong", "hydrogen": "fast",
+		"fable": "top", "opus": "strong", "sonnet": "mid", "haiku": "fast",
+	}
+	for alias, tier := range want {
+		if got := policyAliasToTier[alias]; got != tier {
+			t.Errorf("policyAliasToTier[%q] = %q, want %q", alias, got, tier)
+		}
+		if !isFloatingAlias(alias) {
+			t.Errorf("isFloatingAlias(%q) = false; a tier must not target the bare alias", alias)
+		}
+	}
+	tiers := map[string]PolicyTier{
+		"top": {Model: "m-top"}, "strong": {Model: "m-strong"},
+		"mid": {Model: "m-mid"}, "fast": {Model: "m-fast"},
+	}
+	for _, c := range []struct{ req, tier string }{{"neon", "strong"}, {"Carbon", "strong"}, {"hydrogen", "fast"}} {
+		spec, tn, err := resolveInTiers(tiers, c.req, nil)
+		if err != nil || tn != c.tier || spec.Model != tiers[c.tier].Model {
+			t.Errorf("resolveInTiers(%q) = (%v, %q, %v), want tier %q", c.req, spec, tn, err, c.tier)
+		}
+	}
+	m := loadExamplePolicy(t)
+	res, err := m.Resolve("review-desk", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots := 0
+	for k := range res.ClaudeEnv {
+		if strings.HasPrefix(k, "ANTHROPIC_DEFAULT_") {
+			slots++
+		}
+	}
+	if slots != 4 {
+		t.Errorf("ClaudeEnv carries %d ANTHROPIC_DEFAULT_* slots, want the 4 Claude Code reads: %v", slots, res.ClaudeEnv)
+	}
+}
 
 // examplePolicyPath is the same fixture tools/cellctl/tests/model-policy.test.py loads
 // (EXAMPLE = CELLCTL.parent / 'examples/model-policy.json'), reached the same way
@@ -109,7 +150,7 @@ func TestLoadModelPolicyRejectsMissingEffortField(t *testing.T) {
 // not belong on a role — it belongs on the tier) is an unknown-key refusal, not a silent ignore.
 func TestLoadModelPolicyRejectsExtraRoleField(t *testing.T) {
 	path := writeMutatedPolicy(t, func(m map[string]any) {
-		m["roles"].(map[string]any)["pr-review-desk"].(map[string]any)["effort"] = "max"
+		m["roles"].(map[string]any)["review-desk"].(map[string]any)["effort"] = "max"
 	})
 	if _, err := loadModelPolicy(path); err == nil {
 		t.Fatal("a role assignment with an extra field must refuse")
@@ -205,12 +246,12 @@ func TestLoadModelPolicyUnsupportedEfforts(t *testing.T) {
 
 func TestResolveRoleResolution(t *testing.T) {
 	m := loadExamplePolicy(t)
-	res, err := m.Resolve("pr-review-desk", "", "", "")
+	res, err := m.Resolve("review-desk", "", "", "")
 	if err != nil {
-		t.Fatalf("resolve pr-review-desk: %v", err)
+		t.Fatalf("resolve review-desk: %v", err)
 	}
 	if res.Model != "claude-opus-4-8[1m]" || res.Effort != "high" || res.Provider != "anthropic" {
-		t.Errorf("pr-review-desk resolved %+v", res)
+		t.Errorf("review-desk resolved %+v", res)
 	}
 	if res, err := m.Resolve("worker-desk", "", "", ""); err != nil || res.Provider != "glm" {
 		t.Errorf("worker-desk provider = %+v, err=%v", res, err)
@@ -224,12 +265,12 @@ func TestResolveRoleResolution(t *testing.T) {
 // TestResolveDirectAndAliasRequestsDeniesOpus5Variants ports test_direct_and_alias_requests.
 func TestResolveDirectAndAliasRequestsDeniesOpus5Variants(t *testing.T) {
 	m := loadExamplePolicy(t)
-	res, err := m.Resolve("pr-review-desk", "", "opus", "")
+	res, err := m.Resolve("review-desk", "", "opus", "")
 	if err != nil || res.Model != "claude-opus-4-8[1m]" {
 		t.Fatalf("alias 'opus' = %+v, err=%v", res, err)
 	}
 	for _, v := range []string{"claude-opus-5", "Opus5", "claude-opus-5[1m]", "gateway/claude-opus-5", "latest", "opusplan"} {
-		if _, err := m.Resolve("pr-review-desk", "", v, ""); err == nil {
+		if _, err := m.Resolve("review-desk", "", v, ""); err == nil {
 			t.Errorf("requested=%q must refuse, resolved instead", v)
 		}
 	}
@@ -287,7 +328,7 @@ func TestBanCoversSuffixedOpus50(t *testing.T) {
 		if !policyDenied(v, m.Banned) {
 			t.Errorf("policyDenied(%q) = false, want true (a suffixed Opus 5.0 id)", v)
 		}
-		if _, err := m.Resolve("pr-review-desk", "", v, ""); err == nil {
+		if _, err := m.Resolve("review-desk", "", v, ""); err == nil {
 			t.Errorf("requested=%q must refuse, resolved instead", v)
 		}
 	}
@@ -319,21 +360,21 @@ func TestResolveUnknownRoleAndProvider(t *testing.T) {
 	if _, err := m.Resolve("typo", "", "", ""); err == nil {
 		t.Error("an unknown role must refuse")
 	}
-	if _, err := m.Resolve("pr-review-desk", "typo", "", ""); err == nil {
+	if _, err := m.Resolve("review-desk", "typo", "", ""); err == nil {
 		t.Error("an unknown provider override must refuse")
 	}
-	if _, err := m.Resolve("pr-review-desk", "glm", "", "codex"); err == nil {
+	if _, err := m.Resolve("review-desk", "glm", "", "codex"); err == nil {
 		t.Error("a provider/harness override mismatch must refuse")
 	}
 }
 
 func TestResolveExplicitOverrideRoutesProviderAndTier(t *testing.T) {
 	m := loadExamplePolicy(t)
-	res, err := m.Resolve("pr-review-desk", "kimi", "opus", "")
+	res, err := m.Resolve("review-desk", "kimi", "opus", "")
 	if err != nil || res.Model != "k3-256k" || res.Effort != "high" {
 		t.Fatalf("provider override = %+v, err=%v", res, err)
 	}
-	res, err = m.Resolve("pr-review-desk", "", "", "codex")
+	res, err = m.Resolve("review-desk", "", "", "codex")
 	if err != nil || res.Provider != "codex" || res.Harness != "codex" {
 		t.Fatalf("harness override = %+v, err=%v", res, err)
 	}
@@ -361,7 +402,7 @@ func TestResolveDigestChangesWithEffort(t *testing.T) {
 // port does not implement (see policy.go's header comment and the PR body).
 func TestResolveChildMappingEffortPropagation(t *testing.T) {
 	m := loadExamplePolicy(t)
-	res, err := m.Resolve("pr-review-desk", "", "", "")
+	res, err := m.Resolve("review-desk", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +451,7 @@ func TestResolveChildRefusesUnsupportedInheritedEffort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := m.Resolve("pr-review-desk", "", "", "") // strong tier, effort=high
+	res, err := m.Resolve("review-desk", "", "", "") // strong tier, effort=high
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +462,7 @@ func TestResolveChildRefusesUnsupportedInheritedEffort(t *testing.T) {
 
 func TestClaudeEnvAndCodexArgsPropagateEffort(t *testing.T) {
 	m := loadExamplePolicy(t)
-	res, err := m.Resolve("pr-review-desk", "", "", "")
+	res, err := m.Resolve("review-desk", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

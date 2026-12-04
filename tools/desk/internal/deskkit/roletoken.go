@@ -39,11 +39,11 @@ import (
 // IDENTITY — and keeping them separate is why a session names its role once rather than
 // spelling both halves at every call site and eventually spelling them apart.
 var loopTokenRoles = map[string]string{
-	"the-desk":       "desk",
-	"worker-desk":    "worker",
-	"pr-review-desk": "reviewer",
-	"verify-desk":    "verifier",
-	"intake-desk":    "issue-loop",
+	"the-desk":    "desk",
+	"worker-desk": "worker",
+	"review-desk": "reviewer",
+	"verify-desk": "verifier",
+	"intake-desk": "issue-loop",
 }
 
 // LoopTokenRoles returns a COPY of the loop-to-App-role table, so a caller that ranges
@@ -58,8 +58,16 @@ func LoopTokenRoles() map[string]string {
 
 // TokenRoleForLoop returns the App role a loop acts under. ok=false means the loop has no
 // App identity — which is a refusal at every call site, never a default role.
+//
+// The loop is resolved through the loop-name registry (CanonicalLoopName) FIRST, so a
+// window still presenting a retired spelling (`pr-review-desk`, `batch-fanout`) mints the
+// same App role as its canonical name. An unknown name stays ok=false.
 func TokenRoleForLoop(loop string) (role string, ok bool) {
-	r, ok := loopTokenRoles[loop]
+	canonical, known := CanonicalLoopName(loop)
+	if !known {
+		return "", false
+	}
+	r, ok := loopTokenRoles[canonical]
 	return r, ok
 }
 
@@ -145,8 +153,9 @@ func SessionTokenRole(verb string) (role, loop string, err error) {
 // This is a client-side guard against a window borrowing another role by mistake. It is not
 // a boundary: a session controls its own environment. Separation comes from one config home
 // per role window, holding only the role keys the tools run in that window act as (a
-// worker-desk or verify-desk window also holds desk, which deskdispatch claims and stamps
-// as; the per-window table is in the desk-shell reference, §Role separation), and a
+// worker-desk or verify-desk window also holds desk, which deskdispatch stamps as, and
+// claims as except for a verifier dispatch from verify-desk, which claims as verifier; the
+// per-window table is in the desk-shell reference, §Role separation), and a
 // separate OS user per role is what makes that split a boundary.
 func RequireLoopRole(verb, role string) (loop, loopRole string, err error) {
 	if !loopBoundRole(role) || strings.TrimSpace(os.Getenv(loopEnv)) == "" {

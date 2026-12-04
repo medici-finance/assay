@@ -90,6 +90,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -458,12 +459,20 @@ type expectSpec struct {
 	// the last non-empty output line must be at least N.
 	minCount int
 	minSet   bool
+
+	// claims are the `output contains` / `does not contain` literals
+	// (expectcontains.go, #7389); claimsUnreadable is set when a clause names
+	// output but its literal cannot be read, which is never decided on the exit.
+	claims           []outputClaim
+	claimsUnreadable bool
 }
 
 // decidable reports whether Expect said anything beyond the default exit code.
 // When it did not, `pass` rests on the exit status alone — recorded honestly in
 // the run log rather than dressed up as a full verdict.
-func (e expectSpec) decidable() bool { return e.exitFrom || e.wantLine != "" || e.minSet }
+func (e expectSpec) decidable() bool {
+	return e.exitFrom || e.wantLine != "" || e.minSet || len(e.claims) > 0 || e.claimsUnreadable
+}
 
 var (
 	// `output is `rc=0`` — the dominant convention in the corpus.
@@ -515,6 +524,9 @@ func parseExpect(expect string) expectSpec {
 			spec.minCount, spec.minSet = n, true
 		}
 	}
+	// Containment clauses only ADD constraints: they are read from the whole
+	// cell and change nothing the exit, line and floor reads above found.
+	spec.claims, spec.claimsUnreadable = parseOutputClaims(expect)
 	return spec
 }
 
@@ -547,6 +559,20 @@ func (e expectSpec) verdict(res runResult) (state, note string) {
 		if n < e.minCount {
 			return stateFail, fmt.Sprintf("count %d is below the expected minimum %d", n, e.minCount)
 		}
+	}
+	for _, c := range e.claims {
+		if c.absent && bytes.Contains(res.output, []byte(c.literal)) {
+			return stateFail, fmt.Sprintf("output contains %q, which Expect forbids", c.literal)
+		}
+		if !c.absent && !outputHasClaim(res.output, c.literal) {
+			return stateFail, fmt.Sprintf("output does not contain %q", c.literal)
+		}
+	}
+	// A clause naming output whose literal cannot be read: the command ran,
+	// but the reader cannot say whether it met that clause, so the row is
+	// could-not-run rather than a pass on the exit status (#7389).
+	if e.claimsUnreadable {
+		return stateCouldNotRun, unreadableContainsNote
 	}
 	if !e.decidable() {
 		return statePass, "expect: exit-status only (nothing else in the Expect cell is machine-decidable — the output hash is the record a reviewer weighs)"
@@ -2213,6 +2239,10 @@ Flags:
                     SKIPPED (runner-executed, not selected here); legacy rows and
                     check:ci rows are unaffected. check:ci rows always run network-off.
   --acceptance-forge  explicitly permit fresh human-approval reads on the host.
+  --source-acceptance  with --open-bracket and --acceptance-record, transport the exact
+                    descriptor and table digest in the receipt. The planned Verify section
+                    must equal the admitted source byte for byte. The network-off container
+                    uses that source and the receipt. Close still needs the host record.
   --acceptance-record <file>  coordinate-only protected-table descriptor; same-repository
                     host execution or a closed container-netns transition bracket. One
                     Verification-Table line is a protected record: original
@@ -2280,6 +2310,18 @@ Flags:
                     the copy loads, then gives each row's fresh HOME the copy
                     as its config-home roster, so rows that run statusgen
                     --lint load it (#6904).
+  --git-history <dir>  with --open-bracket on a linked worktree home, build a
+                    new git directory outside the home from the admitted
+                    source only (its reachable objects, HEAD and origin/main
+                    at the source, an index of its tree; no host config,
+                    hooks, remotes or credentials), and record its digest in
+                    the receipt. The step prints the container flag that
+                    mounts it read-only at the gitdir the home's .git file
+                    names. Before any row the container run checks that
+                    path, the read-only mount and the digest, so head rows
+                    that read git history run in the container (#6998).
+                    The open step also prints --user <uid>:<gid> on a
+                    non-root POSIX host, so rows run as the host user.
   --history-pack <file>  with container-netns --fail-first, import that pack
                     into private scratch for baseline checkouts. Its source must
                     equal the admitted source. Head rows still run on --root.
@@ -2489,6 +2531,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// and once from the ErrHelp branch below.
 	fs.Usage = func() {}
 	briefPath := fs.String("brief", "", "brief file whose Verify table to run")
+	sourceAcceptance := fs.Bool("source-acceptance", false, "open a protected bracket with the Verify table supplied by admitted source")
 	transitionRecord := fs.String("acceptance-record", "", "coordinate-only protected record or transition descriptor; host or closed container-netns bracket; host transitions require --acceptance-forge")
 	checkMode := fs.Bool("check", false, "audit an existing witness table instead of running anything")
 	dryRun := fs.Bool("dry-run", false, "print the witness table without writing it back")
@@ -2509,6 +2552,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	historyOut := fs.String("history-out", "", "with --open-bracket: export admitted HEAD history to a new Git object pack outside the home")
 	moduleCacheDir := fs.String("module-cache", "", "with --open-bracket: download the home's Go module roots into this new directory outside the home and record its digest in the receipt")
 	rosterCopy := fs.String("roster-copy", "", "with --open-bracket: write the host roster's statusgen keys to this new file outside the home for the container, and record its digest in the receipt")
+	gitHistoryDir := fs.String("git-history", "", "with --open-bracket: build a new read-only git directory outside the home from the admitted source, for the container's head rows to mount at the linked worktree's gitdir, and record its digest in the receipt")
 	historyPack := fs.String("history-pack", "", "container-netns --fail-first: read-only admitted-source Git object pack for isolated baseline checkouts")
 	kubeObservation := fs.String("kubernetes-observation", "", "host close only: sha256 digest of observed Kubernetes execution")
 	closeBracket := fs.Bool("close-bracket", false, "host close step of a container run: re-check admission and the tree digest, then append Admission-Bracket to --witness")
@@ -2527,6 +2571,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return 0
 		}
 		fmt.Fprint(stderr, verifyrunUsage)
+		return verifyrunExitUsageError
+	}
+	if *sourceAcceptance && (!*openBracket || *transitionRecord == "") {
+		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --source-acceptance requires --open-bracket and --acceptance-record")
 		return verifyrunExitUsageError
 	}
 	if *rule51Mode && (*checkMode || *inContainer || *sandbox == sandboxContainerNetns || *openBracket || *closeBracket || *bracketDigestMode) {
@@ -2669,6 +2717,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --roster-copy only applies to --open-bracket")
 		return verifyrunExitUsageError
 	}
+	if *gitHistoryDir != "" && !*openBracket {
+		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --git-history only applies to --open-bracket")
+		return verifyrunExitUsageError
+	}
 	if *historyOut != "" && !*openBracket {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --history-out only applies to --open-bracket")
 		return verifyrunExitUsageError
@@ -2701,7 +2753,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitUsageError
 		}
 		if *openBracket {
-			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, stdout, stderr)
+			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, *gitHistoryDir, *sourceAcceptance, stdout, stderr)
 		}
 		return runCloseBracket(*rootDir, path, *admissionReceipt, *witnessFile, *transitionRecord, *kubeObservation, stdout, stderr)
 	}
@@ -2758,14 +2810,26 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// admission is established, and for the rest of an admitted run.
 	prevAdmission := verifyrunAdmission.Swap(verifyrunPending)
 	defer verifyrunAdmission.Store(prevAdmission)
-	attestation, admittedHome, containerTree := "", "", ""
+	attestation, admittedHome, containerTree, npmStaging := "", "", "", ""
 	var container containerAdmit
 	var runCred *runReadCredential
+	sourceReceipt := false
 	if *sandbox == sandboxContainerNetns && !*checkMode {
 		// Inside a --network none container admission is never run: the host's
 		// receipt is read instead, and the host closes the bracket afterwards.
 		root := *rootDir
 		if root == "" {
+			// A source-backed container never needs Git, even to reject an
+			// invocation missing its root. Inspect this hint before legacy
+			// root discovery. containerAdmission still validates the receipt.
+			raw, err := os.ReadFile(*admissionReceipt)
+			var hint struct {
+				Acceptance *json.RawMessage `json:"acceptance"`
+			}
+			if err != nil || json.Unmarshal(raw, &hint) != nil || hint.Acceptance != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: supply --root for a protected or unreadable container receipt")
+				return verifyrunExitCouldNot
+			}
 			root = repoRootFor(path)
 		}
 		var admissionErr error
@@ -2781,8 +2845,26 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		container, admissionErr = containerAdmission(*admissionReceipt, root, path)
 		if admissionErr != nil {
-			fmt.Fprintln(stderr, "statusgen verifyrun:", admissionErr)
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun:", admissionErr)
 			return verifyrunExitCouldNot
+		}
+		sourceReceipt = container.cell.Acceptance != nil && container.cell.Acceptance.SourceRecord != ""
+		if sourceReceipt {
+			var problem string
+			switch {
+			case *rootDir == "":
+				problem = "requires --root"
+			case *failFirstMode:
+				problem = "refuses --fail-first"
+			case *inContainer:
+				problem = "refuses --in-container"
+			case *transitionRecord != "":
+				problem = "already supplies --acceptance-record"
+			}
+			if problem != "" {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: source receipt", problem)
+				return verifyrunExitCouldNot
+			}
 		}
 		attestation, containerTree = container.attestation, container.tree
 		verifyrunAdmission.Store(admissionState(attestation))
@@ -2792,9 +2874,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			admissionRoot = repoRootFor(path)
 		}
 		var admissionErr error
-		attestation, path, admittedHome, admissionErr = verifierAdmission(admissionRoot, path)
+		attestation, path, admittedHome, npmStaging, admissionErr = verifierAdmission(admissionRoot, path)
 		if admissionErr != nil {
-			fmt.Fprintln(stderr, "statusgen verifyrun:", admissionErr)
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun:", admissionErr)
 			return verifyrunExitCouldNot
 		}
 		// A cross-repository admission has moved path to the tracking checkout,
@@ -2812,11 +2894,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		// revoked and removed when the run returns.
 		if attestation != "" {
 			runCred = newRunReadCredential(attestation)
-			currentRunCredential.Store(runCred)
-			defer func() {
-				currentRunCredential.Store(nil)
-				runCred.close(stderr)
-			}()
+			release := runCred.bind(stderr)
+			defer release()
 		}
 		verifyrunAdmission.Store(admissionState(attestation))
 	}
@@ -2852,7 +2931,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 		if why := verifyrunRootBelowToplevel(root); why != "" {
-			fmt.Fprintln(stderr, "statusgen verifyrun:", why)
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun:", why)
 			return verifyrunExitUsageError
 		}
 		ef := *envFile
@@ -2883,9 +2962,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	}
 
 	root := rowRoot()
-	if *sandbox != sandboxContainerNetns || *transitionRecord == "" {
+	if *sandbox != sandboxContainerNetns || (*transitionRecord == "" && !sourceReceipt) {
 		if why := verifyrunRootBelowToplevel(root); why != "" {
-			fmt.Fprintln(stderr, "statusgen verifyrun:", why)
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun:", why)
 			return verifyrunExitUsageError
 		}
 	}
@@ -3199,6 +3278,11 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.moduleCache, attestation)
 	} else if attestation != "" {
+		if npmStaging != "" {
+			// The staged npm dependency set the rows ran on (#7572); admission
+			// bound the staged directories to this digest before any row ran.
+			table += "\n" + npmStaging
+		}
 		table += "\n" + attestation + "\n"
 	}
 

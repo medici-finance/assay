@@ -39,9 +39,9 @@ func scanStopSections(t *testing.T) map[string]string {
 		t.Fatalf("cannot read the verdict-format reference (could-not-check is a failure): %v", err)
 	}
 	out := map[string]string{
-		"review kit § " + verdictMechanics:       clauseBody(kit, verdictMechanics),
-		"verdict-format § The secret scan":       clauseBody(string(raw), "The secret scan"),
-		"pr-review-desk § " + scanRefusalHeading: scanRefusalSection(t),
+		"review kit § " + verdictMechanics:    clauseBody(kit, verdictMechanics),
+		"verdict-format § The secret scan":    clauseBody(string(raw), "The secret scan"),
+		"review-desk § " + scanRefusalHeading: scanRefusalSection(t),
 	}
 	for name, body := range out {
 		if body == "" {
