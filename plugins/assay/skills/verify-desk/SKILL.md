@@ -237,8 +237,9 @@ bytes the receipt admits. `--credit` credits such a span only when both reposito
 repository checks: the tracking repository, where the record lives, is the brief's own, and the
 source repository (`source-repo=`) is in the configured repository set; otherwise it answers
 `credit=not-credited`. A linked
-worktree's git directory is not mounted in the container, so rows that need git history
-run on the host.
+worktree's git directory is not mounted in the container unless the open step took
+`--git-history <dir>` and the container mounts that directory read-only as printed; without
+it, rows that need git history run on the host. Pass the `--user` flag the open step prints.
 
 When a Verify table mixes container-witnessable rows with host-only rows, assemble its
 Evidence with `statusgen verifyrun --rows <id>[,<id>...]`, which runs and records only the
