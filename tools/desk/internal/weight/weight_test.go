@@ -420,3 +420,28 @@ func fileAtRev(t *testing.T, repoRoot, rev, relPath string) []byte {
 	}
 	return out
 }
+
+// TestRuleTextCountsRetiredReviewBodyBeforeRename: a revision from before the review-desk
+// rename has only plugins/assay/skills/pr-review-desk/SKILL.md, and ruletext counts it there
+// instead of going could-not-check. When both exist, the new body wins over the stub.
+func TestRuleTextCountsRetiredReviewBodyBeforeRename(t *testing.T) {
+	base := func(reviewPath, body string) fstest.MapFS {
+		m := fstest.MapFS{"tools/desk/cmd/deskdispatch/references/a.md": {Data: []byte("x\n")}}
+		for _, r := range []string{"the-desk", "intake-desk", "worker-desk", "verify-desk", "author-brief", "pr-shepherd"} {
+			m["plugins/assay/skills/"+r+"/SKILL.md"] = &fstest.MapFile{Data: []byte("x\n")}
+		}
+		m[reviewPath] = &fstest.MapFile{Data: []byte(body)}
+		return m
+	}
+	old := base("plugins/assay/skills/pr-review-desk/SKILL.md", "a\nb\nc\n")
+	w, err := weight.Count(old)
+	if err != nil || w.RuleTextCouldNotCheck || w.RuleText != 10 {
+		t.Fatalf("pre-rename tree: ruletext=%d couldNotCheck=%v err=%v, want 10/false/nil", w.RuleText, w.RuleTextCouldNotCheck, err)
+	}
+	both := base("plugins/assay/skills/review-desk/SKILL.md", "a\nb\nc\nd\n")
+	both["plugins/assay/skills/pr-review-desk/SKILL.md"] = &fstest.MapFile{Data: []byte("stub\n")}
+	w, err = weight.Count(both)
+	if err != nil || w.RuleTextCouldNotCheck || w.RuleText != 11 {
+		t.Fatalf("renamed tree: ruletext=%d couldNotCheck=%v err=%v, want 11/false/nil", w.RuleText, w.RuleTextCouldNotCheck, err)
+	}
+}

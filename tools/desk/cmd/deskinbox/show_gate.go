@@ -68,10 +68,10 @@ func readAcceptance(f deskkit.Forge, fr deskkit.ForgeRepo, iss *deskkit.Issue, a
 func inspectGate(a inboxAction, root, repo, head, body string, packet acceptancePacket) inboxAction {
 	reader, err := gitcore.Open(root)
 	if err != nil {
-		return a.next("unknown", "verifier", "Could not open the verification checkout.")
+		return a.next("unknown", "reader", "Could not open the local "+repo+" checkout this reader resolved from DESK_ROOTS or the working directory.")
 	}
-	if why := gateCheckout(reader, head); why != "" {
-		return a.next("unknown", "verifier", why)
+	if why := gateCheckout(reader, repo, head, packet.Source); why != "" {
+		return a.next("unknown", "reader", why)
 	}
 	// Compare against the same generator as the opening workflow rather than
 	// declaring a PASS from an issue excerpt or duplicating its floor checks.
@@ -98,7 +98,7 @@ func inspectGate(a inboxAction, root, repo, head, body string, packet acceptance
 		// after substituting that full object ID tolerates unrelated commits
 		// while detecting changed evidence, brief version, identity or options.
 		if c.Card.Source != head || packet.Run != c.Card.Run || strings.ReplaceAll(body, packet.Source, head) != strings.TrimSpace(c.Body) {
-			return a.next("stale", "verifier", "Refresh the card against the current landed brief and verification evidence.")
+			return a.next("stale", "verifier", "Re-verify at "+shortRev(head)+" and refresh the card; it records "+shortRev(packet.Source)+".")
 		}
 		if ok, e := reader.IsAncestor(packet.Source, head); e != nil || !ok {
 			return a.next("stale", "verifier", "The card's source revision is outside the current default-branch history.")
@@ -117,24 +117,39 @@ func inspectGate(a inboxAction, root, repo, head, body string, packet acceptance
 			}
 			return a.next("unknown", "verifier", "Could not run the close preflight: "+reason)
 		}
-		if why := gateCheckout(reader, head); why != "" {
-			return a.next("unknown", "verifier", why)
+		if why := gateCheckout(reader, repo, head, packet.Source); why != "" {
+			return a.next("unknown", "reader", why)
 		}
-		a.Evidence = packet.SourceURL + " (verification " + packet.Run + ")"
+		a.Evidence = cleanText(packet.SourceURL) + " (verification " + cleanText(packet.Run) + ")"
 		a.Verify = "The desk reads the close workflow result and confirms the brief is done with the human review stamp on the default branch."
 		return a.next("ready", "human", "Review the evidence and, if accepted, close "+a.URL+" using your authorized human account.")
 	}
 	return a.next("prepare", "verifier", "Verifier owes current eligible evidence and a matching sign-off card.")
 }
 
-func gateCheckout(repo *gitcore.Repo, head string) string {
+// gateCheckout names the checkout this reader resolved (DESK_ROOTS, or the
+// working directory), because that is the one that must move: syncing any other
+// checkout, the verifier's own included, leaves this state unchanged. A card
+// recorded at an older revision is reported as stale, with a re-verify act,
+// only once this checkout is at the observed head.
+func gateCheckout(repo *gitcore.Repo, slug, head, recorded string) string {
 	got, err := repo.HeadID()
-	if err != nil || got != head {
-		return "Sync the verification checkout to the observed default-branch revision."
+	if err != nil {
+		return "Could not read HEAD of the local " + slug + " checkout this reader resolved from DESK_ROOTS or the working directory."
+	}
+	if got != head {
+		return "Check out " + shortRev(head) + " (default-branch head) in the local " + slug + " checkout this reader resolved from DESK_ROOTS or the working directory; it is at " + shortRev(got) + ". The card records " + shortRev(recorded) + "."
 	}
 	dirty, err := repo.DirtyPorcelain()
 	if err != nil || dirty != "" {
-		return "Read the verifier inputs in a clean checkout of the observed default-branch revision."
+		return "Clean the local " + slug + " checkout this reader resolved from DESK_ROOTS or the working directory; it must be an unmodified " + shortRev(head) + "."
 	}
 	return ""
+}
+
+func shortRev(rev string) string {
+	if len(rev) > 12 {
+		return rev[:12]
+	}
+	return rev
 }

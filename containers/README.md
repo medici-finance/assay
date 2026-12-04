@@ -2,7 +2,7 @@
 
 Container images and launch surfaces for running an assay desk from a desktop.
 
-Each assay desk (`intake-desk`, `worker-desk`, `pr-review-desk`, `verify-desk`,
+Each assay desk (`intake-desk`, `worker-desk`, `review-desk`, `verify-desk`,
 and the coordinator `the-desk`) is packaged as its own versioned image, all
 built from one shared **base image**. This directory holds the base and, as they
 land, the per-desk images and launch surfaces.
@@ -14,7 +14,7 @@ land, the per-desk images and launch surfaces.
 | `base/Dockerfile` | The shared base image every per-desk image builds `FROM`. |
 | `intake-desk/Dockerfile` | Thin per-desk image: `FROM desk-base` + `ASSAY_DESK=intake-desk` + the shared entrypoint. |
 | `worker-desk/Dockerfile` | Thin per-desk image for `worker-desk`. |
-| `pr-review-desk/Dockerfile` | Thin per-desk image for `pr-review-desk`. |
+| `pr-review-desk/Dockerfile` | Thin per-desk image for `review-desk`. The image, this directory and its `ASSAY_DESK` value keep the desk's earlier name, `pr-review-desk`, until a separate decision renames them; `/pr-review-desk` redirects to `/review-desk`. |
 | `verify-desk/Dockerfile` | Thin per-desk image for `verify-desk`. |
 | `the-desk/Dockerfile` | Thin per-desk image for the coordinator `the-desk`. |
 | `entrypoint.sh` | Shared interactive boot baked into all five desk images: fail-closed credential preflight, then desk identity + skill pointer, then the interactive session. |
@@ -76,7 +76,7 @@ automatically.
 
 ## The per-desk images
 
-Each desk is its own image, so "run the pr-review-desk" is a single image
+Each desk is its own image, so "run the review-desk" is a single image
 reference. The five images are **thin**: over the shared base they add only
 
 - `ENV ASSAY_DESK=<desk-name>` — the desk's public name, and

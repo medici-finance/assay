@@ -117,7 +117,7 @@ func TestTwoSessionsCommsHelloRoundTrip(t *testing.T) {
 	session := func(role, id string) []string {
 		return append(append([]string{}, base...), "DESK_CELL=hello", "DESK_ROLE="+role, "DESK_LOOP="+role, "DESK_SESSION="+id, "DESK_COMMS_GATEWAY="+cfg.Socket, "DESK_COMMS_KEY="+cfg.SigningKeys[role])
 	}
-	a, bSession := session("worker-desk", "hello-session-a"), session("pr-review-desk", "hello-session-b")
+	a, bSession := session("worker-desk", "hello-session-a"), session("review-desk", "hello-session-b")
 	call := func(env []string, input string, args ...string) string {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -134,7 +134,7 @@ func TestTwoSessionsCommsHelloRoundTrip(t *testing.T) {
 		}
 		return out.String()
 	}
-	call(a, `{"kind":"informational","text":"hello from session A"}`, "send", "--to", "pr-review-desk", "--verb", "notify")
+	call(a, `{"kind":"informational","text":"hello from session A"}`, "send", "--to", "review-desk", "--verb", "notify")
 	call(bSession, `{"kind":"informational","text":"hello from session B"}`, "send", "--to", "worker-desk", "--verb", "notify")
 	start(drain, "drain")
 	type notice struct {
@@ -165,10 +165,10 @@ func TestTwoSessionsCommsHelloRoundTrip(t *testing.T) {
 			time.Sleep(30 * time.Millisecond)
 		}
 	}
-	receivedA := read(a, "pr-review-desk", "hello from session B")
+	receivedA := read(a, "review-desk", "hello from session B")
 	receivedB := read(bSession, "worker-desk", "hello from session A")
 	// Poll is repeatable; the sender does not see its own sent hello.
-	if n := read(a, "pr-review-desk", "hello from session B"); n.ID != receivedA.ID {
+	if n := read(a, "review-desk", "hello from session B"); n.ID != receivedA.ID {
 		t.Fatal("poll consumed or changed hello")
 	}
 	call(a, "", "ack", receivedA.ID)
@@ -178,7 +178,7 @@ func TestTwoSessionsCommsHelloRoundTrip(t *testing.T) {
 			t.Fatal("ack did not clear mailbox", got)
 		}
 	}
-	for _, item := range []struct{ Role, ID string }{{"worker-desk", receivedA.ID}, {"pr-review-desk", receivedB.ID}} {
+	for _, item := range []struct{ Role, ID string }{{"worker-desk", receivedA.ID}, {"review-desk", receivedB.ID}} {
 		if ok, err := commsqueue.IsAcked(cfg.QueueDir, "hello", item.Role, item.ID); err != nil || !ok {
 			t.Fatal("ack not durable", err)
 		}

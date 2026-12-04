@@ -1,4 +1,4 @@
-// Command reviewloop is pr-review-desk's BOARD-REACTOR driver.
+// Command reviewloop is review-desk's BOARD-REACTOR driver.
 //
 // # It is not a drain, and it is deliberately not built like one
 //
@@ -7,7 +7,7 @@
 // driven by tools/desk/internal/loopengine, whose Run() exits only on a stop flag and
 // whose is_done() is "no in-flight work".
 //
-// pr-review-desk is archetype B. Its items are LONG-LIVED PRs that re-arm on every
+// review-desk is archetype B. Its items are LONG-LIVED PRs that re-arm on every
 // head-SHA, CI, or review event; "queue empty" never holds for longer than the interval
 // between two events, and a driver that treats an empty read as a terminal state rebuilds
 // incident #79 — 19 actionable PRs (12 NEEDS-REVIEW + 7 RE-REVIEW) sitting behind a false
@@ -30,7 +30,7 @@
 //
 // # What is formalized
 //
-// Three facts that were prose in .claude/skills/pr-review-desk/SKILL.md become code:
+// Three facts that were prose in plugins/assay/skills/review-desk/SKILL.md become code:
 //
 //  1. The ACTION table (ActionTable). The skill's boot step 2 names NINE actions; the
 //     board computes EIGHTEEN (tools/desk/cmd/deskboard/board.go:655-698). A reactor

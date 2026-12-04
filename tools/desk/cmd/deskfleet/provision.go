@@ -73,7 +73,13 @@ func validateProvision(o *provisionOpts) error {
 		return fmt.Errorf("--pat-expiry-days must be 1-365 (got %d)", o.patExpiryDays)
 	}
 	if o.outDir == "" {
-		o.outDir = deskkit.ConfigHomeDirs()[0]
+		// The default is the head of the credential search path, behind the cell identity
+		// marker check: a refusal writes nothing and names no fallback (#5877).
+		head, err := deskkit.ConfigHomeHeadChecked()
+		if err != nil {
+			return err
+		}
+		o.outDir = head
 	}
 	return nil
 }

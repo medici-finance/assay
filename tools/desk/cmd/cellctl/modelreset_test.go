@@ -82,11 +82,11 @@ func TestModelResetSparesExplicitPin(t *testing.T) {
 }
 
 func TestModelResetRepinsAgedDefault(t *testing.T) {
-	body := "CELL=demo\nDESK_MODEL_worker_desk=fable\nDESK_MODEL_pr_review_desk=fable\nDESK_MODEL_the_desk=fable\n"
+	body := "CELL=demo\nDESK_MODEL_worker_desk=fable\nDESK_MODEL_review_desk=fable\nDESK_MODEL_the_desk=fable\n"
 	c := resetCell(t, body, map[string]pinRecord{
-		"DESK_MODEL_worker_desk":    aged("fable"),
-		"DESK_MODEL_pr_review_desk": {Kind: pinKindDefault, Value: "fable", At: stamp(2)}, // young
-		"DESK_MODEL_the_desk":       aged("fable"),
+		"DESK_MODEL_worker_desk": aged("fable"),
+		"DESK_MODEL_review_desk": {Kind: pinKindDefault, Value: "fable", At: stamp(2)}, // young
+		"DESK_MODEL_the_desk":    aged("fable"),
 	})
 	moves := liveReset(t, c)
 	if len(moves) != 1 {
@@ -100,7 +100,7 @@ func TestModelResetRepinsAgedDefault(t *testing.T) {
 	if got := envLine(t, c, "DESK_MODEL_worker_desk"); got != "sonnet" {
 		t.Errorf("aged default pin = %q, want sonnet", got)
 	}
-	if got := envLine(t, c, "DESK_MODEL_pr_review_desk"); got != "fable" {
+	if got := envLine(t, c, "DESK_MODEL_review_desk"); got != "fable" {
 		t.Errorf("young default pin moved to %q", got)
 	}
 	if got := envLine(t, c, "DESK_MODEL_the_desk"); got != "fable" {

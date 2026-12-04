@@ -424,6 +424,16 @@ func checkRunMetadataShape(f map[string]json.RawMessage) error {
 			strings.Join(append(append([]string{}, run.Rows.Held...), run.Rows.NonPass...), ", ") +
 			") — a pass lists no held or non-pass row; record the run as verify-fail or blocked")
 	}
+	// A failed or held run whose row_results carry a non-pass row but whose rows (the held set)
+	// is empty or omitted names no held row: the queue reader reads an empty held set as the
+	// whole brief, so the next pass re-runs every row. The writer refuses it, naming the rows
+	// to copy in. Reader-side reduction is unchanged, so records already landed stay readable.
+	if (run.Class == evaluation.OutcomeFail || run.Class == evaluation.OutcomeHold) &&
+		len(run.Rows.Held) == 0 && len(run.Rows.NonPass) > 0 {
+		return Refused("refused: rows — a " + outcome + " record lists in rows the rows its blocker still holds, " +
+			"and row_results has non-pass row(s) " + strings.Join(run.Rows.NonPass, ", ") +
+			" with no rows held set; copy the ones this blocker holds into rows (an omitted or empty rows reads as the whole brief)")
+	}
 	// attempts (issue #4163): every verification run of this dispatch, validated
 	// against the record's own window and row count checked above.
 	_, err = CheckAttempts(f)
