@@ -771,11 +771,20 @@ func (g *GitHubForge) SearchIssues(repo ForgeRepo, in SearchIssuesInput) ([]Issu
 	if in.DecisionGateBrief != "" || in.DecisionGateLegacy {
 		return nil, Refused("decision-marker brief or legacy key requires marker discovery mode")
 	}
-	q := strings.TrimSpace(fmt.Sprintf("repo:%s is:issue %s", repo.Slug(), strings.TrimSpace(in.Query)))
+	scope := "is:issue"
+	if in.OpenOnly {
+		scope += " is:open"
+	}
+	q := strings.TrimSpace(fmt.Sprintf("repo:%s %s %s", repo.Slug(), scope, strings.TrimSpace(in.Query)))
 	path := fmt.Sprintf("/search/issues?q=%s&per_page=%d", url.QueryEscape(q), forgeSearchPerPage)
 	var w ghIssueSearchWire
 	if err := g.doJSON(http.MethodGet, path, nil, &w); err != nil {
 		return nil, err
+	}
+	if w.IncompleteResults {
+		// The search timed out on the forge's side and answered with part of the index. A
+		// caller reads the item list as the whole candidate set, so a partial one is unknown.
+		return nil, Unverifiable(fmt.Sprintf("could-not-check: the issue search in %s returned incomplete results", repo.Slug()), nil)
 	}
 	out := make([]IssueSearchResult, 0, len(w.Items))
 	for _, it := range w.Items {
@@ -2766,7 +2775,8 @@ type ghSearchWire struct {
 // carrying the state, labels and html_url the dedupe scores and reports — the fields the
 // owner-wide change search (ghSearchWire) does not read.
 type ghIssueSearchWire struct {
-	Items []struct {
+	IncompleteResults bool `json:"incomplete_results"`
+	Items             []struct {
 		Number int    `json:"number"`
 		Title  string `json:"title"`
 		State  string `json:"state"`

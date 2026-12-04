@@ -15,10 +15,10 @@ import (
 // Cursor Agent is the agent executable, not the Cursor desktop editor. Keep
 // arguments separate and use only flags advertised by its CLI. Session identity
 // travels through DESK_SESSION because this CLI has no --name flag.
-func (c *Cell) cursorLaunchArgv(role, model, wt string) []string {
+func (c *Cell) cursorLaunchArgv(role, model, wt string, policyRes *PolicyResolution) []string {
 	prompt := fmt.Sprintf("Invoke the %q skill now.", "assay:"+role)
 	if c.Cadence == nil {
-		prompt += " This is a standing interactive desk. Read .cursor/references/cursor.md and apply its Interactive desk cadence section during role boot. " + c.cursorStrongNote(role)
+		prompt += " This is a standing interactive desk. Read .cursor/references/cursor.md and apply its Interactive desk cadence section during role boot. " + c.cursorStrongNote(role, policyRes)
 	}
 	return []string{"agent", "--workspace", wt, "--model", model, prompt}
 }
@@ -34,9 +34,15 @@ func (c *Cell) cursorLaunchArgv(role, model, wt string) []string {
 // never launches a stronger one (the verify-desk row of that section), so it is never
 // told to launch a strong subagent for routine strong work. Its one strong launch is the
 // floor-tier re-verify of a gate: human brief.
-func (c *Cell) cursorStrongNote(role string) string {
+//
+// Under a model policy the id is the policy's cursor top tier, which the policy has already
+// checked (exact ID, not floating, not denied); TIER_MODEL_TOP_CURSOR is a legacy pin the
+// policy supersedes and is never read, so a value the policy refuses is never named.
+func (c *Cell) cursorStrongNote(role string, policyRes *PolicyResolution) string {
 	id := ""
-	if c.Env != nil {
+	if policyRes != nil {
+		id = policyRes.tiers["top"].Model
+	} else if c.Env != nil {
 		id = strings.TrimSpace(c.Env.Get("TIER_MODEL_TOP_CURSOR"))
 	}
 	configured := id != "" && !strings.EqualFold(id, "auto")
@@ -67,14 +73,22 @@ func cursorLaunchEnv(env []string) []string {
 	return out
 }
 
-// Cursor has no mapping in the Claude/Codex model-policy schema. Refuse rather
-// than falling through to a different harness or borrowing a Claude endpoint.
-func cursorConfigurationError(kind, provider string, hasPolicy bool) error {
-	if kind != "house" {
+// cursorConfigurationError refuses a Cursor route that would fall through to a
+// different harness or borrow a Claude endpoint. Under a model policy, Cursor is
+// governed only by the policy's cursor provider: a policy without one refuses, and
+// no other provider may be named for it.
+func cursorConfigurationError(kind, provider string, policy *ModelPolicy) error {
+	if !houseMechanicsKind(kind) {
 		return fmt.Errorf("cursor currently requires a house cell; %s is unsupported", kind)
 	}
-	if hasPolicy {
-		return fmt.Errorf("cursor does not support CELL_MODEL_POLICY; use an explicit Cursor model or CURSOR_MODEL_<role>/CURSOR_MODEL_default")
+	if policy != nil {
+		if !policy.HasCursorProvider() {
+			return errNoCursorProvider()
+		}
+		if provider != "" && provider != "cursor" {
+			return fmt.Errorf("cursor under a model policy uses only the policy's cursor provider; CELL_PROVIDER and --provider %s are unsupported", provider)
+		}
+		return nil
 	}
 	if provider != "" {
 		return fmt.Errorf("cursor uses its own authentication; CELL_PROVIDER and --provider are unsupported")
@@ -86,7 +100,7 @@ func cursorConfigurationError(kind, provider string, hasPolicy bool) error {
 // are uncommitted. Discovery must describe the workspace the role will execute in.
 func (c *Cell) cursorSkillsDiscoverable() bool {
 	for _, role := range c.Roles {
-		if cursorWorkspaceError(filepath.Join(c.Dir, "worktrees", role), role) != nil {
+		if cursorWorkspaceError(roleStatePath(filepath.Join(c.Dir, "worktrees"), role), role) != nil {
 			return false
 		}
 	}
@@ -126,6 +140,7 @@ func (c *Cell) prepareCursorWorkspace(role, wt string) error {
 }
 
 func cursorWorkspaceError(wt, role string) error {
+	role = normalizeRole(role)
 	if !valueIn(role, knownRoles) {
 		return fmt.Errorf("unknown Cursor role %q", role)
 	}

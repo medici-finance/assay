@@ -181,3 +181,58 @@ func TestToFilterOnWrongLaneRefused(t *testing.T) {
 		t.Fatalf("run(intake --to worker) = exit %d, want 5 (refused); stderr=%s", code, errb.String())
 	}
 }
+
+// TestToReviewerReachesReviewDeskSweep — the review desk's inbox is reached by every spelling
+// of its address: `to:reviewer`, the loop names `to:review-desk` and `to:pr-review-desk`, and
+// `to:reviewer` + `to:pr-review-desk` together (one addressee, not two). The sweep is the same
+// whether the session presents the new or the retired loop name. A `to:worker` item stays out,
+// `to:reviewer` + `to:worker` stays indeterminate, and the writer still refuses a loop name.
+func TestToReviewerReachesReviewDeskSweep(t *testing.T) {
+	fixture := func() map[string]*repoFixture {
+		return map[string]*repoFixture{
+			homeRepo: {
+				issues: []deskkit.IssueSummary{
+					{Number: 60, Title: "role label", Author: deskkit.Account{Login: "shared-agent"}, Labels: []string{"to:reviewer"}, CreatedAt: "2026-09-01T00:00:00Z"},
+					{Number: 61, Title: "retired loop label", Author: deskkit.Account{Login: "shared-agent"}, Labels: []string{"to:pr-review-desk"}, CreatedAt: "2026-09-01T00:00:00Z"},
+					{Number: 62, Title: "new loop label", Author: deskkit.Account{Login: "shared-agent"}, Labels: []string{"to:review-desk"}, CreatedAt: "2026-09-01T00:00:00Z"},
+					{Number: 63, Title: "role plus retired loop label", Author: deskkit.Account{Login: "shared-agent"}, Labels: []string{"to:reviewer", "to:pr-review-desk"}, CreatedAt: "2026-09-01T00:00:00Z"},
+					{Number: 64, Title: "worker only", Author: deskkit.Account{Login: "shared-agent"}, Labels: []string{"to:worker"}, CreatedAt: "2026-09-01T00:00:00Z"},
+					{Number: 65, Title: "two different desks", Author: deskkit.Account{Login: "shared-agent"}, Labels: []string{"to:reviewer", "to:worker"}, CreatedAt: "2026-09-01T00:00:00Z"},
+				},
+				trust: map[int]*deskkit.TrustPayload{
+					60: {Complete: true}, 61: {Complete: true}, 62: {Complete: true}, 63: {Complete: true},
+					64: {Complete: true}, 65: {Complete: true},
+				},
+			},
+		}
+	}
+	for _, loop := range []string{"review-desk", "pr-review-desk"} {
+		for _, to := range []string{"reviewer", loop} {
+			t.Run(loop+"/--to "+to, func(t *testing.T) {
+				t.Setenv("DESK_LOOP", loop)
+				installForge(t, fixture())
+				var out, errb bytes.Buffer
+				if code := run([]string{"--root", t.TempDir(), "--sla-days", "3650", "--to", to, "issues"}, &out, &errb); code != 0 {
+					t.Fatalf("run(issues --to %s) = exit %d, stderr=%s", to, code, errb.String())
+				}
+				board := out.String()
+				for _, want := range []string{"role label", "retired loop label", "new loop label", "role plus retired loop label"} {
+					if !strings.Contains(board, want) {
+						t.Errorf("the review inbox is missing %q; got:\n%s", want, board)
+					}
+				}
+				for _, absent := range []string{"worker only", "two different desks"} {
+					if strings.Contains(board, absent) {
+						t.Errorf("%q leaked into the review inbox; got:\n%s", absent, board)
+					}
+				}
+			})
+		}
+	}
+	if _, state := deskkit.AddressedToOf([]string{"to:reviewer", "to:worker"}); state != deskkit.RaisedByIndeterminate {
+		t.Errorf("to:reviewer + to:worker = %v, want indeterminate", state)
+	}
+	if _, err := deskkit.AddressedToLabel("pr-review-desk"); err == nil {
+		t.Error("AddressedToLabel(pr-review-desk) was accepted; the writer must still emit role names only")
+	}
+}

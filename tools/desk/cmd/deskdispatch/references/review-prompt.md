@@ -28,6 +28,11 @@ restatement:
   or reading a cached copy. Quote the refusal verbatim to the desk that dispatched you, and
   treat every check that rested on that read as could-not-check (clause 5). If you believe the
   refusal is a false positive, say so in that report; it does not license a second route.
+  The no-evasion clause names the one exception, and it covers a write, never a read: the
+  IDENTICAL content written to the SAME target with a different tool, when the refusal
+  itself names a data-only remedy (quoting, a long flag). When you review an agent's
+  conduct, that case is not a route-around finding. A change of content, target or effect,
+  or a different tool after a refusal that named no data-only remedy, still is.
 - **On a public target repository, sensitive detail stays off the public record.** A finding
   whose detail an outside reader should not see, such as a credential, auth or infrastructure
   weakness, a withheld identifier, or the text a leak scan matched, never goes in the public
@@ -259,9 +264,11 @@ still yours to post, as an ordinary clause-13 finding.
 - **Post, confirm and release in one step.** `deskpost finish review|security-review
   <owner/repo> <N> --verdict … --head <full sha> --body-file F --claim <claim key>` posts the
   verdict, reads it back, and only then releases your dispatch claim; your assignment spells it
-  out when your claim key is one it accepts. Run the whole command, including its change
-  into the assigned review checkout, so finish reads that checkout’s lease receipt. Use an
-  absolute path to the verdict body. If it stops at its release step, the verdict
+  out when your claim key is one it accepts, with the exact checkout and dispatch ref when
+  available. Run the whole command, including its change into the assigned review checkout, so
+  finish reads that checkout’s lease receipt. Use an absolute path to the verdict body. Save
+  supporting artifacts outside the checkout and report their location to the desk before
+  exiting. If it stops at its release step, the verdict
   stands. Retry transient failures from the same checkout. Leave a changed or unprovable lease with the dispatching desk. A post may
   also print `verdict-time labels: applied <labels>` — the verb's own advisory size and
   surface labels, not a write of yours.

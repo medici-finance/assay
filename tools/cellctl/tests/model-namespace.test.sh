@@ -70,9 +70,9 @@ git -C "$T/seed" push -q origin main
 git clone -q "$T/origin.git" "$T/checkout"
 REPO="$T/checkout"
 ROOTS="example-org/example-repo=$REPO"
-mkdir -p "$REPO/plugins/assay/codex"
-printf '## Assay resident operating rules\n\n1. EVIDENCE-NOT-CLAIMS: ...\n' > "$REPO/plugins/assay/codex/AGENTS-assay.md"
-cp "$REPO/plugins/assay/codex/AGENTS-assay.md" "$REPO/AGENTS.md"
+# The checkout's root AGENTS.md carries the resident rules (`check` reads it); cellctl reads the
+# fragment itself from the installed plugin bundle, never from the checkout.
+printf '## Assay resident operating rules\n\n1. EVIDENCE-NOT-CLAIMS: ...\n' > "$REPO/AGENTS.md"
 export DESK_TOOLS_BIN="$T/desk-tools"; mkdir -p "$DESK_TOOLS_BIN" "$T/bin"
 for v in deskboot deskroster deskwt deskboard deskdispatch deskpr deskfile deskpost desktoken; do
   printf '#!/usr/bin/env bash\nexit 0\n' > "$DESK_TOOLS_BIN/$v"; chmod +x "$DESK_TOOLS_BIN/$v"

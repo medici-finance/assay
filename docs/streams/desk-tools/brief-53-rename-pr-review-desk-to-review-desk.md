@@ -10,6 +10,9 @@ gate: human
 risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}
 gate-why: "An adopter-facing public role and skill name changes. A held stop flag that a rename orphans fails silently, so a human must confirm the alias coverage, the label-value correction and the deferred container image name."
 decision-trigger: start
+decision-issue: 7779
+ruling: "https://github.com/medici-finance/assay/issues/7779#issuecomment-7173216094"
+design: DR-review-desk-rename
 issues: []
 schema: brief-v2
 authored: 2026-10-18 by statusgen newbrief (driver-requested rename)
@@ -25,57 +28,57 @@ outcome: none
 version: 1
 id: 9a74aa56-1059-4e4e-bd53-d59b62b0f0f9
 consumers:
-  - "tools/desk/internal/deskkit/loopnames.go: follow-up desk-tools/53 (this brief: review-desk canonical, pr-review-desk retired alias)"
-  - "tools/desk/internal/deskkit/roletoken.go: follow-up desk-tools/53 (this brief: TokenRoleForLoop folds the alias class)"
-  - "tools/desk/internal/deskkit/addressto.go: follow-up desk-tools/53 (this brief: reader-side to: fold)"
-  - "tools/desk/internal/deskkit/width.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/internal/deskkit/reviewdeskrename_test.go: follow-up desk-tools/53 (planned test contract)"
-  - "tools/desk/cmd/issueboard/board.go: follow-up desk-tools/53 (this brief: --to inbox fold)"
-  - "tools/desk/cmd/fanoutloop/adapter.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/cmd/cellctl/cell.go: follow-up desk-tools/53 (this brief: knownRoles + argument normalizer)"
-  - "tools/desk/cmd/cellctl/policy.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/cmd/cellctl/up.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/cmd/cellctl/desk.go: follow-up desk-tools/53 (this brief: old worktree, model pin and session reuse)"
-  - "tools/desk/cmd/cellctl/testdata/cli-nonhelp-golden.json: follow-up desk-tools/53 (this brief)"
-  - "tools/cellctl/testdata/cellctl-shell-oracle.sh: follow-up desk-tools/53 (this brief: bash oracle parity)"
-  - "tools/cellctl/tests/review-desk-alias.test.sh: follow-up desk-tools/53 (planned oracle test contract)"
-  - "tools/desk/cmd/commsloop/roleprofile.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/internal/comms/laneacl.go: follow-up desk-tools/53 (this brief: lane ACL folds the alias)"
-  - "tools/desk/internal/comms/laneacl.yaml: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/cmd/deskautolane/lane.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/cmd/deskflip/flip.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/cmd/deskwt/roleinit.go: follow-up desk-tools/53 (this brief: old-prefix worktree/branch recognition)"
-  - "tools/desk/cmd/deskclaim-ref/claim.go: follow-up desk-tools/53 (this brief: renamed-session holder equivalence)"
-  - "tools/desk/cmd/reviewloop/main.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/cmd/scanloop/exitrecord.go: follow-up desk-tools/53 (this brief)"
-  - "statusgen/intakeexits.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/internal/cellcontainer/config.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/internal/tick/grammar.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/internal/weight/weight.go: follow-up desk-tools/53 (this brief: skill path)"
-  - "tools/desk/cmd/deskboard/throughput.go: follow-up desk-tools/53 (this brief)"
-  - "tools/desk/README.md: follow-up desk-tools/53 (this brief: loop-name registry bullet)"
-  - "plugins/assay/skills/review-desk/SKILL.md: follow-up desk-tools/53 (this brief: renamed skill home)"
-  - "plugins/assay/skills/review-desk/component.yaml: follow-up desk-tools/53 (this brief)"
-  - "plugins/assay/skills/pr-review-desk/SKILL.md: follow-up desk-tools/53 (this brief: deprecated redirect stub)"
-  - "components/KEYS.md: follow-up desk-tools/53 (this brief)"
-  - "plugins/assay/.claude-plugin/plugin.json: follow-up desk-tools/53 (this brief)"
-  - "plugins/assay/.codex-plugin/plugin.json: follow-up desk-tools/53 (this brief)"
-  - ".cursor/assay-managed.json: follow-up desk-tools/53 (this brief: regenerated mirror hashes)"
-  - "spec/intake-exit-v1.md: follow-up desk-tools/53 (this brief)"
-  - "spec/registers-v1.md: follow-up desk-tools/53 (this brief)"
-  - "spec/workflow-patterns/implementation-v1.yaml: follow-up desk-tools/53 (this brief: prose comment only; its role field is the unchanged token role)"
-  - "plugins/assay/scripts/inbound-monitor.sh: follow-up desk-tools/53 (this brief: loop-to-role case table keeps both spellings)"
-  - "plugins/assay/scripts/pr-monitor.sh: follow-up desk-tools/53 (this brief: loop-to-role case table keeps both spellings)"
-  - "plugins/assay/scripts/tick-summary.sh: follow-up desk-tools/53 (this brief: tick role set and grammar accept both spellings)"
-  - "plugins/assay/scripts/inbound-monitor.test.sh: follow-up desk-tools/53 (this brief: both spellings map to reviewer)"
-  - "plugins/assay/scripts/pr-monitor.test.sh: follow-up desk-tools/53 (this brief: both spellings map to reviewer)"
-  - "plugins/assay/scripts/tick-summary.test.sh: follow-up desk-tools/53 (this brief: both spellings accepted)"
-  - "plugins/assay/scripts/assay-inbox.test.sh: follow-up desk-tools/53 (this brief: throughput fixture loop name)"
-  - "containers/pr-review-desk/Dockerfile: follow-up desk-tools/53 (this brief: ASSAY_DESK and default command only; path and image name unchanged)"
-  - "docs/skill-naming.md: follow-up desk-tools/53 (this brief)"
-  - "tools/skillslint/retiredname.go: follow-up desk-tools/53 (planned retired-name gate)"
-  - "tools/skillslint/retiredname_test.go: follow-up desk-tools/53 (planned test contract)"
-  - "changelog/review-desk-rename.md: follow-up desk-tools/53 (this brief)"
+  - "tools/desk/internal/deskkit/loopnames.go: fixed-here (this brief: review-desk canonical, pr-review-desk retired alias)"
+  - "tools/desk/internal/deskkit/roletoken.go: fixed-here (this brief: TokenRoleForLoop folds the alias class)"
+  - "tools/desk/internal/deskkit/addressto.go: fixed-here (this brief: reader-side to: fold)"
+  - "tools/desk/internal/deskkit/width.go: fixed-here (this brief)"
+  - "tools/desk/internal/deskkit/reviewdeskrename_test.go: fixed-here (planned test contract)"
+  - "tools/desk/cmd/issueboard/board.go: fixed-here (this brief: --to inbox fold)"
+  - "tools/desk/cmd/fanoutloop/adapter.go: fixed-here (this brief)"
+  - "tools/desk/cmd/cellctl/cell.go: fixed-here (this brief: knownRoles + argument normalizer)"
+  - "tools/desk/cmd/cellctl/policy.go: fixed-here (this brief)"
+  - "tools/desk/cmd/cellctl/up.go: fixed-here (this brief)"
+  - "tools/desk/cmd/cellctl/desk.go: fixed-here (this brief: old worktree, model pin and session reuse)"
+  - "tools/desk/cmd/cellctl/testdata/cli-nonhelp-golden.json: fixed-here (this brief)"
+  - "tools/cellctl/testdata/cellctl-shell-oracle.sh: fixed-here (this brief: bash oracle parity)"
+  - "tools/cellctl/tests/review-desk-alias.test.sh: fixed-here (planned oracle test contract)"
+  - "tools/desk/cmd/commsloop/roleprofile.go: fixed-here (this brief)"
+  - "tools/desk/internal/comms/laneacl.go: fixed-here (this brief: lane ACL folds the alias)"
+  - "tools/desk/internal/comms/laneacl.yaml: fixed-here (this brief)"
+  - "tools/desk/cmd/deskautolane/lane.go: fixed-here (this brief)"
+  - "tools/desk/cmd/deskflip/flip.go: fixed-here (this brief)"
+  - "tools/desk/cmd/deskwt/roleinit.go: fixed-here (this brief: old-prefix worktree/branch recognition)"
+  - "tools/desk/cmd/deskclaim-ref/claim.go: fixed-here (this brief: renamed-session holder equivalence)"
+  - "tools/desk/cmd/reviewloop/main.go: fixed-here (this brief)"
+  - "tools/desk/cmd/scanloop/exitrecord.go: fixed-here (this brief)"
+  - "statusgen/intakeexits.go: fixed-here (this brief)"
+  - "tools/desk/internal/cellcontainer/config.go: fixed-here (this brief)"
+  - "tools/desk/internal/tick/grammar.go: fixed-here (this brief)"
+  - "tools/desk/internal/weight/weight.go: fixed-here (this brief: skill path)"
+  - "tools/desk/cmd/deskboard/throughput.go: fixed-here (this brief)"
+  - "tools/desk/README.md: fixed-here (this brief: loop-name registry bullet)"
+  - "plugins/assay/skills/review-desk/SKILL.md: fixed-here (this brief: renamed skill home)"
+  - "plugins/assay/skills/review-desk/component.yaml: fixed-here (this brief)"
+  - "plugins/assay/skills/pr-review-desk/SKILL.md: fixed-here (this brief: deprecated redirect stub)"
+  - "components/KEYS.md: fixed-here (this brief)"
+  - "plugins/assay/.claude-plugin/plugin.json: fixed-here (this brief)"
+  - "plugins/assay/.codex-plugin/plugin.json: fixed-here (this brief)"
+  - ".cursor/assay-managed.json: fixed-here (this brief: regenerated mirror hashes)"
+  - "spec/intake-exit-v1.md: fixed-here (this brief)"
+  - "spec/registers-v1.md: fixed-here (this brief)"
+  - "spec/workflow-patterns/implementation-v1.yaml: out-of-scope (amended at delivery: a versioned pattern whose digest its instances pin, so even its prose comment cannot change without breaking them; its structured field is the unchanged role reviewer)"
+  - "plugins/assay/scripts/inbound-monitor.sh: fixed-here (this brief: loop-to-role case table keeps both spellings)"
+  - "plugins/assay/scripts/pr-monitor.sh: fixed-here (this brief: loop-to-role case table keeps both spellings)"
+  - "plugins/assay/scripts/tick-summary.sh: fixed-here (this brief: tick role set and grammar accept both spellings)"
+  - "plugins/assay/scripts/inbound-monitor.test.sh: fixed-here (this brief: both spellings map to reviewer)"
+  - "plugins/assay/scripts/pr-monitor.test.sh: fixed-here (this brief: both spellings map to reviewer)"
+  - "plugins/assay/scripts/tick-summary.test.sh: fixed-here (this brief: both spellings accepted)"
+  - "plugins/assay/scripts/assay-inbox.test.sh: fixed-here (this brief: throughput fixture loop name)"
+  - "containers/pr-review-desk/Dockerfile: fixed-here (this brief: comments only; ASSAY_DESK, the default command, the path and the image name are unchanged, because containers/k8s/check.py requires ASSAY_DESK to equal the directory name, which stays with the image decision)"
+  - "docs/skill-naming.md: fixed-here (this brief)"
+  - "tools/skillslint/retiredname.go: fixed-here (planned retired-name gate)"
+  - "tools/skillslint/retiredname_test.go: fixed-here (planned test contract)"
+  - "changelog/review-desk-rename.md: fixed-here (this brief)"
   - "tools/release/images_contract.py: out-of-scope (the published image name is part of the release-images-v1 nine-image contract; renaming it is the deferred decision in Human decision)"
   - "tools/release/images.py: out-of-scope (carries the published image name; same release-images-v1 contract deferral as images_contract.py)"
   - "CHANGELOG.md: out-of-scope (historical release record; never rewritten)"
@@ -145,10 +148,10 @@ Hold the change.
 6. **cellctl (Go canonical, bash oracle in parity).** `knownRoles`/`policyKnownRoles` list `review-desk` only. Add one argument normalizer, applied where a role argument or `CELL_ROLES` entry is parsed (`desk`, the cobra role args, `comms`, `cursor`). It maps the alias to `review-desk` and de-duplicates, so `cellctl desk <cell> pr-review-desk` launches exactly one `review-desk` window. That window gets `/assay:review-desk` and `DESK_LOOP=review-desk`, and it reuses the existing `worktrees/pr-review-desk`, `memory/pr-review-desk/` and `DESK_MODEL_pr_review_desk` pin when no new-name state exists. New-name state wins when both exist. Mirror the normalizer in `tools/cellctl` and its shell oracle, and update `cli-nonhelp-golden.json`, providers and example JSON.
 7. **Worktrees, sessions, claims.** `deskwt role-init` for `review-desk` reuses an existing role worktree whose directory and branch (`pr-review-desk/<session>`) use the old `pr-review-desk` prefix, and `prune`/reap recognizes both prefixes as the review role. New ones use the `review-desk` prefix. Recognizing the old prefix changes only which role a worktree is ATTRIBUTED to, never whether it may be removed. Every existing prune gate (merge gate, dirty state, holder liveness) applies unchanged to old-prefix worktrees. In `deskclaim-ref`, the renamed-session equivalence is bound to the advancing session's own cell marker (`ASSAY_CELL`), never to string shape. With `ASSAY_CELL=C`, holder `C-pr-review` and owner `C-review` count as the same session, and nothing else folds. No stamped form is folded, because house and scrubbed relaunches already get a new stamp, and so a new owner, exactly as today. New claims also record the cell marker, and `progress` refuses a claim whose recorded marker differs from the advancing session's, even when the owner strings match exactly. That closes the `acme` / `acme-pr` collision for every claim written after delivery. Any other mismatch, including another cell or another role, is still refused. Roster beacons and width pools already canonicalize (`tools/desk/cmd/deskroster/width.go`).
 8. **Skill rename plus stub.** `git mv plugins/assay/skills/pr-review-desk plugins/assay/skills/review-desk`, and set `name: review-desk` and component `assay/review-desk` providing `assay.desk.role.review-desk`. Both per-loop lines of the iteration-boundary shell stop check, the loop-wide `STOP.$DESK_LOOP` line and the cell-scoped `STOP.cell.$ASSAY_CELL.$DESK_LOOP` line, must test `$DESK_LOOP`, `review-desk` and `pr-review-desk`, without deskkit. The plugin shell role tables get the same treatment. The `inbound-monitor.sh` and `pr-monitor.sh` case arms become `review-desk|pr-review-desk) ROLE="reviewer" ;;`, following the existing `worker-desk|batch-fanout` arm. The `tick-summary.sh` `ROLES` set and `GRAMMAR` regex accept both `review-desk` and `pr-review-desk`, matching the Go tick reader. Their `*.test.sh` suites, and the `assay-inbox.test.sh` throughput fixture, gain cases for both spellings. Add a thin `plugins/assay/skills/pr-review-desk/` stub. Its `name: pr-review-desk` and its description start "Deprecated alias of review-desk". Keep the description narrow so it does not win routing. The body only says the role was renamed and tells the reader to run `/assay:review-desk`, plus the same both-names stop check (both lines). Its component still provides the old key `assay.desk.role.pr-review-desk`, so installs that require it keep resolving. Keep the stub for at least one release, and record the earliest removal release in the changelog fragment. Regenerate the mirrors (`.cursor/skills/`, `.cursor/assay-managed.json`, `.claude/guardrails/GUARDRAILS.md` via `skillslint --sync`, plugin manifests, weight testdata), and keep deskinstall upgrades from deleting a user's old-name install without putting the new one in place.
-9. **Docs sweep.** Rename every live reference in `docs/`, `plugins/assay/references/`, `plugins/assay/scripts/` (except the Task 8 role tables, which keep both spellings), `containers/` (README, entrypoint comment, Dockerfile `ASSAY_DESK` and default command), `components/KEYS.md`, the prose comment in `spec/workflow-patterns/implementation-v1.yaml` and `docs/skill-naming.md`, and record the rename in its table the way the earlier two were recorded. Leave the published image name wherever it appears (`docs/release-images.md:59`, the image rows of `docs/docker.md`, `tools/release/images.py:10`, `tools/release/images_contract.py:5` and the `containers/pr-review-desk/` directory path) until the image decision. Do NOT rewrite historical records: `docs/streams/**` briefs, findings and verify-outcomes, `CHANGELOG.md`, pending `changelog/*.md` fragments (including this authoring PR's), release notes, `plugins/assay/PARITY.md`, `SOURCES.yaml` provenance notes and generated `docs/quality/`.
+9. **Docs sweep.** Rename every live reference in `docs/`, `plugins/assay/references/`, `plugins/assay/scripts/` (except the Task 8 role tables, which keep both spellings), `containers/` (README, entrypoint comment, Dockerfile comments; amended at delivery: `ASSAY_DESK` stays `pr-review-desk` because `containers/k8s/check.py` requires it to equal the directory name, which stays with the image decision), `components/KEYS.md` and `docs/skill-naming.md` (amended at delivery: the prose comment in `spec/workflow-patterns/implementation-v1.yaml` stays, because instances pin that versioned pattern by digest and even a comment edit breaks them; its `role: reviewer` field does not change), and record the rename in its table the way the earlier two were recorded. Leave the published image name wherever it appears (`docs/release-images.md:59`, the image rows of `docs/docker.md`, `tools/release/images.py:10`, `tools/release/images_contract.py:5` and the `containers/pr-review-desk/` directory path) until the image decision. Do NOT rewrite historical records: `docs/streams/**` briefs, findings and verify-outcomes, `CHANGELOG.md`, pending `changelog/*.md` fragments (including this authoring PR's), release notes, `plugins/assay/PARITY.md`, `SOURCES.yaml` provenance notes and generated `docs/quality/`.
 10. **Retired-name gate (tools/skillslint).** Add a check that walks the tracked tree and fails (exit 1, naming `file:line`) on the tokens `pr-review-desk` or `pr_review_desk` outside one declared allowlist. Every allowlist entry is a path with a one-line reason: the registry, the closed-set value lists, the stub skill and its mirror, normalizers, the plugin shell alias tables (`plugins/assay/scripts/inbound-monitor.sh`, `plugins/assay/scripts/pr-monitor.sh`, `plugins/assay/scripts/tick-summary.sh` and their `*.test.sh` suites, which must keep both spellings), the image-name sites pending the image decision (`containers/pr-review-desk/` including its Dockerfile, `docs/release-images.md`, the `docs/docker.md` image rows, `tools/release/images.py`, `tools/release/images_contract.py`), alias-asserting tests, and the historical-record paths above, including `changelog/*.md`. An allowlist entry whose file no longer contains the token also fails (stale entry). The check must never SKIP. A missing root or unreadable tree is exit 2.
 11. **Changelog fragment** `changelog/review-desk-rename.md` (planned) (`### Changed`). It names the alias guarantee, the label correction, the stub's earliest removal release and the deferred image name.
-12. At implementation delivery, convert all 51 consumer entries that name this brief from `follow-up desk-tools/53` to `fixed-here`, keeping the exact sites and notes. The four `out-of-scope` entries stay. Every owed path must be in the delivering diff. Any exclusion or reroute needs a reviewed amendment to this brief.
+12. At implementation delivery, convert all 51 consumer entries that name this brief from `follow-up desk-tools/53` to `fixed-here`, keeping the exact sites and notes. The four `out-of-scope` entries stay. Amended at delivery: the `spec/workflow-patterns/implementation-v1.yaml` entry became a fifth `out-of-scope` entry (digest-pinned pattern), leaving 50 `fixed-here`. Every owed path must be in the delivering diff. Any exclusion or reroute needs a reviewed amendment to this brief.
 
 ## Interface contract
 
@@ -187,7 +190,7 @@ Consumer-diff provenance: obtain the full immutable `DELIVERY_HEAD` and `DELIVER
 | 10 | `cd tools/desk && go test ./internal/comms/ -run "^TestLaneACLFoldsRetiredReviewName$" -count=1 -v > "${TMPDIR:-/tmp}/b53-lane.log" 2>&1 && grep -F -e "--- PASS: TestLaneACLFoldsRetiredReviewName " "${TMPDIR:-/tmp}/b53-lane.log" && go test ./internal/comms/ -run "^TestACLCompiledMatchesSourceDiff$" -count=1 -v > "${TMPDIR:-/tmp}/b53-acl.log" 2>&1 && grep -F -e "--- PASS: TestACLCompiledMatchesSourceDiff " "${TMPDIR:-/tmp}/b53-acl.log" && go test ./cmd/scanloop/ -run "^TestIntakeExitAcceptsBothReviewNames$" -count=1 -v > "${TMPDIR:-/tmp}/b53-scan.log" 2>&1 && grep -F -e "--- PASS: TestIntakeExitAcceptsBothReviewNames " "${TMPDIR:-/tmp}/b53-scan.log" && cd ../../statusgen && go test . -run "^TestIntakeExitAcceptsBothReviewNames$" -count=1 -v > "${TMPDIR:-/tmp}/b53-sg.log" 2>&1 && grep -F -e "--- PASS: TestIntakeExitAcceptsBothReviewNames " "${TMPDIR:-/tmp}/b53-sg.log"` | exit 0 and every PASS line. Lane: `pr-review-desk` to `worker-desk` is allowed, and `review-desk` to `pr-review-desk` is a refused self-message. The compiled ACL still matches `laneacl.yaml`. Intake-exit records whose triager is `pr-review-desk` (already written) and `review-desk` (new) both validate in scanloop and statusgen, and an unlisted name such as `reviewer-desk` is refused | check:ci +neighbour +flow |
 | 11 | `test -f plugins/assay/skills/review-desk/SKILL.md && grep -q -x -e "name: review-desk" plugins/assay/skills/review-desk/SKILL.md && grep -q -x -e "name: pr-review-desk" plugins/assay/skills/pr-review-desk/SKILL.md && grep -q -F -e "/assay:review-desk" plugins/assay/skills/pr-review-desk/SKILL.md && test "$(wc -l < plugins/assay/skills/pr-review-desk/SKILL.md)" -lt 60` | exit 0. The canonical skill home exists under the new name, and the stub exists under the old name, redirects to `/assay:review-desk` and stays thin. Presence only: the review gate judges the stub's wording and routing narrowness | check +dereference |
 | 12 | `cd tools/desk && go test ./internal/deskkit/ ./internal/comms/ ./internal/cellcontainer/ ./internal/tick/ ./internal/weight/ ./cmd/cellctl/ ./cmd/deskwt/ ./cmd/deskclaim-ref/ ./cmd/issueboard/ ./cmd/fanoutloop/ ./cmd/deskflip/ ./cmd/deskautolane/ ./cmd/scanloop/ ./cmd/commsloop/ ./cmd/reviewloop/ ./cmd/deskboard/ -count=1 -timeout 900s && cd ../../statusgen && go test ./... -count=1` | exit 0. Neighbour suites stay green, including the existing `TestIssueLoopRenameAliasHolds` and `TestHeldFlagSurvivesTheBatchFanoutRename` | check:ci +neighbour |
-| 13 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-53-rename-pr-review-desk-to-review-desk.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/53 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 51 corroborated, 0 disproved, 4 unchecked' "$o"` | exit 0. Exact delivering head/base, no deferred route left, and all 51 owed sites corroborated by the implementation diff. The 4 unchecked entries are the out-of-scope judgements (the two image-contract files, CHANGELOG, generated quality file). The reviewer confirms that none of them has a live reader the rename breaks | check +flow +dereference |
+| 13 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-53-rename-pr-review-desk-to-review-desk.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/53 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 50 corroborated, 0 disproved, 5 unchecked' "$o"` | exit 0. Exact delivering head/base, no deferred route left, and all 50 owed sites corroborated by the implementation diff. The 5 unchecked entries are the out-of-scope judgements (the two image-contract files, CHANGELOG, generated quality file, and the digest-pinned implementation-v1 pattern; amended at delivery). The reviewer confirms that none of them has a live reader the rename breaks | check +flow +dereference |
 
 ## Evidence
 

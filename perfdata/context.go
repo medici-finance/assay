@@ -10,10 +10,13 @@ type DeskRole string
 const (
 	DeskCoordinator DeskRole = "the-desk"
 	DeskWorker      DeskRole = "worker-desk"
-	DeskReview      DeskRole = "pr-review-desk"
-	DeskVerify      DeskRole = "verify-desk"
-	DeskIntake      DeskRole = "intake-desk"
-	DeskUnavailable DeskRole = "unavailable"
+	DeskReview      DeskRole = "review-desk"
+	// DeskReviewRetired is the retired name of DeskReview. It stays valid forever so an
+	// event already recorded with it keeps validating; new events carry DeskReview.
+	DeskReviewRetired DeskRole = "pr-review-desk"
+	DeskVerify        DeskRole = "verify-desk"
+	DeskIntake        DeskRole = "intake-desk"
+	DeskUnavailable   DeskRole = "unavailable"
 )
 
 // Role is the assigned execution function, supplied by the launcher.
@@ -63,7 +66,7 @@ type Context struct {
 	Work             []WorkRef `json:"work,omitempty"`
 }
 
-var deskRoles = map[DeskRole]bool{DeskCoordinator: true, DeskWorker: true, DeskReview: true, DeskVerify: true, DeskIntake: true, DeskUnavailable: true}
+var deskRoles = map[DeskRole]bool{DeskCoordinator: true, DeskWorker: true, DeskReview: true, DeskReviewRetired: true, DeskVerify: true, DeskIntake: true, DeskUnavailable: true}
 var roles = map[Role]bool{RoleCoordinate: true, RoleImplement: true, RoleReview: true, RoleVerify: true, RoleTriage: true, RoleInvestigate: true, RoleOther: true, RoleUnavailable: true}
 
 // ParseDeskRole maps producer input onto the closed vocabulary; anything else is the

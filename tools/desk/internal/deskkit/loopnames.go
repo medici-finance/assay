@@ -77,9 +77,14 @@ import "sort"
 var canonicalLoopNames = map[string][]string{
 	// The four desks named in the tools/desk/README.md loop-name registry, plus the
 	// intake desk, which declares a loop identity of its own.
-	"the-desk":       nil,
-	"pr-review-desk": nil,
-	"verify-desk":    nil,
+	"the-desk":    nil,
+	"verify-desk": nil,
+
+	// review-desk — renamed from pr-review-desk, the one phase role still named after its
+	// mechanism (pull requests) rather than the phase it owns. The retired name stays an
+	// accepted alias forever: a held STOP.pr-review-desk still halts a window presenting
+	// DESK_LOOP=review-desk, and a window still presenting the old name is still known.
+	"review-desk": {"pr-review-desk"},
 
 	// worker-desk — REGISTERED AHEAD OF THE RENAME. A pending rename moves
 	// `.claude/skills/batch-fanout/` to `.claude/skills/worker-desk/`. Registering the

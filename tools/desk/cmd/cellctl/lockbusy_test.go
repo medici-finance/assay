@@ -20,7 +20,7 @@ import (
 // regression: #2709
 func TestTwoLaunchesOneCell(t *testing.T) {
 	c := &Cell{Name: "fixture", Dir: t.TempDir(), Config: t.TempDir()}
-	roles := []string{"worker-desk", "pr-review-desk"}
+	roles := []string{"worker-desk", "review-desk"}
 	for _, role := range roles {
 		if err := os.MkdirAll(c.cadenceDir(role), 0700); err != nil {
 			t.Fatal(err)
