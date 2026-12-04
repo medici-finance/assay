@@ -15,6 +15,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: The compatibility profile carries each role's signing and model credentials, so terminal and transcript access are key custody. The human confirms the exact disposable qualification target, authorized custodians and evidence before separately scoped adoption; offline PASS supplies no approval.
 decision-trigger: spec
 decision-issue: 8286
+ruling: "https://github.com/medici-finance/assay/issues/8286#issuecomment-7413737755"
 design: DR-desk-containers-32
 issues: []
 schema: brief-v2
@@ -101,14 +102,12 @@ Options:
 
 Default if no answer: none — blocks until answered
 
-**Proposed, not ruled (option 1; awaiting the driver's ruling on #8286):** this text was given on 2026-12-03 on #7346, which is not this brief's decision issue, so it records no ruling for this brief. It proposes: authorize ONE identified disposable qualification. Verify row 4 runs only against a run-owned disposable target that the human names at pickup (cluster/context, server identity, five image versions, role custodians, evidence retention); production, ambient contexts and automatic failover are excluded; scoped adoption remains a separate decision. https://github.com/medici-finance/assay/issues/7346#issuecomment-7387632819
+**Ruled (option 1):** the driver ruled option 1 on #8286, naming this brief and `DR-desk-containers-32`: https://github.com/medici-finance/assay/issues/8286#issuecomment-7413737755. The ruling follows the option 1 text given on 2026-12-03 on #7346: authorize ONE identified disposable qualification. Verify row 4 runs only against a run-owned disposable target that the human names at pickup (cluster/context, server identity, five image versions, role custodians, evidence retention); production, ambient contexts and automatic failover are excluded; scoped adoption remains a separate decision. https://github.com/medici-finance/assay/issues/7346#issuecomment-7387632819
 
-**Row 4 is not authorized to run.** No run is authorized until the driver rules on #8286.
-Once ratified, the ruling would authorize one future run; it does not start one. Row 4 then
-also waits for the offline suites (the #7346, #7347 and #7348 deliverables),
-for the #8261 re-pin of the compatibility images, and for the human to name the target at
-pickup. Until the ruling and all three are in place, no worker contacts a cluster, and the offline rows
-remain the only checks any worker runs.
+**The ruling authorizes one future run; it does not start one.** Row 4 still waits for the
+offline suites (the #7346, #7347 and #7348 deliverables), for the #8261 re-pin of the
+compatibility images, and for the human to name the target at pickup. Until all three are in
+place, no worker contacts a cluster, and the offline rows remain the only checks any worker runs.
 
 ## Ground rules
 - Branch and draft PR only. Authoring and ordinary implementation checks contact no cluster, production endpoint or real model. Offline fixture mode is the default; never inspect ambient kubeconfig.

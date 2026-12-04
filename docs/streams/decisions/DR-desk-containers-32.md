@@ -1,40 +1,34 @@
 ---
 id: DR-desk-containers-32
-date: "2026-12-03"
-title: "Qualify the compatibility Kubernetes desk cell (desk-containers/32): option 1, authorize one identified disposable qualification, is the proposed design; no ruling is linked on the decision issue, so this record is placeholder-unratified"
+date: "2026-12-04"
+title: "Qualify the compatibility Kubernetes desk cell (desk-containers/32): option 1, authorize one identified disposable qualification"
 consequence: major  # the transcriber's classification, not part of the ruling
-decided-by: "human:<name>"
+decided-by: "human:ian"
+ruling: "https://github.com/medici-finance/assay/issues/8286#issuecomment-7413737755"
 alternatives:
-  - "Option 2 of the brief: remain offline. Implement and check fixtures only, leaving effective Kubernetes execution and adoption explicitly unqualified. Not chosen by the ruling text this record is drafted from, which selects option 1."
+  - "Option 2 of the brief: remain offline. Implement and check fixtures only, leaving effective Kubernetes execution and adoption explicitly unqualified. The human selected option 1 instead."
 accepted:
-  - "Proposed, not ruled on #8286. Verify row 4 runs only against a run-owned disposable target that the human names at pickup: cluster/context, server identity, the five image versions, role custodians and evidence retention."
-  - "Proposed, not ruled on #8286. Production, ambient contexts and automatic failover are excluded."
-  - "Proposed, not ruled on #8286. Terminal and transcript readers can reach credentials inside these trusted compatibility desks. That existing boundary is kept; no untrusted-agent isolation claim is made."
+  - "Verify row 4 runs only against a run-owned disposable target that the human names at pickup: cluster/context, server identity, the five image versions, role custodians and evidence retention."
+  - "Production, ambient contexts and automatic failover are excluded."
+  - "Terminal and transcript readers can reach credentials inside these trusted compatibility desks. That existing boundary is kept; no untrusted-agent isolation claim is made."
   - "Scoped adoption remains a separate decision. This record authorizes no adoption."
 ---
 
 ## State and provenance
 
-**Approval state: placeholder-unratified. This is not an approved design record.** No ruling
-is linked from the brief's decision issue, #8286, which carries the decision-gate marker for
-desk-containers/32.
+The human approved this record by name on the brief's decision issue:
 
-The `decided-by` stamp above is the public placeholder and names nobody
-(`spec/registers-v1.md` §7.5). This record carries no `ruling:` link, because no ruling
-comment on #8286 exists to link. A `statusgen --corroborate` run is expected to report it
-`placeholder-unratified` until the driver posts an unedited comment on #8286, from the
-driver's own account, naming `desk-containers/32` and `DR-desk-containers-32` with the
-chosen option. The `ruling:` key is added by a later push, only after that comment exists.
+https://github.com/medici-finance/assay/issues/8286#issuecomment-7413737755
 
-The ruling text below was given on #7346, which is not this brief's decision issue, so it
-cannot ratify this record (`docs/streams/decisions/README.md`, "How the approval is
-checked": `unrelated-issue`). It is the source this record is drafted from, nothing more.
+That comment names `desk-containers/32` and `DR-desk-containers-32` and rules that the
+design is approved as the earlier option 1 ruling stated it:
 
-The brief cites this record in `design:`. The design-gate lint (`spec/lifecycle-v1.md` §4.4)
-checks only that a cited record exists, not that it is approved. Until the `ruling:` link
-lands, the record's own corroboration failure is what keeps it from counting as approved.
+https://github.com/medici-finance/assay/issues/7346#issuecomment-7387632819
 
-## The decision (proposed)
+This record transcribes those two human acts so the brief can cite a structured design
+reference. It makes no independent verification claim.
+
+## The decision
 
 Option 1 of the brief: authorize ONE identified disposable qualification. Verify row 4 runs
 only against a run-owned disposable target that the human names at pickup (cluster/context,
