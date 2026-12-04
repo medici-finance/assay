@@ -271,6 +271,178 @@ func TestReviewRetirementRunsNoConfiguredProgram(t *testing.T) {
 	}
 }
 
+// The configuration hold reads only config.worktree. core.fsmonitor set anywhere else that
+// Git loads for the checkout (here a user-level include scoped to the checkout's
+// administration directory) is stopped by the command-line pin on every retirement read and on the
+// child that `git worktree remove` starts.
+func TestReviewRetirementPinsFSMonitorOutsideTheHold(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the probe program is a POSIX shell script")
+	}
+	for _, via := range []string{"review-exited", "prune"} {
+		t.Run(via, func(t *testing.T) {
+			work, r, admin := finishedReview(t)
+			dir := t.TempDir()
+			marker := filepath.Join(dir, "ran")
+			script := filepath.Join(dir, "program")
+			writeFile(t, script, "#!/bin/sh\necho ran >> '"+marker+"'\n")
+			if err := os.Chmod(script, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			inc := filepath.Join(dir, "fsmonitor.config")
+			writeFile(t, inc, "[core]\n\tfsmonitor = "+script+"\n")
+			// User-level config (the fixture's HOME), scoped to the exact administration
+			// directory, so only the review checkout loads it.
+			mustGit(t, work, "config", "--global", "includeIf.gitdir:"+admin+".path", inc)
+			// The include reaches the checkout: an unpinned status there runs the program.
+			mustGit(t, r.Home, "status", "--porcelain")
+			if _, err := os.Stat(marker); err != nil {
+				t.Fatalf("fixture: the scoped include did not reach the checkout: %v", err)
+			}
+			if err := os.Remove(marker); err != nil {
+				t.Fatal(err)
+			}
+			if via == "review-exited" {
+				rc, out, diag := runCapBoth(t, []string{"review-exited", r.Home, r.Attempt})
+				if rc != 0 || !strings.Contains(out, "review checkout retired") {
+					t.Fatalf("%d %s %s", rc, out, diag)
+				}
+			} else {
+				if err := r.Acknowledge(admin); err != nil {
+					t.Fatal(err)
+				}
+				if plan := pruneOK(t, "--no-singleton"); !strings.Contains(plan, "review_retired=1 review_backlog=0") {
+					t.Fatal(plan)
+				}
+			}
+			gone(t, r.Home, via)
+			if ran, err := os.ReadFile(marker); !os.IsNotExist(err) {
+				t.Fatalf("retirement ran a configured fsmonitor: %q (%v)", ran, err)
+			}
+		})
+	}
+}
+
+// Review dispatch cuts every checkout with `deskwt add --role`, which writes the role
+// transport into config.worktree. Those keys, exactly as deskwt wrote them, do not hold
+// retirement; the same keys with any other value, or a program key beside them, still do.
+func TestReviewExitedRetiresRoleProvisionedCheckout(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tamper []string // git config --worktree arguments applied after provisioning
+		held   string
+	}{
+		{"provisioned", nil, ""},
+		{"other-helper", []string{"--replace-all", "credential.helper", "!/bin/sh -c true"}, `"credential.helper"`},
+		{"fsmonitor", []string{"core.fsmonitor", "/bin/true"}, `"core.fsmonitor"`},
+		{"ssh-command", []string{"core.sshCommand", "/bin/true"}, `"core.sshcommand"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work, r, _ := finishedReview(t)
+			if _, err := wireRoleTransport(r.Home, "reviewer", "example-org/tracker"); err != nil {
+				t.Fatal(err)
+			}
+			if got := mustGit(t, r.Home, "config", "--worktree", "--get-all", "credential.helper"); got != "" {
+				t.Fatalf("fixture did not provision the reset helper chain: %q", got)
+			}
+			if tc.tamper != nil {
+				mustGit(t, r.Home, append([]string{"config", "--worktree"}, tc.tamper...)...)
+			}
+			ref := mustGit(t, work, "for-each-ref", "--format=%(refname)", "--points-at", r.Head, "refs/remotes/origin/")
+			mustGit(t, work, "update-ref", "-d", ref)
+			mustGit(t, originBare(t, work), "update-ref", "refs/pull/42/head", r.Head)
+			rc, out, diag := runCapBoth(t, []string{"review-exited", r.Home, r.Attempt})
+			if tc.held == "" {
+				if rc != 0 || !strings.Contains(out, "review checkout retired") {
+					t.Fatalf("%d %s %s", rc, out, diag)
+				}
+				gone(t, r.Home, diag)
+				return
+			}
+			if rc != 0 || !strings.Contains(out, "queued for prune") || !strings.Contains(out, "per-worktree configuration sets "+tc.held) {
+				t.Fatalf("%d %s %s", rc, out, diag)
+			}
+			assertExists(t, r.Home)
+		})
+	}
+}
+
+// An https origin: wireRoleTransport also rewrites both origin URL lists and writes the App
+// helper under the host-scoped key. The hold accepts exactly those values and nothing else.
+func TestReviewConfigHoldAcceptsOnlyTheProvisionedTransport(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	mustGit(t, work, "config", "extensions.worktreeConfig", "true")
+	mustGit(t, work, "remote", "set-url", "origin", "https://github.com/example-org/tracker.git")
+	home := filepath.Join(t.TempDir(), "review")
+	mustGit(t, work, "worktree", "add", "--quiet", "--detach", home)
+	home = resolvePath(home)
+	if _, err := wireRoleTransport(home, "reviewer", "example-org/tracker"); err != nil {
+		t.Fatal(err)
+	}
+	admin := mustGit(t, home, "rev-parse", "--absolute-git-dir")
+	cfg := filepath.Join(admin, "config.worktree")
+	provisioned, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"remote.origin.url", "remote.origin.pushurl", "credential.https://github.com.helper"} {
+		if mustGit(t, home, "config", "--worktree", "--get-all", k) == "" {
+			t.Fatalf("fixture did not provision %s", k)
+		}
+	}
+	if why := reviewConfigHold(work, home, admin); why != "" {
+		t.Fatalf("provisioned transport held: %s", why)
+	}
+	helperKey := "credential.https://github.com.helper"
+	for _, tc := range []struct {
+		name   string
+		tamper [][]string
+		held   string
+	}{
+		{"helper-command", [][]string{{"--replace-all", helperKey, "!/bin/sh -c true"}}, helperKey},
+		{"helper-relative-file", [][]string{{"--replace-all", helperKey, deskkit.AppTokenHelper("x-access-token", "file")}}, helperKey},
+		{"helper-other-user", [][]string{{"--replace-all", helperKey, deskkit.AppTokenHelper("someone", "/abs/file")}}, helperKey},
+		{"second-helper", [][]string{{"--add", helperKey, deskkit.AppTokenHelper("x-access-token", "/abs/file")}}, helperKey},
+		{"other-host-helper", [][]string{{"credential.https://example.com.helper", deskkit.AppTokenHelper("x-access-token", "/abs/file")}}, "credential.https://example.com.helper"},
+		{"unscoped-helper", [][]string{{"--add", "credential.helper", "store"}}, "credential.helper"},
+		{"other-url", [][]string{{"--replace-all", "remote.origin.url", "https://example.com/x/y.git", "^https"}}, "remote.origin.url"},
+		{"ext-pushurl", [][]string{{"--add", "remote.origin.pushurl", "ext::sh -c true"}}, "remote.origin.pushurl"},
+		{"fsmonitor", [][]string{{"core.fsmonitor", "/bin/true"}}, "core.fsmonitor"},
+		{"ssh-command", [][]string{{"core.sshCommand", "/bin/true"}}, "core.sshcommand"},
+		{"clean-filter", [][]string{{"filter.probe.clean", "/bin/cat"}}, "filter.probe.clean"},
+		{"include", [][]string{{"include.path", "/abs/other"}}, "include.path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(cfg, provisioned, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range tc.tamper {
+				mustGit(t, home, append([]string{"config", "--worktree"}, args...)...)
+			}
+			why := reviewConfigHold(work, home, admin)
+			if !strings.Contains(why, "per-worktree configuration sets "+strconv.Quote(tc.held)) {
+				t.Fatalf("want %s held, got %q", tc.held, why)
+			}
+		})
+	}
+	// A valueless entry is not the provisioned empty reset.
+	if err := os.WriteFile(cfg, append(provisioned, []byte("[credential]\n\thelper\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if why := reviewConfigHold(work, home, admin); !strings.Contains(why, `"credential.helper"`) {
+		t.Fatalf("valueless helper accepted: %q", why)
+	}
+	// A checkout base whose origin no longer matches what was provisioned holds.
+	if err := os.WriteFile(cfg, provisioned, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, work, "remote", "set-url", "origin", "https://github.com/example-org/other.git")
+	if why := reviewConfigHold(work, home, admin); !strings.Contains(why, "per-worktree configuration sets") {
+		t.Fatalf("transport for another repository accepted: %q", why)
+	}
+}
+
 func TestDataOnlyWorktreeKeys(t *testing.T) {
 	for _, k := range []string{"user.name", "user.email", "assay.runkey", "assay.dispatchRef", "assay.reviewattempt", "assay.claimrepo", "assay.claimstore", "assay.handoffsourceref"} {
 		if !reviewhome.DataOnlyWorktreeKey(k) {
