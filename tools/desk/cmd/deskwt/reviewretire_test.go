@@ -190,45 +190,97 @@ func TestReviewRetirementRetriesFailedGitRemoval(t *testing.T) {
 }
 
 // The review checkout's configuration is written by the reviewer, which reads untrusted PR
-// content. Retirement reads the checkout's index (ls-files, and the status Git's own
-// `worktree remove` starts), so a per-worktree core.fsmonitor would run the reviewer's
-// program from the desk and from every supervisor prune. Every such read pins it off.
-func TestReviewRetirementRunsNoConfiguredFSMonitor(t *testing.T) {
+// content. Retirement reads the checkout's index (ls-files, status, and the status Git's own
+// `worktree remove` starts), and those reads load the per-worktree config.worktree. A key in
+// it can name a program: core.fsmonitor directly, or a clean filter that status runs on a
+// stat-dirty tracked file. Retirement holds such a checkout without running the program, from
+// the desk's review-exited and from every supervisor prune, and retires it once only
+// data-only keys remain.
+func TestReviewRetirementRunsNoConfiguredProgram(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the probe program is a POSIX shell script")
 	}
-	for _, via := range []string{"review-exited", "prune"} {
-		t.Run(via, func(t *testing.T) {
-			_, r, admin := finishedReview(t)
-			probe := t.TempDir()
-			marker := filepath.Join(probe, "ran")
-			script := filepath.Join(probe, "fsmonitor")
-			writeFile(t, script, "#!/bin/sh\necho \"$@\" >> '"+marker+"'\n")
-			if err := os.Chmod(script, 0o755); err != nil {
+	type probe struct {
+		name string
+		arm  func(t *testing.T, home, script string) []string // returns the keys to unset
+	}
+	probes := []probe{
+		{"fsmonitor", func(t *testing.T, home, script string) []string {
+			mustGit(t, home, "config", "--worktree", "core.fsmonitor", script)
+			return []string{"core.fsmonitor"}
+		}},
+		{"clean-filter", func(t *testing.T, home, script string) []string {
+			attrs := filepath.Join(t.TempDir(), "attributes")
+			writeFile(t, attrs, "* filter=probe\n")
+			mustGit(t, home, "config", "--worktree", "core.attributesFile", attrs)
+			mustGit(t, home, "config", "--worktree", "filter.probe.clean", script)
+			// One tracked file whose stat data no longer matches the index: status hashes it,
+			// through the clean filter, to learn the content is unchanged.
+			tracked := strings.Split(strings.TrimSpace(mustGit(t, home, "ls-files")), "\n")[0]
+			past := time.Now().Add(-48 * time.Hour)
+			if err := os.Chtimes(filepath.Join(home, tracked), past, past); err != nil {
 				t.Fatal(err)
 			}
-			mustGit(t, r.Home, "config", "--worktree", "core.fsmonitor", script)
-			var out string
-			if via == "review-exited" {
-				rc, stdout, diag := runCapBoth(t, []string{"review-exited", r.Home, r.Attempt})
-				if rc != 0 || !strings.Contains(stdout, "review checkout retired") {
-					t.Fatalf("%d %s %s", rc, stdout, diag)
-				}
-				out = diag
-			} else {
-				if err := r.Acknowledge(admin); err != nil {
+			return []string{"core.attributesFile", "filter.probe.clean"}
+		}},
+	}
+	for _, p := range probes {
+		for _, via := range []string{"review-exited", "prune"} {
+			t.Run(p.name+"/"+via, func(t *testing.T) {
+				_, r, admin := finishedReview(t)
+				dir := t.TempDir()
+				marker := filepath.Join(dir, "ran")
+				script := filepath.Join(dir, "program")
+				writeFile(t, script, "#!/bin/sh\necho ran >> '"+marker+"'\ncat\n")
+				if err := os.Chmod(script, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				out = pruneOK(t, "--no-singleton")
-				if !strings.Contains(out, "review_retired=1") {
-					t.Fatal(out)
+				keys := p.arm(t, r.Home, script)
+				if via == "review-exited" {
+					rc, stdout, diag := runCapBoth(t, []string{"review-exited", r.Home, r.Attempt})
+					if rc != 0 || !strings.Contains(stdout, "queued for prune") || !strings.Contains(stdout, "per-worktree configuration sets") {
+						t.Fatalf("%d %s %s", rc, stdout, diag)
+					}
+				} else {
+					if err := r.Acknowledge(admin); err != nil {
+						t.Fatal(err)
+					}
+					out := pruneOK(t, "--no-singleton")
+					if !strings.Contains(out, "review_retired=0 review_backlog=1") || !strings.Contains(out, "per-worktree configuration sets") {
+						t.Fatal(out)
+					}
 				}
-			}
-			gone(t, r.Home, out)
-			if ran, err := os.ReadFile(marker); !os.IsNotExist(err) {
-				t.Fatalf("retirement ran the checkout's configured fsmonitor program: %q (%v)", ran, err)
-			}
-		})
+				assertExists(t, r.Home)
+				if ran, err := os.ReadFile(marker); !os.IsNotExist(err) {
+					t.Fatalf("retirement ran the checkout's configured program: %q (%v)", ran, err)
+				}
+				// Only data-only keys left: the next sweep retires it, still running nothing.
+				for _, k := range keys {
+					mustGit(t, r.Home, "config", "--worktree", "--unset", k)
+				}
+				plan := pruneOK(t, "--no-singleton")
+				if !strings.Contains(plan, "review_retired=1 review_backlog=0") {
+					t.Fatal(plan)
+				}
+				gone(t, r.Home, plan)
+				if ran, err := os.ReadFile(marker); !os.IsNotExist(err) {
+					t.Fatalf("retirement ran the checkout's configured program: %q (%v)", ran, err)
+				}
+			})
+		}
+	}
+}
+
+func TestDataOnlyWorktreeKeys(t *testing.T) {
+	for _, k := range []string{"user.name", "user.email", "assay.runkey", "assay.dispatchRef", "assay.reviewattempt", "assay.claimrepo", "assay.claimstore", "assay.handoffsourceref"} {
+		if !reviewhome.DataOnlyWorktreeKey(k) {
+			t.Errorf("%s: want data-only", k)
+		}
+	}
+	for _, k := range []string{"core.fsmonitor", "core.attributesfile", "filter.x.clean", "filter.x.process", "include.path", "includeif.gitdir:/x.path", "core.hookspath", "assay.", "assayx.key", "credential.helper"} {
+		if reviewhome.DataOnlyWorktreeKey(k) {
+			t.Errorf("%s: want held", k)
+		}
 	}
 }
 

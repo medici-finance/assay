@@ -365,10 +365,12 @@ func scrubbedGitEnv() []string {
 }
 
 // reviewInventory runs one git read, or the non-forced removal, against a checkout before a
-// destructive step. The checkout's own configuration, including a per-worktree
-// config.worktree its session can write, is not trusted to name a program: core.fsmonitor is
-// pinned off on the command line, which outranks every file and reaches the child that
-// `git worktree remove` starts to check cleanliness (the rule targetGitStatus follows).
+// destructive step. core.fsmonitor is pinned off on the command line, which outranks every
+// file and reaches the child that `git worktree remove` starts to check cleanliness (the
+// rule targetGitStatus follows). That pin alone does not stop the checkout's per-worktree
+// config.worktree from naming a program (a clean filter, for one); review retirement first
+// holds any checkout whose config.worktree sets a key that is not data-only
+// (reviewConfigHold).
 func reviewInventory(rt string, args ...string) (string, error) {
 	env := scrubbedGitEnv()
 	result := deskkit.Run(deskkit.ToolCall{

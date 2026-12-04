@@ -3511,8 +3511,13 @@ supporting evidence is saved outside the checkout.
 Retirement checks the registered checkout, dispatch attempt, detached checkout commit,
 claim release, lock, activity window (the prune `--min-idle` window, 60 minutes by
 default, so a fresh exit usually queues) and local files, including ignored evidence.
-Its Git reads pin `core.fsmonitor` off, so the checkout's own configuration runs no
-program. The checkout commit must be reachable from a remote-tracking ref or still
+The checkout's per-worktree `config.worktree` is written by the reviewer, so retirement
+holds the checkout unless that file sets only data-only keys (`user.name`, `user.email`
+and `assay.*`); a key such as `core.fsmonitor`, `core.attributesFile`, a
+`filter.<driver>` program or `include.path` keeps it until the key is removed. Its Git
+reads also pin `core.fsmonitor` off. Programs from the shared repository, user and system
+configuration, such as a filter driver a tracked `.gitattributes` names, are the desk's
+own and are not covered by this hold. The checkout commit must be reachable from a remote-tracking ref or still
 advertised as the confirmed PR head by the PR's repository, the one the claim was read
 in, which can differ from the checkout base's origin. A confirmed checkout can retire
 while the PR is open. On a hold or

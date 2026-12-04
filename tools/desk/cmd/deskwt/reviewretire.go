@@ -209,6 +209,13 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 				return "Git operation in progress or unreadable: " + op
 			}
 		}
+		// Every Git read below loads the checkout's per-worktree configuration, and
+		// `status` (directly, and in the child `worktree remove` starts) hashes stat-dirty
+		// tracked files through whatever clean filter that configuration names. Pinning keys
+		// one by one cannot close that set, so hold unless it carries only data-only keys.
+		if why := reviewConfigHold(rt, admin); why != "" {
+			return why
+		}
 		// Pin the index to this checkout, include ignored files and override
 		// user settings that could hide untracked files or a dirty submodule.
 		status, err := reviewInventory(rt, "--git-dir="+admin, "--work-tree="+rt, "--no-optional-locks", "-c", "core.untrackedCache=false", "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--ignore-submodules=none")
@@ -265,6 +272,28 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 	// cleanliness again and deregisters just this checkout in the same call.
 	if _, err := reviewInventory(guard.sharedCheckout, "--git-dir="+guard.commonDir, "worktree", "remove", "--", rt); err != nil {
 		return err.Error()
+	}
+	return ""
+}
+
+// reviewConfigHold reads the checkout's config.worktree as a plain file (`--file` follows
+// no include) and names the first key that is not data-only. A missing file holds nothing;
+// one that cannot be read or parsed holds the checkout.
+func reviewConfigHold(rt, admin string) string {
+	path := filepath.Join(admin, "config.worktree")
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return ""
+	} else if err != nil {
+		return "per-worktree configuration is unreadable"
+	}
+	names, err := reviewInventory(rt, "config", "--file", path, "--null", "--name-only", "--list")
+	if err != nil {
+		return "per-worktree configuration is unreadable: " + err.Error()
+	}
+	for name := range strings.SplitSeq(names, "\x00") {
+		if name = strings.TrimSpace(name); name != "" && !reviewhome.DataOnlyWorktreeKey(name) {
+			return "per-worktree configuration sets " + strconv.Quote(name) + ", which Git may use to run a program; remove it to allow retirement"
+		}
 	}
 	return ""
 }

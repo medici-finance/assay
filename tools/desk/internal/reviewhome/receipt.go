@@ -39,6 +39,19 @@ func ReadStamp(admin string) (Stamp, error) {
 	return Stamp{get("runKey"), get("claimRepo"), get("claimStore"), get("dispatchRef"), get("reviewAttempt"), get("handoffSourceRef")}, nil
 }
 
+// DataOnlyWorktreeKey reports whether a per-worktree configuration key is one Git never
+// reads as a program, a path or a behaviour switch: the commit identity dispatch writes,
+// and the assay.* namespace, which Git does not interpret. Review retirement holds a
+// checkout whose config.worktree sets any other key, because the reviewer that wrote it
+// reads untrusted change content, and keys such as core.fsmonitor, core.attributesFile,
+// filter.<driver>.clean/process or include.path make a later Git read in the checkout run
+// a program the reviewer chose. name is Git's canonical spelling (`git config --list
+// --name-only`); the comparison ignores case as Git does for section and key names.
+func DataOnlyWorktreeKey(name string) bool {
+	n := strings.ToLower(name)
+	return n == "user.name" || n == "user.email" || (strings.HasPrefix(n, "assay.") && len(n) > len("assay."))
+}
+
 type Receipt struct {
 	Home         string `json:"home"`
 	Repo         string `json:"repo"`
