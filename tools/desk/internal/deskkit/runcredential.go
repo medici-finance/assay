@@ -153,7 +153,7 @@ func ResolveRunCredential(repo ForgeRepo) (RunCredential, error) {
 	if len(cfg.Problems) > 0 {
 		return RunCredential{}, Unverifiable(fmt.Sprintf(
 			"could-not-check: the roster is refused (%s), so no %s binding is in force — %s cannot be "+
-				"dispatched or gate-approved until the roster is fixed", strings.Join(cfg.Problems, "; "),
+				"dispatched or gate-approved until the roster is fixed", problemText(cfg.Problems, "; "),
 			EnvRunCredentials, repo.Slug()), nil)
 	}
 	cred, ok := cfg.RunCredentials[key]

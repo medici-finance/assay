@@ -1398,6 +1398,17 @@ func (c scanConfig) EffectiveConfigLines() []string {
 	return lines
 }
 
+// scanProblemText joins roster problems for an error or refusal text. It is the ONE place a
+// problem list becomes text (a source guard pins that): a problem quotes the offending
+// configured entry, so in CI each quoted span is masked like the echo's REFUSED line (#8360).
+func scanProblemText(problems []string, sep string) string {
+	s := strings.Join(problems, sep)
+	if trustcore.EchoRunsInCI() {
+		s = trustcore.MaskQuotedSpans(s)
+	}
+	return s
+}
+
 // scanEchoEffectiveConfig prints the block once per run. In CI it prints the masked form
 // (trustcore.MaskEchoLines): every key and line, no configured value, because a CI log is often
 // public and the values are adopter identity data (#8360).
@@ -1420,10 +1431,7 @@ func scanRosterUnconfiguredError() error {
 	if c.Configured() {
 		return nil
 	}
-	detail := strings.Join(c.Problems, "\n  - ")
-	if trustcore.EchoRunsInCI() {
-		detail = trustcore.MaskQuotedSpans(detail)
-	}
+	detail := scanProblemText(c.Problems, "\n  - ")
 	if detail == "" {
 		detail = fmt.Sprintf("%s and %s are unset", scanEnvBlessLogin, scanEnvTrustedLogins)
 	}

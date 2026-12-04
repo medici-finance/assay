@@ -91,6 +91,17 @@ var configEchoMaskCI = !testing.Testing()
 // echoMaskValues reports whether this run prints the masked CI form of the block.
 func echoMaskValues() bool { return configEchoMaskCI && echoInCI() }
 
+// problemText joins roster problems for an error or refusal text. It is the ONE place a
+// problem list becomes text (a source guard pins that): a problem quotes the offending
+// configured entry, so in CI each quoted span is masked like the echo's REFUSED line (#8360).
+func problemText(problems []string, sep string) string {
+	s := strings.Join(problems, sep)
+	if echoMaskValues() {
+		s = trustcore.MaskQuotedSpans(s)
+	}
+	return s
+}
+
 // shownConfigLines is the block as this run prints it: masked in CI, verbatim otherwise.
 func shownConfigLines(lines []string) []string {
 	if echoMaskValues() {
