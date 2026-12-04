@@ -58,7 +58,9 @@ sweep. Both ready-flip verbs (deskflip and deskpost ready) then hold the change 
 the condition authoring-stamp. A change naming a record must carry the stamp-authority
 authored-* pair equal to the record's Model and Tier. An unstamped, indeterminate or mismatched
 pair refuses (exit 5) and prints the same line, or, for a re-cut change, the --stamp-only
-refusal in its place; an unreadable record is exit 6. A change with no line is unaffected. The
+refusal in its place. When the change's source branch could not be read, the refusal says so
+and prints no line, because whether --stamp-only would take one is unknown. An unreadable
+record is exit 6. A change with no line is unaffected. The
 shared implementation is deskkit.AuthoringStampGate, and deskkit.StampOnlyFix is the only
 producer of the line for all three readers.
 
@@ -168,9 +170,10 @@ and the distinct desk/worker actor check would all still pass for such a record,
 them would notice it. And the only property that could stand in for allocation, that the new
 branch carries exactly the original run's tree, is not something the record binds today. The
 cost is a new change number and a fresh review of an unchanged tree. Do not remove the
-Worker-Attestation: line to clear the refusal: an unattested change no longer meets the
-ready-flip authoring-stamp condition it was dispatched under. deskboard prs lists such a
-change as refused (above), so the coordinator sees the re-cut rather than a line that fails.
+Worker-Attestation: line to clear the refusal. The gate would then treat the change as
+unattested and let it through, which discards the binding the change was dispatched under
+rather than satisfying it. deskboard prs lists a re-cut change as refused (above), so the
+coordinator sees the re-cut rather than a line that fails.
 
 STEPS, in order. Each prints one line; the first red one stops the dispatch and NAMES itself.
 
