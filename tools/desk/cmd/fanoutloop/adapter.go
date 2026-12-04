@@ -497,7 +497,7 @@ func (f *FanoutLoop) inboxRole() string {
 // default STATUS.md reader) carry no labels and are never addressed, exactly as
 // isForeignDispatchToken degrades.
 func addressedToRole(r BoardRow, role string) bool {
-	return issueflow.Select(issueflow.Inbox, issueflow.CandidateForLabels(issueflow.Candidate{}, r.Labels), role)
+	return issueflow.Select(issueflow.Inbox, issueflow.CandidateForLabels(issueflow.Candidate{}, deskkit.FoldAddressedToLoopNames(r.Labels)), role)
 }
 
 // TierPolicy is in tier.go.

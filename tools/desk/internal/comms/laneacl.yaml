@@ -23,7 +23,7 @@ within_cell:
     - the-desk
     - intake-desk
     - worker-desk
-    - pr-review-desk
+    - review-desk
     - verify-desk
   # Minimal, non-human-gate verb set:
   #   handoff — pass a work item to the next role in the pipeline

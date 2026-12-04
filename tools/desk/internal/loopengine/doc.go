@@ -211,7 +211,7 @@
 // the engine narrows the forgery surface from "any free-text cell" to "an actor with
 // signing material". That is a real improvement, not a close. The true close is
 // author != approver between DISTINCT Apps plus branch protection (the same caveat
-// pr-review-desk carries for its reviewer-App gate). This package's claims stop there.
+// review-desk carries for its reviewer-App gate). This package's claims stop there.
 //
 // # Dispatch mode (Open Question 9.1, resolved)
 //

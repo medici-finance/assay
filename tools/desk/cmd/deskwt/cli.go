@@ -517,7 +517,8 @@ role-clean unlocks and removes it under the same safety guards as remove.
 
 <role> is EVERY desk role desktoken mints (desk, worker, reviewer, verifier, issue-loop,
 intake-loop), spelled either as that token role or as the loop name deskboot boots
-(the-desk, worker-desk, pr-review-desk, verify-desk, intake-desk); --role <role> is the
+(the-desk, worker-desk, review-desk, verify-desk, intake-desk; a retired spelling such as
+pr-review-desk still resolves); --role <role> is the
 same thing spelled as a flag. --repo-root names the checkout to provision FROM (default:
 the working directory). The shared checkout's index and user.* config are never touched:
 the identity lands in the NEW worktree's own config, and the one shared-config write is

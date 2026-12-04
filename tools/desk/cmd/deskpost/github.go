@@ -157,7 +157,7 @@ func mintInstallationToken(owner string) (string, error) {
 			where = fmt.Sprintf("%s (searched: %s)", pemPath, strings.Join(searched, ", "))
 		}
 		return "", deskkit.Unverifiable(fmt.Sprintf(
-			"cannot read reviewer App key at %s — restore it there (see the pr-review-desk skill), "+
+			"cannot read reviewer App key at %s — restore it there (see the review-desk skill), "+
 				"or put the directory that has it at the head of the App-credential search path "+
 				"(%s=<dir>), or name the file outright (%s=<file>); "+
 				"the App token cannot be minted without it (#794)",

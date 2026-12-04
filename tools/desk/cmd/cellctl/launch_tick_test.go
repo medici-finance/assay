@@ -15,7 +15,7 @@ func TestPrepareTickLaunchPreservesResolvedLaunch(t *testing.T) {
 		mode    []string
 	}{
 		{"codex", []string{"/tools with spaces/codex", "-c", `model_provider="approved"`, "-c", `model_reasoning_effort="high"`, "--sandbox", "danger-full-access", "-C", "/work's tree & files", "-m", "pinned-model", `Invoke the "assay:worker-desk" skill now.`}, []string{"exec"}},
-		{"claude", []string{"claude", "--effort", "high", "--settings", `{"availableModels":["pinned-model"]}`, "--name", "cell-role-session", "--model", "pinned-model", "/assay:pr-review-desk"}, []string{"--print", "--output-format", "text"}},
+		{"claude", []string{"claude", "--effort", "high", "--settings", `{"availableModels":["pinned-model"]}`, "--name", "cell-role-session", "--model", "pinned-model", "/assay:review-desk"}, []string{"--print", "--output-format", "text"}},
 		{"cursor", []string{"agent", "--workspace", `C:\work's tree & files`, "--model", "pinned-model", `Invoke the "assay:verify-desk" skill now.`}, []string{"--print", "--force", "--output-format", "text"}},
 	} {
 		t.Run(tc.harness, func(t *testing.T) {
