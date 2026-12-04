@@ -402,7 +402,17 @@ func writeWorkerAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPlan
 		writeShepherdAssignment(b, o, plan, repo)
 		return
 	}
-	if plan.followUpOf > 0 {
+	if plan.followUpOf > 0 && plan.followUpPartial {
+		// The partial-delivery shape (#8364): the brief's merged PRs are all declared `covers:
+		// partial`, so the brief is still open work — but the newest merged branch is merged history,
+		// so this run, too, goes on a new branch and never re-cuts or pushes to it.
+		fmt.Fprintf(b, "## FOLLOW-UP — a partial delivery is already MERGED\n\n"+
+			"`%s` has a merged PARTIAL delivery, `%s#%d`, which the brief's `delivery:` list declares `covers: partial`. "+
+			"This dispatch continues the brief on the NEW branch `%s`, never a resume: do not push to, re-open, or "+
+			"re-create the merged PR's branch. Open a NEW draft PR that names #%d as the partial delivery it follows, "+
+			"and deliver the scope that PR left open.\n\n",
+			briefIDFromItem(o.item), repo, plan.followUpOf, plan.branch, plan.followUpOf)
+	} else if plan.followUpOf > 0 {
 		// The rework-after-merge shape: the brief's PR is already MERGED, so this is a FOLLOW-UP on
 		// a new branch — never a resume, and never a push to (or a re-cut of) the merged branch.
 		fmt.Fprintf(b, "## FOLLOW-UP — the original PR is already MERGED\n\n"+

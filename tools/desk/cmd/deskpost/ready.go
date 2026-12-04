@@ -318,7 +318,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		// most once per invocation, through the reviewer App's forge.
 		fr := deskkit.ForgeRepo{Owner: owner, Name: name}
 		readRecord := onceWorkerRecord()
-		if res, stop := authoringStamp(repo, pr, head, fr, info.Body, tl, readRecord); stop {
+		if res, stop := authoringStamp(repo, pr, head, info.Head.Ref, fr, info.Body, tl, readRecord); stop {
 			return res
 		}
 
@@ -371,7 +371,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		// (g) again on the re-read body and present labels: a line added, or a stamp removed,
 		// between the reads moves no head. The attributed events are the first read's.
 		tl2 := deskkit.StampTimeline{Present: info2.labelNames(), Events: tl.Events}
-		if res, stop := authoringStamp(repo, pr, head, fr, info2.Body, tl2, readRecord); stop {
+		if res, stop := authoringStamp(repo, pr, head, info2.Head.Ref, fr, info2.Body, tl2, readRecord); stop {
 			return res
 		}
 

@@ -1,0 +1,10 @@
+<!-- The `files:` paths of docs/streams/desktools-v2/brief-30-port-the-gitlab-fleet-provisioner-to-a-go-command.md at c08f450727, verbatim. -->
+
+## Context
+
+files:
+- `tools/create-fleet-gitlab.sh` — `create-fleet-gitlab.sh`; module bash; parser: bash manual flag loop; 1166 lines at 3ad1ad83c871; release: repo tooling; operator-invoked. Target: `tools/desk/cmd/deskgitlab`.
+- `tools/desk/cmd/deskgitlab/cli_test.go` (planned) — TestCLIHelpOffline, TestCLIConfigFlow, TestCLILegacyForms, TestCLIAdmissionBoundary.
+- `tools/desk/internal/clicontract/testdata/mutations/desktools-v2-30.json` (planned) — muhar mutation spec for the owned commands.
+- `docs/streams/desktools-v2/cli-migration.json` — owned rows flip to migrated.
+- `changelog/cli-gitlab-create.md` (planned).

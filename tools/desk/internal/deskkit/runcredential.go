@@ -153,7 +153,7 @@ func ResolveRunCredential(repo ForgeRepo) (RunCredential, error) {
 	if len(cfg.Problems) > 0 {
 		return RunCredential{}, Unverifiable(fmt.Sprintf(
 			"could-not-check: the roster is refused (%s), so no %s binding is in force — %s cannot be "+
-				"dispatched or gate-approved until the roster is fixed", strings.Join(cfg.Problems, "; "),
+				"dispatched or gate-approved until the roster is fixed", problemText(cfg.Problems, "; "),
 			EnvRunCredentials, repo.Slug()), nil)
 	}
 	cred, ok := cfg.RunCredentials[key]
@@ -169,7 +169,7 @@ func ResolveRunCredential(repo ForgeRepo) (RunCredential, error) {
 			"refused: %s's run credential is bound to human:%s — dispatching a run or approving a gate on %s is a "+
 				"human action today, done by that human in their own identity. Nothing was minted and no ambient "+
 				"credential was read. To automate it, an operator binds a dedicated %s credential in %s",
-			repo.Slug(), cred.Human, repo.Slug(), ReleaseRunnerRole, EnvRunCredentials))
+			repo.Slug(), shownValue(cred.Human), repo.Slug(), ReleaseRunnerRole, EnvRunCredentials))
 	}
 	if slug, bound := cfg.RoleBots[ReleaseRunnerRole]; bound && strings.TrimSpace(slug) != "" {
 		for role, other := range cfg.RoleBots {
@@ -177,7 +177,7 @@ func ResolveRunCredential(repo ForgeRepo) (RunCredential, error) {
 				return cred, Refused(fmt.Sprintf(
 					"refused: the %s role is bound to App %q, which is also the %s role's App — the release credential "+
 						"must be a dedicated identity, never a desk role's App repurposed (it would carry actions:write "+
-						"for every write that role makes). Fix the %s entry", ReleaseRunnerRole, slug, role, EnvTrustedBotSlugs))
+						"for every write that role makes). Fix the %s entry", ReleaseRunnerRole, shownValue(slug), role, EnvTrustedBotSlugs))
 			}
 		}
 	}

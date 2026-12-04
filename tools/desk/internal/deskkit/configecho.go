@@ -14,7 +14,10 @@ package deskkit
 //   - the configuration carries a problem, an unrecognised key or a NOTICE (an entry not applied)
 //     — those lines are never quieter than they were (the REFUSED, unrecognised-keys and NOTICE
 //     lines are part of the full block);
-//   - the run is in CI (CI=true, or GITHUB_ACTIONS=true), so CI history keeps the whole block;
+//   - the run is in CI (CI=true, or GITHUB_ACTIONS=true), so CI history keeps the whole block —
+//     in its MASKED form: every key and line is kept, every configured value is masked
+//     (trustcore.MaskEchoLines), because a CI log is often public and the values are adopter
+//     identity data (#8360);
 //   - ASSAY_CONFIG_ECHO=full is set — or ASSAY_CONFIG_ECHO holds any value other than
 //     "compact": an unrecognised value never makes the echo quieter. This forced form is
 //     exactly the echo before the digest existed: it neither reads nor writes the state file;
@@ -49,6 +52,8 @@ package deskkit
 // always prints the full block (configEchoStateful), so a test that runs tool code against the
 // operator's own config home neither leaves a state file there nor prints a different form
 // depending on what an earlier real run recorded. This package's own echo tests opt back in.
+// Likewise a test binary never masks the CI form (configEchoMaskCI), so a test asserting an
+// echoed value reads the same block on a runner as on a laptop; the masking tests opt in.
 
 import (
 	"crypto/sha256"
@@ -61,6 +66,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	trustcore "github.com/medici-finance/assay/deskcore/trust"
 )
 
 // EnvConfigEcho selects the echo form. "full" forces the full block; "compact" (or unset) is the
@@ -76,6 +83,41 @@ const configEchoStateMax = 512
 // configEchoStateful reports whether the echo may consult and record the state file. It is false
 // inside a test binary (see the file comment); this package's echo tests set it.
 var configEchoStateful = !testing.Testing()
+
+// configEchoMaskCI reports whether a CI run masks the echoed values. It is false inside a test
+// binary (see the file comment); the masking tests set it.
+var configEchoMaskCI = !testing.Testing()
+
+// echoMaskValues reports whether this run prints the masked CI form of the block.
+func echoMaskValues() bool { return configEchoMaskCI && echoInCI() }
+
+// problemText joins roster problems for an error or refusal text. It is the ONE place a
+// problem list becomes text (a source guard pins that): a problem quotes the offending
+// configured entry, so in CI each quoted span is masked like the echo's REFUSED line (#8360).
+func problemText(problems []string, sep string) string {
+	s := strings.Join(problems, sep)
+	if echoMaskValues() {
+		s = trustcore.MaskQuotedSpans(s)
+	}
+	return s
+}
+
+// shownValue is one configured value as a refusal or notice shows it: masked in CI, verbatim
+// otherwise (#8360).
+func shownValue(v string) string {
+	if echoMaskValues() {
+		return "(" + trustcore.EchoMask + ")"
+	}
+	return v
+}
+
+// shownConfigLines is the block as this run prints it: masked in CI, verbatim otherwise.
+func shownConfigLines(lines []string) []string {
+	if echoMaskValues() {
+		return trustcore.MaskEchoLines(lines)
+	}
+	return lines
+}
 
 // configEchoStatePath is where the last-seen digest for this config home is recorded.
 func configEchoStatePath() string {
@@ -96,7 +138,7 @@ func EchoEffectiveConfig(w io.Writer) {
 // exits 0. Recording there would mark a digest "seen" that nobody saw, and the next run someone
 // does see would print compact.
 func EchoEffectiveConfigUnsurfaced(w io.Writer) {
-	for _, l := range EffectiveConfig().EffectiveConfigLines() {
+	for _, l := range shownConfigLines(EffectiveConfig().EffectiveConfigLines()) {
 		fmt.Fprintln(w, l)
 	}
 }
@@ -172,7 +214,7 @@ func writeConfigEcho(w io.Writer, c Config, statePath string) {
 		return
 	}
 	var werr error
-	for _, l := range lines {
+	for _, l := range shownConfigLines(lines) {
 		if _, err := fmt.Fprintln(w, l); err != nil && werr == nil {
 			werr = err
 		}

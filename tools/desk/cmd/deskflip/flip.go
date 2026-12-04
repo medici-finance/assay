@@ -468,7 +468,7 @@ func flip(o flipOpts) error {
 	// before it leaves draft: `--stamp-only` refuses a merged change, so a stamp missing at
 	// merge can never land. Reads the SAME timeline model-floor just read, plus the record.
 	readRecord := onceWorkerRecord(fg)
-	if err := checkAuthoringStamp(o, fr, pr.Body, stampTimelineOf(pr.Labels, events), readRecord); err != nil {
+	if err := checkAuthoringStamp(o, fr, pr.HeadRef, pr.Body, stampTimelineOf(pr.Labels, events), readRecord); err != nil {
 		return err
 	}
 
@@ -561,7 +561,7 @@ func flip(o flipOpts) error {
 	}
 	// authoring-stamp re-runs against the re-read body and labels: a stamp removed, or a body
 	// line edited, between the reads moves no head. The record read is reused, not repeated.
-	if err := checkAuthoringStamp(o, fr, body2, stampTimelineOf(labels2, events), readRecord); err != nil {
+	if err := checkAuthoringStamp(o, fr, pr.HeadRef, body2, stampTimelineOf(labels2, events), readRecord); err != nil {
 		return err
 	}
 	o.say("%s OK: still %s, and the verdicts at that head are unchanged", condHeadStable, short(head))
@@ -859,9 +859,9 @@ func onceWorkerRecord(fg deskkit.Forge) deskkit.WorkerRecordReader {
 // checkAuthoringStamp is the authoring-stamp condition (#6855), decided by the ONE shared
 // implementation `deskpost ready` also calls (deskkit.AuthoringStampGate), so the two flip
 // verbs cannot drift. A refusal names the condition and carries the exact `--stamp-only` line.
-func checkAuthoringStamp(o flipOpts, fr deskkit.ForgeRepo, body string, tl deskkit.StampTimeline,
+func checkAuthoringStamp(o flipOpts, fr deskkit.ForgeRepo, headRef, body string, tl deskkit.StampTimeline,
 	read deskkit.WorkerRecordReader) error {
-	msg, err := deskkit.AuthoringStampGate(fr, o.pr, body, tl, read)
+	msg, err := deskkit.AuthoringStampGate(fr, o.pr, headRef, body, tl, read)
 	if err != nil {
 		return err
 	}
@@ -1813,6 +1813,7 @@ type prInfo struct {
 	IsDraft      bool
 	Mergeable    string
 	HeadRefOid   string
+	HeadRef      string // source branch; authoring-stamp compares it with the record's (#8380)
 	BaseRef      string
 	ChangedFiles int
 	Labels       []labelInfo
@@ -1983,6 +1984,7 @@ func readPR(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (prInfo, error) 
 		IsDraft:      ch.Draft,
 		Mergeable:    ch.Mergeable,
 		HeadRefOid:   ch.HeadSHA,
+		HeadRef:      ch.HeadRef,
 		BaseRef:      ch.BaseRef,
 		ChangedFiles: ch.ChangedFiles,
 		Labels:       labels,

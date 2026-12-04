@@ -843,10 +843,15 @@ func (g *GitLabForge) SearchIssues(repo ForgeRepo, in SearchIssuesInput) ([]Issu
 		return nil, err
 	}
 	path := fmt.Sprintf("/projects/%s/issues?search=%s", g.projectPath(repo), url.QueryEscape(in.Query))
-	issues, _, serr := cl.Issues.ListProjectIssues(repo.Slug(), &gitlab.ListProjectIssuesOptions{
+	opts := &gitlab.ListProjectIssuesOptions{
 		Search:      gitlab.Ptr(in.Query),
 		ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: 1},
-	})
+	}
+	if in.OpenOnly {
+		opts.State = gitlab.Ptr("opened")
+		path += "&state=opened"
+	}
+	issues, _, serr := cl.Issues.ListProjectIssues(repo.Slug(), opts)
 	if serr != nil {
 		return nil, g.mapErr(http.MethodGet, path, serr)
 	}
