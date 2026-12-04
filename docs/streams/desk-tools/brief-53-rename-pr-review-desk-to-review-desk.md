@@ -12,6 +12,7 @@ gate-why: "An adopter-facing public role and skill name changes. A held stop fla
 decision-trigger: start
 decision-issue: 7779
 ruling: "https://github.com/medici-finance/assay/issues/7779#issuecomment-7173216094"
+design: DR-review-desk-rename
 issues: []
 schema: brief-v2
 authored: 2026-10-18 by statusgen newbrief (driver-requested rename)
