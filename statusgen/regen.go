@@ -39,32 +39,34 @@ func runRegen(args []string, stdout, stderr *os.File) int {
 	}
 	if *checkGenerated {
 		if *readmes || *repo != "" {
-			fmt.Fprintln(stderr, "statusgen regen: --check-generated is a read-only local check and takes no --readmes or --repo")
+			_, _ = fmt.Fprintln(stderr, "statusgen regen: --check-generated is a read-only local check and takes no --readmes or --repo")
 			return reconcileUsageErr
 		}
 		streams, _, err := loadStreams(*root)
 		if err != nil || len(streams) == 0 {
-			fmt.Fprintf(stderr, "board scan incomplete: %d streams, error=%v\n", len(streams), err)
+			_, _ = fmt.Fprintf(stderr, "board scan incomplete: %d streams, error=%v\n", len(streams), err)
 			return reconcileUsageErr
 		}
 		failures := 0
 		for _, stream := range streams {
 			if stream.Board != "generated" {
-				fmt.Fprintf(stderr, "%s: board is not generated\n", stream.Name)
+				_, _ = fmt.Fprintf(stderr, "%s: board is not generated\n", stream.Name)
 				failures++
 				continue
 			}
 			raw, err := os.ReadFile(stream.Dir + "/README.md")
 			if err != nil {
-				fmt.Fprintln(stderr, err)
+				_, _ = fmt.Fprintln(stderr, err)
 				return reconcileUsageErr
 			}
 			if _, _, _, ok := extractRegion(string(raw)); !ok {
-				fmt.Fprintf(stderr, "%s: missing generated board markers\n", stream.Name)
+				_, _ = fmt.Fprintf(stderr, "%s: missing generated board markers\n", stream.Name)
 				failures++
 			}
 		}
-		fmt.Fprintf(stdout, "checked %d stream boards, %d ungenerated or unmarked\n", len(streams), failures)
+		if _, err := fmt.Fprintf(stdout, "checked %d stream boards, %d ungenerated or unmarked\n", len(streams), failures); err != nil {
+			return reconcileUsageErr
+		}
 		if failures != 0 {
 			return 1
 		}
