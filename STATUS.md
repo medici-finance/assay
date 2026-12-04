@@ -14,7 +14,7 @@ _Repo: `medici-finance/assay` — this board covers the streams in this repo onl
 | [agent-execution](docs/streams/agent-execution/README.md) | P2 | active | 0/10 | 2026-12-03 |  |
 | [apps-installer](docs/streams/apps-installer/README.md) | P1 | active | 2/10 | 2026-12-03 |  |
 | [build-less-brittle](docs/streams/build-less-brittle/README.md) | P0 | active | 7/15 | 2026-11-25 |  |
-| [cell-api](docs/streams/cell-api/README.md) | P2 | active | 0/11 | 2026-12-01 |  |
+| [cell-api](docs/streams/cell-api/README.md) | P2 | active | 0/11 | 2026-12-03 |  |
 | [cellctl-windows](docs/streams/cellctl-windows/README.md) | P1 | active | 0/8 | 2026-11-06 |  |
 | [comms-core](docs/streams/comms-core/README.md) | P1 | active | 1/4 | 2026-11-15 |  |
 | [composability](docs/streams/composability/README.md) | P2 | active | 2/6 | 2026-11-25 |  |
@@ -23,17 +23,17 @@ _Repo: `medici-finance/assay` — this board covers the streams in this repo onl
 | [desk-containers](docs/streams/desk-containers/README.md) | P2 | active | 3/41 | 2026-12-03 |  |
 | [desk-supervision](docs/streams/desk-supervision/README.md) | P2 | active | 10/37 | 2026-12-03 |  |
 | [desk-tools](docs/streams/desk-tools/README.md) | P2 | active | 15/66 | 2026-12-02 |  |
-| [desktools-go-git](docs/streams/desktools-go-git/README.md) | P2 | active | 5/8 | 2026-12-03 |  |
+| [desktools-go-git](docs/streams/desktools-go-git/README.md) | P2 | active | 5/8 | 2026-12-04 |  |
 | [desktools-v2](docs/streams/desktools-v2/README.md) | P2 | active | 5/67 | 2026-12-03 | 15 withdrawn |
 | [forge-gitlab](docs/streams/forge-gitlab/README.md) | P2 | active | 12/18 | 2026-11-28 |  |
 | [forge-neutral](docs/streams/forge-neutral/README.md) | P1 | active | 6/56 | 2026-12-03 |  |
 | [graph-execution](docs/streams/graph-execution/README.md) | P1 | active | 4/40 | 2026-12-03 |  |
 | [harness-portability](docs/streams/harness-portability/README.md) | P2 | active | 5/17 | 2026-12-01 |  |
 | [intake-class-routing](docs/streams/intake-class-routing/README.md) | P1 | active | 0/5 | 2026-11-26 |  |
-| [iso-9001](docs/streams/iso-9001/README.md) | P2 | active | 4/11 | 2026-11-20 |  |
+| [iso-9001](docs/streams/iso-9001/README.md) | P2 | active | 4/11 | 2026-12-03 |  |
 | [measured-status](docs/streams/measured-status/README.md) | P1 | active | 0/6 | 2026-11-22 |  |
 | [milestone-support](docs/streams/milestone-support/README.md) | P2 | active | 1/14 | 2026-11-25 |  |
-| [performance-collection](docs/streams/performance-collection/README.md) | P2 | active | 0/9 | 2026-11-02 |  |
+| [performance-collection](docs/streams/performance-collection/README.md) | P2 | active | 0/9 | 2026-12-03 |  |
 | [quality](docs/streams/quality/README.md) | P2 | active | 16/19 | 2026-11-02 |  |
 | [statusgen](docs/streams/statusgen/README.md) | P2 | active | 11/45 | 2026-11-27 |  |
 | [tool-refactoring](docs/streams/tool-refactoring/README.md) | P1 | active | 0/11 | 2026-11-25 |  |
@@ -109,7 +109,7 @@ _Shelved streams: excluded from Next-up and every dispatch view, briefs kept. Re
 | [brief-quality](docs/streams/brief-quality/README.md) | P1 | 1/9 | 2026-11-02 |
 | [ci-tooling](docs/streams/ci-tooling/README.md) | P2 | 0/7 | 2026-10-20 |
 | [continuing-operations](docs/streams/continuing-operations/README.md) | P2 | 0/2 | 2026-11-01 |
-| [delivery-profiles](docs/streams/delivery-profiles/README.md) | P2 | 0/7 | 2026-10-30 |
+| [delivery-profiles](docs/streams/delivery-profiles/README.md) | P2 | 0/7 | 2026-12-03 |
 | [desk-improvement](docs/streams/desk-improvement/README.md) | P2 | 0/10 | 2026-10-20 |
 | [fresh-views](docs/streams/fresh-views/README.md) | P2 | 0/6 | 2026-09-17 |
 | [review-profiles](docs/streams/review-profiles/README.md) | P2 | 0/6 | 2026-10-29 |
@@ -119,13 +119,12 @@ _Shelved streams: excluded from Next-up and every dispatch view, briefs kept. Re
 
 > **DRIVE NOT APPLIED.** drive manifest(s) rejected: build-less-brittle, desktools-v2. The board generated normally with **zero** drive boost — a malformed, expired, or over-concurrent drive manifest is fail-neutral by design and can never freeze the board (see `--lint` WARN lines).
 
-_Next-up: 20 of 38 eligible — 18 held back (16 by per-stream caps, 2 by the span-of-control cap 20). Overflow is itself an alarm (EEMUA-191): clear WIP before pulling more._
+_Next-up: 20 of 37 eligible — 17 held back (per-stream caps; span-of-control cap 20 not reached). Overflow is itself an alarm (EEMUA-191): clear WIP before pulling more._
 
-_Held by per-stream caps: 16 brief(s) across 3 stream(s) — top: desktools-v2. By stream: desktools-v2 (13), desk-tools (2), statusgen (1). A stream at its dispatch cap (perStreamCap 4, a declared max-concurrent, or in-flight claims) offers nothing more until a claiming branch or PR clears — this backlog is capped here, not drained._
+_Held by per-stream caps: 17 brief(s) across 3 stream(s) — top: desktools-v2. By stream: desktools-v2 (13), desk-tools (3), statusgen (1). A stream at its dispatch cap (perStreamCap 4, a declared max-concurrent, or in-flight claims) offers nothing more until a claiming branch or PR clears — this backlog is capped here, not drained._
 
 | Stream | Brief | Wave | Score |
 |---|---|---|---|
-| graph-execution | 26 — Shared loop-admin launch supervision for desks and workflows [exec:strong] | 6 | 22180 |
 | desk-tools | 49 — Deduplicate verifier filings by their canonical work identity [exec:strong] | 1 | 4680 |
 | comms-core | 02 — Extract the comms server over the existing file backend [exec:strong] | 1 | 4180 |
 | forge-neutral | 18 — statusgen off gh — one desk-tools read verb on the seam, offline lint by default, one git walk [exec:strong] | 5 | 3680 |
@@ -145,6 +144,7 @@ _Held by per-stream caps: 16 brief(s) across 3 stream(s) — top: desktools-v2. 
 | desk-tools | 60 — Operate is human, and the gate ladder — what an agent fleet owns, what a human owns, and the written condition under which a human gate may ever widen (every threshold recorded as not set) | 1 | 1180 |
 | statusgen | 34 — One owned scratch path for Verify rows [exec:strong] | 1 | 1180 |
 | desk-containers | 40 — Host-surface role secrets — per-role OS identity launch and its verified checks [exec:strong] | 10 | 1070 |
+| desk-containers | 41 — A peer cell kind — house mechanics under the cell's own roster and App identities [exec:strong] | 1 | 1000 |
 
 ## Intake queue
 
@@ -161,6 +161,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
 | desktools-v2 | 16 [exec:strong] | implemented | 29680 | 57 | 18d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite #2240 | — | — |
+| graph-execution | 40 [exec:strong] | implemented | 24160 | 44 | 16d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | forge-neutral | 36 [exec:strong] | implemented | 18680 | 33 | 18d | driver | resolve the recorded blocker before sign-off: hold (environment), cite medici-finance/assay#7036 | — | — |
 | forge-neutral | 46 [exec:strong] | implemented | 17160 | 30 | 16d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | graph-execution | 31 [exec:strong] | implemented | 15680 | 27 | 18d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
@@ -182,7 +183,6 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | milestone-support | 08 [exec:strong] | implemented | 4160 | 6 | 16d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | desk-containers | 26 | implemented | 3680 | 5 | 18d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#2940 | — | — |
 | verification-handoff | 03 [exec:strong] | implemented | 3680 | 5 | 18d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
-| graph-execution | 40 [exec:strong] | implemented | 3660 | 3 | 16d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | milestone-support | 07 [exec:strong] | implemented | 3660 | 5 | 16d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | apps-installer | 10 | implemented | 3180 | 2 | 18d | driver | human action, cite medici-finance/assay#4560 | — | — |
 | derived-board | 04 | implemented | 3180 | 2 | 18d | driver | human action, cite #1175 | — | — |
@@ -221,14 +221,14 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| desktools-v2 | 15 [exec:strong] | verified | 30180 | 58 | 18d | worker | fix, cite medici-finance/assay#4823 | 2026-10-04 assay-verifier-app[bot] @ 5f5072d89b11 (claude-opus-5-5) | — |
-| graph-execution | 36 [exec:strong] | implemented | 21640 | 39 | 14d | worker | fix, cite medici-finance/assay#7602 | — | — |
+| desktools-v2 | 15 [exec:strong] | verified | 30180 | 58 | 18d | worker | fix, cite medici-finance/assay#7267 | 2026-10-04 assay-verifier-app[bot] @ 5f5072d89b11 (claude-opus-5-5) | — |
+| graph-execution | 36 [exec:strong] | implemented | 21650 | 39 | 15d | worker | fix, cite medici-finance/assay#7602 | — | — |
 | graph-execution | 03 [exec:strong] | implemented | 18680 | 33 | 18d | worker | fix, cite medici-finance/assay#1927 | — | — |
 | forge-neutral | 47 [exec:strong] | implemented | 14660 | 25 | 16d | worker | fix, cite medici-finance/assay#5377 | — | — |
 | desk-supervision | 28 [exec:strong] | implemented | 11180 | 20 | 18d | worker | fix, cite medici-finance/assay#4691 | — | — |
 | desk-tools | 40 [exec:strong] | implemented | 11160 | 20 | 16d | worker | fix, cite medici-finance/assay#4560 | — | — |
 | desk-tools | 41 [exec:strong] | implemented | 11160 | 20 | 16d | worker | fix, cite medici-finance/assay#4560 | — | — |
-| desktools-v2 | 58 [exec:strong] | implemented | 11150 | 20 | 15d | worker | fix, cite medici-finance/assay#6099 | — | — |
+| desktools-v2 | 58 [exec:strong] | implemented | 11150 | 20 | 16d | worker | fix, cite medici-finance/assay#6099 | — | — |
 | forge-neutral | 55 [exec:strong] | implemented | 10680 | 17 | 18d | worker | fix, cite medici-finance/assay#5752 | — | — |
 | forge-neutral | 57 [exec:strong] | implemented | 10680 | 17 | 18d | worker | fix, cite medici-finance/assay#5817 | — | — |
 | desk-containers | 16 [exec:strong] | implemented | 8180 | 14 | 18d | worker | fix, cite medici-finance/assay#8137 | — | — |
@@ -246,7 +246,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | statusgen | 44 [exec:strong] | implemented | 3660 | 5 | 16d | worker | fix, cite medici-finance/assay#7771 | — | — |
 | tool-refactoring | 03 [exec:strong] | implemented | 3620 | 3 | 12d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | tool-refactoring | 05 [exec:strong] | implemented | 3120 | 2 | 12d | worker | fix, cite medici-finance/assay#7389 | — | — |
-| tool-refactoring | 06 [exec:strong] | implemented | 3120 | 2 | 12d | worker | fix, cite medici-finance/assay#7389 | — | — |
+| tool-refactoring | 06 [exec:strong] | implemented | 3120 | 2 | 13d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | desk-containers | 09 [exec:strong] | implemented | 2680 | 3 | 18d | worker | fix, cite medici-finance/assay#7516 | — | — |
 | desktools-v2 | 60 [exec:strong] | implemented | 2680 | 3 | 18d | worker | fix, cite medici-finance/assay#1927 | — | — |
 | measured-status | 05 [exec:strong] | implemented | 2380 | 0 | 18d | worker | fix, cite #3038 | — | — |
@@ -294,6 +294,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
+| graph-execution | 41 [exec:strong] | implemented | 23590 | 43 | 9d | operator | environment blocker, cite medici-finance/assay#8271 | — | — |
 | graph-execution | 13 [exec:strong] | implemented | 15680 | 27 | 18d | operator | environment blocker, cite medici-finance/assay#5048 | — | — |
 | forge-neutral | 51 [exec:strong] | implemented | 15660 | 27 | 16d | operator | environment blocker, cite medici-finance/assay#6998 | — | — |
 | forge-neutral | 50 [exec:strong] | implemented | 13660 | 23 | 16d | operator | environment blocker, cite medici-finance/assay#6851 | — | — |
@@ -309,7 +310,6 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 49 [exec:strong] | implemented | 4180 | 4 | 18d | operator | environment blocker, cite medici-finance/assay#5564 | — | — |
 | build-less-brittle | 14 [exec:strong] | verified | 3180 | 0 | 18d | operator | environment blocker, cite medici-finance/assay#7292 | 2026-10-26 assay-verifier-app[bot] @ e07782de22a5 (forge-identity) | — |
 | iso-9001 | 03 [exec:strong] | verified | 3180 | 4 | 18d | operator | environment blocker, cite medici-finance/assay#7662 | 2026-10-19 assay-verifier-app[bot] @ 810a5edf064b (claude-opus-5-5) | — |
-| graph-execution | 41 [exec:strong] | implemented | 3090 | 2 | 9d | operator | environment blocker, cite medici-finance/assay#8271 | — | — |
 | cell-api | 09 [exec:strong] | implemented | 2680 | 3 | 18d | operator | environment blocker, cite medici-finance/assay#4327 | — | — |
 | desk-containers | 08 [exec:strong] | implemented | 2680 | 3 | 18d | operator | environment blocker, cite medici-finance/assay#1920 | — | — |
 | contributor-trust | 09 [exec:strong] | implemented | 2180 | 0 | 18d | operator | environment blocker, cite medici-finance/assay#5949 | — | — |
@@ -388,13 +388,13 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desktools-v2 | 14 [exec:strong] | verified | 1180 | 0 | 18d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ 91f04b81ba06 (claude-opus-5-5) | — |
 | quality | 19 [exec:strong] | verified | 1180 | 0 | 18d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 3add8a9ae315 (claude-opus-5-5) | — |
 | statusgen | 21 [exec:strong] | verified | 1180 | 0 | 18d | CI auto-flip | none; stuck after one main run → file | 2026-11-11 assay-verifier-app[bot] @ b856f281f758 (claude-opus-5-5) | — |
-| desk-tools | 58 [exec:strong] | implemented | 1010 | 0 | 45h | verify runner | none | — | — |
+| desk-tools | 58 [exec:strong] | implemented | 1010 | 0 | 2d | verify runner | none | — | — |
 
 ### Desk-actionable (16)
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| forge-neutral | 48 [exec:strong] | implemented | 14010 | 24 | 35h | verify-desk | triage, then re-bucket | — | — |
+| forge-neutral | 48 [exec:strong] | implemented | 14010 | 24 | 38h | verify-desk | triage, then re-bucket | — | — |
 | composability | 02 | implemented | 2680 | 3 | 18d | verify-desk | triage, then re-bucket | — | — |
 | contributor-trust | 01 [exec:strong] | implemented | 2680 | 1 | 18d | verify-desk | triage, then re-bucket | — | — |
 | contributor-trust | 06 | implemented | 2680 | 1 | 18d | verify-desk | dispatch one judge | — | — |
@@ -403,7 +403,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 16 [exec:strong] | implemented | 2180 | 0 | 18d | verify-desk | dispatch one judge | — | — |
 | forge-neutral | 17 [exec:strong] | implemented | 2180 | 0 | 18d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 14 [exec:strong] | implemented | 2180 | 2 | 18d | verify-desk | triage, then re-bucket | — | — |
-| desktools-v2 | 73 [exec:strong] | implemented | 1510 | 1 | 35h | verify-desk | triage, then re-bucket | — | — |
+| desktools-v2 | 73 [exec:strong] | implemented | 1510 | 1 | 38h | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 59 | implemented | 1180 | 0 | 18d | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 71 [exec:strong] | implemented | 1180 | 0 | 18d | verify-desk | dispatch one judge | — | — |
 | harness-portability | 13 [exec:strong] | implemented | 1180 | 0 | 18d | verify-desk | triage, then re-bucket | — | — |
@@ -446,7 +446,7 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 | statusgen | 18d | 05 |
 | verification-handoff | 18d | 01 |
 | windows-port | 18d | 03 |
-| tool-refactoring | 12d | 06 |
+| tool-refactoring | 13d | 06 |
 | intake-class-routing | 8d | 02 |
 
 ## Unresolved findings
@@ -461,13 +461,13 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 
 - 01 Qualified harness, model and backend capability contract — verified (wave 1)
 - 02 Prepared-environment receipts and reusable workspace port — implemented (wave 2)
-- 03 Enforce qualified profiles and workspace readiness in local execution — todo (wave 8)
-- 04 Qualify restored execution against ownership and external effects — todo (wave 12)
-- 05 Expose preparation, execution, recovery and acceptance separately — todo (wave 13)
+- 03 Enforce qualified profiles and workspace readiness in local execution — todo (wave 10)
+- 04 Qualify restored execution against ownership and external effects — todo (wave 14)
+- 05 Expose preparation, execution, recovery and acceptance separately — todo (wave 15)
 - 06 Investigate AX compatibility through offline contract fixtures — todo (wave 3)
 - 07 Evaluate governed harness refinement with isolated offline fixtures — todo (wave 3)
-- 08 Qualify a Kubernetes verification runner through the existing supervisor — todo (wave 12)
-- 09 Qualify interactive Kubernetes standing desks through the shared runner — todo (wave 9)
+- 08 Qualify a Kubernetes verification runner through the existing supervisor — todo (wave 14)
+- 09 Qualify interactive Kubernetes standing desks through the shared runner — todo (wave 11)
 - 10 Evaluate a Pi Durable runner with offline recovery fixtures — implemented (wave 1)
 
 ### apps-installer (8 open)
@@ -517,12 +517,12 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 ### cell-api (11 open)
 
 - 01 Publish the deskd contract and source handoff inventory — todo (wave 8)
-- 02 Compose the public deskd service and read model — todo (wave 9)
-- 03 Qualify mounted cell API authorization and privacy — todo (wave 13)
-- 04 Move thin CLI MCP and cockpit clients onto the public API — todo (wave 14)
-- 05 Package the deskd image and generic Kubernetes service profile — todo (wave 14)
-- 06 Bind the in-cluster cellctl operator to the public service — todo (wave 15)
-- 07 Qualify handover rollback and last-consumer retirement — todo (wave 16)
+- 02 Compose the public deskd service and read model — todo (wave 10)
+- 03 Qualify mounted cell API authorization and privacy — todo (wave 15)
+- 04 Move thin CLI MCP and cockpit clients onto the public API — todo (wave 16)
+- 05 Package the deskd image and generic Kubernetes service profile — todo (wave 16)
+- 06 Bind the in-cluster cellctl operator to the public service — todo (wave 17)
+- 07 Qualify handover rollback and last-consumer retirement — todo (wave 18)
 - 08 Build the deskd binary and image from public source through the Makefile — verified (wave 0)
 - 09 Publish the deskd image through the assay release — implemented (wave 1)
 - 10 Serve deskd roadmap and portfolio reads from the board library — todo (wave 4)
@@ -582,11 +582,11 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 
 - 01 Define the shared delivery-profile contract and pure reader — todo (wave 0)
 - 02 Qualify deterministic runner scenarios against the shared contract — todo (wave 1)
-- 03 Build the isolated local profile lifecycle in the existing service host — todo (wave 14)
-- 04 Connect the real orchestration supervisor to the selected runner — todo (wave 10)
-- 05 Expose the real profile journey and simulation scope in the cockpit — todo (wave 15)
-- 06 Qualify the complete fake-runner journey and export scoped evidence — todo (wave 16)
-- 07 Qualify a real-runner replacement without inheriting simulated acceptance — todo (wave 17)
+- 03 Build the isolated local profile lifecycle in the existing service host — todo (wave 16)
+- 04 Connect the real orchestration supervisor to the selected runner — todo (wave 11)
+- 05 Expose the real profile journey and simulation scope in the cockpit — todo (wave 17)
+- 06 Qualify the complete fake-runner journey and export scoped evidence — todo (wave 18)
+- 07 Qualify a real-runner replacement without inheriting simulated acceptance — todo (wave 19)
 
 ### derived-board (8 open)
 
@@ -604,7 +604,7 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 02 runtime credential contract (PEM + model env) + image layer-secret scan — implemented (wave 1)
 - 05 docker-compose definition for the five desks — verified (wave 3)
 - 06 Kubernetes manifests for the five desks — verified (wave 3)
-- 07 Optional Linux operator terminal layout over the shared desk attach path — todo (wave 11)
+- 07 Optional Linux operator terminal layout over the shared desk attach path — todo (wave 13)
 - 08 A tick contract: one bounded pass when the harness says `--tick`, so a loop pod can finish — implemented (wave 3)
 - 09 cellctl: host-local harness cell — scrubbed per-cell environment, `smoke`, `status`, session lock, stricter `check` — implemented (wave 0)
 - 10 cellctl in Go: `tools/desk/cmd/cellctl`, bash kept as the oracle until parity — implemented (wave 1)
@@ -616,21 +616,21 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 16 Interim mechanism for the runner-lifecycle `pause` transition — cell-scoped stop flags `STOP.cell.<cell>[.<loop>]`, honoured by the Guard for any session carrying the cell marker — implemented (wave 7)
 - 17 `cellctl up <cell>` converges the cell — already-up roles are skipped, stale ones reconciled, launches serialized, one summary table — implemented (wave 8)
 - 18 `cellctl drain\|pause\|resume <cell> [role...]` — CLI adapter onto the runner-lifecycle drain/pause/resume transitions and the handoff record, implemented on today's stop flags and cadence as the interim mechanism — implemented (wave 9)
-- 19 `cellctl restart <cell> [role...]` — CLI adapter onto the runner-lifecycle restart sequence (drain → stop → start per role, rolling), so the pipeline never fully stops — todo (wave 10)
-- 20 `cellctl status <cell>` as a cell overview — per-role liveness, model, heartbeat, claims, stop state, plus comms, cache, locks and tool version — todo (wave 10)
-- 21 `cellctl doctor <cell>` — diagnose every known way a cell gets stuck, name the cause, and offer the fix as one confirmed plan — todo (wave 12)
-- 22 `cellctl logs <cell> [role] [--lines N]` — read a desk window's recent output from whichever cockpit holds it — todo (wave 10)
-- 23 `cellctl upgrade <cell>` — install the pinned desk-tools release and plugin, verify them, then rolling-restart the cell onto them — todo (wave 11)
-- 24 `cellctl gc <cell>` — one housekeeping verb, plan-first: cache, scratch, worktrees, stale claims, orphaned processes, expired plans — todo (wave 13)
+- 19 `cellctl restart <cell> [role...]` — CLI adapter onto the runner-lifecycle restart sequence (drain → stop → start per role, rolling), so the pipeline never fully stops — todo (wave 12)
+- 20 `cellctl status <cell>` as a cell overview — per-role liveness, model, heartbeat, claims, stop state, plus comms, cache, locks and tool version — todo (wave 12)
+- 21 `cellctl doctor <cell>` — diagnose every known way a cell gets stuck, name the cause, and offer the fix as one confirmed plan — todo (wave 14)
+- 22 `cellctl logs <cell> [role] [--lines N]` — read a desk window's recent output from whichever cockpit holds it — todo (wave 12)
+- 23 `cellctl upgrade <cell>` — install the pinned desk-tools release and plugin, verify them, then rolling-restart the cell onto them — todo (wave 13)
+- 24 `cellctl gc <cell>` — one housekeeping verb, plan-first: cache, scratch, worktrees, stale claims, orphaned processes, expired plans — todo (wave 15)
 - 25 `cellctl desk --force` — diagnose a failed desk boot, repair what it can, ask before each destructive step, `-y` answers yes — todo (wave 2)
 - 26 Local PostgreSQL in Docker for a multi-cell host — pinned image, one database and restricted role per cell, runtime credentials, backup and restore drill, and the `cell.env` keys a cell reads its DSN from — implemented (wave 3)
 - 27 PostgreSQL on Kubernetes with CloudNativePG — a Kustomize component with one Cluster, a database and role per cell, out-of-band Secrets, object-store backups, and the explicit local-to-CNPG migration procedure — todo (wave 4)
-- 28 Package in-cluster cellctl and bind the interactive desk profile — todo (wave 10)
-- 29 Qualify the Kubernetes desk cell and operator recovery end to end — todo (wave 11)
+- 28 Package in-cluster cellctl and bind the interactive desk profile — todo (wave 12)
+- 29 Qualify the Kubernetes desk cell and operator recovery end to end — todo (wave 13)
 - 30 Role instructions for Codex windows and dispatched agents — implemented (wave 0)
 - 31 Operate trusted compatibility Kubernetes desks through cellctl — blocked (wave 8)
 - 32 Qualify the compatibility Kubernetes desk cell — todo (wave 9)
-- 33 Automatic desk instances and desired population through the shared runtime — todo (wave 9)
+- 33 Automatic desk instances and desired population through the shared runtime — todo (wave 11)
 - 34 Project secrets reach dispatched worker and verifier windows, never an untrusted head — implemented (wave 9)
 - 35 Cell dev-env file contract — one coordinator-owned file per cell, names declared by Verify rows — todo (wave 1)
 - 36 Verifier admits only declared dev-env names, attests names and digest, redacts values — todo (wave 2)
@@ -884,8 +884,8 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 02 Workflow-pattern schema, node contract, and the implementation and research patterns — verified (wave 0)
 - 03 Evidence coverage rule and the observe evidence kind — implemented (wave 1)
 - 04 Recovery contract for effect-bearing nodes in drainloop — verified (wave 4)
-- 05 Offline two-pattern experiment on frozen fixtures — todo (wave 8)
-- 06 Run records and the replay/learning loop — todo (wave 9)
+- 05 Offline two-pattern experiment on frozen fixtures — todo (wave 10)
+- 06 Run records and the replay/learning loop — todo (wave 11)
 - 07 Flow instruments — service/wait split, CI-slot saturation, gate catch/override — implemented (wave 1)
 - 08 Signal-triggered pattern — incident and regression — todo (wave 2)
 - 09 Versioned workflow instances and shared identity — verified (wave 1)
@@ -893,18 +893,18 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 12 Reproducible decision evaluation and calibration manifests — todo (wave 2)
 - 13 Deterministic admission over facts and bounded probabilistic advice — implemented (wave 1)
 - 14 Bind admission and graph eligibility at the dispatch boundary — todo (wave 6)
-- 15 Control profiles and complete scoped evidence exports — todo (wave 10)
-- 17 Graph-linked release and outcome records without new authority — todo (wave 10)
-- 18 Offline graph, advice and assurance integration proof — todo (wave 12)
+- 15 Control profiles and complete scoped evidence exports — todo (wave 12)
+- 17 Graph-linked release and outcome records without new authority — todo (wave 12)
+- 18 Offline graph, advice and assurance integration proof — todo (wave 14)
 - 19 Durable instance store and production coverage binding — todo (wave 6)
 - 20 Shared loop-admin runner protocol and offline conformance kit — verified (wave 0)
-- 21 Deterministic task controller with durable dispatch and waits — todo (wave 7)
-- 22 Shared local harness adapter with Codex and Claude qualification — todo (wave 7)
+- 21 Deterministic task controller with durable dispatch and waits — todo (wave 9)
+- 22 Shared local harness adapter with Codex and Claude qualification — todo (wave 9)
 - 23 Immutable candidate workspaces and independent check inputs — todo (wave 7)
-- 24 Versioned author implement review pattern with bounded repair — todo (wave 10)
-- 25 Exact-candidate publication and independent review evidence bridge — todo (wave 11)
-- 26 Shared loop-admin launch supervision for desks and workflows — todo (wave 6)
-- 27 Standing desk clients for the shared loop-admin — todo (wave 8)
+- 24 Versioned author implement review pattern with bounded repair — todo (wave 12)
+- 25 Exact-candidate publication and independent review evidence bridge — todo (wave 13)
+- 26 Shared loop-admin launch supervision for desks and workflows — todo (wave 8)
+- 27 Standing desk clients for the shared loop-admin — todo (wave 10)
 - 28 Verifier domain contracts with qualified identities and candidate-bound acceptance — verified (wave 2)
 - 29 Old and new regression floor for the verifier domain contracts — verified (wave 3)
 - 30 Derived evaluation context and bounded validity — verified (wave 3)
@@ -947,9 +947,9 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 06 The auditor one-pager — what Assay is and is not — implemented (wave 2)
 - 07 Release by merge — the human merge is the cut and the authorizer — blocked (wave 2)
 - 08 Versioned source obligations and project applicability — implemented (wave 0)
-- 09 Prepare project assurance reviews from canonical evidence — todo (wave 11)
-- 10 Reassess affected project reviews after source changes — todo (wave 12)
-- 11 Qualify project assurance preparation on an offline corpus — todo (wave 13)
+- 09 Prepare project assurance reviews from canonical evidence — todo (wave 13)
+- 10 Reassess affected project reviews after source changes — todo (wave 14)
+- 11 Qualify project assurance preparation on an offline corpus — todo (wave 15)
 
 ### measured-status (6 open)
 
@@ -986,7 +986,7 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 - 06 Collection replay, retention, recovery and release qualification — todo (wave 5)
 - 07 On-demand three-report bundle and thin skill — todo (wave 5)
 - 08 Daily report generation and report-pack qualification — todo (wave 6)
-- 09 Bounded performance issue and repair-PR loop — todo (wave 7)
+- 09 Bounded performance issue and repair-PR loop — todo (wave 9)
 
 ### quality (3 open)
 

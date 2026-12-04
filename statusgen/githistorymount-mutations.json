@@ -1,0 +1,47 @@
+{
+  "test": "go test . -run '^Test(ContainerGitHistory|OpenPrintsHostUser)$' -count=1 -timeout 300s",
+  "control": {
+    "name": "CONTROL — the container run never checks the receipt's git history (pre-#6998)",
+    "file": "containerbracket.go",
+    "old": "\tif r.GitHistory != nil {\n\t\tif err := containerGitHistory(root, r.GitHistory); err != nil {",
+    "new": "\tif r.GitHistory != nil && false {\n\t\tif err := containerGitHistory(root, r.GitHistory); err != nil {"
+  },
+  "mutations": [
+    {
+      "name": "a read-write git history mount is accepted",
+      "file": "githistorymount.go",
+      "old": "\tif !ro {\n\t\treturn fmt.Errorf(\"the git history %s is mounted read-write; mount it read-only\", gitdir)",
+      "new": "\tif !ro && false {\n\t\treturn fmt.Errorf(\"the git history %s is mounted read-write; mount it read-only\", gitdir)"
+    },
+    {
+      "name": "a git history that is not the open step's is accepted",
+      "file": "githistorymount.go",
+      "old": "\tif got != r.Digest {",
+      "new": "\tif got != r.Digest && false {"
+    },
+    {
+      "name": "the open step builds no index, so the mounted tree reads dirty",
+      "file": "githistorymount.go",
+      "old": "\tif err := gitcore.WriteHistoryIndex(repo, source); err != nil {",
+      "new": "\tif err := error(nil); err != nil {"
+    },
+    {
+      "name": "the open step prints no read-only mount for the history",
+      "file": "githistorymount.go",
+      "old": "r.GitDir + \",readonly\",",
+      "new": "r.GitDir,"
+    },
+    {
+      "name": "the open step prints --user on a root host",
+      "file": "githistorymount.go",
+      "old": "\tif uid <= 0 || gid < 0 {",
+      "new": "\tif uid < 0 || gid < 0 {"
+    },
+    {
+      "name": "the open step prints no --user on a non-root host",
+      "file": "githistorymount.go",
+      "old": "\tif uid <= 0 || gid < 0 {",
+      "new": "\tif true {"
+    }
+  ]
+}

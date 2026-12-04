@@ -31,7 +31,7 @@
     ".cursor/skills/intake-desk/SKILL.md": "24430fdb260e8be4caebede0aa530ef5b98e6e85e097a7ce28772d906ddedbf1",
     ".cursor/skills/pdfingest/SETUP.md": "9636918a889243a0289c083f8d61a7d3da7a601ee80e0c3ecd329c6d4b4cba4a",
     ".cursor/skills/pdfingest/SKILL.md": "18d69fb22a5d6ccbb9cb8a174f9d8f5ef5a9154d9cb305a89f630f12991feea9",
-    ".cursor/skills/pr-review-desk/SKILL.md": "c97db27bcb7de9a09d9a89abde067d5ee9079a91a4f1453891f855b3dc9a88ea",
+    ".cursor/skills/pr-review-desk/SKILL.md": "4fe27fe33fb39ead17a75cdb8a690e1000de0e45085709af86542980ff3139dd",
     ".cursor/skills/pr-review-desk/references/leak-audience-check.md": "9d3163bb0fa0da74865ef128409866fa6e5ecbf9d2e64858a7addac9db8ed568",
     ".cursor/skills/pr-review-desk/references/merge-time-recheck.md": "558248aa76c930c578c2fb256ee9c14a1ae5dd066202053499b4e422ad33791e",
     ".cursor/skills/pr-review-desk/references/out-of-scope-filing.md": "d850da0002a43a5ecca1a6c6fab054c8d70731ca6b341209ddb9268ed3e7d2bc",
@@ -48,7 +48,7 @@
     ".cursor/skills/trace-path-to-live/references/progress.md": "3802a1f2750f6c2141c818c640078ff921c04c0b441adb2ed364836739cf16a4",
     ".cursor/skills/trace-path-to-live/references/report.md": "a1400f9166900a512ba55e55ed336cb2d12908227838de43200ef10f0e47f4db",
     ".cursor/skills/upgrade-assay/SKILL.md": "629fb0269d7344583a8fca08d801b32a3d8f3dbb28db7fa5af9be732928df775",
-    ".cursor/skills/verify-desk/SKILL.md": "ee75790c76b99903aec866899cfe1bff0cb7a32438d4b5715c596682f0311803",
+    ".cursor/skills/verify-desk/SKILL.md": "913516675acd3735e9241b080a24bed124c3be423c29c8b0076281190d57df5b",
     ".cursor/skills/worker-desk/SKILL.md": "cfa8956e3fb3b8e019e091745e3fd771dfa0ba458049445a9127ad45299d6768",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },
