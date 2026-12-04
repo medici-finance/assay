@@ -99,3 +99,46 @@ func TestPRsStampGapRecordRefused(t *testing.T) {
 		}
 	}
 }
+
+// regression: #8380
+// A re-cut change on a branch its record does not bind gets no fix line: `--stamp-only` would
+// refuse it, so the row carries that verb's own refusal instead.
+func TestPRsStampGapBranchRefused(t *testing.T) {
+	installFakeGH(t)
+	stubForgeList(t, func(repo string) (*deskkit.OpenChanges, error) {
+		return &deskkit.OpenChanges{Cap: prListLimit, Changes: []deskkit.OpenChange{{
+			Number: 7, Title: "a change", State: "OPEN", Draft: true, Author: deskkit.Account{Login: "ada"},
+			Body:      deskkit.WorkerAttestationLinePrefix + " " + repo + "#41 run=" + listRun + "\n",
+			CreatedAt: "2026-01-01T00:00:00Z", HeadSHA: "abc123", HeadRef: "feat/recut", MergeStateStatus: "CLEAN",
+			Rollup: []deskkit.RollupNode{{Typename: "CheckRun", Name: "ci", Status: "COMPLETED", Conclusion: "SUCCESS"}},
+		}}}, nil
+	})
+	prev := readWorkerRecordFn
+	readWorkerRecordFn = func(_ deskkit.Forge, fr deskkit.ForgeRepo, n int) (deskkit.WorkerReceipt, error) {
+		return deskkit.WorkerReceipt{Issue: n, Binding: deskkit.WorkerBinding{Run: listRun, Repo: fr.Slug(),
+			Kit: "worker", Branch: "feat/original", Model: "m", Tier: "strong"}}, nil
+	}
+	t.Cleanup(func() { readWorkerRecordFn = prev })
+
+	rep, err := cmdPRs(Header{AsOf: "2026-01-01T00:00:00Z"})
+	if err != nil {
+		t.Fatalf("prs: %v", err)
+	}
+	rows := rep.value.(prsReport).PRs
+	if len(rows) == 0 {
+		t.Fatal("no rows")
+	}
+	for _, r := range rows {
+		want := "refused: stamp-only: the change disagrees with its worker attestation " + r.Repo +
+			`#41: change branch "feat/recut" != attested "feat/original"; nothing written`
+		if r.AuthoringStamp != want || r.StampOnly != "" {
+			t.Errorf("%s#%d: authoringStamp=%q stampOnly=%q, want %q and no fix line",
+				r.Repo, r.Number, r.AuthoringStamp, r.StampOnly, want)
+		}
+	}
+	var buf bytes.Buffer
+	rep.render(&buf)
+	if strings.Contains(buf.String(), "stamp-only: deskdispatch") {
+		t.Errorf("the table must not print a fix line --stamp-only refuses:\n%s", buf.String())
+	}
+}

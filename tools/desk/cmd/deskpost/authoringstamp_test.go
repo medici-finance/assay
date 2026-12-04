@@ -131,3 +131,24 @@ func TestReadyAuthoringReRead(t *testing.T) {
 		t.Errorf("the re-read refusal must say UNSTAMPED:\n%s", out)
 	}
 }
+
+// regression: #8380
+// A re-cut change (its branch is not the record's) refuses with the branch mismatch and no fix
+// line, because `--stamp-only` would refuse that line.
+func TestReadyAuthoringBranchNoFix(t *testing.T) {
+	f := postAttested(t, true)
+	old := readWorkerRecord
+	readWorkerRecord = func(_ deskkit.ForgeRepo, n int) (deskkit.WorkerReceipt, error) {
+		return deskkit.WorkerReceipt{Issue: n, Binding: deskkit.WorkerBinding{Version: 1, Run: postAttestRun,
+			Repo: exampleRepo, Kit: "worker", Branch: "feat/original", Model: "opus-4.8", Tier: "strong"}}, nil
+	}
+	t.Cleanup(func() { readWorkerRecord = old })
+	if code := run(readyArgs(exampleRepo)); code != deskkit.ExitRefused || f.flips != 0 {
+		t.Fatalf("exit = %d flips = %d, want %d and no flip:\n%s", code, f.flips, deskkit.ExitRefused, errText(t))
+	}
+	out := errText(t)
+	if strings.Contains(out, "deskdispatch --stamp-only") ||
+		!strings.Contains(out, `change branch "feat/x" != attested "feat/original"`) {
+		t.Errorf("the refusal must name the branch mismatch and print no fix line:\n%s", out)
+	}
+}
