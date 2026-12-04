@@ -85,8 +85,8 @@ or removing any human gate (spec §5 states the divergence).
 | 02 | [Workflow-pattern schema, node contract, and the implementation and research patterns](brief-02-pattern-schema-and-node-contract.md) | 0 | L | verified | 2026-10-25 assay-verifier-app[bot] @ 4aeecf71626f (forge-identity) | — |
 | 03 | [Evidence coverage rule and the observe evidence kind](brief-03-evidence-coverage-rule.md) | 1 | L | implemented | — | — |
 | 04 | [Recovery contract for effect-bearing nodes in drainloop](brief-04-recovery-contract.md) | 4 | L | verified | 2026-10-30 assay-verifier-app[bot] @ 40925e8233c8 (forge-identity) | — |
-| 05 | [Offline two-pattern experiment on frozen fixtures](brief-05-offline-experiment.md) | 8 | L | todo | — | — |
-| 06 | [Run records and the replay/learning loop](brief-06-run-records-and-replay.md) | 9 | L | todo | — | — |
+| 05 | [Offline two-pattern experiment on frozen fixtures](brief-05-offline-experiment.md) | 10 | L | todo | — | — |
+| 06 | [Run records and the replay/learning loop](brief-06-run-records-and-replay.md) | 11 | L | todo | — | — |
 | 07 | [Flow instruments — service/wait split, CI-slot saturation, gate catch/override](brief-07-flow-instruments.md) | 1 | M | implemented | — | — |
 | 08 | [Signal-triggered pattern — incident and regression](brief-08-signal-triggered-pattern.md) | 2 | M | todo | — | — |
 | 09 | [Versioned workflow instances and shared identity](brief-09-instance-contract.md) | 1 | M | verified | 2026-10-19 assay-verifier-app[bot] @ 4b15482af5c6 (claude-opus-5-5) | — |
@@ -95,19 +95,19 @@ or removing any human gate (spec §5 states the divergence).
 | 12 | [Reproducible decision evaluation and calibration manifests](brief-12-decision-evaluation.md) | 2 | M | todo | — | — |
 | 13 | [Deterministic admission over facts and bounded probabilistic advice](brief-13-agentic-admission.md) | 1 | M | implemented | — | — |
 | 14 | [Bind admission and graph eligibility at the dispatch boundary](brief-14-admission-dispatch-binding.md) | 6 | M | todo | — | — |
-| 15 | [Control profiles and complete scoped evidence exports](brief-15-control-evidence.md) | 10 | L | todo | — | — |
+| 15 | [Control profiles and complete scoped evidence exports](brief-15-control-evidence.md) | 12 | L | todo | — | — |
 | 16 | [Cell ownership, cumulative budgets and restoration fencing](brief-16-cell-ownership-budgets.md) | 5 | L | done | 2026-11-19 assay-verifier-app[bot] @ 5649360b6fa405a9239de442136db48e21bc1eee (reads could-not-check: a system call from another ABI) (on-behalf-of human:ian) (forge-identity) | 2026-12-03 human:reviewer |
-| 17 | [Graph-linked release and outcome records without new authority](brief-17-lifecycle-links.md) | 10 | M | todo | — | — |
-| 18 | [Offline graph, advice and assurance integration proof](brief-18-assurance-experiment.md) | 12 | M | todo | — | — |
+| 17 | [Graph-linked release and outcome records without new authority](brief-17-lifecycle-links.md) | 12 | M | todo | — | — |
+| 18 | [Offline graph, advice and assurance integration proof](brief-18-assurance-experiment.md) | 14 | M | todo | — | — |
 | 19 | [Durable instance store and production coverage binding](brief-19-durable-instance-store.md) | 6 | L | todo | — | — |
 | 20 | [Shared loop-admin runner protocol and offline conformance kit](brief-20-runner-contract.md) | 0 | M | verified | 2026-10-19 assay-verifier-app[bot] @ 3d29dd923ab7 (claude-opus-5-5) | — |
-| 21 | [Deterministic task controller with durable dispatch and waits](brief-21-controller-host.md) | 7 | M | todo | — | — |
-| 22 | [Shared local harness adapter with Codex and Claude qualification](brief-22-local-harness-adapter.md) | 7 | L | todo | — | — |
+| 21 | [Deterministic task controller with durable dispatch and waits](brief-21-controller-host.md) | 9 | M | todo | — | — |
+| 22 | [Shared local harness adapter with Codex and Claude qualification](brief-22-local-harness-adapter.md) | 9 | L | todo | — | — |
 | 23 | [Immutable candidate workspaces and independent check inputs](brief-23-candidate-workspaces.md) | 7 | M | todo | — | — |
-| 24 | [Versioned author implement review pattern with bounded repair](brief-24-internal-specialist-pattern.md) | 10 | M | todo | — | — |
-| 25 | [Exact-candidate publication and independent review evidence bridge](brief-25-publication-review-bridge.md) | 11 | M | todo | — | — |
-| 26 | [Shared loop-admin launch supervision for desks and workflows](brief-26-shared-loop-admin.md) | 6 | L | todo | — | — |
-| 27 | [Standing desk clients for the shared loop-admin](brief-27-standing-desk-loop-admin.md) | 8 | L | todo | — | — |
+| 24 | [Versioned author implement review pattern with bounded repair](brief-24-internal-specialist-pattern.md) | 12 | M | todo | — | — |
+| 25 | [Exact-candidate publication and independent review evidence bridge](brief-25-publication-review-bridge.md) | 13 | M | todo | — | — |
+| 26 | [Shared loop-admin launch supervision for desks and workflows](brief-26-shared-loop-admin.md) | 8 | L | todo | — | — |
+| 27 | [Standing desk clients for the shared loop-admin](brief-27-standing-desk-loop-admin.md) | 10 | L | todo | — | — |
 | 28 | [Verifier domain contracts with qualified identities and candidate-bound acceptance](brief-28-verifier-domain-contracts.md) | 2 | M | verified | 2026-10-28 assay-verifier-app[bot] @ 8db7d356334e (forge-identity) | — |
 | 29 | [Old and new regression floor for the verifier domain contracts](brief-29-verifier-regression-floor.md) | 3 | M | verified | 2026-10-28 assay-verifier-app[bot] @ 9363e5df55fa (forge-identity) | — |
 | 30 | [Derived evaluation context and bounded validity](brief-30-derived-evaluation-context-and-bounded-validity.md) | 3 | M | verified | 2026-10-29 assay-verifier-app[bot] @ 5729430698d4 (forge-identity) | — |
@@ -352,6 +352,7 @@ unblocking move remains independent /02 verification; a cache daemon or new SCM 
 unblock it. Missing `workflow/` and `statusgen/domain/` at inspected main 9a8df91dc are
 planned deliverables, not a reason to claim the tests already pass. /31's trust-profile
 activation requires its human decision; no automatic waiver or stronger assurance is added.
+Waves recalculated 2026-12-03 (#7811): /25 is wave 13; /19 and /14 stay at 6.
 
 ## Criterion evidence freshness investigation — 2026-10-16
 

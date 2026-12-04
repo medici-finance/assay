@@ -572,6 +572,24 @@
       "new": "target = min(marginTarget(*r.Before.LogicalBytes, short), m.p.LowWater())"
     },
     {
+      "name": "a wipe under live records records storage-deferred though its final measurement shows no pressure (launch then needs a second clean)",
+      "file": "internal/cellcache/cache.go",
+      "old": "} else if pressure(r.After, m.p) {",
+      "new": "} else if (r.Wipe && len(r.SkippedActive) > 0) || pressure(r.After, m.p) {"
+    },
+    {
+      "name": "any trim under live records records storage-deferred though its final measurement shows no pressure (the class beyond the wipe)",
+      "file": "internal/cellcache/cache.go",
+      "old": "} else if pressure(r.After, m.p) {",
+      "new": "} else if pressure(r.After, m.p) || (r.LowWater != nil && len(r.SkippedActive) > 0) {"
+    },
+    {
+      "name": "a launch refusing a wipe that did not end clean does not name the clean that must follow it",
+      "file": "internal/cellcache/admit.go",
+      "old": "\t\tif rep.Wipe {\n",
+      "new": "\t\tif false {\n"
+    },
+    {
       "name": "a process group with a process left proves a record stale",
       "file": "internal/cellcache/cache.go",
       "old": "\t\tif !empty {\n\t\t\treturn false, f.Close()",
@@ -594,6 +612,18 @@
       "file": "internal/cellcache/cache.go",
       "old": "(len(lines) > 2 && !strings.HasSuffix(string(b), \"\\n\"))",
       "new": "false"
+    },
+    {
+      "name": "reset reports the caches wiped though the wipe kept data for a consumer record enrolled after quiescence",
+      "file": "cmd/cellctl/reset.go",
+      "old": "if n := len(wiped.SkippedActive); n > 0 {",
+      "new": "if n := len(wiped.SkippedActive); false && n > 0 {"
+    },
+    {
+      "name": "a launch refusing a wipe that left pressure sends the operator to a clean without judging whether one can reach the margins",
+      "file": "internal/cellcache/admit.go",
+      "old": "rep.Outcome == \"storage-deferred\" && pressure(a, p) {",
+      "new": "false && pressure(a, p) {"
     }
   ]
 }

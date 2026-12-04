@@ -39,8 +39,10 @@ func livePinned(t *testing.T, p Policy, when string) {
 	if r, err := Check(p, false); err != nil || len(r.SkippedActive) != 1 || len(r.SweptStale) != 0 {
 		t.Fatalf("%s: clean swept a live record: %+v %v", when, r, err)
 	}
-	if _, err := Wipe(p, false); err == nil {
-		t.Fatalf("%s: wipe accepted", when)
+	// A wipe keeps a live record's data; with no pressure left it records
+	// clean, so the pin is the kept record, not an error (#8132).
+	if r, err := Wipe(p, false); err != nil || len(r.SkippedActive) != 1 || len(r.SweptStale) != 0 {
+		t.Fatalf("%s: wipe did not keep the live record: %+v %v", when, r, err)
 	}
 	if ok, err := Reap(p); ok || err == nil {
 		t.Fatalf("%s: reap accepted", when)
