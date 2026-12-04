@@ -1,2 +1,0 @@
-### Fixed
-- `statusgen reconcile` no longer credits a pull request that changed only documentation (files under `docs/` or `changelog/`, or `.md` files) as the delivery of a brief whose Context `files:` paths or Deliverables name code. Both reconcile readers, the `Brief:` trailer fold and the `--backfill` match, set such a pull request aside with a NOTICE, so an older real delivery is no longer displaced by a newer documentation pull request. Briefs that name only documentation, and briefs that cannot be read, keep today's answer.

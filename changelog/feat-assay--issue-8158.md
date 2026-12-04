@@ -1,4 +1,0 @@
-### Fixed
-- `deskinbox changes` fails per item. An issue whose action state cannot be verified, or a repository that cannot be listed, is reported under `could_not_check` (and on stderr) with its owner and the act that clears it, and is held: never offered as ready, never withdrawn on a guess; acknowledging a later receipt never confirms a held offer or withdrawal it did not carry. The verified events in the rest of the scope are still delivered. Only a poll that could list no repository exits 6.
-- The verify-gate next action for a behind checkout now names the checkout the reader resolved, the default-branch head it must be at and the revision it is at; a stale card's act says to re-verify at the current head and names the revision the card records.
-- The `assay-inbox.sh --changes` launcher passes a batch that carries only `could_not_check` entries to the reader instead of dropping it, and its help and the inbox command page describe the per-item exit contract.

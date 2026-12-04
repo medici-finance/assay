@@ -1,1 +1,0 @@
-- Add a read-only generated-board inventory check and use its exit status for derived-board rollout verification.
