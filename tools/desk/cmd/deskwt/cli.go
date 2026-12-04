@@ -248,7 +248,7 @@ func newWtCLI(env wtCLI, argv []string) *cobra.Command {
 		func(v *cli.Values, a []string) wtCall {
 			return wtCall{remove: removeOpts{path: a[0], dryRun: v.Bool("dry-run"), claimRepo: v.String("claim-repo")}}
 		}))
-	root.AddCommand(verb("review-exited <checkout> <dispatch-ref>", "acknowledge reviewer exit and saved evidence for a confirmed review", "Run from the target repository after the reviewer exits and its evidence has been saved. Attempts retirement immediately. Prune retries when the checkout becomes eligible.", cobra.ExactArgs(2),
+	root.AddCommand(verb("review-exited <checkout> <dispatch-ref>", "acknowledge reviewer exit and saved evidence for a confirmed review", "Run from the checkout base (the repository the checkout was cut from, which may differ from the PR's repository) after the reviewer exits and its evidence has been saved. Attempts retirement now, which also waits for the prune idle window (60 minutes by default), so a fresh exit usually queues. Prune retries when the checkout becomes eligible.", cobra.ExactArgs(2),
 		func(_ *cli.Values, a []string) wtCall { return wtCall{reviewHome: a[0], reviewAttempt: a[1]} }))
 	root.AddCommand(verb("prune", "sweep stale worktrees, locks, branches and caches under the safety gates", pruneLong, cobra.NoArgs,
 		func(v *cli.Values, _ []string) wtCall {
