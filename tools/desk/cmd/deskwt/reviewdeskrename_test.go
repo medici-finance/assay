@@ -12,6 +12,12 @@ import (
 
 // provisionPreRenameReviewWorktree makes the role worktree an earlier boot left behind when the
 // review loop was still called pr-review-desk: role-init run with the old prefix in force.
+// retiredReviewLeaf is the worktree leaf a pre-rename review session was given:
+// tracker-<retired prefix>-<session>.
+func retiredReviewLeaf(session string) string {
+	return "tracker-" + "pr-review-desk" + "-" + session
+}
+
 func provisionPreRenameReviewWorktree(t *testing.T, session string) string {
 	t.Helper()
 	saved := roleWorktreeConfig["reviewer"]
@@ -20,7 +26,7 @@ func provisionPreRenameReviewWorktree(t *testing.T, session string) string {
 	if rc, stderr := runCapErr(t, []string{"role-init", "--role", "reviewer", "--session", session}); rc != deskkit.ExitOK {
 		t.Fatalf("pre-rename role-init rc = %d; stderr: %s", rc, stderr)
 	}
-	return filepath.Join(tmpBaseDir, "tracker-pr-review-desk-"+session)
+	return filepath.Join(tmpBaseDir, retiredReviewLeaf(session))
 }
 
 // TestRoleInitReusesRetiredReviewWorktree: after the rename, `role-init review-desk` adopts the
@@ -39,7 +45,7 @@ func TestRoleInitReusesRetiredReviewWorktree(t *testing.T) {
 	if rc != deskkit.ExitOK {
 		t.Fatalf("role-init review-desk rc = %d, want 0 (reuse)", rc)
 	}
-	if !strings.Contains(stdout, "tracker-pr-review-desk-s1") {
+	if !strings.Contains(stdout, retiredReviewLeaf("s1")) {
 		t.Fatalf("role-init did not hand back the existing worktree; stdout:\n%s", stdout)
 	}
 	if _, err := os.Stat(filepath.Join(tmpBaseDir, "tracker-review-desk-s1")); !os.IsNotExist(err) {
@@ -76,10 +82,10 @@ func TestRoleInitReusesRetiredReviewWorktree(t *testing.T) {
 func TestRoleOfWorktreePathFoldsRetiredPrefix(t *testing.T) {
 	dir := t.TempDir()
 	cases := map[string]string{
-		"tracker-review-desk-s1":    "review-desk",
-		"tracker-pr-review-desk-s1": "review-desk",
-		"tracker-worker-desk-s1":    "worker-desk",
-		"tracker-somebranch":        "",
+		"tracker-review-desk-s1": "review-desk",
+		retiredReviewLeaf("s1"):  "review-desk",
+		"tracker-worker-desk-s1": "worker-desk",
+		"tracker-somebranch":     "",
 	}
 	for leaf, want := range cases {
 		path := filepath.Join(dir, leaf)
