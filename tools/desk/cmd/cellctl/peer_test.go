@@ -1006,6 +1006,83 @@ func TestOwnIdentityDeskdCustody(t *testing.T) {
 	})
 }
 
+// TestOwnIdentityResolvesToCellApp is verify row 6 as restated by the ruling on #5877. A role
+// mint made inside the composed window runs under the cell's own custody (its HOME, config home
+// and identity marker), never the operator's, whose config home holds a different App. The mint
+// is a fake that records the custody each call ran under, the same approach as row 14; no seam
+// is added to deskkit.GitHubAPIBase.
+//
+// regression: #5877
+func TestOwnIdentityResolvesToCellApp(t *testing.T) {
+	w := newPeerWorld(t)
+	d := w.complete(t, "p")
+	appendCellEnv(t, d, "ORGS=example-org")
+	appendCellEnv(t, d, "CELL_REPO_SLUG=example-org/example-repo")
+	roster := filepath.Join(d, "home", ".config", "assay", "roster.env")
+	rb, err := os.ReadFile(roster)
+	must(t, err)
+	must(t, os.WriteFile(roster, append(rb, []byte("ASSAY_REPO_FORGES=example-org/example-repo=github\n")...), 0o600))
+	c := loadCell("p")
+	t.Cleanup(deskkit.ReloadConfig)
+	if c.Config == w.opCfg || c.Home == w.opHome {
+		t.Fatalf("fixture error: the cell and the operator share custody (cell %s|%s, operator %s|%s)", c.Home, c.Config, w.opHome, w.opCfg)
+	}
+
+	var mints []string
+	fixture := filepath.Join(t.TempDir(), "fixture-mint")
+	must(t, os.WriteFile(fixture, []byte("fixture-mint-value"), 0o600))
+	defer deskkit.SetRoleTokenMinter(func(role, owner string) (string, string, error) {
+		mints = append(mints, os.Getenv("HOME")+"|"+os.Getenv("ASSAY_CONFIG_HOME")+"|"+os.Getenv(deskkit.EnvCellIdentityHome))
+		return fixture, "", nil
+	})()
+	// The per-process memo is keyed on (role, owner), so each mint below uses its own owner and
+	// reaches the fake instead of a memo hit.
+	mint := func(t *testing.T, owner string) {
+		t.Helper()
+		if _, _, err := deskkit.RoleTokenForRepo("desk", owner+"/example-repo"); err != nil {
+			t.Fatalf("role mint: %v", err)
+		}
+	}
+	cell := c.Home + "|" + c.Config + "|" + c.Config
+	operator := w.opHome + "|" + w.opCfg + "|"
+
+	t.Run("a mint in the window runs as the cell", func(t *testing.T) {
+		mints = nil
+		restore := c.enterDeskCustody()
+		mint(t, "in-window-org")
+		restore()
+		if len(mints) != 1 || mints[0] != cell {
+			t.Errorf("mints %q, want exactly one under the cell's custody %q", mints, cell)
+		}
+		for _, m := range mints {
+			if strings.Contains(m, w.opCfg) || strings.Contains(m, w.opHome) {
+				t.Errorf("a mint saw the operator's custody: %q", m)
+			}
+		}
+	})
+	t.Run("the same mint outside the window runs as the operator", func(t *testing.T) {
+		// The failure the test must be able to see: a mint run under the wrong custody records
+		// the operator's, which is not the cell's.
+		mints = nil
+		mint(t, "outside-org")
+		if len(mints) != 1 || mints[0] != operator {
+			t.Fatalf("mints %q, want one under the operator's custody %q", mints, operator)
+		}
+		if mints[0] == cell {
+			t.Error("the operator's custody is indistinguishable from the cell's, so the check proves nothing")
+		}
+	})
+	t.Run("restore returns custody to the operator", func(t *testing.T) {
+		mints = nil
+		restore := c.enterDeskCustody()
+		restore()
+		mint(t, "after-restore-org")
+		if len(mints) != 1 || mints[0] != operator {
+			t.Errorf("after restore, mints %q, want one under the operator's custody %q", mints, operator)
+		}
+	})
+}
+
 // regression: #5877
 func TestOwnIdentityRawGitNoOperatorCredential(t *testing.T) {
 	w := newPeerWorld(t)
