@@ -38,6 +38,10 @@ func runRegen(args []string, stdout, stderr *os.File) int {
 		return reconcileUsageErr
 	}
 	if *checkGenerated {
+		if fs.NArg() != 0 {
+			_, _ = fmt.Fprintln(stderr, "statusgen regen: --check-generated does not accept positional arguments")
+			return reconcileUsageErr
+		}
 		if *readmes || *repo != "" {
 			_, _ = fmt.Fprintln(stderr, "statusgen regen: --check-generated is a read-only local check and takes no --readmes or --repo")
 			return reconcileUsageErr

@@ -348,6 +348,14 @@ func TestPreservedLifecycleKeysOnHeaderNames(t *testing.T) {
 
 // regression: #8335
 func TestCheckGeneratedBoards(t *testing.T) {
+	t.Run("unexpected-argument-before-root", func(t *testing.T) {
+		stream, _ := writeReadmeTableFixture(t, readmeTableFixtureBefore)
+		root := filepath.Dir(filepath.Dir(filepath.Dir(stream.Dir)))
+		args := []string{"--check-generated", "--root", root, "stray", "--root", filepath.Join(root, "missing")}
+		if got := runRegen(args, os.Stdout, os.Stderr); got != reconcileUsageErr {
+			t.Fatalf("unexpected argument before the requested root: got exit %d, want %d", got, reconcileUsageErr)
+		}
+	})
 	for _, tc := range []struct {
 		name   string
 		readme string
