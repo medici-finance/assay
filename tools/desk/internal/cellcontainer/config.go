@@ -51,6 +51,15 @@ func (c *Config) SetRoleSecrets(m map[string]map[string][]SecretBind) error {
 					return fmt.Errorf("invalid role secret binding for %s/%s", cell, role)
 				}
 			}
+			// A binding written under the review role's retired name binds review-desk, so
+			// the holders-only check below sees it rather than silently dropping it.
+			if role == "pr-review-desk" {
+				if _, both := roles["review-desk"]; both {
+					return fmt.Errorf("role secrets for %s name the review role twice (review-desk and pr-review-desk)", cell)
+				}
+				roles["review-desk"] = binds
+				delete(roles, role)
+			}
 		}
 	}
 	c.RoleSecrets = m
@@ -81,7 +90,7 @@ type Role struct {
 	AdoptID string `json:"adopt_container_id,omitempty"`
 }
 
-var Roles = map[string]string{"desk": "the-desk", "worker": "worker-desk", "reviewer": "pr-review-desk", "verifier": "verify-desk", "intake-loop": "intake-desk", "issue-loop": "intake-desk"}
+var Roles = map[string]string{"desk": "the-desk", "worker": "worker-desk", "reviewer": "review-desk", "verifier": "verify-desk", "intake-loop": "intake-desk", "issue-loop": "intake-desk"}
 var nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 var volumeRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 var imageRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)

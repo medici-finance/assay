@@ -72,7 +72,7 @@ files:
 - `tools/changelog/changelog-check.yml` — the staged copy of the same workflow
 - `tools/changelog/check.sh`, `tools/changelog/check_test.sh` — the decision and its offline tests; `check.sh` is read, not changed
 - `changelog/README.md`, `tools/changelog/README.md` — the convention text
-- `plugins/assay/skills/worker-desk/SKILL.md`, `plugins/assay/skills/author-brief/SKILL.md`, `plugins/assay/skills/pr-shepherd/SKILL.md`, `plugins/assay/skills/pr-review-desk/references/verdict-format.md` — the label wording
+- `plugins/assay/skills/worker-desk/SKILL.md`, `plugins/assay/skills/author-brief/SKILL.md`, `plugins/assay/skills/pr-shepherd/SKILL.md`, `plugins/assay/skills/review-desk/references/verdict-format.md` — the label wording
 - `tools/desk/cmd/deskdispatch/references/worker-prompt.md`, `tools/desk/cmd/deskdispatch/references/worker-prompt-objective.md` — the worker kit's changelog clause, in the default and the alternative kit
 - `.cursor/skills/` — generated copies of the skill bodies above
 - `tools/desk/cmd/deskboard/board.go` — the `isResolutionLabel` comment, which says who applies the skip labels
@@ -107,7 +107,7 @@ facts:
   - `plugins/assay/skills/worker-desk/SKILL.md`: "applied by the desk or a human"
   - `plugins/assay/skills/author-brief/SKILL.md`: "leaves the `changelog:skip` waiver to the desk or a human"
   - `plugins/assay/skills/pr-shepherd/SKILL.md`: "that label is the desk's or a human's"
-  - `plugins/assay/skills/pr-review-desk/references/verdict-format.md`: "a human applies `changelog:skip`"
+  - `plugins/assay/skills/review-desk/references/verdict-format.md`: "a human applies `changelog:skip`"
   - `tools/desk/cmd/deskdispatch/references/worker-prompt.md` and `worker-prompt-objective.md`: "label the desk or a human applies"
   - the `.cursor/skills/` copies of the first four
   The sources disagree with each other, not only with the header. The verdict-format clause is
