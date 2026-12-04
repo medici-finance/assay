@@ -188,7 +188,9 @@ func loadFixtureCell(t *testing.T, f *policyFixture) *Cell {
 	t.Setenv("HOME", f.cellDir)
 	for _, k := range []string{"CELL_MODEL_POLICY", "CELL_HARNESS", "CELL_PROVIDER", "DRY_RUN"} {
 		t.Setenv(k, "")
-		os.Unsetenv(k)
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return loadCell("example")
 }
@@ -260,6 +262,28 @@ func TestCursorPolicyClaudeCellRoute(t *testing.T) {
 	r = f.run(t, nil, "check", "example")
 	if strings.Contains(r.stdout, "MISS  provider cursor") || !strings.Contains(r.stdout, "provider cursor uses native harness authentication") {
 		t.Errorf("check treats the cursor provider as a credentialed endpoint:\n%s", r.stdout)
+	}
+}
+
+// regression: F-c5
+func TestCursorPolicyMixedRoutes(t *testing.T) {
+	f := newPolicyFixture(t, "2.1.278")
+	for _, n := range []string{"agent", "tmux", "codex"} {
+		f.stub(t, n, "#!/bin/sh\nexit 0\n")
+	}
+	f.rewritePolicy(t, func(m map[string]any) {
+		withCursorProvider(cursorTopModel, cursorMidModel)(m)
+		roles := m["roles"].(map[string]any)
+		roles["intake-desk"] = map[string]any{"provider": "codex", "tier": "mid"}
+		roles["worker-desk"] = map[string]any{"provider": "cursor", "tier": "mid"}
+		roles["verify-desk"] = map[string]any{"provider": "anthropic", "tier": "top"}
+	})
+	r := f.run(t, nil, "check", "example")
+	if !strings.Contains(r.stdout, "codex on PATH") || strings.Contains(r.stdout, "codex harness preconditions") || strings.Contains(r.stdout, "CELL_HARNESS=cursor") {
+		t.Errorf("a cursor route hides the codex route's preconditions:\n%s", r.stdout)
+	}
+	if !strings.Contains(r.stdout, "Cursor Agent (agent) on PATH") {
+		t.Errorf("check runs no Cursor row for a role routed to cursor:\n%s", r.stdout)
 	}
 }
 
