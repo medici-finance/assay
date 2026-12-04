@@ -49,6 +49,10 @@ func TestClaimHeldByRetiredReviewSessionAdvances(t *testing.T) {
 			"dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=- cell=acme", "acme-pr", "acme-pr-review"},
 		{"recorded marker differs though owners match (acme vs acme-pr)",
 			"dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=- cell=acme-pr", "acme", "acme-pr-review"},
+		{"cell acme-pr cannot advance cell acme's unmarked legacy claim though owners match",
+			"dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=-", "acme-pr", "acme-pr-review"},
+		{"cell acme-pr cannot advance cell acme's unmarked legacy claim with a note",
+			"dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=- note=x", "acme-pr", "acme-pr-review"},
 		{"recorded marker blocks the fold for the colliding cell",
 			"dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=- cell=acme-pr", "acme", "acme-review"},
 	}
@@ -70,6 +74,31 @@ func TestClaimHeldByRetiredReviewSessionAdvances(t *testing.T) {
 		f.seedClaimMsg("at--stream--07", "dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=- cell=acme-pr")
 		if rc := progressAs(t, f, "acme-pr", "acme-pr-review"); rc != exitOK {
 			t.Fatalf("the recording cell's own session was refused: rc = %d", rc)
+		}
+	})
+
+	t.Run("an operator shell with no marker advances an exact owner match", func(t *testing.T) {
+		f := newStore()
+		f.seedClaimMsg("at--stream--07", "dispatch-claim at--stream--07 owner=acme-review state=claimed branch=- cell=acme")
+		if rc := progressAs(t, f, "", "acme-review"); rc != exitOK {
+			t.Fatalf("an exact owner match from a shell with no cell marker was refused: rc = %d", rc)
+		}
+	})
+
+	t.Run("an operator shell with no marker does not fold the retired name", func(t *testing.T) {
+		f := newStore()
+		const msg = "dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=- cell=acme"
+		f.seedClaimMsg("at--stream--07", msg)
+		if rc := progressAs(t, f, "", "acme-review"); rc != exitRefused {
+			t.Fatalf("progress rc = %d, want %d (refused)", rc, exitRefused)
+		}
+	})
+
+	t.Run("a cell's own retired session advances its unmarked legacy claim", func(t *testing.T) {
+		f := newStore()
+		f.seedClaimMsg("at--stream--07", "dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=-")
+		if rc := progressAs(t, f, "acme", "acme-pr-review"); rc != exitOK {
+			t.Fatalf("cell acme's own retired-name session was refused on its legacy claim: rc = %d", rc)
 		}
 	})
 

@@ -554,10 +554,14 @@ func cellMarker() string {
 
 // sameClaimSession reports whether owner may act as the holder of the claim msg.
 //
-//   - A claim that recorded a cell marker is the holder's only when the acting session carries
-//     the SAME marker, even when the owner strings match exactly. That separates cell `acme`
+//   - A claim that recorded a cell marker is not the holder's when the acting session carries
+//     a DIFFERENT marker, even when the owner strings match exactly. That separates cell `acme`
 //     from cell `acme-pr`, whose review sessions can spell the same string across the
-//     review-desk rename.
+//     review-desk rename. An acting shell with no marker (an operator shell outside any cell)
+//     is not a colliding cell: it may act on an exact owner match, never through the fold.
+//   - An unmarked claim under the retired review name (`*-pr-review`) is not the holder's when
+//     the acting session's marker C does not spell that holder as `C-pr-review`: cell `acme-pr`
+//     never advances cell `acme`'s unmarked `acme-pr-review` claim.
 //   - The owner strings match exactly, or
 //   - the review-desk rename: with ASSAY_CELL=C, a holder `C-pr-review` is the same session as
 //     owner `C-review`. The equivalence is bound to the acting session's own marker, never to
@@ -565,7 +569,15 @@ func cellMarker() string {
 func sameClaimSession(msg, owner string) bool {
 	holder := fieldOf(msg, "owner")
 	cell := cellMarker()
-	if recorded := fieldOf(msg, "cell"); recorded != "" && recorded != cell {
+	recorded := fieldOf(msg, "cell")
+	if recorded != "" && cell != "" && recorded != cell {
+		return false
+	}
+	// An unmarked claim held under the retired review name was written before cell markers
+	// existed; it is cell C's only when the holder is C's own retired name. Without this, the
+	// renamed session of a cell whose name extends another's (`acme-pr` + `-review`) would match
+	// that other cell's legacy holder (`acme` + `-pr-review`) string for string.
+	if recorded == "" && cell != "" && strings.HasSuffix(holder, "-pr-review") && holder != cell+"-pr-review" {
 		return false
 	}
 	if holder == owner {

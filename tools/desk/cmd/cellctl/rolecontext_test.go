@@ -1084,7 +1084,7 @@ func TestRoleContextDuplicateKeys(t *testing.T) {
 	t.Run("role differing only by case", func(t *testing.T) {
 		dir := roleContextCell(t)
 		p := filepath.Join(dir, "role-context.json")
-		if err := os.WriteFile(p, []byte(`{"version":1,"roles":{"review-desk":{},"PR-Review-Desk":{}}}`), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte(`{"version":1,"roles":{"review-desk":{},"Review-Desk":{}}}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		_, err := loadRoleContext(p, dir)
