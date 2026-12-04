@@ -424,6 +424,30 @@ under a fresh, empty HOME; under a roster receipt that HOME also holds the copy 
 so the row's statusgen reads it through the unchanged loader. A receipt with no
 `roster` leaves rows as they were.
 
+**Git history for head rows.** A linked worktree's `.git` file names a git
+directory outside the home, so a container that mounts only the home has no
+history, and a head row that reads it (a `--consumers` base...HEAD diff, a
+merge-base) exits could-not-check. `--open-bracket --git-history <dir>` builds a
+new git directory at that path, outside the home, from the admitted source only:
+the objects reachable from it, `HEAD` and `refs/remotes/origin/main` at the
+source, and an index listing its tree. No host config, hook, remote, alternate
+or credential travels. It records the directory's digest, the source and the
+gitdir the home's `.git` file names in the receipt as `git_history`, and prints
+the flag that mounts it: `--mount
+type=bind,source=<dir>,target=<gitdir>,readonly`. The gitdir must be a clean
+absolute path, and neither path may hold a comma, quote, whitespace or control
+character. Before any row, the container run refuses unless the home's `.git`
+file names the receipt's gitdir, that path is a read-only mount and it digests
+to the receipt's. Rows then read history through their unchanged `git -C
+<root>`; no git pointer is added to a row's environment. A receipt with no
+`git_history` leaves rows as they were. Fail-first baselines still use
+`--history-out` and `--history-pack` (docs/container-baseline-history.md).
+
+**Rows as the host user.** On a non-root POSIX host the open step also prints
+`--user <uid>:<gid>`, so the container's rows run as the host user and not as
+root: a test that makes a directory unreadable sees it unreadable, and git sees
+the mounted home and history owned by the user who runs it.
+
 **The baked cache.** The image still bakes a cache for unbracketed runs: its
 Dockerfile copies the release's `go-module-roots.txt` to
 `/usr/local/share/verify-runner/go-module-roots.txt` and runs `go mod download` for

@@ -69,7 +69,7 @@ func (c *Cell) loadDeskComms() (*deskCommsConfig, error) {
 	if path == "" {
 		return nil, nil
 	}
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		return nil, fmt.Errorf("host comms requires a house cell")
 	}
 	if err := privateCommsFile(path); err != nil {
