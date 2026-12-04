@@ -1,6 +1,6 @@
 # Leak check + Audience check — for any OUTWARD-FACING artifact (the outward-artifact review convention)
 
-Put both sections in the reviewer's prompt **verbatim**. `pr-review-desk/SKILL.md` § The reviewer's
+Put both sections in the reviewer's prompt **verbatim**. `review-desk/SKILL.md` § The reviewer's
 bar points here.
 
 **When they are mandatory.** The PR touches a site page, a deck, a PDF, a public README, an OG

@@ -146,5 +146,45 @@ matches nothing fails the row.
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
 
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 6 | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-db12" .) && (out=$(mktemp) && trap 'rm -f "$out"' 0 && { "${TMPDIR:-/tmp}/sg-db12" --root . --lint > "$out" 2>&1; grep -E '^LINT: ' "$out" && ! grep -e '^PROBLEM: derived-board/12:' -e '^PROBLEM: docs/streams/derived-board/brief-12' "$out"; })` | pass exit=0 | sha256:72176dd84c60 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `statusgen --root . --consumers --brief assay:assay:derived-board:12 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pass exit=0 | sha256:c8a61e4e5b15 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8383 run=2abb4f7786a21564b5d7a85cccabba41a27b6d58ea09e7282368434d8308c3d4 source=f76229fe6e1c59cbef47548fcbde6c13be02440e brief=docs/streams/derived-board/brief-12-a-docs-only-pull-request-is-not-delivery-of-a-code-brief.md model=claude-opus-5-5 tier=any
+
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessFixtures$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessFixtures " "$out")` | pass exit=0 sandbox=container-netns | sha256:fbbddbfb0f70 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessKeepsRealDelivery$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessKeepsRealDelivery " "$out")` | pass exit=0 sandbox=container-netns | sha256:56af47af0062 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessMutation$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessMutation " "$out")` | pass exit=0 sandbox=container-netns | sha256:5553ae84b797 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 900s -v -run '^TestDocsOnlyWitnessBackfill$' . > "$out" && grep -F -- "--- PASS: TestDocsOnlyWitnessBackfill " "$out")` | pass exit=0 sandbox=container-netns | sha256:39aaf69f7c2a | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `(cd statusgen && GOWORK=off go test -count=1 -timeout 900s -run 'Authoring\|Revision\|Backfill\|Reconcile' .)` | pass exit=0 sandbox=container-netns | sha256:cba6ef52e125 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `(cd statusgen && GOWORK=off go build -o "${TMPDIR:-/tmp}/sg-db12" .) && (out=$(mktemp) && trap 'rm -f "$out"' 0 && { "${TMPDIR:-/tmp}/sg-db12" --root . --lint > "$out" 2>&1; grep -E '^LINT: ' "$out" && ! grep -e '^PROBLEM: derived-board/12:' -e '^PROBLEM: docs/streams/derived-board/brief-12' "$out"; })` | pass exit=0 sandbox=container-netns | sha256:78bc3dbe3d17 | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `statusgen --root . --consumers --brief assay:assay:derived-board:12 --base c08f45072754e77a6979a59113904b16a7c31cd1` | pass exit=0 sandbox=container-netns | sha256:03909e0238fd | 2026-12-04 | assay-verifier-app[bot] @ f76229fe6e1c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:35d6fec10f0f2c13efdd867bd3ebc8f3b760dd8403ef0a080e7d9f974ca978ec
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8383 run=2abb4f7786a21564b5d7a85cccabba41a27b6d58ea09e7282368434d8308c3d4 source=f76229fe6e1c59cbef47548fcbde6c13be02440e brief=docs/streams/derived-board/brief-12-a-docs-only-pull-request-is-not-delivery-of-a-code-brief.md model=claude-opus-5-5 tier=any
+Admission-Bracket: run=2abb4f7786a21564b5d7a85cccabba41a27b6d58ea09e7282368434d8308c3d4 source=f76229fe6e1c59cbef47548fcbde6c13be02440e tree=sha256:35d6fec10f0f2c13efdd867bd3ebc8f3b760dd8403ef0a080e7d9f974ca978ec witness=sha256:03c40a9c177277f18bc9229b974f7f28ae2b5de3148f58b6ca87ec569cc3a51b opened=2026-12-04T11:35:49Z closed=2026-12-04T11:39:34Z before=receipt after=check-verifier
+
+Verifier pass on merged main f76229fe6e1c59cbef47548fcbde6c13be02440e (delivery PR #8357, merge 7265ef335ba409b95af53ffca211b37d3979f82b). Rows 1 to 7 ran in the pinned verify-runner image under `--network none`, inside the closed admission bracket above; `statusgen verifyrun --bracket-digest` reported verdict=match. Rows 6 and 7 also carry the earlier admitted host witness above; the bracket rows are the later witness for both.
+
+Supplemental observations — diagnostics only, no acceptance credit for any row; the verifier ran each by hand on the host. Same commit, pinned statusgen v1.0.97, fresh HOME holding a roster copy, no forge credential.
+
+- S1 (2026-12-04), row 6's lint step, full output read: exit 1 from the lint itself; LINT: FAIL 6 problem(s), all six the offline acceptance-transition human-authority PROBLEM the Expect anticipates, on agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16; no PROBLEM line names this brief.
+- S2 (2026-12-04), row 7's exact command, full output read: exit 0; summary: 1 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing. CORROBORATED is the statusgen briefevidence.go consumer (fixed-here); the two UNCHECKED entries are the two out-of-scope consumers. The Expect's 0/0/3 summary is the pre-merge authoring-branch reading; the row was not re-pinned to a delivery form, and on merged main every fixed-here code path is corroborated and none is disproved, which is the post-merge expectation.
+- S3 (2026-12-04), test bodies for rows 1 to 4, read at the observed source: row 1 asserts #3370 and #4410 set aside with a NOTICE naming PR, brief and rule, #3155 kept, and #3155 chosen by both the trailer fold and the backfill match; row 3 flips the rule seam off and asserts #3370 is a witness again.
+
+Check-definition note (no delivery defect): row 6's negative grep keys on "PROBLEM: derived-board/12:" and the brief path, but the Evidence-actor lint names this brief as "derived-board/brief-12:", which neither pattern matches. A discarded probe observed that form while an unstamped host witness sat in the working tree.
+
+Risk-bearing values (brief risk all no, reversible by edit; enumeration covered the code diff of PR #8357: statusgen briefevidence.go and briefauthoring.go):
+
+- RISK-VALUE: DERIVED — isDocPath prefixes and suffix = "docs/", "changelog/", ".md" @ statusgen/briefevidence.go:117 — the brief's Task 1 defines a documentation path as exactly these three.
+- RISK-VALUE: DERIVED — docsOnlyWitnessRule = true @ statusgen/briefevidence.go:108 — the production setting turns the rule on; row 3 shows false restores the #3370 witness, as the brief's mutation row requires.
+- RISK-VALUE: NAMED, NOT DERIVED — deliverableExtRe = `\.[a-z0-9]{1,5}$` @ statusgen/briefevidence.go:135 — the brief says only "ends in a file extension"; the one-to-five lowercase bound has no stated source. A version-like code span in Deliverables (for example v1.0) would match and classify a brief as code. Reversible, and it can only set aside a documentation-only pull request.
+
+**VERIFY: PASS** — 7/7 rows pass in the closed container bracket at f76229fe6e1c.
+
 ## Review
 Gate: model (from frontmatter — all four risk answers no). Reviewer records verdict + date in the stream README table.

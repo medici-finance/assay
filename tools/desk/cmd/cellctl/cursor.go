@@ -100,7 +100,7 @@ func cursorConfigurationError(kind, provider string, policy *ModelPolicy) error 
 // are uncommitted. Discovery must describe the workspace the role will execute in.
 func (c *Cell) cursorSkillsDiscoverable() bool {
 	for _, role := range c.Roles {
-		if cursorWorkspaceError(filepath.Join(c.Dir, "worktrees", role), role) != nil {
+		if cursorWorkspaceError(roleStatePath(filepath.Join(c.Dir, "worktrees"), role), role) != nil {
 			return false
 		}
 	}
@@ -140,6 +140,7 @@ func (c *Cell) prepareCursorWorkspace(role, wt string) error {
 }
 
 func cursorWorkspaceError(wt, role string) error {
+	role = normalizeRole(role)
 	if !valueIn(role, knownRoles) {
 		return fmt.Errorf("unknown Cursor role %q", role)
 	}

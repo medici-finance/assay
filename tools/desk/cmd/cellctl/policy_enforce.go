@@ -405,7 +405,7 @@ func (c *Cell) policyPreflight(res *PolicyResolution, config string) error {
 	if err := claudePolicyPreflight(res, config, c.Repo); err != nil {
 		return err
 	}
-	wt := filepath.Join(c.Dir, "worktrees", res.Role)
+	wt := roleStatePath(filepath.Join(c.Dir, "worktrees"), res.Role)
 	if _, err := os.Stat(filepath.Join(wt, ".git")); err == nil && res.Harness == "claude" {
 		return scanClaudeSettingsConflicts(res.allowedModels(), config, wt)
 	}

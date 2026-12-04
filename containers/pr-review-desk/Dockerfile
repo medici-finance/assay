@@ -31,7 +31,9 @@ FROM ${BASE_IMAGE}
 
 # This desk's public name. It is what the shared entrypoint reads to boot the
 # right desk and surface its skill by name, and it is the one thing that differs
-# between the five per-desk images.
+# between the five per-desk images. The review desk was renamed review-desk; the
+# image, this directory and ASSAY_DESK keep the pr-review-desk name until a separate
+# decision (containers/k8s/check.py requires ASSAY_DESK to equal the directory name).
 ENV ASSAY_DESK=pr-review-desk
 
 # The shared interactive boot: fail-closed credential preflight, then the desk
@@ -43,5 +45,5 @@ COPY --chmod=0755 containers/entrypoint.sh /usr/local/bin/desk-entrypoint
 
 ENTRYPOINT ["/usr/local/bin/desk-entrypoint"]
 # Default command the entrypoint execs into: an interactive shell from which the
-# operator invokes /pr-review-desk. Overridable at 'docker run'.
+# operator invokes /pr-review-desk, which redirects to /review-desk. Overridable at 'docker run'.
 CMD ["/bin/bash"]

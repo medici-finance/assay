@@ -67,6 +67,7 @@ type reapVerdict struct {
 	reap    bool
 	reason  string
 	branch  string // local branch deleted with the tree; "" when none was
+	role    string // the desk loop whose role-init leaf the path carries; "" when none
 }
 
 // owner renders the session field for the plan, naming the unowned case explicitly rather
@@ -85,6 +86,9 @@ func (v reapVerdict) planLine() string {
 	if v.reap {
 		verdict = "REAP"
 	}
+	if v.role != "" {
+		return fmt.Sprintf("  %s %s — session %s — role %s — %s", verdict, v.path, v.owner(), v.role, v.reason)
+	}
 	return fmt.Sprintf("  %s %s — session %s — %s", verdict, v.path, v.owner(), v.reason)
 }
 
@@ -99,7 +103,7 @@ func (v reapVerdict) planLine() string {
 func judgeReap(sc *sweepCtx, rt, lockReason string, isLocked bool, mt time.Time, haveMtime bool,
 	ttl time.Duration, rosterDir string, now time.Time, claim runClaim) reapVerdict {
 
-	v := reapVerdict{path: rt}
+	v := reapVerdict{path: rt, role: roleOfWorktreePath(rt)}
 
 	// --- CLAIM -------------------------------------------------------------------
 	// A dispatched home's run is live while its dispatch claim is (claimfree.go): held, or

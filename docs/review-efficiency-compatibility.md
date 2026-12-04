@@ -30,7 +30,7 @@ population again; neither dropping the PR nor narrowing the scope constitutes re
 
 | Consumer | Routing / remaining obligation |
 |---|---|
-| pr-review-desk skill and generated Cursor copy | Qualified recipe uses the existing monitor's observation and returned policy order, passes it to deskdispatch; legacy recipe retained |
+| review-desk skill and generated Cursor copy | Qualified recipe uses the existing monitor's observation and returned policy order, passes it to deskdispatch; legacy recipe retained |
 | pr-monitor.sh | Classified mode collects once; offline plan and PR events use that artifact; default legacy mode unchanged |
 | deskboard throughput | Explicit snapshot mode validates current local policy, scope and cutoff; review depth from shared PlanObservation; legacy actions path retained |
 | the-desk and assay-inbox flow | Forward applicable artifact to throughput; standalone legacy reads remain supported |

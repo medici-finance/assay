@@ -5,7 +5,7 @@ description: >-
   reviewer finding addressed. Use when asked to "shepherd PR #N", "shepherd PRs 651, 649",
   "get PR #N unstuck / over the line", "work the findings on PR #N", "resume the stale PR",
   or in discovery mode "shepherd the stale PRs / fanout and shepherd stale PRs". Not for
-  authoring new work (that's a brief + fresh branch) and not for reviewing (pr-review-desk)
+  authoring new work (that's a brief + fresh branch) and not for reviewing (review-desk)
   — this is the worker-side rescue-and-drive role for a PR someone else may have abandoned.
 ---
 <!-- GENERATED from plugins/assay/skills/pr-shepherd/SKILL.md by deskinstall --harness cursor. Do not edit. -->

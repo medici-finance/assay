@@ -311,7 +311,7 @@ func newContainer(e *Env, root, cell, repo, launcher, roles, roots string) {
 		die("container new needs at least one role")
 	}
 	for _, role := range strings.Fields(roles) {
-		if !valueIn(role, knownRoles) {
+		if !valueIn(normalizeRole(role), knownRoles) {
 			die("unknown container role '%s'", role)
 		}
 	}

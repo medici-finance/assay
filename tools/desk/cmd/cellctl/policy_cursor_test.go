@@ -234,9 +234,9 @@ func TestCursorPolicyCheckProviders(t *testing.T) {
 		}
 	}
 	// A role context is checked against the harness the role launches on.
-	f.declareRoleContext(t, map[string]any{"pr-review-desk": reviewRole()})
+	f.declareRoleContext(t, map[string]any{"review-desk": reviewRole()})
 	r = f.run(t, nil, "check", "example")
-	if !strings.Contains(r.stdout, "role context: pr-review-desk runs on cursor") {
+	if !strings.Contains(r.stdout, "role context: review-desk runs on cursor") {
 		t.Errorf("check validates the role context against another harness on a cursor cell:\n%s", r.stdout)
 	}
 }

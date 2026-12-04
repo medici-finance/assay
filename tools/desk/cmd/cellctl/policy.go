@@ -39,7 +39,7 @@ var policyAliasToTier = map[string]string{
 var claudeSlotAliases = []string{"fable", "opus", "sonnet", "haiku"}
 
 // policyKnownRoles is the fixed role set a policy's `roles` map may name.
-var policyKnownRoles = []string{"the-desk", "worker-desk", "pr-review-desk", "verify-desk", "intake-desk"}
+var policyKnownRoles = []string{"the-desk", "worker-desk", "review-desk", "verify-desk", "intake-desk"}
 
 var claudeEffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
 var codexEffortLevels = []string{"minimal", "low", "medium", "high", "xhigh"}
@@ -400,6 +400,9 @@ func parseModelPolicy(raw []byte, path string) (*ModelPolicy, error) {
 		return nil, policyFail("invalid roles: %v", err)
 	}
 	m.Roles = map[string]PolicyRole{}
+	// A policy written before the review-desk rename keys the review role by its retired
+	// spelling; it is folded, and a new-name entry wins when both are present.
+	rolesMap = foldRoleKeys(rolesMap)
 	for name, rraw := range rolesMap {
 		if !contains(policyKnownRoles, name) {
 			return nil, policyFail("unknown role %s", name)

@@ -15,7 +15,7 @@ import (
 
 // rolesDefault, houseVerbs, deskToolsBin and realConfigHome are the host-layout constants the
 // port carries over from the oracle UNCHANGED (tools/cellctl/cellctl:173-179).
-const rolesDefault = "the-desk pr-review-desk verify-desk intake-desk worker-desk"
+const rolesDefault = "the-desk review-desk verify-desk intake-desk worker-desk"
 
 // houseVerbs is the desk-verb set a house (and scrubbed) cell's `check` proves is installed: the
 // boot/roster pair every role needs, the board/dispatch/worktree verbs the loops call, and the
@@ -29,8 +29,97 @@ var (
 	kindValues    = []string{"k8s", "house", "container", "scrubbed", "peer"}
 	cockpitValues = []string{"auto", "tmux", "herdr", "orca"}
 	harnessValues = []string{"claude", "codex", "cursor"}
-	knownRoles    = []string{"intake-desk", "worker-desk", "pr-review-desk", "verify-desk", "the-desk"}
+	knownRoles    = []string{"intake-desk", "worker-desk", "review-desk", "verify-desk", "the-desk"}
 )
+
+// retiredRoleNames maps a retired role spelling to the role it names today. The retired name is
+// accepted forever wherever an operator TYPES a role or a cell.env lists one, and it is folded
+// here, once, before any check: knownRoles is ITERATED (cadence, comms init, model reset), so
+// listing the alias there would launch the review role twice.
+var retiredRoleNames = map[string]string{"pr-review-desk": "review-desk"}
+
+// normalizeRole maps a retired role spelling onto its current role. Any other value, known or
+// not, is returned unchanged so the caller's own unknown-role refusal still fires.
+func normalizeRole(role string) string {
+	if r, ok := retiredRoleNames[role]; ok {
+		return r
+	}
+	return role
+}
+
+// normalizeRoles folds every retired spelling and drops duplicates, first occurrence wins, so a
+// ROLES list naming both spellings plans ONE window for the role.
+func normalizeRoles(roles []string) []string {
+	out := make([]string, 0, len(roles))
+	for _, r := range roles {
+		r = normalizeRole(r)
+		if !valueIn(r, out) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// retiredRoleName is the retired spelling role-keyed on-disk state may still carry for role
+// (worktrees/<name>, memory/<name>, DESK_MODEL_<name>), or "" when the role was never renamed.
+func retiredRoleName(role string) string {
+	for old, now := range retiredRoleNames {
+		if now == role {
+			return old
+		}
+	}
+	return ""
+}
+
+// roleStatePath is <dir>/<role>, or <dir>/<retired name> when only the retired directory exists.
+// New-name state wins whenever it exists, so the fallback only ever READS old state in place.
+func roleStatePath(dir, role string) string {
+	p := filepath.Join(dir, role)
+	old := retiredRoleName(role)
+	if old == "" {
+		return p
+	}
+	if _, err := os.Lstat(p); err == nil {
+		return p
+	}
+	if _, err := os.Lstat(filepath.Join(dir, old)); err == nil {
+		return filepath.Join(dir, old)
+	}
+	return p
+}
+
+// foldRoleKeys returns m with every retired-role key renamed to its current role. When both
+// spellings are keys, the current one wins and the retired entry is dropped. A nil map stays nil.
+func foldRoleKeys[V any](m map[string]V) map[string]V {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]V, len(m))
+	for k, v := range m {
+		if now, ok := retiredRoleNames[k]; ok {
+			if _, both := m[now]; both {
+				continue
+			}
+			k = now
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// rolePinKey is <prefix><role_underscored>, or the retired role's key when only that one is set
+// in env. New-name pins win whenever set.
+func rolePinKey(env *Env, prefix, role string) string {
+	k := prefix + underscore(role)
+	old := retiredRoleName(role)
+	if old == "" || env == nil || env.Get(k) != "" {
+		return k
+	}
+	if ok := prefix + underscore(old); env.Get(ok) != "" {
+		return ok
+	}
+	return k
+}
 
 // houseMechanicsKind reports whether kind runs the house code path: house itself, and peer
 // (#5877), which runs the same mechanics under the cell's own identities. Custody
@@ -600,8 +689,8 @@ func loadCell(name string) *Cell {
 			rolesStr = rolesDefault
 		}
 	}
-	c.Roles = strings.Fields(rolesStr)
-	e.Put("ROLES", rolesStr)
+	c.Roles = normalizeRoles(strings.Fields(rolesStr))
+	e.Put("ROLES", strings.Join(c.Roles, " "))
 
 	e.Put("DESK_MODEL_DEFAULT", e.GetOr("DESK_MODEL_DEFAULT", "sonnet"))
 

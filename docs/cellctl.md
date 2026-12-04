@@ -110,7 +110,7 @@ Two points are easy to miss:
   CELL_REPO=<checkout>
   CELL_ROOTS=<owner>/<repo>=<checkout>
   CELLS_CONFIG=<cells-root>/<cell>/cells-<cell>.yaml
-  ROLES="the-desk pr-review-desk verify-desk intake-desk worker-desk"
+  ROLES="the-desk review-desk verify-desk intake-desk worker-desk"
   DESKD=0
   ```
 
@@ -927,7 +927,7 @@ unattended path announces that it is not.
 cellctl desk <cell> <role> [--model <m>] [--set] [--provider <name>] [--harness <claude|codex>] [CLAUDE_CONFIG_DIR]
 ```
 
-`<role>` is one of `the-desk`, `intake-desk`, `worker-desk`, `pr-review-desk`, `verify-desk`. The
+`<role>` is one of `the-desk`, `intake-desk`, `worker-desk`, `review-desk`, `verify-desk`. The
 config dir defaults to `$CLAUDE_CONFIG_DIR`, then `~/.claude`, and is resolved against the real
 `HOME`. `DRY_RUN=1` prints the plan — cell, role, config dir, worktree, session name, shim target,
 model, provider and harness — and touches nothing. `--model` and `--set` are the per-run override
@@ -1419,7 +1419,7 @@ DESK_MODEL_intake_desk=opus   # the intake role's judgment work needs a strong t
 ```
 
 An override is `DESK_MODEL_<role>` with hyphens replaced by underscores — `DESK_MODEL_the_desk`,
-`DESK_MODEL_pr_review_desk`, `DESK_MODEL_verify_desk`, and so on. Values are whatever
+`DESK_MODEL_review_desk` (a pin still set under the retired `DESK_MODEL_pr_review_desk` is honoured when the new key is unset), `DESK_MODEL_verify_desk`, and so on. Values are whatever
 `claude --model` accepts: an alias (`fable`, `opus`, `sonnet`, `haiku`) or a full model id, including
 a long-context variant. `DESK_MODEL_DEFAULT` itself falls back to `sonnet` if `cell.env` omits it, and
 `cellctl new` scaffolds all three lines above so a fresh cell is pinned from the start.

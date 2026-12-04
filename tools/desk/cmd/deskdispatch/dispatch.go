@@ -2426,7 +2426,7 @@ func stepQueueLabelApply(o dispatchOpts, repo string) string {
 // stampRoleForKit names the App identity a dispatch of this kit must stamp under: the role
 // that actually DISPATCHED the session.
 //
-// The review lane is dispatched by the reviewer App (pr-review-desk drives its own reviewers),
+// The review lane is dispatched by the reviewer App (review-desk drives its own reviewers),
 // every other lane by the desk App. The floor accepts both, and only these two — so this
 // choice is the writer's half of the same one-list rule deskkit.DispatcherRoles holds for the
 // reader: a lane whose dispatcher is not in that set has no way to mint a trusted stamp, which
