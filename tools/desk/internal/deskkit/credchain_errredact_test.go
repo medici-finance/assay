@@ -166,15 +166,15 @@ func TestRedactorEdgeChars(t *testing.T) {
 	for name, c := range map[string]struct{ in, want string }{
 		// Unicode whitespace directly before '@' emptied the masked span: the whole userinfo
 		// stayed visible.
-		"line separator before at": {"https://u:secret\u2028@example.invalid/o/r", "https://<redacted>@example.invalid/o/r"},
+		"line separator before at": {"https://u:" + errRedactSecret + "\u2028@example.invalid/o/r", "https://<redacted>@example.invalid/o/r"},
 		// A no-break space inside the password ended the span at itself: the prefix leaked.
-		"nbsp in password": {"https://u:sec\u00a0ret@example.invalid/o/r", "https://<redacted>@example.invalid/o/r"},
+		"nbsp in password": {"https://u:" + errRedactHead + "\u00a0" + errRedactSecret + "@example.invalid/o/r", "https://<redacted>@example.invalid/o/r"},
 		// Look-alike at signs: git does not split on them, but the text before one reads as a
 		// userinfo, so it is masked too (over-redaction is the accepted direction).
-		"fullwidth at":        {"https://u:secret\uff20example.invalid/o/r", "https://<redacted>\uff20example.invalid/o/r"},
-		"small commercial at": {"https://u:secret\ufe6bexample.invalid/o/r", "https://<redacted>\ufe6bexample.invalid/o/r"},
+		"fullwidth at":        {"https://u:" + errRedactSecret + "\uff20example.invalid/o/r", "https://<redacted>\uff20example.invalid/o/r"},
+		"small commercial at": {"https://u:" + errRedactSecret + "\ufe6bexample.invalid/o/r", "https://<redacted>\ufe6bexample.invalid/o/r"},
 		// Control: ASCII whitespace still delimits a token, so prose before a remote stays.
-		"ascii space control": {"origin is u:secret@example.invalid:o/r", "origin is <redacted>@example.invalid:o/r"},
+		"ascii space control": {"origin is u:" + errRedactSecret + "@example.invalid:o/r", "origin is <redacted>@example.invalid:o/r"},
 	} {
 		if got := RedactRemoteUserinfo(c.in); got != c.want {
 			t.Errorf("%s: RedactRemoteUserinfo(%q) = %q, want %q", name, c.in, got, c.want)
