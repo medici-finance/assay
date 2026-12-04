@@ -2,8 +2,9 @@
 
 ### Default: compact comparisons with inspectable evidence
 
-Use a data-first layout: the monthly trend chart, compact daily and weekly movement
-tables, then the evidence-backed focus and remaining sections below. Related periods
+Use a data-first layout: the monthly trend chart, the banked-evidence and burn views that
+follow it, compact daily and weekly movement tables, then the evidence-backed focus and
+remaining sections below, in the order the sections below define. Related periods
 share aligned columns so the reader can compare the whole pattern without scrolling
 through a separate chart card for every metric. Print exact counts in the cells; restrained
 within-row shading assists scanning and is never the only way to read a value. Different
@@ -12,7 +13,7 @@ dark cells in different rows have the same magnitude, severity or importance.
 
 Keep dates, units, partial-period labels, unknowns and material coverage caveats visible.
 Put detailed receipts behind the native cell controls. Do not move essential qualifications
-into hover-only tooltips or replace the report's explanations with a wordless-screen rule.
+into hover-only tooltips, and keep the report's written explanations.
 Use the consuming project's identity and status tokens; alert colour requires an evidenced
 condition, not simply a large number. Avoid repeated headline cards that restate the tables.
 
