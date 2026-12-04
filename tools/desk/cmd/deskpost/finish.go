@@ -195,7 +195,7 @@ func cmdFinish(argv []string) int {
 		return 2
 	}
 	if (*home == "") != (*attempt == "") || (*attempt != "" && !deskkit.ValidDispatchRef(key, *attempt)) {
-		fmt.Fprintln(stderr, "deskpost finish: --review-home and its matching --dispatch-ref are required together")
+		_, _ = fmt.Fprintln(stderr, "deskpost finish: --review-home and its matching --dispatch-ref are required together")
 		return 2
 	}
 	// A reviewer invoking the legacy spelling from its dispatched checkout also
@@ -211,7 +211,7 @@ func cmdFinish(argv []string) int {
 				stamp, err = reviewhome.ReadStamp(admin)
 			}
 			if err != nil {
-				fmt.Fprintf(stderr, "deskpost finish: no checkout handoff (the review stamp in %s cannot be read: %v)\n", top, err)
+				_, _ = fmt.Fprintf(stderr, "deskpost finish: no checkout handoff (the review stamp in %s cannot be read: %v)\n", top, err)
 			} else if stamp.ReviewAttempt != "" {
 				*home, *attempt = top, stamp.Attempt
 			}
@@ -221,12 +221,12 @@ func cmdFinish(argv []string) int {
 	if *home != "" {
 		rt, err := filepath.EvalSymlinks(*home)
 		if err != nil {
-			fmt.Fprintln(stderr, err)
+			_, _ = fmt.Fprintln(stderr, err)
 			return deskkit.ExitUnverifiable
 		}
 		checkout = reviewhome.Receipt{Home: rt, Repo: repo, PR: a.pr, Key: key, Attempt: *attempt, Head: a.head}
 		if _, _, err := checkout.Identity(); err != nil {
-			fmt.Fprintf(stderr, "deskpost finish: checkout handoff: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "deskpost finish: checkout handoff: %v\n", err)
 			return deskkit.ExitUnverifiable
 		}
 	}
@@ -266,7 +266,7 @@ func cmdFinish(argv []string) int {
 	if *home != "" {
 		checkout.Review = finishReviewRef(repo, a.pr, posted)
 		if err := checkout.Confirm(); err != nil {
-			fmt.Fprintf(stderr, "deskpost finish: verdict confirmed, checkout handoff failed before claim release: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "deskpost finish: verdict confirmed, checkout handoff failed before claim release: %v\n", err)
 			return deskkit.ExitUnverifiable
 		}
 	}

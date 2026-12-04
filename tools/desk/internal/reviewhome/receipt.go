@@ -153,7 +153,9 @@ func writeOnce(admin, name string, b []byte) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	// The temporary name is only a staging link: once linked (or on any failure) it is
+	// dropped, and a leftover is harmless, so the removal error is not needed.
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	_, err = tmp.Write(b)
 	if err == nil {
 		err = tmp.Sync()

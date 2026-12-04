@@ -86,7 +86,7 @@ func TestReviewRetirementWaitsForExitThenRetriesUnmerged(t *testing.T) {
 	if rc != 0 || !strings.Contains(out, "queued") {
 		t.Fatalf("%d: %s %s", rc, out, diag)
 	}
-	plan = pruneOK(t, "--reclaim-stale-locks", "--lock-ttl", "1ns")
+	pruneOK(t, "--reclaim-stale-locks", "--lock-ttl", "1ns")
 	assertLocked(t, work, r.Home, true)
 	plan = pruneOK(t, "--reap-dead-sessions", "--no-singleton")
 	assertLocked(t, work, r.Home, true)

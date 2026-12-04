@@ -850,7 +850,7 @@ func runRemove(o removeOpts) (err error) {
 				return deskkit.Refused("review retirement held: " + why)
 			}
 			ac.repo, ac.detail = repoOrEmpty(dir), "review checkout retired"
-			fmt.Fprintln(os.Stdout, ac.detail)
+			_, _ = fmt.Fprintln(os.Stdout, ac.detail)
 			return nil
 		}
 	}

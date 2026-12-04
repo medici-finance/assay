@@ -45,7 +45,7 @@ func runReviewExited(home, attempt string) (err error) {
 		if !paths[rt] && deskkit.ValidDispatchRef(key, attempt) {
 			ac.successResult = deskkit.ResultNoop
 			ac.detail = "review checkout already absent"
-			fmt.Fprintln(os.Stdout, ac.detail)
+			_, _ = fmt.Fprintln(os.Stdout, ac.detail)
 			return nil
 		}
 	}
@@ -74,7 +74,7 @@ func runReviewExited(home, attempt string) (err error) {
 	} else {
 		ac.detail = "reviewer exit recorded; queued for prune: " + why
 	}
-	fmt.Fprintln(os.Stdout, ac.detail)
+	_, _ = fmt.Fprintln(os.Stdout, ac.detail)
 	return nil
 }
 
@@ -176,11 +176,13 @@ func retireReview(guard *pathGuard, sc *sweepCtx, dir, rt, admin, attempt string
 		if err != nil {
 			return err.Error()
 		}
-		defer f.Close()
+		// Closing the descriptor also drops the lock, so neither deferred error can leave
+		// the lock held; there is nothing further to do with them.
+		defer func() { _ = f.Close() }()
 		if err := deskkit.TryLockExclusive(f); err != nil {
 			return "retirement lock: " + err.Error()
 		}
-		defer deskkit.UnlockFile(f)
+		defer func() { _ = deskkit.UnlockFile(f) }()
 	}
 	r, err := reviewhome.Read(admin)
 	if err != nil {
