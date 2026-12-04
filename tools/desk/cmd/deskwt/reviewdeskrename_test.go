@@ -87,7 +87,7 @@ func TestRoleOfWorktreePathFoldsRetiredPrefix(t *testing.T) {
 		roleLeaf("review-desk", "s1"): "review-desk",
 		retiredReviewLeaf("s1"):       "review-desk",
 		roleLeaf("worker-desk", "s1"): "worker-desk",
-		"tracker-somebranch":          "",
+		roleLeaf("feature", "s1"):     "",
 	}
 	for leaf, want := range cases {
 		path := filepath.Join(dir, leaf)
