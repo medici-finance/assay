@@ -550,14 +550,9 @@ func computeGateCatchOverride(root string) FlowGateCatchOverride {
 			if g.AuditSourced {
 				continue // audit-sourced legs: read --gate-telemetry directly (deliberately not replicated here)
 			}
-			blocked := 0
-			for _, f := range g.Fires {
-				if f.BlockedDefect {
-					blocked++
-				}
-			}
+			blocked, known := g.catchCounts()
 			out.GateClasses = append(out.GateClasses, FlowGateClassRow{
-				Class: g.Class, Fires: len(g.Fires), Blocked: blocked, CatchKnown: true,
+				Class: g.Class, Fires: len(g.Fires), Blocked: blocked, CatchKnown: known,
 			})
 		}
 	} else if out.Status == "ok" {

@@ -506,3 +506,16 @@ func TestGateTelemetryMalformedAuditLine(t *testing.T) {
 		t.Fatalf("exit = %d, want %d (gtExitCheckedFailed)", code, gtExitCheckedFailed)
 	}
 }
+
+// regression: #8336
+func TestInlineGateUnknownAttribution(t *testing.T) {
+	root := gtWindow(t, "", "", `[{"class":"ci-red","fires":[{"pr":1,"blockedDefect":true},{"pr":2,"blockedDefect":null},{"pr":3}]}]`, "")
+	text := captureStdout(t, func() { runGateTelemetry(root) })
+	if !strings.Contains(text, "fires=3 mutationTested=false catch-rate=could-not-check") {
+		t.Fatal(text)
+	}
+	rows := computeGateCatchOverride(root).GateClasses
+	if len(rows) != 1 || rows[0].Fires != 3 || rows[0].CatchKnown || rows[0].Blocked != 1 {
+		t.Fatal(rows)
+	}
+}
