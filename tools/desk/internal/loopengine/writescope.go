@@ -384,9 +384,10 @@ func contextFilesEntries(content string) (entries []string, found bool) {
 				break // a blank line closes the list
 			}
 			if strings.HasPrefix(lt, "- ") || lt == "-" {
-				e := extractPathToken(strings.TrimSpace(strings.TrimPrefix(lt, "-")))
-				if e != "" {
-					entries = append(entries, e)
+				for _, e := range extractPathTokens(strings.TrimSpace(strings.TrimPrefix(lt, "-"))) {
+					if e != "" {
+						entries = append(entries, e)
+					}
 				}
 				continue
 			}
@@ -401,19 +402,63 @@ func contextFilesEntries(content string) (entries []string, found bool) {
 	return nil, false
 }
 
-// extractPathToken pulls the path out of one list entry. The authored convention wraps the
-// path in backticks (`path` — description); when present that is authoritative. Otherwise the
-// first whitespace-delimited token is taken.
-func extractPathToken(entry string) string {
+// extractPathTokens pulls the declared paths out of one list entry. The authored convention
+// wraps each path in backticks (`a` + `b` — description); when present those are
+// authoritative, and EVERY span the entry declares is kept (#8373), the way the inline form
+// and the brief declaration parser read the same line. Only the declaration head is read: the
+// text before " — ", and within it the leading run of spans joined by a separator (",", ";",
+// "+", "and", or a "(…)" annotation). A span after any other text is description prose, never
+// a declared path, so the scope never widens past what the entry declares. With no backticks,
+// the first whitespace-delimited token is taken, as before.
+func extractPathTokens(entry string) []string {
 	entry = strings.TrimSpace(entry)
+	if out := declaredBacktickPaths(entry); len(out) > 0 {
+		return out
+	}
+	// A span only after " — " is still the entry's one path, as the single-match reader took it.
 	if m := backtickRe.FindStringSubmatch(entry); m != nil {
-		return strings.TrimSpace(m[1])
+		return []string{strings.TrimSpace(m[1])}
 	}
 	// No backticks: first token up to whitespace.
 	if i := strings.IndexAny(entry, " \t"); i >= 0 {
-		return strings.TrimSpace(entry[:i])
+		return []string{strings.TrimSpace(entry[:i])}
 	}
-	return entry
+	return []string{entry}
+}
+
+// declaredBacktickPaths returns the backtick-quoted paths of a list entry's declaration head
+// (see extractPathTokens). nil when the head holds no backtick span.
+func declaredBacktickPaths(entry string) []string {
+	head, _, _ := strings.Cut(entry, " — ")
+	var out []string
+	prev := 0
+	for _, loc := range backtickRe.FindAllStringSubmatchIndex(head, -1) {
+		if !declarationJoin(head[prev:loc[0]], len(out) == 0) {
+			break
+		}
+		out = append(out, strings.TrimSpace(head[loc[2]:loc[3]]))
+		prev = loc[1]
+	}
+	return out
+}
+
+// annotationRe matches one "(…)" annotation between declared spans.
+var annotationRe = regexp.MustCompile(`\([^()]*\)`)
+
+// declarationJoin reports whether gap — the text between two backtick spans of a list entry,
+// or before the first — joins declared paths. The first span is always taken, wherever it
+// sits, exactly as the single-match reader did before #8373. Between spans, annotations are
+// dropped and the rest must be a bare separator.
+func declarationJoin(gap string, first bool) bool {
+	if first {
+		return true
+	}
+	gap = strings.TrimSpace(annotationRe.ReplaceAllString(gap, " "))
+	switch gap {
+	case "", ",", ";", "+", "and", ", and", "; and":
+		return true
+	}
+	return false
 }
 
 // splitInlineFiles splits an inline `files:` value into path tokens, honoring backticks and
