@@ -74,13 +74,15 @@ func TestRoleInitReusesRetiredReviewWorktree(t *testing.T) {
 // TestRoleOfWorktreePathFoldsRetiredPrefix pins the attribution itself: a new-prefix and a
 // retired-prefix leaf both belong to review-desk, and a non-role leaf to no role.
 func TestRoleOfWorktreePathFoldsRetiredPrefix(t *testing.T) {
+	dir := t.TempDir()
 	cases := map[string]string{
-		"/tmp/tracker-review-desk-s1":    "review-desk",
-		"/tmp/tracker-pr-review-desk-s1": "review-desk",
-		"/tmp/tracker-worker-desk-s1":    "worker-desk",
-		"/tmp/tracker-somebranch":        "",
+		"tracker-review-desk-s1":    "review-desk",
+		"tracker-pr-review-desk-s1": "review-desk",
+		"tracker-worker-desk-s1":    "worker-desk",
+		"tracker-somebranch":        "",
 	}
-	for path, want := range cases {
+	for leaf, want := range cases {
+		path := filepath.Join(dir, leaf)
 		if got := roleOfWorktreePath(path); got != want {
 			t.Errorf("roleOfWorktreePath(%q) = %q, want %q", path, got, want)
 		}
