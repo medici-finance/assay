@@ -4,7 +4,7 @@ date: "2026-12-04"
 title: "Qualify the compatibility Kubernetes desk cell (desk-containers/32): option 1, authorize one identified disposable qualification"
 consequence: major  # the transcriber's classification, not part of the ruling
 decided-by: "human:ian"
-ruling: "https://github.com/medici-finance/assay/issues/8286#issuecomment-7413737755"
+ruling: "https://github.com/medici-finance/assay/issues/8286#issuecomment-7414812869"
 alternatives:
   - "Option 2 of the brief: remain offline. Implement and check fixtures only, leaving effective Kubernetes execution and adoption explicitly unqualified. The human selected option 1 instead."
 accepted:
@@ -18,7 +18,7 @@ accepted:
 
 The human approved this record by name on the brief's decision issue:
 
-https://github.com/medici-finance/assay/issues/8286#issuecomment-7413737755
+https://github.com/medici-finance/assay/issues/8286#issuecomment-7414812869
 
 That comment names `desk-containers/32` and `DR-desk-containers-32` and rules that the
 design is approved as the earlier option 1 ruling stated it:
