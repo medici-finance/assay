@@ -1918,9 +1918,9 @@ func closeVerifyFlipPlanFor(root, briefID string, now time.Time, adjudication *v
 // https://github.com/medici-finance/assay/issues/4993#issuecomment-7115589994):
 // an entry before the last entry that carries a live strict **VERIFY: PASS**
 // (entries split at live column-0 `### ` headings, text before the first
-// heading the first entry) is not read at all, when no verdict that is not a
-// pass (BLOCKED, FAIL, PARTIAL and the like, in any form) follows that marker
-// anywhere and its heading surely renders. That entry and everything after it
+// heading the first entry) is not read at all, when that marker's bold is
+// exactly **VERIFY: PASS**, no verify verdict whose value is not PASS (any
+// value, in any form) follows it anywhere and its heading surely renders. That entry and everything after it
 // are read in full; the rules below decide every Evidence 3d does not admit.
 //
 // Otherwise supersession is inferred at ONE granularity only (#1894,

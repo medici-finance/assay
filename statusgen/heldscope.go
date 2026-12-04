@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // The read scope of the held/could-not-check scan (#1894).
@@ -55,8 +56,9 @@ import (
 //     entry to carry a live strict **VERIFY: PASS** marker (heldEntryPass):
 //     at column 0, opening its own paragraph, rendered live, and with no
 //     VERIFY token after it anywhere in the entry, quoted or not, and no
-//     verdict that is not a pass after it in any case or form, on its own
-//     line included (heldVerdictAfter, as for (d)).
+//     verdict that is not a pass after its PASS in any case or form, inside
+//     its own bold and on its own line included (heldVerdictAfter, as for
+//     (d)).
 //     (a) Row by row: every held occurrence in the earlier entries sits in
 //     the result cell of an aligned row of a results table (rule 1) with a
 //     non-empty row key (heldRowKey), and the last entry covers that key
@@ -190,16 +192,21 @@ import (
 //     same Evidence supersedes. An entry is exactly what this rule 3 splits
 //     on: the text from one live column-0 level-three heading to the next,
 //     the text before the first heading being the first entry. The
-//     superseding entry is the LAST entry, after the first, that carries the
-//     marker heldEntryPass accepts (live, column 0, its own paragraph, no
-//     VERIFY token after it in that entry; heldPassSupersedes). It
-//     supersedes every entry before it, whatever they record (rows, prose,
-//     verdicts, tables of any shape), only when no verdict that is not a
-//     pass follows the marker anywhere in the Evidence (heldLaterVerdictRe:
-//     BLOCKED, FAIL, PARTIAL, HELD, could-not-check and the like, bold or
-//     plain, at a line start or inside a line, in any case, quoted or not)
-//     and its heading is one the page surely draws (heldBoundaryDoubt, as
-//     for 3c). The superseding entry and everything after it are read at
+//     candidate is the LAST entry, after the first, that carries any bold
+//     verdict; it supersedes only when its marker is one heldEntryPass
+//     accepts (live, column 0, its own paragraph, no VERIFY token after it
+//     in that entry) and its bold is exactly **VERIFY: PASS** with no note
+//     inside it (heldPassSupersedes). An entry with no bold verdict is
+//     skipped; a candidate whose marker fails those tests supersedes nothing
+//     and lets no earlier entry supersede either. It supersedes every entry
+//     before it, whatever they record (rows, prose, verdicts, tables of any
+//     shape), only when no verdict that is not a pass follows the marker's
+//     PASS anywhere in the Evidence (heldNonPassVerdict: an allow-list, so
+//     every verify verdict whose value is not PASS counts — BLOCKED, MIXED,
+//     PENDING, _not yet run_, could not check or any other — bold or plain,
+//     in a code span, at a line start or inside a line, in any case, after a
+//     colon, a dash or a no-break space, quoted or fenced) and its heading
+//     is one the page surely draws (heldBoundaryDoubt, as for 3c). The superseding entry and everything after it are read at
 //     full strength by every rule above: no wording is exempted, and a hold
 //     there refuses as always. A loose PASS (plain "VERIFY: PASS", a marker
 //     with a note inside the bold, a marker in a quote or a list item)
@@ -1193,36 +1200,105 @@ func heldEntryPass(lines []string, live []bool, lo, hi int) int {
 	return at
 }
 
-// heldLaterVerdictRe is a verdict that is not a pass, in any form a verifier
-// writes one: bold or plain, at a line start or inside a line, upper or lower
-// case, with emphasis around the colon ("**VERIFY:** BLOCKED"). Rule 3d reads
-// it on every line after the superseding marker, fenced code, comments and
-// quotes included, so it can only keep supersession off (fail closed).
-var heldLaterVerdictRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])verify[ \t*_]*:[ \t*_]*(?:block\w*|fail\w*|partial\w*|held|hold\w*|could-not-\w+|incomplete|inconclusive)\b`)
+// heldVerifyWordRe finds the word "verify" in any case; heldNonPassVerdict
+// keeps only the ones standing alone, not inside a longer word ("verifyrun",
+// "unverify", "verified"). An underscore is not a letter, so "_VERIFY_"
+// stands alone.
+var heldVerifyWordRe = regexp.MustCompile(`(?i)verify`)
 
-// heldVerdictAfter reports whether a verdict that is not a pass
-// (heldLaterVerdictRe) follows the strict marker on line at: later on that
-// line or on any line after it. Every rule 3 supersession needs it false.
-func heldVerdictAfter(lines []string, at int) bool {
-	m := verifyVerdictBoldRe.FindStringIndex(lines[at])
-	if m == nil || heldLaterVerdictRe.MatchString(lines[at][m[1]:]) {
-		return true
-	}
-	for _, l := range lines[at+1:] {
-		if heldLaterVerdictRe.MatchString(l) {
+// heldWordRune reports whether r continues a word for heldNonPassVerdict.
+func heldWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// heldVerdictPad reports whether r is padding between a verify label and its
+// separator or value: any Unicode space (unicode.IsSpace, a no-break space
+// included) or the emphasis and code-span marks "*", "_" and "`".
+func heldVerdictPad(r rune) bool {
+	return unicode.IsSpace(r) || r == '*' || r == '_' || r == '`'
+}
+
+// heldNonPassVerdict reports whether s holds a verify verdict whose value is
+// not PASS. It is an allow-list, so it fails closed: every verdict counts
+// unless its value is the word PASS, whatever the value is (BLOCKED, MIXED,
+// PENDING, _not yet run_, could not check, a word nobody has used yet). A
+// verdict is the word "verify" in any case followed, after any padding
+// (heldVerdictPad), by a separator — ":", an em or en dash, "--", or a "-"
+// set off by a space — or, for the upper-case label VERIFY, by its value
+// directly ("**VERIFY** BLOCKED"). The value is the run of letters after the
+// separator and any further padding; an empty value is not a pass. Prose
+// that uses the word in lower or title case with no separator ("the Verify
+// table") is not a verdict.
+func heldNonPassVerdict(s string) bool {
+	for _, m := range heldVerifyWordRe.FindAllStringIndex(s, -1) {
+		if r, _ := utf8.DecodeLastRuneInString(s[:m[0]]); m[0] > 0 && heldWordRune(r) {
+			continue
+		}
+		if r, _ := utf8.DecodeRuneInString(s[m[1]:]); m[1] < len(s) && heldWordRune(r) {
+			continue
+		}
+		label := s[m[0]:m[1]]
+		rest := strings.TrimLeftFunc(s[m[1]:], heldVerdictPad)
+		padded := len(rest) < len(s[m[1]:])
+		sep := false
+		for _, p := range []string{":", "—", "–", "--"} {
+			if strings.HasPrefix(rest, p) {
+				rest, sep = rest[len(p):], true
+				break
+			}
+		}
+		if !sep && padded && strings.HasPrefix(rest, "-") {
+			if r := strings.TrimPrefix(rest, "-"); r != strings.TrimLeftFunc(r, heldVerdictPad) {
+				rest, sep = r, true
+			}
+		}
+		if !sep && label != "VERIFY" {
+			continue // prose: the word with no verdict separator
+		}
+		rest = strings.TrimLeftFunc(rest, heldVerdictPad)
+		end := strings.IndexFunc(rest, func(r rune) bool { return !unicode.IsLetter(r) })
+		if end < 0 {
+			end = len(rest)
+		}
+		if !strings.EqualFold(rest[:end], "PASS") {
 			return true
 		}
 	}
 	return false
 }
 
+// heldVerdictAfter reports whether a verdict that is not a pass
+// (heldNonPassVerdict) follows the strict marker's PASS on line at: later
+// inside the marker's own bold, later on that line, or on any line after it,
+// fenced code, comments and quotes included, so it can only keep
+// supersession off. Every rule 3 supersession needs it false.
+func heldVerdictAfter(lines []string, at int) bool {
+	m := verifyVerdictBoldRe.FindStringSubmatchIndex(lines[at])
+	if m == nil || heldNonPassVerdict(lines[at][m[3]:]) {
+		return true
+	}
+	for _, l := range lines[at+1:] {
+		if heldNonPassVerdict(l) {
+			return true
+		}
+	}
+	return false
+}
+
+// heldExactPass is the only marker rule 3d accepts: the bold holds exactly
+// "VERIFY: PASS", with no note inside it.
+const heldExactPass = "**VERIFY: PASS**"
+
 // heldPassSupersedes returns the first line of the entry whose live strict
 // **VERIFY: PASS** supersedes every entry before it (rule 3d), and whether
 // there is one. It is the LAST entry after the first that carries the marker
 // heldEntryPass accepts; the text before the first heading is never one.
-// Supersession is off when any later verdict reads BLOCKED, FAIL, PARTIAL or
-// another non-pass state (heldLaterVerdictRe) anywhere after that marker, on
-// its own line or any later one, and when the entry's heading is not one the
+// The candidate is the last entry carrying any bold verdict
+// (verifyVerdictBoldRe, anywhere in a line, in any context); an entry with
+// none is skipped. Supersession is off when that candidate's marker is not
+// one heldEntryPass accepts, or its bold is not exactly heldExactPass (a
+// note inside the bold), so a later unsettled run never lets an earlier PASS
+// entry supersede past it. It is off too when any verdict that is not a pass
+// (heldNonPassVerdict, an allow-list) follows the marker's PASS anywhere,
+// inside its own bold included, and when the entry's heading is not one the
 // page surely draws (heldBoundaryDoubt, the check rule 3c applies).
 func heldPassSupersedes(lines []string, live, inFence []bool, html []int, starts []int) (int, bool) {
 	for e := len(starts) - 1; e >= 1; e-- {
@@ -1230,9 +1306,19 @@ func heldPassSupersedes(lines []string, live, inFence []bool, html []int, starts
 		if e+1 < len(starts) {
 			hi = starts[e+1]
 		}
-		at := heldEntryPass(lines, live, lo, hi)
-		if at < 0 {
+		bold := false
+		for _, l := range lines[lo:hi] {
+			if verifyVerdictBoldRe.MatchString(l) {
+				bold = true
+				break
+			}
+		}
+		if !bold {
 			continue
+		}
+		at := heldEntryPass(lines, live, lo, hi)
+		if at < 0 || !strings.HasPrefix(lines[at], heldExactPass) {
+			return -1, false
 		}
 		if heldVerdictAfter(lines, at) {
 			return -1, false

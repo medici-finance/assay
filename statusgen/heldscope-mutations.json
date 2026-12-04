@@ -1,5 +1,5 @@
 {
-  "test": "go test . -run 'TestHeldScope|TestHeldScan|TestHeldRegex|TestCloseVerify|TestVerifyPassHeld|HeldContradiction|TestHeldLatest|TestHeldCarry|TestHeldContainerFence|TestVerifyflip|TestHeldWitnessNonZero|TestHeldNonZero|TestHeldProse|TestSh|TestHeldSupersede|TestHeldLaterVerdictRe' -count=1 -timeout 300s",
+  "test": "go test . -run 'TestHeldScope|TestHeldScan|TestHeldRegex|TestCloseVerify|TestVerifyPassHeld|HeldContradiction|TestHeldLatest|TestHeldCarry|TestHeldContainerFence|TestVerifyflip|TestHeldWitnessNonZero|TestHeldNonZero|TestHeldProse|TestSh|TestHeldSupersede|TestHeldNonPassVerdict' -count=1 -timeout 300s",
   "control": {
     "name": "CONTROL — supersession drops every earlier hold (the S1 defect)",
     "file": "heldscope.go",
@@ -1712,10 +1712,70 @@
       "new": "for _, l := range lines[at+1 : at+1] {"
     },
     {
-      "name": "3d: a later non-pass verdict on the marker's own line does not keep the hold",
+      "name": "3d: a non-pass verdict on the marker's own line does not keep the hold",
       "file": "heldscope.go",
-      "old": "if m == nil || heldLaterVerdictRe.MatchString(lines[at][m[1]:]) {",
+      "old": "if m == nil || heldNonPassVerdict(lines[at][m[3]:]) {",
       "new": "if m == nil {"
+    },
+    {
+      "name": "3d: the marker line is read only after its bold (a verdict inside the bold is missed)",
+      "file": "heldscope.go",
+      "old": "heldNonPassVerdict(lines[at][m[3]:])",
+      "new": "heldNonPassVerdict(lines[at][m[1]:])"
+    },
+    {
+      "name": "3d: a note inside the marker's bold still supersedes",
+      "file": "heldscope.go",
+      "old": "at < 0 || !strings.HasPrefix(lines[at], heldExactPass)",
+      "new": "at < 0"
+    },
+    {
+      "name": "3d: an earlier PASS entry supersedes past a later unsettled candidate",
+      "file": "heldscope.go",
+      "old": "!strings.HasPrefix(lines[at], heldExactPass) {\n\t\t\treturn -1, false",
+      "new": "!strings.HasPrefix(lines[at], heldExactPass) {\n\t\t\tcontinue"
+    },
+    {
+      "name": "3d: the after-marker read is a deny-list (only BLOCKED keeps the hold)",
+      "file": "heldscope.go",
+      "old": "if !strings.EqualFold(rest[:end], \"PASS\") {",
+      "new": "if strings.EqualFold(rest[:end], \"BLOCKED\") {"
+    },
+    {
+      "name": "3d: the after-marker read is case-sensitive (verify: blocked is missed)",
+      "file": "heldscope.go",
+      "old": "`(?i)verify`",
+      "new": "`VERIFY`"
+    },
+    {
+      "name": "3d: a code span is not padding (VERIFY: `PASS` reads as no pass)",
+      "file": "heldscope.go",
+      "old": "r == '_' || r == '`'",
+      "new": "r == '_'"
+    },
+    {
+      "name": "3d: an em or en dash is not a verdict separator",
+      "file": "heldscope.go",
+      "old": "\"—\", \"–\", ",
+      "new": ""
+    },
+    {
+      "name": "3d: an upper-case VERIFY with no separator is not a verdict",
+      "file": "heldscope.go",
+      "old": "if !sep && label != \"VERIFY\" {",
+      "new": "if !sep {"
+    },
+    {
+      "name": "3d: a word that only contains verify counts as a verdict",
+      "file": "heldscope.go",
+      "old": "m[0] > 0 && heldWordRune(r)",
+      "new": "false && m[0] > 0 && heldWordRune(r)"
+    },
+    {
+      "name": "3d: a spaced hyphen is not a verdict separator",
+      "file": "heldscope.go",
+      "old": "if !sep && padded && strings.HasPrefix(rest, \"-\") {",
+      "new": "if !sep && padded && false && strings.HasPrefix(rest, \"-\") {"
     },
     {
       "name": "3d: a superseding heading the page may not draw still supersedes",
@@ -1734,36 +1794,6 @@
       "file": "verifyissues.go",
       "old": "\t\trefusals = superseded\n",
       "new": "\t\trefusals = superseded[:0]\n"
-    },
-    {
-      "name": "3d: a later PARTIAL verdict does not keep the hold",
-      "file": "heldscope.go",
-      "old": "fail\\w*|partial\\w*|held|",
-      "new": "fail\\w*|held|"
-    },
-    {
-      "name": "3d: a later FAIL verdict does not keep the hold",
-      "file": "heldscope.go",
-      "old": "block\\w*|fail\\w*|partial",
-      "new": "block\\w*|partial"
-    },
-    {
-      "name": "3d: a later BLOCKED verdict does not keep the hold",
-      "file": "heldscope.go",
-      "old": "(?:block\\w*|fail",
-      "new": "(?:fail"
-    },
-    {
-      "name": "3d: the later-verdict read is case-sensitive (verify: blocked is missed)",
-      "file": "heldscope.go",
-      "old": "`(?i)(?:^|[^a-z0-9])verify[",
-      "new": "`(?:^|[^a-z0-9])verify["
-    },
-    {
-      "name": "3d: the later-verdict read misses an emphasised label (**VERIFY:** BLOCKED)",
-      "file": "heldscope.go",
-      "old": "verify[ \\t*_]*:[ \\t*_]*(?:block",
-      "new": "verify[ \\t]*:[ \\t]*(?:block"
     },
     {
       "name": "3d: rules 3a to 3c ignore a later non-pass verdict on the marker's line",

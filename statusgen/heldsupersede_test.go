@@ -192,6 +192,20 @@ func TestHeldSupersedeLaterVerdictKeepsHold(t *testing.T) {
 		"lower-case partial":    "verify: partial (row 3 open).",
 		"quoted BLOCKED":        "> VERIFY: BLOCKED — rerun pending.",
 		"fenced FAIL":           "```\nVERIFY: FAIL\n```",
+		// Values a deny-list of non-pass words would miss: every verdict
+		// whose value is not PASS counts.
+		"bold MIXED":        "**VERIFY: MIXED** — 5/6 rows pass; row 3 failed.",
+		"MIXED in heading":  "### Non-implementer verifier run — VERIFY: MIXED — 2026-07-13",
+		"not yet run":       "**VERIFY: _not yet run_.**",
+		"bold PENDING":      "**VERIFY: PENDING** — row 2 re-run owed.",
+		"bold NOT RUN":      "**VERIFY: NOT RUN** — runner gone.",
+		"could not check":   "**VERIFY: could not check** row 3.",
+		"plain could not":   "VERIFY: could not check row 2",
+		"code-span BLOCKED": "VERIFY: `BLOCKED`",
+		"no colon, em dash": "**VERIFY — BLOCKED**",
+		"no-break space":    "VERIFY: BLOCKED",
+		"upper, no colon":   "**VERIFY** BLOCKED on row 3.",
+		"empty value":       "VERIFY: (row 3 still open)",
 	} {
 		ev := after(line)
 		reads := sdReads(ev)
@@ -212,25 +226,135 @@ func TestHeldSupersedeLaterVerdictKeepsHold(t *testing.T) {
 		"\n**VERIFY: PASS** — re-run green, verify: partial for row 3.\n", true)
 }
 
-// TestHeldLaterVerdictRe pins the later-verdict pattern on its own: every
-// non-pass verdict form matches, and a pass or a bare word does not.
-func TestHeldLaterVerdictRe(t *testing.T) {
+// TestHeldSupersedeUnsettledLater: an earlier strict PASS entry never
+// supersedes past a later entry whose own bold verdict 3d rejects. The later
+// entry's PASS is unsettled by a PENDING after it, or carries a note inside
+// its bold; either way 3d drops nothing, so every read answers exactly as
+// with 3d off, and every read but the flip read keeps the earlier hold. The
+// flip read keeps the older rules' answer for a noted PASS (rule 3c, behind
+// verifyflip's witness check).
+// regression: #7529
+func TestHeldSupersedeUnsettledLater(t *testing.T) {
+	// The unkeyable table keeps rule 3b (whole entries) out of the way, so
+	// only 3d could drop the earlier hold here.
+	early := sdEarlier["unkeyable table"]
+	later := func(body string) string {
+		return early + sdLatest + "\n### Re-run — 2026-07-12\n\n" + sdHead + sdRow1 + "\n" + body + "\n"
+	}
+	for name, ev := range map[string]string{
+		"later PASS then PENDING": later("**VERIFY: PASS**\n\nVERIFY: PENDING on row 3."),
+		"later noted PASS":        later("**VERIFY: PASS (4/4 offline-runnable rows)**"),
+		"later quoted PASS":       later("> **VERIFY: PASS**"),
+	} {
+		if got := heldScanScope(ev, false).pass; got >= 0 {
+			t.Errorf("%s: rule 3d named a superseding entry at line %d", name, got+1)
+		}
+		on := sdReads(ev)
+		var off map[string]bool
+		sdWithout3d(func() { off = sdReads(ev) })
+		for read, held := range on {
+			if held != off[read] {
+				t.Errorf("%s: %s held=%v with 3d on, %v with it off", name, read, held, off[read])
+			}
+			if read != "verifyflip read" && !held {
+				t.Errorf("%s: %s admitted the earlier hold", name, read)
+			}
+		}
+		if name != "later noted PASS" && !on["verifyflip read"] {
+			t.Errorf("%s: verifyflip read admitted the earlier hold", name)
+		}
+	}
+}
+
+// TestHeldSupersedeNoteInBold: rule 3d takes only a bold that is exactly
+// **VERIFY: PASS**. A note inside the bold, a verdict among it included,
+// supersedes nothing, so every read answers exactly as with 3d off: the
+// skipped row's earlier hold stays read on every read but the flip read
+// (rule 3a refuses it: the later entry does not re-run row 2). The flip read
+// keeps rule 3c's answer, which drops it behind verifyflip's witness check,
+// except where a verdict sits inside the bold: that now keeps 3c off too.
+// regression: #7529
+func TestHeldSupersedeNoteInBold(t *testing.T) {
+	early := sdEarlier["skipped row"]
+	for name, marker := range map[string]string{
+		"PARTIAL in bold":  "**VERIFY: PASS — rows 1; row 2 PARTIAL**",
+		"verify in bold":   "**VERIFY: PASS — row 1 green; verify: blocked on row 2**",
+		"plain note":       "**VERIFY: PASS — re-run green.**",
+		"scope note":       "**VERIFY: PASS (4/4 offline-runnable rows)**",
+		"control: exact":   "**VERIFY: PASS** — rows 1; row 2 superseded.",
+		"control: no note": "**VERIFY: PASS**",
+	} {
+		ev := early + "### Re-run — 2026-07-11\n\n" + sdHead + sdRow1 + "\n" + marker + "\n"
+		control := strings.HasPrefix(name, "control")
+		if got := heldScanScope(ev, false).pass; (got >= 0) != control {
+			t.Errorf("%s: rule 3d superseding entry at %d, want one=%v", name, got, control)
+		}
+		if control {
+			sdExpect(t, name, ev, false)
+			continue
+		}
+		on := sdReads(ev)
+		var off map[string]bool
+		sdWithout3d(func() { off = sdReads(ev) })
+		for read, held := range on {
+			if held != off[read] {
+				t.Errorf("%s: %s held=%v with 3d on, %v with it off", name, read, held, off[read])
+			}
+			if read != "verifyflip read" && !held {
+				t.Errorf("%s: %s admitted the earlier hold", name, read)
+			}
+		}
+		if want := name == "verify in bold"; on["verifyflip read"] != want {
+			t.Errorf("%s: verifyflip read held=%v, want %v", name, on["verifyflip read"], want)
+		}
+	}
+	// Rules 3a to 3c read inside the bold too: a later entry that re-runs
+	// both rows clean drops the earlier row-2 hold (3a), unless a verdict
+	// that is not a pass sits inside the marker's own bold after its PASS.
+	row2 := "| 2 | `go test ./integration/...` | 0 | pass exit=0 | 2026-07-11 | " + sdRunner + " |\n"
+	sdWithout3d(func() {
+		for name, marker := range map[string]string{
+			"3a: verify in bold":  "**VERIFY: PASS — rows 1-2; verify: pending sign-off**",
+			"3a: control in bold": "**VERIFY: PASS — rows 1-2 green**",
+		} {
+			ev := early + "### Re-run — 2026-07-11\n\n" + sdHead + sdRow1 + row2 + "\n" + marker + "\n"
+			held, _ := unroutedHeldLine(ev, false)
+			if want := !strings.Contains(name, "control"); held != want {
+				t.Errorf("%s: held=%v, want %v", name, held, want)
+			}
+		}
+	})
+}
+
+// TestHeldNonPassVerdict pins the after-marker read on its own. It is an
+// allow-list: every verify verdict whose value is not PASS counts, in any
+// case, emphasis, code span or separator; prose that only uses the word, and
+// a verdict whose value is PASS, do not.
+// regression: #7529
+func TestHeldNonPassVerdict(t *testing.T) {
 	for _, s := range []string{
 		"**VERIFY: BLOCKED**", "VERIFY: BLOCKED —", "verify: blocked", "**VERIFY:** BLOCKED",
 		"_VERIFY_: blocked", "VERIFY : FAIL", "VERIFY: FAILED", "VERIFY: PARTIAL", "verify: partially",
 		"VERIFY: HELD", "VERIFY: could-not-check", "VERIFY: INCOMPLETE", "VERIFY: inconclusive",
 		"x — VERIFY: BLOCKED on row 3",
+		"**VERIFY: MIXED**", "VERIFY: PENDING", "VERIFY: NOT RUN", "**VERIFY: _not yet run_.**",
+		"VERIFY: could not check", "VERIFY: `BLOCKED`", "**VERIFY — BLOCKED**", "VERIFY – blocked",
+		"VERIFY -- blocked", "verify - blocked", "VERIFY: BLOCKED", "**VERIFY** BLOCKED",
+		"VERIFY:", "VERIFY: 4/4", "Verify: see row 3", "verify verify: pending",
+		"VERIFY: PASS; VERIFY: MIXED", "**VERIFY: PASSED**",
 	} {
-		if !heldLaterVerdictRe.MatchString(s) {
-			t.Errorf("heldLaterVerdictRe missed %q", s)
+		if !heldNonPassVerdict(s) {
+			t.Errorf("heldNonPassVerdict missed %q", s)
 		}
 	}
 	for _, s := range []string{
-		"**VERIFY: PASS**", "VERIFY: PASS", "verified: blocked", "unverify: fail", "blocked", "FAIL",
-		"the verifyrun tool: failing rows none",
+		"**VERIFY: PASS**", "VERIFY: PASS", "verify: pass", "VERIFY: `PASS`", "**VERIFY — PASS**",
+		"verified: blocked", "unverify: fail", "blocked", "FAIL",
+		"the verifyrun tool: failing rows none", "the Verify table", "verify the build",
+		"the verify-gate card", "spec/verify-flow.md",
 	} {
-		if heldLaterVerdictRe.MatchString(s) {
-			t.Errorf("heldLaterVerdictRe matched %q", s)
+		if heldNonPassVerdict(s) {
+			t.Errorf("heldNonPassVerdict matched %q", s)
 		}
 	}
 }
