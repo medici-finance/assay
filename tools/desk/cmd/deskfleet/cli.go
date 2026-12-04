@@ -220,7 +220,7 @@ func newFleetCLI(e *env) *cobra.Command {
 	provision.RunE = func(_ *cobra.Command, _ []string) error {
 		v, err := pset.Resolve(cli.Inputs{LookupEnv: e.lookupEnv})
 		if err != nil {
-			fmt.Fprintf(e.stderr, "deskfleet provision: %v\n", err)
+			_, _ = fmt.Fprintf(e.stderr, "deskfleet provision: %v\n", err)
 			return exitErr(exitUsage)
 		}
 		if onResolve != nil {

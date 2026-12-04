@@ -535,8 +535,9 @@ func gitConfigCredential(key, value string) bool {
 	return sub != "" && urlHasUserinfo(sub)
 }
 
-// urlHasUserinfo reports a URL that carries a credential: any userinfo on http(s), a password
-// on any scheme, or a value that does not parse. An scp-like or ssh user (git@host) is not one.
+// urlHasUserinfo reports a URL that carries a credential: any userinfo on http(s) or ftp(s), or a
+// password on any scheme. A value without "://" (an scp-like remote or a local path) is not a URL and
+// reports false, as does an ssh user with no password.
 func urlHasUserinfo(raw string) bool {
 	raw = strings.TrimSpace(raw)
 	scheme, rest, ok := strings.Cut(raw, "://")
