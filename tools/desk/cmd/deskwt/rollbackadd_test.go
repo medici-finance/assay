@@ -102,7 +102,7 @@ func TestRollbackSkipsForeignTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer loser.root.Close()
+	defer func() { _ = loser.root.Close() }()
 	if note := rollbackFailedAdd(guard, work, target, loser); !strings.Contains(note, "stopped") {
 		t.Fatalf("rollback of a target another add owns was not refused: %q", note)
 	}
@@ -124,7 +124,7 @@ func TestRollbackSymlinkTarget(t *testing.T) {
 	}
 	// A symlink planted before add is never reserved, so no rollback is ever armed for it.
 	if owned, err := reserveAddTarget(target); err == nil {
-		owned.root.Close()
+		_ = owned.root.Close()
 		t.Fatalf("a planted symlink at %s was reserved", target)
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -150,7 +150,7 @@ func TestRollbackOwnership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer owned.root.Close()
+			defer func() { _ = owned.root.Close() }()
 			if kind == "replaced" || kind == "symlink" || kind == "absent" {
 				if err := os.Rename(target, target+"-original"); err != nil {
 					t.Fatal(err)
@@ -211,7 +211,7 @@ func TestAddReservationRace(t *testing.T) {
 	for owned := range owners {
 		if owned != nil {
 			count++
-			owned.root.Close()
+			_ = owned.root.Close()
 		}
 	}
 	if count != 1 {

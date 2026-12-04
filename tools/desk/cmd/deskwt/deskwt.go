@@ -644,7 +644,7 @@ func runAdd(o addOpts) (err error) {
 			return err
 		}
 		// The one choke point for the parent: from here on, ANY error return removes it,
-		// whether or not the failing branch remembered to call rollback(). Without this, a
+		// whether or not the failing branch remembered to clean up after itself. Without this, a
 		// failure branch that removed only the home left verify-<key>/ behind, and every
 		// same-name re-dispatch was refused until prune's fresh-worktree window passed.
 		defer func() {
@@ -663,7 +663,7 @@ func runAdd(o addOpts) (err error) {
 	if oerr != nil {
 		return oerr
 	}
-	defer owned.root.Close()
+	defer func() { _ = owned.root.Close() }()
 	defer func() {
 		if err != nil {
 			if note := rollbackFailedAdd(guard, dir, target, owned); note != "" {
