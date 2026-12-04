@@ -302,7 +302,7 @@
           "tier": "top",
           "effort": "default"
         },
-        "pr-review-desk": {
+        "review-desk": {
           "tier": "strong",
           "effort": "default"
         },

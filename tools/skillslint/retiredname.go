@@ -129,6 +129,7 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"docs/quality/", "historical quality records"},
 	{"docs/codex-smoke-runs/", "dated smoke-run records"},
 	{"statusgen/testdata/heldscope-4294/", "recorded brief fixture"},
+	{"statusgen/testdata/docs_only_witness/", "recorded copies of docs/streams briefs"},
 	{"spec/workflow-patterns/implementation-v1.yaml", "versioned pattern; instances pin its digest, so even a comment edit breaks them"},
 	{"statusgen/testdata/instances/root/spec/workflow-patterns/", "byte copy of the digest-pinned pattern"},
 	{"statusgen/testdata/patterns/", "pattern fixtures kept byte-aligned with the digest-pinned pattern"},
