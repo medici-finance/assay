@@ -38,7 +38,7 @@ type sessionRoot struct {
 
 // wantsSessionRoots: a house cell's verify-desk window, unless the cell opted out.
 func (c *Cell) wantsSessionRoots(role string) bool {
-	return c.Kind == "house" && role == verifyRootsRole && c.Env.Get(verifyRootsOptOut) != "1"
+	return c.houseMechanics() && role == verifyRootsRole && c.Env.Get(verifyRootsOptOut) != "1"
 }
 
 // sessionRootPath is where an entry's per-session tree lives: one directory per root, named

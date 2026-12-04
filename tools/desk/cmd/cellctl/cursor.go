@@ -70,7 +70,7 @@ func cursorLaunchEnv(env []string) []string {
 // Cursor has no mapping in the Claude/Codex model-policy schema. Refuse rather
 // than falling through to a different harness or borrowing a Claude endpoint.
 func cursorConfigurationError(kind, provider string, hasPolicy bool) error {
-	if kind != "house" {
+	if !houseMechanicsKind(kind) {
 		return fmt.Errorf("cursor currently requires a house cell; %s is unsupported", kind)
 	}
 	if hasPolicy {

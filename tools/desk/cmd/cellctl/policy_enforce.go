@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // This file ports the RUNTIME half of the CELL_MODEL_POLICY contract from the shell oracle
@@ -188,6 +190,13 @@ func cmdModelPolicy(args []string) {
 		hookFail("%v", err)
 	}
 	c := loadCell(ref)
+	// A peer cell's window must carry this cell's identity marker (#5877): a window
+	// whose marker names another config home cannot switch model or start an agent here.
+	if c.Kind == "peer" {
+		if err := deskkit.CheckCellIdentityHomeAt(c.Config); err != nil {
+			hookFail("%v", err)
+		}
+	}
 	policy, _, err := c.cellModelPolicy()
 	if err != nil {
 		hookFail("%s", strings.TrimPrefix(err.Error(), "model-policy: "))
