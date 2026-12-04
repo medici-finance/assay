@@ -407,7 +407,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 16 [exec:strong] | implemented | 2180 | 0 | 19d | verify-desk | triage, then re-bucket | — | — |
 | forge-neutral | 17 [exec:strong] | implemented | 2180 | 0 | 19d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 14 [exec:strong] | implemented | 2180 | 2 | 19d | verify-desk | triage, then re-bucket | — | — |
-| derived-board | 12 | implemented | 2000 | 0 | 7h | verify-desk | dispatch one judge | — | — |
+| derived-board | 12 | implemented | 2000 | 0 | 8h | verify-desk | dispatch one judge | — | — |
 | desktools-v2 | 73 [exec:strong] | implemented | 1520 | 1 | 2d | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 59 | implemented | 1180 | 0 | 19d | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 71 [exec:strong] | implemented | 1180 | 0 | 19d | verify-desk | dispatch one judge | — | — |
