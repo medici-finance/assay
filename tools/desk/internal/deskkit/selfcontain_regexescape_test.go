@@ -13,6 +13,8 @@ func TestAbsPathSkipsRegexEscape(t *testing.T) {
 	// doubled backslashes are the ones a real file carries. `@` stands for a backslash in
 	// the literals below, so this file's own text never spells the shape under test.
 	bsAt := func(s string) string { return strings.ReplaceAll(s, "@", bs) }
+	// `%` stands for a forward slash the same way, for the forward-slash spellings.
+	fwd := func(s string) string { return strings.ReplaceAll(s, "%", "/") }
 	regexes := map[string]string{
 		"header_class":  bsAt(`[^"@@@x00-@x20@x7f]+"@]$`),
 		"value_class":   bsAt(`[^"@@#;@x00-@x1f@x7f]*$`),
@@ -58,9 +60,9 @@ func TestAbsPathSkipsRegexEscape(t *testing.T) {
 		"x86_host_real_share": bsAt(`@@x86@builds@out`),
 		"x64_host_real_share": bsAt(`@@x64@share@dir`),
 		"u_host_real_share":   bsAt(`@@u0041@share`),
-		"x86_host_forward":    `//x86/builds/out`,
+		"x86_host_forward":    fwd(`%%x86%builds%out`),
 		// Escape bodies only, but written with `/`: an escape never is.
-		"escapes_forward": `//x00/x20`,
+		"escapes_forward": fwd(`%%x00%x20`),
 		// An escape run whose greedy tail runs on, undelimited, into a real path.
 		"escape_then_real":  bsAt(`@@x00@a@@fileserver@share@team`),
 		"escapes_then_real": bsAt(`@@x00-@x20@@fileserver@share`),
