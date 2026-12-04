@@ -20,6 +20,11 @@ func TestForeignRetiredReviewSession(t *testing.T) {
 		{"renamed session is not a retired shape", "acme-review", "acme", false},
 		{"renamed codex session is not a retired shape", "acme-review-codex", "acme-pr", false},
 		{"another role is not a retired shape", "acme-worker", "acme", false},
+		{"shorter cell does not own a name whose tail repeats the mark", "x-pr-review-pr-review", "x", true},
+		{"shorter cell does not own a name with a non-session tail", "x-pr-review-other", "x", true},
+		{"shorter cell does not own a malformed stamp", "x-pr-review-desk-notastamp", "x", true},
+		{"mark inside a longer word is not a retired shape", "acme-pr-reviewer-worker", "acme-pr-reviewer", false},
+		{"mark inside a longer word is not a retired shape for another cell", "acme-pr-reviewer-worker", "other", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
