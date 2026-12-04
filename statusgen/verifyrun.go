@@ -2337,6 +2337,18 @@ Flags:
                     the copy loads, then gives each row's fresh HOME the copy
                     as its config-home roster, so rows that run statusgen
                     --lint load it (#6904).
+  --git-history <dir>  with --open-bracket on a linked worktree home, build a
+                    new git directory outside the home from the admitted
+                    source only (its reachable objects, HEAD and origin/main
+                    at the source, an index of its tree; no host config,
+                    hooks, remotes or credentials), and record its digest in
+                    the receipt. The step prints the container flag that
+                    mounts it read-only at the gitdir the home's .git file
+                    names. Before any row the container run checks that
+                    path, the read-only mount and the digest, so head rows
+                    that read git history run in the container (#6998).
+                    The open step also prints --user <uid>:<gid> on a
+                    non-root POSIX host, so rows run as the host user.
   --history-pack <file>  with container-netns --fail-first, import that pack
                     into private scratch for baseline checkouts. Its source must
                     equal the admitted source. Head rows still run on --root.
@@ -2567,6 +2579,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	historyOut := fs.String("history-out", "", "with --open-bracket: export admitted HEAD history to a new Git object pack outside the home")
 	moduleCacheDir := fs.String("module-cache", "", "with --open-bracket: download the home's Go module roots into this new directory outside the home and record its digest in the receipt")
 	rosterCopy := fs.String("roster-copy", "", "with --open-bracket: write the host roster's statusgen keys to this new file outside the home for the container, and record its digest in the receipt")
+	gitHistoryDir := fs.String("git-history", "", "with --open-bracket: build a new read-only git directory outside the home from the admitted source, for the container's head rows to mount at the linked worktree's gitdir, and record its digest in the receipt")
 	historyPack := fs.String("history-pack", "", "container-netns --fail-first: read-only admitted-source Git object pack for isolated baseline checkouts")
 	kubeObservation := fs.String("kubernetes-observation", "", "host close only: sha256 digest of observed Kubernetes execution")
 	closeBracket := fs.Bool("close-bracket", false, "host close step of a container run: re-check admission and the tree digest, then append Admission-Bracket to --witness")
@@ -2731,6 +2744,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --roster-copy only applies to --open-bracket")
 		return verifyrunExitUsageError
 	}
+	if *gitHistoryDir != "" && !*openBracket {
+		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --git-history only applies to --open-bracket")
+		return verifyrunExitUsageError
+	}
 	if *historyOut != "" && !*openBracket {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --history-out only applies to --open-bracket")
 		return verifyrunExitUsageError
@@ -2763,7 +2780,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitUsageError
 		}
 		if *openBracket {
-			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, *sourceAcceptance, stdout, stderr)
+			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, *gitHistoryDir, *sourceAcceptance, stdout, stderr)
 		}
 		return runCloseBracket(*rootDir, path, *admissionReceipt, *witnessFile, *transitionRecord, *kubeObservation, stdout, stderr)
 	}

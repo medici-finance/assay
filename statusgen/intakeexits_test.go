@@ -323,3 +323,22 @@ func TestIntakeExits_ItemMustBeIntakeID(t *testing.T) {
 		t.Fatalf("a well-formed id was not exported: %d records, %+v", len(recs), sum)
 	}
 }
+
+// TestIntakeExitAcceptsBothReviewNames — the register lint accepts a stamp written under the
+// retired review-loop name pr-review-desk and under its new name review-desk, and still flags a
+// name outside the closed role set.
+func TestIntakeExitAcceptsBothReviewNames(t *testing.T) {
+	for _, role := range []string{"pr-review-desk", "review-desk"} {
+		root := intakeRoot(t, map[string]string{"e.md": intakeFile("I-review-role", "2026-08-24", "watching",
+			"triaged: \"2026-08-25T10:00:00Z\"\ntriaged-by: "+role+"\ntriager-tier: strong\n")})
+		if ps := problemsFor(root, "I-review-role"); len(ps) != 0 {
+			t.Errorf("triaged-by %q is a PROBLEM: %v", role, ps)
+		}
+	}
+	root := intakeRoot(t, map[string]string{"e.md": intakeFile("I-review-role", "2026-08-24", "watching",
+		"triaged: \"2026-08-25T10:00:00Z\"\ntriaged-by: reviewer-desk\ntriager-tier: strong\n")})
+	ps := problemsFor(root, "I-review-role")
+	if len(ps) != 1 || !strings.Contains(ps[0], "closed role set") {
+		t.Errorf("unlisted triaged-by reviewer-desk was not flagged: %v", ps)
+	}
+}

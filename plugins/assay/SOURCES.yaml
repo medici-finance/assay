@@ -143,6 +143,12 @@ canonical:
       (sensitive-findings channel wording); declared canonical-here. Exact SHAs
       in PARITY.md.
 
+  - path: skills/review-desk/SKILL.md
+    reason: >-
+      Canonical home of the review-desk method text. Renamed from
+      `pr-review-desk` by desk-tools/53; the `skills/pr-review-desk/SKILL.md`
+      entry above now holds only the redirect stub kept for the retired name.
+
 # Bundled files with NO upstream: authored in this repo, so there is nothing to
 # drift against. Declared here so the coverage check can tell "has no source"
 # apart from "somebody forgot to pin it".

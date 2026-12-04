@@ -7,7 +7,7 @@ why: >-
   binary is installed. One `status` that answers all of it, and is also the inventory that
   `doctor`, `gc` and the console cockpit read, removes most of the manual digging from the
   2026-10-14 recovery.
-wave: 10
+wave: 12
 depends: ["desk-containers/15", "desk-containers/16", "desk-containers/33"]
 unblocks: ["desk-containers/21", "desk-containers/23", "desk-containers/29"]
 effort: M

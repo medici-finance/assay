@@ -1,0 +1,7 @@
+[
+  {"filename": "changelog/unified-standing-desk-delivery.md", "status": "added"},
+  {"filename": "docs/streams/graph-execution/README.md", "status": "modified"},
+  {"filename": "docs/streams/graph-execution/brief-27-standing-desk-loop-admin.md", "status": "modified"},
+  {"filename": "docs/streams/graph-execution/task-workflow-program.md", "status": "modified"},
+  {"filename": "tools/desk/internal/loopengine/loopadmin.go", "status": "added"}
+]

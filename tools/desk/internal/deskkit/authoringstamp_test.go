@@ -13,6 +13,10 @@ const gateRun = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde
 
 var gateRepo = ForgeRepo{Owner: "example-org", Name: "one"}
 
+// gateBranch is the branch gateRecord binds and every gate case's change is on, unless the case
+// is about a change on another branch.
+const gateBranch = "feat/a"
+
 func gateBody(repo string, run string) string {
 	return "Summary.\n\n" + WorkerAttestationLinePrefix + " " + repo + "#41 run=" + run + "\n"
 }
@@ -20,7 +24,7 @@ func gateBody(repo string, run string) string {
 func gateRecord(model, tier string) WorkerRecordReader {
 	return func(_ ForgeRepo, n int) (WorkerReceipt, error) {
 		return WorkerReceipt{Issue: n, Binding: WorkerBinding{Version: 1, Run: gateRun, Repo: gateRepo.Slug(),
-			Kit: "worker", Model: model, Tier: tier}}, nil
+			Kit: "worker", Branch: gateBranch, Model: model, Tier: tier}}, nil
 	}
 }
 
@@ -62,7 +66,7 @@ func TestAuthoringStampGateClasses(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			msg, err := AuthoringStampGate(gateRepo, 7, c.body, c.tl, c.read)
+			msg, err := AuthoringStampGate(gateRepo, 7, gateBranch, c.body, c.tl, c.read)
 			if c.wantExit == 0 {
 				if err != nil || !strings.Contains(msg, c.want) {
 					t.Fatalf("want the condition to hold (%q), got msg=%q err=%v", c.want, msg, err)
@@ -75,18 +79,70 @@ func TestAuthoringStampGateClasses(t *testing.T) {
 			if !strings.Contains(err.Error(), "condition "+AuthoringStampCondition) {
 				t.Errorf("the refusal must name the condition: %v", err)
 			}
+
 		})
 	}
 }
 
 // The fix line carries only record values, in the flag order `deskdispatch --stamp-only` takes.
-func TestStampOnlyFixLine(t *testing.T) {
+func TestStampOnlyFix(t *testing.T) {
 	r := WorkerReceipt{Issue: 41, Binding: WorkerBinding{Repo: "example-org/one", Kit: "worker",
-		Model: "example-model-1", Tier: "strong"}}
+		Branch: "feat/a", Model: "example-model-1", Tier: "strong"}}
 	want := "deskdispatch --stamp-only --repo example-org/one --pr 7 --attestation 41 " +
 		"--model example-model-1 --tier strong --kit worker"
-	if got := StampOnlyFixLine(r, 7); got != want {
-		t.Fatalf("fix line = %q, want %q", got, want)
+	if got, err := StampOnlyFix(r, 7, "feat/a"); err != nil || got != want {
+		t.Fatalf("fix line = %q, %v; want %q", got, err, want)
+	}
+}
+
+// regression: #8380
+// A change whose branch is not its record's (a re-cut) still refuses, but the refusal carries
+// what `--stamp-only` would say, never a line that verb would refuse; an unread branch likewise
+// offers no line.
+func TestAuthoringStampGateRecut(t *testing.T) {
+	plantRoster(t, stampAuthorityFixtureRoster)
+	ok := gateRecord("example-model-1", "strong")
+	body := gateBody(gateRepo.Slug(), gateRun)
+	for _, c := range []struct {
+		name, head string
+		tl         StampTimeline
+		want       string
+	}{
+		{"unstamped", "feat/b", StampTimeline{}, `UNSTAMPED: it names worker attestation example-org/one#41 ` +
+			`(model example-model-1, tier strong) but carries no authored-model: / authored-tier: pair. ` +
+			`No --stamp-only line can land it: stamp-only: the change disagrees with its worker attestation ` +
+			`example-org/one#41: change branch "feat/b" != attested "feat/a"; nothing written`},
+		{"mismatched", "feat/b", authoredBy("example-model-1", "any", "opex"),
+			`MISMATCHED: it carries model example-model-1, tier any, but attestation example-org/one#41 selected ` +
+				`model example-model-1, tier strong. No --stamp-only line can re-stamp it: stamp-only: the change ` +
+				`disagrees with its worker attestation example-org/one#41: change branch "feat/b" != attested "feat/a"`},
+		{"branch unread", "", StampTimeline{}, "the source branch of PR #7 was not read"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := AuthoringStampGate(gateRepo, 7, c.head, body, c.tl, ok)
+			if err == nil || ExitCodeOf(err) != ExitRefused || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("want a refusal carrying %q, got %v", c.want, err)
+			}
+			if strings.Contains(err.Error(), "deskdispatch --stamp-only") {
+				t.Errorf("a change --stamp-only would refuse must get no fix line: %v", err)
+			}
+		})
+	}
+}
+
+// regression: #8380
+// A change on another branch gets the exact refusal `--stamp-only` gives (CheckWorkerChangeBinding
+// with the record's own selection), never a line; an unread branch is could-not-check.
+func TestStampOnlyFixBranch(t *testing.T) {
+	r := WorkerReceipt{Issue: 41, Binding: WorkerBinding{Repo: "example-org/one", Kit: "worker",
+		Branch: "feat/a", Model: "example-model-1", Tier: "strong"}}
+	line, err := StampOnlyFix(r, 7, "feat/b")
+	verb := CheckWorkerChangeBinding(r, "example-org/one", "worker", "example-model-1", "strong", "feat/b")
+	if line != "" || err == nil || ExitCodeOf(err) != ExitRefused || verb == nil || err.Error() != verb.Error() {
+		t.Fatalf("re-cut branch: line=%q err=%v; want no line and --stamp-only's own refusal %v", line, err, verb)
+	}
+	if line, err = StampOnlyFix(r, 7, ""); line != "" || err == nil || ExitCodeOf(err) != ExitUnverifiable {
+		t.Fatalf("unread branch: line=%q err=%v; want no line and could-not-check", line, err)
 	}
 }
 

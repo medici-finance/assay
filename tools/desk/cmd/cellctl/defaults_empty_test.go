@@ -237,7 +237,7 @@ func TestBinaryCellDefaultsEmptyLineKeepsEnvironmentPolicy(t *testing.T) {
 		f.plainCell(t)
 		policyEnv := "CELL_MODEL_POLICY=" + f.policy
 		launch := func() (string, runResult) {
-			r := f.run(t, []string{"CELLCTL_DESKWT=0", policyEnv}, "desk", "example", "pr-review-desk")
+			r := f.run(t, []string{"CELLCTL_DESKWT=0", policyEnv}, "desk", "example", "review-desk")
 			if r.code != 0 {
 				t.Fatalf("launch: exit %d\nstdout:\n%s\nstderr:\n%s", r.code, r.stdout, r.stderr)
 			}
