@@ -56,6 +56,13 @@ var reviewObligations = []obligation{
 	{0, "Clauses 17 and 18 govern HOW you gather what you read", bothLanes},
 
 	{1, "It receives the common-clauses kit", bothLanes},
+	{1, "**A guard refusal on a READ is still a STOP.**", bothLanes},
+	{1, "Do not get the same data another way", bothLanes},
+	{1, "The no-evasion clause names the one exception, and it covers a write", bothLanes},
+	{1, "that case is not a route-around finding", bothLanes},
+	{1, "**On a public target repository, sensitive detail stays off the public record.**", bothLanes},
+	{1, "your hand-back to the dispatching desk, in a section marked sensitive", bothLanes},
+	{1, "\"review notes recorded internally; maintainer follow-up required\"", bothLanes},
 
 	{2, "is an automatic blocker", bothLanes},
 	{2, "Do NOT approve over red CI whatever local verification shows.", bothLanes},
@@ -117,7 +124,16 @@ var reviewObligations = []obligation{
 	{12, "**External-prerequisite.**", []string{laneC}},
 	{12, "**Documented body-edit re-verification.**", []string{laneC}},
 	{12, "Know what these do and do not unblock", []string{laneC}},
-	{12, "A security verdict is `pass` or `fail`, never an APPROVE, and claims none of them.", []string{laneS}},
+	{12, "A security verdict is `pass` or `fail`, never an APPROVE, and claims none of those three:", []string{laneS}},
+	{12, "**A security fail whose ONLY basis is the PR body.**", []string{laneS}},
+	// The digest recipe travels with the security-lane marker: the gate compares the
+	// reviewer's digest for exact equality, and the correctness copy is cut from this lane.
+	// regression: #5092
+	{12, "Both digests are SHA-256 of the body with carriage returns removed and trailing newlines " +
+		"trimmed, and the gate compares them for exact equality, so hash the body this way and never as " +
+		"it reads on screen: `printf '%s' \"$(gh api repos/<owner>/<repo>/pulls/<N> --jq .body | tr -d '\\r')\" " +
+		"| shasum -a 256`.", []string{laneS}},
+	{12, "The full rule is in `verdict-format.md`, section \"A security fail whose ONLY basis is the PR body\".", []string{laneS}},
 	{12, "Cite sops material, never quote it.", bothLanes},
 	{12, "Findings first, scope second", bothLanes},
 	{12, "Escalate per the common kit's escalate-durably rule", bothLanes},
@@ -208,6 +224,21 @@ var reviewObligations = []obligation{
 	{21, "The project layer may append classes for its stack and may never remove a base class", []string{laneC}},
 	{21, "a class that cannot be honestly `n/a`'d and was not checked is `could-not-check`, never a silent APPROVE", []string{laneC}},
 	{21, "The coverage contract and its class register are the correctness lane's", []string{laneS}},
+
+	{22, "An explicit disposition on a finding class", bothLanes},
+	{22, "`resolved-by-author-disposition` is a legitimate resolution", bothLanes},
+	{22, "`evidenceHead` = the head THIS review is taken at", bothLanes},
+	{22, "The accepted disposition ends your ARGUMENT, not the pipeline's gate", bothLanes},
+	{22, "name the class in your verdict as an arbiter hand-off for the desk to file", bothLanes},
+	{22, "The hand-off changes nothing about blocking", bothLanes},
+	{22, "A re-statement round is neither", bothLanes},
+	{22, "**Explicit dispositions only.**", bothLanes},
+	{22, "A safety-consequence finding is never accepted on a disposition alone", bothLanes},
+	{22, "The security lane never takes the Accept move", bothLanes},
+	{22, "only a recorded human ruling clears it", bothLanes},
+	{22, "an untrusted author's disposition is not a disposition at all", bothLanes},
+	{22, "A code change alone is not new evidence about the disposition", bothLanes},
+	{22, "**Nothing here touches the flip gates.**", bothLanes},
 }
 
 var clauseHeadingRE = regexp.MustCompile(`^## (\d+)\. `)

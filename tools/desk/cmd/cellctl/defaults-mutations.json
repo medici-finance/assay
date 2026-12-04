@@ -100,14 +100,14 @@
     {
       "name": "a key only the defaults file sets is passed into a scrubbed child (TestCellDefaultsDoNotWidenAScrubbedLaunch)",
       "file": "cmd/cellctl/env.go",
-      "old": "\tce.Pairs = c.cacheEnv(ce.Pairs)\n\tce.Sorted",
-      "new": "\tce.Pairs = c.cacheEnv(append(ce.Pairs, \"LEAK_PROBE=\"+c.Env.Get(\"LEAK_PROBE\")))\n\tce.Sorted"
+      "old": "\tpairs, err := c.cacheEnvErr(ce.Pairs)\n",
+      "new": "\tpairs, err := c.cacheEnvErr(append(ce.Pairs, \"LEAK_PROBE=\"+c.Env.Get(\"LEAK_PROBE\")))\n"
     },
     {
       "name": "a scrubbed child's PATH ignores the tool directory the defaults file names (TestCellDefaultsDoNotWidenAScrubbedLaunch)",
       "file": "cmd/cellctl/env.go",
-      "old": "filepath.Join(c.Dir, \"shim\"), deskToolsBin(c.Env), harnessDir, tail,",
-      "new": "filepath.Join(c.Dir, \"shim\"), \"/opt/desk-tools/bin\", harnessDir, tail,"
+      "old": "filepath.Join(c.Dir, \"shim\"), deskToolsBin(c.Env)}",
+      "new": "filepath.Join(c.Dir, \"shim\"), \"/opt/desk-tools/bin\"}"
     },
     {
       "name": "a scrubbed child's TERM is a constant, not the launching shell's (TestCellDefaultsDoNotWidenAScrubbedLaunch)",

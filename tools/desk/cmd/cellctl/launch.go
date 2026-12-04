@@ -151,7 +151,7 @@ func (c *Cell) forgeEndpointExportBase() (string, error) {
 func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, provider string, prov Provider, deskRoots string, persist bool, persistKVs []string, policyRes *PolicyResolution, cockpit cockpitResolution, performance ...perfrec.Context) {
 	// Refuse storage-heavy boot work before fetch/worktree creation as well as
 	// atomically rechecking at child enrollment in the process supervisor.
-	if err := launchStep("launch-storage-admission", func() error { _, err := c.prepareLaunch(); return err }); err != nil {
+	if err := launchStep("launch-storage-admission", func() error { _, err := c.launchPrepareLaunch(); return err }); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		exitWith(6)
 	}
@@ -200,6 +200,9 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	// session. Re-locking an already-locked tree is a no-op here, not a failure.
 	_ = c.git(c.Repo, "worktree", "lock", "--reason", "cellctl "+c.Name+"/"+role+" live session", wt)
 	fmt.Printf("[worktree] %s @ %s (locked)\n", wt, short8(sha))
+	if deskRoots != "" && c.wantsSessionRoots(role) {
+		launchStepV("launch-session-roots", func() { deskRoots = c.prepareSessionRoots(deskRoots) })
+	}
 
 	if c.Deskd == "1" && !c.deskdUp() {
 		fmt.Fprintf(os.Stderr, "NOTICE: cell deskd is NOT up on %s — in your shell: CELL_ATTENDED=1 cellctl deskd %s\n", c.DeskdAddr, c.Name)
@@ -233,16 +236,27 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	if cockpit.Cockpit != "" {
 		fmt.Printf("[cockpit] %s=%s (%s)\n", envAssayCockpit, cockpit.Cockpit, cockpit.Why)
 	}
-	fmt.Printf("[launch] %s/%s kind=%s model=%s effort=%s provider=%s harness=%s session=%s config=%s cwd=%s desk_roots=%s (desk verbs → HOME=%s)\n",
-		c.Name, role, c.Kind, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, session, cfg, wt, orDefault(deskRoots, "unset"), c.Home)
+	fmt.Printf("[launch] %s/%s kind=%s%s model=%s effort=%s provider=%s harness=%s session=%s config=%s cwd=%s desk_roots=%s (desk verbs → HOME=%s)\n",
+		c.Name, role, c.Kind, c.identityShown(), modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, session, cfg, wt, orDefault(deskRoots, "unset"), c.Home)
 
-	env := c.telemetryEnv(c.cacheEnv(os.Environ()))
+	// A host window binds no role secret (rolesecret.go): a path variable the launching shell
+	// carried is removed, so no host window looks like, or is, a holding window.
+	env := unsetRoleSecretEnv(c.muharBudgetEnv(c.telemetryEnv(c.cacheEnv(os.Environ()))))
 	if len(performance) > 0 {
 		child := deskkit.PerfAgentContext(performance[0], perfDeskFunction(role), nil, nil)
 		env = deskkit.PerfContextEnv(env, child, false)
 	}
 	if harness != "codex" {
 		env = envSet(env, "PATH", filepath.Join(c.Dir, "shim")+string(filepath.ListSeparator)+c.Env.Get("PATH"))
+	}
+	// A peer window (#5877) is composed from this shell with every identity, git,
+	// ssh and netrc name removed and the cell's own paths and the fail-closed marker set, by the
+	// same function the custody check composes with. Both harness arms take it.
+	if c.Kind == "peer" {
+		if err := c.writePeerGitWrapper(); err != nil {
+			die("desk: %v", err)
+		}
+		env, _ = c.peerWindowEnv(env)
 	}
 	// The pinned desk-tools directory the shims above were generated against (genShims reads
 	// the same deskToolsBin), so deskboot's binary-pin step classifies them against the SAME
@@ -255,6 +269,9 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 	// The cell marker every child of this role inherits: the only proof of ownership a later
 	// reconcile accepts before it stops a process this role's dead session left behind.
 	env = c.stampCellMarker(env, role)
+	// CELL_ROLE_CONTEXT dispatch_instructions: the role's own value, or none —
+	// an inherited ASSAY_DISPATCH_INSTRUCTIONS is removed either way. Every harness carries it.
+	env = c.dispatchInstructionsEnv(role, harness, env)
 	var commsErr error
 	env, commsErr = c.deskCommsEnv(role, env)
 	if commsErr != nil {
@@ -316,6 +333,9 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 		if c.Cadence == nil {
 			argv[len(argv)-1] = codexStandingPrompt(role, argv[len(argv)-1])
 		}
+		// CELL_ROLE_CONTEXT instructions: one inline developer-instructions
+		// override before the prompt, so the standing and the cadence form both carry it.
+		argv = c.roleContextArgv(role, harness, argv)
 	} else if harness == "cursor" {
 		if err := c.prepareCursorWorkspace(role, wt); err != nil {
 			die("cursor workspace: %v", err)
@@ -325,7 +345,7 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 				die("cursor cadence: %v", err)
 			}
 		}
-		argv = cursorLaunchArgv(role, model, session, wt)
+		argv = c.cursorLaunchArgv(role, model, wt, policyRes)
 		env = cursorLaunchEnv(env)
 	} else {
 		env = envSet(env, "CLAUDE_CONFIG_DIR", cfg)
@@ -379,7 +399,7 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 		}
 		// CELL_ROLE_CONTEXT (#2438): the role's own starting context, added to whichever argv the
 		// lines above composed. Unchanged when the cell declares nothing for this role.
-		argv = c.roleContextArgv(role, argv)
+		argv = c.roleContextArgv(role, harness, argv)
 	}
 	if c.Cadence != nil {
 		c.runCadencedHarness(role, harness, argv, env, wt)

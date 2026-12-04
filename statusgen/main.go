@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// run operates in one of four modes:
+// run operates in one of five modes:
 //   - "write" (default): regenerate and write STATUS.md.
 //
 // Every mode reports two classes of hard problem — see the classification
@@ -29,8 +29,10 @@ import (
 //     whatever budget specs it is handed.
 //   - "record": diff current brief status against docs/streams/.history.jsonl
 //     and append any transitions. Single-writer, same as STATUS.md itself —
-//     wired ONLY into main's status-regen CI, run AFTER STATUS.md regenerates.
-//     Never invoked by --lint.
+//     Used by main-side workflows that record history separately.
+//   - "write-and-record": write the views, then record history from the same
+//     validated stream snapshot. Off-board failures still write the views and
+//     exit 1 before either historian runs.
 func run(root, mode string, budget []string, changed []string, scope string) int {
 	// Reset the phase-4 drive-dashboard render inputs each run (one run() call
 	// per root under --root repeats; a leftover from a previous root must never
@@ -94,10 +96,7 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	// record's findings must be counted and bounded there too, not printed one
 	// line each.
 	activeRecordIndex = nil
-	{
-		grandfathered, baseOK := closedAtBase(root, streams)
-		activeRecordIndex = buildRecordIndex(streams, grandfathered, baseOK)
-	}
+	activeRecordIndex = recordIndexFor(root, streams, lintRecordBase)
 	// Product-scoping: per-stream checks may be
 	// restricted to a single product (serves:) so one product's PR is not
 	// red-gated by another product's stream. An explicit --scope wins; otherwise
@@ -223,6 +222,9 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	// serves: coverage — a stream with no product tag can never be scoped;
 	// NOTICE it so the taxonomy stays complete as streams are added.
 	notices = append(notices, servesCoverageNotices(streams)...)
+	// GitLab CI half: an embedded pushcred/boardadd anchor older than this
+	// statusgen keeps the pipeline on an older board-push script (#5004).
+	notices = append(notices, gitlabAnchorDriftNotices(root)...)
 	// checkStreams drives WHICH briefs are validated (product-scoped under
 	// --changed/--scope); `edgeStreams` (the full house set plus archived streams)
 	// resolves cross-stream depends:/unblocks: refs so a valid dependency on an
@@ -268,6 +270,8 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	readmeTableProblems, readmeTableNotices := checkReadmeTables(checkStreams)
 	problems = append(problems, readmeTableProblems...)
 	notices = append(notices, readmeTableNotices...)
+	// milestone-support/11: the separate generated milestone region.
+	problems = append(problems, checkMilestoneRegions(checkStreams)...)
 	// #1250 ordering-gate lint (dependency-graph-design.md §6): flags gate-shaped
 	// README/brief prose ("no X before Y", "blocked on", "gated on") whose real
 	// ordering prerequisite is encoded in no `depends:`/`unblocks:` edge, so an
@@ -631,11 +635,10 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	notices = append(notices, verifyPortabilityNotices(checkStreams)...)
 	// Missing EXECUTION WITNESS (ground-truth/01, #284): a brief the README
 	// calls verified/done whose Evidence carries no record that a Verify row was
-	// actually executed. NOTICE this phase for the same reason the rule above is
-	// one — every brief closed before the witness existed lacks one by
-	// construction, and hand-writing witnesses into closed briefs to green the
-	// gate would manufacture exactly the evidence the witness exists to replace.
-	// Flip to a hard problem once the active streams are backfilled.
+	// actually executed. A NOTICE over the inherited corpus: absence alone
+	// proves neither non-execution nor closure age, and hand-writing witnesses
+	// into closed briefs would manufacture the evidence the witness replaces.
+	// New closures are gated separately by witnessAbsenceGateChecks below.
 	notices = append(notices, witnessNotices(checkStreams)...)
 	// CONTRADICTED status cell (ground-truth/02, #284): a brief the README
 	// calls verified/done whose own Evidence carries a witness recording a
@@ -960,7 +963,7 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 			fmt.Fprintln(os.Stderr, "PROBLEM:", p)
 		}
 		tail := "they do not suppress anything in this mode."
-		if mode == "write" || mode == "record" {
+		if mode == "write" || mode == "record" || mode == "write-and-record" {
 			tail = "the generated views were regenerated rather than left stale, " +
 				"because an off-board failure cannot make the board wrong."
 		}
@@ -1026,17 +1029,9 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 		// single-writer append; never reached from --lint. The append happens
 		// (the board sources passed every check that reads them), and the run
 		// still exits 1 if anything off-board failed.
-		if code := recordHistory(root, streams); code != 0 {
+		if code := recordHistorians(root, streams); code != 0 {
 			return code
 		}
-		// The DORA-timing historian rides the SAME single-writer record pass
-		// (docs/streams/.dora-timing.jsonl, sibling to .history.jsonl). It is
-		// best-effort and fail-open: a repo it cannot resolve or any REST read
-		// that fails records nothing and never fails the record job — so a
-		// could-not-check here must not change the exit code below. The reads
-		// go straight to the REST API (GH_TOKEN / GITHUB_TOKEN); they need no
-		// `gh` on the runner, which is what kept the substrate from accruing.
-		recordDoraTiming(root, newHTTPDoraTimingSource(), nowFunc())
 		if len(offBoardProblems) > 0 {
 			return 1
 		}
@@ -1084,6 +1079,9 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	fmt.Println("wrote register views (INTAKE.md, FINDINGS.md)")
 	if len(offBoardProblems) > 0 {
 		return 1
+	}
+	if mode == "write-and-record" {
+		return recordHistorians(root, streams)
 	}
 	return 0
 }
@@ -1283,20 +1281,6 @@ func (b *budgetFlags) Set(v string) error {
 	return nil
 }
 
-// statusgenVersion is the release tag this binary was built from, stamped at
-// link time by the release workflow:
-//
-//	go build -ldflags "-X main.statusgenVersion=statusgen/v0.3.0"
-//
-// It defaults to "dev" for a local `go build`/`go run`, which is the honest
-// answer: an unstamped binary is not a pinned release.
-//
-// This exists so a consumer can CHECK the pin rather than assume it. Consumers
-// pin statusgen by tag + sha256 in `.assay-versions`; until now nothing could
-// ask a running binary which release it is, so a stale install produced a stale
-// board with no signal.
-var statusgenVersion = "dev"
-
 func main() {
 	// The check:ci network-off sandbox re-executes statusgen as its in-namespace
 	// helper (netns.go, issue #1925). Dispatched first: it brings loopback up,
@@ -1348,8 +1332,20 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "witnessdigest" {
 		exitProcess(runWitnessDigest(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "delivery-bind" {
+		exitProcess(runDeliveryBind(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "preview-stamps" {
+		exitProcess(runPreviewStamps(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "verifyrun" {
 		exitProcess(runVerifyrun(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	// `statusgen rowread` — the read-only forge lane a Verify row reads through
+	// (rowread.go, #4700): a closed set of read kinds over deskread, which holds
+	// the credential in its own process. Read-only, own flag namespace.
+	if len(os.Args) > 1 && os.Args[1] == "rowread" {
+		exitProcess(runRowread(os.Args[2:], os.Stdout, os.Stderr))
 	}
 
 	// `statusgen verifyclosure` — the READ-ONLY board question "does this tree
@@ -1365,6 +1361,14 @@ func main() {
 	// in the verify-outcomes sidecar is warranted (deskevidence's sidecar gate).
 	if len(os.Args) > 1 && os.Args[1] == "verifyclosure" {
 		exitProcess(runVerifyclosure(os.Args[2:], os.Stdout, os.Stderr))
+	}
+
+	// `statusgen evidenceverdict` — the READ-ONLY landing question "may this
+	// run's verdict be appended to this brief's Evidence?" (evidenceverdict.go):
+	// a non-decisive verdict on a verified or done brief belongs in the outcome
+	// record only. deskevidence asks it before any Evidence write.
+	if len(os.Args) > 1 && os.Args[1] == "evidenceverdict" {
+		exitProcess(runEvidenceverdict(os.Args[2:], os.Stdout, os.Stderr))
 	}
 
 	// `statusgen verifyflip` — the sanctioned implemented → verified README flip
@@ -1622,6 +1626,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "verify-gate-close" {
 		exitProcess(runVerifyGateClose(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "acceptance-route" {
+		exitProcess(runAcceptanceRoute(os.Args[2:], os.Stdout, os.Stderr))
+	}
 
 	// UNKNOWN POSITIONAL SUBCOMMAND — fail closed (#1075).
 	//
@@ -1643,7 +1650,7 @@ func main() {
 		first := os.Args[1]
 		if first != "" && !strings.HasPrefix(first, "-") {
 			fmt.Fprintf(os.Stderr, "statusgen: unknown subcommand %q\n", first)
-			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, verifyrun, verifyclosure, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, regen, migrate, lint, verify-gate-close, enforcement-status, phantoms, version")
+			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, regen, migrate, lint, verify-gate-close, acceptance-route, enforcement-status, phantoms, preview-stamps, version")
 			fmt.Fprintln(os.Stderr, "(for the default regenerate, pass flags only — e.g. --root DIR, --check, --lint)")
 			exitProcess(2)
 		}
@@ -1666,6 +1673,7 @@ func main() {
 	allowEmptyRootFlag := flag.Bool("allow-empty-root", false, "allow a root whose docs/streams exists but resolves to 0 streams (default: hard PROBLEM, same class as a missing/unreadable docs/streams); with this flag it downgrades to a NOTICE, for a root that has genuinely adopted the methodology but has not authored a stream yet")
 	allNoticesFlag := flag.Bool("all", false, "--lint only: list every historical notice (a finding about a record already verified/done at the merge-base) as its own line. By default --lint prints actionable findings plus one bounded per-rule historical total; nothing is removed either way and no PROBLEM or exit code changes")
 	diffBaseFlag := flag.String("diff-base", "", "--lint only: make the lint DIFFERENTIAL against this base ref (e.g. refs/remotes/origin/main). Evaluates the register at the merge-base of HEAD and <ref> AND at the working tree, fires PROBLEM only for problems the diff INTRODUCES, demotes pre-existing base-side problems to NOTICE, and promotes an actionable NOTICE the diff introduces on an added or edited brief to PROBLEM (notice ratchet; docs/verify-row-strength.md); always prints a base-vs-diff summary line. Fails safe to a full-strength lint (nothing demoted, ratchet reported could-not-check) when the base cannot be resolved or materialised")
+	recordBaseFlag := flag.String("record-base", "", "internal, --lint only: the commit whose closed rows count as historical notices (--diff-base sets it on its inner runs)")
 	var budget budgetFlags
 	flag.Var(&budget, "budget", "word-budget check: relpath:maxwords (repeatable); overrides --lint's default of "+defaultBudgetSpec)
 	// --sibling-root (siblingmerge.go): overrides where a
@@ -1683,6 +1691,7 @@ func main() {
 	// checkouts get read. ASSAY_SIBLING_MERGE=1 (exactly "1") is the env form.
 	// `statusgen phantoms --class sibling-merge-unreconciled` needs neither.
 	flag.BoolVar(&siblingMergeFlagValue, "sibling-merge", false, "opt in to the sibling-merge-unreconciled sibling read on --lint, regen, --next-up and --roadmap (also ASSAY_SIBLING_MERGE=1); reads only repos named in DESK_ROOTS or --sibling-root")
+	writeAndRecord := flag.Bool("write-and-record", false, "regenerate the board and append its status and DORA histories after a successful write (main CI only)")
 	recordMode := flag.Bool("record", false, "append brief status transitions to docs/streams/.history.jsonl (main CI only)")
 	verifyIssuesMode := flag.Bool("verify-issues", false, "emit JSON for newly-eligible verify-gate (gate:human + verified) briefs")
 	existingMarkers := flag.String("existing-markers", "", "file of already-existing verify-gate issue markers (one per line, or raw issue bodies)")
@@ -1727,6 +1736,8 @@ func main() {
 	// unhandled one. Never invoked by --lint (no network dependency on the offline
 	// gate); never pushes or mutates GitHub issues (read-only there).
 	scanIssuesMode := flag.Bool("scan-issues", false, "emit placeholder briefs for unhandled OPEN issues across the fixed repo set (reads gh; writes files, never STATUS.md)")
+	scanJudgments := flag.String("judgments", "", "with --scan-issues: a file of recorded intake judgments (intake-handoff-v1, JSON lines); the scan publishes each placeholder's latest recorded judgment as <stem>.handoff.json and sets its handoff keys. Absent file: the scan runs as without it")
+	scanTarget := flag.String("scan-target", "", "with --scan-issues --judgments: the owner/repo this scan's delta is committed to. Free text in a judgment is published only when this repo is marked private in the roster AND the root's origin push destination names it; absent, the root counts as public")
 	scanDryRun := flag.Bool("dry-run", false, "with --scan-issues / --transcribe-scan / --auto-flip-model: list what WOULD happen without writing (the --transcribe-scan `--check` surface)")
 	// --transcribe-scan is the SAME-REPO scan transcriber (scan-lane/01, R-7): it
 	// re-derives the issue-loop placeholder delta for the home repo directly on the
@@ -1841,7 +1852,7 @@ func main() {
 	consumersMode := flag.Bool("consumers", false, "corroborate the consumers: routing claims of the briefs this branch touches against its own diff (exit 1 = a claim is DISPROVED, 2 = the diff could not be taken)")
 	consumersDelivery := flag.String("delivery", "", "--consumers: immutable full delivery commit SHA; requires --brief and --base set to its first parent; evaluates delivered claims and tree, never the working tree")
 	consumersBase := flag.String("base", remoteMainRef, "--consumers: base ref for the three-dot diff; with --brief and no --base/--delivery, a brief the diff does not carry is pinned to the delivery its committed Verification-Table marker records (first parent as base), else COULD-NOT-CHECK")
-	consumersBrief := flag.String("brief", "", "--consumers: check only this brief (<stream>/<NN>); default = every brief file in the diff")
+	consumersBrief := flag.String("brief", "", "brief ID (<stream>/<NN>); optional for --consumers, required for --coverage-replay-at")
 	corroborateMode := flag.Bool("corroborate", false, "check human:<name> stamps against PR reviews/comments for corroboration (requires --pr)")
 	corroboratePRs := flag.String("pr", "", "comma-separated PR numbers (required with --corroborate; with --decision-gate, the PRs to judge)")
 	corroborateRecord := flag.String("ruling-record", "", "with --corroborate instead of --pr: corroborate ONE decision record (repo-relative docs/streams/decisions/<name>.md) through its ruling: link, outside any PR (exit 0 = corroborated, 1 = not, 2 = could-not-check)")
@@ -1913,6 +1924,7 @@ func main() {
 	nextUpMode := flag.Bool("next-up", false, "emit the DISPATCH queue as JSON: the claim-filtered, capped Next-up selection (todo/in-progress, unclaimed, eligible) plus the held-back decomposition (eligible/shown/heldByStreamCap/heldBySpan/claimsKnown). NOT --gate-scores, which is the awaiting-verification backlog")
 	eligibilityMode := flag.Bool("eligibility", false, "emit the eligibility evaluator's verdict for every brief (graph-execution/01): gates:/feathers:/depends: become gating, with a reason. One line per brief (`<id>  <verdict>  <holds…>`), or --json for the full {id,verdict,holds,notices} structure. Exit 0 on any verdict; exit 2 when the tree cannot be read. Offline by construction — a forge-backed gate reports could-not-check regardless of --forge")
 	coverageMode := flag.Bool("coverage", false, "emit the evidence coverage verdict for every brief (graph-execution/03): every mandatory claim (its own Verify rows, plus a bound pattern node's mandatory evidence) must resolve `pass` at the item's revision or the brief is `held`, with the first reason. One line per brief (`<id> released|held <n-claims> <reason>`), or --json for the full {brief,released,claims} structure. Exit 0 on any verdict; exit 2 when the tree cannot be read. Offline by construction, same discipline as --eligibility")
+	coverageReplayAt := flag.String("coverage-replay-at", "", "with --coverage --brief, compare one brief's coverage at HEAD and a full local ancestor commit SHA; read-only, no closure credit")
 	clusterPendingQueueMode := flag.Bool("cluster-pending-queue", false, "emit the pod verify runner's worklist as JSON (verdict-lane/07): the briefs code-verified but cluster-pending — status implemented, every declared `check:cluster` probe parked by the offline lane (a could-not-check marker in Evidence), no VERIFY:FAIL. Each entry carries completion: flip (gate:model, no risk axis yes) or evidence-only (land Evidence, human signs). Read-only, STATUS.md-free")
 	// Gate-effectiveness telemetry: override rate, catch
 	// rate, ceremonial-gate detection. Self-contained diagnostic sub-command,
@@ -1935,6 +1947,10 @@ func main() {
 	changedOnlyFlag := flag.String("changed-only", "", "--lint only: LOCAL pre-push convenience — comma-separated repo-relative paths; scopes the lint to them and prints a loud banner naming what was examined. REFUSES (non-zero, no override) when it detects it is running inside the CI gate (GITHUB_ACTIONS=true) — the CI gate always runs the full unscoped --lint. Mutually exclusive with --changed")
 	scopeFlag := flag.String("scope", "", "restrict per-stream lint to one product (serves:): example-app|example-service|assay|platform; overrides --changed derivation")
 	parseMainFlags()
+	if *coverageReplayAt != "" && (!*coverageMode || *consumersBrief == "" || *consumersMode || *lintMode) {
+		fmt.Fprintln(os.Stderr, "statusgen: --coverage-replay-at requires --coverage and --brief, and cannot be used with --consumers or --lint")
+		exitProcess(2)
+	}
 	if *consumersDelivery != "" && !*consumersMode {
 		fmt.Fprintln(os.Stderr, "statusgen: --delivery requires --consumers")
 		exitProcess(2)
@@ -1975,6 +1991,11 @@ func main() {
 	// mean something only for a plain single-root --lint; refuse the rest rather
 	// than accept a flag that silently does nothing.
 	lintDetailAll = *allNoticesFlag
+	lintRecordBase = *recordBaseFlag
+	if *recordBaseFlag != "" && (!*lintMode || *diffBaseFlag != "") {
+		fmt.Fprintln(os.Stderr, "statusgen: --record-base is set by --diff-base on its inner --lint runs; it does not combine with --diff-base or another mode")
+		exitProcess(2)
+	}
 	lintJSONMode = *lintMode && *doraJSON
 	if *allNoticesFlag && !*lintMode {
 		fmt.Fprintln(os.Stderr, "statusgen: --all is only valid with --lint")
@@ -2055,6 +2076,9 @@ func main() {
 				name, len(resolvedRoots))
 			exitProcess(2)
 		}
+	}
+	if *coverageReplayAt != "" {
+		exitProcess(runCoverageReplay(*root, *consumersBrief, *coverageReplayAt, *doraJSON, os.Stdout, os.Stderr))
 	}
 
 	// Wire the alarm-KPI thresholds before any run — the
@@ -2163,13 +2187,21 @@ func main() {
 	// Issue scanner: self-contained, same STATUS.md-free discipline
 	// as the verify-gate modes. READ-only against GitHub — it lists issues and
 	// writes local placeholder files; it never creates or mutates an issue.
+	if (*scanJudgments != "" || *scanTarget != "") && !*scanIssuesMode {
+		fmt.Fprintln(os.Stderr, "statusgen: --judgments and --scan-target apply to --scan-issues only")
+		exitProcess(2)
+	}
+	if *scanTarget != "" && *scanJudgments == "" {
+		fmt.Fprintln(os.Stderr, "statusgen: --scan-target is the commit target for --judgments; pass both or neither")
+		exitProcess(2)
+	}
 	if *scanIssuesMode {
 		// #1223/#1255: ALL THREE forge reads route through the native forge (via the `deskread`
 		// verb), never a `gh` shell-out — the OPEN-issue list (defaultScanIssueLister, #1223),
 		// the un-block comment read and the trust-gate bless read (defaultScanCommentLister,
 		// defaultScanBlessChecker, #1255). A `gh` read left on this path 401s on every rostered
 		// repo under scanloop's replaced HOME.
-		exitProcess(runScanIssues(*root, *scanDryRun, defaultScanIssueLister, defaultScanCommentLister, defaultScanBlessChecker, defaultScanLabelHoldChecker))
+		exitProcess(runScanIssuesWith(*root, *scanDryRun, scanPublishOpts{Judgments: *scanJudgments, Target: *scanTarget}, defaultScanIssueLister, defaultScanCommentLister, defaultScanBlessChecker, defaultScanLabelHoldChecker))
 	}
 	// Same-repo scan transcriber (scan-lane/01, R-7): self-contained,
 	// STATUS.md-free. The workflow's "run" step. INERT until the R-7 sign-off
@@ -2350,10 +2382,10 @@ func main() {
 		exitProcess(runFlow(*root, *forgeMode, *doraJSON, *since, *doraTimingUntil, *ciHoursPerDay))
 	}
 	if *firstPassYieldMode {
-		exitProcess(runFirstPassYield(*root, *since, *doraTimingUntil, *doraJSON, ghBFPRSource{}))
+		exitProcess(runFirstPassYield(*root, *since, *doraTimingUntil, *doraJSON, defaultBFPRSource))
 	}
 	if *reviewReworkMode {
-		exitProcess(runReviewRework(*root, *since, *doraTimingUntil, *doraJSON, ghBFPRSource{}))
+		exitProcess(runReviewRework(*root, *since, *doraTimingUntil, *doraJSON, defaultBFPRSource))
 	}
 	if *decisionLatencyMode {
 		exitProcess(runDecisionLatency(*root, *since, *doraTimingUntil, *doraJSON, defaultDecisionQueueSource))
@@ -2362,7 +2394,7 @@ func main() {
 		exitProcess(runNetFlow(*root, *since, *doraTimingUntil, *doraJSON))
 	}
 	if *assayScoreMode {
-		exitProcess(runAssayScore(*root, *since, *doraTimingUntil, *doraJSON, ghBFPRSource{}, defaultDecisionQueueSource))
+		exitProcess(runAssayScore(*root, *since, *doraTimingUntil, *doraJSON, defaultBFPRSource, defaultDecisionQueueSource))
 	}
 	// Roadmap deck overview + per-stream pages — RETAINED (Ian ruling #1213).
 	// DevLake feeds INTO these internal pages; roadmapdora.go computes the DORA
@@ -2548,6 +2580,8 @@ func main() {
 		mode = "check"
 	case *recordMode:
 		mode = "record"
+	case *writeAndRecord:
+		mode = "write-and-record"
 	}
 	// Budget specs are resolved PER ROOT inside runRoots (bare --lint defaults to
 	// the same spec CI enforces, and drops itself on a root with no
@@ -2590,24 +2624,20 @@ func main() {
 			changedPaths = append(changedPaths, r.Paths...)
 		}
 	}
-	// Differential register lint: --diff-base makes --lint compare the
-	// register at the base against the working tree, firing PROBLEM only for
-	// diff-introduced problems. Meaningful only in lint mode — an ordinary
-	// regen/check/record has no PR base to diff against.
-	if *diffBaseFlag != "" {
-		if mode != "lint" {
-			fmt.Fprintln(os.Stderr, "statusgen: --diff-base is only valid with --lint")
-			exitProcess(2)
-		}
-		exitProcess(runDiffLintRoots(resolvedRoots, *diffBaseFlag, budgetSpecs, *changedFile, *scopeFlag))
+	// Validate the differential-mode option before any reader preflight.
+	if *diffBaseFlag != "" && mode != "lint" {
+		fmt.Fprintln(os.Stderr, "statusgen: --diff-base is only valid with --lint")
+		exitProcess(2)
 	}
-	// Brief-reading version gate (derived-board/06 §6): a STAMPED statusgen below
-	// v1.0.0 refuses to read a brief-v2 tree (exit 6), pointing at
-	// assay:upgrade-assay. An unstamped local build reports "dev" and behaves as
-	// latest, so running from source is never gated. This is the SEPARATE, release-
-	// boundary control alongside parseBriefFile's #271 fail-closed trap.
+	// Capability and retained release-boundary refusals cover both ordinary
+	// and differential readers before they inspect the selected records.
 	if gate := refuseIfTreeTooNew(resolvedRoots, statusgenVersion, os.Stderr); gate != 0 {
 		exitProcess(gate)
+	}
+	// Differential register lint compares the base and current register; it
+	// does not bypass mandatory-capability admission.
+	if *diffBaseFlag != "" {
+		exitProcess(runDiffLintRoots(resolvedRoots, *diffBaseFlag, budgetSpecs, *changedFile, *scopeFlag))
 	}
 	code := runRoots(resolvedRoots, mode, budgetSpecs, changedPaths, *scopeFlag)
 	// Opt-in telemetry (gtm/08): only after an ordinary lint/write run, and only

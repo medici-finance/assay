@@ -3,7 +3,7 @@ brief: assay:assay:graph-execution:22
 title: Shared local harness adapter with Codex and Claude qualification
 why: A fake runner proves contracts but cannot execute useful model work; a narrow adapter qualifies Codex and Claude profiles
   without multiplying orchestration implementations.
-wave: 7
+wave: 9
 depends:
 - graph-execution/20
 - graph-execution/26

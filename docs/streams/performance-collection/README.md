@@ -220,7 +220,7 @@ adapters and preservation tests; do not use missing quality evidence to justify 
 <!-- statusgen:briefs:begin -->
 | # | Brief | Wave | Effort | Status | Verified | Reviewed |
 |---|-------|------|--------|--------|----------|----------|
-| 01 | [Local performance event contract, spool and offline report](brief-01-local-performance-event-contract-spool-and-offline-report.md) | 0 | L | todo | — | — |
+| 01 | [Local performance event contract, spool and offline report](brief-01-local-performance-event-contract-spool-and-offline-report.md) | 0 | L | blocked | — | — |
 | 02 | [Producer adapters for workflow, usage and local performance](brief-02-producer-adapters-for-workflow-usage-and-local-performance.md) | 4 | L | todo | — | — |
 | 03 | [Separate TimescaleDB performance database and storage adapter](brief-03-separate-timescaledb-performance-database-and-storage-adapter.md) | 1 | L | todo | — | — |
 | 04 | [Authenticated performance ingestion API](brief-04-authenticated-performance-ingestion-api.md) | 2 | L | todo | — | — |
@@ -228,7 +228,7 @@ adapters and preservation tests; do not use missing quality evidence to justify 
 | 06 | [Collection replay, retention, recovery and release qualification](brief-06-collection-replay-retention-recovery-and-release-qualification.md) | 5 | M | todo | — | — |
 | 07 | [On-demand three-report bundle and thin skill](brief-07-on-demand-operating-reports.md) | 5 | L | todo | — | — |
 | 08 | [Daily report generation and report-pack qualification](brief-08-daily-report-generation.md) | 6 | M | todo | — | — |
-| 09 | [Bounded performance issue and repair-PR loop](brief-09-bounded-performance-repair-loop.md) | 7 | L | todo | — | — |
+| 09 | [Bounded performance issue and repair-PR loop](brief-09-bounded-performance-repair-loop.md) | 9 | L | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path and dependency waves
@@ -245,8 +245,8 @@ full managed runtime is a prerequisite for local reporting.
 - Wave 4: 02 — version-selected real source adapters after /01 and /63–65.
 - Wave 5: 07 — on-demand three-report bundle; 06 — remote-path qualification.
 - Wave 6: 08 — daily generation through the same report entrypoint.
-- Wave 7: 09 — bounded issue/repair proposal loop, held by its typed graph-execution
-  prerequisites (graph-execution/14 and /26 are wave 6, /16 wave 5). Those external
+- Wave 9: 09 — bounded issue/repair proposal loop, held by its typed graph-execution
+  prerequisites (graph-execution/14 is wave 6, /26 wave 8, /16 wave 5). Those external
   prerequisites can dominate delivery time.
 
 The remote path remains `01 → 03 → 04 → 06`, with 02 and 05 also required by 06.
@@ -370,6 +370,7 @@ No historical work/agent/cost inference, recursive child charging or default-pro
 Current local reporting path: `/01 + /63 → /64 and /65 → /02 → /07 → /08`.
 Waves 0,2,3,4,5,6 reflect that path; /09 remains wave 7 due to independent runtime inputs.
 Separate DB/API work /03–05 still starts from /01 and does not block local v3 or reports.
+Waves recalculated 2026-12-03 (#7811): /09 is wave 9, one after graph-execution/26 (wave 8).
 
 ### Query/cache versus provider reporting
 

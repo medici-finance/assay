@@ -39,7 +39,7 @@ consumers:
 
 ## Context
 
-- `tools/release/install-object-client.sh` is a maintained workflow entrypoint at `caf3ef11d9a387218d0128ba90210ea55b30f9b3`: bash; one required job-local destination positional argument, no flags.
+- `tools/release/install-object-client.sh` (future: re-landed with the release object handoff, which #5089 reverted) was a maintained workflow entrypoint at `caf3ef11d9a387218d0128ba90210ea55b30f9b3`: bash; one required job-local destination positional argument, no flags.
 - The existing checker refuses a shipped launcher hidden by a library exclusion. This
   authoring gives it a real pending owner; no checker or ownership budget is changed.
 - `/16` supplies the reference adapter; `/46` owns the existing release command migration,
@@ -98,7 +98,7 @@ Default if no answer: hold the affected implementation, leaving its current entr
 | 3 | check +flow | `cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLIConfigFlow$'` | exit 0; declared precedence, unset/empty and paths reach the typed handler byte-identically |
 | 4 | check +flow | `cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLILegacyForms$'` | exit 0; current workflow argv/exit forms preserved; malformed input refuses before handler effects |
 | 5 | check +flow | `cd tools/desk && go test -count=1 -v ./cmd/deskrelease -run '^TestCLIAdmissionBoundary$'` | exit 0; original domain refusals hold both through the adapter and with parsing bypassed |
-| 6 | check +mutation | `cd tools/desk && go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desktools-v2-79.json` | exit 0; healthy baseline, distinct caught control, all Task mutations caught, zero survivor/unapplied, exact restoration |
+| 6 | check +mutation | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-79.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | exit 0; healthy baseline, distinct caught control, all Task mutations caught, zero survivor/unapplied, exact restoration; the command compares muhar's last line itself (`n` is the spec's mutation count), because muhar exits 0 when a mutation survives or cannot be applied |
 | 7 | check | `python3 -B -m unittest discover -s tools/release -p '*_test.py' -v` | exit 0; every original release fixture retained and passing |
 | 8 | check +dereference | `cd tools/desk && CLI_OWNER=desktools-v2/79 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$'` | exit 0; actual Go delegation and owner conformance, not a pending row claimed complete |
 | 9 | check | `cd tools/desk && go test -count=1 ./cmd/deskrelease && go vet ./cmd/deskrelease` | exit 0; full existing owner package remains green |

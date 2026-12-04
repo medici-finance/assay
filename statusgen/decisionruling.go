@@ -77,8 +77,10 @@ import (
 // It is NEVER looked up in the human-login map.
 const decisionPlaceholderName = "<name>"
 
-// rulingURLGrammar is the one documented ruling-link form, quoted in messages.
-const rulingURLGrammar = "https://github.com/<owner>/<repo>/issues/<N>#issuecomment-<ID>"
+// rulingURLGrammar names the documented ruling-link forms, quoted in messages:
+// a GitHub issue comment, or a GitLab issue note on the configured GitLab host
+// (rulinggitlab.go, #7252).
+const rulingURLGrammar = "https://github.com/<owner>/<repo>/issues/<N>#issuecomment-<ID> (or, on a GitLab-hosted repository, " + gitlabRulingURLGrammar + ")"
 
 // decisionRulingURLRe is rulingURLGrammar as a regexp. Anchored at both ends: a
 // pull-request URL, a bare issue URL, a comment on a different host, or trailing
@@ -93,16 +95,20 @@ var issueAPIURLRe = regexp.MustCompile(`/repos/([^/]+)/([^/]+)/issues/([0-9]+)$`
 
 // rulingLink is a parsed ruling: URL.
 type rulingLink struct {
-	Repo      string // "owner/repo"
+	Repo      string // "owner/repo"; on GitLab the full project path
 	Issue     int
-	CommentID int64
+	CommentID int64 // the GitHub comment id, or the GitLab note id
+	// GitLab marks a GitLab issue-note link; Host is then its (configured) host.
+	GitLab bool
+	Host   string
 }
 
-// parseRulingURL parses a ruling: value against the one documented grammar.
+// parseRulingURL parses a ruling: value against the documented grammars: the
+// GitHub form, or the GitLab form on the configured GitLab host only.
 func parseRulingURL(raw string) (rulingLink, bool) {
 	m := decisionRulingURLRe.FindStringSubmatch(strings.TrimSpace(raw))
 	if m == nil {
-		return rulingLink{}, false
+		return parseGitLabRulingURL(raw)
 	}
 	n, err1 := strconv.Atoi(m[3])
 	id, err2 := strconv.ParseInt(m[4], 10, 64)
@@ -143,13 +149,18 @@ type decisionRecordStamp struct {
 
 // rulingOutcome is the resolved verdict for one record's ruling link.
 type rulingOutcome struct {
-	Body    string       // authenticated, unedited human comment, populated only on success
-	Present bool         // the record carries a ruling: (or could not be read)
-	Reason  rulingReason // rulingOK on a pass
-	Detail  string       // human-readable evidence (pass) or explanation (refusal)
-	Author  string       // the ruling comment's author login, when observed
-	Name    string       // the human name the author resolved to, on a pass
-	Names   []string     // the record's real decided-by names (empty = placeholder)
+	// ObservedHuman/ObservedBody record a same-issue, non-bot, mapped-author
+	// observation even when later checks refuse. They supply NO ruling or
+	// acceptance authority; adapters may use them only to retain a hold.
+	ObservedHuman string
+	ObservedBody  string
+	Body          string       // authenticated, unedited human comment, populated only on success
+	Present       bool         // the record carries a ruling: (or could not be read)
+	Reason        rulingReason // rulingOK on a pass
+	Detail        string       // human-readable evidence (pass) or explanation (refusal)
+	Author        string       // the ruling comment's author login, when observed
+	Name          string       // the human name the author resolved to, on a pass
+	Names         []string     // the record's real decided-by names (empty = placeholder)
 }
 
 // rulingOutcomes maps a DR record file (stamp.File) to its outcome.
@@ -195,7 +206,7 @@ func rulingStampResult(s stamp, o rulingOutcome) corroborateResult {
 				Verdict: verdictCorroborated,
 				Login:   o.Author,
 				Evidence: fmt.Sprintf("ruling comment by %s (mapped human %q) on this record's decision issue: %s",
-					o.Author, o.Name, o.Detail),
+					scanShownMapped(o.Author), o.Name, o.Detail),
 			}
 		}
 		// A co-signer: the record's ruling link is present and resolves, but to a
@@ -205,7 +216,7 @@ func rulingStampResult(s stamp, o rulingOutcome) corroborateResult {
 			Verdict: verdictMissing,
 			Login:   o.Author,
 			Evidence: fmt.Sprintf("ruling %s: the ruling comment %s is by %s (mapped human %q), but decided-by also names human:%s — a ruling link corroborates only the human who wrote it (registers-v1 §7.5)",
-				rulingWrongAuthor, o.Detail, o.Author, o.Name, s.Name),
+				rulingWrongAuthor, o.Detail, o.Author, scanShownMapped(o.Name), s.Name),
 		}
 	}
 	reason, detail := o.Reason, o.Detail
@@ -253,6 +264,19 @@ type rulingIssue struct {
 type rulingIssueBinding struct {
 	what  string
 	rules func(iss rulingIssue, link rulingLink) bool
+	// allowPull admits a pull-request conversation comment. Only an
+	// Evidence-Repair approval sets it (#6616); every decision record still
+	// refuses a pull request.
+	allowPull bool
+	// comment, when set, is a further rule on the comment body, run after it
+	// names the record; a non-empty result refuses with that detail. Only an
+	// Evidence-Repair approval sets it (#6616).
+	comment func(body string) string
+	// subject, when set, binds the ruling to the exact work subject after the
+	// issue is shown to rule on the record (milestone-support/09): the comment
+	// body and the forge's creation time, and the current issue body. A
+	// non-empty reason refuses with that detail.
+	subject func(comment, createdAt, issueBody string) (rulingReason, string)
 }
 
 // resolveRulingOn is resolveRuling with condition 6 supplied by the caller. Every
@@ -288,6 +312,10 @@ func resolveRulingOn(c *ghClient, prRepo string, rec decisionRecordStamp, humanL
 	}
 	if !strings.EqualFold(link.Repo, prRepo) {
 		return refuse(rulingUnrelatedIssue, "ruling links %s#%d, outside %s where the record lives — a decision issue for this record is in its own repository", link.Repo, link.Issue, prRepo)
+	}
+	if link.GitLab {
+		// A GitLab note is read through deskread, never this GitHub client.
+		return resolveGitLabRuling(out, link, rec, humanLogins, binding)
 	}
 	if c == nil {
 		return refuse(rulingUnresolvable, "no forge client — the ruling link could not be resolved")
@@ -330,6 +358,16 @@ func resolveRulingOn(c *ghClient, prRepo string, rec decisionRecordStamp, humanL
 		return refuse(rulingUnrelatedIssue, "comment %d sits on %s#%s, not on %s#%d as the ruling link claims", link.CommentID, onRepo, onNum, link.Repo, link.Issue)
 	}
 
+	// Preserve restrictive observations without changing any legacy verdict,
+	// check ordering or successful Body/Name semantics. Parent binding above
+	// already prevents a foreign comment from holding this issue's receipt.
+	if !strings.EqualFold(cm.User.Type, "Bot") && !strings.HasSuffix(strings.ToLower(cm.User.Login), "[bot]") {
+		out.ObservedHuman = humanNameForLogin(humanLogins, cm.User.Login)
+		if out.ObservedHuman != "" {
+			out.ObservedBody = cm.Body
+		}
+	}
+
 	// 2b. The comment is unedited: the text a reviewer reads must be the text the
 	// human wrote. Timestamps that cannot be read cannot show that — a
 	// could-not-check (unresolvable-link), never a pass.
@@ -347,35 +385,25 @@ func resolveRulingOn(c *ghClient, prRepo string, rec decisionRecordStamp, humanL
 	if strings.EqualFold(cm.User.Type, "Bot") || strings.HasSuffix(strings.ToLower(cm.User.Login), "[bot]") {
 		return refuse(rulingBotAuthor, "comment %d is authored by %s (type %q) — a bot account is not a human allowed to decide", link.CommentID, cm.User.Login, cm.User.Type)
 	}
+	// 3b. Only a personal account rules: the forge's account type must read
+	// User. A type the payload leaves out could not be checked (never read as
+	// User); any other type — an organization, a mannequin, one the forge adds
+	// later — is refused as a non-human author, whatever the map says about its
+	// login.
+	if strings.TrimSpace(cm.User.Type) == "" {
+		return refuse(rulingUnresolvable, "comment %d on %s: the payload names no account type for %s — whether a personal account wrote it could not be checked", link.CommentID, link.Repo, cm.User.Login)
+	}
+	if !strings.EqualFold(cm.User.Type, "User") {
+		return refuse(rulingBotAuthor, "comment %d is authored by %s (type %q) — only a personal account of type User can rule", link.CommentID, cm.User.Login, cm.User.Type)
+	}
 
 	// 4. The author maps to a human allowed to decide — and to THE human the stamp
 	// names, when it names one.
-	if len(rec.Names) > 0 {
-		matched := ""
-		var want []string
-		for _, n := range rec.Names {
-			login, known := humanLogins[n]
-			if !known {
-				want = append(want, fmt.Sprintf("human:%s (no mapping in %s)", n, scanEnvHumanLoginMap))
-				continue
-			}
-			want = append(want, fmt.Sprintf("human:%s → %s", n, login))
-			if strings.EqualFold(login, cm.User.Login) {
-				matched = n
-				break
-			}
-		}
-		if matched == "" {
-			return refuse(rulingWrongAuthor, "comment %d is authored by %s, but decided-by names %s", link.CommentID, cm.User.Login, strings.Join(want, ", "))
-		}
-		out.Name = matched
-	} else {
-		name := humanNameForLogin(humanLogins, cm.User.Login)
-		if name == "" {
-			return refuse(rulingWrongAuthor, "comment %d is authored by %s, which maps to no human in %s — not a human allowed to decide", link.CommentID, cm.User.Login, scanEnvHumanLoginMap)
-		}
-		out.Name = name
+	name, why := rulingAuthorName(rec, humanLogins, cm.User.Login)
+	if why != "" {
+		return refuse(rulingWrongAuthor, "comment %d is authored by %s, %s", link.CommentID, cm.User.Login, why)
 	}
+	out.Name = name
 
 	// 5. The comment names THIS record, in text the human wrote (and, by 2b, did
 	// not edit afterwards). The issue-body marker checked in 6 is editable after
@@ -383,6 +411,11 @@ func resolveRulingOn(c *ghClient, prRepo string, rec decisionRecordStamp, humanL
 	// to the record.
 	if !commentNamesRecord(cm.Body, rec.ID) {
 		return refuse(rulingRecordNotNamed, "comment %d on %s does not name the record %s — the ruling comment must name the record it rules on", link.CommentID, link.Repo, rec.ID)
+	}
+	if binding.comment != nil {
+		if why := binding.comment(cm.Body); why != "" {
+			return refuse(rulingRecordNotNamed, "comment %d on %s %s", link.CommentID, link.Repo, why)
+		}
 	}
 
 	// 6. The issue is a decision issue for THIS record.
@@ -400,11 +433,18 @@ func resolveRulingOn(c *ghClient, prRepo string, rec decisionRecordStamp, humanL
 	if jerr := json.Unmarshal(ibody, &iss); jerr != nil {
 		return refuse(rulingUnresolvable, "issue %s#%d: HTTP 200 but the payload did not parse", link.Repo, link.Issue)
 	}
-	if len(iss.PullRequest) > 0 && string(iss.PullRequest) != "null" {
+	if !binding.allowPull && len(iss.PullRequest) > 0 && string(iss.PullRequest) != "null" {
 		return refuse(rulingUnrelatedIssue, "%s#%d is a pull request, not a decision issue", link.Repo, link.Issue)
 	}
 	if !binding.rules(rulingIssue{Body: iss.Body}, link) {
 		return refuse(rulingUnrelatedIssue, "%s#%d carries no decision-gate marker for %s — the comment is not on this record's decision issue", link.Repo, link.Issue, binding.what)
+	}
+
+	// 7. The ruling binds the exact work subject (only when the caller says so).
+	if binding.subject != nil {
+		if r, why := binding.subject(cm.Body, cm.CreatedAt, iss.Body); r != rulingOK {
+			return refuse(r, "comment %d on %s#%d: %s", link.CommentID, link.Repo, link.Issue, why)
+		}
 	}
 
 	out.Reason = rulingOK
@@ -415,6 +455,31 @@ func resolveRulingOn(c *ghClient, prRepo string, rec decisionRecordStamp, humanL
 	}
 	out.Detail = url
 	return out
+}
+
+// rulingAuthorName is condition 4 for both forges: the author login maps to a
+// human allowed to decide — and to THE human the record names, when it names one.
+// A non-empty why is the refusal detail, following "authored by <login>, ".
+func rulingAuthorName(rec decisionRecordStamp, humanLogins map[string]string, login string) (name, why string) {
+	if len(rec.Names) == 0 {
+		if name = humanNameForLogin(humanLogins, login); name == "" {
+			return "", fmt.Sprintf("which maps to no human in %s — not a human allowed to decide", scanEnvHumanLoginMap)
+		}
+		return name, ""
+	}
+	var want []string
+	for _, n := range rec.Names {
+		l, known := humanLogins[n]
+		if !known {
+			want = append(want, fmt.Sprintf("human:%s (no mapping in %s)", n, scanEnvHumanLoginMap))
+			continue
+		}
+		want = append(want, fmt.Sprintf("human:%s → %s", n, scanShownMapped(l)))
+		if strings.EqualFold(l, login) {
+			return n, ""
+		}
+	}
+	return "", "but decided-by names " + strings.Join(want, ", ")
 }
 
 // humanNameForLogin reverse-resolves a login through the human-login map. ""
@@ -573,12 +638,16 @@ func isDecisionRecordPath(path string) bool {
 // diff ADDS OR EDITS (at least one added line), in first-seen order. A declared fixture corpus is skipped
 // exactly as stampsInDiff skips it.
 func decisionRecordsInDiff(root, diff string) []string {
+	return decisionRecordsInAddedLines(addedDiffLines(root, diff))
+}
+
+func decisionRecordsInAddedLines(added []diffAddedLine) []string {
 	var out []string
 	seen := map[string]bool{}
 	// The one shared diff walker (addedDiffLines, corroboratescope.go) already skips
 	// a declared fixture corpus; a decision record is never a .patch file, so the
 	// walker's embedded-patch rule never touches this lane.
-	for _, al := range addedDiffLines(root, diff) {
+	for _, al := range added {
 		cur := al.File
 		if cur == "" || seen[cur] || !isDecisionRecordPath(cur) {
 			continue
@@ -600,13 +669,17 @@ func decisionRecordsInDiff(root, diff string) []string {
 // (record-not-named, with a detail naming the missing id); the register lint reports
 // the same record.
 func loadDecisionRecordStamp(root, file string) decisionRecordStamp {
-	rec := decisionRecordStamp{File: file}
 	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
+	return parseDecisionRecordStamp(file, string(raw), err)
+}
+
+func parseDecisionRecordStamp(file, content string, err error) decisionRecordStamp {
+	rec := decisionRecordStamp{File: file}
 	if err != nil {
 		rec.LoadErr = err.Error()
 		return rec
 	}
-	fm, _, ferr := splitFrontmatter(string(raw))
+	fm, _, ferr := splitFrontmatter(content)
 	if ferr != nil {
 		rec.LoadErr = ferr.Error()
 		return rec
@@ -724,7 +797,10 @@ func resolveDecisionRulings(c *ghClient, root, repo string, recs []decisionRecor
 	return out
 }
 
-// rulingForgeClient builds the production client. The token comes from GH_TOKEN,
+// rulingForgeClient builds the production client. Inside an admitted verifyrun
+// or an admitted Verify row it carries only the verifier's run-scoped read-only
+// credential (admittedForgeClient), and without one every read is a
+// could-not-check. Everywhere else the token comes from GH_TOKEN,
 // then GITHUB_TOKEN, then `gh auth token` — the same credential the rest of
 // --corroborate reaches through the gh CLI. An empty token still reaches a public
 // repository; a private one then 404s, which fails closed (deleted-comment).
@@ -737,6 +813,12 @@ func resolveDecisionRulings(c *ghClient, root, repo string, recs []decisionRecor
 // makes no request at all: every read is answered with the refusal, which the
 // resolver reports as unresolvable, a could-not-check.
 func rulingForgeClient() *ghClient {
+	// Inside an admitted verifyrun, or an admitted Verify row, the forge is read
+	// only with the verifier's run-scoped read-only credential. No variable and
+	// no stored login is consulted there (runcredential.go, #6746).
+	if c := admittedForgeClient(); c != nil {
+		return c
+	}
 	tok := strings.TrimSpace(os.Getenv("GH_TOKEN"))
 	if tok == "" {
 		tok = strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))

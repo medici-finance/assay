@@ -22,7 +22,7 @@ ruling: "https://github.com/medici-finance/assay/issues/4401#issuecomment-639933
 design: DR-cell-stop-flags
 issues: []
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-10-14 by a worker-desk fan-out session (assay:author-brief, opus-5.5; requested by the driver)
 sources:
   - "Driver request 2026-10-14: a `drain <cell>` that drains the loops first and then shuts down; the driver's stated preference (relayed, pending ratification via the medici-finance/assay#2890 merge): drain/pause/resume/restart/handoff are runner-lifecycle states and transitions, with today's STOP-flag/cadence mechanism labelled interim"
@@ -112,13 +112,13 @@ The ruling keeps the implementation already on main, delivered by medici-finance
 |---|-------|---------|--------|
 | 1 | check | `go -C tools/desk test ./internal/deskkit/ -run 'TestGuardCellStop' -count=1 -v` | `--- PASS` — with the marker `cell=a`: `STOP.cell.a` stops; `STOP.cell.a.worker-desk` stops worker-desk only; `STOP.cell.b` does not stop it; with no marker, no cell flag stops it |
 | 2 | check | `go -C tools/desk test ./internal/deskkit/ -run 'TestGuardCellStopNeverClears' -count=1 -v` | `--- PASS` — `STOP` present plus a cell marker for a different cell is still a stop |
-| 3 | check | `go -C tools/desk test ./internal/deskkit/ -run 'TestCellNameRejectsTraversal' -count=1 -v` | `--- PASS` — a marker value of `../x` or `a/b` is refused exit 6 and builds no path |
+| 3 | check | `go -C tools/desk test ./internal/deskkit/ -run 'TestCellNameRejectsTraversal' -count=1 -v` | `--- PASS` — a marker value of `../x` or `a/b` is refused `exit 6` and builds no path |
 | 4 | check +dereference | `grep -c 'STOP.cell.' plugins/assay/skills/pr-review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md` | every file ≥ 1 |
 | 4b | check | `go -C tools/desk test ./internal/deskkit/ -run 'TestSkillStopSnippetGuardBypassed' -count=1 -v` | `--- PASS` — the iteration-boundary snippet extracted from each of the three SKILL.md files, run in a temp HOME with the marker `cell=a`, `STOP.cell.a` present and no Guard on PATH, exits the loop and names the flag (the skill layer holds with the Guard layer absent) |
 | 4c | check | `go -C tools/desk test ./cmd/cellctl/ -run 'TestStampCellMarkerReplacesInherited\|TestCockpitLaunchCarriesNoMarker' -count=1 -v` | `--- PASS` for both — #2880's (PR #2884) tests: every launched process carries `ASSAY_CELL`, `ASSAY_CELL_DIR` and `ASSAY_CELL_ROLE` (an inherited marker is replaced), and a cockpit launch carries no marker. Both tests are on main since #2884 merged (2026-10-14) |
 | 5 | gate:model +flow | In a temp HOME: set the marker `cell=a`, touch `STOP.cell.a`, then run an outward verb such as `deskfile check` with `DESK_LOOP=worker-desk` | the Guard refuses with the stop exit code, naming `STOP.cell.a`. Remove the flag and the same command proceeds. With the skill-body check bypassed, the Guard alone still refuses. |
 | 6 | check | `statusgen --root . --lint` | exit 0 |
-| 6a | check | `statusgen --root . --consumers --brief desk-containers/16` | exit 0 — the `consumers:` routing holds against the branch diff |
+| 6a | check | `statusgen --root . --consumers --brief desk-containers/16 --delivery ab8c472905b1e57c1c6b89f9f13fbd08486c2a01 --base 06696f067b409a1fd40ddf8e9fe5b63481fb31a6` | exit 0 — the `consumers:` routing holds against the branch diff |
 | 6b | check +mutation | `go -C tools/desk run ./cmd/muhar -spec cmd/deskboard/cellstopbanner-mutations.json` | exit 0 — baseline GREEN, positive control CAUGHT, `Totals: 3 caught, 0 NOT CAUGHT, 0 could-not-mutate`. The three mutants are planted in `tools/desk/cmd/deskboard/main.go`'s stop banner and each reddens `TestBannerShowsCellStopFlags` (`go -C tools/desk test ./cmd/deskboard/ -run '^TestBannerShowsCellStopFlags$' -count=1 -v` is `--- PASS` unmutated): the INERT tag dropped (a flag that halts nothing reads as armed), the INERT tag inverted (a live `STOP.cell.<cell>[.<loop>]` flag reads as inert), and the banner's read of active flags switched off (a cell-scoped drain is invisible on every board read) |
 
 ## Evidence
@@ -176,6 +176,64 @@ RISK-VALUE: NAMED, NOT DERIVED — cellStopPrefix = "STOP.cell." @ tools/desk/in
 RISK-VALUE: N/A — exit codes 3 and 6 @ tools/desk/internal/deskkit/exitcodes.go:44,55 — existing shared constants reused, not new values.
 
 **VERIFY: BLOCKED** — (blocker: #4560, check-definition; also #4823) no obligation was observed to fail. Rows 1, 2, 4, 4b, 4c, 5 and 6b pass: 7 of 10. Row 3 meets its obligation but gets no credit, because the instrument records fail from the "exit 6" wording in its Expect cell. Row 6 is could-not-run while main's lint is red on desktools-v2/65 (#4823). Row 6a is could-not-run because its command has no delivery or base binding on merged main (#4560 class); with that binding supplied, it disproves one out-of-scope claim on a one-line prose edit. Gate human: Evidence only, no status change.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `go -C tools/desk test ./internal/deskkit/ -run 'TestGuardCellStop' -count=1 -v` | pass exit=0 | sha256:b2c2e9db9035 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `go -C tools/desk test ./internal/deskkit/ -run 'TestGuardCellStopNeverClears' -count=1 -v` | pass exit=0 | sha256:2a1ddb617a1e | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `go -C tools/desk test ./internal/deskkit/ -run 'TestCellNameRejectsTraversal' -count=1 -v` | pass exit=0 | sha256:c7871905e5ad | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `grep -c 'STOP.cell.' plugins/assay/skills/pr-review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md plugins/assay/skills/worker-desk/SKILL.md` | pass exit=0 | sha256:6897ab55bfe9 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 4b | `go -C tools/desk test ./internal/deskkit/ -run 'TestSkillStopSnippetGuardBypassed' -count=1 -v` | pass exit=0 | sha256:4d8fc10dda23 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 4c | `go -C tools/desk test ./cmd/cellctl/ -run 'TestStampCellMarkerReplacesInherited\|TestCockpitLaunchCarriesNoMarker' -count=1 -v` | pass exit=0 | sha256:30e538976046 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `statusgen --root . --lint` | fail exit=5 | sha256:2820314aa90c | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6a | `statusgen --root . --consumers --brief desk-containers/16 --delivery ab8c472905b1e57c1c6b89f9f13fbd08486c2a01 --base 06696f067b409a1fd40ddf8e9fe5b63481fb31a6` | fail exit=1 | sha256:56c59a710032 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6b | `go -C tools/desk run ./cmd/muhar -spec cmd/deskboard/cellstopbanner-mutations.json` | pass exit=0 | sha256:da20e796176f | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8126 run=f6508f44eb01c6ccb65267639f7d447efd072d73796542e0e2f205521f0a8ae8 source=5da9177fd7dca25b034c1eaf95839a68a5650830 brief=docs/streams/desk-containers/brief-16-cell-scoped-stop-flags.md model=claude-opus-5-5 tier=strong
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 6 | `statusgen --root . --lint` | fail exit=5 rule51=pass forge-rc=0 forge-out=sha256:667037b237dc pin=v1.0.97 cred=verifier-run-read cred-digest=sha256:6682b308e80e stamp=sha256:2f814ad9c49379d55db1066b1d9f58c294f060a676874310f0ea6149eedea644 | sha256:8cad3fc0c1a2 | 2026-12-03 | assay-verifier-app[bot] @ 5da9177fd7dc (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8126 run=f6508f44eb01c6ccb65267639f7d447efd072d73796542e0e2f205521f0a8ae8 source=5da9177fd7dca25b034c1eaf95839a68a5650830 brief=docs/streams/desk-containers/brief-16-cell-scoped-stop-flags.md model=claude-opus-5-5 tier=strong
+
+### Post-merge re-verification, 2026-12-03 (non-implementer, merged main 5da9177fd7dc)
+
+Witness: the two tables directly above, written by installed statusgen verifyrun v1.0.97 on a darwin-arm64 host in the admitted home, detached at merged main 5da9177fd7dca25b034c1eaf95839a68a5650830, with the declared verifier Git environment, GH_TOKEN unset and KUBECONFIG=/dev/null. The first table is attempt 1 (rows 1, 2, 3, 4, 4b, 4c, 6, 6a, 6b). The second is attempt 2, row 6 alone in the rule-51 lane (`--rows 6 --rule51`); it is the newest witness for row 6. `statusgen verifyrun --check` on the brief afterwards reports 8 pass, 1 fail (6a) and 1 without a witness (row 5, a gate:model flow row whose Command cell is prose, recorded by hand below). Rows are class check, not check:ci, so they run in the host lane. The runner is not the implementer. Delivery: PR #2971, merge ab8c472905b1e57c1c6b89f9f13fbd08486c2a01, first parent 06696f067b409a1fd40ddf8e9fe5b63481fb31a6.
+
+Observed per row (key lines come from a separately labelled supplemental re-run of the same commands at the same revision, because the witness keeps only an output hash; the supplemental earns no credit):
+- **Row 1** (2026-12-03): exit 0; `--- PASS: TestGuardCellStop` with 9 subtests passing, among them the cell-wide stop, the per-loop stop, "a different cell's flag does not stop" and "no marker → no cell flag stops".
+- **Row 2** (2026-12-03): exit 0; `--- PASS: TestGuardCellStopNeverClears` with 4 subtests: STOP and STOP.<loop> still stop a session marked for another cell, DISABLED still wins, STOP wins over an invalid marker.
+- **Row 3** (2026-12-03): exit 0; `--- PASS: TestCellNameRejectsTraversal` with subtests `../x`, `a/b`, `A`, `a.b`, `a_b` and `..`. The test plants a flag at the path a naive join would build and asserts Guard returns the unverifiable exit 6 and no planted path. The witness records pass this time.
+- **Row 4** (2026-12-03): exit 0; counts are pr-review-desk 5, verify-desk 6, worker-desk 5.
+- **Row 4b** (2026-12-03): exit 0; `--- PASS: TestSkillStopSnippetGuardBypassed` for the pr-review-desk, verify-desk and worker-desk snippets.
+- **Row 4c** (2026-12-03): exit 0; `--- PASS: TestStampCellMarkerReplacesInherited` and `--- PASS: TestCockpitLaunchCarriesNoMarker`.
+- **Row 5** (2026-12-03, run by hand, gate:model flow): the installed deskfile v1.0.97 binary was called directly, with no skill body in the path, so the skill-layer check is bypassed. It ran under `env -i` with a fresh temp HOME, `ASSAY_CELL=a`, `DESK_LOOP=worker-desk`, and `deskfile check -R example-org/example --title row5-probe`. Observed:
+  - With STOP.cell.a present: exit 3, `refused: stop flag active (result=disabled) — STOP.cell.a (empty reason)`.
+  - With the flag removed: exit 5, `refused: example-org/example is not in the desk-tools repo set`. This is the verb's own repo-scope check, past the Guard; the temp HOME has no roster.
+  - With only STOP.cell.b present: exit 5, the same non-stop refusal, so another cell's flag does not stop cell a.
+  - With STOP.cell.a.worker-desk present: exit 3, `refused: stop flag active (result=disabled) — STOP.cell.a.worker-desk (empty reason)`.
+  - Combined log fingerprint sha256:cf4d052472e0. Result: pass.
+- **Row 6** (2026-12-03): the offline witness records `fail exit=5`. In the rule-51 lane the same pinned binary, run with `--acceptance-forge` under the run's verifier read credential, exits 0 (`rule51=pass forge-rc=0 pin=v1.0.97 cred=verifier-run-read`). verifyrun --check credits the row: "rule-51 lane: offline lint red; --acceptance-forge clean at v1.0.97 @ 5da9177fd7dc". A supplemental offline run of the bare command printed `LINT: FAIL 5 problem(s)`. All five are `protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required`, on agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65 and forge-neutral/54. None is on this brief. Result: pass (rule 51).
+- **Row 6a** (2026-12-03): exit 1. The row now binds `--delivery ab8c4729… --base 06696f06…` and reads the delivered snapshot. Summary: 4 corroborated, 1 disproved, 3 unchecked. The DISPROVED entry is the out-of-scope claim for the intake-desk and the-desk skill bodies: "claims out-of-scope but this diff changes plugins/assay/skills/the-desk/SKILL.md — the branch contradicts its own exclusion". The edit is one prose sentence under "Stop flags need no prose check". It extends the stated precedence with the two cell-scoped flags and adds no iteration-boundary check, so the exclusion's substance holds. The `consumers:` entry as written is still contradicted by the delivery, and the Expect (exit 0) is not met. Result: fail.
+- **Row 6b** (2026-12-03): exit 0; `Harness healthy: baseline GREEN, positive control CAUGHT.` and `Totals: 3 caught, 0 NOT CAUGHT, 0 could-not-mutate.`
+
+Risk-bearing values. The frontmatter risk answers are all no, and none of these values is irreversible: each can be undone by an edit and a redeploy. Enumeration over the delivery diff (06696f06..ab8c4729), re-read at 5da9177fd7dc:
+- cellNameRe = `^[a-z0-9-]+$` @ tools/desk/internal/deskkit/cellstopflag.go:36. ValidCellName wraps it; cellctl uses that function (cell.go:414 and :494, new.go:289, cadence.go:170).
+- cellStopPrefix = "STOP.cell." @ tools/desk/internal/deskkit/cellstopflag.go:30.
+- CellMarkerEnv = "ASSAY_CELL" @ tools/desk/internal/deskkit/cellstopflag.go:27.
+- CellRoleMarkerEnv = "ASSAY_CELL_ROLE" @ tools/desk/internal/deskkit/cellstopflag.go:28.
+- Guard stop exit = ExitDisabled 3 @ tools/desk/internal/deskkit/exitcodes.go:44.
+- Invalid-marker exit = ExitUnverifiable 6 @ tools/desk/internal/deskkit/exitcodes.go:55.
+- Banner tag = "INERT STOP" @ tools/desk/cmd/deskboard/main.go:1040.
+- Skill snippet guard pattern `""|*[!a-z0-9-]*` in plugins/assay/skills/pr-review-desk/SKILL.md (lines 222 and 224), verify-desk/SKILL.md (lines 1367 and 1369) and worker-desk/SKILL.md (lines 883 and 885).
+
+Ranked: cellNameRe comes first, because it is the only value that decides whether a marker can steer a file path. Next come the skill snippet pattern, which is the shell twin of that rule, then the prefix and the marker names, which are naming contracts pinned by tests. The exit codes and the banner tag come last; they are existing constants or display text.
+
+RISK-VALUE: DERIVED — cellNameRe = `^[a-z0-9-]+$` @ tools/desk/internal/deskkit/cellstopflag.go:36 — the character class excludes '/' and '.', so no marker can name a nested path, '.', '..' or a dotted traversal under the state directory. It is the same rule cellctl enforces on cell names through ValidCellName, so every launchable cell has a reachable flag name. The row 3 subtests exercise it.
+RISK-VALUE: DERIVED — skill snippet pattern `""|*[!a-z0-9-]*` @ plugins/assay/skills/pr-review-desk/SKILL.md:222 (and verify-desk/SKILL.md:1367, worker-desk/SKILL.md:883) — the case arm skips an empty marker or one with any character outside [a-z0-9-], which is the complement of cellNameRe. The shell layer therefore never builds a flag path from a marker the Go layer would refuse.
+RISK-VALUE: NAMED, NOT DERIVED — cellStopPrefix = "STOP.cell." @ tools/desk/internal/deskkit/cellstopflag.go:30 — a naming choice beside the existing STOP and STOP.<loop>, with no derivation behind the spelling.
+RISK-VALUE: N/A — exit codes 3 and 6 @ tools/desk/internal/deskkit/exitcodes.go:44,55 — existing shared constants, reused rather than introduced.
+
+**VERIFY: FAIL** — row 6a: `statusgen --consumers` against the bound delivery exits 1. The out-of-scope `consumers:` entry for the intake-desk and the-desk skill bodies is DISPROVED, because the delivery edits one prose sentence in the-desk's skill body. The other nine obligations pass, row 6 through the rule-51 lane and row 5 by hand. The failure is in the brief's routing declaration, not in the stop-flag behaviour. Gate human: Evidence only, no status change.
 
 ## Review
 Gate: human (see gate-why). All four risk answers are no; the gate is for the safety-plumbing path. Rows 1, 2 and 5 exercise the Guard; row 4b exercises the skill-layer check with the Guard absent. The reviewer checks that the two layers are proven independently.

@@ -80,8 +80,8 @@ func acceptanceCIProblems(wf workflow) ([]string, int) {
 // regression: #4596
 func TestAcceptanceCI(t *testing.T) {
 	for path, want := range map[string]int{
-		"../.github/workflows/assay-statusgen.yml":        7,
-		"../ci/staged-workflows/assay-statusgen.yml":      7,
+		"../.github/workflows/assay-statusgen.yml":        10,
+		"../ci/staged-workflows/assay-statusgen.yml":      10,
 		"../tools/ci-load/activation/assay-statusgen.yml": 5,
 		"../.github/workflows/verify-gate-close.yml":      2,
 		"../ci/staged-workflows/verify-gate-close.yml":    2,
@@ -90,6 +90,11 @@ func TestAcceptanceCI(t *testing.T) {
 			raw, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
+			}
+			// Each combined board invocation replaces one write and one record.
+			// Both calls retain the same acceptance and credential obligations.
+			if path == regenRecordWorkflows[0] || path == regenRecordWorkflows[1] {
+				want -= strings.Count(jobBlock(string(raw), "  regen:"), regenRecordCmd+"\n")
 			}
 			problems, count := acceptanceCIProblems(parseWorkflow(t, raw, path))
 			if count != want {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -192,6 +193,7 @@ type BriefFile struct {
 	Evidence        string // body of the `## Evidence` section (between it and the next `## `)
 	Verify          string // body of the `## Verify` section (prefix-matched; decorated headings allowed)
 	Body            string // full markdown body after the frontmatter (decision-reflection check)
+	bodyLineOffset  int    // number of lines before Body in the original document
 	// DeclaredPaths are the repo-relative paths a brief names on the `files:` line
 	// of its `## Context` section — the paths it declares it will touch. Parsed by
 	// extractContextDeclaredPaths; the mistake-proofing/01 cross-read compares them
@@ -253,6 +255,16 @@ type BriefFile struct {
 	// (`verify:` frontmatter list of {id, target}) — the verify substrate a row
 	// runs against. nil when absent. Shape-only validation under v2.
 	VerifyRows []VerifyRowMeta
+
+	// brief-v4 (milestone-support/04, briefv4.go). TypedID is the authored
+	// colon-only definition id <cell>:<repo>:<stream>:b-<NN>; Brief then holds the
+	// derived compatibility fullId. RequiresMilestones are the exact versioned
+	// milestone start requirements as written (nil when absent, empty when
+	// explicitly none). RefSelectors keep each depends:/unblocks: entry as written
+	// beside its normalized <stream>/<NN> key in Depends/Unblocks.
+	TypedID            string
+	RequiresMilestones []string
+	RefSelectors       []BriefRefSelector
 }
 
 var (
@@ -282,7 +294,15 @@ var (
 	// briefSchemaV3 is brief-v2 plus the off-path `withdrawn` status keys
 	// (withdrawn-date / withdrawn-reason / superseded-by, withdrawn.go). Every
 	// brief-v2 rule applies to it unchanged — see isBriefV2Family.
-	briefSchemaV3           = "brief-v3"
+	briefSchemaV3 = "brief-v3"
+	// briefSchemaV4 is brief-v3 plus the negotiated typed-reference surface
+	// (milestone-support/04, briefv4.go): the colon-only `b-` definition id, a
+	// REQUIRED explicit `version:` and `id:`, the optional `requires-milestones:`
+	// start requirements, and optional exact `@<version>` selectors on brief refs.
+	// It is statusgen-local syntax, deliberately NOT in briefdoc.SchemaVersions:
+	// that list is also desk-tools' advertisement, and desk-tools does not read
+	// `b-` ids, so it must keep refusing a brief-v4 record (newbrief negotiates).
+	briefSchemaV4           = "brief-v4"
 	briefSchemaFamilyPrefix = "brief-v"
 
 	// Required frontmatter keys. `schema` is intentionally absent: its presence
@@ -329,11 +349,14 @@ var (
 	// binary parses and validates. Anything with the brief-v* prefix outside this
 	// set fails CLOSED (#271). Kept sorted for stable lint messages via
 	// recognizedBriefSchemaList.
-	recognizedBriefSchemas = map[string]bool{
-		briefSchemaCurrent: true, // brief-v1
-		briefSchemaV2:      true, // brief-v2 (derived-board)
-		briefSchemaV3:      true, // brief-v3 (brief-v2 + the withdrawn status keys)
-	}
+	recognizedBriefSchemas = func() map[string]bool {
+		schemas := map[string]bool{}
+		for _, schema := range briefdoc.SchemaVersions() {
+			schemas[schema] = true
+		}
+		schemas[briefSchemaV4] = true // statusgen-local; see briefSchemaV4
+		return schemas
+	}()
 )
 
 // recognizedBriefSchemaList returns the recognized brief-schema-family versions,
@@ -491,6 +514,13 @@ func expectedBriefID(path string) (id, num string, ok bool) {
 // Callers MUST test err before ok.
 func parseBriefFile(path string) (*BriefFile, bool, error) {
 	defer perfEnter("parse")() // the read + memo lookup, even when the memo answers
+	return parseBriefFileUnrecorded(path)
+}
+
+// parseBriefFileUnrecorded is parseBriefFile without the perf phase marker. The
+// phase stack (perfEnter) belongs to one goroutine, so the concurrent readers in
+// parseBriefFilesAhead call this and record one "parse" phase around all of them.
+func parseBriefFileUnrecorded(path string) (*BriefFile, bool, error) {
 	// Memo on (path, content-hash). Measured before this cache: one --lint made 3,351
 	// parseBriefFile calls over 172 distinct paths — up to 23 re-parses of a single file —
 	// because the thirty-odd checks that walk the brief tree each walk it independently and
@@ -522,6 +552,59 @@ func parseBriefFile(path string) (*BriefFile, bool, error) {
 	bf, found, perr := parseBriefFileBytes(path, raw)
 	briefParseMemoPut(key, bf, found, perr)
 	return bf, found, perr
+}
+
+// briefParseResult is one parseBriefFile return, kept by path.
+type briefParseResult struct {
+	bf  *BriefFile
+	ok  bool
+	err error
+}
+
+// parseBriefFilesAhead returns parseBriefFile's result for every path, read and
+// parsed concurrently. statusgen/44 measured what is left of hydration once its
+// history queries were gone: an open, a read, two stats and a YAML parse per
+// brief file, almost all of it syscall time, done one file after another
+// (statusgen/bench/hydration-profile.md). That kept hydration at 12x to 32x the
+// bare load where the brief's budget is 10x (issue #6900). The files are
+// independent, so this does the same work once per path, in parallel.
+//
+// It changes no result and no order. Each path gets exactly the value a
+// parseBriefFile call would return (the read and parse memos are mutex-guarded
+// and every path is parsed once, so briefParseCount is unchanged), and the
+// caller still walks its paths in their fixed order, so every PROBLEM and notice
+// comes out in the order it did before. A path listed twice is parsed once.
+func parseBriefFilesAhead(paths []string) map[string]briefParseResult {
+	defer perfEnter("parse")()
+	unique := make([]string, 0, len(paths))
+	seen := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		if !seen[p] {
+			seen[p] = true
+			unique = append(unique, p)
+		}
+	}
+	results := make([]briefParseResult, len(unique))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(unique)) {
+		wg.Go(func() {
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(unique) {
+					return
+				}
+				bf, ok, err := parseBriefFileUnrecorded(unique[i])
+				results[i] = briefParseResult{bf: bf, ok: ok, err: err}
+			}
+		})
+	}
+	wg.Wait()
+	out := make(map[string]briefParseResult, len(unique))
+	for i, p := range unique {
+		out[p] = results[i]
+	}
+	return out
 }
 
 // briefParseKey keys a parse on the path and a strong hash of the file's CONTENT. Keying on
@@ -648,7 +731,7 @@ func parseBriefFileBytes(path string, raw []byte) (*BriefFile, bool, error) {
 	}
 	switch {
 	case recognizedBriefSchemas[s]:
-		// Recognized brief schema (brief-v1, brief-v2 or brief-v3) → validate below.
+		// Recognized brief schema (brief-v1 … brief-v4) → validate below.
 	case strings.HasPrefix(s, briefSchemaFamilyPrefix):
 		// A brief-schema-family version this binary does not understand → the
 		// #271 flag-day trap. Refuse it: the tree is on a brief schema this
@@ -906,7 +989,7 @@ func parseBriefFileBytes(path string, raw []byte) (*BriefFile, bool, error) {
 	// free prose, and a statusgen upgrade must not redden them. On brief-v3
 	// only TYPES are checked here; presence rules need the README row and live
 	// in checkBriefFiles.
-	if bf.Schema == briefSchemaV3 {
+	if bf.Schema == briefSchemaV3 || bf.Schema == briefSchemaV4 {
 		parseWithdrawalKeys(data, bf, addBad)
 	}
 	// parallel-streams is an OPTIONAL but KNOWN key (methodology/43): the shards
@@ -1082,6 +1165,23 @@ func parseBriefFileBytes(path string, raw []byte) (*BriefFile, bool, error) {
 	if isBriefV2Family(bf.Schema) {
 		parseBriefV2Keys(data, bf, addBad)
 	}
+	// brief-v4 (milestone-support/04): the typed-reference surface on top of the
+	// v2-family keys. It normalizes the prefixed definition id and the brief refs
+	// to the compatibility forms every existing v2 reader keys on.
+	if bf.Schema == briefSchemaV4 {
+		parseBriefV4Keys(data, bf, addBad)
+	} else {
+		// A legacy reader TOLERATES unknown keys, so a start requirement written
+		// into a brief-v1..v3 file would be silently dropped. Refuse the mismatched
+		// schema instead (spec/brief-v1.md §3.7), and refuse the prefixed id, which
+		// only brief-v4 defines.
+		if _, ok := data["requires-milestones"]; ok {
+			addBad("requires-milestones needs schema brief-v4 — a %s reader tolerates the unknown key and would silently drop the start requirement", bf.Schema)
+		}
+		if isBriefV2Family(bf.Schema) && strings.HasPrefix(lastColonSegment(bf.Brief), "b-") { // briefid:raw shape of the authored id
+			addBad("brief %q uses the prefixed b- definition form, which only schema brief-v4 defines", bf.Brief)
+		}
+	}
 	if len(bad) > 0 {
 		return nil, false, fmt.Errorf("%s: %s", path, strings.Join(bad, "; "))
 	}
@@ -1091,6 +1191,7 @@ func parseBriefFileBytes(path string, raw []byte) (*BriefFile, bool, error) {
 	// rather than the exact-match extractEvidence uses.
 	bf.Verify = extractSectionByPrefix(body, "Verify")
 	bf.Body = body
+	bf.bodyLineOffset = strings.Count(fmRaw, "\n") + 3
 	bf.DeclaredPaths, bf.DeclaredPathsFound = extractContextDeclaredPaths(body)
 	bf.DeclaredEntriesRaw, bf.DeclaredEntriesRawFound = extractContextDeclaredEntriesRaw(body)
 	return bf, true, nil
@@ -1107,6 +1208,12 @@ var (
 	mdLinkTextRe = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 )
 
+// PROFILE (tool-refactoring/03): this is the permissive DIAGNOSTIC reader of the
+// `files:` declaration, kept for the cross-read and lint, which must still
+// report on a malformed line. It is not the declared-input grammar: the strict
+// reader, which refuses what it cannot read, is briefdoc.DeclaredFiles. A
+// change to what a declaration may name belongs there, not here.
+//
 // extractContextDeclaredPaths reads the `files:` declared-paths line from a
 // brief's `## Context` section and returns the paths it names. This is the first
 // half of mistake-proofing/01: the declared-paths line is parsed by nothing else
@@ -1573,6 +1680,28 @@ func riskMap(v any) (map[string]string, error) {
 // still catching a genuinely-unknown/typo'd stream — it is absent from the full
 // set too. Whole-house callers pass the same slice for both.
 func checkBriefFiles(streams, allStreams []*Stream) (problems, notices []string) {
+	return checkBriefFilesMode(streams, allStreams, true)
+}
+
+// briefHistoryNoticesInHydration is a TEST HOOK, false in production. The
+// hydrating loader discards every notice, so it does not ask git for the
+// history-backed ones; TestHydrateBudgetPlant sets this to put the removed cost
+// back and prove the hydration budget reports it. Nothing else may set it.
+var briefHistoryNoticesInHydration bool
+
+// staleFailHistoryQueries counts newestFailFix runs, the one history query
+// checkBriefFiles makes per waiting brief. It is the countable unit the
+// hydration budget (hydrate_budget_test.go) guards: it does not vary with the host.
+var staleFailHistoryQueries atomic.Int64
+
+// checkBriefFilesMode is checkBriefFiles with one choice: whether to compute the
+// notices that need the strict input scan or a git history query (waitingBriefNotice: the stale-FAIL
+// route, which reads the shallow state, refs, config and first-parent history of
+// main once per waiting brief). Every PROBLEM, every hydrated Brief field and
+// every other notice is produced identically in both modes. A caller that
+// discards the notices (loadHydratedStreams) passes false and no longer pays one
+// history query per waiting brief; the lint and STATUS.md paths pass true.
+func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices bool) (problems, notices []string) {
 	add := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
 	notice := func(format string, a ...any) { notices = append(notices, fmt.Sprintf(format, a...)) }
 
@@ -1604,6 +1733,11 @@ func checkBriefFiles(streams, allStreams []*Stream) (problems, notices []string)
 		return reg
 	}
 	v2IDOwner := map[string]string{} // uuid -> first brief path that used it
+	// brief-v4 revision selectors bind against the whole scanned snapshot of
+	// their root, so pinned selectors are collected and bound after the loop.
+	v4Snaps := map[string]briefSnapshot{}
+	var v4Pending []briefV4PendingBinding
+	var msPending []milestoneStartPending
 	// withdrawn status (withdrawn.go): successor refs and depends-on-withdrawn
 	// resolve against every stream of the run, partitioned by root.
 	withdrawRes := newWithdrawalResolver(allStreams)
@@ -1619,9 +1753,21 @@ func checkBriefFiles(streams, allStreams []*Stream) (problems, notices []string)
 		return r
 	}
 
-	for _, s := range streams {
-		for _, path := range briefFilePaths(s) {
-			bf, ok, err := parseBriefFile(path)
+	// Every brief file is read and parsed once, up front and concurrently, before
+	// the sequential pass below consumes the results in its fixed order
+	// (statusgen/44, issue #6900). See parseBriefFilesAhead.
+	streamPaths := make([][]string, len(streams))
+	var allPaths []string
+	for i, s := range streams {
+		streamPaths[i] = briefFilePaths(s)
+		allPaths = append(allPaths, streamPaths[i]...)
+	}
+	parsedAhead := parseBriefFilesAhead(allPaths)
+
+	for si, s := range streams {
+		for _, path := range streamPaths[si] {
+			ahead := parsedAhead[path]
+			bf, ok, err := ahead.bf, ahead.ok, ahead.err
 			if err != nil {
 				add("%s", err.Error()) // already path-prefixed
 				continue
@@ -1630,6 +1776,15 @@ func checkBriefFiles(streams, allStreams []*Stream) (problems, notices []string)
 				continue // legacy / opted-out → exempt
 			}
 
+			// Hydration discards notices. Only lint needs the strict declaration diagnostics.
+			if includeCostlyNotices {
+				var reg *graphRepos
+				tags := briefdoc.BriefFilesTags(bf.Body)
+				if len(tags) > 0 {
+					reg = graphReposFor(s.Root)
+				}
+				notices = append(notices, declaredFilesNotices(s.Root, path, bf, reg, tags)...)
+			}
 			id, num, okName := expectedBriefID(path)
 			if !okName {
 				add("%s: filename must match brief-<NN>[-slug].md", path)
@@ -1641,6 +1796,9 @@ func checkBriefFiles(streams, allStreams []*Stream) (problems, notices []string)
 				// semantic pass — not the v1 exact filename-match.
 				reg := graphReposFor(s.Root)
 				checkBriefV2Semantics(add, notice, path, bf, reg, s.Name, num)
+				if bf.Schema == briefSchemaV4 {
+					checkBriefV4Semantics(add, notice, path, bf, reg)
+				}
 				if bf.ID != "" {
 					if prev, dup := v2IDOwner[bf.ID]; dup {
 						add("%s: id %q is already used by %s — a brief id (uuid) is minted once and never reused", path, bf.ID, prev)
@@ -1821,6 +1979,16 @@ func checkBriefFiles(streams, allStreams []*Stream) (problems, notices []string)
 				// evaluator (graph-execution/01) — brief-v2 only; nil for
 				// brief-v1/legacy briefs, exactly like Depends above.
 				row.Gates = bf.Gates
+				// requires-milestones start gates resolve over the combined
+				// milestone graph once the whole scan is in hand (milestonegraph.go).
+				if len(bf.RequiresMilestones) > 0 {
+					msPending = append(msPending, milestoneStartPending{path: path, stream: s, row: row, requires: bf.RequiresMilestones})
+				}
+				for _, sel := range bf.RefSelectors {
+					if sel.Ref.Revision != 0 {
+						v4Pending = append(v4Pending, briefV4PendingBinding{path: path, root: s.Root, row: row, sel: sel})
+					}
+				}
 				row.Feathers = bf.Feathers
 				// value flows into the Next-up score;
 				// an invalid value is caught above and left off the row so the
@@ -1965,8 +2133,10 @@ func checkBriefFiles(streams, allStreams []*Stream) (problems, notices []string)
 				// — noticing every gated todo floods the register with items
 				// nobody is waiting on; the brief's "top-of-Next-up"
 				// case is covered by the Next-up-pick check in run() instead.
-				if message := waitingBriefNotice(s.Root, path, bf, row.Status); message != "" {
-					notice("%s", message)
+				if includeCostlyNotices {
+					if message := waitingBriefNotice(s.Root, path, bf, row.Status); message != "" {
+						notice("%s", message)
+					}
 				}
 				// Decision-issue linkage, part (b): a done brief still carrying a
 				// decision-issue whose outcome is NOT recorded in the brief body
@@ -2011,6 +2181,10 @@ func checkBriefFiles(streams, allStreams []*Stream) (problems, notices []string)
 			// and it drops no repo alias, so normalizeBriefKey's allow-list
 			// (TestAliasDropGuard) stays as it is.
 			edgeID := id
+			if v4Snaps[s.Root] == nil {
+				v4Snaps[s.Root] = briefSnapshot{}
+			}
+			v4Snaps[s.Root][edgeID] = briefSnapshotEntry{Version: bf.Version, ID: bf.ID}
 			for _, ref := range bf.Depends {
 				checkRef(add, path, "depends", ref, edgeID, byName)
 			}
@@ -2073,6 +2247,17 @@ func checkBriefFiles(streams, allStreams []*Stream) (problems, notices []string)
 	// board-wide on the next release + repin. It ships at NOTICE (non-fatal, exit
 	// 0) until those edges are reconciled two-sided, then returns to PROBLEM.
 	// Follow-up reconciliation is tracked as a separate backlog item (below).
+	bindBriefV4Selectors(notice, v4Pending, v4Snaps)
+	// The graph spans every stream of the run; a root this scan did not lint
+	// reports its registry problem elsewhere, so its registry is read quietly
+	// here (an unreadable one leaves its briefs' requirements unknown).
+	applyMilestoneStartGates(add, notice, allStreams, msPending, v4Snaps, func(root string) *graphRepos {
+		if graphRegLoaded[root] {
+			return graphRegCache[root]
+		}
+		reg, _, _ := loadGraphRepos(root)
+		return reg
+	})
 	notices = append(notices, recip.reciprocityNotices()...)
 	problems = append(problems, withdrawnRowProblems(streams)...)
 	sort.Strings(problems)

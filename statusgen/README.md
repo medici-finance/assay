@@ -141,6 +141,14 @@ reads back the whole command), the exit code, a sha256 fingerprint of the combin
 executing identity, and the tree it ran against. The format and its rules live in
 [`../docs/brief-rules.md`](../docs/brief-rules.md) (rules 25–26).
 
+For fail-first contracts that require a named base diagnostic, add
+`--fail-first --base-log /absolute/path/to/new-directory`. It retains each executed base row's
+combined output in an owner-only directory outside the source home and binds the file's digest
+in the Base witness cell. Inspect those bytes before crediting the diagnostic. See
+[base-output retention](../docs/verify-row-strength.md#retaining-base-primary-output) for custody,
+path restrictions and the limits of that evidence. This option does not change existing runs,
+grant acceptance credit, publish logs or broaden the execution fence.
+
 Three exit codes, and they must not be collapsed: **0** every row witnessed,
 matching and passing · **1** a row failed · **2** COULD-NOT-RUN — a row has no
 witness, produced no verdict, or carries a witness for a command the Verify row no
@@ -194,6 +202,39 @@ statusgen by tag + sha256; this is how they can CHECK the pin rather than assume
 it — a stale install otherwise produces a stale board with no signal. The tag is
 stamped at link time by `release-statusgen.yml`
 (`-ldflags "-X main.statusgenVersion=<tag>"`).
+
+### Replay coverage at an earlier commit
+
+```sh
+statusgen --coverage --brief <stream>/<NN> --coverage-replay-at <full-commit-sha> --json
+```
+
+The offline comparison applies the existing coverage evaluator to the checkout's
+Verify and Evidence sections at both `HEAD` and a named local ancestor. Each
+side reports per-row results, reasons and any available execution revision. Use
+an ancestor that contains the Evidence records to examine the effect of later
+pin or input changes. For example, a v2 record introduced after the supplied
+commit will still report a missing record there. Cross-repository attestations
+require separate source history and are outside this comparison.
+
+The output is advisory. No Verify rows run, and the command grants no closure
+credit. Omit `--json` for a text report.
+
+### Preview a prospective delivery binding
+
+`statusgen delivery-bind --dry-run --brief STREAM/NN --pr NUMBER --delivery SHA`
+checks one GitHub merge against checkout `HEAD` and the checkout's `origin/main`
+tip. Use `--root DIR` to name a checkout and supply an authorized `GH_TOKEN` for
+the forge reads. The command uses the existing PR attribution and exact-head
+review checks. It reads the brief's version and Verify table from the delivered
+tree, and reports the declared paths shared by the PR and the landed diff.
+It handles two-parent merges and one-parent landings of single-commit PRs. A
+one-parent landing of a multi-commit PR needs an independently recorded main
+tip from before the integration to distinguish squash from rebase.
+
+The JSON is a preview. The protected tag writer and binding admission for
+closeout will consume the corroborated fields after their own checks. The
+command creates no ref, allows no historical backfill, and grants no credit.
 
 ### `reconcile` — derive lifecycle state from PRs, witnesses and approvals
 
@@ -404,7 +445,9 @@ Evidence author under the same roster policy and Git blame judge as lint, withou
 lint's historical severity classification. A known rejected identity returns 1;
 unavailable policy/history or a graft-hidden attribution returns 2. Both suppress
 JSON. Default resolution and `--check-verified` alone retain their behavior.
-`deskevidence` requests both flags and full lint before a new verified outcome.
+`deskevidence` requests both flags and full lint before a new verified outcome; it refuses
+on a lint PROBLEM naming the brief it closes or naming no brief, and prints a PROBLEM naming
+another brief as a notice, which that brief must fix (#4823).
 Its release must be paired with a statusgen release supporting this flag; an older
 statusgen returns an unknown-flag error and publication fails closed.
 
@@ -678,6 +721,22 @@ prefix in `corroborate.go`, which teaches the `human:<name>` notation itself wit
 fictional personas. It is a named constant, reviewed on its own terms, and it
 needs no marker.
 
+### Preview prospective sign-offs (`preview-stamps`)
+
+`statusgen preview-stamps` shows the human sign-off claims in the diff from the
+local merge base to the committed branch head. Commit the edits you intend to
+push before running it. The preview prints both revisions and reads decisions
+and fixture declarations from the committed tree. The default base ref is
+`refs/remotes/origin/main`. Set `--base-ref refs/remotes/origin/<branch>` to
+match the intended PR target. The preview prints the destination file and line of
+each added stamp, and identifies the decision field for an edited decision record.
+Exit 0 means zero stamp claims need online corroboration, 1 lists prospective
+claims, and 2 means the preview could not read the requested revisions or diff,
+or the invocation was invalid. If the preview cannot establish a fixture or
+decision-record exemption, it retains the candidate for online corroboration.
+The online check also examines the PR's human evidence, register transitions,
+citations and decision gates.
+
 ### Quoted notation is not a claim (`--corroborate`)
 
 `--corroborate` reads the pull request's added lines as claims that a human
@@ -898,3 +957,21 @@ pull request, and on push to `main` regenerates and commits `STATUS.md`
 self-triggering loop). Adopters wiring this into their own repo should copy
 the workflow and adjust the `docs/streams/**` path filters if their stream
 docs live elsewhere.
+
+### CI rate-limit recovery
+
+In GitHub Actions (`GITHUB_ACTIONS=true`), statusgen's read-only REST client
+and the four PR corroboration CLI reads retry a rate-limited read once with the
+same credential. REST waits require `Retry-After` or an exhausted
+`X-RateLimit-Remaining` with a valid reset. CLI reads preserve the provider's
+error and, only for a rate-limit error, consult `/rate_limit` for the relevant
+REST or GraphQL reset. Ordinary permission/authentication errors never retry.
+
+HTTP and CLI reads share a 65-minute wait budget for the whole process: one
+hourly quota window plus a small reset margin. A repeated denial, missing or
+unusable reset, cancellation or exhausted wait budget still fails closed.
+Outside GitHub Actions these reads keep their immediate failure behavior. No
+stored-login fallback, additional token, permission, stale response cache or
+clean result is introduced. CLI diagnostics redact explicit credential values.
+This recovery does not reduce the request count of full-history reconciliation;
+its cadence and query cost remain separate operational concerns.

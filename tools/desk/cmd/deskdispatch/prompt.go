@@ -30,7 +30,10 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -102,6 +105,10 @@ func assemblePrompt(o dispatchOpts, plan dispatchPlan, home string) (string, err
 		// is named as the tree the PR under review belongs to, which is the value the review
 		// clauses require path claims to be resolved against.
 		fmt.Fprintf(&b, "- **Target repo:** `%s` — the repository the PR under review belongs to; resolve every path claim there.\n", repo)
+	case verifier && o.hasVerifierTarget():
+		// A pre-merge run (#7623) executes an unmerged head: say so, and say that it
+		// never lands Evidence and dies with the head.
+		fmt.Fprintf(&b, "- **Target repo:** `%s` — your Verify table runs against change %d at EXACTLY head `%s`, an UNMERGED head the reviewer App approved. This run never lands Evidence; if the change's head moves, the admission is void and every row refuses.\n", repo, o.targetChange, o.targetHead)
 	case verifier:
 		// A verifier opens no PR either — its deliverable is a written verdict against MERGED
 		// main, never an implementer's branch. Naming the repo as where a PR "opens" would be
@@ -114,12 +121,23 @@ func assemblePrompt(o dispatchOpts, plan dispatchPlan, home string) (string, err
 		fmt.Fprintf(&b, "- **Target repo:** `%s` — the PR opens THERE, not anywhere else.\n", repo)
 	}
 	if plan.dl.crossRepo(o.root) {
+		readOnly := "The tracking checkout is READ-ONLY for you."
+		if verifier {
+			// A verifier DOES write the tracking side — its Evidence — but only in the isolated
+			// tracking clone admission binds, never the dispatcher's shared checkout (#5999).
+			readOnly = fmt.Sprintf("Your claim, Evidence and outcome record land in %s. The shared tracking checkout "+
+				"is READ-ONLY for you; the brief's Evidence is edited only in the isolated tracking clone the "+
+				"Specification line names.", trackingLabel(plan.dl))
+		}
 		fmt.Fprintf(&b, "- **Tracked in:** %s — the brief and its board row live there; the deliverable lands in `%s` "+
-			"(alias `%s`, resolved from %s through the alias registry). The tracking checkout is READ-ONLY for you.\n",
-			trackingLabel(plan.dl), repo, plan.dl.alias, plan.dl.source)
+			"(alias `%s`, resolved from %s through the alias registry). %s\n",
+			trackingLabel(plan.dl), repo, plan.dl.alias, plan.dl.source, readOnly)
 	}
 	fmt.Fprintf(&b, "- **Checkout base:** `%s` — the `git -C` source your worktree is cut FROM. It is not your writable root.\n", base)
 	fmt.Fprintf(&b, "- **Your home worktree:** `%s` — every file operation stays under it.\n", home)
+	if verifier {
+		writeVerifyParentLine(&b, home, plan.verifySiblings)
+	}
 	// The auto-cut worktree branch is the IMPLEMENTER's output surface. A reviewer produces
 	// no branch and must review the PR's HEAD, not this fresh branch off main, and a verifier's
 	// worktree is a TEMPORARY one cut off origin/main at the merged head and removed when the
@@ -131,11 +149,22 @@ func assemblePrompt(o dispatchOpts, plan dispatchPlan, home string) (string, err
 	fmt.Fprintf(&b, "- **Execution tier:** `%s`\n", o.tier)
 	if strings.TrimSpace(o.brief) != "" {
 		spec := briefArg(o)
-		if spec == o.brief && filepath.IsAbs(spec) && plan.dl.crossRepo(o.root) {
+		switch {
+		case verifier && plan.dl.crossRepo(o.root) && plan.verifierBriefRoot != "":
+			// The admitted, isolated tracking clone: the ONE tree whose brief Evidence a cross-repo
+			// verifier edits. Calling it read-only and "implement to its contract" contradicted the
+			// Evidence instruction below (#5999).
+			fmt.Fprintf(&b, "- **Specification:** `%s` (the isolated tracking clone admission bound) — run its Verify "+
+				"table against the target repo; its Evidence section is the only thing you edit, here and nowhere else.\n", spec)
+		case verifier && plan.dl.crossRepo(o.root):
+			fmt.Fprintf(&b, "- **Specification:** `%s` (the shared tracking checkout — READ-ONLY for you) — run its Verify "+
+				"table against the target repo. The real dispatch names the isolated tracking clone admission binds; "+
+				"its Evidence section is the only thing you edit, and only there.\n", spec)
+		case spec == o.brief && filepath.IsAbs(spec) && plan.dl.crossRepo(o.root):
 			// Found only in the tracking checkout — name it there, and say it is a READ source.
 			fmt.Fprintf(&b, "- **Specification:** `%s` (in the tracking checkout — READ-ONLY for you) — implement to "+
 				"its contract; do not expand scope.\n", spec)
-		} else {
+		default:
 			fmt.Fprintf(&b, "- **Specification:** `%s` — implement to its contract; do not expand scope.\n", spec)
 		}
 	}
@@ -169,6 +198,7 @@ func assemblePrompt(o dispatchOpts, plan dispatchPlan, home string) (string, err
 	}
 	// The read-ahead packet, when one was written for this dispatch: one line, every kit.
 	writePacketLine(&b, plan)
+	writePickupReceipt(&b, o, plan.pickup)
 
 	if o.attestWorker && o.pr <= 0 && !review && !verifier {
 		writeWorkerAttestationSection(&b, o, repo, plan.workerAttestation)
@@ -194,6 +224,7 @@ func assemblePrompt(o dispatchOpts, plan dispatchPlan, home string) (string, err
 	fmt.Fprintf(&b, "\n\n---\n\n# Standing clauses — %s (quoted verbatim, not paraphrased)\n\n", kitName)
 	b.WriteString(kit)
 	b.WriteString("\n")
+	writeDispatchRules(&b, plan.rules)
 	return b.String(), nil
 }
 
@@ -229,6 +260,39 @@ func kitRole(kit string) (role string, ok bool) {
 	return "", false
 }
 
+// staleTargetRe captures the path in deskwt's target-directory refusal,
+// "refused: target already exists (never clobbered): <target>". The path is a `tracker-*`
+// name deskwt validated to a single safe segment; its parent can contain spaces.
+var staleTargetRe = regexp.MustCompile(`(?m)never clobbered\): ([^\r\n]+)`)
+
+// reclaimCommand is the exact command that reclaims the stale target deskwt named in its
+// refusal, so the operator pastes it instead of reconstructing a path (#2746). It is a
+// placeholder only when deskwt's message carried no absolute path to quote — never a guess.
+// `deskwt remove` itself refuses a directory that is not a registered worktree, or one with
+// tracked changes or unpushed commits; that refusal is the safety, so the command is the
+// right first move either way and its refusal says what to inspect next.
+func reclaimCommand(deskwtSaid string) string {
+	if m := staleTargetRe.FindStringSubmatch(deskwtSaid); m != nil && homeIsAbsolute(m[1]) {
+		return removeCommand(m[1])
+	}
+	return "`deskwt remove <path>`"
+}
+
+// removeCommand quotes a path as one shell argument, including a spaced parent.
+// Single quotes work in POSIX shells and PowerShell; an embedded quote needs the
+// platform's escape spelling. Simple paths retain the existing copyable spelling.
+func removeCommand(path string) string {
+	arg := path
+	if strings.ContainsAny(path, " \t\r\n'\"`$;&|()<>*?[]{}!#~") || (runtime.GOOS != "windows" && strings.Contains(path, "\\")) {
+		if runtime.GOOS == "windows" {
+			arg = "'" + strings.ReplaceAll(path, "'", "''") + "'"
+		} else {
+			arg = "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
+		}
+	}
+	return "`deskwt remove " + arg + "`"
+}
+
 // worktreeCreateHint returns the "commonest cause" sentence for a failed worktree-create
 // step, SELECTED BY KIT (#851) and, on the brief lane, BY WHAT DESKWT SAID (#1309 item 6).
 // The lanes fail for different reasons and the wrong hint misleads:
@@ -255,8 +319,9 @@ func kitRole(kit string) (role string, ok bool) {
 //   - A FOURTH shape reaches the worker/verifier-less default lane and is not about a branch
 //     OR a directory: `deskwt add` resolves the checkout's own origin repo (currentRepo,
 //     called before any branch logic even runs) and that resolution can fail on its own —
-//     `cannot parse origin repo from <url>` (a scp-style or otherwise unsupported remote
-//     shape) or the inner `cannot parse owner/repo from "<path>"`. Before this fix that
+//     `cannot parse origin repo: cannot parse owner/repo from remote "<url>"` (a scp-style
+//     or otherwise unsupported remote shape; the parser names the url with any userinfo
+//     redacted). Before this fix that
 //     message fell through to the generic "branch already existing" sentence below (it names
 //     no branch and contains no "already exists" substring the earlier cases test for, but
 //     the OLD code applied that sentence unconditionally to everything the earlier cases did
@@ -281,7 +346,7 @@ func worktreeCreateHint(kit, branch, deskwtSaid string) string {
 	case verifierKit(kit):
 		return "A verifier worktree is cut DETACHED off origin/main under its own name and touches no feature " +
 			"branch, so this is not a branch collision — most often the verifier's own target dir already exists " +
-			"from an earlier pass on the same session key; reclaim it (`deskwt remove <path>`) before re-dispatching."
+			"from an earlier pass on the same session key; reclaim it (" + reclaimCommand(deskwtSaid) + ") before re-dispatching."
 	// DIRECTORY collision, tested BEFORE any branch-shaped case. deskwt's target-dir refusal is
 	// "refused: target already exists (never clobbered): <target>" — it names no branch at all,
 	// but it does contain the substring "already exists", so a bare "already exists" test
@@ -289,6 +354,21 @@ func worktreeCreateHint(kit, branch, deskwtSaid string) string {
 	// open PR when the real obstruction was an unrelated stale local directory. "never clobbered"
 	// appears in that message and in no branch message, so it is the discriminator. The answer
 	// mirrors the verifier arm above — point at the stale dir and `deskwt remove`, never at a PR.
+	// The branch holder passed all four of deskwt's checks (#4827), the dead-session leftover.
+	// Tested before the two cases below, whose advice is to leave the tree alone. The kept
+	// marker wins: the report quotes text, such as a lock reason, that somebody else wrote.
+	case strings.Contains(deskwtSaid, deskkit.HolderRemovableMarker) &&
+		!strings.Contains(deskwtSaid, deskkit.HolderKeptMarker):
+		return "The branch " + branch + " is held by another worktree that is clean, pushed, unlocked and " +
+			"unclaimed (deskwt reports each check below). Nothing was removed. Once no process is still working " +
+			"there, run the `deskwt remove` line deskwt printed, then re-dispatch."
+	// The holder sits outside the sanctioned prefixes, so no desk verb removes it, but deskwt
+	// found it clean, pushed and locked by no session (#8074). Its marker opens a line of
+	// deskwt's own; a quoted lock reason sits mid-line, so it cannot select this hint.
+	case strings.Contains(deskwtSaid, "\n"+deskkit.HolderStrandedMarker):
+		return "The branch " + branch + " is held by a worktree outside the sanctioned prefixes that is clean, " +
+			"pushed and locked by no session (deskwt names it below). No desk verb removes it: a person runs the " +
+			"two git commands `deskwt stranded` prints for it, then re-dispatches."
 	// A resume's earlier home was found but failed deskwt's finished-home proof (#4272): it
 	// holds something the forge does not, is locked, or belongs to another run. Removing it
 	// blind would lose exactly that, so the hint points at the clause deskwt named.
@@ -299,7 +379,7 @@ func worktreeCreateHint(kit, branch, deskwtSaid string) string {
 	case strings.Contains(deskwtSaid, "never clobbered"):
 		return "The worktree TARGET DIRECTORY already exists and deskwt never clobbers one — this is a stale " +
 			"directory on this session key, NOT a branch collision and NOT a delivered brief, so do not look " +
-			"for a PR. Reclaim the directory deskwt named (`deskwt remove <path>`) and re-dispatch."
+			"for a PR. Reclaim the directory deskwt named (" + reclaimCommand(deskwtSaid) + ") and re-dispatch."
 	case strings.Contains(deskwtSaid, "CHECKED OUT in the worktree"):
 		return "The brief's branch " + branch + " is CHECKED OUT and ACTIVE in another worktree — an agent may " +
 			"still be working on it. Find that worktree (deskwt named it) and finish or reclaim it before " +
@@ -357,7 +437,17 @@ func writeWorkerAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPlan
 		writeShepherdAssignment(b, o, plan, repo)
 		return
 	}
-	if plan.followUpOf > 0 {
+	if plan.followUpOf > 0 && plan.followUpPartial {
+		// The partial-delivery shape (#8364): the brief's merged PRs are all declared `covers:
+		// partial`, so the brief is still open work — but the newest merged branch is merged history,
+		// so this run, too, goes on a new branch and never re-cuts or pushes to it.
+		fmt.Fprintf(b, "## FOLLOW-UP — a partial delivery is already MERGED\n\n"+
+			"`%s` has a merged PARTIAL delivery, `%s#%d`, which the brief's `delivery:` list declares `covers: partial`. "+
+			"This dispatch continues the brief on the NEW branch `%s`, never a resume: do not push to, re-open, or "+
+			"re-create the merged PR's branch. Open a NEW draft PR that names #%d as the partial delivery it follows, "+
+			"and deliver the scope that PR left open.\n\n",
+			briefIDFromItem(o.item), repo, plan.followUpOf, plan.branch, plan.followUpOf)
+	} else if plan.followUpOf > 0 {
 		// The rework-after-merge shape: the brief's PR is already MERGED, so this is a FOLLOW-UP on
 		// a new branch — never a resume, and never a push to (or a re-cut of) the merged branch.
 		fmt.Fprintf(b, "## FOLLOW-UP — the original PR is already MERGED\n\n"+
@@ -468,12 +558,11 @@ func writeReviewAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPlan
 			home, head, home)
 	}
 	writeReviewRound(b, plan.round)
-	if writeReviewFinish(b, o, plan, repo) {
-		b.WriteString("If `finish` stops at its release step, the verdict stands and the claim is still held — " +
-			"release it with:\n\n")
-	} else {
-		b.WriteString("Release the dispatch claim once your verdict is posted:\n\n")
+	if writeReviewFinish(b, o, plan, repo, home) {
+		b.WriteString("If the release step fails, retry from this checkout after a transient error. If the lease has changed or ownership cannot be proved, leave it with the dispatching desk.\n\n")
+		return
 	}
+	b.WriteString("Release the dispatch claim once your verdict is posted:\n\n")
 	writeReleaseClaim(b, o, plan, repo)
 }
 
@@ -483,7 +572,7 @@ func writeReviewAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPlan
 // whether it wrote anything. The key and lane are judged by the SAME deskkit functions finish
 // itself judges them by — a key finish would refuse gets no finish line, only the release line,
 // and the lane verb is the one finish pairs with this key, never one it would refuse.
-func writeReviewFinish(b *strings.Builder, o dispatchOpts, plan dispatchPlan, repo string) bool {
+func writeReviewFinish(b *strings.Builder, o dispatchOpts, plan dispatchPlan, repo, home string) bool {
 	if o.pr <= 0 || deskkit.ValidateReviewClaimKey(plan.claimKey, repo, o.pr) != nil {
 		return false
 	}
@@ -491,9 +580,16 @@ func writeReviewFinish(b *strings.Builder, o dispatchOpts, plan dispatchPlan, re
 	if deskkit.ReviewClaimKeyIsSecurity(plan.claimKey, o.pr) {
 		verb, verdicts = "security-review", "pass|fail"
 	}
-	b.WriteString("Post your verdict, confirm it and release the dispatch claim in ONE step:\n\n")
-	fmt.Fprintf(b, "```\ndeskpost finish %s %s %d --verdict %s --head <full head sha> --body-file <file> --claim %q\n```\n\n",
-		verb, repo, o.pr, verdicts, plan.claimKey)
+	b.WriteString("Post your verdict, confirm it and release the dispatch claim in ONE step from the assigned review checkout. Supply the verdict body file by absolute path:\n\n")
+	var handoff string
+	if o.run != nil && o.run.reviewHomeStamped {
+		handoff = " --review-home " + deskkit.ShellSingleQuote(home) + " --dispatch-ref " + deskkit.ShellSingleQuote(o.run.dispatchRef)
+	}
+	fmt.Fprintf(b, "```\ncd -- %s && deskpost finish %s %s %d --verdict %s --head <full head sha> --body-file <file> --claim %q%s\n```\n\n",
+		deskkit.ShellSingleQuote(home), verb, repo, o.pr, verdicts, plan.claimKey, handoff)
+	if handoff != "" {
+		fmt.Fprintf(b, "Save supporting evidence outside the checkout and return its location with the verdict. After the reviewer exits, the dispatching desk runs this from the checkout base named above (the repository the checkout was cut from, which may differ from the PR's repository): `deskwt review-exited %s %s`. Retirement also waits for the prune idle window (60 minutes by default), so the command usually queues the checkout for a later sweep.\n\n", deskkit.ShellSingleQuote(home), deskkit.ShellSingleQuote(o.run.dispatchRef))
+	}
 	return true
 }
 
@@ -516,6 +612,7 @@ func writeVerifierAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPl
 		}
 	}
 	fmt.Fprintf(b, "## Pre-work admission\n\nBefore any Verify row or model-attested result, run `deskdispatch --check-verifier --root %s --brief %s`. Only a successfully verified dispatcher receipt admits this exact run. PENDING, missing, refused or unreadable records admit no work. Do not edit any file in the home before the check; afterwards edit only the brief's Evidence section, never the stream index (after you return, the desk edits this brief's own row for its row-scoped landing; any stream-index change in the home refuses this check). Repeat the check before Evidence landing and carry its Verification-Attestation binding. Never stamp an implementation PR or self-stamp to pass this gate.\n\n", home, brief)
+	writeVerifierGitEnv(b)
 	b.WriteString("## Run the Verify table against merged main — READ-ONLY, no PR\n\n")
 	fmt.Fprintf(b, "You are VERIFYING `%s` in `%s`. This is a VERIFY pass, not an implementation: you run "+
 		"the item's Verify table against MERGED main and produce a written VERDICT (Evidence rows plus "+
@@ -524,10 +621,24 @@ func writeVerifierAssignment(b *strings.Builder, o dispatchOpts, plan dispatchPl
 		"branch for implementation changes. An Evidence-only draft follows the deskevidence lane after verification. Do not adopt the implementer's `DESK_LOOP=worker-desk` identity — those belong to the "+
 		"worker kit, not this one. A verifier never sets verified/done itself and never flips a PR ready "+
 		"(per the standing verifier clauses below).\n\n", o.item, repo)
-	writeOutcomeRecordLine(b, plan, repo, home)
+	writeOutcomeRecordLine(b, plan, home)
 	b.WriteString("Release the dispatch claim once your verdict has LANDED — Evidence recorded and the item " +
 		"advanced or routed to the human gate — not on a branch push, which is not this class's output:\n\n")
 	writeReleaseClaim(b, o, plan, repo)
+}
+
+// writeVerifierGitEnv declares the verifier lane's controlled Git launch environment
+// (#4823): the operator's global and system Git configuration, and any includeIf they
+// carry, never reach a Verify row. It isolates the input of the origin-authority reader;
+// the reader stays strict, so an include that may affect authority is still refused.
+func writeVerifierGitEnv(b *strings.Builder) {
+	fmt.Fprintf(b, "## Git environment\n\nRun every Verify row in a shell started with the declared verifier Git environment "+
+		"(the listed variables are removed, never set empty):\n\n"+
+		"```sh\n%s\n```\n\n"+
+		"Identity, credential helper and remote keys for this home live in the clone's own config "+
+		"(`git config --worktree`), never through an include.path file. If an authority read still "+
+		"reports could-not-check, report it as observed; never retry by stripping or rewriting Git "+
+		"configuration.\n\n", deskkit.VerifierGitShell())
 }
 
 // writeReleaseClaim emits the dispatch-claim release command. The release names the CLAIM key
@@ -547,8 +658,11 @@ func writeReleaseClaim(b *strings.Builder, o dispatchOpts, plan dispatchPlan, re
 		releaseTool = claimScriptRel
 	}
 	role, _ := kitRole(o.kit)
+	if plan.claimRepo != "" {
+		repo = plan.claimRepo // the claim namespace, not the deliverable (#5999)
+	}
 	fmt.Fprintf(b, "```\n%s release %q --repo %s%s\n```\n", releaseTool, plan.claimKey, repo,
-		claimCredArg(releaseTool, role, repo))
+		claimCredArg(releaseTool, role, repo, agentLoop(role)))
 }
 
 // claimCredArg is the credential argument a PRINTED claim-tool command needs to run as
@@ -558,14 +672,42 @@ func writeReleaseClaim(b *strings.Builder, o dispatchOpts, plan dispatchPlan, re
 // one. The legacy script reads the ambient credential itself and takes no flag, so it gets
 // none. role is the desk role whose credential the reader holds; "" (an unknown kit) falls
 // back to the dispatcher's own.
-func claimCredArg(tool, role, repo string) string {
+//
+// readerLoop is the $DESK_LOOP of the shell that will run the command. desktoken refuses a
+// role that loop does not act as (#6069), and this command uses another role by design (a
+// worker-desk window claims as the desk App; a verifier dispatched from the-desk releases as
+// verifier). In that case the printed mint carries the audited --cross-role override, so the
+// command still runs as printed. A verify-desk window claims a verifier dispatch as verifier
+// (claimRoleForKit, #7815), so its own hints carry no override.
+func claimCredArg(tool, role, repo, readerLoop string) string {
 	if tool != goClaimBinary {
 		return ""
 	}
 	if role == "" {
 		role = deskkit.DispatcherRole
 	}
-	return fmt.Sprintf(` --token-file "$(desktoken --no-rotate %s --repo %s)"`, role, repo)
+	override := ""
+	if reason := deskkit.CrossRoleReasonFor(readerLoop, claimHintVerb, role); reason != "" {
+		override = fmt.Sprintf(" --cross-role %q", reason)
+	}
+	return fmt.Sprintf(` --token-file "$(desktoken --no-rotate %s --repo %s%s)"`, role, repo, override)
+}
+
+// claimHintVerb names the printed claim command in a cross-role override reason.
+const claimHintVerb = "a deskdispatch claim command"
+
+// dispatcherLoop is the loop of this dispatching window: the reader of every claim command
+// deskdispatch prints for its own operator.
+func dispatcherLoop() string { return os.Getenv("DESK_LOOP") }
+
+// agentLoop is the loop a dispatched agent's shell runs under. A worker exports
+// DESK_LOOP=worker-desk before any desk verb (the envelope says so). A review or verifier
+// agent sets no loop and inherits the dispatching window's.
+func agentLoop(role string) string {
+	if role == "worker" {
+		return "worker-desk"
+	}
+	return dispatcherLoop()
 }
 
 // issueNumFromItem extracts the GitHub issue number from an ISSUE-ONLY item key. The

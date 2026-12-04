@@ -123,24 +123,29 @@ func crossRepoOutcomeRun(t *testing.T, decls []string, withOther bool) {
 	}
 	br := receipt.BriefRoot
 	t.Cleanup(func() { os.RemoveAll(filepath.Dir(br)) })
-	// The fake forge commits in a separate real repository and supplies its
-	// objects to the retained tracking home without moving the admitted HEAD.
+	// The fake forge commits in a separate real repository. As with a real
+	// forge write, the retained tracking home never receives those objects:
+	// the outcome landing must fetch the landed Evidence commit itself.
 	remote := filepath.Join(t.TempDir(), "remote")
 	crossLandGit(t, tracking, "clone", "--no-hardlinks", tracking, remote)
 	crossLandGit(t, remote, "config", "user.name", "assay-verifier-app[bot]")
 	crossLandGit(t, remote, "config", "user.email", "300000005+assay-verifier-app[bot]@users.noreply.github.com")
+	crossLandGit(t, remote, "update-ref", "refs/heads/main", "HEAD")
+	crossLandGit(t, remote, "checkout", "-q", "-B", "evidence-branch")
 	api.commit = func(file, content string) string {
 		p := filepath.Join(remote, file)
 		os.MkdirAll(filepath.Dir(p), 0700)
 		os.WriteFile(p, []byte(content), 0600)
 		crossLandGit(t, remote, "add", file)
 		crossLandGit(t, remote, "commit", "-m", "Evidence fixture")
-		sha := crossLandGit(t, remote, "rev-parse", "HEAD")
-		crossLandGit(t, br, "fetch", remote, "HEAD")
-		return sha
+		return crossLandGit(t, remote, "rev-parse", "HEAD")
 	}
+	var fetched []string
+	landedForgeFetch(t, remote, &fetched)
 	oldMint := mintTokenFn
-	mintTokenFn = func(string) error { return nil }
+	mintTokenFn = func(string) (deskkit.RoleCredential, error) {
+		return deskkit.RoleCredential{Token: ghToken, Resolution: deskkit.ForgeResolution{Kind: deskkit.ForgeGitHub}}, nil
+	}
 	t.Cleanup(func() { mintTokenFn = oldMint })
 	oldBudget := evidenceWriteBudget
 	budgetCalls := 0
@@ -156,24 +161,36 @@ func crossRepoOutcomeRun(t *testing.T, decls []string, withOther bool) {
 	// hold; the hold has its own suites (decisiongate_test.go), so the fake
 	// forge here does not serve the compare/tip reads it needs.
 	oldDecisionGate := decisionGateDiffFn
-	decisionGateDiffFn = func(string, string, []byte, bool, []byte, []boardEdit) ([]string, error) { return nil, nil }
+	decisionGateDiffFn = func(string, string, []byte, bool, []byte, []boardEdit, childOptions) ([]string, error) {
+		return nil, nil
+	}
 	t.Cleanup(func() { decisionGateDiffFn = oldDecisionGate })
 	oldBranchBoard := decisionGateBranchBoardFn
 	decisionGateBranchBoardFn = func(deskkit.Forge, deskkit.ForgeRepo, string, string, string) ([]boardEdit, error) { return nil, nil }
 	t.Cleanup(func() { decisionGateBranchBoardFn = oldBranchBoard })
 	oldLint := lintDiffFn
-	lintDiffFn = func(root, path string, content []byte) ([]string, error) {
+	lintDiffFn = func(root, path string, content []byte, options childOptions) ([]string, error) {
 		if root != br {
 			t.Fatalf("lint read source instead of tracking: %s", root)
 		}
 		return nil, nil
 	}
 	t.Cleanup(func() { lintDiffFn = oldLint })
+	// Nor the non-decisive verdict gate (verdictgate_test.go owns it).
+	oldVerdict := evidenceVerdictCheckFn
+	evidenceVerdictCheckFn = func(string, string, []byte, []byte, bool, string, childOptions) (closureVerdict, string, error) {
+		return closureAccepted, "", nil
+	}
+	t.Cleanup(func() { evidenceVerdictCheckFn = oldVerdict })
 	rows := "| 1 | command | 1 | missing behavior |\n" + receipt.EvidenceBinding() + "\n"
 	fragment := filepath.Join(t.TempDir(), "rows.md")
 	os.WriteFile(fragment, []byte(rows), 0600)
 	land := func(repo string, args ...string) error {
-		return cmdEvidence(append([]string{repo, "evidence-branch"}, args...), &auditCtx{})
+		// Like runOutward: release the preparation and audit locks when the landing ends.
+		ac := &auditCtx{}
+		defer ac.releasePrep()
+		defer ac.releaseAuditLock()
+		return cmdEvidence(append([]string{repo, "evidence-branch"}, args...), ac)
 	}
 	if err := land("example-org/source", "--root", source, "--brief-path", brief, "--evidence-file", fragment); err == nil {
 		t.Fatal("Evidence admitted to deliverable repository")
@@ -207,6 +224,9 @@ func crossRepoOutcomeRun(t *testing.T, decls []string, withOther bool) {
 	}
 	if len(api.puts) != 2 {
 		t.Fatalf("outcome writes %d", len(api.puts))
+	}
+	if len(fetched) == 0 {
+		t.Fatal("outcome bound an Evidence commit the tracking home never fetched")
 	}
 	var wr deskkit.WakeReceipt
 	if err := json.Unmarshal([]byte(api.puts[1].Content), &wr); err != nil {
@@ -327,6 +347,25 @@ func TestCrossRepoDeliveryJoin(t *testing.T) {
 	f = &fakeForge{}
 	if err := checkAdmittedDeliveryPRs(f, receipt, facts); err != nil || len(f.joinReads) != 0 {
 		t.Fatal("same-repo join changed")
+	}
+}
+
+// A delivery PR whose merge commit IS the admitted source is contained in it without a
+// compare; any other source (another commit, or an abbreviation) still needs one.
+// regression: #6270
+func TestDeliveryJoinSameCommit(t *testing.T) {
+	facts := joinFacts{Entries: []joinEntry{{Repo: jOtherRepo, MergeSHA: jMerge}}}
+	receipt := deskkit.VerifierReceipt{Binding: deskkit.VerifierBinding{Version: 2, SourceRepo: jOtherRepo, Source: jMerge}}
+	f := &fakeForge{compareErr: fmt.Errorf("unavailable")}
+	if err := checkAdmittedDeliveryPRs(f, receipt, facts); err != nil || len(f.cmpCalls) != 0 {
+		t.Fatalf("got %v after compares %v; want the merge commit admitted without a compare", err, f.cmpCalls)
+	}
+	for _, source := range []string{jSHA, jMerge[:7], strings.ToUpper(jMerge)} {
+		receipt.Binding.Source = source
+		f := &fakeForge{compareErr: fmt.Errorf("unavailable")}
+		if err := checkAdmittedDeliveryPRs(f, receipt, facts); err == nil || !deskkit.IsUnverifiable(err) || len(f.cmpCalls) != 1 {
+			t.Fatalf("source %s: got %v after compares %v; want could-not-check from the compare", source, err, f.cmpCalls)
+		}
 	}
 }
 

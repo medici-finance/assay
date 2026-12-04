@@ -29,12 +29,11 @@ name: release
 # recursion guard never applies. (It still suppresses a second, duplicate run of
 # this workflow when the tag lands — which is exactly what we want.)
 #
-# WHERE THIS RUNS — binary/test jobs keep their dedicated release-only pool.
-# The object producer and approved publisher use fixed, reviewed labels
-# `assay-release-object-builder` and `assay-release-object-publisher`; repository
-# variables cannot redirect either privileged job. Both pools must be dedicated,
-# ephemeral and separate from general CI. Provision and qualify them BEFORE
-# merging: merge activates this routing. (PREREQUISITE — a repo-admin act:
+# WHERE THIS RUNS — a self-hosted runner labelled `medici-builder-release`, a
+# DEDICATED release-only label, separate from the label the general CI pipeline
+# uses. Binary/test jobs use that label; the single approved publisher uses
+# the dedicated daemonful `medici-builder-public-release` label. The release
+# pipeline never shares runners with general CI. (PREREQUISITE — a repo-admin act:
 # a runner registered with the `medici-builder-release` label must exist before
 # a release can run.) Go is installed BY HAND from go.dev/dl (NOT
 # actions/setup-go): that runner does not reach GitHub's release-asset CDN
@@ -85,8 +84,7 @@ name: release
 #     No job registers emulation or changes the runner's protected mounts. The runner's
 #     reference pins the image index digest. The other eight images stay
 #     linux/amd64.
-#     The release Environment approval covers this publication sequence. The
-#     protected object producer has its own environment approval requirements.
+#     One release Environment approval covers this entire publication sequence.
 
 on:
   push:
@@ -98,7 +96,7 @@ on:
         required: true
         type: string
       dry_run:
-        description: "Validate, test and build binaries/images. Cuts no tag and publishes no release or images; GitHub artifacts and checked object handoffs pass inputs between jobs. Protected producer credentials are still required."
+        description: "Validate, test and build binaries/images. Cuts no tag and publishes no release or images; temporary CI artifacts pass build inputs between jobs."
         required: false
         default: false
         type: boolean
@@ -124,7 +122,7 @@ concurrency:
 
 env:
   # Matches ci.yml. Kept in sync with statusgen/go.mod's `go` directive.
-  GO_VERSION: "1.27.3"
+  GO_VERSION: "1.27.4"
 
 jobs:
   # Work out WHICH tag this run is about, before anything is built or written.
@@ -488,7 +486,7 @@ jobs:
   # dispatched tag is pushed inside `release`, so a red suite stops the run
   # before a version number can be burned.
   #
-  # SPLIT ACROSS RUNNERS — the suite is a matrix of six legs run concurrently on
+  # SPLIT ACROSS RUNNERS — the suite runs independent test legs concurrently on
   # the `medici-builder-release` pool (its scale set allows several runners; with
   # fewer available the legs simply queue — correctness never depends on pool
   # size). Each test/vet/gate-bar/sweep step below runs in EXACTLY ONE leg (its
@@ -498,8 +496,8 @@ jobs:
   # sit behind the full suite.
   #   statusgen    — statusgen test/vet + the three named gate bars
   #   desk-tools   — desk-tools test/vet
-  #   muhar-bodycheck — the complete bodycheck mutation sweep, on its own runner
-  #   muhar-light  — the five other mutation sweeps (desksourceguard,
+  #   muhar-bodycheck — the bodycheck mutation sweep
+  #   muhar-light  — the other five mutation sweeps (desksourceguard,
   #                  loopengine ×2, reviewloop, deskclose)
   #   deskmerge ×3 — the deskmerge mutation sweep, the long pole, SHARDED across
   #                  three legs via muhar's `-shard i/n` (each leg runs the
@@ -524,8 +522,8 @@ jobs:
           - leg: desk-tools
           - leg: drainloop
           - leg: qualgen
-          - leg: muhar-bodycheck
           - leg: muhar-light
+          - leg: muhar-bodycheck
           - leg: deskmerge
             shard: 0/3
           - leg: deskmerge
@@ -550,7 +548,7 @@ jobs:
           # to GO_VERSION above; bump both together — a GO_VERSION change without
           # a matching digest fails this step CLOSED rather than trusting the
           # fetch.
-          GO_SHA256: "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+          GO_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
         run: |
           set -euo pipefail
           url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
@@ -857,7 +855,7 @@ jobs:
       # reports so the `release` job can assemble the pack from them WITHOUT
       # re-running any mutation (a second sweep would double a long CPU-bound
       # step and create two verdicts that could disagree). Only the legs that run
-      # mutation sweeps produce reports: muhar-bodycheck (one), muhar-light (five), and the three
+      # mutation sweeps produce reports: bodycheck, the five other specs and the three
       # deskmerge shards (one shard report each). Each leg uploads its own reports
       # under a name unique to the leg (job index), and the release job merges
       # them. `if-no-files-found: error` makes a leg that was expected to capture
@@ -879,8 +877,7 @@ jobs:
     # nothing would validate nothing. So the checkout / Go install / build /
     # checksum steps run unconditionally. This job has no publishing step or
     # repository write permission; release publication follows the image gate.
-    runs-on: assay-release-object-builder
-    environment: release-object-store-producer
+    runs-on: medici-builder-release
     permissions:
       contents: read
       # Read prior-run artifacts and the producing job log receipt.
@@ -894,10 +891,6 @@ jobs:
       CGO_ENABLED: "0"
     outputs:
       source_sha: ${{ steps.capture.outputs.source_sha }}
-      bundle_sha256: ${{ steps.object-store.outputs.bundle_sha256 }}
-      manifest_sha256: ${{ steps.object-store.outputs.manifest_sha256 }}
-      bundle_bytes: ${{ steps.object-store.outputs.bundle_bytes }}
-      handoff_attempt: ${{ steps.object-store.outputs.handoff_attempt }}
     steps:
       # persist-credentials:false (H2) — do NOT leave the contents:write token in
       # .git/config while `go build` compiles arbitrary repo code below. The tag
@@ -1071,7 +1064,7 @@ jobs:
           # to GO_VERSION above; bump both together — a GO_VERSION change without
           # a matching digest fails this step CLOSED rather than trusting the
           # fetch.
-          GO_SHA256: "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+          GO_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
         run: |
           set -euo pipefail
           url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
@@ -1318,6 +1311,13 @@ jobs:
             # backstop alongside the binaries.
             mkdir -p "$stage/hooks"
             cp hooks/pre-push "$stage/hooks/pre-push"
+            # MANIFEST.sha256 at the tarball root (#6604): written from the
+            # staged bytes this loop is about to tar, so it covers every member
+            # (each binary and hooks/pre-push) and nothing else. `check` also
+            # refuses an unlisted file, which `sha256sum -c` does not. The
+            # standalone statusgen/qualgen assets are covered by checksums.txt.
+            ( cd "$root" && python3 -B -m tools.release.desk_manifest write "$stage" )
+            ( cd "$root" && python3 -B -m tools.release.desk_manifest check "$stage" )
             tar -C "$stage" -czf "$root/desk-tools-$platform.tar.gz" .
           done
 
@@ -1396,7 +1396,7 @@ jobs:
           cat checksums.txt
 
       # TOOL-VALIDATION EVIDENCE PACK (iso-9001/01) — collect the mutation reports
-      # the `test` job captured (six full harnesses + the three deskmerge shards),
+      # the `test` job captured (bodycheck, five others and three deskmerge shards),
       # merged into one directory. merge-multiple flattens every tv-reports-*
       # artifact into ${RUNNER_TEMP}/tv-reports.
       - name: Download captured mutation reports (tool-validation pack)
@@ -1482,35 +1482,6 @@ jobs:
           cp "$NOTES_PATH" release-highlights.md
           sha256sum prepared-source.tar.gz image-bugs-gc-linux-amd64 release-highlights.md checksums.txt > build-inputs.sha256
           if [ -f release-source.bundle ]; then sha256sum release-source.bundle >> build-inputs.sha256; fi
-
-      - name: Install checksum-pinned release object client
-        run: bash tools/release/install-object-client.sh "$RUNNER_TEMP/release-aws"
-
-      # Hosted native ARM64 keeps the GitHub artifacts below. The in-cluster
-      # publisher uses the exact checked object handoff, without a fallback.
-      - name: Store checked release inputs for the in-cluster publisher
-        id: object-store
-        env:
-          RELEASE_OBJECT_ENDPOINT: ${{ secrets.RELEASE_OBJECT_ENDPOINT }}
-          RELEASE_OBJECT_BUCKET: ${{ secrets.RELEASE_OBJECT_BUCKET }}
-          RELEASE_OBJECT_REGION: ${{ secrets.RELEASE_OBJECT_REGION }}
-          RELEASE_OBJECT_ACCESS_KEY_ID: ${{ secrets.RELEASE_OBJECT_ACCESS_KEY_ID }}
-          RELEASE_OBJECT_SECRET_ACCESS_KEY: ${{ secrets.RELEASE_OBJECT_SECRET_ACCESS_KEY }}
-          RELEASE_OBJECT_SESSION_TOKEN: ${{ secrets.RELEASE_OBJECT_SESSION_TOKEN }}
-          RELEASE_OBJECT_CA_BUNDLE: ${{ secrets.RELEASE_OBJECT_CA_BUNDLE }}
-          REPOSITORY: ${{ github.repository }}
-          RELEASE_RUN: ${{ github.run_id }}
-          RELEASE_ATTEMPT: ${{ github.run_attempt }}
-          BASE_SHA: ${{ github.sha }}
-          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
-          SOURCE_SHA: ${{ steps.capture.outputs.source_sha }}
-        run: |
-          set -euo pipefail
-          python3 -B -m tools.release.transport upload \
-            --repository "$REPOSITORY" --run "$RELEASE_RUN" --attempt "$RELEASE_ATTEMPT" \
-            --base "$BASE_SHA" --source "$SOURCE_SHA" --tag "$RELEASE_TAG" \
-            --root "$GITHUB_WORKSPACE" --bundle "$RUNNER_TEMP/release-handoff.tar.gz" \
-            --aws "$RUNNER_TEMP/release-aws/bin/aws"
 
       # Independent platform artifacts let download-artifact transfer up to six
       # platforms concurrently. Store the already-gzipped suites without another
@@ -1653,8 +1624,6 @@ jobs:
           name: release-runner-arm64
           retention-days: 7
           if-no-files-found: error
-          # Compress only the artifact envelope. Download restores the exact
-          # checked Docker archive and receipt; admission hashes stay unchanged.
           compression-level: 1
           path: |
             ${{ runner.temp }}/release-native-arm64/verify-runner-linux-arm64.tar
@@ -1662,7 +1631,7 @@ jobs:
 
   release:
     needs: [resolve, guard, test, artifacts, runner-arm64]
-    runs-on: assay-release-object-publisher
+    runs-on: medici-builder-public-release
     # One approval covers every publication write: images first, then tag/assets.
     environment: release
     concurrency:
@@ -1682,38 +1651,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Install checksum-pinned release object client
-        run: bash tools/release/install-object-client.sh "$RUNNER_TEMP/release-aws"
-
-      - name: Fetch checked release inputs from the object store
-        timeout-minutes: 15
-        env:
-          RELEASE_OBJECT_ENDPOINT: ${{ secrets.RELEASE_OBJECT_ENDPOINT }}
-          RELEASE_OBJECT_BUCKET: ${{ secrets.RELEASE_OBJECT_BUCKET }}
-          RELEASE_OBJECT_REGION: ${{ secrets.RELEASE_OBJECT_REGION }}
-          RELEASE_OBJECT_ACCESS_KEY_ID: ${{ secrets.RELEASE_OBJECT_ACCESS_KEY_ID }}
-          RELEASE_OBJECT_SECRET_ACCESS_KEY: ${{ secrets.RELEASE_OBJECT_SECRET_ACCESS_KEY }}
-          RELEASE_OBJECT_SESSION_TOKEN: ${{ secrets.RELEASE_OBJECT_SESSION_TOKEN }}
-          RELEASE_OBJECT_CA_BUNDLE: ${{ secrets.RELEASE_OBJECT_CA_BUNDLE }}
-          REPOSITORY: ${{ github.repository }}
-          RELEASE_RUN: ${{ github.run_id }}
-          RELEASE_ATTEMPT: ${{ needs.artifacts.outputs.handoff_attempt }}
-          BASE_SHA: ${{ github.sha }}
-          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
-          SOURCE_SHA: ${{ needs.artifacts.outputs.source_sha }}
-          BUNDLE_SHA256: ${{ needs.artifacts.outputs.bundle_sha256 }}
-          MANIFEST_SHA256: ${{ needs.artifacts.outputs.manifest_sha256 }}
-          BUNDLE_BYTES: ${{ needs.artifacts.outputs.bundle_bytes }}
-        run: |
-          set -euo pipefail
-          python3 -B -m tools.release.transport download \
-            --repository "$REPOSITORY" --run "$RELEASE_RUN" --attempt "$RELEASE_ATTEMPT" \
-            --base "$BASE_SHA" --source "$SOURCE_SHA" --tag "$RELEASE_TAG" \
-            --root "$GITHUB_WORKSPACE" --bundle "$RUNNER_TEMP/release-handoff.tar.gz" \
-            --aws "$RUNNER_TEMP/release-aws/bin/aws" \
-            --expected-sha256 "$BUNDLE_SHA256" --expected-manifest-sha256 "$MANIFEST_SHA256" \
-            --expected-bytes "$BUNDLE_BYTES"
-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-build-*
+          merge-multiple: true
+          path: .
       - name: Restore the prepared source and verify release artifacts
         env:
           SOURCE_SHA: ${{ needs.artifacts.outputs.source_sha }}
@@ -2132,7 +2074,7 @@ jobs:
           # to GO_VERSION above; bump both together — a GO_VERSION change without
           # a matching digest fails this step CLOSED rather than trusting the
           # fetch.
-          GO_SHA256: "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+          GO_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
         run: |
           set -euo pipefail
           url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
@@ -2279,12 +2221,28 @@ jobs:
       # meaningless and re-running aggregate.py against the new head IS the
       # resolution.
       #
-      # ONE ACCEPTED DIVERGENCE: a fragment merged between the tag and a retry
-      # is aggregated into the CHANGELOG.md section but is absent from the
-      # already-published release notes. Over-inclusion is the safe direction —
-      # the alternative (pinning the fragment set to the tag) would drop that
-      # fragment from the CHANGELOG entirely, since the roll deletes it either
-      # way on the next cycle.
+      # THE FRAGMENT SET IS PINNED TO THE TAG (#2605). `roll --at-ref` aggregates
+      # only the fragments that exist at the release tag, and `--clear` removes
+      # exactly those files, so a fragment that merged AFTER the tag stays on
+      # disk for the next cut instead of being filed under this version and
+      # deleted (v1.0.77, v1.0.78). The earlier shape took every fragment at the
+      # default branch's tip and deleted them all, which is why pinning used to
+      # cost a fragment; with the targeted clear it no longer does. The section
+      # therefore matches the published release notes, which were built from the
+      # same tagged tree.
+      #
+      # The tag is already in this checkout: `release` creates it before this job
+      # starts (`needs: release`), `fetch-depth: 0` above fetches every tag, and
+      # the per-attempt `fetch --no-tags` + `reset --hard` below moves only the
+      # branch, never refs/tags. The ref is spelled `refs/tags/<tag>` so a branch
+      # of the same name can never win. If the tag were missing, `roll` fails
+      # CLOSED (rc 4) rather than aggregating everything.
+      #
+      # `roll` also refuses (rc 3, nothing touched) when there ARE fragments at
+      # the tag but CHANGELOG.md already has a `## <tag>` section. That is not a
+      # completed roll: the fragments at the tag are still on disk. It is an
+      # error on every attempt. Only rc 2 (nothing left to aggregate) on a retry
+      # means a concurrent roll already landed.
       - name: CHANGELOG discipline — write the aggregated section and clear fragments
         env:
           RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
@@ -2310,12 +2268,14 @@ jobs:
             # set non-empty — so it is a real error. On a RETRY it CAN happen
             # legitimately: a concurrent roll (a hand-filed PR, or a re-run of
             # this job) may already have landed the section and cleared the
-            # fragments. Treat that as done, not as a failure.
+            # fragments. Treat that as done. rc 3 (fragments at the tag AND the
+            # section already present) and rc 4 (the tag ref did not resolve) are
+            # never "done": they fall through to the error below.
             roll_rc=0
             python3 tools/changelog/aggregate.py roll changelog CHANGELOG.md "$RELEASE_TAG" "$day" \
-              --credits "${CREDITS_MAP}" || roll_rc=$?
+              --credits "${CREDITS_MAP}" --at-ref "refs/tags/${RELEASE_TAG}" --clear || roll_rc=$?
             if [ "$roll_rc" -eq 2 ] && [ "$attempt" -gt 1 ]; then
-              echo "nothing left to aggregate at the new head — a concurrent roll already landed ${RELEASE_TAG}. Done."
+              echo "nothing left to aggregate at the new head (rc=${roll_rc}) — a concurrent roll already landed ${RELEASE_TAG}. Done."
               exit 0
             fi
             if [ "$roll_rc" -ne 0 ]; then
@@ -2323,11 +2283,11 @@ jobs:
               exit 1
             fi
 
-            # Clear the aggregated fragments in the SAME commit (keep README.md).
-            find changelog -maxdepth 1 -type f -name '*.md' ! -name 'README.md' -print0 \
-              | xargs -0 -r git rm -q --
-            # Path-scoped add: never STATUS.md (single writer = assay-statusgen).
-            git add CHANGELOG.md
+            # `roll --clear` already removed exactly the fragments it aggregated
+            # (README.md and any post-tag fragment are untouched). Stage the
+            # removals and the new section in the SAME commit. Path-scoped add:
+            # never STATUS.md (single writer = assay-statusgen).
+            git add -A changelog CHANGELOG.md
 
             # POST-CUT PLUGIN MANIFEST BUMP (#789), in the same commit: leave the
             # default branch on the NEXT patch version (X.Y.Z+1) so, between

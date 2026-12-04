@@ -38,8 +38,8 @@ func TestAmbientAuth_FlagsBareGhAuthToken(t *testing.T) {
 
 func TestAmbientAuth_FlagsSkillOwnReferences(t *testing.T) {
 	root := t.TempDir()
-	writeSkill(t, root, "pr-review-desk", "---\nname: pr-review-desk\ndescription: x\n---\n")
-	d := filepath.Join(root, "plugins", "assay", "skills", "pr-review-desk", "references")
+	writeSkill(t, root, "review-desk", "---\nname: review-desk\ndescription: x\n---\n")
+	d := filepath.Join(root, "plugins", "assay", "skills", "review-desk", "references")
 	if err := os.MkdirAll(d, 0o755); err != nil {
 		t.Fatal(err)
 	}

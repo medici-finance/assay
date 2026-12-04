@@ -49,10 +49,57 @@ Specs and briefs identify the selected target/transition, semantic contracts and
 applicable project engineering guidelines by canonical pointer. Include their
 pickup/resume assessment in the implementation handoff; record revisions, coverage
 and continue/adapt/hold rather than assume the authoring snapshot is still current.
-Use the explicit manual bootstrap until the shared operation is shipped and supported.
+Use the shipped context operation where the installed version supports it (see the
+supported version below); otherwise use the explicit manual bootstrap.
 Do not rewrite completed Evidence or let a draft proposal veto approved work.
 
+## Consume the context handoff before opening the PR
+
+When the spec hands over a context receipt, the brief PR answers it:
+
+1. Recheck the receipt against the current snapshot with
+   `statusgen context recheck --snapshot DIR receipt.json`. Reconcile (exit 1) or resolve the
+   hold (exit 3) before authoring on it.
+2. For each impact you dispose `amend`, write the candidate brief patch, a single-file
+   unified diff against the brief's current revision, and record the obligation in the
+   receipt's `amendments` with that patch's base revision and digest. Bind every obligation
+   in an `amendment-manifest-v1` file: owning brief, action, delivery paths, test commands,
+   active-work treatment, and the patch or follow-up brief it binds to.
+3. Run `statusgen context check --snapshot DIR receipt.json manifest.json PATCH...` and open
+   the PR only on exit 0. An `amend` obligation without a patch is a failure, not a note:
+   the receipt's own validation refuses it. Fix a refusal (exit 1) or a hold (exit 3); never
+   waive it in the PR body.
+4. The existing rules still apply: author `consumers:`, `depends:` / `unblocks:` and the
+   Verify table as below. A patch never edits populated Evidence or a dated source account,
+   and a delivered brief takes a linked follow-on instead of a patch.
+5. Keep product and architecture bindings separate: carry each brief's `outcome` and
+   `outcome-revision` unchanged unless the spec moves them, and never drop the revision the
+   work was first selected against.
+
+**Supported version.** `statusgen context discover`, `statusgen context recheck` and
+`statusgen context check`, with the `context-handoff-v1` and `context-handoff-v2` receipts and
+the `amendment-manifest-v1` file, ship in Assay v1.0.55 and later. The product-binding
+extension, `context-handoff-v3`, ships in v1.0.63 and later. `statusgen context --help`
+lists the verbs an install has.
+
+**Manual bootstrap.** When the installed statusgen lacks the verb, or lacks the
+product-binding extension while briefs bind `outcome-revision`, follow the
+[implementation pickup procedure](../../references/implementation-pickup.md) by hand: record
+the impacted briefs, their revisions, coverage and each amendment obligation in the handoff,
+and say that it is a manual bootstrap. Never invent a receipt or a schema version the
+install does not ship.
+
+When adding a requirement register entry, identify the requester in plain text (for example,
+`asked-by: Project driver`) and start with `status: proposed`. Record acceptance once the
+project's evidence supports the transition. Commit the changes and run `statusgen preview-stamps`
+before publishing. Exit 1 is expected for intended sign-offs. Keep each listed `human:<name>`
+claim backed by that person's own recorded act for online corroboration. Use plain text for attribution.
+
 ## Map work to delivery milestones
+
+When the design of later work depends on first use, apply
+[Plan through first use](../../references/milestone-authoring.md#plan-through-first-use-when-it-can-change-the-design)
+before decomposing that work into executable briefs.
 
 When the source defines delivery milestones or the request needs staged outcomes,
 read the [shared milestone authoring procedure](../../references/milestone-authoring.md),
@@ -84,6 +131,18 @@ upstream bug — tracked elsewhere — was fixed; that bug was the true head and
 Before you finalize the order: for each "smallest unblocking move," **verify it actually works** —
 check the code/config/bug tracker, don't assume. If a proposed first step depends on something
 unproven, that something is the real head. Say so explicitly.
+The requester's stated edges are a claim to check, never the evidence for the head, and the check
+is done now, while you author — never left to brief 01's Task. Do it against what you can read in
+this session: the code, config or tracker when you have them, and always the requester's own words
+and the material you were handed. Test each stated edge there: does the step it puts first rest on
+anything that text does not establish? A run without repo access still has that text, so "I could
+not read the repo" names what you did not look at; it is never the check.
+State the head in one passage, in your own prose, that names it, quotes the line the check rests
+on with where it came from, and says what that line showed, in one of two forms:
+"I verified <X> is the real head by reading <source>: '<line>'; it showed <what>", or
+"<source> says '<line>', which does not establish <what>. <X> is unproven, so it is the real
+head: brief 01 settles it". "That makes 01 the head", "established from the stated edges", and an
+"unproven" with no line read and quoted state no check.
 
 ## Carry quality obligations into execution
 
@@ -313,6 +372,14 @@ questions is `yes`, `gate` must be `human`; only when all four are `no` may `gat
    when authoring it. Never emit `findstr /c:"…"` with backslash paths under implicit `sh`:
    bash reinterprets those arguments. Shell selection belongs in the reviewed Verify table;
    an Evidence-only edit must not change the command or its shell to make a failing row pass.
+   **Say where each row runs.** When a row needs anything beyond the checkout, add an `Env`
+   column (`| # | Class | Env | Command | Expect |`): `tree`, `host[:<name>]`,
+   `service:<name>` for a named NON-PRODUCTION instance (a database, an API, a staging
+   deployment, described in `## Context`), or `cluster:<name>`. A row whose Env is not `tree`
+   is never `check:ci`, since no CI job reaches it; class it `check`. A row needing a project
+   secret or a live service is witnessed by a non-implementer where that environment exists,
+   never by the implementer's own report. The grammar and its `statusgen --lint` rules are
+   rule 45 in the brief-rules reference.
 4. **`gate: human` is mandatory when any risk answer is `yes`.** Record all four risk answers
    (regulatory, customer, irreversible, sensitive-data), not just the resulting gate — the answers are
    what a reviewer audits, the gate is just their conclusion. **A risk-gated brief (`gate: human` OR
@@ -391,6 +458,14 @@ questions is `yes`, `gate` must be `human`; only when all four are `no` may `gat
      Run your project's consumers check — the diff-aware `statusgen --consumers` gate — over the
      branch before pushing an authoring change, so the deferred routing is confirmed locally rather
      than by a red check in CI.
+   - **The consumers Verify row works after the merge too**: the bare
+     `statusgen --consumers --brief <stream>/<NN>` row re-runs on merged main with no hand-pinned
+     commits. It pins itself to the delivery and that commit's first parent, read locally: the
+     committed Evidence's `Verification-Table:` marker if there is one, otherwise the one
+     first-parent commit whose message (or a commit it merged) carries `Brief: <stream>/<NN>`. So
+     the implementation PR's commits carry that trailer, and a later PR for the same brief should
+     not repeat it: zero or several candidates is exit 2 (COULD-NOT-CHECK), and the remedy is an
+     explicit `--delivery <full-sha> --base <its first parent>`.
    - **Flow Verify row**: a shared-value brief's Verify table must carry at least one row exercising
      the cross-component flow end-to-end (e.g. *frontend submits form → API persists → dashboard row
      appears*), not just the changed site. Site-green does not imply flow-green. This one stays a
@@ -416,8 +491,11 @@ questions is `yes`, `gate` must be `human`; only when all four are `no` may `gat
    fixed.** Read the target site on fresh `origin/main` (`git fetch origin && git log
    origin/main --oneline -- <path>` + read the code) and record the check in the brief's
    `sources:` as `freshness-checked <YYYY-MM-DD> @ <short-sha>`. If the deliverable is already
-   satisfied, the brief is NOT authored — resolve or re-scope the finding/issue instead. The
-   check is light; the waste it prevents (re-writing a fix that already landed, claiming a vuln
+   satisfied, the brief is NOT authored — resolve or re-scope the finding/issue instead. That
+   is the only reason to withhold it: a read stated to you as done counts as done (stamp its
+   sha), and a result you cannot fully see is no reason to hold — author the brief, with a first
+   Task step that re-checks. The output is the brief or a "do not author — already fixed"
+   determination, never a held draft or "not authored yet". The check is light; the waste it prevents (re-writing a fix that already landed, claiming a vuln
    closed that was never open) is heavy.
 9. **exec-tier: complexity signals a minimum execution-model tier.** `exec-tier` is DERIVED,
    not chosen (mirror of the gate/risk rule). The author answers four complexity questions;
@@ -571,7 +649,7 @@ whole plan in context.
 ## Enforcement status of these rules (generated — do not hand-edit)
 
 Regenerate with `statusgen enforcement-status` piped through the skillslint sync
-(`go run ./tools/skillslint --sync`); the byte-diff gate in the skillslint CI job fails
+(`cd tools/skillslint && go run . --sync --root ../..`); the byte-diff gate in the skillslint CI job fails
 if this block drifts from the lint's rule registry. Hand-edit it and the gate reddens.
 
 This table reports what `statusgen --lint` enforces, **not** what the methodology
@@ -599,7 +677,7 @@ it is an authoring convention only.
 | `consumers-unrouted` | a `consumers:` entry that names no routing token (`fixed-here` / `follow-up` / `out-of-scope`) | advisory |
 | `eligibility-could-not-check` | a gates: edge (or unsatisfied depends:) the eligibility evaluator could not resolve offline — an unregistered/unpublished alias, an absent sibling checkout, or a forge-backed target — which HOLDS the brief out of Next-up | advisory |
 | `ere-literal-pipe` | a `\|` inside a `grep -E` pattern is a literal pipe, not alternation, so the row matches almost nothing and passes blind — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
-| `fail-first-closure` | a risk-bearing Verify row of a closure this branch makes (verified/done, and not so at the merge-base) has no current fail-first witness, is unproven or non-discriminating, was run for an earlier command, or names a base that is not the merge-base or an ancestor of it that already holds the brief at its current path (only the merge-base itself when the brief was created or renamed on the branch) (docs/verify-row-strength.md) | fatal |
+| `fail-first-closure` | a risk-bearing Verify row of a closure this branch makes (verified/done, and not so at the merge-base) has no current fail-first witness, is unproven or non-discriminating, was run for an earlier command, or names a base that is neither the merge-base nor the first parent of a recorded delivering commit on the default branch's history (with one recorded, the base or the delivering commit must hold the brief at its current path) (docs/verify-row-strength.md) | fatal |
 | `gnu-only` | a GNU-only shell construct that fails on the BSD/macOS userland a reviewer may run the row on — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
 | `gorun-exit` | a `go run` in the Command cell flattens the program's exit code, so a non-zero result reads as success — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
 | `gotest-run-vacuous` | a `go test -run` selector with no `--- PASS` assertion in the same command, so the row passes whether or not the named test exists, is built, or was ever renamed away (open briefs only; a closed brief's rows are summarised, not individually flagged) | advisory |
@@ -607,11 +685,22 @@ it is an authoring convention only.
 | `grep-zero-count` | a `grep -c` whose pass bar is satisfied by a zero count measures nothing — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
 | `moving-ref` | a diff base pinned to a moving ref (a branch name, not a SHA) makes the row's result drift under it — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
 | `no-output-assertion` | an Expect of exactly `exit 0` on a command whose output nobody asserts on (use `exit 0; output contains "<literal>"` or `exit 0; <N> lines`) | advisory |
+| `pattern-containment-set` | a containment list that is not exactly the five containment values, on a node that is not an effect-free human decision, with a pre-selected default, or a signal pattern without exactly one containment node — containment could become an automated act | fatal |
+| `pattern-culprit-record` | a culprit record whose fields are not the fixed six, or whose default or withheld class is not judgement, or whose withheld file is not null — a withheld or unresolved culprit could route to the mechanical exit | fatal |
+| `pattern-decision-options` | `options`, `default` or `containment` on a node that is not a decision, a default outside the node's options, or a duplicate option — a non-decision node would carry a person's choice | fatal |
 | `pattern-effect-exceeds-role` | a pattern node whose declared effect kind is not permitted for its role, per the role-to-effect-kind table in spec/workflow-pattern-v1.md §7 — a generated instance would carry a permission its role does not hold | fatal |
 | `pattern-effect-target-not-owned` | a non-effect-kind pattern node declares an effect whose target is not among its own outputs — a node claiming a consequence outside its own declared output boundary | fatal |
+| `pattern-human-floor-output` | a pattern node that outputs a human-floor artifact (`merge-commit`, `release`, `deployment`) without being a human decision, or any effect targeting one — an automated node could take an act reserved to a person | fatal |
+| `pattern-human-role-not-decision` | a pattern node with `role: human` that is not a `kind: decision` or that declares effects — human ownership could become an automated act | fatal |
 | `pattern-join-not-check` | a pattern's `join` names a node whose kind is not `check` — the pattern has no independent integration check | fatal |
+| `pattern-judgement-no-default` | a signal class whose judgement exit is not a human decision with options and a default among them — the person closing the decision gets no recommended next step | fatal |
+| `pattern-remedy-set-open` | a signal class listing a remedy outside the closed remedy set, a mechanical exit with no remedy or not kind effect, or no `.github/` refused-path while any node declares effects — an automated fix could touch gate configuration | fatal |
+| `pattern-replay-not-mandatory` | a signal pattern with no node producing the reserved `replay-fixture` artifact, or a producer that owes it under no mandatory command claim — a fix could land with no reproduction of the failure | fatal |
 | `pattern-review-same-role` | a pattern node whose evidence includes a review claim but shares its role with the node that produced its input — the implementer<->reviewer separation is not machine-checked | fatal |
 | `pattern-risk-input-missing-verdict` | a pattern's `risk-input` omits one of the four risk-class verdicts (low/standard/elevated/human) — an instance of that risk class has no declared mandatory gates | fatal |
+| `pattern-schema-violation` | a pattern file that breaks workflow-pattern-v1's shape (an unknown key, a missing field, a value outside its enum) — a generated instance would read a pattern the schema does not describe | fatal |
+| `pattern-signal-admission-open` | a signal class admitting a trigger outside schedule/push, push from a ref other than refs/heads/main, or no admission at all while any node in the pattern declares effects — a run of unchecked provenance could reach an automated effect | fatal |
+| `pattern-signal-input` | a signal pattern whose signal input is malformed or off an entry node, whose input classes differ from the declared signal classes, that has a node unreachable from the signal input, or whose class names a missing exit or an incomplete gate-red record — a class could escape the rules that range over the input | fatal |
 | `pipeline-exit-sunk` | a shell pipeline whose real exit status is sunk by a later stage, so the row cannot fail — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
 | `prose-led-command` | a Command cell whose lift — the `cmd:`-marked command, else the first code span — is not a command: a prose mention (a file, a path, an `owner/repo`, a code identifier, a word ahead of the real command), a shell comment, or a shell no-op (`:`, a cmd.exe `REM` / `::` remark); verifyrun and the desk executors record the row could-not-run. Fix a mention by marking the real command with a `cmd:` code span; fix a comment or no-op, marked or not, by replacing it with the command that performs the check | advisory |
 | `rE2-literal-pipe` | a `\|` inside a `go test -run`/`-bench` selector is a literal pipe in RE2, not alternation — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
@@ -628,7 +717,7 @@ it is an authoring convention only.
 | `runtime-resource-unreconciled-release` | a runtime resource release counted done with no later reconcile receipt observing the resource absent | fatal |
 | `shredded-cell` | a raw `|` in the Command cell is read as a table delimiter, truncating the command and shifting every later column — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
 | `stream-cap` | a change that adds an active stream past the per-root active-stream cap (ASSAY_STREAM_CAP) with no offsetting park — no net new streams past the cap | fatal |
-| `stream-source` | a change that adds an active stream README citing no `spec:`, or a `spec:` whose header is not `**Status:** approved` — a stream is scaffolded only from an approved spec | fatal |
+| `stream-source` | a newly active stream must cite a readable `spec:` with an `approved` or `routed` lifecycle header | fatal |
 | `table-touches-no-files` | no Verify command references any path the brief's `files:` declares, so the table may prove nothing about the change (an unparseable `files:` is COULD-NOT-CHECK) | advisory |
 | `trivially-green` | a command that exits 0 whatever the tree holds — `true`, `echo ok`, a trailing `|| true`, a `git log --grep` with no count, or an existence test on a path the brief itself declares | advisory |
 | `unsubstituted-metavar` | an unsubstituted `<metavar>` placeholder left in the Command cell, so the row cannot be run as written — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
@@ -763,7 +852,10 @@ could-not-check runs serial.
 
 ## Phase README structure
 
-`docs/<phase>/README.md` ties the briefs together:
+`docs/<phase>/README.md` ties the briefs together. It carries each numbered item below that
+applies under its own `##` heading (`## Briefs`, `## Critical path`, `## Dependency waves`, …).
+The `## Dependency waves` section is never folded into the `## Critical path` section, even
+though both show the critical path:
 
 1. **Briefs table — generated, not hand-written, once `statusgen` is wired up.**
    The table lives between
@@ -823,7 +915,7 @@ layer; the floor does not wait on one.)
 
 1. **Reconcile outcomes and inventory the work** — preserve the source's milestone promises;
    map criterion coverage to existing briefs before adding new units. Follow the shared
-   procedure for milestone dependencies, versions and reader support. Each new unit becomes
+   procedure for milestone dependencies, versions and reader support. Each unit selected for implementation becomes
    a brief; keep them roughly equal-
    sized (split anything too big — e.g. one brief doing two distinct roles becomes two).
 2. **Map dependencies** — for each unit, what must exist first (`Depends on`) and what it enables
@@ -833,6 +925,13 @@ layer; the floor does not wait on one.)
    cycles and qualify paths with unknown root/evidence coverage. Verify the head per the
    judgment-call section above; a wave summary alone is not readiness.
 4. **Write the README first** (table + path + waves), then the briefs. Cross-link both directions.
+   Minimal skeleton, one `##` heading per section:
+
+   ```markdown
+   ## Briefs
+   ## Critical path
+   ## Dependency waves
+   ```
 5. **Convert relative dates to absolute** (e.g. "by next week" → the actual date) — these docs
    outlive the conversation.
 6. **Author the facts and the edges, not the cell.** Status is DERIVED, not chosen: write `why:`,

@@ -54,6 +54,7 @@ consumers:
   - "tools/go-analysis/baseline.json: out-of-scope (no identity translation or allowance expansion; exact resolved removals require complete comparable qualification and reviewed policy-transition admission)"
   - "tools/desk/scripts/count-git-exec.sh: out-of-scope (desk-tools' counter and its gate flip belong to desktools-go-git/08; this brief adds statusgen's own ratchet beside it)"
   - "statusgen/evaluation/: out-of-scope (pure evaluation; reads no repository)"
+decision-issue: 4655
 ---
 
 # Brief 76 — Move statusgen's git launches to go-git and ratchet git launches down
@@ -70,7 +71,7 @@ files:
 - `tools/go-analysis/pins.env` (explicitly authorized Go-loader repair using existing Go 1.27.1 archive pins)
 - `tools/go-analysis/runner.py`, `scripts/tests/go-analysis.py`, `scripts/tests/go-analysis-mutations.py` (retain prior platform/tag coverage for both owners)
 - `Dockerfile`, `images/assay-harness/Dockerfile`, `images/verify-runner/Dockerfile`, `statusgen/testdata/verification-handoff/mutate.py`
-- **CI consumer targets:** `.github/workflows/ci.yml`, `.github/workflows/assay-statusgen.yml`, `.github/workflows/git-maintenance-windows.yml` and `ci/staged-workflows/assay-statusgen.yml` (the existing twin) — live activation remains the existing maintainer-owned act, not an implicit permission of this brief
+- **CI consumer targets:** `.github/workflows/ci.yml`, `.github/workflows/assay-statusgen.yml` and `ci/staged-workflows/assay-statusgen.yml` (the existing twin; the native-Windows `git-maintenance-windows.yml` consumer was retired with the rest of the native-Windows CI, #4106) — live activation remains the existing maintainer-owned act, not an implicit permission of this brief
 - **Source-bound mutation maps and acceptance callers whose old `internal/gitcore` paths or test-module working directories change with the lift**
 - `changelog/statusgen-go-git.md` (planned)
 

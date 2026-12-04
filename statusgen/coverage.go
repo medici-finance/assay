@@ -95,6 +95,11 @@ type coverageBinding struct {
 	Node    string
 }
 
+type coverageSelection struct {
+	path string
+	file *BriefFile
+}
+
 // coverageOptions is evaluateCoverage's optional input set.
 type coverageOptions struct {
 	// Bindings maps a brief id ("<stream>/<NN>") to the pattern node it is
@@ -106,9 +111,31 @@ type coverageOptions struct {
 	// Revision is the item's revision to compare witnesses against. "" resolves
 	// to the current tree's HEAD SHA (currentTreeRevision).
 	Revision string
+	// selection uses the same parsed brief for both sides of a diagnostic replay.
+	selection *coverageSelection
 	// Dependencies maps a brief id to its work-input dependency manifest.
 	// Production passes none today, so every claim takes the conservative scope.
 	Dependencies map[string]dependencyManifest
+	// readSets observes each witness's recorded read set, its introduction
+	// and the go compile-input floor (build-less-brittle/15). Set by
+	// coverageOptionsFor only when read sets are honoured
+	// (readSetRecorderShipped); nil judges as a build with no recorder: no
+	// observation runs and no read-set token is judged, so a row with one
+	// comes out as the same row without it (never a narrower scope).
+	readSets *readSetSource
+}
+
+// coverageOptionsFor is the one source of coverage options for the callers
+// that decide a brief (autoflip, the reconcile fold, --coverage): the parsed
+// pattern files plus, once a recorder ships (readSetRecorderShipped), the
+// read-set, introduction and go-floor observations. No caller builds an
+// empty options value itself.
+func coverageOptionsFor(root string, patterns map[string]patternDoc) coverageOptions {
+	opts := coverageOptions{Patterns: patterns}
+	if honourReadSets {
+		opts.readSets = newReadSetSource(root)
+	}
+	return opts
 }
 
 // evaluateCoverage computes the coverage verdict for every brief across
@@ -131,7 +158,14 @@ type observedBrief struct {
 // evaluateCoverageObserved is evaluateCoverage that also returns the
 // observations it judged, keyed by brief id.
 func evaluateCoverageObserved(root string, streams []*Stream, opts coverageOptions) (map[string]Coverage, map[string]observedBrief) {
+	// CLI coverage and direct consumers do not enter run(). Give those calls
+	// the same bounded Git reader, while retaining an existing caller owner.
+	// Repository authority and history metadata are still checked per read.
+	if activeGitReads == nil {
+		defer beginGitReadSession()()
+	}
 	observed := map[string]observedBrief{}
+	crossSources := map[string]*crossCoverage{}
 	revision := opts.Revision
 	if revision == "" {
 		revision = currentTreeRevision(root)
@@ -139,15 +173,32 @@ func evaluateCoverageObserved(root string, streams []*Stream, opts coverageOptio
 	in := evaluation.CoverageInput{Revision: revision, MaxLandingCandidates: maxLandingCandidates}
 	for _, s := range streams {
 		for _, path := range briefFilePaths(s) {
-			bf, ok, err := parseBriefFile(path)
-			if err != nil || !ok {
-				continue // malformed (reported elsewhere) or legacy/opted-out
+			var bf *BriefFile
+			if opts.selection != nil {
+				if path != opts.selection.path {
+					continue
+				}
+				bf = opts.selection.file
+			} else {
+				parsed, ok, err := parseBriefFile(path)
+				if err != nil || !ok {
+					continue // malformed (reported elsewhere) or legacy/opted-out
+				}
+				bf = parsed
 			}
 			_, num, okName := expectedBriefID(path)
 			if !okName {
 				continue
 			}
 			obs, texts := observeBriefTexts(root, path, s.Name+"/"+num, bf)
+			// A cross-repository brief is judged against its source checkout
+			// with read sets off (below), so its witnesses are not observed
+			// against this root's read-set files, history or go floor.
+			if source := coverageCrossSource(root, path, bf.Evidence, &obs); source != nil {
+				crossSources[obs.ID] = source
+			} else if opts.readSets != nil {
+				opts.readSets.observeBrief(path, obs.BriefRel, obs.Witnesses)
+			}
 			observed[obs.ID] = observedBrief{Path: path, Obs: obs, WitnessTexts: texts}
 			in.Briefs = append(in.Briefs, obs)
 		}
@@ -170,11 +221,30 @@ func evaluateCoverageObserved(root string, streams []*Stream, opts coverageOptio
 			in.Dependencies[id] = evaluation.DependencyManifest{Complete: m.Complete, Deps: deps}
 		}
 	}
+	if opts.readSets != nil {
+		in.ReadSetsRecorded = true
+		in.GoFloors = opts.readSets
+		in.ReadSetDeadline = opts.readSets.overdue
+		defer opts.readSets.close()
+	}
 	var repo evaluation.Repo
 	if root != "" {
 		repo = newMemoRepo(newCoverageRepo(root))
 	}
-	return evaluation.EvaluateCoverage(in, repo), observed
+	coverage := evaluation.EvaluateCoverage(in, repo)
+	for id, source := range crossSources {
+		selected := in
+		selected.Revision = source.revision
+		selected.Briefs = []evaluation.BriefObservation{source.observation}
+		// The read-set source observes this root, not the source checkout,
+		// so a cross-repository read set is never judged: its row keeps the
+		// scope it has without one.
+		selected.ReadSetsRecorded = false
+		selected.GoFloors = nil
+		selected.ReadSetDeadline = nil
+		coverage[id] = evaluation.EvaluateCoverage(selected, source.repo)[id]
+	}
+	return coverage, observed
 }
 
 // observeBrief reads one brief file's coverage-relevant observations: its
@@ -223,13 +293,17 @@ func observeBriefTexts(root, path, id string, bf *BriefFile) (evaluation.BriefOb
 		}
 		obs.VerifyRows = append(obs.VerifyRows, row)
 	}
+	rowByID := map[string]verifyRow{}
+	for _, r := range rows {
+		rowByID[r.ID] = r
+	}
 	for rowID, rows := range parseEvidenceRows(plan.Evidence) {
 		for _, er := range rows {
 			if !isWitnessRow(er.Text) {
 				continue
 			}
 			cells := witnessCells(er.Text)
-			obs.Witnesses[rowID] = append(obs.Witnesses[rowID], evaluation.Witness{
+			w := evaluation.Witness{
 				Command: witnessCommandOf(er.Text),
 				State:   witnessStateOf(er.Text),
 				Tree:    witnessTreeOf(er.Text),
@@ -237,7 +311,16 @@ func observeBriefTexts(root, path, id string, bf *BriefFile) (evaluation.BriefOb
 				Result:  strings.TrimSpace(cells[witnessCellResult]),
 				Output:  strings.TrimSpace(cells[witnessCellOutput]),
 				Date:    strings.TrimSpace(cells[witnessCellDate]),
-			})
+			}
+			// The rule-51 lane (rule51.go): the same verdict checkWitnesses
+			// reaches for a recorded failure, so coverage and the closure
+			// gate agree on it.
+			if r, ok := rowByID[rowID]; ok && w.State == stateFail {
+				if _, credited, why := rule51Credit(r, er.Text); credited {
+					w.Rule51Credit = why
+				}
+			}
+			obs.Witnesses[rowID] = append(obs.Witnesses[rowID], w)
 			texts[rowID] = append(texts[rowID], er.Text)
 		}
 	}
@@ -356,7 +439,7 @@ func runCoverage(root string, jsonMode bool) int {
 		return coverageExitCouldNot
 	}
 	patterns, _ := loadPatternDocs(root)
-	cov, observed := evaluateCoverageObserved(root, streams, coverageOptions{Patterns: patterns})
+	cov, observed := evaluateCoverageObserved(root, streams, coverageOptionsFor(root, patterns))
 
 	ids := make([]string, 0, len(cov))
 	for id := range cov {

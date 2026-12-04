@@ -43,6 +43,9 @@ type ghClient struct {
 	doer  httpDoer
 	base  string // API base, e.g. https://api.github.com
 	token string
+	// gl, when set, reads a GitLab-hosted repository's merge requests, their
+	// files and its open issues' labels through deskread instead (#7252).
+	gl *deskreadReader
 }
 
 // githubAPIBase is the default REST base.
@@ -51,9 +54,21 @@ const githubAPIBase = "https://api.github.com"
 // newGHClient builds a client with a bounded-timeout http.Client. token may be
 // empty (an unauthenticated call still reaches the API; a private repo then 404s,
 // which surfaces as a could-not-check, not a clean board).
+//
+// Inside an admitted verifyrun or an admitted Verify row, token is ignored:
+// the client carries only the verifier's run-scoped read-only credential, or
+// refuses every request when there is none (admittedReadCredential, #6746).
+// Every REST reader is built here, so no caller can pass an inherited
+// credential into an admitted context.
 func newGHClient(token string) *ghClient {
+	if secret, why, admitted := admittedReadCredential(); admitted {
+		if why != "" {
+			return &ghClient{doer: runCredentialDoer{why}, base: githubAPIBase}
+		}
+		token = secret
+	}
 	return &ghClient{
-		doer:  &http.Client{Timeout: 30 * time.Second},
+		doer:  ciForgeReadDoer(&http.Client{Timeout: 30 * time.Second}),
 		base:  githubAPIBase,
 		token: token,
 	}
@@ -118,6 +133,9 @@ var fetchAllPullsMaxPages = 1000
 // past 2,000 pull requests silently lost its oldest witnesses (#1969). Reaching
 // the safety bound is now a could-not-check with the count read so far.
 func (c *ghClient) fetchAllPulls(repo string) (pulls []ghPull, lookedAt bool, reason string) {
+	if c.gl != nil {
+		return gitlabAllPulls(*c.gl, repo)
+	}
 	const perPage = 100
 	for page := 1; page <= fetchAllPullsMaxPages; page++ {
 		url := fmt.Sprintf("%s/repos/%s/pulls?state=all&per_page=%d&page=%d", c.base, repo, perPage, page)

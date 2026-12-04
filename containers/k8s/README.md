@@ -21,6 +21,9 @@ packaging review does not supply it. Agent-execution/09 owns managed boot and
 isolation; desk-containers/28 owns the managed operator; /29 owns real-profile
 qualification. A Running Pod does not acquire a role lease or authorize effects.
 
+The [five-role lifecycle rehearsal](../../docs/kubernetes-compatibility-qualification.md)
+exercises the compiled CLI against a local Kubernetes fixture.
+
 Each desk's container log is also a session transcript: `tty: true` sends terminal
 output, including echoed input and anything a command prints, to the runtime log.
 Treat logs as compatibility key-custody material even if a session normally prints
@@ -64,6 +67,14 @@ admitting a profile. Kubernetes Secret files otherwise default to root ownership
 0400 alone would be unreadable to this non-root process. The mount remains
 read-only, and only `app.pem` is projected.
 
+Each role container carries exactly three inline env entries: `ASSAY_DESK`, the
+canonical `ASSAY_APP_PEM_FILE` path, and `GODEBUG=multipathtcp=0`. The last one
+turns off the MPTCP listeners Go has opened by default since 1.24, as a stopgap
+for CVE-2026-98432 (a Linux kernel use-after-free in that path). It is fragile:
+it covers only Go programs that read it, and a later override undoes it. Patched
+node kernels are the real fix. The checker rejects a role container that drops it
+or turns MPTCP back on.
+
 `secrets.example.yaml` contains empty named skeletons for all ten Secrets, with
 required keys listed only in comments; it is excluded from the build. These
 skeletons are not deployable. Do not apply or populate that tracked file. Provision real Secrets
@@ -91,9 +102,12 @@ sh containers/k8s/check.sh --source-secrets --self-test
 
 Required installed tools: Kustomize **v5.8.3**, kubeconform **v0.8.0**, gitleaks
 **8.30.1** (the existing repository scanner pin), Python 3.9+ and the repository's
-Go toolchain with its existing `gopkg.in/yaml.v3 v3.0.1` module cached. No tool is
-installed by the checker. The small Go YAML-to-JSON adapter runs from the existing
-desk module; Python's standard library performs the package assertions. No new
+Go toolchain with its existing `gopkg.in/yaml.v3 v3.0.1` module cached. Self-tests
+also require the Python bytecode inventory of both checker import roots, this
+package and `tools/release`, to remain unchanged. The checker disables bytecode
+writes before importing package fixtures or the image-record contract in every mode.
+No tool is installed by the checker. The small Go YAML-to-JSON adapter runs from
+the existing desk module; Python's standard library performs the package assertions. No new
 parser or package dependency is introduced. The scanner uses the repository's
 existing `.gitleaks.toml`, redacts output, ignores inline allow directives and
 also scans decoded Secret.data. Its staged positive controls prove that an
@@ -108,6 +122,10 @@ local schemas, without a default/HTTP fallback. Missing tools/caches report
 only completed clean checks exit 0. No kubectl or discovery call runs. These
 checks prove packaging; runtime behavior, endpoint reachability, effective policy,
 model usage and recovery remain for qualification.
+
+Offline tooling uses Go’s default cache locations or the exported `GOPATH`,
+`GOMODCACHE`, `GOCACHE` and `GOTMPDIR` paths. Export a custom cache path
+when it was configured through `go env -w`. The child processes set `GOENV=off`.
 
 The package source scan is independent of the repository-wide credential scan.
 It scans the whole tracked/unignored package, including unrendered examples and
@@ -137,7 +155,8 @@ for it in that release's `checksums.txt`. Each manifest's `image:` line cites it
 and `check.sh --base` binds them: it requires the record's bytes to hash to the
 SHA-256 pinned in `check.py` (`RECORD_SHA256`, the value stated above, which
 this README must also state), validates the record with the release's own
-contract validator (`tools/release/images_contract.py`) and rejects any role
+contract validator (`tools/release/images_contract.py`), explicitly allowing
+the pre-deskd image set `LEGACY_NAMES` that this pinned record predates, and rejects any role
 reference that is not exactly the one the record holds for that role (a digest no
 release recorded, another role's digest, or a recorded digest under another
 tag). `testdata/mutations.py` plants each of those at every role, plus a

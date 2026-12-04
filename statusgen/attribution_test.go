@@ -207,7 +207,7 @@ func TestEvidenceHasIndependentRow(t *testing.T) {
 	}
 	// An UNESCAPED pipe in a Command cell is the more
 	// common author mistake (forgetting to escape) and is the sibling of the
-	// escaped-pipe bug — splitRowEscaped correctly treats it as a real delimiter, so
+	// escaped-pipe bug — briefdoc.SplitRowEscaped correctly treats it as a real delimiter, so
 	// it still shifts every cell after it and would mis-locate the Runner
 	// column by index. Before the cell-count/row-alignment check, this row
 	// read cell 5 ("2026-07-08", the Date) as Runner — no "implementer"
@@ -963,5 +963,28 @@ func TestSelfLabelHole(t *testing.T) {
 	if r := selfVerificationReason("2026-07-08 by Fable session", "2026-07-08 non-implementer"); r == "" {
 		t.Error(`assay#766: a Verified cell reading "non-implementer" is a self-assertion and ` +
 			"must be flagged as self-verification, not accepted as independent")
+	}
+}
+
+// regression: #7918
+func TestGemini4VerifierFloor(t *testing.T) {
+	for _, c := range []struct {
+		runner string
+		below  bool
+	}{
+		{"gemini-4-hydrogen", true},
+		{"hydrogen-verifier", true},
+		{"gemini-4-argon", true},
+		{"gemini-4-neon", false},
+		{"gemini-4-carbon", false},
+		// Existing cases are unchanged.
+		{"gemini-verifier", false},
+		{"gemini-2.5-flash", true},
+		{"glm-5.2-verifier", false},
+		{"opus-verifier", false},
+	} {
+		if got := belowFloorRunner(c.runner); got != c.below {
+			t.Errorf("belowFloorRunner(%q) = %v, want %v", c.runner, got, c.below)
+		}
 	}
 }

@@ -921,7 +921,44 @@ func verifyPassHeldContradiction(evidence string) (bool, string) {
 	if !hasVerifyPass(evidence) {
 		return false, ""
 	}
-	return unroutedHeldLine(evidence)
+	return unroutedHeldLine(evidence, false)
+}
+
+// verifyPassHeldWitnessed is the model autoflip's held read (#6767). It is
+// verifyPassHeldContradiction, except that a hold found only before the
+// latest PASS run is dropped when that run is one verifyflip would credit:
+// the run verifyflip selects (flipLatestPass) carries a passing execution
+// witness for every Verify row of the brief at path (closureRunWitnesses, the
+// check verifyflip and the reconcile fold run), and the flip-side read
+// (unroutedHeldLine with latestRun true, which adds rule 3c) then finds no
+// hold. So a superseded HELD or could-not-check line no longer stops the
+// autoflip after a later full PASS: the autoflip drops it on verifyflip's
+// held reading and witness check of the same run. It does not run
+// verifyflip's other checks of that run (the expected sha and runner, the
+// close-verify FAIL read, the git provenance of the run's lines), so its
+// drop set is not a subset of verifyflip's by construction; the autoflip
+// never ran those checks before this read either, and its candidates are
+// already verified. Anything that cannot be read (no path, the brief
+// unreadable, no selectable run, a witness refusal or a missing or failed
+// row) keeps the plain read's answer.
+func verifyPassHeldWitnessed(evidence, path string) (bool, string) {
+	held, why := verifyPassHeldContradiction(evidence)
+	if !held || path == "" {
+		return held, why
+	}
+	p, err := flipLatestPass(evidence)
+	if err != nil {
+		return held, why
+	}
+	verify, _, err := briefSections(path)
+	if err != nil {
+		return held, why
+	}
+	findings, refusal := closureRunWitnesses(verify, evidence, p.Run, path)
+	if refusal != "" || len(findings) == 0 || checkExitCode(findings) != verifyrunExitPass {
+		return held, why
+	}
+	return unroutedHeldLine(evidence, true)
 }
 
 // unroutedHeldLine is verifyPassHeldContradiction's line scan WITHOUT the
@@ -946,13 +983,49 @@ func verifyPassHeldContradiction(evidence string) (bool, string) {
 // or, once that entry re-ran EVERY row key of EVERY earlier entry so, any
 // held line of an earlier entry but a table line it cannot key (#3841) — and
 // otherwise the first held line in the whole section refuses, as before.
-func unroutedHeldLine(evidence string) (bool, string) {
+// Those are rules 3a and 3b. Rule 3c (the latest PASS run only, #4294) is read
+// only when latestRun is true: flipHeldRefusal passes it for verifyflip and
+// the reconcile fold, whose witness check reads the same run; every other
+// caller passes false.
+//
+// Every read also shares one comment normalisation (heldjoin.go): a marker
+// that only stripping HTML comments forms ("HE<!-- -->LD", the page renders
+// HELD) is a hold on each read line it spans, with no negation, routing or
+// quoting excuse, and Evidence whose comments do not settle is refused.
+func unroutedHeldLine(evidence string, latestRun bool) (bool, string) {
+	refusals := scanHeldRefusals(evidence, latestRun)
+	if len(refusals) == 0 {
+		return false, ""
+	}
+	return true, refusals[0].reason
+}
+
+type heldRefusalSignal struct {
+	// line is the one-based Evidence line, or zero for a whole-document refusal.
+	line   int
+	reason string
+}
+
+// scanHeldRefusals returns every line-level refusal in source order. The
+// ordinary gates project the first reason from this same result.
+func scanHeldRefusals(evidence string, latestRun bool) []heldRefusalSignal {
+	joinText, joinSrc, settled := heldCommentJoins(evidence)
+	if !settled {
+		return []heldRefusalSignal{{reason: "HTML comments that still change after repeated stripping"}}
+	}
+	joined := heldJoinedLines(evidence, joinSrc, heldOrCouldNotCheckRe.FindAllStringIndex(joinText, -1))
 	inFence := false
 	var codeScan inlineCodeScan
-	scope := heldScanScope(evidence)
+	scope := heldScanScope(evidence, latestRun)
 	var hits []int
 	var quotes []string
-	for i, line := range strings.Split(evidence, "\n") {
+	lines := strings.Split(evidence, "\n")
+	quoteNear := heldQuoteNeighbours(lines)
+	var witnessLine []bool
+	if latestRun {
+		witnessLine = heldWitnessLines(evidence)
+	}
+	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			inFence = !inFence
@@ -979,6 +1052,10 @@ func unroutedHeldLine(evidence string) (bool, string) {
 		masked := codeScan.mask(line)
 		read := scope.lines[i]
 		if strings.HasPrefix(trimmed, ">") || read.skip {
+			continue
+		}
+		if joined[i] {
+			hits, quotes = append(hits, i), append(quotes, trimmed)
 			continue
 		}
 		// A results-table row is read in its result cells only: the
@@ -1035,6 +1112,12 @@ func unroutedHeldLine(evidence string) (bool, string) {
 			if heldOccurrenceNegated(clean, cuts, h) {
 				continue
 			}
+			// Free prose naming a state word is not a hold: on a non-table
+			// line only a HELD marker, a row result or a RISK-VALUE verdict
+			// is read (heldScanScope rule 6, #4721 ruling A).
+			if heldProseLine(line, read) && !heldProseSignal(clean, h) {
+				continue
+			}
 			// Prose beside a results table that says what an exit code
 			// means ("could-not-check → exit 6") is not a disposition; the
 			// row's own result cell is (heldScanScope rule 2, #1894).
@@ -1045,6 +1128,20 @@ func unroutedHeldLine(evidence string) (bool, string) {
 			// could-not-check output ("a could-not-check mission section")
 			// is not the row's disposition (heldScanScope rule 4, #4294).
 			if cuts == nil && heldObservedOutput(line, clean, read, h) {
+				continue
+			}
+			// On the flip read only, an occurrence inside a double-quoted
+			// span is the row's quoted output, not its disposition: both flip
+			// callers then require a passing witness for every Verify row
+			// (heldScanScope rule 7, #4721). The card and close-verify, which
+			// run no witness check, still read it. A verifyrun witness row is
+			// never skipped: the witness check credits it by the first state
+			// word anywhere in its Result cell, so a quoted hold there would
+			// be credited as that state. Witness membership is read on the
+			// comment-stripped text the witness check reads
+			// (heldWitnessLines), never on the source line alone.
+			if latestRun && cuts == nil && !witnessLine[i] &&
+				heldQuotedOutput(clean, h, read.key != "", !quoteNear[i]) {
 				continue
 			}
 			keywordAfter := false
@@ -1069,80 +1166,61 @@ func unroutedHeldLine(evidence string) (bool, string) {
 		}
 	}
 	superseded := scope.supersedes(hits)
+	var refusals []heldRefusalSignal
 	for k, i := range hits {
 		if superseded && i < scope.from {
 			continue
 		}
-		return true, quotes[k]
+		refusals = append(refusals, heldRefusalSignal{line: i + 1, reason: quotes[k]})
 	}
-	return false, ""
+	return refusals
 }
 
-// evidenceVerifierInfo extracts the date and runner from the first data row of an
-// Evidence table. Returns empty strings when no Date or Runner column is found.
-// The Evidence table convention is:
+// evidenceVerifierInfo returns the date and the Runner cell, verbatim, of the
+// run the latest strict **VERIFY: PASS** in Evidence closes: the sign-off
+// card's "recorded model verify pass" and the one-step human close's Verified
+// stamp. The run is selected exactly as flipLatestPass (verifyflip, the
+// reconcile fold) selects it: the span latestPassSpan bounds, narrowed to the
+// latest entry heading by latestPassRunFrom when the span does not read as one
+// run, so no reader names an earlier run, whatever that run's verdict (#5229).
+// A run is read when its rows agree on one date and one `<login> @ <sha>`
+// (flipReadRun), or when they agree on one date and one Runner cell that does
+// not read `<login> @ <sha>` (flipReadLooseRun: real records exist whose
+// Runner cell lacks the sha). It returns empty strings otherwise: no verdict,
+// a latest verdict that is not the strict PASS, Date/Runner rows after that
+// PASS, an ambiguous entry boundary, or rows that do not read as one run.
 //
-//	| # | Command | Exit | Result | Date | Runner |
-//	|---|---------|------|--------|------|--------|
-//	| 1 | ...     | 0    | ...    | 2026-07-09 | opus-verifier |
-//
-// Because splitRow splits on an UNESCAPED | (commands often contain an unescaped
-// pipe character, which GFM and splitRow alike read as a real cell delimiter),
-// the column indices from the header may not align with data rows. This function
-// works around that by reading Date and Runner counted from the RIGHT of each
-// data row: Runner is the last cell (by convention) and Date the one before it,
-// after skipping any columns the header places to the right of Runner (a
-// fail-first witness table's trailing Base).
-// It validates against the header row to confirm the table structure is recognized.
+// Rows are read by flipDateRunnerRows: Date and Runner counted from the RIGHT
+// of each data row (a command's unescaped | cannot shift them), past any
+// column the header places after Runner (a fail-first table's Base), in
+// tables whose header names Date and Runner. On a run flipReadRun reads, the
+// runner is the run's agreed reading (flipPass.Cell: `<login> @ <sha>` plus
+// the tail runnerCellsAgree returns, the principal kept), never row 0's cell:
+// rows may differ in descriptive qualifiers and in whether they carry the
+// identity source, so row 0 does not speak for the run, and this stamp never
+// claims more than verifyflip's (#6767). Only the date is row 0's, and every
+// row of such a run carries the same date. A loose run's Runner cell is taken
+// whole, qualifiers included, as flipReadLooseRun reads one cell for every row.
 func evidenceVerifierInfo(evidence string) (date, runner string) {
-	stripped, _ := stripRowComments(evidence)
-	lines := strings.Split(stripped, "\n")
-	tableFound := false
-	trail := 0 // header columns to the RIGHT of Runner (a fail-first table's Base)
-	for i := 0; i < len(lines); i++ {
-		line := strings.TrimSpace(lines[i])
-		if !strings.HasPrefix(line, "|") {
-			tableFound = false
-			continue
-		}
-		if separatorRowRe.MatchString(strings.Trim(line, "|")) {
-			continue
-		}
-		// Header row (immediately followed by a separator) — confirm this table
-		// names Date and Runner columns (anywhere, not at a fixed index).
-		if i+1 < len(lines) && separatorRowRe.MatchString(strings.Trim(strings.TrimSpace(lines[i+1]), "|")) {
-			hasDate, hasRunner := false, false
-			hdr := splitRow(line)
-			trail = 0
-			for j, c := range hdr {
-				switch strings.ToLower(strings.TrimSpace(c)) {
-				case "date":
-					hasDate = true
-				case "runner":
-					hasRunner = true
-					trail = len(hdr) - 1 - j
-				}
-			}
-			tableFound = hasDate && hasRunner
-			i++ // skip separator
-			continue
-		}
-		if !tableFound {
-			continue
-		}
-		// Data row: read Date from second-to-last cell, Runner from last cell.
-		// This survives splitRow miscounting when cell content contains |.
-		cells := splitRow(line)
-		if len(cells) < 2+trail {
-			continue
-		}
-		d := strings.TrimSpace(cells[len(cells)-2-trail])
-		r := strings.TrimSpace(cells[len(cells)-1-trail])
-		if d != "" && d != "—" && r != "" {
-			return d, r
-		}
+	lines, start, end, err := latestPassSpan(evidence)
+	if err != nil {
+		return "", ""
 	}
-	return "", ""
+	if _, err := latestPassRunFrom(lines, start, end, func(from int) error {
+		if p, err := flipReadRun(lines, start, from, end, nil); err == nil {
+			rows, _ := flipDateRunnerRows(strings.Split(p.Run, "\n"))
+			date, runner = rows[0][0], p.Cell
+			return nil
+		}
+		d, r, err := flipReadLooseRun(lines, from, end)
+		if err == nil {
+			date, runner = d, r
+		}
+		return err
+	}); err != nil {
+		return "", ""
+	}
+	return date, runner
 }
 
 // unrunRowsText returns the UNRUN rows from an Evidence section as a single string
@@ -1280,7 +1358,7 @@ func briefLinkAtCommit(root, rel string) func() string {
 // card by the same route (implemented + recorded **VERIFY: PASS**) and close the
 // same way — the Verified cell is stamped from the recorded model run, the Reviewed
 // cell from the human closer — so the body is otherwise identical.
-func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, card gateCard) string {
+func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, card gateCard, settled ...humanGateRow) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\n", verifyMarker(bf.Brief))
 	b.WriteString(renderCardLinks(card))
@@ -1335,7 +1413,11 @@ func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, ca
 	// Every section below is lifted from the brief and unbounded; each is a
 	// cuttable unit for capIssueBody, which keeps the header above and the
 	// generated prompts and checklist below whole (#4091).
-	sections := append([]string{intro}, verifySections(body, bf.Evidence)...)
+	sections := []string{intro}
+	if len(settled) > 0 {
+		sections = append(sections, humanGateWitnessSummary(settled))
+	}
+	sections = append(sections, verifySections(body, bf.Evidence)...)
 
 	// UNRUN/deferred rows — surfaced prominently.
 	if ur := unrunRowsText(bf.Evidence); ur != "" {
@@ -1449,10 +1531,15 @@ func verifyIssues(root string, streams []*Stream, existing map[string]bool) []ve
 			// hasVerifyPass marker is the fail-closed gate — WHICH briefs are eligible
 			// is loosened here; WHAT evidence is required is not.
 			if row.Status == "implemented" && hasVerifyPass(bf.Evidence) {
-				if held, _ := verifyPassHeldContradiction(bf.Evidence); held {
-					// A PASS line is not a flip signal while a non-deferred
-					// row still reads HELD/could-not-check — no card is
-					// raised on the strength of the marker alone.
+				if _, _, _, serr := latestPassSpan(bf.Evidence); serr != nil {
+					// The one-step close refuses a record whose latest
+					// verdict run latestPassSpan cannot select (#5229), so
+					// no card offers that close. The Date/Runner read stays
+					// a close-time gate, not an emission gate.
+					continue
+				}
+				settled, clear := humanGateHoldDecision(root, bf)
+				if !clear {
 					continue
 				}
 				marker := verifyMarker(bf.Brief)
@@ -1466,7 +1553,7 @@ func verifyIssues(root string, streams []*Stream, existing map[string]bool) []ve
 					Title:  issueTitle("verify-gate: ", bf.Brief, bf.Title),
 					Labels: []string{"verify-gate"},
 					Marker: marker,
-					Body:   renderImplementedGateBody(root, bf, bf.Risk["irreversible"] == "yes", card),
+					Body:   renderImplementedGateBody(root, bf, bf.Risk["irreversible"] == "yes", card, settled...),
 				})
 			}
 		}
@@ -1628,7 +1715,11 @@ func closeVerify(root, briefID string, now time.Time) error {
 // decision issue. The close lands on the default branch with no pull request, so
 // this is the only network check that sees it.
 func closeVerifyPlan(root, briefID string, now time.Time) (readme string, updated []byte, local string, err error) {
-	readme, updated, local, err = closeVerifyFlipPlan(root, briefID, now)
+	return closeVerifyPlanFor(root, briefID, now, nil)
+}
+
+func closeVerifyPlanFor(root, briefID string, now time.Time, adjudication *verifiedAcceptanceAdjudication) (readme string, updated []byte, local string, err error) {
+	readme, updated, local, err = closeVerifyFlipPlanFor(root, briefID, now, adjudication)
 	if err != nil {
 		return "", nil, "", err
 	}
@@ -1640,6 +1731,10 @@ func closeVerifyPlan(root, briefID string, now time.Time) (readme string, update
 
 // closeVerifyFlipPlan is closeVerifyPlan before the decision-gate hold.
 func closeVerifyFlipPlan(root, briefID string, now time.Time) (readme string, updated []byte, local string, err error) {
+	return closeVerifyFlipPlanFor(root, briefID, now, nil)
+}
+
+func closeVerifyFlipPlanFor(root, briefID string, now time.Time, adjudication *verifiedAcceptanceAdjudication) (readme string, updated []byte, local string, err error) {
 	// Accept either brief-key form: a brief-v1 <stream>/<NN> id or a brief-v2
 	// <cell>:<repo>:<stream>:<NN> id (issue #804), plus the reference grammar's
 	// <alias>:<stream>/<NN> and <cell>:<alias>:<stream>/<NN> forms. Any repo
@@ -1711,7 +1806,7 @@ func closeVerifyFlipPlan(root, briefID string, now time.Time) (readme string, up
 		// claim, NOT on how (or whether) a PASS marker was written — plus the
 		// FAIL read, both BEFORE the floor read on the cell the done row will
 		// carry (two-stamp model).
-		if err := closeVerifyHeldRefusal(briefID, row.Status, bf.Evidence); err != nil {
+		if err := closeVerifyAdjudicatedHold(root, briefID, row.Status, bf, adjudication); err != nil {
 			return "", nil, "", err
 		}
 		if err := closeVerifyFailRefusal(briefID, row.Status, bf.Evidence); err != nil {
@@ -1737,12 +1832,18 @@ func closeVerifyFlipPlan(root, briefID string, now time.Time) (readme string, up
 		if !hasVerifyPass(bf.Evidence) {
 			return "", nil, "", fmt.Errorf("refusing: brief %s status is %q (not verified) and Evidence has no **VERIFY: PASS** marker — a human-gated brief needs a recorded model verify pass before the human sign-off can advance it", briefID, row.Status)
 		}
-		if err := closeVerifyHeldRefusal(briefID, row.Status, bf.Evidence); err != nil {
+		if err := closeVerifyAdjudicatedHold(root, briefID, row.Status, bf, adjudication); err != nil {
 			return "", nil, "", err
+		}
+		// The stamp is the latest strict PASS run's (latestPassSpan, the
+		// selection verifyflip reads), never an earlier run's: a later FAIL,
+		// a loose-form latest verdict or rows after the PASS refuse (#5229).
+		if _, _, _, serr := latestPassSpan(bf.Evidence); serr != nil {
+			return "", nil, "", fmt.Errorf("refusing: brief %s status is %q and its latest recorded verify run cannot stamp the Verified cell: %v — the stamp is taken from the latest strict **VERIFY: PASS** run only; re-run the Verify table to a recorded **VERIFY: PASS** before the human sign-off", briefID, row.Status, serr)
 		}
 		date, runner := evidenceVerifierInfo(bf.Evidence)
 		if date == "" || runner == "" {
-			return "", nil, "", fmt.Errorf("refusing: brief %s has **VERIFY: PASS** but no verifier date/runner found in Evidence table — need a table with Date and Runner columns to stamp the Verified cell", briefID)
+			return "", nil, "", fmt.Errorf("refusing: brief %s has **VERIFY: PASS** but no verifier date/runner found in Evidence table — the latest PASS run needs Date/Runner rows that agree on one date and one runner to stamp the Verified cell", briefID)
 		}
 		verifiedStamp := date + " " + runner
 		// The cell this path is about to WRITE comes from the brief file's
@@ -1798,8 +1899,27 @@ func closeVerifyFlipPlan(root, briefID string, now time.Time) (readme string, up
 // one. There the verifier who resolves a hold strikes the earlier line through
 // (`~~…~~`, which the scan strips) or routes it to a named follow-up; an
 // unstruck, unrouted hold refuses by design.
+//
+// Rule 3c (the latest PASS run only, #4294) is NOT read here: close-verify
+// runs no witness check on the run 3c would stop at, so it keeps rules 3a and
+// 3b. verifyflip and the reconcile fold read 3c through flipHeldRefusal.
 func closeVerifyHeldRefusal(briefID, status, evidence string) error {
-	held, why := unroutedHeldLine(evidence)
+	return heldRefusal(briefID, status, evidence, false)
+}
+
+// flipHeldRefusal is closeVerifyHeldRefusal with rule 3c read as well: when the
+// last entry is the PASS run verifyflip credits, holds before its heading are
+// not read (#4294, the maintainer's scope ruling). Only verifyflip and the
+// reconcile fold call it; both refuse unless that run carries a passing
+// witness for every Verify row (closureRunWitnesses), which is what makes
+// stopping at its heading safe.
+func flipHeldRefusal(briefID, status, evidence string) error {
+	return heldRefusal(briefID, status, evidence, true)
+}
+
+// heldRefusal is the refusal both reads share, so their text cannot drift.
+func heldRefusal(briefID, status, evidence string, latestRun bool) error {
+	held, why := unroutedHeldLine(evidence, latestRun)
 	if !held {
 		return nil
 	}
