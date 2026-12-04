@@ -39,7 +39,7 @@ to a tier, with an optional effort override. For example, this is the shape of
 one desk entry inside `providers.anthropic.desks`:
 
 ```json
-"pr-review-desk": {"tier": "strong", "effort": "high"}
+"review-desk": {"tier": "strong", "effort": "high"}
 ```
 
 Changing `providers.anthropic.tiers.strong.model` updates every desk assigned to
@@ -81,7 +81,7 @@ Place a partial catalog at `$CELLS_ROOT/<cell>/providers.json`. For example:
   "providers": {
     "anthropic": {
       "desks": {
-        "pr-review-desk": {"effort": "xhigh"}
+        "review-desk": {"effort": "xhigh"}
       }
     },
     "glm": {
@@ -118,7 +118,7 @@ with `cellctl set example CELL_MODEL_POLICY=`. Inspect before restarting desks:
 
 ```sh
 cellctl show example
-DRY_RUN=1 cellctl desk example pr-review-desk
+DRY_RUN=1 cellctl desk example review-desk
 ```
 
 The output names the shared file and any cell override, the effective policy

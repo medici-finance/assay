@@ -1,4 +1,4 @@
-<!-- GENERATED from plugins/assay/skills/pr-review-desk/references/re-anchor.md by deskinstall --harness cursor. Do not edit. -->
+<!-- GENERATED from plugins/assay/skills/review-desk/references/re-anchor.md by deskinstall --harness cursor. Do not edit. -->
 # Re-anchoring a reviewed PR whose head has moved
 
 A reviewed PR whose head has moved is this desk's most repetitive job and its most expensive

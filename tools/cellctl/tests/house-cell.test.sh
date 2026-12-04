@@ -213,8 +213,8 @@ cat > "$T/bin/deskwt" <<EOF
 d="$T/dwt-\$2"; git worktree add -q "\$d" -b "deskwt/\$2" FETCH_HEAD; echo "\$d"
 EOF
 export CELLCTL_TEST_OUT="$T/launch-review.env"
-CELLCTL_DESKWT=0 "$CELLCTL" desk example-cell pr-review-desk >/dev/null 2>&1
-assert "CELLCTL_DESKWT=0 forces cellctl's own path even when deskwt supports the role" '[[ ! -L "$CELL/worktrees/pr-review-desk" && -e "$CELL/worktrees/pr-review-desk/.git" && ! -e "$T/dwt-pr-review-desk" ]]'
+CELLCTL_DESKWT=0 "$CELLCTL" desk example-cell review-desk >/dev/null 2>&1
+assert "CELLCTL_DESKWT=0 forces cellctl's own path even when deskwt supports the role" '[[ ! -L "$CELL/worktrees/review-desk" && -e "$CELL/worktrees/review-desk/.git" && ! -e "$T/dwt-review-desk" ]]'
 
 # ---------------------------------------------------------------- legacy k8s cell.env
 echo "[legacy]"

@@ -85,8 +85,8 @@ func TestPSQuote(t *testing.T) {
 // call operator, and a line carrying embedded single quotes, spaces and backslash paths.
 func TestRoleCmdPowerShell(t *testing.T) {
 	c := &Cell{Name: "test"}
-	got := c.roleCmdIn(shellPowerShell, `%LOCALAPPDATA%\Assay\bin\cellctl.exe`, "pr-review-desk", `%USERPROFILE%\.claude`, upOverrides{Cockpit: "herdr"})
-	want := `& '%LOCALAPPDATA%\Assay\bin\cellctl.exe' desk 'test' 'pr-review-desk' --cockpit 'herdr' '%USERPROFILE%\.claude'`
+	got := c.roleCmdIn(shellPowerShell, `%LOCALAPPDATA%\Assay\bin\cellctl.exe`, "review-desk", `%USERPROFILE%\.claude`, upOverrides{Cockpit: "herdr"})
+	want := `& '%LOCALAPPDATA%\Assay\bin\cellctl.exe' desk 'test' 'review-desk' --cockpit 'herdr' '%USERPROFILE%\.claude'`
 	if got != want {
 		t.Fatalf("PowerShell roleCmd:\n got %s\nwant %s", got, want)
 	}

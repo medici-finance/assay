@@ -117,7 +117,7 @@ var flipConditions = []string{
 // review. The flip stays with the desk that watched the review — a flip issued by a
 // session that did not watch it is a flip whose preconditions nobody was tracking as they
 // changed.
-const flipRole = "pr-review-desk"
+const flipRole = "review-desk"
 
 // reviewerRole is the roster role whose App verdict governs the correctness gate. The
 // login itself is NEVER a literal here: it is read from the roster binding, so a

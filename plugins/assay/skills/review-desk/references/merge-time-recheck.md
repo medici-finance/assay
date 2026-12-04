@@ -1,8 +1,7 @@
-<!-- GENERATED from plugins/assay/skills/pr-review-desk/references/merge-time-recheck.md by deskinstall --harness cursor. Do not edit. -->
 # Merge-time re-check, and the body/Verify re-check
 
 Two clauses of the reviewer's bar, kept here because the reviewer prompt needs them at length and
-the skill needs them at a glance. `pr-review-desk/SKILL.md` § The reviewer's bar carries the
+the skill needs them at a glance. `review-desk/SKILL.md` § The reviewer's bar carries the
 short form and points here; `deskdispatch --kit review` §7/§8 carries the generic wording the
 dispatched agent receives. If you edit one, check all three still say the same thing.
 

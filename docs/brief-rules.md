@@ -1031,7 +1031,7 @@ passing run — which is why they are lint rules and not review vigilance.
     the checkout. A row that needs a project secret or a live service is witnessed
     by someone other than the implementer, in the environment it names; the
     implementer's own report of its run is not that witness (see the verify-desk
-    and pr-review-desk skills).
+    and review-desk skills).
 
     *(Numbering note: the authoring repo's copy of this file allocated this rule and
     the typed-edge rule in the Dependencies section the same number in parallel —

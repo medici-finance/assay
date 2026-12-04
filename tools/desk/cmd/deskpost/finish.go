@@ -369,14 +369,22 @@ func releaseReviewClaim(owner, name, key string) (string, error) {
 	}
 }
 
-// The claim writer emits the holder, state, branch and optional review-run in
-// this order. Ignore a free-form note only after all the structural fields.
+// The claim writer emits the holder, state, branch, an optional cell marker (written in a
+// cell window that sets ASSAY_CELL) and the review-run, in this order. Ignore a free-form
+// note only after all the structural fields.
 func reviewLeaseMatches(message, key, holder, run string) bool {
 	if holder == "" || holder == "unknown" || !deskkit.ValidDispatchRef(key, run) {
 		return false
 	}
 	body, _, _ := strings.Cut(message, " note=")
 	fields := strings.Fields(body)
+	if len(fields) == 7 {
+		cell, ok := strings.CutPrefix(fields[5], "cell=")
+		if !ok || cell == "" {
+			return false
+		}
+		fields = append(fields[:5:5], fields[6])
+	}
 	return len(fields) == 6 && fields[0] == "dispatch-claim" && fields[1] == key &&
 		fields[2] == "owner="+holder && (fields[3] == "state=claimed" || fields[3] == "state=dispatched") &&
 		strings.HasPrefix(fields[4], "branch=") && len(fields[4]) > len("branch=") && fields[5] == "review-run="+run

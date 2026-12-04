@@ -303,6 +303,8 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 		if st := c.statusLine(); st != "stopped" {
 			die("up: cell '%s' is not stopped (status: %s) — cellctl down %s first", c.Name, st, c.Name)
 		}
+		// c.Roles is normalized when the cell loads (normalizeRoles), so a retired role name
+		// such as pr-review-desk arrives here as review-desk; no up-side special case exists.
 		first := "the-desk"
 		if len(c.Roles) > 0 {
 			first = c.Roles[0]
