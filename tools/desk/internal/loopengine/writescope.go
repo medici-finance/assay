@@ -404,12 +404,14 @@ func contextFilesEntries(content string) (entries []string, found bool) {
 
 // extractPathTokens pulls the declared paths out of one list entry. The authored convention
 // wraps each path in backticks (`a` + `b` — description); when present those are
-// authoritative, and EVERY span the entry declares is kept (#8373), the way the inline form
-// and the brief declaration parser read the same line. Only the declaration head is read: the
-// text before " — ", and within it the leading run of spans joined by a separator (",", ";",
-// "+", "and", or a "(…)" annotation). A span after any other text is description prose, never
-// a declared path, so the scope never widens past what the entry declares. With no backticks,
-// the first whitespace-delimited token is taken, as before.
+// authoritative, and EVERY span the entry declares is kept (#8373), as the inline form keeps
+// every span. Only the declaration head is read: the text before " — " (cut even inside an
+// annotation), and within it the leading run of spans joined by a separator (",", ";", "+",
+// "and", or a "(…)" annotation). This is more lenient than the statusgen/briefdoc declaration
+// parser: a whitespace-only, annotation-only, ", and", "; and" or "+ (note)" join is accepted
+// here and refused there. A span after any other text is description prose, never a declared
+// path, so the scope never widens past what the entry declares. With no backticks, the first
+// whitespace-delimited token is taken, as before.
 func extractPathTokens(entry string) []string {
 	entry = strings.TrimSpace(entry)
 	if out := declaredBacktickPaths(entry); len(out) > 0 {

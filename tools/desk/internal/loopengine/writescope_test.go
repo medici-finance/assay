@@ -79,6 +79,23 @@ func TestWriteScopeListEntryAllPaths(t *testing.T) {
 	}
 }
 
+// regression: #8373
+func TestWriteScopeListJoinForms(t *testing.T) {
+	// Joins this reader accepts; the statusgen/briefdoc declaration parser refuses each.
+	for _, e := range []string{"`a.go` `b.go`", "`a.go` (planned) `b.go`", "`a.go`, and `b.go`",
+		"`a.go`; and `b.go`", "`a.go` + (note) `b.go`"} {
+		got := DeriveWriteScopes("## Context\nfiles:\n- " + e + " — desc\n")
+		if want := []WriteScope{{Prefix: "a.go"}, {Prefix: "b.go"}}; !reflect.DeepEqual(got.Scopes, want) {
+			t.Errorf("%s: got %+v want %+v", e, got.Scopes, want)
+		}
+	}
+	// The description dash cuts the entry even inside an annotation: b.go is not read.
+	got := DeriveWriteScopes("## Context\nfiles:\n- `a.go` (x — y) + `b.go`\n")
+	if want := []WriteScope{{Prefix: "a.go"}}; !reflect.DeepEqual(got.Scopes, want) {
+		t.Errorf("dash in annotation: got %+v want %+v", got.Scopes, want)
+	}
+}
+
 // TestDeriveWriteScopes_InlineFilesForm covers the single-line `files: cmd/fanoutloop/` shape
 // that the existing board fixtures use.
 func TestDeriveWriteScopes_InlineFilesForm(t *testing.T) {
