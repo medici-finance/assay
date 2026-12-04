@@ -79,6 +79,70 @@ func TestRoleInitReusesRetiredReviewWorktree(t *testing.T) {
 	}
 }
 
+// TestRetiredReviewWorktreeAdoptionIsCellScoped: cell `acme` left a pre-rename review worktree
+// for its session `acme-pr-review`. Cell `acme-pr`'s renamed review session spells the same
+// string, so the retired leaf is the same path. That cell must neither adopt the tree through
+// role-init nor remove it through role-clean; cell `acme` itself still adopts it, and a shell
+// with no cell marker does not adopt a retired-shape session's tree.
+func TestRetiredReviewWorktreeAdoptionIsCellScoped(t *testing.T) {
+	const session = "acme-pr-review"
+
+	t.Run("another cell's role-init does not adopt", func(t *testing.T) {
+		work := newRepo(t)
+		withEnv(t, work)
+		old := provisionPreRenameReviewWorktree(t, session)
+		t.Setenv(deskkit.CellMarkerEnv, "acme-pr")
+		var rc int
+		stdout := runCapOut(t, func() { rc = run([]string{"role-init", "--role", "review-desk", "--session", session}) })
+		if rc != deskkit.ExitOK {
+			t.Fatalf("role-init rc = %d, want 0 (a fresh worktree of its own)", rc)
+		}
+		if strings.Contains(stdout, retiredReviewLeaf(session)) {
+			t.Fatalf("cell acme-pr adopted cell acme's retired review worktree; stdout:\n%s", stdout)
+		}
+		assertExists(t, old)
+		if br := mustGit(t, old, "rev-parse", "--abbrev-ref", "HEAD"); br != "pr-review-desk/"+session {
+			t.Fatalf("cell acme's worktree branch = %q, want pr-review-desk/%s", br, session)
+		}
+	})
+
+	t.Run("another cell's role-clean does not remove", func(t *testing.T) {
+		work := newRepo(t)
+		withEnv(t, work)
+		old := provisionPreRenameReviewWorktree(t, session)
+		t.Setenv(deskkit.CellMarkerEnv, "acme-pr")
+		rc, errout := runCapErr(t, []string{"role-clean", "--role", "review-desk", "--session", session})
+		if rc != deskkit.ExitOK {
+			t.Fatalf("role-clean rc = %d, want 0 (noop); stderr:\n%s", rc, errout)
+		}
+		assertExists(t, old)
+	})
+
+	t.Run("a shell with no cell marker does not adopt", func(t *testing.T) {
+		work := newRepo(t)
+		withEnv(t, work)
+		old := provisionPreRenameReviewWorktree(t, session)
+		t.Setenv(deskkit.CellMarkerEnv, "")
+		rc, errout := runCapErr(t, []string{"role-clean", "--role", "review-desk", "--session", session})
+		if rc != deskkit.ExitOK {
+			t.Fatalf("role-clean rc = %d, want 0 (noop); stderr:\n%s", rc, errout)
+		}
+		assertExists(t, old)
+	})
+
+	t.Run("the owning cell adopts", func(t *testing.T) {
+		work := newRepo(t)
+		withEnv(t, work)
+		provisionPreRenameReviewWorktree(t, session)
+		t.Setenv(deskkit.CellMarkerEnv, "acme")
+		var rc int
+		stdout := runCapOut(t, func() { rc = run([]string{"role-init", "--role", "review-desk", "--session", session}) })
+		if rc != deskkit.ExitOK || !strings.Contains(stdout, retiredReviewLeaf(session)) {
+			t.Fatalf("cell acme did not adopt its own retired review worktree: rc = %d; stdout:\n%s", rc, stdout)
+		}
+	})
+}
+
 // TestRoleOfWorktreePathFoldsRetiredPrefix pins the attribution itself: a new-prefix and a
 // retired-prefix leaf both belong to review-desk, and a non-role leaf to no role.
 func TestRoleOfWorktreePathFoldsRetiredPrefix(t *testing.T) {

@@ -203,12 +203,14 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// mvar is also what --set persists into, so it must name the ACTIVE harness's own namespace
 	// — CODEX_MODEL_<role> on codex, DESK_MODEL_<role> on claude — never the other one.
 	// A pin still keyed on a retired role spelling is reused while no new-name pin exists.
-	mvar := rolePinKey(c.Env, "DESK_MODEL_", role)
-	if harness == "codex" {
-		mvar = rolePinKey(c.Env, "CODEX_MODEL_", role)
-	} else if harness == "cursor" {
-		mvar = rolePinKey(c.Env, "CURSOR_MODEL_", role)
+	pinPrefix := "DESK_MODEL_"
+	switch harness {
+	case "codex":
+		pinPrefix = "CODEX_MODEL_"
+	case "cursor":
+		pinPrefix = "CURSOR_MODEL_"
 	}
+	mvar := rolePinKey(c.Env, pinPrefix, role)
 	var persistKVs []string
 	if cadenceFlag != "" {
 		persistKVs = append(persistKVs, "CELL_CADENCE="+cadenceFlag)

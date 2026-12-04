@@ -53,6 +53,8 @@ func TestClaimHeldByRetiredReviewSessionAdvances(t *testing.T) {
 			"dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=-", "acme-pr", "acme-pr-review"},
 		{"cell acme-pr cannot advance cell acme's unmarked legacy claim with a note",
 			"dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=- note=x", "acme-pr", "acme-pr-review"},
+		{"cell acme-pr's codex session cannot advance cell acme's unmarked legacy codex claim",
+			"dispatch-claim at--stream--07 owner=acme-pr-review-codex state=claimed branch=-", "acme-pr", "acme-pr-review-codex"},
 		{"recorded marker blocks the fold for the colliding cell",
 			"dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=- cell=acme-pr", "acme", "acme-review"},
 	}
@@ -99,6 +101,14 @@ func TestClaimHeldByRetiredReviewSessionAdvances(t *testing.T) {
 		f.seedClaimMsg("at--stream--07", "dispatch-claim at--stream--07 owner=acme-pr-review state=claimed branch=-")
 		if rc := progressAs(t, f, "acme", "acme-pr-review"); rc != exitOK {
 			t.Fatalf("cell acme's own retired-name session was refused on its legacy claim: rc = %d", rc)
+		}
+	})
+
+	t.Run("a cell's own retired codex session advances its unmarked legacy codex claim", func(t *testing.T) {
+		f := newStore()
+		f.seedClaimMsg("at--stream--07", "dispatch-claim at--stream--07 owner=acme-pr-review-codex state=claimed branch=-")
+		if rc := progressAs(t, f, "acme", "acme-pr-review-codex"); rc != exitOK {
+			t.Fatalf("cell acme's own retired codex session was refused on its legacy claim: rc = %d", rc)
 		}
 	})
 

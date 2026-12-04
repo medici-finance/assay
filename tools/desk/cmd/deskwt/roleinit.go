@@ -853,6 +853,14 @@ func adoptRetiredRoleWorktree(guard *pathGuard, p roleInitParams, rt string, set
 	if _, err := os.Lstat(p.target); err == nil {
 		return p, rt, false
 	}
+	// The leaf spells only prefix + session, and the rename makes that string ambiguous across
+	// cells: cell `acme-pr`'s renamed session `acme-pr-review` is cell `acme`'s retired session
+	// string for string, so it addresses `acme`'s retired leaf. A retired-shape session adopts
+	// (and so lets role-clean remove) a retired tree only in the cell it names (ASSAY_CELL);
+	// with no marker it adopts none.
+	if deskkit.ForeignRetiredReviewSession(p.session, deskkit.CellMarker()) {
+		return p, rt, false
+	}
 	for _, old := range p.cfg.retiredPrefixes {
 		leaf := "tracker-" + old + "-" + p.session
 		target := guard.worktreeTarget(leaf)

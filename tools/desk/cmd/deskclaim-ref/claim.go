@@ -544,13 +544,7 @@ func cmdList() int {
 
 // cellMarker is the advancing (or acquiring) session's own cell marker (ASSAY_CELL), or "" when
 // unset or not a single wire token.
-func cellMarker() string {
-	c := strings.TrimSpace(os.Getenv(deskkit.CellMarkerEnv))
-	if c == "" || strings.IndexFunc(c, unicode.IsSpace) >= 0 || strings.Contains(c, "=") {
-		return ""
-	}
-	return c
-}
+func cellMarker() string { return deskkit.CellMarker() }
 
 // sameClaimSession reports whether owner may act as the holder of the claim msg.
 //
@@ -576,8 +570,10 @@ func sameClaimSession(msg, owner string) bool {
 	// An unmarked claim held under the retired review name was written before cell markers
 	// existed; it is cell C's only when the holder is C's own retired name. Without this, the
 	// renamed session of a cell whose name extends another's (`acme-pr` + `-review`) would match
-	// that other cell's legacy holder (`acme` + `-pr-review`) string for string.
-	if recorded == "" && cell != "" && strings.HasSuffix(holder, "-pr-review") && holder != cell+"-pr-review" {
+	// that other cell's legacy holder (`acme` + `-pr-review`) string for string. The same holds
+	// for every session shape the retired name took (`-codex`, the stamped house form), so the
+	// check reads the `-pr-review` mark anywhere in the holder, not only as its suffix.
+	if recorded == "" && cell != "" && deskkit.ForeignRetiredReviewSession(holder, cell) {
 		return false
 	}
 	if holder == owner {

@@ -336,7 +336,10 @@ func (r *issueReader) planIssueEvents(issues []ghIssue, byKey map[string]placeho
 		decisionOwed := hasDecisionLabel(names)
 		role, state := deskkit.AddressedToOf(names)
 		addressed := state == deskkit.RaisedByStamped
-		if !(decisionOwed || addressed) || toFilter != "" && (!addressed || !addresseeMatches(role, toFilter)) {
+		if !decisionOwed && !addressed {
+			continue
+		}
+		if toFilter != "" && (!addressed || !addresseeMatches(role, toFilter)) {
 			continue
 		}
 		_, hasPh := byKey[r.repo.Slug()+"#"+strconv.Itoa(candidate.Number)]
