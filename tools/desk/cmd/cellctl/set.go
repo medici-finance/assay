@@ -112,6 +112,9 @@ func validateKindChange(envfile, kind string, kvs []string) {
 	switch {
 	case kind == "house" && from == "peer":
 		die("set: refused: a peer cell does not become a house cell — its own keys would be replaced by a link to the operator's config home; nothing written")
+	case from == "peer" && kind != "peer":
+		// No kind change leads out of peer (#5877).
+		die("set: refused: a peer cell keeps CELL_KIND=peer — no kind change leads out of peer (scaffold a new cell of the kind you want); nothing written")
 	case kind == "peer" && from == "house":
 		die("set: refused: a house cell's config home is the operator's, and converting it would mean copying the operator's credentials — scaffold a new peer cell (cellctl new <cell> --kind peer); nothing written")
 	case kind == "peer" && from != "peer" && from != "k8s" && from != "scrubbed":

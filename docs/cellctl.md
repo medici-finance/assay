@@ -490,12 +490,14 @@ cellctl up peer1
 ```
 
 `new --kind peer` needs `--repo` and `--roots`, as a house cell does; GitHub only (`--forge`
-other than `github`, `--yaml`, `--orgs`, `--pem`, `--group`, the token store and `--roles` are refused;
+other than `github`, `--yaml`, `--orgs`, `--pem`, `--group`, the token store, `--gitlab-api-base`
+and `--roles` are refused;
 narrow `ROLES` afterwards with `cellctl set`). It writes `cell.env` with `CELL_KIND=peer`, `CELL_ROOTS`, the five roles and `DESKD=0`. It creates
 `home`, `home/.config`, `home/.config/assay` and `home/.config/gh` as real directories mode 0700;
 `roster.env` (mode 0600) lists only the `--roots` repos; `home/.gitconfig` (mode 0600) sets the
 empty `credential.helper`, which resets git's helper list. Nothing is read, copied or linked from
-the operator's config home, gh config or `.gitconfig`. An existing cell directory is refused. The
+the operator's config home, gh config or `.gitconfig`; `roster.env` and `.gitconfig` are
+created at mode 0600. An existing cell directory is refused. The
 hand steps are `apps.env`, each role's key under both names (`<slug>.pem` and `<role>-app.pem`) as
 regular 0600 files or links that resolve inside the cell, and the roster's trust lines.
 
@@ -537,9 +539,14 @@ harness, plugin, run dir; deskd `n/a` with `DESKD=0`) and then the custody rows:
 - the config home is a real directory, mode 0700, not the operator's config home nor inside it
   (a link and a bind-style alias that is `os.SameFile` both MISS);
 - every config-home entry resolves inside the cell;
-- `roster.env` is a regular 0600 file and parses under the cell home; `apps.env` is inside the cell;
+- `roster.env` is a regular 0600 file and parses under the cell home; `apps.env` is a regular 0600
+  file inside the cell;
 - every role key (`<role>-app.pem`, the bound `<slug>.pem`, any `_PEM` path `apps.env` names)
   resolves to a regular 0600 file inside the cell;
+- with `DESKD=1`, `DESKD_APP_PEM` resolves to a regular 0600 file inside the cell;
+- every generated desk-verb shim in `<cell>/shim` is the peer form (it pins the cell home and never
+  reads the operator's gh login); a house-form shim MISSes until it is removed, and the next launch
+  regenerates it;
 - the gh config is a real directory, not the operator's;
 - `.gitconfig` is a regular file, never a link, and sets the empty `credential.helper`;
 - an `ok` row listing the names the composition strips from this launching shell (names only);
@@ -550,13 +557,18 @@ harness, plugin, run dir; deskd `n/a` with `DESKD=0`) and then the custody rows:
 - `CELLCTL_DESKWT` is not `0` and `deskwt` is installed.
 
 `cellctl up` and `cellctl desk` run the same custody rows first and refuse on any MISS, naming each
-failing row, before a window opens.
+failing row, before a window opens. A per-run `--kind` other than `peer` on a peer cell is refused
+when the cell loads, before any shim is written or window opened. The helpers cellctl starts for a peer cell (deskwt, gc) drop the launching
+shell's identity variables.
 
 **What this boundary is.** The window still runs as the operator's OS user. Peer stops
 accidental use of the operator's credentials, and every desk verb fails closed. It is not
 isolation from a hostile process: a process that calls git by absolute path, reads the
 operator's files directly or talks to the keychain is out of reach here. That isolation
-comes from a per-role OS identity, which is desk-containers/40's scope.
+comes from a per-role OS identity, which is desk-containers/40's scope. Two more limits: the
+git-config custody row reads the window's global git config outside any repository, never the
+configured checkout's own `.git/config`, so keep credentials out of that file; and the marker
+refusals apply only where the marker is set.
 
 **Changing the kind.** `cellctl set <cell> --kind peer` (or `CELL_KIND=peer`) is accepted from
 `k8s` or `scrubbed` only, and only when the cell as the change would leave it passes every custody
@@ -565,7 +577,8 @@ k8s` leaves it fails: its `.gitconfig` is a link to the operator's and its READM
 into the operator's config home, so replace those with the cell's own files first. The refusal names
 each failing row and writes nothing, no backup either. A scrubbed cell keeps its `ROLES` line.
 From `house` the change is refused (its config home is the operator's; scaffold a new peer cell),
-and so is `peer` to `house`, so a cell's own keys are never replaced by a link.
+and so is `container`. No change leads out of `peer`, so a cell's own keys are never replaced
+by a link; scaffold a new cell of the kind you want.
 
 ---
 
@@ -1638,7 +1651,8 @@ cellctl show <cell>        [--kind <k>] [--cockpit <c>] [--harness <h>] [--provi
   `CELL_HARNESS`, `CELL_PROVIDER`, the model pin) without touching the file. `--kind` is applied
   *before* the cell loads — the kind's own preconditions are asserted at load, so `--kind house` on
   a cell with no `CELL_ROOTS`, or `--kind container` with no `CELL_CONTAINER_LAUNCHER`, refuses
-  right there naming the missing key, exactly as a `cell.env` carrying that kind would. `--cockpit`
+  right there naming the missing key, exactly as a `cell.env` carrying that kind would. On a
+  `peer` cell any `--kind` other than `peer` is refused at load. `--cockpit`
   on a single `desk` window is accepted (and persistable) but drives nothing in that window —
   a `desk` boot opens in the calling terminal; the cockpit is `up`'s concern. A per-run `--kind`
   is reported as `kind=<k> (override)` on the `[dry-run]`/`[launch]` lines.
@@ -1657,7 +1671,7 @@ cellctl show <cell>        [--kind <k>] [--cockpit <c>] [--harness <h>] [--provi
   row) is neither already in `cell.env` nor given in the same call — so `cellctl set
   <cell> --kind house CELL_ROOTS=…` in one call passes while `--kind house` alone on an
   un-rooted cell does not, and nothing (no backup either) is written on the refusal. `house` to
-  `peer` and `peer` to `house` are always refused. With a role
+  `peer` and any change out of `peer` are always refused. With a role
   name, `--harness` keeps its `#986` meaning — it *selects* the namespace for `--model` and is not
   itself persisted; without a role it is the `CELL_HARNESS` sugar. `--model` on `set` still needs a
   role (the harness-wide default is the `KEY=VALUE` form).

@@ -195,7 +195,8 @@ func (c *Cell) writePeerGitWrapper() error {
 	if err := os.MkdirAll(c.peerGitWrapDir(), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(c.peerGitWrapDir(), "git"), []byte(body), 0o755)
+	// Replaced by a rename, never truncated in place: the cell's other windows exec this file.
+	return writeFileAtomic(filepath.Join(c.peerGitWrapDir(), "git"), []byte(body), 0o755)
 }
 
 // custodyRow is one peer custody row: ok, or a MISS with its own text. A stripped row is an
@@ -261,15 +262,21 @@ func (c *Cell) peerCustodyRows(shell []string) []custodyRow {
 
 	// apps.env and every role key.
 	apps := filepath.Join(c.Config, "apps.env")
-	row(isRegular(apps) && inCell(apps), "apps.env present inside the cell: %s", apps)
-	for _, key := range c.peerKeyPaths() {
-		ok := false
+	row(isRegular(apps) && !isSymlink(apps) && inCell(apps) && modeIs(apps, 0o600), "apps.env present inside the cell, regular, mode 0600: %s", apps)
+	keyInCell := func(key string) bool {
 		if r, err := filepath.EvalSymlinks(key); err == nil && inCell(key) {
 			if kst, err := os.Stat(r); err == nil && kst.Mode().IsRegular() && kst.Mode().Perm() == 0o600 {
-				ok = true
+				return true
 			}
 		}
-		row(ok, "role key resolves to a regular 0600 file inside the cell: %s", key)
+		return false
+	}
+	for _, key := range c.peerKeyPaths() {
+		row(keyInCell(key), "role key resolves to a regular 0600 file inside the cell: %s", key)
+	}
+	if c.Deskd == "1" {
+		dk := c.Env.Get("DESKD_APP_PEM")
+		row(dk != "" && keyInCell(dk), "deskd read App key resolves to a regular 0600 file inside the cell: %s", dk)
 	}
 
 	// gh config: a real directory that is not the operator's.
@@ -288,6 +295,14 @@ func (c *Cell) peerCustodyRows(shell []string) []custodyRow {
 	gcst, gcerr := os.Lstat(gc)
 	row(gcerr == nil && gcst.Mode().IsRegular(), ".gitconfig is a regular file (never a link): %s", gc)
 	row(gcerr == nil && gcst.Mode().IsRegular() && gitconfigEmptyHelper(gc), ".gitconfig sets the empty credential.helper: %s", gc)
+
+	// The generated desk-verb shims are the peer form: none reads the operator's gh login.
+	shimDir := filepath.Join(c.Dir, "shim")
+	if bad := c.peerForeignShims(); len(bad) > 0 {
+		row(false, "desk-verb shims are the peer form: %s (not peer form%s; remove them, the next launch regenerates them)", shimDir, listSuffix(bad))
+	} else {
+		row(true, "desk-verb shims are the peer form: %s", shimDir)
+	}
 
 	// The window, composed by the launch's own function from this shell.
 	composed, stripped := c.peerWindowEnv(c.peerShellEnv(shell))
@@ -544,10 +559,46 @@ func (c *Cell) peerCustodyMisses(shell []string) []string {
 	return miss
 }
 
+// peerForeignShims names every file in <cell>/shim that carries the shim marker but is not the
+// peer form for this cell: another kind's template, or an exec line naming another home. The
+// peer form, plain or hotfix, execs through `env -u CELLCTL_GH_AMBIENT HOME="<cell home>"` and
+// never assigns CELLCTL_GH_AMBIENT. Links (the cell's own bin entries) are not shims.
+func (c *Cell) peerForeignShims() []string {
+	dir := filepath.Join(c.Dir, "shim")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	peerExec := `exec env -u CELLCTL_GH_AMBIENT HOME="` + c.Home + `" `
+	var bad []string
+	for _, en := range ents {
+		p := filepath.Join(dir, en.Name())
+		st, lerr := os.Lstat(p)
+		if lerr != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		b, rerr := os.ReadFile(p)
+		if rerr != nil {
+			bad = append(bad, en.Name())
+			continue
+		}
+		body := string(b)
+		if !strings.Contains(body, "\n"+deskkit.CellctlShimMarker) {
+			continue
+		}
+		if strings.Contains(body, "CELLCTL_GH_AMBIENT=") || !strings.Contains(body, peerExec) {
+			bad = append(bad, en.Name())
+		}
+	}
+	sort.Strings(bad)
+	return bad
+}
+
 // requirePeerCustody refuses verb on a peer cell that fails any custody row, before any window
-// opens and before anything is printed about a launch. Every other kind returns at once.
+// opens and before anything is printed about a launch. Every other kind returns at once. The
+// persisted kind counts as well as the loaded one.
 func (c *Cell) requirePeerCustody(verb string) {
-	if c.Kind != "peer" {
+	if c.Kind != "peer" && c.Env.GetOr("CELL_KIND", "k8s") != "peer" {
 		return
 	}
 	if miss := c.peerCustodyMisses(os.Environ()); len(miss) > 0 {
@@ -615,7 +666,7 @@ func newPeer(e *Env, root, cell, repo, roots, port string) {
 	mustMkdirAll(cfg, gh, filepath.Join(d, "worktrees"), filepath.Join(d, "shim"))
 	chmod700(home, filepath.Join(home, ".config"), cfg, gh)
 	repos := labelRepos(roots)
-	writeFile(filepath.Join(cfg, "roster.env"),
+	writeFileMode(filepath.Join(cfg, "roster.env"), 0o600,
 		"# peer cell roster — this cell's OWN roster, never a copy of the operator's. It lists only\n"+
 			"# the CELL_ROOTS repos.\n"+
 			deskkit.EnvAllowedRepos+"="+strings.Join(repos, ",")+"\n"+
@@ -624,7 +675,7 @@ func newPeer(e *Env, root, cell, repo, roots, port string) {
 	if err := os.Chmod(filepath.Join(cfg, "roster.env"), 0o600); err != nil {
 		die("new: cannot chmod %s: %v", filepath.Join(cfg, "roster.env"), err)
 	}
-	writeFile(filepath.Join(home, ".gitconfig"),
+	writeFileMode(filepath.Join(home, ".gitconfig"), 0o600,
 		"# peer cell git config: the empty helper resets git's credential helper list, so raw git in a\n"+
 			"# role window never reaches the operator's credential store.\n[credential]\n\thelper =\n")
 	if err := os.Chmod(filepath.Join(home, ".gitconfig"), 0o600); err != nil {
@@ -663,7 +714,15 @@ Hand steps before ` + "`cellctl check %s`" + `:
 The harness login stays yours, as in a house cell. The boundary is accidental use: the window
 still runs as your OS user, so a process that calls git by absolute path, reads your files
 directly or talks to the keychain is out of reach here. Per-role OS identity is a
-separate change.
+separate change. Within that boundary:
+
+- The custody rows read the window's global git config only, never the checkout's own
+  ` + "`.git/config`" + `: keep credentials out of that file.
+- The marker refusals apply only where the marker is set, as in this cell's windows.
+- Helpers cellctl starts for this cell (deskwt, gc) drop the shell's identity variables and
+  otherwise inherit the launching shell's environment.
+- A per-run ` + "`--kind`" + ` other than peer is refused for this cell, and no kind change leads out of
+  peer: scaffold a new cell of the kind you want.
 
 Then ` + "`cellctl desk %s <role>`" + ` or ` + "`cellctl up %s`" + `.
 `

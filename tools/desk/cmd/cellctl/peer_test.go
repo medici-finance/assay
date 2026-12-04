@@ -200,6 +200,25 @@ func TestOwnIdentityScaffold(t *testing.T) {
 	if !strings.Contains(stderr, "writes all five roles") || exists(filepath.Join(w.cells, "q")) {
 		t.Errorf("--roles refusal: %s", stderr)
 	}
+	// Host credential, deskd and GitLab configuration is refused, and nothing is written.
+	for _, extra := range [][]string{
+		{"--deskd-app-pem", filepath.Join(w.opCfg, "worker-app.pem")},
+		{"--forge", "gitlab"},
+		{"--gitlab-api-base", "https://gitlab.example.invalid/api/v4"},
+		{"--cells-yaml", filepath.Join(w.tmp, "cells.yaml")},
+		{"--orgs", "example-org"},
+		{"--group", "example-group"},
+	} {
+		args := append([]string{"new", "r", "--kind", "peer", "--repo", w.repo, "--roots", "example-org/example-repo=" + w.repo}, extra...)
+		stderr = captureStderr(t, func() {
+			if code := inproc(args...); code == 0 {
+				t.Errorf("new --kind peer %v succeeded", extra)
+			}
+		})
+		if !strings.Contains(stderr, "does not accept host credential, deskd or gitlab configuration") || exists(filepath.Join(w.cells, "r")) {
+			t.Errorf("new --kind peer %v: refusal %q, cell written=%v", extra, stderr, exists(filepath.Join(w.cells, "r")))
+		}
+	}
 }
 
 // regression: #5877
@@ -247,6 +266,13 @@ func TestOwnIdentityCheckRows(t *testing.T) {
 		}},
 		{"missing apps.env", "apps.env present", func(t *testing.T, w *peerWorld, d string) {
 			must(t, os.Remove(filepath.Join(d, "home", ".config", "assay", "apps.env")))
+		}},
+		{"apps.env at 0644", "apps.env present inside the cell, regular, mode 0600", func(t *testing.T, w *peerWorld, d string) {
+			must(t, os.Chmod(filepath.Join(d, "home", ".config", "assay", "apps.env"), 0o644))
+		}},
+		{"deskd key outside the cell", "deskd read App key resolves to a regular 0600 file inside the cell", func(t *testing.T, w *peerWorld, d string) {
+			appendCellEnv(t, d, "DESKD=1")
+			appendCellEnv(t, d, "DESKD_APP_PEM="+filepath.Join(w.opCfg, "worker-app.pem"))
 		}},
 		{"gh config linked to the operator's", "gh config is a REAL directory", func(t *testing.T, w *peerWorld, d string) {
 			gh := filepath.Join(d, "home", ghConfigRelPath)
@@ -667,6 +693,96 @@ func TestOwnIdentityKindChange(t *testing.T) {
 		d := w.complete(t, "p")
 		refuse(t, w, d, "house", "does not become a house cell")
 	})
+	t.Run("from container", func(t *testing.T) {
+		w := newPeerWorld(t)
+		d := w.complete(t, "p")
+		setKind(t, d, "container")
+		refuse(t, w, d, "peer", "reachable only from k8s or scrubbed, not container")
+	})
+	t.Run("to peer without CELL_ROOTS", func(t *testing.T) {
+		w := newPeerWorld(t)
+		d := w.complete(t, "p")
+		setKind(t, d, "k8s")
+		raw, err := os.ReadFile(filepath.Join(d, "cell.env"))
+		must(t, err)
+		var kept []string
+		for _, l := range strings.Split(string(raw), "\n") {
+			if !strings.HasPrefix(l, "CELL_ROOTS=") {
+				kept = append(kept, l)
+			}
+		}
+		must(t, os.WriteFile(filepath.Join(d, "cell.env"), []byte(strings.Join(kept, "\n")), 0o600))
+		refuse(t, w, d, "peer", "CELL_KIND=peer needs CELL_ROOTS")
+	})
+	// No kind change leads out of peer.
+	for _, to := range []string{"k8s", "scrubbed", "container"} {
+		t.Run("from peer to "+to, func(t *testing.T) {
+			w := newPeerWorld(t)
+			d := w.complete(t, "p")
+			refuse(t, w, d, to, "no kind change leads out of peer")
+		})
+	}
+}
+
+// regression: #5877
+func TestPeerKindOverrideRefused(t *testing.T) {
+	w := newPeerWorld(t)
+	d := w.complete(t, "p")
+	for _, kind := range []string{"house", "k8s"} {
+		for _, args := range [][]string{{"desk", "p", "worker-desk", "--kind", kind}, {"up", "p", "--cockpit", "tmux", "--no-attach", "--kind", kind}} {
+			r := w.run(t, []string{"DRY_RUN=1"}, args...)
+			if r.code == 0 || !strings.Contains(r.stderr, "is a peer cell (CELL_KIND=peer); a per-run --kind "+kind+" is never applied") {
+				t.Errorf("%v on a peer cell: %+v", args, r)
+			}
+			if strings.Contains(r.stdout, "[dry-run]") || strings.Contains(r.stdout, "[launch]") {
+				t.Errorf("%v printed a launch line:\n%s", args, r.stdout)
+			}
+		}
+	}
+	if ents, err := os.ReadDir(filepath.Join(d, "shim")); err == nil {
+		for _, en := range ents {
+			b, rerr := os.ReadFile(filepath.Join(d, "shim", en.Name()))
+			if rerr == nil && strings.Contains(string(b), "CELLCTL_GH_AMBIENT=") {
+				t.Errorf("house-form shim written: %s", en.Name())
+			}
+		}
+	}
+	// The peer override itself, and no override, still launch.
+	for _, args := range [][]string{{"desk", "p", "worker-desk", "--kind", "peer"}, {"desk", "p", "worker-desk"}} {
+		if r := w.run(t, []string{"DRY_RUN=1"}, args...); r.code != 0 || !strings.Contains(r.stdout, "[dry-run]") {
+			t.Errorf("%v: %+v", args, r)
+		}
+	}
+}
+
+// regression: #5877
+func TestPeerShimFormRow(t *testing.T) {
+	w := newPeerWorld(t)
+	d := w.complete(t, "p")
+	c := loadCell("p")
+	const row = "desk-verb shims are the peer form"
+	if anyContains(misses(c.peerCustodyRows(nil)), row) {
+		t.Fatal("an empty shim dir fails the shim row")
+	}
+	verb := filepath.Join(w.bin, "deskpr")
+	shim := filepath.Join(d, "shim", "deskpr")
+	must(t, os.WriteFile(shim, []byte(shimBody(c, filepath.Join(d, "shim-gh"), verb)), 0o755))
+	if anyContains(misses(c.peerCustodyRows(nil)), row) {
+		t.Fatal("a peer-form shim fails the shim row")
+	}
+	h := *c
+	h.Kind = "house"
+	must(t, os.WriteFile(shim, []byte(shimBody(&h, filepath.Join(d, "shim-gh"), verb)), 0o755))
+	if !anyContains(misses(c.peerCustodyRows(nil)), row+": "+filepath.Join(d, "shim")) {
+		t.Fatalf("a house-form shim passes the shim row: %v", misses(c.peerCustodyRows(nil)))
+	}
+	r := w.run(t, []string{"DRY_RUN=1"}, "desk", "p", "worker-desk")
+	if r.code == 0 || !strings.Contains(r.stderr, row) {
+		t.Errorf("desk with a house-form shim on disk: %+v", r)
+	}
+	if r := w.run(t, nil, "check", "p"); !strings.Contains(r.stdout, "MISS") || !strings.Contains(r.stdout, row) {
+		t.Errorf("check with a house-form shim on disk:\n%s", r.stdout)
+	}
 }
 
 // regression: #5877

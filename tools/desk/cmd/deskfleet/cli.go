@@ -8,6 +8,7 @@ package main
 // help and version read nothing.
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -228,6 +229,9 @@ func newFleetCLI(e *env) *cobra.Command {
 		o := provisionOptsFrom(v)
 		if err := validateProvision(&o); err != nil {
 			fmt.Fprintf(e.stderr, "deskfleet provision: %v\n", err)
+			if errors.Is(err, deskkit.ErrCellIdentityHome) {
+				return exitErr(exitRefused)
+			}
 			return exitErr(exitUsage)
 		}
 		return codeErr(provisionFn(o, e))

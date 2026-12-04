@@ -14,9 +14,19 @@ func (c *Cell) deskHelperEnv(parent []string, role, session string) []string {
 		"HOME": c.Home, "USERPROFILE": c.Home, "ASSAY_CONFIG_HOME": c.Config,
 		"DESK_LOOP": role, "DESK_SESSION": session, "DESK_ROOTS": c.Env.Get("CELL_ROOTS"),
 	}
+	env := parent
+	if c.Kind == "peer" {
+		// A peer cell's helpers never inherit the launching shell's identity names, so a
+		// forge credential exported there does not reach deskwt or gc (#5877).
+		env = nil
+		for _, kv := range parent {
+			if key, _, _ := strings.Cut(kv, "="); !peerIdentityName(key) {
+				env = append(env, kv)
+			}
+		}
+	}
 	// Empty cell roots deliberately clear inherited operator roots. envSet also
 	// removes case variants on Windows without changing the parent's slice.
-	env := parent
 	for key, value := range values {
 		env = envSet(env, key, value)
 	}

@@ -514,6 +514,11 @@ func loadCell(name string) *Cell {
 
 	c.Kind = e.GetOr("CELL_KIND", "k8s")
 	if ko := e.Get("CELL_KIND_OVERRIDE_INTERNAL"); ko != "" {
+		// A peer cell runs only as peer: a per-run --kind other than peer is refused, as `set`
+		// refuses the persisted change (#5877).
+		if c.Kind == "peer" && ko != "peer" {
+			die("refused: cell %s is a peer cell (CELL_KIND=peer); a per-run --kind %s is never applied to it — nothing launched", c.Name, ko)
+		}
 		c.Kind = ko
 		c.KindOverride = ko
 	}

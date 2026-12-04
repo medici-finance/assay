@@ -311,6 +311,10 @@ load_cell(){ # sets CELL_DIR, CELL_HOME, and everything cell.env exports
   # A per-run `--kind` (prescan_kind_override, #1303 scope 2) wins over the file for THIS load only
   # — cell.env is untouched — and is subject to exactly the same per-kind preconditions below, so a
   # kind the cell is not provisioned for refuses here, naming what is missing.
+  # A peer cell's kind is never overridden for one run (desk-containers/41).
+  if [[ "$CELL_KIND" == peer && -n "${CELL_KIND_OVERRIDE:-}" && "$CELL_KIND_OVERRIDE" != peer ]]; then
+    die "refused: cell $CELL is a peer cell (CELL_KIND=peer); a per-run --kind $CELL_KIND_OVERRIDE is never applied to it — nothing launched"
+  fi
   [[ -n "${CELL_KIND_OVERRIDE:-}" ]] && CELL_KIND="$CELL_KIND_OVERRIDE"
   case "$CELL_KIND" in
     k8s) DESKD="${DESKD:-1}" ;;

@@ -107,6 +107,9 @@ func TestCellIdentityHomeFailsClosed(t *testing.T) {
 		if !found || p != filepath.Join(f.opConfig, "worker-app.pem") {
 			t.Fatalf("FindConfigFile = %q, %v", p, found)
 		}
+		if h, err := ConfigHomeHeadChecked(); err != nil || h != ConfigHomeDirs()[0] {
+			t.Fatalf("ConfigHomeHeadChecked = %q, %v; want the unchecked head", h, err)
+		}
 	})
 
 	t.Run("marker set, matching paths resolve to the cell", func(t *testing.T) {
@@ -132,6 +135,9 @@ func TestCellIdentityHomeFailsClosed(t *testing.T) {
 		}
 		if d := CredentialPaths().Dirs; len(d) == 0 || d[0] != f.cellConfig {
 			t.Fatalf("CredentialPaths = %v", d)
+		}
+		if p, err := ConfigHomeWritePathChecked("apps.env"); err != nil || p != filepath.Join(f.cellConfig, "apps.env") {
+			t.Fatalf("ConfigHomeWritePathChecked = %q, %v", p, err)
 		}
 		cfg := LoadConfig(ClassWrite)
 		for _, p := range cfg.Problems {
@@ -278,6 +284,14 @@ func TestCellIdentityHomeFailsClosed(t *testing.T) {
 			// The token cache: no directory at all, so nothing is read or written.
 			if d := CredentialPaths().Dirs; len(d) != 0 {
 				t.Fatalf("CredentialPaths = %v after a refusal; want none", d)
+			}
+			// The write-path resolvers (apps.env, App keys, role PATs): the refusal and no path.
+			head, herr := ConfigHomeHeadChecked()
+			assertCellIdentityRefusal(t, "ConfigHomeHeadChecked", herr)
+			wp, werr := ConfigHomeWritePathChecked("apps.env")
+			assertCellIdentityRefusal(t, "ConfigHomeWritePathChecked", werr)
+			if head != "" || wp != "" {
+				t.Fatalf("write-path resolvers named a directory after a refusal: %q %q", head, wp)
 			}
 		})
 	}

@@ -206,3 +206,22 @@ func TestDeskHelperEnvReplacesCustodyWithoutChangingParent(t *testing.T) {
 		t.Fatal("Unix case-sensitive key removed")
 	}
 }
+
+// regression: #5877
+func TestPeerHelperEnvStripsIdentity(t *testing.T) {
+	parent := []string{"GH_TOKEN=x", "GITHUB_TOKEN=x", "WORKER_APP_PEM=/op/k.pem", "ASSAY_CONFIG_HOME=/op", "CLAUDE_CODE_OAUTH_TOKEN=k", "KEEP=value"}
+	for _, kind := range []string{"peer", "house"} {
+		c := &Cell{Kind: kind, Home: "/cell/home", Config: "/cell/config", Env: envWith(nil)}
+		got := strings.Join(c.deskHelperEnv(parent, "worker-desk", "s"), "\n")
+		for _, name := range []string{"GH_TOKEN=", "GITHUB_TOKEN=", "WORKER_APP_PEM="} {
+			if strings.Contains(got, name) != (kind == "house") {
+				t.Errorf("%s helper env, %s present=%v", kind, name, strings.Contains(got, name))
+			}
+		}
+		for _, want := range []string{"KEEP=value", "CLAUDE_CODE_OAUTH_TOKEN=k", "ASSAY_CONFIG_HOME=/cell/config"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s helper env lost %s", kind, want)
+			}
+		}
+	}
+}
