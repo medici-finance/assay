@@ -30,7 +30,7 @@ func (a *authoringClassifier) notImplementation(number int, briefID string) (boo
 	// documentation. The file list was read (and its error returned) above.
 	if docsOnlyWitnessRule && a.codeBriefs[canonicalBriefKey(briefID)] && prDocsOnly(a.files(number).files) {
 		if a.stderr != nil {
-			fmt.Fprintf(a.stderr, "reconcile: NOTICE — PR #%d names %s, a brief whose deliverables include code, but changes only documentation "+
+			_, _ = fmt.Fprintf(a.stderr, "reconcile: NOTICE — PR #%d names %s, a brief whose deliverables include code, but changes only documentation "+
 				"(docs/, changelog/ and .md files), so it is not a witness that the brief is implemented\n", number, canonicalBriefKey(briefID))
 		}
 		return true, nil
@@ -84,7 +84,7 @@ func (a *authoringClassifier) evidenceOnly(number int, briefID string) (bool, er
 		only, _ = evidenceOnlyReason(shape)
 	}
 	if only && a.stderr != nil {
-		fmt.Fprintf(a.stderr, "reconcile: NOTICE — PR #%d names %s but only changes Evidence or status bookkeeping, so it is not an implementation witness\n", number, briefID)
+		_, _ = fmt.Fprintf(a.stderr, "reconcile: NOTICE — PR #%d names %s but only changes Evidence or status bookkeeping, so it is not an implementation witness\n", number, briefID)
 	}
 	return only, nil
 }
