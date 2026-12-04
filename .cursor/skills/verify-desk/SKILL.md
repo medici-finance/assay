@@ -142,7 +142,21 @@ Before any Verify row or model-attested result, the verifier runs `deskdispatch
 enforces that same execution-phase check; the Evidence verb runs the landing-phase check
 at its `--root`, so the desk lands from the dispatched verifier home (see **Landing**
 below), never from its own checkout. Retain the returned exact run/source/model/tier
-binding in Evidence and the Evidence draft handoff. An edited record, changed source or
+binding in Evidence and the Evidence draft handoff. The Evidence and the handoff each
+also carry this one line, verbatim and on its own line:
+`Ran by: non-implementer verifier on merged main`. The admission receipt does not stand in
+for it, and neither does a paraphrase ("a verifier who did not implement the brief"): the
+fixed phrase is how a reader sees that verifier ≠ author without decoding the receipt.
+Place it after one blank line that follows the last trailer line of the witness (the
+attestation line, or on a container witness the `Admission-Bracket:` line): a line
+directly under the trailer run reads as one more table row, which stops a later clean
+re-run from clearing an earlier held entry. On a container witness the closed file's
+bracket digest covers the witness header down to the `Admission-Bracket:` line, so the
+line goes after that bracket line, never inside the bracketed span, and the closed
+file's bytes still land unchanged up to it. The line is a statement, not evidence: no
+tool reads it and anyone can write it, so credit rests only on `credit=credited`. Write
+it only when it is true; a run by the implementer, or not on merged main, is void as
+verification and carries no such line. An edited record, changed source or
 changed Verify commands stops the run. The verifier edits only the brief's Evidence
 section and never the stream index: any stream-index change in the home refuses the
 execution-phase check, so a verifier that edits its own row loses the run. After the
