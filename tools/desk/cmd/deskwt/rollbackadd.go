@@ -64,6 +64,9 @@ func rollbackFailedAdd(guard *pathGuard, dir, target string, owned *addTarget) s
 	if err != nil || !current.IsDir() || !os.SameFile(original, current) {
 		return fail(fmt.Errorf("reserved directory no longer matches the checked target"))
 	}
+	// Identity is proven; release the pinned handle before deleting. On Windows an open
+	// directory handle without delete sharing would make removal of the leaf fail.
+	_ = owned.root.Close()
 	if err := removeWorktreeDir(guard, dir, rt); err != nil {
 		return fail(err)
 	}

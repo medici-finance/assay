@@ -97,8 +97,14 @@ func TestRollbackSkipsForeignTarget(t *testing.T) {
 		t.Fatal(guardErr)
 	}
 	target := guard.worktreeTarget(trackerLeaf(wtName))
-	if note := rollbackFailedAdd(guard, work, target, nil); note != "" {
-		t.Fatalf("rollback acted on a target another add owns: %q", note)
+	// The losing add holds a real reservation, but of its own leaf, never the winner's.
+	loser, err := reserveAddTarget(guard.worktreeTarget(trackerLeaf("loser")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loser.root.Close()
+	if note := rollbackFailedAdd(guard, work, target, loser); !strings.Contains(note, "stopped") {
+		t.Fatalf("rollback of a target another add owns was not refused: %q", note)
 	}
 	if _, err := os.Lstat(target); err != nil {
 		t.Fatalf("the winner's worktree was removed: %v", err)
@@ -116,11 +122,11 @@ func TestRollbackSymlinkTarget(t *testing.T) {
 	if err := os.Symlink(outside, target); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	guard, err := newPathGuard(work)
-	if err != nil {
-		t.Fatal(err)
+	// A symlink planted before add is never reserved, so no rollback is ever armed for it.
+	if owned, err := reserveAddTarget(target); err == nil {
+		owned.root.Close()
+		t.Fatalf("a planted symlink at %s was reserved", target)
 	}
-	rollbackFailedAdd(guard, work, target, nil)
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("foreign symlink destination removed: %v", err)
 	}
