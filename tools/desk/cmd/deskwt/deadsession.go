@@ -373,8 +373,8 @@ func scrubbedGitEnv() []string {
 // file and reaches the child that `git worktree remove` starts to check cleanliness (the
 // rule targetGitStatus follows). That pin alone does not stop the checkout's per-worktree
 // config.worktree from naming a program (a clean filter, for one); review retirement first
-// holds any checkout whose config.worktree sets a key that is not data-only
-// (reviewConfigHold).
+// holds any checkout whose config.worktree sets a key that is neither data-only nor the
+// role transport exactly as deskwt provisioned it (reviewConfigHold).
 func reviewInventory(rt string, args ...string) (string, error) {
 	env := scrubbedGitEnv()
 	result := deskkit.Run(deskkit.ToolCall{

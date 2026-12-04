@@ -3513,10 +3513,18 @@ supporting evidence is saved outside the checkout.
 Retirement checks the registered checkout, dispatch attempt, detached checkout commit,
 claim release, lock, activity window (the prune `--min-idle` window, 60 minutes by
 default, so a fresh exit usually queues) and local files, including ignored evidence.
-The checkout's per-worktree `config.worktree` is written by the reviewer, so retirement
-holds the checkout unless that file sets only data-only keys (`user.name`, `user.email`
-and `assay.*`); a key such as `core.fsmonitor`, `core.attributesFile`, a
-`filter.<driver>` program or `include.path` keeps it until the key is removed. Its Git
+The checkout's per-worktree `config.worktree` can be written by the reviewer, so
+retirement holds the checkout unless every key in that file is either data-only
+(`user.name`, `user.email` and `assay.*`) or part of the role transport `deskwt add --role`
+wrote, with exactly the values it wrote for a checkout cut from this checkout base:
+`credential.helper` reset to one empty value and, for a network origin,
+`remote.origin.url` and `remote.origin.pushurl` reset and set to the base's
+`https://<host>:443/<repo>.git`, plus the single App helper under
+`credential.https://<host>.helper`. That helper's credential file is resolved at
+provisioning, so retirement checks only that the value is the fixed helper command for
+the role username and one absolute file path. Any other value, a second value, or a key
+such as `core.fsmonitor`, `core.sshCommand`, `core.attributesFile`, a `filter.<driver>`
+program or `include.path` keeps the checkout until the file is corrected. Its Git
 reads also pin `core.fsmonitor` off. Programs from the shared repository, user and system
 configuration, such as a filter driver a tracked `.gitattributes` names, are the desk's
 own and are not covered by this hold. The checkout commit must be reachable from a remote-tracking ref or still
