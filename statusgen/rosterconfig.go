@@ -99,6 +99,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 )
 
 const (
@@ -1398,15 +1399,42 @@ func (c scanConfig) EffectiveConfigLines() []string {
 	return lines
 }
 
+// scanMaskCI reports whether a CI run masks configured values. It is false inside a test binary,
+// so a test running on a CI runner sees the values it planted; the masking tests set it. A built
+// statusgen always masks in CI (the lint-log test runs the binary).
+var scanMaskCI = !testing.Testing()
+
+// scanMaskValues reports whether this run masks configured values in what it prints (#8360).
+func scanMaskValues() bool { return scanMaskCI && trustcore.EchoRunsInCI() }
+
+// scanShownMapped is one side of a human-login map pairing (a mapped login, or the name a login
+// maps to) as a CI-reachable message shows it: masked in CI, so a log never pairs a name with
+// its login and a crafted record cannot read the map back out (#8360).
+func scanShownMapped(v string) string {
+	if scanMaskValues() && v != "" {
+		return "(" + trustcore.EchoMask + ")"
+	}
+	return v
+}
+
 // scanProblemText joins roster problems for an error or refusal text. It is the ONE place a
 // problem list becomes text (a source guard pins that): a problem quotes the offending
 // configured entry, so in CI each quoted span is masked like the echo's REFUSED line (#8360).
 func scanProblemText(problems []string, sep string) string {
 	s := strings.Join(problems, sep)
-	if trustcore.EchoRunsInCI() {
+	if scanMaskValues() {
 		s = trustcore.MaskQuotedSpans(s)
 	}
 	return s
+}
+
+// scanShownPath is a local path as a CI-reachable message may show it: in CI the path is
+// masked, because a runner's home path is host detail a public log need not carry (#8360).
+func scanShownPath(p string) string {
+	if scanMaskValues() {
+		return "path " + trustcore.EchoMask
+	}
+	return p
 }
 
 // scanEchoEffectiveConfig prints the block once per run. In CI it prints the masked form
@@ -1414,7 +1442,7 @@ func scanProblemText(problems []string, sep string) string {
 // public and the values are adopter identity data (#8360).
 func scanEchoEffectiveConfig(w io.Writer) {
 	lines := scanEffectiveConfig().EffectiveConfigLines()
-	if trustcore.EchoRunsInCI() {
+	if scanMaskValues() {
 		lines = trustcore.MaskEchoLines(lines)
 	}
 	for _, l := range lines {

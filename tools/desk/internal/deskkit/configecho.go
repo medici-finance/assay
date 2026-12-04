@@ -102,6 +102,15 @@ func problemText(problems []string, sep string) string {
 	return s
 }
 
+// shownValue is one configured value as a refusal or notice shows it: masked in CI, verbatim
+// otherwise (#8360).
+func shownValue(v string) string {
+	if echoMaskValues() {
+		return "(" + trustcore.EchoMask + ")"
+	}
+	return v
+}
+
 // shownConfigLines is the block as this run prints it: masked in CI, verbatim otherwise.
 func shownConfigLines(lines []string) []string {
 	if echoMaskValues() {
