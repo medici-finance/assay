@@ -1,0 +1,3 @@
+### Added
+- `statusgen verifyrun --open-bracket --git-history <dir>` builds a read-only git directory from the admitted source (its reachable objects, HEAD and origin/main at the source, an index of its tree; no host config, hooks, remotes or credentials) and prints the mount for the gitdir a linked worktree's `.git` file names. The container run checks the path, the read-only mount and the digest before any row, so head rows that read git history (such as `statusgen --consumers --delivery --base`) can run in the container lane. (#6998)
+- The open step also prints `--user <uid>:<gid>` on a non-root POSIX host, so container rows run as the host user and not as root. The scanloop test that stages a mode-000 directory now skips under uid 0. (#6998)
