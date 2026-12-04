@@ -50,6 +50,8 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// Role secrets bind only on a verified container surface; every other surface refuses here,
 	// before anything is composed (the native plan re-verifies the files itself).
 	c.roleSecretLaunchGate()
+	// A peer cell runs its custody rows before anything is composed or printed (#5877).
+	c.requirePeerCustody("desk")
 
 	if c.kubeSelected() {
 		c.kubeOptions(o)
@@ -107,7 +109,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 	c.mustRoleContext(role, harness) // CELL_ROLE_CONTEXT (#2438): refuse a broken declaration before anything is created
 
-	if harness == "cursor" && c.Kind != "house" {
+	if harness == "cursor" && !c.houseMechanics() {
 		die("cursor currently requires a house cell")
 	}
 	c.Cadence = resolveDeskCadence(c.Kind, harness, cadence, budget)
@@ -186,7 +188,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 	wt := roleStatePath(filepath.Join(c.Dir, "worktrees"), role)
 	session := c.Name + "-" + short
-	if c.Kind == "house" || c.Kind == "scrubbed" {
+	if c.houseMechanics() || c.Kind == "scrubbed" {
 		session = c.Name + "-" + role + "-" + utcStamp()
 	}
 	if harness == "codex" {
@@ -350,7 +352,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// The reconcile preflight (#2880): stale state a previous session of this role left behind is
 	// inventoried once, by pid and start time, and on a terminal cleared on one confirmation —
 	// before the lease below is taken, since recovery takes it itself.
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		c.reconcilePreflight("desk", []string{role}, nil, dryRun, "desk: unfinished cadence pass; inspect and reconcile before restarting")
 	}
 
@@ -368,8 +370,8 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		if c.KindOverride != "" {
 			kindShown += " (override)"
 		}
-		fmt.Printf("[dry-run] cell=%s kind=%s role=%s model=%s effort=%s provider=%s harness=%s cfg=%s wt=%s session=%s desk_roots=%s shims→HOME=%s\n",
-			c.Name, kindShown, role, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, cfg, wt, session,
+		fmt.Printf("[dry-run] cell=%s kind=%s%s role=%s model=%s effort=%s provider=%s harness=%s cfg=%s wt=%s session=%s desk_roots=%s shims→HOME=%s\n",
+			c.Name, kindShown, c.identityShown(), role, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, cfg, wt, session,
 			orDefault(deskRoots, "unset"), c.Home)
 		if deskRoots != "" && c.wantsSessionRoots(role) {
 			fmt.Printf("[dry-run] verify roots: DESK_ROOTS=%s (per-session trees at each root's origin/main; %s=1 reads the shared checkouts)\n",
@@ -424,7 +426,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 
 	c.printCachePolicy()
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		lease, err := c.admitRole(role, o.EndStaleLockHolder)
 		if err != nil {
 			die("desk: %v", err)
