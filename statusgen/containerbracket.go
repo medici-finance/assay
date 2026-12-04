@@ -239,7 +239,6 @@ func containerBracketRefusal(mode, receipt, digest string) string {
 // attestation line verifierAdmissionReceipt renders for it, and the receipt's
 // repository-relative brief.
 func readBracketReceipt(path, home, brief string) (bracketReceipt, string, string, error) {
-	brief = briefAgainstRoot(home, brief)
 	var r bracketReceipt
 	if rel, ok := relWithin(home, path); ok {
 		return r, "", "", fmt.Errorf("the receipt %s sits inside the home (%s); hand it over read-only from outside the home", path, rel)
@@ -460,31 +459,50 @@ func relWithin(root, p string) (string, bool) {
 	return filepath.ToSlash(rel), true
 }
 
-// briefAgainstRoot resolves a relative --brief against the --root home, never
-// the process working directory (#4396). Both bracket steps and the container
-// admission derive the brief's stream README (the on-behalf-of form), the
-// home-relative brief the receipt binds and the host admission check's brief
-// argument from this one value, so an open step and a close step given the
-// same --root and --brief read the same file from any directory. An absolute
-// brief (a cross-repository tracking brief) is returned unchanged.
+// briefAgainstRoot resolves a relative --brief against a root, never the
+// process working directory (#4396), and returns it absolute, so a relative
+// root is not applied a second time. Neither part is cleaned: the result is the
+// root and the brief as written, so the filesystem and every later check read
+// the same spelling. runVerifyrun calls it once on --root for every mode, and
+// again on the admission root for a verifier-admitted run. An absolute brief is
+// returned unchanged. With no root the brief is returned as given: the root is
+// then derived from the brief itself.
 func briefAgainstRoot(root, brief string) string {
-	if brief == "" || filepath.IsAbs(brief) {
+	if root == "" || brief == "" || filepath.IsAbs(brief) {
 		return brief
 	}
-	return filepath.Join(root, brief)
+	if !filepath.IsAbs(root) {
+		if wd, err := os.Getwd(); err == nil {
+			root = wd + string(filepath.Separator) + root
+		}
+	}
+	return root + string(filepath.Separator) + brief
+}
+
+// readsAdmittedBrief reports whether path opens the file admission checked for
+// the brief as named under root. An absolute brief is handed to admission as is.
+func readsAdmittedBrief(root, named, path string) bool {
+	if named == "" || filepath.IsAbs(named) {
+		return true
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	return resolveExisting(path) == resolveExisting(filepath.Join(resolveExisting(abs), named))
 }
 
 // briefBindingProblem is the refusal text for a brief that is not the one the
 // receipt admits. It names what differs: the home-relative brief the receipt
-// binds, against the path this run's brief resolved to (and, when that path is
-// inside the home, its home-relative form).
+// binds, against this run's brief in home-relative form and resolved, or the
+// fact that it lies outside the home.
 func briefBindingProblem(home, brief, admitted string) error {
 	resolved := resolveExisting(brief)
 	rel, inside := relWithin(home, brief)
 	if !inside {
 		return fmt.Errorf("the receipt admits brief %s (home-relative), but this run's brief resolves to %s, which lies outside the home %s", admitted, resolved, resolveExisting(home))
 	}
-	return fmt.Errorf("the receipt admits brief %s (home-relative), but this run's brief %s is home-relative %s (resolved %s under the home %s)", admitted, brief, rel, resolved, resolveExisting(home))
+	return fmt.Errorf("the receipt admits brief %s (home-relative), but this run's brief is home-relative %s (resolved %s under the home %s)", admitted, rel, resolved, resolveExisting(home))
 }
 
 // resolveExisting makes s absolute and resolves it one component at a time,
@@ -639,7 +657,6 @@ func runOpenBracket(home, brief, out, moduleCache string, stdout, stderr io.Writ
 // read-only head-row git directory (githistorymount.go) at that new path and
 // records it in the receipt.
 func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, rosterCopy, gitHistory string, sourceAcceptance bool, stdout, stderr io.Writer) int {
-	brief = briefAgainstRoot(home, brief)
 	refuse := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "statusgen verifyrun --open-bracket: refused, no receipt written: "+format+"\n", a...)
 		return verifyrunExitCouldNot
@@ -1006,7 +1023,6 @@ func witnessSeparatorLine(l string) bool {
 // tree digest equals both the receipt's tree and the witness's Tree-Digest.
 // Any mismatch or refusal writes nothing.
 func runCloseBracket(home, brief, receiptPath, witnessPath, record, observation string, stdout, stderr io.Writer) int {
-	brief = briefAgainstRoot(home, brief)
 	refuse := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "statusgen verifyrun --close-bracket: refused, nothing appended: "+format+"\n", a...)
 		return verifyrunExitCouldNot

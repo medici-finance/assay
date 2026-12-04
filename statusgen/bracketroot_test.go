@@ -119,3 +119,226 @@ func TestCloseRefusalNamesBriefDifference(t *testing.T) {
 		}
 	}
 }
+
+// bracketRunArgs is the container run of the bracket with the given --root and
+// --brief spelling.
+func bracketRunArgs(fx containerFixture, root, brief string) []string {
+	return []string{"--sandbox=" + sandboxContainerNetns, "--root", root, "--brief", brief,
+		"--admission-receipt", fx.receipt, "--container-image-digest", fixtureImage, "--witness", fx.witness}
+}
+
+// runRelativeBracket opens, runs and closes one bracket with the same --root
+// and --brief spelling, and fails on the first step that does not pass.
+func runRelativeBracket(t *testing.T, fx containerFixture, root, brief string, tick func()) {
+	t.Helper()
+	for _, args := range [][]string{
+		{"--open-bracket", "--root", root, "--brief", brief, "--out", fx.receipt},
+		bracketRunArgs(fx, root, brief),
+		{"--close-bracket", "--root", root, "--brief", brief, "--admission-receipt", fx.receipt, "--witness", fx.witness},
+	} {
+		if res, stderr := captureVerifyrun(t, args); res.code != verifyrunExitPass {
+			t.Fatalf("%s: exit %d stderr %q", args[0], res.code, stderr)
+		}
+		tick()
+	}
+}
+
+// chdirOutside moves the working directory to an empty directory one level
+// below a fresh temporary one, so no relative brief path resolves from it.
+func chdirOutside(t *testing.T) {
+	t.Helper()
+	cwd := filepath.Join(t.TempDir(), "cwd")
+	if err := os.MkdirAll(cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(cwd)
+}
+
+// regression: #4396
+// TestBracketRunUsesRoot: the container run, like the open and close steps,
+// resolves a relative --brief against --root, so a whole bracket given one
+// passes from a directory outside the home.
+func TestBracketRunUsesRoot(t *testing.T) {
+	t.Run("same repository", func(t *testing.T) {
+		fx := bracketRootFixture(t)
+		tick := pinBracketClock(t)
+		chdirOutside(t)
+		runRelativeBracket(t, fx, fx.home, "docs/brief.md", tick)
+		if _, err := os.Stat(fx.marker); err != nil {
+			t.Fatal("the row did not run")
+		}
+	})
+	t.Run("cross repository", func(t *testing.T) {
+		fx, tracking := newCrossRepoFixture(t)
+		tick := pinBracketClock(t)
+		putFile(t, fx.check, crossCheck(t, crossBinding(t, fx), tracking, fx.home))
+		rel, err := filepath.Rel(resolveExisting(fx.home), resolveExisting(fx.brief))
+		if err != nil {
+			t.Fatal(err)
+		}
+		chdirOutside(t)
+		runRelativeBracket(t, fx, fx.home, rel, tick)
+		if _, err := os.Stat(fx.marker); err != nil {
+			t.Fatal("the row did not run")
+		}
+	})
+}
+
+// regression: #4396
+// TestBracketRelativeRoot: a relative --root is applied to the brief once, so
+// a bracket given one opens, runs and closes.
+func TestBracketRelativeRoot(t *testing.T) {
+	fx := bracketRootFixture(t)
+	tick := pinBracketClock(t)
+	t.Chdir(filepath.Dir(fx.home))
+	runRelativeBracket(t, fx, filepath.Base(fx.home), "docs/brief.md", tick)
+	if _, err := os.Stat(fx.marker); err != nil {
+		t.Fatal("the row did not run")
+	}
+}
+
+// regression: #4396
+// TestHostRunUsesRoot: a host run, like the bracket's steps, resolves a
+// relative --brief against --root, so it runs the rows from a directory
+// outside the home, with or without a verifier admission.
+func TestHostRunUsesRoot(t *testing.T) {
+	for _, c := range []struct {
+		name, loop   string
+		relativeRoot bool
+	}{
+		{"no admission", "", false},
+		{"verifier admission", "verify-desk", false},
+		{"relative root", "verify-desk", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fx := bracketRootFixture(t)
+			t.Setenv("DESK_LOOP", c.loop)
+			root := fx.home
+			if c.relativeRoot {
+				t.Chdir(filepath.Dir(fx.home))
+				root = filepath.Base(fx.home)
+			} else {
+				chdirOutside(t)
+			}
+			res, stderr := captureVerifyrun(t, []string{"--root", root, "--brief", "docs/brief.md", "--dry-run"})
+			if res.code != verifyrunExitPass {
+				t.Fatalf("exit %d stderr %q", res.code, stderr)
+			}
+			if _, err := os.Stat(fx.marker); err != nil {
+				t.Fatal("the row did not run")
+			}
+		})
+	}
+}
+
+// regression: #4396
+// TestCheckUsesRoot: --check given a relative --brief audits, from outside the
+// home, the witness a run recorded in the brief under --root.
+func TestCheckUsesRoot(t *testing.T) {
+	fx := bracketRootFixture(t)
+	chdirOutside(t)
+	for _, args := range [][]string{
+		{"--root", fx.home, "--brief", fx.brief},
+		{"--root", fx.home, "--brief", fx.brief, "--check"},
+		{"--root", fx.home, "--brief", "docs/brief.md", "--check"},
+	} {
+		if res, stderr := captureVerifyrun(t, args); res.code != verifyrunExitPass {
+			t.Fatalf("%v: exit %d stderr %q", args, res.code, stderr)
+		}
+	}
+}
+
+// regression: #4396
+// TestAdmittedRunNoRoot: with no --root, a verifier-admitted run reads the
+// brief its admission was asked about, under the repository toplevel.
+func TestAdmittedRunNoRoot(t *testing.T) {
+	fx := bracketRootFixture(t)
+	t.Setenv("DESK_LOOP", "verify-desk")
+	sub := filepath.Join(fx.home, "tools")
+	if err := os.MkdirAll(filepath.Join(sub, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+	res, stderr := captureVerifyrun(t, []string{"--brief", "docs/brief.md", "--dry-run"})
+	if res.code != verifyrunExitPass {
+		t.Fatalf("exit %d stderr %q", res.code, stderr)
+	}
+	if _, err := os.Stat(fx.marker); err != nil {
+		t.Fatal("the row did not run")
+	}
+}
+
+// regression: #4396
+// TestAdmittedRunLinkRoot: with --root spelled through a symlink, a
+// verifier-admitted run reads a relative --brief from the resolved root, as
+// admission does.
+func TestAdmittedRunLinkRoot(t *testing.T) {
+	fx := bracketRootFixture(t)
+	t.Setenv("DESK_LOOP", "verify-desk")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(fx.home, link); err != nil {
+		t.Fatal(err)
+	}
+	brief := filepath.Join("..", filepath.Base(resolveExisting(fx.home)), "docs", "brief.md")
+	chdirOutside(t)
+	res, stderr := captureVerifyrun(t, []string{"--root", link, "--brief", brief, "--dry-run"})
+	if res.code != verifyrunExitPass {
+		t.Fatalf("exit %d stderr %q", res.code, stderr)
+	}
+	if _, err := os.Stat(fx.marker); err != nil {
+		t.Fatal("the row did not run")
+	}
+}
+
+// regression: #4396
+// TestAdmittedRunOneBrief: a verifier-admitted run refuses a --root or --brief
+// spelling that does not open the file admission checked.
+func TestAdmittedRunOneBrief(t *testing.T) {
+	for _, name := range []string{"brief spelling", "root spelling"} {
+		t.Run(name, func(t *testing.T) {
+			fx := bracketRootFixture(t)
+			t.Setenv("DESK_LOOP", "verify-desk")
+			root, brief := fx.home, "docs/brief.md"
+			target, link := t.TempDir(), filepath.Join(fx.home, "docs", "hop")
+			if name == "brief spelling" {
+				brief = "docs/hop/../brief.md"
+			} else {
+				target, link = filepath.Join(fx.home, "docs"), filepath.Join(t.TempDir(), "hop")
+				root = link + "/.."
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			chdirOutside(t)
+			res, stderr := captureVerifyrun(t, []string{"--root", root, "--brief", brief, "--dry-run"})
+			if res.code != verifyrunExitCouldNot || !strings.Contains(stderr, "does not open the brief admission checked") {
+				t.Fatalf("exit %d stderr %q", res.code, stderr)
+			}
+			if _, err := os.Stat(fx.marker); err == nil {
+				t.Fatal("a row ran")
+			}
+		})
+	}
+}
+
+// TestHostRunKeepsAdmitted: a cross-repository host run whose --root is the
+// deliverable home still reads the tracking brief its admission names, given
+// relative to the tracking checkout.
+func TestHostRunKeepsAdmitted(t *testing.T) {
+	fx, tracking := newCrossRepoFixture(t)
+	t.Setenv("DESK_LOOP", "verify-desk")
+	runGit(t, fx.home, "rm", "-q", "docs/brief.md")
+	runGit(t, fx.home, "commit", "-m", "the brief lives in the tracking checkout")
+	putFile(t, fx.check, crossCheck(t, crossBinding(t, fx), tracking, fx.home))
+	chdirOutside(t)
+	res, stderr := captureVerifyrun(t, []string{"--root", fx.home, "--brief", "docs/brief.md", "--dry-run"})
+	if res.code != verifyrunExitPass {
+		t.Fatalf("exit %d stderr %q", res.code, stderr)
+	}
+	if _, err := os.Stat(fx.marker); err != nil {
+		t.Fatal("the row did not run")
+	}
+	if log := getFile(t, fx.log); !strings.Contains(log, "--brief docs/brief.md") {
+		t.Fatalf("admission was not asked about the brief as named: %q", log)
+	}
+}
