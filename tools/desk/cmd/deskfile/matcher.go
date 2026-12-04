@@ -183,11 +183,13 @@ func dedupeQueries(tokens []string) []string {
 
 // dedupeSearch runs the issue search over repo's OPEN issues once per dedupeQueries query and
 // returns every distinct hit scored against title, sorted most-likely-first. A failure of ANY
-// of the searches (an API failure, an unparseable or incomplete response) or an un-dedupable
-// title returns an error, and the caller fails CLOSED for `new`/`check` (exit 5/6) rather than
-// print "no duplicates" over a candidate set it did not fully read. An empty result from every
-// search is a definite "no hits" (nil, nil), which the backend distinguishes from an
-// unanswerable search (an error).
+// of the searches (an API failure, an unparseable response, or a GitHub answer flagged
+// incomplete_results) or an un-dedupable title returns an error, and the caller fails CLOSED
+// for `new`/`check` (exit 5/6). Each search reads the forge's FIRST result page only: hits past
+// that page (GitHub's total_count above the items returned) are not read and not treated as
+// an error, so the candidate set is the first page of every query, not every match. OpenOnly
+// keeps closed issues from filling that page. An empty result from every search is a definite
+// "no hits" (nil, nil), which the backend distinguishes from an unanswerable search (an error).
 func dedupeSearch(fg deskkit.Forge, fr deskkit.ForgeRepo, title string) ([]candidate, error) {
 	qtokens := tokenize(title)
 	if len(qtokens) == 0 {
