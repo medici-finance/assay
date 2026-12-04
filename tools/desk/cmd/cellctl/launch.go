@@ -345,7 +345,7 @@ func (c *Cell) deskLaunch(role, harness, model, modelDisp, session, wt, cfg, pro
 				die("cursor cadence: %v", err)
 			}
 		}
-		argv = c.cursorLaunchArgv(role, model, wt)
+		argv = c.cursorLaunchArgv(role, model, wt, policyRes)
 		env = cursorLaunchEnv(env)
 	} else {
 		env = envSet(env, "CLAUDE_CONFIG_DIR", cfg)

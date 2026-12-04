@@ -215,8 +215,9 @@ launches a stronger configured model (see its row).
   value) is the cell's launch pin for the windows it starts; it says nothing about
   whether this desk may launch a configured strong subagent. A desk reading `auto` there
   does not conclude the cell cannot run strong work: it resolves `strong` to the
-  adopter's configured strong-tier model id (the cell's `TIER_MODEL_TOP_CURSOR`, which
-  `cellctl desk` names in the boot prompt), sets the subagent to that id and launches
+  adopter's configured strong-tier model id (under a model policy, the policy's `cursor`
+  top tier; without one, the cell's `TIER_MODEL_TOP_CURSOR`; `cellctl desk` names it in
+  the boot prompt), sets the subagent to that id and launches
   per the IDE or headless bullet above. The routine verify drain is the exception: it
   runs at its local session model and never launches the configured id (see its row). A session whose live model the desk has
   confirmed is already strong (the session's own model line or the CLI `system` / `init`
