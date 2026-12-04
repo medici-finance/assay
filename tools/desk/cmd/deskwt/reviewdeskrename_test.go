@@ -12,11 +12,13 @@ import (
 
 // provisionPreRenameReviewWorktree makes the role worktree an earlier boot left behind when the
 // review loop was still called pr-review-desk: role-init run with the old prefix in force.
-// retiredReviewLeaf is the worktree leaf a pre-rename review session was given:
-// tracker-<retired prefix>-<session>.
-func retiredReviewLeaf(session string) string {
-	return "tracker-" + "pr-review-desk" + "-" + session
+// roleLeaf is the worktree leaf role-init gives a session: tracker-<prefix>-<session>.
+func roleLeaf(prefix, session string) string {
+	return "tracker-" + prefix + "-" + session
 }
+
+// retiredReviewLeaf is the worktree leaf a pre-rename review session was given.
+func retiredReviewLeaf(session string) string { return roleLeaf("pr-review-desk", session) }
 
 func provisionPreRenameReviewWorktree(t *testing.T, session string) string {
 	t.Helper()
@@ -48,7 +50,7 @@ func TestRoleInitReusesRetiredReviewWorktree(t *testing.T) {
 	if !strings.Contains(stdout, retiredReviewLeaf("s1")) {
 		t.Fatalf("role-init did not hand back the existing worktree; stdout:\n%s", stdout)
 	}
-	if _, err := os.Stat(filepath.Join(tmpBaseDir, "tracker-review-desk-s1")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(tmpBaseDir, roleLeaf("review-desk", "s1"))); !os.IsNotExist(err) {
 		t.Fatalf("a second, new-prefix worktree was cut beside the retired one (err=%v)", err)
 	}
 	if br := mustGit(t, old, "rev-parse", "--abbrev-ref", "HEAD"); br != "pr-review-desk/s1" {
@@ -82,10 +84,10 @@ func TestRoleInitReusesRetiredReviewWorktree(t *testing.T) {
 func TestRoleOfWorktreePathFoldsRetiredPrefix(t *testing.T) {
 	dir := t.TempDir()
 	cases := map[string]string{
-		"tracker-review-desk-s1": "review-desk",
-		retiredReviewLeaf("s1"):  "review-desk",
-		"tracker-worker-desk-s1": "worker-desk",
-		"tracker-somebranch":     "",
+		roleLeaf("review-desk", "s1"): "review-desk",
+		retiredReviewLeaf("s1"):       "review-desk",
+		roleLeaf("worker-desk", "s1"): "worker-desk",
+		"tracker-somebranch":          "",
 	}
 	for leaf, want := range cases {
 		path := filepath.Join(dir, leaf)
