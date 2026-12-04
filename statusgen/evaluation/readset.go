@@ -1069,16 +1069,6 @@ func (x *evalCtx) sortedFiles(rev string) []string {
 	return files
 }
 
-// holds reports whether a sorted file listing holds path e as a file or as a
-// directory with a file below it: a listed directory's entry exists either way.
-func holds(sorted []string, e string) bool {
-	i := sort.SearchStrings(sorted, e)
-	if i < len(sorted) && sorted[i] == e {
-		return true
-	}
-	return holdsBelow(sorted, e)
-}
-
 // holdsBelow reports whether a sorted file listing holds a file below
 // directory d. A stat-ed directory still exists only this way: d replaced by a
 // file of the same name is gone as a directory.
