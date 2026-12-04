@@ -37,7 +37,7 @@ func runReview(owner, name string, pr int, verdictFlag, head string, body []byte
 //     in GET /pulls/{n}/reviews with a commit_id, so gate (e) can SEE it, while
 //     COMMENTED never enters GitHub's approval reduction — the board does not go green and
 //     a live correctness CHANGES_REQUESTED is not dismissed. That pair of properties is
-//     exactly what the pr-review-desk skill was reaching for when it prescribed an issue
+//     exactly what the review-desk skill was reaching for when it prescribed an issue
 //     comment, which no review reader can see (#513: five live artifacts, gate (e) blind to
 //     all of them, #455 one correctness verdict away from being unflippable).
 //   - a security blocker submits REQUEST_CHANGES, unchanged: a retraction should be as loud

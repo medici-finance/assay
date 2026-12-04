@@ -32,7 +32,7 @@ Inspected public Assay main at `9c284587ff373eda0e606739b863474e6ccd3bff` on
 - [Lifecycle §2.4](../../spec/lifecycle-v1.md#24-verified) requires independent execution on merged main. Credit at merge needs an explicit amendment to that contract and the protected landing path. This draft records the proposal.
 - Assay already defines a [candidate and acceptance binding](../../spec/verification-domain-v1.md) and [independent evidence provenance](../../spec/evidence-provenance-v1.md). The [candidate-workspace brief](../streams/graph-execution/brief-23-candidate-workspaces.md) owns the reusable workspace design. Reuse its identity and validation contract at the Git boundary. Full workflow-runtime adoption is outside this pilot.
 - The [fixed-delivery verification proposal](fixed-delivery-verification/README.md) deals with the subject of acceptance after delivery. This draft deals with when eligible evidence can be collected and how it can be credited at merge. A result accepted at merge may still hit the separate current-main coverage requirement on the existing `done` path.
-- The [merge-time recheck](../../plugins/assay/skills/pr-review-desk/references/merge-time-recheck.md) records failures where the PR and base merged cleanly but the combined result was wrong. Testing the combined tree is the substantive integration check.
+- The [merge-time recheck](../../plugins/assay/skills/review-desk/references/merge-time-recheck.md) records failures where the PR and base merged cleanly but the combined result was wrong. Testing the combined tree is the substantive integration check.
 
 ## Workflow and ownership
 

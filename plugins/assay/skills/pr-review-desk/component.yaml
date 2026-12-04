@@ -1,23 +1,16 @@
 component: assay/pr-review-desk
 version: 0.28.0
-# The PR-review-loop role skill: keeps the reviewer pool full and drives the
-# fix-to-re-review-to-ready cycle. Reads the reviewer App's verdict.
+# Deprecated alias stub of assay/review-desk: the review role's retired name. It
+# redirects to /assay:review-desk and keeps the old role key resolving for installs
+# that still require it. Kept for at least one release.
 provides:
   - assay.desk.role.pr-review-desk
 inject:
   required:
     - key: assay.harness
-    - key: assay.desk.verbs
-      range: ">=0.20.0 <1.0.0"
-    - key: assay.roster.trust
-  optional:
-    - key: assay.reviewer-identity
-    - key: assay.roster.ext.risk-callout
 apply:
   - id: skill-body
-    effect: install the pr-review-desk skill directory into the harness plugin cache
+    effect: install the pr-review-desk redirect stub directory into the harness plugin cache
     boundary: inside
     inverse: remove the skill directory from the harness plugin cache
-intercept:
-  - assay.roster.ext.risk-callout
 config: {}

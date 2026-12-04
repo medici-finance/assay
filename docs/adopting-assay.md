@@ -205,7 +205,7 @@ the GitHub half:
 | Reviewer GitHub App creation + install | Mints an irreversible public identity + grants repo perms; the bot login is what makes a review **attributable to an identity the author cannot post as** — attribution, not authorization (§1a) | CORE `setup-reviewer-app`, §1a |
 | Choosing the roster VALUES — blessing authority, trusted logins, allowed repos | Names who the tools obey; `ASSAY_BLESS_LOGIN` is the authorisation half of the trust gate and must be a human. Writing the file is autonomous; picking the identities is not | CORE `configure-roster` |
 | Repo creation + admin/collaborator grants | Irreversible public act; permission model is the distribution boundary | Scenario 3 §3a |
-| Merge to `main` / `git push origin main` / release tag / first ready-flip | The deploy/merge gate; agents open **draft** PRs only | CORE §4, every scenario |
+| Merge to `main` / `git push origin main` / release tag / first ready-flip | The deploy/merge gate; agents open **draft** PRs only. The scaffolded CI's own push of the generated board is not an agent act; it and the other narrow automated writes are listed in [`autonomy-control-matrix.md`](autonomy-control-matrix.md) | CORE §4, every scenario |
 | git history rewrite (`filter-repo`) for a carve-out | Destructive + irreversible; a squash loses the audit trail | Scenario 3 §3a |
 | Private-repo CI auth (`GOPRIVATE`, cross-repo checkout token) | Credential provisioning | Scenario 2 §3 |
 
@@ -295,7 +295,7 @@ and **`statusgen`**, a repo-agnostic Go tool that is the **single writer** of th
 brief authoring, fan-out dispatch, PR review, post-merge verification, and desk coordination. The
 public bundle ships two portable, domain-neutral skills (`assay:adopt`, `assay:author-brief`) plus a
 growing set of desk-role skills carrying the *current house* methodology for those loop roles
-(`assay:the-desk`, `assay:intake-desk`, `assay:batch-fanout`, `assay:pr-review-desk`,
+(`assay:the-desk`, `assay:intake-desk`, `assay:batch-fanout`, `assay:review-desk`,
 `assay:verify-desk` — see `install-desk-plugin`); an adopting team may run those as-is, fork them, or
 author its own project-local equivalents instead. There
 is also a **separate review identity** — a GitHub App whose bot login an author cannot post as
@@ -361,7 +361,7 @@ of these is done. Until they are, the honest sentence above is the whole of the 
 | **streams layout + templates** | `docs/streams/<stream>/README.md` (frontmatter + brief table) and brief-v1 files | `docs/brief-template.md`, `docs/brief-rules.md`, `examples/adopter-scaffold/` | `docs/streams/<stream>/` |
 | **registers** | Append-only FINDINGS / INTAKE / RETRO logs | `docs/registers.md`; scaffold's `FINDINGS.md` / `INTAKE.md` | `docs/streams/{FINDINGS,INTAKE,RETRO}.md` |
 | **mistake-proofing discipline** | Normative rules for the *devices* — how a check/gate/guard/scaffold is classified and kept honest (D1-D7), plus the brief-authoring rules (B1-B10) | `docs/mistake-proofing.md` — adopt it incrementally in the value-per-cost order of its **§5 adoption ladder**, which is the on-ramp | reference only — no file lands; the rules bind the checks you write |
-| **methodology skills / plugin** | The two portable methodology skills (`assay:adopt`, `assay:author-brief`) plus the desk-role skills for the five-desk pipeline (`assay:the-desk`, `assay:intake-desk`, `assay:batch-fanout`, `assay:pr-review-desk`, `assay:verify-desk`), namespaced `assay:<name>` | `.claude-plugin/marketplace.json`, `plugins/assay/` — see `install-desk-plugin` | installed via `/plugin`, cached under `~/.claude` |
+| **methodology skills / plugin** | The two portable methodology skills (`assay:adopt`, `assay:author-brief`) plus the desk-role skills for the five-desk pipeline (`assay:the-desk`, `assay:intake-desk`, `assay:batch-fanout`, `assay:review-desk`, `assay:verify-desk`), namespaced `assay:<name>` | `.claude-plugin/marketplace.json`, `plugins/assay/` — see `install-desk-plugin` | installed via `/plugin`, cached under `~/.claude` |
 | **desk-tools** | The desk-role **binaries** (`deskboard`, `deskpr`, `deskevidence`, `deskfile`, `deskpost`, …) the five desk-role skills drive as their **primary** path — they carry the guards, write-budgets, and roster + trust gates. **Optional-but-recommended**: without them the desk skills fall back to raw `gh`/`git` (works, but loses the guards). Acquired as a pinned, sha256-verified tarball — the **same mechanism as statusgen** | a **release tarball** (`desk-tools-<platform>.tar.gz`) from the same release as statusgen — see `install-desk-tools` | **no source in your repo** — a `.assay-versions` pin plus the installed binaries on `PATH`; config at the config-home (`~/.config/assay/`) |
 | **reviewer GitHub App** | The separate review identity (§1a) — attribution, not authorization; `pull_requests: write`, `issues: write`, `contents: write` (the desk tools' required duty set — a reviewer without all three fails the boot preflight) plus **`checks`/`statuses`/`actions: read`** so it can read CI to gate on it, plus **`administration: read`** so `deskflip` can read required checks a ruleset does not express — classic protection, or a ruleset with no `required_status_checks` rule (§3 `setup-reviewer-app`) | CORE `setup-reviewer-app` (runbook) | GitHub org/account settings — **not a repo file** |
 | **auditor GitHub App** | A dedicated **READ-ONLY** identity for `repohardenguard`'s repo-hardening reads (op 40 `RepoHardeningRead`) — `Metadata: read`, `Contents: read`, `Administration: read`, and **no write permission of any kind**. A write attempted with its token is refused by GitHub itself; the admin-gated rows it cannot see (`security_and_analysis.*`, ruleset `bypass_actors`) report `could-not-check` and are re-run by a repository admin — never bought back with a wider grant. Optional: only needed if you run `repohardenguard` | operator-provisioned (GitHub org/account), PEM at the config-home as `auditor-app.pem` | GitHub org/account settings — **not a repo file** |
@@ -670,13 +670,13 @@ Install the methodology plugin so the skills surface namespaced (`assay:<name>`)
 > `plugins/assay/skills/` ships the two portable, domain-neutral methodology skills — **`adopt`**
 > (this install runbook, as a skill) and **`author-brief`** (the brief-authoring methodology) — and
 > the five desk-role skills that carry the taught five-desk pipeline whole: **`the-desk`** (coordination),
-> **`intake-desk`** (the front door), **`worker-desk`** (dispatch), **`pr-review-desk`** (review),
+> **`intake-desk`** (the front door), **`worker-desk`** (dispatch), **`review-desk`** (review),
 > and **`verify-desk`** (post-merge verification). `plugins/assay/skills/README.md` names the current
 > set — check it rather than this paragraph, which will drift; `ls plugins/assay/skills/*/SKILL.md`
 > in a fresh checkout enumerates all seven.
 >
 > **The desk-role skills carry the current house methodology, published self-contained.**
-> All five desk-role skills — `the-desk`, `intake-desk`, `worker-desk`, `pr-review-desk` and
+> All five desk-role skills — `the-desk`, `intake-desk`, `worker-desk`, `review-desk` and
 > `verify-desk` — ship scrubbed of internal repo slugs, issue numbers and names, the same as
 > `adopt`/`author-brief`, and each reads as a self-contained account of its role that you can
 > follow in another project. An adopting team may run them as-is, fork and rewrite them, or author
@@ -1086,7 +1086,7 @@ write ensures a missing label exists before applying it); `deskfile` only *probe
   the label first and, if it is absent, files the issue anyway UNADDRESSED** (`to=UNADDRESSED:label-missing`),
   and no desk's sweep finds it. The `to:*` labels must exist before the first addressed filing.
 - **PR-state pair (`authorization-needed` / `approval-needed`)** — the review-loop's
-  who-is-the-PR-waiting-on marker (`pr-review-desk` skill, §PR-state labels). Exactly ONE of the
+  who-is-the-PR-waiting-on marker (`review-desk` skill, §PR-state labels). Exactly ONE of the
   two sits on a PR under review, sequentially: `authorization-needed` while the review lane has
   not yet approved at the current head (open findings or no approving verdict); swapped to
   `approval-needed` at the ready-flip (reviewer approved at head + findings met + checks green —
@@ -1102,7 +1102,7 @@ gh label create review-request --repo <owner/repo> --color d4c5f9 \
 # Provenance stamps — one per roster role-binding (deskfile new --raised-by <role> applies them)
 gh label create raised-by:desk        --repo <owner/repo> --color BFDADC --description "filed by the process desk (the-desk)"
 gh label create raised-by:worker      --repo <owner/repo> --color BFDADC --description "filed by a worker (worker-desk)"
-gh label create raised-by:reviewer    --repo <owner/repo> --color BFDADC --description "filed by the reviewer desk (pr-review-desk)"
+gh label create raised-by:reviewer    --repo <owner/repo> --color BFDADC --description "filed by the reviewer desk (review-desk)"
 gh label create raised-by:verifier    --repo <owner/repo> --color BFDADC --description "filed by the verify desk (verify-desk)"
 gh label create raised-by:issue-loop  --repo <owner/repo> --color BFDADC --description "filed by the intake/issue loop (intake-desk)"
 gh label create raised-by:intake-loop --repo <owner/repo> --color BFDADC --description "filed by the intake loop (roster-bound; no skill stamps it yet)"
@@ -1110,7 +1110,7 @@ gh label create raised-by:intake-loop --repo <owner/repo> --color BFDADC --descr
 # Addressee stamps — one per roster role-binding (deskfile --to <role> applies them)
 gh label create to:desk        --repo <owner/repo> --color C2E0C6 --description "addressed to the process desk (the-desk): its inbox sweep picks this up"
 gh label create to:worker      --repo <owner/repo> --color C2E0C6 --description "addressed to a worker (worker-desk): its inbox sweep picks this up"
-gh label create to:reviewer    --repo <owner/repo> --color C2E0C6 --description "addressed to the reviewer desk (pr-review-desk): its inbox sweep picks this up"
+gh label create to:reviewer    --repo <owner/repo> --color C2E0C6 --description "addressed to the reviewer desk (review-desk): its inbox sweep picks this up"
 gh label create to:verifier    --repo <owner/repo> --color C2E0C6 --description "addressed to the verify desk (verify-desk): its inbox sweep picks this up"
 gh label create to:issue-loop  --repo <owner/repo> --color C2E0C6 --description "addressed to the intake/issue loop (intake-desk): its inbox sweep picks this up"
 gh label create to:intake-loop --repo <owner/repo> --color C2E0C6 --description "addressed to the intake loop: its inbox sweep picks this up"
@@ -2126,7 +2126,7 @@ The consequence is the isolation floor, and it is a **refusal, not a degradation
 - Under **`workspace-write`**, `worker-desk` and `pr-shepherd` **refuse** rather than implement in
   the shared checkout. That is correct behaviour. Do not work around it.
 - Under **`--sandbox danger-full-access`**, worktrees are creatable and both run normally. This is
-  also the posture the `gh`-writing skills (`intake-desk`, `pr-review-desk`'s posting and flip,
+  also the posture the `gh`-writing skills (`intake-desk`, `review-desk`'s posting and flip,
   `verify-desk`'s writes, `ask-decision`'s filing) need.
 - On macOS, `network_access = true` inside `workspace-write` is reported broken at the Seatbelt
   level upstream, so "turn on network but keep the sandbox" is not a working middle ground today;

@@ -121,8 +121,9 @@ reviewable artifact, not a run.
   `python3 internal/cellcache/mutate.py --shard i/3` from `tools/desk` on path triggers for the
   cache, process and launcher packages, and fails on any `MISSED` mutant and on any
   `COULD-NOT-MUTATE` one (a mutant that does not compile, a `file` that escapes the module, a
-  stale anchor, a suite timeout). No existing job runs it: the suite takes about ten minutes, far
-  past what `ci.yml`'s `build-test` job should absorb per PR. That job instead runs the
+  stale anchor, a suite timeout). No existing job runs it: a full run takes hours (90 suite
+  runs, each capped by the suite limit in `docs/cellctl-go-cache.md`), far past what `ci.yml`'s
+  `build-test` job should absorb per PR. That job instead runs the
   `TestMutateGate*` tests, which prove each state the gate reports against a throwaway module.
   **Staged, not live** - a maintainer promotes it (`git mv ci/staged-workflows/cellcache-mutate.yml
   .github/workflows/cellcache-mutate.yml`); until then the gate is run by hand, as

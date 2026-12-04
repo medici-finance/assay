@@ -52,7 +52,7 @@ import (
 var compiledACL = ACL{
 	// Within-cell: the full desk mesh (design ruling 5). Every standard desk role
 	// may message every OTHER standard desk role, subject to this ACL.
-	WithinRoles: []string{"intake-desk", "pr-review-desk", "the-desk", "verify-desk", "worker-desk"},
+	WithinRoles: []string{"intake-desk", "review-desk", "the-desk", "verify-desk", "worker-desk"},
 	// Within-cell verbs. Deliberately minimal and non-human-gate: a message hands a
 	// work item to the next role (handoff), tells a role something with no action
 	// required (notify), or asks a role a question (ask). None names a human-gate
@@ -173,6 +173,12 @@ func (a *ACL) Allow(fromCell, fromRole, verb, toCell, toRole string) bool {
 	if fromCell == "" || toCell == "" || fromRole == "" || toRole == "" || verb == "" {
 		return false
 	}
+	// Both roles are folded through the loop-name registry BEFORE membership and the
+	// self-message check, so a retired spelling (`pr-review-desk`) is the same role as its
+	// canonical name (`review-desk`): it may message its peers, and it may NOT message
+	// itself under the other spelling. The ACL lists canonical names only — listing both
+	// spellings would let a role reach itself.
+	fromRole, toRole = canonicalLaneRole(fromRole), canonicalLaneRole(toRole)
 	if fromCell == toCell {
 		if fromRole == toRole {
 			return false
@@ -190,6 +196,15 @@ func (a *ACL) Allow(fromCell, fromRole, verb, toCell, toRole string) bool {
 		}
 	}
 	return permittedPair && contains(a.CrossVerbs, verb)
+}
+
+// canonicalLaneRole maps a role to its canonical loop name when the loop-name registry
+// knows it, and returns it unchanged otherwise (an unknown role then fails membership).
+func canonicalLaneRole(role string) string {
+	if c, ok := deskkit.CanonicalLoopName(role); ok {
+		return c
+	}
+	return role
 }
 
 func contains(xs []string, x string) bool {

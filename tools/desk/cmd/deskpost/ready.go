@@ -318,7 +318,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		// most once per invocation, through the reviewer App's forge.
 		fr := deskkit.ForgeRepo{Owner: owner, Name: name}
 		readRecord := onceWorkerRecord()
-		if res, stop := authoringStamp(repo, pr, head, fr, info.Body, tl, readRecord); stop {
+		if res, stop := authoringStamp(repo, pr, head, info.Head.Ref, fr, info.Body, tl, readRecord); stop {
 			return res
 		}
 
@@ -371,7 +371,7 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		// (g) again on the re-read body and present labels: a line added, or a stamp removed,
 		// between the reads moves no head. The attributed events are the first read's.
 		tl2 := deskkit.StampTimeline{Present: info2.labelNames(), Events: tl.Events}
-		if res, stop := authoringStamp(repo, pr, head, fr, info2.Body, tl2, readRecord); stop {
+		if res, stop := authoringStamp(repo, pr, head, info2.Head.Ref, fr, info2.Body, tl2, readRecord); stop {
 			return res
 		}
 
@@ -766,7 +766,7 @@ func securityGrantOf(r reviewInfo) secVerdict {
 // WHY COMMENTED IS ADMITTED, since NB2 excluded it deliberately. NB2's rule was derived
 // from the convention of the day — "the convention posted a pass as `--approve`, so a
 // non-APPROVED state is not that artifact" — and the convention is what #513 changed. The
-// pr-review-desk skill required the clean security pass to be posted in a shape that does
+// review-desk skill required the clean security pass to be posted in a shape that does
 // NOT flip the board's review state to APPROVED while correctness findings stand, and the
 // only shape it had was an issue COMMENT, which no review reader can see. gate (e)
 // therefore could not be satisfied by the artifact it exists for, on any risk-classed PR.
