@@ -287,6 +287,33 @@ fails closed on any other architecture or a mismatch
 ([issue 5531](https://github.com/medici-finance/assay/issues/5531)). A version bump
 updates the version and both checksums together, and `verifyrunner_yq_test.go` must list
 the new trio; its risk summary is recorded on #5531.
+PostgreSQL 15's server binaries (`initdb`, `postgres` and `pg_ctl` in
+`/usr/lib/postgresql/15/bin`, which is not on PATH) are a separate set of exact Debian pins,
+added for the in-namespace PostgreSQL row lane under DR-verifyrun-pg-lane. Their risk summary
+(publisher, exact versions and release dates, what the packages install and run, persistence,
+transitive packages) is recorded on #8392, where the maintainer confirmed it. It admits
+`postgresql-15=15.20-0+deb12u1` and exactly the 13 bookworm packages it pulls in on
+`linux/amd64` and `linux/arm64`, with zero upgrades and zero removals. The Dockerfile pins all
+14: `postgresql-15=15.20-0+deb12u1`, `postgresql-client-15=15.20-0+deb12u1`,
+`libpq5=15.20-0+deb12u1`, `postgresql-common=248+deb12u2`,
+`postgresql-client-common=248+deb12u2`, `ssl-cert=1.1.2`, `libjson-perl=4.10000-1`,
+`libc-l10n=2.36-9+deb12u14`, `locales=2.36-9+deb12u14`, `libicu72=72.1-3+deb12u1`,
+`libxml2=2.9.14+dfsg-1.3~deb12u6`, `libz3-4=4.8.12-3.1`, `libllvm14=1:14.0.6-12` and
+`libxslt1.1=1.1.35-1+deb12u4`. A build that would select any other package or version needs a
+new assessment, not a wider pin set. The first five are `bookworm-security` versions, so, like
+`jq`, they fail closed once superseded. The image holds binaries only. The install step turns
+off the default cluster before the packages are configured and denies every service start
+while it runs. In the same layer it deletes the service enable links and the generated
+snakeoil key and certificate, then fails the build if any of them, a cluster or a data
+directory is left. `check.py` proves `initdb` and `postgres` run and report major 15 on each
+platform; `witness.sh probe` starts and stops one server inside the probe's own namespace,
+which the release fence cannot. Before publication, inspect both images and their layers
+against the base, check the installed inventory for advisories, and record the runtime
+account (the package creates the `postgres` system account), the inventory and the
+candidate digest. A pin change updates this paragraph and `verifyrunner_postgres_test.go`
+together.
+[Package assessment](https://github.com/medici-finance/assay/issues/8392) ·
+[Maintainer approval under DR-verifyrun-pg-lane](https://github.com/medici-finance/assay/issues/8392#issuecomment-7419494510)
 Apt resolves transitive dependencies from the base suite during the approved build;
 `/usr/local/share/verify-runner/packages.txt` records every installed Debian package
 and version in the immutable image, including transitive dependencies and Python.
