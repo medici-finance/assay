@@ -155,6 +155,13 @@ func parseFindingsLegacy(path string) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseFindingsLegacyText(raw), nil
+}
+
+// parseFindingsLegacyText scans the single-file FINDINGS.md register text. It
+// is the one parser of that format: parseFindingsLegacy reads it from the
+// working tree, grandfatheredIDs from the git tree at the merge-base.
+func parseFindingsLegacyText(raw []byte) []Finding {
 	var findings []Finding
 	var cur *Finding
 	flush := func() {
@@ -189,7 +196,7 @@ func parseFindingsLegacy(path string) ([]Finding, error) {
 		}
 	}
 	flush()
-	return findings, nil
+	return findings
 }
 
 func loadStreams(root string) ([]*Stream, []Finding, error) {
@@ -449,6 +456,13 @@ func parseIntakeLegacy(path string) ([]intakeEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseIntakeLegacyText(raw), nil
+}
+
+// parseIntakeLegacyText scans the single-file INTAKE.md register text. It is
+// the one parser of that format: parseIntakeLegacy reads it from the working
+// tree, grandfatheredIDs from the git tree at the merge-base.
+func parseIntakeLegacyText(raw []byte) []intakeEntry {
 	var entries []intakeEntry
 	var cur *intakeEntry
 	flush := func() {
@@ -475,5 +489,5 @@ func parseIntakeLegacy(path string) ([]intakeEntry, error) {
 		}
 	}
 	flush()
-	return entries, nil
+	return entries
 }
