@@ -252,7 +252,10 @@ The digest is sha256 over the full block, so it moves on any change in either di
 **full block** prints instead whenever any of these holds:
 
 - the run is in CI (`CI=true` or `CI=1`, any case, or `GITHUB_ACTIONS=true`) — CI history keeps
-  every line;
+  every line, in its **masked** form: a CI log is often public, so each key shows an entry count
+  (`KEY=(N entr(ies), masked in CI)`) in place of its value, the unset/empty sentinels and the
+  key-only lines stay, and every quoted entry in a `REFUSED` or `NOTICE` line reads
+  `"masked in CI"`. `statusgen --lint` prints the same masked block in CI;
 - the roster carries a `REFUSED` or `unrecognised-keys` line — those are never quieter;
 - the digest differs from the last recorded one (in `config-echo.state`, beside the roster) —
   so the first run after a change shows it whole. Only a default-form run whose output someone

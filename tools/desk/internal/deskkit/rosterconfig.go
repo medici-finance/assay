@@ -2336,6 +2336,9 @@ func RosterUnconfiguredError() error {
 		return nil
 	}
 	detail := strings.Join(c.Problems, "\n  - ")
+	if echoMaskValues() {
+		detail = trustcore.MaskQuotedSpans(detail)
+	}
 	if detail == "" {
 		detail = fmt.Sprintf("%s and %s are unset", EnvBlessLogin, EnvTrustedLogins)
 	}

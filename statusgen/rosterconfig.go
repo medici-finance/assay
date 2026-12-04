@@ -1398,8 +1398,15 @@ func (c scanConfig) EffectiveConfigLines() []string {
 	return lines
 }
 
+// scanEchoEffectiveConfig prints the block once per run. In CI it prints the masked form
+// (trustcore.MaskEchoLines): every key and line, no configured value, because a CI log is often
+// public and the values are adopter identity data (#8360).
 func scanEchoEffectiveConfig(w io.Writer) {
-	for _, l := range scanEffectiveConfig().EffectiveConfigLines() {
+	lines := scanEffectiveConfig().EffectiveConfigLines()
+	if trustcore.EchoRunsInCI() {
+		lines = trustcore.MaskEchoLines(lines)
+	}
+	for _, l := range lines {
 		fmt.Fprintln(w, l)
 	}
 }
@@ -1414,6 +1421,9 @@ func scanRosterUnconfiguredError() error {
 		return nil
 	}
 	detail := strings.Join(c.Problems, "\n  - ")
+	if trustcore.EchoRunsInCI() {
+		detail = trustcore.MaskQuotedSpans(detail)
+	}
 	if detail == "" {
 		detail = fmt.Sprintf("%s and %s are unset", scanEnvBlessLogin, scanEnvTrustedLogins)
 	}
