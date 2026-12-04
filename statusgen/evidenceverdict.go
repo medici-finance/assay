@@ -20,9 +20,10 @@ package main
 // NEEDS-CONTEXT, PARTIAL and HELD alike, exactly the verdicts the lint refuses.
 //
 //   - the brief's status cannot be resolved → could-not-check (exit 2): no
-//     brief file at --brief-path under --root, a file name whose brief id does
-//     not parse, or a stream board with no row for that id. None of these is
-//     "the status is not verified", so none is rounded to landable;
+//     brief file at --brief-path under --root, a brief path that is a symlink or
+//     is reached through a symlinked directory below --root, a file name whose
+//     brief id does not parse, or a stream board with no row for that id. None
+//     of these is "the status is not verified", so none is rounded to landable;
 //   - status neither verified nor done → landable (an implemented brief's
 //     BLOCKED run lands as it always has);
 //   - the latest verdict is PASS or FAIL → landable (a fresh PASS, or a
@@ -67,7 +68,8 @@ brief's board status is verified or done and the run's verdict (the latest recor
 in --after's Evidence, or --verdict) is any verdict other than PASS or FAIL: such a run
 belongs in the outcome record only. Exit 0 otherwise. Exit 2 when the board or the brief
 text cannot be read, or the brief's board status cannot be resolved (no brief file at the
-path, an id that does not parse, no board row for it).
+path, a path that is a symlink or is reached through a symlinked directory below --root, an
+id that does not parse, no board row for it).
 
 Flags:
   --brief-path <path>  the brief file, relative to --root (required)
@@ -161,33 +163,32 @@ func runEvidenceverdict(args []string, stdout, stderr *os.File) int {
 // to absRoot) and returns its key and lower-cased Status. Every way the status
 // can go unresolved is an error, so a caller cannot round it to a status.
 //
-// The brief path must be a regular file at rel. A path that is a symlink supplies
-// no status: following it would let the file it points at stand in for the brief,
-// so it is could-not-check. A symlink elsewhere in the stream that merely
-// resolves to rel is an alias, never the brief, and is passed over.
+// Only the brief file listed at rel answers, never one that merely resolves to
+// rel. That file supplies no status when it is a symlink, or when a directory
+// between absRoot and the file is one: following either would let a file from
+// somewhere else stand in for the brief, so both are could-not-check. absRoot
+// itself may be spelled through a symlink.
 func boardStatusForBriefPath(streams []*Stream, absRoot, rel string) (key, status string, err error) {
 	for _, s := range streams {
 		for _, p := range briefFilePaths(s) {
-			lexical := false
-			if ap, aerr := filepath.Abs(p); aerr == nil {
-				if r, rerr := filepath.Rel(absRoot, ap); rerr == nil && filepath.ToSlash(r) == rel {
-					lexical = true
-				}
+			ap, aerr := filepath.Abs(p)
+			if aerr != nil {
+				return "", "", fmt.Errorf("%s: cannot make %s absolute, so its board status cannot be resolved: %v", rel, p, aerr)
 			}
-			resolved := false
-			if r, rerr := filepath.Rel(realPath(absRoot), realPath(p)); rerr == nil && filepath.ToSlash(r) == rel {
-				resolved = true
-			}
-			if !lexical && !resolved {
+			if r, rerr := filepath.Rel(absRoot, ap); rerr != nil || filepath.ToSlash(r) != rel {
 				continue
 			}
-			if fi, lerr := os.Lstat(p); lerr != nil {
+			if fi, lerr := os.Lstat(ap); lerr != nil {
 				return "", "", fmt.Errorf("%s: cannot stat the brief file, so its board status cannot be resolved: %v", rel, lerr)
 			} else if fi.Mode()&os.ModeSymlink != 0 {
-				if !lexical {
-					continue
-				}
 				return "", "", fmt.Errorf("%s: the brief path is a symlink, so its board status cannot be resolved", rel)
+			}
+			inPlace, ierr := resolvesInPlace(absRoot, ap, rel)
+			if ierr != nil {
+				return "", "", fmt.Errorf("%s: cannot resolve the brief path, so its board status cannot be resolved: %v", rel, ierr)
+			}
+			if !inPlace {
+				return "", "", fmt.Errorf("%s: the brief path is reached through a symlinked directory, so its board status cannot be resolved", rel)
 			}
 			_, num, ok := expectedBriefID(p)
 			if !ok {
@@ -204,16 +205,23 @@ func boardStatusForBriefPath(streams []*Stream, absRoot, rel string) (key, statu
 	return "", "", fmt.Errorf("%s: no brief file at this path under %s, so its board status cannot be resolved", rel, absRoot)
 }
 
-// realPath is the absolute, symlink-resolved form of p (p's absolute form when
-// it cannot be resolved), so a root spelled through a symlink still matches.
-func realPath(p string) string {
-	if ap, err := filepath.Abs(p); err == nil {
-		p = ap
+// resolvesInPlace reports whether ap, with every symlink followed, is still rel
+// below the symlink-resolved absRoot. A path that cannot be resolved is an error,
+// never rounded to its unresolved spelling.
+func resolvesInPlace(absRoot, ap, rel string) (bool, error) {
+	realRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return false, err
 	}
-	if rp, err := filepath.EvalSymlinks(p); err == nil {
-		return rp
+	realFile, err := filepath.EvalSymlinks(ap)
+	if err != nil {
+		return false, err
 	}
-	return p
+	r, err := filepath.Rel(realRoot, realFile)
+	if err != nil {
+		return false, err
+	}
+	return filepath.ToSlash(r) == rel, nil
 }
 
 // evidenceVerdictOfFile reads a brief file and returns its Evidence section's

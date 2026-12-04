@@ -260,6 +260,17 @@ func TestEvVerdictSymlinkedBrief(t *testing.T) {
 			t.Fatalf("exit = %d, want %d naming a symlink; out=%q err=%q", code, evidenceverdictExitCouldNotCheck, out, errOut)
 		}
 	})
+	t.Run("link is dangling", func(t *testing.T) {
+		root, after := evAfter(t, "verified", "PASS")
+		if err := os.Remove(after); err != nil {
+			t.Fatal(err)
+		}
+		symlinkBrief(t, root, evBriefRel, "brief-09-nowhere.md")
+		code, out, errOut := evRun(t, root, "--verdict", "BLOCKED")
+		if code != evidenceverdictExitCouldNotCheck || !strings.Contains(errOut, "symlink") || strings.Contains(out, "landable") {
+			t.Fatalf("exit = %d, want %d naming a symlink; out=%q err=%q", code, evidenceverdictExitCouldNotCheck, out, errOut)
+		}
+	})
 	t.Run("link names a sibling brief", func(t *testing.T) {
 		root, _ := evAfter(t, "verified", "PASS")
 		const alias = "docs/streams/vc/brief-02-alias.md"
@@ -291,5 +302,56 @@ func TestEvVerdictAliasCannotLend(t *testing.T) {
 	code, out, errOut := evRun(t, root, "--verdict", "BLOCKED")
 	if code != evidenceverdictExitNotLandable || !strings.Contains(out, "vc/01") {
 		t.Fatalf("exit = %d, want %d from the real brief's verified row; out=%q err=%q", code, evidenceverdictExitNotLandable, out, errOut)
+	}
+}
+
+// movedBehindLink moves the directory at rel (relative to root) to moved/ under
+// the same root and leaves a symlink to it at rel.
+func movedBehindLink(t *testing.T, root, rel string) {
+	t.Helper()
+	from := filepath.Join(root, filepath.FromSlash(rel))
+	to := filepath.Join(root, "moved")
+	if err := os.Rename(from, to); err != nil {
+		t.Fatal(err)
+	}
+	target, err := filepath.Rel(filepath.Dir(from), to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	symlinkBrief(t, root, rel, target)
+}
+
+// regression: #5803
+//
+// TestEvVerdictSymlinkedDir: a regular brief file reached through a symlinked
+// directory below --root supplies no board status either, at every depth, and
+// neither does the path the link points at. Each is could-not-check (exit 2).
+func TestEvVerdictSymlinkedDir(t *testing.T) {
+	rows := []struct{ name, linked, asked, want string }{
+		{"docs/streams is a link", "docs/streams", evBriefRel, "symlinked directory"},
+		{"docs is a link", "docs", evBriefRel, "symlinked directory"},
+		{"asked by the target path", "docs/streams", "moved/vc/brief-01-closure.md", "no brief file"},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			root, _ := evAfter(t, "verified", "PASS")
+			movedBehindLink(t, root, r.linked)
+			code, out, errOut := captureEvVerdict(t, []string{"--root", root, "--brief-path", r.asked, "--verdict", "BLOCKED"})
+			if code != evidenceverdictExitCouldNotCheck || !strings.Contains(errOut, r.want) || strings.Contains(out, "landable") {
+				t.Fatalf("exit = %d, want %d saying %q; out=%q err=%q", code, evidenceverdictExitCouldNotCheck, r.want, out, errOut)
+			}
+		})
+	}
+}
+
+// TestEvVerdictSymlinkedRoot: only links below --root are refused. A root that is
+// itself spelled through a symlink still resolves its brief's status.
+func TestEvVerdictSymlinkedRoot(t *testing.T) {
+	root, _ := evAfter(t, "verified", "PASS")
+	base := t.TempDir()
+	symlinkBrief(t, base, "root-link", root)
+	code, out, errOut := evRun(t, filepath.Join(base, "root-link"), "--verdict", "BLOCKED")
+	if code != evidenceverdictExitNotLandable || !strings.Contains(out, "vc/01") {
+		t.Fatalf("exit = %d, want %d from the brief's verified row; out=%q err=%q", code, evidenceverdictExitNotLandable, out, errOut)
 	}
 }
