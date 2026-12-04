@@ -146,6 +146,10 @@ var noGoUnderHome = map[string]string{
 	// t.Setenv HOME call the recorder directly, and every "HOME=" entry is the
 	// environment of the built consumer binary, not of a go command.
 	"perfrec": "go never runs with a moved HOME",
+	// A leaf module that cannot import goquiet. Its one go command (buildSkillslintBinary)
+	// inherits this process's environment; the only "HOME=" entry is the environment of the
+	// `sh` that runs a skill's stop lines in stopcheck_test.go, never of a go command.
+	"tools/skillslint": "go never runs with a moved HOME",
 }
 
 // TestGoPackagesQuietHome — the class guard. Any package in this repository whose tests

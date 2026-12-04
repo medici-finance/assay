@@ -71,7 +71,7 @@ func init() {
 	os.Exit(0)
 }
 func TestScratchLaunchRoles(t *testing.T) {
-	for _, role := range []string{"worker-desk", "pr-review-desk", "verify-desk"} {
+	for _, role := range []string{"worker-desk", "review-desk", "verify-desk"} {
 		for _, harness := range harnessValues {
 			t.Run(role+"/"+harness, func(t *testing.T) {
 				c := &Cell{Name: "fixture", Dir: t.TempDir(), Config: t.TempDir()}

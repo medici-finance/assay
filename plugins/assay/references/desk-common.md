@@ -2,7 +2,7 @@
 
 <!-- assay:harnesslint non-matrix-reference — harness-neutral procedure shared by the desk-role skills, not a per-harness capability binding; the capability-to-mechanism matrix and the per-skill degradation cells live in claude-code.md, codex.md and cursor.md -->
 
-The five desk-role skills (`the-desk`, `intake-desk`, `worker-desk`, `pr-review-desk`,
+The five desk-role skills (`the-desk`, `intake-desk`, `worker-desk`, `review-desk`,
 `verify-desk`) each carried the same procedure blocks, word for word. This file states each such
 block ONCE. Where a desk body used to carry the block it now carries a pointer here, under the same
 heading, so an in-body `§` cross-reference still lands; a sentence that belongs to one desk alone

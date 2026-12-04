@@ -174,7 +174,7 @@ launches a stronger configured model (see its row).
 |---|---|
 | `worker-desk` | A worker for an item whose brief declares `exec-tier: strong`, and a re-dispatch or shepherd pass on a finding class at round ≥ 2: `deskdispatch --kit worker --tier strong --model <id>`. |
 | `verify-desk` | Only the floor-tier re-verify of a `gate: human` brief, the one sanctioned pass above the local tier: `deskdispatch --kit verifier --tier strong --model <id>`. Every other verifier runs at the local session model, never at a stronger configured model (`verify-desk`, "Tier — the two-stamp model"). A brief that declares `exec-tier: strong` keeps that tier in the verifier admission. If the local session model is below strong, hold the item; never launch a stronger model to clear it. |
-| `pr-review-desk` | A reviewer for a risk-flagged item, a weight-growth review, the security lane on a risk-classed PR, and the deep-set correctness, fact-check and fail-first lanes: `deskdispatch --kit review --tier strong --model <id>`. The ready-flip must run on a strong-tier model: a review window not confirmed strong launches a subagent on the configured strong-tier id to run `deskflip`, and hands the flip off when no id is configured. |
+| `review-desk` | A reviewer for a risk-flagged item, a weight-growth review, the security lane on a risk-classed PR, and the deep-set correctness, fact-check and fail-first lanes: `deskdispatch --kit review --tier strong --model <id>`. The ready-flip must run on a strong-tier model: a review window not confirmed strong launches a subagent on the configured strong-tier id to run `deskflip`, and hands the flip off when no id is configured. |
 | `intake-desk` | The window that does judgment triage (classifying entries, authoring decision issues, scoping, inline brief authoring), and the worker it fans out to merge a duplicate's evidence. |
 | `the-desk` | The coordinator window itself, and the brief authoring it fans out (design-tier work under `author-brief`'s model-tier gate). Its research and drafting fan-out names no tier. |
 
@@ -214,8 +214,9 @@ launches a stronger configured model (see its row).
   value) is the cell's launch pin for the windows it starts; it says nothing about
   whether this desk may launch a configured strong subagent. A desk reading `auto` there
   does not conclude the cell cannot run strong work: it resolves `strong` to the
-  adopter's configured strong-tier model id (the cell's `TIER_MODEL_TOP_CURSOR`, which
-  `cellctl desk` names in the boot prompt), sets the subagent to that id and launches
+  adopter's configured strong-tier model id (under a model policy, the policy's `cursor`
+  top tier; without one, the cell's `TIER_MODEL_TOP_CURSOR`; `cellctl desk` names it in
+  the boot prompt), sets the subagent to that id and launches
   per the IDE or headless bullet above. The routine verify drain is the exception: it
   runs at its local session model and never launches the configured id (see its row). A session whose live model the desk has
   confirmed is already strong (the session's own model line or the CLI `system` / `init`
@@ -292,7 +293,8 @@ degradations than Codex** because isolation is native on the IDE surface and the
 | `install` | **runs** — the turnkey install verb; needs `resident-rules-channel` §2.1, `skills-discovery` §2.2 and `install-mechanism` §2.10, all `supported`. Its scaffold write and pinned-binary acquisition need a write-capable, network-permitted posture → permission-posture preconditions (§2.8), stated in-session rather than half-run. It opens draft PRs only and escalates every human-gated step; no dispatch/isolation/gate surface. |
 | `intake-desk` | **runs** — triage/classification is interactive text plus `gh` reads/writes; `gh` write verbs need the adopter's permission posture to allow them (§2.8) — a config precondition, not a gate degradation. Its judgment window and its duplicate-merge worker run at strong tier per [Execution model selection](#execution-model-selection); below that floor it queues the judgment work, never authors inline. |
 | `pdfingest` | **runs** — local PDF ingestion, no dispatch/isolation/gate surface; the default posture allows local reads. Any outbound fetch or external-binary call is a permission-posture precondition (§2.8) → the skill states the blocked fetch in-session rather than silently skipping it. |
-| `pr-review-desk` | **runs** — the review **verdict** is text and is never degraded; posting the review and the draft→ready flip need `gh` writes → permission-posture precondition (§2.8). The review gate is upheld or the skill refuses; it never silently degrades. Strong-tier review dispatches and the ready-flip's strong-tier model follow [Execution model selection](#execution-model-selection). |
+| `review-desk` | **runs** — the review **verdict** is text and is never degraded; posting the review and the draft→ready flip need `gh` writes → permission-posture precondition (§2.8). The review gate is upheld or the skill refuses; it never silently degrades. Strong-tier review dispatches and the ready-flip's strong-tier model follow [Execution model selection](#execution-model-selection). |
+| `pr-review-desk` | **runs** — deprecated alias stub of `review-desk`: it holds no procedure and only redirects, so it degrades exactly as `review-desk` does |
 | `pr-shepherd` | **runs on the IDE surface** — cloud background agents provide **native isolated git worktrees** (§2.9 `supported`), which is the one capability this skill treats as a floor. **Headless (`cursor-agent`): conditional on `[needs: live-install confirmation]`** — if the headless posture permits `git worktree add` (§2.8) it **runs**; if the sandbox blocks that ref-write it **refuses rather than drive the PR from the shared checkout**. Its watch loop needs no durable poll — the body states the periodic `gh pr view` read as the primary form and `capability:durable-monitor` only as an alternative, so the §2.6/§2.7 gap **degrades to the stated poll**, not to blindness. Discovery-mode fan-out (one shepherd per PR) **degrades: serial, one PR at a time, stated in-session** where headless parallel dispatch is unconfirmed (§2.5). Gates are unchanged: it never flips, merges or closes, and the security-gate carve-out is a refusal, never a degradation. *(Derived from this file's own capability rows plus the skill's declared needs — not a separate live measurement.)* |
 | `session-coach` | **runs** — reads the session's own record (transcript, tool calls, subagent transcripts) and writes one coaching note outside any repository; no `gh`, no dispatch, no isolation and no gate authority. Where the note's location is one the permission posture does not let it write (§2.8), that is a permission-posture precondition stated in-session — the note is never written into the repository instead. A piece of the record the session cannot read is marked as such in the note, per the body. No dispatch/isolation/gate surface.  *(Derived from the skill body and this harness's capability rows; not a live measurement.)* |
 | `article-craft` | **runs** — draft and review local text. A fresh reader can perform the independent comprehension check. A single-session read is recorded as a self-check. |
@@ -307,7 +309,7 @@ degradations than Codex** because isolation is native on the IDE surface and the
 **Floor check** — isolation: `worker-desk` **runs** on the IDE surface (native worktrees)
 and, headless, either runs or **refuses** when it cannot isolate (never degrades).
 Evidence: `verify-desk` **runs** with real evidence (never degraded). Review gates:
-`pr-review-desk` / `the-desk` uphold the gate, merge stays human (never degraded).
+`review-desk` / `the-desk` uphold the gate, merge stays human (never degraded).
 Dispatch (a convenience) degrades to serial-with-statement in `worker-desk` and
 `the-desk` fan-out only where headless parallel dispatch is unconfirmed — the one
 permitted degradation, always stated.

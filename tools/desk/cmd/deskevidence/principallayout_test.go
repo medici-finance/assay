@@ -153,6 +153,139 @@ func TestStampLayoutShapesAllowed(t *testing.T) {
 	}
 }
 
+// regression: #5796
+// TestStampLandsCodeInCommand: an App login or a bracket expression quoted in a code
+// span of a cell the lint does not read as Runner (a Command cell, as verifyrun writes one) is
+// no second Runner stamp; the row lands and its own Runner cell is stamped. Under a header and
+// under none, the Runner cell the lint reads is the one that shows as App-run.
+func TestStampLandsCodeInCommand(t *testing.T) {
+	cmds := []struct{ name, cell string }{
+		{"author-login", "`PR=$(gh pr list --author 'example-app[bot]' --jq .n); gh pr view \"$PR\"`"},
+		{"author-login-escaped-pipe", "`PR=$(gh pr list --author 'example-app[bot]' --jq .n); gh run list --jq '[.[]\\|.name]' \"$PR\"`"},
+		{"bracket-expression", "`F=$(a) x@y[0-9a-f] $F`"},
+		{"double-backtick-span", "`` PR=$(a) --author 'example-app[bot]' \"$PR\" ``"},
+	}
+	for _, c := range cmds {
+		if !showsAppRun(c.cell) || showsAppRunOutsideCode(c.cell) {
+			t.Fatalf("%s: cell %q is not the shape this test needs: showsAppRun=%v, outside code=%v", c.name, c.cell,
+				showsAppRun(c.cell), showsAppRunOutsideCode(c.cell))
+		}
+		t.Run("header-"+c.name, func(t *testing.T) {
+			f := setupStamp(t, true)
+			code := landRendered(t, f, restampHead, restampHead+"| 2 | "+c.cell+" | 0 | ok | 2026-10-14 | "+renderApp+" |\n")
+			if code != deskkit.ExitOK {
+				t.Fatalf("exit = %d, want 0: %q", code, lastAudit(t).Detail)
+			}
+			if !strings.Contains(f.putContent, renderApp+" (on-behalf-of human:") {
+				t.Fatalf("the App-run row was not stamped:\n%s", f.putContent)
+			}
+		})
+		t.Run("headerless-"+c.name, func(t *testing.T) {
+			f := setupStamp(t, true)
+			base := "# Brief\n\n## Evidence\n"
+			code := landRendered(t, f, base, base+"| 2 | "+c.cell+" | 0 | ok | 2026-10-14 | "+humanRunner+" |\n")
+			if code != deskkit.ExitOK {
+				t.Fatalf("exit = %d, want 0: %q", code, lastAudit(t).Detail)
+			}
+		})
+	}
+}
+
+// regression: #5796
+// TestStampRefusesTextBesideCode: a code span in a non-Runner cell exempts only the
+// span's own text; App-run text the cell shows outside its spans, or inside a backtick run no
+// span pairs (an unclosed or escaped one), is still refused. So is a login whose tag sits in a
+// span touching it (a reader sees one word, whatever character comes before the span), a cell
+// whose spans this tool pairs across backticks a renderer reads as part of another inline
+// construct (a raw HTML tag, an autolink, a link or image destination or title), since the
+// text outside the spans then holds a character the plain allow-list does not take, and a cell
+// that is not valid UTF-8, under a header and under none.
+func TestStampRefusesTextBesideCode(t *testing.T) {
+	cases := []struct{ name, cell string }{
+		{"text-before-span", renderApp + " `cmd`"},
+		{"text-between-spans", renderApp + " `a` `b`"},
+		{"unclosed-backtick", renderApp + " `cmd"},
+		{"escaped-backticks", "\\`" + renderApp + "\\`"},
+		{"login-split-by-span", "example-app`x`[bot] @ abc1234"},
+		{"tag-in-touching-span", "example-app`[bot]` @ abc1234"},
+		{"login-in-touching-span", "`example-app`[bot] @ abc1234"},
+		{"ticks-in-autolinks", "<ab:x`> " + renderApp + " <ab:y`>"},
+		{"ticks-in-tag-attributes", "<i data-x='`'></i> " + renderApp + " <i data-x='`'></i>"},
+		{"spaced-ticks-in-attributes", "<i data-x=' ` '></i> " + renderApp + " <i data-x=' ` '></i>"},
+		{"ticks-in-image-titles", "![p](/q \"r `\") " + renderApp + " ![s](/t \"` x\")"},
+		{"ticks-in-empty-link-titles", "[](/q \"r `\") " + renderApp + " [](/t \"` x\")"},
+		{"ticks-in-paren-image-titles", "![p](/q (r `)) " + renderApp + " ![s](/t (` x))"},
+		{"spaced-ticks-in-image-titles", "![p](/q \" ` \") " + renderApp + " ![s](/t \" ` \")"},
+		{"spaced-ticks-in-empty-alt-titles", "![](/q \" ` \") " + renderApp + " ![](/t \" ` \")"},
+		{"spaced-ticks-in-single-quoted-titles", "![p](/q ' ` ') " + renderApp + " ![s](/t ' ` ')"},
+		{"spaced-ticks-in-paren-titles", "![p](/q ( ` )) " + renderApp + " ![s](/t ( ` ))"},
+		{"spaced-ticks-in-empty-link-titles", "[](/q \" ` \") " + renderApp + " [](/t \" ` \")"},
+		{"spaced-ticks-in-image-and-link-titles", "![p](/q \" ` \") " + renderApp + " [](/t \" ` \")"},
+		{"tag-in-span-after-multibyte-a0", "example-ap\u0160`[bot]` @ abc1234"},
+		{"tag-in-span-after-multibyte-85", "example-ap\u0145`[bot]` @ abc1234"},
+		{"invalid-utf8-in-span", "`\xff " + renderApp + "`"},
+	}
+	for _, tc := range cases {
+		if !showsAppRunOutsideCode(tc.cell) {
+			t.Fatalf("%s: cell %q is not refused outside code spans", tc.name, tc.cell)
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			f := setupStamp(t, true)
+			code := landRendered(t, f, restampHead, restampHead+"| 2 | "+tc.cell+" | 0 | ok | 2026-10-14 | "+humanRunner+" |\n")
+			wantRenderRefusal(t, f, code, "cannot read the way the lint does", "line 7", "cell 2 shows as an App-run")
+		})
+		t.Run("headerless-"+tc.name, func(t *testing.T) {
+			f := setupStamp(t, true)
+			base := "# Brief\n\n## Evidence\n"
+			code := landRendered(t, f, base, base+"| 2 | "+tc.cell+" | 0 | ok | 2026-10-14 | "+humanRunner+" |\n")
+			wantRenderRefusal(t, f, code, "cannot read the way the lint does", "line 4", "cell 2 shows as an App-run")
+		})
+	}
+}
+
+// regression: #5796
+// TestSpanTouchesTextReadsRunes: the character beside a code span is read as a whole rune,
+// so a byte inside a multibyte character never reads as white space, and a byte that does not
+// decode counts as text.
+func TestSpanTouchesTextReadsRunes(t *testing.T) {
+	cases := []struct {
+		name, s string
+		want    bool
+	}{
+		{"multibyte-ending-a0-before", "ab\u0160`x` c", true},
+		{"multibyte-ending-85-before", "ab\u0145`x` c", true},
+		{"invalid-byte-before", "ab\xa0`x` c", true},
+		{"multibyte-after", "ab `x`\u0160c", true},
+		{"invalid-byte-after", "ab `x`\x85c", true},
+		{"spaces-both-sides", "ab `x` c", false},
+	}
+	for _, tc := range cases {
+		sp := codeSpans(tc.s)
+		if len(sp) != 1 {
+			t.Fatalf("%s: %q pairs %d spans, want 1", tc.name, tc.s, len(sp))
+		}
+		if got := spanTouchesText(tc.s, sp[0]); got != tc.want {
+			t.Errorf("%s: spanTouchesText(%q) = %v, want %v", tc.name, tc.s, got, tc.want)
+		}
+	}
+}
+
+// regression: #5796
+// TestStampLandsAngleBesideCode: a `<` outside the code spans of a non-Runner cell reads
+// the cell whole, which refuses it only when the whole cell shows as App-run; a cell that shows
+// no App-run text lands whatever it holds.
+func TestStampLandsAngleBesideCode(t *testing.T) {
+	cell := "`sort` < `in.txt`"
+	if showsAppRun(cell) || showsAppRunOutsideCode(cell) {
+		t.Fatalf("cell %q is not the shape this test needs", cell)
+	}
+	f := setupStamp(t, true)
+	code := landRendered(t, f, restampHead, restampHead+"| 2 | "+cell+" | 0 | ok | 2026-10-14 | "+renderApp+" |\n")
+	if code != deskkit.ExitOK {
+		t.Fatalf("exit = %d, want 0: %q", code, lastAudit(t).Detail)
+	}
+}
+
 // attestedHead is an Evidence section ending in a table and the pipe-less attestation line a
 // verifier run writes directly under it.
 const attestedHead = restampHead + renderHuman + "Verification-Attestation: example#1 run=abc source=def brief=b.md\n"

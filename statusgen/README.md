@@ -220,6 +220,22 @@ require separate source history and are outside this comparison.
 The output is advisory. No Verify rows run, and the command grants no closure
 credit. Omit `--json` for a text report.
 
+### Preview a prospective delivery binding
+
+`statusgen delivery-bind --dry-run --brief STREAM/NN --pr NUMBER --delivery SHA`
+checks one GitHub merge against checkout `HEAD` and the checkout's `origin/main`
+tip. Use `--root DIR` to name a checkout and supply an authorized `GH_TOKEN` for
+the forge reads. The command uses the existing PR attribution and exact-head
+review checks. It reads the brief's version and Verify table from the delivered
+tree, and reports the declared paths shared by the PR and the landed diff.
+It handles two-parent merges and one-parent landings of single-commit PRs. A
+one-parent landing of a multi-commit PR needs an independently recorded main
+tip from before the integration to distinguish squash from rebase.
+
+The JSON is a preview. The protected tag writer and binding admission for
+closeout will consume the corroborated fields after their own checks. The
+command creates no ref, allows no historical backfill, and grants no credit.
+
 ### `reconcile` — derive lifecycle state from PRs, witnesses and approvals
 
 `statusgen reconcile` is a positional sub-command (like `verifyrun`) that derives

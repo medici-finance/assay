@@ -70,6 +70,7 @@ var ownerReaders = map[string]string{
 	"internal/commstransport/owner_unix.go": "compares the owner with the caller's own uid",
 	"cmd/cellctl/comms_launch_unix.go":      "compares the owner with the caller's own uid",
 	"cmd/cellctl/rolesecret_unix.go":        "returns the owner for a caller's-own-uid comparison",
+	"cmd/deskinbox/changes_files_unix.go":   "compares the owner with the caller's own uid",
 	"cmd/deskverdict/signopen_unix.go":      "compares the owner with the caller's own uid",
 	"cmd/scanloop/scanowner_unix.go":        "compares the owner with the caller's own uid",
 }

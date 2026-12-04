@@ -250,6 +250,14 @@ var UnresolvedArgv = []Allowance{
 			"is trusted host code that owns its own runtime custody.",
 	},
 	{
+		Key: "cmd/cellctl/peer.go::Cell.peerEffectiveGitConfig::<unresolved>",
+		Reason: "runs `git config --list --show-scope --show-origin -z` with the real git found on PATH " +
+			"past the peer cell's own git wrapper, under the composed window environment, outside any " +
+			"repository and inside CELL_REPO and each CELL_ROOTS checkout, to read which config files, " +
+			"credential helpers and credential-bearing keys the window's git would load (#5877). It " +
+			"reads local config only; it is not a forge CLI and reaches no network.",
+	},
+	{
 		Key: "cmd/cellctl/cursor.go::cursorHeadlessPreflight::<unresolved>",
 		Reason: "runs the Cursor agent executable with --help under a five-second deadline to verify " +
 			"its documented noninteractive permission flags. Production passes agent; tests pass a " +
@@ -278,6 +286,22 @@ var UnresolvedArgv = []Allowance{
 		Key: "cmd/cellctl/env.go::scrubbedHarnessPath::<unresolved>",
 		Reason: "exec.LookPath of the harness name (claude|codex) to pin its directory into a scrubbed " +
 			"cell's composed PATH; presence probe, launches nothing.",
+	},
+	{
+		Key: "cmd/cellctl/check.go::Cell.codexProbeCtx::<unresolved>",
+		Reason: "runs the local Codex harness (argv[0] is `codex`) for `cellctl check`'s Codex rows on a " +
+			"house or k8s cell, in the checker's own environment; a harness probe, not a forge CLI.",
+	},
+	{
+		Key: "cmd/cellctl/check.go::codexCmdOn::<unresolved>",
+		Reason: "runs the local Codex harness (argv[0] is its path resolved on a scrubbed cell's " +
+			"composed PATH by lookPathIn) for `cellctl check`'s Codex rows; a harness probe, " +
+			"not a forge CLI.",
+	},
+	{
+		Key: "cmd/cellctl/check.go::lookPathIn::<unresolved>",
+		Reason: "exec.LookPath of the harness name (codex) joined onto each absolute entry of a scrubbed " +
+			"cell's composed PATH, to resolve the binary `check` runs; presence probe, launches nothing.",
 	},
 	{
 		Key: "cmd/cellctl/lifecycle.go::Cell.liveClaims::<unresolved>",

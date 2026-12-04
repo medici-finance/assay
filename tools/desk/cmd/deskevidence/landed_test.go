@@ -21,7 +21,7 @@ func landedFixture(t *testing.T, wrong bool) (string, string, string, map[string
 
 // landedFixtureRow is landedFixture with the one Verify row's command and its
 // witness Result cell chosen by the caller; result receives the witness tree.
-func landedFixtureRow(t *testing.T, wrong bool, command string, result func(tree string) string) (string, string, string, map[string]string) {
+func landedFixtureRow(t *testing.T, wrong bool, command string, result func(tree string) string, extraVerifyRows ...string) (string, string, string, map[string]string) {
 	t.Helper()
 	root := t.TempDir()
 	workerName, workerEmail, err := deskkit.RoleWorktreeCommitIdentity("worker")
@@ -39,6 +39,10 @@ func landedFixtureRow(t *testing.T, wrong bool, command string, result func(tree
 	files := map[string]string{
 		"docs/streams/vf/README.md":         "---\nstream: vf\nstatus: active\npriority: P1\ntrack: platform\n---\n\n# VF\n\n| # | Brief | Wave | Effort | Status | Verified | Reviewed |\n|---|---|---|---|---|---|---|\n| 01 | [check](brief-01-check.md) | 0 | S | implemented | — | 2026-09-22 human:alex |\n",
 		"docs/streams/vf/brief-01-check.md": "---\nbrief: vf/01\ntitle: Check\nwave: 0\ndepends: []\nunblocks: []\neffort: S\ngate: model\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\nissues: []\nschema: brief-v1\nauthored: 2026-09-22 by assay-worker-app[bot]\nsources: [fixture]\n---\n\n# Check\n\n## Verify\n| # | Command | Expect |\n|---|---|---|\n| 1 | `" + command + "` | exit 0 |\n\n## Evidence\n\n## Review\nGate: model.\n",
+	}
+	if len(extraVerifyRows) != 0 {
+		const brief = "docs/streams/vf/brief-01-check.md"
+		files[brief] = strings.Replace(files[brief], "\n\n## Evidence", "\n"+strings.Join(extraVerifyRows, "\n")+"\n\n## Evidence", 1)
 	}
 	write := func() {
 		t.Helper()

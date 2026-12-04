@@ -108,7 +108,7 @@ func scrubbedRunCmd() *cobra.Command {
 			}
 			c := loadCell(a[0])
 			role, harness, model, session, wt, provider := a[1], a[2], a[3], a[4], a[5], a[6]
-			if c.Kind != "scrubbed" || harness != "claude" || !valueIn(role, c.Roles) || !valueIn(role, knownRoles) || filepath.Clean(wt) != filepath.Join(c.Dir, "worktrees", role) {
+			if c.Kind != "scrubbed" || harness != "claude" || !valueIn(role, c.Roles) || !valueIn(role, knownRoles) || filepath.Clean(wt) != roleStatePath(filepath.Join(c.Dir, "worktrees"), role) {
 				return fmt.Errorf("invalid scrubbed-run context")
 			}
 			if role == "the-desk" {

@@ -1,20 +1,20 @@
 ---
 name: verify-desk
-description: Run the post-merge VERIFY role of the process desk — the standing window that drains the "Awaiting verification / review" queue. Merging a brief-PR does NOT complete it; a NON-implementer must run the brief's Verify table on merged main, fill Evidence, and advance implemented-to-verified-to-done. Use when starting/resuming the verify window, when asked to "run the verifier loop / drain the awaiting queue / verify merged briefs / turn merged into done", or when the coordinator delegates the verify half. Mirrors pr-review-desk but POST-merge. Role window, no persona (Bob belongs to the-desk only); driver human:<name>.
+description: Run the post-merge VERIFY role of the process desk — the standing window that drains the "Awaiting verification / review" queue. Merging a brief-PR does NOT complete it; a NON-implementer must run the brief's Verify table on merged main, fill Evidence, and advance implemented-to-verified-to-done. Use when starting/resuming the verify window, when asked to "run the verifier loop / drain the awaiting queue / verify merged briefs / turn merged into done", or when the coordinator delegates the verify half. Mirrors review-desk but POST-merge. Role window, no persona (Bob belongs to the-desk only); driver human:<name>.
 ---
 <!-- GENERATED from plugins/assay/skills/verify-desk/SKILL.md by deskinstall --harness cursor. Do not edit. -->
 
 # Verify Desk
 
 The **post-merge verify half** of the four-role pipeline: worker-desk implements behind draft PRs →
-pr-review-desk reviews and flips ready → **human:<name> merges** → **verify-desk** (this skill, its own
+review-desk reviews and flips ready → **human:<name> merges** → **verify-desk** (this skill, its own
 window) runs each merged brief's Verify table on merged main as a NON-implementer, fills Evidence,
 advances `implemented → verified → done`. Merging is deployment frequency, not completion, and an
 unwatched Awaiting queue is how briefs rot at `implemented`; this loop is the **Change Lead Time** fix
 and the **Change Failure Rate** sensor (the `docs/streams/verify-outcomes/` record directory is its
 input — one file per outcome, since #882; a legacy `verify-outcomes.jsonl` line still counts for as
 long as that log is not yet retired). It does not run the
-PR event watcher (`capability:durable-monitor`) — that is pr-review-desk's.
+PR event watcher (`capability:durable-monitor`) — that is review-desk's.
 
 **The stream board is a derived, generated surface** — this
 desk's deliverable is the witness (the Evidence row, the verifyrun log, the App approval); it never
@@ -142,7 +142,21 @@ Before any Verify row or model-attested result, the verifier runs `deskdispatch
 enforces that same execution-phase check; the Evidence verb runs the landing-phase check
 at its `--root`, so the desk lands from the dispatched verifier home (see **Landing**
 below), never from its own checkout. Retain the returned exact run/source/model/tier
-binding in Evidence and the Evidence draft handoff. An edited record, changed source or
+binding in Evidence and the Evidence draft handoff. The Evidence and the handoff each
+also carry this one line, verbatim and on its own line:
+`Ran by: non-implementer verifier on merged main`. The admission receipt does not stand in
+for it, and neither does a paraphrase ("a verifier who did not implement the brief"): the
+fixed phrase is how a reader sees that verifier ≠ author without decoding the receipt.
+Place it after one blank line that follows the last trailer line of the witness (the
+attestation line, or on a container witness the `Admission-Bracket:` line): a line
+directly under the trailer run reads as one more table row, which stops a later clean
+re-run from clearing an earlier held entry. On a container witness the closed file's
+bracket digest covers the witness header down to the `Admission-Bracket:` line, so the
+line goes after that bracket line, never inside the bracketed span, and the closed
+file's bytes still land unchanged up to it. The line is a statement, not evidence: no
+tool reads it and anyone can write it, so credit rests only on `credit=credited`. Write
+it only when it is true; a run by the implementer, or not on merged main, is void as
+verification and carries no such line. An edited record, changed source or
 changed Verify commands stops the run. The verifier edits only the brief's Evidence
 section and never the stream index: any stream-index change in the home refuses the
 execution-phase check, so a verifier that edits its own row loses the run. After the
@@ -238,8 +252,9 @@ bytes the receipt admits. `--credit` credits such a span only when both reposito
 repository checks: the tracking repository, where the record lives, is the brief's own, and the
 source repository (`source-repo=`) is in the configured repository set; otherwise it answers
 `credit=not-credited`. A linked
-worktree's git directory is not mounted in the container, so rows that need git history
-run on the host.
+worktree's git directory is not mounted in the container unless the open step took
+`--git-history <dir>` and the container mounts that directory read-only as printed; without
+it, rows that need git history run on the host. Pass the `--user` flag the open step prints.
 
 When a Verify table mixes container-witnessable rows with host-only rows, assemble its
 Evidence with `statusgen verifyrun --rows <id>[,<id>...]`, which runs and records only the
@@ -250,7 +265,10 @@ are **disjoint** and together cover the whole table. Either landing order works;
 tables in the same run before its verdict line. Before that verdict, `statusgen verifyrun
 --check <brief>` must accept the whole table: every owed row is satisfied and supplemental
 rows remain explicitly uncredited. `--bracket-digest` must report `verdict=match` for the
-container bracket. Never hand-paste or fence a witness table. `--rows`
+container bracket. Keep each emitted attestation attached to its own table. The host and
+container attestations must both name the same admission. After landing both witnesses,
+the admitted verifier submits the verified outcome and board row together with
+`deskevidence --outcome-record <record.json> --flip-verified`. Never hand-paste or fence a witness table. `--rows`
 narrows a run, never an audit: `--check` covers the whole table, the last witness for a row
 wins, and the credit rule above is unchanged. A bad selector (an unknown, empty, repeated or
 shared ID, a table with no `#` column, or `--rows` with an audit or bracket step) is refused
@@ -645,7 +663,7 @@ gives example `input → expected` pairs, the verifier re-derives each expected 
 or output. A value copied from the work under test verifies only that the work agrees with itself.
 
 - **`wrote-to-the-test` labelled brief — re-derive the table from the merge-base, never as
-  merged.** On a brief whose delivering PR carries `pr-review-desk`'s `wrote-to-the-test` label
+  merged.** On a brief whose delivering PR carries `review-desk`'s `wrote-to-the-test` label
   (see `docs/protected-paths.md`), run `deskpathguard rederive --root <this checkout> --brief
   <path/to/brief.md>` BEFORE running any row. It reads the `## Verify` table as it stood at the
   merge-base of the delivering PR with `origin/main` and diffs it against the table at HEAD: a
@@ -885,7 +903,7 @@ desk posts goes out under the role App via the desk verbs (`deskpr` / `deskreply
 `deskfile --raised-by verifier`), resolved with `desktoken --no-rotate verifier --repo <slug>` —
 never a bare forge call.
 For comments, use `deskfile attach` on issues or `deskreply` on this desk's own PRs;
-`deskpost comment` is reserved for `pr-review-desk`.
+`deskpost comment` is reserved for `review-desk`.
 
 ### Break-glass — `deskevidence`
 
@@ -973,15 +991,22 @@ a branch as the target instead of `main`:
    has already moved:
 
    ```
-   git push origin refs/remotes/origin/main:refs/heads/verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>
+   git push origin refs/remotes/origin/main:refs/heads/verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>-<HHMM>
    ```
 
    Spell the source `refs/remotes/origin/main` in full: a bare `origin/main` resolves to a stray LOCAL
    branch of that name wherever one exists, and the push then silently seeds the branch from a stale
    commit.
 
+   The name must be unique to THIS pass. `<YYYYMMDD>` alone is not: a second landing on one brief on
+   the same day derives the name of the change that already merged. Add a time of day or a pass
+   counter (`...-evidence-<YYYYMMDD>-<HHMM>`) and, before cutting, read that no merged or closed change
+   used the name. `deskevidence` backs this up: it refuses a landing on a branch that backs a merged
+   change, or a closed one with no open change beside it. A refusal means cut a fresh name, never
+   push to the old branch again.
+
 1. Use the `deskevidence` forms above with `--root <verifier home>` and target
-   `verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>`. Land the brief's
+   `verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>-<HHMM>`. Land the brief's
    `## Evidence` rows (`--evidence-file` plus `--brief-path`), then the stream README row flip
    `implemented → verified`. On a strict model-gated PASS, use the paired
    `--outcome-record <file> --flip-verified` form for the flip. **Both land on the SAME branch and ride in the SAME PR** — an Evidence PR

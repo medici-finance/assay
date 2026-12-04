@@ -697,7 +697,9 @@ func deskCmd() *cobra.Command {
 			exitWith(1)
 		}
 		c := loadCellWithKind(args[0], kindScan(cmd, verbWords))
-		// The role is validated before any flag, as the legacy parser ordered it.
+		// The role is validated before any flag, as the legacy parser ordered it. A retired
+		// spelling is folded first (normalizeRole), so it boots the current role's window.
+		args[1] = normalizeRole(args[1])
 		if !valueIn(args[1], knownRoles) {
 			die("unknown role '%s'", args[1])
 		}

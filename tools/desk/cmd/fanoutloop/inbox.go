@@ -119,8 +119,8 @@ func labelSetHas(labels []string, set map[string]bool) (string, bool) {
 
 // carriesAddress reports whether labels include `to:<role>` (case-insensitive).
 func carriesAddress(labels []string, role string) bool {
-	want := "to:" + strings.ToLower(strings.TrimSpace(role))
-	for _, l := range labels {
+	want := "to:" + deskkit.FoldAddressee(role)
+	for _, l := range deskkit.FoldAddressedToLoopNames(labels) {
 		if strings.ToLower(strings.TrimSpace(l)) == want {
 			return true
 		}
@@ -233,7 +233,7 @@ func (f *FanoutLoop) inboxLane(role string) []loopengine.Item {
 			continue
 		}
 		seen[key] = true
-		cand := issueflow.CandidateForLabels(issueflow.Candidate{}, iss.Labels)
+		cand := issueflow.CandidateForLabels(issueflow.Candidate{}, deskkit.FoldAddressedToLoopNames(iss.Labels))
 		if cand.AddressUnknown && carriesAddress(iss.Labels, role) {
 			// It names this desk but its address is malformed or conflicting: listed, never offered.
 			f.noteInboxHold(ref, "address could-not-check: its to: labels are malformed or conflicting")
@@ -596,7 +596,7 @@ func liveInboxIssues(repo, role string, resolve forgeResolver) func() ([]InboxIs
 		}
 		var out []InboxIssue
 		for _, is := range issues {
-			cand := issueflow.CandidateForLabels(issueflow.Candidate{}, is.Labels)
+			cand := issueflow.CandidateForLabels(issueflow.Candidate{}, deskkit.FoldAddressedToLoopNames(is.Labels))
 			// A malformed address that names this desk is kept so the lane lists it as held.
 			malformed := cand.AddressUnknown && carriesAddress(is.Labels, role)
 			if !malformed && !issueflow.Select(issueflow.Inbox, cand, role) {

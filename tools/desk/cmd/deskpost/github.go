@@ -157,7 +157,7 @@ func mintInstallationToken(owner string) (string, error) {
 			where = fmt.Sprintf("%s (searched: %s)", pemPath, strings.Join(searched, ", "))
 		}
 		return "", deskkit.Unverifiable(fmt.Sprintf(
-			"cannot read reviewer App key at %s — restore it there (see the pr-review-desk skill), "+
+			"cannot read reviewer App key at %s — restore it there (see the review-desk skill), "+
 				"or put the directory that has it at the head of the App-credential search path "+
 				"(%s=<dir>), or name the file outright (%s=<file>); "+
 				"the App token cannot be minted without it (#794)",
@@ -460,6 +460,9 @@ type prInfo struct {
 	} `json:"user"`
 	Head struct {
 		SHA string `json:"sha"`
+		// Ref is the change's source branch. The authoring-stamp condition compares it with
+		// the worker attestation's branch before it offers a --stamp-only line (#8380).
+		Ref string `json:"ref"`
 	} `json:"head"`
 	// MergedAt / MergeCommitSHA are the fresh evidence the external-prerequisite reader
 	// binds to when a declared prerequisite is a referenced PR: GitHub sets both once and

@@ -1,0 +1,63 @@
+Staged for a maintainer: workflow files are not changed by this pull request.
+
+Runs the statusgen root package as two `go test` processes over a verified
+disjoint split of its top-level tests (statusgen/test-sharded.sh), so each
+process keeps go test's default 10m package timeout with margin. No timeout
+is raised and every test still runs exactly once: the script exits non-zero,
+before running any test, if `go list ./...` (given the same build flags as
+the tests) fails, prints nothing or omits the root package, if the test list
+has a line it cannot select by exact name, if the list is empty, if a
+declared Test is missing from it, if the shard count is not an integer of at
+least 1, if a shard's -run pattern would be over Linux's single-argument
+limit, or if a flag would skip or select tests (-run, -skip, -count below 1,
+-args, -C, on the command line or in GOFLAGS, whether GOFLAGS comes from the
+environment or from the go env file); and it exits 1 unless every shard was
+started and none reported no tests to run. Every go test call names its
+packages before the extra flags, so a flag go test does not know cannot turn
+the package list into test-binary arguments.
+
+Until a maintainer applies this patch, no CI job runs statusgen/test-sharded.sh:
+CI on the pull request that adds it is green without exercising it.
+
+Apply with `git apply ci/staged-patches/statusgen-test-shards.patch`.
+
+Companion edits the maintainer makes in the same change (not in this patch),
+all three of them:
+- tools/desk/internal/deskkit/citrigger_test.go: the seven registry rows whose
+  runInvokes name `cd statusgen && go test ./...` (three of them with
+  `&& go vet ./...`) must name `bash statusgen/test-sharded.sh` instead, or
+  TestCIMatrixLegsRunTheirRows (tools/desk/internal/deskkit/ciscope_test.go)
+  fails once per row: no step the build-test-shard (rest) leg runs contains
+  the old command. (TestCrossModuleTestsAreTriggeredByWhatTheyRead reads the
+  same rows but skips in this repository: its tools.yml fixture is absent.)
+- .github/workflows/release.yml, step "Test and vet statusgen": the same
+  two-line replacement, so the release gate keeps matching PR CI.
+- ci/staged-workflows/release.yml, the same step: the same two-line
+  replacement. ci/staged-workflows/declared-changes.json declares this file
+  `identical` to the live release.yml, so without it TestStagedDrift
+  (tools/desk/internal/deskkit/stageddrift_test.go) fails with
+  "release.yml: undeclared drift from live".
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index eeaa32fa09..ea3ea1d0af 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -235,13 +235,17 @@ jobs:
+
+       # Run before the all-module sweep: statusgen alone does not depend on the
+       # desk child compiled by its offline bridge test. Match the release gate.
++      # The root package runs as two `go test` processes over a verified
++      # disjoint split of its top-level tests (test-sharded.sh), so each keeps
++      # the default 10m package timeout with margin; one process ran 377-534s.
+       - name: Test and vet statusgen
+         if: matrix.shard == 'rest'
+         run: |
+           set -euo pipefail
+           go version
+           bash statusgen/prepare-test-deps.test.sh
+-          cd statusgen && go test ./... && go vet ./...
++          bash statusgen/test-sharded.sh
++          cd statusgen && go vet ./...
+
+       - name: Build and vet every module
+         if: matrix.shard == 'rest'

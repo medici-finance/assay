@@ -1,0 +1,152 @@
+---
+brief: assay:assay:verifyrun-services:02
+title: Per-row redaction, origin record and declared-name add-back for admitted rows
+why: "An admitted run strips every ASSAY_TEST_* value, so a row that needs a test service can never be credited. The D1 amendment lets a row's own service tag declare the names it receives, but only behind two controls verifyrun does not have today: a per-row redaction set and a record of where each value came from."
+wave: 1
+depends: []
+unblocks: ["verifyrun-services/03"]
+effort: L
+gate: human
+risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
+gate-why: "Reopens the admitted-row scrub: a declared ASSAY_TEST_* value is added back to a tagged row after the scrub. The human confirms the add-back is reachable only through the redaction and origin path, that ASSAY_TEST_DOCKER_* never passes, and that untagged rows are unchanged."
+decision-trigger: creation
+decision-issue: 8271
+design: DR-verifyrun-pg-lane
+issues: []
+outcome: none
+schema: brief-v2
+version: 1
+authored: 2026-12-03 by the-desk (assay:author-brief)
+sources:
+  - docs/streams/verifyrun-services/README.md (stream spec)
+  - docs/proposals/verifyrun-disposable-postgres/README.md (Implementation stages, stage 2; Recommended shape step 1; Lifecycle steps 5 and 7; How admission and stripping are preserved; Existing tests the D1 change touches)
+  - "D1 amendment: https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987"
+  - "D4 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387134448"
+  - freshness-checked 2026-12-03 @ 99918498be (origin/main)
+exec-tier: strong
+exec-tier-why: "Changes the admitted-row environment boundary and adds two security controls that must be complete before the add-back is reachable."
+domain: complicated
+consumers:
+  - "statusgen/verifieradmission.go (admittedRowEnv add-back, admittedRowScrubbedRefs): fixed-here"
+  - "statusgen/verifyrun.go (admittedScrubbedNote, the new declared-unset note, witness Result and note cells, captured-output and stderr redaction): fixed-here"
+  - "statusgen/rowclass.go (rowEnvAllowedNameRe and the disposable-postgres lint): fixed-here"
+  - "statusgen/admittedrowcred-mutations.json: fixed-here"
+  - "docs/verify-row-strength.md (\"What an admitted row can reach\", :307-324, the allow-list statement statusgen/verifieradmission.go:214-216 relies on): fixed-here"
+  - "server start and DSN injection: follow-up verifyrun-services/03"
+---
+
+# Brief 02 — Per-row redaction, origin record and declared-name add-back for admitted rows
+
+## Context
+
+files: statusgen/verifieradmission.go, statusgen/verifyrun.go, statusgen/rowclass.go, statusgen/admittedrowcred-mutations.json, docs/verify-row-strength.md, statusgen/ (new test files only)
+
+facts:
+- `admittedRowEnv` (`statusgen/verifieradmission.go:218`) drops every inherited `ASSAY_*`
+  value, `ASSAY_TEST_*` included. The run already adds back two values after it: the
+  read-only credential path and the checked replay input `ASSAY_COHORT_REPLAY`
+  (`admittedReplayInputVar`, `:343`).
+- `admittedRowScrubbedRefs` (`:479`) names the inputs a row reads that the scrub removed
+  and the row's own environment lacks. `admittedScrubbedNote` (`statusgen/verifyrun.go:699`
+  -`:707`) turns them into the could-not-run note, called at `:988`.
+- The declared-name grammar is `service:<name>:<NAME>[,<NAME>…]`
+  (`statusgen/rowclass.go:381`). The declarable-name allow-list is `DEVENV_[A-Z0-9_]+` only
+  (`rowEnvAllowedNameRe`, `:431`), and a name outside it is a lint PROBLEM (`:494`).
+  Declared names are allowed on `service:<name>` cells only (`:510`).
+- verifyrun has **no redaction set** and **no per-variable origin record** today. The
+  witness carries an output hash, and nothing in verifyrun replaces a value in what it
+  writes (design page, Lifecycle step 7). The witness Result cell already carries
+  `sandbox=<mode>` (`statusgen/verifyrun.go:231`).
+- Two existing tests pin the untagged-row scrub and stay **unchanged**:
+  `statusgen/admittedrowcred_test.go:290`-`:305` (`TestAdmittedScrubbedInputCouldNotRun`)
+  and `:451`-`:452` (two cases of `TestAdmittedRowScrubbedRefs`). Their rows carry no Env
+  tag, so they remain the untagged-row pins. Any change to either is a `Retires-test:`
+  departure named on the PR against the design page's "Existing tests the D1 change touches".
+
+Design-fit: the D1 amendment. The run-wide scrub does not change. A per-row add-back after
+it gives a tagged row the inherited value of each name its own tag declares, and nothing
+else. The add-back is the third instance of the pattern the run already uses for the
+credential path and the replay input. D4=A: the origin record lives in the row's existing
+witness cells, with no bracket change.
+
+## Human decision
+
+D1 (as amended) and D4 are ruled. The human act at done is acceptance that the three parts
+landed in one PR, in order, and that the add-back cannot be reached without the two
+controls. No new option is open.
+
+## Ground rules
+
+- One PR, in this order inside it: (1) the redaction set and the origin record; (2) the
+  grammar change and the could-not-run rules and notes; (3) the add-back. None of it is
+  reachable without the rest.
+- A row whose redaction set or origin record cannot be built is could-not-check, never
+  pass and never its own fail.
+- `ASSAY_TEST_DOCKER_*` is never added back, declared or not.
+- No server, no generated value: brief 03 adds those through this path.
+
+## Task
+
+1. **Redaction set, per row.** Before the row starts, build the set of every declared value
+   the row will receive. Replace each literal in the captured output, the output-hash input,
+   the witness note and every stderr line verifyrun writes for the row. A set that cannot be
+   built makes the row could-not-check. Document that a literal match protects against an
+   accidental echo only and is not containment.
+2. **Origin record, per row.** In the row's witness note cell, name every declared variable
+   the row received and its origin, `inherited` or `generated`, never the value. An origin
+   record that cannot be built makes the row could-not-check.
+3. **Grammar.** `rowEnvAllowedNameRe` gains `ASSAY_TEST_[A-Z0-9_]+`, excluding every name that
+   starts with `ASSAY_TEST_DOCKER_`. A declared `ASSAY_TEST_DOCKER_*` is a lint PROBLEM. A
+   `service:disposable-postgres` cell that does not declare `ASSAY_TEST_POSTGRES_DSN` is a
+   lint PROBLEM. A bare `service:<name>` cell stays well-formed and declares nothing. An
+   `ASSAY_TEST_` name is never read from the dev-env file.
+4. **Notes.** `admittedScrubbedNote` gains "unless the row's own service tag declares it" and
+   keeps its "not permission to run it outside admission" text. Add the note "the row's
+   service tag declares NAME, but this run has no value for it" for a tagged row whose
+   declared name is unset; that row is could-not-run.
+5. **Add-back.** After `admittedRowEnv`'s scrub, for a row whose Env cell declares names, add
+   the inherited value of each declared name that is set, and nothing else, and only through
+   steps 1 and 2.
+6. Add the mutation entries for the tests below to `admittedrowcred-mutations.json`.
+7. **Doc.** In `docs/verify-row-strength.md`, "What an admitted row can reach" (:307-324),
+   add the declared-name add-back to what the run hands the row itself: the inherited value
+   of an `ASSAY_TEST_*` name the row's own service tag declares, with its origin record and
+   redaction. Every other variable is still dropped, so the statement
+   `statusgen/verifieradmission.go:214-216` relies on stays true.
+
+## Verify
+
+| # | Class | Command | Expect |
+|---|---|---|---|
+| 1 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestDeclaredNameAddBack$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestDeclaredNameAddBack ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. An inherited value of a declared name reaches only the row whose tag declares it; an untagged row, and a tagged row for a name it does not declare, receive no `ASSAY_TEST_*` value; every other inherited `ASSAY_*` value is still stripped; mutations: add back an undeclared `ASSAY_TEST_*` name; add a declared name back on an untagged row; pass another `ASSAY_*` name through; each must fail the named test |
+| 2 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestDeclaredDockerNameScrubbed$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestDeclaredDockerNameScrubbed ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. An inherited `ASSAY_TEST_DOCKER_HOST` is scrubbed on a row whose tag declares it, and `--lint` reports the declaration as a PROBLEM; mutation: drop the `ASSAY_TEST_DOCKER_` exclusion from the add-back, or from the allow-list, and the named test must fail |
+| 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestDisposablePostgresDeclarationLint$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestDisposablePostgresDeclarationLint ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. A bare `service:disposable-postgres` cell receives nothing from the add-back, and a `disposable-postgres` cell that does not declare `ASSAY_TEST_POSTGRES_DSN` is a lint PROBLEM; mutation: accept the undeclared cell, and the named test must fail |
+| 4 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestDeclaredNameCouldNotRun$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestDeclaredNameCouldNotRun ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. An untagged row reading `$ASSAY_TEST_POSTGRES_DSN` is could-not-run with the scrub note, with and without an inherited value; a tagged row that declares the name with no value is could-not-run with the "declares NAME, but this run has no value" note; neither records the row's own fail; mutations: stop counting `ASSAY_TEST_*` in `admittedRowScrubbedRefs`; pass the run-wide env instead of the row's to that call; let a declared, unset name run; each must fail the named test |
+| 5 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestRowRedactionAndOrigin$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestRowRedactionAndOrigin ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. Every declared value the row receives is absent from the captured output, the output-hash input, the witness and stderr, and the witness note records each one's origin (`inherited` here); a row whose redaction set or origin record cannot be built is could-not-check; mutations: leave an inherited value out of the redaction set; record a value with the wrong origin; add a value back without the redaction and origin path; each must fail the named test |
+| 6 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestAdmittedScrubbedInputCouldNotRun TestAdmittedRowScrubbedRefs TestAdmittedRowEnvShape TestAdmittedRowsDropForgeTokens TestAdmittedEnvDropsForgeTokens TestAdmittedEnvNarrowOnly; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)` | exit 0; each existing test is run alone and prints its own named PASS; the untagged-row scrub and the forge-credential stripping are unchanged |
+| 7 | check | `git diff --exit-code $(git merge-base refs/remotes/origin/main HEAD) -- statusgen/admittedrowcred_test.go statusgen/admittedrowenv_test.go` | pre-merge, on the implementation branch: exit 0; the existing scrub tests are not edited, so row 6 tests today's rules (a non-empty diff is a `Retires-test:` departure the PR must name) |
+| 8 | check:ci | `statusgen --consumers --brief verifyrun-services/02 --base $(git merge-base origin/main HEAD)` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 9 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
+
+Pre-mortem (threat model):
+- The add-back lands before or without the controls, so a declared value is written in
+  clear or with no origin. Row 5 (the third mutation) catches it.
+- A Docker endpoint pointer reaches a row through a declaration. Row 2 catches it.
+- An untagged row starts receiving `ASSAY_TEST_*` values, or stops being could-not-run.
+  Rows 1, 4 and 6 catch it.
+- The note reads as permission to run outside admission. Row 6 (`TestAdmittedScrubbedInputCouldNotRun`
+  checks the "not permission" text) catches it.
+- A re-encoded value escapes redaction. Accepted residual risk (design page, Lifecycle
+  step 7): redaction is never counted as containment.
+
+The implementation must create the exact named tests. An empty go-test match is not a PASS.
+
+## Evidence
+
+<!-- Independent verifier appends one row per Verify command after implementation. -->
+
+## Review
+
+Security review owes: the order of the three parts and the reachability of the add-back,
+the redaction coverage of every sink, and the `ASSAY_TEST_DOCKER_` exclusion in both the
+allow-list and the add-back.

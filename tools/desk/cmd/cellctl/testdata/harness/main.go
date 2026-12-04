@@ -5,11 +5,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 )
 
 func main() {
+	record()
 	if len(os.Args) == 3 && os.Args[1] == "features" && os.Args[2] == "list" {
 		features()
+		return
+	}
+	if checkRow(os.Args[1:]) {
 		return
 	}
 	for _, arg := range os.Args[1:] {
@@ -22,20 +28,31 @@ func main() {
 }
 
 func features() {
-	if expected := os.Getenv("FEATURE_EXPECT_HOME"); expected != "" && os.Getenv("CODEX_HOME") != expected {
+	if expected := knob("FEATURE_EXPECT_HOME"); expected != "" && os.Getenv("CODEX_HOME") != expected {
 		os.Exit(24)
 	}
-	if expected := os.Getenv("FEATURE_EXPECT_CWD"); expected != "" {
+	if expected := knob("FEATURE_EXPECT_CWD"); expected != "" {
 		cwd, _ := os.Getwd()
 		real, _ := filepath.EvalSymlinks(expected)
 		if cwd != real {
 			os.Exit(25)
 		}
 	}
-	if os.Getenv("FEATURE_FAIL") == "1" {
+	if knob("FEATURE_FAIL") == "1" {
 		os.Exit(26)
 	}
-	_, _ = os.Stdout.WriteString(os.Getenv("FEATURE_OUTPUT"))
+	_, _ = os.Stdout.WriteString(knob("FEATURE_OUTPUT"))
+}
+
+// knob is a test setting: the environment variable when the run inherited it, else the file
+// fixture/<name> under the Codex home. A scrubbed probe is handed only the composed allowlist,
+// so a test reaches it through the Codex home it composes.
+func knob(name string) string {
+	if v, ok := os.LookupEnv(name); ok {
+		return v
+	}
+	b, _ := os.ReadFile(filepath.Join(codexHome(), "fixture", name))
+	return string(b)
 }
 
 func cadence() {
@@ -79,4 +96,61 @@ func cadence() {
 	}
 	fmt.Print(final)
 	os.Exit(0)
+}
+
+// record appends one line per run to CODEX_RECORD, or, when the run did not inherit it, to
+// record under $CODEX_HOME: the Codex home and PATH this run was given, its arguments, then the
+// sorted names of every variable in its environment, so a test can tell which home each
+// `cellctl check` row read and what environment it was handed.
+func record() {
+	path := os.Getenv("CODEX_RECORD")
+	if path == "" {
+		if os.Getenv("CODEX_HOME") == "" {
+			return
+		}
+		path = filepath.Join(os.Getenv("CODEX_HOME"), "record")
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		os.Exit(28)
+	}
+	var keys []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	_, werr := fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", os.Getenv("CODEX_HOME"), os.Getenv("PATH"), strings.Join(os.Args[1:], " "), strings.Join(keys, ","))
+	if werr != nil || f.Close() != nil {
+		os.Exit(28)
+	}
+}
+
+// codexHome is where the real CLI keeps its state: $CODEX_HOME, else $HOME/.codex.
+func codexHome() string {
+	if v := os.Getenv("CODEX_HOME"); v != "" {
+		return v
+	}
+	return filepath.Join(os.Getenv("HOME"), ".codex")
+}
+
+// checkRow answers the read-only verbs `cellctl check` asks: logged in when the Codex home
+// holds auth.json, and the installed plugins are the lines of its plugins.txt.
+func checkRow(args []string) bool {
+	switch strings.Join(args, " ") {
+	case "--version":
+		fmt.Println("codex 0.0.0 (test harness)")
+	case "login status", "login status --json":
+		if _, err := os.Stat(filepath.Join(codexHome(), "auth.json")); err != nil {
+			os.Exit(1)
+		}
+	case "plugin --help":
+		fmt.Println("Commands:\n  list  List installed plugins")
+	case "plugin list":
+		raw, _ := os.ReadFile(filepath.Join(codexHome(), "plugins.txt"))
+		_, _ = os.Stdout.Write(raw)
+	default:
+		return false
+	}
+	return true
 }

@@ -297,6 +297,29 @@ func main() {
 		fmt.Printf("POSIX-TOKEN: PASS — %d skill file(s), no POSIX-only mktemp/tmp/config-home literal outside a fenced unix-example block\n", ptChecked)
 	}
 
+	// retired-name: HARD. The review loop was renamed pr-review-desk -> review-desk;
+	// the old name may survive only at an allowlisted alias site or record
+	// (desk-tools/53; see retiredname.go).
+	rnChecked, rnIssues, rnErr := RetiredNameIssues(*root, retiredNameAllowlist)
+	switch {
+	case rnErr != nil:
+		fmt.Fprintf(os.Stderr, "skillslint: %v\n", rnErr)
+		fmt.Fprintf(os.Stderr, "RETIRED-NAME: COULD-NOT-CHECK — the tree could not be listed; a check that read nothing proved nothing\n")
+		if exit < 2 {
+			exit = 2
+		}
+	case len(rnIssues) > 0:
+		for _, is := range rnIssues {
+			fmt.Fprintf(os.Stderr, "skillslint: %s: %s\n", is.Path, is.Msg)
+		}
+		fmt.Fprintf(os.Stderr, "RETIRED-NAME: FAIL — %d retired-name issue(s) across %d file(s)\n", len(rnIssues), rnChecked)
+		if exit < 1 {
+			exit = 1
+		}
+	default:
+		fmt.Printf("RETIRED-NAME: PASS — %d file(s), pr-review-desk appears only at %d allowlisted alias site(s) and record(s)\n", rnChecked, len(retiredNameAllowlist))
+	}
+
 	os.Exit(exit)
 }
 

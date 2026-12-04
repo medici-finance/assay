@@ -383,7 +383,7 @@ if [[ -n "${DESK_LOOP:-}" ]]; then
   case "$DESK_LOOP" in
     the-desk)                  ROLE="desk" ;;
     worker-desk|batch-fanout)  ROLE="worker" ;;
-    pr-review-desk)            ROLE="reviewer" ;;
+    review-desk|pr-review-desk) ROLE="reviewer" ;;  # pr-review-desk: the retired name
     verify-desk)               ROLE="verifier" ;;
     intake-desk|issue-loop)    ROLE="issue-loop" ;;
     *) ROLE_WHY="DESK_LOOP '$(printf '%s' "$DESK_LOOP" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-40)' has no App role to mint a read token as" ;;

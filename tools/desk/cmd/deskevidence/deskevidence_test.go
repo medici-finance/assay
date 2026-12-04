@@ -128,6 +128,39 @@ type fakeForge struct {
 	// joinReads records every record-driven read, in order: "GetPullRequest owner/name#N",
 	// "CompareRefs owner/name base...head", "RepoDefaultBranch owner/name", "RepoVisibility owner/name".
 	joinReads []string
+
+	// changeList is what ListChanges serves (the branch-reuse gate's read); listChangesErr is its
+	// error; listChangesCalls counts the reads.
+	changeList       *deskkit.ChangeList
+	listChangesErr   error
+	listChangesCalls int
+	// changeListLater, when set, is served from the second read on: the write-window recheck
+	// sees it while admission saw changeList (a change that merged between the two).
+	changeListLater *deskkit.ChangeList
+}
+
+// ListChanges answers the branch-reuse gate: no change on any branch unless a test scripts one.
+func (f *fakeForge) ListChanges(_ deskkit.ForgeRepo, states deskkit.ChangeStates) (*deskkit.ChangeList, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listChangesCalls++
+	if f.listChangesErr != nil {
+		return nil, f.listChangesErr
+	}
+	src := f.changeList
+	if f.changeListLater != nil && f.listChangesCalls > 1 {
+		src = f.changeListLater
+	}
+	if src == nil {
+		return &deskkit.ChangeList{}, nil
+	}
+	out := &deskkit.ChangeList{Incomplete: src.Incomplete}
+	for _, c := range src.Changes {
+		if states.Want(c.State) {
+			out.Changes = append(out.Changes, c)
+		}
+	}
+	return out, nil
 }
 
 // joinRead records one record-driven read (the caller holds f.mu).

@@ -2,7 +2,7 @@
 # entrypoint.sh — the shared interactive boot for every assay desk image.
 #
 # ONE script, baked into all five thin per-desk images (intake-desk,
-# worker-desk, pr-review-desk, verify-desk, the-desk). Each desk image differs
+# worker-desk, review-desk, verify-desk, the-desk). Each desk image differs
 # only by the ASSAY_DESK env value; this entrypoint reads it and boots that
 # desk. It does three things, in order:
 #

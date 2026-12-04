@@ -113,8 +113,8 @@ package suite and regression floor exercise real domain consumers and rollback.
 - `.cursor/skills/ask-decision/SKILL.md`
 - `.cursor/skills/intake-desk/SKILL.md`
 - `.cursor/skills/pr-review-desk/SKILL.md`
-- `.cursor/skills/pr-review-desk/references/merge-time-recheck.md`
-- `.cursor/skills/pr-review-desk/references/verdict-format.md`
+- `.cursor/skills/review-desk/references/merge-time-recheck.md`
+- `.cursor/skills/review-desk/references/verdict-format.md`
 - `.cursor/skills/pr-shepherd/SKILL.md`
 - `.cursor/skills/the-desk/SKILL.md`
 - `.cursor/skills/verify-desk/SKILL.md`
@@ -235,8 +235,8 @@ package suite and regression floor exercise real domain consumers and rollback.
 - `plugins/assay/skills/ask-decision/SKILL.md`
 - `plugins/assay/skills/intake-desk/SKILL.md`
 - `plugins/assay/skills/pr-review-desk/SKILL.md`
-- `plugins/assay/skills/pr-review-desk/references/merge-time-recheck.md`
-- `plugins/assay/skills/pr-review-desk/references/verdict-format.md`
+- `plugins/assay/skills/review-desk/references/merge-time-recheck.md`
+- `plugins/assay/skills/review-desk/references/verdict-format.md`
 - `plugins/assay/skills/pr-shepherd/SKILL.md`
 - `plugins/assay/skills/the-desk/SKILL.md`
 - `plugins/assay/skills/verify-desk/SKILL.md`

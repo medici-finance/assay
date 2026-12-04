@@ -557,6 +557,10 @@ type EditChangeInput struct {
 // interface's own parameter names) does not read a `query` argument as an endpoint address.
 type SearchIssuesInput struct {
 	Query string
+	// OpenOnly scopes the free-text search to OPEN issues on the backend (`is:open` on GitHub,
+	// `state=opened` on GitLab), so closed issues cannot fill the forge's one result page ahead of
+	// the open ones a dedupe must score. It applies to free-text mode only.
+	OpenOnly bool
 	// DecisionGateMarkers selects the fixed, repo-scoped decision-marker discovery
 	// query instead of free text. Both backends walk every page or return an error;
 	// only this mode carries Body. Query must be empty in this mode. Consumers must

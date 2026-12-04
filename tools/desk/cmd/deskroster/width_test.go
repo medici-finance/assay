@@ -37,20 +37,21 @@ func TestWidth_RoundTrip(t *testing.T) {
 	home := rosterSetup(t)
 	now := time.Now()
 
+	// Set under the retired name: the write lands on the canonical name.
 	canonical, err := setWidth("pr-review-desk", 8, "coordinator-session", now)
 	if err != nil {
 		t.Fatalf("setWidth: %v", err)
 	}
-	if canonical != "pr-review-desk" {
-		t.Errorf("canonical = %q, want pr-review-desk", canonical)
+	if canonical != "review-desk" {
+		t.Errorf("canonical = %q, want review-desk", canonical)
 	}
 
-	e := readWidthFile(t, home, "pr-review-desk")
-	if e.Width != 8 || e.Loop != "pr-review-desk" || e.SetBy != "coordinator-session" {
-		t.Errorf("stored entry = %+v, want width 8 on pr-review-desk set by coordinator-session", e)
+	e := readWidthFile(t, home, "review-desk")
+	if e.Width != 8 || e.Loop != "review-desk" || e.SetBy != "coordinator-session" {
+		t.Errorf("stored entry = %+v, want width 8 on review-desk set by coordinator-session", e)
 	}
 
-	got, fresh, err := deskkit.LoadWidth("pr-review-desk", now)
+	got, fresh, err := deskkit.LoadWidth("review-desk", now)
 	if err != nil || !fresh {
 		t.Fatalf("loadWidth: fresh=%v err=%v", fresh, err)
 	}
@@ -66,7 +67,7 @@ func TestWidth_SetterRoleIsNotWrittenToItsOwnBeacon(t *testing.T) {
 	home := rosterSetup(t)
 	writeTestBeacon(t, home, Beacon{Session: "test-session", Role: "the-desk"})
 
-	if err := cmdSet([]string{"--role", "pr-review-desk", "--width", "8"}); err != nil {
+	if err := cmdSet([]string{"--role", "review-desk", "--width", "8"}); err != nil {
 		t.Fatalf("set --width: %v", err)
 	}
 
@@ -141,17 +142,17 @@ func TestWidth_CorruptEntryIsUnverifiableNotAbsent(t *testing.T) {
 // untouched, so the operator knows the previous width is still in force without checking.
 func TestWidth_OverBudgetIsRefusedAndStoresNothing(t *testing.T) {
 	home := rosterSetup(t)
-	if _, err := setWidth("pr-review-desk", 5, "desk", time.Now()); err != nil {
+	if _, err := setWidth("review-desk", 5, "desk", time.Now()); err != nil {
 		t.Fatalf("seeding an admissible width: %v", err)
 	}
 
-	max, _, err := deskkit.MaxWidth("pr-review-desk")
+	max, _, err := deskkit.MaxWidth("review-desk")
 	if err != nil {
 		t.Fatalf("MaxWidth: %v", err)
 	}
 	over := strconv.Itoa(max + 1)
 
-	err = cmdSet([]string{"--role", "pr-review-desk", "--width", over})
+	err = cmdSet([]string{"--role", "review-desk", "--width", over})
 	if err == nil {
 		t.Fatalf("set --width %s must be refused (max is %d)", over, max)
 	}
@@ -162,7 +163,7 @@ func TestWidth_OverBudgetIsRefusedAndStoresNothing(t *testing.T) {
 	if !strings.Contains(err.Error(), strconv.Itoa(max)) {
 		t.Errorf("the refusal must name the accepted maximum %d; got: %s", max, err.Error())
 	}
-	if e := readWidthFile(t, home, "pr-review-desk"); e.Width != 5 {
+	if e := readWidthFile(t, home, "review-desk"); e.Width != 5 {
 		t.Errorf("a REFUSED width changed the store to %d; the previous width (5) must survive a refusal", e.Width)
 	}
 }
@@ -197,7 +198,7 @@ func TestWidth_UnknownLoopIsRefused(t *testing.T) {
 	if err == nil || !deskkit.IsRefused(err) {
 		t.Fatalf("an App role is not a loop name and must be refused; got %v", err)
 	}
-	if !strings.Contains(err.Error(), "pr-review-desk") {
+	if !strings.Contains(err.Error(), "review-desk") {
 		t.Errorf("the refusal must show the real loop set so the right spelling is discoverable; got: %s", err.Error())
 	}
 	if _, serr := os.Stat(filepath.Join(home, ".config", "assay", "roster", "width")); serr == nil {
@@ -336,17 +337,17 @@ func TestSetReserve_OverBudgetIsRefusedAndStoresNothing(t *testing.T) {
 // force, rather than silently landing a width/reserve pair CheckReserve would refuse together.
 func TestSetWidth_NarrowingBelowExistingReserveIsRefused(t *testing.T) {
 	home := rosterSetup(t)
-	if _, _, err := setReserve("pr-review-desk", map[string]int{"resume": 4}, "coordinator", time.Now()); err != nil {
+	if _, _, err := setReserve("review-desk", map[string]int{"resume": 4}, "coordinator", time.Now()); err != nil {
 		t.Fatalf("seeding a reservation: %v", err)
 	}
-	e := readWidthFile(t, home, "pr-review-desk")
+	e := readWidthFile(t, home, "review-desk")
 	seededWidth := e.Width
 
-	_, err := setWidth("pr-review-desk", 4, "coordinator", time.Now()) // 4 == the reservation itself: swallows it
+	_, err := setWidth("review-desk", 4, "coordinator", time.Now()) // 4 == the reservation itself: swallows it
 	if err == nil || !deskkit.IsRefused(err) {
 		t.Fatalf("narrowing to a width the existing reservation would swallow must be Refused, got %v", err)
 	}
-	after := readWidthFile(t, home, "pr-review-desk")
+	after := readWidthFile(t, home, "review-desk")
 	if after.Width != seededWidth {
 		t.Errorf("a refused narrowing changed the stored width to %d; the previous width (%d) must survive", after.Width, seededWidth)
 	}

@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -314,6 +316,115 @@ func TestWitnessReportParity(t *testing.T) {
 	}
 	if !strings.Contains(getFile(t, witnessEntrypoint), `wrote="witness written to $WITNESS`+tail+`"`) {
 		t.Error("witness.sh no longer waits for the line verifyrun.go prints")
+	}
+}
+
+// regression: #8033
+// TestWitnessChildEnv: executed directly with a startup file in BASH_ENV and
+// ENV, an exported function and a stray variable in its environment, the
+// entrypoint starts every child that runs a shell (the probe's checks, the
+// namespace wrapper, statusgen and the rows behind it) with none of them. The
+// children are bash stand-ins, so a startup setting that reached one would run.
+// Each child still gets PATH and HOME.
+func TestWitnessChildEnv(t *testing.T) {
+	requireStageBash(t)
+	for _, key := range []string{"probe", "fx/01"} {
+		fx := newWitnessFixture(t)
+		dir := t.TempDir()
+		marker, rec, rc := filepath.Join(dir, "ran"), filepath.Join(dir, "env"), filepath.Join(dir, "startup")
+		putFile(t, rc, "echo startup-file >> "+shq(t, marker)+"\n")
+		bin := t.TempDir()
+		record := func(name string) string {
+			return "{ echo '== " + name + "'; env; } >> " + shq(t, rec) + "\n"
+		}
+		for name, body := range map[string]string{
+			"readlink":  "echo 'net:[1]'\n",
+			"unshare":   record("unshare") + "shift 3\nexec \"$@\"\n",
+			"statusgen": record("statusgen") + "if [ \"$1\" = __verifyrun-netns ]; then shift 2; exec \"$@\"; fi\n",
+			"timeout":   record("timeout") + "exit 1\n",
+			"getent":    "exit 1\n",
+			"go":        "exit 1\n",
+		} {
+			putFile(t, filepath.Join(bin, name), "#!/bin/bash\n"+body)
+			if err := os.Chmod(filepath.Join(bin, name), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		script, err := filepath.Abs(witnessEntrypoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(script, key)
+		cmd.Env = []string{
+			"PATH=" + bin + string(os.PathListSeparator) + "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+			"HOME=" + fx.scratch,
+			"VR_WORK_DIR=" + fx.home,
+			"VR_ADMISSION_DIR=" + fx.admit,
+			"VR_SCRATCH_DIR=" + fx.scratch,
+			"BASH_ENV=" + rc,
+			"ENV=" + rc,
+			"BASH_FUNC_env%%=() { echo exported-function >> " + shq(t, marker) + "; }",
+			"WITNESS_STRAY=1",
+		}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", key, err, out)
+		}
+		if got, err := os.ReadFile(marker); err == nil {
+			t.Errorf("%s: a child ran the caller's startup settings: %q", key, got)
+		}
+		sections := strings.Split(getFile(t, rec), "== ")[1:]
+		if len(sections) < 2 {
+			t.Fatalf("%s: %d children recorded, want the wrapper and statusgen at least", key, len(sections))
+		}
+		for _, s := range sections {
+			name, env, _ := strings.Cut(s, "\n")
+			for _, kv := range strings.Split(env, "\n") {
+				for _, bad := range []string{"BASH_ENV=", "ENV=", "BASH_FUNC_", "WITNESS_STRAY=", "VR_"} {
+					if strings.HasPrefix(kv, bad) {
+						t.Errorf("%s: %s was started with %q", key, name, kv)
+					}
+				}
+			}
+			for _, want := range []string{"\nPATH=" + bin, "\nHOME=" + fx.scratch + "\n"} {
+				if !strings.Contains("\n"+env, want) {
+					t.Errorf("%s: %s was started without %q", key, name, strings.TrimSpace(want))
+				}
+			}
+		}
+	}
+}
+
+// regression: #8033
+// TestWitnessEnvAllowList: the names the entrypoint lets reach its children
+// are ones statusgen already lets reach an admitted run's rows (or HOME and
+// TMPDIR, which its rows get from the run itself), and the URL-valued names it
+// drops a login from are statusgen's. A name added to the entrypoint alone
+// would widen what the hand-off passes on.
+func TestWitnessEnvAllowList(t *testing.T) {
+	src := getFile(t, witnessEntrypoint)
+	list := func(re string) []string {
+		m := regexp.MustCompile(re).FindStringSubmatch(src)
+		if m == nil {
+			t.Fatalf("%s: no match for %s", witnessEntrypoint, re)
+		}
+		return strings.Fields(m[1])
+	}
+	names := list(`(?s)\nCHILD_ENV_NAMES=\(([^)]*)\)\n`)
+	ok := append([]string{"HOME", "TMPDIR", admittedReplayInputVar}, admittedRowPassNames...)
+	ok = append(ok, admittedRowInputs...)
+	for _, n := range names {
+		if !slices.Contains(ok, n) {
+			t.Errorf("CHILD_ENV_NAMES carries %s, which statusgen does not pass to a row", n)
+		}
+	}
+	if len(names) < 10 || !slices.Contains(names, "PATH") {
+		t.Errorf("CHILD_ENV_NAMES parsed as %q", names)
+	}
+	urls := list(`\nCHILD_ENV_URLS='([^']*)'\n`)
+	slices.Sort(urls)
+	want := slices.Sorted(slices.Values(admittedRowURLNames))
+	if !slices.Equal(urls, want) {
+		t.Errorf("CHILD_ENV_URLS = %q, want statusgen's %q", urls, want)
 	}
 }
 

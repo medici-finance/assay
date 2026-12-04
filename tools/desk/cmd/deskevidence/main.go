@@ -68,6 +68,10 @@ a decision gate requiring a recorded human ruling remains held because it cannot
 Local flip corroboration requires an existing
 verifier session and a proven, authorized repository origin; it never changes roles.
 
+A landing refuses a <branch> that already backs a merged change, or a closed one with no
+open change beside it: a finished change's branch is never written again. Cut a branch
+whose name is unique to the pass.
+
 Commits the content of the local file at --evidence-file (a repo-relative path)
 to the same path on <branch> through a conditional forge write, using the verifier
 credential. GitHub batches admission and destination reads, then commits only if

@@ -42,7 +42,7 @@ func holderReport(guard *pathGuard, dir, holder, ownClaim string) string {
 	rt, err := guard.check(holder)
 	if err != nil {
 		return "\n" + deskkit.HolderKeptMarker + " `deskwt remove` does not accept " + holder +
-			", so no removal is offered (" + errText(err) + ")."
+			", so no removal is offered (" + errText(err) + ")." + strandedHolderLine(guard, dir, holder)
 	}
 	out := "\nHolder safety check of " + rt + " (read only; nothing was changed):"
 	var unproven []string

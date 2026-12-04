@@ -128,11 +128,11 @@ exec "$REAL_PLANNER" "$@"
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, _ := probe(t, build(t), "deskdispatch", q.Request{Case: "caller-prepare", Snapshot: handed, Size: 3}, t.TempDir())
+	prepared, _ := probe(t, build(t, "deskdispatch"), "deskdispatch", q.Request{Case: "caller-prepare", Snapshot: handed, Size: 3}, t.TempDir())
 	if prepared.Exit != 0 || prepared.Facts["head"] != actual.Candidates[0].Row.Identity.Head || prepared.Facts["prReads"] != "2" || !strings.Contains(prepared.Output, "Packet:") {
 		t.Fatal("watcher preparation handoff failed", prepared)
 	}
-	moved, _ := probe(t, build(t), "deskdispatch", q.Request{Case: "caller-prepare-moved", Snapshot: handed, Size: 3}, t.TempDir())
+	moved, _ := probe(t, build(t, "deskdispatch"), "deskdispatch", q.Request{Case: "caller-prepare-moved", Snapshot: handed, Size: 3}, t.TempDir())
 	if moved.Exit != 6 || moved.Facts["stamps"] != "0" || moved.Facts["queueLabels"] != "0" {
 		t.Fatal("moved watcher head escaped final admission", moved)
 	}

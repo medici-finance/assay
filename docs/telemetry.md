@@ -99,6 +99,53 @@ receiver, publishing its retention policy, and enabling transmission is
 Console-side work tracked separately. Until then, `--telemetry-dry-run` is the
 only meaningful mode, and it is purely local.
 
+## The assay.guide website is a separate surface
+
+The privacy policy at [assay.guide/privacy](https://assay.guide/privacy/) covers people who
+visit the website. It does not describe the open-source tools in this repository; this
+document does. The two are kept apart because they collect different things:
+
+- **Website visitor data** is whatever the website itself receives from a browser visit. The
+  website's own policy states it.
+- **Open-source CLI and container runtime data** is described here. `statusgen`, the desk
+  tools under `tools/desk/`, `deskd`, and the container images built from this repository
+  send no telemetry and no repository content to assay.guide. The one network payload
+  defined in this document, `telemetry-v1`, is off unless both switches are set, and even
+  then it goes nowhere: no receiver URL is compiled in (`telemetryEndpoint` is empty in
+  `statusgen/telemetry.go`, and `TestTelemetryEndpointEmptyByDefault` fails if one is
+  committed). The local performance records described below have no sender at all.
+
+These tools do talk to the forge you point them at (GitHub, or GitLab for the GitLab
+commands), because reading and writing issues, pull requests and repository content there is
+their job. The forge is not the only place data goes. Data, including repository content,
+also leaves your machine in these cases:
+
+- **The model endpoint.** A desk session is an AI agent session. `cellctl`, which launches
+  desks, points the agent at the model provider you select (for example
+  `https://api.anthropic.com`, or the preset base URL of another provider in
+  `tools/desk/cmd/cellctl/provider.go`). The agent sends its prompts there, and those prompts
+  include the repository content it reads. Your configuration and that provider's terms
+  govern what it receives; this document does not.
+- **The agent CLI and its own telemetry.** The desk container image does not contain the
+  agent CLI. It ships an installer, `install-agent-cli` (`containers/base/Dockerfile`), that
+  you run on first use to download the CLI from the npm registry into the persistent `/work`
+  volume. That CLI is third-party software and may send its own telemetry to its vendor.
+  Assay does not configure or turn off that telemetry; the CLI vendor's terms and settings
+  govern it.
+- **The opt-in module-cache download.** `statusgen verifyrun --open-bracket --module-cache
+  <dir>` contacts the public Go module proxy and checksum database (`proxy.golang.org`,
+  `sum.golang.org`) and the GitHub API for this public repository. It does so only when you
+  pass the flag.
+
+None of these goes to assay.guide.
+
+One command fetches a file from the website by default: `deskgitlab`, when it sets up
+avatars for a GitLab role fleet, downloads the public role icons from
+`https://assay.guide/assets/app-icon-<role>.png`. That is an ordinary file download. It
+carries no repository content and no telemetry, but like any web request it reaches the
+website's server. Pass `--avatars-dir <dir>` to use local icons, or `--no-avatars` to skip
+avatars, and the command makes no request to assay.guide.
+
 ## Desk-tools: the local perf history
 
 The desk tools (`tools/desk/`) keep a separate, **local-only** performance log under the

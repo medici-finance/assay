@@ -890,6 +890,36 @@ func isGoDebugSetting(item string) bool {
 	return digits <= maxGoDebugNameDigits
 }
 
+// cnpgWaitArg is the one kubectl wait argument Rule 10 admits, without its leading
+// dashes: CloudNativePG's ContinuousArchiving condition, as its v1.30.2 docs spell it.
+const cnpgWaitArg = "for=condition=" + "ContinuousArchiving"
+
+// isCNPGWaitArg reports whether the run raw[start:end] is the complete kubectl wait
+// argument `--for=condition=` then `ContinuousArchiving` (Rule 10, #4284,
+// DR-scan-admission). The argument is a fixed public string of 33 characters, one past
+// runThreshold, and no other rule reads it: the value carries a second '='.
+//
+// The run must be exactly cnpgWaitArg, so no other condition name, glued token or case
+// change is admitted. It must sit behind `--`, that behind the start of the surface or an
+// argument delimiter (blank or quote), and end at the end of the surface or a delimiter.
+// Every other run on the line, including the command's other operands, is still scanned
+// on its own (TestBodycheckCNPGWaitPaired, TestBodycheckCNPGWaitOthers).
+func isCNPGWaitArg(raw string, start, end int) bool {
+	if raw[start:end] != cnpgWaitArg || start < 2 || raw[start-2:start] != "--" {
+		return false
+	}
+	if start > 2 && !isArgDelim(raw[start-3]) {
+		return false
+	}
+	return end == len(raw) || isArgDelim(raw[end])
+}
+
+// isArgDelim reports whether c ends a shell or markdown argument: a blank, a line break
+// or a quote.
+func isArgDelim(c byte) bool {
+	return strings.IndexByte(" \t\r\n\"'`", c) >= 0
+}
+
 // regexFinding builds the explain ScanFinding for a literal-marker arm: the rule id, the
 // 1-based line of the first match, its length and a redacted shape. It never carries the
 // matched bytes — redactShape keeps only the two ends and the character class.

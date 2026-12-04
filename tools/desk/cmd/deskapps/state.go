@@ -53,14 +53,18 @@ type StateFile struct {
 	Apps   []AppRow `json:"apps"`
 }
 
-func statePath() string {
-	return deskkit.ConfigHomeWritePath("apps.state.json")
+func statePath() (string, error) {
+	return deskkit.ConfigHomeWritePathChecked("apps.state.json")
 }
 
 // loadState reads apps.state.json, or returns a fresh empty document if it does not exist
 // yet — a first run is not an error.
 func loadState() (*StateFile, error) {
-	b, err := os.ReadFile(statePath())
+	sp, err := statePath()
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(sp)
 	if os.IsNotExist(err) {
 		return &StateFile{Schema: stateSchema}, nil
 	}
@@ -83,7 +87,10 @@ func saveState(sf *StateFile) error {
 	if err != nil {
 		return err
 	}
-	p := statePath()
+	p, err := statePath()
+	if err != nil {
+		return err
+	}
 	if err := mkdirSecure(filepath.Dir(p)); err != nil {
 		return err
 	}

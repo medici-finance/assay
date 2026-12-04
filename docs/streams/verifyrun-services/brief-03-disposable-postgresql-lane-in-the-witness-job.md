@@ -1,0 +1,164 @@
+---
+brief: assay:assay:verifyrun-services:03
+title: Disposable PostgreSQL lane for tagged rows in the witness Job
+why: "Rows that need PostgreSQL (graph-execution/41 rows 1, 2, 4, 5 and 8 among them) are could-not-run in every admitted run, so the work they test can be shown in CI but never credited. A per-row server inside the run's own loopback-only namespace lets those rows run and be credited without widening the boundary."
+wave: 2
+depends: ["verifyrun-services/01", "verifyrun-services/02"]
+unblocks: ["verifyrun-services/05"]
+effort: L
+gate: human
+risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
+gate-why: "Starts a process and injects a generated database credential inside admitted rows. The human confirms the lane is reachable only in the witness Job with the explicit flag, fails closed everywhere else, tears down every server, and keeps the credential out of every record."
+decision-trigger: creation
+decision-issue: 8271
+design: DR-verifyrun-pg-lane
+issues: []
+outcome: none
+schema: brief-v2
+version: 1
+authored: 2026-12-03 by the-desk (assay:author-brief)
+sources:
+  - docs/streams/verifyrun-services/README.md (stream spec)
+  - docs/proposals/verifyrun-disposable-postgres/README.md (Implementation stages, stage 3; Recommended shape steps 2 to 7; Threat model; Tests to write first)
+  - "D2 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387005341"
+  - "D3 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387099239"
+  - "D3 clarification: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387431495"
+  - "D5 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387390762"
+  - "D4 ruling: https://github.com/medici-finance/assay/issues/8271#issuecomment-7387134448"
+  - freshness-checked 2026-12-03 @ 99918498be (origin/main)
+exec-tier: strong
+exec-tier-why: "Process lifecycle inside nested namespaces, fail-closed classification on every path, and a credential that must never reach a record."
+domain: complicated
+consumers:
+  - "statusgen/verifyrun.go (the --service-lane flag, the lane choke point, the witness Result cell): fixed-here"
+  - "statusgen/netns.go (read only: netnsWrapperArgv stays the only namespace argv builder): fixed-here"
+  - "images/verify-runner/witness.sh (the brief-run verifyrun command line only): fixed-here"
+  - "statusgen/verifyrun-netns-mutations.json: fixed-here"
+  - "docs/verify-row-strength.md (\"What an admitted row can reach\", :307-324, the allow-list statement statusgen/verifieradmission.go:214-216 relies on): fixed-here"
+  - "span lines for service evidence: out-of-scope (D4=A; the span-lines proposal, open decision O1)"
+  - "the plain host lane and the host container-netns lane: out-of-scope (D3; tagged rows stay could-not-check there)"
+---
+
+# Brief 03 — Disposable PostgreSQL lane for tagged rows in the witness Job
+
+## Context
+
+files: statusgen/verifyrun.go, statusgen/verifyrun-netns-mutations.json, images/verify-runner/witness.sh, docs/verify-row-strength.md, statusgen/ (new test files only)
+
+facts:
+- The witness Job enters `unshare --user --map-root-user --net` once, behind statusgen's
+  `__verifyrun-netns` helper, and runs `verifyrun --sandbox container-netns` inside it
+  (`images/verify-runner/witness.sh:146`-`:153`; the brief-run command at `:307`-`:309`).
+- `netnsWrapperArgv` (`statusgen/netns.go:68`) is the one place a namespace argv is built.
+- In container-netns mode verifyrun runs `loopbackOnlyPrecheck`
+  (`statusgen/verifysandbox.go:89`) once and runs every row in the container's single
+  namespace (`runWitnessesSandboxed`, `statusgen/verifyrun.go:1774`).
+- The `--sandbox` flag is defined at `statusgen/verifyrun.go:2530`. The Result cell carries
+  `sandbox=<mode>` (`:231`).
+- The host container-netns lane passes the same `--sandbox container-netns`, so that flag
+  cannot select the lane. A host container with `seccomp=unconfined` already appears in
+  this tree (`statusgen/testdata/heldscope-4294/brief-02.md`), so a successful nested
+  `unshare` cannot select it either (design page, "The Job-only signal").
+- Brief 02 supplies the redaction set, the origin record and the add-back path. Brief 01
+  supplies the binaries.
+- The CI fixture accepts only the DSN shape
+  `postgresql://<user>:<password>@127.0.0.1:<port>/postgres?sslmode=disable`
+  (`workflow/internal/pgtest/fixture.go`, `pgtest.Parse`).
+
+Design-fit: D3 (as clarified). The server runs in the run's shared namespace in the witness
+Job, one per tagged row, started before the row and torn down before the next row starts,
+and no row runs concurrently while it is up. D2: one generated credential per row, valid on
+that row's server only, dead at teardown. D5: the fixture role is
+`LOGIN CREATEDB CREATEROLE NOSUPERUSER`. `LOGIN` is not a grant: it is what lets the role
+connect at all. The D5-ruled grants are exactly `CREATEDB CREATEROLE NOSUPERUSER`. D4=A: the evidence goes in the existing witness
+cells.
+
+## Human decision
+
+D2, D3 (with its clarification), D4 and D5 are ruled. The human act at done is acceptance
+of the fail-closed table below and the security review. No new option is open.
+
+## Ground rules
+
+- One choke point in statusgen starts, injects and tears down. Nothing else starts a server.
+- The lane runs only with `--sandbox container-netns` **and** `--service-lane witness-job`,
+  and only after the helper has approved the namespace. It is never inferred from the
+  environment.
+- Every failure is could-not-check, never pass and never the row's own fail. A row whose
+  teardown fails loses its verdict even when its command passed.
+- The DSN is set only through brief 02's add-back path, after the scrub, on that row only.
+
+## Task
+
+1. Add `--service-lane witness-job`. Refuse it, before any row runs, without
+   `--sandbox container-netns`, without an admission receipt, or with another value.
+2. The choke point, per `service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN` row: a fresh
+   0700 data directory under the row's scratch; `initdb` and `postgres` in a nested user
+   namespace mapping one non-zero uid (network namespace shared); listen on `127.0.0.1` and a
+   socket directory in the row's scratch at a per-row port; two random passwords (bootstrap
+   superuser, fixture role `LOGIN CREATEDB CREATEROLE NOSUPERUSER`); bounded readiness; then
+   set the DSN through brief 02's path with origin `generated`, replacing any inherited value.
+   Client authentication is a password method (`scram-sha-256`) on both the Unix socket and
+   loopback: `initdb -A scram-sha-256` with the bootstrap password read from a file in the
+   row's scratch, or explicit `pg_hba.conf` lines to the same effect, and no entry that
+   admits a connection without a password. `initdb`'s default admits those connections
+   without one, and then D2's "valid only on that row's own server" would not hold.
+3. Teardown when the row's process group ends (exit, timeout or signal): `immediate` stop,
+   remove the data directory, confirm no server process of the row survives.
+4. Serialize: while a service is up no other row starts; the next row starts only after
+   teardown is confirmed.
+5. Fail closed (could-not-check): no binaries; plain host lane; tagged row without the flag;
+   failed `initdb`, start or readiness; refused nested `unshare`; teardown not confirmed;
+   redaction set or origin record not built.
+6. Witness: the row's Result cell carries `service-lane=witness-job` beside `sandbox=<mode>`;
+   the note carries the server version, the run's `Container-Image` digest, the teardown
+   result and the origin record.
+7. `witness.sh`: add `--service-lane witness-job` to the brief-run `verifyrun` command inside
+   `netns_run`. No other caller passes it.
+8. Add every mutation below to `verifyrun-netns-mutations.json`.
+9. **Doc.** In `docs/verify-row-strength.md`, "What an admitted row can reach" (:307-324),
+   add the lane's generated DSN to what the run hands a tagged row itself, only under
+   `--service-lane witness-job`. Every other variable is still dropped, so the statement
+   `statusgen/verifieradmission.go:214-216` relies on stays true.
+
+## Verify
+
+Rows 1 to 7 run with fake `unshare`, `initdb`, `postgres` and `pg_ctl` on PATH where a real
+server is not needed; rows 8 and 9 need the real binaries and runs in the witness Job.
+
+| # | Class | Command | Expect |
+|---|---|---|---|
+| 1 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneFlag$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneFlag ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. `--service-lane witness-job` without `--sandbox container-netns`, without an admission receipt, or with another value exits before any row runs; a row the lane ran carries `service-lane=witness-job` in its Result cell; mutations: accept the flag alone; drop the witness cell; each must fail the named test |
+| 2 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneFailsClosed$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneFailsClosed ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. No binaries, a failed `initdb`, a failed start, a readiness timeout, the plain host lane, container-netns without `--service-lane witness-job` even when the nested `unshare` succeeds, and a refused nested `unshare` each give could-not-check; mutations: map any of them to pass or run without the lane; allow the plain host lane; infer the lane from a successful nested `unshare`; start the server without the nested namespace; each must fail the named test |
+| 3 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneInjectsTaggedOnly$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneInjectsTaggedOnly ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. A tagged row receives a generated DSN in the `pgtest.Parse` shape; an untagged row in the same run receives none; a bare `service:disposable-postgres` row gets no server; on a tagged row the generated DSN replaces an inherited one and its origin is `generated`; mutations: inject for every row; start the lane on a bare tag; let the inherited DSN win; each must fail the named test |
+| 4 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneTeardown$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneTeardown ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. Teardown leaves no server process and no data directory after a passing, a failing and a timed-out row; a surviving server process makes the row could-not-check and withdraws a passing verdict; mutations: skip teardown on failure or timeout; ignore survivors; each must fail the named test |
+| 5 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneSerializes$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneSerializes ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. While a tagged row's server is up no other row starts; the next row starts only after teardown is confirmed; mutation: start the next row before teardown completes, and the named test must fail |
+| 6 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneRedactsCredentials$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneRedactsCredentials ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. A row that echoes its DSN and both passwords leaves none of them in the captured output, the output-hash input, the witness or stderr; the fixture role is created `NOSUPERUSER`; mutations: remove one value from the redaction set; grant `SUPERUSER`; each must fail the named test |
+| 7 | check:ci +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneAfterHelper$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneAfterHelper ' "$out")` | exit 0 and named PASS; fail-first: absent at the base. `netnsWrapperArgv` stays the only namespace argv builder, and the server starts only after the helper has approved; `witness.sh` passes `--service-lane witness-job` on its brief-run command and nowhere else; mutation: start the server before the helper, and the named test must fail |
+| 8 | check +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneRealServer$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneRealServer ' "$out")` | exit 0 and named PASS, run inside the witness Job image with the brief-01 binaries; fail-first: absent at the base. A tagged row's DSN connects as the fixture role; from the runner's own namespace the server's port is refused while the row runs; after teardown no `postgres` process and no data directory remain; mutation: listen on a non-loopback address, and the named test must fail |
+| 9 | check +flow +mutation | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && go test -run '^TestServiceLaneRequiresPassword$' -count=1 -v . > "$out" 2>&1 && grep -q -- '--- PASS: TestServiceLaneRequiresPassword ' "$out")` | exit 0 and named PASS, run inside the witness Job image with the brief-01 binaries; fail-first: absent at the base. While a tagged row's server is up, a connection as the fixture role or the bootstrap superuser with a wrong password, and one with no password, are each refused, over the Unix socket and over loopback; the row's own DSN still connects; mutation: create the cluster with `initdb`'s default client authentication, and the named test must fail |
+| 10 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && for t in TestNetnsWrapperArgvShape TestNetnsIsolationProblem TestNetnsRefusalIsCouldNotRun TestSandboxPrecheckLoopback TestSandboxWitnessRecordsMode TestSandboxFlagRefusals TestContainerNetnsReceipt TestAdmittedScrubbedInputCouldNotRun; do if ! go test -run "^$t\$" -count=1 -v . > "$out" 2>&1; then exit 1; fi; if ! grep -q -- "--- PASS: $t " "$out"; then exit 1; fi; done)` | exit 0; each existing test is run alone and prints its own named PASS; the namespace proof, the sandbox modes, the receipt and the untagged-row scrub are unchanged |
+| 11 | check:ci | `statusgen --consumers --brief verifyrun-services/03 --base $(git merge-base origin/main HEAD)` | exit 0; fixed-here sites and follow-up references corroborate; out-of-scope judgments remain UNCHECKED and reviewer-owned; completeness is not proved |
+| 12 | check | `statusgen --root . --lint --diff-base $(git merge-base refs/remotes/origin/main HEAD)` | pre-merge, on the implementation branch: exit 0 and `0 diff-introduced problem(s)` |
+
+Pre-mortem (threat model):
+- The lane runs on the host container lane because the nested `unshare` happened to work.
+  Row 2 catches it.
+- A server outlives its row and a later row reaches it. Rows 4 and 5 catch it.
+- The DSN or a password is written to a record. Row 6 catches it.
+- The server listens beyond loopback. Row 8 catches it.
+- The server admits a connection without the row's password. Row 9 catches it.
+- The lane starts before the namespace is proved. Row 7 catches it.
+- A stray non-server process left by a row reaches a later row's server. Accepted residual
+  risk (design page, "Same-run readers"): same reach as today's same-uid concession.
+
+The implementation must create the exact named tests. An empty go-test match is not a PASS.
+
+## Evidence
+
+<!-- Independent verifier appends one row per Verify command after implementation. -->
+
+## Review
+
+Security review owes: the flag's refusals, every fail-closed path, the teardown and
+survivor check, the serialization, and the redaction of every sink.

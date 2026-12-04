@@ -32,13 +32,15 @@ domain: complicated
 consumers:
   - "each consumer repo's .assay-versions, regen workflow and brief migration: out-of-scope (each consumer repo tracks its own rollout on its own board; re-scoped in version 2)"
   - "tools/desk/cmd/deskreconcile/reconcile.go: out-of-scope (calls `statusgen reconcile --backfill --apply`; Task 4 keeps the flag, so this caller is unchanged)"
-version: 2
+version: 3
 id: 3535fcb8-1d38-4a68-b59d-202985f32264
 ---
 
 # Brief 07 — rollout + backfill
 
 ## Context
+**Version 3.** Row 2 reads every stream’s board declaration and table markers. Its exit status records discovery or scan failures. The version 2 run below is historical evidence.
+
 **Re-scoped (version 2).** This brief now covers this repo only. Version 1 also carried
 the rollout to each consumer repo (old Task 2), a consumer-side overlay re-stage of the
 spec docs and desk skills (old Task 3), and retiring the `--backfill` fallback once every
@@ -106,7 +108,7 @@ Every row runs from the repository root on `main`.
 | # | Class | Command | Expect |
 |---|-------|---------|--------|
 | 1 | check:ci | `ls docs/streams/board-drift-*.md \| wc -l` | a number ≥ 1 (this repo's committed drift reports) |
-| 2 | check | `statusgen --root . --lint 2>&1 \| awk '/ungenerated board/{n++} END{print n+0}'` | `0` (no stream board in this repo is left ungenerated) |
+| 2 | check | `(cd statusgen && GOWORK=off go run . regen --check-generated --root ..)` | exit 0 and a positive number of checked stream boards with zero ungenerated or unmarked. A failed or empty scan exits nonzero. |
 | 3 | check:ci | `grep -c '^  schedule:' .github/workflows/assay-statusgen.yml` | `1` (the board workflow carries the scheduled reconcile trigger) |
 | 4 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^TestReconcileJobStatusgenArgs$' . > "$out" && grep -q -- '--- PASS: TestReconcileJobStatusgenArgs ' "$out")` | exit 0; named PASS (the scheduled job's run blocks, extracted from the workflow, call `reconcile --apply` with no `--backfill`) |
 | 5 | check:ci | `(cd statusgen && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -timeout 300s -v -run '^(TestApplyReconcileWrites_TodoToImplemented\|TestApplyReconcileWrites_DoneRowImmutable\|TestApplyReconcileWrites_NeverTouchesHumanStamp)$' . > "$out" && grep -c -- '^--- PASS: TestApplyReconcileWrites_' "$out")` | `3` (top-level PASS lines only), the three named cases: (a) a fixture `todo` row with a merged-PR witness becomes `implemented` under `reconcile --backfill --apply`; (b) a `done`/`verified` row is left byte-for-byte untouched even when fed a fresh `implemented` witness; (c) a row already carrying a `human:<name>` stamp (in Reviewed) is left untouched — the write never touches anything but the Status cell |

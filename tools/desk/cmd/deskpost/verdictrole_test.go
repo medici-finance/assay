@@ -41,7 +41,7 @@ func TestVerdictCallerRole(t *testing.T) {
 					t.Fatalf("loop %s %s: exit=%d reviews=%d network=%d; want refused before mint/read/write\n%s",
 						loop, lane.name, code, f.postedReview, len(f.hits), errBuf.String())
 				}
-				for _, want := range []string{"#6069", "reviewer", "pr-review-desk"} {
+				for _, want := range []string{"#6069", "reviewer", "review-desk window"} {
 					if !strings.Contains(errBuf.String(), want) {
 						t.Errorf("refusal missing %q: %s", want, errBuf.String())
 					}

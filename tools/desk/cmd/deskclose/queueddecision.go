@@ -65,7 +65,7 @@ func verifyQueueReply(it item, ruling ghComment, thread []deskkit.Comment, idx i
 // proof requirement on retry when the remaining decided label was applied by
 // an App. Pre-existing manual dispositions retain their original close path.
 func decisionQueueHistory(r triageReq, it item) (*deskkit.LabelHistory, error) {
-	if !hasLabel(it, labelNeedsDecision) && !hasLabel(it, dispositionHumanDecided) {
+	if !hasPendingDecision(it) && !hasLabel(it, dispositionHumanDecided) {
 		return nil, nil
 	}
 	fg, fr, err := forgeForFn(r.repo)
@@ -76,7 +76,7 @@ func decisionQueueHistory(r triageReq, it item) (*deskkit.LabelHistory, error) {
 	if err != nil || history == nil || !history.Complete {
 		return nil, deskkit.Unverifiable("could-not-check the decision issue's label history", err)
 	}
-	if hasLabel(it, labelNeedsDecision) {
+	if hasPendingDecision(it) {
 		return history, nil
 	}
 	for i := len(history.Events) - 1; i >= 0; i-- {
@@ -109,7 +109,7 @@ func verifyDecisionRound(fg deskkit.Forge, fr deskkit.ForgeRepo, n int, rulingTi
 		return nil
 	}
 	for _, e := range labels.Events {
-		if !e.Removed && (e.Name == "" || strings.EqualFold(e.Name, labelNeedsDecision)) {
+		if !e.Removed && (e.Name == "" || isPendingDecisionLabel(e.Name)) {
 			if err := check(e.CreatedAt); err != nil {
 				return err
 			}
@@ -129,7 +129,8 @@ func verifyDecisionRound(fg deskkit.Forge, fr deskkit.ForgeRepo, n int, rulingTi
 	return nil
 }
 
-// Add and observe the decided label before removing the queue label. Some
+// Add and observe the decided label before removing the queue labels (every
+// pending spelling the issue carries, legacy included). Some
 // backends remove first in a combined change. A failed add must leave the
 // original queue visible; an interrupted transition can resume with both labels.
 func moveDecidedLabels(r triageReq, it item, a *auditCtx) error {
@@ -137,13 +138,15 @@ func moveDecidedLabels(r triageReq, it item, a *auditCtx) error {
 	if err != nil {
 		return err
 	}
-	for _, step := range []struct {
+	type labelStep struct {
 		name string
 		want bool
-	}{
-		{dispositionHumanDecided, true},
-		{labelNeedsDecision, false},
-	} {
+	}
+	steps := []labelStep{{dispositionHumanDecided, true}}
+	for _, name := range pendingDecisionLabels {
+		steps = append(steps, labelStep{name, false})
+	}
+	for _, step := range steps {
 		if hasLabel(it, step.name) == step.want {
 			continue
 		}

@@ -54,8 +54,9 @@ func (p Policy) shortfall(size int64, outside *int64, free *uint64) *LaunchShort
 	if s.SizeOverBytes == 0 && s.FreeShortBytes == 0 {
 		return nil
 	}
-	// Only pressure lets a clean remove whole roots, mod/ included. Below the
-	// high-water mark and without pressure a clean trims nothing.
+	// Only pressure lets a clean remove whole roots, mod/ included. Over the
+	// high-water mark, or short of the free-space margin, a clean trims the
+	// compiler cache only (see checkMode).
 	pressed := size > p.Budget || (free != nil && *free < p.Floor)
 	held := !pressed && outside != nil && *outside > p.HighWater()
 	// removable is the most one clean could take, an upper bound.
@@ -63,9 +64,9 @@ func (p Policy) shortfall(size int64, outside *int64, free *uint64) *LaunchShort
 	switch {
 	case pressed:
 		removable = size
-	case s.SizeOverBytes > 0 && outside != nil:
+	case outside != nil:
 		removable = size - *outside
-	case s.SizeOverBytes > 0:
+	default:
 		removable = size
 	}
 	cannot := (s.SizeOverBytes > 0 && held) || uint64(max(removable, 0)) < s.FreeShortBytes
@@ -97,8 +98,10 @@ func (p Policy) shortfall(size int64, outside *int64, free *uint64) *LaunchShort
 	if s.FreeShortBytes > 0 {
 		free := fmt.Sprintf("free at least %d bytes on the cache filesystem", s.FreeShortBytes)
 		if s.SizeOverBytes == 0 {
-			if !pressed {
-				free = "a clean trims no cache data at this level, so " + free
+			if !pressed && cannot {
+				free = "a clean trims only compiler-cache entries at this level, so " + free
+			} else if !pressed {
+				free += fmt.Sprintf(" (a clean takes only compiler-cache entries unused for %s)", p.MinAge())
 			}
 			if cannot && !pressed && size > 0 && uint64(size) >= s.FreeShortBytes {
 				free += wipeOption

@@ -1,6 +1,6 @@
 package main
 
-// scanrefusal_test.go — scenario test for the pr-review-desk rule "a scan refusal on a
+// scanrefusal_test.go — scenario test for the review-desk rule "a scan refusal on a
 // verdict body is a STOP — never reword it", and its reviewer-kit twin (review kit §12).
 //
 // THE FIELD FAILURE. deskpost refused a reviewer's request-changes body on the content scan
@@ -31,9 +31,9 @@ import (
 )
 
 const (
-	scanRefusalSkillPath = "../../../../plugins/assay/skills/pr-review-desk/SKILL.md"
+	scanRefusalSkillPath = "../../../../plugins/assay/skills/review-desk/SKILL.md"
 	scanRefusalHeading   = "A scan refusal on a verdict body is a STOP — never reword it"
-	verdictFormatPath    = "../../../../plugins/assay/skills/pr-review-desk/references/verdict-format.md"
+	verdictFormatPath    = "../../../../plugins/assay/skills/review-desk/references/verdict-format.md"
 	verdictMechanics     = "Verdict mechanics"
 )
 
@@ -374,11 +374,11 @@ func scanRefusalSection(t *testing.T) string {
 	t.Helper()
 	raw, err := os.ReadFile(scanRefusalSkillPath)
 	if err != nil {
-		t.Fatalf("cannot read the pr-review-desk skill (could-not-check is a failure): %v", err)
+		t.Fatalf("cannot read the review-desk skill (could-not-check is a failure): %v", err)
 	}
 	s := clauseBody(string(raw), scanRefusalHeading)
 	if s == "" {
-		t.Fatalf("pr-review-desk skill carries no %q section — a desk refused on a verdict body "+
+		t.Fatalf("review-desk skill carries no %q section — a desk refused on a verdict body "+
 			"has no rule against rewording it", scanRefusalHeading)
 	}
 	return s

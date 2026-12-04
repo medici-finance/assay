@@ -13,11 +13,15 @@ Identify what the reader already knows, what is new to them, why the question ma
 
 For an unfamiliar subject, establish the practical problem, explain the idea in ordinary terms and walk through a concrete example before asking the reader to weigh limitations. A reader already trying to diagnose a failure can start with the symptom. Let the opening earn the lesson, develop it where the evidence lands, and close with an action or inference the reader can make using what the article taught.
 
+In the brief, name the relationship the reader should see at a glance. Include an opening visual overview in the first full draft by default, just after the lead has given the reader enough context to read it. A flow can show where a quantity went, a timeline what changed when, and a comparison table how alternatives differ. Choose the simplest form the medium supports. A prose-only request, or a story whose lead already conveys the whole relationship, can keep a prose opening. A cover image alone does not explain a relationship.
+
 ## Draft from the evidence
 
 Trace each claim that carries the conclusion to the supplied evidence. This includes qualitative and causal claims. For measurements, keep the population, comparison, denominator and material conditions with the result. Distinguish what a source reports, what the author independently verified and what a worked example illustrates. When evidence is missing, narrow the claim, attribute it or identify the question that remains open.
 
 Put qualifications where losing them would change the reader’s conclusion. Put lengthy queries and calculation receipts in supporting material unless reproducing them is the reader’s task. When an introduction promises the reader can try a tool or method, use the worked example to show their first request or action, the input they can substitute and what to look for in the result. In a tutorial, keep each runnable step with its expected observation. When a figure explains a mechanism, give it labels, units where relevant, and a caption that lets a reader recover the point. Read the article without the surrounding conversation and check that it still works.
+
+Give the overview a source the reader can check. Label units and scope, and carry any material uncertainty into the figure itself. For example, if records show a purchase and a later transfer by the same wallet, a continuous band can imply the very same funds moved onward. Show the two observations separately. In an interactive article, link groups to their supporting records when those records are available. Keep the overview understandable without interaction.
 
 ## Revise and judge
 

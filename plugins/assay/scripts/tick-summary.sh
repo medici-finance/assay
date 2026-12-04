@@ -51,9 +51,11 @@ set -uo pipefail
 
 VERSION="1"
 
-# The five public desk role names. A role outside this set is a typo or a role
-# that has no standing loop, and either way the line is not a desk tick.
-ROLES="the-desk intake-desk worker-desk pr-review-desk verify-desk"
+# The five public desk role names, plus pr-review-desk: the retired name of
+# review-desk, still accepted so a window that has not been relaunched since the
+# rename keeps passing. A role outside this set is a typo or a role that has no
+# standing loop, and either way the line is not a desk tick.
+ROLES="the-desk intake-desk worker-desk review-desk pr-review-desk verify-desk"
 
 # The closed outcome set, in the reference's order.
 OUTCOMES="ok noop refused could-not-check"
@@ -65,7 +67,7 @@ OUTCOMES="ok noop refused could-not-check"
 # Kept as one string so `regexp` prints exactly what `validate` applies — a
 # second copy for documentation is the copy that goes stale.
 COUNT='([0-9]+|-)'
-GRAMMAR="^tick role=(the-desk|intake-desk|worker-desk|pr-review-desk|verify-desk) outcome=(ok|noop|refused|could-not-check) swept=${COUNT} acted=${COUNT} filed=${COUNT} duration=[0-9]+\$"
+GRAMMAR="^tick role=(the-desk|intake-desk|worker-desk|review-desk|pr-review-desk|verify-desk) outcome=(ok|noop|refused|could-not-check) swept=${COUNT} acted=${COUNT} filed=${COUNT} duration=[0-9]+\$"
 
 usage() {
   sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'

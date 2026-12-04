@@ -1,0 +1,38 @@
+[
+  {
+    "filename": "changelog/unified-standing-desk-delivery.md",
+    "status": "added"
+  },
+  {
+    "filename": "docs/streams/desk-tools/brief-39-extract-shared-review-observation-and-pure-planning-contracts.md",
+    "status": "modified"
+  },
+  {
+    "filename": "docs/streams/desk-tools/brief-42-narrow-issue-discovery-projections-before-enrichment.md",
+    "status": "modified"
+  },
+  {
+    "filename": "docs/streams/desk-tools/brief-44-qualify-complete-workflow-cost-and-last-consumer-retirement.md",
+    "status": "modified"
+  },
+  {
+    "filename": "docs/streams/graph-execution/README.md",
+    "status": "modified"
+  },
+  {
+    "filename": "docs/streams/graph-execution/brief-22-local-harness-adapter.md",
+    "status": "modified"
+  },
+  {
+    "filename": "docs/streams/graph-execution/brief-26-shared-loop-admin.md",
+    "status": "modified"
+  },
+  {
+    "filename": "docs/streams/graph-execution/brief-27-standing-desk-loop-admin.md",
+    "status": "modified"
+  },
+  {
+    "filename": "docs/streams/graph-execution/task-workflow-program.md",
+    "status": "modified"
+  }
+]

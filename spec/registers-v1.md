@@ -459,7 +459,7 @@ is not backfilled):
 | Key | Value | A conforming linter MUST report a PROBLEM when |
 |---|---|---|
 | `triaged` | a date (`YYYY-MM-DD`) or an RFC3339 timestamp | the value parses as neither |
-| `triaged-by` | one member of the closed role set: `the-desk`, `worker-desk`, `pr-review-desk`, `verify-desk`, `intake-desk`, `driver` | the value is not a member. Membership is checked against the list, never a pattern, so a person's login is always a PROBLEM. The PROBLEM quotes the value only up to the longest member's length |
+| `triaged-by` | one member of the closed role set: `the-desk`, `worker-desk`, `review-desk`, `verify-desk`, `intake-desk`, `driver`, plus `pr-review-desk`, the retired alias of `review-desk`, which stays valid for stamps already written | the value is not a member. Membership is checked against the list, never a pattern, so a person's login is always a PROBLEM. The PROBLEM quotes the value only up to the longest member's length |
 | `triager-tier` | `any` or `strong` | the value is anything else, such as a vendor model name |
 
 An absent key is legal. The register is committed to git, which is why no key may carry a person's

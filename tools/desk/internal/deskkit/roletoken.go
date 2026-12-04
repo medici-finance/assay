@@ -39,11 +39,11 @@ import (
 // IDENTITY — and keeping them separate is why a session names its role once rather than
 // spelling both halves at every call site and eventually spelling them apart.
 var loopTokenRoles = map[string]string{
-	"the-desk":       "desk",
-	"worker-desk":    "worker",
-	"pr-review-desk": "reviewer",
-	"verify-desk":    "verifier",
-	"intake-desk":    "issue-loop",
+	"the-desk":    "desk",
+	"worker-desk": "worker",
+	"review-desk": "reviewer",
+	"verify-desk": "verifier",
+	"intake-desk": "issue-loop",
 }
 
 // LoopTokenRoles returns a COPY of the loop-to-App-role table, so a caller that ranges
@@ -58,8 +58,16 @@ func LoopTokenRoles() map[string]string {
 
 // TokenRoleForLoop returns the App role a loop acts under. ok=false means the loop has no
 // App identity — which is a refusal at every call site, never a default role.
+//
+// The loop is resolved through the loop-name registry (CanonicalLoopName) FIRST, so a
+// window still presenting a retired spelling (`pr-review-desk`, `batch-fanout`) mints the
+// same App role as its canonical name. An unknown name stays ok=false.
 func TokenRoleForLoop(loop string) (role string, ok bool) {
-	r, ok := loopTokenRoles[loop]
+	canonical, known := CanonicalLoopName(loop)
+	if !known {
+		return "", false
+	}
+	r, ok := loopTokenRoles[canonical]
 	return r, ok
 }
 

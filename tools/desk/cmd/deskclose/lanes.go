@@ -361,6 +361,35 @@ func hasLabel(it item, want string) bool {
 	return false
 }
 
+// hasPendingDecision reports whether the item carries any pending-decision label, current
+// or legacy spelling (pendingDecisionLabels). It is the one read of that state.
+func hasPendingDecision(it item) bool {
+	return len(pendingDecisionOn(it)) > 0
+}
+
+// pendingDecisionOn lists the pending-decision labels the item carries, in
+// pendingDecisionLabels order.
+func pendingDecisionOn(it item) []string {
+	var on []string
+	for _, want := range pendingDecisionLabels {
+		if hasLabel(it, want) {
+			on = append(on, want)
+		}
+	}
+	return on
+}
+
+// isPendingDecisionLabel reports whether a label name (from a label event, say) is one of
+// the pending-decision spellings.
+func isPendingDecisionLabel(name string) bool {
+	for _, want := range pendingDecisionLabels {
+		if strings.EqualFold(strings.TrimSpace(name), want) {
+			return true
+		}
+	}
+	return false
+}
+
 // applyVerifyGateRefire is the lane's own precondition chain. Fixed order:
 //
 //  1. role gate                 — verifier session, or nothing runs

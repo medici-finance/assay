@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -34,7 +37,12 @@ type Report struct {
 	Before        Measurement `json:"before"`
 	After         Measurement `json:"after"`
 	SkippedActive []string    `json:"skipped_active"`
-	Reclaimed     int64       `json:"reclaimed_logical_bytes"`
+	// SweptStale names the consumer records this pass proved stale and
+	// removed (a dry run: would remove): records whose child process group
+	// had no process left and whose holder lock could be taken, so no process
+	// that stayed in the group or kept the lock is alive. Absent when none.
+	SweptStale []string `json:"swept_stale,omitempty"`
+	Reclaimed  int64    `json:"reclaimed_logical_bytes"`
 	// TrimmedBuild counts compiler-cache entries removed by the age trim, and
 	// TrimmedBuildBytes their summed logical sizes. Unlike Reclaimed (a
 	// before/after difference that concurrent builds can blur), these are
@@ -58,6 +66,10 @@ type Report struct {
 	// is absent when the policy exports no GOTMPDIR or the directory does not
 	// exist yet, so such a pass serializes exactly as before the sweep existed.
 	Tmp *TmpSweep `json:"tmp_sweep,omitempty"`
+	// Wipe marks a pass run by an explicit wipe, so a launch refusing a wipe
+	// that did not end clean can name the clean that must follow it. Absent
+	// on every other pass, which serializes exactly as before.
+	Wipe bool `json:"wipe,omitempty"`
 	// reclaimable marks a bounded launch refusal that one explicit clean can
 	// clear: the recorded size or free-space margin, or a measurement that is
 	// aged, unstamped, future-dated, missing or overtaken by a top-level
@@ -88,7 +100,7 @@ func (r Report) Reclaimable() bool { return r.reclaimable }
 // touches). A shortfall is reported, never forced: the floor is not relaxed
 // to reach the target.
 type LowWaterTrim struct {
-	// Trigger is "pressure", "high-water" or "wipe".
+	// Trigger is "pressure", "high-water", "margin" or "wipe".
 	Trigger       string `json:"trigger"`
 	TargetBytes   int64  `json:"target_bytes"`
 	MinAgeSeconds int64  `json:"min_age_seconds"`
@@ -330,6 +342,9 @@ func (m *manager) active() ([]string, error) {
 	}
 	var active []string
 	for _, d := range entries {
+		if holderSidecar(d.Name()) {
+			continue
+		}
 		if len(d.Name()) > 7 && d.Name()[:7] == "active-" {
 			st, err := m.r.Lstat(d.Name())
 			if err != nil {
@@ -351,7 +366,7 @@ func (m *manager) check(dry bool) Report {
 }
 
 func (m *manager) checkMode(dry, wipe bool) Report {
-	r := Report{Schema: schema, Policy: m.p, Filesystem: filesystemName(m.dev), DryRun: dry, Outcome: "checked-clean"}
+	r := Report{Schema: schema, Policy: m.p, Filesystem: filesystemName(m.dev), DryRun: dry, Outcome: "checked-clean", Wipe: wipe}
 	if m.scanLimit == 0 {
 		limit, err := deskkit.MaintenanceEntryLimit()
 		if err != nil {
@@ -387,7 +402,7 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 		r.Before.AvailableBytes = &free
 	}
 	var err error
-	r.SkippedActive, err = m.active()
+	r.SkippedActive, r.SweptStale, err = m.liveRecords(dry)
 	if err != nil {
 		r.Failures = append(r.Failures, "active custody: "+err.Error())
 	}
@@ -404,6 +419,14 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	// existed. Every other pass that has cause to act trims instead.
 	whole := (wipe || pressed) && len(r.SkippedActive) == 0
 	var tr trimResult
+	// short is how far free space sits inside the launch's margin, counted
+	// only when the compiler cache could cover it: below that, emptying
+	// build/ cannot clear the margin, and the shortfall says so instead of a
+	// clean evicting warm entries on every pass for nothing.
+	short := m.p.marginShort(r.Before)
+	if uint64(max(r.Before.buildBytes, 0)) < short {
+		short = 0
+	}
 	trigger := ""
 	switch {
 	case wipe:
@@ -412,6 +435,12 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 		trigger = "pressure"
 	case highWater(r.Before, m.p):
 		trigger = "high-water"
+	case short > 0:
+		// Free space above the floor but inside the launch margin (floor
+		// plus a quarter of the budget): the same margin a bounded launch
+		// refuses on, so the clean its refusal names acts on it. Only the
+		// build trim ever runs for it, records or none.
+		trigger = "margin"
 	}
 	if len(r.Failures) == 0 && trigger != "" && !whole && !dry {
 		// Live consumer records protect mod/, gopath/ and whole-root removal,
@@ -425,7 +454,15 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 		// gopath/ are left to the records.
 		target := m.p.LowWater()
 		trimTo := target
+		aged := true
 		switch {
+		case trigger == "margin":
+			// Free space alone is short: take exactly the bytes the margin
+			// is short, oldest first, and stop there. Neither the low-water
+			// mark nor the age trim applies, so a cache that is otherwise
+			// within policy stays as warm as the margin allows.
+			target = marginTarget(*r.Before.LogicalBytes, short)
+			trimTo, aged = target, false
 		case wipe:
 			target, trimTo = 0, 0
 		case *r.Before.LogicalBytes-r.Before.buildBytes > target:
@@ -437,7 +474,7 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 			// names the untrimmable bytes as the shortfall.
 			trimTo = *r.Before.LogicalBytes
 		}
-		tr = m.trimBuild(time.Now(), *r.Before.LogicalBytes, trimTo)
+		tr = m.trimBuild(time.Now(), *r.Before.LogicalBytes, trimTo, aged)
 		r.TrimmedBuild, r.TrimmedBuildBytes = tr.n, tr.bytes
 		removed = tr.n > 0
 		// A pass that selected nothing and refused nothing changed nothing,
@@ -476,13 +513,21 @@ func (m *manager) checkMode(dry, wipe bool) Report {
 	if r.LowWater != nil {
 		r.LowWater.settle(r.After, tr)
 	}
+	// The outcome is decided by the final measurement alone, never by which
+	// pass took it or by the consumer records it found (#8132): a wipe that
+	// kept live consumers' data but left no pressure has measured a cache
+	// within policy, and recording anything else makes admission refuse that
+	// cache until a second, identical measurement replaces the record.
 	if len(r.Failures) > 0 {
 		r.Outcome = "could-not-check"
 		r.Reason = "partial cache measurement or cleanup; inspect failures"
-	} else if (wipe && len(r.SkippedActive) > 0) || pressure(r.After, m.p) {
+	} else if pressure(r.After, m.p) {
 		r.Outcome = "storage-deferred"
 		r.Reason = fmt.Sprintf("cache uses %d logical bytes (budget %d); filesystem has %d available bytes (floor %d); active consumers %d", *r.After.LogicalBytes, m.p.Budget, *r.After.AvailableBytes, m.p.Floor, len(r.SkippedActive))
 	} else if r.After.LogicalBytes != nil && r.After.AvailableBytes != nil {
+		if wipe && len(r.SkippedActive) > 0 {
+			r.Reason = fmt.Sprintf("wipe kept module data and compiler-cache entries younger than the safety floor for %d active consumer record(s); the measurement after it is within policy", len(r.SkippedActive))
+		}
 		// Clean by measurement is not admissible by margin: say which.
 		outside := *r.After.LogicalBytes - r.After.buildBytes
 		r.LaunchShortfall = m.p.shortfall(*r.After.LogicalBytes, &outside, r.After.AvailableBytes)
@@ -538,7 +583,9 @@ func Wipe(p Policy, dry bool) (Report, error) {
 // returned in the error, so the pass still reports could-not-check. Removal
 // goes through the verified root: Remove for a file (never follows a final
 // symlink) and removeTree, the inactive-cleanup path, for a directory.
-func (m *manager) trimBuild(now time.Time, est, target int64) trimResult {
+// With aged false the age trim is off: the trim stops as soon as the
+// estimate reaches target, whatever the entries' age.
+func (m *manager) trimBuild(now time.Time, est, target int64, aged bool) trimResult {
 	const dir = "build"
 	st, err := m.r.Lstat(dir)
 	if os.IsNotExist(err) {
@@ -594,7 +641,7 @@ func (m *manager) trimBuild(now time.Time, est, target int64) trimResult {
 			res.floor = est > target
 			break
 		}
-		if est <= target && !c.mtime.Before(ageCut) {
+		if est <= target && (!aged || !c.mtime.Before(ageCut)) {
 			break
 		}
 		size, removed, err := m.trimEntry(c.path, floorCut)
@@ -636,6 +683,33 @@ type trimResult struct {
 // highWater reports a measured size above the policy's high-water mark.
 func highWater(v Measurement, p Policy) bool {
 	return v.LogicalBytes != nil && *v.LogicalBytes > p.HighWater()
+}
+
+// marginShort is how far measured free space sits below the free-space margin
+// a bounded launch requires (the floor plus a quarter of the budget, the
+// margin precheck refuses on), or zero when it does not, when free space or
+// size is unknown, or when the configured floor makes the margin unsatisfiable.
+func (p Policy) marginShort(v Measurement) uint64 {
+	if v.LogicalBytes == nil || v.AvailableBytes == nil {
+		return 0
+	}
+	need := p.freeNeed()
+	if need < p.Floor || *v.AvailableBytes >= need {
+		return 0
+	}
+	return need - *v.AvailableBytes
+}
+
+// marginTarget is the logical size a trim must reach to take short bytes off
+// a cache of size bytes, or size itself when nothing is short.
+func marginTarget(size int64, short uint64) int64 {
+	if short == 0 || size <= 0 {
+		return max(size, 0)
+	}
+	if short >= uint64(size) {
+		return 0
+	}
+	return size - int64(short)
 }
 
 // settle records, from the pass's final measurement, whether the trim reached
@@ -935,15 +1009,209 @@ func CheckRecorded(root string, dry bool) (Report, error) {
 	return finish(m, m.check(dry))
 }
 
-// Lease is durable custody, even if the supervisor crashes: while any record
-// is held, mod/ and gopath/ are never reclaimed and no root is removed whole;
-// only compiler-cache entries older than the policy's trim age may be trimmed
-// under pressure (trimBuild). No PID or age is accepted as proof that
+// Lease is durable custody, even if the supervisor crashes: while any live
+// record is held, mod/ and gopath/ are never reclaimed and no root is removed
+// whole; only compiler-cache entries older than the policy's trim age may be
+// trimmed under pressure (trimBuild). No PID or age is accepted as proof that
 // consumers exited.
+//
+// The record file carries an exclusive holder lock (flock) taken before its
+// content is written. The supervisor keeps it open for the consumer's whole
+// lifetime and hands it to the child (Inherit) without close-on-exec, so the
+// child, its exec chain and plain fork/exec descendants that keep the
+// descriptor share it. The kernel drops the lock only when the last
+// descriptor sharing it is closed, or when any holder unlocks it (they share
+// one open file description).
+//
+// A descendant a runtime spawns with only stdio (Python subprocess, Node/Bun
+// child_process) or one that closes the descriptor does not hold the lock, so
+// the record also names the child's process group (process.Starter): the
+// runner starts the child as the leader of a new group, and every descendant
+// stays in it unless it moves itself to another group or session. A record
+// is stale only when its lock can be taken AND that group has no process
+// left (liveRecords).
 type Lease struct {
 	policy Policy
 	record string
 	stale  string
+	holder *os.File
+	// held is the holder lock as deskkit.AcquireHeld took it, and root the
+	// lease's own handle on the cache root, which its Release needs after
+	// the enrolling manager has closed.
+	held *deskkit.HeldLock
+	root *os.Root
+	// size is the record's length: Starting and Started append at it with
+	// positioned writes, never at the descriptor's offset, which the child
+	// tree shares.
+	size int64
+}
+
+// recordLockName is the lock name a consumer record's holder lock carries in
+// its owner record and in any busy-lock report.
+const recordLockName = "cell Go cache consumer record"
+
+// holderSidecar reports whether name is the owner record deskkit.AcquireHeld
+// writes beside a consumer record it locks: "<record>.holder", or that file's
+// in-flight "<record>.holder.<pid>.tmp". It is diagnostic evidence about who
+// took the lock, never a consumer record, so the record listing skips it.
+func holderSidecar(name string) bool {
+	rec, rest, ok := strings.Cut(name, ".holder")
+	if !ok || !recordName(rec) {
+		return false
+	}
+	if rest == "" {
+		return true
+	}
+	pid, ok := strings.CutSuffix(strings.TrimPrefix(rest, "."), ".tmp")
+	if !ok || pid == "" || !strings.HasPrefix(rest, ".") {
+		return false
+	}
+	for _, c := range pid {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// recordName reports whether name is one Acquire gives a consumer record:
+// "active-" and 32 lower-case hex digits.
+func recordName(name string) bool {
+	id, ok := strings.CutPrefix(name, "active-")
+	if !ok || len(id) != 32 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// recordMarker is the second line of a record whose file carries a holder
+// lock. A record without it (written before the lock existed) has no lock a
+// sweep could read, so it is never proved stale: it stays pinned until
+// `recover --confirm-stopped`.
+const recordMarker = "holder-lock-v1"
+
+// recordStarting is the third line of a marked record, appended before the
+// child starts; recordGroup prefixes the fourth, appended once it has: the
+// child's process group. A record that says starting but names no group
+// (the supervisor stopped in between) is never proved stale: a child may
+// have started, in a group no record names.
+const (
+	recordStarting = "starting"
+	recordGroup    = "group "
+)
+
+// recordLimit bounds a record read: a timestamp, the marker, the starting
+// line and the group line.
+const recordLimit = 128
+
+// record is a parsed consumer record. group is 0 until the child's process
+// group is recorded.
+type record struct {
+	at       time.Time
+	marked   bool
+	starting bool
+	group    int
+}
+
+// parseRecord reads a consumer record. A timestamp-only record is a legacy
+// one. A record past its marker must end in a newline, so a read that races
+// the group line's append fails here instead of naming a cut-off group.
+func parseRecord(b []byte) (record, error) {
+	bad := fmt.Errorf("unreadable consumer record")
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(lines[0]))
+	if err != nil || len(lines) > 4 || (len(lines) > 2 && !strings.HasSuffix(string(b), "\n")) {
+		return record{}, bad
+	}
+	r := record{at: at, marked: len(lines) > 1, starting: len(lines) > 2}
+	if (r.marked && lines[1] != recordMarker) || (r.starting && lines[2] != recordStarting) {
+		return record{}, bad
+	}
+	if len(lines) == 4 {
+		g, ok := strings.CutPrefix(lines[3], recordGroup)
+		n, err := strconv.Atoi(g)
+		if !ok || err != nil || n <= 1 || strconv.Itoa(n) != g {
+			return record{}, bad
+		}
+		r.group = n
+	}
+	return r, nil
+}
+
+// Starting records, before the child starts, that a child may be about to
+// (see process.Starter). From here until Started names its group, a crashed
+// supervisor leaves a record pinned until recovery.
+func (l *Lease) Starting() error { return l.appendLine(recordStarting) }
+
+// Started records the started child's pid, which is its process group.
+func (l *Lease) Started(pid int) error {
+	if pid <= 1 {
+		return fmt.Errorf("invalid child pid %d", pid)
+	}
+	return l.appendLine(recordGroup + strconv.Itoa(pid))
+}
+
+func (l *Lease) appendLine(line string) error {
+	if l == nil {
+		return nil
+	}
+	if l.holder == nil {
+		return fmt.Errorf("cache lease already finished")
+	}
+	n, err := l.holder.WriteAt([]byte(line+"\n"), l.size)
+	l.size += int64(n)
+	return errors.Join(err, l.holder.Sync())
+}
+
+// Inherit is the holder lock the supervised child inherits (see
+// process.Inheritor). Nil once the lease has finished, and for a nil lease.
+func (l *Lease) Inherit() []*os.File {
+	if l == nil || l.holder == nil {
+		return nil
+	}
+	return []*os.File{l.holder}
+}
+
+// retained keeps the holder lock of every lease whose finish was not proven
+// clean open until this supervisor exits. Without it the file's finalizer
+// could close it at the next collection and unpin a record while this
+// process, still the supervisor, has not proved its tree stopped.
+var retained struct {
+	sync.Mutex
+	files []*os.File
+}
+
+func (l *Lease) retain() {
+	if l == nil || l.holder == nil {
+		return
+	}
+	retained.Lock()
+	retained.files = append(retained.files, l.holder)
+	retained.Unlock()
+	l.holder, l.held = nil, nil
+	if l.root != nil {
+		_ = l.root.Close()
+		l.root = nil
+	}
+}
+
+// release closes the supervisor's share of the holder lock once its record
+// is gone.
+func (l *Lease) release() error {
+	if l.holder == nil {
+		return nil
+	}
+	err := l.held.Release()
+	if l.root != nil {
+		err = errors.Join(err, l.root.Close())
+	}
+	l.holder, l.held, l.root = nil, nil, nil
+	return err
 }
 
 // Stale is the enrollment's stale-measurement report, or "" when the
@@ -1011,34 +1279,59 @@ func Acquire(env []string) (*Lease, error) {
 		return nil, err
 	}
 	name := "active-" + hex.EncodeToString(id)
-	f, err := m.r.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	// The lease's own handle on the validated root outlives this manager.
+	lr, err := m.r.OpenRoot(".")
 	if err != nil {
 		return nil, err
 	}
-	_, err = f.WriteString(time.Now().UTC().Format(time.RFC3339Nano) + "\n")
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return nil, err
+	f, err := lr.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR|noFollow, 0600)
+	if err != nil {
+		return nil, errors.Join(err, lr.Close())
+	}
+	// The lock is taken before the marker is written, so a record that
+	// carries the marker always had a holder. A crash before the write leaves
+	// a record no sweep can prove stale. A fresh record cannot be busy; if it
+	// ever is, AcquireHeld names the lock and its holder.
+	held, err := deskkit.AcquireHeld(lr, name, f, deskkit.LockSpec{Name: recordLockName})
+	if err != nil {
+		return nil, errors.Join(err, lr.Remove(name), lr.Close())
+	}
+	l := &Lease{policy: *p, record: name, stale: stale, holder: f, held: held, root: lr}
+	n, err := f.WriteString(time.Now().UTC().Format(time.RFC3339Nano) + "\n" + recordMarker + "\n")
+	l.size = int64(n)
+	if err = errors.Join(err, f.Sync()); err != nil {
+		return nil, errors.Join(err, l.release())
 	}
 	// A new enrollment invalidates an in-flight inventory even if the child
 	// exits and releases its active record before that inventory reacquires.
 	if err = m.writeMeta("enrollment", []byte(name)); err != nil {
-		return nil, err
+		return nil, errors.Join(err, l.release())
 	}
-	return &Lease{policy: *p, record: name, stale: stale}, nil
+	return l, nil
 }
 
 // Finish releases only after the process supervisor proves its entire child
-// tree has stopped. Uncertain completion deliberately retains the record.
+// tree has stopped. Uncertain completion deliberately retains the record, and
+// this supervisor's share of its holder lock until the supervisor exits; the
+// record becomes stale only after that, once no descendant still holds the
+// lock (each exited or closed it, or one unlocked it) and no process is left
+// in the child's process group.
 func (l *Lease) Finish(clean bool) error {
 	if l == nil || !clean {
+		l.retain()
 		return nil
 	}
 	m, err := open(l.policy, false)
 	if err != nil {
+		l.retain()
 		return err
 	}
 	defer m.close()
-	return m.r.Remove(l.record)
+	if err = m.r.Remove(l.record); err != nil {
+		l.retain()
+		return err
+	}
+	return l.release()
 }
 
 // Recover requires an operator's external proof that ALL cache consumers have
@@ -1060,8 +1353,116 @@ func Recover(p Policy, confirmed bool) error {
 		if err = m.r.Remove(name); err != nil {
 			return err
 		}
+		// The record's lock owner record, if a holder ever took it.
+		if err = m.r.Remove(name + ".holder"); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
 	return nil
+}
+
+// liveRecords is the one way a deletion path reads the consumer records. It
+// returns the records that still protect the cache and the ones it proved
+// stale; unless dry, each stale record is removed while its lock is held.
+// A record is stale ONLY when it carries the holder-lock marker, the process
+// group it names (if any) has no process left, and its holder lock can be
+// taken, which means no process still holds it. A descendant that both
+// dropped the lock and left the child's process group is not seen (see
+// Lease). A timestamp-only (legacy) or unreadable record is live, and so is
+// one that says starting but names no group: nothing proves its consumer
+// gone. Age is never read, and a pid only as the group the record names. A
+// probe that fails for any reason other than a busy lock or a live group
+// fails the whole read.
+func (m *manager) liveRecords(dry bool) (live, swept []string, err error) {
+	names, err := m.active()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, name := range names {
+		stale, err := m.sweepRecord(name, dry)
+		if err != nil {
+			return nil, nil, fmt.Errorf("consumer record %s: %w", name, err)
+		}
+		if stale {
+			swept = append(swept, name)
+		} else {
+			live = append(live, name)
+		}
+	}
+	return live, swept, nil
+}
+
+// sweepRecord probes one record's process group and holder lock under the
+// cache lock (which excludes enrollment, Finish and Recover) and, when it is
+// stale and the pass is not dry, removes it before the probe's lock is let
+// go. The group is probed first and the lock second: a descendant that keeps
+// the lock is seen by the lock probe even if it has left the group.
+//
+// The probe is deskkit.AcquireHeld in Probe mode: a busy lock comes back at
+// once as ErrLockBusy, which is read here as "live", never shown as an error.
+// A lock taken is held, with its owner record, until the record is gone.
+func (m *manager) sweepRecord(name string, dry bool) (bool, error) {
+	f, err := m.r.OpenFile(name, os.O_RDONLY|noFollow|noBlock, 0)
+	if err != nil {
+		return false, err
+	}
+	r, ok, err := m.probeable(f, name)
+	if err != nil || !ok {
+		return false, errors.Join(err, f.Close())
+	}
+	if r.group != 0 {
+		empty, err := groupEmpty(r.group)
+		if err != nil {
+			return false, errors.Join(fmt.Errorf("probe process group %d: %w", r.group, err), f.Close())
+		}
+		if !empty {
+			return false, f.Close()
+		}
+	}
+	// AcquireHeld owns f from here: it closes it on every failure.
+	held, err := deskkit.AcquireHeld(m.r, name, f, deskkit.LockSpec{Name: recordLockName, Probe: true})
+	switch {
+	case errors.Is(err, deskkit.ErrLockBusy):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	if !dry {
+		if err = m.r.Remove(name); err != nil {
+			return false, errors.Join(err, held.Release())
+		}
+	}
+	return true, held.Release()
+}
+
+// probeable checks that f is still the regular record name points to, reads
+// it, and reports whether it can be probed at all: it carries the
+// holder-lock marker and, if it says starting, names the child's group. Any
+// other record (legacy, unreadable, or started without a group) is never
+// probed: it is live.
+func (m *manager) probeable(f *os.File, name string) (record, bool, error) {
+	st, err := f.Stat()
+	if err == nil {
+		err = checkEntry(st, m.dev)
+	}
+	if err != nil {
+		return record{}, false, fmt.Errorf("invalid active cache record: %w", err)
+	}
+	if !st.Mode().IsRegular() {
+		return record{}, false, fmt.Errorf("invalid active cache record")
+	}
+	if cur, err := m.r.Lstat(name); err != nil || !os.SameFile(st, cur) {
+		return record{}, false, fmt.Errorf("active cache record changed during the probe")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, recordLimit+1))
+	if err != nil {
+		return record{}, false, err
+	}
+	r, perr := parseRecord(b)
+	if perr != nil || len(b) > recordLimit || !r.marked || (r.starting && r.group == 0) {
+		return record{}, false, nil
+	}
+	return r, true, nil
 }
 
 // Paths are diagnostic only, never an invitation to adopt host cache locations.

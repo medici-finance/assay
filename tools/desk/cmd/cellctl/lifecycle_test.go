@@ -66,8 +66,8 @@ type lcWorld struct {
 }
 
 const (
-	tmuxList   = "@7\tsample-cell\tsample-worker-desk\t90\n@8\tother-cell\tother-worker-desk\t91\n@9\tsample-cell\tsample-pr-review-desk\t92\n"
-	herdrTabs  = `{"result":{"tabs":[{"tab_id":"tab7","label":"sample-worker-desk"},{"tab_id":"tab9","label":"sample-pr-review-desk"}]}}`
+	tmuxList   = "@7\tsample-cell\tsample-worker-desk\t90\n@8\tother-cell\tother-worker-desk\t91\n@9\tsample-cell\tsample-review-desk\t92\n"
+	herdrTabs  = `{"result":{"tabs":[{"tab_id":"tab7","label":"sample-worker-desk"},{"tab_id":"tab9","label":"sample-review-desk"}]}}`
 	herdrPane  = `{"result":{"shell_pid":90,"foreground_processes":[{"pid":100}]}}`
 	orcaShow   = `{"ok":true,"result":{"terminal":{"handle":"term7","title":"sample-worker-desk","pid":90}},"_meta":{"runtimeId":"rt1"}}`
 	harnessPID = 100
@@ -482,9 +482,9 @@ func TestRecordedResumeNotExecuted(t *testing.T) {
 	t.Run("busy sibling left running", func(t *testing.T) {
 		w, _, exec := setup(t)
 		w.cadenceRole("worker-desk", "tmux")
-		w.cad["pr-review-desk"] = cadenceReading{Held: true, Mode: "cadence", Running: true}
-		w.receipt("pr-review-desk", "tmux", "@9")
-		w.claim("pr-review-desk", "example-repo--9")
+		w.cad["review-desk"] = cadenceReading{Held: true, Mode: "cadence", Running: true}
+		w.receipt("review-desk", "tmux", "@9")
+		w.claim("review-desk", "example-repo--9")
 		if _, err := w.lc.Pause([]string{"worker-desk"}); err != nil {
 			t.Fatal(err)
 		}
@@ -499,7 +499,7 @@ func TestRecordedResumeNotExecuted(t *testing.T) {
 				t.Fatalf("the sibling's window was closed: %v", w.closes())
 			}
 		}
-		if paused, _ := w.lc.Paused("pr-review-desk"); paused || !w.hasReceipt("pr-review-desk") || len(w.claims) != 1 {
+		if paused, _ := w.lc.Paused("review-desk"); paused || !w.hasReceipt("review-desk") || len(w.claims) != 1 {
 			t.Fatal("the busy sibling was paused, lost its receipt or its claim")
 		}
 	})
@@ -538,14 +538,14 @@ func TestPerRoleDownClosesOneSurface(t *testing.T) {
 		t.Run(c.cockpit, func(t *testing.T) {
 			w := newLCWorld(t)
 			w.cadenceRole("worker-desk", c.cockpit)
-			w.cadenceRole("pr-review-desk", c.cockpit)
+			w.cadenceRole("review-desk", c.cockpit)
 			if _, err := w.down("worker-desk"); err != nil {
 				t.Fatal(err)
 			}
 			if got := w.closes(); len(got) != 1 || got[0] != c.close {
 				t.Fatalf("closes %v, want exactly [%s]", got, c.close)
 			}
-			if w.hasReceipt("worker-desk") || !w.hasReceipt("pr-review-desk") {
+			if w.hasReceipt("worker-desk") || !w.hasReceipt("review-desk") {
 				t.Fatal("the role's receipt must go and the sibling's stay")
 			}
 			if strings.Join(w.stops, ",") != "worker-desk" {
@@ -876,7 +876,7 @@ func TestLiftAfterStopUsesAppliedStops(t *testing.T) {
 	r.Actions = []cellop.ActionResult{
 		actionResult("sample", "pause", cellop.ActionOK, ""),
 		actionResult("sample", "stop:worker-desk", cellop.ActionOK, ""),
-		actionResult("sample", "stop:pr-review-desk", cellop.ActionFailed, ""),
+		actionResult("sample", "stop:review-desk", cellop.ActionFailed, ""),
 		actionResult("sample", "stop-now:verify-desk", cellop.ActionOK, ""),
 		actionResult("sample", "abandon:k1", cellop.ActionOK, ""),
 	}
@@ -931,13 +931,13 @@ func TestPlanActionRoleChecked(t *testing.T) {
 	if _, err := w.lc.runAction(cellop.Action{ID: "pause:worker-desk", Cell: "sample"}); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := w.lc.Paused("pr-review-desk"); p {
+	if p, _ := w.lc.Paused("review-desk"); p {
 		t.Fatal("pause:worker-desk paused a sibling role")
 	}
 	if _, err := w.lc.runAction(cellop.Action{ID: "pause", Cell: "sample"}); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := w.lc.Paused("pr-review-desk"); !p {
+	if p, _ := w.lc.Paused("review-desk"); !p {
 		t.Fatal("the bare pause id did not pause the cell")
 	}
 }

@@ -1,0 +1,2 @@
+### Fixed
+- `cellctl` on a GitLab cell installs the deskd read credential helper only for the GitLab host of the cell's https API base, and its boot fetch and `check` probe no longer follow redirects. An origin on another host, a `url.*.insteadOf` rewrite (direct or included) or a redirect is no longer answered with that credential. An API base that is not https installs no helper, so the fetch fails on auth instead.

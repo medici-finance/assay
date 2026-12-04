@@ -535,6 +535,13 @@ func ciCrossModuleRegistry() []ciEntry {
 			why:        "the unconditional statusgen suite feeds the actual verifier kit marker into the flip reader to prove blocked runs supersede and bound passing runs",
 		},
 		{
+			test: "statusgen/testsharded_test.go", module: "statusgen",
+			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			reads:      []string{".github/scripts/go-test-shard.py"},
+			runInvokes: []string{"cd statusgen && go test ./..."},
+			why:        "the sharded-runner fixture copies the shared test splitter beside the script, so a splitter edit is checked by the unconditional statusgen suite",
+		},
+		{
 			test: "statusgen/claimbridge_test.go", module: "statusgen",
 			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
 			reads:      []string{"statusgen", "tools/desk", "forgeread", "perfrec"},

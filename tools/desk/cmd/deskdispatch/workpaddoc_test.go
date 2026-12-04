@@ -47,3 +47,33 @@ func TestCommonKitNamesNoLoop(t *testing.T) {
 		t.Fatal("loopValue control: matcher no longer separates a value from a mention")
 	}
 }
+
+// regression: #7971
+// The objective kit's escape hatch restates the post-refusal rule for a BLOCK, so it must
+// name both of C2's exits rather than say a BLOCK always means stop.
+func TestObjectiveHatchNamesC2Exits(t *testing.T) {
+	objective, err := kitText("worker-objective")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(objective, "## Blocked-access escape hatch")
+	if start < 0 {
+		t.Fatal("the objective kit has no blocked-access escape hatch section")
+	}
+	hatch := objective[start:]
+	if end := strings.Index(hatch[1:], "\n## "); end >= 0 {
+		hatch = hatch[:end+1]
+	}
+	if strings.Contains(hatch, "is always this path") {
+		t.Error("the escape hatch still says a BLOCK is always the stop path, against C2's exits")
+	}
+	for _, want := range []string{
+		"re-issuing the SAME command",
+		"writing the IDENTICAL content to the SAME",
+		"the refusal itself names a data-only remedy",
+	} {
+		if !strings.Contains(hatch, want) {
+			t.Errorf("the escape hatch does not name C2's exit %q", want)
+		}
+	}
+}

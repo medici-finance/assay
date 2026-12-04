@@ -67,6 +67,16 @@ func TestHarnessShellSuite(t *testing.T) {
 	}
 }
 
+// TestReviewDeskAliasShellSuite runs tools/cellctl/tests/review-desk-alias.test.sh against the Go
+// binary, so the retired review name stays a working alias in the binary as well as the oracle.
+func TestReviewDeskAliasShellSuite(t *testing.T) {
+	t.Parallel()
+	out := runCellctlSuite(t, "review-desk-alias.test.sh", []string{"bash", "git"})
+	if n := strings.Count(out, "\n  ok    "); n < 7 {
+		t.Fatalf("review-desk-alias.test.sh ran only %d assertions:\n%s", n, out)
+	}
+}
+
 // TestProviderShellSuite runs tools/cellctl/tests/provider.test.sh against the Go binary. The
 // suite asserted per-tier provider models (a glm flash variant for the mid tier, the
 // --model-top/mid/fast flags, CELL_TIER_MODEL_<TIER>) that only the shell oracle carried, so it ran

@@ -89,8 +89,9 @@ a qualified work locator or any free text fails the alias pattern and is refused
 
 `invocation`, `parentInvocation`, `session`, `agent`, `parentAgent`, `attempt`,
 `sharedRefresh`: aliases. An invocation cannot be its own parent, and neither can an agent.
-`deskRole` (originating desk, attribution only): `the-desk`, `worker-desk`, `pr-review-desk`,
-`verify-desk`, `intake-desk` or `unavailable`. `role` (assigned function): `coordinate`,
+`deskRole` (originating desk, attribution only): `the-desk`, `worker-desk`, `review-desk`,
+`verify-desk`, `intake-desk`, `pr-review-desk` (the retired name of `review-desk`, still valid) or
+`unavailable`. `role` (assigned function): `coordinate`,
 `implement`, `review`, `verify`, `triage`, `investigate`, `other` or `unavailable`. Under the
 workflow profile both are required, and unknown producer input becomes `unavailable`, never
 copied text. `work`: at most 8 `{kind: brief|issue, ref: alias, primary?}` entries with no

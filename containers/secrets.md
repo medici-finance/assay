@@ -286,7 +286,7 @@ absolute path. Never `defaults.env`, never the launching shell. The file lies
 outside every git checkout and worktree.
 
 **Who writes and who reads.** The coordinator role (`the-desk`) is the only
-writer. Implementer (`worker-desk`), reviewer (`pr-review-desk`) and verifier
+writer. Implementer (`worker-desk`), reviewer (`review-desk`) and verifier
 (`verify-desk`) roles read it only. Intake neither reads nor writes it: the
 ruling does not name intake, and intake runs no Verify row. The verifier
 refuses a file that any role other than the coordinator can write.

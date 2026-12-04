@@ -110,8 +110,12 @@ const noEvasionClause = "Any guard or hook BLOCK (writeguard, deskpushguard, a p
 	"On a block: stop that line of work, quote the block message verbatim in your PR/issue report, and " +
 	"escalate per the output contract. If you believe the block is a false positive (your target is outside " +
 	"the shared checkout), you may re-issue the SAME command with absolute target paths or a single " +
-	"`cd <abs-dir> && …` chain — the guard resolves those; anything else is escalate-only. A task completed " +
-	"via substitution is a failed task."
+	"`cd <abs-dir> && …` chain — the guard resolves those. When the refusal itself names a data-only " +
+	"remedy (quoting, a long flag), you may also write the IDENTICAL content to the SAME target with a " +
+	"different tool (the file editor after a refused shell heredoc): only the format changes, and no " +
+	"guarded effect is reached. Anything that changes the content, the target or the effect, and any " +
+	"refusal that names no data-only remedy, is escalate-only. A task completed via substitution is a " +
+	"failed task."
 
 // workflowClause — the merge-never-rebase + one-brief-one-branch-one-PR + PR watch-loop essentials
 // (SKILL § worker prompt essentials + PR watch-loop). Verbatim in substance.

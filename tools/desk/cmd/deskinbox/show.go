@@ -147,8 +147,6 @@ var (
 	rulingLetter  = regexp.MustCompile(`(?i)^(?:option\s+)?([A-D1-4])(?:$|[.)!:,]|\s*[—–-])`)
 	ratifies      = regexp.MustCompile(`(?i)^(?:i\s+)?(?:ratif(?:y|ied)|approved?)\b`)
 	rulingHold    = regexp.MustCompile(`(?i)\?|\b(no|not|hold|wait|later|undecided|unsure|pending)\b|n['’]t\b`)
-	classField    = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]])_*class_*[ \t]*:`)
-	oneWay        = regexp.MustCompile(`(?i)\b(one[-‐‑]way|irreversible)\b`)
 )
 
 func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inboxAction {
@@ -157,25 +155,51 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 	body := issueText
 	options := deskkit.ParseDecisionOptions(body)
 	// A status update or repetition of the same options cannot erase a
-	// human's ruling. Only a newly proposed fork moves the anchor.
+	// human's ruling. Only a newly proposed fork moves the anchor. Options that differ
+	// only by format characters are a new fork too: the anchor compares them both ways,
+	// so a ruling never carries over to a re-post the control-only comparison calls new.
+	optionsCtl := deskkit.ParseDecisionOptionsControlOnly(body)
 	anchor := -1
+	// The risk veto reads every comment a trusted author wrote, the way the skill screen
+	// does: a comment that repeats the options can still declare a risk. A veto only ever
+	// sends an item to the driver, so reading more text errs the safe way.
+	var trustedText strings.Builder
 	for i, c := range cs {
-		if c.Minimized || c.Author.ID == 0 || c.Author.Type != "Bot" || !deskkit.TrustedAuthorID(c.Author.Login, c.Author.ID) {
+		if deskkit.TrustedAuthorID(c.Author.Login, c.Author.ID) {
+			trustedText.WriteString("\n" + c.Body)
+		}
+		// A forge that reports no actor type (the GitLab adapter) cannot say whether a
+		// trusted identity is an App or a person: never skip it as if it were neither.
+		if c.Minimized || c.Author.ID == 0 || (c.Author.Type != "Bot" && c.Author.Type != "") || !deskkit.TrustedAuthorID(c.Author.Login, c.Author.ID) {
 			continue
 		}
 		proposal := deskkit.VisibleDecisionText(c.Body)
 		asked := deskkit.ParseDecisionOptions(proposal)
-		if asked.Stated() && (!slices.Equal(asked.Letters, options.Letters) || !slices.Equal(asked.Texts, options.Texts)) {
+		askedCtl := deskkit.ParseDecisionOptionsControlOnly(proposal)
+		changed := asked.Stated() && (!slices.Equal(asked.Letters, options.Letters) || !slices.Equal(asked.Texts, options.Texts))
+		changed = changed || askedCtl.Stated() && (!slices.Equal(askedCtl.Letters, optionsCtl.Letters) || !slices.Equal(askedCtl.Texts, optionsCtl.Texts))
+		if changed {
+			if c.Author.Type == "" {
+				return a.next("unknown", "desk", "Reconcile the proposing identity: the forge reported no actor type for a newly proposed decision.")
+			}
 			if c.UpdatedAt == "" || c.UpdatedAt != c.CreatedAt {
 				return a.next("unknown", "desk", "Reconcile the changed decision's edit history.")
 			}
 			raw = iss.Body + "\n" + c.Body
-			anchor, body, options = i, proposal, asked
+			anchor, body, options, optionsCtl = i, proposal, asked, askedCtl
 		}
 	}
 	for i := len(cs) - 1; i > anchor; i-- {
 		c := cs[i]
-		if c.Minimized || c.Author.Type != "User" || !deskkit.IsBlessAuthorityIDStrict(c.Author.Login, c.Author.ID) {
+		if c.Minimized || !deskkit.IsBlessAuthorityIDStrict(c.Author.Login, c.Author.ID) {
+			continue
+		}
+		// Ruling authority needs positive evidence of a person. An absent type is not
+		// that evidence, and the reply must not be skipped as though it were not there.
+		if c.Author.Type == "" {
+			return a.next("unknown", "desk", "Reconcile the ratifying identity: the forge reported no actor type for its response.")
+		}
+		if c.Author.Type != "User" {
 			continue
 		}
 		spoke, err := time.Parse(time.RFC3339, c.CreatedAt)
@@ -216,9 +240,10 @@ func screenDecision(iss *deskkit.Issue, a inboxAction, cs []deskkit.Comment) inb
 		}
 	}
 	// Positive evidence must be visible. Risk declarations are vetoes: Markdown
-	// parsing must never hide them and thereby promote an item to a default.
-	source := demd(raw + "\n" + body + "\n" + issueText)
-	veto := classField.MatchString(source) || oneWay.MatchString(source)
+	// parsing must never hide them and thereby promote an item to a default. The base
+	// screen runs unchanged on the inputs it read before, so the veto is never narrower
+	// than it was; the normalised reader adds to it.
+	veto := baseVeto(iss, cs) || riskDeclared(raw+"\n"+body+"\n"+issueText+trustedText.String())
 	if !veto && (heading && len(options.Texts) == 1 && listLines == 1 || !heading && len(fields["option"]) == 1 && fields["option"][0] != "") {
 		return a.next("screened", "desk", "No fork. Proceed with the single stated option or route it to its owner.")
 	}

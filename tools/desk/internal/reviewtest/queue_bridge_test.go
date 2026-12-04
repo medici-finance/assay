@@ -15,7 +15,7 @@ import (
 
 func collectQueue(t *testing.T, name string, size int) q.Response {
 	t.Helper()
-	got, _ := probe(t, build(t), "deskboard", q.Request{Case: "queue-" + name, Size: size}, t.TempDir())
+	got, _ := probe(t, build(t, "deskboard"), "deskboard", q.Request{Case: "queue-" + name, Size: size}, t.TempDir())
 	return got
 }
 func queueRequest(t *testing.T, raw json.RawMessage, capacity int) q.Request {
@@ -30,7 +30,7 @@ func queueRequest(t *testing.T, raw json.RawMessage, capacity int) q.Request {
 }
 func planQueue(t *testing.T, req q.Request) (rf.SelectionPlan, q.Response) {
 	t.Helper()
-	got, _ := probe(t, build(t), "reviewloop", req, t.TempDir())
+	got, _ := probe(t, build(t, "reviewloop"), "reviewloop", req, t.TempDir())
 	if !got.HTTPComplete || got.Facts["networkAttempts"] != "0" {
 		t.Fatal("offline planner fetched", got)
 	}
@@ -162,7 +162,7 @@ func TestQueuePartialAndDepth(t *testing.T) {
 	// adapter, including its old human-readable stdout and incomplete exit shape.
 	for _, complete := range []bool{true, false} {
 		actions := fmt.Sprintf(`{"asOf":"2026-10-17T12:00:00Z","scope":{"repos":["example-org/tracker"],"count":1},"prPopulation":{"complete":%v,"cap":100},"rows":[{"repo":"example-org/tracker","number":7,"title":"legacy","action":"NEEDS-REVIEW","score":10}]}`, complete)
-		out, _ := probe(t, build(t), "reviewloop", q.Request{Case: "legacy", Size: 1, Actions: json.RawMessage(actions), PRs: json.RawMessage(`{"prs":[{"repo":"example-org/tracker","number":7,"headSHA":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}`), Now: "2026-10-17T12:01:00Z"}, t.TempDir())
+		out, _ := probe(t, build(t, "reviewloop"), "reviewloop", q.Request{Case: "legacy", Size: 1, Actions: json.RawMessage(actions), PRs: json.RawMessage(`{"prs":[{"repo":"example-org/tracker","number":7,"headSHA":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}`), Now: "2026-10-17T12:01:00Z"}, t.TempDir())
 		want := 0
 		if !complete {
 			want = 6

@@ -312,6 +312,7 @@ func (c *Cell) gcActions() []cellop.Action {
 // gcRun is the verb's handler: --plan writes a plan, --apply <id> and --run go through the
 // one apply path (whose actions refuse, held), and the bare form is the dry-run report.
 func gcRun(cmd *cobra.Command, c *Cell, role string) {
+	role = normalizeRole(role)
 	if role != "" && !valueIn(role, knownRoles) {
 		die("gc: unknown role %q", role)
 	}

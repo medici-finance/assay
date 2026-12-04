@@ -232,7 +232,7 @@ func cmdThroughput(hdr Header, mergeNowThreshold, unreviewedThreshold time.Durat
 			"(statusgen's own selection, via `deskboard dispatch`) — the work with nobody on it",
 	}
 	reviewStage := stageRow{
-		Stage: "review", Loop: "pr-review-desk",
+		Stage: "review", Loop: "review-desk",
 		DepthNote: "open PRs the classifier puts at " + actNeedsReview + " or " + actReReview +
 			" — no reviewer verdict at the current head (via `deskboard actions`)",
 	}

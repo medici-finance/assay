@@ -12,20 +12,33 @@ import (
 	"unicode"
 )
 
-// cleanText strips every C0/DEL control byte from s — the oracle's `clean` jq def
-// (`gsub("\\p{Cc}";"")`). Issue titles and label names are attacker-supplied on any repo a
-// stranger can open an issue in, and a raw ESC (0x1b) would otherwise reach the operator's
-// terminal intact. Display-only: ranking and matching run on the UNCLEANED strings.
+// cleanText strips every control rune (Cc: C0, DEL, C1) and every format rune (Cf: bidi
+// overrides and isolates, zero-width joiners and spaces, the soft hyphen, the byte-order
+// mark) from s — the oracle's `clean` jq def (`gsub("\\p{Cc}|\\p{Cf}";"")`). Issue titles and
+// label names are attacker-supplied on any repo a stranger can open an issue in: a raw ESC
+// would otherwise reach the operator's terminal intact, and a right-to-left override would
+// reorder or hide what is shown. Printable Unicode (accents, CJK, emoji) passes through.
+// Display-only: ranking and matching run on the UNCLEANED strings.
 func cleanText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			continue
 		}
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// diagText renders an error for a diagnostic line. Forge and subprocess error text carries
+// whatever the remote side chose to send, so it gets the same terminal-safe rendering as
+// every other displayed field.
+func diagText(err error) string {
+	if err == nil {
+		return "<nil>"
+	}
+	return cleanText(err.Error())
 }
 
 // truncateTitle cuts a cleaned title to 57 runes + "..." when longer — the oracle's

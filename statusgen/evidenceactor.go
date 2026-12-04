@@ -295,7 +295,7 @@ func evidenceActorPolicyFromRoster() evidenceActorPolicy {
 		return evidenceActorPolicy{Unavailable: fmt.Sprintf(
 			"the trust roster (%s) is absent or invalid, so no accepted verifier identity could be "+
 				"resolved (%d configuration problem(s), first: %s)",
-			scanConfigHomePath(), len(cfg.Problems), cfg.Problems[0])}
+			scanShownPath(scanConfigHomePath()), len(cfg.Problems), scanProblemText(cfg.Problems[:1], ""))}
 	}
 
 	slug := strings.TrimSpace(cfg.RoleBots["verifier"])

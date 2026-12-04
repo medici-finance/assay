@@ -421,6 +421,17 @@ func runAdd(o addOpts) (err error) {
 	if *adoptRun != "" && (*upstream == "" || !nameRe.MatchString(*adoptRun) || strings.Contains(*adoptRun, "..")) {
 		return deskkit.Refused("refused: --adopt-run requires --upstream and a single safe run key segment")
 	}
+	// --verify-parent (#7972): the verifier shape only — a detached home, never a resumed
+	// or adopted one, whose siblings are snapshots this run alone owns.
+	if o.verifyParent && (!*detach || *upstream != "" || *adoptRun != "") {
+		return deskkit.Refused("refused: --verify-parent requires --detach and takes neither --upstream nor --adopt-run")
+	}
+	if len(o.siblings) > 0 && !o.verifyParent {
+		return deskkit.Refused("refused: --sibling requires --verify-parent (a snapshot lives only in a per-run parent)")
+	}
+	if serr := checkSiblingNames(o.siblings, "tracker-"+name); serr != nil {
+		return serr
+	}
 
 	// Resolve the commit identity to STAMP now, BEFORE any worktree exists, so an unbound
 	// --role refuses fail-closed rather than leaving a half-provisioned worktree behind. When
@@ -512,6 +523,14 @@ func runAdd(o addOpts) (err error) {
 		return perr
 	}
 	target := guard.worktreeTarget("tracker-" + name)
+	// A verifier home with --verify-parent sits one level down, in its own per-run parent
+	// under <repo-root>/.claude/worktrees/ — a prefix the guard already admits. The path is
+	// still checked below; nothing about the allowlist changes.
+	parent := ""
+	if o.verifyParent {
+		parent = filepath.Join(guard.worktreesDir, verifyParentName(name))
+		target = filepath.Join(parent, "tracker-"+name)
+	}
 	if _, cerr := guard.check(target); cerr != nil {
 		return cerr
 	}
@@ -563,6 +582,20 @@ func runAdd(o addOpts) (err error) {
 	} else if !os.IsNotExist(serr) {
 		return deskkit.Unverifiable("cannot stat target "+target, serr)
 	}
+	// The per-run parent is never clobbered either: an existing one belongs to another run.
+	// Every sibling's merged main is resolved before anything is created.
+	var sources []siblingSource
+	if parent != "" {
+		if _, perr := os.Lstat(parent); perr == nil {
+			return deskkit.Refused("refused: per-run parent already exists (never clobbered): " + parent)
+		} else if !os.IsNotExist(perr) {
+			return deskkit.Unverifiable("cannot stat per-run parent "+parent, perr)
+		}
+		var rerr error
+		if sources, rerr = resolveSiblingSources(guard, o.siblings); rerr != nil {
+			return rerr
+		}
+	}
 	// A home of an EARLIER session holding the branch is the other shape a resume meets.
 	if *adoptRun != "" {
 		holders, herr := branchHolders(dir)
@@ -596,9 +629,48 @@ func runAdd(o addOpts) (err error) {
 	// the `<repo-root>/.claude/worktrees/` prefix (Windows target, and any first use) may not
 	// be, and `git worktree add` does not create missing PARENT dirs — only the leaf. MkdirAll
 	// touches only the sanctioned parent, never the never-clobbered leaf checked above.
-	if merr := os.MkdirAll(filepath.Dir(target), 0o755); merr != nil {
-		return deskkit.Unverifiable("cannot create the sanctioned worktree parent dir "+filepath.Dir(target), merr)
+	// A per-run parent is NOT made here: provisionVerifyParent creates it exclusively.
+	if parent == "" {
+		if merr := os.MkdirAll(filepath.Dir(target), 0o755); merr != nil {
+			return deskkit.Unverifiable("cannot create the sanctioned worktree parent dir "+filepath.Dir(target), merr)
+		}
 	}
+	// The per-run parent: an EXCLUSIVE mkdir (two runs can never share one), its marker,
+	// each sibling's read-only snapshot and the empty module cache, all before the home
+	// exists. Any failure removes the parent and creates no worktree.
+	snapDetail := ""
+	if parent != "" {
+		if snapDetail, err = provisionVerifyParent(guard, parent, "tracker-"+name, sources); err != nil {
+			return err
+		}
+		// The one choke point for the parent: from here on, ANY error return removes it,
+		// whether or not the failing branch remembered to clean up after itself. Without this, a
+		// failure branch that removed only the home left verify-<key>/ behind, and every
+		// same-name re-dispatch was refused until prune's fresh-worktree window passed.
+		defer func() {
+			if err != nil {
+				if perr := removeVerifyParent(parent); perr != nil {
+					err = fmt.Errorf("%w; rollback of the per-run parent failed: %v", err, perr)
+				}
+			}
+		}()
+	}
+	// Reserve the leaf exclusively before git can write it. One cleanup path owns
+	// every subsequent failure; no caller can infer ownership from a path or stderr.
+	// Deferred calls run last-in first-out, so the home is rolled back before the
+	// per-run parent's own deferred removal above runs.
+	owned, oerr := reserveAddTarget(target)
+	if oerr != nil {
+		return oerr
+	}
+	defer func() { _ = owned.root.Close() }()
+	defer func() {
+		if err != nil {
+			if note := rollbackFailedAdd(guard, dir, target, owned); note != "" {
+				err = fmt.Errorf("%w%s", err, note)
+			}
+		}
+	}()
 	// Local-only verb: NO AllowWrite (deskkit/ratelimit.go "Verb classes"). Constructed
 	// argv only; no caller flag reaches git, and no --force exists.
 	if *detach {
@@ -612,10 +684,7 @@ func runAdd(o addOpts) (err error) {
 			return deskkit.Unverifiable("git worktree add failed at pinned commit "+*base, aerr)
 		}
 		if _, uerr := runGit(target, "branch", "--set-upstream-to", *upstream, br); uerr != nil {
-			if rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {
-				return fmt.Errorf("%w; rollback failed: %v", uerr, rerr)
-			}
-			return deskkit.Unverifiable("cannot set pinned worktree upstream; worktree rolled back", uerr)
+			return deskkit.Unverifiable("cannot set pinned worktree upstream", uerr)
 		}
 	} else if _, aerr := runGit(dir, "worktree", "add", "--track", "-b", br, target, *base); aerr != nil {
 		// Name what was attempted. A failure here is the operator's work item, and a message
@@ -641,7 +710,6 @@ func runAdd(o addOpts) (err error) {
 	identityDetail := ""
 	if roleKey != "" {
 		if serr := setCommitIdentity(resolvePath(target), botName, botEmail); serr != nil {
-			_ = removeWorktreeDir(guard, dir, resolvePath(target))
 			return serr
 		}
 		identityDetail = "identity " + deskkit.RoleIdentityLabel(roleKey)
@@ -650,16 +718,11 @@ func runAdd(o addOpts) (err error) {
 		// and rolled back when git does not then resolve exactly that transport.
 		transportDetail, terr := wireRoleTransport(resolvePath(target), roleKey, repo)
 		if terr != nil {
-			if rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {
-				return fmt.Errorf("%w; rollback failed: %v", terr, rerr)
-			}
-			fmt.Fprintln(os.Stderr, "deskwt: worktree ROLLED BACK")
 			return terr
 		}
 		identityDetail += "; " + transportDetail
 	} else {
 		if serr := clearCommitIdentity(resolvePath(target)); serr != nil {
-			_ = removeWorktreeDir(guard, dir, resolvePath(target))
 			return serr
 		}
 		identityDetail = "identity CLEARED (no --role; a commit here fails closed until an identity is set)"
@@ -672,10 +735,7 @@ func runAdd(o addOpts) (err error) {
 	if _, herr := deskkit.RunHook(deskkit.HookAfterCreate, deskkit.HookEnv{
 		RunKey: name, Worktree: resolvePath(target), Repo: repo,
 	}); herr != nil {
-		// Roll back best-effort — the worktree is proven fresh (just created off the base),
-		// so removeWorktreeDir's plain delete+prune is safe. The hook error is what we return.
-		_ = removeWorktreeDir(guard, dir, resolvePath(target))
-		return deskkit.Unverifiable("after_create hook failed; worktree "+target+" rolled back", herr)
+		return deskkit.Unverifiable("after_create hook failed at "+target, herr)
 	}
 
 	// LOCK last: the rollbacks above delete the tree and prune its registration, and git
@@ -684,10 +744,6 @@ func runAdd(o addOpts) (err error) {
 	// treat as ownerless.
 	if *lockSession != "" {
 		if lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {
-			if rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {
-				return fmt.Errorf("%w; rollback failed: %v", lerr, rerr)
-			}
-			fmt.Fprintln(os.Stderr, "deskwt: worktree ROLLED BACK")
 			return lerr
 		}
 		identityDetail += "; locked for session " + *lockSession
@@ -699,6 +755,10 @@ func runAdd(o addOpts) (err error) {
 	}
 	if reclaimed != "" {
 		ac.detail += "; " + reclaimed
+	}
+	if snapDetail != "" {
+		ac.detail += "; " + snapDetail
+		fmt.Fprintln(os.Stderr, "deskwt: "+snapDetail)
 	}
 	// The identity line goes to STDERR: stdout stays the bare worktree path, the machine
 	// contract deskdispatch and the launcher read as the home. A hand run still SEES which
@@ -761,6 +821,23 @@ func runRemove(o removeOpts) (err error) {
 	if !set[rt] {
 		return deskkit.Refused("refused: " + path + " is not a registered worktree (`git worktree list`)")
 	}
+	if _, statErr := os.Lstat(filepath.Join(rt, ".git")); !os.IsNotExist(statErr) {
+		admin, err := ownAdminEntry(guard, rt)
+		if err != nil {
+			return err
+		}
+		if hasReviewReceipt(admin) {
+			if wd := resolvePath(dir); wd == rt || strings.HasPrefix(wd, rt+string(filepath.Separator)) {
+				return deskkit.Refused("cannot retire the current review checkout")
+			}
+			if why := retireReview(guard, newSweepCtx(dir), dir, rt, admin, "", pruneOpts{minIdle: defaultMinIdle}); why != "" {
+				return deskkit.Refused("review retirement held: " + why)
+			}
+			ac.repo, ac.detail = repoOrEmpty(dir), "review checkout retired"
+			_, _ = fmt.Fprintln(os.Stdout, ac.detail)
+			return nil
+		}
+	}
 	// A registration with NO git link left (an empty-directory husk, or a directory that is
 	// already gone) cannot be opened, so the tracked-clean and pushed gates below cannot run
 	// on it. huskremove.go clears it under its own, stricter bar — nothing in the directory,
@@ -772,6 +849,11 @@ func runRemove(o removeOpts) (err error) {
 		}
 		ac.repo = repoOrEmpty(dir)
 		ac.detail = huskDetail
+		pnote, perr := clearParentAfterRemove(guard, dir, rt)
+		ac.detail += pnote
+		if perr != nil {
+			return perr
+		}
 		fmt.Println("removed " + path)
 		return nil
 	}
@@ -937,6 +1019,13 @@ func runRemove(o removeOpts) (err error) {
 		return rmErr
 	}
 	ac.detail = "removed " + rt + lockNote
+	// A verifier home's per-run parent (#7972) holds its sibling snapshots and module
+	// cache; with the home gone, the whole parent goes under verifyParentHold.
+	pnote, perr := clearParentAfterRemove(guard, dir, rt)
+	ac.detail += pnote
+	if perr != nil {
+		return perr
+	}
 	fmt.Println("removed " + path)
 	return nil
 }

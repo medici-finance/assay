@@ -144,7 +144,10 @@ type bracketReceipt struct {
 	ModuleCache *receiptModuleCache `json:"module_cache,omitempty"`
 	// Roster is the roster copy the open step wrote for the container
 	// (--roster-copy, #6904); nil when it wrote none.
-	Roster     *receiptRoster     `json:"roster,omitempty"`
+	Roster *receiptRoster `json:"roster,omitempty"`
+	// GitHistory is the read-only git directory the open step built for the
+	// container's head rows (--git-history, #6998); nil when it built none.
+	GitHistory *receiptGitHistory `json:"git_history,omitempty"`
 	Acceptance *receiptAcceptance `json:"acceptance,omitempty"`
 }
 
@@ -275,6 +278,9 @@ func readBracketReceipt(path, home, brief string) (bracketReceipt, string, strin
 	b, err := checkBinding(r.Check)
 	if err != nil {
 		return r, "", "", fmt.Errorf("unreadable check output in the receipt: %w", err)
+	}
+	if err := receiptGitHistoryProblem(r.GitHistory, b.Source); err != nil {
+		return r, "", "", err
 	}
 	switch b.Version {
 	case 1:
@@ -428,6 +434,11 @@ func containerAdmission(receiptPath, root, brief string) (containerAdmit, error)
 	var roster []byte
 	if r.Roster != nil {
 		if roster, err = containerRosterCopy(root, r.Roster); err != nil {
+			return containerAdmit{}, fmt.Errorf("container admission refused; no Verify rows executed: %w", err)
+		}
+	}
+	if r.GitHistory != nil {
+		if err := containerGitHistory(root, r.GitHistory); err != nil {
 			return containerAdmit{}, fmt.Errorf("container admission refused; no Verify rows executed: %w", err)
 		}
 	}
@@ -591,13 +602,15 @@ func runOpenBracket(home, brief, out, moduleCache string, stdout, stderr io.Writ
 	if len(historyOut) > 0 {
 		history = historyOut[0]
 	}
-	return runOpenAcceptance(home, brief, out, moduleCache, history, "", "", false, stdout, stderr)
+	return runOpenAcceptance(home, brief, out, moduleCache, history, "", "", "", false, stdout, stderr)
 }
 
 // runOpenAcceptance is the open step with every option. With rosterCopy it
 // also writes the container's roster copy (rostercopy.go) to that new file and
+// records it in the receipt. With gitHistory it also builds the container's
+// read-only head-row git directory (githistorymount.go) at that new path and
 // records it in the receipt.
-func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, rosterCopy string, sourceAcceptance bool, stdout, stderr io.Writer) int {
+func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, rosterCopy, gitHistory string, sourceAcceptance bool, stdout, stderr io.Writer) int {
 	refuse := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "statusgen verifyrun --open-bracket: refused, no receipt written: "+format+"\n", a...)
 		return verifyrunExitCouldNot
@@ -622,6 +635,16 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		}
 		if _, _, err := renderRosterCopy(); err != nil {
 			return refuse("%v", err)
+		}
+	}
+	if gitHistory != "" {
+		if p := gitHistoryPathProblem(home, gitHistory); p != "" {
+			return refuse("%s", p)
+		}
+		for _, other := range []string{out, historyOut, rosterCopy} {
+			if other != "" && canonicalPath(gitHistory) == canonicalPath(other) {
+				return refuse("--git-history needs its own output directory")
+			}
 		}
 	}
 	// The Runner cell is derived here, on the host, where the home's git
@@ -734,6 +757,16 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 			return refuse("%v", err)
 		}
 	}
+	var gitHist *receiptGitHistory
+	if gitHistory != "" {
+		binding, err := checkBinding(check)
+		if err != nil {
+			return refuse("%v", err)
+		}
+		if gitHist, err = writeGitHistory(home, gitHistory, binding.Source); err != nil {
+			return refuse("%v", err)
+		}
+	}
 	var roster *receiptRoster
 	if rosterCopy != "" {
 		if roster, err = writeRosterCopy(rosterCopy); err != nil {
@@ -758,6 +791,13 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		}
 		body += `,"roster":` + string(m)
 	}
+	if gitHist != nil {
+		m, err := json.Marshal(gitHist)
+		if err != nil {
+			return refuse("%v", err)
+		}
+		body += `,"git_history":` + string(m)
+	}
 	if acceptance != nil {
 		a, err := json.Marshal(acceptance)
 		if err != nil {
@@ -777,6 +817,13 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	if roster != nil {
 		fmt.Fprintf(stdout, "roster-copy %s digest=%s keys=%s\n", rosterCopy, roster.Digest, strings.Join(roster.Keys, ","))
 		fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(containerRosterFlags(rosterCopy), " "))
+	}
+	if gitHist != nil {
+		_, _ = fmt.Fprintf(stdout, "git-history %s digest=%s source=%s gitdir=%s\n", gitHistory, gitHist.Digest, gitHist.Source, gitHist.GitDir)
+		_, _ = fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(containerGitHistoryFlags(gitHistory, gitHist), " "))
+	}
+	if user := containerUserFlags(); user != nil {
+		_, _ = fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(user, " "))
 	}
 	return verifyrunExitPass
 }

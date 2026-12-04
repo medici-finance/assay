@@ -63,6 +63,7 @@ The census pattern (kept in sync with `witnessCensusPattern` in `statusgen/witne
 | `tools/desk/cmd/deskdispatch/dispatch.go` | migrates in statusgen/37 | dispatch packet and outcome-record path guidance for the verifier; migrates with the record in statusgen/37 |
 | `tools/desk/cmd/deskdispatch/outcomepath.go` | migrates in statusgen/37 | dispatch packet and outcome-record path guidance for the verifier; migrates with the record in statusgen/37 |
 | `tools/desk/cmd/deskdispatch/prompt.go` | migrates in statusgen/37 | dispatch packet and outcome-record path guidance for the verifier; migrates with the record in statusgen/37 |
+| `tools/desk/cmd/deskevidence/branchreuse.go` | reads informational fields only | the done-branch landing gate: reads the number, state, head branch and fork flag of the changes on a branch; mentions a verify-outcome record only in a comment naming the landing shapes it covers; reads no record, Runner cell or revision |
 | `tools/desk/cmd/deskevidence/decisiongate.go` | migrates in statusgen/37 | verify-outcome record writer and landing gate; adopts the witness reference in statusgen/37 |
 | `tools/desk/cmd/deskevidence/deskevidence.go` | migrates in statusgen/37 | verify-outcome record writer and landing gate; adopts the witness reference in statusgen/37 |
 | `tools/desk/cmd/deskevidence/landed.go` | migrates in statusgen/37 | verify-outcome record writer and landing gate; adopts the witness reference in statusgen/37 |

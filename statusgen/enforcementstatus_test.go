@@ -1,6 +1,10 @@
 package main
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -143,5 +147,55 @@ func TestEnforcementStatusRejectsInvalidStatus(t *testing.T) {
 		if _, err := renderEnforcementBlock(rules); err == nil {
 			t.Errorf("case %d: renderEnforcementBlock accepted a malformed registry", i)
 		}
+	}
+}
+
+// regression: #5166
+//
+// TestEnforcementStatusCoversPatternRules — the class guard for workflow-pattern
+// rules. The Verify-row guard above lists its tags by hand, so a pattern rule
+// added in patterns.go and never listed anywhere stayed absent from the
+// generated block while skillslint kept passing (the block is generated FROM the
+// registry, so a rule missing from both matches itself). This reads patterns.go
+// and requires every `rulePattern*` string const to be registered, so a new
+// pattern rule cannot skip the guidance table.
+func TestEnforcementStatusCoversPatternRules(t *testing.T) {
+	registered := map[string]bool{}
+	for _, r := range lintRuleRegistry {
+		registered[r.Tag] = true
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), "patterns.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse patterns.go: %v", err)
+	}
+	seen := 0
+	for _, decl := range f.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs := spec.(*ast.ValueSpec)
+			for i, name := range vs.Names {
+				if !strings.HasPrefix(name.Name, "rulePattern") || i >= len(vs.Values) {
+					continue
+				}
+				lit, ok := vs.Values[i].(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					continue
+				}
+				tag, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					t.Fatalf("unquote %s: %v", name.Name, err)
+				}
+				seen++
+				if !registered[tag] {
+					t.Errorf("pattern rule %s (%q) is not in lintRuleRegistry — it would be invisible in the generated block", name.Name, tag)
+				}
+			}
+		}
+	}
+	if seen < 16 {
+		t.Fatalf("found only %d rulePattern consts in patterns.go; the scan is not reading them (positive control)", seen)
 	}
 }

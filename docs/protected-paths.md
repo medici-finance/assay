@@ -4,7 +4,7 @@ Brief: verify-integrity/01. A worker PR can edit the brief's own Verify table, a
 a client-side guard or a golden fixture in the same diff as the code those things check —
 and, absent this check, nothing notices. `deskpathguard check` is the reviewer-side control
 that closes that gap; this page states the protected set, the exemptions and the boundary of
-what the check does and does not do, once, so the check, `pr-review-desk` and `verify-desk`
+what the check does and does not do, once, so the check, `review-desk` and `verify-desk`
 can all cite it rather than restate it.
 
 ## The protected set (initial)
