@@ -2,7 +2,7 @@
 brief: assay:assay:delivery-profiles:05
 title: "Expose the real profile journey and simulation scope in the cockpit"
 why: "Operators need a working integrated journey and a clear statement that the runner is simulated, so an attractive demo cannot be mistaken for a deployed capability."
-wave: 15
+wave: 17
 depends: ["delivery-profiles/03", "delivery-profiles/04", "cell-api/03", "cell-api/04"]
 unblocks: ["delivery-profiles/06"]
 effort: M

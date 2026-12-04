@@ -825,6 +825,10 @@ type dispatchPlan struct {
 	repo                                     string
 	branch                                   string
 	wtName                                   string
+	// verifySiblings are the sibling repositories a verifier's brief declares
+	// (`../<repo>/<path>`), sorted and unique: deskwt snapshots each read-only from its merged
+	// main into the home's per-run parent (#7972). Empty for every other kit.
+	verifySiblings []string
 	// gateHuman is the EFFECTIVE human-decision gate: the explicit --gate-human flag OR a
 	// --brief whose own frontmatter gates on a human (`gate: human`). Derived once here so
 	// the decision-gate step, its pre-claim precondition (the decision script must exist),
@@ -1257,6 +1261,18 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 			return plan, deskkit.Refused(fmt.Sprintf("step %s: %v; nothing was claimed.", stepWorktreeCreate, err))
 		}
 		plan.wtName = scoped
+	}
+	// A verifier home lives in its own per-run parent, with a read-only merged-main snapshot
+	// of each sibling repository its brief declares beside it, so a Verify row's
+	// `../<repo>/...` resolves to this run's snapshot (#7972). A brief whose declarations do
+	// not parse is refused here, before the claim.
+	if verifierKit(o.kit) {
+		sibs, err := verifierSiblings(resolveBriefPath(o))
+		if err != nil {
+			return plan, deskkit.Refused(fmt.Sprintf("step %s: the brief's declared files do not parse (%v), so its "+
+				"sibling repositories cannot be snapshotted; nothing was claimed.", stepWorktreeCreate, err))
+		}
+		plan.verifySiblings = sibs
 	}
 
 	// The consumer scripts' HOME. --root is the ITEM's repo and stays the worktree source;
@@ -2224,6 +2240,12 @@ func stepStamp(o dispatchOpts, repo string) (string, error) {
 	}
 	if o.stampOnly && (change.State != "open" || change.MergedAt != "") {
 		return "", deskkit.Refused("stamp-only requires an open change")
+	}
+	// A resume dispatch onto a change that names a worker attestation never writes the
+	// authoring pair: the record's original author stands, and only --stamp-only, bound to that
+	// record below, may write it (#8122). Read-only; returns before any write or dry-run plan.
+	if held, ok := attestedResumeHold(o, repo, change); ok {
+		return held, nil
 	}
 	// A change admitted under a worker pre-work attestation is stamped only with the selection,
 	// repository, kit and branch that attestation binds (#3056). Read-only; refuses before any write.

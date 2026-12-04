@@ -82,6 +82,12 @@ for kind in changed reminder; do
   cmp -s batch out || fail "lost $kind event or receipt"
 done
 grep -Fx 'changes --consumer=chat --remind-after=24h -- example-org/app' calls >/dev/null || fail 'reminder policy lost'
+# A poll with only unverified items still reaches the reader, without a receipt.
+echo '{"events":[],"could_not_check":[{"id":"example-org/app#9","owner":"verifier","act":"Re-verify."}]}' > ./batch
+poll > out
+cmp -s batch out || fail 'could_not_check entries were dropped'
+echo '{"events":[],"could_not_check":[{"id":"example-org/app#9"}]}' > ./batch
+expect_failure 6 poll
 jq -c 'del(.receipt)' first > batch
 expect_failure 6 poll
 grep -F 'missing inbox receipt' err >/dev/null || fail 'valid events without receipt were accepted'
