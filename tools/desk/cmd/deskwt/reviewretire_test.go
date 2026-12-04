@@ -157,8 +157,65 @@ func TestReviewExitedRetiresImmediatelyWhenEligible(t *testing.T) {
 	gone(t, r.Home, diag)
 }
 
+// setAsideReviewConfig moves config.worktree aside for the removal and checks the moved
+// copy: a copy that fails the check is put back unchanged and holds, a passing copy stays
+// aside until restore puts it back, and a checkout with no file has nothing to move.
+func TestSetAsideReviewConfig(t *testing.T) {
+	work, r, admin := finishedReview(t)
+	cfg := filepath.Join(admin, "config.worktree")
+	aside := filepath.Join(admin, "assay-config.worktree.retiring")
+	mustGit(t, r.Home, "config", "--worktree", "core.fsmonitor", "/bin/true")
+	held, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore, why := setAsideReviewConfig(work, r.Home, admin)
+	if restore != nil || !strings.Contains(why, `per-worktree configuration sets "core.fsmonitor"`) {
+		t.Fatalf("held copy: restore=%v why=%q", restore != nil, why)
+	}
+	if got, err := os.ReadFile(cfg); err != nil || string(got) != string(held) {
+		t.Fatalf("held copy not put back: %q (%v)", got, err)
+	}
+	if _, err := os.Lstat(aside); !os.IsNotExist(err) {
+		t.Fatalf("held copy left aside: %v", err)
+	}
+
+	mustGit(t, r.Home, "config", "--worktree", "--unset", "core.fsmonitor")
+	clean, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore, why = setAsideReviewConfig(work, r.Home, admin)
+	if restore == nil || why != "" {
+		t.Fatalf("data-only copy: %q", why)
+	}
+	if _, err := os.Lstat(cfg); !os.IsNotExist(err) {
+		t.Fatalf("config.worktree still in place while set aside: %v", err)
+	}
+	restore()
+	if got, err := os.ReadFile(cfg); err != nil || string(got) != string(clean) {
+		t.Fatalf("restore: %q (%v)", got, err)
+	}
+
+	if err := os.Remove(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if restore, why = setAsideReviewConfig(work, r.Home, admin); restore == nil || why != "" {
+		t.Fatalf("missing file: %q", why)
+	}
+	restore()
+	if _, err := os.Lstat(cfg); !os.IsNotExist(err) {
+		t.Fatalf("missing file restored into existence: %v", err)
+	}
+}
+
 func TestReviewRetirementRetriesFailedGitRemoval(t *testing.T) {
 	_, r, admin := finishedReview(t)
+	cfg := filepath.Join(admin, "config.worktree")
+	before, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	original := execCommand
 	t.Cleanup(func() { execCommand = original })
 	attempts := 0
@@ -177,6 +234,13 @@ func TestReviewRetirementRetriesFailedGitRemoval(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(admin, reviewhome.ExitFile)); err != nil {
 		t.Fatal(err)
+	}
+	// The configuration set aside for the removal is back in place, unchanged.
+	if after, err := os.ReadFile(cfg); err != nil || string(after) != string(before) {
+		t.Fatalf("config.worktree after a failed removal: %q (%v), want %q", after, err, before)
+	}
+	if _, err := os.Lstat(filepath.Join(admin, "assay-config.worktree.retiring")); !os.IsNotExist(err) {
+		t.Fatalf("set-aside copy left behind: %v", err)
 	}
 	plan := pruneOK(t, "--no-singleton")
 	if attempts != 2 || !strings.Contains(plan, "review_retired=1 review_backlog=0") {

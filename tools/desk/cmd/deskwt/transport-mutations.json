@@ -3,8 +3,8 @@
   "control": {
     "name": "CONTROL \u2014 drop the explicit :443 (a global `url.<ssh>.insteadOf = https://<host>/` rewrites the App URL straight back to SSH)",
     "file": "cmd/deskwt/transport.go",
-    "old": "\thttpsURL := \"https://\" + host + \":443/\" + repo + \".git\"",
-    "new": "\thttpsURL := \"https://\" + host + \"/\" + repo + \".git\""
+    "old": "{ return \"https://\" + host + \":443/\" + repo + \".git\" }",
+    "new": "{ return \"https://\" + host + \"/\" + repo + \".git\" }"
   },
   "mutations": [
     {

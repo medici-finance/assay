@@ -3524,7 +3524,9 @@ wrote, with exactly the values it wrote for a checkout cut from this checkout ba
 provisioning, so retirement checks only that the value is the fixed helper command for
 the role username and one absolute file path. Any other value, a second value, or a key
 such as `core.fsmonitor`, `core.sshCommand`, `core.attributesFile`, a `filter.<driver>`
-program or `include.path` keeps the checkout until the file is corrected. Its Git
+program or `include.path` keeps the checkout until the file is corrected. Just before
+the removal, retirement moves `config.worktree` aside in the administration directory,
+checks the moved copy again, and puts it back if that check or the removal fails. Its Git
 reads also pin `core.fsmonitor` off. Programs from the shared repository, user and system
 configuration, such as a filter driver a tracked `.gitattributes` names, are the desk's
 own and are not covered by this hold. The checkout commit must be reachable from a remote-tracking ref or still
