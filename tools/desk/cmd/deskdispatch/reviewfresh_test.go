@@ -88,8 +88,8 @@ func TestReviewFreshAllocation(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if !strings.Contains(string(body), "--review-home "+quoteReviewArg(h)+" --dispatch-ref "+quoteReviewArg(ref)) ||
-						!strings.Contains(string(body), "deskwt review-exited "+quoteReviewArg(h)+" "+quoteReviewArg(ref)) {
+					if !strings.Contains(string(body), "--review-home "+deskkit.ShellSingleQuote(h)+" --dispatch-ref "+deskkit.ShellSingleQuote(ref)) ||
+						!strings.Contains(string(body), "deskwt review-exited "+deskkit.ShellSingleQuote(h)+" "+deskkit.ShellSingleQuote(ref)) {
 						t.Fatal("assignment lost its confirmed-review or parent-exit binding")
 					}
 					// review-exited binds to the registry of the directory it runs in, which is
