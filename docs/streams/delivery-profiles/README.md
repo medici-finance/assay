@@ -23,11 +23,11 @@ Public shared software only; private adopter composition and operational records
 |---|-------|------|--------|--------|----------|----------|
 | 01 | [Define the shared delivery-profile contract and pure reader](brief-01-define-the-shared-delivery-profile-contract-and-pure-reader.md) | 0 | M | todo | — | — |
 | 02 | [Qualify deterministic runner scenarios against the shared contract](brief-02-qualify-deterministic-runner-scenarios-against-the-shared-contract.md) | 1 | M | todo | — | — |
-| 03 | [Build the isolated local profile lifecycle in the existing service host](brief-03-build-the-isolated-local-profile-lifecycle-in-the-existing-service-host.md) | 14 | M | todo | — | — |
-| 04 | [Connect the real orchestration supervisor to the selected runner](brief-04-connect-the-real-orchestration-supervisor-to-the-selected-runner.md) | 10 | M | todo | — | — |
-| 05 | [Expose the real profile journey and simulation scope in the cockpit](brief-05-expose-the-real-profile-journey-and-simulation-scope-in-the-cockpit.md) | 15 | M | todo | — | — |
-| 06 | [Qualify the complete fake-runner journey and export scoped evidence](brief-06-qualify-the-complete-fake-runner-journey-and-export-scoped-evidence.md) | 16 | M | todo | — | — |
-| 07 | [Qualify a real-runner replacement without inheriting simulated acceptance](brief-07-qualify-a-real-runner-replacement-without-inheriting-simulated-acceptance.md) | 17 | M | todo | — | — |
+| 03 | [Build the isolated local profile lifecycle in the existing service host](brief-03-build-the-isolated-local-profile-lifecycle-in-the-existing-service-host.md) | 16 | M | todo | — | — |
+| 04 | [Connect the real orchestration supervisor to the selected runner](brief-04-connect-the-real-orchestration-supervisor-to-the-selected-runner.md) | 11 | M | todo | — | — |
+| 05 | [Expose the real profile journey and simulation scope in the cockpit](brief-05-expose-the-real-profile-journey-and-simulation-scope-in-the-cockpit.md) | 17 | M | todo | — | — |
+| 06 | [Qualify the complete fake-runner journey and export scoped evidence](brief-06-qualify-the-complete-fake-runner-journey-and-export-scoped-evidence.md) | 18 | M | todo | — | — |
+| 07 | [Qualify a real-runner replacement without inheriting simulated acceptance](brief-07-qualify-a-real-runner-replacement-without-inheriting-simulated-acceptance.md) | 19 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
@@ -48,11 +48,11 @@ consumer-compatible versions is an explicit pickup prerequisite, not proved by l
 |---|---|---|
 | 0 | 01 | Shared profile identity and validation |
 | 1 | 02 | Scripted runner scenarios |
-| 10 | 04 | Real supervisor bridge, after graph-execution/26 and cell-api/02 |
-| 14 | 03 | Profile lifecycle and caller isolation, after cell-api/03 |
-| 15 | 05 | Real cockpit actions after cell-api/03–04 |
-| 16 | 06 | Qualified fake-runner journey and evidence bundle |
-| 17 | 07 | Separately qualified real-runner profile, after graph-execution/22 |
+| 11 | 04 | Real supervisor bridge, after graph-execution/26 and cell-api/02 |
+| 16 | 03 | Profile lifecycle and caller isolation, after cell-api/03 |
+| 17 | 05 | Real cockpit actions after cell-api/03–04 |
+| 18 | 06 | Qualified fake-runner journey and evidence bundle |
+| 19 | 07 | Separately qualified real-runner profile, after graph-execution/22 |
 
 Numeric waves in briefs and this summary are generator-derived from
 all execution dependencies, including external ones. Outcomes are proposed in the spec,

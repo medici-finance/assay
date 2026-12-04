@@ -146,7 +146,7 @@ func runHTML(stdout, stderr io.Writer, outPath string, repos []string, now time.
 	}
 	items, failures := fetchQueue(repos, observers...)
 	for _, f := range failures {
-		fmt.Fprintf(stderr, "deskinbox: QUERY FAILED for %s: %v\n", f.Repo, f.Err)
+		_, _ = fmt.Fprintf(stderr, "deskinbox: QUERY FAILED for %s: %v\n", f.Repo, diagText(f.Err))
 	}
 
 	cards := make([]cardData, 0, len(items))

@@ -400,7 +400,7 @@ func cmdSet(args []string) error {
 		// never touches the beacon at all — see width.go's header for the full argument.
 		if role == "" {
 			return deskkit.Refused("set --width requires --role naming the loop whose pool to size " +
-				"(e.g. --role pr-review-desk --width 8); a width with no loop is a number with no pool")
+				"(e.g. --role review-desk --width 8); a width with no loop is a number with no pool")
 		}
 		if repo != "" || pr != 0 || what != "" {
 			return deskkit.Refused("set --width is a pool-size directive for a loop, not a work entry: " +

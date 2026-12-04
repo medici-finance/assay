@@ -151,11 +151,11 @@ type resolvedModel struct {
 // NEVER consulted for an explicit --model: that value passes through verbatim, bypassing this
 // whole chain. Cursor has no compiled model defaults; its model must be configured.
 func (c *Cell) resolveRoleModel(role, harness string) resolvedModel {
-	rvar, dvar := "DESK_MODEL_"+underscore(role), "DESK_MODEL_DEFAULT"
+	rvar, dvar := rolePinKey(c.Env, "DESK_MODEL_", role), "DESK_MODEL_DEFAULT"
 	if harness == "codex" {
-		rvar, dvar = "CODEX_MODEL_"+underscore(role), "CODEX_MODEL_default"
+		rvar, dvar = rolePinKey(c.Env, "CODEX_MODEL_", role), "CODEX_MODEL_default"
 	} else if harness == "cursor" {
-		rvar, dvar = "CURSOR_MODEL_"+underscore(role), "CURSOR_MODEL_default"
+		rvar, dvar = rolePinKey(c.Env, "CURSOR_MODEL_", role), "CURSOR_MODEL_default"
 	}
 	if v := c.Env.Get(rvar); v != "" {
 		return resolvedModel{Model: v, Src: rvar, OK: true}

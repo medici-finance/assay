@@ -257,10 +257,22 @@ same roster's human set:
     line with a separator line under it), is refused unless it repeats the table's own header
     exactly; so is an added row read under such a header. A `|`-led line under no header is
     read by the lint with its last cell as Runner, so it lands only when no other cell shows
-    as an App-run Runner cell; a separator line under no header is refused.
-  - **Rows.** Only the cell the lint reads as Runner may show as an App-run Runner cell. An
-    added row wider than its header is refused when the header has no exact `Runner` cell
-    (the lint then reads the row's last cell, which a renderer drops).
+    as an App-run Runner cell (read as under Rows, below); a separator line under no header
+    is refused.
+  - **Rows.** Only the cell the lint reads as Runner may show as an App-run Runner cell. In
+    any other cell (under a header or under none), text inside a code span does not count:
+    a Command cell may quote an App login or a bracket expression in a backticked command.
+    The cell is still refused when the text outside its code spans shows as App-run, when a
+    span touches the text beside it with no white space between (a reader sees one word,
+    whatever character sits beside the span), or when it shows App-run text anywhere and its
+    text outside the spans is not plain. Plain is an allow-list: ASCII letters and digits,
+    spaces and tabs, and `. , : ; ' " - _ / = + @ # % ?`. The tool does not model the inline
+    constructs a renderer reads before code spans (raw HTML, autolinks, link and image
+    destinations and titles, among others), so any other character outside the spans, or a
+    cell that is not valid UTF-8, reads the cell whole. An unclosed or escaped backtick run is text, and a span a
+    renderer can typeset as math is read as shown. An added row wider than its header is
+    refused when the header has no exact `Runner` cell (the lint then reads the row's last
+    cell, which a renderer drops).
   - **Lines without a leading `|`.** Inside a table, a line holding a `|` that does not begin
     with one renders as a row the lint never reads, and is refused. A pipe-less line that
     closes a table renders as a one-cell row: it lands when it shows no `[bot]` or

@@ -2,7 +2,7 @@
 brief: assay:assay:agent-execution:09
 title: Qualify interactive Kubernetes standing desks through the shared runner
 why: Operators need separately interactive Kubernetes desks without a second scheduler or moving privileged credentials into agent workloads.
-wave: 9
+wave: 11
 depends: ["agent-execution/03", "graph-execution/27"]
 unblocks: ["desk-containers/28", "agent-execution/08"]
 effort: M

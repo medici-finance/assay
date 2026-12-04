@@ -74,7 +74,7 @@ publisher migration retains its fenced handover. Precise brief IDs, sizes and de
 
 | Surface | First consumers to migrate | What survives the review-only move |
 |---|---|---|
-| actions+prs+plan | `plugins/assay/skills/pr-review-desk/SKILL.md`, `tools/desk/cmd/reviewloop`, its fixtures and operator examples | `prs` remains for any independently inventoried consumer; legacy plan forms stay supported for the declared window. |
+| actions+prs+plan | `plugins/assay/skills/review-desk/SKILL.md`, `tools/desk/cmd/reviewloop`, its fixtures and operator examples | `prs` remains for any independently inventoried consumer; legacy plan forms stay supported for the declared window. |
 | classified review watcher and PR monitor | Review skill, `plugins/assay/scripts/pr-monitor.sh`, monitor-loop wrappers | Preserve independent wake/monitor-health responsibilities until their qualified replacement; do not delete a liveness check because queue data became richer. |
 | review-depth reporting | `deskboard throughput`, `plugins/assay/scripts/assay-inbox.sh`, coordinator and desk capacity guidance | Dispatch/verify/intake populations and pool semantics remain their owners' meanings. A saved review observation cannot answer an unrelated newer reporting cutoff. |
 | review preparation | `deskdispatch --kit review`, context/packet providers, review prompt/dispatch references | Worker/verifier dispatch, claims, attestation and required revalidation remain. |

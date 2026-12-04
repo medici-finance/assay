@@ -50,7 +50,7 @@ func (d CoalesceDecision) Act() CoalesceDecision {
 }
 
 // ScanPRState is the draft/ready state of an open scan PR, as read from the forge. It is the
-// FLIP-boundary signal. pr-review-desk flips a reviewed scan PR ready-for-human, and the review-loop
+// FLIP-boundary signal. review-desk flips a reviewed scan PR ready-for-human, and the review-loop
 // convention is that a worker is DONE pushing pre-flip: a post-flip push re-signals the whole review
 // loop (a wasted delta RE-REVIEW) for churn the reviewer has already sealed off. So a flipped scan PR
 // is push-quiet, and this batch opens the NEXT scan PR instead. The zero value is UNREAD — the
@@ -108,7 +108,7 @@ func (p CoalescePolicy) Decide(open *OpenScanPR, now time.Time) (CoalesceDecisio
 		return CoalesceFresh, fmt.Sprintf("coalescing is disabled by configuration — #%d is left sealed at its current head", open.Number)
 	}
 	// THE FLIP BOUNDARY, checked BEFORE the age window: a young-but-flipped PR is exactly the case
-	// this exists to catch. A scan PR that pr-review-desk has flipped ready-for-human is push-quiet
+	// this exists to catch. A scan PR that review-desk has flipped ready-for-human is push-quiet
 	// — a post-flip push re-signals the review loop — so a batch with new placeholders opens the
 	// NEXT scan PR and leaves the flipped one sealed for the human to merge, regardless of its age.
 	switch open.State {

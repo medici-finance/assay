@@ -31,7 +31,7 @@ func postRecord(t *testing.T) *int {
 			t.Errorf("record read for %s#%d, want %s#41", fr.Slug(), n, exampleRepo)
 		}
 		return deskkit.WorkerReceipt{Issue: 41, Binding: deskkit.WorkerBinding{Version: 1, Run: postAttestRun,
-			Repo: exampleRepo, Kit: "worker", Model: "opus-4.8", Tier: "strong"}}, nil
+			Repo: exampleRepo, Kit: "worker", Branch: "feat/x", Model: "opus-4.8", Tier: "strong"}}, nil
 	}
 	t.Cleanup(func() { readWorkerRecord = old })
 	return &reads
@@ -129,5 +129,49 @@ func TestReadyAuthoringReRead(t *testing.T) {
 	}
 	if out := errText(t); !strings.Contains(out, "UNSTAMPED") {
 		t.Errorf("the re-read refusal must say UNSTAMPED:\n%s", out)
+	}
+}
+
+// regression: #8380
+// A re-cut change (its branch is not the record's) refuses with the branch mismatch and no fix
+// line, because `--stamp-only` would refuse that line.
+func TestReadyAuthoringBranchNoFix(t *testing.T) {
+	f := postAttested(t, true)
+	old := readWorkerRecord
+	readWorkerRecord = func(_ deskkit.ForgeRepo, n int) (deskkit.WorkerReceipt, error) {
+		return deskkit.WorkerReceipt{Issue: n, Binding: deskkit.WorkerBinding{Version: 1, Run: postAttestRun,
+			Repo: exampleRepo, Kit: "worker", Branch: "feat/original", Model: "opus-4.8", Tier: "strong"}}, nil
+	}
+	t.Cleanup(func() { readWorkerRecord = old })
+	if code := run(readyArgs(exampleRepo)); code != deskkit.ExitRefused || f.flips != 0 {
+		t.Fatalf("exit = %d flips = %d, want %d and no flip:\n%s", code, f.flips, deskkit.ExitRefused, errText(t))
+	}
+	out := errText(t)
+	if strings.Contains(out, "deskdispatch --stamp-only") ||
+		!strings.Contains(out, `change branch "feat/x" != attested "feat/original"`) {
+		t.Errorf("the refusal must name the branch mismatch and print no fix line:\n%s", out)
+	}
+}
+
+// headRefForge serves one change whose source branch is feat/x, through the forge-neutral
+// backend every non-GitHub repo takes.
+type headRefForge struct{ deskkit.Forge }
+
+func (headRefForge) GetPullRequest(_ deskkit.ForgeRepo, n int) (*deskkit.PullRequest, error) {
+	return &deskkit.PullRequest{Number: n, State: "open", HeadSHA: "abc1234", HeadRef: "feat/x"}, nil
+}
+
+// regression: #8380
+// The forge backend must carry the source branch too: the authoring-stamp gate compares it
+// with the record's, and an empty one hides a --stamp-only line the verb would take.
+func TestForgeGetPRCarriesHeadRef(t *testing.T) {
+	b := &forgeBackend{fg: headRefForge{}, owner: "example-org", name: "one",
+		repo: deskkit.ForgeRepo{Owner: "example-org", Name: "one"}}
+	p, err := b.getPR(7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Head.Ref != "feat/x" || p.Head.SHA != "abc1234" {
+		t.Fatalf("forgeBackend.getPR Head = %+v, want Ref feat/x and SHA abc1234", p.Head)
 	}
 }

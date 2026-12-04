@@ -655,14 +655,15 @@ func (c *Cell) cycleConfirm(cmd *cobra.Command, actions []cellop.Action) cellop.
 }
 
 // cycleHarness is the harness role runs under: the model policy's route when one is set, else
-// the cell's CELL_HARNESS.
+// the cell's CELL_HARNESS. Under a policy it asks for the cell's harness the way desk and up do,
+// so a cursor cell resolves the policy's cursor provider rather than the role's own assignment.
 func (c *Cell) cycleHarness(role string) (string, error) {
 	policy, _, err := c.cellModelPolicy()
 	if err != nil {
 		return "", err
 	}
 	if policy != nil {
-		route, err := policy.Resolve(role, "", "", "")
+		route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, ""))
 		if err != nil {
 			return "", err
 		}
@@ -675,7 +676,7 @@ func (c *Cell) cycleHarness(role string) (string, error) {
 }
 
 func (c *Cell) cycleSync(role string) syncReport {
-	wt := filepath.Join(c.Dir, "worktrees", role)
+	wt := roleStatePath(filepath.Join(c.Dir, "worktrees"), role)
 	harness, err := c.cycleHarness(role)
 	if err != nil {
 		return syncReport{Harness: "unknown", Outcome: syncCouldNotCheck, Detail: "the role's harness could not be resolved: " + err.Error()}
