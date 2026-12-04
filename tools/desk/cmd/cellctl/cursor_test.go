@@ -36,7 +36,7 @@ func TestCursorLaunchPreservesSelection(t *testing.T) {
 	for _, setting := range []string{"", "off"} {
 		cell := &Cell{Cadence: resolveDeskCadence("house", "cursor", setting, "")}
 		for _, role := range knownRoles {
-			got := cell.cursorLaunchArgv(role, model, wt)
+			got := cell.cursorLaunchArgv(role, model, wt, nil)
 			want := []string{"agent", "--workspace", wt, "--model", model}
 			if len(got) != len(want)+1 || !reflect.DeepEqual(got[:len(want)], want) {
 				t.Fatalf("Cursor argv with cadence %q = %#v, want prefix %#v", setting, got, want)
@@ -58,15 +58,23 @@ func TestCursorLaunchPreservesSelection(t *testing.T) {
 }
 
 func TestCursorRejectsUnsupportedRouting(t *testing.T) {
-	if err := cursorConfigurationError("house", "", false); err != nil {
-		t.Fatal(err)
+	noCursor := &ModelPolicy{Providers: map[string]PolicyProvider{"anthropic": {Harness: "claude"}}}
+	withCursor := &ModelPolicy{Providers: map[string]PolicyProvider{"cursor": {Harness: "cursor"}}}
+	for _, tc := range []struct {
+		provider string
+		policy   *ModelPolicy
+	}{{"", nil}, {"", withCursor}, {"cursor", withCursor}} {
+		if err := cursorConfigurationError("house", tc.provider, tc.policy); err != nil {
+			t.Fatalf("refused supported Cursor route %+v: %v", tc, err)
+		}
 	}
 	for _, tc := range []struct {
 		kind, provider string
-		policy         bool
+		policy         *ModelPolicy
 	}{
-		{"k8s", "", false}, {"container", "", false}, {"scrubbed", "", false},
-		{"house", "glm", false}, {"house", "", true},
+		{"k8s", "", nil}, {"container", "", nil}, {"scrubbed", "", nil},
+		{"house", "glm", nil}, {"house", "", noCursor}, {"house", "glm", withCursor},
+		{"k8s", "", withCursor},
 	} {
 		if cursorConfigurationError(tc.kind, tc.provider, tc.policy) == nil {
 			t.Fatalf("accepted unsupported Cursor route %+v", tc)
@@ -126,7 +134,7 @@ func TestCursorSetRefusalIsAtomic(t *testing.T) {
 }
 
 func TestCursorSkillDiscoveryRequiresEnabledRoles(t *testing.T) {
-	c := &Cell{Repo: t.TempDir(), Dir: t.TempDir(), Roles: []string{"worker-desk", "pr-review-desk"}}
+	c := &Cell{Repo: t.TempDir(), Dir: t.TempDir(), Roles: []string{"worker-desk", "review-desk"}}
 	for _, role := range c.Roles {
 		if c.cursorSkillsDiscoverable() {
 			t.Fatal("missing role skill passed discovery")
@@ -148,7 +156,7 @@ func TestCursorBootNamesStrongModel(t *testing.T) {
 		if role == "verify-desk" {
 			continue // the routine verify drain never launches a strong model: TestCursorVerifyBootHolds
 		}
-		got := cell.cursorLaunchArgv(role, "auto", wt)
+		got := cell.cursorLaunchArgv(role, "auto", wt, nil)
 		prompt := got[len(got)-1]
 		for _, want := range []string{`"strong-model-x"`, "not by itself a reason to hold", "unconfirmed, weaker, or an unconfirmed inherit"} {
 			if !strings.Contains(prompt, want) {
@@ -166,7 +174,7 @@ func TestCursorVerifyBootHolds(t *testing.T) {
 		{"CURSOR_MODEL_default": "auto"},
 		{"TIER_MODEL_TOP_CURSOR": "Auto"},
 	} {
-		got := (&Cell{Env: envWith(env)}).cursorLaunchArgv("verify-desk", "auto", wt)
+		got := (&Cell{Env: envWith(env)}).cursorLaunchArgv("verify-desk", "auto", wt, nil)
 		p := got[len(got)-1]
 		for _, bad := range []string{"set the subagent to the configured", "and launch it", "not by itself a reason to hold"} {
 			if strings.Contains(p, bad) {
@@ -193,17 +201,17 @@ func TestCursorBootNeverNamesAutoStrong(t *testing.T) {
 		{"TIER_MODEL_TOP_CURSOR": "Auto"},
 		{"TIER_MODEL_TOP_CURSOR": "  "},
 	} {
-		prompt := (&Cell{Env: envWith(env)}).cursorLaunchArgv("worker-desk", "auto", wt)
+		prompt := (&Cell{Env: envWith(env)}).cursorLaunchArgv("worker-desk", "auto", wt, nil)
 		p := prompt[len(prompt)-1]
 		if strings.Contains(p, "set the subagent to the configured") || !strings.Contains(p, "is held unless this session's own model is confirmed strong") {
 			t.Fatalf("unconfigured strong tier did not keep the hold (%v): %q", env, p)
 		}
 	}
-	if p := (&Cell{}).cursorLaunchArgv("worker-desk", "m", wt); !strings.Contains(p[len(p)-1], "Strong tier:") {
+	if p := (&Cell{}).cursorLaunchArgv("worker-desk", "m", wt, nil); !strings.Contains(p[len(p)-1], "Strong tier:") {
 		t.Fatal("nil Env cell lost the strong-tier note")
 	}
 	tick := &Cell{Cadence: resolveDeskCadence("house", "cursor", "30m", "")}
-	if p := tick.cursorLaunchArgv("worker-desk", "m", wt); p[len(p)-1] != `Invoke the "assay:worker-desk" skill now.` {
+	if p := tick.cursorLaunchArgv("worker-desk", "m", wt, nil); p[len(p)-1] != `Invoke the "assay:worker-desk" skill now.` {
 		t.Fatalf("headless tick prompt must stay minimal: %q", p[len(p)-1])
 	}
 }

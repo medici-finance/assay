@@ -46,7 +46,7 @@ func TestConformanceDescriptionIssue_MultibyteCountedInRunes(t *testing.T) {
 // --- conformanceNameIssue: hard per-skill name length/pattern limit --------
 
 func TestConformanceNameIssue_ValidNamesPass(t *testing.T) {
-	for _, name := range []string{"a", "the-desk", "pr-review-desk", "skill9", "a1-b2-c3"} {
+	for _, name := range []string{"a", "the-desk", "review-desk", "pr-review-desk", "skill9", "a1-b2-c3"} {
 		if msg := conformanceNameIssue(name); msg != "" {
 			t.Errorf("name %q should be valid, got issue %q", name, msg)
 		}

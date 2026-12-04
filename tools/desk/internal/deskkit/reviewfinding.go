@@ -474,7 +474,7 @@ func ledgerKey(lane, id string) string {
 func normLane(lane string) string { return strings.ToLower(strings.TrimSpace(lane)) }
 
 // RoundCap is the existing per-class round cap. It is NOT introduced or changed by this
-// brief: the canonical pr-review-desk skill already caps full verdict/fix/re-review rounds
+// brief: the canonical review-desk skill already caps full verdict/fix/re-review rounds
 // at three per finding class, then files an arbiter packet to the human decision lane. This
 // constant is that same threshold, made derivable so it survives agent replacement.
 const RoundCap = 3

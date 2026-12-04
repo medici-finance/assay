@@ -28,6 +28,9 @@ func TestDeclaredFilesMatrix(t *testing.T) {
 		{"NEW annotation in parens", ctx("files: a/b.go (NEW), c/d.go"), []string{"a/b.go", "c/d.go"}},
 		{"annotation inside the span", ctx("files: `a/b.go (planned)`"), []string{"a/b.go"}},
 		{"bold action annotation", ctx("files: **NEW** a/b.go"), []string{"a/b.go"}},
+		{"NEW marker before a code span", ctx("files:", "- `a/b.go` + NEW `c/d.go` (planned) — classes e and f."), []string{"a/b.go", "c/d.go"}},
+		{"NEW marker after a comma", ctx("files: `a/b.go`, NEW `c/d.go`"), []string{"a/b.go", "c/d.go"}},
+		{"NEW marker opens the bullet", ctx("files:", "- NEW `a/b.go`"), []string{"a/b.go"}},
 		{"and tests tail", ctx("files: a/b.go and tests"), []string{"a/b.go"}},
 		{"brace group", ctx("files: a/{b,c}.go"), []string{"a/b.go", "a/c.go"}},
 		{"recursive glob", ctx("files: docs/guide/**"), []string{"docs/guide/**"}},
@@ -49,6 +52,9 @@ func TestDeclaredFilesMatrix(t *testing.T) {
 		{"unclosed quote", ctx("files: `a/b.go")},
 		{"unclosed annotation", ctx("files: a/b.go (NEW")},
 		{"unsupported tail", ctx("files: a/b.go then c")},
+		{"NEW before a bare path", ctx("files: `a/b.go` + NEW c/d.go")},
+		{"lower-case new marker", ctx("files: `a/b.go` + new `c/d.go`")},
+		{"NEW marker before an unclosed span", ctx("files: `a/b.go` + NEW `c/d.go")},
 		{"duplicate files field", ctx("files: a/b.go", "", "files: c/d.go")},
 		{"mid-path recursive glob", ctx("files: a/**/b.go")},
 		{"parent escape", ctx("files: ../../x")},
@@ -72,4 +78,23 @@ func TestDeclaredFilesMatrix(t *testing.T) {
 			t.Fatalf("DeclaredFiles = %v, %v; want empty and no error", got, err)
 		}
 	})
+}
+
+// TestDeclaredFilesNewMarkerPlanned pins that a NEW marker declares the path
+// it precedes as planned, so the authoring lint does not demand it exist.
+// regression: #5807
+func TestDeclaredFilesNewMarkerPlanned(t *testing.T) {
+	doc := ctx("files:", "- `a/b.go` + NEW `c/d.go` — both.", "- `e/f.go`")
+	got, err := DeclaredFileLocations(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	planned := map[string]bool{}
+	for _, d := range got {
+		planned[d.Path] = d.Planned
+	}
+	want := map[string]bool{"a/b.go": false, "c/d.go": true, "e/f.go": false}
+	if !reflect.DeepEqual(planned, want) {
+		t.Fatalf("planned = %v, want %v", planned, want)
+	}
 }

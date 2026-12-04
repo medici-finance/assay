@@ -122,7 +122,7 @@ func goldenCases() []goldenCase {
 			stEnv(dry, "desk", "scrub", "worker-desk", "--harness", "codex"),
 		}},
 		{name: "desk-policy", policy: true, steps: []goldenStep{
-			stEnv(dry, "desk", "example", "pr-review-desk"),
+			stEnv(dry, "desk", "example", "review-desk"),
 			stEnv(dry, "desk", "example", "worker-desk"),
 			stEnv(dry, "desk", "example", "worker-desk", "--model", "glm-5.3-flash[1m]"),
 			stEnv(dry, "desk", "example", "worker-desk", "--model", "x", "--set"),
@@ -596,6 +596,34 @@ var deliberateDiffs = map[string]deliberateDiff{
 	"cells-root-spellings/2": {code: 3, stderr: unknownCmd("--cells-root=<ROOT>/cells"), why: whyParseText},
 	"cells-root-spellings/3": {code: 2, stderr: unknownCmd("--cells-root=<ROOT>/cells"), why: whyParseText + "; " + whyHookBlocks},
 	"cells-root-spellings/4": {code: 2, stderr: unknownCmd("-cells-root"), why: whyParseText + "; " + whyHookBlocks},
+
+	// #5877 adds the peer kind, so every refusal that lists the kinds names it; all other
+	// transcript bytes stay identical.
+	"show-refusals/2":       peerKindDiff(kindListOld, kindListNew),
+	"desk-refusals/4":       peerKindDiff(kindListOld, kindListNew),
+	"set-refusals/6":        peerKindDiff(kindListOld, kindListNew),
+	"kind-whole-line/4":     peerKindDiff(kindListOld, kindListNew),
+	"kind-whole-line/3":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/7":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/8":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/10":    peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/11":    peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"new-refusals/1":        peerKindDiff(kindProseOld, kindProseNew),
+	"new-trailing-value/10": peerKindDiff(kindProseOld, kindProseNew),
+}
+
+const (
+	kindListOld  = "k8s|house|container|scrubbed, got"
+	kindListNew  = "k8s|house|container|scrubbed|peer, got"
+	kindNeedsOld = "(k8s|house|container|scrubbed)"
+	kindNeedsNew = "(k8s|house|container|scrubbed|peer)"
+	kindProseOld = "k8s, house, container or scrubbed, got"
+	kindProseNew = "k8s, house, container, scrubbed or peer, got"
+)
+
+// peerKindDiff is the #5877 refusal-text change: the kind list gains peer, exit 3 unchanged.
+func peerKindDiff(from, to string) deliberateDiff {
+	return deliberateDiff{code: 3, stderrReplace: []string{from, to}, why: "#5877: the kind list gains peer"}
 }
 
 // cacheTrimFields is the #2879 report change, plus the policy's default GOFLAGS and managed

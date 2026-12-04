@@ -57,6 +57,10 @@ import (
 // the roster, preserving that shape while keeping the id itself in config.
 type roleWTConfig struct {
 	branchPrefix string // branch = <branchPrefix>/<session>, dir = tracker-<branchPrefix>-<session>
+	// retiredPrefixes are prefixes the role's loop used before a rename. A role worktree an
+	// earlier boot provisioned under one of them is REUSED (adoptRetiredRoleWorktree), never
+	// shadowed by a second fresh tree under the new prefix.
+	retiredPrefixes []string
 }
 
 // roleWorktreeConfig maps every desk-role TOKEN — the App-role key the roster binds and
@@ -64,7 +68,7 @@ type roleWTConfig struct {
 // issue-loop / intake-loop) — to the worktree it provisions. The KEY is the token role
 // (RoleBotIdentity / RoleBotCommitIdentity are keyed on it, so `role-init verifier`
 // resolves the verifier App's identity), and branchPrefix is the LOOP name deskboot boots
-// (the-desk / worker-desk / pr-review-desk / verify-desk / intake-desk), which names the
+// (the-desk / worker-desk / review-desk / verify-desk / intake-desk), which names the
 // branch (<branchPrefix>/<session>) and the worktree leaf dir. Every loop deskboot can
 // boot is represented, so `deskboot`'s "isolate first with role-init" step works for all
 // of them, not only the verifier (#677); the mapping mirrors deskkit.LoopTokenRoles and the
@@ -75,7 +79,7 @@ type roleWTConfig struct {
 // roster binds, so it provisions under its own prefix rather than being refused.
 //
 // The map is keyed on TOKEN roles only. A caller may name the role EITHER way — the token
-// role or the loop name deskboot boots (`worker-desk`, `pr-review-desk`, a retired spelling
+// role or the loop name deskboot boots (`worker-desk`, `review-desk`, a retired spelling
 // the kill switch still honours) — and resolveRoleKey folds the loop spelling onto its token
 // role through deskkit's own loop roster, so the two vocabularies cannot be spelled apart
 // here. That fold is what makes deskboot's "isolate first" remediation runnable verbatim:
@@ -89,7 +93,10 @@ var roleWorktreeConfig = map[string]roleWTConfig{
 		branchPrefix: "worker-desk",
 	},
 	"reviewer": {
-		branchPrefix: "pr-review-desk",
+		branchPrefix: "review-desk",
+		// The review loop was renamed from pr-review-desk; a session's existing
+		// worktree under the old prefix is still its own.
+		retiredPrefixes: []string{"pr-review-desk"},
 	},
 	"verifier": {
 		branchPrefix: "verify-desk",
@@ -308,6 +315,9 @@ func runRoleInit(f roleFlags) (err error) {
 	set, lerr := guard.worktreePaths(dir)
 	if lerr != nil {
 		return lerr
+	}
+	if np, nrt, adopted := adoptRetiredRoleWorktree(guard, p, rt, set); adopted {
+		p, rt = np, nrt
 	}
 
 	// Self-recovery (#6115): the target is registered but its directory is gone (a reboot or a
@@ -597,6 +607,9 @@ func runRoleClean(f roleFlags) (err error) {
 	if lerr != nil {
 		return lerr
 	}
+	if np, nrt, adopted := adoptRetiredRoleWorktree(guard, p, rt, set); adopted {
+		p, rt = np, nrt
+	}
 	if !set[rt] {
 		// Nothing registered here. If the directory is also absent, that is a clean NOOP
 		// (idempotent teardown); a present-but-unregistered directory is refused, never
@@ -826,4 +839,60 @@ func clearCommitIdentity(target string) error {
 		return deskkit.Unverifiable("cannot clear worktree user.email at "+target, err)
 	}
 	return nil
+}
+
+// adoptRetiredRoleWorktree points p at the worktree this role and session already hold under a
+// retired branch prefix, when the current-prefix target does not exist and is not registered
+// but the retired one does and is. The branch and lock reason follow the adopted tree (they
+// are what an earlier boot wrote), so reuse, lock re-application and stale-registration
+// recovery all see the tree exactly as it was made. With no such tree p is returned unchanged.
+func adoptRetiredRoleWorktree(guard *pathGuard, p roleInitParams, rt string, set map[string]bool) (roleInitParams, string, bool) {
+	if set[rt] {
+		return p, rt, false
+	}
+	if _, err := os.Lstat(p.target); err == nil {
+		return p, rt, false
+	}
+	// The leaf spells only prefix + session, and the rename makes that string ambiguous across
+	// cells: cell `acme-pr`'s renamed session `acme-pr-review` is cell `acme`'s retired session
+	// string for string, so it addresses `acme`'s retired leaf. A retired-shape session adopts
+	// (and so lets role-clean remove) a retired tree only in the cell it names (ASSAY_CELL);
+	// with no marker it adopts none.
+	if deskkit.ForeignRetiredReviewSession(p.session, deskkit.CellMarker()) {
+		return p, rt, false
+	}
+	for _, old := range p.cfg.retiredPrefixes {
+		leaf := "tracker-" + old + "-" + p.session
+		target := guard.worktreeTarget(leaf)
+		ort, err := guard.check(target)
+		if err != nil || !set[ort] {
+			continue
+		}
+		if _, err := os.Lstat(target); err != nil {
+			continue
+		}
+		q := p
+		q.cfg.branchPrefix = old
+		q.leaf, q.target, q.branch = leaf, target, old+"/"+p.session
+		return q, ort, true
+	}
+	return p, rt, false
+}
+
+// roleOfWorktreePath names the desk loop a role-init worktree belongs to, read from its leaf
+// (tracker-<prefix>-<session>). A leaf under a retired prefix is attributed to the loop's
+// current name, so a tree made before a rename is still its role's. "" when the leaf is no
+// role-init leaf.
+func roleOfWorktreePath(path string) string {
+	base := filepath.Base(path)
+	best, bestLen := "", 0
+	for _, cfg := range roleWorktreeConfig {
+		for _, prefix := range append([]string{cfg.branchPrefix}, cfg.retiredPrefixes...) {
+			lead := "tracker-" + prefix + "-"
+			if strings.HasPrefix(base, lead) && len(lead) > bestLen {
+				best, bestLen = cfg.branchPrefix, len(lead)
+			}
+		}
+	}
+	return best
 }

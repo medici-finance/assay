@@ -205,6 +205,77 @@ func TestResetSoftAndHard(t *testing.T) {
 		})
 	}
 }
+
+// A consumer record that enrolls after reset's recovery keeps the wipe from
+// removing its data. The wipe itself now ends clean when no pressure is left,
+// so reset must fail on the kept record rather than report the caches wiped.
+//
+// regression: #8132
+func TestCacheResetKeepsLateRecord(t *testing.T) {
+	c, _, _ := commsFixture(t)
+	root := resetFixtureRepo(t, t.TempDir(), "one")
+	c.Repo = root
+	c.Env.Put("CELL_ROOTS", "example/one="+root)
+	c.Env.Put("CELL_GO_CACHE", "on")
+	c.Env.Put("CELL_GO_CACHE_MIN_FREE", "0")
+	if err := os.MkdirAll(c.Dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := cellcache.Resolve(c.Dir, c.Env.Get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cellcache.Check(*policy, false); err != nil {
+		t.Fatal(err)
+	}
+	module := filepath.Join(policy.Root, "mod", "module", "file")
+	if err = os.MkdirAll(filepath.Dir(module), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(module, []byte("module"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Quiet top-level roots measured after the module data lands, as a warm
+	// cache has: a consumer enrolls only against a measurement newer than them.
+	quiet := time.Now().Add(-time.Hour)
+	for _, name := range []string{"build", "mod"} {
+		if err = os.Chtimes(filepath.Join(policy.Root, name), quiet, quiet); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	if _, err = cellcache.Check(*policy, false); err != nil {
+		t.Fatal(err)
+	}
+	enrolled := false
+	prev := resetAfterRecover
+	t.Cleanup(func() { resetAfterRecover = prev })
+	resetAfterRecover = func(p cellcache.Policy) {
+		l, err := cellcache.Acquire(p.Env())
+		if err != nil {
+			t.Fatal(err)
+		}
+		enrolled = true
+		t.Cleanup(func() {
+			if err := l.Finish(true); err != nil {
+				t.Errorf("finish the late lease: %v", err)
+			}
+		})
+	}
+	plan, err := c.planReset(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = c.resetCell(plan)
+	if !enrolled {
+		t.Fatal("reset never reached the cache wipe")
+	}
+	if err == nil || !strings.Contains(err.Error(), "enrolled after quiescence") {
+		t.Fatalf("reset reported the caches wiped under a late record: %v", err)
+	}
+	if _, err = os.Stat(module); err != nil {
+		t.Fatal("late consumer's module data removed", err)
+	}
+}
 func TestResetPrefetchFailurePreservesWork(t *testing.T) {
 	c, _, _ := commsFixture(t)
 	base := t.TempDir()

@@ -64,7 +64,7 @@ func DocumentedRoles() []string {
 var roleNoun = map[string]string{
 	"desk":        "the process desk (the-desk)",
 	"worker":      "a worker (worker-desk)",
-	"reviewer":    "the reviewer desk (pr-review-desk)",
+	"reviewer":    "the reviewer desk (review-desk)",
 	"verifier":    "the verify desk (verify-desk)",
 	"issue-loop":  "the intake/issue loop (intake-desk)",
 	"intake-loop": "the intake loop",
