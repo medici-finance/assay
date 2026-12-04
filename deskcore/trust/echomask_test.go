@@ -74,6 +74,7 @@ func TestMaskQuotedUnterminated(t *testing.T) {
 	}
 }
 
+// regression: #8360
 func TestEchoRunsInCI(t *testing.T) {
 	for _, c := range []struct {
 		ci, gha string
@@ -81,9 +82,8 @@ func TestEchoRunsInCI(t *testing.T) {
 	}{
 		{"", "", false}, {"true", "", true}, {"1", "", true}, {"", "true", true}, {"false", "false", false},
 	} {
-		t.Setenv("CI", c.ci)
-		t.Setenv("GITHUB_ACTIONS", c.gha)
-		if got := EchoRunsInCI(); got != c.want {
+		env := map[string]string{"CI": c.ci, "GITHUB_ACTIONS": c.gha}
+		if got := EchoRunsInCI(func(k string) string { return env[k] }); got != c.want {
 			t.Errorf("CI=%q GITHUB_ACTIONS=%q: EchoRunsInCI()=%t, want %t", c.ci, c.gha, got, c.want)
 		}
 	}

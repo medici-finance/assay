@@ -2,7 +2,6 @@ package trust
 
 import (
 	"fmt"
-	"os"
 	"strings"
 )
 
@@ -31,12 +30,14 @@ const (
 	EchoMask = "masked in CI"
 )
 
-// EchoRunsInCI reports whether the process runs on a CI runner, for the echo's masking: CI=true
-// (or 1), or GITHUB_ACTIONS=true. A wrong yes only makes the echo print less.
-func EchoRunsInCI() bool {
-	ci := strings.ToLower(strings.TrimSpace(os.Getenv("CI")))
+// EchoRunsInCI reports whether an environment is a CI runner's, for the echo's masking: CI=true
+// (or 1), or GITHUB_ACTIONS=true. A wrong yes only makes the echo print less. getenv is the
+// caller's environment lookup (os.Getenv in a binary): this package stays pure and never reads
+// the process environment itself.
+func EchoRunsInCI(getenv func(string) string) bool {
+	ci := strings.ToLower(strings.TrimSpace(getenv("CI")))
 	return ci == "true" || ci == "1" ||
-		strings.EqualFold(strings.TrimSpace(os.Getenv("GITHUB_ACTIONS")), "true")
+		strings.EqualFold(strings.TrimSpace(getenv("GITHUB_ACTIONS")), "true")
 }
 
 // MaskEchoLines returns the CI form of an effective-config block: the same lines, in the same

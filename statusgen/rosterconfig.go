@@ -1405,7 +1405,7 @@ func (c scanConfig) EffectiveConfigLines() []string {
 var scanMaskCI = !testing.Testing()
 
 // scanMaskValues reports whether this run masks configured values in what it prints (#8360).
-func scanMaskValues() bool { return scanMaskCI && trustcore.EchoRunsInCI() }
+func scanMaskValues() bool { return scanMaskCI && trustcore.EchoRunsInCI(os.Getenv) }
 
 // scanShownMapped is one side of a human-login map pairing (a mapped login, or the name a login
 // maps to) as a CI-reachable message shows it: masked in CI, so a log never pairs a name with
