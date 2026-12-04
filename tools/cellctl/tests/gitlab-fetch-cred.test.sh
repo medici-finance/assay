@@ -152,8 +152,21 @@ assert "worktree boot itself still succeeded (fetch is not the only thing that h
 # upper-case scheme or a trailing query still scopes to its host (the Go and shell implementations
 # parse the same way).
 echo "[desk: gitlab arm boot fetch — API base shapes]"
+# set_glbase rewrites every API base key in cell.env with an extended regex (BSD and GNU sed both
+# accept -E and a plain (a|b) group; the escaped-bar basic form is GNU-only and a silent no-op on
+# BSD sed), then succeeds only if every such key now carries the new base, so a rewrite that
+# changes nothing fails its row instead of letting the boot rows run against the old base.
+set_glbase(){ # <api base>
+  local n_keys n_set
+  sed -E -i.bak "s#^(FORGE|GITLAB)_API_BASE=.*#\1_API_BASE=$1#" "$GLCELL/cell.env"; rm -f "$GLCELL/cell.env.bak"
+  n_keys="$(grep -cE '^(FORGE|GITLAB)_API_BASE=' "$GLCELL/cell.env" || true)"
+  n_set="$(grep -cxF -e "FORGE_API_BASE=$1" -e "GITLAB_API_BASE=$1" "$GLCELL/cell.env" || true)"
+  [[ "$n_keys" -ge 1 && "$n_set" == "$n_keys" ]]
+}
 glbase_case(){ # <api base> <expected host, or "none">
-  sed -i.bak "s#^\(FORGE\|GITLAB\)_API_BASE=.*#\1_API_BASE=$1#" "$GLCELL/cell.env"; rm -f "$GLCELL/cell.env.bak"
+  # shellcheck disable=SC2034 # read inside the assert's eval string below
+  glbase="$1"
+  assert "[$1] cell.env carries this API base before the boot" 'set_glbase "$glbase"'
   want_host="$2"; : > "$CELLCTL_TEST_GIT_LOG"
   out="$("$CELLCTL" desk gl-cell worker-desk 2>&1)" && rc=0 || rc=$?
   assert "[$1] boots (exit 0)" '[[ $rc -eq 0 ]]'
@@ -170,7 +183,7 @@ glbase_case "http://gitlab.example.test/api/v4" none
 glbase_case "https://deploy@gitlab.example.test/api/v4" none
 glbase_case "HTTPS://gitlab.example.test:8443/api/v4" "gitlab.example.test:8443"
 glbase_case "https://gitlab.example.test:8443?x=1" "gitlab.example.test:8443"
-sed -i.bak "s#^\(FORGE\|GITLAB\)_API_BASE=.*#\1_API_BASE=https://$GLHOST/api/v4#" "$GLCELL/cell.env"; rm -f "$GLCELL/cell.env.bak"
+assert "cell.env carries the original API base again" 'set_glbase "https://$GLHOST/api/v4"'
 
 # ---------------------------------------------------------------- github cell: unchanged
 echo "[desk: github arm unchanged]"
