@@ -774,7 +774,7 @@ try:
             fail("provider must contain harness and tiers")
         harness = item["harness"]
         if harness not in ("claude", "codex") or (harness == "codex") != (name == "codex"):
-            fail("codex provider requires codex harness; other providers require claude")
+            fail("codex provider requires codex harness; cursor provider requires cursor harness; other providers require claude")
         tiers = item["tiers"]
         if set(tiers) != set(names):
             fail(name + " must pin top, strong, mid and fast")

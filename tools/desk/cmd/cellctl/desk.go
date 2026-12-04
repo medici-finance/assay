@@ -167,7 +167,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		// own — the policy's env/args ARE the credential switch. glm/kimi still resolve through
 		// the existing preset/cell.env provider machinery below for BASE_URL/TOKEN_ENV/TOKEN_VAL;
 		// only the MODEL comes from the policy, never from the provider's own preset model.
-		if policyRes.Provider == "anthropic" || policyRes.Provider == "codex" || policyRes.Harness == "cursor" {
+		if policyRes.nativeAuth() {
 			provider = ""
 		} else {
 			provider = policyRes.Provider

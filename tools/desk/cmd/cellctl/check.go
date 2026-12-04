@@ -196,7 +196,7 @@ func cmdCheck(cell, cfgArg string) {
 	// Per-role starting context (#2438). No rows at all unless CELL_ROLE_CONTEXT is set.
 	c.checkRoleContext(k, cfgArg, func(role string) string {
 		if policy != nil {
-			if route, err := policy.Resolve(role, "", "", ""); err == nil {
+			if route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, "")); err == nil {
 				return route.Harness
 			}
 		}
@@ -210,12 +210,12 @@ func cmdCheck(cell, cfgArg string) {
 	if policy != nil {
 		seen := map[string]bool{}
 		for _, role := range c.Roles {
-			route, err := policy.Resolve(role, "", "", "")
+			route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, ""))
 			if err != nil || seen[route.Provider] {
 				continue
 			}
 			seen[route.Provider] = true
-			if route.Provider == "anthropic" || route.Provider == "codex" {
+			if route.nativeAuth() {
 				k.na("provider %s uses native harness authentication", route.Provider)
 				continue
 			}

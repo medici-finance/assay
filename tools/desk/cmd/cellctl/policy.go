@@ -84,6 +84,13 @@ func (m *ModelPolicy) HasCursorProvider() bool {
 	return ok && p.Harness == "cursor"
 }
 
+// nativeAuth reports whether the resolved route authenticates through its own harness
+// (anthropic, codex, and every cursor route) rather than through a CELL_PROVIDER_* endpoint
+// and credential variable. desk and check share it, so a launch and its check agree.
+func (r *PolicyResolution) nativeAuth() bool {
+	return r.Provider == "anthropic" || r.Provider == "codex" || r.Harness == "cursor"
+}
+
 // errNoCursorProvider is the refusal for a cursor launch under a policy that has no cursor
 // provider: the policy does not govern cursor, so nothing may launch it.
 func errNoCursorProvider() error {
@@ -356,7 +363,8 @@ func parseModelPolicy(raw []byte, path string) (*ModelPolicy, error) {
 			if err := json.Unmarshal(spec["supported_efforts"], &supported); err != nil {
 				return nil, policyFail("unsupported effort for %s/%s", name, tierName)
 			}
-			if value == "" || !policyModelIDRe.MatchString(value) {
+			// The [1m] context suffix is a Claude Code selector; Cursor takes no bracket form.
+			if value == "" || !policyModelIDRe.MatchString(value) || (harness == "cursor" && strings.HasSuffix(value, "[1m]")) {
 				return nil, policyFail("invalid exact model ID")
 			}
 			if isFloatingAlias(policyBase(value)) || (harness == "cursor" && policyBase(value) == "auto") {

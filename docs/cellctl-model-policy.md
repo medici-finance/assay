@@ -139,12 +139,16 @@ resolves that provider. When the active policy or provider catalog has no `curso
 `CURSOR_MODEL_*` pins or another harness, and `cellctl set` refuses `CELL_HARNESS=cursor` with a
 `CELL_MODEL_POLICY` file that has no `cursor` provider or cannot be loaded. Cursor tiers name exact Cursor model IDs, and the same
 floating-alias and deny checks apply; `auto` is refused as a floating selector, and Cursor's
-bracket-parameter IDs (`model[key=value]`) are not accepted. The Cursor agent has no effort flag,
+bracket-parameter IDs (`model[key=value]`) and the Claude Code `[1m]` context suffix are not
+accepted. The Cursor agent has no effort flag,
 so the cursor effort vocabulary is the single value `default`, meaning the selected model's own
 level; pick a different reasoning level by pinning a different exact ID. Cursor receives only
 `--model <exact id>`, uses its own authentication, and takes no `--provider` other than `cursor`.
-A requested `--model` resolves within the cursor tiers like any other provider. This increment
-installs no Cursor child-model hook. The embedded seed carries a `cursor` entry whose model IDs
+A requested `--model` resolves within the cursor tiers like any other provider. `check` and
+`cycle` resolve a Cursor cell the same way, and `check` treats the `cursor` provider as native
+authentication on any cell. A standing Cursor desk's boot prompt names the `cursor` provider's
+`top` tier as its strong-tier subagent model; a legacy `TIER_MODEL_TOP_CURSOR` value is not read
+under a policy. This increment installs no Cursor child-model hook. The embedded seed carries a `cursor` entry whose model IDs
 are placeholders (`example-cursor-*`); replace them with exact IDs from your Cursor account
 before launching a Cursor desk. An entry for one tier looks like:
 

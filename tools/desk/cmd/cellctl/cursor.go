@@ -18,7 +18,7 @@ import (
 func (c *Cell) cursorLaunchArgv(role, model, wt string, policyRes *PolicyResolution) []string {
 	prompt := fmt.Sprintf("Invoke the %q skill now.", "assay:"+role)
 	if c.Cadence == nil {
-		prompt += " This is a standing interactive desk. Read .cursor/references/cursor.md and apply its Interactive desk cadence section during role boot. " + c.cursorStrongNote(role)
+		prompt += " This is a standing interactive desk. Read .cursor/references/cursor.md and apply its Interactive desk cadence section during role boot. " + c.cursorStrongNote(role, policyRes)
 	}
 	return []string{"agent", "--workspace", wt, "--model", model, prompt}
 }
@@ -34,9 +34,15 @@ func (c *Cell) cursorLaunchArgv(role, model, wt string, policyRes *PolicyResolut
 // never launches a stronger one (the verify-desk row of that section), so it is never
 // told to launch a strong subagent for routine strong work. Its one strong launch is the
 // floor-tier re-verify of a gate: human brief.
-func (c *Cell) cursorStrongNote(role string) string {
+//
+// Under a model policy the id is the policy's cursor top tier, which the policy has already
+// checked (exact ID, not floating, not denied); TIER_MODEL_TOP_CURSOR is a legacy pin the
+// policy supersedes and is never read, so a value the policy refuses is never named.
+func (c *Cell) cursorStrongNote(role string, policyRes *PolicyResolution) string {
 	id := ""
-	if c.Env != nil {
+	if policyRes != nil {
+		id = policyRes.tiers["top"].Model
+	} else if c.Env != nil {
 		id = strings.TrimSpace(c.Env.Get("TIER_MODEL_TOP_CURSOR"))
 	}
 	configured := id != "" && !strings.EqualFold(id, "auto")

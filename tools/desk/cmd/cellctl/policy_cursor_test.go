@@ -87,6 +87,11 @@ func TestCursorPolicyUpLaunch(t *testing.T) {
 // regression: #8376
 func TestCursorPolicyNoProvider(t *testing.T) {
 	f := cursorFixture(t)
+	// tmux is stubbed so `up` passes cockpit resolution on a host without it and reaches the
+	// cursor-provider refusal this test is about.
+	if err := os.WriteFile(filepath.Join(f.binDir, "tmux"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{
 		{"desk", "example", "worker-desk"},
 		{"desk", "example", "worker-desk", "--harness", "cursor"},
@@ -197,6 +202,16 @@ func TestCursorPolicyCycleHarness(t *testing.T) {
 		if h, err := c.cycleHarness(role); err != nil || h != "cursor" {
 			t.Errorf("cycle resolves %s on a cursor cell as %q (%v); desk and up launch it as cursor", role, h, err)
 		}
+	}
+}
+
+// regression: F-c2 (class: a cell-path Resolve that omits the cell's harness request)
+func TestCursorPolicyShowRoutes(t *testing.T) {
+	f := cursorFixture(t)
+	f.rewritePolicy(t, withCursorProvider(cursorTopModel, cursorMidModel))
+	r := f.run(t, nil, "show", "example")
+	if r.code != 0 || strings.Count(r.stdout, "provider=cursor harness=cursor") != 5 || strings.Contains(r.stdout, "harness=claude") || strings.Contains(r.stdout, "harness=codex") {
+		t.Fatalf("show resolves a cursor cell's roles off the cursor provider: %+v", r)
 	}
 }
 
