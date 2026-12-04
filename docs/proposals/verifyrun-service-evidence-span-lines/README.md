@@ -141,8 +141,8 @@ Out of scope:
   landing check or a test pin in:
   - the verify-desk skill, `plugins/assay/skills/verify-desk/SKILL.md:200`, and its
     generated copy `.cursor/skills/verify-desk/SKILL.md:201`;
-  - the pr-review-desk skill, `plugins/assay/skills/pr-review-desk/SKILL.md:1193`, and its
-    generated copy `.cursor/skills/pr-review-desk/SKILL.md:1194`;
+  - the review-desk skill, `plugins/assay/skills/review-desk/SKILL.md:1193`, and its
+    generated copy `.cursor/skills/review-desk/SKILL.md:1194`;
   - the verifier prompt, `tools/desk/cmd/deskdispatch/references/verifier-prompt.md:84`;
   - the verify loop's inline copy of that prompt clause,
     `tools/desk/cmd/verifyloop/dispatch.go:337`, which `TestLoopCarriesAcceptanceClauses`
@@ -394,7 +394,7 @@ as today.
 | Verifier prompt (`tools/desk/cmd/deskdispatch/references/verifier-prompt.md:84`) | It hard-codes `span-lines=tree-digest:1,container-image:1,attestation:1` as the landing check. Change it to accept the three-count form, or that form followed by the three service counts. | An old prompt tells the verifier that a bracket with service counts is "other `span-lines`", so the row is treated as not attested. Fail-closed. |
 | Verify loop inline prompt clause (`tools/desk/cmd/verifyloop/dispatch.go:337`) and its requirement probe (`dispatch.go:125`) | Change the clause to the prompt's new wording, verbatim. `TestLoopCarriesAcceptanceClauses` (`dispatch_sync_test.go:395`) compares the full clause with the kit, so the clause and the prompt change in one commit. Change the probe string with them; `TestDispatchRequirements_CarriageHoldsInRenderedPrompt` (`dispatch_sync_test.go:317`) requires it in the rendered prompt. | An old loop prompt carries the old three-count check, with the same fail-closed effect as an old verifier prompt. |
 | verify-desk skill landing check (`plugins/assay/skills/verify-desk/SKILL.md:200`) and its generated copy (`.cursor/skills/verify-desk/SKILL.md:201`) | Accept the three-count form, or that form followed by the service counts, with the same wording as the prompt. Regenerate the `.cursor` copy from the bundle; the CI drift check (`.github/workflows/ci.yml:593-596`) fails if it is not. | An old skill body tells the verify-desk that a format-2 bracket fails its landing check, so the row is not landed as attested. Fail-closed, but it blocks honest rows until the plugin ships. |
-| pr-review-desk skill (`plugins/assay/skills/pr-review-desk/SKILL.md:1193`) and its generated copy (`.cursor/skills/pr-review-desk/SKILL.md:1194`) | Same change as the verify-desk skill. | An old skill body documents only the three-count form, so a reviewer meets a `span-lines=` form it does not describe. Its credit rule reads `verdict` and `credit`, not the counts, so the effect is a confusing line, not a false credit. |
+| review-desk skill (`plugins/assay/skills/review-desk/SKILL.md:1193`) and its generated copy (`.cursor/skills/review-desk/SKILL.md:1194`) | Same change as the verify-desk skill. | An old skill body documents only the three-count form, so a reviewer meets a `span-lines=` form it does not describe. Its credit rule reads `verdict` and `credit`, not the counts, so the effect is a confusing line, not a false credit. |
 | Landing, `deskevidence` (`tools/desk/cmd/deskevidence/`) | No logic change. It lands the witness bytes as given, and its only bracket-adjacent rule is the Runner-cell stamp (`principalstamp.go:44-62`). Service lines are not Runner cells. Its test `bracketlanding_test.go:103` pins the three-count form in an anchored regex, so it holds for format-1 fixtures only. Add a format-2 fixture beside `testdata/container-bracket/bracketed-witness.md` with a test that accepts the extended form. | Lands the lines verbatim. |
 | statusgen format-1 test pins (`statusgen/containerbracket_test.go:515`, `statusgen/transitionbracket_test.go:281`, `statusgen/verifyrunrows_test.go:685`) | None. Format-1 output is byte-identical, so they stay as they are and serve A8. | Not applicable. |
 | Outcome record (`statusgen/evaluation/outcomerecord/outcomerecord.go:41-50`) | None proposed. The record carries row IDs and counts, never bracket fields (O3). | Unaffected. |
@@ -444,7 +444,7 @@ follow the bundle through the CI drift check. The rules are:
    is closed by the pin, not by the format. This rule covers that reader pairing only; the
    S1 format-1 fall-back is a separate open path that no pairing closes (see
    "Compatibility" and O4).
-4. The plugin bundle that carries the new verify-desk and pr-review-desk landing wording,
+4. The plugin bundle that carries the new verify-desk and review-desk landing wording,
    with its regenerated `.cursor` copies, is released at a plugin version that
    `paired-versions.yaml` pairs with that statusgen release. The verify-desk applies the
    landing check from its skill body, so a statusgen release without the paired plugin
@@ -694,7 +694,7 @@ is three parts, and a fourth under (d):
   adopts one, held-scan and docs) with its acceptance fixtures;
 - the verifier prompt, the verify loop's inline clause and probe with their sync tests, the
   `deskevidence` format-2 landing fixture, and the paired image release;
-- the plugin bundle change: the verify-desk and pr-review-desk landing wording, the
+- the plugin bundle change: the verify-desk and review-desk landing wording, the
   regenerated `.cursor` copies, and the plugin version paired with that statusgen release
   in `paired-versions.yaml`;
 - under (d), the dispatcher-side change: the image-digest field in deskkit's record

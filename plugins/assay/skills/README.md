@@ -53,11 +53,12 @@ never replaces it.
 | the-desk | `assay:the-desk` | Coordinator desk — cadence, register discipline, cross-desk state |
 | intake-desk | `assay:intake-desk` | Front door — converts inbound issues/ideas into one of five tracked exits |
 | worker-desk | `assay:worker-desk` | Dispatches workers against the Next-up batch |
-| pr-review-desk | `assay:pr-review-desk` | Reviews PRs leaving the system and flips them ready |
+| review-desk | `assay:review-desk` | Reviews PRs leaving the system and flips them ready |
+| pr-review-desk | `assay:pr-review-desk` | Deprecated alias of `review-desk`: a redirect stub kept for at least one release |
 | verify-desk | `assay:verify-desk` | Drains `implemented → verified` with independent re-verification |
 
 These five carry the current house methodology for running the five-desk pipeline
-(`intake-desk → worker-desk → pr-review-desk → verify-desk`, coordinated by `the-desk`). All five
+(`intake-desk → worker-desk → review-desk → verify-desk`, coordinated by `the-desk`). All five
 are present and scrubbed for the public plugin — house repo slugs, issue numbers and names removed.
 Unlike the two portable methodology skills above they still carry house-specific operating prose, so
 read a skill's own `SKILL.md` before relying on its exact wording in another project.
@@ -68,7 +69,7 @@ read a skill's own `SKILL.md` before relying on its exact wording in another pro
 |-------|---------------|------|
 | pr-shepherd | `assay:pr-shepherd` | Adopts an EXISTING open PR and drives it to mergeable — merge-current, CI green, every reviewer finding addressed |
 
-`pr-shepherd` is not a desk — it is the **worker** seat opposite `pr-review-desk`. The desk
+`pr-shepherd` is not a desk — it is the **worker** seat opposite `review-desk`. The desk
 writes the verdict and owns the ready flip; the shepherd fixes the findings, keeps the branch
 current, drives CI green, and never flips, merges or closes. Where `worker-desk` dispatches a
 worker against a *brief*, a shepherd is dispatched against an *existing PR* someone else may

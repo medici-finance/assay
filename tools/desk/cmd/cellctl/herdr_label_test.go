@@ -35,7 +35,7 @@ func TestReceiptNameOldHerdrLabel(t *testing.T) {
 		{"herdr", "worker-desk", true},
 		{"herdr", "example-worker-desk", true}, // written before the bare label
 		{"herdr", "other-worker-desk", false},
-		{"herdr", "pr-review-desk", false},
+		{"herdr", "review-desk", false},
 		{"tmux", "example-worker-desk", true},
 		{"tmux", "worker-desk", false},
 		{"orca", "example-worker-desk", true},
@@ -51,7 +51,7 @@ func TestReceiptNameOldHerdrLabel(t *testing.T) {
 // regression: #6698
 func TestHerdrDownNewLabel(t *testing.T) {
 	w := newLCWorld(t)
-	w.tabs = `{"result":{"tabs":[{"tab_id":"tab7","label":"worker-desk"},{"tab_id":"tab9","label":"pr-review-desk"}]}}`
+	w.tabs = `{"result":{"tabs":[{"tab_id":"tab7","label":"worker-desk"},{"tab_id":"tab9","label":"review-desk"}]}}`
 	w.cadenceRole("worker-desk", "herdr")
 	labelReceipt(w, "worker-desk", "worker-desk")
 	if _, err := w.down("worker-desk"); err != nil {
@@ -81,7 +81,7 @@ func TestHerdrDownOldLabel(t *testing.T) {
 
 // regression: #6698
 func TestHerdrDownForeignLabel(t *testing.T) {
-	for _, name := range []string{"other-worker-desk", "pr-review-desk", "sample-pr-review-desk"} {
+	for _, name := range []string{"other-worker-desk", "review-desk", "sample-review-desk"} {
 		w := newLCWorld(t)
 		w.cadenceRole("worker-desk", "herdr")
 		labelReceipt(w, "worker-desk", name)

@@ -79,7 +79,7 @@ var bareRetiredRe = regexp.MustCompile(`batch-fanout`)
 // currentDeskNames must all be present across the scanned corpus. Without this the check
 // would pass vacuously against an empty, moved, or mis-rooted tree: "no retired names
 // found" means nothing until the corpus is known to be the real one.
-var currentDeskNames = []string{"worker-desk", "intake-desk", "pr-review-desk", "verify-desk"}
+var currentDeskNames = []string{"worker-desk", "intake-desk", "review-desk", "verify-desk"}
 
 type retiredHit struct {
 	file string

@@ -99,7 +99,7 @@ the reviewer must never write `n/a` for a class that was examined — examined-a
 
 files:
 - `tools/desk/cmd/deskdispatch/references/review-prompt.md` — Task 1
-- `plugins/assay/skills/pr-review-desk/references/verdict-format.md` — Task 2
+- `plugins/assay/skills/review-desk/references/verdict-format.md` — Task 2
 - `plugins/assay/skills/pr-review-desk/SKILL.md` — Task 3
 - `changelog/desk-tools-31.md` (planned) — Task 4
 
@@ -137,7 +137,7 @@ honestly n/a'd and was not checked is `could-not-check`, never a silent APPROVE*
 the whole point of the contract.
 
 **Task 2 — the verdict body reference.**
-`plugins/assay/skills/pr-review-desk/references/verdict-format.md` documents the Coverage
+`plugins/assay/skills/review-desk/references/verdict-format.md` documents the Coverage
 block: an `## Coverage` section at the end of the correctness verdict body, one line per class
 (`class — finding <id>` / `class — checked-clean: <what was examined>` / `class — n/a:
 <reason>` / `class — could-not-check: <what>`), the 16 KiB budget note (the block for all 14

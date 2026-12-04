@@ -766,7 +766,7 @@ func securityGrantOf(r reviewInfo) secVerdict {
 // WHY COMMENTED IS ADMITTED, since NB2 excluded it deliberately. NB2's rule was derived
 // from the convention of the day — "the convention posted a pass as `--approve`, so a
 // non-APPROVED state is not that artifact" — and the convention is what #513 changed. The
-// pr-review-desk skill required the clean security pass to be posted in a shape that does
+// review-desk skill required the clean security pass to be posted in a shape that does
 // NOT flip the board's review state to APPROVED while correctness findings stand, and the
 // only shape it had was an issue COMMENT, which no review reader can see. gate (e)
 // therefore could not be satisfied by the artifact it exists for, on any risk-classed PR.

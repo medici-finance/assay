@@ -58,7 +58,7 @@
           "tier": "top",
           "effort": "high"
         },
-        "pr-review-desk": {
+        "review-desk": {
           "tier": "strong",
           "effort": "high"
         },
@@ -121,7 +121,7 @@
           "tier": "top",
           "effort": "high"
         },
-        "pr-review-desk": {
+        "review-desk": {
           "tier": "strong",
           "effort": "high"
         },
@@ -184,7 +184,7 @@
           "tier": "top",
           "effort": "high"
         },
-        "pr-review-desk": {
+        "review-desk": {
           "tier": "strong",
           "effort": "high"
         },
@@ -247,7 +247,7 @@
           "tier": "top",
           "effort": "high"
         },
-        "pr-review-desk": {
+        "review-desk": {
           "tier": "strong",
           "effort": "high"
         },
@@ -302,7 +302,7 @@
           "tier": "top",
           "effort": "default"
         },
-        "pr-review-desk": {
+        "review-desk": {
           "tier": "strong",
           "effort": "default"
         },

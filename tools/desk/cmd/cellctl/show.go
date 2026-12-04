@@ -161,7 +161,7 @@ func cmdShow(c *Cell, v *cli.Values, extra []string) {
 			continue
 		}
 		rm := c.resolveRoleModel(r, harness)
-		if c.Kind == "scrubbed" && provider != "" && harness == "claude" && rm.Src != "DESK_MODEL_"+underscore(r) {
+		if c.Kind == "scrubbed" && provider != "" && harness == "claude" && rm.Src != rolePinKey(c.Env, "DESK_MODEL_", r) {
 			if model, _ := c.providerValue(provider, "MODEL"); model != "" {
 				fmt.Printf("[show] model %s=%s (provider:%s)\n", r, model, provider)
 				continue
