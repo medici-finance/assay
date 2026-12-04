@@ -48,12 +48,22 @@
 # test and, if one is over that bound, exits 1 saying so and naming a shard
 # count to pass instead; it never truncates a pattern.
 #
-# Extra flags reach the other packages, the list and every shard. These are
-# refused with exit 2, on the command line and in GOFLAGS alike: flags that
-# select or skip tests or change the output format (-run, -skip, -list,
-# -bench*, -json), -count with a value below 1 (it runs no test), -args (it
-# would hand the script's own -list and -run to the test binary) and -C (it
-# moves go test to another directory).
+# Extra flags reach the other packages, the list and every shard. Every
+# `go test` call names its packages before the extra flags: go test reads the
+# arguments after a flag it does not know (a flag the root tests register, or
+# -test.paniconexit0) as arguments for the test binary, so flags placed first
+# would turn the package list into test-binary arguments and test the current
+# directory instead. With the packages first, such a flag reaches every test
+# binary, and one that does not define it fails.
+#
+# These flags are refused with exit 2, on the command line and in GOFLAGS
+# alike: flags that select or skip tests or change the output format (-run,
+# -skip, -list, -bench*, -json), -count with a value below 1 (it runs no test),
+# -args (it would hand the script's own -list and -run to the test binary) and
+# -C (it moves go test to another directory). GOFLAGS is checked as go reads
+# it: both the GOFLAGS environment variable and `go env GOFLAGS` (which also
+# reads the go env file that `go env -w` writes), each split on all
+# whitespace, newlines included.
 #
 # The script counts the shard processes it started and exits 1 unless that
 # count equals `shards`. That count says every shard was started, not how many
@@ -155,21 +165,33 @@ if [ "$shards" -lt 1 ]; then
   exit 2
 fi
 
-# go reads GOFLAGS for every command, so a refused flag there would reach the
-# other packages' go test call, which sets no -run of its own.
-if [ -n "${GOFLAGS-}" ]; then
-  read -r -a goflags <<< "$GOFLAGS"
-  for w in ${goflags[@]+"${goflags[@]}"}; do
+# check_goflags VALUE WHERE: go splits GOFLAGS on spaces, tabs, newlines and
+# carriage returns, so every word on every line is checked.
+check_goflags() {
+  local w words
+  local IFS=$' \t\n\r'
+  set -f
+  # shellcheck disable=SC2206 # split on IFS on purpose; globbing is off
+  words=($1)
+  set +f
+  for w in ${words[@]+"${words[@]}"}; do
     w="${w#[\"\']}"
     w="${w%[\"\']}"
     case "$w" in
       -count | --count | -test.count | --test.count)
-        refuse "GOFLAGS: '$w' needs a value; -count must be a decimal integer of at least 1"
+        refuse "$2: '$w' needs a value; -count must be a decimal integer of at least 1"
         ;;
     esac
-    check_flag "$w" GOFLAGS
+    check_flag "$w" "$2"
   done
-fi
+}
+
+# go reads GOFLAGS for every command, so a refused flag there would reach the
+# other packages' go test call, which sets no -run of its own. go takes it from
+# the environment variable or, when that is unset, from the go env file
+# (`go env -w`); `go env GOFLAGS`, run in the module root below, prints the
+# value go uses.
+check_goflags "${GOFLAGS-}" GOFLAGS
 
 # Build flags, handed to every `go list` so it sees the files and packages
 # the tests build.
@@ -200,6 +222,11 @@ while [ "$i" -lt "${#args[@]}" ]; do
 done
 
 cd "$module_root"
+if ! goenv_flags="$(go env GOFLAGS)"; then
+  echo "test-sharded: go env GOFLAGS failed; refusing to run with GOFLAGS unchecked" >&2
+  exit 1
+fi
+check_goflags "$goenv_flags" "go env GOFLAGS"
 root_pkg="$(go list ${build[@]+"${build[@]}"} .)"
 if [ -z "$root_pkg" ]; then
   echo "test-sharded: go list . printed no package" >&2
@@ -245,7 +272,7 @@ done < "$tmp/pkgs"
 # -list prints the matching top-level names, then an "ok" summary line. Keep
 # the names and refuse anything else: a line that is dropped here would run in
 # no shard.
-if ! go test "$@" -list '^(Test|Fuzz|Example)' . > "$tmp/raw"; then
+if ! go test -list '^(Test|Fuzz|Example)' . "$@" > "$tmp/raw"; then
   echo "test-sharded: go test -list failed for $root_pkg" >&2
   exit 1
 fi
@@ -324,14 +351,14 @@ fi
 
 fail=0
 if [ "${#others[@]}" -gt 0 ]; then
-  go test "$@" "${others[@]}" || fail=1
+  go test "${others[@]}" "$@" || fail=1
 fi
 
 # started counts shard processes started, not tests run (see the header).
 started=0
 for ((k = 1; k <= shards; k++)); do
   pattern="$(cat "$tmp/pattern.$k")"
-  go test "$@" -run "$pattern" . | tee "$tmp/out.$k" || fail=1
+  go test -run "$pattern" . "$@" | tee "$tmp/out.$k" || fail=1
   started=$((started + 1))
   none="$(LC_ALL=C grep_rc -E '^ok[[:space:]].*\[no tests to run\]' "$tmp/out.$k")"
   if [ -n "$none" ]; then

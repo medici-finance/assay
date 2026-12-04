@@ -10,8 +10,11 @@ has a line it cannot select by exact name, if the list is empty, if a
 declared Test is missing from it, if the shard count is not an integer of at
 least 1, if a shard's -run pattern would be over Linux's single-argument
 limit, or if a flag would skip or select tests (-run, -skip, -count below 1,
--args, -C, on the command line or in GOFLAGS); and it exits 1 unless every
-shard was started and none reported no tests to run.
+-args, -C, on the command line or in GOFLAGS, whether GOFLAGS comes from the
+environment or from the go env file); and it exits 1 unless every shard was
+started and none reported no tests to run. Every go test call names its
+packages before the extra flags, so a flag go test does not know cannot turn
+the package list into test-binary arguments.
 
 Until a maintainer applies this patch, no CI job runs statusgen/test-sharded.sh:
 CI on the pull request that adds it is green without exercising it.
@@ -20,7 +23,7 @@ Apply with `git apply ci/staged-patches/statusgen-test-shards.patch`.
 
 Companion edits the maintainer makes in the same change (not in this patch),
 all three of them:
-- tools/desk/internal/deskkit/citrigger_test.go: the six registry rows whose
+- tools/desk/internal/deskkit/citrigger_test.go: the seven registry rows whose
   runInvokes name `cd statusgen && go test ./...` (three of them with
   `&& go vet ./...`) must name `bash statusgen/test-sharded.sh` instead, or
   TestCIMatrixLegsRunTheirRows (tools/desk/internal/deskkit/ciscope_test.go)
