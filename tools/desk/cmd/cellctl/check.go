@@ -258,12 +258,31 @@ func cmdCheck(cell, cfgArg string) {
 	// Role secrets: a host kind binds none, so a cell that sets the keys gets a MISS.
 	c.checkRoleSecrets(k)
 
+	// Under a policy each role carries its own harness, so the checks follow the SET of
+	// routed harnesses: the codex preconditions run when any role routes to codex, and a
+	// Cursor row runs when any role routes to cursor, whatever order the roles resolve in.
 	harnessCheck := *c
 	if policy != nil {
-		harnessCheck.Harness = "claude"
+		routed := map[string]bool{}
 		for _, role := range c.Roles {
-			if route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, "")); err == nil && route.Harness != "claude" {
-				harnessCheck.Harness = route.Harness
+			if route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, "")); err == nil {
+				routed[route.Harness] = true
+			}
+		}
+		switch {
+		case routed["codex"]:
+			harnessCheck.Harness = "codex"
+		case c.Harness == "cursor":
+			harnessCheck.Harness = "cursor"
+		default:
+			harnessCheck.Harness = "claude"
+		}
+		if routed["cursor"] && c.Harness != "cursor" {
+			// A cursor cell gets its Cursor rows from the kind's own section.
+			if err := cursorConfigurationError(c.Kind, "", policy); err != nil {
+				k.chk(false, "a role routes to cursor: %v", err)
+			} else {
+				k.chk(onPath("agent"), "Cursor Agent (agent) on PATH (a role routes to cursor)")
 			}
 		}
 	}
