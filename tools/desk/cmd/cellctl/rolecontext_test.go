@@ -300,7 +300,7 @@ func TestRoleContextRefusals(t *testing.T) {
 		roles      map[string]any
 		files      map[string]string
 	}{
-		{"unknown role", `unknown role "review-desk"`, map[string]any{"review-desk": map[string]any{}}, nil},
+		{"unknown role", `unknown role "absent-desk"`, map[string]any{"absent-desk": map[string]any{}}, nil},
 		{"unknown key", `unknown field "plugins_on"`, role("plugins_on", []string{"x@y"}), nil},
 		{"widening key", `unknown field "permissions"`, role("permissions", map[string]any{"allow": []string{"Bash"}}), nil},
 		{"plugin skill", "plugin's skill", role("skills_off", []string{"assay:the-desk"}), nil},
@@ -988,7 +988,7 @@ func TestRoleContextCustodyCaseVariant(t *testing.T) {
 		})
 	}
 	t.Run("role directory in another case", func(t *testing.T) {
-		if _, err := loadRoleEntry(t, setup(t), map[string]any{"instructions": "Worktrees/PR-REVIEW-DESK/notes.md"}); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := loadRoleEntry(t, setup(t), map[string]any{"instructions": "Worktrees/REVIEW-DESK/notes.md"}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("want a custody refusal, got %v", err)
 		}
 	})

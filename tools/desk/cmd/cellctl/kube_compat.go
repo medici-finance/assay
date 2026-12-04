@@ -238,6 +238,7 @@ func (c *Cell) kubeDown(cmd *cobra.Command, roles []string) {
 	if len(roles) == 0 {
 		roles = c.Roles
 	}
+	roles = normalizeRoles(roles)
 	for _, r := range roles {
 		if !valueIn(r, c.Roles) {
 			die("role is not enabled")
@@ -278,7 +279,8 @@ func attachCmd() *cobra.Command {
 		if !c.kubeSelected() {
 			die("attach requires CELL_KUBERNETES_CONFIG on a k8s cell")
 		}
-		if !valueIn(args[1], c.Roles) {
+		role := normalizeRole(args[1])
+		if !valueIn(role, c.Roles) {
 			die("role is not enabled")
 		}
 		rt := c.kubeRuntime(c.Env.Get("DRY_RUN") != "1")
@@ -323,7 +325,7 @@ func attachCmd() *cobra.Command {
 				}
 			}
 		}()
-		e := rt.Attach(ctx, args[1], kc.Terminal{In: &kubeInput{source: os.Stdin, cancel: cancel}, Out: os.Stdout, Err: os.Stderr, Sizes: sizes})
+		e := rt.Attach(ctx, kubeRole(role), kc.Terminal{In: &kubeInput{source: os.Stdin, cancel: cancel}, Out: os.Stdout, Err: os.Stderr, Sizes: sizes})
 		if ctx.Err() != nil {
 			return nil
 		}
