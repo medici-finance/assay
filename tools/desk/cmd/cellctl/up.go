@@ -371,31 +371,30 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 		die("up: --apply changes state and cannot persist overrides (--set)")
 	}
 
+	policy, policySource, err := c.cellModelPolicy()
+	if err != nil {
+		die("%s", err)
+	}
 	if effectiveHarness == "cursor" {
 		provider := o.Provider
 		if provider == "" {
 			provider = c.Env.Get("CELL_PROVIDER")
 		}
-		if err := cursorConfigurationError(c.Kind, provider, false); err != nil {
+		// Under a policy, a cursor provider is required (no provider refuses) and the
+		// per-role Resolve below picks each model; without one, the Cursor pins must.
+		if err := cursorConfigurationError(c.Kind, provider, policy); err != nil {
 			die("up: %v", err)
 		}
 		if _, err := exec.LookPath("agent"); err != nil {
 			die("up: Cursor agent executable is unavailable")
 		}
 		for _, role := range roles {
-			if o.Model == "" && !c.resolveRoleModel(role, "cursor").OK {
+			if policy == nil && o.Model == "" && !c.resolveRoleModel(role, "cursor").OK {
 				die("up: no Cursor model configured for %s", role)
 			}
 		}
 	}
-	policy, policySource, err := c.cellModelPolicy()
-	if err != nil {
-		die("%s", err)
-	}
 	if policy != nil {
-		if effectiveHarness == "cursor" {
-			die("model policy does not support cursor; configure Cursor model pins without a model policy")
-		}
 		if automate != "" {
 			die("up: --automate cannot propagate model policy; use live desk windows")
 		}
@@ -411,7 +410,7 @@ func cmdUp(c *Cell, v *cli.Values, cfgIn string, ctl upControl) {
 			die("up comms: %v; no role windows launched", err)
 		}
 		if policy != nil {
-			route, err := policy.Resolve(role, o.Provider, o.Model, o.Harness)
+			route, err := policy.Resolve(role, o.Provider, o.Model, policyHarnessRequest(effectiveHarness, o.Harness))
 			if err != nil {
 				die("%s", err)
 			}

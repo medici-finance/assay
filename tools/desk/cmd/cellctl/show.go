@@ -96,7 +96,7 @@ func cmdShow(c *Cell, v *cli.Values, extra []string) {
 		provider = c.Env.Get("CELL_PROVIDER")
 	}
 	if harness == "cursor" {
-		if err := cursorConfigurationError(c.Kind, provider, policy != nil); err != nil {
+		if err := cursorConfigurationError(c.Kind, provider, policy); err != nil {
 			die("show: %v", err)
 		}
 	}
@@ -147,7 +147,7 @@ func cmdShow(c *Cell, v *cli.Values, extra []string) {
 
 	for _, r := range c.Roles {
 		if policy != nil {
-			res, err := policy.Resolve(r, providerFlag, modelFlag, harnessFlag)
+			res, err := policy.Resolve(r, providerFlag, modelFlag, policyHarnessRequest(harness, harnessFlag))
 			if err != nil {
 				fmt.Printf("[show] model %s=%s (%s)\n", r, "unresolved", err)
 				continue

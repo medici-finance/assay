@@ -460,6 +460,9 @@ type prInfo struct {
 	} `json:"user"`
 	Head struct {
 		SHA string `json:"sha"`
+		// Ref is the change's source branch. The authoring-stamp condition compares it with
+		// the worker attestation's branch before it offers a --stamp-only line (#8380).
+		Ref string `json:"ref"`
 	} `json:"head"`
 	// MergedAt / MergeCommitSHA are the fresh evidence the external-prerequisite reader
 	// binds to when a declared prerequisite is a referenced PR: GitHub sets both once and

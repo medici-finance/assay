@@ -24,7 +24,7 @@ exec-tier-why: "One more classifier beside two existing ones, behind the same se
 domain: clear
 outcome: none
 consumers:
-  - "statusgen/briefevidence.go (notImplementation, reached through nonDelivery in statusgen/briefauthoring.go, which the reconcile Brief: trailer fold and the --backfill match both read): follow-up derived-board/12"
+  - "statusgen/briefevidence.go (notImplementation, reached through nonDelivery in statusgen/briefauthoring.go, which the reconcile Brief: trailer fold and the --backfill match both read): fixed-here"
   - "the Delivered, record owed section (statusgen/46), which flags a docs-only witness for the brief owner: out-of-scope (unchanged; it sees fewer such rows)"
   - "deskdispatch's BriefAuthoringOnly and the shared brief_authoring_vectors.json: out-of-scope (unchanged; this rule is reconcile-only, like the revision rule)"
 ---

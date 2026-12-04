@@ -83,7 +83,7 @@ func renderRosterCopy() ([]byte, []string, error) {
 		return nil, nil, fmt.Errorf("--roster-copy: refusing the host roster %s: %v", path, err)
 	}
 	if cfg := scanParseConfig(scanClassWrite, "config file "+path, vals); len(cfg.Problems) > 0 {
-		return nil, nil, fmt.Errorf("--roster-copy: the host roster %s does not load (%s); the container would refuse it too", path, strings.Join(cfg.Problems, "; "))
+		return nil, nil, fmt.Errorf("--roster-copy: the host roster %s does not load (%s); the container would refuse it too", path, scanProblemText(cfg.Problems, "; "))
 	}
 	kept := map[string]string{}
 	for _, k := range scanRosterReadKeys() {
@@ -183,7 +183,7 @@ func containerRosterCopy(root string, r *receiptRoster) ([]byte, error) {
 		return nil, fmt.Errorf("the roster copy at %s digests to %s, not the %s the open step wrote; mount the open step's copy, never another", target, got, r.Digest)
 	}
 	if cfg := scanParseConfig(scanClassWrite, "roster copy "+target, scanParseDotenv(string(raw))); len(cfg.Problems) > 0 {
-		return nil, fmt.Errorf("the roster copy at %s does not load (%s)", target, strings.Join(cfg.Problems, "; "))
+		return nil, fmt.Errorf("the roster copy at %s does not load (%s)", target, scanProblemText(cfg.Problems, "; "))
 	}
 	return raw, nil
 }

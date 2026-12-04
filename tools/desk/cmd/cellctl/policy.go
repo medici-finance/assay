@@ -44,6 +44,59 @@ var policyKnownRoles = []string{"the-desk", "worker-desk", "review-desk", "verif
 var claudeEffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
 var codexEffortLevels = []string{"minimal", "low", "medium", "high", "xhigh"}
 
+// cursorEffortLevels is the cursor harness's whole effort vocabulary. The Cursor agent CLI has
+// no effort flag: a Cursor model's reasoning level is part of its exact model ID, so the only
+// effort a cursor tier can name is the selected model's own default.
+var cursorEffortLevels = []string{"default"}
+
+// policyHarnessFor is the one name/harness pairing rule: the provider named codex is the
+// codex harness, the provider named cursor is the cursor harness, every other provider is
+// claude. A harness is never chosen by anything but the provider name.
+func policyHarnessFor(provider string) string {
+	switch provider {
+	case "codex", "cursor":
+		return provider
+	}
+	return "claude"
+}
+
+// policyHarnessBinary is the executable a policy harness launches.
+func policyHarnessBinary(harness string) string {
+	if harness == "cursor" {
+		return "agent"
+	}
+	return harness
+}
+
+// policyHarnessRequest is the harness a launch asks the policy for. A cursor cell or a
+// --harness cursor run always asks for cursor, so the policy either resolves its cursor
+// provider or refuses; it never silently launches the role on another harness.
+func policyHarnessRequest(effective, flag string) string {
+	if effective == "cursor" {
+		return "cursor"
+	}
+	return flag
+}
+
+// HasCursorProvider reports whether the policy governs the cursor harness at all.
+func (m *ModelPolicy) HasCursorProvider() bool {
+	p, ok := m.Providers["cursor"]
+	return ok && p.Harness == "cursor"
+}
+
+// nativeAuth reports whether the resolved route authenticates through its own harness
+// (anthropic, codex, and every cursor route) rather than through a CELL_PROVIDER_* endpoint
+// and credential variable. desk and check share it, so a launch and its check agree.
+func (r *PolicyResolution) nativeAuth() bool {
+	return r.Provider == "anthropic" || r.Provider == "codex" || r.Harness == "cursor"
+}
+
+// errNoCursorProvider is the refusal for a cursor launch under a policy that has no cursor
+// provider: the policy does not govern cursor, so nothing may launch it.
+func errNoCursorProvider() error {
+	return policyFail("model policy has no cursor provider; add a cursor provider to the policy (docs/cellctl-model-policy.md) or use another harness")
+}
+
 var policyModelIDRe = regexp.MustCompile(`^[A-Za-z0-9_.:/-]+(\[1m\])?$`)
 var policyProviderNameRe = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
@@ -284,8 +337,8 @@ func parseModelPolicy(raw []byte, path string) (*ModelPolicy, error) {
 		}
 		var harness string
 		_ = json.Unmarshal(item["harness"], &harness)
-		if (harness != "claude" && harness != "codex") || (harness == "codex") != (name == "codex") {
-			return nil, policyFail("codex provider requires codex harness; other providers require claude")
+		if harness != policyHarnessFor(name) {
+			return nil, policyFail("codex provider requires codex harness; cursor provider requires cursor harness; other providers require claude")
 		}
 		var tiersMap map[string]json.RawMessage
 		if err := json.Unmarshal(item["tiers"], &tiersMap); err != nil {
@@ -310,18 +363,22 @@ func parseModelPolicy(raw []byte, path string) (*ModelPolicy, error) {
 			if err := json.Unmarshal(spec["supported_efforts"], &supported); err != nil {
 				return nil, policyFail("unsupported effort for %s/%s", name, tierName)
 			}
-			if value == "" || !policyModelIDRe.MatchString(value) {
+			// The [1m] context suffix is a Claude Code selector; Cursor takes no bracket form.
+			if value == "" || !policyModelIDRe.MatchString(value) || (harness == "cursor" && strings.HasSuffix(value, "[1m]")) {
 				return nil, policyFail("invalid exact model ID")
 			}
-			if isFloatingAlias(policyBase(value)) {
+			if isFloatingAlias(policyBase(value)) || (harness == "cursor" && policyBase(value) == "auto") {
 				return nil, policyFail("tier targets must be exact IDs, not floating aliases")
 			}
 			if policyDenied(value, m.Banned) {
 				return nil, policyFail("tier map contains denied model %s", value)
 			}
 			levels := claudeEffortLevels
-			if harness == "codex" {
+			switch harness {
+			case "codex":
 				levels = codexEffortLevels
+			case "cursor":
+				levels = cursorEffortLevels
 			}
 			if len(supported) == 0 || !allIn(supported, levels) || !contains(supported, effort) {
 				return nil, policyFail("unsupported effort for %s/%s", name, tierName)
@@ -449,8 +506,8 @@ func (m *ModelPolicy) Resolve(role, providerOverride, requested, harnessOverride
 	}
 	provider := providerOverride
 	if provider == "" {
-		if harnessOverride == "codex" {
-			provider = "codex"
+		if harnessOverride == "codex" || harnessOverride == "cursor" {
+			provider = harnessOverride
 		} else {
 			provider = assignment.Provider
 		}
@@ -499,7 +556,8 @@ func (m *ModelPolicy) Resolve(role, providerOverride, requested, harnessOverride
 		Provider: provider, Harness: harness, Role: role, Model: model, Effort: effort,
 		Tier: tierName, PolicySHA256: m.SHA256, Requested: requested, tiers: entry.Tiers, banned: m.Banned,
 	}
-	if harness == "claude" {
+	switch harness {
+	case "claude":
 		env := map[string]string{}
 		// Only the slots Claude Code reads: the other aliases (`neon`, …) name no Claude slot.
 		for _, alias := range claudeSlotAliases {
@@ -515,13 +573,16 @@ func (m *ModelPolicy) Resolve(role, providerOverride, requested, harnessOverride
 			env["ANTHROPIC_BASE_URL"] = "https://api.anthropic.com"
 		}
 		res.ClaudeEnv = env
-	} else {
+	case "codex":
 		res.CodexArgs = []string{
 			"-c", `model_provider="openai"`,
 			"-c", fmt.Sprintf("model_reasoning_effort=%q", effort),
 			"-c", fmt.Sprintf("agents.default_subagent_model=%q", model),
 			"-c", fmt.Sprintf("agents.default_subagent_reasoning_effort=%q", effort),
 		}
+	case "cursor":
+		// Cursor takes the policy model as its exact --model argument and nothing else: it
+		// has no effort flag and no Claude or Codex configuration, so neither is set.
 	}
 	return res, nil
 }
