@@ -208,6 +208,60 @@ res=$(go run "$fx/probe.go" 2>/dev/null) || res="iface=other lo=down listener=re
 echo "ns=$ns $res" > "$fx/out/$2.txt"
 exit 0
 ROW
+  cat > "$FX/pg.sh" <<'PG'
+#!/bin/sh
+# pg.sh run <fixture dir>: inside the run's namespace, start and stop one PostgreSQL server
+# (#8392). The server runs as the image's postgres account in a nested user namespace, since
+# PostgreSQL refuses uid 0 and initdb needs an account it can look up. The cluster admits
+# scram-sha-256 only, on the socket and on 127.0.0.1; the server is stopped with -m immediate
+# and its data directory removed. The outcome is the last line of <fixture dir>/pg/result.
+# The binaries are not on PATH in the image. PATH comes first, so a test's stand-ins win.
+PATH=$PATH:/usr/lib/postgresql/15/bin
+export PATH
+mode=$1 fx=$2
+pg=$fx/pg port=54329
+fail() { printf 'server=failed at=%s\n' "$1" >> "$pg/result"; exit 1; }
+stop_fail() { pg_ctl -D "$pg/data" -m immediate -w -t 60 stop > "$pg/stop.log" 2>&1; fail "$1"; }
+case $fx in /*) ;; *) exit 2 ;; esac
+case $fx in *[!A-Za-z0-9/._-]*) exit 2 ;; esac
+case $mode in
+  run)
+    rm -rf "$pg" && mkdir -m 0700 "$pg" || exit 1
+    uid=$(id -u postgres) || fail account
+    gid=$(id -g postgres) || fail account
+    case $uid$gid in *[!0-9]*) fail account ;; esac
+    [ -n "$uid" ] && [ "$uid" != 0 ] && [ -n "$gid" ] || fail account
+    pw=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
+    [ "${#pw}" = 48 ] || fail password
+    (umask 077 && printf '%s\n' "$pw" > "$pg/pw") || fail password
+    # A failed server step keeps its own reason; one that left none fails as server.
+    unshare --user --map-user="$uid" --map-group="$gid" sh "$0" server "$fx" ||
+      { [ -s "$pg/result" ] || fail server; exit 1; }
+    rm -rf "$pg/data" "$pg/pw" || fail cleanup
+    [ ! -e "$pg/data" ] || fail cleanup
+    printf 'server=ok uid=%s listen=127.0.0.1:%s auth=scram-sha-256 stop=immediate data=removed\n' \
+      "$(cat "$pg/uid")" "$port" >> "$pg/result" ;;
+  server)
+    id -u > "$pg/uid" || fail identity
+    [ "$(cat "$pg/uid")" != 0 ] || fail identity
+    initdb -D "$pg/data" -U vr_probe --pwfile="$pg/pw" -A scram-sha-256 --no-locale -E UTF8 \
+      --no-sync > "$pg/initdb.log" 2>&1 || fail initdb
+    # Every entry must name scram-sha-256, and one must cover the socket and one 127.0.0.1.
+    awk '{ sub(/#.*/, "") } NF { n++; if ($NF != "scram-sha-256") bad++
+      if ($1 == "local") l++; if ($1 == "host" && $4 == "127.0.0.1/32") h++ }
+      END { exit !(n && !bad && l && h) }' "$pg/data/pg_hba.conf" || fail hba
+    pg_ctl -D "$pg/data" -l "$pg/server.log" -w -t 60 \
+      -o "-c listen_addresses=127.0.0.1 -c port=$port -k $pg" start > "$pg/start.log" 2>&1 ||
+      stop_fail start
+    # postmaster.pid: line 1 the pid, 4 the port, 6 the first listen address, 8 the status.
+    sed -n 1p "$pg/data/postmaster.pid" > "$pg/pid" || stop_fail ready
+    [ "$(sed -n 4p "$pg/data/postmaster.pid")" = "$port" ] || stop_fail ready
+    [ "$(sed -n 6p "$pg/data/postmaster.pid")" = 127.0.0.1 ] || stop_fail listen
+    [ "$(sed -n 8p "$pg/data/postmaster.pid" | tr -d ' ')" = ready ] || stop_fail ready
+    pg_ctl -D "$pg/data" -m immediate -w -t 60 stop > "$pg/stop.log" 2>&1 || fail stop ;;
+  *) exit 2 ;;
+esac
+PG
 }
 
 # field <file> <key>: the value of key= in the one-line record, or the empty string
@@ -225,8 +279,66 @@ class_state() {
   return 0
 }
 
+# pg_alive <pid>: whether <pid> is a live process (a zombie is not)
+pg_alive() {
+  local s
+  if [ -d /proc/self ]; then
+    { IFS= read -r s < "/proc/$1/stat"; } 2>/dev/null || return 1
+    s=${s##*) }
+    [ "${s%% *}" != Z ]
+  else
+    kill -0 "$1" 2>/dev/null
+  fi
+}
+
+# pg_procs: the pids of the live processes named postgres, one per line
+pg_procs() {
+  local c n
+  for c in /proc/[0-9]*/comm; do
+    { IFS= read -r n < "$c"; } 2>/dev/null || continue
+    [ "$n" = postgres ] || continue
+    c=${c%/comm}
+    pg_alive "${c##*/}" && printf '%s\n' "${c##*/}"
+  done
+  return 0
+}
+
+# pg_survivor <pids before> <server pid>: prints a server process still alive after five
+# seconds, either the recorded server pid or a postgres process that was not running before
+pg_survivor() {
+  local before=" ${1//$'\n'/ } " pid=$2 i p found
+  for ((i = 0; i < 50; i++)); do
+    found=
+    [[ $pid =~ ^[1-9][0-9]*$ ]] && pg_alive "$pid" && found=$pid
+    for p in $(pg_procs); do
+      [ -n "$found" ] || [[ $before == *" $p "* ]] || found=$p
+    done
+    [ -n "$found" ] || return 0
+    sleep 0.1
+  done
+  printf '%s\n' "$found"
+}
+
+# pg_state <exit status> <pids before>: the one-line outcome of pg.sh. Anything but a
+# complete server=ok record, a recorded pid, a removed data directory and no survivor is a
+# failure.
+pg_state() {
+  local rc=$1 d=$FX/pg res pid left
+  res=$(tail -n 1 "$d/result" 2>/dev/null)
+  pid=$(cat "$d/pid" 2>/dev/null)
+  left=$(pg_survivor "$2" "$pid")
+  if [ -n "$left" ]; then res="server=failed at=survivor pid=$left"
+  elif [[ $res == server=failed\ * ]]; then :
+  elif [ "$rc" != 0 ]; then res="server=failed at=exit-$rc"
+  elif [[ $res != server=ok\ * ]]; then res="server=failed at=record"
+  elif [[ ! $pid =~ ^[1-9][0-9]*$ ]]; then res="server=failed at=pid"
+  elif [ -e "$d/data" ]; then res="server=failed at=data-left"
+  fi
+  printf '%s\n' "$res"
+}
+
 probe() {
-  local dns egress api token unsh seccomp apparmor first
+  local dns egress api token unsh seccomp apparmor first pg_before pg_rc pg_line
   # the OUTER pod, before the inner wrapper; the targets are named before any is contacted
   printf 'probe-targets dns=proxy.golang.org egress=1.1.1.1:443 apiserver=10.96.0.1:443\n'
   if scrubbed timeout 5 getent hosts proxy.golang.org >/dev/null 2>&1; then dns=ok; else dns=refused; fi
@@ -252,6 +364,15 @@ probe() {
   w_lis=refused; [ "$o_lis" = ok ] && [ "$c_lis" = ok ] && w_lis=ok
   printf 'whole-netns=%s lo=%s listener=%s ordinary-check-netns=%s ordinary-check-listener=%s ci-netns=%s ci-listener=%s\n' \
     "$w_ns" "$w_lo" "$w_lis" "$o_ns" "$o_lis" "$c_ns" "$c_lis"
+
+  # one PostgreSQL server inside the same namespace boundary (#8392). A failure, or a server
+  # process left behind, fails the probe.
+  pg_before=$(pg_procs)
+  ( netns_run sh "$FX/pg.sh" run "$FX" ) > "$FX/pg.log" 2>&1
+  pg_rc=$?
+  pg_line=$(pg_state "$pg_rc" "$pg_before")
+  printf 'postgres %s\n' "$pg_line"
+  [[ $pg_line == server=ok\ * ]]
 }
 
 # resolve_key <stream>/<NN>: sets BRIEF to the one regular brief file of that key under $WORK.
