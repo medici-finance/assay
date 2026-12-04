@@ -37,15 +37,33 @@ func TestAbsPathSkipsRegexEscape(t *testing.T) {
 	}
 
 	// The same bodies must still refuse when a real UNC path sits beside the escapes, and a
-	// host that only starts like an escape stays a host.
+	// host that only starts like an escape stays a host. The after-class controls use a class
+	// that is itself a UNC candidate (header_class), so the skip runs and the scan must keep
+	// going past it to the real path.
 	real := bs + bs + `fileserver` + bs + `share` + bs + `team`
+	hdr := regexes["header_class"]
+	hdrJSON, err := json.Marshal(map[string]string{"anchor": hdr + " see " + real})
+	if err != nil {
+		t.Fatal(err)
+	}
 	still := map[string]string{
-		"real_unc_after_class": bsAt(`[^@x00-@x20] see `) + real,
-		"real_unc_before":      real + bsAt(` then [^@x00-@x20]`),
-		"escape_like_host":     bs + bs + `x00-files` + bs + `share`,
-		"short_hex_host":       bs + bs + `x0` + bs + `share`,
-		"long_hex_host":        bs + bs + `x001` + bs + `share`,
-		"json_real_unc":        strings.ReplaceAll(real, bs, bs+bs),
+		"real_unc_after_class":  hdr + ` see ` + real,
+		"json_real_after_class": string(hdrJSON),
+		"real_unc_before":       real + bsAt(` then [^@x00-@x20]`),
+		"escape_like_host":      bs + bs + `x00-files` + bs + `share`,
+		"short_hex_host":        bs + bs + `x0` + bs + `share`,
+		"long_hex_host":         bs + bs + `x001` + bs + `share`,
+		"json_real_unc":         strings.ReplaceAll(real, bs, bs+bs),
+		// A real host named like an escape body, in both separator directions.
+		"x86_host_real_share": bsAt(`@@x86@builds@out`),
+		"x64_host_real_share": bsAt(`@@x64@share@dir`),
+		"u_host_real_share":   bsAt(`@@u0041@share`),
+		"x86_host_forward":    `//x86/builds/out`,
+		// Escape bodies only, but written with `/`: an escape never is.
+		"escapes_forward": `//x00/x20`,
+		// An escape run whose greedy tail runs on, undelimited, into a real path.
+		"escape_then_real":  bsAt(`@@x00@a@@fileserver@share@team`),
+		"escapes_then_real": bsAt(`@@x00-@x20@@fileserver@share`),
 	}
 	for name, text := range still {
 		t.Run("refuses/"+name, func(t *testing.T) {
