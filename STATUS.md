@@ -192,7 +192,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | apps-installer | 10 | implemented | 3200 | 2 | 20d | driver | human action, cite medici-finance/assay#4560 | — | — |
 | derived-board | 04 | implemented | 3200 | 2 | 20d | driver | human action, cite #1175 | — | — |
 | windows-port | 03 [exec:strong] | implemented | 3200 | 4 | 20d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
-| milestone-support | 09 [exec:strong] | implemented | 3100 | 4 | 10d | driver | close the sign-off card | — | — |
+| milestone-support | 09 [exec:strong] | implemented | 3100 | 4 | 11d | driver | close the sign-off card | — | — |
 | desktools-v2 | 60 [exec:strong] | implemented | 2700 | 3 | 20d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | forge-neutral | 09 [exec:strong] | implemented | 2700 | 1 | 20d | driver | resolve the recorded blocker before sign-off: hold (check-definition), cite medici-finance/assay#1281 | — | — |
 | forge-neutral | 13 [exec:strong] | implemented | 2700 | 1 | 20d | driver | resolve the recorded blocker before sign-off: hold (environment), cite medici-finance/assay#1800 | — | — |
