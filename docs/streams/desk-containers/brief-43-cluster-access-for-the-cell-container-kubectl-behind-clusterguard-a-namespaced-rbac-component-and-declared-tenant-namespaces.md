@@ -1,0 +1,157 @@
+---
+brief: assay:assay:desk-containers:43
+title: 'Cluster access for the cell container: kubectl behind clusterguard, a namespaced RBAC component, and declared tenant namespaces'
+why: >-
+  A cell that runs on Kubernetes has to do what the desks do today on the operator's machine:
+  start verify Jobs and reach the services in the tenant namespaces it works on, such as the
+  cell's PostgreSQL database. Today no desk image carries a cluster CLI and the manifests grant
+  no Kubernetes permission at all, so the cell container from brief 42 could run the desks but
+  could not verify anything that needs the cluster.
+wave: 5
+depends: ["desk-containers/42", "desk-containers/27"]
+unblocks: ["desk-containers/44"]
+effort: L
+gate: human
+risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
+gate-why: >-
+  This brief grants a pod a Kubernetes identity for the first time in these manifests, and
+  binds it into namespaces that hold tenant data and credentials. Which verbs it gets, in which
+  namespaces, and whether it can read Secrets there is an authorization decision the human
+  makes; see Human decision.
+decision-trigger: creation
+issues: []
+schema: brief-v2
+version: 1
+outcome: none
+authored: 2026-12-05 by statusgen newbrief
+sources:
+  - 'desk-containers: Cluster access for the cell container: kubectl behind clusterguard, a namespaced RBAC component, and declared tenant namespaces'
+  - freshness-checked 2026-12-05 @ acf60c2b82 (origin/main)
+  - 'driver request 2026-12-05: the cell container must start verification Jobs as the desks do today and reach PostgreSQL and other services in the tenant namespace, with the RBAC and commands for it in the base container'
+exec-tier: strong
+exec-tier-why: >-
+  Yes to (a) the permission is granted in manifests and enforced by the API server while the
+  client-side guard only records and refuses, so a gap between them reads as success, and
+  (b) a grant that is too wide is invisible to every functional test.
+consumers:
+  - "containers/base/Dockerfile: follow-up desk-containers/43 (a pinned kubectl and the clusterguard shim directory first on PATH)"
+  - "containers/k8s/: follow-up desk-containers/43 (a new component for the cell's ServiceAccount, Roles, RoleBindings and egress policy)"
+  - "containers/secrets.md: follow-up desk-containers/43 (the projected ServiceAccount credential as a runtime credential)"
+design-fit:
+  owner: containers/ (it owns the desk images and the Kubernetes manifests); clusterguard (it owns the exec-boundary refusal for cluster CLIs)
+  contract: containers/secrets.md (adds the projected ServiceAccount credential); the Kustomize base is unchanged
+  retires: []
+  weight: images +0, components +1, verbs +0, flags +0, config keys +1 (the declared namespace list), runtime credentials +1 (a projected ServiceAccount credential)
+  why-add: No manifest grants any Kubernetes permission today and no desk image carries a cluster CLI (Context), so the cell container has no way to start a Job or read a tenant namespace.
+---
+
+# Brief 43 — Cluster access for the cell container: kubectl behind clusterguard, a namespaced RBAC component, and declared tenant namespaces
+
+## Context
+files: containers/base/Dockerfile, containers/base/check.sh (new), containers/k8s/components/cell-cluster-access/kustomization.yaml (new), containers/k8s/components/cell-cluster-access/rbac.yaml (new), containers/k8s/components/cell-cluster-access/network.yaml (new), containers/k8s/components/cell-cluster-access/check.sh (new), containers/k8s/components/cell-cluster-access/check.mutate.sh (new), containers/k8s/components/cell-cluster-access/README.md (new), containers/cell/entrypoint.sh, containers/secrets.md, containers/README.md
+facts:
+- The base manifests run each desk as a StatefulSet under ServiceAccount `desk-compat` in namespace
+  `assay-desks`, with `automountServiceAccountToken: false` on the account and the pods
+  (`containers/k8s/base/namespace.yaml`, `containers/k8s/base/verify-desk.yaml`). No Role,
+  RoleBinding or ClusterRole exists anywhere under `containers/k8s/`.
+- desk-base carries no kubectl. The desk-tools suite it copies in carries `clusterguard`, an
+  exec-boundary shim for cluster CLIs (kubectl, flux, helm, talosctl, k9s). With
+  `ASSAY_ALLOW_CLUSTER` unset every call is refused, `=1` lets read verbs through, `=mutate` lets
+  every verb through, and every refusal is logged (`tools/desk/cmd/clusterguard/main.go`).
+  The shim is client-side; RBAC on the API server is the binding control.
+- Brief 27 gives each cell its own PostgreSQL database and role, with the role's Secret created
+  out of band. A cell reaches its database with that Secret mounted, not by reading Secrets
+  through the Kubernetes API.
+- The verify-runner image already ships the witness Job's fixed entrypoints
+  (`images/verify-runner/witness.sh`, `stage-source.sh`, `stage-cache.sh`), built for an
+  admission policy that admits only Jobs whose commands are those paths. Starting those Jobs is
+  brief 44; this brief grants the right to.
+- All five role windows in the cell container share one pod, so they share one Kubernetes
+  identity. Separate identities per role would need separate pods, which belongs to the cockpit
+  and cell-API work and is outside this brief.
+
+## Human decision
+
+**What is decided:** what the cell pod's Kubernetes identity may do, and where.
+
+- **A — Jobs in one verify namespace, read-only in declared tenant namespaces, no Secret reads
+  (recommended).** The component adds one ServiceAccount for the cell, with a projected
+  credential (one-hour expiry) mounted only into the cell pod, and:
+  - in the verify namespace, a Role allowing `create`, `get`, `list`, `watch` and `delete` on
+    `jobs`, and `get`, `list` and `watch` on `pods` and `pods/log`;
+  - in each namespace the cell declares, a RoleBinding to a read-only Role over `pods`,
+    `services`, `endpoints`, `configmaps` and `pods/log`, with no `secrets`, no `pods/exec`,
+    no `pods/portforward` and no write verb;
+  - an egress NetworkPolicy from the cell pod to the declared namespaces' service ports only.
+  Database credentials arrive as the brief 27 Secret mounted into the pod, never through RBAC.
+  Consequence: the cell can start and watch verify Jobs, and inspect and connect to tenant
+  services. A desk that goes wrong still cannot read tenant credentials or exec into tenant pods.
+- **B — as A, plus `get` on Secrets in declared namespaces.** Consequence: no per-cell Secret
+  to manage, but every one of the five windows can read every credential in those namespaces.
+- **C — as A, but Jobs may also run in the declared tenant namespaces.** Consequence: verify
+  rows can test against live tenant services from inside the namespace, but an admitted Job then
+  runs beside tenant data and outside the verify namespace's admission policy.
+
+Recommendation: **A**. B and C can each be added later as their own decision; taking a grant
+back once something relies on it is harder.
+
+## Ground rules
+- NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
+- Stop at `implemented` — you do not set verified/done (a different, non-implementing identity does).
+- If anything is unclear or contradicts repo state: report NEEDS_CONTEXT, don't guess.
+- No cluster is touched while implementing. Every check runs on rendered manifests.
+
+## Task
+1. **The base image.** Add kubectl to desk-base at a pinned version with a sha256 check per
+   architecture. Install it off the default `PATH` and put a clusterguard shim directory first on
+   `PATH`, so `kubectl` resolves to the shim and refuses unless the window opts in.
+   `containers/base/check.sh` (planned) asserts both.
+2. **The component.** Add `containers/k8s/components/cell-cluster-access/` per the Human
+   decision, parameterised by the cell name, the verify namespace and the declared namespace
+   list, with an `example/` overlay. The base's `desk-compat` account and every existing desk
+   keep `automountServiceAccountToken: false`.
+3. **The cell's declaration.** The cell container reads its declared namespaces from one
+   variable (`CELL_NAMESPACES`, comma-separated). The entrypoint refuses a declared namespace the
+   rendered RoleBindings do not cover, so the declaration and the grant cannot drift apart
+   silently. The verify-desk window gets `ASSAY_ALLOW_CLUSTER=mutate`; the other four windows
+   get `=1` when namespaces are declared, and nothing otherwise.
+4. **The checker.** `check.sh` renders the component with kustomize and fails on any of: a
+   ClusterRole or ClusterRoleBinding; a rule on `secrets`, `pods/exec`, `pods/attach` or
+   `pods/portforward`; a wildcard in verbs, resources or apiGroups; a RoleBinding in a namespace
+   not declared; any write verb outside `jobs` in the verify namespace; an automounted
+   ServiceAccount credential. `check.mutate.sh` adds each forbidden shape in turn and proves
+   `check.sh` fails on it.
+5. **Docs.** Add the projected credential to `containers/secrets.md`, and document the
+   component and the opt-in levels in its README and `containers/README.md`.
+
+## Verify (executable — no prose-only DoD items)
+
+All tests below are implementation deliverables (planned). The brief declares
+`sensitive-data: yes`; rows 1 to 4 must fail on the implementation's base.
+
+| # | Class | Env | Command | Expect |
+|---|---|---|---|---|
+| 1 | check | tree | `sh containers/k8s/components/cell-cluster-access/check.sh` | exit 0 on the rendered component; its output lists each Role's rules and names no `secrets`, `pods/exec` or wildcard. |
+| 2 | check | tree | `sh containers/k8s/components/cell-cluster-access/check.mutate.sh` | exit 0; every forbidden shape from Task 4 makes `check.sh` fail, one line per mutation. |
+| 3 | check +dereference | tree | `test "$(kustomize build containers/k8s/components/cell-cluster-access/example \| grep -c -E '^kind: Cluster(Role\|RoleBinding)$')" = 0` | exit 0: the rendered example holds no cluster-wide grant. |
+| 4 | check | tree | `sh containers/cell/entrypoint.test.sh` | exit 0, including the cases where a declared namespace the bindings do not cover refuses, and where each window gets the opt-in level from Task 3. |
+| 5 | check +flow | host | `docker build -f containers/base/Dockerfile -t desk-base:verify . && ! docker run --rm --entrypoint kubectl desk-base:verify version --client` | exit 0: with no opt-in the shim refuses and kubectl exits non-zero. |
+| 6 | check +flow | host | `docker run --rm -e ASSAY_ALLOW_CLUSTER=1 --entrypoint kubectl desk-base:verify version --client` | exit 0; prints the pinned client version. |
+| 7 | gate:human | host | Driver applies the example overlay to a scratch cluster and lists the cell ServiceAccount's permissions in the verify namespace and in one declared namespace | The lists match the Human decision; `secrets` is absent from both. |
+| 8 | check | tree | `statusgen --consumers --brief desk-containers/43 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
+
+### Pre-mortem map
+
+| If this goes wrong | Row that catches it |
+|---|---|
+| A grant reaches Secrets or exec | rows 1, 2, 7 |
+| A cluster-wide grant slips in | rows 2, 3 |
+| kubectl runs without the opt-in | row 5 |
+| Declaration and bindings drift | row 4 |
+
+## Evidence
+<!-- appended at implementation time by a NON-implementer: one row per Verify item
+     (command, exit code, output line(s) or hash, date, runner). -->
+
+## Review
+Gate: human (from frontmatter — a risk answer is yes). Human gate is MANDATORY. Reviewer records verdict + date in the stream README table.
