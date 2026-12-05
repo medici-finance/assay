@@ -34,9 +34,9 @@ files: tools/desk/internal/deskkit/originslug_test.go, tools/desk/internal/deskk
 
 facts:
 - The six origin/work-source controls pass plain and fail exact admitted markers on unchanged72ca source. The expired-shim finding actually belongs to cmd/cellctl/hotfix_test.go and is routed to10.
-- Fresh integrated census and plain/admitted discriminators are bound to source72ca976d3f1986910bd421b1eab01e74f4357821. Recheck affected current source at pickup; do not redo a delivered fix.
+- Fresh integrated census and plain/admitted discriminators are bound to worker commit 72ca976d3f1986910bd421b1eab01e74f4357821, cut from main base dabede22b0be3abd3320a0a7016132a917192e86. Recheck affected current source at pickup; do not redo a delivered fix.
 
-Read first: README.md shared interface, briefs01/04, actual gitcore/testenv owner, named fixture sources and production callers (read only), docs/test-policy.md.
+Read first: README.md shared interface, briefs 01/04, actual gitcore/testenv owner, named fixture sources and production callers (read only), docs/test-policy.md.
 
 single-point-of-failure: construction-only assertions could miss a child that inherits caller state; actual consumer execution and independent parent/victim/decoy observations check the boundary separately. Deliberate rejected inputs remain rejection controls.
 
@@ -44,15 +44,15 @@ layering: one test-support environment owner; process-scoped Install and child-o
 
 design-fit:
   owner: existing gitcore/testenv and named test fixture adapters
-  contract: existing README test-support interface plus nonmutating New from09
+  contract: existing README test-support interface plus nonmutating New from brief 09
   retires: accidental caller environment inheritance at the declared fixture seam
-  weight: production verbs +0, flags +0, refusals +0, resident rule-text lines +0;09 adds one test-support constructor
+  weight: production verbs +0, flags +0, refusals +0, resident rule-text lines +0; brief 09 adds one test-support constructor
   why-add: compiled children cannot reset deliberate parent state; reuse the owner instead of a second per-file environment implementation
 
 ## Task
 
 1. Install the existing shared process fixture environment at relevant top-level origin/work-source boundaries. Preserve later deliberate worktree/include/injected-origin refusal inputs; never reset inside nested repository constructors.
-2. Keep cmd/cellctl expired-shim fixture work in10; there is no internal/deskkit expired-shim case in this scope. Use the actual09 shared owner and preserve the CI requirement indicator for origin fixtures.
+2. Keep cmd/cellctl expired-shim fixture work in brief 10; there is no internal/deskkit expired-shim case in this scope. Use the actual brief 09 shared owner and preserve the CI requirement indicator for origin fixtures.
 3. Add a parent/victim and decoy control using the actual broken origin consumers, with a failing inherited control and retained intentional authority rejection. Preserve no-token negative cases explicitly.
 4. Run the full deskkit package and targeted hostile-profile controls; remaining unrelated failures are reported without assertion weakening or package omission.
 
@@ -62,9 +62,9 @@ Run from repository root with prepared offline Go dependencies and synthetic/loc
 
 | # | Class | Command | Expect |
 |---|---|---|---|
-|1|check:ci|`cd tools/desk && GOWORK=off go test -count=1 ./internal/deskkit`|exit0; full package executes|
-|2|check:ci +mutation|`o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^TestDeskkitFixtureParentEnvironment$' ./internal/deskkit) > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskkitFixtureParentEnvironment' "$o"`|exit0; real origin consumers isolated, decoy/victims protected, intentional refusal preserved|
-|3|check:ci|`cd tools/desk && GOWORK=off go vet ./internal/deskkit`|exit0|
+|1|check:ci|`cd tools/desk && GOWORK=off go test -count=1 ./internal/deskkit`|exit 0; full package executes|
+|2|check:ci +mutation|`o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^TestDeskkitFixtureParentEnvironment$' ./internal/deskkit) > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskkitFixtureParentEnvironment' "$o"`|exit 0; real origin consumers isolated, decoy/victims protected, intentional refusal preserved|
+|3|check:ci|`cd tools/desk && GOWORK=off go vet ./internal/deskkit`|exit 0|
 
 ## Evidence
 
@@ -72,4 +72,4 @@ Independent desk to record after implementation; intentionally empty.
 
 ## Review
 
-Gate:model. Four risks are no: test-support and fixture-only changes. No production auth, metadata/expiry assertions, protected tables, operational identity or activation changes. Reviews and independent post-merge qualification stay with their desks.
+Gate: model. Four risks are no: test-support and fixture-only changes. No production auth, metadata/expiry assertions, protected tables, operational identity or activation changes. Reviews and independent post-merge qualification stay with their desks.

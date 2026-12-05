@@ -74,7 +74,7 @@ type Fixture struct {
     // explicit immutable child environment, not exported
 }
 func Install(t testing.TB, opts Options) *Fixture
-// Added by09 for compiler/shim children; unlike Install, never changes process state.
+// Added by brief 09 for compiler/shim children; unlike Install, never changes process state.
 func New(t testing.TB, opts Options) *Fixture
 func (f *Fixture) Env(extra ...string) []string
 ```
@@ -87,7 +87,7 @@ The standard CI indicator is a declared test-runtime input preserved by the shar
 
 Runtime-only Windows values (SystemRoot, WINDIR, COMSPEC and PATHEXT) may be captured explicitly; temporary paths are owned. These values do not authorize inherited PATH entries, credentials or repository selectors. The tests cover Windows key matching and missing executable mappings.
 
-The executable leaf commands and required04 whole-suite lane bind the current producer marker (`default`/`false`). Earlier basic-profile diagnostic receipts remain labelled as historical reproducers; they are not relabelled as current-marker executions. The lane preserves CI tool-requirement strictness and installed declared capabilities.
+The executable leaf commands and required brief 04 whole-suite lane bind the current producer marker (`default`/`false`). Earlier basic-profile diagnostic receipts remain labelled as historical reproducers; they are not relabelled as current-marker executions. The lane preserves CI tool-requirement strictness and installed declared capabilities.
 
 ## Acceptance and limits
 

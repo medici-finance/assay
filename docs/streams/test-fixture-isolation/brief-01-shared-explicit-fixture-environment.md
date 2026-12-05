@@ -1,7 +1,7 @@
 ---
 brief: assay:assay:test-fixture-isolation:01
 id: a6566a59-40e2-479a-84b5-eb9ab6b53d32
-version: 3
+version: 4
 title: Shared explicit fixture environment
 why: "Caller Git configuration, installed desk binaries and credential state can redirect test fixtures, delaying unrelated qualification and risking writes outside temporary HOME. Explicit fixture ownership makes failures describe the code under test."
 wave: 0
@@ -55,7 +55,7 @@ design-fit:
 
 ## Ground rules
 
-Use an owned isolated worktree and synthetic fixtures. Branch publication follows normal worker guards; no main push, merge, workflow dispatch, review, Evidence or lifecycle advance is authorized. Stop at an implementation handoff. Production security controls and protected acceptance tables are out of scope.
+Use an owned isolated worktree and synthetic fixtures. Branch publication follows normal worker guards; no main push, merge, workflow dispatch, review, Evidence or lifecycle advance is authorized. Stop at an implementation handoff. Production security controls and protected acceptance tables are out of scope. If the implementing identity cannot push the `.github/workflows/ci.yml` change, hand the exact workflow diff to an operator on the PR and keep Verify row 5 open as an unresolved closure condition until it lands; do not drop the CI wiring.
 
 layering: a flat test-support package owns environment construction and scoped process effects; production tools cannot depend on it. Task 1 and 4 and Verify rows 2–3 check behavior and import direction independently.
 
@@ -64,9 +64,9 @@ layering: a flat test-support package owns environment construction and scoped p
 1. Implement the README interface with no production imports. Explicitly handle runtime Windows variables and case-insensitive environment keys. Reject missing/nonabsolute tool mappings; never extend the caller PATH.
 2. Preserve the declared CI test-runtime indicator so existing required-tool checks keep their fail-versus-skip semantics. Keep each fixture's global Git config writable and private. Clear inherited Git selectors, command-priority config and credentials before applying explicit overlays. Restore absence as well as values. Preserve owned Git maintenance templates.
 3. Test parent GIT_DIR/WORK_TREE/INDEX_FILE, injected count/key/value and global config against a separately constructed victim repository and config file; both stay byte-unchanged. Prove explicit fixture overlays and later hostile controls still reach in-process and child readers.
-4. Add ./testenv to the existing gitcore CI test invocation and register its import-boundary readers of gitcore/statusgen/tools/desk with matching trigger coverage; the new hostile lane remains brief 04. Delegate regression helpers where behavior is equivalent; retain intentionally different wrappers with an explicit reason. Add an import-boundary test that fails when a non-test production file imports testenv, allowing only declared test-support adapters.
+4. Add ./testenv to the existing gitcore CI test invocation and register its import-boundary readers of gitcore/statusgen/tools/desk with matching trigger coverage (see the note below); the new hostile lane remains brief 04. Delegate regression helpers where behavior is equivalent; retain intentionally different wrappers with an explicit reason. Add an import-boundary test that fails when a non-test production file imports testenv, allowing only declared test-support adapters. In this repository the two general registry tests (TestCrossModuleTestsAreTriggeredByWhatTheyRead, TestCrossModuleReaderRegistryIsNotSilentlyStale) skip on their registered known-absent legacy workflow fixture, so a registry row alone is enforced by nothing here; also add each new reader to TestGitcoreConsumerCI's enforced set, the guard that runs against ci.yml.
 
-5. Bound Unix environment-cache cost across repeated Install/cleanup lifetimes. Preserve all live values and absence exactly, run the testing concurrency guard before manual process mutation, and keep cleanup safe after a parallel-test refusal. The child-only constructor in09 retains this lifecycle behavior without mutating parent state.
+5. Bound Unix environment-cache cost across repeated Install/cleanup lifetimes. Preserve all live values and absence exactly, run the testing concurrency guard before manual process mutation, and keep cleanup safe after a parallel-test refusal. This brief is the single owner of that lifecycle bound and its acceptance (Verify row 6); brief 09's child-only constructor never mutates or compacts parent state and adds no second fix.
 
 ## Verify
 
@@ -78,7 +78,7 @@ Tests are planned names to implement, not existing coverage claims. Run from the
 | 2 | check:ci +mutation | `cd gitcore && GOWORK=off go test -count=1 -run '^TestFixtureVictimUnchanged$' ./testenv` | exit 0; a deliberately unsanitized control reaches the disposable victim while the helper does not; victim content and config unchanged after helper use |
 | 3 | check:ci | `cd gitcore && GOWORK=off go test -count=1 -run '^TestFixtureImportBoundary$' ./testenv` | exit 0; production import plant is rejected and actual imports are test-only |
 | 4 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 -run '^TestFloorExecEnv$' ./internal/regression` | exit 0; compatibility floor retains its intentionally different existing semantics |
-| 5 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 -run 'TestCI' ./internal/deskkit` | exit 0; gitcore testenv execution and all cross-module reads covered by existing CI |
+| 5 | check:ci +mutation | `o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^(TestCrossModuleTestsAreTriggeredByWhatTheyRead\|TestCrossModuleReaderRegistryIsNotSilentlyStale\|TestGitcoreConsumerCI\|TestCI.*)$' ./internal/deskkit) > "$o" 2>&1 && grep -F -- '--- PASS: TestGitcoreConsumerCI' "$o"` | exit 0; TestGitcoreConsumerCI passes with every gitcore/testenv cross-module reader in its enforced set, so deleting one of those registry rows or its ci.yml trigger path turns the row red; the two general registry tests may skip only on their registered known-absent legacy workflow fixture |
 | 6 | check:ci +mutation | `cd gitcore && GOWORK=off go test -count=1 -run '^TestFixtureEnvironment(LifetimeCost\|ParallelRefusal\|AbsentPath)$' ./testenv` | exit 0; 1,000 real fixture lifetimes retain bounded environment-copy cost, parallel refusal and absent PATH restore parent state |
 
 ## Evidence

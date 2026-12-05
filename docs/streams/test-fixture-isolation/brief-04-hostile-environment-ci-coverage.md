@@ -1,7 +1,7 @@
 ---
 brief: assay:assay:test-fixture-isolation:04
 id: 7eec7169-7e1b-492e-a10c-6584ece39c71
-version: 2
+version: 3
 title: Hostile environment CI coverage
 why: "Caller Git configuration, installed desk binaries and credential state can redirect test fixtures, delaying unrelated qualification and risking writes outside temporary HOME. Explicit fixture ownership makes failures describe the code under test."
 wave: 3
@@ -61,7 +61,7 @@ layering: a flat local test runner supplies hostile inputs to real module suites
 1. Add an offline-capable runner that creates disposable Git/config victims and caller decoy binaries, sets admitted-style Git variables and explicitly withholds forge credentials, then runs full statusgen and tools/desk module suites. Preserve prepared Go cache paths; no downloaded fixture tools or live endpoints. Print target module/test invocation, never credential values. Exit nonzero on any failed/absent required execution, and restore/remove only owned scratch.
 2. Exercise both absence and synthetic-presence credential scenarios where the test contract requires them. Demonstrate a deliberately leaking fixture, installed-binary selection and global-config escape are detected by controls; the runner must not erase hostile variables before starting suites.
 3. Wire the lane through the already-required build-test aggregate, including failure, cancellation and skipped dependency cases. Do not change required-check administration or weaken any existing shard/control to make the lane pass. If those settings cannot be established with source wiring, retain the operator act as an explicit unresolved closure condition.
-4. Register all cross-module readers and widen affected workflow paths. Document the repeatable local command and the distinction between worker CI results and independent post-merge qualification. Route additional module-suite failures as findings; do not omit failing packages or relabel a partial lane as full coverage.
+4. Register all cross-module readers and widen affected workflow paths. In this repository the two general registry tests (TestCrossModuleTestsAreTriggeredByWhatTheyRead, TestCrossModuleReaderRegistryIsNotSilentlyStale) skip on their registered known-absent legacy workflow fixture, so a registry row alone is enforced by nothing here; also add each new reader to TestGitcoreConsumerCI's enforced set, the guard that runs against ci.yml. Document the repeatable local command and the distinction between worker CI results and independent post-merge qualification. Route additional module-suite failures as findings; do not omit failing packages or relabel a partial lane as full coverage.
 
 Implementation pickup: the fresh integrated census confirms that the new shell runner needs a test-only routing disposition in the existing CLI migration inventory. The runner must preserve CI tool-requirement strictness and declare the pre-resolved compatible Bash/Python/tool closure before restricting PATH. These are launcher dependencies, not permission to change regression assertions or silently skip unavailable tools. The intentionally hostile Go build flag remains an input for fixture-owned compiler-environment controls; production build/version assertions stay unchanged.
 
@@ -72,7 +72,7 @@ Implementation pickup: the fresh integrated census confirms that the new shell r
 | 1 | check:ci +mutation | `bash tools/test-fixture-environment_test.sh` | exit 0; deliberately nonisolated Git/PATH/credential/global-config controls are detected, cleanup preserves victims |
 | 2 | check:ci | `bash tools/test-fixture-environment.sh` | exit 0; full statusgen and desk suites executed in hostile parent, no selected-package substitute |
 | 3 | check:ci +mutation | `cd tools/desk && GOWORK=off go test -count=1 -run '^TestFixtureEnvironmentCIAggregate$' ./internal/deskkit` | exit 0; healthy lane required; missing/failed/skipped/cancelled lane cannot yield aggregate success |
-| 4 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 -run 'TestCI' ./internal/deskkit` | exit 0; cross-module readers registered and workflow paths cover their inputs |
+| 4 | check:ci +mutation | `o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^(TestCrossModuleTestsAreTriggeredByWhatTheyRead\|TestCrossModuleReaderRegistryIsNotSilentlyStale\|TestGitcoreConsumerCI\|TestCI.*)$' ./internal/deskkit) > "$o" 2>&1 && grep -F -- '--- PASS: TestGitcoreConsumerCI' "$o"` | exit 0; TestGitcoreConsumerCI passes with every cross-module reader this lane adds in its enforced set, so deleting one of those registry rows or a ci.yml trigger path it needs turns the row red; the two general registry tests may skip only on their registered known-absent legacy workflow fixture |
 
 ## Evidence
 

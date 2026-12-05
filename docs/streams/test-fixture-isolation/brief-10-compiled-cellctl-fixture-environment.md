@@ -34,9 +34,9 @@ files: tools/desk/cmd/cellctl/hotfix_test.go, tools/desk/cmd/cellctl/policy_bina
 
 facts:
 - On unchanged integrated72ca source, both CLI parity cases pass with ordinary readonly Go flags in plain and exact admitted profiles, but fail with caller buildvcs=false even in a plain profile. cellctlBinary builds with a nil child environment; the assertions correctly require the intended native build metadata.
-- Fresh integrated census and plain/admitted discriminators are bound to source72ca976d3f1986910bd421b1eab01e74f4357821. Recheck affected current source at pickup; do not redo a delivered fix.
+- Fresh integrated census and plain/admitted discriminators are bound to worker commit 72ca976d3f1986910bd421b1eab01e74f4357821, cut from main base dabede22b0be3abd3320a0a7016132a917192e86. Recheck affected current source at pickup; do not redo a delivered fix.
 
-Read first: README.md shared interface, briefs01/04, actual gitcore/testenv owner, named fixture sources and production callers (read only), docs/test-policy.md.
+Read first: README.md shared interface, briefs 01/04, actual gitcore/testenv owner, named fixture sources and production callers (read only), docs/test-policy.md.
 
 single-point-of-failure: construction-only assertions could miss a child that inherits caller state; actual consumer execution and independent parent/victim/decoy observations check the boundary separately. Deliberate rejected inputs remain rejection controls.
 
@@ -44,14 +44,14 @@ layering: one test-support environment owner; process-scoped Install and child-o
 
 design-fit:
   owner: existing gitcore/testenv and named test fixture adapters
-  contract: existing README test-support interface plus nonmutating New from09
+  contract: existing README test-support interface plus nonmutating New from brief 09
   retires: accidental caller environment inheritance at the declared fixture seam
-  weight: production verbs +0, flags +0, refusals +0, resident rule-text lines +0;09 adds one test-support constructor
+  weight: production verbs +0, flags +0, refusals +0, resident rule-text lines +0; brief 09 adds one test-support constructor
   why-add: compiled children cannot reset deliberate parent state; reuse the owner instead of a second per-file environment implementation
 
 ## Task
 
-1. Use the actual09 child-only constructor for the compiler environment. Capture approved Go/Git and prepared Go paths before HOME changes; explicitly declare offline module/toolchain and build-metadata settings. Avoid process mutation in the sync.Once builder and retain the binary for its existing package lifetime.
+1. Use the actual brief 09 child-only constructor for the compiler environment. Capture approved Go/Git and prepared Go paths before HOME changes; explicitly declare offline module/toolchain and build-metadata settings. Avoid process mutation in the sync.Once builder and retain the binary for its existing package lifetime.
 2. Preserve existing version/golden/output assertions. Do not remove the hostile build flag from the CI parent or weaken expected dev-build metadata. The fixture compiler must own its inputs.
 3. Add a real compiled-consumer control under hostile parent GOFLAGS, Git markers/selectors and credentials; prove parent/victims unchanged and the binary preserves its expected version/output contract. Run full cellctl suites and keep unrelated custody/origin controls intact.
 4. Repair the ACTUAL expired-shim fixture in cmd/cellctl/hotfix_test.go. Supply its existing typed CELLCTL_GH_AMBIENT synthetic input and an owned child environment so a caller gh cannot answer the auth-token fallback. Keep production template/auth/expiry behavior and no-token rejection controls unchanged. All worker full runs with the old fixture use a private HOME and gh decoy, never a real stored login. The final full-run decoy post-check must remain empty.
@@ -62,10 +62,10 @@ Run from repository root with prepared offline Go dependencies and synthetic/loc
 
 | # | Class | Command | Expect |
 |---|---|---|---|
-|1|check:ci|`cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl`|exit0; full package executes|
-|2|check:ci +mutation|`o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^TestCompiledFixtureParentEnvironment$' ./cmd/cellctl) > "$o" 2>&1 && grep -F -- '--- PASS: TestCompiledFixtureParentEnvironment' "$o"`|exit0; real compiled consumer ignores parent build controls without changing its assertions or parent state|
-|3|check:ci|`cd tools/desk && GOWORK=off go test -v -count=1 -run 'TestHotfixShim' ./cmd/cellctl`|exit0; existing shim cases execute with fixture-owned synthetic inputs and no parent forge CLI invocation|
-|4|check:ci|`cd tools/desk && GOWORK=off go vet ./cmd/cellctl`|exit0|
+|1|check:ci|`cd tools/desk && GOWORK=off go test -count=1 ./cmd/cellctl`|exit 0; full package executes|
+|2|check:ci +mutation|`o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^TestCompiledFixtureParentEnvironment$' ./cmd/cellctl) > "$o" 2>&1 && grep -F -- '--- PASS: TestCompiledFixtureParentEnvironment' "$o"`|exit 0; real compiled consumer ignores parent build controls without changing its assertions or parent state|
+|3|check:ci|`cd tools/desk && GOWORK=off go test -v -count=1 -run 'TestHotfixShim' ./cmd/cellctl`|exit 0; existing shim cases execute with fixture-owned synthetic inputs and no parent forge CLI invocation|
+|4|check:ci|`cd tools/desk && GOWORK=off go vet ./cmd/cellctl`|exit 0|
 
 ## Evidence
 
@@ -73,4 +73,4 @@ Independent desk to record after implementation; intentionally empty.
 
 ## Review
 
-Gate:model. Four risks are no: test-support and fixture-only changes. No production auth, metadata/expiry assertions, protected tables, operational identity or activation changes. Reviews and independent post-merge qualification stay with their desks.
+Gate: model. Four risks are no: test-support and fixture-only changes. No production auth, metadata/expiry assertions, protected tables, operational identity or activation changes. Reviews and independent post-merge qualification stay with their desks.

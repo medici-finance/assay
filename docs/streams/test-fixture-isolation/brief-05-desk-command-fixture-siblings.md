@@ -37,7 +37,7 @@ facts:
 - The complete hostile desk worker census at source dabede22b records these siblings in the existing class; no production behavior change is proposed.
 - A refreshed origin/main at d7a10023e92ace806ab6d11e670025aa4c6b800a changes none of the affected source directories; the reported fixture sites remain current.
 
-Read first: README.md Shared interface contract, briefs01 and03, docs/test-policy.md, the named fixture sources and production authority callers (read only).
+Read first: README.md Shared interface contract, briefs 01 and 03, docs/test-policy.md, the named fixture sources and production authority callers (read only).
 
 single-point-of-failure: fixture setup could erase the hostile input a guard test needs; install at the top-level test boundary and then deliberately plant rejected input. An independently constructed parent-config/repository victim catches fixture writes outside that boundary.
 

@@ -38,7 +38,7 @@ facts:
 - Fresh origin/main d7a10023e92ace806ab6d11e670025aa4c6b800a changes none of these affected source directories. The scoped refusal mechanism remains current.
 - A subsequent unchanged-source discriminator confirms TestCrossRepoDispatchExecution: plain passes, admitted fails both public/private claim-root tracking resolution. Its top-level fixture is included; unrelated module timeouts remain outside this delivery until diagnosed.
 
-Read first: README.md Shared interface contract, brief01, the named fixture sources and production origin reader (read only), docs/test-policy.md.
+Read first: README.md Shared interface contract, brief 01, the named fixture sources and production origin reader (read only), docs/test-policy.md.
 
 single-point-of-failure: a helper-only green test cannot show a real child used the fixture environment; actual compiled allocator/fleet scenarios and independently constructed hostile-parent victims check that seam. Deliberate rejected input is planted after setup and still fails production admission.
 
@@ -65,10 +65,10 @@ Run from the repository root. Prepared Go dependencies and synthetic/local remot
 
 | # | Class | Command | Expect |
 |---|---|---|---|
-| 1 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskdispatch ./internal/fleetharness` | exit0; both full packages execute |
-| 2 | check:ci | `cd tools/desk && GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=grep.patternType GIT_CONFIG_VALUE_0=default GIT_CONFIG_KEY_1=grep.extendedRegexp GIT_CONFIG_VALUE_1=false GIT_NO_REPLACE_OBJECTS=1 GOWORK=off go test -count=1 ./cmd/deskdispatch ./internal/fleetharness` | exit0; full real-child suites run under admitted-style inputs |
-| 3 | check:ci +mutation | `o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^TestFixtureSiblingParentIsolation07$' ./cmd/deskdispatch ./internal/fleetharness) > "$o" 2>&1 && grep -F -- '--- PASS: TestFixtureSiblingParentIsolation07' "$o"` | exit0; named real-consumer control executes, preserves victims and retains intentional refusal |
-| 4 | check:ci | `cd tools/desk && GOWORK=off go vet ./cmd/deskdispatch ./internal/fleetharness` | exit0 |
+| 1 | check:ci | `cd tools/desk && GOWORK=off go test -count=1 ./cmd/deskdispatch ./internal/fleetharness` | exit 0; both full packages execute |
+| 2 | check:ci | `cd tools/desk && GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=grep.patternType GIT_CONFIG_VALUE_0=default GIT_CONFIG_KEY_1=grep.extendedRegexp GIT_CONFIG_VALUE_1=false GIT_NO_REPLACE_OBJECTS=1 GOWORK=off go test -count=1 ./cmd/deskdispatch ./internal/fleetharness` | exit 0; full real-child suites run under admitted-style inputs |
+| 3 | check:ci +mutation | `o=$(mktemp) && (cd tools/desk && GOWORK=off go test -v -count=1 -run '^TestFixtureSiblingParentIsolation07$' ./cmd/deskdispatch ./internal/fleetharness) > "$o" 2>&1 && grep -F -- '--- PASS: TestFixtureSiblingParentIsolation07' "$o"` | exit 0; named real-consumer control executes, preserves victims and retains intentional refusal |
+| 4 | check:ci | `cd tools/desk && GOWORK=off go vet ./cmd/deskdispatch ./internal/fleetharness` | exit 0 |
 
 ## Evidence
 
@@ -76,4 +76,4 @@ Independent desk to record after implementation; intentionally empty.
 
 ## Review
 
-Gate:model. Four risks are no: test setup and regression controls only. No production authority, token custody, workflow permissions, protected tables, readiness or operational activation changes. Reviewer judges the child-environment flow; independent verifier owns qualification.
+Gate: model. Four risks are no: test setup and regression controls only. No production authority, token custody, workflow permissions, protected tables, readiness or operational activation changes. Reviewer judges the child-environment flow; independent verifier owns qualification.
