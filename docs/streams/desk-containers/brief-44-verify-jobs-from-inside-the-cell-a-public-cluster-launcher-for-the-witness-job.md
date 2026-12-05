@@ -1,0 +1,171 @@
+---
+brief: assay:assay:desk-containers:44
+title: 'Verify Jobs from inside the cell: a public cluster launcher for the witness Job'
+why: >-
+  The verify-runner image already ships the three fixed entrypoints a cluster verify run needs,
+  but nothing public starts them: there is no launcher that opens the bracket, creates the stage
+  and witness Jobs, waits, and closes the bracket. Without one, a cell container on Kubernetes
+  can grant itself the right to start Jobs (brief 43) and still has nothing to start.
+wave: 6
+depends: ["desk-containers/43"]
+unblocks: []
+effort: L
+gate: human
+risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
+gate-why: >-
+  The stage Job fetches the commit under test with a source credential. This brief decides how
+  that credential is minted, where it is held while the Job runs, and which identity can read
+  it; a wrong answer hands a repository credential to a Job or a namespace that should not have
+  it. See Human decision.
+decision-trigger: creation
+issues: []
+schema: brief-v2
+version: 1
+outcome: none
+authored: 2026-12-05 by statusgen newbrief
+sources:
+  - 'desk-containers: Verify Jobs from inside the cell: a public cluster launcher for the witness Job'
+  - freshness-checked 2026-12-05 @ acf60c2b82 (origin/main)
+  - 'driver request 2026-12-05: the cell container must start verification Jobs as the desks do today'
+exec-tier: strong
+exec-tier-why: >-
+  Yes to (a) the launcher sits on the verification bracket, where a Job that ran something other
+  than the admitted entrypoints, or a witness read from the wrong pod, still prints a passing
+  log, and (b) the source credential's lifetime and scope are invisible to a functional test.
+consumers:
+  - "images/verify-runner/: follow-up desk-containers/44 (the launcher starts the image's fixed entrypoints and adds no new one)"
+  - "containers/k8s/: follow-up desk-containers/44 (Job templates and an admission policy component)"
+  - "docs/release-images.md: follow-up desk-containers/44 (its Cluster entrypoint inputs section names the env allowlist and admission policy as not part of this repository; this brief adds them)"
+design-fit:
+  owner: containers/ (the cell container and its manifests); statusgen keeps the bracket (open, admit, close) and is not changed
+  contract: the witness Job's argument shape in images/verify-runner/witness.sh, and the bracket receipt files under /run/verify-admission; both unchanged
+  retires: []
+  weight: images +0, components +1 (verify-admission), verbs +0, scripts +1 (the launcher), config keys +1 (the verify namespace), runtime credentials +0 (the one-run source credential is minted per run, never stored)
+  why-add: The image's entrypoints exist and the bracket exists, but no public code joins them on a cluster (Context), so the cell's verify-desk cannot run a container bracket from inside Kubernetes.
+---
+
+# Brief 44 — Verify Jobs from inside the cell: a public cluster launcher for the witness Job
+
+## Context
+files: containers/cell/verify-job.sh (new), containers/cell/verify-job.test.sh (new), containers/cell/verify-job.mutate.sh (new), containers/k8s/components/verify-jobs/kustomization.yaml (new), containers/k8s/components/verify-jobs/stage-job.yaml (new), containers/k8s/components/verify-jobs/witness-job.yaml (new), containers/k8s/components/verify-admission/kustomization.yaml (new), containers/k8s/components/verify-admission/policy.yaml (new), containers/k8s/components/verify-admission/check.sh (new), containers/k8s/components/verify-jobs/rbac.yaml (new), containers/k8s/components/verify-jobs/check.sh (new), containers/k8s/components/verify-jobs/check.mutate.sh (new), containers/cell/entrypoint.sh, docs/release-images.md, containers/README.md
+facts:
+- The verify-runner image ships three fixed entrypoints in a `root:root` `/usr/local/bin`:
+  `stage-source.sh` (the stage Job's init container, the only container that mounts the source
+  credential; it fetches one commit of one repository over HTTPS into `/cache/clone`),
+  `stage-cache.sh`, and `witness.sh` (the witness Job's `seed` init container and `witness`
+  container; neither sets a command). Each prints usage and exits 2 on any argument list it does
+  not accept (`images/verify-runner/*.sh` headers; `docs/release-images.md` release probe).
+- The witness run is the container half of statusgen's verification bracket. The host opens it
+  (`statusgen verifyrun --open-bracket`) and hands the receipt and the image digest in as two
+  read-only files under `/run/verify-admission`; the witness prints its result on the last log
+  line after `vr-witness `, base64, for the host's `--close-bracket` check, which is what binds
+  it (`images/verify-runner/witness.sh` header).
+- `docs/release-images.md` §"Cluster entrypoint inputs" states that the Job's env allowlist and
+  admission policy are not part of this repository. No Job template or admission policy for these
+  entrypoints exists under `containers/k8s/`.
+- Brief 43 gives the cell pod a Role in one verify namespace over `jobs`, `pods` and
+  `pods/log`, with no verb on `secrets` there; `get` on `secrets` exists only in the declared
+  tenant namespaces, and the cell holds nothing in its own home namespace (brief 43's ruling).
+- The cell's verify-desk runs under the cell's own verify App (brief 42), which can mint a
+  token scoped to one repository with read access to contents.
+
+## Human decision
+
+**What is decided:** how the stage Job gets the credential that fetches the commit under test.
+
+- **A — one-run Secret, minted per run, write-only for the cell (recommended).** The launcher
+  mints a token from the cell's verify App scoped to the one repository, contents read, and
+  writes it as a Secret named for the run in the verify namespace. Brief 43's verify Role gains
+  `create` and `delete` on `secrets` there, never `get`, `list` or `watch`. Only the stage Job's
+  `source` init container mounts it. The launcher deletes it when the stage Job ends, and the
+  token expires within the hour either way. Consequence: private repositories verify from the
+  cell; the cell can write a Secret it cannot read back.
+- **B — public repositories only, no credential.** `stage-source.sh` fetches anonymously, and
+  the launcher refuses a private repository. Consequence: no Secret verb at all, but the cell
+  cannot verify a private product repository on the cluster.
+- **C — the cell stages the clone itself and mounts it.** Consequence: no credential in the
+  cluster, but the stage Job no longer proves which commit it fetched, so the bracket's source
+  binding is weaker than today's.
+
+Recommendation: **A**. It keeps the stage Job's credential boundary exactly as the image was
+built for, and the added grant is create-only.
+
+**Ruling (2026-12-05): A.** Given by the driver on https://github.com/medici-finance/assay/pull/8551#issuecomment-7445952259
+The `create` and `delete` on `secrets` are granted by a Role in this brief's own `verify-jobs`
+component, bound to the cell's ServiceAccount in the verify namespace, rather than by editing
+brief 43's verify Role. Brief 43's component, checker and Verify rows are unchanged; this brief's
+own checker covers the new Role (Task 6).
+
+## Ground rules
+- NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
+- Stop at `implemented` — you do not set verified/done (a different, non-implementing identity does).
+- If anything is unclear or contradicts repo state: report NEEDS_CONTEXT, don't guess.
+- No cluster is touched while implementing. Tests stub kubectl and statusgen.
+
+## Task
+1. **Job templates.** Add `containers/k8s/components/verify-jobs/` with the stage Job and the
+   witness Job. Each container's command or args are only the fixed entrypoint path and the
+   argument shape its header documents. Env is an explicit allowlist; no `envFrom`. The witness
+   Job mounts the receipt and image digest read-only at `/run/verify-admission`, has no network
+   egress, and runs with a read-only root, no privilege escalation, all capabilities dropped and
+   the runtime default seccomp profile.
+2. **Admission policy.** Add `containers/k8s/components/verify-admission/`: a
+   ValidatingAdmissionPolicy and binding, scoped to the verify namespace, that admits a Job only
+   when its image is the pinned verify-runner digest, each container's command is one of the
+   three entrypoints, it sets no `envFrom`, and only the stage Job's `source` container mounts a
+   Secret. It is cluster-scoped and applied by the cluster operator, never by the cell.
+   `check.sh` renders it and the Job templates, and fails when a template would be refused.
+3. **The launcher.** `containers/cell/verify-job.sh <stream>/<NN> --repo <owner/repo> --sha
+   <40hex>`: refuses unless the verify namespace is set and `ASSAY_ALLOW_CLUSTER=mutate`; opens
+   the bracket; creates the source credential per the Human decision; creates the stage Job,
+   waits for it, deletes the credential; creates the witness Job with the receipt; waits; reads
+   the `vr-witness` line from that Job's own pod log only; closes the bracket; and deletes both
+   Jobs. Any step that fails deletes what the run created and exits non-zero. It never prints
+   the token or the Secret's contents.
+4. **Wiring.** The cell entrypoint sets the verify namespace for the verify-desk window from
+   one variable, and that window's container-bracket backend is this launcher.
+   `docs/release-images.md` §"Cluster entrypoint inputs" points at the new components.
+5. **Tests.** `verify-job.test.sh` stubs kubectl and statusgen and records every call: the
+   happy path in order; cleanup on a failure at each step; a refusal with no opt-in or no
+   namespace; the witness read from the right pod only. `verify-job.mutate.sh` removes the
+   cleanup, widens the log read to any pod, and drops the opt-in check, and proves the test
+   fails on each.
+6. **The source-Secret Role.** `containers/k8s/components/verify-jobs/rbac.yaml` adds a Role in
+   the verify namespace with `create` and `delete` on `secrets` and nothing else, bound to the
+   cell's ServiceAccount from brief 43. `verify-jobs/check.sh` renders brief 43's example overlay
+   together with this component and fails on: any `get`, `list` or `watch` on `secrets` in the
+   verify namespace; a `secrets` rule in any other namespace beyond brief 43's `get` in declared
+   namespaces; any other verb in this Role; a ClusterRole or ClusterRoleBinding. Its output lists
+   every `secrets` rule the two components grant together, per namespace.
+   `verify-jobs/check.mutate.sh` adds each forbidden shape in turn and proves `check.sh` fails.
+
+## Verify (executable — no prose-only DoD items)
+
+All tests below are implementation deliverables (planned). The brief declares
+`sensitive-data: yes`; rows 1 to 3 must fail on the implementation's base.
+
+| # | Class | Env | Command | Expect |
+|---|---|---|---|---|
+| 1 | check +flow | tree | `sh containers/cell/verify-job.test.sh` | exit 0; covers each case in Task 5. |
+| 2 | check | tree | `sh containers/cell/verify-job.mutate.sh` | exit 0; each mutation in Task 5 makes the test fail, one line per mutation. |
+| 3 | check | tree | `sh containers/k8s/components/verify-admission/check.sh` | exit 0; the Job templates pass the policy, and a template with another command, an `envFrom`, or a Secret mount outside the `source` container is refused. |
+| 4 | check +dereference | tree | `grep -n 'verify-admission' docs/release-images.md` | at least one line, in §"Cluster entrypoint inputs". |
+| 5 | check | tree | `sh containers/k8s/components/verify-jobs/check.sh && sh containers/k8s/components/verify-jobs/check.mutate.sh` | both exit 0. The listed `secrets` rules are exactly `create` and `delete` in the verify namespace (this brief) and `get` in each declared namespace (brief 43), with no `list` or `watch` anywhere; every mutation in Task 6 makes `check.sh` fail. |
+| 6 | gate:human | host | Driver runs one brief's Verify table through the launcher from a cell container on a scratch cluster | The bracket closes with a passing witness; no Job, pod or Secret from the run remains; the source credential never appears in any log. |
+| 7 | check | tree | `statusgen --consumers --brief desk-containers/44 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
+
+### Pre-mortem map
+
+| If this goes wrong | Row that catches it |
+|---|---|
+| A Job runs something other than an entrypoint | row 3 |
+| The witness is read from the wrong pod | rows 1, 2 |
+| The source credential outlives the run or leaks | rows 1, 2, 6 |
+| The cell gains a Secret read in the verify namespace, or one wider than brief 43's `get` in declared namespaces | row 5 |
+
+## Evidence
+<!-- appended at implementation time by a NON-implementer: one row per Verify item
+     (command, exit code, output line(s) or hash, date, runner). -->
+
+## Review
+Gate: human (from frontmatter — a risk answer is yes). Human gate is MANDATORY. Reviewer records verdict + date in the stream README table.
