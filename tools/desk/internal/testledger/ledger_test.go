@@ -742,3 +742,167 @@ func repoRoot() (string, error) {
 		dir = parent
 	}
 }
+
+// residueOf reads one rehearsal fixture's oracle and checks its module against it: every
+// characterization test in the fixture module has a §3 row.
+func residueOf(t *testing.T, name string) []testledger.TriageRow {
+	t.Helper()
+	dir := filepath.Join("testdata", "rehearsal", name)
+	b, err := os.ReadFile(filepath.Join(dir, "oracle.md"))
+	if err != nil {
+		t.Fatalf("read %s oracle: %v", name, err)
+	}
+	fsys := os.DirFS(dir)
+	tests, err := testledger.Tests(fsys)
+	if err != nil || len(tests) == 0 {
+		t.Fatalf("Tests(%s): %d tests, %v", dir, len(tests), err)
+	}
+	if u := testledger.Untriaged(tests, fsys); len(u) != 0 {
+		t.Errorf("%s: characterization tests with no §3 row: %v", name, u)
+	}
+	return testledger.Residue(string(b))
+}
+
+// TestResidueFixtures pins the one-ask rule on the two rehearsal records: the complete record
+// settles every behaviour (no ask), the gap record leaves exactly the one behaviour no record
+// explains (one ask, one question).
+func TestResidueFixtures(t *testing.T) {
+	complete, gap := residueOf(t, "complete"), residueOf(t, "gap")
+	t.Logf("residue: complete=%d gap=%d", len(complete), len(gap))
+	if len(complete) != 0 || len(gap) != 1 {
+		t.Fatalf("residue: want complete=0 gap=1, got complete=%v gap=%v", complete, gap)
+	}
+	if gap[0].Test != "TestCharKeyCaseFolded" || !strings.HasPrefix(gap[0].Reason, "`Allow` lower-cases the key") {
+		t.Errorf("gap residue is %+v, want the unexplained TestCharKeyCaseFolded, its reason whole", gap[0])
+	}
+	if testledger.DecisionBody(complete) != "" {
+		t.Error("a record with no residue renders an ask")
+	}
+	if n := strings.Count(testledger.DecisionBody(gap), "\n## Question "); n != 1 {
+		t.Errorf("gap ask has %d questions, want 1", n)
+	}
+}
+
+// TestResidueRows pins what Residue counts: §3 rows only, by verdict and by source.
+func TestResidueRows(t *testing.T) {
+	oracle := strings.Join([]string{
+		"## 2. Failure modes", "| ref | what broke | test | package |", "|---|---|---|---|",
+		"| TestOutside | unknown | a §2 row is not triage | none |",
+		"## 3. Current behaviour", "| test | verdict | reason | maps to |", "|---|---|---|---|",
+		"| TestKeep | keep | sourced | S-x |",
+		"| `TestDrop` | drop | sourced | DR-x decided |",
+		"| TestUnknown | unknown | nothing says | none: no source settles it |",
+		"| TestUnsourcedDrop | drop | looks accidental |  |",
+		"| TestDashKeep | keep | no source named | — |",
+		"| TestNAKeep | keep | no source named | n/a |",
+		"| TestOtherWord | maybe | not a verdict | S-x |",
+		"## 4. Invariants", "| TestAfter | unknown | a §4 row is not triage | none |",
+	}, "\n")
+	var got []string
+	for _, r := range testledger.Residue(oracle) {
+		got = append(got, r.Test+"="+r.Verdict)
+	}
+	want := "TestUnknown=unknown TestUnsourcedDrop=drop TestDashKeep=keep TestNAKeep=keep TestOtherWord=maybe"
+	if strings.Join(got, " ") != want {
+		t.Errorf("Residue = %q, want %q", strings.Join(got, " "), want)
+	}
+}
+
+// TestDecisionBodyShape pins the ask's shape: one `## Question` per residue row, each with
+// what it observes, the recommendation and default first, two options; the immutable-options
+// line and the reply grammar once.
+func TestDecisionBodyShape(t *testing.T) {
+	rows := []testledger.TriageRow{
+		{Test: "TestCharA", Verdict: "unknown", Reason: "observes A", MapsTo: "none"},
+		{Test: "TestCharB", Verdict: "unknown", Reason: "observes B (recommend: drop)", MapsTo: "none"},
+	}
+	body := testledger.DecisionBody(rows)
+	lines := strings.Split(body, "\n")
+	count := func(prefix string) (n int) {
+		for _, l := range lines {
+			if strings.HasPrefix(l, prefix) {
+				n++
+			}
+		}
+		return n
+	}
+	for prefix, want := range map[string]int{
+		"## Question": 2, "Observes: ": 2, "Recommended: ": 2, "Default: ": 2,
+		"- A. ": 2, "- B. ": 2, "Options are immutable": 1,
+	} {
+		if n := count(prefix); n != want {
+			t.Errorf("%d lines start %q, want %d:\n%s", n, prefix, want, body)
+		}
+	}
+	for _, s := range []string{
+		"## Question 1 of 2: TestCharA\n", "## Question 2 of 2: TestCharB\n",
+		"Recommended: keep\nDefault: keep\n", "Recommended: drop\nDefault: drop\n",
+		"- A. drop: accident; the test leaves with `Retires-test: TestCharB — accident per oracle §3` (recommended)\n",
+		"`residue: default`, `residue: keep <test…>; drop rest` or `residue: drop <test…>; keep rest`",
+	} {
+		if !strings.Contains(body, s) {
+			t.Errorf("ask lacks %q:\n%s", s, body)
+		}
+	}
+	if testledger.DecisionBody(nil) != "" {
+		t.Error("zero residue rows render an ask")
+	}
+}
+
+// TestResidueReplyIgnoresNonDriver pins the one control that turns a `residue:` line into
+// applied verdicts: the forge author must be the driver's own login.
+func TestResidueReplyIgnoresNonDriver(t *testing.T) {
+	const driver = "the-driver"
+	stranger := testledger.Comment{Author: "someone-else", Body: "residue: keep TestCharKeyCaseFolded; drop rest", URL: "u1"}
+	spoof := testledger.Comment{Author: "someone-else", Body: "the-driver says:\nresidue: default", URL: "u2"}
+	chatter := testledger.Comment{Author: driver, Body: "looking at this now", URL: "u3"}
+	reply := testledger.Comment{Author: driver, Body: "residue: default\n", URL: "u4"}
+
+	got, ok := testledger.ResidueReply([]testledger.Comment{stranger, spoof, chatter, reply}, driver)
+	if !ok || got.URL != "u4" || !got.Default {
+		t.Fatalf("with the driver's reply behind a stranger's: got %+v, %v; want u4 default", got, ok)
+	}
+	for name, cs := range map[string][]testledger.Comment{
+		"stranger alone":     {stranger},
+		"stranger and spoof": {stranger, spoof, chatter},
+		"case-variant login": {{Author: "The-Driver", Body: "residue: default"}},
+	} {
+		if got, ok := testledger.ResidueReply(cs, driver); ok {
+			t.Errorf("%s: returned %+v, want none", name, got)
+		}
+	}
+	if got, ok := testledger.ResidueReply([]testledger.Comment{{Author: "", Body: "residue: default"}}, ""); ok {
+		t.Errorf("an empty driver matched: %+v", got)
+	}
+}
+
+// TestResidueGrammar pins the reply grammar: one line, default or a named list and its inverse.
+func TestResidueGrammar(t *testing.T) {
+	for body, want := range map[string]string{
+		"residue: default":                      "default",
+		"  residue: default  ":                  "default",
+		"residue: keep TestA TestB; drop rest":  "keep TestA,TestB",
+		"residue: drop TestA, TestB; keep rest": "drop TestA,TestB",
+		"residue: keep TestA; keep rest":        "",
+		"residue: keep ; drop rest":             "",
+		"residue: keep TestA":                   "",
+		"residue: keep Test-A; drop rest":       "",
+		"residue: keep TestA\nTestB; drop rest": "",
+		"residue: default\nresidue: drop TestA": "",
+		"Residue: default":                      "",
+		"I think residue: default":              "",
+		"residue: defaults":                     "",
+	} {
+		r, ok := testledger.ParseResidue(body)
+		got := ""
+		switch {
+		case ok && r.Default:
+			got = "default"
+		case ok:
+			got = r.Verdict + " " + strings.Join(r.Named, ",")
+		}
+		if got != want {
+			t.Errorf("ParseResidue(%q) = %q, want %q", body, got, want)
+		}
+	}
+}

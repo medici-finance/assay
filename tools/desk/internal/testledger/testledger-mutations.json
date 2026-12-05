@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/testledger/ -count=1 -timeout 180s -run 'TestLedgerFixture|TestTrailerGrammar|TestTrailerCoverage|TestEveryDepartureIsShown|TestRangeProbes'",
+  "test": "go test ./internal/testledger/ -count=1 -timeout 180s -run 'TestLedgerFixture|TestTrailerGrammar|TestTrailerCoverage|TestEveryDepartureIsShown|TestRangeProbes|TestResidueFixtures|TestResidueRows|TestDecisionBodyShape|TestResidueReplyIgnoresNonDriver|TestResidueGrammar'",
   "control": {
     "name": "report a deletion under another label",
     "file": "internal/testledger/ledger.go",
@@ -174,6 +174,72 @@
       "file": "internal/testledger/ledger.go",
       "old": "case !rows[f.Oracle][f.Name]:",
       "new": "case false:"
+    },
+    {
+      "name": "a residue: line from any login is applied",
+      "file": "internal/testledger/ledger.go",
+      "old": "if driver == \"\" || c.Author != driver {",
+      "new": "if driver == \"\" {"
+    },
+    {
+      "name": "an empty driver matches an empty author",
+      "file": "internal/testledger/ledger.go",
+      "old": "if driver == \"\" || c.Author != driver {",
+      "new": "if c.Author != driver {"
+    },
+    {
+      "name": "only the word unknown is residue",
+      "file": "internal/testledger/ledger.go",
+      "old": "if (r.Verdict != \"keep\" && r.Verdict != \"drop\") || unsourced {",
+      "new": "if r.Verdict == \"unknown\" || unsourced {"
+    },
+    {
+      "name": "an unsourced verdict counts as settled",
+      "file": "internal/testledger/ledger.go",
+      "old": "unsourced := mapsTo == \"\" ||",
+      "new": "unsourced := false &&"
+    },
+    {
+      "name": "a placeholder maps-to cell counts as a source",
+      "file": "internal/testledger/ledger.go",
+      "old": "strings.HasPrefix(mapsTo, \"none\") || placeholderCell[mapsTo]",
+      "new": "strings.HasPrefix(mapsTo, \"none\")"
+    },
+    {
+      "name": "a triage-shaped row in any oracle section is residue",
+      "file": "internal/testledger/ledger.go",
+      "old": "section = strings.HasPrefix(line, \"## 3.\")",
+      "new": "section = true"
+    },
+    {
+      "name": "the recommendation is always keep",
+      "file": "internal/testledger/ledger.go",
+      "old": "if strings.Contains(r.Reason, \"recommend: drop\") {",
+      "new": "if false {"
+    },
+    {
+      "name": "the ask carries one question whatever the residue",
+      "file": "internal/testledger/ledger.go",
+      "old": "for i, r := range rows {",
+      "new": "for i, r := range rows[:1] {"
+    },
+    {
+      "name": "a no-residue record still renders an ask",
+      "file": "internal/testledger/ledger.go",
+      "old": "if len(rows) == 0 {\n\t\treturn \"\"\n\t}",
+      "new": "if false {\n\t\treturn \"\"\n\t}"
+    },
+    {
+      "name": "a multi-line reply parses",
+      "file": "internal/testledger/ledger.go",
+      "old": "if !ok || strings.Contains(body, \"\\n\") {",
+      "new": "if !ok {"
+    },
+    {
+      "name": "a reply naming no test parses",
+      "file": "internal/testledger/ledger.go",
+      "old": "if !ok || len(f) == 0 {",
+      "new": "if !ok {"
     }
   ]
 }

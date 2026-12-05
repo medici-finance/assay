@@ -45,6 +45,10 @@
 // tree under review, and names each side by full commit id (a name that is also a directory
 // where it runs is could-not-check).
 //
+// RESIDUE (docs/incident-refactor-run.md). Residue reads an oracle's `## 3.` rows the record
+// does not settle, DecisionBody renders the one ask for them, and ResidueReply returns the
+// driver's own `residue:` reply, read by forge author and never from the text.
+//
 // The report is a rubric, never a gate: nothing here decides that a departure is wrong.
 // Every function is pure; the git reads live in ledger_test.go (TestReportTestLedger).
 package testledger
@@ -631,4 +635,150 @@ func triageRows(fsys fs.FS, oracle string) (map[string]bool, error) {
 		}
 	}
 	return names, nil
+}
+
+// placeholderCell holds the maps-to spellings that name no source. A cell that reads as one
+// of them is unsourced, like an empty cell, so its row reaches the ask.
+var placeholderCell = map[string]bool{"—": true, "–": true, "-": true, "n/a": true, "na": true}
+
+// TriageRow is one row of an oracle's `## 3.` triage table: `| test | verdict | reason | maps to |`.
+type TriageRow struct {
+	Test, Verdict, Reason, MapsTo string
+}
+
+// Residue returns the rows of the oracle's `## 3.` triage table that the record does not
+// settle: every row whose verdict is not `keep` or `drop`, and every `keep` or `drop` whose
+// maps-to cell is empty, reads `none`, or holds only a placeholder (`—`, `-`, `n/a`): an
+// unsourced verdict is an `unknown` (docs/refactor-oracle-template.md §3). Only rows whose
+// test cell starts `Test` count, so the header, the separator and tables outside §3 never do.
+// Zero rows means zero asks.
+func Residue(oracle string) []TriageRow {
+	var out []TriageRow
+	section := false
+	for _, line := range strings.Split(strings.ReplaceAll(oracle, "\r", ""), "\n") {
+		if strings.HasPrefix(line, "## ") {
+			section = strings.HasPrefix(line, "## 3.")
+			continue
+		}
+		if !section || !strings.HasPrefix(line, "|") {
+			continue
+		}
+		c := strings.Split(strings.TrimSuffix(strings.TrimSpace(line[1:]), "|"), "|")
+		for i := range c {
+			c[i] = strings.TrimSpace(c[i])
+		}
+		if len(c) < 4 || !strings.HasPrefix(strings.Trim(c[0], "`"), "Test") {
+			continue
+		}
+		r := TriageRow{Test: strings.Trim(c[0], "`"), Verdict: c[1], Reason: c[2], MapsTo: c[3]}
+		mapsTo := strings.ToLower(strings.Trim(r.MapsTo, "`"))
+		unsourced := mapsTo == "" || strings.HasPrefix(mapsTo, "none") || placeholderCell[mapsTo]
+		if (r.Verdict != "keep" && r.Verdict != "drop") || unsourced {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Recommendation is the verdict the session recommends for a residue row: `drop` when its
+// reason cell carries `recommend: drop`, otherwise `keep` (the behaviour stays until the
+// driver says it was an accident).
+func (r TriageRow) Recommendation() string {
+	if strings.Contains(r.Reason, "recommend: drop") {
+		return "drop"
+	}
+	return "keep"
+}
+
+// DecisionBody renders the one `needs-decision` ask for the residue in the ask-decision shape:
+// one `## Question k of n` block per row (the test, what it observes, the recommendation, the
+// default, the two options, recommended first), the immutable-options line and the reply
+// grammar. No rows renders "": nothing is asked.
+func DecisionBody(rows []TriageRow) string {
+	if len(rows) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Residue of a refactor oracle: %d behaviour(s) no brief, DR, incident, finding or test settles. One reply answers all of them.\n", len(rows))
+	opt := map[string]string{
+		"keep": "keep: intent; the test stays and the refactor must preserve it",
+		"drop": "drop: accident; the test leaves with `Retires-test: TEST — accident per oracle §3`",
+	}
+	for i, r := range rows {
+		rec := r.Recommendation()
+		other := map[string]string{"keep": "drop", "drop": "keep"}[rec]
+		fmt.Fprintf(&b, "\n## Question %d of %d: %s\n\n", i+1, len(rows), r.Test)
+		fmt.Fprintf(&b, "Observes: %s\n", r.Reason)
+		fmt.Fprintf(&b, "Recommended: %s\nDefault: %s\n\n", rec, rec)
+		fmt.Fprintf(&b, "- A. %s (recommended)\n", strings.ReplaceAll(opt[rec], "TEST", r.Test))
+		fmt.Fprintf(&b, "- B. %s\n", strings.ReplaceAll(opt[other], "TEST", r.Test))
+	}
+	b.WriteString("\nOptions are immutable at filing: a new option is a new decision, never an edit to this one.\n\n")
+	b.WriteString("Reply with one line, as a comment from the driver's own login: " +
+		"`residue: default`, `residue: keep <test…>; drop rest` or `residue: drop <test…>; keep rest`.\n")
+	return b.String()
+}
+
+// Comment is one issue comment as the forge records it: Author is the forge's login, never
+// a name read from the body.
+type Comment struct {
+	Author, Body, URL string
+}
+
+// Reply is a parsed `residue:` line. Default applies every recommendation; otherwise Named
+// get Verdict and every other residue row gets the inverse.
+type Reply struct {
+	Comment
+	Default bool
+	Verdict string
+	Named   []string
+}
+
+// ParseResidue reads a comment body in the reply grammar: exactly one line, `residue: default`,
+// `residue: keep <test…>; drop rest` or `residue: drop <test…>; keep rest`, names separated by
+// spaces or commas.
+func ParseResidue(body string) (Reply, bool) {
+	body = strings.TrimSpace(strings.ReplaceAll(body, "\r", ""))
+	v, ok := strings.CutPrefix(body, "residue: ")
+	if !ok || strings.Contains(body, "\n") {
+		return Reply{}, false
+	}
+	if strings.TrimSpace(v) == "default" {
+		return Reply{Default: true}, true
+	}
+	for verb, inverse := range map[string]string{"keep": "drop", "drop": "keep"} {
+		names, ok := strings.CutPrefix(v, verb+" ")
+		if !ok {
+			continue
+		}
+		names, ok = strings.CutSuffix(strings.TrimSpace(names), "; "+inverse+" rest")
+		f := strings.Fields(strings.ReplaceAll(names, ",", " "))
+		if !ok || len(f) == 0 {
+			return Reply{}, false
+		}
+		for _, n := range f {
+			if !isIdent(n) {
+				return Reply{}, false
+			}
+		}
+		return Reply{Verdict: verb, Named: f}, true
+	}
+	return Reply{}, false
+}
+
+// ResidueReply returns the first comment whose forge author is exactly driver and whose body
+// parses in the reply grammar. A `residue:` line from any other login is never returned, and
+// an empty driver matches no one: the author check is the one control that turns a reply into
+// applied verdicts.
+func ResidueReply(comments []Comment, driver string) (Reply, bool) {
+	for _, c := range comments {
+		if driver == "" || c.Author != driver {
+			continue
+		}
+		if r, ok := ParseResidue(c.Body); ok {
+			r.Comment = c
+			return r, true
+		}
+	}
+	return Reply{}, false
 }
