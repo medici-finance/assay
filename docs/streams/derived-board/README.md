@@ -64,7 +64,7 @@ passes `--backfill`, so it also folds in the historical branch/body fallback.
 | 09 | [incremental reconcile — forge reads scale with open PRs plus PRs changed since the last regen, never with total PR history](brief-09-incremental-reconcile.md) | 3 | M | todo | — | — |
 | 10 | [Complete candidate coverage for partial-delivery reconciliation](brief-10-complete-candidate-coverage-for-partial-delivery-reconciliation.md) | 0 | M | implemented | — | — |
 | 11 | [Preserve incomplete delivery in the audited board cohort](brief-11-preserve-incomplete-delivery-in-the-audited-board-cohort.md) | 0 | M | verified | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
-| 12 | [A docs-only pull request is not delivery of a code brief](brief-12-a-docs-only-pull-request-is-not-delivery-of-a-code-brief.md) | 0 | M | implemented | — | — |
+| 12 | [A docs-only pull request is not delivery of a code brief](brief-12-a-docs-only-pull-request-is-not-delivery-of-a-code-brief.md) | 0 | M | verified | 2026-12-05 assay-verifier-app[bot] @ 76a42880d740 (forge-identity) | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
