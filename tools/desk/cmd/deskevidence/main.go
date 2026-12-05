@@ -48,14 +48,29 @@ const usage = `deskevidence — commit Evidence rows as the verifier App (the ve
 USAGE:
   deskevidence <owner/repo> <branch> --evidence-file <repo-path> [--root <dir>]
                [--brief-path <repo-path>] [--append-only] [--allow-shrink]
-               [--row <NN> [--row <NN> ...]] [--acceptance-forge]
+               [--row <NN> [--row <NN> ...]] [--dry-run] [--acceptance-forge]
+  deskevidence <owner/repo> <branch> --outcome-record <local-file> [--outcome-only | --flip-verified]
+               [--root <dir>] [--dry-run]
   deskevidence flip --root <worktree> --brief <stream>/<NN> --sha <sha> [--base main] [--dry-run]
   deskevidence --version
 
 --acceptance-forge explicitly permits fresh read-only corroboration of protected
-acceptance transitions by every child statusgen audit, lint and flip. It supplies no
+acceptance transitions and recorded human rulings by child statusgen audits. It supplies no
 approval verdict. Without it amended acceptance remains held; ordinary records
 retain their existing behavior. Each approval target is printed before contact.
+The closure lint covers the whole landed tree, including other briefs' transitions.
+For the closure being recorded, unknown repository authority and unavailable or
+refuted approvals still refuse;
+this flag neither isolates Git configuration nor falls back to a human login.
+Opted-in audits receive only this invocation's minted GitHub verifier credential. Without
+opt-in, audits receive a noncredential refusal marker, closing stored-login fallback;
+a decision gate requiring a recorded human ruling remains held because it cannot authenticate.
+Local flip corroboration requires an existing
+verifier session and a proven, authorized repository origin; it never changes roles.
+
+A landing refuses a <branch> that already backs a merged change, or a closed one with no
+open change beside it: a finished change's branch is never written again. Cut a branch
+whose name is unique to the pass.
 
 Commits the content of the local file at --evidence-file (a repo-relative path)
 to the same path on <branch> through a conditional forge write, using the verifier
@@ -95,8 +110,18 @@ statusgen --root <dir> --lint against the landing worktree, before vs. after the
 write) — both refused before the write, a pre-existing red elsewhere in the repo never
 blocks a clean landing.
 
-New verified outcome records additionally require a lint-clean tree and
-statusgen brief --check-verified (verified/done, dated stamp, passing witnesses).
+A row whose Runner cell carries (reads sha256:<hex>) lands in ONE commit with its
+read-set file docs/streams/<stream>/reads/<hex>. The file is taken from the run's
+state directory (git rev-parse --git-path assay-read-sets under --root), never from
+the worktree, and is copied before any forge call. If the file is absent there, or
+hashes to another digest, the landing is refused before any write. Land before the
+verifier worktree is removed. A digest the branch already names needs no file.
+
+For a new verified outcome, the writer lints the landed tree. A PROBLEM naming a
+brief the record closes, or lacking a recognizable brief key, refuses the record.
+A PROBLEM naming another brief prints as a notice. The writer also requires
+statusgen brief --check-verified with its Evidence attribution check (verified/done,
+dated stamp, passing witnesses and accepted Evidence attribution).
 The brief and stream README must already match the target branch. Evidence-only
 implemented landings must not append verified outcomes; verify-fail is unchanged.
 
@@ -126,23 +151,27 @@ func main() {
 	}))
 }
 
-var acceptanceForge bool
+// childOptions carries this invocation's explicit permission and admitted role custody.
+// It is a value, never package state shared by concurrent calls.
+type childOptions struct {
+	acceptanceForge bool
+	credential      deskkit.RoleCredential
+}
 
-func acceptanceArgs(args ...string) []string {
-	if acceptanceForge {
-		return append(args, "--acceptance-forge")
+func (o childOptions) args(args ...string) []string {
+	result := append([]string(nil), args...)
+	if o.acceptanceForge {
+		result = append(result, "--acceptance-forge")
 	}
-	return args
+	return result
 }
 
 func run(args []string) int {
-	old := acceptanceForge
-	defer func() { acceptanceForge = old }()
-	acceptanceForge = false
+	options := childOptions{}
 	filtered := make([]string, 0, len(args))
 	for _, a := range args {
 		if a == "--acceptance-forge" {
-			acceptanceForge = true
+			options.acceptanceForge = true
 		} else {
 			filtered = append(filtered, a)
 		}
@@ -196,20 +225,20 @@ func run(args []string) int {
 			return code
 		}
 
-		err := runFlip(args[1:])
+		err := runFlip(args[1:], options)
 		if err != nil && !deskkit.IsHelpRequest(err) {
 			fmt.Fprintln(stderr, "deskevidence: "+err.Error())
 		}
 		return deskkit.ExitCodeOf(err)
 	}
 
-	// runOutward holds the flock across the whole write window and writes the
+	// runOutward holds the audit flock across the write window and writes the
 	// single audit line (#227).
 	// The refusal goes to the package-level stderr (helpers.go), which IS os.Stderr in
 	// production and the captured buffer under test — so a test can assert on the
 	// refusal's wording (the origin a scan refusal names, #1161) the same way it asserts
 	// on the notices the flow prints to the same writer.
-	err := runOutward(args)
+	err := runOutward(args, options)
 	if err != nil {
 		fmt.Fprintln(stderr, "deskevidence: "+err.Error())
 	}

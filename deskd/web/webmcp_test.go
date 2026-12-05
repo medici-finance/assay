@@ -78,7 +78,7 @@ func TestWebMCPDevFlagOn(t *testing.T) {
 // adversary editing this file directly — it backstops review, it does not
 // replace it — but it is deliberately kept broader than "no fetch" alone so
 // the guard actually covers the exfil surface the PR claims read-only-by-
-// construction enforces (pr-review-desk finding, PR #41).
+// construction enforces (review-desk finding, PR #41).
 func TestWebMCPToolsReadOnlyByConstruction(t *testing.T) {
 	src, err := assets.ReadFile("static/webmcp-diagnostics.js")
 	if err != nil {

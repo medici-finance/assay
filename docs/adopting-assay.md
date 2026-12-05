@@ -36,7 +36,7 @@ a from-source pin).
 | GitLab (any edition you will actually run) | Claude Code | macOS / Linux | Turnkey `assay:install` below for the forge-neutral half (acquisition, `statusgen init` writing `.gitlab-ci.yml`, pins, instruction-file bindings) **plus** [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md) for the GitLab half (tier, service accounts, protected branch, runner, CI/CD variables) — read its tier ladder before provisioning anything. No `gh` and no `glab` needed. |
 | GitLab | other harnesses | any | [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md) for the GitLab half, then this file for CORE and the harness row below |
 | GitHub or GitLab | Cursor (IDE or `cursor-agent`) | any | [Cursor section](#running-assay-on-cursor--a-second-first-class-harness): versioned copy-skills + `references/` (pins a release), or a Cursor team-marketplace import (follows a branch) |
-| GitHub or GitLab | Codex (CLI) | any | [Codex section](#running-assay-on-codex): skills into `.agents/skills/`, the `AGENTS.md` fragment, the `multi_agent` flag; not the Claude `/plugin` commands |
+| GitHub or GitLab | Codex (CLI) | any | [Codex section](#running-assay-on-codex): skills into `.agents/skills/`, the `AGENTS.md` fragment, the dispatch config step; not the Claude `/plugin` commands |
 
 A Windows + GitLab + Cursor boot is a **real combination**. It is three documented arms, not
 "unsupported." What it is *not* is the three-line Claude marketplace install.
@@ -52,7 +52,7 @@ true shape on this page and not at step four:
 | **Principals** | **2** — one human, one automation | The human merges and rules on gates; the automation identity is what the fleet runs *as*. They must be distinct (the two-principals prerequisite; GitHub Apps or GitLab service accounts for the automation side). |
 | **GitHub App identities** | **the implementer identity + a separate reviewer App** | This one pair is **load-bearing and non-negotiable**: the identity that *writes* a change and the identity that *approves* it must be different, and the forge will not let a PR author approve their own PR. Everything else is attribution, not separation — see **§1a** and [`docs/enforcement-model.md`](enforcement-model.md). |
 | **Supported platform** | **GitHub** (this file's identity half); **GitLab** (its identity half is [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md)) | The install flow is shared; this page's identity and protection half is GitHub-shaped (Apps, rulesets). GitLab substitutes service accounts for Apps. Self-managed Community Edition is not the same as gitlab.com Free — read the GitLab doc's edition + read-back rules before claiming controls. |
-| **Supported harness** | **Claude Code** (turnkey plugin); **Cursor** (copy-skills); **Codex CLI** (copy-skills + `AGENTS.md` fragment + the `multi_agent` flag) | Desk CLIs are harness-neutral. `/plugin marketplace add` is Claude Code only — Cursor's plugin route is a team-marketplace import that follows a branch, and Codex's is its own `codex plugin marketplace` surface. Codex CLI's default `workspace-write` sandbox makes the implementer skills **refuse**; see the [Codex section](#running-assay-on-codex). |
+| **Supported harness** | **Claude Code** (turnkey plugin); **Cursor** (copy-skills); **Codex CLI** (copy-skills + `AGENTS.md` fragment + the dispatch config step) | Desk CLIs are harness-neutral. `/plugin marketplace add` is Claude Code only — Cursor's plugin route is a team-marketplace import that follows a branch, and Codex's is its own `codex plugin marketplace` surface. Codex CLI's default `workspace-write` sandbox makes the implementer skills **refuse**; see the [Codex section](#running-assay-on-codex). |
 
 **Per-App scope cost.** Every role App you *do* create must carry the **same three write duties** —
 `pull_requests: write`, `issues: write`, `contents: write` (`requiredDuties`; see *The required duty
@@ -89,7 +89,9 @@ Windows pins skip this block and use the chooser above.
 /plugin install assay@assay
 ```
 
-Then invoke **`assay:install`** (the `install` skill, surfaced namespaced once the plugin is
+For a writing project, select [the editorial plugin](../plugins/editorial/README.md) instead. It installs the writing skills independently and uses the `editorial:` namespace.
+
+For methodology setup, invoke **`assay:install`** (the `install` skill, surfaced namespaced once the plugin is
 installed). It self-installs the whole setup, driving each step itself and stopping only at the
 never-autonomous escalation points below.
 
@@ -105,7 +107,7 @@ never-autonomous escalation points below.
   section — the pinned `statusgen-windows-<arch>.exe` is acquired through the PowerShell
   bootstrap + Go-native `deskinstall` path (same sha256-verify-or-refuse control; a
   `deskinstall` built from this tree also refuses any asset whose build attestation does not
-  verify — see that section), with the SessionStart-hook `bash`+`jq` workaround and the arm64-native-smoke caveat stated there.
+  verify — see that section), with the SessionStart-hook `bash`+`jq` workaround and the not-CI-proven caveat stated there.
 
 **What the skill does** — it DELEGATES every PRIMITIVE and every human-gate to the manual runbook
 below; the two are **one story with one mechanism**, not two implementations:
@@ -203,7 +205,7 @@ the GitHub half:
 | Reviewer GitHub App creation + install | Mints an irreversible public identity + grants repo perms; the bot login is what makes a review **attributable to an identity the author cannot post as** — attribution, not authorization (§1a) | CORE `setup-reviewer-app`, §1a |
 | Choosing the roster VALUES — blessing authority, trusted logins, allowed repos | Names who the tools obey; `ASSAY_BLESS_LOGIN` is the authorisation half of the trust gate and must be a human. Writing the file is autonomous; picking the identities is not | CORE `configure-roster` |
 | Repo creation + admin/collaborator grants | Irreversible public act; permission model is the distribution boundary | Scenario 3 §3a |
-| Merge to `main` / `git push origin main` / release tag / first ready-flip | The deploy/merge gate; agents open **draft** PRs only | CORE §4, every scenario |
+| Merge to `main` / `git push origin main` / release tag / first ready-flip | The deploy/merge gate; agents open **draft** PRs only. The scaffolded CI's own push of the generated board is not an agent act; it and the other narrow automated writes are listed in [`autonomy-control-matrix.md`](autonomy-control-matrix.md) | CORE §4, every scenario |
 | git history rewrite (`filter-repo`) for a carve-out | Destructive + irreversible; a squash loses the audit trail | Scenario 3 §3a |
 | Private-repo CI auth (`GOPRIVATE`, cross-repo checkout token) | Credential provisioning | Scenario 2 §3 |
 
@@ -262,7 +264,9 @@ finished `assay:install` run hands you a checklist rather than the impression th
    **push to `main`**, the **release tag** and any **history rewrite** are yours *every time*, not
    just at install. So is the decision to add a public repository to the allowed-repos set with
    the `:public` token (an instance-visible `internal` repository takes the `:internal` token
-   instead, and is gated exactly like a public one): it is a one-time, repository-scoped
+   instead, and is gated like a public one; the write gate tolerates a `:public` mislabel on
+   it, but that label over-ranks the repository as a verifier cross-repo source and is
+   reported as drift, so change it to `:internal`): it is a one-time, repository-scoped
    authorization that only you make,
    and a repository you have not listed stays refused. The quick-reference table above is the
    standing list.
@@ -291,7 +295,7 @@ and **`statusgen`**, a repo-agnostic Go tool that is the **single writer** of th
 brief authoring, fan-out dispatch, PR review, post-merge verification, and desk coordination. The
 public bundle ships two portable, domain-neutral skills (`assay:adopt`, `assay:author-brief`) plus a
 growing set of desk-role skills carrying the *current house* methodology for those loop roles
-(`assay:the-desk`, `assay:intake-desk`, `assay:batch-fanout`, `assay:pr-review-desk`,
+(`assay:the-desk`, `assay:intake-desk`, `assay:batch-fanout`, `assay:review-desk`,
 `assay:verify-desk` — see `install-desk-plugin`); an adopting team may run those as-is, fork them, or
 author its own project-local equivalents instead. There
 is also a **separate review identity** — a GitHub App whose bot login an author cannot post as
@@ -357,11 +361,11 @@ of these is done. Until they are, the honest sentence above is the whole of the 
 | **streams layout + templates** | `docs/streams/<stream>/README.md` (frontmatter + brief table) and brief-v1 files | `docs/brief-template.md`, `docs/brief-rules.md`, `examples/adopter-scaffold/` | `docs/streams/<stream>/` |
 | **registers** | Append-only FINDINGS / INTAKE / RETRO logs | `docs/registers.md`; scaffold's `FINDINGS.md` / `INTAKE.md` | `docs/streams/{FINDINGS,INTAKE,RETRO}.md` |
 | **mistake-proofing discipline** | Normative rules for the *devices* — how a check/gate/guard/scaffold is classified and kept honest (D1-D7), plus the brief-authoring rules (B1-B10) | `docs/mistake-proofing.md` — adopt it incrementally in the value-per-cost order of its **§5 adoption ladder**, which is the on-ramp | reference only — no file lands; the rules bind the checks you write |
-| **methodology skills / plugin** | The two portable methodology skills (`assay:adopt`, `assay:author-brief`) plus the desk-role skills for the five-desk pipeline (`assay:the-desk`, `assay:intake-desk`, `assay:batch-fanout`, `assay:pr-review-desk`, `assay:verify-desk`), namespaced `assay:<name>` | `.claude-plugin/marketplace.json`, `plugins/assay/` — see `install-desk-plugin` | installed via `/plugin`, cached under `~/.claude` |
+| **methodology skills / plugin** | The two portable methodology skills (`assay:adopt`, `assay:author-brief`) plus the desk-role skills for the five-desk pipeline (`assay:the-desk`, `assay:intake-desk`, `assay:batch-fanout`, `assay:review-desk`, `assay:verify-desk`), namespaced `assay:<name>` | `.claude-plugin/marketplace.json`, `plugins/assay/` — see `install-desk-plugin` | installed via `/plugin`, cached under `~/.claude` |
 | **desk-tools** | The desk-role **binaries** (`deskboard`, `deskpr`, `deskevidence`, `deskfile`, `deskpost`, …) the five desk-role skills drive as their **primary** path — they carry the guards, write-budgets, and roster + trust gates. **Optional-but-recommended**: without them the desk skills fall back to raw `gh`/`git` (works, but loses the guards). Acquired as a pinned, sha256-verified tarball — the **same mechanism as statusgen** | a **release tarball** (`desk-tools-<platform>.tar.gz`) from the same release as statusgen — see `install-desk-tools` | **no source in your repo** — a `.assay-versions` pin plus the installed binaries on `PATH`; config at the config-home (`~/.config/assay/`) |
 | **reviewer GitHub App** | The separate review identity (§1a) — attribution, not authorization; `pull_requests: write`, `issues: write`, `contents: write` (the desk tools' required duty set — a reviewer without all three fails the boot preflight) plus **`checks`/`statuses`/`actions: read`** so it can read CI to gate on it, plus **`administration: read`** so `deskflip` can read required checks a ruleset does not express — classic protection, or a ruleset with no `required_status_checks` rule (§3 `setup-reviewer-app`) | CORE `setup-reviewer-app` (runbook) | GitHub org/account settings — **not a repo file** |
 | **auditor GitHub App** | A dedicated **READ-ONLY** identity for `repohardenguard`'s repo-hardening reads (op 40 `RepoHardeningRead`) — `Metadata: read`, `Contents: read`, `Administration: read`, and **no write permission of any kind**. A write attempted with its token is refused by GitHub itself; the admin-gated rows it cannot see (`security_and_analysis.*`, ruleset `bypass_actors`) report `could-not-check` and are re-run by a repository admin — never bought back with a wider grant. Optional: only needed if you run `repohardenguard` | operator-provisioned (GitHub org/account), PEM at the config-home as `auditor-app.pem` | GitHub org/account settings — **not a repo file** |
-| **cell-issues GitHub App** | A narrower, per-purpose "write-issues" identity (`issues: write`) — the model the auditor role above follows (inventory delta D2: a per-purpose identity carries the narrowest grant that serves the purpose). Selectable only by NAME (`desktoken cell-issues --repo …`); it is never a loop's default identity. Optional: only needed if a cell files issues under a narrower identity than its loop's own role | operator-provisioned (GitHub org/account) | GitHub org/account settings — **not a repo file** |
+| **cell-issues GitHub App** | A narrower, per-purpose "write-issues" identity (`issues: write`) — the model the auditor role above follows (inventory delta D2: a per-purpose identity carries the narrowest grant that serves the purpose). Selectable only by NAME (`desktoken --no-rotate cell-issues --repo …`); it is never a loop's default identity. Optional: only needed if a cell files issues under a narrower identity than its loop's own role | operator-provisioned (GitHub org/account) | GitHub org/account settings — **not a repo file** |
 | **release-runner GitHub App** | A dedicated, single-purpose identity that `deskrun` starts workflow runs and clears deployment gates with. Dispatching needs **`Actions: write`** — which also grants cancelling runs, deleting run logs and disabling workflows repo-wide — which is exactly why it is its own App and never a worker/reviewer/verifier App repurposed (`deskrun` refuses a `release-runner` roster binding that shares another role's App). A repo is only automated when the roster binds it: `ASSAY_RUN_CREDENTIALS=<owner/name>=release-runner`; a repo bound `=human:<name>` stays a human action and `deskrun` refuses it. **`deskrun approve` on GitHub reports could-not-check under this App:** approving a pending deployment needs `Deployments: write`, and GitHub lets only an environment's required reviewers approve — required reviewers are users or teams, never an App — so the forge answers that the App may not approve and `deskrun` refuses before writing. Optional: only needed if you want a desk verb to dispatch runs | operator-provisioned (GitHub org/account), PEM at the config-home as `release-runner-app.pem`, minted by `desktoken release-runner --repo …` | GitHub org/account settings + the roster binding — **not a repo file** |
 | **workflow GitHub App** | The workflow App: the **single** identity holding **`workflows: write`** — a capability that stands beside the desk-role Apps, **not** a desk role and **not** a tier: it is no desk loop's default identity. Scope is exactly **`contents: write` + `workflows: write` + `pull_requests: write` + `metadata: read`**, subscribed to **zero** webhook events; **withheld**, and checked as absent: `administration`, `actions`, `checks`/`statuses: write`, `members`, and secrets/variables. Its duty is to author a workflow-only PR (a diff touching `.github/workflows/**` and its own changelog fragment, nothing else) — `pull_requests: write` is what lets it open that PR; a human merges it. **Sole-holder invariant:** no other App — worker, desk, reviewer, verifier, any inbound-lane or loop App, or any single-purpose App — holds `workflows: write`. Its credentialled path runs only under a human-initiated invocation — an operator/desk run or an explicit `workflow_dispatch` (DR accepted entry 6) — never from a trigger an outside contributor can fire. Neither a `workflow_dispatch` nor a desk run is by itself proof that a human started the run, and who holds the App's key is not yet ruled; the DR's note says where the human-initiated property has to be enforced. Optional: only needed if workflow changes should land as their own reviewable PR instead of a staged copy a maintainer hand-promotes. Scope, duties and checks: [`workflow-app-scope.md`](streams/desk-supervision/workflow-app-scope.md); design: [`DR-workflow-app-landing`](streams/decisions/DR-workflow-app-landing.md) | operator-provisioned (GitHub org/account) | GitHub org/account settings — **not a repo file** |
 | **automation identity** | The account (and/or role Apps) the fleet **runs as** — authors PRs, pushes branches, runs CI, mints tokens. Distinct from the human account (the two-accounts prerequisite). Minimum = one machine account plus the reviewer App it owns; larger fleets *optionally* split it into role Apps (worker / verifier / desk / loop) — a decomposition, **not** a requirement | operator-provisioned (GitHub org/account) | GitHub org/account settings — **not a repo file** |
@@ -462,8 +466,19 @@ resolves. So if you run desks, land this pin on main before the first boot:
 `assay-install.sh pin --kind desk-tools …` then `assay-install.sh acquire --kind desk-tools --pins
 "$TARGET/.assay-versions" --dest <bindir>` does all three, with no forge CLI.
 
+`deskdecision` and `deskclaim-ref` come with desk-tools too. They are the pure-Go ports of the
+decision-gate and dispatch-claim helpers (`tools/decision-issue.sh`, `tools/dispatch-claim.sh`),
+which no install path copies into your repo. `deskdispatch` tries each port on `PATH` before the
+script, so a `gate: human` brief dispatches with desk-tools installed and no script and no
+`--claim-root` (#6131). If you keep the scripts in a checkout and run without the ports, pass
+`--claim-root <that checkout>`. With neither, a human-gated dispatch refuses (exit 6) and names
+every place it looked.
+
 `cellctl` comes with desk-tools (#850) — it is one of the extracted files, so nothing extra is
 needed to obtain it; see `docs/cellctl.md` for what it does and its own `--version` check.
+Before scaffolding a cell, ask the operator which kind they want. The table is in
+`docs/cellctl.md` §"Choosing a cell kind". A `scrubbed` cell runs one desk at a time, so never pick
+it without saying so.
 
 Configuration is at the **config-home only** (`~/.config/assay/`) — the same roster file the acting
 tools read everywhere (§3 `configure-roster`, failure mode 1); the environment is never a transport
@@ -636,7 +651,14 @@ identity* — plan for it before you turn protection on, not after the board sil
 > prepends a banner naming the decision issue to such a PR's body. The banner informs; it blocks
 > nothing. On **GitLab**, layer two is not scaffolded, so the hold there is the well-formed-link
 > check of layer one alone; and because GitLab serves no ref compare, `deskevidence` reports
-> could-not-check (exit 6) on an evidence landing there.
+> could-not-check (exit 6) on an evidence landing there unless either the landing checkout's
+> HEAD is the target branch's tip (the same commit by full object id, never a prefix), when
+> there is no difference to compare, or the tip descends exactly from that HEAD (GitLab's merge
+> base of the two is the HEAD itself) and every file that differs is an Evidence path that was
+> added or modified (the landing's target, a brief file, or a `docs/streams/verify-outcomes/`
+> record, on a clean path), when a changed brief is read at the tip and judged. Diverged or
+> unrelated history, a compare GitLab reports as timed out, a listing at the 300-file cap, a
+> removal or rename, and any non-Evidence change stay could-not-check.
 
 **Verify:** `grep -q 'skip-status-regen' …/statusgen.yml && grep -q 'STATUS.md is generated' …/statusgen.yml`; and `grep -F 'git status --porcelain -- STATUS.md' …/statusgen.yml` matches (bootstrap-safe). After first push to main, `STATUS.md` appears in one `[skip-status-regen]` commit; a PR editing `STATUS.md` fails lint. Roster: `grep -c 'vars.ASSAY_' …/statusgen.yml` is 5, and the regen job's log shows `role-bindings=` naming your `verifier=` binding rather than `(none bound)` — a `::notice::ASSAY_TRUSTED_BOT_SLUGS is not set` line in that log means the variables are not set yet.
 
@@ -648,13 +670,13 @@ Install the methodology plugin so the skills surface namespaced (`assay:<name>`)
 > `plugins/assay/skills/` ships the two portable, domain-neutral methodology skills — **`adopt`**
 > (this install runbook, as a skill) and **`author-brief`** (the brief-authoring methodology) — and
 > the five desk-role skills that carry the taught five-desk pipeline whole: **`the-desk`** (coordination),
-> **`intake-desk`** (the front door), **`worker-desk`** (dispatch), **`pr-review-desk`** (review),
+> **`intake-desk`** (the front door), **`worker-desk`** (dispatch), **`review-desk`** (review),
 > and **`verify-desk`** (post-merge verification). `plugins/assay/skills/README.md` names the current
 > set — check it rather than this paragraph, which will drift; `ls plugins/assay/skills/*/SKILL.md`
 > in a fresh checkout enumerates all seven.
 >
 > **The desk-role skills carry the current house methodology, published self-contained.**
-> All five desk-role skills — `the-desk`, `intake-desk`, `worker-desk`, `pr-review-desk` and
+> All five desk-role skills — `the-desk`, `intake-desk`, `worker-desk`, `review-desk` and
 > `verify-desk` — ship scrubbed of internal repo slugs, issue numbers and names, the same as
 > `adopt`/`author-brief`, and each reads as a self-contained account of its role that you can
 > follow in another project. An adopting team may run them as-is, fork and rewrite them, or author
@@ -721,9 +743,18 @@ Two consequences worth stating before you debug them:
 
 - Your CI `env:` block covers only the **five** variables the reporting modes use.
   `ASSAY_RISK_PATH_TRIGGERS_EXTRA` and `ASSAY_ROSTER_SCHEMA` exist but are not passed there.
-- A stray unrecognised `ASSAY_*` key — a one-character typo — collapses the **whole**
-  configuration to unconfigured and every tool refuses. Keys outside the `ASSAY_` namespace are
-  echoed and ignored, so a co-tenant tool may share the file.
+- A stray unrecognised `ASSAY_*` key — a one-character typo, or a key a newer release added —
+  is NOT applied: the desk tools print an `assay-config: NOTICE —` line naming the key and keep
+  the rest of the roster, so whatever the key meant to configure keeps its unset behaviour (a
+  misspelt trust key leaves that trust surface empty, which fails closed). A misspelt optional
+  HARDENING key is different: its unset default is the weaker setting, so a NOTICE naming one
+  means that control is off — `ASSAY_WITHHELD_IDENTIFIERS` (the withheld-identifier category of
+  the public-body self-containment scan does not run), `ASSAY_RISK_PATH_TRIGGERS_EXTRA` and
+  `ASSAY_RISK_CALLOUT` (risk classification uses the compiled patterns only),
+  `ASSAY_WRITEGUARD_CALLOUT` (compiled indicators only) and `ASSAY_OUTBOUND_CALLOUT` with its
+  `ASSAY_OUTBOUND_CALLOUT_REQUIRED` switch (no house outbound check). Read every such NOTICE. `statusgen` still
+  refuses the whole configuration on such a key (see below). Keys outside the `ASSAY_` namespace
+  are echoed and ignored, so a co-tenant tool may share the file.
 - `ASSAY_HUMAN_LOGIN_MAP` is load-bearing for the trust-dependent checks in
   `statusgen --lint`. A configuration the loader refuses now exits **5** before
   evaluation, printing `LINT: REFUSED configuration; trust-dependent checks could-not-check`
@@ -740,8 +771,9 @@ recognizes that desk-only key. These examples are not a complete minimum-version
 matrix. When an older binary refuses a newer roster key, deliberately re-pin to a
 release whose loader recognizes the keys you use, following the release/checksum
 procedure. Do not remove the key or substitute a reduced roster to obtain a green
-lint. The unknown-`ASSAY_*` refusal policy remains unchanged; its policy decision
-is tracked in [#1261](https://github.com/medici-finance/assay/issues/1261).
+lint. The desk tools downgraded an unknown `ASSAY_*` key to a NOTICE under the recorded
+ruling on [#1261](https://github.com/medici-finance/assay/issues/1261); `statusgen --lint` still
+refuses one, so an older statusgen pin still exits **5** on a newer roster key.
 
 **A bad TRUST value still refuses everything; a bad EXTENSION value now refuses only its own
 dependents.** The six fail-closed trust surfaces — `ASSAY_BLESS_LOGIN`, `ASSAY_TRUSTED_LOGINS`,
@@ -749,7 +781,16 @@ dependents.** The six fail-closed trust surfaces — `ASSAY_BLESS_LOGIN`, `ASSAY
 refuse on a malformed value: every acting command refuses exactly as described above.
 `ASSAY_RUN_CREDENTIALS` is a trust surface because it chooses which credential a desk write runs
 as; a malformed entry refuses the whole roster, not only `deskrun` (unset stays valid: no repo is
-bound and `deskrun` dispatches nothing). The adopter-extension
+bound and `deskrun` dispatches nothing). `ASSAY_VERIFIER_PREMERGE_REPOS` (comma-separated full
+`owner/name` slugs) is a trust key for the same reason: it opts a repository in to pre-merge
+verifier runs, whose Verify rows run an unmerged change head with the verifier's credential
+(`deskdispatch --kit verifier --target-change/--target-head`). It is default off, it is read
+from the roster file only, and a malformed entry refuses the whole roster. Opting in does not
+yet make a pre-merge run possible: every pre-merge target is refused until a credential-less,
+contained runner exists. A host-lane Verify row runs as the desk's OS user, so it can reach
+every credential that user can (stored forge logins, App key files, the checkout's credential
+helper, the ssh home, same-user sockets), not only the run's read-only one; see "What an
+admitted row can reach" in `docs/verify-row-strength.md`. The adopter-extension
 surfaces — `ASSAY_REPO_ALIASES`, `ASSAY_REPO_FORGES`, `ASSAY_RISK_CALLOUT`,
 `ASSAY_WRITEGUARD_CALLOUT`, `ASSAY_RELEASE_REPO`, `ASSAY_SCAN_REPOS`,
 `ASSAY_OS_USER_LOGIN_MAP` — no longer collapse the
@@ -757,9 +798,9 @@ whole roster when one of them is malformed: the loader records the rejection aga
 key, the key's own feature falls back to its shipped default (exactly the unset behaviour), and
 only the desk unit that actually declares a dependency on that key deactivates and reports why —
 every unrelated acting command keeps running. This is the fix for the outage class the previous
-paragraph's typo bullet still describes for an **unrecognised** key name: a stray unrecognised
-`ASSAY_*` key still collapses the whole roster today (that bullet is unchanged), but a
-**recognised** extension key's own bad VALUE no longer does.
+paragraph's typo bullet describes for an **unrecognised** key name: in the desk tools a stray
+unrecognised `ASSAY_*` key is now a NOTICE, and a **recognised** extension key's own bad VALUE
+no longer collapses the whole roster either.
 
 `ASSAY_OS_USER_LOGIN_MAP` carries comma-separated `osuser:login` entries binding an OS
 account name to the roster login the scan-override audit row names (the desk tools'
@@ -980,14 +1021,35 @@ verb that creates the whole set natively on either forge — no `gh`/`glab`, no 
 Git-Bash/WSL, so it is also the Windows path:
 
 ```
-deskfleet labels --forge github --repo <owner/repo>       --token-file <path> [--dry-run]
-deskfleet labels --forge gitlab --project <path-or-id>    --token-file <path> [--dry-run]
+deskfleet labels --forge github --repo <owner/repo>       --roles <role,role,…> --token-file <path> [--dry-run | --check]
+deskfleet labels --forge gitlab --project <path-or-id>    --roles <role,role,…> --token-file <path> [--dry-run | --check]
 ```
 
-An existing label is a no-op; `--dry-run` enumerates every action with zero network calls. It is
-still a **human-run** act, holding a token that can write the repo's labels: it creates label
-*definitions* from a fixed list and applies none. Whether a desk role should run it on its own is
-the open decision in #1559. The
+`--roles` is the roster's role-bindings (the `role=` names on `ASSAY_TRUSTED_BOT_SLUGS`,
+comma-separated): the role rows are built from it, so the set has a `raised-by:<role>` and a
+`to:<role>` for exactly the roles `deskfile` accepts. Without `--roles` the verb uses the six
+documented roles below and prints a NOTICE saying so. An existing label is a no-op. On GitLab a
+label the project inherits from an ancestor group counts as present and is never re-created.
+`--dry-run` enumerates every action with zero network calls. `--check` creates nothing: it reads the
+target's labels (inherited group labels included) and names each missing one, exiting 1 when any
+is missing and 6 (could-not-check) when the labels could not be read. An unread list is never
+reported complete.
+
+**The install path runs it.** `cellctl new --kind house … --labels-token-file <path>` runs the same
+ensure on every `--roots` repo, with the roles derived from the cell's roster. `cellctl check`
+then reports one labels row per repo: `ok`, `MISS` naming each missing label, or `?
+could-not-check` when the labels cannot be read. See `docs/cellctl.md`, *House cells*. A step that
+cannot finish never reads as done. That covers no credential given, a roster that binds no role
+yet, a credential the forge denies, and any create that fails. Each prints `NOT ENSURED` with the
+exact `deskfleet labels …` command that finishes it, and a credential that was given and failed
+makes `new` exit 1.
+
+Creating labels is an **operator act under the operator's own credential**: the file `--token-file`
+/ `--labels-token-file` names holds a credential the operator chose, one that can write the
+repo's labels. No desk role App is granted label-write for this, and no install step mints or
+borrows one. The verb creates label *definitions* from the table and applies none. Whether a desk
+role may ever create labels on its own is the open decision in #1559. This default does not settle
+it. The
 GitHub-native equivalent (for a human who prefers `gh` directly, or is not running the desk tools)
 and the GitLab shell script remain as fallbacks:
 
@@ -1001,9 +1063,9 @@ and the GitLab shell script remain as fallbacks:
 
 On either forge `deskflip` also creates the PR-state pair on first use (the forge seam's label
 write ensures a missing label exists before applying it); `deskfile` only *probes* for the
-`raised-by:*` labels and never creates them.
+`raised-by:*` and `to:*` labels and never creates them.
 
-**Three label families:**
+**Four label families:**
 
 - **`review-request`** — the review-dispatch token. The coordinator desk files a `review-request`
   issue when a review is needed and stops; a review session picks it up (the intake work-scanner
@@ -1018,8 +1080,13 @@ write ensures a missing label exists before applying it); `deskfile` only *probe
   `desk`, `worker`, `reviewer`, `verifier`, `issue-loop`, `intake-loop`. An omitted `--raised-by`,
   a missing label, or an unanswered probe all leave the issue **UNKNOWN** — never read UNKNOWN as
   "a human raised it".
+- **`to:<role>`** — the addressee stamp. `deskfile new --to <role>` (and `deskfile attach --to`)
+  addresses an issue to one desk role, whose inbox sweep picks it up. The `--to` vocabulary is the
+  same roster projection as `--raised-by`, so the roles are the same list. `deskfile` **probes for
+  the label first and, if it is absent, files the issue anyway UNADDRESSED** (`to=UNADDRESSED:label-missing`),
+  and no desk's sweep finds it. The `to:*` labels must exist before the first addressed filing.
 - **PR-state pair (`authorization-needed` / `approval-needed`)** — the review-loop's
-  who-is-the-PR-waiting-on marker (`pr-review-desk` skill, §PR-state labels). Exactly ONE of the
+  who-is-the-PR-waiting-on marker (`review-desk` skill, §PR-state labels). Exactly ONE of the
   two sits on a PR under review, sequentially: `authorization-needed` while the review lane has
   not yet approved at the current head (open findings or no approving verdict); swapped to
   `approval-needed` at the ready-flip (reviewer approved at head + findings met + checks green —
@@ -1035,10 +1102,18 @@ gh label create review-request --repo <owner/repo> --color d4c5f9 \
 # Provenance stamps — one per roster role-binding (deskfile new --raised-by <role> applies them)
 gh label create raised-by:desk        --repo <owner/repo> --color BFDADC --description "filed by the process desk (the-desk)"
 gh label create raised-by:worker      --repo <owner/repo> --color BFDADC --description "filed by a worker (worker-desk)"
-gh label create raised-by:reviewer    --repo <owner/repo> --color BFDADC --description "filed by the reviewer desk (pr-review-desk)"
+gh label create raised-by:reviewer    --repo <owner/repo> --color BFDADC --description "filed by the reviewer desk (review-desk)"
 gh label create raised-by:verifier    --repo <owner/repo> --color BFDADC --description "filed by the verify desk (verify-desk)"
 gh label create raised-by:issue-loop  --repo <owner/repo> --color BFDADC --description "filed by the intake/issue loop (intake-desk)"
 gh label create raised-by:intake-loop --repo <owner/repo> --color BFDADC --description "filed by the intake loop (roster-bound; no skill stamps it yet)"
+
+# Addressee stamps — one per roster role-binding (deskfile --to <role> applies them)
+gh label create to:desk        --repo <owner/repo> --color C2E0C6 --description "addressed to the process desk (the-desk): its inbox sweep picks this up"
+gh label create to:worker      --repo <owner/repo> --color C2E0C6 --description "addressed to a worker (worker-desk): its inbox sweep picks this up"
+gh label create to:reviewer    --repo <owner/repo> --color C2E0C6 --description "addressed to the reviewer desk (review-desk): its inbox sweep picks this up"
+gh label create to:verifier    --repo <owner/repo> --color C2E0C6 --description "addressed to the verify desk (verify-desk): its inbox sweep picks this up"
+gh label create to:issue-loop  --repo <owner/repo> --color C2E0C6 --description "addressed to the intake/issue loop (intake-desk): its inbox sweep picks this up"
+gh label create to:intake-loop --repo <owner/repo> --color C2E0C6 --description "addressed to the intake loop: its inbox sweep picks this up"
 
 # PR-state pair — the review-loop keeps exactly ONE of these on each PR it is driving
 gh label create authorization-needed --repo <owner/repo> --color FBCA04 \
@@ -1047,14 +1122,18 @@ gh label create approval-needed --repo <owner/repo> --color 5319E7 \
   --description "review lane fully approved; flipped ready — waiting on the human's merge approval"
 ```
 
-> The `raised-by:*` labels track the roster, not this list: if `configure-roster` binds a role
-> beyond those above, add the matching `raised-by:<role>` label here for that suite.
+> The `raised-by:*` and `to:*` labels track the roster, not this list: if `configure-roster` binds
+> a role beyond those above, that suite needs the matching `raised-by:<role>` and `to:<role>`
+> labels. `deskfleet labels --roles` and `cellctl new --kind house` derive them from the roster.
 
 **Verify:** the repo's label list (its *Labels* page on either forge, or — as an optional
-convenience — `gh label list` / `glab label list`) includes `review-request`, all six
-`raised-by:*` labels, and the PR-state pair `authorization-needed` + `approval-needed`; and the
-desk verb reads it the same way: `deskfile new … --raised-by worker` on a test filing reports
-`raised-by=raised-by:worker` (stamped), **not** `UNSTAMPED:label-missing`.
+convenience — `gh label list` / `glab label list`) includes `review-request`, one `raised-by:*`
+and one `to:*` label per roster role, and the PR-state pair `authorization-needed` +
+`approval-needed`. `deskfleet labels … --check` (or `cellctl check` on a house cell) proves it
+mechanically: exit 0 means every label is present, exit 1 names each missing one, and exit 6 means
+the labels could not be read. The desk verb reads it the same way: `deskfile new … --raised-by
+worker --to reviewer` on a test filing reports `raised-by=raised-by:worker` (stamped), **not**
+`UNSTAMPED:label-missing`, and `to=reviewer`, **not** `to=UNADDRESSED:label-missing`.
 
 ### PRIMITIVE: install-main-guard
 `cp <parent>/.githooks/pre-commit "$TARGET/.githooks/pre-commit" && chmod +x … && git -C "$TARGET"
@@ -1236,9 +1315,9 @@ delivery layer is real: a Windows release matrix (`statusgen-windows-<arch>.exe`
 `desk-tools-windows-<arch>.tar.gz`, checksummed), a Go-native install path with the
 sha256-verify-or-refuse control intact, and a portability triage of every shell-assuming surface.
 Two honesty caveats travel with it, spelled out below: the SessionStart hooks need a documented
-`bash`+`jq` workaround, and the **native `windows/arm64` smoke is BLOCKED** for want of an arm64
-Windows runner. Do not read "runs on Windows" as "every surface is native and CI-green" — read the
-specifics.
+`bash`+`jq` workaround, and **no CI job runs anything on native Windows** (the native-Windows CI
+was retired, #4106; the `windows/arm64` native smoke never ran). Do not read "runs on Windows" as
+"every surface is native and CI-green" — read the specifics.
 
 ### The three-command install (Cursor + GitLab, channel E)
 
@@ -1273,8 +1352,8 @@ rather than warning and continuing on a sha256 mismatch, but they signal it diff
 - The **bootstrap** throws a `REFUSED: …` error. It does this on a digest mismatch
   (`scripts/bootstrap-windows.ps1:108`) and on every manifest-resolve failure (`:52-96`). Under
   `powershell -File` that is a non-zero exit (not `5`), and nothing is placed.
-  `scripts/windows-bootstrap-hashcheck-smoke.ps1` asserts on that refusal's message text (for
-  example `sha256 mismatch`), not on the `REFUSED:` prefix.
+  The message text names the cause (for example `sha256 mismatch`). No CI job runs this
+  refusal on native Windows (see the CI status below).
 - **`deskinstall`** exits `5` (refused, nothing placed). A `deskinstall` built from this tree
   runs a second check after the sha256 one: it downloads each asset's Sigstore build attestation
   (`<asset>.sigstore.json`, from the same release) and refuses unless it verifies as SLSA
@@ -1355,8 +1434,8 @@ operation still needs Git-Bash or WSL after install: **bulk PAT renewal**. See *
 
 ### Prerequisites
 - A **native 64-bit Windows host** (Windows 10 / 11 or Windows Server), `windows/amd64`. The
-  `windows/arm64` binaries are published and checksummed, but their native smoke is BLOCKED (see
-  **CI-proven status**); an arm64 host installs the same way, with that caveat stated.
+  `windows/arm64` binaries are published and checksummed; neither architecture is CI-run on
+  native Windows (see **CI status**). An arm64 host installs the same way, with that caveat stated.
 - **PowerShell** (ships with Windows) — for the ~5-line first-install bootstrap (channel E).
 - **Channel E:** **No Go toolchain and no `gh` are required to install.** The adopter downloads the
   *pinned release binary*, not a from-source build: the bootstrap fetches over `Invoke-WebRequest`
@@ -1502,34 +1581,25 @@ statusgen-windows-arm64.exe  v0.26.0  9b01f839841742634377dd1b8c70e07503fe905ed3
 
 (These are the `v0.26.0` pins from `plugins/assay/paired-versions.yaml`; the desk-tools tarballs
 `desk-tools-windows-<arch>.tar.gz` pin the same way.) `windows/arm64` is pinned and checksummed
-like any other platform — the BLOCKED item below is only its *native smoke*, never its release
-asset.
+like any other platform; only a *native* `windows/arm64` run is missing (see below), never its
+release asset.
 
-### CI-proven status — the Windows leg is live
+### CI status — native Windows is not CI-proven
 
-A Windows CI leg is **live**, under `.github/workflows/windows-ci-leg.yml` (promoted by a
-maintainer's workflow-scoped credential; `windows-port/04` is `done` on this stream's board). It
-carries two running jobs — `windows-smoke` (`statusgen --lint` plus an **offline** `--version`
-smoke on `windows-latest`, and a fail-first demonstration that the leg genuinely reddens on a
-broken input) and `windows-bootstrap-smoke` (exercises `bootstrap-windows.ps1`'s sha256
-hash-verify at Windows runtime — a tampered checksum refuses, the pinned one installs) — plus one
-**held** job, `arm64-native-smoke` (`if: false`, by design, so it can never read as a passing
-arm64 result): the **native `windows/arm64` smoke stays BLOCKED** pending a `windows-11-arm`
-runner, and is never greened from the `windows-smoke` amd64 result. The `windows/arm64` release
-assets themselves still ship cross-compiled and checksummed regardless of that block.
+No CI job runs on a native Windows runner. The Windows CI leg (`windows-port/04`) and the other
+native-Windows workflows were retired (#4106). Nothing in CI now executes `statusgen` or the desk
+tools on Windows, runs the Windows PowerShell 5.1 parse check, or exercises
+`bootstrap-windows.ps1`'s runtime sha256 refusal of a tampered download. The Windows claims in this
+section rest on the Go code paths, the cross-compiled builds and earlier recorded runs, not on a
+current CI run.
 
-**When it runs.** "Live" means the workflow is installed, not that it gates every change. It
-triggers only on a `v*` **tag push** and on a manual **`workflow_dispatch`**
-(`.github/workflows/windows-ci-leg.yml`, `on:`). It is not a per-PR or per-push check. The
-fail-first step runs only on a dispatch with `failfirst: true` (`if: ${{ inputs.failfirst }}`).
-So the Windows claim is re-proven at each release tag, not on each PR.
-
-The earlier staged copy under `ci/staged-workflows/windows-ci-leg.yml` was not removed at
-promotion and still exists — but it is **not** a stale duplicate to clean up here: diffed against
-the live file, it carries additional not-yet-promoted jobs (a Windows PowerShell 5.1 parse check
-and the `verify-in-container` / `windows-verify-in-container` legs staged for `windows-port/10`).
-Retiring or promoting the rest of that staged content is a separate decision for whichever brief
-owns those jobs, not a side effect of this docs correction.
+What CI still covers runs on Linux. The `windows/amd64` and `windows/arm64` release assets are
+cross-compiled and checksummed in `release.yml`, and their sha256 pins in
+`plugins/assay/paired-versions.yaml` are unchanged. `ci.yml`'s `desk-platform-compile` job vets
+the desk tools and compiles their test binaries for `windows/amd64` without running them.
+`winparity.yml` keeps the Windows build's
+target set equal to the `Makefile`'s, and a build-test guard rejects any `*.ps1` carrying a
+non-ASCII byte without a UTF-8 BOM. The native `windows/arm64` smoke was never run.
 
 ### Known gaps — documented workarounds
 The portability audit (`docs/streams/windows-port/portability-audit.md`) triaged every
@@ -1779,7 +1849,7 @@ those commands actually does underneath. Nothing here is retired by the collapse
 15. **Export `GITLAB_API_BASE`** in the shell or session-bootstrap that invokes the desk verbs —
     no default host, and it is not a `roster.env` key (see [`adopting-assay-gitlab.md`](adopting-assay-gitlab.md)).
 
-Plus the **create-labels** primitive (`deskfleet labels`, or the nine `gh label create` lines, or
+Plus the **create-labels** primitive (`deskfleet labels`, or the `gh label create` lines, or
 the GitLab script) — not numbered above because it is shared with every adopter, Windows or not.
 
 ## 3a. What the bundle delivers by itself — and what you still have to write
@@ -1935,7 +2005,7 @@ Claude Code's. Codex has its own plugin surface, spelled `codex plugin marketpla
 marketplace manifest from `$REPO_ROOT/.agents/plugins/marketplace.json` or
 `~/.agents/plugins/marketplace.json`, and — per OpenAI's current plugin docs — still recognises
 `$REPO_ROOT/.claude-plugin/marketplace.json` as a **legacy** path. This repository ships exactly
-that legacy file, with one entry named `assay` sourcing `./plugins/assay`, whose Codex manifest is
+that legacy file, with the methodology entry `assay` sourcing `./plugins/assay`, whose Codex manifest is
 [`plugins/assay/.codex-plugin/plugin.json`](../plugins/assay/.codex-plugin/plugin.json) (generated
 by `harnessgen codex`, byte-checked in CI, version-bound to the Claude manifest so the two can
 never skew). So `codex plugin marketplace add medici-finance/assay` has a manifest to find.
@@ -2003,73 +2073,60 @@ their one home, exactly as the hook is on Claude.
    (neutral-dispatch wording) without pasting any rule text. Getting the substance back is the
    check; "no such rule", or a request to be handed the rules, means the fragment is not landing.
 
-##### 3. The dispatch config step — `multi_agent` (graduated) and the concurrency cap
+##### 3. The dispatch config step — subagent tools and the concurrency cap
 
 Desk fan-out — `worker-desk`'s pool, `the-desk`'s dispatch, `pr-shepherd`'s discovery mode — binds
-`capability:dispatch-worker`, which on Codex CLI is the subagent tool set (`spawn_agent`,
-`wait_agent`, `send_input`, `resume_agent`, `close_agent`). On **codex-cli 0.154.0** these tools
-are present **whether or not `[features] multi_agent` is set** (that flag has graduated — see below);
-what you configure in `~/.codex/config.toml` is the concurrency cap that bounds how many run at once:
+`capability:dispatch-worker`, which on Codex CLI is the subagent tool set. There are two of them
+(V1 and V2), and which one a session gets is decided by harness settings and the model, not by this
+runbook; the binding file ([`codex.md`](../plugins/assay/references/codex.md)) states the order and
+names each set's tools. What you configure in `~/.codex/config.toml` is the concurrency cap that
+bounds how many children are open at once. The statements in this step were re-read from codex-cli
+0.172.0 source and its `features list` output; **no child was spawned** to confirm them.
 
 ```toml
 [features]
-multi_agent = true    # graduated on 0.154.0 (stable/true) — a legibility note now, not a gate
+multi_agent = true    # deprecated on 0.172.0, default true; `cellctl check` reads its effective state
 
 [agents]
-max_concurrent_threads_per_session = 4   # the real control: caps parallel children; set 1 to serialize
+max_concurrent_threads_per_session = 4   # caps open children (the primary thread is not counted)
 ```
 
-- **`multi_agent` has graduated on codex-cli 0.154.0 and no longer gates dispatch.** `codex
-  features list` reports `multi_agent  stable  true`, and a child was spawned with the flag set
-  `false` (measured on 0.154.0, `#939`). Setting it `true` in your config is now only a legibility
-  note about your posture — it does **not** turn the subagent tools on or off, and setting it
-  `false` does **not** put the harness into a no-dispatch state. Do not rely on this flag to
-  disable dispatch; the earlier "off → dispatch unavailable" reading is retired.
+- **`multi_agent` is not the switch for all subagent tools.** `codex features list` reports it
+  `deprecated`, and a model whose catalog entry names a tool-set version gets that version whatever
+  the flag says. `[agents] enabled = false` disables the tools unless `multi_agent_v2` is on.
 - **`max_concurrent_threads_per_session`** (under `[agents]`; `max_threads` is its legacy alias)
-  is what actually bounds parallelism, and on 0.154.0 it is the reachable way to force serial
-  execution. Assay does not require a particular value — but a desk pool width larger than this
-  cap will **queue, not fan out** (the difference will look like the desk hanging), and setting it
-  to `1` serializes the pool outright.
+  is what bounds parallelism. Assay does not require a particular value. A spawn past the cap is
+  **refused** with an agent-limit error — nothing queues — so a desk pool width larger than this cap
+  has to hold the excess item until a slot frees (on V1, until a finished child is closed). Setting
+  it to `1` allows one child at a time.
 - **Where parallel dispatch is unavailable, the fan-out degrades to serial — and that is a
   *stated* degradation, never a silent one.** The skill runs the fan-out **one item at a time,
   and says so in session.** A silent serial run is a defect in the skill body, not an acceptable
-  posture. (On codex-cli ≥0.154.0 the way to *reach* that unavailability is the concurrency cap
-  above, not the graduated `multi_agent` flag.)
+  posture.
 - **A capped or serialized pool never weakens a gate.** Review still needs its reviewer, evidence
   still needs its command output, isolation still refuses. Serial fan-out is a convenience
   degradation; the three guarantees below are not degradable at all.
 
-*Resolved, in part, on codex-cli 0.154.0:* this bundle's binding file also describes a V2 tool set
-(`send_message` / `followup_task` / `interrupt_agent`) behind `multi_agent_v2.enabled`. `codex
-features list` on 0.154.0 shows the key exists:
-
-```
-multi_agent_v2                           stable             false
-```
-
-So the "does OpenAI's config surface even carry this key" question is settled — it does, it is
-`stable`, and it defaults **off**. *Still could-not-check:* no live session has exercised the V2
-tool set with the flag turned on, so the V2 tool-name behaviour itself remains unverified. Treat V1
-(`[features] multi_agent`) as the configuration this runbook prescribes; if you turn on
-`multi_agent_v2` and exercise the V2 tools, that is beyond what has been checked here.
+*V2.* `multi_agent_v2` is listed `stable` and off by default, but a session can be on V2 without it
+(through the model's catalog entry). *Still could-not-check:* no live session has exercised the V2
+tool set for this runbook, so V2 behaviour is unverified here.
 
 ##### 4. Sandbox posture — the one setting that changes which skills run
 
-Codex CLI's default `workspace-write` sandbox permits `git add` / `git commit` but blocks
-`git checkout -b` (a `.git/refs/heads/` write) and all network, which takes `git push`, `gh pr
-create` and every other forge write with it. On codex-cli 0.154.0, `codex exec --help` gained a
-`--worktree` flag ("Run the session in a new managed Git worktree") — the CLI now has a managed
-worktree-creation path of its own — but that path is a separate, explicit invocation shape, not
-something a skill's own `git worktree add` under `workspace-write` gets for free: the sandbox still
-blocks a plain `.git/refs/heads/` write, so a skill that must isolate via its own `git worktree add`
-call still hits precisely the same refusal.
+Under its default `workspace-write` sandbox, Codex CLI refuses writes to git's own metadata —
+`git add`, `git commit`, `git checkout -b` and `git worktree add` all fail (probed on macOS with
+codex-cli 0.172.0) — and network access is off by default, which takes `git push`, `gh pr create`
+and every other forge write with it. `codex exec --worktree` ("Run the session in a new managed Git
+worktree") makes a detached worktree before the session starts, outside the session's sandbox, but
+a session under `workspace-write` still cannot commit in it, and a skill's own `git worktree add`
+is refused as before.
 
 The consequence is the isolation floor, and it is a **refusal, not a degradation**:
 
 - Under **`workspace-write`**, `worker-desk` and `pr-shepherd` **refuse** rather than implement in
   the shared checkout. That is correct behaviour. Do not work around it.
 - Under **`--sandbox danger-full-access`**, worktrees are creatable and both run normally. This is
-  also the posture the `gh`-writing skills (`intake-desk`, `pr-review-desk`'s posting and flip,
+  also the posture the `gh`-writing skills (`intake-desk`, `review-desk`'s posting and flip,
   `verify-desk`'s writes, `ask-decision`'s filing) need.
 - On macOS, `network_access = true` inside `workspace-write` is reported broken at the Seatbelt
   level upstream, so "turn on network but keep the sandbox" is not a working middle ground today;
@@ -2260,6 +2317,7 @@ These are the surfaces frozen at build time — what your cell cannot change wit
 |---|---|
 | `statusgen/topologyvalues.go` | the system-state and decision-owed label sets, and the default release repo, that `statusgen` reasons about |
 | `tools/desk/cmd/issueboard/board.go` | the system-state and decision-owed label sets the board excludes and escalates on |
+| `tools/desk/cmd/fanoutloop/inbox.go` | the system-state and decision-owed label sets the worker-desk inbox lane holds on |
 | `tools/desk/cmd/deskroster/sets.go` | the cell name, per-repo relationship and App roles `deskroster repos` prints |
 | `tools/desk/cmd/deskrelease/cut.go` | the default repo `deskrelease` cuts a release from |
 | `tools/desk/cmd/desklabel/vocabulary.go` | the decision-owed label set that forms `desklabel`'s shared (any-role) escalation rows |

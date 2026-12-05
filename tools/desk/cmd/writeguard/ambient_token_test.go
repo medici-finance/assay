@@ -808,6 +808,7 @@ func TestHookStatusReads(t *testing.T) {
 		`GH_TOKEN="$(cat "$(desktoken worker --repo o/n)")" gh pr view 1 --json status`,
 		`tokfile="$(desktoken "$role" --repo "$repo")"; GH_TOKEN="$(cat "$tokfile")" gh issue list -R "$repo" --limit 1 --json status`,
 		"if ! tokfile=\"$(desktoken \"$role\" --repo \"$repo\")\"; then\n  false\nelse\n  GH_TOKEN=\"$(cat \"$tokfile\")\" gh issue list -R \"$repo\" --limit 1 --json status\nfi",
+		`tokfile="$(desktoken --no-rotate "$role" --repo "$repo")"; GH_TOKEN="$(cat "$tokfile")" gh issue list -R "$repo" --limit 1 --json status`,
 		"PATH=$(desktoken worker); gh pr view 1 --json status",
 		`git status; gh pr list | grep "x -A" 123`,
 		`gh "$s" status --show-token`,
@@ -823,6 +824,51 @@ func TestHookStatusReads(t *testing.T) {
 		"gh auth status",
 		"gh auth status -t",
 		"git status && gh auth token",
+	} {
+		v, err := ambientRun(t, wt, "Bash", ambientBash(cmd))
+		requireAmbientRefusal(t, v, err, cmd)
+	}
+}
+
+// regression: #5046
+func TestHookStatusGitDirUnset(t *testing.T) {
+	// Through run(): `git -C <dir> status` and `unset` of names clear beside a
+	// listed read; a computed dir, another git option or an unset flag refuses.
+	_, wt := gitFixture(t)
+	t.Setenv("CLAUDE_PROJECT_DIR", wt)
+	ambientEnv(t, "verify-desk", "fixture-session")
+	for _, cmd := range []string{
+		"unset GH_TOKEN GITHUB_TOKEN; git -C /x/y status --porcelain --ignored; gh pr view 1 --json state",
+		"git -C /x/y status --porcelain --ignored && gh pr view 1 --json state",
+		"unset GH_TOKEN GITHUB_TOKEN && gh run view 1 --json status",
+	} {
+		ambientAllowed(t, wt, cmd)
+	}
+	for _, cmd := range []string{
+		"git -C $H status --porcelain --ignored; gh pr view 1",
+		"git -C a -c core.pager=x status; gh pr view 1",
+		"unset -f x; gh pr view 1 --json status",
+		`unset "$v"; gh pr view 1 --json status`,
+		"unset GH_TOKEN; gh auth status",
+		"git -C a status; gh auth token",
+	} {
+		v, err := ambientRun(t, wt, "Bash", ambientBash(cmd))
+		requireAmbientRefusal(t, v, err, cmd)
+	}
+}
+
+// regression: #6578
+func TestHookStatusUnsetMinted(t *testing.T) {
+	// Through run(): `unset` of a role mint's variable or of GH_CONFIG_DIR
+	// refuses beside a listed read; an unset before the mint still clears.
+	_, wt := gitFixture(t)
+	t.Setenv("CLAUDE_PROJECT_DIR", wt)
+	ambientEnv(t, "verify-desk", "fixture-session")
+	ambientAllowed(t, wt, `unset T; T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 --json status`)
+	for _, cmd := range []string{
+		`T=$(desktoken worker); unset T; GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
+		"GH_TOKEN=$(desktoken worker); unset GH_TOKEN; gh pr view 1 --json status",
+		"unset GH_CONFIG_DIR; gh pr view 1 --json status",
 	} {
 		v, err := ambientRun(t, wt, "Bash", ambientBash(cmd))
 		requireAmbientRefusal(t, v, err, cmd)

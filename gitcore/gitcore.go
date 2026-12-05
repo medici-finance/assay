@@ -609,13 +609,21 @@ type PushOpts struct {
 // convention the caller has to remember. Returns nil on success, including when the
 // remote was already up to date.
 func (r *Repo) Push(opts PushOpts) error {
+	_, err := r.PushUpdated(opts)
+	return err
+}
+
+// PushUpdated is Push that also reports whether the remote moved a ref. updated is false
+// when every refspec was already up to date (go-git's NoErrAlreadyUpToDate, which Push
+// folds into success), so a caller can tell a push that changed nothing from one that did.
+func (r *Repo) PushUpdated(opts PushOpts) (updated bool, err error) {
 	specs, err := buildRefSpecs(opts.RefSpecs, opts.Force)
 	if err != nil {
-		return err
+		return false, err
 	}
 	requires, err := buildRefSpecs(opts.RequireRemoteRefs, false)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	remote := git.NewRemote(r.repo.Storer, &config.RemoteConfig{
@@ -628,10 +636,13 @@ func (r *Repo) Push(opts PushOpts) error {
 		Force:             opts.Force,
 		RequireRemoteRefs: requires,
 	})
-	if err != nil && err != git.NoErrAlreadyUpToDate {
-		return fmt.Errorf("gitcore: push: %w", err)
+	if err == git.NoErrAlreadyUpToDate {
+		return false, nil
 	}
-	return nil
+	if err != nil {
+		return false, fmt.Errorf("gitcore: push: %w", err)
+	}
+	return true, nil
 }
 
 // ListOpts configures an in-process remote List (`git ls-remote` / the transport
@@ -751,6 +762,23 @@ func CommonDir(dir string) (string, error) {
 		return resolveSymlinksBestEffort(filepath.Clean(gitDir)), nil
 	}
 	return resolveSymlinksBestEffort(common), nil
+}
+
+// GitDir returns the git directory of the working tree containing dir, matching
+// `git rev-parse --absolute-git-dir`. For a linked worktree this is its OWN
+// .git/worktrees/<name> admin directory, never the common dir: the .git file's
+// `gitdir: <path>` pointer is read and its commondir is not followed. It spawns no
+// git process.
+func GitDir(dir string) (string, error) {
+	top, err := Toplevel(dir)
+	if err != nil {
+		return "", err
+	}
+	gitDir, _, err := resolveGitDir(top)
+	if err != nil {
+		return "", fmt.Errorf("gitcore: git-dir %s: %w", dir, err)
+	}
+	return resolveSymlinksBestEffort(filepath.Clean(gitDir)), nil
 }
 
 // resolveSymlinksBestEffort mirrors git's own `--path-format=absolute`, which always

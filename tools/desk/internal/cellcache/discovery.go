@@ -187,8 +187,9 @@ func LoadMarkedPolicy(root string) (*Policy, error) {
 // ever compose this root's policy again. That removal is the external proof
 // Recover asks an operator for; Reap is the recovery's orphan half.
 //
-// The lease set is re-read under the root's own lock at act time, and a root
-// with ANY active consumer record is refused — a sweep that learned "no
+// The lease set is re-read under the root's own lock at act time: records
+// proved stale by their holder lock are removed first (liveRecords), and a
+// root with ANY live consumer record is refused — a sweep that learned "no
 // consumers" earlier holds no proof now. A root that no longer exists is not
 // an error: the common case is a root that lived INSIDE the removed cell
 // directory and went with it, which is the best possible outcome.
@@ -209,7 +210,7 @@ func Reap(p Policy) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	active, aerr := m.active()
+	active, _, aerr := m.liveRecords(false)
 	if aerr == nil && len(active) > 0 {
 		aerr = fmt.Errorf("cache root has %d active consumer record(s); reaping an orphaned root requires none", len(active))
 	}
@@ -217,7 +218,7 @@ func Reap(p Policy) (bool, error) {
 		m.close()
 		return false, aerr
 	}
-	for _, name := range []string{"build", "mod", "gopath"} {
+	for _, name := range []string{"build", "mod", "gopath", tmpDir} {
 		if err := m.removeTree(name); err != nil {
 			m.close()
 			return false, err

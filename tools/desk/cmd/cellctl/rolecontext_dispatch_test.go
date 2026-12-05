@@ -203,7 +203,7 @@ func TestCodexUnboundKeysRefused(t *testing.T) {
 		key  string
 		role map[string]any
 	}{
-		{"memory_dir", map[string]any{"instructions": "context/worker.md", "memory_dir": "memory/pr-review-desk"}},
+		{"memory_dir", map[string]any{"instructions": "context/worker.md", "memory_dir": "memory/review-desk"}},
 		{"tools_off", map[string]any{"instructions": "context/worker.md", "tools_off": []string{"WebFetch"}}},
 		{"agents", map[string]any{"agents": []string{"builtin:lean-reviewer"}}},
 	} {
@@ -290,13 +290,13 @@ func TestBinaryDispatchRulesFlow(t *testing.T) {
 	review := reviewRole()
 	review["dispatch_instructions"] = map[string]string{"review": "rules/review.md"}
 	f.declareRoleContext(t, map[string]any{
-		"worker-desk":    map[string]any{"dispatch_instructions": map[string]string{"worker": "rules/worker.md"}},
-		"pr-review-desk": review,
+		"worker-desk": map[string]any{"dispatch_instructions": map[string]string{"worker": "rules/worker.md"}},
+		"review-desk": review,
 	})
 	dd := deskdispatchBinary(t)
 	for _, c := range []struct{ role, kit, file, item string }{
 		{"worker-desk", "worker", "rules/worker.md", "example-stream--30"},
-		{"pr-review-desk", "review", "rules/review.md", "example-repo--pr-42"},
+		{"review-desk", "review", "rules/review.md", "example-repo--pr-42"},
 	} {
 		t.Run(c.role, func(t *testing.T) {
 			r := f.dryRunDesk(t, c.role)
@@ -325,6 +325,17 @@ func TestBinaryDispatchRulesFlow(t *testing.T) {
 			}
 			for _, rel := range []string{"tools/dispatch-claim.sh", "tools/decision-issue.sh"} {
 				if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(rel)), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// A brief-shaped worker key names its brief, and deskdispatch reads it for the human
+			// gate (#6173): the scratch checkout carries that brief, not human-gated.
+			if c.kit == "worker" {
+				brief := filepath.Join(root, "docs", "streams", "example-stream", "brief-30-example.md")
+				if err := os.MkdirAll(filepath.Dir(brief), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(brief, []byte("---\nbrief: example-stream/30\ngate: model\n---\n\n# Example\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -427,7 +438,7 @@ func TestBinaryCheckDispatchRules(t *testing.T) {
 				t.Errorf("the MISS row does not name kit %s:\n%s", c.kit, r.stdout)
 			}
 			// Every role of the cell is refused, before a worktree exists.
-			for _, role := range []string{"worker-desk", "pr-review-desk"} {
+			for _, role := range []string{"worker-desk", "review-desk"} {
 				r := f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "example", role)
 				if r.code == 0 || len(launchArgv(r.stdout)) != 0 || !strings.Contains(r.stderr, "role worker-desk: dispatch_instructions") {
 					t.Errorf("desk %s should refuse: %+v", role, r)
@@ -530,7 +541,7 @@ func TestDispatchKeyAbsent(t *testing.T) {
 	f.writeCellFile(t, "rules/review.md", "# Review rules\n")
 	review := reviewRole()
 	review["dispatch_instructions"] = map[string]string{"review": "rules/review.md"}
-	f.declareRoleContext(t, map[string]any{"pr-review-desk": review})
+	f.declareRoleContext(t, map[string]any{"review-desk": review})
 	env = envOf(t, f, "worker-desk", exported...)
 	if _, ok := env[deskkit.EnvDispatchInstructions]; ok {
 		t.Errorf("a role with no dispatch_instructions carries a value: %v", env)
@@ -538,13 +549,13 @@ func TestDispatchKeyAbsent(t *testing.T) {
 	if !sameCell(env[cellstop.EnvCellDir]) {
 		t.Errorf("worker-desk %s = %q, want the cell's own directory", cellstop.EnvCellDir, env[cellstop.EnvCellDir])
 	}
-	env = envOf(t, f, "pr-review-desk", exported...)
+	env = envOf(t, f, "review-desk", exported...)
 	entries, err := deskkit.ParseDispatchInstructions(env[deskkit.EnvDispatchInstructions])
 	if err != nil || len(entries) != 1 || entries[0].Kit != "review" || strings.Contains(env[deskkit.EnvDispatchInstructions], "/example/elsewhere.md") {
-		t.Errorf("pr-review-desk value = %q (%v)", env[deskkit.EnvDispatchInstructions], err)
+		t.Errorf("review-desk value = %q (%v)", env[deskkit.EnvDispatchInstructions], err)
 	}
 	if !sameCell(env[cellstop.EnvCellDir]) {
-		t.Errorf("pr-review-desk %s = %q, want the cell's own directory", cellstop.EnvCellDir, env[cellstop.EnvCellDir])
+		t.Errorf("review-desk %s = %q, want the cell's own directory", cellstop.EnvCellDir, env[cellstop.EnvCellDir])
 	}
 }
 
@@ -563,7 +574,7 @@ func TestShippedExampleDispatchRules(t *testing.T) {
 	if err := json.Unmarshal(raw, &top); err != nil {
 		t.Fatal(err)
 	}
-	role := top.Roles["pr-review-desk"]
+	role := top.Roles["review-desk"]
 	ref := role.DispatchInstructions["review"]
 	if ref == "" || !contains(role.Agents, "builtin:lean-reviewer") {
 		t.Fatalf("the example review role should name a review dispatch file next to builtin:lean-reviewer: %+v", role)
@@ -582,7 +593,7 @@ func TestShippedExampleDispatchRules(t *testing.T) {
 		t.Fatalf("the example names %s, which is not shipped beside it: %v", ref, err)
 	}
 	f.writeCellFile(t, ref, string(body))
-	if err := os.MkdirAll(filepath.Join(f.cellDir, "memory", "pr-review-desk"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(f.cellDir, "memory", "review-desk"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	f.writeCellFile(t, "role-context.json", string(raw))
@@ -590,7 +601,7 @@ func TestShippedExampleDispatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the shipped example does not load: %v", err)
 	}
-	rc := d.Roles["pr-review-desk"]
+	rc := d.Roles["review-desk"]
 	if len(rc.Dispatch) != 1 || rc.Dispatch[0].Kit != "review" {
 		t.Fatalf("the example review role resolves no review entry: %+v", rc.Dispatch)
 	}
@@ -599,7 +610,7 @@ func TestShippedExampleDispatchRules(t *testing.T) {
 	if err := os.WriteFile(envPath, append(cellEnv, []byte("CELL_ROLE_CONTEXT=role-context.json\n")...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := f.dryRunDesk(t, "pr-review-desk")
+	r := f.dryRunDesk(t, "review-desk")
 	printed, ok := dryRunEnvValue(r.stdout)
 	if r.code != 0 || !ok {
 		t.Fatalf("the dry run prints no value line: %+v", r)

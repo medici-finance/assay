@@ -16,6 +16,13 @@ import (
 
 func landedFixture(t *testing.T, wrong bool) (string, string, string, map[string]string) {
 	t.Helper()
+	return landedFixtureRow(t, wrong, "true", func(string) string { return "pass exit=0" })
+}
+
+// landedFixtureRow is landedFixture with the one Verify row's command and its
+// witness Result cell chosen by the caller; result receives the witness tree.
+func landedFixtureRow(t *testing.T, wrong bool, command string, result func(tree string) string, extraVerifyRows ...string) (string, string, string, map[string]string) {
+	t.Helper()
 	root := t.TempDir()
 	workerName, workerEmail, err := deskkit.RoleWorktreeCommitIdentity("worker")
 	if err != nil {
@@ -31,7 +38,11 @@ func landedFixture(t *testing.T, wrong bool) (string, string, string, map[string
 	flGit(t, root, "config", "user.email", workerEmail)
 	files := map[string]string{
 		"docs/streams/vf/README.md":         "---\nstream: vf\nstatus: active\npriority: P1\ntrack: platform\n---\n\n# VF\n\n| # | Brief | Wave | Effort | Status | Verified | Reviewed |\n|---|---|---|---|---|---|---|\n| 01 | [check](brief-01-check.md) | 0 | S | implemented | — | 2026-09-22 human:alex |\n",
-		"docs/streams/vf/brief-01-check.md": "---\nbrief: vf/01\ntitle: Check\nwave: 0\ndepends: []\nunblocks: []\neffort: S\ngate: model\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\nissues: []\nschema: brief-v1\nauthored: 2026-09-22 by assay-worker-app[bot]\nsources: [fixture]\n---\n\n# Check\n\n## Verify\n| # | Command | Expect |\n|---|---|---|\n| 1 | `true` | exit 0 |\n\n## Evidence\n\n## Review\nGate: model.\n",
+		"docs/streams/vf/brief-01-check.md": "---\nbrief: vf/01\ntitle: Check\nwave: 0\ndepends: []\nunblocks: []\neffort: S\ngate: model\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\nissues: []\nschema: brief-v1\nauthored: 2026-09-22 by assay-worker-app[bot]\nsources: [fixture]\n---\n\n# Check\n\n## Verify\n| # | Command | Expect |\n|---|---|---|\n| 1 | `" + command + "` | exit 0 |\n\n## Evidence\n\n## Review\nGate: model.\n",
+	}
+	if len(extraVerifyRows) != 0 {
+		const brief = "docs/streams/vf/brief-01-check.md"
+		files[brief] = strings.Replace(files[brief], "\n\n## Evidence", "\n"+strings.Join(extraVerifyRows, "\n")+"\n\n## Evidence", 1)
 	}
 	write := func() {
 		t.Helper()
@@ -51,7 +62,7 @@ func landedFixture(t *testing.T, wrong bool) (string, string, string, map[string
 	flGit(t, root, "update-ref", "refs/remotes/origin/main", source)
 	runner := verifierName + " @ " + source[:12]
 	files["docs/streams/vf/README.md"] = strings.Replace(files["docs/streams/vf/README.md"], "| implemented | — |", "| verified | 2026-09-22 "+runner+" |", 1)
-	evidence := "\n| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| 1 | `true` | pass exit=0 | sha256:abcdef012345 | 2026-09-22 | " + runner + " (on-behalf-of human:alex) |\n\n**VERIFY: PASS**\n"
+	evidence := "\n| # | Command | Result | Output | Date | Runner |\n|---|---|---|---|---|---|\n| 1 | `" + command + "` | " + result(source[:12]) + " | sha256:abcdef012345 | 2026-09-22 | " + runner + " (on-behalf-of human:alex) |\n\n**VERIFY: PASS**\n"
 	files["docs/streams/vf/brief-01-check.md"] = strings.Replace(files["docs/streams/vf/brief-01-check.md"], "## Evidence\n", "## Evidence\n"+evidence, 1)
 	if !wrong {
 		flGit(t, root, "config", "user.name", verifierName)
@@ -131,12 +142,12 @@ func TestLandedHistory(t *testing.T) {
 					if flGit(t, landed, "rev-parse", "refs/remotes/origin/main") != flGit(t, root, "rev-parse", "refs/remotes/origin/main") {
 						t.Fatal("landed lint baseline differs from fetched main")
 					}
-					old, err := statusgenLintAt(root)
+					old, err := statusgenLintAt(root, childOptions{})
 					if baseline == "old" && (err != nil || len(old) == 0) {
 						t.Fatalf("frozen history should fail attribution, problems=%v err=%v", old, err)
 					}
 					verifiedClosureCheckFn = verifiedClosureCheckAt
-					err = guardVerifiedOutcomes(root, landed, target, nil, record, f, deskkit.ForgeRepo{}, head)
+					err = guardVerifiedOutcomes(root, landed, target, nil, record, f, deskkit.ForgeRepo{}, head, childOptions{})
 					if wrong {
 						if err == nil {
 							t.Fatal("worker-authored closure accepted")
@@ -145,11 +156,11 @@ func TestLandedHistory(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						introduced, err := lintDiffAt(landed, target, record)
+						introduced, err := lintDiffAt(landed, target, record, childOptions{})
 						if err != nil || len(introduced) != 0 {
 							t.Fatalf("lint diff=%v err=%v", introduced, err)
 						}
-						if err := gateVerifiedSidecarLanding(target, landed, nil, record, false); err != nil {
+						if err := gateVerifiedSidecarLanding(target, landed, nil, record, false, childOptions{}); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -277,19 +288,19 @@ func TestLandedRouting(t *testing.T) {
 				}
 				return landed, head, func() { cleaned = true }, nil
 			}
-			outcomeGuardFn = func(r, l, target string, before, after []byte, fg deskkit.Forge, fr deskkit.ForgeRepo, ref string) error {
+			outcomeGuardFn = func(r, l, target string, before, after []byte, fg deskkit.Forge, fr deskkit.ForgeRepo, ref string, options childOptions) error {
 				if r != root || l != landed || ref != head {
 					t.Fatal("closure guard lost source/landed separation")
 				}
 				return nil
 			}
-			lintDiffFn = func(r, target string, content []byte) ([]string, error) {
+			lintDiffFn = func(r, target string, content []byte, options childOptions) ([]string, error) {
 				if r != landed {
 					t.Fatal("lint staged on frozen home")
 				}
 				return nil, nil
 			}
-			verifiedClosureCheckFn = func(r, brief string) (closureVerdict, string, error) {
+			verifiedClosureCheckFn = func(r, brief string, options childOptions) (closureVerdict, string, error) {
 				if r != landed {
 					t.Fatal("sidecar gate used frozen home")
 				}
@@ -415,7 +426,7 @@ func TestLandedCrossRepo(t *testing.T) {
 					}
 				}
 				verifiedClosureCheckFn = verifiedClosureCheckAt
-				if err := guardVerifiedOutcomes(root, landed, target, nil, record, f, crossRepo, head); err != nil {
+				if err := guardVerifiedOutcomes(root, landed, target, nil, record, f, crossRepo, head, childOptions{}); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -570,10 +581,10 @@ func TestLandedOriginErrors(t *testing.T) {
 					t.Fatalf("unrelated closure blocked by origin: %v", err)
 				}
 				defer cleanup()
-				if _, err := checkVerifiedClosure(landed, "vf/01"); err != nil {
+				if _, err := checkVerifiedClosure(landed, "vf/01", childOptions{}); err != nil {
 					t.Fatal(err)
 				}
-				if problems, err := statusgenLintAt(landed); err != nil || len(problems) > 0 {
+				if problems, err := statusgenLintAt(landed, childOptions{}); err != nil || len(problems) > 0 {
 					t.Fatalf("unrelated closure lint=%v err=%v", problems, err)
 				}
 			})

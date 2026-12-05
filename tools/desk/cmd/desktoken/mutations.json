@@ -34,8 +34,8 @@
     {
       "name": "print the rotated token beside the path on the success route (the leak assertion must fire, with --forge still wired)",
       "file": "cmd/desktoken/gitlab.go",
-      "old": "\tfmt.Println(cred.Path)\n\treturn nil",
-      "new": "\tfmt.Println(cred.Path, cred.Secret.Reveal())\n\treturn nil"
+      "old": "\tfmt.Println(cred.Path)\n\tfmt.Fprintln(os.Stderr, gitlabCustodyNotice(rotate))\n\treturn nil",
+      "new": "\tfmt.Println(cred.Path, cred.Secret.Reveal())\n\tfmt.Fprintln(os.Stderr, gitlabCustodyNotice(rotate))\n\treturn nil"
     },
     {
       "name": "rename the rotated token over the custody PATH instead of the link's resolved target (a symlinked custody layout is replaced by a regular file and the provisioned file is stranded holding the invalidated token)",
@@ -107,7 +107,7 @@
       "name": "accept every private-key mode (the checker stops being a guard at all)",
       "file": "internal/credential/github.go",
       "old": "\treturn perm&0o004 == 0 && perm&0o022 == 0",
-      "new": "\treturn true"
+      "new": "\t_ = perm\n\treturn true"
     },
     {
       "name": "coverage: a failed repository page becomes a SHORT list read as complete (drop the exit-6 refusal; return the partial list)",
@@ -149,7 +149,7 @@
       "name": "drop the App-name half of the owner-sidecar comparison (two Apps on one account start sharing a token cache file)",
       "file": "internal/credential/installid.go",
       "old": "\treturn a == appName && strings.EqualFold(o, owner)",
-      "new": "\treturn strings.EqualFold(o, owner)"
+      "new": "\t_ = a\n\treturn strings.EqualFold(o, owner)"
     },
     {
       "name": "relax the cache probe's single-match rule to first-match (two distinct fresh candidates stop being ambiguous and one is picked)",
@@ -191,13 +191,13 @@
       "name": "drop the 404 invalidation route (a stale cached installation id fails every call for its whole TTL)",
       "file": "internal/credential/github.go",
       "old": "\t\tif installIDFromCache && errors.Is(xerr, ErrInstallationGone) && owner != \"\" {",
-      "new": "\t\tif false && errors.Is(xerr, ErrInstallationGone) && owner != \"\" {"
+      "new": "\t\tif false && installIDFromCache && errors.Is(xerr, ErrInstallationGone) && owner != \"\" {"
     },
     {
       "name": "unscope the 404 invalidation from cached ids (an operator's <PREFIX>_INSTALL_ID failure deletes a cache it never used)",
       "file": "internal/credential/github.go",
       "old": "\t\tif installIDFromCache && errors.Is(xerr, ErrInstallationGone) && owner != \"\" {",
-      "new": "\t\tif errors.Is(xerr, ErrInstallationGone) && owner != \"\" {"
+      "new": "\t\t_ = installIDFromCache\n\t\tif errors.Is(xerr, ErrInstallationGone) && owner != \"\" {"
     },
     {
       "name": "review SEC-1 — desktoken's GitLab calls follow redirects again (rotation and self-check forward PRIVATE-TOKEN)",
@@ -226,8 +226,20 @@
     {
       "name": "admit any scope at the lower boundary (a narrowed or widened token passes as the installation grant)",
       "file": "internal/credential/github.go",
-      "old": "\tif req.Scope != \"\" && req.Scope != ScopeInstallation {",
-      "new": "\tif false && req.Scope != \"\" && req.Scope != ScopeInstallation {"
+      "old": "\tif req.Scope != \"\" && req.Scope != ScopeInstallation && req.Scope != ScopeReadOnly {",
+      "new": "\tif false && req.Scope != \"\" && req.Scope != ScopeInstallation && req.Scope != ScopeReadOnly {"
+    },
+    {
+      "name": "admit a repository narrowing without the read-only scope (an installation-scope mint carries a repository it never narrows to)",
+      "file": "internal/credential/github.go",
+      "old": "\t} else if req.Repository != \"\" {",
+      "new": "\t} else if false && req.Repository != \"\" {"
+    },
+    {
+      "name": "accept any grant the forge returns as read-only (a write or admin grant is written and handed to the run)",
+      "file": "internal/credential/readonly.go",
+      "old": "func ReadOnlyGrantOK(perms map[string]string) bool {\n\tif len(perms) == 0 {",
+      "new": "func ReadOnlyGrantOK(perms map[string]string) bool {\n\treturn true\n\tif len(perms) == 0 {"
     },
     {
       "name": "stop requiring the Guard adapter (a caller with no guard mints with no kill-switch)",
@@ -264,6 +276,30 @@
       "file": "internal/credential/github.go",
       "old": "\t_ = WriteTokenCache(PermsPath(tokenPath), b.String(), nil)",
       "new": "\t_ = os.WriteFile(PermsPath(tokenPath), []byte(b.String()), 0o600)"
+    },
+    {
+      "name": "stat the --ttl cache through a link again (a symlink at the cache path reports the TTL and age of whatever it points at, #1573)",
+      "file": "cmd/desktoken/desktoken.go",
+      "old": "\t_, fi, err := deskkit.LstatCustody(tokenPath, deskkit.CustodyNoLinks)",
+      "new": "\tfi, err := os.Stat(tokenPath)"
+    },
+    {
+      "name": "drop the GitLab custody notice (a caller is no longer told the printed path is the only copy, so it may delete it as scratch and lock the role out)",
+      "file": "cmd/desktoken/gitlab.go",
+      "old": "\tfmt.Fprintln(os.Stderr, gitlabCustodyNotice(rotate))",
+      "new": "\t_ = gitlabCustodyNotice"
+    },
+    {
+      "name": "read the POST answer uncapped (the access_tokens mint, incl. the read-only one, reads an over-cap body to its end while GET keeps the cap, #6780)",
+      "file": "internal/credential/github.go",
+      "old": "\tbody, err := readCappedResponse(resp.Body)",
+      "new": "\tread := readCappedResponse\n\tif method == \"POST\" {\n\t\tread = io.ReadAll\n\t}\n\tbody, err := read(resp.Body)"
+    },
+    {
+      "name": "read the DELETE answer uncapped (the revoke reads an over-cap body to its end while GET keeps the cap, #6780)",
+      "file": "internal/credential/github.go",
+      "old": "\tbody, err := readCappedResponse(resp.Body)",
+      "new": "\tread := readCappedResponse\n\tif method == \"DELETE\" {\n\t\tread = io.ReadAll\n\t}\n\tbody, err := read(resp.Body)"
     }
   ]
 }

@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,7 +34,8 @@ type ScanLoop struct {
 	// look like a property of the INBOUND repo, so an issue on a read-only-scope repo dead-ended.
 	ScanTarget string
 	// WorktreeBase is the ABSOLUTE directory scan worktrees are cut under. It must sit outside
-	// Root — the isolation guard refuses otherwise.
+	// Root — the isolation guard refuses otherwise. Empty means the sanctioned worktree prefix
+	// (defaultScanWorktreeBase).
 	WorktreeBase string
 	// Policy is the coalesce window.
 	Policy CoalescePolicy
@@ -51,6 +51,14 @@ type ScanLoop struct {
 	// one". An error means the answer could not be read, and the scan dispatch is refused rather
 	// than cutting a possible duplicate. It is consulted only for the scan-carrier lane.
 	OpenPR func() (*OpenScanPR, error)
+	// Carriers reports every open scan carrier by this App on the scan target (carriers.go). The
+	// scan dispatch excludes the placeholders they already carry, so a fresh carrier is never a
+	// superset of a sealed one. nil means none is known. An error refuses the scan dispatch: the
+	// full delta is never written on an unread answer.
+	Carriers func() ([]OpenScanPR, error)
+	// CarrierFiles reads the files one open carrier carries. Required whenever Carriers names a
+	// carrier other than the one being written to.
+	CarrierFiles func(number int) ([]deskkit.ChangedFile, error)
 	// Exec is the lanes' process seam. nil = run for real.
 	Exec Exec
 	// Write is the lanes' file seam (the captured title and body). nil = write for real.
@@ -158,6 +166,19 @@ func (s *ScanLoop) park(dispatchID string) {
 		s.parked = map[string]bool{}
 	}
 	for _, m := range s.membersOf(dispatchID) {
+		s.parked[m] = true
+	}
+}
+
+// parkMembers parks named inbound items directly — the members of a batch the lane could not
+// credit with an exit, while the rest of the batch lands.
+func (s *ScanLoop) parkMembers(ids []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.parked == nil {
+		s.parked = map[string]bool{}
+	}
+	for _, m := range ids {
 		s.parked[m] = true
 	}
 }
@@ -535,6 +556,13 @@ func (s *ScanLoop) Dispatch(it loopengine.Item, tier loopengine.Tier) (loopengin
 			req.Branch = open.Branch
 		}
 	}
+	if lane.Name() == LaneScanCarrierPR {
+		carried, err := s.carriedPaths(req.Branch)
+		if err != nil {
+			return nil, err
+		}
+		req.Carried = carried
+	}
 
 	outcome, lerr := lane.Execute(req)
 	fmt.Fprintf(s.emit(), "\n=== DISPATCH %s (tier=%s lane=%s) ===\n", it.ID, tier, lane.Name())
@@ -610,12 +638,25 @@ func (s *ScanLoop) Land(r loopengine.Result) error {
 	// lane's outward write has happened, so every member still gets its ledger entry and its audit
 	// `land` line, and the failures are reported together once the batch is landed.
 	var recordErrs []error
+	// A member the scan wrote no placeholder for has not left by the placeholder exit (#6601): no
+	// ledger entry, no audit line, no exit record. It is parked, so the pass report names it under
+	// EMITTED with the land command for its real disposition, and the leak check does not count it.
+	unwritten := map[string]bool{}
+	for _, m := range outcome.Unwritten {
+		unwritten[m] = true
+	}
+	if len(unwritten) > 0 {
+		s.parkMembers(outcome.Unwritten)
+	}
 	for _, member := range members {
+		if unwritten[member] {
+			continue
+		}
 		rec := ExitRecord{
 			ItemID:   member,
 			Exit:     exit,
 			Lane:     outcome.Lane,
-			Artifact: firstNonEmpty(r.Artifact, outcome.Artifact),
+			Artifact: firstNonEmpty(outcome.MemberArtifacts[member], r.Artifact, outcome.Artifact),
 			Verdict:  r.Verdict,
 		}
 		if err := s.Ledger().Record(rec); err != nil {
@@ -684,17 +725,21 @@ var newPassToken = func() string {
 }
 
 // worktreeFor is the pass's isolated scan worktree. The path is ABSOLUTE and outside the target
-// checkout; both are re-checked by the lane's own guard before anything runs.
+// checkout; both are re-checked by the lane's own guard before anything runs. With no
+// WorktreeBase it sits under the sanctioned worktree prefix (defaultScanWorktreeBase), so a
+// worktree the lane has to retain can be removed through the sanctioned tooling. A base that
+// cannot be resolved yields "", which the lane's guard refuses before anything runs.
 func (s *ScanLoop) worktreeFor(loopengine.Item) string {
 	base := s.WorktreeBase
 	if base == "" {
-		abs, err := filepath.Abs(s.Root)
+		def, err := defaultScanWorktreeBase(s.Root)
 		if err != nil {
 			return ""
 		}
-		base = filepath.Dir(abs)
+		base = def
 	}
-	return filepath.Join(base, "intake-scan-"+sanitizeSegment(s.passName()))
+	leaf := scanWorktreeLeaf + sanitizeSegment(s.passName())
+	return filepath.Join(base, leaf)
 }
 
 // branchFor is the pass's scan branch. It is time-suffixed on purpose: the bounded coalesce window
@@ -718,10 +763,6 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// placeholderNameRe matches a placeholder file for issue NN, with or without the repo-name stem
-// foreign-repo placeholders carry so numbers from different repos never collide.
-var placeholderNameRe = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9-]*-)?issue-([0-9]+)\.md$`)
-
 // HasPlaceholder reports whether local state already carries a placeholder for this item. It is a
 // LOCAL read by design: the mechanical/judgment split must not depend on a second network call that
 // could disagree with the one that produced the queue.
@@ -738,22 +779,11 @@ func HasPlaceholder(root, repo string, number int) (bool, error) {
 	if err != nil {
 		return false, deskkit.Unverifiable("scanloop: cannot read the placeholder state under "+dir, err)
 	}
-	want := strconv.Itoa(number)
-	short := repo
-	if _, name, ok := strings.Cut(repo, "/"); ok {
-		short = name
-	}
+	// This repo's own stem (the slug's LAST segment, so a GitLab nested group `group/sub/project`
+	// is `project-issue-N.md`, #6601), or the bare `issue-N.md` when this IS the home repo — a bare
+	// placeholder is the home repo's, never another repository's issue of the same number (#7023).
 	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		m := placeholderNameRe.FindStringSubmatch(e.Name())
-		if m == nil || m[1] != want {
-			continue
-		}
-		stem := strings.TrimSuffix(e.Name(), "-issue-"+want+".md")
-		if stem == e.Name() || stem == short {
-			// Either the bare `issue-NN.md` form (the home repo) or this repo's own stem.
+		if !e.IsDir() && matchesPlaceholder(e.Name(), repo, number) {
 			return true, nil
 		}
 	}

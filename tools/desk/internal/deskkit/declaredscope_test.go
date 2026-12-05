@@ -25,6 +25,8 @@ func TestDeclaredReceiptForms(t *testing.T) {
 		// regression: #3817 — annotation inside the path's code span.
 		"files:\n- `tools/a.go (planned)`\n- `tools/pkg/ (new synthetic fixtures)`",
 		"files: `tools/a.go (new)`, `tools/pkg/ (planned)`: commentary `tools/not-declared.go`",
+		// regression: #5807 — a NEW marker word before a code-span path.
+		"files:\n- `tools/a.go` + NEW `tools/pkg/` (planned) — commentary `tools/not-declared.go`",
 	} {
 		t.Run(decl, func(t *testing.T) {
 			tree := wakeTestTree()

@@ -7,6 +7,26 @@ milestone is an observable supported outcome, not a wave label or a renamed task
 A small standalone fix need not acquire an artificial milestone; preserve adequate
 existing scope and explain absent outcome stages where material.
 
+## Plan through first use when it can change the design
+
+When a consequential design choice depends on how the work behaves in use, make the
+first useful run the default point to decide what to build next. Use the existing
+spec and brief sections. This applies even to a single brief without a milestone record.
+
+**Spec author.** Identify who will use the smallest end-to-end slice, what they will
+try in which environment, and the assumption that run can test. Name the evidence the
+run can supply and the result that would justify expanding, revising or stopping the
+work. Keep the eventual support promise and its acceptance criteria visible.
+
+**Brief author.** Specify the work through that first use in enough detail to run it.
+Name who will read the evidence and choose the next brief. Leave later outcomes in
+the spec when their implementation depends on the result. Work whose design is settled
+or can proceed independently can have executable briefs now.
+
+After the run, the named owner records in the existing handoff which brief to write,
+keep, amend or drop, and links the evidence that led to that choice. If the run did not exercise
+the assumption, record what evidence is missing before committing the dependent work.
+
 ## Controlling contracts and support check
 
 Read the relevant source revision of the

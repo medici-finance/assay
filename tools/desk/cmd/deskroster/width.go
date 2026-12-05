@@ -143,13 +143,13 @@ func setReserve(rawLoop string, reserve map[string]int, setBy string, now time.T
 // --verbose adds the ceiling and the width's own source on stderr, as before.
 func cmdWidth(args []string) error {
 	fs := flag.NewFlagSet("width", flag.ContinueOnError)
-	role := fs.String("role", "", "Loop whose pool width to read (e.g. worker-desk, pr-review-desk)")
+	role := fs.String("role", "", "Loop whose pool width to read (e.g. worker-desk, review-desk)")
 	verbose := fs.Bool("verbose", false, "Also print where the width came from and the ceiling that bounds it")
 	reserve := fs.String("reserve", "", "SET this loop's per-class concurrency reservation, e.g. resume=2,rework=1 "+
 		"— a floor of slots held for resume/rework items so fresh dispatch cannot crowd them out even under a "+
 		"full pool; never idles a slot when no reserved-class item is waiting; refused when the sum would "+
 		"consume the whole width")
-	session := fs.String("session", "", "Session name for --reserve's attribution (env: $DESK_SESSION or $CLAUDE_SESSION_ID)")
+	session := fs.String("session", "", "Session name for --reserve's attribution; wins over $DESK_SESSION and $CLAUDE_SESSION_ID")
 	// `width --help` prints the flag surface (including --reserve) and exits 0, discoverable
 	// from the subcommand itself rather than only the top-level usage — the same shape
 	// `fanoutloop plan --help` uses. Checked BEFORE Parse: flag.ErrHelp from Parse itself would

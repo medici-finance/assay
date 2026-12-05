@@ -84,16 +84,18 @@ rejects_unechoed() {
 # ================================================ the four outcomes accepted ==
 if want accepts-four-outcomes; then
   echo "accepts-four-outcomes — one well-formed line per outcome"
-  accepts "tick role=pr-review-desk outcome=ok swept=14 acted=2 filed=0 duration=612" \
+  accepts "tick role=review-desk outcome=ok swept=14 acted=2 filed=0 duration=612" \
     "ok, with a numeric sweep and at least one act"
-  accepts "tick role=pr-review-desk outcome=noop swept=14 acted=0 filed=0 duration=47" \
+  accepts "tick role=review-desk outcome=noop swept=14 acted=0 filed=0 duration=47" \
     "noop, with a numeric sweep and no act"
+  accepts "tick role=pr-review-desk outcome=ok swept=14 acted=2 filed=0 duration=612" \
+    "ok, from a window still presenting the retired review-desk name"
   accepts "tick role=worker-desk outcome=could-not-check swept=- acted=0 filed=1 duration=39" \
     "could-not-check, with swept unknown"
   accepts "tick role=verify-desk outcome=refused swept=0 acted=0 filed=0 duration=8" \
     "refused, before any sweep"
   # Every role that has a standing loop must be spellable.
-  for role in the-desk intake-desk worker-desk pr-review-desk verify-desk; do
+  for role in the-desk intake-desk worker-desk review-desk pr-review-desk verify-desk; do
     accepts "tick role=$role outcome=noop swept=0 acted=0 filed=0 duration=1" \
       "role $role is accepted"
   done
@@ -202,7 +204,7 @@ fi
 
 if want rejects-zero-for-unknown; then
   echo "rejects-zero-for-unknown — a blind pass may not report a count it never took"
-  rejects "tick role=pr-review-desk outcome=could-not-check swept=0 acted=0 filed=0 duration=39" \
+  rejects "tick role=review-desk outcome=could-not-check swept=0 acted=0 filed=0 duration=39" \
     "could-not-check with swept=0 is rejected" "requires swept=-"
   # The mutation this guards against: widening the rule to accept any count for
   # could-not-check. That reintroduces exactly the line above, which reads as
@@ -213,19 +215,19 @@ fi
 
 if want rejects-unknown-for-completed; then
   echo "rejects-unknown-for-completed — noop is a POSITIVE claim about the queue"
-  rejects "tick role=pr-review-desk outcome=noop swept=- acted=0 filed=0 duration=47" \
+  rejects "tick role=review-desk outcome=noop swept=- acted=0 filed=0 duration=47" \
     "noop with an unknown sweep is rejected" "never noop"
-  rejects "tick role=pr-review-desk outcome=ok swept=- acted=2 filed=0 duration=47" \
+  rejects "tick role=review-desk outcome=ok swept=- acted=2 filed=0 duration=47" \
     "ok with an unknown sweep is rejected"
 fi
 
 if want rejects-ok-without-act; then
   echo "rejects-ok-without-act — ok means something landed"
-  rejects "tick role=pr-review-desk outcome=ok swept=3 acted=0 filed=0 duration=12" \
+  rejects "tick role=review-desk outcome=ok swept=3 acted=0 filed=0 duration=12" \
     "ok with acted=0 is rejected" "requires acted >= 1"
-  rejects "tick role=pr-review-desk outcome=ok swept=3 acted=- filed=0 duration=12" \
+  rejects "tick role=review-desk outcome=ok swept=3 acted=- filed=0 duration=12" \
     "ok with an unknown act count is rejected"
-  accepts "tick role=pr-review-desk outcome=ok swept=3 acted=1 filed=0 duration=12" \
+  accepts "tick role=review-desk outcome=ok swept=3 acted=1 filed=0 duration=12" \
     "ok with exactly one act is accepted"
 fi
 
@@ -311,7 +313,7 @@ if want contract-citation; then
 
   # Every role with a standing loop must carry the pointer, exactly once. More
   # than once is a paraphrase creeping in beside the derived block.
-  for role in the-desk intake-desk worker-desk pr-review-desk verify-desk; do
+  for role in the-desk intake-desk worker-desk review-desk verify-desk; do
     body="$SKILLS/$role/SKILL.md"
     n=$(grep -c 'references/tick-contract\.md' "$body" 2>/dev/null || true)
     # The one citation is a markdown link whose label is the same path, so the

@@ -1,19 +1,19 @@
 ---
 name: verify-desk
-description: Run the post-merge VERIFY role of the process desk — the standing window that drains the "Awaiting verification / review" queue. Merging a brief-PR does NOT complete it; a NON-implementer must run the brief's Verify table on merged main, fill Evidence, and advance implemented-to-verified-to-done. Use when starting/resuming the verify window, when asked to "run the verifier loop / drain the awaiting queue / verify merged briefs / turn merged into done", or when the coordinator delegates the verify half. Mirrors pr-review-desk but POST-merge. Role window, no persona (Bob belongs to the-desk only); driver human:<name>.
+description: Run the post-merge VERIFY role of the process desk — the standing window that drains the "Awaiting verification / review" queue. Merging a brief-PR does NOT complete it; a NON-implementer must run the brief's Verify table on merged main, fill Evidence, and advance implemented-to-verified-to-done. Use when starting/resuming the verify window, when asked to "run the verifier loop / drain the awaiting queue / verify merged briefs / turn merged into done", or when the coordinator delegates the verify half. Mirrors review-desk but POST-merge. Role window, no persona (Bob belongs to the-desk only); driver human:<name>.
 ---
 
 # Verify Desk
 
 The **post-merge verify half** of the four-role pipeline: worker-desk implements behind draft PRs →
-pr-review-desk reviews and flips ready → **human:<name> merges** → **verify-desk** (this skill, its own
+review-desk reviews and flips ready → **human:<name> merges** → **verify-desk** (this skill, its own
 window) runs each merged brief's Verify table on merged main as a NON-implementer, fills Evidence,
 advances `implemented → verified → done`. Merging is deployment frequency, not completion, and an
 unwatched Awaiting queue is how briefs rot at `implemented`; this loop is the **Change Lead Time** fix
 and the **Change Failure Rate** sensor (the `docs/streams/verify-outcomes/` record directory is its
 input — one file per outcome, since #882; a legacy `verify-outcomes.jsonl` line still counts for as
 long as that log is not yet retired). It does not run the
-PR event watcher (`capability:durable-monitor`) — that is pr-review-desk's.
+PR event watcher (`capability:durable-monitor`) — that is review-desk's.
 
 **The stream board is a derived, generated surface** — this
 desk's deliverable is the witness (the Evidence row, the verifyrun log, the App approval); it never
@@ -29,7 +29,9 @@ hand-edits a board cell, and the board follows the witness.
 > Disposable task output follows [desk-shell.md §Managed task scratch](../../references/desk-shell.md#managed-task-scratch). Use inherited owned scratch, complete canonical evidence handoff before acknowledgment, and let the runtime reclaim it. A delegated agent must never acknowledge its parent’s scratch.
 
 
-> The loop-continuity note this role writes at each iteration boundary and before any long wait — nine sections, re-probe rather than cache — is [`../../references/standing-note.md`](../../references/standing-note.md).
+> The loop-continuity note this role writes at each iteration boundary and before any long wait — nine sections, re-probe rather than cache, every carried hold naming its source on the same line and re-checked at the next fresh sweep (lifted only when its own lift condition is met or the identity that set it releases it; a hold whose source cannot be read, or cannot be found, is kept and reported, never dropped) — is [`../../references/standing-note.md`](../../references/standing-note.md).
+
+> In a cell, a drain asks this role for a handoff record before it is stopped, and the next boot reads it before the first sweep. The record's five sections, where it lives, how it is reconciled and marked read, and how each hold it carries is re-checked against its source are in [`../../references/handoff-note.md`](../../references/handoff-note.md).
 
 > Procedure every desk role shares — liveness, supervision and context, worktree hygiene, the driver-act runsheet entry — is stated once in [`../../references/desk-common.md`](../../references/desk-common.md); read it at boot. Hard gates never move there: they stay resident in this body.
 
@@ -139,7 +141,21 @@ Before any Verify row or model-attested result, the verifier runs `deskdispatch
 enforces that same execution-phase check; the Evidence verb runs the landing-phase check
 at its `--root`, so the desk lands from the dispatched verifier home (see **Landing**
 below), never from its own checkout. Retain the returned exact run/source/model/tier
-binding in Evidence and the Evidence draft handoff. An edited record, changed source or
+binding in Evidence and the Evidence draft handoff. The Evidence and the handoff each
+also carry this one line, verbatim and on its own line:
+`Ran by: non-implementer verifier on merged main`. The admission receipt does not stand in
+for it, and neither does a paraphrase ("a verifier who did not implement the brief"): the
+fixed phrase is how a reader sees that verifier ≠ author without decoding the receipt.
+Place it after one blank line that follows the last trailer line of the witness (the
+attestation line, or on a container witness the `Admission-Bracket:` line): a line
+directly under the trailer run reads as one more table row, which stops a later clean
+re-run from clearing an earlier held entry. On a container witness the closed file's
+bracket digest covers the witness header down to the `Admission-Bracket:` line, so the
+line goes after that bracket line, never inside the bracketed span, and the closed
+file's bytes still land unchanged up to it. The line is a statement, not evidence: no
+tool reads it and anyone can write it, so credit rests only on `credit=credited`. Write
+it only when it is true; a run by the implementer, or not on merged main, is void as
+verification and carries no such line. An edited record, changed source or
 changed Verify commands stops the run. The verifier edits only the brief's Evidence
 section and never the stream index: any stream-index change in the home refuses the
 execution-phase check, so a verifier that edits its own row loses the run. After the
@@ -169,10 +185,16 @@ with no edit to the home between the steps:
 
 1. Host open: `statusgen verifyrun --open-bracket --root <home> --brief <path> --out
    <receipt>`, with `<receipt>` outside the home. It runs the check, digests the home's
-   tree and writes the receipt. A refused check writes nothing.
+   tree and writes the receipt. A refused check writes nothing. When the home lists Go
+   module roots in `images/verify-runner/go-module-roots.txt`, add `--module-cache
+   <dir>`, a new empty directory outside the home (never the host's own module cache):
+   the step downloads those modules there against the home's `go.sum` and prints the
+   container flags that mount the cache read-only. A failed download is could-not-check;
+   never fall back to the image's baked cache.
 2. Container run: `statusgen verifyrun --sandbox=container-netns --brief <path>
    --admission-receipt <receipt> --container-image-digest sha256:<64 hex> --witness
-   <file>`, with the receipt mounted read-only and `<file>` a new file outside the home.
+   <file>`, with the receipt mounted read-only, the flags the open step printed, and
+   `<file>` a new file outside the home.
    It refuses before any row unless the mounted root digests to the receipt's tree, and
    refuses after the rows if they changed it, writing no attestation or `Tree-Digest`.
    Without a receipt it refuses outright.
@@ -229,8 +251,9 @@ bytes the receipt admits. `--credit` credits such a span only when both reposito
 repository checks: the tracking repository, where the record lives, is the brief's own, and the
 source repository (`source-repo=`) is in the configured repository set; otherwise it answers
 `credit=not-credited`. A linked
-worktree's git directory is not mounted in the container, so rows that need git history
-run on the host.
+worktree's git directory is not mounted in the container unless the open step took
+`--git-history <dir>` and the container mounts that directory read-only as printed; without
+it, rows that need git history run on the host. Pass the `--user` flag the open step prints.
 
 When a Verify table mixes container-witnessable rows with host-only rows, assemble its
 Evidence with `statusgen verifyrun --rows <id>[,<id>...]`, which runs and records only the
@@ -241,16 +264,49 @@ are **disjoint** and together cover the whole table. Either landing order works;
 tables in the same run before its verdict line. Before that verdict, `statusgen verifyrun
 --check <brief>` must accept the whole table: every owed row is satisfied and supplemental
 rows remain explicitly uncredited. `--bracket-digest` must report `verdict=match` for the
-container bracket. Never hand-paste or fence a witness table. `--rows`
+container bracket. Keep each emitted attestation attached to its own table. The host and
+container attestations must both name the same admission. After landing both witnesses,
+the admitted verifier submits the verified outcome and board row together with
+`deskevidence --outcome-record <record.json> --flip-verified`. Never hand-paste or fence a witness table. `--rows`
 narrows a run, never an audit: `--check` covers the whole table, the last witness for a row
 wins, and the credit rule above is unchanged. A bad selector (an unknown, empty, repeated or
 shared ID, a table with no `#` column, or `--rows` with an audit or bracket step) is refused
 before any row runs.
 
+A row in the rule-51 class (`docs/brief-rules.md` rule 51: its command is exactly a repo-wide
+`statusgen [--root .] --lint`, or `cd statusgen && go run . --root .. --lint`, with no
+`--diff-base` and no other text, and its Expect is a clean exit) is red offline wherever a
+closed brief carries an `Acceptance-Transition:` record. Run the admitted host run with
+`statusgen verifyrun --rule51`. For each such row the offline run records red, it also runs
+`--root . --lint --acceptance-forge` under the run's verifier read credential and stamps the
+row's own witness (`rule51=… forge-rc=… pin=… cred=verifier-run-read cred-digest=… stamp=…`).
+The authored command and its offline result are unchanged. `verifyrun --check` and the
+closure gate credit that row only when the stamp binds to the witness, the forge run exited 0
+with `LINT: PASS`, the pin is a release tag and the tree is clean. A prose or hand-table
+citation of a forge run is never credited.
+
+For cross-repository coverage, host witnesses bind the whole tracking tree at the
+admitted tracking-source. Any non-bookkeeping change there holds them at closure
+and every later board read, requiring a fresh admitted run. Keep summaries in prose
+or tables without Date/Runner headers, which the closure reader reserves for run
+records. Repair a malformed summary through a fresh admitted run and append its
+native evidence and verdict through `deskevidence`; retain the earlier record.
+
 With `--acceptance-record`, execute the protected host rows in **one** host invocation on a
 clean committed source, before inserting uncommitted Evidence. Include every supplemental
 row so the producer records `author-added; no acceptance credit`. Select these host rows
 with `--rows`; use `--acceptance-forge` when the descriptor names an approved transition.
+An admitted run reads that approval only with a read-only verifier credential it mints for
+itself through `desktoken` on `PATH`, and revokes when the run ends. It ignores `GH_TOKEN` and
+the stored login, and with no such credential the read is could-not-check.
+A chain descriptor carries `Acceptance-Transition: link=<k> amendment=<sha> approval=<url>`
+for each contiguous link after the one `Verification-Table:` line. Draft each link's
+exact v2 payload for the driver; never post an approval. Link 1 alone may retain a v1
+approval under its existing rules. The shared plan derives `Command`, `Expect` or
+`Command+Expect` changes, and every original witness must follow the final amendment.
+For a whole plain-shell replacement in an automated `sh` check, inspect both
+raw Git cells and draft the explicit v2 `ID:PlainCommand` token. Every other
+cell must match. Legacy approvals and `ID:Command` keep their existing scope.
 Then bracket the disjoint container-witnessable rows on that same source and land the
 closed witness through the sanctioned Evidence path. The selections together cover the
 whole protected table, and the assembled run carries exactly one `Verification-Table:`
@@ -258,10 +314,25 @@ descriptor. A second protected host invocation duplicates that descriptor or mov
 source and cannot close. Container execution may precede the host invocation if its
 witness remains outside the home and the home stays clean; inserting it first makes the
 protected host execution refuse. Never rewrite witness cells or receipt fields to make
-sources agree. The container executes the current table, so a row whose current definition
+sources agree. Outside a transition bracket, container rows execute the current table, so a row whose current definition
 differs from its owed original definition still needs the existing protected acceptance
 route; mixed assembly does not exempt that obligation. The whole-table audit and bracket
 credit checks above remain mandatory.
+
+A protected or transition record may instead run inside a closed **container-netns transition bracket** opened and closed with the same `--acceptance-record` descriptor.
+The host steps plan through the canonical protected-acceptance evaluator and re-read
+transition approval with `--acceptance-forge`; the container refuses that forge flag.
+Inside the bracket the container executes the receipt's planned table, not the current
+table, preserving every unamended Command and Expect and marking supplemental rows
+`author-added; no acceptance credit`. Close re-plans and compares the descriptor,
+source, exact table, changes and witness commands before appending the bracket.
+`deskdispatch --check-verifier` runs only on the dispatch host; checking on another
+runtime still refuses `environment changed since admission: runtime`. Never re-admit
+inside the runner. `--in-container`, `--check` and cross-repository admission with the
+record stay refused. Protected container execution requires explicit `--root` and
+refuses `--fail-first`: baseline history is outside the bound plan; keep baseline
+qualification on the host. Credit is unchanged: `credit=credited` only, never digest match
+alone. Independent whole-table verification and human closure gates remain required.
 
 On failed pre-work stamping, no verifier prompt is emitted and the claim is released.
 Keep the retained worktree for recovery; return its real dispatch receipt to the coordinator
@@ -299,13 +370,24 @@ existing grants.
 1. **`verifyloop plan --root <repo>`** from `$WT`: the deterministic scheduler prints the Awaiting
    queue, each item's tier, and the exact dispatch instruction (or human-route note). It spawns nothing
    and writes nothing. **Do not hand-compute the queue** — the plan IS the worklist.
-2. **Dispatch what it prints**, one verifier per item, via `deskdispatch <item-key> --kit verifier --model <actual-model> --tier <selected-tier> --brief <path>`
-   (claim → worktree → roster → decision gate → model stamp → prompt). Tier 1 (`implemented`, empty
+2. **Dispatch what it prints**, one verifier per item, via `deskdispatch <item-key> --kit verifier --model <actual-model> --tier <selected-tier> --brief <path> --perf-work '{"kind":"brief","repo":"<owner/repo>","brief":"<qualified-brief-id>"}'`
+   (claim → worktree → roster → decision gate → model stamp → prompt).
+   For a cross-repository item the plan prints the full `deskdispatch … --kit verifier --repo
+   <deliverable> --root <deliverable checkout> --claim-root <tracking checkout> --brief <path>`
+   line; dispatch exactly that (filling in model and tier, and adding the step's `--perf-work` ref). It claims in the tracking repo, runs
+   the rows against the deliverable, and lands Evidence and the outcome record in the tracking repo.
+   `<qualified-brief-id>` is the brief file's frontmatter `brief:` value with the number's leading
+   zeros dropped (deskkit `PerfBriefRef`): `assay:assay:desk-supervision:37`, or
+   `assay:assay:graph-execution:2` for graph-execution/02. perfrec silently drops a work ref
+   carrying the `<stream>/<NN>` key or a zero-padded number, and then `deskperf reruns` has no
+   cost row to join. The work ref is local perf context only. It changes nothing about what is
+   credited. Tier 1 (`implemented`, empty
    Evidence) before Tier 2 (`verified → done` closes), oldest-first within a tier; Tier 2 is never
    hidden — a filtered-out free close becomes permanent debt. A brief whose Verify table carries ≥4
    risk-bearing rows fans out into per-row sub-verifications inside that dispatched pass (the
    table-size branch — see **Verification quality** below), still one verifier session per item.
-3. **Land each verdict as it returns** via `deskevidence` (below) — never a wave buffered to the end.
+3. **Land each verdict as it returns**, by **Landing** (below): the verdict lane where armed,
+   `deskevidence` otherwise — never a wave buffered to the end.
    **How many verifiers may be in flight at once is `deskroster width --role verify-desk`, re-read
    every tick.** This desk's declared default is the MEASURED SAFE WIDTH — the shipped default in
    the tools' width table is the number (measured: a parallel drain of six ran a full window
@@ -323,8 +405,8 @@ existing grants.
    round summary ("all N of this round landed") is not a stopping point.** Standing down is not
    something a turn drifts into — before ANY wrap-up the stand-down checklist below is printed,
    every line answered, and a `no` on any line means the turn continues with the next batch
-   instead. `verifyloop verdict` is the deterministic-runner half; filing its signed payload is
-   the autonomous cutover, `gate: human`.
+   instead. `verifyloop verdict` composes and signs the verdict; the project's verdict filer files
+   it (**Landing**).
 
    **Stand-down checklist — printed before any wrap-up, never satisfied by a summary line:**
    ```
@@ -411,7 +493,7 @@ delivered the brief, as `{repo, number, merge_sha}`; or an explicit `prs: []` wi
 `strong`, equal to your admitted tier; never a model name), `started` and `finished` (RFC3339 UTC,
 `started <= finished <= ts`), plus the existing `rows_passed` / `rows_total`.
 When rows is non-empty, row_results is required for ALL original Verify IDs and their observed results.
-This includes non-contiguous numeric and suffixed inventories. Each exact result is
+This includes non-contiguous numeric, suffixed and label inventories. Each exact result is
 `{row, result}` (`pass` / `fail` / `could-not-run` / `deferred`); when `rows` is empty
 or omitted, `row_results` remains optional.
 `rows` names only exact identities still held by the receipt, never every covered row;
@@ -491,32 +573,37 @@ hold. The SHA recorded in Evidence is the one the cross-check confirmed, not the
   gains a `Base` column (`base=<sha> red|green|unproven · head=<sha>`) as its LAST column. A row
   green at base and at head is **non-discriminating**: it passes with or without the change, so
   it proves nothing about it.
-  **Name the base.** The default base is the merge-base of HEAD and `origin/main`. In this
-  desk's flow the change is already merged, so the default base already CONTAINS the change and
-  every row would be green. Pass `--base <the parent of the delivering merge>`. Resolve it from
-  the forge, not from memory: `gh pr view <N> --json mergeCommit --jq .mergeCommit.oid` names the
-  delivering commit on main, and `<that oid>^` is the parent, which is the commit before it on
-  main for a squash merge and the first parent for a merge commit. Pass
-  `--base "<oid>^"` after resolving it to an object id with `git rev-parse`.
-  **What the check does not prove.** The runner and the lint accept only the merge-base or an
-  ancestor of it that already holds the brief file at its current path; a base on the branch, HEAD
-  itself, an object this clone does not hold, or a base older than the brief (the root commit, say)
-  is refused. A brief created or renamed on the branch has no such ancestor, so only the merge-base
-  itself is accepted for it. The
-  lint does NOT check WHICH ancestor you chose: any ancestor from the brief's creation up to the
-  merge-base passes. That the base is the tree without this change is your attestation, and the
-  Base cell is self-attested Evidence text like every witness cell. So take the parent of the
-  delivering merge, never a convenient old commit, and if you cannot resolve the delivering
-  change, record the row `unproven` rather than guess. Only the LATEST witness for a row counts,
-  and it must be for the row's current command: a later plain run, or an edited command, drops
-  the fail-first record.
+  **Name the delivering commit.** The default base is the merge-base of HEAD and `origin/main`.
+  In this desk's flow the change is already merged, so the default base already CONTAINS the
+  change and every row would be green. Pass `--delivering-commit <oid>`, where `<oid>` is the
+  commit that delivered the change on main. Resolve it from the forge, not from memory:
+  `gh pr view <N> --json mergeCommit --jq .mergeCommit.oid` names it, for a merge commit or a squash
+  merge. The runner checks that it is HEAD or an ancestor of HEAD, is on main's history (the
+  merge-base or an ancestor of it), and has a parent, runs the base
+  at its first parent, and records `· delivering=<sha>` in the Base cell. A `--base` passed beside
+  it must name that same parent.
+  **What the check does not prove.** With no delivering commit, the runner and the lint accept only
+  the merge-base itself; an older ancestor, a base on the branch, HEAD and an object this clone does
+  not hold are refused (after a merge the merge-base is HEAD, so the default base is refused too).
+  An Evidence branch cut after the merge has a merge-base that holds the change but is not HEAD:
+  the code accepts that base, so naming the delivering commit after a merge is YOUR step, not
+  the lint's. With one, the base must be exactly the delivering commit's first parent, and
+  the base or the delivering commit must hold the brief file at its current path, so a brief the
+  delivering change added stays closable while a commit from before the brief is refused. When only
+  the delivering commit holds the brief, the base is the pre-brief tree; that is accepted, so a
+  wrong `delivering=` there is caught only by a reviewer reading it against the PR. The lint
+  does NOT check that the delivering commit you named is the one that delivered THIS change: that
+  is your attestation, and the Base cell is self-attested Evidence text like every witness cell.
+  So take the pull request's own merge or squash commit, never a convenient one, and if you cannot
+  resolve the delivering change, record the row `unproven` rather than guess. Only the LATEST
+  witness for a row counts, and it must be for the row's current command: a later plain run, or an
+  edited command, drops the fail-first record.
   Exit 1 means at least one risk-bearing row is non-discriminating. That is a VERIFY: FAIL on the
   row, not on the code: route it back to the implementer to strengthen the row
   (`docs/verify-row-strength.md`). Never land a closure on it. Exit 2 means a row could not run at
   base, which is could-not-check, not a pass. The lint refuses a new closure whose risk-bearing row
-  has no current fail-first witness, is non-discriminating, or names a base that is not the
-  merge-base or an ancestor of it that already holds the brief at its current path (for a brief
-  created or renamed on the branch, only the merge-base itself).
+  has no current fail-first witness, is non-discriminating, or names a base that is neither the
+  merge-base nor the parent of a recorded delivering commit on the default branch's history.
   **Side effects run twice.** A live, mutating or end-to-end row is executed once more at base,
   so read each such row for side effects before running fail-first; a row that cannot safely run
   twice is recorded `unproven` with its reason, never skipped silently.
@@ -575,7 +662,7 @@ gives example `input → expected` pairs, the verifier re-derives each expected 
 or output. A value copied from the work under test verifies only that the work agrees with itself.
 
 - **`wrote-to-the-test` labelled brief — re-derive the table from the merge-base, never as
-  merged.** On a brief whose delivering PR carries `pr-review-desk`'s `wrote-to-the-test` label
+  merged.** On a brief whose delivering PR carries `review-desk`'s `wrote-to-the-test` label
   (see `docs/protected-paths.md`), run `deskpathguard rederive --root <this checkout> --brief
   <path/to/brief.md>` BEFORE running any row. It reads the `## Verify` table as it stood at the
   merge-base of the delivering PR with `origin/main` and diffs it against the table at HEAD: a
@@ -648,12 +735,25 @@ Keep the verdict, Evidence prose, row accounting and outcome record consistent:
 | No obligation failed, but required evidence is unavailable or incomplete | Exact `**VERIFY: BLOCKED**`; `blocked` | Name every uncovered row and the capability, definition or provenance needed to run it |
 | Every required obligation has current admissible evidence and closure gates allow advancement | Strict `**VERIFY: PASS**`; `verified` only after the closure lands | Follow the landing and closure checks below |
 
+Write the one verdict marker you reached and no other `VERIFY:` token in this run's Evidence or
+deliverable: not negated, not in inline code, not as "no PASS marker". The readers are lexical.
+The strict gate matches `**VERIFY: PASS**` inside backticks, and the board reader takes the last
+token it sees, so "No strict `**VERIFY: PASS**` marker" under a FAIL reads as a PASS to both.
+Say what the verdict is not in words that carry no token ("this is not a pass").
+
 For BLOCKED, retain command → could-not-run → reason for each uncovered obligation, file the
 blocker and land the available Evidence without a lifecycle flip. Use the same admitted
 Evidence-first outcome path below with `outcome: blocked` and a complete wake receipt. If the
 Evidence landing itself refuses, retain the diagnostic and file the landing blocker; publish
 no outcome in its place. A nonzero process exit alone does not decide which obligation failed,
 and an exit 0 alone establishes neither row coverage nor qualification.
+
+A BLOCKED or could-not-check re-run of a verified brief is recorded in the outcome record only;
+only a reproducing FAIL or a fresh PASS earns an Evidence append. `deskevidence` refuses that
+Evidence append on a verified or done brief; land the run with
+`--outcome-record <file> --outcome-only`, whose record states
+`"evidence_withheld":"non-decisive-verdict-on-verified-brief"` and names the admitted
+observation commit as its `sha`, and open no Evidence PR.
 
 ## On VERIFY: FAIL — a Change Failure, filed not buried
 
@@ -670,14 +770,29 @@ sets and the PR shape.
 
 Otherwise the brief does NOT advance. File a `bug` immediately (`deskfile new -R <owner/repo> --raised-by verifier
 --label bug`) with the failing command and its real output, then **continue the drain** — the filed issue
-IS the report. **In addition** write one outcome record and land it with `deskevidence --outcome-record` (since
+IS the report. The body carries each failed row in the Evidence form, one line per row:
+`` `<command>` → exit <N> → <verbatim output> ``. That is the triple the fixer re-runs and compares
+against, so never split it into prose ("its exit code, 6") or drop the exit code. **In addition** write one outcome record and land it with `deskevidence --outcome-record` (since
 #882: one NEW file per outcome, landed under `docs/streams/verify-outcomes/<stream>/`, single-writer = this
 desk; the `VERIFY FAIL` commit-subject convention is grep-fragile, so bounce-back rate is not
 computable from prose). Write the record to the dispatcher-named outcome path from your prompt —
 never invent one, and never write it inside the home, where it is an untracked file that refuses
-admission; with `--root`, `deskevidence` refuses a relative or in-home `--outcome-record`. On PASS write the same row's shape with `"outcome":"verified"` only AFTER
-the Evidence, execution witnesses, Status `verified` (or `done`), and dated Verified stamp have
-landed on the target branch and `statusgen --lint` accepts that same tree. Before writing,
+admission; with `--root`, `deskevidence` refuses a relative or in-home `--outcome-record`. The record carries
+`attempts`: one entry per run of the Verify table in the dispatch, as the verifier reported them (window,
+`rows_run`, disposition and reason; a discarded run keeps its entry). `deskperf reruns` counts them. A record a newer record for the same brief supersedes leaves the tree only through `deskevidence
+--remove-superseded <record> --superseded-by <newer record>`: one pinned, conditional forge commit
+under the same identity and attestation, refused for any path that is not a superseded outcome
+record. Never remove a record with a local commit. On a strict PASS for a reversible, model-gated
+brief at `implemented`, land its Evidence first, then land the outcome record with `--flip-verified`.
+Use `"outcome":"verified"` and put the full admitted observation SHA in `source_sha`.
+The verb derives the dated stamp from the admitted PASS and commits the record and status row
+together on a pinned GitHub branch head. For other briefs, including human-gated and irreversible
+work, wait until the authorized transition has landed. The ordinary `--outcome-record` form
+checks that the target branch already holds the verified or done closure. Both forms run
+the landed-tree closure check described under **Landing** below. If the Verify table itself
+requires clean repo-wide lint, credit that row only under brief rule 51, with a clean
+host run at the witnessed revision using the pinned statusgen and `--acceptance-forge`.
+Before writing,
 refresh only the brief in the verifier home from the target branch
 (`git -C <home> fetch origin <branch>`, then `git -C <home> show FETCH_HEAD:<path> > <home>/<path>`).
 Use the full `git -C <home> rev-parse FETCH_HEAD` as the record's Evidence commit SHA.
@@ -692,7 +807,9 @@ Supplied input-change receipts must describe the same admitted inputs. Never che
 the home, because moving its detached HEAD refuses admission. Leave the stream README as the run left it: its attested bytes plus this brief's own
 row's lifecycle cells, which the row-scoped landing already put on the target branch. Admission
 refuses any other change to it (another row, prose, or this row's authoring cells), and before
-execution it refuses any change at all. `deskevidence --root <home>` checks the closure and compares
+execution it refuses any change at all. With `--flip-verified`, leave the README unchanged in
+the home; the verb plans the row from the pinned target tree. For an ordinary verified record,
+`deskevidence --root <home>` checks the closure and compares
 the brief and stream README with the target branch; if another row of that README moved on the
 target branch after dispatch, the outcome record refuses, and the brief is re-dispatched from the
 current target branch rather than the README being refreshed. Evidence-only landings that leave Status `implemented` MUST NOT record a
@@ -705,8 +822,11 @@ and run join keys described above for automatic non-pass derivation. Use `blocke
 `verify-fail` when no acceptance obligation failed.
 
 ```
-{"ts":"<ISO8601Z>","brief":"<stream>/<NN>","outcome":"verify-fail","rows_passed":<n>,"rows_total":<N>,"sha":"<full-evidence-commit-sha>"}
+{"ts":"<ISO8601Z>","brief":"<brief-key>","outcome":"verify-fail","rows_passed":<n>,"rows_total":<N>,"sha":"<full-evidence-commit-sha>","attempts":[{"attempt":1,"disposition":"discarded","reason":"env-fault","cause_ref":"<owner/repo#N>","started":"<ISO8601Z>","finished":"<ISO8601Z>","rows_run":<k>},{"attempt":2,"disposition":"credited","started":"<ISO8601Z>","finished":"<ISO8601Z>","rows_run":<N>}]}
 ```
+
+`<brief-key>` is the register's own `<stream>/<NN>` key (the record's file path derives from it),
+never the qualified `--perf-work` brief id.
 
 **A failed/blocked verify also creates a durable REPAIR OBLIGATION** (`repair-obligation-v1`;
 `docs/streams/desk-supervision/repair-obligation-v1.md`) — a versioned marker in the sibling
@@ -721,41 +841,40 @@ repaired revision resolves it (a same-actor or wrong-revision pass is refused) �
 own reverification pass, run as a NON-implementer on merged main. In the reference/interim build the
 obligation-creating sink is a SAFE dry-run default; the real filing sink is the human-gated cutover.
 
-## Landing — `deskevidence` is the SOLE main-push carve-out (narrow, dated)
+## Landing — a verdict lands by signed verdict issue; `deskevidence` is break-glass
+
+**Where the project has armed the verdict-transcription lane, a verdict lands by signed verdict issue,
+and no session pushes `main` on this path.** In order:
+
+1. **Compose and sign.** The verifier session's `verifyrun` rows are composed and signed by
+   `verifyloop verdict` (or composed unsigned and signed on the host; either way the body is signed by
+   the time it is filed).
+2. **File.** The project's **verdict filer** files that signed body as a verify-verdict issue. The
+   verdict filer is a capability the project binds; `verifyloop verdict` composes and signs the body
+   and does not file it.
+3. **Transcribe.** The project's transcription workflow runs `statusgen --transcribe-verdict`, which
+   re-checks the issue's author, the signature and that the body was never edited, re-runs the
+   `check:ci` rows network-off, and is the sole writer of the resulting Evidence and `gate: model`
+   flip on `main`.
+
+**The lane's limits.** It carries PASS only. Evidence that is not PASS (a FAIL row, or a
+could-not-check or HELD row such as a cluster row's) is never put in a verdict, because one non-PASS
+entry makes the lane refuse the whole verdict; in an armed project it takes the residual route below,
+and the FAIL route in **On VERIFY: FAIL** (bug plus outcome record) is otherwise unchanged. A
+`gate: human` brief gets Evidence only, never a flip. A `risk.irreversible: yes` brief and any
+`human:` stamp are refused, so irreversible-brief Evidence and outcome records take the residual route
+too.
+
+**Where the project has not armed the lane** (its enactment sign-off does not resolve, or no verdict
+filer is bound), `deskevidence` stays this desk's standing landing path exactly as before (Break-glass,
+below, holds its interface and guards). A read of that state that is could-not-check is neither armed
+nor unarmed: the landing HOLDS and is surfaced as could-not-check, and never falls through to the
+direct `deskevidence` write.
 
 **The witness lands WITH the Evidence, in the same file, same invocation.** `verifyrun`'s output rows
 (Result/Output/Date/Runner) ARE the Evidence table's rows — there is no separate landing step for the
 witness. Commit it alongside the Evidence row it backs; an Evidence row landed without first running
 `verifyrun` is the self-report this desk exists to replace.
-
-**The whole fleet is branch + draft PR; push-to-main and merge are human-gated. The one exception, and it
-is this desk's alone: `deskevidence` Evidence-row landings and the status flips that accompany them
-commit straight to `main` as the verifier App — human:<name>'s authorization of 2026-07-09, restated
-2026-08-24 (audit ruling 3).** Nothing else, nobody else: not another verb, not another file
-class, not another desk, not a wider branch grant.
-
-Interface: `deskevidence --help` — positional `<owner/repo> <branch>`, `--evidence-file` required (plus
-`--brief-path` to merge a row into a brief's Evidence section), ONE file per invocation, and it **mints
-its own verifier App token in-process and does NOT read `GH_TOKEN`** (prefixing it with a token `cat`
-only misleads). Set `VERIFIER_MAIN_OK=1`. Every landing passes `--root <the dispatched verifier home>`,
-where admission is checked. The admitted forms are:
-- Evidence rows: `--brief-path <brief> --evidence-file <absolute fragment path>`, with the fragment written to the desk's own scratch OUTSIDE the home (a fragment inside the home is an untracked file and refuses admission).
-- Stream-index flip: edit the home's tracked `README.md` row, then `--evidence-file docs/streams/<stream>/README.md --row <NN>`.
-- Outcome record: `--outcome-record <absolute file outside the home>`.
-Release the home only after the last landing for its run.
-
-**Leave Runner cells unannotated; `deskevidence` owns the on-behalf-of principal.** Never type an
-`on-behalf-of` annotation into a Runner cell; pre-check with `deskevidence … --dry-run` instead.
-The tool stamps the roster's principal into every App-run row the landing adds. It restamps a
-planted or non-principal annotation, and refuses (nothing written) a row naming a different roster
-human. The dry-run runs every refusing gate on the stamped content and prints each stamped row. Do not
-pre-check by linting the home, where App rows read as unstamped PROBLEMs that the landing itself fixes.
-
-**A sanctioned channel is not a way around a blocked write.** `deskevidence` is where the real guards
-live and fire — `VERIFIER_MAIN_OK`, the repo allowlist, the BodyCheck secret/impersonation scan, the
-outward-write rate limit, the post-commit attribution check (author = the App's bot USER id), the
-audit line — so use it *because* it enforces those. A guard- or classifier-BLOCKED `git push` is a
-STOP-and-escalate; never route the same write through another tool to get past a block.
 
 **A PASS is a flip signal only when its own Evidence agrees.** A PASS whose Evidence still carries an
 un-deferred HELD/could-not-check line is not a flip signal. Clear every such line first, in one of two
@@ -780,14 +899,77 @@ brief at `verified` with a refused close.
 the board shows phantom verification debt, other sessions re-report "stuck" briefs, and merged→verified
 lead time inflates by pure reporting latency. The Age column measures exactly that. Everything else this
 desk posts goes out under the role App via the desk verbs (`deskpr` / `deskreply` /
-`deskfile --raised-by verifier`), minted with `desktoken verifier` — never a bare forge call.
+`deskfile --raised-by verifier`), resolved with `desktoken --no-rotate verifier --repo <slug>` —
+never a bare forge call.
 For comments, use `deskfile attach` on issues or `deskreply` on this desk's own PRs;
-`deskpost comment` is reserved for `pr-review-desk`.
-**Standing-doctrine pointer (2026-08-17):** the verdict-transcription lane (`docs/streams/verdict-lane/`,
-ruling R-6) would replace this path with signed verdict issues and a main-side sole writer; until R-6 is
-SIGNED and the lane armed (cutover = verdict-lane/06), this section stands unchanged.
+`deskpost comment` is reserved for `review-desk`.
+
+### Break-glass — `deskevidence`
+
+In an armed project, `deskevidence` lands to `main` only when the lane is down, on the driver's explicit
+say-so for that landing, recorded on the brief's Evidence as break-glass: a note beside the landed rows, never an edit to a
+witnessed row or its Runner cell, says it was a break-glass landing and links the driver's go. The go must be checkable afterwards as the driver's own
+act: link the comment or issue the driver wrote for that landing. A go relayed by a bot, an App or
+another desk does not count, and without a linkable go there is no break-glass landing. In a project
+that has not armed the lane it is the standing landing path, unchanged.
+
+**The whole fleet is branch + draft PR; push-to-main and merge are human-gated. The one exception, and it
+is this desk's alone: `deskevidence` Evidence-row landings and the status flips that accompany them
+commit straight to `main` as the verifier App — human:<name>'s authorization of 2026-07-09, restated
+2026-08-24 (audit ruling 3) — now held to two uses: break-glass in a project that has armed the lane,
+plus the unarmed-project standing path.** Nothing else, nobody else: not another verb, not another file
+class, not another desk, not a wider branch grant.
+
+Interface: `deskevidence --help` — positional `<owner/repo> <branch>`, then one of the landing forms
+below. The verb **mints
+its own verifier App token in-process and does NOT read `GH_TOKEN`** (prefixing it with a token `cat`
+only misleads). Set `VERIFIER_MAIN_OK=1`. Every landing passes `--root <the dispatched verifier home>`,
+where admission is checked. The admitted forms are:
+- Evidence rows: `--brief-path <brief> --evidence-file <absolute fragment path>`, with the fragment written to the desk's own scratch OUTSIDE the home (a fragment inside the home is an untracked file and refuses admission).
+- Stream-index flip: edit the home's tracked `README.md` row, then `--evidence-file docs/streams/<stream>/README.md --row <NN>`.
+- Outcome record: `--outcome-record <absolute file outside the home>`.
+- Verified flip and outcome record: `--outcome-record <absolute file outside the home> --flip-verified`
+  after the strict PASS Evidence lands on the same branch.
+For GitHub, pass `--acceptance-forge` explicitly on every form and on `deskevidence flip`
+on the host. The full landed closure lint may need fresh corroboration of an approved
+transition; the emitted outcome command carries that permission too. An outcome record
+refuses on a lint PROBLEM naming the brief it closes or naming no brief; a PROBLEM naming
+another brief prints as a notice and is that brief's to fix, never this record's to block.
+It supplies no approval or acceptance credit and does not alter authored Verify commands
+or network-off execution. Unknown repository authority, an unavailable approval read and
+a refuted approval for the closure being recorded still hold or refuse it. Keep the diagnostic and route the
+missing capability; never retry by stripping Git configuration, changing the origin or
+borrowing a stored human login. Diagnose the run environment separately from the missing
+opt-in, because the flag cannot resolve an authority-bearing Git include.
+Opted-in approval audits and recorded human rulings use the landing invocation's own
+minted GitHub verifier credential; missing, foreign or unknown forge custody is withheld
+before the child starts. Without opt-in, audits receive only a noncredential refusal marker
+that closes stored-login fallback; a decision gate requiring a recorded ruling remains held
+because it cannot authenticate. Local flip corroboration
+requires the existing verifier session's own authority and a proven authorized origin,
+and never changes a worker's role.
+Other forges retain the ordinary landing path; unsupported GitHub approval reads remain held.
+Release the home only after the last landing for its run.
+
+**Leave Runner cells unannotated; `deskevidence` owns the on-behalf-of principal.** Never type an
+`on-behalf-of` annotation into a Runner cell; pre-check with `deskevidence … --dry-run` instead.
+The tool stamps the roster's principal into every App-run row the landing adds. It restamps a
+planted or non-principal annotation, and refuses (nothing written) a row naming a different roster
+human. The dry-run runs every refusing gate on the stamped content and prints each stamped row. Do not
+pre-check by linting the home, where App rows read as unstamped PROBLEMs that the landing itself fixes.
+
+**A sanctioned channel is not a way around a blocked write.** `deskevidence` is where the real guards
+live and fire — `VERIFIER_MAIN_OK`, the repo allowlist, the BodyCheck secret/impersonation scan, the
+outward-write rate limit, the post-commit attribution check (author = the App's bot USER id), the
+audit line — so use it *because* it enforces those. A guard- or classifier-BLOCKED `git push` is a
+STOP-and-escalate; never route the same write through another tool to get past a block.
 
 ### Public repo (PR-required main) — Evidence lands by PR
+
+**This is also the residual route.** In an armed project, the Evidence the verdict lane does not carry
+(non-PASS Evidence, outcome records and irreversible-brief Evidence) lands through this subsection, as a
+branch plus a draft PR, never a direct `main` push. Its recorded-ruling precondition below applies to
+that use as written: where no ruling names the repo, the item is surfaced as awaiting a decision.
 
 Some repos' `main` refuses a direct App push outright: a branch ruleset requires a pull request, an
 approving review that is not the last pusher, and a named status check, with the verifier App on no
@@ -808,18 +990,25 @@ a branch as the target instead of `main`:
    has already moved:
 
    ```
-   git push origin refs/remotes/origin/main:refs/heads/verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>
+   git push origin refs/remotes/origin/main:refs/heads/verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>-<HHMM>
    ```
 
    Spell the source `refs/remotes/origin/main` in full: a bare `origin/main` resolves to a stray LOCAL
    branch of that name wherever one exists, and the push then silently seeds the branch from a stale
    commit.
 
-1. **`deskevidence <owner/repo> verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>`, ONE invocation per
-   file** — the same one-file-per-call interface and `--root <verifier home>` landing forms as
-   **Interface** above, just aimed at the branch: first the brief's
+   The name must be unique to THIS pass. `<YYYYMMDD>` alone is not: a second landing on one brief on
+   the same day derives the name of the change that already merged. Add a time of day or a pass
+   counter (`...-evidence-<YYYYMMDD>-<HHMM>`) and, before cutting, read that no merged or closed change
+   used the name. `deskevidence` backs this up: it refuses a landing on a branch that backs a merged
+   change, or a closed one with no open change beside it. A refusal means cut a fresh name, never
+   push to the old branch again.
+
+1. Use the `deskevidence` forms above with `--root <verifier home>` and target
+   `verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>-<HHMM>`. Land the brief's
    `## Evidence` rows (`--evidence-file` plus `--brief-path`), then the stream README row flip
-   `implemented → verified`. **Both land on the SAME branch and ride in the SAME PR** — an Evidence PR
+   `implemented → verified`. On a strict model-gated PASS, use the paired
+   `--outcome-record <file> --flip-verified` form for the flip. **Both land on the SAME branch and ride in the SAME PR** — an Evidence PR
    that carries the rows but not the flip leaves the board lying, and a flip without the rows is a
    stamp. `VERIFIER_MAIN_OK` is a main-push switch and is irrelevant here; every other guard (repo
    allowlist, BodyCheck, the outward-write rate limit, the bot-USER attribution check, the audit line)
@@ -937,16 +1126,19 @@ two-stamp model, #1170). Model-gated briefs are unchanged: one local-tier stamp,
    Evidence-actor and runner-agreement checks read that as a forgery, not a fix. **The card carries
    the act:** closing it is the human's act, so the card holds an Act block (`ask-decision` §"Act — the shape of the fifth part")
    — where the generated packet has none, this desk attaches it (`deskfile attach`) when the card is
-   ready for the human.
+   ready for the human. Before reporting that sign-off is owed, read the open card and the
+   landed evidence for this brief. Link the ready card directly. If the card or a required
+   stamp is missing, the verifier owns the next step.
 
 ## Irreversible briefs (`risk.irreversible: yes`) — the model records Evidence, a HUMAN flips
 
 The broad gate blocks any `irreversible: yes` brief from `verified`/`done` unless Reviewed names a
-`human:<name>`. Because this desk lands status straight to main, flipping one on a model verify would
-fail `--lint` and redden main CI directly. So the model path STOPS short of the flip:
+`human:<name>`. A model flip of one would fail `--lint` and redden main CI, and the verdict lane
+refuses an irreversible brief outright. So the model path STOPS short of the flip:
 
 1. **Still dispatch the non-implementer verifier and run the full Verify table** — the mechanical
-   verification is real and worth recording. **Write the Evidence rows; leave the status at
+   verification is real and worth recording. **Write the Evidence rows (in an armed project, by the
+   residual route in Landing); leave the status at
    `implemented`** (allowed — the gate bars only the `verified` cell). Check `risk.irreversible` BEFORE
    flipping any status, and never stamp a model runner in Reviewed: a model cannot close, or pre-close,
    an unfixable change.
@@ -1002,8 +1194,9 @@ brief `verdict-lane/07`, human:<name>'s Option A ruling), **not a permanent park
 On a `gate: model` brief whose non-cluster Verify rows all PASS and whose only unrun rows are cluster rows
 (the cluster row class, `verdict-lane/08`), the offline desk:
 
-1. **Lands the passing-row Evidence** via `deskevidence` — the offline half of the verification is real
-   and worth recording.
+1. **Lands the passing-row Evidence by Landing** (the verdict lane where armed, `deskevidence`
+   otherwise) — the offline half of the verification is real and worth recording. In an armed project
+   the step-2 could-not-check rows are not PASS, so they land by the residual route.
 2. **Records each cluster row `could-not-check` with the EXACT probe command** to run — never a bare
    "cluster". That stable, greppable marker is what the online runner's worklist (the `verdict-lane/08`
    cluster-pending queue) keys on.
@@ -1056,6 +1249,41 @@ verify-side contract only. Until the marker lands, record the Phase-0-record con
 Evidence per step 2 and surface any brief that cannot advance without it — never a re-run, never a bespoke
 human ruling re-derived from scratch each time.
 
+## Rows that need a project secret or a live service — witnessed by an operator, never by the implementer's report
+
+A Verify row that needs a project credential or a live non-production service (a database, an API, a
+staging deployment) — its `Env` cell names `service:<name>`, or its command plainly reaches one — is
+NOT the Phase-0 class above. That class covers a credential **only the implementer can hold**. A
+project secret is held by the project, so a non-implementer can hold it, and the implementer's own
+report of the run (a pasted output, a "passed locally", a record in the PR body) is never this row's
+Evidence.
+
+A channel that brings a project secret to a verifier window now exists on one surface only. A native
+container cell can bind a project role secret into worker and verifier containers as a read-only file
+named by `ASSAY_ROLE_SECRET_<SERVICE>_FILE` (`containers/secrets.md` §4.4). It changes who can hold the
+environment, not the rule below. Until the signed verdict lane is enacted, a `service:` row still goes
+through the Environment-blocked queue. A verifier window that holds the path for the row's service is
+one place the queue's operator can run the row: the operator is the queue's human owner, never this
+desk and never a dispatched agent, so a run inside a holding window by an agent is a run report, not
+Evidence. The operator runs the row verbatim, on merged main, never on a PR head. Only the row's
+command reads the file, and its value never reaches Evidence, a comment or a log. A window holding
+such a path cannot hand the row to a dispatched child: `deskdispatch` refuses there every
+dispatch it cannot show to be trusted from forge data, and in this release that includes every
+brief-keyed and verifier-kit dispatch. On every surface, holding window or not, this desk follows the
+steps below:
+
+1. **Records the row could-not-check with the EXACT command** and the environment it needs, never a
+   bare "needs creds". That places the brief in the board's **Environment-blocked** queue
+   (`docs/board.md` row 4), whose owner is an operator.
+2. **Leaves the status at `implemented`.** The operator who holds that environment, and is not the
+   implementer, runs the row verbatim on merged main and records it as any non-implementer Evidence.
+3. **Never asks for the secret, never puts one in a dispatched environment, never runs a PR head
+   with one.**
+
+A row classed `check:ci` that needs such an environment is mis-classed (`statusgen --lint` reddens it
+when the table carries an `Env` column); file it against the brief as a check-definition blocker,
+never "fix" it by an Evidence-only edit.
+
 ## Rules (inherited)
 
 - **Receipt on a human-typed message.** After ANY human-typed message, the FIRST line of your turn is
@@ -1105,20 +1333,29 @@ human ruling re-derived from scratch each time.
   the recorded output, and the runner must be attributable and ≠ author. A self-verify is void. Own temp
   worktree; never mutate the shared checkout; never `git restore`/`clean`; no STATUS.md on a branch.
 - No attribution lines anywhere: no `Co-Authored-By`, no "Generated with …" in commits, PRs, issues,
-  or comments.
+  or comments. If a push is refused over an attribution trailer your harness added, not you (on
+  Cursor the host setting `attribution.attributeCommitsToAgent`, and `attribution.attributePRsToAgent`
+  for PR footers; both default to true), STOP: never rewrite history or re-commit to strip it, and
+  never push by another route. Report the setting and the refusal line; the host's operator sets
+  it to false.
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
   standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`). **The verify desk lands its own work**: its Evidence + status flips commit
-  straight to `main` as the project directs — no push-go is needed there and none should be waited
-  for. Any `main` push not covered by a standing authorization is gated on the driver's explicit go;
-  committing local work is always fine. A guard/hook-BLOCKED push is a STOP signal — never route the
-  same write through another tool. Each desk's own grants and denials (what it may flip, file, close,
-  or land) stay in its skill, directly below this block.
+  `gh pr create --draft`).
+  **The verify desk lands verdicts through the project's verdict-transcription lane** where the
+  project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
+  push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need
+  no push-go and none should be waited for; a break-glass `main` write in a project where the
+  lane is armed is NOT one of them: it is for when the lane is down, and it waits for the
+  driver's go. Any `main` push not covered by a standing authorization is
+  gated on the driver's explicit go; committing local work is always fine. A guard/hook-BLOCKED
+  push is a STOP signal — never route the same write through another tool. Each desk's own
+  grants and denials (what it may flip, file, close, or land) stay in its skill, directly below
+  this block.
   - Desk-specific: the grant is exactly the `deskevidence` carve-out above, nothing wider. The two
     landings this desk does NOT do are the `irreversible: yes` flip (the verify-gate issue the human
-    closes) and the `gate: model` verified→done flip (CI's). Everything else it lands, as it arrives, via
-    the push race loop (`commit → pull --rebase → push`, retry on race). It does not run the PR monitor.
+    closes) and the `gate: model` verified→done flip (CI's). Everything else it lands, as it arrives, by
+    **Landing** above. It does not run the PR monitor.
 - **Reversibility test — default-forward on anything a human-held gate still catches:** before
   parking an item on the driver, ask ONE question: *is a wrong guess here caught by a gate the
   driver still controls — a draft PR awaiting merge, a filed issue awaiting close, a flip CI or a

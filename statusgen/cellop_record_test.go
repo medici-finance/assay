@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 // The explicitly authorized editorial repair must remain consumable by the
@@ -23,9 +25,6 @@ func TestCellopCompletionRecord(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "docs", "streams", "desk-containers")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	board := `---
@@ -45,7 +44,76 @@ track: platform
 	}
 	// Only the existing parser/flip plan is under test. Human acceptance and
 	// decision authority are separate gates; this makes no network call or write.
-	_, planned, local, err := closeVerifyFlipPlan(root, "desk-containers/15", time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC))
+	at := time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC)
+	brief := filepath.Join(dir, name)
+	// Freeze each case at its own Evidence entry. A later verifier run must
+	// neither erase an earlier refusal nor change the retained PASS fixture.
+	const failEntry = "### Non-implementer execution witness — 2026-11-01"
+	const blockedEntry = "### Independent bounded verification — 2026-11-20"
+	body, review, ok := strings.Cut(string(raw), "\n## Review")
+	if !ok {
+		t.Fatal("Review section missing from the retained record")
+	}
+	review = "\n## Review" + review
+	pass, _, ok := strings.Cut(body, failEntry)
+	if !ok {
+		t.Fatal("November 1 FAIL entry missing from the retained record")
+	}
+	throughEntry := func(heading string) string {
+		t.Helper()
+		prefix, entry, found := strings.Cut(body, heading)
+		if !found {
+			t.Fatalf("retained Evidence lacks %q", heading)
+		}
+		entry, _, _ = strings.Cut(entry, "\n### ")
+		return prefix + heading + strings.TrimRight(entry, "\n") + "\n" + review
+	}
+
+	// The November 20 entry records a BLOCKED verdict. Its exit-code mapping
+	// describes cellctl's API, so that mapping must not be the refusal.
+	// Separately contradict a PASS with an actual held Result cell to keep
+	// exercising the earlier, more specific held-row check.
+	held := pass + "### Independent run\n| # | Command | Result |\n|---|---|---|\n| 12 | lint | could-not-check |\n\n**VERIFY: PASS**\n"
+	for _, tc := range []struct{ name, input, refusal string }{
+		{"historical FAIL", throughEntry(failEntry), "VERIFY: FAIL, not PASS"},
+		{"historical BLOCKED", throughEntry(blockedEntry), "VERIFY: BLOCKED, not PASS"},
+		{"non-deferred held row", held + review, "still says HELD/could-not-check"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(brief, []byte(tc.input), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			path, plan, id, err := closeVerifyFlipPlan(root, "desk-containers/15", at)
+			if err == nil || !strings.Contains(err.Error(), tc.refusal) {
+				t.Fatalf("want refusal containing %q, got %v", tc.refusal, err)
+			}
+			if path != "" || plan != nil || id != "" {
+				t.Fatal("refused closure returned a plan")
+			}
+			got, err := os.ReadFile(brief)
+			if err != nil || string(got) != tc.input {
+				t.Fatalf("refused closure changed the Evidence fixture (read error %v)", err)
+			}
+		})
+	}
+	t.Run("November 22 verified record", func(t *testing.T) {
+		const entryHeading = "### Non-implementer verifier run — 2026-11-22"
+		if err := os.WriteFile(brief, []byte(throughEntry(entryHeading)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, plan, id, err := closeVerifyFlipPlan(root, "desk-containers/15", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id != "desk-containers/15" || !strings.Contains(string(plan), "| done | 2026-11-22 assay-verifier-app[bot]") {
+			t.Fatalf("latest PASS did not supply its own verifier stamp: %s", plan)
+		}
+	})
+	record := pass + strings.TrimPrefix(review, "\n")
+	if err := os.WriteFile(brief, []byte(record), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, planned, local, err := closeVerifyFlipPlan(root, "desk-containers/15", at)
 	if err != nil {
 		t.Fatalf("completion reader refused retained verifier record: %v", err)
 	}
@@ -81,7 +149,7 @@ track: platform
 	legacy := "| # | Command | Expected | Observed (exit + key output) | Date / Runner |\n" +
 		"|---|---------|----------|------------------------------|---------------|\n"
 	for _, line := range lines[2:] {
-		cells := splitRowEscaped(line)
+		cells := briefdoc.SplitRowEscaped(line)
 		if len(cells) != 6 {
 			t.Fatalf("canonical Evidence row has %d cells: %s", len(cells), line)
 		}
@@ -115,7 +183,7 @@ track: platform
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(retained) != string(raw) {
+	if string(retained) != record {
 		t.Fatal("planning changed retained evidence")
 	}
 }

@@ -26,6 +26,9 @@ exec-tier-why: Cross-process execution identity, credential custody, terminal st
 domain: complicated
 consumers:
   - "tools/desk/cmd/cellctl/: follow-up desk-containers/31"
+  - "tools/desk/cmd/cellctl/kube_compat_preparation.go: fixed-here (shared preparation command)"
+  - "tools/desk/cmd/cellctl/kube_compat_preparation_test.go: fixed-here (compiled preparation parity)"
+  - "tools/desk/internal/kubecompat/preparation/: fixed-here (embedded domain, no standalone parser)"
   - "tools/desk/internal/kubecompat/: follow-up desk-containers/31"
   - "tools/desk/internal/deskkit/citrigger_test.go: follow-up desk-containers/31"
   - "containers/k8s/compatibility/: follow-up desk-containers/31"
@@ -39,7 +42,9 @@ consumers:
   - "docs/cellctl.md: follow-up desk-containers/31"
   - "docs/cellctl-cli-reference.md: follow-up desk-containers/31"
   - "docs/docker.md: follow-up desk-containers/31"
-  - "docs/streams/desktools-v2/cli-migration.json: follow-up desk-containers/31"
+  - "docs/streams/desktools-v2/cli-migration.json: fixed-here (preparation delegate migration route)"
+  - "tools/desk/internal/clicontract/testdata/mutations/desk-containers-31.json: fixed-here (compiled preparation mutation qualification)"
+  - "docs/kubernetes-compatibility-preparation.md: fixed-here (reviewed source build and companion placement)"
   - "managed operator and supervisor contracts: out-of-scope (existing desk-containers/28–29 and graph-execution owners retain their stronger promises)"
 id: d75d55ff-3b37-4b25-827c-91a6b2f85139
 ---
@@ -52,7 +57,8 @@ files:
 - tools/desk/internal/kubecompat/ (planned config, identity, lifecycle, native API/stream adapters and fake-transport fixtures)
 - tools/desk/cmd/cellctl/kube_compat.go (planned routing and attach-only adapter)
 - tools/desk/cmd/cellctl/kube_compat_test.go (planned compiled-CLI flow tests)
-- tools/desk/cmd/cellctl/kube_compat_preparation_test.go (planned TestCLICompatPreparation for Task 7 shared-parser preparation parity)
+- tools/desk/cmd/cellctl/kube_compat_preparation.go and kube_compat_preparation_test.go (shared-parser preparation command and compiled-CLI parity)
+- tools/desk/internal/kubecompat/preparation/ (embedded preparation domain and typed Go runner)
 - tools/desk/cmd/cellctl/cobra.go (existing command registration)
 - tools/desk/cmd/cellctl/envkeys.go (existing configuration registry)
 - tools/desk/cmd/cellctl/cell.go (existing configuration loading)
@@ -90,7 +96,7 @@ design-fit:
   owner: existing cellctl operator lifecycle; Kubernetes owns workload reconciliation and existing desks own task policy
   contract: none — add one explicitly selected compatibility profile to the existing operator boundary, retaining cell-op-v1
   retires: []
-  weight: verbs +1 attach-only operator command; counter flags +5 typed reads of existing up bindings, no new ordinary lifecycle flags; configuration keys +1; bounded refusal cases +6 (target, identity, custody, lineage, quiescence, stop-unknown)
+  weight: verbs +1 attach-only operator command and +1 local compat-prepare command; preparation flags +11 migrated from the existing helper; counter flags +5 typed reads of existing up bindings, no new ordinary lifecycle flags; configuration keys +1; bounded refusal cases +6 (target, identity, custody, lineage, quiescence, stop-unknown)
   why-add: Existing k8s-kind routing starts a local harness and cannot address Pod streams. An opt-in backend and attach-only command avoid repointing legacy registrations or constructing the future general runtime. Manual attach was considered, but cannot make cellctl start/status/stop address the same execution.
 
 ## Read first
@@ -148,6 +154,17 @@ Candidate images must be built from this launcher source and identified by actua
 registry manifest digests. A source checksum or local Docker config ID is insufficient.
 Publication through the existing protected release lane and effective deployment custody
 qualification are separate human-owned acts; an unresolved pin holds delivery/adoption.
+
+### Worker pickup against the producer contract
+
+Read the [producer's Verify table](brief-15-cell-op-machine-seam.md#verify-executable--no-prose-only-dod-items) alongside the [cell-operation contract](../../../spec/cell-op-v1.md). This section changes no dependency or hold, and records no producer state: read that from /15's [Evidence](brief-15-cell-op-machine-seam.md#evidence) and the [stream board](README.md), and read whether a declared dependency still holds this brief from `statusgen --eligibility`. The offline work authorized above has four distinct boundaries, and each of Tasks 1–7 appears in at least one row.
+
+| Work | Contract it exercises | Worker action |
+|---|---|---|
+| Tasks 1, 4, 5 and 6, compiled CLI with a fake transport | /15's versioned result and plan examples, single-use and stale-plan handling, and interactive application; Task 5's receipt identity tuple (config digest, StatefulSet UID, Pod UID, container ID and restart count, image, role) and its controlled-stop holds (this brief's Verify rows 1, 2, 4 and 6) | Exercise these cases with fake inputs. A failed producer behavior is a defect to investigate before claiming that consumer behavior works. |
+| Task 2, opt-in compatibility component | Named workloads that begin paused at replicas zero and custody-scoped access, checked offline by the profile checker (this brief's Verify row 5) | Work on the component and its hostile fixtures offline; the checker makes no discovery or API call. Effective RBAC, network and log custody remain separately human-qualified. |
+| Tasks 3, 6 and 7, launcher, preparation and packaging | Task 3's PID-1 launcher: launch intent before the agent child, refusal of a same-Pod restart and of missing or corrupt history, and the execution-group stop (this brief's Verify row 3); the preparation command, its typed inputs and local plan/readback behavior (this brief's Verify rows 8–11) | Check the existing preparation checkpoint offline. The protected release owner supplies the real immutable image binding for final delivery. |
+| Final delivery and [hosted qualification](brief-32-qualify-the-compatibility-kubernetes-desk-cell.md) | The completed delivery's actual revision, immutable image and operator-qualified target | Hold the final delivery for its real pins. The custodian owns target authorization and live qualification. |
 
 ## Human decision
 
@@ -232,12 +249,14 @@ is inferred from code completion, a merge, a Running Pod or a local bookkeeping 
 - Observations: the existing cell-op-v1 result/plan plus operator receipts at run/kubecompat/<role>.json. The qualified profile publishes no new work/claim authority.
 - Qualification handoff: actual candidate image digest, rendered component, explicit config, initialized-volume provenance, fake transport cases and exact cold/start/attach/detach/status/stop/new-start CLI sequence. All named new paths and tests below are deliverables, not already-run evidence.
 
-The source-mounted preparation CLI is routed as `pending` under this brief in the
-existing CLI migration registry. It is an operator entrypoint, not a test or an image-only
-launcher exemption. **This brief owns its migration in Task 7 and must pass row 10 before
-completion.** The /16 foundation is a prerequisite, and /17 now waits on /31 as a final
-gate. Neither /16 nor /17 performs the migration. This checkpoint does not satisfy or
-waive the section 7 shared-foundation requirement; merging it cannot complete /31.
+The source-mounted `prepare.py` is a transparent delegate to the existing cellctl
+operator boundary, registered as `migrated` to `tools/desk/cmd/cellctl`.
+`compat-prepare` uses the shared Cobra/Viper parser and the compiled
+`TestCLICompatPreparation` exercises its typed inputs and image-owned initialization.
+The embedded Python domain has no argv parser or standalone entrypoint. Task 7 and
+row 10 still require independent verification. This source checkpoint supplies no
+actual prepared-volume bindings, deployment acceptance or final delivery merge;
+the remaining /31 gates and the /17 final gate remain in place.
 
 ## Verify
 
@@ -253,8 +272,9 @@ Every named test must execute and emit its named PASS; a go test invocation matc
 | 6 | check:ci +neighbour | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./cmd/cellctl -run '^TestKubeCompatParity$' > "$o" && grep -F -- '--- PASS: TestKubeCompatParity ' "$o")` | exit 0, named PASS; non-selected k8s/house/container/scrubbed routing and current cell-op JSON/plan/confirmation contract remain unchanged; docs examples replay against the fake production transport |
 | 7 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/31 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the actual immutable implementation delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved, and resolve unchecked required consumers rather than treating them as PASS |
 | 8 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/kubecompat -run '^TestKubeCompatPreparation$' > "$o" && grep -F -- '--- PASS: TestKubeCompatPreparation ' "$o")` | exit 0, named PASS; all five cold-preparation handoffs use the actual launcher and canonical retained state without invoking an agent/model; plan writes nothing; readback reproduces unused prepared bindings without writes/children and refuses changed inputs/foreign state; package/version, preparer identity, missing inputs, existing descriptor/history and concurrent preparation refuse; bypassing the read-only default or version check fails |
-| 9 | check:ci +dereference | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$o" && grep -F -- '--- PASS: TestCLIInventory ' "$o")` | exit 0, named PASS; the preparation operator entrypoint has an explicit owned route and reference/final-gate links; this source checkpoint is pending, and row 10 separately requires migration before completion; no scanner exception |
-| 10 | check +flow +dereference | `python3 -c 'import json; r=json.load(open("docs/streams/desktools-v2/cli-migration.json")); e=next(x for x in r["entrypoints"] if x["path"]=="containers/k8s/compatibility/prepare.py"); assert e["state"]=="migrated", "preparation parser migration is incomplete"' && (cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$o" && grep -F -- '--- PASS: TestCLIInventory ' "$o" && GOWORK=off go test -count=1 -v ./cmd/cellctl -run '^TestCLICompatPreparation$' > "$o" && grep -F -- '--- PASS: TestCLICompatPreparation ' "$o")` | exit 0 only after the preparation row is migrated to its actual shared-foundation Go entrypoint and both named tests PASS; pending state, a fictitious migration target, retained custom parser, absent parity test or mismatched argv/refusal/read-only behavior fails; this row is intentionally held at the source checkpoint and is required before /31 completes |
+| 9 | check:ci +dereference | `(cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$o" && grep -F -- '--- PASS: TestCLIInventory ' "$o")` | exit 0, named PASS; the preparation operator entrypoint is registered `migrated` with an explicit owned route to `tools/desk/cmd/cellctl` and reference/final-gate links; no scanner exception |
+| 10 | check +flow +dereference | `python3 -c 'import json; r=json.load(open("docs/streams/desktools-v2/cli-migration.json")); e=next(x for x in r["entrypoints"] if x["path"]=="containers/k8s/compatibility/prepare.py"); assert e["state"]=="migrated", "preparation parser migration is incomplete"' && (cd tools/desk && o=$(mktemp) && GOWORK=off go test -count=1 -v ./internal/clicontract -run '^TestCLIInventory$' > "$o" && grep -F -- '--- PASS: TestCLIInventory ' "$o" && GOWORK=off go test -count=1 -v ./cmd/cellctl -run '^TestCLICompatPreparation$' > "$o" && grep -F -- '--- PASS: TestCLICompatPreparation ' "$o")` | exit 0 only after the preparation row is migrated to its actual shared-foundation Go entrypoint and both named tests PASS; pending state, a fictitious migration target, retained custom parser, absent parity test or mismatched argv/refusal/read-only behavior fails |
+| 11 | check +mutation +flow | `(cd tools/desk && GOWORK=off go run ./cmd/muhar -j 1 -spec internal/clicontract/testdata/mutations/desk-containers-31.json)` | baseline green, positive control caught, 7/7 mutations caught, zero survived/error; early configuration read, undeclared environment, dropped option/mode refusal, removed domain UID guard, default preparation and dropped interpreter isolation (work-volume module import) each fail the compiled preparation test |
 
 ## Definition of Done
 

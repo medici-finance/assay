@@ -6,12 +6,22 @@ name: cellcache-mutate
 # THREE-STATE: each mutation ends CAUGHT, MISSED or COULD-NOT-MUTATE, and the
 # job is red on any MISSED and on any COULD-NOT-MUTATE (a mutant that does not
 # compile, a path that escapes the module, an anchor that no longer matches, a
-# suite timeout). Exit 2 means the harness itself is broken (red baseline, or
-# the spec's control mutation not caught) and carries no verdict. The gate
-# plants every mutation in a temporary copy; the checkout is never written.
+# suite timeout, a package that hit its own go test -timeout and no other
+# package caught the mutant). Exit 1 also covers a COULD-NOT-CHECK baseline:
+# pristine source red ONLY because packages hit their own go test -timeout;
+# the run goes on and the job is red. Exit 2 means the harness itself is
+# broken and carries no verdict: a baseline red for any other reason (a test
+# failure, a build or setup failure, the whole-suite limit running out), the
+# spec's control mutation not caught, a bad spec, a bad suite limit or bad
+# usage. The gate plants every mutation in a temporary copy; the checkout is
+# never written.
 #
-# The suite takes ~10 minutes end to end, so the spec is split across three
-# legs (`--shard i/3`); the baseline and the control run in every leg. The
+# A full run is 90 suite runs (the baseline, the control and 88 mutations), and
+# the cache package alone took about 180s on a loaded developer host, so it
+# takes hours, not minutes; each suite run is capped by the suite limit (by
+# default twice the spec's -timeout=600s, so 1200s; see mutate.py). The spec is
+# split across three legs (`--shard i/3`); the baseline and the control run in
+# every leg. The
 # gate's own states are proven on every ordinary PR by the TestMutateGate*
 # tests in tools/desk/internal/cellcache (ci.yml's build-test job).
 #
@@ -31,7 +41,8 @@ on:
     branches: [main]
     paths:
       - "tools/desk/internal/cellcache/**"
-      - "tools/desk/internal/cellprocess/**"
+      - "tools/desk/internal/cellrunner/**"
+      - "loopadmin/process/**"
       - "tools/desk/cmd/cellctl/**"
       - "tools/desk/cmd/deskdispatch/**"
       - "tools/desk/cmd/deskwt/**"
@@ -39,7 +50,8 @@ on:
   pull_request:
     paths:
       - "tools/desk/internal/cellcache/**"
-      - "tools/desk/internal/cellprocess/**"
+      - "tools/desk/internal/cellrunner/**"
+      - "loopadmin/process/**"
       - "tools/desk/cmd/cellctl/**"
       - "tools/desk/cmd/deskdispatch/**"
       - "tools/desk/cmd/deskwt/**"
@@ -54,7 +66,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GO_VERSION: "1.27.3"
+  GO_VERSION: "1.27.4"
   GOWORK: "off"
 
 jobs:
@@ -70,7 +82,7 @@ jobs:
 
       - name: Install Go
         env:
-          GO_SHA256: "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+          GO_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
         run: |
           set -euo pipefail
           url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"

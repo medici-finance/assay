@@ -6,11 +6,14 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/medici-finance/assay/gitcore"
 )
 
 func (c *Cell) git(dir string, args ...string) error {
@@ -25,28 +28,54 @@ func gitOut(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// gitlabCredArgs are the `-c credential.helper=…` flags that answer git's HTTPS auth for
-// CELL_REPO's own fetch transport on a gitlab cell. The FIRST `credential.helper=` clears any OS
-// keychain helper that would otherwise shadow this one; the inline function reads the
-// hand-provisioned deskd read token from its FILE and never a token in the URL, and is never
-// persisted into the operator's git config. Shared verbatim between the boot fetch and the
-// check-time ls-remote probe so the two never drift apart.
+// gitlabCredArgs are the `-c` flags that answer git's HTTPS auth for CELL_REPO's own fetch
+// transport on a gitlab cell. The FIRST `credential.helper=` clears any OS keychain helper and
+// any helper the repository's config installs; the inline function reads the hand-provisioned
+// deskd read token from its FILE and never a token in the URL, and is never persisted into the
+// operator's git config.
+//
+// The helper is installed ONLY under `credential.https://<gitlab-host>.helper`, the host of the
+// cell's GitLab API base. Git matches that key against the URL it actually contacts, so an
+// origin pointed at another host, a url.*.insteadOf rewrite (written directly or pulled in by an
+// include) or a redirect to another host is never answered with the deskd credential.
+// `http.followRedirects=false` stops git following a redirect at all, as deskwt's role fetch
+// does. An API base with no https host installs no helper: the fetch then fails closed on auth
+// rather than answering for whatever host git asks.
 func (c *Cell) gitlabCredArgs() []string {
-	return []string{
-		"-c", "credential.helper=",
-		"-c", `credential.helper=!f(){ echo username=oauth2; printf "password=%s\n" "$(cat "$DESKD_GITLAB_TOKEN_FILE")"; }; f`,
+	args := []string{"-c", "credential.helper=", "-c", "http.followRedirects=false"}
+	host := gitlabCredHost(c.ForgeAPIBase)
+	if host == "" {
+		return args
 	}
+	return append(args, "-c", "credential.https://"+host+".helper="+
+		`!f(){ echo username=oauth2; printf "password=%s\n" "$(cat "$DESKD_GITLAB_TOKEN_FILE")"; }; f`)
+}
+
+// gitlabCredHost is the host (with any port) of an https GitLab API base, or "" when the base
+// is not an https URL with a host.
+func gitlabCredHost(apiBase string) string {
+	u, err := url.Parse(apiBase)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return u.Host
+}
+
+// gitlabGit is the ONE way cellctl runs git against a gitlab cell's origin with the deskd
+// credential: the boot fetch and the check-time ls-remote probe both come through here, so the
+// helper's host scope and the redirect pin cannot drift apart between them.
+func (c *Cell) gitlabGit(args ...string) *exec.Cmd {
+	cmd := exec.Command("git", append(c.gitlabCredArgs(), args...)...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0",
+		"DESKD_GITLAB_TOKEN_FILE="+c.Env.Get("DESKD_GITLAB_TOKEN_FILE"))
+	return cmd
 }
 
 // gitlabFetchReachable is the check-time probe for the gitlab arm's fetch transport, proving a
 // broken/missing token is caught at `cellctl check` rather than as a boot hang at an interactive
 // Username prompt. `ls-remote` never mutates CELL_REPO.
 func (c *Cell) gitlabFetchReachable() bool {
-	args := append(c.gitlabCredArgs(), "-C", c.Repo, "ls-remote", "--exit-code", "origin", "main")
-	cmd := exec.Command("git", args...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0",
-		"DESKD_GITLAB_TOKEN_FILE="+c.Env.Get("DESKD_GITLAB_TOKEN_FILE"))
-	return cmd.Run() == nil
+	return c.gitlabGit("-C", c.Repo, "ls-remote", "--exit-code", "origin", "main").Run() == nil
 }
 
 // fetchMainUnderLock serialises the shared fetch: several windows boot at once against ONE .git,
@@ -62,7 +91,7 @@ func (c *Cell) gitlabFetchReachable() bool {
 // PREVIOUS boot's sha is left in place. And when the file cannot be removed either, the boot is
 // refused — reading it would be that previous boot's main.
 func (c *Cell) fetchMainUnderLock(role string) string {
-	gitdir, err := gitOut(c.Repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	gitdir, err := gitcore.CommonDir(c.Repo)
 	if err != nil || gitdir == "" {
 		gitdir = filepath.Join(c.Repo, ".git")
 	}
@@ -92,10 +121,7 @@ func (c *Cell) fetchMainUnderLock(role string) string {
 	}
 	var cmd *exec.Cmd
 	if c.Forge == "gitlab" {
-		args := append(c.gitlabCredArgs(), "-C", c.Repo, "fetch", "--no-tags", "origin", "main")
-		cmd = exec.Command("git", args...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0",
-			"DESKD_GITLAB_TOKEN_FILE="+c.Env.Get("DESKD_GITLAB_TOKEN_FILE"))
+		cmd = c.gitlabGit("-C", c.Repo, "fetch", "--no-tags", "origin", "main")
 	} else {
 		cmd = exec.Command("git", "-C", c.Repo, "fetch", "--no-tags", "origin", "main")
 	}
@@ -140,16 +166,19 @@ func (c *Cell) cellctlGeneratedFiles() []string {
 // On a conflict the generated single-writer files are taken from main; ANY other conflict STOPS
 // the boot — merge aborted, tree left exactly as it was, the paths named, nothing launched.
 func (c *Cell) mergeRoleWorktree(wt, sha string) {
-	if exec.Command("git", "-C", wt, "merge-base", "--is-ancestor", sha, "HEAD").Run() == nil {
-		fmt.Printf("[worktree] %s already contains origin/main %s\n", wt, short8(sha))
-		return
+	repo, openErr := gitcore.Open(wt)
+	if openErr == nil {
+		if ok, err := repo.IsAncestor(sha, "HEAD"); err == nil && ok {
+			fmt.Printf("[worktree] %s already contains origin/main %s\n", wt, short8(sha))
+			return
+		}
 	}
-	before, _ := gitOut(wt, "rev-parse", "HEAD")
+	before := headID(wt)
 	mergeCmd := exec.Command("git", "-C", wt, "merge", "--no-edit",
 		"-m", "merge origin/main "+short8(sha)+" at cellctl desk boot", sha)
 	mergeOut, mergeErr := mergeCmd.CombinedOutput()
 	if mergeErr == nil {
-		if head, _ := gitOut(wt, "rev-parse", "HEAD"); head == sha {
+		if headID(wt) == sha {
 			fmt.Printf("[worktree] fast-forwarded %s to origin/main %s\n", wt, short8(sha))
 		} else {
 			fmt.Printf("[worktree] merged origin/main %s into %s (two-parent merge; local commits kept)\n", short8(sha), wt)
@@ -196,6 +225,20 @@ func (c *Cell) mergeRoleWorktree(wt, sha string) {
 		die("desk: %s could not commit the boot merge of origin/main %s after taking the generated files from main — boot STOPPED (nothing launched). Inspect: git -C %s status", wt, short8(sha), wt)
 	}
 	fmt.Printf("[worktree] merged origin/main %s into %s (two-parent merge; generated files taken from main)\n", short8(sha), wt)
+}
+
+// headID is `git rev-parse HEAD` read in-process; "" when it cannot be read. Each call opens
+// the repository afresh, so a read after a merge sees the merge's HEAD.
+func headID(dir string) string {
+	repo, err := gitcore.Open(dir)
+	if err != nil {
+		return ""
+	}
+	id, err := repo.HeadID()
+	if err != nil {
+		return ""
+	}
+	return id
 }
 
 func lastLines(s string, n int) string {

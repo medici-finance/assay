@@ -20,16 +20,20 @@
 // resolved house value used to pass lint by sitting in one (#236, #238).
 // See README.md and each file's header for what it checks and why.
 //
-//	go run ./tools/skillslint                 # lint the plugin tree under the cwd
-//	go run ./tools/skillslint --root ..       # lint a sibling checkout
-//	go run ./tools/skillslint --sync          # REGENERATE every guardrail copy
-//	go run ./tools/skillslint --sync --allow-ambiguous-extent  # also take an
+//	cd tools/skillslint && go run . --root ../..   # lint the plugin tree at the repo root
+//	cd tools/skillslint && go run . --root <dir>   # lint a sibling checkout
+//	cd tools/skillslint && go run . --root ../.. --sync   # REGENERATE every guardrail copy
+//	cd tools/skillslint && go run . --root ../.. --sync --allow-ambiguous-extent  # also take an
 //	                                               # ambiguous removal extent's
 //	                                               # longest match instead of
 //	                                               # refusing it (see guardrail.go)
-//	go run ./tools/skillslint --skills-dir <dir>  # adopter reach: structural +
+//	cd tools/skillslint && go run . --skills-dir <dir>  # adopter reach: structural +
 //	                                               # conformance ONLY, over
 //	                                               # <dir>/*/SKILL.md (repeatable)
+//
+// The repository has no root go.mod or go.work, so every form runs from inside
+// the tool's own module (tools/skillslint); --root points at the repo root.
+//
 //	make skillslint                           # the check form
 //	make guardrail-sync                       # the --sync form
 //
@@ -217,7 +221,7 @@ func main() {
 		}
 	case erep.Failed != nil:
 		fmt.Fprintf(os.Stderr, "skillslint: %s: %s\n", erep.Failed.Path, erep.Failed.Msg)
-		fmt.Fprintf(os.Stderr, "ENFORCEMENT-BLOCK: FAIL — the generated enforcement-status block drifted from the lint registry. Fix the registry in statusgen and run `go run ./tools/skillslint --sync`; do not hand-edit the block.\n")
+		fmt.Fprintf(os.Stderr, "ENFORCEMENT-BLOCK: FAIL — the generated enforcement-status block drifted from the lint registry. Fix the registry in statusgen and run `cd tools/skillslint && go run . --sync --root ../..`; do not hand-edit the block.\n")
 		if exit < 1 {
 			exit = 1
 		}
@@ -291,6 +295,29 @@ func main() {
 		fmt.Fprintf(os.Stderr, "POSIX-TOKEN: NOTICE — %d POSIX-only literal(s) across %d skill file(s) (advisory: does not affect exit)\n", len(ptNotices), ptChecked)
 	default:
 		fmt.Printf("POSIX-TOKEN: PASS — %d skill file(s), no POSIX-only mktemp/tmp/config-home literal outside a fenced unix-example block\n", ptChecked)
+	}
+
+	// retired-name: HARD. The review loop was renamed pr-review-desk -> review-desk;
+	// the old name may survive only at an allowlisted alias site or record
+	// (desk-tools/53; see retiredname.go).
+	rnChecked, rnIssues, rnErr := RetiredNameIssues(*root, retiredNameAllowlist)
+	switch {
+	case rnErr != nil:
+		fmt.Fprintf(os.Stderr, "skillslint: %v\n", rnErr)
+		fmt.Fprintf(os.Stderr, "RETIRED-NAME: COULD-NOT-CHECK — the tree could not be listed; a check that read nothing proved nothing\n")
+		if exit < 2 {
+			exit = 2
+		}
+	case len(rnIssues) > 0:
+		for _, is := range rnIssues {
+			fmt.Fprintf(os.Stderr, "skillslint: %s: %s\n", is.Path, is.Msg)
+		}
+		fmt.Fprintf(os.Stderr, "RETIRED-NAME: FAIL — %d retired-name issue(s) across %d file(s)\n", len(rnIssues), rnChecked)
+		if exit < 1 {
+			exit = 1
+		}
+	default:
+		fmt.Printf("RETIRED-NAME: PASS — %d file(s), pr-review-desk appears only at %d allowlisted alias site(s) and record(s)\n", rnChecked, len(retiredNameAllowlist))
 	}
 
 	os.Exit(exit)

@@ -157,7 +157,6 @@ import (
 	"github.com/medici-finance/assay/statusgen/workref/trailers"
 
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -200,9 +199,10 @@ type glNote struct {
 	Body   string
 }
 
-// modelFlipSource supplies those facts. The live implementation shells out to
-// git and gh (ghModelFlipSource below); tests substitute a fake, so no test
-// ever touches the network or a real brief.
+// modelFlipSource supplies those facts. The live implementations shell out to
+// git and gh (ghModelFlipSource below) or, for a GitLab reviewer, to git and
+// deskread (deskreadModelFlipSource, autoflip_gitlab.go); tests substitute a
+// fake or a stub deskread, so no test ever touches the network or a real brief.
 type modelFlipSource interface {
 	// CommitsTouching returns commit SHAs that touched relPath, newest first,
 	// at most limit of them.
@@ -440,6 +440,11 @@ type prShape struct {
 	// side branch may never have reached it.
 	BaseRef       string
 	DefaultBranch string
+	// MergeCommit and HeadCommit come from the same response as the PR body.
+	// The delivery-binding planner checks both against separate observations.
+	MergeCommit string
+	HeadCommit  string
+	CommitCount int
 	// Patches maps a changed path to its unified-diff patch as the forge
 	// reports it. A path with no entry had no patch reported (GitHub omits one
 	// for a binary or very large diff), and evidenceOnlyReason then judges the
@@ -609,8 +614,10 @@ func decideModelFlip(root string, s *Stream, path string, briefID string, eviden
 	// HELD or could-not-check. Checked first and cheaply, ahead of any
 	// reviewer-App fetch, exactly like the verify-gate card (verifyissues.go)
 	// and closeVerify refuse on the same predicate: verifyPassHeldContradiction,
-	// one wording, not three.
-	if held, why := verifyPassHeldContradiction(evidence); held {
+	// one wording, not three. A hold only before a latest PASS run that
+	// verifyflip would credit is dropped here as verifyflip drops it
+	// (verifyPassHeldWitnessed, #6767).
+	if held, why := verifyPassHeldWitnessed(evidence, path); held {
 		res.Outcome = flipRefused // the check WAS made (against this brief's own Evidence) and it failed
 		res.Reason = fmt.Sprintf("Evidence reads %q on a row not marked deferred — a **VERIFY: PASS** marker is not a flip signal while a non-deferred row still says HELD/could-not-check; this brief's `verified` cell needs a re-run or an explicit deferral before the model autoflip will close it", why)
 		return res
@@ -833,9 +840,6 @@ func (t trailerResolution) predates(m time.Time) bool {
 func resolveByTrailer(res modelFlipResult, repo string, bfiles briefFiles, src modelFlipSource, rev reviewerIdentity) trailerResolution {
 	t := trailerResolution{files: bfiles}
 	hits, err := src.PRsNamingBrief(repo, canonicalBriefKey(res.Brief))
-	if errors.Is(err, errGitLabFlipReadUnavailable) {
-		return t // the walk reports the same structural could-not-check; one note is enough
-	}
 	if err != nil {
 		t.searchErr = fmt.Sprintf("the `Brief:`-trailer search for %s could not be read (%v), so only the brief file's history was consulted",
 			canonicalBriefKey(res.Brief), err)
@@ -1091,7 +1095,7 @@ func autoFlipModel(root string, streams []*Stream, src modelFlipSource, rev revi
 	// brief whose mandatory claims are not ALL `released` never reaches
 	// decideModelFlip's network calls at all, cheapest check first, same as the
 	// verifyPassHeldContradiction pre-check decideModelFlip already applies.
-	coverage := evaluateCoverage(root, streams, coverageOptions{})
+	coverage := evaluateCoverage(root, streams, coverageOptionsFor(root, nil))
 
 	for _, s := range streams {
 		// Per-stream, so one README is read once and written once even when
@@ -1191,7 +1195,20 @@ func autoFlipModel(root string, streams []*Stream, src modelFlipSource, rev revi
 // ghModelFlipSource is the production seam: git for history, gh for GitHub.
 // Read-only in both directions — it lists commits and reads pull requests, and
 // creates, comments on and mutates nothing.
-type ghModelFlipSource struct{}
+type ghModelFlipSource struct{ githubToken string }
+
+func (g ghModelFlipSource) gh(args ...string) *exec.Cmd {
+	return ghGuard(exec.Command("gh", args...), g.githubToken)
+}
+
+// repoArg pins PR commands to the same host as the bound REST credential.
+// With no binding, standalone auto-flip keeps the CLI's host selection.
+func (g ghModelFlipSource) repoArg(repo string) string {
+	if g.githubToken != "" {
+		return "github.com/" + repo
+	}
+	return repo
+}
 
 func (ghModelFlipSource) CommitsTouching(root, relPath string, limit int) ([]string, error) {
 	out, err := exec.Command("git", "-C", root, "log",
@@ -1219,8 +1236,8 @@ type ghCommitPR struct {
 }
 
 func (g ghModelFlipSource) MergedPRForCommit(repo, sha string) (int, bool, error) {
-	out, err := ghGuard(exec.Command("gh", "api",
-		fmt.Sprintf("repos/%s/commits/%s/pulls", repo, sha))).Output()
+	out, err := g.gh("api",
+		fmt.Sprintf("repos/%s/commits/%s/pulls", repo, sha)).Output()
 	if err != nil {
 		return 0, false, fmt.Errorf("gh api commits/%s/pulls: %w", sha, err)
 	}
@@ -1298,9 +1315,9 @@ func mergedPRForCommit(sha string, prs []ghCommitPR, prCommits func(n int) ([]st
 // from this list; that is what lets mergedPRForCommit credit a genuine
 // intermediate commit while still refusing a PR that merely CONTAINS one. (The
 // endpoint caps at 250 commits per PR — far beyond any brief-touching branch.)
-func (ghModelFlipSource) prBranchCommits(repo string, n int) ([]string, error) {
-	out, err := ghGuard(exec.Command("gh", "api", "--paginate",
-		fmt.Sprintf("repos/%s/pulls/%d/commits", repo, n))).Output()
+func (g ghModelFlipSource) prBranchCommits(repo string, n int) ([]string, error) {
+	out, err := g.gh("api", "--paginate",
+		fmt.Sprintf("repos/%s/pulls/%d/commits", repo, n)).Output()
 	if err != nil {
 		return nil, fmt.Errorf("gh api pulls/%d/commits: %w", n, err)
 	}
@@ -1323,6 +1340,8 @@ func (ghModelFlipSource) prBranchCommits(repo string, n int) ([]string, error) {
 type ghPRSummaryJSON struct {
 	Body         string `json:"body"`
 	ChangedFiles int    `json:"changed_files"`
+	MergeCommit  string `json:"merge_commit_sha"`
+	CommitCount  int    `json:"commits"`
 	User         struct {
 		Login string `json:"login"`
 	} `json:"user"`
@@ -1354,8 +1373,8 @@ func summaryBase(pr int, v ghPRSummaryJSON) (base, def string, err error) {
 // as docs/streams-only when later paths are code. Even the REST endpoint caps
 // (at 3000 files), so shapeFromListing refuses any list whose length disagrees
 // with the PR's own changed_files count.
-func (ghModelFlipSource) PRShape(repo string, pr int) (prShape, error) {
-	sum, err := ghGuard(exec.Command("gh", "api", fmt.Sprintf("repos/%s/pulls/%d", repo, pr))).Output()
+func (g ghModelFlipSource) PRShape(repo string, pr int) (prShape, error) {
+	sum, err := g.gh("api", fmt.Sprintf("repos/%s/pulls/%d", repo, pr)).Output()
 	if err != nil {
 		return prShape{}, fmt.Errorf("gh api pulls/%d: %w", pr, err)
 	}
@@ -1366,9 +1385,9 @@ func (ghModelFlipSource) PRShape(repo string, pr int) (prShape, error) {
 	// --jq emits one JSON [filename, previous_filename, patch] triple per line
 	// across every page, so the concatenated per-page arrays --paginate
 	// produces never need re-joining. patch is null when GitHub omits it.
-	out, err := ghGuard(exec.Command("gh", "api", "--paginate",
+	out, err := g.gh("api", "--paginate",
 		fmt.Sprintf("repos/%s/pulls/%d/files?per_page=100", repo, pr),
-		"--jq", `.[] | [.filename, (.previous_filename // ""), .patch] | @json`)).Output()
+		"--jq", `.[] | [.filename, (.previous_filename // ""), .patch] | @json`).Output()
 	if err != nil {
 		return prShape{}, fmt.Errorf("gh api pulls/%d/files: %w", pr, err)
 	}
@@ -1381,12 +1400,15 @@ func (ghModelFlipSource) PRShape(repo string, pr int) (prShape, error) {
 		return prShape{}, err
 	}
 	shape.Author = v.User.Login
+	shape.MergeCommit = v.MergeCommit
+	shape.HeadCommit = v.Head.SHA
+	shape.CommitCount = v.CommitCount
 	shape.RenamedFrom = renamedFrom
 	shape.Patches = patches
 	if shape.BaseRef, shape.DefaultBranch, err = summaryBase(pr, v); err != nil {
 		return prShape{}, err
 	}
-	shape.Heads = readEvidenceHeads(repo, v.Head.SHA, shape)
+	shape.Heads = g.readEvidenceHeads(repo, v.Head.SHA, shape)
 	return shape, nil
 }
 
@@ -1395,7 +1417,7 @@ func (ghModelFlipSource) PRShape(repo string, pr int) (prShape, error) {
 // nothing unless every changed path could be Evidence-shaped (so an ordinary
 // code PR costs no extra call). A read that fails is left out, and a missing
 // head is never Evidence-only: the PR then stays a candidate.
-func readEvidenceHeads(repo, sha string, shape prShape) map[string]string {
+func (g ghModelFlipSource) readEvidenceHeads(repo, sha string, shape prShape) map[string]string {
 	if sha == "" || len(shape.RenamedFrom) > 0 {
 		return nil
 	}
@@ -1415,8 +1437,8 @@ func readEvidenceHeads(repo, sha string, shape prShape) map[string]string {
 		for i := range segs {
 			segs[i] = url.PathEscape(segs[i])
 		}
-		b, err := ghGuard(exec.Command("gh", "api", "-H", "Accept: application/vnd.github.raw+json",
-			fmt.Sprintf("repos/%s/contents/%s?ref=%s", repo, strings.Join(segs, "/"), sha))).Output()
+		b, err := g.gh("api", "-H", "Accept: application/vnd.github.raw+json",
+			fmt.Sprintf("repos/%s/contents/%s?ref=%s", repo, strings.Join(segs, "/"), sha)).Output()
 		if err == nil {
 			heads[f] = string(b)
 		}
@@ -1456,10 +1478,10 @@ func parseFileListing(pr int, out []byte) (files, renamedFrom []string, patches 
 // re-read (PRShape) and its trailers parsed before it can be credited, so a
 // looser match (a key that is a prefix of another, prose quoting the trailer)
 // is dropped by attributeCandidate, never credited.
-func (ghModelFlipSource) PRsNamingBrief(repo, briefKey string) ([]int, error) {
-	out, err := ghGuard(exec.Command("gh", "pr", "list", "--repo", repo, "--state", "merged",
+func (g ghModelFlipSource) PRsNamingBrief(repo, briefKey string) ([]int, error) {
+	out, err := g.gh("pr", "list", "--repo", g.repoArg(repo), "--state", "merged",
 		"--search", fmt.Sprintf("%q in:body", "Brief: "+briefKey),
-		"--limit", "100", "--json", "number")).Output()
+		"--limit", "100", "--json", "number").Output()
 	if err != nil {
 		return nil, fmt.Errorf("gh pr list --search Brief: %s: %w", briefKey, err)
 	}
@@ -1478,14 +1500,14 @@ func (ghModelFlipSource) PRsNamingBrief(repo, briefKey string) ([]int, error) {
 
 // PRBodyEditedAt reads the PR's GraphQL `lastEditedAt` (null: never edited).
 // REST and `gh pr view --json` do not expose it.
-func (ghModelFlipSource) PRBodyEditedAt(repo string, pr int) (time.Time, error) {
+func (g ghModelFlipSource) PRBodyEditedAt(repo string, pr int) (time.Time, error) {
 	owner, name, ok := strings.Cut(repo, "/")
 	if !ok || owner == "" || name == "" {
 		return time.Time{}, fmt.Errorf("repo %q is not <owner>/<name>", repo)
 	}
-	out, err := ghGuard(exec.Command("gh", "api", "graphql",
+	out, err := g.gh("api", "graphql",
 		"-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){lastEditedAt}}}",
-		"-f", "o="+owner, "-f", "r="+name, "-F", fmt.Sprintf("n=%d", pr))).Output()
+		"-f", "o="+owner, "-f", "r="+name, "-F", fmt.Sprintf("n=%d", pr)).Output()
 	if err != nil {
 		return time.Time{}, fmt.Errorf("gh api graphql lastEditedAt of PR %d: %w", pr, err)
 	}
@@ -1555,9 +1577,9 @@ type ghPRHead struct {
 	MergedAt   string `json:"mergedAt"`
 }
 
-func (ghModelFlipSource) ReviewState(repo string, pr int) (prReviewState, error) {
-	head, err := ghGuard(exec.Command("gh", "pr", "view", fmt.Sprintf("%d", pr),
-		"--repo", repo, "--json", "headRefOid,state,mergedAt")).Output()
+func (g ghModelFlipSource) ReviewState(repo string, pr int) (prReviewState, error) {
+	head, err := g.gh("pr", "view", fmt.Sprintf("%d", pr),
+		"--repo", g.repoArg(repo), "--json", "headRefOid,state,mergedAt").Output()
 	if err != nil {
 		return prReviewState{}, fmt.Errorf("gh pr view %d: %w", pr, err)
 	}
@@ -1566,8 +1588,8 @@ func (ghModelFlipSource) ReviewState(repo string, pr int) (prReviewState, error)
 		return prReviewState{}, fmt.Errorf("unmarshal PR %d head: %w", pr, err)
 	}
 
-	out, err := ghGuard(exec.Command("gh", "api", "--paginate",
-		fmt.Sprintf("repos/%s/pulls/%d/reviews", repo, pr))).Output()
+	out, err := g.gh("api", "--paginate",
+		fmt.Sprintf("repos/%s/pulls/%d/reviews", repo, pr)).Output()
 	if err != nil {
 		return prReviewState{}, fmt.Errorf("gh api pulls/%d/reviews: %w", pr, err)
 	}
@@ -1606,7 +1628,7 @@ func runAutoFlipModel(root string, dryRun, check bool) int {
 		return 1
 	}
 	rev := modelReviewer()
-	results, err := autoFlipModel(root, streams, liveModelFlipSource(rev.Forge), rev, time.Now(), dryRun)
+	results, err := autoFlipModel(root, streams, liveModelFlipSource(rev.Forge, ""), rev, time.Now(), dryRun)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "statusgen:", err)
 		return 1
@@ -1636,58 +1658,16 @@ func autoFlipCheckExit(errw io.Writer, results []modelFlipResult, code int, chec
 }
 
 // liveModelFlipSource selects the production read seam for the reviewer's forge.
-// GitHub reads through `gh` (ghModelFlipSource). A GitLab reviewer selects
-// gitlabModelFlipUnavailable: statusgen has no GitLab merge-request read path yet —
-// the forge-aware LIVE read lands with the conformance round trip
-// (forge-neutral/10), where a real GitLab deployment exists — so the GitLab live
-// read reports an honest could-not-check rather than shelling `gh`, which cannot
-// read a GitLab MR. The corroboration DECISION for GitLab is implemented and
-// unit-tested (decideGitLabFlip); only the live reader that would feed it real MR
-// state is deferred. forgeUnknown keeps GitHub (a legacy roster with no
-// forge-qualified reviewer ident resolves to GitHub, per modelReviewer).
-func liveModelFlipSource(forge forgeKind) modelFlipSource {
+// GitHub reads through `gh` (ghModelFlipSource). A GitLab reviewer reads every
+// merge-request fact through `deskread`, the seam's read verb
+// (deskreadModelFlipSource, autoflip_gitlab.go), and decideGitLabFlip judges it.
+// forgeUnknown keeps GitHub (a legacy roster with no forge-qualified reviewer ident
+// resolves to GitHub, per modelReviewer).
+func liveModelFlipSource(forge forgeKind, githubToken string) modelFlipSource {
 	if forge == forgeGitLab {
-		return gitlabModelFlipUnavailable{}
+		return deskreadModelFlipSource{r: newDeskreadReader()}
 	}
-	return ghModelFlipSource{}
-}
-
-// errGitLabFlipReadUnavailable is the honest could-not-check a GitLab auto-flip
-// reports until the forge-aware live merge-request read lands with the conformance
-// round trip (forge-neutral/10). It is structural, not a misconfiguration: no
-// operator setting resolves it, so it is a non-fatal NOTICE (reportAutoFlipModel),
-// never a fatal error and never a silent flip.
-var errGitLabFlipReadUnavailable = errors.New(
-	"statusgen has no GitLab merge-request read path yet — the forge-aware live read lands with the conformance round trip (forge-neutral/10); a GitLab auto-flip is could-not-check until then, never a flip")
-
-// gitlabModelFlipUnavailable is the live source for a GitLab reviewer. Commit
-// history is plain git and works on any forge, so CommitsTouching is served; the
-// merge-request reads report errGitLabFlipReadUnavailable, which decideModelFlip
-// surfaces as a structural could-not-check.
-type gitlabModelFlipUnavailable struct{}
-
-func (gitlabModelFlipUnavailable) CommitsTouching(root, relPath string, limit int) ([]string, error) {
-	return ghModelFlipSource{}.CommitsTouching(root, relPath, limit)
-}
-
-func (gitlabModelFlipUnavailable) MergedPRForCommit(repo, sha string) (int, bool, error) {
-	return 0, false, errGitLabFlipReadUnavailable
-}
-
-func (gitlabModelFlipUnavailable) PRShape(repo string, pr int) (prShape, error) {
-	return prShape{}, errGitLabFlipReadUnavailable
-}
-
-func (gitlabModelFlipUnavailable) ReviewState(repo string, pr int) (prReviewState, error) {
-	return prReviewState{}, errGitLabFlipReadUnavailable
-}
-
-func (gitlabModelFlipUnavailable) PRsNamingBrief(repo, briefKey string) ([]int, error) {
-	return nil, errGitLabFlipReadUnavailable
-}
-
-func (gitlabModelFlipUnavailable) PRBodyEditedAt(repo string, pr int) (time.Time, error) {
-	return time.Time{}, errGitLabFlipReadUnavailable
+	return ghModelFlipSource{githubToken: githubToken}
 }
 
 // reportAutoFlipModel prints the per-candidate report and returns the process
