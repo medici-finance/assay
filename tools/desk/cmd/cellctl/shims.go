@@ -103,14 +103,26 @@ func hotfixShimBody(c *Cell, ghWrapDir string, ch deskkit.HotfixShimChoice) stri
 		"__CELL_HOME__", c.Home,
 		"__GH_WRAP__", ghWrapDir,
 		`"__BIN__"`, `"$bin"`,
-	).Replace(shimTemplate)
+	).Replace(c.shimTemplateFor())
 	nl := strings.IndexByte(body, '\n')
 	return body[:nl+1] + prelude + body[nl+1:]
 }
 
 // shimBody is the ordinary shim for one desk verb, exec'ing bin.
 func shimBody(c *Cell, ghWrapDir, bin string) string {
+	if c.Kind == "peer" {
+		return deskkit.RenderCellctlPeerShim(c.Name, c.Home, bin)
+	}
 	return deskkit.RenderCellctlShim(c.Name, c.Home, ghWrapDir, bin)
+}
+
+// shimTemplateFor is the shim template for this cell's kind: a peer cell's shim never reads the
+// operator's gh login (#5877); every other kind keeps the house template.
+func (c *Cell) shimTemplateFor() string {
+	if c.Kind == "peer" {
+		return deskkit.CellctlPeerShimTemplate
+	}
+	return shimTemplate
 }
 
 // genShims writes one wrapper per installed desk verb into <cell>/shim, the cell's `gh` wrapper

@@ -18,14 +18,14 @@ authored: 2026-11-28 by worker-desk
 sources:
   - "freshness-checked 2026-11-28 @ 6bb9303da8 on main"
   - "docs/streams/graph-execution/brief-27-standing-desk-loop-admin.md"
-  - "tools/desk/cmd/reviewloop/snapshot.go and plugins/assay/skills/pr-review-desk/SKILL.md"
+  - "tools/desk/cmd/reviewloop/snapshot.go and plugins/assay/skills/review-desk/SKILL.md"
 exec-tier: strong
 exec-tier-why: Process interruption, repository scope and reviewer identity affect whether a review can run twice or under the wrong authority.
 domain: complicated
 outcome: none
 consumers:
   - "containers/pr-review-desk/Dockerfile: fixed-here (ships the optional service command)"
-  - "plugins/assay/skills/pr-review-desk/SKILL.md: fixed-here (bounded handoff for the selected subject)"
+  - "plugins/assay/skills/review-desk/SKILL.md: fixed-here (bounded handoff for the selected subject)"
   - "cell workload and enrollment: out-of-scope for this repository (the adopter owns its pilot manifest)"
 ---
 
@@ -35,7 +35,7 @@ consumers:
 
 The unit of deployment is one review role in one cell. The first adopter enrolls one repository. The collector and planner already accept the whole cell population. The missing handoff is from a selected review proposal to a bounded desk session with the trusted checkout, observation, head and cell-owned credentials. A missed webhook is recoverable by polling. The worker desk retains ownership of code changes after findings.
 
-files: `containers/pr-review-desk/Dockerfile`, `containers/pr-review-desk/cell-review.py`, `containers/pr-review-desk/test_cell_review.py`, `containers/entrypoint.sh`, `plugins/assay/skills/pr-review-desk/SKILL.md`, `changelog/cell-scoped-review-service.md`
+files: `containers/pr-review-desk/Dockerfile`, `containers/pr-review-desk/cell-review.py`, `containers/pr-review-desk/test_cell_review.py`, `containers/entrypoint.sh`, `plugins/assay/skills/review-desk/SKILL.md`, `changelog/cell-scoped-review-service.md`
 
 single-point-of-failure: the retained launch ledger fences duplicate model dispatch after an interruption. The reviewer claim and head checks independently govern verdicts.
 

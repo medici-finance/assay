@@ -1,0 +1,94 @@
+[
+  {
+    "filename": "changelog/cli-gitlab-create.md",
+    "status": "added"
+  },
+  {
+    "filename": "docs/adopting-assay-gitlab.md",
+    "status": "modified"
+  },
+  {
+    "filename": "docs/adopting-assay.md",
+    "status": "modified"
+  },
+  {
+    "filename": "docs/streams/desktools-v2/cli-migration.json",
+    "status": "modified"
+  },
+  {
+    "filename": "tools/create-fleet-gitlab.sh",
+    "status": "modified"
+  },
+  {
+    "filename": "tools/create-fleet-gitlab_test.sh",
+    "status": "modified"
+  },
+  {
+    "filename": "tools/desk/README.md",
+    "status": "modified"
+  },
+  {
+    "filename": "tools/desk/cmd/deskfleet/tables_parity_test.go",
+    "status": "modified"
+  },
+  {
+    "filename": "tools/desk/cmd/deskgitlab/cli_test.go",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/cmd/deskgitlab/client.go",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/cmd/deskgitlab/client_test.go",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/cmd/deskgitlab/fake_test.go",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/cmd/deskgitlab/gitquiet_test.go",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/cmd/deskgitlab/main.go",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/cmd/deskgitlab/outdir_test.go",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/cmd/deskgitlab/provision.go",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/cmd/deskgitlab/scenario_test.go",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/cmd/deskgitlab/tables.go",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/cmd/deskgitlab/tables_parity_test.go",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/internal/clicontract/testdata/mutations/desktools-v2-30.json",
+    "status": "added"
+  },
+  {
+    "filename": "tools/desk/internal/deskkit/audittoolkey.go",
+    "status": "modified"
+  },
+  {
+    "filename": "tools/fleet-gitlab-roles.sh",
+    "status": "modified"
+  },
+  {
+    "filename": "tools/renew-fleet-gitlab-tokens_test.sh",
+    "status": "modified"
+  }
+]

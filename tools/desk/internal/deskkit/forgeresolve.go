@@ -379,6 +379,9 @@ func gitlabRoleTokenFile(role string) (token, path string, err error) {
 		return "", "", Refused("no App role named for the GitLab custody lookup — a token cannot be " +
 			"obtained for an identity this process cannot name")
 	}
+	if err := cellIdentityRefusal(); err != nil {
+		return "", "", err
+	}
 	name := gitlabTokenFileName(role)
 	p, searched, found := FindConfigFile(name)
 	if !found {

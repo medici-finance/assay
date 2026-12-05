@@ -205,7 +205,7 @@ commands below run from the checkout root.
   `ASSAY_DESK_PEM_FILE` is one value for every desk started from that shell, so
   set it per desk window or pass `--pem <file>` per desk.
   The supported minimum is three distinct App identities: the implementer
-  (worker-desk), the reviewer (pr-review-desk) and the verifier (verify-desk)
+  (worker-desk), the reviewer (review-desk) and the verifier (verify-desk)
   each need their own App key, and none of those three may be pointed at
   another's file
   ([#463](https://github.com/medici-finance/assay/issues/463)). Pointing

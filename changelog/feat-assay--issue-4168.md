@@ -1,2 +1,0 @@
-### Changed
-- The verifier kit and `verifyloop` container-lane clause now says what to do when a bracket step refuses (usage against admission refusal), when there is no container engine or pinned image, when a row needs git history and when the bracket digest does not match. It also names the `deskevidence` landing and post-landing check, ties the image digest to the pinned verify-runner image, and states that `verdict=match` is not credit. (#4168)

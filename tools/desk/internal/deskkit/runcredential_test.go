@@ -121,3 +121,32 @@ func TestResolveRunCredentialRefusesRepurposedApp(t *testing.T) {
 		t.Fatalf("a release-runner bound to the worker App resolved: err=%v, want Refused naming the worker role", err)
 	}
 }
+
+// TestRunCredRefusalMaskedCI: in CI the two binding refusals keep their reason but show no
+// configured name or App slug; outside CI they name them.
+//
+// regression: #8360
+func TestRunCredRefusalMaskedCI(t *testing.T) {
+	prev := configEchoMaskCI
+	t.Cleanup(func() { configEchoMaskCI = prev })
+	configEchoMaskCI = true
+	t.Setenv("GITHUB_ACTIONS", "")
+	runCredRoster(t, "example-org/manual=human:probe-name-qx,example-org/auto=release-runner",
+		"release-runner=probe-app-qx:300000009,worker=probe-app-qx:300000009")
+	refusals := func() string {
+		_, a := ResolveRunCredential(ForgeRepo{Owner: "example-org", Name: "manual"})
+		_, b := ResolveRunCredential(ForgeRepo{Owner: "example-org", Name: "auto"})
+		if ExitCodeOf(a) != ExitRefused || ExitCodeOf(b) != ExitRefused {
+			t.Fatalf("want two refusals: %v / %v", a, b)
+		}
+		return a.Error() + "\n" + b.Error()
+	}
+	t.Setenv("CI", "")
+	if out := refusals(); !strings.Contains(out, "human:probe-name-qx") || !strings.Contains(out, "probe-app-qx") {
+		t.Fatalf("control: outside CI the refusals name the binding:\n%s", out)
+	}
+	t.Setenv("CI", "true")
+	if out := refusals(); strings.Contains(out, "probe-") || !strings.Contains(out, "bound to human:") {
+		t.Fatalf("CI refusals must keep the reason and mask the binding:\n%s", out)
+	}
+}

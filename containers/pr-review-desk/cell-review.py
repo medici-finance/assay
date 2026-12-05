@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 SLUG = re.compile(r"[a-z0-9_.-]+/[a-z0-9_.-]+")
 SHA = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
 ROLE = "pr-review-desk"
-SKILL = "/opt/assay/plugin/skills/pr-review-desk/SKILL.md"
+SKILL = "/opt/assay/plugin/skills/review-desk/SKILL.md"
 
 
 def require(ok, reason):

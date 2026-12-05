@@ -1,0 +1,10 @@
+[
+  {
+    "filename": "docs/streams/decisions/DR-gitlab-fleet.md",
+    "status": "added"
+  },
+  {
+    "filename": "docs/streams/desktools-v2/brief-30-port-the-gitlab-fleet-provisioner-to-a-go-command.md",
+    "status": "modified"
+  }
+]

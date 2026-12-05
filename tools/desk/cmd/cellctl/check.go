@@ -68,7 +68,7 @@ func cmdCheck(cell, cfgArg string) {
 		die("%s", policyErr)
 	}
 	if c.Harness == "cursor" {
-		if err := cursorConfigurationError(c.Kind, c.Env.Get("CELL_PROVIDER"), policy != nil); err != nil {
+		if err := cursorConfigurationError(c.Kind, c.Env.Get("CELL_PROVIDER"), policy); err != nil {
 			die("check: %v", err)
 		}
 	}
@@ -162,7 +162,7 @@ func cmdCheck(cell, cfgArg string) {
 	// surfaced HERE rather than discovered as a startup failure.
 	for _, role := range c.Roles {
 		if policy != nil {
-			route, err := policy.Resolve(role, "", "", "")
+			route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, ""))
 			if err != nil {
 				k.chk(false, "%s", err)
 				continue
@@ -179,7 +179,7 @@ func cmdCheck(cell, cfgArg string) {
 			continue
 		}
 		rm := c.resolveRoleModel(role, c.Harness)
-		if c.Kind == "scrubbed" && c.Harness == "claude" && c.Env.Get("CELL_PROVIDER") != "" && rm.Src != "DESK_MODEL_"+underscore(role) {
+		if c.Kind == "scrubbed" && c.Harness == "claude" && c.Env.Get("CELL_PROVIDER") != "" && rm.Src != rolePinKey(c.Env, "DESK_MODEL_", role) {
 			if model, _ := c.providerValue(c.Env.Get("CELL_PROVIDER"), "MODEL"); model != "" {
 				rm.Model, rm.Src, rm.OK = model, "provider:"+c.Env.Get("CELL_PROVIDER"), true
 			}
@@ -196,7 +196,7 @@ func cmdCheck(cell, cfgArg string) {
 	// Per-role starting context (#2438). No rows at all unless CELL_ROLE_CONTEXT is set.
 	c.checkRoleContext(k, cfgArg, func(role string) string {
 		if policy != nil {
-			if route, err := policy.Resolve(role, "", "", ""); err == nil {
+			if route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, "")); err == nil {
 				return route.Harness
 			}
 		}
@@ -210,12 +210,12 @@ func cmdCheck(cell, cfgArg string) {
 	if policy != nil {
 		seen := map[string]bool{}
 		for _, role := range c.Roles {
-			route, err := policy.Resolve(role, "", "", "")
+			route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, ""))
 			if err != nil || seen[route.Provider] {
 				continue
 			}
 			seen[route.Provider] = true
-			if route.Provider == "anthropic" || route.Provider == "codex" {
+			if route.nativeAuth() {
 				k.na("provider %s uses native harness authentication", route.Provider)
 				continue
 			}
@@ -258,12 +258,31 @@ func cmdCheck(cell, cfgArg string) {
 	// Role secrets: a host kind binds none, so a cell that sets the keys gets a MISS.
 	c.checkRoleSecrets(k)
 
+	// Under a policy each role carries its own harness, so the checks follow the SET of
+	// routed harnesses: the codex preconditions run when any role routes to codex, and a
+	// Cursor row runs when any role routes to cursor, whatever order the roles resolve in.
 	harnessCheck := *c
 	if policy != nil {
-		harnessCheck.Harness = "claude"
+		routed := map[string]bool{}
 		for _, role := range c.Roles {
-			if route, err := policy.Resolve(role, "", "", ""); err == nil && route.Harness == "codex" {
-				harnessCheck.Harness = "codex"
+			if route, err := policy.Resolve(role, "", "", policyHarnessRequest(c.Harness, "")); err == nil {
+				routed[route.Harness] = true
+			}
+		}
+		switch {
+		case routed["codex"]:
+			harnessCheck.Harness = "codex"
+		case c.Harness == "cursor":
+			harnessCheck.Harness = "cursor"
+		default:
+			harnessCheck.Harness = "claude"
+		}
+		if routed["cursor"] && c.Harness != "cursor" {
+			// A cursor cell gets its Cursor rows from the kind's own section.
+			if err := cursorConfigurationError(c.Kind, "", policy); err != nil {
+				k.chk(false, "a role routes to cursor: %v", err)
+			} else {
+				k.chk(onPath("agent"), "Cursor Agent (agent) on PATH (a role routes to cursor)")
 			}
 		}
 	}
@@ -271,6 +290,8 @@ func cmdCheck(cell, cfgArg string) {
 	switch c.Kind {
 	case "house":
 		c.checkHouse(k, cfgArg)
+	case "peer":
+		c.checkPeer(k, cfgArg)
 	case "scrubbed":
 		if cfgArg != "" {
 			die("scrubbed check does not accept a host config directory")
@@ -305,7 +326,7 @@ func cmdCheck(cell, cfgArg string) {
 		}
 	}
 
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		k.chk(onPath("tmux"), "tmux (the always-works cockpit, and every other cockpit's fallback)")
 	}
 	// The COCKPIT row resolves exactly as `up` will and says why, so "which surface will my role
@@ -319,7 +340,7 @@ func cmdCheck(cell, cfgArg string) {
 		res = c.resolveCockpit(want, src)
 	}
 	if res.Err == "" {
-		if c.Kind == "house" {
+		if c.houseMechanics() {
 			if res.Cockpit == "tmux" {
 				k.chk(onPath("tmux"), "tmux (the selected cockpit)")
 			} else {
