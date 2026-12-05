@@ -77,6 +77,11 @@ type readSetSource struct {
 	// read against (time.Now; a test injects its own).
 	deadline time.Time
 	now      func() time.Time
+	// bound memoizes, per introducing commit, whether its author is an
+	// identity the Evidence-actor policy accepts (introBound); policy is that
+	// policy, read once on first use.
+	bound  map[string]bool
+	policy *evidenceActorPolicy
 }
 
 // readSetRead is one read-set file read: its content, whether it was found,
@@ -134,7 +139,7 @@ type introRow struct {
 
 func newReadSetSource(root string) *readSetSource {
 	return &readSetSource{root: root, exports: map[string]string{}, failed: map[string]string{}, intro: map[string]map[string]introRow{}, introWhy: map[string]string{}, floors: map[string]evaluation.GoFloor{},
-		wanted: map[string]map[string]bool{}, files: map[string]readSetRead{}, deadline: time.Now().Add(observeEvalTime), now: time.Now}
+		wanted: map[string]map[string]bool{}, files: map[string]readSetRead{}, deadline: time.Now().Add(observeEvalTime), now: time.Now, bound: map[string]bool{}}
 }
 
 // close removes every exported tree and the floor runs' scratch directory.
@@ -261,6 +266,7 @@ func (s *readSetSource) observeRows(briefPath, briefRel string, rows []tokenRow)
 			continue
 		}
 		f.o.IntroFound, f.o.IntroRunner = true, in.runner
+		f.o.IntroBound = s.introBound(in.commit)
 		spec := in.commit + ":" + evaluation.ReadSetPath(filepath.ToSlash(filepath.Dir(briefRel)), f.digest)
 		specOf[f.o] = spec
 		specs = append(specs, spec)
@@ -278,6 +284,31 @@ func (s *readSetSource) observeRows(briefPath, briefRel string, rows []tokenRow)
 	for o, spec := range specOf {
 		o.IntroFile = ok && sizes[spec].Type == "blob"
 	}
+}
+
+// introBound reports whether commit c, which introduced a read-set row, was
+// authored by the bound verifier or a roster human, judged by the same
+// Evidence-actor policy flipProvenance applies to the PASS lines (review S20,
+// prerequisite 1). A read set any other identity landed is self-asserted: the
+// library then ignores it. An unavailable policy or an unreadable author is
+// never bound.
+func (s *readSetSource) introBound(c string) bool {
+	if b, ok := s.bound[c]; ok {
+		return b
+	}
+	if s.policy == nil {
+		p := evidenceActorPolicyFromRoster()
+		s.policy = &p
+	}
+	b := false
+	if s.policy.Unavailable == "" {
+		if a, err := rawCommitAuthor(s.root, c); err == nil {
+			v, _ := s.policy.classify(a.Name, a.Email)
+			b = v == actorVerifier || v == actorHuman
+		}
+	}
+	s.bound[c] = b
+	return b
 }
 
 // readSetMaxBytes caps one read-set file; introMaxBlobBytes one historic

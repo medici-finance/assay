@@ -8,7 +8,7 @@ import (
 )
 
 // recordedReadSets makes coverageOptionsFor honour read sets for the rest of
-// t, as a build whose recorder shipped would (readSetRecorderShipped): the
+// t, as a build whose recorder shipped does (readSetRecorderShipped): the
 // recorded-path tests drive the real callers through this one seam.
 func recordedReadSets(t *testing.T) {
 	t.Helper()
@@ -17,15 +17,40 @@ func recordedReadSets(t *testing.T) {
 	t.Cleanup(func() { honourReadSets = was })
 }
 
+// unrecordedReadSets makes coverageOptionsFor ignore read sets for the rest
+// of t, as a build with no recorder would (readSetRecorderShipped false):
+// the off-state tests drive the real callers through the same seam.
+func unrecordedReadSets(t *testing.T) {
+	t.Helper()
+	was := honourReadSets
+	honourReadSets = false
+	t.Cleanup(func() { honourReadSets = was })
+}
+
+// regression: #7235
+// TestCoverageReadSetsOnByDefault — build-less-brittle/15, review S20: the
+// switch is on. With nothing injected, coverageOptionsFor wires the
+// read-set observation into every caller.
+func TestCoverageReadSetsOnByDefault(t *testing.T) {
+	if !readSetRecorderShipped || !honourReadSets {
+		t.Fatalf("the read-set switch is off (readSetRecorderShipped %v, honourReadSets %v)", readSetRecorderShipped, honourReadSets)
+	}
+	if opts := coverageOptionsFor(t.TempDir(), nil); opts.readSets == nil {
+		t.Fatalf("with the recorder shipped, coverageOptionsFor wires no read-set observation")
+	}
+}
+
 // regression: #2026
-// TestCoverageTokenUnrecorded — build-less-brittle/15, review S20: with no
-// read-set recorder in this build, autoflip's dry run, the reconcile fold and
+// TestCoverageTokenUnrecorded — build-less-brittle/15, review S20: with the
+// switch off (no read-set recorder, unrecordedReadSets), autoflip's dry run,
+// the reconcile fold and
 // --coverage each read a row carrying a read-set token exactly as the same
 // row and file with no token, for each landing and later change the review
 // drove, and a held row names the missing recorder. Every changed case is
 // held, as the row without a token is, and no read-set observation (file,
 // introduction walk, go floor) is wired into the callers at all.
 func TestCoverageTokenUnrecorded(t *testing.T) {
+	unrecordedReadSets(t)
 	// No observation is wired: no read-set file, introduction history walk
 	// or go floor runs on any caller while the switch is off.
 	if opts := coverageOptionsFor(t.TempDir(), nil); opts.readSets != nil {
