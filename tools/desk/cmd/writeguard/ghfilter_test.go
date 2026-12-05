@@ -181,3 +181,36 @@ func TestHookGhFilterOutOfStep(t *testing.T) {
 		ambientAllowed(t, wt, row.allowed)
 	}
 }
+
+// regression: #7905
+func TestHookRefusalNamesRule(t *testing.T) {
+	// Each refusal states the rule that fired: what a listed read holds, and which
+	// brace forms the filter check refuses unread.
+	_, wt := gitFixture(t)
+	t.Setenv("CLAUDE_PROJECT_DIR", wt)
+	ambientEnv(t, "worker-desk", "fixture-session")
+	for _, row := range []struct {
+		cmd  string
+		want []string
+	}{
+		{"echo status; gh pr checks 1", []string{"statusCheckRollup", "echo", "field path", "with no pipe inside it"}},
+		{"gh api x {+../}qenv", []string{"range of characters", "{+../}", "its own Bash call"}},
+	} {
+		v, err := ambientRun(t, wt, "Bash", ambientBash(row.cmd))
+		if err != nil || !v.Block {
+			t.Fatalf("%q: want refused, got block=%v err=%v", row.cmd, v.Block, err)
+		}
+		for _, w := range row.want {
+			if !strings.Contains(v.Reason, w) {
+				t.Errorf("%q: refusal must contain %q, got:\n%s", row.cmd, w, v.Reason)
+			}
+		}
+	}
+	for _, cmd := range []string{
+		`gh pr view 1 --json reviews --jq '[.reviews[]|{a:.author.login,s:.state}]'; echo done-q`,
+		"gh pr view 1 --json headRefOid,statusCheckRollup",
+		"git status; gh pr checks 1",
+	} {
+		ambientAllowed(t, wt, cmd)
+	}
+}
