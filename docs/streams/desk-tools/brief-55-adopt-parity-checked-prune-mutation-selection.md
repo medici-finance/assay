@@ -125,6 +125,54 @@ Risk-bearing values. Frontmatter risk is all no, including irreversible. Enumera
 
 **VERIFY: PASS** — 4/4 rows pass at baea45615d12. Rows 1 and 2 ran in the closed container-netns bracket (verdict=match). Rows 3 and 4 ran on the host. gate: model, risk all no, not irreversible.
 
+### Independent verification — 2026-12-05 (source 9354d68a5d0c)
+
+Verifier: claude-opus-5-5, tier strong, non-implementer, re-verification on merged main 9354d68a5d0cb8e26811f9d399d1569fce5c2370 under attestation medici-finance/assay#8452. Delivery: PR #7860, merge 0ed3429957c4 (first parent afc01d2f9a24), an ancestor of the source. Between the merge and the source, selection.go is unchanged; prune-mutations.json changed one mutation (the add --lock-session rollback), and muhar gained an opt-in direct build mode plus its tests and README measurements, with classic still the default that row 3 exercises. Every row ran with --fail-first and delivering commit 0ed3429957c4; no row is risk-bearing (the +mutation tag is not mutating), so every Base cell reads not-selected.
+
+Container witness (rows 1 and 2, class check:ci, closed admission bracket, in verify-runner v1.0.98 sha256:0355cf391177 as its native linux/arm64 variant; module cache from a fresh empty directory, mounted read-only; home, git history copy and receipt mounted read-only; --network none, --read-only, a writable exec tmpfs at /tmp with HOME and GOCACHE under it; opened 02:13:50Z, closed 02:26:56Z; bytes as emitted):
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt55-cover.XXXXXX") && go test ./cmd/muhar -run '^TestCoverSelector' -count=1 -v > "$L" 2>&1 && grep -F -- '--- PASS: TestCoverSelectorEndToEnd ' "$L"` | pass exit=0 sandbox=container-netns | sha256:9d874f098aae | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 2 | `cd tools/desk && L=$(mktemp "${TMPDIR:-/tmp}/dt55-select.XXXXXX") && go test ./cmd/muhar -run '^TestSelect' -count=1 -v > "$L" 2>&1 && grep -F -- '--- PASS: TestSelectCarriesSkip ' "$L" && grep -F -- '--- PASS: TestSelectSubsetRedOnPristine ' "$L"` | pass exit=0 sandbox=container-netns | sha256:64172a07d790 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Tree-Digest: sha256:3ec1ad2776cbab2990fffeb026c2475f3855e315d525104eaf9d81e85b21858e
+Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8452 run=745a5a64698c2df5a10f18a5fe0da2b3560bf44d2fe1638232e5441db16aad7c source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desk-tools/brief-55-adopt-parity-checked-prune-mutation-selection.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=745a5a64698c2df5a10f18a5fe0da2b3560bf44d2fe1638232e5441db16aad7c source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 tree=sha256:3ec1ad2776cbab2990fffeb026c2475f3855e315d525104eaf9d81e85b21858e witness=sha256:0c43905bbd938b0a2a46aad6605789c03a6c67643c02115cf70cb4323526d3c5 opened=2026-12-05T02:13:50Z closed=2026-12-05T02:26:56Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Host witness (rows 3 and 4, statusgen verifyrun --rows 3,4 --fail-first --timeout 180m, 02:27:11Z to 03:52:54Z; row 3 is the two full mutation sweeps and row 4 reads git history, so both ran on the host; DELIVERY_HEAD=9354d68a5d0cb8e26811f9d399d1569fce5c2370 and DELIVERY_BASE=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff; table and attestation as verifyrun wrote them):
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 3 | `cd tools/desk && D=$(mktemp -d "${TMPDIR:-/tmp}/dt55.XXXXXX") && go run ./cmd/muhar -j 2 -spec cmd/deskwt/prune-mutations.json > "$D/classic.out" && go run ./cmd/muhar -j 2 -select -spec cmd/deskwt/prune-mutations.json > "$D/selected.out" && grep '^  [A-Z]' "$D/classic.out" \| sed -E 's/  \([^)]*\)$//' > "$D/classic.verdicts" && grep '^  [A-Z]' "$D/selected.out" \| sed -E 's/  \([^)]*\)$//' > "$D/selected.verdicts" && diff -u "$D/classic.verdicts" "$D/selected.verdicts" && grep -F 'Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.' "$D/classic.out" && grep -F 'Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.' "$D/selected.out"` | pass exit=0 | sha256:d5e685032d42 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 4 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-55-adopt-parity-checked-prune-mutation-selection.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/55 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 1 corroborated, 0 disproved, 1 unchecked' "$o"` | pass exit=0 | sha256:904b2bd0b2fb | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Verification-Attestation: medici-finance/assay#8452 run=745a5a64698c2df5a10f18a5fe0da2b3560bf44d2fe1638232e5441db16aad7c source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desk-tools/brief-55-adopt-parity-checked-prune-mutation-selection.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+Per-row accounting (observations only; the witness tables above are the execution record):
+
+- Row 1, pass: go test -run ^TestCoverSelector exit 0 in the container, and the log carries "--- PASS: TestCoverSelectorEndToEnd".
+- Row 2, pass: go test -run ^TestSelect exit 0 in the container, and the log carries both "--- PASS: TestSelectCarriesSkip" and "--- PASS: TestSelectSubsetRedOnPristine".
+- Row 3, pass: exit 0 after about 86 minutes. The chain only exits 0 when diff -u of the classic -j 2 and -select -j 2 per-mutant verdict lists is empty and both outputs carry "Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate."; the classic output was also read mid-run and showed 55 CAUGHT lines with that totals line. A concurrent verification of another brief ran the same classic sweep on this host, so wall time reflects CPU contention, not a regression.
+- Row 4, pass: HEAD equals DELIVERY_HEAD, DELIVERY_BASE is its ancestor, the brief carries no follow-up line, and the consumers run reports "summary: 1 corroborated, 0 disproved, 1 unchecked".
+
+Bracket digest: statusgen verifyrun --bracket-digest on the container witness printed bracket=L9 header=L1 witness=sha256:0c43905bbd938b0a2a46aad6605789c03a6c67643c02115cf70cb4323526d3c5 verdict=match span-lines=tree-digest:1,container-image:1,attestation:1.
+
+Risk-bearing values. Frontmatter risk is all no, including irreversible. Enumeration re-read the delivered literals at this source in tools/desk/cmd/muhar/selection.go and tools/desk/cmd/deskwt/prune-mutations.json, plus the muhar README parity record; derivations match the 2026-12-01 verification above, with line numbers re-checked here.
+
+- RISK-VALUE: DERIVED — select.always = [] @ tools/desk/cmd/deskwt/prune-mutations.json:342 — The muhar README says always is only for tests that catch a mutant without executing the mutated function, and to leave it empty when none exists. Row 3 at this source shows the selected lane's per-mutant verdicts equal the classic lane's for all 55 mutants, so no such test is needed.
+- RISK-VALUE: DERIVED — name == "-run" || name == "-skip" @ tools/desk/cmd/muhar/selection.go:176 — these are the two go test filter flags that decide which top-level tests run; selection models exactly these and passes every other flag through unchanged.
+- RISK-VALUE: DERIVED — -skip handling @ tools/desk/cmd/muhar/selection.go:204 and :491 — go test's -test.list applies the list pattern but not -skip, so skip-matched names are dropped from attribution and -skip is carried unchanged, keeping every narrowed command a subset of the full one. Row 2 (TestSelectCarriesSkip) shows this.
+- RISK-VALUE: DERIVED — subtest separator "/" @ tools/desk/cmd/muhar/selection.go:193 — go test splits -run and -skip on "/" into per-level patterns, and selection models top-level names only, so a pattern containing "/" is refused rather than mis-modelled. The refusal is conservative.
+- RISK-VALUE: DERIVED — rel != ".." and the "../" prefix @ tools/desk/cmd/muhar/selection.go:408 — filepath.Rel spells a directory outside the root as ".." or "../…", so this admits exactly the directories under the root and leaves outside directories in canonical absolute spelling; canonicalDir @ :734 resolves symlinks via filepath.EvalSymlinks @ :738 first. Row 1 (TestCoverSelector) covers the root spellings.
+- RISK-VALUE: DERIVED — Totals 55 in Verify row 3 — prune-mutations.json carries exactly 55 entries in mutations at this source (the control is separate), so "55 caught, 0 NOT CAUGHT, 0 could-not-mutate" means every mutant was caught in both lanes.
+
+**VERIFY: PASS** — 4/4 rows pass at 9354d68a5d0c. Rows 1 and 2 ran in the closed container-netns bracket (verdict=match). Rows 3 and 4 ran on the host. Fail-first base: not-selected for every row (no risk-bearing row). gate: model, risk all no, not irreversible.
+
 ## Failure map
 - Selection silently instruments nothing: row 1 fails, because `TestCoverSelectorRootSpellings` and `TestCoverSelectorEndToEnd` require the mutated files to be instrumented rather than falling back to a deceptively green full run. The former row 5, which required every mutant of this manifest to narrow, is dropped by the re-scope: 5 mutants outside any function body run the full command by design.
 - The skip flag disappears during narrowing: row 2 fails.
