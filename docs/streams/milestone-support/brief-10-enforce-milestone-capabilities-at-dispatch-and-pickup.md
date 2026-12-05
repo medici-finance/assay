@@ -228,7 +228,7 @@ today. It adds no binary, daemon, subprocess seam, store, queue or acceptance au
 6. **`tools/desk/internal/dispatchkit/`.** The brief plans this package, but the design
    does not create it. The decision function lives in deskkit beside `WorkSelection`,
    where the Verify row 2 test runs, and the deskdispatch binding is a thin file in
-   `cmd/deskdispatch`. A ruling can ask for the package instead.
+   `tools/desk/cmd/deskdispatch/`. A ruling can ask for the package instead.
 
 ### Preserved actor, subject, revocation and effect-admission rules
 
@@ -247,7 +247,7 @@ today. It adds no binary, daemon, subprocess seam, store, queue or acceptance au
 - **Effect admission.** The check can only subtract: it turns `admit` into `hold` or
   `refuse`, and never admits work that another gate holds. It does not advertise
   `milestone-v1`, accept an outcome or create an acceptance receipt. It does not consult
-  the agentic admission evaluator in `deskkit/admission.go`, which stays inactive behind
+  the agentic admission evaluator in `tools/desk/internal/deskkit/admission.go`, which stays inactive behind
   its own human gate.
 
 ### Acceptance cases for implementation
