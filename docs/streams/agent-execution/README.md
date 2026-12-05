@@ -168,8 +168,9 @@ produce a go/no-go/unknown decision, recovery evidence and a concrete omission/d
 map. It has no managed store/profile, provider call, deployment or default adapter change.
 Graph-execution/22 and /26 retain adapter/supervisor ownership and can proceed independently.
 A favorable report is optional input to those owners and agent-execution/01, /03-04; it
-does not satisfy their qualification or activation obligations. Vercel World hosting is
-a separately labeled optional comparison within the same cap, not another scheduler.
+does not satisfy their qualification or activation obligations. Vercel World hosting was
+a separately labeled optional arm within the same cap, not another scheduler. The pilot did
+not run it; brief 11 below carries the separately capped comparison.
 
 ```text
 graph-execution/20 (existing runner contract) -> 10 offline Pi investigation (wave 1)
@@ -179,15 +180,14 @@ graph-execution/20 (existing runner contract) -> 10 offline Pi investigation (wa
 The second arrow is an advisory handoff, not a new hard dependency on core runtime work.
 No live trial or performance/savings claim is created by this authoring change.
 
-
 ## Vercel durable-harness evaluation — 22 October 2026
 
 [Brief 11](brief-11-evaluate-vercel-durable-harness-hosting-against-the-pi-runner-baseline.md)
 adds a wave-2 offline evaluation after /10's plain-Pi baseline and conformance workload.
 It compares the public World-backed Pi adapter with the same dependency tuple and inputs,
 covering queued recovery, real competing writers, stale effects, read-only observation,
-unknown cancellation, replay cost and honest backend portability. Reuse any applicable
-Vercel-arm evidence already produced by /10; no second Pi pilot is commissioned.
+unknown cancellation, replay cost and honest backend portability. /10 ran no Vercel arm, so
+there is no earlier Vercel-arm evidence to reuse; no second Pi pilot is commissioned.
 
 ```text
 graph-execution/20 -> 10 Pi baseline -> 11 World-host evaluation (wave 2)
