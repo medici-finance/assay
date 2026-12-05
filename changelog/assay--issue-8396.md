@@ -1,0 +1,2 @@
+### Fixed
+- `statusgen --lint`: the intake-id check now counts entry ids from the legacy single-file registers (`docs/streams/INTAKE.md`, `docs/streams/FINDINGS.md`) at the merge-base as landed, so a branch that moves those entries into per-entry files keeps their ids and lints clean. Brand-new numeric and over-length ids are still refused, and the set stays empty when `origin/main` cannot be resolved.
