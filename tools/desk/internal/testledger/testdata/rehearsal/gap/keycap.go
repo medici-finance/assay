@@ -1,25 +1,23 @@
-// Package keycap admits at most Cap writes per key per window (rehearsal-gap, synthetic).
+// Package keycap admits at most Cap attempts per key per window (rehearsal-gap, synthetic).
 package keycap
 
 import "strings"
 
-// Window counts each key's admitted writes against a cap until Reset.
+// Window counts each key's attempts against a cap until Reset.
 type Window struct {
 	Cap  int
 	used map[string]int
 }
 
-// New returns a window that admits limit writes per key.
+// New returns a window that admits limit attempts per key.
 func New(limit int) *Window { return &Window{Cap: limit, used: map[string]int{}} }
 
-// Allow reports whether one more write for key fits the window, and counts it if so.
+// Allow reports whether one more attempt for key fits the window. Every attempt is counted,
+// admitted or refused (DR-rehearsal-keycap).
 func (w *Window) Allow(key string) bool {
 	key = strings.ToLower(key)
-	if w.used[key] >= w.Cap {
-		return false
-	}
 	w.used[key]++
-	return true
+	return w.used[key] <= w.Cap
 }
 
 // Reset opens a new window for every key.

@@ -1,7 +1,10 @@
 # DR-rehearsal-windowcap (synthetic)
 
-decided: the cap counts admitted writes only. A refused write consumes nothing, so a burst
-that is refused does not shorten the window for the writes that follow it.
+date: 2026-06-02
+approval: the owning stream's design-approval authority
 
-alternative: count every attempt, so a caller that retries in a loop locks itself out.
-Rejected: it punishes the caller the cap exists to protect (class rehearsal-complete g1).
+decided: the cap counts every attempt, admitted or refused, so the count matches what the
+downstream meter bills.
+
+alternative: count admitted writes only. Rejected: the meter bills refused attempts too, so a
+cap that ignored them would let the billed total pass the budget.

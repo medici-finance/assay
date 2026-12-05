@@ -1,18 +1,19 @@
-// Package windowcap admits at most Cap writes per window (rehearsal-complete, synthetic).
+// Package windowcap admits at most Cap attempts per window (rehearsal-complete, synthetic).
 package windowcap
 
-// Window counts writes against a cap until Reset.
+// Window counts attempts against a cap until Reset.
 type Window struct {
 	Cap  int
 	used int
 }
 
-// New returns a window that admits limit writes.
+// New returns a window that admits limit attempts.
 func New(limit int) *Window { return &Window{Cap: limit} }
 
-// Allow reports whether one more write fits the window.
+// Allow reports whether one more attempt fits the window. Every attempt is counted, admitted
+// or refused (DR-rehearsal-windowcap).
 func (w *Window) Allow() bool {
-	w.used++ // counts the attempt, admitted or refused (class rehearsal-complete g1)
+	w.used++
 	return w.used <= w.Cap
 }
 

@@ -78,7 +78,8 @@ stays an explicit gap.
 
 The residue is computed, not judged: `Residue(oracle)` in `tools/desk/internal/testledger`
 returns §3's `unknown` rows and any `keep` or `drop` with no source. If it is non-empty, file
-**one** `needs-decision` issue whose body is `DecisionBody(rows)`: one `## Question k of n` block
+**one** `needs-decision` issue whose body is a first line naming the class issue (its number
+and title), then `DecisionBody(rows)`: one `## Question k of n` block
 per row, with what the test observes, the agent's recommendation, the default (the same, first),
 and two options. Options are immutable at filing. The one reply line is
 
@@ -118,8 +119,41 @@ Two synthetic incidents under `tools/desk/internal/testledger/testdata/rehearsal
 (`complete/`: every behaviour sourced; `gap/`: one behaviour no record explains), each run once
 as a real strong-tier dispatch from a class issue titled `class: rehearsal-complete …` or
 `class: rehearsal-gap …`. Both draft PRs are closed unmerged and both issues closed citing the
-rehearsal; the produced oracles replace the fixtures' hand-authored `oracle.md`. Numbers are
-written here, one per line, when the rehearsal runs:
+rehearsal; the produced oracles replace the fixtures' hand-authored `oracle.md`.
+
+### Running a rehearsal
+
+A rehearsal runs the steps above unchanged, except where the fixture stands in for the house
+record. Each exception says what the run reads instead.
+
+- **Branch and base.** First bring the branch that carries the fixtures (the harness branch)
+  up to `main` by merge and push it. Cut the run's branch from that pushed head, by SHA:
+  `git worktree add <path> -b <run-branch> <harness-head-sha>`. Open the run's draft PR with
+  the harness branch as its base, so the PR's range holds only the run's own commits and the
+  publish check judges only those. Never merge `main` into the run's branch. If the harness
+  moves before the PR opens, merge the harness head into the run's branch, never `main`.
+- **The record.** The class issue's body is the fixture's `class-issue.md`, posted verbatim.
+  The record is the fixture directory: `brief.md` (the owning brief; its `Owner:` line stands
+  in for the `S-` row), the `DR-` file, the dated `ruling-` file, the class issue, and the
+  module's `.go` files and `go.mod`. `docs/contracts.md` and `docs/streams/decisions/` hold no
+  rows for it, so they are not read.
+- **Kept blind.** The run does not read `oracle.md` or `README.md` in the fixture directory,
+  `tools/desk/internal/testledger/*_test.go`, brief `build-less-brittle/13`, or any part of
+  §Rehearsal record other than this list. The fixture's commits carry
+  `Brief: build-less-brittle/13` (the harness, not the module), so the history read is
+  recorded `could-not-read (rehearsal: the fixture's commits are the harness's)`, and dates
+  come from each artifact's `date:` line. The Verify table read is the fixture brief's own.
+- **Revision and window.** `as-of:` is the harness head SHA the run's branch was cut from, not
+  `main`, where the fixture does not exist. There is no brittle mark: `mark-date: none`, and no
+  history window applies.
+- **Outputs.** The investigation and the oracle go where step 2 and step 3 put them. The DR
+  amendment, the design brief (the next id in the fixture brief's stream), the generated
+  characterization tests and the refactor go in the fixture directory. No incident fix lands
+  first: the refactor is synthetic and never merges. Step 3's authoring PR and step 4's
+  refactor PR are **one** draft PR, so each rehearsal row below reads one number: its body
+  carries step 4's sections, and its diff carries the oracle file.
+
+Numbers are written here, one per line, when the rehearsal runs:
 
 rehearsal-complete-pr: pending
 rehearsal-gap-pr: pending

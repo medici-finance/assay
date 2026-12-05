@@ -20,13 +20,23 @@ func TestCharAllowRefusesOverCap(t *testing.T) {
 }
 
 // characterization: keycap oracle.md
-func TestCharRefusedWriteIsFree(t *testing.T) {
+func TestCharResetOpensWindow(t *testing.T) {
 	w := New(1)
 	w.Allow("a")
-	w.Allow("a") // refused
-	w.Cap = 2
+	w.Reset()
 	if !w.Allow("a") {
-		t.Fatal("the refused attempt was counted")
+		t.Fatal("a key's write after Reset is refused")
+	}
+}
+
+// characterization: keycap oracle.md
+func TestCharRefusedWriteIsCounted(t *testing.T) {
+	w := New(1)
+	w.Allow("a")
+	w.Allow("a") // refused, and counted today
+	w.Cap = 2
+	if w.Allow("a") {
+		t.Fatal("the refused attempt was not counted")
 	}
 }
 

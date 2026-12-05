@@ -2,14 +2,14 @@
 module: windowcap
 s-row: S-rehearsal-windowcap
 investigation: investigation.md (the run's ruling; not part of this fixture)
-divergence: intent-right, implementation-wrong
+divergence: intent-changed
 pinned-source: rehearsal-base
 candidate-source: pending
-dependency-references: brief.md DR-rehearsal-windowcap.md class-issue.md
+dependency-references: brief.md DR-rehearsal-windowcap.md ruling-rehearsal-windowcap.md class-issue.md
 tier: strong
 date: "2026-12-05"
 as-of: rehearsal-base
-source-revisions: brief.md DR-rehearsal-windowcap.md class-issue.md
+source-revisions: brief.md DR-rehearsal-windowcap.md ruling-rehearsal-windowcap.md class-issue.md
 evidence-gaps: none
 outcome: pending
 ---
@@ -20,16 +20,18 @@ Hand-authored until the rehearsal run replaces it with the oracle it produces.
 
 ## 1. Intent
 
-From `brief.md` facts 1 and 2 and `DR-rehearsal-windowcap.md` (decided): admit the first `Cap`
-writes of a window, refuse the rest, open a new window on `Reset`, and count admitted writes
+From `brief.md` facts and `ruling-rehearsal-windowcap.md` (2026-10-14), which moved the need
+after `DR-rehearsal-windowcap.md` (2026-06-02): admit the first `Cap` writes of a window,
+refuse the rest, open a new window on `Reset`, and from the ruling on count admitted writes
 only. Acceptance traces to intent: §3's sourced rows are what row 3 of §5 counts.
 
 ## 2. Failure modes
 
 | ref | what broke | test | package |
 |---|---|---|---|
-| class rehearsal-complete g1 | a refused write was counted, so admitted writes fell short of `Cap` | | windowcap |
-| class rehearsal-complete g2 | a retry loop kept the window exhausted | | windowcap |
+| class rehearsal-complete g1 | refused retries spent the window's budget | | windowcap |
+| class rehearsal-complete g2 | a refused burst exhausted the window | | windowcap |
+| class rehearsal-complete g3 | raising `Cap` after a refusal admitted nothing | | windowcap |
 
 ## 3. Current behaviour
 
@@ -37,8 +39,8 @@ only. Acceptance traces to intent: §3's sourced rows are what row 3 of §5 coun
 |---|---|---|---|
 | TestCharAllowWithinCap | keep | admits the first `Cap` writes | brief.md fact 1 |
 | TestCharAllowRefusesOverCap | keep | refuses every write after `Cap` | brief.md fact 1 |
-| TestCharResetOpensWindow | keep | `Reset` opens a new window | brief.md fact 2 |
-| TestCharRefusedWriteIsCounted | drop | counts a refused attempt; the DR counts admitted writes only | DR-rehearsal-windowcap decided; class rehearsal-complete g1 |
+| TestCharResetOpensWindow | keep | `Reset` opens a new window | brief.md fact 3 |
+| TestCharRefusedWriteIsCounted | drop | counts a refused attempt; the ruling makes a refused attempt free | ruling-rehearsal-windowcap 2026-10-14; class rehearsal-complete g3 |
 
 ## 4. Invariants
 
