@@ -463,5 +463,51 @@ RISK-VALUE: DERIVED — `max-age-days = 45` @ freshness.yaml:48 — all eight en
 
 Verification-Attestation: medici-finance/assay#5067 run=8afa749db4a8c3ecd83bef2cfa915a1f5a366b14591bcb6cc8a15439909734d2 source=011f14965ef2cf173ee6be4ec3d4f319bb55ccae brief=docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md model=claude-opus-5-5 tier=strong
 
+### Non-implementer verifier re-run: 2026-12-05 (UTC), assay-verifier-app[bot] (claude-opus-5-5 verifier), merged main 9354d68a5d0cb8e26811f9d399d1569fce5c2370
+
+Runner is not the implementer. Fresh dispatch: own detached temporary worktree at the merged head above, admitted by `deskdispatch --check-verifier` before any row (exit 0), binding run 0fd9897a9b48, source 9354d68a5d0c, model claude-opus-5-5, tier strong. Offline envelope observed (`KUBECONFIG=/dev/null`; no third-party tool installed; forge reads only). Installed release tools only (statusgen v1.0.98); nothing built from the tree. Rows ran on the host under the declared verifier Git environment; no row is classed check:ci, so no container bracket applies. No PR, no push, no status flip. Window: 2026-12-05T04:19:38Z to 04:19:43Z (UTC).
+
+Verify table unchanged since delivery: the Verify section hashes identically at every commit that touched this brief, back to the re-home, so no row was amended after delivery. Delivered code since the prior pass: `git diff 011f14965ef2..HEAD` over the doc and the registry shows two edits, neither in a checked span: the doc renames pr-review-desk to review-desk in two lines (desk-tools/53), and the registry moves last-reviewed on two other entries (the Claude Code and Codex binding references). This doc's own registry entry is unchanged. The delivering commit is still d73d7c996 (PR #1814).
+
+**Execution witness.** Written by `statusgen verifyrun --root <home> --brief docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md --fail-first --delivering-commit d73d7c99664590effae24d60d6260f48854a3dce --timeout 2m` (non-dry, exit 1) at the SHA above; the table and its attestation line are the tool's own output, unedited. Fail-first: the tool printed "no risk-bearing row in this table; every row is recorded not-selected at base" (base = parent 81f55a95073d of the delivering commit), so no base result exists for any row; that is not a red base. Rows 3 and 4 record exit 2 because their Command cells are prose a shell cannot parse. `statusgen verifyrun --check` on the brief: 3 pass, 2 fail, 0 could-not-run/missing (of 5 Verify rows), exit 1.
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `test -f docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 2 | `grep -qiE -e absent -e workaround docs/research/jcode-desk-harness-capabilities.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 3 | `(dereferencing) the measured RAM/boot figures in the doc are each backed by a named command whose output is quoted — a reader can re-run it` | fail exit=2 | sha256:4117c376c8f5 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 4 | `(dereferencing) the doc records the exec-tier probe (3) and the prose-vs-discrete split (4) as explicit verdicts, not TODOs` | fail exit=2 | sha256:5d664ea9d853 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 5 | `grep -q 'jcode-desk-harness-capabilities' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Verification-Attestation: medici-finance/assay#8482 run=0fd9897a9b4853b0b00082fee1ec072b653d3268f09eb46a0cc7a9227f704d90 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+**Results for the prose rows.** Checked by reading the whole doc (331 lines) at the SHA above, 2026-12-05, by assay-verifier-app[bot] (claude-opus-5-5 verifier). These readings are not witness rows and earn no witness credit.
+
+- **Row 3**: expected every numeric claim cites its measurement command + output, not a vendor number. Observed **FAIL by reading.** The doc holds no measured RAM or boot figure and quotes no command output. Section 6 gives the our-workload protocol as a command block still to run and marks those numbers "BLOCKED (needs live jcode)"; it also states "no density number is asserted in this doc". Every RAM/boot number in the doc (27.8 MB, 167.1 MB, 386.6 MB, 140.0 MB, 117.0 MB, 2300.6 MB, 14.0 ms, 3436.9 ms, 882.8 ms and the rest of the section 6 table, plus the restatements in sections 3, 6 and 7) is a labelled vendor self-benchmark, and the "~2.3x" and "~14x" claims are arithmetic on those figures. The Expect cell rules out vendor numbers.
+- **Row 4**: expected both questions answered with evidence, not left as TODOs. Observed **satisfied by reading, with a caveat.** Section 4 answers exec-tier as "NO / per-session-only" from public docs (model chosen per session or per provider profile; no per-child model field documented on the swarm-spawn call), with a four-step probe design and a verdict rule. Section 5 splits 13 intake-desk loop steps into discrete versus LLM judgment and names the split in prose under the table. A case-insensitive grep for TODO, TBD or FIXME in the doc exits 1 (count 0). Caveat: the exec-tier answer is documentary and the doc marks its live verdict BLOCKED. The witness records exit 2 for this row (prose Command cell), so the check counts it failed.
+
+Rows passed: 3 of 5 per the check (rows 1, 2, 5). Row 3 fails on the merits. Row 4 is satisfied by reading only.
+
+**Blocker.** Row 3 is tracked on medici-finance/assay#1834, read from the forge in this run: OPEN, labelled `help wanted`, newest comment 2026-10-14, which names harness-portability/09 row 3 as needing a human-run live session (install jcode, run the section 6 protocol, quote the output). No ruling or live result is recorded since. The doc is unchanged in every checked span since the delivering commit. No new issue is filed.
+
+**Supplementary observation, no acceptance credit.** The registry entry for this doc reads last-reviewed "2026-08-24" with max-age-days 45, so its deadline was 2026-10-08 and the doc is past it on this run's date. This is date arithmetic, not freshness-tool output.
+
+**Risk-bearing value enumeration.** Frontmatter risk is present and all "no", so the trigger does not fire; enumerated anyway over the delivering commit d73d7c996 (the doc and its registry entry) plus the brief's Deliverables, which name two planned files and no constant:
+
+- `max-age-days = 45` @ freshness.yaml:48. If wrong, the doc is re-reviewed too late or too early; an edit undoes it. Reversible operational knob.
+- `last-reviewed = "2026-08-24"` @ freshness.yaml:47. If wrong, the staleness clock starts on the wrong day; an edit undoes it. Reversible.
+- `upstreams = []` @ freshness.yaml:49. If wrong, upstream changes trigger no re-review; an edit undoes it. Reversible.
+- Doc claims "~2.3x" and "~14x" (doc lines 253, 274, 300): 386.6 / 167.1 = 2.31 and 386.6 / 27.8 = 13.9, on vendor figures. Reversible prose; nothing binds to them.
+- `median of >=5 cold starts` (doc line 265). Instruction for a future live run; reversible.
+
+Ranked: no entry is irreversible. The top entry is the staleness leash, because it decides when these third-party facts are re-checked.
+
+RISK-VALUE: DERIVED — `max-age-days = 45` @ freshness.yaml:48 — all eight entries in the registry carry the same 45-day leash (lines 12, 34, 39, 48, 53, 62, 67, 72), and the registry comment above this entry states the rule: third-party harness facts with no locally tracked upstream rot on a clock. Reversible; this diff has no irreversible literal.
+
+**VERIFY: FAIL** — row 3 checked-failed: the doc contains no measured RAM/boot figure and no quoted command output; the our-workload measurement is BLOCKED in the doc itself, tracked on medici-finance/assay#1834. Rows 1, 2, 5 pass per the check; row 4 is satisfied by reading only. Hold at implemented.
+
+Verification-Attestation: medici-finance/assay#8482 run=0fd9897a9b4853b0b00082fee1ec072b653d3268f09eb46a0cc7a9227f704d90 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/harness-portability/brief-09-jcode-desk-harness-spike.md model=claude-opus-5-5 tier=strong
+
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the harness-portability README table.
