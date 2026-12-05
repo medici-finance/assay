@@ -1,0 +1,31 @@
+# Example values only. endpointURL, destinationPath and the credential Secret are overlay values.
+# Scope the credential to this bucket and prefix, with read, write and list.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: assay-pg-store
+  namespace: assay-pg
+spec:
+  retentionPolicy: 30d
+  # The plugin's sidecar in each instance pod; the same Multipath TCP setting as the Cluster.
+  instanceSidecarConfiguration:
+    env:
+      - name: GODEBUG
+        value: multipathtcp=0
+  configuration:
+    endpointURL: https://s3.example.com
+    destinationPath: s3://example-bucket/assay
+    s3Credentials:
+      accessKeyId:
+        name: assay-pg-store-credentials
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: assay-pg-store-credentials
+        key: ACCESS_SECRET_KEY
+    # Server-side encryption of base backups and WAL. A store that does not support it needs
+    # these removed, and its backups are then unencrypted at the object-store layer unless the
+    # bucket encrypts by itself.
+    data:
+      encryption: AES256
+    wal:
+      encryption: AES256

@@ -27,6 +27,8 @@ gate-why: >-
   isolation boundary carried over from brief 26 is stated at the database layer.
 issues: []
 design: DR-desk-containers-27
+decision-issue: 7875
+ruling: "https://github.com/medici-finance/assay/issues/7875#issuecomment-7257175435"
 schema: brief-v2
 version: 2
 authored: 2026-10-14 by the-desk (assay:author-brief, opus-5.5; requested by the driver)
@@ -43,8 +45,8 @@ sources:
 domain: complicated
 outcome: none
 consumers:
-  - "docs/postgres.md (planned) (gains the Kubernetes profile, backup and recovery, and the local-to-CNPG migration runbook): follow-up desk-containers/27 (this brief; flips to fixed-here when the implementation edits the path)"
-  - "docs/docker.md (Kubernetes section gains a one-line pointer to the PostgreSQL component): follow-up desk-containers/27 (this brief; flips to fixed-here when the implementation edits the path)"
+  - "docs/postgres.md (Kubernetes profile, backup and recovery, and local-to-CNPG migration runbook): fixed-here"
+  - "docs/docker.md (Kubernetes section gains a one-line pointer to the PostgreSQL component): fixed-here"
 ---
 
 # Brief 27 — PostgreSQL on Kubernetes with CloudNativePG

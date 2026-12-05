@@ -2355,6 +2355,22 @@
       "state": "pending"
     },
     {
+      "executable": "migrate-cell.sh",
+      "path": "containers/postgres/migrate-cell.sh",
+      "kind": "script",
+      "module": "bash",
+      "release": "repo tooling; run by an operator on the host that runs the local PostgreSQL compose project, with a kube context for the CloudNativePG cluster, to move one cell to it (docs/postgres.md); not released or built by a workflow",
+      "consumers": [
+        "docs/postgres.md",
+        "containers/k8s/components/postgres/cell-example-cell.yaml"
+      ],
+      "parser": "bash manual flag loop",
+      "complexity": "simple",
+      "basis": "427 lines at c7f8a9118f (desk-containers/27)",
+      "owner": "desktools-v2/57",
+      "state": "pending"
+    },
+    {
       "executable": "postgres-verify.sh",
       "path": "tools/cellctl/tests/postgres-verify.sh",
       "kind": "script",

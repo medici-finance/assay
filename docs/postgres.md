@@ -15,6 +15,9 @@ disposable server, not this one.
 **Read [§Isolation boundary](#isolation-boundary) before you rely on any of this to keep cells
 apart.** On a shared OS user it keeps cell roles apart at the database layer and nothing more.
 
+The same shape on a cluster, and the move of a cell from this server to it, are in
+[§PostgreSQL on Kubernetes](#postgresql-on-kubernetes).
+
 ## Files
 
 | Path | What it is |
@@ -36,8 +39,8 @@ puts a password on an argv or in an environment variable.
 
 - **Image.** `postgres:18.6-trixie`, pinned by digest in `compose.yaml`. To move the pin, resolve
   the new digest from the registry (`docker buildx imagetools inspect postgres:<tag>`), never copy
-  one from a document. PostgreSQL 18.6 matches the CloudNativePG 1.30.1 default operand, so a later
-  move to such a cluster is same-major and same-minor.
+  one from a document. The [Kubernetes component](#postgresql-on-kubernetes) pins an 18.7 operand
+  under CloudNativePG 1.30.2, so a move to such a cluster is same-major with a newer minor.
 - **Volume.** The named volume `assay-postgres-data` (compose prefixes the project:
   `assay-postgres_assay-postgres-data`) at `/var/lib/postgresql`. The PostgreSQL 18 image keeps
   `PGDATA` at `/var/lib/postgresql/18/docker`; mounting the pre-18 path `/var/lib/postgresql/data`
@@ -325,3 +328,453 @@ socket, no rootless daemon under the cell's user). Candidates:
 A per-cell OS user that is in the `docker` group, or a sandbox that still allows the secret
 directory or the daemon socket, **does not qualify**. Nothing in this profile, its check rows or
 its drill claims that cells are separated from each other beyond the database layer.
+
+## PostgreSQL on Kubernetes
+
+The same shape on a cluster, with [CloudNativePG](https://cloudnative-pg.io/): one `Cluster` named
+`assay-pg` in namespace `assay-pg`, one `DatabaseRole` and one `Database` per cell, Secrets you
+create out of band, continuous WAL archiving and a daily base backup to an S3-compatible object
+store, and an explicit migration of one cell at a time from the local server. The package is
+example manifests: nothing here installs an operator, applies to a cluster for you, or carries a
+credential value.
+
+| Path | What it is |
+|------|------------|
+| [`containers/k8s/components/postgres/`](../containers/k8s/components/postgres/) | Kustomize component: `Cluster`, Barman Cloud Plugin `ObjectStore`, `ScheduledBackup`, and one cell's `DatabaseRole` and `Database`. `secret.example.yaml` shows Secret shapes and is not part of the build. |
+| [`containers/k8s/components/postgres-networkpolicy/`](../containers/k8s/components/postgres-networkpolicy/) | Opt-in component: the ingress `NetworkPolicy`. |
+| [`containers/k8s/overlays/postgres/`](../containers/k8s/overlays/postgres/) | Reference overlay: the desk base plus both components, with example values. |
+| [`containers/k8s/overlays/postgres-kind/`](../containers/k8s/overlays/postgres-kind/) | For the drill only: one instance, a throwaway object store, two test identities. |
+| `containers/postgres/cnpg-harden.sql` | Run once on a new cluster. |
+| `containers/postgres/migrate-cell.sh` | Moves one cell from the local server to the cluster. |
+| `containers/postgres/check-isolation.sh --kubectl <namespace>/<cluster>` | The drift check, against the cluster's current primary. |
+
+### Prerequisites and versions
+
+You install these, by your own GitOps or by hand. Each is cluster-scoped, so the component does
+not do it.
+
+| What | Version this package was written against |
+|------|------------------------------------------|
+| Kubernetes | one that CloudNativePG 1.30 supports (1.34 to 1.36) |
+| [cert-manager](https://cert-manager.io/) | v1.21.3 (the plugin requires cert-manager) |
+| CloudNativePG operator | 1.30.2, in `cnpg-system` |
+| Barman Cloud Plugin | v0.15.1, in the operator's namespace |
+| Namespace `assay-pg` | create it before the first apply; the component does not |
+
+The operand image is `ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie`, pinned by digest in
+`cluster.yaml`. The local server above is 18.6, so a migration is same-major with a newer minor.
+To move a pin, resolve the digest from the registry and read that release's CRDs; never copy one
+from a document.
+
+Your host also needs, for the migration and the checks: `kubectl`, `psql` and `pg_restore` of
+major 18, `python3`, `cellctl`, and Docker for the source server.
+
+### Using the component
+
+Add the components to your overlay. Nothing in them is specific to one GitOps tool.
+
+```yaml
+components:
+  - <path to this repository>/containers/k8s/components/postgres
+  - <path to this repository>/containers/k8s/components/postgres-networkpolicy
+```
+
+Set these in your overlay:
+
+| Value | Where |
+|-------|-------|
+| Instances (default 3) | `Cluster` `spec.instances` |
+| Storage size (default 10Gi) and class | `Cluster` `spec.storage.size`, `spec.storage.storageClass` |
+| Anti-affinity | `Cluster` `spec.affinity` |
+| Endpoint, bucket and prefix, credential Secret | `ObjectStore` `spec.configuration` |
+| Retention (default 30d) | `ObjectStore` `spec.retentionPolicy` |
+| The cells | copy the component into your repository and replace `cell-example-cell.yaml` with one such file per cell |
+
+**Availability.** Three instances on one node, or in one zone, do not survive losing it. For real
+availability require anti-affinity on a topology key that follows real failure domains, with at
+least as many domains as instances:
+
+```yaml
+spec:
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: topology.kubernetes.io/zone
+```
+
+Replicas are not backups: a deleted row or a dropped database is replicated at once.
+
+**Multipath TCP.** The component sets `GODEBUG=multipathtcp=0` on the `Cluster` (`spec.env`) and on
+the plugin's sidecar (`ObjectStore` `spec.instanceSidecarConfiguration.env`), as this repository
+does for the containers it deploys. Keep both when you override either object. The operator and the
+plugin you install yourself are outside the component, so set it on them too. Whether the operator
+carries `spec.env` into its bootstrap init containers and jobs was not checked.
+
+### Secrets
+
+Create each Secret out of band, by hand or through External Secrets, Sealed Secrets or SOPS.
+[`secret.example.yaml`](../containers/k8s/components/postgres/secret.example.yaml) documents
+the names, namespace, types and required keys. The component omits it from the build.
+Keep all credential values outside the repository.
+
+- **One per cell**, type `kubernetes.io/basic-auth`, named by the `DatabaseRole`'s
+  `passwordSecret`, with `username` equal to the role name. The label `cnpg.io/reload: "true"`
+  makes the operator apply a changed password.
+- **The object-store credential**, `assay-pg-store-credentials`, with keys `ACCESS_KEY_ID` and
+  `ACCESS_SECRET_KEY`. **Scope it to the one bucket and prefix the `ObjectStore` names, with read,
+  write and list there only**: that location holds every cell's data and WAL.
+
+By hand, without putting a password on an argv:
+
+```sh
+d="$HOME/.config/assay/cells"
+( umask 077
+  mkdir -p "$d"
+  head -c 32 /dev/urandom | base64 | tr -d '\n=' | tr '+/' '-_' > "$d/example-cell.k8s-password" )
+kubectl -n assay-pg create secret generic cell-example-cell-db --type=kubernetes.io/basic-auth \
+  --from-literal=username=cell_example_cell --from-file=password="$d/example-cell.k8s-password"
+kubectl -n assay-pg label secret cell-example-cell-db cnpg.io/reload=true
+```
+
+The object-store credential the same way: write the bucket-scoped key pair your object store
+issued into two mode-0600 files, then create the Secret from those files and remove them.
+
+```sh
+kubectl -n assay-pg create secret generic assay-pg-store-credentials \
+  --from-file=ACCESS_KEY_ID=<file holding the key id> \
+  --from-file=ACCESS_SECRET_KEY=<file holding the secret key>
+```
+
+The cell's pgpass file for the cluster holds the same password on one line, mode 0600:
+`<host of the DSN>:<port>:cell_example_cell:cell_example_cell:<password>`. Remove the separate
+password file once the Secret and the pgpass file exist.
+
+### Harden a new cluster
+
+Once, after the new cluster is healthy and before any cell uses it:
+
+```sh
+primary=$(kubectl -n assay-pg get clusters.postgresql.cnpg.io assay-pg -o 'jsonpath={.status.currentPrimary}')
+kubectl -n assay-pg exec -i "$primary" -c postgres -- psql -X -q -v ON_ERROR_STOP=1 \
+  < containers/postgres/cnpg-harden.sql
+```
+
+The operator creates `streaming_replica` and `cnpg_metrics_exporter` in the background after
+PostgreSQL starts, so the cluster can report Ready before they exist. If the script stops with
+`role "streaming_replica" does not exist`, wait a few seconds and run it again; it is idempotent.
+
+PUBLIC loses `CONNECT` and `TEMPORARY` on `postgres`, `template1` and `app` (the database initdb
+creates by default). The operator's `streaming_replica` and `cnpg_metrics_exporter` roles are
+granted back what they used. The exporter does not connect to cell databases, so per-database
+metrics for them are not collected. The replication grant was derived from the release's source;
+no failover test here exercises it.
+
+### Add a cell
+
+1. Copy `cell-example-cell.yaml` into your overlay and replace the names. The database and role are
+   `cell_` plus the cell name, named exactly as `provision-cell.sh` names them. List every
+   extension the cell needs under the `Database`'s `extensions:`, `plpgsql` included.
+2. Create the cell's Secret (above).
+3. Apply, and wait until the `DatabaseRole` and the `Database` report `status.applied: true`.
+4. PostgreSQL grants `CONNECT` and `TEMPORARY` to PUBLIC on a new database, and the `Database`
+   resource has no field to take them away. Revoke them before the cell stores anything:
+
+   ```sh
+   primary=$(kubectl -n assay-pg get clusters.postgresql.cnpg.io assay-pg -o 'jsonpath={.status.currentPrimary}')
+   printf 'REVOKE CONNECT, TEMPORARY ON DATABASE cell_example_cell FROM PUBLIC;\n' |
+     kubectl -n assay-pg exec -i "$primary" -c postgres -- psql -X -q -v ON_ERROR_STOP=1
+   ```
+
+5. Run the drift check, which fails for a cell added without step 4:
+
+   ```sh
+   containers/postgres/check-isolation.sh --kubectl assay-pg/assay-pg
+   ```
+
+6. Give the cell its endpoint (next section):
+   `cellctl set <cell> 'CELL_DB_DSN=host=<name> port=5432 dbname=cell_example_cell user=cell_example_cell sslmode=verify-full sslrootcert=<CA file>' CELL_DB_PASSFILE=<pgpass file>`.
+
+Removing a cell from Git leaves its role and database in place (`retain`): retire them by hand.
+
+### Reaching the server
+
+**TLS.** The operator's default server TLS is used. A client sets `sslmode=verify-full` and
+`sslrootcert` to the cluster's CA certificate:
+
+```sh
+kubectl -n assay-pg get secret assay-pg-ca -o 'jsonpath={.data.ca\.crt}' | base64 -d > <CA file>
+```
+
+That Secret also holds the CA's private key, so reading it is an operator act. The component adds
+`hostnossl all all all reject` through `spec.postgresql.pg_hba`: the release places user rules
+ahead of its final password rule, so a client that skips TLS is refused. `verify-full` also checks
+the host name, so the name in the DSN must be in the server certificate. In-cluster service names
+are; for any other name add it to `Cluster` `spec.certificates.serverAltDNSNames`.
+
+**Exposing it** is your choice; the package ships none of these:
+
+- **Port-forward** from the host. Add the name the DSN uses to `serverAltDNSNames` (or resolve a
+  name that is already in the certificate to `127.0.0.1`), and use a kubeconfig limited to the
+  restore Role below. A port-forward reaches every loopback port of the pod, not only 5432.
+- **LoadBalancer** through `managed.services`, always with `loadBalancerSourceRanges`:
+
+  ```yaml
+  spec:
+    managed:
+      services:
+        additional:
+          - selectorType: rw
+            serviceTemplate:
+              metadata:
+                name: assay-pg-lb
+              spec:
+                type: LoadBalancer
+                loadBalancerSourceRanges:
+                  - 192.0.2.0/24
+  ```
+
+- **In-cluster**, with the DSN host `assay-pg-rw.assay-pg.svc`. Today `cellctl` refuses
+  `CELL_DB_DSN` for container and Kubernetes compatibility cells, so this path needs work that this
+  package does not do.
+
+**NetworkPolicy.** Without the network-policy component, any pod in the cluster can reach
+`assay-pg-rw`. With it, the cluster's pods admit the `assay-desks` namespace on 5432, the operator
+on 8000 and 5432, and each other, and nothing else. A LoadBalancer's clients are not in that list:
+add them. It restricts ingress only. The desk base denies egress by default, so a desk that talks
+to the database needs an egress allowance that you add. It has an effect only where the cluster's
+network plugin enforces policies.
+
+### Isolation boundary on the cluster
+
+It is the [same boundary](#isolation-boundary): **the database layer isolates cell roles from each
+other.** One cell's role, used as that role, cannot open another cell's database or act outside its
+own. `check-isolation.sh --kubectl` detects drift. The administrator is trusted.
+
+**The credential layer is no stronger here.** Every cell's role Secret sits in one namespace, so
+anyone who can read Secrets there can read every cell's password. A host cell's pgpass file for the
+cluster is readable by every other host cell on the same OS user.
+
+**The cluster has superuser paths of its own**, whatever `enableSuperuserAccess` says:
+
+- `kubectl exec` into an instance pod as the in-pod `postgres` user is a superuser session over the
+  local socket. The `REVOKE` above uses it.
+- `pods/attach` reaches the same pod.
+- `pods/ephemeralcontainers`: a debug container in the pod reaches the same socket.
+- Write access to `Cluster` or `DatabaseRole` objects is equivalent to superuser access, as the
+  release's security documentation says.
+
+**Remedies.** On the host side, the ones in [§Isolation boundary](#isolation-boundary), and each of
+them must also withhold the cluster kubeconfig that holds the verbs below. On the cluster side,
+keep these to the operator alone in namespace `assay-pg`:
+
+- `get`, `list` and `watch` on Secrets;
+- `create` on `pods/exec` and `pods/attach`, and `get` on them too: depending on the Kubernetes
+  version, a WebSocket exec or attach is authorized as `get`;
+- `patch` and `update` on `pods/ephemeralcontainers`;
+- creating pods, or any workload that creates them;
+- writing CloudNativePG resources.
+
+A cell's identity (an in-cluster ServiceAccount, or the kubeconfig a host cell uses for a
+port-forward) holds none of them. Check each with
+`kubectl auth can-i <verb> pods --subresource=<name> -n assay-pg --as=<identity>`. The in-pod
+socket session is how the operator's own tooling administers an instance, so RBAC is the only
+control on it here.
+
+**The restore Role.** The migration's data load port-forwards under a separate identity that holds
+only this. Bind it only while you migrate.
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: assay-pg-restore
+  namespace: assay-pg
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: assay-pg-restore
+  namespace: assay-pg
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: assay-pg-restore
+  namespace: assay-pg
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: assay-pg-restore
+subjects:
+  - kind: ServiceAccount
+    name: assay-pg-restore
+    namespace: assay-pg
+```
+
+A newer `kubectl` tries a WebSocket port-forward first, which an API server may refuse to a holder
+of `create` only; `kubectl` then falls back to the older protocol. That fallback has not been
+exercised against a live cluster here.
+
+### Backups and recovery bound
+
+- WAL is archived continuously by the plugin, and `ScheduledBackup` `assay-pg-daily` takes a base
+  backup every day at 02:00 (CNPG schedules have six fields, seconds first). Together they allow
+  point-in-time recovery within the retention window.
+- The recoverable point is the last archived WAL segment. On a quiet database CNPG's
+  `archive_timeout`, 5 minutes by default, bounds the loss while archiving is healthy. **No
+  zero-loss claim.** If archiving fails, the bound grows until it is fixed: watch the `Cluster`'s
+  `ContinuousArchiving` condition.
+- `ObjectStore` sets `data.encryption` and `wal.encryption` to `AES256` (server-side encryption).
+  A store that does not support it needs them removed, and the backups then sit in the bucket
+  unencrypted at the object-store layer unless the bucket encrypts by itself.
+- On demand:
+
+  ```yaml
+  apiVersion: postgresql.cnpg.io/v1
+  kind: Backup
+  metadata:
+    name: assay-pg-now
+    namespace: assay-pg
+  spec:
+    cluster:
+      name: assay-pg
+    method: plugin
+    pluginConfiguration:
+      name: barman-cloud.cloudnative-pg.io
+  ```
+
+- Not used: the in-tree `.spec.backup.barmanObjectStore`, which is deprecated and due for removal;
+  and `volumeSnapshot` backups, which need a CSI snapshot class this package cannot assume.
+
+### Point-in-time restore
+
+Recovery creates a **new** `Cluster` from the object store. It never rewinds the old one. The rule:
+**no cell connects to the recovered cluster until you have run the consumer's reconcile
+procedure.**
+
+1. `cellctl down` every cell. In Git, set `login: false` on every cell's `DatabaseRole`.
+2. Write the new cluster under a **new name** (here `assay-pg-2`), with every client password
+   connection rejected from its first start. A `DatabaseRole`'s and a `Database`'s cluster
+   reference cannot be changed, so write new objects naming the new cluster, each role with
+   `login: false`.
+
+   ```yaml
+   apiVersion: postgresql.cnpg.io/v1
+   kind: Cluster
+   metadata:
+     name: assay-pg-2
+     namespace: assay-pg
+   spec:
+     instances: 3
+     imageName: <the same digest-pinned image>
+     enableSuperuserAccess: false
+     env:
+       - name: GODEBUG
+         value: multipathtcp=0
+     storage:
+       size: 10Gi
+     postgresql:
+       pg_hba:
+         - host all all all reject
+     bootstrap:
+       recovery:
+         source: origin
+         # recoveryTarget:
+         #   targetTime: "2030-01-01 00:00:00+00"
+     externalClusters:
+       - name: origin
+         plugin:
+           name: barman-cloud.cloudnative-pg.io
+           parameters:
+             barmanObjectName: assay-pg-store
+             serverName: assay-pg
+     plugins:
+       - name: barman-cloud.cloudnative-pg.io
+         isWALArchiver: true
+         parameters:
+           barmanObjectName: assay-pg-store
+   ```
+
+   The new cluster archives under its own name. Never reuse the old cluster name or `serverName`:
+   the release refuses a non-empty archive (`Expected empty archive`).
+3. Wait until the objects are applied. Recovery restores role attributes as of the backup, and the
+   operator then applies Git's `false`. **Before removing the reject rule**, check that every cell
+   role cannot log in, including any role that has no object in Git:
+
+   ```sh
+   primary=$(kubectl -n assay-pg get clusters.postgresql.cnpg.io assay-pg-2 -o 'jsonpath={.status.currentPrimary}')
+   printf "SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname LIKE 'cell\\\\_%%';\n" |
+     kubectl -n assay-pg exec -i "$primary" -c postgres -- psql -X -v ON_ERROR_STOP=1
+   ```
+
+4. Replace the reject rule with `hostnossl all all all reject`, and run
+   `containers/postgres/check-isolation.sh --kubectl assay-pg/assay-pg-2`.
+5. Run the consumer's reconcile procedure (the operator incarnation step of the graph-execution
+   stream). The consumer's own paused-on-mismatched-incarnation check is the independent second
+   layer.
+6. Set `login: true` in Git, point each cell at the new cluster (its host name and CA changed), and
+   `cellctl up`. Retiring the old cluster is a separate, manual step.
+
+### Migrate a cell to the cluster
+
+One cell at a time, from the local server above. Never move a live local data directory onto a
+network volume and call that a migration.
+
+**Before you start**
+
+- The cluster is healthy and hardened, and its backups are archiving.
+- The cell's `DatabaseRole` (with **`login: false`**) and `Database` are applied. The `Database`
+  lists every extension of the source database, with the same names. The target database is empty.
+- The cell's Secret, its pgpass file for the cluster (0600) and the CA file exist.
+- The restore Role is bound, and you have a kubeconfig holding a short-lived token for
+  `assay-pg-restore` (`kubectl -n assay-pg create token assay-pg-restore --duration=2h`), mode
+  0600.
+- Your own kubeconfig, which may `exec` into the primary, is the current one.
+
+```sh
+export ASSAY_PG_SECRETS_DIR="$HOME/.config/assay/postgres"
+containers/postgres/migrate-cell.sh --cell example-cell --kubectl assay-pg/assay-pg \
+  --load-kubeconfig <restore kubeconfig> \
+  --target-dsn 'host=<name> port=5432 dbname=cell_example_cell user=cell_example_cell sslmode=verify-full sslrootcert=<CA file>' \
+  --target-passfile <pgpass file> --backup-dir "$HOME/.local/share/assay/postgres-backups"
+```
+
+| Step | What happens |
+|------|--------------|
+| 1 | Refuses, before changing anything, unless: the server majors are equal and the target minor is at least the source's; the target objects are applied with the role unable to log in; the target database is empty; no `assay_restore` exists; every source extension is declared and available; and the installed extensions and their schemas match. |
+| 2 | `cellctl down`, then the source role `NOLOGIN`. Refuses while it can log in or holds a session. |
+| 3 | One final `backup.sh` run. Its start time and sha256 are the **declared recovery point**, written to the migration log. |
+| 4 | Loads the dump as the one-shot, non-superuser `assay_restore`, from the host through a port-forward made with `--load-kubeconfig`, over TLS `verify-full`. Teardown on every exit path: `NOLOGIN`, end its sessions, `REASSIGN OWNED` and `DROP OWNED`, `DROP ROLE`. Then `REVOKE CONNECT, TEMPORARY ... FROM PUBLIC`. |
+| 5 | The sorted data-only text of the dump must equal that of a dump of the target, and the extension lists must match. The comparison includes empty tables, duplicate rows, and the consumer’s schema-migration table. |
+| 6 | `cellctl set` of `CELL_DB_DSN` and `CELL_DB_PASSFILE`. The source role stays `NOLOGIN` and the source database is kept. |
+| 7 (you) | Run the consumer's reconcile procedure against the new server. With no consumer schema the log records `nothing to reconcile: no consumer schema`. |
+| 8 (you) | Set `login: true` on the `DatabaseRole` in Git, wait until it is applied, then `cellctl desk` or `cellctl up`. |
+
+The script never sets `login: true` and never reopens admission. A restore as `-U postgres` is not
+offered, for the reason in [§Restore](#restore): a dump is cell-controlled input.
+
+**If it stops**
+
+- **To abort before step 6:** `containers/postgres/provision-cell.sh --cell example-cell
+  --enable-login`, then `cellctl up example-cell`. The source was only read.
+- **A failed load** ran in one transaction, so the target is still empty: fix the cause and re-run.
+- **A failed validation** leaves data in the target. Delete the `Database` object (the database is
+  retained), drop the database through `kubectl exec` into the primary, apply the object again,
+  wait until applied, and re-run. The comparison is textual, so a server setting that changes how a
+  value prints (for example `TimeZone`) shows as a mismatch.
+- **A failed teardown** is named. Resolve it before anything else;
+  `check-isolation.sh --kubectl` fails while `assay_restore` exists.
+- **A source that cannot be dumped:** the consumer rebuilds from canonical sources with admission
+  paused. The script does not attempt that.
+
+For a first cutover of all cells into a **new** cluster, CloudNativePG's `bootstrap.initdb.import`
+is an option. It runs only when a cluster is created, needs network reach from the cluster to the
+source, and is not what this package's scripts do or check.
