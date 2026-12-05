@@ -64,7 +64,8 @@ facts:
   admission policy are not part of this repository. No Job template or admission policy for these
   entrypoints exists under `containers/k8s/`.
 - Brief 43 gives the cell pod a Role in one verify namespace over `jobs`, `pods` and
-  `pods/log`, and no verb on `secrets` anywhere.
+  `pods/log`, with no verb on `secrets` there; `get` on `secrets` exists only in the declared
+  tenant namespaces, and the cell holds nothing in its own home namespace (brief 43's ruling).
 - The cell's verify-desk runs under the cell's own verify App (brief 42), which can mint a
   token scoped to one repository with read access to contents.
 

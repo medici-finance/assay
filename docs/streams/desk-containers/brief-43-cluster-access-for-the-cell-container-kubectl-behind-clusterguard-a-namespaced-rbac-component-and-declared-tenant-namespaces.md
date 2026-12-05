@@ -95,6 +95,24 @@ facts:
 Recommendation: **A**. B and C can each be added later as their own decision; taking a grant
 back once something relies on it is harder.
 
+**Ruling (2026-12-05): A, B and C together, with the cell's home namespace kept apart from the
+namespaces it acts in.** Given by the driver in session and relayed on medici-finance/assay#8551.
+The grant the Task builds is therefore:
+
+- **Home namespace.** The cell pod and its ServiceAccount run in their own namespace, which is
+  never the verify namespace and never a declared namespace. The ServiceAccount holds no Role in
+  it: the cell cannot list, read or change its own pod, Secrets or volume through the API.
+- **Verify namespace.** As A: `create`, `get`, `list`, `watch` and `delete` on `jobs`; `get`,
+  `list` and `watch` on `pods` and `pods/log`; nothing on `secrets` (brief 44 decides whether its
+  one-run source Secret adds `create` and `delete` there).
+- **Each declared namespace.** A's read-only Role over `pods`, `services`, `endpoints`,
+  `configmaps` and `pods/log`; B's `get` on `secrets` (never `list` or `watch`, which would return
+  every Secret's contents at once); and C's `create`, `get`, `list`, `watch` and `delete` on
+  `jobs`. Still no `pods/exec`, `pods/attach`, `pods/portforward`, and no write verb outside
+  `jobs`.
+- A Job the cell starts in a declared namespace runs outside the verify namespace's admission
+  policy (brief 44), as option C stated.
+
 ## Ground rules
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
 - Stop at `implemented` — you do not set verified/done (a different, non-implementing identity does).
@@ -106,20 +124,24 @@ back once something relies on it is harder.
    architecture. Install it off the default `PATH` and put a clusterguard shim directory first on
    `PATH`, so `kubectl` resolves to the shim and refuses unless the window opts in.
    `containers/base/check.sh` (planned) asserts both.
-2. **The component.** Add `containers/k8s/components/cell-cluster-access/` per the Human
-   decision, parameterised by the cell name, the verify namespace and the declared namespace
-   list, with an `example/` overlay. The base's `desk-compat` account and every existing desk
+2. **The component.** Add `containers/k8s/components/cell-cluster-access/` per the ruling under
+   Human decision, parameterised by the cell name, the cell's home namespace, the verify
+   namespace and the declared namespace list, with an `example/` overlay whose home namespace
+   differs from both. The base's `desk-compat` account and every existing desk
    keep `automountServiceAccountToken: false`.
 3. **The cell's declaration.** The cell container reads its declared namespaces from one
    variable (`CELL_NAMESPACES`, comma-separated). The entrypoint refuses a declared namespace the
-   rendered RoleBindings do not cover, so the declaration and the grant cannot drift apart
-   silently. The verify-desk window gets `ASSAY_ALLOW_CLUSTER=mutate`; the other four windows
+   rendered RoleBindings do not cover, and refuses to start when its own namespace is the verify
+   namespace or a declared one, so the declaration and the grant cannot drift apart silently. The verify-desk window gets `ASSAY_ALLOW_CLUSTER=mutate`; the other four windows
    get `=1` when namespaces are declared, and nothing otherwise.
 4. **The checker.** `check.sh` renders the component with kustomize and fails on any of: a
-   ClusterRole or ClusterRoleBinding; a rule on `secrets`, `pods/exec`, `pods/attach` or
-   `pods/portforward`; a wildcard in verbs, resources or apiGroups; a RoleBinding in a namespace
-   not declared; any write verb outside `jobs` in the verify namespace; an automounted
-   ServiceAccount credential. `check.mutate.sh` adds each forbidden shape in turn and proves
+   ClusterRole or ClusterRoleBinding; a rule on `pods/exec`, `pods/attach` or
+   `pods/portforward`; a rule on `secrets` other than `get` in a declared namespace (so any
+   `list` or `watch` on `secrets`, and any `secrets` rule in the verify or home namespace); a
+   wildcard in verbs, resources or apiGroups; a RoleBinding in a namespace that is neither the
+   verify namespace nor declared, or any RoleBinding in the home namespace; a home namespace
+   equal to the verify namespace or a declared one; any write verb outside `jobs`; an
+   automounted ServiceAccount credential. `check.mutate.sh` adds each forbidden shape in turn and proves
    `check.sh` fails on it.
 5. **Docs.** Add the projected credential to `containers/secrets.md`, and document the
    component and the opt-in levels in its README and `containers/README.md`.
@@ -131,20 +153,21 @@ All tests below are implementation deliverables (planned). The brief declares
 
 | # | Class | Env | Command | Expect |
 |---|---|---|---|---|
-| 1 | check | tree | `sh containers/k8s/components/cell-cluster-access/check.sh` | exit 0 on the rendered component; its output lists each Role's rules and names no `secrets`, `pods/exec` or wildcard. |
+| 1 | check | tree | `sh containers/k8s/components/cell-cluster-access/check.sh` | exit 0 on the rendered component; its output lists each Role's rules per namespace, names `secrets` only as `get` in declared namespaces, and names no `pods/exec` or wildcard. |
 | 2 | check | tree | `sh containers/k8s/components/cell-cluster-access/check.mutate.sh` | exit 0; every forbidden shape from Task 4 makes `check.sh` fail, one line per mutation. |
 | 3 | check +dereference | tree | `test "$(kustomize build containers/k8s/components/cell-cluster-access/example \| grep -c -E '^kind: Cluster(Role\|RoleBinding)$')" = 0` | exit 0: the rendered example holds no cluster-wide grant. |
 | 4 | check | tree | `sh containers/cell/entrypoint.test.sh` | exit 0, including the cases where a declared namespace the bindings do not cover refuses, and where each window gets the opt-in level from Task 3. |
 | 5 | check +flow | host | `docker build -f containers/base/Dockerfile -t desk-base:verify . && ! docker run --rm --entrypoint kubectl desk-base:verify version --client` | exit 0: with no opt-in the shim refuses and kubectl exits non-zero. |
 | 6 | check +flow | host | `docker run --rm -e ASSAY_ALLOW_CLUSTER=1 --entrypoint kubectl desk-base:verify version --client` | exit 0; prints the pinned client version. |
-| 7 | gate:human | host | Driver applies the example overlay to a scratch cluster and lists the cell ServiceAccount's permissions in the verify namespace and in one declared namespace | The lists match the Human decision; `secrets` is absent from both. |
+| 7 | gate:human | host | Driver applies the example overlay to a scratch cluster and lists the cell ServiceAccount's permissions in its home namespace, the verify namespace and one declared namespace | The lists match the ruling under Human decision: nothing in the home namespace; no `secrets` in the verify namespace; `secrets` only as `get` in the declared one. |
 | 8 | check | tree | `statusgen --consumers --brief desk-containers/43 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
 
 ### Pre-mortem map
 
 | If this goes wrong | Row that catches it |
 |---|---|
-| A grant reaches Secrets or exec | rows 1, 2, 7 |
+| A Secret grant wider than `get` in a declared namespace, or any exec | rows 1, 2, 7 |
+| The cell can act in its own home namespace | rows 2, 4, 7 |
 | A cluster-wide grant slips in | rows 2, 3 |
 | kubectl runs without the opt-in | row 5 |
 | Declaration and bindings drift | row 4 |
