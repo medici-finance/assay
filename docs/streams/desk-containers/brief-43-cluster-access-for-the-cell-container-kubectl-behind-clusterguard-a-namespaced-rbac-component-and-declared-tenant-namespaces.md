@@ -69,8 +69,10 @@ facts:
   The shim is client-side; RBAC on the API server is the binding control.
 - clusterguard's contract makes the opt-in a per-shell export an operator makes deliberately:
   "A desk window, a dispatched worker, or a script one of them runs must never export it"
-  (`tools/desk/cmd/clusterguard/main.go` lines 38-39). A cell whose desks start Jobs unattended
-  needs that rule changed, so it is put as Decision 2 below.
+  (`tools/desk/cmd/clusterguard/main.go` lines 38-39). The cell keeps its operator: a person
+  launches it, attaches to its cockpit and works with its desks, as on a desktop, only with the
+  cell running in the cluster. The desks still start Jobs from their own windows, so the rule
+  needs changing for the cell; that is Decision 2 below.
 - clusterguard finds the real CLI only on `PATH`, as the first executable of that name after its
   own shim directory, and refuses with "no kubectl found on PATH past this guard" otherwise
   (`resolveReal`, `tools/desk/cmd/clusterguard/shim.go`).
@@ -145,8 +147,9 @@ contract says a desk window must never export (Context).
   amends the contract text in `tools/desk/cmd/clusterguard/main.go` and the `deskkit` note on
   the variable: the exception holds only inside the cell container, whose one cluster
   credential is its own projected ServiceAccount credential, and nowhere on an operator's
-  machine. Consequence: the cell's desks act on the cluster unattended, and the Decision 1 RBAC
-  is the only limit on what they can do there.
+  machine. The opt-in is still the operator's deliberate act, made once when they launch the
+  cell rather than in each shell. Consequence: the cell's desks act on the cluster from their
+  own windows, and the Decision 1 RBAC is the only limit on what they can do there.
 - **B — keep the per-shell rule.** No window exports the opt-in; a cluster act happens only when
   a person opens a shell in the container and exports it. Consequence: clusterguard's contract is
   unchanged, but brief 44's launcher cannot run from the verify-desk loop, so every cluster
@@ -161,8 +164,9 @@ Recommendation: **A**. clusterguard states that RBAC on the API server is the bi
 and Decision 1 has fixed that grant; C can tighten the client side later as its own brief.
 
 **Ruling (2026-12-05): A.** Given by the driver on https://github.com/medici-finance/assay/pull/8551#issuecomment-7446709059
-The entrypoint sets each window's opt-in as option A states, and Task 3 amends clusterguard's
-contract text for the cell container only.
+The entrypoint sets each window's opt-in as option A states, but only when the operator's launch
+spec turns cluster access on, and Task 3 amends clusterguard's contract text for the cell
+container only.
 
 ## Ground rules
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
@@ -186,9 +190,10 @@ contract text for the cell container only.
    variable (`CELL_NAMESPACES`, comma-separated). The entrypoint refuses a declared namespace the
    rendered RoleBindings do not cover, and refuses to start when its own namespace is the verify
    namespace or a declared one, so the declaration and the grant cannot drift apart silently.
-   Per Decision 2 (ruled A), the entrypoint gives the verify-desk window
-   `ASSAY_ALLOW_CLUSTER=mutate` and the other four `=1` when namespaces are declared, nothing
-   otherwise. The same change amends the contract comment in `tools/desk/cmd/clusterguard/main.go`
+   Per Decision 2 (ruled A), the operator turns cluster access on in the cell's launch spec
+   (`CELL_CLUSTER_ACCESS=on`, set in the pod spec or by `cell-run.sh`). Only then does the
+   entrypoint give the verify-desk window `ASSAY_ALLOW_CLUSTER=mutate` and the other four `=1`
+   when namespaces are declared; without it, no window gets an opt-in. The same change amends the contract comment in `tools/desk/cmd/clusterguard/main.go`
    and the note on `EnvAllowCluster` in `tools/desk/internal/deskkit/rosterconfig.go`: the
    never-export rule stands everywhere except the cell container, whose one cluster credential is
    its own projected ServiceAccount credential. clusterguard's code is unchanged.
@@ -214,7 +219,7 @@ All tests below are implementation deliverables (planned). The brief declares
 | 1 | check | tree | `sh containers/k8s/components/cell-cluster-access/check.sh` | exit 0 on the rendered component; its output lists each Role's rules per namespace, names `secrets` only as `get` in declared namespaces, and names no `pods/exec` or wildcard. |
 | 2 | check | tree | `sh containers/k8s/components/cell-cluster-access/check.mutate.sh` | exit 0; every forbidden shape from Task 4 makes `check.sh` fail, one line per mutation. |
 | 3 | check +dereference | tree | `test "$(kustomize build containers/k8s/components/cell-cluster-access/example \| grep -c -E '^kind: Cluster(Role\|RoleBinding)$')" = 0` | exit 0: the rendered example holds no cluster-wide grant. |
-| 4 | check | tree | `sh containers/cell/entrypoint.test.sh` | exit 0, including the cases where a declared namespace the bindings do not cover refuses, and where each window gets the opt-in level from Task 3. |
+| 4 | check | tree | `sh containers/cell/entrypoint.test.sh` | exit 0, including the cases where a declared namespace the bindings do not cover refuses, where each window gets the opt-in level from Task 3, and where no window gets an opt-in without `CELL_CLUSTER_ACCESS=on`. |
 | 5 | check +flow | host | `docker build -f containers/base/Dockerfile -t desk-base:verify . && ! docker run --rm --entrypoint kubectl desk-base:verify version --client` | exit 0: with no opt-in the shim refuses and kubectl exits non-zero. |
 | 6 | check +flow | host | `docker run --rm -e ASSAY_ALLOW_CLUSTER=1 --entrypoint kubectl desk-base:verify version --client` | exit 0; prints the pinned client version. |
 | 7 | gate:human | host | Driver applies the example overlay to a scratch cluster and lists the cell ServiceAccount's permissions in its home namespace, the verify namespace and one declared namespace | The lists match the ruling under Human decision: nothing in the home namespace; no `secrets` in the verify namespace; `secrets` only as `get` in the declared one. |
