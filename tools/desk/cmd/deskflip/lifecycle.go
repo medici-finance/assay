@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/statusgen/workref/trailers"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -27,6 +28,18 @@ func lifecycleDelivery(body string) bool {
 	for _, tr := range trailers {
 		switch tr.Kind {
 		case deskkit.TrailerBrief, deskkit.TrailerCrossRepoBrief:
+			return true
+		}
+	}
+	return false
+}
+
+// lifecycleCrossRepo reports any Cross-repo-brief: trailer line. It scans leniently: the
+// strict parse rejects a Cross-repo-brief: beside a Brief: as mixed, and that mixed body
+// must still be refused with the maintainer lane named, as statusgen refuses it.
+func lifecycleCrossRepo(body string) bool {
+	for _, tr := range trailers.Scan([]byte(body)) {
+		if tr.Kind == trailers.TrailerCrossRepoBrief {
 			return true
 		}
 	}
@@ -75,6 +88,17 @@ func checkLifecyclePreflight(body string, files []fileInfo, checks []rollupEntry
 	adopted, err := lifecycleAdoptedOn(required)
 	if err != nil || !adopted {
 		return false, err
+	}
+	// statusgen judges only this repository's board, so it reports a Cross-repo-brief:
+	// delivery (alone or beside a Brief:) as could-not-check by design and the check can
+	// never succeed for it. Refuse with the maintainer lane named rather than a generic
+	// "no successful run" (#4139 review N1): a maintainer confirms the brief's lifecycle in
+	// its own repository, then flips and merges by hand.
+	if lifecycleCrossRepo(body) {
+		return false, deskkit.Unverifiable(fmt.Sprintf(
+			"condition %s: the PR declares a Cross-repo-brief: delivery, which this repository's %s never "+
+				"judges — maintainer lane: confirm the brief's lifecycle in its own repository, then flip by hand "+
+				"(docs/lifecycle-preflight.md)", condLifecyclePreflight, condLifecyclePreflight), nil)
 	}
 	for _, f := range files {
 		if lifecycleWorkflowPath(f.Path) || lifecycleWorkflowPath(f.PreviousFilename) {

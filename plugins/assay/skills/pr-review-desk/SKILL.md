@@ -752,6 +752,8 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
   `deskflip` consume the current-head result; lifecycle classification and transition rules
   belong to statusgen. Before adoption, record the coverage gap as a note that does not block
   approval, and route gate provisioning to the desk rather than claiming the prevention is live.
+  A `Cross-repo-brief:` PR is the maintainer lane: its could-not-check result is expected, the
+  reviewer records it as a note, and `deskflip` refuses that PR so a maintainer flips it by hand.
 - **Prompt-audit (scoped) — on any PR touching a `**/SKILL.md`, a `**/references/*.md` file
   (a skill's own, a bundle-level reference, or a dispatched kit itself), or a `CLAUDE.md`.**
   Run the review kit's scoped prompt-audit clause (`review-prompt.md` §16, "Scoped

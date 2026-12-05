@@ -58,7 +58,7 @@
     {
       "name": "Cross-repo-brief delivery passes vacuously",
       "file": "lifecyclepreflight.go",
-      "old": "if len(refs) == 0 && preflightHasCrossRepoDelivery(pull.Body) {",
+      "old": "if preflightHasCrossRepoDelivery(pull.Body) {",
       "new": "if false {"
     },
     {
@@ -72,6 +72,36 @@
       "file": "lifecyclepreflight.go",
       "old": "\t\treturn \"\", fmt.Errorf(\"judged base unknown: --root is not a PR merge checkout",
       "new": "\t\treturn rev(\"HEAD\")\n\t\treturn \"\", fmt.Errorf(\"judged base unknown: --root is not a PR merge checkout"
+    },
+    {
+      "name": "Cross-repo-brief beside a Brief: passes with its part unjudged",
+      "file": "lifecyclepreflight.go",
+      "old": "if preflightHasCrossRepoDelivery(pull.Body) {",
+      "new": "if len(refs) == 0 && preflightHasCrossRepoDelivery(pull.Body) {"
+    },
+    {
+      "name": "N2: a row whose brief file is absent is judged on the row alone",
+      "file": "lifecyclepreflight.go",
+      "old": "\t\tif !found {",
+      "new": "\t\tif false && !found {"
+    },
+    {
+      "name": "A1: decision-gate base layer read from the PR tree",
+      "file": "lifecyclepreflight.go",
+      "old": "gateBase, err := gateSnapshotAtRev(root, baseRev)",
+      "new": "gateBase, err := gateSnapshotOnDisk(root), error(nil)"
+    },
+    {
+      "name": "A2: non-delivery re-read ignores a changed declaration",
+      "file": "lifecyclepreflight.go",
+      "old": "if latest.Head.SHA != head || latest.Body != pull.Body {\n\t\t\treturn fail(fmt.Errorf(\"PR head or declaration changed",
+      "new": "if latest.Head.SHA != head {\n\t\t\treturn fail(fmt.Errorf(\"PR head or declaration changed"
+    },
+    {
+      "name": "A2: final delivery re-read ignores a changed declaration",
+      "file": "lifecyclepreflight.go",
+      "old": "if latest.Head.SHA != head || latest.Body != pull.Body {\n\t\treturn fail(fmt.Errorf(\"PR head or delivery trailers changed",
+      "new": "if latest.Head.SHA != head {\n\t\treturn fail(fmt.Errorf(\"PR head or delivery trailers changed"
     }
   ]
 }

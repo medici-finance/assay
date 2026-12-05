@@ -1,2 +1,2 @@
-### Fixed
-- Validate a delivering brief's prospective lifecycle transition before ready-to-merge, with a shared statusgen check, deskflip enforcement and review guidance. The CI workflow is staged pending maintainer activation and required-check configuration.
+### Added
+- Validate a delivering brief's prospective lifecycle transition before ready-to-merge, with a shared statusgen check, deskflip enforcement and review guidance. The CI workflow is staged pending maintainer activation and required-check configuration. deskflip enforces the check only on a base branch whose required status checks include `lifecycle-preflight`; elsewhere a delivery flips as before. A `Cross-repo-brief:` delivery is not judged by the check and goes through a maintainer's hand (see docs/lifecycle-preflight.md).

@@ -139,7 +139,8 @@ nothing is mutated:
                     that changes .github/workflows/ or .github/actions/ is refused
                     (its own job could produce the run). Authors:/Issue: PRs are
                     exempt; statusgen owns authoring-only, partial-delivery and
-                    lifecycle policy.
+                    lifecycle policy. A Cross-repo-brief: PR is refused there with
+                    the maintainer lane named: the check never judges it.
   head-stable       the head AND the reviewer verdicts are re-read immediately before the
                     mutation. A moved head means the verified state is stale; an unchanged
                     head is not enough on its own, because a security verdict can be

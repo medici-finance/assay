@@ -155,10 +155,12 @@ func checkLifecyclePreflight(root, repo string, n int, head, baseRev string, c *
 		return fail(err)
 	}
 	// deskflip classifies a Cross-repo-brief: carrier as a delivery, but this
-	// checker evaluates only this repository's board. Passing it with an empty
-	// brief list would be a success that judged nothing.
-	if len(refs) == 0 && preflightHasCrossRepoDelivery(pull.Body) {
-		return fail(fmt.Errorf("Cross-repo-brief: delivery is not evaluated by this repository's lifecycle check"))
+	// checker evaluates only this repository's board. Passing it — alone, or
+	// beside a Brief: whose part is judged — would be a success that left the
+	// cross-repo delivery unjudged. It is could-not-check here by design: the
+	// maintainer lane in docs/lifecycle-preflight.md owns such a PR.
+	if preflightHasCrossRepoDelivery(pull.Body) {
+		return fail(fmt.Errorf("Cross-repo-brief: delivery is not evaluated by this repository's lifecycle check; a maintainer confirms its lifecycle in the brief's own repository (maintainer lane)"))
 	}
 	// Authors:/Issue: carriers have no delivery edge, exactly as reconciliation.
 	if len(refs) == 0 {
@@ -167,7 +169,7 @@ func checkLifecyclePreflight(root, repo string, n int, head, baseRev string, c *
 			return fail(err)
 		}
 		if latest.Head.SHA != head || latest.Body != pull.Body {
-			return fail(fmt.Errorf("PR head or delivery trailers changed during preflight"))
+			return fail(fmt.Errorf("PR head or declaration changed during preflight of a non-delivery"))
 		}
 		res.LookedAt = true
 		res.Passed = true
@@ -377,7 +379,7 @@ func checkLifecyclePreflight(root, repo string, n int, head, baseRev string, c *
 		return fail(err)
 	}
 	if latest.Head.SHA != head || latest.Body != pull.Body {
-		return fail(fmt.Errorf("PR head or delivery trailers changed during preflight"))
+		return fail(fmt.Errorf("PR head or delivery trailers changed during preflight of a delivery"))
 	}
 	res.LookedAt = true
 	res.Passed = true

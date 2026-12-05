@@ -430,13 +430,111 @@ func TestLifecyclePreflightCrossRepoDeliveryCouldNotCheck(t *testing.T) {
 	for _, tc := range []struct {
 		body string
 		code int
-	}{{"Cross-repo-brief: other/repo#dg/05", 3}, {"```\nCross-repo-brief: other/repo#dg/05\n```", 0}, {"Cross-repo-brief:", 0}} {
+	}{{"Cross-repo-brief: other/repo#dg/05", 3}, {"```\nCross-repo-brief: other/repo#dg/05\n```", 0}, {"Cross-repo-brief:", 0},
+		// #4139 review A3/N1: beside a judged Brief:, the cross-repo part is still
+		// unjudged here, so the whole body is could-not-check (maintainer lane).
+		{"Brief: dg/03\nCross-repo-brief: other/repo#dg/05", 3}} {
 		t.Run(tc.body, func(t *testing.T) {
-			res, code := pfRun(t, copyDesignGateFixture(t), tc.body, nil, 500)
+			files := []prFile(nil)
+			if strings.HasPrefix(tc.body, "Brief:") {
+				files = pfCodeFiles
+			}
+			res, code := pfRun(t, copyDesignGateFixture(t), tc.body, files, 500)
 			if code != tc.code {
 				t.Fatalf("%d want%d %+v", code, tc.code, res)
 			}
+			if code == 3 && !strings.Contains(res.Reason, "maintainer lane") {
+				t.Fatalf("cross-repo refusal must name the maintainer lane: %+v", res)
+			}
 		})
+	}
+}
+
+// pfClientSeq serves bodies[0] on the first PR read and bodies[1] on every later
+// one: the declaration changes while the check runs.
+func pfClientSeq(t *testing.T, bodies [2]string, files []prFile) *ghClient {
+	t.Helper()
+	reads := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/o/r/pulls/30":
+			body := bodies[0]
+			if reads > 0 {
+				body = bodies[1]
+			}
+			reads++
+			json.NewEncoder(w).Encode(map[string]any{"number": 30, "body": body, "head": map[string]string{"sha": pfHead}})
+		case "/repos/o/r/pulls/30/files":
+			json.NewEncoder(w).Encode(files)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return &ghClient{base: srv.URL, doer: srv.Client()}
+}
+
+// regression: #4139
+// Review A2: both body re-reads refuse a declaration that changed mid-check —
+// on the non-delivery path and at the final re-read of a delivery.
+func TestLifecyclePreflightReread(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		bodies [2]string
+		want   string
+	}{
+		{"non-delivery", [2]string{"Authors: dg/05", "Brief: dg/05"}, "of a non-delivery"},
+		{"delivery", [2]string{"Brief: dg/03", "Brief: dg/03\n\nedited"}, "of a delivery"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, code := pfRunWith(t, copyDesignGateFixture(t), pfClientSeq(t, tc.bodies, pfCodeFiles))
+			if code != 3 || res.Passed || !strings.Contains(res.Reason, tc.want) {
+				t.Fatalf("changed declaration admitted %d %+v", code, res)
+			}
+		})
+	}
+}
+
+// regression: #4139
+// Review N2: a board row whose brief file is absent is could-not-check, never a
+// delivery judged on the row alone.
+func TestLifecyclePreflightNoFile(t *testing.T) {
+	root := copyDesignGateFixture(t)
+	if err := os.Remove(filepath.Join(root, "docs/streams/dg/brief-03-model-scoped.md")); err != nil {
+		t.Fatal(err)
+	}
+	res, code := pfRun(t, root, "Brief: dg/03", pfCodeFiles, 200)
+	if code != 3 || res.Passed || !strings.Contains(res.Reason, "has no readable brief file") {
+		t.Fatalf("missing brief file admitted %d %+v", code, res)
+	}
+}
+
+// regression: #4139
+// Review A1: the decision gate's base layer is read at the judged base, not the
+// PR tree. origin/main (the lint hold's comparison point) already carries the
+// downgrade, so the lint hold is quiet and only the base-rev read can refuse.
+func TestLifecyclePreflightGateBase(t *testing.T) {
+	root := copyDesignGateFixture(t)
+	base := pfBase(t, root)
+	p := filepath.Join(root, "docs/streams/dg/brief-05-todo.md")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(raw), "gate: human", "gate: model", 1)
+	s = strings.Replace(s, "sources:", "design: DR-fixture-approved\nsources:", 1)
+	if err = os.WriteFile(p, []byte(s), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "downgrade"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}} {
+		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	res, code := checkLifecyclePreflight(root, "o/r", 30, pfHead, base, pfClient(t, "Brief: dg/05", pfCodeFiles, 200), nil)
+	if code != 1 || res.Passed || len(res.Briefs) != 1 || !strings.Contains(strings.Join(res.Briefs[0].Problems, "\n"), "relabels its gate from human") {
+		t.Fatalf("base-layer gate: human not applied %d %+v", code, res)
 	}
 }
 

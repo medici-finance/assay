@@ -42,7 +42,11 @@ evidence is could-not-check and blocks approval (clause 5). Cite the head and re
 verdict. Do not edit generated boards or invent an approval record to clear a failure:
 statusgen owns lifecycle policy; the reviewer inspects its result and `deskflip` enforces it.
 Before adoption, record the absent coverage as a note that does not block approval and route
-provisioning to the desk; do not report the prevention as live.
+provisioning to the desk; do not report the prevention as live. A `Cross-repo-brief:` delivery
+is the exception to the blocking rule: statusgen never judges another repository's board, so its
+could-not-check result is expected. Record it as a maintainer-lane note (the brief's lifecycle is
+confirmed in its own repository and the PR is flipped by hand) and judge the rest of the PR on
+its merits; do not block approval on that result alone.
 
 **Stub-validation trap.** Proving a script emits the right argv is NOT proving the tool
 accepts it. A reviewer that stubs a binary to inspect its inputs must say so, and may not

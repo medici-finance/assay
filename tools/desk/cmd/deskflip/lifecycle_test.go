@@ -260,3 +260,28 @@ func TestDeliveryBodyChangedDuringGatingRefusesDespiteSuccess(t *testing.T) {
 		t.Fatalf("out=%s mutated=%v", out, s.mutated())
 	}
 }
+
+// N1: a Cross-repo-brief: delivery (alone or beside a Brief:) is never judged by this
+// repository's lifecycle check, so deskflip refuses it with the maintainer lane named,
+// even when a current-head success is present. regression: #4139
+func TestLifecycleCrossRepoMaintainerLane(t *testing.T) {
+	for _, body := range []string{
+		"Cross-repo-brief: other/repo#dg/05\n",
+		"Brief: example/01\nCross-repo-brief: other/repo#dg/05\n",
+	} {
+		checks := []rollupEntry{lpRun(rollupEntry{Status: "completed", Conclusion: "success"})}
+		_, err := checkLifecyclePreflight(body, []fileInfo{{Path: "code.go"}}, checks, headSHA, lpAdopted, nil)
+		if err == nil || !strings.Contains(err.Error(), "maintainer lane") {
+			t.Fatalf("body=%q err=%v", body, err)
+		}
+	}
+}
+
+// A4: a required-set read made for the lifecycle adoption predicate names that condition in
+// its refusal, not checks-green. regression: #4139
+func TestLifecycleRequiredReadLabel(t *testing.T) {
+	_, err := readRequiredChecks(flipOpts{pr: 7}, nil, deskkit.ForgeRepo{}, condLifecyclePreflight, "", headSHA)
+	if err == nil || !strings.HasPrefix(err.Error(), "condition "+condLifecyclePreflight+":") {
+		t.Fatalf("err=%v", err)
+	}
+}

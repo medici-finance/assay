@@ -28,10 +28,21 @@ status with that context and a check run from any other App are not accepted. A
 PR that changes `.github/workflows/` or `.github/actions/` is refused, because
 its own job could produce the run. Authors-only and issue-only PRs are exempt.
 Statusgen alone decides whether a declared brief is authoring-only or a partial
-delivery; deskflip requires the check for every declaration. Statusgen does not
-evaluate a `Cross-repo-brief:` delivery, so it reports could-not-check for one;
-that delivery's lifecycle is judged in the brief's own repository. The review
-kit requires reviewers to inspect that result against the actual PR.
+delivery; deskflip requires the check for every declaration. The review kit
+requires reviewers to inspect that result against the actual PR.
+
+### Cross-repo deliveries use the maintainer lane
+
+Statusgen judges only the repository it runs in, so it does not evaluate a
+`Cross-repo-brief:` delivery. A PR carrying one, alone or beside a `Brief:`,
+reports could-not-check, and the required check can never pass for it. On an
+adopted repository such a PR therefore cannot be flipped by `deskflip`, which
+refuses it and names this lane. A maintainer confirms the brief's lifecycle in
+the brief's own repository, records that in the PR, and flips and merges by hand.
+Reviewers note the could-not-check result as expected for this lane rather than
+treating it as a blocking finding. This is a deliberate default: automating it
+would need a cross-repository read of the other board, which the checker does
+not do.
 
 The checker judges the PR against its base. Run on the PR merge checkout, it
 takes `HEAD^1` as the judged base after confirming `HEAD^2` is the expected
@@ -55,7 +66,9 @@ Roll out in this order:
    check in the main branch ruleset, retaining every existing required check.
    Select GitHub Actions as the expected check source; `deskflip` independently
    accepts only a check run created by that App. Do not replace a ruleset using
-   an incomplete copied settings payload.
+   an incomplete copied settings payload. Once required, every open PR carrying
+   `Cross-repo-brief:` moves to the maintainer lane above: its check stays red
+   and it merges only by a maintainer's hand.
 4. Release and install the desk-tools and plugin changes through the existing
    release/pin process. The released deskflip enforces the check only where step
    3's required check exists, so a consumer that has not provisioned the

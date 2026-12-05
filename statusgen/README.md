@@ -920,8 +920,8 @@ as committed at the judged base, never from the tree under judgment, so a delive
 cannot downgrade its own brief's gate or widen which markers rule on it. The
 judged base is `--base-rev` when given; otherwise `--root` must be the PR merge
 checkout (`HEAD^2` equal to `--expected-head`) and the base is `HEAD^1`. Any other
-root is could-not-check. A `Cross-repo-brief:` carrier with no `Brief:` is
-could-not-check, as is a delivering brief that cites a `design:` record while its
+root is could-not-check. Any `Cross-repo-brief:` carrier, alone or beside a
+`Brief:`, is could-not-check (the maintainer lane in docs/lifecycle-preflight.md), as is a delivering brief that cites a `design:` record while its
 `authored:` date does not parse;
 a referenced risk-gated design record uses the existing register validator, and a
 present ruling URL uses the existing network ruling resolver. Optional ruling URLs

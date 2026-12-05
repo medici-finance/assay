@@ -72,6 +72,18 @@
       "file": "internal/deskkit/forge_github.go",
       "old": "\t\t\t\tAppSlug: c.App.Slug,\n",
       "new": "\t\t\t\tAppSlug: \"github-actions\",\n"
+    },
+    {
+      "name": "N1: a Cross-repo-brief delivery is judged on a current-head success",
+      "file": "cmd/deskflip/lifecycle.go",
+      "old": "\tif lifecycleCrossRepo(body) {",
+      "new": "\tif false && lifecycleCrossRepo(body) {"
+    },
+    {
+      "name": "A4: lifecycle required-set refusal labelled checks-green",
+      "file": "cmd/deskflip/flip.go",
+      "old": "\t\t\tcond, short(head), o.pr), nil)",
+      "new": "\t\t\tcondChecksGreen, short(head), o.pr), nil)"
     }
   ]
 }
