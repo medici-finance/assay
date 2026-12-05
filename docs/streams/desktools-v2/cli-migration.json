@@ -328,6 +328,11 @@
     },
     {
       "class": "test",
+      "pattern": "containers/pr-review-desk/test_cell_review.py",
+      "reason": "offline process tests of cell-review.py with a fake harness and recorded review observations, run by graph-execution/44 Verify rows 1 to 3; not copied into the image, released or installed as an operator CLI"
+    },
+    {
+      "class": "test",
       "pattern": "containers/postgres/drill.sh",
       "reason": "throwaway-server verification drill for the local PostgreSQL scripts (desk-containers/26 Verify row 7): starts its own two disposable compose projects, runs one pass of about 21 checks against provision-cell.sh and restore.sh and exits non-zero on any failure (it carries no mutation code: the five mutations are manual edit-and-rerun steps in the brief's Verify row 7); a test instrument, never the operator's backup, restore or provisioning path"
     },
@@ -2250,6 +2255,23 @@
       "complexity": "simple",
       "basis": "167 lines at 73434c9469ab",
       "owner": "desktools-v2/50",
+      "state": "pending"
+    },
+    {
+      "executable": "cell-review.py",
+      "path": "containers/pr-review-desk/cell-review.py",
+      "kind": "script",
+      "module": "python3",
+      "release": "repo tooling; baked into the pr-review-desk image as /usr/local/bin/cell-review, an opt-in command the image does not run by default",
+      "consumers": [
+        "containers/pr-review-desk/Dockerfile",
+        "containers/entrypoint.sh",
+        "containers/pr-review-desk/test_cell_review.py"
+      ],
+      "parser": "Python argparse",
+      "complexity": "simple",
+      "basis": "249 lines at e2299ce670cd",
+      "owner": "graph-execution/44",
       "state": "pending"
     },
     {

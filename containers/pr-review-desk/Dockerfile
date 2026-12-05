@@ -43,6 +43,12 @@ ENV ASSAY_DESK=pr-review-desk
 # ship it group-writable. --chmod needs BuildKit, as the base image already does.
 COPY --chmod=0755 containers/entrypoint.sh /usr/local/bin/desk-entrypoint
 
+# Pilot overlay: the review-desk skill at this revision, carrying its
+# "Cell-selected tick" section, over the base image's baked plugin copy. Drop this
+# line once the base image's plugin pin includes that section.
+COPY --chmod=0644 plugins/assay/skills/review-desk/SKILL.md /opt/assay/plugin/skills/review-desk/SKILL.md
+COPY --chmod=0755 containers/pr-review-desk/cell-review.py /usr/local/bin/cell-review
+
 ENTRYPOINT ["/usr/local/bin/desk-entrypoint"]
 # Default command the entrypoint execs into: an interactive shell from which the
 # operator invokes /pr-review-desk, which redirects to /review-desk. Overridable at 'docker run'.
