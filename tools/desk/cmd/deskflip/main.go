@@ -154,6 +154,19 @@ nothing is mutated:
   security-verdict  on a RISK-CLASSED PR (a public repo is always one), an App review at
                     the CURRENT head carries the literal Security-Review: pass line. An
                     explicit fail at head blocks the flip whether risk-classed or not.
+  lifecycle-preflight
+                    binds only where the base branch's required status checks
+                    include lifecycle-preflight (adoption is read from the server; an
+                    unreadable required set refuses). There, a Brief: or
+                    Cross-repo-brief: PR must carry a completed, successful
+                    lifecycle-preflight CHECK RUN created by the github-actions App at
+                    the current head. A commit status, a run from any other App, and a
+                    missing, skipped, pending or failed run never grant a flip; a PR
+                    that changes .github/workflows/ or .github/actions/ is refused
+                    (its own job could produce the run). Authors:/Issue: PRs are
+                    exempt; statusgen owns authoring-only, partial-delivery and
+                    lifecycle policy. A Cross-repo-brief: PR is refused there with
+                    the maintainer lane named: the check never judges it.
   not-reverted      the post-flip check (below) has not already returned the PR to draft at
                     the CURRENT head: its revert comment carries a hidden marker naming the
                     head and the cause it reverted for (mergeable, review, checks, rules,

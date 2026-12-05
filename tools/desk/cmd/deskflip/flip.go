@@ -17,18 +17,19 @@ const toolName = "deskflip"
 // caller (a loop, a runbook, a human reading the line) keys on it. A name that drifts
 // breaks every consumer, so these are constants.
 const (
-	condCallerRole       = "caller-role"
-	condAppToken         = "app-token"
-	condPROpenDraft      = "pr-open-draft"
-	condModelFloor       = "model-floor"
-	condAuthoringStamp   = deskkit.AuthoringStampCondition
-	condReviewerApproved = "reviewer-approved"
-	condChecksGreen      = "checks-green"
-	condMergeable        = "mergeable"
-	condSecurityVerdict  = "security-verdict"
-	condDeskDecided      = deskkit.DeskDecidedCondition
-	condNotReverted      = "not-reverted"
-	condHeadStable       = "head-stable"
+	condCallerRole         = "caller-role"
+	condAppToken           = "app-token"
+	condPROpenDraft        = "pr-open-draft"
+	condModelFloor         = "model-floor"
+	condAuthoringStamp     = deskkit.AuthoringStampCondition
+	condReviewerApproved   = "reviewer-approved"
+	condChecksGreen        = "checks-green"
+	condMergeable          = "mergeable"
+	condSecurityVerdict    = "security-verdict"
+	condLifecyclePreflight = "lifecycle-preflight"
+	condDeskDecided        = deskkit.DeskDecidedCondition
+	condNotReverted        = "not-reverted"
+	condHeadStable         = "head-stable"
 )
 
 // flipConditions is the ordered condition list, pinned by a test so a condition cannot be
@@ -109,6 +110,7 @@ var flipConditions = []string{
 	condModelFloor,
 	condAuthoringStamp,
 	condSecurityVerdict,
+	condLifecyclePreflight,
 	condNotReverted,
 	condHeadStable,
 }
@@ -391,7 +393,7 @@ func flip(o flipOpts) error {
 		//   required set EMPTY      → nothing gates the merge on a check, so the absent rollup
 		//                             is everything there will ever be — GREEN.
 		//   could-not-read the set  → fail CLOSED: refuse rather than assume none required.
-		required, rerr := readRequiredChecks(o, fg, fr, pr.BaseRef, head)
+		required, rerr := readRequiredChecks(o, fg, fr, condChecksGreen, pr.BaseRef, head)
 		if rerr != nil {
 			return rerr
 		}
@@ -418,7 +420,7 @@ func flip(o flipOpts) error {
 		// the flip cross-checks that every branch-protection-required context is PRESENT in the
 		// rollup and refuses when one is missing — the same three-state contract the empty-rollup
 		// arm above applies, extended to a rollup that is non-empty but incomplete.
-		required, rerr := readRequiredChecks(o, fg, fr, pr.BaseRef, head)
+		required, rerr := readRequiredChecks(o, fg, fr, condChecksGreen, pr.BaseRef, head)
 		if rerr != nil {
 			return rerr
 		}
@@ -487,6 +489,31 @@ func flip(o flipOpts) error {
 	}
 	o.say("%s OK: %d changed file(s) read", condSecurityVerdict, len(files))
 
+	// Adoption is read from the server, never assumed: the condition binds only where the
+	// base branch's required status checks name lifecycle-preflight. Memoized so the
+	// required set is read once for this flip.
+	var (
+		requiredRead bool
+		requiredSet  []string
+		requiredErr  error
+	)
+	requiredForLifecycle := func() ([]string, error) {
+		if !requiredRead {
+			requiredRead = true
+			requiredSet, requiredErr = readRequiredChecks(o, fg, fr, condLifecyclePreflight, pr.BaseRef, head)
+		}
+		return requiredSet, requiredErr
+	}
+	lifecycleAdopted, err := checkLifecyclePreflight(pr.Body, files, checks, head, requiredForLifecycle, bodyEditedAt)
+	if err != nil {
+		return err
+	}
+	if lifecycleAdopted {
+		o.say("%s OK: delivery check succeeded at %s (check run by %s)", condLifecyclePreflight, short(head), lifecycleProducerApp)
+	} else {
+		o.say("%s OK: no Brief:/Cross-repo-brief: delivery declared, or %q does not require %s (not adopted)", condLifecyclePreflight, pr.BaseRef, condLifecyclePreflight)
+	}
+
 	if !alreadyReady {
 		if err := checkNotReverted(o, fg, fr, head); err != nil {
 			return err
@@ -553,6 +580,18 @@ func flip(o flipOpts) error {
 	// desk-decided re-runs against the SAME re-read (review finding F2 on attention-budget/19's
 	// PR): an `Undeclared-desk-decision:` line posted at this head during the checks, or a body
 	// or label edited between the reads, is exactly the change this re-read exists to see.
+	// The body can acquire a delivery trailer without a head change. The check observed
+	// above judged the FIRST body; a changed body that declares (or declared) a delivery
+	// is unjudged, so refuse before any mutation. An unchanged body was judged above.
+	if body2 != pr.Body && (lifecycleDelivery(pr.Body) || lifecycleDelivery(body2)) {
+		adopted, err := lifecycleAdoptedOn(requiredForLifecycle)
+		if err != nil {
+			return err
+		}
+		if adopted {
+			return deskkit.Unverifiable(fmt.Sprintf("condition %s: the PR body changed during gating; rerun lifecycle-preflight for the current declaration", condLifecyclePreflight), nil)
+		}
+	}
 	pr2 := pr
 	pr2.Body = body2
 	pr2.Labels = labels2
@@ -1882,6 +1921,10 @@ type rollupEntry struct {
 	StartedAt   string
 	CompletedAt string
 	CreatedAt   string
+	// AppSlug is the App that created a check run (deskkit.CheckRun.AppSlug); "" for a
+	// status context or a forge that reports no producer. checks-green ignores it; the
+	// lifecycle-preflight condition binds its verdict to it.
+	AppSlug string
 }
 
 func (e rollupEntry) label() string {
@@ -2054,6 +2097,7 @@ func readChecks(o flipOpts, read func() (*deskkit.ChecksAtHead, error), head str
 			ID:   c.ID,
 			Name: c.Name, Status: c.Status, Conclusion: c.Conclusion,
 			StartedAt: c.StartedAt, CompletedAt: c.CompletedAt,
+			AppSlug: c.AppSlug,
 		})
 	}
 	return out, nil
@@ -2069,20 +2113,23 @@ func readChecks(o flipOpts, read func() (*deskkit.ChecksAtHead, error), head str
 // on the real required set rather than the roster tag is undone if "could not read it" reads
 // as "nothing required". A 404 (no protection / no required checks) is NOT an error at the
 // backend; it comes back as an empty set, which the caller reads as green.
-func readRequiredChecks(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, base, head string) ([]string, error) {
+//
+// cond names the condition the read serves (checks-green, or lifecycle-preflight's adoption
+// predicate), so a refusal sends the operator to the gate that actually asked (#4139 review A4).
+func readRequiredChecks(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, cond, base, head string) ([]string, error) {
 	if strings.TrimSpace(base) == "" {
 		return nil, deskkit.Unverifiable(fmt.Sprintf(
-			"condition %s: no rollup at %s and PR #%d reports no base branch, so which branch's required "+
-				"checks would decide the absent rollup cannot be established — could-not-check is never green.",
-			condChecksGreen, short(head), o.pr), nil)
+			"condition %s: at %s PR #%d reports no base branch, so which branch's required "+
+				"checks apply cannot be established — could-not-check is never a pass.",
+			cond, short(head), o.pr), nil)
 	}
 	required, err := fg.RequiredStatusChecks(fr, base)
 	if err != nil {
 		return nil, deskkit.Unverifiable(fmt.Sprintf(
-			"condition %s: cannot read the required status checks on %q (%s) — with an absent rollup the flip "+
+			"condition %s: cannot read the required status checks on %q (%s) — the flip "+
 				"depends on knowing what is required, and a required-set that could not be read is "+
 				"could-not-check, never 'nothing required'.",
-			condChecksGreen, base, firstLine(err.Error())), err)
+			cond, base, firstLine(err.Error())), err)
 	}
 	return required, nil
 }
