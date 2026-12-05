@@ -39,6 +39,13 @@ type retiredNameAllow struct {
 	Reason  string
 }
 
+// retiredNameReleaseTransient contains allowlist entries whose matching files
+// are cleared by release aggregation. Their temporary absence must not make the
+// entry stale; every other entry still has to cover a current match.
+var retiredNameReleaseTransient = map[string]bool{
+	"changelog/*.md": true,
+}
+
 // retiredNameAllowlist is the real allowlist. Keep each reason to one line.
 var retiredNameAllowlist = []retiredNameAllow{
 	// --- the gate itself
@@ -263,7 +270,7 @@ func RetiredNameIssues(root string, allow []retiredNameAllow) (checked int, issu
 		}
 	}
 	for i, a := range allow {
-		if !used[i] {
+		if !used[i] && !retiredNameReleaseTransient[a.Pattern] {
 			issues = append(issues, Issue{
 				Path: "tools/skillslint/retiredname.go",
 				Msg:  fmt.Sprintf("stale allowlist entry %q (%s): no file it covers names the retired review loop; remove it", a.Pattern, a.Reason),

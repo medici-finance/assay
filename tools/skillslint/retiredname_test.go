@@ -120,6 +120,20 @@ func TestRetiredReviewNameGate(t *testing.T) {
 		}
 	})
 
+	t.Run("an unused release-transient allowlist entry passes", func(t *testing.T) {
+		allow := realEntries(t, "changelog/*.md")
+		root := writeTree(t, map[string]string{
+			"README.md": "no pending changelog fragments in this tree",
+		})
+		_, issues, err := RetiredNameIssues(root, allow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(issues) != 0 {
+			t.Fatalf("want no stale-entry issue for the release-transient glob, got %v", issues)
+		}
+	})
+
 	t.Run("a missing root is could-not-check, never a pass", func(t *testing.T) {
 		_, _, err := RetiredNameIssues(filepath.Join(t.TempDir(), "absent"), allow)
 		if err == nil {
