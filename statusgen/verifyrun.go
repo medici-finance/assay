@@ -541,6 +541,18 @@ func (e expectSpec) verdict(res runResult) (state, note string) {
 		return stateCouldNotRun, res.reason
 	}
 	if res.exit != e.exitCode {
+		// A count-floor row whose last stage counted 0 after an upstream stage
+		// exited 126 or 127 is could-not-run (#5826): the shell reported that it
+		// could not execute or find that command. Any other upstream status,
+		// 1 included, stays fail: a failing test and a filter with no match both
+		// exit 1, so that status cannot show the command did not run.
+		if e.exitCode == 0 && e.minSet && res.exit != 0 {
+			if n, ok := lastInt(res.output); ok && n == 0 {
+				if note, hit := upstreamNotRunNote(res.stages, e.minCount); hit {
+					return stateCouldNotRun, note
+				}
+			}
+		}
 		return stateFail, fmt.Sprintf("exit %d, expected %d", res.exit, e.exitCode)
 	}
 	if e.wantLine != "" && !outputHasLine(res.output, e.wantLine) {
@@ -627,6 +639,9 @@ type runResult struct {
 	couldNotRun bool
 	reason      string
 	reads       string // the read-set cell the recorder gave this row, if any
+	// stages are the exit statuses of the last pipeline the row's shell ran, in
+	// order (verifypipestage.go). nil is UNKNOWN, never "no failing stage".
+	stages []int
 }
 
 // rowExitError is a traced row's non-zero exit: the recorder reaps the row
@@ -973,7 +988,9 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 		plan.env = append(slices.Clip(plan.rowEnv()), runCredentialEnv+"="+credPath)
 	}
 	// A row of an admitted run gets a HOME and a TMPDIR of its own, so it
-	// finds nothing an earlier row of the run left there.
+	// finds nothing an earlier row of the run left there. rowDir, their parent,
+	// also holds the row's stage-status file (verifypipestage.go).
+	var rowDir string
 	if plan.rowScratch != "" {
 		// A row that reads an input the scrub removed (an ASSAY_* variable, or
 		// any other variable the allow-list drops that the row only reads)
@@ -994,6 +1011,7 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 		}
 		defer removeRowScratch(dir)
 		plan.env = withRowVars(plan.rowEnv(), vars...)
+		rowDir = dir
 	}
 	// Resolve the concrete interpreter argv for the row's declared shell (issue
 	// #1424). For `sh` this is the bash plan resolved and PROBED once for this run
@@ -1034,7 +1052,14 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 	// command in such a row is the author's to get right (issue #1424). The
 	// `\|`-unescaping is a MARKDOWN-table convention, so it applies to every shell.
 	argv := append(append([]string{}, wrapper...), shellArgv...)
-	argv = append(argv, unescapePipes(command))
+	// An `sh` row's shell also records its last pipeline's stage statuses
+	// (verifypipestage.go); cmd/pwsh rows have no PIPESTATUS.
+	var probe *pipeProbe
+	if posixShell {
+		probe = newPipeProbe(rowDir)
+		defer probe.close()
+	}
+	argv = append(argv, probe.wrap(unescapePipes(command)))
 	// The read-set recorder (build-less-brittle/15) traces an `sh` row on
 	// Linux when the run names a target; it reaps the row itself, so it runs
 	// the command its own way. A host that refuses the tracer runs the row
@@ -1046,6 +1071,7 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 			res := classifyRowRun(plan, ctx, timeout, posixShell, tr.output, tr.err)
 			if !res.couldNotRun {
 				res.reads = tr.reads
+				res.stages = probe.stages(res.exit)
 			}
 			return res
 		}
@@ -1055,6 +1081,7 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 	res := classifyRowRun(plan, ctx, timeout, posixShell, out, err)
 	if !res.couldNotRun {
 		res.reads = reads
+		res.stages = probe.stages(res.exit)
 	}
 	return res
 }

@@ -1,0 +1,2 @@
+### Fixed
+- `statusgen verifyrun` now records a piped count-floor Verify row (for example `go test ... 2>&1 | grep -c ...` with Expect `≥ 3`) as could-not-run, not fail, when the last stage counted 0 after an upstream stage exited 126 or 127, the statuses a POSIX shell gives a command it could not execute or find. The Evidence note names that stage and every stage's exit status. Any other upstream exit, 1 included, stays a fail: a test that ran and failed and a filter that matched nothing both exit 1.
