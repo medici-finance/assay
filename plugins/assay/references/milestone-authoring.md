@@ -162,7 +162,10 @@ For brief authoring or a proposed split:
    to its resulting brief or existing evidence; assign remaining features and joined
    checks explicitly. Record this mapping in the existing source/authoring change.
    Preserve required controls and risk gates; use normal amendment/version/withdrawal
-   and active-owner acknowledgement procedures. A changed promise needs the source
+   and active-owner acknowledgement procedures. Make each extracted child visible to
+   brief §3.4 split-flag conservation: a lettered stem (`02a`) or a declared `split-from`.
+   Where neither resolves (a cross-repository split), state the inherited `gate`/`risk`
+   floor in the child's Context. A changed promise needs the source
    decision and explicit consumer adoption; a split does not grant that authority.
 5. Rewire only consumers needing the extracted capability, preserve inverse edges and
    derive affected waves again. Check cycles, coverage and the actual critical-path

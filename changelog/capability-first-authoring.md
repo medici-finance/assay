@@ -1,2 +1,4 @@
 ### Changed
 - Author-spec and author-brief now distinguish the first useful outcome from later operating modes, test dependencies against the capabilities consumers need, and preserve requirements and evidence when splitting broad prerequisites for earlier delivery.
+- Brief spec: new §1.2 (delivery units and prerequisite boundaries), including a MUST that a split accounts for every original deliverable, acceptance obligation, consumer and required control. §5.5 no longer treats Task length or subsystem count as automatic split criteria. The brief-rules reference (rule 5) now matches it.
+- Milestone spec gains "Staged capability delivery" under §3, and the stream spec gains guidance on reviewing prerequisites at capability boundaries. None of these adds a schema field, lint rule or scheduling behavior.

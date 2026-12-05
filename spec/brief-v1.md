@@ -39,7 +39,10 @@ A split MUST account for all original deliverables, acceptance obligations, cons
 and necessary correctness/security prerequisites. Allocate them explicitly to the
 resulting briefs, including joined qualification and deferred work; do not silently drop
 requirements or make them optional. Apply existing Task/Verify amendment, version,
-risk-conservation, withdrawal and active-work acknowledgement rules. Preserve identities,
+risk-conservation, withdrawal and active-work acknowledgement rules. Each extracted child
+SHOULD carry a lettered numeric stem or a `split-from` so §3.4 can find its parent; a
+cross-repository child SHOULD state the inherited `gate`/`risk` floor in its Context.
+Preserve identities,
 completed Evidence and acceptance history. Recalculate affected inverse edges, waves,
 criterion coverage and critical paths; a split alone establishes no completion or
 acceptance. Use existing Context, Task and Verify prose and supported dependency fields;
