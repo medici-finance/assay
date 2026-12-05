@@ -732,6 +732,71 @@ rows_passed=12 rows_total=13
 
 **VERIFY: BLOCKED** — 12/13 rows pass at afc01d2f9a24, and no acceptance obligation was observed to fail. Row 11 could not run: main's head is a skip-status-regen status commit with no skillslint check run. The row's dependence on whatever main's head is when it runs is the check-definition issue medici-finance/assay#4156. Row 13 passes by its rule-51 stamp. Row 9 is recorded with the last heading quoted.
 
+### Verify run 2026-12-05 at 9354d68a5d0c: witness, hand rows and verdict
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --skills-dir testdata/conformance/desc-1025` | pass exit=1 | sha256:e715cb5375c8 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 2 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --skills-dir testdata/conformance/desc-1024-multibyte` | pass exit=0 | sha256:9790e87ec8da | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 3 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --skills-dir testdata/conformance/name-mismatch` | pass exit=1 | sha256:ef7e6bebbab4 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 4 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --skills-dir testdata/conformance/name-pattern` | pass exit=1 | sha256:f4999d9c6952 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 5 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --skills-dir testdata/conformance/budget-over` | pass exit=0 | sha256:5c2fd9647504 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 6 | `cd tools/skillslint && go build -o /tmp/skillslint-hp17 . && /tmp/skillslint-hp17 --root ../..` | fail exit=1 | sha256:b458ccf8cb7e | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 7 | `(cd tools/skillslint && go build -o /tmp/skillslint-hp17 .) && rm -rf /tmp/hp17-mut && mkdir -p /tmp/hp17-mut/install && git show e284ba9b8:plugins/assay/skills/install/SKILL.md > /tmp/hp17-mut/install/SKILL.md && /tmp/skillslint-hp17 --skills-dir /tmp/hp17-mut` | pass exit=1 | sha256:589fe12cf3df | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 8 | `cd tools/skillslint && go test ./... -count=1` | pass exit=0 | sha256:d8b2bb1d4c98 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 10 | `curl -fsSL -o /tmp/hp17-render.rs https://raw.githubusercontent.com/openai/codex/30fc6864cc1318121eca1843c217fe00ce1212f1/codex-rs/ext/skills/src/render.rs && grep -c -e 'MAX_CATALOG_SKILL_DESCRIPTION_CHARS: usize = 1_024' -e 'MAX_SKILL_PROMPT_BYTES: usize = 8_000' -e 'DEFAULT_SKILL_METADATA_CHAR_BUDGET: usize = 8_000' /tmp/hp17-render.rs` | pass exit=0 | sha256:1121cfccd591 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 13 | `statusgen --lint --root .` | fail exit=1 rule51=pass forge-rc=0 forge-out=sha256:37ad7ee72cc4 pin=v1.0.98 cred=verifier-run-read cred-digest=sha256:7ff2f9c4fcd1 stamp=sha256:394dcad3bce6127575c5d037b2ae22575eced99b0b1b5be9136b5e6d78514a79 | sha256:15fa3f3acd3e | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Verification-Attestation: medici-finance/assay#8484 run=b1abeec33280c3ff8139a30686f8564867439566bc0f806ed48953754f16df8c source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/harness-portability/brief-17-skill-frontmatter-conformance-lint.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+Fresh admitted run at merged main 9354d68a5d0cb8e26811f9d399d1569fce5c2370 under the Verification-Attestation line above (medici-finance/assay#8484). The pre-work admission check exited 0 before any row ran. No result below is copied from earlier Evidence.
+
+- **Attempt 1.** The witness table above: `statusgen verifyrun --rule51 --fail-first --delivering-commit aa1cc0e367 --rows 1,2,3,4,5,6,7,8,10,13`, from 2026-12-05T04:28:39Z to 04:37:08Z. The process exit was 1, from row 6.
+- **Attempt 2.** Rows 9, 11 and 12, by hand in the declared verifier Git environment, from 04:31:48Z to 04:32:57Z.
+- **Host.** darwin-arm64, go1.27.4, git 2.56.1, statusgen v1.0.98, KUBECONFIG=/dev/null. No row is `check:ci`, so the run used the host lane and the witness carries no Admission-Bracket line.
+- **Fail-first.** The delivering commit is aa1cc0e3677570d1ec38e36d754a3cfe132bfc8d (PR #1663), so the base is its parent be4380ce5a82. The brief's risk fields are all `no` and no row carries a risk tag, so every selected row is recorded not-selected at base. There is no base result, which is not a red.
+
+**Reading the witness.**
+
+- Rows 1 to 5 and 7: the same build at the same commit, re-run for its stderr, gives the same output digests as the witness. Row 1 names 1025 and 1024. Row 2 passes the 1024-character multibyte fixture. Row 3 prints `!= directory`. Row 4 names the pattern. Row 5 prints a NOTICE with the 8000 budget (summed 8100) and exits 0. Row 7 prints 1103 and exits 1.
+- Row 8: exit 0.
+- Row 10: prints `3`; the output digest equals that of the single line `3`.
+- **Row 6 fails.** Exit 1, against an Expect of exit 0. The only Issue line is the retired-name lint's `stale allowlist entry "changelog/*.md"` in tools/skillslint/retiredname.go, under `RETIRED-NAME: FAIL`. The structural and conformance check prints `SKILLSLINT: PASS` over 21 skill files, and no description Issue names install, pr-review-desk or its successor review-desk, so the brief-specific half of the Expect holds. The red comes from main, not this brief's diff, and is tracked as medici-finance/assay#8411. The exit-0 obligation is still observed failed at this commit. This row passed at afc01d2f9a24 on 2026-12-01.
+- Row 13: pass through the rule-51 lane. The offline lint exits 1 on problems in other briefs (the #4823 class). The `--acceptance-forge` run at the pinned v1.0.98 exits 0 (forge-rc=0).
+
+**Rows 9, 11 and 12: held, no acceptance credit.**
+
+- **Row 9, could-not-run.** The row's Command is prose, which the witness exits 2 on, so it takes no credit. Hand observation: `codex exec` with the row's prompt exited 0 (Codex CLI 0.174.0, model gpt-6.2-sol, assay@assay plugin 1.0.97 enabled, run from an empty scratch directory with --sandbox read-only --skip-git-repo-check --ephemeral and stdin closed, 04:31:48Z to 04:32:00Z). The reply quoted `## Optional local performance context`. That is the last level-2 heading of the installed plugin copy, line 1463 of 1482 at 127742 bytes. The agent found it by reading the file with a shell command, not from the body the skill loader handed it. It also said "Yes. The tool reported that its output was truncated", which refers to its own shell read of the whole file. The transcript carries no skill-load warning and no 8000-byte body truncation warning. Recorded: the last heading is quoted. At this commit the pr-review-desk SKILL.md in the tree is a 26-line alias after desk-tools/53 renamed the skill to review-desk; the installed 1.0.97 copy is the full body.
+- **Row 11, deferred (human-action, medici-finance/assay#7869).** Commit e52d19483061 (2026-12-01, refs #4156) rewrote the Command and Expect after delivery, and no acceptance-transition record covers the change. Supplemental, no credit: the Command's two halves ran as separate calls. S resolved to 4f37e19292cb064d9f954b062b5fc8e719cd47c5, the newest first-parent commit that touches more than STATUS.md. The check-runs read returned total_count 1: one skillslint run, completed with conclusion failure at 2026-12-05T00:36:37Z. That makes R `not-success`, so the row as written would also exit 1. The failing job is the same retired-name entry, medici-finance/assay#8411.
+- **Row 12, deferred (human-action, medici-finance/assay#7869).** Commit c7c275be7f (#2725, 2026-10-13) rewrote the Command and Expect after delivery, and no acceptance-transition record covers the change. Supplemental, no credit: the exact Command ran in a scratch shared clone of this checkout detached at 9354d68a5d0c, because its `git worktree add` would otherwise register in a shared git directory. It ran from 04:32:55Z to 04:32:57Z and exited 0. Base be4380ce5a82; summary `3 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing`, which matches the Expect's non-vacuity line. Earlier runs recorded this row as a pass; it is held now only because of the post-delivery amendment.
+
+**Credit.** The witness has no Admission-Bracket line, so `--bracket-digest --credit` has nothing to check. Both attempts are recorded as uncredited with reason credit-unchecked.
+
+**Risk-bearing values.** The brief carries risk metadata, all `no`, and it is reversible. The procedure still runs, because the diff changes values that the brief pins as hard limits.
+
+- **Enumerated.** The scope is the implementing change aa1cc0e367 and the brief's Deliverables. The only later commit on tools/skillslint/conformance.go, fc7cb6c476, changes one comment line and no literal.
+  - maxDescriptionChars = 1024 @ tools/skillslint/conformance.go:69
+  - maxNameChars = 64 @ tools/skillslint/conformance.go:71
+  - namePattern = `^[a-z0-9]+(-[a-z0-9]+)*$` @ tools/skillslint/conformance.go:76
+  - bodyByteBudget = 8000 @ tools/skillslint/conformance.go:83
+  - bodyLineBudget = 500 @ tools/skillslint/conformance.go:85
+  - bodyTokenBudget = 5000 @ tools/skillslint/conformance.go:88
+  - approxBytesPerToken = 4 @ tools/skillslint/conformance.go:92
+  - bundleDescriptionBudget = 8000 @ tools/skillslint/conformance.go:99
+  - the description counting unit, utf8.RuneCountInString @ tools/skillslint/conformance.go:106
+  - the exit literals: `exit = 1` (an Issue) @ tools/skillslint/main.go:96, and `return 2` for a --skills-dir that matches zero files @ tools/skillslint/main.go:406
+- **Ranked.** Every entry is reversible by an edit and a release. The three hard limits rank first: one that is too loose lets CI pass a skill that Codex silently truncates or refuses, and one that is too tight reddens CI on a conforming skill. The exit literals come next; they follow the repo's lint convention of 1 for a finding and 2 for could-not-check. The five budgets only print a NOTICE, rank last and need no derivation.
+- **Derived.**
+  - RISK-VALUE: DERIVED — maxDescriptionChars = 1024 @ tools/skillslint/conformance.go:69 — Codex render.rs at the pinned 30fc6864 declares `MAX_CATALOG_SKILL_DESCRIPTION_CHARS: usize = 1_024`, and row 10 re-read it in this run (count 3). The lint fails above 1024 and counts code points (conformance.go:106), which is the same boundary in the same unit. Rows 1 and 2 show 1025 failing and a 1024-character multibyte description passing.
+  - RISK-VALUE: DERIVED — namePattern = `^[a-z0-9]+(-[a-z0-9]+)*$` @ tools/skillslint/conformance.go:76 — the brief's dated agentskills constraint allows lowercase letters, digits and hyphens, with no hyphen at the start or end and no doubled hyphen. The pattern accepts one or more `[a-z0-9]` runs joined by single hyphens, which is exactly that set. Row 4 shows `Bad--Name` refused.
+  - RISK-VALUE: DERIVED — maxNameChars = 64 @ tools/skillslint/conformance.go:71 — the agentskills name length is 1 to 64 characters. The pattern's `+` enforces the lower bound and the length check counts code points (conformance.go:119).
+
+rows_passed=9 rows_total=13
+
+**VERIFY: FAIL** — row 6: skillslint over the real bundle exits 1 at 9354d68a5d0c on the stale `changelog/*.md` retired-name allowlist entry (medici-finance/assay#8411). This brief's conformance check is clean, with no install or pr-review-desk description Issue. Rows 1 to 5, 7, 8, 10 and 13 pass. Row 9 could not run (prose row; hand probe quoted the last heading). Rows 11 and 12 are deferred: amended after delivery with no acceptance transition (medici-finance/assay#7869).
+
+
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table and
 answers: are the shortened descriptions' opening sentences still the trigger text a harness
