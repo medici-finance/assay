@@ -78,6 +78,18 @@
       "file": "dorajson.go",
       "old": "\tif !ok {\n\t\treturn false\n\t}",
       "new": "\tif !ok {\n\t\treturn true\n\t}"
+    },
+    {
+      "name": "the grouped numerator reverts to every currently-open finding, whatever its date (an all-time backlog over a windowed per-group denominator)",
+      "file": "roadmapdora.go",
+      "old": "\t\tif !findingInWindow(f, since, until) {\n\t\t\tcontinue\n\t\t}",
+      "new": "\t\tif f.Resolved {\n\t\t\tcontinue\n\t\t}"
+    },
+    {
+      "name": "a resolved in-window finding is dropped from its group's numerator (fixing a defect would un-fail the change that caused it)",
+      "file": "roadmapdora.go",
+      "old": "\t\tif !findingInWindow(f, since, until) {\n\t\t\tcontinue\n\t\t}",
+      "new": "\t\tif f.Resolved || !findingInWindow(f, since, until) {\n\t\t\tcontinue\n\t\t}"
     }
   ]
 }
