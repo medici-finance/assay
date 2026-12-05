@@ -45,8 +45,8 @@ sources:
 domain: complicated
 outcome: none
 consumers:
-  - "docs/postgres.md (planned) (gains the Kubernetes profile, backup and recovery, and the local-to-CNPG migration runbook): follow-up desk-containers/27 (this brief; flips to fixed-here when the implementation edits the path)"
-  - "docs/docker.md (Kubernetes section gains a one-line pointer to the PostgreSQL component): follow-up desk-containers/27 (this brief; flips to fixed-here when the implementation edits the path)"
+  - "docs/postgres.md (Kubernetes profile, backup and recovery, and local-to-CNPG migration runbook): fixed-here"
+  - "docs/docker.md (Kubernetes section gains a one-line pointer to the PostgreSQL component): fixed-here"
 ---
 
 # Brief 27 — PostgreSQL on Kubernetes with CloudNativePG
