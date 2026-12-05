@@ -195,3 +195,25 @@ libpq_only() {
 		PGPASSFILE=$passfile exec "$@"
 	)
 }
+
+# Compare data-only pg_dump and pg_restore output independently of row order.
+# A COPY header records the table and columns even when there are zero rows.
+normalize_dump_data() {
+	LC_ALL=C awk '
+		in_copy {
+			if ($0 == "\\.") in_copy = 0
+			else print table "\trow\t" $0
+			next
+		}
+		/^COPY .* FROM stdin;$/ {
+			table = $0
+			sub(/^COPY /, "", table)
+			sub(/ FROM stdin;$/, "", table)
+			print table "\ttable"
+			in_copy = 1
+			next
+		}
+		/^--/ || /^\\restrict / || /^\\unrestrict / || /^$/ { next }
+		{ print }
+	' | LC_ALL=C sort
+}

@@ -753,7 +753,7 @@ containers/postgres/migrate-cell.sh --cell example-cell --kubectl assay-pg/assay
 | 2 | `cellctl down`, then the source role `NOLOGIN`. Refuses while it can log in or holds a session. |
 | 3 | One final `backup.sh` run. Its start time and sha256 are the **declared recovery point**, written to the migration log. |
 | 4 | Loads the dump as the one-shot, non-superuser `assay_restore`, from the host through a port-forward made with `--load-kubeconfig`, over TLS `verify-full`. Teardown on every exit path: `NOLOGIN`, end its sessions, `REASSIGN OWNED` and `DROP OWNED`, `DROP ROLE`. Then `REVOKE CONNECT, TEMPORARY ... FROM PUBLIC`. |
-| 5 | The sorted data-only text of the dump must equal that of a dump of the target, and the extension lists must match. A consumer's schema-migration table is covered by that comparison. |
+| 5 | The sorted data-only text of the dump must equal that of a dump of the target, and the extension lists must match. The comparison includes empty tables, duplicate rows, and the consumer’s schema-migration table. |
 | 6 | `cellctl set` of `CELL_DB_DSN` and `CELL_DB_PASSFILE`. The source role stays `NOLOGIN` and the source database is kept. |
 | 7 (you) | Run the consumer's reconcile procedure against the new server. With no consumer schema the log records `nothing to reconcile: no consumer schema`. |
 | 8 (you) | Set `login: true` on the `DatabaseRole` in Git, wait until it is applied, then `cellctl desk` or `cellctl up`. |

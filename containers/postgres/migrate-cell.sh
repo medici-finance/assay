@@ -398,21 +398,10 @@ printf '%s\n' "$revoke" | kube_super -d postgres || fail "REVOKE on $db failed"
 
 # --- Step 5: validate ---------------------------------------------------------------------------
 note "step 5: compare the dump with the target"
-# Data-only text: comments, \restrict lines and blanks dropped; every COPY row tagged with its
-# table, so that rows cannot trade places and a table with no rows adds nothing; then sorted.
-norm() {
-	LC_ALL=C awk '
-		/^COPY .* FROM stdin;$/ { table = $0; sub(/^COPY /, "", table); sub(/ FROM stdin;$/, "", table); incopy = 1; next }
-		incopy && $0 == "\\." { incopy = 0; next }
-		incopy { print table "\t" $0; next }
-		/^--/ || /^\\restrict / || /^\\unrestrict / || /^$/ { next }
-		{ print }
-	' | LC_ALL=C sort
-}
 # The want side only converts the archive to text; the got side reads the target's tables with
 # pg_dump, which copies rows out and runs no code of the cell.
-kube_pod pg_restore -a -f - <"$dump" | norm >"$work/want.txt" || fail "could not read the dump's data"
-kube_pod pg_dump -a --no-password -d "$db" </dev/null | norm >"$work/got.txt" || fail "could not dump the target"
+kube_pod pg_restore -a -f - <"$dump" | normalize_dump_data >"$work/want.txt" || fail "could not read the dump's data"
+kube_pod pg_dump -a --no-password -d "$db" </dev/null | normalize_dump_data >"$work/got.txt" || fail "could not dump the target"
 if [ ! -s "$work/want.txt" ] || ! cmp -s "$work/want.txt" "$work/got.txt"; then
 	# Table names only: row values never reach the console or the log.
 	differing=$({ diff "$work/want.txt" "$work/got.txt" || true; } | awk -F'\t' '/^[<>] / && NF > 1 { sub(/^[<>] /, "", $1); print $1 }' | LC_ALL=C sort -u | tr '\n' ';')
