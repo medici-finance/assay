@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/cellctl ./internal/cellcache ./internal/deskkit ./internal/cellscratch ./internal/cellprocess -run '^TestCellPrepBounded$/(walking_callers|cache_enrollment|history)|^TestCellPrepFences$|^TestCellLaunchTelemetry$|^TestCacheScanAdmission$|^TestMaintenanceScanBound$|^TestCacheEnrollmentTelemetry$|^TestCacheMaintenanceRecovery$' -count=1 -timeout=60s",
+  "test": "go test ./cmd/cellctl ./internal/cellcache ./internal/deskkit ./internal/cellscratch ./internal/cellrunner -run '^TestCellPrepBounded$/(walking_callers|cache_enrollment|history)|^TestCellPrepFences$|^TestCellLaunchTelemetry$|^TestCacheScanAdmission$|^TestMaintenanceScanBound$|^TestCacheEnrollmentTelemetry$|^TestCacheMaintenanceRecovery$' -count=1 -timeout=60s",
   "control": {
     "name": "remove preparation fence",
     "file": "internal/cellscratch/prepare.go",
@@ -22,8 +22,8 @@
     {
       "name": "restore walking cache enrollment",
       "file": "internal/cellcache/cache.go",
-      "old": "if _, err = m.launchCheck(); err != nil {",
-      "new": "if _, err = finish(m,m.check(false)); err != nil {"
+      "old": "admitted, err := m.launchCheck()",
+      "new": "admitted, err := finish(m,m.check(false))"
     },
     {
       "name": "plant independent startup walker",
@@ -39,7 +39,7 @@
     },
     {
       "name": "omit final cache telemetry",
-      "file": "internal/cellprocess/run.go",
+      "file": "internal/cellrunner/launch.go",
       "old": "deskkit.PerfStepEnabled(enabled, \"cellctl\", \"launch-cache-enrollment\", time.Since(began), phaseCode)",
       "new": "deskkit.PerfStepEnabled(false && enabled, \"cellctl\", \"launch-cache-enrollment\", time.Since(began), phaseCode)"
     },
@@ -70,8 +70,8 @@
     {
       "name": "ignore finite scan inventory budget",
       "file": "internal/deskkit/boundedwalk.go",
-      "old": "if remaining <= 0 || depth >= maintenanceDepth {",
-      "new": "if false && (remaining <= 0 || depth >= maintenanceDepth) {"
+      "old": "if remaining == 0 || depth >= maintenanceDepth {",
+      "new": "if false && (remaining == 0 || depth >= maintenanceDepth) {"
     },
     {
       "name": "reclaim from partial scratch inventory",

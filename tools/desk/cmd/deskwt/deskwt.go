@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -22,7 +24,7 @@ var getwd = os.Getwd
 // dir; production keeps the compiled-in `/private/tmp`. It is deliberately NOT wired to
 // any env var or flag — an operator-relocatable prefix would defeat the point of a
 // fixed allowlist.
-var tmpBaseDir = "/private/tmp"
+var tmpBaseDir = deskkit.SanctionedWorktreeTmpBase
 
 // goos is the seam for the host OS. Production reads runtime.GOOS; white-box tests set
 // it to "windows" to exercise the portable-prefix target selection without a Windows
@@ -160,15 +162,11 @@ func (g *pathGuard) worktreeTarget(leaf string) string {
 }
 
 // allowed reports whether a RESOLVED path is a sanctioned worktree location: a direct
-// `tracker-*` child of the resolved tmp dir, or strictly under the resolved worktrees dir.
+// `tracker-*` child of the resolved tmp dir, or strictly under the resolved worktrees dir. The rule
+// itself lives in deskkit (InSanctionedWorktreePrefix) so a tool that CREATES worktrees places them
+// where this check accepts them, against the same code rather than a copy of it.
 func (g *pathGuard) allowed(rt string) bool {
-	if filepath.Dir(rt) == g.tmpDir && strings.HasPrefix(filepath.Base(rt), "tracker-") {
-		return true
-	}
-	if strings.HasPrefix(rt, g.worktreesDir+string(filepath.Separator)) {
-		return true
-	}
-	return false
+	return deskkit.InSanctionedWorktreePrefix(rt, g.tmpDir, g.worktreesDir)
 }
 
 // worktreePaths returns the set of registered worktree roots (resolved) for the repo
@@ -417,8 +415,22 @@ func runAdd(o addOpts) (err error) {
 			return deskkit.Refused("refused: --upstream requires a full commit --base and a fully qualified remote branch, without --detach")
 		}
 	}
+	if o.handoffBrief && (*adoptRun == "" || *role != "worker" || *upstream != "refs/remotes/origin/"+br) {
+		return deskkit.Refused("--handoff-brief requires --role worker, --adopt-run and the PR branch on origin as --upstream")
+	}
 	if *adoptRun != "" && (*upstream == "" || !nameRe.MatchString(*adoptRun) || strings.Contains(*adoptRun, "..")) {
 		return deskkit.Refused("refused: --adopt-run requires --upstream and a single safe run key segment")
+	}
+	// --verify-parent (#7972): the verifier shape only — a detached home, never a resumed
+	// or adopted one, whose siblings are snapshots this run alone owns.
+	if o.verifyParent && (!*detach || *upstream != "" || *adoptRun != "") {
+		return deskkit.Refused("refused: --verify-parent requires --detach and takes neither --upstream nor --adopt-run")
+	}
+	if len(o.siblings) > 0 && !o.verifyParent {
+		return deskkit.Refused("refused: --sibling requires --verify-parent (a snapshot lives only in a per-run parent)")
+	}
+	if serr := checkSiblingNames(o.siblings, "tracker-"+name); serr != nil {
+		return serr
 	}
 
 	// Resolve the commit identity to STAMP now, BEFORE any worktree exists, so an unbound
@@ -511,18 +523,35 @@ func runAdd(o addOpts) (err error) {
 		return perr
 	}
 	target := guard.worktreeTarget("tracker-" + name)
+	// A verifier home with --verify-parent sits one level down, in its own per-run parent
+	// under <repo-root>/.claude/worktrees/ — a prefix the guard already admits. The path is
+	// still checked below; nothing about the allowlist changes.
+	parent := ""
+	if o.verifyParent {
+		parent = filepath.Join(guard.worktreesDir, verifyParentName(name))
+		target = filepath.Join(parent, "tracker-"+name)
+	}
 	if _, cerr := guard.check(target); cerr != nil {
 		return cerr
 	}
 	// adopt hands a proven-finished home back as this call's home (adoptfinished.go), or
 	// keeps the refusal it was offered and says which clause of the proof failed.
-	adopt := func(candidate, refusal string) error {
+	adopt := func(candidate, refusal string, report func() string) error {
 		rt, why, aerr := adoptProof(guard, dir, candidate, br, *base, *adoptRun)
 		if aerr != nil {
 			return aerr
 		}
+		handoff := false
 		if why != "" {
-			return deskkit.Refused(refusal + " Not adopted as a finished home of run " + *adoptRun + ": " + why + ".")
+			refusal += " Not adopted as a finished home of run " + *adoptRun + ": " + why + "."
+			if !o.handoffBrief {
+				return deskkit.Refused(refusal + report())
+			}
+			rt, aerr = briefHandoff(guard, dir, candidate, repo, br, *base, *adoptRun)
+			if aerr != nil {
+				return fmt.Errorf("%s Brief handoff: %w%s", refusal, aerr, report())
+			}
+			handoff = true
 		}
 		detail, perr := adoptedHome{guard: guard, dir: dir, rt: rt, br: br, upstream: *upstream, runKey: *adoptRun,
 			roleKey: roleKey, name: botName, email: botEmail, repo: repo, lockSession: *lockSession}.provision()
@@ -530,10 +559,16 @@ func runAdd(o addOpts) (err error) {
 			return perr
 		}
 		note := "adopted finished home " + rt + " of run " + *adoptRun + " (branch " + br + " at " + *base + "; clean, unlocked)"
+		if handoff {
+			note = "resumed the same session's brief checkout " + rt + " for " + *adoptRun
+		}
 		ac.detail = note + "; " + detail
 		fmt.Fprintln(os.Stderr, "deskwt: "+note)
 		fmt.Fprintln(os.Stderr, "deskwt: "+detail+" at "+rt)
 		fmt.Println(rt)
+		if handoff {
+			fmt.Println(deskkit.BriefHandoffReceipt)
+		}
 		return nil
 	}
 
@@ -541,11 +576,25 @@ func runAdd(o addOpts) (err error) {
 	if _, serr := os.Lstat(target); serr == nil {
 		refusal := "refused: target already exists (never clobbered): " + target
 		if *adoptRun != "" {
-			return adopt(target, refusal)
+			return adopt(target, refusal, func() string { return "" })
 		}
 		return deskkit.Refused(refusal)
 	} else if !os.IsNotExist(serr) {
 		return deskkit.Unverifiable("cannot stat target "+target, serr)
+	}
+	// The per-run parent is never clobbered either: an existing one belongs to another run.
+	// Every sibling's merged main is resolved before anything is created.
+	var sources []siblingSource
+	if parent != "" {
+		if _, perr := os.Lstat(parent); perr == nil {
+			return deskkit.Refused("refused: per-run parent already exists (never clobbered): " + parent)
+		} else if !os.IsNotExist(perr) {
+			return deskkit.Unverifiable("cannot stat per-run parent "+parent, perr)
+		}
+		var rerr error
+		if sources, rerr = resolveSiblingSources(guard, o.siblings); rerr != nil {
+			return rerr
+		}
 	}
 	// A home of an EARLIER session holding the branch is the other shape a resume meets.
 	if *adoptRun != "" {
@@ -554,7 +603,7 @@ func runAdd(o addOpts) (err error) {
 			return herr
 		}
 		if wt, held := holders["refs/heads/"+br]; held {
-			return adopt(wt, heldBranchRefusal(br, wt))
+			return adopt(wt, heldBranchRefusal(br, wt), func() string { return holderReport(guard, dir, wt, *adoptRun) })
 		}
 	}
 
@@ -567,7 +616,7 @@ func runAdd(o addOpts) (err error) {
 	reclaimed := ""
 	if !*detach {
 		var cerr error
-		reclaimed, cerr = reclaimStaleBranch(dir, br, *base)
+		reclaimed, cerr = reclaimStaleBranch(guard, dir, br, *base)
 		if cerr != nil {
 			return cerr
 		}
@@ -580,9 +629,48 @@ func runAdd(o addOpts) (err error) {
 	// the `<repo-root>/.claude/worktrees/` prefix (Windows target, and any first use) may not
 	// be, and `git worktree add` does not create missing PARENT dirs — only the leaf. MkdirAll
 	// touches only the sanctioned parent, never the never-clobbered leaf checked above.
-	if merr := os.MkdirAll(filepath.Dir(target), 0o755); merr != nil {
-		return deskkit.Unverifiable("cannot create the sanctioned worktree parent dir "+filepath.Dir(target), merr)
+	// A per-run parent is NOT made here: provisionVerifyParent creates it exclusively.
+	if parent == "" {
+		if merr := os.MkdirAll(filepath.Dir(target), 0o755); merr != nil {
+			return deskkit.Unverifiable("cannot create the sanctioned worktree parent dir "+filepath.Dir(target), merr)
+		}
 	}
+	// The per-run parent: an EXCLUSIVE mkdir (two runs can never share one), its marker,
+	// each sibling's read-only snapshot and the empty module cache, all before the home
+	// exists. Any failure removes the parent and creates no worktree.
+	snapDetail := ""
+	if parent != "" {
+		if snapDetail, err = provisionVerifyParent(guard, parent, "tracker-"+name, sources); err != nil {
+			return err
+		}
+		// The one choke point for the parent: from here on, ANY error return removes it,
+		// whether or not the failing branch remembered to clean up after itself. Without this, a
+		// failure branch that removed only the home left verify-<key>/ behind, and every
+		// same-name re-dispatch was refused until prune's fresh-worktree window passed.
+		defer func() {
+			if err != nil {
+				if perr := removeVerifyParent(parent); perr != nil {
+					err = fmt.Errorf("%w; rollback of the per-run parent failed: %v", err, perr)
+				}
+			}
+		}()
+	}
+	// Reserve the leaf exclusively before git can write it. One cleanup path owns
+	// every subsequent failure; no caller can infer ownership from a path or stderr.
+	// Deferred calls run last-in first-out, so the home is rolled back before the
+	// per-run parent's own deferred removal above runs.
+	owned, oerr := reserveAddTarget(target)
+	if oerr != nil {
+		return oerr
+	}
+	defer func() { _ = owned.root.Close() }()
+	defer func() {
+		if err != nil {
+			if note := rollbackFailedAdd(guard, dir, target, owned); note != "" {
+				err = fmt.Errorf("%w%s", err, note)
+			}
+		}
+	}()
 	// Local-only verb: NO AllowWrite (deskkit/ratelimit.go "Verb classes"). Constructed
 	// argv only; no caller flag reaches git, and no --force exists.
 	if *detach {
@@ -596,10 +684,7 @@ func runAdd(o addOpts) (err error) {
 			return deskkit.Unverifiable("git worktree add failed at pinned commit "+*base, aerr)
 		}
 		if _, uerr := runGit(target, "branch", "--set-upstream-to", *upstream, br); uerr != nil {
-			if rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {
-				return fmt.Errorf("%w; rollback failed: %v", uerr, rerr)
-			}
-			return deskkit.Unverifiable("cannot set pinned worktree upstream; worktree rolled back", uerr)
+			return deskkit.Unverifiable("cannot set pinned worktree upstream", uerr)
 		}
 	} else if _, aerr := runGit(dir, "worktree", "add", "--track", "-b", br, target, *base); aerr != nil {
 		// Name what was attempted. A failure here is the operator's work item, and a message
@@ -625,7 +710,6 @@ func runAdd(o addOpts) (err error) {
 	identityDetail := ""
 	if roleKey != "" {
 		if serr := setCommitIdentity(resolvePath(target), botName, botEmail); serr != nil {
-			_ = removeWorktreeDir(guard, dir, resolvePath(target))
 			return serr
 		}
 		identityDetail = "identity " + deskkit.RoleIdentityLabel(roleKey)
@@ -634,16 +718,11 @@ func runAdd(o addOpts) (err error) {
 		// and rolled back when git does not then resolve exactly that transport.
 		transportDetail, terr := wireRoleTransport(resolvePath(target), roleKey, repo)
 		if terr != nil {
-			if rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {
-				return fmt.Errorf("%w; rollback failed: %v", terr, rerr)
-			}
-			fmt.Fprintln(os.Stderr, "deskwt: worktree ROLLED BACK")
 			return terr
 		}
 		identityDetail += "; " + transportDetail
 	} else {
 		if serr := clearCommitIdentity(resolvePath(target)); serr != nil {
-			_ = removeWorktreeDir(guard, dir, resolvePath(target))
 			return serr
 		}
 		identityDetail = "identity CLEARED (no --role; a commit here fails closed until an identity is set)"
@@ -656,10 +735,7 @@ func runAdd(o addOpts) (err error) {
 	if _, herr := deskkit.RunHook(deskkit.HookAfterCreate, deskkit.HookEnv{
 		RunKey: name, Worktree: resolvePath(target), Repo: repo,
 	}); herr != nil {
-		// Roll back best-effort — the worktree is proven fresh (just created off the base),
-		// so removeWorktreeDir's plain delete+prune is safe. The hook error is what we return.
-		_ = removeWorktreeDir(guard, dir, resolvePath(target))
-		return deskkit.Unverifiable("after_create hook failed; worktree "+target+" rolled back", herr)
+		return deskkit.Unverifiable("after_create hook failed at "+target, herr)
 	}
 
 	// LOCK last: the rollbacks above delete the tree and prune its registration, and git
@@ -668,10 +744,6 @@ func runAdd(o addOpts) (err error) {
 	// treat as ownerless.
 	if *lockSession != "" {
 		if lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {
-			if rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {
-				return fmt.Errorf("%w; rollback failed: %v", lerr, rerr)
-			}
-			fmt.Fprintln(os.Stderr, "deskwt: worktree ROLLED BACK")
 			return lerr
 		}
 		identityDetail += "; locked for session " + *lockSession
@@ -683,6 +755,10 @@ func runAdd(o addOpts) (err error) {
 	}
 	if reclaimed != "" {
 		ac.detail += "; " + reclaimed
+	}
+	if snapDetail != "" {
+		ac.detail += "; " + snapDetail
+		fmt.Fprintln(os.Stderr, "deskwt: "+snapDetail)
 	}
 	// The identity line goes to STDERR: stdout stays the bare worktree path, the machine
 	// contract deskdispatch and the launcher read as the home. A hand run still SEES which
@@ -699,11 +775,15 @@ func runRemove(o removeOpts) (err error) {
 	ac := &auditCtx{verb: "remove"}
 	defer func() { ac.finalize(err) }()
 
-	// The ONLY flag is --dry-run (report the before_remove hook plan, touch nothing). A stray
-	// flag — e.g. --force — is a parse error in the Cobra tree (cli.go) before this handler
-	// runs. There is NO force / override flag anywhere in this tool.
+	// The flags are --dry-run (report the before_remove hook plan, touch nothing) and
+	// --claim-repo (name the claim repository of a home that records none; it relaxes no gate).
+	// A stray flag — e.g. --force — is a parse error in the Cobra tree (cli.go) before this
+	// handler runs. There is NO force / override flag anywhere in this tool.
 	dryRun := &o.dryRun
 	path := o.path
+	if o.claimRepo != "" && !deskkit.ValidRepoSlug(o.claimRepo) {
+		return &deskkit.DeskError{Code: cli.ExitUsage, Msg: "deskwt remove: --claim-repo takes <owner>/<name>, got " + fmt.Sprintf("%q", o.claimRepo)}
+	}
 
 	// --dry-run: report the before_remove hook plan and touch nothing.
 	if *dryRun {
@@ -741,6 +821,23 @@ func runRemove(o removeOpts) (err error) {
 	if !set[rt] {
 		return deskkit.Refused("refused: " + path + " is not a registered worktree (`git worktree list`)")
 	}
+	if _, statErr := os.Lstat(filepath.Join(rt, ".git")); !os.IsNotExist(statErr) {
+		admin, err := ownAdminEntry(guard, rt)
+		if err != nil {
+			return err
+		}
+		if hasReviewReceipt(admin) {
+			if wd := resolvePath(dir); wd == rt || strings.HasPrefix(wd, rt+string(filepath.Separator)) {
+				return deskkit.Refused("cannot retire the current review checkout")
+			}
+			if why := retireReview(guard, newSweepCtx(dir), dir, rt, admin, "", pruneOpts{minIdle: defaultMinIdle}); why != "" {
+				return deskkit.Refused("review retirement held: " + why)
+			}
+			ac.repo, ac.detail = repoOrEmpty(dir), "review checkout retired"
+			_, _ = fmt.Fprintln(os.Stdout, ac.detail)
+			return nil
+		}
+	}
 	// A registration with NO git link left (an empty-directory husk, or a directory that is
 	// already gone) cannot be opened, so the tracked-clean and pushed gates below cannot run
 	// on it. huskremove.go clears it under its own, stricter bar — nothing in the directory,
@@ -752,6 +849,11 @@ func runRemove(o removeOpts) (err error) {
 		}
 		ac.repo = repoOrEmpty(dir)
 		ac.detail = huskDetail
+		pnote, perr := clearParentAfterRemove(guard, dir, rt)
+		ac.detail += pnote
+		if perr != nil {
+			return perr
+		}
 		fmt.Println("removed " + path)
 		return nil
 	}
@@ -843,8 +945,26 @@ func runRemove(o removeOpts) (err error) {
 	}
 	lockReason, isLocked := locked[rt]
 	lockNote := ""
+	// The dispatch claim (claimfree.go): a home whose run's claim is still held — or cannot be
+	// read — is a live run's, and is refused whether or not anything locked it. A home whose
+	// claim is RELEASED has no owner left, so a lock its agent left behind no longer refuses
+	// it; the untracked-inclusive status read below still does, exactly as for an own lock.
+	claim, cerr := claimForRemove(guard, dir, rt, o.claimRepo)
+	if cerr != nil {
+		return cerr
+	}
+	if claim.holds() {
+		if claim.state == claimUnknown {
+			return deskkit.Unverifiable("cannot remove "+rt+": "+claim.why, nil)
+		}
+		return deskkit.Refused("refused: " + rt + " belongs to a live dispatched run: " + claim.why +
+			" — release the claim first, or let `deskwt prune --reap-dead-sessions` clear it after release")
+	}
 	if isLocked {
 		ok, why := ownLockOwner(lockReason)
+		if !ok && claim.releasedOwner() && strings.TrimSpace(lockReason) != gitInitLockReason {
+			ok, why = true, claim.why
+		}
 		if !ok {
 			return deskkit.Refused("refused: " + rt + " is locked (" + lockReasonText(lockReason) + ") and " + why)
 		}
@@ -864,6 +984,13 @@ func runRemove(o removeOpts) (err error) {
 			return deskkit.Refused("refused: " + rt + " holds untracked or uncommitted files that removing it would delete — commit or move them first:\n" + capRows(rows, 10))
 		}
 		lockNote = "; lock retired: " + why
+	}
+	if claim.releasedOwner() {
+		// The claim was read before the status gate above; a resume may have re-acquired it
+		// since. Re-read the one key just before the unlock and the delete.
+		if why := claimStillFree(dir, claim.remote, claim.key); why != "" {
+			return deskkit.Unverifiable("cannot remove "+rt+": "+why, nil)
+		}
 	}
 
 	// before_remove — runs before deletion. LOGGED failure class: a hook failure is reported
@@ -892,6 +1019,13 @@ func runRemove(o removeOpts) (err error) {
 		return rmErr
 	}
 	ac.detail = "removed " + rt + lockNote
+	// A verifier home's per-run parent (#7972) holds its sibling snapshots and module
+	// cache; with the home gone, the whole parent goes under verifyParentHold.
+	pnote, perr := clearParentAfterRemove(guard, dir, rt)
+	ac.detail += pnote
+	if perr != nil {
+		return perr
+	}
 	fmt.Println("removed " + path)
 	return nil
 }
@@ -957,19 +1091,29 @@ func resolvePath(p string) string {
 // currentRepo verifies dir is inside a git worktree and returns its origin repo in
 // owner/name form. Any state it cannot positively verify is unverifiable (exit 6).
 func currentRepo(dir string) (string, error) {
+	_, repo, err := currentOrigin(dir)
+	return repo, err
+}
+
+// currentOrigin is currentRepo returning, beside the owner/name slug, the origin URL that
+// slug was read from (the claim gate derives a sibling repository's address from it).
+func currentOrigin(dir string) (url, repo string, err error) {
 	gitRepo, err := gitcore.Open(dir)
 	if err != nil || !gitRepo.InsideWorkTree() {
-		return "", deskkit.Unverifiable("not inside a git worktree", err)
+		return "", "", deskkit.Unverifiable("not inside a git worktree", err)
 	}
-	originURL, oerr := gitRepo.RemoteURL("origin")
+	originURL, oerr := deskkit.SlugRemoteURL(gitRepo, "origin")
+	if errors.Is(oerr, gitcore.ErrRemoteScopeUnmerged) {
+		return "", "", deskkit.Unverifiable("origin could be changed by worktree-scope or include config", oerr)
+	}
 	if oerr != nil {
-		return "", deskkit.Unverifiable("cannot read remote.origin.url", oerr)
+		return "", "", deskkit.Unverifiable("cannot read remote.origin.url", oerr)
 	}
 	repo, rerr := parseRepo(originURL)
 	if rerr != nil {
-		return "", deskkit.Unverifiable("cannot parse origin repo from "+originURL, rerr)
+		return "", "", deskkit.Unverifiable("cannot parse origin repo", rerr)
 	}
-	return repo, nil
+	return originURL, repo, nil
 }
 
 // repoOrEmpty is a best-effort repo lookup for the audit line on the remove path (where
@@ -1002,8 +1146,19 @@ func addLockReason(session string) string {
 // the fixture suite can drive the two outcomes real git will not produce on demand — a
 // lock that fails, and one that reports success without taking — and prove add rolls the
 // tree back on both; production never assigns it.
+//
+// role-init's stale-registration recovery (recoverOwnStaleRegistration) restores a lock
+// through it too, so that restore adds no git-exec site of its own.
 var worktreeLockFn = func(dir, reason, rt string) error {
 	_, err := runGit(dir, "worktree", "lock", "--reason", reason, rt)
+	return err
+}
+
+// worktreeUnlock runs `git worktree unlock <rt>`. It is the one spelling of the unlock that
+// role-clean, role-init's stale-registration recovery and the husk remover share, so the
+// git-exec ratchet (scripts/count-git-exec.sh) counts one site for all three.
+func worktreeUnlock(dir, rt string) error {
+	_, err := runGit(dir, "worktree", "unlock", rt)
 	return err
 }
 

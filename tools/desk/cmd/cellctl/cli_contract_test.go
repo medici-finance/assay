@@ -22,8 +22,8 @@ import (
 // visibleVerbs is every documented verb. The three internal entrypoints (model-policy,
 // cache-run, container-run) are covered by the legacy-forms and boundary tests.
 var visibleVerbs = []string{
-	"ls", "version", "new", "set", "show", "check", "deskd", "desk", "up", "down", "pause", "resume", "drain",
-	"reset", "models", "smoke", "status", "attach", "cadence", "scratch", "cache", "comms", "defaults", "hotfix", "providers",
+	"ls", "version", "new", "set", "show", "check", "deskd", "desk", "up", "down", "pause", "resume", "drain", "cycle",
+	"reset", "models", "smoke", "status", "attach", "compat-prepare", "cadence", "scratch", "cache", "gc", "comms", "defaults", "hotfix", "providers",
 }
 
 // snapshotTree is a stable fingerprint of every path under dir: name, mode, size and mtime.
@@ -261,6 +261,7 @@ func (w *cliWorld) deskPlan(t *testing.T, env []string, extra ...string) (cliRun
 // spelling the contract defines, and each declared setting resolves from its sources in the
 // documented order. The resolved value is observed in the real dry-run plan of the binary.
 func TestCLIConfigFlow(t *testing.T) {
+	t.Run("compat-preparation", testCompatPreparationConfigFlow)
 	w := newCLIWorld(t, "")
 	t.Run("spellings-and-values", func(t *testing.T) {
 		for _, form := range clicontract.OptionForms {
@@ -474,6 +475,7 @@ func readFileOrEmpty(p string) []byte {
 // line used before the migration still works. The strongest witness is the tool's own output:
 // each per-role command `up` prints is re-executed verbatim and must reproduce the plan.
 func TestCLILegacyForms(t *testing.T) {
+	t.Run("compat-preparation", testCompatPreparationLegacyForms)
 	w := newCLIWorld(t, "")
 	lineRE := regexp.MustCompile(`(?m)^\[dry-run\] ([a-z-]+): (.+)$`)
 
@@ -666,6 +668,9 @@ func TestCLIAdmissionBoundary(t *testing.T) {
 		{"unknown-cockpit", []string{"--cockpit", "bogus"}, deskInputs{Cockpit: "bogus"}, "worker-desk", false, "--cockpit must be"},
 		{"persist-nothing", []string{"--set"}, deskInputs{Persist: true}, "worker-desk", false, "--set needs"},
 		{"persist-with-policy", []string{"--set", "--model", "x"}, deskInputs{Persist: true, Model: "x"}, "worker-desk", true, "--set with a model policy is ambiguous"},
+		{"persist-harness-policy", []string{"--set", "--harness", "claude"}, deskInputs{Persist: true, Harness: "claude"}, "worker-desk", true, "--set with a model policy is ambiguous"},
+		{"persist-provider-policy", []string{"--set", "--provider", "anthropic"}, deskInputs{Persist: true, Provider: "anthropic"}, "worker-desk", true, "--set with a model policy is ambiguous"},
+		{"persist-mixed-policy", []string{"--set", "--cockpit", "tmux", "--model", "x"}, deskInputs{Persist: true, Cockpit: "tmux", Model: "x"}, "worker-desk", true, "--set with a model policy is ambiguous"},
 	}
 	for _, c := range cases {
 		c := c
@@ -714,6 +719,92 @@ func TestCLIAdmissionBoundary(t *testing.T) {
 			}
 		})
 	}
+
+	// regression: #8173 — under a model policy, --set refuses only the keys the policy governs
+	// (--model, --harness, --provider, and desk's DESK_MODEL_OVERRIDE). --kind, --cockpit, --cadence
+	// and --tick-budget persist normally, on desk and up.
+	t.Run("persist-unpoliced-keys-with-policy", func(t *testing.T) {
+		withPolicy := func(t *testing.T) {
+			t.Helper()
+			raw, err := os.ReadFile("testdata/cli-admission-policy.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(w.policy, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			w.writeHouseEnv(t, "CELL_MODEL_POLICY=model-policy.json\n")
+		}
+		for _, c := range []struct {
+			name, want string
+			args       []string
+		}{
+			{"desk-kind", "CELL_KIND=house\n", []string{"desk", "example", "worker-desk", "--set", "--kind", "house"}},
+			{"desk-cockpit", "CELL_COCKPIT=tmux\n", []string{"desk", "example", "worker-desk", "--set", "--cockpit", "tmux"}},
+			{"desk-cadence", "CELL_CADENCE=10m\n", []string{"desk", "example", "worker-desk", "--set", "--cadence", "10m"}},
+			{"desk-tick-budget", "CELL_TICK_BUDGET=2m\n", []string{"desk", "example", "worker-desk", "--set", "--cadence", "10m", "--tick-budget", "2m"}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				withPolicy(t)
+				// a real run: persistence happens before the launch, which then stops on the
+				// fixture repo's missing origin, exactly as in the --set round trip above.
+				r := w.run(t, nil, c.args...)
+				if strings.Contains(r.Stderr, "ambiguous") {
+					t.Fatalf("%v refused under a policy:\n%s", c.args, r.Stderr)
+				}
+				// The fixture already reads CELL_KIND=house, so the value alone cannot tell a write
+				// from no write: the one-backup line is printed only by applyEnvKVs itself.
+				if !strings.Contains(r.Stdout, "[set] backup written:") {
+					t.Errorf("%v wrote nothing to cell.env:\n%s%s", c.args, r.Stdout, r.Stderr)
+				}
+				env := string(readFileOrEmpty(envFile))
+				if strings.Count(env, c.want) != 1 || !strings.Contains(env, "CELL_MODEL_POLICY=model-policy.json\n") {
+					t.Errorf("%v did not persist %q alongside the policy:\n%s\nstderr:\n%s", c.args, c.want, env, r.Stderr)
+				}
+			})
+		}
+		for _, c := range []struct {
+			name, want string
+			args       []string
+		}{
+			{"up-kind", "would persist CELL_KIND=house ", []string{"up", "example", "--role", "worker-desk", "--set", "--kind", "house"}},
+			{"up-cockpit", "would persist CELL_COCKPIT=tmux ", []string{"up", "example", "--role", "worker-desk", "--set", "--cockpit", "tmux"}},
+			{"up-cadence", "would persist CELL_CADENCE=10m ", []string{"up", "example", "--role", "worker-desk", "--set", "--cadence", "10m"}},
+			{"up-tick-budget", "would persist CELL_TICK_BUDGET=2m ", []string{"up", "example", "--role", "worker-desk", "--set", "--cadence", "10m", "--tick-budget", "2m"}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				withPolicy(t)
+				r := w.run(t, []string{"DRY_RUN=1"}, c.args...)
+				if r.Code != 0 || !strings.Contains(r.Stdout, c.want) {
+					t.Errorf("%v under a policy: exit %d, want 0 with %q\n%s%s", c.args, r.Code, c.want, r.Stdout, r.Stderr)
+				}
+			})
+		}
+		// desk treats DESK_MODEL_OVERRIDE as --model, so a --set riding along with it would
+		// persist the override: refused under a policy even though only --kind was named.
+		t.Run("desk-env-override-still-refused", func(t *testing.T) {
+			withPolicy(t)
+			before := string(readFileOrEmpty(envFile))
+			r := w.run(t, []string{"DRY_RUN=1", "DESK_MODEL_OVERRIDE=x"}, "desk", "example", "worker-desk", "--set", "--kind", "house")
+			if r.Code != 3 || !strings.Contains(r.Stderr, "--set with a model policy is ambiguous") {
+				t.Errorf("DESK_MODEL_OVERRIDE with desk --set --kind under a policy: exit %d, want the refusal 3\n%s%s", r.Code, r.Stdout, r.Stderr)
+			}
+			if string(readFileOrEmpty(envFile)) != before {
+				t.Error("a refused desk --set changed cell.env")
+			}
+		})
+		t.Run("up-model-still-refused", func(t *testing.T) {
+			withPolicy(t)
+			before := string(readFileOrEmpty(envFile))
+			r := w.run(t, []string{"DRY_RUN=1"}, "up", "example", "--role", "worker-desk", "--set", "--cockpit", "tmux", "--model", "x")
+			if r.Code != 3 || !strings.Contains(r.Stderr, "--set with a model policy is ambiguous") {
+				t.Errorf("up --set --model under a policy: exit %d, want the refusal 3\n%s", r.Code, r.Stderr)
+			}
+			if string(readFileOrEmpty(envFile)) != before {
+				t.Error("a refused up --set changed cell.env")
+			}
+		})
+	})
 
 	t.Run("override-from-environment-is-checked-too", func(t *testing.T) {
 		w.writeHouseEnv(t, "")

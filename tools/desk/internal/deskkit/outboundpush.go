@@ -20,6 +20,8 @@ package deskkit
 
 import (
 	"fmt"
+	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -34,6 +36,22 @@ import (
 // too; either way the check validates the reason and writes the audit row itself, and a
 // withheld-identifier or ruling-claim finding stays refused.
 const EnvPushGuardScanOverride = "DESKPUSHGUARD_SCAN_OVERRIDE"
+
+// SetPushGuardOutboundContext is the ONE read of EnvPushGuardScanOverride. It validates a
+// supplied reason, refusing in the variable's own spelling, then records the process's
+// OutboundContext with OverrideByEnv, so every refusal the hook prints names the form a push
+// takes the override in — never the flag `git push` does not accept (#6059). A malformed
+// reason returns its refusal and records no context.
+func SetPushGuardOutboundContext(tool, verb string) (reason string, err error) {
+	reason = strings.TrimSpace(os.Getenv(EnvPushGuardScanOverride))
+	if reason != "" {
+		if err := validateScanOverrideAs(OverrideByEnv, reason); err != nil {
+			return reason, err
+		}
+	}
+	SetOutboundContext(OutboundContext{Tool: tool, Verb: verb, OverrideReason: reason, OverrideForm: OverrideByEnv})
+	return reason, nil
+}
 
 // OutboundPush names one push to check.
 type OutboundPush struct {
@@ -98,12 +116,10 @@ func OutboundCheckPush(p OutboundPush) error {
 			fields = append(fields, OutboundField{Name: "path", Text: fa.Path})
 		}
 		fields = append(fields, OutboundField{Name: fa.Path, Text: fa.Text})
-		// A brief file's full head-side content is the evidence the session-id arm's one
-		// exemption needs (#2022, briefIDExemptLine): the added lines alone cannot show a line
-		// sits inside the frontmatter. Read for brief paths only. A read that fails leaves
-		// no entry, which means no exemption — the refusal stands, so could-not-read never
-		// narrows the scan.
-		if isBriefPath(fa.Path) {
+		// Brief IDs need their original frontmatter (#2022). A known release
+		// checksum needs its adjacent URL in the head blob (#4284). Missing
+		// original bytes leave either admission closed.
+		if isBriefPath(fa.Path) || mayContainReleasePin(fa.Text) {
 			if src, rerr := repo.FileAt(p.Head, fa.Path); rerr == nil {
 				sources[fa.Path] = src
 			}
@@ -244,4 +260,161 @@ func hunkNewStart(h string) int {
 		return 0
 	}
 	return n
+}
+
+// hunkOldStart reads a from "@@ -a,b +c,d @@".
+func hunkOldStart(h string) int {
+	i := strings.Index(h, " -")
+	if i < 0 {
+		return 0
+	}
+	rest := h[i+2:]
+	end := strings.IndexAny(rest, ", ")
+	if end < 0 {
+		end = len(rest)
+	}
+	n, err := strconv.Atoi(rest[:end])
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// DiffSide says which version of a file a diff line belongs to: an added or context line
+// lives in the new (head) file, a removed line in the old (base) file.
+type DiffSide string
+
+const (
+	DiffSideAdded   DiffSide = "added"
+	DiffSideRemoved DiffSide = "removed"
+	DiffSideContext DiffSide = "context"
+)
+
+// DiffLineRef locates one line of DiffLineIndex's stripped text in the file it came from.
+// Path is the new-side path for added and context lines and the old-side path for removed
+// lines (so a deleted file's lines name the file that was deleted). FileLine is the 1-based
+// line in that side's file, or 0 when it is not known: a hunk header, a line under a
+// malformed hunk header, a line past maxPlacedLine, a "\ No newline" marker, or text outside
+// any file. A 0 is reported as unknown and never guessed. Side is empty for a line that is
+// not file content.
+type DiffLineRef struct {
+	Path     string
+	Side     DiffSide
+	FileLine int
+}
+
+// reHunkHeader matches the deterministic RANGE part of a unified-diff hunk header —
+// `@@ -27,5 +27,5 @@` — and nothing after it. Group 1 is the part that is kept; whatever
+// follows on the line is git's funcname. Written to be strict: if a line does not match,
+// it is kept WHOLE and scanned, so a malformed or unfamiliar header can only ever cause
+// MORE scanning, never less.
+var reHunkHeader = regexp.MustCompile(`^(@@ -[0-9]+(?:,[0-9]+)? \+[0-9]+(?:,[0-9]+)? @@)`)
+
+// DiffLineIndex strips git-GENERATED text from a unified diff and, in the same pass, records
+// where every kept line came from. refs[i] describes line i+1 of stripped, so a scan finding
+// on stripped text maps to a file, a line in it and a side by one lookup.
+//
+// The strip is deskpr's branch-diff surface: header mode (entered at `^diff --git `) drops
+// every line until the first `^@@ `; a well-formed hunk header keeps only its range (the
+// funcname tail is a truncated copy of a file line, #328); every content line keeps its
+// text with the one-character unified-diff marker removed (#781). Text that never presents
+// a `diff --git ` line is not git output and passes through whole.
+func DiffLineIndex(diff string) (stripped string, refs []DiffLineRef) {
+	lines := strings.Split(diff, "\n")
+	kept := make([]string, 0, len(lines))
+	refs = make([]DiffLineRef, 0, len(lines))
+	inHeader, isGitOutput := false, false
+	oldPath, newPath := "", ""
+	oldLine, newLine := 0, 0 // 0: not known (no well-formed hunk header for this file yet)
+	mk := func(side DiffSide, path string, n int) DiffLineRef {
+		if n < 1 || n > maxPlacedLine {
+			n = 0
+		}
+		return DiffLineRef{Path: path, Side: side, FileLine: n}
+	}
+	for _, ln := range lines {
+		if strings.HasPrefix(ln, "diff --git ") {
+			inHeader, isGitOutput = true, true
+			oldPath, newPath, oldLine, newLine = "", "", 0, 0
+			continue
+		}
+		if inHeader && strings.HasPrefix(ln, "@@ ") {
+			inHeader = false
+		}
+		if inHeader {
+			switch {
+			case strings.HasPrefix(ln, "--- "):
+				oldPath = diffSidePath(strings.TrimPrefix(ln, "--- "), "a/")
+			case strings.HasPrefix(ln, "+++ "):
+				newPath = diffSidePath(strings.TrimPrefix(ln, "+++ "), "b/")
+			}
+			continue
+		}
+		ref := DiffLineRef{}
+		if isGitOutput {
+			if m := reHunkHeader.FindStringSubmatch(ln); m != nil {
+				ln = m[1]
+				// A side that starts at 0 ("-0,0" for a new file, "+0,0" for a deleted one)
+				// has no lines, and a 0 counter never numbers one.
+				oldLine, newLine = hunkOldStart(ln), hunkNewStart(ln)
+				ref = DiffLineRef{Path: newPath}
+			} else if strings.HasPrefix(ln, "@@ ") {
+				// A malformed hunk header: kept whole, and nothing after it is numbered.
+				oldLine, newLine = 0, 0
+				ref = DiffLineRef{Path: newPath}
+			} else if len(ln) > 0 && (ln[0] == '+' || ln[0] == '-' || ln[0] == ' ') {
+				removedPath := oldPath
+				if removedPath == "" {
+					removedPath = newPath
+				}
+				addedPath := newPath
+				if addedPath == "" {
+					addedPath = oldPath
+				}
+				switch ln[0] {
+				case '+':
+					ref = mk(DiffSideAdded, addedPath, newLine)
+					newLine = advanceDiffLine(newLine)
+				case '-':
+					ref = mk(DiffSideRemoved, removedPath, oldLine)
+					oldLine = advanceDiffLine(oldLine)
+				default:
+					ref = mk(DiffSideContext, addedPath, newLine)
+					oldLine, newLine = advanceDiffLine(oldLine), advanceDiffLine(newLine)
+				}
+				ln = ln[1:]
+			} else if newPath != "" || oldPath != "" {
+				p := newPath
+				if p == "" {
+					p = oldPath
+				}
+				ref = DiffLineRef{Path: p}
+			}
+		}
+		kept = append(kept, ln)
+		refs = append(refs, ref)
+	}
+	return strings.Join(kept, "\n"), refs
+}
+
+// advanceDiffLine moves a hunk line counter past one line; a counter that is not known (0)
+// stays 0, so no line under it is ever numbered.
+func advanceDiffLine(n int) int {
+	if n > 0 {
+		return n + 1
+	}
+	return n
+}
+
+// diffSidePath reads the path from a `--- ` / `+++ ` header value: "/dev/null" is no path,
+// and git's a/ or b/ prefix is dropped (the same reading AddedLinesByFile makes of +++).
+// It assumes the in-process (go-git) encoder's output, which writes paths raw: the git
+// CLI's C-style quoted form (the path in double quotes, with backslash escapes) is not
+// unquoted, so such a path would be reported with its quotes and escapes as they appear
+// in the header.
+func diffSidePath(v, prefix string) string {
+	if v == "/dev/null" {
+		return ""
+	}
+	return strings.TrimPrefix(v, prefix)
 }

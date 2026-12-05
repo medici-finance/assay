@@ -2,7 +2,7 @@
 
 <!-- GENERATED from the command tree by TestCLIReferenceDoc; do not edit by hand. -->
 
-Every command takes the cell as its first argument. The shape is
+Lifecycle commands take the cell as their first argument. Local `compat-prepare` takes `--cell`. The shape is
 `cellctl [--cells-root <abs>] <verb> <positionals...> [flags]`: the registry selector is the
 separated `--cells-root <abs>`, and only as the first word. Single-dash spellings of long flags
 (`-apply`) are accepted by `scratch` only. Help (`-h`, `--help`, `help <command>`) and version
@@ -58,6 +58,37 @@ initialize, check, run or recover a cell's interim comms service
   --repo                     string   quarantine issue destination owner/repo
 ```
 
+## `cellctl compat-prepare`
+
+plan or prepare a cold Claude desk volume locally
+
+```
+  --agent                    string   preinstalled executable path
+  --agent-version            string   exact installed Claude package version
+  --cell                     string   approved cell name
+  --instructions             string   approved instructions path; default is the image-baked role skill
+  --model                    string   explicit approved versioned Claude model ID
+  --prepare                           explicitly create cold descriptor/history; default is read-only plan
+  --readback                          read validated unused preparation bindings without changing them
+  --role                     string   desk role
+  --version-manifest         string   installed Claude package manifest path
+  --work                     string   absolute retained work directory
+  --workdir                  string   preinstalled work checkout path
+```
+
+## `cellctl cycle <cell> [role...]`
+
+drain each role window, sync its plugin placement to the pin, check it, restart it, confirm a heartbeat
+
+```
+  --all-at-once                       drain every targeted role together instead of one at a time
+  --drain-timeout            duration how long to wait for each role's in-flight work (on timeout the role keeps running)
+  --force-after-timeout               on a drain timeout, plan the stop with every held claim abandoned (interactive confirm only)
+  --handoff-wait             duration how long to wait for each desk's own handoff record
+  --heartbeat-wait           duration how long to wait for a heartbeat newer than the restart
+  --json                              print the cell-op-v1 document and nothing else on stdout
+```
+
 ## `cellctl defaults init|print`
 
 print or create the machine-wide cell defaults file
@@ -75,7 +106,7 @@ boot one role window
   --cockpit                  string   cockpit surface (auto|tmux|herdr|orca)
   --end-stale-lock-holder             end a proven-stale holder of this role's lease (SIGTERM, bounded wait, re-check)
   --harness                  string   harness for this run (claude|codex|cursor)
-  --kind                     string   cell kind for this run (k8s|house|container|scrubbed)
+  --kind                     string   cell kind for this run (k8s|house|container|scrubbed|peer)
   --model                    string   model for THIS run only, passed through verbatim to the harness
   --provider                 string   provider for this run (kimi|glm, or a name with CELL_PROVIDER_<NAME>_BASE_URL/_TOKEN_ENV in cell.env)
   --set                               persist every override given into cell.env
@@ -110,6 +141,18 @@ pause, wait for in-flight work to finish, hand off, then stop each targeted role
   --now                               do not wait for idle: plan the stop, listing every abandoned claim (interactive confirm only)
   --plan                              write a cell-op plan for this transition and change nothing else (works anywhere)
   --timeout                  duration how long to wait for in-flight work before giving up (the roles stay up)
+```
+
+## `cellctl gc <cell> [--role <role>] [--plan [--json] | --run | --apply <plan-id>]`
+
+report each reclaim target's dry run for a desk (read-only; apply is held)
+
+```
+  --apply                    string   apply the stored plan with this id, on this terminal, after the typed confirm (apply is held)
+  --json                              print the plan or the result as cell-op-v1 JSON
+  --plan                              write a plan and change nothing else; works off a terminal
+  --role                     string   the desk role this report is for (deskwt runs as that loop)
+  --run                               plan and apply on this terminal after the typed confirm (apply is held)
 ```
 
 ## `cellctl hotfix install|status|clear`
@@ -150,6 +193,7 @@ scaffold a cell
   --gitlab-token-store       string   gitlab: role token store directory
   --group                    string   gitlab: group
   --kind                     string   k8s|house|container|scrubbed
+  --labels-token-file        string   house: FILE holding an operator credential that can write labels; ensures the label set on every --roots repo
   --launcher                 string   absolute operator-owned container launcher
   --orgs                     string   github: comma-separated orgs
   --port                     string   house: deskd port
@@ -226,7 +270,7 @@ persist a change into a cell's cell.env
   --default                           record the model pin(s) as a resettable default (the cheap-default reset may lower it once it ages past the TTL)
   --force                             write a KEY that is not a known cell.env key
   --harness                  string   harness (claude|codex|cursor)
-  --kind                     string   CELL_KIND (k8s|house|container|scrubbed)
+  --kind                     string   CELL_KIND (k8s|house|container|scrubbed|peer)
   --model                    string   model pin (needs a role)
   --provider                 string   CELL_PROVIDER
 ```
@@ -238,7 +282,7 @@ print the effective per-run choices of a cell
 ```
   --cockpit                  string   cockpit surface (auto|tmux|herdr|orca)
   --harness                  string   harness (claude|codex|cursor)
-  --kind                     string   cell kind (k8s|house|container|scrubbed)
+  --kind                     string   cell kind (k8s|house|container|scrubbed|peer)
   --model                    string   model
   --provider                 string   provider
 ```
@@ -272,7 +316,7 @@ converge the cell: open a window for every role that is not already up
   --dry-run                           print each role's disposition, the cockpit and the per-role commands; change and launch nothing (as DRY_RUN=1)
   --harness                  string   harness for this run (claude|codex|cursor)
   --json                              print the result as cell-op-v1 JSON, one entry per role, and nothing else on stdout
-  --kind                     string   cell kind for this run (k8s|house|container|scrubbed)
+  --kind                     string   cell kind for this run (k8s|house|container|scrubbed|peer)
   --lease-wait               duration how long to wait for each launched role to take its lease and pass the scratch sweep
   --model                    string   model for THIS run only, passed through verbatim to the harness
   --no-attach                         do not attach to the session after opening it

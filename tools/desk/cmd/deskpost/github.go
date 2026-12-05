@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -156,7 +157,7 @@ func mintInstallationToken(owner string) (string, error) {
 			where = fmt.Sprintf("%s (searched: %s)", pemPath, strings.Join(searched, ", "))
 		}
 		return "", deskkit.Unverifiable(fmt.Sprintf(
-			"cannot read reviewer App key at %s — restore it there (see the pr-review-desk skill), "+
+			"cannot read reviewer App key at %s — restore it there (see the review-desk skill), "+
 				"or put the directory that has it at the head of the App-credential search path "+
 				"(%s=<dir>), or name the file outright (%s=<file>); "+
 				"the App token cannot be minted without it (#794)",
@@ -196,12 +197,15 @@ func mintInstallationToken(owner string) (string, error) {
 	req.Header.Set("Authorization", "Bearer "+jwt)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := deskkit.BoundedHTTPClient().Do(req)
 	if err != nil {
 		return "", deskkit.Unverifiable("POST access_tokens failed", err)
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, rerr := deskkit.ReadForgeBody(resp, "POST access_tokens", true)
+	if rerr != nil {
+		return "", rerr
+	}
 	if resp.StatusCode != http.StatusCreated {
 		return "", deskkit.Unverifiable(fmt.Sprintf("access_tokens HTTP %d", resp.StatusCode), nil)
 	}
@@ -219,7 +223,7 @@ func mintInstallationToken(owner string) (string, error) {
 
 // init installs deskpost's own, already-tested App-token mint (mintInstallationToken,
 // above) as the GitHub custody minter deskkit.ForgeFor calls, instead of ForgeFor's
-// default (RoleTokenForRepo, which shells to the `desktoken` binary). deskpost is always
+// default (RoleTokenForRepo, which runs the role-credential provider in process). deskpost is always
 // the reviewer App regardless of which loop invoked it (isReviewerBot, above) — the role
 // deskkit's hook signature carries is not consulted here — so this always mints the SAME
 // identity mintInstallationToken always minted.
@@ -272,7 +276,7 @@ func newGHClient(owner, repo string) (*ghClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ghClient{owner: owner, repo: repo, token: tok, http: http.DefaultClient}, nil
+	return &ghClient{owner: owner, repo: repo, token: tok, http: deskkit.BoundedHTTPClient()}, nil
 }
 
 // requireGitHubForge refuses, BEFORE any GitHub App token is minted, when the repo's resolved
@@ -357,7 +361,7 @@ func appScopeFor(method, path string) string {
 		// ready.go aborts on either, which is why "fall back to check-runs when status
 		// 403s" could never have worked (#348).
 		return "statuses: read"
-	case strings.HasSuffix(path, "/check-runs"):
+	case strings.HasSuffix(path, "/check-runs"), strings.HasSuffix(path, "/check-suites"):
 		return "checks: read"
 	case strings.Contains(path, "/pulls/"):
 		if method == http.MethodGet {
@@ -405,7 +409,10 @@ func (c *ghClient) doJSONRetry(method, path string, in, out any, allowRemint boo
 		return deskkit.Unverifiable(fmt.Sprintf("%s %s failed", method, path), err)
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
+	raw, rerr := deskkit.ReadForgeBody(resp, method+" "+path, out != nil)
+	if rerr != nil {
+		return rerr
+	}
 
 	if resp.StatusCode == http.StatusUnauthorized && allowRemint {
 		tok, merr := mintInstallationToken(c.owner)
@@ -453,6 +460,9 @@ type prInfo struct {
 	} `json:"user"`
 	Head struct {
 		SHA string `json:"sha"`
+		// Ref is the change's source branch. The authoring-stamp condition compares it with
+		// the worker attestation's branch before it offers a --stamp-only line (#8380).
+		Ref string `json:"ref"`
 	} `json:"head"`
 	// MergedAt / MergeCommitSHA are the fresh evidence the external-prerequisite reader
 	// binds to when a declared prerequisite is a referenced PR: GitHub sets both once and
@@ -465,6 +475,10 @@ type prInfo struct {
 	// desk-decided condition's two halves (label and block) come from one read and cannot
 	// disagree by timing (#1694).
 	Labels []prLabel `json:"labels"`
+	// MergeableState is GitHub's merge verdict for the PR (REST `mergeable_state`, the
+	// lower-case rendering of GraphQL mergeStateStatus). Only `ready`'s post-flip backstop
+	// reads it (#6242): ready means mergeable per the forge.
+	MergeableState string `json:"mergeable_state"`
 }
 
 // prLabel is one entry of the REST PR payload's `labels` array.
@@ -895,6 +909,51 @@ func (c *ghClient) checkRunsAt(sha string) (*checkRunsResp, error) {
 	return &agg, nil
 }
 
+// checkSuitesWire is one page of GET /commits/{sha}/check-suites.
+type checkSuitesWire struct {
+	TotalCount  int `json:"total_count"`
+	CheckSuites []struct {
+		ID         int64  `json:"id"`
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
+		App        struct {
+			Slug string `json:"slug"`
+		} `json:"app"`
+		LatestCheckRunsCount int    `json:"latest_check_runs_count"`
+		CreatedAt            string `json:"created_at"`
+	} `json:"check_suites"`
+}
+
+// checkSuitesAt reads the check suites at a commit across all pages, under the same bound as
+// the rollups. TotalCount is carried from the first page so ready can fail closed on a short
+// walk (#6234).
+func (c *ghClient) checkSuitesAt(sha string) (*deskkit.CheckSuitesAtHead, error) {
+	out := &deskkit.CheckSuitesAtHead{}
+	for page := 1; page <= maxCIPages; page++ {
+		var w checkSuitesWire
+		path := fmt.Sprintf("/repos/%s/%s/commits/%s/check-suites?per_page=%d&page=%d",
+			c.owner, c.repo, sha, ciPerPage, page)
+		if err := c.doJSON(http.MethodGet, path, nil, &w); err != nil {
+			return nil, err
+		}
+		if page == 1 {
+			out.TotalCount = w.TotalCount
+		}
+		for _, cs := range w.CheckSuites {
+			id := ""
+			if cs.ID != 0 {
+				id = strconv.FormatInt(cs.ID, 10)
+			}
+			out.Suites = append(out.Suites, deskkit.CheckSuite{ID: id, App: cs.App.Slug, Status: cs.Status,
+				Conclusion: cs.Conclusion, RunCount: cs.LatestCheckRunsCount, CreatedAt: cs.CreatedAt})
+		}
+		if len(w.CheckSuites) < ciPerPage {
+			break
+		}
+	}
+	return out, nil
+}
+
 // postReview submits a head-pinned review AS THE APP. event is APPROVE or
 // REQUEST_CHANGES; commit_id pins the verdict to the reviewed head.
 //
@@ -988,6 +1047,57 @@ func (c *ghClient) listCommentBodies(pr int) ([]string, error) {
 		out = append(out, cm.Body)
 	}
 	return out, nil
+}
+
+// issueCommentRow is one entry of GET /issues/{n}/comments with the fields the not-reverted
+// check needs: who wrote it (the marker is honoured only from a trusted identity), the body, and
+// a reference to name in the refusal.
+type issueCommentRow struct {
+	ID      int64  `json:"id"`
+	Body    string `json:"body"`
+	HTMLURL string `json:"html_url"`
+	User    struct {
+		Login string `json:"login"`
+		ID    int64  `json:"id"`
+	} `json:"user"`
+}
+
+// maxChangeCommentPages bounds listChangeComments' walk: 20 pages of 100 = 2000 comments, the
+// same bound deskflip's read of the same thread stops at (deskkit's forgeMaxEventPages). On a
+// public repo anyone can comment, so an unbounded walk would let a flooded thread spend the
+// reviewer App's API budget without limit.
+const maxChangeCommentPages = 20
+
+// listChangeComments returns EVERY comment on the PR, walking all pages in order. It serves
+// `ready`'s refuse-only not-reverted check and nothing else (medici-finance/assay#6254): the
+// post-flip backstop's revert comment is posted last, so a read of the first page alone would
+// miss it on a long thread and read as "not reverted". A page that cannot be read fails the whole
+// read, and the caller refuses could-not-check. So does a thread whose last page under
+// maxChangeCommentPages is still full: the read cannot show it saw the newest comment, and a
+// truncated read is never "not reverted" (a thread of exactly 2000 comments refuses too, the
+// conservative side).
+func (c *ghClient) listChangeComments(pr int) ([]deskkit.Comment, error) {
+	var out []deskkit.Comment
+	for page := 1; page <= maxChangeCommentPages; page++ {
+		var chunk []issueCommentRow
+		path := fmt.Sprintf("/repos/%s/%s/issues/%d/comments?per_page=100&page=%d", c.owner, c.repo, pr, page)
+		if err := c.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+			return nil, err
+		}
+		for _, r := range chunk {
+			out = append(out, deskkit.Comment{
+				DatabaseID: r.ID,
+				Author:     deskkit.Account{Login: r.User.Login, ID: r.User.ID},
+				Body:       r.Body,
+				URL:        r.HTMLURL,
+			})
+		}
+		if len(chunk) < 100 {
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("PR #%d's comment thread runs past %d pages of 100, so it was not read to the end",
+		pr, maxChangeCommentPages)
 }
 
 // fetchPRTrustPayload runs the trust-gate GraphQL QUERY (deskkit.PRTrustQuery) and
@@ -1101,7 +1211,8 @@ func trustGate(c postBackend, k targetKind, n int, authorLogin string, authorID 
 
 // markReadyForReview flips a draft PR to ready via the GraphQL mutation (the only GitHub
 // API for this transition; `gh pr ready` uses the same). This is deskpost's SOLE
-// mutating verb beyond review/comment — there is no un-ready, merge, close, or edit.
+// mutating verb beyond review/comment — there is no merge, close, or edit, and no un-ready
+// except convertToDraft below, which only the post-flip backstop calls.
 func (c *ghClient) markReadyForReview(nodeID string) error {
 	q := `mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}`
 	in := map[string]any{"query": q, "variables": map[string]any{"id": nodeID}}
@@ -1119,7 +1230,40 @@ func (c *ghClient) markReadyForReview(nodeID string) error {
 	return nil
 }
 
-// readMergeHold / setMergeHold: the ghClient path is GitHub-only (branch protection is
+// mergeRequirements sends deskkit.MergeRequirementsRequest, the same GraphQL read the typed
+// GitHub backend sends, so the two cannot diverge. Its one caller is `ready`'s post-flip
+// backstop, on a BLOCKED read (#6508).
+func (c *ghClient) mergeRequirements(pr int) (*deskkit.MergeRequirements, error) {
+	var raw json.RawMessage
+	if err := c.doJSON(http.MethodPost, "/graphql", deskkit.MergeRequirementsRequest(c.owner, c.repo, pr), &raw); err != nil {
+		return nil, err
+	}
+	return deskkit.DecodeMergeRequirements(raw)
+}
+
+// convertToDraft returns a ready PR to draft via the GraphQL mutation. Its ONE caller is
+// `ready`'s post-flip backstop (#6242), after the forge reports the just-flipped PR DIRTY,
+// or BLOCKED with a merge requirement unmet or unreadable (#6508); it is never a verb of its
+// own. Ruling:
+// https://github.com/medici-finance/assay/issues/6242#issuecomment-6812384155
+func (c *ghClient) convertToDraft(nodeID string) error {
+	q := `mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id}){pullRequest{isDraft}}}`
+	in := map[string]any{"query": q, "variables": map[string]any{"id": nodeID}}
+	var out struct {
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := c.doJSON(http.MethodPost, "/graphql", in, &out); err != nil {
+		return err
+	}
+	if len(out.Errors) > 0 {
+		return deskkit.Unverifiable("convertPullRequestToDraft GraphQL error: "+out.Errors[0].Message, nil)
+	}
+	return nil
+}
+
+// readMergeHold / setMergeHold / openMergeHold: the ghClient path is GitHub-only (branch protection is
 // GitHub's server-side twin — the forge-gitlab merge-hold brief), so both are the typed
 // not-applicable, unconditionally, and issue no request.
 func (c *ghClient) readMergeHold(pr int) (*deskkit.MergeHold, error) {
@@ -1127,6 +1271,10 @@ func (c *ghClient) readMergeHold(pr int) (*deskkit.MergeHold, error) {
 }
 
 func (c *ghClient) setMergeHold(pr int, in deskkit.MergeHoldUpdate) error {
+	return deskkit.ErrMergeHoldNotApplicable
+}
+
+func (c *ghClient) openMergeHold(pr int) error {
 	return deskkit.ErrMergeHoldNotApplicable
 }
 

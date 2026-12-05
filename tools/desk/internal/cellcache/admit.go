@@ -4,15 +4,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"time"
 )
 
 // AdmitMaxAge bounds how old the recorded measurement may be for the lock-free
-// pre-check to lean on it. Explicit maintenance records a fresh report;
-// launch enrollment never refreshes a historical measurement. An older or
-// future-dated estimate is not trusted. Admit may run a full check; bounded
-// launch Prepare/Acquire refuse and request explicit maintenance instead.
+// pre-check to lean on it, and is the age past which a measurement is called
+// stale. Explicit maintenance records a fresh report; launch enrollment never
+// refreshes a historical measurement. Admit runs a full check on an older
+// estimate. Bounded launch Prepare/Acquire admit on a measurement whose only
+// defect is age, report it stale with its age, and refuse it only when the
+// policy carries a freshness bound it exceeds (Policy.MeasurementMaxAge). An
+// unstamped, future-dated or missing measurement is invalid, not stale: it is
+// never leaned on. Both refusals are marked stale so a cellctl launch may
+// re-measure once (#6593); enrollment alone never re-measures.
 const AdmitMaxAge = 5 * time.Minute
 
 // AdmitMtimeSlack is how far before the recorded measurement a top-level
@@ -113,7 +119,7 @@ func admitRecorded(root string, dry bool, env admitEnv) (Report, error) {
 }
 
 func admit(p Policy, dry bool, env admitEnv) (Report, error) {
-	r, why := cheapClean(p, dry, env)
+	r, why := cheapClean(p, dry, env, AdmitMaxAge)
 	if why == "" {
 		return r, nil
 	}
@@ -127,10 +133,48 @@ func admit(p Policy, dry bool, env admitEnv) (Report, error) {
 }
 
 // cheapClean returns a checked-clean report and "" when the lock-free test
-// clears the cache, or a zero report and the reason it could not.
-func cheapClean(p Policy, dry bool, env admitEnv) (Report, string) {
-	no := func(format string, a ...any) (Report, string) {
-		return Report{}, fmt.Sprintf(format, a...)
+// clears the cache, or a zero report and the reason it could not. It leans
+// only on a measurement within AdmitMaxAge, or within bound when bound is
+// tighter (a policy freshness bound under five minutes).
+func cheapClean(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, string) {
+	if bound <= 0 || bound > AdmitMaxAge {
+		bound = AdmitMaxAge
+	}
+	r, why, _ := precheck(p, dry, env, bound)
+	return r, why
+}
+
+// refusal classifies why the lock-free pre-check could not admit.
+type refusal uint8
+
+const (
+	// refuseOperator: ownership, domain, corrupt or dirty accounting. No
+	// clean is run for it; it stays with the operator.
+	refuseOperator refusal = iota
+	// refuseReclaim: the size or free-space margin, or a top-level change
+	// since the measurement, on a measurement no older than AdmitMaxAge. One
+	// clean may clear it; only `cellctl up` runs it.
+	refuseReclaim
+	// refuseStale: the recorded measurement is unstamped, future-dated,
+	// missing, or older than the caller's freshness bound, or it is older than
+	// AdmitMaxAge and a reclaim check refused it. One fresh measurement
+	// decides; every launch may take it.
+	refuseStale
+)
+
+// precheck is cheapClean plus the class of its refusal (see refusal).
+//
+// bound is the freshness the caller asks for; zero asks for none. A
+// measurement past AdmitMaxAge but inside bound (or with no bound) is stale,
+// not invalid: it admits on the remaining checks, with the free-space margin
+// read now, and the report says it is stale and how old it is. When one of
+// those checks refuses it, the refusal is marked stale (see reclaim below).
+func precheck(p Policy, dry bool, env admitEnv, bound time.Duration) (Report, string, refusal) {
+	no := func(format string, a ...any) (Report, string, refusal) {
+		return Report{}, fmt.Sprintf(format, a...), refuseOperator
+	}
+	stale := func(format string, a ...any) (Report, string, refusal) {
+		return Report{}, fmt.Sprintf(format, a...), refuseStale
 	}
 	if err := p.Validate(); err != nil {
 		return no("policy: %v", err)
@@ -153,6 +197,11 @@ func cheapClean(p Policy, dry bool, env admitEnv) (Report, string) {
 		return no("cache ownership not proven")
 	}
 	b, err := readMetaBounded(r, dev, "report.json", 64<<10)
+	if errors.Is(err, fs.ErrNotExist) {
+		// An owned root with no report yet: nothing is wrong with it that a
+		// fresh measurement does not settle.
+		return stale("no readable recorded measurement: %v", err)
+	}
 	if err != nil {
 		return no("no readable recorded measurement: %v", err)
 	}
@@ -164,6 +213,19 @@ func cheapClean(p Policy, dry bool, env admitEnv) (Report, string) {
 		return no("recorded measurement belongs to another root or domain")
 	}
 	if rep.DryRun || rep.Outcome != "checked-clean" || len(rep.Failures) > 0 {
+		if rep.Wipe {
+			// A wipe that ended under pressure measured a cache a clean would
+			// measure the same way: the remedy is judged from that measurement
+			// (see Policy.shortfall), never a clean it cannot reach (#8132).
+			if a := rep.After; rep.Outcome == "storage-deferred" && pressure(a, p) {
+				if short := p.shortfall(*a.LogicalBytes, nil, a.AvailableBytes); short != nil {
+					return Report{LaunchShortfall: short}, fmt.Sprintf("last recorded pass was a wipe that left the cache under storage pressure (outcome %q)", rep.Outcome), refuseOperator
+				}
+			}
+			// Otherwise the wipe did not measure in full (could-not-check, or
+			// a dry run); a clean after it can, so say so (#8132).
+			return no("last recorded pass was a wipe that did not end in a clean full measurement (outcome %q), so a clean must follow the wipe", rep.Outcome)
+		}
 		return no("last recorded pass was not a clean full measurement")
 	}
 	est := rep.After.LogicalBytes
@@ -172,8 +234,34 @@ func cheapClean(p Policy, dry bool, env admitEnv) (Report, string) {
 	}
 	now := env.now().UTC()
 	age := now.Sub(rep.After.At)
-	if rep.After.At.IsZero() || age < 0 || age > AdmitMaxAge {
-		return no("recorded measurement is stale or future-dated")
+	if rep.After.At.IsZero() || age < 0 {
+		return stale("recorded measurement is unstamped or future-dated")
+	}
+	if bound > 0 && age > bound {
+		return stale("recorded measurement is stale: %s old, over the freshness bound %s", age.Round(time.Second), bound)
+	}
+	// A reclaim-check refusal on a stale measurement is a refusal of the stale
+	// estimate: one fresh measurement decides, so it is marked stale and a
+	// cellctl launch re-measures once (#6593). Only a fresh measurement's
+	// reclaim refusal stays a plain reclaim.
+	reclaim := func(format string, a ...any) (Report, string, refusal) {
+		if age > AdmitMaxAge {
+			return Report{}, fmt.Sprintf(format+" (recorded measurement is stale: %s old)", append(a, age.Round(time.Second))...), refuseStale
+		}
+		return Report{}, fmt.Sprintf(format, a...), refuseReclaim
+	}
+	// A margin refusal of a fresh measurement also states what can close the
+	// gap. A stale one does not: it has to be measured again first.
+	margin := func(free *uint64, format string, a ...any) (Report, string, refusal) {
+		_, why, kind := reclaim(format, a...)
+		if kind != refuseReclaim {
+			return Report{}, why, kind
+		}
+		var outside *int64
+		if rep.LaunchShortfall != nil {
+			outside = rep.LaunchShortfall.OutsideBuildBytes
+		}
+		return Report{LaunchShortfall: p.shortfall(*est, outside, free)}, why, kind
 	}
 	for _, name := range []string{"build", "mod"} {
 		st, err := r.Lstat(name)
@@ -192,26 +280,38 @@ func cheapClean(p Policy, dry bool, env admitEnv) (Report, string) {
 		// margins below are for. The comparison leaves AdmitMtimeSlack of
 		// room because file timestamps and the report's clock can disagree.
 		if !st.ModTime().Before(rep.After.At.Add(-AdmitMtimeSlack)) {
-			return no("%s changed after the recorded measurement", name)
+			return reclaim("%s changed after the recorded measurement", name)
 		}
 	}
 	if *est > p.Budget/4*3 {
-		return no("recorded size %d is within a quarter of budget %d", *est, p.Budget)
+		// Free space only informs the remedy here; the size already refuses.
+		var avail *uint64
+		if f, err := env.free(p.Root); err == nil {
+			avail = &f
+		}
+		return margin(avail, "recorded size %d is within a quarter of budget %d", *est, p.Budget)
 	}
 	free, err := env.free(p.Root)
 	if err != nil {
 		return no("available bytes: %v", err)
 	}
-	need := p.Floor + uint64(p.Budget/4)
+	need := p.freeNeed()
 	if need < p.Floor || free < need {
-		return no("free space %d is within the margin of floor %d", free, p.Floor)
+		return margin(&free, "free space %d is within the margin of floor %d", free, p.Floor)
 	}
 	at := now
 	size := *est
+	admission, reason := "precheck", ""
+	if age > AdmitMaxAge {
+		// The size is the recorded one, so the report keeps its time.
+		at = rep.After.At
+		admission = "precheck-stale"
+		reason = fmt.Sprintf("recorded measurement is stale: %s old (fresh within %s); admitted on its recorded size, free space read now", age.Round(time.Second), AdmitMaxAge)
+	}
 	return Report{
 		Schema: schema, Policy: p, Filesystem: filesystemName(dev), Outcome: "checked-clean",
-		DryRun: dry, Admission: "precheck",
+		DryRun: dry, Admission: admission, Reason: reason,
 		Before: Measurement{At: at, LogicalBytes: &size, AvailableBytes: &free},
 		After:  Measurement{At: at, LogicalBytes: &size, AvailableBytes: &free},
-	}, ""
+	}, "", refuseOperator
 }

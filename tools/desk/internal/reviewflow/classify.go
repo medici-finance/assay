@@ -91,6 +91,10 @@ type ClassifyInput struct {
 	SecurityPass  bool
 	CiGreen       bool
 	MergeConflict bool
+	// BLOCKED is a policy hold. A draft may enter the ready gate only with a
+	// separate positive conflict verdict; neither shape recommends a merge.
+	MergePolicyBlocked bool
+	MergeableRaw       string
 	// mergeStateUnknown (#400 R3): the mergeStateStatus could not be read (UNKNOWN,
 	// absent, or a value this code does not recognise). Distinct from mergeConflict —
 	// that is a measured "no", this is "we did not measure". It blocks MERGE-NOW.
@@ -134,6 +138,13 @@ type ClassifyInput struct {
 	// verdict's submitted time is AFTER the label/edit, so the signal clears — no loop.
 	NonCommitResolution     bool
 	NonCommitResolutionNote string
+	// DeclarationHold (#2690) is the ready gate's desk-decided refusal reason for this
+	// PR, reduced by the caller with deskkit.DeskDecidedRefusal (the ONE implementation
+	// deskflip and deskpost ready run): a malformed block, a label/block disagreement, or a
+	// reviewer `Undeclared-desk-decision:` line still standing in either lane at head.
+	// Non-empty means the ready gate WILL refuse, so the classifier must not recommend FLIP
+	// or MERGE-NOW. Empty means no hold was found (or the caller did not evaluate one).
+	DeclarationHold string
 }
 
 func Classify(in ClassifyInput, reviewer string) (action, note string) {
@@ -281,10 +292,34 @@ func Classify(in ClassifyInput, reviewer string) (action, note string) {
 		if in.ZeroCI == ZeroCINoChecks {
 			checkedZero = " (CI is a CHECKED zero: verified no workflow fires on this diff, #1652)"
 		}
+		// #2690: an open declaration hold means deskflip and `deskpost ready` will refuse
+		// this PR, so a FLIP or MERGE-NOW recommendation here would send the desk to a
+		// refusal it was told would succeed. The worker owns clearing it, like any finding.
+		if in.DeclarationHold != "" {
+			return ActBlocked, "declaration hold — the ready gate will refuse this PR, so neither a flip nor a merge is recommended: " +
+				in.DeclarationHold
+		}
 		// #241: a declared human gate never resolves to MERGE-NOW. Security still
 		// ranks above it — a risk-classed PR needs its verdict either way.
 		if in.HumanGate {
 			return ActHumanGate, HumanGateNote(in.Draft, in.HumanGateReason, ciPhrase+checkedZero, reviewer)
+		}
+		// #6262: GitHub BLOCKED includes branch-policy holds and draft readiness. It
+		// does not mean the merge has conflicts. Only the separately read MERGEABLE
+		// verdict admits a draft to the independent ready gate; policy holds never
+		// become MERGE-NOW, even after readiness changes.
+		if in.MergePolicyBlocked {
+			if in.MergeableRaw != "MERGEABLE" {
+				return ActMergeStateUnknown, "mergeStateStatus is BLOCKED and the separate mergeable verdict is " +
+					fieldStateDisplay("mergeable", in.MergeableRaw) + "; conflict freedom is not established — re-read before any ready evaluation"
+			}
+			if in.Draft {
+				return ActFlip, reviewer + " APPROVED at head, " + ciPhrase + checkedZero +
+					", draft, mergeable is MERGEABLE — review-desk may evaluate the normal ready gates. " +
+					"MERGE-NOW is WITHHELD: mergeStateStatus is BLOCKED (forge policy hold, not a merge conflict)"
+			}
+			return ActCheck, "mergeable is MERGEABLE, but mergeStateStatus is BLOCKED — inspect the forge policy hold; " +
+				"no merge conflict was reported and MERGE-NOW is WITHHELD"
 		}
 		// #400 R3: mergeability was never established. MERGE-NOW is a recommendation to
 		// merge, and it must rest on a READ merge state, not on the absence of a
@@ -333,7 +368,7 @@ func Classify(in ClassifyInput, reviewer string) (action, note string) {
 	case in.Pending > 0:
 		return ActWaitCI, "bot APPROVED, CI still pending"
 	case in.MergeConflict:
-		return ActConflict, "mergeStateStatus is DIRTY/BLOCKED — PR cannot be merged; flip is unsafe"
+		return ActConflict, "merge conflicts reported by DIRTY or CONFLICTING — PR cannot be merged; flip is unsafe"
 	// #400 R2: this arm used to be `case in.ApprovedAtHead:` returning FLIP with a note
 	// that ASSERTED "CI green" while never consulting ciGreen — every FLIP the live board
 	// has ever printed came out of here, and every one of them was a row whose CI was
@@ -359,8 +394,11 @@ func secReviewReason(reason string) string {
 	return reason
 }
 func MergeStateDisplay(raw string) string {
+	return fieldStateDisplay("mergeStateStatus", raw)
+}
+func fieldStateDisplay(field, raw string) string {
 	if strings.TrimSpace(raw) == "" {
-		return "ABSENT (no mergeStateStatus in the payload)"
+		return "ABSENT (no " + field + " in the payload)"
 	}
 	return strconv.Quote(raw)
 }

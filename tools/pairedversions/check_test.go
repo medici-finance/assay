@@ -82,7 +82,7 @@ func publishedV123() *release {
 	return &release{
 		Tag: "v1.2.3",
 		Assets: []string{
-			checksumsAsset,
+			checksumsAsset, imagesAsset,
 			"statusgen-darwin-arm64", "statusgen-linux-amd64",
 			"desk-tools-darwin-arm64.tar.gz", "desk-tools-linux-amd64.tar.gz",
 		},
@@ -91,6 +91,7 @@ func publishedV123() *release {
 			"statusgen-linux-amd64":          shaB,
 			"desk-tools-darwin-arm64.tar.gz": shaC,
 			"desk-tools-linux-amd64.tar.gz":  shaD,
+			imagesAsset:                      fixtureRecordSHA,
 		},
 	}
 }
@@ -122,6 +123,11 @@ func tree(t *testing.T, manifestFixture, pluginFixture string) string {
 	}
 	copyFixture(manifestFixture, manifestPath)
 	copyFixture(pluginFixture, pluginJSONPath)
+	// Every tree carries a compatibility candidate current at v1.2.3, so a
+	// case about the pairing sees a candidate that passes.
+	for dest, fixture := range candidateFixtures {
+		copyFixture(fixture, dest)
+	}
 	return root
 }
 

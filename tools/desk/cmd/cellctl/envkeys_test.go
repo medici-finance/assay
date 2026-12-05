@@ -238,6 +238,10 @@ var envKeyOtherReads = map[string]envOtherRead{
 		why: "the tier-map entry for the role's tier and harness"},
 	"Get(mvar)@desk.go:cmdDesk": {prefixes: []string{"DESK_MODEL_", "CODEX_MODEL_", "CURSOR_MODEL_"},
 		why: "the per-role pin, read to refuse an Opus pin on the-desk"},
+	"Get(k)@cell.go:rolePinKey": {prefixes: []string{"DESK_MODEL_", "CODEX_MODEL_", "CURSOR_MODEL_"},
+		why: "the per-role pin under the role's current name, to prefer it over the retired name's"},
+	"Get(ok)@cell.go:rolePinKey": {prefixes: []string{"DESK_MODEL_", "CODEX_MODEL_", "CURSOR_MODEL_"},
+		why: "the per-role pin under the retired role name (pr_review_desk), read when the current one is unset"},
 	"GetOrSet(k)@cell.go:loadCell": {prefixes: []string{"TIER_MODEL_"},
 		why: "the compiled tier map, applied from tierModelDefaults"},
 	"Get(k)@modelreset.go:tierEntry": {prefixes: []string{"TIER_MODEL_"},
@@ -256,6 +260,13 @@ var envKeyOtherReads = map[string]envOtherRead{
 		why: "a provider's endpoint, token variable name or model"},
 	"Source(providerVar(name, suffix))@provider.go:providerValue": {provider: true,
 		why: "which file supplied the provider value just read"},
+
+	"Get(k)@rolesecret.go:roleSecretBindings": {keys: []string{"CELL_ROLE_SECRETS", "CELL_ROLE_SECRET_SURFACE"},
+		why: "the two role-secret binding keys, refused unless cell.env supplies them"},
+	"IsSet(k)@rolesecret.go:roleSecretBindings": {keys: []string{"CELL_ROLE_SECRETS", "CELL_ROLE_SECRET_SURFACE"},
+		why: "whether either role-secret binding key is set at all"},
+	"Source(k)@rolesecret.go:roleSecretBindings": {keys: []string{"CELL_ROLE_SECRETS", "CELL_ROLE_SECRET_SURFACE"},
+		why: "which layer supplied a role-secret binding key; only cell.env is accepted"},
 
 	// ── Env.Get handed to another package ──
 	"c.Env.Get@cache.go:cachePolicy": {keys: []string{"CELL_GO_CACHE", "CELL_GO_CACHE_ROOT", "CELL_GO_CACHE_BYTES", "CELL_GO_CACHE_MIN_FREE", "CELL_GO_CACHE_BUILD_MAX_AGE",
@@ -291,6 +302,8 @@ var envKeyOtherReads = map[string]envOtherRead{
 	"envFileValue(rm.Src)@show.go:cmdShow":                     {why: "whether that same variable is in cell.env, for display"},
 	`Get("http://" + c.DeskdAddr + "/healthz")@git.go:deskdUp`: {why: "an HTTP client's Get, not an Env's"},
 	"res.Source@deskd.go:deskdMintGitHub":                      {why: "a struct field named Source, not the Env reader"},
+	"b.Source@rolesecret.go:writeRoleSecretReceipts":           {why: "a mount's host path (a struct field named Source), not the Env reader"},
+	"m.Source@rolesecret.go:printRoleSecretPlan":               {why: "a mount's host path (a struct field named Source), not the Env reader"},
 }
 
 // checkEnvReads classifies a set of reads against the registry. It returns one line per
@@ -996,6 +1009,7 @@ var templateDefaultProof = map[string]string{
 	"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "shared constant: autoCompactWindowDefault, the value the claude launch falls back to",
 	"CELLCTL_DESKWT":                  "shared constant: deskwtDefault, the value worktreeViaDeskwt falls back to",
 	"CELL_FF_ROOTS":                   "by reading: the one read compares the value with 1, so 0 is every value that is not 1, unset included",
+	"CELL_VERIFY_SHARED_ROOTS":        "by reading: the one read compares the value with 1, so 0 is every value that is not 1, unset included",
 }
 
 // TestCellDefaultsTemplateNamesWhatItRefuses: every per-cell key is in the refused section with

@@ -141,7 +141,7 @@ var lintRuleRegistry = []LintRule{
 	// Fail-first closure gate (failfirst.go, witnessgate.go, verify-integrity/03):
 	// fatal only for a closure the branch makes (verified/done, and not so at the
 	// merge-base); a missing origin/main degrades it to a NOTICE.
-	{"fail-first-closure", "a risk-bearing Verify row of a closure this branch makes (verified/done, and not so at the merge-base) has no current fail-first witness, is unproven or non-discriminating, was run for an earlier command, or names a base that is not the merge-base or an ancestor of it that already holds the brief at its current path (only the merge-base itself when the brief was created or renamed on the branch) (docs/verify-row-strength.md)", StatusFatal},
+	{"fail-first-closure", "a risk-bearing Verify row of a closure this branch makes (verified/done, and not so at the merge-base) has no current fail-first witness, is unproven or non-discriminating, was run for an earlier command, or names a base that is neither the merge-base nor the first parent of a recorded delivering commit on the default branch's history (with one recorded, the base or the delivering commit must hold the brief at its current path) (docs/verify-row-strength.md)", StatusFatal},
 	{"verify-unplaced-rows", "a closure this branch makes whose `## Verify` section holds text `statusgen verifyrun` cannot place and that looks like Verify rows: a numbered row that lost its table header (a prose paragraph split the table), a table headed `Expect` with no `Command` column, or a row too short to reach `Command`. A `Failure mode | Caught by` map, a mutation map or a legend is not Verify-shaped and is not reported", StatusFatal},
 
 	// consumers: routed-consumer lint (consumers.go). One class is fatal.
@@ -157,7 +157,7 @@ var lintRuleRegistry = []LintRule{
 	// Stream WIP cap + parked lane (attention-budget/04). Differential: a full lint
 	// only NOTICEs; the PR-diff gate makes each a PROBLEM, so both are fatal.
 	{"stream-cap", "a change that adds an active stream past the per-root active-stream cap (ASSAY_STREAM_CAP) with no offsetting park — no net new streams past the cap", StatusFatal},
-	{"stream-source", "a change that adds an active stream README citing no `spec:`, or a `spec:` whose header is not `**Status:** approved` — a stream is scaffolded only from an approved spec", StatusFatal},
+	{"stream-source", "a newly active stream must cite a readable `spec:` with an `approved` or `routed` lifecycle header", StatusFatal},
 
 	// Eligibility evaluator could-not-check surface (eligibilitycli.go,
 	// graph-execution/01). Advisory: the underlying hold already excludes the
@@ -174,6 +174,9 @@ var lintRuleRegistry = []LintRule{
 	{rulePatternReviewSameRole, "a pattern node whose evidence includes a review claim but shares its role with the node that produced its input — the implementer<->reviewer separation is not machine-checked", StatusFatal},
 	{rulePatternJoinNotCheck, "a pattern's `join` names a node whose kind is not `check` — the pattern has no independent integration check", StatusFatal},
 	{rulePatternRiskInputMissing, "a pattern's `risk-input` omits one of the four risk-class verdicts (low/standard/elevated/human) — an instance of that risk class has no declared mandatory gates", StatusFatal},
+	{rulePatternHumanFloor, "a pattern node that outputs a human-floor artifact (`merge-commit`, `release`, `deployment`) without being a human decision, or any effect targeting one — an automated node could take an act reserved to a person", StatusFatal},
+	{rulePatternHumanRole, "a pattern node with `role: human` that is not a `kind: decision` or that declares effects — human ownership could become an automated act", StatusFatal},
+	{rulePatternSchemaViolation, "a pattern file that breaks workflow-pattern-v1's shape (an unknown key, a missing field, a value outside its enum) — a generated instance would read a pattern the schema does not describe", StatusFatal},
 	{rulePatternEffectTargetUnowned, "a non-effect-kind pattern node declares an effect whose target is not among its own outputs — a node claiming a consequence outside its own declared output boundary", StatusFatal},
 	{rulePatternSignalInput, "a signal pattern whose signal input is malformed or off an entry node, whose input classes differ from the declared signal classes, that has a node unreachable from the signal input, or whose class names a missing exit or an incomplete gate-red record — a class could escape the rules that range over the input", StatusFatal},
 	{rulePatternReplayMandatory, "a signal pattern with no node producing the reserved `replay-fixture` artifact, or a producer that owes it under no mandatory command claim — a fix could land with no reproduction of the failure", StatusFatal},
@@ -237,7 +240,7 @@ func renderEnforcementBlock(rules []LintRule) (string, error) {
 	b.WriteString("## Enforcement status of these rules (generated — do not hand-edit)\n")
 	b.WriteString("\n")
 	b.WriteString("Regenerate with `statusgen enforcement-status` piped through the skillslint sync\n")
-	b.WriteString("(`go run ./tools/skillslint --sync`); the byte-diff gate in the skillslint CI job fails\n")
+	b.WriteString("(`cd tools/skillslint && go run . --sync --root ../..`); the byte-diff gate in the skillslint CI job fails\n")
 	b.WriteString("if this block drifts from the lint's rule registry. Hand-edit it and the gate reddens.\n")
 	b.WriteString("\n")
 	b.WriteString("This table reports what `statusgen --lint` enforces, **not** what the methodology\n")

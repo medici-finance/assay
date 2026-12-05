@@ -70,15 +70,16 @@ var (
 	hotfixClock = time.Now
 )
 
-// cellDeskToolsPin is the desk-tools pin of the cell's repo checkout.
-func (c *Cell) cellDeskToolsPin() string {
-	tag, _, _ := deskkit.DeskToolsReleasePin(c.Repo, runtime.GOOS+"-"+runtime.GOARCH)
+// cellHotfixPin is the pin of the cell's repo checkout that tool's hotfix is checked against:
+// statusgen's own pin line for statusgen, the desk-tools line for every other tool.
+func (c *Cell) cellHotfixPin(tool string) string {
+	tag, _ := deskkit.HotfixToolPin(c.Repo, tool, runtime.GOOS+"-"+runtime.GOARCH)
 	return tag
 }
 
 // hotfixShimChoice decides one tool's shim target and prints the NOTICE for a retired hotfix.
 func (c *Cell) hotfixShimChoice(tool, pinnedDir string, stderr io.Writer) deskkit.HotfixShimChoice {
-	ch := deskkit.ChooseHotfixShim(deskkit.HotfixOverlayDir(), pinnedDir, tool, c.cellDeskToolsPin(), hotfixClock(), hotfixOwner())
+	ch := deskkit.ChooseHotfixShim(deskkit.HotfixOverlayDir(), pinnedDir, tool, c.cellHotfixPin(tool), hotfixClock(), hotfixOwner())
 	if ch.Notice != "" {
 		fmt.Fprintln(stderr, "cellctl NOTICE: "+ch.Notice)
 	}
@@ -102,14 +103,26 @@ func hotfixShimBody(c *Cell, ghWrapDir string, ch deskkit.HotfixShimChoice) stri
 		"__CELL_HOME__", c.Home,
 		"__GH_WRAP__", ghWrapDir,
 		`"__BIN__"`, `"$bin"`,
-	).Replace(shimTemplate)
+	).Replace(c.shimTemplateFor())
 	nl := strings.IndexByte(body, '\n')
 	return body[:nl+1] + prelude + body[nl+1:]
 }
 
 // shimBody is the ordinary shim for one desk verb, exec'ing bin.
 func shimBody(c *Cell, ghWrapDir, bin string) string {
+	if c.Kind == "peer" {
+		return deskkit.RenderCellctlPeerShim(c.Name, c.Home, bin)
+	}
 	return deskkit.RenderCellctlShim(c.Name, c.Home, ghWrapDir, bin)
+}
+
+// shimTemplateFor is the shim template for this cell's kind: a peer cell's shim never reads the
+// operator's gh login (#5877); every other kind keeps the house template.
+func (c *Cell) shimTemplateFor() string {
+	if c.Kind == "peer" {
+		return deskkit.CellctlPeerShimTemplate
+	}
+	return shimTemplate
 }
 
 // genShims writes one wrapper per installed desk verb into <cell>/shim, the cell's `gh` wrapper
@@ -161,37 +174,42 @@ func (c *Cell) genShims() {
 	}
 }
 
-// ensureCodexResidentRules appends the pre-generated resident-rules fragment to the WORKTREE's
-// AGENTS.md at boot, once. codex has no Claude-style SessionStart hook to carry the resident
-// operating rules, so on that arm they travel in AGENTS.md instead. Idempotent on a marker
-// string unique to the fragment, so a re-boot of the same worktree never duplicates it.
+// ensureCodexResidentRules keeps the resident-rules block in the WORKTREE's AGENTS.md current
+// at boot. codex has no Claude-style SessionStart hook to carry the resident operating rules, so
+// on that arm they travel in AGENTS.md instead. The fragment comes from the Assay plugin bundle
+// installed in the session's Codex home, never from the cell's repository. A block whose version
+// stamp is older than the fragment's is replaced; a current one is left as it is.
 func (c *Cell) ensureCodexResidentRules(wt string) {
-	frag := filepath.Join(c.Repo, "plugins", "assay", "codex", "AGENTS-assay.md")
-	const marker = "Assay resident operating rules"
+	target := filepath.Join(wt, "AGENTS.md")
+	home, err := c.codexLaunchHome()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "NOTICE: no Codex home to find the Assay plugin in (%v) — %s not updated\n", err, target)
+		return
+	}
+	frag := codexResidentFragment(home)
 	fragBody, err := os.ReadFile(frag)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "NOTICE: no resident-rules fragment at %s — %s/AGENTS.md not updated\n", frag, wt)
+		fmt.Fprintf(os.Stderr, "NOTICE: no resident-rules fragment in the installed Assay plugin at %s — %s not updated\n", frag, target)
 		return
 	}
-	target := filepath.Join(wt, "AGENTS.md")
-	if cur, rerr := os.ReadFile(target); rerr == nil && strings.Contains(string(cur), marker) {
+	cur, rerr := os.ReadFile(target)
+	if rerr != nil && !os.IsNotExist(rerr) {
+		fmt.Fprintf(os.Stderr, "NOTICE: could not read %s: %v\n", target, rerr)
 		return
 	}
-	needNL := false
-	if st, serr := os.Stat(target); serr == nil && st.Size() > 0 {
-		needNL = true
-	}
-	f, oerr := os.OpenFile(target, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if oerr != nil {
-		fmt.Fprintf(os.Stderr, "NOTICE: could not append the resident-rules fragment to %s: %v\n", target, oerr)
+	out, action, merr := mergeResidentRules(cur, fragBody)
+	if merr != nil {
+		fmt.Fprintf(os.Stderr, "NOTICE: %s not updated from %s: %v\n", target, frag, merr)
 		return
 	}
-	defer f.Close()
-	if needNL {
-		_, _ = f.WriteString("\n")
+	if action == "" {
+		return
 	}
-	_, _ = f.Write(fragBody)
-	fmt.Printf("[codex] resident-rules fragment appended to %s\n", target)
+	if werr := os.WriteFile(target, out, 0o644); werr != nil {
+		fmt.Fprintf(os.Stderr, "NOTICE: could not write the resident-rules block to %s: %v\n", target, werr)
+		return
+	}
+	fmt.Printf("[codex] resident-rules block %s in %s (from %s)\n", action, target, frag)
 }
 
 // pluginEnabled reports whether the assay@assay plugin is enabled for the checkout, as

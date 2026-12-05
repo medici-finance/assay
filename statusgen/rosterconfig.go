@@ -99,6 +99,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 )
 
 const (
@@ -356,7 +357,7 @@ const (
 	// everything after it (spaces included) is the display name, kept verbatim (trimmed). The
 	// username key is lowercased to match the roster slug. It is CONSUMED here (statusgen's
 	// Evidence-actor gate). deskkit RECOGNISES the key — the two readers share one roster.env,
-	// so an unknown ASSAY_ key would collapse deskkit's whole configuration — but does not
+	// so an unknown ASSAY_ key would draw a NOTICE from deskkit on every run — but does not
 	// consume it (its GitLab commit-identity paths resolve the username ONLINE via the typed
 	// forge, deskevidence's attribution check). KEEP IN SYNC with deskkit's
 	// EnvGitLabDisplayNames. An UNSET value is neither an error nor a refusal (the offline
@@ -469,13 +470,15 @@ const (
 // can be bound to the desk tools' twin (deskkit.KnownRosterKeys) over the shared
 // vector file statusgen/testdata/roster_coupling.json.
 //
-// WHY THE BINDING EXISTS. Both binaries read the SAME ~/.config/assay/roster.env,
-// and both REFUSE the whole configuration on an ASSAY_ key they do not recognise
+// WHY THE BINDING EXISTS. Both binaries read the SAME ~/.config/assay/roster.env.
+// This reader REFUSES the whole configuration on an ASSAY_ key it does not recognise
 // (an unapplied key leaves a control surface empty while the configuration reports
-// itself correct — see parseConfig). So a key one binary knows and the other does
-// not is not a cosmetic difference: it makes a roster that is valid and REQUIRED
+// itself correct — see parseConfig); the desk tools' reader records a NOTICE instead
+// and does not apply the key (#1261). So a key the desk tools know and this binary
+// does not is not a cosmetic difference: it makes a roster that is valid and REQUIRED
 // for one tool a total refusal for the other, with no roster edit able to satisfy
-// both. That is exactly what happened when the desk tools grew ASSAY_REPO_FORGES
+// both; the reverse (a key this binary knows and the desk tools do not) costs a
+// NOTICE on every desk-tool run. That is exactly what happened when the desk tools grew ASSAY_REPO_FORGES
 // and this set did not follow.
 //
 // RECOGNISED IS NOT APPLIED. Most of these are consumed by only one of the two
@@ -554,8 +557,8 @@ type scanConfig struct {
 
 	// HomeRepo and ScanRepos are statusgen-only roster values (the compiled-in
 	// owned-repo roster this externalises). deskkit RECOGNISES their keys — the
-	// two readers share one roster.env, so an unknown ASSAY_ key would collapse
-	// the OTHER reader's whole configuration — but does not consume them.
+	// two readers share one roster.env, so an unknown ASSAY_ key would draw a NOTICE
+	// from the OTHER reader on every run — but does not consume them.
 	HomeRepo  string
 	ScanRepos []string
 
@@ -743,7 +746,11 @@ func scanLoadConfig(class scanToolClass) scanConfig {
 	return cfg
 }
 
-func scanReadRawConfig(class scanToolClass) (map[string]string, string, []string) {
+// scanRosterReadKeys is every key statusgen's own configuration reads: the
+// trust roster, the repository set and the product keys. The CI class takes
+// exactly these from the environment, and the container lane's roster copy
+// (rostercopy.go) carries exactly these from the file.
+func scanRosterReadKeys() []string {
 	keys := []string{
 		scanEnvBlessLogin, scanEnvTrustedLogins, scanEnvTrustedBotSlugs,
 		scanEnvAllowedRepos, scanEnvHumanLoginMap, scanEnvFormerHumanLoginMap,
@@ -752,7 +759,11 @@ func scanReadRawConfig(class scanToolClass) (map[string]string, string, []string
 		scanEnvAuthorizedAuthors, scanEnvStreamCap, scanEnvGitLabDisplayNames,
 		scanEnvCriticalStampAuthorities, scanEnvAssertedHumans,
 	}
-	keys = append(keys, scanProductConfigKeys()...)
+	return append(keys, scanProductConfigKeys()...)
+}
+
+func scanReadRawConfig(class scanToolClass) (map[string]string, string, []string) {
+	keys := scanRosterReadKeys()
 	fromEnv := func() map[string]string {
 		m := map[string]string{}
 		for _, k := range keys {
@@ -1388,8 +1399,53 @@ func (c scanConfig) EffectiveConfigLines() []string {
 	return lines
 }
 
+// scanMaskCI reports whether a CI run masks configured values. It is false inside a test binary,
+// so a test running on a CI runner sees the values it planted; the masking tests set it. A built
+// statusgen always masks in CI (the lint-log test runs the binary).
+var scanMaskCI = !testing.Testing()
+
+// scanMaskValues reports whether this run masks configured values in what it prints (#8360).
+func scanMaskValues() bool { return scanMaskCI && trustcore.EchoRunsInCI(os.Getenv) }
+
+// scanShownMapped is one side of a human-login map pairing (a mapped login, or the name a login
+// maps to) as a CI-reachable message shows it: masked in CI, so a log never pairs a name with
+// its login and a crafted record cannot read the map back out (#8360).
+func scanShownMapped(v string) string {
+	if scanMaskValues() && v != "" {
+		return "(" + trustcore.EchoMask + ")"
+	}
+	return v
+}
+
+// scanProblemText joins roster problems for an error or refusal text. It is the ONE place a
+// problem list becomes text (a source guard pins that): a problem quotes the offending
+// configured entry, so in CI each quoted span is masked like the echo's REFUSED line (#8360).
+func scanProblemText(problems []string, sep string) string {
+	s := strings.Join(problems, sep)
+	if scanMaskValues() {
+		s = trustcore.MaskQuotedSpans(s)
+	}
+	return s
+}
+
+// scanShownPath is a local path as a CI-reachable message may show it: in CI the path is
+// masked, because a runner's home path is host detail a public log need not carry (#8360).
+func scanShownPath(p string) string {
+	if scanMaskValues() {
+		return "path " + trustcore.EchoMask
+	}
+	return p
+}
+
+// scanEchoEffectiveConfig prints the block once per run. In CI it prints the masked form
+// (trustcore.MaskEchoLines): every key and line, no configured value, because a CI log is often
+// public and the values are adopter identity data (#8360).
 func scanEchoEffectiveConfig(w io.Writer) {
-	for _, l := range scanEffectiveConfig().EffectiveConfigLines() {
+	lines := scanEffectiveConfig().EffectiveConfigLines()
+	if scanMaskValues() {
+		lines = trustcore.MaskEchoLines(lines)
+	}
+	for _, l := range lines {
 		fmt.Fprintln(w, l)
 	}
 }
@@ -1403,7 +1459,7 @@ func scanRosterUnconfiguredError() error {
 	if c.Configured() {
 		return nil
 	}
-	detail := strings.Join(c.Problems, "\n  - ")
+	detail := scanProblemText(c.Problems, "\n  - ")
 	if detail == "" {
 		detail = fmt.Sprintf("%s and %s are unset", scanEnvBlessLogin, scanEnvTrustedLogins)
 	}

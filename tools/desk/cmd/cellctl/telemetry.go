@@ -17,12 +17,12 @@ func (c *Cell) telemetryEnv(env []string) []string {
 
 // The desk launcher owns the assigned function, independent of DESK_LOOP's authority.
 func perfDeskFunction(role string) string {
-	switch role {
+	switch normalizeRole(role) {
 	case "the-desk":
 		return "coordinate"
 	case "worker-desk":
 		return "implement"
-	case "pr-review-desk":
+	case "review-desk":
 		return "review"
 	case "verify-desk":
 		return "verify"

@@ -39,7 +39,12 @@ if is_shell_impl; then
   echo "role-context.test.sh: n/a (0 assertions run against the shell oracle)"
   exit 0
 fi
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cellctl-rolectx.XXXXXX")" && pwd -P)"
+# Fail closed before the EXIT trap: on bash 3.2 `cd ""` succeeds, so a failed mktemp
+# must never leave T at the caller's directory for the trap to delete (#6161).
+made="$(mktemp -d "${TMPDIR:-/tmp}/cellctl-rolectx.XXXXXX")" || exit 1
+[ -n "$made" ] && [ -d "$made" ] || exit 1
+T="$(cd "$made" && pwd -P)" || exit 1
+[ -n "$T" ] || exit 1
 trap 'rm -rf "$T"' EXIT
 fails=0
 assert(){ if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }
@@ -101,27 +106,27 @@ shape(){ sed -E 's/-[0-9]{8}T[0-9]{6}Z$//' "$1"; }                # drop the ses
 
 # ---------------------------------------------------------------- undeclared: nothing changes
 echo "[undeclared: today's launch, and silence]"
-launch pr-review-desk "$T/review-before" && rc=0 || rc=$?
+launch review-desk "$T/review-before" && rc=0 || rc=$?
 launch worker-desk "$T/worker-before" && rc2=0 || rc2=$?
 assert "both roles launch (exit 0)" '[[ $rc -eq 0 && $rc2 -eq 0 ]]'
 assert "undeclared argv is exactly --name <s> --model <m> /assay:<role>" \
-  '[[ "$(wc -l < "$T/review-before" | tr -d " ")" -eq 5 && "$(sed -n 1p "$T/review-before")" == "--name" && "$(sed -n 3p "$T/review-before")" == "--model" && "$(sed -n 5p "$T/review-before")" == "/assay:pr-review-desk" ]]'
-out="$("$CELLCTL" check ctx-cell 2>&1; DRY_RUN=1 "$CELLCTL" desk ctx-cell pr-review-desk 2>&1)" || true
+  '[[ "$(wc -l < "$T/review-before" | tr -d " ")" -eq 5 && "$(sed -n 1p "$T/review-before")" == "--name" && "$(sed -n 3p "$T/review-before")" == "--model" && "$(sed -n 5p "$T/review-before")" == "/assay:review-desk" ]]'
+out="$("$CELLCTL" check ctx-cell 2>&1; DRY_RUN=1 "$CELLCTL" desk ctx-cell review-desk 2>&1)" || true
 assert "check and a dry run say nothing about role context" '! grep -qi "context" <<<"$out"'
 assert "an undeclared launch prints no context line" '! grep -q "\[context\]" "$T/review-before.out" "$T/review-before.err"'
 
 # ---------------------------------------------------------------- declared for one role
 echo "[desk: one role declared]"
-mkdir -p "$CELL/memory/pr-review-desk" "$CELL/context"
-echo "- review notes" > "$CELL/memory/pr-review-desk/MEMORY.md"
+mkdir -p "$CELL/memory/review-desk" "$CELL/context"
+echo "- review notes" > "$CELL/memory/review-desk/MEMORY.md"
 echo "Review one change at a time." > "$CELL/context/review.md"
 cat > "$CELL/role-context.json" <<'EOF'
 {
   "version": 1,
   "roles": {
-    "pr-review-desk": {
+    "review-desk": {
       "plugins_off": ["extras@example-market"],
-      "memory_dir": "memory/pr-review-desk",
+      "memory_dir": "memory/review-desk",
       "instructions": "context/review.md",
       "agents": ["builtin:lean-reviewer"],
       "dispatch_agent": "lean-reviewer",
@@ -135,15 +140,15 @@ EOF
 out="$("$CELLCTL" set ctx-cell CELL_ROLE_CONTEXT=role-context.json 2>&1)" && rc=0 || rc=$?
 assert "cellctl set accepts CELL_ROLE_CONTEXT without --force" '[[ $rc -eq 0 ]] && grep -qx "CELL_ROLE_CONTEXT=role-context.json" "$CELL/cell.env"'
 
-launch pr-review-desk "$T/review-after" && rc=0 || rc=$?
+launch review-desk "$T/review-after" && rc=0 || rc=$?
 launch worker-desk "$T/worker-after" && rc2=0 || rc2=$?
 assert "both roles still launch (exit 0)" '[[ $rc -eq 0 && $rc2 -eq 0 ]]'
 assert "a role with no entry launches with the argv it had before" '[[ "$(shape "$T/worker-after")" == "$(shape "$T/worker-before")" ]]'
-assert "the prompt is still the last argument" '[[ "$(tail -n 1 "$T/review-after")" == "/assay:pr-review-desk" ]]'
+assert "the prompt is still the last argument" '[[ "$(tail -n 1 "$T/review-after")" == "/assay:review-desk" ]]'
 assert "--name and --model are unchanged" '[[ "$(arg_after "$T/review-after" --model)" == "$(arg_after "$T/review-before" --model)" && -n "$(arg_after "$T/review-after" --name)" ]]'
 assert "connectors_off adds --strict-mcp-config" 'grep -qx -- "--strict-mcp-config" "$T/review-after"'
 SETTINGS="$(arg_after "$T/review-after" --settings)"
-WANT='{"autoMemoryDirectory":"'"$CELL"'/memory/pr-review-desk","disableClaudeAiConnectors":true,"enabledPlugins":{"extras@example-market":false},"permissions":{"deny":["WebFetch","Agent(general-purpose)"]}}'
+WANT='{"autoMemoryDirectory":"'"$CELL"'/memory/review-desk","disableClaudeAiConnectors":true,"enabledPlugins":{"extras@example-market":false},"permissions":{"deny":["WebFetch","Agent(general-purpose)"]}}'
 assert "--settings carries exactly the declared keys" '[[ "$SETTINGS" == "$WANT" ]]'
 AGENTS="$(arg_after "$T/review-after" --agents)"
 assert "--agents installs the lean reviewer: shell + file read/write, no inherited instruction files" \
@@ -153,9 +158,9 @@ assert "the role instruction file and the dispatch line are appended to the syst
   'grep -qx "Review one change at a time." "$T/review-after" && grep -q "dispatch it as the \"lean-reviewer\" agent type" "$T/review-after"'
 
 assert "the launch says it applied a context: source, digest and what the role starts with" \
-  'grep -q "^\[context\] role=pr-review-desk source=$CELL/role-context.json sha256=[0-9a-f]\{64\} plugins_off=extras@example-market" "$T/review-after.out"'
+  'grep -q "^\[context\] role=review-desk source=$CELL/role-context.json sha256=[0-9a-f]\{64\} plugins_off=extras@example-market" "$T/review-after.out"'
 assert "the launch names the plugin it switches off whole, hooks included" \
-  'grep -q "^\[context\] role=pr-review-desk plugins_off switches off the whole plugin extras@example-market for this window: its skills, agents, connectors, commands and hooks" "$T/review-after.out"'
+  'grep -q "^\[context\] role=review-desk plugins_off switches off the whole plugin extras@example-market for this window: its skills, agents, connectors, commands and hooks" "$T/review-after.out"'
 assert "a role with no entry launches without a context line" '! grep -q "\[context\]" "$T/worker-after.out"'
 assert "the launch output carries sizes and names, never the instruction text" '! grep -q "Review one change" "$T/review-after.out" "$T/review-after.err"'
 
@@ -163,59 +168,59 @@ assert "the launch output carries sizes and names, never the instruction text" '
 echo "[check / dry run: what each role starts with]"
 out="$("$CELLCTL" check ctx-cell 2>&1)" && rc=0 || rc=$?
 assert "check passes on a valid declaration" '[[ $rc -eq 0 ]]'
-assert "check names the declared role's context" 'grep -q "ok    role context: pr-review-desk plugins_off=extras@example-market" <<<"$out" && grep -q "agents=lean-reviewer dispatch_agent=lean-reviewer agents_off=general-purpose tools_off=WebFetch connectors=off" <<<"$out"'
+assert "check names the declared role's context" 'grep -q "ok    role context: review-desk plugins_off=extras@example-market" <<<"$out" && grep -q "agents=lean-reviewer dispatch_agent=lean-reviewer agents_off=general-purpose tools_off=WebFetch connectors=off" <<<"$out"'
 assert "check says an undeclared role starts with the cell-wide context" 'grep -q "n/a   role context: worker-desk — nothing declared" <<<"$out"'
-assert "check warns that plugins_off names a plugin nothing enables" 'grep -q "warn  role context: pr-review-desk plugins_off names extras@example-market" <<<"$out"'
+assert "check warns that plugins_off names a plugin nothing enables" 'grep -q "warn  role context: review-desk plugins_off names extras@example-market" <<<"$out"'
 assert "check warns that plugins_off takes the whole plugin, hooks included" \
-  'grep -q "warn  role context: pr-review-desk plugins_off switches off the whole plugin extras@example-market for this window: its skills, agents, connectors, commands and hooks" <<<"$out"'
-out="$(DRY_RUN=1 "$CELLCTL" desk ctx-cell pr-review-desk 2>&1)" && rc=0 || rc=$?
+  'grep -q "warn  role context: review-desk plugins_off switches off the whole plugin extras@example-market for this window: its skills, agents, connectors, commands and hooks" <<<"$out"'
+out="$(DRY_RUN=1 "$CELLCTL" desk ctx-cell review-desk 2>&1)" && rc=0 || rc=$?
 assert "dry run shows the context and the flags it adds, sizes not contents" \
-  '[[ $rc -eq 0 ]] && grep -q "\[dry-run\] context role=pr-review-desk source=" <<<"$out" && grep -q "context flags: --strict-mcp-config --agents=<" <<<"$out" && ! grep -q "Review one change" <<<"$out"'
-assert "dry run names the plugin it would switch off whole" 'grep -q "\[dry-run\] context role=pr-review-desk plugins_off switches off the whole plugin extras@example-market" <<<"$out"'
+  '[[ $rc -eq 0 ]] && grep -q "\[dry-run\] context role=review-desk source=" <<<"$out" && grep -q "context flags: --strict-mcp-config --agents=<" <<<"$out" && ! grep -q "Review one change" <<<"$out"'
+assert "dry run names the plugin it would switch off whole" 'grep -q "\[dry-run\] context role=review-desk plugins_off switches off the whole plugin extras@example-market" <<<"$out"'
 
 # ---------------------------------------------------------------- something missing: refused
 echo "[refusal: a declaration naming something missing]"
-rm -rf "$CELL/memory/pr-review-desk"
+rm -rf "$CELL/memory/review-desk"
 out="$("$CELLCTL" check ctx-cell 2>&1)" && rc=0 || rc=$?
-assert "check exits non-zero and names the missing directory" '[[ $rc -ne 0 ]] && grep -q "MISS  role-context: role pr-review-desk: memory_dir" <<<"$out"'
+assert "check exits non-zero and names the missing directory" '[[ $rc -ne 0 ]] && grep -q "MISS  role-context: role review-desk: memory_dir" <<<"$out"'
 rm -f "$T/review-refused"
-launch pr-review-desk "$T/review-refused" && rc=0 || rc=$?
-assert "desk refuses and the harness never runs" '[[ $rc -ne 0 && ! -e "$T/review-refused" ]] && grep -q "role-context: role pr-review-desk: memory_dir" "$T/review-refused.err"'
+launch review-desk "$T/review-refused" && rc=0 || rc=$?
+assert "desk refuses and the harness never runs" '[[ $rc -ne 0 && ! -e "$T/review-refused" ]] && grep -q "role-context: role review-desk: memory_dir" "$T/review-refused.err"'
 launch worker-desk "$T/worker-refused" && rc=0 || rc=$?
-assert "a broken declaration stops every role of the cell, not only the one it names" '[[ $rc -ne 0 && ! -e "$T/worker-refused" ]] && grep -q "role-context: role pr-review-desk: memory_dir" "$T/worker-refused.err"'
+assert "a broken declaration stops every role of the cell, not only the one it names" '[[ $rc -ne 0 && ! -e "$T/worker-refused" ]] && grep -q "role-context: role review-desk: memory_dir" "$T/worker-refused.err"'
 
 
 # ---------------------------------------------------------------- declared wrongly: refused
 echo "[refusal: a declaration that would widen, or shadow an entry]"
-mkdir -p "$CELL/memory/pr-review-desk"
+mkdir -p "$CELL/memory/review-desk"
 declare_role(){ printf '{"version":1,"roles":{%s}}\n' "$1" > "$CELL/role-context.json"; }
 refused(){ # refused <record> <stderr text> — check MISSes and desk never reaches the harness
   local out rc
   out="$("$CELLCTL" check ctx-cell 2>&1)" && rc=0 || rc=$?
   [[ $rc -ne 0 ]] && grep -q "MISS  role-context: .*$2" <<<"$out" || return 1
   rm -f "$1"
-  launch pr-review-desk "$1" && rc=0 || rc=$?
+  launch review-desk "$1" && rc=0 || rc=$?
   [[ $rc -ne 0 && ! -e "$1" ]] && grep -q "$2" "$1.err"
 }
 for dir in . .. home worktrees memory "$T"; do
   label="$dir"; [[ "$dir" == "$T" ]] && label="<a directory outside the cell>"
-  declare_role '"pr-review-desk":{"memory_dir":"'"$dir"'"}'
+  declare_role '"review-desk":{"memory_dir":"'"$dir"'"}'
   assert "memory_dir $label is refused: it is not below the cell's memory directory" 'refused "$T/memdir-refused" "memory_dir .* must be a directory below $CELL/memory/"'
 done
-declare_role '"pr-review-desk":{"plugins_off":["assay@assay"]}'
+declare_role '"review-desk":{"plugins_off":["assay@assay"]}'
 assert "plugins_off naming the role's own plugin is refused" 'refused "$T/plugin-refused" "plugins_off: \"assay@assay\" is the plugin the role.s own skill and session hooks come from"'
-declare_role '"pr-review-desk":{"connectors_off":true},"pr-review-desk":{}'
-assert "a role given twice is refused, not last-wins" 'refused "$T/twice-refused" "key \"pr-review-desk\" is given twice in roles"'
+declare_role '"review-desk":{"connectors_off":true},"review-desk":{}'
+assert "a role given twice is refused, not last-wins" 'refused "$T/twice-refused" "key \"review-desk\" is given twice in roles"'
 
 echo "[refusal: a named file where a role session writes]"
-echo "Notes." > "$CELL/worktrees/pr-review-desk/notes.md"
-declare_role '"pr-review-desk":{"instructions":"worktrees/pr-review-desk/notes.md"}'
+echo "Notes." > "$CELL/worktrees/review-desk/notes.md"
+declare_role '"review-desk":{"instructions":"worktrees/review-desk/notes.md"}'
 assert "an instruction file inside the role worktree is refused" 'refused "$T/custody-refused" "which a role session can write"'
 # The worktree tool's layout: worktrees/<role> is a link to a tree outside the cell. The file is
 # named by the tree's own path, which no spelling ties to the cell.
 mkdir -p "$T/linked-tree"; echo "Notes." > "$T/linked-tree/notes.md"
 ln -s "$T/linked-tree" "$CELL/worktrees/verify-desk"
-declare_role '"pr-review-desk":{"instructions":"'"$T"'/linked-tree/notes.md"}'
+declare_role '"review-desk":{"instructions":"'"$T"'/linked-tree/notes.md"}'
 assert "so is one in a tree a role worktree links to, named by the tree's own path" 'refused "$T/linked-refused" "resolves into the role worktree $CELL/worktrees/verify-desk, which a role session can write"'
 rm "$CELL/worktrees/verify-desk"
 

@@ -3,7 +3,7 @@ brief: assay:assay:graph-execution:27
 title: Standing desk clients for the shared loop-admin
 why: The existing specialist desks should gain the shared launcher before workflow adoption, while keeping their
   queue rules and human gates.
-wave: 8
+wave: 10
 depends:
 - graph-execution/26
 - graph-execution/22
@@ -12,10 +12,14 @@ depends:
 - desk-tools/42
 - desk-tools/45
 - desk-tools/43
-- desk-tools/51
+feathers:
+- ref: desk-tools/51
+  type: ordering-gate
+  reason: "Prose and discrete planner parity for the verify role needs the prose adapter desk-tools/51 delivers. This is a notice, not a hold: with that adapter absent this brief reports verify-role parity unavailable and still delivers the launch, lease and discrete bindings for all five roles (amendment of 16 November 2026)."
 unblocks:
 - agent-execution/05
 - "agent-execution/09"
+- "desk-containers/33"
 effort: L
 gate: human
 risk:
@@ -45,11 +49,14 @@ consumers:
 - 'workflow/controller: out-of-scope (separate caller delivered by graph-execution/21)'
 - 'plugins/assay/skills/worker-desk/SKILL.md desk-supervision/34 usage-record step: follow-up graph-execution/27 (this brief; for an enrolled worker role the step is skipped because the /26 journal records that run''s usage; flips to fixed-here when the implementation edits the path)'
 - 'tools/desk/cmd/deskusage/ record path (desk-supervision/34''s verb; the enrolled-worker skip): follow-up graph-execution/27 (this brief; `deskusage record` writes nothing for an enrolled worker role, Verify row 5; flips to fixed-here when the implementation edits the path)'
-version: 9
+version: 13
 id: af7e88a8-b411-40f9-b205-6b93f04ebed8
 ---
 
 # Brief 27 — Standing desk clients for the shared loop-admin
+
+> **Requested amendment — 25 October 2026:** the [desk-instance contract](../../proposals/non-ci-architecture/30-desk-instances-and-rolling-replacement.md) and the Task/Verify additions below amend this unfinished delivery. Earlier singleton/sequential source accounts remain history; unchanged acceptance and gates remain.
+
 
 ## Context
 
@@ -101,6 +108,10 @@ mocks. /45 is a real prerequisite and its reciprocal edge is added with this ame
 Add the named case in the already-declared internal/deskclient test scope. Use /44's ranked
 cost cohorts; no new scheduler, service, credential store or graph-instance prerequisite.
 
+## Desk-instance scope — 25 October 2026
+
+Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instances-and-rolling-replacement.md) and refresh affected active claims/PRs before implementation. This is a source-pinned **adapt** handoff from public main `57196d5da`, not evidence of deployment. The Task and Verify additions below carry this owner's delta; unchanged obligations remain.
+
 ## Task
 
 1. Bind the five configured desk roles (coordinator, intake, worker, review and verify) as independent standing-desk clients of the shared /26 supervisor. Preserve each existing queue, claim, prompt/skill, model profile, review boundary and next-item policy. The existing desk skills and queues remain work owners. For engine-backed consumers, loopengine/engine.go, journal.go and recover.go retain that ownership; add a runner bridge rather than a second queue engine. The frozen loopengine.Loop interface (SelectQueue/TierPolicy/Dispatch/Land/OnIdle) is unchanged: adapt Dispatch/Handle, never add hooks. Skill-driven coordinator/intake/review desks use the same client without pretending they are engine-backed. No workflow store, pattern instance or workflow controller is required.
@@ -108,6 +119,8 @@ cost cohorts; no new scheduler, service, credential store or graph-instance prer
 3. For an enrolled role, use one launch path — cellctl hands the role's resolved approved profile to the shared /26 supervisor through the /22 adapter — for both the standing role process and its delegated specialist children. Map existing desk claim/reservation/stop controls into the common envelope; reject role/profile mismatch and unsupported capability. Carry canonical work references for child tasks when available without fabricating graph instances. Per-run usage for an enrolled role is the /26 journal's `runner.Usage` record: where the worker-desk skill carries desk-supervision/34's `deskusage record` step (amended 2026-10-13), the record is skipped for an enrolled worker role and kept for a non-enrolled one, so one run never has two usage records. The skip is code, not skill prose: `deskusage record` reads the worker role's enrollment from the binding that `loopadminprofile.go` resolves and, for an enrolled role, writes nothing to `usage.jsonl`, prints `skipped: worker role enrolled on loop-admin` and exits 0, so the skill step carries no condition and the refill is not blocked; an unreadable binding refuses the record (exit 5, nothing written) rather than guessing either way. Verify row 5 needs desk-supervision/34's `tools/desk/cmd/deskusage`, so this brief depends on desk-supervision/34: while that verb is absent there is no record step to skip, and the row fails rather than passing vacuously. Preserve independent review/verification actors and existing effect executors; launch completion never declares work done. Fail closed: an unrecognised role binding, an unreadable profile or binding configuration and an absent budget refuse the launch, and an existing desk stop control set for an enrolled role holds every launch for that role.
 4. Implement explicit profile-selected opt-in with the legacy desk launch path (cellctl's `deskLaunch` → `runInteractiveHarness`/`runCadencedHarness`) retained unchanged for non-enrolled roles. For a given desk binding, only one launcher owns each generation: an enrolled role holds the same `cellcadence` per-role lease while the shared supervisor runs it, so a legacy launch of that role is refused, and an unfinished checkpoint maps to a held unknown stop rather than a relaunch. Transfer and rollback stop admission, reconcile old attempts/effects and fence before replacement; unknown stop cannot be treated as successful handback. Migrating the launcher does not itself authorize a credential-custody change.
 5. Run an offline five-role fixture through the actual loopengine bridge and common supervisor/adapter, including child work, next-item progress, idle behavior, cancellation and restart. Enroll no live desk. Document source/consumer CI paths and the separately qualified per-role adoption procedure.
+
+- **Instance amendment:** Bind worker/review clients per instance rather than one client per role; other role cardinalities stay singleton. Preserve one canonical shared queue/claim owner: workers divide items and review clients divide repository/PR/lane/head selections with existing claim keys/current-head checks. Map instance stops plus stronger role/cell stops and existing enrollment through the shared owner. Legacy and managed launchers cannot independently own one instance; refill uses a role-wide best-effort estimate, not a central slot allocator. Instruction/docs changes must retire the one-window-per-role assumption without copying queue policy.
 
 ## Token containment and role migration amendment — 2026-10-18
 
@@ -196,7 +209,8 @@ Existing custody, rollout, legacy rollback and human gates remain unchanged.
 | 7 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestStandingDeskUnchangedWaitNoModel$' ./... > "$o" && grep -F -- '--- PASS: TestStandingDeskUnchangedWaitNoModel ' "$o")` | exit 0; named PASS. All five production role adapters with Codex and Claude fixtures perform due non-model checks but start zero model jobs for unchanged queues, pending CI, repeated errors/events and viewer attach. A changed eligible item starts exactly once and a freed slot refills. Mutation: invoke a model on an unchanged queue/CI tick; the named test fails. |
 | 8 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestStandingDeskBoundedJobsAndUsage$' ./... > "$o" && grep -F -- '--- PASS: TestStandingDeskBoundedJobsAndUsage ' "$o")` | exit 0; named PASS. Actual role/adapter flow keeps unrelated item histories separate, preserves prior findings and independent lanes, attributes supervisor plus child usage once, and keeps missing telemetry unknown. Mutation: hide child usage or carry an unrelated completed-item conversation into the next assignment; the named test fails. |
 | 9 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestStandingDeskQualifiedLoopRetirement$' ./... > "$o" && grep -F -- '--- PASS: TestStandingDeskQualifiedLoopRetirement ' "$o")` | exit 0; named PASS. Enrolled review mode uses code-owned progression and exactly one routine watcher while non-enrolled mode remains compatible; independent final reads and held unknown-stop rollback remain. Mutation: leave the legacy model conductor active beside the enrolled client; the named test fails. |
-| 10 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestDeskPlannerParity$' ./... > "$o" && grep -F -- '--- PASS: TestDeskPlannerParity ' "$o")` | exit 0; named PASS. all five actual role bindings give equal ranked/selected/held results to prose and discrete clients on identical observations and policy; pure refill/reprioritization adds zero GH attempts. Second-root, capped, unmapped, duplicate, key-order and denied fixtures plus moved-head admission discriminate a copied ranker, repeated collection or omitted source. |
+| 10 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestDeskPlannerParity$' ./... > "$o" && grep -F -- '--- PASS: TestDeskPlannerParity ' "$o")` | exit 0; named PASS. The coordinator, intake, worker and review role bindings give equal ranked/selected/held results to prose and discrete clients on identical observations and policy; pure refill/reprioritization adds zero GH attempts. The verify role is compared the same way whenever the desk-tools/51 prose adapter is present on the tree under test. Presence is read from the declaration that brief delivers, a `TestVerifyDriverPlan` (planned) test function anywhere in the `tools/desk/cmd/verifyloop` package, whatever file holds it, and this brief's binding registers a present adapter itself. Only when the package was read in full and holds no such declaration does the test report verify-role parity `unavailable` and pass on the other four. A package that could not be read or parsed is could-not-check and fails the named test; it is never read as absent. Mutations, each of which must fail the named test: the adapter present and the verify role reported `unavailable`; the adapter present and left out of the binding; the declaration moved to another file in the package and the role reported `unavailable`; the package unreadable and the role reported `unavailable`; the adapter absent and the verify role reported compared; the verify role reported equal from a mocked adapter. Second-root, capped, unmapped, duplicate, key-order and denied fixtures plus moved-head admission discriminate a copied ranker, repeated collection or omitted source. |
+| I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/cellctl/... -run '^TestStandingDeskInstances$' > "$o" 2>&1 && grep -F -- '--- PASS: TestStandingDeskInstances ' "$o")` | Named test executes (zero matching tests is not a pass); Two workers and three reviewers with mixed qualified profiles divide tasks/lanes, preserve a paused peer and produce one usage record per invocation; singleton duplicate role still refuses. Bypass upper selection: conflicting claim cannot launch. Mutation: prefix work claims with instance or retain a legacy conductor makes the test fail. |
 
 ## Pre-mortem and dispatch checks
 
@@ -221,6 +235,47 @@ This is a forward consumer-routing amendment only: the new consumer waits on thi
 not the reverse. Original Task/Verify and completed Evidence are unchanged. Reconcile any
 active implementation claim before adding capture hooks. Native emission qualification is
 delivered by the named follow-up; this source contract alone does not claim it exists.
+
+## Verify-role parity follow-on — 16 November 2026
+
+This amendment narrows this brief's acceptance. Version 11 required prose and discrete planner
+parity for all five role bindings (Verify row 10), which made desk-tools/51 a prerequisite: the
+verify role's prose adapter is that brief's deliverable. That one obligation held this brief, and
+every consumer behind it, on desk-tools/51 and the verification-flow work it waits for.
+
+From version 12:
+
+- The `depends:` entry on desk-tools/51 becomes a `feathers:` ordering notice. desk-tools/39,
+  /42, /43 and /45 stay in `depends:` unchanged (/39 and /42 from the token containment and role
+  migration amendment, /45 from the candidate and priority amendment, /43 from the program spec).
+- Row 10 requires parity for the coordinator, intake, worker and review roles. The verify role
+  joins the same comparison whenever its prose adapter is present on the tree under test.
+  Only when the adapter is absent does the test report that role's parity `unavailable`, under
+  the existing rule that an unqualified role stays explicitly unavailable and five-role parity
+  is never claimed from mocks.
+- This brief owns the registration. Presence is read from the declaration desk-tools/51
+  delivers (row 10 names it), never from a file name and never from whether anything
+  registered the adapter. A read or parse failure is could-not-check and fails the row. The verify role's
+  binding under tools/desk/internal/deskclient registers a present adapter, and a tree that
+  holds the adapter without registering and comparing it fails row 10. If desk-tools/51 has
+  delivered when this brief is picked up, its implementer registers the adapter and row 10
+  compares all five roles.
+- All five roles still launch through the shared supervisor and keep their lease, stop, usage
+  and unchanged-wait behaviour (rows 1 to 9 and I1 are unchanged). The verify role's discrete
+  binding still composes the canonical verify queue (/45).
+- With the adapter absent, this brief does not change the verify role's skill recipe.
+
+The follow-on holds in either landing order. If desk-tools/51 lands first, this brief's
+implementer meets a present adapter and row 10 fails until it is registered and compared. If
+desk-tools/51 lands second, its change adds the declaration, and
+`TestDeskPlannerParity` (planned), already on main, fails on that change until the verify role is registered and
+compared. So the role cannot stay `unavailable` once the adapter is on the tree, and no
+hand-off note stands in for the check. desk-tools/51 records its side of this in its own
+follow-on section. Rows 1 to 9 and I1, the gate and the earlier amendments are unchanged.
+
+Version 13 (17 November 2026) tightens the same row and changes nothing else: presence is
+keyed on the declaration, so moving it to another file cannot read as absent, and a read
+failure fails closed.
 
 ## Interactive Kubernetes consumer — 20 October 2026
 
