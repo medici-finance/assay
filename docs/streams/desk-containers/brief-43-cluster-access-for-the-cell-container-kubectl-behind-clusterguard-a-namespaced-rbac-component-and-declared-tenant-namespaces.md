@@ -48,7 +48,7 @@ design-fit:
 # Brief 43 — Cluster access for the cell container: kubectl behind clusterguard, a namespaced RBAC component, and declared tenant namespaces
 
 ## Context
-files: containers/base/Dockerfile, containers/base/check.sh (new), containers/k8s/components/cell-cluster-access/kustomization.yaml (new), containers/k8s/components/cell-cluster-access/rbac.yaml (new), containers/k8s/components/cell-cluster-access/network.yaml (new), containers/k8s/components/cell-cluster-access/check.sh (new), containers/k8s/components/cell-cluster-access/check.mutate.sh (new), containers/k8s/components/cell-cluster-access/README.md (new), containers/cell/entrypoint.sh, containers/secrets.md, containers/README.md
+files: containers/base/Dockerfile, containers/base/check.sh (new), containers/k8s/components/cell-cluster-access/kustomization.yaml (new), containers/k8s/components/cell-cluster-access/rbac.yaml (new), containers/k8s/components/cell-cluster-access/network.yaml (new), containers/k8s/components/cell-cluster-access/check.sh (new), containers/k8s/components/cell-cluster-access/check.mutate.sh (new), containers/k8s/components/cell-cluster-access/README.md (new), containers/cell/entrypoint.sh, containers/secrets.md, containers/README.md, tools/desk/cmd/clusterguard/main.go, tools/desk/internal/deskkit/rosterconfig.go
 facts:
 - The base manifests run each desk as a StatefulSet under ServiceAccount `desk-compat` in namespace
   `assay-desks`, with `automountServiceAccountToken: false` on the account and the pods
@@ -160,7 +160,9 @@ contract says a desk window must never export (Context).
 Recommendation: **A**. clusterguard states that RBAC on the API server is the binding control,
 and Decision 1 has fixed that grant; C can tighten the client side later as its own brief.
 
-**Ruling:** not yet given.
+**Ruling (2026-12-05): A.** Given by the driver on https://github.com/medici-finance/assay/pull/8551#issuecomment-7446709059
+The entrypoint sets each window's opt-in as option A states, and Task 3 amends clusterguard's
+contract text for the cell container only.
 
 ## Ground rules
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
@@ -184,8 +186,12 @@ and Decision 1 has fixed that grant; C can tighten the client side later as its 
    variable (`CELL_NAMESPACES`, comma-separated). The entrypoint refuses a declared namespace the
    rendered RoleBindings do not cover, and refuses to start when its own namespace is the verify
    namespace or a declared one, so the declaration and the grant cannot drift apart silently.
-   Each window's clusterguard opt-in is set as Decision 2 rules, together with the contract
-   amendment that ruling names.
+   Per Decision 2 (ruled A), the entrypoint gives the verify-desk window
+   `ASSAY_ALLOW_CLUSTER=mutate` and the other four `=1` when namespaces are declared, nothing
+   otherwise. The same change amends the contract comment in `tools/desk/cmd/clusterguard/main.go`
+   and the note on `EnvAllowCluster` in `tools/desk/internal/deskkit/rosterconfig.go`: the
+   never-export rule stands everywhere except the cell container, whose one cluster credential is
+   its own projected ServiceAccount credential. clusterguard's code is unchanged.
 4. **The checker.** `check.sh` renders the component with kustomize and fails on any of: a
    ClusterRole or ClusterRoleBinding; a rule on `pods/exec`, `pods/attach` or
    `pods/portforward`; a rule on `secrets` other than `get` in a declared namespace (so any
