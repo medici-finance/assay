@@ -231,5 +231,41 @@ RISK-VALUE: DERIVED — public and operator-endpoint vars = GH_TOKEN, GITHUB_TOK
 RISK-VALUE: DERIVED — derived-enterprise vars = GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN @ statusgen/claimdecay_github.go:85 — a host guessed from origin gets only an enterprise credential, so a lookalike host never receives the github.com token; content unchanged.
 RISK-VALUE: NAMED, NOT DERIVED — githubDecayClient Timeout = 30s @ statusgen/claimdecay_github.go:59 and githubDecayMaxPages = 1000 @ statusgen/claimdecay_github.go:54 — reversible operational knobs, not changed by the delivery, ranked last.
 
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayNoStoredLogin$' . > "$o" && grep -F -- '--- PASS: TestDecayNoStoredLogin ' "$o")` | pass exit=0 sandbox=container-netns | sha256:b514dee5226d | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout=90s -v -run '^TestDecayTokenStaysOnItsHost$' . > "$o" && grep -F -- '--- PASS: TestDecayTokenStaysOnItsHost ' "$o")` | pass exit=0 sandbox=container-netns | sha256:4d49385845dd | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:3ec1ad2776cbab2990fffeb026c2475f3855e315d525104eaf9d81e85b21858e
+Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8478 run=9ac84ab2a3c7e76163578c75ec03190ab2db727345ee6a91998ecc7dba505a56 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=9ac84ab2a3c7e76163578c75ec03190ab2db727345ee6a91998ecc7dba505a56 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 tree=sha256:3ec1ad2776cbab2990fffeb026c2475f3855e315d525104eaf9d81e85b21858e witness=sha256:a747ebc784e0e7448aedcc33eccbf37aa086426375f428d8097124a8631f6d99 opened=2026-12-05T04:07:06Z closed=2026-12-05T04:08:34Z before=receipt after=check-verifier
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 3 | `sh tools/desk/scripts/forge-ban.sh` | pass exit=0 | sha256:9b3a514adc90 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 4 | `statusgen --root . --consumers --brief forge-neutral/49 --base "$(git merge-base refs/remotes/origin/main HEAD)"` | pass exit=0 | sha256:ca3bdfd2882f | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Verification-Attestation: medici-finance/assay#8478 run=9ac84ab2a3c7e76163578c75ec03190ab2db727345ee6a91998ecc7dba505a56 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/forge-neutral/brief-49-retire-claim-decay-stored-github-login-fallback.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+**VERIFY: BLOCKED** — rows 1, 2 and 3 pass; row 4 exits 0 but corroborates nothing at merged main (0 corroborated, 10 unchecked), held on its check-definition (medici-finance/assay#5564 open). No obligation was observed failing.
+
+Re-verification by claude-opus-5-5 (strong, non-implementer) at merged main 9354d68a5d0c, statusgen v1.0.98, verify-runner v1.0.98 image named above (digest-only reference, the house release pin), KUBECONFIG=/dev/null, forge token variables unset, declared verifier Git environment. Delivery: PR 5391, merge 32f85d97060e, first parent 6bceac0fa40e, second parent 877a9a25c1d7. The Verify section is byte-identical at the delivery merge and at this source, so no row was amended after delivery. Rows 1 and 2 ran in the container admission bracket (network none, read-only root, fresh module cache, bracket-digest verdict=match). Rows 3 and 4 ran on the host through statusgen verifyrun with a row selector.
+
+Row 2 passes in the admitted container again. Since the 2026-11-25 run, commit b35e60917dee (issue medici-finance/assay#5014) made the claim-decay test fixture clear the admitted row's git pins before it sets its explicit tokens; no assertion changed, and the production file statusgen/claimdecay_github.go is unchanged since the 2026-11-25 source. The environment hold tracked in medici-finance/assay#7022 does not reproduce at this source.
+
+Row 3 at 9354d68a5d0c reads 70 sites (desk 41, statusgen 29), class a statusgen=20, exit 0. The scan script is unchanged since the first parent. Its Expect pins counts to the pickup source, so the same script was also run on exported trees: the first parent reads 75 sites, statusgen 39, class a statusgen=31; the delivery merge reads 74, 38 and 30. That is the Expect's one fewer subprocess. The later drop at main comes from other work and is no /18 cutover claim.
+
+Row 4 exits 0 under statusgen v1.0.98, where earlier releases exited 2 with COULD-NOT-CHECK, but the observation is the same: the merge-base of origin/main and HEAD is HEAD itself, every one of the ten consumer entries prints UNCHECKED ("unchanged since the merge-base"), and the summary reads 0 corroborated, 0 disproved, 10 unchecked. The zero exit is not coverage, so the witness cell's pass is not credited here. The row's Expect says the delivery and its first parent must be pinned for post-merge verification; the command does not pin them. The repair is the reviewed check-definition change tracked in medici-finance/assay#5564 (next actor: brief owner).
+
+Supplemental, no acceptance credit: the row 3 and row 4 commands were each re-run once on the host, outside verifyrun, only to read their output; the output digests equal the witness cells above (9b3a514adc90 and ca3bdfd2882f). At main, statusgen/claimdecay_github.go has no os/exec import, executable lookup or subprocess; its only "gh" text is a comment at line 9.
+
+Fail-first: the host rows ran with --fail-first --delivering-commit 32f85d97060e, and verifyrun reported no risk-bearing row among them, so each base cell reads not-selected. Fail-first is owed on no row: risk fields are all no, and no row is marked risk-bearing, live, mutating or end-to-end.
+
+RISK-VALUE: DERIVED — public and operator-endpoint vars = GH_TOKEN, GITHUB_TOKEN @ statusgen/claimdecay_github.go:83 — Task 1 requires these explicit names and this order unchanged; the delivery diff leaves the line as context.
+RISK-VALUE: DERIVED — derived-enterprise vars = GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN @ statusgen/claimdecay_github.go:85 — a host guessed from origin gets only an enterprise credential, so a lookalike host never receives the github.com token; content unchanged.
+RISK-VALUE: NAMED, NOT DERIVED — githubDecayClient Timeout = 30s @ statusgen/claimdecay_github.go:59 and githubDecayMaxPages = 1000 @ statusgen/claimdecay_github.go:54 — reversible operational knobs, not changed by the delivery, ranked last.
+
 ## Review
 Gate: model. Apply the security-review skill to the authentication lookup boundary and trace selected tokens to the existing request sink. Confirm the CLI path is absent, explicit tokens stay on their current host, missing data remains unavailable and every parent obligation remains. The original /18 delivery is still partial after this contribution.
