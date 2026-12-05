@@ -33,7 +33,7 @@ facts:
 - At the pinned main there are four review lanes, existing advisory design-fit and architectural fitness tests; no calibrated performance/architecture routing policy exists.
 - Review finding identity, scope and rounds retain their existing owner; required acceptance evidence and budget accounting do not depend on optional telemetry.
 - Risk answers are all `no` because this slice is opt-in, advisory and revertible through configuration (Task 4), prepares offline work only and begins live routing solely after a recorded scoped human approval (`gate: human`). It still edits the lane-routing and ready-aggregation code that decides which reviews count; the security lane weighs that surface at review, and the answers are re-derived from the actual changed files at pickup.
-- This brief implements only its Task; the profile spec remains a draft and actual model/data use requires a permitted scoped budget.
+- This brief implements only its Task; the profile spec is the plan of record, and actual model/data use requires a permitted scoped budget.
 
 layering: pure assessment contracts/evaluation in tools/desk/internal/reviewprofile; deskkit and existing commands adapt inputs/effects. No controller, credential store, general service or parallel finding ledger. Task and Verify exercise that boundary.
 
