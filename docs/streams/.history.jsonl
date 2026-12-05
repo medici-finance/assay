@@ -712,3 +712,7 @@
 {"ts":"2026-12-05T13:18:30Z","brief":"composability/01","from":"implemented","to":"verified","sha":"5a6d13685578ceb996fe6b40ecab37f442368143"}
 {"ts":"2026-12-05T13:18:30Z","brief":"derived-board/12","from":"implemented","to":"verified","sha":"5a6d13685578ceb996fe6b40ecab37f442368143"}
 {"ts":"2026-12-05T13:18:30Z","brief":"desk-tools/58","from":"implemented","to":"verified","sha":"5a6d13685578ceb996fe6b40ecab37f442368143"}
+{"ts":"2026-12-05T13:38:22Z","brief":"build-less-brittle/12","from":"verified","to":"done","sha":"18c295fd7649d2044a138f491ec9550334c27385"}
+{"ts":"2026-12-05T13:38:22Z","brief":"composability/01","from":"verified","to":"done","sha":"18c295fd7649d2044a138f491ec9550334c27385"}
+{"ts":"2026-12-05T13:38:22Z","brief":"derived-board/12","from":"verified","to":"done","sha":"18c295fd7649d2044a138f491ec9550334c27385"}
+{"ts":"2026-12-05T13:38:22Z","brief":"desk-tools/58","from":"verified","to":"done","sha":"18c295fd7649d2044a138f491ec9550334c27385"}
