@@ -66,7 +66,7 @@ facts:
   key that resolves outside the cell, so a key read straight from `/run/secrets` fails it.
 - The cells root defaults to `${XDG_DATA_HOME}/assay/cells` (docs/cellctl.md line 64), which in
   desk-base is on the `/work` volume. The Claude login is keyed on `HOME` (`/work`); the Codex login
-  is checked under `<cell>/home/.codex` (docs/cellctl.md line 791). Both are on the volume, so one
+  is checked in the `.codex` directory of the cell's own home (docs/cellctl.md line 791). Both are on the volume, so one
   login survives restarts.
 - `cellctl up --cockpit herdr` opens each role window as a herdr tab (`herdr tab create`,
   `herdr pane run`); `auto` falls back to tmux (docs/cellctl.md, cockpit section). herdr v0.9.5
