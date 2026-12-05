@@ -1,4 +1,4 @@
-# Rehearsal records (build-less-brittle/13)
+# Rehearsal records
 
 Two synthetic incidents for `docs/incident-refactor-run.md`. Each directory is a standalone Go
 module (its own `go.mod`, so `go test ./...` in `tools/desk` never reaches it) carrying the
