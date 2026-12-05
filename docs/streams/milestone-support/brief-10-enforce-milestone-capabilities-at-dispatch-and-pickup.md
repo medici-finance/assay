@@ -115,3 +115,199 @@ The wrong-but-plausible delivery is the mutation named in each Verify row. Each 
 ## Review
 
 Gate: human, derived from the declared risks. Independent review checks compatibility and consumer-flow evidence. No reviewer/worker stamp, release permission or acceptance receipt is created by this authoring change.
+
+## Proposed milestone dispatch and pickup admission — pending human ruling
+
+**Proposal only. This appendix claims no implementation, no Task or Verify change, no
+Evidence and no lifecycle credit.** The brief is human-gated, and its decision issue is
+open with no ruling. This appendix gives the concrete design that the Human decision
+section asks for, so the maintainer can accept it, correct it or hold it. Until an
+unedited human ruling names this proposal, nothing here changes dispatch, claim, pickup or
+resume behavior, a reader capability, or a worker or coordinator procedure.
+
+### Architecture pickup and source coverage
+
+Manual bootstrap at source commit `76a42880d7402753e595157fde2d17fc79b3b292`, brief
+`assay:assay:milestone-support:10`, authored revision 1. All three dependencies are on
+main with status `implemented`: /07 (readiness), /08 (trailers and claims) and /09
+(subjects and rulings). The authoring baseline said that public `statusgen/workref` and
+`statusgen/readercaps` did not exist. Both exist now, and this design consumes them. The
+table lists the source contracts that were inspected. None of them is a new approval.
+
+| Source | What the design relies on |
+|---|---|
+| `statusgen/evaluation` (`EvaluateReadiness`, `ReadinessResult`, `Eligibility`, `EdgeVerdict`) | The canonical S-eligibility result. Each brief carries a verdict (`eligible`, `held`, `eligible-with-notice`) with typed holds. A start gate is satisfied only when the milestone is `supported` and accepted for the exact subject. `blocked` or a cycle makes it `unsatisfied`. Anything else is `could-not-check`. Start gates come only from the brief's own `requires-milestones`. A milestone's own prerequisites are never copied onto its contributors. Nil `Milestones` keeps the legacy projection. |
+| `statusgen/readercaps` (`Assess`, `Requirements`, `Observation`, `Result`) and `readercaps/tree` (`Check`) | The pure peer assessment, with results `supported`, `unsupported` or `could-not-check`. `tree.Check` reads the requirements that stream indexes and briefs declare. |
+| `statusgen/workref` (`Subject`, `SameSubject`, `BriefSubject`) | The exact-subject comparison from /09. Revision zero never equals a positive revision, and a milestone subject never equals a brief subject. |
+| `tools/desk/internal/deskkit/workselection.go` (`BriefSubject`, `WorkSelection.Validate`, `CheckWorkOperation`, `EncodeClaimSubject`) | The /08 selection and claim subject. `Validate` already repeats its check at the effect boundary. `CheckWorkOperation` refuses negotiated work when a peer lacks `brief-v4` or `qualified-brief-subject-v1`, and reports it as unverifiable when the peer cannot be read. |
+| `tools/desk/internal/deskkit/briefschemagate.go` (`ReaderCapabilities`, `RefuseIfTreeV2BelowV1`) | The desk advertisement lists only `syntax` and `preflight`. `milestone-v1` is not advertised. deskboard, deskclaim, deskevidence and deskpr call the tree gate. deskdispatch does not. |
+| `tools/desk/cmd/deskdispatch` (`dispatch`, `validateCallerPreconditions`, `pickupAdmit`, `resolveResume`, `briefDecisionHold`, `admitAndClaim`) | The order today is: caller preconditions and the exec-tier refusal, which run on a dry run too; then the context pickup recheck, which holds or refuses before any claim; then resume resolution; then the dry-run return; then the decision hold; then the repair-admission lease and the item claim; then worktree creation and launch. |
+| `tools/desk/internal/loopengine/claim.go` (`Claim`) | The loop claim already refuses negotiated work without a selected durable subject. Missing or unreachable work evidence fails closed. |
+| `tools/desk/cmd/deskboard/admission.go` (`applyBriefAdmission`) | The board-side exec-tier and decision filters. Held rows stay visible with a typed reason. |
+| `statusgen` package `main` (stream loading, milestone record loading, acceptance reads, `--eligibility --json`) | The only host adapter that builds `EligibilityInput` from a tree. It is not importable. Its JSON output carries no source revision and no brief version. |
+
+Two facts decide the shape of the design. First, `milestone-v1` is unadvertised, so on
+main every opted-in stream's records stay unread and every milestone start requirement
+is `could-not-check`. The design therefore holds opted-in work and leaves legacy work
+unchanged. It cannot be exercised end to end on a live tree until /14. Second, the
+canonical eligibility host adapter is in an unimportable package, so deskdispatch can
+reach the canonical result only through a supplied output or a moved adapter.
+Re-deriving the milestone graph inside desk-tools is the duplication the brief forbids.
+
+### Bounded design to rule on
+
+The design adds one pure decision function and binds it at the boundaries that exist
+today. It adds no binary, daemon, subprocess seam, store, queue or acceptance authority.
+
+1. **One pure admission decision.** `tools/desk/internal/deskkit` gains
+   `MilestoneAdmission(bound MilestoneBinding, current MilestoneObservation)
+   MilestoneVerdict`. `MilestoneBinding` is what the selection saw: the `BriefSubject`
+   (UUID, version, repository, commit, path), the source revision of the tree that was
+   read, the declared `readercaps.Requirements` for the start operation, and the
+   start-gate refs. `MilestoneObservation` is a fresh read of the same things, plus the
+   current `evaluation.Eligibility` and start-gate verdicts for that brief, the
+   `readercaps.Result` for each participating peer, and the stream or brief lifecycle
+   state. The verdict is `admit`, `hold` or `refuse`, with a reason from a closed list.
+   The function reads nothing, claims nothing and launches nothing.
+2. **The decision rules, applied in order.**
+   - The subject is a milestone, or is not a brief: `refuse milestone-not-a-task`. A
+     milestone is an outcome, never a worker task.
+   - Any peer assessment is `unsupported`: `refuse capability-unsupported`. This is a
+     requirement failure, so the work stops before the claim.
+   - Any peer assessment is `could-not-check`, or the observation is missing: `hold
+     capability-unknown`. Unknown support fails closed.
+   - `workref.SameSubject` is false between bound and current, or the source revision
+     changed: `hold revision-changed`.
+   - The stream or brief is paused, parked or otherwise not in a dispatchable status:
+     `hold stream-parked`.
+   - A start gate is `unsatisfied` or `could-not-check`, which covers outstanding,
+     revoked, superseded and unknown acceptance: `hold acceptance-missing`, naming the
+     milestone ref.
+   - Otherwise the result is `admit`. The function never reads a milestone's own
+     `requires-milestones`, so a final-only prerequisite on an unrelated milestone never
+     blocks an independent contributor.
+   - A brief with no start gates, in a stream that has not opted in, gets `admit` from
+     this check, and every legacy check still runs exactly as it does today.
+3. **Eligibility source: the open fork, with a recommendation.**
+   - **(A) Recommended: move the host adapter into an importable package.** Move the
+     tree-to-`EligibilityInput` assembly (stream loading, milestone records, acceptance,
+     start gates) out of statusgen `main` into a public statusgen package. statusgen
+     `main` and deskdispatch then call the same function in process, so there is one
+     adapter. This is the in-process library call the layering line asks for. It is the
+     larger change. statusgen output stays byte-identical, and a guarded test proves it.
+   - **(B) Supplied receipt.** `statusgen --eligibility --json` gains the source commit
+     and per-brief subject version. deskdispatch takes that output through an explicit
+     flag, as `--context-receipt` works today, and re-reads it before the claim. The
+     change is smaller, but it adds a file contract and a flag, and the pre-claim
+     re-read still needs a statusgen run on the dispatch host.
+   - Under either option, an absent or unreadable source is `hold capability-unknown`,
+     never `admit`.
+4. **Where the decision runs.**
+   - *Selection.* `deskboard` `applyBriefAdmission` gains a `HeldByMilestone` filter
+     that calls the same function. Held rows stay visible with their reason. It filters
+     only and claims nothing.
+   - *Immediately before claim, start and resume.* deskdispatch gains `milestoneAdmit`.
+     It runs once after `pickupAdmit`, so a dry run reports the verdict, and again with a
+     fresh observation right before `admitAndClaim`. A `hold` prints `dispatch HELD on
+     milestone admission`, records zero claims and zero starts, and exits with the
+     existing hold code. A `refuse` uses the existing refusal path. The resume path
+     (`--pr`) does the same re-read. The decision hold and the exec-tier refusal are
+     untouched.
+   - *Pickup without the selector.* `loopengine.Config` gains an optional admission
+     hook. When it is set, `Claim` calls it before `Acquire`. A hook error is
+     unverifiable and claims nothing. The worker's pickup path calls the same deskkit
+     function on the packet's binding, so a caller that skips deskboard and deskdispatch
+     still meets the check.
+5. **Packets and procedures.** The worker packet gains a "Milestone admission" section
+   with the bound subject, source revision, required capabilities and verdict. It tells
+   the worker that pickup re-runs the deskkit check. The worker never parses the
+   milestone graph. The worker-desk and the-desk SKILL procedures gain three rules: never
+   hand-dispatch a milestone-held row; take the held reason from deskdispatch or
+   deskboard output; never assign a milestone as a worker task. Role identity, capacity,
+   claim generation, human gates and the no-ambient-auth rule are unchanged.
+6. **`tools/desk/internal/dispatchkit/`.** The brief plans this package, but the design
+   does not create it. The decision function lives in deskkit beside `WorkSelection`,
+   where the Verify row 2 test runs, and the deskdispatch binding is a thin file in
+   `cmd/deskdispatch`. A ruling can ask for the package instead.
+
+### Preserved actor, subject, revocation and effect-admission rules
+
+- **Actor.** No identity, App or role gains authority. Dispatch still runs as the same
+  role, under the same claim generation, capacity and human-gate checks. The decision
+  hold keeps its current fail-open read. The milestone check is separate and fails
+  closed. No bot or App comment can satisfy a milestone acceptance.
+- **Subject.** Admission binds the exact `BriefSubject` and source revision that the
+  selection read, and compares them with `workref.SameSubject`. A missing revision never
+  matches a requested one, and a milestone subject never matches a brief subject. A
+  normalized legacy id never stands in for a typed, revisioned subject.
+- **Revocation.** Outstanding, revoked, superseded or unknown acceptance never satisfies
+  a start gate. The observation is re-read immediately before the claim and at pickup,
+  so a revocation or version change after the queue read holds the work. A stale
+  snapshot never authorizes a launch.
+- **Effect admission.** The check can only subtract: it turns `admit` into `hold` or
+  `refuse`, and never admits work that another gate holds. It does not advertise
+  `milestone-v1`, accept an outcome or create an acceptance receipt. It does not consult
+  the agentic admission evaluator in `deskkit/admission.go`, which stays inactive behind
+  its own human gate.
+
+### Acceptance cases for implementation
+
+All cases use fake transports, fake forge reads and in-memory trees. None performs a
+live dispatch or activates a role loop.
+
+| Verify test | Case | Mutation that must turn it red |
+|---|---|---|
+| `TestMilestoneDispatch` | Legacy brief, no start gates, through the real dispatch entrypoint: one claim, one start. | The milestone check holds legacy work. |
+| `TestMilestoneDispatch` | Start gate accepted for the exact subject: one claim, one start. | Positive control. |
+| `TestMilestoneDispatch` | Peer assessment `could-not-check`: hold, zero claims, zero starts. | `could-not-check` is treated as `supported`. |
+| `TestMilestoneDispatch` | Peer assessment `unsupported`: refusal before the claim. | The refusal runs after the claim acquire. |
+| `TestMilestoneDispatch` | Brief version or source commit changes between selection and claim: hold, zero claims. | The pre-claim re-read reuses the selection snapshot. |
+| `TestMilestoneDispatch` | Paused or parked stream: hold, zero claims. | The lifecycle hold is dropped from the observation. |
+| `TestMilestoneDispatch` | An unrelated milestone's final-only prerequisite is unaccepted, and the contributor has no start gate on it: admitted. | The milestone's own `requires-milestones` is copied onto contributors. |
+| `TestMilestoneDispatch` | The selected reference is a milestone: refused, zero claims. | Milestone refs pass the subject-kind check. |
+| `TestMilestonePickupRecheck` | Pickup and loop claim called directly, with no deskboard or deskdispatch. Acceptance revoked after the queue read: hold, zero claims. | The pickup check returns the bound verdict instead of re-reading. |
+| `TestMilestonePickupRecheck` | Same bypass; brief version bumped after the queue read: hold. | Revision zero is treated as matching a positive revision. |
+| `TestMilestonePickupRecheck` | Same bypass; the admission hook errors: unverifiable, zero claims. | A hook error is treated as admit. |
+
+The mutations go into `statusgen/testdata/milestone-support/10-mutations.json` with
+concrete commands, as the earlier briefs' manifests do.
+
+### Consumer census and transition
+
+| Consumer | Proposed disposition |
+|---|---|
+| `tools/desk/cmd/deskdispatch/` | fixed-here: `milestoneAdmit` after pickup and right before the claim, the resume re-read, and the packet section. |
+| `tools/desk/cmd/deskboard/admission.go` | fixed-here: the `HeldByMilestone` selection filter. |
+| `tools/desk/internal/deskkit/` (new `milestoneadmission.go`) | fixed-here: the pure decision function and the pickup re-check. |
+| `tools/desk/internal/deskkit/admission.go` | out-of-scope: the agentic admission evaluator. Its own text says dispatch does not consult it and that it activates behind a separate human gate. Milestone admission does not feed it. |
+| `tools/desk/internal/loopengine/` | fixed-here: the optional admission hook in `Claim`. |
+| `tools/desk/internal/dispatchkit/` | not created (design item 6), unless the ruling asks for it. |
+| `plugins/assay/skills/worker-desk/SKILL.md`, `plugins/assay/skills/the-desk/SKILL.md` | fixed-here: consume the reader verdict, never hand-dispatch a held row, never task a milestone. |
+| statusgen eligibility host adapter | fixed-here under either option: moved to a public package with output unchanged (A), or the JSON output gains source commit and subject version (B). |
+| `docs/streams/milestone-support/brief-14-qualify-the-two-binary-rollout-and-prepare-release-adoption.md` | follow-up milestone-support/14: advertising `milestone-v1` and the two-binary rollout. |
+
+### Decision block
+
+**Owner:** the maintainer authorized by the existing /10 decision issue. This gate
+approves how /10 will be implemented. It does not accept any milestone outcome and does
+not advertise any capability.
+
+1. **Accept the bounded implementation with eligibility source A (recommended).** This
+   authorizes the pure deskkit decision function and its closed reasons; the pre-claim,
+   resume and pickup re-reads; the board filter; the packet section and procedure
+   edits; moving the statusgen host adapter into an importable package; and the actor,
+   subject, revocation and effect-admission rules above. To choose source B instead,
+   reply "1 with source B".
+2. **Request corrections.** Name the rule, call site, consumer or preserved rule to
+   change. Implementation stays held until a revised proposal.
+3. **Hold.** Leave /10 at `todo`, and say what evidence or ownership is needed before
+   another proposal.
+
+Exact ruling needed: an unedited human comment on the existing decision issue that names
+`milestone-support/10`, the proposal PR and its head, and `DR-milestone-support-10`,
+selects one option, and states any corrections. The reserved record id is
+`DR-milestone-support-10`. If the proposal is accepted, the ruling is transcribed into a
+decision-v1 record with alternatives, consequences and a ruling link that can be
+corroborated, and the brief cites it through its `design:` field before governed
+implementation starts. Nothing in this proposal creates an approved DR, fills
+`decided-by`, records Evidence or advances the lifecycle status.
