@@ -122,7 +122,7 @@ func goldenCases() []goldenCase {
 			stEnv(dry, "desk", "scrub", "worker-desk", "--harness", "codex"),
 		}},
 		{name: "desk-policy", policy: true, steps: []goldenStep{
-			stEnv(dry, "desk", "example", "pr-review-desk"),
+			stEnv(dry, "desk", "example", "review-desk"),
 			stEnv(dry, "desk", "example", "worker-desk"),
 			stEnv(dry, "desk", "example", "worker-desk", "--model", "glm-5.3-flash[1m]"),
 			stEnv(dry, "desk", "example", "worker-desk", "--model", "x", "--set"),
@@ -190,7 +190,13 @@ func goldenCases() []goldenCase {
 			st("new", "x", "--container-config", "<ROOT>/none.json"),
 			st("new", "x", "--forge", "bogus"),
 		}},
-		{name: "check", steps: []goldenStep{st("check", "example"), st("check", "example", "<ROOT>/claude-config"), st("check", "scrub")}},
+		{name: "check", setup: func(t *testing.T, w *cliWorld) {
+			// The recorded scrubbed check reports a mode violation. MkdirAll
+			// honors umask, so establish this negative control explicitly.
+			if err := os.Chmod(filepath.Join(w.cellsRoot, "scrub", "home", ".config", "assay"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, steps: []goldenStep{st("check", "example"), st("check", "example", "<ROOT>/claude-config"), st("check", "scrub")}},
 		{name: "cadence", steps: []goldenStep{
 			st("cadence", "example", "status"),
 			st("cadence", "example", "stop", "worker-desk"),
@@ -437,6 +443,47 @@ func noDeskdDiff(cell string) deliberateDiff {
 		stderrAppend: noDeskdNote(cell), why: whyNoDeskdPane}
 }
 
+const whyLabels = "#6127: a house cell's install ensures the forge label set and check reports it; with no roster role bound in the fixture world, new prints NOT ENSURED with its finish command and check adds one could-not-check row"
+
+// labelExpectation is shared by the frozen shell oracle and pre-migration Go
+// transcript adapters. It is expected output, independent of the implementation.
+func labelExpectation(name, repo string) string {
+	b, err := os.ReadFile(filepath.Join("../../../cellctl/testdata/parity", name+".txt"))
+	if err != nil {
+		panic(err)
+	}
+	return strings.ReplaceAll(string(b), "<repo>", repo)
+}
+
+// labelsNotEnsured is the line `new --kind house` adds after the scaffold line on
+// the fixture world, whose cell roster binds no role yet.
+func labelsNotEnsured(repo string) string {
+	return labelExpectation("labels-new", repo)
+}
+
+func labelsNewDiff(cell string) deliberateDiff {
+	scaffolded := "[new] scaffolded <ROOT>/cells/" + cell + " (house cell) — cellctl check " + cell + ", then cellctl desk " + cell + " <role>\n"
+	return deliberateDiff{code: 0, stdoutReplace: func() []string { return []string{scaffolded, scaffolded + labelsNotEnsured("o/r")} },
+		stderrReplace: []string{"", ""}, why: whyLabels}
+}
+
+func labelsCheckDiff() deliberateDiff {
+	return deliberateDiff{code: 1, stdoutReplace: func() []string {
+		// The map is initialized in every helper subprocess too, from arbitrary cwd.
+		// Read shared fixture bytes only when the transcript comparison needs them.
+		row := "  MISS  root example-org/example-repo carries docs/streams/\n"
+		return []string{row, row + labelExpectation("labels-check", "")}
+	}, stderrReplace: []string{"", ""}, why: whyLabels}
+}
+
+const whyIntakePin = "a freshly scaffolded cell pins the intake role to a strong tier (DESK_MODEL_intake_desk=opus), so show reports that one role line from the new pin instead of the default"
+
+func intakePinShowDiff() deliberateDiff {
+	return deliberateDiff{code: 0, stdoutReplace: func() []string {
+		return []string{"[show] model intake-desk=sonnet (cell.env DESK_MODEL_DEFAULT)\n", "[show] model intake-desk=opus (cell.env DESK_MODEL_intake_desk)\n"}
+	}, stderrReplace: []string{"", ""}, why: whyIntakePin}
+}
+
 func unknownCmd(name string) string {
 	return shapeErr("unknown command \"" + name + "\" for \"cellctl\"")
 }
@@ -444,6 +491,21 @@ func unknownCmd(name string) string {
 func shapeErr(msg string) string { return "cellctl: " + msg + "\nRun 'cellctl --help' for usage.\n" }
 
 var deliberateDiffs = map[string]deliberateDiff{
+	// #6127: the house install's labels step and check's labels row.
+	"check/0":              labelsCheckDiff(),
+	"check/1":              labelsCheckDiff(),
+	"new-house/0":          labelsNewDiff("fresh"),
+	"new-trailing-value/0": labelsNewDiff("f1"),
+	"new-trailing-value/1": labelsNewDiff("f2"),
+	"new-trailing-value/3": labelsNewDiff("f3"),
+	"new-trailing-value/4": labelsNewDiff("f4"),
+	"new-trailing-value/5": labelsNewDiff("f5"),
+
+	// A new house cell pins the intake role to a strong tier, so `show` on a
+	// freshly scaffolded cell reports it. Every other byte and all stderr still must match.
+	"new-house/1":          intakePinShowDiff(),
+	"new-trailing-value/2": intakePinShowDiff(),
+
 	"check/2": {code: 1, stdoutReplace: func() []string {
 		return []string{"cockpit: herdr (auto: on PATH)", "cockpit: tmux (scrubbed auto: private socket)"}
 	}, stderrReplace: []string{"", ""}, why: "scrubbed display support: check reports the actual private tmux process surface unless Herdr is explicitly selected; all other bytes remain equal"},
@@ -471,8 +533,8 @@ var deliberateDiffs = map[string]deliberateDiff{
 	"kind-whole-line/1": noDeskdDiff("example"),
 	"kind-whole-line/9": noDeskdDiff("scrub"),
 	"desk-scrubbed/2": {code: 0, stdoutReplace: func() []string {
-		return []string{bashQuote(`Invoke the "assay:worker-desk" skill now.`), bashQuote(codexStandingPrompt("worker-desk", codexSupervisionPrompt(`Invoke the "assay:worker-desk" skill now.`)))}
-	}, stderrReplace: []string{"", ""}, why: "#2696, #3324: scrubbed Codex argv carries native admission and shared supervision guidance; all other bytes remain equal"},
+		return []string{bashQuote(`Invoke the "assay:worker-desk" skill now.`), bashQuote(codexStandingPrompt("worker-desk", codexSupervisionPrompt(`Invoke the "assay:worker-desk" skill now.`+codexStampPrompt)))}
+	}, stderrReplace: []string{"", ""}, why: "#2696, #3324, #6706: scrubbed Codex argv carries native admission, the mode-split stamp reminder and shared supervision guidance; all other bytes remain equal"},
 
 	// Maintenance adds wipe to cache diagnostics; all other transcript bytes stay identical.
 	"cache-enabled/0": {code: 3, why: "cache wipe is now supported", stderrReplace: []string{"status|clean|recover", "status|clean|wipe|recover"}},
@@ -480,7 +542,8 @@ var deliberateDiffs = map[string]deliberateDiff{
 	"cache-enabled/2": {code: 3, why: "cache wipe is now supported", stderrReplace: []string{"status|clean|recover", "status|clean|wipe|recover"}},
 	// #2879 records the compiler-cache trim age in the policy and the trimmed
 	// entries and bytes in every report; the policy also carries the consumers'
-	// GOFLAGS (-trimpath by default); all other transcript bytes stay identical.
+	// GOFLAGS (-trimpath by default) and, since #7275, the managed GOTMPDIR
+	// opt-in; all other transcript bytes stay identical.
 	"cache-enabled/3": {code: 6, stdoutReplace: cacheTrimFields, stderrReplace: []string{"", ""}, why: "#2879: reports carry the build trim age and trimmed bytes"},
 	"cache-enabled/4": {code: 0, stdoutReplace: cacheTrimFields, stderrReplace: []string{"", ""}, why: "#2879: reports carry the build trim age and trimmed bytes"},
 	"version-flag/0":  {code: 0, stderr: "", why: whyNoEcho},
@@ -533,13 +596,41 @@ var deliberateDiffs = map[string]deliberateDiff{
 	"cells-root-spellings/2": {code: 3, stderr: unknownCmd("--cells-root=<ROOT>/cells"), why: whyParseText},
 	"cells-root-spellings/3": {code: 2, stderr: unknownCmd("--cells-root=<ROOT>/cells"), why: whyParseText + "; " + whyHookBlocks},
 	"cells-root-spellings/4": {code: 2, stderr: unknownCmd("-cells-root"), why: whyParseText + "; " + whyHookBlocks},
+
+	// #5877 adds the peer kind, so every refusal that lists the kinds names it; all other
+	// transcript bytes stay identical.
+	"show-refusals/2":       peerKindDiff(kindListOld, kindListNew),
+	"desk-refusals/4":       peerKindDiff(kindListOld, kindListNew),
+	"set-refusals/6":        peerKindDiff(kindListOld, kindListNew),
+	"kind-whole-line/4":     peerKindDiff(kindListOld, kindListNew),
+	"kind-whole-line/3":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/7":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/8":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/10":    peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/11":    peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"new-refusals/1":        peerKindDiff(kindProseOld, kindProseNew),
+	"new-trailing-value/10": peerKindDiff(kindProseOld, kindProseNew),
 }
 
-// cacheTrimFields is the #2879 report change, plus the policy's default GOFLAGS, as old/new
-// replacement pairs.
+const (
+	kindListOld  = "k8s|house|container|scrubbed, got"
+	kindListNew  = "k8s|house|container|scrubbed|peer, got"
+	kindNeedsOld = "(k8s|house|container|scrubbed)"
+	kindNeedsNew = "(k8s|house|container|scrubbed|peer)"
+	kindProseOld = "k8s, house, container or scrubbed, got"
+	kindProseNew = "k8s, house, container, scrubbed or peer, got"
+)
+
+// peerKindDiff is the #5877 refusal-text change: the kind list gains peer, exit 3 unchanged.
+func peerKindDiff(from, to string) deliberateDiff {
+	return deliberateDiff{code: 3, stderrReplace: []string{from, to}, why: "#5877: the kind list gains peer"}
+}
+
+// cacheTrimFields is the #2879 report change, plus the policy's default GOFLAGS and managed
+// GOTMPDIR (#7275), as old/new replacement pairs.
 func cacheTrimFields() []string {
 	return []string{
-		`"minimum_free_bytes":10737418240}`, `"minimum_free_bytes":10737418240,"build_max_age_seconds":86400,"goflags":"-trimpath"}`,
+		`"minimum_free_bytes":10737418240}`, `"minimum_free_bytes":10737418240,"build_max_age_seconds":86400,"goflags":"-trimpath","gotmpdir":true}`,
 		`"reclaimed_logical_bytes":0,`, `"reclaimed_logical_bytes":0,"trimmed_build_entries":0,"trimmed_build_bytes":0,`,
 	}
 }
@@ -621,45 +712,47 @@ func TestCLINonHelpParity(t *testing.T) {
 	if g.BaseSHA == "" || len(g.Cases) == 0 {
 		t.Fatal("golden file has no base_sha or no cases")
 	}
+	bin := cellctlBinary(t)
 	for _, c := range cases {
-		want, ok := g.Cases[c.name]
-		if !ok {
-			t.Errorf("case %s has no recorded transcript", c.name)
-			continue
-		}
-		got := runGoldenCase(t, cellctlBinary(t), c)
-		got = append([]cliRun(nil), got...)
-		want = append([]cliRun(nil), want...)
-		for i := range got {
-			got[i].Stdout, got[i].Stderr = hostNorm(got[i].Stdout), hostNorm(got[i].Stderr)
-		}
-		for i := range want {
-			want[i].Stdout, want[i].Stderr = hostNorm(want[i].Stdout), hostNorm(want[i].Stderr)
-		}
-		if len(got) != len(want) {
-			t.Errorf("case %s: %d steps recorded, %d run", c.name, len(want), len(got))
-			continue
-		}
-		for i := range want {
-			key := fmt.Sprintf("%s/%d", c.name, i)
-			if d, ok := deliberateDiffs[key]; ok {
-				same := got[i].Code == want[i].Code && got[i].Stdout == want[i].Stdout && got[i].Stderr == want[i].Stderr
-				if same {
-					t.Errorf("%s is listed as a deliberate difference but matches the pre-migration transcript: drop the entry", key)
-				}
-				if !diffHolds(d, got[i], want[i]) {
-					t.Errorf("%s %v: the deliberate difference (%s) no longer holds\n  exit   want %d got %d\n  stdout want %q got %q\n  stderr want %q\n         got  %q",
-						key, want[i].Args, d.why, d.code, got[i].Code, want[i].Stdout, got[i].Stdout, d.stderr, got[i].Stderr)
-				}
-				continue
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			want, ok := g.Cases[c.name]
+			if !ok {
+				t.Fatalf("case %s has no recorded transcript", c.name)
 			}
-			if got[i].Code != want[i].Code || got[i].Stdout != want[i].Stdout || got[i].Stderr != want[i].Stderr {
-				t.Errorf("case %s step %d %v diverges from the pre-migration transcript (%s)\n"+
-					"  exit   want %d got %d\n  stdout want %q\n         got  %q\n  stderr want %q\n         got  %q",
-					c.name, i, want[i].Args, g.BaseSHA, want[i].Code, got[i].Code,
-					want[i].Stdout, got[i].Stdout, want[i].Stderr, got[i].Stderr)
+			got := runGoldenCase(t, bin, c)
+			got = append([]cliRun(nil), got...)
+			want = append([]cliRun(nil), want...)
+			for i := range got {
+				got[i].Stdout, got[i].Stderr = hostNorm(got[i].Stdout), hostNorm(got[i].Stderr)
 			}
-		}
+			for i := range want {
+				want[i].Stdout, want[i].Stderr = hostNorm(want[i].Stdout), hostNorm(want[i].Stderr)
+			}
+			if len(got) != len(want) {
+				t.Fatalf("case %s: %d steps recorded, %d run", c.name, len(want), len(got))
+			}
+			for i := range want {
+				key := fmt.Sprintf("%s/%d", c.name, i)
+				if d, ok := deliberateDiffs[key]; ok {
+					same := got[i].Code == want[i].Code && got[i].Stdout == want[i].Stdout && got[i].Stderr == want[i].Stderr
+					if same {
+						t.Errorf("%s is listed as a deliberate difference but matches the pre-migration transcript: drop the entry", key)
+					}
+					if !diffHolds(d, got[i], want[i]) {
+						t.Errorf("%s %v: the deliberate difference (%s) no longer holds\n  exit   want %d got %d\n  stdout want %q got %q\n  stderr want %q\n         got  %q",
+							key, want[i].Args, d.why, d.code, got[i].Code, want[i].Stdout, got[i].Stdout, d.stderr, got[i].Stderr)
+					}
+					continue
+				}
+				if got[i].Code != want[i].Code || got[i].Stdout != want[i].Stdout || got[i].Stderr != want[i].Stderr {
+					t.Errorf("case %s step %d %v diverges from the pre-migration transcript (%s)\n"+
+						"  exit   want %d got %d\n  stdout want %q\n         got  %q\n  stderr want %q\n         got  %q",
+						c.name, i, want[i].Args, g.BaseSHA, want[i].Code, got[i].Code,
+						want[i].Stdout, got[i].Stdout, want[i].Stderr, got[i].Stderr)
+				}
+			}
+		})
 	}
 	if len(g.Cases) != len(cases) {
 		t.Errorf("golden file holds %d cases, the table has %d: regenerate or remove the stale ones", len(g.Cases), len(cases))

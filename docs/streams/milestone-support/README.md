@@ -32,13 +32,13 @@ Existing independent human, review, verification and adoption gates remain in fo
 | 02 | [Negotiate reader capabilities through one shared contract](brief-02-negotiate-reader-capabilities-through-one-shared-contract.md) | 1 | M | implemented | — | — |
 | 03 | [Load and validate versioned milestone records](brief-03-load-and-validate-versioned-milestone-records.md) | 2 | M | verified | 2026-11-02 assay-verifier-app[bot] @ fede422ee8a5 (forge-identity) | — |
 | 04 | [Add negotiated brief schema and prefixed authoring](brief-04-add-negotiated-brief-schema-and-prefixed-authoring.md) | 2 | M | verified | 2026-11-02 assay-verifier-app[bot] @ cd08e97833cb (forge-identity) | — |
-| 05 | [Build the combined milestone and brief dependency graph](brief-05-build-the-combined-milestone-and-brief-dependency-graph.md) | 3 | M | implemented | — | — |
-| 06 | [Bind milestone acceptance to existing evidence and decisions](brief-06-bind-milestone-acceptance-to-existing-evidence-and-decisions.md) | 4 | M | todo | — | — |
-| 07 | [Evaluate milestone readiness through the canonical eligibility API](brief-07-evaluate-milestone-readiness-through-the-canonical-eligibility-api.md) | 5 | M | todo | — | — |
-| 08 | [Normalize PR trailers and claims through the shared resolver](brief-08-normalize-pr-trailers-and-claims-through-the-shared-resolver.md) | 3 | M | todo | — | — |
-| 09 | [Preserve workflow subjects and human rulings across aliases](brief-09-preserve-workflow-subjects-and-human-rulings-across-aliases.md) | 4 | M | todo | — | — |
+| 05 | [Build the combined milestone and brief dependency graph](brief-05-build-the-combined-milestone-and-brief-dependency-graph.md) | 3 | M | verified | 2026-11-04 assay-verifier-app[bot] @ 7f61cff94b18 (forge-identity) | — |
+| 06 | [Bind milestone acceptance to existing evidence and decisions](brief-06-bind-milestone-acceptance-to-existing-evidence-and-decisions.md) | 4 | M | implemented | — | — |
+| 07 | [Evaluate milestone readiness through the canonical eligibility API](brief-07-evaluate-milestone-readiness-through-the-canonical-eligibility-api.md) | 5 | M | implemented | — | — |
+| 08 | [Normalize PR trailers and claims through the shared resolver](brief-08-normalize-pr-trailers-and-claims-through-the-shared-resolver.md) | 3 | M | implemented | — | — |
+| 09 | [Preserve workflow subjects and human rulings across aliases](brief-09-preserve-workflow-subjects-and-human-rulings-across-aliases.md) | 4 | M | implemented | — | — |
 | 10 | [Enforce milestone capabilities at dispatch and pickup](brief-10-enforce-milestone-capabilities-at-dispatch-and-pickup.md) | 6 | M | todo | — | — |
-| 11 | [Project milestone state into stream views and deskboard](brief-11-project-milestone-state-into-stream-views-and-deskboard.md) | 6 | M | todo | — | — |
+| 11 | [Project milestone state into stream views and deskboard](brief-11-project-milestone-state-into-stream-views-and-deskboard.md) | 6 | M | verified | 2026-11-21 assay-verifier-app[bot] @ 2aafcfe485c7 (claude-opus-5-5) | — |
 | 12 | [Preserve milestone scope and identity in history and exports](brief-12-preserve-milestone-scope-and-identity-in-history-and-exports.md) | 6 | M | todo | — | — |
 | 13 | [Trace and report a selected milestone through canonical readers](brief-13-trace-and-report-a-selected-milestone-through-canonical-readers.md) | 7 | M | todo | — | — |
 | 14 | [Qualify the two-binary rollout and prepare release adoption](brief-14-qualify-the-two-binary-rollout-and-prepare-release-adoption.md) | 8 | M | todo | — | — |

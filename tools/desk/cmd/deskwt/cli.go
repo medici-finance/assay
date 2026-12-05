@@ -25,23 +25,28 @@ type wtCLI struct {
 // wtCall is one parsed invocation: the verb and that verb's typed options. Nothing in it
 // has been validated beyond its type; every domain rule stays in the handler.
 type wtCall struct {
-	verb     string
-	add      addOpts
-	remove   removeOpts
-	prune    pruneFlags
-	maintain maintainOpts
-	objects  objectsOpts
-	role     roleFlags
+	verb                      string
+	reviewHome, reviewAttempt string
+	add                       addOpts
+	remove                    removeOpts
+	prune                     pruneFlags
+	maintain                  maintainOpts
+	objects                   objectsOpts
+	role                      roleFlags
+	stranded                  strandedOpts
 }
 
 type addOpts struct {
 	name, branch, base, upstream, role, lockSession, adoptRun string
-	detach, dryRun                                            bool
+	detach, dryRun, handoffBrief, verifyParent                bool
+	// siblings are the declared sibling repositories a --verify-parent home gets
+	// read-only merged-main snapshots of (#7972).
+	siblings []string
 }
 
 type removeOpts struct {
-	path   string
-	dryRun bool
+	path, claimRepo string
+	dryRun          bool
 }
 
 // pruneFlags carries the duration knobs as the operator's text: runPrune owns their
@@ -99,10 +104,20 @@ func wtBindings() map[string][]cli.Binding {
 				"the shared checkout's identity"),
 			boolean("dry-run", "print the lifecycle-hook plan (HOOK after_create: ...) and touch nothing"),
 			str("lock-session", "", "lock the new worktree for this live session id, in role-init's lock-reason format"),
+			boolean("handoff-brief", "with --adopt-run: resume this session's earlier worker checkout for the brief delivered by this PR"),
 			str("adopt-run", "", "with --upstream: adopt an existing home stamped with this run key when it is proven finished "+
 				"(registered, unlocked, clean incl. untracked, on --branch at the pinned --base) instead of refusing it"),
+			boolean("verify-parent", "with --detach: place the home in its own per-run parent "+
+				"(<repo-root>/.claude/worktrees/verify-<key>/tracker-<name>) so ../<sibling> resolves to that run's snapshots"),
+			{Key: "sibling", Flag: "sibling", Kind: cli.StringArray, Default: []string(nil),
+				Usage: "with --verify-parent: snapshot this sibling repository's merged main (refs/remotes/origin/main) read-only " +
+					"into the per-run parent (`NAME`, repeatable)"},
 		},
-		"remove": {boolean("dry-run", "print the lifecycle-hook plan (HOOK before_remove: ...) and touch nothing")},
+		"remove": {
+			boolean("dry-run", "print the lifecycle-hook plan (HOOK before_remove: ...) and touch nothing"),
+			str("claim-repo", "", "owner/name of the repository a dispatched home's claim was taken in, for a home "+
+				"that predates recorded claim namespaces; it must agree with any namespace the home records"),
+		},
 		"prune": {
 			str("repo", "", "run against this repo root instead of the current directory"),
 			str("interval", "", "if set (e.g. 30m), loop: sweep every interval instead of once"),
@@ -135,6 +150,9 @@ func wtBindings() map[string][]cli.Binding {
 		},
 		"role-init":  roleBindings(),
 		"role-clean": roleBindings(),
+		"stranded": {
+			str("repo", "", "report on this repo instead of the current directory"),
+		},
 	}
 }
 
@@ -223,12 +241,15 @@ func newWtCLI(env wtCLI, argv []string) *cobra.Command {
 		func(v *cli.Values, a []string) wtCall {
 			return wtCall{add: addOpts{name: a[0], branch: v.String("branch"), detach: v.Bool("detach"), base: v.String("base"),
 				upstream: v.String("upstream"), role: v.String("role"), dryRun: v.Bool("dry-run"),
-				lockSession: v.String("lock-session"), adoptRun: v.String("adopt-run")}}
+				lockSession: v.String("lock-session"), adoptRun: v.String("adopt-run"), handoffBrief: v.Bool("handoff-brief"),
+				verifyParent: v.Bool("verify-parent"), siblings: v.Strings("sibling")}}
 		}))
 	root.AddCommand(verb("remove <path>", "remove a proven-safe worktree (there is no --force)", removeLong, cobra.ExactArgs(1),
 		func(v *cli.Values, a []string) wtCall {
-			return wtCall{remove: removeOpts{path: a[0], dryRun: v.Bool("dry-run")}}
+			return wtCall{remove: removeOpts{path: a[0], dryRun: v.Bool("dry-run"), claimRepo: v.String("claim-repo")}}
 		}))
+	root.AddCommand(verb("review-exited <checkout> <dispatch-ref>", "acknowledge reviewer exit and saved evidence for a confirmed review", "Run from the checkout base (the repository the checkout was cut from, which may differ from the PR's repository) after the reviewer exits and its evidence has been saved. Attempts retirement now, which also waits for the prune idle window (60 minutes by default), so a fresh exit usually queues. Prune retries when the checkout becomes eligible.", cobra.ExactArgs(2),
+		func(_ *cli.Values, a []string) wtCall { return wtCall{reviewHome: a[0], reviewAttempt: a[1]} }))
 	root.AddCommand(verb("prune", "sweep stale worktrees, locks, branches and caches under the safety gates", pruneLong, cobra.NoArgs,
 		func(v *cli.Values, _ []string) wtCall {
 			return wtCall{prune: pruneFlags{repo: v.String("repo"), interval: v.String("interval"), reclaim: v.Bool("reclaim-stale-locks"),
@@ -256,6 +277,10 @@ func newWtCLI(env wtCLI, argv []string) *cobra.Command {
 	}
 	root.AddCommand(verb("role-init [<role>]", "provision (or reuse) a desk role's own locked, wired worktree; prints its path last", roleLong, cobra.MaximumNArgs(1), role))
 	root.AddCommand(verb("role-clean [<role>]", "unlock and remove a desk role's worktree under remove's guards", roleLong, cobra.MaximumNArgs(1), role))
+	root.AddCommand(verb("stranded", "report out-of-prefix worktrees with an ownerless lock, and the git commands that clear the clean, pushed ones (read only)", strandedLong, cobra.NoArgs,
+		func(v *cli.Values, _ []string) wtCall {
+			return wtCall{stranded: strandedOpts{repo: v.String("repo")}}
+		}))
 	return root
 }
 
@@ -309,6 +334,8 @@ func execute(c wtCall) error {
 		return runAdd(c.add)
 	case "remove":
 		return runRemove(c.remove)
+	case "review-exited":
+		return runReviewExited(c.reviewHome, c.reviewAttempt)
 	case "prune":
 		return runPrune(c.prune)
 	case "maintain":
@@ -319,6 +346,8 @@ func execute(c wtCall) error {
 		return runRoleInit(c.role)
 	case "role-clean":
 		return runRoleClean(c.role)
+	case "stranded":
+		return runStranded(c.stranded)
 	}
 	return deskkit.Unverifiable("deskwt: no handler for verb "+c.verb, nil)
 }
@@ -348,7 +377,20 @@ func guardedExecute(c wtCall) error {
 // Help prose, one verb per command. It is the text the retired single usage screen carried,
 // split so each `deskwt <verb> --help` prints its own verb's contract.
 const (
-	addLong = `add --base <full-commit> --upstream <full-remote-ref> checks that the remote ref
+	addLong = `add --detach --verify-parent [--sibling NAME]... places a verifier home in its own
+per-run parent, <repo-root>/.claude/worktrees/verify-<key>/tracker-<name> (key = the name less
+a leading "verify-"), under the prefix the path guard already admits. The parent is created
+with an exclusive mkdir, so two runs never share one. Each --sibling is extracted read-only into
+verify-<key>/<NAME> from the tree of that sibling repository's refs/remotes/origin/main, read
+from its object store (the checkout beside this one; never its working tree, and add does not
+fetch; regular and executable files only, no symlinks or submodules), so ../<NAME>
+from the home resolves to this run's snapshot. An empty per-run module cache,
+verify-<key>/.modcache, goes with it. The parent and each snapshot carry an inert .git file,
+so git run in them fails with "not a git repository" instead of reaching the shared checkout.
+remove and prune delete the whole parent once its home is gone and it holds only its marker,
+the cache, that .git file and the snapshots the marker names.
+
+add --base <full-commit> --upstream <full-remote-ref> checks that the remote ref
 resolves to that commit before allocating. It checks out the immutable commit with
 --no-track, then sets branch tracking separately; a failed tracking setup rolls back
 the new worktree. --upstream requires a fully qualified refs/remotes/ ref and is
@@ -398,6 +440,11 @@ reason format (` + "`session=<id>`" + `), so prune holds it from its first secon
 --reclaim-stale-locks / --reap-dead-sessions retire it only once that session's roster beacon
 is stale. A lock that cannot be taken and verified rolls the worktree back.
 
+add --handoff-brief (worker PR resumes with --adopt-run) can continue this session's
+earlier brief checkout at the confirmed PR head. The previous brief claim must be
+released. A matching session, worker dispatch receipt, local delivery trailer and
+owned PR claim are required. The checkout keeps its index and in-progress merge.
+
 add --adopt-run <run key> (resume only: needs --upstream) hands back a FINISHED home instead
 of refusing it — the existing target, or the worktree holding --branch — when it carries that
 worktree-scoped assay.runKey, is registered and unlocked, sits on --branch at exactly the
@@ -427,7 +474,14 @@ old or missing one is not proof the session is gone), one naming no session, git
 "initializing" lock — is refused with exit 5 and the tree is left untouched; a clean, pushed
 tree of a dead session is reaped by ` + "`deskwt prune --reap-dead-sessions`" + ` instead, once the tree
 has been idle past --min-idle (1h by default; run it with --dry-run first, it sweeps every
-ownerless tree). This is the end-of-PR step for a session that made its own home:
+ownerless tree). A dispatched home (one recording assay.runKey) is refused while its claim
+is held or unreadable, and its lock is no bar once the claim is released. The claim is read in
+the repository the home records (assay.claimRepo): this checkout's origin, or, for a
+cross-repository verifier's home, its tracking repository on origin's forge host. A home that
+predates recorded claim namespaces is unreadable until --claim-repo <owner/name> names the
+repository its dispatch claimed in (a worker or review dispatch: this checkout's origin; a
+cross-repository verifier: its tracking repository); naming the wrong one can free a live
+run's home, and every other gate still applies. This is the end-of-PR step for a session that made its own home:
 ` + "`deskwt add <name> --lock-session <id>`" + ` at the start, ` + "`deskwt remove <path>`" + ` once the PR is
 pushed and the tree is clean.
 
@@ -468,7 +522,8 @@ role-clean unlocks and removes it under the same safety guards as remove.
 
 <role> is EVERY desk role desktoken mints (desk, worker, reviewer, verifier, issue-loop,
 intake-loop), spelled either as that token role or as the loop name deskboot boots
-(the-desk, worker-desk, pr-review-desk, verify-desk, intake-desk); --role <role> is the
+(the-desk, worker-desk, review-desk, verify-desk, intake-desk; a retired spelling such as
+pr-review-desk still resolves); --role <role> is the
 same thing spelled as a flag. --repo-root names the checkout to provision FROM (default:
 the working directory). The shared checkout's index and user.* config are never touched:
 the identity lands in the NEW worktree's own config, and the one shared-config write is
@@ -510,9 +565,11 @@ Every sweep ALSO runs the CELL-CACHE pressure pass (Step D, default ON; --no-cac
 for each marked cell Go-cache root under the cells root (--cells-root, then $CELLS_ROOT,
 then the compiled per-user default) it runs the managed cache's own pressure check —
 reclaiming over the byte budget or under the free-space floor, and trimming over the
-high-water mark (75% of budget). Active consumer records protect mod/, gopath/ and whole
+high-water mark (75% of budget) or inside the launch free-space margin (floor plus a quarter
+of budget). Active consumer records protect mod/, gopath/ and whole
 roots; a trim removes build/ entries oldest first down to the low-water mark (60% of budget
-by default), plus any past the policy's trim age, and never one younger than the trim
+by default), plus any past the policy's trim age (inside the free-space margin alone it takes
+exactly the bytes the margin is short instead), and never one younger than the trim
 safety floor (2h by default) — and it reaps a cache root whose owning directory this same sweep removed,
 gated on the root's lease set re-read under its own lock at act time. The pass is SILENT
 when every cache is within policy; the summary gains a cache segment only when it
@@ -550,7 +607,15 @@ reachable from its upstream or from refs/remotes/origin/main. Its stale local br
 deleted with it (non-force ` + "`git branch -d`" + `) so the next add cuts fresh from origin. A live
 session's lock holds its worktree unconditionally, and anything dirty, unpushed or
 unverifiable is LISTED with the reason and left. Pair it with --dry-run first: that prints
-the full plan — path, session, REAP/KEEP, reason — and changes nothing.`
+the full plan — path, session, REAP/KEEP, reason — and changes nothing.
+
+A DISPATCHED home records its run's claim key (worktree config assay.runKey), and that claim
+decides ownership ahead of any lock, in every arm: while the claim is held the tree is held
+(locked or not); once it is released a lock left on the tree (a bare one included, but never
+git's "initializing" lock) no longer holds it, and the safety gates above decide. A claim
+listing that cannot be read holds the tree. A tree with no run key is judged as before. The
+run key is read from the tree's own admin entry when another entry cannot be inventoried, and
+a tree whose own entry cannot be confirmed either way is held.`
 
 	rootLong = `deskwt — safe worktree lifecycle and coordinated offline Git maintenance.
 

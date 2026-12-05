@@ -14,16 +14,18 @@ description: >-
 For one objective answer: what must be `done` before it can go live, and what
 can be done now to move it forward. The answer is a page with:
 
-- the six-line monthly progress chart first;
+- the six-line monthly progress chart first, under any stall statement;
+- banked evidence; burn beside scope growth;
 - separate seven-day and four-week movement boards, with evidence-backed focus;
 - outcome context in details;
 - the prerequisite graph, showing only work that is not fully done;
 - the critical path;
 - a ranked move list, where each move is tied to one node and the role that owns it.
 
-Combine existing readers with recorded default-branch history; never invent progress.
+Combine existing readers with recorded default-branch history; never invent progress;
+activity is not progress.
 
-## 1. Resolve the objective, then confirm it
+## 1. Resolve the objective
 
 An objective arrives in one of three forms. Each resolves to target briefs:
 
@@ -35,8 +37,10 @@ An objective arrives in one of three forms. Each resolves to target briefs:
 - **Plain language.** Search the stream READMEs of every root (step 2) for the briefs that
   deliver the goal. A wildcard such as `<stream>/*` means every brief in that stream.
 
-**Show the resolved target list and get confirmation before walking.** A wrong target makes
-every later step wrong. Do not walk an unconfirmed guess.
+An explicit target, a unique match, or the same target the driver already selected is
+confirmed for this read-only walk. Proceed and show the resolved list on the page. When
+two plausible targets deliver materially different outcomes and the records do not
+settle which was requested, ask which outcome the driver wants.
 
 ## 2. Read every root at its fetched default branch
 
@@ -48,7 +52,7 @@ every later step wrong. Do not walk an unconfirmed guess.
   Two rules apply:
   - Never regenerate or check out in a shared checkout.
   - Keep the basename. Cross-repo `gates:` resolve through a sibling directory with that name.
-- **Record the SHAs.** Note each root's SHA. The page cites them.
+- **Record the SHAs.** The page cites each root's SHA.
 - **Unreadable roots.** A root that cannot be fetched or read is **`could-not-check`**, never
   empty. Name it on the page.
 
@@ -57,7 +61,7 @@ every later step wrong. Do not walk an unconfirmed guess.
 Run `statusgen --root <dir> --launch --launch-target <id>` in each materialised root. The
 transitive `depends:` closure, with live status, comes from the root that owns the target.
 
-`target "<id>" not found in any stream`: check freshness (step 2 removes a stale tree), then the two-digit id, then every fetched root. `--launch` reads one root; try all before reporting not-found.
+`target "<id>" not found in any stream`: check freshness, the two-digit id, then every fetched root. `--launch` reads one root; try all before reporting not-found.
 
 ## 4. Stitch the graph across roots
 
@@ -83,7 +87,8 @@ transitive `depends:` closure, with live status, comes from the root that owns t
   it returns. Match a PR to a node by its `Brief: <stream>/<NN>` trailer, by its
   `Cross-repo-brief: <alias>:<stream>/<NN>` trailer (a cross-repo dispatch, whose PR lives in a
   different repo from the brief), or else by the brief id in its title.
-- **Progress evidence and baseline.** Follow [Report presentation](references/report.md); keep supporting evidence separate from canonical lifecycle state.
+- **Progress evidence and baseline.** Follow [Report presentation](references/report.md) and
+  [Progress measures](references/progress.md); keep evidence separate from lifecycle state.
 - **Claims.** Use the list verb of the repo's dispatch-claim helper. Claim keys have three forms:
   `<repo>--<stream>--<NN>` for a same-repo brief, `<alias>--<stream>--<NN>` for a cross-repo
   brief (keyed under the tracking alias), and `<repo>--issue-<N>` for issue-shaped work. A node
@@ -91,7 +96,7 @@ transitive `depends:` closure, with live status, comes from the root that owns t
 - **Stale board views.** `deskboard dispatch` / `awaiting` read the configured working trees. If
   those are behind the fetched branch, take status from step 3, not from them.
 - **Stage pressure.** `statusgen --bottleneck --json` or `deskboard throughput --json` shows it.
-  It is used only to break ties in the ranking.
+  It only breaks ranking ties.
 
 ## 5. Critical path
 
@@ -101,6 +106,10 @@ transitive `depends:` closure, with live status, comes from the root that owns t
   - `verified` or `done`: 0.
 - **The path.** The critical path is the heaviest chain ending at a target. Report one path per
   target and the overall heaviest. If you change the weights, state the change on the page.
+- When asked which prerequisites could follow launch, read the acceptance criteria, evidence
+  and existing rulings. Identify what would fail at launch without each candidate. Report
+  supported changes as proposals alongside the recorded graph. Bring the driver only a
+  remaining decision about the outcome or acceptable risk.
 
 ## 6. Ranked moves
 
@@ -110,22 +119,24 @@ Each move names one node and one owning role:
 |------|------|
 | worker | dispatch a `todo` that is `eligible`, unclaimed and has no open PR; a live claim is shown as in flight, not as a move |
 | review | review or flip an open PR on the node, Evidence PRs included |
-| verify | verify an `implemented` node on merged main when no Evidence PR or live verifier claim exists; flag a verifier claim held long with no Evidence PR |
-| driver | a `gate: human` node whose PASS Evidence awaits sign-off, an open `needs-decision`, or a merge |
+| verify | verify an `implemented` node on merged main when no Evidence PR or live verifier claim exists. Flag a long-held verifier claim with no Evidence PR. For a `gate: human` node with landed PASS Evidence, prepare the missing card or obtain the required independent stamp from its owner |
+| driver | a ready sign-off card with its required Evidence, an open `needs-decision`, or a merge ready for that identity. Link the actionable item. If the decision screen routes an item to another role, cite the screen result and list the next move under that named role |
 | desk | an authoring gap: a `depends:`/`gates:` ref that resolves to no brief on any read board, or a part of the objective no brief covers |
 
 Rank the moves in this order:
 
-1. moves on the critical path;
-2. then by the number of not-done closure nodes the move unblocks;
-3. then by stage pressure.
+1. standing obstacles;
+2. moves on the critical path;
+3. then by the number of not-done closure nodes the move unblocks;
+4. then by stage pressure.
 
 ## 7. The page
 
-Read [Report presentation](references/report.md) before writing the HTML. It defines the
-plain-language titles, six-line progress chart (three weekly readings plus seven daily),
-movement and outcome views, report comparisons, blockers, graph and evidence coverage;
-hide only `done` nodes from the graph and retain `verified` work awaiting final approval.
+Read [Report presentation](references/report.md) and
+[Progress measures](references/progress.md) before writing HTML. They define the titles,
+stall statement, six-line chart, banked evidence, burn and growth, movement and outcome
+views, comparisons, blockers, obstacles, graph and coverage; hide only `done` nodes
+and retain `verified` work awaiting final approval.
 Write the self-contained report outside repositories and never commit it.
 
 ## Boundaries

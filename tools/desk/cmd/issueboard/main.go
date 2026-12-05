@@ -259,6 +259,11 @@ func runLane(sub string, set *cli.Set, stdout, stderr io.Writer, pre func(io.Wri
 	}
 	projection := issueflow.Projection(v.String("projection"))
 	toFilter := v.String("to")
+	if toFilter != "" {
+		// A loop name (`review-desk`, or its retired alias `pr-review-desk`) names the same
+		// inbox as its App role, so `--to review-desk` and `--to reviewer` sweep one inbox.
+		toFilter = deskkit.FoldAddressee(toFilter)
+	}
 	if !issueflow.Valid(projection) || (projection != issueflow.Full && sub != "issues") ||
 		(projection == issueflow.Inbox && toFilter == "") || (projection == issueflow.WorkReady && toFilter != "") {
 		fmt.Fprintln(stderr, "refused: --projection requires issues and a supported population; inbox requires --to; work-ready excludes --to")

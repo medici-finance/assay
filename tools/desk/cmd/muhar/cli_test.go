@@ -28,6 +28,8 @@ var (
 	binOnce sync.Once
 	binPath string
 	binErr  error
+	// binDir is removed by TestMain when the test process exits.
+	binDir string
 )
 
 // toolBinary builds this package's binary once per test process.
@@ -39,6 +41,7 @@ func toolBinary(t *testing.T) string {
 			binErr = err
 			return
 		}
+		binDir = dir
 		out := filepath.Join(dir, "muhar")
 		if runtime.GOOS == "windows" {
 			out += ".exe"
@@ -166,7 +169,8 @@ func TestCLIHelpOffline(t *testing.T) {
 			before := snapshotTree(root)
 			for _, args := range forms {
 				cmd := exec.Command(bin, args...)
-				cmd.Dir, cmd.Env = work, env
+				cmd.Env = env
+				startIn(cmd, work)
 				var out, errb bytes.Buffer
 				cmd.Stdout, cmd.Stderr = &out, &errb
 				if err := cmd.Run(); err != nil {

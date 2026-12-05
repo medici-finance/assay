@@ -183,6 +183,10 @@ type site struct {
 // site. The three kinds map onto the three instrument states: only siteRepoPath
 // can be corroborated or disproved here.
 func classifySite(root, raw string) site {
+	return classifySiteUsing(root, raw, resolveSitePath)
+}
+
+func classifySiteUsing(root, raw string, resolve func(string, string) ([]string, error)) site {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return site{Kind: siteProse, Reason: "empty site"}
@@ -197,7 +201,7 @@ func classifySite(root, raw string) site {
 	if !pathish(tok) {
 		return site{Kind: siteProse, Reason: "names a component in prose, not a path this root can resolve"}
 	}
-	matches, err := resolveSitePath(root, tok)
+	matches, err := resolve(root, tok)
 	if err != nil {
 		return site{Kind: siteProse, Token: tok, Reason: err.Error()}
 	}
@@ -405,7 +409,7 @@ func consumersCheck(root string, streams []*Stream) (problems, notices []string)
 			// residue no machine can settle is written for a human to weigh
 			// (F-impl-claims-unproven, recommendation 2).
 			if open && !strings.Contains(bf.Verify, "--consumers") {
-				notice("%s: brief %s carries consumers: but no Verify row runs `statusgen --consumers` — the routing claims are asserted in frontmatter with nothing corroborating them", path, bf.Brief)
+				notice("%s: brief %s carries consumers: but no Verify row runs `statusgen --consumers` — the routing claims are asserted in frontmatter with nothing corroborating them (the bare row `statusgen --consumers --brief %s` also re-runs after the merge, pinned to the delivery its Evidence marker or its single `Brief:` trailer commit names)", path, bf.Brief, bf.Brief)
 			}
 			for _, raw := range bf.Consumers {
 				e := parseConsumerEntry(raw)
@@ -599,9 +603,23 @@ func consumersRun(root, base, briefFilter string, derive bool) int {
 	// The instrument says COULD-NOT-CHECK instead,
 	// and names the base that would work.
 	if briefFilter != "" {
+		// On the derived path (no --base, no --delivery) the brief counts as
+		// "in the diff" only when a COMMITTED change puts it there. The
+		// working-tree union exists so a pre-commit local loop is honest; it
+		// must not let the verifier's own uncommitted Evidence insertion turn a
+		// could-not-check into a vacuous exit 0 (issue #5479).
+		inDiff := changedSet
+		if derive {
+			inDiff = map[string]bool{}
+			if committed, cerr := committedPathsSince(root, base); cerr == nil {
+				for _, p := range committed {
+					inDiff[p] = true
+				}
+			}
+		}
 		for _, bf := range briefs {
 			rel, err := filepath.Rel(root, bf.Path)
-			if err != nil || changedSet[filepath.ToSlash(rel)] {
+			if err != nil || inDiff[filepath.ToSlash(rel)] {
 				continue
 			}
 			if derive {
@@ -754,6 +772,19 @@ func selectConsumerBriefs(root string, streams []*Stream, changed map[string]boo
 // claims belong to the branch that wrote them and are UNCHECKED here (see
 // consumerEntriesAtBase).
 func corroborateBrief(root string, streams []*Stream, changed map[string]bool, inherited map[string]bool, bf *BriefFile) []consumerVerdict {
+	return corroborateBriefWithSnapshot(root, streams, changed, inherited, bf, nil)
+}
+
+func corroborateBriefWithSnapshot(root string, streams []*Stream, changed map[string]bool, inherited map[string]bool, bf *BriefFile, snapshot *consumerSnapshot) []consumerVerdict {
+	resolve := resolveSitePath
+	isDir := func(rel string) bool {
+		st, err := os.Stat(filepath.Join(root, rel))
+		return err == nil && st.IsDir()
+	}
+	if snapshot != nil {
+		resolve = snapshot.resolveSitePath
+		isDir = func(rel string) bool { return snapshot.dirs[filepath.ToSlash(rel)] }
+	}
 	var out []consumerVerdict
 	add := func(state, entry, reason string) {
 		out = append(out, consumerVerdict{Brief: bf.Brief, Entry: entry, State: state, Reason: reason})
@@ -777,8 +808,8 @@ func corroborateBrief(root string, streams []*Stream, changed map[string]bool, i
 			// the cheapest way past the gate.
 			add(stateDisproved, raw, "no routing token — end the entry with `: fixed-here`, `: follow-up <stream>/<NN>` or `: out-of-scope (<why>)`; an entry stating no routing claims nothing and can corroborate nothing")
 		case routingFixedHere:
-			st := classifySite(root, e.Site)
-			missing := untouched(root, changed, st.Matches)
+			st := classifySiteUsing(root, e.Site, resolve)
+			missing := untouchedUsing(changed, st.Matches, isDir)
 			switch {
 			case st.Kind != siteRepoPath:
 				add(stateUnchecked, raw, st.Reason)
@@ -798,7 +829,7 @@ func corroborateBrief(root string, streams []*Stream, changed map[string]bool, i
 				// which is what stranded desk-containers/08's debugging.
 				add(stateDisproved, raw, fmt.Sprintf("claims fixed-here but %q fails BOTH checks — tree-lookup: FAILED (no file or directory under the root matches this path/glob) — diff-deletion-lookup: FAILED (no diff entry equals %q exactly, so this is not a delete/rename either) — if this is an authoring PR that only declares a path its implementation will create, route it `follow-up <stream>/<NN>` at the brief itself (the deferred disposition) and flip it to fixed-here in the change that adds the path", st.Token, st.Token))
 			case len(missing) == 0:
-				add(stateCorroborated, raw, directoryEvidence(root, changed, st.Matches))
+				add(stateCorroborated, raw, directoryEvidenceUsing(changed, st.Matches, isDir))
 			case len(missing) == len(st.Matches):
 				add(stateDisproved, raw, fmt.Sprintf("claims fixed-here but fails the diff-lookup check — tree-lookup: OK (resolves to %s) — diff-lookup: FAILED (none of those path(s) appear in the diff) — if this is an authoring PR that only declares the path, route it `follow-up <stream>/<NN>` at the brief itself (the deferred disposition) and flip it to fixed-here in the change that edits the path", strings.Join(st.Matches, ", ")))
 			default:
@@ -813,6 +844,9 @@ func corroborateBrief(root string, streams []*Stream, changed map[string]bool, i
 				switch {
 				case !briefIndex[t]:
 					add(stateDisproved, raw, fmt.Sprintf("routes to follow-up %s, which is not a brief in any stream README", t))
+				case isSelfRoute(t, bf):
+					state, reason := selfRouteVerdict(root, e.Site, changed, resolve, isDir)
+					add(state, raw, reason)
 				case !followUpReferencesBack(streams, t, bf.Brief, bf.Path):
 					add(stateUnchecked, raw, fmt.Sprintf("%s exists but never references %s — coverage is claimed, not shown", t, bf.Brief))
 				default:
@@ -823,7 +857,7 @@ func corroborateBrief(root string, streams []*Stream, changed map[string]bool, i
 			// Most out-of-scope judgements are genuinely unsettleable. This one
 			// sub-case is not: the branch that declares a consumer excluded and
 			// then edits it contradicts itself, and the diff says so outright.
-			if st := classifySite(root, e.Site); st.Kind == siteRepoPath {
+			if st := classifySiteUsing(root, e.Site, resolve); st.Kind == siteRepoPath {
 				if hit := exactlyChanged(changed, st.Matches); hit != "" {
 					add(stateDisproved, raw, fmt.Sprintf("claims out-of-scope but this diff changes %s — the branch contradicts its own exclusion", hit))
 					continue
@@ -838,6 +872,68 @@ func corroborateBrief(root string, streams []*Stream, changed map[string]bool, i
 		}
 	}
 	return out
+}
+
+// isSelfRoute reports whether follow-up target t names the referring brief
+// itself. The referrer is identified by its filename-derived <stream>/<NN> id,
+// which is the same for a brief-v1 and a brief-v2 file, so a v2 brief cannot
+// dodge the check by spelling its `brief:` id hierarchically. That id drops no
+// repo alias (TestAliasDropGuard); followUpReferencesBack keys the referrer the
+// same way. A raw `brief:` equal to t (a v1 id) also counts.
+func isSelfRoute(t string, bf *BriefFile) bool {
+	if short, _, ok := expectedBriefID(bf.Path); ok && short == t {
+		return true
+	}
+	return bf.Brief == t // briefid:raw the v1 id is itself the <stream>/<NN> ref form
+}
+
+// selfRouteVerdict judges a self-route (`follow-up <stream>/<NN>` naming the
+// brief that carries the entry) against the diff (#4560).
+//
+// A self-route defers the site to this brief's own implementation, so the
+// target always exists and always "references back" — those two checks prove
+// nothing about it. Pinned to an unrelated delivery, every self-routed brief
+// used to print the same all-corroborated summary as at its real delivery. The
+// only evidence that the implementation carried the site is the diff, so the
+// site is read the way fixed-here reads it, with one difference in direction:
+//
+//   - every resolved path is touched (or the site is absent but named by the
+//     diff, a delete/rename) → CORROBORATED;
+//   - anything else → UNCHECKED, never CORROBORATED: a prose/foreign/escaping
+//     site the diff cannot judge, a path not yet created, an untouched site, or
+//     a set only partly touched.
+//
+// Untouched is UNCHECKED rather than DISPROVED on purpose. The self-route is
+// the disposition fixed-here's own refusal recommends for an authoring PR that
+// declares a path its implementation will create, and a real delivery may keep
+// a declared site as it is (desktools-v2/47 kept eight documented invocation
+// forms). In a delivery-pinned run a brief whose self-routes are all UNCHECKED
+// corroborates nothing and exits COULD-NOT-CHECK, so the unrelated delivery and
+// the pre-delivery base both fail.
+func selfRouteVerdict(root, raw string, changed map[string]bool, resolve func(string, string) ([]string, error), isDir func(string) bool) (string, string) {
+	st := classifySiteUsing(root, raw, resolve)
+	if st.Kind != siteRepoPath {
+		return stateUnchecked, "self-route: " + st.Reason + " — the diff cannot show this brief carried it"
+	}
+	if len(st.Matches) == 0 {
+		if changed[filepath.ToSlash(strings.TrimSuffix(st.Token, "/"))] {
+			return stateCorroborated, "self-route: path is absent from the tree but present in the diff (deleted/renamed here)"
+		}
+		return stateUnchecked, fmt.Sprintf("self-route: %q resolves to nothing under the root and the diff does not name it — the deferral is still open, not carried", st.Token)
+	}
+	missing := untouchedUsing(changed, st.Matches, isDir)
+	switch {
+	case len(missing) == 0:
+		reason := directoryEvidenceUsing(changed, st.Matches, isDir)
+		if reason == "" {
+			return stateCorroborated, "self-route: carried by this diff"
+		}
+		return stateCorroborated, "self-route: " + reason
+	case len(missing) == len(st.Matches):
+		return stateUnchecked, fmt.Sprintf("self-route to this brief, but the diff touches none of %s — the target brief and its reference-back are the entry itself, so nothing shows this delivery carried the site", strings.Join(st.Matches, ", "))
+	default:
+		return stateUnchecked, fmt.Sprintf("self-route to this brief, but the diff leaves %d of %d path(s) untouched: %s — a site naming a set claims the whole set", len(missing), len(st.Matches), strings.Join(missing, ", "))
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -939,11 +1035,18 @@ func touched(root string, changed map[string]bool, rel string) bool {
 // thinly. Naming the evidence keeps widening visible without rejecting it (the
 // any-match rule for directories is finding 5's fix and is deliberately kept).
 func touchedBy(root string, changed map[string]bool, rel string) []string {
+	return touchedByUsing(changed, rel, func(rel string) bool {
+		st, err := os.Stat(filepath.Join(root, rel))
+		return err == nil && st.IsDir()
+	})
+}
+
+func touchedByUsing(changed map[string]bool, rel string, isDir func(string) bool) []string {
 	rel = filepath.ToSlash(strings.TrimSuffix(rel, "/"))
 	if changed[rel] {
 		return []string{rel}
 	}
-	if st, err := os.Stat(filepath.Join(root, rel)); err != nil || !st.IsDir() {
+	if !isDir(rel) {
 		return nil
 	}
 	prefix := rel + "/"
@@ -962,17 +1065,23 @@ func touchedBy(root string, changed map[string]bool, rel string) []string {
 // the corroboration actually rests on. Returns "" when no resolved path is a
 // directory, which keeps a plain file site's verdict reason empty as before.
 func directoryEvidence(root string, changed map[string]bool, matches []string) string {
+	return directoryEvidenceUsing(changed, matches, func(rel string) bool {
+		st, err := os.Stat(filepath.Join(root, rel))
+		return err == nil && st.IsDir()
+	})
+}
+
+func directoryEvidenceUsing(changed map[string]bool, matches []string, isDir func(string) bool) string {
 	var parts []string
 	for _, m := range matches {
 		rel := filepath.ToSlash(strings.TrimSuffix(m, "/"))
 		if changed[rel] {
 			continue // named outright by the diff; nothing widened
 		}
-		st, err := os.Stat(filepath.Join(root, rel))
-		if err != nil || !st.IsDir() {
+		if !isDir(rel) {
 			continue
 		}
-		hits := touchedBy(root, changed, rel)
+		hits := touchedByUsing(changed, rel, isDir)
 		if len(hits) == 0 {
 			continue
 		}
@@ -1004,9 +1113,16 @@ const maxDirectoryEvidencePaths = 5
 // `docs/streams/*/README.md: fixed-here` says every stream README was updated —
 // and an entry that fixed only part of its set says so by being split.
 func untouched(root string, changed map[string]bool, paths []string) []string {
+	return untouchedUsing(changed, paths, func(rel string) bool {
+		st, err := os.Stat(filepath.Join(root, rel))
+		return err == nil && st.IsDir()
+	})
+}
+
+func untouchedUsing(changed map[string]bool, paths []string, isDir func(string) bool) []string {
 	var out []string
 	for _, p := range paths {
-		if !touched(root, changed, p) {
+		if len(touchedByUsing(changed, p, isDir)) == 0 {
 			out = append(out, p)
 		}
 	}
@@ -1062,15 +1178,9 @@ var pinConsumerBase = func(root, base string) (string, error) {
 
 // A package-level var so tests can substitute a diff without a git fixture.
 var changedPathsSince = func(root, base string) ([]string, error) {
-	out, err := historyGitEnv(exec.Command("git", "-C", root, "diff", "--name-only", base+"...HEAD")).CombinedOutput()
+	paths, err := committedPathsSince(root, base)
 	if err != nil {
-		return nil, fmt.Errorf("git diff --name-only %s...HEAD: %v: %s", base, err, strings.TrimSpace(string(out)))
-	}
-	var paths []string
-	for _, line := range strings.Split(string(out), "\n") {
-		if p := strings.TrimSpace(line); p != "" {
-			paths = append(paths, p)
-		}
+		return nil, err
 	}
 	// Working-tree state: `--porcelain` prefixes each path with a two-column
 	// status code; renames render as "old -> new" and both halves count as
@@ -1085,6 +1195,22 @@ var changedPathsSince = func(root, base string) ([]string, error) {
 					paths = append(paths, p)
 				}
 			}
+		}
+	}
+	return paths, nil
+}
+
+// committedPathsSince is the committed half of changedPathsSince: the
+// three-dot diff alone, with no working-tree state.
+func committedPathsSince(root, base string) ([]string, error) {
+	out, err := historyGitEnv(exec.Command("git", "-C", root, "diff", "--name-only", base+"...HEAD")).CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("git diff --name-only %s...HEAD: %v: %s", base, err, strings.TrimSpace(string(out)))
+	}
+	var paths []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if p := strings.TrimSpace(line); p != "" {
+			paths = append(paths, p)
 		}
 	}
 	return paths, nil

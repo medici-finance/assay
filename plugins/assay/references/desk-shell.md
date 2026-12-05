@@ -81,6 +81,48 @@ git -C /abs/worktree \
 Never `git config user.*` in a linked worktree. The concrete bot name and user id are house
 values — they resolve from the project's house-rules doc, not from here.
 
+## Verifier Git environment
+
+**Mechanism.** A verifier run is launched with a declared Git environment:
+`GIT_CONFIG_GLOBAL` names a fixed, include-free file (the null device),
+`GIT_CONFIG_NOSYSTEM=1`, injected configuration is off (`GIT_CONFIG_COUNT=0`) and
+`GIT_TERMINAL_PROMPT=0`. Every other `GIT_*` variable, whatever its name, and `SSH_ASKPASS`
+are removed from the inherited environment: a list of named variables leaves the rest open
+(`GIT_OBJECT_DIRECTORY`, `GIT_INDEX_FILE` or `GIT_NAMESPACE` redirect what a read resolves,
+`GIT_SSH` or `GIT_EXEC_PATH` put an operator program on the transport path,
+`GIT_SSL_NO_VERIFY` turns TLS verification off). They are removed, never set empty: an empty
+`GIT_CONFIG` makes `git config` report present keys as absent and refuse `--worktree` writes.
+`verifyloop` applies this environment to the runner it spawns, to every Verify row it runs and
+to its own Git calls, the Evidence landing's commit steps and pre-push hook included;
+`deskdispatch --kit verifier` prints the same `unset` and `export` lines in the verifier
+prompt. The operator's global and system configuration, and any `includeIf` rule
+they carry, never reach a verifier run. The verifier home's identity, credential helper and
+remote keys are written into the clone's own config (`deskwt` role-init uses
+`git config --worktree`), never through an `include.path` file.
+
+The repository-authority reader that `statusgen --lint --acceptance-forge` and the outcome
+landing use stays strict. It refuses any include that may affect authority (a `remote`, `url`
+or `extensions` section) as could-not-check. The declared environment changes what the reader
+is given, not what it accepts: with the keys inline and the operator configuration out of
+scope, nothing is left for it to refuse.
+
+**Signal.** A protected-table lint in the verifier lane reports
+`could-not-check repository authority: ... an include may affect authority` while the same
+lint on a CI runner passes. An operator `includeIf` that matches the verifier clone, or an
+`include.path` file in the clone that carries `remote.*` keys, is in scope.
+
+**Correct form.** Start the verifier shell with the declared environment before any Verify
+row:
+
+```
+for v in $(env | sed -n 's/^\([Gg][Ii][Tt]_[A-Za-z0-9_]*\)=.*/\1/p') SSH_ASKPASS; do unset "$v"; done
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=0 GIT_TERMINAL_PROMPT=0
+```
+
+Write the home's keys inline (`git -C <home> config --worktree <key> <value>`). If an
+authority read still reports could-not-check, report it as observed. Never retry by stripping
+or rewriting Git configuration, and never relax the reader.
+
 ## Loop and session markers
 
 **Mechanism.** The loop-role marker and the session marker are read from the environment by the
@@ -144,8 +186,10 @@ The top-level owner waits for every task sharing that scratch, persists required
 outcomes/evidence to the existing canonical destination, reads them back, then calls
 `cellctl scratch <ASSAY_SCRATCH_CELL> ack --id <ASSAY_SCRATCH_ID>
 --receipt <canonical-evidence-reference>` before the final completion message.
-A delegated agent never acknowledges its parent's scratch. Pending evidence and
-resumable work stay protected. No further required output may be created after ack.
+A delegated agent never acknowledges its parent's scratch. Resumable work stays
+protected. A finished task with no receipt keeps its work dir only through a 24-hour
+handoff grace; a sweep then reclaims it, keeping its record, output tail and Git data.
+No further required output may be created after ack.
 On failures, publish required diagnostics before acknowledgment too; the runtime
 retains only its bounded output tail, receipt and result after handoff.
 
@@ -182,6 +226,80 @@ applies to it.
 cross-platform note. The literal path is correct on every platform; what a skill body must
 stop implying is that the `~/` spelling is a unix-only shell expansion rather than a resolved
 Go path.
+
+## HEARTBEAT lease
+
+**Mechanism.** The optional `HEARTBEAT` file in the config home is a dead-man lease: when it
+exists and its mtime is older than 24h, every desk verb refuses (STOP-ALL); when it is absent
+the feature is off. A progressing cell renews a fresh lease, and only a lapsed lease needs a
+human. The renewal is made by the desk tools, never by a desk's own `touch`: when a verb
+completes an outward mutating act the forge confirmed (a branch push, a PR create or edit, a
+review or comment post, an issue file or attach, an Evidence landing, a ready flip), the same
+call that writes the act's audit row re-reads the lease's age and, only if it is still fresh,
+sets its mtime to now; the row ends ` | heartbeat=renewed`. A lease already stale at that
+moment is left stale (` | heartbeat=stale-not-renewed`), and an absent file is never created.
+
+**Signal.** A session reasoning that because it is alive (ticking, reading the board, minting a
+credential, sweeping a quiet queue) the lease should stay fresh; or one about to `touch` the
+file itself after a stale-lease refusal.
+
+**Correct form.** Liveness never renews; only a successful outward act does, and the tools do
+it. A stale-lease refusal is the lease firing: quote it, stand down, and leave the revival to
+the driver (or a cron the driver owns). A desk never creates, touches or deletes `HEARTBEAT`
+by hand.
+
+## Role separation: one config home per role window
+
+**A shared config home gives no separation between roles.** Every desk tool reads a role's
+App key, `apps.env` and token cache from the App-credential search path (`$ASSAY_CONFIG_HOME`,
+then the config home). When one directory holds every role's credential, any window can mint
+any role. A coordinator window can then post a reviewer verdict, and a worker can approve its
+own change. The loop checks below catch a mistake. They do not stop a session that sets its
+own environment.
+
+**Provision.** Give each role window its own `ASSAY_CONFIG_HOME`, with an owner-only mode.
+It holds the App key, `apps.env` entry and token cache of each role that a tool run in that
+window acts as, and no other role's:
+
+| Window | Role keys in its config home | Why each extra key is there |
+|---|---|---|
+| `the-desk` | `desk`, plus `worker` or `verifier` if it dispatches those kits | a dispatched agent runs in this window's environment and mints its own kit's role |
+| `worker-desk` | `worker`, `desk` | `deskdispatch` takes the claim and the model stamp as `desk`: the dispatcher attests, never the dispatched role |
+| `review-desk` (retired name `pr-review-desk`) | `reviewer`, plus `worker` if it runs `deskreply` | a review dispatch claims and stamps as `reviewer` |
+| `verify-desk` | `verifier`, `desk` | a verifier dispatch claims as `verifier` and stamps as `desk` |
+| `intake-desk` | `issue-loop`, plus `worker` if it runs `deskreply` | `deskreply` always posts as `worker` |
+
+Add `verifier` to any window that runs `deskevidence`. A review kit claims and stamps as
+`reviewer` wherever it is dispatched, and the table gives `the-desk` no `reviewer` key:
+dispatch review kits from `review-desk`. From a `the-desk` home provisioned by this table,
+a review dispatch fails closed when it mints the reviewer claim credential. Add a by-name role (`cell-issues`,
+`release-runner`, `auditor`) only to the window that uses it. Every extra key is reach that
+window keeps over another role. The table is the minimum the tools need today, not a
+boundary. Leave no role key in the shared config home itself: the search path always ends
+there, so a key left in it is readable from every window. The roster (`roster.env`) stays in
+the shared config home; the knob moves only the App-credential files. Each window's launcher
+exports both `DESK_LOOP` and that window's `ASSAY_CONFIG_HOME`. Separate config homes under
+one OS user still let a determined session read another directory. A separate OS user (or
+host) per role is what makes the split a boundary.
+
+**What the tools check (#6069).** The loop-to-role table is the one every desk verb reads:
+`the-desk` acts as `desk`, `worker-desk` as `worker`, `review-desk` (or its retired name `pr-review-desk`) as `reviewer`,
+`verify-desk` as `verifier`, and `intake-desk` as `issue-loop`.
+
+- `desktoken` refuses, with exit 5, a role that another loop acts as, when `$DESK_LOOP` is
+  set, whatever the flags: `desktoken --no-rotate <role> --repo <slug>` is checked too. An
+  unknown loop is exit 6. Roles no loop acts as (`cell-issues`,
+  `release-runner`, `auditor`, `intake-loop`) are taken by name from any window. An unset
+  `$DESK_LOOP` (an operator's shell) is not checked.
+- `desktoken --no-rotate <role> --repo <slug> --cross-role "<reason>"` admits a refused mint
+  and writes the loop, the role and the reason into the audit row, on every use including a
+  cache reuse. `deskreply` always posts as `worker` and `deskevidence` always lands as
+  `verifier`, so each passes the override itself when called from another loop's window, with
+  a reason naming the verb. `deskdispatch` prints its claim commands with the override when
+  the shell that runs them (the dispatching window, or the dispatched agent's loop) does not
+  take the role they name.
+- `deskpost review`, `deskpost security-review` and `deskpost finish` refuse to post a verdict
+  unless `$DESK_LOOP` acts as `reviewer`, before any read or write.
 
 ## Authenticated transport
 
@@ -229,9 +347,15 @@ installed where you are aiming it.
 
 <!-- BEGIN forge cli as the role -->
 
-**Mechanism.** A desk's only forge credential is its role App's, minted by `desktoken <role>`.
+**Mechanism.** A desk's only forge credential is its role App's, resolved by
+`desktoken --no-rotate <role> --repo <owner/name>`.
 `desktoken` prints the PATH of an owner-only custody file on stdout, never the token itself,
-and exits 0 ok · 3 disabled · 5 refused · 6 unverifiable. The desk verbs resolve that same
+and exits 0 ok · 3 disabled · 5 refused · 6 unverifiable. A caller that only needs the
+credential's location passes `--no-rotate`. On GitHub the flag changes nothing: the App
+credential is minted or reused as before. On a GitLab-resolved repo the form without it ROTATES
+the role's credential, so rotation is an explicit act (`desktoken <role> --forge gitlab`), never
+a side effect of a read. There the printed file is the role's custody file and the only copy of
+its credential: never delete it or treat it as temporary. The desk verbs resolve that same
 credential on their own from `$DESK_LOOP` and have no ambient fallback. A bare `gh` call has no
 such resolution. It runs as whatever login the local CLI holds, usually a trusted human's
 personal one, or fails when there is none. A trusted human on the roster is a person whose
@@ -258,7 +382,7 @@ repo='<owner>/<repo>'
 case "${DESK_LOOP:-}" in
   the-desk)                 role=desk ;;
   worker-desk|batch-fanout) role=worker ;;
-  pr-review-desk)           role=reviewer ;;
+  review-desk|pr-review-desk) role=reviewer ;;
   verify-desk)              role=verifier ;;
   intake-desk|issue-loop)   role=issue-loop ;;
   *)                        role= ;;
@@ -266,7 +390,7 @@ esac
 if [ -z "$role" ]; then
   printf '%s\n' "desk-auth: refused: \$DESK_LOOP is unset or names no desk role; export this window's loop name in this shell" >&2
   false
-elif ! tokfile="$(desktoken "$role" --repo "$repo")"; then
+elif ! tokfile="$(desktoken --no-rotate "$role" --repo "$repo")"; then
   printf '%s\n' "desk-auth: unauthenticated: role App custody for '$role' is unavailable (desktoken failed; its stderr names the cause)" >&2
   false
 elif [ -z "$tokfile" ] || [ ! -f "$tokfile" ] || ! grep -q '[^[:space:]]' "$tokfile"; then

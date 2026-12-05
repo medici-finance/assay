@@ -197,8 +197,8 @@ func TestRoleInitBadArgs(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
 	// Clear BOTH session sources so no session can be resolved for the missing-session case:
-	// resolveSession consults $DESK_SESSION before $CLAUDE_SESSION_ID, so an ambient
-	// DESK_SESSION (a real desk running the suite) would otherwise satisfy the refusal case.
+	// with no --session, resolveSession falls back to $DESK_SESSION then $CLAUDE_SESSION_ID,
+	// so an ambient DESK_SESSION (a real desk running the suite) would otherwise satisfy the refusal case.
 	t.Setenv("DESK_SESSION", "")
 	t.Setenv("CLAUDE_SESSION_ID", "")
 
@@ -247,7 +247,7 @@ func TestRoleInitRefusesWhenRoleIdentityUnbound(t *testing.T) {
 // --- #677 part (b): role-init works for every desk role, not only the verifier -------
 
 // TestRoleInitSupportsAllDeskRoles pins the #677 part (b) fix: roleWorktreeConfig maps
-// EVERY loop deskboot can boot (the-desk / worker-desk / pr-review-desk / verify-desk /
+// EVERY loop deskboot can boot (the-desk / worker-desk / review-desk / verify-desk /
 // intake-desk), keyed on the App TOKEN role, so `deskwt role-init --role <role>` provisions
 // a worktree for each — not only the verifier. Pre-fix the four non-verifier roles are
 // absent from roleWorktreeConfig, so parseRoleParams refuses each with exit 5 (unknown
@@ -262,7 +262,7 @@ func TestRoleInitSupportsAllDeskRoles(t *testing.T) {
 	}{
 		{"desk", "the-desk", "300000001+assay-desk-app[bot]@users.noreply.github.com"},
 		{"worker", "worker-desk", "300000006+assay-worker-app[bot]@users.noreply.github.com"},
-		{"reviewer", "pr-review-desk", "300000004+assay-reviewer-app[bot]@users.noreply.github.com"},
+		{"reviewer", "review-desk", "300000004+assay-reviewer-app[bot]@users.noreply.github.com"},
 		{"issue-loop", "intake-desk", "300000003+assay-issue-loop-app[bot]@users.noreply.github.com"},
 	}
 	for _, c := range cases {
@@ -368,8 +368,9 @@ var roleSpellingCases = []struct {
 	{"worker", "worker-desk", "300000006+assay-worker-app[bot]@users.noreply.github.com"},
 	{"worker-desk", "worker-desk", "300000006+assay-worker-app[bot]@users.noreply.github.com"},
 	{"batch-fanout", "worker-desk", "300000006+assay-worker-app[bot]@users.noreply.github.com"},
-	{"reviewer", "pr-review-desk", "300000004+assay-reviewer-app[bot]@users.noreply.github.com"},
-	{"pr-review-desk", "pr-review-desk", "300000004+assay-reviewer-app[bot]@users.noreply.github.com"},
+	{"reviewer", "review-desk", "300000004+assay-reviewer-app[bot]@users.noreply.github.com"},
+	{"review-desk", "review-desk", "300000004+assay-reviewer-app[bot]@users.noreply.github.com"},
+	{"pr-review-desk", "review-desk", "300000004+assay-reviewer-app[bot]@users.noreply.github.com"},
 	{"verifier", "verify-desk", verifierBotEmail},
 	{"verify-desk", "verify-desk", verifierBotEmail},
 	{"issue-loop", "intake-desk", "300000003+assay-issue-loop-app[bot]@users.noreply.github.com"},

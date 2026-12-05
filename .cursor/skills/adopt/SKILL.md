@@ -47,10 +47,15 @@ delegated whole to `statusgen init`, which writes the GitHub workflow or `.gitla
 target's `origin` — never re-author it. The three that need a forge act are expressed per forge,
 never via a forge CLI:
 
-- **`create-labels`** — GitHub: a one-off human/admin act at the repo's label settings (the list
-  is the guide's CORE §3 `create-labels`); GitLab: created by the human-run
-  `tools/create-fleet-gitlab.sh`. `deskflip` creates the PR-state pair on first use on either
-  forge; no desk verb provisions the whole set yet (#1559).
+- **`create-labels`** — an operator act under the operator's own label-write credential, on
+  either forge: `deskfleet labels --roles <the roster's role= names>` (the set is the guide's
+  CORE §3 `create-labels`: `review-request`, a `raised-by:<role>` and a `to:<role>` per roster
+  role, the PR-state pair), or `cellctl new --kind house … --labels-token-file <file>`, which
+  ensures it on every `--roots` repo. `--check` / `cellctl check` reads it back. On GitLab,
+  provisioning (`tools/create-fleet-gitlab.sh`) also creates it for the six documented roles; a
+  roster role beyond those gets its rows from `deskfleet labels --roles` or `cellctl new`.
+  `deskflip` creates the PR-state pair on first use on either forge. No desk role App gets
+  label-write. Whether a desk role may create labels on its own stays open (#1559).
 - **The reviewer grant (`setup-reviewer-app`)** — GitHub: a reviewer GitHub App; GitLab: a reviewer
   service account (`tools/create-fleet-gitlab.sh`). Both human; `deskroster preflight` reads the
   grant back.
@@ -108,12 +113,14 @@ commands and the per-step Verify; hold these non-negotiables:
   Mind the composition cap — Codex truncates the combined `AGENTS.md` (32 KiB by default), so a long
   existing file can silently push the method's rules past the cut. Verify the way the guide's Claude
   side does: start a session and ask it to state a resident rule without being handed the text.
-- **The dispatch-config step is part of the install** (guide Codex §3 + the binding file): the
-  subagent feature flag has graduated on codex-cli 0.154.0 and no longer gates dispatch — the control
-  that matters is the per-session concurrency cap: a desk pool wider than the cap queues rather than
-  fans out, and a cap of 1 serializes outright. Exact config keys live in the binding file, not
-  here. The non-negotiable is the *stated* degradation: where parallel dispatch is unavailable, the
-  fan-out runs serially, one item at a time, and says so in session — never silently.
+- **The dispatch-config step is part of the install** (guide Codex §3 + the binding file): which
+  subagent tools a Codex session gets is decided by harness settings and the model, and has changed
+  between CLI versions. The per-session concurrency cap bounds the pool: a spawn past it is refused,
+  not queued (read from codex-cli 0.172.0 source), so a desk pool wider than the cap holds the excess
+  item until a slot frees, and a cap of 1 serializes the pool. Exact config keys live in the binding
+  file, not here. The non-negotiable is the *stated* degradation: where parallel dispatch is
+  unavailable, the fan-out runs serially, one item at a time, and says so in session — never
+  silently.
 - **Sandbox floor.** Under the default `workspace-write` sandbox, branch/ref writes and network are
   blocked, so skills that must create isolated worktrees or write to the forge REFUSE rather than
   half-run. That refusal is correct behaviour — do not work around it; those windows need the

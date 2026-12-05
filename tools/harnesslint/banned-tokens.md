@@ -42,7 +42,7 @@ followup_task :: Codex subagent follow-up tool (V2) — use `message-agent`.
 interrupt_agent :: Codex subagent tool (V2) — use `dispatch-worker`/`message-agent` per intent.
 multi_agent :: Codex dispatch config flag — a harness-specific enablement detail; keep it in the Codex reference file.
 `Monitor` :: Claude Code durable-watch tool (backticked tool-reference form) — a skill body names the `durable-monitor` capability, not the harness tool; the reference file maps it. Plain-word/lowercase "monitor" in observability prose is fine (harness-portability/11).
-`TaskList` :: Claude Code tool for checking an existing monitor before arming a second — use the `durable-monitor` capability; the reference file maps it (harness-portability/11).
+`TaskList` :: Claude Code task-checklist tool, not a list of running watches — a harness-specific tool name; use the `durable-monitor` capability, whose reference-file row says how to check for an existing watch (harness-portability/11).
 `EnterWorktree` :: Claude Code worktree tool (backticked form) — use the `isolate-workspace` capability; the reference file maps it to `git worktree add` on Claude (harness-portability/11).
-persistent: true :: Claude Code Monitor arg for a cross-turn durable poll — a harness-specific mechanism; name the `durable-monitor` capability, keep the arg in the Claude reference file (harness-portability/11).
+persistent: true :: A Claude Code Monitor argument that the current tool no longer has (every watch has a deadline) — name the `durable-monitor` capability; the Claude reference file describes the mechanism (harness-portability/11).
 -->

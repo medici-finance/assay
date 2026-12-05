@@ -37,8 +37,11 @@ func (c *Cell) kubeProfileE() (*kc.Profile, string, error) {
 	if c.Env.Get("CELL_DB_PASSFILE") != "" {
 		return nil, "", errors.New("CELL_DB_PASSFILE is a host-cell database key and a Kubernetes compatibility cell cannot honour it; unset it")
 	}
+	if c.roleSecretsConfigured() {
+		return nil, "", errors.New("CELL_ROLE_SECRETS binds only on a verified native container surface; a Kubernetes compatibility cell binds no role secret; unset it")
+	}
 	for _, role := range c.Roles {
-		if _, ok := p.Roles[role]; !ok {
+		if _, ok := p.Roles[kubeRole(role)]; !ok {
 			return nil, "", errors.New("unconfigured compatibility role")
 		}
 	}
@@ -81,13 +84,13 @@ func (c *Cell) kubeStart(role string) {
 	}
 	rt := c.kubeRuntime(c.Env.Get("DRY_RUN") != "1")
 	if c.Env.Get("DRY_RUN") == "1" {
-		fmt.Printf("[dry-run] compatibility start cell=%s role=%s target=%s image=%s; no API contact\n", c.Name, role, rt.Profile.Endpoint, rt.Profile.Roles[role].Image)
+		fmt.Printf("[dry-run] compatibility start cell=%s role=%s target=%s image=%s; no API contact\n", c.Name, role, rt.Profile.Endpoint, rt.Profile.Roles[kubeRole(role)].Image)
 		return
 	}
 	kubeGuard(c, role)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	id, e := rt.Start(ctx, role)
+	id, e := rt.Start(ctx, kubeRole(role))
 	if e != nil {
 		die("kubernetes compatibility start: %v", e)
 	}
@@ -106,7 +109,7 @@ func kubeGuard(c *Cell, role string) {
 }
 
 func (c *Cell) kubePreconditionsE(rt *kc.Runtime, role string) ([]cellop.Precondition, error) {
-	raw, e := os.ReadFile(rt.ReceiptPath(role))
+	raw, e := os.ReadFile(rt.ReceiptPath(kubeRole(role)))
 	value := "absent"
 	if e == nil {
 		h := sha256.Sum256(raw)
@@ -163,12 +166,12 @@ func (c *Cell) kubeVerb(verb string) cellopVerb {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			if verb == "down" {
-				if e = rt.Stop(ctx, role, true); e != nil {
+				if e = rt.Stop(ctx, kubeRole(role), true); e != nil {
 					return "", e
 				}
 				return "exact container cleanly terminated; files retained, no conversation/process continuation promised", nil
 			}
-			_, e = rt.Start(ctx, role)
+			_, e = rt.Start(ctx, kubeRole(role))
 			return "current pinned agent execution observed", e
 		},
 	}
@@ -212,7 +215,7 @@ func (c *Cell) kubeUp(cmd *cobra.Command, v *cli.Values, cfg string) {
 				row.Detail = e.Error()
 			} else {
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-				id, e := rt.Start(ctx, role)
+				id, e := rt.Start(ctx, kubeRole(role))
 				cancel()
 				if e != nil {
 					row.State = upStateFailed
@@ -235,6 +238,7 @@ func (c *Cell) kubeDown(cmd *cobra.Command, roles []string) {
 	if len(roles) == 0 {
 		roles = c.Roles
 	}
+	roles = normalizeRoles(roles)
 	for _, r := range roles {
 		if !valueIn(r, c.Roles) {
 			die("role is not enabled")
@@ -260,7 +264,7 @@ func (c *Cell) kubeStatus() {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		s, e := rt.Current(ctx, role)
+		s, e := rt.Current(ctx, kubeRole(role))
 		cancel()
 		if e != nil {
 			fmt.Printf("%s: held/unmeasured; %s\n", role, e)
@@ -275,7 +279,8 @@ func attachCmd() *cobra.Command {
 		if !c.kubeSelected() {
 			die("attach requires CELL_KUBERNETES_CONFIG on a k8s cell")
 		}
-		if !valueIn(args[1], c.Roles) {
+		role := normalizeRole(args[1])
+		if !valueIn(role, c.Roles) {
 			die("role is not enabled")
 		}
 		rt := c.kubeRuntime(c.Env.Get("DRY_RUN") != "1")
@@ -320,7 +325,7 @@ func attachCmd() *cobra.Command {
 				}
 			}
 		}()
-		e := rt.Attach(ctx, args[1], kc.Terminal{In: &kubeInput{source: os.Stdin, cancel: cancel}, Out: os.Stdout, Err: os.Stderr, Sizes: sizes})
+		e := rt.Attach(ctx, kubeRole(role), kc.Terminal{In: &kubeInput{source: os.Stdin, cancel: cancel}, Out: os.Stdout, Err: os.Stderr, Sizes: sizes})
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -417,4 +422,16 @@ func kubeLocalQuiescence(c *Cell, role string) error {
 		}
 	}
 	return nil
+}
+
+// kubeRole is the role name a Kubernetes compatibility profile keys a cell role by. The
+// profile's role set is the deployed container contract (container name, initial prompt and
+// launch digest are all derived from it), and it still names the review role by its retired
+// spelling until the published image decision moves it. A cell role the profile vocabulary
+// does not carry is mapped back onto that spelling; every other role passes through.
+func kubeRole(role string) string {
+	if old := retiredRoleName(role); old != "" && !valueIn(role, kc.Roles) {
+		return old
+	}
+	return role
 }

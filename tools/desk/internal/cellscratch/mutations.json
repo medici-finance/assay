@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellscratch ./cmd/cellctl ./internal/cellprocess -run 'TestScratch|TestObserved|TestCacheObserved' -count=1 -timeout=30s",
+  "test": "go test ./internal/cellscratch ./cmd/cellctl ./internal/cellrunner -run 'TestScratch|TestObserved|TestCacheObserved' -count=1 -timeout=30s",
   "control": {
     "name": "skip successful disposal",
     "file": "internal/cellscratch/store.go",
@@ -104,12 +104,6 @@
       "new": "p.MaxBytes = cellscratch.DefaultPolicy().MaxBytes"
     },
     {
-      "name": "skip enrollment failure",
-      "file": "internal/cellprocess/run.go",
-      "old": "startErr = started(cmd.Process.Pid)",
-      "new": "_ = started(cmd.Process.Pid)"
-    },
-    {
       "name": "replace terminal descriptors with pipes",
       "file": "cmd/cellctl/scratch_launch.go",
       "old": "if term.IsTerminal(int(file.Fd())) {",
@@ -126,12 +120,6 @@
       "file": "internal/cellscratch/path.go",
       "old": "if err = singleInputLink(file); err != nil {",
       "new": "if err = singleInputLink(file); false {"
-    },
-    {
-      "name": "plant observed custody bypass",
-      "file": "internal/cellprocess/run.go",
-      "old": "return Run(observeLaunch(ctx, started), argv, env, dir, stdout, stderr)",
-      "new": "return runObserved(ctx, argv, env, dir, stdout, stderr, newProcessTree, started)"
     },
     {
       "name": "bypass source root admission",
@@ -208,8 +196,8 @@
     {
       "name": "reclaim recent build output",
       "file": "internal/cellscratch/store.go",
-      "old": "if time.Since(last) <= p.MaxAge {",
-      "new": "if false {"
+      "old": "if time.Since(last) <= age {",
+      "new": "if false && time.Since(last) <= age {"
     },
     {
       "name": "reclaim under a live execution lease",
@@ -340,8 +328,8 @@
     {
       "name": "drop per-entry Git check",
       "file": "internal/cellscratch/store.go",
-      "old": "\t\tif git {\n\t\t\tcontinue",
-      "new": "\t\tif git && false {\n\t\t\tcontinue"
+      "old": "\t\t\tif git {\n\t\t\t\tcontinue",
+      "new": "\t\t\tif git && false {\n\t\t\t\tcontinue"
     },
     {
       "name": "recheck abandoned task whole",
@@ -432,6 +420,48 @@
       "file": "internal/cellscratch/store.go",
       "old": "if wait <= 0 {",
       "new": "if false {"
+    },
+    {
+      "name": "reclaim unfinished work wholesale",
+      "file": "internal/cellscratch/store.go",
+      "old": "whole := r.State == \"failed\" || r.State == \"pending\"",
+      "new": "whole := true"
+    },
+    {
+      "name": "skip handoff grace",
+      "file": "internal/cellscratch/store.go",
+      "old": "\t\tage = HandoffGrace",
+      "new": "\t\tage = 0"
+    },
+    {
+      "name": "abort inventory at the bound",
+      "file": "internal/cellscratch/store.go",
+      "old": "s.inventoryLimit(), s.stopped, func(",
+      "new": "s.inventoryLimit(), func() error { return deskkit.ErrScanLimit }, func("
+    },
+    {
+      "name": "retain unbounded work candidates",
+      "file": "internal/cellscratch/store.go",
+      "old": "if examined >= limit {",
+      "new": "if false && examined >= limit {"
+    },
+    {
+      "name": "unbounded removal pages",
+      "file": "internal/cellscratch/store.go",
+      "old": "if err == nil && pages >= RemovalPages {",
+      "new": "if false && err == nil && pages >= RemovalPages {"
+    },
+    {
+      "name": "reclaim around a repository work root",
+      "file": "internal/cellscratch/store.go",
+      "old": "\t\tif repo {",
+      "new": "\t\tif false && repo {"
+    },
+    {
+      "name": "skip work root recheck at deletion",
+      "file": "internal/cellscratch/store.go",
+      "old": "git, checkErr = git || repo, errors.Join(checkErr, e)",
+      "new": "git, checkErr = git || repo && false, errors.Join(checkErr, e)"
     }
   ]
 }
