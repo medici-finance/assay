@@ -42,10 +42,11 @@ written, and what proves the Verify table can fail — and are stated once there
    the prose then survives as a caption on a real edge. `statusgen --lint` flags gate-shaped
    prose with no matching edge as an `ordering-gate` NOTICE (design: `docs/dependency-graph-design.md`
    §3.4); a per-line `<!-- graph: not-a-gate -->` waiver silences a false positive.
-5. **Data-first, roughly equal-sized pieces.** Split anything too big (a brief doing two
-   distinct roles becomes two). Reason: uneven briefs stall a wave and hide the real
-   critical path. Rough test: if the Task needs more than ~5 steps or touches >2 subsystems,
-   split at authoring time.
+5. **Data-first, capability-sized pieces.** Scope each brief to one coherent, testable
+   capability or enabling contribution (brief spec §1.2, §5.5); a brief doing two distinct,
+   separately deliverable roles becomes two. Task length and subsystem count are cues to
+   review scope, not split criteria. Split a broad prerequisite when a consumer needs only
+   an earlier part of it, and account for every original requirement when you do.
 6. **Find and verify the REAL head of the critical path.** The critical path is the chain
    that, if it slips, slips everything. The recurring failure is sequencing work behind a
    step that is itself blocked by something not even in the path. For each "smallest
