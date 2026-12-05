@@ -141,14 +141,16 @@ table lists the source contracts that were inspected. None of them is a new appr
 | `statusgen/workref` (`Subject`, `SameSubject`, `BriefSubject`) | The exact-subject comparison from /09. Revision zero never equals a positive revision, and a milestone subject never equals a brief subject. |
 | `tools/desk/internal/deskkit/workselection.go` (`BriefSubject`, `WorkSelection.Validate`, `CheckWorkOperation`, `EncodeClaimSubject`) | The /08 selection and claim subject. `Validate` already repeats its check at the effect boundary. `CheckWorkOperation` refuses negotiated work when a peer lacks `brief-v4` or `qualified-brief-subject-v1`, and reports it as unverifiable when the peer cannot be read. |
 | `tools/desk/internal/deskkit/briefschemagate.go` (`ReaderCapabilities`, `RefuseIfTreeV2BelowV1`) | The desk advertisement lists only `syntax` and `preflight`. `milestone-v1` is not advertised. deskboard, deskclaim, deskevidence and deskpr call the tree gate. deskdispatch does not. |
-| `tools/desk/cmd/deskdispatch` (`dispatch`, `validateCallerPreconditions`, `pickupAdmit`, `resolveResume`, `briefDecisionHold`, `admitAndClaim`) | The order today is: caller preconditions and the exec-tier refusal, which run on a dry run too; then the context pickup recheck, which holds or refuses before any claim; then resume resolution; then the dry-run return; then the decision hold; then the repair-admission lease and the item claim; then worktree creation and launch. |
-| `tools/desk/internal/loopengine/claim.go` (`Claim`) | The loop claim already refuses negotiated work without a selected durable subject. Missing or unreachable work evidence fails closed. |
+| `tools/desk/cmd/deskdispatch` (`dispatch`, `validateCallerPreconditions`, `pickupAdmit`, `resolveResume`, `briefDecisionHold`, `admitAndClaim`) | The order today is: caller preconditions and the exec-tier refusal, which run on a dry run too; then the context pickup recheck, which holds or refuses before any claim; then resume resolution; then the dry-run return; then the decision hold; then the repair-admission lease and the item claim; then worktree creation and launch. deskdispatch also dispatches non-brief work: issue-only items, and review and verifier kits. Its existing brief gates skip that work (`briefDecisionHold` returns early unless the kit is `worker`, and `readBriefAdmission` reports no brief when `--brief` is empty). |
+| `tools/desk/internal/loopengine/claim.go` (`Claim`), `engine.go` (`Item`) | The loop claim already refuses negotiated work without a selected durable subject. Missing or unreachable work evidence fails closed. Loop items include non-brief work, for example `issue-841`; `Item.BriefPath` is set only when the item is brief-shaped. |
 | `tools/desk/cmd/deskboard/admission.go` (`applyBriefAdmission`) | The board-side exec-tier and decision filters. Held rows stay visible with a typed reason. |
 | `statusgen` package `main` (stream loading, milestone record loading, acceptance reads, `--eligibility --json`) | The only host adapter that builds `EligibilityInput` from a tree. It is not importable. Its JSON output carries no source revision and no brief version. |
 
 Two facts decide the shape of the design. First, `milestone-v1` is unadvertised, so on
 main every opted-in stream's records stay unread and every milestone start requirement
-is `could-not-check`. The design therefore holds opted-in work. Legacy work, as defined
+is `could-not-check`. The design therefore holds opted-in work. Work that is not
+brief-shaped never reaches the check (design item 1, scope), so issue-only, review and
+verifier dispatches and non-brief loop items are unchanged. Legacy brief work, as defined
 in design item 2, leaves the check before any rule that needs the eligibility source, so
 its dispatch and pickup are unchanged; the one narrowing is that an unreadable stream
 index or brief is not evidence of legacy work and holds. The design cannot be exercised
@@ -173,6 +175,18 @@ today. It adds no binary, daemon, subprocess seam, store, queue or acceptance au
    state. The verdict is `admit`, `hold` or `refuse`, with a reason from a closed list.
    The function reads nothing, claims nothing and launches nothing.
 
+   **Scope: brief-shaped work only.** The check applies only to work that names a work
+   file: a worker-kit dispatch, fresh or resumed, that passes `--brief`; a loop item with
+   a non-empty `BriefPath`; and a deskboard brief row. The host adapter builds a binding
+   only for that work. Every other item never calls the function and proceeds exactly as
+   it does today. That covers an issue-only worker dispatch with no `--brief`, review and
+   verifier kit dispatches, a loop item whose `BriefPath` is empty (for example
+   `issue-841`), and a board row that is not a brief. This is the same scope the existing
+   brief gates in deskdispatch already use. The named work file can be a milestone record
+   instead of a brief. A milestone record is identified by its own `milestone-v1` record
+   schema, its subject kind is then `milestone`, and rule 1 refuses it. Any other named
+   file is treated as a brief, as the existing brief gates treat it.
+
    **Work class.** The host adapter classifies the selected brief from two local reads
    it can make without the eligibility source: the stream README's top-level
    `reader-requirements` envelope, and the brief's own frontmatter. The brief is
@@ -195,9 +209,12 @@ today. It adds no binary, daemon, subprocess seam, store, queue or acceptance au
    brief's subject revision. If the ruling wants the tree commit compared as well, it can
    say so as a correction under option 2. Opted-in work would then hold on every commit
    to main between selection and claim or pickup.
-2. **The decision rules, applied in order.** The first rule that matches decides.
-   1. The subject is a milestone, or is not a brief: `refuse milestone-not-a-task`. A
-      milestone is an outcome, never a worker task.
+2. **The decision rules, applied in order.** The first rule that matches decides. They
+   apply only to brief-shaped work (item 1, scope); non-brief work never reaches them.
+   1. The subject is a milestone: `refuse milestone-not-a-task`. A milestone is an
+      outcome, never a worker task. This rule refuses only milestone subjects. It never
+      refuses an issue, a review or verifier kit, or a non-brief loop item, because none
+      of those reaches the function.
    2. The bound or current class is *unknown*: `hold capability-unknown`. An unreadable
       stream index or brief is not evidence of legacy work. This is the only case in
       which this check holds a brief that would otherwise be legacy.
@@ -253,23 +270,29 @@ today. It adds no binary, daemon, subprocess seam, store, queue or acceptance au
      `hold capability-unknown`, never `admit`.
 4. **Where the decision runs.**
    - *Selection.* `deskboard` `applyBriefAdmission` gains a `HeldByMilestone` filter
-     that calls the same function. Held rows stay visible with their reason. It filters
-     only and claims nothing.
+     that calls the same function on brief rows only. Held rows stay visible with their
+     reason. Rows that are not briefs pass the filter unchanged. It filters only and
+     claims nothing.
    - *Immediately before claim, start and resume.* deskdispatch gains `milestoneAdmit`.
-     It runs once after `pickupAdmit`, so a dry run reports the verdict, and again with a
+     It runs only for a worker-kit dispatch that passes `--brief`, the same guard the
+     existing brief gates use; an issue-only dispatch and every review or verifier kit
+     dispatch skip it and behave as they do today. It runs once after `pickupAdmit`, so a dry run reports the verdict, and again with a
      fresh observation right before `admitAndClaim`. A `hold` prints `dispatch HELD on
      milestone admission`, records zero claims and zero starts, and exits with the
      existing hold code. A `refuse` uses the existing refusal path. The resume path
      (`--pr`) does the same re-read. The decision hold and the exec-tier refusal are
      untouched.
    - *Pickup without the selector.* `loopengine.Config` gains an admission hook. When
-     it is set, `Claim` calls it before `Acquire`. A hook error is unverifiable and
+     it is set, `Claim` calls it before `Acquire` for an item with a non-empty
+     `BriefPath`. An item with an empty `BriefPath` is never passed to the hook and is
+     claimed as it is today. A hook error is unverifiable and
      claims nothing. What `Claim` does when the hook is not set is open question Q1
      below. The worker's pickup path calls the same deskkit function on the packet's
      binding, so a caller that skips deskboard and deskdispatch still meets the check.
-5. **Packets and procedures.** The worker packet gains a "Milestone admission" section
-   with the bound subject, work class, required capabilities and verdict. It tells
-   the worker that pickup re-runs the deskkit check. The worker never parses the
+5. **Packets and procedures.** The worker packet for a brief-shaped dispatch gains a
+   "Milestone admission" section with the bound subject, work class, required capabilities and verdict. It tells
+   the worker that pickup re-runs the deskkit check. Packets for non-brief work do not
+   change. The worker never parses the
    milestone graph. The worker-desk and the-desk SKILL procedures gain three rules: never
    hand-dispatch a milestone-held row; take the held reason from deskdispatch or
    deskboard output; never assign a milestone as a worker task. Role identity, capacity,
@@ -287,15 +310,18 @@ today. It adds no binary, daemon, subprocess seam, store, queue or acceptance au
   neither decides nor changes it, and accepting option 1 does not ratify it. The
   milestone check is separate and fails closed. No bot or App comment can satisfy a
   milestone acceptance.
-- **Subject.** Admission binds the exact brief subject that the selection read, converts
+- **Subject.** For opted-in brief work (rules 4 to 9), admission binds the exact brief
+  subject that the selection read, converts
   it to a `workref.Subject` and compares it with `workref.SameSubject`, plus repository
   equality (design item 1). A missing revision never matches a requested one, and a
   milestone subject never matches a brief subject. A normalized legacy id never stands in
   for a typed, revisioned subject.
-- **Revocation.** Outstanding, revoked, superseded or unknown acceptance never satisfies
-  a start gate. The observation is re-read immediately before the claim and at pickup,
-  so a revocation or version change after the queue read holds the work. A stale
-  snapshot never authorizes a launch.
+- **Revocation.** For opted-in brief work, outstanding, revoked, superseded or unknown
+  acceptance never satisfies a start gate. The observation is re-read immediately before
+  the claim and at pickup, so a revocation or version change after the queue read holds
+  the work. A stale snapshot never authorizes a launch. Legacy brief work and non-brief
+  work have no milestone start gate, so this rule does not reach them; their existing
+  checks are unchanged.
 - **Effect admission.** The check can only subtract: it turns `admit` into `hold` or
   `refuse`, and never admits work that another gate holds. It does not advertise
   `milestone-v1`, accept an outcome or create an acceptance receipt. It does not consult
@@ -321,11 +347,14 @@ live dispatch or activates a role loop.
 | `TestMilestoneDispatch` | Paused or parked opted-in stream: hold, zero claims. | The lifecycle hold is dropped from the observation. |
 | `TestMilestoneDispatch` | An unrelated milestone's final-only prerequisite is unaccepted, and the contributor has no start gate on it: admitted. | The milestone's own `requires-milestones` is copied onto contributors. |
 | `TestMilestoneDispatch` | The selected reference is a milestone: refused, zero claims. | Milestone refs pass the subject-kind check. |
+| `TestMilestoneDispatch` | Issue-only worker dispatch with no `--brief`: the milestone check is not called, and the dispatch claims and starts as it does on main. | `milestoneAdmit` runs for every dispatch, so rule 1 refuses non-brief work. |
+| `TestMilestoneDispatch` | Review-kit and verifier-kit dispatches: the milestone check is not called, and each dispatch behaves as it does on main. | The kit guard is dropped from `milestoneAdmit`. |
 | `TestMilestonePickupRecheck` | Pickup and loop claim called directly, with no deskboard or deskdispatch. Acceptance revoked after the queue read: hold, zero claims. | The pickup check returns the bound verdict instead of re-reading. |
 | `TestMilestonePickupRecheck` | Same bypass; brief version bumped after the queue read: hold. | Revision zero is treated as matching a positive revision. |
 | `TestMilestonePickupRecheck` | Same bypass; the admission hook errors: unverifiable, zero claims. | A hook error is treated as admit. |
 | `TestMilestonePickupRecheck` | Same bypass; legacy brief with no start gates and no eligibility source: admitted, one claim. | The legacy rule is moved after the source-dependent rules at pickup. |
 | `TestMilestonePickupRecheck` | Same bypass; unrelated commit to main after the queue read, brief version unchanged (option A): not held. | The pickup check compares the packet's commit with the worktree commit. |
+| `TestMilestonePickupRecheck` | Same bypass, hook set; a loop item with an empty `BriefPath` (an `issue-841`-style item): the hook is not called, one claim. | `Claim` passes every item to the hook, so a non-brief item is refused or held. |
 | `TestMilestonePickupRecheck` | Same bypass; no admission hook configured, opted-in item. Expected result depends on Q1: (a) no milestone check, and the case records that gap; (b) the loop refuses to start; (c) hold, zero claims. | Under Q1 (b) or (c): an unset hook admits opted-in work. Under (a) there is no mutation, because the gap is the ruled behavior. |
 
 The mutations go into `statusgen/testdata/milestone-support/10-mutations.json` with
@@ -335,11 +364,11 @@ concrete commands, as the earlier briefs' manifests do.
 
 | Consumer | Proposed disposition |
 |---|---|
-| `tools/desk/cmd/deskdispatch/` | fixed-here: `milestoneAdmit` after pickup and right before the claim, the resume re-read, and the packet section. |
-| `tools/desk/cmd/deskboard/admission.go` | fixed-here: the `HeldByMilestone` selection filter. |
+| `tools/desk/cmd/deskdispatch/` | fixed-here: `milestoneAdmit` after pickup and right before the claim, the resume re-read, and the packet section, all for worker-kit dispatches with `--brief` only. |
+| `tools/desk/cmd/deskboard/admission.go` | fixed-here: the `HeldByMilestone` selection filter, on brief rows only. |
 | `tools/desk/internal/deskkit/` (new `milestoneadmission.go`) | fixed-here: the pure decision function and the pickup re-check. |
 | `tools/desk/internal/deskkit/admission.go` | out-of-scope: the agentic admission evaluator. Its own text says dispatch does not consult it and that it activates behind a separate human gate. Milestone admission does not feed it. |
-| `tools/desk/internal/loopengine/` | fixed-here: the admission hook in `Claim`; its behavior when unset follows Q1. |
+| `tools/desk/internal/loopengine/` | fixed-here: the admission hook in `Claim`, called for items with a `BriefPath` only; its behavior when unset follows Q1. |
 | `tools/desk/internal/dispatchkit/` | not created (design item 6), unless the ruling asks for it. |
 | `plugins/assay/skills/worker-desk/SKILL.md`, `plugins/assay/skills/the-desk/SKILL.md` | fixed-here: consume the reader verdict, never hand-dispatch a held row, never task a milestone. |
 | statusgen eligibility host adapter | fixed-here under either option: moved to a public package with output unchanged (A), or the JSON output gains source commit and subject version (B). |
@@ -355,8 +384,14 @@ not advertise any capability.
    authorizes the pure deskkit decision function and its closed reasons; the pre-claim,
    resume and pickup re-reads; the board filter; the packet section and procedure
    edits; moving the statusgen host adapter into an importable package; the work-class
-   rule that admits legacy work before any source-dependent rule; and the actor,
-   subject, revocation and effect-admission rules above. To choose source B instead,
+   rule that admits legacy work before any source-dependent rule; the scope that limits
+   the check to brief-shaped work; and the actor, subject, revocation and
+   effect-admission rules above. This appendix does not edit Task or Verify, so option 1
+   also accepts two narrowings of their wording. Task 2 and the Verify row 1 Expect say
+   that a parked source holds with no qualification; under rule 7 the parked hold
+   applies to opted-in brief work only. Task 1 says "selection and immediately before
+   claim/start/resume" with no qualification; under the scope rule that applies to
+   brief-shaped work only. To choose source B instead,
    reply "1 with source B". Option 1 also needs an answer to Q1, and to Q2 if source B
    is chosen.
 2. **Request corrections.** Name the rule, call site, consumer or preserved rule to
@@ -373,11 +408,14 @@ not advertise any capability.
   configure the hook, and nothing enforces that;
   (b) a loop whose roots contain any opted-in stream, or any stream whose class is
   unknown, refuses to start without the hook, while loops over legacy-only roots are
-  unchanged;
-  (c) `Claim` holds every item when no hook is set, which also changes legacy loops and
-  so contradicts the legacy-unchanged rule.
+  unchanged; because the whole loop does not start, its non-brief items (issue items,
+  for example) are not claimed by that loop either;
+  (c) `Claim` holds every brief-shaped item when no hook is set, which also changes
+  legacy brief loops and so contradicts the legacy-unchanged rule; non-brief items are
+  still claimed.
   The proposal leans toward (b), because it closes the gap and leaves legacy loops
-  unchanged. The ruling decides.
+  unchanged. Its cost is that a loop over opted-in roots stops for non-brief items too
+  until the hook is configured. The ruling decides.
 - **Q2. Receipt integrity under source B.** Under B, the eligibility verdicts in a
   receipt are trusted from the caller (design item 3). A stale receipt holds, but an
   edited one is not detected. If the ruling selects B, it should say whether that trust
