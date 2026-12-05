@@ -266,6 +266,50 @@ RISK-VALUE: DERIVED — group/world-writable mask = 0o022 @ tools/desk/cmd/muhar
 
 **VERIFY: BLOCKED** — check-definition: rows 1-2 passed in a matching closed bracket, row 3 met its Expect but is held on consumer-delivery-range (medici-finance/assay#6659); status stays implemented.
 
+### Non-implementer verifier run — 2026-12-05 — claude-opus-5-5 (strong) as assay-verifier-app[bot]
+
+Merged main 9354d68a5d0cb8e26811f9d399d1569fce5c2370; delivering change medici-finance/assay#5917 (merge 1e55fa42a2f4, first parent 7d119c295ffd). statusgen and desk-tools v1.0.98. Re-run because declared inputs changed after the second 2026-11-21 record (source 2aafcfe485c7): the muhar package gained an internal direct build mode, select fixes and a symlinked-TMPDIR start-directory fix (state.go now starts its go env and go list children through startIn; its constants are unchanged), and docs/contracts.md changed in rows with no muhar line. Admission: deskdispatch check-verifier rc=0 before any row, binding run=26e3902cdc74 source=9354d68a5d0c model=claude-opus-5-5 tier=strong (medici-finance/assay#8453).
+
+Row 3 (class check, it needs git history) ran first, on the host, through statusgen verifyrun with --rows 3 --fail-first --delivering-commit 1e55fa42a2f4453862dd1132fefdbf2e10761027, with DELIVERY_HEAD = 9354d68a5d0cb8e26811f9d399d1569fce5c2370 (the verified HEAD, which the row requires) and DELIVERY_BASE = 7d119c295ffd26e069c4fedee55171437ec9d2f3 (the first parent of the delivering merge).
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 3 | `test -n "${DELIVERY_HEAD:-}" && test -n "${DELIVERY_BASE:-}" && test "$(git rev-parse HEAD)" = "$DELIVERY_HEAD" && git merge-base --is-ancestor "$DELIVERY_BASE" "$DELIVERY_HEAD" && ! grep -q -e '[:] follow-up ' docs/streams/desk-tools/brief-56-make-mutation-reports-resumable-and-measurable.md && o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desk-tools/56 --base "$DELIVERY_BASE" > "$o" 2>&1 && grep -F -e 'summary: 1 corroborated, 0 disproved, 0 unchecked' "$o"` | pass exit=0 | sha256:6378c2f1c28a | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Verification-Attestation: medici-finance/assay#8453 run=26e3902cdc74f61ba594d435b20a51b720cf89e3725d1ae06ede8d413dedac99 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desk-tools/brief-56-make-mutation-reports-resumable-and-measurable.md model=claude-opus-5-5 tier=strong
+
+Rows 1 and 2 (check:ci) ran last, inside one closed container-netns admission bracket: verify-runner v1.0.98 index digest sha256:0355cf391177 (the release-pinned image, linux/arm64 manifest run), docker --network none, read-only root and source mount, module cache downloaded by the open step into a new empty directory and mounted read-only, GOPROXY=off, GOTOOLCHAIN=local, run as the host user, selected with --rows 1,2. A writable exec tmpfs at /tmp with HOME and GOCACHE under it supplied the Go build cache (medici-finance/assay#8422). The close step re-admitted the run, and bracket-digest reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go test ./cmd/muhar -run '^TestState' -count=1 -v > "${TMPDIR:-/tmp}/dt56-state.log" 2>&1 && grep -F -- '--- PASS: TestStateResume ' "${TMPDIR:-/tmp}/dt56-state.log" && grep -F -- '--- PASS: TestStateRejectsNewTree ' "${TMPDIR:-/tmp}/dt56-state.log" && grep -F -- '--- PASS: TestStateSkipsNoErrors ' "${TMPDIR:-/tmp}/dt56-state.log" && grep -F -- '--- PASS: TestStateEndToEnd ' "${TMPDIR:-/tmp}/dt56-state.log"` | pass exit=0 sandbox=container-netns | sha256:d5ca15b70675 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/muhar -run '^TestSpecAnchorsLand$' -count=1 -v > "${TMPDIR:-/tmp}/dt56-anchors.log" 2>&1 && grep -F -- '--- PASS: TestSpecAnchorsLand ' "${TMPDIR:-/tmp}/dt56-anchors.log"` | pass exit=0 sandbox=container-netns | sha256:614906d5c458 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:a502df1b065b88d9435062f50ee253f3d5f01f464b82c490ffdc091e43957629
+Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8453 run=26e3902cdc74f61ba594d435b20a51b720cf89e3725d1ae06ede8d413dedac99 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desk-tools/brief-56-make-mutation-reports-resumable-and-measurable.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=26e3902cdc74f61ba594d435b20a51b720cf89e3725d1ae06ede8d413dedac99 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 tree=sha256:a502df1b065b88d9435062f50ee253f3d5f01f464b82c490ffdc091e43957629 witness=sha256:2e5cefed6fd77a7be97a639e1a204dc1c4fce80a1f8e248e5322e3f48b2e3bb6 opened=2026-12-05T02:21:49Z closed=2026-12-05T02:22:35Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Per-row summary (these rows earn no extra credit; the witness tables above are the run records):
+
+- Row 1 (check:ci +mutation +flow): expected exit 0 and four named PASS lines; observed pass exit=0 sandbox=container-netns, output sha256:d5ca15b70675; the and-chain requires every grep to match, so TestStateResume, TestStateRejectsNewTree, TestStateSkipsNoErrors and TestStateEndToEnd each printed a PASS line.
+- Row 2 (check:ci +neighbour): expected exit 0 and the anchors PASS line; observed pass exit=0 sandbox=container-netns, output sha256:614906d5c458.
+- Row 3 (check +flow +dereference): expected exit 0 and consumers corroborated; observed pass exit=0 on the host, output sha256:6378c2f1c28a. Held for closure: the command is unchanged at this source and pins --base without --delivery. statusgen v1.0.98 lint reports Verify row 3 [consumer-delivery-range] for this brief as a NOTICE (the consumer command has no immutable delivery snapshot; post-merge checks must pin --delivery and its first-parent --base), and the rule (ruleConsumerRange) is in promotedRowRules (statusgen strength.go), so it becomes a PROBLEM on the closing transition. Same check-definition blocker as the 2026-11-16, 2026-11-18, 2026-11-19 and both 2026-11-21 runs (medici-finance/assay#6659, still open at this run).
+
+statusgen verifyrun --check for this brief printed: 3 pass, 0 fail, 0 could-not-run/missing (of 3 Verify rows); 0 author-added with no acceptance credit (exit 0). That tally counts row 3's witness; the closure count here is 2 of 3, because row 3 is held on #6659. statusgen verifyrun --bracket-digest over this brief file reported verdict=match for this run's bracket (witness sha256:2e5cefed6fd7), exit 0.
+
+Supplemental observation (no acceptance credit, outside every attempt): on the host, statusgen --root . --lint at this source exited 1 with six PROBLEMs, each naming another brief (agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54, graph-execution/16, all protected-table acceptance transitions that need --acceptance-forge; known class medici-finance/assay#4823); none names this brief. Its two NOTICEs for this brief are the row 3 consumer-delivery-range finding above and outcome-absent.
+
+Fail-first: run with --fail-first --delivering-commit 1e55fa42a2f4 on the host row; statusgen printed "no risk-bearing row among the selected rows; every row is recorded not-selected at base", so the Base cell reads base=- not-selected (base unproven, not red). The container rows ran without --fail-first: no row in this table is risk-bearing (every risk answer in the frontmatter is "no", and no row carries a risk-bearing, live, mutating or end-to-end tag), so a base run would select no row there either.
+
+Risk-bearing value enumeration (delivering diff 7d119c295ffd..1e55fa42a2f4, muhar sources, plus the state.go change since: two go-child launches now go through startIn, no literal changed). The trigger does not fire: irreversible is no and all risk fields are present and no. Enumerated anyway: stateSchema = 1 at tools/desk/cmd/muhar/state.go:25; group/world-write mask 0o022 at tools/desk/cmd/muhar/state.go:81; create mode 0o600 at tools/desk/cmd/muhar/state.go:94; definitive-record bounds (test-timeout reuse only for CAUGHT with LimitNS > 0; BuildNS >= 0, TestNS >= 0, Index >= 0) at tools/desk/cmd/muhar/state.go:167-169. All are reversible by an edit and a redeploy, because the state file is local and caller-owned.
+RISK-VALUE: DERIVED — stateSchema = 1 @ tools/desk/cmd/muhar/state.go:25 — first version of a new on-disk contract, hashed into the header identity (state.go:323) and compared on resume (state.go:136), so a later schema change refuses an older file rather than misreading it.
+RISK-VALUE: DERIVED — group/world-writable mask = 0o022 @ tools/desk/cmd/muhar/state.go:81 — the state file is trusted verdict input, so a file other users can write could plant reusable CAUGHT verdicts; refusing the group and world write bits is exactly that exclusion, paired with the owner-only 0o600 create mode at state.go:94.
+
+**VERIFY: BLOCKED** — check-definition: rows 1-2 passed in a matching closed bracket, row 3 met its Expect but is held on consumer-delivery-range (medici-finance/assay#6659); status stays implemented.
+
+
 ## Failure map
 - A changed tree reuses an old verdict: TestStateRejectsNewTree fails.
 - An interrupted or failed run becomes a completed result: TestStateSkipsNoErrors fails.
