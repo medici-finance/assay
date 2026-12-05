@@ -143,3 +143,55 @@ container_tmpdir() {
 	[[ "$d" =~ ^/tmp/[a-z-]+\.[A-Za-z0-9]+$ ]] || die "could not create a temporary directory in the container"
 	printf '%s\n' "$d"
 }
+
+# --- CloudNativePG (--kubectl) ------------------------------------------------------------------
+# The cluster counterparts of pg_super/pg_value: a superuser psql INSIDE the current primary's
+# pod, over its local socket, with the caller's own kubeconfig (it needs pods/exec).
+
+# kube_ref <namespace>/<cluster> — sets KUBE_NS and KUBE_CLUSTER, or refuses.
+kube_ref() {
+	local re='^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
+	[[ "$1" =~ $re ]] || die "'$1' is not <namespace>/<cluster>" 2
+	KUBE_NS=${1%%/*}
+	KUBE_CLUSTER=${1#*/}
+}
+
+# kube_primary — the pod the Cluster names as its current primary. It returns non-zero rather than
+# dying, so a caller in a teardown can name the step that failed.
+kube_primary() {
+	local pod
+	pod=$(kubectl -n "$KUBE_NS" get clusters.postgresql.cnpg.io "$KUBE_CLUSTER" \
+		-o 'jsonpath={.status.currentPrimary}' </dev/null) || return 1
+	[[ "$pod" =~ ^[a-z0-9][a-z0-9-]*$ ]] || return 1
+	printf '%s\n' "$pod"
+}
+
+# kube_pod <command...> — run a command in the primary's postgres container; stdin passes through.
+kube_pod() {
+	local pod
+	pod=$(kube_primary) || {
+		say "cannot find the primary of $KUBE_NS/$KUBE_CLUSTER" >&2
+		return 1
+	}
+	kubectl -n "$KUBE_NS" exec -i "$pod" -c postgres -- "$@"
+}
+
+kube_super() {
+	kube_pod psql -X -q --no-password -v ON_ERROR_STOP=1 "$@"
+}
+
+kube_value() {
+	kube_super -At "$@"
+}
+
+# libpq_only <passfile> <client> [args...] — run a libpq client on this host with every inherited
+# PG* variable dropped, so the one setting it takes from the environment is the passfile's path:
+# no inherited password, service file, host address or session option reaches the connection.
+libpq_only() {
+	local passfile=$1
+	shift
+	(
+		for v in $(compgen -e PG); do unset "$v"; done
+		PGPASSFILE=$passfile exec "$@"
+	)
+}

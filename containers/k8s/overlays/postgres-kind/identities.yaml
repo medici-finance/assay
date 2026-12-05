@@ -1,0 +1,42 @@
+# The migration's load identity: it can read a pod and open a port-forward to one, and nothing else.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: assay-pg-restore
+  namespace: assay-pg
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: assay-pg-restore
+  namespace: assay-pg
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: assay-pg-restore
+  namespace: assay-pg
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: assay-pg-restore
+subjects:
+  - kind: ServiceAccount
+    name: assay-pg-restore
+    namespace: assay-pg
+---
+# Stands for a cell identity. Bound to nothing, on purpose.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: example-cell
+  namespace: assay-pg
+automountServiceAccountToken: false

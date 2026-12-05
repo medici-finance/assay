@@ -430,6 +430,9 @@ mounting is disabled, ingress is denied, and no Service or Ingress exposes a ter
 values belong in an adopter overlay. The package requires no Windows host,
 compose stack, CronJob, workflow controller or desktop multiplexer.
 
+A database for cells on a cluster is a separate, opt-in package:
+[PostgreSQL on Kubernetes](postgres.md#postgresql-on-kubernetes).
+
 This is the **compatibility** credential profile under
 [`containers/secrets.md`](../containers/secrets.md), whose /02 human acceptance
 remains separate. Terminal users can read the mounted App PEM and model

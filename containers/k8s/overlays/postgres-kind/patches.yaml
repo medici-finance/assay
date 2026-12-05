@@ -1,0 +1,28 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: assay-pg
+  namespace: assay-pg
+spec:
+  instances: 1
+  storage:
+    size: 1Gi
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: assay-pg-store
+  namespace: assay-pg
+spec:
+  configuration:
+    endpointURL: http://assay-drill-s3:9000
+    destinationPath: s3://assay-drill/assay
+---
+# The cell starts disabled, as a migration target must; the drill enables it at the end.
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: cell-example-cell
+  namespace: assay-pg
+spec:
+  login: false

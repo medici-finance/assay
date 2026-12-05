@@ -1,0 +1,67 @@
+# A throwaway S3-compatible store (RustFS, the one the Barman Cloud Plugin's documentation shows).
+# Plain HTTP, empty volumes, gone with the kind cluster. Never an example for a real store.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: assay-drill-s3
+  namespace: assay-pg
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: assay-drill-s3
+  template:
+    metadata:
+      labels:
+        app: assay-drill-s3
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: rustfs
+          # 1.0.6
+          image: docker.io/rustfs/rustfs@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+          env:
+            # The repository's rule for every container in a manifest; read only by Go runtimes.
+            - name: GODEBUG
+              value: multipathtcp=0
+            - name: RUSTFS_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: assay-pg-store-credentials
+                  key: ACCESS_KEY_ID
+            - name: RUSTFS_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: assay-pg-store-credentials
+                  key: ACCESS_SECRET_KEY
+          ports:
+            - containerPort: 9000
+          readinessProbe:
+            tcpSocket:
+              port: 9000
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: logs
+              mountPath: /logs
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: assay-drill-s3
+  namespace: assay-pg
+spec:
+  selector:
+    app: assay-drill-s3
+  ports:
+    - port: 9000
+      targetPort: 9000
