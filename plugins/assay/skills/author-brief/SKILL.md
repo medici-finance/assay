@@ -89,7 +89,17 @@ the impacted briefs, their revisions, coverage and each amendment obligation in 
 and say that it is a manual bootstrap. Never invent a receipt or a schema version the
 install does not ship.
 
+When adding a requirement register entry, identify the requester in plain text (for example,
+`asked-by: Project driver`) and start with `status: proposed`. Record acceptance once the
+project's evidence supports the transition. Commit the changes and run `statusgen preview-stamps`
+before publishing. Exit 1 is expected for intended sign-offs. Keep each listed `human:<name>`
+claim backed by that person's own recorded act for online corroboration. Use plain text for attribution.
+
 ## Map work to delivery milestones
+
+When the design of later work depends on first use, apply
+[Plan through first use](../../references/milestone-authoring.md#plan-through-first-use-when-it-can-change-the-design)
+before decomposing that work into executable briefs.
 
 When the source defines delivery milestones or the request needs staged outcomes,
 read the [shared milestone authoring procedure](../../references/milestone-authoring.md),
@@ -639,7 +649,7 @@ whole plan in context.
 ## Enforcement status of these rules (generated — do not hand-edit)
 
 Regenerate with `statusgen enforcement-status` piped through the skillslint sync
-(`go run ./tools/skillslint --sync`); the byte-diff gate in the skillslint CI job fails
+(`cd tools/skillslint && go run . --sync --root ../..`); the byte-diff gate in the skillslint CI job fails
 if this block drifts from the lint's rule registry. Hand-edit it and the gate reddens.
 
 This table reports what `statusgen --lint` enforces, **not** what the methodology
@@ -680,12 +690,15 @@ it is an authoring convention only.
 | `pattern-decision-options` | `options`, `default` or `containment` on a node that is not a decision, a default outside the node's options, or a duplicate option — a non-decision node would carry a person's choice | fatal |
 | `pattern-effect-exceeds-role` | a pattern node whose declared effect kind is not permitted for its role, per the role-to-effect-kind table in spec/workflow-pattern-v1.md §7 — a generated instance would carry a permission its role does not hold | fatal |
 | `pattern-effect-target-not-owned` | a non-effect-kind pattern node declares an effect whose target is not among its own outputs — a node claiming a consequence outside its own declared output boundary | fatal |
+| `pattern-human-floor-output` | a pattern node that outputs a human-floor artifact (`merge-commit`, `release`, `deployment`) without being a human decision, or any effect targeting one — an automated node could take an act reserved to a person | fatal |
+| `pattern-human-role-not-decision` | a pattern node with `role: human` that is not a `kind: decision` or that declares effects — human ownership could become an automated act | fatal |
 | `pattern-join-not-check` | a pattern's `join` names a node whose kind is not `check` — the pattern has no independent integration check | fatal |
 | `pattern-judgement-no-default` | a signal class whose judgement exit is not a human decision with options and a default among them — the person closing the decision gets no recommended next step | fatal |
 | `pattern-remedy-set-open` | a signal class listing a remedy outside the closed remedy set, a mechanical exit with no remedy or not kind effect, or no `.github/` refused-path while any node declares effects — an automated fix could touch gate configuration | fatal |
 | `pattern-replay-not-mandatory` | a signal pattern with no node producing the reserved `replay-fixture` artifact, or a producer that owes it under no mandatory command claim — a fix could land with no reproduction of the failure | fatal |
 | `pattern-review-same-role` | a pattern node whose evidence includes a review claim but shares its role with the node that produced its input — the implementer<->reviewer separation is not machine-checked | fatal |
 | `pattern-risk-input-missing-verdict` | a pattern's `risk-input` omits one of the four risk-class verdicts (low/standard/elevated/human) — an instance of that risk class has no declared mandatory gates | fatal |
+| `pattern-schema-violation` | a pattern file that breaks workflow-pattern-v1's shape (an unknown key, a missing field, a value outside its enum) — a generated instance would read a pattern the schema does not describe | fatal |
 | `pattern-signal-admission-open` | a signal class admitting a trigger outside schedule/push, push from a ref other than refs/heads/main, or no admission at all while any node in the pattern declares effects — a run of unchecked provenance could reach an automated effect | fatal |
 | `pattern-signal-input` | a signal pattern whose signal input is malformed or off an entry node, whose input classes differ from the declared signal classes, that has a node unreachable from the signal input, or whose class names a missing exit or an incomplete gate-red record — a class could escape the rules that range over the input | fatal |
 | `pipeline-exit-sunk` | a shell pipeline whose real exit status is sunk by a later stage, so the row cannot fail — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
@@ -704,7 +717,7 @@ it is an authoring convention only.
 | `runtime-resource-unreconciled-release` | a runtime resource release counted done with no later reconcile receipt observing the resource absent | fatal |
 | `shredded-cell` | a raw `|` in the Command cell is read as a table delimiter, truncating the command and shifting every later column — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
 | `stream-cap` | a change that adds an active stream past the per-root active-stream cap (ASSAY_STREAM_CAP) with no offsetting park — no net new streams past the cap | fatal |
-| `stream-source` | a change that adds an active stream README citing no `spec:`, or a `spec:` whose header is not `**Status:** approved` — a stream is scaffolded only from an approved spec | fatal |
+| `stream-source` | a newly active stream must cite a readable `spec:` with an `approved` or `routed` lifecycle header | fatal |
 | `table-touches-no-files` | no Verify command references any path the brief's `files:` declares, so the table may prove nothing about the change (an unparseable `files:` is COULD-NOT-CHECK) | advisory |
 | `trivially-green` | a command that exits 0 whatever the tree holds — `true`, `echo ok`, a trailing `|| true`, a `git log --grep` with no count, or an existence test on a path the brief itself declares | advisory |
 | `unsubstituted-metavar` | an unsubstituted `<metavar>` placeholder left in the Command cell, so the row cannot be run as written — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
@@ -902,7 +915,7 @@ layer; the floor does not wait on one.)
 
 1. **Reconcile outcomes and inventory the work** — preserve the source's milestone promises;
    map criterion coverage to existing briefs before adding new units. Follow the shared
-   procedure for milestone dependencies, versions and reader support. Each new unit becomes
+   procedure for milestone dependencies, versions and reader support. Each unit selected for implementation becomes
    a brief; keep them roughly equal-
    sized (split anything too big — e.g. one brief doing two distinct roles becomes two).
 2. **Map dependencies** — for each unit, what must exist first (`Depends on`) and what it enables

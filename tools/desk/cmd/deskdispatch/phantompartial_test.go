@@ -47,7 +47,8 @@ func phantomBriefAs(t *testing.T, root, idLine string, delivery ...string) strin
 }
 
 // TestPhantomPartialMergeAdmits: the brief's only merged PRs are declared partial deliveries, so the
-// fresh dispatch is admitted (no refusal, not a follow-up).
+// fresh dispatch is admitted (no refusal) — as a partial FOLLOW-UP of the newest one (#8364), so its
+// branch moves off the merged branch's name.
 //
 // regression: #6751
 func TestPhantomPartialMergeAdmits(t *testing.T) {
@@ -64,8 +65,49 @@ func TestPhantomPartialMergeAdmits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a brief whose merged PRs are all declared covers: partial must be dispatchable (#6751): %v", err)
 	}
-	if fu.pr != 0 {
-		t.Errorf("a fresh dispatch over partial deliveries is not a follow-up: %+v", fu)
+	if fu.pr != 6001 || !fu.partial {
+		t.Errorf("a fresh dispatch over partial deliveries must follow the newest one, #6001, as partial (#8364): %+v", fu)
+	}
+}
+
+// TestPartialMergeNewBranch: a fresh dispatch of a brief whose one merged PR is a declared partial
+// delivery, headed on the derived `feat/<item>` branch, cuts its worktree on a follow-up branch —
+// never on the merged branch's own name — and the prompt says it continues a partial delivery.
+//
+// regression: #8364
+func TestPartialMergeNewBranch(t *testing.T) {
+	const key = "assay--example-partial--15"
+	conventional := "feat/" + sanitizeSegment(key)
+	followUp := conventional + "-followup-5127"
+	s := &stub{}
+	_, root := s.install(t)
+	plantScripts(t, root)
+	phantomPartialTree(t, root, `{in: "example#5127", covers: partial, note: "first slice"}`)
+	withRepresentedPRs(t, func(string) ([]deskkit.PRRef, error) {
+		return []deskkit.PRRef{{Number: 5127, State: "MERGED", Body: "Brief: example-partial/15"}}, nil
+	})
+	s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
+	rc, stderr, prompt := bkRun(t, root, key)
+	if rc != deskkit.ExitOK {
+		t.Fatalf("rc=%d, want a partial follow-up dispatch:\n%s", rc, stderr)
+	}
+	if !s.ran("--branch " + followUp + " ") {
+		t.Errorf("worktree not cut on the follow-up branch %s; calls: %v", followUp, s.calls)
+	}
+	for _, c := range s.calls {
+		j := strings.Join(c, " ")
+		if strings.Contains(j, "deskwt add") && strings.Contains(j, "--branch "+conventional+" ") {
+			t.Errorf("the worktree was cut under the merged partial delivery's branch: %s", j)
+		}
+	}
+	for _, want := range []string{"a partial delivery is already MERGED", "`" + allowedRepo + "#5127`",
+		"**Branch:** `" + followUp + "`"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("partial follow-up prompt is missing %q", want)
+		}
+	}
+	if strings.Contains(prompt, "fix only what the failed verdict found") {
+		t.Error("a partial follow-up is not a rework; the prompt must not carry the rework instruction")
 	}
 }
 

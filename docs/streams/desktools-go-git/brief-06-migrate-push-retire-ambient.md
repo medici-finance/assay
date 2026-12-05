@@ -636,6 +636,158 @@ RISK-VALUE: NAMED, NOT DERIVED — pre-push hook remote sha = all zeros @ tools/
 
 Lifecycle: row 06 in the stream index reads `verified` (2026-10-30 stamp). This block does not edit that row; a verifier never sets or clears a lifecycle state.
 
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -F -e 'gitcore.PushOpts{' tools/desk/cmd/deskpr/push.go tools/desk/cmd/verifyloop/durable.go && ! grep -F -e '"push"' tools/desk/cmd/deskpr/deskpr.go tools/desk/cmd/deskpr/push.go tools/desk/cmd/verifyloop/durable.go && cd tools/desk && go build ./cmd/deskpr/ ./cmd/deskreply/ ./cmd/verifyloop/ ./internal/deskkit/ && go vet ./cmd/deskpr/ ./cmd/deskreply/ ./cmd/verifyloop/ ./internal/deskkit/` | pass exit=0 | sha256:aba8e3496cc5 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `o=$(mktemp "${TMPDIR:-/tmp}/g06r2.XXXXXX") && cd tools/desk && go test -count=1 -timeout 300s -v -run '^TestPushLandsRef$' ./cmd/deskpr/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPushLandsRef' "$o" && go test -count=1 -timeout 300s -v -run '^TestDurablePushLandsMain$' ./cmd/verifyloop/ > "$o" 2>&1 && grep -F -e '--- PASS: TestDurablePushLandsMain' "$o" && rm -f "$o"` | pass exit=0 | sha256:fbdfe7bb3dc0 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `o=$(mktemp "${TMPDIR:-/tmp}/g06r3.XXXXXX") && cd tools/desk && go test -count=1 -timeout 300s -v -run '^TestForcePushRejected$' ./cmd/deskpr/ > "$o" 2>&1 && grep -F -e '--- PASS: TestForcePushRejected' "$o" && go test -count=1 -timeout 300s -v -run '^TestDurablePushRaceRejected$' ./cmd/verifyloop/ > "$o" 2>&1 && grep -F -e '--- PASS: TestDurablePushRaceRejected' "$o" && rm -f "$o"` | pass exit=0 | sha256:0d882c7b4d3d | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `grep -cE -e 'dry-run' -e 'GIT_TERMINAL_PROMPT' tools/desk/internal/deskkit/preflight.go` | pass exit=1 | sha256:9a271f2a916b | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `o=$(mktemp "${TMPDIR:-/tmp}/g06r5.XXXXXX") && cd tools/desk && go test -count=1 -timeout 300s -v -run '^TestPreflightReachabilityCaller$' ./internal/deskkit/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPreflightReachabilityCaller' "$o" && go test -count=1 -timeout 300s -v -run '^TestPreflightReachabilityLocal$' ./internal/deskkit/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPreflightReachabilityLocal' "$o" && go test -count=1 -timeout 300s -v -run '^TestPreflightReachability401$' ./internal/deskkit/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPreflightReachability401' "$o" && rm -f "$o"` | pass exit=0 | sha256:00dc4bf8355d | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `s=$PWD/tools/desk/scripts/count-git-exec.sh; d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q -f --detach cc0ef547~1 && cp "$s" "$d/tools/desk/scripts/" && b=$(cd "$d" && sh tools/desk/scripts/count-git-exec.sh) && git -C "$d" checkout -q -f --detach cc0ef547 && cp "$s" "$d/tools/desk/scripts/" && a=$(cd "$d" && sh tools/desk/scripts/count-git-exec.sh); rm -rf "$d"; echo "$b"; echo "$a"; case "$b" in "git-exec sites: 166 "*) case "$a" in "git-exec sites: 165 "*) exit 0;; esac;; esac; exit 1` | fail exit=1 | sha256:986433c2eda6 | 2026-11-19 | assay-verifier-app[bot] @ 44a02f3dc7ab (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#7168 run=8e14bf31099a0999cd54b1766061ad2b82766212408f47258122f15eeef2f333 source=44a02f3dc7ab850eec2143981f060769ca9b492c brief=docs/streams/desktools-go-git/brief-06-migrate-push-retire-ambient.md model=claude-opus-5-5 tier=strong
+
+Fresh re-verify 2026-11-19 by a non-implementer (claude-opus-5-5, strong tier) at merged main 44a02f3dc7ab850eec2143981f060769ca9b492c. The brief's change landed as cc0ef5475 (#2298). Admission: deskdispatch --check-verifier (v1.0.88) exited 0 before any row ran, Run 8e14bf31099a…, Issue #7168. No earlier witness is reused.
+
+The witness table above is the output of statusgen verifyrun v1.0.88, the installed release binary, run once over the whole table from the admitted home in write mode with --timeout 40m, from 06:04:46Z to 06:05:26Z, in the declared verifier Git environment (GIT_* unset, GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_COUNT=0, GIT_TERMINAL_PROMPT=0). It printed `row N: pass` for rows 1 to 5 and `row 6: fail (exit=1, sha256:986433c2eda6) — exit 1, expected 0`. statusgen verifyrun --check reported 5 pass, 1 fail, 0 could-not-run/missing (of 6 Verify rows). Runner: the host, darwin/arm64, go1.27.4, git 2.56.1, KUBECONFIG=/dev/null, GH_TOKEN unset, TMPDIR and GOCACHE under /tmp outside the home. No row is check:ci-classed, so no container bracket was needed.
+
+Row 6 cause, unchanged since 2026-11-06: the row copies the current counting script into checkouts of cc0ef547~1 and cc0ef547; that script needs a pin file neither old tree carries (exit 2) and counts 165 then 164, so the 166/165 case patterns cannot match. The one-spawn removal across cc0ef547 still holds (45 to 44 direct spawns). Check-definition defect, tracked open at #2337 (read OPEN on 2026-11-19); no implementation regression observed.
+
+| # | Command | Expected | Observed | Date | Runner |
+|---|---------|----------|----------|------|--------|
+| S1 (no acceptance credit; row 6 diagnosis) | row 6's clone, checkout and copy steps by hand into a throwaway directory outside the home, without the case test, printing each count and exit status | observation only | cc0ef547~1: `git-exec sites: 165 (direct spawns: 45, seam call sites: 120)`, then `FAIL: could-not-check: pin file scripts/git-exec-pin.txt is missing or unreadable`, exit 2; cc0ef547: `git-exec sites: 164 (direct spawns: 44, seam call sites: 120)`, then the same refusal, exit 2 | 2026-11-19 | host verifier, claude-opus-5-5 @ 44a02f3dc7ab |
+
+Attempt disclosure: one witness run over the whole table, credited, with no retries.
+
+Fail-first: the frontmatter answers all four risk questions no and no Verify row carries a risk-bearing, live, mutating or end-to-end tag, so no fail-first witness is owed.
+
+Risk-bearing values, enumerated over the non-test Go and script diff of cc0ef5475 against its parent, line numbers re-read at 44a02f3dc7ab (push.go, durable.go, preflight.go and prepush.go changed since 9a46e3a9a72a; none of the changes touches a value below except line positions):
+- PushOpts.Force unset, RefSpecs = hash.String() + ":" + dstRef @ tools/desk/cmd/deskpr/push.go:113-115
+- PushOpts.Force unset, RefSpecs = head.String() + ":refs/heads/main" @ tools/desk/cmd/verifyloop/durable.go:154-156
+- "+" prefix added only when force is true @ gitcore/gitcore.go:513-514
+- len(dests) != 1 refuses @ tools/desk/cmd/deskpr/push.go:185
+- listTimeout = 45 * time.Second @ tools/desk/internal/deskkit/preflight.go:1147
+- pre-push hook remote sha = strings.Repeat("0", len(srcSHA)) @ tools/desk/internal/deskkit/prepush.go:72
+- hook executable test = Perm()&0o111 @ tools/desk/internal/deskkit/prepush.go:107
+
+Ranked: force bit and refspec shape first (a force-overwritten main cannot be undone by an edit and a redeploy); single-destination rule and hook remote-sha fill second; timeout and executable mask last (reversible knobs, no derivation owed).
+
+RISK-VALUE: DERIVED — PushOpts.Force = false (unset) @ tools/desk/cmd/deskpr/push.go:113 and tools/desk/cmd/verifyloop/durable.go:154, RefSpecs with no "+" @ push.go:115 and durable.go:156. buildRefSpecs (gitcore/gitcore.go:510-514) adds "+" only when force is set and both refspec sources are resolved hashes, so neither push can overwrite remote history, as the brief's "no force possible" fact requires; row 3 passes.
+RISK-VALUE: DERIVED — len(dests) != 1 refuses @ tools/desk/cmd/deskpr/push.go:185. git push sends to every push URL a remote lists while gitcore.Push sends to one; refusing anything but exactly one keeps a migrated push from silently reaching fewer destinations.
+RISK-VALUE: NAMED, NOT DERIVED — pre-push hook remote sha = all zeros @ tools/desk/internal/deskkit/prepush.go:72 — git's "not known to exist" id; whether every hook tolerates it is open-ended and not checkable offline. Open as medici-finance/assay#4194 (read OPEN on 2026-11-19).
+
+**VERIFY: FAIL** — row 6 exit=1 on the single credited witness run at 44a02f3dc7ab (5 pass, 1 fail, 0 could-not-run). Check-definition defect: the counting script row 6 copies needs a pin file and counts 165 then 164 in the old trees; the one-spawn removal still holds. Rows 1 to 5 pass. Route: #2337.
+
+Lifecycle: this block does not edit the stream index row; a verifier never sets or clears a lifecycle state.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -F -e 'gitcore.PushOpts{' tools/desk/cmd/deskpr/push.go tools/desk/cmd/verifyloop/durable.go && ! grep -F -e '"push"' tools/desk/cmd/deskpr/deskpr.go tools/desk/cmd/deskpr/push.go tools/desk/cmd/verifyloop/durable.go && cd tools/desk && go build ./cmd/deskpr/ ./cmd/deskreply/ ./cmd/verifyloop/ ./internal/deskkit/ && go vet ./cmd/deskpr/ ./cmd/deskreply/ ./cmd/verifyloop/ ./internal/deskkit/` | pass exit=0 | sha256:aba8e3496cc5 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `o=$(mktemp "${TMPDIR:-/tmp}/g06r2.XXXXXX") && cd tools/desk && go test -count=1 -timeout 300s -v -run '^TestPushLandsRef$' ./cmd/deskpr/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPushLandsRef' "$o" && go test -count=1 -timeout 300s -v -run '^TestDurablePushLandsMain$' ./cmd/verifyloop/ > "$o" 2>&1 && grep -F -e '--- PASS: TestDurablePushLandsMain' "$o" && rm -f "$o"` | pass exit=0 | sha256:d20b90c78341 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `o=$(mktemp "${TMPDIR:-/tmp}/g06r3.XXXXXX") && cd tools/desk && go test -count=1 -timeout 300s -v -run '^TestForcePushRejected$' ./cmd/deskpr/ > "$o" 2>&1 && grep -F -e '--- PASS: TestForcePushRejected' "$o" && go test -count=1 -timeout 300s -v -run '^TestDurablePushRaceRejected$' ./cmd/verifyloop/ > "$o" 2>&1 && grep -F -e '--- PASS: TestDurablePushRaceRejected' "$o" && rm -f "$o"` | pass exit=0 | sha256:9993b8d80a29 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `grep -cE -e 'dry-run' -e 'GIT_TERMINAL_PROMPT' tools/desk/internal/deskkit/preflight.go` | pass exit=1 | sha256:9a271f2a916b | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `o=$(mktemp "${TMPDIR:-/tmp}/g06r5.XXXXXX") && cd tools/desk && go test -count=1 -timeout 300s -v -run '^TestPreflightReachabilityCaller$' ./internal/deskkit/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPreflightReachabilityCaller' "$o" && go test -count=1 -timeout 300s -v -run '^TestPreflightReachabilityLocal$' ./internal/deskkit/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPreflightReachabilityLocal' "$o" && go test -count=1 -timeout 300s -v -run '^TestPreflightReachability401$' ./internal/deskkit/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPreflightReachability401' "$o" && rm -f "$o"` | pass exit=0 | sha256:f293255c0f9b | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `s=$PWD/tools/desk/scripts/count-git-exec.sh; d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q -f --detach cc0ef547~1 && cp "$s" "$d/tools/desk/scripts/" && b=$(cd "$d" && sh tools/desk/scripts/count-git-exec.sh) && git -C "$d" checkout -q -f --detach cc0ef547 && cp "$s" "$d/tools/desk/scripts/" && a=$(cd "$d" && sh tools/desk/scripts/count-git-exec.sh); rm -rf "$d"; echo "$b"; echo "$a"; case "$b" in "git-exec sites: 166 "*) case "$a" in "git-exec sites: 165 "*) exit 0;; esac;; esac; exit 1` | fail exit=1 | sha256:7542cd5a9bb5 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#7688 run=fc20ea36aef568b0d135a900cc82bafafb3915d7e774eaf7fd30657d6bde07f7 source=77ff0f2222a28df926c38ad30fea4a368173712e brief=docs/streams/desktools-go-git/brief-06-migrate-push-retire-ambient.md model=claude-opus-5-5 tier=strong
+
+Fresh re-verify 2026-11-25 by a non-implementer (claude-opus-5-5, strong tier) at merged main 77ff0f2222a28df926c38ad30fea4a368173712e. The brief's change landed as cc0ef5475 (#2298). Admission: deskdispatch --check-verifier (v1.0.94) exited 0 before any row ran, Run fc20ea36aef5…, Issue #7688. No earlier witness is reused.
+
+The witness table above is the output of statusgen verifyrun v1.0.94, the installed release binary, run once over the whole table from the admitted home in write mode with --timeout 40m, from 04:29:22Z to 04:29:39Z, in the declared verifier Git environment (GIT_* unset, GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_COUNT=0, GIT_TERMINAL_PROMPT=0). It printed `row N: pass` for rows 1 to 5 and `row 6: fail (exit=1, sha256:7542cd5a9bb5) — exit 1, expected 0`. statusgen verifyrun --check reported 5 pass, 1 fail, 0 could-not-run/missing (of 6 Verify rows). Runner: the host, darwin/arm64, go1.27.4, git 2.56.1, KUBECONFIG=/dev/null, GH_TOKEN unset, the task's TMPDIR and the inherited Go build and module caches. No row is check:ci-classed, so no container bracket was needed.
+
+Per-row reading against each Expect, from supplemental reads right after the witness run (no acceptance credit; each row's verdict comes from the witness):
+- Row 1: grep printed the two PushOpts call sites (deskpr push.go via PushUpdated, verifyloop durable.go via Push); the "push" argv grep matched nothing (exit 1); build and vet were clean.
+- Row 2: `--- PASS: TestPushLandsRef` and `--- PASS: TestDurablePushLandsMain`.
+- Row 3: `--- PASS: TestForcePushRejected` and `--- PASS: TestDurablePushRaceRejected`.
+- Row 4: output `0`, exit 1, as the Expect requires.
+- Row 5: `--- PASS: TestPreflightReachabilityCaller` with subtests reachable, denied and unreachable passing; `--- PASS: TestPreflightReachabilityLocal`; `--- PASS: TestPreflightReachability401`.
+- Row 6: fail exit=1. Its output hash moved from 986433c2eda6 (2026-11-06, 2026-11-15, 2026-11-19) to 7542cd5a9bb5 because bb51f049ea widened the counting script's seam pattern (verifierGit, verifierGitBytes, VerifierGitPath), which raises the seam count printed in the old trees.
+
+Row 6 cause, unchanged in kind since 2026-11-06: the row copies the current counting script (tools/desk/scripts/count-git-exec.sh) into checkouts of cc0ef547~1 and cc0ef547. That script needs a pin file neither old tree carries, so it exits 2 after printing its count and the row's `b=$(…) && …` chain stops at the first checkout. It now counts 188 then 187 (seam call sites 143 in both), so the 166/165 case patterns cannot match either. S1 shows both counts. The one-spawn removal across cc0ef547 still holds (45 to 44 direct spawns); no implementation regression was observed. This is the check-definition defect tracked at #2337 (read OPEN on 2026-11-25), so no new issue was filed.
+
+Supplemental, no acceptance credit. These rows discharge no Verify row.
+
+| # | Command | Expected | Observed | Date | Runner |
+|---|---------|----------|----------|------|--------|
+| S1 (no acceptance credit; row 6 diagnosis) | row 6's clone, checkout and copy steps by hand into a throwaway directory outside the home, without the case test, printing each count and exit status | observation only | cc0ef547~1: `git-exec sites: 188 (direct spawns: 45, seam call sites: 143)`, then `FAIL: could-not-check: pin file scripts/git-exec-pin.txt is missing or unreadable`, exit 2; cc0ef547: `git-exec sites: 187 (direct spawns: 44, seam call sites: 143)`, then the same refusal, exit 2 | 2026-11-25 | host verifier, claude-opus-5-5 @ 77ff0f2222a2 |
+
+Attempt disclosure: one witness run over the whole table, uncredited (credit-unchecked), with no retries. This brief's Evidence carries no `Admission-Bracket:` line, so the credit check had no bracket to credit and could not complete. The per-row readings and S1 are supplemental reads, not runs of the Verify table.
+
+Fail-first: the frontmatter answers all four risk questions no and no Verify row carries a risk-bearing, live, mutating or end-to-end tag, so no fail-first witness is owed.
+
+Risk-bearing values, enumerated over the non-test Go and script diff of cc0ef5475 against its parent, line numbers re-read at 77ff0f2222a2 (since 44a02f3dc7ab, gitcore.go gained GitDir and preflight.go changed; neither change touches a value below or its line position):
+- PushOpts.Force unset, RefSpecs = hash.String() + ":" + dstRef @ tools/desk/cmd/deskpr/push.go:113-115
+- PushOpts.Force unset, RefSpecs = head.String() + ":refs/heads/main" @ tools/desk/cmd/verifyloop/durable.go:154-156
+- "+" prefix added only when force is true @ gitcore/gitcore.go:513-514
+- len(dests) != 1 refuses @ tools/desk/cmd/deskpr/push.go:185
+- listTimeout = 45 * time.Second @ tools/desk/internal/deskkit/preflight.go:1147
+- pre-push hook remote sha = strings.Repeat("0", len(srcSHA)) @ tools/desk/internal/deskkit/prepush.go:72
+- hook executable test = Perm()&0o111 @ tools/desk/internal/deskkit/prepush.go:107
+
+Ranked: force bit and refspec shape first (a force-overwritten main cannot be undone by an edit and a redeploy); single-destination rule and hook remote-sha fill second; timeout and executable mask last (reversible knobs, no derivation owed).
+
+RISK-VALUE: DERIVED — PushOpts.Force = false (unset) @ tools/desk/cmd/deskpr/push.go:113 and tools/desk/cmd/verifyloop/durable.go:154, RefSpecs with no "+" @ push.go:115 and durable.go:156. buildRefSpecs (gitcore/gitcore.go:510-514) adds "+" only when force is set and both refspec sources are resolved hashes, so neither push can overwrite remote history, as the brief's "no force possible" fact requires; row 3 passes.
+RISK-VALUE: DERIVED — len(dests) != 1 refuses @ tools/desk/cmd/deskpr/push.go:185. git push sends to every push URL a remote lists while gitcore.Push sends to one; refusing anything but exactly one keeps a migrated push from silently reaching fewer destinations.
+RISK-VALUE: NAMED, NOT DERIVED — pre-push hook remote sha = all zeros @ tools/desk/internal/deskkit/prepush.go:72 — git's "not known to exist" id; whether every hook tolerates it is open-ended and not checkable offline. Open as medici-finance/assay#4194 (read OPEN on 2026-11-25).
+
+**VERIFY: FAIL** — row 6 exit=1 on the single witness run, uncredited (credit-unchecked), at 77ff0f2222a2 (5 pass, 1 fail, 0 could-not-run). Check-definition defect: the counting script row 6 copies needs a pin file and counts 188 then 187 in the old trees; the one-spawn removal still holds. Rows 1 to 5 pass. Route: #2337.
+
+Lifecycle: this block does not edit the stream index row; a verifier never sets or clears a lifecycle state.
+
+
+### Verification 2026-12-03 (non-implementer, source d78ad5a18857)
+
+Rows 1 to 5 ran inside the closed container admission bracket (network none, read-only root, pinned verify-runner image and module cache). Row 6 needs full git history, which the container tree does not carry, so it ran as a separate host run of that row alone. The two selections are disjoint and together cover all six rows. No row pushed to any remote; rows 2 and 3 push only to throwaway local bare repositories created by the tests.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `grep -F -e 'gitcore.PushOpts{' tools/desk/cmd/deskpr/push.go tools/desk/cmd/verifyloop/durable.go && ! grep -F -e '"push"' tools/desk/cmd/deskpr/deskpr.go tools/desk/cmd/deskpr/push.go tools/desk/cmd/verifyloop/durable.go && cd tools/desk && go build ./cmd/deskpr/ ./cmd/deskreply/ ./cmd/verifyloop/ ./internal/deskkit/ && go vet ./cmd/deskpr/ ./cmd/deskreply/ ./cmd/verifyloop/ ./internal/deskkit/` | pass exit=0 sandbox=container-netns | sha256:aba8e3496cc5 | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `o=$(mktemp "${TMPDIR:-/tmp}/g06r2.XXXXXX") && cd tools/desk && go test -count=1 -timeout 300s -v -run '^TestPushLandsRef$' ./cmd/deskpr/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPushLandsRef' "$o" && go test -count=1 -timeout 300s -v -run '^TestDurablePushLandsMain$' ./cmd/verifyloop/ > "$o" 2>&1 && grep -F -e '--- PASS: TestDurablePushLandsMain' "$o" && rm -f "$o"` | pass exit=0 sandbox=container-netns | sha256:8cb7af89a6a1 | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `o=$(mktemp "${TMPDIR:-/tmp}/g06r3.XXXXXX") && cd tools/desk && go test -count=1 -timeout 300s -v -run '^TestForcePushRejected$' ./cmd/deskpr/ > "$o" 2>&1 && grep -F -e '--- PASS: TestForcePushRejected' "$o" && go test -count=1 -timeout 300s -v -run '^TestDurablePushRaceRejected$' ./cmd/verifyloop/ > "$o" 2>&1 && grep -F -e '--- PASS: TestDurablePushRaceRejected' "$o" && rm -f "$o"` | pass exit=0 sandbox=container-netns | sha256:eb036c01369f | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `grep -cE -e 'dry-run' -e 'GIT_TERMINAL_PROMPT' tools/desk/internal/deskkit/preflight.go` | pass exit=1 sandbox=container-netns | sha256:9a271f2a916b | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `o=$(mktemp "${TMPDIR:-/tmp}/g06r5.XXXXXX") && cd tools/desk && go test -count=1 -timeout 300s -v -run '^TestPreflightReachabilityCaller$' ./internal/deskkit/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPreflightReachabilityCaller' "$o" && go test -count=1 -timeout 300s -v -run '^TestPreflightReachabilityLocal$' ./internal/deskkit/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPreflightReachabilityLocal' "$o" && go test -count=1 -timeout 300s -v -run '^TestPreflightReachability401$' ./internal/deskkit/ > "$o" 2>&1 && grep -F -e '--- PASS: TestPreflightReachability401' "$o" && rm -f "$o"` | pass exit=0 sandbox=container-netns | sha256:e402b1906e30 | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:86aa8e022f83ca98c8f920a5b263a57422d6931127686fdd0233dda5adf16dea
+Container-Image: sha256:4fb5caeee10f1c289d315dffd3b2e0fb62b169c25439ac4b614418a5d547a42b
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8268 run=735b857c2fb0f60a3028affa5a6e96dd45682621bbc05e6d26530a9cc10b8778 source=d78ad5a18857a78fb9aee62c7f746e8f02b564f1 brief=docs/streams/desktools-go-git/brief-06-migrate-push-retire-ambient.md model=claude-opus-5-5 tier=any
+Admission-Bracket: run=735b857c2fb0f60a3028affa5a6e96dd45682621bbc05e6d26530a9cc10b8778 source=d78ad5a18857a78fb9aee62c7f746e8f02b564f1 tree=sha256:86aa8e022f83ca98c8f920a5b263a57422d6931127686fdd0233dda5adf16dea witness=sha256:222b55883f84b5cb7e003c2c67b0eb792a9ab8cdba04fd9bfd4c97e4a0e542a1 opened=2026-12-03T16:58:20Z closed=2026-12-03T17:01:12Z before=receipt after=check-verifier
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 6 | `s=$PWD/tools/desk/scripts/count-git-exec.sh; d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q -f --detach cc0ef547~1 && cp "$s" "$d/tools/desk/scripts/" && b=$(cd "$d" && sh tools/desk/scripts/count-git-exec.sh) && git -C "$d" checkout -q -f --detach cc0ef547 && cp "$s" "$d/tools/desk/scripts/" && a=$(cd "$d" && sh tools/desk/scripts/count-git-exec.sh); rm -rf "$d"; echo "$b"; echo "$a"; case "$b" in "git-exec sites: 166 "*) case "$a" in "git-exec sites: 165 "*) exit 0;; esac;; esac; exit 1` | fail exit=1 | sha256:7542cd5a9bb5 | 2026-12-03 | assay-verifier-app[bot] @ d78ad5a18857 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8268 run=735b857c2fb0f60a3028affa5a6e96dd45682621bbc05e6d26530a9cc10b8778 source=d78ad5a18857a78fb9aee62c7f746e8f02b564f1 brief=docs/streams/desktools-go-git/brief-06-migrate-push-retire-ambient.md model=claude-opus-5-5 tier=any
+
+- Rows 1 to 5: pass in the container. Row 4 output hash 9a271f2a916b is the hash of `0` plus newline, exit 1, as the Expect requires. The bracket digest check reads verdict=match.
+- Row 6: fail exit=1 on the host, output hash 7542cd5a9bb5, identical to the 2026-11-25 run.
+
+Row 6 cause, unchanged in kind since 2026-11-06: the row copies the current counting script into checkouts of cc0ef547~1 and cc0ef547. That script needs a pin file neither old tree carries, so it exits 2 after printing its count and the row's chain stops at the first checkout. It counts 188 then 187 (seam call sites 143 in both), so the 166/165 case patterns cannot match. S1 shows both counts. The one-spawn removal across cc0ef547 still holds (45 to 44 direct spawns); no implementation regression was observed. The stale-row classifier dry run returned refused:behaviour-changed, because the row still runs and fails its Expect; its safe set does not cover a missing pin file, so no re-baseline PR is owed from this run. This is the check-definition defect already open as #2337.
+
+Supplemental, no acceptance credit. These rows discharge no Verify row.
+
+| # | Command | Expected | Observed | Date | Runner |
+|---|---------|----------|----------|------|--------|
+| S1 (no acceptance credit; row 6 diagnosis) | row 6's clone, checkout and copy steps by hand into a throwaway directory outside the home, without the case test, printing each count and exit status | observation only | cc0ef547~1: `git-exec sites: 188 (direct spawns: 45, seam call sites: 143)`, then `FAIL: could-not-check: pin file scripts/git-exec-pin.txt is missing or unreadable`, exit 2; cc0ef547: `git-exec sites: 187 (direct spawns: 44, seam call sites: 143)`, then the same refusal, exit 2 | 2026-12-03 | host verifier, claude-opus-5-5 @ d78ad5a18857 |
+
+Attempt disclosure: one run of the whole table, split into the container bracket (rows 1 to 5) and one host run (row 6), with no retries. Credit was not checked before landing, because the bracket credit check reads the landed brief; the attempt is uncredited (credit-unchecked) until then. A whole-table audit of both witnesses together read 5 pass, 1 fail, 0 could-not-run of 6. S1 is a supplemental read, not a run of the Verify table.
+
+Fail-first: the frontmatter answers all four risk questions no and no Verify row carries a risk-bearing, live, mutating or end-to-end tag, so no fail-first witness is owed.
+
+Risk-bearing values, enumerated over the non-test Go and script diff of cc0ef5475 against its parent, line numbers re-read at d78ad5a18857 (none of the five files changed since 77ff0f2222a2):
+- PushOpts.Force unset, RefSpecs = hash.String() + ":" + dstRef @ tools/desk/cmd/deskpr/push.go:113-115
+- PushOpts.Force unset, RefSpecs = head.String() + ":refs/heads/main" @ tools/desk/cmd/verifyloop/durable.go:154-156
+- "+" prefix added only when force is true @ gitcore/gitcore.go:513-514
+- len(dests) != 1 refuses @ tools/desk/cmd/deskpr/push.go:185
+- listTimeout = 45 * time.Second @ tools/desk/internal/deskkit/preflight.go:1147
+- pre-push hook remote sha = strings.Repeat("0", len(srcSHA)) @ tools/desk/internal/deskkit/prepush.go:72
+- hook executable test = Perm()&0o111 @ tools/desk/internal/deskkit/prepush.go:107
+
+Ranked: force bit and refspec shape first (a force-overwritten main cannot be undone by an edit and a redeploy); single-destination rule and hook remote-sha fill second; timeout and executable mask last (reversible knobs, no derivation owed).
+
+RISK-VALUE: DERIVED — PushOpts.Force = false (unset) @ tools/desk/cmd/deskpr/push.go:113 and tools/desk/cmd/verifyloop/durable.go:154, RefSpecs with no "+" @ push.go:115 and durable.go:156. buildRefSpecs (gitcore/gitcore.go:510-514) adds "+" only when force is set and both refspec sources are resolved hashes, so neither push can overwrite remote history, as the brief's "no force possible" fact requires; row 3 passes.
+RISK-VALUE: DERIVED — len(dests) != 1 refuses @ tools/desk/cmd/deskpr/push.go:185. git push sends to every push URL a remote lists while gitcore.Push sends to one; refusing anything but exactly one keeps a migrated push from silently reaching fewer destinations.
+RISK-VALUE: NAMED, NOT DERIVED — pre-push hook remote sha = all zeros @ tools/desk/internal/deskkit/prepush.go:72 — git's "not known to exist" id; whether every hook tolerates it is open-ended and not checkable offline. Open as medici-finance/assay#4194 (read OPEN on 2026-12-03).
+
+**VERIFY: FAIL** — row 6 exit=1 at d78ad5a18857 (5 pass, 1 fail, 0 could-not-run), rows 1 to 5 in the closed container bracket and row 6 on the host, uncredited (credit-unchecked) before landing. Check-definition defect: the counting script row 6 copies needs a pin file and counts 188 then 187 in the old trees; the one-spawn removal still holds. Route: #2337.
+
+Lifecycle: this block does not edit the stream index row; a verifier never sets or clears a lifecycle state.
 
 ## Review
 Gate: model (all four risk answers no — the sensitive credential path was reviewed in

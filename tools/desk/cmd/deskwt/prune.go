@@ -29,6 +29,7 @@ const freshWorktreeSafetyWindow = beaconFreshWindow
 
 // pruneResult is the outcome of one sweep.
 type pruneResult struct {
+	reviews    reviewBacklog
 	bookkept   int // admin entries dropped by `git worktree prune` (dirs already gone)
 	removed    int // merged+clean worktrees removed
 	lockedHeld int // the subset of skips held by the lock gate
@@ -63,6 +64,9 @@ type pruneResult struct {
 	// owning directory this sweep removed. cache.ran is false when --no-cache (or
 	// --branches-only) skipped the pass.
 	cache cacheResult
+	// verifyParents counts the per-run verifier parents removed (verifyparent.go) — under
+	// --dry-run, the ones that would be.
+	verifyParents int
 	// dryRun records which mode produced this result, so the renderer prints the FULL plan
 	// for an inspection run and only the acted-on rows for a live one.
 	dryRun bool
@@ -193,7 +197,9 @@ type pruneOpts struct {
 //	  takes the cache lock nor walks a large cache; any root it cannot prove falls
 //	  through to the locked cellcache.CheckRecorded, with the package's own semantics: never a warm purge; whole roots go only under
 //	  pressure with no consumer record; otherwise, under pressure or above the
-//	  high-water mark, build/ entries are trimmed oldest first to the low-water mark,
+//	  high-water mark, build/ entries are trimmed oldest first to the low-water
+//	  mark, and inside the launch free-space margin alone exactly the bytes the
+//	  margin is short,
 //	  never below the policy's safety floor, while active records protect mod/ and
 //	  gopath/. A root whose owning directory this sweep just
 //	  removed is reaped as an orphan, gated on its lease set re-read under its own lock
@@ -381,7 +387,7 @@ func runPrune(f pruneFlags) (err error) {
 		}
 		pruneMaintenance(ctx, dir, opts, os.Stderr)
 		ac.detail = pruneAuditDetail(res)
-		if res.bookkept == 0 && res.removed == 0 && res.reaped == 0 && len(res.reclaimed) == 0 &&
+		if res.bookkept == 0 && res.removed == 0 && res.reviews.retired == 0 && res.reaped == 0 && len(res.reclaimed) == 0 &&
 			len(res.staleRegs) == 0 && res.branchGC.collected() == 0 && res.cache.reclaimed == 0 && len(res.cache.reaped) == 0 {
 			ac.successResult = deskkit.ResultNoop
 		}
@@ -418,7 +424,9 @@ func pruneSummaryLine(res pruneResult) string {
 		res.bookkept, plural(res.bookkept, "y", "ies"),
 		res.removed, plural(res.removed, "", "s"),
 		len(res.skips), res.lockedHeld, len(res.reclaimed), res.reaped, len(res.branches))
+	line += ", " + res.reviews.summary()
 	line += staleRegSegment(len(res.staleRegs))
+	line += verifyParentSegment(res.verifyParents)
 	if res.branchGC.ran {
 		line += fmt.Sprintf(", branches-gc %d (merged %d, cherry-clean %d), branches-held %d",
 			res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
@@ -437,7 +445,9 @@ func pruneAuditDetail(res pruneResult) string {
 	}
 	detail := fmt.Sprintf("pruned %d bookkeeping, removed %d, held %d (locked-held %d), locks-reclaimed %d, dead-session-reaped %d, branches-deleted %d",
 		res.bookkept, res.removed, len(res.skips), res.lockedHeld, len(res.reclaimed), res.reaped, len(res.branches))
+	detail += ", " + res.reviews.summary()
 	detail += staleRegSegment(len(res.staleRegs))
+	detail += verifyParentSegment(res.verifyParents)
 	if res.branchGC.ran {
 		detail += fmt.Sprintf(", branches-gc %d (merged %d, cherry-clean %d), branches-held %d",
 			res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
@@ -453,6 +463,12 @@ func pruneAuditDetail(res pruneResult) string {
 // the sweep could not do. Both are rare and both change on-disk state or explain why it did
 // not change, so both print in one-shot AND in interval mode.
 func renderSweepDetail(w io.Writer, res pruneResult) {
+	// The out-of-prefix count comes FIRST (#8074): those rows can be many, and a view cut
+	// after the first few lines must still say how many there are and where they are judged.
+	if n := protectedOutOfPrefix(res.plan); n > 0 && res.dryRun {
+		_, _ = fmt.Fprintf(w, "  %d worktree(s) outside the sanctioned prefixes are kept (protected; each is listed below). "+
+			"`deskwt stranded` reports which of them a person can clear by hand.\n", n)
+	}
 	// The stale-registration rows print in BOTH modes and always in full: each names a
 	// registration dropped (or, in a dry run, the one that would be) while its directory
 	// stays on disk — a distinction an operator must never have to guess at.
@@ -540,7 +556,7 @@ func runPruneLoop(guard *pathGuard, dir, cwd string, interval time.Duration, opt
 		if !swept {
 			fmt.Fprintf(os.Stdout, "%s deskwt prune tick %d: %s — skipped\n", nowStamp(), ticks, why)
 		} else {
-			totalRemoved += res.removed
+			totalRemoved += res.removed + res.reviews.retired
 			totalReclaimed += len(res.reclaimed)
 			var tick string
 			if res.branchGC.only {
@@ -552,6 +568,7 @@ func runPruneLoop(guard *pathGuard, dir, cwd string, interval time.Duration, opt
 			} else {
 				tick = fmt.Sprintf("%s deskwt prune tick %d: bookkept=%d removed=%d held=%d locked_held=%d locks_reclaimed=%d",
 					nowStamp(), ticks, res.bookkept, res.removed, len(res.skips), res.lockedHeld, len(res.reclaimed))
+				tick += " " + res.reviews.summary()
 				if res.branchGC.ran {
 					tick += fmt.Sprintf(" branches_gc=%d (merged=%d cherry=%d) branches_held=%d",
 						res.branchGC.collected(), res.branchGC.merged, res.branchGC.cherry, res.branchGC.held())
@@ -644,6 +661,15 @@ type sweepCtx struct {
 	mainTip    string
 	ancestry   map[ancestryQuery]bool
 	admins     *worktreeAdminIndex
+	claims     map[string]*claimListing // one dispatch-claim listing per claim repository, read lazily (claimfree.go)
+
+	// origin is this checkout's origin as owner/name, and originURL the URL it was read from,
+	// both read lazily (claimfree.go): a claim is proved released only against the repository
+	// it was taken in.
+	origin     string
+	originURL  string
+	originErr  error
+	originRead bool
 
 	// mainAncestors is nil when the set could not be built; ancestorErr then says why.
 	mainAncestors map[string]struct{}
@@ -844,8 +870,22 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// Under --dry-run this pass REPORTS what it would unlock and unlocks nothing: a dry run
 	// that silently retired locks would be a worse surprise than one that silently pruned
 	// bookkeeping, and both are now off the dry-run path.
+	// A pending review owns its lock even during opt-in stale-lock recovery. The admin map
+	// is read once per sweep. A failed read is kept, not returned: the sweep continues and
+	// every tree it cannot map is held below, never judged idle or free of a review handoff.
+	admins, adminsErr := guard.worktreeAdminDirs()
 	if opts.reclaimStaleLocks {
-		reclaimed, warns, rerr := reclaimStaleLocksMode(guard, dir, cwd, opts.lockTTL, opts.dryRun, staleRegHeldLocked(staleVerdicts))
+		except := staleRegHeldLocked(staleVerdicts)
+		if except == nil {
+			except = map[string]bool{}
+		}
+		for rt := range locked {
+			// With no readable registry, any lock may belong to a pending review.
+			if adminsErr != nil || hasReviewReceipt(admins[rt]) {
+				except[rt] = true
+			}
+		}
+		reclaimed, warns, rerr := reclaimStaleLocksMode(guard, dir, cwd, opts.lockTTL, opts.dryRun, except)
 		res.reclaimed = reclaimed
 		res.warns = append(res.warns, warns...)
 		if rerr != nil {
@@ -913,15 +953,6 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 	// candidate this sweep.
 	admissions, admErr := guard.verifierAdmissions()
 
-	// The activity gate's admin map, read once per sweep (after the reclaim pass's
-	// bookkeeping prune, so it maps the registration as it stands). A failed read is kept,
-	// not returned: every candidate is then HELD as unverifiable, never judged idle.
-	var admins map[string]string
-	var adminsErr error
-	if opts.minIdle > 0 {
-		admins, adminsErr = guard.worktreeAdminDirs()
-	}
-
 	// pendingRemoved collects the trees deleted in this loop. Their admin entries are
 	// dropped ONCE after the loop (see the batched deregistration below), not per removal.
 	var pendingRemoved []string
@@ -987,6 +1018,31 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 				admHold = admissionHoldReason(admissions, rt, sweepNow)
 			}
 		}
+		if admins[rt] == "" && !protected {
+			// Without its admin entry a pending review handoff cannot be ruled out.
+			why := "could-not-check: no admin entry points at this worktree"
+			if adminsErr != nil {
+				why = "could-not-check: worktree registry (" + errText(adminsErr) + ")"
+			}
+			res.skips = append(res.skips, skipEntry{rt, why})
+			continue
+		}
+		reviewHold := admHold
+		if protected {
+			reviewHold = protectedReason(guard, cwd, rt)
+		} else if isLocked {
+			reviewHold = lockedReason(reason)
+		} else if reviewHold == "" {
+			reviewHold = idleHold
+		}
+		if handled, removed := checkReviewReceipt(guard, sc, admins[rt], dir, rt, reviewHold, opts, &res); handled {
+			if removed {
+				removedPaths = append(removedPaths, rt)
+			} else if isLocked {
+				res.lockedHeld++
+			}
+			continue
+		}
 		if opts.reapDeadSessions && admHold != "" {
 			v := reapVerdict{path: rt, reason: admHold}
 			if isLocked {
@@ -1011,7 +1067,17 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 
 		if opts.reapDeadSessions && !protected && admHold == "" && idleHold == "" {
 			mt, haveMtime := reapMtimes[rt]
-			v := judgeReap(sc, rt, reason, isLocked, mt, haveMtime, opts.lockTTL, reapRoster, reapNow)
+			rc := sc.claimFor(guard, dir, rt)
+			v := judgeReap(sc, rt, reason, isLocked, mt, haveMtime, opts.lockTTL, reapRoster, reapNow, rc)
+			if v.reap && rc.releasedOwner() && !opts.dryRun {
+				// The sweep's listing may be minutes old by now: a resume that re-acquired the
+				// claim and adopted this home since is a live run. Re-read the one key just
+				// before the unlock and the delete (claimStillFree).
+				if why := claimStillFree(dir, rc.remote, rc.key); why != "" {
+					v.reap = false
+					v.reason += "; " + why
+				}
+			}
 			if v.reap {
 				// --dry-run stops here exactly as the ordinary arm does: count the
 				// would-be reap, record the plan row, delete nothing and unlock nothing.
@@ -1019,6 +1085,10 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 					res.reaped++
 					res.plan = append(res.plan, v)
 					removedPaths = append(removedPaths, rt)
+					continue
+				}
+				if hasReviewReceipt(admins[rt]) {
+					res.skips = append(res.skips, skipEntry{rt, "review handoff arrived during sweep"})
 					continue
 				}
 				branch, rerr := reapWorktree(sc, dir, rt, isLocked)
@@ -1063,6 +1133,14 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		// in use is held whatever its content would prove.
 		if idleHold != "" {
 			res.skips = append(res.skips, skipEntry{rt, idleHold})
+			continue
+		}
+		// Claim gate: a dispatched home whose dispatch claim is held (or unreadable) is a
+		// live run's, whatever its content would prove (claimfree.go). A tree recording no
+		// run key passes untouched, and its listing is never read; a broken sibling admin
+		// entry does not change that (the run key is then read from the tree's own entry).
+		if c := sc.claimFor(guard, dir, rt); c.holds() {
+			res.skips = append(res.skips, skipEntry{rt, "held: " + c.why})
 			continue
 		}
 
@@ -1193,6 +1271,10 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 		// A worktree closes its own repo handle's reference here: the sweep may hold an
 		// open *gitcore.Repo on a tree it is about to delete, and nothing reads it again.
 		delete(sc.repos, rt)
+		if hasReviewReceipt(admins[rt]) {
+			res.skips = append(res.skips, skipEntry{rt, "review handoff arrived during sweep"})
+			continue
+		}
 		if rmErr := removeWorktreeTree(rt); rmErr != nil {
 			res.skips = append(res.skips, skipEntry{rt, "removal failed: " + rmErr.Error()})
 			continue
@@ -1250,6 +1332,16 @@ func pruneSweep(guard *pathGuard, dir, cwd string, opts pruneOpts) (pruneResult,
 			res.branches = append(res.branches, branch)
 		}
 	}
+
+	// Per-run verifier parents (verifyparent.go, #7972): the `verify-<key>/` directory a
+	// --verify-parent home lived in, with its sibling snapshots and module cache. One whose
+	// home this sweep removed is cleared now; an orphan only past the fresh-worktree window.
+	// Either way only under verifyParentHold: no registered worktree left inside, nothing
+	// in it its marker does not name.
+	vpRemoved, vpSkips, vpWarns := sweepVerifyParents(guard, dir, removedPaths, opts.dryRun, time.Now())
+	res.verifyParents = vpRemoved
+	res.skips = append(res.skips, vpSkips...)
+	res.warns = append(res.warns, vpWarns...)
 
 	// Step D — the CELL-CACHE pressure pass (cachepressure.go), default ON, skipped by
 	// --no-cache. It runs AFTER the worktree arms on purpose: a cache root that lived
@@ -1311,6 +1403,21 @@ func reapWorktree(sc *sweepCtx, dir, rt string, isLocked bool) (string, error) {
 	return branch, nil
 }
 
+// outOfPrefixReason is protectedReason's text for a tree outside the sanctioned prefixes. The
+// dry-run plan counts its rows by it (protectedOutOfPrefix), so the two cannot drift.
+const outOfPrefixReason = "not under a sanctioned prefix"
+
+// protectedOutOfPrefix counts the plan's KEEP rows for trees outside the sanctioned prefixes.
+func protectedOutOfPrefix(plan []reapVerdict) int {
+	n := 0
+	for _, v := range plan {
+		if !v.reap && v.reason == "protected: "+outOfPrefixReason {
+			n++
+		}
+	}
+	return n
+}
+
 // protectedReason names WHY a registered worktree is not a removal candidate at all, for
 // the three identity refusals no content gate can ever override. It is the single source of
 // those three strings, so the skip listing and the dead-session plan can never describe the
@@ -1322,7 +1429,7 @@ func protectedReason(guard *pathGuard, cwd, rt string) string {
 	case rt == cwd:
 		return "current worktree"
 	default:
-		return "not under a sanctioned prefix"
+		return outOfPrefixReason
 	}
 }
 

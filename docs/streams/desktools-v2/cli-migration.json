@@ -18,6 +18,21 @@
     },
     {
       "class": "test",
+      "pattern": "containers/k8s/compatibility/qualify.sh",
+      "reason": "desk-containers/32 source-checkout entrypoint for the offline five-role CLI qualification fixture; it is not installed in the release."
+    },
+    {
+      "class": "test",
+      "pattern": "containers/k8s/compatibility/qualify.py",
+      "reason": "desk-containers/32 test runner invoked by qualify.sh to check named go test results from the synthetic lifecycle fixture."
+    },
+    {
+      "class": "test",
+      "pattern": "containers/k8s/compatibility/qualify_custody_target.py",
+      "reason": "desk-containers/32 source-only custody and target qualification fixture invoked by qualify.sh using local manifests and a synthetic Kubernetes API."
+    },
+    {
+      "class": "test",
       "pattern": "containers/k8s/compatibility/desk-session.test.sh",
       "reason": "desk-containers/31 offline private-Linux-PID1 regression fixture; synthetic agent, explicit local daemon, cached image and no network"
     },
@@ -30,6 +45,11 @@
       "class": "test",
       "pattern": "containers/k8s/compatibility/fake-agent.fixture.py",
       "reason": "desk-containers/31 synthetic offline agent used only by the bounded PID1 fixture, never packaged or released as an agent"
+    },
+    {
+      "class": "test",
+      "pattern": "containers/k8s/compatibility/qualify_controlled_restart.py",
+      "reason": "desk-containers/32 source-checkout controlled-restart fixture invoked by qualify.sh for compiled cellctl and offline PID-1 checks."
     },
     {
       "class": "test",
@@ -68,6 +88,11 @@
     },
     {
       "class": "test",
+      "pattern": "statusgen/test-sharded.sh",
+      "reason": "test runner that splits the statusgen root package across separate go test processes over a checked disjoint partition of its top-level tests; run by CI and developers, never installed or released as an operator entrypoint (#8161)"
+    },
+    {
+      "class": "test",
       "pattern": "docs/streams/desk-supervision/verify.d/08-consumers.py",
       "reason": "offline acceptance assertion over the original brief-08 delivery diff and consumer routes; run only by desk-supervision/08 Verify rows, never installed or released as an operator CLI (#1363)"
     },
@@ -80,6 +105,11 @@
       "class": "test",
       "pattern": "docs/streams/desk-supervision/verify.d/08-mutations.py",
       "reason": "offline planted defects that prove the brief-08 acceptance assertions reject broken inputs; run only by desk-supervision/08 Verify rows, never installed or released as an operator CLI (#1363)"
+    },
+    {
+      "class": "test",
+      "pattern": "docs/streams/desk-tools/verify.d/39-consumer-routes.sh",
+      "reason": "desk-tools/39 Verify row 3 executes this pinned source-only helper to check the landed consumer routes against three local Git diffs"
     },
     {
       "class": "test",
@@ -253,6 +283,11 @@
     },
     {
       "class": "test",
+      "pattern": "tests/windows-port",
+      "reason": "windows-port/00 source-only syscall and build-constraint checker invoked by Verify row 8; never installed or released as an operator CLI"
+    },
+    {
+      "class": "test",
       "pattern": "tests/brief-flow/**",
       "reason": "offline acceptance runner for the brief-flow event contract; CI and verifiers run it, never an operator entrypoint"
     },
@@ -345,6 +380,11 @@
       "class": "fixture",
       "pattern": "tools/skillbench/fixtures/**",
       "reason": "skill-benchmark fixture checks executed by skillbench, not by operators"
+    },
+    {
+      "class": "demo",
+      "pattern": "docs/proposals/verifyrun-disposable-postgres/prototype.sh",
+      "reason": "throwaway prototype for the staged design of issue #8271: run by hand inside a local --network none container per the proposal page, named by no workflow, Makefile or plugin bundle, never installed or released as an operator CLI"
     },
     {
       "class": "fixture",

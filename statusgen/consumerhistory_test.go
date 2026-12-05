@@ -98,6 +98,33 @@ func TestDerivedHistoryMergeCommit(t *testing.T) {
 	}
 }
 
+// regression: #7509
+func TestDerivedHistoryKitIdentity(t *testing.T) {
+	root, base, delivery := historyFixture(t, []string{"web/fixed.go: fixed-here"}, historyShape{
+		merge: true, messages: []string{trailer("implement", "alpha/01")},
+	})
+	qgcSetenv(t, [][2]string{
+		{"GIT_CONFIG_COUNT", "2"},
+		{"GIT_CONFIG_KEY_0", "user.name"}, {"GIT_CONFIG_VALUE_0", "Review fixture"},
+		{"GIT_CONFIG_KEY_1", "user.email"}, {"GIT_CONFIG_VALUE_1", "review@example.invalid"},
+	})
+	if read := gitCoreFor(root); read.native == "" {
+		t.Fatal("the identity exception must be scoped to delivery history")
+	}
+	wantDerivedPass(t, root, base, delivery)
+	t.Run("additional configuration", func(t *testing.T) {
+		t.Setenv("GIT_CONFIG_COUNT", "3")
+		t.Setenv("GIT_CONFIG_KEY_2", "core.abbrev")
+		t.Setenv("GIT_CONFIG_VALUE_2", "12")
+		wantCouldNotCheck(t, root, "native discovery/config/shallow environment profile")
+	})
+	t.Run("second key replaced", func(t *testing.T) {
+		t.Setenv("GIT_CONFIG_KEY_1", "core.abbrev")
+		t.Setenv("GIT_CONFIG_VALUE_1", "12")
+		wantCouldNotCheck(t, root, "native discovery/config/shallow environment profile")
+	})
+}
+
 // regression: #6099
 func TestDerivedHistorySquash(t *testing.T) {
 	root, base, delivery := historyFixture(t, []string{"web/fixed.go: fixed-here"}, historyShape{messages: []string{trailer("implement (#7)", "alpha/01")}})
@@ -254,4 +281,24 @@ func TestDerivedHistoryNativeMessage(t *testing.T) {
 	runGit(t, root, "update-ref", remoteMainRef, "HEAD")
 	runGit(t, root, "checkout", "-q", "--detach", "HEAD")
 	wantCouldNotCheck(t, root, "cannot be read through the library read path", "record the Verification-Table marker or pass --delivery and --base")
+}
+
+// regression: #5479
+func TestDerivedIgnoresUncommittedEvidence(t *testing.T) {
+	// The verifier's own uncommitted Evidence insertion puts the brief in the
+	// working-tree diff. It must not turn the bare form into a vacuous pass:
+	// the answer is the same as on the clean checkout (delivery derived from
+	// history, or could-not-check), never the unpinned branch-diff run.
+	root, base, delivery := historyFixture(t, []string{"web/fixed.go: fixed-here", "web/untouched.go: fixed-here"}, historyShape{messages: []string{trailer("implement", "alpha/01")}})
+	bin := buildStatusgenBinary(t)
+	cleanCode, _, _ := runDerivedCLI(t, bin, root, "--brief", "alpha/01")
+	appendBrief(t, root, "\nuncommitted verifier run\n")
+	code, stdout, stderr := runDerivedCLI(t, bin, root, "--brief", "alpha/01")
+	if code != cleanCode || code != 1 || !strings.Contains(stdout, base+".."+delivery) || strings.Contains(stdout, "uncommitted working tree") {
+		t.Fatalf("uncommitted Evidence changed the verdict: clean %d, dirty %d\n%s\n%s", cleanCode, code, stdout, stderr)
+	}
+	// Same with no deliverable history: still could-not-check, not exit 0.
+	root2, _, _ := historyFixture(t, []string{"web/fixed.go: fixed-here"}, historyShape{messages: []string{"implement"}})
+	appendBrief(t, root2, "\nuncommitted verifier run\n")
+	wantCouldNotCheck(t, root2, "no Verification-Table marker")
 }

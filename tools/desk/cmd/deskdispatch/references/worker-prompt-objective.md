@@ -84,8 +84,12 @@ silently:
 3. Move to `blocked` and stop that line of work. Do not guess, and do not proceed on an
    assumption you have just written down as an open question.
 
-A guard or hook BLOCK is always this path, never a puzzle to solve differently — the
-common clauses' no-evasion rule (C2) is the same rule stated for that specific case.
+A guard or hook BLOCK takes this path unless it falls under one of the two exits the
+common clauses' no-evasion rule (C2) names: re-issuing the SAME command with absolute
+target paths or a single `cd <abs-dir> && …` chain when the block is a false positive, or,
+when the refusal itself names a data-only remedy, writing the IDENTICAL content to the SAME
+target with a different tool. Outside those two exits a BLOCK is never a puzzle to solve
+differently; C2 is the rule, and this paragraph only applies it to that case.
 
 <!-- kind:shepherding:begin -->
 ## Continuity — read the workpad first
@@ -586,8 +590,12 @@ Quote that line verbatim. Then, in the same prompt:
 > verbatim in your PR/issue report, and escalate per the output contract. If you believe
 > the block is a false positive (your target is outside the shared checkout), you may
 > re-issue the SAME command with absolute target paths or a single `cd <abs-dir> && …`
-> chain — the guard resolves those; anything else is escalate-only. A task completed via
-> substitution is a failed task.
+> chain — the guard resolves those. When the refusal itself names a data-only remedy
+> (quoting, a long flag), you may also write the IDENTICAL content to the SAME target with
+> a different tool (the file editor after a refused shell heredoc): only the format
+> changes, and no guarded effect is reached. Anything that changes the content, the target
+> or the effect, and any refusal that names no data-only remedy, is escalate-only. A task
+> completed via substitution is a failed task.
 
 ## C3. Offline envelope — no live infrastructure
 
@@ -644,13 +652,17 @@ scratch automatically. For a bounded standalone command, use `cellctl scratch <c
 with its source revision, snapshot/input budget and command. Never recursively copy a
 working directory containing generated output; use the bounded tracked snapshot and
 explicit required inputs. Git worktree pruning remains with `deskwt`.
+The task's `TMPDIR` is the only scratch location: never a harness session scratchpad or
+another system temp path. Never create a private Go build or module cache; pass the
+inherited `GOCACHE` and `GOMODCACHE` values on every Go command.
 
 Before the final completion message, persist required outcomes/evidence at their canonical
 destination and read them back. If this session owns `ASSAY_SCRATCH_ID`, and every task
 sharing it has finished, call `cellctl scratch <ASSAY_SCRATCH_CELL> ack --id
 <ASSAY_SCRATCH_ID> --receipt <canonical-evidence-reference>`. Do not acknowledge a parent's
-scratch from a delegated worker. Pending evidence and resumable tasks remain protected;
-acknowledgment never overrides live ownership. The runtime alone reclaims disposable data
+scratch from a delegated worker. Resumable tasks remain protected. A finished task with no
+receipt keeps its work dir only through a 24-hour handoff grace; a sweep then reclaims it,
+keeping its record, output tail and Git data. Acknowledgment never overrides live ownership. The runtime alone reclaims disposable data
 and bounds failed-run diagnostics. No role adds a shell deletion hook. Older unmarked or
 harness owned scratch remains inventory-only until its ownership and evidence are proved.
 See `docs/cellctl-scratch.md` and the shipped desk-shell reference, "Managed task scratch".

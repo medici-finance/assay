@@ -54,21 +54,29 @@ Service activation still requires R5/R6,
 R3/R4 authority and the consuming profile's human acceptance. Agent-execution stays
 parked on its own terms. A recorded dependency or passed unit test cannot lift those gates.
 
+## Standalone deskd release milestone
+
+[`mcp/2`](deskd-mcp-2-spec.md) defines an opt-in MCP `2026-07-28` endpoint and a
+deskd-only image release. It is tracked as `assay:assay:cell-api:m-01@1` in authored
+scope while milestone readers are being qualified. The Cell API and deployment
+briefs keep their existing dependency graph.
+
 ## Briefs
 
 <!-- statusgen:briefs:begin -->
 | # | Brief | Wave | Effort | Status | Verified | Reviewed |
 |---|-------|------|--------|--------|----------|----------|
 | 01 | [Publish the deskd contract and source handoff inventory](brief-01-publish-the-deskd-contract-and-source-handoff-inventory.md) | 8 | M | todo | — | — |
-| 02 | [Compose the public deskd service and read model](brief-02-compose-the-public-deskd-service-and-read-model.md) | 9 | M | todo | — | — |
-| 03 | [Qualify mounted cell API authorization and privacy](brief-03-qualify-mounted-cell-api-authorization-and-privacy.md) | 13 | M | todo | — | — |
-| 04 | [Move thin CLI MCP and cockpit clients onto the public API](brief-04-move-thin-cli-mcp-and-cockpit-clients-onto-the-public-api.md) | 14 | M | todo | — | — |
-| 05 | [Package the deskd image and generic Kubernetes service profile](brief-05-package-the-deskd-image-and-generic-kubernetes-service-profile.md) | 14 | M | todo | — | — |
-| 06 | [Bind the in-cluster cellctl operator to the public service](brief-06-bind-the-in-cluster-cellctl-operator-to-the-public-service.md) | 15 | M | todo | — | — |
-| 07 | [Qualify handover rollback and last-consumer retirement](brief-07-qualify-handover-rollback-and-last-consumer-retirement.md) | 16 | M | todo | — | — |
+| 02 | [Compose the public deskd service and read model](brief-02-compose-the-public-deskd-service-and-read-model.md) | 10 | M | todo | — | — |
+| 03 | [Qualify mounted cell API authorization and privacy](brief-03-qualify-mounted-cell-api-authorization-and-privacy.md) | 15 | M | todo | — | — |
+| 04 | [Move thin CLI MCP and cockpit clients onto the public API](brief-04-move-thin-cli-mcp-and-cockpit-clients-onto-the-public-api.md) | 16 | M | todo | — | — |
+| 05 | [Package the deskd image and generic Kubernetes service profile](brief-05-package-the-deskd-image-and-generic-kubernetes-service-profile.md) | 16 | M | todo | — | — |
+| 06 | [Bind the in-cluster cellctl operator to the public service](brief-06-bind-the-in-cluster-cellctl-operator-to-the-public-service.md) | 17 | M | todo | — | — |
+| 07 | [Qualify handover rollback and last-consumer retirement](brief-07-qualify-handover-rollback-and-last-consumer-retirement.md) | 18 | M | todo | — | — |
 | 08 | [Build the deskd binary and image from public source through the Makefile](brief-08-build-the-deskd-binary-and-image-from-public-source-through-the-makefile.md) | 0 | M | verified | 2026-11-06 assay-verifier-app[bot] @ 7ded00183785 (forge-identity) | — |
 | 09 | [Publish the deskd image through the assay release](brief-09-publish-the-deskd-image-through-the-assay-release.md) | 1 | M | implemented | — | — |
 | 10 | [Serve deskd roadmap and portfolio reads from the board library](brief-10-serve-deskd-roadmap-and-portfolio-reads-from-the-board-library.md) | 4 | M | todo | — | — |
+| 11 | [Qualify the Kubernetes worker-desk mirror caller](brief-11-qualify-the-kubernetes-worker-desk-mirror-caller.md) | 4 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Bounded refactor map

@@ -82,8 +82,8 @@
     {
       "name": "preflight must refuse before recording an attempt",
       "file": "cmd/deskwt/maintenance.go",
-      "old": "if e := maintenanceCheckHooks(ctx, *repo); e != nil {\n\t\treturn e\n\t}\n\tif *apply {",
-      "new": "if *apply {"
+      "old": "held, e := maintenanceCheckHooks(ctx, *repo)",
+      "new": "held, e := \"\", error(nil)"
     },
     {
       "name": "task preconditions must be rechecked after inventory",
@@ -106,8 +106,14 @@
     {
       "name": "unknown process custody must block index-only maintenance",
       "file": "cmd/deskwt/maintenance.go",
-      "old": "return gitmaintenance.CheckCustody(ctx, dir)",
-      "new": "return nil"
+      "old": "return gitmaintenance.PreflightCustody(ctx, dir)",
+      "new": "return \"\", nil"
+    },
+    {
+      "name": "a live owner's custody must be reported held, not refused",
+      "file": "cmd/deskwt/maintenance.go",
+      "old": "return gitmaintenance.PreflightCustody(ctx, dir)",
+      "new": "return \"\", gitmaintenance.CheckCustody(ctx, dir)"
     },
     {
       "name": "index-only tasks must hold the temporary cleanup lock",

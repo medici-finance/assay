@@ -144,7 +144,7 @@ func runCorroborateRecord(root, rel, briefRel string) int {
 	switch {
 	case o.Present && o.Reason == rulingOK:
 		fmt.Printf("%s: CORROBORATED for %s — ruling comment by %s (mapped human %q) naming the record and the brief, on a decision issue for both: %s (provenance only: what the ruling chose is not compared)\n",
-			rel, strings.Join(brief.names(), " / "), o.Author, o.Name, o.Detail)
+			rel, strings.Join(brief.names(), " / "), scanShownMapped(o.Author), o.Name, o.Detail)
 		return 0
 	case o.Reason == rulingUnresolvable:
 		fmt.Printf("%s: COULD-NOT-CHECK — ruling %s: %s\n", rel, o.Reason, o.Detail)

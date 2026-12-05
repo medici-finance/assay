@@ -63,7 +63,7 @@ func TestThroughput_ReportsEveryStageOnAFixtureBoard(t *testing.T) {
 	}
 	wantLoop := map[string]string{
 		"dispatch": "worker-desk",
-		"review":   "pr-review-desk",
+		"review":   "review-desk",
 		"verify":   "verify-desk",
 		"intake":   "intake-desk",
 	}

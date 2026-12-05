@@ -66,6 +66,7 @@ package main
 // it with the lint before/after and the verifier-identity commit on a branch.
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -116,6 +117,8 @@ Flags:
   --brief <stream>/<NN>   the brief key (required)
   --sha <sha>             the commit the recorded run must name (7–40 hex, required)
   --runner <login>        the runner login the recorded run must name (required)
+  --plan-outcome <binding> with --dry-run and a full --sha, read a candidate outcome on stdin
+                           and emit a JSON README plan for a paired verifier landing
   --root <dir>            repo root (default: the cwd)
   --dry-run               print the stamp, write nothing
 `
@@ -175,62 +178,93 @@ func runVerifyflip(args []string, stdout, stderr io.Writer) int {
 	runner := fs.String("runner", "", "")
 	rootDir := fs.String("root", ".", "")
 	dryRun := fs.Bool("dry-run", false, "")
+	planOutcome := fs.String("plan-outcome", "", "")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprint(stdout, verifyflipUsage)
-			return verifyflipExitOK
+			return printVerifyflip(stdout, verifyflipExitOK, "%s", verifyflipUsage)
 		}
-		fmt.Fprint(stderr, verifyflipUsage)
-		return verifyflipExitCouldNotCheck
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "%s", verifyflipUsage)
 	}
 	if fs.NArg() > 0 || *briefKey == "" || *sha == "" || *runner == "" {
-		fmt.Fprint(stderr, verifyflipUsage)
-		return verifyflipExitCouldNotCheck
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "%s", verifyflipUsage)
 	}
 	if !flipShaRe.MatchString(*sha) {
-		fmt.Fprintf(stderr, "statusgen verifyflip: --sha must be 7–40 hex characters, got %q\n", *sha)
-		return verifyflipExitCouldNotCheck
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: --sha must be 7–40 hex characters, got %q\n", *sha)
 	}
 
-	plan, err := planVerifyFlip(*rootDir, *briefKey, *sha, *runner)
+	var candidate *flipOutcomeCandidate
+	hasCandidate := false
+	fs.Visit(func(f *flag.Flag) { hasCandidate = hasCandidate || f.Name == "plan-outcome" })
+	if hasCandidate {
+		if !*dryRun || len(*sha) != 40 || *planOutcome == "" {
+			return printVerifyflip(stderr, verifyflipExitCouldNotCheck,
+				"statusgen verifyflip: --plan-outcome requires an attestation binding, --dry-run, and a full --sha\n")
+		}
+		const maxRecordBytes = 1 << 20
+		raw, err := io.ReadAll(io.LimitReader(os.Stdin, maxRecordBytes+1))
+		if err != nil || len(raw) > maxRecordBytes {
+			return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: cannot read candidate outcome record\n")
+		}
+		candidate = &flipOutcomeCandidate{raw: raw, binding: *planOutcome}
+	}
+	plan, err := planVerifyFlipWithOutcome(*rootDir, *briefKey, *sha, *runner, candidate)
 	if err != nil {
 		var r *flipRefusal
 		if errors.As(err, &r) {
-			fmt.Fprintf(stderr, "statusgen verifyflip: %s: %v\n", *briefKey, err)
-			return verifyflipExitRefused
+			return printVerifyflip(stderr, verifyflipExitRefused, "statusgen verifyflip: %s: %v\n", *briefKey, err)
 		}
-		fmt.Fprintf(stderr, "statusgen verifyflip: could-not-check — %s: %v\n", *briefKey, err)
-		return verifyflipExitCouldNotCheck
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: could-not-check — %s: %v\n", *briefKey, err)
 	}
 	rel, rerr := filepath.Rel(*rootDir, plan.Readme)
 	if rerr != nil {
 		rel = plan.Readme
 	}
-	fmt.Fprintf(stdout, "brief: %s\nreadme: %s\nverified-stamp: %s\n", *briefKey, filepath.ToSlash(rel), plan.Stamp)
-	if *dryRun {
-		fmt.Fprintln(stdout, "dry-run: nothing written")
+	if candidate != nil {
+		plan.Readme = filepath.ToSlash(rel)
+		if err := json.NewEncoder(stdout).Encode(plan); err != nil {
+			return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: could-not-check — write plan: %v\n", err)
+		}
 		return verifyflipExitOK
+	}
+	if _, err := fmt.Fprintf(stdout, "brief: %s\nreadme: %s\nverified-stamp: %s\n", *briefKey, filepath.ToSlash(rel), plan.Stamp); err != nil {
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: could-not-check — write stamp: %v\n", err)
+	}
+	if *dryRun {
+		return printVerifyflip(stdout, verifyflipExitOK, "dry-run: nothing written\n")
 	}
 	info, err := os.Lstat(plan.Readme)
 	if err != nil {
-		fmt.Fprintf(stderr, "statusgen verifyflip: could-not-check — %v\n", err)
-		return verifyflipExitCouldNotCheck
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: could-not-check — %v\n", err)
 	}
 	if !info.Mode().IsRegular() {
-		fmt.Fprintf(stderr, "statusgen verifyflip: %s: %v\n", *briefKey, refuseFlip("%s is not a regular file — the flip never writes through a link", plan.Readme))
-		return verifyflipExitRefused
+		return printVerifyflip(stderr, verifyflipExitRefused, "statusgen verifyflip: %s: %v\n",
+			*briefKey, refuseFlip("%s is not a regular file — the flip never writes through a link", plan.Readme))
 	}
 	if err := os.WriteFile(plan.Readme, plan.Updated, info.Mode().Perm()); err != nil {
-		fmt.Fprintf(stderr, "statusgen verifyflip: could-not-check — write %s: %v\n", plan.Readme, err)
+		return printVerifyflip(stderr, verifyflipExitCouldNotCheck, "statusgen verifyflip: could-not-check — write %s: %v\n", plan.Readme, err)
+	}
+	return printVerifyflip(stdout, verifyflipExitOK, "flipped: implemented → verified\n")
+}
+
+func printVerifyflip(w io.Writer, code int, format string, args ...any) int {
+	if _, err := fmt.Fprintf(w, format, args...); err != nil {
 		return verifyflipExitCouldNotCheck
 	}
-	fmt.Fprintln(stdout, "flipped: implemented → verified")
-	return verifyflipExitOK
+	return code
 }
 
 // planVerifyFlip runs every check and returns what would be written. A
 // *flipRefusal error refuses; any other error is could-not-check.
 func planVerifyFlip(root, key, wantSHA, wantRunner string) (verifyFlipPlan, error) {
+	return planVerifyFlipWithOutcome(root, key, wantSHA, wantRunner, nil)
+}
+
+type flipOutcomeCandidate struct {
+	raw     []byte
+	binding string
+}
+
+func planVerifyFlipWithOutcome(root, key, wantSHA, wantRunner string, candidate *flipOutcomeCandidate) (verifyFlipPlan, error) {
 	stream, num, ok := splitBriefKey(key)
 	if !ok || strings.Contains(stream, ":") {
 		return verifyFlipPlan{}, fmt.Errorf("--brief must be <stream>/<NN>, got %q", key)
@@ -350,7 +384,10 @@ func planVerifyFlip(root, key, wantSHA, wantRunner string) (verifyFlipPlan, erro
 	// verify-outcome record. Its latest record must name this revision and say
 	// verified; absent, another revision or another result refuses, and an
 	// unreadable record is could-not-check (flipoutcome.go).
-	if err := flipOutcomeCheck(root, key, wantSHA); err != nil {
+	if candidate != nil && !flipRunBinding(run, candidate.binding, findings, bf.Evidence, marks[len(marks)-1]) {
+		return verifyFlipPlan{}, refuseFlip("the latest PASS must name exactly the admitted verification attestation in each native witness")
+	}
+	if err := flipOutcomeCheck(root, key, wantSHA, candidate); err != nil {
 		return verifyFlipPlan{}, err
 	}
 
@@ -372,6 +409,148 @@ func planVerifyFlip(root, key, wantSHA, wantRunner string) (verifyFlipPlan, erro
 		return verifyFlipPlan{}, fmt.Errorf("%s: %w", readme, err)
 	}
 	return verifyFlipPlan{Readme: readme, Stamp: stamp, Updated: []byte(updated)}, nil
+}
+
+// A mixed run has one binding per native witness. Only the already admitted
+// candidate supplies the expected value. Row closure and verifier provenance
+// have both been checked before this function runs.
+func flipRunBinding(run, binding string, findings []checkFinding, evidence string, verdictLine int) bool {
+	bindings := protectedMarkersNamed(normalizedProtectedEvidence(run), "Verification-Attestation:")
+	for _, marker := range bindings {
+		if !marker.literal || marker.text != binding {
+			return false
+		}
+	}
+	if len(bindings) == 0 || len(bindings) > 2 {
+		return false
+	}
+	if !strings.Contains(run, "sandbox="+sandboxContainerNetns) {
+		return len(bindings) == 1
+	}
+	lines := strings.Split(run, "\n")
+	visible := strings.Split(stripCode(run), "\n")
+	var headers []int
+	var displacedBinding bool
+	for i, line := range lines {
+		if visible[i] == "" {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(visible[i]), "Verification-Attestation:") && line != binding {
+			displacedBinding = true
+		}
+		if isWitnessHeaderLine(line) {
+			headers = append(headers, i)
+		}
+	}
+	// Count rows with the parser the row closure used.
+	containerRows, hostRows := 0, 0
+	for _, rows := range parseEvidenceRows(run) {
+		for _, row := range rows {
+			if !isWitnessRow(row.Text) {
+				continue
+			}
+			if witnessSandboxOf(row.Text) == sandboxContainerNetns {
+				containerRows++
+			} else {
+				hostRows++
+			}
+		}
+	}
+	if containerRows == 0 || hostRows == 0 {
+		return len(bindings) == 1
+	}
+	if displacedBinding || len(bindings) != 2 || len(headers) != 2 || containerRows+hostRows != len(findings) {
+		return false
+	}
+	checks := bracketChecks(run)
+	if len(checks) != 1 || checks[0].verdict != "match" || len(containerRowsOutsideSpans(run, checks)) != 0 {
+		return false
+	}
+	check := checks[0]
+	owed := make(map[string]bool, len(findings))
+	for _, f := range findings {
+		owed[f.ID] = true
+	}
+	// flipLatestPass strips comments. Check the native spans against their
+	// original file lines so removing a comment cannot repair an altered digest
+	// or turn a commented host marker into native output.
+	literal := func(first, last int) bool { return true }
+	if strings.Contains(evidence, "<!--") {
+		spans, ok := flipStrippedSpans(evidence)
+		from := verdictLine - len(lines)
+		if !ok || from < 0 || verdictLine > len(spans) {
+			return false
+		}
+		raw := strings.Split(evidence, "\n")
+		literal = func(first, last int) bool {
+			return strings.Join(lines[first:last], "\n") == strings.Join(raw[spans[from+first][0]:spans[from+last-1][1]+1], "\n")
+		}
+	}
+	for _, header := range headers {
+		container := header+1 == check.header
+		i, ok := flipNativeRowEnd(lines, header, container, owed)
+		if !ok {
+			return false
+		}
+		if container {
+			if !literal(header, check.bracket) || !flipContainerBinding(lines, header, i, check.bracket-1, binding) {
+				return false
+			}
+			continue
+		}
+		if i < len(lines) && strings.HasPrefix(lines[i], npmStagingPrefix) && sha256DigestRe.MatchString(strings.TrimPrefix(lines[i], npmStagingPrefix)) {
+			i++
+		}
+		if i >= len(lines) || lines[i] != binding || !literal(header, i+1) {
+			return false
+		}
+	}
+	return len(owed) == 0
+}
+
+// Consume each already-audited row exactly once across the two native tables.
+// The returned position starts that table's own metadata.
+func flipNativeRowEnd(lines []string, header int, container bool, owed map[string]bool) (int, bool) {
+	i := header + 2
+	if i >= len(lines) || !isWitnessRow(lines[i]) {
+		return 0, false
+	}
+	tableHeader := lines[header] + "\n" + lines[header+1]
+	if tableHeader != witnessHeader && tableHeader != witnessHeaderFailFirst {
+		return 0, false
+	}
+	for ; i < len(lines); i++ {
+		cells := witnessCells(lines[i])
+		if cells == nil {
+			break
+		}
+		id, sandbox := strings.TrimSpace(cells[0]), witnessSandboxOf(lines[i])
+		if !owed[id] || (sandbox == sandboxContainerNetns) != container {
+			return 0, false
+		}
+		fields := strings.Count(cells[witnessCellResult], "sandbox=")
+		if fields > 1 || fields == 1 && sandbox == "" {
+			return 0, false
+		}
+		delete(owed, id)
+	}
+	return i, true
+}
+
+// The bracket's verified digest covers the optional host observation as well
+// as the container writer's block. Validate the latter with the close reader.
+func flipContainerBinding(lines []string, header, rowEnd, end int, binding string) bool {
+	if end > rowEnd && strings.HasPrefix(lines[end-1], "Kubernetes-Observation: ") {
+		if !sha256DigestRe.MatchString(strings.TrimPrefix(lines[end-1], "Kubernetes-Observation: ")) {
+			return false
+		}
+		end--
+	}
+	if end <= rowEnd {
+		return false
+	}
+	block, err := findContainerBlock(strings.Join(lines[header:end], "\n") + "\n")
+	return err == nil && block.attestation == binding
 }
 
 // flipVerdictTok is one verdict token found in Evidence.
@@ -866,7 +1045,7 @@ func flipDateRunnerRows(lines []string) (rows [][2]string, at []int) {
 		// of the run's runner and sha agreement, nor of the stamp. Only a token
 		// verifyrun writes, where it writes it, is removed (review S21); any
 		// other token-shaped text stays and takes part in that agreement.
-		rows = append(rows, [2]string{strings.TrimSpace(cells[len(cells)-2-trail]), stripWriterReadSetToken(strings.TrimSpace(cells[len(cells)-1-trail]))})
+		rows = append(rows, [2]string{strings.TrimSpace(cells[len(cells)-2-trail]), stripLeadingReadSetToken(strings.TrimSpace(cells[len(cells)-1-trail]), writerReadsAtRe)})
 		at = append(at, i)
 	}
 	return rows, at

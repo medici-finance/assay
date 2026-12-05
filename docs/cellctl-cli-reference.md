@@ -106,7 +106,7 @@ boot one role window
   --cockpit                  string   cockpit surface (auto|tmux|herdr|orca)
   --end-stale-lock-holder             end a proven-stale holder of this role's lease (SIGTERM, bounded wait, re-check)
   --harness                  string   harness for this run (claude|codex|cursor)
-  --kind                     string   cell kind for this run (k8s|house|container|scrubbed)
+  --kind                     string   cell kind for this run (k8s|house|container|scrubbed|peer)
   --model                    string   model for THIS run only, passed through verbatim to the harness
   --provider                 string   provider for this run (kimi|glm, or a name with CELL_PROVIDER_<NAME>_BASE_URL/_TOKEN_ENV in cell.env)
   --set                               persist every override given into cell.env
@@ -141,6 +141,18 @@ pause, wait for in-flight work to finish, hand off, then stop each targeted role
   --now                               do not wait for idle: plan the stop, listing every abandoned claim (interactive confirm only)
   --plan                              write a cell-op plan for this transition and change nothing else (works anywhere)
   --timeout                  duration how long to wait for in-flight work before giving up (the roles stay up)
+```
+
+## `cellctl gc <cell> [--role <role>] [--plan [--json] | --run | --apply <plan-id>]`
+
+report each reclaim target's dry run for a desk (read-only; apply is held)
+
+```
+  --apply                    string   apply the stored plan with this id, on this terminal, after the typed confirm (apply is held)
+  --json                              print the plan or the result as cell-op-v1 JSON
+  --plan                              write a plan and change nothing else; works off a terminal
+  --role                     string   the desk role this report is for (deskwt runs as that loop)
+  --run                               plan and apply on this terminal after the typed confirm (apply is held)
 ```
 
 ## `cellctl hotfix install|status|clear`
@@ -258,7 +270,7 @@ persist a change into a cell's cell.env
   --default                           record the model pin(s) as a resettable default (the cheap-default reset may lower it once it ages past the TTL)
   --force                             write a KEY that is not a known cell.env key
   --harness                  string   harness (claude|codex|cursor)
-  --kind                     string   CELL_KIND (k8s|house|container|scrubbed)
+  --kind                     string   CELL_KIND (k8s|house|container|scrubbed|peer)
   --model                    string   model pin (needs a role)
   --provider                 string   CELL_PROVIDER
 ```
@@ -270,7 +282,7 @@ print the effective per-run choices of a cell
 ```
   --cockpit                  string   cockpit surface (auto|tmux|herdr|orca)
   --harness                  string   harness (claude|codex|cursor)
-  --kind                     string   cell kind (k8s|house|container|scrubbed)
+  --kind                     string   cell kind (k8s|house|container|scrubbed|peer)
   --model                    string   model
   --provider                 string   provider
 ```
@@ -304,7 +316,7 @@ converge the cell: open a window for every role that is not already up
   --dry-run                           print each role's disposition, the cockpit and the per-role commands; change and launch nothing (as DRY_RUN=1)
   --harness                  string   harness for this run (claude|codex|cursor)
   --json                              print the result as cell-op-v1 JSON, one entry per role, and nothing else on stdout
-  --kind                     string   cell kind for this run (k8s|house|container|scrubbed)
+  --kind                     string   cell kind for this run (k8s|house|container|scrubbed|peer)
   --lease-wait               duration how long to wait for each launched role to take its lease and pass the scratch sweep
   --model                    string   model for THIS run only, passed through verbatim to the harness
   --no-attach                         do not attach to the session after opening it

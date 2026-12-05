@@ -39,7 +39,18 @@ func createDispatchWorktree(o dispatchOpts, plan dispatchPlan) runResult {
 		// The claim for plan.claimKey is held by now, so a home stamped with that run key
 		// is a FINISHED one; deskwt adopts it only on its own clean/pushed/at-head proof (#4272).
 		args = append(args, "--upstream", "refs/remotes/origin/"+plan.branch, "--adopt-run", plan.claimKey)
+		if plan.resume.handoffBrief {
+			args = append(args, "--handoff-brief")
+		}
 	}
-	args = append(args, "--base", base, "--role", plan.identityRole)
+	args = append(args, "--base", base)
+	if verifierKit(o.kit) {
+		// The verifier's per-run parent and its sibling snapshots (#7972).
+		args = append(args, "--verify-parent")
+		for _, s := range plan.verifySiblings {
+			args = append(args, "--sibling", s)
+		}
+	}
+	args = append(args, "--role", plan.identityRole)
 	return runCmd(o.root, "deskwt", args...)
 }

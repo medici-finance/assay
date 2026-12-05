@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/cellcache ./internal/cellrunner ./cmd/cellctl ./cmd/deskdispatch ./cmd/deskwt -run 'TestCache|TestStorage|TestReap|TestLoadMarkedPolicy|TestDomainFor|TestCheckRecorded|TestAdmitRecorded|TestPruneCache' -count=1 -timeout=60s",
+  "test": "go test ./internal/cellcache ./internal/cellrunner ./cmd/cellctl ./cmd/deskdispatch ./cmd/deskwt -run 'TestCache|TestStorage|TestReap|TestLoadMarkedPolicy|TestDomainFor|TestCheckRecorded|TestAdmitRecorded|TestPruneCache' -count=1 -timeout=600s",
   "control": {
     "name": "CONTROL \u2014 an invalid CELL_GO_CACHE mode is accepted as off",
     "file": "internal/cellcache/policy.go",
@@ -40,14 +40,14 @@
     {
       "name": "discard warm build cache",
       "file": "internal/cellcache/cache.go",
-      "old": "return m.r.Remove(l.record)",
-      "new": "_ = m.r.RemoveAll(\"build\"); return m.r.Remove(l.record)"
+      "old": "if err = m.r.Remove(l.record); err != nil {",
+      "new": "_ = m.r.RemoveAll(\"build\")\n\tif err = m.r.Remove(l.record); err != nil {"
     },
     {
       "name": "omit scrubbed propagation",
       "file": "cmd/cellctl/env.go",
-      "old": "ce.Pairs = c.cacheEnv(ce.Pairs)",
-      "new": "// cache propagation omitted"
+      "old": "pairs, err := c.cacheEnvErr(ce.Pairs)",
+      "new": "pairs, err := ce.Pairs, error(nil) // cache propagation omitted"
     },
     {
       "name": "omit dispatch storage gate",
@@ -220,8 +220,8 @@
     {
       "name": "directory entry members not walked before removal (bytes unmeasured)",
       "file": "internal/cellcache/cache.go",
-      "old": "size, err := m.verifiedTreeSize(path)",
-      "new": "size, err := int64(0), error(nil)"
+      "old": "size, _, err := m.verifiedTreeSize(path)",
+      "new": "size, _, err := int64(0), time.Time{}, error(nil)"
     },
     {
       "name": "admission leans on an unstamped or future-dated estimate",
@@ -264,6 +264,30 @@
       "file": "internal/cellcache/admit.go",
       "old": "\tif err != nil {\n\t\treturn no(\"available bytes: %v\", err)\n\t}",
       "new": "\tif err != nil {\n\t\tfree = ^uint64(0)\n\t}"
+    },
+    {
+      "name": "a checked-clean pass states no launch shortfall",
+      "file": "internal/cellcache/cache.go",
+      "old": "r.LaunchShortfall = m.p.shortfall(*r.After.LogicalBytes, &outside, r.After.AvailableBytes)",
+      "new": "_ = outside"
+    },
+    {
+      "name": "a headroom remedy offers a clean that cannot help",
+      "file": "internal/cellcache/shortfall.go",
+      "old": "if cannot {\n\t\tlead = cleanCannot + \": \"",
+      "new": "if cannot && s == nil {\n\t\tlead = cleanCannot + \": \""
+    },
+    {
+      "name": "a margin refusal drops the judged remedy",
+      "file": "internal/cellcache/launch.go",
+      "old": "remedy = short.Remedy",
+      "new": "_ = short.Remedy"
+    },
+    {
+      "name": "an empty-cache refusal states no remedy",
+      "file": "internal/cellcache/launch.go",
+      "old": "r.LaunchShortfall = short\n\t\t\tr.Reason += \"; \" + short.Remedy",
+      "new": "_ = short"
     },
     {
       "name": "admission ignores the budget margin",
@@ -352,13 +376,13 @@
     {
       "name": "trim ignores the low-water target",
       "file": "internal/cellcache/cache.go",
-      "old": "if est <= target && !c.mtime.Before(ageCut) {",
-      "new": "if false && !c.mtime.Before(ageCut) {"
+      "old": "if est <= target && (!aged || !c.mtime.Before(ageCut)) {",
+      "new": "if false && (!aged || !c.mtime.Before(ageCut)) {"
     },
     {
       "name": "trim stops at the target with entries past the trim age left",
       "file": "internal/cellcache/cache.go",
-      "old": "if est <= target && !c.mtime.Before(ageCut) {",
+      "old": "if est <= target && (!aged || !c.mtime.Before(ageCut)) {",
       "new": "if est <= target && (true || !c.mtime.Before(ageCut)) {"
     },
     {
@@ -438,6 +462,168 @@
       "file": "cmd/cellctl/cache.go",
       "old": "r, err := cellcache.Prepare(*p)",
       "new": "r, err := cellcache.Check(*p, false)"
+    },
+    {
+      "name": "GOTMPDIR sweep ignores live consumer records",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "if held := at.Add(-AdmitMtimeSlack); held.Before(cut) {",
+      "new": "if held := at.Add(-AdmitMtimeSlack); false && held.Before(cut) {"
+    },
+    {
+      "name": "GOTMPDIR sweep judges a work directory by its top-level time only",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "return total, newest, newest.Before(ageCut), nil",
+      "new": "return total, newest, newest.Before(ageCut) || true, nil"
+    },
+    {
+      "name": "GOTMPDIR sweep selects names cmd/go never created",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "if !strings.HasPrefix(name, goBuildPrefix) {",
+      "new": "if false {"
+    },
+    {
+      "name": "a dry GOTMPDIR sweep removes",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "\t\tif !dry {\n\t\t\tif err := m.removeTree(path); err != nil {",
+      "new": "\t\tif true {\n\t\t\tif err := m.removeTree(path); err != nil {"
+    },
+    {
+      "name": "fresh maintenance skips the GOTMPDIR sweep",
+      "file": "internal/cellcache/maintenance.go",
+      "old": "r.Tmp = sweepTmpLocked(p, time.Now())",
+      "new": "_ = sweepTmpLocked"
+    },
+    {
+      "name": "managed policy exports no GOTMPDIR",
+      "file": "internal/cellcache/policy.go",
+      "old": "\tp.GoTmp = true\n",
+      "new": "\tp.GoTmp = false\n"
+    },
+    {
+      "name": "enrollment does not create the managed GOTMPDIR",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "return []string{\"build\", \"mod\", \"gopath\", tmpDir}",
+      "new": "return []string{\"build\", \"mod\", \"gopath\"}"
+    },
+    {
+      "name": "a held work directory is reported without its holding record",
+      "file": "internal/cellcache/tmpsweep.go",
+      "old": "res.Held = append(res.Held, fmt.Sprintf(",
+      "new": "_ = append(res.Held, fmt.Sprintf("
+    },
+    {
+      "name": "a busy holder lock proves a record stale",
+      "file": "internal/cellcache/cache.go",
+      "old": "case errors.Is(err, deskkit.ErrLockBusy):\n\t\treturn false, nil",
+      "new": "case errors.Is(err, deskkit.ErrLockBusy):\n\t\treturn true, nil"
+    },
+    {
+      "name": "a legacy timestamp-only record is probed as if it carried a holder lock",
+      "file": "internal/cellcache/cache.go",
+      "old": "len(b) > recordLimit || !r.marked ||",
+      "new": "len(b) > recordLimit || (!r.marked && false) ||"
+    },
+    {
+      "name": "enrollment writes the holder marker without taking the lock",
+      "file": "internal/cellcache/cache.go",
+      "old": "held, err := deskkit.AcquireHeld(lr, name, f, deskkit.LockSpec{Name: recordLockName})",
+      "new": "held, err := (*deskkit.HeldLock)(nil), error(nil)"
+    },
+    {
+      "name": "the holder lock's owner record is listed as a live consumer record",
+      "file": "internal/cellcache/cache.go",
+      "old": "if holderSidecar(d.Name()) {",
+      "new": "if false && holderSidecar(d.Name()) {"
+    },
+    {
+      "name": "uncertain finish lets go of the holder lock",
+      "file": "internal/cellcache/cache.go",
+      "old": "\tif l == nil || !clean {\n\t\tl.retain()",
+      "new": "\tif l == nil || !clean {\n\t\t_ = l.release()"
+    },
+    {
+      "name": "the consumer tree does not inherit the holder lock",
+      "file": "internal/cellcache/cache.go",
+      "old": "return []*os.File{l.holder}",
+      "new": "return nil"
+    },
+    {
+      "name": "a clean does not trim on the launch free-space margin",
+      "file": "internal/cellcache/cache.go",
+      "old": "\tcase short > 0:\n",
+      "new": "\tcase false:\n"
+    },
+    {
+      "name": "the margin trim evicts a compiler cache too small to clear the margin",
+      "file": "internal/cellcache/cache.go",
+      "old": "if uint64(max(r.Before.buildBytes, 0)) < short {",
+      "new": "if false {"
+    },
+    {
+      "name": "the margin trim runs the age trim past the shortfall",
+      "file": "internal/cellcache/cache.go",
+      "old": "if est <= target && (!aged || !c.mtime.Before(ageCut)) {",
+      "new": "if est <= target && !c.mtime.Before(ageCut) {"
+    },
+    {
+      "name": "the margin trim goes down to the low-water mark",
+      "file": "internal/cellcache/cache.go",
+      "old": "target = marginTarget(*r.Before.LogicalBytes, short)",
+      "new": "target = min(marginTarget(*r.Before.LogicalBytes, short), m.p.LowWater())"
+    },
+    {
+      "name": "a wipe under live records records storage-deferred though its final measurement shows no pressure (launch then needs a second clean)",
+      "file": "internal/cellcache/cache.go",
+      "old": "} else if pressure(r.After, m.p) {",
+      "new": "} else if (r.Wipe && len(r.SkippedActive) > 0) || pressure(r.After, m.p) {"
+    },
+    {
+      "name": "any trim under live records records storage-deferred though its final measurement shows no pressure (the class beyond the wipe)",
+      "file": "internal/cellcache/cache.go",
+      "old": "} else if pressure(r.After, m.p) {",
+      "new": "} else if pressure(r.After, m.p) || (r.LowWater != nil && len(r.SkippedActive) > 0) {"
+    },
+    {
+      "name": "a launch refusing a wipe that did not end clean does not name the clean that must follow it",
+      "file": "internal/cellcache/admit.go",
+      "old": "\t\tif rep.Wipe {\n",
+      "new": "\t\tif false {\n"
+    },
+    {
+      "name": "a process group with a process left proves a record stale",
+      "file": "internal/cellcache/cache.go",
+      "old": "\t\tif !empty {\n\t\t\treturn false, f.Close()",
+      "new": "\t\tif false && !empty {\n\t\t\treturn false, f.Close()"
+    },
+    {
+      "name": "a record that says starting but names no group is probed",
+      "file": "internal/cellcache/cache.go",
+      "old": " || (r.starting && r.group == 0) {",
+      "new": " {"
+    },
+    {
+      "name": "the lease never records its child's process group",
+      "file": "internal/cellcache/cache.go",
+      "old": "return l.appendLine(recordGroup + strconv.Itoa(pid))",
+      "new": "return nil"
+    },
+    {
+      "name": "a group line cut off by a racing read is accepted",
+      "file": "internal/cellcache/cache.go",
+      "old": "(len(lines) > 2 && !strings.HasSuffix(string(b), \"\\n\"))",
+      "new": "false"
+    },
+    {
+      "name": "reset reports the caches wiped though the wipe kept data for a consumer record enrolled after quiescence",
+      "file": "cmd/cellctl/reset.go",
+      "old": "if n := len(wiped.SkippedActive); n > 0 {",
+      "new": "if n := len(wiped.SkippedActive); false && n > 0 {"
+    },
+    {
+      "name": "a launch refusing a wipe that left pressure sends the operator to a clean without judging whether one can reach the margins",
+      "file": "internal/cellcache/admit.go",
+      "old": "rep.Outcome == \"storage-deferred\" && pressure(a, p) {",
+      "new": "false && pressure(a, p) {"
     }
   ]
 }

@@ -36,9 +36,10 @@
           "enum": [
             "the-desk",
             "worker-desk",
-            "pr-review-desk",
+            "review-desk",
             "verify-desk",
             "intake-desk",
+            "pr-review-desk",
             "unavailable"
           ],
           "type": "string"

@@ -333,7 +333,7 @@ func corroborateCitations(cits []citation, fetched map[string]*citedArtifact, pr
 			results = append(results, citationResult{
 				Citation: c, Verdict: verdictMissing, Login: login,
 				Evidence: fmt.Sprintf("acceptance/ruling by %s is asserted with NO cited issue/PR — "+
-					"cite the artifact (owner/repo#N or its URL) so the claim can be verified", login),
+					"cite the artifact (owner/repo#N or its URL) so the claim can be verified", scanShownMapped(login)),
 			})
 			continue
 		}
@@ -362,7 +362,7 @@ func corroborateCitations(cits []citation, fetched map[string]*citedArtifact, pr
 		results = append(results, citationResult{
 			Citation: c, Verdict: verdictMissing, Login: login,
 			Evidence: fmt.Sprintf("no comment or review by %s on the cited %s — "+
-				"the claimed acceptance/ruling has no artifact behind it", login, c.citedKey(prRepo)),
+				"the claimed acceptance/ruling has no artifact behind it", scanShownMapped(login), c.citedKey(prRepo)),
 		})
 	}
 	return results

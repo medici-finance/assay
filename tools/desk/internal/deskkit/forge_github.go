@@ -452,14 +452,16 @@ type ghIssueWire struct {
 	} `json:"pull_request"`
 	HTMLURL   string `json:"html_url"`
 	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 	Labels    []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
 }
 
 type ghReviewWire struct {
-	ID   int64 `json:"id"`
-	User struct {
+	HTMLURL string `json:"html_url"`
+	ID      int64  `json:"id"`
+	User    struct {
 		Login string `json:"login"`
 		ID    int64  `json:"id"`
 	} `json:"user"`
@@ -482,6 +484,7 @@ type ghCombinedStatusWire struct {
 	State      string `json:"state"`
 	TotalCount int    `json:"total_count"`
 	Statuses   []struct {
+		TargetURL string `json:"target_url"`
 		State     string `json:"state"`
 		Context   string `json:"context"`
 		CreatedAt string `json:"created_at"`
@@ -491,6 +494,11 @@ type ghCombinedStatusWire struct {
 type ghCheckRunsWire struct {
 	TotalCount int `json:"total_count"`
 	CheckRuns  []struct {
+		HTMLURL    string `json:"html_url"`
+		DetailsURL string `json:"details_url"`
+		App        struct {
+			Slug string `json:"slug"`
+		} `json:"app"`
 		ID          int64  `json:"id"`
 		Name        string `json:"name"`
 		Status      string `json:"status"`
@@ -677,6 +685,7 @@ func (g *GitHubForge) GetIssue(repo ForgeRepo, number int) (*Issue, error) {
 		Labels:        labels,
 		Body:          w.Body,
 		CreatedAt:     w.CreatedAt,
+		UpdatedAt:     w.UpdatedAt,
 	}
 	// closed_by survives a reopen; a closer on an issue that is not closed no longer stands
 	// (forge-neutral brief 33 Task 2.7). A null closer on a closed issue stays zero — could-not-check.
@@ -762,11 +771,20 @@ func (g *GitHubForge) SearchIssues(repo ForgeRepo, in SearchIssuesInput) ([]Issu
 	if in.DecisionGateBrief != "" || in.DecisionGateLegacy {
 		return nil, Refused("decision-marker brief or legacy key requires marker discovery mode")
 	}
-	q := strings.TrimSpace(fmt.Sprintf("repo:%s is:issue %s", repo.Slug(), strings.TrimSpace(in.Query)))
+	scope := "is:issue"
+	if in.OpenOnly {
+		scope += " is:open"
+	}
+	q := strings.TrimSpace(fmt.Sprintf("repo:%s %s %s", repo.Slug(), scope, strings.TrimSpace(in.Query)))
 	path := fmt.Sprintf("/search/issues?q=%s&per_page=%d", url.QueryEscape(q), forgeSearchPerPage)
 	var w ghIssueSearchWire
 	if err := g.doJSON(http.MethodGet, path, nil, &w); err != nil {
 		return nil, err
+	}
+	if w.IncompleteResults {
+		// The search timed out on the forge's side and answered with part of the index. A
+		// caller reads the item list as the whole candidate set, so a partial one is unknown.
+		return nil, Unverifiable(fmt.Sprintf("could-not-check: the issue search in %s returned incomplete results", repo.Slug()), nil)
 	}
 	out := make([]IssueSearchResult, 0, len(w.Items))
 	for _, it := range w.Items {
@@ -857,6 +875,16 @@ const (
 // stale-approval test (#3093, ReviewPredatesHead) at the same zero request/point cost.
 const ghOpenChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title body state isDraft createdAt lastEditedAt updatedAt author{login __typename} mergeStateStatus mergeable headRefOid headRefName baseRefName labels(first:100){nodes{name}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{databaseId name status conclusion startedAt completedAt} ...on StatusContext{context state createdAt}}}}}}}}}}}`
 
+// ghOpenChangeRowsQuery is the open-change row read behind StandaloneChanges.OpenChangeRows. It
+// walks the SAME population as ghOpenChangesQuery — pullRequests(states:OPEN) ordered
+// CREATED_AT DESC through openChangesRead, so the cap and its truncation signal are shared —
+// but requests only the row fields: number, state, draft flag, head oid, base branch and the
+// author with its kind and numeric id. The board document's author carries no databaseId, and
+// an automatic-review whitelist pins on the id, so the id is read through the concrete-type
+// fragments (the Actor interface has no databaseId), as ghListChangesQuery does. No rollup and
+// no per-change connection: one bounded read per page, no checks or actions scope.
+const ghOpenChangeRowsQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number state isDraft author{login __typename ...on User{databaseId} ...on Bot{databaseId}} headRefOid baseRefName}}}}`
+
 // ghListChangesQuery is the states-scoped, cursor-paginated changes read behind ListChanges. It
 // requests EXACTLY the ChangeRef fields — number, state, head oid, source branch (headRefName),
 // title, body (with its link trailers), mergedAt — and no rollup, so it carries none of
@@ -908,6 +936,9 @@ type ghOpenChangeNode struct {
 	Author       *struct {
 		Login    string `json:"login"`
 		Typename string `json:"__typename"`
+		// DatabaseID is selected only by ghOpenChangeRowsQuery; the board documents do not
+		// request it, so their changes keep Account.ID 0 exactly as before.
+		DatabaseID int64 `json:"databaseId"`
 	} `json:"author"`
 	MergeStateStatus string          `json:"mergeStateStatus"`
 	Mergeable        string          `json:"mergeable"`
@@ -1101,7 +1132,7 @@ func ghOpenChange(n ghOpenChangeNode) OpenChange {
 		if n.Author.Typename == "Bot" {
 			login += "[bot]"
 		}
-		oc.Author = Account{Login: login}
+		oc.Author = Account{Login: login, ID: n.Author.DatabaseID}
 	}
 	for _, l := range n.Labels.Nodes {
 		oc.Labels = append(oc.Labels, l.Name)
@@ -1143,6 +1174,26 @@ func (g *GitHubForge) ListOpenChanges(repo ForgeRepo) (*OpenChanges, error) {
 	}, nil
 }
 
+// openChangeRows reads ListOpenChanges' population through ghOpenChangeRowsQuery and maps each
+// node through the same ghOpenChange. Author.ID is the GraphQL databaseId (REST `user.id`) and
+// Author.Type is the actor's __typename (REST `user.type`: User, Bot, …), empty when the
+// author is null. Labels, rollup and edit times are not requested and stay empty.
+func (g *GitHubForge) openChangeRows(repo ForgeRepo) (*OpenChanges, error) {
+	nodes, _, truncated, err := g.openChangesRead(repo, ghOpenChangeRowsQuery, "open-change-rows")
+	if err != nil {
+		return nil, err
+	}
+	changes := make([]OpenChange, 0, len(nodes))
+	for _, n := range nodes {
+		oc := ghOpenChange(n)
+		if n.Author != nil {
+			oc.Author.Type = n.Author.Typename
+		}
+		changes = append(changes, oc)
+	}
+	return &OpenChanges{Changes: changes, Cap: forgeOpenChangesCap, TruncatedAtCap: truncated}, nil
+}
+
 // ReviewQueueSnapshot is ListOpenChanges and every change's ReviewsAtHead in the same paged
 // GraphQL read (ghReviewQueueQuery, one POST per page; see openChangesRead). Each change is
 // mapped through the same ghOpenChange the list
@@ -1169,6 +1220,14 @@ func (g *GitHubForge) ReviewQueueSnapshot(repo ForgeRepo) (*ReviewQueue, error) 
 	changes := make([]QueuedChange, 0, len(nodes))
 	for _, n := range nodes {
 		qc := QueuedChange{OpenChange: ghOpenChange(n)}
+		// A full contexts page could be truncated. Retain the prior wake baseline
+		// rather than paying for per-PR pagination or treating a prefix as complete.
+		if len(n.Commits.Nodes) == 1 {
+			c := n.Commits.Nodes[0].Commit
+			if c.Oid != "" && c.Oid == n.HeadRefOid {
+				qc.MonitorChecksComplete = c.StatusCheckRollup != nil && c.StatusCheckRollup.Contexts.Nodes != nil && len(c.StatusCheckRollup.Contexts.Nodes) < 100
+			}
+		}
 		if rv := n.Reviews; rv != nil && !rv.PageInfo.HasNextPage && len(rv.Nodes) <= forgeQueueReviewsCap {
 			qc.ReviewsComplete = true
 			for _, r := range rv.Nodes {
@@ -1479,30 +1538,78 @@ func (g *GitHubForge) trustEvents(repo ForgeRepo, number int, gql string, pr boo
 	return &tp, nil
 }
 
+func (g *GitHubForge) reviewPage(repo ForgeRepo, number, page int) ([]Review, http.Header, error) {
+	var chunk []ghReviewWire
+	path := fmt.Sprintf("/repos/%s/%s/pulls/%d/reviews?per_page=%d&page=%d", repo.Owner, repo.Name, number, forgeReviewPerPage, page)
+	h, err := g.doJSONHeader(http.MethodGet, path, nil, &chunk)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows := make([]Review, 0, len(chunk))
+	for _, r := range chunk {
+		rows = append(rows, Review{URL: r.HTMLURL, ID: r.ID, Author: Account{Login: r.User.Login, ID: r.User.ID},
+			State: r.State, CommitID: r.CommitID, Body: r.Body, SubmittedAt: r.SubmittedAt})
+	}
+	return rows, h, nil
+}
+
 func (g *GitHubForge) ReviewsAtHead(repo ForgeRepo, number int) ([]Review, error) {
 	var all []Review
 	for page := 1; ; page++ {
-		var chunk []ghReviewWire
-		path := fmt.Sprintf("/repos/%s/%s/pulls/%d/reviews?per_page=%d&page=%d",
-			repo.Owner, repo.Name, number, forgeReviewPerPage, page)
-		if err := g.doJSON(http.MethodGet, path, nil, &chunk); err != nil {
+		rows, _, err := g.reviewPage(repo, number, page)
+		if err != nil {
 			return nil, err
 		}
-		for _, r := range chunk {
-			all = append(all, Review{
-				ID:          r.ID,
-				Author:      Account{Login: r.User.Login, ID: r.User.ID},
-				State:       r.State,
-				CommitID:    r.CommitID,
-				Body:        r.Body,
-				SubmittedAt: r.SubmittedAt,
-			})
-		}
-		if len(chunk) < forgeReviewPerPage {
-			break
+		all = append(all, rows...)
+		if len(rows) < forgeReviewPerPage {
+			return all, nil
 		}
 	}
-	return all, nil
+}
+
+// inspectionReviewWindow uses the first page to locate GitHub's newest page. It
+// never follows a URL from a header: only its page number enters the original route.
+func (g *GitHubForge) inspectionReviewWindow(repo ForgeRepo, number int) ([]Review, string, error) {
+	first, h, err := g.reviewPage(repo, number, 1)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(first) < forgeReviewPerPage && !hasNextLink(h) {
+		return first, "", nil
+	}
+	last := lastReviewPage(h)
+	if last < 2 {
+		return first, "oldest review page retained; newest coverage cannot be established from pagination", nil
+	}
+	rows, lastHeader, err := g.reviewPage(repo, number, last)
+	if err != nil {
+		return first, "oldest review page retained; newest page unavailable: " + err.Error(), nil
+	}
+	if len(rows) == 0 || hasNextLink(lastHeader) {
+		return rows, "requested last review page; history changed during collection and newest coverage is unknown", nil
+	}
+	if last == 2 {
+		return append(first, rows...), "", nil
+	}
+	return rows, "newest review page retained; earlier submissions omitted", nil
+}
+
+func lastReviewPage(h http.Header) int {
+	for _, value := range h.Values("Link") {
+		for _, link := range strings.Split(value, ",") {
+			target, rel, ok := strings.Cut(strings.TrimSpace(link), ";")
+			if !ok || strings.TrimSpace(rel) != `rel="last"` || !strings.HasPrefix(target, "<") || !strings.HasSuffix(target, ">") {
+				continue
+			}
+			u, err := url.Parse(target[1 : len(target)-1])
+			if err == nil {
+				if page, err := strconv.Atoi(u.Query().Get("page")); err == nil && page >= 2 {
+					return page
+				}
+			}
+		}
+	}
+	return 0
 }
 
 func (g *GitHubForge) ListChangedFiles(repo ForgeRepo, number int) ([]ChangedFile, error) {
@@ -1551,7 +1658,7 @@ func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 		}
 		for _, s := range cs.Statuses {
 			out.Statuses = append(out.Statuses, StatusContext{
-				State: s.State, Context: s.Context, CreatedAt: s.CreatedAt,
+				State: s.State, Context: s.Context, CreatedAt: s.CreatedAt, URL: s.TargetURL,
 			})
 		}
 		if len(cs.Statuses) < forgeCIPerPage {
@@ -1570,8 +1677,22 @@ func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 			out.CheckRunsTotalCount = cr.TotalCount
 		}
 		for _, c := range cr.CheckRuns {
+			details := c.DetailsURL
+			if details == "" {
+				details = c.HTMLURL
+			}
+			var runID, jobID string
+			if c.App.Slug == "github-actions" {
+				runID, jobID = g.actionsJobIDs(repo, details)
+				if jobID == "" {
+					alternateRun, alternateJob := g.actionsJobIDs(repo, c.HTMLURL)
+					if runID == "" || runID == alternateRun && alternateJob != "" {
+						runID, jobID = alternateRun, alternateJob
+					}
+				}
+			}
 			out.CheckRuns = append(out.CheckRuns, CheckRun{
-				ID:   checkRunID(c.ID),
+				ID: checkRunID(c.ID), URL: details, RunID: runID, JobID: jobID,
 				Name: c.Name, Status: c.Status, Conclusion: c.Conclusion,
 				StartedAt: c.StartedAt, CompletedAt: c.CompletedAt,
 			})
@@ -1581,6 +1702,42 @@ func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 		}
 	}
 	return out, nil
+}
+
+// Only an Actions-owned check and its repository-qualified job path identify the
+// parent workflow run. A third-party check-run ID is never a workflow run ID.
+func (g *GitHubForge) actionsJobIDs(repo ForgeRepo, raw string) (run, job string) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawPath != "" {
+		return "", ""
+	}
+	api, err := url.Parse(g.baseURL())
+	if err != nil {
+		return "", ""
+	}
+	webHost := api.Host
+	if strings.EqualFold(webHost, "api.github.com") {
+		webHost = "github.com"
+	}
+	if !strings.EqualFold(u.Host, webHost) {
+		return "", ""
+	}
+	path, ok := strings.CutPrefix(strings.ToLower(u.Path), "/"+strings.ToLower(repo.Slug())+"/actions/runs/")
+	if !ok {
+		return "", ""
+	}
+	run, job, hasJob := strings.Cut(path, "/job/")
+	ids := []string{run}
+	if hasJob {
+		ids = append(ids, job)
+	}
+	for _, id := range ids {
+		n, err := strconv.ParseUint(id, 10, 63)
+		if err != nil || n == 0 || strconv.FormatUint(n, 10) != id {
+			return "", ""
+		}
+	}
+	return run, job
 }
 
 // CheckSuitesAtHead reads GET /repos/{o}/{r}/commits/{sha}/check-suites, paginated under the
@@ -2618,7 +2775,8 @@ type ghSearchWire struct {
 // carrying the state, labels and html_url the dedupe scores and reports — the fields the
 // owner-wide change search (ghSearchWire) does not read.
 type ghIssueSearchWire struct {
-	Items []struct {
+	IncompleteResults bool `json:"incomplete_results"`
+	Items             []struct {
 		Number int    `json:"number"`
 		Title  string `json:"title"`
 		State  string `json:"state"`
@@ -3272,10 +3430,40 @@ func stripBase64Whitespace(s string) string {
 	}, s)
 }
 
+// ghBlobBytes reads the blob with object id oid through the git blobs API, which serves
+// blobs the Contents API leaves out for size. ok is true only when the answer names oid, is
+// base64-served and its decoded bytes hash to oid as a git blob; any failed or unproven read
+// is ok false, so the caller's read stays unproven and never becomes an empty file.
+func (g *GitHubForge) ghBlobBytes(repo ForgeRepo, oid string) ([]byte, bool) {
+	if len(oid) != 40 && len(oid) != 64 {
+		return nil, false
+	}
+	if _, err := hex.DecodeString(oid); err != nil {
+		return nil, false
+	}
+	var w struct {
+		SHA      string `json:"sha"`
+		Content  string `json:"content"`
+		Encoding string `json:"encoding"`
+	}
+	if err := g.doJSON(http.MethodGet, fmt.Sprintf("/repos/%s/%s/git/blobs/%s", repo.Owner, repo.Name, oid), nil, &w); err != nil {
+		return nil, false
+	}
+	if w.Encoding != "base64" || !strings.EqualFold(w.SHA, oid) {
+		return nil, false
+	}
+	b, err := base64.StdEncoding.DecodeString(stripBase64Whitespace(w.Content))
+	if err != nil || !gitBlobMatches(oid, b) {
+		return nil, false
+	}
+	return b, true
+}
+
 // ReadFile reads a file's content at a ref via the Contents API. A 404 propagates as a
 // *ForgeAPIError (IsForgeNotFound true) so a caller can distinguish "absent" from "unreadable".
 // A read whose bytes are shown to be the served blob costs one more request, the tree-entry
-// lookup that decides whether it is a regular file (ghTreeEntryKind).
+// lookup that decides whether it is a regular file (ghTreeEntryKind); a file served with its
+// content left out for size costs one more again, the blob read (ghBlobBytes).
 func (g *GitHubForge) ReadFile(repo ForgeRepo, in ReadFileInput) (*FileContent, error) {
 	path := fmt.Sprintf("/repos/%s/%s/contents/%s?ref=%s",
 		repo.Owner, repo.Name, in.File, url.QueryEscape(in.Ref))
@@ -3289,6 +3477,13 @@ func (g *GitHubForge) ReadFile(repo ForgeRepo, in ReadFileInput) (*FileContent, 
 	decoded, derr := base64.StdEncoding.DecodeString(stripBase64Whitespace(w.Content))
 	if derr != nil {
 		return nil, Unverifiable("cannot decode base64 content for "+in.File, derr)
+	}
+	if w.Type == "file" && w.Encoding == "none" && w.Content == "" && strings.Trim(w.Path, "/") == strings.Trim(in.File, "/") {
+		// The Contents API leaves out the content of a file over its size limit (#7933).
+		// Read the served blob itself; its bytes stand in only when proven to be that blob.
+		if b, ok := g.ghBlobBytes(repo, w.SHA); ok {
+			decoded, w.Encoding = b, "base64"
+		}
 	}
 	kind := ghContentsKind(w, in.File, decoded)
 	if kind == ghKindBlobProven {
@@ -3349,6 +3544,16 @@ func (g *GitHubForge) writeEvidenceFileFromSnapshot(repo ForgeRepo, in WriteFile
 	if err := expectedSHAPrecondition(in, exists, priorSHA); err != nil {
 		return nil, err
 	}
+	if in.Delete {
+		// A removal is only ever the pinned, conditional commit: the file must be the exact
+		// blob the caller judged (ExpectedSHA) on the exact tree it judged (ExpectedHead).
+		if !exists || in.ExpectedSHA == "" || in.ExpectedHead == "" || len(in.Content) != 0 || len(in.Companions) != 0 || in.AppendOnly || in.ExpectAbsent {
+			return nil, Refused(fmt.Sprintf(
+				"refusing to remove %s on %s: a removal must name an existing file, its content id and the branch head it was judged on, and carry no content or companions",
+				in.File, in.Branch))
+		}
+		return g.writePinnedEvidence(repo, in, in.ExpectedHead, nil, res)
+	}
 
 	if in.AppendOnly {
 		res.PriorRows = forgeRowCount(priorContent)
@@ -3369,8 +3574,11 @@ func (g *GitHubForge) writeEvidenceFileFromSnapshot(repo ForgeRepo, in WriteFile
 			in.File, in.Branch, res.PriorRows, res.Rows))
 	}
 
+	if len(in.Companions) > 0 {
+		return g.writePairedEvidence(repo, in, exists, priorSHA, res)
+	}
 	if in.ExpectedHead != "" {
-		return g.writePinnedEvidence(repo, in, res)
+		return g.writePinnedEvidence(repo, in, in.ExpectedHead, nil, res)
 	}
 	body := map[string]any{
 		"message": in.Message,

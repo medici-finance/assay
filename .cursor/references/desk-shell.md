@@ -187,8 +187,10 @@ The top-level owner waits for every task sharing that scratch, persists required
 outcomes/evidence to the existing canonical destination, reads them back, then calls
 `cellctl scratch <ASSAY_SCRATCH_CELL> ack --id <ASSAY_SCRATCH_ID>
 --receipt <canonical-evidence-reference>` before the final completion message.
-A delegated agent never acknowledges its parent's scratch. Pending evidence and
-resumable work stay protected. No further required output may be created after ack.
+A delegated agent never acknowledges its parent's scratch. Resumable work stays
+protected. A finished task with no receipt keeps its work dir only through a 24-hour
+handoff grace; a sweep then reclaims it, keeping its record, output tail and Git data.
+No further required output may be created after ack.
 On failures, publish required diagnostics before acknowledgment too; the runtime
 retains only its bounded output tail, receipt and result after handoff.
 
@@ -264,13 +266,13 @@ window acts as, and no other role's:
 |---|---|---|
 | `the-desk` | `desk`, plus `worker` or `verifier` if it dispatches those kits | a dispatched agent runs in this window's environment and mints its own kit's role |
 | `worker-desk` | `worker`, `desk` | `deskdispatch` takes the claim and the model stamp as `desk`: the dispatcher attests, never the dispatched role |
-| `pr-review-desk` | `reviewer`, plus `worker` if it runs `deskreply` | a review dispatch claims and stamps as `reviewer` |
-| `verify-desk` | `verifier`, `desk` | a verifier dispatch claims and stamps as `desk` |
+| `review-desk` (retired name `pr-review-desk`) | `reviewer`, plus `worker` if it runs `deskreply` | a review dispatch claims and stamps as `reviewer` |
+| `verify-desk` | `verifier`, `desk` | a verifier dispatch claims as `verifier` and stamps as `desk` |
 | `intake-desk` | `issue-loop`, plus `worker` if it runs `deskreply` | `deskreply` always posts as `worker` |
 
 Add `verifier` to any window that runs `deskevidence`. A review kit claims and stamps as
 `reviewer` wherever it is dispatched, and the table gives `the-desk` no `reviewer` key:
-dispatch review kits from `pr-review-desk`. From a `the-desk` home provisioned by this table,
+dispatch review kits from `review-desk`. From a `the-desk` home provisioned by this table,
 a review dispatch fails closed when it mints the reviewer claim credential. Add a by-name role (`cell-issues`,
 `release-runner`, `auditor`) only to the window that uses it. Every extra key is reach that
 window keeps over another role. The table is the minimum the tools need today, not a
@@ -282,7 +284,7 @@ one OS user still let a determined session read another directory. A separate OS
 host) per role is what makes the split a boundary.
 
 **What the tools check (#6069).** The loop-to-role table is the one every desk verb reads:
-`the-desk` acts as `desk`, `worker-desk` as `worker`, `pr-review-desk` as `reviewer`,
+`the-desk` acts as `desk`, `worker-desk` as `worker`, `review-desk` (or its retired name `pr-review-desk`) as `reviewer`,
 `verify-desk` as `verifier`, and `intake-desk` as `issue-loop`.
 
 - `desktoken` refuses, with exit 5, a role that another loop acts as, when `$DESK_LOOP` is
@@ -381,7 +383,7 @@ repo='<owner>/<repo>'
 case "${DESK_LOOP:-}" in
   the-desk)                 role=desk ;;
   worker-desk|batch-fanout) role=worker ;;
-  pr-review-desk)           role=reviewer ;;
+  review-desk|pr-review-desk) role=reviewer ;;
   verify-desk)              role=verifier ;;
   intake-desk|issue-loop)   role=issue-loop ;;
   *)                        role= ;;

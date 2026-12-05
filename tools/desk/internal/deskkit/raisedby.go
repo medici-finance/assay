@@ -21,7 +21,7 @@ package deskkit
 //
 // The consequence is worth stating plainly, because it changes the strings: the roles are
 // the ROSTER's role names (`reviewer`, `verifier`, `worker`, `issue-loop`, `intake-loop`,
-// `desk`), not the SKILL file names (`pr-review-desk`, `verify-desk`, `worker-desk`,
+// `desk`), not the SKILL file names (`review-desk`, `verify-desk`, `worker-desk`,
 // `intake-desk`). The skill names are a second naming of the same six things, and they
 // are hand-maintained prose. Deriving from the roster is what makes the vocabulary
 // checkable at all.

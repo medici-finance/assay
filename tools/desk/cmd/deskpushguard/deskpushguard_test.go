@@ -24,6 +24,13 @@ import (
 
 func main() {
 	state := os.Getenv("FAKEGH_STATE")
+	if state == "RESOLVE" {
+		fmt.Fprintln(os.Stderr, "GraphQL: Could not resolve to a Repository with the name 'example-org/tracker'. (repository)")
+		os.Exit(1)
+	}
+	if state == "EMPTY" {
+		os.Exit(0)
+	}
 	if state == "CRASH" {
 		fmt.Fprintln(os.Stderr, "gh: connection refused")
 		os.Exit(1)
@@ -34,6 +41,14 @@ func main() {
 	}
 	if state == "GARBAGE" {
 		fmt.Println("not json")
+		os.Exit(0)
+	}
+	if state == "BLANK" {
+		fmt.Println("{}")
+		os.Exit(0)
+	}
+	if len(state) > 9 && state[:9] == "NONUMBER_" {
+		fmt.Printf("{\"state\":%q}\n", state[9:])
 		os.Exit(0)
 	}
 	fmt.Printf("{\"state\":%q,\"number\":42}\n", state)
@@ -241,6 +256,105 @@ func TestGarbageOutputAllowedFailOpen(t *testing.T) {
 	rc := run([]string{"origin", "https://github.com/example-org/tracker.git"}, stdin, &stderr)
 	if rc != deskkit.ExitOK {
 		t.Fatalf("garbage-gh-output rc = %d, want 0 (ExitOK; fail-open)", rc)
+	}
+}
+
+// --- LOOKUP-FAILED (#8022) ---
+
+// runLookup runs the guard for test-branch with gh's `pr view` lookup answering state.
+func runLookup(t *testing.T, state string) (int, string) {
+	t.Helper()
+	withFakeGH(t)
+	t.Setenv("FAKEGH_STATE", state)
+	stdin := stdinString("refs/heads/test-branch x refs/heads/test-branch y\n")
+	var stderr strings.Builder
+	rc := run([]string{"origin", "https://github.com/example-org/tracker.git"}, stdin, &stderr)
+	return rc, stderr.String()
+}
+
+// Lookup error: the `gh pr view` lookup fails. Allowed for now, but announced as a distinct
+// non-pass state.
+//
+// regression: #8022
+func TestLookupErrorIsLoudNotPass(t *testing.T) {
+	rc, out := runLookup(t, "RESOLVE")
+	if rc != deskkit.ExitOK {
+		t.Fatalf("lookup-failed rc = %d, want %d (allowed for now). stderr: %s", rc, deskkit.ExitOK, out)
+	}
+	for _, want := range []string{"LOOKUP-FAILED for test-branch", "did NOT run", "NOT a pass", "Could not resolve"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("lookup-failed stderr lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// An unparseable or empty answer, an answer with no state, and an open state with no PR
+// number are LOOKUP-FAILED too, never the silent "no PR" it used to
+// collapse into.
+//
+// regression: #8022
+func TestBadAnswerIsLookupFailed(t *testing.T) {
+	for _, state := range []string{"GARBAGE", "EMPTY", "BLANK", "NONUMBER_OPEN"} {
+		t.Run(state, func(t *testing.T) {
+			rc, out := runLookup(t, state)
+			if rc != deskkit.ExitOK || !strings.Contains(out, "LOOKUP-FAILED for test-branch") {
+				t.Errorf("%s: rc = %d, want 0 with a LOOKUP-FAILED notice. stderr:\n%s", state, rc, out)
+			}
+		})
+	}
+}
+
+// A failed lookup writes one could-not-check (ResultUnwritten) audit line naming the branch,
+// so the log never reads as a refusal or a clean pass.
+//
+// regression: #8022
+func TestLookupFailedIsAudited(t *testing.T) {
+	_, out := runLookup(t, "RESOLVE")
+	entries, err := deskkit.LoadEntries()
+	if err != nil {
+		t.Fatalf("load audit: %v", err)
+	}
+	var found bool
+	for _, e := range entries {
+		if e.Tool == "deskpushguard" && e.Result == deskkit.ResultUnwritten &&
+			strings.Contains(e.Detail, "PR lookup failed (could-not-check)") &&
+			strings.Contains(e.Detail, "test-branch") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no could-not-check audit line for the failed lookup; entries: %+v\nstderr:\n%s", entries, out)
+	}
+}
+
+// A MERGED or CLOSED answer is a positive determination: refused even when the answer
+// carries no PR number, exactly as before #8022.
+//
+// regression: #8022
+func TestMergedOrClosedWithoutNumberRefused(t *testing.T) {
+	for _, state := range []string{"NONUMBER_MERGED", "NONUMBER_CLOSED"} {
+		t.Run(state, func(t *testing.T) {
+			rc, out := runLookup(t, state)
+			if rc != deskkit.ExitRefused {
+				t.Errorf("%s: rc = %d, want %d (refused). stderr:\n%s", state, rc, deskkit.ExitRefused, out)
+			}
+			if strings.Contains(out, "LOOKUP-FAILED") {
+				t.Errorf("%s: a positive MERGED/CLOSED answer was reported as a failed lookup:\n%s", state, out)
+			}
+		})
+	}
+}
+
+// A positive "no PR" answer allows the push with no failure notice.
+//
+// regression: #8022
+func TestNoPRIsNotLookupFailed(t *testing.T) {
+	rc, out := runLookup(t, "NONE")
+	if rc != deskkit.ExitOK {
+		t.Fatalf("no-PR rc = %d, want 0. stderr: %s", rc, out)
+	}
+	if strings.Contains(out, "LOOKUP-FAILED") {
+		t.Errorf("gh answered \"no PR\", yet the guard reported a failed lookup:\n%s", out)
 	}
 }
 

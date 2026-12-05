@@ -66,25 +66,28 @@ func InstalledVersion(repoRoot string) (string, error) {
 }
 
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
-func validateBindings(raw []byte) error {
+
+// ValidateBindings refuses an AGENTS.md whose Assay bindings delimiters are unpaired, repeated or
+// out of order, so no writer replaces a span it cannot bound.
+func ValidateBindings(raw []byte) error {
 	s := string(raw)
-	a, b := strings.Count(s, bindingsBegin), strings.Count(s, bindingsEnd)
-	if a != b || a > 1 || (a == 1 && strings.Index(s, bindingsEnd) < strings.Index(s, bindingsBegin)) {
+	a, b := strings.Count(s, BindingsBegin), strings.Count(s, BindingsEnd)
+	if a != b || a > 1 || (a == 1 && strings.Index(s, BindingsEnd) < strings.Index(s, BindingsBegin)) {
 		return fmt.Errorf("malformed or repeated Assay bindings delimiters in AGENTS.md")
 	}
 	return nil
 }
 func bindings(raw []byte) []byte {
 	s := string(raw)
-	start := strings.Index(s, bindingsBegin)
+	start := strings.Index(s, BindingsBegin)
 	if start < 0 {
 		return nil
 	}
-	end := strings.Index(s, bindingsEnd)
+	end := strings.Index(s, BindingsEnd)
 	if end < start {
 		return nil
 	}
-	return raw[start : end+len(bindingsEnd)]
+	return raw[start : end+len(BindingsEnd)]
 }
 func generatedNotice(rel string, raw []byte) []byte {
 	rel = filepath.ToSlash(rel)

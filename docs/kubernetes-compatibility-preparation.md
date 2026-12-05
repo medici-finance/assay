@@ -71,7 +71,7 @@ shasum -a 256 /tmp/assay-preparation/cellctl containers/k8s/compatibility/prepar
 Record the source revision and both checksums with the preparation handoff.
 Copy or mount that binary read-only at `/opt/assay-preparation/cellctl` and the
 matching delegate read-only at `/opt/assay-preparation/prepare.py`. Neither is baked
-into the existing v1.0.65 role images. The binary embeds the preparation domain;
+into the candidate's pinned role images. The binary embeds the preparation domain;
 no additional Python source mount or image release is required. Use the existing
 Python 3 interpreter in the image. Missing/mismatched companion placement holds
 preparation; do not fall back to an old standalone parser.
@@ -205,12 +205,12 @@ From that checkout's repository root, run:
 sh containers/k8s/check.sh --compatibility-cellctl --self-test
 ```
 
-The checker reads **that checkout's** component, not the operator JSON file or a
-remote deployment. Required result: exit 0 and
-`checked-clean: compatibility cellctl profile`, after all 11 hostile fixtures are
-rejected. The unchanged public template still exits 1 at
-`checked-failed: prepared launch identity missing`; that is expected until real
-values are bound in the copy being checked. Fixture success alone clears nothing.
+The checker reads the component in the selected checkout. A successful self-test
+prints `checked-clean: compatibility mutation fixtures; actual candidate remains a separate gate`.
+For a prepared component, require exit 0 and `checked-clean: compatibility cellctl profile`.
+The public template has placeholder launch identities, so the same command exits 1
+and names the affected role and environment variable even when the self-test passes.
+Use the corresponding `workload_env` entry returned by that role’s preparation command.
 
 For an existing, appropriately configured operator cell, `cellctl check` validates
 its explicitly selected profile offline. The custodian can supply its approved

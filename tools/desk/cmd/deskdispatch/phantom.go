@@ -91,10 +91,13 @@ func briefIDFromItem(item string) string {
 // where a cross-repo worker's PR lands, and so the case this check can already see.
 var siblingPhantomsFn func(trackingRoot, briefID string) (prRef string, err error)
 
-// phantomFollowUp is what a --rework dispatch learns from the check: the MERGED PR it follows up.
-// pr==0 means the dispatch proceeds as an ordinary fresh one.
+// phantomFollowUp is what the check hands back when the dispatch must move off a MERGED PR's branch:
+// the merged PR it follows up. pr==0 means the dispatch proceeds as an ordinary fresh one. partial
+// marks a FRESH dispatch whose only merged PRs are declared `covers: partial` deliveries (#8364):
+// it continues the brief rather than reworking a failed verdict, but it still takes a new branch.
 type phantomFollowUp struct {
-	pr int
+	pr      int
+	partial bool
 }
 
 // representingPRs splits the PRs that represent briefID (by `Brief:` trailer, via deskkit's own
@@ -171,6 +174,22 @@ func phantomCheckFor(o dispatchOpts, repo string, dl deliverable) (phantomFollow
 	if listRepresentedPRs == nil {
 		return none, nil
 	}
+	if issue, err := dispatchIssue(o, repo); err != nil {
+		return none, deskkit.Unverifiable(fmt.Sprintf("step %s: could not resolve the source issue (%v); nothing claimed", stepClaimAcquire, err), err)
+	} else if issue.Number > 0 {
+		index := deskkit.IssuePRIndex{List: listRepresentedPRs, Lookup: lookupBriefChanges}
+		pr, err := index.Match(issue)
+		if err != nil {
+			return none, deskkit.Unverifiable(fmt.Sprintf("step %s: could not check existing PRs for %s#%d; nothing claimed: %v", stepClaimAcquire, issue.Repo, issue.Number, err), err)
+		}
+		if pr.Number > 0 {
+			if pr.Merged && o.rework {
+				return phantomFollowUp{pr: pr.Number}, nil
+			}
+			return none, deskkit.Refused("step " + stepClaimAcquire + ": " + issue.Representation(pr) + "; nothing claimed")
+		}
+		return none, nil
+	}
 	briefID := briefIDFromItem(o.item)
 	if briefID == "" {
 		return none, nil
@@ -213,16 +232,20 @@ func phantomCheckFor(o dispatchOpts, repo string, dl deliverable) (phantomFollow
 	// not the brief's delivery (#6751) — statusgen's reading, which keeps the row on Next-up. A fresh
 	// dispatch sets such PRs aside; --rework keeps them, so its follow-up branch still moves off the
 	// newest merged branch's name.
+	//
+	// A fresh dispatch admitted ONLY because every merged PR was set aside is still a follow-up of
+	// the newest one (#8364): that PR's head is typically the derived `feat/<item>` branch, which is
+	// merged history and must never be re-cut, so the worktree moves onto a follow-up branch the way
+	// --rework's does. A merged PR that is NOT set aside still refuses below.
 	if !o.rework {
-		merged = dropDeclaredPartialMerges(o, repo, briefID, merged)
+		kept := dropDeclaredPartialMerges(o, repo, briefID, merged)
+		if len(kept) == 0 && len(merged) > 0 {
+			return phantomFollowUp{pr: newestPR(merged), partial: true}, nil
+		}
+		merged = kept
 	}
 	if len(merged) > 0 {
-		n := merged[0]
-		for _, m := range merged {
-			if m > n {
-				n = m // the newest merged PR is the one a follow-up follows
-			}
-		}
+		n := newestPR(merged) // the newest merged PR is the one a follow-up follows
 		if o.rework {
 			return phantomFollowUp{pr: n}, nil
 		}
@@ -237,6 +260,17 @@ func phantomCheckFor(o dispatchOpts, repo string, dl deliverable) (phantomFollow
 			stepClaimAcquire, briefID, repo, n, matchedOn, short, briefID))
 	}
 	return none, nil
+}
+
+// newestPR returns the highest PR number in prs (which is non-empty).
+func newestPR(prs []int) int {
+	n := prs[0]
+	for _, m := range prs {
+		if m > n {
+			n = m
+		}
+	}
+	return n
 }
 
 // lookUpPastWindow answers the phantom question for a brief the INCOMPLETE window did not
@@ -336,8 +370,8 @@ func (p *dispatchPlan) applyFollowUp(o dispatchOpts, f phantomFollowUp) error {
 		p.branch = fmt.Sprintf("%s-followup-%d", conventional, f.pr)
 	} else if p.branch == conventional {
 		return deskkit.Refused(fmt.Sprintf(
-			"step %s: --branch %s is the conventional branch of a brief already delivered by merged #%d — a "+
-				"rework follow-up goes on a NEW branch. Omit --branch (the follow-up branch is derived) or name "+
+			"step %s: --branch %s is the conventional branch of a brief with merged #%d — a "+
+				"follow-up goes on a NEW branch. Omit --branch (the follow-up branch is derived) or name "+
 				"a new one.", stepWorktreeCreate, p.branch, f.pr))
 	}
 	if !branchNameRe.MatchString(p.branch) {
@@ -345,6 +379,7 @@ func (p *dispatchPlan) applyFollowUp(o dispatchOpts, f phantomFollowUp) error {
 			stepWorktreeCreate, p.branch))
 	}
 	p.followUpOf = f.pr
+	p.followUpPartial = f.partial
 	return nil
 }
 
@@ -353,4 +388,32 @@ func (p *dispatchPlan) applyFollowUp(o dispatchOpts, f phantomFollowUp) error {
 func validCrossLink(value string) bool {
 	_, _, _, ok := deskkit.SplitCrossRepoBriefTrailer(value)
 	return ok
+}
+
+// Issue-only dispatch has an explicit target repo. A board-shaped key can instead
+// name a placeholder whose source issue lives outside the board checkout.
+func dispatchIssue(o dispatchOpts, repo string) (deskkit.DispatchIssue, error) {
+	item := strings.TrimSpace(o.item)
+	_, stem, claimed := strings.Cut(item, "--")
+	if !claimed {
+		stem = item
+	}
+	n := deskkit.PlaceholderIssueNumber(stem)
+	if n > 0 && stem == fmt.Sprintf("issue-%d", n) && !strings.Contains(item, "/") {
+		if o.brief == "" {
+			return deskkit.DispatchIssue{Repo: repo, Number: n}, nil
+		}
+		name := strings.TrimSuffix(filepath.Base(o.brief), ".md")
+		if deskkit.PlaceholderIssueNumber(name) != n {
+			return deskkit.DispatchIssue{}, fmt.Errorf("issue %d and placeholder filename %s disagree", n, name)
+		}
+		item = filepath.Base(filepath.Dir(o.brief)) + "/" + name
+	} else {
+		item = briefIDFromItem(item)
+	}
+	ref, err := deskkit.DispatchPlaceholder(briefTreeRoot(o), repo, item)
+	if err == nil && ref.Number > 0 && !strings.EqualFold(ref.Repo, repo) {
+		return deskkit.DispatchIssue{}, fmt.Errorf("placeholder names %s#%d; target repo %s differs", ref.Repo, ref.Number, repo)
+	}
+	return ref, err
 }
