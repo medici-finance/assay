@@ -25,8 +25,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/reviewflow"
 )
 
@@ -71,11 +71,11 @@ const securityFailMarker = "Security-Review: fail"
 // between what the desk can see and what it may annotate.
 const verifyGateLabel = deskkit.VerifyGateLabel
 
-// prListLimit caps the open-PR read (the GraphQL `pullRequests(first: …)` page) explicitly.
-// A >prListLimit-PR board would truncate and the desk would sweep an incomplete queue with no
-// signal (#80, same silent-truncation class as #79). When a repo returns exactly this
-// many open PRs, fetchOpenPRs logs a possible-truncation WARN so widening is never left
-// to guesswork. It is also the ceiling of a single GraphQL page (`first:` maxes at 100).
+// prListLimit caps the open-PR read explicitly. A >prListLimit-PR board would truncate and the
+// desk would sweep an incomplete queue with no signal (#80, same silent-truncation class as
+// #79). The read is a cursor walk of small pages up to this ceiling (#3096); when the forge
+// still reports more open PRs at the ceiling, fetchOpenPRs logs a truncation WARN so widening
+// is never left to guesswork. It must match the deskkit open-change read's own ceiling.
 const prListLimit = 100
 
 // ---------------------------------------------------------------------------
@@ -128,9 +128,10 @@ func (c check) recencyKey() string {
 }
 
 type prBase struct {
-	Number int    `json:"number"`
-	Title  string `json:"title"`
-	Body   string `json:"body"`
+	monitorFeedback deskkit.MonitorFeedback
+	Number          int    `json:"number"`
+	Title           string `json:"title"`
+	Body            string `json:"body"`
 	// State is gh's OPEN / CLOSED / MERGED. The enumeration below already filters to
 	// --state open, so this is belt-and-braces — but #247 is exactly the class of bug
 	// where merged-vs-closed stops being load-bearing by accident, and a verb that
@@ -165,6 +166,7 @@ type prBase struct {
 	HeadRefName       string  `json:"headRefName"`
 	BaseRefName       string  `json:"baseRefName"` // branch filters in the zero-CI probe (#1652) match against this
 	MergeStateStatus  string  `json:"mergeStateStatus"`
+	Mergeable         string  `json:"mergeable,omitempty"`
 	StatusCheckRollup []check `json:"statusCheckRollup"`
 }
 
@@ -193,8 +195,9 @@ type review struct {
 // ever returns a silent empty result on error.
 // ---------------------------------------------------------------------------
 
-// fetchOpenPRs returns a repo's open PRs and whether that population may be TRUNCATED —
-// the read came back exactly at the cap, so the forge may be holding more.
+// fetchOpenPRs returns a repo's open PRs and whether that population is TRUNCATED — the read
+// stopped at the cap while the forge reports more (a backend that cannot tell reports a read
+// that came back exactly at the cap).
 //
 // #400 T2: truncation used to be a stderr WARNING and nothing else. Every count the board
 // prints rides on this population (mergeNowCount, unreviewedCount, the row set itself), and
@@ -251,6 +254,7 @@ func prBaseFromChange(c deskkit.OpenChange) prBase {
 		HeadRefName:       c.HeadRef,
 		BaseRefName:       c.BaseRef,
 		MergeStateStatus:  c.MergeStateStatus,
+		Mergeable:         c.Mergeable,
 	}
 	pb.Author.Login = c.Author.Login
 	for _, l := range c.Labels {
@@ -285,24 +289,33 @@ func prBaseFromChange(c deskkit.OpenChange) prBase {
 //
 // A failure fails the whole run, named for the repo, exactly as fetchOpenPRs does — the
 // error text is the same so the out-of-installation scoping check still recognizes it.
-func fetchReviewQueue(repo string) (prs []prBase, reviews map[int][]review, truncated bool, err error) {
+func fetchReviewQueue(repo string, monitor ...bool) (prs []prBase, reviews map[int][]review, truncated bool, visibility string, err error) {
 	f, fr, ferr := forgeFor(repo)
 	if ferr != nil {
-		return nil, nil, false, ferr
+		return nil, nil, false, "", ferr
 	}
 	q, qerr := f.ReviewQueueSnapshot(fr)
 	if qerr != nil {
-		return nil, nil, false, deskkit.Unverifiable("cannot read open PRs for "+repo, qerr)
+		return nil, nil, false, "", deskkit.Unverifiable("cannot read open PRs for "+repo, qerr)
 	}
 	prs = make([]prBase, 0, len(q.Changes))
 	reviews = make(map[int][]review, len(q.Changes))
+	withFeedback := len(monitor) > 0 && monitor[0]
+	var reviewer string
+	if withFeedback {
+		reviewer, _ = deskkit.RoleAppLogin("reviewer")
+	}
 	for _, c := range q.Changes {
-		prs = append(prs, prBaseFromChange(c.OpenChange))
+		p := prBaseFromChange(c.OpenChange)
+		if withFeedback {
+			p.monitorFeedback = c.MonitorFeedback(reviewer)
+		}
+		prs = append(prs, p)
 		if c.ReviewsComplete {
 			reviews[c.Number] = reviewsFromForge(c.Reviews)
 		}
 	}
-	return prs, reviews, warnTruncated(repo, len(prs), q.TruncatedAtCap, q.Cap), nil
+	return prs, reviews, warnTruncated(repo, len(prs), q.TruncatedAtCap, q.Cap), q.Visibility, nil
 }
 
 // outOfInstallationMarkers are the phrases GitHub uses when the authenticated identity
@@ -681,9 +694,59 @@ func detectNonCommitResolution(repo string, p prBase, lastReviewAt time.Time) (b
 		if t, perr := time.Parse(time.RFC3339, p.LastEditedAt); perr == nil && t.After(lastReviewAt) {
 			return true, "PR body/title edited after the last review", nil
 		}
+		return false, "", nil
+	}
+
+	// GitLab reports no edit time on the change list (ListOpenChanges leaves LastEditedAt
+	// empty), so an empty value there is "not read", not "never edited" — and a description
+	// edit would be invisible to this signal. The forge's trust read derives the edit time from
+	// the change's description-change system notes; read it, for this one blocked row only.
+	// Those notes cover the description only: a GitLab title-only edit is still not seen here.
+	// Any other forge keeps the empty value as "never edited" and pays no extra read. A forge
+	// kind that cannot be resolved is could-not-check (error), never "not GitLab".
+	kind, kerr := forgeKindOf(repo)
+	if kerr != nil {
+		return false, "", kerr
+	}
+	if kind == deskkit.ForgeGitLab {
+		edited, rerr := gitlabBodyEditedAt(repo, p.Number)
+		if rerr != nil {
+			return false, "", rerr
+		}
+		if edited.After(lastReviewAt) {
+			return true, "PR description edited after the last review", nil
+		}
 	}
 
 	return false, "", nil
+}
+
+// forgeKindOf names the forge kind serving repo; a package var so tests can pin it.
+var forgeKindOf = func(repo string) (deskkit.ForgeKind, error) {
+	owner, name, _ := strings.Cut(repo, "/")
+	res, err := deskkit.ForgeKindFor(deskkit.ForgeRepo{Owner: owner, Name: name})
+	if err != nil {
+		return "", err
+	}
+	return res.Kind, nil
+}
+
+// gitlabBodyEditedAt reads the change's latest description-edit time through the forge's
+// typed trust read. An absent, incomplete or unknown-provenance payload is could-not-check
+// (error), never "unedited".
+func gitlabBodyEditedAt(repo string, num int) (time.Time, error) {
+	f, fr, err := forgeFor(repo)
+	if err != nil {
+		return time.Time{}, err
+	}
+	tp, err := f.PRTrustEvents(fr, num)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if tp == nil || !tp.Complete || !tp.BodyHistoryKnown {
+		return time.Time{}, deskkit.Unverifiable(fmt.Sprintf("could not establish the description-edit time of %s#%d (incomplete or unknown activity read)", repo, num), nil)
+	}
+	return tp.BodyEdited, nil
 }
 
 // prBlessed evaluates the blessing for a PR whose AUTHOR is untrusted: ONE
@@ -764,20 +827,24 @@ type reviewState struct {
 	// surfaces the row as EXTERNAL-PREREQ-REVIEW and leaves the authoritative grant to the
 	// ready gate (deskpost/ready.go), so the two surfaces agree on what the row IS.
 	externalPrereqDeclared bool
-	// bodyEditReverified is true when a row reduceReviews marked suspectNoOp was LIFTED by
+	// bodyEditReverified is true when a row reduceReviews marked blocking was LIFTED by
 	// applyBodyEditReverification: every standing CR at head declared the documented body-edit
 	// re-verification class and a later correctness APPROVE documents and verifies it against
 	// the live PR body (deskkit.EvaluateBodyEditReverification — the SAME decision deskflip's
-	// reviewer-approved gate runs). The row then reads approved at head and flows through the
-	// ordinary CI / mergeability / security arms; this flag only annotates its note.
+	// reviewer-approved gate runs), or, for a `Security-Review: fail`, the security lane's
+	// marked clearance holds (deskkit.EvaluateSecurityBodyClearance, #5092). The row then
+	// reads approved at head and flows through the ordinary CI / mergeability / security
+	// arms; this flag only annotates its note.
 	bodyEditReverified bool
 }
 
 // applyBodyEditReverification applies the ruled documented body-edit re-verification class
-// to a reduction that suppressed a same-head APPROVE (suspectNoOp). It is a no-op on every
-// other shape, and on a declared external-prerequisite row (that class has its own surface).
+// to a reduction that reads BLOCKING at head — most often one that suppressed a same-head
+// APPROVE (suspectNoOp). It is a no-op on every other shape, and on a declared
+// external-prerequisite row (that class has its own surface).
 //
-// It mirrors deskflip's gate exactly rather than approximating it: EVERY reviewer CR at head
+// It mirrors deskflip's gate rather than approximating it, with the one difference stated
+// below for the security lane: EVERY reviewer CR at head
 // must be cleared by the shared decision (one undeclared or failing CR keeps the row
 // suppressed), the candidate APPROVEs are the reviewer's, at head, correctness lane only,
 // the digest is checked against the body THIS sweep read, and "edited after the CR" is
@@ -785,20 +852,52 @@ type reviewState struct {
 // edited — keeps the row suppressed). When it lifts, the effective
 // verdict becomes the governing same-head APPROVE — the ruling's "the same-head APPROVE
 // stands" — and CI green stays the board's own CI verdict, never the citation's.
+//
+// A `Security-Review: fail` CR at head is routed to the SECURITY lane's decision instead
+// (deskkit.EvaluateSecurityBodyClearance, the one deskflip's securityBodyCRCleared runs,
+// #5092): it is cleared only by the reviewer's later security-marked reviews, never by a
+// correctness APPROVE, and a correctness CR is never cleared by a security pass. Because a
+// marked security fail can be the LAST decisive review at head — APPROVE, then the fail, then
+// the COMMENTED pass, which reduceReviews never sees as decisive — the lift does not require
+// suspectNoOp; it requires instead, as rule 1 of the gate does, that the reviewer's last
+// correctness-lane APPROVED/CHANGES_REQUESTED is an APPROVED at head.
+//
+// DIFFERENCE FROM THE GATE, security lane. deskflip's securityBodyCRCleared also requires the
+// security-verdict reduction (securityVerdictStanding) to read a pass at head; the board has
+// no such check. The two agree on outcome, because when the shared decision clears, no fail
+// follows the clearing pass, so that reduction reads a pass at head. But it leaves the reviewer filter
+// on the `after` list below as the board's ONLY actor control: the shared decision takes no
+// actor, so another account's pass must never reach it (pinned by TestSecBodyBoardStaysBlocked,
+// "pass from another account"). Each review reaches the decision with its review state, so
+// the board admits a pass only in the states deskkit.SecurityPassStateStands admits, the same
+// two `deskpost ready`'s own list holds. A fail or pass whose body also carries a correctness
+// verdict line refuses in the shared decision, so such a row stays blocking.
 func applyBodyEditReverification(st reviewState, reviews []review, head, liveBody, bodyEditedAt string) reviewState {
-	if !st.atHead || !st.blocking || !st.suspectNoOp || st.externalPrereqDeclared {
+	if !st.atHead || !st.blocking || st.externalPrereqDeclared {
 		return st
 	}
-	var crs []review
+	var crs []int
 	var approves []deskkit.BodyEditApprove
 	var lastApprove string
-	for _, r := range reviews {
-		if !isReviewerBot(r.User.Login) || !sameHead(r.CommitID, head) {
+	lastCorrectness := ""
+	for i, r := range reviews {
+		if !isReviewerBot(r.User.Login) {
+			continue
+		}
+		correctnessDecisive := classifySecurityBody(r.Body) == secNone &&
+			(r.State == "APPROVED" || r.State == "CHANGES_REQUESTED")
+		if correctnessDecisive {
+			lastCorrectness = ""
+			if sameHead(r.CommitID, head) {
+				lastCorrectness = r.State
+			}
+		}
+		if !sameHead(r.CommitID, head) {
 			continue
 		}
 		switch r.State {
 		case "CHANGES_REQUESTED":
-			crs = append(crs, r)
+			crs = append(crs, i)
 		case "APPROVED":
 			if classifySecurityBody(r.Body) != secNone {
 				continue
@@ -807,14 +906,30 @@ func applyBodyEditReverification(st reviewState, reviews []review, head, liveBod
 			lastApprove = r.SubmittedAt
 		}
 	}
-	if len(crs) == 0 || len(approves) == 0 {
+	if len(crs) == 0 || lastCorrectness != "APPROVED" {
 		return st
 	}
-	for _, cr := range crs {
-		dec := deskkit.EvaluateBodyEditReverification(deskkit.BodyEditInput{
-			CRBody: cr.Body, CRSubmittedAt: cr.SubmittedAt, Head: head, Approves: approves, LiveBody: liveBody,
-			BodyEditedAt: bodyEditedAt,
-		})
+	for _, i := range crs {
+		cr := reviews[i]
+		var dec deskkit.BodyEditDecision
+		if hasSecurityFailLine(cr.Body) {
+			var after []deskkit.SecurityVerdictReview
+			for _, r := range reviews[i+1:] {
+				if isReviewerBot(r.User.Login) && classifySecurityBody(r.Body) != secNone {
+					after = append(after, deskkit.SecurityVerdictReview{Body: r.Body, CommitID: r.CommitID, State: r.State,
+						SubmittedAt: r.SubmittedAt})
+				}
+			}
+			dec = deskkit.EvaluateSecurityBodyClearance(deskkit.SecurityBodyInput{
+				FailBody: cr.Body, FailSubmittedAt: cr.SubmittedAt, Head: head, Later: after, LiveBody: liveBody,
+				BodyEditedAt: bodyEditedAt,
+			})
+		} else {
+			dec = deskkit.EvaluateBodyEditReverification(deskkit.BodyEditInput{
+				CRBody: cr.Body, CRSubmittedAt: cr.SubmittedAt, Head: head, Approves: approves, LiveBody: liveBody,
+				BodyEditedAt: bodyEditedAt,
+			})
+		}
 		if !dec.Cleared {
 			return st
 		}
@@ -986,10 +1101,10 @@ const (
 )
 
 // ---------------------------------------------------------------------------
-// mergeStateStatus, read as four states (#400 R3, #54)
+// mergeStateStatus: conflict, policy hold, current, behind, or unknown (#6262)
 // ---------------------------------------------------------------------------
 
-// mergeVerdict is the four-state read of GitHub's `mergeStateStatus`. The board used a
+// mergeVerdict distinguishes GitHub's readiness states. The board historically used a
 // two-state test — `DIRTY || BLOCKED` is a conflict, EVERYTHING ELSE is mergeable — which
 // made `UNKNOWN` (GitHub has not finished computing mergeability) and `""` (the field
 // could not be resolved at all) both classify as mergeable, and an approved+green PR in
@@ -1010,10 +1125,11 @@ const (
 type mergeVerdict = reviewflow.MergeVerdict
 
 const (
-	mergeVerdictOK      = reviewflow.MergeVerdictOK
-	mergeVerdictBlocked = reviewflow.MergeVerdictBlocked
-	mergeVerdictUnknown = reviewflow.MergeVerdictUnknown
-	mergeVerdictBehind  = reviewflow.MergeVerdictBehind
+	mergeVerdictOK            = reviewflow.MergeVerdictOK
+	mergeVerdictBlocked       = reviewflow.MergeVerdictBlocked
+	mergeVerdictUnknown       = reviewflow.MergeVerdictUnknown
+	mergeVerdictBehind        = reviewflow.MergeVerdictBehind
+	mergeVerdictPolicyBlocked = reviewflow.MergeVerdictPolicyBlocked
 )
 
 var readMergeState = reviewflow.ReadMergeState
@@ -1023,7 +1139,7 @@ var readMergeState = reviewflow.ReadMergeState
 // the reviewed sha (RE-REVIEW), false = benign keep-current merge (MERGE-CURR).
 // ciGreen: true when CI is confirmed green (pass>0, no pending/fail) or
 // vacuously green for CI-less repos.
-// mergeConflict: true when MergeStateStatus is DIRTY or BLOCKED —
+// mergeConflict: true when MergeStateStatus is DIRTY or mergeable is CONFLICTING —
 // an un-mergeable PR must never classify MERGE-NOW regardless of approval+CI state.
 // zeroCI (#1652): the probed state of a 0/0/0 rollup — zeroCINoChecks /
 // zeroCINeverRan / zeroCIUnverified, or "" when the rollup counted at least one
@@ -1043,10 +1159,12 @@ type classifyInput struct {
 	// riskReason names WHY the row is risk-classed (which union term fired), so the
 	// SECURITY-REVIEW-REQUIRED row says why rather than always blaming a security path —
 	// e.g. "trailer absent on App-authored PR" (#587).
-	riskReason    string
-	securityPass  bool
-	ciGreen       bool
-	mergeConflict bool
+	riskReason         string
+	securityPass       bool
+	ciGreen            bool
+	mergeConflict      bool
+	mergePolicyBlocked bool
+	mergeableRaw       string
 	// mergeStateUnknown (#400 R3): the mergeStateStatus could not be read (UNKNOWN,
 	// absent, or a value this code does not recognise). Distinct from mergeConflict —
 	// that is a measured "no", this is "we did not measure". It blocks MERGE-NOW.
@@ -1090,6 +1208,9 @@ type classifyInput struct {
 	// verdict's submitted time is AFTER the label/edit, so the signal clears — no loop.
 	nonCommitResolution     bool
 	nonCommitResolutionNote string
+	// declarationHold (#2690): the ready gate's desk-decided refusal reason, see
+	// reviewflow.ClassifyInput.DeclarationHold.
+	declarationHold string
 }
 
 // classify reproduces deskboard v1's ACTION semantics exactly, with the single #216
@@ -1135,7 +1256,7 @@ func classificationFacts(p prBase, rs reviewState, ciRequired bool, zeroCI strin
 	for _, c := range deskkit.LatestRunPerName(p.StatusCheckRollup, check.groupKey, check.recencyKey) {
 		checks = append(checks, reviewflow.CheckFact{Status: c.Status, Conclusion: c.Conclusion, State: c.State})
 	}
-	return reviewflow.ClassificationFacts{Change: reviewflow.ChangeFact{Title: p.Title, Body: p.Body, MergeStateStatus: p.MergeStateStatus, IsDraft: p.IsDraft, Labels: p.labelNames(), Checks: checks}, Reviews: reviewflow.ReviewState{
+	return reviewflow.ClassificationFacts{Change: reviewflow.ChangeFact{Title: p.Title, Body: p.Body, MergeStateStatus: p.MergeStateStatus, Mergeable: p.Mergeable, IsDraft: p.IsDraft, Labels: p.labelNames(), Checks: checks}, Reviews: reviewflow.ReviewState{
 		BodyEditReverified:     rs.bodyEditReverified,
 		Ever:                   rs.ever,
 		AtHead:                 rs.atHead,
@@ -1148,6 +1269,19 @@ func classificationFacts(p prBase, rs reviewState, ciRequired bool, zeroCI strin
 		SuspectNoOp:            rs.suspectNoOp,
 		ExternalPrereqDeclared: rs.externalPrereqDeclared,
 	}, CIRequired: ciRequired, ZeroCI: zeroCI}
+}
+
+// declarationHold reduces the PR's desk-decided condition for the classifier (#2690). It
+// is deskkit.DeskDecidedRefusal, the same function deskflip and `deskpost ready` call, on the
+// PR's labels, body and ALL reviews (a block-direction line is read in every state, so no
+// review is pre-filtered away), so the board cannot recommend a flip the gate refuses.
+// Returns "" when no hold stands.
+func declarationHold(p prBase, reviews []review) string {
+	rs := make([]deskkit.DeskDecidedReview, 0, len(reviews))
+	for _, r := range reviews {
+		rs = append(rs, deskkit.DeskDecidedReview{Login: r.User.Login, State: r.State, CommitID: r.CommitID, Body: r.Body})
+	}
+	return deskkit.DeskDecidedRefusal(p.Number, p.labelNames(), p.Body, rs, reviewerBotDisplay(), p.HeadRefOid)
 }
 
 func buildClassifyInput(p prBase, rs reviewState, ciRequired bool, zeroCI string) classifyInput {
@@ -1167,6 +1301,8 @@ func buildClassifyInput(p prBase, rs reviewState, ciRequired bool, zeroCI string
 		securityPass:            in.SecurityPass,
 		ciGreen:                 in.CiGreen,
 		mergeConflict:           in.MergeConflict,
+		mergePolicyBlocked:      in.MergePolicyBlocked,
+		mergeableRaw:            in.MergeableRaw,
 		mergeStateUnknown:       in.MergeStateUnknown,
 		mergeBehind:             in.MergeBehind,
 		mergeStateRaw:           in.MergeStateRaw,
@@ -1270,7 +1406,20 @@ type Header struct {
 type Report struct {
 	value  any
 	render func(io.Writer)
-	detail string
+	// renderTo is a table renderer that returns its write error. A report sets it
+	// instead of render; table prefers it.
+	renderTo func(io.Writer) error
+	detail   string
+}
+
+// table writes the report's table to w and returns the write error a renderTo
+// renderer reports. A render renderer has no error to return.
+func (r *Report) table(w io.Writer) error {
+	if r.renderTo != nil {
+		return r.renderTo(w)
+	}
+	r.render(w)
+	return nil
 }
 
 // ---- prs ----
@@ -1282,6 +1431,7 @@ type prRow struct {
 	Draft      bool   `json:"draft"`
 	HeadSHA    string `json:"headSHA"`
 	MergeState string `json:"mergeState"`
+	Mergeable  string `json:"mergeable,omitempty"`
 	CIPass     int    `json:"ciPass"`
 	CIPending  int    `json:"ciPending"`
 	CIFail     int    `json:"ciFail"`
@@ -1292,6 +1442,14 @@ type prRow struct {
 	CIZero       string `json:"ciZero,omitempty"`
 	CIZeroDetail string `json:"ciZeroDetail,omitempty"`
 	OpenAge      string `json:"openAge,omitempty"`
+	// AuthoringStamp / StampOnly (#6855) are the coordinator's stamp-sweep listing. Both are
+	// ABSENT unless the change's description names a `Worker-Attestation:` record and its labels
+	// lack a complete authored-model / authored-tier pair. Then AuthoringStamp is "missing" and
+	// StampOnly is the exact `deskdispatch --stamp-only` line, every value taken from the
+	// validated record; or AuthoringStamp is "refused: …" / "could-not-check: …" when the
+	// record does not validate, with no StampOnly line (a STOP for that change, never a guess).
+	AuthoringStamp string `json:"authoringStamp,omitempty"`
+	StampOnly      string `json:"stampOnly,omitempty"`
 }
 
 // externalRow is an open item quarantined by the trust gate (deskkit/trust.go):
@@ -1404,7 +1562,7 @@ func sweepPRsRepo(repo string, now time.Time) (prsPartial, error) {
 		pass, pending, fail, unknown := ciState(p)
 		row := prRow{
 			Repo: repo, Number: p.Number, Title: p.Title, Draft: p.IsDraft,
-			HeadSHA: p.HeadRefOid, MergeState: p.MergeStateStatus,
+			HeadSHA: p.HeadRefOid, MergeState: p.MergeStateStatus, Mergeable: p.Mergeable,
 			CIPass: pass, CIPending: pending, CIFail: fail, CIUnknown: unknown,
 			OpenAge: openAgeOf(p, now),
 		}
@@ -1414,6 +1572,7 @@ func sweepPRsRepo(repo string, now time.Time) (prsPartial, error) {
 		if pass == 0 && pending == 0 && fail == 0 && unknown == 0 {
 			row.CIZero, row.CIZeroDetail = probeZeroCI(repo, p)
 		}
+		row.AuthoringStamp, row.StampOnly = authoringStampListing(repo, p)
 		part.rows = append(part.rows, row)
 		part.openList = append(part.openList, fmt.Sprintf("%s#%d", repo, p.Number))
 	}
@@ -1482,6 +1641,12 @@ func cmdPRs(hdr Header) (*Report, error) {
 			fmt.Fprintf(w, "%-11s #%-4d %-6t %-10s %-22s %-8s %s\n",
 				shortRepo(r.Repo), r.Number, r.Draft, short(r.HeadSHA), ciSummary(r.CIPass, r.CIPending, r.CIFail, r.CIUnknown, r.CIZero),
 				displayDuration(r.OpenAge), title(r.Title, 46))
+			if r.AuthoringStamp != "" {
+				fmt.Fprintf(w, "    authoring-stamp: %s\n", r.AuthoringStamp)
+				if r.StampOnly != "" {
+					fmt.Fprintf(w, "    stamp-only: %s\n", r.StampOnly)
+				}
+			}
 		}
 		if len(rep.PRs) == 0 {
 			fmt.Fprintln(w, "(no open PRs in the watched set — see the scope line above for what that covers)")
@@ -1651,6 +1816,8 @@ func fetchAndMapGateScores() (map[string]int, error) {
 // deterministic order (see cmdActions).
 type actionsPartial struct {
 	resolved []resolvedReview
+	// The current queue snapshot's repository scalar, never saved in prfacts.
+	visibility string
 
 	rows        []actionRow
 	external    []externalRow
@@ -1683,6 +1850,11 @@ type prOutcome struct {
 	row      *actionRow
 }
 
+type reviewSweepOptions struct {
+	qualified    bool
+	withFeedback bool
+}
+
 // sweepActionsRepo computes one repo's actionsPartial. It is the per-repo unit of work
 // the bounded sweep runs concurrently; briefScore, knownBriefs, redBases and now are all
 // read-only shared inputs, safe to read from many workers at once.
@@ -1695,24 +1867,29 @@ type prOutcome struct {
 // any global semaphore. It fails CLOSED exactly as the old serial body did: any read/parse
 // error is wrapped-and-repo/PR-named and propagates to fail the whole run, deterministically
 // (lowest-index PR first).
-func sweepActionsRepo(repo string, briefScore map[string]int, knownBriefs []string, redBases map[string]bool, now time.Time, qualified ...bool) (actionsPartial, error) {
+func sweepActionsRepo(repo string, briefScore map[string]int, knownBriefs []string, redBases map[string]bool, now time.Time, opts ...reviewSweepOptions) (actionsPartial, error) {
 	var part actionsPartial
+	var mode reviewSweepOptions
+	if len(opts) > 0 {
+		mode = opts[0]
+	}
 	// repo-level: fetchReviewQueue lists ALL open PRs for the repo AND their reviews in one
 	// read — nothing about the repo can be classified without it, so failing the whole run
 	// here is correct (contrast classifyPR below, whose per-change reads are the opposite
 	// kind). The reviews it carries replace classifyPR's per-PR review read (N+1 → 1, and
 	// the head and its reviews come from one consistent instant); a PR it did not carry in
 	// full is read per-item as before.
-	prs, queued, truncated, err := fetchReviewQueue(repo)
+	prs, queued, truncated, visibility, err := fetchReviewQueue(repo, mode.withFeedback)
 	if err != nil {
 		return actionsPartial{}, err // fail the whole run, name the repo
 	}
 	part.truncated = truncated
+	part.visibility = visibility
 	ciRequired := deskkit.CIRequired(repo)
 	// #2421: the previous sweep's per-PR facts for this repo (prfacts.go). Saved only when the
 	// whole repo classified, so a failed sweep never replaces good facts with partial ones.
 	facts := loadPRFacts(repo)
-	facts.qualified = len(qualified) > 0 && qualified[0]
+	facts.qualified = mode.qualified
 	outcomes, err := sweepConcurrent(prs, sweepConcurrency, func(p prBase) (prOutcome, error) {
 		rv, have := queued[p.Number]
 		return classifyPRFrom(repo, p, rv, have, ciRequired, briefScore, knownBriefs, redBases, now, facts)
@@ -1785,6 +1962,22 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 		}
 	}
 
+	// Share a complete file observation within this PR's classification, including
+	// the zero-CI path-filter probe. The existing fact store still owns cross-sweep
+	// reuse and qualified head validation. Failed/partial reads are never memoized.
+	var fileSet map[string]bool
+	filesRead := false
+	changedFiles := func() (map[string]bool, bool, error) {
+		if filesRead {
+			return fileSet, true, nil
+		}
+		files, complete, err := facts.changedFiles(repo, p)
+		if err == nil && complete {
+			fileSet, filesRead = files, true
+		}
+		return files, complete, err
+	}
+
 	// degradeReasons collects the could-not-check reason from every read below that
 	// degrades THIS row rather than failing the whole sweep: each is folded into the
 	// row's own Note at the end (this brief's task 2/6), so an operator reading the board
@@ -1840,7 +2033,19 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 	pass, pending, fail, unknownChecks := ciState(p)
 	zeroState, zeroDetail := "", ""
 	if pass == 0 && pending == 0 && fail == 0 && unknownChecks == 0 {
-		zeroState, zeroDetail = probeZeroCI(repo, p)
+		zeroState, zeroDetail = probeZeroCIWithFiles(repo, p, func() (map[string]bool, bool, error) {
+			// CI path filters must not inherit the risk scanner's cross-sweep
+			// file cache: a base branch can move without a PR update (#2722).
+			var expected []string
+			if facts != nil && facts.qualified {
+				expected = []string{p.HeadRefOid}
+			}
+			files, complete, err := fetchChangedFiles(repo, p.Number, expected...)
+			if err == nil && complete {
+				fileSet, filesRead = files, true
+			}
+			return files, complete, err
+		})
 	}
 
 	in := buildClassifyInput(p, rs, ciRequired, zeroState)
@@ -1911,7 +2116,7 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 			// change-level: this PR's own changed files, for the benign-merge compare. A
 			// read failure here is a fact about ONE PR — reuse fetchChangedFiles' own
 			// truncation contract (degrade to RE-REVIEW) rather than a second mechanism.
-			own, complete, ownErr := facts.changedFiles(repo, p)
+			own, complete, ownErr := changedFiles()
 			if ownErr != nil {
 				in.ownFilesChanged = true
 				degrade(fmt.Sprintf("could not read this PR's own changed files for the "+
@@ -1948,7 +2153,7 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 	// failure gets the same fail-closed treatment the `!complete` case below already
 	// gives a truncated diff, because both mean the same thing to this gate: the
 	// trigger it exists to catch might be in the part that could not be read.
-	files, complete, rcErr := facts.changedFiles(repo, p)
+	files, complete, rcErr := changedFiles()
 	if rcErr != nil {
 		complete = false
 		degrade(fmt.Sprintf("could not read changed files for risk classification (%v) — "+
@@ -1978,6 +2183,7 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 
 	in.riskClassed = riskClassed
 	in.riskReason = riskReason
+	in.declarationHold = declarationHold(p, reviews)
 
 	action, note := classify(in)
 	note += staleGrantNote
@@ -2083,11 +2289,6 @@ func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	mainHealth := assessBranchHealth()
 	redBases := mainHealth.redRepoSet()
 
-	// an internal hardening review: the public-repo risk rule visibility-drift check rides
-	// the actions header the same way mainHealth does, so the periodic surface the finding
-	// asked for is this loop rather than a new cron nobody yet runs.
-	policyAlarm := assessPolicyDrift()
-
 	// Bounded-concurrency sweep (per-repo → product → full). Each repo's work runs in
 	// one of sweepConcurrency workers and returns its own partial; a repo error fails the
 	// whole run, deterministically named. See sweep.go. #1652's zero-CI probe
@@ -2099,6 +2300,14 @@ func actionsSweep(hdr *Header, mergeNowThreshold, unreviewedThreshold time.Durat
 	if err != nil {
 		return nil, err
 	}
+	// The same live queue responses can carry repository visibility. Reuse only
+	// those current-invocation observations; a backend without the scalar still
+	// gets the original explicit live metadata probe. No policy check is dropped.
+	visibility := make(map[string]string, len(repos))
+	for i, repo := range repos {
+		visibility[repo] = partials[i].visibility
+	}
+	policyAlarm := assessPolicyDriftFrom(visibility)
 
 	// Merge per-repo partials → product-level → full. The merge order is deterministic
 	// (products sorted, repos in roster order within each product), and the full report is
@@ -2974,12 +3183,23 @@ type visibilityObservation struct {
 // killing the board. That is the same judgement #295's branch-health probe already makes, and
 // it is stated here rather than inferred from the absence of an error return.
 func assessPolicyDrift() policyDriftAlarm {
+	return assessPolicyDriftFrom(nil)
+}
+
+// assessPolicyDriftFrom accepts only the current invocation's queue observations.
+// Standalone policydrift and unavailable/unknown snapshot values keep the same
+// explicit metadata read and NOT OBSERVED failure behavior as before.
+func assessPolicyDriftFrom(snapshot map[string]string) policyDriftAlarm {
 	scope := deskkit.AllowedRepos()
 	alarm := policyDriftAlarm{Scope: scope}
 
 	// Never errors, by construction: every arm below returns a nil error, so the pool's
 	// fail-closed path is unreachable from here and the discarded error cannot hide one.
 	obs, _ := sweepRepos(scope, boardSweepLimit, func(repo string) (visibilityObservation, error) {
+		switch vis := snapshot[repo]; vis {
+		case "public", "private", "internal":
+			return visibilityObservation{repo: repo, vis: vis, observed: true}, nil
+		}
 		f, fr, ferr := forgeFor(repo)
 		if ferr != nil {
 			return visibilityObservation{repo: repo}, nil // unobserved → reported NOT OBSERVED
@@ -3055,6 +3275,8 @@ func (in classifyInput) flow() reviewflow.ClassifyInput {
 		SecurityPass:            in.securityPass,
 		CiGreen:                 in.ciGreen,
 		MergeConflict:           in.mergeConflict,
+		MergePolicyBlocked:      in.mergePolicyBlocked,
+		MergeableRaw:            in.mergeableRaw,
 		MergeStateUnknown:       in.mergeStateUnknown,
 		MergeBehind:             in.mergeBehind,
 		MergeStateRaw:           in.mergeStateRaw,
@@ -3066,5 +3288,6 @@ func (in classifyInput) flow() reviewflow.ClassifyInput {
 		ExternalPrereqDeclared:  in.externalPrereqDeclared,
 		NonCommitResolution:     in.nonCommitResolution,
 		NonCommitResolutionNote: in.nonCommitResolutionNote,
+		DeclarationHold:         in.declarationHold,
 	}
 }

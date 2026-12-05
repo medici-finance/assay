@@ -17,13 +17,20 @@ import (
 // parity harness diffs the whole tree each implementation writes — paths, mode bits and file
 // contents — so a stray space in a comment line here is a divergence, not a nit.
 func cmdNew(cell string, v *cli.Values) {
-	scaffoldCell(cell, v)
+	labelsEnsured := scaffoldCell(cell, v)
 	// Only after a scaffold that succeeded: a refused `new` returns through die and writes
 	// nothing, the machine-wide defaults file included.
 	seedCellDefaults()
+	// A house cell whose label set was not ensured is scaffolded but NOT finished: the step
+	// printed the command that finishes it, and the exit says so (labels.go).
+	if !labelsEnsured {
+		exitWith(1)
+	}
 }
 
-func scaffoldCell(cell string, v *cli.Values) {
+// scaffoldCell scaffolds the cell and reports whether its install steps all finished —
+// false only for a house cell whose forge label set was not ensured.
+func scaffoldCell(cell string, v *cli.Values) bool {
 	e := newEnvFromProcess()
 
 	// DESK_APP_ID is the default because `cellctl deskd` reads the CELL home's apps.env, and
@@ -33,6 +40,10 @@ func scaffoldCell(cell string, v *cli.Values) {
 	group, gitlabAPIBase, tokenStore := v.String("group"), v.String("gitlab-api-base"), v.String("gitlab-token-store")
 	roots, launcher, repoSlug, containerConfig := v.String("roots"), v.String("launcher"), v.String("repo-slug"), v.String("container-config")
 	roles, rolesSet := v.String("roles"), v.Source("roles") == cli.Flag
+	labelsToken := v.String("labels-token-file")
+	if labelsToken != "" && kind != "house" {
+		die("--labels-token-file is only valid for --kind house (the operator's own label-write credential)")
+	}
 
 	// Every path below is written bare into cell.env, where a Windows `\` would read back as a
 	// shell escape: emit it with forward slashes on Windows (cellenvpath.go; identity elsewhere).
@@ -79,24 +90,35 @@ func scaffoldCell(cell string, v *cli.Values) {
 		} else {
 			newContainer(e, root, cell, repo, launcher, roles, roots)
 		}
-		return
+		return true
 	case "scrubbed":
 		if anyGiven(yaml, orgs, pem, group, tokenStore, launcher) {
 			die("scrubbed new does not accept host credential, deskd or container-launcher configuration")
 		}
 		newScrubbed(e, root, cell, repo, repoSlug, roots, roles)
-		return
+		return true
 	}
 	if launcher != "" {
 		die("--launcher is only valid for --kind container")
 	}
 	switch kind {
 	case "k8s":
+	case "peer":
+		if anyGiven(yaml, orgs, pem, group, tokenStore, gitlabAPIBase) || (forge != "" && forge != "github") {
+			die("peer new does not accept host credential, deskd or gitlab configuration (a peer cell's identities are its own, filled by hand)")
+		}
+		if rolesSet {
+			die("peer new writes all five roles; narrow them afterwards with cellctl set <cell> ROLES=...")
+		}
+		newPeer(e, root, cell, repo, roots, port)
+		return true
 	case "house":
-		newHouse(e, root, cell, repo, roots, roles, port)
-		return
+		hf := houseForge{forge: forge, group: group, apiBase: gitlabAPIBase, tokenStore: tokenStore}
+		d := newHouse(e, root, cell, repo, roots, roles, port, hf)
+		return ensureCellLabels(hf.labelsForge(), hf.labelsAPIBase(e), labelRepos(roots),
+			boundRolesUnder(filepath.Join(d, "home")), labelsToken)
 	default:
-		die("new: --kind must be k8s, house, container or scrubbed, got '%s'", kind)
+		die("new: --kind must be k8s, house, container, scrubbed or peer, got '%s'", kind)
 	}
 	if forge != "github" && forge != "gitlab" {
 		die("new: --forge must be github or gitlab, got '%s'", forge)
@@ -195,6 +217,7 @@ ROLES="%s"
 		writeFile(filepath.Join(d, "README.md"), fmt.Sprintf(gitlabReadme, cell, cell, store, cell, forgeAPIBase, group, cell, cell))
 	}
 	fmt.Printf("[new] scaffolded %s (%s cell) — see %s/README.md for the hand steps\n", d, forge, d)
+	return true
 }
 
 // cockpitBlock and pinnedBlock are the trailing comment blocks EVERY k8s cell.env carries, in
@@ -207,10 +230,12 @@ const cockpitBlock = "# The cockpit `cellctl up` opens the role windows in: auto
 const pinnedBlock = "# Pinned models (values `claude --model` accepts); the CLI default is never used.\n" +
 	"DESK_MODEL_DEFAULT=sonnet\n" +
 	"DESK_MODEL_the_desk=fable\n" +
+	"# The intake role's judgment work needs a strong tier; removing this line returns the role to DESK_MODEL_DEFAULT.\n" +
+	"DESK_MODEL_intake_desk=opus\n" +
 	"# The harness a role window boots on: claude (default) or codex. `cellctl desk`/`up --harness`\n" +
 	"# overrides it for one run without touching this line; see docs/cellctl.md's Harnesses section.\n" +
 	"CELL_HARNESS=claude\n" +
-	"# Codex gets its OWN model-pin namespace (CODEX_MODEL_<role> / CODEX_MODEL_default) — the two\n" +
+	"# Codex gets its OWN model-pin namespace (CODEX_MODEL_<role> / CODEX_MODEL_default) — the\n" +
 	"# DESK_MODEL_* lines above are Claude-only and are never read on --harness codex. Absent here,\n" +
 	"# a role falls back to the tier map (docs/cellctl.md's Pinned models section); uncomment to pin:\n" +
 	"# CODEX_MODEL_default=gpt-5.6-terra\n" +
@@ -286,7 +311,7 @@ func newContainer(e *Env, root, cell, repo, launcher, roles, roots string) {
 		die("container new needs at least one role")
 	}
 	for _, role := range strings.Fields(roles) {
-		if !valueIn(role, knownRoles) {
+		if !valueIn(normalizeRole(role), knownRoles) {
 			die("unknown container role '%s'", role)
 		}
 	}
@@ -302,7 +327,7 @@ func newContainer(e *Env, root, cell, repo, launcher, roles, roots string) {
 	body := "# Container cell registration; the launcher owns runtime custody.\n" +
 		fmt.Sprintf("CELL=%s\nCELL_KIND=container\nCELL_REPO=%s\n", bashQuote(cell), bashQuote(repo)) +
 		fmt.Sprintf("CELL_CONTAINER_LAUNCHER=%s\nROLES=%s\nCELL_ROOTS=%s\n", bashQuote(launcher), bashQuote(roles), bashQuote(roots)) +
-		"CELL_HARNESS=claude\nDESK_MODEL_DEFAULT=sonnet\nDESK_MODEL_the_desk=fable\nDESKD=0\n"
+		"CELL_HARNESS=claude\nDESK_MODEL_DEFAULT=sonnet\nDESK_MODEL_the_desk=fable\nDESK_MODEL_intake_desk=opus\nDESKD=0\n"
 	writeFile(filepath.Join(d, "cell.env"), body)
 	_ = os.Chmod(filepath.Join(d, "cell.env"), 0o600)
 	fmt.Printf("[new] registered %s (container) — cellctl check %s, then cellctl up %s\n", d, cell, cell)
@@ -312,12 +337,27 @@ func newContainer(e *Env, root, cell, repo, launcher, roles, roots string) {
 // act to leave for a hand step — the cell home's .config/assay IS the operator's config home,
 // reached by ONE directory symlink, and nothing is copied. What the scaffold fixes is what a
 // hand boot gets wrong: the stream-root map, the per-role worktree, and the pinned model.
-func newHouse(e *Env, root, cell, repo, roots, roles, port string) {
+//
+// The forge is the operator's explicit --forge, chosen as the k8s arm chooses it: github (the
+// default; an empty value reads as github, as it always has on a house cell) writes the github
+// cell.env and links the gh CLI config; gitlab writes CELL_FORGE=gitlab with its endpoint and
+// never links a gh config, which is GitHub custody (`check` reports that row n/a there).
+//
+// It returns the cell directory; the labels step that follows reads the roster through it.
+func newHouse(e *Env, root, cell, repo, roots, roles, port string, f houseForge) string {
 	if repo == "" || roots == "" {
 		die("new: --kind house needs --repo <checkout> and --roots '<owner>/<repo>=<abs path>,...'")
 	}
 	if cell == "" {
 		die("new: a cell name is required (cellctl new <cell> --kind house …)")
+	}
+	gitlab := false
+	switch f.forge {
+	case "", "github":
+	case "gitlab":
+		gitlab = true
+	default:
+		die("new: --forge must be github or gitlab, got '%s'", f.forge)
 	}
 	if !rootsValid(roots) {
 		die("new: --roots is malformed")
@@ -352,23 +392,73 @@ func newHouse(e *Env, root, cell, repo, roots, roles, port string) {
 	}
 	s.must(s.mkdir(filepath.Join(d, "home"), filepath.Join(d, "home", ".config"), filepath.Join(d, "worktrees"), filepath.Join(d, "shim")))
 	s.must(s.link(l, realCfg, filepath.Join(d, "home", ".config", "assay"), "the config home"))
-	s.must(s.linkIfPresent(l, ghLinkSource(runtime.GOOS, e, home), filepath.Join(d, "home", ghConfigRelPath), "the gh config"))
+	if !gitlab {
+		s.must(s.linkIfPresent(l, ghLinkSource(runtime.GOOS, e, home), filepath.Join(d, "home", ghConfigRelPath), "the gh config"))
+	}
 	s.must(s.linkIfPresent(l, filepath.Join(home, ".gitconfig"), filepath.Join(d, "home", ".gitconfig"), "the gitconfig"))
 	s.must(s.chmod700(filepath.Join(d, "home"), filepath.Join(d, "home", ".config")))
-	githubHost := e.GetOr("GITHUB_HOST", "github.com")
+	shape, forgeName, forgeLines := "house", "github", "FORGE_API_BASE=https://api."+e.GetOr("GITHUB_HOST", "github.com")+"\n"
+	if gitlab {
+		shape, forgeName, forgeLines = "house, gitlab", "gitlab", houseGitlabLines(f)
+	}
 	today := time.Now().UTC().Format("2006-01-02")
-	s.write(filepath.Join(d, "cell.env"), fmt.Sprintf(`# cellctl cell.env — %s (house, scaffolded %s)
+	s.write(filepath.Join(d, "cell.env"), fmt.Sprintf(`# cellctl cell.env — %s (%s, scaffolded %s)
 CELL=%s
 CELL_KIND=house
-CELL_FORGE=github
+CELL_FORGE=%s
 CELL_REPO=%s
 # The stream-root map, exported to every role window as DESK_ROOTS.
 CELL_ROOTS=%s
-FORGE_API_BASE=https://api.%s
-ROLES="%s"
-`+houseCellEnvTail, cell, today, cell, repo, roots, githubHost, roles, cell, cell, port))
+%sROLES="%s"
+`+houseCellEnvTail, cell, shape, today, cell, forgeName, repo, roots, forgeLines, roles, cell, cell, port))
 	s.write(filepath.Join(d, "README.md"), fmt.Sprintf(houseReadme, cell, repo, realCfg, cell, cell, cell))
 	fmt.Printf("[new] scaffolded %s (house cell) — cellctl check %s, then cellctl desk %s <role>\n", d, cell, cell)
+	return d
+}
+
+// houseForge is the forge a house cell is scaffolded for, from `new`'s --forge, --group,
+// --gitlab-api-base and --gitlab-token-store.
+type houseForge struct{ forge, group, apiBase, tokenStore string }
+
+// labelsForge is the forge the labels step targets: github unless --forge gitlab.
+func (f houseForge) labelsForge() string {
+	if f.forge == "gitlab" {
+		return "gitlab"
+	}
+	return "github"
+}
+
+// labelsAPIBase is the API base the scaffolded cell.env names — the same derivation the
+// cell.env lines above write, so the labels step reaches the forge `check` will read.
+func (f houseForge) labelsAPIBase(e *Env) string {
+	if f.forge == "gitlab" {
+		if f.apiBase != "" {
+			return f.apiBase
+		}
+		return "https://gitlab.com/api/v4"
+	}
+	return "https://api." + e.GetOr("GITHUB_HOST", "github.com")
+}
+
+// houseGitlabLines is a gitlab house cell.env's endpoint block. The API base defaults as on a k8s
+// gitlab cell; the group is needed only by a deskd (DESKD=1), so an absent one is left as a
+// commented line rather than refused; an absent token store reads as the cell's config home at
+// load, so it is written only when given.
+func houseGitlabLines(f houseForge) string {
+	base := f.apiBase
+	if base == "" {
+		base = "https://gitlab.com/api/v4"
+	}
+	lines := "FORGE_API_BASE=" + base + "\nGITLAB_API_BASE=" + base + "\n"
+	if f.group != "" {
+		lines += "GITLAB_GROUP=" + f.group + "\n"
+	} else {
+		lines += "# GITLAB_GROUP=<group>   (needed only with DESKD=1: the GitLab group deskd reads)\n"
+	}
+	if f.tokenStore != "" {
+		lines += "GITLAB_TOKEN_STORE=" + f.tokenStore + "\n"
+	}
+	return lines
 }
 
 // houseCellEnvTail is every trailing block a house cell.env carries, in order. Assembled with a
@@ -464,6 +554,8 @@ ROLES="%s"
 		"# Pinned models (values `claude --model` accepts); the CLI default is never used.\n"+
 		"DESK_MODEL_DEFAULT=sonnet\n"+
 		"DESK_MODEL_the_desk=fable\n"+
+		"# The intake role's judgment work needs a strong tier; removing this line returns the role to DESK_MODEL_DEFAULT.\n"+
+		"DESK_MODEL_intake_desk=opus\n"+
 		"# Codex gets its OWN model-pin namespace (CODEX_MODEL_<role> / CODEX_MODEL_default) — absent\n"+
 		"# here, a role falls back to the tier map (docs/cellctl.md's Pinned models section):\n"+
 		"# CODEX_MODEL_default=gpt-5.6-terra\n"+
@@ -512,7 +604,13 @@ func chmod700(paths ...string) {
 }
 
 func writeFile(p, body string) {
-	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+	writeFileMode(p, 0o644, body)
+}
+
+// writeFileMode is writeFile creating the file with mode (subject to the umask), so a file that
+// must be private is never readable by others between its write and a later chmod.
+func writeFileMode(p string, mode os.FileMode, body string) {
+	if err := os.WriteFile(p, []byte(body), mode); err != nil {
 		die("new: cannot write %s: %v", p, err)
 	}
 }

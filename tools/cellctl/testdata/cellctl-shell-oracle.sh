@@ -6,7 +6,7 @@
 #   cellctl ls                                   cells under $CELLS_ROOT
 #   cellctl providers init                       Go launcher: create shared $CELLS_ROOT/providers.json
 #                                                per-provider desk models/effort; <cell>/providers.json overrides
-#   cellctl new   <cell> [--kind k8s|house|container|scrubbed] [--forge github|gitlab] --repo <checkout> ...
+#   cellctl new   <cell> [--kind k8s|house|container|scrubbed|peer] [--forge github|gitlab] --repo <checkout> ...
 #                        --kind k8s   (default) a full cell: its own deskd, roster and App keys under home/
 #                                     --cells-yaml <file> [forge custody flags]
 #                                     scaffold <cell>/ (cell.env, home/, README) — then YOU fill
@@ -72,12 +72,6 @@
 #                                                see Pinned models / Per-harness namespaces below. An explicit
 #                                                --model always passes through verbatim to the selected harness,
 #                                                bypassing the namespace/tier resolution entirely.
-#                                                --model-top/mid/fast <m> override the provider's per-tier
-#                                                models for THIS run (assay#1352; refused without a provider —
-#                                                the keys are provider-keyed); with --set they persist as
-#                                                CELL_PROVIDER_<NAME>_MODEL_<TIER>, making the tier model the
-#                                                cell's default. cellctl up threads the same flags onto every
-#                                                role window via the CELL_TIER_MODEL_<TIER> env.
 #                                                --kind / --cockpit / --provider override cell.env's CELL_KIND /
 #                                                CELL_COCKPIT / CELL_PROVIDER for this run (#1303 scope 2; a
 #                                                --kind the cell is not provisioned for is refused naming the
@@ -171,8 +165,8 @@
 # overrides its preset value piecewise. TOKEN_ENV is the NAME of an env var the operator exports;
 # cellctl never stores, prints or persists a token value. With a provider the launch unsets
 # ANTHROPIC_API_KEY and exports ANTHROPIC_MODEL + ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL,
-# each alias mapping to the provider's MODEL_<tier> for its tier when one exists (glm maps MID —
-# the sonnet slot — to glm-5.3-flash[1m], assay#1352), else the flat provider model
+# every alias mapping to the flat provider model. A different model per tier is a model-policy
+# concern (CELL_MODEL_POLICY), not a provider key (#6183 retired the per-tier provider keys)
 # (provider_preset / resolve_provider / cmd_desk's claude arm below; docs/cellctl.md Providers).
 #
 # `cellctl desk`/`up --model <m>` (or DESK_MODEL_OVERRIDE in the environment) overrides the resolved
@@ -208,7 +202,7 @@
 #   shim/               generated: every desk verb wrapped to run with HOME=<cell>/home
 #
 # cell.env keys that decide the KIND:
-#   CELL_KIND=k8s|house|container   default k8s (a cell scaffolded before kinds existed carries none)
+#   CELL_KIND=k8s|house|container|scrubbed|peer   default k8s (a cell scaffolded before kinds existed carries none)
 #   CELL_ROOTS=<owner>/<repo>=<abs path>,...   exported to every role window as DESK_ROOTS — the stream-root
 #                         map the desk verbs (deskboard / verifyloop / deskdispatch) read. REQUIRED on a house
 #                         cell; optional on k8s, where a boot without it leaves the verbs on their compiled
@@ -266,7 +260,26 @@ CELLS_ROOT="${CELLS_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/assay/cells}"
 DESK_TOOLS_BIN="${DESK_TOOLS_BIN:-/opt/desk-tools/bin}"
 # The operator's REAL config home — the one holding the App private keys the cell symlinks to.
 REAL_CONFIG_HOME="${ASSAY_CONFIG_HOME:-$HOME/.config/assay}"
-ROLES_DEFAULT="the-desk pr-review-desk verify-desk intake-desk worker-desk"
+ROLES_DEFAULT="the-desk review-desk verify-desk intake-desk worker-desk"
+# The review desk's retired name stays a permanent alias: normalize_role folds it onto
+# review-desk wherever a role argument or ROLES entry is read, and role_state_path /
+# role_pin_var keep honouring a worktree or model pin a cell recorded under it.
+normalize_role(){ case "$1" in pr-review-desk) echo review-desk;; *) echo "$1";; esac; }
+retired_role_name(){ case "$1" in review-desk) echo pr-review-desk;; esac; }
+normalize_roles(){
+  local r n out="" seen=" "
+  for r in $1; do n="$(normalize_role "$r")"; [[ "$seen" == *" $n "* ]] && continue; seen+="$n "; out+="${out:+ }$n"; done
+  printf '%s' "$out"
+}
+role_state_path(){
+  local dir="$1" role="$2" old; old="$(retired_role_name "$role")"
+  if [[ -e "$dir/$role" || -z "$old" || ! -e "$dir/$old" ]]; then printf '%s' "$dir/$role"; else printf '%s' "$dir/$old"; fi
+}
+role_pin_var(){
+  local prefix="$1" role="$2" v o old; v="${prefix}${role//-/_}"; old="$(retired_role_name "$role")"
+  if [[ -z "${!v-}" && -n "$old" ]]; then o="${prefix}${old//-/_}"; [[ -n "${!o-}" ]] && v="$o"; fi
+  printf '%s' "$v"
+}
 # The desk verbs a house cell's `check` proves are installed: the boot/roster pair every role
 # needs, the board/dispatch/worktree verbs the loops call, and the write verbs the roles post with.
 HOUSE_VERBS="deskboot deskroster deskwt deskboard deskdispatch deskpr deskfile deskpost desktoken"
@@ -317,6 +330,10 @@ load_cell(){ # sets CELL_DIR, CELL_HOME, and everything cell.env exports
   # A per-run `--kind` (prescan_kind_override, #1303 scope 2) wins over the file for THIS load only
   # — cell.env is untouched — and is subject to exactly the same per-kind preconditions below, so a
   # kind the cell is not provisioned for refuses here, naming what is missing.
+  # A peer cell's kind is never overridden for one run (desk-containers/41).
+  if [[ "$CELL_KIND" == peer && -n "${CELL_KIND_OVERRIDE:-}" && "$CELL_KIND_OVERRIDE" != peer ]]; then
+    die "refused: cell $CELL is a peer cell (CELL_KIND=peer); a per-run --kind $CELL_KIND_OVERRIDE is never applied to it — nothing launched"
+  fi
   [[ -n "${CELL_KIND_OVERRIDE:-}" ]] && CELL_KIND="$CELL_KIND_OVERRIDE"
   case "$CELL_KIND" in
     k8s) DESKD="${DESKD:-1}" ;;
@@ -326,9 +343,10 @@ load_cell(){ # sets CELL_DIR, CELL_HOME, and everything cell.env exports
       [[ "${CELL_CONTAINER_LAUNCHER:-}" == /* && -f "$CELL_CONTAINER_LAUNCHER" && -x "$CELL_CONTAINER_LAUNCHER" ]] \
         || die "container cell needs an absolute executable CELL_CONTAINER_LAUNCHER"
       ;;
-    house)
+    house|peer)
+      # peer (desk-containers/41) runs the house mechanics under the cell's own identities.
       DESKD="${DESKD:-0}"
-      [[ -n "${CELL_ROOTS:-}" ]] || die "cell.env: CELL_ROOTS (the <owner>/<repo>=<abs path>,... stream-root map) is not set — a house cell needs it"
+      [[ -n "${CELL_ROOTS:-}" ]] || die "cell.env: CELL_ROOTS (the <owner>/<repo>=<abs path>,... stream-root map) is not set — a $CELL_KIND cell needs it"
       ;;
     scrubbed)
       # A scrubbed cell runs the harness ON this host, but inside an environment cellctl fully
@@ -343,7 +361,7 @@ load_cell(){ # sets CELL_DIR, CELL_HOME, and everything cell.env exports
       git -C "$CELL_REPO" rev-parse --git-dir >/dev/null 2>&1 || die "cell.env: CELL_REPO is not a git checkout: $CELL_REPO"
       [[ -n "${CELL_REPO_SLUG:-}" ]] || die "cell.env: CELL_REPO_SLUG (<owner>/<repo>) is not set — a scrubbed cell is scoped to one repo"
       ;;
-    *) die "cell.env: CELL_KIND=$CELL_KIND is not a known kind (k8s|house|container|scrubbed)" ;;
+    *) die "cell.env: CELL_KIND=$CELL_KIND is not a known kind (k8s|house|container|scrubbed|peer)" ;;
   esac
   # Forge awareness. A cell provisioned before forge support carries no CELL_FORGE; it is a
   # GitHub cell by construction, so default there and keep every legacy cell working. The
@@ -366,6 +384,7 @@ load_cell(){ # sets CELL_DIR, CELL_HOME, and everything cell.env exports
   esac
   if [[ "$CELL_KIND" == "container" ]]; then ROLES="${ROLES:-the-desk}"
   else ROLES="${ROLES:-$ROLES_DEFAULT}"; fi
+  ROLES="$(normalize_roles "$ROLES")"
   DESK_MODEL_DEFAULT="${DESK_MODEL_DEFAULT:-sonnet}"
   # The harness a role window boots on, pinned the same way a model is: cell.env CELL_HARNESS
   # (default claude — a cell scaffolded before harness support carries none), `--harness` on
@@ -521,6 +540,22 @@ cockpit_want(){
   fi
 }
 
+# A scrubbed display never owns the harness process. Auto stays on private tmux;
+# Herdr may display it, and Orca is refused before any reachability probe.
+oracle_resolve_cockpit(){
+  local want="$1" src="$2"
+  if [[ "$CELL_KIND" == scrubbed ]]; then
+    if [[ "$want" == auto ]]; then
+      command -v tmux >/dev/null || { COCKPIT_ERR="scrubbed auto requires tmux on PATH"; return 1; }
+      COCKPIT=tmux; COCKPIT_WHY="scrubbed auto: private socket"; return 0
+    fi
+    if [[ "$want" != tmux && "$want" != herdr ]]; then
+      COCKPIT_ERR="scrubbed cockpit must be tmux or herdr"; return 1
+    fi
+  fi
+  resolve_cockpit "$want" "$src"
+}
+
 # role_cmd <role> <cfg> — the one command a role window runs, identical in every cockpit.
 # $MODEL_OVERRIDE, $HARNESS_OVERRIDE (cmd_up's own --model/--harness) and $up_provider (cmd_up's
 # own --provider) are GLOBALS `cmd_up` sets (never `local`) rather than extra positionals — every
@@ -532,7 +567,11 @@ cockpit_want(){
 # cockpit `up` RESOLVED (never `auto`), threaded so every window exports the same ASSAY_COCKPIT
 # as the surface it was opened in, even when `up --cockpit` overrode cell.env for this run only.
 role_cmd(){
-  local out; out="$(printf "'%s' desk '%s' '%s'" "$SELF" "$CELL" "$1")"
+  local out; out="$(printf "'%s'" "$SELF")"
+  if [[ "${HARNESS_OVERRIDE:-$CELL_HARNESS}" == codex ]]; then
+    out="$out --cells-root '$CELLS_ROOT'"
+  fi
+  out="$out desk '$CELL' '$1'"
   [[ -n "${MODEL_OVERRIDE:-}" ]] && out="$out --model '$MODEL_OVERRIDE'"
   [[ -n "${HARNESS_OVERRIDE:-}" ]] && out="$out --harness '$HARNESS_OVERRIDE'"
   [[ -n "${up_provider:-}" ]] && out="$out --provider '$up_provider'"
@@ -644,8 +683,8 @@ role_tier(){
 # keeps `--harness claude` unaffected by any of this (#986's own backward-compat requirement).
 resolve_role_model(){
   local role="$1" harness="$2" rvar dvar tier tvar
-  if [[ "$harness" == "codex" ]]; then rvar="CODEX_MODEL_${role//-/_}"; dvar="CODEX_MODEL_default"
-  else rvar="DESK_MODEL_${role//-/_}"; dvar="DESK_MODEL_DEFAULT"
+  if [[ "$harness" == "codex" ]]; then rvar="$(role_pin_var CODEX_MODEL_ "$role")"; dvar="CODEX_MODEL_default"
+  else rvar="$(role_pin_var DESK_MODEL_ "$role")"; dvar="DESK_MODEL_DEFAULT"
   fi
   if [[ -n "${!rvar-}" ]]; then RESOLVED_MODEL="${!rvar}"; RESOLVED_MODEL_SRC="$rvar"; return 0; fi
   if [[ -n "${!dvar-}" ]]; then RESOLVED_MODEL="${!dvar}"; RESOLVED_MODEL_SRC="$dvar"; return 0; fi
@@ -676,14 +715,11 @@ provider_var(){ printf 'CELL_PROVIDER_%s_%s' "$(printf '%s' "$1" | tr '[:lower:]
 # environment) overrides the matching preset value; a name with no preset still needs its own
 # lines exactly as before. Presets carry no credential of any kind — only the env var's NAME.
 #
-# Per-TIER provider models (assay#1352): a provider's flat MODEL is what a window launches with when no
-# pin names a model, and what every tier alias maps to when nothing finer exists. A provider may
-# additionally name a DIFFERENT model for one tier — `MODEL_TOP` / `MODEL_MID` / `MODEL_FAST`,
-# same CELL_PROVIDER_<NAME>_<suffix> override family, preset first. `glm` ships one: MID (the
-# sonnet slot) maps to `glm-5.3-flash[1m]`, so a mid-tier window and everything inside any window
-# that asks for sonnet runs the flash variant instead of the full model; TOP (the-desk) keeps the
-# full `glm-5.3[1m]`, and FAST keeps the flat model until a ruling says otherwise.
-provider_preset(){ # <name> <BASE_URL|TOKEN_ENV|MODEL|MODEL_TOP|MODEL_MID|MODEL_FAST> → the compiled default, or nothing
+# A provider's flat MODEL is what a window launches with when no pin names a model, and what every
+# tier alias maps to. The per-tier provider keys (CELL_PROVIDER_<NAME>_MODEL_<TIER>, the
+# --model-top/mid/fast flags and CELL_TIER_MODEL_<TIER>) are retired (#6183): a different model
+# per tier or role is what model policy (CELL_MODEL_POLICY) routes.
+provider_preset(){ # <name> <BASE_URL|TOKEN_ENV|MODEL> → the compiled default, or nothing
   case "$1:$2" in
     kimi:BASE_URL)  printf '%s' 'https://api.kimi.com/coding' ;;
     kimi:TOKEN_ENV) printf '%s' 'KIMI_API_KEY' ;;
@@ -691,7 +727,6 @@ provider_preset(){ # <name> <BASE_URL|TOKEN_ENV|MODEL|MODEL_TOP|MODEL_MID|MODEL_
     glm:BASE_URL)   printf '%s' 'https://api.z.ai/api/anthropic' ;;
     glm:TOKEN_ENV)  printf '%s' 'ZAI_API_KEY' ;;
     glm:MODEL)      printf '%s' 'glm-5.3[1m]' ;;
-    glm:MODEL_MID)  printf '%s' 'glm-5.3-flash[1m]' ;;
   esac
   return 0
 }
@@ -706,25 +741,12 @@ provider_value(){
   if [[ -n "$PROVIDER_VALUE" ]]; then PROVIDER_VALUE_SRC="preset"; return 0; fi
   PROVIDER_VALUE_SRC="unset"; return 0
 }
-# provider_alias_model <name> <OPUS|SONNET|HAIKU> — the per-tier model for one of the LAUNCH-TIME
-# tier ALIASES, via the provider's MODEL_<tier> value for the matching cellctl tier (TOP/MID/FAST).
-# Sets PROVIDER_VALUE to that model or leaves it empty (caller falls back to the flat provider
-# model). Pure alias→tier translation plus provider_value — no logic of its own.
-provider_alias_model(){
-  case "$2" in
-    OPUS)   provider_value "$1" MODEL_TOP ;;
-    SONNET) provider_value "$1" MODEL_MID ;;
-    HAIKU)  provider_value "$1" MODEL_FAST ;;
-    *)      PROVIDER_VALUE="" ;;
-  esac
-  return 0
-}
 resolve_provider(){
   local name="$1" base_var token_var
   base_var="$(provider_var "$name" BASE_URL)"; token_var="$(provider_var "$name" TOKEN_ENV)"
   provider_value "$name" BASE_URL;  PROVIDER_BASE_URL="$PROVIDER_VALUE"
   provider_value "$name" TOKEN_ENV; PROVIDER_TOKEN_ENV="$PROVIDER_VALUE"
-  provider_value "$name" MODEL;     PROVIDER_MODEL="$PROVIDER_VALUE"; PROVIDER_MODEL_SRC="$PROVIDER_VALUE_SRC"
+  provider_value "$name" MODEL;     PROVIDER_MODEL="$PROVIDER_VALUE"
   [[ -n "$PROVIDER_BASE_URL" ]] || die "cell.env: $base_var is not set — declare it for provider '$name' (e.g. $base_var=https://api.$name.example)"
   local upname; upname="$(printf '%s' "$name" | tr '[:lower:]-' '[:upper:]_')"
   [[ -n "$PROVIDER_TOKEN_ENV" ]] || die "cell.env: $token_var is not set — declare it for provider '$name' as the NAME of an env var carrying the token (never the token itself), e.g. $token_var=${upname}_API_KEY"
@@ -757,7 +779,9 @@ try:
     # This policy version prohibits Opus 5, including direct IDs and context suffixes.
     banned = banned + ["*opus-5*", "*opus5*"]
     names = ("top", "strong", "mid", "fast")
-    aliases = {"fable": "top", "opus": "strong", "sonnet": "mid", "haiku": "fast"}
+    aliases = {"fable": "top", "opus": "strong", "sonnet": "mid", "haiku": "fast",
+               "neon": "strong", "carbon": "strong", "hydrogen": "fast"}
+    claude_slots = ("fable", "opus", "sonnet", "haiku")
     def base(value):
         return re.sub(r"\[1m\]$", "", value, flags=re.I).lower()
     def denied(value):
@@ -770,7 +794,7 @@ try:
             fail("provider must contain harness and tiers")
         harness = item["harness"]
         if harness not in ("claude", "codex") or (harness == "codex") != (name == "codex"):
-            fail("codex provider requires codex harness; other providers require claude")
+            fail("codex provider requires codex harness; cursor provider requires cursor harness; other providers require claude")
         tiers = item["tiers"]
         if set(tiers) != set(names):
             fail(name + " must pin top, strong, mid and fast")
@@ -790,8 +814,11 @@ try:
             if (value.startswith("glm-5.3") or base(value) in ("k3", "k3-256k")) and any(x not in {"low", "high", "max"} for x in supported):
                 fail("GLM 5.3 and Kimi K3 support low, high or max effort")
     roles = policy["roles"]
+    if "pr-review-desk" in roles:
+        roles.setdefault("review-desk", roles["pr-review-desk"])
+        del roles["pr-review-desk"]
     for name, assignment in roles.items():
-        if name not in ("the-desk", "worker-desk", "pr-review-desk", "verify-desk", "intake-desk"):
+        if name not in ("the-desk", "worker-desk", "review-desk", "pr-review-desk", "verify-desk", "intake-desk"):
             fail("unknown role " + name)
         if set(assignment) != {"provider", "tier"}:
             fail("role must contain provider and tier")
@@ -847,7 +874,7 @@ try:
     digest = hashlib.sha256(raw).hexdigest()
     env, settings = {}, {}
     if harness == "claude":
-        env = {"ANTHROPIC_DEFAULT_" + alias.upper() + "_MODEL": tiers[tier]["model"] for alias, tier in aliases.items()}
+        env = {"ANTHROPIC_DEFAULT_" + alias.upper() + "_MODEL": tiers[tier]["model"] for alias, tier in aliases.items() if alias in claude_slots}
         env.update(ANTHROPIC_MODEL=model, CLAUDE_CODE_SUBAGENT_MODEL=model, CLAUDE_CODE_EFFORT_LEVEL=effort)
         if provider == "anthropic":
             env["ANTHROPIC_BASE_URL"] = "https://api.anthropic.com"
@@ -952,8 +979,9 @@ policy_preflight(){ (
   [[ -z "$provider" ]] || resolve_provider "$provider"
   command -v "$harness" >/dev/null || die "policy harness is not on PATH: $harness"
   policy_claude_preflight "${5:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}" "$CELL_REPO" || exit $?
-  if [[ -e "$CELL_DIR/worktrees/$1/.git" ]]; then
-    policy_claude_preflight "${5:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}" "$CELL_DIR/worktrees/$1" || exit $?
+  local policy_wt; policy_wt="$(role_state_path "$CELL_DIR/worktrees" "$1")"
+  if [[ -e "$policy_wt/.git" ]]; then
+    policy_claude_preflight "${5:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}" "$policy_wt" || exit $?
   fi
   printf "[model-policy] role=%s provider=%s harness=%s model=%s effort=%s sha256=%s\n"     "$1" "$MODEL_POLICY_PROVIDER" "$harness" "$model" "$MODEL_POLICY_EFFORT" "$MODEL_POLICY_SHA"
 ); }
@@ -987,7 +1015,7 @@ known_cell_env_key(){
       r="${k#CODEX_MODEL_}"
       for w in $ROLES_DEFAULT; do [[ "$r" == "${w//-/_}" ]] && return 0; done
       ;;
-    CELL_PROVIDER_*_BASE_URL|CELL_PROVIDER_*_TOKEN_ENV|CELL_PROVIDER_*_MODEL|CELL_PROVIDER_*_MODEL_TOP|CELL_PROVIDER_*_MODEL_MID|CELL_PROVIDER_*_MODEL_FAST) return 0 ;;
+    CELL_PROVIDER_*_BASE_URL|CELL_PROVIDER_*_TOKEN_ENV|CELL_PROVIDER_*_MODEL) return 0 ;;
   esac
   return 1
 }
@@ -1038,7 +1066,7 @@ validate_env_key(){
 # The value sets a per-run `--kind` / `--cockpit` / `--harness` flag (and the matching cell.env key)
 # may take. One list each, read by validate_env_key, the flag parsers and `show`, so a new value is
 # added in exactly one place.
-KIND_VALUES="k8s house container scrubbed"
+KIND_VALUES="k8s house container scrubbed peer"
 COCKPIT_VALUES="auto tmux herdr orca"
 HARNESS_VALUES="claude codex"
 # Only prescan_kind_override in THIS process may set it — cleared here so a value inherited from a
@@ -1087,7 +1115,7 @@ validate_kind_change(){
   local need=""
   case "$kind" in
     container) need="CELL_CONTAINER_LAUNCHER" ;;
-    house)     need="CELL_ROOTS" ;;
+    house|peer) need="CELL_ROOTS" ;;
     scrubbed)  need="CELL_REPO_SLUG" ;;
     *) return 0 ;;
   esac
@@ -1178,9 +1206,9 @@ cmd_set(){
     --provider) provider="${2:?--provider needs a value (kimi|glm, or a name with CELL_PROVIDER_<NAME>_BASE_URL/_TOKEN_ENV in cell.env)}"; shift 2;;
     --*) die "set: unknown flag $1";;
     *=*) kvs+=("$1"); shift;;
-    the-desk|worker-desk|pr-review-desk|verify-desk|intake-desk)
+    the-desk|worker-desk|review-desk|pr-review-desk|verify-desk|intake-desk)
       [[ -z "$role" ]] || die "set: '$1' — a role was already given ('$role'); only one role-sugar call at a time"
-      role="$1"; shift;;
+      role="$(normalize_role "$1")"; shift;;
     *) die "set: '$1' is not KEY=VALUE (or a role name, with --model and optionally --harness)";;
   esac; done
   [[ -n "$kind" ]] && sugar+=("CELL_KIND=$kind")
@@ -1502,18 +1530,7 @@ cmd_check(){
       chk "provider $CELL_PROVIDER: \$$pv_tokvar_val is set in this shell" '[[ -n "${!pv_tokvar_val:-}" ]]'
     fi
     if [[ -n "$pv_model" ]]; then
-      # Per-tier provider models (assay#1352) show in their own row when one differs from the flat
-      # model, so `cellctl check` answers "what would the sonnet slot run" without a launch.
-      local pv_mid pv_mid_src; provider_value "$CELL_PROVIDER" MODEL_MID; pv_mid="$PROVIDER_VALUE"; pv_mid_src="$PROVIDER_VALUE_SRC"
-      # Same predicate the launch applies (role arm + alias block): a PRESET tier model is
-      # suppressed when the flat model is operator-set — in that case the sonnet slot runs the
-      # flat model the model row already names, so no differing sonnet row is shown.
-      if [[ -n "$pv_mid" && "$pv_mid" != "$pv_model" && ! ( "$pv_model_src" == "cell.env" && "$pv_mid_src" == "preset" ) ]]; then
-        chk "provider $CELL_PROVIDER: model=$pv_model ($pv_model_src; exported as ANTHROPIC_MODEL + ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL at launch)" 'true'
-        chk "provider $CELL_PROVIDER: sonnet slot (MID tier)=$pv_mid ($PROVIDER_VALUE_SRC; ANTHROPIC_DEFAULT_SONNET_MODEL + mid-tier role launches)" 'true'
-      else
-        chk "provider $CELL_PROVIDER: model=$pv_model ($pv_model_src; exported as ANTHROPIC_MODEL + ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL at launch)" 'true'
-      fi
+      chk "provider $CELL_PROVIDER: model=$pv_model ($pv_model_src; exported as ANTHROPIC_MODEL + ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL at launch)" 'true'
     else
       na "provider $CELL_PROVIDER: model — no $(provider_var "$CELL_PROVIDER" MODEL) and no preset; the role pin is exported as is"
     fi
@@ -1561,13 +1578,19 @@ cmd_check(){
       [[ "$_dirty" == "0" ]] || warn "root $_name: $_dirty uncommitted change(s) in $_p"
     done
   fi
-  chk "tmux (the always-works cockpit, and every other cockpit's fallback)" 'command -v tmux >/dev/null'
+  if [[ "$CELL_KIND" != house ]]; then
+    chk "tmux (the always-works cockpit, and every other cockpit's fallback)" 'command -v tmux >/dev/null'
+  fi
   # The COCKPIT row resolves exactly as `up` will and says why, so "which surface will my role
   # windows appear in" is answerable before booting. An explicit CELL_COCKPIT that is not
   # available is a MISS (it is what `up` would refuse on); `auto` can never MISS — it falls
   # through to tmux — so its row records the choice and the reason.
   cockpit_want ""
-  if resolve_cockpit "$COCKPIT_WANT" "$COCKPIT_SRC"; then
+  if oracle_resolve_cockpit "$COCKPIT_WANT" "$COCKPIT_SRC"; then
+    if [[ "$CELL_KIND" == house ]]; then
+      if [[ "$COCKPIT" == tmux ]]; then chk "tmux (the selected cockpit)" 'command -v tmux >/dev/null'
+      else na "tmux — not required by selected $COCKPIT cockpit"; fi
+    fi
     echo "  ok    cockpit: $COCKPIT ($COCKPIT_WHY)"
     # The same resolved value is what every role window exports as ASSAY_COCKPIT — the worker-desk
     # worktree-create arm — so the row says which arm that is, not only which surface.
@@ -1580,7 +1603,9 @@ cmd_check(){
   fi
   # Orca reachability is stated whenever orca is installed, whichever cockpit won: its CLI is a
   # thin client of the desktop app, and an unreachable app is why `auto` passed orca over.
-  if command -v orca >/dev/null 2>&1; then
+  if [[ "$CELL_KIND" == scrubbed ]] && command -v orca >/dev/null 2>&1; then
+    na "orca — not used by scrubbed cells (reachability not probed)"
+  elif command -v orca >/dev/null 2>&1; then
     if orca_reachable; then echo "  ok    orca desktop app reachable (its CLI is a thin client)"
     else echo "  n/a   orca on PATH but its desktop app is not reachable — auto passes it over; start the app (or 'orca serve') to use it"; fi
   else
@@ -1667,17 +1692,23 @@ check_house(){
     chk "root ${e%%=*} carries docs/streams/" '[[ -d "$p/docs/streams" ]]'
   done
   local v; for v in $HOUSE_VERBS; do chk "desk verb: $DESK_TOOLS_BIN/$v" '[[ -x "$DESK_TOOLS_BIN/$v" ]]'; done
-  chk "claude on PATH" 'command -v claude >/dev/null'
-  chk "plugin assay@assay enabled for $CELL_REPO (config $cfg)" 'plugin_enabled "$cfg"'
+  if [[ "$CELL_HARNESS" == codex && -z "${CELL_MODEL_POLICY:-}" ]]; then
+    na "Claude config/plugin — not required by Codex"
+  else
+    chk "claude on PATH" 'command -v claude >/dev/null'
+    chk "plugin assay@assay enabled for $CELL_REPO (config $cfg)" 'plugin_enabled "$cfg"'
+  fi
   na "cells config / apps.env / deskd App key — not applicable on a house cell (the operator's own config home is used as is)"
 }
 
 # scrubbed_mode_is <path> <octal-mode>: the two-spelling `stat` probe every custody row in this
 # file already uses (the codex/BSD-vs-GNU `stat -f`/`stat -c` split `check_codex_harness` and the
-# existing PEM-adjacent rows try) — never a third spelling.
+# existing PEM-adjacent rows try) — never a third spelling. GNU first: GNU `stat -f` is
+# --file-system, which prints the filesystem record and exits non-zero, so a BSD-first probe
+# returns that record glued to the mode on Linux; BSD `stat -c` fails with no output.
 scrubbed_mode_is(){
   local p="$1" want="$2" m
-  m="$(stat -f '%Lp' "$p" 2>/dev/null || stat -c '%a' "$p" 2>/dev/null)" || return 1
+  m="$(stat -c '%a' "$p" 2>/dev/null || stat -f '%Lp' "$p" 2>/dev/null)" || return 1
   [[ "$m" == "$want" ]]
 }
 
@@ -1726,7 +1757,7 @@ check_scrubbed(){
   chk "roster ASSAY_ALLOWED_REPOS is exactly $CELL_REPO_SLUG (a scrubbed cell is scoped to one repo)" '[[ "$allowed" == "$CELL_REPO_SLUG" ]]'
   if [[ "$CELL_HARNESS" == "codex" ]]; then
     chk "harness login under the cell home: codex login status (CODEX_HOME=$CELL_HOME/.codex)" \
-      'env CODEX_HOME="$CELL_HOME/.codex" codex login status >/dev/null 2>&1 || env CODEX_HOME="$CELL_HOME/.codex" codex login status --json >/dev/null 2>&1'
+      'codex_logged_in'
   else
     chk "harness login under the cell home: $CELL_HOME/.claude present, claude --version (CLAUDE_CONFIG_DIR=$CELL_HOME/.claude)" \
       '[[ -d "$CELL_HOME/.claude" ]] && env CLAUDE_CONFIG_DIR="$CELL_HOME/.claude" claude --version >/dev/null 2>&1'
@@ -1835,11 +1866,22 @@ deskd_provision_gitlab(){
 # otherwise shadow this one; the inline function reads the hand-provisioned deskd read token from
 # its FILE and never a token in the URL, never persisted into the operator's git config. Shared
 # verbatim between the boot fetch below and the check-time ls-remote probe (gitlab_fetch_reachable)
-# so the two never drift apart.
+# so the two never drift apart. The helper is installed only under credential.https://<host>.helper,
+# the host of the cell's https GitLab API base, and redirects are not followed, so an origin on
+# another host, a url.*.insteadOf rewrite or a redirect is never answered with the deskd
+# credential. An API base with no https host installs no helper (mirrors the Go cellctl).
 # shellcheck disable=SC2016  # the inline credential-helper function expands at git-invocation
 # time (inside git's own shell), not here — this string is a literal on purpose.
 gitlab_cred_args(){
-  GITLAB_CRED_ARGS=(-c credential.helper= -c credential.helper='!f(){ echo username=oauth2; printf "password=%s\n" "$(cat "$DESKD_GITLAB_TOKEN_FILE")"; }; f')
+  local host="" base="${FORGE_API_BASE:-}" scheme=""
+  [[ "$base" == *://* ]] && scheme="$(printf '%s' "${base%%://*}" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$scheme" == https ]]; then
+    host="${base#*://}"; host="${host%%[/?#]*}"
+    case "$host" in *@*|*[[:space:]]*) host="" ;; esac
+  fi
+  GITLAB_CRED_ARGS=(-c credential.helper= -c http.followRedirects=false)
+  [[ -n "$host" ]] || return 0
+  GITLAB_CRED_ARGS+=(-c "credential.https://$host.helper="'!f(){ echo username=oauth2; printf "password=%s\n" "$(cat "$DESKD_GITLAB_TOKEN_FILE")"; }; f')
 }
 
 # gitlab_fetch_reachable: the check-time probe for the gitlab arm's fetch transport, proving a
@@ -1936,30 +1978,55 @@ merge_role_worktree(){
 }
 
 # ---------------------------------------------------------------- codex harness
-# codex_multi_agent_on: true when `[features] multi_agent = true` resolves in codex's effective
-# config. Probed via a `codex config get`-style verb where the installed build advertises one
-# (codex's exact config-read surface has moved across releases, per the codex-smoke-run findings —
-# never hard-coded to a single spelling); falling back to a literal read of the config.toml under
-# CODEX_HOME (default ~/.codex) since not every build ships a config-read verb. A `-c` override
-# given on the invocation itself is not visible here (an ephemeral CLI flag, never a persisted
-# config value) — the check row's own text says "or -c override applied" so an operator who
-# overrides per-run rather than persisting is not misread as a MISS.
-codex_multi_agent_on(){
-  # Two `local` lines, same reason `cmd_desk`'s mvar/model pair is split: in a single
-  # `local a=… b="$a"` the expansion of $a is resolved before `a` itself is assigned.
-  local home; home="${CODEX_HOME:-$HOME/.codex}"
-  local cfg="$home/config.toml" v
-  if help_has get codex config >/dev/null 2>&1; then
-    v="$(codex config get features.multi_agent 2>/dev/null || true)"
-    [[ "$v" == "true" ]] && return 0
+# Expected standing prompt is an independent literal fixture.
+# Never source the production composer here: a production text change must diverge.
+oracle_codex_prompt(){
+  sed "s/@ROLE@/$1/g" "$(dirname "$SELF")/codex-standing-prompt.txt"
+}
+
+# codex_probe <args...>: the one way a `check` row runs the Codex CLI (#8114) — in the Codex home
+# and PATH the cell's launch gives the harness. A scrubbed launch composes
+# CODEX_HOME=$CELL_HOME/.codex and the PATH scrubbed_compose_env builds (shim, desk tools, the
+# harness dir when codex is found, then CELL_PATH or the system tail); `env -i` resolves codex on
+# that PATH. As in smoke, a scrubbed probe is handed only the composed allowlist
+# (scrubbed_compose_env_on), never the checker's own environment. A house or k8s launch keeps the
+# operator's own Codex home: the checker's own environment.
+codex_probe(){
+  if [[ "$CELL_KIND" == scrubbed ]]; then
+    local p hdir="" tail="/usr/bin:/bin:/usr/sbin:/sbin" composed
+    local -a SCR_ENV=() SCR_ENV_SORTED=()
+    p="$(command -v codex 2>/dev/null)" && hdir="$(cd "$(dirname "$p")" && pwd)"
+    [[ -n "${CELL_PATH:-}" ]] && tail="$CELL_PATH"
+    composed="$CELL_DIR/shim:$DESK_TOOLS_BIN"
+    [[ -n "$hdir" ]] && composed="$composed:$hdir"
+    scrubbed_compose_env_on "$composed:$tail" check codex "$CELL-check"
+    env -i "${SCR_ENV[@]}" codex "$@"
+  else
+    codex "$@"
   fi
-  [[ -f "$cfg" ]] || return 1
-  awk '
-    /^\[features\]/ { insec=1; next }
-    /^\[/            { insec=0 }
-    insec && /^[[:space:]]*multi_agent[[:space:]]*=[[:space:]]*true[[:space:]]*$/ { found=1 }
-    END { exit(found ? 0 : 1) }
-  ' "$cfg"
+}
+
+# codex_logged_in: `codex login status`, or its --json form, under codex_probe's environment.
+codex_logged_in(){
+  codex_probe login status >/dev/null 2>&1 || codex_probe login status --json >/dev/null 2>&1
+}
+
+# Effective feature state belongs to Codex, including managed/profile overrides.
+# A literal config file is not a substitute for the installed CLI's resolver.
+codex_multi_agent_on(){
+  local output
+  output="$(cd "$CELL_REPO" && codex_probe features list)" || return 1
+  printf '%s\n' "$output" | awk '$1 == "multi_agent" { n++; if (NF != 3 || $3 != "true") bad=1 } END { exit(n == 1 && !bad ? 0 : 1) }'
+}
+
+# The parity fixture has no stored pool widths. Refuse unsupported state rather
+# than report a default for a cell whose coordinator set a different capacity.
+oracle_codex_width(){
+  [[ ! -e "$CELL_CONFIG/roster/width/$1.json" ]] || die "oracle: stored Codex width requires a dedicated fixture"
+  case "$1" in
+    worker-desk) echo 8;; review-desk) echo 5;; verify-desk) echo 6;;
+    the-desk|intake-desk) echo 1;; *) die "oracle: unknown capacity role '$1'";;
+  esac
 }
 
 # codex_skills_discoverable: either discovery arm documented in docs/adopting-assay.md "Running
@@ -1967,8 +2034,8 @@ codex_multi_agent_on(){
 # arm B (skills copied into the checkout's .agents/skills/). Checked against CELL_REPO, the
 # checkout the role worktree is cut from, since that is where the fragment/skills need to live.
 codex_skills_discoverable(){
-  if command -v codex >/dev/null 2>&1 && help_has list codex plugin >/dev/null 2>&1; then
-    (cd "$CELL_REPO" && codex plugin list 2>/dev/null) | grep -qi 'assay' && return 0
+  if command -v codex >/dev/null 2>&1 && help_has list codex_probe plugin >/dev/null 2>&1; then
+    (cd "$CELL_REPO" && codex_probe plugin list 2>/dev/null) | grep -qi 'assay' && return 0
   fi
   [[ -d "$CELL_REPO/.agents/skills" ]] \
     && find "$CELL_REPO/.agents/skills" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | grep -q .
@@ -1976,22 +2043,91 @@ codex_skills_discoverable(){
 
 # ensure_codex_resident_rules <worktree>: codex has no Claude-style SessionStart hook to carry the
 # resident operating rules, so on the codex arm they travel in AGENTS.md instead
-# (docs/adopting-assay.md "Running Assay on Codex" §2). Appends the pre-generated fragment
-# (plugins/assay/codex/AGENTS-assay.md, produced from resident-rules.md by `harnessgen resident`)
-# to the WORKTREE's AGENTS.md at boot, once — idempotent on a marker string unique to the fragment,
-# so a re-boot of the same worktree never duplicates it.
+# (docs/adopting-assay.md "Running Assay on Codex" §2). The fragment is a SHIPPED artifact
+# (codex/AGENTS-assay.md, produced from resident-rules.md by `harnessgen resident`), so it is read
+# from the newest Assay plugin bundle installed in the session's Codex home
+# (<codex home>/plugins/cache/assay/assay/<X.Y.Z>/), never from CELL_REPO: an adopter's checkout
+# carries no plugins/. The block sits inside the shared Assay bindings delimiters. A block whose
+# version stamp is older than the fragment's is replaced, a current one is left alone, and content
+# outside it is kept byte for byte.
+RESIDENT_HEADING="## Assay resident operating rules"
+RESIDENT_TAIL="See the assay skill bodies for the full operating manual."
+RESIDENT_TRANSPORT=$'\n\n**Desk transport for this repo:**'
+BINDINGS_BEGIN="<!-- assay:bindings:begin -->"
+BINDINGS_END="<!-- assay:bindings:end -->"
+resident_stamp(){
+  local m
+  m="$(grep -oE 'RESIDENT OPERATING RULES \(assay plugin v[0-9]+\.[0-9]+\.[0-9]+\)' <<<"$1" | head -n1)" || true
+  [[ -z "$m" ]] || grep -oE '[0-9]+\.[0-9]+\.[0-9]+' <<<"$m"
+}
+version_max(){ grep . | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1; }
+codex_resident_fragment(){
+  local cache="$1/plugins/cache/assay/assay" d v best=""
+  for d in "$cache"/*/; do
+    [[ -d "$d" ]] || continue
+    v="$(basename "$d")"
+    [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    best="$(printf '%s\n%s\n' "$best" "$v" | version_max)"
+  done
+  if [[ -n "$best" ]]; then printf '%s' "$cache/$best/codex/AGENTS-assay.md"; else printf '%s' "$cache/<version>/codex/AGENTS-assay.md"; fi
+}
+# resident_block_action <block> <fragment stamp>: prints the refresh action and returns 0 when the
+# block is older than the fragment (or unstamped), 1 when it is current, 2 when the fragment itself
+# carries no stamp to compare.
+resident_block_action(){
+  local old o="unstamped"; old="$(resident_stamp "$1")"
+  [[ -n "$2" ]] || return 2
+  if [[ -n "$old" && "$(printf '%s\n%s\n' "$old" "$2" | version_max)" == "$old" ]]; then return 1; fi
+  [[ -z "$old" ]] || o="v$old"
+  printf 'refreshed %s -> v%s' "$o" "$2"
+}
 ensure_codex_resident_rules(){
-  local wt="$1" frag="$CELL_REPO/plugins/assay/codex/AGENTS-assay.md" marker="Assay resident operating rules"
-  [[ -f "$frag" ]] || { echo "NOTICE: no resident-rules fragment at $frag — $wt/AGENTS.md not updated" >&2; return 0; }
-  local target="$wt/AGENTS.md"
-  if [[ -f "$target" ]] && grep -qF "$marker" "$target"; then
-    return 0
+  local wt="$1" target="$1/AGENTS.md" home frag body cur="" new_ver action="" out="" why="" rc=0
+  if [[ "$CELL_KIND" == "scrubbed" ]]; then home="$CELL_HOME/.codex"; else home="${CODEX_HOME:-$HOME/.codex}"; fi
+  frag="$(codex_resident_fragment "$home")"
+  [[ -f "$frag" ]] || { echo "NOTICE: no resident-rules fragment in the installed Assay plugin at $frag — $target not updated" >&2; return 0; }
+  body="$(cat "$frag")"   # trailing newlines trimmed, as the Go port's TrimRight
+  if [[ -f "$target" ]]; then IFS= read -r -d '' cur < "$target" || true; fi
+  new_ver="$(resident_stamp "$body")"
+  local nobegin="${cur//"$BINDINGS_BEGIN"/}" noend="${cur//"$BINDINGS_END"/}"
+  local nb=$(( (${#cur} - ${#nobegin}) / ${#BINDINGS_BEGIN} )) ne=$(( (${#cur} - ${#noend}) / ${#BINDINGS_END} ))
+  local pre_b="${cur%%"$BINDINGS_BEGIN"*}" pre_e="${cur%%"$BINDINGS_END"*}"
+  if [[ "$body" != *"$RESIDENT_HEADING"* ]]; then
+    why="the fragment carries no \"$RESIDENT_HEADING\" heading"
+  elif (( nb != ne || nb > 1 )) || { (( nb == 1 )) && (( ${#pre_e} < ${#pre_b} )); }; then
+    why="malformed or repeated Assay bindings delimiters in AGENTS.md"
+  elif (( nb == 1 )); then
+    local rest="${cur#*"$BINDINGS_BEGIN"}"; local inner="${rest%%"$BINDINGS_END"*}" post="${rest#*"$BINDINGS_END"}" block="$body"
+    if [[ "$inner" != *"$RESIDENT_HEADING"* ]]; then
+      why="the Assay bindings block carries no \"$RESIDENT_HEADING\" heading"
+    else
+      action="$(resident_block_action "$inner" "$new_ver")" || rc=$?
+      if [[ "$inner" == *"$RESIDENT_TRANSPORT"* ]]; then
+        local suffix="$RESIDENT_TRANSPORT${inner#*"$RESIDENT_TRANSPORT"}"
+        block+="${suffix%"${suffix##*[!$'\n']}"}"
+      fi
+      out="$pre_b$BINDINGS_BEGIN"$'\n'"$block"$'\n'"$BINDINGS_END$post"
+    fi
+  elif [[ "$cur" == *"$RESIDENT_HEADING"* ]]; then
+    local pre="${cur%%"$RESIDENT_HEADING"*}"; local after="${cur#"$pre"}"
+    if [[ "$after" != *"$RESIDENT_TAIL"* ]]; then
+      why="a \"$RESIDENT_HEADING\" block with no \"$RESIDENT_TAIL\" line has no bound to replace"
+    else
+      local headpart="${after%%"$RESIDENT_TAIL"*}"; local rem="${after#*"$RESIDENT_TAIL"}"; local line="${rem%%$'\n'*}"
+      local post="${rem#"$line"}"
+      action="$(resident_block_action "$headpart$RESIDENT_TAIL$line" "$new_ver")" || rc=$?
+      out="$pre$BINDINGS_BEGIN"$'\n'"$body"$'\n'"$BINDINGS_END$post"
+    fi
+  else
+    local full="$BINDINGS_BEGIN"$'\n'"$body"$'\n'"$BINDINGS_END"$'\n' sep=$'\n\n'
+    if [[ -z "$cur" ]]; then sep=""; elif [[ "$cur" == *$'\n\n' ]]; then sep=""; elif [[ "$cur" == *$'\n' ]]; then sep=$'\n'; fi
+    out="$cur$sep$full"; action="appended"
   fi
-  # Decide whether a separating blank line is needed BEFORE opening the append redirection below,
-  # so the size check reads the file in one step and the write is a separate one (shellcheck SC2094).
-  local need_nl=0; [[ -s "$target" ]] && need_nl=1
-  { [[ "$need_nl" == "1" ]] && printf '\n'; cat "$frag"; } >> "$target"
-  echo "[codex] resident-rules fragment appended to $target"
+  (( rc != 2 )) || why="the fragment carries no version stamp, so the existing block cannot be compared"
+  if [[ -n "$why" ]]; then echo "NOTICE: $target not updated from $frag: $why" >&2; return 0; fi
+  (( rc == 0 )) || return 0
+  printf '%s' "$out" > "$target" || { echo "NOTICE: could not write the resident-rules block to $target" >&2; return 0; }
+  echo "[codex] resident-rules block $action in $target (from $frag)"
 }
 
 # check_codex_harness: the preconditions Part 3 of issue-946 asks for, run only when this cell's
@@ -2004,12 +2140,28 @@ check_codex_harness(){
     return
   fi
   chk "codex on PATH" 'command -v codex >/dev/null'
-  chk "codex --version" 'command -v codex >/dev/null && codex --version >/dev/null 2>&1'
-  chk "codex authenticated (codex login status, or equivalent)" \
-    'command -v codex >/dev/null && (codex login status >/dev/null 2>&1 || codex login status --json >/dev/null 2>&1)'
-  chk "[features] multi_agent = true (effective config, or a -c override applied)" 'codex_multi_agent_on'
+  chk "codex --version" 'command -v codex >/dev/null && codex_probe --version >/dev/null 2>&1'
+  # A saved login passes `codex login status` even when its credential can no longer be
+  # refreshed; only a real call shows that, and `cellctl smoke` (scrubbed cells) makes one.
+  if [[ "$CELL_KIND" == scrubbed ]]; then
+    chk "codex authenticated (codex login status, or equivalent) under CODEX_HOME=$CELL_HOME/.codex — a saved login can pass here and still fail to refresh; cellctl smoke $CELL proves it answers" \
+      'command -v codex >/dev/null && codex_logged_in'
+  else
+    chk "codex authenticated (codex login status, or equivalent) — a saved login can pass here and still fail to refresh" \
+      'command -v codex >/dev/null && codex_logged_in'
+  fi
+  chk "Codex multi_agent effective state is enabled (codex features list)" 'codex_multi_agent_on'
+  local capacity_role capacity_width
+  for capacity_role in $ROLES; do
+    capacity_width="$(oracle_codex_width "$capacity_role")" || return 1
+    chk "Codex $capacity_role launch capacity: agents.max_concurrent_threads_per_session=$capacity_width (cell roster; excludes primary thread)" true
+  done
   chk "resident-rules fragment present: $CELL_REPO/AGENTS.md" 'grep -qF "Assay resident operating rules" "$CELL_REPO/AGENTS.md" 2>/dev/null'
-  chk "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed" 'codex_skills_discoverable'
+  if [[ "$CELL_KIND" == scrubbed ]]; then
+    chk "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed (CODEX_HOME=$CELL_HOME/.codex)" 'codex_skills_discoverable'
+  else
+    chk "skills discoverable: marketplace plugin assay@assay, or .agents/skills/ placed" 'codex_skills_discoverable'
+  fi
 }
 
 # ---------------------------------------------------------------- scrubbed cells (desk-containers/09)
@@ -2078,7 +2230,14 @@ scrubbed_compose_env(){
   scrubbed_harness_path "$harness"
   local tail="/usr/bin:/bin:/usr/sbin:/sbin"
   [[ -n "${CELL_PATH:-}" ]] && tail="$CELL_PATH"
-  local composed_path="$CELL_DIR/shim:$DESK_TOOLS_BIN:$SCR_HARNESS_DIR:$tail"
+  scrubbed_compose_env_on "$CELL_DIR/shim:$DESK_TOOLS_BIN:$SCR_HARNESS_DIR:$tail" "$role" "$harness" "$session"
+}
+
+# scrubbed_compose_env_on <composed_path> <role> <harness> <session>: scrubbed_compose_env on an
+# already composed PATH. codex_probe uses it directly, because a missing harness is a row in
+# `check`, not a refusal.
+scrubbed_compose_env_on(){
+  local composed_path="$1" role="$2" harness="$3" session="$4"
   SCR_ENV=()
   local k v
   for k in $SCRUBBED_ENV_KEYS; do
@@ -2148,7 +2307,7 @@ scrubbed_desk_launch(){
   scrubbed_compose_env "$role" "$harness" "$session"
   local -a argv=()
   if [[ "$harness" == "codex" ]]; then
-    argv=(codex --sandbox danger-full-access -C "$wt" -m "$model" "Invoke the \"assay:$role\" skill now.")
+    argv=(codex --sandbox danger-full-access -C "$wt" -m "$model" "$(oracle_codex_prompt "$role")")
   else
     argv=(claude --name "$session" --model "$model" "/assay:$role")
   fi
@@ -2179,7 +2338,8 @@ cmd_desk(){
   # defaults are asserted there, so an override has to be in force by then.
   prescan_kind_override "$@"
   load_cell "$cell"
-  case "$role" in intake-desk|worker-desk|pr-review-desk|verify-desk|the-desk) ;; *) die "unknown role '$role'";; esac
+  role="$(normalize_role "$role")"
+  case "$role" in intake-desk|worker-desk|review-desk|verify-desk|the-desk) ;; *) die "unknown role '$role'";; esac
   # --model overrides the cell.env pin for THIS run only — it wins over DESK_MODEL_<role> and
   # DESK_MODEL_DEFAULT below, but never touches cell.env. DESK_MODEL_OVERRIDE is the equivalent
   # env form for a wrapper that cannot pass a flag; an explicit --model wins when both are given.
@@ -2198,14 +2358,9 @@ cmd_desk(){
   # the cell's own values are never re-written by a `--set` that did not name them.
   local model_override="${DESK_MODEL_OVERRIDE:-}" persist=0 cfg_in="" provider="" harness="$CELL_HARNESS"
   local harness_flag="" cockpit_flag="" provider_flag=""
-  local tier_top="${CELL_TIER_MODEL_TOP:-}" tier_mid="${CELL_TIER_MODEL_MID:-}" tier_fast="${CELL_TIER_MODEL_FAST:-}"
-  local tier_top_src="" tier_mid_src="" tier_fast_src="" tier_flag=0
   while [[ $# -gt 0 ]]; do case "$1" in
     --model) model_override="${2:?--model needs a value}"; shift 2;;
     --set) persist=1; shift;;
-    --model-top) tier_top="${2:?--model-top needs a value}"; tier_top_src="flag"; tier_flag=1; shift 2;;
-    --model-mid) tier_mid="${2:?--model-mid needs a value}"; tier_mid_src="flag"; tier_flag=1; shift 2;;
-    --model-fast) tier_fast="${2:?--model-fast needs a value}"; tier_fast_src="flag"; tier_flag=1; shift 2;;
     --provider) provider="${2:?--provider needs a value (kimi|glm, or a name with CELL_PROVIDER_<NAME>_BASE_URL/_TOKEN_ENV in cell.env)}"; provider_flag="$provider"; shift 2;;
     --harness) harness="${2:?--harness needs a value (claude|codex)}"; harness_flag="$harness"; shift 2;;
     --kind) shift 2;;  # consumed by prescan_kind_override above; CELL_KIND already reflects it
@@ -2216,13 +2371,16 @@ cmd_desk(){
   # shellcheck disable=SC2086  # the space-separated value list word-splits into value_in candidates on purpose
   [[ -z "$cockpit_flag" ]] || value_in "$cockpit_flag" $COCKPIT_VALUES \
     || die "desk: --cockpit must be one of ${COCKPIT_VALUES// /|}, got '$cockpit_flag'"
-  [[ "$persist" == "0" || -n "$model_override$harness_flag$provider_flag$CELL_KIND_OVERRIDE$cockpit_flag" || "$tier_flag" == "1" ]] \
-    || die "desk: --set needs --model <m> (or DESK_MODEL_OVERRIDE in the environment), --model-top/mid/fast, --harness, --provider, --kind or --cockpit — nothing to persist otherwise"
+  [[ "$persist" == "0" || -n "$model_override$harness_flag$provider_flag$CELL_KIND_OVERRIDE$cockpit_flag" ]] \
+    || die "desk: --set needs --model <m> (or DESK_MODEL_OVERRIDE in the environment), --harness, --provider, --kind or --cockpit — nothing to persist otherwise"
   case "$harness" in claude|codex) ;; *) die "desk: --harness must be claude or codex, got '$harness'";; esac
   local model="" MODEL_POLICY_SETTINGS="" MODEL_POLICY_SHA="" MODEL_POLICY_EFFORT="" MODEL_POLICY_PROVIDER=""
   local -a MODEL_POLICY_ENV=() MODEL_POLICY_ARGS=() MODEL_POLICY_UNSET=()
   if [[ -n "${CELL_MODEL_POLICY:-}" ]]; then
-    [[ "$persist" == 0 ]] || die "--set with a model policy is ambiguous; edit the policy file instead"
+    # #8173: refuse only a --set that would persist a key the policy governs; --kind and
+    # --cockpit persist normally through apply_env_kvs below.
+    [[ "$persist" == 0 || -z "$model_override$harness_flag$provider_flag" ]] \
+      || die "--set with a model policy is ambiguous; edit the policy file instead"
     apply_model_policy "$harness_flag" "$provider_flag" "$role" "$model_override"
     MODEL_POLICY_UNSET=(-u MAX_THINKING_TOKENS)
   fi
@@ -2244,15 +2402,7 @@ cmd_desk(){
   # The provider is an explicit --provider for this run, else cell.env's CELL_PROVIDER default
   # (unset = Anthropic, cellctl's own long-standing default).
   [[ -n "${CELL_MODEL_POLICY:-}" ]] || provider="${provider:-${CELL_PROVIDER:-}}"
-  # Per-tier provider models are provider-KEYED (CELL_PROVIDER_<NAME>_MODEL_<TIER>), so a tier
-  # flag with no provider to hang it on is refused rather than silently ignored — the operator
-  # naming a tier model is naming it FOR a provider.
-  # Any tier value reaching desk — a --model-* flag or a CELL_TIER_MODEL_* env (what up threads)
-  # — needs a provider to hang on; up refuses the same shape, so desk must too, not silently ignore.
-  if [[ -n "$tier_top$tier_mid$tier_fast" ]]; then
-    [[ -n "$provider" ]] || die "desk: --model-top/mid/fast (or a CELL_TIER_MODEL_TOP/MID/FAST in the environment) need a provider — pass --provider <name> (or set CELL_PROVIDER in cell.env); a tier model is provider-keyed (CELL_PROVIDER_<NAME>_MODEL_<TIER>)"
-  fi
-  local PROVIDER_BASE_URL="" PROVIDER_TOKEN_ENV="" PROVIDER_TOKEN_VAL="" PROVIDER_MODEL="" PROVIDER_MODEL_SRC=""
+  local PROVIDER_BASE_URL="" PROVIDER_TOKEN_ENV="" PROVIDER_TOKEN_VAL="" PROVIDER_MODEL=""
   [[ -n "$provider" ]] && resolve_provider "$provider"
   # ONE name for both surfaces: the roster beacon (DESK_SESSION) and the session's display name
   # (--name), so the cell's coordinator sees "<cell>-<short role>" in its agent listing and in the
@@ -2260,7 +2410,7 @@ cmd_desk(){
   # A house cell stamps the boot time on: its windows are re-booted by hand across days, and the
   # roster / claims should tell one boot from the next.
   local short="${role%-desk}"; [[ "$role" == "the-desk" ]] && short="the-desk"
-  local wt="$CELL_DIR/worktrees/$role" session="${CELL}-${short}"
+  local wt; wt="$(role_state_path "$CELL_DIR/worktrees" "$role")"; local session="${CELL}-${short}"
   [[ "$CELL_KIND" == "house" || "$CELL_KIND" == "scrubbed" ]] && session="${CELL}-${role}-$(date -u +%Y%m%dT%H%M%SZ)"
   # The harness is NOTED on the roster beacon/session name when it is not the claude default, so
   # "which harness is this window on" is answerable from the roster the same way the model is.
@@ -2272,19 +2422,11 @@ cmd_desk(){
   # also what `--set` persists into below, so it must name the ACTIVE harness's own namespace —
   # CODEX_MODEL_<role> on codex, DESK_MODEL_<role> on claude — never the other one, whichever
   # harness this run resolves to.
-  local mvar; if [[ "$harness" == "codex" ]]; then mvar="CODEX_MODEL_${role//-/_}"; else mvar="DESK_MODEL_${role//-/_}"; fi
+  local mvar; if [[ "$harness" == "codex" ]]; then mvar="$(role_pin_var CODEX_MODEL_ "$role")"; else mvar="$(role_pin_var DESK_MODEL_ "$role")"; fi
   # What --set persists: every override GIVEN on this invocation, each to its own key (#1303
   # scope 2). Built once here so the container, dry-run and live branches below agree.
   local -a persist_kvs=()
   [[ -n "$model_override" ]] && persist_kvs+=("$mvar=$model_override")
-  # Per-tier provider models persist to their provider-keyed keys — the "make it the cell's
-  # default" half of the tier flags (--set writes exactly what was given, like every other flag).
-  if [[ "$tier_flag" == "1" && -n "$provider" ]]; then
-    local tkey_pfx; tkey_pfx="$(printf '%s' "$provider" | tr '[:lower:]-' '[:upper:]_')"
-    [[ -n "$tier_top"  ]] && persist_kvs+=("CELL_PROVIDER_${tkey_pfx}_MODEL_TOP=$tier_top")
-    [[ -n "$tier_mid"  ]] && persist_kvs+=("CELL_PROVIDER_${tkey_pfx}_MODEL_MID=$tier_mid")
-    [[ -n "$tier_fast" ]] && persist_kvs+=("CELL_PROVIDER_${tkey_pfx}_MODEL_FAST=$tier_fast")
-  fi
   [[ -n "$harness_flag" ]] && persist_kvs+=("CELL_HARNESS=$harness_flag")
   [[ -n "$provider_flag" ]] && persist_kvs+=("CELL_PROVIDER=$provider_flag")
   [[ -n "$CELL_KIND_OVERRIDE" ]] && persist_kvs+=("CELL_KIND=$CELL_KIND_OVERRIDE")
@@ -2305,35 +2447,6 @@ cmd_desk(){
     # window runs when neither --model nor a PER-ROLE pin names one (#1303): the harness-wide
     # DESK_MODEL_DEFAULT / tier fallback are Anthropic names the provider's endpoint would reject.
     model="$PROVIDER_MODEL"; RESOLVED_MODEL_SRC="provider:$provider ($(provider_var "$provider" MODEL))"
-    # Per-tier provider model (assay#1352): a provider's MODEL_<TIER> (preset, or a cell.env line)
-    # re-points just this role's tier — the flat MODEL above stays the default. `glm` maps MID
-    # to glm-5.3-flash[1m], so mid-tier windows launch on the flash variant while the-desk (TOP)
-    # keeps the full model. A per-role pin or --model still wins over both. An operator-set flat
-    # MODEL (cell.env line) suppresses PRESET tier splits — an operator naming their own model
-    # owns every tier unless they also name the tier key — while an operator-set MODEL_<TIER>
-    # always applies.
-    local ptier; ptier="$(printf '%s' "$(role_tier "$role")" | tr '[:lower:]' '[:upper:]')"
-    local cli_tier="" cli_tier_src=""
-    case "$ptier" in
-      TOP)  cli_tier="$tier_top";  cli_tier_src="${tier_top_src:-env}" ;;
-      MID)  cli_tier="$tier_mid";  cli_tier_src="${tier_mid_src:-env}" ;;
-      FAST) cli_tier="$tier_fast"; cli_tier_src="${tier_fast_src:-env}" ;;
-    esac
-    provider_value "$provider" "MODEL_${ptier}"
-    if [[ -n "$cli_tier" ]]; then
-      # A CLI tier value beats the preset AND a cell.env tier line for this run (--set is what
-      # promotes it to the cell's default); it still loses to --model and per-role pins above.
-      # The source label says which surface it came from: a --model-* flag, or the
-      # CELL_TIER_MODEL_* env `up` threads.
-      model="$cli_tier"
-      if [[ "$cli_tier_src" == "flag" ]]; then
-        RESOLVED_MODEL_SRC="provider:$provider (tier $ptier: --model-$(printf '%s' "$ptier" | tr '[:upper:]' '[:lower:]') flag)"
-      else
-        RESOLVED_MODEL_SRC="provider:$provider (tier $ptier: env CELL_TIER_MODEL_${ptier}, up threading)"
-      fi
-    elif [[ -n "$PROVIDER_VALUE" && ! ( "$PROVIDER_MODEL_SRC" == "cell.env" && "$PROVIDER_VALUE_SRC" == "preset" ) ]]; then
-      model="$PROVIDER_VALUE"; RESOLVED_MODEL_SRC="provider:$provider (tier $ptier: $(provider_var "$provider" "MODEL_${ptier}") ${PROVIDER_VALUE_SRC})"
-    fi
   else
     resolve_role_model "$role" "$harness" \
       || die "desk: $RESOLVED_MODEL_SRC — set $mvar in cell.env, or the harness default, or a tier fallback (docs/cellctl.md Pinned models), or pass --model explicitly"
@@ -2391,8 +2504,10 @@ cmd_desk(){
   # refuses it, never exported as some other value. A scrubbed cell composes its own environment
   # and opens no cockpit, so it carries none.
   local assay_cockpit="" assay_cockpit_why=""
-  if [[ "$CELL_KIND" != "scrubbed" ]]; then
-    cockpit_want "$cockpit_flag"
+  cockpit_want "$cockpit_flag"
+  if [[ "$CELL_KIND" == scrubbed ]]; then
+    oracle_resolve_cockpit "$COCKPIT_WANT" "$COCKPIT_SRC" || die "desk: $COCKPIT_ERR"
+  else
     resolve_cockpit "$COCKPIT_WANT" "$COCKPIT_SRC" \
       || die "desk: $COCKPIT_ERR — it is exported to the window as ASSAY_COCKPIT, so an unavailable explicit choice is refused rather than replaced; install it, or pass --cockpit tmux (or set CELL_COCKPIT)"
     assay_cockpit="$COCKPIT"; assay_cockpit_why="$COCKPIT_WHY"
@@ -2402,7 +2517,9 @@ cmd_desk(){
     if [[ -n "$repair_admission" ]]; then
       echo "[dry-run] env ASSAY_REPAIR_ADMISSION=$repair_admission (repair-admission dispatch gate opt-in)"
     fi
-    if [[ -n "$assay_cockpit" ]]; then
+    if [[ "$CELL_KIND" == scrubbed && "$COCKPIT" == herdr ]]; then
+      echo "[dry-run] cockpit=herdr ($COCKPIT_WHY; process owner=private tmux)"
+    elif [[ -n "$assay_cockpit" ]]; then
       echo "[dry-run] env ASSAY_COCKPIT=$assay_cockpit ($assay_cockpit_why)"
     fi
     if [[ "$harness" == "claude" && "$CELL_KIND" != "scrubbed" ]]; then
@@ -2416,9 +2533,12 @@ cmd_desk(){
       # desk-containers/09 defines (and desk-containers/10 diffs against): one [plan] env line per
       # exported variable (sorted by KEY), then argv, cwd, lock.
       scrubbed_compose_env "$role" "$harness" "$session"
+      if [[ "$COCKPIT" == herdr ]]; then
+        SCR_ENV_SORTED=("ASSAY_COCKPIT=tmux" "${SCR_ENV_SORTED[@]}")
+      fi
       local -a scr_argv=()
       if [[ "$harness" == "codex" ]]; then
-        scr_argv=(codex --sandbox danger-full-access -C "$wt" -m "$model" "Invoke the \"assay:$role\" skill now.")
+        scr_argv=(codex --sandbox danger-full-access -C "$wt" -m "$model" "$(oracle_codex_prompt "$role")")
       else
         scr_argv=(claude --name "$session" --model "$model" "/assay:$role")
       fi
@@ -2546,26 +2666,13 @@ cmd_desk(){
     # aliases take the provider's own model (CELL_PROVIDER_<NAME>_MODEL / preset) when it has one,
     # else the model this window launches with.
     local pmodel="${PROVIDER_MODEL:-$model}"
-    # Per-tier alias models (assay#1352): each alias maps to the provider's MODEL_<TIER> for its own
-    # tier (preset or cell.env line, TOP/MID/FAST ← OPUS/SONNET/HAIKU), else the flat provider
-    # model — so a provider can run its flash variant for the sonnet slot without touching what
-    # an opus- or haiku-asker resolves to.
-    local pmodel_opus pmodel_sonnet pmodel_haiku
-    provider_alias_model "$provider" OPUS;   [[ -n "$PROVIDER_VALUE" && ! ( "$PROVIDER_MODEL_SRC" == "cell.env" && "$PROVIDER_VALUE_SRC" == "preset" ) ]] && pmodel_opus="$PROVIDER_VALUE"   || pmodel_opus="$pmodel"
-    provider_alias_model "$provider" SONNET; [[ -n "$PROVIDER_VALUE" && ! ( "$PROVIDER_MODEL_SRC" == "cell.env" && "$PROVIDER_VALUE_SRC" == "preset" ) ]] && pmodel_sonnet="$PROVIDER_VALUE" || pmodel_sonnet="$pmodel"
-    provider_alias_model "$provider" HAIKU;  [[ -n "$PROVIDER_VALUE" && ! ( "$PROVIDER_MODEL_SRC" == "cell.env" && "$PROVIDER_VALUE_SRC" == "preset" ) ]] && pmodel_haiku="$PROVIDER_VALUE"  || pmodel_haiku="$pmodel"
-    # CLI tier flags re-point their alias for this run — same precedence as the launch arm: flag
-    # > cell.env tier line > preset > flat, everything below --model and per-role pins.
-    [[ -n "$tier_top"  ]] && pmodel_opus="$tier_top"
-    [[ -n "$tier_mid"  ]] && pmodel_sonnet="$tier_mid"
-    [[ -n "$tier_fast" ]] && pmodel_haiku="$tier_fast"
     exec env "${MODEL_POLICY_UNSET[@]}" ${provider:+-u ANTHROPIC_API_KEY} PATH="$CELL_DIR/shim:$PATH" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false DESK_LOOP="$role" DESK_SESSION="$session" \
       ${desk_roots:+DESK_ROOTS="$desk_roots"} \
       ${repair_admission:+ASSAY_REPAIR_ADMISSION="$repair_admission"} \
       ${assay_cockpit:+ASSAY_COCKPIT="$assay_cockpit"} \
       ${provider:+ANTHROPIC_BASE_URL="$PROVIDER_BASE_URL"} ${provider:+ANTHROPIC_AUTH_TOKEN="$PROVIDER_TOKEN_VAL"} \
       ${provider:+ANTHROPIC_MODEL="$model"} \
-      ${provider:+ANTHROPIC_DEFAULT_OPUS_MODEL="$pmodel_opus"} ${provider:+ANTHROPIC_DEFAULT_SONNET_MODEL="$pmodel_sonnet"} ${provider:+ANTHROPIC_DEFAULT_HAIKU_MODEL="$pmodel_haiku"} \
+      ${provider:+ANTHROPIC_DEFAULT_OPUS_MODEL="$pmodel"} ${provider:+ANTHROPIC_DEFAULT_SONNET_MODEL="$pmodel"} ${provider:+ANTHROPIC_DEFAULT_HAIKU_MODEL="$pmodel"} \
       "${MODEL_POLICY_ENV[@]}" \
       claude "${MODEL_POLICY_ARGS[@]}" --name "$session" --model "$model" "/assay:$role"
   fi
@@ -2627,6 +2734,14 @@ cmd_smoke(){
 # that is not a load error.
 cmd_status(){
   load_cell "${1:?cell}"
+  if [[ "$CELL_KIND" == house ]]; then
+    local role
+    for role in intake-desk worker-desk review-desk verify-desk the-desk; do
+      [[ ! -e "$CELL_DIR/run/cadence/$role/checkpoint.json" ]] || die "oracle: configured cadence status requires a dedicated fixture"
+      echo "[cadence] role=$role not-configured"
+    done
+    return 0
+  fi
   [[ "$CELL_KIND" == "scrubbed" ]] || die "status is only defined for a scrubbed cell (kind=$CELL_KIND)"
   local sessname="${CELL}-cell" lockdir="$CELL_DIR/run/lock.d"
   if [[ -d "$lockdir" ]]; then
@@ -2712,7 +2827,7 @@ cmd_up(){
     cmd_desk "$CELL" "$first_role" "$@"
     return $?
   fi
-  local no_the_desk=0 attach=1 cfg_in="" cockpit_flag="" automate="" model_override="" provider_flag="" harness_flag="" persist=0 tier_top_flag="" tier_mid_flag="" tier_fast_flag=""
+  local no_the_desk=0 attach=1 cfg_in="" cockpit_flag="" automate="" model_override="" provider_flag="" harness_flag="" persist=0
   while [[ $# -gt 0 ]]; do case "$1" in
     --no-the-desk) no_the_desk=1; shift;;
     --with-the-desk) shift;;
@@ -2721,9 +2836,6 @@ cmd_up(){
     --automate) automate="${2:?--automate needs a trigger (a 5-field cron string or a preset)}"; shift 2;;
     --model) model_override="${2:?--model needs a value}"; shift 2;;
     --provider) provider_flag="${2:?--provider needs a value (kimi|glm, or a name with CELL_PROVIDER_<NAME>_BASE_URL/_TOKEN_ENV in cell.env)}"; shift 2;;
-    --model-top) tier_top_flag="${2:?--model-top needs a value}"; shift 2;;
-    --model-mid) tier_mid_flag="${2:?--model-mid needs a value}"; shift 2;;
-    --model-fast) tier_fast_flag="${2:?--model-fast needs a value}"; shift 2;;
     --harness) harness_flag="${2:?--harness needs a value (claude|codex)}"; shift 2;;
     --kind) shift 2;;  # consumed by prescan_kind_override above; CELL_KIND already reflects it
     --set) persist=1; shift;;
@@ -2734,8 +2846,8 @@ cmd_up(){
   # shellcheck disable=SC2086  # the space-separated value list word-splits into value_in candidates on purpose
   [[ -z "$cockpit_flag" ]] || value_in "$cockpit_flag" $COCKPIT_VALUES \
     || die "up: --cockpit must be one of ${COCKPIT_VALUES// /|}, got '$cockpit_flag'"
-  [[ "$persist" == "0" || -n "$model_override$harness_flag$provider_flag$CELL_KIND_OVERRIDE$cockpit_flag$tier_top_flag$tier_mid_flag$tier_fast_flag" ]] \
-    || die "up: --set needs --model, --model-top/mid/fast, --harness, --provider, --kind or --cockpit — nothing to persist otherwise"
+  [[ "$persist" == "0" || -n "$model_override$harness_flag$provider_flag$CELL_KIND_OVERRIDE$cockpit_flag" ]] \
+    || die "up: --set needs --model, --harness, --provider, --kind or --cockpit — nothing to persist otherwise"
   # GLOBAL (not local): role_cmd, called below and by every up_* cockpit arm, reads these to
   # thread --model / --harness / --provider onto each role's own `cellctl desk` invocation.
   # Applies to EVERY role window this run opens, the-desk included — there is deliberately no
@@ -2745,12 +2857,6 @@ cmd_up(){
   MODEL_OVERRIDE="$model_override"
   HARNESS_OVERRIDE="$harness_flag"
   up_provider="$provider_flag"
-  # Tier flags thread the same way --model does, via the env cmd_desk reads as its defaults —
-  # one value for EVERY role window this run opens (tier keys are provider-keyed, not per-role).
-  [[ -n "$tier_top_flag$tier_mid_flag$tier_fast_flag" && -z "$provider_flag" && -z "${CELL_PROVIDER:-}" ]] \
-    && die "up: --model-top/mid/fast need a provider — pass --provider <name> (or set CELL_PROVIDER in cell.env)"
-  CELL_TIER_MODEL_TOP="$tier_top_flag"; CELL_TIER_MODEL_MID="$tier_mid_flag"; CELL_TIER_MODEL_FAST="$tier_fast_flag"
-  export CELL_TIER_MODEL_TOP CELL_TIER_MODEL_MID CELL_TIER_MODEL_FAST
   local cfg; cfg="$(resolve_cfg "$cfg_in")"
   cockpit_want "$cockpit_flag"
   resolve_cockpit "$COCKPIT_WANT" "$COCKPIT_SRC" || die "$COCKPIT_ERR"
@@ -2761,7 +2867,10 @@ cmd_up(){
     || die "up: --automate is an orca-only shape (scheduled automations behind an exit-code precheck); the resolved cockpit is $COCKPIT"
   local roles; roles="$(up_roles "$no_the_desk")"
   if [[ -n "${CELL_MODEL_POLICY:-}" ]]; then
-    [[ "$persist" == 0 ]] || die "--set with a model policy is ambiguous; edit the policy file instead"
+    # #8173: refuse only a --set that would persist a key the policy governs; --kind and
+    # --cockpit persist normally through apply_env_kvs below.
+    [[ "$persist" == 0 || -z "$model_override$harness_flag$provider_flag" ]] \
+      || die "--set with a model policy is ambiguous; edit the policy file instead"
     [[ -z "$automate" ]] || die "model policy is not supported by Orca automation launches"
     local policy_role
     for policy_role in $roles; do
@@ -2787,16 +2896,6 @@ cmd_up(){
     [[ -n "$provider_flag" ]] && persist_kvs+=("CELL_PROVIDER=$provider_flag")
     [[ -n "$CELL_KIND_OVERRIDE" ]] && persist_kvs+=("CELL_KIND=$CELL_KIND_OVERRIDE")
     [[ -n "$cockpit_flag" ]] && persist_kvs+=("CELL_COCKPIT=$cockpit_flag")
-    # Tier flags persist to the same provider-keyed keys cmd_desk writes (--provider flag, else
-    # the cell.env CELL_PROVIDER the run resolved; up's guard already refused tier-without-provider).
-    if [[ -n "$tier_top_flag$tier_mid_flag$tier_fast_flag" ]]; then
-      local up_tier_provider tkey_pfx
-      up_tier_provider="${provider_flag:-${CELL_PROVIDER:-}}"
-      tkey_pfx="$(printf '%s' "$up_tier_provider" | tr '[:lower:]-' '[:upper:]_')"
-      [[ -n "$tier_top_flag"  ]] && persist_kvs+=("CELL_PROVIDER_${tkey_pfx}_MODEL_TOP=$tier_top_flag")
-      [[ -n "$tier_mid_flag"  ]] && persist_kvs+=("CELL_PROVIDER_${tkey_pfx}_MODEL_MID=$tier_mid_flag")
-      [[ -n "$tier_fast_flag" ]] && persist_kvs+=("CELL_PROVIDER_${tkey_pfx}_MODEL_FAST=$tier_fast_flag")
-    fi
   fi
   first_window
   # Nothing to open is not an error, but it is never silent, and no empty session is created for it.
@@ -2851,7 +2950,9 @@ up_tmux(){
   fi
   local role name
   for role in $roles; do
-    case "$role" in pr-review-desk) name=review;; the-desk) name=the-desk;; *) name="${role%-desk}";; esac
+    # Cell-qualified window names (desk-containers/18): never a collision across cells on the
+    # shared tmux server.
+    name="$CELL-$role"
     if [[ "$have_session" == "1" ]]; then
       tmux new-window -t "$SESSION" -n "$name" -c "$CELL_DIR" "$(role_cmd "$role" "$cfg"); echo '[$role] exited'; exec \$SHELL"
     else
@@ -2862,7 +2963,7 @@ up_tmux(){
     # window into the fetch lock's retry loop at the same moment.
     sleep 2
   done
-  tmux select-window -t "$SESSION:the-desk" 2>/dev/null || true
+  tmux select-window -t "$SESSION:$CELL-the-desk" 2>/dev/null || true
   echo "[cell] $SESSION up: ${FIRST_NAME:+$FIRST_NAME +}$roles (config=$cfg)"
   echo "[cell] attach: tmux attach -t $SESSION   ·   down: cellctl down $CELL"
   [[ "$attach" == "1" ]] && exec tmux attach -t "$SESSION"
@@ -3134,6 +3235,10 @@ cmd_down(){
     --*) die "down: unknown flag $1";;
     *) die "down: unexpected argument '$1'";;
   esac; done
+  if [[ "${DRY_RUN:-0}" == 1 ]]; then
+    echo "[dry-run] down: would stop comms and role supervisors, then close owned cockpit surfaces"
+    return 0
+  fi
   cockpit_want "$cockpit_flag"
   if resolve_cockpit "$COCKPIT_WANT" "$COCKPIT_SRC"; then
     echo "[cockpit] $COCKPIT ($COCKPIT_WHY)"
@@ -3318,10 +3423,12 @@ CELL_COCKPIT=auto
 # Pinned models (values \`claude --model\` accepts); the CLI default is never used.
 DESK_MODEL_DEFAULT=sonnet
 DESK_MODEL_the_desk=fable
+# The intake role's judgment work needs a strong tier; removing this line returns the role to DESK_MODEL_DEFAULT.
+DESK_MODEL_intake_desk=opus
 # The harness a role window boots on: claude (default) or codex. \`cellctl desk\`/\`up --harness\`
 # overrides it for one run without touching this line; see docs/cellctl.md's Harnesses section.
 CELL_HARNESS=claude
-# Codex gets its OWN model-pin namespace (CODEX_MODEL_<role> / CODEX_MODEL_default) — the two
+# Codex gets its OWN model-pin namespace (CODEX_MODEL_<role> / CODEX_MODEL_default) — the
 # DESK_MODEL_* lines above are Claude-only and are never read on --harness codex. Absent here,
 # a role falls back to the tier map (docs/cellctl.md's Pinned models section); uncomment to pin:
 # CODEX_MODEL_default=gpt-5.6-terra
@@ -3376,10 +3483,12 @@ CELL_COCKPIT=auto
 # Pinned models (values \`claude --model\` accepts); the CLI default is never used.
 DESK_MODEL_DEFAULT=sonnet
 DESK_MODEL_the_desk=fable
+# The intake role's judgment work needs a strong tier; removing this line returns the role to DESK_MODEL_DEFAULT.
+DESK_MODEL_intake_desk=opus
 # The harness a role window boots on: claude (default) or codex. \`cellctl desk\`/\`up --harness\`
 # overrides it for one run without touching this line; see docs/cellctl.md's Harnesses section.
 CELL_HARNESS=claude
-# Codex gets its OWN model-pin namespace (CODEX_MODEL_<role> / CODEX_MODEL_default) — the two
+# Codex gets its OWN model-pin namespace (CODEX_MODEL_<role> / CODEX_MODEL_default) — the
 # DESK_MODEL_* lines above are Claude-only and are never read on --harness codex. Absent here,
 # a role falls back to the tier map (docs/cellctl.md's Pinned models section); uncomment to pin:
 # CODEX_MODEL_default=gpt-5.6-terra
@@ -3423,7 +3532,7 @@ new_container(){
   [[ -n "$repo" ]] || die "container new needs --repo <repo-id>"
   [[ "$launcher" == /* && -f "$launcher" && -x "$launcher" ]] || die "container new needs --launcher <absolute-executable>"
   [[ -n "$roles" ]] || die "container new needs at least one role"
-  for role in $roles; do case "$role" in intake-desk|worker-desk|pr-review-desk|verify-desk|the-desk) ;; *) die "unknown container role '$role'";; esac; done
+  for role in $roles; do case "$role" in intake-desk|worker-desk|review-desk|pr-review-desk|verify-desk|the-desk) ;; *) die "unknown container role '$role'";; esac; done
   local d="$CELLS_ROOT/$cell"
   [[ ! -e "$d" ]] || die "$d already exists (cellctl new never overwrites a cell)"
   mkdir -p "$CELLS_ROOT"
@@ -3432,7 +3541,7 @@ new_container(){
     printf '# Container cell registration; the launcher owns runtime custody.\n'
     printf 'CELL=%q\nCELL_KIND=container\nCELL_REPO=%q\n' "$cell" "$repo"
     printf 'CELL_CONTAINER_LAUNCHER=%q\nROLES=%q\nCELL_ROOTS=%q\n' "$launcher" "$roles" "$roots"
-    printf 'CELL_HARNESS=claude\nDESK_MODEL_DEFAULT=sonnet\nDESK_MODEL_the_desk=fable\nDESKD=0\n'
+    printf 'CELL_HARNESS=claude\nDESK_MODEL_DEFAULT=sonnet\nDESK_MODEL_the_desk=fable\nDESK_MODEL_intake_desk=opus\nDESKD=0\n'
   } > "$d/cell.env"
   chmod 600 "$d/cell.env"
   echo "[new] registered $d (container) — cellctl check $cell, then cellctl up $cell"
@@ -3475,10 +3584,12 @@ CELL_COCKPIT=auto
 # Pinned models (values \`claude --model\` accepts); the CLI default is never used.
 DESK_MODEL_DEFAULT=sonnet
 DESK_MODEL_the_desk=fable
+# The intake role's judgment work needs a strong tier; removing this line returns the role to DESK_MODEL_DEFAULT.
+DESK_MODEL_intake_desk=opus
 # The harness a role window boots on: claude (default) or codex. \`cellctl desk\`/\`up --harness\`
 # overrides it for one run without touching this line; see docs/cellctl.md's Harnesses section.
 CELL_HARNESS=claude
-# Codex gets its OWN model-pin namespace (CODEX_MODEL_<role> / CODEX_MODEL_default) — the two
+# Codex gets its OWN model-pin namespace (CODEX_MODEL_<role> / CODEX_MODEL_default) — the
 # DESK_MODEL_* lines above are Claude-only and are never read on --harness codex. Absent here,
 # a role falls back to the tier map (docs/cellctl.md's Pinned models section); uncomment to pin:
 # CODEX_MODEL_default=gpt-5.6-terra
@@ -3556,6 +3667,8 @@ CELL_HARNESS=claude
 # Pinned models (values \`claude --model\` accepts); the CLI default is never used.
 DESK_MODEL_DEFAULT=sonnet
 DESK_MODEL_the_desk=fable
+# The intake role's judgment work needs a strong tier; removing this line returns the role to DESK_MODEL_DEFAULT.
+DESK_MODEL_intake_desk=opus
 # Codex gets its OWN model-pin namespace (CODEX_MODEL_<role> / CODEX_MODEL_default) — absent
 # here, a role falls back to the tier map (docs/cellctl.md's Pinned models section):
 # CODEX_MODEL_default=gpt-5.6-terra
@@ -3595,6 +3708,10 @@ EOF
 # dropped a `--cockpit <value>` pair's value beyond position 3 besides. `check` is left alone: its
 # second parameter really is a single optional positional (a config dir), not a flag set, so the
 # fixed-arity form does not have this failure mode.
+if [[ "${1:-}" == --cells-root ]]; then
+  CELLS_ROOT="${2:?--cells-root needs a value}"
+  shift 2
+fi
 case "${1:-}" in
   model-policy) shift; model_policy "$@" ;;
   ls) cmd_ls ;;

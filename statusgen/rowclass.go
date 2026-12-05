@@ -48,8 +48,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 // The row classes. Stable identifiers — the lint, verifyrun and the
@@ -134,7 +137,7 @@ var knownRowClasses = map[string]bool{
 // today's: the whole obligation axis lives INSIDE the one optional `Class` cell,
 // so a column-less legacy table is untouched, an execution-only cell parses
 // exactly as before, and only a cell that opts in by writing a `+token` gains an
-// obligation. splitRowClassCell is the single seam that separates the two axes.
+// obligation. briefdoc.SplitRowClassCell is the single seam that separates the two axes.
 //
 // PRESENCE, NOT ADEQUACY (spec §3 D7). This encoding, and the derivation that
 // reads it (obligationderivation.go), carry only whether an obligation ROW IS
@@ -168,34 +171,6 @@ var knownObligations = map[string]bool{
 	classNeighbour:   true,
 }
 
-// obligationSeparator prefixes each obligation token in a compound Class cell
-// (`check:ci +mutation`), distinguishing it from the single execution value.
-const obligationSeparator = "+"
-
-// splitRowClassCell separates a compound `Class` cell into its execution token
-// and its obligation tokens. The cell is `<execution> +<obligation>...`: one
-// execution value (optional — an empty or `+`-leading cell is the legacy
-// default), then zero or more obligation tokens, each optionally `+`-prefixed.
-// A cell with no obligation token returns nil obligations and parses exactly as
-// the pre-obligation code did — which is why every inherited table and every
-// existing execution-class test is untouched by this change.
-func splitRowClassCell(raw string) (execCell string, obligations []string) {
-	s := strings.ToLower(strings.TrimSpace(normalizeRowID(raw)))
-	if s == "" {
-		return "", nil
-	}
-	fields := strings.Fields(s)
-	i := 0
-	if !strings.HasPrefix(fields[0], obligationSeparator) {
-		execCell = fields[0]
-		i = 1
-	}
-	for _, f := range fields[i:] {
-		obligations = append(obligations, strings.TrimPrefix(f, obligationSeparator))
-	}
-	return execCell, obligations
-}
-
 // obligations returns the KNOWN obligation tokens a row's Class cell carries.
 // nil for a legacy (unclassed) table, an execution-only cell, or a cell whose
 // only obligation tokens are unrecognised — those are caught as PROBLEMs by
@@ -204,7 +179,7 @@ func (r verifyRowCells) obligations() []string {
 	if !r.Classed {
 		return nil
 	}
-	_, obs := splitRowClassCell(r.Class)
+	_, obs := briefdoc.SplitRowClassCell(r.Class)
 	var known []string
 	for _, o := range obs {
 		if knownObligations[o] {
@@ -233,6 +208,13 @@ type verifyRowCells struct {
 	// resolves to the default `sh` (POSIX bash), which is byte-for-byte today's
 	// behaviour for the whole inherited corpus. resolveRowShell normalises it.
 	Shell string
+	// Env is the RAW `Env` cell text (issue #6065): WHERE the row runs — the
+	// checkout alone, the witness's host, a named non-production service
+	// instance, or a live cluster. EnvCol records whether the TABLE carried an
+	// `Env` column at all; the environment lint reads a table only when it has
+	// opted in, so the inherited corpus is untouched. resolveRowEnv normalises it.
+	Env    string
+	EnvCol bool
 }
 
 // resolveRowClass normalises a Class cell to one of the class constants and
@@ -243,7 +225,7 @@ type verifyRowCells struct {
 // returned verbatim (lowercased) with known=false, so the lint can name exactly
 // what the author wrote.
 func resolveRowClass(raw string) (class string, known bool) {
-	s := strings.ToLower(strings.TrimSpace(normalizeRowID(raw))) // strip backticks/emphasis, trim
+	s := strings.ToLower(strings.TrimSpace(briefdoc.NormalizeRowID(raw))) // strip backticks/emphasis, trim
 	if s == "" {
 		return legacyRowClass, true
 	}
@@ -260,7 +242,7 @@ func (r verifyRowCells) class() string {
 	}
 	// A compound cell (`check +mutation`) routes on its EXECUTION token only; the
 	// obligation tokens are a second axis every execution consumer ignores.
-	execCell, _ := splitRowClassCell(r.Class)
+	execCell, _ := briefdoc.SplitRowClassCell(r.Class)
 	if execCell == "" {
 		return legacyRowClass
 	}
@@ -333,7 +315,7 @@ var knownRowShells = map[string]bool{
 // non-empty cell that matches no shell is returned verbatim (lowercased) with
 // known=false, so the lint can name exactly what the author wrote.
 func resolveRowShell(raw string) (shell string, known bool) {
-	s := strings.ToLower(strings.TrimSpace(normalizeRowID(raw))) // strip backticks/emphasis, trim
+	s := strings.ToLower(strings.TrimSpace(briefdoc.NormalizeRowID(raw))) // strip backticks/emphasis, trim
 	if s == "" {
 		return legacyRowShell, true
 	}
@@ -348,6 +330,216 @@ func resolveRowShell(raw string) (shell string, known bool) {
 func (r verifyRowCells) shell() string {
 	s, _ := resolveRowShell(r.Shell)
 	return s
+}
+
+// ---------------------------------------------------------------------------
+// Verify row ENVIRONMENTS (issue #6065)
+// ---------------------------------------------------------------------------
+//
+// The class says WHO executes a row; nothing said WHERE. A row that needs a live
+// database or a project credential could be classed `check:ci` — which CI
+// re-executes network-off on the checkout alone, so it can only fail or be
+// faked — and an env-bound `check` row could name no environment at all, which
+// leaves the non-implementer who must witness it with nowhere to run it. The
+// author then reports their own run, and the reviewer is right to refuse it.
+//
+// So a row may state its environment in an optional `Env` column, located by
+// header NAME like `Class` and `Shell`:
+//
+//	| # | Class | Env | Command | Expect |
+//
+// A CLOSED grammar, lower-cased, backticks stripped:
+//
+//	tree             the checkout alone, network-off — what CI re-executes.
+//	host[:<name>]    the witness's own machine: installed tools, local config.
+//	service:<name>   a NAMED NON-PRODUCTION service instance — a database, an
+//	                 API, a staging deployment. <name> is the identifier the
+//	                 brief's Context (or its spec) describes; never production.
+//	cluster:<name>   a live cluster, run by the pod runner (check:cluster).
+//
+// <name> is lower-case letters, digits, `.`, `_` and `-`. An empty cell names no
+// environment. The column is ADDITIVE: a table without it lints exactly as it
+// did before, and every consumer other than the lint ignores it.
+//
+// The rules (lint arm (d) in verifyRowClassProblems), all in a table WITH the
+// column:
+//
+//   - an Env cell outside the grammar is a PROBLEM — it routes nowhere;
+//   - a `check:ci` row naming anything but `tree` is a PROBLEM — CI reaches no
+//     host, service or cluster;
+//   - a row naming a non-tree environment in a table with NO `Class` column is
+//     a PROBLEM — an unclassed row is legacy `check`, which the scheduled main
+//     re-run still executes in CI;
+//   - an explicitly classed `check` or `check:cluster` row with an empty Env is
+//     a PROBLEM — an env-bound row must say where it is witnessed.
+//
+// Gate rows are judged, not executed, so their Env cell is informational.
+//
+// DECLARED NAMES (desk-containers/35). A `service:<name>` cell may also carry the
+// cell dev-env variable names the row needs:
+//
+//	service:<name>:<NAME>[,<NAME>…]   e.g. service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT
+//
+// <name> admits neither `:` nor `,`, so the form parses without ambiguity. A row
+// that declares no names receives none from the cell's dev-env file
+// (containers/secrets.md §4.5). Names keep the case they are written in. The
+// allow-list denies by default: a declarable name matches `DEVENV_[A-Z0-9_]+`
+// and nothing else, a namespace no shell, loader, interpreter, forge client, git
+// or Assay component reads on its own. In every table with the column, a
+// malformed name, a duplicate name, a name outside the allow-list (naming its
+// class where it is a path, loader, interpreter, tool-configuration,
+// agent-socket or Assay name) and declared names on any kind but `service` are
+// each a PROBLEM, whatever the row's class.
+
+const (
+	rowEnvTree    = "tree"
+	rowEnvHost    = "host"
+	rowEnvService = "service"
+	rowEnvCluster = "cluster"
+)
+
+// rowEnvNameRe is the <name> half of a `kind:<name>` Env cell.
+var rowEnvNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+
+// resolveRowEnv normalises an `Env` cell and reports its kind and whether it is
+// well-formed. An empty cell is well-formed with kind "" (no environment named).
+// The normalised cell is returned verbatim so the lint names what was written.
+func resolveRowEnv(raw string) (env, kind string, known bool) {
+	env = strings.ToLower(strings.TrimSpace(briefdoc.NormalizeRowID(raw)))
+	if env == "" {
+		return "", "", true
+	}
+	k, name, named := strings.Cut(env, ":")
+	switch k {
+	case rowEnvTree:
+		return env, k, !named
+	case rowEnvHost:
+		return env, k, !named || rowEnvNameRe.MatchString(name)
+	case rowEnvService, rowEnvCluster:
+		return env, k, named && rowEnvNameRe.MatchString(name)
+	}
+	return env, k, false
+}
+
+// rowEnvVarNameRe is the shape of a declared variable name: upper-case
+// letters, digits and `_`, not starting with a digit. A name of another shape
+// is malformed before the allow-list is consulted.
+var rowEnvVarNameRe = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+
+// rowEnvAllowedNameRe is the deny-by-default allow-list of declarable names
+// (desk-containers/35 Task 3): the DEVENV_ namespace and nothing else.
+var rowEnvAllowedNameRe = regexp.MustCompile(`^DEVENV_[A-Z0-9_]+$`)
+
+// splitRowEnvNames separates an Env cell into its `kind[:<name>]` part and the
+// names it declares. declared is true when the cell carries a names segment
+// (a second `:`), even an empty one, so `service:pg:` is a malformed
+// declaration rather than a silent `service:pg`. Names are returned verbatim
+// and in the order written; base goes on to resolveRowEnv.
+func splitRowEnvNames(raw string) (base string, names []string, declared bool) {
+	cell := strings.TrimSpace(strings.Trim(strings.TrimSpace(raw), "`"))
+	kind, rest, ok := strings.Cut(cell, ":")
+	if !ok {
+		return raw, nil, false
+	}
+	name, list, ok := strings.Cut(rest, ":")
+	if !ok {
+		return raw, nil, false
+	}
+	for _, n := range strings.Split(list, ",") {
+		names = append(names, strings.TrimSpace(n))
+	}
+	return kind + ":" + name, names, true
+}
+
+// rowEnvNameClass names the class a refused name belongs to (desk-containers/35
+// Task 3), or "" for a name in no named class, which the allow-list still
+// refuses by default. The tool-configuration class reuses the shell-startup and
+// forge-token sets the verifier's admitted row environment strips
+// (verifieradmission.go), so the two never drift apart.
+func rowEnvNameClass(name string) string {
+	u := strings.ToUpper(name)
+	switch {
+	case u == "PATH" || u == "HOME" || strings.HasPrefix(u, "XDG_"):
+		return "path-and-home"
+	case strings.HasPrefix(u, "LD_") || strings.HasPrefix(u, "DYLD_"):
+		return "dynamic-loader"
+	case slices.Contains([]string{"NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PERL5LIB", "PERL5OPT", "PERLLIB", "RUBYOPT", "RUBYLIB"}, u):
+		return "interpreter-options"
+	case strings.HasPrefix(u, "GIT_") || strings.HasPrefix(u, "GH_") || admittedRowForgeToken(u) || admittedRowShellStartup(u):
+		return "tool-configuration"
+	case u == "SSH_AUTH_SOCK" || u == "GPG_AGENT_INFO":
+		return "agent-socket"
+	case strings.HasPrefix(u, "ASSAY_"):
+		return "Assay"
+	}
+	return ""
+}
+
+// rowEnvNameProblems lints the names an Env cell declares (desk-containers/35):
+// a malformed name, a duplicate, and a name outside the DEVENV_ allow-list.
+func rowEnvNameProblems(path, where, env string, names []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, n := range names {
+		switch {
+		case !rowEnvVarNameRe.MatchString(n):
+			out = append(out, fmt.Sprintf("%s: %s declares name %q in environment %q, which is not a well-formed variable name — a declared name is upper-case letters, digits and `_`, written `service:<name>:<NAME>[,<NAME>…]` with no empty entry; fix the cell — desk-containers/35", path, where, n, env))
+		case seen[n]:
+			out = append(out, fmt.Sprintf("%s: %s declares name %q twice in environment %q — each name is declared once; drop the duplicate — desk-containers/35", path, where, n, env))
+		case !rowEnvAllowedNameRe.MatchString(n):
+			class := "it is in no named class, and every name outside the allow-list refuses (deny by default)"
+			if c := rowEnvNameClass(n); c != "" {
+				class = "it is in the " + c + " class, which a shell, loader, interpreter, tool or Assay component reads on its own"
+			}
+			out = append(out, fmt.Sprintf("%s: %s declares name %q in environment %q, which is outside the dev-env allow-list — a declarable name matches `DEVENV_[A-Z0-9_]+` and nothing else; %s. Rename it into the DEVENV_ namespace and pass it to the tool explicitly in the row's command — desk-containers/35", path, where, n, env, class))
+		}
+		seen[n] = true
+	}
+	return out
+}
+
+// rowEnvProblem is lint arm (d) for one row of a table carrying an `Env`
+// column: nil when the row is clean, else the PROBLEM texts (issue #6065;
+// declared names, desk-containers/35).
+func rowEnvProblem(path, where string, r verifyRowCells) []string {
+	base, names, declared := splitRowEnvNames(r.Env)
+	env, kind, known := resolveRowEnv(base)
+	if declared {
+		full := strings.TrimSpace(strings.Trim(strings.TrimSpace(r.Env), "`"))
+		if kind != rowEnvService {
+			return []string{fmt.Sprintf("%s: %s declares names in environment %q, but only a `service:<name>` environment may carry declared names (`service:<name>:<NAME>[,<NAME>…]`); a %q environment receives nothing from the cell dev-env file. Move the names to a `service:<name>` row or drop them — desk-containers/35", path, where, full, kind)}
+		}
+		if known {
+			probs := rowEnvNameProblems(path, where, full, names)
+			if msg := rowEnvKindProblem(path, where, env, kind, r); msg != "" {
+				probs = append(probs, msg)
+			}
+			return probs
+		}
+	}
+	if !known {
+		return []string{fmt.Sprintf("%s: %s declares environment %q, which is not a defined Verify-row environment — the recognised forms are `tree` (the checkout alone, network-off: what CI re-executes), `host` or `host:<name>` (the witness's own machine), `service:<name>` (a named non-production service instance: a database, an API, a staging deployment) and `cluster:<name>` (a live cluster), where <name> is lower-case letters, digits, `.`, `_` or `-`. An environment the tool cannot resolve routes the row nowhere; fix the cell — issue #6065", path, where, env)}
+	}
+	if msg := rowEnvKindProblem(path, where, env, kind, r); msg != "" {
+		return []string{msg}
+	}
+	return nil
+}
+
+// rowEnvKindProblem is the class-versus-environment half of lint arm (d) for a
+// well-formed Env cell (issue #6065): "" when the row's class fits its kind.
+func rowEnvKindProblem(path, where, env, kind string, r verifyRowCells) string {
+	offTree := kind != "" && kind != rowEnvTree
+	cls := r.class()
+	switch {
+	case offTree && !r.Classed:
+		return fmt.Sprintf("%s: %s names environment %q in a table with no `Class` column — an unclassed row is legacy `check`, which the scheduled main re-run still executes in CI, where that environment does not exist. Add a `Class` column and class the row `check` (or `check:cluster` for a cluster probe) — issue #6065", path, where, env)
+	case offTree && cls == classCheckCI:
+		return fmt.Sprintf("%s: %s is classed `check:ci` but its Env cell names %q — a `check:ci` row is re-executed by CI network-off on the checkout alone, which reaches no host, service or cluster. Class it `check` (or `check:cluster` for a cluster probe) so a non-implementer witnesses it where that environment exists, or make it a tree-only command with Env `tree` — issue #6065", path, where, env)
+	case kind == "" && r.Classed && (cls == classCheck || cls == classCheckCluster):
+		return fmt.Sprintf("%s: %s is classed `%s` but names no environment — an env-bound row must say where a non-implementer witnesses it. Name it in the Env cell (`host`, `host:<name>`, `service:<name>` for a non-production service instance, or `cluster:<name>`), or class the row `check:ci` with Env `tree` if the checkout alone is enough — issue #6065", path, where, cls)
+	}
+	return ""
 }
 
 // ---------------------------------------------------------------------------
@@ -400,6 +592,12 @@ func scriptPath(command string) string {
 //	    cannot resolve would route the row nowhere. The `Shell` column is
 //	    independent of the `Class` column, so this fires whether or not the table
 //	    declares a `Class` column.
+//
+//	(d) an environment mismatch (issue #6065), only in a table carrying an
+//	    `Env` column — see rowEnvProblem: an unknown Env cell, a `check:ci` row
+//	    naming an environment CI cannot reach, an unclassed row naming one, or
+//	    an env-bound row naming none. Always a PROBLEM; no table on main carried
+//	    the column when the arm landed, so it adds no debt to the corpus.
 func verifyRowClassProblems(streams []*Stream) []string {
 	var problems []string
 	add := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
@@ -423,7 +621,7 @@ func verifyRowClassProblems(streams []*Stream) []string {
 			verifyRowTable(bf.Verify, func(r verifyRowCells) {
 				where := "a Verify row"
 				if r.Num != "" {
-					where = "Verify row " + r.Num
+					where = "Verify row " + verifyRowCell(r.Num)
 				}
 				// (c) unknown shell (issue #1424). Independent of the Class
 				// column and checked first: an empty cell (or no Shell column)
@@ -440,7 +638,7 @@ func verifyRowClassProblems(streams []*Stream) []string {
 				// on EITHER axis is fatal — a token the tool cannot resolve routes
 				// nowhere and is silently exempt from its gate.
 				if r.Classed {
-					execCell, obs := splitRowClassCell(r.Class)
+					execCell, obs := briefdoc.SplitRowClassCell(r.Class)
 					if execCell != "" {
 						if cls, known := resolveRowClass(execCell); !known {
 							add("%s: %s declares class %q, which is not a defined Verify row class — the recognised classes are `check:ci` (hermetic, CI re-executes network-off), `check` (env-bound, runner-executed), `gate:model` and `gate:human`. A row whose class the tool cannot resolve routes nowhere and is silently exempt from every gate; fix the class or drop the column (an unclassed table is legacy `check`) — verdict-lane/02", path, where, cls)
@@ -452,6 +650,13 @@ func verifyRowClassProblems(streams []*Stream) []string {
 							add("%s: %s declares obligation %q, which is not a defined Verify-row obligation — the recognised obligations are `+mutation`, `+flow`, `+dereference` and `+neighbour` (mistake-proofing/03). An obligation token the tool cannot resolve routes nowhere and is silently exempt from the obligation derivation; fix the token or drop it. This lint checks the PRESENCE of a typed obligation, not its adequacy, which stays the reviewer's call (spec §3 D7) — mistake-proofing/03", path, where, ob)
 							return // an unknown obligation makes the script check meaningless
 						}
+					}
+				}
+				// (d) environment mismatch (issue #6065). After (a), so the
+				// class it reads is a known one.
+				if r.EnvCol {
+					for _, msg := range rowEnvProblem(path, where, r) {
+						add("%s", msg)
 					}
 				}
 				// (b) missing / non-executable script.

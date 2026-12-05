@@ -285,7 +285,8 @@ func checkLifecyclePreflight(root, repo string, n int, head, baseRev string, c *
 		projected.Status = b.To
 		scoped := *env.streams[si]
 		scoped.Briefs = []Brief{projected}
-		for _, problem := range designGateStreamProblems(&scoped, known) {
+		// The row is already projected to b.To, so no gateDelivery projection is needed.
+		for _, problem := range designGateStreamProblems(&scoped, known, gateDelivery{}) {
 			exists := false
 			for _, old := range b.Problems {
 				exists = exists || old == problem
@@ -312,7 +313,7 @@ func checkLifecyclePreflight(root, repo string, n int, head, baseRev string, c *
 		}
 	}
 	faults := judgeDecisionGate(gateBase, gateHead)
-	for _, verdict := range resolveDecisionGateFaults(c, repo, faults, scanEffectiveConfig().HumanLogins, aliases) {
+	for _, verdict := range resolveDecisionGateFaults(c, repo, faults, scanEffectiveConfig().HumanLogins, aliases, decisionGateRegistry(root, baseRev)) {
 		if !verdict.Refused {
 			continue
 		}

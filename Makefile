@@ -5,13 +5,25 @@
 # desk-install : HUMAN-ONLY (`sudo make desk-install`). Builds via desk-build as the
 #                invoking user ($SUDO_USER, never root) into tools/desk/dist/, THEN
 #                installs those already-built binaries root-owned 0755 to
-#                /opt/desk-tools/bin and writes tools/desk/MANIFEST.sha256.
+#                /opt/desk-tools/bin and writes /opt/desk-tools/bin/MANIFEST.sha256
+#                beside them (#6604).
 #                The sudo password IS the manual permission gate — no agent runs
 #                this target. `cellctl` is one of those cmd/* builds since
 #                desk-containers/10 (it was a hand-maintained shell script COPIED
 #                into the bindir until then), so a local `make desk-install`
 #                matches what a downloaded desk-tools release tarball gives an
 #                adopter (#850) with no special case either side.
+#
+# deskd-build  : unprivileged local build of the deskd service binary into
+#                deskd/dist/deskd (GOWORK=off, -trimpath). Safe for agents/CI;
+#                writes nothing outside deskd/dist/.
+# deskd-image  : LOCAL image build only. `docker build -f images/deskd/Dockerfile`
+#                with the deskd/ context, tagged assay-deskd:<full source SHA>
+#                (`-dirty` when deskd/ or images/deskd/ has uncommitted changes),
+#                then the per-image layer-secret scan. The tag is a local build
+#                name, never an artifact pin; this target never pushes, logs in
+#                or exports to a registry. No docker or no daemon is a named
+#                could-not-check and a non-zero exit, never a success.
 #
 # Version stamp: SourceSHA + BuiltAt are embedded via -ldflags so every audit
 # record and --version shows exactly which source a binary was built from.
@@ -31,7 +43,13 @@ DESK_PKG     := $(DESK_MODULE)/internal/deskkit
 DESK_DIR     := tools/desk
 DIST_DIR     := $(DESK_DIR)/dist
 INSTALL_DIR  := /opt/desk-tools/bin
-MANIFEST     := $(DESK_DIR)/MANIFEST.sha256
+# The manifest lives IN the install dir, beside the bytes it describes, in the same
+# shape as the MANIFEST.sha256 release tarballs carry at their root from the first
+# release cut with the workflow's manifest step (#6604); no earlier release ships one. The old location in the
+# source tree outlived every reinstall and described a build that was no longer
+# installed (#6604); desk-manifest deletes it.
+MANIFEST        := $(INSTALL_DIR)/MANIFEST.sha256
+LEGACY_MANIFEST := $(DESK_DIR)/MANIFEST.sha256
 
 SHA      := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILT_AT := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -39,7 +57,7 @@ LDFLAGS  := -X $(DESK_PKG).SourceSHA=$(SHA) -X $(DESK_PKG).BuiltAt=$(BUILT_AT)
 
 DESK_CMDS := $(wildcard $(DESK_DIR)/cmd/*)
 
-.PHONY: build-all desk-build desk-install desk-manifest desk-hook-install desk-test skillslint guardrail-sync paired-versions
+.PHONY: build-all desk-build desk-install desk-manifest desk-hook-install desk-test deskd-build deskd-image skillslint guardrail-sync paired-versions
 
 SKILLSLINT_DIR       := tools/skillslint
 PAIREDVERSIONS_DIR   := tools/pairedversions
@@ -99,15 +117,27 @@ desk-install:
 	@make --no-print-directory desk-hook-install
 	@make --no-print-directory desk-manifest
 
-## desk-manifest: (re)write tools/desk/MANIFEST.sha256 from installed binaries
+## desk-manifest: (re)write $(INSTALL_DIR)/MANIFEST.sha256 from the installed files.
+## Every regular file at the top of the install dir, the manifest itself excluded,
+## sorted, `<sha256>  <name>`. Written to a temp file first, so a failed hash never
+## leaves a half manifest. Check: ( cd $(INSTALL_DIR) && shasum -a 256 -c MANIFEST.sha256 )
 desk-manifest:
-	@if ls $(INSTALL_DIR)/* >/dev/null 2>&1; then \
-		( cd $(INSTALL_DIR) && shasum -a 256 * ) > $(MANIFEST); \
-		echo "desk-manifest: wrote $(MANIFEST)"; \
-	else \
-		: > $(MANIFEST); \
-		echo "desk-manifest: no installed binaries; wrote empty $(MANIFEST)"; \
-	fi
+	@rm -f "$(LEGACY_MANIFEST)"
+	@if [ ! -d "$(INSTALL_DIR)" ]; then \
+		echo "desk-manifest: $(INSTALL_DIR) does not exist; no manifest written"; \
+		exit 0; \
+	fi; \
+	cd "$(INSTALL_DIR)" || exit 1; \
+	files=`find . -maxdepth 1 -type f ! -name MANIFEST.sha256 ! -name MANIFEST.sha256.tmp | sed 's|^\./||' | LC_ALL=C sort`; \
+	if [ -z "$$files" ]; then \
+		rm -f MANIFEST.sha256; \
+		echo "desk-manifest: no installed binaries in $(INSTALL_DIR); no manifest written"; \
+		exit 0; \
+	fi; \
+	: > MANIFEST.sha256.tmp || exit 1; \
+	for f in $$files; do shasum -a 256 "$$f" >> MANIFEST.sha256.tmp || { rm -f MANIFEST.sha256.tmp; exit 1; }; done; \
+	mv MANIFEST.sha256.tmp MANIFEST.sha256 || exit 1; \
+	echo "desk-manifest: wrote $(MANIFEST)"
 
 ## desk-hook-install: delegate all hook ownership/migration to the built guard.
 ## desk-install builds first. Standalone callers must run desk-build first too;
@@ -125,6 +155,26 @@ desk-hook-install:
 ## desk-test: run the deskkit test suite (incl. negative-path refusal tests)
 desk-test:
 	@cd $(DESK_DIR) && go test ./... -count=1
+
+## deskd-build: local unprivileged build of the deskd service into deskd/dist/.
+deskd-build:
+	@cd deskd && GOWORK=off go build -trimpath -o dist/deskd ./cmd/deskd
+	@echo "deskd-build: built deskd/dist/deskd"
+
+## deskd-image: LOCAL image build of deskd (context deskd/), then the layer-secret
+## scan. Never pushes, logs in or exports to a registry.
+deskd-image:
+	@command -v docker >/dev/null 2>&1 || { echo "deskd-image: could-not-check: docker is not on PATH; no image was built" >&2; exit 2; }
+	@docker info >/dev/null 2>&1 || { echo "deskd-image: could-not-check: the docker daemon is unreachable; no image was built" >&2; exit 2; }
+	@set -eu; \
+	sha="$$(git rev-parse HEAD)"; \
+	tag="$$sha"; \
+	if [ -n "$$(git status --porcelain -- deskd images/deskd)" ]; then tag="$$sha-dirty"; fi; \
+	echo "deskd-image: building assay-deskd:$$tag (local only)"; \
+	docker build -f images/deskd/Dockerfile --build-arg "REVISION=$$tag" -t "assay-deskd:$$tag" deskd; \
+	echo "deskd-image: layer-secret scan of assay-deskd:$$tag"; \
+	sh containers/scripts/layer-secret-scan.sh "assay-deskd:$$tag"; \
+	echo "deskd-image: built and scanned assay-deskd:$$tag (local image; not a pin)"
 
 ## skillslint: validate the desk-role skill homes under plugins/assay/skills/,
 ## check EVERY *.md under plugins/ for an unresolved house value in a driver

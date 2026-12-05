@@ -42,9 +42,16 @@ const roleLeaseWait = 5 * time.Second
 func cmdDesk(c *Cell, role string, o deskInputs) {
 	c.launchStarted = perfrec.ProcessEntry().At()
 
+	role = normalizeRole(role)
 	if !valueIn(role, knownRoles) {
 		die("unknown role '%s'", role)
 	}
+
+	// Role secrets bind only on a verified container surface; every other surface refuses here,
+	// before anything is composed (the native plan re-verifies the files itself).
+	c.roleSecretLaunchGate()
+	// A peer cell runs its custody rows before anything is composed or printed (#5877).
+	c.requirePeerCustody("desk")
 
 	if c.kubeSelected() {
 		c.kubeOptions(o)
@@ -80,23 +87,23 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// resolution below entirely — provider, model AND effort come from the policy file. It is
 	// resolved here, before the kind switch, because a container/scrubbed cell refuses it
 	// outright (same ordering as the oracle's apply_model_policy) and --set combined with an
-	// active policy is refused as ambiguous before any other flag is even inspected.
+	// active policy is refused as ambiguous when it would persist a key the policy governs.
 	var policyRes *PolicyResolution
 	policy, policyAbsPath, err := c.cellModelPolicy()
 	if err != nil {
 		die("%s", err)
 	}
 	if policy != nil {
-		if harness == "cursor" {
-			die("model policy does not support cursor; configure Cursor model pins without a model policy")
+		// Cursor goes through the same Resolve as every other harness: a policy with no
+		// cursor provider refuses here, and one with a cursor provider resolves the model.
+		if harness == "cursor" && !policy.HasCursorProvider() {
+			die("%s", errNoCursorProvider())
 		}
-		if persist {
-			die("desk: --set with a model policy is ambiguous; edit the policy or provider defaults instead")
-		}
+		refusePolicyPersist("desk", persist, modelOverride, harnessFlag, providerFlag)
 		if c.Kind == "container" || c.Kind == "scrubbed" {
 			die("model policy currently requires a house or k8s cell; %s cannot apply it", c.Kind)
 		}
-		policyRes, err = policy.Resolve(role, providerFlag, modelOverride, harnessFlag)
+		policyRes, err = policy.Resolve(role, providerFlag, modelOverride, policyHarnessRequest(harness, harnessFlag))
 		if err != nil {
 			die("%s", err)
 		}
@@ -104,7 +111,7 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 	c.mustRoleContext(role, harness) // CELL_ROLE_CONTEXT (#2438): refuse a broken declaration before anything is created
 
-	if harness == "cursor" && c.Kind != "house" {
+	if harness == "cursor" && !c.houseMechanics() {
 		die("cursor currently requires a house cell")
 	}
 	c.Cadence = resolveDeskCadence(c.Kind, harness, cadence, budget)
@@ -157,11 +164,11 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 
 	if policyRes != nil {
-		// Native providers (anthropic/codex) carry no CELL_PROVIDER_* credential row of their
+		// Native providers (anthropic/codex/cursor) carry no CELL_PROVIDER_* credential row of their
 		// own — the policy's env/args ARE the credential switch. glm/kimi still resolve through
 		// the existing preset/cell.env provider machinery below for BASE_URL/TOKEN_ENV/TOKEN_VAL;
 		// only the MODEL comes from the policy, never from the provider's own preset model.
-		if policyRes.Provider == "anthropic" || policyRes.Provider == "codex" {
+		if policyRes.nativeAuth() {
 			provider = ""
 		} else {
 			provider = policyRes.Provider
@@ -181,9 +188,9 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	if role == "the-desk" {
 		short = "the-desk"
 	}
-	wt := filepath.Join(c.Dir, "worktrees", role)
+	wt := roleStatePath(filepath.Join(c.Dir, "worktrees"), role)
 	session := c.Name + "-" + short
-	if c.Kind == "house" || c.Kind == "scrubbed" {
+	if c.houseMechanics() || c.Kind == "scrubbed" {
 		session = c.Name + "-" + role + "-" + utcStamp()
 	}
 	if harness == "codex" {
@@ -197,12 +204,15 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 
 	// mvar is also what --set persists into, so it must name the ACTIVE harness's own namespace
 	// — CODEX_MODEL_<role> on codex, DESK_MODEL_<role> on claude — never the other one.
-	mvar := "DESK_MODEL_" + underscore(role)
-	if harness == "codex" {
-		mvar = "CODEX_MODEL_" + underscore(role)
-	} else if harness == "cursor" {
-		mvar = "CURSOR_MODEL_" + underscore(role)
+	// A pin still keyed on a retired role spelling is reused while no new-name pin exists.
+	pinPrefix := "DESK_MODEL_"
+	switch harness {
+	case "codex":
+		pinPrefix = "CODEX_MODEL_"
+	case "cursor":
+		pinPrefix = "CURSOR_MODEL_"
 	}
+	mvar := rolePinKey(c.Env, pinPrefix, role)
 	var persistKVs []string
 	if cadenceFlag != "" {
 		persistKVs = append(persistKVs, "CELL_CADENCE="+cadenceFlag)
@@ -346,8 +356,13 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	// The reconcile preflight (#2880): stale state a previous session of this role left behind is
 	// inventoried once, by pid and start time, and on a terminal cleared on one confirmation —
 	// before the lease below is taken, since recovery takes it itself.
-	if c.Kind == "house" {
+	if c.houseMechanics() {
 		c.reconcilePreflight("desk", []string{role}, nil, dryRun, "desk: unfinished cadence pass; inspect and reconcile before restarting")
+	}
+
+	// A CELL_DB_DSN that carries a password is refused before anything is composed or printed.
+	if msg := c.cellDBRefusal(); msg != "" {
+		die("%s", msg)
 	}
 
 	if dryRun {
@@ -359,14 +374,34 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 		if c.KindOverride != "" {
 			kindShown += " (override)"
 		}
-		fmt.Printf("[dry-run] cell=%s kind=%s role=%s model=%s effort=%s provider=%s harness=%s cfg=%s wt=%s session=%s desk_roots=%s shims→HOME=%s\n",
-			c.Name, kindShown, role, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, cfg, wt, session,
+		fmt.Printf("[dry-run] cell=%s kind=%s%s role=%s model=%s effort=%s provider=%s harness=%s cfg=%s wt=%s session=%s desk_roots=%s shims→HOME=%s\n",
+			c.Name, kindShown, c.identityShown(), role, modelDisp, effortDisp, orDefault(providerDisp, "anthropic"), harness, cfg, wt, session,
 			orDefault(deskRoots, "unset"), c.Home)
+		if deskRoots != "" && c.wantsSessionRoots(role) {
+			fmt.Printf("[dry-run] verify roots: DESK_ROOTS=%s (per-session trees at each root's origin/main; %s=1 reads the shared checkouts)\n",
+				c.sessionRootsPlan(deskRoots), verifyRootsOptOut)
+		}
 		// When the repair-admission opt-in is on, show it composed into the launch — the exact
 		// KEY=VALUE the child process (and, through it, deskdispatch) will carry. Off/unset is
 		// absent here, matching the composed environment (deskLaunch omits it).
+		for _, kv := range c.muharBudgetEnv(nil) {
+			fmt.Printf("[dry-run] env %s (host mutation budget opt-in)\n", kv)
+		}
 		if rav := c.repairAdmissionValue(); rav != "" {
 			fmt.Printf("[dry-run] env %s=%s (repair-admission dispatch gate opt-in)\n", deskkit.EnvRepairAdmission, rav)
+		}
+		// The role's dispatch-instruction value, exactly as deskLaunch composes it, so the line can
+		// be fed to `deskdispatch --dry-run`. Absent when the role declares none.
+		if v := c.dispatchInstructionsValue(role, harness); v != "" {
+			fmt.Printf("[dry-run] env %s=%s (role-context dispatch_instructions)\n", deskkit.EnvDispatchInstructions, v)
+		}
+		// The cell database pointer, one line each, exactly as deskLaunch composes it: absent
+		// when CELL_DB_DSN is unset. Neither value is a password.
+		if dsn, passfile := c.cellDBComposed(); dsn != "" {
+			fmt.Printf("[dry-run] env %s=%s (cell database, from CELL_DB_DSN)\n", envCellDBDSN, dsn)
+			if passfile != "" {
+				fmt.Printf("[dry-run] env %s=%s (cell database credential file, from CELL_DB_PASSFILE)\n", envCellDBPassfile, passfile)
+			}
 		}
 		if c.Kind == "scrubbed" && cockpit.Cockpit == "herdr" {
 			fmt.Printf("[dry-run] cockpit=%s (%s; process owner=private tmux)\n", cockpit.Cockpit, cockpit.Why)
@@ -395,46 +430,67 @@ func cmdDesk(c *Cell, role string, o deskInputs) {
 	}
 
 	c.printCachePolicy()
-	if c.Kind == "house" {
-		// A sibling launch of this role may hold the lease for a moment; wait a little,
-		// then name the holder and say whether it is current. Only an explicit
-		// --end-stale-lock-holder lets a proven-stale own-cell holder be ended.
-		var lease *cellcadence.Lease
-		err := launchStep("launch-role-lease", func() (aerr error) {
-			lease, aerr = cellcadence.AcquireRole(c.cadenceDir(role), cellcadence.RoleLock{
-				Cell: c.Name, Role: role, Wait: roleLeaseWait, EndStale: o.EndStaleLockHolder,
-				OptIn: "--end-stale-lock-holder", Log: os.Stderr,
-			})
-			return aerr
-		})
+	if c.houseMechanics() {
+		lease, err := c.admitRole(role, o.EndStaleLockHolder)
 		if err != nil {
-			die("desk: role already owned or cannot lock: %v", err)
+			die("desk: %v", err)
 		}
 		defer lease.Close()
 		c.cadenceLease = lease
-		// An unfinished prior child may survive its supervisor. Never start even an
-		// interactive replacement until the operator has reconciled that child.
-		state, err := cellcadence.Read(c.cadenceDir(role))
-		if err != nil && !errors.Is(err, cellcadence.ErrNoState) {
-			die("desk: cadence state unreadable: %v", err)
-		}
-		if err == nil && (state.Cell != c.Name || state.Role != role) {
-			die("desk: cadence checkpoint belongs to another cell or role")
-		}
-		if state.Running {
-			die("desk: unfinished cadence pass; inspect and reconcile before restarting")
-		}
-	}
-	if c.Kind == "house" {
-		mode := "interactive"
-		if c.Cadence != nil {
-			mode = "cadence"
-		}
-		if err := writeRoleMode(c.cadenceDir(role), mode); err != nil {
-			die("desk: cannot record role ownership: %v", err)
-		}
 	}
 	c.deskLaunch(role, harness, model, modelDisp, session, wt, cfg, provider, prov, deskRoots, persist, persistKVs, policyRes, cockpit, o.Performance)
+}
+
+// admitRole is a house role window's admission: it takes the role lease, clears a STOP that
+// `cellctl down` wrote, refuses an unfinished prior owner, and records the owner mode. Every
+// error leaves the lease released.
+func (c *Cell) admitRole(role string, endStale bool) (*cellcadence.Lease, error) {
+	dir := c.cadenceDir(role)
+	// A sibling launch of this role may hold the lease for a moment; wait a little,
+	// then name the holder and say whether it is current. Only an explicit
+	// --end-stale-lock-holder lets a proven-stale own-cell holder be ended.
+	var lease *cellcadence.Lease
+	err := launchStep("launch-role-lease", func() (aerr error) {
+		lease, aerr = cellcadence.AcquireRole(dir, cellcadence.RoleLock{
+			Cell: c.Name, Role: role, Wait: roleLeaseWait, EndStale: endStale,
+			OptIn: "--end-stale-lock-holder", Log: os.Stderr,
+		})
+		return aerr
+	})
+	if err != nil {
+		return nil, fmt.Errorf("role already owned or cannot lock: %w", err)
+	}
+	refuse := func(err error) (*cellcadence.Lease, error) {
+		_ = lease.Close()
+		return nil, err
+	}
+	// A STOP that `cellctl down` wrote ends with that down: under the lease no supervisor of
+	// this role is reading it. A STOP an operator or another tool wrote stays (#6116).
+	if removed, err := clearDownStop(dir); err != nil {
+		return refuse(fmt.Errorf("cannot clear the stop cellctl down wrote: %w", err))
+	} else if removed {
+		fmt.Fprintf(os.Stderr, "[cadence] %s: cleared the stop cellctl down wrote\n", role)
+	}
+	// An unfinished prior child may survive its supervisor. Never start even an
+	// interactive replacement until the operator has reconciled that child.
+	state, err := cellcadence.Read(dir)
+	if err != nil && !errors.Is(err, cellcadence.ErrNoState) {
+		return refuse(fmt.Errorf("cadence state unreadable: %w", err))
+	}
+	if err == nil && (state.Cell != c.Name || state.Role != role) {
+		return refuse(errors.New("cadence checkpoint belongs to another cell or role"))
+	}
+	if state.Running {
+		return refuse(errors.New("unfinished cadence pass; inspect and reconcile before restarting"))
+	}
+	mode := "interactive"
+	if c.Cadence != nil {
+		mode = "cadence"
+	}
+	if err := writeRoleMode(dir, mode); err != nil {
+		return refuse(fmt.Errorf("cannot record role ownership: %w", err))
+	}
+	return lease, nil
 }
 
 func orDefault(v, def string) string {
@@ -461,6 +517,18 @@ func resolveCfg(e *Env, in string) string {
 		die("CLAUDE_CONFIG_DIR not a directory: %s", in)
 	}
 	return abs
+}
+
+// refusePolicyPersist is the one --set gate under an active model policy (#8173). The policy
+// owns provider, model and harness selection, so persisting --model, --harness or --provider
+// (or DESK_MODEL_OVERRIDE, which desk treats as --model) would write a legacy key the policy
+// ignores: that is refused as ambiguous. --kind, --cockpit, --cadence and --tick-budget are not
+// policy-governed and persist normally through the same applyEnvKVs path. `up` and `desk` both
+// call this, so neither can refuse a plain --kind/--cockpit --set on its own again.
+func refusePolicyPersist(verb string, persist bool, model, harness, provider string) {
+	if persist && anyGiven(model, harness, provider) {
+		die("%s: --set with a model policy is ambiguous; edit the policy or provider defaults instead", verb)
+	}
 }
 
 // anyGiven reports whether any of the per-run overrides was actually given. `--set` persists

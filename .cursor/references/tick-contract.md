@@ -197,24 +197,24 @@ A review role, woken by a scheduled job with a 900-second limit, finding two pul
 need a reviewer and dispatching both:
 
 ```
-tick role=pr-review-desk outcome=ok swept=14 acted=2 filed=0 duration=612
+tick role=review-desk outcome=ok swept=14 acted=2 filed=0 duration=612
 ```
 
 The same role on a quiet queue:
 
 ```
-tick role=pr-review-desk outcome=noop swept=14 acted=0 filed=0 duration=47
+tick role=review-desk outcome=noop swept=14 acted=0 filed=0 duration=47
 ```
 
 The same role when the board could not be read at all — note `swept=-`, which is what makes this
 line un-confusable with the one above:
 
 ```
-tick role=pr-review-desk outcome=could-not-check swept=- acted=0 filed=1 duration=39
+tick role=review-desk outcome=could-not-check swept=- acted=0 filed=1 duration=39
 ```
 
 And the same role with a stop flag armed, which is a refusal rather than a failure:
 
 ```
-tick role=pr-review-desk outcome=refused swept=0 acted=0 filed=0 duration=8
+tick role=review-desk outcome=refused swept=0 acted=0 filed=0 duration=8
 ```

@@ -2,7 +2,7 @@
 
 Container images and launch surfaces for running an assay desk from a desktop.
 
-Each assay desk (`intake-desk`, `worker-desk`, `pr-review-desk`, `verify-desk`,
+Each assay desk (`intake-desk`, `worker-desk`, `review-desk`, `verify-desk`,
 and the coordinator `the-desk`) is packaged as its own versioned image, all
 built from one shared **base image**. This directory holds the base and, as they
 land, the per-desk images and launch surfaces.
@@ -14,19 +14,23 @@ land, the per-desk images and launch surfaces.
 | `base/Dockerfile` | The shared base image every per-desk image builds `FROM`. |
 | `intake-desk/Dockerfile` | Thin per-desk image: `FROM desk-base` + `ASSAY_DESK=intake-desk` + the shared entrypoint. |
 | `worker-desk/Dockerfile` | Thin per-desk image for `worker-desk`. |
-| `pr-review-desk/Dockerfile` | Thin per-desk image for `pr-review-desk`. |
+| `pr-review-desk/Dockerfile` | Thin per-desk image for `review-desk`. The image, this directory and its `ASSAY_DESK` value keep the desk's earlier name, `pr-review-desk`, until a separate decision renames them; `/pr-review-desk` redirects to `/review-desk`. |
 | `verify-desk/Dockerfile` | Thin per-desk image for `verify-desk`. |
 | `the-desk/Dockerfile` | Thin per-desk image for the coordinator `the-desk`. |
 | `entrypoint.sh` | Shared interactive boot baked into all five desk images: fail-closed credential preflight, then desk identity + skill pointer, then the interactive session. |
+| `desk-run.sh` | Interactive desktop launcher: validates the desk name and the credential files, then runs the desk image with the secrets.md mounts (`--dry-run` prints the command, `--attach` resumes a container). The default PEM is per desk (`<config>/assay/<desk-name>.pem`); the launcher mounts the file and does not decide which App the desk mints as. |
+| `desk-run.test.sh` | Offline tests for the launcher (dry-run output, refusal paths, no credential value in any output); no docker daemon needed. Run in CI by `TestDeskRunLauncherSuite` in `tools/desk/internal/regression`. |
+| `desk-run.mutate.sh` | Negative controls: runs the launcher suite against mutated copies of the launcher, one guard removed each, and requires the fixture that pins it to go red. |
 | `scripts/layer-secret-scan.sh` | Fails a built image that carries key-shaped material in any layer/config/history. |
 | `scripts/layer-secret-scan.test.sh` | Mutation proof for the scan: fixture images with baked fake keys must go red, a clean one green. |
 | `scripts/layer-secret-scan.mutate.sh` | Negative controls: runs the test against mutated copies of the scan (a merged-view scan, and each fail-closed step reverted) and requires each fixture to fail against its own mutant and no other assertion to break. |
+| `postgres/` | Local PostgreSQL for a multi-cell host: its own compose project (`assay-postgres`, pinned image, loopback only), per-cell provisioning, backup, restore, a drift check and the restore drill ([`docs/postgres.md`](../docs/postgres.md)). |
 | `secrets.md` | Runtime credential-injection contract (normative). |
 | `README.md` | This map. |
 
-An interactive launch script, a compose file, Kubernetes manifests, and a
-multi-desk control layer land in later work and are added to this table as they
-arrive.
+A compose file, Kubernetes manifests, and a multi-desk control layer land in
+later work and are added to this table as they arrive. To run one desk from a
+desktop, see [Run a desk from your desktop](../docs/docker.md).
 
 ## The base image
 
@@ -72,7 +76,7 @@ automatically.
 
 ## The per-desk images
 
-Each desk is its own image, so "run the pr-review-desk" is a single image
+Each desk is its own image, so "run the review-desk" is a single image
 reference. The five images are **thin**: over the shared base they add only
 
 - `ENV ASSAY_DESK=<desk-name>` — the desk's public name, and

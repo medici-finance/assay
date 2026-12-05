@@ -37,10 +37,10 @@ import (
 // There is deliberately no --yes flag: clearing stays a human act, as --confirm-stopped intends.
 
 const (
-	reconcileOwned = "owned"
-	reconcileDead  = "dead"
-	reconcileAlive = "alive"
-	reconcileCNC   = "could-not-check"
+	reconcileOwned = cellcadence.ClassOwned
+	reconcileDead  = cellcadence.ClassDead
+	reconcileAlive = cellcadence.ClassAlive
+	reconcileCNC   = cellcadence.ClassCouldNotCheck
 )
 
 // orphanGrace is how long a SIGTERMed orphan has before SIGKILL.
@@ -58,6 +58,18 @@ type reconcileEntry struct {
 	// group is the recorded role child's process-group id once that child is proven gone: its
 	// surviving members are the descendants the marker cannot always attribute.
 	group int
+	// unprobed: the lease itself could not be probed, so no verb that takes the lease (a plan's
+	// apply, `cadence recover`, `comms recover`) can clear this record.
+	unprobed bool
+	// marked are the role's marked processes found running beside this record (orphans and owned
+	// children). They are never ownership proof; a stale hint lists them as what must stop first.
+	marked []int
+}
+
+// running is every pid a stale hint lists as still running for this record: its recorded pids and
+// the role's marked processes.
+func (e *reconcileEntry) running() []int {
+	return append(append([]int(nil), e.PIDs...), e.marked...)
 }
 
 type reconcilePlan struct {
@@ -116,7 +128,7 @@ func (c *Cell) reconcilePreflight(verb string, roles []string, comms *deskCommsC
 var errReconcileRefused = errors.New("stale cell state; reconcile before restarting (inventory and commands above)")
 
 func (c *Cell) reconcile(roles []string, comms *deskCommsConfig, rio reconcileIO) error {
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		return nil
 	}
 	plan := c.reconcileInventory(roles, comms)
@@ -293,7 +305,7 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 			continue // a live window owns the role: its processes are its own business
 		}
 		if m.Orphan {
-			plan.Orphans = append(plan.Orphans, m)
+			plan.Orphans = append(plan.Orphans, m) // listed on its role's record below, once every record exists
 			continue
 		}
 		// A marked process whose parent is alive and not a cell orphan is an owned child still
@@ -305,11 +317,19 @@ func (c *Cell) reconcileInventory(roles []string, comms *deskCommsConfig) *recon
 			eligible[m.Role] = e
 		}
 		e.Class = reconcileAlive
+		e.marked = append(e.marked, m.PID)
 		why := fmt.Sprintf("is still running under live parent pid %d, so it is not proven orphaned (on a Linux host with a child subreaper a real orphan looks like this too)", m.Parent)
 		if m.Shielded {
 			why = "is still running and is shielded (it is, sits above, or is hosted alongside something live)"
 		}
 		e.Evidence = append(e.Evidence, fmt.Sprintf("marked process pid %d (%s) %s; the record cannot be dead while it runs, and it is never signalled", m.PID, m.Identity, why))
+	}
+	// Orphans join their role's record only after the scan: a live marked process above may create
+	// that record after an orphan of the same role was already seen (the scan runs in pid order).
+	for _, o := range plan.Orphans {
+		if e := eligible[o.Role]; e != nil {
+			e.marked = append(e.marked, o.PID)
+		}
 	}
 	return plan
 }
@@ -330,7 +350,7 @@ func (c *Cell) inventoryRecord(role, dir string, isComms bool) (e *reconcileEntr
 	}
 	switch {
 	case probeErr != nil:
-		e.Class = reconcileCNC
+		e.Class, e.unprobed = reconcileCNC, true
 		e.Evidence = append(e.Evidence, "the lease could not be probed: "+probeErr.Error())
 		return e, false
 	case busy:
@@ -374,29 +394,28 @@ func (c *Cell) inventoryRecord(role, dir string, isComms bool) (e *reconcileEntr
 			return e, true
 		}
 	}
-	alive, unknown := false, false
+	// The judgment is cellcadence's (JudgeProcess, ClassifyProcesses); this closure is the adapter:
+	// it reads the process table and words the evidence.
+	var verdicts []cellcadence.ProcessVerdict
 	check := func(what string, pid int, start string) {
 		now, gone, err := deskkit.ProcessStart(pid)
-		switch {
-		case gone:
+		v := cellcadence.JudgeProcess(start, cellcadence.ProcessProbe{Start: now, Gone: gone, Err: err})
+		verdicts = append(verdicts, v)
+		switch v {
+		case cellcadence.ProcessGone:
 			e.Evidence = append(e.Evidence, fmt.Sprintf("%s pid %d has exited", what, pid))
-		case err != nil:
-			unknown = true
+		case cellcadence.ProcessUnreadable:
 			e.Evidence = append(e.Evidence, fmt.Sprintf("%s pid %d could not be checked: %v", what, pid, err))
-		case start == "":
-			unknown = true
+		case cellcadence.ProcessNoRecordedStart:
 			e.Evidence = append(e.Evidence, fmt.Sprintf("%s pid %d is running and no start time was recorded to tell it from a reused pid", what, pid))
-		case now != start:
+		case cellcadence.ProcessReused:
 			e.Evidence = append(e.Evidence, fmt.Sprintf("%s pid %d now belongs to a different process (start time differs: pid reuse); it is never signalled", what, pid))
-		default:
-			alive = true
+		case cellcadence.ProcessSame:
 			e.PIDs = append(e.PIDs, pid)
 			e.Evidence = append(e.Evidence, fmt.Sprintf("%s pid %d is still running (pid and start time match)", what, pid))
 		}
 	}
-	ownRecord := holder != nil && holder.PID == state.PID &&
-		(holder.Cell == "" && holder.Role == "" || holder.Cell == c.Name && holder.Role == role)
-	if ownRecord {
+	if cellcadence.OwnsCheckpointPID(holder, state, c.Name, role) {
 		e.Start = holder.Start
 		check("supervisor", holder.PID, holder.Start)
 		if holder.ChildPID > 0 {
@@ -409,14 +428,7 @@ func (c *Cell) inventoryRecord(role, dir string, isComms bool) (e *reconcileEntr
 		e.Evidence = append(e.Evidence, "no owner record survived with a start time for the checkpoint's pid")
 		check("supervisor", state.PID, "")
 	}
-	switch {
-	case alive:
-		e.Class = reconcileAlive
-	case unknown:
-		e.Class = reconcileCNC
-	default:
-		e.Class = reconcileDead
-	}
+	e.Class = cellcadence.ClassifyProcesses(verdicts...)
 	return e, true
 }
 
@@ -435,7 +447,8 @@ func (c *Cell) liveLeaseHolders() []int {
 			continue
 		}
 		if h, err := cellcadence.Holder(d); err == nil {
-			if start, gone, err := deskkit.ProcessStart(h.PID); err == nil && !gone && start == h.Start {
+			start, gone, err := deskkit.ProcessStart(h.PID)
+			if cellcadence.JudgeProcess(h.Start, cellcadence.ProcessProbe{Start: start, Gone: gone, Err: err}).Alive() {
 				pids = append(pids, h.PID)
 			}
 		}

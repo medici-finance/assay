@@ -25,6 +25,23 @@ package main
 // unparseable brief id is "not authoring-only": the PR stays a witness, the status quo. The
 // classification can only ever REMOVE a witness.
 //
+// THE RECONCILE-ONLY REVISION RULE (#6091). The shared rule keeps a PR that only EDITS an
+// existing brief counted as a delivery, on purpose: for the dispatcher that answer only stops a
+// brief being dispatched again. The reconcile uses the answer to move a row FORWARD, so there
+// the same PR flipped a row to `implemented` with none of the brief's deliverables built. The
+// reconcile therefore also sets aside a PR that only REVISED the brief (briefRevisionOnly):
+// every file it touches is that brief's own file, its own stream's board README or a changelog
+// fragment, and it touches the brief's own file. A PR that also writes any other path, another
+// stream's board or another brief stays a witness. This rule is NOT part of the shared vector
+// and the dispatcher's rule is unchanged.
+//
+// THE RECONCILE-ONLY DOCS-ONLY RULE (derived-board/12). A PR that rewrites several briefs, a
+// board, a design record or a planning document passes both rules above. For a CODE brief (its
+// Context `files:` paths or its Deliverables name a path outside docs/, changelog/ and *.md) the
+// reconcile also sets aside a PR whose every path, both halves of a rename included, is
+// documentation (notImplementation, briefevidence.go). A brief that cannot be read or parsed is
+// not a code brief. Like the revision rule, it is not part of the shared vector.
+//
 // THREE-STATE. A PR whose file list cannot be read, or cannot be proved complete, is neither
 // answer. The brief derives `unknown` and the read is disclosed in `unread`, which refuses
 // `--apply` (reconcile.go) — it is never guessed in either direction.
@@ -78,6 +95,44 @@ func briefAuthoringOnly(briefID string, files []prFile) bool {
 		}
 	}
 	return authored
+}
+
+// briefRevisionOnly reports whether a change touching files only REVISED briefID: every file
+// (both halves of a rename) is the brief's own file, its own stream's board README or a
+// changelog fragment, and at least one file is the brief's own file. It returns false for an
+// empty list and an unparseable brief id. It is the reconcile's rule only; the dispatcher still
+// counts such a PR as a delivery (deskkit.BriefAuthoringOnly).
+func briefRevisionOnly(briefID string, files []prFile) bool {
+	stream, nn, ok := splitBriefRef(briefID)
+	if !ok || len(files) == 0 {
+		return false
+	}
+	revised := false
+	for _, f := range files {
+		if !isRevisionPathFor(f.Filename, stream, nn) {
+			return false
+		}
+		if f.PreviousFilename != "" && !isRevisionPathFor(f.PreviousFilename, stream, nn) {
+			return false
+		}
+		if isBriefFileFor(f.Filename, stream, nn) {
+			revised = true
+		}
+	}
+	return revised
+}
+
+// isRevisionPathFor reports whether p is a file a revision of brief <stream>/<NN> writes: the
+// brief's own file, the stream's board README, or a changelog fragment.
+func isRevisionPathFor(p, stream, nn string) bool {
+	if !isAuthoringPath(p) {
+		return false
+	}
+	if isBriefFileFor(p, stream, nn) {
+		return true
+	}
+	dir, base := path.Split(cleanRepoPath(p))
+	return dir == "changelog/" || (base == "README.md" && strings.EqualFold(dir, "docs/streams/"+stream+"/"))
 }
 
 // cleanRepoPath normalises a forge-reported repo-relative path so a `./` prefix or a `..`
@@ -146,6 +201,9 @@ func isBriefFileFor(p, stream, nn string) bool {
 // error, never a partial answer: a short walk that happened to show only docs could hide the
 // code that makes the PR a delivery.
 func (c *ghClient) ListPRFiles(repo string, number int) ([]prFile, error) {
+	if c.gl != nil {
+		return gitlabPRFiles(*c.gl, repo, number)
+	}
 	const perPage = 100
 	const maxPages = 30 // the forge's 3000-file cap
 	var files []prFile
@@ -182,6 +240,9 @@ type authoringClassifier struct {
 	// partials is the run's declared-partial deliveries (briefdelivery.go), set by
 	// admitPRWitnesses so the --backfill match skips them too.
 	partials declaredPartials
+	// codeBriefs is the run's code briefs by canonical key (readCodeBriefs), set by
+	// admitPRWitnesses; a brief absent here keeps every documentation-only witness.
+	codeBriefs map[string]bool
 }
 
 // authoringReadWorkers bounds the concurrent file-list reads a prefetch makes:
@@ -198,7 +259,8 @@ func newAuthoringClassifier(client *ghClient, repo string, stderr io.Writer) *au
 	return &authoringClassifier{client: client, repo: repo, stderr: stderr, cache: map[int]filesResult{}, shapes: map[int]shapeResult{}}
 }
 
-// authoringOnly reports whether PR number only authored briefID. A non-nil error means the file
+// authoringOnly reports whether PR number only authored or only revised briefID
+// (briefAuthoringOnly, briefRevisionOnly). A non-nil error means the file
 // list could not be read or proved complete: the answer is could-not-check.
 func (a *authoringClassifier) authoringOnly(number int, briefID string) (bool, error) {
 	r := a.files(number)
@@ -212,11 +274,19 @@ func (a *authoringClassifier) authoringOnly(number int, briefID string) (bool, e
 		}
 		return true, nil
 	}
+	if briefRevisionOnly(briefID, r.files) {
+		if a.stderr != nil {
+			fmt.Fprintf(a.stderr, "reconcile: NOTICE — PR #%d names %s but only REVISED it (it changes only the brief's own file, "+
+				"its stream board README and changelog fragments), so it is not a witness that the brief is implemented\n", number, briefID)
+		}
+		return true, nil
+	}
 	return false, nil
 }
 
 // nonDelivery reports whether PR number is NOT a delivery of briefID: the brief declares it a
-// partial delivery (briefdelivery.go, #2703), or it only authored the brief or recorded Evidence. It is the seam the
+// partial delivery (briefdelivery.go, #2703), or it only authored the brief or recorded Evidence, or it changed only
+// documentation for a brief whose deliverables include code (derived-board/12). It is the seam the
 // --backfill match takes, so the two readers that turn a PR into a witness exempt the same PRs.
 func (a *authoringClassifier) nonDelivery(number int, briefID string) (bool, error) {
 	if a.partials.partial(number, briefID) {
@@ -479,6 +549,7 @@ func admitPRWitnesses(in *LifecycleInput, client *ghClient, repo, root string, s
 	boardRoot, found := findBoardRoot(root)
 	if found {
 		cl.partials = readDeclaredPartials(boardRoot, repo)
+		cl.codeBriefs = readCodeBriefs(boardRoot)
 	}
 	// dropAuthoringPRs reads one file list per in-scope open or merged PR;
 	// read exactly those in parallel first, so its walk answers from the cache.

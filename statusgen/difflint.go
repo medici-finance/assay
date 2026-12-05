@@ -5,8 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Differential register lint.
@@ -65,10 +67,20 @@ type diffLintConfig struct {
 	relFromTop  func(root string) (string, error)
 	worktreeFn  func(root, sha string) (dir string, cleanup func(), err error)
 	lintRunner  func(treeRoot string, budget []string, changed, scope string) (problems, notices []string, err error)
+	// baseLintRunner lints the BASE tree; nil falls back to lintRunner. It is
+	// separate because the base run must not see the pull request's event: the
+	// decision-gate delivery check reads the PR from GITHUB_EVENT_NAME and
+	// GITHUB_EVENT_PATH, and applied to the base tree it would report the same
+	// delivery problems there, demoting the head's as "pre-existing on base".
+	baseLintRunner func(treeRoot string, budget []string, changed, scope string) (problems, notices []string, err error)
 	// changedBriefs lists the brief files the head tree adds or edits relative
 	// to baseSHA (head path -> base path, "" when added). A nil seam or an error
 	// makes the notice ratchet could-not-check, never a clean comparison.
 	changedBriefs func(root, baseSHA string) (map[string]string, error)
+	// historicalBriefs names the brief records ("<streamdir>/<file>") whose
+	// findings the head lint summarised as historical, so they are not counted
+	// as compared. Nil means none are.
+	historicalBriefs func(root, baseSHA string) (map[string]bool, error)
 }
 
 // diffLintResult is the parsed outcome of one root's differential run.
@@ -83,6 +95,8 @@ type diffLintResult struct {
 	ratchetIntroduced  []string // head NOTICE lines promoted to PROBLEM
 	ratchetCarried     int      // actionable findings on changed briefs already at the base (stay NOTICE)
 	ratchetExamined    int      // changed briefs the comparison covered
+	ratchetHistorical  int      // changed briefs left out: closed at the base, findings summarised
+	ratchetCountNote   string   // non-empty => the compared count could not be established
 	ratchetUnavailable string   // non-empty => no new-notice comparison was made (never a clean read)
 }
 
@@ -182,7 +196,11 @@ func runDiffLintOne(cfg diffLintConfig) (diffLintResult, error) {
 	defer cleanup()
 
 	baseRoot := filepath.Join(dir, rel)
-	baseProblems, baseNotices, err := cfg.lintRunner(baseRoot, cfg.budget, cfg.changed, cfg.scope)
+	baseRunner := cfg.lintRunner
+	if cfg.baseLintRunner != nil {
+		baseRunner = cfg.baseLintRunner
+	}
+	baseProblems, baseNotices, err := baseRunner(baseRoot, cfg.budget, cfg.changed, cfg.scope)
 	if err != nil {
 		return fail(fmt.Sprintf("base lint against %s failed to execute (%v) — full-strength lint, none demoted", short(baseSHA), err))
 	}
@@ -227,6 +245,18 @@ func runDiffLintOne(cfg diffLintConfig) (diffLintResult, error) {
 	res.ratchetIntroduced = rr.introduced
 	res.ratchetCarried = rr.carried
 	res.ratchetExamined = rr.examined
+	if cfg.historicalBriefs != nil {
+		historical, herr := cfg.historicalBriefs(cfg.root, baseSHA)
+		if herr != nil {
+			res.ratchetCountNote = herr.Error()
+		}
+		for p := range changed {
+			if isBriefPath(p) && historical[recordKeyOfPath(p)] {
+				res.ratchetExamined--
+				res.ratchetHistorical++
+			}
+		}
+	}
 	if len(rr.introduced) > 0 {
 		promoted := map[string]bool{}
 		for _, n := range rr.introduced {
@@ -280,7 +310,13 @@ func emitDiffLintResult(res diffLintResult) int {
 	if res.ratchetUnavailable != "" {
 		fmt.Fprintln(os.Stderr, "diff-lint: notice-ratchet comparison UNAVAILABLE — no new-notice result is claimed")
 	} else {
-		fmt.Fprintf(os.Stderr, "diff-lint: notice-ratchet: %d new actionable notice(s) promoted to PROBLEM across %d changed brief(s), %d already at the base stay NOTICE\n", len(res.ratchetIntroduced), res.ratchetExamined, res.ratchetCarried)
+		fmt.Fprintf(os.Stderr, "diff-lint: notice-ratchet: %d new actionable notice(s) promoted to PROBLEM across %d compared changed brief(s), %d already at the base stay NOTICE\n", len(res.ratchetIntroduced), res.ratchetExamined, res.ratchetCarried)
+		if res.ratchetHistorical > 0 {
+			fmt.Fprintf(os.Stderr, "diff-lint: notice-ratchet: %d changed brief(s) closed at the base not counted as compared — their historical findings are summarised; --all compares them\n", res.ratchetHistorical)
+		}
+		if res.ratchetCountNote != "" {
+			fmt.Fprintf(os.Stderr, "NOTICE: notice-ratchet could-not-check: which changed briefs are historical could not be read (%s) — the compared count may include them\n", res.ratchetCountNote)
+		}
 	}
 	return len(res.introduced) + len(res.ratchetIntroduced)
 }
@@ -324,18 +360,45 @@ func short(sha string) string {
 // ---- production wiring ----
 
 func diffLintProductionConfig(root, baseRef string, budget []string, changed, scope string) diffLintConfig {
+	// The merge-base is resolved once per run: the parent and both inner lints
+	// read the same commit even if the ref moves while the run is going.
+	var (
+		once      sync.Once
+		sha, head string
+		resolved  error
+	)
+	resolve := func(string, string) (string, string, error) {
+		once.Do(func() { sha, head, resolved = productionResolveBase(root, baseRef) })
+		return sha, head, resolved
+	}
+	// Both inner runs decide "closed at the base" against the --diff-base
+	// merge-base, not origin/main. An unresolvable one is passed on as such, so
+	// the inner lookup fails and nothing is summarised as historical.
+	recordBase := func() string {
+		sha, _, err := resolve(root, baseRef)
+		if err != nil || !isObjectID(sha) {
+			return recordBaseUnresolved
+		}
+		return sha
+	}
 	return diffLintConfig{
 		root:        root,
 		baseRef:     baseRef,
 		budget:      budget,
 		changed:     changed,
 		scope:       scope,
-		resolveBase: productionResolveBase,
+		resolveBase: resolve,
 		relFromTop:  productionRelFromTop,
 		worktreeFn:  productionWorktree, // shared with lintaudit.go
-		lintRunner:  productionDiffLintRunner,
+		lintRunner: func(treeRoot string, budget []string, changed, scope string) ([]string, []string, error) {
+			return productionDiffLintRunner(treeRoot, budget, changed, scope, recordBase(), false)
+		},
+		baseLintRunner: func(treeRoot string, budget []string, changed, scope string) ([]string, []string, error) {
+			return productionDiffLintRunner(treeRoot, budget, changed, scope, recordBase(), true)
+		},
 
-		changedBriefs: productionChangedBriefs,
+		changedBriefs:    productionChangedBriefs,
+		historicalBriefs: productionHistoricalBriefs,
 	}
 }
 
@@ -345,7 +408,7 @@ func productionResolveBase(root, baseRef string) (string, string, error) {
 	if strings.TrimSpace(baseRef) == "" {
 		baseRef = remoteMainRef
 	}
-	head, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	head, err := gitHeadOutput(root)
 	if err != nil {
 		return "", "", fmt.Errorf("rev-parse HEAD: %w", err)
 	}
@@ -359,7 +422,7 @@ func productionResolveBase(root, baseRef string) (string, string, error) {
 // productionRelFromTop returns root's path relative to its git worktree top, so
 // the same subpath can be addressed inside the materialised base worktree.
 func productionRelFromTop(root string) (string, error) {
-	top, err := exec.Command("git", "-C", root, "rev-parse", "--show-toplevel").Output()
+	top, err := repoTopLevel(root)
 	if err != nil {
 		return "", fmt.Errorf("rev-parse --show-toplevel: %w", err)
 	}
@@ -380,12 +443,17 @@ func productionRelFromTop(root string) (string, error) {
 // deliberately ignored: a base or head tree legitimately reports problems, and
 // the differential is a set comparison, not an exit-code relay. A genuine
 // inability to execute the binary is surfaced as an error.
-func productionDiffLintRunner(treeRoot string, budget []string, changed, scope string) ([]string, []string, error) {
-	exe, err := os.Executable()
+//
+// base marks the run against the BASE tree. That run gets the inherited
+// environment minus the pull request event (withoutPREvent): the PR being
+// linted is the head's delivery, never the base's. This only narrows the
+// environment the function already inherits; it adds no new reader of it.
+func productionDiffLintRunner(treeRoot string, budget []string, changed, scope, recordBase string, base bool) ([]string, []string, error) {
+	exe, err := diffLintExeFn()
 	if err != nil {
 		exe = "statusgen"
 	}
-	args := []string{"--root", treeRoot, "--lint"}
+	args := []string{"--root", treeRoot, "--lint", "--record-base", recordBase}
 	if lintDetailAll {
 		// Forwarded only when the caller passed --all: the inner head lint's
 		// notices are what this run prints, so without --all they are the bounded
@@ -404,6 +472,9 @@ func productionDiffLintRunner(treeRoot string, budget []string, changed, scope s
 		args = append(args, "--scope", scope)
 	}
 	cmd := exec.Command(exe, args...)
+	if base {
+		cmd.Env = withoutPREvent(cmd.Environ())
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		// exec.ExitError means the binary ran and exited non-zero (the normal
@@ -423,4 +494,26 @@ func productionDiffLintRunner(treeRoot string, budget []string, changed, scope s
 		}
 	}
 	return problems, notices, nil
+}
+
+// diffLintExeFn names the binary the differential re-runs; tests point it at a
+// built statusgen so the parent side (this process) is the code under test.
+var diffLintExeFn = os.Executable
+
+// prEventVars are the variables the decision-gate delivery check reads the
+// pull request from (prDeliveryFromEvent).
+var prEventVars = []string{"GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH"}
+
+// withoutPREvent returns env without the pull request event variables, so the
+// base-tree lint of a differential run is never judged against the head's PR.
+func withoutPREvent(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if slices.Contains(prEventVars, name) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }

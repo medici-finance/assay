@@ -17,11 +17,15 @@
         "containers": [
           {
             "name": "the-desk",
-            "image": "REQUIRES_BUILT_CANDIDATE_IMAGE",
+            "image": "ghcr.io/medici-finance/assay/the-desk:v1.0.97@sha256:9e2dabc4f4e3e74663a2433fb3a714b8e42f1bbcc3457aafe7b69ee99c0f5439",
             "args": [
               "/usr/local/bin/desk-session"
             ],
             "env": [
+              {
+                "name": "GODEBUG",
+                "value": "multipathtcp=0"
+              },
               {
                 "name": "ASSAY_COMPAT_LAUNCH_ID",
                 "value": "REQUIRES_PREPARED_LAUNCH_DIGEST"
@@ -78,11 +82,15 @@
         "containers": [
           {
             "name": "intake-desk",
-            "image": "REQUIRES_BUILT_CANDIDATE_IMAGE",
+            "image": "ghcr.io/medici-finance/assay/intake-desk:v1.0.97@sha256:aa3d0513df68a114a6bc1aac9b2b67bdc1ce3da07892c7227aa0d18bf8251667",
             "args": [
               "/usr/local/bin/desk-session"
             ],
             "env": [
+              {
+                "name": "GODEBUG",
+                "value": "multipathtcp=0"
+              },
               {
                 "name": "ASSAY_COMPAT_LAUNCH_ID",
                 "value": "REQUIRES_PREPARED_LAUNCH_DIGEST"
@@ -139,11 +147,15 @@
         "containers": [
           {
             "name": "worker-desk",
-            "image": "REQUIRES_BUILT_CANDIDATE_IMAGE",
+            "image": "ghcr.io/medici-finance/assay/worker-desk:v1.0.97@sha256:150a5c00ee4b351aca5257340e73117e3eb4e1fa4bba2a4a74875cc1e563a1f1",
             "args": [
               "/usr/local/bin/desk-session"
             ],
             "env": [
+              {
+                "name": "GODEBUG",
+                "value": "multipathtcp=0"
+              },
               {
                 "name": "ASSAY_COMPAT_LAUNCH_ID",
                 "value": "REQUIRES_PREPARED_LAUNCH_DIGEST"
@@ -200,11 +212,15 @@
         "containers": [
           {
             "name": "pr-review-desk",
-            "image": "REQUIRES_BUILT_CANDIDATE_IMAGE",
+            "image": "ghcr.io/medici-finance/assay/pr-review-desk:v1.0.97@sha256:f702172afaf0454c311a3ee4cf551b2a64969bedaf5f2c1a9505d3d2c1bac1c5",
             "args": [
               "/usr/local/bin/desk-session"
             ],
             "env": [
+              {
+                "name": "GODEBUG",
+                "value": "multipathtcp=0"
+              },
               {
                 "name": "ASSAY_COMPAT_LAUNCH_ID",
                 "value": "REQUIRES_PREPARED_LAUNCH_DIGEST"
@@ -261,11 +277,15 @@
         "containers": [
           {
             "name": "verify-desk",
-            "image": "REQUIRES_BUILT_CANDIDATE_IMAGE",
+            "image": "ghcr.io/medici-finance/assay/verify-desk:v1.0.97@sha256:46e5820345046fb4dbe3aba0d9f553f62891715fc32cd952527802b177db9dca",
             "args": [
               "/usr/local/bin/desk-session"
             ],
             "env": [
+              {
+                "name": "GODEBUG",
+                "value": "multipathtcp=0"
+              },
               {
                 "name": "ASSAY_COMPAT_LAUNCH_ID",
                 "value": "REQUIRES_PREPARED_LAUNCH_DIGEST"

@@ -40,7 +40,7 @@ func (c *Cell) commsPreflight() (bool, error) {
 	if err != nil || cfg == nil {
 		return false, err
 	}
-	if c.KindOverride != "" && c.Env.GetOr("CELL_KIND", "k8s") != "house" {
+	if c.KindOverride != "" && !houseMechanicsKind(c.Env.GetOr("CELL_KIND", "k8s")) {
 		return false, fmt.Errorf("comms requires a persisted house cell kind")
 	}
 	if _, err := c.commsCommands(); err != nil {

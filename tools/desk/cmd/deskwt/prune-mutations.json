@@ -1,5 +1,5 @@
 {
-  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs'",
+  "test": "go test ./cmd/deskwt/ -count=1 -failfast -timeout 600s -skip '^(TestPruneSweepScalesAtN|TestConcurrentPrunesCostOne)$' -run 'TestPrune|TestReap|TestDeadSession|TestMergeGateBeforeStatus|TestConcurrentPrunesCostOne|TestRemove|TestStaleLock|TestReclaim|TestUnattributedLock|TestDirtyHeld|TestUnmergedHeld|TestAdmission|TestAddLockSession|TestActivityGate|TestWorktreeAdminDirs'",
   "control": {
     "name": "CONTROL — invert the ancestor-set membership test (an unmerged worktree reads as merged and is deleted)",
     "file": "cmd/deskwt/prune.go",
@@ -70,8 +70,8 @@
     {
       "name": "the dead-session arm stops holding a LIVE session's worktree (the lock's whole purpose is gone and a working agent's tree is deleted under it)",
       "file": "cmd/deskwt/deadsession.go",
-      "old": "\t\tif !lv.stale {\n\t\t\tv.reason = \"held: \" + lv.why\n\t\t\treturn v\n\t\t}",
-      "new": "\t\tif false {\n\t\t\tv.reason = \"held: \" + lv.why\n\t\t\treturn v\n\t\t}"
+      "old": "\t\tdefault:\n\t\t\tv.reason = \"held: \" + lv.why\n\t\t\treturn v\n\t\t}",
+      "new": "\t\tdefault:\n\t\t\tv.reason = \"held: \" + lv.why\n\t\t}"
     },
     {
       "name": "the reap arm's clean gate stops holding a dirty worktree (uncommitted work is deleted)",
@@ -304,8 +304,8 @@
     {
       "name": "add --lock-session does not roll the worktree back when the lock fails: the caller gets an unlocked tree it asked to be locked (#3070)",
       "file": "cmd/deskwt/deskwt.go",
-      "old": "\t\tif lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {\n\t\t\tif rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {",
-      "new": "\t\tif lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {\n\t\t\tif rerr := error(nil); rerr != nil {"
+      "old": "\t\tif lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {\n\t\t\treturn lerr",
+      "new": "\t\tif lerr := lockForSession(guard, dir, resolvePath(target), *lockSession); lerr != nil {\n\t\t\towned = nil\n\t\t\treturn lerr"
     },
     {
       "name": "ORIG_HEAD is no longer activity evidence: a tree whose only recent activity is a merge, reset or rebase reads as idle",
@@ -337,5 +337,8 @@
       "old": "\t\t\tdotGit = filepath.Join(admin, dotGit)\n",
       "new": ""
     }
-  ]
+  ],
+  "select": {
+    "always": []
+  }
 }

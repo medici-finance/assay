@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
 )
 
 // writeguard does NOT call deskkit.Guard() — it is a PreToolUse deny hook
@@ -61,6 +61,12 @@ func main() {
 		// its own dangerous-command policy through an exported variable. ciEligible=false
 		// says so even when GITHUB_ACTIONS is set.
 		deskkit.SetToolClass(deskkit.ClassForTool(false))
+		// A peer cell's window (#5877): the cell identity marker is checked FIRST,
+		// before the echo and the activation check, and a refusal denies on exit 0 — the only
+		// outcome that blocks. Neither the fail-open error path nor exit 6 is reachable then.
+		if reason := cellIdentityGate(); reason != "" {
+			return emitDeny(reason)
+		}
 		// P3: echo the effective roster once per run, like every other tool that reads a
 		// configured control surface. It goes to stderr, which a PreToolUse hook exiting 0
 		// does not surface to the user — so the visibility is there for a debug run and
@@ -81,21 +87,28 @@ func main() {
 			return 0
 		}
 		if v.Block {
-			var out hookOutput
-			out.HookSpecificOutput.HookEventName = "PreToolUse"
-			out.HookSpecificOutput.PermissionDecision = "deny"
-			out.HookSpecificOutput.PermissionDecisionReason = v.Reason
-			enc, err := json.Marshal(out)
-			if err != nil {
-				// Last-resort blocking path; only reachable if marshaling a
-				// plain struct fails, but keep the guard from silently allowing.
-				fmt.Fprintln(os.Stderr, v.Reason)
-				return 2
-			}
-			fmt.Println(string(enc))
+			return emitDeny(v.Reason)
 		}
 		return 0
 	}))
+}
+
+// emitDeny prints the PreToolUse deny envelope for reason and returns exit 0, the code on
+// which the harness parses it.
+func emitDeny(reason string) int {
+	var out hookOutput
+	out.HookSpecificOutput.HookEventName = "PreToolUse"
+	out.HookSpecificOutput.PermissionDecision = "deny"
+	out.HookSpecificOutput.PermissionDecisionReason = reason
+	enc, err := json.Marshal(out)
+	if err != nil {
+		// Last-resort blocking path; only reachable if marshaling a
+		// plain struct fails, but keep the guard from silently allowing.
+		fmt.Fprintln(os.Stderr, reason)
+		return 2
+	}
+	fmt.Println(string(enc))
+	return 0
 }
 
 func run(stdin io.Reader) (Verdict, error) {
@@ -106,6 +119,30 @@ func run(stdin io.Reader) (Verdict, error) {
 	var in hookInput
 	if err := json.Unmarshal(data, &in); err != nil {
 		return Verdict{}, err
+	}
+	// The ambient forge-credential refusal (#4821) runs right after the Bash
+	// input is decoded and BEFORE checkout discovery: it guards a credential,
+	// not a path, so a session outside any git checkout is refused the same.
+	// A tool_input that does not decode stays a no-decision error (fail open),
+	// exactly as it was in the switch below.
+	// The Bash call is classified once here and the same value is evaluated
+	// below: the classification reads only the call and the hook's own
+	// context (cwd, home, environment), none of which discovery changes.
+	var bash bashToolInput
+	var classified *classifiedCall
+	if in.ToolName == "Bash" {
+		if err := json.Unmarshal(in.ToolInput, &bash); err != nil {
+			return Verdict{}, err
+		}
+		if bash.Command != "" && deskSession() {
+			classified = classifyCall(in.ToolName, bash.Command, in.Cwd)
+			if v, refused := ambientTokenRefusal(classified); refused {
+				return v, nil
+			}
+			if v, refused := ghFilterRefusal(classified); refused {
+				return v, nil
+			}
+		}
 	}
 
 	projectDir := os.Getenv("CLAUDE_PROJECT_DIR")
@@ -151,11 +188,7 @@ func run(stdin io.Reader) (Verdict, error) {
 			target = fi.NotebookPath
 		}
 	case "Bash":
-		var bi bashToolInput
-		if err := json.Unmarshal(in.ToolInput, &bi); err != nil {
-			return Verdict{}, err
-		}
-		target = bi.Command
+		target = bash.Command // decoded above
 	default:
 		return Verdict{}, nil
 	}
@@ -163,7 +196,7 @@ func run(stdin io.Reader) (Verdict, error) {
 		return Verdict{}, nil
 	}
 
-	v, _, _ := cfg.evaluate(in.ToolName, target)
+	v, _, _ := cfg.evaluateWith(classified, in.ToolName, target)
 	return v, nil
 }
 

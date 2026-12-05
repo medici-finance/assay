@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
 )
 
 // deskprStderr is the seam for warnIfConflicting's advisory output and run()'s terminal
@@ -74,7 +74,9 @@ func (a *auditCtx) log(result, detail string) {
 		h := a.head
 		headp = &h
 	}
-	_ = deskkit.Log(deskkit.Entry{
+	// Every deskpr verb (create/update/edit) is an outward mutating act, so its terminal row
+	// renews a fresh HEARTBEAT lease on success (#6510); dry runs and noops are not ResultOK.
+	_ = deskkit.LogOutwardAct(deskkit.Entry{
 		Tool:       "deskpr",
 		Verb:       a.verb,
 		Result:     result,
@@ -142,7 +144,7 @@ func cmdCreate(args []string) (err error) {
 	bodyMin := fs.String("body-min", "", "one-line PR body (alternative to --body-file)")
 	base := fs.String("base", "main", "base branch")
 	root := fs.String("root", ".", "repo root the Brief: trailer resolves against (docs/streams under it)")
-	scanOverride := fs.String(deskkit.ScanOverrideFlag, "", "override a secret-scan refusal, stating why; writes an audit row (tool, surface digest, reason, identity)")
+	applyOverride, scanOverride := deskkit.RegisterOutboundOverride(fs, "deskpr", "create")
 	explain := fs.Bool("explain", false, "on a secret-scan refusal, also print a scan-explain line naming the rule id and line number (never the offending span)")
 	decided := fs.String("decided", "", "path to a file declaring desk-taken decisions (decision:/alternative:/cost: triples, one item per numbered line) — writes the `## Desk-decided` block into the body and applies the desk-decided label; a PR that only transcribes recorded rulings passes none of this")
 	check := fs.Bool("check", false, "run every LOCAL gate (flags, branch state, the Brief:/Authors:/Issue: trailer, the secret scan, the public-repo self-containment scan, the push-transport gate, the publish-identity gate) and stop BEFORE minting a token or opening any connection — exit 0 only when every local gate passed; a category this cannot decide offline is reported, by name, as not checked")
@@ -169,6 +171,11 @@ func cmdCreate(args []string) (err error) {
 		if verr := deskkit.ValidateScanOverride(*scanOverride); verr != nil {
 			return verr
 		}
+	}
+	// #5914: hand the reason to the process outbound context too, so the checking Forge's
+	// own scan of every write this verb makes honours the override this verb records.
+	if aerr := applyOverride(); aerr != nil {
+		return aerr
 	}
 	if strings.TrimSpace(*title) == "" {
 		return deskkit.SchemaRefusal("deskpr", "--check", "refused: --title is required")
@@ -209,6 +216,13 @@ func cmdCreate(args []string) (err error) {
 	trailerIssue, terr := requireTrailer(body, *root, dir)
 	if terr != nil {
 		return terr
+	}
+	// #4795: a delivery trailer's brief id leads the PR title unless the title already names
+	// it. Done once the trailer has parsed and resolved, so every later gate (the secret and
+	// self-containment scans, the create itself) reads the title that will actually be used.
+	if pt := prefixTitleWithBrief(*title, body); pt != *title {
+		*title = pt
+		fmt.Fprintf(deskprStderr, "deskpr: PR title prefixed with its brief id: %s\n", pt)
 	}
 	// Decision-gate banner (lifecycle-v1 §4.5): a PR delivering a gate: human brief
 	// carries a fixed banner naming its decision issue and whether it is ruled. Inserted
@@ -309,9 +323,11 @@ func cmdCreate(args []string) (err error) {
 	if *check {
 		ac.successResult = deskkit.ResultDryRun
 		ac.detail = "check: every local gate passed"
+		fmt.Printf("check: title: %s\n", *title)
 		fmt.Println("check: ok — every local gate passed; no connection opened, nothing pushed. " +
 			"Not checked (needs the forge, not run here): an existing open PR on this branch, " +
-			"the outward-write rate limit, the public-repo authorization gate, and the publish-identity range against the live destination branch.")
+			"the outward-write rate limit, the public-repo authorization gate (--check-remote runs it, read-only), " +
+			"and the publish-identity range against the live destination branch.")
 		return nil
 	}
 
@@ -342,8 +358,8 @@ func cmdCreate(args []string) (err error) {
 	}
 
 	// Public-repo gate: refuse an outward write unless the repo is authorized.
-	// The authorization is repository-scoped (a listed `:public` allowed-repos entry,
-	// or private) — see deskkit.PublicRepoGate. A create no longer needs an issue/PR
+	// The authorization is repository-scoped (a listed `:public` or `:internal`
+	// allowed-repos entry at least as exposed as the live visibility, or private) — see deskkit.PublicRepoGate. A create no longer needs an issue/PR
 	// number: the former per-item `+1` on `trailerIssue` is gone, which is exactly what
 	// makes the FIRST pull request on a listed public repo openable (a brief-carrying
 	// create has no issue number and used to fail closed here). `trailerIssue` is still
@@ -451,7 +467,7 @@ func cmdCreate(args []string) (err error) {
 //
 // Why this matters (#770): GitHub skips `pull_request` Actions runs on a PR whose merge
 // state is CONFLICTING, so a conflicted PR sits at zero check-runs indefinitely. That
-// zero reads identically to "checks haven't started yet" on the pr-review-desk and any
+// zero reads identically to "checks haven't started yet" on the review-desk and any
 // board, so a conflicted PR silently stalls — exactly what happened to #749/#750, which
 // were correct code stuck only on a rebase no one was told to do.
 //
@@ -507,7 +523,7 @@ func cmdUpdate(args []string) (err error) {
 
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
 	fs.SetOutput(new(strings.Builder))
-	scanOverride := fs.String(deskkit.ScanOverrideFlag, "", "override a secret-scan refusal, stating why; writes an audit row (tool, surface digest, reason, identity)")
+	applyOverride, scanOverride := deskkit.RegisterOutboundOverride(fs, "deskpr", "update")
 	root := fs.String("root", ".", "repo root the Brief: trailer resolves against (docs/streams under it)")
 	explain := fs.Bool("explain", false, "on a secret-scan refusal, also print a scan-explain line naming the rule id and line number (never the offending span)")
 	check := fs.Bool("check", false, "run every LOCAL gate (flags, branch state, the secret scan, the push-transport gate, the publish-identity gate) and stop BEFORE minting a token or opening any connection; the Brief:/Authors:/Issue: trailer lives on the EXISTING PR's forge-held body and is reported not checked, by name, rather than skipped silently")
@@ -545,6 +561,11 @@ func cmdUpdate(args []string) (err error) {
 		if verr := deskkit.ValidateScanOverride(*scanOverride); verr != nil {
 			return verr
 		}
+	}
+	// #5914: hand the reason to the process outbound context too, so the checking Forge's
+	// own scan of every write this verb makes honours the override this verb records.
+	if aerr := applyOverride(); aerr != nil {
+		return aerr
 	}
 	dir, gerr := getwd()
 	if gerr != nil {
@@ -755,7 +776,8 @@ func cmdUpdate(args []string) (err error) {
 	}
 
 	// Public-repo gate: refuse an outward write unless the repo is authorized
-	// (private, or a listed :public allowed-repos entry — see deskkit.PublicRepoGate).
+	// (private, or a listed allowed-repos entry whose :public or :internal tag is at least
+	// as exposed as the live visibility — see deskkit.PublicRepoGate).
 	owner, name := splitOwnerRepo(facts.repo)
 	// The gate's visibility read goes through the SAME forge backend already resolved above
 	// (forgeForFn's fg) — never a second, hardcoded GitHub-only client (assay#1054): a
@@ -777,9 +799,19 @@ func cmdUpdate(args []string) (err error) {
 		// one); the tracking ref for the PR head branch is still recorded (push.go recordPushed).
 		spec.srcRef, spec.dstBranch = "HEAD", pushDest
 	}
+	var upToDate bool
+	spec.upToDate = &upToDate
 	ac.writeAttempted = true
 	if pushErr := pushFn(spec); pushErr != nil {
 		return pushErr
+	}
+	// The remote already held this head (pushed earlier by another path, so AlreadyDone had no
+	// update row for it): nothing moved, so the row is a noop and renews no lease (#6510).
+	if upToDate {
+		ac.successResult = deskkit.ResultNoop
+		ac.detail = "head already on the remote for " + pr.URL
+		fmt.Printf("noop: %s already on the remote for %s\n", shortSHA(facts.head), pr.URL)
+		return nil
 	}
 	// Post-update mergeable check (#1264): the push moved the head, so GitHub recomputes
 	// mergeability. A push that lands the PR in CONFLICTING gets zero pull_request runs at
@@ -977,7 +1009,7 @@ func preflightOpts(dir, base string, allowDetached bool, detachedMsg string, req
 	}
 	repo, rerr := parseRepo(originURL)
 	if rerr != nil {
-		return nil, deskkit.Unverifiable("cannot parse origin repo from "+originURL, rerr)
+		return nil, deskkit.Unverifiable("cannot parse origin repo", rerr)
 	}
 	if !deskkit.IsAllowedRepo(repo) {
 		return nil, deskkit.Refused("refused: origin " + repo + " is not in the desk-tools repo set")
@@ -1107,8 +1139,18 @@ func scanWrite(f *gitFacts, title, verb, override string) error {
 	//     hard stop with no audited way through. Narrowing it to the added direction
 	//     removes that class while catching an added forged attribution exactly as
 	//     before.
-	if err := scanWith("branch diff vs "+f.defaultRef, deskkit.ScanSurfaceSecrets,
-		[]byte(stripDiffMetaLines(diff))); err != nil {
+	//
+	// #3196: the stripped text and its line index come from one pass, and a finding
+	// on that text is mapped back to the file, the line in it and the side before it is
+	// reported. The bytes scanned and the verdict are what they were; only where the
+	// refusal points changes. The location is added AFTER HandleScanRefusal has classified
+	// the refusal, so an author-chosen path can never steer that classification.
+	stripped, refs := deskkit.DiffLineIndex(diff)
+	scanDiff := func(surface string, content []byte) error {
+		return deskkit.ScanDiffSecrets(surface, content, refs)
+	}
+	if err := locateDiffFinding(scanWith("branch diff vs "+f.defaultRef, scanDiff,
+		[]byte(stripped)), refs); err != nil {
 		return err
 	}
 	if err := scanWith("added lines of branch diff vs "+f.defaultRef, deskkit.ScanSurfaceRulingClaim,
@@ -1153,13 +1195,6 @@ func pushRole() string {
 	return "worker"
 }
 
-// reHunkHeader matches the deterministic RANGE part of a unified-diff hunk header —
-// `@@ -27,5 +27,5 @@` — and nothing after it. Group 1 is the part that is kept; whatever
-// follows on the line is git's funcname (see stripDiffMetaLines). Written to be strict:
-// if a line does not match, it is kept WHOLE and scanned, so a malformed or unfamiliar
-// header can only ever cause MORE scanning, never less.
-var reHunkHeader = regexp.MustCompile(`^(@@ -[0-9]+(?:,[0-9]+)? \+[0-9]+(?:,[0-9]+)? @@)`)
-
 // stripDiffMetaLines drops git-GENERATED text from a unified diff, leaving every line of
 // author content intact for BodyCheck. Two kinds of generated text:
 //
@@ -1197,43 +1232,71 @@ var reHunkHeader = regexp.MustCompile(`^(@@ -[0-9]+(?:,[0-9]+)? \+[0-9]+(?:,[0-9
 //     diff) is NOT mistaken for a `+++ b/...` header -- inside a hunk the scanner is
 //     out of header mode, so every line is kept and scanned by BodyCheck. The same holds
 //     for a content line beginning `@@`: in a real diff it carries a ` `/`+`/`-` marker,
-//     so it never matches reHunkHeader's `^@@ ` anchor.
+//     so it never matches the hunk-header range pattern's `^@@ ` anchor.
 //   - A diff quoted in documentation (no `^diff --git ` lines) is never stripped -- the
 //     scanner never enters header mode, and the funcname strip is gated on that same
 //     signal, so a prose-quoted hunk header is scanned as the prose it is.
+//
+// The strip itself lives in deskkit.DiffLineIndex (#3196), the diff owner the
+// outbound check already uses, so the scanned text and the index that maps a finding back
+// to its file, line and side come from one pass. This is its text half, kept for callers
+// that need no location.
 func stripDiffMetaLines(diff string) string {
-	lines := strings.Split(diff, "\n")
-	kept := make([]string, 0, len(lines))
-	inHeader, isGitOutput := false, false
-	for _, ln := range lines {
-		if strings.HasPrefix(ln, "diff --git ") {
-			inHeader, isGitOutput = true, true
-			continue
-		}
-		if inHeader && strings.HasPrefix(ln, "@@ ") {
-			inHeader = false
-		}
-		if inHeader {
-			continue
-		}
-		if isGitOutput {
-			if m := reHunkHeader.FindStringSubmatch(ln); m != nil {
-				ln = m[1]
-			} else if len(ln) > 0 && (ln[0] == '+' || ln[0] == '-' || ln[0] == ' ') {
-				// Strip the unified-diff line marker (+/-/space): it is diff SYNTAX glued to
-				// the content, not part of it. Leaving it glued caused false refusals when the
-				// marker joined otherwise-clean content (an added line
-				// `+/tools/approvalguard/approvalguard` — the leading `+` made isPathLike's
-				// "no +/=" rule reject an otherwise word-shaped 34-char path). Stripping the
-				// one marker CANNOT weaken detection — the real content is what we want to
-				// scan, and `+ghp_…` / `+<base64-secret>` still match once the `+` is gone —
-				// while removing the whole "diff marker glued to content" false-positive class.
-				ln = ln[1:]
-			}
-		}
-		kept = append(kept, ln)
+	stripped, _ := deskkit.DiffLineIndex(diff)
+	return stripped
+}
+
+// locateDiffFinding rewrites a branch-diff scan refusal so it names where the offending
+// line lives: `<path>:<line> (<side>)`, the line counted in the file at that side (head for
+// added and context lines, base for removed lines). The scanner reports a line of the
+// stripped diff text, which matches no line anyone can open (#3196). refs is the index
+// DiffLineIndex built with that text.
+//
+// Only the location changes. The refusal keeps its exit code and its message (the location
+// is inserted before a trailing override hint, or appended when there is none), and the
+// finding keeps its rule, length and redacted shape, so --explain sees what it saw before.
+// A line the index cannot number is reported as an unknown line and never guessed. An
+// error that carries no finding passes through.
+//
+// It runs on HandleScanRefusal's RESULT, never on its input: the path is author-chosen
+// text, and HandleScanRefusal classifies a refusal by substrings of its message, so a
+// location appended first could change which override path the refusal takes. The path
+// is printed through deskkit.DisplayPath, so control and bidi characters in it are quoted.
+func locateDiffFinding(err error, refs []deskkit.DiffLineRef) error {
+	var de *deskkit.DeskError
+	if !errors.As(err, &de) || de.Finding == nil {
+		return err
 	}
-	return strings.Join(kept, "\n")
+	f := de.Finding
+	ref := deskkit.DiffLineRef{}
+	if f.Line >= 1 && f.Line <= len(refs) {
+		ref = refs[f.Line-1]
+	}
+	line := ref.FileLine
+	where := "unknown file"
+	if ref.Path != "" {
+		where = deskkit.DisplayPath(ref.Path)
+	}
+	if line > 0 {
+		where += ":" + strconv.Itoa(line)
+	} else {
+		where += " (unknown line)"
+	}
+	if ref.Side != "" {
+		where += " (" + string(ref.Side) + ")"
+	}
+	located := *f
+	located.Line, located.Path, located.Side = line, ref.Path, string(ref.Side)
+	out := *de
+	out.Msg = de.Msg + " — at " + where
+	for _, hint := range []string{deskkit.OverrideHint(deskkit.OverrideByFlag), deskkit.OverrideHint(deskkit.OverrideByEnv)} {
+		if strings.HasSuffix(de.Msg, hint) {
+			out.Msg = strings.TrimSuffix(de.Msg, hint) + " — at " + where + hint
+			break
+		}
+	}
+	out.Finding = &located
+	return &out
 }
 
 // addedDiffLines extracts the ADDED content lines of a unified diff — the lines this
@@ -1258,7 +1321,7 @@ func stripDiffMetaLines(diff string) string {
 //   - text that never presents a `diff --git ` line is not git-diff output at all; it
 //     is returned WHOLE, so a malformed or unfamiliar input can only ever cause MORE
 //     scanning, never less — the same fail-open-toward-scanning posture as
-//     reHunkHeader's strictness.
+//     the hunk-header range pattern's strictness.
 func addedDiffLines(diff string) string {
 	lines := strings.Split(diff, "\n")
 	kept := make([]string, 0, len(lines))
@@ -1319,13 +1382,23 @@ func parseRepo(raw string) (string, error) {
 // issue) — and 0 for the exempt scan carrier likewise. The create path uses it only as the
 // self-containment scan's number hint (SelfContainOpts.NumberHint). It is NOT an input to
 // the public-repo write gate: deskkit.PublicRepoGate is repository-scoped (an explicit
-// `:public` allowed-repos entry agreeing with the live visibility) and takes no number.
+// `:public` or `:internal` allowed-repos entry at least as exposed as the live visibility) and
+// takes no number.
+// isScanCarrierBody reports whether body is the machine-written scan carrier: the
+// deskkit.ScanBodyMarker at its head (leading whitespace aside). It is the one predicate for
+// the carve-out, shared by requireTrailer (which skips validation for it), trailerLink in
+// edit.go and briefTitleID (which read no link from it), so the three cannot disagree on
+// which body is exempt.
+func isScanCarrierBody(body []byte) bool {
+	return strings.HasPrefix(strings.TrimLeft(string(body), " \t\r\n"), deskkit.ScanBodyMarker)
+}
+
 func requireTrailer(body []byte, root, dir string) (int, error) {
 	// Head-anchored, not a whole-body substring: the emitter writes ScanBodyMarker as
 	// the FIRST line (deskkit.ScanPRBody), so the exemption matches it only at the body
 	// head. A body that merely quotes the marker somewhere in its prose is NOT exempt —
 	// this keeps the carve-out keyed to genuinely emitter-produced carrier bodies.
-	if strings.HasPrefix(strings.TrimLeft(string(body), " \t\r\n"), deskkit.ScanBodyMarker) {
+	if isScanCarrierBody(body) {
 		return 0, nil
 	}
 	trs, err := deskkit.ParseTrailers(body)
@@ -1359,6 +1432,11 @@ func requireTrailer(body []byte, root, dir string) (int, error) {
 	// against the real process cwd would silently miss the fixture.
 	if !filepath.IsAbs(root) {
 		root = filepath.Join(dir, root)
+	}
+	if deskkit.NegotiatedWorkSyntax(trs[0].Value) {
+		// Resolve against the immutable owning source before any legacy reducer.
+		// The operation remains held until its full reader set is qualified.
+		return 0, deskkit.CheckLocalWorkTrailer(body, root)
 	}
 	if trs[0].Kind == deskkit.TrailerAuthors {
 		ids, aerr := deskkit.SplitAuthorsTrailer(trs[0].Value)

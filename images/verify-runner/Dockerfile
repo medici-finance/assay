@@ -23,7 +23,7 @@
 #
 # One reference for both stages: git is built against the libraries of the very
 # image it ships in, so the two stages cannot be bumped apart.
-ARG RUNNER_BASE=golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5
+ARG RUNNER_BASE=golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
 
 # ---- git, built from the fleet's pinned upstream release -----------------
 # Its own stage, so the -dev packages never reach the final image. The tarball
@@ -31,8 +31,8 @@ ARG RUNNER_BASE=golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e
 # copied from containers/base/Dockerfile; to bump it, follow the "To bump" note
 # above that file's gitbuild stage and change both Dockerfiles in one change.
 FROM ${RUNNER_BASE} AS gitbuild
-ARG GIT_VERSION=2.56.0
-ARG GIT_TARBALL_SHA256=26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3
+ARG GIT_VERSION=2.56.1
+ARG GIT_TARBALL_SHA256=f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
 ENV DEBIAN_FRONTEND=noninteractive
 RUN set -eux; \
     apt-get update; \
@@ -128,45 +128,87 @@ RUN set -eu; \
     test "$(kubeconform -v)" = v0.8.0; \
     test "$(gitleaks version)" = 8.30.1
 
-# Go module cache for tools/desk (which also holds the gopkg.in/yaml.v3 module
-# the containers/k8s YAML adapter runs on) and for statusgen, which tools/desk
-# tests build from source. Only module files are copied; the downloads are
-# checked against each module's go.sum. Rows need no proxy, and the cache stays
-# read-only and world-readable for a non-root row user.
+# mikefarah yq (#5531), the Go YAML processor rows call as `yq` to convert Job
+# templates and fixtures; check.py proves it runs and is the mikefarah build.
+# It is a single static binary, not an archive: the download is compared with
+# the sha256 pinned below for this platform before it is installed, and a
+# mismatch, an unpinned platform or a version other than v4.54.1 fails the
+# build. Each sha256 is the SHA-256 column of the upstream release's checksums
+# file, matched against the downloaded asset when it was pinned. Risk summary:
+# issue #5531. tools/desk/internal/deskkit/verifyrunner_yq_test.go holds the pin
+# and the check in place.
+RUN set -eu; \
+    case "${TARGETARCH:-}" in \
+      amd64) yq_sha=8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f ;; \
+      arm64) yq_sha=189088da0c6429ec5178dfaab1a114805f6cab0b61b165ab236efedf1d57a71b ;; \
+      *) echo "verify-runner: no pinned yq checksum for '${TARGETARCH:-}'" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /tmp/yq \
+      "https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_${TARGETARCH}"; \
+    echo "${yq_sha}  /tmp/yq" | sha256sum -c -; \
+    install -o 0 -g 0 -m 0755 /tmp/yq /usr/local/bin/yq; \
+    rm -f /tmp/yq; \
+    test "$(yq --version)" = 'yq (https://github.com/mikefarah/yq/) version v4.54.1'
+
+# Go module cache for every module root the manifest below lists: tools/desk
+# (which also requires the gopkg.in/yaml.v3 module the containers/k8s YAML
+# adapter runs on), statusgen, which tools/desk tests build from source, and
+# each other tracked module with requirements of its own, so a row that builds
+# qualgen or workflow offline resolves too. Only module files are copied; the
+# downloads are checked against each module's go.sum. Rows need no proxy, and
+# the cache stays read-only and world-readable for a non-root row user.
+#
+# The roots come from the source's own images/verify-runner/go-module-roots.txt,
+# copied in and read by the loop below: it is the one list, also read by
+# `statusgen verifyrun --open-bracket --module-cache`, so no root is named here.
 #
 # The cache matches the go.mod files of THIS build's source. A tree verified
 # later may require versions this cache does not hold, and offline rows cannot
-# fetch them (#4683). go-module-roots.txt records the roots baked here, one per
-# line; a container-netns `statusgen verifyrun` reads it, compares each root's
-# go.mod in the verified tree with this cache, and records a row that stops on
-# a missing module as could-not-run, naming the module and both versions.
-# Every root downloaded below is listed in it, and only those.
+# fetch them (#4683). The open step therefore downloads the verified tree's own
+# module set into a fresh cache that the run mounts read-only over /go/pkg/mod.
+# A run without that mount still reads go-module-roots.txt, compares each
+# root's go.mod in the verified tree with this cache, and records a row that
+# stops on a missing module as could-not-run, naming the module and both
+# versions.
 ENV GOMODCACHE=/go/pkg/mod
+COPY --chmod=0644 images/verify-runner/go-module-roots.txt /usr/local/share/verify-runner/go-module-roots.txt
 COPY tools/desk/go.mod tools/desk/go.sum /tmp/modsrc/tools/desk/
 COPY statusgen/go.mod statusgen/go.sum /tmp/modsrc/statusgen/
+COPY qualgen/go.mod qualgen/go.sum /tmp/modsrc/qualgen/
+COPY workflow/go.mod workflow/go.sum /tmp/modsrc/workflow/
+COPY gitcore/go.mod gitcore/go.sum /tmp/modsrc/gitcore/
+COPY loopadmin/go.mod loopadmin/go.sum /tmp/modsrc/loopadmin/
+COPY cellconfig/go.mod cellconfig/go.sum /tmp/modsrc/cellconfig/
+COPY tools/freshness/go.mod tools/freshness/go.sum /tmp/modsrc/tools/freshness/
+COPY tools/intake-eval/go.mod tools/intake-eval/go.sum /tmp/modsrc/tools/intake-eval/
+COPY tools/loopresolve/go.mod tools/loopresolve/go.sum /tmp/modsrc/tools/loopresolve/
+COPY tools/metrics-harvest/go.mod tools/metrics-harvest/go.sum /tmp/modsrc/tools/metrics-harvest/
+COPY tools/pairedversions/go.mod tools/pairedversions/go.sum /tmp/modsrc/tools/pairedversions/
+COPY tools/plugindrift/go.mod tools/plugindrift/go.sum /tmp/modsrc/tools/plugindrift/
+COPY tools/skillslint/go.mod tools/skillslint/go.sum /tmp/modsrc/tools/skillslint/
 COPY comms/go.mod /tmp/modsrc/comms/
 COPY deskcore/go.mod /tmp/modsrc/deskcore/
 COPY forgeread/go.mod /tmp/modsrc/forgeread/
 COPY gitquiet/go.mod /tmp/modsrc/gitquiet/
 COPY perfrec/go.mod /tmp/modsrc/perfrec/
+COPY workspace/go.mod /tmp/modsrc/workspace/
 RUN set -eu; \
     export GOWORK=off GOFLAGS=-mod=readonly GOTOOLCHAIN=local; \
-    cd /tmp/modsrc/tools/desk; \
-    go mod download; \
-    go mod download gopkg.in/yaml.v3; \
-    cd /tmp/modsrc/statusgen; \
-    go mod download; \
-    cd /; \
-    mkdir -p /usr/local/share/verify-runner; \
-    printf '%s\n' tools/desk statusgen > /usr/local/share/verify-runner/go-module-roots.txt; \
+    while read -r root; do \
+        case "$root" in ''|'#'*) continue ;; esac; \
+        (cd "/tmp/modsrc/$root" && go mod download); \
+    done < /usr/local/share/verify-runner/go-module-roots.txt; \
     rm -rf /tmp/modsrc /root/.cache
 
-COPY .release-images/verify-runner/statusgen-linux-${TARGETARCH} /usr/local/bin/statusgen
+COPY --chmod=0755 .release-images/verify-runner/statusgen-linux-${TARGETARCH} /usr/local/bin/statusgen
 
 # git from the gitbuild stage, over /usr. The check script stays in the image so a
-# running home can re-check itself.
+# running home can re-check itself. Every COPY from the build context into an
+# installed path names its mode with --chmod, so the image never inherits the
+# checkout's mode bits; the install-mode gate in the last RUN fails the build
+# on any one that does not.
 COPY --from=gitbuild /out/usr/ /usr/
-COPY containers/scripts/git-floor-check.sh /usr/local/bin/git-floor-check
+COPY --chmod=0755 containers/scripts/git-floor-check.sh /usr/local/bin/git-floor-check
 
 # The cluster backend's fixed entrypoints. An admission policy that pins each
 # container's command (or the absence of one) to a single script path can only
@@ -180,8 +222,13 @@ RUN set -eu; \
     for f in stage-source.sh stage-cache.sh witness.sh; do \
       chown 0:0 "/usr/local/bin/$f"; \
       chmod 0755 "/usr/local/bin/$f"; \
-      test "$(head -n 1 "/usr/local/bin/$f")" = '#!/bin/bash'; \
+      test "$(head -n 1 "/usr/local/bin/$f")" = '#!/bin/bash -p'; \
     done
+
+# Exact-source library shared with the host adapter; rows cannot replace it.
+COPY images/verify-runner/source_proof.py images/verify-runner/source_proof_check.py /usr/local/lib/verify-runner/
+RUN chown -R 0:0 /usr/local/lib/verify-runner && chmod 0755 /usr/local/lib/verify-runner \
+ && chmod 0644 /usr/local/lib/verify-runner/*.py
 
 # GIT FLOOR CHECK: the last RUN of the final stage, so no later layer can bring in
 # a git unchecked. The test -x lines make a missing binary fail (ldd alone would
@@ -193,16 +240,44 @@ RUN set -eu; \
 # committed tree. It runs with the admitted runner's own fixed PATH, so it is the
 # git the runner reaches that is checked, not whichever one this image's PATH
 # finds first.
+#
+# The install-mode gate: every file and directory the runner installs under
+# /usr/local/bin, /usr/local/lib/verify-runner and /usr/local/share/verify-runner
+# is root:root, carries no set-id bit, and is writable by nobody but root (no
+# bit of mode 6022). A consumer that checks an installed image before trusting
+# it refuses a group-writable file, and a COPY with no --chmod keeps the build
+# context's mode, which on a checkout made under umask 002 is group-writable.
+# A symlink under those roots fails the build too: its own mode says nothing
+# about the file it points at. It sits in this last RUN so no later layer can
+# install a file it has not seen.
+#
+# Each root of both find gates is tested to exist first: find on a missing
+# root only writes to stderr, the pipeline's status is grep's, and the gate
+# would pass on a root it never read.
 RUN set -eux; \
     test -x /usr/bin/git; \
+    test "$(/usr/bin/git version)" = "git version 2.56.1"; \
     test -x /usr/libexec/git-core/git-remote-http; \
     if ldd /usr/bin/git /usr/libexec/git-core/git-remote-http | grep 'not found'; then \
         echo "source-built git is missing a shared library" >&2; \
         exit 1; \
     fi; \
+    test -d /usr/libexec/git-core; \
+    test -d /usr/share/git-core; \
     if find /usr/bin/git /usr/libexec/git-core /usr/share/git-core -xdev \( ! -user 0 -o ! -group 0 \) -print | grep .; then \
         echo "the source-built git install tree holds files not owned by root:root" >&2; \
         exit 1; \
     fi; \
     test ! -e /usr/lib/git-core; \
+    test -d /usr/local/bin; \
+    test -d /usr/local/lib/verify-runner; \
+    test -d /usr/local/share/verify-runner; \
+    if find /usr/local/bin /usr/local/lib/verify-runner /usr/local/share/verify-runner -xdev \( -type l -o -perm /6022 -o ! -user 0 -o ! -group 0 \) -print | grep .; then \
+        echo "an installed runner path is a symlink, is set-id, is not root:root, or is writable by its group or others" >&2; \
+        exit 1; \
+    fi; \
     PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/local/bin/git-floor-check
+
+# CVE-2026-98432 stopgap: Go >= 1.24 opens MPTCP listeners by default; turn
+# them off. A fragile stopgap only; patched node kernels are the real fix.
+ENV GODEBUG=multipathtcp=0

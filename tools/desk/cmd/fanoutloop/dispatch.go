@@ -37,6 +37,15 @@ func renderDispatchPrompt(it loopengine.Item, tier loopengine.Tier) string {
 		b.WriteString("\n")
 	} else if strings.TrimSpace(it.Payload[payloadObligationID]) != "" {
 		renderRepairPrompt(&b, it, tier)
+	} else if it.Payload["kind"] == kindInbox {
+		// An addressed inbox issue with no placeholder brief: the issue IS the task. The title is
+		// display text only, quoted; the worker reads the issue itself.
+		fmt.Fprintf(&b, "IMPLEMENT ISSUE %s#%s (tier=%s) — addressed to:%s inbox item; the issue is the task.\n\n",
+			it.Payload["repo"], it.Payload["issue"], tier, it.Payload["to"])
+		fmt.Fprintf(&b, "Issue: %s#%s (title, display only: %q)\n", it.Payload["repo"], it.Payload["issue"], it.Payload["title"])
+		fmt.Fprintf(&b, "Target repo: %s\n", it.Payload["repo"])
+		fmt.Fprintf(&b, "Dispatch key: %s (PR trailer `Issue: #%s`)\n", it.ID, it.Payload["issue"])
+		fmt.Fprintf(&b, "Target SHA (merged main to branch from): %s\n\n", it.TargetSHA)
 	} else {
 		fmt.Fprintf(&b, "IMPLEMENT %s (tier=%s)\n\n", it.ID, tier)
 		fmt.Fprintf(&b, "Brief: %s\n", it.BriefPath)
@@ -101,8 +110,12 @@ const noEvasionClause = "Any guard or hook BLOCK (writeguard, deskpushguard, a p
 	"On a block: stop that line of work, quote the block message verbatim in your PR/issue report, and " +
 	"escalate per the output contract. If you believe the block is a false positive (your target is outside " +
 	"the shared checkout), you may re-issue the SAME command with absolute target paths or a single " +
-	"`cd <abs-dir> && …` chain — the guard resolves those; anything else is escalate-only. A task completed " +
-	"via substitution is a failed task."
+	"`cd <abs-dir> && …` chain — the guard resolves those. When the refusal itself names a data-only " +
+	"remedy (quoting, a long flag), you may also write the IDENTICAL content to the SAME target with a " +
+	"different tool (the file editor after a refused shell heredoc): only the format changes, and no " +
+	"guarded effect is reached. Anything that changes the content, the target or the effect, and any " +
+	"refusal that names no data-only remedy, is escalate-only. A task completed via substitution is a " +
+	"failed task."
 
 // workflowClause — the merge-never-rebase + one-brief-one-branch-one-PR + PR watch-loop essentials
 // (SKILL § worker prompt essentials + PR watch-loop). Verbatim in substance.

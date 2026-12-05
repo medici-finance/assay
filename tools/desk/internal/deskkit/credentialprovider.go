@@ -36,7 +36,13 @@ const AppProvisioningDoc = "docs/github-apps-setup.md"
 
 // CredentialPaths is the App-credential search path snapshot every provider request carries:
 // the directories ConfigHomeDirs searches, the knob that prepends one, and the doc above.
+//
+// While the cell identity marker refuses, the snapshot carries no directory at all, so no
+// cache, install-id sidecar or custody file is read from (or written to) any config home.
 func CredentialPaths() credential.Paths {
+	if CheckCellIdentityHome() != nil {
+		return credential.Paths{Knob: EnvConfigHome, Doc: AppProvisioningDoc}
+	}
 	return credential.Paths{Dirs: ConfigHomeDirs(), Knob: EnvConfigHome, Doc: AppProvisioningDoc}
 }
 
@@ -52,6 +58,9 @@ func CredentialPaths() credential.Paths {
 // searched, the knob that adds one, and the walkthrough — the #794 symptom was a bare
 // "private key not found at <one path>" that named none of the three.
 func ResolveAppPEMPath(appName, prefix string) (string, error) {
+	if err := cellIdentityRefusal(); err != nil {
+		return "", err
+	}
 	if override := strings.TrimSpace(os.Getenv(prefix + "_PEM")); override != "" {
 		return expandHome(override), nil
 	}
@@ -80,6 +89,9 @@ func GitHubCredentialRequest(role string) (credential.GitHubRequest, error) {
 	if !credential.KnownRole(role) {
 		return credential.GitHubRequest{}, Refused("unknown role " + role + "; valid: " +
 			strings.Join(credential.RoleNames(), ", "))
+	}
+	if err := cellIdentityRefusal(); err != nil {
+		return credential.GitHubRequest{}, err
 	}
 	appName := AppBinding(role)
 	prefix := AppEnvPrefix(appName)
@@ -163,10 +175,12 @@ func CredentialResult(err error) string {
 	if err == nil {
 		return ResultOK
 	}
-	switch ExitCodeOf(CredentialError(err)) {
-	case ExitDisabled:
+	// Is* predicates, not a switch on the code (#6201; TestNoConstSwitchOnExitCodes).
+	ce := CredentialError(err)
+	switch {
+	case IsDisabled(ce):
 		return ResultDisabled
-	case ExitRefused:
+	case IsRefused(ce):
 		return ResultRefused
 	default:
 		return ResultUnverifiable
@@ -174,8 +188,9 @@ func CredentialResult(err error) string {
 }
 
 // credentialHTTP is the transport the in-process GitHub minter sends through. A package var
-// so a test can point it at a fake forge; production uses the default client.
-var credentialHTTP = http.DefaultClient
+// so a test can point it at a fake forge; production uses a client bounded by
+// ForgeRequestTimeout, never the deadline-free http.DefaultClient.
+var credentialHTTP = BoundedHTTPClient()
 
 // SetCredentialHTTP installs c as the in-process minter's transport and returns a function
 // that restores the previous one. It is a TEST seam in the SetRoleTokenMinter mould: the

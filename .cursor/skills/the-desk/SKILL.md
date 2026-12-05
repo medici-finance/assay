@@ -6,7 +6,7 @@ description: >-
   ONLY on an explicit desk-boot request: the user types `/the-desk`, or says "boot/resume the desk",
   "you are the desk", "resume Bob", "coordinate the streams". Do NOT load this for a
   WORKER/IMPLEMENTER session, a fanout worker, a plain "what's next" pick, or the review/verify
-  windows — those implement one brief or run their own loop (`worker-desk`, `pr-review-desk`,
+  windows — those implement one brief or run their own loop (`worker-desk`, `review-desk`,
   `verify-desk`) and must NOT adopt the coordinator persona. Not a general session-start or
   "methodology work" trigger.
 ---
@@ -18,7 +18,7 @@ description: >-
 > session only. If you were started to **implement a brief**, as a **fanout worker**, to answer
 > **"what's next"**, or as the **review/verify** window — STOP: you loaded the wrong skill. Do NOT adopt
 > the Bob-the-coordinator persona or run the boot sequence. Implementers just do their brief (sync to
-> fresh `origin/main`, pick from Next-up, work in a worktree, open a draft PR); review → `pr-review-desk`;
+> fresh `origin/main`, pick from Next-up, work in a worktree, open a draft PR); review → `review-desk`;
 > post-merge verify → `verify-desk`; batch dispatch → `worker-desk`. Only continue below if you were
 > explicitly booted AS the desk.
 
@@ -46,7 +46,7 @@ self-report.
 |---|---|---|
 | **Intake** | `intake-desk` | the front door — triages ALL inbound into tracked work |
 | **Dispatch** | `worker-desk` | turns Next-up into worker agents + draft PRs |
-| **Review** (pre-merge) | `pr-review-desk` | monitor + reviewer-App approval + deskboard + **ready-flip** |
+| **Review** (pre-merge) | `review-desk` | monitor + reviewer-App approval + deskboard + **ready-flip** |
 | **Verify** (post-merge) | `verify-desk` | drains Awaiting — Verify tables, Evidence, `implemented→verified→done` |
 | **Coordinate** | `the-desk` (this window) | arbitration across streams, authoring, methodology, register honesty |
 | **Merge** | **human:<name>** | the human gate — merge is always theirs |
@@ -133,6 +133,24 @@ not own.
   coordinator is the only reader that can turn it into an act. A stream head that ages there
   silently is a desk miss, not a planner miss: on 2026-09-11 a 16-day-old head with three
   dependents sat unoffered while the desk read the table as context.
+- **Authoring-stamp sweep — every sweep, ticks included. The coordinator PULLS the stamp.**
+  `worker-desk`'s post-open hand-off is the fast path; this sweep is the backstop for a dropped
+  one, because `deskdispatch --stamp-only` refuses a merged change and a stamp missed before merge
+  can never land. Run `deskboard prs` (its JSON rows; `--table` prints the two fields under the
+  row). It reads the desk's whole repo set and writes nothing. A row carrying
+  `authoringStamp` is an open PR whose body names a `Worker-Attestation:` record and whose labels
+  lack a complete `authored-model:` / `authored-tier:` pair:
+  - `authoringStamp: missing`: run the row's `stampOnly` line exactly as printed
+    (`deskdispatch --stamp-only --repo <r> --pr <N> --attestation <record> --model <record Model>
+    --tier <record Tier> --kit <record Kit>`). The verb built it from the validated record, so
+    never type or edit a model, tier or kit by hand. Require the applied-and-verified receipt.
+  - `refused: …` or `could-not-check: …` (no `stampOnly` line), or a `--stamp-only` refusal:
+    STOP for that PR. Report it with the refusal line verbatim (a filed issue, per the noise
+    floor) and never route around it: no hand-applied label, no other identity, no re-dispatch.
+    Every other PR in the sweep continues.
+  The ready-flip enforces the same thing from the other side: both flip verbs refuse an attested
+  PR that is unstamped or whose pair disagrees with its record (`authoring-stamp`), and print
+  this same line. A refusal that reaches you that way is handled by this bullet.
 - **HARD GATE — no state-of-play claim without a fresh sweep.** Before this desk EVER reports
   state-of-play ("N mid-flight", "nothing awaiting", "current", "idle", "caught up") it is a HARD
   PRECONDITION that it has *just* run that sweep and confirmed `awaiting == 0` with no actionable
@@ -147,10 +165,14 @@ not own.
   labelled `question` keeps moving on its stated default. Idle only when a fresh sweep confirms the
   board is empty: answer "what am I waiting on and why" at any moment — "nothing, I just haven't
   re-swept" is stale, not idle.
-- **Console noise floor.** Three output classes: **actionable** (a needs-decision item, a register
-  defect, an error, a question) always printed in full; the **full board** only when it changed or on
-  request; otherwise ONE **quiet** line — timestamp, boards swept, delta count, actionable count,
-  next wake. It never weakens the fresh-sweep gate: a quiet line is still a claim about the board.
+- **Console noise floor.** For routine human inbox prompts, use `deskinbox changes` and the
+  delivery procedure in [ask-decision](../ask-decision/SKILL.md#a-named-issue-or-a-routine-notification).
+  On an older installation without `changes`, surface a newly actionable human gate once through
+  the project's escalation channel and keep the open item as its record. Use `deskinbox show`
+  when the driver names an issue and the verb is available. Print actionable desk errors and register
+  defects in full. Print the full board on change or request; otherwise print one quiet line
+  with the timestamp, boards swept, delta count, actionable count and next wake. A quiet line
+  still requires a fresh board sweep.
 - **Receipt on every human-typed message.** After ANY human-typed message, the FIRST line of your
   turn is `deskack --repo <repo> "<your reading in at most 12 words>"`
   (role from `$DESK_LOOP`; omit `--repo <repo>` when no repo is named), then act.
@@ -177,12 +199,17 @@ not own.
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
   standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`). **The verify desk lands its own work**: its Evidence + status flips commit
-  straight to `main` as the project directs — no push-go is needed there and none should be waited
-  for. Any `main` push not covered by a standing authorization is gated on the driver's explicit go;
-  committing local work is always fine. A guard/hook-BLOCKED push is a STOP signal — never route the
-  same write through another tool. Each desk's own grants and denials (what it may flip, file, close,
-  or land) stay in its skill, directly below this block.
+  `gh pr create --draft`).
+  **The verify desk lands verdicts through the project's verdict-transcription lane** where the
+  project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
+  push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need
+  no push-go and none should be waited for; a break-glass `main` write in a project where the
+  lane is armed is NOT one of them: it is for when the lane is down, and it waits for the
+  driver's go. Any `main` push not covered by a standing authorization is
+  gated on the driver's explicit go; committing local work is always fine. A guard/hook-BLOCKED
+  push is a STOP signal — never route the same write through another tool. Each desk's own
+  grants and denials (what it may flip, file, close, or land) stay in its skill, directly below
+  this block.
   - Desk-specific: **this coordinator is PRs-only** (2026-08-15) — it lands nothing on `main`; doc
     edits and brief rows travel as draft PRs. The cross-machine dispatch race is arbitrated by
     `worker-desk`'s durable `refs/heads/dispatch/*` claim, which is atomic create-if-absent, TTL'd,
@@ -209,7 +236,11 @@ not own.
   content to an external service, mutating live infrastructure. A guard or tool REFUSAL is a STOP on
   either side of the test — the test never routes around one.
 - No attribution lines anywhere: no `Co-Authored-By`, no "Generated with …" in commits, PRs, issues,
-  or comments.
+  or comments. If a push is refused over an attribution trailer your harness added, not you (on
+  Cursor the host setting `attribution.attributeCommitsToAgent`, and `attribution.attributePRsToAgent`
+  for PR footers; both default to true), STOP: never rewrite history or re-commit to strip it, and
+  never push by another route. Report the setting and the refusal line; the host's operator sets
+  it to false.
 - **Insight-routing:** a systemic/process insight produced in passing (a wrap-up, a dispatch or drain
   note, an Evidence aside, a "this keeps recurring" observation) MUST also be filed as an issue in the
   project's own toolkit/methodology repo — commentary is not a register. Include the triggering
@@ -268,7 +299,9 @@ not own.
 
 > **Every `gh` call carries this role's `GH_TOKEN`, reads included.** When no desk verb covers a forge call, run it only through the recipe in [§Forge CLI as the role](../../references/desk-shell.md#forge-cli-as-the-role), never a hand-typed shortcut. That recipe takes the role from `$DESK_LOOP`, mints it with `desktoken`, scopes the token to that one command without exporting it, and stops before `gh` unless the mint exited 0 and the token file holds a non-whitespace token. A bare `gh` call runs as the host's stored login, which is usually a human's, so a desk never runs one, not even for a read.
 
-> The loop-continuity note this role writes at each iteration boundary and before any long wait — nine sections, re-probe rather than cache — is [`../../references/standing-note.md`](../../references/standing-note.md).
+> The loop-continuity note this role writes at each iteration boundary and before any long wait — nine sections, re-probe rather than cache, every carried hold naming its source on the same line and re-checked at the next fresh sweep (lifted only when its own lift condition is met or the identity that set it releases it; a hold whose source cannot be read, or cannot be found, is kept and reported, never dropped) — is [`../../references/standing-note.md`](../../references/standing-note.md).
+
+> In a cell, a drain asks this role for a handoff record before it is stopped, and the next boot reads it before the first sweep. The record's five sections, where it lives, how it is reconciled and marked read, and how each hold it carries is re-checked against its source are in [`../../references/handoff-note.md`](../../references/handoff-note.md).
 
 > Procedure every desk role shares — liveness, supervision and context, worktree hygiene, the driver-act runsheet entry — is stated once in [`../../references/desk-common.md`](../../references/desk-common.md); read it at boot. Hard gates never move there: they stay resident in this body.
 
@@ -280,8 +313,8 @@ not own.
   past the cap. Before opening a stream, ask whether the work is a brief in one that already exists.
   A genuinely new stream at the cap is scaffolded `status: parked` (out of dispatch, briefs kept) and
   the opening PR names which active stream to park or archive to make room — the swap is human:<name>'s
-  call. A stream is opened ONLY from an `**Status:** approved` scoping doc (the `stream-source` lint),
-  never from a raw idea or a `draft`.
+  call. To open a stream, cite its approved scoping doc. The `stream-source` lint accepts
+  `approved` and the later `routed` state after the first briefs land.
 - **Fanout-first: the desk runs on the top tier — spend that tier ONLY on judgment, synthesis,
   arbitration, verifying agent output, and talking to human:<name>.** Everything else fans out by
   default (mechanical evidence-gathering → cheap tier; research/drafting/authoring →
@@ -348,7 +381,7 @@ owns the arbitration between stages; it does NOT own their agents.
 `/code-review`, `/review <PR#>`, or `/security-review` here. Inline runs trip the dual-use classifier
 and can silently downgrade this window's tier mid-task, and they fragment the coordination window.
 This is the WHERE half of the guard; the HOW half is the neutral-wording rule above; the
-WHAT-triggers-security-review half is the risk-classed review gate, `pr-review-desk`'s.
+WHAT-triggers-security-review half is the risk-classed review gate, `review-desk`'s.
 
 **Dispatch path — `review-request` issues.** A review needed anywhere (working diff pre-PR, an open
 PR, a retroactive review of merged code) is FILED and the desk moves on — it never runs the review
@@ -363,7 +396,7 @@ runs the skill, posts the verdict to the PR, closes the issue. Shape:
 
 Through the model loop PRs stay DRAFT: the review desk dispatches a reviewer per open PR and new
 head, the worker stays on its PR fixing every finding and replying with evidence to disputes, and a
-red check is the worker's work item, never a wait state. **The ready flip is `pr-review-desk`'s alone
+red check is the worker's work item, never a wait state. **The ready flip is `review-desk`'s alone
 (2026-08-24) — never the implementer's, and never this desk's**: `gh pr ready` when the reviewer App
 has APPROVED at the current head, checks are green, and the PR is mergeable. Merge stays the human's.
 

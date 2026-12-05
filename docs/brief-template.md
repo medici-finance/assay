@@ -95,6 +95,7 @@ sources: []                         # provenance: scoping doc / finding IDs / in
 
 ## Context
 files: <exact paths the implementer touches — no repo exploration should be needed>
+inputs: <OPTIONAL — literal repo-relative files/dirs (dir ends in /) the Verify Commands read; narrows a v2 witness's scope. Omit for whole-tree. No globs.>
 facts: <the 3-5 project facts required to execute — key: value, no narrative>
 design-fit:                         # REQUIRED on every NEW brief (spec/brief-v1.md §4.1); legacy briefs are not back-filled.
   owner: statusgen/evaluation/eligibility.go   # example — the ONE module that owns the meaning this brief touches, or n/a
@@ -152,6 +153,22 @@ keep it to scope + intent, not a keystroke script.>
 # AUTHORING: prefer `grep -F` and forward-slash paths for portable checks. Native Windows
 # syntax MUST have explicit `cmd` or `pwsh` in the Shell cell from the first draft; never
 # leave `findstr /c:"…" a\b.md` on implicit sh. Evidence-only edits cannot change the shell.
+# OPTIONAL `Env` column (issue #6065): WHERE a row runs, so a non-implementer knows where to
+# witness it — | # | Class | Env | Command | Expect |. Values: tree (the checkout alone,
+# network-off: what CI re-executes) / host or host:<name> (the witness's own machine) /
+# service:<name> (a NAMED NON-PRODUCTION instance — a database, an API, a staging deployment —
+# described in ## Context) / cluster:<name> (a live cluster, the pod runner). Add it whenever a
+# row needs more than the checkout. `statusgen --lint` PROBLEMs a check:ci row naming anything
+# but tree, an env-bound check / check:cluster row with an empty Env, a non-tree Env in a table
+# with no Class column (legacy rows are CI re-executed), and any Env outside this grammar.
+# DECLARED NAMES (desk-containers/35): a service:<name> cell may carry the cell dev-env names the
+# row needs, service:<name>:<NAME>[,<NAME>…] — e.g. service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT.
+# A row that declares none receives none. Names match DEVENV_[A-Z0-9_]+ only (deny by default);
+# pass each one to its tool explicitly in the Command (PGHOST="$DEVENV_PGHOST" psql …). The lint
+# PROBLEMs a malformed or duplicate name, a name outside the allow-list (naming its class: PATH,
+# a loader, interpreter or tool-configuration variable, SSH_AUTH_SOCK, any ASSAY_*), and names
+# on any kind but service. The file itself: containers/secrets.md §4.5.
+# (The frontmatter `target` above stays reserved and unenforced; Env is the enforced per-row field.)
 # SCRIPTED rows: a check:ci / check row may be a reviewed script instead of an inline command —
 #   docs/streams/<stream>/verify.d/brief-NN/row-K.sh  (executable, exit 0 = PASS)
 # and then the row's Command cell IS that script path. The reviewer who approves the brief
@@ -181,8 +198,9 @@ keep it to scope + intent, not a keystroke script.>
 # but "the cross-component flow that depends on this value still completes end-to-end."
 # It also carries the consumers: corroboration — `statusgen --consumers --brief <stream>/<NN>`,
 # expecting exit 0 with the UNCHECKED entries named in the Expect column for the reviewer to weigh.
-# Re-run after the merge it exits 2 (COULD-NOT-CHECK): the diff that made the claims true is gone.
-# To re-corroborate a merged brief, give it that diff — see brief-rules.md rule 9 for the recipe.
+# Re-run after the merge, the same row pins itself to the delivery: the Evidence's
+# Verification-Table marker, else the one first-parent commit carrying `Brief: <stream>/<NN>`.
+# With neither it exits 2 (COULD-NOT-CHECK) — see brief-rules.md rule 9.
 # If this brief adds a CHECK or guard, add a MUTATION-TEST row (brief-rules.md rule 16):
 # revert the fix or break the guarded thing, confirm the check goes RED.
 # If this brief touches a shared lister/flag/query, add a NEIGHBOUR row (brief-rules.md rule 17):
