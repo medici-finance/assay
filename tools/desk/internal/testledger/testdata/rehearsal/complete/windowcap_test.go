@@ -5,7 +5,8 @@ import "testing"
 // characterization: windowcap oracle.md
 func TestCharAllowWithinCap(t *testing.T) {
 	w := New(2)
-	if !w.Allow() || !w.Allow() {
+	first, second := w.Allow(), w.Allow()
+	if !first || !second {
 		t.Fatal("the first Cap writes are refused")
 	}
 }

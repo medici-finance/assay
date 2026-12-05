@@ -213,9 +213,9 @@ shell's directory: Go commands name their directory with `go -C`.
 
 ## 6. Residue
 
-Residue is §3's `unknown` rows, plus any `keep` or `drop` whose maps-to cell is empty or `none`:
-what the record does not settle (`Residue` in `tools/desk/internal/testledger`). Zero rows, zero
-asks. Otherwise file exactly one `needs-decision` issue whose body is `DecisionBody(rows)`: one
+Residue is §3's `unknown` rows, plus any `keep` or `drop` whose maps-to cell is empty, `none` or a
+placeholder (`—`, `n/a`): what the record does not settle (`Residue` in `tools/desk/internal/testledger`).
+Zero rows, zero asks. Otherwise file exactly one `needs-decision` issue whose body is `DecisionBody(rows)`: one
 `## Question k of n: <test>` block per row, with `Observes:` (the reason cell), `Recommended:` and
 `Default:` (the reason's `recommend:` word, else `keep`), and the two options, recommended first.
 Options are immutable at filing: a new option is a new decision, never an edit to this one.

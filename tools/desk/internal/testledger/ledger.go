@@ -637,6 +637,10 @@ func triageRows(fsys fs.FS, oracle string) (map[string]bool, error) {
 	return names, nil
 }
 
+// placeholderCell holds the maps-to spellings that name no source. A cell that reads as one
+// of them is unsourced, like an empty cell, so its row reaches the ask.
+var placeholderCell = map[string]bool{"—": true, "–": true, "-": true, "n/a": true, "na": true}
+
 // TriageRow is one row of an oracle's `## 3.` triage table: `| test | verdict | reason | maps to |`.
 type TriageRow struct {
 	Test, Verdict, Reason, MapsTo string
@@ -644,9 +648,10 @@ type TriageRow struct {
 
 // Residue returns the rows of the oracle's `## 3.` triage table that the record does not
 // settle: every row whose verdict is not `keep` or `drop`, and every `keep` or `drop` whose
-// maps-to cell is empty or reads `none` (an unsourced verdict is an `unknown`,
-// docs/refactor-oracle-template.md §3). Only rows whose test cell starts `Test` count, so the
-// header, the separator and tables outside §3 never do. Zero rows means zero asks.
+// maps-to cell is empty, reads `none`, or holds only a placeholder (`—`, `-`, `n/a`): an
+// unsourced verdict is an `unknown` (docs/refactor-oracle-template.md §3). Only rows whose
+// test cell starts `Test` count, so the header, the separator and tables outside §3 never do.
+// Zero rows means zero asks.
 func Residue(oracle string) []TriageRow {
 	var out []TriageRow
 	section := false
@@ -666,7 +671,8 @@ func Residue(oracle string) []TriageRow {
 			continue
 		}
 		r := TriageRow{Test: strings.Trim(c[0], "`"), Verdict: c[1], Reason: c[2], MapsTo: c[3]}
-		unsourced := r.MapsTo == "" || strings.HasPrefix(strings.ToLower(r.MapsTo), "none")
+		mapsTo := strings.ToLower(strings.Trim(r.MapsTo, "`"))
+		unsourced := mapsTo == "" || strings.HasPrefix(mapsTo, "none") || placeholderCell[mapsTo]
 		if (r.Verdict != "keep" && r.Verdict != "drop") || unsourced {
 			out = append(out, r)
 		}

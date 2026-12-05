@@ -196,8 +196,14 @@
     {
       "name": "an unsourced verdict counts as settled",
       "file": "internal/testledger/ledger.go",
-      "old": "unsourced := r.MapsTo == \"\" ||",
+      "old": "unsourced := mapsTo == \"\" ||",
       "new": "unsourced := false &&"
+    },
+    {
+      "name": "a placeholder maps-to cell counts as a source",
+      "file": "internal/testledger/ledger.go",
+      "old": "strings.HasPrefix(mapsTo, \"none\") || placeholderCell[mapsTo]",
+      "new": "strings.HasPrefix(mapsTo, \"none\")"
     },
     {
       "name": "a triage-shaped row in any oracle section is residue",

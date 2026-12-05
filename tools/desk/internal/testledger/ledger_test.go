@@ -793,6 +793,8 @@ func TestResidueRows(t *testing.T) {
 		"| `TestDrop` | drop | sourced | DR-x decided |",
 		"| TestUnknown | unknown | nothing says | none: no source settles it |",
 		"| TestUnsourcedDrop | drop | looks accidental |  |",
+		"| TestDashKeep | keep | no source named | — |",
+		"| TestNAKeep | keep | no source named | n/a |",
 		"| TestOtherWord | maybe | not a verdict | S-x |",
 		"## 4. Invariants", "| TestAfter | unknown | a §4 row is not triage | none |",
 	}, "\n")
@@ -800,7 +802,7 @@ func TestResidueRows(t *testing.T) {
 	for _, r := range testledger.Residue(oracle) {
 		got = append(got, r.Test+"="+r.Verdict)
 	}
-	want := "TestUnknown=unknown TestUnsourcedDrop=drop TestOtherWord=maybe"
+	want := "TestUnknown=unknown TestUnsourcedDrop=drop TestDashKeep=keep TestNAKeep=keep TestOtherWord=maybe"
 	if strings.Join(got, " ") != want {
 		t.Errorf("Residue = %q, want %q", strings.Join(got, " "), want)
 	}
