@@ -47,7 +47,7 @@ design-fit:
 # Brief 44 — Verify Jobs from inside the cell: a public cluster launcher for the witness Job
 
 ## Context
-files: containers/cell/verify-job.sh (new), containers/cell/verify-job.test.sh (new), containers/cell/verify-job.mutate.sh (new), containers/k8s/components/verify-jobs/kustomization.yaml (new), containers/k8s/components/verify-jobs/stage-job.yaml (new), containers/k8s/components/verify-jobs/witness-job.yaml (new), containers/k8s/components/verify-admission/kustomization.yaml (new), containers/k8s/components/verify-admission/policy.yaml (new), containers/k8s/components/verify-admission/check.sh (new), containers/k8s/components/cell-cluster-access/rbac.yaml, containers/k8s/components/cell-cluster-access/check.sh, containers/cell/entrypoint.sh, docs/release-images.md, containers/README.md
+files: containers/cell/verify-job.sh (new), containers/cell/verify-job.test.sh (new), containers/cell/verify-job.mutate.sh (new), containers/k8s/components/verify-jobs/kustomization.yaml (new), containers/k8s/components/verify-jobs/stage-job.yaml (new), containers/k8s/components/verify-jobs/witness-job.yaml (new), containers/k8s/components/verify-admission/kustomization.yaml (new), containers/k8s/components/verify-admission/policy.yaml (new), containers/k8s/components/verify-admission/check.sh (new), containers/k8s/components/verify-jobs/rbac.yaml (new), containers/k8s/components/verify-jobs/check.sh (new), containers/k8s/components/verify-jobs/check.mutate.sh (new), containers/cell/entrypoint.sh, docs/release-images.md, containers/README.md
 facts:
 - The verify-runner image ships three fixed entrypoints in a `root:root` `/usr/local/bin`:
   `stage-source.sh` (the stage Job's init container, the only container that mounts the source
@@ -90,6 +90,12 @@ facts:
 Recommendation: **A**. It keeps the stage Job's credential boundary exactly as the image was
 built for, and the added grant is create-only.
 
+**Ruling (2026-12-05): A.** Given by the driver on https://github.com/medici-finance/assay/pull/8551#issuecomment-7445952259
+The `create` and `delete` on `secrets` are granted by a Role in this brief's own `verify-jobs`
+component, bound to the cell's ServiceAccount in the verify namespace, rather than by editing
+brief 43's verify Role. Brief 43's component, checker and Verify rows are unchanged; this brief's
+own checker covers the new Role (Task 6).
+
 ## Ground rules
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
 - Stop at `implemented` — you do not set verified/done (a different, non-implementing identity does).
@@ -124,6 +130,14 @@ built for, and the added grant is create-only.
    namespace; the witness read from the right pod only. `verify-job.mutate.sh` removes the
    cleanup, widens the log read to any pod, and drops the opt-in check, and proves the test
    fails on each.
+6. **The source-Secret Role.** `containers/k8s/components/verify-jobs/rbac.yaml` adds a Role in
+   the verify namespace with `create` and `delete` on `secrets` and nothing else, bound to the
+   cell's ServiceAccount from brief 43. `verify-jobs/check.sh` renders brief 43's example overlay
+   together with this component and fails on: any `get`, `list` or `watch` on `secrets` in the
+   verify namespace; a `secrets` rule in any other namespace beyond brief 43's `get` in declared
+   namespaces; any other verb in this Role; a ClusterRole or ClusterRoleBinding. Its output lists
+   every `secrets` rule the two components grant together, per namespace.
+   `verify-jobs/check.mutate.sh` adds each forbidden shape in turn and proves `check.sh` fails.
 
 ## Verify (executable — no prose-only DoD items)
 
@@ -136,7 +150,7 @@ All tests below are implementation deliverables (planned). The brief declares
 | 2 | check | tree | `sh containers/cell/verify-job.mutate.sh` | exit 0; each mutation in Task 5 makes the test fail, one line per mutation. |
 | 3 | check | tree | `sh containers/k8s/components/verify-admission/check.sh` | exit 0; the Job templates pass the policy, and a template with another command, an `envFrom`, or a Secret mount outside the `source` container is refused. |
 | 4 | check +dereference | tree | `grep -n 'verify-admission' docs/release-images.md` | at least one line, in §"Cluster entrypoint inputs". |
-| 5 | check | tree | `sh containers/k8s/components/cell-cluster-access/check.sh` | exit 0 with the Human decision's Secret verbs: `create` and `delete` only, in the verify namespace only. |
+| 5 | check | tree | `sh containers/k8s/components/verify-jobs/check.sh && sh containers/k8s/components/verify-jobs/check.mutate.sh` | both exit 0. The listed `secrets` rules are exactly `create` and `delete` in the verify namespace (this brief) and `get` in each declared namespace (brief 43), with no `list` or `watch` anywhere; every mutation in Task 6 makes `check.sh` fail. |
 | 6 | gate:human | host | Driver runs one brief's Verify table through the launcher from a cell container on a scratch cluster | The bracket closes with a passing witness; no Job, pod or Secret from the run remains; the source credential never appears in any log. |
 | 7 | check | tree | `statusgen --consumers --brief desk-containers/44 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
 
@@ -147,7 +161,7 @@ All tests below are implementation deliverables (planned). The brief declares
 | A Job runs something other than an entrypoint | row 3 |
 | The witness is read from the wrong pod | rows 1, 2 |
 | The source credential outlives the run or leaks | rows 1, 2, 6 |
-| The cell gains a Secret read | row 5 |
+| The cell gains a Secret read in the verify namespace, or one wider than brief 43's `get` in declared namespaces | row 5 |
 
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item

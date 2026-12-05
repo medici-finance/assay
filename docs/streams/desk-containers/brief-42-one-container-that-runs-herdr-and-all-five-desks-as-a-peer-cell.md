@@ -65,9 +65,9 @@ facts:
   the cell", and the roster's trust lines (docs/cellctl.md, peer section). `cellctl check` MISSes any
   key that resolves outside the cell, so a key read straight from `/run/secrets` fails it.
 - The cells root defaults to `${XDG_DATA_HOME}/assay/cells` (docs/cellctl.md line 64), which in
-  desk-base is on the `/work` volume. The Claude login is keyed on `HOME` (`/work`); the Codex login
-  is checked in the `.codex` directory of the cell's own home (docs/cellctl.md line 791). Both are on the volume, so one
-  login survives restarts.
+  desk-base is on the `/work` volume. In a peer cell the harness login stays the operator's
+  (docs/cellctl.md line 479). In the container the operator's home is `HOME=/work`, so the Claude
+  and Codex logins are on the volume too, and one login survives restarts.
 - `cellctl up --cockpit herdr` opens each role window as a herdr tab (`herdr tab create`,
   `herdr pane run`); `auto` falls back to tmux (docs/cellctl.md, cockpit section). herdr v0.9.5
   ships Linux binaries (x86_64 and aarch64, Apache-2.0), and `herdr --help` lists
@@ -107,6 +107,14 @@ Recommendation: **A**. It keeps 41's custody rows unchanged and keeps key materi
 storage. The Task below is written for A; under B, step 3 copies onto the volume instead, and C is
 a separate brief against cellctl, which this one would then depend on.
 
+**Ruling (2026-12-05): A.** Given by the driver on https://github.com/medici-finance/assay/pull/8551#issuecomment-7443257735
+The tmpfs is mounted only once the cell exists. `cellctl new` refuses a cell directory that
+already exists and a `--roots` path that does not (`tools/desk/cmd/cellctl/peer.go`, the checks
+in `new`), so the first boot is a separate one-shot run (Task 3) that mounts no tmpfs: it clones
+the roots, then runs `cellctl new`. Every later boot mounts the tmpfs, owned by uid 999 at mode
+0700, over the config home that run created. That hides the key-free roster template `cellctl new`
+wrote there, and the entrypoint writes `roster.env` and `apps.env` again and copies the keys in.
+
 ## Ground rules
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
 - Stop at `implemented` — you do not set verified/done (a different, non-implementing identity does).
@@ -124,32 +132,35 @@ a separate brief against cellctl, which this one would then depend on.
    version with a sha256 check per architecture, and nothing key-shaped. The agent CLIs stay
    first-run installs (`install-agent-cli` for Claude and again with `AGENT_CLI_PACKAGE` set for
    Codex). The image's entrypoint is `containers/cell/entrypoint.sh` (planned).
-3. **Entrypoint.** `containers/cell/entrypoint.sh` (planned) does the following, failing closed with a
-   message naming the expected path for each missing input, and never printing a key or a value
-   from `apps.env`:
-   - reads the cell name, roots and driver login from the environment;
-   - reads `/run/secrets/assay/keys/apps.env` and one `<slug>.pem` per App it names, refusing a
-     role with no key;
-   - creates the peer cell on the volume on first boot (`cellctl new --kind peer`) and leaves it
-     alone afterwards;
-   - places `roster.env`, `apps.env` and every key under both names in the cell's config home
-     per the Human decision;
-   - clones each root on first boot with a token used for that one command only (never stored
-     in the checkout's config or remote URL);
-   - runs the first-run CLI installs;
-   - runs `cellctl check <cell>`, and on any MISS other than a missing model login exits non-zero;
-   - starts the herdr server, runs `cellctl up <cell> --cockpit herdr`, and stays in the
-     foreground.
+3. **Entrypoint.** `containers/cell/entrypoint.sh` (planned) reads the cell name, roots and
+   driver login from the environment and reads `/run/secrets/assay/keys/apps.env` and one
+   `<slug>.pem` per App it names, refusing a role with no key. It fails closed with a message
+   naming the expected path for each missing input, and never prints a key or a value from
+   `apps.env`. It has two modes:
+   - **First boot (`init`, run once by `cell-run.sh --init`, no tmpfs).** It refuses when the
+     cell directory already exists. It clones each root onto the volume with a token used for
+     that one command only (never stored in the checkout's config or remote URL), then runs
+     `cellctl new --kind peer` against those clones, and exits. It writes no key and no
+     `apps.env` anywhere.
+   - **Every other boot.** It refuses when the cell directory does not exist, naming
+     `cell-run.sh --init`. It places `roster.env`, `apps.env` and every key under both names in
+     the cell's config home, which the tmpfs now covers per the Human decision. It runs the
+     first-run CLI installs, then `cellctl check <cell>`, and exits non-zero on any MISS other
+     than a missing model login. It starts the herdr server, runs `cellctl up <cell> --cockpit
+     herdr`, and stays in the foreground.
    A missing model login is reported with the exact `docker exec -it <c> ...` command to log in
    once.
 4. **Run script.** `containers/cell/cell-run.sh` (planned) composes the `docker run` line (named volume on
    `/work`, read-only key mount, the tmpfs from the Human decision, the model env-file), following
-   `containers/desk-run.sh`: it passes paths only and never reads a key. Its `--dry-run` prints the
+   `containers/desk-run.sh`: it passes paths only and never reads a key. `--init` composes the
+   one-shot first boot: the same volume and key mount, no tmpfs. Its `--dry-run` prints the
    command.
 5. **Tests.**
    - `containers/cell/entrypoint.test.sh` (planned) runs offline against stub `cellctl`, `herdr`, `git` and
      `docker` binaries. It covers each refusal, key placement at 0600 under both names inside the
-     cell, no key written under `/work` (option A), and no sentinel in any output.
+     cell, no key written under `/work` (option A), and no sentinel in any output. On an empty
+     volume, `init` clones every root before it runs `cellctl new` and writes no key; a normal boot
+     with no cell refuses and names `cell-run.sh --init`; `init` with a cell present refuses.
    - `containers/cell/entrypoint.mutate.sh` (planned) breaks the missing-key refusal and the placement mode,
      and proves the suite goes red for each.
    - `containers/cell/cell-run.test.sh` (planned) mirrors `desk-run.test.sh`.
@@ -168,14 +179,14 @@ implementation's base.
 
 | # | Class | Env | Command | Expect |
 |---|---|---|---|---|
-| 1 | check | tree | `sh containers/cell/entrypoint.test.sh` | exit 0; every case prints PASS, among them a missing `apps.env`, a role with no key, and a key that is not a regular file, each refusing non-zero with the expected path named; keys placed at 0600 under both names inside the cell; nothing key-shaped under `/work`; no sentinel in any output. |
+| 1 | check | tree | `sh containers/cell/entrypoint.test.sh` | exit 0; every case prints PASS, among them a missing `apps.env`, a role with no key, and a key that is not a regular file, each refusing non-zero with the expected path named; keys placed at 0600 under both names inside the cell; nothing key-shaped under `/work`; no sentinel in any output. On an empty volume, `init` clones every root before `cellctl new` (the stub records the order) and writes no key; a normal boot with no cell refuses naming `cell-run.sh --init`. |
 | 2 | check | tree | `sh containers/cell/entrypoint.mutate.sh` | exit 0; for each mutation (missing-key refusal removed, key mode loosened) the suite reports FAIL, so the guard is shown to bite. |
-| 3 | check | tree | `sh containers/cell/cell-run.test.sh` | exit 0; `--dry-run` shows the read-only key mount, the tmpfs and the named volume; missing or empty key-dir and env-file inputs refuse; no sentinel in any output. |
+| 3 | check | tree | `sh containers/cell/cell-run.test.sh` | exit 0; `--dry-run` shows the read-only key mount, the tmpfs and the named volume; `--init --dry-run` shows the same volume and key mount and no tmpfs; missing or empty key-dir and env-file inputs refuse; no sentinel in any output. |
 | 4 | check +dereference | tree | `python3 -m unittest discover -s tools/release -p 'images_test.py'` | exit 0, including a named test asserting `desk-cell` is in `NAMES` after every desk and in the layer-secret scan loop. |
 | 5 | check | tree | `grep -n -F '/run/secrets/assay/keys/' containers/secrets.md && grep -n -F '/run/secrets/assay/app.pem' containers/secrets.md` | Both match: the multi-key section is added and the single-key contract is still there. |
 | 6 | check +flow | host | `docker build -f containers/cell/Dockerfile -t desk-cell:verify . && sh containers/scripts/layer-secret-scan.sh desk-cell:verify && docker run --rm --entrypoint herdr desk-cell:verify --version` | exit 0; the scan reports no key-shaped content in any layer; herdr prints the pinned version. |
 | 7 | check +flow | host | `docker run --rm desk-cell:verify; test $? -ne 0` | exit 0 (the container itself exits non-zero): with no key mount it refuses before creating a cell, and its message names `/run/secrets/assay/keys/`. |
-| 8 | gate:human | host | Driver runs `containers/cell/cell-run.sh` (planned) for a scratch cell with that cell's own Apps, then attaches to herdr in the container | Five role tabs are open; `cellctl check` on that cell shows no MISS; the Apps that minted are the cell's own, never another cell's App. |
+| 8 | gate:human | host | On an empty volume, driver runs `containers/cell/cell-run.sh --init` (planned) and then `containers/cell/cell-run.sh` for a scratch cell with that cell's own Apps, then attaches to herdr in the container | Five role tabs are open; `cellctl check` on that cell shows no MISS; the Apps that minted are the cell's own, never another cell's App. |
 | 9 | check | tree | `statusgen --consumers --brief desk-containers/42 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
 
 ### Pre-mortem map
@@ -186,6 +197,7 @@ implementation's base.
 | A key is baked into a layer | row 6 |
 | A key lands on the volume | row 1 |
 | A missing key is ignored | rows 1, 2, 7 |
+| First boot fails on an empty volume | rows 1, 3, 8 |
 | The image is never published | row 4 |
 | The cell runs under a house App | row 8 |
 
