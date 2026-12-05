@@ -103,8 +103,9 @@ The grant the Task builds is therefore:
   never the verify namespace and never a declared namespace. The ServiceAccount holds no Role in
   it: the cell cannot list, read or change its own pod, Secrets or volume through the API.
 - **Verify namespace.** As A: `create`, `get`, `list`, `watch` and `delete` on `jobs`; `get`,
-  `list` and `watch` on `pods` and `pods/log`; nothing on `secrets` (brief 44 decides whether its
-  one-run source Secret adds `create` and `delete` there).
+  `list` and `watch` on `pods` and `pods/log`; nothing on `secrets` from this brief. Brief 44 (ruled A
+  on 2026-12-05) adds `create` and `delete` on `secrets` there, never `get`, `list` or
+  `watch`, for its one-run source Secret, and widens this brief's checker by exactly that.
 - **Each declared namespace.** A's read-only Role over `pods`, `services`, `endpoints`,
   `configmaps` and `pods/log`; B's `get` on `secrets` (never `list` or `watch`, which would return
   every Secret's contents at once); and C's `create`, `get`, `list`, `watch` and `delete` on
