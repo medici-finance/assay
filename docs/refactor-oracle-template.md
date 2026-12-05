@@ -210,3 +210,17 @@ shell's directory: Go commands name their directory with `go -C`.
   question: does any caller still pass `--no-cache`? It cannot land until the row is answered
   `keep` or `drop` with a source.
 - Rows 4 and 5 are not reached; a refusal on any row is a refusal of the whole rule.
+
+## 6. Residue
+
+Residue is §3's `unknown` rows, plus any `keep` or `drop` whose maps-to cell is empty or `none`:
+what the record does not settle (`Residue` in `tools/desk/internal/testledger`). Zero rows, zero
+asks. Otherwise file exactly one `needs-decision` issue whose body is `DecisionBody(rows)`: one
+`## Question k of n: <test>` block per row, with `Observes:` (the reason cell), `Recommended:` and
+`Default:` (the reason's `recommend:` word, else `keep`), and the two options, recommended first.
+Options are immutable at filing: a new option is a new decision, never an edit to this one.
+The reply is one line: `residue: default`, `residue: keep <test…>; drop rest` or
+`residue: drop <test…>; keep rest`. It counts only when the forge records its author as the
+driver's own login (`ResidueReply`); a `residue:` line from any other login is noted on the issue
+and never applied. Write each answered verdict into §3 citing the reply's URL. An answer that
+raises a new unknown is a `could-not-resolve` line in §3, never a second ask.

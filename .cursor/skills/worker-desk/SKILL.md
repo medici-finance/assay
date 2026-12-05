@@ -354,10 +354,10 @@ it dispatches NOW. Claim under the SAME issue-shaped key the placeholder lane us
 sweep that repeatedly surfaces issues failing rule 4 is an intake-coverage signal: file it, never
 widen this lane. A `design-owed` `error-class` issue is not this lane's (its placeholder fails rule 2):
 intake unparks that row at the trigger, never past rule 4's risk-bearing-surface test (`intake-desk`
-step 1); it dispatches at **strong** tier, and its deliverable is the one its body line names, never code.
-A class also labelled `brittle` dispatches at the same **strong** tier with `docs/brittle-investigation-template.md`
-as its deliverable's shape: the design brief follows only on `redesign`, and `reconcile` yields a fix
-brief whose `retires:` is the investigation's deletion bundle (`accept` and `clear` code nothing).
+step 1); it dispatches at **strong** tier as one incident-refactor run (`docs/incident-refactor-run.md`;
+`brittle` or a strike-two note changes nothing): the investigation (`docs/brittle-investigation-template.md`),
+on `redesign` the oracle, DR amendment and design brief in one PR, then the refactor as its own draft
+PR; `reconcile`, `accept` and `clear` stop as that template says. At most one ask: the oracle's residue.
 
 ## The loop
 
