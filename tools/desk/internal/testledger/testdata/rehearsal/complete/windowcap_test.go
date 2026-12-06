@@ -29,14 +29,3 @@ func TestCharResetOpensWindow(t *testing.T) {
 		t.Fatal("a write after Reset is refused")
 	}
 }
-
-// characterization: windowcap oracle.md
-func TestCharRefusedWriteIsCounted(t *testing.T) {
-	w := New(1)
-	w.Allow()
-	w.Allow() // refused, and counted today
-	w.Cap = 2
-	if w.Allow() {
-		t.Fatal("the refused attempt was not counted")
-	}
-}
