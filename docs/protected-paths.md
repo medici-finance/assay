@@ -339,7 +339,8 @@ the head plan, not baseline history. Keep baseline qualification on the host. Cr
 Execution with `--acceptance-record` and `--in-container`, `--check` or cross-repository
 admission remains unsupported and refuses. The fenced runner gains no network access.
 Row retirement, class and shell changes, row add/delete/renumber, supplemental amendment
-or promotion, and table-layout migrations remain unsupported. Human closure gates, independent review and release/pin
+or promotion, and table-layout migrations other than the `Env`-column addition of an
+ordered `Env` link remain unsupported. Human closure gates, independent review and release/pin
 requirements remain separate; this mechanism performs none of those actions.
 
 #### Ordered approval chains
@@ -368,7 +369,7 @@ original=<sha>
 link=<k>
 predecessor=<previous amendment; delivery for link 1>
 amendment=<sha>
-rows=<id>:<Command|Expect|Command+Expect|PlainCommand>,...
+rows=<id>:<Command|Expect|Command+Expect|PlainCommand|Env>,...
 ```
 
 Rows appear in table order with their exact changed-column token. Every changed
@@ -378,7 +379,8 @@ may be corrected again. A `Command+Expect` approval may replace the whole Comman
 cell, including prose and multiple spans; row ID, order, class, shell and obligations
 remain fixed. The `Command` token retains the one-span/context rule. Link 1
 alone may reuse a v1 approval under the unchanged v1 rules, without combined cells.
-Legacy one-line descriptors retain their original rules and refusal verdicts.
+Legacy one-line descriptors retain their original rules and refusal verdicts,
+except that they refuse any Env change (see `Env` below).
 
 Use `PlainCommand` in a v2 approval when both Git revisions contain an entire
 unformatted shell command in an explicitly classed `check` or `check:ci` row
@@ -390,6 +392,23 @@ can be part of the command. Every other cell, including Expect, environment
 and obligation annotations, must agree across the original effective row, the
 predecessor and the amendment. For example, `rows=5:PlainCommand` approves
 only that replacement. The receipt reports the affected column as `Command`.
+
+Use `Env` (`rows=<id>:Env`) in a v2 approval for a row whose Env cell alone
+changes (human ruling D7 on https://github.com/medici-finance/assay/issues/8271).
+Every changed Env must be named; an unnamed Env change refuses, and every
+unnamed row keeps its prior effective Env. Every other cell of an `Env` row
+(Command, Expect, class, shell, obligations and any extra column) must stay
+byte-identical, so a row cannot change Env together with another column in one
+link; correct the other column in its own link. A v1 approval, including one
+reused by link 1, and a legacy one-line descriptor refuse any Env change. One
+layout change is admitted: an `Env` link may add the `Env` column to a table that
+has none. The amendment header must equal the prior header with exactly one
+`Env` cell inserted, the link must name at least one `Env` row, and every unnamed
+row takes an empty Env cell, which is the meaning it had without the column. A
+non-empty Env on an unnamed row refuses, and every other header change still
+refuses as "table-layout changes are unsupported". An `Env` link earns no
+credit: every original row still needs a fresh witness at or after the final
+amendment. The receipt below names no `Env` token.
 
 Every first-parent Verify or version change from delivery through HEAD must be
 exactly one ordered amendment, with one exception, the byte-identical round trip
