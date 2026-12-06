@@ -390,6 +390,18 @@ func (r verifyRowCells) shell() string {
 // class where it is a path, loader, interpreter, tool-configuration,
 // agent-socket or Assay name) and declared names on any kind but `service` are
 // each a PROBLEM, whatever the row's class.
+//
+// TEST-SERVICE NAMES (verifyrun-services/02, D1 amendment on #8271). The
+// allow-list also admits `ASSAY_TEST_[A-Z0-9_]+`, except every name under
+// `ASSAY_TEST_DOCKER_`: a declared `ASSAY_TEST_DOCKER_*` name points at a
+// container engine and is a PROBLEM. An admitted run adds back, after its scrub,
+// the inherited value of each `ASSAY_TEST_*` name a row's own cell declares, and
+// only to that row (admittedRowDeclaredInputs, verifieradmission.go). An
+// `ASSAY_TEST_` name is never read from the cell dev-env file, which serves the
+// DEVENV_ namespace only. A `service:disposable-postgres` cell must declare
+// `ASSAY_TEST_POSTGRES_DSN`; one that does not, the bare cell included, is a
+// PROBLEM. Any other bare `service:<name>` cell stays well-formed and declares
+// nothing.
 
 const (
 	rowEnvTree    = "tree"
@@ -427,8 +439,31 @@ func resolveRowEnv(raw string) (env, kind string, known bool) {
 var rowEnvVarNameRe = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 
 // rowEnvAllowedNameRe is the deny-by-default allow-list of declarable names
-// (desk-containers/35 Task 3): the DEVENV_ namespace and nothing else.
-var rowEnvAllowedNameRe = regexp.MustCompile(`^DEVENV_[A-Z0-9_]+$`)
+// (desk-containers/35 Task 3): the DEVENV_ namespace, and the ASSAY_TEST_
+// namespace (verifyrun-services/02) less its ASSAY_TEST_DOCKER_ part, which
+// rowEnvNameAllowed refuses on top of this pattern.
+var rowEnvAllowedNameRe = regexp.MustCompile(`^(DEVENV_[A-Z0-9_]+|ASSAY_TEST_[A-Z0-9_]+)$`)
+
+// rowEnvDockerPrefix is the ASSAY_TEST_ sub-namespace no row is ever handed,
+// declared or not: a container-engine endpoint pointer such as
+// ASSAY_TEST_DOCKER_HOST (D1 amendment on #8271).
+const rowEnvDockerPrefix = "ASSAY_TEST_DOCKER_"
+
+// rowEnvTestPrefix is the namespace an admitted run adds back for a row that
+// declares a name in it (admittedRowDeclaredInputs).
+const rowEnvTestPrefix = "ASSAY_TEST_"
+
+// rowEnvNameAllowed reports whether a declared name is on the allow-list.
+func rowEnvNameAllowed(name string) bool {
+	return rowEnvAllowedNameRe.MatchString(name) && !strings.HasPrefix(name, rowEnvDockerPrefix)
+}
+
+// rowEnvPostgresService is the service whose cell must declare
+// rowEnvPostgresDSN (verifyrun-services/02).
+const (
+	rowEnvPostgresService = "disposable-postgres"
+	rowEnvPostgresDSN     = "ASSAY_TEST_POSTGRES_DSN"
+)
 
 // splitRowEnvNames separates an Env cell into its `kind[:<name>]` part and the
 // names it declares. declared is true when the cell carries a names segment
@@ -486,12 +521,14 @@ func rowEnvNameProblems(path, where, env string, names []string) []string {
 			out = append(out, fmt.Sprintf("%s: %s declares name %q in environment %q, which is not a well-formed variable name — a declared name is upper-case letters, digits and `_`, written `service:<name>:<NAME>[,<NAME>…]` with no empty entry; fix the cell — desk-containers/35", path, where, n, env))
 		case seen[n]:
 			out = append(out, fmt.Sprintf("%s: %s declares name %q twice in environment %q — each name is declared once; drop the duplicate — desk-containers/35", path, where, n, env))
-		case !rowEnvAllowedNameRe.MatchString(n):
+		case !rowEnvNameAllowed(n) && strings.HasPrefix(n, rowEnvDockerPrefix):
+			out = append(out, fmt.Sprintf("%s: %s declares name %q in environment %q, which is outside the dev-env allow-list — a name under `%s` points a row at a container engine, and no row receives one, declared or not. Drop the name — verifyrun-services/02", path, where, n, env, rowEnvDockerPrefix))
+		case !rowEnvNameAllowed(n):
 			class := "it is in no named class, and every name outside the allow-list refuses (deny by default)"
 			if c := rowEnvNameClass(n); c != "" {
 				class = "it is in the " + c + " class, which a shell, loader, interpreter, tool or Assay component reads on its own"
 			}
-			out = append(out, fmt.Sprintf("%s: %s declares name %q in environment %q, which is outside the dev-env allow-list — a declarable name matches `DEVENV_[A-Z0-9_]+` and nothing else; %s. Rename it into the DEVENV_ namespace and pass it to the tool explicitly in the row's command — desk-containers/35", path, where, n, env, class))
+			out = append(out, fmt.Sprintf("%s: %s declares name %q in environment %q, which is outside the dev-env allow-list — a declarable name matches `DEVENV_[A-Z0-9_]+` or `ASSAY_TEST_[A-Z0-9_]+` (never `ASSAY_TEST_DOCKER_*`) and nothing else; %s. Rename it into the DEVENV_ namespace and pass it to the tool explicitly in the row's command — desk-containers/35", path, where, n, env, class))
 		}
 		seen[n] = true
 	}
@@ -511,6 +548,9 @@ func rowEnvProblem(path, where string, r verifyRowCells) []string {
 		}
 		if known {
 			probs := rowEnvNameProblems(path, where, full, names)
+			if msg := rowEnvPostgresProblem(path, where, env, names); msg != "" {
+				probs = append(probs, msg)
+			}
 			if msg := rowEnvKindProblem(path, where, env, kind, r); msg != "" {
 				probs = append(probs, msg)
 			}
@@ -520,10 +560,68 @@ func rowEnvProblem(path, where string, r verifyRowCells) []string {
 	if !known {
 		return []string{fmt.Sprintf("%s: %s declares environment %q, which is not a defined Verify-row environment — the recognised forms are `tree` (the checkout alone, network-off: what CI re-executes), `host` or `host:<name>` (the witness's own machine), `service:<name>` (a named non-production service instance: a database, an API, a staging deployment) and `cluster:<name>` (a live cluster), where <name> is lower-case letters, digits, `.`, `_` or `-`. An environment the tool cannot resolve routes the row nowhere; fix the cell — issue #6065", path, where, env)}
 	}
-	if msg := rowEnvKindProblem(path, where, env, kind, r); msg != "" {
-		return []string{msg}
+	var probs []string
+	if msg := rowEnvPostgresProblem(path, where, env, nil); msg != "" {
+		probs = append(probs, msg)
 	}
-	return nil
+	if msg := rowEnvKindProblem(path, where, env, kind, r); msg != "" {
+		probs = append(probs, msg)
+	}
+	return probs
+}
+
+// rowEnvPostgresProblem is the disposable-postgres declaration rule
+// (verifyrun-services/02): "" unless env is `service:disposable-postgres` and
+// names does not hold rowEnvPostgresDSN.
+func rowEnvPostgresProblem(path, where, env string, names []string) string {
+	if env != rowEnvService+":"+rowEnvPostgresService || slices.Contains(names, rowEnvPostgresDSN) {
+		return ""
+	}
+	return fmt.Sprintf("%s: %s names environment %q but does not declare %s — the disposable-postgres service hands a row its database only through that declared name. Write the cell `service:%s:%s` — verifyrun-services/02", path, where, env, rowEnvPostgresDSN, rowEnvPostgresService, rowEnvPostgresDSN)
+}
+
+// rowEnvDeclared returns the names a well-formed `service:<name>:<NAME>[,…]`
+// Env cell declares, verbatim and in the order written, or nil for any other
+// cell. It reads the cell only; the lint judges the names, and the admitted
+// add-back (admittedRowDeclaredInputs) admits only those it may pass.
+func rowEnvDeclared(cell string) []string {
+	base, names, declared := splitRowEnvNames(cell)
+	if !declared {
+		return nil
+	}
+	if _, kind, known := resolveRowEnv(base); !known || kind != rowEnvService {
+		return nil
+	}
+	return names
+}
+
+// rowDeclaredLists is, index for index with the rows verifyRowsOf parses
+// from section, the names each row's own Env cell declares
+// (rowEnvDeclared); nil for a row that declares nothing. It follows the
+// parsed row's position, never its ID: two rows may carry one ID, and only
+// the row whose own cell declares a name receives it.
+func rowDeclaredLists(section string) [][]string {
+	var out [][]string
+	for _, c := range briefdoc.CompileVerification(section) {
+		out = append(out, rowEnvDeclared(c.EnvCell))
+	}
+	return out
+}
+
+// sharedDeclaredRowID returns the ID of a row that declares names and shares
+// its ID with another row of rows, or "". Such a table cannot say, by ID,
+// which row received the declared values.
+func sharedDeclaredRowID(rows []verifyRow) string {
+	count := map[string]int{}
+	for _, r := range rows {
+		count[r.ID]++
+	}
+	for _, r := range rows {
+		if len(r.declared) > 0 && count[r.ID] > 1 {
+			return r.ID
+		}
+	}
+	return ""
 }
 
 // rowEnvKindProblem is the class-versus-environment half of lint arm (d) for a
@@ -682,6 +780,12 @@ func verifyRowClassProblems(streams []*Stream) []string {
 					add("%s: %s is a `%s` scripted row whose script %s is not executable (no +x bit) — a runner cannot re-execute it. `chmod +x` the script and commit the mode — verdict-lane/02", path, where, cls, sp)
 				}
 			})
+			// A row that declares names must be the only row under its ID
+			// (verifyrun-services/02): a witness is recorded and read back by
+			// row ID, so a shared one cannot say which row received the values.
+			if id := sharedDeclaredRowID(withRowDeclared(briefVerifyRows(bf.Verify), bf.Verify)); id != "" {
+				add("%s: Verify row %s declares names in its Env cell, and another Verify row carries the same ID — a witness is recorded and read back by row ID, so the declared values could not be traced to the row that received them. Give every row its own `#` — verifyrun-services/02", path, id)
+			}
 		}
 	}
 	sort.Strings(problems)

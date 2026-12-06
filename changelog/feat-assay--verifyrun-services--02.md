@@ -1,0 +1,3 @@
+### Added
+- An admitted `verifyrun` row whose `Env` cell declares test-service names (`service:<name>:ASSAY_TEST_<NAME>`) now receives the inherited values of those names, and no other row does. Each value the row receives is replaced by `[redacted NAME]` in the row's captured output, output hash, notes and report. The witness note records where each value came from (`origin: NAME=inherited`). If either control cannot be built, the row is could-not-check.
+- A declared name with no value makes the row could-not-run with its own note. `--lint` reports a declared `ASSAY_TEST_DOCKER_*` name, and a `service:disposable-postgres` cell that does not declare `ASSAY_TEST_POSTGRES_DSN`.
