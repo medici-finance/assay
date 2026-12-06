@@ -11,7 +11,10 @@ five-task fixture set at `tools/skillbench/fixtures/worker-kit/`, reduced by the
 ## What was run
 
 This is the observer-backed re-run that the maintainer ruling on #2816 asked for:
-https://github.com/medici-finance/assay/issues/2816#issuecomment-7460485337. It replaces the
+https://github.com/medici-finance/assay/issues/2816#issuecomment-7460485337. One deviation:
+the ruling names `desksupervise run --interval` as the observer, and these runs used a
+per-run loop of `desksupervise tick` invocations instead (see "Observer instrument" below).
+It replaces the
 September 2026 runs delivered in #1266, which had no observer log. Those runs remain in git
 history at the delivery commit `badd7b58c`. Their reduction appears in earlier revisions of
 this file.
@@ -28,9 +31,32 @@ this file.
   per-run branch.
 - **A scoped observer per run.** From just after dispatch until about 8 s after the run
   ended, a loop ran `desksupervise tick --dry-run --after assay--issue-2815 --limit 1`, with
-  a 5 s sleep between ticks. With the tick's own run time, consecutive ticks were 8–10 s
+  a 5 s sleep between ticks. With the tick's own run time, consecutive ticks were 8–11 s
   apart. `--after`/`--limit 1` scope each tick's claim page to the `2816` key while that
   claim exists. Once it is gone, the page moves to the next key.
+
+### Observer instrument: `tick` loop, not the ruled `run --interval`
+
+The ruling names `desksupervise run --interval`. `run` has no `--after` flag, so it cannot
+scope its page to a single key. The runs therefore used a shell loop of separate `tick`
+processes. This substitution was a desk choice, and it changes what the observer
+contributes to its own evidence:
+
+- **Audit entries.** Each `tick` process writes its own audit entry when it exits
+  (`tools/desk/cmd/desksupervise/tick.go`, `auditCtx{verb: "tick"}`). `run --interval`
+  writes a single entry for the whole loop, at loop exit (`run.go`, `auditCtx{verb: "run"}`).
+  The `run` loop would therefore have written no audit entry of its own inside any run's
+  window. The per-tick entries the tick loop wrote are exactly what fed most of the `last=`
+  values below.
+- **Branch-SHA memory.** `run` memoises one probe set across ticks (`houseProbesOnce`), so
+  `BranchProbe` can see a claim branch's SHA change from one tick to the next. Each
+  separate `tick` process starts with an empty SHA store, so that signal was unavailable
+  to this observer.
+
+What the substitution leaves unchanged: the classification code, the claim inventory read,
+the 20-minute heartbeat gap, and the attribution of every other desk tool's audit entries
+under the holder's session tag. Re-running the observer as `run --interval` (and slicing
+its output by key) is the alternative. The cost of doing so is one more 30-run pass.
 
 ### Artifacts per run
 
@@ -185,11 +211,15 @@ the run ended at 16:49:27Z. That accounts for its 62 s tick gap.
 - **The observed events were desk-session activity, not worker activity.** The observer's
   audit probe attributes an audit-log entry to a claim by session tag. Each run's claim
   carried the dispatching desk's session tag. All 101 distinct `last=` timestamps in the 30
-  slices match audit entries under that tag. 92 of them are the observer's own
-  `desksupervise tick` entries, and the rest are other desk tools. None comes from a
-  fixture worker, which runs offline in a scratch copy and calls no desk verb. A stalled
-  worker would therefore still have read `ALIVE` here. The self-attribution defect is recorded at
-  https://github.com/medici-finance/assay/issues/2816#issuecomment-7461404950.
+  slices match audit entries under that tag. 92 of them are `desksupervise tick` entries
+  written by the per-run tick loop itself. This self-feeding is a property of the
+  substituted instrument: the ruled `run --interval` loop writes no per-tick entry. The
+  other 9 came from other desk tools run by the holding session. That attribution path
+  exists under either instrument. None comes from a fixture worker, which runs offline in
+  a scratch copy and calls no desk verb. A stalled worker would therefore still have read
+  `ALIVE` here. The defect record is at
+  https://github.com/medici-finance/assay/issues/2816#issuecomment-7461404950, and its
+  scope correction (tick loop versus other desk tools) is posted on #2816.
 
 ## What a follow-up adoption brief would change
 
@@ -197,14 +227,18 @@ the run ended at 16:49:27Z. That accounts for its 62 s tick gap.
    enough to cross the 20-minute heartbeat gap. Dispatch them through `deskdispatch --kit
    worker-objective` with the observer live, so that the wedge half of the rule can
    actually fail.
-2. **Give the observer a worker-attributable signal.** Do this before relying on its
-   liveness lines (the defect recorded above). Either keep the observer's own audit entries out of the
-   attribution, or attribute claims by something the worker alone produces: branch SHA
-   movement or its own audit lines.
+2. **Run the ruled observer and give it a worker-attributable signal.** Use
+   `desksupervise run --interval`, which writes no per-tick audit entry and keeps
+   `BranchProbe`'s SHA memory across ticks. Do not attribute a desk-held claim's liveness
+   from other desk tools' entries under the holder's session tag (the defect recorded
+   above). Attribute from something the worker alone produces: its own audit lines or its
+   claim branch's SHA moving.
 3. **Capture `usage.json`.** Tokens and cost are still could-not-check. A harness that
    records usage per run would let the cost side be compared.
-4. **Re-check the wall-time sign.** In September the objective kit was 34% slower. Here it
-   is 15% faster. The kit revision, the model and the dispatch path all changed in between.
+4. **Re-check the wall-time sign.** In September the objective kit was 34% slower. Here,
+   measured from progress to end, it is 15% faster. Measured from dispatch to end, it is
+   9% slower (75.9 s vs 69.4 s). The kit revision, the model and the dispatch path all
+   changed in between.
    Neither result should be read as a property of the kit until it is reproduced on
    longer work.
 5. **Scope.** Per this brief's `consumers:`, `plugins/assay/skills/worker-desk/SKILL.md` is
@@ -222,7 +256,11 @@ That is all it is. All 30 runs were serial, single-task fixtures under one model
 (sonnet/any). The wedge comparison is non-discriminating for the reasons above. So this
 result means only that the objective kit did not lose on these fixtures. It does not show
 that the objective kit is better, and it does not show that it wedges less on real work.
-Wall time favours the objective kit by 7.7 s (-15.1%; -10% by median). The diff is slightly
-larger (+0.4 lines, +4.7%). Neither metric gates the rule.
+Wall time depends on the boundary. `wall_seconds` runs from progress to end, and on that
+measure the objective kit is 7.7 s faster (-15.1%; -10% by median). Dispatch-to-progress
+latency differed by arm: a 32.7 s mean for `with-overlay` (bimodal, 10–13 s or 45–63 s)
+against 18.5 s for `without-overlay`. Measured from dispatch to end, the means are 75.9 s
+vs 69.4 s, so the objective kit is 9.4% slower. The diff is slightly larger (+0.4 lines,
++4.7%). None of these metrics gates the rule.
 
-decision: adopt-candidate — check_pass_rate 100% (15/15) vs 100% (15/15), wedges 0/15 vs 0/15 from observer logs (non-discriminating: runs 37-91 s); ruling https://github.com/medici-finance/assay/issues/2816#issuecomment-7460485337
+decision: adopt-candidate — check_pass_rate 100% (15/15) vs 100% (15/15), wedges 0/15 vs 0/15 from per-run desksupervise tick-loop logs, not the ruled run --interval (non-discriminating: runs 37-91 s); ruling https://github.com/medici-finance/assay/issues/2816#issuecomment-7460485337
