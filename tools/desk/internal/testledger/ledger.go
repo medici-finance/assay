@@ -46,7 +46,8 @@
 // where it runs is could-not-check).
 //
 // RESIDUE (docs/incident-refactor-run.md). Residue reads an oracle's `## 3.` rows the record
-// does not settle, DecisionBody renders the one ask for them, and ResidueReply returns the
+// does not settle, DecisionBody renders the one ask for them, ResidueAsk wraps it in the body
+// `deskfile new` files (the class line, evidence and the fork-test block), and ResidueReply returns the
 // driver's own `residue:` reply, read by forge author and never from the text.
 //
 // The report is a rubric, never a gate: nothing here decides that a departure is wrong.
@@ -717,6 +718,48 @@ func DecisionBody(rows []TriageRow) string {
 	b.WriteString("Reply with one line, as a comment from the driver's own login: " +
 		"`residue: default`, `residue: keep <test…>; drop rest` or `residue: drop <test…>; keep rest`.\n")
 	return b.String()
+}
+
+// ResidueAsk renders the whole body of the one `needs-decision` issue, in the shape
+// `deskfile new` files: the class line (the class issue's number and title), DecisionBody(rows),
+// an `### Evidence` section fencing evidence verbatim (a command run this tick: its command
+// line first, then its output), and a `### Fork test` block in deskfile's grammar
+// (tools/desk/README.md). The block says `caught-by: nothing` and has no `subject:` line, so the
+// filing stays on `needs-decision`: the residue is what no record settles, and only the driver's
+// reply catches a wrong default. No rows renders "", nil: nothing is asked. A class line that is
+// empty or spans lines, or empty evidence, is an error: deskfile refuses a blocker claim with
+// nothing to quote.
+func ResidueAsk(class string, rows []TriageRow, evidence string) (string, error) {
+	if len(rows) == 0 {
+		return "", nil
+	}
+	class = strings.TrimSpace(class)
+	if class == "" || strings.ContainsAny(class, "\r\n") {
+		return "", fmt.Errorf("the class line must be one non-empty line naming the class issue, got %q", class)
+	}
+	evidence = strings.TrimRight(strings.ReplaceAll(evidence, "\r", ""), "\n")
+	if strings.TrimSpace(evidence) == "" {
+		return "", fmt.Errorf("no evidence: give the command line and the output of a read run this tick")
+	}
+	fence := "```"
+	for strings.Contains(evidence, fence) {
+		fence += "`"
+	}
+	var b strings.Builder
+	b.WriteString(class + "\n\n")
+	b.WriteString(DecisionBody(rows))
+	fmt.Fprintf(&b, "\n### Evidence\n\n%s\n%s\n%s\n", fence, evidence, fence)
+	b.WriteString("\n### Fork test\n\n")
+	b.WriteString("option: A — every row takes its recommendation (`residue: default`) | " +
+		"works-because: each question above states its recommendation | " +
+		"consequence: each row's test is kept or retired as recommended\n")
+	b.WriteString("option: B — the named rows take the other verdict (`residue: keep <test…>; drop rest` or " +
+		"`residue: drop <test…>; keep rest`) | works-because: the reply grammar names any subset of the rows | " +
+		"consequence: the named rows take the verdict given and every other row the inverse\n")
+	b.WriteString("default: A\n")
+	b.WriteString("caught-by: nothing — no record settles these rows, so only the driver's reply catches a wrong default\n")
+	fmt.Fprintf(&b, "ruled-check: Residue over the oracle's §3 table → %d row(s) no brief, DR, incident, finding or test settles\n", len(rows))
+	return b.String(), nil
 }
 
 // Comment is one issue comment as the forge records it: Author is the forge's login, never

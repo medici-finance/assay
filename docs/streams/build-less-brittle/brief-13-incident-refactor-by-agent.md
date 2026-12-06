@@ -43,6 +43,7 @@ exec-tier-why: "(a) the run is a chain of judgements the runbook must bound prec
 domain: complex
 consumers:
   - "docs/incident-refactor-run.md: fixed-here"
+  - "docs/incident-refactor-rehearsal.md (the blind runner's whole procedure, split from the runbook so no runner meets what a case holds): fixed-here"
   - "docs/refactor-oracle-template.md §6 Residue: fixed-here"
   - "plugins/assay/skills/worker-desk/SKILL.md §Un-briefed issues: fixed-here (4 lines rewritten in 4, offset)"
   - "tools/desk/internal/testledger (Residue, DecisionBody and ResidueReply, pure functions over an oracle file): fixed-here"
@@ -60,6 +61,8 @@ files:
 - `plugins/assay/skills/worker-desk/SKILL.md`: §"Un-briefed issues" (≤ 6 lines, offset).
 - `tools/desk/internal/testledger/ledger.go` (planned): from build-less-brittle/11, `ledger_test.go` (planned): `Residue(oracle) []Row`, `DecisionBody(rows) string`, `TestResidueFixtures` (planned), `TestDecisionBodyShape` (planned).
 - `tools/desk/internal/testledger/testdata/rehearsal/{complete,gap}/` (planned): NEW. A standalone Go module (its own `go.mod`, invisible to `./...`) with a brief, a DR and a class-issue snapshot; `complete/` has every behaviour sourced, `gap/` has one behaviour no record explains. The oracles the rehearsal produced are copied in as `oracle.md`.
+- `docs/incident-refactor-rehearsal.md`: NEW. How a blind rehearsal runner runs the runbook over a case: branch and base, the record, what is kept blind and how to read without meeting it, outputs (characterization tags, row 4's `-under`, the ask).
+- `tools/desk/cmd/deskfile/residueask_test.go`: NEW, test only. Files `ResidueAsk`'s body through `deskfile new` with its gates unchanged.
 - `changelog/build-less-brittle-13.md` (planned)
 
 single-point-of-failure: `ResidueReply`'s author check (the driver's own login) is the ONE control

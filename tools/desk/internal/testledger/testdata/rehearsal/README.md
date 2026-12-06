@@ -6,10 +6,7 @@ record the run reads: `brief.md` (the owning brief), a `DR-` record, a dated `ru
 record, and `class-issue.md` (the class issue's body, posted verbatim). `oracle.md` is the
 oracle the run produces; until a run replaces it, it is hand-authored.
 
-- `complete/`: every behaviour of `windowcap` is sourced in the record. Residue 0: no ask.
-- `gap/`: one behaviour (`Allow` folds the key's case) is explained by no brief, DR,
-  incident, finding or test. Residue 1: exactly one question.
-
-This file and both `oracle.md` files are harness files: a rehearsal run never reads them (the
-runbook's §Running a rehearsal). `TestResidueFixtures` (`../../ledger_test.go`) pins both
-counts. The rehearsal never leaves `testdata/`, and its draft PRs are closed unmerged.
+This file and both `oracle.md` files are harness files: a rehearsal run never reads them
+(`docs/incident-refactor-rehearsal.md`). `TestResidueFixtures` (`../../ledger_test.go`) pins
+what each record holds. The rehearsal never leaves `testdata/`, and its draft PRs are closed
+unmerged.
