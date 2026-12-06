@@ -302,12 +302,13 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	if e != nil || strings.TrimSpace(before) != strings.TrimSpace(delivered) {
 		return fail("acceptance changed between delivery and amendment")
 	}
+	divergence := before
 	if len(pp) == 2 {
 		bases, err := flipMergeBases(dir, pp[0], pp[1])
 		if err != nil || len(bases) != 1 {
 			return fail("amendment has no unique merge base")
 		}
-		divergence, err := read(bases[0])
+		divergence, err = read(bases[0])
 		if err != nil || !reflect.DeepEqual(briefVerifyRows(divergence), briefVerifyRows(before)) || (chain != nil && strings.TrimSpace(divergence) != strings.TrimSpace(before)) {
 			return fail("amendment divergence differs from pre-merge main acceptance")
 		}
@@ -388,7 +389,11 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		}
 		candidates[old.ID], columns[old.ID], required[old.ID] = next, column, true
 	}
-	if len(candidates) == 0 {
+	// Unlike ordinary row matching, version-only links require exactly the
+	// same Verify section bytes at every bound revision after read's CRLF
+	// normalization. The approval's rows value cannot make a link version-only.
+	versionOnly := chain != nil && delivered == amended && before == amended && divergence == amended
+	if len(candidates) == 0 && !versionOnly {
 		return fail("no changed original command or Expect")
 	}
 	// Bind the existing brief-v2 acceptance version, not an invented counter.
@@ -457,6 +462,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		}
 	}
 
+	if versionOnly && chain.preflight {
+		return baseline, nil, ""
+	}
 	selected := map[string]bool{}
 	rawIDs, matched, typed := "", true, false
 	if chain != nil && chain.preflight {
@@ -552,7 +560,12 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		}
 		rawIDs, matched = strings.CutPrefix(approvalBody, payloadPrefix)
 		items := strings.Split(rawIDs, ",")
-		if chain != nil && rawIDs == "" {
+		if versionOnly {
+			if !typed || !matched || rawIDs != "none" {
+				return fail("human approval does not name the exact transition payload")
+			}
+			items = nil
+		} else if chain != nil && rawIDs == "" {
 			items = nil
 		}
 		for _, item := range items {
@@ -572,6 +585,11 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if why := corroborateEvidenceRepairs(repo, rel, repairs, client); why != "" {
 			return fail(why)
 		}
+	}
+	if versionOnly {
+		// This link cannot adopt unapproved Expect drift or move a row's
+		// acceptance revision. It only accounts for the version in the chain.
+		return baseline, nil, ""
 	}
 	changes := map[string]verifyRow{}
 	var ids []string

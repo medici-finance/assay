@@ -380,6 +380,19 @@ remain fixed. The `Command` token retains the one-span/context rule. Link 1
 alone may reuse a v1 approval under the unchanged v1 rules, without combined cells.
 Legacy one-line descriptors retain their original rules and refusal verdicts.
 
+An ordered v2 link may use the exact payload suffix `rows=none` for an amendment
+that increments the brief version by one and leaves the Verify section byte-identical.
+The planner compares section bytes after CRLF normalization at the preceding
+approved revision, the amendment's first parent, the amendment and, for merges,
+the unique divergence base. It derives eligibility from Git before granting
+authority to the payload. The ordinary ancestry, version, historical Evidence and
+fresh witness requirements still apply. The existing marked issue and a separate
+unedited mapped-human v2 approval are required for the exact link. An empty row
+list, a v1 approval or a changed Verify section cannot authorize this link form.
+It carries the effective table forward unchanged without assigning any row a new
+acceptance revision. Later row corrections still require their own exact links.
+[Design ruling](https://github.com/medici-finance/assay/issues/8440#issuecomment-7438858510)
+
 Use `PlainCommand` in a v2 approval when both Git revisions contain an entire
 unformatted shell command in an explicitly classed `check` or `check:ci` row
 using `sh`. Inspect both raw cells at the immutable revisions named in the
