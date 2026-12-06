@@ -301,7 +301,7 @@ func TestChainVersionOnlyLinkRefusals(t *testing.T) {
 	t.Setenv("GIT_CONFIG_COUNT", "0")
 	t.Setenv("GIT_CONFIG_PARAMETERS", "")
 	t.Setenv("GIT_CONFIG", "")
-	for _, mode := range []string{"missing-link", "changed-row", "changed-table-bytes", "parent-bytes", "merge-parent-bytes", "divergence-bytes", "jump", "changed-evidence", "empty-rows", "v1", "wrong-predecessor", "edited", "missing-approval"} {
+	for _, mode := range []string{"missing-link", "changed-row", "changed-table-bytes", "prior-bytes", "parent-bytes", "merge-parent-bytes", "divergence-bytes", "jump", "changed-evidence", "empty-rows", "bare-none", "v1", "wrong-predecessor", "edited", "missing-approval"} {
 		t.Run(mode, func(t *testing.T) {
 			shape := "version-only"
 			if mode == "changed-row" {
@@ -320,6 +320,19 @@ func TestChainVersionOnlyLinkRefusals(t *testing.T) {
 				body := strings.Replace(f.body, "\n## Evidence", "\n\n## Evidence", 1)
 				f.amend(t, body, "none", false)
 				f.refuse(t, "link 4: no changed original command or Expect", true)
+			case "prior-bytes":
+				// An unlinked whitespace-only commit is kept by the amendment,
+				// so only the preceding approved revision's bytes differ.
+				spaced := strings.Replace(f.body, "\n## Evidence", "\n\n## Evidence", 1)
+				f.write(t, spaced)
+				vfCommit(t, f.root, vfMailHuman)
+				f.amend(t, spaced, "none", false)
+				f.refuse(t, "link 4: no changed original command or Expect", true)
+			case "bare-none":
+				// A bare rows value binds nothing; the resolver refuses it
+				// before the exact-payload match is reached.
+				f.payloads[0] = "none"
+				f.refuse(t, "does not name the record acceptance-transition", false)
 			case "parent-bytes":
 				// An unlinked whitespace-only commit leaves the first parent's
 				// Verify bytes different from the amendment's.

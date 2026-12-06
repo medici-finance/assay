@@ -120,6 +120,12 @@
       "file": "acceptancetransition.go",
       "old": "versionOnly := chain != nil && delivered == amended && before == amended && divergence == amended",
       "new": "versionOnly := chain != nil && delivered == amended && before == amended"
+    },
+    {
+      "name": "version-only ignores prior link bytes",
+      "file": "acceptancetransition.go",
+      "old": "versionOnly := chain != nil && delivered == amended && before == amended && divergence == amended",
+      "new": "versionOnly := chain != nil && before == amended && divergence == amended"
     }
   ]
 }
