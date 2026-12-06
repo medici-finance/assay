@@ -130,14 +130,14 @@ own checker covers the new Role (Task 6).
    namespace; the witness read from the right pod only. `verify-job.mutate.sh` removes the
    cleanup, widens the log read to any pod, and drops the opt-in check, and proves the test
    fails on each.
-6. **The source-Secret Role.** `containers/k8s/components/verify-jobs/rbac.yaml` adds a Role in
+6. **The source-Secret Role.** `containers/k8s/components/verify-jobs/rbac.yaml` (planned) adds a Role in
    the verify namespace with `create` and `delete` on `secrets` and nothing else, bound to the
-   cell's ServiceAccount from brief 43. `verify-jobs/check.sh` renders brief 43's example overlay
+   cell's ServiceAccount from brief 43. `containers/k8s/components/verify-jobs/check.sh` (planned) renders brief 43's example overlay
    together with this component and fails on: any `get`, `list` or `watch` on `secrets` in the
    verify namespace; a `secrets` rule in any other namespace beyond brief 43's `get` in declared
    namespaces; any other verb in this Role; a ClusterRole or ClusterRoleBinding. Its output lists
    every `secrets` rule the two components grant together, per namespace.
-   `verify-jobs/check.mutate.sh` adds each forbidden shape in turn and proves `check.sh` fails.
+   `containers/k8s/components/verify-jobs/check.mutate.sh` (planned) adds each forbidden shape in turn and proves `check.sh` fails.
 
 ## Verify (executable — no prose-only DoD items)
 

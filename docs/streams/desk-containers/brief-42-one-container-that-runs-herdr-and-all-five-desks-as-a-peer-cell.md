@@ -186,7 +186,7 @@ implementation's base.
 | 5 | check | tree | `grep -n -F '/run/secrets/assay/keys/' containers/secrets.md && grep -n -F '/run/secrets/assay/app.pem' containers/secrets.md` | Both match: the multi-key section is added and the single-key contract is still there. |
 | 6 | check +flow | host | `docker build -f containers/cell/Dockerfile -t desk-cell:verify . && sh containers/scripts/layer-secret-scan.sh desk-cell:verify && docker run --rm --entrypoint herdr desk-cell:verify --version` | exit 0; the scan reports no key-shaped content in any layer; herdr prints the pinned version. |
 | 7 | check +flow | host | `docker run --rm desk-cell:verify; test $? -ne 0` | exit 0 (the container itself exits non-zero): with no key mount it refuses before creating a cell, and its message names `/run/secrets/assay/keys/`. |
-| 8 | gate:human | host | On an empty volume, driver runs `containers/cell/cell-run.sh --init` (planned) and then `containers/cell/cell-run.sh` for a scratch cell with that cell's own Apps, then attaches to herdr in the container | Five role tabs are open; `cellctl check` on that cell shows no MISS; the Apps that minted are the cell's own, never another cell's App. |
+| 8 | gate:human | host | On an empty volume, driver runs `containers/cell/cell-run.sh --init` (planned) and then `containers/cell/cell-run.sh` (planned) for a scratch cell with that cell's own Apps, then attaches to herdr in the container | Five role tabs are open; `cellctl check` on that cell shows no MISS; the Apps that minted are the cell's own, never another cell's App. |
 | 9 | check | tree | `statusgen --consumers --brief desk-containers/42 --base $(git merge-base origin/main HEAD)` | Pre-merge, on the implementation branch: exit 0. |
 
 ### Pre-mortem map

@@ -37,11 +37,13 @@ consumers:
   - "containers/base/Dockerfile: follow-up desk-containers/43 (a pinned kubectl and the clusterguard shim directory first on PATH)"
   - "containers/k8s/: follow-up desk-containers/43 (a new component for the cell's ServiceAccount, Roles, RoleBindings and egress policy)"
   - "containers/secrets.md: follow-up desk-containers/43 (the projected ServiceAccount credential as a runtime credential)"
+  - "tools/desk/cmd/clusterguard/main.go: follow-up desk-containers/43 (the contract comment names the cell-container exception, Decision 2)"
+  - "tools/desk/internal/deskkit/rosterconfig.go: follow-up desk-containers/43 (the EnvAllowCluster note names the same exception)"
 design-fit:
   owner: containers/ (it owns the desk images and the Kubernetes manifests); clusterguard (it owns the exec-boundary refusal for cluster CLIs)
-  contract: containers/secrets.md (adds the projected ServiceAccount credential); the Kustomize base is unchanged
+  contract: containers/secrets.md (adds the projected ServiceAccount credential); clusterguard's never-export contract (amended for the cell container only, Decision 2); the Kustomize base is unchanged
   retires: []
-  weight: images +0, components +1, verbs +0, flags +0, config keys +1 (the declared namespace list), runtime credentials +1 (a projected ServiceAccount credential)
+  weight: images +0, components +1, verbs +0, flags +0, config keys +2 (the declared namespace list, CELL_CLUSTER_ACCESS), runtime credentials +1 (a projected ServiceAccount credential)
   why-add: No desk pod holds a Kubernetes identity today (the compatibility component's Roles bind human custodian groups only) and no desk image carries a cluster CLI (Context), so the cell container has no way to start a Job or read a tenant namespace.
 ---
 
@@ -147,9 +149,8 @@ contract says a desk window must never export (Context).
   amends the contract text in `tools/desk/cmd/clusterguard/main.go` and the `deskkit` note on
   the variable: the exception holds only inside the cell container, whose one cluster
   credential is its own projected ServiceAccount credential, and nowhere on an operator's
-  machine. The opt-in is still the operator's deliberate act, made once when they launch the
-  cell rather than in each shell. Consequence: the cell's desks act on the cluster from their
-  own windows, and the Decision 1 RBAC is the only limit on what they can do there.
+  machine. Consequence: the cell's desks act on the cluster unattended, and the Decision 1 RBAC
+  is the only limit on what they can do there.
 - **B — keep the per-shell rule.** No window exports the opt-in; a cluster act happens only when
   a person opens a shell in the container and exports it. Consequence: clusterguard's contract is
   unchanged, but brief 44's launcher cannot run from the verify-desk loop, so every cluster
@@ -164,9 +165,13 @@ Recommendation: **A**. clusterguard states that RBAC on the API server is the bi
 and Decision 1 has fixed that grant; C can tighten the client side later as its own brief.
 
 **Ruling (2026-12-05): A.** Given by the driver on https://github.com/medici-finance/assay/pull/8551#issuecomment-7446709059
-The entrypoint sets each window's opt-in as option A states, but only when the operator's launch
-spec turns cluster access on, and Task 3 amends clusterguard's contract text for the cell
-container only.
+
+**Desk narrowing, not part of the ruling.** The cell keeps a human operator: a person launches
+it, attaches to its cockpit and works with its desks. This brief therefore adds one condition of
+its own on top of A: the entrypoint sets the opt-ins A describes only when the operator's launch
+spec sets `CELL_CLUSTER_ACCESS=on`, and sets none otherwise. It narrows A and does not widen it;
+with the switch on, the desks act on the cluster exactly as A states. The driver can drop this
+condition by declining it at merge.
 
 ## Ground rules
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
@@ -176,11 +181,12 @@ container only.
 
 ## Task
 1. **The base image.** Add kubectl to desk-base at a pinned version with a sha256 check per
-   architecture, installed at `/usr/local/bin/kubectl`. Put a clusterguard shim directory on
-   `PATH` ahead of `/usr/local/bin`, so `kubectl` resolves to the shim, which refuses unless the
-   window opts in and otherwise finds the real CLI on `PATH` past itself (`resolveReal`).
-   `containers/base/check.sh` (planned) asserts that `kubectl` resolves to the shim, that the
-   real kubectl is the next `kubectl` on `PATH`, and its sha256.
+   architecture, installed at `/usr/local/bin/kubectl`. Put a clusterguard shim directory first
+   on `PATH`, so `kubectl` resolves to the shim, which refuses unless the window opts in and
+   otherwise finds the real CLI on `PATH` past itself (`resolveReal`).
+   `containers/base/check.sh` (planned) asserts that the shim directory is the first `PATH`
+   entry, that `kubectl` resolves to the shim, that the real kubectl is the next `kubectl` on
+   `PATH`, and its sha256.
 2. **The component.** Add `containers/k8s/components/cell-cluster-access/` per the ruling under
    Human decision, parameterised by the cell name, the cell's home namespace, the verify
    namespace and the declared namespace list, with an `example/` overlay whose home namespace
@@ -190,8 +196,8 @@ container only.
    variable (`CELL_NAMESPACES`, comma-separated). The entrypoint refuses a declared namespace the
    rendered RoleBindings do not cover, and refuses to start when its own namespace is the verify
    namespace or a declared one, so the declaration and the grant cannot drift apart silently.
-   Per Decision 2 (ruled A), the operator turns cluster access on in the cell's launch spec
-   (`CELL_CLUSTER_ACCESS=on`, set in the pod spec or by `cell-run.sh`). Only then does the
+   Per Decision 2 (ruled A) and the desk narrowing recorded under it, the operator turns
+   cluster access on in the cell's pod spec (`CELL_CLUSTER_ACCESS=on`). Only then does the
    entrypoint give the verify-desk window `ASSAY_ALLOW_CLUSTER=mutate` and the other four `=1`
    when namespaces are declared; without it, no window gets an opt-in. The same change amends the contract comment in `tools/desk/cmd/clusterguard/main.go`
    and the note on `EnvAllowCluster` in `tools/desk/internal/deskkit/rosterconfig.go`: the
