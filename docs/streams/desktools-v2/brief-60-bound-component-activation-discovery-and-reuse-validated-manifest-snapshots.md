@@ -688,6 +688,66 @@ Row 5 disclosure: row 5 exits 0 on the host as written, but its consumers comman
 
 **VERIFY: BLOCKED** — 4 of 5 rows pass with admitted witnesses at merged source 77ff0f2222a2. Rows 1-4 passed network-off inside a closed admission bracket (verdict=match). Row 5 (consumers, unpinned) → deferred, check-definition (medici-finance/assay#1927). No obligation was observed to fail. No row is risk-bearing, so no fail-first witness is required. The gate is model, and all risk answers are no.
 
+### Re-verification, 2026-12-05, at merged source 9354d68a5d0cb8e26811f9d399d1569fce5c2370
+
+Independent verifier pass (claude-opus-5-5, strong tier, not the implementer) at merged main 9354d68a5d0cb8e26811f9d399d1569fce5c2370 under desk tools v1.0.98. Admission (deskdispatch --check-verifier) returned exit 0 before any row ran; the attestation it bound (medici-finance/assay#8471) is named on both witnesses below. Re-derived on the home at this source: the delivery is still merge 74f50d985cc1 (#3811) on the first-parent chain, with first parent 8121208a6a4f and merge base 08d807836774. The delivery diff names 13 paths, none under tools/desk/cmd/ or statusgen/, so both out-of-scope claims in row 5 still hold. No activation source or test file, and neither go.mod nor go.sum of the desk tools module, changed between source 77ff0f2222a2 and this source.
+
+The Verify table changed after delivery. Commit dd00cdc5b25e (#7786, merged 2026-11-25 as 2e231c5fab) rewrote row 5's Command and its Expect together, pinning the consumers check to the delivery range with explicit delivery and base revisions, and bumped the brief version from 2 to 3. The Verify section at the delivery and at its base hashes the same; the section now on main does not. The brief carries no acceptance-transition marker and a search of this repository found no approved transition for it, so this run records no Verification-Table marker: the closure audit requires the current Verify section to equal the delivered one, and here it does not. Rows 1-4 are unchanged since delivery. Row 5 is held as human-action on medici-finance/assay#7869, which already tracks delivered briefs with post-delivery Verify edits; this brief was added to it.
+
+Fail-first: no row is risk-bearing. The open step took a history pack, and the container ran with --fail-first and delivering commit 74f50d985cc1224c252a348c65d3639fe2a08aa2. It reported that no selected row was risk-bearing and recorded every row not-selected at base. That is unproven at base, not red.
+
+Lint at this source reports 6 problems, all on other briefs (medici-finance/assay#4823). For this brief it prints one NOTICE, risk-files-crossread: the brief answers all four risk questions no while declaring a path under the deskkit security-path trigger. The notice questions the hand-written risk answers, not the gate derivation. A verifier does not rewrite risk answers; the risk-value enumeration below was run fail-safe because of it, and row 2 (the snapshot is never authority) passes.
+
+Row 5 is a host row (check, not check:ci). It ran first, on the unedited home, with statusgen verifyrun --rows 5 --dry-run, which printed the table and attestation line below (reproduced unchanged; nothing was written to the home). A separate capture of the same command exited 0 and printed "consumers corroboration — base 8121208a6a4f..74f50d985cc1 (immutable delivered snapshot)", nine CORROBORATED entries, UNCHECKED for tools/desk/cmd/ and statusgen/ (both out-of-scope, with the reasons the brief states), and "summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing". That output matches the amended Expect, but the row cannot be credited until the amendment is approved.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 5 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && statusgen --root . --consumers --brief desktools-v2/60 --delivery 74f50d985cc1224c252a348c65d3639fe2a08aa2 --base 8121208a6a4fb011ed1b0e7a00bd983a5aa4feeb > "$o" && cat "$o" && grep -Fx -- 'summary: 9 corroborated, 0 disproved, 2 unchecked, 0 brief(s) claiming nothing' "$o")` | pass exit=0 | sha256:f0d435829db9 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8471 run=93590ae8a0a808d461d408171a948f09eace9673ca31b9c79652494be27a78ab source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
+
+Rows 1-4 are check:ci rows. This host has no unshare network sandbox, so they ran after row 5 in the container admission bracket, selected with --rows 1,2,3,4: host open, container run in the pinned verify-runner image with --network none, host close, with no edit to the home between the steps. The open step used --module-cache with a new empty directory outside the home; it downloaded the 14 listed module roots against their go.sum and recorded the Module-Cache digest below. The container ran with a writable tmpfs scratch mount for the Go build cache (medici-finance/assay#8422).
+
+The container step admitted the home (its tree digest equalled the one recorded at the open step) and all four rows passed. The close step appended the Admission-Bracket line. statusgen verifyrun --bracket-digest on the witness then reported verdict=match with span-lines=tree-digest:1,container-image:1,attestation:1. The block below is that file's bytes, unchanged.
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotMatchesFreshDiscovery$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotMatchesFreshDiscovery ' "$out")` | pass exit=0 sandbox=container-netns | sha256:2e73709737b8 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 2 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotIsNotAuthority$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotIsNotAuthority ' "$out")` | pass exit=0 sandbox=container-netns | sha256:4c7e121da6a7 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 3 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestActivationSnapshotCorruptionAndBounds$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestActivationSnapshotCorruptionAndBounds ' "$out")` | pass exit=0 sandbox=container-netns | sha256:a62143b2c17b | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 4 | `(cd tools/desk && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestCompiledStartupDiscoveryWorkload$' ./internal/deskkit/ > "$out" && grep -F -- '--- PASS: TestCompiledStartupDiscoveryWorkload ' "$out")` | pass exit=0 sandbox=container-netns | sha256:e0552d4b6a8f | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Tree-Digest: sha256:3ec1ad2776cbab2990fffeb026c2475f3855e315d525104eaf9d81e85b21858e
+Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8471 run=93590ae8a0a808d461d408171a948f09eace9673ca31b9c79652494be27a78ab source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desktools-v2/brief-60-bound-component-activation-discovery-and-reuse-validated-manifest-snapshots.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=93590ae8a0a808d461d408171a948f09eace9673ca31b9c79652494be27a78ab source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 tree=sha256:3ec1ad2776cbab2990fffeb026c2475f3855e315d525104eaf9d81e85b21858e witness=sha256:65762b42d9ea7107622380fe36e6597b5bf8c02847574e9c96202589721e5d7d opened=2026-12-05T03:36:20Z closed=2026-12-05T03:42:47Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Observed result per row:
+- Row 1: pass exit=0 sandbox=container-netns, output sha256:2e73709737b8, base not-selected. The command ends in grep -F for the named PASS line, so exit 0 means the line for TestActivationSnapshotMatchesFreshDiscovery was present.
+- Row 2: pass exit=0 sandbox=container-netns, output sha256:4c7e121da6a7, base not-selected. Exit 0 of the trailing grep means the named PASS line for TestActivationSnapshotIsNotAuthority was present.
+- Row 3: pass exit=0 sandbox=container-netns, output sha256:a62143b2c17b, base not-selected. Exit 0 of the trailing grep means the named PASS line for TestActivationSnapshotCorruptionAndBounds was present.
+- Row 4: pass exit=0 sandbox=container-netns, output sha256:e0552d4b6a8f, base not-selected. Exit 0 of the trailing grep means the named PASS line for TestCompiledStartupDiscoveryWorkload was present.
+- Row 5: exit 0 on the host, output sha256:f0d435829db9; the amended Expect line was present. Deferred, human-action (medici-finance/assay#7869): the row's Command and Expect were rewritten on main after delivery with no approved acceptance transition.
+
+Attempts, in order: (1) 2026-12-05T03:35:22Z to 03:35:28Z, row 5 on the host, uncredited (credit unchecked); (2) 03:36:07Z to 03:42:47Z, rows 1-4 in the container bracket, uncredited (credit unchecked). Before landing, statusgen verifyrun --bracket-digest --credit on the witness file outside a work tree printed credit=could-not-check; credit is confirmed only after the desk lands this block.
+
+Risk-bearing values. The enumeration covers the delivery diff (activationindex.go, activation.go and the delivered deskkit test files) and the brief's Deliverables. The activation sources are unchanged since source 77ff0f2222a2, and the lines below were re-read at this source:
+- manifestRevision = "activation-discovery/1" @ tools/desk/internal/deskkit/activationindex.go:17
+- manifestLimit = 1 << 20 @ tools/desk/internal/deskkit/activationindex.go:18
+- the one-slot bound, a single slot *manifestSnapshot field @ tools/desk/internal/deskkit/activationindex.go:127
+- test build limit 60*time.Second @ tools/desk/internal/deskkit/activationstartup_test.go:62 and test run limit 10*time.Second @ tools/desk/internal/deskkit/activationstartup_test.go:73
+- fixture tree sizes []int{4, 256} @ tools/desk/internal/deskkit/activationstartup_test.go:98 and tools/desk/internal/deskkit/activationbench_test.go:16
+
+All are reversible, and the item is marked irreversible: no. Ranked by what breaks if wrong: manifestLimit, then manifestRevision, then the slot count; the test limits and fixture sizes are test-only knobs and rank last.
+
+RISK-VALUE: DERIVED — manifestLimit = 1 << 20 @ tools/desk/internal/deskkit/activationindex.go:18 — the brief's declared fallback fixes "one slot and 1 MiB source/payload limits", and 1 << 20 bytes is exactly 1 MiB. It is applied at lines 72, 89, 97, 139 and 167, and every over-limit path falls back to fresh reference discovery, so the value bounds memory to one 1 MiB slot and cannot change an activation result.
+RISK-VALUE: DERIVED — manifestRevision = "activation-discovery/1" @ tools/desk/internal/deskkit/activationindex.go:17 — the derivation-revision tag the snapshot contract requires. It is hashed into every source digest (line 65) and compared on decode (line 182), so a mismatch falls back to fresh discovery; the slot is process-local, so no snapshot carries across binaries.
+
+Prior credit: the 2026-11-25 run credited rows 1-4 in a closed bracket. This run passes the same four rows, so nothing regresses.
+
+**VERIFY: BLOCKED** — 4 of 5 rows pass with admitted witnesses at merged source 9354d68a5d0c. Rows 1-4 passed network-off inside a closed admission bracket (verdict=match); base not-selected, no row is risk-bearing. Row 5 exits 0 and matches its amended Expect, but its Command and Expect were rewritten on main after delivery (#7786) with no approved acceptance transition → deferred, human-action (medici-finance/assay#7869). No obligation was observed to fail.
+
 ## Review
 
 Gate: model; all risk answers are no. Reject false-zero, stale-hit, silently changed legacy semantics or unmeasured savings claims.
