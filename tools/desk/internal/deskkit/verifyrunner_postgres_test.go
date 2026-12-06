@@ -480,7 +480,10 @@ func pidAlive(pid int) bool {
 	} else if _, serr := os.Stat("/proc/self"); serr == nil {
 		return false
 	}
-	return syscall.Kill(pid, 0) == nil
+	// os.Process rather than syscall.Kill, which the windows build lacks; the
+	// probe tests skip there, but the package must still compile.
+	p, err := os.FindProcess(pid)
+	return err == nil && p.Signal(syscall.Signal(0)) == nil
 }
 
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -614,7 +617,9 @@ func runPgProbe(t *testing.T, script string, ctl map[string]string) pgProbeRun {
 		}
 		if pidAlive(pid) {
 			r.alive = append(r.alive, c.pid)
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
 		}
 	}
 	return r
@@ -711,7 +716,7 @@ func pgProbePasswordProblem(t *testing.T, script string) string {
 		return "the probe ran initdb " + strconv.Itoa(len(in)) + " times, want once\n" + r.out
 	}
 	a := " " + in[0].args + " "
-	if !(strings.Contains(a, " -A scram-sha-256 ") || strings.Contains(a, " --auth=scram-sha-256 ")) || !strings.Contains(a, " --pwfile=") {
+	if (!strings.Contains(a, " -A scram-sha-256 ") && !strings.Contains(a, " --auth=scram-sha-256 ")) || !strings.Contains(a, " --pwfile=") {
 		return "initdb was not given -A scram-sha-256 and a --pwfile, so its default method applies: " + in[0].args
 	}
 	if !r.has(pgProbeOK) || r.code != 0 {
