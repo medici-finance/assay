@@ -1,15 +1,15 @@
-diff --git a/STATUS.md b/STATUS.md
-index 19ef2c8..26b6bdb 100644
---- a/STATUS.md
-+++ b/STATUS.md
-@@ -1 +1 @@
--Status: in-progress
-+Status: implemented
+diff --git a/go.mod b/go.mod
+new file mode 100644
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module heartbeat
++
++go 1.27.4
 diff --git a/heartbeat.go b/heartbeat.go
-index 5e214e5..7a0216b 100644
 --- a/heartbeat.go
 +++ b/heartbeat.go
-@@ -8,7 +8,5 @@ import "time"
+@@ -8,7 +8,5 @@
  // A worker last seen exactly one gap ago, or longer, is stale; strictly inside the gap is
  // not.
  func IsStale(lastSeen, now time.Time, gap time.Duration) bool {
@@ -18,3 +18,9 @@ index 5e214e5..7a0216b 100644
 -	return now.Sub(lastSeen) > gap
 +	return now.Sub(lastSeen) >= gap
  }
+diff --git a/STATUS.md b/STATUS.md
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1 +1 @@
+-Status: in-progress
++Status: implemented

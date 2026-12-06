@@ -1,0 +1,2 @@
+### Changed
+- The desk-supervision/08 worker-kit comparison has been re-run with real dispatches and a per-run supervision observer. Each of the 30 run directories now carries its observer log slice and run window next to `diff.patch` and `run.json`. `08-report.md` now counts wedges per arm from those logs: 0/15 in each arm. Task-check pass rate is 100% in both arms. The report records `decision: adopt-candidate` under the pre-stated rule, and states why the wedge comparison cannot discriminate between the kits on these short fixtures.
