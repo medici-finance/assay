@@ -701,11 +701,10 @@ type shellPlan struct {
 	// pinned native companion uses it. Authored host rows keep an empty HOME.
 	rule51HostRoster []byte
 	// inherited is an admitted run's invoking environment, the only source
-	// of the declared-name add-back (verifyrun-services/02). declared maps a
-	// row ID to the names its own Env cell declares (rowDeclaredNames), and
-	// runWitnessesSandboxed narrows it to the running row as rowDeclared.
+	// of the declared-name add-back (verifyrun-services/02). rowDeclared is
+	// the running row's own declared names (verifyRow.declared), which
+	// runWitnessesSandboxed sets for each row.
 	inherited   []string
-	declared    map[string][]string
 	rowDeclared []string
 }
 
@@ -1008,7 +1007,7 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 		if len(in.unset) > 0 {
 			return runResult{exit: -1, couldNotRun: true, reason: admittedDeclaredUnsetNote(in.unset)}
 		}
-		plan.env = in.addBack(plan.rowEnv())
+		plan = plan.withDeclared(in)
 		// A row that reads an input the scrub removed (an ASSAY_* variable, or
 		// any other variable the allow-list drops that the row only reads)
 		// cannot run as written under admission. It is could-not-run, never a
@@ -1031,6 +1030,15 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 		return in.seal(runRowCommand(root, command, timeout, wrapper, plan, shell))
 	}
 	return runRowCommand(root, command, timeout, wrapper, plan, shell)
+}
+
+// withDeclared is p for an admitted row that receives in: the add-back in
+// its environment, and its read set, when one is recorded, passed through the
+// same redaction set as everything else verifyrun writes for the row.
+func (p shellPlan) withDeclared(in rowDeclaredInputs) shellPlan {
+	p.env = in.addBack(p.rowEnv())
+	p.readSet = p.readSet.withRedact(in.redact)
+	return p
 }
 
 // runRowCommand is runVerifyCommandWith past the admitted row's environment:
@@ -1650,6 +1658,25 @@ type verifyRow struct {
 	// above keeps only the code span, which would drop a `live` written in the
 	// prose around it.
 	RiskText string
+	// declared is the names the row's own Env cell declares
+	// (verifyrun-services/02), set by position from the table the row was
+	// parsed from (withRowDeclared) for the run set only. The table readers
+	// leave it nil, so the row comparisons above are unchanged.
+	declared []string
+}
+
+// withRowDeclared sets each row's declared names from section, the table
+// rows was parsed from, by position (rowDeclaredLists). A list that does not
+// line up with rows sets none, so no row receives a value.
+func withRowDeclared(rows []verifyRow, section string) []verifyRow {
+	lists := rowDeclaredLists(section)
+	if len(lists) != len(rows) {
+		return rows
+	}
+	for i := range rows {
+		rows[i].declared = lists[i]
+	}
+	return rows
 }
 
 // verifyRow carries no record of whether its ID came from a `#` cell: the
@@ -1864,7 +1891,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 		// its read set names the row's ID and command digest.
 		rowPlan := plan
 		rowPlan.readSet = plan.readSet.forRow(r.ID, r.Command)
-		rowPlan.rowDeclared = plan.declared[r.ID]
+		rowPlan.rowDeclared = r.declared
 		// rowSandbox is the sandbox this row's network-off guarantee rests on:
 		// a check:ci row's own wrapper, or — in container-netns mode — the
 		// prechecked container every row runs in.
@@ -1890,6 +1917,12 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 			res = runVerifyCommandWith(root, r.Command, timeout, nil, rowPlan, r.Shell)
 		}
 		state, note := parseExpect(r.Expect).verdict(res)
+		// Nothing verifyrun writes for the row (the witness, the report line)
+		// carries a value from the row's redaction set. The note is redacted
+		// before the origin record joins it, so the record reads as written.
+		if res.redact != nil {
+			note = res.redact.Replace(note)
+		}
 		// The origin record of the declared values the row received
 		// (verifyrun-services/02) is part of the row's witness note.
 		if res.origin != "" {
@@ -1942,16 +1975,14 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 			forgePlan.rowDeclared = nil
 			var n51 string
 			w.Rule51, n51 = runRule51(forgePlan, sandbox, root, w, timeout)
+			if res.redact != nil {
+				n51 = res.redact.Replace(n51)
+			}
 			if w.Note == "" {
 				w.Note = n51
 			} else {
 				w.Note += "; " + n51
 			}
-		}
-		// Nothing verifyrun writes for the row (the witness, the report line)
-		// carries a value from the row's redaction set.
-		if res.redact != nil {
-			w.Note = res.redact.Replace(w.Note)
 		}
 		out = append(out, w)
 		if captureFailed {
@@ -3068,15 +3099,14 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	}
 	// numbered runs index for index with rows: whether each row carried its own
 	// `#` cell, which --rows requires of every row in the run set.
+	// Each row carries what its own Env cell declares, read by position from
+	// the same table the row came from (verifyrun-services/02).
 	rows, numbered := numberedVerifyRows(verify)
-	// declared is, per row ID, what the row's own Env cell declares, read
-	// from the same table its row came from (verifyrun-services/02).
-	declared := rowDeclaredNames(verify)
+	rows = withRowDeclared(rows, verify)
 	if transitionDescriptor != "" {
 		current, currentNumbered := rows, numbered
-		currentDeclared := declared
 		rows, numbered = numberedVerifyRows(protectedExecution.Verify)
-		declared = rowDeclaredNames(protectedExecution.Verify)
+		rows = withRowDeclared(rows, protectedExecution.Verify)
 		added := map[string]bool{}
 		for _, a := range protectedExecution.Added {
 			added[a.ID] = true
@@ -3085,13 +3115,21 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			if added[r.ID] {
 				rows = append(rows, r)
 				numbered = append(numbered, currentNumbered[i])
-				declared[r.ID] = currentDeclared[r.ID]
 			}
 		}
 	}
 	if len(rows) == 0 {
 		fmt.Fprintf(stderr, "statusgen verifyrun: %s has a `## Verify` section with no runnable rows\n", path)
 		return verifyrunExitCouldNot
+	}
+	// An admitted run hands a row the values its own Env cell declares, and
+	// a witness is read back by row ID: a declaring row must be the only row
+	// under its ID (verifyrun-services/02).
+	if attestation != "" {
+		if id := sharedDeclaredRowID(rows); id != "" {
+			fmt.Fprintf(stderr, "statusgen verifyrun: Verify row %s declares names in its Env cell and another row carries the same ID, so its witness could not name the row that received the values. Give every row its own `#`. No row ran\n", id)
+			return verifyrunExitCouldNot
+		}
 	}
 	// The selection is made from the rows this run would otherwise execute (with
 	// --acceptance-record, the protected run set), after every admission check
@@ -3138,7 +3176,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		plan.env = append(admittedRowEnv(environ), admittedRowGo(environ)...)
 		// A row's declared ASSAY_TEST_* names are added back per row, after
 		// this scrub (runVerifyCommandWith, verifyrun-services/02).
-		plan.inherited, plan.declared = environ, declared
+		plan.inherited = environ
 		// The one declared replay path reaches the rows only in its checked
 		// form. A refused one is named here, and a row that reads it is
 		// could-not-run.

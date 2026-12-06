@@ -595,17 +595,33 @@ func rowEnvDeclared(cell string) []string {
 	return names
 }
 
-// rowDeclaredNames maps each Verify row of section, by row ID, to the names
-// its own Env cell declares (rowEnvDeclared). A row that declares nothing is
-// absent.
-func rowDeclaredNames(section string) map[string][]string {
-	out := map[string][]string{}
+// rowDeclaredLists is, index for index with the rows verifyRowsOf parses
+// from section, the names each row's own Env cell declares
+// (rowEnvDeclared); nil for a row that declares nothing. It follows the
+// parsed row's position, never its ID: two rows may carry one ID, and only
+// the row whose own cell declares a name receives it.
+func rowDeclaredLists(section string) [][]string {
+	var out [][]string
 	for _, c := range briefdoc.CompileVerification(section) {
-		if names := rowEnvDeclared(c.EnvCell); len(names) > 0 {
-			out[c.ID] = names
-		}
+		out = append(out, rowEnvDeclared(c.EnvCell))
 	}
 	return out
+}
+
+// sharedDeclaredRowID returns the ID of a row that declares names and shares
+// its ID with another row of rows, or "". Such a table cannot say, by ID,
+// which row received the declared values.
+func sharedDeclaredRowID(rows []verifyRow) string {
+	count := map[string]int{}
+	for _, r := range rows {
+		count[r.ID]++
+	}
+	for _, r := range rows {
+		if len(r.declared) > 0 && count[r.ID] > 1 {
+			return r.ID
+		}
+	}
+	return ""
 }
 
 // rowEnvKindProblem is the class-versus-environment half of lint arm (d) for a
@@ -764,6 +780,12 @@ func verifyRowClassProblems(streams []*Stream) []string {
 					add("%s: %s is a `%s` scripted row whose script %s is not executable (no +x bit) — a runner cannot re-execute it. `chmod +x` the script and commit the mode — verdict-lane/02", path, where, cls, sp)
 				}
 			})
+			// A row that declares names must be the only row under its ID
+			// (verifyrun-services/02): a witness is recorded and read back by
+			// row ID, so a shared one cannot say which row received the values.
+			if id := sharedDeclaredRowID(withRowDeclared(briefVerifyRows(bf.Verify), bf.Verify)); id != "" {
+				add("%s: Verify row %s declares names in its Env cell, and another Verify row carries the same ID — a witness is recorded and read back by row ID, so the declared values could not be traced to the row that received them. Give every row its own `#` — verifyrun-services/02", path, id)
+			}
 		}
 	}
 	sort.Strings(problems)

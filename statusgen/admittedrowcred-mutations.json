@@ -1,5 +1,5 @@
 {
-  "test": "go test . -run '^(TestAdmittedRowsNoCred|TestAdmittedEnvScrubsCred|TestAdmittedEnvPassList|TestAdmittedEnvNarrowOnly|TestRowreadHoldsNoToken|TestRowreadBrokerClosed|TestAdmittedRowOwnHome|TestAdmittedRunCredAfterScrub|TestRunCredRowRead|TestAdmittedRunHandsCred|TestAdmittedRowInputsPass|TestAdmittedRowSeesDelivery|TestAdmittedRowBareDelivery|TestAdmittedScrubbedInputCouldNotRun|TestAdmittedDroppedInputNotRun|TestAdmittedRowScrubbedRefs|TestScrubbedRowNeverGreen|TestAdmittedRowSelfBound|TestAdmittedSelfDefaultRuns|TestAdmittedUnboundRefused|TestDeclaredNameAddBack|TestDeclaredDockerNameScrubbed|TestDisposablePostgresDeclarationLint|TestDeclaredNameCouldNotRun|TestRowRedactionAndOrigin|TestRedactOwnPlaceholder|TestInheritedTwiceRefused|TestRedactLongestFirst)$' -count=1 -timeout 600s",
+  "test": "go test . -run '^(TestAdmittedRowsNoCred|TestAdmittedEnvScrubsCred|TestAdmittedEnvPassList|TestAdmittedEnvNarrowOnly|TestRowreadHoldsNoToken|TestRowreadBrokerClosed|TestAdmittedRowOwnHome|TestAdmittedRunCredAfterScrub|TestRunCredRowRead|TestAdmittedRunHandsCred|TestAdmittedRowInputsPass|TestAdmittedRowSeesDelivery|TestAdmittedRowBareDelivery|TestAdmittedScrubbedInputCouldNotRun|TestAdmittedDroppedInputNotRun|TestAdmittedRowScrubbedRefs|TestScrubbedRowNeverGreen|TestAdmittedRowSelfBound|TestAdmittedSelfDefaultRuns|TestAdmittedUnboundRefused|TestDeclaredNameAddBack|TestDeclaredDockerNameScrubbed|TestDisposablePostgresDeclarationLint|TestDeclaredNameCouldNotRun|TestRowRedactionAndOrigin|TestRedactOwnPlaceholder|TestInheritedTwiceRefused|TestRedactLongestFirst|TestDeclaredFollowsRow|TestDeclaredRowIDShared|TestForgeRunNoDeclared|TestReadSetRedactsDeclared|TestOriginRecordIntact)$' -count=1 -timeout 600s",
   "control": {
     "name": "admitted rows keep every credential pointer",
     "file": "verifieradmission.go",
@@ -352,8 +352,8 @@
     {
       "name": "one row's declared names reach every row",
       "file": "verifyrun.go",
-      "old": "\t\trowPlan.rowDeclared = plan.declared[r.ID]\n",
-      "new": "\t\trowPlan.rowDeclared = plan.declared[\"1\"]\n"
+      "old": "\t\trowPlan.rowDeclared = r.declared\n",
+      "new": "\t\trowPlan.rowDeclared = rows[0].declared\n"
     },
     {
       "name": "an ASSAY_ name outside ASSAY_TEST_ is added back",
@@ -438,6 +438,54 @@
       "file": "verifieradmission.go",
       "old": "\tslices.SortStableFunc(order, func(a, b int) int { return len(values[b]) - len(values[a]) })\n",
       "new": "\tslices.SortStableFunc(order, func(a, b int) int { return 0 })\n"
+    },
+    {
+      "name": "declared names follow the row ID",
+      "file": "verifyrun.go",
+      "old": "\t\trows[i].declared = lists[i]\n",
+      "new": "\t\trows[i].declared = lists[slices.IndexFunc(rows, func(r verifyRow) bool { return r.ID == rows[i].ID })]\n"
+    },
+    {
+      "name": "a declaring row may share its ID in the lint",
+      "file": "rowclass.go",
+      "old": "\t\t\tif id := sharedDeclaredRowID(withRowDeclared(briefVerifyRows(bf.Verify), bf.Verify)); id != \"\" {\n",
+      "new": "\t\t\tif id := \"\"; id != \"\" {\n"
+    },
+    {
+      "name": "an admitted run of a shared declaring ID runs",
+      "file": "verifyrun.go",
+      "old": "\t\tif id := sharedDeclaredRowID(rows); id != \"\" {\n",
+      "new": "\t\tif id := \"\"; id != \"\" {\n"
+    },
+    {
+      "name": "the forge form keeps the row's declared names",
+      "file": "verifyrun.go",
+      "old": "\t\t\tforgePlan.rowDeclared = nil\n",
+      "new": "\t\t\tforgePlan.rowDeclared = rowPlan.rowDeclared\n"
+    },
+    {
+      "name": "the read set gets no redaction set",
+      "file": "verifyrun.go",
+      "old": "\tp.readSet = p.readSet.withRedact(in.redact)\n",
+      "new": ""
+    },
+    {
+      "name": "the read set records go execs unredacted",
+      "file": "readset_record.go",
+      "old": "\tentries, why := t.env.classifyTrace(t.redactTrace(l))\n",
+      "new": "\tentries, why := t.env.classifyTrace(l)\n"
+    },
+    {
+      "name": "a read set that carries a value is written",
+      "file": "readset_record.go",
+      "old": "\tif why == \"\" && t.carriesValue(entries) {\n",
+      "new": "\tif false {\n"
+    },
+    {
+      "name": "a read-set reason carries a value",
+      "file": "readset_record.go",
+      "old": "\t\t\twhy = t.redact.Replace(why)\n",
+      "new": "\t\t\twhy += \"\"\n"
     }
   ]
 }

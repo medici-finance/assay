@@ -3,8 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The declared-name add-back (verifyrun-services/02, decision issue #8271):
@@ -235,4 +237,177 @@ func TestRedactLongestFirst(t *testing.T) {
 	if got != want {
 		t.Fatalf("redaction of a value that starts with another: got %q, want %q", got, want)
 	}
+}
+
+// declaredRunPlan is an admitted row plan with nothing of the name in the
+// process environment: the only source of its value is plan.inherited.
+func declaredRunPlan(t *testing.T, plan shellPlan) shellPlan {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX rows")
+	}
+	t.Setenv(dsnName, "")
+	if err := os.Unsetenv(dsnName); err != nil {
+		t.Fatal(err)
+	}
+	if plan.rowScratch == "" {
+		plan.rowScratch = t.TempDir()
+	}
+	plan.env = os.Environ()
+	plan.inherited = []string{dsnName + "=" + dsnValue}
+	return plan
+}
+
+// declaredTable is a Verify table with an Env column; each row is
+// {id, env, command, expect}.
+func declaredTable(rows ...[4]string) string {
+	tick := string(rune(96))
+	v := envHeader + "\n" + envSep + "\n"
+	for _, r := range rows {
+		v += "| " + r[0] + " | check | " + r[1] + " | " + tick + r[2] + tick + " | " + r[3] + " |\n"
+	}
+	return v
+}
+
+// regression: #8271
+// TestDeclaredFollowsRow: a row receives what its own Env cell declares,
+// read from its own place in the table. Of two rows under one ID, the row
+// that declares nothing receives nothing.
+func TestDeclaredFollowsRow(t *testing.T) {
+	plan := declaredRunPlan(t, resolveShellPlan())
+	v := declaredTable(
+		[4]string{"1", dsnCell, "printenv " + dsnName + " > /dev/null", "exit 0"},
+		[4]string{"1", "", "printenv " + dsnName + "; test $? -eq 1", "exit 0"})
+	rows := withRowDeclared(briefVerifyRows(v), v)
+	ws := runWitnessesSandboxed(plan, sandboxUnshare, t.TempDir(), rows, "assay-verifier-app[bot]", "", r51Tree, r51Date, time.Minute, false)
+	if len(ws) != 2 {
+		t.Fatalf("got %d witnesses, want 2", len(ws))
+	}
+	if ws[0].State != statePass || !strings.Contains(ws[0].Note, "origin: "+dsnName+"=inherited") {
+		t.Errorf("the declaring row: %+v", ws[0])
+	}
+	if ws[1].State != statePass || strings.Contains(ws[1].Note, "origin:") {
+		t.Errorf("the row that declares nothing received a value: %+v", ws[1])
+	}
+}
+
+// regression: #8271
+// TestDeclaredRowIDShared: a row that declares names and shares its ID with
+// another row is a lint PROBLEM, and an admitted run of that table runs no
+// row. Two rows under one ID that declare nothing stay clean.
+func TestDeclaredRowIDShared(t *testing.T) {
+	probs := rowEnvProblems(t, envHeader, envSep,
+		"| 1 | check | "+dsnCell+" | `true` | exit 0 |",
+		"| 1 | check | tree | `true` | exit 0 |")
+	wantOneEnvProblem(t, probs, "Verify row 1", "carries the same ID", "verifyrun-services/02")
+	if probs := rowEnvProblems(t, envHeader, envSep,
+		"| 1 | check | tree | `true` | exit 0 |",
+		"| 1 | check | tree | `true` | exit 0 |"); len(probs) != 0 {
+		t.Fatalf("shared ID with nothing declared: got %v, want none", probs)
+	}
+
+	root, _ := admittedFixture(t, true)
+	t.Setenv(dsnName, dsnValue)
+	brief := filepath.Join(t.TempDir(), "brief.md")
+	body := "# Fixture\n\n## Verify\n\n" + declaredTable(
+		[4]string{"1", dsnCell, "true", "exit 0"},
+		[4]string{"1", "", "true", "exit 0"}) + "\n## Evidence\n\n"
+	if err := os.WriteFile(brief, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, out := captureVerifyrunOut(t, []string{"--brief", brief, "--root", root, "--dry-run"})
+	if got.code != verifyrunExitCouldNot || !strings.Contains(out, "carries the same ID") || strings.Contains(out, "row 1: ") {
+		t.Fatalf("admitted run of a shared declaring ID: exit %d\n%s", got.code, out)
+	}
+}
+
+// regression: #8271
+// TestForgeRunNoDeclared: the rule-51 forge form of a row that declares a
+// name runs without the row's declared values. The stub fails the forge
+// form when the value reaches it.
+func TestForgeRunNoDeclared(t *testing.T) {
+	dir := rule51Stub(t, "0", "LINT: PASS")
+	script := "#!/bin/sh\n" +
+		"case \" $* \" in *' --acceptance-forge '*)\n" +
+		"  test -z \"$" + dsnName + "\" || { echo 'declared value reached the forge form'; exit 9; }\n" +
+		"  echo 'LINT: PASS'; exit 0;;\n" +
+		"esac\n" +
+		"echo 'LINT: FAIL 1 problem(s)'; exit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "statusgen"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan := declaredRunPlan(t, rule51TestPlan(t))
+	plan.rule51, plan.readCred = true, rule51Cred(t)
+	v := declaredTable([4]string{"1", dsnCell, "statusgen --root . --lint", "exit 0, `LINT: PASS`"})
+	rows := withRowDeclared(briefVerifyRows(v), v)
+	ws := runWitnessesSandboxed(plan, sandboxUnshare, t.TempDir(), rows, "assay-verifier-app[bot]", "", r51Tree, r51Date, time.Minute, false)
+	if len(ws) != 1 {
+		t.Fatalf("got %d witnesses", len(ws))
+	}
+	w := ws[0]
+	if w.State != stateFail || !strings.Contains(w.Note, "origin: "+dsnName+"=inherited") {
+		t.Fatalf("the offline run: %+v", w)
+	}
+	if !strings.Contains(w.Rule51, "rule51=pass ") {
+		t.Fatalf("the forge form received the row's declared value: %q (%s)", w.Rule51, w.Note)
+	}
+}
+
+// regression: #8271
+// TestReadSetRedactsDeclared: the read set of a row that received a declared
+// value records the traced go exec's arguments and GOFLAGS through the row's
+// redaction set. An entry that would still carry the value writes no read
+// set, and the reason recorded instead does not carry it either.
+func TestReadSetRedactsDeclared(t *testing.T) {
+	in, why := admittedRowDeclaredInputs([]string{dsnName}, []string{dsnName + "=" + dsnValue})
+	if why != "" {
+		t.Fatal(why)
+	}
+	top := t.TempDir()
+	env := &recordEnv{Top: top, StateDir: t.TempDir(), Files: map[string]bool{"go.mod": true}, Dirs: map[string]bool{}}
+	base := (&readSetTarget{env: env, brief: "docs/streams/x/brief-01-x.md", commit: strings.Repeat("a", 40)}).forRow("1", "go test .")
+	target := shellPlan{env: []string{"PATH=/usr/bin"}, readSet: base}.withDeclared(in).readSet
+	read := traceEvent{Kind: accRead, Path: filepath.Join(top, "go.mod"), Exe: "/bin/cat"}
+	got := target.finish(traceLog{
+		Events: []traceEvent{read},
+		GoRuns: []traceGoRun{{Cwd: top, Args: []string{"go", "test", "-ldflags=-X main.dsn=" + dsnValue, "."},
+			Env: map[string]string{"GOFLAGS": "-ldflags=-X=main.v=" + dsnValue}}},
+	})
+	digest, ok := strings.CutPrefix(got, "(reads sha256:")
+	if !ok {
+		t.Fatalf("no read set was written: %s", got)
+	}
+	content, err := os.ReadFile(readSetStatePath(env.StateDir, strings.TrimSuffix(digest, ")")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(content), "fixture-secret") || strings.Count(string(content), "[redacted "+dsnName+"]") != 2 {
+		t.Fatalf("the read set does not redact the go exec:\n%s", content)
+	}
+
+	const pathValue = "fixture-secret-path"
+	in, why = admittedRowDeclaredInputs([]string{dsnName}, []string{dsnName + "=" + pathValue})
+	if why != "" {
+		t.Fatal(why)
+	}
+	target = target.withRedact(in.redact)
+	for _, ev := range []traceEvent{
+		{Kind: accStat, Path: filepath.Join(top, pathValue), Absent: true},
+		{Kind: accRead, Path: filepath.Join(top, pathValue), Exe: "/bin/cat"},
+	} {
+		got := target.finish(traceLog{Events: []traceEvent{read, ev}})
+		if !strings.HasPrefix(got, "(reads could-not-check: ") || strings.Contains(got, pathValue) {
+			t.Errorf("a value in a read path: %s", got)
+		}
+	}
+}
+
+// regression: #8271
+// TestOriginRecordIntact: the origin record joins the note after the note is
+// redacted, so a value that also appears in the record leaves it readable.
+func TestOriginRecordIntact(t *testing.T) {
+	root, _ := admittedFixture(t, true)
+	t.Setenv(dsnName, rowOriginInherited)
+	_, out := envRows(t, root, [2]string{dsnCell, `echo "$` + dsnName + `"; exit 3`})
+	wantRow(t, out, "1", "fail", "origin: "+dsnName+"="+rowOriginInherited)
 }
