@@ -3127,7 +3127,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// under its ID (verifyrun-services/02).
 	if attestation != "" {
 		if id := sharedDeclaredRowID(rows); id != "" {
-			fmt.Fprintf(stderr, "statusgen verifyrun: Verify row %s declares names in its Env cell and another row carries the same ID, so its witness could not name the row that received the values. Give every row its own `#`. No row ran\n", id)
+			_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: Verify row %s declares names in its Env cell and another row carries the same ID, so its witness could not name the row that received the values. Give every row its own `#`. No row ran\n", id)
 			return verifyrunExitCouldNot
 		}
 	}
