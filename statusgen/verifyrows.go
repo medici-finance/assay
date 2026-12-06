@@ -1061,6 +1061,34 @@ func selectsNoTests(pat string) bool {
 	return pat == "^$"
 }
 
+// shellWordRe is one unquoted shell word holding no expansion, redirect,
+// operator or comment character.
+const shellWordRe = `[A-Za-z0-9_./=,:@-]+`
+
+// countedPassRe is the second assertion Rule 11 accepts (#8555), matched against
+// the WHOLE command: a fresh `mktemp` file, an optional `cd`, one `go test` that
+// writes the file under a `-run` anchored at both ends, then the lines reading
+// `--- PASS: <name> ` in that file counted and required to be exactly 1. A
+// selector that matches nothing counts 0 and fails the row. The match is exact on
+// purpose: another operator, flag, file or trailing command keeps the NOTICE.
+//
+// The space after the counted name keeps subtest lines (`--- PASS: <name>/sub`)
+// out; without it one passing subtest of a failed test would count 1.
+var countedPassRe = regexp.MustCompile(`^([A-Za-z_]\w*)=\$\(mktemp\) && (?:cd ` + shellWordRe + ` && )?` +
+	`go test (?:` + shellWordRe + ` )*-run '\^(Test\w*)\$' (?:` + shellWordRe + ` )*> "\$(\w+)" 2>&1(?:;| &&) ` +
+	`test "\$\(grep -c -F -e "--- PASS: (Test\w*) " "\$(\w+)"\)" -eq 1$`)
+
+// countsOnePass reports whether cmd is that shape with one variable and one test
+// name throughout. RE2 has no backreferences, so the equalities are checked here.
+func countsOnePass(cmd string) bool {
+	m := countedPassRe.FindStringSubmatch(cmd)
+	if m == nil {
+		return false
+	}
+	file, name, written, counted, read := m[1], m[2], m[3], m[4], m[5]
+	return written == file && read == file && counted == name
+}
+
 // grepNegations reports, in the SAME order as grepCalls(toks), whether each
 // grep-family invocation is immediately negated with a leading `!` in its own
 // simple command (`! grep -q …`). A negated grep's exit status is inverted, so
@@ -1448,6 +1476,10 @@ func rowFindings(cmdCell, expect string) []rowFinding {
 			continue
 		}
 		runSelectors = append(runSelectors, p)
+	}
+	// The count shape names one selector, so a second one is not covered by it.
+	if len(runSelectors) == 1 && countsOnePass(cmd) {
+		runSelectors = nil
 	}
 	if len(runSelectors) > 0 {
 		// A row-wide `|| true`/`|| echo`/`|| :` neutralises every assertion in it
