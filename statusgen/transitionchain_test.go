@@ -124,6 +124,13 @@ func (f *chainFixture) amend(t *testing.T, body, rows string, merge bool) {
 		vfGit(t, f.root, vfMailHuman, "checkout", "-q", "main")
 		vfGit(t, f.root, vfMailHuman, "merge", "--no-ff", "-q", "-m", fmt.Sprintf("amendment %d", k), fmt.Sprintf("link-%d", k))
 	}
+	f.link(t, branch, rows)
+}
+
+// link records HEAD as the next amendment with an exact v2 approval.
+func (f *chainFixture) link(t *testing.T, branch, rows string) {
+	t.Helper()
+	k := len(f.amendments) + 1
 	rev := vfRev(t, f.root, "HEAD")
 	prior := f.delivery
 	if k > 1 {
@@ -294,7 +301,7 @@ func TestChainVersionOnlyLinkRefusals(t *testing.T) {
 	t.Setenv("GIT_CONFIG_COUNT", "0")
 	t.Setenv("GIT_CONFIG_PARAMETERS", "")
 	t.Setenv("GIT_CONFIG", "")
-	for _, mode := range []string{"missing-link", "changed-row", "changed-table-bytes", "jump", "changed-evidence", "empty-rows", "v1", "wrong-predecessor", "edited", "missing-approval"} {
+	for _, mode := range []string{"missing-link", "changed-row", "changed-table-bytes", "parent-bytes", "merge-parent-bytes", "divergence-bytes", "jump", "changed-evidence", "empty-rows", "v1", "wrong-predecessor", "edited", "missing-approval"} {
 		t.Run(mode, func(t *testing.T) {
 			shape := "version-only"
 			if mode == "changed-row" {
@@ -312,6 +319,56 @@ func TestChainVersionOnlyLinkRefusals(t *testing.T) {
 			case "changed-table-bytes":
 				body := strings.Replace(f.body, "\n## Evidence", "\n\n## Evidence", 1)
 				f.amend(t, body, "none", false)
+				f.refuse(t, "link 4: no changed original command or Expect", true)
+			case "parent-bytes":
+				// An unlinked whitespace-only commit leaves the first parent's
+				// Verify bytes different from the amendment's.
+				original := f.body
+				f.write(t, strings.Replace(original, "\n## Evidence", "\n\n## Evidence", 1))
+				vfCommit(t, f.root, vfMailHuman)
+				f.amend(t, original, "none", false)
+				f.refuse(t, "link 4: no changed original command or Expect", true)
+			case "merge-parent-bytes":
+				// The divergence base matches, but the merge resolution drops a
+				// blank line that the first parent carries.
+				original := f.body
+				bumped := strings.Replace(original, "version: 4", "version: 5", 1)
+				vfGit(t, f.root, vfMailHuman, "checkout", "-q", "-b", "link-4")
+				f.write(t, bumped)
+				vfCommit(t, f.root, vfMailHuman)
+				branch := vfRev(t, f.root, "HEAD")
+				vfGit(t, f.root, vfMailHuman, "checkout", "-q", "main")
+				f.write(t, strings.Replace(original, "\n## Evidence", "\n\n## Evidence", 1))
+				vfCommit(t, f.root, vfMailHuman)
+				vfGit(t, f.root, vfMailHuman, "merge", "--no-ff", "--no-commit", "-q", "link-4")
+				f.write(t, bumped)
+				vfCommit(t, f.root, vfMailHuman)
+				f.link(t, branch, "none")
+				f.refuse(t, "link 4: no changed original command or Expect", true)
+			case "divergence-bytes":
+				// Both parents match the amendment, but the unique divergence
+				// base carries a blank line that main later removed.
+				original := f.body
+				spaced := strings.Replace(original, "\n## Evidence", "\n\n## Evidence", 1)
+				f.write(t, spaced)
+				vfCommit(t, f.root, vfMailHuman)
+				vfGit(t, f.root, vfMailHuman, "checkout", "-q", "-b", "link-4")
+				f.write(t, strings.Replace(spaced, "version: 4", "version: 5", 1))
+				vfCommit(t, f.root, vfMailHuman)
+				branch := vfRev(t, f.root, "HEAD")
+				vfGit(t, f.root, vfMailHuman, "checkout", "-q", "main")
+				f.write(t, original)
+				vfCommit(t, f.root, vfMailHuman)
+				vfGit(t, f.root, vfMailHuman, "merge", "--no-ff", "-q", "-m", "amendment 4", "link-4")
+				merged, e := os.ReadFile(f.path)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if string(merged) != strings.Replace(original, "version: 4", "version: 5", 1) {
+					t.Fatal("merge did not restore the amended table")
+				}
+				f.write(t, string(merged))
+				f.link(t, branch, "none")
 				f.refuse(t, "link 4: no changed original command or Expect", true)
 			case "jump":
 				f.amend(t, strings.Replace(f.body, "version: 4", "version: 6", 1), "none", false)
