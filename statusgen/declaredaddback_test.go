@@ -14,7 +14,7 @@ import (
 
 const (
 	dsnName  = "ASSAY_TEST_POSTGRES_DSN"
-	dsnValue = "postgres://fixture-user:fixture-secret@db.invalid:5432/t"
+	dsnValue = "postgres://fixture-user@db.invalid:5432/fixture-secret-db"
 	dsnCell  = "service:disposable-postgres:" + dsnName
 )
 
