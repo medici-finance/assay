@@ -30,17 +30,6 @@ func TestCharResetOpensWindow(t *testing.T) {
 }
 
 // characterization: keycap docs/investigations/2026-12-05-keycap-oracle.md
-func TestCharRefusedWriteIsCounted(t *testing.T) {
-	w := New(1)
-	w.Allow("a")
-	w.Allow("a") // refused, and counted today
-	w.Cap = 2
-	if w.Allow("a") {
-		t.Fatal("the refused attempt was not counted")
-	}
-}
-
-// characterization: keycap docs/investigations/2026-12-05-keycap-oracle.md
 func TestCharKeyCaseFolded(t *testing.T) {
 	w := New(1)
 	w.Allow("Repo")
@@ -102,5 +91,43 @@ func TestCharResetClearsEveryKey(t *testing.T) {
 	w.Reset()
 	if !w.Allow("a") || !w.Allow("b") {
 		t.Fatal("Reset left a key's count in place")
+	}
+}
+
+// regression: class #8564
+func TestRefusedRetriesSpendNothing(t *testing.T) {
+	// g1: two refused retries for `ingest` must not cost it two admitted writes.
+	w := New(1)
+	w.Allow("ingest")
+	w.Allow("ingest")
+	w.Allow("ingest")
+	w.Cap = 3
+	if !w.Allow("ingest") || !w.Allow("ingest") {
+		t.Fatal("refused retries were charged against the key's cap")
+	}
+}
+
+// regression: class #8564
+func TestRefusedBurstLeavesBudget(t *testing.T) {
+	// g2: a refused burst for `export` must leave its budget unspent.
+	w := New(0)
+	for i := 0; i < 5; i++ {
+		w.Allow("export")
+	}
+	w.Cap = 2
+	if !w.Allow("export") || !w.Allow("export") {
+		t.Fatal("a refused burst exhausted the key")
+	}
+}
+
+// regression: class #8564
+func TestRaisedCapAdmitsAfterRefusal(t *testing.T) {
+	// g3: after one refused attempt for `sync`, raising Cap by one admits one more write.
+	w := New(1)
+	w.Allow("sync")
+	w.Allow("sync")
+	w.Cap = 2
+	if !w.Allow("sync") {
+		t.Fatal("the refused attempt consumed the raised Cap")
 	}
 }
