@@ -212,6 +212,64 @@ bounds, both reversible by an edit.
 RISK-VALUE: DERIVED — Escalate hand-off bound = ONE @ tools/desk/cmd/deskdispatch/references/review-prompt.md:776 — the brief's Context fixes Escalate as one reviewer-named hand-off, never a fresh finding round.
 RISK-VALUE: DERIVED — legal moves after a disposition = exactly one of two @ tools/desk/cmd/deskdispatch/references/review-prompt.md:756 — the brief's rule names exactly Accept and Escalate, and a re-statement round is neither.
 
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `grep -rq 'resolved-by-author-disposition' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 2 | `grep -rq 're-statement round is neither' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 3 | `grep -q 'disposition' plugins/assay/skills/pr-review-desk/SKILL.md && echo ok` | fail exit=1 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 4 | `cd statusgen && go build -o "${TMPDIR:-/tmp}/dt33-sg" . && "${TMPDIR:-/tmp}/dt33-sg" --root .. --lint 2>&1 \| grep -q 'LINT: PASS' && cd ../tools/skillslint && go run . --root ../.. > /dev/null 2>&1 && echo ok` | fail exit=1 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 5 | `grep -rq 'never takes the Accept move' tools/desk/cmd/deskdispatch/references/review-prompt.md && echo ok` | pass exit=0 | sha256:dc51b8c96c2d | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Verification-Attestation: medici-finance/assay#8449 run=3194ec270ffe9fd86191815770a04a496fdda4b3704ef9f84add2a822b26fee6 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desk-tools/brief-33-author-disposition-finality.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+**VERIFY: FAIL** — rows 3 and 4 exit 1 as written; rows 1, 2 and 5 pass. No implementation defect was observed: row 3's path went stale with the desk-tools/53 rename, and row 4's skillslint stage is red on main for a cause outside this brief.
+
+Post-merge verification on 2026-12-05 by a non-implementer verifier (model claude-opus-5-5,
+tier strong) at merged main 9354d68a5d0c, desk tools v1.0.98, darwin arm64 host, declared
+verifier Git environment, admitted by the attestation line above (check-verifier rc 0 before
+the rows and again after this Evidence edit). The delivery is PR #7643, merge f7621fc3966b,
+an ancestor of the source. Every row is classed check (none check:ci), so the rows ran on the
+host by the installed statusgen verifyrun with --fail-first and --delivering-commit
+f7621fc3966b; no row is risk-bearing, so every Base cell reads not-selected (the base is
+the merge's first parent, no row selected there). No container bracket applies. One attempt, five rows.
+
+- Rows 1, 2 and 5: each prints ok. Clause 22 of the review kit carries the
+  resolved-by-author-disposition resolution form, the sentence "A re-statement round is
+  neither" and "The security lane never takes the Accept move".
+- Row 3: exit 1, empty output; the Expect is ok, so the row fails as written. Commit
+  fc7cb6c476 (desk-tools/53, 2026-12-03) renamed the pr-review-desk skill to review-desk and
+  left the old skill file as a deprecated-alias stub with no procedure, so the word the row
+  greps for is absent there. A supplemental probe (no acceptance credit) finds the
+  disposition-finality paragraph in the review-desk skill body (6 matching lines, its bullet
+  "An author's explicit disposition on a finding is final"). The Command needs re-pointing to
+  the review-desk skill path; that is a Verify-row amendment, not an implementation fix.
+- Row 4: exit 1, empty output; the Expect is ok, so the row fails as written. Supplemental
+  diagnostics outside the attempt (no acceptance credit): the row's go build succeeds; the
+  skillslint stage exits 1 on this tree with "RETIRED-NAME: FAIL" for a stale allowlist entry
+  changelog/*.md in the retired-name check (open issue medici-finance/assay#8411), which no
+  change in this brief touches. The offline lint stage, rerun in a
+  fresh HOME holding the roster, exits 1 with LINT: FAIL 6 problem(s), each "protected table:
+  acceptance transition: could-not-check human authority: --acceptance-forge is required", on
+  agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and
+  graph-execution/16; none names desk-tools/33 (open issue medici-finance/assay#4823). Inside
+  the admitted row the lint cannot reach the tree at all: verifyrun at this source gives an
+  admitted host row an empty HOME with no roster, so the lint refuses its configuration
+  (open issue medici-finance/assay#7103; the whole five-row attempt took 5 seconds, against
+  about 6 minutes for the configured lint). The compound command is outside the
+  rule-51 command class, so no rule-51 stamp applies and none was attempted.
+
+Attempts and credit: one host attempt, five rows. Credit is settled by the desk at landing;
+nothing here states a credit result.
+
+Risk-bearing values: the brief's risk fields are all no and not irreversible, and the delivery
+diff (review kit clause 22, the skill paragraph, the mutation and test entries, the changelog
+fragment, the board row) touches no risk-classed path. Enumeration over that diff found two
+prose bounds, both reversible by an edit.
+
+RISK-VALUE: DERIVED — Escalate hand-off bound = ONE @ tools/desk/cmd/deskdispatch/references/review-prompt.md:803 — the brief's Context fixes Escalate as one reviewer-named hand-off, never a fresh finding round.
+RISK-VALUE: DERIVED — legal moves after a disposition = exactly one of two @ tools/desk/cmd/deskdispatch/references/review-prompt.md:783 — the brief's rule names exactly Accept and Escalate, and a re-statement round is neither.
+
 
 ## Review
 Gate: model (from frontmatter). The reviewer answers, in the verdict: (1) is the rule

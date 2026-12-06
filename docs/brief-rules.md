@@ -672,6 +672,17 @@ passing run — which is why they are lint rules and not review vigilance.
     - Write: `go test -run '^Name$' -v ./pkg/... > "${TMPDIR:-/tmp}/x.out" 2>&1
       && grep -F -e '--- PASS: Name' "${TMPDIR:-/tmp}/x.out"`.
 
+    A count of exactly one is accepted as well (#8555), in this one shape and no
+    other: `f=$(mktemp) && cd dir && go test -count=1 -v . -run '^Name$' > "$f"
+    2>&1; test "$(grep -c -F -e "--- PASS: Name " "$f")" -eq 1` (`; test` and
+    `&& test` both work). The selector is anchored at both ends, the file is
+    fresh, and the pattern ends with a space so that a passing subtest of a
+    failed test does not count. A test that matches nothing counts 0 and fails
+    the row. The shape is for one package: a package pattern with `...`, or a
+    second package word starting with `.`, keeps the notice. Any other comparison (`-ge`, `-eq 2`), a second selector,
+    another file, a command before the shape, or a trailing `; …`, `|| …` or
+    `| …` keeps the notice.
+
     `-run '^$'` is exempt: it is the standard idiom for running NO tests
     alongside `-bench`/`-fuzz`, deliberately matches no test name, and so has
     no `--- PASS:` line it could ever assert — the same reason `-bench`/`-fuzz`
