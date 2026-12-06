@@ -1123,6 +1123,8 @@ func TestGoTestRunVacuous_OneCount(t *testing.T) {
 		{"or separator, count test never runs", swap(`2>&1; test`, `2>&1 \|\| test`), true},
 		{"operator inside a go test word", swap(` > "$f"`, ` -v;exit > "$f"`), true},
 		{"all-packages pattern", swap(`-v .`, `-v ./...`), true},
+		{"two packages before -run", swap(`-v .`, `-v . ./cmd/x`), true},
+		{"second package after -run", swap(` > "$f"`, ` ./cmd/x > "$f"`), true},
 
 		{"count of 0", swap(`-eq 1`, `-eq 0`), true},
 		{"count of 2", swap(`-eq 1`, `-eq 2`), true},

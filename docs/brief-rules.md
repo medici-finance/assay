@@ -678,8 +678,8 @@ passing run — which is why they are lint rules and not review vigilance.
     `&& test` both work). The selector is anchored at both ends, the file is
     fresh, and the pattern ends with a space so that a passing subtest of a
     failed test does not count. A test that matches nothing counts 0 and fails
-    the row. The shape is meant for one package: a package pattern with `...`
-    keeps the notice. Any other comparison (`-ge`, `-eq 2`), a second selector,
+    the row. The shape is for one package: a package pattern with `...`, or a
+    second package word starting with `.`, keeps the notice. Any other comparison (`-ge`, `-eq 2`), a second selector,
     another file, a command before the shape, or a trailing `; …`, `|| …` or
     `| …` keeps the notice.
 

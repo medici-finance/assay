@@ -1082,9 +1082,22 @@ var countedPassRe = regexp.MustCompile(`^([A-Za-z_]\w*)=\$\(mktemp\) && (?:cd ` 
 // name throughout. RE2 has no backreferences, so the equalities are checked here.
 func countsOnePass(cmd string) bool {
 	m := countedPassRe.FindStringSubmatch(cmd)
-	// One package only: with `./...` a same-named test in a second package could
-	// fail while the first passes, and the `;` form discards go test's status.
+	// One package only: with `./...` or a second package word, a same-named test
+	// in another package could fail while the first passes, and the `;` form
+	// discards go test's status. A package word is one that starts with `.`
+	// (`.`, `./cmd/x`); a package named by import path is not counted here.
 	if m == nil || strings.Contains(cmd, "...") {
+		return false
+	}
+	args := cmd[strings.Index(cmd, "go test ")+len("go test "):]
+	args = args[:strings.Index(args, ` > "$`)]
+	pkgs := 0
+	for _, w := range strings.Fields(args) {
+		if strings.HasPrefix(w, ".") {
+			pkgs++
+		}
+	}
+	if pkgs > 1 {
 		return false
 	}
 	file, name, written, counted, read := m[1], m[2], m[3], m[4], m[5]
