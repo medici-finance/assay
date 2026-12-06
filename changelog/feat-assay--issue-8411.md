@@ -1,0 +1,2 @@
+### Fixed
+- `skillslint`'s retired-name lint no longer goes red after a release removes the pending changelog fragments. The `changelog/*.md` allowlist entry may now go unused, because each release aggregation removes every fragment, and is not reported as stale. Every other allowlist entry that covers no match is still reported, including any other entry under `changelog/`, such as its `README.md`, which a release keeps.
