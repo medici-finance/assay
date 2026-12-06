@@ -186,3 +186,53 @@ func TestRowRedactionAndOrigin(t *testing.T) {
 	_, out = envRows(t, root, [2]string{dsnCell + "," + dsnName, `true`})
 	wantRow(t, out, "1", "could-not-run", "could-not-check: ", "origin record")
 }
+
+// regression: #8271
+// TestRedactOwnPlaceholder: a value its own placeholder would show again
+// ("[redacted NAME]" contains it) means the redaction set cannot be built,
+// so nothing is added back and the row is could-not-check.
+func TestRedactOwnPlaceholder(t *testing.T) {
+	const name = "ASSAY_TEST_PLACEHOLDER"
+	in, reason := admittedRowDeclaredInputs([]string{name}, []string{name + "=redacted"})
+	if !strings.Contains(reason, "appears in its own redaction placeholder") {
+		t.Fatalf("a value inside its own placeholder was not refused: reason %q", reason)
+	}
+	if len(in.env) != 0 || in.redact != nil || len(in.origins) != 0 {
+		t.Fatalf("a refused row still received inputs: %+v", in)
+	}
+}
+
+// regression: #8271
+// TestInheritedTwiceRefused: a declared name the inherited environment
+// carries more than once leaves the origin record unable to say which value
+// the row received, so nothing is added back and the row is could-not-check.
+func TestInheritedTwiceRefused(t *testing.T) {
+	const name = "ASSAY_TEST_TWICE"
+	in, reason := admittedRowDeclaredInputs([]string{name},
+		[]string{name + "=first-fixture-value", "PATH=/usr/bin", name + "=second-fixture-value"})
+	if !strings.Contains(reason, "carries "+name+" more than once") {
+		t.Fatalf("a name inherited twice was not refused: reason %q", reason)
+	}
+	if len(in.env) != 0 || in.redact != nil || len(in.origins) != 0 {
+		t.Fatalf("a refused row still received inputs: %+v", in)
+	}
+}
+
+// regression: #8271
+// TestRedactLongestFirst: when one received value starts with another, the
+// longer one is replaced whole. Declared shorter-first, so an order that
+// follows the declaration would leave the longer value's tail in the output.
+func TestRedactLongestFirst(t *testing.T) {
+	const short, long = "ASSAY_TEST_SHORT", "ASSAY_TEST_LONG"
+	const shortValue, longValue = "fixture", "fixture-with-a-tail"
+	in, reason := admittedRowDeclaredInputs([]string{short, long},
+		[]string{short + "=" + shortValue, long + "=" + longValue})
+	if reason != "" || in.redact == nil {
+		t.Fatalf("the redaction set was not built: reason %q", reason)
+	}
+	got := in.redact.Replace(longValue + " " + shortValue)
+	want := "[redacted " + long + "] [redacted " + short + "]"
+	if got != want {
+		t.Fatalf("redaction of a value that starts with another: got %q, want %q", got, want)
+	}
+}

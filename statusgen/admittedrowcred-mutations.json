@@ -1,5 +1,5 @@
 {
-  "test": "go test . -run '^(TestAdmittedRowsNoCred|TestAdmittedEnvScrubsCred|TestAdmittedEnvPassList|TestAdmittedEnvNarrowOnly|TestRowreadHoldsNoToken|TestRowreadBrokerClosed|TestAdmittedRowOwnHome|TestAdmittedRunCredAfterScrub|TestRunCredRowRead|TestAdmittedRunHandsCred|TestAdmittedRowInputsPass|TestAdmittedRowSeesDelivery|TestAdmittedRowBareDelivery|TestAdmittedScrubbedInputCouldNotRun|TestAdmittedDroppedInputNotRun|TestAdmittedRowScrubbedRefs|TestScrubbedRowNeverGreen|TestAdmittedRowSelfBound|TestAdmittedSelfDefaultRuns|TestAdmittedUnboundRefused|TestDeclaredNameAddBack|TestDeclaredDockerNameScrubbed|TestDisposablePostgresDeclarationLint|TestDeclaredNameCouldNotRun|TestRowRedactionAndOrigin)$' -count=1 -timeout 600s",
+  "test": "go test . -run '^(TestAdmittedRowsNoCred|TestAdmittedEnvScrubsCred|TestAdmittedEnvPassList|TestAdmittedEnvNarrowOnly|TestRowreadHoldsNoToken|TestRowreadBrokerClosed|TestAdmittedRowOwnHome|TestAdmittedRunCredAfterScrub|TestRunCredRowRead|TestAdmittedRunHandsCred|TestAdmittedRowInputsPass|TestAdmittedRowSeesDelivery|TestAdmittedRowBareDelivery|TestAdmittedScrubbedInputCouldNotRun|TestAdmittedDroppedInputNotRun|TestAdmittedRowScrubbedRefs|TestScrubbedRowNeverGreen|TestAdmittedRowSelfBound|TestAdmittedSelfDefaultRuns|TestAdmittedUnboundRefused|TestDeclaredNameAddBack|TestDeclaredDockerNameScrubbed|TestDisposablePostgresDeclarationLint|TestDeclaredNameCouldNotRun|TestRowRedactionAndOrigin|TestRedactOwnPlaceholder|TestInheritedTwiceRefused|TestRedactLongestFirst)$' -count=1 -timeout 600s",
   "control": {
     "name": "admitted rows keep every credential pointer",
     "file": "verifieradmission.go",
@@ -420,6 +420,24 @@
       "file": "verifyrun.go",
       "old": "\t\treturn in.seal(runRowCommand(root, command, timeout, wrapper, plan, shell))\n",
       "new": "\t\treturn runRowCommand(root, command, timeout, wrapper, plan, shell)\n"
+    },
+    {
+      "name": "a value inside its own placeholder is redacted anyway",
+      "file": "verifieradmission.go",
+      "old": "\t\tif strings.Contains(rowRedactPlaceholder(names[i]), v) {\n",
+      "new": "\t\tif false {\n"
+    },
+    {
+      "name": "a name inherited more than once is added back",
+      "file": "verifieradmission.go",
+      "old": "\t\tif len(found) > 1 {\n",
+      "new": "\t\tif false {\n"
+    },
+    {
+      "name": "the redaction set follows declaration order",
+      "file": "verifieradmission.go",
+      "old": "\tslices.SortStableFunc(order, func(a, b int) int { return len(values[b]) - len(values[a]) })\n",
+      "new": "\tslices.SortStableFunc(order, func(a, b int) int { return 0 })\n"
     }
   ]
 }
