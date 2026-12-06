@@ -11,7 +11,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: "Widens what a human-approved acceptance transition may change on a delivered row: the Env cell decides which inherited values and which generated credential a row receives. The human confirms the new column is approved only by name, changes nothing else on the row, and grants no credit to earlier results."
 decision-trigger: creation
 decision-issue: 8271
-ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7398004848"
+ruling: "https://github.com/medici-finance/assay/issues/8271#issuecomment-7427432669"
 design: DR-verifyrun-pg-lane
 issues: []
 outcome: none
