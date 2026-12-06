@@ -1,5 +1,5 @@
 {
-  "test": "go test . -run '^(TestAdmittedRowsNoCred|TestAdmittedEnvScrubsCred|TestAdmittedEnvPassList|TestAdmittedEnvNarrowOnly|TestRowreadHoldsNoToken|TestRowreadBrokerClosed|TestAdmittedRowOwnHome|TestAdmittedRunCredAfterScrub|TestRunCredRowRead|TestAdmittedRunHandsCred|TestAdmittedRowInputsPass|TestAdmittedRowSeesDelivery|TestAdmittedRowBareDelivery|TestAdmittedScrubbedInputCouldNotRun|TestAdmittedDroppedInputNotRun|TestAdmittedRowScrubbedRefs|TestScrubbedRowNeverGreen|TestAdmittedRowSelfBound|TestAdmittedSelfDefaultRuns|TestAdmittedUnboundRefused)$' -count=1 -timeout 600s",
+  "test": "go test . -run '^(TestAdmittedRowsNoCred|TestAdmittedEnvScrubsCred|TestAdmittedEnvPassList|TestAdmittedEnvNarrowOnly|TestRowreadHoldsNoToken|TestRowreadBrokerClosed|TestAdmittedRowOwnHome|TestAdmittedRunCredAfterScrub|TestRunCredRowRead|TestAdmittedRunHandsCred|TestAdmittedRowInputsPass|TestAdmittedRowSeesDelivery|TestAdmittedRowBareDelivery|TestAdmittedScrubbedInputCouldNotRun|TestAdmittedDroppedInputNotRun|TestAdmittedRowScrubbedRefs|TestScrubbedRowNeverGreen|TestAdmittedRowSelfBound|TestAdmittedSelfDefaultRuns|TestAdmittedUnboundRefused|TestDeclaredNameAddBack|TestDeclaredDockerNameScrubbed|TestDisposablePostgresDeclarationLint|TestDeclaredNameCouldNotRun|TestRowRedactionAndOrigin)$' -count=1 -timeout 600s",
   "control": {
     "name": "admitted rows keep every credential pointer",
     "file": "verifieradmission.go",
@@ -342,6 +342,84 @@
       "file": "verifieradmission.go",
       "old": "\t\tif admittedRowSelfBound(command, name) {\n",
       "new": "\t\tif true {\n"
+    },
+    {
+      "name": "an undeclared ASSAY_TEST_ name is added back",
+      "file": "verifyrun.go",
+      "old": "\t\tin, why := admittedRowDeclaredInputs(plan.rowDeclared, plan.inherited)\n",
+      "new": "\t\tin, why := admittedRowDeclaredInputs(func() (n []string) { for _, kv := range plan.inherited { k, _, _ := strings.Cut(kv, \"=\"); n = append(n, k) }; return }(), plan.inherited)\n"
+    },
+    {
+      "name": "one row's declared names reach every row",
+      "file": "verifyrun.go",
+      "old": "\t\trowPlan.rowDeclared = plan.declared[r.ID]\n",
+      "new": "\t\trowPlan.rowDeclared = plan.declared[\"1\"]\n"
+    },
+    {
+      "name": "an ASSAY_ name outside ASSAY_TEST_ is added back",
+      "file": "verifieradmission.go",
+      "old": "\treturn rowEnvVarNameRe.MatchString(name) \u0026\u0026 strings.HasPrefix(name, rowEnvTestPrefix) \u0026\u0026\n",
+      "new": "\treturn rowEnvVarNameRe.MatchString(name) \u0026\u0026 strings.HasPrefix(name, \"ASSAY_\") \u0026\u0026\n"
+    },
+    {
+      "name": "the add-back hands a row an ASSAY_TEST_DOCKER_ name",
+      "file": "verifieradmission.go",
+      "old": "\treturn rowEnvVarNameRe.MatchString(name) \u0026\u0026 strings.HasPrefix(name, rowEnvTestPrefix) \u0026\u0026\n\t\t!strings.HasPrefix(name, rowEnvDockerPrefix)\n",
+      "new": "\treturn rowEnvVarNameRe.MatchString(name) \u0026\u0026 strings.HasPrefix(name, rowEnvTestPrefix)\n"
+    },
+    {
+      "name": "the allow-list admits an ASSAY_TEST_DOCKER_ name",
+      "file": "rowclass.go",
+      "old": "\treturn rowEnvAllowedNameRe.MatchString(name) \u0026\u0026 !strings.HasPrefix(name, rowEnvDockerPrefix)\n",
+      "new": "\treturn rowEnvAllowedNameRe.MatchString(name)\n"
+    },
+    {
+      "name": "a disposable-postgres cell need not declare the DSN",
+      "file": "rowclass.go",
+      "old": "\tif env != rowEnvService+\":\"+rowEnvPostgresService || slices.Contains(names, rowEnvPostgresDSN) {\n",
+      "new": "\tif true {\n"
+    },
+    {
+      "name": "a read of an ASSAY_TEST_ name is never counted scrubbed",
+      "file": "verifieradmission.go",
+      "old": "\t\tif admittedRowSelfBound(command, name) {\n",
+      "new": "\t\tif strings.HasPrefix(name, \"ASSAY_TEST_\") || admittedRowSelfBound(command, name) {\n"
+    },
+    {
+      "name": "the scrubbed-name check reads the inherited env",
+      "file": "verifyrun.go",
+      "old": "\t\tif names := admittedRowScrubbedRefs(command, plan.rowEnv()); len(names) \u003e 0 {\n",
+      "new": "\t\tif names := admittedRowScrubbedRefs(command, plan.inherited); len(names) \u003e 0 {\n"
+    },
+    {
+      "name": "the scrubbed-name check reads the run-wide env",
+      "file": "verifyrun.go",
+      "old": "\t\tif names := admittedRowScrubbedRefs(command, plan.rowEnv()); len(names) \u003e 0 {\n",
+      "new": "\t\tif names := admittedRowScrubbedRefs(command, admittedRowEnv(plan.inherited)); len(names) \u003e 0 {\n"
+    },
+    {
+      "name": "a declared name with no value runs",
+      "file": "verifyrun.go",
+      "old": "\t\tif len(in.unset) \u003e 0 {\n",
+      "new": "\t\tif false {\n"
+    },
+    {
+      "name": "a received value is left out of the redaction set",
+      "file": "verifieradmission.go",
+      "old": "\t\tpairs = append(pairs, v, rowRedactPlaceholder(names[i]))\n",
+      "new": "\t\tif i \u003e 0 {\n\t\t\tpairs = append(pairs, v, rowRedactPlaceholder(names[i]))\n\t\t}\n"
+    },
+    {
+      "name": "a received value is recorded with the wrong origin",
+      "file": "verifieradmission.go",
+      "old": "const rowOriginInherited = \"inherited\"\n",
+      "new": "const rowOriginInherited = \"generated\"\n"
+    },
+    {
+      "name": "a value is added back without redaction or origin",
+      "file": "verifyrun.go",
+      "old": "\t\treturn in.seal(runRowCommand(root, command, timeout, wrapper, plan, shell))\n",
+      "new": "\t\treturn runRowCommand(root, command, timeout, wrapper, plan, shell)\n"
     }
   ]
 }
