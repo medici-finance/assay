@@ -408,5 +408,53 @@ Old parser gone, re-checked at afc01d2f9a24: the non-test qualgen Go files have 
 
 **VERIFY: BLOCKED** — 8/9 rows checked-clean, row 4 mutation `Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate.`, 0 acceptance obligations failed, row 9 could-not-check (the post-merge consumers row has no pinned base and cannot fail, #6811); gate: model
 
+### Non-implementer verifier re-run — 2026-12-05 claude-opus-5-5 verifier at 9354d68a5d0c (rows 1-8 checked-clean; row 9 deferred: consumers row cannot fail post-merge, #6811)
+
+Fresh non-implementer run on merged main 9354d68a5d0c in a detached home, offline (KUBECONFIG=/dev/null, GOPROXY=off, GOTOOLCHAIN=local, no forge credential in the run environment, the declared verifier Git environment), go1.27.4 darwin/arm64, statusgen v1.0.98, git 2.56.1. `deskdispatch --check-verifier` admitted the run (exit 0, attestation #8460) before the first row and again after this section was written. The witness below is the bytes `statusgen verifyrun --fail-first --delivering-commit 8122f1904aab --dry-run --timeout 30m` printed, copied unchanged; the home's brief was not touched while the rows ran. No row is classed check:ci, so no container bracket applies. qualgen has no commit since afc01d2f9a24. Since that run, muhar gained an internal direct build mode and starts every test command through one helper (ca21676535, a13bc4c7cc), and the regression floor gained one guard line for the desk-tools/53 rename (68e9cf01df). The desktools-v2-19 mutation spec is unchanged.
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIHelpOffline$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 2 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLIConfigFlow$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 3 | `f=$(mktemp) && cd qualgen && go test -count=1 -v . -run '^TestCLILegacyForms$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 1` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-19.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:b1da5c28f270 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 5 | `cd qualgen && go test -count=1 ./...` | pass exit=0 | sha256:1e66b0ec4958 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 6 | `cd qualgen && GOOS=windows go vet .` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/19 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:1ae7efb6f8d9 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:233aa2e85828 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:7b98bd5abe4b | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Verification-Attestation: medici-finance/assay#8460 run=137dce1449656720050202d0d6c32a27a5657b7d2d8e7e72e78a611dd5524383 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desktools-v2/brief-19-migrate-qualgen-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+Key output per row (the witness keeps only an output digest; sha256:e3b0c44298fc is the empty output of rows 1, 2, 3 and 6, whose commands send the test log to a file):
+- Rows 1, 2 and 3: exit 0, so each log held exactly one top-level PASS line for its test.
+- Row 4: exit 0. The spec holds 8 mutations. muhar printed `Harness healthy: baseline GREEN, positive control CAUGHT.`, then 8 CAUGHT lines (help after a config read, two; an undeclared config key binding, two; a dropped legacy form, three; a reopened completion entrypoint, one), and its last line was `Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate.`
+- Row 5: exit 0; 11 `ok` package lines and no FAIL line, including `ok github.com/medici-finance/assay/qualgen 10.820s`.
+- Row 6: exit 0; no output.
+- Row 7: exit 0; printed `--- PASS: TestCLIOwnerMigrated (2.66s)`.
+- Row 8: exit 0; the floor ended `seed passes=26`.
+- Row 9: exit 0; `consumers: no brief files in the diff against 9354d68a5d0cb8e26811f9d399d1569fce5c2370 — nothing to corroborate`.
+
+The row 4 detail and the row 5, 7, 8 and 9 lines come from a supplemental re-run in the same home straight after the witness, with logs written outside the home: rows 5, 7, 8 and 9 as written, and row 4's muhar invocation run directly with its output kept in a file. That re-run earns no credit; it only shows what the digests stand for. After every run, git status in the home was empty, ignored files included.
+
+Credit: `statusgen verifyrun --bracket-digest --witness <witness file> --credit --source 9354d68a5d0cb8e26811f9d399d1569fce5c2370` exited 2 with `carries no Admission-Bracket: line, so there is nothing to check`; no credit line printed. This host run has no admission bracket, so its credit is unchecked.
+
+Row 9 disposition. The witness records pass exit=0, but the row produced no verdict on its Expect. Run at merged main without a pinned base, the consumers check diffs the tree against itself, finds no brief files and corroborates nothing, so it cannot fail post-merge. A row that produced no verdict is not a pass, and nothing it showed is a failure. The row definition is unchanged at this source, and its repair (a pinned base for the post-merge run, or an equivalent check definition, through the acceptance-transition route) is tracked on #6811, which is still open. The row is held on that check definition.
+
+Fail-first: `--fail-first --delivering-commit 8122f1904aab` printed `no risk-bearing row in this table; every row is recorded not-selected at base`, and every Base cell reads `base=- not-selected`. Every field in the brief's risk block is "no", and no Verify row's Command or Expect text matches the risk-bearing row tag (risk-bearing, live, mutating or end-to-end) that statusgen's fail-first selection uses (riskBearingRowRe @ statusgen/unrun.go:108, applied in failFirstRiskyIDs @ statusgen/failfirst.go:180). No base run is owed; no base result is claimed.
+
+Row accounting: 9 required rows. 8 checked-clean (rows 1-8). 1 held on check definition: row 9 (cannot fail post-merge, #6811). 0 acceptance obligations failed.
+
+Risk-bearing values. The enumeration covers the delivery diff (8122f1904, #3152) and later qualgen changes up to 9354d68a5d0c. qualgen is unchanged since afc01d2f9a24, so the set matches the 2026-12-01 section. Every line below was re-read at this commit.
+RISK-VALUE: DERIVED — ciWriterToken = "ci" @ qualgen/report.go:38, bound only through the env setting quality-writer (ciWriterEnv = "QUALGEN_QUALITY_WRITER" @ qualgen/report.go:37; no flag, no default) @ qualgen/cli.go:230. The pre-migration code used the same authority (getenv(ciWriterEnv) == ciWriterToken). The binding has no flag source, so a quality-writer flag is refused as an unknown flag. Unset and empty both resolve to "", which does not authorize the committed-view write.
+RISK-VALUE: DERIVED — exitUsage = 2 @ qualgen/cli.go:35. The old dispatcher returned 2 on a usage error, as Go's flag package does, and cli-contract.md says an unknown input exits 2 (ExitUsage).
+RISK-VALUE: DERIVED — DefaultBlockMin = 4 @ qualgen/taxonomy.go:40 and DefaultChurnWindowDays = 14 @ qualgen/churn.go:22. The migration did not change either value, and both are still the mine defaults, as in the old FlagSet. They are reversible metric knobs.
+RISK-VALUE: NAMED, NOT DERIVED — defect-labels default = "bug,defect,incident" @ qualgen/cli.go:195. PR #3226 added it after this brief's delivery, so it is outside this brief's contract. It is a reversible label filter and is active only with fix-source. Deriving it belongs to that change's own brief.
+
+Old parser gone, re-checked at 9354d68a5d0c: the non-test qualgen Go files have no flag package import (cli.go imports cobra, pflag and viper) and no flag.NewFlagSet or flag.Parse calls. Each invocation builds its own Viper (viper.NewWithOptions @ qualgen/cli.go:509). Cobra's completion command is disabled (DisableDefaultCmd @ qualgen/cli.go:121) and completion requests are refused (refuseCompletionRequests @ qualgen/cli.go:149).
+
+**VERIFY: BLOCKED** — 8/9 rows checked-clean, row 4 mutation `Totals: 8 caught, 0 NOT CAUGHT, 0 could-not-mutate.`, 0 acceptance obligations failed, row 9 held on check definition (the post-merge consumers row has no pinned base and cannot fail, #6811); gate: model
+
 ## Review
 Gate: model. Check legacy-form coverage against the consumers and that the old parser is gone.

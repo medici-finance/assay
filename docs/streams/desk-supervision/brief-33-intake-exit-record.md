@@ -892,5 +892,95 @@ RISK-VALUE: DERIVED — exitLockWait = deskkit.AuditLockWait = 60 * time.Second 
 
 **VERIFY: BLOCKED** — 8 of 10 rows pass, and no delivered obligation was observed failing. Row 1 fails under admission only because the admitted row environment drops `SG_OLD_BIN`, which the witness-skew tests need (medici-finance/assay#7662); with it set, both halves of the row pass. The 10-minute package deadline (medici-finance/assay#4391) did not fire. Row 9 could not run under admission (medici-finance/assay#7086).
 
+### Verification — desk-supervision/33 at 9354d68a5d0cb8e26811f9d399d1569fce5c2370 (2026-12-05)
+
+Rows 1–8 and 10, one closed container admission bracket:
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `(cd statusgen && go test ./...) && (cd tools/desk && go test ./cmd/scanloop/...)` | fail exit=1 sandbox=container-netns | sha256:ad513c30955e | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 2 | `cd tools/desk && go test ./cmd/scanloop/ -run '^TestExitRecord_Validate$' -v > "${TMPDIR:-/tmp}/b33-validate.out" 2>&1 && grep -F -e '--- PASS: TestExitRecord_Validate' "${TMPDIR:-/tmp}/b33-validate.out"` | pass exit=0 sandbox=container-netns | sha256:9cf7ba56274f | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 3 | `cd statusgen && go test . -run '^TestIntakeExits_MappingAndStamp$' -v > "${TMPDIR:-/tmp}/b33-map.out" 2>&1 && grep -F -e '--- PASS: TestIntakeExits_MappingAndStamp' "${TMPDIR:-/tmp}/b33-map.out"` | pass exit=0 sandbox=container-netns | sha256:eb080468c256 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 4 | `cd tools/desk && go test ./cmd/scanloop/ -run '^TestLandVerb_OneExitPerItem$' -v > "${TMPDIR:-/tmp}/b33-land.out" 2>&1 && grep -F -e '--- PASS: TestLandVerb_OneExitPerItem' "${TMPDIR:-/tmp}/b33-land.out"` | pass exit=0 sandbox=container-netns | sha256:6f38a7544752 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 5 | `cd tools/desk && go test ./cmd/scanloop/ -run '^TestDrainPass_WritesExitRecords$' -v > "${TMPDIR:-/tmp}/b33-flow.out" 2>&1 && grep -F -e '--- PASS: TestDrainPass_WritesExitRecords' "${TMPDIR:-/tmp}/b33-flow.out"` | pass exit=0 sandbox=container-netns | sha256:7827e784182d | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 6 | `(cd statusgen && go test . -run '^TestIntakeExitSchema_MatchesDoc$' -v > "${TMPDIR:-/tmp}/b33-sg-schema.out" 2>&1 && grep -F -e '--- PASS: TestIntakeExitSchema_MatchesDoc' "${TMPDIR:-/tmp}/b33-sg-schema.out") && (cd tools/desk && go test ./cmd/scanloop/ -run '^TestIntakeExitSchema_MatchesDoc$' -v > "${TMPDIR:-/tmp}/b33-sl-schema.out" 2>&1 && grep -F -e '--- PASS: TestIntakeExitSchema_MatchesDoc' "${TMPDIR:-/tmp}/b33-sl-schema.out")` | pass exit=0 sandbox=container-netns | sha256:55999241c271 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 7 | `statusgen --intake-exits --json --root .` | pass exit=0 sandbox=container-netns | sha256:0025c29b16fd | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 8 | `statusgen --consumers --root .` | pass exit=0 sandbox=container-netns | sha256:3b2649f6b89b | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 10 | `cd tools/desk && go test ./cmd/scanloop/ -run '^TestExitEvent_' -v > "${TMPDIR:-/tmp}/b33-event.out" 2>&1 && grep -c -E -e '^--- PASS: TestExitEvent_' "${TMPDIR:-/tmp}/b33-event.out"` | pass exit=0 sandbox=container-netns | sha256:7de1555df0c2 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Tree-Digest: sha256:3ec1ad2776cbab2990fffeb026c2475f3855e315d525104eaf9d81e85b21858e
+Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8442 run=c71a6c57d88d99481899bc51a97b69d2273783507d25a7d252344635fea70153 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desk-supervision/brief-33-intake-exit-record.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=c71a6c57d88d99481899bc51a97b69d2273783507d25a7d252344635fea70153 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 tree=sha256:3ec1ad2776cbab2990fffeb026c2475f3855e315d525104eaf9d81e85b21858e witness=sha256:8f732e5688418cdf221bac64bbf4fdefd382f3d53f890fa637d560d5e4012e04 opened=2026-12-05T01:10:40Z closed=2026-12-05T01:33:31Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+Row 9 (dereference row; it reads the live operator record file, so it runs on the verifier host, after the bracket closed):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 9 | `jq -rs 'map(select(.decided_by == "judgment")) \| last \| "\(.item) \(.exit) \(.artifact)"' "$HOME/.config/assay/intake-exits.jsonl"` | fail exit=2 | sha256:37af2aa871cf | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8442 run=c71a6c57d88d99481899bc51a97b69d2273783507d25a7d252344635fea70153 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/desk-supervision/brief-33-intake-exit-record.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+**Runner and settings.** The bracket ran statusgen verifyrun v1.0.98 inside the pinned verify-runner v1.0.98 image (the Container-Image digest above; it equals the house pin), run natively as linux/arm64. Flags: `--network none --read-only --cap-drop ALL --security-opt no-new-privileges`, uid 501, an exec tmpfs at /tmp with HOME and GOCACHE on it (the open step's printed flags leave GOCACHE on the read-only root, medici-finance/assay#8422), and the home, its linked-worktree git directory and the history pack bind-mounted read-only. The environment was `GOPROXY=off GOTOOLCHAIN=local GOFLAGS=-mod=readonly`, with the fresh read-only module cache from the open step (the Module-Cache digest above). The runner passed `--fail-first --delivering-commit bfef0dab238a` with the open step's history pack, and `--rows 1,2,3,4,5,6,7,8,10`. The host steps ran with KUBECONFIG=/dev/null and the verifier Git environment.
+
+Bracket timings:
+
+- The bracket opened at 01:10:40Z.
+- The container run lasted from 01:22:03Z to 01:33:16Z, exit 1 (row 1). The bracket closed at 01:33:31Z.
+- Row 9 ran on the darwin host through statusgen verifyrun --rows 9 --dry-run, from 01:33:49Z to 01:33:54Z.
+
+Admission and digest checks:
+
+- deskdispatch --check-verifier returned rc=0 before the rows and rc=0 after this Evidence edit, both times with binding run c71a6c57d88d and source 9354d68a5d0c.
+- --bracket-digest returned verdict=match, rc=0.
+
+**Count and summary rows read against their Expect.** Row 10 ends in a count, so its exit says nothing about the value. A supplemental run in the same image and mounts, for no credit, printed 4, naming TestExitEvent_RecordFailureNeverCostsAuditOrBatch, TestExitEvent_UndeclaredLoopRefused, TestExitEvent_AuditFailureRetryWritesBoth and TestExitEvent_Key; the Expect is 4. Row 7's last line, read on the host for no credit, is `{"stamped":0,"unstamped":0,"unmapped":0}`, all counts 0 as the Expect requires.
+
+**Row 1 (fail, exit 1): the container lane, not delivered code (medici-finance/assay#7662 and medici-finance/assay#4322).** The credited run stopped in the statusgen half, so the `&&` never ran the scanloop half. An admitted row keeps only the allow-listed inherited variables (admittedRowPassNames, statusgen/verifieradmission.go:246, plus the named row inputs). SG_OLD_BIN is not on that list. The root statusgen package's TestWitnessSkewOldReader and TestWitnessV1Unchanged read that variable and never skip (statusgen/witnessv2_skew_test.go:103 and :209).
+
+Supplemental diagnoses, all for no credit:
+
+- **Same image and mounts, environment reduced as admission reduces it** (01:33:42Z to 01:41:46Z): fresh HOME and TMPDIR on the tmpfs, global git config off, no SG_OLD_BIN. In the statusgen half exactly two tests failed, TestWitnessSkewOldReader and TestWitnessV1Unchanged, each with "SG_OLD_BIN is unset". The other 14 statusgen packages passed, and the root package took 448.3s, inside the 10-minute package deadline (medici-finance/assay#4391). The scanloop half, run on its own, failed four tests in discover_test.go: TestRun_CoalescesAcrossSessions, TestRun_ForeignScanPRIgnored, TestRun_UnreadOpenPRsFailClosed and TestRun_ExplicitScanPRWins.
+- **Those four tests, verbose, same image and mounts**: each pass reports one could-not-check trust read, because the fixture cannot resolve which forge serves the repository. No ASSAY_REPO_FORGES entry names it, and the mounted checkout shows no origin remote. That is the non-hermetic tools/desk test class tracked by medici-finance/assay#4322; a comment there now names these four tests.
+- **The scanloop half on the darwin host** (01:44:54Z to 01:45:17Z), with a minimal environment and an empty HOME: go test ./cmd/scanloop/... passed. Those four tests also pass with the operator's own environment.
+
+Row 1's obligation, the whole suite green, is uncovered in the container lane. Every failure traces to SG_OLD_BIN being dropped (medici-finance/assay#7662) or to the forge fixture reading the ambient origin remote (medici-finance/assay#4322). No intake-exit test fails anywhere.
+
+**Row 9 (fail, exit 2): could-not-run under admission (medici-finance/assay#7086).** The admitted host row runs with a fresh, empty HOME, so the operator's intake-exits.jsonl does not exist there and jq exits 2.
+
+A supplemental host read of the live operator file, for no credit, found:
+
+- 2461 records, all with decided_by set to judgment.
+- Exit counts: rejected-watching 846, placeholder 715, bug 683, needs-decision 216, finding 1.
+- The row's own query prints one line, `medici-finance/assay#8432 needs-decision medici-finance/assay#8432`. That record was triaged at 2026-12-05T01:03:55Z by intake-desk at tier strong.
+- No record carries a title, author, body or login key.
+- The file mode is 0600.
+
+A read-only forge read as the verifier App dereferenced that artifact at 01:13:37Z: medici-finance/assay#8432 exists, is open, and carries the needs-decision label, as the row requires for a needs-decision exit.
+
+**Change since the last verification source (b03d8dac).** The delivering merge (bfef0dab238a, PR #2424) is an ancestor of 9354d68a. In the delivered area:
+
+- The review-desk rename widened the closed role set. intakeExitRoles in both writers now holds review-desk and keeps pr-review-desk as a retired alias, and canonicalLoopNames registers review-desk with pr-review-desk as its alias. The schema doc's closed role table moved with it, and row 6's schema-against-doc tests pass in both modules.
+- statusgen/intakeexits_test.go and the scanloop exit-record and scanloop tests gained cases for the new name; rows 1 to 5 and 10 cover them.
+- tools/desk/internal/deskkit/verifyoutcomejoin.go now refuses a fail or hold outcome record whose rows list is empty. Its dispatch-ref pattern is unchanged at line 34.
+- statusgen/main.go gained the delivery-bind subcommand and the --record-base and --coverage-replay-at flags, and reworded the --brief help that --consumers shares; row 8 still passes. spec/registers-v1.md gained register content, and coalesce.go changed a comment only. No Verify row reads the new flags or the register spec.
+- statusgen/verifieradmission.go now lets a row bind a scrubbed name itself (admittedRowSelfBound); admittedRowPassNames is unchanged and still omits SG_OLD_BIN.
+
+The schema literal, record mode, tracked exits, dispatch-ref pattern and audit-lock wait are unchanged in value; three moved by three lines.
+
+**Fail-first.** No row is risk-bearing: every risk answer in the brief is no, nothing is irreversible, and the row tags are mutation, flow, neighbour and dereference. The fail-first selection is empty, and every row is recorded not-selected at base.
+
+RISK-VALUE: DERIVED — intakeExitRoles = ["the-desk","worker-desk","review-desk","verify-desk","intake-desk","pr-review-desk","driver"] @ tools/desk/cmd/scanloop/exitrecord.go:75 and statusgen/intakeexits.go:64 — the canonical loop names with the retired pr-review-desk alias (canonicalLoopNames, tools/desk/internal/deskkit/loopnames.go:77) plus the neutral driver; matches the schema doc's closed set.
+RISK-VALUE: DERIVED — record file mode = 0o600 @ tools/desk/cmd/scanloop/exitrecord.go:369 — owner-only, required for a file that may carry a clear dispatch_ref; the live operator file reads 0600.
+RISK-VALUE: DERIVED — intakeExitSchema = "intake-exit-v1" @ tools/desk/cmd/scanloop/exitrecord.go:29 and statusgen/intakeexits.go:27 — Task step 1 fixes the literal so both writers concatenate.
+RISK-VALUE: DERIVED — trackedExits = [ExitPlaceholder, ExitBug, ExitFinding, ExitNeedsDecision, ExitRejectedWatching] @ tools/desk/cmd/scanloop/land.go:41 — the five tracked exits of the intake contract.
+RISK-VALUE: NAMED, NOT DERIVED — dispatchRefRe = `^[A-Za-z0-9][A-Za-z0-9._/-]*--[A-Za-z0-9._/-]+@[0-9]{8}T[0-9]{6}Z\.[0-9a-f]{12}$` @ tools/desk/cmd/scanloop/exitrecord.go:103 — not equivalent to the desk-supervision/28 validator at tools/desk/internal/deskkit/verifyoutcomejoin.go:34, which takes a 1 to 226 byte printable-ASCII prefix without '@' and has no `--` requirement; routed to medici-finance/assay#2668, open.
+RISK-VALUE: DERIVED — exitLockWait = deskkit.AuditLockWait = 60 * time.Second @ tools/desk/cmd/scanloop/exitrecord.go:271 and tools/desk/internal/deskkit/auditlock.go:27 — reversible knob, ranked last.
+
+**VERIFY: BLOCKED** — 8 of 10 rows pass, and no delivered obligation was observed failing. Row 1 fails only in the container lane: the admitted environment drops SG_OLD_BIN, which the witness-skew tests need (medici-finance/assay#7662), and four scanloop discover tests read the ambient origin remote (medici-finance/assay#4322). The scanloop half passes on the host. Row 9 could not run under admission (medici-finance/assay#7086); a supplemental read dereferences its newest needs-decision record to an open issue that carries the label.
+
 ## Review
 Gate: model (from frontmatter — all four risk answers no). Reviewer records verdict + date in the stream README table.
