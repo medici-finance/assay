@@ -12,7 +12,8 @@ package main
 // are not ignored, so a new file is checked before it is committed) and fails on
 // a line naming the retired spelling outside the allowlist below. Every allowlist
 // entry carries a one-line reason, and an entry that no longer covers any match is
-// itself a failure, so the list cannot rot into a blanket exemption.
+// itself a failure unless it is release-transient, so the list cannot rot into a
+// blanket exemption.
 
 import (
 	"bytes"
@@ -208,8 +209,9 @@ func retiredNameFiles(root string) ([]string, error) {
 
 // RetiredNameIssues scans root for the retired review-loop name outside allow.
 // It returns the number of files scanned and one Issue per offending line
-// (Path "file:line") plus one per stale allowlist entry. A missing or empty root
-// is an error: a scan that read nothing proved nothing.
+// (Path "file:line") plus one per stale allowlist entry, except entries marked
+// release-transient. A missing or empty root is an error: a scan that read
+// nothing proved nothing.
 func RetiredNameIssues(root string, allow []retiredNameAllow) (checked int, issues []Issue, err error) {
 	info, serr := os.Stat(root)
 	if serr != nil || !info.IsDir() {

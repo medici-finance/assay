@@ -42,6 +42,12 @@ func realEntries(t *testing.T, patterns ...string) []retiredNameAllow {
 	return out
 }
 
+func TestReleaseTransientEntriesAreOnTheRealAllowlist(t *testing.T) {
+	for pattern := range retiredNameReleaseTransient {
+		realEntries(t, pattern)
+	}
+}
+
 func TestRetiredReviewNameGate(t *testing.T) {
 	allow := realEntries(t,
 		"tools/desk/internal/deskkit/loopnames.go", // exact path
