@@ -143,7 +143,9 @@ func TestDeclaredNameCouldNotRun(t *testing.T) {
 		if empty {
 			t.Setenv(dsnName, "")
 		} else {
-			os.Unsetenv(dsnName)
+			if err := os.Unsetenv(dsnName); err != nil {
+				t.Fatal(err)
+			}
 		}
 		_, out = envRows(t, root, tagged, untagged)
 		wantRow(t, out, "1", "could-not-run", unset)
