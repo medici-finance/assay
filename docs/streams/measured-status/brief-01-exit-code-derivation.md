@@ -253,5 +253,49 @@ The defect #4170 recorded (row 4 exiting 141 under `bash -o pipefail -c`) is gon
 
 **VERIFY: PASS** — 5/5 rows pass on merged main 612750a12406 under the re-baselined Verify table (statusgen verifyrun witness); the code meets the contract; #4170's check-definition defect is resolved by #5183.
 
+### Re-verification — held: Verify table amended after delivery, no approved acceptance transition — 2026-12-05
+
+Non-implementer re-verification on merged main 9354d68a5d0cb8e26811f9d399d1569fce5c2370. The work was delivered by 26bf76fc31618e542867b7c9758de74285899d46 (#1726, one parent), whose parent b326e9202ed8f8c57eb1adcd629f80d6a4850ad0 is the pre-delivery base. Gate: model; all four risk answers are no. The witness below is statusgen verifyrun (v1.0.98) run on the host (darwin/arm64) from the admitted detached home with --fail-first, --base b326e9202ed8 and --delivering-commit 26bf76fc3161. Every row is class check (none is check:ci), so no container bracket applies. deskpathguard rederive reads 5 rows, 0 author-added.
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `cd tools/desk && go vet ./internal/deskkit/ && go test ./internal/deskkit/ -list "^TestExitCodeTableMatchesDerivation$" -count=1 \| grep -c "^TestExitCodeTableMatchesDerivation$"` | pass exit=0 | sha256:4355a46b19d3 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 2 | `cd tools/desk && go test ./internal/deskkit/ -run "^TestExitCodeTableMatchesDerivation$" -count=1 -v 2>&1 \| grep -c -- "^--- PASS: TestExitCodeTableMatchesDerivation "` | pass exit=0 | sha256:4355a46b19d3 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 3 | `cd tools/desk && grep -q "Derivation:" internal/deskkit/exitcodes.go` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 4 | `cd tools/desk && grep -c -E -e "[\|']TestExitCodeTableMatchesDerivation[\|']" -e "new.*ExitRateLimited = 5" internal/deskkit/mutations.json` | pass exit=0 | sha256:53c234e5e847 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 5 | `cd tools/desk && d=$(mktemp -d) && sed "s/ExitRateLimited = 4/ExitRateLimited = 5/" internal/deskkit/exitcodes.go > $d/exitcodes.go && printf '{"Replace":{"%s":"%s"}}' "$PWD/internal/deskkit/exitcodes.go" "$d/exitcodes.go" > $d/overlay.json && out=$(go test ./internal/deskkit/ -overlay $d/overlay.json -run "^TestExitCodeTableMatchesDerivation$" -count=1 -v 2>&1); rm -rf $d; printf '%s\n' "$out" \| grep -c -- "^--- FAIL: TestExitCodeTableMatchesDerivation "` | pass exit=0 | sha256:4355a46b19d3 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Verification-Attestation: medici-finance/assay#8488 run=317761b2a3e0e586168c379d51481b3cf812c3fb6d2daf7322474432a6a8e0cb source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/measured-status/brief-01-exit-code-derivation.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+Output digests: rows 1, 2 and 5 printed `1` (sha256:4355a46b19d3 is the digest of "1" plus newline), row 4 printed `2` (sha256:53c234e5e847), and row 3 printed nothing (sha256:e3b0c44298fc, the empty digest). Each matches its Expect cell as the table now reads. Base: --fail-first found no risk-bearing row and recorded every row not-selected at base, so the witness proves no base result (unproven, not red). Supplemental read (no acceptance credit): at b326e9202ed8 the three deskkit files (exitcodes.go, exitcodes_test.go, mutations.json) carry no "Derivation:" line, no TestExitCodeTableMatchesDerivation and no "ExitRateLimited = 5" replacement, which is consistent with every row being red at base. The home tree was clean after the run apart from this Evidence edit.
+
+Why every row is held. The table this witness ran is not the delivered table. Commit 9cf86c5ed73ac594942d193853285540f249e4fb (#5183), on main after delivery, replaced both the Command and the Expect of all five rows, and the brief's version stayed at 1. No acceptance-transition marker or approval for this brief exists on the tracker. Under the immutable-delivery rule in the protected-paths page (section "Explicit human-approved acceptance transitions"), a Command or Expect changed after delivery is credited only through an approved acceptance-transition payload. The v1 transition cannot carry this amendment as it stands, because it changes both columns of the same rows and bumps no version. So rows 1 to 5 are deferred as human-action, the class #7869 records, although each exits 0 and matches its amended Expect. The delivered table's own row 4 still carries the #4170 defect: in a supplemental probe at this source (no acceptance credit), the delivered row 4 pipeline under bash -o pipefail -c exited 141 on 3 of 3 runs.
+
+Held rows (each deferred, human-action, blocker #7869):
+- Row 1: exit 0, printed 1. Command and Expect amended after delivery by #5183.
+- Row 2: exit 0, printed 1. Command and Expect amended after delivery by #5183.
+- Row 3: exit 0, no output. Command and Expect amended after delivery by #5183.
+- Row 4: exit 0, printed 2. Command and Expect amended after delivery by #5183.
+- Row 5: exit 0, printed 1. Command and Expect amended after delivery by #5183.
+
+Needed from the driver: either an approved acceptance transition for this amendment (which first needs an amendment the v1 payload can name, with a version bump), or a ruling for a fresh delivery that re-baselines the table.
+
+Risk-bearing values. Risk metadata is present and all four answers are no, including irreversible: no; exitcodes.go sits under the deskkit security-path trigger, so the procedure runs fail-safe. Enumerated over the delivering diff (exitcodes.go, exitcodes_test.go and mutations.json under tools/desk/internal/deskkit) and the re-baseline diff (Verify table only), re-located at 9354d68a5d0c:
+- ExitOK = 0 @ tools/desk/internal/deskkit/exitcodes.go:41
+- ExitDisabled = 3 @ tools/desk/internal/deskkit/exitcodes.go:44
+- ExitRateLimited = 4 @ tools/desk/internal/deskkit/exitcodes.go:48
+- ExitRefused = 5 @ tools/desk/internal/deskkit/exitcodes.go:51
+- ExitUnverifiable = 6 @ tools/desk/internal/deskkit/exitcodes.go:55
+- the test's want literals 0/3/4/5/6 @ tools/desk/internal/deskkit/exitcodes_test.go:90-94, the shell-reserved literals 1 and 2 @ exitcodes_test.go:105, and the contiguous range 3..6 @ exitcodes_test.go:132 (these mirror the table)
+- the mutant's replacement literal ExitRateLimited = 5 @ tools/desk/internal/deskkit/mutations.json:657, and the same literal in Verify row 5's sed overlay (test data only)
+
+No constant value in the const block has changed since delivery. The delivering diff changes no value; it records a derivation for values already in place. Each is a reversible caller contract, fixed by an edit and a release. A wrong value costs a caller branching on the wrong integer, and that cost grows with every script that hard-codes the integers. The four refusal codes rank first and ExitOK ranks last.
+
+RISK-VALUE: DERIVED — ExitDisabled = 3 @ tools/desk/internal/deskkit/exitcodes.go:44 — the lowest status that collides with no status the shell itself reports: 0 is success, 1 is the general-error status most utilities use, 2 is the status the bash manual documents for a builtin's incorrect usage, and POSIX XCU 2.8.2 reserves 126, 127 and above 128. A tool's first own code is therefore 3.
+RISK-VALUE: DERIVED — ExitRateLimited = 4, ExitRefused = 5, ExitUnverifiable = 6 @ tools/desk/internal/deskkit/exitcodes.go:48, :51, :55 — one code per caller-distinguishable class (stop / wait and retry the same call / fix the input and re-run / fail closed), assigned contiguously in handling order from 3, all below the 126 floor. Splitting ExitRefused per reason would add no branch a caller could take differently, because every compiled-in refusal gets the same action. Rows 2 and 5 observe the pin at this source: the test passes on the table and fails when ExitRateLimited is moved onto its neighbour's code.
+
+**VERIFY: BLOCKED** — rows 1-5 exit 0 and match their amended Expect cells on merged main 9354d68a5d0c, but #5183 amended every row's Command and Expect after delivery with no approved acceptance transition, so no row is credited; held as human-action (blocker: #7869).
+
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table.
