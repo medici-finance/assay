@@ -424,7 +424,25 @@ jobs:
             fi
             # Path-specific add only.
             git add -- "$readme"
-            git commit -m "chore(verify): ${brief} done — human:${CLOSER} sign-off (closes #${ISSUE})"
+            # The sign-off names the closer by the neutral name ASSAY_HUMAN_LOGIN_MAP
+            # gives that login (name:login entries), never by the login: a login is
+            # an account handle, not the neutral form a human:<name> stamp carries.
+            # A closer with no map entry gets an unnamed human sign-off.
+            closer_name=""
+            closer_lc=$(printf '%s' "$CLOSER" | tr '[:upper:]' '[:lower:]')
+            for entry in $(printf '%s' "${ASSAY_HUMAN_LOGIN_MAP:-}" | tr ',;\r\t' '    '); do
+              case "$entry" in
+                ?*:?*)
+                  login_lc=$(printf '%s' "${entry##*:}" | tr '[:upper:]' '[:lower:]')
+                  [ "$login_lc" = "$closer_lc" ] && closer_name="${entry%%:*}" ;;
+              esac
+            done
+            if [ -n "$closer_name" ]; then
+              signoff="human:${closer_name} sign-off"
+            else
+              signoff="human sign-off"
+            fi
+            git commit -m "chore(verify): ${brief} done — ${signoff} (closes #${ISSUE})"
             if git push origin HEAD:main; then
               echo "pushed brief ${brief} → done (attempt $attempt)"
               exit 0
