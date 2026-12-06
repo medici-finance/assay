@@ -1119,6 +1119,11 @@ func TestGoTestRunVacuous_OneCount(t *testing.T) {
 		{"chained form", mk + run + ` && ` + count, false},
 		{"no cd, package path", `f=$(mktemp) && go test -v ./cmd/x -run '^TestOne$' -count=1 > "$f" 2>&1; ` + count, false},
 
+		{"exit prefix before the shape", `exit 0; ` + sound, true},
+		{"or separator, count test never runs", swap(`2>&1; test`, `2>&1 \|\| test`), true},
+		{"operator inside a go test word", swap(` > "$f"`, ` -v;exit > "$f"`), true},
+		{"all-packages pattern", swap(`-v .`, `-v ./...`), true},
+
 		{"count of 0", swap(`-eq 1`, `-eq 0`), true},
 		{"count of 2", swap(`-eq 1`, `-eq 2`), true},
 		{"count of 10", swap(`-eq 1`, `-eq 10`), true},

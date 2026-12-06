@@ -1065,7 +1065,7 @@ func selectsNoTests(pat string) bool {
 // operator or comment character.
 const shellWordRe = `[A-Za-z0-9_./=,:@-]+`
 
-// countedPassRe is the second assertion Rule 11 accepts (#8555), matched against
+// countedPassRe is the second assertion gotest-run-vacuous (statusgen/14) accepts (#8555), matched against
 // the WHOLE command: a fresh `mktemp` file, an optional `cd`, one `go test` that
 // writes the file under a `-run` anchored at both ends, then the lines reading
 // `--- PASS: <name> ` in that file counted and required to be exactly 1. A
@@ -1082,7 +1082,9 @@ var countedPassRe = regexp.MustCompile(`^([A-Za-z_]\w*)=\$\(mktemp\) && (?:cd ` 
 // name throughout. RE2 has no backreferences, so the equalities are checked here.
 func countsOnePass(cmd string) bool {
 	m := countedPassRe.FindStringSubmatch(cmd)
-	if m == nil {
+	// One package only: with `./...` a same-named test in a second package could
+	// fail while the first passes, and the `;` form discards go test's status.
+	if m == nil || strings.Contains(cmd, "...") {
 		return false
 	}
 	file, name, written, counted, read := m[1], m[2], m[3], m[4], m[5]
