@@ -12,7 +12,12 @@ package main
 // are not ignored, so a new file is checked before it is committed) and fails on
 // a line naming the retired spelling outside the allowlist below. Every allowlist
 // entry carries a one-line reason, and an entry that no longer covers any match is
-// itself a failure, so the list cannot rot into a blanket exemption.
+// itself a failure, so the list cannot rot into a blanket exemption. The one
+// exception is an entry under the changelog fragment directory
+// (retiredNameTransientDir): each release aggregation empties that directory, so
+// such an entry may go unused without being reported. The exception is decided by
+// the entry's own pattern, so no second list has to name it and it cannot reach an
+// entry anywhere else.
 
 import (
 	"bytes"
@@ -37,6 +42,18 @@ var retiredNameTokens = []string{"pr-review-desk", "pr_review_desk"}
 type retiredNameAllow struct {
 	Pattern string
 	Reason  string
+}
+
+// retiredNameTransientDir is the changelog fragment directory. The release
+// workflow aggregates its fragments into CHANGELOG.md and then clears it, so an
+// allowlist entry whose pattern starts with it is not reported stale when it
+// covers no match. Every other entry is.
+const retiredNameTransientDir = "changelog/"
+
+// retiredNameTransient reports whether an unused entry with this pattern is
+// expected rather than stale.
+func retiredNameTransient(pattern string) bool {
+	return strings.HasPrefix(pattern, retiredNameTransientDir)
 }
 
 // retiredNameAllowlist is the real allowlist. Keep each reason to one line.
@@ -134,7 +151,7 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"statusgen/testdata/instances/root/spec/workflow-patterns/", "byte copy of the digest-pinned pattern"},
 	{"statusgen/testdata/patterns/", "pattern fixtures kept byte-aligned with the digest-pinned pattern"},
 	{"CHANGELOG.md", "release history"},
-	{"changelog/*.md", "pending changelog fragments describe the rename"},
+	{"changelog/*.md", "pending changelog fragments describe the rename; may go unused, each release clears them"},
 	{"plugins/assay/PARITY.md", "parity history"},
 	{"plugins/assay/RELEASE-NOTES.md", "release history"},
 	{"plugins/assay/SOURCES.yaml", "provenance notes"},
@@ -201,8 +218,9 @@ func retiredNameFiles(root string) ([]string, error) {
 
 // RetiredNameIssues scans root for the retired review-loop name outside allow.
 // It returns the number of files scanned and one Issue per offending line
-// (Path "file:line") plus one per stale allowlist entry. A missing or empty root
-// is an error: a scan that read nothing proved nothing.
+// (Path "file:line") plus one per stale allowlist entry. An unused entry under
+// retiredNameTransientDir is not stale. A missing or empty root is an error: a
+// scan that read nothing proved nothing.
 func RetiredNameIssues(root string, allow []retiredNameAllow) (checked int, issues []Issue, err error) {
 	info, serr := os.Stat(root)
 	if serr != nil || !info.IsDir() {
@@ -263,7 +281,7 @@ func RetiredNameIssues(root string, allow []retiredNameAllow) (checked int, issu
 		}
 	}
 	for i, a := range allow {
-		if !used[i] {
+		if !used[i] && !retiredNameTransient(a.Pattern) {
 			issues = append(issues, Issue{
 				Path: "tools/skillslint/retiredname.go",
 				Msg:  fmt.Sprintf("stale allowlist entry %q (%s): no file it covers names the retired review loop; remove it", a.Pattern, a.Reason),
