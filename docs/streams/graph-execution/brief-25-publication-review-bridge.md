@@ -35,7 +35,7 @@ domain: complicated
 consumers:
 - 'adopting reviewer executor: out-of-scope (owner-approved activation consumes this report-only contract)'
 - 'statusgen/assuranceexperiment.go: follow-up graph-execution/18'
-version: 2
+version: 3
 id: 57b837cb-e6dd-495f-9349-8addeee220ad
 ---
 
@@ -83,6 +83,21 @@ provenance. Preserve historical Evidence and the human activation gate.
 3. Validate independent actor/capability, exact subject, complete evidence, current policy and required checks before requesting the reviewer effect. A moved target, stale or forged verdict, missing evidence or unsupported atomic binding requires fresh review/hold. Post-merge verification remains separate.
 4. Ship the publishing profile disabled and test that controller, worker or task input cannot enable it. Use separately enforcing fake worker/reviewer providers; bypass the controller in negative tests. Exercise compound verdict partial success, lost receipt and resumed publication. Publish profile activation criteria and explicit provider limitations. No live review-policy activation, ready flip or merge here.
 
+## Container worker to independent reviewer
+
+Exercise the bridge with two separately bound role processes and synthetic forge data.
+The worker publishes a draft for an enrolled brief. The reviewer reads immutable objects
+for the recorded base and head, posts findings through its own executor, then reviews the
+worker's repair on the new head. Re-read both revisions after posting. A changed head or
+base schedules a fresh assessment and holds the prior verdict. Replay a lost posting
+acknowledgement without posting twice. The read-only controller may convey a work
+reference through the desk communication channel. The receiver independently checks
+enrollment, actor, revisions, review and required CI before reporting readiness.
+A message alone cannot authorize an effect. Surface the outstanding condition and its
+owner on the work record so the operator can see it without reading container logs.
+Exercise readiness as a report in this brief. The adopting profile owns any ready
+transition and the human retains merge.
+
 ## Interface contract
 
 Pinned instance/attempt/subject and actor capability enter; typed state, evidence and receipts leave with the same identity. Unknown outcomes remain unknown. Consumers must refuse unsupported mandatory fields and stale generations.
@@ -96,6 +111,7 @@ Pinned instance/attempt/subject and actor capability enter; typed state, evidenc
 | 3 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPublicationPartialAndReportOnly$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPublicationPartialAndReportOnly " "$routing_out")` | exit 0; named PASS; partial outcome holds; default report-only never emits a reviewer/ready effect; mutation: default the bridge to the publishing profile — the named test must fail |
 | 4 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPublicationActivationDisabledByDefault$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPublicationActivationDisabledByDefault " "$routing_out")` | exit 0; named PASS; the publishing profile is disabled in the shipped default, and controller, worker or task input that tries to enable it is refused with no reviewer effect emitted; mutation: read the activation flag from the controller's run input — the named test must fail |
 | 5 | check:ci +flow +mutation | `(cd workflow && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestBridgeDutyContext$" ./publication/ > "$out" && grep -F -- "--- PASS: TestBridgeDutyContext " "$out")` | exit 0; named PASS; same responsible principal under different keys is refused; independent principals sharing an issuer remain permitted; mutation: count different Apps as independence |
+| 6 | check:ci +flow +mutation | `(cd workflow && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestContainerReviewHandoff$' ./publication/ > "$o" && grep -F -- '--- PASS: TestContainerReviewHandoff ' "$o")` | Named case runs. A worker repair invalidates the first review. A base move during posting holds the second. A fresh independent review with green CI yields one ready recommendation. Stale CI, a worker-authored verdict or a replayed notification cannot yield it. Dropping the base recheck makes the case fail. |
 
 ## Pre-mortem and dispatch checks
 

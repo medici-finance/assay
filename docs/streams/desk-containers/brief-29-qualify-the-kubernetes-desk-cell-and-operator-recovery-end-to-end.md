@@ -10,7 +10,7 @@ gate: human
 risk: {regulatory: no, customer: no, irreversible: yes, sensitive-data: yes}
 issues: []
 schema: brief-v2
-version: 6
+version: 7
 authored: 2026-10-20 by Assay architecture authoring session
 sources:
   - https://github.com/medici-finance/assay/issues/3669
@@ -156,6 +156,26 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
 
 - **Instance amendment:** Extend independent journey qualification to two heterogeneous workers and three reviewers, approximate role work pacing across two repositories, paused-peer preservation, divide-not-duplicate reviews and overlapping replacement with busy child/unknown-effect controls. Preserve all effective credential/RBAC/network, operator restart, rollback, attribution and zero-idle-launch checks. Production adapter fixture proof and separately authorized witnessed cluster proof remain distinct.
 
+## Qualify one brief through the two container roles
+
+Within the existing authorized disposable run, drive one synthetic brief through the
+worker and independent reviewer using their normal entrypoints. Require a draft, a
+review finding, a repaired head, a fresh independent review and green required CI.
+Record who declared it ready under the selected profile. Exercise a human merge checkpoint
+with the fixture forge. Record the two acting principals, reviewed base/head, CI subject,
+ready actor and landing revision in the qualification report. The controller observes
+and routes work with read-only access. Workers and reviewers cannot merge the fixture PR.
+
+Give the landed change one named consumer with a runnable contract test. First show its
+dependency hold. After landing, bind the passing producer evidence to the landing revision,
+first parent, consumer and allowed use. Show the receipt at worker pickup and run the first
+consumer test against that delivery. Record dispatch and test outcome separately. A stale
+receipt or a receipt for a different consumer must leave pickup held. Keep an unrelated
+release qualification visibly pending throughout. Report each outcome separately so
+a successful two-role handoff is reusable evidence while the five-role, recovery and
+adoption obligations retain their own results. If the selected profile lacks the receipt
+or pickup capability, record that gap with its owner and leave this journey unqualified.
+
 ## Verify
 
 The real-profile row is deliberately a separate gate. An offline-only result is useful but
@@ -177,6 +197,7 @@ coverage. These inputs are future implementation-verification evidence, not clai
 | 4 | gate:human +flow +mutation +dereference | `sh containers/k8s/qualify.sh --kubeconfig "$ASSAY_DISPOSABLE_KUBECONFIG" --context "$ASSAY_DISPOSABLE_CONTEXT" --allow-cluster-queries --suite real-profile` | exit 0 only with explicit authorization, kubeconfig/context, receipt-bound API/TLS identity and complete independent evidence; real terminal, transcript/API/node/downstream log custody (including denied readers and planted shared-log leakage), hostile containment, reschedule, partition, CNPG restore and fenced rollback satisfy operator-declared objectives. Missing target/evidence holds; no production or default context contact |
 | 5 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/29 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation |
 | I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDeskInstancesJourney$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstancesJourney ' "$o")` | Named test executes (zero matching tests is not a pass); Production-path disposable fixture traverses desired population → supervisor → fake Kubernetes → claims/capacity → instance/API status and replacement. Mutation: duplicate one review assignment, permanently omit observed draining work from the estimate or resume a paused peer makes the journey fail. Actual activation additionally requires the existing independent effective-profile proof. |
+| W1 | check +flow +mutation | `sh containers/k8s/qualify.sh --offline --suite worker-review-handoff` | The named journey exercises production entrypoints with fake providers. A wrong-consumer receipt or moved review subject prevents pickup. The valid case records one pickup and the first consumer test result. Row 4 repeats this journey on the authorized profile and binds the observations to its role executions. |
 
 ## Pre-mortem
 
