@@ -259,8 +259,8 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 04 [exec:strong] | implemented | 3740 | 3 | 24d | worker | fix, cite medici-finance/assay#1281 | — | — |
 | statusgen | 44 [exec:strong] | implemented | 3720 | 5 | 22d | worker | fix, cite medici-finance/assay#7771 | — | — |
 | tool-refactoring | 03 [exec:strong] | implemented | 3680 | 3 | 18d | worker | fix, cite medici-finance/assay#7389 | — | — |
+| tool-refactoring | 05 [exec:strong] | implemented | 3180 | 2 | 18d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | tool-refactoring | 06 [exec:strong] | implemented | 3180 | 2 | 18d | worker | fix, cite medici-finance/assay#7389 | — | — |
-| tool-refactoring | 05 [exec:strong] | implemented | 3170 | 2 | 18d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | cell-api | 09 [exec:strong] | implemented | 2740 | 3 | 24d | worker | fix, cite medici-finance/assay#7161 | — | — |
 | desk-containers | 09 [exec:strong] | implemented | 2740 | 3 | 24d | worker | fix, cite medici-finance/assay#7516 | — | — |
 | measured-status | 05 [exec:strong] | implemented | 2440 | 0 | 24d | worker | fix, cite #3038 | — | — |
@@ -301,7 +301,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| graph-execution | 41 [exec:strong] | implemented | 23640 | 43 | 14d | operator | environment blocker, cite medici-finance/assay#8271 | — | — |
+| graph-execution | 41 [exec:strong] | implemented | 23640 | 43 | 15d | operator | environment blocker, cite medici-finance/assay#8271 | — | — |
 | graph-execution | 13 [exec:strong] | implemented | 16240 | 28 | 24d | operator | environment blocker, cite medici-finance/assay#5048 | — | — |
 | forge-neutral | 51 [exec:strong] | implemented | 15720 | 27 | 22d | operator | environment blocker, cite medici-finance/assay#6998 | — | — |
 | forge-neutral | 50 [exec:strong] | implemented | 13720 | 23 | 22d | operator | environment blocker, cite medici-finance/assay#6851 | — | — |
@@ -310,7 +310,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 33 [exec:strong] | implemented | 12740 | 21 | 24d | operator | environment blocker, cite medici-finance/assay#4823 | — | — |
 | desktools-v2 | 66 [exec:strong] | implemented | 11740 | 21 | 24d | operator | environment blocker, cite medici-finance/assay#5112 | — | — |
 | desk-supervision | 28 [exec:strong] | implemented | 11240 | 20 | 24d | operator | environment blocker, cite medici-finance/assay#4322 | — | — |
-| desk-tools | 42 [exec:strong] | implemented | 10730 | 19 | 24d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
+| desk-tools | 42 [exec:strong] | implemented | 10740 | 19 | 24d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
 | desk-containers | 08 [exec:strong] | implemented | 10240 | 18 | 24d | operator | environment blocker, cite medici-finance/assay#1920 | — | — |
 | cellctl-windows | 00 [exec:strong] | implemented | 5740 | 7 | 24d | operator | `$log = New-TemporaryFile; go test ./internal/celllaunch -run '^TestLaunchSpecRoundTrip$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestLaunchSpecRoundTrip ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | — | — |
 | graph-execution | 34 [exec:strong] | implemented | 4740 | 5 | 24d | operator | environment blocker, cite medici-finance/assay#4823 | — | — |
