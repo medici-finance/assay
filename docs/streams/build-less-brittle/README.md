@@ -104,7 +104,7 @@ M1–M6/C1–C4 and implemented-brief status remain unchanged.
         │                                                └──► 09 brittle investigation ──────────────────────────────┴──────────────┘
         └──► 08 hotspot metric + brittle mark ───────────────┘
 03 weight ratchet ──────────────────► 06, 07 ──────────────────────────────────┘
-14 delivery-binding design ──► statusgen/37 (I-1 binder, I-2 bound checker, I-3 staged writer) ──► statusgen/29 (I-4 authoring)
+14 delivery-binding design (implemented outside this stream: statusgen/36 ──► statusgen/37 I-1 to I-3 ──► statusgen/29 I-4; owners' holds below)
 15 recorded witness inputs (independent of 01–14; gate: human — ruled option 1 on its decision issue; dispatchable once it merges)
 ```
 
@@ -156,10 +156,17 @@ no brief to this stream. The fixed-delivery planning amendment (#4579, merged 20
 assigned I-1 (the binder), I-2 (`--delivery bound` in the checker) and I-3 (the staged CI job
 and tag ruleset) to statusgen/37, and I-4 (authoring guidance) to statusgen/29. It introduced
 no new brief ID. statusgen/37 waits on statusgen/36; statusgen/29 waits on statusgen/27 and
-statusgen/37. The three decisions those slices waited on are ruled, each option a:
+statusgen/37. The design record's three decisions (D1 to D3) are ruled, each option a:
 [D1](https://github.com/medici-finance/assay/issues/4380#issuecomment-7559924424),
 [D2](https://github.com/medici-finance/assay/issues/4381#issuecomment-6528600579) and
 [D3](https://github.com/medici-finance/assay/issues/4380#issuecomment-7560992903).
+Those rulings do not lift the owners' own holds. statusgen/37's Ground rules keep FDV-SUBJECT
+pending until it is ruled under its own reply token, and statusgen/37 and statusgen/29 both hold
+the fixed-subject, historical-subject and row-reuse policy for its own authority decisions
+(FDV-SUBJECT, FDV-HISTORY and FDV-REUSE in
+[the fixed-delivery proposal](../../proposals/fixed-delivery-verification/README.md#authority-and-decisions-before-implementation)).
+Each owner's "Delivery-binding rulings — 2026-12-09" section says what D1 to D3 settle for it
+and what they leave open.
 A dry-run planner, `statusgen delivery-bind --dry-run` (#7877), already previews a binding
 and writes no tag. I-1 extends it; it does not add a verb.
 
