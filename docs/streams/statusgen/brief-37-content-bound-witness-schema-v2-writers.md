@@ -16,7 +16,7 @@ issues: [2026, 3105, 3658]
 regression-of: "medici-finance/assay#2304"
 schema: brief-v2
 outcome: none
-version: 3
+version: 4
 authored: "2026-10-20 by the-desk (design brief for the witness-staleness class)"
 gate-why: "It changes what evidence the verifier writes and how the desk loops read it. A writer that records the wrong scope or runs a row with network access while claiming none would feed stale passes to the reader."
 decision-trigger: start
@@ -31,6 +31,10 @@ sources:
   - "statusgen/verifyincontainer.go — the digest-pinned harness container runner"
   - "freshness-checked 2026-10-20 @ 75cc11f1423301ea8ba0b111d48c8d5b8a303537 (origin/main)"
   - "statusgen/40 (2026-11-10, #6064) — chained acceptance transitions and combined Command-and-Expect corrections; version 3 replaces 'command-only amendment limits' with the limits statusgen/40 defines"
+  - "delivery-binding D1, ruled option a 2026-12-09: https://github.com/medici-finance/assay/issues/4380#issuecomment-7559924424"
+  - "delivery-binding D2, ruled option a 2026-10-30: https://github.com/medici-finance/assay/issues/4381#issuecomment-6528600579"
+  - "delivery-binding D3, ruled option a 2026-12-09: https://github.com/medici-finance/assay/issues/4380#issuecomment-7560992903"
+  - "freshness-checked 2026-12-09 @ 2aadfc28673f; version 4 cites the three rulings, lifts the writer and custody hold they settle, and records that I-1 extends `statusgen delivery-bind --dry-run`"
 exec-tier: strong
 exec-tier-why: "Two writers in two Go modules, a hermetic runner mode, a forge read on two adapters and a version-skew proof across releases must agree with one reader."
 domain: complicated
@@ -97,6 +101,8 @@ files:
 - `docs/evidence-bundle.md`
 - docs/witness-readers.md (planned, statusgen/36)
 - changelog/statusgen-witness-v2-writers.md (planned)
+- `statusgen/deliverybind.go`
+- `statusgen/deliverybind_test.go`
 - `statusgen/deliverybinding.go` (planned)
 - `statusgen/deliverybinding_test.go` (planned)
 - `ci/staged-workflows/delivery-binding.yml` (planned)
@@ -208,8 +214,8 @@ documentation. No separate binding service or permission grant is part of this b
   version and attribution grounds. Walk past authoring, Evidence-only, partial or wrongly linked
   candidates using the shared resolver. For a real repair use an explicitly attributed successor
   delivery/version; never move the original immutable binding or call repaired code the old D.
-  Missing writer/custody/correction policy is an affected hold on issues 4380/4381, not a guessed
-  convention. - Own the historical binding-production path as well: replay eligible first-parent
+  Writer and custody are ruled (Delivery-binding rulings, below). Any correction policy beyond
+  the successor rule above stays an affected hold, not a guessed convention. - Own the historical binding-production path as well: replay eligible first-parent
   delivery boundaries chronologically, corroborate original reviewed provenance and account for
   partial/multi-PR delivery. Neither today's newest match nor the oldest mere mention suffices.
   Missing past reviewed provenance or multiple plausible subjects requires the existing independent
@@ -272,6 +278,46 @@ request can deliver the Evidence record rather than the product.
   that manifest: its baseline run executes those named tests on pristine source, and every mutant
   must be caught, so this brief cannot reach `verified` with I-2 absent. Row 15's consumers check
   corroborates the I-2 paths in `consumers:`.
+
+### Delivery-binding rulings — 2026-12-09
+
+The three decisions that the [delivery-binding
+design](../build-less-brittle/design-delivery-binding.md#decisions-owed) puts before I-1 to I-3
+are ruled, each option a. This brief was amended before they were ruled. They settle the
+following.
+
+- **D1, approval semantics.** Ruling:
+  https://github.com/medici-finance/assay/issues/4380#issuecomment-7559924424
+  A new row whose Command reads `--delivery bound` counts as a complete, unchanged original
+  obligation once a merge-time binding fixes what it names. This holds for new rows only.
+- **D2, binding writer and store.** Ruling:
+  https://github.com/medici-finance/assay/issues/4381#issuecomment-6528600579
+  The main-branch CI workflow identity writes annotated delivery-binding tags in a reserved
+  namespace. A tag ruleset allows creation by that identity only and blocks update and deletion.
+- **D3, existing bare-form rows.** Ruling:
+  https://github.com/medici-finance/assay/issues/4380#issuecomment-7560992903
+  The evaluation of existing rows is unchanged. A binding affects only rows that name it.
+
+What this changes here:
+
+- I-1 and I-3 no longer wait on writer or custody. I-1 writes bindings in the D2 shape, and I-3
+  stages the CI job and documents the tag ruleset for it. Because the ruleset blocks update and
+  deletion, a repair is the attributed successor binding named above, never a moved tag.
+  Activating the job and the ruleset stays the maintainer's.
+- I-2 accepts `--delivery bound` on new rows as an unchanged original obligation (D1). It leaves
+  the evaluation of every existing bare-form row unchanged (D3). Under D3 option a, I-2 does not
+  change the derived-path behaviour that build-less-brittle/14's Verify rows 4 and 5 pin, so the
+  design record's ordering note does not hold I-2.
+- I-1 extends the existing `statusgen delivery-bind --dry-run` in `statusgen/deliverybind.go`
+  (#7877). That command already plans one binding. It attributes the delivery by the PR body,
+  requires reviewer approval at the merged head, checks the first parent and the overlap with the
+  declared files, and writes no ref. I-1 adds the write path to that command and adds no verb.
+  The design record's "new binder verb" is read as this extension.
+
+What these rulings do not settle: the fixed-subject, historical-subject and row-reuse policy
+in the amendment above, and the FDV-SUBJECT hold in Ground rules. Those are separate
+decisions with their own reply tokens, and the D1 and D3 replies keep only their original
+questions. The Verify table and Evidence are unchanged.
 
 ### Existing task obligations
 
