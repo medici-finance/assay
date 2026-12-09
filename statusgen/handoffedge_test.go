@@ -136,6 +136,7 @@ func hxEdgeRows() []hxRow {
 
 // TestEligibilityHandoffEdge is Verify row 3: a receipt satisfies the one
 // depends: edge its handoff names, and nothing else.
+// regression: graph-execution/45 — a receipt satisfies only the one depends: edge its handoff names
 func TestEligibilityHandoffEdge(t *testing.T) {
 	root := hxTree(t, "brief-v2", hxEdgeRows()...)
 
@@ -259,6 +260,7 @@ func boardOf(streams []*Stream) string {
 // with its receipt or its hold, and a tree without handoffs renders
 // byte-identically whether receipts are derived or not.
 // STATUSGEN_UPDATE_GOLDEN=1 rewrites the golden after an intended change.
+// regression: graph-execution/45 — the delivery-wait section renders only when a handoff exists
 func TestBoardDeliveryWaits(t *testing.T) {
 	t.Run("golden", func(t *testing.T) {
 		useDeriver(t, func(s *Stream, num, consumer string) consumerreceipt.Outcome {
@@ -335,6 +337,7 @@ func hxHandoffProblems(problems []string) []string {
 // TestLintHandoffs is Verify row 7: each malformed handoff is one PROBLEM, a
 // valid entry is clean under brief-v2, v3 and v4, and a tree without handoffs
 // is unchanged.
+// regression: graph-execution/45 — lint refuses a handoff the consumer does not depend on, or under brief-v1
 func TestLintHandoffs(t *testing.T) {
 	for _, schema := range []string{"brief-v2", "brief-v3", "brief-v4"} {
 		t.Run("valid under "+schema, func(t *testing.T) {
