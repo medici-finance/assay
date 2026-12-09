@@ -10,19 +10,20 @@ depends:
 - graph-execution/14
 - graph-execution/16
 - graph-execution/31
+- desk-containers/12
 unblocks:
 - graph-execution/18
 - desk-containers/29
 - agent-execution/04
 - "agent-execution/08"
-effort: M
+effort: L
 gate: human
 risk:
   regulatory: 'no'
   customer: 'no'
   irreversible: 'yes'
   sensitive-data: 'no'
-gate-why: Can request a reviewer effect on the forge and defines the worker's ready act on an enrolled PR; the owner confirms only an independent actor's verdict on the exact current head crosses, and that activating the publishing profile stays a recorded human decision.
+gate-why: Can request a reviewer effect on the forge, defines the worker's ready act on an enrolled PR, and changes deskflip's caller-role and app-token checks so that, for an enrolled PR only, the worker loop is admitted and the ready flip is written under the worker App, while deskpost ready refuses the worker loop (ruling and confirmation on #8598); the owner confirms that only an independent actor's verdict on the exact current head crosses, that this caller and write-identity change is as confirmed, and that activating the publishing profile stays a recorded human decision.
 issues: []
 schema: brief-v2
 authored: 2026-10-02 by task-workflow authoring session
@@ -36,7 +37,7 @@ domain: complicated
 consumers:
 - 'adopting reviewer executor: out-of-scope (owner-approved activation consumes this report-only contract)'
 - 'statusgen/assuranceexperiment.go: follow-up graph-execution/18'
-- 'docs/contracts.md S-review-verdict: fixed-here (enforcement-point reclassification under the amendment rule: deskflip caller-role and app-token admit the worker loop under the worker App for an enrolled PR only, deskpost ready refuses a worker loop, new row R-enrolled-worker-ready; every other precondition of both paths is unchanged)'
+- 'docs/contracts.md S-review-verdict: fixed-here (enforcement-point reclassification under the amendment rule, confirmed by the maintainer at https://github.com/medici-finance/assay/issues/8598#issuecomment-7559033476 under the ruling at https://github.com/medici-finance/assay/issues/8598#issuecomment-7539909824: deskflip caller-role and app-token admit the worker loop under the worker App for an enrolled PR only, deskpost ready refuses a worker loop, new row R-enrolled-worker-ready; every other precondition of both paths is unchanged)'
 - 'tools/desk/cmd/deskflip/flip.go: fixed-here (caller-role admits the worker loop on an enrolled PR, app-token writes under the worker App for that caller, and a worker caller may flip only a PR the worker App authored)'
 - 'tools/desk/cmd/deskpost/ready.go: fixed-here (refuses a caller whose loop resolves to the worker role, before any token is minted)'
 version: 3
@@ -47,7 +48,7 @@ id: 57b837cb-e6dd-495f-9349-8addeee220ad
 
 ## Context
 
-files: `workflow/publication/` (planned), `workflow/testdata/publication/` (planned), `spec/workflow-publication-v1.md` (planned), `workflow/README.md` (planned), `docs/enforcement-model.md`, `docs/contracts.md` (S-review-verdict, R-enrolled-worker-ready), `tools/desk/cmd/deskflip/flip.go`, `tools/desk/cmd/deskflip/enrolledworker_test.go` (planned), `tools/desk/cmd/deskpost/ready.go`, `tools/desk/cmd/deskpost/ready_test.go`, `tools/desk/cmd/deskpost/main.go` (read), `tools/desk/cmd/deskpost/github.go` (read), `tools/desk/internal/deskkit/roletoken.go` (read), `changelog/graph-execution-25-publication-review-bridge.md` (planned).
+files: `workflow/publication/` (planned), `workflow/testdata/publication/` (planned), `spec/workflow-publication-v1.md` (planned), `workflow/README.md` (planned), `docs/enforcement-model.md`, `docs/contracts.md` (S-review-verdict, R-enrolled-worker-ready), `tools/desk/cmd/deskflip/flip.go`, `tools/desk/cmd/deskflip/enrolledworker_test.go` (planned), `tools/desk/cmd/deskpost/ready.go`, `tools/desk/cmd/deskpost/ready_test.go`, `tools/desk/cmd/deskpost/main.go` (read), `tools/desk/cmd/deskpost/github.go` (read), `tools/desk/internal/deskkit/roletoken.go` (read), `changelog/graph-execution-25-publication-review-bridge.md` (planned), `tools/desk/internal/deskkit/workerattestation.go` (read), `tools/desk/internal/deskkit/authoringstamp.go` (read).
 
 facts: The graph instance, admission and recovery contracts are the canonical source. The workflow module is new at the inspected revision. Existing role capabilities and human merge/verification gates remain binding. All named commands/tests below are implementation deliverables, not tests already run.
 
@@ -86,7 +87,7 @@ provenance. Preserve historical Evidence and the human activation gate.
 2. Default the bridge to report-only: attach inspectable provenance/finding summary and keep the normal independent forge review. A separately activated profile may ask the reviewer executor to publish a qualified independent verdict at the exact current head. That profile ships disabled. Activating it is a recorded human decision held in operator configuration outside the controller and worker domains; no controller, worker or task input can switch it. Worker/controller cannot choose reviewer identity or grant itself permission. The controller never marks ready. The worker marks a PR ready only under §Ready transition below.
 3. Validate independent actor/capability, exact subject, complete evidence, current policy and required checks before requesting the reviewer effect. A moved target, stale or forged verdict, missing evidence or unsupported atomic binding requires fresh review/hold. Post-merge verification remains separate.
 4. Ship the publishing profile disabled and test that controller, worker or task input cannot enable it. Use separately enforcing fake worker/reviewer providers; bypass the controller in negative tests. Exercise compound verdict partial success, lost receipt and resumed publication. Publish profile activation criteria and explicit provider limitations. No live review-policy activation, live ready flip or merge here.
-5. Make the gate change in §Ready transition: `deskflip`'s `caller-role` and `app-token` admit the worker loop under the worker App for an enrolled PR only, a worker caller flips only a PR the worker App authored, and `deskpost ready` refuses a worker loop. Test it through the real conditions (rows 8 and 9). In docs/contracts.md, update S-review-verdict's enforcement-points cell to name the worker caller and its write identity, and add an `R-enrolled-worker-ready` trust-boundary row naming `deskflip`'s `checkCallerRole` and `checkAppToken`, `deskpost ready`'s refusal, and the row 8 and 9 tests (row 10).
+5. Make the gate change in §Ready transition: `deskflip`'s `caller-role` (provisionally) and `app-token` admit the worker loop under the worker App for an enrolled PR only, on an operator-recorded credential-separated profile, with enrollment decided from the worker attestation record before any forge write, a worker caller flips only a PR the worker App authored, and `deskpost ready` refuses a worker loop. Test it through the real conditions (rows 8 and 9). In docs/contracts.md, update S-review-verdict's enforcement-points cell to name the worker caller and its write identity, and add an `R-enrolled-worker-ready` trust-boundary row naming `deskflip`'s `checkCallerRole` and `checkAppToken`, `deskpost ready`'s refusal, and the row 8 and 9 tests (row 10).
 
 ## Container worker to independent reviewer
 
@@ -103,6 +104,7 @@ can see it without reading container logs.
 ## Ready transition
 
 This split follows the maintainer's ruling on #8598 (https://github.com/medici-finance/assay/issues/8598#issuecomment-7539909824).
+The maintainer confirmed that the ruling covers the gate change below (https://github.com/medici-finance/assay/issues/8598#issuecomment-7559033476).
 
 - **Enrollment.** A PR is enrolled when the brief it delivers is listed in the operator's
   workflow configuration, which is held outside the controller and worker domains. Controller,
@@ -128,24 +130,58 @@ This split follows the maintainer's ruling on #8598 (https://github.com/medici-f
   `deskpost ready` accepts any known loop (tools/desk/cmd/deskpost/main.go) but always mints
   the reviewer App's installation token (`mintInstallationToken`,
   tools/desk/cmd/deskpost/github.go), so a worker's flip there would be recorded as the
-  reviewer's. This brief therefore changes the gate, for an enrolled PR only:
-  - `caller-role` also admits the worker loop (`worker-desk`) when `deskflip` itself reads the
-    PR's brief as enrolled in the operator configuration. It takes the PR's brief from the
-    dispatcher's record for the PR's branch, which the worker does not write; a brief named
-    only in the PR title or body enrolls nothing. It never takes enrollment from a flag, an
-    argument, an environment variable or the request. A worker loop on an unenrolled
-    PR, and every loop other than `review-desk`, is refused at `caller-role` as today.
-  - For that caller, `app-token` derives the App role from the caller's loop (`worker`) and
-    writes the flip and its label swap under the worker App. The forge records the worker App
-    as the ready actor.
-  - For that caller, `deskflip` refuses a PR the worker App did not author. `deskflip` runs no
-    trust gate of its own; this keeps the worker to its own PRs.
-  - `deskpost ready` refuses a caller whose loop resolves to the worker role, before any token
-    is minted, so the worker cannot reach the reviewer App's write path.
+  reviewer's. This brief therefore changes the gate, for an enrolled PR only.
+  `deskflip` decides in this order today: `caller-role` makes no forge call, `app-token` mints
+  the write credential before the first forge read, and `pr-open-draft` makes that first read
+  (`readPR`). Enrollment needs the PR and a forge-held record, so the change runs in this order:
+  - **`caller-role`, provisional.** `review-desk` passes as today. `worker-desk` passes
+    provisionally, and the line says enrollment is still to be decided. Every other loop is
+    refused as today.
+  - **`app-token`, own credential only.** For a provisional worker caller, `app-token` first
+    requires the separated-credential profile: the operator configuration, outside the worker
+    domain, must record that this host's worker process cannot obtain the reviewer App's
+    credential. `deskflip` cannot prove that separation from inside the process and does not
+    probe for it, because probing would mint the reviewer credential. The record is the
+    operator's statement, qualified by desk-containers/12 row 11 and desk-containers/29. With
+    no such record, which is the shipped default and the single-credential-store host, the
+    worker caller is refused, reported under `caller-role`, and nothing is minted. Otherwise
+    `app-token` mints only the caller's own loop role (`worker`). Every read and write for
+    this caller uses the worker App credential, and the reviewer credential is never minted
+    for it.
+  - **Enrollment, decided right after `pr-open-draft`'s read.** The decision runs before
+    `reviewer-approved`, which can re-arm the merge-hold marker thread, and so before any forge write.
+    The record it reads is the dispatcher's worker pre-work attestation
+    (`ReadWorkerAttestation`, tools/desk/internal/deskkit/workerattestation.go). The PR's
+    `Worker-Attestation:` line names that record, and `deskflip` already reads it for
+    `authoring-stamp`. It is not a dispatch claim ref under `refs/dispatch/`. The worker App
+    may be able to write that namespace, and no server-side rule visible here covers it. The
+    worker caller is admitted only when all of these hold:
+    - the PR's author is the worker App;
+    - the record validates as the reader requires today: authored by the bound dispatcher
+      (desk) App, which must be a different actor from the worker App (`attestationAuthority`),
+      closed, and with a complete, unedited body history (`attestationRecordObserved`);
+    - the record's `Repo` and `Branch` equal the PR's repository and head branch;
+    - the record's `Brief` is listed in the operator's enrollment configuration.
+
+    Enrollment never comes from a flag, an argument, an environment variable, the request, or
+    a brief named in the PR title or body. The worker writes the `Worker-Attestation:` line,
+    but the line only points to a record. A record the worker App authored, a record whose
+    body was edited, or a record for another branch is refused. The control is the reader's
+    check of the forge-recorded author and body history. Nothing visible here stops the worker
+    App from opening an issue or editing one, so any doubt about the record fails closed: an
+    unreadable record, a missing line, a mismatch or a could-not-check is a refusal, reported
+    under `caller-role`, and the PR stays in draft.
+  - For that caller, `app-token`'s worker App writes the flip and its label swap. The forge
+    records the worker App as the ready actor.
+  - `deskpost ready` refuses a caller whose loop resolves to the worker role, before any
+    credential is minted, so the worker cannot reach the reviewer App's write path.
   - The worker never presents the `review-desk` loop and never holds the reviewer credential.
     The loop name is self-declared, so the binding control is credential separation: the
-    worker's process binds no reviewer credential (desk-containers/12 row 11), and a worker
-    that presents `review-desk` is refused at `app-token`.
+    worker's process binds no reviewer credential (desk-containers/12 row 11, now a
+    `depends:` edge), and a worker that presents `review-desk` is refused at `app-token`.
+    Enrollment is honoured only on a profile the operator records as credential-separated.
+    On a single-store host the worker caller is refused. Enrolling a brief there would carry
+    the exposure the review desk carries today, so this brief does not allow it.
 
   Every other `deskflip` condition applies to the worker caller unchanged, all of them,
   including `pr-open-draft`, `mergeable`, `reviewer-approved` (the reviewer App's approval at
@@ -181,7 +217,7 @@ Pinned instance/attempt/subject and actor capability enter; typed state, evidenc
 | 5 | check:ci +flow +mutation | `(cd workflow && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestBridgeDutyContext$" ./publication/ > "$out" && grep -F -- "--- PASS: TestBridgeDutyContext " "$out")` | exit 0; named PASS; same responsible principal under different keys is refused; independent principals sharing an issuer remain permitted; mutation: count different Apps as independence |
 | 6 | check:ci +flow +mutation | `(cd workflow && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestContainerReviewHandoff$' ./publication/ > "$o" && grep -F -- '--- PASS: TestContainerReviewHandoff ' "$o")` | Named case runs. A worker repair invalidates the first review. A base move during posting holds the second. A fresh independent review with green CI yields one ready request to the worker. Stale CI, a worker-authored verdict or a replayed notification cannot yield it. Dropping the base recheck makes the case fail. |
 | 7 | check:ci +flow +mutation +dereference | `(cd workflow && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkerReadyRecheck$' ./publication/ > "$o" && grep -F -- '--- PASS: TestWorkerReadyRecheck ' "$o")` | exit 0; named PASS. With enrollment, independent approval of the current head against the recorded base and passing required CI for that head, a controller request yields exactly one ready act, by the worker principal. Each of these keeps the PR in draft, records a typed reason and owner on the work record and emits no ready effect: the PR is not enrolled; the approval names an earlier head or another base; the approval comes from the worker's own principal; required CI is missing, failing or for another head; the request carries its own verdict, CI result or enrollment claim; enrollment is claimed through controller, worker or task input but absent from operator configuration; the worker receives no request; the ready gate refuses (a missing `Security-Review` line, an undeclared desk decision or a missing authoring stamp). The worker's ready act is a call through the ready-gate port, never a direct draft-state change; here the port is a fake, and row 8 runs the real gate's caller and identity checks. The worker's call presents the worker loop and the worker credential only. The controller process has no worker credential binding, and a ready call through the controller's provider is refused. Mutation: let the worker act on the request without its own recheck, act with no request, change draft state without the ready gate, call the gate with the `review-desk` loop or a reviewer credential, or bind the worker credential into the controller — the named test must fail |
-| 8 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestFlipEnrolledWorker$' ./cmd/deskflip/ > "$o" && grep -F -- '--- PASS: TestFlipEnrolledWorker ' "$o")` | exit 0; named PASS. The test runs `deskflip`'s real `caller-role` and `app-token` checks against a fake forge and a fake credential store. Admitted: a worker-loop caller on an enrolled PR that the worker App authored, with every other condition met, makes one ready flip, and the fake forge records the worker App as its actor. Refused with no draft-state change and the refusing condition named: a worker-loop caller on an unenrolled PR, refused at `caller-role` by the gate itself; enrollment supplied only as a flag, argument or environment variable; a PR body naming an enrolled brief that the dispatcher's record for the branch does not name; a controller-loop caller (`the-desk`) at `caller-role`; a worker process presenting the `review-desk` loop, at `app-token`, because its credential store holds no reviewer credential; a worker-loop caller on a PR another App authored; a worker-loop caller with each other condition failing in turn (no reviewer approval at the current head, a standing change request at the same head, a missing `Security-Review` line, an undeclared desk decision, a missing authoring stamp, a model below the floor). A `review-desk` caller on an unenrolled PR flips under the reviewer App as before. Mutation: admit the worker loop without reading enrollment, take enrollment from the caller's input, or keep the reviewer App as the write identity for the worker caller — the named test must fail |
+| 8 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestFlipEnrolledWorker$' ./cmd/deskflip/ > "$o" && grep -F -- '--- PASS: TestFlipEnrolledWorker ' "$o")` | exit 0; named PASS. The test runs `deskflip`'s real `caller-role` and `app-token` checks against a fake forge and a fake credential store. Admitted: a worker-loop caller on an enrolled PR that the worker App authored, with every other condition met, makes one ready flip, and the fake forge records the worker App as its actor. The worker caller passes `caller-role` provisionally, `app-token` mints only the worker App credential, and enrollment is decided right after `pr-open-draft`'s read and before any write. Refused with no draft-state change and no forge write, reported under `caller-role` unless named otherwise: a worker-loop caller on an unenrolled PR; enrollment supplied only as a flag, argument or environment variable; a PR body naming an enrolled brief that its attestation record does not name; a `Worker-Attestation:` line naming a record authored by the worker App, a record whose body was edited, a record still open, or a record for another branch; an unreadable record (could-not-check is a refusal); a worker caller on a profile the operator configuration does not record as credential-separated, refused before anything is minted; a controller-loop caller (`the-desk`); a worker process presenting the `review-desk` loop, at `app-token`, because its fake credential store holds no reviewer credential (the real separation is desk-containers/12 row 11); a worker-loop caller on a PR another App authored; a worker-loop caller with each other condition failing in turn (no reviewer approval at the current head, a standing change request at the same head, a missing `Security-Review` line, an undeclared desk decision, a missing authoring stamp, a model below the floor). A `review-desk` caller on an unenrolled PR flips under the reviewer App as before. Mutation: admit the worker loop without reading enrollment, take enrollment from the caller's input, accept an attestation record whatever its author or body history, skip the single-store refusal, decide enrollment after a forge write, or keep the reviewer App as the write identity for the worker caller — the named test must fail |
 | 9 | check:ci +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestReadyRefusesWorkerLoop$' ./cmd/deskpost/ > "$o" && grep -F -- '--- PASS: TestReadyRefusesWorkerLoop ' "$o")` | exit 0; named PASS. `deskpost ready` from a session whose loop resolves to the worker role is refused before any token is minted, even when a reviewer credential is readable; a `review-desk` caller is unchanged. Mutation: drop the refusal — the named test must fail |
 | 10 | check +dereference | `grep -qF 'R-enrolled-worker-ready' docs/contracts.md && grep -qF 'TestFlipEnrolledWorker' docs/contracts.md && grep -qF 'TestReadyRefusesWorkerLoop' docs/contracts.md` | exit 0; docs/contracts.md carries the new trust-boundary row, and S-review-verdict records the worker caller and its write identity as an enforcement-point change |
 | 11 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/25 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; every fixed-here entry, the S-review-verdict reclassification, tools/desk/cmd/deskflip/flip.go and tools/desk/cmd/deskpost/ready.go included, is touched by the delivery and every follow-up names an existing brief; record exact corroborated/disproved/unchecked counts, 0 disproved |

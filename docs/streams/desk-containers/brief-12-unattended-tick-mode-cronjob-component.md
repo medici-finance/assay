@@ -9,7 +9,7 @@ why: >-
   gives adopters a real "install and it works" path. Briefs 13 and 14 build on it.
 wave: 4
 depends: ["desk-containers/06", "desk-containers/08"]
-unblocks: ["desk-containers/13", "desk-containers/14"]
+unblocks: ["desk-containers/13", "desk-containers/14", "graph-execution/25"]
 effort: M
 gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
