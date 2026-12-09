@@ -33,8 +33,8 @@ consumers:
   - "tools/desk/cmd/deskdispatch/pickup.go: fixed-here"
   - "spec/brief-v1.md: fixed-here"
   - "docs/lifecycle.md: fixed-here"
-  - "tools/desk/cmd/deskboard/admission.go: follow-up milestone-support/10 (its typed pickup holds carry this brief's hold codes)"
-  - "statusgen delivery bindings: follow-up build-less-brittle/14 (when the merge-time binding exists, the receipt reads it instead of resolving the delivery itself)"
+  - "tools/desk/cmd/deskboard/admission.go: out-of-scope (pickup holds there are milestone-support/10 design work; this brief adds its recheck at pickupAdmit only)"
+  - "merge-time delivery bindings: out-of-scope (not implemented; the receipt derives the delivery itself and reads a binding once one exists)"
   - "desk-containers/29 qualification journey: follow-up desk-containers/29 (consumes the receipt, holds and pickup recheck on a real profile)"
 ---
 
@@ -187,7 +187,7 @@ byte-identically to today.
 | 3 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestEligibilityHandoffEdge$' ./... > "$o" && grep -q -- '--- PASS: TestEligibilityHandoffEdge' "$o")` | exit 0. An edge without a handoff still waits for verified. An edge with a valid receipt is satisfied. A second unsatisfied edge, a `gates:` entry or an undecided human gate still hold the consumer. Letting a receipt satisfy a release gate makes the test fail. |
 | 4 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPickupRechecksReceipt$' ./cmd/deskdispatch/ > "$o" && grep -q -- '--- PASS: TestPickupRechecksReceipt' "$o")` | exit 0. A replay runs in order: waiting, receipt, pickup, first consumer test against the landing commit. A receipt made stale between snapshot and pickup, or one naming another consumer, holds pickup with no claim. Skipping the recheck makes the test fail. |
 | 5 | check:ci +flow +dereference | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestBoardDeliveryWaits$' ./... > "$o" && grep -q -- '--- PASS: TestBoardDeliveryWaits' "$o")` | exit 0. The golden STATUS.md shows each waiting consumer with either the receipt digest and landing commit or the hold code and owner. A tree without `handoffs:` renders byte-identically to the pre-change golden. |
-| 6 | check:ci +flow | `statusgen --root . --consumers --brief graph-execution/44` | exit 0; every fixed-here entry is touched by the delivery and every follow-up names an existing brief |
+| 6 | check:ci +flow | `statusgen --root . --consumers --brief graph-execution/44 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0; every fixed-here entry is touched by the delivery and every follow-up names an existing brief |
 
 ## Pre-mortem and dispatch check
 
