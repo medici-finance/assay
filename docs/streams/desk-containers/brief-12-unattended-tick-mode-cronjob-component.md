@@ -81,8 +81,9 @@ model configuration. Exercise both ticks with synthetic inputs. Have the worker 
 one brief and the reviewer receive the resulting draft's revision. Record the role,
 work identity and outcome from each tick. A repeated tick with no work must make zero
 model calls. Include a fixture with swapped role credentials and one with a shared
-writable claim. Detect both before starting either role. Keep this packaging check
-offline and independent of the review bridge and the five-desk qualification.
+writable claim. Detect both before starting either role. Add these cases to `check.sh` as
+the `role-separation` suite, one PASS line per case. Keep this packaging check offline and
+independent of the review bridge and the five-desk qualification.
 
 ## Verify (executable — no prose-only DoD items)
 | # | Class | Command | Expect |
@@ -97,7 +98,7 @@ offline and independent of the review bridge and the five-desk qualification.
 | 8 | check | `grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' $(find containers/k8s/components containers/k8s/overlays -name '*.yaml'); test $? -eq 1` | exit 0 — no credential-shaped value committed |
 | 9 | gate:model +flow | In a throwaway `kind` cluster: create the namespace and Secrets with obviously fake values, `kubectl apply -k containers/k8s/overlays/unattended`, then `kubectl -n <ns> create job --from=cronjob/worker-desk t1` and read the pod log | the pod runs the entrypoint, reaches its credential preflight and exits non-zero with the preflight's refusal naming the bad credential. This proves the mount, env and args wiring end to end without a real key. Record the log line. No docker → could-not-check, never pass. |
 | 10 | gate:model +dereference | Compare the CronJob's `activeDeadlineSeconds` and `ASSAY_TICK_DEADLINE` against the exit-reserve arithmetic in `plugins/assay/references/tick-contract.md` | deadline > tick deadline + reserve, with the numbers and the contract line quoted in Evidence |
-| 11 | check +flow +mutation | `sh containers/k8s/check.sh --unattended` | Both named role cases run with distinct workspaces and credential bindings. Swapping the role bindings or sharing a writable claim fails the check. Replaying an idle tick records zero model calls. |
+| 11 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && sh containers/k8s/check.sh --unattended --suite role-separation > "$o" 2>&1 && for c in worker reviewer swapped-credentials shared-claim idle-replay; do grep -qF "PASS role-separation/$c" "$o" || exit 1; done)` | exit 0, and each of the five cases prints its own PASS line. The worker and reviewer cases run with distinct workspaces and credential bindings. The swapped-credentials and shared-claim cases pass only when the check refuses that fixture before either role starts. The idle-replay case records zero model calls. Mutation: accept swapped role bindings or a shared writable claim, and the matching case fails |
 
 Row 9 is the negative-path row: fake credentials must be refused by the entrypoint, not silently accepted.
 

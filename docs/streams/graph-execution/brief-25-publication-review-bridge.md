@@ -21,7 +21,7 @@ risk:
   customer: 'no'
   irreversible: 'yes'
   sensitive-data: 'no'
-gate-why: Can request a reviewer effect on the forge; the owner confirms only an independent actor's verdict on the exact current head crosses, and that activating the publishing profile stays a recorded human decision.
+gate-why: Can request a reviewer effect on the forge and defines the worker's ready act on an enrolled PR; the owner confirms only an independent actor's verdict on the exact current head crosses, and that activating the publishing profile stays a recorded human decision.
 issues: []
 schema: brief-v2
 authored: 2026-10-02 by task-workflow authoring session
@@ -79,9 +79,9 @@ provenance. Preserve historical Evidence and the human activation gate.
 ## Task
 
 1. Publish the exact frozen candidate through an injected narrow worker effect port. Record durable intent and authoritative receipt, reconcile unknown and partial outcomes, and revalidate head/base/acceptance/policy at consequential boundaries. Never publish unrelated dirty state.
-2. Default the bridge to report-only: attach inspectable provenance/finding summary and keep the normal independent forge review. A separately activated profile may ask the reviewer executor to publish a qualified independent verdict at the exact current head. That profile ships disabled. Activating it is a recorded human decision held in operator configuration outside the controller and worker domains; no controller, worker or task input can switch it. Worker/controller cannot choose reviewer identity, grant itself permission or mark ready.
+2. Default the bridge to report-only: attach inspectable provenance/finding summary and keep the normal independent forge review. A separately activated profile may ask the reviewer executor to publish a qualified independent verdict at the exact current head. That profile ships disabled. Activating it is a recorded human decision held in operator configuration outside the controller and worker domains; no controller, worker or task input can switch it. Worker/controller cannot choose reviewer identity or grant itself permission. The controller never marks ready. The worker marks a PR ready only under §Ready transition below.
 3. Validate independent actor/capability, exact subject, complete evidence, current policy and required checks before requesting the reviewer effect. A moved target, stale or forged verdict, missing evidence or unsupported atomic binding requires fresh review/hold. Post-merge verification remains separate.
-4. Ship the publishing profile disabled and test that controller, worker or task input cannot enable it. Use separately enforcing fake worker/reviewer providers; bypass the controller in negative tests. Exercise compound verdict partial success, lost receipt and resumed publication. Publish profile activation criteria and explicit provider limitations. No live review-policy activation, ready flip or merge here.
+4. Ship the publishing profile disabled and test that controller, worker or task input cannot enable it. Use separately enforcing fake worker/reviewer providers; bypass the controller in negative tests. Exercise compound verdict partial success, lost receipt and resumed publication. Publish profile activation criteria and explicit provider limitations. No live review-policy activation, live ready flip or merge here.
 
 ## Container worker to independent reviewer
 
@@ -91,12 +91,31 @@ for the recorded base and head, posts findings through its own executor, then re
 worker's repair on the new head. Re-read both revisions after posting. A changed head or
 base schedules a fresh assessment and holds the prior verdict. Replay a lost posting
 acknowledgement without posting twice. The read-only controller may convey a work
-reference through the desk communication channel. The receiver independently checks
-enrollment, actor, revisions, review and required CI before reporting readiness.
-A message alone cannot authorize an effect. Surface the outstanding condition and its
-owner on the work record so the operator can see it without reading container logs.
-Exercise readiness as a report in this brief. The adopting profile owns any ready
-transition and the human retains merge.
+reference through the desk communication channel. A message alone cannot authorize an
+effect. Surface the outstanding condition and its owner on the work record so the operator
+can see it without reading container logs.
+
+## Ready transition
+
+This split follows the maintainer's ruling on #8598.
+
+- **Enrollment.** A PR is enrolled when the brief it delivers is listed in the operator's
+  workflow configuration, which is held outside the controller and worker domains. Controller,
+  worker or task input cannot enroll a PR.
+- **Controller.** For an enrolled PR, the read-only controller may ask the worker to mark it
+  ready. It holds no worker credential and never marks ready itself. Its request carries a
+  work reference only and is never evidence.
+- **Worker.** Before acting on the request, the worker rechecks three facts itself: the PR is
+  still enrolled; an independent reviewer approved the current head against the recorded base;
+  and required CI passed for that head. A moved head or base needs a fresh review. Missing or
+  stale evidence keeps the PR in draft, and the worker records the reason and its owner on the
+  work record so the board shows it. A verdict, CI result or digest carried in the request is
+  ignored.
+- **Reviewer.** The reviewer owns approval. The worker and controller never approve.
+- **Merge.** The human merges. No role in this workflow can merge.
+
+This brief builds and tests the worker's recheck with separately enforcing fake providers and
+no live forge. desk-containers/29 qualifies the same act on the selected profile.
 
 ## Interface contract
 
@@ -108,10 +127,11 @@ Pinned instance/attempt/subject and actor capability enter; typed state, evidenc
 |---|---|---|---|
 | 1 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPublicationExactCandidateAndReceipt$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPublicationExactCandidateAndReceipt " "$routing_out")` | exit 0; named PASS; export preserves exact reviewed commit; lost acknowledgment reconciles without a second write; mutation: publish the workspace head instead of the reviewed commit — the named test must fail |
 | 2 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPublicationForgedOrStaleReviewDenied$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPublicationForgedOrStaleReviewDenied " "$routing_out")` | exit 0; named PASS; implementer impersonation, changed policy or moved head cannot approve; mutation: skip the head comparison on the review subject — the named test must fail |
-| 3 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPublicationPartialAndReportOnly$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPublicationPartialAndReportOnly " "$routing_out")` | exit 0; named PASS; partial outcome holds; default report-only never emits a reviewer/ready effect; mutation: default the bridge to the publishing profile — the named test must fail |
+| 3 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPublicationPartialAndReportOnly$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPublicationPartialAndReportOnly " "$routing_out")` | exit 0; named PASS; partial outcome holds; default report-only never emits a reviewer effect, nor a ready effect for a PR that is not enrolled; mutation: default the bridge to the publishing profile — the named test must fail |
 | 4 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPublicationActivationDisabledByDefault$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPublicationActivationDisabledByDefault " "$routing_out")` | exit 0; named PASS; the publishing profile is disabled in the shipped default, and controller, worker or task input that tries to enable it is refused with no reviewer effect emitted; mutation: read the activation flag from the controller's run input — the named test must fail |
 | 5 | check:ci +flow +mutation | `(cd workflow && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestBridgeDutyContext$" ./publication/ > "$out" && grep -F -- "--- PASS: TestBridgeDutyContext " "$out")` | exit 0; named PASS; same responsible principal under different keys is refused; independent principals sharing an issuer remain permitted; mutation: count different Apps as independence |
-| 6 | check:ci +flow +mutation | `(cd workflow && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestContainerReviewHandoff$' ./publication/ > "$o" && grep -F -- '--- PASS: TestContainerReviewHandoff ' "$o")` | Named case runs. A worker repair invalidates the first review. A base move during posting holds the second. A fresh independent review with green CI yields one ready recommendation. Stale CI, a worker-authored verdict or a replayed notification cannot yield it. Dropping the base recheck makes the case fail. |
+| 6 | check:ci +flow +mutation | `(cd workflow && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestContainerReviewHandoff$' ./publication/ > "$o" && grep -F -- '--- PASS: TestContainerReviewHandoff ' "$o")` | Named case runs. A worker repair invalidates the first review. A base move during posting holds the second. A fresh independent review with green CI yields one ready request to the worker. Stale CI, a worker-authored verdict or a replayed notification cannot yield it. Dropping the base recheck makes the case fail. |
+| 7 | check:ci +flow +mutation | `(cd workflow && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkerReadyRecheck$' ./publication/ > "$o" && grep -F -- '--- PASS: TestWorkerReadyRecheck ' "$o")` | exit 0; named PASS. With enrollment, independent approval of the current head against the recorded base and passing required CI for that head, a controller request yields exactly one ready act, by the worker principal. Each of these keeps the PR in draft, records a typed reason and owner on the work record and emits no ready effect: the PR is not enrolled; the approval names an earlier head or another base; the approval comes from the worker's own principal; required CI is missing, failing or for another head; the request carries its own verdict or CI result. The controller process has no worker credential binding, and a ready call through the controller's provider is refused. Mutation: let the worker act on the request without its own recheck, or bind the worker credential into the controller — the named test must fail |
 
 ## Pre-mortem and dispatch checks
 
