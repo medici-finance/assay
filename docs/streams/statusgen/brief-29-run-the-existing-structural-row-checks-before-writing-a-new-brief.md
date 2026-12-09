@@ -16,11 +16,15 @@ sources:
   - "freshness-checked 2026-10-27 @ 9a58a792c; existing PR 4579 and source/caller work map"
   - "docs/streams/statusgen/README.md"
   - "freshness-checked 2026-10-17 @ 8f1206fe5eb4b4ab19f5f2f7266c515aa71f8eae"
+  - "delivery-binding D1, ruled option a 2026-12-09: https://github.com/medici-finance/assay/issues/4380#issuecomment-7559924424"
+  - "delivery-binding D2, ruled option a 2026-10-30: https://github.com/medici-finance/assay/issues/4381#issuecomment-6528600579"
+  - "delivery-binding D3, ruled option a 2026-12-09: https://github.com/medici-finance/assay/issues/4380#issuecomment-7560992903"
+  - "freshness-checked 2026-12-09 @ 2aadfc28673f; version 3 cites the three rulings for the I-4 slice and records that I-1 extends `statusgen delivery-bind --dry-run`"
 exec-tier: strong
 exec-tier-why: "Cross-artifact classification, rewrite semantics and consumer verification must agree."
 domain: complicated
 outcome: none
-version: 2
+version: 3
 id: 11564430-4dfa-4343-8c70-057c17b3eb1d
 gate-why: "Changes tooling behavior relied on by adopters. Human sign-off confirms the new authoring or repair behavior preserves historical evidence and the existing closure gates."
 decision-trigger: start
@@ -133,6 +137,35 @@ start.
   `tools/desk/cmd/deskflip` are reached by no existing row, and adding one needs the same decision as
   any other frozen-table change. Workflow promotion and custody remain human-owned; /51 consumes the released
   context/action contract.
+
+### Delivery-binding rulings — 2026-12-09
+
+The decisions of the [delivery-binding
+design](../build-less-brittle/design-delivery-binding.md#decisions-owed) that the I-2 contract
+consumed above depended on are ruled, each option a. This brief was amended before they were
+ruled. They settle the following for I-4.
+
+- **D1, approval semantics.** Ruling:
+  https://github.com/medici-finance/assay/issues/4380#issuecomment-7559924424
+  A new row whose Command reads `--delivery bound` counts as a complete, unchanged original
+  obligation once a merge-time binding fixes what it names. A brief authored with such a row
+  needs no per-brief acceptance transition. This holds for new rows only.
+- **D2, binding writer and store.** Ruling:
+  https://github.com/medici-finance/assay/issues/4381#issuecomment-6528600579
+  Only the main-branch CI workflow identity writes a binding, as a create-only annotated tag.
+  The guidance never tells an author to write one.
+- **D3, existing bare-form rows.** Ruling:
+  https://github.com/medici-finance/assay/issues/4380#issuecomment-7560992903
+  The evaluation of existing rows is unchanged. A binding affects only rows that name it.
+
+So the I-4 guidance authors new post-merge consumer rows with `--delivery bound` and leaves
+existing bare-form rows as they are. It waits on no decision. It still waits, as the bullet above
+says, for statusgen/37 to release a compatible reader and writer. The binder that guidance names
+is `statusgen delivery-bind`: statusgen/37's I-1 extends its existing `--dry-run` and adds no verb.
+
+What these rulings do not settle: the fixed-subject, historical-subject and row-reuse policy in
+the amendment above. Those are separate decisions with their own reply tokens, and the D1 and D3
+replies keep only their original questions. The Verify table and Evidence are unchanged.
 
 ### Existing task obligations
 
