@@ -3,7 +3,7 @@ brief: assay:assay:desk-containers:29
 title: Qualify the Kubernetes desk cell and operator recovery end to end
 why: Only a complete five-role and recovery proof can establish that the new Kubernetes profile preserves authority, useful work and the existing efficiency gains.
 wave: 14
-depends: ["desk-containers/28", "desk-containers/27", "desk-containers/18", "desk-containers/20", "graph-execution/44", "graph-execution/25"]
+depends: ["desk-containers/28", "desk-containers/27", "desk-containers/18", "desk-containers/20", "graph-execution/45", "graph-execution/25"]
 unblocks: ["cell-api/07", "cell-api/05"]
 effort: M
 gate: human
@@ -191,7 +191,7 @@ receipt or a receipt for a different consumer must leave pickup held. Keep an un
 release qualification visibly pending throughout. Report each outcome separately so
 a successful two-role handoff is reusable evidence while the five-role, recovery and
 adoption obligations retain their own results. If the selected profile lacks the receipt
-or pickup capability, record that gap against graph-execution/44, which owns the
+or pickup capability, record that gap against graph-execution/45, which owns the
 receipt, its holds and the pickup recheck, and leave this journey unqualified.
 
 ## Verify

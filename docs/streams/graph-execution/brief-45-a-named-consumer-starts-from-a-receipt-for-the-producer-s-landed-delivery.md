@@ -1,5 +1,5 @@
 ---
-brief: assay:assay:graph-execution:44
+brief: assay:assay:graph-execution:45
 title: A named consumer starts from a receipt for the producer's landed delivery
 why: >-
   A consumer that only needs a producer's landed interface still waits for the producer's full
@@ -49,7 +49,7 @@ consumers:
   - "desk-containers/29 qualification journey: follow-up desk-containers/29 (consumes the receipt, holds and pickup recheck on a real profile)"
 ---
 
-# Brief 44 — A named consumer starts from a receipt for the producer's landed delivery
+# Brief 45 — A named consumer starts from a receipt for the producer's landed delivery
 
 ## Context
 
@@ -288,7 +288,7 @@ unknown provenance fails closed.
 | 3 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestEligibilityHandoffEdge$' ./... > "$o" && grep -q -- '--- PASS: TestEligibilityHandoffEdge' "$o")` | exit 0. An edge without a handoff still waits for verified. An edge with a valid receipt observation is satisfied, and the flow and frontier readers agree. With no observation the edge is could-not-check with reason `receipt-unavailable-offline` and unsatisfied. A second unsatisfied edge, a `gates:` entry or an undecided human gate still hold the consumer. Letting a receipt satisfy a release gate makes the test fail. |
 | 4 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPickupRechecksReceipt$' ./cmd/deskdispatch/ > "$o" && grep -q -- '--- PASS: TestPickupRechecksReceipt' "$o")` | exit 0. A replay runs in order: waiting, receipt, pickup, first consumer test against the landing commit. A receipt made stale between snapshot and pickup, or one naming another consumer, holds pickup with no claim. A receipt, digest or contract result supplied in the dispatch request is ignored: with no valid derived receipt, pickup holds. Skipping the recheck, or trusting a supplied digest, makes the test fail. |
 | 5 | check:ci +flow +dereference | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestBoardDeliveryWaits$' ./... > "$o" && grep -q -- '--- PASS: TestBoardDeliveryWaits' "$o")` | exit 0. The golden STATUS.md shows each waiting consumer with either the receipt digest and landing commit or the hold code and owner. A tree without `handoffs:` renders byte-identically to the pre-change golden. |
-| 6 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/44 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; every fixed-here entry is touched by the delivery and every follow-up names an existing brief; record exact corroborated/disproved/unchecked counts, 0 disproved |
+| 6 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/45 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; every fixed-here entry is touched by the delivery and every follow-up names an existing brief; record exact corroborated/disproved/unchecked counts, 0 disproved |
 | 7 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLintHandoffs$' ./... > "$o" && grep -q -- '--- PASS: TestLintHandoffs' "$o")` | exit 0. Lint fixtures: a handoff whose consumer does not depend on the producer, a missing contract row, and `handoffs:` under `brief-v1` each yield one PROBLEM; a valid entry lints clean under `brief-v2`, `brief-v3` and `brief-v4`; a tree without `handoffs:` lints as before. Dropping the depends check, or refusing `handoffs:` under `brief-v3`, makes the test fail. |
 | 8 | check:ci +dereference | `grep -qF 'handoffs:' spec/brief-v1.md && grep -qF 'handoffs' schemas/brief-v2.json && grep -qF 'handoffs' schemas/brief-v3.json && grep -qF 'handoffs' schemas/brief-v4.json && grep -qF 'consumer-receipt-v1' docs/lifecycle.md && grep -qF 'handoff' docs/dependency-graph-design.md && grep -qF 'receipt-unavailable-offline' docs/contracts.md && grep -qF 'verifier-not-id-pinned' docs/contracts.md` | exit 0; each document carries the handoff edge, the receipt format or the could-not-check reasons |
 

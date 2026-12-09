@@ -6,7 +6,7 @@ Any stream can use this guide. A producer brief delivers something that a named 
 builds on. The guide shows how that delivery unblocks the consumer, in four steps: waiting, the
 receipt, pickup, and the consumer's first test against the landed delivery.
 
-The rule and its tools belong to graph-execution/44, which has not shipped. Each step states
+The rule and its tools belong to graph-execution/45, which has not shipped. Each step states
 the staged behaviour, then, under **Today**, the manual equivalent that holds until it ships.
 Nothing here relaxes a gate. A receipt satisfies one `depends:` edge and nothing else. Every other
 `depends:` edge, every `gates:` entry, a `gate: human` decision, milestone holds and release gates
@@ -56,7 +56,7 @@ admitted consumer in a generated "Waiting on a delivery" section.
 `gate: human` producer at `implemented` also satisfies it once its Evidence records a strict
 passing verify run. `statusgen --eligibility` names the open edge. The consumer waits. Never
 hand-edit a status cell, drop the `depends:` edge or hand-write a receipt to start early. Those are
-the gaps graph-execution/44 closes, not a workaround for it.
+the gaps graph-execution/45 closes, not a workaround for it.
 
 ## 2. The receipt (verifier, then statusgen)
 
