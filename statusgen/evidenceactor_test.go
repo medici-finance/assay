@@ -572,6 +572,42 @@ func TestEvidenceActorRealRepoUncommittedIsNotBacked(t *testing.T) {
 	}
 }
 
+// regression: graph-execution/45 — the consumer receipt blames the producer brief at a
+// main-head commit through the same launch site as the working-tree Evidence read. A rev
+// must reach git: blaming the working tree instead would read a later author.
+func TestBlameEvidenceOutputAtCommit(t *testing.T) {
+	root := t.TempDir()
+	evActorGit(t, root, "init", "-q", "-b", "main")
+	path := filepath.Join(root, "brief.md")
+	if err := os.WriteFile(path, []byte("| 1 | `true` | pass | 2026-08-13 | v |\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCommitAs(t, root, fixtureVerifierName, fixtureVerifierEmail, "verifier row")
+	rev, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("| 1 | `true` | pass | 2026-08-14 | v |\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCommitAs(t, root, fixtureWorkerName, fixtureWorkerEmail, "worker rewrites the row")
+
+	at, err := blameEvidenceOutput(root, strings.TrimSpace(string(rev)), "brief.md", 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(at, "author-mail <"+fixtureVerifierEmail+">") {
+		t.Fatalf("blame at the verifier's commit must read the verifier; got:\n%s", at)
+	}
+	now, err := blameEvidenceOutput(root, "", "brief.md", 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(now, "author-mail <"+fixtureWorkerEmail+">") {
+		t.Fatalf("blame of the working tree must read the latest author; got:\n%s", now)
+	}
+}
+
 // TestEvidenceActorRealRepoShallowGraftIsCouldNotCheck is THE control for the
 // tamper-sensor-honesty fix, in a real shallow clone: a row whose Evidence section
 // was authored by the VERIFIER, then hidden behind a `.git/shallow` graft, must come

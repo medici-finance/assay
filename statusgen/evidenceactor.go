@@ -233,10 +233,51 @@ func blameLineBearsContent(content string, inComment bool) (bool, bool) {
 	return evidenceattr.LineBearsContent(content, inComment)
 }
 
-// blameEvidenceAuthors blames one Evidence line range through the cached
-// commit-author reader (evidenceattr.BlameAuthors).
-func blameEvidenceAuthors(root, rel string, start, end int) ([]blameAuthor, bool, error) {
-	return evidenceattr.BlameAuthors(root, rel, start, end, rawCommitAuthor)
+// blameEvidenceAuthors blames one Evidence line range and returns its authors.
+//
+// It deliberately blames the WORKING TREE (no revision argument): the line range
+// was computed from the file on disk, so blaming a revision instead would apply
+// on-disk line numbers to a different version of the file, and uncommitted lines
+// would be attributed to whoever last touched that region rather than to nobody.
+// Uncommitted lines come back owned by git's `not.committed.yet` address, which
+// pins no GitHub account and therefore cannot back a row.
+//
+// A line whose commit carries an ambiguous author header (see rawCommitAuthor)
+// is read as the fixed ambiguousAuthor identity, which backs nothing, rather
+// than failing the whole range: this is the lint's lower layer, and an
+// unreadable header must never turn a row's PROBLEM into a could-not-check
+// NOTICE. The verb keeps could-not-check (exit 2), where it fails closed.
+func blameEvidenceAuthors(root, rel string, start, end int) (authors []blameAuthor, sawBoundary bool, err error) {
+	out, cerr := blameEvidenceOutput(root, "", rel, start, end)
+	if cerr != nil {
+		return nil, false, cerr
+	}
+	lines, rerr := blameRawLines(root, out, true)
+	if rerr != nil {
+		return nil, false, fmt.Errorf("git blame -L %d,%d %s: %w", start, end, rel, rerr)
+	}
+	authors, sawBoundary = blamePorcelainAuthors(lines)
+	return authors, sawBoundary, nil
+}
+
+// blameEvidenceOutput is statusgen's one Evidence blame launch: the
+// `--line-porcelain` output for lines start..end of rel. rev "" blames the
+// working tree (blameEvidenceAuthors); a commit id blames the file as that commit
+// holds it (the consumer receipt, graph-execution/45, through
+// consumerreceipt.Input.Blame). The output names commits only: a caller turns it
+// into identities with evidenceattr.RawLines and a commit-object reader.
+func blameEvidenceOutput(root, rev, rel string, start, end int) (string, error) {
+	args := []string{"blame", "--line-porcelain", "-L", fmt.Sprintf("%d,%d", start, end)}
+	at := ""
+	if rev != "" {
+		args = append(args, rev)
+		at = " " + rev
+	}
+	out, err := historyGit(root, append(args, "--", rel)...).Output()
+	if err != nil {
+		return "", fmt.Errorf("git blame -L %d,%d%s %s: %w", start, end, at, rel, err)
+	}
+	return string(out), nil
 }
 
 // blameRawLines is evidenceattr.RawLines through the cached reader.
@@ -246,12 +287,69 @@ func blameRawLines(dir, out string, ambiguousAsUnbacked bool) ([]blameLine, erro
 
 func parseRawAuthor(obj string) (blameAuthor, error) { return evidenceattr.ParseRawAuthor(obj) }
 
-func historyGitPrefix(dir string) []string         { return evidenceattr.HistoryGitPrefix(dir) }
-func historyGitEnv(cmd *exec.Cmd) *exec.Cmd        { return evidenceattr.HistoryGitEnv(cmd) }
-func historyCleanEnv(env []string) []string        { return evidenceattr.HistoryCleanEnv(env) }
-func historyGit(dir string, a ...string) *exec.Cmd { return evidenceattr.HistoryGit(dir, a...) }
+// historyGitPrefix is the argument prefix of every provenance git read. The
+// reads must be independent of the runner's own checkout: none of this state
+// travels with a fetch, but whoever can write the runner's checkout or its
+// user-level configuration could otherwise change what the provenance layers
+// see. --no-replace-objects reads the object store's own commits, never a
+// refs/replace/ substitution (statusgen/coverage.go's precedent), and
+// diff.algorithm is pinned to git's default so configuration cannot move a
+// line between commits. `-c` outranks every configuration file and the
+// environment.
+func historyGitPrefix(dir string) []string {
+	return []string{"--no-replace-objects", "-c", "diff.algorithm=myers", "-C", dir}
+}
 
-var historyRepoEnv = evidenceattr.HistoryRepoEnv()
+// historyRepoEnv are the environment variables that tell git WHICH repository
+// (or which object store) to read, overriding the -C directory. A runner (or a
+// hook that launched it) that exports one would otherwise redirect every
+// provenance read to a decoy repository.
+var historyRepoEnv = []string{
+	"GIT_DIR",
+	"GIT_WORK_TREE",
+	"GIT_COMMON_DIR",
+	"GIT_INDEX_FILE",
+	"GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+}
+
+// historyGitEnv also points git at an empty graft file, so a runner-local
+// .git/info/grafts cannot rewrite a commit's parents, and removes the
+// repository-locating variables (historyRepoEnv) so the -C directory alone
+// names the repository.
+func historyGitEnv(cmd *exec.Cmd) *exec.Cmd {
+	cmd.Env = append(historyCleanEnv(os.Environ()), "GIT_GRAFT_FILE="+os.DevNull)
+	return cmd
+}
+
+// historyCleanEnv returns env without any historyRepoEnv entry.
+func historyCleanEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+next:
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		for _, drop := range historyRepoEnv {
+			if k == drop {
+				continue next
+			}
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
+// historyGit is the git command for a provenance read in dir (see
+// historyGitPrefix). A blame also gets --no-ignore-revs-file: a configured
+// blame.ignoreRevsFile (at any level) makes blame skip the listed commits and
+// hand their lines to an earlier commit's author, and an empty `-c` value does
+// not clear it. TestHistoryGitIsolated fails on a provenance read that
+// bypasses this.
+func historyGit(dir string, args ...string) *exec.Cmd {
+	if len(args) > 0 && args[0] == "blame" {
+		args = append([]string{"blame", "--no-ignore-revs-file"}, args[1:]...)
+	}
+	return historyGitEnv(exec.Command("git", append(historyGitPrefix(dir), args...)...))
+}
 
 // Unavailable is the could-not-check state: non-empty means the policy could not
 // be established and NO row may be judged against it.

@@ -5,16 +5,15 @@
 // check and the receipt's per-row check share one implementation
 // (graph-execution/45).
 //
-// Every git read here is a provenance read: it goes through historyGit, which
-// pins the object store, the graft file and the diff algorithm so runner-local
-// state cannot change what the read sees.
+// The package launches no process. Its callers run the reads: statusgen's
+// historyGit performs the one blame launch and the commit-object read, and hands
+// the output and a CommitReader in, so every native git launch stays on
+// statusgen's recorded inventory (statusgen/git-launches.json).
 package evidenceattr
 
 import (
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -491,38 +490,6 @@ func LineBearsContent(content string, inComment bool) (bearing, stillInComment b
 	}
 }
 
-// BlameAuthors blames one Evidence line range and returns its authors.
-//
-// It deliberately blames the WORKING TREE (no revision argument): the line range
-// was computed from the file on disk, so blaming a revision instead would apply
-// on-disk line numbers to a different version of the file, and uncommitted lines
-// would be attributed to whoever last touched that region rather than to nobody.
-// Uncommitted lines come back owned by git's `not.committed.yet` address, which
-// pins no GitHub account and therefore cannot back a row.
-//
-// A line whose commit carries an ambiguous author header (see ParseRawAuthor)
-// is read as the fixed AmbiguousAuthor identity, which backs nothing, rather
-// than failing the whole range: this is the lint's lower layer, and an
-// unreadable header must never turn a row's PROBLEM into a could-not-check
-// NOTICE. The verb keeps could-not-check (exit 2), where it fails closed.
-//
-// read is the commit-author reader (statusgen passes its cached reader; nil
-// means CommitAuthor).
-func BlameAuthors(root, rel string, start, end int, read CommitReader) (authors []Author, sawBoundary bool, err error) {
-	cmd := historyGit(root, "blame", "--line-porcelain",
-		"-L", fmt.Sprintf("%d,%d", start, end), "--", rel)
-	out, cerr := cmd.Output()
-	if cerr != nil {
-		return nil, false, fmt.Errorf("git blame -L %d,%d %s: %w", start, end, rel, cerr)
-	}
-	lines, rerr := RawLines(root, string(out), true, read)
-	if rerr != nil {
-		return nil, false, fmt.Errorf("git blame -L %d,%d %s: %w", start, end, rel, rerr)
-	}
-	authors, sawBoundary = PorcelainAuthors(lines)
-	return authors, sawBoundary, nil
-}
-
 // RawLines parses `git blame --line-porcelain` output (PorcelainLines)
 // and replaces every record's author with the author recorded in that line's
 // COMMIT OBJECT. It is the only way blame output may become an identity.
@@ -545,7 +512,7 @@ func BlameAuthors(root, rel string, start, end int, read CommitReader) (authors 
 // Evidence-actor lint can only reject them, never skip the row.
 func RawLines(dir, out string, ambiguousAsUnbacked bool, read CommitReader) ([]Line, error) {
 	if read == nil {
-		read = CommitAuthor
+		return nil, errors.New("no commit-author reader")
 	}
 	lines := PorcelainLines(out)
 	for i := range lines {
@@ -590,37 +557,6 @@ func ambiguousAuthorf(format string, args ...any) error {
 // repository at dir.
 type CommitReader func(dir, c string) (Author, error)
 
-// CommitAuthor is the uncached CommitReader: `git cat-file commit` through
-// historyGit (no replacement object, no graft), which applies no identity
-// mapping, then ParseRawAuthor. The header must be unambiguous or the read is
-// an error.
-func CommitAuthor(dir, c string) (Author, error) {
-	out, err := historyGit(dir, "cat-file", "commit", c).Output()
-	if err != nil {
-		return Author{}, fmt.Errorf("git cat-file commit %.12s: %v", c, err)
-	}
-	a, err := ParseRawAuthor(string(out))
-	if err != nil {
-		return Author{}, fmt.Errorf("commit %.12s: %w", c, err)
-	}
-	return a, nil
-}
-
-// BlameLinesAt blames lines start..end of rel as they stand at revision rev and
-// returns one record per line, each attributed through read (nil means
-// CommitAuthor). Unlike BlameAuthors it applies no content filter and keeps the
-// line order, so a caller can require that EVERY line of a range is owned by
-// one identity. An ambiguous author header reads as AmbiguousAuthor.
-func BlameLinesAt(root, rev, rel string, start, end int, read CommitReader) ([]Line, error) {
-	cmd := historyGit(root, "blame", "--line-porcelain",
-		"-L", fmt.Sprintf("%d,%d", start, end), rev, "--", rel)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git blame -L %d,%d %s %s: %w", start, end, rev, rel, err)
-	}
-	return RawLines(root, string(out), true, read)
-}
-
 // rawAuthorLineRe is the one author header shape ParseRawAuthor accepts: a
 // name and an address with no surrounding whitespace, separated by exactly
 // one space, then the timestamp and zone.
@@ -660,82 +596,3 @@ func ParseRawAuthor(obj string) (Author, error) {
 
 // isRawAuthorControl reports a control character, which no identity holds.
 func isRawAuthorControl(r rune) bool { return r < 0x20 || r == 0x7f }
-
-// historyGitPrefix is the argument prefix of every provenance git read. The
-// reads must be independent of the runner's own checkout: none of this state
-// travels with a fetch, but whoever can write the runner's checkout or its
-// user-level configuration could otherwise change what the provenance layers
-// see. --no-replace-objects reads the object store's own commits, never a
-// refs/replace/ substitution (statusgen/coverage.go's precedent), and
-// diff.algorithm is pinned to git's default so configuration cannot move a
-// line between commits. `-c` outranks every configuration file and the
-// environment.
-func historyGitPrefix(dir string) []string {
-	return []string{"--no-replace-objects", "-c", "diff.algorithm=myers", "-C", dir}
-}
-
-// historyRepoEnv are the environment variables that tell git WHICH repository
-// (or which object store) to read, overriding the -C directory. A runner (or a
-// hook that launched it) that exports one would otherwise redirect every
-// provenance read to a decoy repository.
-var historyRepoEnv = []string{
-	"GIT_DIR",
-	"GIT_WORK_TREE",
-	"GIT_COMMON_DIR",
-	"GIT_INDEX_FILE",
-	"GIT_OBJECT_DIRECTORY",
-	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
-}
-
-// historyGitEnv also points git at an empty graft file, so a runner-local
-// .git/info/grafts cannot rewrite a commit's parents, and removes the
-// repository-locating variables (historyRepoEnv) so the -C directory alone
-// names the repository.
-func historyGitEnv(cmd *exec.Cmd) *exec.Cmd {
-	cmd.Env = append(historyCleanEnv(os.Environ()), "GIT_GRAFT_FILE="+os.DevNull)
-	return cmd
-}
-
-// historyCleanEnv returns env without any historyRepoEnv entry.
-func historyCleanEnv(env []string) []string {
-	out := make([]string, 0, len(env))
-next:
-	for _, kv := range env {
-		k, _, _ := strings.Cut(kv, "=")
-		for _, drop := range historyRepoEnv {
-			if k == drop {
-				continue next
-			}
-		}
-		out = append(out, kv)
-	}
-	return out
-}
-
-// historyGit is the git command for a provenance read in dir (see
-// historyGitPrefix). A blame also gets --no-ignore-revs-file: a configured
-// blame.ignoreRevsFile (at any level) makes blame skip the listed commits and
-// hand their lines to an earlier commit's author, and an empty `-c` value does
-// not clear it. TestHistoryGitIsolated fails on a provenance read that
-// bypasses this.
-func historyGit(dir string, args ...string) *exec.Cmd {
-	if len(args) > 0 && args[0] == "blame" {
-		args = append([]string{"blame", "--no-ignore-revs-file"}, args[1:]...)
-	}
-	return historyGitEnv(exec.Command("git", append(historyGitPrefix(dir), args...)...))
-}
-
-// HistoryGitPrefix is historyGitPrefix, exported for statusgen's own reads.
-func HistoryGitPrefix(dir string) []string { return historyGitPrefix(dir) }
-
-// HistoryRepoEnv returns the repository-locating variables historyGitEnv removes.
-func HistoryRepoEnv() []string { return append([]string(nil), historyRepoEnv...) }
-
-// HistoryGitEnv is historyGitEnv, exported for statusgen's own reads.
-func HistoryGitEnv(cmd *exec.Cmd) *exec.Cmd { return historyGitEnv(cmd) }
-
-// HistoryCleanEnv is historyCleanEnv, exported for statusgen's own reads.
-func HistoryCleanEnv(env []string) []string { return historyCleanEnv(env) }
-
-// HistoryGit is historyGit, exported for statusgen's own reads.
-func HistoryGit(dir string, args ...string) *exec.Cmd { return historyGit(dir, args...) }

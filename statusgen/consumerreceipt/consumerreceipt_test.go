@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/evaluation"
 	"github.com/medici-finance/assay/statusgen/evidenceattr"
 )
@@ -169,8 +170,35 @@ func fxRow(id, result, sha, suffix string) string {
 }
 
 func fxInput(r *fxRepo, commit string) Input {
+	repo, err := gitcore.Open(r.root)
+	if err != nil {
+		r.t.Fatal(err)
+	}
 	return Input{Root: r.root, ProducerID: fxProducer, ProducerPath: fxProducerPath, ConsumerID: fxConsumer,
-		Handoffs: fxHandoffs(), Delivery: Resolved{State: Delivered, PR: 7, Commit: commit}, Policy: fxPolicy()}
+		Handoffs: fxHandoffs(), Delivery: Resolved{State: Delivered, PR: 7, Commit: commit}, Policy: fxPolicy(),
+		Repo: repo, Blame: r.blame, Read: r.commitAuthor}
+}
+
+// blame stands in for statusgen's blame launch (blameEvidenceOutput).
+func (r *fxRepo) blame(rev, rel string, start, end int) (string, error) {
+	return r.gitOut("blame", "--no-ignore-revs-file", "--line-porcelain", "-L", itoa(start)+","+itoa(end), rev, "--", rel)
+}
+
+// commitAuthor stands in for statusgen's commit-object reader (rawCommitAuthor).
+func (r *fxRepo) commitAuthor(_, c string) (evidenceattr.Author, error) {
+	out, err := r.gitOut("cat-file", "commit", c)
+	if err != nil {
+		return evidenceattr.Author{}, err
+	}
+	return evidenceattr.ParseRawAuthor(out)
+}
+
+func (r *fxRepo) gitOut(args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = r.root
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	out, err := cmd.Output()
+	return string(out), err
 }
 
 // regression: graph-execution/45 — one receipt names the landing commit and its first parent
@@ -352,6 +380,25 @@ func TestConsumerReceiptHolds(t *testing.T) {
 			in.Policy.GitLab = true
 			return in
 		}, "", ReasonVerifierNotIDPinned},
+		// regression: graph-execution/45 — the receipt reads a commit's author header strictly: an
+		// ambiguous header is could-not-check, never the lint's unbacked identity, so only the
+		// Evidence-actor lint reads one leniently (TestVflipLenientReaderCallers).
+		{"row line with an ambiguous author header", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.write(fxProducerPath, r.read(fxProducerPath)+fxRow("2", "pass", landing, "")+"\n")
+			r.git(fxVerify, "add", "-A")
+			r.git(fxVerify, "-c", "i18n.commitEncoding=ISO-8859-1", "commit", "-q", "-m", "evidence: row")
+			return fxInput(r, landing)
+		}, "", "evidence-unreadable"},
+		// regression: graph-execution/45 — Derive launches nothing; without the caller's readers it
+		// is could-not-check, never a fallback read.
+		{"no repository reader", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+			in := fxInput(r, landing)
+			in.Blame = nil
+			return in
+		}, "", "main-unreadable"},
 		{"unrelated pending release check", func(t *testing.T) Input {
 			r, _, landing, _ := fxBase(t)
 			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))

@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
 	"github.com/medici-finance/assay/statusgen/evidenceattr"
@@ -148,7 +149,14 @@ type Input struct {
 	Handoffs []evaluation.Handoff
 	Delivery Resolved
 	Policy   evidenceattr.Policy
-	// Read reads a commit's author; nil reads it uncached.
+	// Repo is the library repository at Root. Every ref, commit, parent,
+	// message and file read goes through it; this package launches no process.
+	// nil is could-not-check.
+	Repo *gitcore.Repo
+	// Blame is the caller's blame launch: `git blame --line-porcelain` output
+	// for lines start..end of rel as commit rev holds it. nil is could-not-check.
+	Blame func(rev, rel string, start, end int) (string, error)
+	// Read reads a commit object's author header. nil is could-not-check.
 	Read evidenceattr.CommitReader
 	// Offered are values a caller supplied. Derive ignores every one: they are
 	// carried only so a test can prove they are ignored.
@@ -191,7 +199,10 @@ func Derive(in Input) Outcome {
 		return unchecked("delivery-unreadable", why)
 	}
 
-	g := gitReader{root: in.Root}
+	if in.Repo == nil || in.Blame == nil || in.Read == nil {
+		return unchecked("main-unreadable", "no repository reader was supplied")
+	}
+	g := gitReader{repo: in.Repo}
 	main, err := g.mainRef(in.MainRef)
 	if err != nil {
 		return unchecked("main-unreadable", err.Error())
@@ -204,7 +215,7 @@ func Derive(in Input) Outcome {
 	if err != nil {
 		return unchecked("landing-unresolved", err.Error())
 	}
-	parent, err := g.revParse(landing + "^1")
+	parent, err := g.firstParent(landing)
 	if err != nil {
 		return unchecked("landing-unresolved", fmt.Sprintf("landing commit %s has no first parent: %v", short(landing), err))
 	}
@@ -378,9 +389,16 @@ func (g gitReader) contractRow(in Input, raw, head, landing, contract string) (r
 }
 
 // ownedByVerifier blames the row's own line at the main head and requires its
-// author to be the id-pinned verifier.
+// author to be the id-pinned verifier. The author is the commit object's own
+// header (evidenceattr.RawLines), never what blame printed. An ambiguous header
+// is an error, so the receipt is could-not-check: only the Evidence-actor lint
+// reads one as unbacked.
 func (g gitReader) ownedByVerifier(in Input, head string, n int) (bool, string, error) {
-	bl, err := evidenceattr.BlameLinesAt(in.Root, head, in.ProducerPath, n, n, in.Read)
+	out, err := in.Blame(head, in.ProducerPath, n, n)
+	if err != nil {
+		return false, "", err
+	}
+	bl, err := evidenceattr.RawLines(in.Root, out, false, in.Read)
 	if err != nil {
 		return false, "", err
 	}
@@ -414,52 +432,78 @@ func isSeparator(cells []string) bool {
 
 // ---- git reads -------------------------------------------------------------------
 
-type gitReader struct{ root string }
-
-func (g gitReader) run(args ...string) (string, error) {
-	out, err := evidenceattr.HistoryGit(g.root, args...).Output()
-	if err != nil {
-		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
-	}
-	return string(out), nil
-}
+// gitReader reads main through the library repository: typed reads only.
+type gitReader struct{ repo *gitcore.Repo }
 
 func (g gitReader) mainRef(ref string) (string, error) {
 	if ref != "" {
 		return ref, nil
 	}
 	for _, r := range []string{"refs/remotes/origin/main", "refs/heads/main"} {
-		if _, err := g.run("rev-parse", "--verify", "--quiet", r+"^{commit}"); err == nil {
+		if ok, err := g.repo.CommitVerifyQuiet(r); err == nil && ok {
 			return r, nil
 		}
 	}
 	return "", fmt.Errorf("neither refs/remotes/origin/main nor refs/heads/main resolves")
 }
 
+// revParse resolves rev to its commit's full id.
 func (g gitReader) revParse(rev string) (string, error) {
-	out, err := g.run("rev-parse", "--verify", "--quiet", rev+"^{commit}")
+	ok, err := g.repo.CommitVerifyQuiet(rev)
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(out), nil
+	if !ok {
+		return "", fmt.Errorf("%s does not name a commit", rev)
+	}
+	h, err := g.repo.Resolve(rev)
+	if err != nil {
+		return "", err
+	}
+	return h.String(), nil
 }
 
 func (g gitReader) show(rev, path string) (string, error) {
-	return g.run("show", rev+":"+path)
+	return g.repo.FileAt(rev, path)
 }
 
-// firstParentChain lists main's first-parent chain, newest first.
-func (g gitReader) firstParentChain(head string) ([]string, error) {
-	out, err := g.run("rev-list", "--first-parent", head)
+// firstParent returns c's first parent; a root commit has none.
+func (g gitReader) firstParent(c string) (string, error) {
+	ps, err := g.repo.ParentHashes(c)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return strings.Fields(out), nil
+	if len(ps) == 0 {
+		return "", fmt.Errorf("%s is a root commit", short(c))
+	}
+	return ps[0], nil
+}
+
+// walkFirstParent visits from, then each first parent in turn, newest first,
+// until visit returns false or the root commit has been visited.
+func (g gitReader) walkFirstParent(from string, visit func(c string) (bool, error)) error {
+	for c := from; c != ""; {
+		more, err := visit(c)
+		if err != nil || !more {
+			return err
+		}
+		ps, err := g.repo.ParentHashes(c)
+		if err != nil {
+			return err
+		}
+		c = ""
+		if len(ps) > 0 {
+			c = ps[0]
+		}
+	}
+	return nil
 }
 
 // landing is the commit on main's FIRST-PARENT chain that brought commit in:
 // commit itself when it is on that chain, otherwise the oldest first-parent
-// commit whose history contains it.
+// commit whose history contains it. Walking back from head, every chain commit
+// that contains commit is newer than the landing, so the walk stops at the
+// first one that does not.
 func (g gitReader) landing(commit, head string) (string, error) {
 	if commit == "" {
 		return "", fmt.Errorf("the resolver named no delivery commit")
@@ -468,68 +512,70 @@ func (g gitReader) landing(commit, head string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("delivery commit %s is not in this repository: %v", short(commit), err)
 	}
-	chain, err := g.firstParentChain(head)
-	if err != nil {
-		return "", err
-	}
-	for _, c := range chain {
+	landing := ""
+	err = g.walkFirstParent(head, func(c string) (bool, error) {
 		if c == full {
-			return full, nil
+			landing = full
+			return false, nil
 		}
-	}
-	out, err := g.run("rev-list", "--first-parent", "--ancestry-path", full+".."+head)
+		in, err := g.repo.IsAncestorCached(full, c)
+		if err != nil || !in {
+			return false, err
+		}
+		landing = c
+		return true, nil
+	})
 	if err != nil {
 		return "", err
 	}
-	path := strings.Fields(out)
-	if len(path) == 0 {
+	if landing == "" {
 		return "", fmt.Errorf("delivery commit %s has not landed on main", short(full))
 	}
-	return path[len(path)-1], nil
+	return landing, nil
 }
 
-// earlierDelivery reports whether sha names a first-parent mainline commit
-// before landing: the contract row ran against main as an earlier delivery
-// left it, and a later delivery has landed since. A commit that is not on
-// main's first-parent chain (a branch head, an unrelated commit) is not an
-// earlier delivery; its row is ignored.
+// earlierDelivery reports whether sha (a Runner cell's commit prefix) names a
+// first-parent mainline commit before landing: the contract row ran against
+// main as an earlier delivery left it, and a later delivery has landed since. A
+// commit that is not on main's first-parent chain (a branch head, an unrelated
+// commit) is not an earlier delivery; its row is ignored.
 func (g gitReader) earlierDelivery(sha, landing string) bool {
-	full, err := g.revParse(sha)
-	if err != nil || full == landing {
+	if sha == "" || strings.HasPrefix(landing, sha) {
 		return false
 	}
-	chain, err := g.firstParentChain(landing)
-	if err != nil || len(chain) < 2 {
+	before, err := g.firstParent(landing)
+	if err != nil {
 		return false
 	}
-	for _, c := range chain[1:] {
-		if c == full {
-			return true
-		}
+	found := false
+	if err := g.walkFirstParent(before, func(c string) (bool, error) {
+		found = strings.HasPrefix(c, sha)
+		return !found, nil
+	}); err != nil {
+		return false
 	}
-	return false
+	return found
 }
 
 // revertAfter returns a first-parent commit after landing that reverts it.
 func (g gitReader) revertAfter(landing, head string, pr int) (string, error) {
-	if landing == head {
-		return "", nil
-	}
-	out, err := g.run("log", "--first-parent", "--format=%H%x00%B%x1e", landing+".."+head)
-	if err != nil {
-		return "", err
-	}
 	prMerge := fmt.Sprintf("Revert \"Merge pull request #%d ", pr)
-	for _, rec := range strings.Split(out, "\x1e") {
-		sha, body, ok := strings.Cut(strings.TrimSpace(rec), "\x00")
-		if !ok {
-			continue
+	rv := ""
+	err := g.walkFirstParent(head, func(c string) (bool, error) {
+		if c == landing {
+			return false, nil
+		}
+		body, err := g.repo.CommitMessage(c)
+		if err != nil {
+			return false, err
 		}
 		if strings.Contains(body, "This reverts commit "+landing) || (pr > 0 && strings.Contains(body, prMerge)) {
-			return sha, nil
+			rv = c
+			return false, nil
 		}
-	}
-	return "", nil
+		return true, nil
+	})
+	return rv, err
 }
 
 func short(s string) string {

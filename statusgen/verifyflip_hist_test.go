@@ -480,14 +480,23 @@ func TestHistoryGitIsolated(t *testing.T) {
 		t.Error(leak)
 	}
 	for _, leak := range historyGitLeaks(t, fset, "evidenceactor.go", nil,
-		map[string]bool{"rawCommitAuthor": true, "parseRawAuthor": true, "blameEvidenceAuthors": true}) {
+		map[string]bool{"rawCommitAuthor": true, "parseRawAuthor": true, "blameEvidenceAuthors": true, "blameEvidenceOutput": true}) {
 		t.Error(leak)
 	}
-	// regression: graph-execution/45 moved the blame and commit-author reads into
-	// evidenceattr, shared with the consumer receipt; the guard follows them.
-	for _, leak := range historyGitLeaks(t, fset, filepath.Join("evidenceattr", "evidenceattr.go"), nil,
-		map[string]bool{"CommitAuthor": true, "ParseRawAuthor": true, "BlameAuthors": true, "BlameLinesAt": true}) {
-		t.Error(leak)
+	// regression: graph-execution/45 — the attribution helpers and the consumer
+	// receipt are shared libraries that launch nothing: their blame and
+	// commit-object reads arrive from statusgen's historyGit callers above, so a
+	// native read cannot leave this guard or the launch inventory by moving there.
+	for _, file := range []string{filepath.Join("evidenceattr", "evidenceattr.go"), filepath.Join("consumerreceipt", "consumerreceipt.go")} {
+		f, err := parser.ParseFile(fset, file, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, im := range f.Imports {
+			if im.Path.Value == `"os/exec"` {
+				t.Errorf("%s imports os/exec: a provenance read there bypasses historyGit and the launch inventory", file)
+			}
+		}
 	}
 	// The independence-override recorder read (measured-status/05) is a provenance
 	// read of the same kind: blame picks the commit, then that commit's author.

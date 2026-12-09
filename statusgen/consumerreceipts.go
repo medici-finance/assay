@@ -20,7 +20,6 @@ import (
 
 	"github.com/medici-finance/assay/statusgen/consumerreceipt"
 	"github.com/medici-finance/assay/statusgen/evaluation"
-	"github.com/medici-finance/assay/statusgen/evidenceattr"
 )
 
 // receiptDeriver derives one producer→consumer outcome. nil means offline.
@@ -74,17 +73,22 @@ func liveReceiptInput(s *Stream, producerNum, consumer string) (consumerreceipt.
 	if path == "" {
 		return fail("producer-unreadable", fmt.Sprintf("no brief file for %s under %s", id, s.Dir))
 	}
-	top, err := gitToplevel(s.Root)
-	if err != nil {
-		return fail("main-unreadable", err.Error())
+	read := gitCoreFor(s.Root)
+	switch {
+	case read.err != nil:
+		return fail("main-unreadable", fmt.Sprintf("%s is not a readable git repository: %v", s.Root, read.err))
+	case read.native != "":
+		// No native fallback: the receipt's reads are typed library reads only.
+		return fail("main-unreadable", "the repository profile is outside the library's qualified reads: "+read.native)
 	}
+	top := read.top
 	rel, err := relUnder(top, path)
 	if err != nil {
 		return fail("producer-unreadable", err.Error())
 	}
 	mainRef := ""
 	for _, r := range []string{"refs/remotes/origin/main", "refs/heads/main"} {
-		if evidenceattr.HistoryGit(top, "rev-parse", "--verify", "--quiet", r+"^{commit}").Run() == nil {
+		if ok, err := read.repo.CommitVerifyQuiet(r); err == nil && ok {
 			mainRef = r
 			break
 		}
@@ -92,11 +96,11 @@ func liveReceiptInput(s *Stream, producerNum, consumer string) (consumerreceipt.
 	if mainRef == "" {
 		return fail("main-unreadable", "neither refs/remotes/origin/main nor refs/heads/main resolves")
 	}
-	raw, err := evidenceattr.HistoryGit(top, "show", mainRef+":"+rel).Output()
+	raw, err := read.repo.FileAt(mainRef, rel)
 	if err != nil {
 		return fail("producer-unreadable", fmt.Sprintf("%s is not on main: %v", rel, err))
 	}
-	bf, ok, err := parseBriefFileBytes(path, raw)
+	bf, ok, err := parseBriefFileBytes(path, []byte(raw))
 	if err != nil || !ok || bf == nil {
 		return fail("producer-unreadable", fmt.Sprintf("the producer brief at main does not parse: %v", err))
 	}
@@ -111,7 +115,11 @@ func liveReceiptInput(s *Stream, producerNum, consumer string) (consumerreceipt.
 		Handoffs:     evaluationHandoffs(bf.Handoffs),
 		Delivery:     resolveProducerDelivery(top, s, path, id, bf, src, rev),
 		Policy:       evidenceActorPolicyFromRoster().attr(),
-		Read:         rawCommitAuthor,
+		Repo:         read.repo,
+		Blame: func(rev, rel string, start, end int) (string, error) {
+			return blameEvidenceOutput(top, rev, rel, start, end)
+		},
+		Read: rawCommitAuthor,
 	}, nil
 }
 
@@ -144,14 +152,6 @@ func resolveProducerDelivery(root string, s *Stream, path, id string, bf *BriefF
 		commit = shape.MergeCommit
 	}
 	return consumerreceipt.Resolved{State: consumerreceipt.Delivered, PR: res.PR, Commit: commit}
-}
-
-func gitToplevel(dir string) (string, error) {
-	out, err := evidenceattr.HistoryGit(dir, "rev-parse", "--show-toplevel").Output()
-	if err != nil {
-		return "", fmt.Errorf("%s is not inside a git repository: %v", dir, err)
-	}
-	return strings.TrimSpace(string(out)), nil
 }
 
 func relUnder(top, path string) (string, error) {

@@ -253,6 +253,9 @@ func guardRelay(identity, call string) bool {
 		// resolver, so the same role files the gate as with the script.
 		"dispatch.go::stepDecision": {`runCmdEnv(o.root, auth.scriptEnv, script, "ensure", briefArg(o), "--repo", repo, "--at", "start")`,
 			`runCmdEnv(o.root, nil, goDecisionBinary, "ensure", briefArg(o), "--repo", repo, "--at", "start", "--as", role)`},
+		// #8627 (ruling a): the consumer-receipt pickup recheck (graph-execution/45) is a READ of
+		// statusgen's eligibility verdict under the inherited environment; it writes nothing.
+		"receiptpickup.go::runConsumerReceiptEligibility": {`runCmdEnv(repoRoot, nil, bin, "--root", repoRoot, "--eligibility", "--consumer-receipts", "--forge", "--json")`},
 		// #2079: the recorded-ruling check is a forge READ (statusgen's ruling-link resolver) under
 		// the same handed-over credential the decision script receives; it writes nothing.
 		"recordedruling.go::checkRecordedRuling":                     {`runCmdEnv(r.repoRoot, env, bin, "--root", r.repoRoot, "--corroborate", "--ruling-record", r.record, "--ruling-brief", r.brief)`},

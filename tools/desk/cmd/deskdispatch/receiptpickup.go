@@ -63,9 +63,14 @@ var receiptLandingRe = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 // receiptBriefNameRe is a stream brief's file name; its number is the brief's.
 var receiptBriefNameRe = regexp.MustCompile(`^brief-([0-9]+[a-z]?)(?:-.*)?\.md$`)
 
-// consumerReceiptEligibility runs statusgen's eligibility with consumer receipts derived from
-// the forge and returns its JSON. It is a seam: tests replace it.
-var consumerReceiptEligibility = func(repoRoot string) ([]byte, error) {
+// consumerReceiptEligibility is the seam the pickup recheck calls; tests replace it.
+var consumerReceiptEligibility = runConsumerReceiptEligibility
+
+// runConsumerReceiptEligibility runs statusgen's eligibility with consumer receipts derived
+// from the forge and returns its JSON. It is a read: the inherited environment, no handed-over
+// credential, and statusgen writes nothing. Its one subprocess call is the audited guardRelay
+// entry ruled in #8627.
+func runConsumerReceiptEligibility(repoRoot string) ([]byte, error) {
 	bin, err := lookPath(statusgenBinary)
 	if err != nil {
 		return nil, fmt.Errorf("%s is not on PATH", statusgenBinary)
