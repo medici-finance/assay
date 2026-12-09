@@ -36,6 +36,9 @@ consumers:
   - "statusgen/drivefrontier.go: fixed-here (briefFrontierState shows the handoff hold, not a plain dependency wait)"
   - "statusgen/brieffile.go: fixed-here (parses and lints handoffs:)"
   - "schemas/brief-v2.json: fixed-here (admits handoffs:)"
+  - "schemas/brief-v3.json: fixed-here (admits handoffs:, inherited from brief-v2)"
+  - "schemas/brief-v4.json: fixed-here (admits handoffs:, inherited from brief-v3)"
+  - "statusgen/evidenceactor.go: fixed-here (the receipt reuses its verifier actor check; the check itself is unchanged)"
   - "tools/desk/cmd/deskdispatch/pickup.go: fixed-here"
   - "spec/brief-v1.md: fixed-here"
   - "docs/lifecycle.md: fixed-here"
@@ -50,7 +53,7 @@ consumers:
 
 ## Context
 
-files: statusgen/evaluation/eligibility.go, statusgen/nextup.go, statusgen/flow.go, statusgen/drivefrontier.go, statusgen/brieffile.go, schemas/brief-v2.json, statusgen/autoflip.go (read), statusgen/deliveryfiles.go (read), statusgen/briefdelivery.go (read), statusgen/consumerreceipt.go (planned), tools/desk/cmd/deskdispatch/pickup.go, spec/brief-v1.md, docs/lifecycle.md, docs/dependency-graph-design.md, docs/contracts.md
+files: statusgen/evaluation/eligibility.go, statusgen/nextup.go, statusgen/flow.go, statusgen/drivefrontier.go, statusgen/brieffile.go, schemas/brief-v2.json, schemas/brief-v3.json, schemas/brief-v4.json, statusgen/evidenceactor.go (read), statusgen/transcribeverdict.go (read), statusgen/autoflip.go (read), statusgen/deliveryfiles.go (read), statusgen/briefdelivery.go (read), statusgen/consumerreceipt/ (planned importable package), tools/desk/cmd/deskdispatch/pickup.go, spec/brief-v1.md, docs/lifecycle.md, docs/dependency-graph-design.md, docs/contracts.md
 
 facts:
 - A `depends:` edge is satisfied only when its target is `done` or `verified`
@@ -74,8 +77,16 @@ facts:
   The merge-time delivery binding in the build-less-brittle/14 design is not implemented.
   Its writer and store are ruled. Its approval semantics are still open. This brief does
   not depend on it: the receipt is derived on demand and stored nowhere.
-- A `check:ci` Verify row is re-executed network-off by the verdict re-execution lane, which
-  refuses a recorded verdict on mismatch (docs/brief-rules.md, the `Class` column).
+- The verdict re-execution lane that would re-run a `check:ci` row network-off ships inert at
+  this revision (statusgen/transcribeverdict.go: it evaluates nothing until issue-flow ruling
+  R-6 is signed off, and no workflow runs it). When armed it re-executes on the tree it checks
+  out at transcription time, which is the landing commit only if nothing has landed since. An
+  Evidence row's `Runner` cell is `<identity> @ <12-char HEAD SHA>`, suffixed `+dirty` or
+  `+unknown` when the tree was modified or its state is unknown (docs/brief-rules.md).
+- statusgen/evidenceactor.go already establishes who authored an Evidence commit. It pins
+  the configured verifier by numeric id, not by the author name alone, and names an impostor
+  that claims the verifier's login without that id.
+- `pickupAdmit` already uses "receipt" for the context-handoff receipt (`--context-receipt`).
 - `deskdispatch` already runs a pickup assessment before claim (`pickupAdmit` in
   tools/desk/cmd/deskdispatch/pickup.go). milestone-support/10 has an open design for
   typed pickup holds. This brief adds its receipt recheck at that same boundary and
@@ -85,10 +96,14 @@ facts:
   consumer's worker accept pickup. Nothing on the board explained the wait before it, and
   the run stopped at dispatch, so the consumer never ran a test against the delivery.
 
-layering: statusgen owns the receipt and the satisfaction rule. A forge-reading adapter
-derives the receipt and hands it to the pure evaluator as an observation. The board
-regeneration, an online `statusgen --eligibility` and `deskdispatch` pickup call the same
-adapter and evaluator. No daemon, store, queue or new forge permission is added.
+layering: statusgen owns the receipt and the satisfaction rule. A forge-reading adapter in the
+importable package `statusgen/consumerreceipt` (as `statusgen/contexthandoff` is for
+`pickupAdmit`) derives the receipt and hands it to the pure evaluator as an observation. The
+board regeneration, `statusgen --eligibility --consumer-receipts` (planned flag; it runs the
+adapter against the configured `--forge`) and `deskdispatch` pickup call the same adapter and
+evaluator. Without that flag `--eligibility` stays offline by construction. Code, logs and
+output call it the "consumer receipt", to keep it distinct from the context-handoff receipt.
+No daemon, store, queue or new forge permission is added.
 
 design-fit:
   owner: "statusgen eligibility evaluator (graph-execution/01)"
@@ -134,7 +149,9 @@ receipt that one named consumer's pickup checks.
    and schemas/brief-v2.json. Each entry names one `consumer:` (a typed brief id), `needs:` (one
    line: what the consumer builds on) and `contract:` (the producer Verify row number that
    proves it). Lint refuses an entry whose consumer does not `depends:` on the producer, whose
-   contract row does not exist, or that appears under any schema other than `brief-v2`. A
+   contract row does not exist, or that appears under `brief-v1`. `handoffs:` is admitted under
+   `brief-v2` and every schema that inherits its rules (`brief-v3` and `brief-v4` today), and
+   schemas/brief-v3.json and schemas/brief-v4.json admit it too. A
    producer without `handoffs:` keeps today's semantics. A reader that predates the key ignores
    it, so a consumer can only wait longer under an older reader, never start early.
 2. **Receipt.** Add a read-only `statusgen receipt --producer <id> --consumer <id> [--json]`
@@ -148,14 +165,17 @@ receipt that one named consumer's pickup checks.
    It writes nothing. When the build-less-brittle delivery binding exists, it reads the
    binding first and keeps the same output.
 3. **Contract result.** The receipt takes the contract result from one source: the producer
-   brief's Evidence row for its `contract:` row, recorded by a non-implementing verifier with
-   the landing commit as its subject. The verifier may record that row before the rest of the
-   table. For a `check:ci` row, the verdict re-execution lane must also have cleared that
-   Evidence row, and the receipt records the clearing check run's id. The receipt accepts the
-   Evidence row only from the repository's configured verifier identity, and the check run only
-   from the re-execution lane's job on the landing commit. A row or check run from any other
-   identity, a check run on another commit, or a result supplied by the caller is ignored.
-   Until a valid result exists, the edge holds `awaiting-contract-run`.
+   brief's Evidence row for its `contract:` row, recorded by a non-implementing verifier at the
+   landing commit. The verifier may record that row before the rest of the table. The row's
+   subject is its `Runner` cell: its 12-character SHA must be the landing commit's prefix, and
+   a cell suffixed `+dirty` or `+unknown` is refused. The row's author is established by the
+   existing Evidence-commit actor check in statusgen/evidenceactor.go, which pins the configured
+   verifier by numeric id; an author name alone never qualifies. The same rule applies to every
+   contract class, `check:ci` included. A row from any other identity, a row whose subject is
+   another commit, or a result supplied by the caller is ignored. Until a valid result exists,
+   the edge holds `awaiting-contract-run`, owned by the verifier, who can always clear it.
+   Requiring the verdict re-execution lane to clear a `check:ci` contract row as well is a
+   later tightening, for a follow-up brief once that lane is armed under R-6.
 4. **Satisfaction.** In the eligibility evaluator, a `depends:` edge whose target declares a
    handoff to this consumer is satisfied by a valid receipt even before the target is
    `verified`. The receipt reaches the pure evaluator as an observation in its input. Callers
@@ -205,7 +225,7 @@ or holds release.
 | Obligation | Earliest stage | A failure holds |
 |---|---|---|
 | This brief's rows 1 to 5, 7 and 8 (receipt, holds, eligibility, pickup replay, board, lint, docs) | PR CI, offline fixtures | the PR |
-| A producer's handoff `contract:` row at the landing commit | the verifier records it; CI re-executes a `check:ci` row | that named consumer only |
+| A producer's handoff `contract:` row at the landing commit | the verifier records it at the landing commit | that named consumer only |
 | Receipt still current at pickup | consumer pickup | that named consumer only |
 | The consumer's first test against the landing commit | consumer worker, after pickup | that consumer's PR; a producer defect goes to the producer's repair route |
 | This brief's row 6 and desk-containers/29 row 5 (consumer routing on the landed delivery) | verification after merge | daily system check |
@@ -232,13 +252,13 @@ unknown provenance fails closed.
 | # | Class | Command | Expect |
 |---|---|---|---|
 | 1 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestConsumerReceiptDerive$' ./... > "$o" && grep -q -- '--- PASS: TestConsumerReceiptDerive' "$o")` | exit 0. A fixture repository with a merge commit yields one receipt naming the landing commit, its first parent, the delivering PR and the contract result with its source. Comparing the landing commit without its first parent makes the test fail. |
-| 2 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestConsumerReceiptHolds$' ./... > "$o" && grep -q -- '--- PASS: TestConsumerReceiptHolds' "$o")` | exit 0. Each case yields one hold code and its owner: no delivery, a partial delivery, no contract Evidence row, a contract row recorded by a non-verifier identity or against another commit, a `check:ci` contract row not cleared by the re-execution lane, contract failed, producer version bumped, delivery reverted, later delivery, other consumer. An unreadable forge yields could-not-check with its reason. An unrelated pending release check on the producer leaves the consumer admitted. Accepting any consumer id, or a contract result from any identity, makes the test fail. |
+| 2 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestConsumerReceiptHolds$' ./... > "$o" && grep -q -- '--- PASS: TestConsumerReceiptHolds' "$o")` | exit 0. Each case yields one hold code and its owner: no delivery, a partial delivery, no contract Evidence row, a contract row recorded by a non-verifier identity or against another commit, a row whose commit claims the verifier's login without its pinned numeric id, a row whose `Runner` SHA carries `+dirty` or `+unknown`, a same-name check run from another App on the landing commit offered as the result, contract failed, producer version bumped, delivery reverted, later delivery, other consumer. An unreadable forge yields could-not-check with its reason. An unrelated pending release check on the producer leaves the consumer admitted. Accepting any consumer id, or a contract result from any identity, makes the test fail. |
 | 3 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestEligibilityHandoffEdge$' ./... > "$o" && grep -q -- '--- PASS: TestEligibilityHandoffEdge' "$o")` | exit 0. An edge without a handoff still waits for verified. An edge with a valid receipt observation is satisfied, and the flow and frontier readers agree. With no observation the edge is could-not-check with reason `receipt-unavailable-offline` and unsatisfied. A second unsatisfied edge, a `gates:` entry or an undecided human gate still hold the consumer. Letting a receipt satisfy a release gate makes the test fail. |
 | 4 | check:ci +flow +mutation | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPickupRechecksReceipt$' ./cmd/deskdispatch/ > "$o" && grep -q -- '--- PASS: TestPickupRechecksReceipt' "$o")` | exit 0. A replay runs in order: waiting, receipt, pickup, first consumer test against the landing commit. A receipt made stale between snapshot and pickup, or one naming another consumer, holds pickup with no claim. A receipt, digest or contract result supplied in the dispatch request is ignored: with no valid derived receipt, pickup holds. Skipping the recheck, or trusting a supplied digest, makes the test fail. |
 | 5 | check:ci +flow +dereference | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestBoardDeliveryWaits$' ./... > "$o" && grep -q -- '--- PASS: TestBoardDeliveryWaits' "$o")` | exit 0. The golden STATUS.md shows each waiting consumer with either the receipt digest and landing commit or the hold code and owner. A tree without `handoffs:` renders byte-identically to the pre-change golden. |
 | 6 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/44 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; every fixed-here entry is touched by the delivery and every follow-up names an existing brief; record exact corroborated/disproved/unchecked counts, 0 disproved |
-| 7 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLintHandoffs$' ./... > "$o" && grep -q -- '--- PASS: TestLintHandoffs' "$o")` | exit 0. Lint fixtures: a handoff whose consumer does not depend on the producer, a missing contract row, and `handoffs:` under a schema other than `brief-v2` each yield one PROBLEM; a valid entry lints clean; a tree without `handoffs:` lints as before. Dropping the depends check makes the test fail. |
-| 8 | check:ci +dereference | `grep -qF 'handoffs:' spec/brief-v1.md && grep -qF 'handoffs' schemas/brief-v2.json && grep -qF 'consumer-receipt-v1' docs/lifecycle.md && grep -qF 'handoff' docs/dependency-graph-design.md && grep -qF 'receipt-unavailable-offline' docs/contracts.md` | exit 0; each document carries the handoff edge, the receipt format or the offline reason |
+| 7 | check:ci +flow +mutation | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLintHandoffs$' ./... > "$o" && grep -q -- '--- PASS: TestLintHandoffs' "$o")` | exit 0. Lint fixtures: a handoff whose consumer does not depend on the producer, a missing contract row, and `handoffs:` under `brief-v1` each yield one PROBLEM; a valid entry lints clean under `brief-v2`, `brief-v3` and `brief-v4`; a tree without `handoffs:` lints as before. Dropping the depends check, or refusing `handoffs:` under `brief-v3`, makes the test fail. |
+| 8 | check:ci +dereference | `grep -qF 'handoffs:' spec/brief-v1.md && grep -qF 'handoffs' schemas/brief-v2.json && grep -qF 'handoffs' schemas/brief-v3.json && grep -qF 'handoffs' schemas/brief-v4.json && grep -qF 'consumer-receipt-v1' docs/lifecycle.md && grep -qF 'handoff' docs/dependency-graph-design.md && grep -qF 'receipt-unavailable-offline' docs/contracts.md` | exit 0; each document carries the handoff edge, the receipt format or the offline reason |
 
 ## Pre-mortem and dispatch check
 

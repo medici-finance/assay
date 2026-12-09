@@ -12,6 +12,7 @@ depends:
 - graph-execution/31
 unblocks:
 - graph-execution/18
+- desk-containers/29
 - agent-execution/04
 - "agent-execution/08"
 effort: M
@@ -35,6 +36,7 @@ domain: complicated
 consumers:
 - 'adopting reviewer executor: out-of-scope (owner-approved activation consumes this report-only contract)'
 - 'statusgen/assuranceexperiment.go: follow-up graph-execution/18'
+- 'docs/contracts.md S-review-verdict: fixed-here (records the enrolled worker as a caller of the existing ready gate; the two mutation paths and their preconditions are unchanged)'
 version: 3
 id: 57b837cb-e6dd-495f-9349-8addeee220ad
 ---
@@ -43,7 +45,7 @@ id: 57b837cb-e6dd-495f-9349-8addeee220ad
 
 ## Context
 
-files: `workflow/publication/` (planned), `workflow/testdata/publication/` (planned), `spec/workflow-publication-v1.md` (planned), `workflow/README.md` (planned), `docs/enforcement-model.md`, `changelog/graph-execution-25-publication-review-bridge.md` (planned).
+files: `workflow/publication/` (planned), `workflow/testdata/publication/` (planned), `spec/workflow-publication-v1.md` (planned), `workflow/README.md` (planned), `docs/enforcement-model.md`, `docs/contracts.md` (S-review-verdict), `changelog/graph-execution-25-publication-review-bridge.md` (planned).
 
 facts: The graph instance, admission and recovery contracts are the canonical source. The workflow module is new at the inspected revision. Existing role capabilities and human merge/verification gates remain binding. All named commands/tests below are implementation deliverables, not tests already run.
 
@@ -97,20 +99,29 @@ can see it without reading container logs.
 
 ## Ready transition
 
-This split follows the maintainer's ruling on #8598.
+This split follows the maintainer's ruling on #8598 (https://github.com/medici-finance/assay/issues/8598#issuecomment-7539909824).
 
 - **Enrollment.** A PR is enrolled when the brief it delivers is listed in the operator's
   workflow configuration, which is held outside the controller and worker domains. Controller,
-  worker or task input cannot enroll a PR.
+  worker or task input cannot enroll a PR. The shipped configuration enrolls nothing. Adding a
+  brief to it is an operator act, recorded like profile activation.
 - **Controller.** For an enrolled PR, the read-only controller may ask the worker to mark it
   ready. It holds no worker credential and never marks ready itself. Its request carries a
   work reference only and is never evidence.
-- **Worker.** Before acting on the request, the worker rechecks three facts itself: the PR is
+- **Worker.** The worker marks a PR ready only at the controller's request. With no request it
+  makes no ready act. Before acting on the request, the worker rechecks three facts itself: the PR is
   still enrolled; an independent reviewer approved the current head against the recorded base;
   and required CI passed for that head. A moved head or base needs a fresh review. Missing or
   stale evidence keeps the PR in draft, and the worker records the reason and its owner on the
-  work record so the board shows it. A verdict, CI result or digest carried in the request is
-  ignored.
+  work record so the board shows it. A verdict, CI result, digest or enrollment claim carried
+  in the request is ignored.
+- **Ready gate.** The worker's ready act goes through the existing ready gate (S-review-verdict
+  in docs/contracts.md: `deskflip` or `deskpost ready`). It adds no new path that changes draft
+  state. The three rechecks are the worker's own conditions for calling the gate. The gate's
+  existing preconditions still apply unchanged: the trust gate, the `Security-Review`
+  precondition, the desk-decided gate, the authoring-stamp gate and the external-prerequisite
+  re-verification. A refusal there keeps the PR in draft with the gate's reason on the work
+  record.
 - **Reviewer.** The reviewer owns approval. The worker and controller never approve.
 - **Merge.** The human merges. No role in this workflow can merge.
 
@@ -131,7 +142,7 @@ Pinned instance/attempt/subject and actor capability enter; typed state, evidenc
 | 4 | check:ci +flow +mutation | `(cd workflow && routing_out=$(mktemp) && trap 'rm -f "$routing_out"' 0 && GOWORK=off go test -count=1 -v -run "^TestPublicationActivationDisabledByDefault$" ./... > "$routing_out" && grep -q -- "--- PASS: TestPublicationActivationDisabledByDefault " "$routing_out")` | exit 0; named PASS; the publishing profile is disabled in the shipped default, and controller, worker or task input that tries to enable it is refused with no reviewer effect emitted; mutation: read the activation flag from the controller's run input — the named test must fail |
 | 5 | check:ci +flow +mutation | `(cd workflow && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run "^TestBridgeDutyContext$" ./publication/ > "$out" && grep -F -- "--- PASS: TestBridgeDutyContext " "$out")` | exit 0; named PASS; same responsible principal under different keys is refused; independent principals sharing an issuer remain permitted; mutation: count different Apps as independence |
 | 6 | check:ci +flow +mutation | `(cd workflow && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestContainerReviewHandoff$' ./publication/ > "$o" && grep -F -- '--- PASS: TestContainerReviewHandoff ' "$o")` | Named case runs. A worker repair invalidates the first review. A base move during posting holds the second. A fresh independent review with green CI yields one ready request to the worker. Stale CI, a worker-authored verdict or a replayed notification cannot yield it. Dropping the base recheck makes the case fail. |
-| 7 | check:ci +flow +mutation | `(cd workflow && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkerReadyRecheck$' ./publication/ > "$o" && grep -F -- '--- PASS: TestWorkerReadyRecheck ' "$o")` | exit 0; named PASS. With enrollment, independent approval of the current head against the recorded base and passing required CI for that head, a controller request yields exactly one ready act, by the worker principal. Each of these keeps the PR in draft, records a typed reason and owner on the work record and emits no ready effect: the PR is not enrolled; the approval names an earlier head or another base; the approval comes from the worker's own principal; required CI is missing, failing or for another head; the request carries its own verdict or CI result. The controller process has no worker credential binding, and a ready call through the controller's provider is refused. Mutation: let the worker act on the request without its own recheck, or bind the worker credential into the controller — the named test must fail |
+| 7 | check:ci +flow +mutation +dereference | `(cd workflow && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestWorkerReadyRecheck$' ./publication/ > "$o" && grep -F -- '--- PASS: TestWorkerReadyRecheck ' "$o")` | exit 0; named PASS. With enrollment, independent approval of the current head against the recorded base and passing required CI for that head, a controller request yields exactly one ready act, by the worker principal. Each of these keeps the PR in draft, records a typed reason and owner on the work record and emits no ready effect: the PR is not enrolled; the approval names an earlier head or another base; the approval comes from the worker's own principal; required CI is missing, failing or for another head; the request carries its own verdict, CI result or enrollment claim; enrollment is claimed through controller, worker or task input but absent from operator configuration; the worker receives no request; the existing ready gate refuses (a missing `Security-Review` line, an undeclared desk decision or a missing authoring stamp). The worker's ready act is a call through the existing ready gate fake, never a direct draft-state change. The controller process has no worker credential binding, and a ready call through the controller's provider is refused. Mutation: let the worker act on the request without its own recheck, act with no request, change draft state without the ready gate, or bind the worker credential into the controller — the named test must fail |
 
 ## Pre-mortem and dispatch checks
 
