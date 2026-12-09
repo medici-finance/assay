@@ -189,8 +189,8 @@ statusgen/37 states each policy change and applies it in I-2. For I-4 they mean 
 - **FDV-REUSE-20261125: approve.** Row reuse after an approved acceptance transition changes the
   closure audit, which statusgen/37 owns. It changes nothing in I-4.
 
-I-4 now waits on no fixed-delivery decision. It still waits for statusgen/37 to release a
-compatible reader and writer. The Verify table and Evidence are unchanged.
+I-4 now waits on no fixed-delivery decision; its one remaining wait is the release named in the
+delivery-binding section above. The Verify table and Evidence are unchanged.
 
 ### Existing task obligations
 
