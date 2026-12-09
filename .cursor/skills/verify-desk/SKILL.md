@@ -44,8 +44,9 @@ them; it never restates them.
 **Autonomy.** FILE, don't ask: a FAIL, a defect, a stale fact, an out-of-scope discovery is filed
 immediately and the drain continues. DRAIN, don't wait is this desk's form of the reversibility test:
 land the Evidence and make the flip on every reversible brief now — the Awaiting queue IS your
-direction — and stop only for this desk's one-way set, the two flips it does NOT make (the
-`irreversible: yes` flip and the CI-owned `gate: model` verified→done flip). Those are async — land
+direction — and stop only for this desk's one-way set, the three flips it does NOT make (the
+`irreversible: yes` flip, any `gate: human` flip — the human's verify-gate card close advances that
+row — and the CI-owned `gate: model` verified→done flip). Those are async — land
 the Evidence, surface the wait, take the next brief. An escalation is a filed artifact you keep moving
 past, and it goes to **human:<name>**, never to a bigger model.
 A verdict judges the deliverable, never the hardening of the environment it ran in
@@ -615,7 +616,8 @@ hold. The SHA recorded in Evidence is the one the cross-check confirmed, not the
   the Evidence but **cannot be signed off by a model** — route it to the human gate — and a
   `gate: human` brief carries TWO stamps before the human closes it: the drain's
   local-tier PASS (first stamp), then ONE floor-tier re-verify (second stamp), the single sanctioned
-  pass above the local tier, one per human-gated brief — see "`gate: human` — the two stamps" below.
+  pass above the local tier, one per human-gated brief. Neither stamp flips the row; it stays
+  `implemented` until the human's card close — see "`gate: human` — the two stamps" below.
   Read each brief's own frontmatter; never default the queue to one treatment.
 - **The prompt is a KIT, not prose written here.** `deskdispatch --kit verifier` emits the common-clauses
   kit (isolation floor, no-evasion, offline envelope, three-state instruments, escalate-durably) plus the
@@ -1011,7 +1013,11 @@ a branch as the target instead of `main`:
    `implemented → verified`. On a strict model-gated PASS, use the paired
    `--outcome-record <file> --flip-verified` form for the flip. **Both land on the SAME branch and ride in the SAME PR** — an Evidence PR
    that carries the rows but not the flip leaves the board lying, and a flip without the rows is a
-   stamp. `VERIFIER_MAIN_OK` is a main-push switch and is irrelevant here; every other guard (repo
+   stamp. **A `gate: human` or `irreversible: yes` brief is the exception: it gets no flip.** Its
+   Evidence PR carries the Evidence rows and the outcome record only, and the row stays
+   `implemented` (`statusgen verifyflip` refuses both; the human's verify-gate card close advances
+   the row — "`gate: human` — the two stamps" and "Irreversible briefs" below). For these briefs
+   the rows without the flip are the complete landing, not a board that lies. `VERIFIER_MAIN_OK` is a main-push switch and is irrelevant here; every other guard (repo
    allowlist, BodyCheck, the outward-write rate limit, the bot-USER attribution check, the audit line)
    fires exactly as before.
 2. **Open the DRAFT PR under THIS DESK'S OWN token.** The PR's AUTHOR identity is load-bearing: an
@@ -1019,7 +1025,8 @@ a branch as the target instead of `main`:
    other role's identity is not an Evidence PR and will not be treated as one. Check what your PR verb
    authenticates as before you use it — where it mints a FIXED role's token rather than the session's,
    it is the wrong tool here, and the stopgap is a plain forge `pr create --draft` with the verifier
-   token exported. Title `verify(<stream>/<NN>): evidence + implemented→verified`; body carrying
+   token exported. Title `verify(<stream>/<NN>): evidence + implemented→verified`, or
+   `verify(<stream>/<NN>): evidence` for a `gate: human` or `irreversible: yes` brief; body carrying
    EXACTLY ONE `Brief: <stream>/<NN>` trailer. On a public repo the body must be SELF-CONTAINED — no
    private repo names, no internal ids, no local paths — and the stopgap path has no body scan in
    front of it, so run the project's own leak sweep over the body and the branch tree yourself before
@@ -1028,8 +1035,10 @@ a branch as the target instead of `main`:
 3. **Hand off and move on.** The review desk owns the verdict and the ready-flip; this desk never
    approves, never flips ready, never merges. Where the project has armed an Evidence auto-merge lane,
    merge follows the reviewer's approval and the required status with no further action; where it has
-   not, the PR waits on a human merge. Either way the brief's row is `verified` the moment the Evidence
-   PR merges, and the `gate: model` verified→done flip stays CI's (see below).
+   not, the PR waits on a human merge. Either way a model-gated brief's row is `verified` the moment
+   the Evidence PR merges, and the `gate: model` verified→done flip stays CI's (see below). A
+   `gate: human` or `irreversible: yes` brief's row is still `implemented` after the merge; its next
+   move is the human's card close.
 4. **Keep a reviewed Evidence PR mergeable: every state has exactly one owner.** Since #882, an
    Evidence PR that writes ONLY the per-file layout no longer conflicts on outcomes: each writes
    one NEW file under `docs/streams/verify-outcomes/<stream>/`, named by a pure function of its own
@@ -1096,13 +1105,17 @@ two-stamp model, #1170). Model-gated briefs are unchanged: one local-tier stamp,
 
 1. **First stamp — the routine drain, at the local tier.** The dispatched non-implementer verifier
    runs the full Verify table at the local session model and lands the Evidence (dated,
-   runner-attributed, one row per Verify item) through the sanctioned landing above; its PASS flips
-   `implemented → verified`. The Verified cell and every Evidence row name the local-tier runner that
-   actually ran the rows — never a runner that did not. (An `irreversible: yes` brief stops short of
-   the flip and stays at `implemented` with Evidence, next section; its first stamp is the Evidence.)
-   The `--lint` verifier floor (methodology/19) reads risk-flagged rows at `verified` as well as at
-   `done`, so a below-floor stamp landed at `verified` is a lint PROBLEM naming this same remedy: the
-   row is not wrong, it is WAITING on the second stamp, and the second stamp is what clears it.
+   runner-attributed, one row per Verify item) through the sanctioned landing above. Its PASS does
+   NOT flip the row: the board row stays `implemented`, the first stamp is the Evidence itself, and
+   the verify-outcome record reads blocked/human-action with the Evidence PR as its ref. `statusgen
+   verifyflip` refuses every `gate: human` brief ("a human-gated brief is closed by the human
+   sign-off path, never by this verb"), so never attempt that flip. The human's close of the card
+   (step 3) advances `implemented → done` in one write and stamps the Verified cell FROM the
+   Evidence's recorded runner. Every Evidence row names the local-tier runner that actually ran
+   the rows — never a runner that did not. A risk-flagged row already landed at `verified` by
+   an earlier path is read by the `--lint` verifier floor (methodology/19) as well as a `done`
+   row: a below-floor stamp there is a lint PROBLEM naming this same remedy. The row is not
+   wrong, it is WAITING on the second stamp, and the second stamp is what clears it.
 2. **Second stamp — ONE floor-tier re-verify, BEFORE the card is filed.** A verify-gate card whose
    Verified cell names a runner below the verifier floor is a card the human will close and
    `verify-gate-close.yml` will REFUSE: `statusgen --close-verify` reads the cell the `done` row would
@@ -1110,8 +1123,12 @@ two-stamp model, #1170). Model-gated briefs are unchanged: one local-tier stamp,
    Evidence — plus the brief's Evidence rows, before it writes; the workflow relays the refusal (runner,
    floor, remedy) onto the card and REOPENS it, and nothing lands. So do not hand the human that card
    yet: dispatch one more non-implementer verifier at a runner that clears the floor (a strong-tier
-   model, or a confirmed human), re-run the table, append its rows to the Evidence under their own
-   dated table, and re-stamp the Verified cell `YYYY-MM-DD <runner>` with that pass LEADING the cell
+   model, or a confirmed human), re-run the table, and append its rows to the Evidence under their own
+   dated table, ending in a strict **VERIFY: PASS**. On the `implemented` path that appended table IS
+   the second stamp: the README Verified cell stays empty and this desk does not write it, because
+   the close stamps it from the latest strict PASS run's Date/Runner rows — so the floor-tier run
+   must be the LATEST strict PASS in the Evidence. Only on a row an earlier path already landed at
+   `verified` is there a cell to re-stamp: `YYYY-MM-DD <runner>` with that pass LEADING the cell
    (the earlier local-tier stamp may trail it after `;`, the same `; prior` shape the Reviewed cell
    already uses). The floor reads the FIRST runner in the cell and each row's LATEST runner in the
    Evidence, so a re-stamped cell with no re-run rows behind it is refused too. Land it exactly as the
@@ -1121,9 +1138,13 @@ two-stamp model, #1170). Model-gated briefs are unchanged: one local-tier stamp,
    Evidence lifted into the body as the review packet) and the allowlisted human closing it IS the
    review: `verify-gate-close.yml` writes the `human:<name>` Reviewed stamp and flips `done` on main.
    Where the project's `verify-gate-open` emitter files cards on every push, the card may exist before
-   the second stamp has landed — it is not ready for the human until the stamp is on the cell. A card
+   the second stamp has landed — it is not ready for the human until the floor-tier PASS is on main
+   (in the Evidence, and on a `verified` row also leading the cell). A card
    the close workflow refused and reopened is THIS desk's work item: land the second stamp, then the
-   human closes it again. Never hand-edit the cell to a runner that did not run the rows — the
+   human closes it again. When every card for the brief is already CLOSED and a later PASS
+   has landed with the row still `implemented`, the close event must fire again: run
+   `deskclose verify-gate-refire` on the latest card once that Evidence is on main ("Re-firing a
+   cycle", next section), and report the reopened card as the human's wait. Never hand-edit the cell to a runner that did not run the rows — the
    Evidence-actor and runner-agreement checks read that as a forgery, not a fix. **The card carries
    the act:** closing it is the human's act, so the card holds an Act block (`ask-decision` §"Act — the shape of the fifth part")
    — where the generated packet has none, this desk attaches it (`deskfile attach`) when the card is
@@ -1165,8 +1186,10 @@ refuses an irreversible brief outright. So the model path STOPS short of the fli
    refuses any other role, any issue without `verify-gate`, and any pull request. It does not and
    cannot complete the human sign-off — `verify-gate-close.yml` reopens a bot's close
    unconditionally — so the wait it re-arms is still the human's.
-4. `gate: human` is a hint; the authoritative trigger is **`irreversible: yes` alone** (human:<name>'s
-   broad-scope call) — `regulatory` / `customer` do not change it.
+4. For THIS section's rules, `gate: human` is a hint; the authoritative trigger is **`irreversible:
+   yes` alone** (human:<name>'s broad-scope call) — `regulatory` / `customer` do not change it. A
+   `gate: human` brief stays at `implemented` regardless, by the previous section: `statusgen
+   verifyflip` refuses every one.
 
 ## `gate: model` verified→done — CI owns the flip; this desk WATCHES
 
@@ -1353,9 +1376,9 @@ never "fix" it by an Evidence-only edit.
   push is a STOP signal — never route the same write through another tool. Each desk's own
   grants and denials (what it may flip, file, close, or land) stay in its skill, directly below
   this block.
-  - Desk-specific: the grant is exactly the `deskevidence` carve-out above, nothing wider. The two
-    landings this desk does NOT do are the `irreversible: yes` flip (the verify-gate issue the human
-    closes) and the `gate: model` verified→done flip (CI's). Everything else it lands, as it arrives, by
+  - Desk-specific: the grant is exactly the `deskevidence` carve-out above, nothing wider. The
+    landings this desk does NOT do are the `irreversible: yes` flip and any `gate: human` flip (for
+    both, the verify-gate issue the human closes) and the `gate: model` verified→done flip (CI's). Everything else it lands, as it arrives, by
     **Landing** above. It does not run the PR monitor.
 - **Reversibility test — default-forward on anything a human-held gate still catches:** before
   parking an item on the driver, ask ONE question: *is a wrong guess here caught by a gate the
