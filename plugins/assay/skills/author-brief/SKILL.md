@@ -169,7 +169,7 @@ failure: it holds a named consumer, it belongs in the daily system check, or it 
 release. When a brief sets several such obligations, give it a table with the columns
 Obligation, Earliest stage and A failure holds. When a consumer builds on this brief's landed
 interface before full verification, the `handoffs:` declaration is staged with
-graph-execution/44; until it ships, follow the **Today** steps in
+graph-execution/45; until it ships, follow the **Today** steps in
 [`consumer-handoff.md`](../../references/consumer-handoff.md). Roles and routing:
 [desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
 

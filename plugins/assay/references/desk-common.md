@@ -214,7 +214,7 @@ the stages are:
 
 1. PR CI on offline fixtures.
 2. The verifier at the landing commit, for a contract row promised to a named consumer. This
-   stage is staged with graph-execution/44.
+   stage is staged with graph-execution/45.
 3. The consumer's pickup and its first test.
 4. Verification after merge.
 5. The daily system check.

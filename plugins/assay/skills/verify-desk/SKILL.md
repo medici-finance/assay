@@ -55,7 +55,7 @@ each failure has one outcome: it holds a named consumer, it belongs in the daily
 it holds the release ([desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing)).
 The outcome adds what waits on a FAIL; the filing route in §On VERIFY: FAIL is unchanged. Recording
 a producer's `contract:` row at the landing commit ahead of the rest of its table, so that one
-named consumer can start, is staged with graph-execution/44
+named consumer can start, is staged with graph-execution/45
 ([`consumer-handoff.md`](../../references/consumer-handoff.md) §2). Today this desk runs the whole
 table on merged main, and the consumer waits for the producer to reach `verified`.
 
