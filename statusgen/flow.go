@@ -214,17 +214,12 @@ func deliveredAt(history []HistoryEntry, id string) (time.Time, bool) {
 // eligibleAt computes the instant id became eligible: the MAX over its
 // depends: targets' satisfying instant (the last one to clear), or its own
 // earliest historian record when it has no depends:. See the file header's
-// scope note.
-func eligibleAt(history []HistoryEntry, id string, deps []string) (time.Time, bool, string) {
-	return eligibleAtVia(history, id, deps, nil)
-}
-
-// eligibleAtVia is eligibleAt where the evaluator found some depends: edges
-// satisfied by a consumer receipt (graph-execution/45): for those producers the
-// satisfying instant is their earliest implemented/verified/done transition,
-// since a receipt needs a landed delivery and no more. viaReceipt comes from
-// the SAME eligibility result the board and the frontier read.
-func eligibleAtVia(history []HistoryEntry, id string, deps []string, viaReceipt map[string]bool) (time.Time, bool, string) {
+// scope note. viaReceipt names the depends: edges the evaluator found satisfied
+// by a consumer receipt (graph-execution/45): for those producers the satisfying
+// instant is their earliest implemented/verified/done transition, since a
+// receipt needs a landed delivery and no more. It comes from the SAME
+// eligibility result the board and the frontier read; nil means none.
+func eligibleAt(history []HistoryEntry, id string, deps []string, viaReceipt map[string]bool) (time.Time, bool, string) {
 	if len(deps) == 0 {
 		own := briefHistory(history, id)
 		if len(own) == 0 {
@@ -296,12 +291,8 @@ func instantInWindow(terminal, since, until time.Time) bool {
 	return !terminal.Before(since) && terminal.Before(until)
 }
 
-func computeEligibleToStart(history []HistoryEntry, id string, deps []string, resSecs int64, resKnown bool, since, until time.Time) FlowDuration {
-	return computeEligibleToStartVia(history, id, deps, nil, resSecs, resKnown, since, until)
-}
-
-func computeEligibleToStartVia(history []HistoryEntry, id string, deps []string, viaReceipt map[string]bool, resSecs int64, resKnown bool, since, until time.Time) FlowDuration {
-	at, ok, reason := eligibleAtVia(history, id, deps, viaReceipt)
+func computeEligibleToStart(history []HistoryEntry, id string, deps []string, viaReceipt map[string]bool, resSecs int64, resKnown bool, since, until time.Time) FlowDuration {
+	at, ok, reason := eligibleAt(history, id, deps, viaReceipt)
 	if !ok {
 		return FlowDuration{Status: "could-not-check", Reason: reason}
 	}
@@ -611,7 +602,7 @@ func computeFlowReport(streams []*Stream, history []HistoryEntry, root string, f
 			id := s.Name + "/" + b.Num
 			rows = append(rows, FlowBriefRow{
 				ID:               id,
-				EligibleToStart:  computeEligibleToStartVia(history, id, b.Depends, viaReceipt[id], res.Seconds, resKnown, since, until),
+				EligibleToStart:  computeEligibleToStart(history, id, b.Depends, viaReceipt[id], res.Seconds, resKnown, since, until),
 				ActiveWorkTime:   computeActiveWorkTime(history, id, res.Seconds, resKnown, since, until),
 				ExternalWait:     computeExternalWait(history, id, res.Seconds, resKnown, since, until),
 				VerificationTime: computeVerificationTime(history, id, res.Seconds, resKnown, since, until),

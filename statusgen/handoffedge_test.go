@@ -193,11 +193,11 @@ func TestEligibilityHandoffEdge(t *testing.T) {
 			{Ts: "2026-12-01T10:00:00Z", Brief: "hx/01", From: "todo", To: "in-progress"},
 			{Ts: "2026-12-02T10:00:00Z", Brief: "hx/01", From: "in-progress", To: "implemented"},
 		}
-		at, ok, why := eligibleAtVia(history, "hx/02", []string{"hx/01"}, via["hx/02"])
+		at, ok, why := eligibleAt(history, "hx/02", []string{"hx/01"}, via["hx/02"])
 		if !ok || !at.Equal(time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)) {
 			t.Fatalf("flow eligibleAt hx/02: %v %v %s, want the delivery instant", at, ok, why)
 		}
-		if _, ok, _ := eligibleAtVia(history, "hx/08", []string{"hx/01"}, via["hx/08"]); ok {
+		if _, ok, _ := eligibleAt(history, "hx/08", []string{"hx/01"}, via["hx/08"]); ok {
 			t.Fatal("flow eligibleAt hx/08: an edge without a handoff must still wait for verified")
 		}
 	})
