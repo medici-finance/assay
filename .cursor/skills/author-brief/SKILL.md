@@ -163,6 +163,17 @@ conditions so that the evidence answers the original requirement. Keep cross-cut
 obligations traceable to the briefs that implement them and the brief that verifies the
 end-to-end result; passing isolated component checks is insufficient for a system target.
 
+**Give each Verify row a stage and each failure class one outcome.** Put each obligation at the
+earliest stage that can prove it: PR CI on offline fixtures first, and a live profile only where
+nothing earlier can prove it. For each obligation checked after merge, name its one outcome on
+failure: it holds a named consumer, it belongs in the daily system check, or it holds the
+release. When a brief sets several such obligations, give it a table with the columns
+Obligation, Earliest stage and A failure holds. When a consumer builds on this brief's landed
+interface before full verification, the `handoffs:` declaration is staged with
+graph-execution/44; until it ships, follow the **Today** steps in
+[`consumer-handoff.md`](../../references/consumer-handoff.md). Roles and routing:
+[desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
+
 ## Brief structure (one file per unit of work)
 
 `docs/<phase>/brief-<NN>-<slug>.md` (or whatever your repo's convention is — match existing phase docs).
