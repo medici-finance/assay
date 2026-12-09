@@ -185,16 +185,16 @@ func testPickupReceiptReplay(t *testing.T) {
 	plantScripts(t, root)
 	fixEntropy(t)
 	plantReceiptTree(t, root, true)
-	dispatch := func() (error, string) {
+	dispatch := func() (string, error) {
 		pf := filepath.Join(t.TempDir(), "p.md")
 		err := cmdDispatch([]string{"example-stream/07", "--root", root, "--repo", allowedRepo,
 			"--brief", rcptBrief, "--kit", "worker", "--prompt-file", pf, "--quiet"})
 		b, _ := os.ReadFile(emittedPathFor(pf))
-		return err, string(b)
+		return string(b), err
 	}
 	useReceiptEligibility(t, receiptRow(`{"producer":"example-stream/06","consumer":"example-stream/07","contract":"2",`+
 		`"state":"unsatisfied","hold":"awaiting-delivery","owner":"producer's worker"}`), nil)
-	err, _ := dispatch()
+	_, err := dispatch()
 	if err == nil || !strings.Contains(err.Error(), "awaiting-delivery") || len(s.calls) != 0 {
 		t.Fatalf("waiting: the consumer was not held before any child process: err=%v calls=%d", err, len(s.calls))
 	}
@@ -204,7 +204,7 @@ func testPickupReceiptReplay(t *testing.T) {
 	useReceiptEligibility(t, receiptRow(`{"producer":"example-stream/06","consumer":"example-stream/07","contract":"2",`+
 		`"state":"satisfied","digest":"`+rcptDigest+`","landing_commit":"`+rcptLanding+`","result":"pass"}`), nil)
 	s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
-	err, prompt := dispatch()
+	prompt, err := dispatch()
 	if err != nil {
 		t.Fatalf("receipt: pickup did not admit: %v", err)
 	}

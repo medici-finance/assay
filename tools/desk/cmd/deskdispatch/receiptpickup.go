@@ -170,7 +170,7 @@ func frontmatterHasKey(path, key string) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read-only; a close error changes no answer
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for n := 0; sc.Scan(); n++ {

@@ -187,12 +187,12 @@ func runReceipt(args []string, out, stderr io.Writer) int {
 		return 2
 	}
 	if *producer == "" || *consumer == "" || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "receipt: usage: statusgen receipt --producer <stream>/<NN> --consumer <stream>/<NN> [--json]")
+		_, _ = fmt.Fprintln(stderr, "receipt: usage: statusgen receipt --producer <stream>/<NN> --consumer <stream>/<NN> [--json]")
 		return 2
 	}
 	streams, _, err := loadHydratedStreams(*root)
 	if err != nil {
-		fmt.Fprintln(stderr, "receipt: could-not-check:", err)
+		_, _ = fmt.Fprintln(stderr, "receipt: could-not-check:", err)
 		return 2
 	}
 	stream, num, _ := strings.Cut(*producer, "/")
@@ -204,7 +204,7 @@ func runReceipt(args []string, out, stderr io.Writer) int {
 		}
 	}
 	if s == nil || num == "" {
-		fmt.Fprintf(stderr, "receipt: could-not-check: no stream %q in %s\n", stream, *root)
+		_, _ = fmt.Fprintf(stderr, "receipt: could-not-check: no stream %q in %s\n", stream, *root)
 		return 2
 	}
 	deriver := receiptDeriverForRun
@@ -223,21 +223,24 @@ func printReceiptOutcome(out io.Writer, o consumerreceipt.Outcome, jsonOut bool)
 	case o.Hold != "":
 		code = 1
 	}
-	if jsonOut {
-		b, _ := json.MarshalIndent(o, "", "  ")
-		fmt.Fprintln(out, string(b))
-		return code
-	}
+	var line string
 	switch {
+	case jsonOut:
+		b, _ := json.MarshalIndent(o, "", "  ")
+		line = string(b) + "\n"
 	case o.Receipt != nil:
 		r := o.Receipt
-		fmt.Fprintf(out, "%s %s -> %s  digest=%s  landing=%s  first-parent=%s  pr=#%d  contract=row %s %s (%s)\n",
+		line = fmt.Sprintf("%s %s -> %s  digest=%s  landing=%s  first-parent=%s  pr=#%d  contract=row %s %s (%s)\n",
 			r.Schema, r.Producer.ID, r.Consumer.ID, r.Digest, r.Delivery.LandingCommit, r.Delivery.FirstParent,
 			r.Delivery.PR, r.Contract.Row, r.Contract.Result, r.Contract.Source)
 	case o.Hold != "":
-		fmt.Fprintf(out, "hold %s (owner: %s) — %s\n", o.Hold, evaluation.HoldOwner(o.Hold), o.Why)
+		line = fmt.Sprintf("hold %s (owner: %s) — %s\n", o.Hold, evaluation.HoldOwner(o.Hold), o.Why)
 	default:
-		fmt.Fprintf(out, "could-not-check %s — %s\n", o.CouldNotCheck, o.Why)
+		line = fmt.Sprintf("could-not-check %s — %s\n", o.CouldNotCheck, o.Why)
+	}
+	if _, err := io.WriteString(out, line); err != nil {
+		// An outcome that never reached the reader is no receipt.
+		return 2
 	}
 	return code
 }

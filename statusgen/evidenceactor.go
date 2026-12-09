@@ -184,11 +184,10 @@ import (
 // statusgen/evidenceattr, shared with the consumer receipt
 // (graph-execution/45). These names keep this package's call sites unchanged.
 type (
-	actorRef             = evidenceattr.ActorRef
-	actorVerdict         = evidenceattr.Verdict
-	blameAuthor          = evidenceattr.Author
-	blameLine            = evidenceattr.Line
-	ambiguousAuthorError = evidenceattr.AmbiguousAuthorError
+	actorRef     = evidenceattr.ActorRef
+	actorVerdict = evidenceattr.Verdict
+	blameAuthor  = evidenceattr.Author
+	blameLine    = evidenceattr.Line
 )
 
 const (
@@ -197,8 +196,6 @@ const (
 	actorHuman    = evidenceattr.Human
 	actorImpostor = evidenceattr.Impostor
 )
-
-var ambiguousAuthor = evidenceattr.AmbiguousAuthor
 
 func githubIdentityFromEmail(email string) (string, int64, bool) {
 	return evidenceattr.GitHubIdentityFromEmail(email)
@@ -243,7 +240,7 @@ func blameLineBearsContent(content string, inComment bool) (bool, bool) {
 // pins no GitHub account and therefore cannot back a row.
 //
 // A line whose commit carries an ambiguous author header (see rawCommitAuthor)
-// is read as the fixed ambiguousAuthor identity, which backs nothing, rather
+// is read as the fixed evidenceattr.AmbiguousAuthor identity, which backs nothing, rather
 // than failing the whole range: this is the lint's lower layer, and an
 // unreadable header must never turn a row's PROBLEM into a could-not-check
 // NOTICE. The verb keeps could-not-check (exit 2), where it fails closed.
