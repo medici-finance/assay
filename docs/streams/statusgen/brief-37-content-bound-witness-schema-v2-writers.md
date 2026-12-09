@@ -16,7 +16,7 @@ issues: [2026, 3105, 3658]
 regression-of: "medici-finance/assay#2304"
 schema: brief-v2
 outcome: none
-version: 4
+version: 5
 authored: "2026-10-20 by the-desk (design brief for the witness-staleness class)"
 gate-why: "It changes what evidence the verifier writes and how the desk loops read it. A writer that records the wrong scope or runs a row with network access while claiming none would feed stale passes to the reader."
 decision-trigger: start
@@ -35,6 +35,9 @@ sources:
   - "delivery-binding D2, ruled option a 2026-10-30: https://github.com/medici-finance/assay/issues/4381#issuecomment-6528600579"
   - "delivery-binding D3, ruled option a 2026-12-09: https://github.com/medici-finance/assay/issues/4380#issuecomment-7560992903"
   - "freshness-checked 2026-12-09 @ 2aadfc28673f; version 4 cites the three rulings, lifts the writer and custody hold they settle, and records that I-1 extends `statusgen delivery-bind --dry-run`"
+  - "fixed-delivery FDV-SUBJECT, FDV-HISTORY and FDV-REUSE, each ruled approve: https://github.com/medici-finance/assay/issues/4380#issuecomment-7563265350"
+  - "the decision request those three answer, with each option's policy delta: https://github.com/medici-finance/assay/issues/4380#issuecomment-7181235866"
+  - "freshness-checked 2026-12-09 @ d46d8b07d6c0; version 5 cites the three fixed-delivery rulings, lifts the waits they settle, and states the policy changes I-2 applies"
 exec-tier: strong
 exec-tier-why: "Two writers in two Go modules, a hermetic runner mode, a forge read on two adapters and a version-skew proof across releases must agree with one reader."
 domain: complicated
@@ -53,6 +56,7 @@ consumers:
   - "docs/consumer-delivery-checks.md: follow-up statusgen/37 (fixed-delivery planning amendment, I-2 re-homed from delivered statusgen/36; implementation owed)"
   - "docs/protected-paths.md: follow-up statusgen/37 (fixed-delivery planning amendment, I-2 re-homed from delivered statusgen/36; implementation owed)"
   - "spec/lifecycle-v1.md: follow-up statusgen/37 (fixed-delivery planning amendment, I-2 re-homed from delivered statusgen/36; implementation owed)"
+  - "docs/contracts.md: follow-up statusgen/37 (S-evidence-coverage and R-original-table-closure rows, per the fixed-delivery rulings; implementation owed)"
   - "statusgen/deliveryfiles.go: follow-up statusgen/37 (fixed-delivery planning amendment, I-2 re-homed from delivered statusgen/36; implementation owed)"
   - "statusgen/autoflip.go: follow-up statusgen/37 (fixed-delivery planning amendment, I-2 re-homed from delivered statusgen/36; implementation owed)"
   - "statusgen/lifecycle.go: follow-up statusgen/37 (fixed-delivery planning amendment, I-2 re-homed from delivered statusgen/36; implementation owed)"
@@ -126,6 +130,7 @@ files:
 - `statusgen/deliveryfiles.go`
 - `spec/lifecycle-v1.md`
 - `docs/protected-paths.md`
+- `docs/contracts.md`
 - `docs/consumer-delivery-checks.md`
 
 facts (source and date in frontmatter):
@@ -172,7 +177,7 @@ Read statusgen/36 in full, then `runVerifyrun`, `treeSHA` and the cell writer in
 - Never rewrite a verify-outcome record, witness record or Evidence row that is on the default branch. The only rewrite allowed is `--bind-cr` replacing a `pending` record and its cell on an unmerged Evidence branch. v1 records are read exactly as today.
 - No tools/desk package computes a digest or parses a Runner cell; it calls the statusgen seams.
 - statusgen/36's v1 guard binds the I-2 work in the amendment below: schema v1 is never loosened, every existing witness is judged exactly as today, and a change that releases any v1 witness that main refuses is a defect.
-- FDV-SUBJECT remains pending. This planning amendment grants no exception to the preceding v1 guard. Only after that decision is ruled under its own unique reply token on the existing decision surface may the named acceptance caller's H-to-D cutover proceed under an explicitly authorized contract amendment. That later amendment must reconcile the applicable Ground rules, Review, pre-mortem and Verify obligations before the affected implementation; it preserves v1 comparison for the same explicit revision. No cutover is described as approved by this PR.
+- FDV-SUBJECT is ruled approve (Fixed-delivery policy rulings, below), and version 5 is the contract amendment the earlier hold required. It reconciles this section, Review and the pre-mortem, and reaches the Verify table through row 11's mutation manifest without editing the table. The delivery-acceptance callers that I-2 names move from current main H to the admitted delivery D under the approved criteria A; health callers keep H. The cutover changes which revision delivery acceptance names, never how a v1 witness is compared with a given revision, so the v1 guard above still holds for the same explicit revision. A missing, ambiguous or forged binding still holds, as I-2 says.
 - If anything is unclear or contradicts repo state, report NEEDS_CONTEXT. Do not guess.
 
 ## Interface contract
@@ -198,8 +203,9 @@ Read statusgen/36 in full, then `runVerifyrun`, `treeSHA` and the cell writer in
 This is a planning amendment under [fixed-delivery
 verification](../../proposals/fixed-delivery-verification/README.md), not runtime implementation or
 activation. Preserve the original Verify table and Evidence. The changed fixed-subject,
-historical-subject and row-reuse policy waits for the precise existing authority decisions; an old
-decision token grants none of these changes. Existing approved work retains its original contract.
+historical-subject and row-reuse policy waited for its own authority decisions. Those are now
+ruled (Fixed-delivery policy rulings, below); an older decision grants none of these changes.
+Existing approved work retains its original contract.
 At pickup, pin this brief/version, the controlling contracts, actual producer/consumer versions and
 open PRs; adapt or hold only the affected slice. No new evaluator, record store, desk, tracer or
 qualification stage is authorized.
@@ -254,15 +260,16 @@ request can deliver the Evidence record rather than the product.
   typed inputs through the existing coverage seam, not another verdict owner. - Own consumer
   checker/range-lint integration for the previously designed symbolic binding. Keep the exact
   first-parent range, declared-route evaluation, nonzero corroboration and unchecked judgments. A
-  bare historical row changes effective subject and needs the approved compatibility policy; an
+  bare historical row changes effective subject. FDV-HISTORY approves that compatibility policy
+  (rulings below): the row's unscoped consumer command is rerun on the admitted subject. An
   empty-diff exit zero cannot become delivery coverage. - Route coverage, auto-flip, reconciliation,
   protected closure/transition audit and all witness-reading callers through admitted D/A and the
   same observation selection. Within one D/A/condition context the last applicable result wins,
   including FAIL or could-not-run; later H health observations cannot replace D proof. Do not search
   backward for a convenient pass. - Own the canonical lifecycle and protected-acceptance policy
   update: compare witness applicability to D, and after an approved command amendment retain
-  unchanged applicable rows while requiring fresh proof for affected rows. Explicitly replace the
-  old full-table/descendant-source requirement only when authorized. Keep the shared resolver's
+  unchanged applicable rows while requiring fresh proof for affected rows. Replace the
+  old full-table/descendant-source requirement as FDV-REUSE authorizes (rulings below). Keep the shared resolver's
   amendment limits as statusgen/40 defines them (chained links, each approved, and the
   per-row column rules), exact approval, independent actor/admission and human gates. - Extend the existing
   reader/caller fixture suites with a wrong delivery, forged binding, changed parent, changed A,
@@ -273,8 +280,8 @@ request can deliver the Evidence record rather than the product.
   `statusgen/witnesswriter-mutations.json` (accept a wrong delivery as D, admit a forged or locally
   created binding, ignore a changed parent, ignore a changed A, let an earlier pass win over a
   same-context later failure or could-not-run, let an unrelated H or E advance replace D proof,
-  route one real caller around admitted D/A, and judge a v1 claim differently for the same explicit
-  revision), each caught by a named test in the statusgen module. Verify row 11 runs `muhar` over
+  route one real caller around admitted D/A, judge a v1 claim differently for the same explicit
+  revision, and the fixed-delivery policy mutants listed under the rulings below), each caught by a named test in the statusgen module. Verify row 11 runs `muhar` over
   that manifest: its baseline run executes those named tests on pristine source, and every mutant
   must be caught, so this brief cannot reach `verified` with I-2 absent. Row 15's consumers check
   corroborates the I-2 paths in `consumers:`.
@@ -314,10 +321,76 @@ What this changes here:
   declared files, and writes no ref. I-1 adds the write path to that command and adds no verb.
   The design record's "new binder verb" is read as this extension.
 
-What these rulings do not settle: the fixed-subject, historical-subject and row-reuse policy
-in the amendment above, and the FDV-SUBJECT hold in Ground rules. Those are separate
-decisions with their own reply tokens, and the D1 and D3 replies keep only their original
-questions. The Verify table and Evidence are unchanged.
+These rulings do not settle the fixed-subject, historical-subject and row-reuse policy in the
+amendment above, or the FDV-SUBJECT hold that Ground rules carried. Those are separate
+decisions, ruled in the next section. The D1 and D3 replies keep only their original questions.
+The Verify table and Evidence are unchanged.
+
+### Fixed-delivery policy rulings — 2026-12-09
+
+The maintainer approved the three fixed-delivery decisions that the amendment above waited on,
+one reply line each, in an unedited comment:
+https://github.com/medici-finance/assay/issues/4380#issuecomment-7563265350
+
+The request those lines answer states each option's policy change:
+https://github.com/medici-finance/assay/issues/4380#issuecomment-7181235866
+
+- **FDV-SUBJECT-20261125: approve.** Delivery acceptance and the `verified` to `done`
+  transition use the authenticated delivery D and the exact approved criteria A, while CI keeps
+  checking current main H. The resolver identifies D independently of any test result, and
+  execution W and recording E stay separate from D. I-2 applies it in two documents, in the same
+  change as the callers that enforce it:
+  - `spec/lifecycle-v1.md`, evidence coverage: for delivery acceptance, the item's revision is
+    the admitted D under approved A, not the checked-out revision (on the model-lane flip, the
+    main tip). How a witness's applicability is compared with a revision does not change; it is
+    compared with D.
+  - `docs/contracts.md`, S-evidence-coverage: "valid at the item's revision" means, for
+    delivery acceptance, valid at the admitted D under approved A. The owner is unchanged and
+    receives D as its explicit revision.
+- **FDV-HISTORY-20261125: approve.** Review and verification may bind open historical work to
+  its original delivery through a bounded chronological replay of eligible first-parent
+  boundaries and independently corroborated review context. This is I-1's historical
+  binding-production path, and the historical classes in the proposal apply. An unscoped
+  consumer command is rerun on the admitted subject; a binding never re-credits an earlier
+  result. More than one plausible delivery, a wrong explicit range, unprovable provenance or a
+  changed obligation still takes the existing amendment or repair path. Completed records are
+  preserved. This changes no row's Command text, and D3 keeps its original question.
+  statusgen/38 keeps the compatibility assessment and backfill it owns.
+- **FDV-REUSE-20261125: approve.** After an approved acceptance transition, only affected or
+  unproven rows need fresh evidence, and execution against the admitted D counts even when D
+  predates the amendment. I-2 applies it in two documents and the shared audit, in one change:
+  - `docs/protected-paths.md`: each rule that every original row needs a fresh witness at or
+    after the amendment becomes this rule. A retained row keeps evidence only if that evidence
+    independently applies to D and A. An affected or unproven row needs a fresh result whose
+    execution follows the exact human approval of the changed criteria and which records its
+    actual execution revision. A later applicable failure holds credit.
+  - `docs/contracts.md`, R-original-table-closure: its "every original witness" freshness
+    requirement becomes the same rule.
+  - The shared transition audit in `statusgen/acceptancetransition.go` stops requiring each
+    original row's execution revision to descend from the amendment. It proves execution after
+    approval from recorded execution provenance instead, because D may predate the amendment.
+
+  The allowed amendment scope does not change, including the exact approval that a combined
+  Command and Expect correction needs under statusgen/40. Every other identity, environment,
+  admission and closure gate stays.
+
+What this changes here:
+
+- The FDV-SUBJECT hold in Ground rules is lifted.
+- The I-2 acceptance route adds these mutants to the planned
+  `statusgen/witnesswriter-mutations.json`, each caught by a named test in the statusgen module, so
+  that Verify row 11 reaches them: evaluate a health caller at D instead of H; credit an affected
+  row without a fresh result; credit a retained row whose evidence does not apply to D and A;
+  credit a rerun whose execution precedes the exact approval of the changed criteria; bind
+  historical work that has more than one plausible delivery; and credit a bare historical
+  consumer row with a result not rerun on the admitted subject.
+- The three policy documents change in I-2's implementation, together with the code that
+  enforces them. This amendment edits none of them, so none describes behaviour the tools do not
+  have yet.
+
+What these rulings do not settle: any correction policy beyond the successor rule in I-1, the
+activation of the binding job and its tag ruleset (the maintainer's), and the default-runner
+Human decision above. The Verify table and Evidence are unchanged.
 
 ### Existing task obligations
 
@@ -366,6 +439,10 @@ Named tests, fixtures and the mutation manifest are planned deliverables. A miss
 - A desk reader keeps its own interpretation, or treats an unknown version as a pass. Caught by rows 8 (all four reader packages) and 9.
 - An older desk release counts a v2 record as a pass. Caught by row 10.
 - A guard can never fire. Caught by row 11.
+- The fixed-subject cutover changes the v1 comparison instead of the subject, or moves a health caller to D. Caught by the I-2 mutants under row 11.
+- Row reuse credits a retained row whose evidence does not apply to D and A, or an affected row without a fresh result after the exact approval. Caught by the FDV-REUSE mutants under row 11.
+- A historical binding picks one of several plausible deliveries. Caught by the FDV-HISTORY mutant under row 11.
+- A policy document changes ahead of, or without, the code that enforces it. Caught by review.
 
 ## Evidence
 
@@ -382,4 +459,8 @@ Gate: human. The reviewer answers which single control stands between a run with
 - a `cr` written without forge verification, or bound by an identity other than the record's `runner`;
 - a hermetic claim proven only by argument inspection.
 - a hermetic run whose git config is writable inside the container, holds credentials, or includes another file;
-- a passing witness written for a required path missing from the working tree.
+- a passing witness written for a required path missing from the working tree;
+- a delivery-acceptance caller still evaluated at H, or a health caller moved to D;
+- a change to `spec/lifecycle-v1.md`, `docs/contracts.md` or `docs/protected-paths.md` that lands without the code that enforces it, or the reverse;
+- a retained row credited without evidence that applies to D and A, or an affected row credited without a fresh run after the exact approval;
+- a historical binding chosen among several plausible deliveries without the existing review route.

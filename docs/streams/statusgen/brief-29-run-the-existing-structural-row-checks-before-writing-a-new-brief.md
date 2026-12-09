@@ -20,11 +20,13 @@ sources:
   - "delivery-binding D2, ruled option a 2026-10-30: https://github.com/medici-finance/assay/issues/4381#issuecomment-6528600579"
   - "delivery-binding D3, ruled option a 2026-12-09: https://github.com/medici-finance/assay/issues/4380#issuecomment-7560992903"
   - "freshness-checked 2026-12-09 @ 2aadfc28673f; version 3 cites the three rulings for the I-4 slice and records that I-1 extends `statusgen delivery-bind --dry-run`"
+  - "fixed-delivery FDV-SUBJECT, FDV-HISTORY and FDV-REUSE, each ruled approve: https://github.com/medici-finance/assay/issues/4380#issuecomment-7563265350"
+  - "freshness-checked 2026-12-09 @ d46d8b07d6c0; version 4 cites the three fixed-delivery rulings and lifts the wait they settle for the I-4 slice"
 exec-tier: strong
 exec-tier-why: "Cross-artifact classification, rewrite semantics and consumer verification must agree."
 domain: complicated
 outcome: none
-version: 3
+version: 4
 id: 11564430-4dfa-4343-8c70-057c17b3eb1d
 gate-why: "Changes tooling behavior relied on by adopters. Human sign-off confirms the new authoring or repair behavior preserves historical evidence and the existing closure gates."
 decision-trigger: start
@@ -108,8 +110,9 @@ Hold the change; no sign-off is inferred.
 This is a planning amendment under [fixed-delivery
 verification](../../proposals/fixed-delivery-verification/README.md), not runtime implementation or
 activation. Preserve the original Verify table and Evidence. The changed fixed-subject,
-historical-subject and row-reuse policy waits for the precise existing authority decisions; an old
-decision token grants none of these changes. Existing approved work retains its original contract.
+historical-subject and row-reuse policy waited for its own authority decisions. Those are now
+ruled (Fixed-delivery policy rulings, below); an older decision grants none of these changes.
+Existing approved work retains its original contract.
 At pickup, pin this brief/version, the controlling contracts, actual producer/consumer versions and
 open PRs; adapt or hold only the affected slice. No new evaluator, record store, desk, tracer or
 qualification stage is authorized.
@@ -163,9 +166,31 @@ existing bare-form rows as they are. It waits on no decision. It still waits, as
 says, for statusgen/37 to release a compatible reader and writer. The binder that guidance names
 is `statusgen delivery-bind`: statusgen/37's I-1 extends its existing `--dry-run` and adds no verb.
 
-What these rulings do not settle: the fixed-subject, historical-subject and row-reuse policy in
-the amendment above. Those are separate decisions with their own reply tokens, and the D1 and D3
-replies keep only their original questions. The Verify table and Evidence are unchanged.
+These rulings do not settle the fixed-subject, historical-subject and row-reuse policy in the
+amendment above. Those are separate decisions, ruled in the next section. The D1 and D3 replies
+keep only their original questions. The Verify table and Evidence are unchanged.
+
+### Fixed-delivery policy rulings — 2026-12-09
+
+The maintainer approved the three fixed-delivery decisions that the amendment above waited on,
+one reply line each, in an unedited comment:
+https://github.com/medici-finance/assay/issues/4380#issuecomment-7563265350
+
+statusgen/37 states each policy change and applies it in I-2. For I-4 they mean the following.
+
+- **FDV-SUBJECT-20261125: approve.** Delivery acceptance uses the authenticated delivery D under
+  the exact approved criteria A, and CI keeps checking current main. The context assessment at
+  the ready flip still checks the prospective attribution and binding contract and the approved
+  criteria the post-merge rows will be accepted against. It still grants no Verify acceptance.
+- **FDV-HISTORY-20261125: approve.** Open historical work may be bound to its original delivery
+  by bounded replay. That path is statusgen/37's I-1, and statusgen/38 owns the compatibility
+  assessment, so the bullet above that leaves historical rows to /38 stands. I-4 still never
+  bulk rewrites original commands.
+- **FDV-REUSE-20261125: approve.** Row reuse after an approved acceptance transition changes the
+  closure audit, which statusgen/37 owns. It changes nothing in I-4.
+
+I-4 now waits on no fixed-delivery decision; its one remaining wait is the release named in the
+delivery-binding section above. The Verify table and Evidence are unchanged.
 
 ### Existing task obligations
 
