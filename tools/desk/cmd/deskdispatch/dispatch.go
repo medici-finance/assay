@@ -268,6 +268,14 @@ func dispatch(o dispatchOpts) error {
 	if plan.pickup, err = pickupAdmit(o); err != nil {
 		return err
 	}
+	// CONSUMER RECEIPT — before the claim (receiptpickup.go): every handoff receipt that admits
+	// this consumer is derived again against current main; a stale or wrong-consumer one holds.
+	if plan.receipts, err = receiptPickupAdmit(plan.gateOpts(o)); err != nil {
+		return err
+	}
+	for _, r := range plan.receipts {
+		o.say("%s", receiptSummary(r))
+	}
 	if err := resolveResume(o, &plan); err != nil {
 		return err
 	}
@@ -911,6 +919,9 @@ type dispatchPlan struct {
 	dl deliverable
 	// pickup is the admitted context recheck (pickup.go), or nil when no receipt was given.
 	pickup *pickupResult
+	// receipts are the consumer receipts the pickup derived again and admitted
+	// (receiptpickup.go), or nil when no handoff edge admits this brief.
+	receipts []receiptHandoff
 	// followUpOf is the MERGED PR a --rework dispatch follows up (0 = not a follow-up). Set by
 	// applyFollowUp, pre-claim, so the worktree branch and the prompt agree. followUpPartial marks a
 	// fresh dispatch following a declared `covers: partial` merged PR (#8364) rather than a rework.

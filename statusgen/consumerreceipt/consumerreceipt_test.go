@@ -1,0 +1,389 @@
+package consumerreceipt
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/medici-finance/assay/statusgen/evaluation"
+	"github.com/medici-finance/assay/statusgen/evidenceattr"
+)
+
+// consumerreceipt_test.go — consumer-receipt-v1 derivation (graph-execution/45) over real git
+// fixture repositories: a merge-commit delivery, an Evidence row committed by the id-pinned
+// verifier, and every way the receipt must be refused instead.
+
+const (
+	fxProducerPath = "docs/streams/ge/brief-01-producer.md"
+	fxProducer     = "ge/01"
+	fxConsumer     = "ge/02"
+	fxVerifier     = "assay-verifier"
+	fxVerifierID   = 4242
+)
+
+type fxAuthor struct{ name, email string }
+
+var (
+	fxImpl      = fxAuthor{"impl-bot", "impl-bot@example.invalid"}
+	fxVerify    = fxAuthor{fxVerifier + "[bot]", "4242+" + fxVerifier + "[bot]@users.noreply.github.com"}
+	fxLoginOnly = fxAuthor{fxVerifier + "[bot]", fxVerifier + "[bot]@users.noreply.github.com"}
+	fxOtherID   = fxAuthor{fxVerifier + "[bot]", "5151+" + fxVerifier + "[bot]@users.noreply.github.com"}
+)
+
+func fxPolicy() evidenceattr.Policy {
+	return evidenceattr.Policy{Verifier: evidenceattr.ActorRef{Login: fxVerifier, ID: fxVerifierID}}
+}
+
+func fxHandoffs() []evaluation.Handoff {
+	return []evaluation.Handoff{{Consumer: fxConsumer, Needs: "the record shape", Contract: "2"}}
+}
+
+// fxRepo is a git fixture repository with a main branch.
+type fxRepo struct {
+	t    *testing.T
+	root string
+}
+
+func newFxRepo(t *testing.T) *fxRepo {
+	t.Helper()
+	r := &fxRepo{t: t, root: t.TempDir()}
+	r.git(fxImpl, "init", "-q", "-b", "main")
+	return r
+}
+
+func (r *fxRepo) git(a fxAuthor, args ...string) string {
+	r.t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
+	cmd.Dir = r.root
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME="+a.name, "GIT_AUTHOR_EMAIL="+a.email,
+		"GIT_COMMITTER_NAME="+a.name, "GIT_COMMITTER_EMAIL="+a.email)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		r.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (r *fxRepo) write(rel, body string) {
+	r.t.Helper()
+	p := filepath.Join(r.root, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *fxRepo) read(rel string) string {
+	r.t.Helper()
+	b, err := os.ReadFile(filepath.Join(r.root, rel))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return string(b)
+}
+
+// commit stages everything and commits it as a; it returns the new commit.
+func (r *fxRepo) commit(a fxAuthor, msg string) string {
+	r.t.Helper()
+	r.git(a, "add", "-A")
+	r.git(a, "commit", "-q", "--allow-empty", "-m", msg)
+	return r.git(a, "rev-parse", "HEAD")
+}
+
+// deliver lands a branch as a merge commit of PR n; touch edits the producer brief on the branch
+// when set. It returns the merge commit and the branch head.
+func (r *fxRepo) deliver(n int, touch func(string) string) (merge, head string) {
+	r.t.Helper()
+	br := "feat-" + strings.Repeat("x", n%5+1)
+	r.git(fxImpl, "checkout", "-q", "-b", br)
+	r.write("code/f"+string(rune('a'+n%26))+".go", "package code\n")
+	if touch != nil {
+		r.write(fxProducerPath, touch(r.read(fxProducerPath)))
+	}
+	head = r.commit(fxImpl, "feat: deliver")
+	r.git(fxImpl, "checkout", "-q", "main")
+	r.git(fxImpl, "merge", "-q", "--no-ff", br, "-m", "Merge pull request #"+itoa(n)+" from example/"+br)
+	r.git(fxImpl, "branch", "-q", "-D", br)
+	return r.git(fxImpl, "rev-parse", "HEAD"), head
+}
+
+// addRow appends an Evidence row line, committed by a.
+func (r *fxRepo) addRow(a fxAuthor, row string) string {
+	r.t.Helper()
+	r.write(fxProducerPath, r.read(fxProducerPath)+row+"\n")
+	return r.commit(a, "evidence: row")
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for ; n > 0; n /= 10 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+	}
+	return string(b)
+}
+
+const fxBrief = `---
+brief: ge/01
+version: 1
+handoffs:
+  - consumer: ge/02
+    needs: the record shape
+    contract: "2"
+---
+
+# producer
+
+## Verify
+
+| # | Class | Command | Expect |
+|---|---|---|---|
+| 1 | check | true | exit 0 |
+| 2 | check | true | exit 0 |
+
+## Evidence
+
+| # | Result | Runner |
+|---|---|---|
+`
+
+// fxBase is a repository whose producer brief exists on main and whose delivery, PR #7, has
+// landed as a merge commit.
+func fxBase(t *testing.T) (r *fxRepo, base, landing, branchHead string) {
+	r = newFxRepo(t)
+	r.write(fxProducerPath, fxBrief)
+	base = r.commit(fxImpl, "brief: producer")
+	landing, branchHead = r.deliver(7, nil)
+	return r, base, landing, branchHead
+}
+
+func fxRow(id, result, sha, suffix string) string {
+	return "| " + id + " | " + result + " | " + fxVerifier + " @ " + sha[:12] + suffix + " |"
+}
+
+func fxInput(r *fxRepo, commit string) Input {
+	return Input{Root: r.root, ProducerID: fxProducer, ProducerPath: fxProducerPath, ConsumerID: fxConsumer,
+		Handoffs: fxHandoffs(), Delivery: Resolved{State: Delivered, PR: 7, Commit: commit}, Policy: fxPolicy()}
+}
+
+// regression: graph-execution/45 — one receipt names the landing commit and its first parent
+func TestConsumerReceiptDerive(t *testing.T) {
+	r, base, landing, branchHead := fxBase(t)
+	r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+	head := r.git(fxImpl, "rev-parse", "HEAD")
+
+	for _, from := range []struct{ name, commit string }{{"merge commit", landing}, {"branch head", branchHead}} {
+		t.Run(from.name, func(t *testing.T) {
+			out := Derive(fxInput(r, from.commit))
+			if out.Receipt == nil {
+				t.Fatalf("no receipt: hold=%q could-not-check=%q why=%s", out.Hold, out.CouldNotCheck, out.Why)
+			}
+			rc := *out.Receipt
+			if rc.Schema != Schema || rc.Producer.ID != fxProducer || rc.Producer.Version != "1" {
+				t.Errorf("schema/producer = %s %+v", rc.Schema, rc.Producer)
+			}
+			if rc.Consumer.ID != fxConsumer || rc.Consumer.Needs != "the record shape" {
+				t.Errorf("consumer = %+v", rc.Consumer)
+			}
+			if rc.Delivery.PR != 7 || rc.Delivery.LandingCommit != landing {
+				t.Errorf("delivery = %+v, want PR 7 landing %s", rc.Delivery, landing)
+			}
+			if rc.Delivery.FirstParent != base {
+				t.Errorf("first parent = %s, want the landing commit's first parent %s (not the branch head %s)",
+					rc.Delivery.FirstParent, base, branchHead)
+			}
+			if rc.Contract.Row != "2" || rc.Contract.Result != "pass" || rc.Contract.Source != ContractSource {
+				t.Errorf("contract = %+v", rc.Contract)
+			}
+			if rc.MainHead != head {
+				t.Errorf("main head = %s, want %s", rc.MainHead, head)
+			}
+			if !DigestRe.MatchString(rc.Digest) || rc.Digest != rc.Seal() {
+				t.Errorf("digest %q is not the record's seal %q", rc.Digest, rc.Seal())
+			}
+			obs := out.Observation()
+			if obs.State != evaluation.StateSatisfied || obs.Digest != rc.Digest || obs.Landing != landing {
+				t.Errorf("observation = %+v", obs)
+			}
+		})
+	}
+	t.Run("digest covers every field", func(t *testing.T) {
+		rc := *Derive(fxInput(r, landing)).Receipt
+		alt := rc
+		alt.Delivery.FirstParent = landing
+		if alt.Seal() == rc.Seal() {
+			t.Error("the digest does not cover the first parent")
+		}
+	})
+}
+
+// regression: graph-execution/45 — every refused receipt is one hold code with its owner
+func TestConsumerReceiptHolds(t *testing.T) {
+	type tc struct {
+		name   string
+		build  func(t *testing.T) Input
+		hold   string // the hold code, or "" for a receipt
+		reason string // the could-not-check reason when no hold and no receipt
+	}
+	cases := []tc{
+		{"no delivery", func(t *testing.T) Input {
+			r, _, _, _ := fxBase(t)
+			in := fxInput(r, "")
+			in.Delivery = Resolved{State: NoDelivery, Why: "no merged pull request"}
+			return in
+		}, evaluation.HoldAwaitingDelivery, ""},
+		{"partial delivery", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			in := fxInput(r, landing)
+			in.Delivery.State = Partial
+			return in
+		}, evaluation.HoldAwaitingDelivery, ""},
+		{"no contract row", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			return fxInput(r, landing)
+		}, evaluation.HoldAwaitingContractRun, ""},
+		{"row by a non-verifier identity", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxImpl, fxRow("2", "pass", landing, ""))
+			return fxInput(r, landing)
+		}, evaluation.HoldAwaitingContractRun, ""},
+		{"row against another commit", func(t *testing.T) Input {
+			r, _, landing, branchHead := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", branchHead, ""))
+			return fxInput(r, landing)
+		}, evaluation.HoldAwaitingContractRun, ""},
+		{"login claimed without the id", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxLoginOnly, fxRow("2", "pass", landing, ""))
+			return fxInput(r, landing)
+		}, evaluation.HoldAwaitingContractRun, ""},
+		{"login with another id", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxOtherID, fxRow("2", "pass", landing, ""))
+			return fxInput(r, landing)
+		}, evaluation.HoldAwaitingContractRun, ""},
+		{"dirty runner", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, "+dirty"))
+			return fxInput(r, landing)
+		}, evaluation.HoldAwaitingContractRun, ""},
+		{"unknown runner", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, "+unknown"))
+			return fxInput(r, landing)
+		}, evaluation.HoldAwaitingContractRun, ""},
+		{"implementer row in a verifier-owned section", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("1", "pass", landing, ""))
+			r.addRow(fxImpl, fxRow("2", "pass", landing, ""))
+			return fxInput(r, landing)
+		}, evaluation.HoldAwaitingContractRun, ""},
+		{"row rewritten to another subject", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "fail", landing, ""))
+			r.write(fxProducerPath, strings.Replace(r.read(fxProducerPath), "| 2 | fail |", "| 2 | pass |", 1))
+			r.commit(fxImpl, "evidence: fix row")
+			return fxInput(r, landing)
+		}, evaluation.HoldAwaitingContractRun, ""},
+		{"same-name check run from another App", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			in := fxInput(r, landing)
+			in.OfferedChecks = []CheckRun{{Name: "Verify row 2", App: "other-app", SHA: landing, Conclusion: "success"}}
+			in.OfferedResult, in.OfferedDigest = "pass", "cr1-0123456789abcdef01234567"
+			return in
+		}, evaluation.HoldAwaitingContractRun, ""},
+		{"contract failed", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "fail", landing, ""))
+			return fxInput(r, landing)
+		}, evaluation.HoldContractFailed, ""},
+		{"version bump", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+			r.write(fxProducerPath, strings.Replace(r.read(fxProducerPath), "version: 1", "version: 2", 1))
+			r.commit(fxImpl, "brief: bump version")
+			return fxInput(r, landing)
+		}, evaluation.HoldReceiptStale, ""},
+		{"revert", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+			r.git(fxImpl, "revert", "--no-edit", "-m", "1", landing)
+			return fxInput(r, landing)
+		}, evaluation.HoldReceiptStale, ""},
+		{"later delivery", func(t *testing.T) Input {
+			r, _, first, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", first, ""))
+			second, _ := r.deliver(9, func(s string) string { return strings.Replace(s, "# producer", "# producer\n\nRevised.", 1) })
+			in := fxInput(r, second)
+			in.Delivery.PR = 9
+			return in
+		}, evaluation.HoldReceiptStale, ""},
+		{"another consumer", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+			in := fxInput(r, landing)
+			in.ConsumerID = "ge/03"
+			return in
+		}, evaluation.HoldReceiptWrongConsumer, ""},
+		{"unreadable forge", func(t *testing.T) Input {
+			r, _, _, _ := fxBase(t)
+			in := fxInput(r, "")
+			in.Delivery = Resolved{State: Unreadable, Why: "forge read failed"}
+			return in
+		}, "", "delivery-unreadable"},
+		{"no-id roster entry", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+			in := fxInput(r, landing)
+			in.Policy.Verifier.ID = 0
+			return in
+		}, "", ReasonVerifierNotIDPinned},
+		{"GitLab verifier", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+			in := fxInput(r, landing)
+			in.Policy.GitLab = true
+			return in
+		}, "", ReasonVerifierNotIDPinned},
+		{"unrelated pending release check", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+			in := fxInput(r, landing)
+			in.OfferedChecks = []CheckRun{{Name: "release", App: "release-app", SHA: landing, Conclusion: "pending"}}
+			return in
+		}, "", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out := Derive(c.build(t))
+			obs := out.Observation()
+			switch {
+			case c.hold != "":
+				if out.Receipt != nil || out.Hold != c.hold {
+					t.Fatalf("hold = %q (receipt %v, could-not-check %q), want %q; why: %s", out.Hold, out.Receipt != nil, out.CouldNotCheck, c.hold, out.Why)
+				}
+				if evaluation.HoldOwner(out.Hold) == "" || obs.State != evaluation.StateUnsatisfied {
+					t.Errorf("hold %q has no owner or observation %+v is not unsatisfied", out.Hold, obs)
+				}
+			case c.reason != "":
+				if out.Receipt != nil || out.Hold != "" || out.CouldNotCheck != c.reason {
+					t.Fatalf("could-not-check = %q (hold %q, receipt %v), want %q; why: %s", out.CouldNotCheck, out.Hold, out.Receipt != nil, c.reason, out.Why)
+				}
+				if obs.State != evaluation.StateCouldNotCheck || obs.Hold != "" {
+					t.Errorf("observation %+v carries a hold code or a state other than could-not-check", obs)
+				}
+			default:
+				if out.Receipt == nil {
+					t.Fatalf("no receipt: hold=%q could-not-check=%q why=%s", out.Hold, out.CouldNotCheck, out.Why)
+				}
+			}
+		})
+	}
+}

@@ -483,6 +483,12 @@ func TestHistoryGitIsolated(t *testing.T) {
 		map[string]bool{"rawCommitAuthor": true, "parseRawAuthor": true, "blameEvidenceAuthors": true}) {
 		t.Error(leak)
 	}
+	// regression: graph-execution/45 moved the blame and commit-author reads into
+	// evidenceattr, shared with the consumer receipt; the guard follows them.
+	for _, leak := range historyGitLeaks(t, fset, filepath.Join("evidenceattr", "evidenceattr.go"), nil,
+		map[string]bool{"CommitAuthor": true, "ParseRawAuthor": true, "BlameAuthors": true, "BlameLinesAt": true}) {
+		t.Error(leak)
+	}
 	// The independence-override recorder read (measured-status/05) is a provenance
 	// read of the same kind: blame picks the commit, then that commit's author.
 	for _, leak := range historyGitLeaks(t, fset, "gitinfo.go", nil,

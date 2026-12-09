@@ -66,22 +66,22 @@ func TestGithubIdentityFromEmail(t *testing.T) {
 // re-registered by somebody else must NOT match.
 func TestActorRefMatchesPrefersID(t *testing.T) {
 	pinned := actorRef{Login: "assay-verifier-app", ID: 300000005}
-	if !pinned.matches("assay-verifier-app", 300000005) {
+	if !pinned.Matches("assay-verifier-app", 300000005) {
 		t.Error("the pinned identity must match itself")
 	}
-	if pinned.matches("assay-verifier-app", 999) {
+	if pinned.Matches("assay-verifier-app", 999) {
 		t.Error("SAME LOGIN, DIFFERENT ACCOUNT must not match a pinned ref — that is the " +
 			"login-re-registration case the id exists to refuse")
 	}
-	if !pinned.matches("anything-else", 300000005) {
+	if !pinned.Matches("anything-else", 300000005) {
 		t.Error("the id is the comparison; the display login is not consulted when pinned")
 	}
 
 	unpinned := actorRef{Login: "assay-verifier-app"}
-	if !unpinned.matches("ASSAY-VERIFIER-APP", 42) {
+	if !unpinned.Matches("ASSAY-VERIFIER-APP", 42) {
 		t.Error("an unpinned ref falls back to a case-insensitive login match")
 	}
-	if unpinned.matches("someone-else", 42) {
+	if unpinned.Matches("someone-else", 42) {
 		t.Error("an unpinned ref must still reject a different login")
 	}
 }

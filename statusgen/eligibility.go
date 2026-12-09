@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/evaluation"
@@ -63,6 +65,7 @@ func evaluationStreams(streams []*Stream) []evaluation.Stream {
 				Depends:               b.Depends,
 				Gates:                 evaluationEdges(b.Gates),
 				Feathers:              evaluationEdges(b.Feathers),
+				Handoffs:              evaluationHandoffs(b.Handoffs),
 				HumanGatePassRecorded: humanGatedVerifyPassed(b),
 			})
 		}
@@ -126,6 +129,7 @@ func evaluateEligibility(streams []*Stream, reg *graphRepos, root string) map[st
 		Streams:  evaluationStreams(streams),
 		Registry: evaluationRegistry(reg),
 		Siblings: siblingLookup(root),
+		Receipts: observeReceipts(streams),
 	})
 }
 
@@ -154,4 +158,87 @@ func eligibilityForStreams(streams []*Stream) map[string]Eligibility {
 		}
 	}
 	return out
+}
+
+// receiptSatisfiedDeps maps each consumer to the producers whose depends: edge
+// the evaluator satisfied with a consumer receipt (graph-execution/45). It is
+// nil, and the evaluator is not run, when no brief declares `handoffs:`, so a
+// tree without handoffs is read exactly as before. flow.go reads it so lead
+// time agrees with the board and the drive frontier.
+func receiptSatisfiedDeps(streams []*Stream) map[string]map[string]bool {
+	if !anyHandoffs(streams) {
+		return nil
+	}
+	out := map[string]map[string]bool{}
+	for id, e := range eligibilityForStreams(streams) {
+		for _, h := range e.Handoffs {
+			if h.State != StateSatisfied {
+				continue
+			}
+			if out[id] == nil {
+				out[id] = map[string]bool{}
+			}
+			out[id][h.Producer] = true
+		}
+	}
+	return out
+}
+
+func anyHandoffs(streams []*Stream) bool {
+	for _, s := range streams {
+		for _, b := range s.Briefs {
+			if len(b.Handoffs) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// HandoffVerdict is the evaluator's decision on one handoff edge.
+type HandoffVerdict = evaluation.HandoffVerdict
+
+// deliveryWaits lists every todo consumer a handoff edge holds or admits, in
+// consumer then producer order.
+func deliveryWaits(streams []*Stream, elig map[string]Eligibility) []HandoffVerdict {
+	var out []HandoffVerdict
+	for _, s := range streams {
+		for _, b := range s.Briefs {
+			if b.Status != "todo" {
+				continue
+			}
+			out = append(out, elig[s.Name+"/"+b.Num].Handoffs...)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Consumer != out[j].Consumer {
+			return out[i].Consumer < out[j].Consumer
+		}
+		return out[i].Producer < out[j].Producer
+	})
+	return out
+}
+
+// receiptDigests joins the digests of the receipts that admitted a brief.
+func receiptDigests(e Eligibility) string {
+	var ds []string
+	for _, h := range e.Handoffs {
+		if h.State == StateSatisfied && h.Digest != "" {
+			ds = append(ds, h.Digest)
+		}
+	}
+	return strings.Join(ds, ",")
+}
+
+// deliveryWaitCells renders one handoff edge's receipt-or-hold, owner and next
+// act for the board and the --eligibility emitter.
+func deliveryWaitCells(h HandoffVerdict) (state, owner, next string) {
+	switch {
+	case h.State == StateSatisfied:
+		return fmt.Sprintf("receipt `%s` @ `%s` (row %s %s)", h.Digest, shortSHA(h.Landing), h.Contract, h.Result), "consumer's worker", h.Next
+	case h.Hold != "":
+		return "`" + h.Hold + "`", h.Owner, h.Next
+	default:
+		return fmt.Sprintf("could-not-check (`%s`)", h.Reason), "—", h.Next
+	}
 }

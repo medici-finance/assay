@@ -244,6 +244,24 @@ work-start-to-first-commit measurement); "eligible_to_start" is a *replayed* ins
 live one — a brief-history append still never writes an "eligible now" record the moment its
 last dependency clears.
 
+### 3.7.1 The handoff edge (graph-execution/45)
+
+A producer brief (brief-v2 and later) may declare `handoffs:`, a list of
+`{consumer, needs, contract}` entries. Each names one consumer brief, the one line it builds
+on, and the producer Verify row that proves it. The lint requires the contract row to be in
+the producer's own Verify table and the consumer to list the producer in its own `depends:`;
+under brief-v1 the key is a parse PROBLEM. The handoff is an extra satisfaction path for that
+one `depends:` edge, not a new edge type and not a new lifecycle state.
+
+The evaluator decides the edge from the caller's receipt observation (`EligibilityInput.Receipts`),
+never from the forge. A valid `consumer-receipt-v1` receipt satisfies the edge; a hold carries
+exactly one code and owner; no observation is `could-not-check` with the reason
+`receipt-unavailable-offline`. Every other `depends:` edge, every `gates:` entry, a human gate,
+milestone holds and every release gate are evaluated exactly as before — a receipt satisfies
+none of them. `flow.go` starts a receipt-satisfied edge's clock at the producer's first
+delivered transition, and the drive frontier reads the same verdict, so lead time and the
+frontier agree with the board.
+
 ### 3.8 Milestone start requirements (milestone-support/05)
 
 A `brief-v4` brief's `requires-milestones` entries are resolved over the combined
