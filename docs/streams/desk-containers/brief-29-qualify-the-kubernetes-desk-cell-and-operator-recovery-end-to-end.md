@@ -174,7 +174,8 @@ receipt or a receipt for a different consumer must leave pickup held. Keep an un
 release qualification visibly pending throughout. Report each outcome separately so
 a successful two-role handoff is reusable evidence while the five-role, recovery and
 adoption obligations retain their own results. If the selected profile lacks the receipt
-or pickup capability, record that gap with its owner and leave this journey unqualified.
+or pickup capability, record that gap against graph-execution/44, which owns the
+receipt, its holds and the pickup recheck, and leave this journey unqualified.
 
 ## Verify
 
