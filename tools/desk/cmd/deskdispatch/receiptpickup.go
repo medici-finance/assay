@@ -7,7 +7,8 @@ package main
 // consumer-receipt-v1 for the producer's landed delivery, before the producer is verified.
 // The board admits the consumer on that receipt. Pickup does not trust the board's word,
 // the caller's word or anything carried in the request: it derives every receipt that
-// admits this consumer again, against current main, through `statusgen --eligibility
+// admits this consumer again, against main as this checkout last fetched it (pickup does
+// not fetch), through `statusgen --eligibility
 // --consumer-receipts --forge --json`, and
 //
 //   - admits a consumer whose every handoff edge still holds a current receipt, printing
@@ -193,8 +194,8 @@ func frontmatterHasKey(path, key string) bool {
 
 func holdReceipt(format string, a ...any) error {
 	return deskkit.Refused(fmt.Sprintf("%s — step %s: %s. Nothing was claimed and no worktree was created; this is a delay, "+
-		"not a verdict. The receipt was derived again against current main; a receipt or digest supplied with the "+
-		"request is never read.", receiptHeldMarker, stepClaimAcquire, fmt.Sprintf(format, a...)))
+		"not a verdict. The receipt was derived again against main as this checkout last fetched it; a receipt or "+
+		"digest supplied with the request is never read.", receiptHeldMarker, stepClaimAcquire, fmt.Sprintf(format, a...)))
 }
 
 // receiptDigests is the dispatch record's consumer_receipt_digest value, "" when none.
@@ -219,7 +220,7 @@ func writeConsumerReceipts(b *strings.Builder, o dispatchOpts, rs []receiptHando
 	}
 	b.WriteString("\n## Consumer receipt\n\n")
 	b.WriteString("This brief starts from a producer's landed delivery before that producer is verified. deskdispatch " +
-		"derived each receipt again against current main before the claim and admitted it.\n\n")
+		"derived each receipt again before the claim, against main as its checkout last fetched it, and admitted it.\n\n")
 	for _, r := range rs {
 		fmt.Fprintf(b, "- `%s`: producer %s, landing commit `%s`, contract row %s %s\n", r.Digest, r.Producer, r.Landing, r.Contract, r.Result)
 	}

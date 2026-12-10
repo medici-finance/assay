@@ -130,8 +130,8 @@ prevent). It weighs:
   `contract-failed`, `receipt-stale`, `receipt-wrong-consumer`); offline it is
   `could-not-check` and the consumer waits as before. A receipt never satisfies a `gates:`
   entry, a human gate or a release gate. Before claim, `deskdispatch` derives the receipt
-  again against current main and ignores any receipt carried with the request. The board's
-  "Waiting on a delivery" section lists each such edge.
+  again against main as its checkout last fetched it, and ignores any receipt carried with
+  the request. The board's "Waiting on a delivery" section lists each such edge.
 
 **When the claim read fails, the board says so.** Claim exclusion needs `git ls-remote
 origin`; when that times out or errors, Next-up is an *unfiltered superset* — it lists briefs

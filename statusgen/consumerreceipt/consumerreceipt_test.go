@@ -165,6 +165,44 @@ func fxBase(t *testing.T) (r *fxRepo, base, landing, branchHead string) {
 	return r, base, landing, branchHead
 }
 
+const (
+	fxShared     = "code/shared.txt"
+	fxSharedBody = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nl12\n"
+)
+
+// fxModifyDelivery lands PR 7 as a delivery that adds code/fh.go and modifies a file
+// that existed before it, with the verifier's passing contract row.
+func fxModifyDelivery(t *testing.T) (r *fxRepo, landing string) {
+	r = newFxRepo(t)
+	r.write(fxProducerPath, fxBrief)
+	r.write(fxShared, fxSharedBody)
+	r.commit(fxImpl, "brief: producer")
+	r.git(fxImpl, "checkout", "-q", "-b", "feat")
+	r.write("code/fh.go", "package code\n")
+	r.write(fxShared, strings.Replace(fxSharedBody, "l9\n", "l9 delivered\n", 1))
+	r.commit(fxImpl, "feat: deliver")
+	r.git(fxImpl, "checkout", "-q", "main")
+	r.git(fxImpl, "merge", "-q", "--no-ff", "feat", "-m", "Merge pull request #7 from example/feat")
+	r.git(fxImpl, "branch", "-q", "-D", "feat")
+	landing = r.git(fxImpl, "rev-parse", "HEAD")
+	r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+	return r, landing
+}
+
+// fxRevertViaPR reverts landing on a side branch under a message that names neither the
+// landing commit nor its PR, then merges that branch to main as PR 10.
+func fxRevertViaPR(r *fxRepo, landing string) {
+	r.t.Helper()
+	r.git(fxImpl, "checkout", "-q", "-b", "undo")
+	r.git(fxImpl, "revert", "--no-commit", "-m", "1", landing)
+	r.commit(fxImpl, "Back out the producer change")
+	r.git(fxImpl, "checkout", "-q", "main")
+	r.write("code/other.txt", "unrelated\n")
+	r.commit(fxImpl, "other: unrelated change")
+	r.git(fxImpl, "merge", "-q", "--no-ff", "undo", "-m", "Merge pull request #10 from example/undo")
+	r.git(fxImpl, "branch", "-q", "-D", "undo")
+}
+
 func fxRow(id, result, sha, suffix string) string {
 	return "| " + id + " | " + result + " | " + fxVerifier + " @ " + sha[:12] + suffix + " |"
 }
@@ -345,6 +383,52 @@ func TestConsumerReceiptHolds(t *testing.T) {
 			r.git(fxImpl, "revert", "--no-edit", "-m", "1", landing)
 			return fxInput(r, landing)
 		}, evaluation.HoldReceiptStale, ""},
+		// regression: graph-execution/45 — a revert that lands through a pull request sits on
+		// the merged branch, not main's first-parent chain, and neither its message nor the
+		// merge title need name the landing commit or the delivering PR (the #5090 shape).
+		{"revert through a merged pull request", func(t *testing.T) Input {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+			fxRevertViaPR(r, landing)
+			return fxInput(r, landing)
+		}, evaluation.HoldReceiptStale, ""},
+		// regression: graph-execution/45 — the revert's hunks match the delivery's reversed
+		// even after an unrelated edit elsewhere in the same file moved their line numbers.
+		{"revert of a modified file after an unrelated edit", func(t *testing.T) Input {
+			r, landing := fxModifyDelivery(t)
+			r.write(fxShared, "top\n"+r.read(fxShared))
+			r.commit(fxImpl, "shared: unrelated edit")
+			fxRevertViaPR(r, landing)
+			return fxInput(r, landing)
+		}, evaluation.HoldReceiptStale, ""},
+		// regression: graph-execution/45 — a revert split over commits, none of which undoes the
+		// whole delivery, still leaves main without any of the delivery's changes.
+		{"revert split over commits", func(t *testing.T) Input {
+			r, landing := fxModifyDelivery(t)
+			r.write(fxShared, fxSharedBody)
+			r.commit(fxImpl, "shared: back to the old text")
+			r.git(fxImpl, "rm", "-q", "code/fh.go")
+			r.commit(fxImpl, "code: drop the new file")
+			return fxInput(r, landing)
+		}, evaluation.HoldReceiptStale, ""},
+		// regression: graph-execution/45 — the producer brief is not part of what a revert must
+		// undo: its Evidence rows grow after landing, so it never returns to its old text.
+		{"revert of a delivery that also edited the producer brief", func(t *testing.T) Input {
+			r := newFxRepo(t)
+			r.write(fxProducerPath, fxBrief)
+			r.commit(fxImpl, "brief: producer")
+			landing, _ := r.deliver(7, func(s string) string { return strings.Replace(s, "# producer", "# producer\n\nDelivered.", 1) })
+			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+			r.git(fxImpl, "rm", "-q", "code/fh.go")
+			r.commit(fxImpl, "code: back out the delivery")
+			return fxInput(r, landing)
+		}, evaluation.HoldReceiptStale, ""},
+		{"later edit to a delivered file", func(t *testing.T) Input {
+			r, landing := fxModifyDelivery(t)
+			r.write(fxShared, r.read(fxShared)+"more\n")
+			r.commit(fxImpl, "shared: extend")
+			return fxInput(r, landing)
+		}, "", ""},
 		{"later delivery", func(t *testing.T) Input {
 			r, _, first, _ := fxBase(t)
 			r.addRow(fxVerify, fxRow("2", "pass", first, ""))

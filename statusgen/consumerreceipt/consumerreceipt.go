@@ -233,10 +233,10 @@ func Derive(in Input) Outcome {
 		return hold(evaluation.HoldReceiptStale, fmt.Sprintf(
 			"producer version changed from %q at landing %s to %q on main", lv, short(landing), version))
 	}
-	if rv, err := g.revertAfter(landing, head, in.Delivery.PR); err != nil {
+	if why, err := g.revertAfter(landing, head, in.ProducerPath, in.Delivery.PR); err != nil {
 		return unchecked("main-unreadable", err.Error())
-	} else if rv != "" {
-		return hold(evaluation.HoldReceiptStale, fmt.Sprintf("commit %s on main reverts the delivery", short(rv)))
+	} else if why != "" {
+		return hold(evaluation.HoldReceiptStale, why)
 	}
 
 	if in.Policy.Unavailable != "" {
@@ -557,25 +557,167 @@ func (g gitReader) earlierDelivery(sha, landing string) bool {
 	return found
 }
 
-// revertAfter returns a first-parent commit after landing that reverts it.
-func (g gitReader) revertAfter(landing, head string, pr int) (string, error) {
+// revertAfter describes how main undoes the delivery after landing, or returns ""
+// when it does not. A revert can land on a pull request's side branch under any
+// merge title, so every commit in landing..head is read, side branches included,
+// and a revert is recognised three ways:
+//   - a commit's message is git's own revert of the landing commit or of the
+//     delivering pull request's merge;
+//   - a commit's own change (against its first parent) is the inverse of the
+//     delivery's change on every path the delivery changed;
+//   - main's head holds every one of those paths as it was before the landing.
+//
+// The producer brief is left out of the path set: its Evidence rows grow after
+// landing by design, so its content never returns to the pre-landing text.
+func (g gitReader) revertAfter(landing, head, producerPath string, pr int) (string, error) {
+	before, err := g.firstParent(landing)
+	if err != nil {
+		return "", err
+	}
+	commits, err := g.repo.CommitRange(landing, head)
+	if err != nil {
+		return "", err
+	}
 	prMerge := fmt.Sprintf("Revert \"Merge pull request #%d ", pr)
-	rv := ""
-	err := g.walkFirstParent(head, func(c string) (bool, error) {
-		if c == landing {
+	for _, c := range commits {
+		if strings.Contains(c.Message, "This reverts commit "+landing) || (pr > 0 && strings.Contains(c.Message, prMerge)) {
+			return fmt.Sprintf("commit %s on main reverts the delivery", short(c.ID)), nil
+		}
+	}
+	undo, err := g.deliveryUndo(landing, before, producerPath)
+	if err != nil || len(undo) == 0 {
+		return "", err
+	}
+	for _, c := range commits {
+		if len(c.Parents) == 0 {
+			continue
+		}
+		inv, err := g.inverts(c.Parents[0], c.ID, landing, before, undo)
+		if err != nil {
+			return "", err
+		}
+		if inv {
+			return fmt.Sprintf("commit %s on main undoes the delivery's change", short(c.ID)), nil
+		}
+	}
+	left, err := g.repo.DiffNameStatus(head, before)
+	if err != nil {
+		return "", err
+	}
+	for _, ch := range left {
+		if _, ok := undo[ch.Path]; ok {
+			return "", nil
+		}
+	}
+	return fmt.Sprintf("main at %s holds none of the delivery's changes", short(head)), nil
+}
+
+// deliveryUndo is the change that would undo the delivery, path by path: the
+// change from the landing commit back to its first parent, without the
+// producer brief. Each path maps to its status in that change.
+func (g gitReader) deliveryUndo(landing, before, producerPath string) (map[string]string, error) {
+	changes, err := g.repo.DiffNameStatus(landing, before)
+	if err != nil {
+		return nil, err
+	}
+	undo := map[string]string{}
+	for _, ch := range changes {
+		if ch.Path != producerPath {
+			undo[ch.Path] = ch.Status
+		}
+	}
+	return undo, nil
+}
+
+// inverts reports whether commit c's own change against parent undoes the
+// delivery on every path in undo: the same status on each path, a re-added
+// or renamed-back path restored to its pre-landing content, and a modified
+// path either restored exactly or changed by the delivery's patch reversed.
+func (g gitReader) inverts(parent, c, landing, before string, undo map[string]string) (bool, error) {
+	for p := range undo {
+		// cheap skip: a path c leaves as it was rules c out without a tree diff.
+		x, errX := g.repo.TreeishID(parent, p)
+		y, errY := g.repo.TreeishID(c, p)
+		if errX == nil && errY == nil && x == y {
 			return false, nil
 		}
-		body, err := g.repo.CommitMessage(c)
+	}
+	changes, err := g.repo.DiffNameStatus(parent, c)
+	if err != nil {
+		return false, err
+	}
+	got := make(map[string]string, len(changes))
+	for _, ch := range changes {
+		got[ch.Path] = ch.Status
+	}
+	for p, status := range undo {
+		if got[p] != status {
+			return false, nil
+		}
+		switch status {
+		case "D":
+		case "M":
+			same, err := g.reversesPatch(parent, c, landing, before, p)
+			if err != nil || !same {
+				return false, err
+			}
+		default: // "A", "R": the path comes back with its pre-landing content
+			now, err := g.repo.TreeishID(c, p)
+			if err != nil {
+				return false, err
+			}
+			was, err := g.repo.TreeishID(before, p)
+			if err != nil {
+				return false, err
+			}
+			if now != was {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
+}
+
+// reversesPatch reports whether c's change to path p is the delivery's change
+// to p reversed: the file restored exactly, or the same hunks with their line
+// numbers moved by unrelated edits elsewhere in the file.
+func (g gitReader) reversesPatch(parent, c, landing, before, p string) (bool, error) {
+	ids := make([]string, 4)
+	for i, rev := range []string{c, before, parent, landing} {
+		id, err := g.repo.TreeishID(rev, p)
 		if err != nil {
 			return false, err
 		}
-		if strings.Contains(body, "This reverts commit "+landing) || (pr > 0 && strings.Contains(body, prMerge)) {
-			rv = c
-			return false, nil
-		}
+		ids[i] = id
+	}
+	if ids[0] == ids[1] && ids[2] == ids[3] {
 		return true, nil
-	})
-	return rv, err
+	}
+	theirs, err := g.repo.FileDiff(parent, c, p)
+	if err != nil {
+		return false, err
+	}
+	reversed, err := g.repo.FileDiff(landing, before, p)
+	if err != nil {
+		return false, err
+	}
+	return hunks(theirs) == hunks(reversed), nil
+}
+
+// hunks is a unified patch without its object ids and hunk line numbers.
+func hunks(patch string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(patch, "\n") {
+		switch {
+		case strings.HasPrefix(line, "index "):
+			continue
+		case strings.HasPrefix(line, "@@"):
+			line = "@@"
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 func short(s string) string {

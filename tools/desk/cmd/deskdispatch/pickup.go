@@ -46,9 +46,26 @@ type pickupResult struct {
 	findings                               []contexthandoff.Finding
 }
 
-// pickupAdmit rechecks the dispatch's context receipt against its snapshot. It returns nil
-// when no receipt was given.
-func pickupAdmit(o dispatchOpts) (*pickupResult, error) {
+// pickupAdmit is the pickup assessment before the claim. It rechecks the dispatch's
+// context receipt against its snapshot (contextPickupAdmit), then derives again every
+// consumer receipt that admits this brief against main (receiptPickupAdmit,
+// receiptpickup.go). gate is o carrying the plan's brief key. A hold from either stops
+// the dispatch here, never after a launch.
+func pickupAdmit(o, gate dispatchOpts) (*pickupResult, []receiptHandoff, error) {
+	ctx, err := contextPickupAdmit(o)
+	if err != nil {
+		return nil, nil, err
+	}
+	receipts, err := receiptPickupAdmit(gate)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ctx, receipts, nil
+}
+
+// contextPickupAdmit rechecks the dispatch's context receipt against its snapshot. It
+// returns nil when no receipt was given.
+func contextPickupAdmit(o dispatchOpts) (*pickupResult, error) {
 	snap, rcpt := strings.TrimSpace(o.contextSnapshot), strings.TrimSpace(o.contextReceipt)
 	if snap == "" && rcpt == "" {
 		return nil, nil

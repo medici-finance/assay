@@ -263,14 +263,11 @@ func dispatch(o dispatchOpts) error {
 	if err != nil {
 		return err
 	}
-	// CONTEXT PICKUP — before the claim and before any child process (pickup.go): a receipt
-	// that must be reconciled or cannot be confirmed holds here, never after a launch.
-	if plan.pickup, err = pickupAdmit(o); err != nil {
-		return err
-	}
-	// CONSUMER RECEIPT — before the claim (receiptpickup.go): every handoff receipt that admits
-	// this consumer is derived again against current main; a stale or wrong-consumer one holds.
-	if plan.receipts, err = receiptPickupAdmit(plan.gateOpts(o)); err != nil {
+	// PICKUP — before the claim (pickup.go): a context receipt that must be reconciled or
+	// cannot be confirmed holds here, before any child process; then every consumer receipt
+	// that admits this brief is derived again against main, and a stale or wrong-consumer
+	// one holds here too, never after a launch.
+	if plan.pickup, plan.receipts, err = pickupAdmit(o, plan.gateOpts(o)); err != nil {
 		return err
 	}
 	for _, r := range plan.receipts {

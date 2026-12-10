@@ -247,3 +247,21 @@ func printReceiptOutcome(out io.Writer, o consumerreceipt.Outcome, jsonOut bool)
 
 // enableConsumerReceipts wires the live deriver for this run.
 func enableConsumerReceipts() { receiptDeriverForRun = liveReceiptDeriver }
+
+// armConsumerReceipts wires --consumer-receipts for the run. main calls it before
+// the first sub-command that reads the evaluator, so --flow, --next-up,
+// --eligibility and the board read the same observations. It arms only with
+// --forge, because a receipt reads the forge. --drive-snapshot is offline by
+// contract, so it refuses the flag instead of silently deriving nothing.
+func armConsumerReceipts(receipts, forge, driveSnapshot bool) error {
+	if !receipts {
+		return nil
+	}
+	if driveSnapshot {
+		return fmt.Errorf("--consumer-receipts reads the forge; --drive-snapshot is offline and does not take it")
+	}
+	if forge {
+		enableConsumerReceipts()
+	}
+	return nil
+}

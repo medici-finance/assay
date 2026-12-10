@@ -7774,8 +7774,8 @@ dispatch), `pr`, `session_tag`, `tier` (`--tier`, recorded as its canonical lowe
 dispatch-instruction text the prompt quoted, null when it quoted none;
 `docs/cellctl-role-context.md` §"Dispatched agents"). A dispatch that a consumer receipt admitted
 adds `consumer_receipt_digest`: the comma-joined `consumer-receipt-v1`
-digests deskdispatch derived again against current main at pickup. Every other line omits the
-key.
+digests deskdispatch derived again at pickup, against main as its checkout last fetched it.
+Every other line omits the key.
 
 - A frontmatter value that is absent, unreadable or outside its grammar or vocabulary is
   null, never guessed and never recorded as the text it was.
