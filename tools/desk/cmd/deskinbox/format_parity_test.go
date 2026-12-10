@@ -393,6 +393,18 @@ func TestParityWalk(t *testing.T) {
 			k:    0, n: 1,
 		},
 		{
+			// #8629: numbered options opening with `(a)`/`(b)` labels take the labels as their
+			// ids in Go; the walk renders the text, label kept, byte-identical to the oracle.
+			name: "numbered options with lettered labels",
+			it: jqItem{
+				Repo: "example-org/example-repo", Number: 13, Title: "Labels",
+				URL: "https://example.invalid/issues/13", CreatedAt: createdAt,
+				Labels: []jqLabel{{Name: "needs-decision"}},
+			},
+			body: "## Options\n1. **(a) Approve the entry** (recommended)\n2. **(b) Reject it**\n",
+			k:    0, n: 1,
+		},
+		{
 			// The parse now lives in deskkit: a marked option whose text
 			// cleans to empty is dropped (and so is its mark), a fifth list line is never read,
 			// and numeric ids are re-lettered A–D like letters.

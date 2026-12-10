@@ -67,6 +67,58 @@ func TestParseDecisionOptions(t *testing.T) {
 	}
 }
 
+// labelledAsk is the shape of the ask in #8629's case: a bold Options label, numbered
+// options that open with a lettered label, and a bold Reply shape label after them.
+const labelledAsk = "Decision needed.\n\n**Options** (recommended default first):\n\n" +
+	"1. **(a) Approve an audited entry** for this one call.\n   - Cost: one reviewed line.\n" +
+	"2. **(b) Reject the subprocess**, and derive it in-process.\n   - A larger change.\n\n" +
+	"**Reply shape.** `a`, or `b`, on this issue.\n\n1. not an option\n2. nor this\n\n### Evidence\n"
+
+// regression: #8629
+func TestOptionsLetteredLabels(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		letters    []string
+		texts      []string
+	}{
+		{"bold label, numbered (a)/(b)", labelledAsk, []string{"A", "B"},
+			[]string{"(a) Approve an audited entry for this one call.", "(b) Reject the subprocess, and derive it in-process."}},
+		{"heading, numbered (a)/(b)", "## Options\n1. (a) Ship\n2. (b) Return\n", []string{"A", "B"}, []string{"(a) Ship", "(b) Return"}},
+		{"a partial labelling keeps the numbers", "## Options\n1. (a) Ship\n2. Return\n",
+			[]string{"1", "2"}, []string{"(a) Ship", "Return"}},
+		{"a repeated label keeps the numbers", "## Options\n1. (a) Ship\n2. (a) Return\n",
+			[]string{"1", "2"}, []string{"(a) Ship", "(a) Return"}},
+		{"a lettered list keeps its own letters", "## Options\nA. (b) Ship\nB. (a) Return\n",
+			[]string{"A", "B"}, []string{"(b) Ship", "(a) Return"}},
+		{"bold label ends at the next bold label", "**Options:**\n1. Ship\n\n**Notes.**\n2. Not offered\n",
+			[]string{"1"}, []string{"Ship"}},
+		{"bold word in prose is not the label", "**Optionsfoo** here\n1. Ship\n", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ParseDecisionOptions(tc.body)
+			if !reflect.DeepEqual(got.Letters, tc.letters) || !reflect.DeepEqual(got.Texts, tc.texts) {
+				t.Fatalf("letters %q texts %q, want %q %q", got.Letters, got.Texts, tc.letters, tc.texts)
+			}
+		})
+	}
+	// A lower-case letter is a ruling only as the whole reply.
+	for _, tc := range []struct{ body, ruling, want string }{
+		{labelledAsk, "a", "A"},
+		{labelledAsk, "b.", "B"},
+		{labelledAsk, "A", "A"},
+		{labelledAsk, "1", DecisionPickUnparsed},
+		{labelledAsk, "a — approve it", DecisionPickUnparsed},
+		{labelledAsk, "a\nship it", DecisionPickUnparsed},
+		{labelledAsk, "c", DecisionPickUnparsed},
+		{decBody, "b", "B"},
+	} {
+		r := decComment(90, fixtureBlessLogin, fixtureBlessID, "2026-10-02T10:00:00Z", tc.ruling)
+		if picked, _ := ParseRulingPick(tc.body, []Comment{r}, -1, 0, r); picked != tc.want {
+			t.Fatalf("ruling %q: picked %q, want %q", tc.ruling, picked, tc.want)
+		}
+	}
+}
+
 // regression: #2849 — the marker grammar the jq oracle's `recmark` states: trailing
 // punctuation ends a marker, adjacent markers each count, ASCII whitespace only, and the
 // cut takes a dash separator with it. TestParityWalk pins the oracle to the same answers.
