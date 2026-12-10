@@ -118,6 +118,20 @@
         }
       }
     },
+    "handoffs": {
+      "description": "OPTIONAL (brief-v2 and every schema that inherits its rules; graph-execution/45): producer handoffs. Each entry names one `consumer` brief (it must list this brief in its own `depends:`), `needs` (one line: what the consumer builds on) and `contract` (the `#` id of this brief's Verify row that proves it). That consumer's depends: edge on this brief is then satisfied by a valid consumer receipt (consumer-receipt-v1) before this brief is verified; no other edge is. Refused under brief-v1. Each entry is a closed object.",
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["consumer", "needs", "contract"],
+        "properties": {
+          "consumer": { "type": "string" },
+          "needs": { "type": "string" },
+          "contract": { "type": ["string", "integer"] }
+        }
+      }
+    },
     "title": {
       "description": "One-line human title.",
       "type": "string"

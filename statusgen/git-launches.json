@@ -354,9 +354,9 @@
       "owner": "statusgen/library_metadata.go — canonical metadata adapter"
     },
     "s073": {
-      "operation": "historyGit(root, \"blame\", \"--line-porcelain\",\n\t\"-L\", fmt.Sprintf(\"%d,%d\", start, end), \"--\", rel)",
-      "why": "Provenance blame retains native execution. TestBlameNativeBoundary reproduces different introducing-commit assignments for a synthetic repeated-line history with the pinned go-git engine. Working-tree callers also require uncommitted-line attribution absent from the upstream committed-blob API. No decoded library author is substituted for the existing raw-header identity authority.",
-      "owner": "statusgen/evidenceactor.go — blameEvidenceAuthors caller maintainer"
+      "operation": "historyGit(root, append(args, \"--\", rel)...)",
+      "why": "Provenance blame retains native execution. TestBlameNativeBoundary reproduces different introducing-commit assignments for a synthetic repeated-line history with the pinned go-git engine. Working-tree callers also require uncommitted-line attribution absent from the upstream committed-blob API. No decoded library author is substituted for the existing raw-header identity authority. The one site serves both the working-tree Evidence-actor read and the consumer receipt's read at a main-head commit (graph-execution/45).",
+      "owner": "statusgen/evidenceactor.go — blameEvidenceOutput maintainer (callers: blameEvidenceAuthors, the consumer receipt)"
     },
     "s074": {
       "operation": "isShallowRepository(root)",
@@ -1471,8 +1471,8 @@
       "reason": "s070"
     },
     {
-      "key": "evidenceactor.go::blameEvidenceAuthors::seam#1",
-      "expression": "historyGit(root, \"blame\", \"--line-porcelain\",\n\t\"-L\", fmt.Sprintf(\"%d,%d\", start, end), \"--\", rel)",
+      "key": "evidenceactor.go::blameEvidenceOutput::seam#1",
+      "expression": "historyGit(root, append(args, \"--\", rel)...)",
       "disposition": "retained",
       "reason": "s073"
     },

@@ -158,6 +158,9 @@ type Brief struct {
 	// NEVER a hold: an unsatisfied or could-not-check feathers: edge is
 	// reported as a NOTICE only (verdict eligible-with-notice).
 	Feathers []GraphEdge
+	// Handoffs are the producer's `handoffs:` entries (graph-execution/45),
+	// wired from BriefFile for the eligibility evaluator; nil without the key.
+	Handoffs []BriefHandoff
 	// Value is the optional brief-v1 `value:` field — low | med | high, "" when
 	// absent (treated as med). A Next-up score input:
 	// the explicit worth of a brief, separate from priority and staleness.
