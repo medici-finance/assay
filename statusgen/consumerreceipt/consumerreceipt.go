@@ -567,10 +567,11 @@ func (g gitReader) earlierDelivery(sha, landing string) bool {
 //     delivery's change on every path the delivery changed;
 //   - main's head holds every one of those paths as it was before the landing.
 //
-// The compared path set is the delivery's own change without its process
-// documents (deliveryUndo): the producer brief, whose Evidence rows grow after
-// landing by design, and the stream documents under docs/streams/, which a
-// revert pull request routinely keeps and later pull requests edit again.
+// The compared path set is the delivery's own change without the paths main's
+// own process rewrites after landing (deliveryUndo): the producer brief, whose
+// Evidence rows grow by design; the stream documents under docs/streams/, which
+// a revert pull request routinely keeps and later pull requests edit again; and
+// the delivery's changelog fragment, which every release cut deletes.
 func (g gitReader) revertAfter(landing, head, producerPath string, pr int) (string, error) {
 	before, err := g.firstParent(landing)
 	if err != nil {
@@ -619,38 +620,55 @@ func (g gitReader) revertAfter(landing, head, producerPath string, pr int) (stri
 // board README, sibling briefs and stream registers a delivery may also edit.
 const streamDocs = "docs/streams/"
 
+// changelogDir holds the per-pull-request changelog fragments, flat under it.
+// The release cut aggregates them and deletes every one, so a delivery's own
+// fragment leaves main within days whether or not the delivery is reverted.
+const changelogDir = "changelog/"
+
+// isFragment reports whether p is a changelog fragment the release cut deletes:
+// a top-level changelog/<slug>.md other than the directory's README.
+func isFragment(p string) bool {
+	rest, ok := strings.CutPrefix(p, changelogDir)
+	return ok && rest != "README.md" && strings.HasSuffix(rest, ".md") && !strings.Contains(rest, "/")
+}
+
 // deliveryUndo is the change that would undo the delivery, path by path: the
 // change from the landing commit back to its first parent, each path mapped to
-// its status in that change. It is the first non-empty of three sets:
-//   - the delivered paths outside docs/streams/ (the producer brief is under it);
-//   - for a delivery that changed only stream documents, those paths without
-//     the producer brief;
-//   - for a delivery that changed only the producer brief, that brief.
+// its status in that change. Every delivered path falls in exactly one of four
+// sets, and the first non-empty one is compared:
+//   - the delivered paths that main's process does not rewrite;
+//   - the stream documents under docs/streams/, without the producer brief;
+//   - the producer brief;
+//   - the changelog fragments.
 //
 // So a revert that keeps the stream-document edits is judged on the paths it
-// does undo, and no delivery that changed a path is left with nothing to judge.
+// does undo, a release cut that deletes the fragment neither hides a later
+// revert nor reads as one, and no delivery that changed a path is left with
+// nothing to judge.
 func (g gitReader) deliveryUndo(landing, before, producerPath string) (map[string]string, error) {
 	changes, err := g.repo.DiffNameStatus(landing, before)
 	if err != nil {
 		return nil, err
 	}
-	outside, docs, all := map[string]string{}, map[string]string{}, map[string]string{}
+	sets := [4]map[string]string{{}, {}, {}, {}}
 	for _, ch := range changes {
-		all[ch.Path] = ch.Status
+		i := 0
 		switch {
 		case ch.Path == producerPath:
+			i = 2
 		case strings.HasPrefix(ch.Path, streamDocs):
-			docs[ch.Path] = ch.Status
-		default:
-			outside[ch.Path] = ch.Status
+			i = 1
+		case isFragment(ch.Path):
+			i = 3
 		}
+		sets[i][ch.Path] = ch.Status
 	}
-	for _, set := range []map[string]string{outside, docs} {
+	for _, set := range sets {
 		if len(set) > 0 {
 			return set, nil
 		}
 	}
-	return all, nil
+	return sets[0], nil
 }
 
 // inverts reports whether commit c's own change against parent undoes the

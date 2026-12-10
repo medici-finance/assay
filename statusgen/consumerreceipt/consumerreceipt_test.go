@@ -288,6 +288,17 @@ func (r *fxRepo) gitOut(args ...string) (string, error) {
 	return string(out), err
 }
 
+const fxFragment = "changelog/feat-producer.md"
+
+// fxReleaseCut commits what a release cut does to changelog/: it aggregates the fragments into
+// CHANGELOG.md and deletes them.
+func fxReleaseCut(r *fxRepo) {
+	r.t.Helper()
+	r.write("CHANGELOG.md", "## v1.0.0\n\n- delivered\n")
+	r.git(fxImpl, "rm", "-q", fxFragment)
+	r.commit(fxImpl, "docs(changelog): aggregate fragments under v1.0.0, clear changelog/")
+}
+
 // fxLookalike delivers path beside a stream README edit, then reverts path alone.
 func fxLookalike(path string) func(t *testing.T) Input {
 	return func(t *testing.T) Input {
@@ -525,6 +536,38 @@ func TestConsumerReceiptHolds(t *testing.T) {
 		// look-alike prefix stays in it, so its revert is seen while the README edit is kept.
 		{"revert of a docs/streams-x path", fxLookalike("docs/streams-x/notes.md"), evaluation.HoldReceiptStale, ""},
 		{"revert of a nested docs/streams path", fxLookalike("src/docs/streams/a.go"), evaluation.HoldReceiptStale, ""},
+		// regression: graph-execution/45 — a release cut deletes the delivery's changelog fragment, so
+		// a later revert pull request of the code cannot restore it; the revert is still seen after
+		// a later edit to a delivered file stops main's head matching the pre-landing state.
+		{"revert after a release cut", func(t *testing.T) Input {
+			r, landing := fxDeliverFiles(t, map[string]string{fxShared: fxSharedBody},
+				map[string]string{"code/fh.go": "package code\n", fxShared: strings.Replace(fxSharedBody, "l9\n", "l9 delivered\n", 1),
+					fxFragment: "- delivered\n"})
+			fxReleaseCut(r)
+			fxUndoViaPR(r, map[string]string{"code/fh.go": "", fxShared: fxSharedBody})
+			r.write(fxShared, r.read(fxShared)+"more\n")
+			r.commit(fxImpl, "shared: extend")
+			return fxInput(r, landing)
+		}, evaluation.HoldReceiptStale, ""},
+		// regression: graph-execution/45 — a release cut that deletes the fragment of a delivery
+		// whose other paths are stream documents does not read as a revert.
+		{"release cut after a stream-docs delivery", func(t *testing.T) Input {
+			r, landing := fxDeliverFiles(t,
+				map[string]string{fxReadme: "| ge/01 | todo |\n"},
+				map[string]string{fxReadme: "| ge/01 | implemented |\n", fxFragment: "- delivered\n"})
+			fxReleaseCut(r)
+			return fxInput(r, landing)
+		}, "", ""},
+		// regression: graph-execution/45 — a delivery that changed only its fragment is judged on
+		// that fragment, never on an empty set that could not read as reverted.
+		{"revert of a fragment-only delivery", func(t *testing.T) Input {
+			r, landing := fxDeliverFiles(t, nil, map[string]string{fxFragment: "- delivered\n"})
+			fxUndoViaPR(r, map[string]string{fxFragment: ""})
+			return fxInput(r, landing)
+		}, evaluation.HoldReceiptStale, ""},
+		// regression: graph-execution/45 — only a top-level changelog/<slug>.md is a fragment: a
+		// nested path stays compared, so its revert is seen while the README edit is kept.
+		{"revert of a nested changelog path", fxLookalike("changelog/notes/a.md"), evaluation.HoldReceiptStale, ""},
 		{"later edit to a delivered file", func(t *testing.T) Input {
 			r, landing := fxModifyDelivery(t)
 			r.write(fxShared, r.read(fxShared)+"more\n")
