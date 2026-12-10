@@ -64,7 +64,7 @@ component list, build/run topology, and open questions.
 | 32 | [Qualify the compatibility Kubernetes desk cell](brief-32-qualify-the-compatibility-kubernetes-desk-cell.md) | 9 | M | todo | — | — |
 | 33 | [Automatic desk instances and desired population through the shared runtime](brief-33-automatic-desk-instances-and-desired-population-through-the-shared-runtime.md) | 11 | M | todo | — | — |
 | 34 | [Project secrets reach dispatched worker and verifier windows, never an untrusted head](brief-34-project-secrets-reach-dispatched-windows.md) | 9 | M | implemented | — | — |
-| 35 | [Cell dev-env file contract — one coordinator-owned file per cell, names declared by Verify rows](brief-35-cell-dev-env-file-contract.md) | 1 | M | todo | — | — |
+| 35 | [Cell dev-env file contract — one coordinator-owned file per cell, names declared by Verify rows](brief-35-cell-dev-env-file-contract.md) | 1 | M | implemented | — | — |
 | 36 | [Verifier admits only declared dev-env names, attests names and digest, redacts values](brief-36-verifier-admits-declared-dev-env-names.md) | 2 | M | todo | — | — |
 | 37 | [cellctl projects the cell dev-env file path to each role and gives the coordinator its write verb](brief-37-cellctl-projects-dev-env-file.md) | 2 | M | todo | — | — |
 | 38 | [Desk skills and docker guidance adopt the cell dev-env file](brief-38-desk-skills-adopt-the-cell-dev-env-file.md) | 3 | S | todo | — | — |
