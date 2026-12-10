@@ -717,3 +717,5 @@
 {"ts":"2026-12-05T13:38:22Z","brief":"derived-board/12","from":"verified","to":"done","sha":"18c295fd7649d2044a138f491ec9550334c27385"}
 {"ts":"2026-12-05T13:38:22Z","brief":"desk-tools/58","from":"verified","to":"done","sha":"18c295fd7649d2044a138f491ec9550334c27385"}
 {"ts":"2026-12-06T18:05:14Z","brief":"verifyrun-services/02","from":"todo","to":"implemented","sha":"f4544ce61e9ebee0b4a5ed4129900528264fdd29"}
+{"ts":"2026-12-09T18:08:52Z","brief":"graph-execution/44","from":"","to":"todo","sha":"f6dd6e132fb4f37ea59535a9979a5c23eb69830d"}
+{"ts":"2026-12-09T20:59:31Z","brief":"graph-execution/45","from":"","to":"todo","sha":"82aa66968e6acdd362ac0c54142c554af52984fc"}
