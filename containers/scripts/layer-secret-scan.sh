@@ -430,6 +430,32 @@ known_label_match() { # <scanned file> <whole detected match>
   esac
 }
 
+# The pinned Codex executable (containers/codex-runtime, @openai/codex 0.171.0
+# for linux-x64) also packs public literals together. One match there starts
+# with the GitHub fine-grained token prefix and runs into the public
+# environment variable names that follow it in the upstream credential broker,
+# then two bytes of the next literal. The ruling on #8644 qualifies exactly
+# that match, after independent corroboration. It passes only in a layer file
+# where the image path, the file's sha256 and the whole match are all exact.
+# Any other match in that file still fails, as does this match in other
+# content, at another path, or in the image config or build history. A new
+# Codex build changes the digest and fails the scan until it is corroborated
+# and ruled on again. The prefix is split for the reason given above.
+CODEX_PATH=/opt/assay/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+CODEX_SHA256=b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0
+codex_match() { # <scanned file> <whole detected match>
+  _codex_path="$(image_path "$1")" || return 1
+  [ "$_codex_path" = "$CODEX_PATH" ] || return 1
+  [ "$2" = "github_pat_"GITHUB_TOKENGH_ENTERPRISE_TOKENGITHUB_ENTERPRISE_TOKENsk ] \
+    || return 1
+  if command -v sha256sum >/dev/null 2>&1; then
+    _codex_sum="$(sha256sum < "$1")" || cannot_scan "cannot hash $_codex_path"
+  else
+    _codex_sum="$(shasum -a 256 < "$1")" || cannot_scan "cannot hash $_codex_path"
+  fi
+  [ "${_codex_sum%% *}" = "$CODEX_SHA256" ]
+}
+
 label() {
   # Human-readable surface name for a hit path. A layer file names its path in
   # the image AND the layer blob that carries it, since one path may now be
@@ -466,6 +492,7 @@ while IFS= read -r hf; do
   bad_match=false
   while IFS= read -r sample; do
     known_label_match "$hf" "$sample" && continue
+    codex_match "$hf" "$sample" && continue
     bad_match=true
     break
   done < "$WORK/matches"

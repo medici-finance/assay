@@ -217,6 +217,40 @@ label_mutant label-anywhere 'pr-new unrelated path'
 label_mutant label-surface 'pr-new build history'
 label_mutant label-first 'pr-new generic key after label'
 
+# regression: #8644 — each key of the qualified Codex site is needed, and a
+# qualified match does not end the scan of its file.
+# shellcheck disable=SC2016
+{
+swap codex-path \
+  '  [ "$_codex_path" = "$CODEX_PATH" ] || return 1' \
+  '  :'
+swap codex-span \
+  '    || return 1' \
+  '    || :'
+swap codex-digest \
+  '  [ "${_codex_sum%% *}" = "$CODEX_SHA256" ]' \
+  '  :'
+swap codex-first \
+  '    codex_match "$hf" "$sample" && continue' \
+  '    codex_match "$hf" "$sample" && break'
+}
+
+codex_mutant() { # <mutant> <assertion that must catch it>
+  LAYER_SECRET_SCAN="$WORK/$1.sh" sh "$HERE/layer-secret-scan.codex.test.sh" \
+    > "$WORK/out.$1" 2>&1
+  _rc=$?
+  if [ "$_rc" -ne 1 ] || ! grep -qF "FAIL codex: $2 (" "$WORK/out.$1"; then
+    echo "FAIL: $1 mutant — required codex assertion did not catch it (exit $_rc)" >&2
+    cat "$WORK/out.$1" >&2
+    exit 1
+  fi
+  echo "killed: $1 mutant fails: $2"
+}
+codex_mutant codex-path 'different path: /usr/local/bin/codex'
+codex_mutant codex-span 'different match: after'
+codex_mutant codex-digest 'different content'
+codex_mutant codex-first 'different match: after'
+
 # --- 1. baseline: the real scan passes every assertion -------------------------
 sh "$TEST" > "$WORK/out.real" 2>&1
 RC_REAL=$?

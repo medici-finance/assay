@@ -3,11 +3,17 @@ FROM ${BASE_IMAGE}
 
 # The release supplies its own freshly built desk-base. Keep the CLI outside
 # the writable work volume so mounting a workspace cannot replace it.
+# Headless jobs never use voice. Its bundled host and libraries are removed in
+# the same layer that installs them, so no layer of the image carries them.
+# The test fails the build if the package moves them.
 USER root
 COPY package.json package-lock.json /opt/assay/codex/
 RUN cd /opt/assay/codex \
     && npm ci --ignore-scripts --omit=dev --no-audit --no-fund --cache=/tmp/assay-npm \
     && rm -rf /tmp/assay-npm \
+    && voice=node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-resources/voice \
+    && test -d "$voice" \
+    && rm -rf "$voice" \
     && ln -s /opt/assay/codex/node_modules/.bin/codex /usr/local/bin/codex
 ENV PATH=/usr/local/bin:/usr/local/go/bin:/usr/bin:/bin
 LABEL org.opencontainers.image.title="Assay Codex runtime" \
