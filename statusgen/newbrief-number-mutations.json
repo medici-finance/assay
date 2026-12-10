@@ -1,0 +1,59 @@
+{
+  "test": "go test . -run 'NewBriefNumber|NewBriefSkips|NewBriefPRRead|NewBriefOffline|ParseOpenPRBriefs|BriefNumKey' -count=1 -timeout 120s",
+  "control": {
+    "name": "CONTROL — explicit --number skips every freeness test (the #8622 defect: shape-checked only)",
+    "file": "newbrief.go",
+    "old": "\t\tk := briefNumKey(e)\n\t\tif f, ok := local[k]; ok {",
+    "new": "\t\tk := briefNumKey(e)\n\t\tlocal, held = nil, nil\n\t\tif f, ok := local[k]; ok {"
+  },
+  "mutations": [
+    {
+      "name": "explicit --number ignores the stream's own files (a second brief under a taken number with a new slug)",
+      "file": "newbrief.go",
+      "old": "\t\tif f, ok := local[k]; ok {",
+      "new": "\t\tif f, ok := local[k]; false && ok {"
+    },
+    {
+      "name": "explicit --number ignores numbers open PRs hold",
+      "file": "newbrief.go",
+      "old": "\t\tif prs := held[k]; len(prs) > 0 {",
+      "new": "\t\tif prs := held[k]; false && len(prs) > 0 {"
+    },
+    {
+      "name": "default path numbers from the local tree only (open-PR numbers not skipped)",
+      "file": "newbrief.go",
+      "old": "\t\tif n > max {\n\t\t\tmax = n\n\t\t}",
+      "new": "\t\tif false && n > max {\n\t\t\tmax = n\n\t\t}"
+    },
+    {
+      "name": "a failed open-PR read reported as nothing (could-not-check silenced)",
+      "file": "newbriefopenprs.go",
+      "old": "\t\t_, _ = fmt.Fprintf(stderr, \"statusgen newbrief: could-not-check: open pull requests in %s not read (%v); %s\\n\", repo, err, localOnly)",
+      "new": "\t\t_ = localOnly"
+    },
+    {
+      "name": "--offline still reads the forge",
+      "file": "newbriefopenprs.go",
+      "old": "\tif offline {",
+      "new": "\tif false && offline {"
+    },
+    {
+      "name": "PR files outside the stream directory counted",
+      "file": "newbriefopenprs.go",
+      "old": "\t\t\tif path.Dir(f.Path) != dir {",
+      "new": "\t\t\tif false && path.Dir(f.Path) != dir {"
+    },
+    {
+      "name": "truncated per-PR file listing not reported as partial",
+      "file": "newbriefopenprs.go",
+      "old": "\t\tif len(pr.Files) < pr.ChangedFiles {",
+      "new": "\t\tif false && len(pr.Files) < pr.ChangedFiles {"
+    },
+    {
+      "name": "number keys not normalised (07 and 7 read as different numbers)",
+      "file": "newbriefopenprs.go",
+      "old": "\tdigits = strings.TrimLeft(digits, \"0\")",
+      "new": "\tdigits = strings.TrimLeft(digits, \"\")"
+    }
+  ]
+}

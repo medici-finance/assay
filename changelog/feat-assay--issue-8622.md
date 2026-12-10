@@ -1,0 +1,3 @@
+### Fixed
+- `statusgen newbrief` no longer hands out a brief number that an open pull request already uses. It reads the open pull requests of the stream's `repo:` and skips any `brief-NN-*.md` number they touch in that stream. If that read fails or is incomplete, it prints a could-not-check line and numbers from the local tree, so an unchecked number is never reported as checked. `--offline` skips the read and says so.
+- `statusgen newbrief --number NN` now refuses a number that another brief file in the stream already carries under a different slug, or that an open pull request holds. Before this it checked only the number's shape, and only an exact path match counted as taken.

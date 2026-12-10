@@ -143,7 +143,7 @@ func runNewBrief(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("newbrief", flag.ContinueOnError)
 	root := fs.String("root", ".", "repository root (the streams tree lives under docs/streams/)")
 	stream := fs.String("stream", "", "the stream this brief belongs to (its docs/streams/<stream>/ must exist)")
-	number := fs.String("number", "", "the brief number NN (default: the next free number in the stream)")
+	number := fs.String("number", "", "the brief number NN (default: the next free number in the stream, past every brief number an open pull request already touches; an explicit number that a stream file or an open PR holds is refused)")
 	title := fs.String("title", "", "the one-line brief title")
 	effort := fs.String("effort", "M", "effort class: S, M or L")
 	var deps depList
@@ -156,7 +156,7 @@ func runNewBrief(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	gate := fs.String("gate", "", "REFUSED: the gate is DERIVED from the risk answers, never supplied — this flag exists only to refuse a supplied value with a clear message")
 	verifyCommand := fs.String("verify-command", "", "the first Verify row's command (optional; validated — an uncommand-spanned, untokenizable, or placeholder-carrying value is refused). Default: a `go test ./...` starter row")
 	shell := fs.String("shell", "sh", "the shell the first Verify row runs under: sh (POSIX bash, the DEFAULT — portable across Git-bash and `--in-container`), cmd (Windows cmd.exe) or pwsh (PowerShell). A native-Windows command (e.g. `findstr`) MUST declare cmd/pwsh here so the marker is attached at authoring time; the default POSIX row carries no Shell column (issues #1466 / #1424).")
-	offline := fs.Bool("offline", false, "skip the freshness fetch (no stamp is written; use when there is deliberately no network)")
+	offline := fs.Bool("offline", false, "skip the freshness fetch and the open-pull-request read (no stamp is written, and the brief number is allotted from the local tree only, reported as could-not-check; use when there is deliberately no network)")
 	dryRun := fs.Bool("dry-run", false, "print every file that would be written and its rendered body, and write NOTHING")
 	schemaSel := fs.String("schema", "", "the brief schema to write: empty keeps the stream's detected legacy schema; `legacy` selects it explicitly; `brief-v4` writes the prefixed id/schema pair only after every required reader is assessed Supported (milestone-support/04)")
 	readerCaps := repeatedFlag{name: "reader-caps"}
@@ -256,8 +256,11 @@ func runNewBrief(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	// Resolve the number: the next free one in the stream, or an explicit one that
-	// must be free (never overwrite an existing brief).
-	num, code := newBriefResolveNumber(streamDir, *number, stderr)
+	// must be free (never overwrite an existing brief). "Free" covers the stream's
+	// own files and the brief files open pull requests already touch (issue #8622);
+	// an unread forge is could-not-check, reported by newBriefHeldNumbers.
+	held := newBriefHeldNumbers(*offline, streamMeta.Repo, *stream, stderr)
+	num, code := newBriefResolveNumber(streamDir, *number, held, stderr)
 	if code != newBriefExitOK {
 		return code
 	}
@@ -540,9 +543,35 @@ func promptYesNo(r *bufio.Reader, stdout, stderr io.Writer, question string) (st
 
 var newBriefNumRe = regexp.MustCompile(`^brief-([0-9]+[a-z]?)(?:-.*)?\.md$`)
 
-// newBriefResolveNumber returns the brief number to use: an explicit one (validated
-// to shape and required to be free) or the next free number in the stream.
-func newBriefResolveNumber(streamDir, explicit string, stderr io.Writer) (string, int) {
+// newBriefResolveNumber returns the brief number to use: an explicit one
+// (validated to shape and required to be free) or the next free number in the
+// stream. Both paths apply one freeness test (issue #8622): a number is taken
+// when any brief-<NN>-*.md file in the stream directory carries it, or when an
+// open pull request touches such a file (held, from newBriefHeldNumbers; nil
+// when the forge was not read). The default path numbers past both; an explicit
+// number that either holds is refused.
+func newBriefResolveNumber(streamDir, explicit string, held map[string][]int, stderr io.Writer) (string, int) {
+	entries, err := os.ReadDir(streamDir)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "statusgen newbrief: reading %s: %v\n", streamDir, err)
+		return "", newBriefExitWrite
+	}
+	local := map[string]string{} // brief-number key -> first file carrying it
+	localMax := 0
+	for _, e := range entries {
+		m := newBriefNumRe.FindStringSubmatch(e.Name())
+		if m == nil {
+			continue
+		}
+		k := briefNumKey(m[1])
+		if _, ok := local[k]; !ok {
+			local[k] = e.Name()
+		}
+		if n := briefNumValue(k); n > localMax {
+			localMax = n
+		}
+	}
+
 	if e := strings.TrimSpace(explicit); e != "" {
 		if !regexp.MustCompile(`^[0-9]+[a-z]?$`).MatchString(e) {
 			fmt.Fprintf(stderr, "statusgen newbrief: --number %q is not a brief number (NN, e.g. 07 or 12a)\n", explicit)
@@ -552,24 +581,32 @@ func newBriefResolveNumber(streamDir, explicit string, stderr io.Writer) (string
 		if n, err := strconv.Atoi(e); err == nil && n < 10 && len(e) == 1 {
 			e = fmt.Sprintf("%02d", n)
 		}
+		k := briefNumKey(e)
+		if f, ok := local[k]; ok {
+			_, _ = fmt.Fprintf(stderr, "statusgen newbrief: --number %s is taken — %s already carries it in %s; two briefs would share the ID. Pick a free number or omit --number for the next free one.\n", e, f, streamDir)
+			return "", newBriefExitRefuse
+		}
+		if prs := held[k]; len(prs) > 0 {
+			_, _ = fmt.Fprintf(stderr, "statusgen newbrief: --number %s is taken — open PR %s already touches a brief-%s-*.md file in this stream; two briefs would share the ID. Pick a free number or omit --number for the next free one.\n", e, prRefs(prs), e)
+			return "", newBriefExitRefuse
+		}
 		return e, newBriefExitOK
 	}
-	entries, err := os.ReadDir(streamDir)
-	if err != nil {
-		fmt.Fprintf(stderr, "statusgen newbrief: reading %s: %v\n", streamDir, err)
-		return "", newBriefExitWrite
-	}
-	max := 0
-	for _, e := range entries {
-		m := newBriefNumRe.FindStringSubmatch(e.Name())
-		if m == nil {
-			continue
+
+	max := localMax
+	var skipped []string
+	for k, prs := range held {
+		n := briefNumValue(k)
+		if n > localMax {
+			skipped = append(skipped, fmt.Sprintf("%s (%s)", k, prRefs(prs)))
 		}
-		// Strip an optional trailing letter suffix to read the numeric part.
-		digits := strings.TrimRightFunc(m[1], func(r rune) bool { return r < '0' || r > '9' })
-		if n, err := strconv.Atoi(digits); err == nil && n > max {
+		if n > max {
 			max = n
 		}
+	}
+	if len(skipped) > 0 {
+		sort.Strings(skipped)
+		_, _ = fmt.Fprintf(stderr, "statusgen newbrief: numbered past brief number(s) held only by open PRs: %s\n", strings.Join(skipped, ", "))
 	}
 	return fmt.Sprintf("%02d", max+1), newBriefExitOK
 }
