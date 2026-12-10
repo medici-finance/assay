@@ -26,6 +26,7 @@ gate-why: >-
 decision-trigger: creation
 issues: [6615]
 decision-issue: 6615
+design: DR-desk-containers-35
 delivery:
   - {in: "assay#7093", covers: partial, note: "the settled part only: the declared-names Env form and its deny-by-default lint, the section 4.5 file contract with the surface rule left open, and the CELL_DEV_ENV_FILE key documented as reserved; the surface option, DR-desk-containers-35 and Verify row 7 remain owed on the decision issue"}
 schema: brief-v2
@@ -35,6 +36,7 @@ sources:
   - "Issue #6615: cell dev environment, one dev-env file per cell, admitted to Verify rows by declared name."
   - "The driver's ruling and amendment on #6615 (cited in `## Human decision`)."
   - "docs/streams/decisions/DR-desk-containers-34.md: the role-secret custody record this contract sits beside."
+  - "docs/streams/decisions/DR-desk-containers-35.md: the design-decision record for this brief."
   - "freshness-checked 2026-11-16 @ 0d369ac33 (origin/main): statusgen/rowclass.go, statusgen/verifieradmission.go, containers/secrets.md §4.4, docs/brief-rules.md rule 45, spec/brief-v1.md, docs/cellctl.md, tools/desk/cmd/cellctl/envkeys.go."
 exec-tier: strong
 exec-tier-why: >-
