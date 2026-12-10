@@ -86,20 +86,25 @@ type HumanDecisionRecord struct {
 
 // The Options grammar — the oracle's (assay-inbox.sh, the `$oraw`/`$opts` block), formerly
 // inline in cmd/deskinbox/format.go, extended past it by the `Options:` line and the
-// shapes marked #8629 below. On every shape the oracle parses, the result is unchanged.
+// shapes marked #8629 below. On every shape the oracle parses, the walk renders the same
+// option texts, in the same order, with the same recommendation. The ids can differ: a
+// numbered list whose options open with distinct `(a)`-style labels takes the labels as
+// its ids where the oracle keeps the numbers.
 var (
-	decOptionsHeadingRe = regexp.MustCompile(`(?i)^[ \t]*(?:#{1,6}[ \t]*Options?\b|Options?:[ \t]*$|` + decBoldOptions + `)`)
+	decOptionsHeadingRe = regexp.MustCompile(`(?i)^[ \t]*(?:#{1,6}[ \t]*Options?\b|Options?:[ \t]*$)`)
 	decHTMLCommentRe    = regexp.MustCompile(`^[ \t]*<!--`)
 	decHeadingLineRe    = regexp.MustCompile(`^[ \t]*#{1,6}[ \t]`)
 	decOptionLineRe     = regexp.MustCompile(`^(?:[-*][ \t]*)?(?:\*\*)?[A-Da-d1-4][.)][ \t]`)
 	decOptionCaptureRe  = regexp.MustCompile(`^(?:[-*][ \t]*)?(?:\*\*)?([A-Da-d1-4])[.)][ \t]*(.+)$`)
 	decRecTokenRe       = regexp.MustCompile(`(?i)\(recommended\)`)
-	// Beyond the oracle's grammar (#8629): an ask may open its options with a bold paragraph
-	// label (`**Options** (recommended default first):`) rather than a heading. That section
-	// ends at the next heading or at the next bold paragraph label (`**Reply shape.**`) that
-	// is not itself an option line.
+	// Beyond the oracle's grammar (#8629): an ask with no Options heading may open its
+	// options with a bold paragraph label (`**Options** (recommended default first):`). That
+	// section ends at the next heading or at the next bold paragraph label (`**Reply
+	// shape.**`): one in column 0, outside a list item, that is not itself an option line.
 	decBoldOptionsRe = regexp.MustCompile(`(?i)^[ \t]*` + decBoldOptions)
-	decBoldLabelRe   = regexp.MustCompile(`^[ ]{0,3}\*\*[^*]+\*\*`)
+	decBoldLabelRe   = regexp.MustCompile(`^\*\*[^*]+\*\*`)
+	// A Markdown list item's first line: a bullet or a number marker, indented 0–3 spaces.
+	decListItemRe = regexp.MustCompile(`^[ ]{0,3}(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]|$)`)
 	// A numbered option whose text opens with a lettered label, `1. **(a) Approve …**`: the
 	// label is the id the ask shows the ruler, so it is the option's id (#8629).
 	decParenLabelRe = regexp.MustCompile(`^\(([A-Da-d])\)[ \t]+\S`)
@@ -135,9 +140,10 @@ func (o DecisionOptions) Walk() []int {
 }
 
 // ParseDecisionOptions parses the Options section of an ask (an issue body or a relay
-// comment): the lines between the first `# Options` heading (any level), `Options:` line or
-// bold `**Options**` label and the next heading (for the bold label, also the next bold
-// paragraph label), the first four lettered list lines, and a recommendation only when
+// comment): the lines between the first `# Options` heading (any level) or `Options:` line
+// and the next heading — or, only when the ask has neither, between the first bold
+// `**Options**` label and the next heading or column-0 bold paragraph label outside a list
+// item — the first four lettered list lines, and a recommendation only when
 // exactly one standalone `(recommended)` marker (decMarkerSpans) appears across those
 // options, every marker cut from the text. HTML comments are invisible. When every option is
 // numbered and opens with a distinct lettered label — `1. (a) …`, `2. (b) …` — the labels
@@ -157,7 +163,7 @@ func ParseDecisionOptionsControlOnly(body string) DecisionOptions {
 func parseDecisionOptions(body string, clean func(string) string) DecisionOptions {
 	bl := decLines(VisibleDecisionText(body))
 	type rawOpt struct{ let, txt string }
-	var raw []rawOpt
+	var all []rawOpt
 	for _, l := range decOptionsSection(bl) {
 		if !decHasNonSpace(l) {
 			continue
@@ -170,19 +176,22 @@ func parseDecisionOptions(body string, clean func(string) string) DecisionOption
 		if m == nil {
 			continue
 		}
-		raw = append(raw, rawOpt{let: strings.ToUpper(m[1]), txt: m[2]})
-		if len(raw) == maxDecisionOptions {
-			break
-		}
+		all = append(all, rawOpt{let: strings.ToUpper(m[1]), txt: m[2]})
+	}
+	raw := all
+	if len(raw) > maxDecisionOptions {
+		raw = raw[:maxDecisionOptions]
 	}
 	// Lettered labels inside a numbered list replace the numbers only when every option
 	// carries one and no two share a letter; a partial or repeated labelling is left as the
 	// list numbered it, so a reply naming a label resolves to no option rather than a guess.
-	// The label stays in the text: the walk renders the text, and on a heading-opened list
-	// the oracle parses too, the walk stays byte-identical to it (TestParityWalk).
-	labelled := make([]rawOpt, 0, len(raw))
+	// The check reads the whole list, past the four-option cap, so a repeat the cap would
+	// hide from the record still keeps the numbers. The label stays in the text: the walk
+	// renders the text, and on a heading-opened list the oracle parses too, the walk stays
+	// byte-identical to it (TestParityWalk).
+	labelled := make([]rawOpt, 0, len(all))
 	seen := map[string]bool{}
-	for _, o := range raw {
+	for _, o := range all {
 		m := decParenLabelRe.FindStringSubmatch(decStrip(clean(decDemd(o.txt))))
 		if m == nil || !strings.Contains("1234", o.let) || seen[strings.ToUpper(m[1])] {
 			labelled = nil
@@ -193,6 +202,9 @@ func parseDecisionOptions(body string, clean func(string) string) DecisionOption
 	}
 	if len(labelled) > 0 {
 		raw = labelled
+		if len(raw) > maxDecisionOptions {
+			raw = raw[:maxDecisionOptions]
+		}
 	}
 	rec, marks := -1, 0
 	for i, o := range raw {
@@ -317,25 +329,38 @@ func decCleanControl(s string) string {
 	return b.String()
 }
 
-// decOptionsSection is decSection over the Options heading, except that a section opened by
-// a bold `**Options**` label also ends at the next bold paragraph label that is not itself an
-// option line: such an ask marks its other parts (`**Reply shape.**`) the same way, and a
-// list under them is not an option.
+// decOptionsSection is the Options section. A `# Options` heading or an `Options:` line
+// opens it wherever one exists, exactly as the oracle reads it; a bold `**Options**` label
+// opens it only when the ask has neither, so a bold `**Options**` paragraph in the prose
+// never displaces the real heading. A section the bold label opened also ends at the next
+// bold paragraph label (`**Reply shape.**`) that is not itself an option line: such an ask
+// marks its other parts that way, and a list under them is not an option. Only a label in
+// column 0 and outside a list item ends it; a bold line that continues an option
+// (`   **Cost:** …` under `1. …`) does not.
 func decOptionsSection(bl []string) []string {
-	sec := decSection(bl, decOptionsHeadingRe)
 	for _, l := range bl {
-		if !decOptionsHeadingRe.MatchString(l) {
+		if decOptionsHeadingRe.MatchString(l) {
+			return decSection(bl, decOptionsHeadingRe)
+		}
+	}
+	sec := decSection(bl, decBoldOptionsRe)
+	inItem, prevBlank := false, true
+	for i, l := range sec {
+		if !decHasNonSpace(l) {
+			prevBlank = true
 			continue
 		}
-		if !decBoldOptionsRe.MatchString(l) {
-			return sec
-		}
-		break
-	}
-	for i, l := range sec {
-		if decBoldLabelRe.MatchString(l) && !decOptionLineRe.MatchString(decStrip(l)) {
+		item := decListItemRe.MatchString(l) || decOptionLineRe.MatchString(decStrip(l))
+		if !item && decBoldLabelRe.MatchString(l) && (prevBlank || !inItem) {
 			return sec[:i]
 		}
+		switch {
+		case item:
+			inItem = true
+		case prevBlank && !strings.HasPrefix(l, " ") && !strings.HasPrefix(l, "\t"):
+			inItem = false // a column-0 paragraph after a blank line closes the list item
+		}
+		prevBlank = false
 	}
 	return sec
 }

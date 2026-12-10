@@ -119,6 +119,90 @@ func TestOptionsLetteredLabels(t *testing.T) {
 	}
 }
 
+// optionsCase is one ask body and the options the parse must read from it.
+type optionsCase struct {
+	name, body     string
+	letters, texts []string
+}
+
+func checkOptions(t *testing.T, cases []optionsCase) {
+	t.Helper()
+	for _, tc := range cases {
+		got := ParseDecisionOptions(tc.body)
+		if !reflect.DeepEqual(got.Letters, tc.letters) || !reflect.DeepEqual(got.Texts, tc.texts) {
+			t.Errorf("%s: letters %q texts %q, want %q %q", tc.name, got.Letters, got.Texts, tc.letters, tc.texts)
+		}
+	}
+}
+
+func checkPicks(t *testing.T, body string, want map[string]string) {
+	t.Helper()
+	for ruling, w := range want {
+		r := decComment(90, fixtureBlessLogin, fixtureBlessID, "2026-10-02T10:00:00Z", ruling)
+		if picked, _ := ParseRulingPick(body, []Comment{r}, -1, 0, r); picked != w {
+			t.Errorf("ruling %q: picked %q, want %q", ruling, picked, w)
+		}
+	}
+}
+
+// The two bodies of review finding F1 on #8633: a bold `**Options**` paragraph in the prose
+// above the real `## Options` heading.
+const (
+	boldAboveHeading = "Context.\n**Options** we already ruled out:\n1. Foo\n2. Bar\n\n" +
+		"## Options\nA. Real one\nB. Real two\n"
+	boldProseAboveHeading = "**Options** were discussed in the thread.\n\n## Options\nA. Real one\nB. Real two\n"
+)
+
+// regression: F-bold-label-preempts-heading — a `# Options` heading (or `Options:` line)
+// wins wherever it is; the bold label opens the section only when the ask has neither.
+func TestOptionsHeadingWins(t *testing.T) {
+	real := []string{"Real one", "Real two"}
+	checkOptions(t, []optionsCase{
+		{"bold paragraph with a list above the heading", boldAboveHeading, []string{"A", "B"}, real},
+		{"bold prose above the heading", boldProseAboveHeading, []string{"A", "B"}, real},
+		{"bold labelled list above the heading", "**Options** were discussed earlier:\n1. (a) foo\n2. (b) bar\n" +
+			"## Options\nA. real one\nB. real two\n", []string{"A", "B"}, []string{"real one", "real two"}},
+		{"bold paragraph above an Options: line", "**Options** we dropped:\n1. Foo\n\nOptions:\nA. Real one\nB. Real two\n",
+			[]string{"A", "B"}, real},
+	})
+	checkPicks(t, boldAboveHeading, map[string]string{"A": "A", "B": "B", "1": DecisionPickUnparsed})
+	checkPicks(t, boldProseAboveHeading, map[string]string{"A": "A"})
+}
+
+// continuationAsk is review finding F2's body on #8633: #8627's shape with a bold
+// sub-label on each option's continuation line.
+const continuationAsk = "**Options** (recommended default first):\n\n1. **(a) Approve**\n   **Cost:** one line.\n" +
+	"2. **(b) Reject**\n   **Cost:** more.\n\n**Reply shape.** `a` or `b`.\n\n1. not an option\n"
+
+// regression: F-bold-label-cut-in-list-item — a bold line that continues an option does not
+// end a bold-label Options section; a column-0 bold label outside a list item does.
+func TestOptionsBoldContinuation(t *testing.T) {
+	checkOptions(t, []optionsCase{
+		{"bold continuation lines", continuationAsk, []string{"A", "B"}, []string{"(a) Approve", "(b) Reject"}},
+		{"lazy continuation in column 0", "**Options:**\n1. Ship\n**now**\n2. Return\n\n**Notes.**\n3. no\n",
+			[]string{"1", "2"}, []string{"Ship", "Return"}},
+		{"bold continuation after a blank line", "**Options:**\n1. Ship\n\n   **Cost:** low\n2. Return\n\n**Notes.**\n3. no\n",
+			[]string{"1", "2"}, []string{"Ship", "Return"}},
+		{"column-0 label after a paragraph", "**Options:**\n1. Ship\n\nSome prose.\n**Notes.**\n2. no\n",
+			[]string{"1"}, []string{"Ship"}},
+	})
+	checkPicks(t, continuationAsk, map[string]string{"a": "A", "b": "B", "B": "B", "Option B": "B"})
+}
+
+// regression: F-sec-2 — the distinct-label check reads the whole list, so a fifth option
+// repeating a label keeps the numbers even though the cap drops it from the record.
+func TestOptionsLabelPastCap(t *testing.T) {
+	// Every item numbered `1.`, as Markdown allows: the list's ids stay `1` when the labels
+	// do not hold across the whole list.
+	const four = "## Options\n1. (a) one\n1. (b) two\n1. (c) three\n1. (d) four\n"
+	ones, texts := []string{"1", "1", "1", "1"}, []string{"(a) one", "(b) two", "(c) three", "(d) four"}
+	checkOptions(t, []optionsCase{
+		{"repeat past the cap", four + "1. (a) five\n", ones, texts},
+		{"unlabelled past the cap", four + "1. five\n", ones, texts},
+		{"four distinct labels", four, []string{"A", "B", "C", "D"}, texts},
+	})
+}
+
 // regression: #2849 — the marker grammar the jq oracle's `recmark` states: trailing
 // punctuation ends a marker, adjacent markers each count, ASCII whitespace only, and the
 // cut takes a dash separator with it. TestParityWalk pins the oracle to the same answers.
