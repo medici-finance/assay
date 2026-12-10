@@ -52,6 +52,11 @@ type EdgeVerdict struct {
 	Type   string           `json:"type"`
 	Reason string           `json:"reason,omitempty"`
 	State  EligibilityState `json:"state"`
+	// Hold and Owner name a handoff edge's typed hold (graph-execution/45):
+	// one of the Hold* codes and who acts next. Empty on every other edge and
+	// on a could-not-check handoff edge, which carries no hold code.
+	Hold  string `json:"hold,omitempty"`
+	Owner string `json:"owner,omitempty"`
 	// Why is the could-not-check explanation (registry/checkout/forge detail).
 	// Deliberately excluded from JSON — the wire shape is exactly
 	// {ref,type,reason,state} — but carried for callers that must name WHY a
@@ -65,6 +70,11 @@ type Eligibility struct {
 	Verdict EligibilityVerdict `json:"verdict"`
 	Holds   []EdgeVerdict      `json:"holds,omitempty"`
 	Notices []EdgeVerdict      `json:"notices,omitempty"`
+	// Handoffs lists every depends: edge of this brief that a handoff decided
+	// (graph-execution/45): the edge's target declares a handoff to this brief
+	// and is not yet done/verified. Admitted and held edges both appear; nil
+	// when no edge is a handoff edge, so a tree without handoffs: is unchanged.
+	Handoffs []HandoffVerdict `json:"handoffs,omitempty"`
 }
 
 // Edge is one declared gates:/feathers: entry.
@@ -88,6 +98,10 @@ type Brief struct {
 	Depends  []string
 	Gates    []Edge
 	Feathers []Edge
+	// Handoffs are the brief's declared `handoffs:` entries (graph-execution/45):
+	// each names one consumer brief whose depends: edge on THIS brief a consumer
+	// receipt may satisfy before this brief is verified.
+	Handoffs []Handoff
 	// HumanGatePassRecorded is the observer's statement that this brief is
 	// gate:human, sits at `implemented`, and carries a recorded passing verify
 	// verdict. It satisfies a depends: edge, never a gates:/feathers: edge. The
@@ -139,6 +153,10 @@ type EligibilityInput struct {
 	Registry   *Registry
 	Siblings   SiblingLookup
 	Milestones *MilestoneInput
+	// Receipts are the caller's consumer-receipt observations, keyed by
+	// ReceiptKey(producer, consumer). nil means none were derived (offline):
+	// every handoff edge is then could-not-check, receipt-unavailable-offline.
+	Receipts map[string]ReceiptObservation
 }
 
 // Reference-grammar (§3.3) recognizers. The grammar is hierarchical and
@@ -173,6 +191,12 @@ var (
 //     a depends: target is satisfied at done/verified, or when it is
 //     gate:human at implemented with a recorded pass (TargetSatisfies) — the
 //     latter never satisfies a gates: entry
+//   - an unsatisfied depends: edge whose target declares a handoff to this
+//     brief (graph-execution/45) is decided by the caller's consumer-receipt
+//     observation instead: a valid receipt satisfies that ONE edge, anything
+//     else holds it with one typed hold code and owner, and no observation is
+//     could-not-check (receipt-unavailable-offline). gates:, feathers: and
+//     every other depends: edge are untouched — a receipt satisfies nothing else
 //   - eligible only when holds is empty
 //
 // semantic: S-eligibility
@@ -187,14 +211,23 @@ func evaluateEdges(in EligibilityInput) map[string]Eligibility {
 			id := s.Name + "/" + b.Num
 			e := Eligibility{ID: id}
 			for _, dep := range b.Depends {
-				if !DependsSatisfied(in.Streams, dep) {
-					e.Holds = append(e.Holds, EdgeVerdict{
-						Ref:    dep,
-						Type:   "build-dep",
-						State:  StateUnsatisfied,
-						Reason: "depends: target is not done/verified (nor gate:human at implemented with a recorded pass)",
-					})
+				if DependsSatisfied(in.Streams, dep) {
+					continue
 				}
+				if h, ok := handoffTo(in.Streams, dep, id); ok {
+					hv := resolveHandoff(in, dep, id, h)
+					e.Handoffs = append(e.Handoffs, hv)
+					if hv.State != StateSatisfied {
+						e.Holds = append(e.Holds, hv.edge())
+					}
+					continue
+				}
+				e.Holds = append(e.Holds, EdgeVerdict{
+					Ref:    dep,
+					Type:   "build-dep",
+					State:  StateUnsatisfied,
+					Reason: "depends: target is not done/verified (nor gate:human at implemented with a recorded pass)",
+				})
 			}
 			for _, edge := range b.Gates {
 				state, why := resolveEdge(edge, in)
