@@ -94,7 +94,7 @@ func contextPickupAdmit(o dispatchOpts) (*pickupResult, error) {
 	if err != nil {
 		return nil, holdPickup("the context snapshot could not be opened (%v): could-not-check", err)
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }() // read-only snapshot root; nothing to flush
 	s, err := contexthandoff.LoadSnapshot(root.FS(), contexthandoff.DefaultLimits)
 	if err != nil {
 		return nil, holdPickup("the context snapshot could not be read (%v): could-not-check", err)
