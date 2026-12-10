@@ -38,11 +38,11 @@ func runHumanName(args []string, stdout, stderr io.Writer) int {
 		return humanNameExitUsage
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "statusgen human-name: unexpected argument %q (the login is passed as --login)\n", fs.Arg(0))
+		_, _ = fmt.Fprintf(stderr, "statusgen human-name: unexpected argument %q (the login is passed as --login)\n", fs.Arg(0))
 		return humanNameExitUsage
 	}
 	if strings.TrimSpace(*login) == "" {
-		fmt.Fprintln(stderr, "statusgen human-name: --login is required")
+		_, _ = fmt.Fprintln(stderr, "statusgen human-name: --login is required")
 		return humanNameExitUsage
 	}
 
@@ -51,15 +51,18 @@ func runHumanName(args []string, stdout, stderr io.Writer) int {
 	scanSetToolClass(scanClassForMode(false))
 	cfg := scanEffectiveConfig()
 	if len(cfg.Problems) > 0 {
-		fmt.Fprintf(stderr, "statusgen human-name: could-not-check — the roster (%s) has %d problem(s), so no name map was read\n", cfg.Source, len(cfg.Problems))
+		_, _ = fmt.Fprintf(stderr, "statusgen human-name: could-not-check — the roster (%s) has %d problem(s), so no name map was read\n", cfg.Source, len(cfg.Problems))
 		return humanNameExitCouldNotCheck
 	}
 	name, ok := humanNeutralName(*login)
 	if !ok {
 		// The login is not echoed: this line lands in a CI log.
-		fmt.Fprintf(stderr, "statusgen human-name: %s maps no name to this login\n", scanEnvHumanLoginMap)
+		_, _ = fmt.Fprintf(stderr, "statusgen human-name: %s maps no name to this login\n", scanEnvHumanLoginMap)
 		return humanNameExitUnmapped
 	}
-	fmt.Fprintln(stdout, name)
+	if _, err := fmt.Fprintln(stdout, name); err != nil {
+		// The name never reached the caller, so nothing was resolved.
+		return humanNameExitCouldNotCheck
+	}
 	return humanNameExitMapped
 }
