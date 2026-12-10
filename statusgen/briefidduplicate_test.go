@@ -65,6 +65,11 @@ func TestBriefIDDuplicateProblem(t *testing.T) {
 	if !strings.Contains(dups[0], "brief-01-second.md") || !strings.Contains(dups[0], "brief-01-valid.md") {
 		t.Errorf("the problem must name both paths; got %s", dups[0])
 	}
+	// Here the file already in the tree (brief-01-valid.md) sorts second, so the
+	// advice must not single out either path: walk order is not merge order.
+	if !strings.Contains(dups[0], "Renumber the one this branch adds") || strings.Contains(dups[0], "later brief") {
+		t.Errorf("the problem must tell the author to renumber the brief their branch adds, not the later one in walk order; got %s", dups[0])
+	}
 
 	// 1 and 01 are one brief number, as newbrief reads them.
 	dups = briefIDTree(t, map[string]string{

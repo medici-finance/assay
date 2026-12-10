@@ -1740,7 +1740,8 @@ func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices boo
 	}
 	v2IDOwner := map[string]string{} // uuid -> first brief path that used it
 	// briefIDOwner is the duplicate-brief-ID gate (issue #8622): stream directory
-	// plus normalised brief number -> the first opted-in brief file carrying it.
+	// plus normalised brief number -> the first opted-in brief file carrying it,
+	// in walk order (sorted, not merge order).
 	// The key is the identity the `brief:` id names, read from the path, because
 	// the id checks below hold every schema's id to its path: a v1 id must equal
 	// <stream>/<NN>, a v2/v3/v4 id must name this stream and number. Keying on the
@@ -1811,7 +1812,10 @@ func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices boo
 				continue
 			}
 			if prev, dup := briefIDOwner[s.Dir+"\x00"+briefNumKey(num)]; dup {
-				add("[brief-id-duplicate] %s: brief ID %s is already carried by %s — two brief files share one ID, so a reference to it cannot tell them apart. Give the later brief a free number (`statusgen newbrief` allots one) and update anything that cites it", path, id, prev)
+				// Sorted walk order is not merge order, so neither path is
+				// called "the later one": the author renumbers the brief their
+				// branch adds, never the one main already carries.
+				add("[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries", id, prev, path)
 			} else {
 				briefIDOwner[s.Dir+"\x00"+briefNumKey(num)] = path
 			}

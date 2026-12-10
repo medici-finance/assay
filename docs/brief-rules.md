@@ -549,8 +549,10 @@ another instrument acts on — reports in three states, never two: **checked-cle
     checks hold the line. ``statusgen newbrief`` is the authoring check: it skips
     any number an open PR already touches in the stream. ``statusgen --lint`` is
     the gate: it refuses two brief files carrying one ``brief:`` ID and names both
-    paths, and CI runs it on the PR merged with main, so the later of two
-    colliding PRs goes red before it merges. Reason: three parallel sessions
+    paths, and CI runs it on the PR merged with main. Two open PRs that pick one
+    ID both pass until the first merges; the second goes red on its next CI run
+    after that (a push or a merge of main), and a run from before the first merge
+    does not re-lint it. Reason: three parallel sessions
     each picking next-free from merged main all claim the same number; at least one
     must renumber after the fact. Slug identity kills the counter entirely.
 19. **A register with per-entry files uses slugs, not sequential numbers.** Findings

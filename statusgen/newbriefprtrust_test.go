@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -18,16 +19,21 @@ import (
 
 // nbFakeGH puts a `gh` on PATH that answers `pr list` with listing and `api`
 // with apiFiles (one path a line), and returns the file it appends each call's
-// argv to.
-func nbFakeGH(t *testing.T, listing, apiFiles string) string {
+// argv to. A non-zero apiExit makes every `api` call print an error on stderr
+// and exit with that code instead.
+func nbFakeGH(t *testing.T, listing, apiFiles string, apiExit int) string {
 	t.Helper()
 	bin := t.TempDir()
 	argsFile := filepath.Join(t.TempDir(), "gh.args")
+	api := "api) cat <<'EOF'\n" + apiFiles + "\nEOF\n;;\n"
+	if apiExit != 0 {
+		api = "api) echo 'HTTP 502: per-PR read refused' >&2; exit " + strconv.Itoa(apiExit) + ";;\n"
+	}
 	writeStubBin(t, bin, "gh", "#!/bin/sh\n"+
 		"echo \"$*\" >> '"+argsFile+"'\n"+
 		"case \"$1\" in\n"+
 		"pr) cat <<'EOF'\n"+listing+"\nEOF\n;;\n"+
-		"api) cat <<'EOF'\n"+apiFiles+"\nEOF\n;;\n"+
+		api+
 		"*) exit 2;;\nesac\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return argsFile
@@ -36,10 +42,10 @@ func nbFakeGH(t *testing.T, listing, apiFiles string) string {
 // regression: #8622
 func TestNewBriefGHArgv(t *testing.T) {
 	argsFile := nbFakeGH(t, `[
- {"number": 10, "isCrossRepository": false, "changedFiles": 1, "files": [{"path": "docs/streams/demo/brief-07-a.md"}]},
+ {"number": 10, "isCrossRepository": false, "changedFiles": 2, "files": [{"path": "docs/streams/demo/brief-07-a.md"}, {"path": "docs/streams/demo/brief-10000-big.md"}]},
  {"number": 11, "isCrossRepository": false, "changedFiles": 2, "files": [{"path": "docs/streams/demo/README.md"}]},
  {"number": 12, "isCrossRepository": true, "changedFiles": 1, "files": [{"path": "docs/streams/demo/brief-08-fork.md"}]}
-]`, "docs/streams/demo/README.md\ndocs/streams/demo/brief-09-late.md")
+]`, "docs/streams/demo/README.md\ndocs/streams/demo/brief-09-late.md", 0)
 	prev := newBriefOpenPRs
 	newBriefOpenPRs = defaultNewBriefOpenPRs
 	t.Cleanup(func() { newBriefOpenPRs = prev })
@@ -63,9 +69,53 @@ func TestNewBriefGHArgv(t *testing.T) {
 	if want := map[string][]int{"7": {10}, "9": {11}}; !reflect.DeepEqual(held, want) {
 		t.Errorf("held = %v, want %v (the fork's 08 not counted; the cut PR's 09 found by the file read)", held, want)
 	}
-	if got := stderr.String(); !strings.Contains(got, "checked 3 open PR(s)") || strings.Contains(got, "partial") {
+	got := stderr.String()
+	if !strings.Contains(got, "checked 3 open PR(s)") || strings.Contains(got, "partial") {
 		t.Errorf("a read completed by the per-PR file read must report checked, not partial; got %q", got)
 	}
+	if !strings.Contains(got, "(1 from forks not counted") {
+		t.Errorf("the fork PR not counted must be reported; got %q", got)
+	}
+	if !strings.Contains(got, "ignored brief number(s) past 9999 in open PRs: 10000 (#10)") {
+		t.Errorf("a brief number past 9999 must be reported as ignored; got %q", got)
+	}
+}
+
+// nbCutPRListing is one same-repository open PR, #11, whose listing returns 1
+// of its 3 changed files, so the run must read its full file list.
+const nbCutPRListing = `[
+ {"number": 11, "isCrossRepository": false, "changedFiles": 3, "files": [{"path": "docs/streams/demo/README.md"}]}
+]`
+
+// nbAssertCutPartial runs the open-PR read against the fake gh and asserts the
+// run says could-not-check (partial), names the cut PR #11 and its reason, and
+// never says checked.
+func nbAssertCutPartial(t *testing.T, reason string) {
+	t.Helper()
+	prev := newBriefOpenPRs
+	newBriefOpenPRs = defaultNewBriefOpenPRs
+	t.Cleanup(func() { newBriefOpenPRs = prev })
+	var stderr bytes.Buffer
+	newBriefHeldNumbers(false, "o/r", "demo", &stderr)
+	got := stderr.String()
+	if !strings.Contains(got, "could-not-check (partial)") || strings.Contains(got, "checked") {
+		t.Errorf("a cut PR the per-PR read did not complete must report could-not-check (partial), never checked; got %q", got)
+	}
+	if !strings.Contains(got, "#11 (") || !strings.Contains(got, reason) {
+		t.Errorf("the partial line must name the cut PR #11 and %q; got %q", reason, got)
+	}
+}
+
+// regression: #8622
+func TestNewBriefCutReadFails(t *testing.T) {
+	nbFakeGH(t, nbCutPRListing, "", 1)
+	nbAssertCutPartial(t, "its file read failed: `gh api pulls/11/files` failed: HTTP 502: per-PR read refused")
+}
+
+// regression: #8622
+func TestNewBriefCutReadShort(t *testing.T) {
+	nbFakeGH(t, nbCutPRListing, "docs/streams/demo/README.md\ndocs/streams/demo/brief-09-late.md", 0)
+	nbAssertCutPartial(t, "#11 (2 of 3 files listed)")
 }
 
 // regression: #8622

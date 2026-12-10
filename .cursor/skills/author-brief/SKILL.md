@@ -202,8 +202,9 @@ author can otherwise get wrong. Run `statusgen newbrief --help` for the flags.
 pull request already touches there; `--number NN` refuses a taken number. That read is the authoring
 check: it cannot see a brief typed by hand, or two runs that race before either pull request opens.
 The gate behind it is `statusgen --lint`, which refuses two brief files carrying one `brief:` ID and
-names both paths. CI lints each pull request merged with main, so the second brief to merge goes red
-until it is renumbered.
+names both paths. CI lints each pull request merged with main. Two open pull requests that pick one
+number both pass until the first merges; the second goes red on its next CI run after that (a push or
+a merge of main), not the moment the first merges, and stays red until it is renumbered.
 
 ### Brief file template (data-first)
 

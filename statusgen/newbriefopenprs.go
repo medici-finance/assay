@@ -73,8 +73,12 @@ type openPRBriefNums struct {
 	cut     []openPRCut      // PRs whose file list is shorter than their changed-file count
 }
 
-// openPRCut is a PR whose file listing omitted some of its changed files.
-type openPRCut struct{ number, listed, changed int }
+// openPRCut is a PR whose file listing omitted some of its changed files. err
+// is why its per-PR file read failed, when it did.
+type openPRCut struct {
+	number, listed, changed int
+	err                     string
+}
 
 // notes is everything the read could not see: the partial notes plus any PR
 // whose file list is still cut short.
@@ -83,7 +87,11 @@ func (r openPRBriefNums) notes() []string {
 	if len(r.cut) > 0 {
 		parts := make([]string, len(r.cut))
 		for i, c := range r.cut {
-			parts[i] = fmt.Sprintf("#%d (%d of %d files listed)", c.number, c.listed, c.changed)
+			parts[i] = fmt.Sprintf("#%d (%d of %d files listed", c.number, c.listed, c.changed)
+			if c.err != "" {
+				parts[i] += "; its file read failed: " + c.err
+			}
+			parts[i] += ")"
 		}
 		out = append(out, "PRs with more changed files than the listing returns: "+strings.Join(parts, ", "))
 	}
@@ -170,6 +178,7 @@ func (r *openPRBriefNums) completeCut(stream string, files func(pr int) ([]strin
 	for _, c := range r.cut {
 		got, err := files(c.number)
 		if err != nil {
+			c.err = err.Error()
 			still = append(still, c)
 			continue
 		}
