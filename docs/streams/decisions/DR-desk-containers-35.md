@@ -4,12 +4,12 @@ date: "2026-12-10"
 title: "One coordinator-written dev-env file per cell, kept away from every role-secret holder, with the coordinator-only writer proven per surface and the launcher pin kept in one install file"
 consequence: major
 decided-by: "human:<name>"
-ruling: "https://github.com/medici-finance/assay/issues/6615#issuecomment-7599120535"
+ruling: "https://github.com/medici-finance/assay/issues/8642#issuecomment-7599859331"
 alternatives:
   - "Mount the file read-only into every reading role, holders included, and remove the role-secret variables from a row that declares names (brief option 2). Ruled out: the coordinator's writable mount would be shared with a holding container, which the write-path clause of DR-desk-containers-34 forbids, and the row could still open a role secret by its literal path, which that record's unable-not-unaware clause forbids. Choosing it would have needed this record to amend DR-desk-containers-34."
   - "Accept a single-user cell with an advisory write-deny (brief option 3). Ruled out: the deny is client-side and advisory, so the verifier's refusal of a file another role can write would rest on nothing it can check."
   - "Hold (brief option 4): no shared file, and per-desk .env files stay. Ruled out by the driver's choice of option 1; it stays the behaviour of any cell that cannot meet option 1."
-  - "Compile the pin (the launcher identity and the anchor directory's path) into the verifier and the launcher. Ruled out in this draft: brief 35 calls the pinned identity and the anchor path install-time facts, and a compiled-in value is either the same in every published binary or needs a build per install, which gives up the published checksums that installs verify."
+  - "Compile the pin (the launcher identity and the anchor directory's path) into the verifier and the launcher. Ruled out: brief 35 calls the pinned identity and the anchor path install-time facts, and a compiled-in value is either the same in every published binary or needs a build per install, which gives up the published checksums that installs verify."
 accepted:
   - "One dev-env file per cell, named by the cell key CELL_DEV_ENV_FILE. The coordinator role owns and maintains it and is the only role that may write it. Implementer, reviewer and verifier roles read it only, and intake neither reads nor writes it. The file sits outside every checkout and holds development values only. The verifier refuses a file any other role can write. Every change records the file's sha256 and the names added or removed, never values."
   - "The verifier admits into a Verify row only the names that row declares, and records the names plus the file's sha256, never values. Admitted values are redacted from captured output. Per-desk .env files retire."
@@ -20,17 +20,10 @@ accepted:
   - "The pin is kept in one install file, never compiled in. The install file holds the launcher identity and the launcher anchor directory's fixed absolute path, and is the one source both the verifier and the launcher read. Its own path is fixed and compiled into both from one definition: /etc/assay/launcher-pin on Linux, and /private/etc/assay/launcher-pin on macOS, where /etc is a symlink. On a container cell it reaches only the verifier container, as a read-only file mount at /run/assay/launcher-pin. A platform this record names no path for binds no dev-env file. The file must pass every install-file check in brief 35's Interface contract; one that fails, or is missing, refuses. The filesystem allow-list stays compiled in."
 ---
 
-**Status:** draft — the pull request that adds this record does not mark it approved. Approving a
-design record on a `gate: human` brief is the driver's act; a model or a worker cannot set it.
-
-**The ruling link does not corroborate yet.** The comment linked in `ruling:` above is the
-driver's choice of option 1 on brief 35, posted from the driver's own account on 2026-12-10.
-It does not name this record's id, and #6615 carries no decision-gate marker. The
-registers-v1 §7.5 check therefore fails on it (`record-not-named`). That failure is intended:
-a record whose ruling does not name it is not an approved record. The driver corroborates it
-by posting a new comment that names `DR-desk-containers-35`, on an issue whose body carries the
-decision-gate marker for this record or for brief 35. This record then links that comment
-instead.
+**Status:** routed — approved by the driver in their own login on 2026-12-10, on #8642, and
+cited by brief 35's `design:` and `sources:`. `ruling:` links that comment. It names this
+record and sits on an issue whose body carries the decision-gate marker for it, so the
+registers-v1 §7.5 check corroborates the ruling.
 
 **Routes-to:** docs/streams/desk-containers/
 
@@ -41,8 +34,8 @@ option 1 and need no re-derivation.
 
 The decision text above comes from
 [desk-containers/35](../desk-containers/brief-35-cell-dev-env-file-contract.md)
-(`## Human decision`, `## Task`, `## Interface contract`) and from three comments by the
-driver on #6615.
+(`## Human decision`, `## Task`, `## Interface contract`) and from four comments by the
+driver: three on #6615 and one on #8642.
 
 The first chose the shape of the file and what the verifier records
 (https://github.com/medici-finance/assay/issues/6615#issuecomment-6921966886). The second
@@ -52,14 +45,20 @@ records both in `## Human decision`, and the first two `accepted:` entries resta
 
 The third answers the one question brief 35 left open: how a cell proves that only the
 coordinator role can write the file, and how the file stays clear of role-secret holders. It
-is the ruling `ruling:` links. Relayed as given, it reads:
+did not name this record, so it could not corroborate it, and is kept here as history.
+Relayed as given, it reads:
 
 > 1 — option 1: keep the dev-env file away from every role-secret holder and prove the coordinator-only writer per surface; a cell that cannot do both binds no file.
 
 Brief 35 says this record names the launcher identity, the launcher anchor directory's path,
-and whether the pin is compiled in or kept in one install file. The driver's comments do not
-decide that. This draft chooses the install file, for the reason given in `alternatives:`, and
-the driver's approval by name is what settles it.
+and whether the pin is compiled in or kept in one install file. None of the three comments
+above decides that. The draft of this record chose the install file, for the reason given in
+`alternatives:`.
+
+The fourth comment, on #8642, is the ruling `ruling:` links. It approves this record by name,
+the install-file pin included. Relayed as given, it reads:
+
+> DR-desk-containers-35: approved — option 1 as ruled on #6615, with the launcher pin (launcher identity and anchor directory path) kept in one install file at the fixed paths the record names.
 
 ## What this record does not decide
 
