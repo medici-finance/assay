@@ -179,9 +179,16 @@ Default if no answer: option 4 (hold). A credential channel is never opened by s
 Briefs 36 and 37 are written against option 1 and say so; they are re-derived if the answer is
 another option.
 
+Answered: option 1. Keep the file away from every role-secret holder and prove the
+coordinator-only writer per surface; a cell that cannot do both binds no file.
+Answered 2026-12-10, by the driver in their own login:
+https://github.com/medici-finance/assay/issues/6615#issuecomment-7599120535
+
 Rule 48 requires an approved design-decision record before this brief or briefs 36 and 37
-leave `todo`. It does not exist yet: `DR-desk-containers-35` is written from the ruling, the
-amendment and the answer to this question, and the driver approves it by name.
+leave `todo`. `DR-desk-containers-35` is written from the ruling, the amendment and that
+answer, and keeps the launcher pin in one install file. The driver approved it by name on
+2026-12-10, in their own login:
+https://github.com/medici-finance/assay/issues/8642#issuecomment-7599859331
 
 ## Ground rules
 
