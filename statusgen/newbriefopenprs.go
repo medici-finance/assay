@@ -27,8 +27,10 @@ package main
 //
 // WHAT THIS IS NOT. It is the authoring-time check, not a gate. A brief written
 // by hand, or two newbrief runs that race before either PR opens, is not caught
-// here. Whether a pull-request check should also refuse a colliding brief ID is
-// a separate decision (issue #8622, option 2).
+// here. The gate is `statusgen --lint` (brieffile.go, rule brief-id-duplicate):
+// CI lints each pull request merged with main, so a PR whose brief ID main
+// already carries goes red. It reads no forge. Two open PRs that pick one ID
+// both pass until the first merges; the second then goes red on its next run.
 
 import (
 	"encoding/json"

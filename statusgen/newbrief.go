@@ -143,7 +143,7 @@ func runNewBrief(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("newbrief", flag.ContinueOnError)
 	root := fs.String("root", ".", "repository root (the streams tree lives under docs/streams/)")
 	stream := fs.String("stream", "", "the stream this brief belongs to (its docs/streams/<stream>/ must exist)")
-	number := fs.String("number", "", "the brief number NN (default: the next free number in the stream, past every brief number an open pull request already touches; an explicit number that a stream file or an open PR holds is refused)")
+	number := fs.String("number", "", "the brief number NN (default: the next free number in the stream, past every brief number an open pull request already touches; an explicit number that a stream file or an open PR holds is refused; `statusgen --lint` also refuses two brief files carrying one brief ID, which CI checks on the PR merged with main)")
 	title := fs.String("title", "", "the one-line brief title")
 	effort := fs.String("effort", "M", "effort class: S, M or L")
 	var deps depList

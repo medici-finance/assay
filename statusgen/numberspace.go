@@ -53,6 +53,9 @@ package main
 // README links from the 06 row, not a second brief 06. A check there would fire
 // on a correct corpus, so it is not armed. Naming it is the point (no silent
 // caps): this detector covers ONE numbering space, the one in brief-rules.md.
+// Two brief files that both carry a `brief:` ID for one number ARE checked, in
+// brieffile.go (rule brief-id-duplicate): a sidecar carries no frontmatter, so
+// it carries no ID and does not count.
 
 import (
 	"fmt"

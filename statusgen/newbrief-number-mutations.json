@@ -1,5 +1,5 @@
 {
-  "test": "go test . -run 'NewBriefNumber|NewBriefSkips|NewBriefPRRead|NewBriefOffline|ParseOpenPRBriefs|BriefNumKey' -count=1 -timeout 120s",
+  "test": "go test . -run 'NewBriefNumber|NewBriefSkips|NewBriefPRRead|NewBriefOffline|ParseOpenPRBriefs|BriefNumKey|BriefIDDuplicate|BriefIDDistinct' -count=1 -timeout 120s",
   "control": {
     "name": "CONTROL — explicit --number skips every freeness test (the #8622 defect: shape-checked only)",
     "file": "newbrief.go",
@@ -54,6 +54,24 @@
       "file": "newbriefopenprs.go",
       "old": "\tdigits = strings.TrimLeft(digits, \"0\")",
       "new": "\tdigits = strings.TrimLeft(digits, \"\")"
+    },
+    {
+      "name": "tree gate off: a second file carrying a brief ID main already holds is not reported",
+      "file": "brieffile.go",
+      "old": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)]; dup {",
+      "new": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)]; false && dup {"
+    },
+    {
+      "name": "tree gate keys the raw number (brief-1 and brief-01 read as different IDs)",
+      "file": "brieffile.go",
+      "old": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)]; dup {",
+      "new": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+num]; dup {"
+    },
+    {
+      "name": "tree gate keys the number without the stream (alpha/01 and beta/01 read as one ID)",
+      "file": "brieffile.go",
+      "old": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)]; dup {\n\t\t\t\tadd(\"[brief-id-duplicate] %s: brief ID %s is already carried by %s — two brief files share one ID, so a reference to it cannot tell them apart. Give the later brief a free number (`statusgen newbrief` allots one) and update anything that cites it\", path, id, prev)\n\t\t\t} else {\n\t\t\t\tbriefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)] = path",
+      "new": "\t\t\tif prev, dup := briefIDOwner[briefNumKey(num)]; dup {\n\t\t\t\tadd(\"[brief-id-duplicate] %s: brief ID %s is already carried by %s — two brief files share one ID, so a reference to it cannot tell them apart. Give the later brief a free number (`statusgen newbrief` allots one) and update anything that cites it\", path, id, prev)\n\t\t\t} else {\n\t\t\t\tbriefIDOwner[briefNumKey(num)] = path"
     }
   ]
 }
