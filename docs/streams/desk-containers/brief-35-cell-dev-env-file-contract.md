@@ -26,7 +26,6 @@ gate-why: >-
 decision-trigger: creation
 issues: [6615]
 decision-issue: 6615
-ruling: "https://github.com/medici-finance/assay/issues/6615#issuecomment-7599120535"
 design: DR-desk-containers-35
 delivery:
   - {in: "assay#7093", covers: partial, note: "the settled part only: the declared-names Env form and its deny-by-default lint, the section 4.5 file contract with the surface rule left open, and the CELL_DEV_ENV_FILE key documented as reserved; the surface option, DR-desk-containers-35 and Verify row 7 remain owed on the decision issue"}
