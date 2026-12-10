@@ -244,6 +244,48 @@ work-start-to-first-commit measurement); "eligible_to_start" is a *replayed* ins
 live one — a brief-history append still never writes an "eligible now" record the moment its
 last dependency clears.
 
+### 3.7.1 The handoff edge (graph-execution/45)
+
+A producer brief (brief-v2 and later) may declare `handoffs:`, a list of
+`{consumer, needs, contract}` entries. Each names one consumer brief, the one line it builds
+on, and the producer Verify row that proves it. The lint requires the contract row to be in
+the producer's own Verify table and the consumer to list the producer in its own `depends:`;
+under brief-v1 the key is a parse PROBLEM. The handoff is an extra satisfaction path for that
+one `depends:` edge, not a new edge type and not a new lifecycle state.
+
+The evaluator decides the edge from the caller's receipt observation (`EligibilityInput.Receipts`),
+never from the forge. A valid `consumer-receipt-v1` receipt satisfies the edge; a hold carries
+exactly one code and owner; no observation is `could-not-check` with the reason
+`receipt-unavailable-offline`. Every other `depends:` edge, every `gates:` entry, a human gate,
+milestone holds and every release gate are evaluated exactly as before — a receipt satisfies
+none of them. `flow.go` starts a receipt-satisfied edge's clock at the producer's first
+delivered transition, and the drive frontier reads the same verdict, so lead time and the
+frontier agree with the board.
+
+A receipt is `receipt-stale` when the producer's `version:` changed after landing, when its
+contract row ran against an earlier delivery, or when main undoes the delivery after landing.
+The undo check reads every commit from the landing to main's head, side branches included, and
+counts a commit as a revert when its message is git's own revert of the landing commit or of
+the delivering pull request's merge, or when its change inverts the delivery on every compared
+path. Main's head also reads as a revert when it holds none of the delivery's changes on those
+paths. The compared paths are the delivery's own changes outside `docs/streams/` and other
+than its changelog fragments (a top-level `changelog/<slug>.md` other than the README). A revert
+pull request routinely keeps the stream README row and sibling-brief edits, and every release
+cut deletes the fragments, so neither says whether the delivery was undone. A delivery with no
+other path is compared on its stream documents without the producer brief, then on the
+producer brief, then on its changelog fragments. Known limits:
+
+- **Partial revert.** A change that reverts some delivered paths and keeps the rest leaves the
+  receipt valid. The producer's own verification catches the gap later.
+- **Move reads as a revert.** A later change that renames or deletes every compared path, without
+  reverting it, leaves main's head holding none of the delivery's changes, so it holds
+  `receipt-stale`. This fails closed.
+- **Code under `docs/streams/`.** A delivery that also puts code under that prefix has those
+  paths left out of the comparison, so a revert of them alone is not seen.
+- **Fragment-only delivery.** A delivery that changed only its changelog fragment is compared
+  on that fragment, so the release cut that deletes it reads as a revert and holds
+  `receipt-stale`. This fails closed.
+
 ### 3.8 Milestone start requirements (milestone-support/05)
 
 A `brief-v4` brief's `requires-milestones` entries are resolved over the combined
