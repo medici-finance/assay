@@ -66,6 +66,19 @@ func TestShowTypelessActors(t *testing.T) {
 	}
 }
 
+// regression: #8629 — the inbox screen reads the same parse as the close: a bare `a` on an
+// ask whose numbered options carry `(a)`/`(b)` labels under a bold Options label is a ruling.
+func TestShowLetteredLabelRuling(t *testing.T) {
+	f := readyDecisionFixture(t)
+	a := inboxAction{URL: f.issue.URL}
+	stamp := "2026-01-12T10:00:00Z"
+	f.issue.Body = "**Options** (recommended default first):\n\n1. **(a) Approve the entry**\n2. **(b) Reject it**\n\n**Reply shape.** `a` or `b`.\n"
+	ruling := deskkit.Comment{Author: deskkit.Account{Login: "ada", ID: 2001, Type: "User"}, Body: "a", CreatedAt: stamp, UpdatedAt: stamp}
+	if got := screenDecision(f.issue, a, []deskkit.Comment{ruling}); got.State != "screened" {
+		t.Fatalf("lettered-label ruling: %+v", got)
+	}
+}
+
 // regression: #7423
 func TestShowStripsFormatChars(t *testing.T) {
 	if got := cleanText("caf\u00e9 \u65e5\u672c \U0001F600 a\u202eb\u200bc\u2066d\ufeffe\u00adf\x1b[0m"); got != "caf\u00e9 \u65e5\u672c \U0001F600 abcdef[0m" {

@@ -1,1 +1,0 @@
-- Statusgen accepts an explicitly approved version-only link in a protected acceptance chain when its Verify section is byte-identical. The link preserves the effective row definitions and grants no row credit.

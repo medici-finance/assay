@@ -54,7 +54,9 @@ func verifyQueueReply(it item, ruling ghComment, thread []deskkit.Comment, idx i
 	}
 	answer = strings.TrimPrefix(answer, "Option ")
 	for _, opt := range rec.Options {
-		if answer == opt.ID && rec.Picked == opt.ID {
+		// The id is upper-case; a whole-reply lower-case letter is the same choice (#8629),
+		// and rec.Picked already holds the parse's reading of it.
+		if strings.EqualFold(answer, opt.ID) && rec.Picked == opt.ID {
 			return nil
 		}
 	}

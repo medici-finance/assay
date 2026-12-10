@@ -393,6 +393,40 @@ func TestParityWalk(t *testing.T) {
 			k:    0, n: 1,
 		},
 		{
+			// #8629: numbered options opening with `(a)`/`(b)` labels take the labels as their
+			// ids in Go; the walk renders the text, label kept, byte-identical to the oracle.
+			name: "numbered options with lettered labels",
+			it: jqItem{
+				Repo: "example-org/example-repo", Number: 13, Title: "Labels",
+				URL: "https://example.invalid/issues/13", CreatedAt: createdAt,
+				Labels: []jqLabel{{Name: "needs-decision"}},
+			},
+			body: "## Options\n1. **(a) Approve the entry** (recommended)\n2. **(b) Reject it**\n",
+			k:    0, n: 1,
+		},
+		{
+			// #8633 review F1: a bold `**Options**` paragraph above the real heading never
+			// displaces it; both sides read the heading's options.
+			name: "bold options paragraph above the heading",
+			it: jqItem{
+				Repo: "example-org/example-repo", Number: 14, Title: "Heading wins",
+				URL: "https://example.invalid/issues/14", CreatedAt: createdAt,
+				Labels: []jqLabel{{Name: "needs-decision"}},
+			},
+			body: "Context.\n**Options** we already ruled out:\n1. Foo\n2. Bar\n\n## Options\nA. Real one\nB. Real two\n",
+			k:    0, n: 1,
+		},
+		{
+			name: "bold options prose above the heading",
+			it: jqItem{
+				Repo: "example-org/example-repo", Number: 15, Title: "Heading wins",
+				URL: "https://example.invalid/issues/15", CreatedAt: createdAt,
+				Labels: []jqLabel{{Name: "needs-decision"}},
+			},
+			body: "**Options** were discussed in the thread.\n\n## Options\nA. Real one\nB. Real two\n",
+			k:    0, n: 1,
+		},
+		{
 			// The parse now lives in deskkit: a marked option whose text
 			// cleans to empty is dropped (and so is its mark), a fifth list line is never read,
 			// and numeric ids are re-lettered A–D like letters.
