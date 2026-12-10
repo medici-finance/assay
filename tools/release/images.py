@@ -13,7 +13,7 @@ import time
 DESKS = ("intake-desk", "worker-desk", "pr-review-desk", "verify-desk", "the-desk")
 # deskd is the service image cell-api/08 defines (images/deskd/, context deskd/).
 # It carries no statusgen, so check_deskd replaces check_version for it.
-NAMES = ("desk-tools", "assay-harness", "desk-base", *DESKS, "deskd", "verify-runner")
+NAMES = ("desk-tools", "assay-harness", "desk-base", *DESKS, "codex-runtime", "deskd", "verify-runner")
 # verify-runner's platforms (#4323); the other images are linux/amd64. These
 # equal images_contract's values, which the release step validates against.
 RUNNER_PLATFORMS = ("linux/amd64", "linux/arm64")
@@ -163,6 +163,9 @@ def build_images(root, version, source, prefix, verify_image, artifacts, out, pu
         docker_build("--platform", "linux/amd64", "--build-arg",
             f"BASE_IMAGE={refs['desk-base']}", "-t", refs[name],
             "-f", root / f"containers/{name}/Dockerfile", root)
+    runtime = root / "containers/codex-runtime"
+    docker_build("--platform", "linux/amd64", "--build-arg", f"BASE_IMAGE={refs['desk-base']}",
+        "-t", refs["codex-runtime"], "-f", runtime / "Dockerfile", runtime)
     # deskd's build context is its own public module, never the repository root.
     docker_build("--platform", "linux/amd64", "--build-arg", f"REVISION={source}",
         "-t", refs["deskd"], "-f", root / "images/deskd/Dockerfile", root / "deskd")
@@ -179,7 +182,7 @@ def build_images(root, version, source, prefix, verify_image, artifacts, out, pu
         check_version(name, ref, platform, version)
     check_runner(root, runner_refs["linux/amd64"], "linux/amd64")
     check_deskd(refs["deskd"], source)
-    for name in ("desk-base", *DESKS, "deskd"):
+    for name in ("desk-base", *DESKS, "codex-runtime", "deskd"):
         run("sh", root / "containers/scripts/layer-secret-scan.sh", refs[name])
     if not publish:
         print("Dry build complete: no image pushed and no pinnable-reference artifacts written.")

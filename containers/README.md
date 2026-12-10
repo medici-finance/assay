@@ -303,3 +303,27 @@ the publish on any hit, so the rule is enforced mechanically on every build —
 not just by review. The per-desk layers add no `COPY`/`ADD` of key material and
 no credential `ENV` default; the credential preflight in `entrypoint.sh` reads
 the runtime mount/env only.
+
+## Codex worker and review jobs
+
+The release builds `ghcr.io/medici-finance/assay/codex-runtime` for Linux amd64
+from its own desk-base and publishes its digest in `release-images.json`. The
+image provides the public Codex CLI, Assay plugin, desk tools, git and Python.
+It starts as the base image's non-root desk user. The CLI and its Linux binary
+are installed from the checked-in npm lockfile at build time.
+
+To build and check it locally from the repository root:
+
+```sh
+docker build --platform linux/amd64 -t assay-codex-local containers/codex-runtime
+docker run --rm --platform linux/amd64 --network none --read-only --tmpfs /tmp assay-codex-local --version
+```
+
+Run each role in a separate Job with its own writable Codex home, its own
+runtime authentication and a workspace at /work. For a review mount a checkout
+read-only and use container arguments `exec --sandbox read-only -`. For a worker
+mount its own disposable checkout writable and use `exec --sandbox workspace-write -`.
+Supply the task on standard input. Keep forge publishing credentials in the
+separate process responsible for the forge operation. The image runs the model
+step. Job scheduling, evidence collection and the ready transition belong to
+the calling workflow.

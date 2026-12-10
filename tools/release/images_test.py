@@ -1323,10 +1323,15 @@ if args[:2] == ['image', 'inspect']:
         self.assertFalse((self.out / 'release-images.json').exists())
         calls = self.recorded()
         self.assertFalse(any('"push"' in s or '"manifest"' in s for s in calls))
-        self.assertEqual(sum(s.startswith('scan ') for s in calls), 7)
-        # The native job checks arm64; this job checks eight amd64 images
+        self.assertEqual(sum(s.startswith('scan ') for s in calls), 8)
+        self.assertIn('scan ghcr.io/example/assay/codex-runtime:v1.2.3', calls)
+        builds = [json.loads(s) for s in calls if s.startswith('["build",')]
+        runtime, = [c for c in builds if 'ghcr.io/example/assay/codex-runtime:v1.2.3' in c]
+        self.assertIn('BASE_IMAGE=ghcr.io/example/assay/desk-base:v1.2.3', runtime)
+        self.assertEqual(Path(runtime[-1]), self.root.resolve() / 'containers/codex-runtime')
+        # The native job checks arm64; this job checks nine amd64 images
         # and the amd64 runner, plus its capability probe and deskd's usage.
-        self.assertEqual(sum('"run"' in s for s in calls), 11)
+        self.assertEqual(sum('"run"' in s for s in calls), 12)
         self.assertIn('DESK_TOOLS_IMAGE=ghcr.io/example/assay/desk-tools:v1.2.3', '\n'.join(calls))
         self.assertEqual((self.root / '.release-images/harness/statusgen').read_bytes(),
                          (self.inputs / 'statusgen-linux-amd64').read_bytes())
@@ -1386,7 +1391,7 @@ if args[:2] == ['image', 'inspect']:
         refs = contract.validate(manifest, VERSION, SOURCE,
                                  (self.out / 'verify-runner-image.txt').read_text(), 'example/assay',
                                  runner_platforms=strict)
-        self.assertEqual(len(refs), 10)
+        self.assertEqual(len(refs), 11)
         # regression: #4323 — the runner reference pins the index digest the
         # registry returned, and its record names both platforms.
         runner = next(i for i in manifest['images'] if i['name'] == 'verify-runner')
@@ -1397,7 +1402,7 @@ if args[:2] == ['image', 'inspect']:
         calls = self.recorded()
         parsed = [json.loads(s) if s.startswith('[') else [] for s in calls]
         pushes = [i for i, c in enumerate(parsed) if c[:1] == ['push']]
-        self.assertEqual(len(pushes), 11)
+        self.assertEqual(len(pushes), 12)
         # regression: #7619 — every push goes to a staging tag; version tags
         # are attached by digest afterwards.
         self.assertEqual([parsed[i][1] for i in pushes][-2:],
@@ -1422,7 +1427,7 @@ if args[:2] == ['image', 'inspect']:
         self.assertLessEqual({'ghcr.io/example/verify-runner:v1.2.3',
                               'ghcr.io/example/verify-runner:v1.2.3-linux-amd64',
                               'ghcr.io/example/verify-runner:v1.2.3-linux-arm64'}, absent)
-        self.assertEqual(len(absent), 12)
+        self.assertEqual(len(absent), 13)
         # An amd64-only runner record is a legacy consumer record: the default
         # contract still admits it, the producer's strict call does not.
         legacy = copy.deepcopy(manifest)
@@ -1526,8 +1531,8 @@ if args[:2] == ['image', 'inspect']:
         images = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(images)
         self.assertEqual(set(images.NAMES), set(contract.NAMES))
-        self.assertEqual(set(contract.LEGACY_NAMES), set(contract.NAMES) - {'deskd'})
-        both = (contract.NAMES, contract.LEGACY_NAMES)
+        self.assertEqual(set(contract.LEGACY_NAMES), set(contract.PRE_CODEX_NAMES) - {'deskd'})
+        supported = (contract.NAMES, contract.PRE_CODEX_NAMES, contract.LEGACY_NAMES)
 
         def record(names):
             items = []
@@ -1548,13 +1553,14 @@ if args[:2] == ['image', 'inspect']:
             return next(i for i in manifest['images'] if i['name'] == 'deskd')
 
         complete = record(contract.NAMES)
-        self.assertEqual(len(check(complete)), 10)
-        # The default is strict: only the current ten-image set passes.
+        self.assertEqual(len(check(complete)), 11)
+        # The default is strict: only the current image set passes.
         refused = {}
         refused['ten-without-deskd'] = copy.deepcopy(complete)
         deskd_entry(refused['ten-without-deskd']).update(
             next(i for i in complete['images'] if i['name'] == 'desk-tools'))
         refused['nine-image'] = record(contract.LEGACY_NAMES)
+        refused['ten-image'] = record(contract.PRE_CODEX_NAMES)
         refused['bare-tag'] = copy.deepcopy(complete)
         deskd_entry(refused['bare-tag'])['ref'] = f'ghcr.io/example/assay/deskd:{VERSION}'
         refused['wrong-repository'] = copy.deepcopy(complete)
@@ -1568,8 +1574,8 @@ if args[:2] == ['image', 'inspect']:
             with self.subTest(default=name), self.assertRaises(ValueError):
                 check(manifest)
         # A consumer of an older record opts in by name, and nothing else loosens.
-        self.assertEqual(len(check(record(contract.LEGACY_NAMES), names=both)), 9)
-        self.assertEqual(len(check(complete, names=both)), 10)
+        self.assertEqual(len(check(record(contract.LEGACY_NAMES), names=supported)), 9)
+        self.assertEqual(len(check(complete, names=supported)), 11)
         mixed = record(contract.LEGACY_NAMES - {'the-desk'} | {'deskd'})
         duplicate = copy.deepcopy(complete)
         duplicate['images'].append(duplicate['images'][0])
@@ -1577,8 +1583,8 @@ if args[:2] == ['image', 'inspect']:
         unknown['images'].append(dict(unknown['images'][0], name='unknown'))
         for name, manifest in {'mixed': mixed, 'duplicate': duplicate, 'unknown': unknown,
                                'bare-tag': refused['bare-tag']}.items():
-            with self.subTest(both=name), self.assertRaises(ValueError):
-                check(manifest, names=both)
+            with self.subTest(historical=name), self.assertRaises(ValueError):
+                check(manifest, names=supported)
         for names in (contract.NAMES, (), 'deskd', (frozenset(),), (['deskd'],), ({1},)):
             with self.subTest(names=names), self.assertRaises(ValueError):
                 check(complete, names=names)
@@ -1591,13 +1597,13 @@ if args[:2] == ['image', 'inspect']:
             return (pinned, pinned['version'], pinned['source_revision'], runner, 'medici-finance/assay')
 
         legacy = pinned_args('containers/k8s/release-images.json')
-        self.assertEqual(set(contract.validate(*legacy, names=both)), set(contract.LEGACY_NAMES))
+        self.assertEqual(set(contract.validate(*legacy, names=supported)), set(contract.LEGACY_NAMES))
         with self.assertRaises(ValueError):
             contract.validate(*legacy)
         # regression: #8261 -- the compatibility candidate is stamped from each
         # release's own record, so it is a complete current record, deskd included.
         current = pinned_args('containers/k8s/components/compatibility-cellctl/candidate-release-images.json')
-        self.assertEqual(set(contract.validate(*current)), set(contract.NAMES))
+        self.assertEqual(set(contract.validate(*current, names=supported)), set(contract.PRE_CODEX_NAMES))
 
     # regression: cell-api/09 f-sec-1
     def test_release_builds_clear_cache_mounts(self):
@@ -1618,7 +1624,7 @@ if args[:2] == ['image', 'inspect']:
             self.assertEqual(result.returncode, 0, result.stderr)
             calls = parsed(case)
             builds = [i for i, c in enumerate(calls) if isinstance(c, list) and c[:1] == ['build']]
-            self.assertEqual(len(builds), 10 if case is self else 1)
+            self.assertEqual(len(builds), 11 if case is self else 1)
             self.assertEqual([calls[i - 1] for i in builds], [prune] * len(builds))
             self.assertEqual(sum(c == prune for c in calls), len(builds))
             # The prune leaves the instruction cache, whose RUN keys ignore
@@ -3126,11 +3132,11 @@ class PushRetryTest(unittest.TestCase):
         self.assertIn('image tag already exists; fix forward', result.stderr)
         calls = [json.loads(s) for s in case.recorded() if s.startswith('[')]
         writes = [c[-1] for c in calls if c[:1] == ['push'] or c[:2] == ['manifest', 'push']]
-        self.assertEqual(len(writes), 12)
+        self.assertEqual(len(writes), 13)
         self.assertTrue(all(':staging-v1.2.3' in ref for ref in writes))
         self.assertFalse(any(c[:3] == ['buildx', 'imagetools', 'create'] for c in calls))
         # Every target is refused at once, so the log names the whole clash.
-        self.assertEqual(result.stderr.count(', this run pushed '), 12)
+        self.assertEqual(result.stderr.count(', this run pushed '), 13)
 
     # regression: #7619
     def test_partial_publish_reported(self):
