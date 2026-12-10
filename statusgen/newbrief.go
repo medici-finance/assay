@@ -143,7 +143,7 @@ func runNewBrief(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("newbrief", flag.ContinueOnError)
 	root := fs.String("root", ".", "repository root (the streams tree lives under docs/streams/)")
 	stream := fs.String("stream", "", "the stream this brief belongs to (its docs/streams/<stream>/ must exist)")
-	number := fs.String("number", "", "the brief number NN (default: the next free number in the stream, past every brief number an open pull request already touches; an explicit number that a stream file or an open PR holds is refused; `statusgen --lint` also refuses two brief files carrying one brief ID, which CI checks on the PR merged with main)")
+	number := fs.String("number", "", "the brief number NN (default: the next free number in the stream, past every brief number an open pull request from this repository already touches, up to 9999; a fork's pull request is not counted; an explicit number that a stream file or an open PR holds is refused; `statusgen --lint` also refuses two brief files carrying one brief ID, which CI checks on the PR merged with main)")
 	title := fs.String("title", "", "the one-line brief title")
 	effort := fs.String("effort", "M", "effort class: S, M or L")
 	var deps depList
@@ -567,7 +567,9 @@ func newBriefResolveNumber(streamDir, explicit string, held map[string][]int, st
 		if _, ok := local[k]; !ok {
 			local[k] = e.Name()
 		}
-		if n := briefNumValue(k); n > localMax {
+		// A number past newBriefMaxNum is never allotted, so it cannot collide
+		// with one; it does not move the next number either.
+		if n, ok := briefNumValue(k); ok && n > localMax {
 			localMax = n
 		}
 	}
@@ -582,6 +584,10 @@ func newBriefResolveNumber(streamDir, explicit string, held map[string][]int, st
 			e = fmt.Sprintf("%02d", n)
 		}
 		k := briefNumKey(e)
+		if _, ok := briefNumValue(k); !ok {
+			_, _ = fmt.Fprintf(stderr, "statusgen newbrief: --number %s is past the largest brief number newbrief allots (%d)\n", e, newBriefMaxNum)
+			return "", newBriefExitRefuse
+		}
 		if f, ok := local[k]; ok {
 			_, _ = fmt.Fprintf(stderr, "statusgen newbrief: --number %s is taken — %s already carries it in %s; two briefs would share the ID. Pick a free number or omit --number for the next free one.\n", e, f, streamDir)
 			return "", newBriefExitRefuse
@@ -596,7 +602,10 @@ func newBriefResolveNumber(streamDir, explicit string, held map[string][]int, st
 	max := localMax
 	var skipped []string
 	for k, prs := range held {
-		n := briefNumValue(k)
+		n, ok := briefNumValue(k)
+		if !ok {
+			continue
+		}
 		if n > localMax {
 			skipped = append(skipped, fmt.Sprintf("%s (%s)", k, prRefs(prs)))
 		}
@@ -607,6 +616,10 @@ func newBriefResolveNumber(streamDir, explicit string, held map[string][]int, st
 	if len(skipped) > 0 {
 		sort.Strings(skipped)
 		_, _ = fmt.Fprintf(stderr, "statusgen newbrief: numbered past brief number(s) held only by open PRs: %s\n", strings.Join(skipped, ", "))
+	}
+	if max >= newBriefMaxNum {
+		_, _ = fmt.Fprintf(stderr, "statusgen newbrief: brief number %d is taken, and newbrief allots no number past %d; pick a free lower number with --number\n", max, newBriefMaxNum)
+		return "", newBriefExitRefuse
 	}
 	return fmt.Sprintf("%02d", max+1), newBriefExitOK
 }

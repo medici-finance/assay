@@ -13,17 +13,26 @@ package main
 // requests and records which brief numbers their changed files touch under
 // docs/streams/<stream>/. The default path numbers past them; an explicit
 // --number one of them holds is refused, naming the PR. A touched file counts
-// whether the PR adds, edits or deletes it, so a PR that renumbers a brief away
-// still holds the old number while it is open. That errs toward skipping a
-// number, which costs nothing; it never errs toward reuse.
+// whether the PR adds, edits or deletes it. A rename is listed under its new
+// path only, so a PR that renumbers a brief holds the new number; the old one
+// is still held by the file on main, which the local scan sees once the
+// checkout is current.
+//
+// WHAT IT TRUSTS. Only pull requests whose head is in this repository count. A
+// fork's pull request is anyone's, so it may neither steer the default number
+// nor block an explicit one; a fork that reuses an ID is caught by the tree gate
+// when it is linted against main. A brief number past newBriefMaxNum is not a
+// brief number here: it is neither counted from a pull request nor allotted, so
+// no listing can push the allotment to an absurd value or overflow it.
 //
 // THREE-STATE. The read is a forge call, and it can fail: no gh, no credential,
 // no network, a repository that is not on GitHub, or a stream README with no
 // `repo:`. A failed read is could-not-check. newbrief says so on stderr and
 // allots from the local tree alone, as it did before this file existed; it never
 // reports the unread forge as clean. A read that is incomplete (the PR list
-// reached its limit, or a PR has more changed files than the listing returns)
-// is reported as partial, naming what it could not see.
+// reached its limit, or a PR has more changed files than the listing returns
+// and its per-PR file read failed or was capped too) is reported as partial,
+// naming what it could not see.
 //
 // WHAT THIS IS NOT. It is the authoring-time check, not a gate. A brief written
 // by hand, or two newbrief runs that race before either PR opens, is not caught
@@ -39,6 +48,7 @@ import (
 	"io"
 	"os/exec"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -48,11 +58,60 @@ import (
 // many PRs may have been cut short, and is reported as partial.
 const newBriefOpenPRLimit = 1000
 
+// newBriefMaxNum bounds a brief number's numeric part. The corpus uses two
+// digits; four leave room for any real stream. A number past it is neither
+// counted from an open PR nor allotted, and --number past it is refused.
+const newBriefMaxNum = 9999
+
 // openPRBriefNums is what one read of the open pull requests found for a stream.
 type openPRBriefNums struct {
 	held    map[string][]int // brief-number key (briefNumKey) -> open PR numbers touching brief-<NN>-*.md in the stream
 	prs     int              // open PRs read
-	partial []string         // what the read could not see in full; empty means the read was complete
+	forks   int              // PRs whose head is in another repository; not counted
+	ignored []string         // brief numbers past newBriefMaxNum, with their PRs; not counted
+	partial []string         // what the read could not see in full; empty (with cut) means the read was complete
+	cut     []openPRCut      // PRs whose file list is shorter than their changed-file count
+}
+
+// openPRCut is a PR whose file listing omitted some of its changed files.
+type openPRCut struct{ number, listed, changed int }
+
+// notes is everything the read could not see: the partial notes plus any PR
+// whose file list is still cut short.
+func (r openPRBriefNums) notes() []string {
+	out := append([]string(nil), r.partial...)
+	if len(r.cut) > 0 {
+		parts := make([]string, len(r.cut))
+		for i, c := range r.cut {
+			parts[i] = fmt.Sprintf("#%d (%d of %d files listed)", c.number, c.listed, c.changed)
+		}
+		out = append(out, "PRs with more changed files than the listing returns: "+strings.Join(parts, ", "))
+	}
+	return out
+}
+
+// addFiles records the brief numbers pr's changed files touch in stream. A
+// number past newBriefMaxNum is noted as ignored, never counted.
+func (r *openPRBriefNums) addFiles(stream string, pr int, files []string) {
+	dir := "docs/streams/" + stream
+	for _, f := range files {
+		if path.Dir(f) != dir {
+			continue
+		}
+		m := newBriefNumRe.FindStringSubmatch(path.Base(f))
+		if m == nil {
+			continue
+		}
+		k := briefNumKey(m[1])
+		if _, ok := briefNumValue(k); !ok {
+			r.ignored = append(r.ignored, fmt.Sprintf("%s (#%d)", k, pr))
+			continue
+		}
+		if !slices.Contains(r.held[k], pr) {
+			r.held[k] = append(r.held[k], pr)
+			sort.Ints(r.held[k])
+		}
+	}
 }
 
 // newBriefOpenPRs performs the open-PR read. It is a package-level var so tests
@@ -63,25 +122,74 @@ var newBriefOpenPRs = defaultNewBriefOpenPRs
 // returns the brief numbers they touch in stream. A non-nil error means the read
 // did not happen; the caller must then report could-not-check.
 func defaultNewBriefOpenPRs(repo, stream string) (openPRBriefNums, error) {
-	out, err := ghGuard(exec.Command("gh", "pr", "list", "-R", repo, "--state", "open",
-		"--limit", strconv.Itoa(newBriefOpenPRLimit), "--json", "number,changedFiles,files")).Output()
+	out, err := newBriefGH(fmt.Sprintf("gh pr list -R %s", repo), "pr", "list", "-R", repo, "--state", "open",
+		"--limit", strconv.Itoa(newBriefOpenPRLimit), "--json", "number,changedFiles,files,isCrossRepository")
+	if err != nil {
+		return openPRBriefNums{}, err
+	}
+	res, err := parseOpenPRBriefs(out, stream, newBriefOpenPRLimit)
+	if err != nil {
+		return res, err
+	}
+	res.completeCut(stream, func(pr int) ([]string, error) {
+		out, err := newBriefGH(fmt.Sprintf("gh api pulls/%d/files", pr), "api", "--paginate",
+			fmt.Sprintf("repos/%s/pulls/%d/files", repo, pr), "--jq", ".[].filename")
+		if err != nil {
+			return nil, err
+		}
+		var paths []string
+		for _, ln := range strings.Split(string(out), "\n") {
+			if ln = strings.TrimSpace(ln); ln != "" {
+				paths = append(paths, ln)
+			}
+		}
+		return paths, nil
+	})
+	return res, nil
+}
+
+// newBriefGH runs one gh read through ghGuard and returns its stdout. what
+// names the call in an error.
+func newBriefGH(what string, args ...string) ([]byte, error) {
+	out, err := ghGuard(exec.Command("gh", args...)).Output()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
-			return openPRBriefNums{}, fmt.Errorf("`gh pr list -R %s` failed: %s", repo, firstLine(string(ee.Stderr)))
+			return nil, fmt.Errorf("`%s` failed: %s", what, firstLine(string(ee.Stderr)))
 		}
-		return openPRBriefNums{}, fmt.Errorf("`gh pr list -R %s` failed: %v", repo, err)
+		return nil, fmt.Errorf("`%s` failed: %v", what, err)
 	}
-	return parseOpenPRBriefs(out, stream, newBriefOpenPRLimit)
+	return out, nil
+}
+
+// completeCut reads the full file list of each PR the listing cut short (the
+// listing returns at most 100 files a PR) and counts what it finds. A PR whose
+// read fails, or returns fewer files than it changes (the REST cap), stays cut.
+func (r *openPRBriefNums) completeCut(stream string, files func(pr int) ([]string, error)) {
+	var still []openPRCut
+	for _, c := range r.cut {
+		got, err := files(c.number)
+		if err != nil {
+			still = append(still, c)
+			continue
+		}
+		r.addFiles(stream, c.number, got)
+		if len(got) < c.changed {
+			c.listed = len(got)
+			still = append(still, c)
+		}
+	}
+	r.cut = still
 }
 
 // parseOpenPRBriefs reads a `gh pr list --json number,changedFiles,files`
 // document and returns the brief numbers its PRs touch in stream.
 func parseOpenPRBriefs(data []byte, stream string, limit int) (openPRBriefNums, error) {
 	var raw []struct {
-		Number       int `json:"number"`
-		ChangedFiles int `json:"changedFiles"`
-		Files        []struct {
+		Number            int  `json:"number"`
+		IsCrossRepository bool `json:"isCrossRepository"`
+		ChangedFiles      int  `json:"changedFiles"`
+		Files             []struct {
 			Path string `json:"path"`
 		} `json:"files"`
 	}
@@ -92,33 +200,19 @@ func parseOpenPRBriefs(data []byte, stream string, limit int) (openPRBriefNums, 
 	if limit > 0 && len(raw) >= limit {
 		res.partial = append(res.partial, fmt.Sprintf("the listing returned %d PRs, its limit, so older open PRs were not read", len(raw)))
 	}
-	dir := "docs/streams/" + stream
-	var cut []string
 	for _, pr := range raw {
+		if pr.IsCrossRepository {
+			res.forks++
+			continue
+		}
 		if len(pr.Files) < pr.ChangedFiles {
-			cut = append(cut, fmt.Sprintf("#%d (%d of %d files listed)", pr.Number, len(pr.Files), pr.ChangedFiles))
+			res.cut = append(res.cut, openPRCut{number: pr.Number, listed: len(pr.Files), changed: pr.ChangedFiles})
 		}
-		seen := map[string]bool{}
-		for _, f := range pr.Files {
-			if path.Dir(f.Path) != dir {
-				continue
-			}
-			m := newBriefNumRe.FindStringSubmatch(path.Base(f.Path))
-			if m == nil {
-				continue
-			}
-			k := briefNumKey(m[1])
-			if !seen[k] {
-				seen[k] = true
-				res.held[k] = append(res.held[k], pr.Number)
-			}
+		paths := make([]string, len(pr.Files))
+		for i, f := range pr.Files {
+			paths[i] = f.Path
 		}
-	}
-	if len(cut) > 0 {
-		res.partial = append(res.partial, "PRs with more changed files than the listing returns: "+strings.Join(cut, ", "))
-	}
-	for k := range res.held {
-		sort.Ints(res.held[k])
+		res.addFiles(stream, pr.Number, paths)
 	}
 	return res, nil
 }
@@ -138,11 +232,15 @@ func briefNumKey(n string) string {
 }
 
 // briefNumValue is the numeric part of a brief number key, for "next free"
-// arithmetic; a key with no digits reads as 0.
-func briefNumValue(key string) int {
+// arithmetic. ok is false when the part does not parse or is past
+// newBriefMaxNum: such a number is never counted or allotted.
+func briefNumValue(key string) (n int, ok bool) {
 	digits := strings.TrimRightFunc(key, func(r rune) bool { return r < '0' || r > '9' })
-	n, _ := strconv.Atoi(digits)
-	return n
+	n, err := strconv.Atoi(digits)
+	if err != nil || n > newBriefMaxNum {
+		return 0, false
+	}
+	return n, true
 }
 
 // prRefs renders PR numbers as "#1, #2".
@@ -174,11 +272,18 @@ func newBriefHeldNumbers(offline bool, repo, stream string, stderr io.Writer) ma
 		_, _ = fmt.Fprintf(stderr, "statusgen newbrief: could-not-check: open pull requests in %s not read (%v); %s\n", repo, err, localOnly)
 		return nil
 	}
-	if len(res.partial) > 0 {
-		_, _ = fmt.Fprintf(stderr, "statusgen newbrief: could-not-check (partial): read %d open PR(s) in %s for brief numbers in stream %s, but not in full — %s; a number held only there may be missed\n",
-			res.prs, repo, stream, strings.Join(res.partial, "; "))
+	forks := ""
+	if res.forks > 0 {
+		forks = fmt.Sprintf(" (%d from forks not counted; the --lint tree gate catches a fork that reuses an ID)", res.forks)
+	}
+	if notes := res.notes(); len(notes) > 0 {
+		_, _ = fmt.Fprintf(stderr, "statusgen newbrief: could-not-check (partial): read %d open PR(s) in %s for brief numbers in stream %s%s, but not in full — %s; a number held only there may be missed\n",
+			res.prs, repo, stream, forks, strings.Join(notes, "; "))
 	} else {
-		_, _ = fmt.Fprintf(stderr, "statusgen newbrief: checked %d open PR(s) in %s for brief numbers in stream %s\n", res.prs, repo, stream)
+		_, _ = fmt.Fprintf(stderr, "statusgen newbrief: checked %d open PR(s) in %s for brief numbers in stream %s%s\n", res.prs, repo, stream, forks)
+	}
+	if len(res.ignored) > 0 {
+		_, _ = fmt.Fprintf(stderr, "statusgen newbrief: ignored brief number(s) past %d in open PRs: %s\n", newBriefMaxNum, strings.Join(res.ignored, ", "))
 	}
 	if res.held == nil {
 		return map[string][]int{}

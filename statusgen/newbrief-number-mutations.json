@@ -1,10 +1,10 @@
 {
-  "test": "go test . -run 'NewBriefNumber|NewBriefSkips|NewBriefPRRead|NewBriefOffline|ParseOpenPRBriefs|BriefNumKey|BriefIDDuplicate|BriefIDDistinct' -count=1 -timeout 120s",
+  "test": "go test . -run 'NewBriefNumber|NewBriefSkips|NewBriefPRRead|NewBriefOffline|ParseOpenPRBriefs|BriefNumKey|BriefIDDuplicate|BriefIDDistinct|NewBriefGHArgv|NewBriefPartialReport|OpenPRForkNotCounted|OpenPRNumberBound' -count=1 -timeout 120s",
   "control": {
     "name": "CONTROL — explicit --number skips every freeness test (the #8622 defect: shape-checked only)",
     "file": "newbrief.go",
-    "old": "\t\tk := briefNumKey(e)\n\t\tif f, ok := local[k]; ok {",
-    "new": "\t\tk := briefNumKey(e)\n\t\tlocal, held = nil, nil\n\t\tif f, ok := local[k]; ok {"
+    "old": "\t\tk := briefNumKey(e)\n\t\tif _, ok := briefNumValue(k); !ok {",
+    "new": "\t\tk := briefNumKey(e)\n\t\tlocal, held = nil, nil\n\t\tif _, ok := briefNumValue(k); !ok {"
   },
   "mutations": [
     {
@@ -40,8 +40,8 @@
     {
       "name": "PR files outside the stream directory counted",
       "file": "newbriefopenprs.go",
-      "old": "\t\t\tif path.Dir(f.Path) != dir {",
-      "new": "\t\t\tif false && path.Dir(f.Path) != dir {"
+      "old": "\t\tif path.Dir(f) != dir {",
+      "new": "\t\tif false && path.Dir(f) != dir {"
     },
     {
       "name": "truncated per-PR file listing not reported as partial",
@@ -72,6 +72,54 @@
       "file": "brieffile.go",
       "old": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)]; dup {\n\t\t\t\tadd(\"[brief-id-duplicate] %s: brief ID %s is already carried by %s — two brief files share one ID, so a reference to it cannot tell them apart. Give the later brief a free number (`statusgen newbrief` allots one) and update anything that cites it\", path, id, prev)\n\t\t\t} else {\n\t\t\t\tbriefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)] = path",
       "new": "\t\t\tif prev, dup := briefIDOwner[briefNumKey(num)]; dup {\n\t\t\t\tadd(\"[brief-id-duplicate] %s: brief ID %s is already carried by %s — two brief files share one ID, so a reference to it cannot tell them apart. Give the later brief a free number (`statusgen newbrief` allots one) and update anything that cites it\", path, id, prev)\n\t\t\t} else {\n\t\t\t\tbriefIDOwner[briefNumKey(num)] = path"
+    },
+    {
+      "name": "gh listing drops --limit (gh then reads 30 PRs and the run reports a complete read)",
+      "file": "newbriefopenprs.go",
+      "old": "\"--limit\", strconv.Itoa(newBriefOpenPRLimit), ",
+      "new": ""
+    },
+    {
+      "name": "a partial read reported as checked",
+      "file": "newbriefopenprs.go",
+      "old": "if notes := res.notes(); len(notes) > 0 {",
+      "new": "if notes := res.notes(); false && len(notes) > 0 {"
+    },
+    {
+      "name": "fork PRs counted (an outsider steers or blocks the number)",
+      "file": "newbriefopenprs.go",
+      "old": "\t\tif pr.IsCrossRepository {",
+      "new": "\t\tif false && pr.IsCrossRepository {"
+    },
+    {
+      "name": "brief numbers past 9999 counted (max+1 overflows)",
+      "file": "newbriefopenprs.go",
+      "old": "\tif err != nil || n > newBriefMaxNum {",
+      "new": "\tif err != nil {"
+    },
+    {
+      "name": "a cut PR's per-PR file read not counted",
+      "file": "newbriefopenprs.go",
+      "old": "\t\tr.addFiles(stream, c.number, got)",
+      "new": "\t\t_ = got"
+    },
+    {
+      "name": "a completed cut PR still reported as partial",
+      "file": "newbriefopenprs.go",
+      "old": "\tr.cut = still",
+      "new": "\t_ = still"
+    },
+    {
+      "name": "explicit --number past 9999 accepted",
+      "file": "newbrief.go",
+      "old": "\t\tif _, ok := briefNumValue(k); !ok {",
+      "new": "\t\tif _, ok := briefNumValue(k); false && !ok {"
+    },
+    {
+      "name": "default path allots past 9999",
+      "file": "newbrief.go",
+      "old": "\tif max >= newBriefMaxNum {",
+      "new": "\tif false && max >= newBriefMaxNum {"
     }
   ]
 }

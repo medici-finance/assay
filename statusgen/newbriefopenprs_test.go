@@ -161,7 +161,7 @@ func TestParseOpenPRBriefs(t *testing.T) {
 	if got.prs != 2 {
 		t.Errorf("prs = %d, want 2", got.prs)
 	}
-	joined := strings.Join(got.partial, " | ")
+	joined := strings.Join(got.notes(), " | ")
 	if !strings.Contains(joined, "its limit") || !strings.Contains(joined, "#11 (3 of 150 files listed)") {
 		t.Errorf("partial should name the limit and the cut PR; got %q", joined)
 	}
