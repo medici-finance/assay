@@ -336,6 +336,12 @@
       "file": "cmd/deskwt/activity.go",
       "old": "\t\t\tdotGit = filepath.Join(admin, dotGit)\n",
       "new": ""
+    },
+    {
+      "name": "a plain --dry-run removes a merged+clean worktree for real (the ordinary arm loses its dry-run stop, #8628)",
+      "file": "cmd/deskwt/prune.go",
+      "old": "\t\tif opts.dryRun {\n\t\t\tres.removed++\n\t\t\tremovedPaths = append(removedPaths, rt)\n\t\t\tcontinue\n\t\t}",
+      "new": "\t\tif false {\n\t\t\tres.removed++\n\t\t\tremovedPaths = append(removedPaths, rt)\n\t\t\tcontinue\n\t\t}"
     }
   ],
   "select": {

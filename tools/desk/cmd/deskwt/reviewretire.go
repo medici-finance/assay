@@ -93,9 +93,13 @@ var reviewSizeBudget = 200000
 
 var errSizeBudget = errors.New("review backlog size budget spent")
 
-func (b reviewBacklog) summary() string {
-	return fmt.Sprintf("review_retired=%d review_backlog=%d review_backlog_bytes=%d review_oldest=%s review_unknown_size=%d review_unknown_age=%d",
-		b.retired, b.pending, b.bytes, b.oldest.Truncate(time.Second), b.unknownSize, b.unknownAge)
+func (b reviewBacklog) summary(dryRun bool) string {
+	retired := "review_retired"
+	if dryRun {
+		retired = "review_would_retire"
+	}
+	return fmt.Sprintf("%s=%d review_backlog=%d review_backlog_bytes=%d review_oldest=%s review_unknown_size=%d review_unknown_age=%d",
+		retired, b.retired, b.pending, b.bytes, b.oldest.Truncate(time.Second), b.unknownSize, b.unknownAge)
 }
 
 func (b *reviewBacklog) hold(rt string, confirmed fs.FileInfo, now time.Time) {

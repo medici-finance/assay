@@ -512,7 +512,7 @@ func TestPruneDryRunReportsStaleRegistrationWithoutClearing(t *testing.T) {
 	if !strings.Contains(errout, "would clear stale registration "+resolvePath(target)) {
 		t.Fatalf("dry run did not report the stale registration it would clear; got:\n%s", errout)
 	}
-	if !strings.Contains(errout, "stale-registrations-cleared 1") {
+	if !strings.Contains(errout, "stale-registrations-would-clear 1") {
 		t.Fatalf("dry run did not count the would-clear in the summary; got:\n%s", errout)
 	}
 }

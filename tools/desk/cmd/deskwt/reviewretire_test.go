@@ -108,7 +108,7 @@ func TestReviewRetirementWaitsForExitThenRetriesUnmerged(t *testing.T) {
 	}
 	ageActivity(t, work, r.Home, 2*time.Hour)
 	plan = pruneOK(t, "--min-idle", "1h", "--dry-run")
-	if !strings.Contains(plan, "review_retired=1 review_backlog=0") {
+	if !strings.Contains(plan, "review_would_retire=1 review_backlog=0") {
 		t.Fatal(plan)
 	}
 	assertExists(t, r.Home)

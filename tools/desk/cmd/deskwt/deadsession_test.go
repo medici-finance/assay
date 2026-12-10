@@ -197,7 +197,7 @@ func TestReapHoldsUnlockedDirtyTracked(t *testing.T) {
 	if !localBranchExists(t, work, branch) {
 		t.Fatalf("branch %s of a dirty worktree was deleted; stderr:\n%s", branch, errout)
 	}
-	if !strings.Contains(errout, "dead-session-reaped 0") {
+	if !strings.Contains(errout, "dead-session-would-reap 0") {
 		t.Fatalf("a dirty worktree was reaped; got:\n%s", errout)
 	}
 	if !strings.Contains(errout, "KEEP "+resolvePath(target)) {
@@ -255,7 +255,7 @@ func TestReapHoldsUnlockedUnpushed(t *testing.T) {
 	if !localBranchExists(t, work, branch) {
 		t.Fatalf("branch %s carrying an unpushed commit was deleted; stderr:\n%s", branch, errout)
 	}
-	if !strings.Contains(errout, "dead-session-reaped 0") {
+	if !strings.Contains(errout, "dead-session-would-reap 0") {
 		t.Fatalf("a worktree with an unpushed commit was reaped; got:\n%s", errout)
 	}
 	if !strings.Contains(errout, "unpushed (HEAD is not reachable from its upstream") {
@@ -324,11 +324,12 @@ func TestReapDryRunIsReadOnly(t *testing.T) {
 	if !localBranchExists(t, work, branch) {
 		t.Fatalf("a DRY RUN deleted branch %s; stderr:\n%s", branch, errout)
 	}
-	if !strings.Contains(errout, "dead-session-reaped 1") {
+	if !strings.Contains(errout, "dead-session-would-reap 1") {
 		t.Fatalf("the dry run did not report the reap it would make; got:\n%s", errout)
 	}
-	if !strings.Contains(errout, "branches-deleted 0") {
-		t.Fatalf("the dry run reported a branch deletion it did not make; got:\n%s", errout)
+	// A dry run deletes no branch, so its summary carries no branch-deletion count at all.
+	if strings.Contains(errout, "branches-deleted") || strings.Contains(errout, "dead-session-reaped") {
+		t.Fatalf("the dry run worded a plan as an act; got:\n%s", errout)
 	}
 	if !strings.Contains(errout, "REAP "+resolvePath(target)) || !strings.Contains(errout, "session dead-sess-4") {
 		t.Fatalf("the plan row lacks the path or the session; got:\n%s", errout)
@@ -456,9 +457,14 @@ func TestReapDetachedSquashReview(t *testing.T) {
 			if got := localBranchExists(t, work, branch); got != (variant != "combined-gc") {
 				t.Fatalf("implementation branch exists=%v for %s: %s", got, variant, out)
 			}
-			if variant == "combined-gc" || variant == "combined-gc-dry-run" {
+			if variant == "combined-gc" {
 				if !strings.Contains(out, "branches-gc 1 (merged 0, cherry-clean 1)") {
 					t.Fatal("missing branch-GC proof", out)
+				}
+			}
+			if variant == "combined-gc-dry-run" {
+				if !strings.Contains(out, "branches-gc-would-collect 1 (merged 0, cherry-clean 1)") {
+					t.Fatal("missing branch-GC plan", out)
 				}
 			}
 		})

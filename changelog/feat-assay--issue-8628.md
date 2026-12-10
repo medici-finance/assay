@@ -1,0 +1,2 @@
+### Fixed
+- `deskwt prune --dry-run` now words its summary and audit row as a plan ("would remove 3 merged+clean worktrees", "locks-would-reclaim", "dead-session-would-reap") and records the audit result `dryrun`. Before, a dry run printed "removed N merged+clean worktrees", which read as a sweep that had deleted worktrees. It never had: every arm already stopped before the write, and a new regression test pins that a plain dry run leaves a merged, clean worktree on disk and registered.
