@@ -1,0 +1,2 @@
+### Changed
+- statusgen/37 and statusgen/29 now cite the three delivery-binding rulings (D1, D2 and D3, each option a). statusgen/37 no longer holds I-1 and I-3 on the binding writer and custody, and it records that I-1 extends `statusgen delivery-bind --dry-run` instead of adding a verb. statusgen/29 records that the I-4 authoring guidance waits on no decision, only on a compatible release. The fixed-subject, historical-subject and row-reuse decisions stay open. Verify tables and Evidence are unchanged.
