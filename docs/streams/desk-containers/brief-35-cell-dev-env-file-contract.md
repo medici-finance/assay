@@ -10,6 +10,10 @@ why: >-
 wave: 1
 depends: []
 unblocks: [desk-containers/36, desk-containers/37, desk-containers/38]
+handoffs:
+  - consumer: desk-containers/36
+    needs: "The declared-names Env grammar (service:<name>:<NAME>) that the verifier's admission parses to decide which names a row may receive"
+    contract: 1
 effort: M
 gate: human
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
