@@ -203,6 +203,55 @@ func fxRevertViaPR(r *fxRepo, landing string) {
 	r.git(fxImpl, "branch", "-q", "-D", "undo")
 }
 
+const (
+	fxReadme  = "docs/streams/ge/README.md"
+	fxSibling = "docs/streams/ge/brief-03-sibling.md"
+)
+
+// fxDeliverFiles lands PR 7 as a delivery that sets each path in files to its body, after pre
+// is committed on main beside the producer brief, and adds the verifier's passing contract row.
+func fxDeliverFiles(t *testing.T, pre, files map[string]string) (r *fxRepo, landing string) {
+	r = newFxRepo(t)
+	r.write(fxProducerPath, fxBrief)
+	for p, body := range pre {
+		r.write(p, body)
+	}
+	r.commit(fxImpl, "brief: producer")
+	r.git(fxImpl, "checkout", "-q", "-b", "feat")
+	for p, body := range files {
+		r.write(p, body)
+	}
+	r.commit(fxImpl, "feat: deliver")
+	r.git(fxImpl, "checkout", "-q", "main")
+	r.git(fxImpl, "merge", "-q", "--no-ff", "feat", "-m", "Merge pull request #7 from example/feat")
+	r.git(fxImpl, "branch", "-q", "-D", "feat")
+	landing = r.git(fxImpl, "rev-parse", "HEAD")
+	r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+	return r, landing
+}
+
+// fxUndoViaPR sets each path in files to its body ("" removes the path) on a side branch under a
+// message that names neither the landing commit nor its PR, then merges it to main as PR 10.
+func fxUndoViaPR(r *fxRepo, files map[string]string) {
+	r.t.Helper()
+	r.git(fxImpl, "checkout", "-q", "-b", "undo")
+	for p, body := range files {
+		if body == "" {
+			if err := os.Remove(filepath.Join(r.root, p)); err != nil {
+				r.t.Fatal(err)
+			}
+			continue
+		}
+		r.write(p, body)
+	}
+	r.commit(fxImpl, "Back out the producer change")
+	r.git(fxImpl, "checkout", "-q", "main")
+	r.write("code/other.txt", "unrelated\n")
+	r.commit(fxImpl, "other: unrelated change")
+	r.git(fxImpl, "merge", "-q", "--no-ff", "undo", "-m", "Merge pull request #10 from example/undo")
+	r.git(fxImpl, "branch", "-q", "-D", "undo")
+}
+
 func fxRow(id, result, sha, suffix string) string {
 	return "| " + id + " | " + result + " | " + fxVerifier + " @ " + sha[:12] + suffix + " |"
 }
@@ -237,6 +286,17 @@ func (r *fxRepo) gitOut(args ...string) (string, error) {
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	out, err := cmd.Output()
 	return string(out), err
+}
+
+// fxLookalike delivers path beside a stream README edit, then reverts path alone.
+func fxLookalike(path string) func(t *testing.T) Input {
+	return func(t *testing.T) Input {
+		r, landing := fxDeliverFiles(t,
+			map[string]string{fxReadme: "| ge/01 | todo |\n"},
+			map[string]string{path: "delivered\n", fxReadme: "| ge/01 | implemented |\n"})
+		fxUndoViaPR(r, map[string]string{path: ""})
+		return fxInput(r, landing)
+	}
 }
 
 // regression: graph-execution/45 — one receipt names the landing commit and its first parent
@@ -423,6 +483,48 @@ func TestConsumerReceiptHolds(t *testing.T) {
 			r.commit(fxImpl, "code: back out the delivery")
 			return fxInput(r, landing)
 		}, evaluation.HoldReceiptStale, ""},
+		// regression: graph-execution/45 — a revert pull request that backs out the code and keeps
+		// the stream README row and sibling-brief edits (the #5090 shape) is still a revert.
+		{"revert that keeps the stream-doc edits", func(t *testing.T) Input {
+			r, landing := fxDeliverFiles(t,
+				map[string]string{fxShared: fxSharedBody, fxReadme: "| ge/01 | todo |\n", fxSibling: "# sibling\n"},
+				map[string]string{"code/fh.go": "package code\n", fxShared: strings.Replace(fxSharedBody, "l9\n", "l9 delivered\n", 1),
+					fxReadme: "| ge/01 | implemented |\n", fxSibling: "# sibling\n\nUses ge/01.\n"})
+			r.write(fxReadme, r.read(fxReadme)+"| ge/02 | todo |\n")
+			r.commit(fxImpl, "board: regenerate")
+			fxUndoViaPR(r, map[string]string{"code/fh.go": "", fxShared: fxSharedBody})
+			return fxInput(r, landing)
+		}, evaluation.HoldReceiptStale, ""},
+		// regression: graph-execution/45 — leaving stream documents out of the compared set never
+		// makes a stream-document edit alone read as a revert while the code stays delivered.
+		{"restoring a stream document alone", func(t *testing.T) Input {
+			r, landing := fxDeliverFiles(t,
+				map[string]string{fxReadme: "| ge/01 | todo |\n"},
+				map[string]string{"code/fh.go": "package code\n", fxReadme: "| ge/01 | implemented |\n"})
+			fxUndoViaPR(r, map[string]string{fxReadme: "| ge/01 | todo |\n"})
+			return fxInput(r, landing)
+		}, "", ""},
+		// regression: graph-execution/45 — a delivery that changed only stream documents is judged
+		// on those documents, never on an empty set that could not read as reverted.
+		{"revert of a stream-docs-only delivery", func(t *testing.T) Input {
+			r, landing := fxDeliverFiles(t,
+				map[string]string{fxReadme: "| ge/01 | todo |\n"},
+				map[string]string{fxReadme: "| ge/01 | implemented |\n"})
+			fxUndoViaPR(r, map[string]string{fxReadme: "| ge/01 | todo |\n"})
+			return fxInput(r, landing)
+		}, evaluation.HoldReceiptStale, ""},
+		// regression: graph-execution/45 — a delivery that changed only the producer brief is
+		// judged on that brief, so a revert of it under any message is still seen.
+		{"revert of a producer-brief-only delivery", func(t *testing.T) Input {
+			r, landing := fxDeliverFiles(t, nil,
+				map[string]string{fxProducerPath: strings.Replace(fxBrief, "# producer", "# producer\n\nDelivered.", 1)})
+			fxUndoViaPR(r, map[string]string{fxProducerPath: strings.Replace(r.read(fxProducerPath), "# producer\n\nDelivered.", "# producer", 1)})
+			return fxInput(r, landing)
+		}, evaluation.HoldReceiptStale, ""},
+		// regression: graph-execution/45 — only paths under docs/streams/ leave the compared set: a
+		// look-alike prefix stays in it, so its revert is seen while the README edit is kept.
+		{"revert of a docs/streams-x path", fxLookalike("docs/streams-x/notes.md"), evaluation.HoldReceiptStale, ""},
+		{"revert of a nested docs/streams path", fxLookalike("src/docs/streams/a.go"), evaluation.HoldReceiptStale, ""},
 		{"later edit to a delivered file", func(t *testing.T) Input {
 			r, landing := fxModifyDelivery(t)
 			r.write(fxShared, r.read(fxShared)+"more\n")

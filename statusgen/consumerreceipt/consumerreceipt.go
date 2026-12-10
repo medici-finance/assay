@@ -567,8 +567,10 @@ func (g gitReader) earlierDelivery(sha, landing string) bool {
 //     delivery's change on every path the delivery changed;
 //   - main's head holds every one of those paths as it was before the landing.
 //
-// The producer brief is left out of the path set: its Evidence rows grow after
-// landing by design, so its content never returns to the pre-landing text.
+// The compared path set is the delivery's own change without its process
+// documents (deliveryUndo): the producer brief, whose Evidence rows grow after
+// landing by design, and the stream documents under docs/streams/, which a
+// revert pull request routinely keeps and later pull requests edit again.
 func (g gitReader) revertAfter(landing, head, producerPath string, pr int) (string, error) {
 	before, err := g.firstParent(landing)
 	if err != nil {
@@ -586,6 +588,7 @@ func (g gitReader) revertAfter(landing, head, producerPath string, pr int) (stri
 	}
 	undo, err := g.deliveryUndo(landing, before, producerPath)
 	if err != nil || len(undo) == 0 {
+		// empty only when the delivery changed no path at all: nothing to undo.
 		return "", err
 	}
 	for _, c := range commits {
@@ -612,21 +615,42 @@ func (g gitReader) revertAfter(landing, head, producerPath string, pr int) (stri
 	return fmt.Sprintf("main at %s holds none of the delivery's changes", short(head)), nil
 }
 
+// streamDocs is the repository-relative prefix of the stream documents: the
+// board README, sibling briefs and stream registers a delivery may also edit.
+const streamDocs = "docs/streams/"
+
 // deliveryUndo is the change that would undo the delivery, path by path: the
-// change from the landing commit back to its first parent, without the
-// producer brief. Each path maps to its status in that change.
+// change from the landing commit back to its first parent, each path mapped to
+// its status in that change. It is the first non-empty of three sets:
+//   - the delivered paths outside docs/streams/ (the producer brief is under it);
+//   - for a delivery that changed only stream documents, those paths without
+//     the producer brief;
+//   - for a delivery that changed only the producer brief, that brief.
+//
+// So a revert that keeps the stream-document edits is judged on the paths it
+// does undo, and no delivery that changed a path is left with nothing to judge.
 func (g gitReader) deliveryUndo(landing, before, producerPath string) (map[string]string, error) {
 	changes, err := g.repo.DiffNameStatus(landing, before)
 	if err != nil {
 		return nil, err
 	}
-	undo := map[string]string{}
+	outside, docs, all := map[string]string{}, map[string]string{}, map[string]string{}
 	for _, ch := range changes {
-		if ch.Path != producerPath {
-			undo[ch.Path] = ch.Status
+		all[ch.Path] = ch.Status
+		switch {
+		case ch.Path == producerPath:
+		case strings.HasPrefix(ch.Path, streamDocs):
+			docs[ch.Path] = ch.Status
+		default:
+			outside[ch.Path] = ch.Status
 		}
 	}
-	return undo, nil
+	for _, set := range []map[string]string{outside, docs} {
+		if len(set) > 0 {
+			return set, nil
+		}
+	}
+	return all, nil
 }
 
 // inverts reports whether commit c's own change against parent undoes the
