@@ -23,7 +23,7 @@ land, the per-desk images and launch surfaces.
 | `desk-run.mutate.sh` | Negative controls: runs the launcher suite against mutated copies of the launcher, one guard removed each, and requires the fixture that pins it to go red. |
 | `scripts/layer-secret-scan.sh` | Fails a built image that carries key-shaped material in any layer/config/history. |
 | `scripts/layer-secret-scan.test.sh` | Mutation proof for the scan: fixture images with baked fake keys must go red, a clean one green. |
-| `scripts/layer-secret-scan.codex.test.sh` | Offline proof of the one qualified Codex executable match: the exact site passes; another match, content, path, or history surface fails. Run by `layer-secret-scan.test.sh`. |
+| `scripts/layer-secret-scan.codex.test.sh` | Offline proof of the two qualified Codex executable matches: each exact site passes; another match, content, path, or history surface fails. Run by `layer-secret-scan.test.sh`. |
 | `scripts/layer-secret-scan.mutate.sh` | Negative controls: runs the test against mutated copies of the scan (a merged-view scan, and each fail-closed step reverted) and requires each fixture to fail against its own mutant and no other assertion to break. |
 | `postgres/` | Local PostgreSQL for a multi-cell host: its own compose project (`assay-postgres`, pinned image, loopback only), per-cell provisioning, backup, restore, a drift check and the restore drill ([`docs/postgres.md`](../docs/postgres.md)). |
 | `secrets.md` | Runtime credential-injection contract (normative). |
@@ -322,10 +322,10 @@ docker run --rm --platform linux/amd64 --network none --read-only --tmpfs /tmp a
 
 The install layer removes the package's bundled voice host and libraries,
 which headless jobs never use, and the build fails if the package moves them.
-The layer scan qualifies one match in the pinned Codex executable, at its exact
-image path, file sha256 and matched span (#8644). A Codex upgrade changes the
-digest, so the scan fails until the new executable is corroborated and ruled
-on again. `scripts/layer-secret-scan.codex.test.sh` proves the other cases
+The layer scan qualifies two matches in the pinned Codex executable, each at
+its exact image path, file sha256 and matched span (#8644, #8646). A Codex
+upgrade changes the digest, so the scan fails until the new executable is
+corroborated and ruled on again. `scripts/layer-secret-scan.codex.test.sh` proves the other cases
 still fail.
 
 Run each role in a separate Job with its own writable Codex home, its own
