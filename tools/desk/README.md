@@ -7772,11 +7772,15 @@ dispatch), `pr`, `session_tag`, `tier` (`--tier`, recorded as its canonical lowe
 `brief_effort` (the brief's frontmatter values), `model_stamp` (`applied` | `pending` |
 `skipped`), `attempt_local` and `dispatch_instructions_sha256` (the sha256 of the role
 dispatch-instruction text the prompt quoted, null when it quoted none;
-`docs/cellctl-role-context.md` §"Dispatched agents").
+`docs/cellctl-role-context.md` §"Dispatched agents"). A dispatch that a consumer receipt admitted
+adds `consumer_receipt_digest`: the comma-joined `consumer-receipt-v1`
+digests deskdispatch derived again at pickup, against main as its checkout last fetched it.
+Every other line omits the key.
 
 - A frontmatter value that is absent, unreadable or outside its grammar or vocabulary is
   null, never guessed and never recorded as the text it was.
-- A `released` line carries null in every dispatch-only field.
+- A `released` line carries null in every dispatch-only field and never carries
+  `consumer_receipt_digest`.
 - `attempt_local` is 1 plus the number of earlier `dispatched` lines with the same
   `claim_key` in THIS file. It is a local ordinal: another machine dispatching the same item
   keeps its own count. It is never a global attempt number.
@@ -7865,6 +7869,7 @@ enforces it: a line whose field is outside its grammar is never written.
 | `brief_effort` | `S` \| `M` \| `L` |
 | `model_stamp` | `applied` \| `pending` \| `skipped` |
 | `dispatch_instructions_sha256` | 64 lowercase hex characters |
+| `consumer_receipt_digest` | one or more `cr1-` plus 24 lowercase hex, comma-joined |
 
 No space, control character or invisible format character fits any row. No markdown link, URL
 with a scheme, mention or markup fits any row except `claim_key` and `dispatch_ref`: the
