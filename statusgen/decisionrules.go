@@ -84,7 +84,11 @@ func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {
 	n = yamlDeref(n)
 	if n.Kind != yaml.MappingNode {
 		r.notMapping = true
-		r.shape = append(r.shape, fmt.Sprintf("is a %s; a rule must be a mapping with id:, statement: and one of check: or judged:", yamlKindName(n)))
+		kind := "a " + yamlKindName(n)
+		if yamlIsNull(n) {
+			kind = "an empty entry"
+		}
+		r.shape = append(r.shape, fmt.Sprintf("is %s; a rule must be a mapping with id:, statement: and one of check: or judged:", kind))
 		return nil
 	}
 	str := func(key string, v *yaml.Node) (string, bool) {
@@ -97,8 +101,29 @@ func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {
 		r.shape = append(r.shape, fmt.Sprintf("%s: must be a string, not a %s", key, yamlKindName(v)))
 		return "", false
 	}
+	seen := map[string]bool{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
-		key, v := n.Content[i].Value, yamlDeref(n.Content[i+1])
+		k, v := n.Content[i], yamlDeref(n.Content[i+1])
+		key := k.Value
+		// yaml.v3 checks repeated keys and expands merge keys only in its own
+		// mapping decoder, which this walk replaces. Each fails closed here: a
+		// repeat keeps its first value, a merge key adds nothing, and both are
+		// reported, so the lint never reads a key a reader of the record did not.
+		switch {
+		case k.Kind != yaml.ScalarNode:
+			r.shape = append(r.shape, fmt.Sprintf("has a %s as a key; rule keys are plain strings", yamlKindName(k)))
+			continue
+		case k.Tag == "!!merge" || key == "<<":
+			r.shape = append(r.shape, "uses a YAML merge key (<<); write each rule key out in the rule itself")
+			continue
+		case !ruleKeys[key]:
+			r.shape = append(r.shape, fmt.Sprintf("has unknown key %q; a rule's keys are %s", key, ruleKeyList))
+			continue
+		case seen[key]:
+			r.shape = append(r.shape, fmt.Sprintf("%s: appears more than once; a rule key may appear once", key))
+			continue
+		}
+		seen[key] = true
 		switch key {
 		case "id":
 			r.ID, _ = str(key, v)
@@ -129,6 +154,12 @@ func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {
 	}
 	return nil
 }
+
+// ruleKeys are the keys a rule mapping may carry; ruleKeyList names them for
+// a PROBLEM message.
+var ruleKeys = map[string]bool{"id": true, "statement": true, "supersedes": true, "check": true, "judged": true}
+
+const ruleKeyList = "id:, statement:, supersedes:, check: and judged:"
 
 // yamlDeref follows an alias to the node it names.
 func yamlDeref(n *yaml.Node) *yaml.Node {

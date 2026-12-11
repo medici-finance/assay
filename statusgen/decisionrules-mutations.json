@@ -168,6 +168,30 @@
       "file": "decisionrules.go",
       "old": "if cyc := ix.supersedesCycle(ref); cyc != nil {",
       "new": "if cyc := ix.supersedesCycle(ref); false && cyc != nil {"
+    },
+    {
+      "name": "repeated rule key accepted (last value wins)",
+      "file": "decisionrules.go",
+      "old": "\tcase seen[key]:\n",
+      "new": "\tcase false && seen[key]:\n"
+    },
+    {
+      "name": "repeated rule key overrides the first value",
+      "file": "decisionrules.go",
+      "old": "appears more than once; a rule key may appear once\", key))\n\t\t\tcontinue\n",
+      "new": "appears more than once; a rule key may appear once\", key))\n"
+    },
+    {
+      "name": "merge key (<<) ignored silently",
+      "file": "decisionrules.go",
+      "old": "r.shape = append(r.shape, \"uses a YAML merge key (<<); write each rule key out in the rule itself\")",
+      "new": "_ = \"uses a YAML merge key (<<); write each rule key out in the rule itself\""
+    },
+    {
+      "name": "unknown rule key accepted",
+      "file": "decisionrules.go",
+      "old": "\tcase !ruleKeys[key]:\n",
+      "new": "\tcase false && !ruleKeys[key]:\n"
     }
   ]
 }

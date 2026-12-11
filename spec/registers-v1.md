@@ -884,8 +884,12 @@ takes effect.
   value of the wrong YAML shape (`rules` that is not a list, an entry that is not a mapping,
   a `statement` or `check` that is not a string, a `supersedes` that is not a list) is one of
   those violations: it MUST be flagged on the record or rule it sits in, and it MUST NOT make
-  the rest of the register unreadable. A key written with no value (`check:` or `check: ~`)
-  is present with an empty value, not absent:
+  the rest of the register unreadable. A rule's keys are exactly `id`, `statement`,
+  `supersedes`, `check` and `judged`, each written out in the rule at most once. A repeated
+  key, a YAML merge key (`<<`) and any other key MUST each be flagged on the rule. A repeated
+  key MUST NOT silently take its later value: an implementation that keeps one keeps the
+  first, which is the one a reader of the record sees first. A key written with no value
+  (`check:` or `check: ~`) is present with an empty value, not absent:
   - `id` MUST be present: 1–40 characters of `[a-z0-9-]`, starting and ending
     alphanumeric, and unique within the record (not across the register). The id is
     checked as written; surrounding whitespace makes it invalid, never trimmed. The rule's
@@ -1136,8 +1140,9 @@ A conforming linter MUST:
     neither of `check` and `judged`, an empty or multi-line `check`, a `judged` value
     other than `prose`, a `supersedes` entry that is malformed, names the rule itself, or
     does not resolve to exactly one rule in the register, or a `supersedes` cycle; and any
-    `rules:` value of the wrong YAML shape, which is flagged on its record or rule without
-    making the register unreadable.
+    `rules:` value of the wrong YAML shape, or a rule key that is repeated, a merge key or
+    not one of the five, which is flagged on its record or rule without making the register
+    unreadable.
     Each flag names the record and the rule, and quotes any id that breaks its grammar, so
     record data never reaches lint output raw.
     A record with no `rules:` MUST NOT be flagged for the absence. The reference

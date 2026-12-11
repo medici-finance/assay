@@ -117,6 +117,19 @@ func TestDecisionRulesLint(t *testing.T) {
 		{"SupersedesCycle", "rules:\n  - id: ca\n    statement: s\n    judged: prose\n    supersedes: [\"DR-rules-under-test/cb\"]\n" +
 			"  - id: cb\n    statement: s\n    judged: prose\n    supersedes: [\"DR-rules-under-test/ca\"]\n",
 			[]string{file, "rule DR-rules-under-test/ca", "supersedes cycle", "DR-rules-under-test/ca → DR-rules-under-test/cb → DR-rules-under-test/ca"}},
+		{"DuplicateCheck", "rules:\n  - id: dupk\n    statement: s\n    check: \"statusgen:TestReal\"\n    check: \"true\"\n",
+			[]string{file, "rule DR-rules-under-test/dupk", "check: appears more than once"}},
+		{"DuplicateID", "rules:\n  - id: first-id\n    id: second-id\n    statement: s\n    judged: prose\n",
+			[]string{file, "rule DR-rules-under-test/first-id", "id: appears more than once"}},
+		{"MergeKey", "rules:\n  - &b\n    id: base-rule\n    statement: s\n    check: \"statusgen:TestReal\"\n" +
+			"  - <<: *b\n    id: merged-rule\n    judged: prose\n",
+			[]string{file, "rule DR-rules-under-test/merged-rule", "merge key (<<)"}},
+		{"UnknownKey", "rules:\n  - id: typo-key\n    statement: s\n    chek: \"statusgen:TestReal\"\n    judged: prose\n",
+			[]string{file, "rule DR-rules-under-test/typo-key", `unknown key "chek"`}},
+		{"NonScalarKey", "rules:\n  - id: list-key\n    statement: s\n    judged: prose\n    [a]: b\n",
+			[]string{file, "rule DR-rules-under-test/list-key", "has a list as a key"}},
+		{"NullEntry", "rules:\n  -\n",
+			[]string{file, "is an empty entry; a rule must be a mapping"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -262,7 +275,8 @@ func TestDecisionRulesNoRawControl(t *testing.T) {
 			"  - id: \"\\e[31mred\"\n    statement: s\n    judged: prose\n"+
 			"  - id: \"twin\\r\"\n    statement: s\n    judged: prose\n    supersedes: [\"DR-base\\n::warning::x/checked-rule\"]\n"+
 			"  - id: \"twin\\r\"\n    statement: s\n    judged: prose\n"+
-			"  - id: \" padded \"\n    statement: s\n    judged: prose\n"),
+			"  - id: \" padded \"\n    statement: s\n    judged: prose\n"+
+			"  - id: key-ctrl\n    statement: s\n    judged: prose\n    \"k\\n::error::x\": v\n"),
 		"DR-ctrl-record-two.md": drRecord("\"DR-ctrl-x\\n::error::y\"", "rules:\n  - id: fine-id\n    statement: s\n    judged: prose\n"),
 	})
 	probs := decisionRegisterProblems(root)
