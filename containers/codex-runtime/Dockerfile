@@ -8,7 +8,9 @@ FROM ${BASE_IMAGE}
 # The test fails the build if the package moves them.
 USER root
 COPY --chmod=0644 package.json package-lock.json /opt/assay/codex/
-RUN cd /opt/assay/codex \
+# BuildKit can apply the COPY mode to a newly created destination directory.
+RUN chmod 0755 /opt/assay/codex \
+    && cd /opt/assay/codex \
     && npm ci --ignore-scripts --omit=dev --no-audit --no-fund --cache=/tmp/assay-npm \
     && rm -rf /tmp/assay-npm \
     && voice=node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex-resources/voice \
