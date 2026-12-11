@@ -19,8 +19,8 @@ unresolved-questions: none
 next-action: none
 source-origin: trusted reporter
 trust-disposition: trusted
-evidence: a caller retried a refused write three times; the window then admitted three fewer
-writes than the meter's budget allowed for it.
+evidence: a caller retried a refused write three times, then `Cap` was raised by three; the
+window then admitted three fewer writes than the raised budget allowed for it.
 
 ## incident-group g2
 
@@ -37,8 +37,8 @@ unresolved-questions: none
 next-action: none
 source-origin: trusted reporter
 trust-disposition: trusted
-evidence: a refused burst at the start of a window left the window exhausted, so later
-writes were refused while the meter showed budget unspent.
+evidence: a refused burst at the start of a window, then a raise of `Cap`, left the window
+exhausted, so later writes were refused while the meter showed budget unspent.
 
 ## incident-group g3
 
