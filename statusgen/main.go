@@ -1338,6 +1338,11 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "preview-stamps" {
 		exitProcess(runPreviewStamps(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// `statusgen receipt` — the consumer-receipt-v1 derivation
+	// (consumerreceipts.go, graph-execution/45); read-only, own flag namespace.
+	if len(os.Args) > 1 && os.Args[1] == "receipt" {
+		exitProcess(runReceipt(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "verifyrun" {
 		exitProcess(runVerifyrun(os.Args[2:], os.Stdout, os.Stderr))
 	}
@@ -1629,6 +1634,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "acceptance-route" {
 		exitProcess(runAcceptanceRoute(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "human-name" {
+		exitProcess(runHumanName(os.Args[2:], os.Stdout, os.Stderr))
+	}
 
 	// UNKNOWN POSITIONAL SUBCOMMAND — fail closed (#1075).
 	//
@@ -1650,7 +1658,7 @@ func main() {
 		first := os.Args[1]
 		if first != "" && !strings.HasPrefix(first, "-") {
 			fmt.Fprintf(os.Stderr, "statusgen: unknown subcommand %q\n", first)
-			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, regen, migrate, lint, verify-gate-close, acceptance-route, enforcement-status, phantoms, preview-stamps, version")
+			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, regen, migrate, lint, verify-gate-close, acceptance-route, human-name, enforcement-status, phantoms, preview-stamps, version")
 			fmt.Fprintln(os.Stderr, "(for the default regenerate, pass flags only — e.g. --root DIR, --check, --lint)")
 			exitProcess(2)
 		}
@@ -1922,7 +1930,8 @@ func main() {
 	// plus the held-back decomposition. Reuses --span / --overflow-threshold /
 	// --require-claims.
 	nextUpMode := flag.Bool("next-up", false, "emit the DISPATCH queue as JSON: the claim-filtered, capped Next-up selection (todo/in-progress, unclaimed, eligible) plus the held-back decomposition (eligible/shown/heldByStreamCap/heldBySpan/claimsKnown). NOT --gate-scores, which is the awaiting-verification backlog")
-	eligibilityMode := flag.Bool("eligibility", false, "emit the eligibility evaluator's verdict for every brief (graph-execution/01): gates:/feathers:/depends: become gating, with a reason. One line per brief (`<id>  <verdict>  <holds…>`), or --json for the full {id,verdict,holds,notices} structure. Exit 0 on any verdict; exit 2 when the tree cannot be read. Offline by construction — a forge-backed gate reports could-not-check regardless of --forge")
+	eligibilityMode := flag.Bool("eligibility", false, "emit the eligibility evaluator's verdict for every brief (graph-execution/01): gates:/feathers:/depends: become gating, with a reason. One line per brief (`<id>  <verdict>  <holds…>`), or --json for the full {id,verdict,holds,notices} structure. Exit 0 on any verdict; exit 2 when the tree cannot be read. Offline by construction — a forge-backed gate reports could-not-check regardless of --forge, except that --consumer-receipts --forge derives the handoff receipts")
+	consumerReceiptsMode := flag.Bool("consumer-receipts", false, "with --forge: derive a consumer-receipt-v1 for every declared `handoffs:` entry (graph-execution/45) so a handoff edge can be satisfied before its producer is verified. Read-only. Without --forge, or without this flag, every handoff edge is could-not-check `receipt-unavailable-offline` and the consumer waits as it did before. Refused with --drive-snapshot, which is offline")
 	coverageMode := flag.Bool("coverage", false, "emit the evidence coverage verdict for every brief (graph-execution/03): every mandatory claim (its own Verify rows, plus a bound pattern node's mandatory evidence) must resolve `pass` at the item's revision or the brief is `held`, with the first reason. One line per brief (`<id> released|held <n-claims> <reason>`), or --json for the full {brief,released,claims} structure. Exit 0 on any verdict; exit 2 when the tree cannot be read. Offline by construction, same discipline as --eligibility")
 	coverageReplayAt := flag.String("coverage-replay-at", "", "with --coverage --brief, compare one brief's coverage at HEAD and a full local ancestor commit SHA; read-only, no closure credit")
 	clusterPendingQueueMode := flag.Bool("cluster-pending-queue", false, "emit the pod verify runner's worklist as JSON (verdict-lane/07): the briefs code-verified but cluster-pending — status implemented, every declared `check:cluster` probe parked by the offline lane (a could-not-check marker in Evidence), no VERIFY:FAIL. Each entry carries completion: flip (gate:model, no risk axis yes) or evidence-only (land Evidence, human signs). Read-only, STATUS.md-free")
@@ -2076,6 +2085,12 @@ func main() {
 				name, len(resolvedRoots))
 			exitProcess(2)
 		}
+	}
+	// --consumer-receipts is armed before any sub-command can exit, so every reader of the
+	// evaluator sees the same handoff observations (graph-execution/45).
+	if err := armConsumerReceipts(*consumerReceiptsMode, *forgeMode, *driveSnapshotSlug != ""); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "statusgen: "+err.Error())
+		exitProcess(2)
 	}
 	if *coverageReplayAt != "" {
 		exitProcess(runCoverageReplay(*root, *consumersBrief, *coverageReplayAt, *doraJSON, os.Stdout, os.Stderr))
@@ -2433,13 +2448,15 @@ func main() {
 	}
 	// Next-up (DISPATCH queue) emitter: self-contained JSON output for deskboard
 	// consumption. Same STATUS.md-free discipline as --gate-scores; the span/overflow
-	// and require-claims knobs are already wired above.
+	// and require-claims knobs are already wired above; --consumer-receipts is armed
+	// near the top (armConsumerReceipts).
 	if *nextUpMode {
 		exitProcess(runNextUp(*root))
 	}
 	// Eligibility evaluator emitter (graph-execution/01): self-contained,
 	// STATUS.md-free, same discipline as --next-up / --gate-scores. Offline by
-	// construction — it never reads --forge.
+	// construction — it never reads --forge, apart from the handoff receipts
+	// armed above.
 	if *eligibilityMode {
 		exitProcess(runEligibility(*root, *doraJSON))
 	}

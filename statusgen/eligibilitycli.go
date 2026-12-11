@@ -64,6 +64,12 @@ func runEligibility(root string, jsonMode bool) int {
 		}
 		fmt.Println(line)
 	}
+	// Waiting on a delivery (graph-execution/45): the same rows the board
+	// renders, one per handoff edge; absent without `handoffs:`.
+	for _, h := range deliveryWaits(streams, elig) {
+		state, owner, next := deliveryWaitCells(h)
+		fmt.Printf("waiting-on-delivery  %s <- %s  %s  owner: %s  next: %s\n", h.Consumer, h.Producer, state, owner, next)
+	}
 	return 0
 }
 

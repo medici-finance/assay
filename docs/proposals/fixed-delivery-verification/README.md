@@ -436,6 +436,15 @@ surfaces with unique reply tokens and exact policy deltas. No answer is inferred
 old token, a bot relay, a draft proposal, or elapsed time. The design publication itself
 is not activation. Do not add a second decision register or a new blanket human gate.
 
+Ruled 2026-12-09: the three questions were put on issue 4380 with unique reply lines
+(FDV-SUBJECT-20261125, FDV-HISTORY-20261125 and FDV-REUSE-20261125), and the maintainer
+approved all three in one unedited comment:
+https://github.com/medici-finance/assay/issues/4380#issuecomment-7563265350
+The approved option of each is the recommendation above. statusgen/37 (version 5) states the
+exact policy changes, and its I-2 implementation applies them to `spec/lifecycle-v1.md`,
+`docs/contracts.md`, `docs/protected-paths.md` and the shared audit together with the code that
+enforces them.
+
 ## Falsification, residual risk and implementation handoff
 
 The [backlog replay](replay.md) separates diagnostics from acceptance. Its strongest

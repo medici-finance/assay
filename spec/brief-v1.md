@@ -3,7 +3,7 @@
 **Version:** v1.0-draft
 **Status:** DRAFT — published for review. v1.0-draft is unstable: breaking changes MAY be
 made without a major-version bump; no stability commitment.
-**Describes reference implementation:** `statusgen` v1.0.99
+**Describes reference implementation:** `statusgen` v1.0.100
 
 ## 1. Scope
 
@@ -77,6 +77,7 @@ validated against the value set given.
 | `outcome-revision` | string | OPTIONAL | The approved product target revision of the brief's `outcome` that the brief was selected against (statusgen/23): a revision name matching `^[a-z0-9][a-z0-9._-]*$`, such as `r1`. It qualifies `outcome` and never changes its grammar; there is no `REQ@revision` form. A present value MUST be flagged when the brief carries no `outcome` or `outcome: none` (a revision binds no requirement) or when it does not match the revision grammar. A wrong TYPE is a parse error. Absence is never flagged: a brief without it is **unbound**, which a [context-handoff-v3](./context-handoff-v3.md) receipt reports as an unknown product assessment, never as aligned. |
 | `parallel-streams` | array[mapping] | OPTIONAL | Declared shards of an intra-brief split. Each entry is a mapping with a REQUIRED `name` (string) and an OPTIONAL `files` (array of path globs the shard owns); no other key is permitted in an entry. Absent means one worker per brief. Only the entry SHAPE is validated in frontmatter — whether a declared split may actually be dispatched is decided by `statusgen shardcheck` against the file tree, not by the frontmatter linter. A declaration that parses is a request, not a permission. |
 | `split-from` | string | OPTIONAL | The `<stream>/<NN>` id of the brief this brief was split off from — the explicit parent for the split-flag conservation gate (§3.4), used when the parentage is NOT encoded in the numbering (a split across streams, or a renumbered child). Absent means the brief is not a declared split child. A value that is not a `<stream>/<NN>` in-repo brief reference, or that names the brief itself, MUST be flagged; a wrong TYPE is a parse error. A value that does not resolve to a brief in the tree is a `could-not-check` NOTICE (the parent may have been retired in the same change), never a silent pass. |
+| `handoffs` | array[mapping] | OPTIONAL (`brief-v2` and later) | Producer handoffs: each entry is a closed mapping with `consumer:` (one consumer brief id; `<stream>/<NN>`, or under `brief-v4` any typed brief reference), `needs:` (one line: what the consumer builds on) and `contract:` (the `#` id of THIS brief's Verify row that proves it). The named consumer's `depends:` edge on this brief is then satisfied by a valid `consumer-receipt-v1` receipt for this brief's landed delivery, before this brief is `verified`; no other edge, `gates:` entry, human gate or release gate is ever satisfied by a receipt. A conforming linter MUST flag an entry whose consumer does not list this brief in its own `depends:`, whose `contract:` row is not in this brief's Verify table, or a consumer named twice. Under `brief-v1` the key MUST be refused: a `brief-v1` reader tolerates unknown keys, so the handoff would be in force for no reader. Absent means today's semantics: the consumer waits for `verified`/`done`. |
 
 ### 3.3 Frontmatter linter requirements
 

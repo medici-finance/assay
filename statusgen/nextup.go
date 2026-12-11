@@ -112,6 +112,9 @@ type Pick struct {
 	// when not critical.
 	CriticalTier bool
 	CriticalArm  string
+	// ReceiptDigest is the consumer-receipt digest(s) of every handoff edge
+	// that admitted this pick (graph-execution/45); "" when none did.
+	ReceiptDigest string
 }
 
 // Total is the ranked score: the base score plus any drive steer. With no active
@@ -138,6 +141,10 @@ type NextUp struct {
 	// brief to the span cap, sending a reader chasing WIP pressure to the wrong
 	// knob.
 	HeldByStreamCap int
+	// DeliveryWaits are the consumers held or admitted by a handoff edge
+	// (graph-execution/45), rendered as "Waiting on a delivery"; nil when no
+	// brief declares `handoffs:`, keeping such a board byte-identical.
+	DeliveryWaits []HandoffVerdict
 	// HeldByStreamDetail decomposes HeldByStreamCap per stream ("<stream>" →
 	// count held back by THAT stream's per-stream cap), so the board can name
 	// WHICH streams are at their dispatch cap and which one holds the most back
@@ -913,6 +920,7 @@ func nextUp(streams []*Stream, claims ClaimView, briefTouch map[string]time.Time
 	// for the depends:/gates: decision, so Next-up and --eligibility can never
 	// disagree about the same declaration.
 	elig := eligibilityForStreams(streams)
+	nu.DeliveryWaits = deliveryWaits(streams, elig)
 	var all []Pick
 	for _, s := range streams {
 		for _, b := range s.Briefs {
@@ -973,7 +981,7 @@ func nextUp(streams []*Stream, claims ClaimView, briefTouch map[string]time.Time
 				ageDays(s, b)*stalenessPerDay +
 				valueWeight(b.Value) +
 				unblocksWeight*bc
-			p := Pick{Stream: s, Brief: b, Score: score}
+			p := Pick{Stream: s, Brief: b, Score: score, ReceiptDigest: receiptDigests(elig[s.Name+"/"+b.Num])}
 			// Hard critical tier (phase 3): mark the briefs drivecritical.go derives
 			// as critical so the sort ranks them ABOVE every score. GATED on a drive being
 			// active — with no drive there is nothing to bury and the ordinary score
