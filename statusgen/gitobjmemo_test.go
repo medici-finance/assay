@@ -142,6 +142,22 @@ func TestGitObjMemo(t *testing.T) {
 	if memoBlobKnown(dir, id, "brief.md") {
 		t.Fatal("resetReadMemo left the git object memo")
 	}
+	if gitObjMemoBytes != 0 {
+		t.Fatalf("resetReadMemo left %d bytes charged", gitObjMemoBytes)
+	}
+
+	// Every entry is charged against the cap, an empty one too, so the cap
+	// bounds the entry count as well as the bytes.
+	if _, err := memoMergeBases(dir, a, b, bases(nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := memoBlobAt(dir, id, "brief.md", read("", nil)); err != nil {
+		t.Fatal(err)
+	}
+	if want := 2 * gitObjMemoEntryCost; want == 0 || gitObjMemoBytes != want {
+		t.Fatalf("two empty entries charged %d bytes, want %d", gitObjMemoBytes, want)
+	}
+	resetReadMemo()
 }
 
 // The production reads go through the memo: after the first read of a brief

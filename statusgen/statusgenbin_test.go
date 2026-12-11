@@ -34,6 +34,9 @@ type sharedBuild struct {
 var (
 	sharedBuildsMu sync.Mutex
 	sharedBuilds   = map[string]*sharedBuild{}
+	// sharedBuildTmp is the temp root taken before any test runs, so a test
+	// that sets TMPDIR for itself does not decide where the shared builds go.
+	sharedBuildTmp = os.TempDir()
 )
 
 // sharedStatusgenBinary returns the path of this package's CLI built with
@@ -56,7 +59,7 @@ func sharedStatusgenBuild(t *testing.T, flags ...string) string {
 	}
 	sharedBuildsMu.Unlock()
 	b.once.Do(func() {
-		dir, err := os.MkdirTemp("", "statusgen-bin-")
+		dir, err := os.MkdirTemp(sharedBuildTmp, "statusgen-bin-")
 		if err != nil {
 			b.err = err
 			return

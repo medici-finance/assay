@@ -37,11 +37,21 @@ import (
 //     the tree, git error) runs git again on the next call, so an object that
 //     arrives later is seen.
 //   - The key holds the absolute repository directory. historyGitEnv strips the
-//     variables that would let anything other than -C name the repository.
-//   - The memo holds at most gitObjMemoMaxBytes of output. Past that, reads run
-//     git as before; nothing is evicted.
+//     variables that would let anything other than -C name the repository. Two
+//     paths to one repository (a symlink, say) are two keys: that costs a
+//     repeat read, never a wrong one.
+//   - The memo holds at most gitObjMemoMaxBytes, each entry charged its output
+//     plus gitObjMemoEntryCost, so the entry count is bounded too. Past that,
+//     reads run git as before; nothing is evicted.
 //   - Every caller gets its own copy, so no caller can change what another reads.
 //   - resetReadMemo clears it, alongside the file memo.
+//
+// Lifetime: one process. Unlike the cat-file session in gitbatch.go, the memo is
+// not tied to run(): checks called outside a run (the unit tests among them) use
+// it too. That rests on the shallow-boundary point above: the statusgen CLI does
+// one run per process and fetches only at its start. A caller that runs again in
+// the same process after a fetch that deepens a shallow clone must call
+// resetReadMemo first.
 var (
 	gitObjMemoMu    sync.Mutex
 	gitObjMemoOut   = map[gitObjKey][]byte{}
@@ -51,6 +61,10 @@ var (
 
 // gitObjMemoMaxBytes caps what the memo holds: room for many thousand briefs.
 const gitObjMemoMaxBytes = 64 << 20
+
+// gitObjMemoEntryCost is charged per entry on top of its output, so entries
+// with little or no output (an empty merge-base result) still use up the cap.
+const gitObjMemoEntryCost = 256
 
 // gitObjKey names one read: its kind, the absolute repository directory and
 // its two operands.
@@ -80,9 +94,9 @@ func memoOutput(key gitObjKey, read func() ([]byte, error)) ([]byte, error) {
 		return out, err
 	}
 	gitObjMemoMu.Lock()
-	if _, dup := gitObjMemoOut[key]; !dup && gitObjMemoBytes+len(out) <= gitObjMemoMaxBytes {
+	if _, dup := gitObjMemoOut[key]; !dup && gitObjMemoBytes+len(out)+gitObjMemoEntryCost <= gitObjMemoMaxBytes {
 		gitObjMemoOut[key] = append([]byte(nil), out...)
-		gitObjMemoBytes += len(out)
+		gitObjMemoBytes += len(out) + gitObjMemoEntryCost
 	}
 	gitObjMemoMu.Unlock()
 	return out, nil
@@ -146,7 +160,7 @@ func memoMergeBases(dir, a, b string, readBases func() ([]string, error)) ([]str
 	}
 	gitObjMemoMu.Lock()
 	if _, dup := gitObjMemoBases[key]; !dup {
-		size := 0
+		size := gitObjMemoEntryCost
 		for _, s := range out {
 			size += len(s)
 		}
