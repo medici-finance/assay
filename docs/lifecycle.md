@@ -125,7 +125,8 @@ prevent). It weighs:
   lifecycle state: the producer still moves `implemented` → `verified` → `done` as above. The
   edge is satisfied by a `consumer-receipt-v1` record (`statusgen receipt`), derived from the
   mainline landing commit of the delivering PR and the producer's contract Verify row,
-  recorded at that commit by the id-pinned verifier. Without a valid receipt the edge holds
+  recorded by the id-pinned verifier at that commit, or at a later commit on main's
+  first-parent chain up to the main head. Without a valid receipt the edge holds
   with one typed code and owner (`awaiting-delivery`, `awaiting-contract-run`,
   `contract-failed`, `receipt-stale`, `receipt-wrong-consumer`); offline it is
   `could-not-check` and the consumer waits as before. A receipt never satisfies a `gates:`

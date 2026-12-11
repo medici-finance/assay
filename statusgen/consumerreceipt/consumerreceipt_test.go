@@ -211,6 +211,13 @@ const (
 // fxDeliverFiles lands PR 7 as a delivery that sets each path in files to its body, after pre
 // is committed on main beside the producer brief, and adds the verifier's passing contract row.
 func fxDeliverFiles(t *testing.T, pre, files map[string]string) (r *fxRepo, landing string) {
+	r, landing = fxLandFiles(t, pre, files)
+	r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+	return r, landing
+}
+
+// fxLandFiles is fxDeliverFiles without the contract row.
+func fxLandFiles(t *testing.T, pre, files map[string]string) (r *fxRepo, landing string) {
 	r = newFxRepo(t)
 	r.write(fxProducerPath, fxBrief)
 	for p, body := range pre {
@@ -226,7 +233,6 @@ func fxDeliverFiles(t *testing.T, pre, files map[string]string) (r *fxRepo, land
 	r.git(fxImpl, "merge", "-q", "--no-ff", "feat", "-m", "Merge pull request #7 from example/feat")
 	r.git(fxImpl, "branch", "-q", "-D", "feat")
 	landing = r.git(fxImpl, "rev-parse", "HEAD")
-	r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
 	return r, landing
 }
 
@@ -662,4 +668,171 @@ func TestConsumerReceiptHolds(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fxRunAt appends the verifier's row 2 naming the current main head, after main has moved past
+// landing, and returns the head the verifier ran at.
+func fxRunAt(r *fxRepo, result string) string {
+	r.t.Helper()
+	at := r.git(fxImpl, "rev-parse", "HEAD")
+	r.addRow(fxVerify, fxRow("2", result, at, ""))
+	return at
+}
+
+// fxUnrelated commits a change to a path the delivery did not touch, as main's status
+// regeneration does after a delivery lands.
+func fxUnrelated(r *fxRepo, n int) {
+	r.t.Helper()
+	r.write("STATUS.md", "board "+itoa(n)+"\n")
+	r.commit(fxImpl, "chore(status): regenerate")
+}
+
+// laterCase is one TestConsumerReceiptLaterRun or TestConsumerReceiptRunAfterChange case: build
+// returns the input and the commit the standing row should name, or "" for a hold.
+type laterCase struct {
+	name  string
+	build func(t *testing.T) (Input, string)
+	hold  string // the hold code, or "" for a receipt
+	why   string // a fragment the hold's reason carries
+}
+
+func runLaterCases(t *testing.T, cases []laterCase) {
+	t.Helper()
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			in, at := c.build(t)
+			out := Derive(in)
+			if c.hold != "" {
+				if out.Receipt != nil || out.Hold != c.hold {
+					t.Fatalf("hold = %q (receipt %v, could-not-check %q), want %q; why: %s", out.Hold, out.Receipt != nil, out.CouldNotCheck, c.hold, out.Why)
+				}
+				if !strings.Contains(out.Why, c.why) {
+					t.Errorf("why = %q, want it to carry %q", out.Why, c.why)
+				}
+				return
+			}
+			if out.Receipt == nil {
+				t.Fatalf("no receipt: hold=%q could-not-check=%q why=%s", out.Hold, out.CouldNotCheck, out.Why)
+			}
+			rc := *out.Receipt
+			if rc.Delivery.LandingCommit != in.Delivery.Commit {
+				t.Errorf("landing commit = %s, want the delivery's landing %s", rc.Delivery.LandingCommit, in.Delivery.Commit)
+			}
+			if !strings.HasSuffix(rc.Contract.Runner, "@ "+at[:12]) || rc.Contract.Result != "pass" {
+				t.Errorf("contract = %+v, want a pass whose Runner names %s", rc.Contract, at[:12])
+			}
+		})
+	}
+}
+
+// regression: #8649 — a contract row run at a commit on main's first-parent chain after the
+// landing commit stands for the delivery; one off that chain, or on no commit, does not
+func TestConsumerReceiptLaterRun(t *testing.T) {
+	runLaterCases(t, []laterCase{
+		{"main moved on unrelated paths", func(t *testing.T) (Input, string) {
+			r, _, landing, _ := fxBase(t)
+			fxUnrelated(r, 1)
+			fxUnrelated(r, 2)
+			return fxInput(r, landing), fxRunAt(r, "pass")
+		}, "", ""},
+		{"a stream document changed beside delivered code", func(t *testing.T) (Input, string) {
+			r, landing := fxLandFiles(t, map[string]string{fxReadme: "| ge/01 | todo |\n"},
+				map[string]string{"code/fh.go": "package code\n", fxReadme: "| ge/01 | implemented |\n"})
+			r.write(fxReadme, r.read(fxReadme)+"| ge/02 | in-progress |\n")
+			r.commit(fxImpl, "board: sibling flips")
+			return fxInput(r, landing), fxRunAt(r, "pass")
+		}, "", ""},
+		{"the producer brief changed outside its contract row", func(t *testing.T) (Input, string) {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("1", "pass", landing, ""))
+			fxUnrelated(r, 1)
+			return fxInput(r, landing), fxRunAt(r, "pass")
+		}, "", ""},
+		{"a failing later run", func(t *testing.T) (Input, string) {
+			r, _, landing, _ := fxBase(t)
+			fxUnrelated(r, 1)
+			fxRunAt(r, "fail")
+			return fxInput(r, landing), ""
+		}, evaluation.HoldContractFailed, "reads fail"},
+		{"a pass at landing, then a later failing run", func(t *testing.T) (Input, string) {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+			fxUnrelated(r, 1)
+			fxRunAt(r, "fail")
+			return fxInput(r, landing), ""
+		}, evaluation.HoldContractFailed, "reads fail"},
+		{"a pass at landing stands over a later pass", func(t *testing.T) (Input, string) {
+			r, _, landing, _ := fxBase(t)
+			r.addRow(fxVerify, fxRow("2", "pass", landing, ""))
+			fxUnrelated(r, 1)
+			fxRunAt(r, "pass")
+			return fxInput(r, landing), landing
+		}, "", ""},
+		{"the most recent mainline run stands", func(t *testing.T) (Input, string) {
+			r, _, landing, _ := fxBase(t)
+			fxUnrelated(r, 1)
+			at := r.git(fxImpl, "rev-parse", "HEAD")
+			fxUnrelated(r, 2)
+			newer := fxRunAt(r, "pass")
+			r.addRow(fxVerify, fxRow("2", "pass", at, ""))
+			return fxInput(r, landing), newer
+		}, "", ""},
+		{"an earlier delivery's commit stays stale", func(t *testing.T) (Input, string) {
+			r, base, landing, _ := fxBase(t)
+			fxUnrelated(r, 1)
+			r.addRow(fxVerify, fxRow("2", "pass", base, ""))
+			return fxInput(r, landing), ""
+		}, evaluation.HoldReceiptStale, "an earlier delivery"},
+		{"a later commit on a merged side branch", func(t *testing.T) (Input, string) {
+			r, _, landing, _ := fxBase(t)
+			r.git(fxImpl, "checkout", "-q", "-b", "side")
+			r.write("code/side.txt", "side\n")
+			side := r.commit(fxImpl, "side: work")
+			r.git(fxImpl, "checkout", "-q", "main")
+			fxUnrelated(r, 1)
+			r.git(fxImpl, "merge", "-q", "--no-ff", "side", "-m", "Merge pull request #11 from example/side")
+			r.addRow(fxVerify, fxRow("2", "pass", side, ""))
+			return fxInput(r, landing), ""
+		}, evaluation.HoldAwaitingContractRun, "not the landing commit or a later mainline commit"},
+		{"a SHA that resolves to no commit", func(t *testing.T) (Input, string) {
+			r, _, landing, _ := fxBase(t)
+			fxUnrelated(r, 1)
+			r.addRow(fxVerify, fxRow("2", "pass", "0123456789ab0123456789ab0123456789ab0123", ""))
+			return fxInput(r, landing), ""
+		}, evaluation.HoldAwaitingContractRun, "Runner names 0123456789ab, not the landing commit or a later mainline commit"},
+		{"a later run by a non-verifier identity", func(t *testing.T) (Input, string) {
+			r, _, landing, _ := fxBase(t)
+			fxUnrelated(r, 1)
+			at := r.git(fxImpl, "rev-parse", "HEAD")
+			r.addRow(fxImpl, fxRow("2", "pass", at, ""))
+			return fxInput(r, landing), ""
+		}, evaluation.HoldAwaitingContractRun, "no verifier-owned Evidence row 2"},
+	})
+}
+
+// regression: #8649 — a run at a later mainline commit stands even when the delivered paths or
+// the contract row changed after landing: the producer may amend its delivery after it lands,
+// and a rule that compared those paths would leave every later run stale, with no admitted run
+// able to clear the receipt
+func TestConsumerReceiptRunAfterChange(t *testing.T) {
+	runLaterCases(t, []laterCase{
+		{"a delivered path changed before the run", func(t *testing.T) (Input, string) {
+			r, _, landing, _ := fxBase(t)
+			r.write("code/fh.go", "package code\n\nvar changed = 1\n")
+			r.commit(fxImpl, "code: amend the delivered file")
+			return fxInput(r, landing), fxRunAt(r, "pass")
+		}, "", ""},
+		{"a delivered path renamed before the run", func(t *testing.T) (Input, string) {
+			r, landing := fxLandFiles(t, nil, map[string]string{"code/fh.go": "package code\n", "code/fi.go": "package code\n\nvar i = 1\n"})
+			r.git(fxImpl, "mv", "code/fh.go", "code/moved.go")
+			r.commit(fxImpl, "code: move a delivered file")
+			return fxInput(r, landing), fxRunAt(r, "pass")
+		}, "", ""},
+		{"the contract row's Verify definition changed before the run", func(t *testing.T) (Input, string) {
+			r, _, landing, _ := fxBase(t)
+			r.write(fxProducerPath, strings.Replace(r.read(fxProducerPath), "| 2 | check | true | exit 0 |", "| 2 | check | false | exit 1 |", 1))
+			r.commit(fxImpl, "brief: amend row 2")
+			return fxInput(r, landing), fxRunAt(r, "pass")
+		}, "", ""},
+	})
 }

@@ -11,8 +11,9 @@
 // never takes a contract result from the caller: the result comes only from the
 // producer brief's Evidence row for its `contract:` row, read at the main head,
 // whose own lines are every one blamed to the id-pinned verifier and whose
-// Runner cell names the landing commit. A check run, a supplied digest or a
-// supplied result is never consulted.
+// Runner cell names the landing commit or a later commit on main's
+// first-parent chain. A check run, a supplied digest or a supplied result is
+// never consulted.
 //
 // Every outcome is exactly one of: a receipt, a hold with one code, or
 // could-not-check with a reason. could-not-check never satisfies an edge.
@@ -256,7 +257,7 @@ func Derive(in Input) Outcome {
 			"the contract row ran at %s, an earlier delivery; a later delivery landed at %s", row.stale, short(landing)))
 	case row.current == nil:
 		return hold(evaluation.HoldAwaitingContractRun, fmt.Sprintf(
-			"no verifier-owned Evidence row %s at landing commit %s%s", h.Contract, short(landing), row.note()))
+			"no verifier-owned Evidence row %s at landing commit %s or a later mainline commit%s", h.Contract, short(landing), row.note()))
 	}
 	switch row.current.state {
 	case "pass":
@@ -282,6 +283,10 @@ func Derive(in Input) Outcome {
 
 type rowHit struct {
 	state, result, runner string
+	// at is the Runner commit's place on main's first-parent chain counted
+	// back from the head; exact says that commit is the landing commit.
+	at    int
+	exact bool
 }
 
 type rowScan struct {
@@ -300,11 +305,17 @@ func (s rowScan) note() string {
 var runnerRe = regexp.MustCompile(`^(.+?)\s+@\s+([0-9a-f]{12})(\+dirty|\+unknown)?$`)
 
 // contractRow reads every Evidence row for the contract id at the main head and
-// keeps the last that qualifies. A row qualifies only when every one of its own
-// lines is blamed to the id-pinned verifier and its Runner cell is a clean
-// 12-character SHA naming the landing commit.
+// picks one of those that qualify. A row qualifies only when every one of its
+// own lines is blamed to the id-pinned verifier and its Runner cell is a clean
+// 12-character SHA naming a commit on main's first-parent chain from the head
+// back to the landing commit, both included. The verifier runs at the head of
+// main, so once anything else lands the landing commit itself is no longer a
+// commit it can run at. A commit off that chain, such as one on a merged side
+// branch, does not qualify. pickRow says which qualifying row stands.
 func (g gitReader) contractRow(in Input, raw, head, landing, contract string) (rowScan, error) {
 	var scan rowScan
+	var chain []string
+	var hits []rowHit
 	start, end, ok := evidenceattr.EvidenceLineRange(raw)
 	if !ok {
 		return scan, nil
@@ -372,20 +383,83 @@ func (g gitReader) contractRow(in Input, raw, head, landing, contract string) (r
 		}
 		result := strings.Trim(strings.TrimSpace(cells[resultIdx]), "`")
 		state, _, _ := strings.Cut(result, " ")
-		if strings.HasPrefix(landing, m[2]) {
-			scan.current = &rowHit{state: state, result: result, runner: runner}
+		if chain == nil {
+			if chain, err = g.mainlineSince(head, landing); err != nil {
+				return scan, err
+			}
+		}
+		if at := chainIndex(chain, m[2]); at >= 0 {
+			hits = append(hits, rowHit{state: state, result: result, runner: runner,
+				at: at, exact: strings.HasPrefix(landing, m[2])})
 			continue
 		}
 		if g.earlierDelivery(m[2], landing) {
 			scan.stale = m[2]
 			continue
 		}
-		scan.skipped = append(scan.skipped, fmt.Sprintf("line %d Runner names %s, not the landing commit", n, m[2]))
+		scan.skipped = append(scan.skipped, fmt.Sprintf("line %d Runner names %s, not the landing commit or a later mainline commit", n, m[2]))
 	}
-	if scan.current != nil {
+	if len(hits) > 0 {
+		scan.current = pickRow(hits)
 		scan.stale = ""
 	}
 	return scan, nil
+}
+
+// pickRow chooses the row that stands among the qualifying rows, given in
+// line order: the last row run at the landing commit when there is one,
+// otherwise the row run at the most recent mainline commit, the later line on
+// a tie. A failing row on a later line than that choice beats it, the last
+// such failing row standing, so a pass never hides a failure recorded after it.
+func pickRow(hits []rowHit) *rowHit {
+	pick := -1
+	for i, h := range hits {
+		if h.exact {
+			pick = i
+		}
+	}
+	if pick < 0 {
+		pick = 0
+		for i, h := range hits {
+			if h.at <= hits[pick].at {
+				pick = i
+			}
+		}
+	}
+	for i := pick + 1; i < len(hits); i++ {
+		if hits[i].state == "fail" {
+			pick = i
+		}
+	}
+	return &hits[pick]
+}
+
+// mainlineSince is main's first-parent chain from head back to landing, newest
+// first, both included: every commit landing is an ancestor of, or equal to,
+// that is itself an ancestor of, or equal to, head, without the commits of
+// merged side branches.
+func (g gitReader) mainlineSince(head, landing string) ([]string, error) {
+	var chain []string
+	found := false
+	err := g.walkFirstParent(head, func(c string) (bool, error) {
+		chain = append(chain, c)
+		found = c == landing
+		return !found, nil
+	})
+	if err == nil && !found {
+		err = fmt.Errorf("landing commit %s is not on main's first-parent chain from %s", short(landing), short(head))
+	}
+	return chain, err
+}
+
+// chainIndex is the place in chain of the commit sha prefixes, or -1.
+func chainIndex(chain []string, sha string) int {
+	for i, c := range chain {
+		if strings.HasPrefix(c, sha) {
+			return i
+		}
+	}
+	return -1
 }
 
 // ownedByVerifier blames the row's own line at the main head and requires its

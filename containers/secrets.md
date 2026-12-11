@@ -292,7 +292,8 @@ ruling does not name intake, and intake runs no Verify row. The verifier
 refuses a file that any role other than the coordinator can write.
 
 **Format.** `NAME=value` lines and `#` comment lines only. Every name matches
-`DEVENV_[A-Z0-9_]+` (the allow-list below). No shell expansion and no `export`.
+`DEVENV_[A-Z0-9_]+` (the `DEVENV_` part of the allow-list below). No shell
+expansion and no `export`.
 Values are dev-only and throwaway: a local database, a local API stub.
 Production values, role secrets, forge tokens, App keys, model keys and the
 cell database password are never placed in it. Every value is at least **8
@@ -300,17 +301,25 @@ characters** long: the coordinator's write verb refuses a shorter one, and
 admission refuses a row whose declared value is shorter, so every admitted
 value is long enough to redact.
 
-**Allow-list, deny by default.** A declarable name matches `DEVENV_[A-Z0-9_]+`
-and nothing else. No shell, dynamic loader, interpreter, forge client, git or
-Assay component reads a name in that namespace on its own, so a value the
-coordinator writes reaches a row only through a name the row's command reads
-explicitly (for example `PGHOST="$DEVENV_PGHOST" psql …`), where review sees
-it. Every other name refuses, which covers by construction: path and home
+**Allow-list, deny by default.** A declarable name matches `DEVENV_[A-Z0-9_]+`,
+or `ASSAY_TEST_[A-Z0-9_]+` except every name under `ASSAY_TEST_DOCKER_`, and
+nothing else. Only the `DEVENV_` part reaches this file. No shell, dynamic
+loader, interpreter, forge client, git or Assay component reads a name in the
+`DEVENV_` namespace on its own, so a value the coordinator writes reaches a row only
+through a name the row's command reads explicitly (for example
+`PGHOST="$DEVENV_PGHOST" psql …`), where review sees it. An `ASSAY_TEST_` name
+is the test-service exception (verifyrun-services/02, the
+[D1 amendment](https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987)):
+an admitted run adds back, after its scrub, the inherited value of each one a
+row's own `Env` cell declares, and only to that row. It is never written to or
+read from this file, so the coordinator cannot supply one; an
+`ASSAY_TEST_DOCKER_*` name points a row at a container engine and refuses,
+declared or not. Every other name refuses, which covers by construction: path and home
 (`PATH`, `HOME`, `XDG_CONFIG_HOME`); the dynamic loader (`LD_PRELOAD`,
 `LD_LIBRARY_PATH`, `DYLD_*`); interpreter options (`NODE_OPTIONS`,
 `PYTHONPATH`, `PERL5LIB`); tool configuration (`GH_CONFIG_DIR`, `GIT_*`, the
 four forge token variables, the shell-startup variables the verifier strips
-from a row); agent sockets (`SSH_AUTH_SOCK`); and every `ASSAY_*` name,
+from a row); agent sockets (`SSH_AUTH_SOCK`); and every other `ASSAY_*` name,
 `ASSAY_ROLE_SECRET_*` and `ASSAY_CELL_DEV_ENV_FILE` included. `statusgen
 --lint` refuses each of these in a Verify row's `Env` cell and names its class.
 The allow-list keeps the coordinator, a non-holding role, from steering what a
@@ -320,9 +329,11 @@ by itself keep the file away from a role-secret holder (see the surface rule).
 **Declared names.** A Verify row declares the names it needs in its `Env`
 cell, `service:<name>:<NAME>[,<NAME>…]` (`docs/brief-rules.md` rule 45). A row
 that declares no names receives none from the file. When the verifier admits a
-row, it passes only the declared names, records the declared names and the
-file's sha256 in the row's attestation, never a value, and redacts every
-admitted value from the captured output.
+row, it passes only the declared names the file supplies, records those names
+and the file's sha256 in the row's attestation, never a value, and redacts
+every admitted value from the captured output. A declared `ASSAY_TEST_` name
+does not come from the file: it takes the add-back path in the allow-list
+paragraph above.
 
 **Change receipts.** Every write appends a receipt: the time, the file's new
 sha256, the names added and the names removed. Never a value. Every write also
