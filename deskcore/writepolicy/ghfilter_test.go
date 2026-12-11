@@ -749,3 +749,195 @@ func TestGhFilterBracesFailClosed(t *testing.T) {
 		}
 	}
 }
+
+// regression: #7905
+func TestGhFilterObjectsAllowed(t *testing.T) {
+	// A quoted jq object read out of step, after a quote elsewhere in the call, is a
+	// word that starts at the brace. It holds no `-` a flag could start from, so a `-`
+	// and a q later in the call do not make it a filter flag. Each row's filters
+	// read only the output, checked under a real shell.
+	lines := []string{
+		`gh pr view 1 --json reviews --jq '[.reviews[]|{a:.author.login,s:.state}]'; echo done-q`,
+		`gh pr view 1 --json a --jq '.r[]|{a:.x,q:.y}'; git diff --stat a...b`,
+		`gh pr view 1 --json title,files --jq '{title,files:[.files[].path]}'`,
+		`gh pr view 1 --json a --jq '.r[]|{a:.x}'; gh pr view 2 --json b --jq '{c:.d}'`,
+		`gh pr view 1 --json a --jq '.r[] as $x|{a:$x.b}'`,
+	}
+	for _, line := range lines {
+		if ghFilterClassified(line) {
+			t.Errorf("%q: a field-only jq object must be allowed", line)
+		}
+	}
+	for i, argv := range ghFilterShellArgv(t, []string{"sh"}, lines, true) {
+		vals := ghFilterValues(argv)
+		if len(vals) == 0 {
+			t.Errorf("%q: argv %q hands over no filter, so this row proves nothing", lines[i], argv)
+		}
+		for _, v := range vals {
+			if strings.Contains(v, "env") || strings.Contains(v, "now") || strings.Contains(v, "local") {
+				t.Errorf("%q: gh gets filter %q, so this row proves nothing", lines[i], v)
+			}
+		}
+	}
+}
+
+// regression: #7905
+func TestGhFilterCharRangeRefused(t *testing.T) {
+	// zsh expands a range of characters with any ends, so {+../} gives a `-` and the
+	// word after it becomes -qenv. zsh works the range out after the other expansions
+	// and the quotes are gone, so quoting, escaping or an expansion anywhere in the
+	// range, its `..` too, does not stop it ($u is unset, so it gives nothing).
+	lines := []string{
+		"gh api x {+../}qenv",
+		"gh api x {'+'../}qenv",
+		"gh api x {+..'/'}qenv",
+		`gh api x {\+../}qenv`,
+		"gh api x {x,{+../}}qenv",
+		"gh api x {+.$u./}qenv",
+		"gh api x {+.${u}./}qenv",
+		"gh api x {+.''./}qenv",
+		`gh api x {+.\./}qenv`,
+		`gh api x {"+.."/}qenv`,
+		"gh api x {'+../'}qenv",
+		`gh api x {$'\x2b'../}qenv`,
+		`gh api x {+.$'\x2e'/}qenv`,
+		"gh api x {+.$(true)./}qenv",
+	}
+	for _, line := range lines {
+		if !ghFilterClassified(line) {
+			t.Errorf("%q: a range of characters that can give a filter flag must be refused", line)
+		}
+	}
+	for i, argv := range ghFilterShellArgv(t, []string{"zsh", "-f"}, lines, true) {
+		if !slices.Contains(ghFilterValues(argv), "env") {
+			t.Errorf("%q: argv %q does not hand over env, so this row proves nothing", lines[i], argv)
+		}
+	}
+}
+
+// regression: #7905
+func TestGhFilterDollarQuoteBrace(t *testing.T) {
+	// A $'…' or $"…" piece can spell a `-` the text does not hold, and bash drops
+	// what follows a \0 in one, so a `-` after it starts a word. A brace word
+	// holding one is refused; each row hands gh -qenv under bash.
+	lines := []string{
+		`gh api x {,$'\0'-q}env`,
+		`gh api x $'\0'{,-q}env`,
+		`gh api x {,$'\x2d'q}env`,
+		`gh api x {,$'\055'q}env`,
+		`gh api x {,$"-"q}env`,
+	}
+	for _, line := range lines {
+		if !ghFilterClassified(line) {
+			t.Errorf("%q: a brace word holding $'…' that can give a filter flag must be refused", line)
+		}
+	}
+	for i, argv := range ghFilterShellArgv(t, []string{"bash"}, lines, true) {
+		if !slices.Contains(ghFilterValues(argv), "env") {
+			t.Errorf("%q: argv %q does not hand over env, so this row proves nothing", lines[i], argv)
+		}
+	}
+}
+
+// regression: #7905
+func TestCredReadsStayRefused(t *testing.T) {
+	// The #7905 changes admit no stored-credential read and no output-filter builtin,
+	// alone or beside a jq object that is now allowed.
+	for _, line := range []string{
+		"gh auth token",
+		"gh auth status",
+		"gh auth login",
+		"gh auth status; gh pr checks 1",
+		"git status; gh auth status",
+		`T=$(desktoken reviewer) && GH_TOKEN=$(cat "$T") gh auth status`,
+		"gh pr view 1 --json statusCheckRollup; gh auth token",
+		"gh auth git-credential get",
+		"printf 'host=github.com\\n' | gh auth git-credential get",
+		"gh config get -h github.com oauth_token",
+		"grep oauth_token hosts.yml",
+		"gh pr view 1 --json title | gh auth token",
+	} {
+		if !forgeTokenRead(line) {
+			t.Errorf("%q: a stored-credential read must stay refused", line)
+		}
+	}
+	for _, line := range []string{
+		`gh api x --jq '{a:.x}|env'`,
+		`gh api x --jq '{a:.x,b:$ENV.GH_X}'`,
+		`gh pr view 1 --json a --jq '{a:.x,t:now}'`,
+		`gh pr view 1 --json a --jq '{a:.x,t:(now|localtime)}'`,
+		`gh pr view 1 --json a --jq '{a:.x,t:(now|strflocaltime("%Y"))}'`,
+		`gh pr view 1 --json a --jq '.r[]|{a:.x}'; gh api y --jq env.GH_X`,
+		`gh pr view 1 --json a --jq '[.r[]|{a:.x,s:.state}]'; gh api y -q '$ENV'`,
+		`gh pr view 1 --json a --jq '.r[]|{a:.x}'; gh api y -qenv`,
+		// Out of step the value brace is still refused unread: an accepted false
+		// refusal, kept fail-closed (see docs/write-policy.md).
+		`gh pr view 1 --json a --jq '.r[]|{a:.x}'; gh pr view 2 --json b --jq '{c,d}'`,
+	} {
+		if !ghFilterClassified(line) {
+			t.Errorf("%q: a filter reading beyond the output must stay refused", line)
+		}
+	}
+}
+
+// regression: #7905
+func TestGhFilterSplitBraceRefused(t *testing.T) {
+	// An unquoted expansion can split the word, so a `-` right after one can start a
+	// new word whatever comes before it: {x,y$IFS-q}env gives -qenv. A brace word
+	// holding an expansion is judged with that in mind, whatever byte starts it.
+	bashRows := []string{
+		`gh api x {x,y$IFS-q}env`,
+		`gh api x {x,y${IFS}-q}env`,
+		`gh api x {x,y$(printf ' ')-q}env`,
+		"gh api x {x,y`printf ' '`-q}env",
+		`gh api x y{a,b}$IFS-qenv`,
+	}
+	zshRows := []string{
+		`gh api x y${=IFS}{+../}qenv`,
+		`gh api x y$(printf ' '){+../}qenv`,
+	}
+	for _, line := range append(append([]string{}, bashRows...), zshRows...) {
+		if !ghFilterClassified(line) {
+			t.Errorf("%q: a brace word an expansion can split into a filter flag must be refused", line)
+		}
+	}
+	for _, c := range []struct {
+		shell []string
+		lines []string
+	}{{[]string{"bash"}, bashRows}, {[]string{"zsh", "-f"}, zshRows}} {
+		for i, argv := range ghFilterShellArgv(t, c.shell, c.lines, true) {
+			if !slices.Contains(ghFilterValues(argv), "env") {
+				t.Errorf("%v %q: argv %q does not hand over env, so this row proves nothing", c.shell, c.lines[i], argv)
+			}
+		}
+	}
+}
+
+// regression: #7905
+func TestGhFilterBraceNestBounded(t *testing.T) {
+	// Each closed brace is matched against the range form, which reads the text
+	// since its `{`. Nested, that work is charged to the budget, so it stays bounded;
+	// a brace closed once the budget is spent is taken as a range of characters.
+	for _, cmd := range []string{
+		"gh " + strings.Repeat("{..", 600000) + strings.Repeat("}", 600000),
+		"gh " + strings.Repeat("{1", 600000) + strings.Repeat("}", 600000),
+		"gh " + strings.Repeat("{$u", 600000) + strings.Repeat("}", 600000),
+	} {
+		start := time.Now()
+		ghFilterReads(cmd)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%.40q…: took %v", cmd, d)
+		}
+	}
+	// A nest in a word that starts with a letter gives no flag, but it spends the
+	// budget before the next word is read; the range in that word still counts.
+	pad := "gh a" + strings.Repeat("{..", 600000) + strings.Repeat("}", 600000)
+	for _, tail := range []string{" {+../}qenv", " {x,y$IFS-q}env"} {
+		if !ghFilterReads(pad + tail) {
+			t.Errorf("padding then %q: a spent budget must not admit a brace flag", tail)
+		}
+	}
+	if ghFilterReads(pad + " --jq .a") {
+		t.Errorf("padding then an ordinary filter: holds no name, must stay allowed")
+	}
+}
