@@ -538,7 +538,7 @@ func computeGateCatchOverride(root string) FlowGateCatchOverride {
 	if err != nil {
 		return FlowGateCatchOverride{Status: "could-not-check", Reason: "pr-verdicts.json: " + err.Error()}
 	}
-	gates, gatesSrc, err := loadGtJSON[gtGateClass](filepath.Join(root, "gates.json"), "gates.json")
+	gates, gatesSrc, err := loadGateClasses(root)
 	if err != nil {
 		return FlowGateCatchOverride{Status: "could-not-check", Reason: "gates.json: " + err.Error()}
 	}
@@ -570,14 +570,9 @@ func computeGateCatchOverride(root string) FlowGateCatchOverride {
 			if g.AuditSourced {
 				continue // audit-sourced legs: read --gate-telemetry directly (deliberately not replicated here)
 			}
-			blocked := 0
-			for _, f := range g.Fires {
-				if f.BlockedDefect {
-					blocked++
-				}
-			}
+			blocked, known := g.catchCounts()
 			out.GateClasses = append(out.GateClasses, FlowGateClassRow{
-				Class: g.Class, Fires: len(g.Fires), Blocked: blocked, CatchKnown: true,
+				Class: g.Class, Fires: len(g.Fires), Blocked: blocked, CatchKnown: known,
 			})
 		}
 	} else if out.Status == "ok" {

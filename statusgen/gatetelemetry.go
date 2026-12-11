@@ -152,8 +152,33 @@ func (f gtDefectFinding) recognized() bool { return f.PR != 0 }
 // gtGateFire is one fire of a non-audit-sourced gate class, inline in
 // gates.json.
 type gtGateFire struct {
-	PR            int  `json:"pr"`
-	BlockedDefect bool `json:"blockedDefect"`
+	PR            int   `json:"pr"`
+	BlockedDefect *bool `json:"blockedDefect"`
+}
+
+// Missing or null attribution means the source observed a gate fire without
+// adjudicating the defect. Keep explicit historical true/false observations.
+func (g gtGateClass) catchCounts() (blocked int, known bool) {
+	known = true
+	for _, fire := range g.Fires {
+		if fire.BlockedDefect == nil {
+			known = false
+			continue
+		}
+		if *fire.BlockedDefect {
+			blocked++
+		}
+	}
+	return
+}
+
+// The new window separates unknown attribution from a negative judgement.
+func loadGateClasses(root string) ([]gtGateClass, gtSource, error) {
+	name := "gate-events.json"
+	if _, err := os.Stat(filepath.Join(root, name)); os.IsNotExist(err) {
+		name = "gates.json"
+	}
+	return loadGtJSON[gtGateClass](filepath.Join(root, name), name)
 }
 
 // gtGateClass is one row of gates.json — a gate class (App review verdict,
@@ -249,7 +274,7 @@ func runGateTelemetry(root string) int {
 		fmt.Fprintln(os.Stderr, "statusgen: gate-telemetry: defect-findings.json:", err)
 		return gtExitCheckedFailed
 	}
-	gates, gatesSrc, err := loadGtJSON[gtGateClass](filepath.Join(root, "gates.json"), "gates.json")
+	gates, gatesSrc, err := loadGateClasses(root)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "statusgen: gate-telemetry: gates.json:", err)
 		return gtExitCheckedFailed
@@ -385,15 +410,10 @@ func runGateTelemetry(root string) int {
 		sort.Slice(sorted, func(i, j int) bool { return sorted[i].Class < sorted[j].Class })
 		for _, g := range sorted {
 			if !g.AuditSourced {
-				blocked := 0
-				for _, f := range g.Fires {
-					if f.BlockedDefect {
-						blocked++
-					}
-				}
+				blocked, known := g.catchCounts()
 				printGateClassLine(gtGateReport{
 					class: g.Class, fires: len(g.Fires), blocked: blocked,
-					catchKnown: true, mutationTested: g.MutationTested,
+					catchKnown: known, mutationTested: g.MutationTested,
 				})
 				continue
 			}
