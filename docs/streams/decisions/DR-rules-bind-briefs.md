@@ -4,7 +4,7 @@ date: "2026-12-11"
 title: "Every brief is judged against the decision-register rules in force at verification: a later register rule supersedes a conflicting delivered Expect clause without an acceptance transition, and only a maintainer-approved exception naming the rule keeps the clause"
 consequence: major
 decided-by: "human:<name>"
-ruling: "https://github.com/medici-finance/assay/issues/8653#issuecomment-7624728329"
+ruling: "https://github.com/medici-finance/assay/issues/8656#issuecomment-7626230903"
 alternatives:
   - "Correct each conflicting delivered Expect clause through its own per-brief acceptance transition (the route the acceptance-transition bullet of DR-verifyrun-pg-lane and its D7 name). Not taken: a register rule would then bind a delivered brief only after a separate human approval of that brief's amended table, so a brief delivered against an overruled clause fails verification until someone drafts and lands the transition."
   - "Keep the register opt-in by citation: a ruling binds only the briefs that cite its record in design: or sources:. Not taken: nothing then holds a brief to a ruling it does not cite, so a later brief can assert the opposite of an accepted ruling, pass review and merge, and fail only at post-merge verification, which is the gap #8653 records."
@@ -13,13 +13,15 @@ accepted:
   - "Ruling B (exceptions): every brief is bound by every register rule in force unless it declares an exception naming the rule. Only the maintainer approves an exception, in their own hand, corroborated like a ruling link. A rule with no machine check yet still binds, and the verifier judges it until a check exists."
 ---
 
-**Status:** draft — awaiting approval by name on #8656
+**Status:** approved — by name on #8656
+**Routes-to:** #8653
 
 The maintainer ruled the substance in their own hand on #8653. That comment names
-DR-verifyrun-pg-lane, not this record, and #8653 carries no decision-gate marker for it, so the
-registers-v1 §7.5 check reports `record-not-named` on the pull request that adds it. #8656
-carries this record's decision-gate marker; once the maintainer approves the record by name
-there, `ruling:` is re-linked to that comment.
+DR-verifyrun-pg-lane, not this record, and #8653 carries no decision-gate marker for it. #8656
+carries this record's decision-gate marker, and the maintainer approved the record there by
+name, as drafted and including its in-force reading:
+https://github.com/medici-finance/assay/issues/8656#issuecomment-7626230903. `ruling:` links
+that approval.
 
 ## Basis
 
@@ -27,8 +29,9 @@ The decision issue is #8653, which proposes making the decisions register the so
 brief is checked against. The maintainer answered it in their own hand with one comment,
 https://github.com/medici-finance/assay/issues/8653#issuecomment-7624728329, which rules A and
 B. The two `accepted:` entries carry those rulings in this repository's wording, with "the
-maintainer" for the approving human; they change no substance. The linked comment is the
-authority; where the two differ, the comment wins.
+maintainer" for the approving human; they change no substance. That comment is the authority
+for the rulings; where the two differ, it wins. The `ruling:` link is the by-name approval of
+this record on #8656.
 
 ## What this record supersedes
 
@@ -59,8 +62,7 @@ brief needs to run in the disposable-PostgreSQL lane.
   any `**Status:**` first token is `approved` or `routed`, its `ruling:` link corroborates under
   registers-v1 §7.5 as the maintainer's own comment naming the record, and no later record in
   force supersedes it for the clause in question. Any other record supersedes nothing; a forge
-  read that fails holds the row. This record itself binds only once the maintainer approves it
-  by name on #8656 and `ruling:` is re-linked to that comment.
+  read that fails holds the row.
 - **Exceptions.** A brief that declares an exception naming the rule keeps its clause. Until
   briefs gain an `exceptions:` key (a later step of #8653), an exception is a section in the
   brief that names the rule's `DR-` id and cites the maintainer's own-hand approval as an
