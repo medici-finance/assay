@@ -30,7 +30,7 @@ files: `docs/review-profile-operations.md` (planned), `tools/desk/internal/revie
 facts:
 - At the pinned main there are four review lanes, existing advisory design-fit and architectural fitness tests; no calibrated performance/architecture routing policy exists.
 - Review finding identity, scope and rounds retain their existing owner; required acceptance evidence and budget accounting do not depend on optional telemetry.
-- This brief implements only its Task; the profile spec remains a draft and actual model/data use requires a permitted scoped budget.
+- This brief implements only its Task; the profile spec is the plan of record, and actual model/data use requires a permitted scoped budget.
 
 layering: pure assessment contracts/evaluation in tools/desk/internal/reviewprofile; deskkit and existing commands adapt inputs/effects. No controller, credential store, general service or parallel finding ledger. Task and Verify exercise that boundary.
 
