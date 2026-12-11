@@ -31,15 +31,13 @@ design: DR-desk-containers-35
 delivery:
   - {in: "assay#7093", covers: partial, note: "the settled part only: the declared-names Env form and its deny-by-default lint, the section 4.5 file contract with the surface rule left open, and the CELL_DEV_ENV_FILE key documented as reserved; the surface option, DR-desk-containers-35 and Verify row 7 remain owed on the decision issue"}
 schema: brief-v2
-version: 5
+version: 4
 authored: 2026-11-16 by assay-worker-app (issue #6615)
 sources:
   - "Issue #6615: cell dev environment, one dev-env file per cell, admitted to Verify rows by declared name."
   - "The driver's ruling and amendment on #6615 (cited in `## Human decision`)."
   - "docs/streams/decisions/DR-desk-containers-34.md: the role-secret custody record this contract sits beside."
   - "docs/streams/decisions/DR-desk-containers-35.md: the design-decision record for this brief."
-  - "Issue #8650: row 13 failed on merged main because verifyrun-services/02 had widened the allow-list to ASSAY_TEST_ names; this revision (version 5) carries that exception."
-  - "The D1 amendment on #8271 that ruled the ASSAY_TEST_ exception: https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987"
   - "freshness-checked 2026-11-16 @ 0d369ac33 (origin/main): statusgen/rowclass.go, statusgen/verifieradmission.go, containers/secrets.md §4.4, docs/brief-rules.md rule 45, spec/brief-v1.md, docs/cellctl.md, tools/desk/cmd/cellctl/envkeys.go."
 exec-tier: strong
 exec-tier-why: >-
@@ -220,10 +218,9 @@ https://github.com/medici-finance/assay/issues/8642#issuecomment-7599859331
      only; intake neither reads nor writes it (a reversible default this brief takes: the ruling
      does not name intake, and intake runs no Verify row);
    - it lies outside every git checkout and worktree;
-   - the format is `NAME=value` lines and `#` comment lines only; each name matches
-     `DEVENV_[A-Z0-9_]+`, the part of the Task 3 allow-list the file serves (an `ASSAY_TEST_`
-     name is never written to or read from it); no shell expansion, no `export`; dev-only,
-     throwaway values (a local database, a local API stub); production values, role secrets, forge tokens, App keys, model keys and
+   - the format is `NAME=value` lines and `#` comment lines only; each name is in the Task 3
+     allow-list; no shell expansion, no `export`; dev-only, throwaway values (a local database,
+     a local API stub); production values, role secrets, forge tokens, App keys, model keys and
      the cell database password are never placed in it;
    - every value is at least 8 characters long; the write verb (brief 37) refuses a shorter one,
      and admission (brief 36) refuses a row whose declared value is shorter, so every admitted
@@ -248,14 +245,12 @@ https://github.com/medici-finance/assay/issues/8642#issuecomment-7599859331
    neither `:` nor `,`, so the form parses without ambiguity. A row that declares no names
    receives none from the file. A row passes a declared value to a tool explicitly in its own
    command (for example `PGHOST="$DEVENV_PGHOST" psql …`), where review sees it.
-3. **Allow-list, deny by default** — a declarable name matches `DEVENV_[A-Z0-9_]+` (a name
-   the dev-env file supplies), or `ASSAY_TEST_[A-Z0-9_]+` (a test-service name the verifier's
-   inherited environment supplies) except every name that starts with `ASSAY_TEST_DOCKER_`,
-   and nothing else. No shell, dynamic loader, interpreter, forge client, git or Assay component reads a
-   name in the `DEVENV_` namespace on its own, so a value the coordinator writes reaches a row
-   only through a name the row's command reads explicitly. Every other name refuses, which
-   covers by construction each class below; the lint and admission (brief 36 Task 1) each name
-   these classes in their refusal and test one case per class:
+3. **Allow-list, deny by default** — a declarable name matches `DEVENV_[A-Z0-9_]+` and nothing
+   else. No shell, dynamic loader, interpreter, forge client, git or Assay component reads a
+   name in that namespace on its own, so a value the coordinator writes reaches a row only
+   through a name the row's command reads explicitly. Every other name refuses, which covers by
+   construction each class below; the lint and admission (brief 36 Task 1) each name these
+   classes in their refusal and test one case per class:
    - path and home: `PATH`, `HOME`, `XDG_CONFIG_HOME`;
    - dynamic loader: `LD_PRELOAD`, `LD_LIBRARY_PATH`, `DYLD_*`;
    - interpreter options: `NODE_OPTIONS`, `PYTHONPATH`, `PERL5LIB`;
@@ -263,18 +258,7 @@ https://github.com/medici-finance/assay/issues/8642#issuecomment-7599859331
      shell-startup set `admittedRowEnv` strips;
    - agent sockets: `SSH_AUTH_SOCK`;
    - Assay variables: `ASSAY_ROLE_SECRET_*`, `ASSAY_CELL_DEV_ENV_FILE` and every other
-     `ASSAY_*` name outside the `ASSAY_TEST_` exception below.
-
-   **The `ASSAY_TEST_` exception** (version 5, issue #8650). verifyrun-services/02 widened the
-   allow-list under the D1 amendment on #8271
-   (https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987): a row's
-   `service:<name>` cell may declare `ASSAY_TEST_[A-Z0-9_]+` names, and an admitted run adds
-   back, after its scrub, the inherited value of each one that row's own cell declares, and only
-   to that row. Such a value comes from the verifier's own run environment, never from the
-   dev-env file, so the coordinator cannot supply one. Every name under `ASSAY_TEST_DOCKER_`
-   points a row at a container engine and refuses, declared or not. What touches the file
-   stays `DEVENV_` only: brief 36's admission hands a row no `ASSAY_TEST_` name from the file,
-   and brief 37's write verb refuses to write one.
+     `ASSAY_*` name.
 
    `statusgen/rowclass.go` accepts the Task 2 form and PROBLEMs: a malformed name; a duplicate
    name; a name outside the allow-list, naming its class where it is one of the above; and
@@ -288,8 +272,7 @@ https://github.com/medici-finance/assay/issues/8642#issuecomment-7599859331
 
 Brief 36 builds admission against: the key `CELL_DEV_ENV_FILE`, projected into windows as the
 path variable `ASSAY_CELL_DEV_ENV_FILE` (brief 37); the file format and the 8-character floor
-in Task 1; the Env form in Task 2; the allow-list in Task 3, of which only the `DEVENV_` part
-reaches the file. Under option 1 the verifier learns
+in Task 1; the Env form in Task 2; the allow-list in Task 3. Under option 1 the verifier learns
 the coordinator role's identity, on a container cell the mount layout, and for each window the
 role-secret files it can reach, only from what the launcher records from the cell's identity
 map (brief 37 Task 2), never from the file, the worktree or a variable a window can set; when
@@ -340,10 +323,7 @@ list of role identities to deny, because the verifier cannot learn every role id
 ## Definition of Done
 
 Every Verify row below passes; §4.5 states each Task 1 rule, including the separation from
-role-secret holders; the grammar, the allow-list, the lint and the four documents (rule 45,
-the spec, the brief template and §4.5) agree: each states `DEVENV_[A-Z0-9_]+` for names the
-dev-env file supplies and `ASSAY_TEST_[A-Z0-9_]+`, never `ASSAY_TEST_DOCKER_*`, for test-service
-names the verifier's inherited environment supplies (version 5, #8650). The
+role-secret holders; the grammar, the allow-list, the lint and the three documents agree. The
 8-character floor is stated here and tested where it is enforced: brief 36 row 2 (admission)
 and brief 37 row 3 (the write verb). The separation is tested by brief 36 row 16 and brief 37
 rows 1 and 4.
@@ -367,7 +347,7 @@ Named tests must execute; zero matches or a skip fails independent verification.
 | 10 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^interpreter$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/interpreter ' "$o")` | Named PASS; declaring `NODE_OPTIONS` or `PYTHONPATH` is a PROBLEM naming the interpreter class. |
 | 11 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^toolconfig$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/toolconfig ' "$o")` | Named PASS; declaring `GH_CONFIG_DIR`, `GH_TOKEN`, a `GIT_*` name or `BASH_ENV` is a PROBLEM naming the tool-configuration class. |
 | 12 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^socket$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/socket ' "$o")` | Named PASS; declaring `SSH_AUTH_SOCK` is a PROBLEM naming the agent-socket class. |
-| 13 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^assay$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/assay ' "$o")` | Named PASS; declaring an `ASSAY_ROLE_SECRET_*` name, `ASSAY_CELL_DEV_ENV_FILE` or any other `ASSAY_*` name outside `ASSAY_TEST_` is a PROBLEM naming the Assay class; declaring an `ASSAY_TEST_DOCKER_*` name is a PROBLEM naming the container-engine exclusion; declaring an `ASSAY_TEST_*` name outside `ASSAY_TEST_DOCKER_` is no PROBLEM; a name outside every class, outside `DEVENV_` and outside `ASSAY_TEST_` is still a PROBLEM (deny by default). |
+| 13 | check | tree | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C statusgen test -count=1 -v . -run '^TestEnvNameAllowList$/^assay$' > "$o" 2>&1 && grep -F -- '--- PASS: TestEnvNameAllowList/assay ' "$o")` | Named PASS; declaring an `ASSAY_ROLE_SECRET_*` name, `ASSAY_CELL_DEV_ENV_FILE` or any other `ASSAY_*` name is a PROBLEM naming the Assay class; a name outside every class and outside `DEVENV_` is still a PROBLEM (deny by default). |
 
 ## Threat model / pre-mortem
 
@@ -380,11 +360,6 @@ Named tests must execute; zero matches or a skip fails independent verification.
   enforced again at admission by brief 36.
 - A row declares `GH_TOKEN` or a `GIT_*` name to pull a stripped value back in: outside the
   allow-list, row 11.
-- The coordinator writes an `ASSAY_TEST_*` name into the dev-env file to steer a row that
-  declares it: the file holds `DEVENV_` names only (Task 1), and a declared `ASSAY_TEST_` value
-  comes only from the verifier's own run environment (Task 3). Task 1 binds brief 36's
-  admission and brief 37's write verb to the `DEVENV_` part of the list. A declared
-  `ASSAY_TEST_DOCKER_*` name refuses, row 13.
 - A row declares `DEVENV_PGHOST`, reads a role secret by its literal path and sends it to the
   host the coordinator chose: option 1 keeps the file out of every window that can open a role
   secret; brief 36 row 16 and brief 37 rows 1 and 4. Option 2 leaves this open, which is why it
