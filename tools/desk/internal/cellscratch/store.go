@@ -1157,7 +1157,7 @@ func (s *Store) removeConfined(target string, seen pins) error {
 		return errChanged
 	}
 	if !st.IsDir() {
-		return parent.Remove(leaf)
+		return withWritableParent(parent, func() error { return parent.Remove(leaf) })
 	}
 	if r, err = parent.OpenRoot("."); err != nil {
 		return err
@@ -1196,14 +1196,14 @@ func (s *Store) removeConfined(target string, seen pins) error {
 	if err != nil {
 		return err
 	}
-	return removeEmptyDirWritable(parent, leaf)
+	return withWritableParent(parent, func() error { return removeEmptyDir(parent, leaf) })
 }
 
-// removeEmptyDirWritable removes the emptied leaf, making its parent (the root it
-// is held through, never a path) owner-writable first if a read-only parent
-// refused the unlink, so a 0555 work dir does not fail the same entry every sweep.
-func removeEmptyDirWritable(parent *os.Root, leaf string) error {
-	err := removeEmptyDir(parent, leaf)
+// withWritableParent runs an unlink in parent, making parent (the root it is held
+// through, never a path) owner-writable and retrying once if a read-only parent
+// refused it, so a 0555 work dir does not fail the same entry every sweep.
+func withWritableParent(parent *os.Root, unlink func() error) error {
+	err := unlink()
 	if err == nil || !errors.Is(err, fs.ErrPermission) {
 		return err
 	}
@@ -1214,7 +1214,7 @@ func removeEmptyDirWritable(parent *os.Root, leaf string) error {
 	if chErr := parent.Chmod(".", st.Mode().Perm()|0o700); chErr != nil {
 		return errors.Join(err, chErr)
 	}
-	return removeEmptyDir(parent, leaf)
+	return unlink()
 }
 
 // removeAllWritable is RemoveAll inside r that also clears read-only directories.
