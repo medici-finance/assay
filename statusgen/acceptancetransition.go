@@ -319,8 +319,15 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	if e != nil || strings.TrimSpace(amended) != strings.TrimSpace(verify) {
 		return fail("current Verify differs from the approved amendment")
 	}
+	// The one admitted layout change (#8271, D7 option a): an Env link may add
+	// the Env column to a table that has none. Unnamed rows keep today's empty
+	// Env; any other header change still refuses.
+	envAdded := false
 	if chain != nil && transitionLayout(delivered) != transitionLayout(amended) {
-		return fail("table-layout changes are unsupported")
+		if !envColumnAdded(transitionLayout(delivered), transitionLayout(amended)) || transitionLayout(baseline) != transitionLayout(delivered) {
+			return fail("table-layout changes are unsupported")
+		}
+		envAdded = true
 	}
 	oldRows, newRows := briefVerifyRows(delivered), briefVerifyRows(amended)
 	if len(oldRows) != len(newRows) {
@@ -333,12 +340,41 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	candidates := map[string]verifyRow{}
 	required := map[string]bool{}
 	columns := map[string]string{}
+	// verifyRow carries no Env, so Env is compared on the compiled cells.
+	oldEnvs, newEnvs, sourceEnvs := transitionEnvs(delivered), transitionEnvs(amended), map[string]string{}
+	for _, r := range briefdoc.CompileVerification(baseline) {
+		sourceEnvs[r.ID] = r.EnvCell
+	}
+	envs := map[string]string{}
+	var envMixed []string
 	for i, old := range oldRows {
 		next := newRows[i]
 		if old.ID != next.ID {
 			return fail("row order or identity changed")
 		}
 		source, owed := originals[old.ID]
+		// An Env change is its own approval column: required, named only in a
+		// v2 approval, never combined with another column in one link.
+		if oldEnvs[i] != newEnvs[i] {
+			if chain == nil {
+				return fail("Env changes require a v2 approval chain")
+			}
+			if !owed {
+				return fail("supplemental rows cannot be amended or promoted")
+			}
+			prior, changed := envRowContext(delivered, old.ID), envRowContext(amended, next.ID)
+			if reflect.DeepEqual(old, next) && prior != nil && slices.Equal(prior, changed) {
+				if !reflect.DeepEqual(source, old) || sourceEnvs[old.ID] != oldEnvs[i] {
+					return fail("a changed Env must still carry its complete prior definition")
+				}
+				candidates[old.ID], columns[old.ID], required[old.ID] = next, envApproval, true
+				envs[old.ID] = newEnvs[i]
+				continue
+			}
+			// Another cell changed too. The rules below keep their own refusal
+			// for that change; whatever they would admit is refused after them.
+			envMixed = append(envMixed, old.ID)
+		}
 		if owed && expectOnlyChange(source, next) {
 			// An Expect-only original change may have been delivered already or
 			// be introduced by the amendment. It receives no credit unless the
@@ -391,12 +427,18 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		}
 		candidates[old.ID], columns[old.ID], required[old.ID] = next, column, true
 	}
+	if len(envMixed) > 0 {
+		return fail("an Env change cannot combine with another cell change in one link: row " + envMixed[0])
+	}
 	// Unlike ordinary row matching, version-only links require exactly the
 	// same Verify section bytes at every bound revision after read's CRLF
 	// normalization. The approval's rows value cannot make a link version-only.
 	versionOnly := chain != nil && delivered == amended && before == amended && divergence == amended
 	if len(candidates) == 0 && !versionOnly {
 		return fail("no changed original command or Expect")
+	}
+	if envAdded && len(envs) == 0 {
+		return fail("table-layout changes are unsupported")
 	}
 	// Bind the existing brief-v2 acceptance version, not an invented counter.
 	versions := map[string]int{}
@@ -553,6 +595,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 					if column == "Command+Expect" {
 						return fail("v1 approval cannot authorize combined columns")
 					}
+					if column == envApproval {
+						return fail("v1 approval cannot authorize Env")
+					}
 				}
 			} else {
 				approvalBody = strings.ReplaceAll(out.Body, "\r\n", "\n")
@@ -598,6 +643,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	for _, old := range oldRows {
 		if required[old.ID] && !selected[old.ID] {
 			if chain != nil {
+				if columns[old.ID] == envApproval {
+					return fail("human approval omits a changed Env: row " + old.ID)
+				}
 				return fail("human approval omits a changed original command: row " + old.ID)
 			}
 			return fail("human approval omits a changed original command")
@@ -617,7 +665,13 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	// Rewrite only approved columns in the original table. Unselected Expect
 	// drift retains its original obligation; a command change is never optional.
 	lines := strings.Split(baseline, "\n")
-	commandCol, expectCol := -1, -1
+	if envAdded {
+		var ok bool
+		if lines, ok = insertEnvColumn(lines, transitionLayout(amended)); !ok {
+			return fail("cannot add the Env column to the original table")
+		}
+	}
+	commandCol, expectCol, envCol := -1, -1, -1
 	rewritten := map[string]bool{}
 	for i, line := range lines {
 		cells := briefdoc.SplitRowEscaped(strings.TrimSpace(line))
@@ -636,6 +690,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 					expectCol = j
 				}
 			}
+			envCol = envColumnIndex(cells)
 			continue
 		}
 		changed, ok := changes[cells[0]]
@@ -650,6 +705,12 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 				return fail("cannot locate the original Expect cell")
 			}
 			cells[expectCol] = changed.Expect
+		}
+		if columns[cells[0]] == envApproval {
+			if envCol < 0 || envCol >= len(cells) || cells[envCol] != sourceEnvs[cells[0]] {
+				return fail("cannot locate the original Env cell")
+			}
+			cells[envCol] = envs[cells[0]]
 		}
 		if columns[cells[0]] == "Command+Expect" || columns[cells[0]] == plainCommandApproval {
 			cells[commandCol] = changed.CommandCell
@@ -684,11 +745,138 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 			return fail("effective table changed an unchanged obligation or command context")
 		}
 	}
+	// Every Env cell is the original (empty when the column was added) unless
+	// the approval named that row's Env.
+	for _, r := range briefdoc.CompileVerification(effective) {
+		want := sourceEnvs[r.ID]
+		if _, ok := changes[r.ID]; ok && columns[r.ID] == envApproval {
+			want = envs[r.ID]
+		}
+		if r.EnvCell != want {
+			return fail("effective table changed an unnamed Env cell")
+		}
+	}
+	if envAdded && transitionLayout(effective) != transitionLayout(amended) {
+		return fail("effective table layout differs from the approved amendment")
+	}
 	revisions := map[string]string{}
 	for id := range changes {
 		revisions[id] = amendment
 	}
 	return effective, revisions, ""
+}
+
+// envApproval names a row whose Env cell alone changed (#8271, D7). It is a v2
+// token only: a v1 approval or the legacy one-line form never carries it.
+const envApproval = "Env"
+
+// transitionEnvs returns each compiled row's trimmed Env cell, index for index
+// with briefVerifyRows; a table without an Env column yields empty cells.
+func transitionEnvs(table string) []string {
+	var envs []string
+	for _, r := range briefdoc.CompileVerification(table) {
+		envs = append(envs, r.EnvCell)
+	}
+	return envs
+}
+
+// envColumnIndex locates the one Env header cell, matched as VerifyTable
+// matches it. A missing or repeated Env column yields -1.
+func envColumnIndex(header []string) int {
+	col := -1
+	for j, c := range header {
+		if strings.EqualFold(strings.TrimSpace(c), "env") {
+			if col >= 0 {
+				return -1
+			}
+			col = j
+		}
+	}
+	return col
+}
+
+// envColumnAdded reports whether amended is prior with exactly one Env column
+// inserted, where prior had none: the only admitted table-layout change.
+func envColumnAdded(prior, amended string) bool {
+	before, after := strings.Split(prior, "|"), strings.Split(amended, "|")
+	col := envColumnIndex(after)
+	// The length and prior-Env clauses are defensive: the Equal below already
+	// fixes the length, and a second Env header makes envColumnIndex return -1.
+	if prior == "" || col < 0 || len(after) != len(before)+1 || slices.ContainsFunc(before, func(c string) bool { return strings.EqualFold(c, "env") }) {
+		return false
+	}
+	return slices.Equal(before, slices.Delete(slices.Clone(after), col, col+1))
+}
+
+// insertEnvColumn adds an empty Env column to the one original table at the
+// approved header's position. Every row of that table must be complete, and a
+// second table header fails closed.
+func insertEnvColumn(lines []string, amended string) ([]string, bool) {
+	header := strings.Split(amended, "|")
+	col := envColumnIndex(header)
+	out := slices.Clone(lines)
+	found, inTable := false, false
+	for i, line := range out {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "|") {
+			inTable = false
+			continue
+		}
+		cells := briefdoc.SplitRowEscaped(trimmed)
+		for j := range cells {
+			cells[j] = strings.TrimSpace(cells[j])
+		}
+		switch {
+		case len(cells) > 0 && cells[0] == "#":
+			if found {
+				return nil, false
+			}
+			found, inTable = true, true
+			cells = slices.Insert(cells, col, header[col])
+			// Defensive: envColumnAdded and the baseline-layout check have already
+			// tied the baseline header to the amended one.
+			if strings.Join(cells, "|") != amended {
+				return nil, false
+			}
+		case !inTable:
+			continue
+		case len(cells) != len(header)-1:
+			return nil, false
+		case strings.Trim(strings.Join(cells, ""), ":-") == "":
+			out[i] = "|" + strings.Join(slices.Insert(cells, col, "---"), "|") + "|"
+			continue
+		default:
+			cells = slices.Insert(cells, col, "")
+		}
+		out[i] = "| " + strings.Join(cells, " | ") + " |"
+	}
+	return out, found
+}
+
+// envRowContext is a row's every raw cell except Env, each bound to its header
+// name so an added Env column does not shift the comparison. An absent, short
+// or repeated row fails closed. The repeated-row arm is defensive: a repeated
+// ID is already refused as a duplicate Verify row before this runs.
+func envRowContext(table, id string) []string {
+	header := strings.Split(transitionLayout(table), "|")
+	env := envColumnIndex(header)
+	var context []string
+	for line := range strings.SplitSeq(table, "\n") {
+		cells := briefdoc.SplitRowEscaped(strings.TrimSpace(line))
+		if len(cells) == 0 || strings.TrimSpace(cells[0]) != id {
+			continue
+		}
+		if context != nil || len(cells) != len(header) {
+			return nil
+		}
+		context = []string{}
+		for j, c := range cells {
+			if j != env {
+				context = append(context, header[j]+"="+strings.TrimSpace(c))
+			}
+		}
+	}
+	return context
 }
 
 // PlainCommand opts into replacing the whole executable cell. A historical

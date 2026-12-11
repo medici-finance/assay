@@ -316,6 +316,12 @@ approval under its existing rules. The shared plan derives `Command`, `Expect` o
 For a whole plain-shell replacement in an automated `sh` check, inspect both
 raw Git cells and draft the explicit v2 `ID:PlainCommand` token. Every other
 cell must match. Legacy approvals and `ID:Command` keep their existing scope.
+For a row whose Env cell alone changes, draft the v2 `ID:Env` token for every
+changed row. Its other cells stay byte-identical, so Env never shares a link with
+another column. A v1 or legacy approval cannot carry it. An `Env` link may add the
+`Env` column to a table without one; unnamed rows then take an empty cell,
+which `--lint` refuses on a `check` or `check:cluster` row, so name every such
+row in that link.
 Then bracket the disjoint container-witnessable rows on that same source and land the
 closed witness through the sanctioned Evidence path. The selections together cover the
 whole protected table, and the assembled run carries exactly one `Verification-Table:`
