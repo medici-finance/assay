@@ -166,8 +166,8 @@
     {
       "name": "supersedes cycle accepted",
       "file": "decisionrules.go",
-      "old": "if cyc := ix.supersedesCycle(ref); cyc != nil {",
-      "new": "if cyc := ix.supersedesCycle(ref); false && cyc != nil {"
+      "old": "if c := cycles[ref]; c != nil {",
+      "new": "if c := cycles[ref]; false && c != nil {"
     },
     {
       "name": "repeated rule key accepted (last value wins)",
@@ -220,8 +220,38 @@
     {
       "name": "aliased rules: value accepted",
       "file": "designgate.go",
-      "old": "if rulesAliased(fm) {",
-      "new": "if false && rulesAliased(fm) {"
+      "old": "if aliasedRules {",
+      "new": "if false && aliasedRules {"
+    },
+    {
+      "name": "cycle pass run once per rule (quadratic)",
+      "file": "decisionrules.go",
+      "old": "if c := cycles[ref]; c != nil {",
+      "new": "if c := ix.supersedesCycles()[ref]; c != nil && cycles != nil {"
+    },
+    {
+      "name": "cycle message written out in full",
+      "file": "decisionrules.go",
+      "old": "if len(path) <= cycleShowMax {",
+      "new": "if true || len(path) <= cycleShowMax {"
+    },
+    {
+      "name": "top-level merge key accepted",
+      "file": "decisionrules.go",
+      "old": "indirect = append(indirect, \"a YAML merge key (<<) is used at the top level\")",
+      "new": "_ = \"a YAML merge key (<<) is used at the top level\""
+    },
+    {
+      "name": "top-level alias key accepted",
+      "file": "decisionrules.go",
+      "old": "indirect = append(indirect, \"a YAML alias is used as a top-level key\")",
+      "new": "_ = \"a YAML alias is used as a top-level key\""
+    },
+    {
+      "name": "record-level indirection not reported",
+      "file": "decisionrules.go",
+      "old": "for _, msg := range e.indirect {\n\t\t\tproblems = append(",
+      "new": "for _, msg := range e.indirect[:0] {\n\t\t\tproblems = append("
     }
   ]
 }

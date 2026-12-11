@@ -892,9 +892,12 @@ takes effect.
   the `rules` value, as an entry, as a key's value or as a `supersedes` item MUST be
   flagged where it stands and MUST NOT be followed: one anchored mapping aliased many times
   would otherwise multiply the lint's work and its report. An implementation MAY cap the
-  shape flags it lists for one rule, provided it reports how many more it found. A key
-  written with no value (`check:` or `check: ~`) is present with an empty value, not
-  absent:
+  shape flags it lists for one rule, provided it reports how many more it found. A
+  record's top-level frontmatter keys MUST be written out: a top-level merge key (`<<`) or
+  a top-level key written as an alias MUST be flagged on the record, whether or not it
+  carries `rules`, because either can supply `rules` from text that does not sit under
+  `rules`. A key written with no value (`check:` or `check: ~`) is present with an empty
+  value, not absent:
   - `id` MUST be present: 1–40 characters of `[a-z0-9-]`, starting and ending
     alphanumeric, and unique within the record (not across the register). The id is
     checked as written; surrounding whitespace makes it invalid, never trimmed. The rule's
@@ -906,8 +909,10 @@ takes effect.
     no chain of `supersedes` references may lead from a rule back to it (a cycle). A
     reference that is malformed, names no record, names a record with no rule of that id,
     or names a rule id that more than one rule answers to (two records sharing an id, or a
-    record repeating a rule id) MUST be flagged, and so MUST every rule in a cycle. A
-    consumer that resolves a rule reference MUST treat every one of those outcomes as
+    record repeating a rule id) MUST be flagged, and so MUST every rule in a cycle. Finding
+    the cycles MUST take time linear in the rules and references, and each rule's flag
+    MUST stay bounded however long its cycle is: name the cycle's size and write out only
+    part of it. A consumer that resolves a rule reference MUST treat every one of those outcomes as
     naming no rule, never as a rule in force.
   - Exactly ONE of `check` and `judged` MUST be present. `check` names how a tool checks
     the rule: a Go test as `<pkg/path>:<TestName>`, or a command line. It MUST NOT be
@@ -1145,8 +1150,9 @@ A conforming linter MUST:
     neither of `check` and `judged`, an empty or multi-line `check`, a `judged` value
     other than `prose`, a `supersedes` entry that is malformed, names the rule itself, or
     does not resolve to exactly one rule in the register, or a `supersedes` cycle; and any
-    `rules:` value of the wrong YAML shape, a YAML alias in the rules, or a rule key that is
-    repeated, a merge key or not one of the five, which is flagged on its record or rule
+    `rules:` value of the wrong YAML shape, a YAML alias in the rules, a top-level merge key
+    or alias key in the record's frontmatter, or a rule key that is repeated, a merge key or
+    not one of the five, which is flagged on its record or rule
     without following the alias and without making the register unreadable.
     Each flag names the record and the rule, and quotes any id that breaks its grammar, so
     record data never reaches lint output raw.

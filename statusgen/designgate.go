@@ -87,6 +87,9 @@ type decisionEntry struct {
 	Rules decisionRuleList `yaml:"rules"`
 	Body  string           `yaml:"-"`
 	File  string           `yaml:"-"` // basename, for messages
+	// indirect lists each top-level merge key or alias key in the frontmatter,
+	// which the lint flags on the record (registers-v1 §7.3).
+	indirect []string
 }
 
 // decisionConsequenceOrder is the ordered severity axis registers-v1 §3.5
@@ -148,11 +151,14 @@ func parseDecisionsDir(root string) ([]decisionEntry, error) {
 			return nil, fmt.Errorf("parsing %s/%s: %w", decisionsDirName, f.Name(), uerr)
 		}
 		// A rules: value written as an alias reaches the rules decoder already
-		// resolved, so it is flagged here, as a rules: value of the wrong shape
-		// (registers-v1 §7.3).
-		if rulesAliased(fm) {
+		// resolved, so it is flagged here, as a rules: value of the wrong shape;
+		// a top-level merge key or alias key is kept for the lint to flag on the
+		// record (registers-v1 §7.3).
+		aliasedRules, indirect := frontmatterIndirection(fm)
+		if aliasedRules {
 			e.Rules = decisionRuleList{notList: yamlKindName(&yaml.Node{Kind: yaml.AliasNode})}
 		}
+		e.indirect = indirect
 		e.Body = strings.TrimSpace(body)
 		e.File = f.Name()
 		entries = append(entries, e)

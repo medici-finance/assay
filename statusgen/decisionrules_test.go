@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // decisionrules_test.go pins the rules: list of a decision record
@@ -140,6 +141,10 @@ func TestDecisionRulesLint(t *testing.T) {
 		{"AliasSupersedesItem", "rules:\n  - id: base\n    statement: s\n    judged: prose\n" +
 			"  - id: alias-item\n    statement: &r \"DR-rules-under-test/base\"\n    judged: prose\n    supersedes: [*r]\n",
 			[]string{file, "rule DR-rules-under-test/alias-item", "supersedes: item: must be a string, not a YAML alias"}},
+		{"TopLevelMergeKey", "x-base: &m\n  rules:\n    - id: hidden\n      statement: s\n      judged: prose\n<<: *m\n",
+			[]string{file, "a YAML merge key (<<) is used at the top level; write each frontmatter key out"}},
+		{"TopLevelAliasKey", "x-k: &k rules\nx-r: &r\n  - id: hidden\n    statement: s\n    judged: prose\n*k : *r\n",
+			[]string{file, "a YAML alias is used as a top-level key; write each frontmatter key out"}},
 		{"ShapeCap", "rules:\n  - id: many-keys\n    statement: s\n    judged: prose\n    k01: v\n    k02: v\n    k03: v\n    k04: v\n    k05: v\n    k06: v\n    k07: v\n    k08: v\n    k09: v\n    k10: v\n    k11: v\n    k12: v\n    k13: v\n    k14: v\n    k15: v\n    k16: v\n    k17: v\n    k18: v\n    k19: v\n    k20: v\n",
 			[]string{file, "rule DR-rules-under-test/many-keys", "and 12 more shape problems, not listed"}},
 	}
@@ -336,5 +341,63 @@ func TestDecisionRulesAliasFanOut(t *testing.T) {
 	}
 	if !hasProblem(probs, "rule #2 (no id)", "is a YAML alias") {
 		t.Fatalf("want each aliased entry flagged; got %d PROBLEMs, first: %q", len(probs), probs[:min(3, len(probs))])
+	}
+}
+
+// ringRules writes n rules named <prefix>0..<prefix>(n-1) in record rec, each
+// superseding the next and the last superseding the first.
+func ringRules(b *strings.Builder, rec, prefix string, n int) {
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(b, "  - id: %s%d\n    statement: s\n    judged: prose\n    supersedes: [\"%s/%s%d\"]\n", prefix, i, rec, prefix, (i+1)%n)
+	}
+}
+
+// regression: #8658
+func TestDecisionRulesCycleRingBounded(t *testing.T) {
+	// One ring of n rules: every rule is on the cycle and gets one PROBLEM, and
+	// each PROBLEM names the cycle's size and writes out at most cycleShowMax
+	// references, so the report is linear in n rather than n × n.
+	const n, rec = 600, "DR-cycle-ring-record"
+	var b strings.Builder
+	b.WriteString("rules:\n")
+	ringRules(&b, rec, "r", n)
+	root := drWrite(t, map[string]string{"DR-cycle-ring-record.md": drRecord(rec, b.String())})
+	probs := decisionRegisterProblems(root)
+	if len(probs) != n {
+		t.Fatalf("ring of %d rules gave %d PROBLEMs; want one per rule", n, len(probs))
+	}
+	total := 0
+	for _, p := range probs {
+		total += len(p)
+		if !strings.Contains(p, fmt.Sprintf("supersedes cycle among %d rules", n)) || !strings.Contains(p, fmt.Sprintf("%d steps", n)) {
+			t.Fatalf("PROBLEM does not name the cycle's size and length: %q", p)
+		}
+	}
+	if total > n*400 {
+		t.Fatalf("ring of %d rules gave %d bytes of PROBLEMs; want at most %d", n, total, n*400)
+	}
+}
+
+// regression: #8658
+func TestDecisionRulesCycleScale(t *testing.T) {
+	// Many cycles in one register. Cycles are found in one pass over the whole
+	// index; a pass per rule is quadratic and runs for tens of seconds here,
+	// against well under a second for the single pass.
+	const pairs, rec = 4000, "DR-cycle-scale-record"
+	var b strings.Builder
+	b.WriteString("rules:\n")
+	for i := 0; i < pairs; i++ {
+		ringRules(&b, rec, fmt.Sprintf("p%d-", i), 2)
+	}
+	root := drWrite(t, map[string]string{"DR-cycle-scale-record.md": drRecord(rec, b.String())})
+	done := make(chan []string, 1)
+	go func() { done <- decisionRegisterProblems(root) }()
+	select {
+	case probs := <-done:
+		if len(probs) != 2*pairs {
+			t.Fatalf("%d two-rule cycles gave %d PROBLEMs; want %d", pairs, len(probs), 2*pairs)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatalf("lint of %d two-rule cycles did not finish in 8s; cycle detection is not linear", pairs)
 	}
 }

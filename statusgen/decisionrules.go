@@ -180,23 +180,33 @@ var ruleKeys = map[string]bool{"id": true, "statement": true, "supersedes": true
 
 const ruleKeyList = "id:, statement:, supersedes:, check: and judged:"
 
-// rulesAliased reports whether a record's frontmatter writes its rules: value
-// as a YAML alias. yaml.v3 resolves an alias in a struct field, under its own
-// aliasing guard, before decisionRuleList.UnmarshalYAML sees the value, so this
-// case is found on the frontmatter's node tree instead, which keeps aliases as
-// nodes.
-func rulesAliased(fm string) bool {
+// frontmatterIndirection reads a record's frontmatter as a node tree, which
+// keeps aliases and merge keys as written, for the two things yaml.v3's struct
+// decoder hides by resolving them before any custom decoder runs. aliasedRules
+// reports a rules: value written as an alias. indirect lists each top-level key
+// that is a merge key (<<) or an alias: either can supply rules: from text that
+// does not sit under rules:, so a reader of the record would not see it there
+// (registers-v1 §7.3). A frontmatter the node parse refuses is left to the
+// struct decode of the same text, which then fails and makes the register
+// unreadable.
+func frontmatterIndirection(fm string) (aliasedRules bool, indirect []string) {
 	var doc yaml.Node
 	if yaml.Unmarshal([]byte(fm), &doc) != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return false
+		return false, nil
 	}
 	m := doc.Content[0]
 	for i := 0; i+1 < len(m.Content); i += 2 {
-		if k := m.Content[i]; k.Kind == yaml.ScalarNode && k.Value == "rules" && m.Content[i+1].Kind == yaml.AliasNode {
-			return true
+		k, v := m.Content[i], m.Content[i+1]
+		switch {
+		case k.Kind == yaml.AliasNode:
+			indirect = append(indirect, "a YAML alias is used as a top-level key")
+		case k.Tag == "!!merge" || (k.Kind == yaml.ScalarNode && k.Value == "<<"):
+			indirect = append(indirect, "a YAML merge key (<<) is used at the top level")
+		case k.Kind == yaml.ScalarNode && k.Value == "rules" && v.Kind == yaml.AliasNode:
+			aliasedRules = true
 		}
 	}
-	return false
+	return aliasedRules, indirect
 }
 
 // yamlIsNull reports an empty or `~` value.
@@ -375,8 +385,12 @@ func (ix decisionRuleIndex) resolve(ref string) (registeredRule, ruleRefState) {
 // renders a record's file for the message, as decisionRegisterProblems does.
 func decisionRuleProblems(entries []decisionEntry, label func(decisionEntry) string) []string {
 	ix := buildDecisionRuleIndex(entries)
+	cycles := ix.supersedesCycles()
 	var problems []string
 	for _, e := range entries {
+		for _, msg := range e.indirect {
+			problems = append(problems, fmt.Sprintf("%s: %s; write each frontmatter key out in the record (registers-v1 §7.3)", label(e), msg))
+		}
 		if e.Rules.notList != "" {
 			problems = append(problems, fmt.Sprintf("%s: rules: must be a list of rules, not a %s (registers-v1 §7.3)", label(e), e.Rules.notList))
 			continue
@@ -448,8 +462,8 @@ func decisionRuleProblems(entries []decisionEntry, label func(decisionEntry) str
 				}
 			}
 			if ref := record + "/" + rid; len(r.Supersedes) > 0 && ruleIDRe.MatchString(rid) && ix.rules[ref].Rule.ID == rid {
-				if cyc := ix.supersedesCycle(ref); cyc != nil {
-					add("is in a supersedes cycle (%s) — no rule in it can be the later one (registers-v1 §7.3)", strings.Join(cyc, " → "))
+				if c := cycles[ref]; c != nil {
+					add("is in a supersedes cycle among %d rules (one cycle: %s) — no rule in it can be the later one (registers-v1 §7.3)", c.size, c.shown)
 				}
 			}
 		}
@@ -472,37 +486,152 @@ func ruleLabel(record, id string, i int) string {
 	return fmt.Sprintf("rule #%d (no id)", i+1)
 }
 
-// supersedesCycle returns a supersedes cycle through the indexed rule start, as
-// the references from start back to start, or nil when there is none. Only
-// references that resolve are followed; a rule naming itself is flagged on its
-// own and skipped here.
-func (ix decisionRuleIndex) supersedesCycle(start string) []string {
-	seen := map[string]bool{start: true}
-	path := []string{start}
-	var walk func(ref string) bool
-	walk = func(ref string) bool {
-		for _, next := range ix.rules[ref].Rule.Supersedes {
-			if next == ref {
-				continue
-			}
-			if next == start {
-				path = append(path, next)
-				return true
-			}
-			if _, ok := ix.rules[next]; !ok || seen[next] {
-				continue
-			}
-			seen[next] = true
-			path = append(path, next)
-			if walk(next) {
-				return true
-			}
-			path = path[:len(path)-1]
+// cycleShowMax is the most references a cycle PROBLEM writes out. A longer
+// cycle is shortened, so one message stays bounded however long the cycle is.
+const cycleShowMax = 4
+
+// ruleCycle describes one strongly connected component of the supersedes graph
+// that holds more than one rule. Every rule in it is on a cycle. size counts
+// its rules; shown is one cycle through it, written out up to cycleShowMax
+// references. One value is shared by every rule in the component.
+type ruleCycle struct {
+	size  int
+	shown string
+}
+
+// supersedesSucc returns the references ref supersedes that the index holds,
+// leaving out ref itself: a rule naming itself is flagged on its own.
+func (ix decisionRuleIndex) supersedesSucc(ref string) []string {
+	var out []string
+	for _, next := range ix.rules[ref].Rule.Supersedes {
+		if _, ok := ix.rules[next]; ok && next != ref {
+			out = append(out, next)
 		}
-		return false
 	}
-	if walk(start) {
-		return path
+	return out
+}
+
+// supersedesCycles maps every indexed rule that lies on a supersedes cycle to
+// its component. It finds the strongly connected components of the resolved
+// supersedes graph in one pass (Tarjan's algorithm, iterative, so a long chain
+// cannot exhaust the stack). The work is linear in rules plus references, and
+// each component is described once, so a register of n rules on one ring costs
+// O(n), not one walk per rule.
+func (ix decisionRuleIndex) supersedesCycles() map[string]*ruleCycle {
+	refs := make([]string, 0, len(ix.rules))
+	for ref := range ix.rules {
+		refs = append(refs, ref)
 	}
-	return nil
+	sort.Strings(refs)
+	type frame struct {
+		ref  string
+		succ []string
+		i    int
+	}
+	index, low := map[string]int{}, map[string]int{}
+	onStack := map[string]bool{}
+	var stack []string
+	out := map[string]*ruleCycle{}
+	visit := func(ref string, calls []frame) []frame {
+		index[ref], low[ref] = len(index), len(index)
+		stack = append(stack, ref)
+		onStack[ref] = true
+		return append(calls, frame{ref: ref, succ: ix.supersedesSucc(ref)})
+	}
+	for _, root := range refs {
+		if _, done := index[root]; done {
+			continue
+		}
+		calls := visit(root, nil)
+		for len(calls) > 0 {
+			f := &calls[len(calls)-1]
+			if f.i < len(f.succ) {
+				w := f.succ[f.i]
+				f.i++
+				if _, seen := index[w]; !seen {
+					calls = visit(w, calls)
+				} else if onStack[w] && index[w] < low[f.ref] {
+					low[f.ref] = index[w]
+				}
+				continue
+			}
+			v := f.ref
+			calls = calls[:len(calls)-1]
+			if len(calls) > 0 {
+				if p := calls[len(calls)-1].ref; low[v] < low[p] {
+					low[p] = low[v]
+				}
+			}
+			if low[v] != index[v] {
+				continue
+			}
+			var comp []string
+			for {
+				w := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				onStack[w] = false
+				comp = append(comp, w)
+				if w == v {
+					break
+				}
+			}
+			if len(comp) > 1 {
+				c := &ruleCycle{size: len(comp), shown: ix.showCycle(comp)}
+				for _, w := range comp {
+					out[w] = c
+				}
+			}
+		}
+	}
+	return out
+}
+
+// showCycle writes out one cycle through a component of more than one rule,
+// starting and ending at its first reference in sort order. The walk stays
+// inside the component and never revisits a rule, so it is linear in the
+// component. Past cycleShowMax references the cycle is shortened and its
+// length named.
+func (ix decisionRuleIndex) showCycle(comp []string) string {
+	in := make(map[string]bool, len(comp))
+	start := comp[0]
+	for _, ref := range comp {
+		in[ref] = true
+		if ref < start {
+			start = ref
+		}
+	}
+	// parent records the tree edge each rule was reached by; a breadth-first
+	// walk from start finds the first rule that names start, and the cycle is
+	// the tree path to it plus that last edge.
+	parent := map[string]string{start: ""}
+	queue := []string{start}
+	last := ""
+	for len(queue) > 0 && last == "" {
+		v := queue[0]
+		queue = queue[1:]
+		for _, w := range ix.supersedesSucc(v) {
+			if !in[w] {
+				continue
+			}
+			if w == start {
+				last = v
+				break
+			}
+			if _, seen := parent[w]; !seen {
+				parent[w] = v
+				queue = append(queue, w)
+			}
+		}
+	}
+	var path []string
+	for v := last; v != ""; v = parent[v] {
+		path = append(path, v)
+	}
+	for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
+		path[i], path[j] = path[j], path[i]
+	}
+	if len(path) <= cycleShowMax {
+		return strings.Join(append(path, start), " → ")
+	}
+	return fmt.Sprintf("%s → … → %s, %d steps", strings.Join(path[:cycleShowMax], " → "), start, len(path))
 }
