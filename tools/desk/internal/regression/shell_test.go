@@ -29,8 +29,11 @@ import (
 // The tools/release suite (TestReleaseGoCache) was the second instance (#5125): about
 // 33s on CI, 53.5s to 73.0s on a shared host at load average 15 to 21, and over 60s on
 // a loaded CI runner, where its own fixed 60s killed a passing run. 4m is 3.3x its
-// slowest run (240/73) and 7.3x its CI time (240/33). TestSuiteDeadlineFloor holds
-// every context.WithTimeout in this package to at least this budget.
+// slowest run (240/73) and 7.3x its CI time (240/33). It later grew past this budget
+// (#8659: 317s locally, 476s at load average 30), one interpreter start per fake
+// docker call; the budget held, and that cost came out of the fixtures (89s at the
+// same load). TestSuiteDeadlineFloor holds every context.WithTimeout in this package
+// to at least this budget.
 const shellBudget = 4 * time.Minute
 
 // maxShellBudget caps shellBudget well inside go test's default 10m binary timeout,
