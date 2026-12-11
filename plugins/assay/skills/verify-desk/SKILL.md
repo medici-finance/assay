@@ -734,6 +734,22 @@ one, tracked on its own, and **never a hold on a verdict**. Authority: the drive
   level of a runner that works is none of those: it is filed with the infrastructure work it
   belongs to and records no blocker, wake receipt or hold on the brief.
 
+## A register rule in force supersedes a conflicting Expect clause
+
+A brief's acceptance is its delivered Verify table plus the decision-register rules in force at the
+verified commit (record `DR-rules-bind-briefs`, ruling #8653). When an Expect clause conflicts with
+such a rule and the brief declares no exception naming that rule, judge the row against the rule, not
+the clause: the row still runs its delivered Command, the Evidence cell names the superseded clause,
+the rule's record id and the ruling URL, and a row that holds under the rule passes. No acceptance
+transition is needed and the Verify text is not edited; transitions remain only for changing a
+brief's own Command or Expect. A brief that declares an exception naming the rule keeps its clause.
+Until briefs gain an `exceptions:` key, an exception is a section in the brief that names the rule and
+cites the maintainer's own-hand approval URL; one without that URL is no exception. A rule no tool
+checks yet still binds, and you judge it. The tools do not apply supersession yet: `statusgen
+verifyrun` judges the delivered Expect, so a superseded clause that sets the exit or a machine-read
+output assertion records `fail` and closure refuses the row. That is a tool refusal: record it and
+hold, never edit the witness or route around it.
+
 ## Classify the observed result before landing
 
 Keep the verdict, Evidence prose, row accounting and outcome record consistent:

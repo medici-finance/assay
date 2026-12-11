@@ -73,6 +73,19 @@ refuses.
   closure still requires the delivered table and original obligations. Retain their provenance
   and hold when no supported acceptance-transition path exists. Never invent a CLI override,
   relabel a supplemental probe as acceptance, or repoint delivery to bypass that obligation.
+- **A decision-register rule in force supersedes a conflicting Expect clause.** A brief's
+  acceptance is its delivered Verify table plus the decision-register rules in force at the
+  verified commit. When an Expect clause conflicts with such a rule and the brief declares no
+  exception naming that rule, judge the row against the rule, not the clause. The row still
+  runs its delivered Command; the Evidence cell names the superseded clause, the rule's record
+  id and the ruling URL, and a row that holds under the rule passes. No acceptance transition
+  is needed and the Verify text is not edited. A brief that declares an exception naming the
+  rule keeps its clause. Until briefs gain an `exceptions:` key, an exception is a section in
+  the brief that names the rule and cites the maintainer's own-hand approval URL. A rule no
+  tool checks yet still binds, and you judge it. The tools do not apply supersession yet:
+  `statusgen verifyrun` judges the delivered Expect, so a superseded clause that sets the exit
+  or a machine-read output assertion records `fail` and closure refuses the row. Record the
+  exact refusal and hold; never edit the witness or route around it.
 - **Account for the original row inventory.** For a protected table, re-derive its immutable
   original acceptance table before execution and retain its provenance. Zero rows, a missing
   original row, or a filtered run with no required-row coverage is incomplete even on exit 0.
