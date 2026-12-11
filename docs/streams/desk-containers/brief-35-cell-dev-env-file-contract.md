@@ -248,9 +248,10 @@ https://github.com/medici-finance/assay/issues/8642#issuecomment-7599859331
    neither `:` nor `,`, so the form parses without ambiguity. A row that declares no names
    receives none from the file. A row passes a declared value to a tool explicitly in its own
    command (for example `PGHOST="$DEVENV_PGHOST" psql …`), where review sees it.
-3. **Allow-list, deny by default** — a declarable name matches `DEVENV_[A-Z0-9_]+`, or
-   `ASSAY_TEST_[A-Z0-9_]+` except every name that starts with `ASSAY_TEST_DOCKER_`, and nothing
-   else. No shell, dynamic loader, interpreter, forge client, git or Assay component reads a
+3. **Allow-list, deny by default** — a declarable name matches `DEVENV_[A-Z0-9_]+` (a name
+   the dev-env file supplies), or `ASSAY_TEST_[A-Z0-9_]+` (a test-service name the verifier's
+   inherited environment supplies) except every name that starts with `ASSAY_TEST_DOCKER_`,
+   and nothing else. No shell, dynamic loader, interpreter, forge client, git or Assay component reads a
    name in the `DEVENV_` namespace on its own, so a value the coordinator writes reaches a row
    only through a name the row's command reads explicitly. Every other name refuses, which
    covers by construction each class below; the lint and admission (brief 36 Task 1) each name
@@ -339,7 +340,10 @@ list of role identities to deny, because the verifier cannot learn every role id
 ## Definition of Done
 
 Every Verify row below passes; §4.5 states each Task 1 rule, including the separation from
-role-secret holders; the grammar, the allow-list, the lint and the three documents agree. The
+role-secret holders; the grammar, the allow-list, the lint and the four documents (rule 45,
+the spec, the brief template and §4.5) agree: each states `DEVENV_[A-Z0-9_]+` for names the
+dev-env file supplies and `ASSAY_TEST_[A-Z0-9_]+`, never `ASSAY_TEST_DOCKER_*`, for test-service
+names the verifier's inherited environment supplies (version 5, #8650). The
 8-character floor is stated here and tested where it is enforced: brief 36 row 2 (admission)
 and brief 37 row 3 (the write verb). The separation is tested by brief 36 row 16 and brief 37
 rows 1 and 4.
