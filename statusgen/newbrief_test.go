@@ -92,6 +92,7 @@ func nbRun(t *testing.T, args ...string) (code int, stdout, stderr string) {
 		newBriefNow = time.Now
 		newBriefFreshness = defaultNewBriefFreshness
 		newBriefWriteFile = os.WriteFile
+		newBriefOpenPRs = nbOpenPRsOff
 	})
 	var out, errb bytes.Buffer
 	code = runNewBrief(args, strings.NewReader(""), &out, &errb)

@@ -1,0 +1,173 @@
+{
+  "test": "go test . -run 'NewBriefNumber|NewBriefSkips|NewBriefPRRead|NewBriefOffline|ParseOpenPRBriefs|BriefNumKey|BriefIDDuplicate|BriefIDDistinct|NewBriefGHArgv|NewBriefCutRead|NewBriefPartialReport|OpenPRForkNotCounted|OpenPRNumberBound' -count=1 -timeout 120s",
+  "control": {
+    "name": "CONTROL — explicit --number skips every freeness test (the #8622 defect: shape-checked only)",
+    "file": "newbrief.go",
+    "old": "\t\tk := briefNumKey(e)\n\t\tif _, ok := briefNumValue(k); !ok {",
+    "new": "\t\tk := briefNumKey(e)\n\t\tlocal, held = nil, nil\n\t\tif _, ok := briefNumValue(k); !ok {"
+  },
+  "mutations": [
+    {
+      "name": "explicit --number ignores the stream's own files (a second brief under a taken number with a new slug)",
+      "file": "newbrief.go",
+      "old": "\t\tif f, ok := local[k]; ok {",
+      "new": "\t\tif f, ok := local[k]; false && ok {"
+    },
+    {
+      "name": "explicit --number ignores numbers open PRs hold",
+      "file": "newbrief.go",
+      "old": "\t\tif prs := held[k]; len(prs) > 0 {",
+      "new": "\t\tif prs := held[k]; false && len(prs) > 0 {"
+    },
+    {
+      "name": "default path numbers from the local tree only (open-PR numbers not skipped)",
+      "file": "newbrief.go",
+      "old": "\t\tif n > max {\n\t\t\tmax = n\n\t\t}",
+      "new": "\t\tif false && n > max {\n\t\t\tmax = n\n\t\t}"
+    },
+    {
+      "name": "a failed open-PR read reported as nothing (could-not-check silenced)",
+      "file": "newbriefopenprs.go",
+      "old": "\t\t_, _ = fmt.Fprintf(stderr, \"statusgen newbrief: could-not-check: open pull requests in %s not read (%v); %s\\n\", repo, err, localOnly)",
+      "new": "\t\t_ = localOnly"
+    },
+    {
+      "name": "--offline still reads the forge",
+      "file": "newbriefopenprs.go",
+      "old": "\tif offline {",
+      "new": "\tif false && offline {"
+    },
+    {
+      "name": "PR files outside the stream directory counted",
+      "file": "newbriefopenprs.go",
+      "old": "\t\tif path.Dir(f) != dir {",
+      "new": "\t\tif false && path.Dir(f) != dir {"
+    },
+    {
+      "name": "truncated per-PR file listing not reported as partial",
+      "file": "newbriefopenprs.go",
+      "old": "\t\tif len(pr.Files) < pr.ChangedFiles {",
+      "new": "\t\tif false && len(pr.Files) < pr.ChangedFiles {"
+    },
+    {
+      "name": "number keys not normalised (07 and 7 read as different numbers)",
+      "file": "newbriefopenprs.go",
+      "old": "\tdigits = strings.TrimLeft(digits, \"0\")",
+      "new": "\tdigits = strings.TrimLeft(digits, \"\")"
+    },
+    {
+      "name": "tree gate off: a second file carrying a brief ID main already holds is not reported",
+      "file": "brieffile.go",
+      "old": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)]; dup {",
+      "new": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)]; false && dup {"
+    },
+    {
+      "name": "tree gate keys the raw number (brief-1 and brief-01 read as different IDs)",
+      "file": "brieffile.go",
+      "old": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)]; dup {",
+      "new": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+num]; dup {"
+    },
+    {
+      "name": "tree gate keys the number without the stream (alpha/01 and beta/01 read as one ID)",
+      "file": "brieffile.go",
+      "old": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)]; dup {\n\t\t\t\t// Sorted walk order is not merge order, so neither path is\n\t\t\t\t// called \"the later one\": the author renumbers the brief their\n\t\t\t\t// branch adds, never the one main already carries. When main\n\t\t\t\t// already carries both, no branch added either, so the advice\n\t\t\t\t// names the on-main case too: renumber the one merged second.\n\t\t\t\tadd(\"[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries. If main already carries both, renumber the one that merged second (`git log --first-parent --diff-filter=A -- <path>` on main names the merge that added each)\", id, prev, path)\n\t\t\t} else {\n\t\t\t\tbriefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)] = path",
+      "new": "\t\t\tif prev, dup := briefIDOwner[briefNumKey(num)]; dup {\n\t\t\t\t// Sorted walk order is not merge order, so neither path is\n\t\t\t\t// called \"the later one\": the author renumbers the brief their\n\t\t\t\t// branch adds, never the one main already carries. When main\n\t\t\t\t// already carries both, no branch added either, so the advice\n\t\t\t\t// names the on-main case too: renumber the one merged second.\n\t\t\t\tadd(\"[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries. If main already carries both, renumber the one that merged second (`git log --first-parent --diff-filter=A -- <path>` on main names the merge that added each)\", id, prev, path)\n\t\t\t} else {\n\t\t\t\tbriefIDOwner[briefNumKey(num)] = path"
+    },
+    {
+      "name": "gh listing drops --limit (gh then reads 30 PRs and the run reports a complete read)",
+      "file": "newbriefopenprs.go",
+      "old": "\"--limit\", strconv.Itoa(newBriefOpenPRLimit), ",
+      "new": ""
+    },
+    {
+      "name": "a partial read reported as checked",
+      "file": "newbriefopenprs.go",
+      "old": "if notes := res.notes(); len(notes) > 0 {",
+      "new": "if notes := res.notes(); false && len(notes) > 0 {"
+    },
+    {
+      "name": "fork PRs counted (an outsider steers or blocks the number)",
+      "file": "newbriefopenprs.go",
+      "old": "\t\tif pr.IsCrossRepository {",
+      "new": "\t\tif false && pr.IsCrossRepository {"
+    },
+    {
+      "name": "brief numbers past 9999 counted (max+1 overflows)",
+      "file": "newbriefopenprs.go",
+      "old": "\tif err != nil || n > newBriefMaxNum {",
+      "new": "\tif err != nil {"
+    },
+    {
+      "name": "a cut PR's per-PR file read not counted",
+      "file": "newbriefopenprs.go",
+      "old": "\t\tr.addFiles(stream, c.number, got)",
+      "new": "\t\t_ = got"
+    },
+    {
+      "name": "a completed cut PR still reported as partial",
+      "file": "newbriefopenprs.go",
+      "old": "\tr.cut = still",
+      "new": "\t_ = still"
+    },
+    {
+      "name": "explicit --number past 9999 accepted",
+      "file": "newbrief.go",
+      "old": "\t\tif _, ok := briefNumValue(k); !ok {",
+      "new": "\t\tif _, ok := briefNumValue(k); false && !ok {"
+    },
+    {
+      "name": "default path allots past 9999",
+      "file": "newbrief.go",
+      "old": "\tif max >= newBriefMaxNum {",
+      "new": "\tif false && max >= newBriefMaxNum {"
+    },
+    {
+      "name": "a cut PR whose per-PR file read fails is dropped from the cut list (reported as checked)",
+      "file": "newbriefopenprs.go",
+      "old": "\t\t\tc.err = err.Error()\n\t\t\tstill = append(still, c)\n",
+      "new": "\t\t\tc.err = err.Error()\n"
+    },
+    {
+      "name": "a per-PR file read still short of changedFiles treated as complete",
+      "file": "newbriefopenprs.go",
+      "old": "\t\tif len(got) < c.changed {",
+      "new": "\t\tif false && len(got) < c.changed {"
+    },
+    {
+      "name": "the per-PR read's error left out of the partial line",
+      "file": "newbriefopenprs.go",
+      "old": "\t\t\tc.err = err.Error()\n",
+      "new": ""
+    },
+    {
+      "name": "fork PRs not counted, but not reported either",
+      "file": "newbriefopenprs.go",
+      "old": "\tif res.forks > 0 {",
+      "new": "\tif false && res.forks > 0 {"
+    },
+    {
+      "name": "brief numbers past 9999 ignored silently",
+      "file": "newbriefopenprs.go",
+      "old": "\tif len(res.ignored) > 0 {",
+      "new": "\tif false && len(res.ignored) > 0 {"
+    },
+    {
+      "name": "duplicate-ID PROBLEM tells the author to renumber the later path in walk order",
+      "file": "brieffile.go",
+      "old": "Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries",
+      "new": "Give the later brief a free number (`statusgen newbrief` allots one) and update anything that cites it"
+    },
+    {
+      "name": "duplicate-ID PROBLEM drops the on-main case (main carries both briefs; the advice then names no brief to renumber)",
+      "file": "brieffile.go",
+      "old": ". If main already carries both, renumber the one that merged second (`git log --first-parent --diff-filter=A -- <path>` on main names the merge that added each)",
+      "new": ""
+    },
+    {
+      "name": "duplicate-ID PROBLEM's merge-order hint drops --first-parent (a branch commit's date is read as merge order)",
+      "file": "brieffile.go",
+      "old": "`git log --first-parent --diff-filter=A -- <path>`",
+      "new": "`git log --diff-filter=A -- <path>`"
+    }
+  ]
+}
