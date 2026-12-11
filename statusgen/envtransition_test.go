@@ -443,8 +443,9 @@ func TestEnvChainOrdering(t *testing.T) {
 			return strings.Replace(b, envBareTable, fmt.Sprintf(envAddedTable, envService, "", ""), 1)
 		}, "1:Env")
 		link(t, f, func(b string) string {
+			b = strings.Replace(b, "| 1 | check | "+envService+" |", "| 1 | check | host |", 1)
 			return strings.Replace(b, "| 2 | check |  |", "| 2 | check | host |", 1)
 		}, "1:Env")
-		f.refuse(t, "human approval", false)
+		f.refuse(t, "human approval omits a changed Env: row 2", false)
 	})
 }
