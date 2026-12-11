@@ -1817,7 +1817,7 @@ func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices boo
 				// branch adds, never the one main already carries. When main
 				// already carries both, no branch added either, so the advice
 				// names the on-main case too: renumber the one merged second.
-				add("[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries. If main already carries both, renumber the one that merged second (`git log --diff-filter=A -- <path>` on each path names the commit that added it)", id, prev, path)
+				add("[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries. If main already carries both, renumber the one that merged second (`git log --first-parent --diff-filter=A -- <path>` on main names the merge that added each)", id, prev, path)
 			} else {
 				briefIDOwner[s.Dir+"\x00"+briefNumKey(num)] = path
 			}

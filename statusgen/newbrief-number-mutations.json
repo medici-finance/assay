@@ -70,8 +70,8 @@
     {
       "name": "tree gate keys the number without the stream (alpha/01 and beta/01 read as one ID)",
       "file": "brieffile.go",
-      "old": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)]; dup {\n\t\t\t\t// Sorted walk order is not merge order, so neither path is\n\t\t\t\t// called \"the later one\": the author renumbers the brief their\n\t\t\t\t// branch adds, never the one main already carries. When main\n\t\t\t\t// already carries both, no branch added either, so the advice\n\t\t\t\t// names the on-main case too: renumber the one merged second.\n\t\t\t\tadd(\"[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries. If main already carries both, renumber the one that merged second (`git log --diff-filter=A -- <path>` on each path names the commit that added it)\", id, prev, path)\n\t\t\t} else {\n\t\t\t\tbriefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)] = path",
-      "new": "\t\t\tif prev, dup := briefIDOwner[briefNumKey(num)]; dup {\n\t\t\t\t// Sorted walk order is not merge order, so neither path is\n\t\t\t\t// called \"the later one\": the author renumbers the brief their\n\t\t\t\t// branch adds, never the one main already carries. When main\n\t\t\t\t// already carries both, no branch added either, so the advice\n\t\t\t\t// names the on-main case too: renumber the one merged second.\n\t\t\t\tadd(\"[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries. If main already carries both, renumber the one that merged second (`git log --diff-filter=A -- <path>` on each path names the commit that added it)\", id, prev, path)\n\t\t\t} else {\n\t\t\t\tbriefIDOwner[briefNumKey(num)] = path"
+      "old": "\t\t\tif prev, dup := briefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)]; dup {\n\t\t\t\t// Sorted walk order is not merge order, so neither path is\n\t\t\t\t// called \"the later one\": the author renumbers the brief their\n\t\t\t\t// branch adds, never the one main already carries. When main\n\t\t\t\t// already carries both, no branch added either, so the advice\n\t\t\t\t// names the on-main case too: renumber the one merged second.\n\t\t\t\tadd(\"[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries. If main already carries both, renumber the one that merged second (`git log --first-parent --diff-filter=A -- <path>` on main names the merge that added each)\", id, prev, path)\n\t\t\t} else {\n\t\t\t\tbriefIDOwner[s.Dir+\"\\x00\"+briefNumKey(num)] = path",
+      "new": "\t\t\tif prev, dup := briefIDOwner[briefNumKey(num)]; dup {\n\t\t\t\t// Sorted walk order is not merge order, so neither path is\n\t\t\t\t// called \"the later one\": the author renumbers the brief their\n\t\t\t\t// branch adds, never the one main already carries. When main\n\t\t\t\t// already carries both, no branch added either, so the advice\n\t\t\t\t// names the on-main case too: renumber the one merged second.\n\t\t\t\tadd(\"[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries. If main already carries both, renumber the one that merged second (`git log --first-parent --diff-filter=A -- <path>` on main names the merge that added each)\", id, prev, path)\n\t\t\t} else {\n\t\t\t\tbriefIDOwner[briefNumKey(num)] = path"
     },
     {
       "name": "gh listing drops --limit (gh then reads 30 PRs and the run reports a complete read)",
@@ -160,8 +160,14 @@
     {
       "name": "duplicate-ID PROBLEM drops the on-main case (main carries both briefs; the advice then names no brief to renumber)",
       "file": "brieffile.go",
-      "old": ". If main already carries both, renumber the one that merged second (`git log --diff-filter=A -- <path>` on each path names the commit that added it)",
+      "old": ". If main already carries both, renumber the one that merged second (`git log --first-parent --diff-filter=A -- <path>` on main names the merge that added each)",
       "new": ""
+    },
+    {
+      "name": "duplicate-ID PROBLEM's merge-order hint drops --first-parent (a branch commit's date is read as merge order)",
+      "file": "brieffile.go",
+      "old": "`git log --first-parent --diff-filter=A -- <path>`",
+      "new": "`git log --diff-filter=A -- <path>`"
     }
   ]
 }

@@ -71,9 +71,10 @@ func TestBriefIDDuplicateProblem(t *testing.T) {
 		t.Errorf("the problem must tell the author to renumber the brief their branch adds, not the later one in walk order; got %s", dups[0])
 	}
 	// On main both briefs are already merged and no branch added either, so
-	// the advice must also name the on-main case and how to tell which merged second.
+	// the advice must also name the on-main case and how to tell which merged second;
+	// only --first-parent on main gives merge order (a branch commit's date does not).
 	if !strings.Contains(dups[0], "If main already carries both, renumber the one that merged second") ||
-		!strings.Contains(dups[0], "git log --diff-filter=A") {
+		!strings.Contains(dups[0], "git log --first-parent --diff-filter=A") {
 		t.Errorf("the problem must say what to renumber when main already carries both briefs; got %s", dups[0])
 	}
 
