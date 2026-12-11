@@ -263,8 +263,7 @@ delivered transition, and the drive frontier reads the same verdict, so lead tim
 frontier agree with the board.
 
 A receipt is `receipt-stale` when the producer's `version:` changed after landing, when its
-contract row ran against an earlier delivery, when it ran at a later commit where the delivery
-had changed, or when main undoes the delivery after landing.
+contract row ran against an earlier delivery, or when main undoes the delivery after landing.
 The undo check reads every commit from the landing to main's head, side branches included, and
 counts a commit as a revert when its message is git's own revert of the landing commit or of
 the delivering pull request's merge, or when its change inverts the delivery on every compared
@@ -288,22 +287,24 @@ producer brief, then on its changelog fragments. Known limits:
   `receipt-stale`. This fails closed.
 
 The contract row's Runner SHA names the landing commit, or a later commit on main's first-parent
-chain. The verifier runs at the head of main, so after any other change lands it cannot run at
-the landing commit itself. A later commit counts only when it holds the delivery and the
-contract row as the landing commit left them. The delivered paths are chosen from the same four
-sets as the undo check, with the producer brief left out. Both ends of a rename count, so moving
-a delivered file changes it. The producer brief is judged by its contract row's Verify
-definition (class, shell, env, command and expect cells) alone, because its status and Evidence
-rows change by design. When either has changed, the row holds `receipt-stale`. A commit off the
-first-parent chain, such as a commit on a merged side branch, is not a later run and is ignored.
-Known limits:
+chain: the landing commit is an ancestor of it, and it is an ancestor of the main head. The
+verifier runs at the head of main, so after any other change lands it cannot run at the landing
+commit itself. A commit on a merged side branch is not on that chain and its row is ignored, as
+is a SHA that names no commit. Among the rows that qualify, a row at the landing commit is
+preferred; without one, the row at the most recent mainline commit stands; and a failing row
+recorded after the chosen one beats it, so a pass never hides a later failure. Known limits:
 
-- **Inputs outside the delivery.** A contract row that also reads a path the delivery did not
-  change runs against that path as the later commit holds it. That commit is a state of main the
-  consumer would branch from, so the row still tested the delivered paths as they landed.
-- **Stream documents beside code.** A later edit to a delivered stream document, such as a
-  sibling's board row in the stream README, does not change the delivery when the delivery also
-  changed other paths.
+- **Later changes to the delivery.** A later run tests main as it stands at that commit, which
+  may include amendments to the delivered paths or to the contract row made after landing. The
+  receipt names the landing commit and records the run's commit in its Runner, so a reader can
+  see the gap. A main that undoes the delivery still holds `receipt-stale` through the undo
+  check above.
+- **Rejected alternative: compare the delivery.** Counting a later run only when the delivered
+  paths and the contract row's Verify definition are unchanged since landing was considered and
+  rejected. A producer amended after it lands, such as a follow-up that corrects a Verify row
+  and its test, changes those paths on every commit after the amendment. Every run the verifier
+  can make at the head of main would then read `receipt-stale` for good, and no admitted run
+  could clear the consumer's receipt: the same dead end this rule exists to remove.
 
 ### 3.8 Milestone start requirements (milestone-support/05)
 

@@ -43,7 +43,7 @@ table is the contract. It reaches `verified` sooner, and no gate moves.
 | Hold code | Owner and next act |
 |---|---|
 | `awaiting-delivery` | the producer's worker lands the delivering PR |
-| `awaiting-contract-run` | the verifier records the contract row at the landing commit, or at a later mainline commit that leaves the delivery unchanged |
+| `awaiting-contract-run` | the verifier records the contract row at the landing commit, or at a later commit on main's first-parent chain |
 | `contract-failed` | the producer's repair, through the verifier's blocker route |
 | `receipt-stale` | the producer, after a version bump, a revert or a later delivery |
 | `receipt-wrong-consumer` | the producer's author corrects `handoffs:` |
@@ -65,12 +65,11 @@ the gaps graph-execution/45 closes, not a workaround for it.
 row's Evidence at the landing commit, and may do so before the rest of the table. The Runner
 cell's 12-character SHA must prefix the landing commit, with no `+dirty` or `+unknown` suffix.
 The verifier runs at the head of main, so once anything else lands it can no longer run at the
-landing commit itself. A Runner SHA naming a later commit on main's first-parent chain also
-counts, when that commit holds every delivered path and the contract row's Verify definition
-as the landing commit left them. The delivered paths are compared as the revert check compares
-them: stream documents and changelog fragments are left out when the delivery changed other
-paths, and the producer brief is judged by its contract row alone. A later run at a commit
-where a delivered path or the contract row changed holds `receipt-stale`.
+landing commit itself. A Runner SHA naming a later commit also counts when the landing commit is
+an ancestor of it and it is an ancestor of the main head, on main's first-parent chain. A commit
+on a merged side branch does not count. A row at the landing commit is preferred; without one,
+the row at the most recent mainline commit stands; a failing row recorded after the chosen one
+beats it.
 `statusgen receipt --producer <id> --consumer <id>` then derives a read-only `consumer-receipt-v1`
 record. It holds the delivering PR, the landing commit and that commit's first parent, the
 contract result from that Evidence row, the main head it was derived against, and a digest. A
@@ -112,7 +111,7 @@ outcome:
 
 | Obligation | Earliest stage | A failure holds |
 |---|---|---|
-| the producer's `contract:` row at the landing commit | the verifier, at the landing commit or a later mainline commit that leaves the delivery unchanged | that named consumer only |
+| the producer's `contract:` row at the landing commit | the verifier, at the landing commit or a later commit on main's first-parent chain | that named consumer only |
 | the receipt is still current at pickup | consumer pickup | that named consumer only |
 | the consumer's first test against the landing commit | the consumer's worker, after pickup | the consumer's PR; a producer defect goes to the producer's repair |
 | consumer routing on the landed delivery (`statusgen --consumers --delivery --base`) | verification after merge | the daily system check |
