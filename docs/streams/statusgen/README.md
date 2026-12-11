@@ -79,6 +79,7 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 43 | [Desk read-side consumers call the board library in-process](brief-43-desk-read-side-consumers-call-the-board-library-in-process.md) | 4 | M | todo | — | — |
 | 44 | [Hydration budget: profile a real tree and remove the dominant cost](brief-44-hydration-budget-profile-a-real-tree-and-remove-the-dominant-cost.md) | 1 | M | implemented | — | — |
 | 45 | [Prepare an offline fail-first cache for the selected delivery](brief-45-prepare-an-offline-fail-first-cache-for-the-selected-delivery.md) | 1 | M | todo | — | — |
+| 46 | [Show reconcile-held rows as delivered, record owed](brief-46-show-reconcile-held-rows-as-delivered-record-owed.md) | 1 | M | implemented | — | — |
 | 47 | [Hold the start: refuse to begin a gated brief whose design record or ruling is missing](brief-47-hold-the-start-refuse-to-begin-a-gated-brief-whose-design-record-or-ruling-is-missing.md) | 1 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
