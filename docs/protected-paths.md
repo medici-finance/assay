@@ -119,6 +119,8 @@ renumbering one refuses. An edited command needs a witness of the original comma
 and an edited Expect cannot change the required original process exit. As with
 ordinary witnesses, output assertions require independent inspection of the recorded
 output hash and primary output. The audit does not reconstruct output from a hash.
+Unchanged delivered text does not freeze the judgement of an Expect clause: under Ruling A (https://github.com/medici-finance/assay/issues/8653#issuecomment-7624728329), a later decision-register rule in force at verification supersedes a conflicting delivered Expect clause without an acceptance transition; see
+[Explicit human-approved acceptance transitions](#explicit-human-approved-acceptance-transitions).
 
 Each added row's latest matching witness reports `author-added; execution exit=0
 sandbox=unshare; no acceptance credit` (with the actual observed exit and sandbox).
@@ -190,6 +192,47 @@ The immutable-delivery rule above remains the default. A versioned brief may opt
 into later, separately landed command or Expect corrections. This is a new human act,
 not an authority inferred from merging a source edit, incrementing `version:`, a
 label, a local record, an APPROVED review, or a bot relaying a person's words.
+
+A later decision-register rule is not such a correction, and it needs no transition.
+Ruling A (https://github.com/medici-finance/assay/issues/8653#issuecomment-7624728329): a brief's acceptance is its delivered Verify table plus the decision-register rules in force at verification.
+A later register rule supersedes a conflicting delivered Expect clause without an
+acceptance transition. The verdict records the clause as superseded by the rule, and
+the row is judged against the rule. Acceptance transitions remain only for changing a
+brief's own Command or Expect. A brief that declares an exception naming the rule,
+approved by the driver in their own hand, keeps its clause (Ruling B, the same
+comment). The record is
+[DR-rules-bind-briefs](streams/decisions/DR-rules-bind-briefs.md). Supersession edits
+nothing: the delivered Verify text stays as delivered, and every original row still
+runs its original Command.
+
+A record is in force only when, as it stands at the verified commit, it is not
+withdrawn, every `**Status:**` line it carries has first token `approved` or `routed`
+(a record with no Status line is judged on its ruling alone; any other token, `accepted`
+included, supersedes nothing), its `ruling:` link corroborates under all six
+registers-v1 §7.5 conditions (an unedited comment by a personal account that the
+human-login map resolves to the driver, naming the record's `DR-` id, on an issue whose
+decision-gate marker names the record or a brief whose `design:` cites it), and no
+later record in force supersedes it for the clause in question. Any other record,
+including one with no `ruling:` link, supersedes nothing, and the row is judged against
+its delivered clause. A forge read that fails is could-not-check and holds the row; it
+never counts as "no rule". An exception counts only when its cited approval is an
+issue-comment URL passing the same §7.5 conditions 1 to 5, naming the rule's `DR-` id,
+and also naming the brief (path or `<stream>/<NN>` id) and granting it the exception;
+the rule's own `ruling:` comment is never an exception approval. One that fails any of
+these is no exception, and one that cannot be read holds the row. The verifier writes
+the supersession note in the row's Observed cell, quoting the superseded clause in a
+code span (a clause containing HELD or could-not-check is cited by row number and
+position instead) and the rule relied on with the record id and ruling URL, and leaves
+the Expected cell as delivered. Supersession does not forbid a transition: a brief may still take an
+ordinary human-approved transition that drops the overruled clause from its own Expect.
+
+The closure tools do not apply supersession yet. `statusgen verifyrun` judges the
+delivered Expect, so where the superseded clause sets the required exit or a
+machine-read output assertion, the row records `fail`, and closure, `verifyflip` and
+`--lint` refuse it. Such a row stays open with the refusal recorded until #8653 lands
+supersession in the tools; nobody edits a witness or routes around the refusal to
+close it. A clause the tools do not read (prose beyond the exit and the
+machine-read output forms) is judged by the verifier under the rule today.
 
 The legacy one-line transition supports a command-only or an Expect-only correction to an existing
 original row. A command correction retains its exact Expect, class, shell, order and

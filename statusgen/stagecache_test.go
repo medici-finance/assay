@@ -240,18 +240,23 @@ func TestStageCachePublicOwnedMutants(t *testing.T) {
 		if n := strings.Count(src, m.before); n != 1 {
 			t.Fatalf("%s: mutation anchor found %d times, want 1", m.name, n)
 		}
-		script := filepath.Join(t.TempDir(), "stage-cache.sh")
-		putFile(t, script, strings.Replace(src, m.before, m.after, 1))
-		bad := stageCacheFailures(t, script)
-		if len(bad) != len(m.want) {
-			t.Errorf("%s: %d cases failed, want exactly %v: %q", m.name, len(bad), m.want, bad)
-			continue
-		}
-		for i, w := range m.want {
-			if !strings.HasPrefix(bad[i], w+": ") {
-				t.Errorf("%s: failure %d is %q, want case %s", m.name, i, bad[i], w)
+		// Each mutant runs its cases in its own temp dirs and environment, so
+		// the mutants run at the same time (#8639).
+		t.Run(m.name, func(t *testing.T) {
+			t.Parallel()
+			script := filepath.Join(t.TempDir(), "stage-cache.sh")
+			putFile(t, script, strings.Replace(src, m.before, m.after, 1))
+			bad := stageCacheFailures(t, script)
+			if len(bad) != len(m.want) {
+				t.Errorf("%s: %d cases failed, want exactly %v: %q", m.name, len(bad), m.want, bad)
+				return
 			}
-		}
+			for i, w := range m.want {
+				if !strings.HasPrefix(bad[i], w+": ") {
+					t.Errorf("%s: failure %d is %q, want case %s", m.name, i, bad[i], w)
+				}
+			}
+		})
 	}
 }
 
