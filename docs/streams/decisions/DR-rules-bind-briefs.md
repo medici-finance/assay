@@ -13,11 +13,13 @@ accepted:
   - "Ruling B (exceptions): every brief is bound by every register rule in force unless it declares an exception naming the rule. Only the maintainer approves an exception, in their own hand, corroborated like a ruling link. A rule with no machine check yet still binds, and the verifier judges it until a check exists."
 ---
 
-**Status:** draft — this record transcribes two rulings the maintainer posted in their own
-hand on #8653. That comment names DR-verifyrun-pg-lane, not this record, and #8653 carries no
-decision-gate marker for it, so the registers-v1 §7.5 check reports `record-not-named` and
-`unrelated-issue` on the pull request that adds it until the maintainer approves this record
-by name on an issue that carries its marker, and `ruling:` is re-linked to that comment.
+**Status:** draft — awaiting approval by name on #8656
+
+The maintainer ruled the substance in their own hand on #8653. That comment names
+DR-verifyrun-pg-lane, not this record, and #8653 carries no decision-gate marker for it, so the
+registers-v1 §7.5 check reports `record-not-named` on the pull request that adds it. #8656
+carries this record's decision-gate marker; once the maintainer approves the record by name
+there, `ruling:` is re-linked to that comment.
 
 ## Basis
 
