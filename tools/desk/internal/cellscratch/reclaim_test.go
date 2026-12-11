@@ -239,8 +239,9 @@ func TestScratchRootRepoReclaimed(t *testing.T) {
 // module directories 0555), is still reclaimed: removal clears the directories'
 // write bits and retries instead of failing with permission denied every sweep.
 func TestScratchReadOnlyTreeReclaimed(t *testing.T) {
-	for _, acked := range []bool{true, false} {
-		t.Run(fmt.Sprintf("acknowledged-%t", acked), func(t *testing.T) {
+	for _, tc := range []struct{ acked, roWork bool }{{true, false}, {false, false}, {true, true}, {false, true}} {
+		acked := tc.acked
+		t.Run(fmt.Sprintf("acknowledged-%t/readonly-work-%t", acked, tc.roWork), func(t *testing.T) {
 			s := scratchStore(t)
 			var r *Run
 			if acked {
@@ -252,12 +253,19 @@ func TestScratchReadOnlyTreeReclaimed(t *testing.T) {
 			}
 			mod := filepath.Join(r.Work(), "modcache", "example.com", "m@v1.0.0")
 			plantFiles(t, mod, "go.mod", "sub/a.go")
-			for _, dir := range []string{filepath.Join(mod, "sub"), mod, filepath.Dir(mod), filepath.Join(r.Work(), "modcache")} {
+			dirs := []string{filepath.Join(mod, "sub"), mod, filepath.Dir(mod), filepath.Join(r.Work(), "modcache")}
+			if tc.roWork {
+				// The work dir holding the entry is read-only too, so the
+				// entry's own unlink needs its parent made writable.
+				dirs = append(dirs, r.Work())
+			}
+			for _, dir := range dirs {
 				if err := os.Chmod(dir, 0o555); err != nil {
 					t.Fatal(err)
 				}
 			}
 			t.Cleanup(func() {
+				_ = os.Chmod(r.Work(), 0o700)
 				_ = filepath.WalkDir(r.Work(), func(p string, d fs.DirEntry, err error) error {
 					if err == nil && d.IsDir() {
 						_ = os.Chmod(p, 0o700)

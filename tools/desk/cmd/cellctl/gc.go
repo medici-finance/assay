@@ -313,6 +313,14 @@ func (c *Cell) gcApplyAction(ctx context.Context, id string) (string, error) {
 		if rep.Partial {
 			summary += " (partial)"
 		}
+		// Name each task the confirmed run touched, as `scratch sweep --apply`
+		// does, so the apply record says what was removed, not only how much.
+		for _, e := range rep.Entries {
+			if e.Action == "keep" {
+				continue
+			}
+			summary += fmt.Sprintf("\n  %s %s %s: %s", e.ID, e.Action, humanBytes(e.Reclaimed), e.Reason)
+		}
 		return summary, err
 	case id == "go-cache":
 		p, err := c.cachePolicy()

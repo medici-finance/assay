@@ -86,6 +86,12 @@ func TestCacheLaunchPathsUseAdmit(t *testing.T) {
 			// pins its callers.
 			allow = map[string]bool{"cmdCache": true, "launchCacheClean": true}
 		}
+		if path == filepath.Join(module, "cmd", "cellctl", "gc.go") {
+			// `cellctl gc --run`'s go-cache action: the same explicit,
+			// terminal-confirmed maintenance as `cellctl cache clean`, never a
+			// launch path; cellctl's startup guard pins its callers.
+			allow = map[string]bool{"gcApplyAction": true}
+		}
 		found = append(found, checkCallers(t, path, b, allow)...)
 		return nil
 	})

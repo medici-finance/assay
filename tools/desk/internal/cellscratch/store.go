@@ -404,7 +404,8 @@ func (s *Store) receipt(id string) (string, error) {
 }
 
 // Acknowledge records a durable destination only AFTER the caller has read it back.
-// It never treats a process exit or elapsed time as evidence handoff.
+// It never treats elapsed time as evidence handoff. The launcher calls it on a zero
+// exit only when CELL_SCRATCH_ACK_ON_CLOSE allows; this store never infers it.
 func (s *Store) Acknowledge(id, receipt string, resumable bool) error {
 	if strings.TrimSpace(receipt) == "" || len(receipt) > 4096 {
 		return errors.New("a bounded canonical evidence receipt is required")
@@ -1194,6 +1195,24 @@ func (s *Store) removeConfined(target string, seen pins) error {
 	r.Close()
 	if err != nil {
 		return err
+	}
+	return removeEmptyDirWritable(parent, leaf)
+}
+
+// removeEmptyDirWritable removes the emptied leaf, making its parent (the root it
+// is held through, never a path) owner-writable first if a read-only parent
+// refused the unlink, so a 0555 work dir does not fail the same entry every sweep.
+func removeEmptyDirWritable(parent *os.Root, leaf string) error {
+	err := removeEmptyDir(parent, leaf)
+	if err == nil || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	st, statErr := parent.Stat(".")
+	if statErr != nil || st.Mode().Perm()&0o700 == 0o700 {
+		return err
+	}
+	if chErr := parent.Chmod(".", st.Mode().Perm()|0o700); chErr != nil {
+		return errors.Join(err, chErr)
 	}
 	return removeEmptyDir(parent, leaf)
 }

@@ -20,12 +20,6 @@
       "new": "case false && r.State == \"resumable\":"
     },
     {
-      "name": "delete Git worktrees",
-      "file": "internal/cellscratch/store.go",
-      "old": "case (git || allGit) && !abandoned:",
-      "new": "case false && (git || allGit) && !abandoned:"
-    },
-    {
       "name": "accept foreign owner",
       "file": "internal/cellscratch/store.go",
       "old": " || r.Owner != s.owner",
@@ -168,12 +162,6 @@
       "file": "internal/cellscratch/store.go",
       "old": "if !strings.EqualFold(name, \"HEAD\") {",
       "new": "if true || !strings.EqualFold(name, \"HEAD\") {"
-    },
-    {
-      "name": "ignore Git data outside work",
-      "file": "internal/cellscratch/store.go",
-      "old": "case (git || allGit) && !abandoned:",
-      "new": "case git && !abandoned:"
     },
     {
       "name": "preserve ordinary HEAD output",
@@ -320,16 +308,10 @@
       "new": "return ok && len(tool) >= 0 && suffix != \"\""
     },
     {
-      "name": "plan Git per task again",
-      "file": "internal/cellscratch/store.go",
-      "old": "case (git || allGit) && !abandoned:",
-      "new": "case (git || allGit) && (abandoned || !abandoned):"
-    },
-    {
       "name": "drop per-entry Git check",
       "file": "internal/cellscratch/store.go",
-      "old": "\t\t\tif git {\n\t\t\t\tcontinue",
-      "new": "\t\t\tif git && false {\n\t\t\t\tcontinue"
+      "old": "if git && !whole {",
+      "new": "if git && !whole && false {"
     },
     {
       "name": "recheck abandoned task whole",
@@ -452,16 +434,22 @@
       "new": "if false && err == nil && pages >= RemovalPages {"
     },
     {
-      "name": "reclaim around a repository work root",
+      "name": "skip Git recheck at deletion",
       "file": "internal/cellscratch/store.go",
-      "old": "\t\tif repo {",
-      "new": "\t\tif false && repo {"
+      "old": "git = git && build && !c.whole",
+      "new": "git = git && build && !c.whole && false"
     },
     {
-      "name": "skip work root recheck at deletion",
-      "file": "internal/cellscratch/store.go",
-      "old": "git, checkErr = git || repo, errors.Join(checkErr, e)",
-      "new": "git, checkErr = git || repo && false, errors.Join(checkErr, e)"
+      "name": "ack on any exit",
+      "file": "cmd/cellctl/scratch_launch.go",
+      "old": "if code == 0 && s.ackOnClose {",
+      "new": "if s.ackOnClose {"
+    },
+    {
+      "name": "accept unknown ack-on-close value",
+      "file": "cmd/cellctl/scratch_launch.go",
+      "old": "case \"\", \"on\":",
+      "new": "case \"\", \"on\", \"bogus\":"
     }
   ]
 }

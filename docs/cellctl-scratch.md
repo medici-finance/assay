@@ -26,13 +26,15 @@ cellctl scratch "$ASSAY_SCRATCH_CELL" ack \
   --id "$ASSAY_SCRATCH_ID" --receipt '<canonical destination and evidence reference>'
 ```
 
-This is an explicit attestation by the caller, not an automatic forge upload or a
-claim that a zero process exit proves handoff. Do not acknowledge while evidence,
-resumption state, a running delegated task, or work not yet committed/pushed still
-depends on scratch. Do not generate further required output after acknowledgment.
-A missing receipt preserves the tree, including after successful exit. The
-exceptions are the work dir of a finished task left past its handoff grace and
-abandoned build output, both described under "Periodic maintenance" below.
+This is an explicit attestation by the caller, not an automatic forge upload. Do
+not acknowledge while evidence, resumption state, a running delegated task, or work
+not yet committed/pushed still depends on scratch. Do not generate further required
+output after acknowledgment. A launched session that exits 0 is acknowledged for
+you unless `CELL_SCRATCH_ACK_ON_CLOSE=off` (see "Acknowledged on close" below): with
+that default a zero exit IS the handoff, so persist evidence before the session
+ends. A missing receipt preserves the tree, except for the work dir of a finished
+task left past its handoff grace and abandoned build output, both described under
+"Periodic maintenance" below.
 An acknowledgment alone never overrides a live execution lease or surviving child.
 
 Successful acknowledged tasks become eligible for explicit maintenance after child-tree cleanup. Failed or
@@ -183,6 +185,15 @@ This covers interactive sessions, whose output cellctl cannot capture and which
 otherwise stayed `pending` until the grace ran out. A failed session is not
 acknowledged. Set `CELL_SCRATCH_ACK_ON_CLOSE=off` in `cell.env` to keep every
 session's scratch pending until an explicit `ack`.
+
+This trades away a safety margin on purpose. With the setting on, the whole task,
+its record included, can go at the next sweep instead of 24h later, so nothing in
+scratch survives a clean exit: evidence not yet read back from its destination, or
+output from a process that outlived the recorded child group (one that is still
+running keeps the tree, because the record is not `Reaped`). A session that needs
+scratch after it exits should set the key off or write that output elsewhere.
+A task that exits non-zero and is never acknowledged also loses its work dir, Git
+data and unpushed commits included, once the 24h grace has passed.
 
 ### Read-only trees
 
