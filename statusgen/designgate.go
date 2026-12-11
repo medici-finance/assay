@@ -147,6 +147,12 @@ func parseDecisionsDir(root string) ([]decisionEntry, error) {
 		if uerr := yaml.Unmarshal([]byte(fm), &e); uerr != nil {
 			return nil, fmt.Errorf("parsing %s/%s: %w", decisionsDirName, f.Name(), uerr)
 		}
+		// A rules: value written as an alias reaches the rules decoder already
+		// resolved, so it is flagged here, as a rules: value of the wrong shape
+		// (registers-v1 §7.3).
+		if rulesAliased(fm) {
+			e.Rules = decisionRuleList{notList: yamlKindName(&yaml.Node{Kind: yaml.AliasNode})}
+		}
 		e.Body = strings.TrimSpace(body)
 		e.File = f.Name()
 		entries = append(entries, e)

@@ -50,7 +50,22 @@ type decisionRule struct {
 	Check      *string
 	Judged     *string
 	shape      []string // YAML shape errors, for the lint; empty for a well-formed rule
+	shapeMore  int      // shape errors past ruleShapeMax, counted but not kept
 	notMapping bool     // the entry is not a mapping, so it has no fields to check
+}
+
+// ruleShapeMax caps the shape errors kept per rule. A rule with more reports
+// the first ruleShapeMax and a count of the rest, so one rule with many bad
+// keys cannot turn into an unbounded number of PROBLEM lines.
+const ruleShapeMax = 8
+
+// addShape records one shape error, keeping at most ruleShapeMax.
+func (r *decisionRule) addShape(msg string) {
+	if len(r.shape) < ruleShapeMax {
+		r.shape = append(r.shape, msg)
+		return
+	}
+	r.shapeMore++
 }
 
 // decisionRuleList is a record's `rules:` value. notList is set when the key
@@ -61,8 +76,13 @@ type decisionRuleList struct {
 }
 
 // UnmarshalYAML never fails: a value that is not a list is kept in notList.
+//
+// No node in the rules walk follows a YAML alias. An alias is a shape error
+// where it stands: the rule text must be written out in the record, and a
+// walk that followed aliases would skip yaml.v3's excessive-aliasing guard,
+// which runs only in its own decoder, so a small record could expand to an
+// unbounded amount of work.
 func (l *decisionRuleList) UnmarshalYAML(n *yaml.Node) error {
-	n = yamlDeref(n)
 	switch {
 	case yamlIsNull(n):
 		return nil
@@ -81,14 +101,13 @@ func (l *decisionRuleList) UnmarshalYAML(n *yaml.Node) error {
 
 // UnmarshalYAML never fails: each mistyped value is recorded in r.shape.
 func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {
-	n = yamlDeref(n)
 	if n.Kind != yaml.MappingNode {
 		r.notMapping = true
 		kind := "a " + yamlKindName(n)
 		if yamlIsNull(n) {
 			kind = "an empty entry"
 		}
-		r.shape = append(r.shape, fmt.Sprintf("is %s; a rule must be a mapping with id:, statement: and one of check: or judged:", kind))
+		r.addShape(fmt.Sprintf("is %s; a rule must be a mapping with id:, statement: and one of check: or judged:", kind))
 		return nil
 	}
 	str := func(key string, v *yaml.Node) (string, bool) {
@@ -98,12 +117,12 @@ func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {
 		case v.Kind == yaml.ScalarNode:
 			return v.Value, true
 		}
-		r.shape = append(r.shape, fmt.Sprintf("%s: must be a string, not a %s", key, yamlKindName(v)))
+		r.addShape(fmt.Sprintf("%s: must be a string, not a %s", key, yamlKindName(v)))
 		return "", false
 	}
 	seen := map[string]bool{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
-		k, v := n.Content[i], yamlDeref(n.Content[i+1])
+		k, v := n.Content[i], n.Content[i+1]
 		key := k.Value
 		// yaml.v3 checks repeated keys and expands merge keys only in its own
 		// mapping decoder, which this walk replaces. Each fails closed here: a
@@ -111,16 +130,16 @@ func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {
 		// reported, so the lint never reads a key a reader of the record did not.
 		switch {
 		case k.Kind != yaml.ScalarNode:
-			r.shape = append(r.shape, fmt.Sprintf("has a %s as a key; rule keys are plain strings", yamlKindName(k)))
+			r.addShape(fmt.Sprintf("has a %s as a key; rule keys are plain strings", yamlKindName(k)))
 			continue
 		case k.Tag == "!!merge" || key == "<<":
-			r.shape = append(r.shape, "uses a YAML merge key (<<); write each rule key out in the rule itself")
+			r.addShape("uses a YAML merge key (<<); write each rule key out in the rule itself")
 			continue
 		case !ruleKeys[key]:
-			r.shape = append(r.shape, fmt.Sprintf("has unknown key %q; a rule's keys are %s", key, ruleKeyList))
+			r.addShape(fmt.Sprintf("has unknown key %q; a rule's keys are %s", key, ruleKeyList))
 			continue
 		case seen[key]:
-			r.shape = append(r.shape, fmt.Sprintf("%s: appears more than once; a rule key may appear once", key))
+			r.addShape(fmt.Sprintf("%s: appears more than once; a rule key may appear once", key))
 			continue
 		}
 		seen[key] = true
@@ -142,10 +161,10 @@ func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {
 			switch {
 			case yamlIsNull(v):
 			case v.Kind != yaml.SequenceNode:
-				r.shape = append(r.shape, fmt.Sprintf("supersedes: must be a list of %s references, not a %s", ruleRefGrammar, yamlKindName(v)))
+				r.addShape(fmt.Sprintf("supersedes: must be a list of %s references, not a %s", ruleRefGrammar, yamlKindName(v)))
 			default:
 				for _, c := range v.Content {
-					if s, ok := str("supersedes: item", yamlDeref(c)); ok {
+					if s, ok := str("supersedes: item", c); ok {
 						r.Supersedes = append(r.Supersedes, s)
 					}
 				}
@@ -161,12 +180,23 @@ var ruleKeys = map[string]bool{"id": true, "statement": true, "supersedes": true
 
 const ruleKeyList = "id:, statement:, supersedes:, check: and judged:"
 
-// yamlDeref follows an alias to the node it names.
-func yamlDeref(n *yaml.Node) *yaml.Node {
-	for n.Kind == yaml.AliasNode && n.Alias != nil {
-		n = n.Alias
+// rulesAliased reports whether a record's frontmatter writes its rules: value
+// as a YAML alias. yaml.v3 resolves an alias in a struct field, under its own
+// aliasing guard, before decisionRuleList.UnmarshalYAML sees the value, so this
+// case is found on the frontmatter's node tree instead, which keeps aliases as
+// nodes.
+func rulesAliased(fm string) bool {
+	var doc yaml.Node
+	if yaml.Unmarshal([]byte(fm), &doc) != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return false
 	}
-	return n
+	m := doc.Content[0]
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if k := m.Content[i]; k.Kind == yaml.ScalarNode && k.Value == "rules" && m.Content[i+1].Kind == yaml.AliasNode {
+			return true
+		}
+	}
+	return false
 }
 
 // yamlIsNull reports an empty or `~` value.
@@ -183,6 +213,8 @@ func yamlKindName(n *yaml.Node) string {
 		return "mapping"
 	case yaml.ScalarNode:
 		return "string"
+	case yaml.AliasNode:
+		return "YAML alias"
 	}
 	return "non-scalar value"
 }
@@ -361,6 +393,9 @@ func decisionRuleProblems(entries []decisionEntry, label func(decisionEntry) str
 			}
 			for _, msg := range r.shape {
 				add("%s (registers-v1 §7.3)", msg)
+			}
+			if r.shapeMore > 0 {
+				add("and %d more shape problems, not listed (registers-v1 §7.3)", r.shapeMore)
 			}
 			if r.notMapping {
 				continue

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,6 +131,17 @@ func TestDecisionRulesLint(t *testing.T) {
 			[]string{file, "rule DR-rules-under-test/list-key", "has a list as a key"}},
 		{"NullEntry", "rules:\n  -\n",
 			[]string{file, "is an empty entry; a rule must be a mapping"}},
+		{"AliasRules", "x-notes: &x\n  - id: hidden\n    statement: s\n    judged: prose\nrules: *x\n",
+			[]string{file, "rules: must be a list of rules, not a YAML alias"}},
+		{"AliasEntry", "rules:\n  - &m\n    id: anchored\n    statement: s\n    judged: prose\n  - *m\n",
+			[]string{file, "rule #2 (no id)", "is a YAML alias; a rule must be a mapping"}},
+		{"AliasValue", "rules:\n  - id: alias-value\n    statement: &v \"statusgen:TestReal\"\n    check: *v\n",
+			[]string{file, "rule DR-rules-under-test/alias-value", "check: must be a string, not a YAML alias"}},
+		{"AliasSupersedesItem", "rules:\n  - id: base\n    statement: s\n    judged: prose\n" +
+			"  - id: alias-item\n    statement: &r \"DR-rules-under-test/base\"\n    judged: prose\n    supersedes: [*r]\n",
+			[]string{file, "rule DR-rules-under-test/alias-item", "supersedes: item: must be a string, not a YAML alias"}},
+		{"ShapeCap", "rules:\n  - id: many-keys\n    statement: s\n    judged: prose\n    k01: v\n    k02: v\n    k03: v\n    k04: v\n    k05: v\n    k06: v\n    k07: v\n    k08: v\n    k09: v\n    k10: v\n    k11: v\n    k12: v\n    k13: v\n    k14: v\n    k15: v\n    k16: v\n    k17: v\n    k18: v\n    k19: v\n    k20: v\n",
+			[]string{file, "rule DR-rules-under-test/many-keys", "and 12 more shape problems, not listed"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -296,5 +308,33 @@ func TestDecisionRulesNoRawControl(t *testing.T) {
 		if _, st := ix.resolve(r.Ref()); st != ruleRefResolved {
 			t.Errorf("indexed rule %q does not resolve by its own Ref(): %v", r.Ref(), st)
 		}
+	}
+}
+
+// regression: #8658
+func TestDecisionRulesAliasFanOut(t *testing.T) {
+	// Every entry aliases one mapping with many keys outside the five. A walk
+	// that followed aliases would do entries × keys work and report that many
+	// PROBLEMs from a small file, past yaml.v3's excessive-aliasing guard. An
+	// alias is refused where it stands, so the work and the report stay linear.
+	const entries, keys = 400, 400
+	var b strings.Builder
+	b.WriteString("rules:\n  - &m\n    id: fan-base\n    statement: s\n    judged: prose\n")
+	for i := 0; i < keys; i++ {
+		fmt.Fprintf(&b, "    k%d: v\n", i)
+	}
+	for i := 0; i < entries; i++ {
+		b.WriteString("  - *m\n")
+	}
+	root := drWrite(t, map[string]string{
+		"DR-base-record-one.md": drBase,
+		"DR-alias-fan-out-x.md": drRecord("DR-alias-fan-out-x", b.String()),
+	})
+	probs := decisionRegisterProblems(root)
+	if len(probs) > entries+ruleShapeMax+8 {
+		t.Fatalf("alias fan-out gave %d PROBLEMs; want at most %d (one per aliased entry plus the capped anchor rule)", len(probs), entries+ruleShapeMax+8)
+	}
+	if !hasProblem(probs, "rule #2 (no id)", "is a YAML alias") {
+		t.Fatalf("want each aliased entry flagged; got %d PROBLEMs, first: %q", len(probs), probs[:min(3, len(probs))])
 	}
 }

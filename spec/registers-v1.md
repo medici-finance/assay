@@ -888,8 +888,13 @@ takes effect.
   `supersedes`, `check` and `judged`, each written out in the rule at most once. A repeated
   key, a YAML merge key (`<<`) and any other key MUST each be flagged on the rule. A repeated
   key MUST NOT silently take its later value: an implementation that keeps one keeps the
-  first, which is the one a reader of the record sees first. A key written with no value
-  (`check:` or `check: ~`) is present with an empty value, not absent:
+  first, which is the one a reader of the record sees first. A YAML alias (`*name`) used as
+  the `rules` value, as an entry, as a key's value or as a `supersedes` item MUST be
+  flagged where it stands and MUST NOT be followed: one anchored mapping aliased many times
+  would otherwise multiply the lint's work and its report. An implementation MAY cap the
+  shape flags it lists for one rule, provided it reports how many more it found. A key
+  written with no value (`check:` or `check: ~`) is present with an empty value, not
+  absent:
   - `id` MUST be present: 1–40 characters of `[a-z0-9-]`, starting and ending
     alphanumeric, and unique within the record (not across the register). The id is
     checked as written; surrounding whitespace makes it invalid, never trimmed. The rule's
@@ -1140,9 +1145,9 @@ A conforming linter MUST:
     neither of `check` and `judged`, an empty or multi-line `check`, a `judged` value
     other than `prose`, a `supersedes` entry that is malformed, names the rule itself, or
     does not resolve to exactly one rule in the register, or a `supersedes` cycle; and any
-    `rules:` value of the wrong YAML shape, or a rule key that is repeated, a merge key or
-    not one of the five, which is flagged on its record or rule without making the register
-    unreadable.
+    `rules:` value of the wrong YAML shape, a YAML alias in the rules, or a rule key that is
+    repeated, a merge key or not one of the five, which is flagged on its record or rule
+    without following the alias and without making the register unreadable.
     Each flag names the record and the rule, and quotes any id that breaks its grammar, so
     record data never reaches lint output raw.
     A record with no `rules:` MUST NOT be flagged for the absence. The reference

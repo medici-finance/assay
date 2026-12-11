@@ -124,8 +124,8 @@
     {
       "name": "scalar supersedes accepted silently",
       "file": "decisionrules.go",
-      "old": "case v.Kind != yaml.SequenceNode:\n\t\t\t\tr.shape",
-      "new": "case false && v.Kind != yaml.SequenceNode:\n\t\t\t\tr.shape"
+      "old": "case v.Kind != yaml.SequenceNode:\n\t\t\t\tr.addShape",
+      "new": "case false && v.Kind != yaml.SequenceNode:\n\t\t\t\tr.addShape"
     },
     {
       "name": "bare or ~ check: read as absent",
@@ -136,7 +136,7 @@
     {
       "name": "non-string statement accepted silently",
       "file": "decisionrules.go",
-      "old": "r.shape = append(r.shape, fmt.Sprintf(\"%s: must be a string, not a %s\", key, yamlKindName(v)))",
+      "old": "r.addShape(fmt.Sprintf(\"%s: must be a string, not a %s\", key, yamlKindName(v)))",
       "new": "_ = key"
     },
     {
@@ -184,7 +184,7 @@
     {
       "name": "merge key (<<) ignored silently",
       "file": "decisionrules.go",
-      "old": "r.shape = append(r.shape, \"uses a YAML merge key (<<); write each rule key out in the rule itself\")",
+      "old": "r.addShape(\"uses a YAML merge key (<<); write each rule key out in the rule itself\")",
       "new": "_ = \"uses a YAML merge key (<<); write each rule key out in the rule itself\""
     },
     {
@@ -192,6 +192,36 @@
       "file": "decisionrules.go",
       "old": "\tcase !ruleKeys[key]:\n",
       "new": "\tcase false && !ruleKeys[key]:\n"
+    },
+    {
+      "name": "alias followed in a rule entry",
+      "file": "decisionrules.go",
+      "old": "func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {\n",
+      "new": "func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {\n\tfor n.Kind == yaml.AliasNode && n.Alias != nil {\n\t\tn = n.Alias\n\t}\n"
+    },
+    {
+      "name": "alias followed in a rule value",
+      "file": "decisionrules.go",
+      "old": "k, v := n.Content[i], n.Content[i+1]",
+      "new": "k, v := n.Content[i], func() *yaml.Node { x := n.Content[i+1]; for x.Kind == yaml.AliasNode && x.Alias != nil { x = x.Alias }; return x }()"
+    },
+    {
+      "name": "alias followed in a supersedes item",
+      "file": "decisionrules.go",
+      "old": "str(\"supersedes: item\", c)",
+      "new": "str(\"supersedes: item\", func() *yaml.Node { x := c; for x.Kind == yaml.AliasNode && x.Alias != nil { x = x.Alias }; return x }())"
+    },
+    {
+      "name": "shape messages per rule uncapped",
+      "file": "decisionrules.go",
+      "old": "if len(r.shape) < ruleShapeMax {",
+      "new": "if true || len(r.shape) < ruleShapeMax {"
+    },
+    {
+      "name": "aliased rules: value accepted",
+      "file": "designgate.go",
+      "old": "if rulesAliased(fm) {",
+      "new": "if false && rulesAliased(fm) {"
     }
   ]
 }
