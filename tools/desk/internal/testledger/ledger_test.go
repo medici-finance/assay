@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -19,11 +20,13 @@ import (
 )
 
 // Test-only flags: `go test ./internal/testledger/ -run TestReportTestLedger -v -args
-// -base=<rev|dir> -head=<rev|dir>`. There is no default range: on a merged checkout
-// `git merge-base origin/main HEAD` is HEAD itself (#1657), so the caller names the base.
+// -base=<rev|dir> -head=<rev|dir> [-under=<path>]`. There is no default range: on a merged
+// checkout `git merge-base origin/main HEAD` is HEAD itself (#1657), so the caller names the
+// base. -under walks one subtree, testdata/ included, for a module kept under testdata/.
 var (
-	baseFlag = flag.String("base", "", "the earlier tree: a git revision (read via `git archive`) or a directory")
-	headFlag = flag.String("head", "", "the later tree: a git revision (read via `git archive`) or a directory")
+	baseFlag  = flag.String("base", "", "the earlier tree: a git revision (read via `git archive`) or a directory")
+	headFlag  = flag.String("head", "", "the later tree: a git revision (read via `git archive`) or a directory")
+	underFlag = flag.String("under", "", "walk only this slash path from the tree root, as its own root, so a module under testdata/ is read; oracles, briefs and trailers are still read whole-tree")
 )
 
 func fixtureLines(t *testing.T) ([]string, []testledger.Retirement) {
@@ -496,7 +499,11 @@ func TestReportTestLedger(t *testing.T) {
 	if *baseFlag == "" || *headFlag == "" {
 		t.Skip("could-not-check (no range: pass -args -base=<rev|dir> -head=<rev|dir>)")
 	}
-	lines, notes, err := report(*baseFlag, *headFlag)
+	root, err := repoRoot()
+	if err != nil {
+		t.Skipf("could-not-check (%v)", err)
+	}
+	lines, notes, err := reportIn(root, *baseFlag, *headFlag, *underFlag)
 	for _, n := range notes {
 		t.Log(n)
 	}
@@ -508,6 +515,67 @@ func TestReportTestLedger(t *testing.T) {
 	}
 	for _, l := range lines {
 		t.Log(l)
+	}
+}
+
+// TestReportUnderReadsTestdataModule: the whole-tree walk skips testdata/, so a test retired
+// from a module kept there (a rehearsal fixture) leaves no line and the report reads clean;
+// -under walks that module as its own root and shows the retirement with its trailer and
+// commit, while the whole-tree walk is unchanged.
+//
+// FAIL-FIRST: with scopedTests ignoring under (the walk before this test), the scoped report
+// read clean like the whole-tree one:
+//
+//	scoped report has no "retired-trailed: pkg/testdata/mod.TestRetired deleted in <head>" line: [], <nil>
+//
+// regression: #8566
+func TestReportUnderReadsTestdataModule(t *testing.T) {
+	root := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid",
+			"-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = root
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write := func(name, src string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const hdr = "import \"testing\"\n\nfunc TestKept(t *testing.T) {}\n"
+	run("init", "-q")
+	write("pkg/a_test.go", "package pkg\n\n"+hdr)
+	write("pkg/testdata/mod/m_test.go", "package mod\n\n"+hdr+"\nfunc TestRetired(t *testing.T) {}\n")
+	run("add", "-A")
+	run("commit", "-q", "-m", "base")
+	base := run("rev-parse", "HEAD")
+	write("pkg/testdata/mod/m_test.go", "package mod\n\n"+hdr)
+	run("commit", "-q", "-a", "-m", "retire\n\nRetires-test: TestRetired — accident per oracle §3")
+	head := run("rev-parse", "HEAD")
+
+	whole, _, err := reportIn(root, base, head, "")
+	if err != nil || len(whole) != 0 {
+		t.Errorf("whole-tree report = %q, %v; want clean (testdata/ is not walked)", whole, err)
+	}
+	scoped, _, err := reportIn(root, base, head, "pkg/testdata/mod/")
+	want := "retired-trailed: pkg/testdata/mod.TestRetired deleted in " + run("rev-parse", "--short", head)
+	if err != nil || len(scoped) != 1 || !strings.HasPrefix(scoped[0], want) {
+		t.Errorf("scoped report has no %q line: %q, %v", want, scoped, err)
+	}
+	for _, bad := range []string{"../x", "/abs", "pkg/none", "."} {
+		if lines, _, err := reportIn(root, base, head, bad); err == nil {
+			t.Errorf("-under %q: %q, want a could-not-check reason", bad, lines)
+		}
 	}
 }
 
@@ -586,12 +654,19 @@ func TestRepoTagsReadAsWritten(t *testing.T) {
 	t.Logf("%d tests read, %d tagged", len(fns), tagged)
 }
 
-// report reads both sides and renders the lines. A non-nil error is a could-not-check reason.
+// report reads both sides of this repository and renders the lines. A non-nil error is a
+// could-not-check reason.
 func report(base, head string) (lines, notes []string, err error) {
 	root, err := repoRoot()
 	if err != nil {
 		return nil, nil, err
 	}
+	return reportIn(root, base, head, "")
+}
+
+// reportIn is report over the repository at root, walking only the subtree under when it is
+// set (scopedTests).
+func reportIn(root, base, head, under string) (lines, notes []string, err error) {
 	baseFS, baseRev, err := tree(root, base)
 	if err != nil {
 		return nil, nil, err
@@ -600,11 +675,11 @@ func report(base, head string) (lines, notes []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	baseTests, err := testledger.Tests(baseFS)
+	baseTests, err := scopedTests(baseFS, under)
 	if err != nil {
 		return nil, nil, fmt.Errorf("base %s: %v", base, err)
 	}
-	headTests, err := testledger.Tests(headFS)
+	headTests, err := scopedTests(headFS, under)
 	if err != nil {
 		return nil, nil, fmt.Errorf("head %s: %v", head, err)
 	}
@@ -643,6 +718,34 @@ func report(base, head string) (lines, notes []string, err error) {
 		notes = append(notes, fmt.Sprintf("note: Verify rows partly unread: %v", rowErr))
 	}
 	return lines, notes, nil
+}
+
+// scopedTests is testledger.Tests over fsys, or, when under is set, over that subtree walked
+// as its own root: the walk skips testdata/ below its root, never the root itself, so a
+// module kept under testdata/ (a rehearsal fixture) is read. Each test's package and file are
+// given back as paths from the tree root, so the lines, the trailer lookup and the oracle and
+// Verify reads stay whole-tree. Without under the walk is unchanged.
+func scopedTests(fsys fs.FS, under string) ([]testledger.TestFunc, error) {
+	if under == "" {
+		return testledger.Tests(fsys)
+	}
+	under = strings.TrimSuffix(filepath.ToSlash(under), "/")
+	if !fs.ValidPath(under) || under == "." {
+		return nil, fmt.Errorf("-under %q is not a slash path below the tree root", under)
+	}
+	if st, err := fs.Stat(fsys, under); err != nil || !st.IsDir() {
+		return nil, fmt.Errorf("-under %q is not a directory in the tree", under)
+	}
+	sub, err := fs.Sub(fsys, under)
+	if err != nil {
+		return nil, err
+	}
+	tests, err := testledger.Tests(sub)
+	for i := range tests {
+		tests[i].Pkg = path.Join(under, tests[i].Pkg)
+		tests[i].File = path.Join(under, tests[i].File)
+	}
+	return tests, err
 }
 
 // tree reads arg as a directory or as a revision (returning its commit id). A name that is
@@ -740,5 +843,208 @@ func repoRoot() (string, error) {
 			return "", errors.New("no repository root above the package directory")
 		}
 		dir = parent
+	}
+}
+
+// residueOf reads one rehearsal fixture's oracle and checks its module against it: every
+// characterization test in the fixture module has a §3 row.
+func residueOf(t *testing.T, name string) []testledger.TriageRow {
+	t.Helper()
+	dir := filepath.Join("testdata", "rehearsal", name)
+	b, err := os.ReadFile(filepath.Join(dir, "oracle.md"))
+	if err != nil {
+		t.Fatalf("read %s oracle: %v", name, err)
+	}
+	fsys := os.DirFS(dir)
+	tests, err := testledger.Tests(fsys)
+	if err != nil || len(tests) == 0 {
+		t.Fatalf("Tests(%s): %d tests, %v", dir, len(tests), err)
+	}
+	if u := testledger.Untriaged(tests, fsys); len(u) != 0 {
+		t.Errorf("%s: characterization tests with no §3 row: %v", name, u)
+	}
+	return testledger.Residue(string(b))
+}
+
+// TestResidueFixtures pins the one-ask rule on the two rehearsal records: the complete record
+// settles every behaviour (no ask), the gap record leaves exactly the one behaviour no record
+// explains (one ask, one question).
+func TestResidueFixtures(t *testing.T) {
+	complete, gap := residueOf(t, "complete"), residueOf(t, "gap")
+	t.Logf("residue: complete=%d gap=%d", len(complete), len(gap))
+	if len(complete) != 0 || len(gap) != 1 {
+		t.Fatalf("residue: want complete=0 gap=1, got complete=%v gap=%v", complete, gap)
+	}
+	if gap[0].Test != "TestCharKeyCaseFolded" || !strings.HasPrefix(gap[0].Reason, "`Allow` lower-cases the key") {
+		t.Errorf("gap residue is %+v, want the unexplained TestCharKeyCaseFolded, its reason whole", gap[0])
+	}
+	if testledger.DecisionBody(complete) != "" {
+		t.Error("a record with no residue renders an ask")
+	}
+	if n := strings.Count(testledger.DecisionBody(gap), "\n## Question "); n != 1 {
+		t.Errorf("gap ask has %d questions, want 1", n)
+	}
+}
+
+// TestResidueRows pins what Residue counts: §3 rows only, by verdict and by source.
+func TestResidueRows(t *testing.T) {
+	oracle := strings.Join([]string{
+		"## 2. Failure modes", "| ref | what broke | test | package |", "|---|---|---|---|",
+		"| TestOutside | unknown | a §2 row is not triage | none |",
+		"## 3. Current behaviour", "| test | verdict | reason | maps to |", "|---|---|---|---|",
+		"| TestKeep | keep | sourced | S-x |",
+		"| `TestDrop` | drop | sourced | DR-x decided |",
+		"| TestUnknown | unknown | nothing says | none: no source settles it |",
+		"| TestUnsourcedDrop | drop | looks accidental |  |",
+		"| TestDashKeep | keep | no source named | — |",
+		"| TestNAKeep | keep | no source named | n/a |",
+		"| TestOtherWord | maybe | not a verdict | S-x |",
+		"## 4. Invariants", "| TestAfter | unknown | a §4 row is not triage | none |",
+	}, "\n")
+	var got []string
+	for _, r := range testledger.Residue(oracle) {
+		got = append(got, r.Test+"="+r.Verdict)
+	}
+	want := "TestUnknown=unknown TestUnsourcedDrop=drop TestDashKeep=keep TestNAKeep=keep TestOtherWord=maybe"
+	if strings.Join(got, " ") != want {
+		t.Errorf("Residue = %q, want %q", strings.Join(got, " "), want)
+	}
+}
+
+// TestDecisionBodyShape pins the ask's shape: one `## Question` per residue row, each with
+// what it observes, the recommendation and default first, two options; the immutable-options
+// line and the reply grammar once.
+func TestDecisionBodyShape(t *testing.T) {
+	rows := []testledger.TriageRow{
+		{Test: "TestCharA", Verdict: "unknown", Reason: "observes A", MapsTo: "none"},
+		{Test: "TestCharB", Verdict: "unknown", Reason: "observes B (recommend: drop)", MapsTo: "none"},
+	}
+	body := testledger.DecisionBody(rows)
+	lines := strings.Split(body, "\n")
+	count := func(prefix string) (n int) {
+		for _, l := range lines {
+			if strings.HasPrefix(l, prefix) {
+				n++
+			}
+		}
+		return n
+	}
+	for prefix, want := range map[string]int{
+		"## Question": 2, "Observes: ": 2, "Recommended: ": 2, "Default: ": 2,
+		"- A. ": 2, "- B. ": 2, "Options are immutable": 1,
+	} {
+		if n := count(prefix); n != want {
+			t.Errorf("%d lines start %q, want %d:\n%s", n, prefix, want, body)
+		}
+	}
+	for _, s := range []string{
+		"## Question 1 of 2: TestCharA\n", "## Question 2 of 2: TestCharB\n",
+		"Recommended: keep\nDefault: keep\n", "Recommended: drop\nDefault: drop\n",
+		"- A. drop: accident; the test leaves with `Retires-test: TestCharB — accident per oracle §3` (recommended)\n",
+		"`residue: default`, `residue: keep <test…>; drop rest` or `residue: drop <test…>; keep rest`",
+	} {
+		if !strings.Contains(body, s) {
+			t.Errorf("ask lacks %q:\n%s", s, body)
+		}
+	}
+	if testledger.DecisionBody(nil) != "" {
+		t.Error("zero residue rows render an ask")
+	}
+}
+
+// TestResidueAskShape pins the body the runbook prescribes: the class line, DecisionBody once,
+// an `### Evidence` fence holding the evidence whole, and a fork-test block that keeps the
+// filing on `needs-decision` (caught-by: nothing, no subject). That `deskfile new` files it is
+// pinned beside the gate itself (cmd/deskfile, TestResidueAskFilesOnNeedsDecision).
+func TestResidueAskShape(t *testing.T) {
+	rows := []testledger.TriageRow{{Test: "TestCharA", Verdict: "unknown", Reason: "observes A", MapsTo: "none"}}
+	const class = "Class issue #1: class: example — a refused attempt is counted"
+	evidence := "$ grep -c x f\n```inner fence```\n1"
+	body, err := testledger.ResidueAsk(class, rows, evidence)
+	if err != nil {
+		t.Fatalf("ResidueAsk: %v", err)
+	}
+	if !strings.HasPrefix(body, class+"\n\n"+testledger.DecisionBody(rows)) {
+		t.Errorf("ask does not open with the class line, then DecisionBody:\n%s", body)
+	}
+	for _, s := range []string{
+		"\n### Evidence\n\n````\n" + evidence + "\n````\n",
+		"\n### Fork test\n\noption: A — ", "\noption: B — ", "\ndefault: A\n",
+		"\ncaught-by: nothing — ", "\nruled-check: Residue over the oracle's §3 table → 1 row(s) ",
+	} {
+		if !strings.Contains(body, s) {
+			t.Errorf("ask lacks %q:\n%s", s, body)
+		}
+	}
+	if strings.Count("\n"+body, "\n## Question ") != 1 || strings.Contains(body, "\nsubject:") {
+		t.Errorf("ask has a second question or a subject line:\n%s", body)
+	}
+	if b, err := testledger.ResidueAsk(class, nil, evidence); b != "" || err != nil {
+		t.Errorf("zero rows: %q, %v; want no ask", b, err)
+	}
+	for name, in := range map[string][2]string{
+		"no class": {"", evidence}, "two-line class": {class + "\nmore", evidence}, "no evidence": {class, " \n"},
+	} {
+		if b, err := testledger.ResidueAsk(in[0], rows, in[1]); b != "" || err == nil {
+			t.Errorf("%s: rendered %q, want an error", name, b)
+		}
+	}
+}
+
+// TestResidueReplyIgnoresNonDriver pins the one control that turns a `residue:` line into
+// applied verdicts: the forge author must be the driver's own login.
+func TestResidueReplyIgnoresNonDriver(t *testing.T) {
+	const driver = "the-driver"
+	stranger := testledger.Comment{Author: "someone-else", Body: "residue: keep TestCharKeyCaseFolded; drop rest", URL: "u1"}
+	spoof := testledger.Comment{Author: "someone-else", Body: "the-driver says:\nresidue: default", URL: "u2"}
+	chatter := testledger.Comment{Author: driver, Body: "looking at this now", URL: "u3"}
+	reply := testledger.Comment{Author: driver, Body: "residue: default\n", URL: "u4"}
+
+	got, ok := testledger.ResidueReply([]testledger.Comment{stranger, spoof, chatter, reply}, driver)
+	if !ok || got.URL != "u4" || !got.Default {
+		t.Fatalf("with the driver's reply behind a stranger's: got %+v, %v; want u4 default", got, ok)
+	}
+	for name, cs := range map[string][]testledger.Comment{
+		"stranger alone":     {stranger},
+		"stranger and spoof": {stranger, spoof, chatter},
+		"case-variant login": {{Author: "The-Driver", Body: "residue: default"}},
+	} {
+		if got, ok := testledger.ResidueReply(cs, driver); ok {
+			t.Errorf("%s: returned %+v, want none", name, got)
+		}
+	}
+	if got, ok := testledger.ResidueReply([]testledger.Comment{{Author: "", Body: "residue: default"}}, ""); ok {
+		t.Errorf("an empty driver matched: %+v", got)
+	}
+}
+
+// TestResidueGrammar pins the reply grammar: one line, default or a named list and its inverse.
+func TestResidueGrammar(t *testing.T) {
+	for body, want := range map[string]string{
+		"residue: default":                      "default",
+		"  residue: default  ":                  "default",
+		"residue: keep TestA TestB; drop rest":  "keep TestA,TestB",
+		"residue: drop TestA, TestB; keep rest": "drop TestA,TestB",
+		"residue: keep TestA; keep rest":        "",
+		"residue: keep ; drop rest":             "",
+		"residue: keep TestA":                   "",
+		"residue: keep Test-A; drop rest":       "",
+		"residue: keep TestA\nTestB; drop rest": "",
+		"residue: default\nresidue: drop TestA": "",
+		"Residue: default":                      "",
+		"I think residue: default":              "",
+		"residue: defaults":                     "",
+	} {
+		r, ok := testledger.ParseResidue(body)
+		got := ""
+		switch {
+		case ok && r.Default:
+			got = "default"
+		case ok:
+			got = r.Verdict + " " + strings.Join(r.Named, ",")
+		}
+		if got != want {
+			t.Errorf("ParseResidue(%q) = %q, want %q", body, got, want)
+		}
 	}
 }
