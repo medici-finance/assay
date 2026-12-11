@@ -946,7 +946,7 @@ func TestRuleFixturesGoRed(t *testing.T) {
 		{"literal-pipe", ruleRE2LiteralPipe, 3},
 		{"moving-ref", ruleMovingRef, 4},
 		{"portability", rulePortability, 5},
-		{"gotest-run-vacuous", ruleGoTestRunVacuous, 6},
+		{"gotest-run-vacuous", ruleGoTestRunVacuous, 8},
 		{"grep-pipe-zero-count", ruleGrepPipeZeroCount, 6},
 	}
 	for _, tc := range tests {
@@ -1086,6 +1086,91 @@ func TestGoTestRunVacuous_Shapes(t *testing.T) {
 			}
 			if strings.Join(filtered, ",") != strings.Join(tc.want, ",") {
 				t.Errorf("row %q\n  got  %v (gotest-run-vacuous only)\n  want %v", tc.row, filtered, tc.want)
+			}
+		})
+	}
+}
+
+// TestGoTestRunVacuous_OneCount pins the second accepted assertion: a fresh
+// mktemp file written by an anchored `-run`, then that test's own `--- PASS:`
+// lines counted and required to be exactly 1. Each `fires` row differs from that
+// shape in a way the rule does not accept.
+//
+// regression: #8555
+func TestGoTestRunVacuous_OneCount(t *testing.T) {
+	const (
+		mk    = `f=$(mktemp) && cd qualgen && `
+		run   = `go test -count=1 -v . -run '^TestOne$' > "$f" 2>&1`
+		count = `test "$(grep -c -F -e "--- PASS: TestOne " "$f")" -eq 1`
+		sound = mk + run + `; ` + count
+	)
+	swap := func(old, repl string) string {
+		if !strings.Contains(sound, old) {
+			t.Fatalf("mutation anchor %q is not in the sound command", old)
+		}
+		return strings.Replace(sound, old, repl, 1)
+	}
+	tests := []struct {
+		name  string
+		cmd   string
+		fires bool
+	}{
+		{"semicolon form (desktools-v2/19 rows)", sound, false},
+		{"chained form", mk + run + ` && ` + count, false},
+		{"no cd, package path", `f=$(mktemp) && go test -v ./cmd/x -run '^TestOne$' -count=1 > "$f" 2>&1; ` + count, false},
+
+		{"exit prefix before the shape", `exit 0; ` + sound, true},
+		{"or separator, count test never runs", swap(`2>&1; test`, `2>&1 \|\| test`), true},
+		{"operator inside a go test word", swap(` > "$f"`, ` -v;exit > "$f"`), true},
+		{"all-packages pattern", swap(`-v .`, `-v ./...`), true},
+		{"two packages before -run", swap(`-v .`, `-v . ./cmd/x`), true},
+		{"second package after -run", swap(` > "$f"`, ` ./cmd/x > "$f"`), true},
+
+		{"count of 0", swap(`-eq 1`, `-eq 0`), true},
+		{"count of 2", swap(`-eq 1`, `-eq 2`), true},
+		{"count of 10", swap(`-eq 1`, `-eq 10`), true},
+		{"count at least 0", swap(`-eq 1`, `-ge 0`), true},
+		{"count at least 1", swap(`-eq 1`, `-ge 1`), true},
+		{"count not 1", swap(`-eq 1`, `-ne 1`), true},
+		{"or-ed second comparison", sound + ` -o 1 -eq 1`, true},
+		{"negated count test", swap(`; test`, `; ! test`), true},
+
+		{"unanchored selector", swap(`'^TestOne$'`, `TestOne`), true},
+		{"start anchor only", swap(`'^TestOne$'`, `'^TestOne'`), true},
+		{"end anchor only", swap(`'^TestOne$'`, `'TestOne$'`), true},
+		{"group selector", swap(`'^TestOne$'`, `'^Test'`), true},
+		{"second -run overrides", swap(` > "$f"`, ` -run TestNone > "$f"`), true},
+
+		{"another test's PASS line", swap(`PASS: TestOne `, `PASS: TestTwo `), true},
+		{"any PASS line", swap(`PASS: TestOne `, `PASS`), true},
+		{"no delimiter after the name", swap(`PASS: TestOne `, `PASS: TestOne`), true},
+		{"second -e pattern", swap(` "$f")"`, ` -e ok "$f")"`), true},
+		{"inverted count", swap(`grep -c`, `grep -v -c`), true},
+
+		{"counts another variable", swap(`"$f")"`, `"$g")"`), true},
+		{"counts a second file too", swap(`"$f")"`, `"$f" old.out)"`), true},
+		{"redirect to another variable", swap(`> "$f"`, `> "$g"`), true},
+		{"appends", swap(`> "$f"`, `>> "$f"`), true},
+		{"no redirect", swap(` > "$f" 2>&1`, ``), true},
+		{"file not made by mktemp", swap(`f=$(mktemp)`, `f=old.out`), true},
+		{"file rewritten before the count", swap(`; test`, `; cp old.out "$f"; test`), true},
+
+		{"status dropped by a later command", sound + `; echo done`, true},
+		{"status forced", sound + ` \|\| true`, true},
+		{"status piped away", sound + ` \| cat`, true},
+		{"backgrounded", sound + ` &`, true},
+		{"count test commented out", swap(`; test`, `; true # test`), true},
+		{"go test never reached", swap(run, `true \|\| `+run), true},
+		{"second selector never counted", sound + ` && go test . -run '^TestTwo$'`, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var fired bool
+			for _, g := range collect(t, verifySection("| 1 | `"+tc.cmd+"` | exit 0 |")) {
+				fired = fired || strings.HasPrefix(g, ruleGoTestRunVacuous+" ")
+			}
+			if fired != tc.fires {
+				t.Errorf("command %s\n  gotest-run-vacuous fired = %v, want %v", tc.cmd, fired, tc.fires)
 			}
 		})
 	}

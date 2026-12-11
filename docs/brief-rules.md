@@ -259,7 +259,7 @@ nothing measured.
     |---|---|
     | `pass` | the row ran and satisfied every constraint readable from its Expect cell |
     | `fail` | the row ran and contradicted one |
-    | `could-not-run` | **no verdict was produced** — command not found or not executable, an unsubstituted `<placeholder>`, a timeout, or a row whose Expect declares a numeric floor the output carries no number to compare against |
+    | `could-not-run` | **no verdict was produced** — command not found or not executable, an unsubstituted `<placeholder>`, a timeout, a row whose Expect declares a numeric floor the output carries no number to compare against, or a piped row with a count floor whose last stage counted 0 after an upstream stage exited 126 or 127 (an upstream exit of 1 stays `fail`) |
 
     `verifyrun --check <path>` re-reads the section and exits **0** (every row witnessed,
     matching and passing), **1** (a witness records a failure), or **2** (a row has no witness,
@@ -672,6 +672,17 @@ passing run — which is why they are lint rules and not review vigilance.
     - Write: `go test -run '^Name$' -v ./pkg/... > "${TMPDIR:-/tmp}/x.out" 2>&1
       && grep -F -e '--- PASS: Name' "${TMPDIR:-/tmp}/x.out"`.
 
+    A count of exactly one is accepted as well (#8555), in this one shape and no
+    other: `f=$(mktemp) && cd dir && go test -count=1 -v . -run '^Name$' > "$f"
+    2>&1; test "$(grep -c -F -e "--- PASS: Name " "$f")" -eq 1` (`; test` and
+    `&& test` both work). The selector is anchored at both ends, the file is
+    fresh, and the pattern ends with a space so that a passing subtest of a
+    failed test does not count. A test that matches nothing counts 0 and fails
+    the row. The shape is for one package: a package pattern with `...`, or a
+    second package word starting with `.`, keeps the notice. Any other comparison (`-ge`, `-eq 2`), a second selector,
+    another file, a command before the shape, or a trailing `; …`, `|| …` or
+    `| …` keeps the notice.
+
     `-run '^$'` is exempt: it is the standard idiom for running NO tests
     alongside `-bench`/`-fuzz`, deliberately matches no test name, and so has
     no `--- PASS:` line it could ever assert — the same reason `-bench`/`-fuzz`
@@ -1008,15 +1019,23 @@ passing run — which is why they are lint rules and not review vigilance.
     which admits neither `:` nor `,`, so the form parses without ambiguity. A row
     that declares no names receives none from the cell's dev-env file
     ([`../containers/secrets.md`](../containers/secrets.md) §4.5). A declarable
-    name matches `DEVENV_[A-Z0-9_]+` and nothing else (deny by default): no shell,
-    loader, interpreter, forge client, git or Assay component reads that namespace
-    on its own. The row passes a declared value to its tool explicitly in its own
+    name matches `DEVENV_[A-Z0-9_]+`, or `ASSAY_TEST_[A-Z0-9_]+` except every name
+    under `ASSAY_TEST_DOCKER_`, and nothing else (deny by default): no shell,
+    loader, interpreter, forge client, git or Assay component reads the `DEVENV_`
+    namespace on its own. Only `DEVENV_` names come from the dev-env file. An
+    `ASSAY_TEST_` name is the test-service exception (verifyrun-services/02,
+    [D1 amendment](https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987)):
+    an admitted run adds back, after its scrub, the inherited value of each one the
+    row's own cell declares, and only to that row; it is never read from the file.
+    An `ASSAY_TEST_DOCKER_*` name points a row at a container engine and is never
+    declarable. The row passes a declared value to its tool explicitly in its own
     command (`PGHOST="$DEVENV_PGHOST" psql …`), where review sees it. In every
     table with the column, whatever the row's class, `statusgen --lint`
     hard-errors on a malformed name, a duplicate name, a name outside the
     allow-list (naming its class where it is a path-and-home, dynamic-loader,
-    interpreter-options, tool-configuration, agent-socket or Assay name) and
-    declared names on any kind but `service`.
+    interpreter-options, tool-configuration, agent-socket or Assay name, and the
+    container-engine exclusion for an `ASSAY_TEST_DOCKER_*` name) and declared
+    names on any kind but `service`.
 
     `<name>` is lower-case letters, digits, `.`, `_` and `-`. In a table that
     carries the column, `statusgen --lint` hard-errors (PROBLEM) on an Env cell

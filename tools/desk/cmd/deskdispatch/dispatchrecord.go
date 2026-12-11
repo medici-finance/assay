@@ -173,5 +173,6 @@ func buildDispatchRecord(o dispatchOpts, plan dispatchPlan, ref, stamp string) d
 		ModelStamp:  &ms,
 
 		DispatchInstructionsSHA256: rulesDigest,
+		ConsumerReceiptDigest:      opt(receiptDigests(plan.receipts)),
 	}
 }

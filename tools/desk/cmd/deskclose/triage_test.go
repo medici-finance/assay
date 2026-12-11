@@ -582,6 +582,29 @@ func TestTriageQueuedCloseRetryReadsNewReply(t *testing.T) {
 	}
 }
 
+// regression: #8629 — the ask labels numbered options `(a)`/`(b)` under a bold Options label
+// and asks for a bare `a` or `b`; that reply resolves and closes, recorded as the label.
+func TestTriageQueueLetteredLabels(t *testing.T) {
+	const ask = "**Options** (recommended default first):\n\n1. **(a) Approve the entry** for this call.\n" +
+		"2. **(b) Reject the subprocess**.\n\n**Reply shape.** `a`, or `b`, on this issue.\n"
+	for _, tc := range []struct{ reply, picked string }{{"a", "A"}, {"B", "B"}} {
+		s, rul, url := queuedWorld(t, ask, tc.reply)
+		if code, out := recClose(t, rul, url); code != 0 {
+			t.Fatalf("reply %q: exit %d: %s", tc.reply, code, out)
+		}
+		if rec := recDecode(t, s); rec.Picked != tc.picked || len(rec.Options) != 2 || rec.Options[0].ID != "A" {
+			t.Fatalf("reply %q: recorded %+v", tc.reply, rec)
+		}
+	}
+	for _, reply := range []string{"1", "a, b", "c", "a — once it passes"} {
+		s, rul, url := queuedWorld(t, ask, reply)
+		if code, _ := recClose(t, rul, url); code != deskkit.ExitRefused {
+			t.Fatalf("reply %q: want refusal, got %d", reply, code)
+		}
+		assertNoWrites(t, s)
+	}
+}
+
 func TestTriageQueueVisibleOffer(t *testing.T) {
 	for _, body := range []string{"~~~\n## Options\nA. example\n~~~", "> ## Options\n> A. example", "    ## Options\n    A. example"} {
 		s, rul, url := queuedWorld(t, body, "A")

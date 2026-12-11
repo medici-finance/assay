@@ -1,0 +1,1 @@
+- A consumer receipt now accepts the producer's contract row run at a later commit on main's first-parent chain, between the landing commit and the main head. Before, the receipt waited for a run at the landing commit, which the verifier cannot make once main has moved on. A row at the landing commit is still preferred, and a failing row recorded after the chosen one beats it.

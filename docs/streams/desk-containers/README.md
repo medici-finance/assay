@@ -58,13 +58,13 @@ component list, build/run topology, and open questions.
 | 26 | [Local PostgreSQL in Docker for a multi-cell host — pinned image, one database and restricted role per cell, runtime credentials, backup and restore drill, and the `cell.env` keys a cell reads its DSN from](brief-26-local-docker-postgres.md) | 3 | M | implemented | — | — |
 | 27 | [PostgreSQL on Kubernetes with CloudNativePG — a Kustomize component with one Cluster, a database and role per cell, out-of-band Secrets, object-store backups, and the explicit local-to-CNPG migration procedure](brief-27-cnpg-kubernetes-postgres.md) | 4 | L | todo | — | — |
 | 28 | [Package in-cluster cellctl and bind the interactive desk profile](brief-28-package-in-cluster-cellctl-and-bind-the-interactive-desk-profile.md) | 12 | M | todo | — | — |
-| 29 | [Qualify the Kubernetes desk cell and operator recovery end to end](brief-29-qualify-the-kubernetes-desk-cell-and-operator-recovery-end-to-end.md) | 13 | M | todo | — | — |
+| 29 | [Qualify the Kubernetes desk cell and operator recovery end to end](brief-29-qualify-the-kubernetes-desk-cell-and-operator-recovery-end-to-end.md) | 14 | M | todo | — | — |
 | 30 | [Role instructions for Codex windows and dispatched agents](brief-30-role-instructions-for-codex-windows-and-dispatched-agents.md) | 0 | L | implemented | — | — |
 | 31 | [Operate trusted compatibility Kubernetes desks through cellctl](brief-31-operate-trusted-compatibility-kubernetes-desks-through-cellctl.md) | 8 | M | blocked | — | — |
 | 32 | [Qualify the compatibility Kubernetes desk cell](brief-32-qualify-the-compatibility-kubernetes-desk-cell.md) | 9 | M | todo | — | — |
 | 33 | [Automatic desk instances and desired population through the shared runtime](brief-33-automatic-desk-instances-and-desired-population-through-the-shared-runtime.md) | 11 | M | todo | — | — |
 | 34 | [Project secrets reach dispatched worker and verifier windows, never an untrusted head](brief-34-project-secrets-reach-dispatched-windows.md) | 9 | M | implemented | — | — |
-| 35 | [Cell dev-env file contract — one coordinator-owned file per cell, names declared by Verify rows](brief-35-cell-dev-env-file-contract.md) | 1 | M | todo | — | — |
+| 35 | [Cell dev-env file contract — one coordinator-owned file per cell, names declared by Verify rows](brief-35-cell-dev-env-file-contract.md) | 1 | M | implemented | — | — |
 | 36 | [Verifier admits only declared dev-env names, attests names and digest, redacts values](brief-36-verifier-admits-declared-dev-env-names.md) | 2 | M | todo | — | — |
 | 37 | [cellctl projects the cell dev-env file path to each role and gives the coordinator its write verb](brief-37-cellctl-projects-dev-env-file.md) | 2 | M | todo | — | — |
 | 38 | [Desk skills and docker guidance adopt the cell dev-env file](brief-38-desk-skills-adopt-the-cell-dev-env-file.md) | 3 | S | todo | — | — |
@@ -373,6 +373,9 @@ The instance-specific critical path is graph-execution/16 → /26 → /22 and /2
 
 Waves recalculated 2026-12-03 (#7811): /33 is wave 11; /19, /20, /22 and /28 are 12; /23 and
 /29 are 13; /21 is 14 and /24 is 15.
+
+Wave recalculated 2026-12-09 (#8599): /29 is wave 14. Its `depends:` edge to the brief that
+delivers the worker's ready recheck (wave 13), which /29's W1 row asserts, sets that wave.
 
 ## Small interactive Kubernetes compatibility milestone
 

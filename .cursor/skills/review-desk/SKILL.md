@@ -10,6 +10,13 @@ The **review half** of the process-desk pipeline: **intake-desk** turns the inbo
 placeholder briefs; **worker-desk** dispatches workers that implement them behind draft PRs;
 **this desk** reviews those PRs and flips them ready-for-human; **human:<name> merges** — always.
 
+**Division of work.** This desk is the independent reviewer. It reviews the current head; binding
+the verdict to the recorded base as well is staged with graph-execution/25. It keeps the ready
+flip for every PR today. After graph-execution/25 ships, the worker marks an ENROLLED PR ready
+under its own App, after its own recheck; this desk still owns the approval that recheck reads,
+and still flips every PR that is not enrolled. The roles and the routing rules are in
+[desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
+
 **The stream board is a derived, generated surface** — this
 desk reviews the diff and the PR body's link trailer (`Brief: <stream>/<NN>`, or `Issue: #<N>` / its resolving form `Fixes: #<N>`, never the latter for a decision-gate issue) that
 feed it; it never edits a board row itself.
