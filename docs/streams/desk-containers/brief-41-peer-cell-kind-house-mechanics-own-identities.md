@@ -13,7 +13,7 @@ why: >-
   directory refuses instead of falling back to the operator's.
 wave: 1
 depends: []
-unblocks: []
+unblocks: ["desk-containers/42"]
 effort: L
 gate: human
 design: DR-desk-containers-41
