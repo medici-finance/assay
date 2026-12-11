@@ -1,0 +1,2 @@
+### Added
+- The verify-runner image now ships the PostgreSQL 15 server binaries (`postgresql-15=15.20-0+deb12u1` and its 13 bookworm dependencies, every one pinned, on amd64 and arm64), with no cluster created and no service started at build time. The witness probe starts one server inside the run's network namespace as the image's `postgres` account, admits only scram-sha-256 on the socket and 127.0.0.1, stops it with `-m immediate` and removes its data directory; a failure or a surviving server process fails the probe.
