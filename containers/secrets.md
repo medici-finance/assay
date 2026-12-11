@@ -329,9 +329,11 @@ by itself keep the file away from a role-secret holder (see the surface rule).
 **Declared names.** A Verify row declares the names it needs in its `Env`
 cell, `service:<name>:<NAME>[,<NAME>…]` (`docs/brief-rules.md` rule 45). A row
 that declares no names receives none from the file. When the verifier admits a
-row, it passes only the declared names, records the declared names and the
-file's sha256 in the row's attestation, never a value, and redacts every
-admitted value from the captured output.
+row, it passes only the declared names the file supplies, records those names
+and the file's sha256 in the row's attestation, never a value, and redacts
+every admitted value from the captured output. A declared `ASSAY_TEST_` name
+does not come from the file: it takes the add-back path in the allow-list
+paragraph above.
 
 **Change receipts.** Every write appends a receipt: the time, the file's new
 sha256, the names added and the names removed. Never a value. Every write also
