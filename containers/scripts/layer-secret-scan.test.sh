@@ -753,5 +753,9 @@ fi
 if ! LAYER_SECRET_SCAN="$SCAN" sh "$HERE/layer-secret-scan.labels.test.sh"; then
   fail=1
 fi
+# Both qualified matches in the pinned Codex executable (#8644, #8646) and their negative cases.
+if ! LAYER_SECRET_SCAN="$SCAN" sh "$HERE/layer-secret-scan.codex.test.sh"; then
+  fail=1
+fi
 
 exit "$fail"

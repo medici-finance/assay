@@ -60,7 +60,7 @@ func HoldNextAct(code string) string {
 	case HoldAwaitingDelivery:
 		return "land the producer's delivery"
 	case HoldAwaitingContractRun:
-		return "record the contract row at the landing commit"
+		return "record the contract row at the landing commit or a later commit on main's first-parent chain"
 	case HoldContractFailed:
 		return "repair the producer through the verifier blocker route"
 	case HoldReceiptStale:

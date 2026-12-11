@@ -286,6 +286,26 @@ producer brief, then on its changelog fragments. Known limits:
   on that fragment, so the release cut that deletes it reads as a revert and holds
   `receipt-stale`. This fails closed.
 
+The contract row's Runner SHA names the landing commit, or a later commit on main's first-parent
+chain: the landing commit is an ancestor of it, and it is an ancestor of the main head. The
+verifier runs at the head of main, so after any other change lands it cannot run at the landing
+commit itself. A commit on a merged side branch is not on that chain and its row is ignored, as
+is a SHA that names no commit. Among the rows that qualify, a row at the landing commit is
+preferred; without one, the row at the most recent mainline commit stands; and a failing row
+recorded after the chosen one beats it, so a pass never hides a later failure. Known limits:
+
+- **Later changes to the delivery.** A later run tests main as it stands at that commit, which
+  may include amendments to the delivered paths or to the contract row made after landing. The
+  receipt names the landing commit and records the run's commit in its Runner, so a reader can
+  see the gap. A main that undoes the delivery still holds `receipt-stale` through the undo
+  check above.
+- **Rejected alternative: compare the delivery.** Counting a later run only when the delivered
+  paths and the contract row's Verify definition are unchanged since landing was considered and
+  rejected. A producer amended after it lands, such as a follow-up that corrects a Verify row
+  and its test, changes those paths on every commit after the amendment. Every run the verifier
+  can make at the head of main would then read `receipt-stale` for good, and no admitted run
+  could clear the consumer's receipt: the same dead end this rule exists to remove.
+
 ### 3.8 Milestone start requirements (milestone-support/05)
 
 A `brief-v4` brief's `requires-milestones` entries are resolved over the combined
