@@ -89,7 +89,34 @@ func grandfatheredIDs(root string) map[string]bool {
 			}
 		}
 	}
+	// Entries that still live only in a legacy single-file register at the
+	// merge-base are landed too. A branch that moves them into per-entry files
+	// carries their ids forward unchanged, so they must be in this set or the
+	// migration can never lint clean (#8396). Each register is read from the
+	// git tree at the merge-base with the same parser the working-tree
+	// fallback uses; an absent file adds nothing.
+	for _, id := range legacyRegisterIDsAt(root, base) {
+		out[id] = true
+	}
 	return out
+}
+
+// legacyRegisterIDsAt returns the entry ids in the legacy single-file
+// registers (docs/streams/INTAKE.md and docs/streams/FINDINGS.md) as they
+// stand in the git tree at rev.
+func legacyRegisterIDsAt(root, rev string) []string {
+	var ids []string
+	if raw, err := gitShowObject(root, rev, "docs/streams/INTAKE.md"); err == nil {
+		for _, e := range parseIntakeLegacyText(raw) {
+			ids = append(ids, e.ID)
+		}
+	}
+	if raw, err := gitShowObject(root, rev, "docs/streams/FINDINGS.md"); err == nil {
+		for _, f := range parseFindingsLegacyText(raw) {
+			ids = append(ids, f.ID)
+		}
+	}
+	return ids
 }
 
 // extractIDFromYAMLFrontmatter parses the "id:" field from a YAML
