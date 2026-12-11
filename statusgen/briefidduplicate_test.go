@@ -70,6 +70,12 @@ func TestBriefIDDuplicateProblem(t *testing.T) {
 	if !strings.Contains(dups[0], "Renumber the one this branch adds") || strings.Contains(dups[0], "later brief") {
 		t.Errorf("the problem must tell the author to renumber the brief their branch adds, not the later one in walk order; got %s", dups[0])
 	}
+	// On main both briefs are already merged and no branch added either, so
+	// the advice must also name the on-main case and how to tell which merged second.
+	if !strings.Contains(dups[0], "If main already carries both, renumber the one that merged second") ||
+		!strings.Contains(dups[0], "git log --diff-filter=A") {
+		t.Errorf("the problem must say what to renumber when main already carries both briefs; got %s", dups[0])
+	}
 
 	// 1 and 01 are one brief number, as newbrief reads them.
 	dups = briefIDTree(t, map[string]string{
