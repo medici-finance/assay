@@ -144,6 +144,10 @@ var lintRuleRegistry = []LintRule{
 	{"fail-first-closure", "a risk-bearing Verify row of a closure this branch makes (verified/done, and not so at the merge-base) has no current fail-first witness, is unproven or non-discriminating, was run for an earlier command, or names a base that is neither the merge-base nor the first parent of a recorded delivering commit on the default branch's history (with one recorded, the base or the delivering commit must hold the brief at its current path) (docs/verify-row-strength.md)", StatusFatal},
 	{"verify-unplaced-rows", "a closure this branch makes whose `## Verify` section holds text `statusgen verifyrun` cannot place and that looks like Verify rows: a numbered row that lost its table header (a prose paragraph split the table), a table headed `Expect` with no `Command` column, or a row too short to reach `Command`. A `Failure mode | Caught by` map, a mutation map or a legend is not Verify-shaped and is not reported", StatusFatal},
 
+	// Duplicate brief ID (brieffile.go, issue #8622): the merge-time backstop
+	// behind newbrief's authoring-time open-PR number check.
+	{"brief-id-duplicate", "two brief files in the tree carry the same `brief:` ID (one stream directory, one brief number, `07` and `7` alike); a file with no `brief:` frontmatter, such as a sidecar contract, carries no ID. CI lints the pull request merged with main, so a collision with main goes red; a collision between two open pull requests is caught by `statusgen newbrief` when it allots the number", StatusFatal},
+
 	// consumers: routed-consumer lint (consumers.go). One class is fatal.
 	{"consumers-followup-missing-brief", "a `consumers: follow-up <stream>/<NN>` whose target is not a brief in any stream README — the routing claim is false", StatusFatal},
 	{"consumers-unrouted", "a `consumers:` entry that names no routing token (`fixed-here` / `follow-up` / `out-of-scope`)", StatusAdvisory},
