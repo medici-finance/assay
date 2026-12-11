@@ -1,0 +1,1 @@
+- Assay releases include a non-root Codex image for headless worker and review jobs, with an immutable reference in the release image manifest.
