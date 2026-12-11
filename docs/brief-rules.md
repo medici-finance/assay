@@ -1024,15 +1024,23 @@ passing run — which is why they are lint rules and not review vigilance.
     which admits neither `:` nor `,`, so the form parses without ambiguity. A row
     that declares no names receives none from the cell's dev-env file
     ([`../containers/secrets.md`](../containers/secrets.md) §4.5). A declarable
-    name matches `DEVENV_[A-Z0-9_]+` and nothing else (deny by default): no shell,
-    loader, interpreter, forge client, git or Assay component reads that namespace
-    on its own. The row passes a declared value to its tool explicitly in its own
+    name matches `DEVENV_[A-Z0-9_]+`, or `ASSAY_TEST_[A-Z0-9_]+` except every name
+    under `ASSAY_TEST_DOCKER_`, and nothing else (deny by default): no shell,
+    loader, interpreter, forge client, git or Assay component reads the `DEVENV_`
+    namespace on its own. Only `DEVENV_` names come from the dev-env file. An
+    `ASSAY_TEST_` name is the test-service exception (verifyrun-services/02,
+    [D1 amendment](https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987)):
+    an admitted run adds back, after its scrub, the inherited value of each one the
+    row's own cell declares, and only to that row; it is never read from the file.
+    An `ASSAY_TEST_DOCKER_*` name points a row at a container engine and is never
+    declarable. The row passes a declared value to its tool explicitly in its own
     command (`PGHOST="$DEVENV_PGHOST" psql …`), where review sees it. In every
     table with the column, whatever the row's class, `statusgen --lint`
     hard-errors on a malformed name, a duplicate name, a name outside the
     allow-list (naming its class where it is a path-and-home, dynamic-loader,
-    interpreter-options, tool-configuration, agent-socket or Assay name) and
-    declared names on any kind but `service`.
+    interpreter-options, tool-configuration, agent-socket or Assay name, and the
+    container-engine exclusion for an `ASSAY_TEST_DOCKER_*` name) and declared
+    names on any kind but `service`.
 
     `<name>` is lower-case letters, digits, `.`, `_` and `-`. In a table that
     carries the column, `statusgen --lint` hard-errors (PROBLEM) on an Env cell
