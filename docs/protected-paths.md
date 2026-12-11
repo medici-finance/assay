@@ -199,11 +199,27 @@ A later register rule supersedes a conflicting delivered Expect clause without a
 acceptance transition. The verdict records the clause as superseded by the rule, and
 the row is judged against the rule. Acceptance transitions remain only for changing a
 brief's own Command or Expect. A brief that declares an exception naming the rule,
-approved by the maintainer in their own hand, keeps its clause (Ruling B, the same
+approved by the driver in their own hand, keeps its clause (Ruling B, the same
 comment). The record is
 [DR-rules-bind-briefs](streams/decisions/DR-rules-bind-briefs.md). Supersession edits
 nothing: the delivered Verify text stays as delivered, and every original row still
 runs its original Command.
+
+A record is in force only when, as it stands at the verified commit, it is not
+withdrawn, any `**Status:**` line's first token is `approved` or `routed`, its `ruling:`
+link corroborates under registers-v1 §7.5 (an unedited comment by a personal account
+that the human-login map resolves to the driver, naming the record's `DR-` id, on an
+issue carrying that record's decision-gate marker), and no later record in force
+supersedes it for the clause in question. Any other record, including one with no
+`ruling:` link, supersedes nothing, and the row is judged against its delivered
+clause. A forge read that fails is could-not-check and holds the row; it never counts
+as "no rule". An exception counts only when its cited approval is an issue-comment URL
+passing the same §7.5 conditions 1 to 5 and naming the rule's `DR-` id; one that fails
+a condition is no exception, and one that cannot be read holds the row. The verifier
+writes the supersession note in the row's Observed cell, quoting the superseded clause
+and the rule relied on with the record id and ruling URL, and leaves the Expected cell
+as delivered. Supersession does not forbid a transition: a brief may still take an
+ordinary human-approved transition that drops the overruled clause from its own Expect.
 
 The closure tools do not apply supersession yet. `statusgen verifyrun` judges the
 delivered Expect, so where the superseded clause sets the required exit or a

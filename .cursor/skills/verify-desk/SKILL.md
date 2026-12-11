@@ -738,18 +738,39 @@ one, tracked on its own, and **never a hold on a verdict**. Authority: the drive
 ## A register rule in force supersedes a conflicting Expect clause
 
 A brief's acceptance is its delivered Verify table plus the decision-register rules in force at the
-verified commit (record `DR-rules-bind-briefs`, ruling #8653). When an Expect clause conflicts with
-such a rule and the brief declares no exception naming that rule, judge the row against the rule, not
-the clause: the row still runs its delivered Command, the Evidence cell names the superseded clause,
-the rule's record id and the ruling URL, and a row that holds under the rule passes. No acceptance
-transition is needed and the Verify text is not edited; transitions remain only for changing a
-brief's own Command or Expect. A brief that declares an exception naming the rule keeps its clause.
-Until briefs gain an `exceptions:` key, an exception is a section in the brief that names the rule and
-cites the maintainer's own-hand approval URL; one without that URL is no exception. A rule no tool
-checks yet still binds, and you judge it. The tools do not apply supersession yet: `statusgen
-verifyrun` judges the delivered Expect, so a superseded clause that sets the exit or a machine-read
-output assertion records `fail` and closure refuses the row. That is a tool refusal: record it and
-hold, never edit the witness or route around it.
+verified commit (record `DR-rules-bind-briefs`, ruling #8653). A record is in force only when, as it
+stands at the verified commit, it is not withdrawn, any `**Status:**` line's first token is
+`approved` or `routed`, and its `ruling:` link corroborates under registers-v1 §7.5: an unedited
+comment by a personal account that the human-login map resolves to the driver, whose text names the
+record's `DR-` id, on an issue carrying that record's decision-gate marker, and no later record in
+force supersedes it for the clause in question. A draft, proposed, unclassified or withdrawn record,
+a record with no `ruling:` link, and a record whose ruling fails a condition supersede nothing, and
+the row is judged against the delivered clause. Corroborate the ruling yourself before applying the
+record; a failed forge read is could-not-check, so hold the row, never treat it as "no rule".
+
+When an Expect clause conflicts with a rule in force and the brief declares no valid exception
+naming that rule, judge the row against the rule, not the clause: the row still runs its delivered
+Command, and a row that holds under the rule passes. The Evidence cell quotes the superseded clause
+and the record's `accepted:` entry (or rule sentence) relied on, and names the record id, the ruling
+URL and that you corroborated it, so a later reader can check the conflict without re-deriving it.
+Write that note in the Observed cell and leave the Expected cell as delivered. In a row that passes,
+the note must not use the words unrun, not run, deferred, skipped, HELD or could-not-check, which
+the board reads as markers. No acceptance transition is needed and the Verify text is not edited;
+transitions remain only for changing a brief's own Command or Expect. Supersession does not forbid
+one: a brief may still take an ordinary human-approved transition that drops the overruled clause
+from its own Expect.
+
+A brief that declares a valid exception naming the rule keeps its clause. Until briefs gain an
+`exceptions:` key, an exception is a section in the brief that names the rule's `DR-` id and cites
+the driver's own-hand approval as an issue-comment URL. That comment must pass registers-v1 §7.5
+conditions 1 to 5: unedited, a personal account, mapped to the driver, its text naming the rule's
+`DR-` id. One without such a URL, or whose comment fails a condition, is no exception and the rule
+binds; one whose comment cannot be read is could-not-check, so hold the row.
+
+A rule no tool checks yet still binds, and you judge it. The tools do not apply supersession yet:
+`statusgen verifyrun` judges the delivered Expect, so a superseded clause that sets the exit or a
+machine-read output assertion records `fail` and closure refuses the row. That is a tool refusal:
+record it and hold, never edit the witness or route around it.
 
 ## Classify the observed result before landing
 

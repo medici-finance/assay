@@ -75,17 +75,29 @@ refuses.
   relabel a supplemental probe as acceptance, or repoint delivery to bypass that obligation.
 - **A decision-register rule in force supersedes a conflicting Expect clause.** A brief's
   acceptance is its delivered Verify table plus the decision-register rules in force at the
-  verified commit. When an Expect clause conflicts with such a rule and the brief declares no
-  exception naming that rule, judge the row against the rule, not the clause. The row still
-  runs its delivered Command; the Evidence cell names the superseded clause, the rule's record
-  id and the ruling URL, and a row that holds under the rule passes. No acceptance transition
-  is needed and the Verify text is not edited. A brief that declares an exception naming the
-  rule keeps its clause. Until briefs gain an `exceptions:` key, an exception is a section in
-  the brief that names the rule and cites the maintainer's own-hand approval URL. A rule no
-  tool checks yet still binds, and you judge it. The tools do not apply supersession yet:
-  `statusgen verifyrun` judges the delivered Expect, so a superseded clause that sets the exit
-  or a machine-read output assertion records `fail` and closure refuses the row. Record the
-  exact refusal and hold; never edit the witness or route around it.
+  verified commit. A record is in force only when, at that commit, it is not withdrawn, any
+  `**Status:**` first token is `approved` or `routed`, and its `ruling:` link corroborates under
+  registers-v1 §7.5: an unedited comment by a personal account the human-login map resolves to
+  the driver, naming the record's `DR-` id, on an issue carrying its decision-gate marker, and
+  no later record in force supersedes it for that clause. Any other record supersedes nothing.
+  Corroborate the ruling before applying it; a failed forge read is could-not-check: hold, never
+  "no rule". When an Expect clause conflicts with a rule in force and the brief declares no
+  valid exception naming it, judge the row against the rule, not the clause. The row still runs
+  its delivered Command; the Evidence cell quotes the superseded clause and the record's
+  `accepted:` entry relied on, names the record id and the ruling URL, and states that you
+  corroborated it. Write that note in the Observed cell and leave the Expected cell as
+  delivered; in a passing row it must not use the words unrun, not run, deferred, skipped, HELD
+  or could-not-check. A row that holds under the rule passes. No acceptance transition is needed
+  and the Verify text is not edited, though a brief may still take an ordinary human-approved
+  transition that drops the overruled clause from its Expect. Until briefs gain an `exceptions:`
+  key, an exception is a section in the brief that names the rule's `DR-` id and cites the
+  driver's own-hand approval as an issue-comment URL passing §7.5 conditions 1 to 5; one without
+  such a URL, or failing a condition, is no exception, and one whose comment cannot be read is
+  could-not-check: hold. A valid exception keeps its clause. A rule no tool checks yet still
+  binds, and you judge it. The tools do not apply supersession yet: `statusgen verifyrun` judges
+  the delivered Expect, so a superseded clause that sets the exit or a machine-read output
+  assertion records `fail` and closure refuses the row. Record the exact refusal and hold; never
+  edit the witness or route around it.
 - **Account for the original row inventory.** For a protected table, re-derive its immutable
   original acceptance table before execution and retain its provenance. Zero rows, a missing
   original row, or a filtered run with no required-row coverage is incomplete even on exit 0.

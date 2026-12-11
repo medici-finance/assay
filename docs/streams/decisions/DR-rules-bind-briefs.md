@@ -51,11 +51,21 @@ brief needs to run in the disposable-PostgreSQL lane.
 - **Verification.** A verifier reads the Verify table as delivered and the decision-register
   rules in force at the verified commit. Where an Expect clause conflicts with such a rule and
   the brief declares no exception naming the rule, the row is judged against the rule. The
-  Evidence cell names the superseded clause, the rule's record id and the ruling URL. A row
-  that holds under the rule passes. The Verify table text is not edited.
+  row's Observed cell quotes the superseded clause and the rule relied on, and names the
+  record id and the ruling URL; the Expected cell stays as delivered. A row that holds under
+  the rule passes. The Verify table text is not edited. A brief may still take an ordinary
+  human-approved transition that drops the overruled clause from its own Expect.
+- **In force.** A record is in force only when, at the verified commit, it is not withdrawn,
+  any `**Status:**` first token is `approved` or `routed`, its `ruling:` link corroborates under
+  registers-v1 §7.5 as the maintainer's own comment naming the record, and no later record in
+  force supersedes it for the clause in question. Any other record supersedes nothing; a forge
+  read that fails holds the row. This record itself binds only once the maintainer approves it
+  by name on #8656 and `ruling:` is re-linked to that comment.
 - **Exceptions.** A brief that declares an exception naming the rule keeps its clause. Until
   briefs gain an `exceptions:` key (a later step of #8653), an exception is a section in the
-  brief that names the rule and cites the maintainer's own-hand approval URL.
+  brief that names the rule's `DR-` id and cites the maintainer's own-hand approval as an
+  issue-comment URL passing registers-v1 §7.5 conditions 1 to 5. One that fails a condition is
+  no exception; one that cannot be read holds the row.
 - **Unchecked rules.** A rule that no tool checks yet still binds; the verifier judges it.
 
 The normative statements are in `docs/protected-paths.md`
