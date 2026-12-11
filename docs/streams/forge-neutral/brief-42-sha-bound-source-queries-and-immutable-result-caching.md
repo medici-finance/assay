@@ -5,6 +5,10 @@ why: "Reviewers and inspection jobs currently need local repository setup or rep
 wave: 10
 depends: ["forge-neutral/39", "forge-neutral/40"]
 unblocks: ["forge-neutral/43", "forge-neutral/44"]
+handoffs:
+  - consumer: forge-neutral/44
+    needs: "Exact-SHA FileAt/Diff/MergeBase answers that the reuse trial must reproduce unchanged in every arm"
+    contract: 1
 effort: L
 gate: human
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}

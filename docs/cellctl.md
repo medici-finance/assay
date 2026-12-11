@@ -2001,14 +2001,17 @@ is refused rather than launching codex against Anthropic with a provider the ope
 | `CELL_ROLE_SECRET_SURFACE` | the read-isolation surface the cell declares for its role secrets; only `container` is accepted this release. Unset, `host` (per-role OS identity launch is not built yet) or anything else binds no role secret: `check` reports a MISS and `desk` refuses |
 
 **Reserved key, not yet a lever: `CELL_DEV_ENV_FILE`.** It is kept out of the table above
-because `cellctl` does not read it yet: no surface binds the file until the design-decision
-record `DR-desk-containers-35` is approved, and the launcher behaviour (the
-`ASSAY_CELL_DEV_ENV_FILE` path, the coordinator's write verb and its change receipts) lands with
-brief desk-containers/37, which also makes it a lever. The key names the cell's one dev-env
+because `cellctl` does not read it yet. The design-decision record `DR-desk-containers-35` is
+approved: the file reaches only windows that can open no role secret, each surface proves the
+coordinator is its only writer, and the launcher pin is kept in one install file
+(`/etc/assay/launcher-pin` on Linux, `/private/etc/assay/launcher-pin` on macOS). No surface binds
+the file until the launcher behaviour (the `ASSAY_CELL_DEV_ENV_FILE` path, the launcher record,
+the coordinator's write verb and its change receipts) lands with brief desk-containers/37, which
+also makes it a lever. The key names the cell's one dev-env
 file, an absolute path outside every git checkout and worktree: `NAME=value` and `#` comment
 lines only, every name in the `DEVENV_[A-Z0-9_]+` namespace, every value dev-only and at least 8
-characters. The coordinator role is its only writer; worker, reviewer and verifier read it only;
-intake neither. A Verify row receives only the names its `Env` cell declares
+characters. The coordinator role is its only writer; worker, reviewer and verifier read it only,
+and only in a window that can open no role secret; intake neither. A Verify row receives only the names its `Env` cell declares
 (`service:<name>:<NAME>[,<NAME>…]`). It is read from `cell.env` only, never `defaults.env` or
 the launching shell. The contract is [`containers/secrets.md`](../containers/secrets.md) §4.5.
 

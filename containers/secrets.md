@@ -41,7 +41,7 @@ human decision, never a model self-clear.
 | Model endpoint + model selection | Runtime **env** | same as above | Never (non-secret, but still runtime-supplied — see §3). |
 | GitHub token (if a pre-minted one is used at all) | Runtime **env** | same as above | Never. |
 | Project role secret (a `service:<name>` Verify row's credential) | Mounted **file**, read-only, **worker and verifier containers only** | Native container cell (`cellctl`) bind at `/run/secrets/role-<service>`; `ASSAY_ROLE_SECRET_<SERVICE>_FILE` names the path (§4.4) | Never: neither the file nor the path variable. |
-| Cell dev-env file (dev-only values a Verify row declares by name) | One `NAME=value` **file** per cell, written by the coordinator role only, outside every checkout | Named by `cell.env` `CELL_DEV_ENV_FILE`; reaches a window as the path `ASSAY_CELL_DEV_ENV_FILE` only on a surface `DR-desk-containers-35` approves; a row receives only the `DEVENV_*` names it declares (§4.5) | Never: neither the file nor the path variable. |
+| Cell dev-env file (dev-only values a Verify row declares by name) | One `NAME=value` **file** per cell, written by the coordinator role only, outside every checkout | Named by `cell.env` `CELL_DEV_ENV_FILE`; reaches a window as the path `ASSAY_CELL_DEV_ENV_FILE` only in a window that can open no role secret, on a surface that proves the coordinator is the only writer (§4.5, `DR-desk-containers-35`); a row receives only the `DEVENV_*` names it declares (§4.5) | Never: neither the file nor the path variable. |
 
 The desks mint their own short-lived, per-role GitHub tokens **from the mounted
 PEM** at runtime (via `desktoken`); the PEM is therefore the root GitHub secret,
@@ -276,10 +276,9 @@ A cell keeps the dev-only values its Verify rows need (a local database host, a
 local API stub's port) in **one dev-env file per cell**, in place of a `.env`
 file per desk window. It is a separate, narrower class than a role secret
 (§4.4): it never carries a value that a role secret or the cell database
-passfile covers. The rules below are normative. The design-decision record
-`DR-desk-containers-35` adds the surface rule (the last subsection below), and
-it must exist, approved by the driver by name, before any surface binds the
-file.
+passfile covers. The rules below are normative. The surface rule, the proof of
+the coordinator-only writer and the launcher pin follow the design-decision
+record `DR-desk-containers-35`, approved by the driver by name.
 
 **Where it is named.** The cell's own `cell.env` key `CELL_DEV_ENV_FILE`, an
 absolute path. Never `defaults.env`, never the launching shell. The file lies
@@ -287,12 +286,14 @@ outside every git checkout and worktree.
 
 **Who writes and who reads.** The coordinator role (`the-desk`) is the only
 writer. Implementer (`worker-desk`), reviewer (`review-desk`) and verifier
-(`verify-desk`) roles read it only. Intake neither reads nor writes it: the
+(`verify-desk`) roles read it only, and only in a window that can open no role
+secret (the surface rule below). Intake neither reads nor writes it: the
 ruling does not name intake, and intake runs no Verify row. The verifier
 refuses a file that any role other than the coordinator can write.
 
 **Format.** `NAME=value` lines and `#` comment lines only. Every name matches
-`DEVENV_[A-Z0-9_]+` (the allow-list below). No shell expansion and no `export`.
+`DEVENV_[A-Z0-9_]+` (the `DEVENV_` part of the allow-list below). No shell
+expansion and no `export`.
 Values are dev-only and throwaway: a local database, a local API stub.
 Production values, role secrets, forge tokens, App keys, model keys and the
 cell database password are never placed in it. Every value is at least **8
@@ -300,17 +301,25 @@ characters** long: the coordinator's write verb refuses a shorter one, and
 admission refuses a row whose declared value is shorter, so every admitted
 value is long enough to redact.
 
-**Allow-list, deny by default.** A declarable name matches `DEVENV_[A-Z0-9_]+`
-and nothing else. No shell, dynamic loader, interpreter, forge client, git or
-Assay component reads a name in that namespace on its own, so a value the
-coordinator writes reaches a row only through a name the row's command reads
-explicitly (for example `PGHOST="$DEVENV_PGHOST" psql …`), where review sees
-it. Every other name refuses, which covers by construction: path and home
+**Allow-list, deny by default.** A declarable name matches `DEVENV_[A-Z0-9_]+`,
+or `ASSAY_TEST_[A-Z0-9_]+` except every name under `ASSAY_TEST_DOCKER_`, and
+nothing else. Only the `DEVENV_` part reaches this file. No shell, dynamic
+loader, interpreter, forge client, git or Assay component reads a name in the
+`DEVENV_` namespace on its own, so a value the coordinator writes reaches a row only
+through a name the row's command reads explicitly (for example
+`PGHOST="$DEVENV_PGHOST" psql …`), where review sees it. An `ASSAY_TEST_` name
+is the test-service exception (verifyrun-services/02, the
+[D1 amendment](https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987)):
+an admitted run adds back, after its scrub, the inherited value of each one a
+row's own `Env` cell declares, and only to that row. It is never written to or
+read from this file, so the coordinator cannot supply one; an
+`ASSAY_TEST_DOCKER_*` name points a row at a container engine and refuses,
+declared or not. Every other name refuses, which covers by construction: path and home
 (`PATH`, `HOME`, `XDG_CONFIG_HOME`); the dynamic loader (`LD_PRELOAD`,
 `LD_LIBRARY_PATH`, `DYLD_*`); interpreter options (`NODE_OPTIONS`,
 `PYTHONPATH`, `PERL5LIB`); tool configuration (`GH_CONFIG_DIR`, `GIT_*`, the
 four forge token variables, the shell-startup variables the verifier strips
-from a row); agent sockets (`SSH_AUTH_SOCK`); and every `ASSAY_*` name,
+from a row); agent sockets (`SSH_AUTH_SOCK`); and every other `ASSAY_*` name,
 `ASSAY_ROLE_SECRET_*` and `ASSAY_CELL_DEV_ENV_FILE` included. `statusgen
 --lint` refuses each of these in a Verify row's `Env` cell and names its class.
 The allow-list keeps the coordinator, a non-holding role, from steering what a
@@ -320,9 +329,11 @@ by itself keep the file away from a role-secret holder (see the surface rule).
 **Declared names.** A Verify row declares the names it needs in its `Env`
 cell, `service:<name>:<NAME>[,<NAME>…]` (`docs/brief-rules.md` rule 45). A row
 that declares no names receives none from the file. When the verifier admits a
-row, it passes only the declared names, records the declared names and the
-file's sha256 in the row's attestation, never a value, and redacts every
-admitted value from the captured output.
+row, it passes only the declared names the file supplies, records those names
+and the file's sha256 in the row's attestation, never a value, and redacts
+every admitted value from the captured output. A declared `ASSAY_TEST_` name
+does not come from the file: it takes the add-back path in the allow-list
+paragraph above.
 
 **Change receipts.** Every write appends a receipt: the time, the file's new
 sha256, the names added and the names removed. Never a value. Every write also
@@ -331,23 +342,133 @@ system's cryptographic random source, so the digest that receipts and
 attestations record is not a guessing oracle for a value (the reason §4.4's
 receipts record no hash of a role secret).
 
-**Surface rule: not yet bound.** How a cell proves that only the coordinator
-role can write the file, and how the file stays clear of role-secret holders,
-is the open question of the brief that wrote this section
+**Surface rule: kept away from every role-secret holder.** The design-decision
+record `DR-desk-containers-35`
+(`docs/streams/decisions/DR-desk-containers-35.md`) picks option 1 of the brief
+that wrote this section
 (`docs/streams/desk-containers/brief-35-cell-dev-env-file-contract.md`,
-`## Human decision`). Whatever `DR-desk-containers-35` picks meets both clauses
-of DR-desk-containers-34 that bind here: no non-holding identity (the
-coordinator is one) may write anything a holding window executes or reads as
-configuration, a writable mount shared with a holding container included; and
-a row that receives dev-env values must be unable to open a role secret, not
-only unaware of its path. Removing `ASSAY_ROLE_SECRET_*` variables from a row
-makes it unaware and is never claimed as that separation. The record also
-names how the verifier learns the coordinator's identity, and where any pin the
-verifier and the launcher both read is kept, as one source no role identity
-can write.
+`## Human decision`). **The file and its path reach only windows that can open
+no role secret (§4.4), and a row that declares names is admitted only in such a
+window.** Removing `ASSAY_ROLE_SECRET_*` variables from a row makes it unaware
+of a role secret's path, not unable to open the file; it is never claimed as
+this separation. Per surface:
 
-Until that record is approved, **no surface binds a dev-env file**: `cellctl`
-projects no path into any window, and a Verify row that declares names stays
+- **Container cell.** The file is mounted read-write only into the coordinator
+  container, and read-only only into containers that mount no role secret. A
+  worker or verifier container with a role secret mounted gets no dev-env mount
+  and no `ASSAY_CELL_DEV_ENV_FILE` path, so the coordinator's writable mount is
+  never shared with a holding container. Intake gets no mount and no path. A
+  cell that needs both kinds of row runs them in separate containers.
+- **Host cell.** The coordinator role's OS identity owns the file, and no other
+  role identity can write the file or its directory, by mode, owner or
+  access-control list. A host window that can open a role-secret file gets no
+  dev-env path. Role secrets bind on the container surface only today (§4.4);
+  withholding the path keeps a host window unaware of the file, not unable to
+  open it, so before any host surface binds a role secret the file must also
+  be made unreadable to every holder identity on that host by mode or
+  access-control list.
+- **One OS user, or no proof.** A cell whose role windows share one OS user
+  binds no dev-env file, and rows that declare names stay could-not-check. A
+  cell that cannot both keep the file away from every holder and prove the
+  coordinator-only writer on its surface binds no file.
+
+This meets both clauses of DR-desk-containers-34 that bind here, as written,
+and amends neither: no non-holding identity (the coordinator is one) writes
+anything a holding window executes or reads as configuration, because no
+holding window reads the file or shares the coordinator's writable mount; and a
+row that receives dev-env values cannot open a role secret, because it is
+admitted only in a window that can open none.
+
+**How the verifier learns the coordinator's identity.** Only from the launcher
+record (below): the launcher records, from the cell's identity map, the
+coordinator role's identity, on a container cell each role's mount mode for the
+file, and for every window the role-secret files it can reach. The verifier
+never learns any of these from the dev-env file, `cell.env`, the cells root,
+the worktree or a variable a window can set. A missing, unreadable or
+unanchored record refuses.
+
+**How each surface proves that only the coordinator can write.** *Writable only
+by its owner* means no identity but the owner holds, by a group or other mode
+bit or by any access-control entry, a right that can write, replace, rename or
+remove an entry (write, append, delete, delete-child, add-file,
+add-subdirectory, change permissions, change owner). Every check opens without
+following a symlink and runs on the opened descriptor, and anything it cannot
+determine refuses.
+
+- **Container cell:** the verifier's own mount of the file is read-only, and the
+  launcher record states that only the coordinator container mounts it
+  read-write. The verifier's own mount says nothing about the other roles'
+  mounts, so where the cell gives no such record the file refuses.
+- **Host cell:** the file's owner, read from the operating system, is the
+  coordinator identity the launcher record names; the file is writable only by
+  its owner; and every directory on its path, from the filesystem root down,
+  is owned by the system administrator, the launcher identity or the
+  coordinator and is writable only by its owner, with no sticky-bit exception.
+  A file owned by any other identity, or under a directory another identity
+  can write, refuses.
+- **Both surfaces:** the file, the launcher record, the anchor and every
+  directory above either lie on a filesystem kind on a compiled-in allow-list
+  of known local kinds whose reported owner and mode reflect who can write
+  them; an unknown kind, a network or user-space kind, and an allow-listed kind
+  mounted to ignore ownership each refuse.
+
+**Launcher record and its anchor.** The launcher writes, per window, the
+coordinator identity, the dev-env mount mode and the role-secret files the
+window can reach, as an identity that is none of the role identities, the
+coordinator's included. The record is trusted only through an anchor it does
+not supply: one record per launcher at a fixed name in the launcher anchor
+directory, never under `<cell>/state/` and never at a path from `cell.env`, the
+cells root or a variable. The anchor directory's owner and the record's owner,
+read from the operating system, must both equal the pinned launcher identity
+(below), never whichever identity happens to own the anchor; the record is
+writable only by its owner and is not a symlink; and every component from the
+filesystem root down to the anchor is owned by the system administrator or the
+pinned launcher identity, writable only by its owner, and not a symlink. A
+launcher that is a role identity, or is not the pinned identity, writes no
+record. On a container cell the launcher binds that one record file read-only
+into each verifier container at a fixed in-container path and into no other
+container, and the verifier checks that mount in place of an owner check. The
+verifier admits a row that declares names only when the record says the row's
+window binds no role secret and an open of every role-secret path the record
+lists fails from the row's environment.
+
+**Launcher pin: one install file.** The pin is the launcher identity and the
+launcher anchor directory's fixed absolute path. It is kept in **one install
+file**, never compiled in, and that file is the one source both the verifier
+and the launcher read; neither keeps a second copy. The install file's own path
+is fixed and compiled into both from one definition:
+
+| Platform | Install file |
+|---|---|
+| Linux | `/etc/assay/launcher-pin` |
+| macOS | `/private/etc/assay/launcher-pin` (`/etc` is a symlink there) |
+| Container cell, verifier container only | `/run/assay/launcher-pin`, a read-only file mount, checked as the record mount is |
+
+On a container cell the install file reaches only the verifier container. A
+platform with no path in this table (Windows today) binds no dev-env file. The
+install file is owned by the system administrator, writable only by its owner,
+not a symlink and on an allow-listed filesystem kind, and every directory on
+its path is owned by the system administrator, writable only by its owner, not
+a symlink and on an allow-listed filesystem kind, so neither a role identity
+nor the launcher identity can change the pin. Neither the pin nor the install
+file's path is ever read from a variable. An install file that is missing,
+unreadable or fails any of these checks refuses: the verifier admits no record
+and the launcher writes none. The filesystem allow-list stays compiled in, and
+grows only by a reviewed change. A launcher and a verifier whose sources
+disagree fail closed: each refuses what its own pin or list refuses, and the
+verifier admits only a record it accepts itself. The launcher identity and the
+anchor path of any particular install are install-time facts that each install
+writes into its install file; this document names only where they are kept and
+the checks they pass. The install file's format and the operator's provisioning
+of the launcher identity are built by briefs desk-containers/36 and
+desk-containers/37.
+
+**Until the launcher and admission land, nothing binds.** The record above is
+approved, but the launcher behaviour (desk-containers/37: the
+`ASSAY_CELL_DEV_ENV_FILE` projection, the launcher record, the write verb and
+its receipts) and the verifier's admission (desk-containers/36) are not built
+yet. Until both are, **no surface binds a dev-env file**: `cellctl` projects no
+path into any window, and a Verify row that declares names stays
 could-not-check. A credential channel is never opened by default. Per-desk
 `.env` files retire only once a surface binds the cell file.
 
