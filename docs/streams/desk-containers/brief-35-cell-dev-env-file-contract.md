@@ -26,7 +26,7 @@ gate-why: >-
 decision-trigger: creation
 issues: [6615]
 decision-issue: 6615
-ruling: "https://github.com/medici-finance/assay/issues/6615#issuecomment-7605974127"
+ruling: "https://github.com/medici-finance/assay/issues/6615#issuecomment-7606293197"
 design: DR-desk-containers-35
 delivery:
   - {in: "assay#7093", covers: partial, note: "the settled part only: the declared-names Env form and its deny-by-default lint, the section 4.5 file contract with the surface rule left open, and the CELL_DEV_ENV_FILE key documented as reserved; the surface option, DR-desk-containers-35 and Verify row 7 remain owed on the decision issue"}
@@ -185,7 +185,7 @@ coordinator-only writer per surface; a cell that cannot do both binds no file.
 Answered 2026-12-10, by the driver in their own login:
 https://github.com/medici-finance/assay/issues/6615#issuecomment-7599120535
 Restated 2026-12-11 naming this brief and its revision, the ruling the decision gate reads:
-https://github.com/medici-finance/assay/issues/6615#issuecomment-7605974127
+https://github.com/medici-finance/assay/issues/6615#issuecomment-7606293197
 
 Rule 48 requires an approved design-decision record before this brief or briefs 36 and 37
 leave `todo`. `DR-desk-containers-35` is written from the ruling, the amendment and that
