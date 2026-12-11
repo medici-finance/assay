@@ -1,0 +1,4 @@
+- `cellctl gc <cell> --run` now reclaims, on a terminal after the typed confirm: it runs the scratch sweep with apply, `cache clean` and `deskwt prune` in one command. The scheduled off-terminal apply stays held (#7280).
+- The scratch sweep reclaims Git data in acknowledged tasks and in finished tasks past the 24h handoff grace: verifier clones and scratch worktrees no longer pin tens of GiB indefinitely. Git data still keeps the build output of a task that never finished.
+- A desk session that exits 0 acknowledges its own scratch on close (`CELL_SCRATCH_ACK_ON_CLOSE`, default `on`), so interactive sessions no longer stay `pending` until the grace runs out.
+- The scratch sweep no longer fails with `permission denied` on read-only trees such as a task's private Go module cache.

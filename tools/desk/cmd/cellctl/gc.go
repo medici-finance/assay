@@ -17,9 +17,11 @@ package main
 // The state-changing forms §5 names, `gc --run` and `gc --apply <plan-id>`, are registered
 // and annotated cellop:state-changing, so they are refused off a terminal and in a desk
 // session, and on a terminal they go through the one apply path (cellopApply) and its typed
-// confirm. Apply itself is HELD: the driver's ruling on #7280 holds gc's apply until
-// cell-op-v1 specifies a non-interactive maintenance class, so every action of a gc plan
-// refuses at run time and nothing is reclaimed through gc.
+// confirm. Each confirmed action runs its target's existing guarded entry point for real:
+// the scratch sweep with apply, `cache <cell> clean`, and `deskwt prune --no-cache` per
+// root. `cellctl gc <cell> --run` is therefore the one command an operator runs to keep a
+// cell's disk clean. The scheduled, off-terminal apply stays held by the ruling on #7280
+// until cell-op-v1 specifies a non-interactive maintenance class.
 
 import (
 	"context"
@@ -277,24 +279,86 @@ func cmdGC(c *Cell, role string) int {
 	return code
 }
 
-// gcApplyHeld is the run-time answer of every gc plan action: apply is held by the ruling
-// on #7280. It is the only Run gc gives the apply path, so a confirmed apply reclaims nothing.
-const gcApplyHeld = "gc apply is held until cell-op-v1 specifies a non-interactive maintenance class (ruling on #7280); nothing was reclaimed"
+// gcApplyPrecondition is what every gc action records and re-measures. gc's targets each
+// decide at run time, under their own locks, what is safe to reclaim, so nothing measured
+// at plan time can make a later apply unsafe; the precondition only names the operation.
+var gcApplyPrecondition = cellop.Precondition{Key: "gc/apply", Value: "terminal"}
 
-// gcHeldPrecondition is what every gc action records and re-measures: nothing gc applies can
-// change between plan and apply, because nothing is applied.
-var gcHeldPrecondition = cellop.Precondition{Key: "gc/apply", Value: "held"}
-
-// gcVerb is gc's cell operation: its actions name the targets, and running one refuses.
+// gcVerb is gc's cell operation: its actions name the targets, and running one runs it.
 var gcVerb = cellopVerb{
 	Verb: "gc",
 	Measure: func(*Cell, cellop.Action) ([]cellop.Precondition, error) {
-		return []cellop.Precondition{gcHeldPrecondition}, nil
+		return []cellop.Precondition{gcApplyPrecondition}, nil
 	},
-	Run: func(*Cell, cellop.Action) (string, error) { return "", errors.New(gcApplyHeld) },
+	Run: func(c *Cell, a cellop.Action) (string, error) { return c.gcApplyAction(context.Background(), a.ID) },
 }
 
-// gcActions is the plan of a gc: one held action per target, built without running any.
+// gcApplyAction runs one target's state-changing form and returns its one-line summary.
+func (c *Cell) gcApplyAction(ctx context.Context, id string) (string, error) {
+	switch {
+	case id == "scratch":
+		p, err := c.scratchPolicy()
+		if err != nil {
+			return "", err
+		}
+		s, err := cellscratch.Open(filepath.Join(c.Dir, "run", "scratch"))
+		if err != nil {
+			return "", err
+		}
+		s.Label(c.Name, "cell")
+		s.Bind(ctx)
+		rep, err := sweepScratch(s, p, true)
+		err = errors.Join(err, s.Close())
+		summary := fmt.Sprintf("scratch: reclaimed %s of %s", humanBytes(rep.Reclaimed), humanBytes(rep.Bytes))
+		if rep.Partial {
+			summary += " (partial)"
+		}
+		return summary, err
+	case id == "go-cache":
+		p, err := c.cachePolicy()
+		if err != nil {
+			return "", err
+		}
+		if p == nil {
+			return "go-cache: skipped, CELL_GO_CACHE is off", nil
+		}
+		r, err := cellcache.Check(*p, false)
+		return "go-cache: " + r.Outcome, err
+	case strings.HasPrefix(id, "worktrees:"):
+		for _, root := range c.gcRoots() {
+			if "worktrees:"+root[0] != id {
+				continue
+			}
+			bin, err := c.gcDeskwtPath()
+			if err != nil {
+				return "", err
+			}
+			argv := []string{bin, "prune", "--repo", root[1], "--no-cache"}
+			env := c.deskHelperEnv(envUnset(os.Environ(), cellcache.EnvPolicy), "", "")
+			out, code, err := gcRunTool(ctx, argv, env, root[1])
+			if err == nil && code != 0 {
+				err = fmt.Errorf("deskwt prune exit %d: %s", code, lastLine([]byte(out)))
+			}
+			return id + ": " + lastLine([]byte(out)), err
+		}
+		return "", fmt.Errorf("%s: no such CELL_ROOTS checkout", id)
+	}
+	return "", fmt.Errorf("gc: unknown target %q", id)
+}
+
+// humanBytes renders a byte count for an apply summary.
+func humanBytes(n int64) string {
+	const gib, mib = 1 << 30, 1 << 20
+	switch {
+	case n >= gib:
+		return fmt.Sprintf("%.1f GiB", float64(n)/gib)
+	case n >= mib:
+		return fmt.Sprintf("%.1f MiB", float64(n)/mib)
+	}
+	return fmt.Sprintf("%d B", n)
+}
+
+// gcActions is the plan of a gc: one action per target, built without running any.
 func (c *Cell) gcActions() []cellop.Action {
 	ids := []string{"scratch", "go-cache"}
 	for _, r := range c.gcRoots() {
@@ -303,14 +367,14 @@ func (c *Cell) gcActions() []cellop.Action {
 	var actions []cellop.Action
 	for _, id := range ids {
 		actions = append(actions, cellop.Action{ID: id, Cell: c.Name,
-			Summary:       "gc " + id + " (apply held: ruling on #7280)",
-			Preconditions: []cellop.Precondition{gcHeldPrecondition}})
+			Summary:       "gc " + id,
+			Preconditions: []cellop.Precondition{gcApplyPrecondition}})
 	}
 	return actions
 }
 
 // gcRun is the verb's handler: --plan writes a plan, --apply <id> and --run go through the
-// one apply path (whose actions refuse, held), and the bare form is the dry-run report.
+// one apply path, and the bare form is the dry-run report.
 func gcRun(cmd *cobra.Command, c *Cell, role string) {
 	role = normalizeRole(role)
 	if role != "" && !valueIn(role, knownRoles) {

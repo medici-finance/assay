@@ -12,8 +12,12 @@ import (
 	"testing"
 )
 
+// An acknowledged task loses its Git data with the rest of its tree: the owner
+// attested the handoff, and verifier clones and scratch worktrees are disposable.
+// A successful task is removed whole; a failed one is compacted to its record and
+// tail, so a bare clone inside work goes and one beside work stays with the record.
 func TestScratchBareGit(t *testing.T) {
-	seed, revision := gitFixture(t)
+	seed, _ := gitFixture(t)
 	for _, location := range []string{"mirror", "nested/project.git", "outside-work"} {
 		for _, code := range []int{0, 23} {
 			for _, apply := range []bool{false, true} {
@@ -30,14 +34,17 @@ func TestScratchBareGit(t *testing.T) {
 					sourceGit(t, seed, "clone", "--bare", "--no-hardlinks", seed, target)
 					acknowledge(t, r)
 					finish(t, r, code)
-					for _, policy := range []Policy{DefaultPolicy(), {MaxAge: 0, MaxBytes: 0}} {
-						got := sweep(t, s, policy, apply)
-						if len(got.Entries) != 1 || got.Entries[0].Action != "keep" || got.Reclaimed != 0 {
-							t.Fatalf("bare Git data not preserved: %+v; HEAD exists=%v", got, exists(t, filepath.Join(target, "HEAD")))
-						}
-						if gotRevision := sourceGit(t, target, "rev-parse", "HEAD"); gotRevision != revision {
-							t.Fatal("Git revision changed")
-						}
+					got := sweep(t, s, DefaultPolicy(), apply)
+					want := "remove"
+					if code != 0 {
+						want = "compact"
+					}
+					if len(got.Entries) != 1 || got.Entries[0].Action != want || got.Partial {
+						t.Fatalf("acknowledged task with Git data not reclaimed: %+v", got)
+					}
+					stays := !apply || (code != 0 && location == "outside-work")
+					if gotHead := exists(t, filepath.Join(target, "HEAD")); gotHead != stays {
+						t.Fatalf("bare clone HEAD exists=%v, want %v: %+v", gotHead, stays, got)
 					}
 				})
 			}
@@ -45,12 +52,12 @@ func TestScratchBareGit(t *testing.T) {
 	}
 }
 
+// No Git marker shape, complete or damaged, keeps an acknowledged task.
 func TestScratchGitMarkers(t *testing.T) {
 	for _, marker := range []string{".git", ".GIT", "objects", "refs", "packed-refs", "reftable", "commondir", "none"} {
 		t.Run(marker, func(t *testing.T) {
 			s := scratchStore(t)
 			r := scratchRun(t, s)
-			// Partial or damaged metadata is protected without asking Git to parse it.
 			if err := os.WriteFile(filepath.Join(r.Work(), "HEAD"), []byte("fixture"), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -62,12 +69,8 @@ func TestScratchGitMarkers(t *testing.T) {
 			acknowledge(t, r)
 			finish(t, r, 0)
 			got := sweep(t, s, DefaultPolicy(), true)
-			if marker == "none" {
-				if got.Entries[0].Action != "remove" {
-					t.Fatal("ordinary HEAD output not disposable", got)
-				}
-			} else if got.Entries[0].Action != "keep" || got.Reclaimed != 0 || !exists(t, r.Work()) {
-				t.Fatal("Git marker shape not preserved", got)
+			if got.Entries[0].Action != "remove" || got.Reclaimed == 0 || exists(t, r.Work()) {
+				t.Fatal("acknowledged task kept for a Git marker", got)
 			}
 		})
 	}
@@ -131,7 +134,7 @@ func TestScratchGitKeepSites(t *testing.T) {
 			sites = append(sites, entry.Name()+":"+site)
 		}
 	}
-	want := []string{"store.go:Open:remove", "store.go:Store.Sweep:remove", "store.go:Store.measure:gitMarker", "store.go:Store.workRepo:gitMarker"}
+	want := []string{"store.go:Open:remove", "store.go:Store.Sweep:remove", "store.go:Store.measure:gitMarker"}
 	if !reflect.DeepEqual(sites, want) {
 		t.Fatal("unclassified Git cleanup site", sites)
 	}

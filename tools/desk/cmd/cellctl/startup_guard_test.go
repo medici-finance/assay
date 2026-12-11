@@ -49,8 +49,9 @@ func startupWalkSites(name string, src []byte) ([]string, error) {
 					case "Check":
 						// launchCacheClean is a launch's one clean after a
 						// reclaimable (#6117) or stale (#6593) deferral; its
-						// callers are pinned below.
-						if fn.Name.Name != "cmdCache" && fn.Name.Name != "resetCell" && fn.Name.Name != "launchCacheClean" {
+						// callers are pinned below. gcApplyAction is `gc --run`'s
+						// cache clean: explicit maintenance on a terminal, like cmdCache.
+						if fn.Name.Name != "cmdCache" && fn.Name.Name != "resetCell" && fn.Name.Name != "launchCacheClean" && fn.Name.Name != "gcApplyAction" {
 							bad = append(bad, name+":"+fn.Name.Name)
 						}
 					case "CheckRecorded", "Admit", "AdmitRecorded", "Wipe":

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,24 +39,43 @@ func TestGCTargetFailureIsolated(t *testing.T) {
 	}
 }
 
-// Every action of a gc plan refuses at run time, so a confirmed apply reclaims nothing; its
-// precondition re-measures unchanged, so the refusal is the held answer, not a stale plan.
+// Each action of a gc plan runs its target's state-changing form under apply: the scratch
+// sweep with apply, cache clean (skipped while the managed cache is off), and deskwt prune
+// without --dry-run. Its precondition re-measures unchanged, so a stored plan stays valid.
 //
 // regression: #5371
-func TestGCApplyHeld(t *testing.T) {
-	c := &Cell{Name: "fixture", Dir: t.TempDir(), Env: &Env{vals: map[string]string{"CELL_ROOTS": "o/r=/abs/repo"}}}
+func TestGCApply(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell stub")
+	}
+	bin := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(bin, "deskwt"), []byte("#!/bin/sh\nexit 0\n"), 0o755))
+	c := &Cell{Name: "fixture", Dir: t.TempDir(), Env: &Env{vals: map[string]string{"CELL_ROOTS": "o/r=/abs/repo", "DESK_TOOLS_BIN": bin}}}
+	must(t, os.MkdirAll(filepath.Join(c.Dir, "run", "scratch"), 0o700))
+	var argvs [][]string
+	orig := gcRunTool
+	gcRunTool = func(_ context.Context, argv, _ []string, _ string) (string, int, error) {
+		argvs = append(argvs, argv)
+		return "prune: fixture done\n", 0, nil
+	}
+	t.Cleanup(func() { gcRunTool = orig })
 	actions := c.gcActions()
 	if len(actions) != 3 || actions[2].ID != "worktrees:o/r" {
 		t.Fatalf("gc plan actions = %+v", actions)
 	}
+	want := map[string]string{"scratch": "scratch: reclaimed", "go-cache": "go-cache: skipped", "worktrees:o/r": "worktrees:o/r: prune: fixture done"}
 	for _, a := range actions {
 		got, err := gcVerb.Measure(c, a)
 		if err != nil || len(got) != 1 || got[0] != a.Preconditions[0] {
 			t.Fatalf("%s re-measures %v %v, planned %v", a.ID, got, err, a.Preconditions)
 		}
-		if out, err := gcVerb.Run(c, a); err == nil || !strings.Contains(err.Error(), "held") || out != "" {
-			t.Fatalf("%s ran under apply: %q %v", a.ID, out, err)
+		out, err := gcVerb.Run(c, a)
+		if err != nil || !strings.HasPrefix(out, want[a.ID]) {
+			t.Fatalf("%s under apply: %q %v, want prefix %q", a.ID, out, err, want[a.ID])
 		}
+	}
+	if len(argvs) != 1 || slices.Contains(argvs[0], "--dry-run") || !slices.Contains(argvs[0], "--no-cache") {
+		t.Fatalf("deskwt prune under apply ran %v, want one prune without --dry-run", argvs)
 	}
 }
 

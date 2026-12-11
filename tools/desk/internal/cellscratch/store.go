@@ -625,7 +625,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 		// opens the very directories this plan inspected.
 		seen := pins{}
 		pinErr := s.pin(seen, e.Name())
-		size, allGit, sizeErr := s.measure(e.Name())
+		size, _, sizeErr := s.measure(e.Name())
 		// Only the bound running out on a pinned entry is contained; a pin failure,
 		// an identity change or a stopped walk still fails the whole plan closed.
 		overLimit := pinErr == nil && errors.Is(sizeErr, deskkit.ErrScanLimit)
@@ -650,20 +650,18 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 				row.Reason = "live or unavailable execution lease"
 			} else {
 				var work int64
-				var git bool
 				walkErr := s.pin(seen, r.ID+"/work")
 				if r.State != "resumable" {
-					if _, e := s.receipt(r.ID); e == nil && !allGit && sizeErr == nil {
+					if _, e := s.receipt(r.ID); e == nil && sizeErr == nil {
 						var measureErr error
-						work, git, measureErr = s.measure(r.ID + "/work")
+						work, _, measureErr = s.measure(r.ID + "/work")
 						walkErr = errors.Join(walkErr, measureErr)
 					}
 				}
 				_, receiptErr := s.receipt(e.Name())
-				// An abandoned task's Git data is judged per work entry by
-				// abandonedBuild, so build output beside a worktree can go while
-				// the worktree stays; every other task keeps its whole tree.
-				abandoned := receiptErr != nil && r.State != "resumable"
+				// Git data does not hold an acknowledged task: its owner attested the
+				// handoff, so the whole tree goes, clones and worktrees included. An
+				// unacknowledged task's Git data is judged by abandonedBuild.
 				switch {
 				case overLimit && walkErr == nil:
 					row.Reason = overLimitReason
@@ -671,8 +669,6 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 				case sizeErr != nil || walkErr != nil:
 					row.Reason = "could-not-check tree"
 					errs = append(errs, errors.Join(sizeErr, walkErr))
-				case (git || allGit) && !abandoned:
-					row.Reason = "possible Git data present; retained for its owner"
 				case r.State == "resumable":
 					row.Reason = "resumable task"
 				case receiptErr != nil:
@@ -680,8 +676,6 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 					build, n, whole, more, buildErr := s.abandonedBuild(r, p, seen)
 					if errors.Is(buildErr, errNotRealDir) {
 						row.Reason = "workspace is not a real directory; retained"
-					} else if errors.Is(buildErr, errWorkRepo) {
-						row.Reason = "work dir is a Git repository; retained for its owner"
 					} else if buildErr != nil {
 						row.Reason = "could-not-check abandoned build output"
 						errs = append(errs, buildErr)
@@ -789,10 +783,11 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 			errs = append(errs, err)
 			continue
 		}
-		// Revalidate Git retention under the task lease, outside admission's
-		// root lock. No legitimate writer can acquire this task meanwhile. An
-		// abandoned task is rechecked per planned entry, as it was planned; any
-		// planned entry now holding Git data, or uninspectable, keeps the task.
+		// Revalidate the tree under the task lease, outside admission's root
+		// lock. No legitimate writer can acquire this task meanwhile. Every
+		// planned path must still be inspectable. Git data keeps only the
+		// build-output candidate of a task that never finished: an acknowledged
+		// task, or a finished one past its handoff grace, loses its Git data too.
 		recheck := []string{c.r.ID}
 		if build {
 			recheck = c.build
@@ -803,10 +798,7 @@ func (s *Store) Sweep(p Policy, apply bool) (rep Report, err error) {
 			_, found, e := s.measure(next)
 			git, checkErr = git || found, errors.Join(checkErr, e)
 		}
-		if build && c.whole {
-			repo, e := s.workRepo(c.r.ID + "/work")
-			git, checkErr = git || repo, errors.Join(checkErr, e)
-		}
+		git = git && build && !c.whole
 		if checkErr != nil || git {
 			row.Action, row.Reason = "keep", "Git retention or unknown tree at deletion"
 			if checkErr != nil {
@@ -970,18 +962,14 @@ func (s *Store) measure(name string) (int64, bool, error) {
 // execution lease, so its owner is dead; the child group must be reaped or proved
 // empty. A finished task (failed, or pending a handoff that never came) qualifies
 // once quiet past HandoffGrace, and every entry directly under work/ is a candidate
-// (whole). A task that never finished qualifies at the retention age, and only
-// entries whose name buildOutput accepts are candidates. Either way an entry
-// qualifies only when nothing inside it is Git data, and symlinked entries are
-// skipped. An entry that cannot be inspected fails the whole plan closed. Each
-// entry's identity is pinned in seen before it is measured, and work's identity is
+// (whole), Git data included: verifier clones and scratch worktrees are disposable,
+// and work that mattered was pushed before the session ended. A task that never
+// finished qualifies at the retention age, and only entries whose name buildOutput
+// accepts and that hold no Git data are candidates. Symlinked entries are skipped.
+// An entry that cannot be inspected fails the whole plan closed. Each entry's
+// identity is pinned in seen before it is measured, and work's identity is
 // verified against seen. The record, the receipt and the output tail are never
 // candidates.
-//
-// Git data is judged per entry, except that a finished task's work dir that is itself
-// a Git repository (workRepo) is kept whole: a bare repository's objects, refs and
-// config are not separate entries to reclaim around its HEAD, and a checkout's
-// working files stay with its .git. That returns errWorkRepo.
 //
 // At most inventoryLimit entries are examined (pinned) per task per sweep, so the
 // retained candidate state stays within the maintenance budget however wide work is.
@@ -1024,15 +1012,6 @@ func (s *Store) abandonedBuild(r Record, p Policy, seen pins) ([]string, int64, 
 	if err != nil {
 		return nil, 0, false, false, err
 	}
-	if whole {
-		repo, err := s.workRepo(r.ID + "/work")
-		if err != nil {
-			return nil, 0, false, false, err
-		}
-		if repo {
-			return nil, 0, false, false, errWorkRepo
-		}
-	}
 	f, err := s.root.Open(r.ID + "/work")
 	if err != nil {
 		return nil, 0, false, false, err
@@ -1061,7 +1040,7 @@ func (s *Store) abandonedBuild(r Record, p Policy, seen pins) ([]string, int64, 
 			if err != nil {
 				return nil, 0, false, false, err
 			}
-			if git {
+			if git && !whole {
 				continue
 			}
 			build = append(build, r.ID+"/work/"+e.Name())
@@ -1075,38 +1054,6 @@ func (s *Store) abandonedBuild(r Record, p Policy, seen pins) ([]string, int64, 
 		}
 		if err := s.stopped(); err != nil {
 			return nil, 0, false, false, err
-		}
-	}
-}
-
-var errWorkRepo = errors.New("work dir is a Git repository")
-
-// workRepo reports whether the work dir itself carries a Git marker: a .git entry, or
-// a HEAD beside repository storage (a bare repository at the work root). It pages
-// through the whole listing and retains nothing, so a marker past the first batch of
-// a wide work dir is still found. Any listing error fails the plan closed.
-func (s *Store) workRepo(work string) (bool, error) {
-	f, err := s.root.Open(work)
-	if err != nil {
-		return false, err
-	}
-	defer f.Close()
-	for {
-		entries, err := f.ReadDir(s.inventoryLimit())
-		for _, e := range entries {
-			marked, markErr := s.gitMarker(work+"/"+e.Name(), e.Name())
-			if markErr != nil || marked {
-				return marked, markErr
-			}
-		}
-		if err == io.EOF || err == nil && len(entries) == 0 {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		if err := s.stopped(); err != nil {
-			return false, err
 		}
 	}
 }
@@ -1238,7 +1185,7 @@ func (s *Store) removeConfined(target string, seen pins) error {
 			break
 		}
 		for _, e := range page {
-			err = errors.Join(err, r.RemoveAll(e.Name()))
+			err = errors.Join(err, removeAllWritable(r, e.Name()))
 		}
 		if err == nil {
 			err = s.stopped()
@@ -1249,6 +1196,50 @@ func (s *Store) removeConfined(target string, seen pins) error {
 		return err
 	}
 	return removeEmptyDir(parent, leaf)
+}
+
+// removeAllWritable is RemoveAll inside r that also clears read-only directories.
+// Go's module cache marks its directories 0555 on purpose, so a task that set its
+// own GOMODCACHE leaves a tree RemoveAll cannot empty (permission denied). When the
+// first attempt fails, every directory still under name is made owner-writable
+// through r (confined: no link is followed out of the root), as is the directory r
+// itself, and removal is retried once. Only directories are changed; a file's own
+// mode never blocks its unlink.
+func removeAllWritable(r *os.Root, name string) error {
+	err := r.RemoveAll(name)
+	if err == nil || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	// The directory being emptied (r itself) needs its write bit to unlink name.
+	if st, statErr := r.Stat("."); statErr == nil && st.Mode().Perm()&0o700 != 0o700 {
+		if chErr := r.Chmod(".", st.Mode().Perm()|0o700); chErr != nil {
+			return errors.Join(err, chErr)
+		}
+	}
+	walkErr := fs.WalkDir(r.FS(), name, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			// An unreadable directory is made owner-accessible; the second
+			// RemoveAll lists it again. Its children are not walked here.
+			if d != nil && d.IsDir() {
+				_ = r.Chmod(p, 0o700)
+			}
+			return nil
+		}
+		if d.IsDir() {
+			info, infoErr := d.Info()
+			if infoErr != nil {
+				return infoErr
+			}
+			if info.Mode().Perm()&0o700 != 0o700 {
+				return r.Chmod(p, info.Mode().Perm()|0o700)
+			}
+		}
+		return nil
+	})
+	if walkErr != nil {
+		return errors.Join(err, walkErr)
+	}
+	return r.RemoveAll(name)
 }
 
 // gitMarker is a conservative filesystem classifier, not repository admission.

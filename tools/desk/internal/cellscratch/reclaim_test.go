@@ -3,6 +3,7 @@ package cellscratch
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,8 +27,8 @@ func finishedOld(t *testing.T, s *Store, code int) *Run {
 }
 
 // A failed or reaped task that never got a receipt loses its whole work dir once
-// quiet past the handoff grace, not only build-named output; its record and tail stay,
-// and Git data inside work still keeps that entry.
+// quiet past the handoff grace, not only build-named output, Git data included; its
+// record and tail stay.
 //
 // regression: #5560
 func TestScratchFinishedWork(t *testing.T) {
@@ -55,8 +56,8 @@ func TestScratchFinishedWork(t *testing.T) {
 			}
 		}
 	}
-	if !exists(t, filepath.Join(failed.Work(), "repo", "main.go")) {
-		t.Fatal("Git-holding work entry reclaimed")
+	if exists(t, filepath.Join(failed.Work(), "repo")) {
+		t.Fatal("Git-holding work entry kept past the handoff grace")
 	}
 	if !exists(t, filepath.Join(fresh.Work(), "notes.txt")) {
 		t.Fatal("task inside its handoff grace reclaimed")
@@ -200,69 +201,74 @@ func TestScratchFinishedLinkAtDelete(t *testing.T) {
 	}
 }
 
-// A finished task whose work dir is itself a Git repository keeps the whole work dir
-// on the reclaim-work path: a bare repository's objects, refs and config are not
-// separate entries to reclaim around HEAD, and a checkout's working files stay with
-// its .git. The marker is found however wide work is, not only in the first batch.
+// A finished task whose work dir is itself a Git repository loses it too once past
+// the handoff grace: the repository's entries are reclaimed like any other, a wide
+// work dir one bounded batch per sweep, and the record and tail stay.
 //
 // regression: #5560
-func TestScratchRootRepoKept(t *testing.T) {
+func TestScratchRootRepoReclaimed(t *testing.T) {
 	s := scratchStore(t)
 	bare, checkout, plain := finishedOld(t, s, 0), finishedOld(t, s, 1), finishedOld(t, s, 0)
-	bareFiles := []string{"HEAD", "config", "objects/aa/obj", "refs/heads/main"}
-	checkoutFiles := []string{".git/HEAD", ".git/objects/aa/obj", "main.go"}
-	plantFiles(t, bare.Work(), bareFiles...)
-	plantFiles(t, checkout.Work(), checkoutFiles...)
+	plantFiles(t, bare.Work(), "HEAD", "config", "objects/aa/obj", "refs/heads/main")
+	plantFiles(t, checkout.Work(), ".git/HEAD", ".git/objects/aa/obj", "main.go")
 	for i := 0; i < 12; i++ {
 		plantFiles(t, bare.Work(), fmt.Sprintf("top-%02d", i))
 		plantFiles(t, checkout.Work(), fmt.Sprintf("top-%02d", i))
 	}
 	t.Setenv("ASSAY_MAINTENANCE_ENTRY_LIMIT", "12")
-	rows := rowsByID(sweep(t, s, DefaultPolicy(), true))
-	for _, c := range []struct {
-		r     *Run
-		files []string
-	}{{bare, bareFiles}, {checkout, checkoutFiles}} {
-		if row := rows[c.r.Record.ID]; row.Action != "keep" || row.Reason != "work dir is a Git repository; retained for its owner" {
-			t.Fatalf("repository work root reclaimed: %+v", row)
+	for pass := 0; pass < 4; pass++ {
+		sweep(t, s, DefaultPolicy(), true)
+	}
+	for _, r := range []*Run{bare, checkout, plain} {
+		left, err := os.ReadDir(r.Work())
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
 		}
-		for _, f := range append(c.files, "notes.txt", "top-11") {
-			if !exists(t, filepath.Join(c.r.Work(), f)) {
-				t.Fatal("repository work root lost", c.r.Record.ID, f)
+		if len(left) != 0 {
+			t.Fatalf("finished task %s kept work entries past the handoff grace: %d left", r.Record.ID, len(left))
+		}
+		for _, kept := range []string{"record.json", "diagnostic.txt"} {
+			if !exists(t, filepath.Join(s.Path, r.Record.ID, kept)) {
+				t.Fatal("finished task lost its record or tail", kept)
 			}
 		}
 	}
-	if row := rows[plain.Record.ID]; row.Action != "reclaim-work" {
-		t.Fatalf("plain finished task not reclaimed: %+v", row)
-	}
 }
 
-// A finished task's work dir that becomes a repository after planning (a bare layout
-// written at its root) is caught again right before removal and kept whole.
-//
-// regression: #5560
-func TestScratchRootRepoAtDelete(t *testing.T) {
-	s := scratchStore(t)
-	older, later := finishedOld(t, s, 1), finishedOld(t, s, 0)
-	backdate(t, s, older, time.Hour)
-	original, once := s.remove, false
-	s.remove = func(path string, seen pins) error {
-		if !once {
-			once = true
-			plantFiles(t, later.Work(), "HEAD", "objects/aa/obj", "refs/heads/main")
-		}
-		return original(path, seen)
-	}
-	rows := rowsByID(sweep(t, s, DefaultPolicy(), true))
-	if rows[older.Record.ID].Action != "reclaim-work" {
-		t.Fatal("unchanged finished task was not reclaimed", rows[older.Record.ID])
-	}
-	if row := rows[later.Record.ID]; row.Action != "keep" || row.Reason != "Git retention or unknown tree at deletion" {
-		t.Fatal("repository written at the work root not caught at deletion", row)
-	}
-	for _, kept := range []string{"notes.txt", "checkout-copy/main.go", "objects/aa/obj"} {
-		if !exists(t, filepath.Join(later.Work(), kept)) {
-			t.Fatal("work root repository lost an entry after its recheck", kept)
-		}
+// A task whose work holds a read-only tree, as a private GOMODCACHE leaves (Go marks
+// module directories 0555), is still reclaimed: removal clears the directories'
+// write bits and retries instead of failing with permission denied every sweep.
+func TestScratchReadOnlyTreeReclaimed(t *testing.T) {
+	for _, acked := range []bool{true, false} {
+		t.Run(fmt.Sprintf("acknowledged-%t", acked), func(t *testing.T) {
+			s := scratchStore(t)
+			var r *Run
+			if acked {
+				r = scratchRun(t, s)
+				acknowledge(t, r)
+				finish(t, r, 0)
+			} else {
+				r = finishedOld(t, s, 0)
+			}
+			mod := filepath.Join(r.Work(), "modcache", "example.com", "m@v1.0.0")
+			plantFiles(t, mod, "go.mod", "sub/a.go")
+			for _, dir := range []string{filepath.Join(mod, "sub"), mod, filepath.Dir(mod), filepath.Join(r.Work(), "modcache")} {
+				if err := os.Chmod(dir, 0o555); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(func() {
+				_ = filepath.WalkDir(r.Work(), func(p string, d fs.DirEntry, err error) error {
+					if err == nil && d.IsDir() {
+						_ = os.Chmod(p, 0o700)
+					}
+					return nil
+				})
+			})
+			got := sweep(t, s, DefaultPolicy(), true)
+			if got.Partial || got.Reclaimed == 0 || exists(t, filepath.Join(r.Work(), "modcache")) {
+				t.Fatalf("read-only tree not reclaimed: %+v", got)
+			}
+		})
 	}
 }
