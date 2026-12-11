@@ -17,11 +17,26 @@ RUN chmod 0755 /opt/assay/codex \
     && test -d "$voice" \
     && rm -rf "$voice" \
     && ln -s /opt/assay/codex/node_modules/.bin/codex /usr/local/bin/codex
+# /work belongs to the checkout. Runtime settings and tool caches belong
+# to the job's private home, including when the checkout is read-only.
+ENV HOME=/var/lib/assay-codex
+ENV CODEX_HOME=${HOME}/.codex \
+    XDG_CONFIG_HOME=${HOME}/.config \
+    XDG_CACHE_HOME=${HOME}/.cache \
+    XDG_DATA_HOME=${HOME}/.local/share \
+    XDG_STATE_HOME=${HOME}/.local/state \
+    GOPATH=${HOME}/go \
+    GOCACHE=${HOME}/.cache/go-build \
+    NPM_CONFIG_PREFIX=${HOME}/.npm-global
+RUN install -d -m 0700 -o desk -g desk "$HOME" "$CODEX_HOME" "$XDG_CONFIG_HOME"
 ENV GODEBUG=multipathtcp=0
 ENV PATH=/usr/local/bin:/usr/local/go/bin:/usr/bin:/bin
 LABEL org.opencontainers.image.title="Assay Codex runtime" \
       org.opencontainers.image.description="Non-interactive Codex for Assay worker and review jobs"
 USER desk
-RUN codex --version && codex exec --help >/dev/null
+RUN for dir in "$HOME" "$CODEX_HOME" "$XDG_CONFIG_HOME"; do \
+        test "$(realpath -e "$dir")" = "$dir" && test -w "$dir" || exit 1; \
+    done \
+    && codex --version && codex exec --help >/dev/null
 ENTRYPOINT ["/usr/local/bin/codex"]
 CMD ["--help"]

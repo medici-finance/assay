@@ -181,6 +181,7 @@ def build_images(root, version, source, prefix, verify_image, artifacts, out, pu
     for name, ref, platform in checks:
         check_version(name, ref, platform, version)
     check_runner(root, runner_refs["linux/amd64"], "linux/amd64")
+    check_codex_home(refs["codex-runtime"])
     check_deskd(refs["deskd"], source)
     for name in ("desk-base", *DESKS, "codex-runtime", "deskd"):
         run("sh", root / "containers/scripts/layer-secret-scan.sh", refs[name])
@@ -223,6 +224,17 @@ def check_version(name, ref, platform, version):
               "--entrypoint", "statusgen", ref, "--version", capture=True).strip()
     if got != version:
         raise ValueError(f"{name} statusgen version {got!r} != {version}")
+
+
+def check_codex_home(ref):
+    """The documented mounts depend on private job settings living outside /work."""
+    env = json.loads(run("docker", "image", "inspect", "--format", "{{json .Config.Env}}",
+                         ref, capture=True))
+    for key, path in (("HOME", "/var/lib/assay-codex"), ("CODEX_HOME", "/var/lib/assay-codex/.codex"),
+                      ("XDG_CONFIG_HOME", "/var/lib/assay-codex/.config")):
+        entries = [entry for entry in env if entry.partition("=")[0] == key]
+        if entries != [f"{key}={path}"]:
+            raise ValueError(f"codex-runtime {key} must be set exactly once to {path}")
 
 
 def check_deskd(ref, source):

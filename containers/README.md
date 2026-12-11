@@ -328,11 +328,15 @@ upgrade changes the digest, so the scan fails until the new executable is
 corroborated and ruled on again. `scripts/layer-secret-scan.codex.test.sh` proves the other cases
 still fail.
 
-Run each role in a separate Job with its own writable Codex home, its own
-runtime authentication and a workspace at /work. For a review mount a checkout
-read-only and use container arguments `exec --sandbox read-only -`. For a worker
-mount its own disposable checkout writable and use `exec --sandbox workspace-write -`.
-Supply the task on standard input. Keep forge publishing credentials in the
-separate process responsible for the forge operation. The image runs the model
+Mount the checkout at `/work`. Give each Job a separate private writable home
+at `/var/lib/assay-codex` for UID 999. Prepare its `.codex` and `.config` directories for
+that user when mounting an empty volume. The image sets `CODEX_HOME` to
+`/var/lib/assay-codex/.codex` and `XDG_CONFIG_HOME` to `/var/lib/assay-codex/.config`. Keep the
+home volume separate from the checkout and provide each role its own Codex
+authentication. For review, mount the checkout read-only and pass
+`exec --sandbox read-only -`. For a worker, mount a writable disposable
+checkout and pass `exec --sandbox workspace-write -`. Supply the task on
+standard input. Keep forge credentials, including `GH_TOKEN` and
+`GITHUB_TOKEN`, in the separate publishing process. The image runs the model
 step. Job scheduling, evidence collection and the ready transition belong to
 the calling workflow.

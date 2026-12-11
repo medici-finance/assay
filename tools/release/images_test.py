@@ -1124,6 +1124,14 @@ if args[:3] == ['buildx', 'imagetools', 'create']:
     tags[ref] = digest('drift') if mode == 'tag-drift' else args[-1].split('@')[1]
     with open(os.environ['TAGS'], 'w') as f: json.dump(tags, f)
     sys.exit(0)
+if args[:4] == ['image', 'inspect', '--format', '{{json .Config.Env}}']:
+    assert '/codex-runtime:' in args[-1]
+    env = {'HOME': '/var/lib/assay-codex', 'CODEX_HOME': '/var/lib/assay-codex/.codex', 'XDG_CONFIG_HOME': '/var/lib/assay-codex/.config'}
+    if mode.startswith('workspace-'):
+        env[mode.removeprefix('workspace-')] = '/work/config'
+    if mode.startswith('missing-'):
+        del env[mode.removeprefix('missing-')]
+    print(json.dumps([k + '=' + v for k, v in env.items()])); sys.exit(0)
 if args[:2] == ['image', 'inspect'] and args[3] == '{{json .Config}}':
     user = {'deskd-root-user': '0:0', 'deskd-named-user': 'deskd', 'deskd-no-user': ''}.get(mode, '65532:65532')
     revision = 'b'*40 if mode == 'deskd-wrong-revision' else 'a'*40
@@ -1316,6 +1324,17 @@ if args[:2] == ['image', 'inspect']:
                 self.assertIn(mode, result.stderr)
                 self.assertFalse(any('"push"' in s for s in self.recorded()))
                 self.assertFalse((self.out / 'release-images.json').exists())
+
+    def test_codex_runtime_home_checked_before_publish(self):
+        for problem in ('missing', 'workspace'):
+            for key in ('HOME', 'CODEX_HOME', 'XDG_CONFIG_HOME'):
+                with self.subTest(problem=problem, key=key):
+                    case = self.fresh()
+                    result = case.invoke(publish=True, mode=f'{problem}-{key}')
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f'codex-runtime {key} must be', result.stderr)
+                    self.assertFalse(any(s.startswith('["push"') for s in case.recorded()))
+                    self.assertFalse((case.out / 'release-images.json').exists())
 
     def test_dry_build_never_pushes_or_writes_pinnable_refs(self):
         result = self.invoke()
