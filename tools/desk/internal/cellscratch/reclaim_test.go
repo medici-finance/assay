@@ -280,3 +280,18 @@ func TestScratchReadOnlyTreeReclaimed(t *testing.T) {
 		})
 	}
 }
+
+// The owner-writable retry widens only the owner's bits: setuid, setgid and
+// sticky survive, and group/other bits are untouched.
+func TestScratchOwnerRWXKeepsSpecialBits(t *testing.T) {
+	for in, want := range map[fs.FileMode]fs.FileMode{
+		0o555:                                 0o755,
+		0o555 | fs.ModeSticky:                 0o755 | fs.ModeSticky,
+		0o500 | fs.ModeSetgid | fs.ModeSetuid: 0o700 | fs.ModeSetgid | fs.ModeSetuid,
+		fs.ModeDir | 0o555:                    0o755,
+	} {
+		if got := ownerRWX(in); got != want {
+			t.Fatalf("ownerRWX(%v) = %v, want %v", in, got, want)
+		}
+	}
+}

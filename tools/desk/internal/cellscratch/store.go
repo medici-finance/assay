@@ -1211,10 +1211,16 @@ func withWritableParent(parent *os.Root, unlink func() error) error {
 	if statErr != nil || st.Mode().Perm()&0o700 == 0o700 {
 		return err
 	}
-	if chErr := parent.Chmod(".", st.Mode().Perm()|0o700); chErr != nil {
+	if chErr := parent.Chmod(".", ownerRWX(st.Mode())); chErr != nil {
 		return errors.Join(err, chErr)
 	}
 	return unlink()
+}
+
+// ownerRWX is m with owner rwx added and setuid, setgid and sticky kept: Perm()
+// alone would clear those bits on a chmod.
+func ownerRWX(m fs.FileMode) fs.FileMode {
+	return m&(fs.ModePerm|fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky) | 0o700
 }
 
 // removeAllWritable is RemoveAll inside r that also clears read-only directories.
@@ -1231,7 +1237,7 @@ func removeAllWritable(r *os.Root, name string) error {
 	}
 	// The directory being emptied (r itself) needs its write bit to unlink name.
 	if st, statErr := r.Stat("."); statErr == nil && st.Mode().Perm()&0o700 != 0o700 {
-		if chErr := r.Chmod(".", st.Mode().Perm()|0o700); chErr != nil {
+		if chErr := r.Chmod(".", ownerRWX(st.Mode())); chErr != nil {
 			return errors.Join(err, chErr)
 		}
 	}
@@ -1250,7 +1256,7 @@ func removeAllWritable(r *os.Root, name string) error {
 				return infoErr
 			}
 			if info.Mode().Perm()&0o700 != 0o700 {
-				return r.Chmod(p, info.Mode().Perm()|0o700)
+				return r.Chmod(p, ownerRWX(info.Mode()))
 			}
 		}
 		return nil

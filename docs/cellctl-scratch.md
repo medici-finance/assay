@@ -201,7 +201,8 @@ Go marks module-cache directories read-only (0555), so a task that set its own
 `GOMODCACHE` used to fail removal with `permission denied` on every sweep. When a
 removal fails that way, the sweep makes the directories under the entry, and the
 directory being emptied, owner-writable through the same confined `os.Root` and
-retries once. File modes are never changed.
+retries once. A directory's mode is only widened for its owner (setuid, setgid and
+sticky are kept); file modes are never changed.
 
 ## Quality-history investigation
 
