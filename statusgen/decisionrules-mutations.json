@@ -1,0 +1,107 @@
+{
+  "test": "go test . -run 'TestDecisionRule' -count=1 -timeout 300s",
+  "control": {
+    "name": "CONTROL — rules: lint not wired into the decision-register lint",
+    "file": "designgate.go",
+    "old": "problems = append(problems, decisionRuleProblems(entries, label)...)",
+    "new": "_ = decisionRuleProblems"
+  },
+  "mutations": [
+    {
+      "name": "missing-id check disabled",
+      "file": "decisionrules.go",
+      "old": "case rid == \"\":\n\t\t\t\tadd(\"id is required",
+      "new": "case false:\n\t\t\t\tadd(\"id is required"
+    },
+    {
+      "name": "invalid-id check disabled",
+      "file": "decisionrules.go",
+      "old": "case !ruleIDRe.MatchString(rid):",
+      "new": "case false && !ruleIDRe.MatchString(rid):"
+    },
+    {
+      "name": "duplicate-id check disabled",
+      "file": "decisionrules.go",
+      "old": "case seen[rid]:",
+      "new": "case false && seen[rid]:"
+    },
+    {
+      "name": "missing-statement check disabled",
+      "file": "decisionrules.go",
+      "old": "case stmt == \"\":",
+      "new": "case false:"
+    },
+    {
+      "name": "one-line statement check disabled",
+      "file": "decisionrules.go",
+      "old": "case strings.ContainsAny(stmt, \"\\r\\n\"):",
+      "new": "case false:"
+    },
+    {
+      "name": "both check: and judged: accepted",
+      "file": "decisionrules.go",
+      "old": "case r.Check != nil && r.Judged != nil:",
+      "new": "case false:"
+    },
+    {
+      "name": "neither check: nor judged: accepted",
+      "file": "decisionrules.go",
+      "old": "case r.Check == nil && r.Judged == nil:",
+      "new": "case false:"
+    },
+    {
+      "name": "empty check: accepted",
+      "file": "decisionrules.go",
+      "old": "case r.Check != nil && strings.TrimSpace(*r.Check) == \"\":",
+      "new": "case false:"
+    },
+    {
+      "name": "judged: value other than prose accepted",
+      "file": "decisionrules.go",
+      "old": "case r.Judged != nil && strings.TrimSpace(*r.Judged) != ruleJudgedProse:",
+      "new": "case false:"
+    },
+    {
+      "name": "self-supersession accepted",
+      "file": "decisionrules.go",
+      "old": "if record != \"\" && rid != \"\" && strings.TrimSpace(ref) == record+\"/\"+rid {",
+      "new": "if false {"
+    },
+    {
+      "name": "malformed reference resolves",
+      "file": "decisionrules.go",
+      "old": "if !ok {\n\t\treturn registeredRule{}, ruleRefMalformed",
+      "new": "if !ok {\n\t\treturn registeredRule{}, ruleRefResolved"
+    },
+    {
+      "name": "unknown record reported as unknown rule",
+      "file": "decisionrules.go",
+      "old": "if !ix.records[record] {",
+      "new": "if false {"
+    },
+    {
+      "name": "unknown rule resolves",
+      "file": "decisionrules.go",
+      "old": "\treturn registeredRule{}, ruleRefUnknownRule\n}",
+      "new": "\treturn registeredRule{}, ruleRefResolved\n}"
+    },
+    {
+      "name": "duplicate reference indexed (last one wins) instead of ambiguous",
+      "file": "decisionrules.go",
+      "old": "if _, dup := ix.rules[ref]; dup {",
+      "new": "if _, dup := ix.rules[ref]; false && dup {"
+    },
+    {
+      "name": "ambiguous reference not refused by resolve",
+      "file": "decisionrules.go",
+      "old": "if ix.ambiguous[key] {",
+      "new": "if false {"
+    },
+    {
+      "name": "unreadable register read as an empty index",
+      "file": "decisionrules.go",
+      "old": "\t\treturn decisionRuleIndex{}, err\n",
+      "new": "\t\treturn decisionRuleIndex{}, nil\n"
+    }
+  ]
+}

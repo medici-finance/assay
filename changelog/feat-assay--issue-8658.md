@@ -1,0 +1,2 @@
+### Added
+- Decision records can carry an optional `rules:` list: each rule has an id unique within its record, a one-line statement, an optional `supersedes:` list of earlier rules, and exactly one of `check:` (a Go test or a command line) or `judged: prose`. `statusgen --lint` flags a malformed rule by record and rule, including a `supersedes:` reference that is malformed or names no rule. Other records reference a rule as `<DR-id>/<rule-id>`. A record without `rules:` is unchanged (`spec/registers-v1.md` §7.2, §7.3).
