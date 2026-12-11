@@ -1,0 +1,25 @@
+# For containers/postgres/kind-drill.sh only: one instance and a throwaway object store inside a
+# throwaway kind cluster. Not a deployment example. The drill creates the assay-pg namespace and
+# generates the Secrets before it applies this overlay.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - identities.yaml
+  - object-store-server.yaml
+components:
+  - ../../components/postgres
+  - ../../components/postgres-networkpolicy
+patches:
+  - path: patches.yaml
+  # The throwaway store has no key service, so no server-side encryption here. Named removals:
+  # a null in a merge patch is refused by the repository's manifest sweep.
+  - target:
+      group: barmancloud.cnpg.io
+      version: v1
+      kind: ObjectStore
+      name: assay-pg-store
+    patch: |-
+      - op: remove
+        path: /spec/configuration/data
+      - op: remove
+        path: /spec/configuration/wal
