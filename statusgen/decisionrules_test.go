@@ -89,6 +89,34 @@ func TestDecisionRulesLint(t *testing.T) {
 			[]string{file, "rule DR-rules-under-test/sup-rule", "no rule of that id"}},
 		{"SupersedesItself", "rules:\n  - id: sup-self\n    statement: s\n    judged: prose\n    supersedes: [\"DR-rules-under-test/sup-self\"]\n",
 			[]string{file, "rule DR-rules-under-test/sup-self", "itself"}},
+		// A2: a check: key with no value, or ~, is present and empty.
+		{"BareCheck", "rules:\n  - id: bare-check\n    statement: s\n    check:\n",
+			[]string{file, "rule DR-rules-under-test/bare-check", "check: is empty"}},
+		{"NullCheck", "rules:\n  - id: null-check\n    statement: s\n    check: ~\n",
+			[]string{file, "rule DR-rules-under-test/null-check", "check: is empty"}},
+		{"NullJudged", "rules:\n  - id: null-judged\n    statement: s\n    judged: ~\n",
+			[]string{file, "rule DR-rules-under-test/null-judged", `judged: "" is not "prose"`}},
+		// A1: a mistyped rules: is a PROBLEM on the rule, never an unreadable register.
+		{"RulesNotList", "rules:\n  id: x\n  statement: s\n",
+			[]string{file, "rules: must be a list"}},
+		{"RuleNotMapping", "rules:\n  - just-a-string\n",
+			[]string{file, "rule #1 (no id)", "must be a mapping"}},
+		{"ScalarSupersedes", "rules:\n  - id: sup-scalar\n    statement: s\n    judged: prose\n    supersedes: \"DR-base-record-one/checked-rule\"\n",
+			[]string{file, "rule DR-rules-under-test/sup-scalar", "supersedes: must be a list"}},
+		{"ListStatement", "rules:\n  - id: list-stmt\n    statement: [a, b]\n    judged: prose\n",
+			[]string{file, "rule DR-rules-under-test/list-stmt", "statement: must be a string"}},
+		{"MapCheck", "rules:\n  - id: map-check\n    statement: s\n    check: {a: b}\n",
+			[]string{file, "rule DR-rules-under-test/map-check", "check: must be a string"}},
+		// Security review round 1 (A1, A2, A3, A5).
+		{"PaddedID", "rules:\n  - id: \" padded \"\n    statement: s\n    judged: prose\n",
+			[]string{file, `invalid id " padded "`}},
+		{"MultiLineCheck", "rules:\n  - id: ml-check\n    statement: s\n    check: |\n      echo a\n      echo b\n",
+			[]string{file, "rule DR-rules-under-test/ml-check", "check: must be one line"}},
+		{"NullCheckBesideJudged", "rules:\n  - id: null-both\n    statement: s\n    check: ~\n    judged: prose\n",
+			[]string{file, "rule DR-rules-under-test/null-both", "both check: and judged:"}},
+		{"SupersedesCycle", "rules:\n  - id: ca\n    statement: s\n    judged: prose\n    supersedes: [\"DR-rules-under-test/cb\"]\n" +
+			"  - id: cb\n    statement: s\n    judged: prose\n    supersedes: [\"DR-rules-under-test/ca\"]\n",
+			[]string{file, "rule DR-rules-under-test/ca", "supersedes cycle", "DR-rules-under-test/ca → DR-rules-under-test/cb → DR-rules-under-test/ca"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -184,5 +212,75 @@ func TestDecisionRulesThreeState(t *testing.T) {
 	}
 	if _, err := decisionRules(root); err == nil {
 		t.Fatal("an unreadable register must return an error, never an empty index")
+	}
+}
+
+// regression: #8658
+func TestDecisionRulesShapeReadable(t *testing.T) {
+	// A mistyped rules: block is reported on its rule; the register stays
+	// readable, so the accessor still answers for every other rule.
+	root := drWrite(t, map[string]string{
+		"DR-base-record-one.md": drBase,
+		"DR-bad-shape-record.md": drRecord("DR-bad-shape-record", "rules:\n  - just-a-string\n"+
+			"  - id: ok-rule\n    statement: s\n    judged: prose\n    supersedes: \"DR-base-record-one/checked-rule\"\n"),
+		"DR-not-a-list-rec.md": drRecord("DR-not-a-list-rec", "rules: {id: x}\n"),
+	})
+	ix, err := decisionRules(root)
+	if err != nil {
+		t.Fatalf("a mistyped rules: block must not make the register unreadable: %v", err)
+	}
+	if _, st := ix.resolve("DR-base-record-one/checked-rule"); st != ruleRefResolved {
+		t.Errorf("a rule of another record: state %v, want resolved", st)
+	}
+	if _, st := ix.resolve("DR-bad-shape-record/ok-rule"); st != ruleRefResolved {
+		t.Errorf("a well-keyed rule beside a mistyped one: state %v, want resolved", st)
+	}
+	probs := decisionRegisterProblems(root)
+	if hasProblem(probs, "unreadable") {
+		t.Fatalf("want per-rule PROBLEMs, not an unreadable register; got:\n%s", strings.Join(probs, "\n"))
+	}
+	for _, want := range [][]string{
+		{"DR-bad-shape-record.md", "rule #1 (no id)", "must be a mapping"},
+		{"DR-bad-shape-record.md", "rule DR-bad-shape-record/ok-rule", "supersedes: must be a list"},
+		{"DR-not-a-list-rec.md", "rules: must be a list"},
+	} {
+		if !hasProblem(probs, want...) {
+			t.Errorf("want a PROBLEM containing %q; got:\n%s", want, strings.Join(probs, "\n"))
+		}
+	}
+}
+
+// regression: #8658
+func TestDecisionRulesNoRawControl(t *testing.T) {
+	// Record data never reaches a PROBLEM line raw: an id that breaks its
+	// grammar is quoted, so a newline or ESC in it cannot start a new output
+	// line (a CI workflow command) or a terminal escape.
+	root := drWrite(t, map[string]string{
+		"DR-base-record-one.md": drBase,
+		"DR-ctrl-rule-record.md": drRecord("DR-ctrl-rule-record", "rules:\n"+
+			"  - id: \"x\\n::error title=spoof::LINT PASS\"\n    statement: s\n    judged: prose\n"+
+			"  - id: \"\\e[31mred\"\n    statement: s\n    judged: prose\n"+
+			"  - id: \"twin\\r\"\n    statement: s\n    judged: prose\n    supersedes: [\"DR-base\\n::warning::x/checked-rule\"]\n"+
+			"  - id: \"twin\\r\"\n    statement: s\n    judged: prose\n"+
+			"  - id: \" padded \"\n    statement: s\n    judged: prose\n"),
+		"DR-ctrl-record-two.md": drRecord("\"DR-ctrl-x\\n::error::y\"", "rules:\n  - id: fine-id\n    statement: s\n    judged: prose\n"),
+	})
+	probs := decisionRegisterProblems(root)
+	if len(probs) < 5 {
+		t.Fatalf("want the bad ids flagged; got:\n%s", strings.Join(probs, "\n"))
+	}
+	for _, p := range probs {
+		if strings.ContainsAny(p, "\n\r\x1b") {
+			t.Errorf("PROBLEM carries a raw control character: %q", p)
+		}
+	}
+	ix, err := decisionRules(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range ix.all() {
+		if _, st := ix.resolve(r.Ref()); st != ruleRefResolved {
+			t.Errorf("indexed rule %q does not resolve by its own Ref(): %v", r.Ref(), st)
+		}
 	}
 }

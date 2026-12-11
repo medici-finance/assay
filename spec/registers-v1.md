@@ -879,23 +879,32 @@ takes effect.
   retract a decision, keep the file and explain the reversal in the body; deleting it
   loses the record and trips the section 3.2 tombstone check.
 - `rules` is OPTIONAL. A record without it is valid and reads exactly as it did before the
-  key existed. When present it is a list, and every entry MUST satisfy all of these; each
-  violation MUST be flagged, naming the record and the rule:
+  key existed. When present it MUST be a list, and every entry MUST be a mapping that
+  satisfies all of these; each violation MUST be flagged, naming the record and the rule. A
+  value of the wrong YAML shape (`rules` that is not a list, an entry that is not a mapping,
+  a `statement` or `check` that is not a string, a `supersedes` that is not a list) is one of
+  those violations: it MUST be flagged on the record or rule it sits in, and it MUST NOT make
+  the rest of the register unreadable. A key written with no value (`check:` or `check: ~`)
+  is present with an empty value, not absent:
   - `id` MUST be present: 1–40 characters of `[a-z0-9-]`, starting and ending
-    alphanumeric, and unique within the record (not across the register). The rule's
+    alphanumeric, and unique within the record (not across the register). The id is
+    checked as written; surrounding whitespace makes it invalid, never trimmed. The rule's
     global reference is `<DR-id>/<rule-id>`; it is the only form a record, a brief or a
     tool uses to name a rule.
   - `statement` MUST be present and MUST be one line: the rule itself.
   - `supersedes` is OPTIONAL: a list of rule references, each `<DR-id>/<rule-id>`. Each
-    MUST resolve to exactly one rule in the register and MUST NOT name the rule itself. A
+    MUST resolve to exactly one rule in the register and MUST NOT name the rule itself, and
+    no chain of `supersedes` references may lead from a rule back to it (a cycle). A
     reference that is malformed, names no record, names a record with no rule of that id,
     or names a rule id that more than one rule answers to (two records sharing an id, or a
-    record repeating a rule id) MUST be flagged. A consumer that resolves a rule reference
-    MUST treat every one of those outcomes as naming no rule, never as a rule in force.
+    record repeating a rule id) MUST be flagged, and so MUST every rule in a cycle. A
+    consumer that resolves a rule reference MUST treat every one of those outcomes as
+    naming no rule, never as a rule in force.
   - Exactly ONE of `check` and `judged` MUST be present. `check` names how a tool checks
     the rule: a Go test as `<pkg/path>:<TestName>`, or a command line. It MUST NOT be
-    empty. `judged` MUST be the value `prose`: no tool checks the rule yet, and the verifier
-    judges it. A rule binds the same way whichever key it carries.
+    empty and MUST be one line. `judged` MUST be the value `prose`: no tool checks the
+    rule yet, and the verifier judges it. A rule binds the same way whichever key it
+    carries.
 - **When a rule takes effect** is derived from the register, never written in it: it is the
   earliest commit on the trunk branch's first-parent line in which the record's file
   carries a rule with that id. A rule on a branch that has not landed is not yet in effect.
@@ -903,7 +912,7 @@ takes effect.
   history, while the commit is something a consumer can read and check. Under the next rule
   the derived commit is the one that landed the record. Whether a rule that has taken
   effect is in force (the record's status and ruling, any later rule superseding it) is a
-  question for the consumer that applies rules. This field does not answer it.
+  question for the consumer that applies rules. This derivation does not answer it.
 - **Rules are append-only with their record.** Section 3.1 permits amending an existing
   entry "only for the transitions section 3.3 names (flipping a disposition or resolution,
   and explaining why) and, for an incident, the additions section 4.6 names". Adding,
@@ -1124,9 +1133,13 @@ A conforming linter MUST:
     binds to the parsed boolean value of `resolved`.
 14. Flag any DECISIONS entry whose OPTIONAL `rules:` list (section 7.3) holds a rule with
     a missing, malformed or duplicate `id`, a missing or multi-line `statement`, both or
-    neither of `check` and `judged`, an empty `check`, a `judged` value other than
-    `prose`, or a `supersedes` entry that is malformed, names the rule itself, or does not
-    resolve to exactly one rule in the register. Each flag names the record and the rule.
+    neither of `check` and `judged`, an empty or multi-line `check`, a `judged` value
+    other than `prose`, a `supersedes` entry that is malformed, names the rule itself, or
+    does not resolve to exactly one rule in the register, or a `supersedes` cycle; and any
+    `rules:` value of the wrong YAML shape, which is flagged on its record or rule without
+    making the register unreadable.
+    Each flag names the record and the rule, and quotes any id that breaks its grammar, so
+    record data never reaches lint output raw.
     A record with no `rules:` MUST NOT be flagged for the absence. The reference
     implementation implements this in `statusgen/decisionrules.go`, wired into `--lint`
     through the DECISIONS register check.

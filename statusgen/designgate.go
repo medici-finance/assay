@@ -83,9 +83,10 @@ type decisionEntry struct {
 	// Rules is the OPTIONAL rules: list (registers-v1 §7.2, §7.3): the record's
 	// rules as data, each referenced as <DR-id>/<rule-id>. decisionrules.go
 	// validates and indexes it; a record without it is unchanged.
-	Rules []decisionRule `yaml:"rules"`
-	Body  string         `yaml:"-"`
-	File  string         `yaml:"-"` // basename, for messages
+	// A mistyped value is a PROBLEM on the rule, never an unreadable register.
+	Rules decisionRuleList `yaml:"rules"`
+	Body  string           `yaml:"-"`
+	File  string           `yaml:"-"` // basename, for messages
 }
 
 // decisionConsequenceOrder is the ordered severity axis registers-v1 §3.5

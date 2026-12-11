@@ -30,18 +30,130 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // decisionRule is one entry of a decision record's `rules:` list. Check and
 // Judged are pointers so the lint can tell a key that is absent from a key that
 // is present with an empty value: "exactly one of" is about which keys the
 // author wrote.
+//
+// A rule is decoded by hand (UnmarshalYAML) so that a mistyped value never fails
+// the whole record: a wrong YAML shape is kept in shape and reported by the lint
+// as a PROBLEM on that rule, and the register stays readable. A key written with
+// no value (`check:` or `check: ~`) is present with an empty value.
 type decisionRule struct {
-	ID         string   `yaml:"id"`
-	Statement  string   `yaml:"statement"`
-	Supersedes []string `yaml:"supersedes"`
-	Check      *string  `yaml:"check"`
-	Judged     *string  `yaml:"judged"`
+	ID         string
+	Statement  string
+	Supersedes []string
+	Check      *string
+	Judged     *string
+	shape      []string // YAML shape errors, for the lint; empty for a well-formed rule
+	notMapping bool     // the entry is not a mapping, so it has no fields to check
+}
+
+// decisionRuleList is a record's `rules:` value. notList is set when the key
+// holds something other than a list; items is then empty.
+type decisionRuleList struct {
+	items   []decisionRule
+	notList string
+}
+
+// UnmarshalYAML never fails: a value that is not a list is kept in notList.
+func (l *decisionRuleList) UnmarshalYAML(n *yaml.Node) error {
+	n = yamlDeref(n)
+	switch {
+	case yamlIsNull(n):
+		return nil
+	case n.Kind != yaml.SequenceNode:
+		l.notList = yamlKindName(n)
+		return nil
+	}
+	l.items = make([]decisionRule, len(n.Content))
+	for i, c := range n.Content {
+		if err := l.items[i].UnmarshalYAML(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// UnmarshalYAML never fails: each mistyped value is recorded in r.shape.
+func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {
+	n = yamlDeref(n)
+	if n.Kind != yaml.MappingNode {
+		r.notMapping = true
+		r.shape = append(r.shape, fmt.Sprintf("is a %s; a rule must be a mapping with id:, statement: and one of check: or judged:", yamlKindName(n)))
+		return nil
+	}
+	str := func(key string, v *yaml.Node) (string, bool) {
+		switch {
+		case yamlIsNull(v):
+			return "", true
+		case v.Kind == yaml.ScalarNode:
+			return v.Value, true
+		}
+		r.shape = append(r.shape, fmt.Sprintf("%s: must be a string, not a %s", key, yamlKindName(v)))
+		return "", false
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		key, v := n.Content[i].Value, yamlDeref(n.Content[i+1])
+		switch key {
+		case "id":
+			r.ID, _ = str(key, v)
+		case "statement":
+			r.Statement, _ = str(key, v)
+		case "check":
+			if s, ok := str(key, v); ok {
+				r.Check = &s
+			}
+		case "judged":
+			if s, ok := str(key, v); ok {
+				r.Judged = &s
+			}
+		case "supersedes":
+			r.Supersedes = nil
+			switch {
+			case yamlIsNull(v):
+			case v.Kind != yaml.SequenceNode:
+				r.shape = append(r.shape, fmt.Sprintf("supersedes: must be a list of %s references, not a %s", ruleRefGrammar, yamlKindName(v)))
+			default:
+				for _, c := range v.Content {
+					if s, ok := str("supersedes: item", yamlDeref(c)); ok {
+						r.Supersedes = append(r.Supersedes, s)
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// yamlDeref follows an alias to the node it names.
+func yamlDeref(n *yaml.Node) *yaml.Node {
+	for n.Kind == yaml.AliasNode && n.Alias != nil {
+		n = n.Alias
+	}
+	return n
+}
+
+// yamlIsNull reports an empty or `~` value.
+func yamlIsNull(n *yaml.Node) bool {
+	return n.Kind == yaml.ScalarNode && n.Tag == "!!null"
+}
+
+// yamlKindName names a node's shape for a PROBLEM message.
+func yamlKindName(n *yaml.Node) string {
+	switch n.Kind {
+	case yaml.SequenceNode:
+		return "list"
+	case yaml.MappingNode:
+		return "mapping"
+	case yaml.ScalarNode:
+		return "string"
+	}
+	return "non-scalar value"
 }
 
 // ruleJudgedProse is the one value `judged:` accepts.
@@ -101,17 +213,16 @@ func buildDecisionRuleIndex(entries []decisionEntry) decisionRuleIndex {
 		records:   map[string]bool{},
 	}
 	for _, e := range entries {
-		id := strings.TrimSpace(e.ID)
+		id := e.ID
 		if !decisionIDRe.MatchString(id) {
 			continue
 		}
 		ix.records[id] = true
-		for _, r := range e.Rules {
-			rid := strings.TrimSpace(r.ID)
-			if !ruleIDRe.MatchString(rid) {
+		for _, r := range e.Rules.items {
+			if !ruleIDRe.MatchString(r.ID) {
 				continue
 			}
-			ref := id + "/" + rid
+			ref := id + "/" + r.ID
 			if ix.ambiguous[ref] {
 				continue
 			}
@@ -203,19 +314,29 @@ func decisionRuleProblems(entries []decisionEntry, label func(decisionEntry) str
 	ix := buildDecisionRuleIndex(entries)
 	var problems []string
 	for _, e := range entries {
-		if len(e.Rules) == 0 {
+		if e.Rules.notList != "" {
+			problems = append(problems, fmt.Sprintf("%s: rules: must be a list of rules, not a %s (registers-v1 §7.3)", label(e), e.Rules.notList))
+			continue
+		}
+		if len(e.Rules.items) == 0 {
 			continue
 		}
 		p := label(e)
-		record := strings.TrimSpace(e.ID)
+		record := e.ID
 		seen := map[string]bool{}
-		for i, r := range e.Rules {
+		for i, r := range e.Rules.items {
 			add := func(format string, a ...any) {
 				problems = append(problems, fmt.Sprintf("%s: %s: %s", p, ruleLabel(record, r.ID, i), fmt.Sprintf(format, a...)))
 			}
-			rid := strings.TrimSpace(r.ID)
+			for _, msg := range r.shape {
+				add("%s (registers-v1 §7.3)", msg)
+			}
+			if r.notMapping {
+				continue
+			}
+			rid := r.ID
 			switch {
-			case rid == "":
+			case strings.TrimSpace(rid) == "":
 				add("id is required — a rule is referenced as %s, so it needs an id unique within its record (registers-v1 §7.3)", ruleRefGrammar)
 			case !ruleIDRe.MatchString(rid):
 				add("invalid id %q — a rule id is 1-40 chars of [a-z0-9-], starting and ending alphanumeric (registers-v1 §7.3)", r.ID)
@@ -238,11 +359,13 @@ func decisionRuleProblems(entries []decisionEntry, label func(decisionEntry) str
 				add("carries neither check: nor judged: — a rule names exactly one of them; a rule no tool checks yet is `judged: prose` (registers-v1 §7.3)")
 			case r.Check != nil && strings.TrimSpace(*r.Check) == "":
 				add("check: is empty — name a Go test as pkg/path:TestName or a command line (registers-v1 §7.3)")
+			case r.Check != nil && strings.ContainsAny(strings.TrimSpace(*r.Check), "\r\n"):
+				add("check: must be one line — a Go test as pkg/path:TestName or one command line (registers-v1 §7.3)")
 			case r.Judged != nil && strings.TrimSpace(*r.Judged) != ruleJudgedProse:
 				add("judged: %q is not %q, the one value judged: takes (registers-v1 §7.3)", *r.Judged, ruleJudgedProse)
 			}
 			for _, ref := range r.Supersedes {
-				if record != "" && rid != "" && strings.TrimSpace(ref) == record+"/"+rid {
+				if decisionIDRe.MatchString(record) && ruleIDRe.MatchString(rid) && ref == record+"/"+rid {
 					add("supersedes %q, itself (registers-v1 §7.3)", ref)
 					continue
 				}
@@ -258,20 +381,62 @@ func decisionRuleProblems(entries []decisionEntry, label func(decisionEntry) str
 					add("supersedes %q does not name one rule: more than one rule answers to it (registers-v1 §7.3)", ref)
 				}
 			}
+			if ref := record + "/" + rid; len(r.Supersedes) > 0 && ruleIDRe.MatchString(rid) && ix.rules[ref].Rule.ID == rid {
+				if cyc := ix.supersedesCycle(ref); cyc != nil {
+					add("is in a supersedes cycle (%s) — no rule in it can be the later one (registers-v1 §7.3)", strings.Join(cyc, " → "))
+				}
+			}
 		}
 	}
 	return problems
 }
 
 // ruleLabel names a rule in a PROBLEM: by its global reference when the record
-// and rule ids are both present, else by its 1-based position in the list.
+// and rule ids both match their grammars, else by the id quoted, else by its
+// 1-based position in the list. Record data is written raw only when it matches
+// a grammar that admits no control character; anything else goes through %q, so
+// a record cannot start a new output line or a terminal escape in lint output.
 func ruleLabel(record, id string, i int) string {
-	id = strings.TrimSpace(id)
 	switch {
-	case record != "" && id != "":
+	case decisionIDRe.MatchString(record) && ruleIDRe.MatchString(id):
 		return fmt.Sprintf("rule %s/%s", record, id)
-	case id != "":
+	case strings.TrimSpace(id) != "":
 		return fmt.Sprintf("rule %q", id)
 	}
 	return fmt.Sprintf("rule #%d (no id)", i+1)
+}
+
+// supersedesCycle returns a supersedes cycle through the indexed rule start, as
+// the references from start back to start, or nil when there is none. Only
+// references that resolve are followed; a rule naming itself is flagged on its
+// own and skipped here.
+func (ix decisionRuleIndex) supersedesCycle(start string) []string {
+	seen := map[string]bool{start: true}
+	path := []string{start}
+	var walk func(ref string) bool
+	walk = func(ref string) bool {
+		for _, next := range ix.rules[ref].Rule.Supersedes {
+			if next == ref {
+				continue
+			}
+			if next == start {
+				path = append(path, next)
+				return true
+			}
+			if _, ok := ix.rules[next]; !ok || seen[next] {
+				continue
+			}
+			seen[next] = true
+			path = append(path, next)
+			if walk(next) {
+				return true
+			}
+			path = path[:len(path)-1]
+		}
+		return false
+	}
+	if walk(start) {
+		return path
+	}
+	return nil
 }
