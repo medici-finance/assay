@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
 // lintMaskProbes are placeholder mapping values. A lint run on a CI runner must not print any of
@@ -27,12 +25,9 @@ const lintMaskRoster = fixtureRoster +
 //
 // regression: #8360
 func TestLintLogMasksMapValues(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "statusgen")
+	bin := sharedStatusgenBinary(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	if out, err := goquiet.Cmd(exec.CommandContext(ctx, "go", "build", "-o", bin, ".")).CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
 	var base []string
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")

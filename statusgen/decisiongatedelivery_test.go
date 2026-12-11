@@ -1,16 +1,12 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
 // Tests for the delivery half of the decision-gate hold and the design-approval
@@ -435,12 +431,7 @@ func TestDecisionGateDeliveryDesignGateWritableRowsOnly(t *testing.T) {
 // in this process with its production wiring; only the re-run target is a built
 // binary, so the parent's environment handling is what is under test.
 func TestDecisionGateDeliveryNotDemotedUnderDiffBase(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "statusgen")
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	if out, err := goquiet.Cmd(exec.CommandContext(ctx, "go", "build", "-o", bin, ".")).CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	bin := sharedStatusgenBinary(t)
 	old := diffLintExeFn
 	t.Cleanup(func() { diffLintExeFn = old })
 	diffLintExeFn = func() (string, error) { return bin, nil }

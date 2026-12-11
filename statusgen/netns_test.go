@@ -34,8 +34,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
 // netProbeEnv selects a network probe mode for the test binary (TestMain →
@@ -233,10 +231,7 @@ func TestNetnsBinaryDispatchesHelper(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("SKIP (could-not-check, not a pass): go toolchain unavailable to build statusgen")
 	}
-	bin := filepath.Join(t.TempDir(), "statusgen")
-	if out, err := goquiet.Cmd(exec.Command("go", "build", "-o", bin, ".")).CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	bin := sharedStatusgenBinary(t)
 	callerNS := "net:[unread-off-linux]"
 	if runtime.GOOS == "linux" {
 		ns, err := os.Readlink("/proc/self/ns/net")
