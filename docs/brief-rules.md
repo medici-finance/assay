@@ -545,9 +545,14 @@ another instrument acts on — reports in three states, never two: **checked-cle
     view is the wrong read surface because another open PR may have already claimed the
     same number. The durable fix is **slug-identified briefs** (``<stream>/brief-01-three-state``
     instead of ``brief-01``) — the findings and intake registers already use this
-    pattern and have eliminated the collision class. Until slugs are adopted, the
-    CI check in ``.github/workflows/statusgen.yml`` flags a brief-NN filename whose
-    number duplicates one claimed by another open PR. Reason: three parallel sessions
+    pattern and have eliminated the collision class. Until slugs are adopted, two
+    checks hold the line. ``statusgen newbrief`` is the authoring check: it skips
+    any number an open PR already touches in the stream. ``statusgen --lint`` is
+    the gate: it refuses two brief files carrying one ``brief:`` ID and names both
+    paths, and CI runs it on the PR merged with main. Two open PRs that pick one
+    ID both pass until the first merges; the second goes red on its next CI run
+    after that (a push or a merge of main), and a run from before the first merge
+    does not re-lint it. Reason: three parallel sessions
     each picking next-free from merged main all claim the same number; at least one
     must renumber after the fact. Slug identity kills the counter entirely.
 19. **A register with per-entry files uses slugs, not sequential numbers.** Findings
@@ -1019,15 +1024,23 @@ passing run — which is why they are lint rules and not review vigilance.
     which admits neither `:` nor `,`, so the form parses without ambiguity. A row
     that declares no names receives none from the cell's dev-env file
     ([`../containers/secrets.md`](../containers/secrets.md) §4.5). A declarable
-    name matches `DEVENV_[A-Z0-9_]+` and nothing else (deny by default): no shell,
-    loader, interpreter, forge client, git or Assay component reads that namespace
-    on its own. The row passes a declared value to its tool explicitly in its own
+    name matches `DEVENV_[A-Z0-9_]+`, or `ASSAY_TEST_[A-Z0-9_]+` except every name
+    under `ASSAY_TEST_DOCKER_`, and nothing else (deny by default): no shell,
+    loader, interpreter, forge client, git or Assay component reads the `DEVENV_`
+    namespace on its own. Only `DEVENV_` names come from the dev-env file. An
+    `ASSAY_TEST_` name is the test-service exception (verifyrun-services/02,
+    [D1 amendment](https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987)):
+    an admitted run adds back, after its scrub, the inherited value of each one the
+    row's own cell declares, and only to that row; it is never read from the file.
+    An `ASSAY_TEST_DOCKER_*` name points a row at a container engine and is never
+    declarable. The row passes a declared value to its tool explicitly in its own
     command (`PGHOST="$DEVENV_PGHOST" psql …`), where review sees it. In every
     table with the column, whatever the row's class, `statusgen --lint`
     hard-errors on a malformed name, a duplicate name, a name outside the
     allow-list (naming its class where it is a path-and-home, dynamic-loader,
-    interpreter-options, tool-configuration, agent-socket or Assay name) and
-    declared names on any kind but `service`.
+    interpreter-options, tool-configuration, agent-socket or Assay name, and the
+    container-engine exclusion for an `ASSAY_TEST_DOCKER_*` name) and declared
+    names on any kind but `service`.
 
     `<name>` is lower-case letters, digits, `.`, `_` and `-`. In a table that
     carries the column, `statusgen --lint` hard-errors (PROBLEM) on an Env cell

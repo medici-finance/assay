@@ -197,6 +197,14 @@ into each named dependency in the same change, and a freshness stamp from a fetc
 authoring stays valid (fix a typo without re-running a tool); the generator just removes the fields an
 author can otherwise get wrong. Run `statusgen newbrief --help` for the flags.
 
+**Brief numbers.** `newbrief` allots the next number free in the stream and skips any number an open
+pull request already touches there; `--number NN` refuses a taken number. That read is the authoring
+check: it cannot see a brief typed by hand, or two runs that race before either pull request opens.
+The gate behind it is `statusgen --lint`, which refuses two brief files carrying one `brief:` ID and
+names both paths. CI lints each pull request merged with main. Two open pull requests that pick one
+number both pass until the first merges; the second goes red on its next CI run after that (a push or
+a merge of main), not the moment the first merges, and stays red until it is renumbered.
+
 ### Brief file template (data-first)
 
 Select the identifier/schema pair before writing. With negotiated prefixed-label
@@ -673,6 +681,7 @@ it is an authoring convention only.
 | rule | what it checks | status |
 | --- | --- | --- |
 | `bre-alternation` | a pipe in a basic-regex grep pattern (no `-E`/`-P`) is an ordinary character, so the pattern matches the Verify row itself — fatal for a closure this branch makes (verified/done, and not so at the merge-base); a NOTICE on every other brief | fatal |
+| `brief-id-duplicate` | two brief files in the tree carry the same `brief:` ID (one stream directory, one brief number, `07` and `7` alike); a file with no `brief:` frontmatter, such as a sidecar contract, carries no ID. CI lints the pull request merged with main, so a collision with main goes red; a collision between two open pull requests is caught by `statusgen newbrief` when it allots the number | fatal |
 | `cmd-marker-ambiguous` | a Command cell carrying more than one `cmd:`-marked code span, so which command the row names is ambiguous | advisory |
 | `cmd-marker-not-honoured` | a `cmd:` span verifyrun ignores because the rendered cell may not show it as code (backslash-escaped backticks; raw HTML, a link, an image, a dollar in any spelling or a character reference in the cell's prose; a span fused to the text before it; or a marker not set apart by whitespace), so the row runs its first span | advisory |
 | `cmd-marker-overrides-command` | a `cmd:` marker that replaces a first code span which reads as a command itself (multi-word), so the row runs something other than the span a reader sees first | advisory |

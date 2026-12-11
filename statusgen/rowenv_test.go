@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -212,7 +214,53 @@ func TestEnvNameAllowList(t *testing.T) {
 				wantOneEnvProblem(t, rowEnvProblems(t, envHeader, envSep,
 					"| 1 | check | service:pg-local:PGHOST | `true` | exit 0 |"),
 					`"PGHOST"`, "outside the dev-env allow-list", "deny by default")
+				// regression: #8650 — the ASSAY_TEST_ exception (verifyrun-services/02,
+				// the #8271 D1 amendment): a declared ASSAY_TEST_ name is clean, and
+				// the ASSAY_TEST_DOCKER_ sub-namespace refuses, naming the container
+				// engine. desk-containers/35 row 13 runs this subtest.
+				for _, n := range []string{"ASSAY_TEST_FOO", "ASSAY_TEST_POSTGRES_DSN"} {
+					if probs := rowEnvProblems(t, envHeader, envSep,
+						"| 1 | check | service:pg-local:"+n+" | `true` | exit 0 |"); len(probs) != 0 {
+						t.Errorf("declared %s: got %v, want no PROBLEM", n, probs)
+					}
+				}
+				wantOneEnvProblem(t, rowEnvProblems(t, envHeader, envSep,
+					"| 1 | check | service:pg-local:ASSAY_TEST_DOCKER_HOST | `true` | exit 0 |"),
+					`"ASSAY_TEST_DOCKER_HOST"`, "ASSAY_TEST_DOCKER_", "container engine")
 			}
 		})
+	}
+}
+
+// regression: #8650 — the allow-list code admitted `ASSAY_TEST_*` while the
+// four documents that state it said `DEVENV_` only. Every alternative of
+// rowEnvAllowedNameRe, and the excluded rowEnvDockerPrefix, must appear in
+// each document that states the list, so the code and the prose move together.
+func TestEnvAllowListDocsAgree(t *testing.T) {
+	re := rowEnvAllowedNameRe.String()
+	if !strings.HasPrefix(re, "^(") || !strings.HasSuffix(re, ")$") {
+		t.Fatalf("rowEnvAllowedNameRe %q is not of the form ^(A|B|…)$; update this test", re)
+	}
+	alts := strings.Split(strings.TrimSuffix(strings.TrimPrefix(re, "^("), ")$"), "|")
+	for _, a := range alts {
+		if !regexp.MustCompile(`^[A-Z_]+\[A-Z0-9_\]\+$`).MatchString(a) {
+			t.Fatalf("allow-list alternative %q is not a PREFIX_[A-Z0-9_]+ pattern; update this test", a)
+		}
+	}
+	for _, doc := range []string{
+		"../docs/brief-rules.md",
+		"../spec/brief-v1.md",
+		"../docs/brief-template.md",
+		"../containers/secrets.md",
+	} {
+		b, err := os.ReadFile(doc)
+		if err != nil {
+			t.Fatalf("read %s: %v", doc, err)
+		}
+		for _, want := range append(alts, rowEnvDockerPrefix) {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("%s does not state %q, which the Env allow-list in rowclass.go carries", doc, want)
+			}
+		}
 	}
 }
