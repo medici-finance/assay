@@ -30,7 +30,7 @@ consumers:
   - "plugins/assay/skills/worker-desk/SKILL.md §Sources of work row 9 and §HARD GATE: fixed-here (row 9's instrument becomes `desksupervise status`; the raw ls-remote stays as the fallback)"
   - "plugins/assay/skills/pr-review-desk/SKILL.md and verify-desk/SKILL.md: fixed-here (each cadence sweep gains the same one-line read, so all three windows see armed stops — closes the follow-up brief 02 deferred)"
   - "an operator console rendering the JSON: out-of-scope (a private consumer; the schema is the contract it reads)"
-version: 1
+version: 2
 id: d4b9a526-24ee-45f7-a449-ad3903bd0416
 ---
 
@@ -89,7 +89,7 @@ facts:
 | 4 | `cd tools/desk && ./desksupervise status --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/mixed.json --observations-fixture cmd/desksupervise/testdata/blind-obs.json; echo rc=$?` | output contains `blind_sources` or `BLIND`, contains `could-not-check`, does not contain ` 0s` as a remaining timer for the blind claim, and contains `rc=6` |
 | 5 | `cd tools/desk && ./desksupervise status --stops --now 2026-09-02T12:00:00Z --claims-fixture cmd/desksupervise/testdata/mixed.json --observations-fixture cmd/desksupervise/testdata/mixed-obs.json --stops-fixture cmd/desksupervise/testdata/stops.json` | exit 0; output contains exactly the keys in `stops.json` and no other claim key |
 | 6 | `test -f schemas/desksupervise-status-v1.json && grep -c '"tokens"' schemas/desksupervise-status-v1.json` | output is `1` or more |
-| 7 | `grep -l 'desksupervise status' plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/pr-review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md \| wc -l` | output is `3` |
+| 7 | `n=$(grep -l 'desksupervise status' plugins/assay/skills/worker-desk/SKILL.md plugins/assay/skills/review-desk/SKILL.md plugins/assay/skills/verify-desk/SKILL.md \| wc -l); echo $n; test $n -eq 3` | output is `3` |
 | 8 | `statusgen --root . --consumers --brief desk-supervision/07` | exit 0; output does not contain `DISPROVED` (run on the implementing branch: corroborates the `consumers:` routing against the diff) |
 
 Pre-mortem → detection: "tokens render as 0 and someone reads it as free" → row 2; "a blind
