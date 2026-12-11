@@ -204,12 +204,14 @@ func briefReverts(history []HistoryEntry, since, until time.Time, groupKey func(
 	return out
 }
 
-// findingsPerGroup counts unresolved findings whose Affects entries map to the
-// given group key, as a change-failure proxy signal.
-func findingsPerGroup(findings []Finding, groupKey func(string) string) map[string]int {
+// findingsPerGroup counts, per group key, the Affects entries of the findings
+// dated in [since, until), resolved or not, as a change-failure proxy signal. The
+// window is placed by findingInWindow, the same test the --dora-json emitter
+// uses, so the two cannot disagree about which findings a window holds.
+func findingsPerGroup(findings []Finding, since, until time.Time, groupKey func(string) string) map[string]int {
 	out := map[string]int{}
 	for _, f := range findings {
-		if f.Resolved {
+		if !findingInWindow(f, since, until) {
 			continue
 		}
 		for _, a := range f.Affects {
@@ -330,7 +332,7 @@ func computeDoraGrouped(in doraInputs, streams []*Stream, findings []Finding, by
 	doneN := briefDoneCounts(in.History, in.Since, in.Until, gkB)
 	lts := briefLeadTimes(in.History, in.Since, in.Until, gkB)
 	reverts := briefReverts(in.History, in.Since, in.Until, gkB)
-	findingsG := findingsPerGroup(findings, gkF)
+	findingsG := findingsPerGroup(findings, in.Since, in.Until, gkF)
 
 	// Collect all group keys and sort them deterministically.
 	allKeys := map[string]bool{}
