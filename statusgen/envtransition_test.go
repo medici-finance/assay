@@ -33,6 +33,13 @@ const (
 // approved link whose amendment is edit applied to the delivered body.
 func envChainFixture(t *testing.T, table string, edit func(string) string, rows string) *chainFixture {
 	t.Helper()
+	return envDriftFixture(t, table, nil, edit, rows)
+}
+
+// envDriftFixture is envChainFixture whose delivery commit also applies drift
+// to the body, so the delivered table can differ from the original one.
+func envDriftFixture(t *testing.T, table string, drift, edit func(string) string, rows string) *chainFixture {
+	t.Helper()
 	o := vfDefaults()
 	o.evidence = ""
 	o.status = "verified"
@@ -51,6 +58,9 @@ func envChainFixture(t *testing.T, table string, edit func(string) string, rows 
 	vfCommit(t, root, vfMailHuman)
 	f.base = vfRev(t, root, "HEAD")
 	f.write(t, strings.Replace(body, "## Evidence\n", "## Evidence\nHistorical result retained.\n", 1))
+	if drift != nil {
+		f.write(t, drift(f.body))
+	}
 	vfCommit(t, root, vfMailWorker)
 	f.delivery = vfRev(t, root, "HEAD")
 	f.amend(t, edit(f.body), rows, true)
@@ -121,7 +131,7 @@ func TestEnvTransitionRefusals(t *testing.T) {
 		edit             func(string) string
 		after            func(*chainFixture)
 	}{
-		{name: "unnamed", want: "human approval omits a changed original command: row 2", rows: "1:Env", edit: func(b string) string {
+		{name: "unnamed", want: "human approval omits a changed Env: row 2", rows: "1:Env", edit: func(b string) string {
 			b = strings.Replace(b, row1, "| 1 | check | sh | "+envService+" | `true` | exit 0 |", 1)
 			return strings.Replace(b, "| 2 | check | sh | host |", "| 2 | check | sh | "+envService+" |", 1)
 		}},
@@ -220,7 +230,7 @@ func TestEnvColumnAdded(t *testing.T) {
 	})
 	t.Run("unnamed-non-empty", func(t *testing.T) {
 		f := envChainFixture(t, envBareTable, added(envService, "host", ""), "1:Env")
-		f.refuse(t, "human approval omits a changed original command: row 2", false)
+		f.refuse(t, "human approval omits a changed Env: row 2", false)
 	})
 	t.Run("layout-only", func(t *testing.T) {
 		f := envChainFixture(t, envBareTable, func(b string) string {
@@ -237,5 +247,204 @@ func TestEnvColumnAdded(t *testing.T) {
 			return strings.Replace(b, "| 3 | check:ci |", "| 3 | check:ci | | sh |", 1)
 		}, "1:Env")
 		f.refuse(t, "table-layout changes are unsupported", true)
+	})
+}
+
+// regression: #8271
+func TestEnvDriftRefusals(t *testing.T) {
+	row1 := "| 1 | check | sh | host | `true` | exit 0 |"
+	link := func(b string) string {
+		return strings.Replace(b, "| 1 | check | sh | tree |", "| 1 | check | sh | "+envService+" |", 1)
+	}
+	for _, tc := range []struct {
+		name, want string
+		structural bool
+		table      string
+		drift      func(string) string
+		edit       func(string) string
+	}{
+		{name: "supplemental-row", want: "supplemental rows cannot be amended or promoted", structural: true,
+			table: strings.Replace(envTable, "| 3 | check | sh | host:runner | `true` | exit 0 |\n", "", 1),
+			drift: func(b string) string {
+				return strings.Replace(b, "| 2 | check | sh | host | `true` | exit 0 |\n", "| 2 | check | sh | host | `true` | exit 0 |\n| 3 | check | sh | host | `true` | exit 0 |\n", 1)
+			},
+			edit: func(b string) string {
+				return strings.Replace(b, "| 3 | check | sh | host |", "| 3 | check | sh | "+envService+" |", 1)
+			}},
+		{name: "env-drifted-at-delivery", want: "a changed Env must still carry its complete prior definition", structural: true,
+			table: envTable,
+			drift: func(b string) string {
+				return strings.Replace(b, row1, "| 1 | check | sh | tree | `true` | exit 0 |", 1)
+			},
+			edit: link},
+		{name: "expect-drifted-at-delivery", want: "a changed Env must still carry its complete prior definition", structural: true,
+			table: envTable,
+			drift: func(b string) string {
+				return strings.Replace(b, row1, "| 1 | check | sh | host | `true` | exit 0 or 1 |", 1)
+			},
+			edit: func(b string) string {
+				return strings.Replace(b, "| 1 | check | sh | host | `true` | exit 0 or 1 |", "| 1 | check | sh | "+envService+" | `true` | exit 0 or 1 |", 1)
+			}},
+		{name: "layout-drifted-at-delivery", want: "table-layout changes are unsupported", structural: true,
+			table: envBareTable,
+			drift: func(b string) string {
+				return strings.Replace(b, "| # | Class | Command | Expect |\n|---|---|---|---|", "| # | Class | Expect | Command |\n|---|---|---|---|", 1)
+			},
+			edit: func(b string) string {
+				b = strings.Replace(b, "| # | Class | Expect | Command |\n|---|---|---|---|", "| # | Class | Env | Expect | Command |\n|---|---|---|---|---|", 1)
+				b = strings.Replace(b, "| 1 | check | `true` | exit 0 |", "| 1 | check | "+envService+" | `true` | exit 0 |", 1)
+				b = strings.Replace(b, "| 2 | check | `true` | exit 0 |", "| 2 | check | | `true` | exit 0 |", 1)
+				return strings.Replace(b, "| 3 | check:ci | `true` | exit 0 |", "| 3 | check:ci | | `true` | exit 0 |", 1)
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := "1:Env"
+			if tc.name == "supplemental-row" {
+				rows = "3:Env"
+			}
+			f := envDriftFixture(t, tc.table, tc.drift, tc.edit, rows)
+			f.refuse(t, tc.want, tc.structural)
+		})
+	}
+}
+
+// regression: #8271
+func TestEnvAddedColumnGuards(t *testing.T) {
+	second := "\n| # | Class | Command | Expect |\n|---|---|---|---|\n| 9 | check | `true` | exit 0 |\n"
+	short := strings.Replace(envBareTable, "| 3 | check:ci | `true` | exit 0 |", "| 3 | check:ci | `true` |", 1)
+	shortAdded := strings.Replace(fmt.Sprintf(envAddedTable, envService, "", ""), "| 3 | check:ci |  | `true` | exit 0 |", "| 3 | check:ci |  | `true` |", 1)
+	for _, tc := range []struct {
+		name, want, table string
+		edit              func(string) string
+	}{
+		{name: "second-table", want: "cannot add the Env column to the original table", table: envBareTable + second,
+			edit: func(b string) string {
+				return strings.Replace(b, envBareTable+second, fmt.Sprintf(envAddedTable, envService, "", "")+second, 1)
+			}},
+		{name: "short-row", want: "cannot add the Env column to the original table", table: short,
+			edit: func(b string) string { return strings.Replace(b, short, shortAdded, 1) }},
+		{name: "not-an-env-column", want: "table-layout changes are unsupported", table: envBareTable,
+			edit: func(b string) string {
+				b = strings.Replace(b, "| # | Class | Command | Expect |\n|---|---|---|---|", "| # | Class | Note | Command | Expect |\n|---|---|---|---|---|", 1)
+				b = strings.Replace(b, "| 1 | check |", "| 1 | check | x |", 1)
+				b = strings.Replace(b, "| 2 | check |", "| 2 | check | |", 1)
+				return strings.Replace(b, "| 3 | check:ci |", "| 3 | check:ci | |", 1)
+			}},
+		{name: "reordered-and-added", want: "table-layout changes are unsupported", table: envBareTable,
+			edit: func(b string) string {
+				b = strings.Replace(b, "| # | Class | Command | Expect |\n|---|---|---|---|", "| # | Command | Class | Env | Expect |\n|---|---|---|---|---|", 1)
+				b = strings.Replace(b, "| 1 | check | `true` | exit 0 |", "| 1 | `true` | check | "+envService+" | exit 0 |", 1)
+				b = strings.Replace(b, "| 2 | check | `true` | exit 0 |", "| 2 | `true` | check | | exit 0 |", 1)
+				return strings.Replace(b, "| 3 | check:ci | `true` | exit 0 |", "| 3 | `true` | check:ci | | exit 0 |", 1)
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := envChainFixture(t, tc.table, tc.edit, "1:Env")
+			f.refuse(t, tc.want, strings.HasPrefix(tc.want, "table-layout"))
+		})
+	}
+}
+
+// regression: #8271
+func TestEnvRowContextGuards(t *testing.T) {
+	const mixed = "an Env change cannot combine with another cell change in one link: row 1"
+	row1 := "| 1 | check | sh | host | `true` | exit 0 |"
+	shortRow := "| 1 | check | sh | host | `true` |"
+	shortChanged := "| 1 | check | sh | " + envService + " | `true` |"
+	for _, tc := range []struct {
+		name, table string
+		edit        func(string) string
+	}{
+		{name: "short-row", table: strings.Replace(envTable, row1, shortRow, 1),
+			edit: func(b string) string { return strings.Replace(b, shortRow, shortChanged, 1) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := envChainFixture(t, tc.table, tc.edit, "1:Env")
+			f.refuse(t, mixed, true)
+		})
+	}
+}
+
+// regression: #8271
+func TestEnvChainOrdering(t *testing.T) {
+	link := func(t *testing.T, f *chainFixture, edit func(string) string, rows string) {
+		t.Helper()
+		f.amend(t, edit(f.body), rows, true)
+	}
+	t.Run("add-column-then-command", func(t *testing.T) {
+		f := envChainFixture(t, envBareTable, func(b string) string {
+			return strings.Replace(b, envBareTable, fmt.Sprintf(envAddedTable, envService, "", ""), 1)
+		}, "1:Env")
+		link(t, f, func(b string) string {
+			return strings.Replace(b, "| 2 | check |  | `true` |", "| 2 | check |  | `true && true` |", 1)
+		}, "2:Command")
+		p, why := f.plan(t)
+		if why != "" {
+			t.Fatal(why)
+		}
+		if got := envRowsOf(p.Verify); !reflect.DeepEqual(got, map[string]string{"1": envService, "2": "", "3": ""}) {
+			t.Fatalf("effective Env cells %v", got)
+		}
+		if rows := briefVerifyRows(p.Verify); rows[1].Command != "true && true" || p.Revisions["1"] != f.amendments[0] || p.Revisions["2"] != f.amendments[1] {
+			t.Fatalf("plan %+v", p)
+		}
+	})
+	t.Run("add-column-then-env-same-row", func(t *testing.T) {
+		f := envChainFixture(t, envBareTable, func(b string) string {
+			return strings.Replace(b, envBareTable, fmt.Sprintf(envAddedTable, envService, "", ""), 1)
+		}, "1:Env")
+		link(t, f, func(b string) string {
+			return strings.Replace(b, "| 1 | check | "+envService+" |", "| 1 | check | host |", 1)
+		}, "1:Env")
+		p, why := f.plan(t)
+		if why != "" {
+			t.Fatal(why)
+		}
+		if got := envRowsOf(p.Verify); !reflect.DeepEqual(got, map[string]string{"1": "host", "2": "", "3": ""}) || p.Revisions["1"] != f.amendments[1] {
+			t.Fatalf("effective Env cells %v revisions %v", got, p.Revisions)
+		}
+	})
+	t.Run("add-column-then-env-other-row", func(t *testing.T) {
+		f := envChainFixture(t, envBareTable, func(b string) string {
+			return strings.Replace(b, envBareTable, fmt.Sprintf(envAddedTable, envService, "", ""), 1)
+		}, "1:Env")
+		link(t, f, func(b string) string {
+			return strings.Replace(b, "| 2 | check |  |", "| 2 | check | host |", 1)
+		}, "2:Env")
+		p, why := f.plan(t)
+		if why != "" {
+			t.Fatal(why)
+		}
+		if got := envRowsOf(p.Verify); !reflect.DeepEqual(got, map[string]string{"1": envService, "2": "host", "3": ""}) || p.Revisions["1"] != f.amendments[0] || p.Revisions["2"] != f.amendments[1] {
+			t.Fatalf("effective Env cells %v revisions %v", got, p.Revisions)
+		}
+	})
+	t.Run("command-then-add-column", func(t *testing.T) {
+		f := envChainFixture(t, envBareTable, func(b string) string {
+			return strings.Replace(b, "| 2 | check | `true` |", "| 2 | check | `true && true` |", 1)
+		}, "2:Command")
+		link(t, f, func(b string) string {
+			return strings.Replace(b, strings.Replace(envBareTable, "| 2 | check | `true` |", "| 2 | check | `true && true` |", 1),
+				fmt.Sprintf(strings.Replace(envAddedTable, "| 2 | check | %s | `true` |", "| 2 | check | %s | `true && true` |", 1), envService, "", ""), 1)
+		}, "1:Env")
+		p, why := f.plan(t)
+		if why != "" {
+			t.Fatal(why)
+		}
+		if got := envRowsOf(p.Verify); !reflect.DeepEqual(got, map[string]string{"1": envService, "2": "", "3": ""}) {
+			t.Fatalf("effective Env cells %v", got)
+		}
+		if rows := briefVerifyRows(p.Verify); rows[1].Command != "true && true" {
+			t.Fatalf("lost the first link's command: %+v", rows[1])
+		}
+	})
+	t.Run("second-link-unnamed-env", func(t *testing.T) {
+		f := envChainFixture(t, envBareTable, func(b string) string {
+			return strings.Replace(b, envBareTable, fmt.Sprintf(envAddedTable, envService, "", ""), 1)
+		}, "1:Env")
+		link(t, f, func(b string) string {
+			return strings.Replace(b, "| 2 | check |  |", "| 2 | check | host |", 1)
+		}, "1:Env")
+		f.refuse(t, "human approval", false)
 	})
 }

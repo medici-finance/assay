@@ -641,6 +641,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	for _, old := range oldRows {
 		if required[old.ID] && !selected[old.ID] {
 			if chain != nil {
+				if columns[old.ID] == envApproval {
+					return fail("human approval omits a changed Env: row " + old.ID)
+				}
 				return fail("human approval omits a changed original command: row " + old.ID)
 			}
 			return fail("human approval omits a changed original command")
@@ -795,6 +798,8 @@ func envColumnIndex(header []string) int {
 func envColumnAdded(prior, amended string) bool {
 	before, after := strings.Split(prior, "|"), strings.Split(amended, "|")
 	col := envColumnIndex(after)
+	// The length and prior-Env clauses are defensive: the Equal below already
+	// fixes the length, and a second Env header makes envColumnIndex return -1.
 	if prior == "" || col < 0 || len(after) != len(before)+1 || slices.ContainsFunc(before, func(c string) bool { return strings.EqualFold(c, "env") }) {
 		return false
 	}
@@ -826,6 +831,8 @@ func insertEnvColumn(lines []string, amended string) ([]string, bool) {
 			}
 			found, inTable = true, true
 			cells = slices.Insert(cells, col, header[col])
+			// Defensive: envColumnAdded and the baseline-layout check have already
+			// tied the baseline header to the amended one.
 			if strings.Join(cells, "|") != amended {
 				return nil, false
 			}
@@ -846,7 +853,8 @@ func insertEnvColumn(lines []string, amended string) ([]string, bool) {
 
 // envRowContext is a row's every raw cell except Env, each bound to its header
 // name so an added Env column does not shift the comparison. An absent, short
-// or repeated row fails closed.
+// or repeated row fails closed. The repeated-row arm is defensive: a repeated
+// ID is already refused as a duplicate Verify row before this runs.
 func envRowContext(table, id string) []string {
 	header := strings.Split(transitionLayout(table), "|")
 	env := envColumnIndex(header)

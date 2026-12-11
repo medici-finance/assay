@@ -419,7 +419,10 @@ has none. The amendment header must equal the prior header with exactly one
 `Env` cell inserted, the link must name at least one `Env` row, and every unnamed
 row takes an empty Env cell, which is the meaning it had without the column. A
 non-empty Env on an unnamed row refuses, and every other header change still
-refuses as "table-layout changes are unsupported". An `Env` link earns no
+refuses as "table-layout changes are unsupported". The transition admits an empty
+Env on an unnamed row, but `statusgen --lint` refuses one on a `check` or
+`check:cluster` row once the column exists, so the link that adds the column must
+name every env-bound row. An `Env` link earns no
 credit: every original row still needs a fresh witness at or after the final
 amendment. The receipt below names no `Env` token.
 
