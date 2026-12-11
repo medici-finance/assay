@@ -89,7 +89,9 @@ func TestCacheLaunchPathsUseAdmit(t *testing.T) {
 		if path == filepath.Join(module, "cmd", "cellctl", "gc.go") {
 			// `cellctl gc --run`'s go-cache action: the same explicit,
 			// terminal-confirmed maintenance as `cellctl cache clean`, never a
-			// launch path; cellctl's startup guard pins its callers.
+			// launch path. Its one caller is gcVerb.Run, behind cell-op-v1's
+			// terminal and typed-confirm gate; cellctl's startup guard pins it
+			// among the functions allowed to call Check.
 			allow = map[string]bool{"gcApplyAction": true}
 		}
 		found = append(found, checkCallers(t, path, b, allow)...)

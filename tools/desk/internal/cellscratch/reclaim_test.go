@@ -295,3 +295,22 @@ func TestScratchOwnerRWXKeepsSpecialBits(t *testing.T) {
 		}
 	}
 }
+
+// A read-only work dir whose only entry is a plain file: the file's own unlink,
+// not a directory's rmdir, is what must make the parent writable. Unlike the
+// mixed tree above, no directory entry can widen work/ first.
+func TestScratchReadOnlyWorkFileOnly(t *testing.T) {
+	s := scratchStore(t)
+	r := scratchRun(t, s)
+	plantFiles(t, r.Work(), "only.txt")
+	finish(t, r, 1)
+	backdate(t, s, r, HandoffGrace+time.Hour)
+	if err := os.Chmod(r.Work(), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(r.Work(), 0o700) })
+	got := sweep(t, s, DefaultPolicy(), true)
+	if got.Partial || exists(t, filepath.Join(r.Work(), "only.txt")) {
+		t.Fatalf("plain file under a read-only work dir not reclaimed: %+v", got)
+	}
+}

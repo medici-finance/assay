@@ -450,6 +450,12 @@
       "file": "cmd/cellctl/scratch_launch.go",
       "old": "case \"\", \"on\":",
       "new": "case \"\", \"on\", \"bogus\":"
+    },
+    {
+      "name": "unlink a file without widening its parent",
+      "file": "internal/cellscratch/store.go",
+      "old": "return withWritableParent(parent, func() error { return parent.Remove(leaf) })",
+      "new": "return parent.Remove(leaf)"
     }
   ]
 }
