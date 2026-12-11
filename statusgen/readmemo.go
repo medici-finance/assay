@@ -116,8 +116,9 @@ var (
 	readMemoDiskDirs  int
 )
 
-// resetReadMemo clears both memos and the disk-read counter. Tests use it so one
-// test's entries cannot answer another's reads.
+// resetReadMemo clears both memos, the disk-read counter and the git object
+// memo (gitobjmemo.go). Tests use it so one test's entries cannot answer
+// another's reads.
 func resetReadMemo() {
 	readMemoMu.Lock()
 	readMemoFiles = map[string]readMemoEntry{}
@@ -126,6 +127,7 @@ func resetReadMemo() {
 	readMemoDiskFiles = 0
 	readMemoDiskDirs = 0
 	readMemoMu.Unlock()
+	resetGitObjMemo()
 }
 
 // readMemoLookup returns the entry for path when the current stamp validates it.

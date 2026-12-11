@@ -24,7 +24,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 	"github.com/medici-finance/assay/perfrec"
 )
 
@@ -86,7 +85,8 @@ func buildPerfBinary(t *testing.T, flags ...string) string {
 	return buildPerfBinaryWith(t, flags...)
 }
 
-// buildPerfBinaryWith builds statusgen with extra `go build` flags (an -ldflags stamp).
+// buildPerfBinaryWith builds statusgen with extra `go build` flags (an -ldflags stamp),
+// once per distinct flags per test binary (statusgenbin_test.go).
 func buildPerfBinaryWith(t *testing.T, flags ...string) string {
 	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
@@ -95,12 +95,7 @@ func buildPerfBinaryWith(t *testing.T, flags ...string) string {
 	if len(flags) == 0 {
 		flags = []string{"-buildvcs=false"}
 	}
-	bin := filepath.Join(t.TempDir(), "statusgen")
-	args := append(append([]string{"build"}, flags...), "-o", bin, ".")
-	if out, err := goquiet.Cmd(exec.Command("go", args...)).CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
-	return bin
+	return sharedStatusgenBuild(t, flags...)
 }
 
 // A build stamp is free text set at link time. Only a commit-shaped stamp may reach the record:
