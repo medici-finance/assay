@@ -206,19 +206,24 @@ nothing: the delivered Verify text stays as delivered, and every original row st
 runs its original Command.
 
 A record is in force only when, as it stands at the verified commit, it is not
-withdrawn, any `**Status:**` line's first token is `approved` or `routed`, its `ruling:`
-link corroborates under registers-v1 §7.5 (an unedited comment by a personal account
-that the human-login map resolves to the driver, naming the record's `DR-` id, on an
-issue carrying that record's decision-gate marker), and no later record in force
-supersedes it for the clause in question. Any other record, including one with no
-`ruling:` link, supersedes nothing, and the row is judged against its delivered
-clause. A forge read that fails is could-not-check and holds the row; it never counts
-as "no rule". An exception counts only when its cited approval is an issue-comment URL
-passing the same §7.5 conditions 1 to 5 and naming the rule's `DR-` id; one that fails
-a condition is no exception, and one that cannot be read holds the row. The verifier
-writes the supersession note in the row's Observed cell, quoting the superseded clause
-and the rule relied on with the record id and ruling URL, and leaves the Expected cell
-as delivered. Supersession does not forbid a transition: a brief may still take an
+withdrawn, every `**Status:**` line it carries has first token `approved` or `routed`
+(a record with no Status line is judged on its ruling alone; any other token, `accepted`
+included, supersedes nothing), its `ruling:` link corroborates under all six
+registers-v1 §7.5 conditions (an unedited comment by a personal account that the
+human-login map resolves to the driver, naming the record's `DR-` id, on an issue whose
+decision-gate marker names the record or a brief whose `design:` cites it), and no
+later record in force supersedes it for the clause in question. Any other record,
+including one with no `ruling:` link, supersedes nothing, and the row is judged against
+its delivered clause. A forge read that fails is could-not-check and holds the row; it
+never counts as "no rule". An exception counts only when its cited approval is an
+issue-comment URL passing the same §7.5 conditions 1 to 5, naming the rule's `DR-` id,
+and also naming the brief (path or `<stream>/<NN>` id) and granting it the exception;
+the rule's own `ruling:` comment is never an exception approval. One that fails any of
+these is no exception, and one that cannot be read holds the row. The verifier writes
+the supersession note in the row's Observed cell, quoting the superseded clause in a
+code span (a clause containing HELD or could-not-check is cited by row number and
+position instead) and the rule relied on with the record id and ruling URL, and leaves
+the Expected cell as delivered. Supersession does not forbid a transition: a brief may still take an
 ordinary human-approved transition that drops the overruled clause from its own Expect.
 
 The closure tools do not apply supersession yet. `statusgen verifyrun` judges the
