@@ -263,7 +263,8 @@ delivered transition, and the drive frontier reads the same verdict, so lead tim
 frontier agree with the board.
 
 A receipt is `receipt-stale` when the producer's `version:` changed after landing, when its
-contract row ran against an earlier delivery, or when main undoes the delivery after landing.
+contract row ran against an earlier delivery, when it ran at a later commit where the delivery
+had changed, or when main undoes the delivery after landing.
 The undo check reads every commit from the landing to main's head, side branches included, and
 counts a commit as a revert when its message is git's own revert of the landing commit or of
 the delivering pull request's merge, or when its change inverts the delivery on every compared
@@ -285,6 +286,24 @@ producer brief, then on its changelog fragments. Known limits:
 - **Fragment-only delivery.** A delivery that changed only its changelog fragment is compared
   on that fragment, so the release cut that deletes it reads as a revert and holds
   `receipt-stale`. This fails closed.
+
+The contract row's Runner SHA names the landing commit, or a later commit on main's first-parent
+chain. The verifier runs at the head of main, so after any other change lands it cannot run at
+the landing commit itself. A later commit counts only when it holds the delivery and the
+contract row as the landing commit left them. The delivered paths are chosen from the same four
+sets as the undo check, with the producer brief left out. Both ends of a rename count, so moving
+a delivered file changes it. The producer brief is judged by its contract row's Verify
+definition (class, shell, env, command and expect cells) alone, because its status and Evidence
+rows change by design. When either has changed, the row holds `receipt-stale`. A commit off the
+first-parent chain, such as a commit on a merged side branch, is not a later run and is ignored.
+Known limits:
+
+- **Inputs outside the delivery.** A contract row that also reads a path the delivery did not
+  change runs against that path as the later commit holds it. That commit is a state of main the
+  consumer would branch from, so the row still tested the delivered paths as they landed.
+- **Stream documents beside code.** A later edit to a delivered stream document, such as a
+  sibling's board row in the stream README, does not change the delivery when the delivery also
+  changed other paths.
 
 ### 3.8 Milestone start requirements (milestone-support/05)
 

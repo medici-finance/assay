@@ -11,8 +11,10 @@
 // never takes a contract result from the caller: the result comes only from the
 // producer brief's Evidence row for its `contract:` row, read at the main head,
 // whose own lines are every one blamed to the id-pinned verifier and whose
-// Runner cell names the landing commit. A check run, a supplied digest or a
-// supplied result is never consulted.
+// Runner cell names the landing commit, or a later commit on main's
+// first-parent chain at which the delivered paths and the contract row's Verify
+// definition are as the landing commit left them. A check run, a supplied
+// digest or a supplied result is never consulted.
 //
 // Every outcome is exactly one of: a receipt, a hold with one code, or
 // could-not-check with a reason. could-not-check never satisfies an edge.
@@ -24,6 +26,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/medici-finance/assay/gitcore"
@@ -246,17 +249,17 @@ func Derive(in Input) Outcome {
 		return unchecked(ReasonVerifierNotIDPinned, in.Policy.MatchStrengthNote())
 	}
 
-	row, err := g.contractRow(in, atHead, head, landing, h.Contract)
+	row, err := g.contractRow(in, atHead, atLanding, head, landing, h.Contract)
 	if err != nil {
 		return unchecked("evidence-unreadable", err.Error())
 	}
 	switch {
 	case row.current == nil && row.stale != "":
-		return hold(evaluation.HoldReceiptStale, fmt.Sprintf(
-			"the contract row ran at %s, an earlier delivery; a later delivery landed at %s", row.stale, short(landing)))
+		return hold(evaluation.HoldReceiptStale, row.stale)
 	case row.current == nil:
 		return hold(evaluation.HoldAwaitingContractRun, fmt.Sprintf(
-			"no verifier-owned Evidence row %s at landing commit %s%s", h.Contract, short(landing), row.note()))
+			"no verifier-owned Evidence row %s at landing commit %s or a later mainline commit that leaves the delivery unchanged%s",
+			h.Contract, short(landing), row.note()))
 	}
 	switch row.current.state {
 	case "pass":
@@ -286,6 +289,7 @@ type rowHit struct {
 
 type rowScan struct {
 	current *rowHit
+	// stale says why the last stale row cannot stand for the delivery.
 	stale   string
 	skipped []string
 }
@@ -302,9 +306,13 @@ var runnerRe = regexp.MustCompile(`^(.+?)\s+@\s+([0-9a-f]{12})(\+dirty|\+unknown
 // contractRow reads every Evidence row for the contract id at the main head and
 // keeps the last that qualifies. A row qualifies only when every one of its own
 // lines is blamed to the id-pinned verifier and its Runner cell is a clean
-// 12-character SHA naming the landing commit.
-func (g gitReader) contractRow(in Input, raw, head, landing, contract string) (rowScan, error) {
+// 12-character SHA naming the landing commit, or a later first-parent commit on
+// main at which the delivery is unchanged (laterRun). The verifier runs at the
+// head of main, so once anything else lands the landing commit itself is no
+// longer a commit it can run at.
+func (g gitReader) contractRow(in Input, raw, atLanding, head, landing, contract string) (rowScan, error) {
 	var scan rowScan
+	var later *laterRuns
 	start, end, ok := evidenceattr.EvidenceLineRange(raw)
 	if !ok {
 		return scan, nil
@@ -376,16 +384,144 @@ func (g gitReader) contractRow(in Input, raw, head, landing, contract string) (r
 			scan.current = &rowHit{state: state, result: result, runner: runner}
 			continue
 		}
-		if g.earlierDelivery(m[2], landing) {
-			scan.stale = m[2]
+		if later == nil {
+			if later, err = g.laterChain(in, atLanding, head, landing, contract); err != nil {
+				return scan, err
+			}
+		}
+		if c := later.find(m[2]); c != "" {
+			why, err := later.changed(g, c)
+			if err != nil {
+				return scan, err
+			}
+			if why == "" {
+				scan.current = &rowHit{state: state, result: result, runner: runner}
+			} else {
+				scan.stale = fmt.Sprintf("the contract row ran at %s, after landing commit %s, and %s", m[2], short(landing), why)
+			}
 			continue
 		}
-		scan.skipped = append(scan.skipped, fmt.Sprintf("line %d Runner names %s, not the landing commit", n, m[2]))
+		if g.earlierDelivery(m[2], landing) {
+			scan.stale = fmt.Sprintf("the contract row ran at %s, an earlier delivery; a later delivery landed at %s", m[2], short(landing))
+			continue
+		}
+		scan.skipped = append(scan.skipped, fmt.Sprintf("line %d Runner names %s, not the landing commit or a later mainline commit", n, m[2]))
 	}
 	if scan.current != nil {
 		scan.stale = ""
 	}
 	return scan, nil
+}
+
+// laterRuns is what a Runner SHA after the landing commit is judged against:
+// main's first-parent commits after landing, newest first, and the delivery as
+// the landing commit left it.
+type laterRuns struct {
+	landing  string
+	chain    []string
+	paths    map[string]string
+	row      string
+	brief    string
+	contract string
+}
+
+// laterChain collects main's first-parent commits from head back to, but not
+// including, landing, and the delivery the landing commit left: the delivered
+// paths, chosen by the same four sets deliveryUndo uses but without the
+// producer brief, whose Evidence rows grow by design; and the contract row's
+// Verify definition in the producer brief, which stands in for that brief.
+func (g gitReader) laterChain(in Input, atLanding, head, landing, contract string) (*laterRuns, error) {
+	l := &laterRuns{landing: landing, brief: in.ProducerPath, contract: contract, row: verifyRow(atLanding, contract)}
+	if err := g.walkFirstParent(head, func(c string) (bool, error) {
+		if c == landing {
+			return false, nil
+		}
+		l.chain = append(l.chain, c)
+		return true, nil
+	}); err != nil {
+		return nil, err
+	}
+	before, err := g.firstParent(landing)
+	if err != nil {
+		return nil, err
+	}
+	names, err := g.changedPaths(before, landing)
+	if err != nil {
+		return nil, err
+	}
+	l.paths = deliverySet(names, in.ProducerPath)
+	delete(l.paths, in.ProducerPath)
+	return l, nil
+}
+
+// changedPaths is every path that differs between a and b, both ends of a
+// detected rename included: the forward diff names a rename by its path at b,
+// the reverse diff by its path at a.
+func (g gitReader) changedPaths(a, b string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, pair := range [][2]string{{a, b}, {b, a}} {
+		changes, err := g.repo.DiffNameStatus(pair[0], pair[1])
+		if err != nil {
+			return nil, err
+		}
+		for _, ch := range changes {
+			if _, ok := out[ch.Path]; !ok {
+				out[ch.Path] = ch.Status
+			}
+		}
+	}
+	return out, nil
+}
+
+// find returns the first-parent commit after landing that sha prefixes, or "".
+func (l *laterRuns) find(sha string) string {
+	for _, c := range l.chain {
+		if strings.HasPrefix(c, sha) {
+			return c
+		}
+	}
+	return ""
+}
+
+// changed says how commit c differs from the landing commit in what the
+// contract row tested, or returns "" when it does not: a delivered path c holds
+// otherwise than landing left it, or a contract row whose Verify definition c
+// holds otherwise. A row run at such a commit did not test the delivery as it
+// landed.
+func (l *laterRuns) changed(g gitReader, c string) (string, error) {
+	diff, err := g.changedPaths(l.landing, c)
+	if err != nil {
+		return "", err
+	}
+	var moved []string
+	for p := range diff {
+		if _, ok := l.paths[p]; ok {
+			moved = append(moved, p)
+		}
+	}
+	if len(moved) > 0 {
+		sort.Strings(moved)
+		return fmt.Sprintf("the delivered %s changed between them", strings.Join(moved, ", ")), nil
+	}
+	raw, err := g.show(c, l.brief)
+	if err != nil {
+		return "", err
+	}
+	if verifyRow(raw, l.contract) != l.row {
+		return fmt.Sprintf("Verify row %s changed between them", l.contract), nil
+	}
+	return "", nil
+}
+
+// verifyRow is the producer brief's Verify definition of row id: its class,
+// shell, env, command and expect cells, or "" when the brief has no such row.
+func verifyRow(raw, id string) string {
+	for _, r := range briefdoc.CompileVerification(briefdoc.Section(raw, "Verify", false)) {
+		if r.ID == id {
+			return strings.Join([]string{r.ClassCell, r.ShellCell, r.EnvCell, r.CommandCell, r.Expect}, "\x00")
+		}
+	}
+	return ""
 }
 
 // ownedByVerifier blames the row's own line at the main head and requires its
@@ -650,25 +786,37 @@ func (g gitReader) deliveryUndo(landing, before, producerPath string) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	sets := [4]map[string]string{{}, {}, {}, {}}
+	m := make(map[string]string, len(changes))
 	for _, ch := range changes {
+		m[ch.Path] = ch.Status
+	}
+	return deliverySet(m, producerPath), nil
+}
+
+// deliverySet sorts changed paths into deliveryUndo's four sets and returns the
+// first non-empty one: the paths main's process does not rewrite, the stream
+// documents without the producer brief, the producer brief, the changelog
+// fragments.
+func deliverySet(changes map[string]string, producerPath string) map[string]string {
+	sets := [4]map[string]string{{}, {}, {}, {}}
+	for p, status := range changes {
 		i := 0
 		switch {
-		case ch.Path == producerPath:
+		case p == producerPath:
 			i = 2
-		case strings.HasPrefix(ch.Path, streamDocs):
+		case strings.HasPrefix(p, streamDocs):
 			i = 1
-		case isFragment(ch.Path):
+		case isFragment(p):
 			i = 3
 		}
-		sets[i][ch.Path] = ch.Status
+		sets[i][p] = status
 	}
 	for _, set := range sets {
 		if len(set) > 0 {
-			return set, nil
+			return set
 		}
 	}
-	return sets[0], nil
+	return sets[0]
 }
 
 // inverts reports whether commit c's own change against parent undoes the
