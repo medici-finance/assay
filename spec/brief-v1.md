@@ -620,8 +620,11 @@ The body MUST contain a `## Verify` section with an executable table:
   needs, as `service:<name>:<NAME>[,<NAME>…]`; `<name>` admits neither `:` nor
   `,`, so the form parses without ambiguity. A row that declares no names
   receives none from the cell's dev-env file. Each declared name MUST match
-  `DEVENV_[A-Z0-9_]+` (an allow-list that denies every other name by default),
-  MUST be well-formed and MUST NOT repeat; declared names MUST NOT appear on any
+  `DEVENV_[A-Z0-9_]+` or `ASSAY_TEST_[A-Z0-9_]+` (an allow-list that denies every
+  other name by default), MUST NOT start with `ASSAY_TEST_DOCKER_`, MUST be
+  well-formed and MUST NOT repeat; only `DEVENV_` names come from the dev-env
+  file, and an `ASSAY_TEST_` name is a test-service name the verifier's own run
+  supplies to the declaring row, never read from that file; declared names MUST NOT appear on any
   kind but `service`. A row passes a declared value to a tool explicitly in its
   own command, where review sees it. A conforming linter MUST refuse each
   violation. The file's custody rules are the runtime credential contract's

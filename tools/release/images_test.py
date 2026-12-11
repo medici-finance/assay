@@ -1008,6 +1008,75 @@ class ModuleCopyTest(unittest.TestCase):
                 self.assertEqual(missing, [], 'local module manifests missing from image: ' + name)
 
 
+def route_docker(module):
+    """Run each `docker` command MODULE makes as the fake program on PATH, in
+    this process.
+
+    A publish makes about 144 docker calls, and the fake started one
+    interpreter for each, about 90ms apiece on a loaded host; that cost alone
+    took the suite past its budget (#8659). The program on PATH is compiled
+    once and executed per call with its own argv, globals and streams, and
+    exits the way a process does: sys.exit's code, 1 for an uncaught error.
+    Every other command still runs as a real process. test_seam_parity holds
+    this to the real process call for call."""
+    import io
+    import traceback
+    import types
+    real = subprocess
+    path = shutil.which('docker')
+    program = compile(Path(path).read_text(), path, 'exec')
+
+    def run(args, check=False, text=False, stdout=None, stderr=None,
+            capture_output=False, **kwargs):
+        args = [os.fspath(arg) for arg in args]
+        if args[:1] != ['docker']:
+            return real.run(args, check=check, text=text, stdout=stdout, stderr=stderr,
+                            capture_output=capture_output, **kwargs)
+        if kwargs or not text:
+            raise AssertionError(f'docker seam cannot model {sorted(kwargs)} text={text}')
+        if capture_output:
+            stdout = stderr = real.PIPE
+        out, err = io.StringIO(), io.StringIO()
+        saved = sys.argv, sys.stdout, sys.stderr
+        sys.argv = [path, *args[1:]]
+        sys.stdout = out if stdout == real.PIPE else saved[1]
+        sys.stderr = sys.stdout if stderr == real.STDOUT else err if stderr == real.PIPE else saved[2]
+        try:
+            exec(program, {'__name__': '__main__', '__file__': path})
+            code = 0
+        except SystemExit as exit:
+            code = exit.code
+            if code is None:
+                code = 0
+            elif not isinstance(code, int):
+                print(code, file=sys.stderr)
+                code = 1
+        except Exception:
+            traceback.print_exc()
+            code = 1
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            sys.argv, sys.stdout, sys.stderr = saved
+        result = real.CompletedProcess(args, code,
+                                       out.getvalue() if stdout == real.PIPE else None,
+                                       err.getvalue() if stderr == real.PIPE else None)
+        if check:
+            result.check_returncode()
+        return result
+
+    shim = types.ModuleType('subprocess')
+    shim.__dict__.update(vars(real))
+    shim.run = run
+    module.subprocess = shim
+
+
+# The child's prefix that routes its images module's docker calls in process.
+SEAM = ('import importlib.util as u, images; s = u.spec_from_file_location("seam", %r); '
+        'm = u.module_from_spec(s); s.loader.exec_module(m); m.route_docker(images); '
+        % str(Path(__file__).resolve()))
+
+
 class ImagesTest(unittest.TestCase):
     def test_proof_joined(self):
         suite = HERE.parents[1] / 'images/verify-runner/source_proof_test.py'
@@ -1266,8 +1335,9 @@ if args[:2] == ['image', 'inspect']:
             self.suite(extra=[('deskboard', 0o755)])
             self.refused_before_build('duplicate Linux suite archive member')
 
-    def invoke(self, publish=False, mode='', native=None):
-        code = ('from pathlib import Path; import sys; from images import build_images; '
+    def invoke(self, publish=False, mode='', native=None, in_process=True):
+        code = ((SEAM if in_process else '') +
+                'from pathlib import Path; import sys; from images import build_images; '
                 'build_images(Path(sys.argv[1]), *sys.argv[2:8], sys.argv[8] == "publish", '
                 'native=sys.argv[9])')
         return subprocess.run(['python3', '-c', code, str(self.root), VERSION, SOURCE,
@@ -1277,8 +1347,8 @@ if args[:2] == ['image', 'inspect']:
                               cwd=self.script.parent,
                               env=dict(self.env, MODE=mode), text=True, capture_output=True)
 
-    def invoke_native(self, mode=''):
-        code = ('from pathlib import Path; import sys; from images import build_native_runner; '
+    def invoke_native(self, mode='', in_process=True):
+        code = ((SEAM if in_process else '') + 'from pathlib import Path; import sys; from images import build_native_runner; '
                 'build_native_runner(Path(sys.argv[1]), *sys.argv[2:5], '
                 'Path(sys.argv[5]), Path(sys.argv[6]))')
         return subprocess.run(['python3', '-c', code, str(self.root), VERSION, SOURCE,
@@ -1288,6 +1358,41 @@ if args[:2] == ['image', 'inspect']:
 
     def recorded(self):
         return self.calls.read_text().splitlines() if self.calls.exists() else []
+
+    def observed(self, result):
+        """What a publish left behind, with this fixture's paths and clock
+        masked, and a traceback's echo of the child's -c source line."""
+        def mask(text):
+            text = text.replace(str(self.root), '<root>')
+            text = re.sub(r'(File "<string>", line 1, in <module>\n) .*\n(?: *[~^]+\n)?', r'\1', text)
+            return re.sub(r'BUILT_AT=[0-9TZ:-]+', 'BUILT_AT=<t>', text)
+        tags = self.root / 'tags.json'
+        files = sorted(p for p in self.out.rglob('*') if p.is_file()) if self.out.exists() else []
+        return {'exit': result.returncode, 'stderr': mask(result.stderr),
+                'stdout': sorted(mask(result.stdout).splitlines()),
+                'calls': mask('\n'.join(self.recorded())),
+                'tags': tags.read_text() if tags.exists() else None,
+                'output': {str(p.relative_to(self.out)): hashlib.sha256(
+                    mask(p.read_bytes().decode('latin-1')).encode('latin-1')).hexdigest()
+                    for p in files}}
+
+    # regression: #8659
+    def test_seam_parity(self):
+        # The in-process docker seam stands for the fake run as a process:
+        # a whole publish, passing and refused, leaves the same exit, calls,
+        # tags, record and output either way.
+        cases = [('publish', mode) for mode in ('', 'push-fail', 'tag-fail-pr-review')]
+        cases += [('native', mode) for mode in ('', 'native-wrong-host')]
+        for entry, mode in cases:
+            with self.subTest(entry=entry, mode=mode):
+                seen = []
+                for in_process in (False, True):
+                    self.setUp()
+                    result = (self.invoke(True, mode, in_process=in_process) if entry == 'publish'
+                              else self.invoke_native(mode, in_process=in_process))
+                    seen.append(self.observed(result))
+                self.assertTrue(seen[0]['calls'])
+                self.assertEqual(seen[0], seen[1])
 
     # regression: #3469
     def test_python_before_publish(self):
