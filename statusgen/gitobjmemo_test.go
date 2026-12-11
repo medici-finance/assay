@@ -45,9 +45,15 @@ func TestGitObjMemo(t *testing.T) {
 
 	// Another directory, path or revision is a different read.
 	calls = 0
-	memoBlobAt(t.TempDir(), id, "brief.md", read("v1", nil))
-	memoBlobAt(dir, id, "other.md", read("v1", nil))
-	memoBlobAt(dir, strings.Repeat("b", 40), "brief.md", read("v1", nil))
+	for _, r := range []struct{ dir, rev, file string }{
+		{t.TempDir(), id, "brief.md"},
+		{dir, id, "other.md"},
+		{dir, strings.Repeat("b", 40), "brief.md"},
+	} {
+		if _, err := memoBlobAt(r.dir, r.rev, r.file, read("v1", nil)); err != nil {
+			t.Fatalf("%s %s: %v", r.rev, r.file, err)
+		}
+	}
 	if calls != 3 {
 		t.Fatalf("distinct reads ran git %d times, want 3", calls)
 	}
@@ -55,8 +61,11 @@ func TestGitObjMemo(t *testing.T) {
 	// A ref or short id can move: every read runs git.
 	calls = 0
 	for _, rev := range []string{"HEAD", "main", strings.Repeat("a", 12)} {
-		memoBlobAt(dir, rev, "brief.md", read("v1", nil))
-		memoBlobAt(dir, rev, "brief.md", read("v1", nil))
+		for i := 0; i < 2; i++ {
+			if _, err := memoBlobAt(dir, rev, "brief.md", read("v1", nil)); err != nil {
+				t.Fatalf("%s read %d: %v", rev, i, err)
+			}
+		}
 		if memoBlobKnown(dir, rev, "brief.md") {
 			t.Fatalf("%s: a moving revision is known", rev)
 		}
@@ -96,10 +105,16 @@ func TestGitObjMemo(t *testing.T) {
 		t.Fatalf("repeat merge-base reads ran git %d times, want 2", calls)
 	}
 	calls = 0
-	memoMergeBases(dir, a, a, bases(nil, errors.New("boom")))
-	memoMergeBases(dir, a, a, bases(nil, errors.New("boom")))
-	memoMergeBases(dir, "HEAD", a, bases(nil, nil))
-	memoMergeBases(dir, "HEAD", a, bases(nil, nil))
+	for i := 0; i < 2; i++ {
+		if _, err := memoMergeBases(dir, a, a, bases(nil, errors.New("boom"))); err == nil {
+			t.Fatalf("failed merge-base read %d: the failure was not returned", i)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := memoMergeBases(dir, "HEAD", a, bases(nil, nil)); err != nil {
+			t.Fatalf("by-ref merge-base read %d: %v", i, err)
+		}
+	}
 	if calls != 4 {
 		t.Fatalf("failed or by-ref merge-base reads ran git %d times, want 4", calls)
 	}
@@ -111,7 +126,9 @@ func TestGitObjMemo(t *testing.T) {
 		if got, err := memoFirstParents(dir, a, b, read("x\n", nil)); err != nil || string(got) != "x\n" {
 			t.Fatalf("range %d: %q %v", i, got, err)
 		}
-		memoFirstParents(dir, "HEAD", b, read("y\n", nil))
+		if got, err := memoFirstParents(dir, "HEAD", b, read("y\n", nil)); err != nil || string(got) != "y\n" {
+			t.Fatalf("by-ref range %d: %q %v", i, got, err)
+		}
 	}
 	if got, _ := memoBlobAt(dir, a, b, read("blob", nil)); string(got) != "blob" {
 		t.Fatalf("a blob read answered from the range memo: %q", got)
