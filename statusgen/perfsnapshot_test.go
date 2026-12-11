@@ -210,11 +210,19 @@ func TestInvocationSnapshotReuseParity(t *testing.T) {
 		}
 	})
 	if os.Getenv("ASSAY_SNAPSHOT_MUTANT") == "" {
-		snapshotMutant(t, "head-only", "brieffile.go", `return fmt.Sprintf("%s|%x", path, sum)`, `return fmt.Sprintf("%s|%x", path, sum[:0])`)
+		// Each mutant is its own `go test -overlay` compile in a subprocess and
+		// shares nothing in this process, so the two compile at the same time.
+		// They are this test's last subtests: they start once the function
+		// returns and finish before its cleanups run (#8639).
+		t.Run("head-only-mutation", func(t *testing.T) {
+			t.Parallel()
+			snapshotMutant(t, "head-only", "brieffile.go", `return fmt.Sprintf("%s|%x", path, sum)`, `return fmt.Sprintf("%s|%x", path, sum[:0])`)
+		})
 		t.Run("stamp-mutation", func(t *testing.T) {
 			if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 				t.Skip("no ctime-based fast path on this platform")
 			}
+			t.Parallel()
 			snapshotMutant(t, "prior-readset", "readmemo.go", `!ok || !e.stamp.equal(now) || !e.stamp.settledBefore(e.began)`, `!ok`)
 		})
 	}
@@ -286,7 +294,14 @@ func TestPerfReadCountCoverage(t *testing.T) {
 		t.Fatalf("owner reads: file=%d dir=%d total=%d", f, d, readMemoDiskReadCount())
 	}
 	if os.Getenv("ASSAY_SNAPSHOT_MUTANT") == "" {
-		snapshotMutant(t, "file-count", "readmemo.go", "readMemoDiskFiles++", "readMemoDiskFiles += 0", "TestPerfReadCountCoverage")
-		snapshotMutant(t, "dir-count", "readmemo.go", "readMemoDiskDirs++", "readMemoDiskDirs += 0", "TestPerfReadCountCoverage")
+		// Two independent overlay compiles, run at the same time (#8639).
+		t.Run("file-count-mutation", func(t *testing.T) {
+			t.Parallel()
+			snapshotMutant(t, "file-count", "readmemo.go", "readMemoDiskFiles++", "readMemoDiskFiles += 0", "TestPerfReadCountCoverage")
+		})
+		t.Run("dir-count-mutation", func(t *testing.T) {
+			t.Parallel()
+			snapshotMutant(t, "dir-count", "readmemo.go", "readMemoDiskDirs++", "readMemoDiskDirs += 0", "TestPerfReadCountCoverage")
+		})
 	}
 }

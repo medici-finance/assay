@@ -144,7 +144,9 @@ func TestGitObjMemoCallSites(t *testing.T) {
 	dir := t.TempDir()
 	git := func(args ...string) string {
 		t.Helper()
-		out, err := vfGitCommand(dir, args...).CombinedOutput()
+		// A fixed fixture identity: a runner with no git identity refuses the
+		// commit otherwise ("Author identity unknown").
+		out, err := vfGitCommandEnv(dir, fixtureGitIdentity, args...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
