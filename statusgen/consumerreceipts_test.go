@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/statusgen/consumerreceipt"
+	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
 type failingWriter struct{}
@@ -117,4 +121,159 @@ func TestConsumerReceiptsArmedBeforeExits(t *testing.T) {
 	if checked == 0 {
 		t.Fatal("no single-root sub-command exit found after the root assignment")
 	}
+}
+
+// rxProducerRel is the producer brief's repository path in the rxRepo tree.
+const rxProducerRel = "docs/streams/hx/brief-01-b01.md"
+
+// rxRepo is a committed git tree on main whose producer hx/01 hands off to
+// hx/02. The config home is empty, so no reviewer is bound and the delivery
+// resolver stops before any forge read: a derive that gets past the producer
+// read ends at delivery-unreadable.
+func rxRepo(t *testing.T) string {
+	t.Helper()
+	requireTool(t, "git")
+	isolateGit(t)
+	root := hxTree(t, "brief-v2",
+		hxRow{"01", "implemented", "", hxHandoffs("hx/02")},
+		hxRow{"02", "todo", `"hx/01"`, ""})
+	runGit(t, root, "init", "-q", "-b", "main")
+	runGit(t, root, "add", "-A")
+	runGitEnv(t, root, nil, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture")
+	t.Cleanup(scanReloadConfig)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(scanEnvTrustedBotSlugs, "")
+	scanReloadConfig()
+	return root
+}
+
+// rxRootCases are the --root spellings that name the same tree: the
+// default `.` from its top, a relative subpath from its parent, and the
+// absolute path that always worked.
+func rxRootCases(root string) []struct{ name, cwd, arg string } {
+	return []struct{ name, cwd, arg string }{
+		{"dot", root, "."},
+		{"relative subpath", filepath.Dir(root), filepath.Base(root)},
+		{"absolute", filepath.Dir(root), root},
+	}
+}
+
+// regression: #8647 — a relative --root (the default `.` included) read the
+// producer brief as outside the repository: producer-unreadable.
+func TestReceiptRelativeRoot(t *testing.T) {
+	root := rxRepo(t)
+	for _, c := range rxRootCases(root) {
+		t.Run(c.name, func(t *testing.T) {
+			t.Chdir(c.cwd)
+			useDeriver(t, nil)
+			s := rxStream(t, c.arg)
+			in, out := liveReceiptInput(s, "01", "hx/02")
+			if out != nil {
+				t.Fatalf("--root %s: could-not-check %s — %s", c.arg, out.CouldNotCheck, out.Why)
+			}
+			if in.ProducerPath != rxProducerRel {
+				t.Errorf("--root %s: producer path %q, want %q", c.arg, in.ProducerPath, rxProducerRel)
+			}
+			var stdout, stderr bytes.Buffer
+			code := runReceipt([]string{"--root", c.arg, "--producer", "hx/01", "--consumer", "hx/02"}, &stdout, &stderr)
+			if code != 2 || !strings.HasPrefix(stdout.String(), "could-not-check delivery-unreadable") {
+				t.Errorf("statusgen receipt --root %s: exit %d, %q (stderr %q); want exit 2 at delivery-unreadable",
+					c.arg, code, stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+// regression: #8647 — --eligibility --consumer-receipts --forge reads the
+// same live deriver, and its handoff edge read producer-unreadable too.
+func TestReceiptObserveRelRoot(t *testing.T) {
+	root := rxRepo(t)
+	for _, c := range rxRootCases(root) {
+		t.Run(c.name, func(t *testing.T) {
+			t.Chdir(c.cwd)
+			useDeriver(t, nil)
+			if err := armConsumerReceipts(true, true, false); err != nil {
+				t.Fatal(err)
+			}
+			streams, _, err := loadHydratedStreams(c.arg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := observeReceipts(streams)[evaluation.ReceiptKey("hx/01", "hx/02")]
+			if !ok {
+				t.Fatalf("--root %s: no observation for hx/01 -> hx/02", c.arg)
+			}
+			if got.State != evaluation.StateCouldNotCheck || got.Reason != "delivery-unreadable" {
+				t.Errorf("--root %s: observation %+v; want could-not-check delivery-unreadable", c.arg, got)
+			}
+		})
+	}
+}
+
+// regression: #8647 — relUnder takes a path relative to the working
+// directory against an absolute top, and still refuses one outside it.
+func TestRelUnderRelativePath(t *testing.T) {
+	root := t.TempDir()
+	inside := filepath.Join(root, "repo", "docs", "b.md")
+	outside := filepath.Join(root, "other.md")
+	for _, p := range []string{inside, outside} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	top, err := filepath.EvalSymlinks(filepath.Join(root, "repo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	if rel, err := relUnder(top, filepath.Join("repo", "docs", "b.md")); err != nil || rel != "docs/b.md" {
+		t.Errorf("relUnder(top, relative inside) = %q, %v; want docs/b.md", rel, err)
+	}
+	if rel, err := relUnder("repo", filepath.Join("repo", "docs", "b.md")); err != nil || rel != "docs/b.md" {
+		t.Errorf("relUnder(relative top, relative inside) = %q, %v; want docs/b.md", rel, err)
+	}
+	if rel, err := relUnder(top, "other.md"); err == nil {
+		t.Errorf("relUnder(top, relative outside) = %q, nil; want an outside refusal", rel)
+	}
+}
+
+// rxCommitsSeen records the pathspec the delivery resolver asks history for.
+type rxCommitsSeen struct {
+	*fakeFlipSource
+	rel string
+}
+
+func (r *rxCommitsSeen) CommitsTouching(root, relPath string, limit int) ([]string, error) {
+	r.rel = relPath
+	return nil, nil
+}
+
+// regression: #8647 — decideModelFlip given an absolute root and a path
+// relative to the working directory read history at the raw path.
+func TestModelFlipMixedRelRoot(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "repo")
+	t.Chdir(parent)
+	s := &Stream{Name: "hx", Repo: "example-org/example-app", Root: root, Dir: filepath.Join(root, "docs", "streams", "hx")}
+	src := &rxCommitsSeen{fakeFlipSource: afSource()}
+	decideModelFlip(root, s, filepath.Join("repo", "docs", "streams", "hx", "brief-01-b01.md"), "hx/01", "",
+		briefFilesOf(&BriefFile{}), src, ghReviewer(afReviewer))
+	if src.rel != rxProducerRel {
+		t.Errorf("history read at %q, want %q", src.rel, rxProducerRel)
+	}
+}
+
+// rxStream loads the tree at root and returns stream hx.
+func rxStream(t *testing.T, root string) *Stream {
+	t.Helper()
+	for _, s := range hxLoad(t, root) {
+		if s.Name == "hx" {
+			return s
+		}
+	}
+	t.Fatalf("no stream hx under %s", root)
+	return nil
 }

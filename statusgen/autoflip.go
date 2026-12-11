@@ -644,7 +644,10 @@ func decideModelFlip(root string, s *Stream, path string, briefID string, eviden
 		return res
 	}
 
-	rel, err := filepath.Rel(root, path)
+	// Compare absolute forms: a root and a path of different relativity (an
+	// absolute repository top with a path under a relative --root) make
+	// filepath.Rel fail, and the raw path is then the wrong pathspec (#8647).
+	rel, err := filepath.Rel(absOrSelf(root), absOrSelf(path))
 	if err != nil {
 		rel = path
 	}
