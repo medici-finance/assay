@@ -383,9 +383,10 @@ func (r verifyRowCells) shell() string {
 // <name> admits neither `:` nor `,`, so the form parses without ambiguity. A row
 // that declares no names receives none from the cell's dev-env file
 // (containers/secrets.md §4.5). Names keep the case they are written in. The
-// allow-list denies by default: a declarable name matches `DEVENV_[A-Z0-9_]+`
-// and nothing else, a namespace no shell, loader, interpreter, forge client, git
-// or Assay component reads on its own. In every table with the column, a
+// allow-list denies by default: a declarable name matches `DEVENV_[A-Z0-9_]+`,
+// a namespace no shell, loader, interpreter, forge client, git or Assay
+// component reads on its own, or is one of the TEST-SERVICE NAMES below, and
+// nothing else. In every table with the column, a
 // malformed name, a duplicate name, a name outside the allow-list (naming its
 // class where it is a path, loader, interpreter, tool-configuration,
 // agent-socket or Assay name) and declared names on any kind but `service` are
@@ -511,7 +512,7 @@ func rowEnvNameClass(name string) string {
 }
 
 // rowEnvNameProblems lints the names an Env cell declares (desk-containers/35):
-// a malformed name, a duplicate, and a name outside the DEVENV_ allow-list.
+// a malformed name, a duplicate, and a name outside the allow-list.
 func rowEnvNameProblems(path, where, env string, names []string) []string {
 	var out []string
 	seen := map[string]bool{}
