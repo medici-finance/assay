@@ -154,7 +154,9 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		return refuse(why)
 	}
 	read := func(rev string) (string, error) {
-		b, err := historyGit(dir, "show", "--end-of-options", rev+":./"+file).Output()
+		b, err := memoBlobAt(dir, rev, file, func() ([]byte, error) {
+			return historyGit(dir, "show", "--end-of-options", rev+":./"+file).Output()
+		})
 		if err != nil {
 			return "", err
 		}
@@ -374,7 +376,9 @@ func deliveryCoordinates(dir, delivery, base, original string) (parents []string
 	if !isObjectID(parents[0]) {
 		return nil, "delivery first parent is not an immutable object id"
 	}
-	mainline, err := historyGit(dir, "rev-list", "--first-parent", "--end-of-options", head, "^"+parents[0]).Output()
+	mainline, err := memoFirstParents(dir, head, parents[0], func() ([]byte, error) {
+		return historyGit(dir, "rev-list", "--first-parent", "--end-of-options", head, "^"+parents[0]).Output()
+	})
 	if err != nil {
 		return nil, "cannot read the immutable first-parent delivery history"
 	}

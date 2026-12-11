@@ -1551,16 +1551,18 @@ func flipMergeBases(dir, a, b string) ([]string, error) {
 	if !isObjectID(a) || !isObjectID(b) {
 		return nil, fmt.Errorf("git merge-base: operands must be commit object ids, got %q and %q", a, b)
 	}
-	out, err := historyGitEnv(exec.Command("git", "--no-replace-objects", "-c", "diff.algorithm=myers",
-		"-C", dir, "merge-base", "--all", "--end-of-options", a, b)).Output()
-	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) && ee.ExitCode() == 1 && len(strings.TrimSpace(string(out))) == 0 {
-			return nil, nil
+	return memoMergeBases(dir, a, b, func() ([]string, error) {
+		out, err := historyGitEnv(exec.Command("git", "--no-replace-objects", "-c", "diff.algorithm=myers",
+			"-C", dir, "merge-base", "--all", "--end-of-options", a, b)).Output()
+		if err != nil {
+			var ee *exec.ExitError
+			if errors.As(err, &ee) && ee.ExitCode() == 1 && len(strings.TrimSpace(string(out))) == 0 {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("git merge-base %s %s: %v", a, b, err)
 		}
-		return nil, fmt.Errorf("git merge-base %s %s: %v", a, b, err)
-	}
-	return strings.Fields(string(out)), nil
+		return strings.Fields(string(out)), nil
+	})
 }
 
 // flipAbsent is what flipEvidenceAt returns for a revision where the file does
@@ -1571,7 +1573,7 @@ const flipAbsent = "\x00absent"
 // A revision where the file does not exist yields a sentinel no Evidence text
 // can equal; any other git failure is an error.
 func flipEvidenceAt(dir, rev, base string) (string, error) {
-	if historyGit(dir, "cat-file", "-e", rev+":./"+base).Run() != nil {
+	if !memoBlobKnown(dir, rev, base) && historyGit(dir, "cat-file", "-e", rev+":./"+base).Run() != nil {
 		_, err, supported := commitReadOutput(gitCoreForCommits(dir, rev), rev)
 		if !supported {
 			err = historyGit(dir, "rev-parse", "--verify", "--quiet", rev+"^{commit}").Run()
@@ -1581,7 +1583,9 @@ func flipEvidenceAt(dir, rev, base string) (string, error) {
 		}
 		return flipAbsent, nil
 	}
-	out, err := historyGit(dir, "show", rev+":./"+base).Output()
+	out, err := memoBlobAt(dir, rev, base, func() ([]byte, error) {
+		return historyGit(dir, "show", rev+":./"+base).Output()
+	})
 	if err != nil {
 		return "", fmt.Errorf("git show %s:%s: %v", rev, base, err)
 	}

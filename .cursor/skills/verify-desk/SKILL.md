@@ -741,6 +741,55 @@ one, tracked on its own, and **never a hold on a verdict**. Authority: the drive
   level of a runner that works is none of those: it is filed with the infrastructure work it
   belongs to and records no blocker, wake receipt or hold on the brief.
 
+## A register rule in force supersedes a conflicting Expect clause
+
+A brief's acceptance is its delivered Verify table plus the decision-register rules in force at the
+verified commit (record `DR-rules-bind-briefs`, ruling #8653). A record is in force only when all
+four of these hold as it stands at the verified commit:
+
+1. It is not withdrawn.
+2. Every `**Status:**` line it carries has first token `approved` or `routed`. A record with no
+   Status line is judged on its ruling alone; one whose Status line carries any other token,
+   `accepted` included, supersedes nothing until that line is corrected.
+3. Its `ruling:` link corroborates under registers-v1 §7.5, all six conditions (an unedited
+   comment by a personal account that the human-login map resolves to the driver, whose text
+   names the record's `DR-` id, on an issue whose decision-gate marker names the record or names a
+   brief whose `design:` cites it).
+4. No later record in force supersedes it for the clause in question.
+
+A draft, proposed, unclassified or withdrawn record, a record with no `ruling:` link, and a record
+whose ruling fails a condition supersede nothing, and the row is judged against the delivered
+clause. Corroborate the ruling yourself before applying the record; a failed forge read is
+could-not-check, so hold the row, never treat it as "no rule".
+
+When an Expect clause conflicts with a rule in force and the brief declares no valid exception
+naming that rule, judge the row against the rule, not the clause: the row still runs its delivered
+Command, and a row that holds under the rule passes. The Evidence cell quotes the superseded clause
+and the record's `accepted:` entry (or rule sentence) relied on, and names the record id, the ruling
+URL and that you corroborated it, so a later reader can check the conflict without re-deriving it.
+Write that note in the Observed cell and leave the Expected cell as delivered. Quote the clause in a
+code span. In a row that passes, the note's own words must not use unrun, not run, deferred,
+skipped, HELD or could-not-check, which the board reads as markers. If the quoted clause itself
+contains HELD or could-not-check, do not quote it: cite the Verify row number and the clause's
+position in its Expect cell instead, since the board reads those two even inside a code span. No
+acceptance transition is needed and the Verify text is not edited; transitions remain only for
+changing a brief's own Command or Expect. Supersession does not forbid one: a brief may still take
+an ordinary human-approved transition that drops the overruled clause from its own Expect.
+
+A brief that declares a valid exception naming the rule keeps its clause. Until briefs gain an
+`exceptions:` key, an exception is a section in the brief that names the rule's `DR-` id and cites
+the driver's own-hand approval as an issue-comment URL. That comment must pass registers-v1 §7.5
+conditions 1 to 5: unedited, a personal account, mapped to the driver, its text naming the rule's
+`DR-` id. Its text must also name the brief, by path or `<stream>/<NN>` id, and grant it the
+exception. The rule's own `ruling:` comment is never an exception approval. One without such a URL,
+or whose comment fails any of these, is no exception and the rule binds; one whose comment cannot be
+read is could-not-check, so hold the row.
+
+A rule no tool checks yet still binds, and you judge it. The tools do not apply supersession yet:
+`statusgen verifyrun` judges the delivered Expect, so a superseded clause that sets the exit or a
+machine-read output assertion records `fail` and closure refuses the row. That is a tool refusal:
+record it and hold, never edit the witness or route around it.
+
 ## Classify the observed result before landing
 
 Keep the verdict, Evidence prose, row accounting and outcome record consistent:

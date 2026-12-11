@@ -210,6 +210,9 @@ func TestInvocationSnapshotReuseParity(t *testing.T) {
 		}
 	})
 	if os.Getenv("ASSAY_SNAPSHOT_MUTANT") == "" {
+		// The mutants run one at a time: each compiles and links this package's
+		// test binary (about 2.5 GB peak), and two at once starved a CI runner
+		// (#8639).
 		snapshotMutant(t, "head-only", "brieffile.go", `return fmt.Sprintf("%s|%x", path, sum)`, `return fmt.Sprintf("%s|%x", path, sum[:0])`)
 		t.Run("stamp-mutation", func(t *testing.T) {
 			if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
@@ -286,6 +289,7 @@ func TestPerfReadCountCoverage(t *testing.T) {
 		t.Fatalf("owner reads: file=%d dir=%d total=%d", f, d, readMemoDiskReadCount())
 	}
 	if os.Getenv("ASSAY_SNAPSHOT_MUTANT") == "" {
+		// One at a time, for the reason given in TestInvocationSnapshotReuseParity.
 		snapshotMutant(t, "file-count", "readmemo.go", "readMemoDiskFiles++", "readMemoDiskFiles += 0", "TestPerfReadCountCoverage")
 		snapshotMutant(t, "dir-count", "readmemo.go", "readMemoDiskDirs++", "readMemoDiskDirs += 0", "TestPerfReadCountCoverage")
 	}
