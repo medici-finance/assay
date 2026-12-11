@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/medici-finance/assay/gitcore"
@@ -551,6 +552,139 @@ func withRowVars(env []string, vars ...string) []string {
 		}
 	}
 	return append(out, vars...)
+}
+
+// rowDeclaredInputs is one admitted row's declared-name add-back
+// (verifyrun-services/02, D1 amendment on #8271): the inherited value of each
+// ASSAY_TEST_* name the row's own `service:<name>` Env cell declares, and the
+// two controls that must exist before any of it reaches the row. Only
+// admittedRowDeclaredInputs builds one, and it builds the redaction set and
+// the origin record first: a value is in env only if it is in both.
+type rowDeclaredInputs struct {
+	// redact replaces every value in env with its placeholder
+	// (rowRedactPlaceholder). nil when the row receives nothing.
+	redact *strings.Replacer
+	// origins is the origin record: NAME=<origin> for each value in env, in
+	// the order the cell declares them. Never a value.
+	origins []string
+	// env is the add-back itself, NAME=value.
+	env []string
+	// unset names each declared name the run has no value for.
+	unset []string
+}
+
+// The origins a declared value can have. This brief adds back inherited
+// values only; verifyrun-services/03 adds the generated one.
+const rowOriginInherited = "inherited"
+
+// rowRedactMinLen is the shortest value the redaction set takes. A shorter
+// literal matches ordinary text (a digit, a word), so replacing it would
+// rewrite unrelated output and the set cannot be built.
+const rowRedactMinLen = 4
+
+// rowRedactPlaceholder is what a redacted value reads as in everything
+// verifyrun writes for the row.
+func rowRedactPlaceholder(name string) string { return "[redacted " + name + "]" }
+
+// admittedRowDeclaredAddBack reports whether an admitted run may add back an
+// inherited value under a declared name: a well-formed ASSAY_TEST_* name
+// outside ASSAY_TEST_DOCKER_, which is never handed to a row, declared or not.
+// A declared DEVENV_ name comes from the cell dev-env file, never from here.
+func admittedRowDeclaredAddBack(name string) bool {
+	return rowEnvVarNameRe.MatchString(name) && strings.HasPrefix(name, rowEnvTestPrefix) &&
+		!strings.HasPrefix(name, rowEnvDockerPrefix)
+}
+
+// admittedRowDeclaredInputs builds a row's declared-name add-back from the
+// names its Env cell declares and the run's inherited environment. A name set
+// to a non-empty value is received; an unset or empty one is listed in unset.
+// It returns a refusal, and nothing to add, when the redaction set or the
+// origin record cannot be built: a value too short to redact literally, a
+// value its own placeholder would show again, a name declared twice, or a
+// name the inherited environment carries more than once.
+//
+// Redaction is a literal match. It protects against an accidental echo of a
+// value, never against a row that re-encodes one (base64, split, reversed):
+// it is not containment (docs/verify-row-strength.md, "What an admitted row
+// can reach").
+func admittedRowDeclaredInputs(declared, inherited []string) (rowDeclaredInputs, string) {
+	var in rowDeclaredInputs
+	var names, values []string
+	for _, name := range declared {
+		if !admittedRowDeclaredAddBack(name) {
+			continue
+		}
+		if slices.Contains(names, name) || slices.Contains(in.unset, name) {
+			return rowDeclaredInputs{}, "the row's service tag declares " + name + " twice, so its origin record cannot be built"
+		}
+		var found []string
+		for _, kv := range inherited {
+			if k, v, _ := strings.Cut(kv, "="); k == name {
+				found = append(found, v)
+			}
+		}
+		if len(found) > 1 {
+			return rowDeclaredInputs{}, "the inherited environment carries " + name + " more than once, so the origin record cannot say which value the row received"
+		}
+		if len(found) == 0 || found[0] == "" {
+			in.unset = append(in.unset, name)
+			continue
+		}
+		names, values = append(names, name), append(values, found[0])
+	}
+	// (1) The redaction set, longest value first, so a value that contains
+	// another is replaced whole.
+	order := make([]int, len(values))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return len(values[b]) - len(values[a]) })
+	var pairs []string
+	for _, i := range order {
+		v := values[i]
+		if len(v) < rowRedactMinLen {
+			return rowDeclaredInputs{}, "the value of " + names[i] + " is shorter than " + strconv.Itoa(rowRedactMinLen) + " bytes, so the row's redaction set cannot be built"
+		}
+		if strings.Contains(rowRedactPlaceholder(names[i]), v) {
+			return rowDeclaredInputs{}, "the value of " + names[i] + " appears in its own redaction placeholder, so the row's redaction set cannot be built"
+		}
+		pairs = append(pairs, v, rowRedactPlaceholder(names[i]))
+	}
+	if len(pairs) > 0 {
+		in.redact = strings.NewReplacer(pairs...)
+	}
+	// (2) The origin record: one entry per received name.
+	for _, name := range names {
+		in.origins = append(in.origins, name+"="+rowOriginInherited)
+	}
+	// (3) The add-back, only for what (1) and (2) cover.
+	for i, name := range names {
+		in.env = append(in.env, name+"="+values[i])
+	}
+	return in, ""
+}
+
+// addBack returns env with the row's received values set.
+func (in rowDeclaredInputs) addBack(env []string) []string {
+	if len(in.env) == 0 {
+		return env
+	}
+	return withRowVars(env, in.env...)
+}
+
+// seal applies the row's redaction set to everything verifyrun keeps of a
+// row's run (its output, the output-hash input and the reason), and attaches
+// the origin record for the witness note.
+func (in rowDeclaredInputs) seal(res runResult) runResult {
+	if in.redact != nil {
+		res.output = []byte(in.redact.Replace(string(res.output)))
+		res.reason = in.redact.Replace(res.reason)
+	}
+	res.redact = in.redact
+	if len(in.origins) > 0 {
+		res.origin = "origin: " + strings.Join(in.origins, ", ")
+	}
+	return res
 }
 
 // admittedRowGo pins the Go toolchain's build cache and module path where the

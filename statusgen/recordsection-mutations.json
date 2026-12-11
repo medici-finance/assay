@@ -21,13 +21,13 @@
     },
     {
       "name": "record section never closes (runs to EOF, swallowing every section after it)",
-      "file": "evidenceactor.go",
+      "file": "evidenceattr/evidenceattr.go",
       "old": "\t\tif strings.HasPrefix(strings.TrimSpace(lines[i]), \"## \") {\n\t\t\tlast = i - 1",
       "new": "\t\tif false && strings.HasPrefix(strings.TrimSpace(lines[i]), \"## \") {\n\t\t\tlast = i - 1"
     },
     {
       "name": "Evidence heading loosened to any heading containing the word (a decorated or unrelated heading becomes a record section)",
-      "file": "evidenceactor.go",
+      "file": "evidenceattr/evidenceattr.go",
       "old": "return trimmed == \"## Evidence\"",
       "new": "return strings.Contains(strings.ToLower(trimmed), \"evidence\")"
     },
