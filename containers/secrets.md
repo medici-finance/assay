@@ -292,7 +292,8 @@ ruling does not name intake, and intake runs no Verify row. The verifier
 refuses a file that any role other than the coordinator can write.
 
 **Format.** `NAME=value` lines and `#` comment lines only. Every name matches
-`DEVENV_[A-Z0-9_]+` (the allow-list below). No shell expansion and no `export`.
+`DEVENV_[A-Z0-9_]+` (the `DEVENV_` part of the allow-list below). No shell
+expansion and no `export`.
 Values are dev-only and throwaway: a local database, a local API stub.
 Production values, role secrets, forge tokens, App keys, model keys and the
 cell database password are never placed in it. Every value is at least **8
@@ -303,8 +304,8 @@ value is long enough to redact.
 **Allow-list, deny by default.** A declarable name matches `DEVENV_[A-Z0-9_]+`,
 or `ASSAY_TEST_[A-Z0-9_]+` except every name under `ASSAY_TEST_DOCKER_`, and
 nothing else. Only the `DEVENV_` part reaches this file. No shell, dynamic
-loader, interpreter, forge client, git or Assay component reads a name in that
-namespace on its own, so a value the coordinator writes reaches a row only
+loader, interpreter, forge client, git or Assay component reads a name in the
+`DEVENV_` namespace on its own, so a value the coordinator writes reaches a row only
 through a name the row's command reads explicitly (for example
 `PGHOST="$DEVENV_PGHOST" psql …`), where review sees it. An `ASSAY_TEST_` name
 is the test-service exception (verifyrun-services/02, the
