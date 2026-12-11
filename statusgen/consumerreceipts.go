@@ -162,7 +162,10 @@ func resolveProducerDelivery(root string, s *Stream, path, id string, bf *BriefF
 // relUnder returns path relative to top, slash-separated, or an error when
 // path is outside top. Either argument may be relative to the working
 // directory: both are made absolute and symlink-resolved before they are
-// compared, so a relative --root never reads as outside the tree (#8647).
+// compared, so a relative --root inside the tree is not refused (#8647).
+// filepath.Abs cleans ".." lexically before symlinks are resolved, so a
+// relative path whose ".." crosses a symlink can still be refused; that
+// fails closed as producer-unreadable.
 func relUnder(top, path string) (string, error) {
 	a, err := absReal(top)
 	if err != nil {

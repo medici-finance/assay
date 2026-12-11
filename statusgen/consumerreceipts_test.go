@@ -139,7 +139,7 @@ func rxRepo(t *testing.T) string {
 		hxRow{"02", "todo", `"hx/01"`, ""})
 	runGit(t, root, "init", "-q", "-b", "main")
 	runGit(t, root, "add", "-A")
-	runGit(t, root, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture")
+	runGitEnv(t, root, nil, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture")
 	t.Cleanup(scanReloadConfig)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv(scanEnvTrustedBotSlugs, "")
