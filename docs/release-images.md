@@ -293,6 +293,7 @@ fails closed on any other architecture or a mismatch
 ([issue 5531](https://github.com/medici-finance/assay/issues/5531)). A version bump
 updates the version and both checksums together, and `verifyrunner_yq_test.go` must list
 the new trio; its risk summary is recorded on #5531.
+
 PostgreSQL 15's server binaries (`initdb`, `postgres` and `pg_ctl` in
 `/usr/lib/postgresql/15/bin`, which is not on PATH) are a separate set of exact Debian pins,
 added for the in-namespace PostgreSQL row lane under DR-verifyrun-pg-lane. Their risk summary
@@ -320,7 +321,8 @@ candidate digest. A pin change updates this paragraph and `verifyrunner_postgres
 together.
 [Package assessment](https://github.com/medici-finance/assay/issues/8392) ·
 [Maintainer approval under DR-verifyrun-pg-lane](https://github.com/medici-finance/assay/issues/8392#issuecomment-7419494510)
-Apt resolves transitive dependencies from the base suite during the approved build;
+
+For the other direct pins, apt resolves transitive dependencies from the base suite during the approved build;
 `/usr/local/share/verify-runner/packages.txt` records every installed Debian package
 and version in the immutable image, including transitive dependencies and Python.
 The capability check logs Python distribution versions separately. This is a record
