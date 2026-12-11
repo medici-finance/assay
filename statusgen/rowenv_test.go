@@ -217,7 +217,7 @@ func TestEnvNameAllowList(t *testing.T) {
 				// regression: #8650 — the ASSAY_TEST_ exception (verifyrun-services/02,
 				// the #8271 D1 amendment): a declared ASSAY_TEST_ name is clean, and
 				// the ASSAY_TEST_DOCKER_ sub-namespace refuses, naming the container
-				// engine. Row 13's Expect states both.
+				// engine. desk-containers/35 row 13 runs this subtest.
 				for _, n := range []string{"ASSAY_TEST_FOO", "ASSAY_TEST_POSTGRES_DSN"} {
 					if probs := rowEnvProblems(t, envHeader, envSep,
 						"| 1 | check | service:pg-local:"+n+" | `true` | exit 0 |"); len(probs) != 0 {
