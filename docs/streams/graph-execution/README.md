@@ -105,7 +105,7 @@ or removing any human gate (spec §5 states the divergence).
 | 22 | [Shared local harness adapter with Codex and Claude qualification](brief-22-local-harness-adapter.md) | 9 | L | todo | — | — |
 | 23 | [Immutable candidate workspaces and independent check inputs](brief-23-candidate-workspaces.md) | 7 | M | todo | — | — |
 | 24 | [Versioned author implement review pattern with bounded repair](brief-24-internal-specialist-pattern.md) | 12 | M | todo | — | — |
-| 25 | [Exact-candidate publication and independent review evidence bridge](brief-25-publication-review-bridge.md) | 13 | M | todo | — | — |
+| 25 | [Exact-candidate publication and independent review evidence bridge](brief-25-publication-review-bridge.md) | 13 | L | todo | — | — |
 | 26 | [Shared loop-admin launch supervision for desks and workflows](brief-26-shared-loop-admin.md) | 8 | L | todo | — | — |
 | 27 | [Standing desk clients for the shared loop-admin](brief-27-standing-desk-loop-admin.md) | 10 | L | todo | — | — |
 | 28 | [Verifier domain contracts with qualified identities and candidate-bound acceptance](brief-28-verifier-domain-contracts.md) | 2 | M | verified | 2026-10-28 assay-verifier-app[bot] @ 8db7d356334e (forge-identity) | — |
@@ -121,6 +121,7 @@ or removing any human gate (spec §5 states the divergence).
 | 41 | [Persist loop-admin journal and recovery in PostgreSQL](brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md) | 2 | L | implemented | — | — |
 | 42 | [Supervise bounded invocations through the durable journal](brief-42-supervise-bounded-invocations-through-the-durable-journal.md) | 6 | M | todo | — | — |
 | 43 | [Expose caller-scoped launch control and qualify the shared journey](brief-43-expose-caller-scoped-launch-control-and-qualify-the-shared-journey.md) | 7 | M | todo | — | — |
+| 45 | [A named consumer starts from a receipt for the producer's landed delivery](brief-45-a-named-consumer-starts-from-a-receipt-for-the-producer-s-landed-delivery.md) | 1 | L | implemented | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Structured-work amendment (2026-09-30)

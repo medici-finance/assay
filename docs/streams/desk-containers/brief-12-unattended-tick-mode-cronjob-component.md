@@ -9,13 +9,13 @@ why: >-
   gives adopters a real "install and it works" path. Briefs 13 and 14 build on it.
 wave: 4
 depends: ["desk-containers/06", "desk-containers/08"]
-unblocks: ["desk-containers/13", "desk-containers/14"]
+unblocks: ["desk-containers/13", "desk-containers/14", "graph-execution/25"]
 effort: M
 gate: model
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: []
 schema: brief-v2
-version: 3
+version: 4
 authored: 2026-09-23 by the-desk (assay:author-brief, opus-5.5; requested by the driver)
 sources:
   - "Driver request 2026-09-23: examples for installing assay via Argo CD and Flux, aimed at helping adopters run it in their own clusters"
@@ -72,6 +72,19 @@ negative overlay fixtures. Render and cached-schema validation are strictly offl
 `kubectl apply --dry-run=client` is not used as an offline guarantee. Preserve the other
 existing Verify obligations. A missing pinned validator/schema reports could-not-check.
 
+## Worker and review tick packaging
+
+An adopter can schedule a worker and an independent reviewer in separate containers.
+Use the existing unattended overlay and the existing desk entrypoints. In its offline
+check, resolve each role's effective command, workspace claim, forge credential and
+model configuration. Exercise both ticks with synthetic inputs. Have the worker receive
+one brief and the reviewer receive the resulting draft's revision. Record the role,
+work identity and outcome from each tick. A repeated tick with no work must make zero
+model calls. Include a fixture with swapped role credentials and one with a shared
+writable claim. Detect both before starting either role. Add these cases to `check.sh` as
+the `role-separation` suite, one PASS line per case. Keep this packaging check offline and
+independent of the review bridge and the five-desk qualification.
+
 ## Verify (executable — no prose-only DoD items)
 | # | Class | Command | Expect |
 |---|-------|---------|--------|
@@ -85,6 +98,7 @@ existing Verify obligations. A missing pinned validator/schema reports could-not
 | 8 | check | `grep -c -e 'ghs_' -e 'ghp_' -e 'github_pat_' -e 'sk-ant-' -e 'PRIVATE KEY' $(find containers/k8s/components containers/k8s/overlays -name '*.yaml'); test $? -eq 1` | exit 0 — no credential-shaped value committed |
 | 9 | gate:model +flow | In a throwaway `kind` cluster: create the namespace and Secrets with obviously fake values, `kubectl apply -k containers/k8s/overlays/unattended`, then `kubectl -n <ns> create job --from=cronjob/worker-desk t1` and read the pod log | the pod runs the entrypoint, reaches its credential preflight and exits non-zero with the preflight's refusal naming the bad credential. This proves the mount, env and args wiring end to end without a real key. Record the log line. No docker → could-not-check, never pass. |
 | 10 | gate:model +dereference | Compare the CronJob's `activeDeadlineSeconds` and `ASSAY_TICK_DEADLINE` against the exit-reserve arithmetic in `plugins/assay/references/tick-contract.md` | deadline > tick deadline + reserve, with the numbers and the contract line quoted in Evidence |
+| 11 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && sh containers/k8s/check.sh --unattended --suite role-separation > "$o" 2>&1 && grep -qF 'PASS role-separation/worker' "$o" && grep -qF 'PASS role-separation/reviewer' "$o" && grep -qF 'PASS role-separation/swapped-credentials' "$o" && grep -qF 'PASS role-separation/shared-claim' "$o" && grep -qF 'PASS role-separation/idle-replay' "$o")` | exit 0, and each of the five cases prints its own PASS line. The worker and reviewer cases run with distinct workspaces and credential bindings. The swapped-credentials and shared-claim cases pass only when the check refuses that fixture before either role starts. The idle-replay case records zero model calls. Mutation: accept swapped role bindings or a shared writable claim, and the matching case fails |
 
 Row 9 is the negative-path row: fake credentials must be refused by the entrypoint, not silently accepted.
 

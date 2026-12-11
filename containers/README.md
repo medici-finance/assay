@@ -17,12 +17,14 @@ land, the per-desk images and launch surfaces.
 | `pr-review-desk/Dockerfile` | Thin per-desk image for `review-desk`. The image, this directory and its `ASSAY_DESK` value keep the desk's earlier name, `pr-review-desk`, until a separate decision renames them; `/pr-review-desk` redirects to `/review-desk`. |
 | `verify-desk/Dockerfile` | Thin per-desk image for `verify-desk`. |
 | `the-desk/Dockerfile` | Thin per-desk image for the coordinator `the-desk`. |
+| `codex-runtime/` | Assay-owned Codex CLI image for non-interactive worker and review Jobs. |
 | `entrypoint.sh` | Shared interactive boot baked into all five desk images: fail-closed credential preflight, then desk identity + skill pointer, then the interactive session. |
 | `desk-run.sh` | Interactive desktop launcher: validates the desk name and the credential files, then runs the desk image with the secrets.md mounts (`--dry-run` prints the command, `--attach` resumes a container). The default PEM is per desk (`<config>/assay/<desk-name>.pem`); the launcher mounts the file and does not decide which App the desk mints as. |
 | `desk-run.test.sh` | Offline tests for the launcher (dry-run output, refusal paths, no credential value in any output); no docker daemon needed. Run in CI by `TestDeskRunLauncherSuite` in `tools/desk/internal/regression`. |
 | `desk-run.mutate.sh` | Negative controls: runs the launcher suite against mutated copies of the launcher, one guard removed each, and requires the fixture that pins it to go red. |
 | `scripts/layer-secret-scan.sh` | Fails a built image that carries key-shaped material in any layer/config/history. |
 | `scripts/layer-secret-scan.test.sh` | Mutation proof for the scan: fixture images with baked fake keys must go red, a clean one green. |
+| `scripts/layer-secret-scan.codex.test.sh` | Offline proof of the two qualified Codex executable matches: each exact site passes; another match, content, path, or history surface fails. Run by `layer-secret-scan.test.sh`. |
 | `scripts/layer-secret-scan.mutate.sh` | Negative controls: runs the test against mutated copies of the scan (a merged-view scan, and each fail-closed step reverted) and requires each fixture to fail against its own mutant and no other assertion to break. |
 | `postgres/` | Local PostgreSQL for a multi-cell host: its own compose project (`assay-postgres`, pinned image, loopback only), per-cell provisioning, backup, restore, a drift check and the restore drill ([`docs/postgres.md`](../docs/postgres.md)). |
 | `secrets.md` | Runtime credential-injection contract (normative). |
@@ -303,3 +305,39 @@ the publish on any hit, so the rule is enforced mechanically on every build —
 not just by review. The per-desk layers add no `COPY`/`ADD` of key material and
 no credential `ENV` default; the credential preflight in `entrypoint.sh` reads
 the runtime mount/env only.
+
+## Codex worker and review jobs
+
+The release builds `ghcr.io/medici-finance/assay/codex-runtime` for Linux amd64
+from its own desk-base and publishes its digest in `release-images.json`. The
+image provides the public Codex CLI, Assay plugin, desk tools, git and Python.
+It starts as the base image's non-root desk user. The CLI and its Linux binary
+are installed from the checked-in npm lockfile at build time.
+
+To build and check it locally from the repository root:
+
+```sh
+docker build --platform linux/amd64 -t assay-codex-local containers/codex-runtime
+docker run --rm --platform linux/amd64 --network none --read-only --tmpfs /tmp assay-codex-local --version
+```
+
+The install layer removes the package's bundled voice host and libraries,
+which headless jobs never use, and the build fails if the package moves them.
+The layer scan qualifies two matches in the pinned Codex executable, each at
+its exact image path, file sha256 and matched span (#8644, #8646). A Codex
+upgrade changes the digest, so the scan fails until the new executable is
+corroborated and ruled on again. `scripts/layer-secret-scan.codex.test.sh` proves the other cases
+still fail.
+
+Mount the checkout at `/work`. Give each Job a separate private writable home
+at `/var/lib/assay-codex` for UID 999. Prepare its `.codex` and `.config` directories for
+that user when mounting an empty volume. The image sets `CODEX_HOME` to
+`/var/lib/assay-codex/.codex` and `XDG_CONFIG_HOME` to `/var/lib/assay-codex/.config`. Keep the
+home volume separate from the checkout and provide each role its own Codex
+authentication. For review, mount the checkout read-only and pass
+`exec --sandbox read-only -`. For a worker, mount a writable disposable
+checkout and pass `exec --sandbox workspace-write -`. Supply the task on
+standard input. Keep forge credentials, including `GH_TOKEN` and
+`GITHUB_TOKEN`, in the separate publishing process. The image runs the model
+step. Job scheduling, evidence collection and the ready transition belong to
+the calling workflow.

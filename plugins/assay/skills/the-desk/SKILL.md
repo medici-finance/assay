@@ -47,7 +47,7 @@ self-report.
 | **Dispatch** | `worker-desk` | turns Next-up into worker agents + draft PRs |
 | **Review** (pre-merge) | `review-desk` | monitor + reviewer-App approval + deskboard + **ready-flip** |
 | **Verify** (post-merge) | `verify-desk` | drains Awaiting — Verify tables, Evidence, `implemented→verified→done` |
-| **Coordinate** | `the-desk` (this window) | arbitration across streams, authoring, methodology, register honesty |
+| **Coordinate** | `the-desk` (this window) | arbitration across streams, authoring, methodology, register honesty; read-only controller of the PR review loop, holding no worker credential |
 | **Merge** | **human:<name>** | the human gate — merge is always theirs |
 
 **Only the review window runs the PR watcher (`capability:durable-monitor`)** (a second double-dispatches reviewers), and **this
@@ -398,6 +398,11 @@ head, the worker stays on its PR fixing every finding and replying with evidence
 red check is the worker's work item, never a wait state. **The ready flip is `review-desk`'s alone
 (2026-08-24) — never the implementer's, and never this desk's**: `gh pr ready` when the reviewer App
 has APPROVED at the current head, checks are green, and the PR is mergeable. Merge stays the human's.
+In the PR review loop this desk is the read-only controller: it reads CI and review state and
+holds no worker credential. Asking the worker to mark an enrolled PR ready is staged until graph-execution/25
+ships, and the request is never evidence; the worker rechecks before it acts. Until then this desk
+makes no ready request. Roles and routing:
+[desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
 
 - **Redaction follows the destination boundary — check venue and visibility first (R7).** In a private repo
   the PR is a team+agent-only record and the worker needs the full `file:line` + mechanism: never tell
