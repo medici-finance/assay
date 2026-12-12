@@ -631,12 +631,17 @@ The body MUST contain a `## Verify` section with an executable table:
   (`containers/secrets.md` §4.5 in the reference implementation).
 - A row MAY hold the brief to a rule of the decisions register (`registers-v1.md` §7.3)
   with the Expect `holds rule <DR-id>/<rule-id>`, the reference optionally in one code
-  span and nothing else in the cell. Its Command cell MUST be the same reference (as its
+  span and nothing else in the cell. An Expect that names `holds rule` in any other
+  spelling (another case, punctuation, markup or a no-break space between the words, an
+  invisible format or combining character, fullwidth letters) is refused as a malformed
+  citation, never run as an ordinary row. Its Command cell MUST be the same reference (as its
   command code span): the row names a rule, not a command, and an executor runs nothing
   the cell says. An executor resolves the reference at run time against the register at
   one stated commit, the register commit: a full 40-hex commit on the trunk branch's
-  history (the reference implementation's `verifyrun --register-commit`, default the
-  tip of `refs/remotes/origin/main`, refused when it is not an ancestor of that tip).
+  first-parent line (the reference implementation's `verifyrun --register-commit`,
+  default the tip of `refs/remotes/origin/main`, refused when it is not one of that
+  tip's first-parent commits; a commit reached only through a merge's second parent is
+  refused, because the register never stood at it on trunk).
   The executor MUST refuse the rule, running nothing and recording the row
   could-not-run, when the reference is malformed or names no record or no rule at that
   commit; when the rule has any shape problem or its record has any register lint
@@ -664,16 +669,25 @@ The body MUST contain a `## Verify` section with an executable table:
   witness). With the brief's delivered Verify table, those fields are enough to re-derive
   the verdict: the rule, its statement and its check are read again from the register at
   that commit. A witness checker MUST NOT credit a passing `holds rule` row whose Result
-  cell lacks the register commit, the same reference or a check in the Go-test form.
+  cell lacks the register commit, the same reference or a check in the Go-test form. An
+  audit that can read the register (the reference implementation's `verifyrun --check`)
+  re-derives the row: it reads the register again at the recorded commit, which must be
+  on the trunk's first-parent line, and credits the pass only when the witness's check
+  and statement digest are the cited rule's there; a register it cannot read there is
+  could-not-run.
 - The register commit pins what the rule said when the row ran, and `registers-v1.md`
   §3.1 (a landed record is append-only) is what makes that text the rule's only text: a
   rule changed after it landed would leave two texts for one id, and the commit alone
   would not show which one a delivered brief was judged against. The executor does not
-  take §3.1 on trust. For each cited rule it reads every version of the rule's record on
-  the trunk's first-parent history up to the trunk tip and refuses the rule when any
+  take §3.1 on trust. For each cited rule it reads every version of the register on the
+  trunk's first-parent history up to the trunk tip, finds the rule's record in each by
+  its `id` (never by its file name, so a record moved or renamed to another file is the
+  same record), and refuses the rule when any
   version that carries it states it differently from the register commit, when the
   record has since dropped it, or when it was dropped and put back; history it cannot
-  read in full (a shallow clone included) is could-not-check. A changed rule comes in as
+  read in full (a shallow clone, a version holding a record that does not parse or is not
+  a regular file, or a version holding the record's id in more than one file) is
+  could-not-check. A changed rule comes in as
   a new rule that supersedes the old one, which the superseded refusal then reports.
 - Prose deliverables (docs, articles) MUST use PRESENCE gates: checks that required
   elements exist (file, section, token). The Verify section MUST state that

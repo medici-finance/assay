@@ -2749,11 +2749,11 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		return verifyrunExitUsageError
 	}
 	if *registerCommit != "" && (*checkMode || *inContainer || *sandbox == sandboxContainerNetns || *openBracket || *closeBracket || *bracketDigestMode) {
-		fmt.Fprintln(stderr, "statusgen verifyrun: --register-commit applies to a host row run only: it does not combine with --check, --in-container, --sandbox "+sandboxContainerNetns+" or the bracket steps; no row ran")
+		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --register-commit applies to a host row run only: it does not combine with --check, --in-container, --sandbox "+sandboxContainerNetns+" or the bracket steps; no row ran")
 		return verifyrunExitUsageError
 	}
 	if *registerCommit != "" && !registerCommitRe.MatchString(*registerCommit) {
-		fmt.Fprintln(stderr, "statusgen verifyrun: --register-commit takes a full 40-hex lowercase commit id; no row ran")
+		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --register-commit takes a full 40-hex lowercase commit id; no row ran")
 		return verifyrunExitUsageError
 	}
 	if *baseLog != "" && (!*failFirstMode || *checkMode || *inContainer || *openBracket || *closeBracket || *bracketDigestMode) {
@@ -3133,7 +3133,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	}
 
 	if *checkMode {
-		return runVerifyrunCheck(path, verify, evidence, stdout)
+		return runVerifyrunCheck(path, verify, evidence, rowRoot(), stdout)
 	}
 
 	root := rowRoot()
@@ -3570,7 +3570,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 }
 
 // runVerifyrunCheck is the `--check` half: audit, never execute.
-func runVerifyrunCheck(path, verify, evidence string, stdout *os.File) int {
+func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int {
 	// The audit does not run the lint, so it refuses an unterminated `<!--`
 	// itself (#1939) rather than report rows the rendered page may hide.
 	findings, refusal := closureWitnesses(verify, evidence, path)
@@ -3578,6 +3578,10 @@ func runVerifyrunCheck(path, verify, evidence string, stdout *os.File) int {
 		fmt.Fprintf(stdout, "%s: refused — %s\n", path, refusal)
 		return verifyrunExitCouldNot
 	}
+	// A passing `holds rule` row is re-derived from the register at the commit
+	// its witness records (ruleverify.go); one that does not re-derive is
+	// could-not-run.
+	rederiveRuleWitnesses(root, verify, evidence, findings)
 	if len(findings) == 0 {
 		fmt.Fprintf(stdout, "%s: no Verify rows to check\n", path)
 		return verifyrunExitCouldNot

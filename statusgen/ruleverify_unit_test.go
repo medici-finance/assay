@@ -68,6 +68,26 @@ func TestHoldsRuleExpectForm(t *testing.T) {
 }
 
 // regression: #8671
+func TestHoldsRuleLookalike(t *testing.T) {
+	// A lookalike of `holds rule` is a refused citation, never an ordinary row.
+	for _, in := range []string{
+		"holds\u00a0rule DR-a/b", "holds-rule DR-a/b", "holds_rule DR-a/b", "**holds** rule DR-a/b",
+		"`holds rule` DR-a/b", "holds\u200brule DR-a/b", "ho\u00adlds rule DR-a/b", "\u200eholds rule DR-a/b",
+		"\uff48\uff4f\uff4c\uff44\uff53 rule DR-a/b", "HOLDS RULES: DR-a/b", "holds\u2060rules DR-a/b",
+		"hol\u0301ds rule DR-a/b", "holds\trule DR-a/b", "holds.rule DR-a/b",
+	} {
+		if ref, cites := holdsRuleExpect(in); !cites || ref != "" {
+			t.Errorf("holdsRuleExpect(%q) = %q, %v; want a refused citation", in, ref, cites)
+		}
+	}
+	for _, in := range []string{"householdsrule", "upholds rule-of-law", "holds", "rule holds", "holdsrules"} {
+		if _, cites := holdsRuleExpect(in); cites {
+			t.Errorf("holdsRuleExpect(%q) read an ordinary Expect as a citation", in)
+		}
+	}
+}
+
+// regression: #8671
 func TestRuleTestVerdict(t *testing.T) {
 	ev := func(action, test string) string {
 		return `{"Action":"` + action + `","Package":"p","Test":"` + test + `"}` + "\n"

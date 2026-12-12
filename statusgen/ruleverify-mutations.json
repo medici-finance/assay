@@ -34,8 +34,8 @@
     {
       "name": "register commit off trunk accepted",
       "file": "ruleverify.go",
-      "old": ".Run(); err != nil {",
-      "new": ".Run(); false && err != nil {"
+      "old": "if !containsString(fps, commit) {",
+      "new": "if false {"
     },
     {
       "name": "Command cell other than the reference accepted",
@@ -72,6 +72,72 @@
       "file": "verifyrun.go",
       "old": "if ok, why := ruleWitnessCredit(r.Expect, latest); !ok {",
       "new": "if ok, why := ruleWitnessCredit(r.Expect, latest); false && !ok {"
+    },
+    {
+      "name": "punctuation between the words not read as a separator",
+      "file": "ruleverify.go",
+      "old": "b.WriteByte(' ')",
+      "new": "b.WriteRune(r)"
+    },
+    {
+      "name": "record id held in two files read as one",
+      "file": "ruleverify.go",
+      "old": "if holders++; holders > 1 {",
+      "new": "if holders++; holders > 2 {"
+    },
+    {
+      "name": "rule changed at a trunk version accepted",
+      "file": "ruleverify.go",
+      "old": "case ruleFingerprint(*carried) != want:",
+      "new": "case false && ruleFingerprint(*carried) != want:"
+    },
+    {
+      "name": "lookalike holds rule runs as an ordinary row",
+      "file": "ruleverify.go",
+      "old": "return \"\", holdsRuleMention(e)",
+      "new": "return \"\", false && holdsRuleMention(e)"
+    },
+    {
+      "name": "invisible character between the words not stripped",
+      "file": "ruleverify.go",
+      "old": "if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Mn, r) {",
+      "new": "if unicode.Is(unicode.Mn, r) {"
+    },
+    {
+      "name": "--check does not re-derive a holds-rule pass",
+      "file": "verifyrun.go",
+      "old": "rederiveRuleWitnesses(root, verify, evidence, findings)",
+      "new": "_ = root"
+    },
+    {
+      "name": "re-derive ignores the statement digest",
+      "file": "ruleverify.go",
+      "old": "if !got[t] {",
+      "new": "if !got[t] && !strings.HasPrefix(t, \"statement=\") {"
+    },
+    {
+      "name": "shallow history read as the whole trunk",
+      "file": "ruleverify.go",
+      "old": "if shallow, ok := git.IsShallow(); !ok || shallow {",
+      "new": "if shallow, ok := git.IsShallow(); false && (!ok || shallow) {"
+    },
+    {
+      "name": "-run not anchored to the check's test name",
+      "file": "ruleverify.go",
+      "old": "\"-run\", \"^\"+test+\"$\", target)",
+      "new": "\"-run\", test, target)"
+    },
+    {
+      "name": "symlinked record read through",
+      "file": "ruleverify.go",
+      "old": "if e.mode != \"100644\" && e.mode != \"100755\" {",
+      "new": "if false {"
+    },
+    {
+      "name": "rule gone from a newer trunk version not refused",
+      "file": "ruleverify.go",
+      "old": "case carried == nil && !seenRule:",
+      "new": "case false:"
     }
   ]
 }

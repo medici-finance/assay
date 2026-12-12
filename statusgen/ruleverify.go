@@ -42,6 +42,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
 // ruleTrunkRef is the trunk branch the register commit must sit on. A rule
@@ -52,10 +55,6 @@ var (
 	// holdsRuleRe is the one Expect form that cites a rule: `holds rule `
 	// then the reference, optionally as one code span, and nothing else.
 	holdsRuleRe = regexp.MustCompile("^holds rule (?:`([^`\\s]+)`|([^`\\s]+))$")
-	// holdsRuleMentionRe finds an Expect that tries to cite a rule. Any such
-	// Expect that is not exactly the form above is refused, never run as an
-	// ordinary row.
-	holdsRuleMentionRe = regexp.MustCompile(`(?i)\bholds\s+rules?\b`)
 	// ruleCheckRe is the one form a rule's `check:` may take: a Go test,
 	// `<pkg/path>:<TestName>`. The package path is relative to the repository
 	// root; each segment starts with a letter, digit or underscore, so no
@@ -69,9 +68,14 @@ var (
 // ruleCheckMax bounds a check's length; a longer one is refused.
 const ruleCheckMax = 200
 
-// ruleHistoryMax bounds the trunk versions of one record the append-only check
-// reads. A record edited more often than this is could-not-check.
-const ruleHistoryMax = 200
+// ruleHistoryMax bounds the distinct trunk versions of the register directory
+// the append-only check reads. A register changed more often than this is
+// could-not-check.
+const ruleHistoryMax = 2000
+
+// ruleHistoryBatch is how many trunk commits' register trees one object read
+// fetches.
+const ruleHistoryBatch = 256
 
 // supersededShowMax is the most current rules a superseded refusal names.
 const supersededShowMax = 4
@@ -87,7 +91,46 @@ func holdsRuleExpect(expect string) (ref string, cites bool) {
 		}
 		return m[2], true
 	}
-	return "", holdsRuleMentionRe.MatchString(e)
+	return "", holdsRuleMention(e)
+}
+
+// holdsRuleMention reports whether an Expect tries to cite a rule in any
+// spelling a reader would take for `holds rule`: any case; any space,
+// punctuation or markup between the words (a no-break space, a hyphen, an
+// underscore, emphasis or a code span); an invisible format character
+// (zero-width space or joiner, soft hyphen, bidi mark) or a combining mark
+// anywhere; and fullwidth letters. Words that an invisible character alone
+// separates (`holds` U+200B `rule`) count as run together. Such a cell that is
+// not exactly the grammar is refused, so a lookalike never runs as an ordinary
+// row. Plain `holdsrule` in a cell with no invisible character is not a
+// citation.
+func holdsRuleMention(expect string) bool {
+	var b strings.Builder
+	hidden := false
+	for _, r := range expect {
+		if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Mn, r) {
+			hidden = true
+			continue
+		}
+		if r >= 0xFF01 && r <= 0xFF5E { // fullwidth ASCII
+			r -= 0xFEE0
+		}
+		if unicode.IsLetter(r) {
+			b.WriteRune(unicode.ToLower(r))
+		} else {
+			b.WriteByte(' ')
+		}
+	}
+	words := strings.Fields(b.String())
+	for i, w := range words {
+		switch {
+		case hidden && (w == "holdsrule" || w == "holdsrules"):
+			return true
+		case w == "holds" && i+1 < len(words) && (words[i+1] == "rule" || words[i+1] == "rules"):
+			return true
+		}
+	}
+	return false
 }
 
 // parseRuleCheck splits a rule's `check:` into its package path and test name.
@@ -119,6 +162,15 @@ type ruleRegister struct {
 	redRecords   map[string]int // record file → its PROBLEM count
 	// edits caches the append-only check per reference.
 	edits map[string]string
+	// history is the register directory's record files at each trunk
+	// first-parent version, newest first, as keys of versions; it is read
+	// once, on the first citation that needs it.
+	history     [][]string
+	versions    map[string]historyRecord
+	historyRead bool
+	historyErr  string
+	// firstParents is the trunk tip's first-parent line, newest first.
+	firstParents []string
 }
 
 // ruleWitness is what one citation resolved to, for the witness and the
@@ -135,11 +187,13 @@ type ruleWitness struct {
 
 // loadRuleRegister reads the register at commit (a 40-hex id, or "" for the
 // trunk tip) from the repository at repo. It never fails: an unreadable
-// register is a register whose every citation is could-not-check.
+// register is a register whose every citation is could-not-check. Every git
+// read goes through coverageRepo's typed reads.
 func loadRuleRegister(repo, commit string) *ruleRegister {
 	reg := &ruleRegister{repo: repo, edits: map[string]string{}}
-	trunk, ok := ruleRevParse(repo, ruleTrunkRef+"^{commit}")
-	if !ok {
+	git := coverageRepo{root: repo}
+	trunk, ok := git.ResolveCommit(ruleTrunkRef)
+	if !ok || !registerCommitRe.MatchString(trunk) {
 		reg.err = "the trunk ref " + ruleTrunkRef + " does not resolve here, so no register commit can be checked"
 		return reg
 	}
@@ -151,17 +205,22 @@ func loadRuleRegister(repo, commit string) *ruleRegister {
 		reg.err = "the register commit is not a 40-hex commit id"
 		return reg
 	}
-	full, ok := ruleRevParse(repo, commit+"^{commit}")
-	if !ok || full != commit {
-		reg.err = "the register commit " + commit + " is not a commit in this repository"
+	// The trunk's first-parent line is read once: it places the register
+	// commit, and it is the history the section 3.1 check walks.
+	fps, ok := git.FirstParents(trunk)
+	if !ok {
+		reg.err = "the first-parent history of " + ruleTrunkRef + " cannot be read"
+		return reg
+	}
+	reg.firstParents = fps
+	// A commit trunk landed, never one reached only through a merge's second
+	// parent: a side branch's commit was never the register on trunk.
+	if !containsString(fps, commit) {
+		reg.err = "the register commit " + commit + " is not on the first-parent line of " + ruleTrunkRef + "; a rule is read only from trunk history"
 		return reg
 	}
 	reg.commit = commit
-	if err := coverageGit(repo, "merge-base", "--is-ancestor", "--end-of-options", commit, trunk).Run(); err != nil {
-		reg.err = "the register commit " + commit + " is not on " + ruleTrunkRef + "; a rule is read only from trunk history"
-		return reg
-	}
-	entries, why := registerEntriesAt(repo, commit)
+	entries, why := registerEntriesAt(git, commit)
 	if why != "" {
 		reg.err = why
 		return reg
@@ -197,53 +256,52 @@ func sortedRuleRefs(ix decisionRuleIndex) []string {
 	return refs
 }
 
-// ruleRevParse resolves a revision to its full id.
-func ruleRevParse(repo, rev string) (string, bool) {
-	out, err := coverageGit(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", rev).Output()
-	if err != nil {
-		return "", false
+// registerDirPath is the register's directory in a commit's tree.
+const registerDirPath = "docs/streams/" + decisionsDirName
+
+// registerListing reads one version of the register directory, a tree object,
+// into its record files' names and blob ids. A record that is not a regular
+// file makes the version unreadable. why is fixed text.
+func registerListing(o evaluation.CatObject, oidLen int) (names, oids []string, why string) {
+	if o.Type != "tree" {
+		return nil, nil, "the register path is not a directory"
 	}
-	return strings.TrimSpace(string(out)), true
+	ents, ok := parseRawTree(o.Content, oidLen)
+	if !ok {
+		return nil, nil, "the register listing is not readable"
+	}
+	for _, e := range ents {
+		if e.mode == "40000" || !decisionRecordName(e.name) {
+			continue
+		}
+		if e.mode != "100644" && e.mode != "100755" {
+			return nil, nil, "a record of the register is not a regular file"
+		}
+		names = append(names, e.name)
+		oids = append(oids, e.oid)
+	}
+	return names, oids, ""
 }
 
 // registerEntriesAt reads every record of the register at commit. An absent
 // decisions directory is an empty register. A record that is a symlink or
 // does not parse makes the whole register unreadable, as parseDecisionsDir's
 // error does for the working tree. why is fixed text.
-func registerEntriesAt(repo, commit string) ([]decisionEntry, string) {
-	dirPath := "docs/streams/" + decisionsDirName
-	out, err := coverageGit(repo, "ls-tree", "-z", "--end-of-options", commit, "--", dirPath).Output()
-	if err != nil {
+func registerEntriesAt(git coverageRepo, commit string) ([]decisionEntry, string) {
+	spec := commit + ":" + registerDirPath
+	trees, ok := git.CatObjects([]string{spec})
+	if !ok {
 		return nil, "the register at " + commit + " cannot be listed"
 	}
-	top := splitNUL(out)
-	if len(top) == 0 {
+	dir, found := trees[spec]
+	if !found {
 		return nil, ""
 	}
-	if len(top) != 1 || !strings.HasPrefix(top[0], "040000 tree ") {
-		return nil, "the register path at " + commit + " is not a directory"
+	names, specs, why := registerListing(dir, len(commit)/2)
+	if why != "" {
+		return nil, why + " at " + commit
 	}
-	out, err = coverageGit(repo, "ls-tree", "-z", "--end-of-options", commit+":"+dirPath).Output()
-	if err != nil {
-		return nil, "the register at " + commit + " cannot be listed"
-	}
-	var specs, names []string
-	for _, line := range splitNUL(out) {
-		meta, name, ok := strings.Cut(line, "\t")
-		f := strings.Fields(meta)
-		if !ok || len(f) != 3 {
-			return nil, "the register listing at " + commit + " is not readable"
-		}
-		if f[1] == "tree" || !decisionRecordName(name) {
-			continue
-		}
-		if f[0] != "100644" && f[0] != "100755" {
-			return nil, "a record of the register at " + commit + " is not a regular file"
-		}
-		specs = append(specs, f[2])
-		names = append(names, name)
-	}
-	objs, ok := (coverageRepo{root: repo}).CatObjects(specs)
+	objs, ok := git.CatObjects(specs)
 	if !ok {
 		return nil, "the register's records at " + commit + " cannot be read"
 	}
@@ -409,59 +467,43 @@ func (reg *ruleRegister) editedInPlace(rr registeredRule, ref string) string {
 }
 
 func (reg *ruleRegister) ruleHistory(rr registeredRule, ref string) string {
-	repo := coverageRepo{root: reg.repo}
-	if shallow, ok := repo.IsShallow(); !ok || shallow {
-		return "could-not-check: the repository's history is shallow or unreadable, so " + ref + " cannot be checked for an in-place edit"
-	}
-	path := "docs/streams/" + decisionsDirName + "/" + rr.File
-	out, err := coverageGit(reg.repo, "rev-list", "--first-parent", "--max-count="+strconv.Itoa(ruleHistoryMax+1), "--end-of-options", reg.trunk, "--", path).Output()
-	if err != nil {
-		return "could-not-check: the trunk history of " + rr.Record + " cannot be read"
-	}
-	commits := strings.Fields(string(out))
-	if len(commits) > ruleHistoryMax {
-		return "could-not-check: " + rr.Record + " has more trunk versions than verifyrun reads"
-	}
-	specs := make([]string, len(commits))
-	for i, c := range commits {
-		specs[i] = c + ":" + path
-	}
-	objs, ok := repo.CatObjects(specs)
-	if !ok {
-		return "could-not-check: the trunk versions of " + rr.Record + " cannot be read"
+	if why := reg.readHistory(); why != "" {
+		return why
 	}
 	want := ruleFingerprint(rr.Rule)
-	// commits run newest first. present tracks whether a newer version carried
+	// Versions run newest first. seenRule records that a newer version carried
 	// the rule, so a version without it between two that carry it is a rule
-	// removed and put back.
+	// removed and put back. The record is found by its id in every version,
+	// never by its file name: a record moved to another file is the same
+	// record, and a rule changed in the move is an edit in place.
 	seenRule, gap := false, false
-	for _, s := range specs {
-		o, found := objs[s]
+	for _, v := range reg.history {
 		var carried *decisionRule
-		if found {
-			if o.Type != "blob" {
-				return "could-not-check: a trunk version of " + rr.Record + " is not a file"
+		holders := 0
+		for _, f := range v {
+			rec := reg.versions[f]
+			if rec.bad {
+				return "could-not-check: a trunk version of the register holds a record that does not parse, so the history of " + ref + " cannot be read"
 			}
-			e, err := parseDecisionRecord(rr.File, o.Content)
-			if err != nil {
-				return "could-not-check: a trunk version of " + rr.Record + " does not parse"
+			if rec.id != rr.Record {
+				continue
 			}
-			if e.ID != rr.Record {
-				return ref + " has been edited in place on " + ruleTrunkRef + " since it landed (its record's id changed)"
+			if holders++; holders > 1 {
+				return "could-not-check: a trunk version of the register holds " + rr.Record + " in more than one file, so the history of " + ref + " cannot be read"
 			}
-			for i := range e.Rules.items {
-				if e.Rules.items[i].ID == rr.Rule.ID {
+			for i := range rec.rules {
+				if rec.rules[i].ID == rr.Rule.ID {
 					if carried != nil {
 						return "could-not-check: a trunk version of " + rr.Record + " repeats the rule id"
 					}
-					carried = &e.Rules.items[i]
+					carried = &rec.rules[i]
 				}
 			}
 		}
 		switch {
 		case carried == nil && !seenRule:
 			// The rule was dropped after the register commit (or is not yet
-			// on trunk, which the ancestor check has ruled out).
+			// on trunk, which the first-parent check has ruled out).
 			return ref + " has been removed from its record on " + ruleTrunkRef + " since the register commit"
 		case carried == nil:
 			gap = true
@@ -474,9 +516,140 @@ func (reg *ruleRegister) ruleHistory(rr registeredRule, ref string) string {
 		}
 	}
 	if !seenRule {
-		return "could-not-check: " + ref + " was not found in its record's trunk history"
+		return "could-not-check: " + ref + " was not found in the register's trunk history"
 	}
 	return ""
+}
+
+// historyRecord is one record file's content as some trunk version held it.
+type historyRecord struct {
+	id    string
+	rules []decisionRule
+	bad   bool // does not parse
+}
+
+// readHistory reads every version of the register directory on the trunk's
+// first-parent line, up to the trunk tip, once per register load: one
+// rev-list, one batch read of the directory trees and one batch read of the
+// distinct record blobs, each parsed once. "" means the history is loaded.
+func (reg *ruleRegister) readHistory() string {
+	if reg.historyRead {
+		return reg.historyErr
+	}
+	reg.historyRead = true
+	reg.historyErr = reg.loadHistory()
+	return reg.historyErr
+}
+
+func (reg *ruleRegister) loadHistory() string {
+	const cnc = "could-not-check: "
+	git := coverageRepo{root: reg.repo}
+	if shallow, ok := git.IsShallow(); !ok || shallow {
+		return cnc + "the repository's history is shallow or unreadable, so the register cannot be checked for an in-place edit"
+	}
+	// One version per change of the register directory along the first-parent
+	// line, newest first: a commit whose directory tree is the previous one's
+	// adds nothing. The trees are read in batches, so the whole trunk history
+	// is never held at once; each distinct tree is listed once.
+	oidLen := len(reg.trunk) / 2
+	listed := map[string][]string{}
+	reg.versions = map[string]historyRecord{}
+	var blobs, names []string
+	prev, started := "", false
+	for at := 0; at < len(reg.firstParents); at += ruleHistoryBatch {
+		batch := reg.firstParents[at:min(at+ruleHistoryBatch, len(reg.firstParents))]
+		specs := make([]string, len(batch))
+		for i, c := range batch {
+			specs[i] = c + ":" + registerDirPath
+		}
+		trees, ok := git.CatObjects(specs)
+		if !ok {
+			return cnc + "the register's trunk versions cannot be read"
+		}
+		for _, spec := range specs {
+			o, found := trees[spec]
+			key := "" // no register directory at this version
+			if found {
+				key = o.OID
+			}
+			if started && key == prev {
+				continue
+			}
+			prev, started = key, true
+			if !found {
+				reg.history = append(reg.history, nil)
+				continue
+			}
+			files, seen := listed[key]
+			if !seen {
+				if len(listed) >= ruleHistoryMax {
+					return cnc + "the register has more trunk versions than verifyrun reads"
+				}
+				n, oids, why := registerListing(o, oidLen)
+				if why != "" {
+					return cnc + "at a trunk version, " + why
+				}
+				for i, oid := range oids {
+					if _, have := reg.versions[oid]; !have {
+						reg.versions[oid] = historyRecord{}
+						blobs = append(blobs, oid)
+						names = append(names, n[i])
+					}
+				}
+				files = oids
+				listed[key] = files
+			}
+			reg.history = append(reg.history, files)
+		}
+	}
+	objs, ok := git.CatObjects(blobs)
+	if !ok {
+		return cnc + "the register's trunk records cannot be read"
+	}
+	for i, oid := range blobs {
+		o, found := objs[oid]
+		if !found || o.Type != "blob" {
+			reg.versions[oid] = historyRecord{bad: true}
+			continue
+		}
+		e, err := parseDecisionRecord(names[i], o.Content)
+		if err != nil {
+			reg.versions[oid] = historyRecord{bad: true}
+			continue
+		}
+		reg.versions[oid] = historyRecord{id: e.ID, rules: e.Rules.items}
+	}
+	return ""
+}
+
+// rawTreeEntry is one entry of a git tree object.
+type rawTreeEntry struct{ mode, name, oid string }
+
+// parseRawTree reads a git tree object's raw bytes: entries of
+// "<mode> <name>\x00<oid bytes>". ok is false on any malformed entry.
+func parseRawTree(b []byte, oidLen int) ([]rawTreeEntry, bool) {
+	var out []rawTreeEntry
+	for len(b) > 0 {
+		sp := bytes.IndexByte(b, ' ')
+		if sp <= 0 {
+			return nil, false
+		}
+		nul := bytes.IndexByte(b[sp+1:], 0)
+		if nul <= 0 {
+			return nil, false
+		}
+		end := sp + 1 + nul + 1 + oidLen
+		if end > len(b) {
+			return nil, false
+		}
+		out = append(out, rawTreeEntry{
+			mode: string(b[:sp]),
+			name: string(b[sp+1 : sp+1+nul]),
+			oid:  hex.EncodeToString(b[sp+1+nul+1 : end]),
+		})
+		b = b[end:]
+	}
+	return out, true
 }
 
 // runRuleRow is one `holds rule` Verify row. It never runs the row's own
@@ -668,6 +841,82 @@ func rowsCiteRules(rows []verifyRow) bool {
 		}
 	}
 	return false
+}
+
+// rederiveRuleWitnesses is verifyrun --check's re-derivation of every passing
+// `holds rule` row. It reads the register again at the commit the row's
+// latest witness records (on the trunk's first-parent line, as a run requires)
+// and resolves the cited rule there; the witness must carry that rule's check
+// and statement digest exactly as a run at that commit would write them. A
+// pass that does not re-derive, including one whose register cannot be read
+// here, becomes could-not-run. It never turns any other state into a pass.
+func rederiveRuleWitnesses(repo, verify, evidence string, findings []checkFinding) {
+	rows := map[string]string{}
+	for _, r := range briefVerifyRows(verify) {
+		rows[r.ID] = r.Expect
+	}
+	witnesses := parseEvidenceRows(evidence)
+	registers := map[string]*ruleRegister{}
+	for i := range findings {
+		f := &findings[i]
+		if f.State != statePass {
+			continue
+		}
+		ref, cites := holdsRuleExpect(rows[f.ID])
+		if !cites {
+			continue
+		}
+		var latest string
+		for _, er := range witnesses[f.ID] {
+			if isWitnessRow(er.Text) {
+				latest = er.Text
+			}
+		}
+		if why := rederiveRuleWitness(repo, ref, latest, registers); why != "" {
+			f.State = stateCouldNotRun
+			f.Detail = "holds rule: " + why + ", so the pass of " + ref + " is not re-derived"
+		}
+	}
+}
+
+// rederiveRuleWitness re-derives one pass witness; "" means it holds.
+func rederiveRuleWitness(repo, ref, witnessRow string, registers map[string]*ruleRegister) string {
+	cells := witnessCells(witnessRow)
+	if ref == "" || cells == nil {
+		return "the witness cannot be read"
+	}
+	got := map[string]bool{}
+	commit := ""
+	for _, t := range strings.Fields(cells[witnessCellResult]) {
+		got[t] = true
+		if c, ok := strings.CutPrefix(t, "register="); ok {
+			if commit != "" && commit != c {
+				return "the witness records more than one register commit"
+			}
+			commit = c
+		}
+	}
+	if !registerCommitRe.MatchString(commit) {
+		return "the witness records no register commit"
+	}
+	reg, done := registers[commit]
+	if !done {
+		reg = loadRuleRegister(repo, commit)
+		registers[commit] = reg
+	}
+	if reg.err != "" {
+		return "could-not-check: " + reg.err
+	}
+	rr, st := reg.ix.resolve(ref)
+	if st != ruleRefResolved {
+		return "the register at " + commit + " does not resolve the rule"
+	}
+	for _, t := range strings.Fields(ruleTokens(commit, ref, rr.Rule)) {
+		if !got[t] {
+			return "the register at " + commit + " gives " + t + " but the witness does not record it"
+		}
+	}
+	return ""
 }
 
 // ruleWitnessCredit is the --check audit of a `holds rule` row's pass

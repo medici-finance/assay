@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -383,7 +384,15 @@ func TestHoldsRuleOffTrunk(t *testing.T) {
 	side := f.head(t)
 	runGit(t, f.root, "update-ref", "refs/remotes/origin/main", trunk)
 	code, out, ev := f.run(t, "--register-commit", side)
-	mustRefuse(t, f, code, out, ev, "TestRulePasses", "could-not-check", "is not on refs/remotes/origin/main")
+	mustRefuse(t, f, code, out, ev, "TestRulePasses", "could-not-check", "is not on the first-parent line of refs/remotes/origin/main")
+	// Merged into trunk through a merge's second parent, the side commit is
+	// still not a commit trunk landed: the register never stood there on trunk.
+	runGit(t, f.root, "checkout", "-q", "--", "docs/brief.md")
+	runGit(t, f.root, "checkout", "-q", "-")
+	runGit(t, f.root, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+	runGit(t, f.root, "update-ref", "refs/remotes/origin/main", f.head(t))
+	code, out, ev = f.run(t, "--register-commit", side)
+	mustRefuse(t, f, code, out, ev, "TestRulePasses", "could-not-check", "is not on the first-parent line")
 	// A value that is not a full commit id is a usage error, running nothing.
 	if code, out, _ := f.run(t, "--register-commit", "HEAD"); code != verifyrunExitUsageError || !strings.Contains(out, "40-hex") {
 		t.Fatalf("--register-commit HEAD: exit %d\n%s", code, out)
@@ -428,6 +437,154 @@ func TestHoldsRuleRemoved(t *testing.T) {
 	f.commit(t, "put the rule back")
 	code, out, ev = f.run(t)
 	mustRefuse(t, f, code, out, ev, "TestRulePasses", "was removed from its record and put back")
+}
+
+// regression: #8671
+func TestHoldsRuleMovedRecord(t *testing.T) {
+	// A record's id is its frontmatter, not its file name, so a rule changed
+	// in the same commit that moves its record to another file is still an
+	// edit in place. The history check follows the record, not the path.
+	f := newRuleFix(t, map[string]string{"DR-rule-fixture-one.md": ruleRecordOne}, holdsTable("DR-rule-fixture-one/passes"))
+	dir := filepath.Join(f.root, "docs", "streams", "decisions")
+	if err := os.Remove(filepath.Join(dir, "DR-rule-fixture-one.md")); err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, filepath.Join(dir, "DR-rule-fixture-moved.md"), strings.Replace(ruleRecordOne, "The fixture rule holds.", "The fixture rule holds, reworded.", 1))
+	f.commit(t, "move a landed record and reword its rule")
+	code, out, ev := f.run(t)
+	mustRefuse(t, f, code, out, ev, "TestRulePasses", "edited in place")
+	// A move with the rule unchanged is not an edit: the rule still runs.
+	g := newRuleFix(t, map[string]string{"DR-rule-fixture-one.md": ruleRecordOne}, holdsTable("DR-rule-fixture-one/passes"))
+	gdir := filepath.Join(g.root, "docs", "streams", "decisions")
+	if err := os.Rename(filepath.Join(gdir, "DR-rule-fixture-one.md"), filepath.Join(gdir, "DR-rule-fixture-moved.md")); err != nil {
+		t.Fatal(err)
+	}
+	g.commit(t, "move a landed record unchanged")
+	if code, out, ev := g.run(t); code != verifyrunExitPass || !g.ran("TestRulePasses") {
+		t.Fatalf("an unchanged moved record: exit %d, want pass\n%s\n%s", code, out, ev)
+	}
+}
+
+// regression: #8671
+func TestHoldsRuleTwoRecords(t *testing.T) {
+	// Two files on one trunk version carrying the same record id: the history
+	// cannot say which one is the record, so the rule is could-not-check.
+	f := newRuleFix(t, map[string]string{"DR-rule-fixture-one.md": ruleRecordOne}, holdsTable("DR-rule-fixture-one/passes"))
+	dir := filepath.Join(f.root, "docs", "streams", "decisions")
+	putFile(t, filepath.Join(dir, "DR-rule-fixture-copy.md"), strings.Replace(ruleRecordOne, "The fixture rule holds.", "The fixture rule holds, reworded.", 1))
+	f.commit(t, "a second file with the same record id")
+	if err := os.Remove(filepath.Join(dir, "DR-rule-fixture-copy.md")); err != nil {
+		t.Fatal(err)
+	}
+	f.commit(t, "drop the copy")
+	code, out, ev := f.run(t)
+	mustRefuse(t, f, code, out, ev, "TestRulePasses", "more than one file")
+}
+
+// regression: #8671
+func TestHoldsRuleIDChanged(t *testing.T) {
+	dir := func(f ruleFix) string { return filepath.Join(f.root, "docs", "streams", "decisions") }
+	// A landed record whose id changes drops its rules from the cited record.
+	f := newRuleFix(t, map[string]string{"DR-rule-fixture-one.md": ruleRecordOne}, holdsTable("DR-rule-fixture-one/passes"))
+	landed := f.head(t)
+	putFile(t, filepath.Join(dir(f), "DR-rule-fixture-one.md"), strings.Replace(ruleRecordOne, "id: DR-rule-fixture-one\n", "id: DR-rule-fixture-two\n", 1))
+	f.commit(t, "change a landed record's id")
+	code, out, ev := f.run(t, "--register-commit", landed)
+	mustRefuse(t, f, code, out, ev, "TestRulePasses", "has been removed from its record")
+	// An id changed before the rule existed does not touch the rule: the
+	// history follows the cited id, so the older id's versions are not it.
+	g := newRuleFix(t, map[string]string{"DR-rule-fixture-one.md": drRecord("DR-rule-fixture-old", "")}, holdsTable("DR-rule-fixture-one/passes"))
+	putFile(t, filepath.Join(dir(g), "DR-rule-fixture-one.md"), ruleRecordOne)
+	g.commit(t, "rename the record id, then add the rule")
+	if code, out, ev := g.run(t); code != verifyrunExitPass || !g.ran("TestRulePasses") {
+		t.Fatalf("a rule added after its record's id changed: exit %d, want pass\n%s\n%s", code, out, ev)
+	}
+}
+
+// regression: #8671
+func TestHoldsRuleShallow(t *testing.T) {
+	f := newRuleFix(t, map[string]string{"DR-rule-fixture-one.md": ruleRecordOne}, holdsTable("DR-rule-fixture-one/passes"))
+	putFile(t, filepath.Join(f.root, "later.txt"), "x\n")
+	f.commit(t, "a second commit, so the clone below is cut short")
+	clone := filepath.Join(t.TempDir(), "shallow")
+	runGit(t, f.root, "clone", "-q", "--depth", "1", "file://"+f.root, clone)
+	runGit(t, clone, "config", "user.name", "fixture")
+	runGit(t, clone, "config", "user.email", "fixture@example.invalid")
+	runGit(t, clone, "update-ref", "refs/remotes/origin/main", "HEAD")
+	s := ruleFix{root: clone, brief: filepath.Join(clone, "docs", "brief.md"), marker: f.marker}
+	code, out, ev := s.run(t)
+	mustRefuse(t, s, code, out, ev, "TestRulePasses", "could-not-check", "shallow")
+}
+
+// regression: #8671
+func TestHoldsRuleRunAnchored(t *testing.T) {
+	// `-run` is anchored: a check naming a prefix of another test runs only a
+	// test of exactly that name, here none, so the longer test never runs.
+	rec := drRecord("DR-rule-fixture-pre", `rules:
+  - id: prefix
+    statement: "s"
+    check: "rulecheck:TestRuleP"
+`)
+	f := newRuleFix(t, map[string]string{"DR-rule-fixture-pre.md": rec}, holdsTable("DR-rule-fixture-pre/prefix"))
+	code, out, ev := f.run(t)
+	if code != verifyrunExitCouldNot || !strings.Contains(ev, "| could-not-run ") {
+		t.Fatalf("exit %d, want could-not-run\n%s\n%s", code, out, ev)
+	}
+	if f.ran("TestRulePasses") {
+		t.Fatal("a check naming TestRuleP ran TestRulePasses")
+	}
+}
+
+// regression: #8671
+func TestHoldsRuleLinkRecord(t *testing.T) {
+	// A record that is a symlink is not read through: the register at that
+	// commit, and so every trunk history holding it, cannot be checked.
+	f := newRuleFix(t, map[string]string{"DR-rule-fixture-one.md": ruleRecordOne}, holdsTable("DR-rule-fixture-one/passes"))
+	landed := f.head(t)
+	dir := filepath.Join(f.root, "docs", "streams", "decisions")
+	if err := os.Symlink("DR-rule-fixture-one.md", filepath.Join(dir, "DR-rule-fixture-link.md")); err != nil {
+		t.Fatal(err)
+	}
+	f.commit(t, "a symlinked record")
+	code, out, ev := f.run(t)
+	mustRefuse(t, f, code, out, ev, "TestRulePasses", "not a regular file")
+	code, out, ev = f.run(t, "--register-commit", landed)
+	mustRefuse(t, f, code, out, ev, "TestRulePasses", "could-not-check", "not a regular file")
+}
+
+// regression: #8671
+func TestHoldsRuleRederive(t *testing.T) {
+	pinClock(t)
+	f := newRuleFix(t, map[string]string{"DR-rule-fixture-one.md": ruleRecordOne}, holdsTable("DR-rule-fixture-one/passes"))
+	commit := f.head(t)
+	if code, out, ev := f.run(t); code != verifyrunExitPass {
+		t.Fatalf("exit %d, want pass\n%s\n%s", code, out, ev)
+	}
+	ran := getFile(t, f.brief)
+	if res, msg := captureVerifyrun(t, []string{"--check", f.brief}); res.code != verifyrunExitPass {
+		t.Fatalf("--check of the run's own witness: exit %d\n%s", res.code, msg)
+	}
+	// --check reads the register again at the recorded commit: a witness whose
+	// check or statement is not the rule's there, or whose register cannot be
+	// read, is not a pass.
+	digest := regexp.MustCompile(`statement=sha256:[0-9a-f]{12}`)
+	for name, forged := range map[string]string{
+		"statement": digest.ReplaceAllString(ran, "statement=sha256:000000000000"),
+		"check":     strings.Replace(ran, "check=rulecheck:TestRulePasses", "check=rulecheck:TestRuleOther", 1),
+		"register":  strings.Replace(ran, "register="+commit, "register="+strings.Repeat("0", 40), 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if forged == ran {
+				t.Fatal("the forgery changed nothing")
+			}
+			putFile(t, f.brief, forged)
+			resetReadMemo()
+			res, msg := captureVerifyrunOut(t, []string{"--check", f.brief})
+			if res.code == verifyrunExitPass || !strings.Contains(msg, "is not re-derived") {
+				t.Fatalf("--check credited a %s the register does not give: exit %d\n%s", name, res.code, msg)
+			}
+		})
+	}
 }
 
 // regression: #8671

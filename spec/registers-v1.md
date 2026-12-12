@@ -947,13 +947,16 @@ takes effect.
   The lint does not compare a record's `rules:` with its landed version, so review is the
   control for an in-place rule edit before it merges. After it merges, a consumer that
   holds a brief to a rule (`brief-v1.md` §4.4, `holds rule`) MUST make the section 3.1
-  comparison for that rule: it reads every version of the rule's record on the trunk
-  branch's first-parent line up to the trunk tip, and MUST refuse the rule when any
+  comparison for that rule: it reads every version of the register on the trunk
+  branch's first-parent line up to the trunk tip, finds the rule's record in each by its
+  `id` (never by file name: a record moved or renamed to another file in the same commit
+  that changes the rule is still compared), and MUST refuse the rule when any
   version that carries it states it differently (its `id`, `statement`, `supersedes`,
   `check` or `judged`) from the register commit it resolved against, when the rule was
   dropped from the record after that commit, or when it was dropped and put back. A
-  history it cannot read in full (a shallow clone, a version that does not parse) is
-  could-not-check, never a pass. The register commit in the witness alone would not
+  history it cannot read in full (a shallow clone, a version holding a record that does
+  not parse or is not a regular file, a version holding the record's `id` in more than
+  one file) is could-not-check, never a pass. The register commit in the witness alone would not
   catch an edit made after that commit, nor show that the text a delivered brief was
   judged against is the text the rule landed with; the comparison does both.
 
