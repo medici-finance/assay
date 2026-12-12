@@ -87,6 +87,10 @@ var claimKeyRe = regexp.MustCompile(`^[\x21-\x3F\x41-\x7E]{1,226}$`)
 // dispatchRefSuffixRe is everything after the claim key: "@" timestamp "." nonce.
 var dispatchRefSuffixRe = regexp.MustCompile(`^@[0-9]{8}T[0-9]{6}Z\.[0-9a-f]{12}$`)
 
+// consumerReceiptDigestRe is consumer_receipt_digest: one or more consumer-receipt-v1 digests,
+// comma-joined.
+var consumerReceiptDigestRe = regexp.MustCompile(`^cr1-[0-9a-f]{24}(,cr1-[0-9a-f]{24})*$`)
+
 // The identifier grammars of the remaining string fields. repo is the forge-name alphabet
 // (letters, digits, `.`, `_`, `-`) on each side of the one slash, with no first-character rule:
 // the dispatcher admits a repo by roster membership alone, and a roster entry is held only to
@@ -146,6 +150,11 @@ type DispatchRecord struct {
 	// the prompt (ASSAY_DISPATCH_INSTRUCTIONS), 64 lowercase hex; null when the run's kit took no
 	// entry and on every `released` line. Never the file's path: a path is free text.
 	DispatchInstructionsSHA256 *string `json:"dispatch_instructions_sha256"`
+	// ConsumerReceiptDigest is the comma-joined consumer-receipt-v1 digests (cr1- and 24
+	// lowercase hex each) that admitted this dispatch at pickup. The key
+	// is omitted when no handoff edge admitted the brief, so every other record line is
+	// unchanged; a released line never carries it.
+	ConsumerReceiptDigest *string `json:"consumer_receipt_digest,omitempty"`
 }
 
 // MintDispatchRef builds `<claimKey>@<t as YYYYMMDDTHHMMSSZ>.<12 lowercase hex>` from an injected
@@ -223,6 +232,7 @@ func ValidateDispatchRecord(r DispatchRecord) error {
 		{"kit", r.Kit}, {"branch", r.Branch}, {"session_tag", &r.SessionTag}, {"tier", r.Tier},
 		{"brief_exec_tier", r.BriefExec}, {"brief_effort", r.BriefEffort}, {"model_stamp", r.ModelStamp},
 		{"dispatch_instructions_sha256", r.DispatchInstructionsSHA256},
+		{"consumer_receipt_digest", r.ConsumerReceiptDigest},
 	}
 	for _, s := range strs {
 		if s.v == nil {
@@ -262,8 +272,8 @@ func ValidateDispatchRecord(r DispatchRecord) error {
 	case DispatchEventReleased:
 		if r.Item != nil || r.Brief != nil || r.Kit != nil || r.Branch != nil || r.PR != nil ||
 			r.Tier != nil || r.BriefExec != nil || r.BriefEffort != nil || r.ModelStamp != nil || r.AttemptLocal != nil ||
-			r.DispatchInstructionsSHA256 != nil {
-			return errors.New("a released record carries no dispatch-only field (item, brief, kit, branch, pr, tier, brief_exec_tier, brief_effort, model_stamp, attempt_local, dispatch_instructions_sha256 must be null)")
+			r.DispatchInstructionsSHA256 != nil || r.ConsumerReceiptDigest != nil {
+			return errors.New("a released record carries no dispatch-only field (item, brief, kit, branch, pr, tier, brief_exec_tier, brief_effort, model_stamp, attempt_local, dispatch_instructions_sha256 must be null; consumer_receipt_digest absent)")
 		}
 	}
 	return nil
@@ -298,6 +308,8 @@ func checkRecordField(name, v string) error {
 		ok = v == ModelStampApplied || v == ModelStampPending || v == ModelStampSkipped
 	case "dispatch_instructions_sha256":
 		ok = dispatchInstructionsDigestRe.MatchString(v)
+	case "consumer_receipt_digest":
+		ok = consumerReceiptDigestRe.MatchString(v)
 	case "schema", "event", "ts", "claim_key", "dispatch_ref":
 		ok = true // each is held to its own grammar by ValidateDispatchRecord itself
 	default:
