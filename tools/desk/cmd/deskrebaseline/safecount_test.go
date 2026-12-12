@@ -55,6 +55,7 @@ func countCase(t *testing.T, brief, evidence string, data map[string]string, cha
 
 func classifyBrief(t *testing.T, root string) (RowFacts, Classification, verifyRow) {
 	t.Helper()
+	gitRun(t, root, "update-ref", baseRef, "HEAD")
 	lb, err := loadBrief("", root, filepath.Join(root, "docs/brief.md"))
 	if err != nil {
 		t.Fatal(err)
