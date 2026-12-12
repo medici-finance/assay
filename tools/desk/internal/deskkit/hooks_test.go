@@ -232,3 +232,30 @@ func TestHooksMalformedFailsClosed(t *testing.T) {
 		t.Fatalf("malformed hooks.yaml should be Unverifiable (exit 6), got %v", err)
 	}
 }
+
+// regression: #8680
+func TestLegacyHooksRequireMigration(t *testing.T) {
+	dir := setup(t)
+	old := readHookConfig
+	t.Cleanup(func() { readHookConfig = old })
+	readHookConfig = func() ([]byte, error) { return nil, os.ErrNotExist }
+	legacy := filepath.Join(dir, "hooks.yaml")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("before_run: exit 0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if ran, err := RunHook(HookBeforeRun, HookEnv{}); ran || !IsUnverifiable(err) || !strings.Contains(err.Error(), operatorHooks) {
+		t.Fatalf("unmigrated hooks: ran=%v err=%v, want exit 6 with installation guidance", ran, err)
+	}
+	if plan, err := HookDryRunLine(HookBeforeRun); plan != "" || !IsUnverifiable(err) {
+		t.Fatalf("dry run reported %q, %v for unmigrated hooks", plan, err)
+	}
+	if err := os.Remove(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if plan, err := HookDryRunLine(HookBeforeRun); plan != "HOOK before_run: none" || err != nil {
+		t.Fatalf("after retirement: %q, %v", plan, err)
+	}
+}

@@ -11,13 +11,15 @@ sentence.
 
 Lifecycle hooks load only from `/opt/desk-tools/etc/hooks.yaml`. The file and its
 parent directories must be root-owned, with no group or other write permission.
-Symbolic links are refused. An operator upgrading from the old per-user location
-must review and install the hooks they want to retain. Files under `$HOME` and
-in a checkout have no effect.
+Symbolic links are refused. Before upgrading, review the old per-user
+`hooks.yaml` in the desk state directory and install the hooks you want to keep.
+If you no longer need them, remove that legacy file deliberately.
 
-Absent the file, **every hook is a no-op** and the tools behave exactly as before hooks
-existed. A file the loader cannot read or parse is a fail-closed refusal (exit 6), never
-silently treated as empty.
+When the installed file is absent, the loader checks only whether the legacy
+file exists. It never executes or parses it. An unmigrated configuration or
+an unreadable installed file produces a could-not-check error (exit 6 on
+fatal paths and dry runs). The logged hooks below still preserve the outcome
+of the operation. With neither file present, every hook is a no-op.
 
 ## The four moments and their failure classes
 

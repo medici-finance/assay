@@ -1317,7 +1317,7 @@ const (
 	// ruleProseLedCommand — #1805 — a prose Command cell whose FIRST code span
 	// (what the witness executes) is a mention, not a command.
 	ruleProseLedCommand = "prose-led-command"
-	// ruleCmdMarkerAmbiguous — #1805 — two `cmd:` markers in one Command cell.
+	// ruleCmdMarkerAmbiguous covers competing markers and cells without a clear visible command.
 	ruleCmdMarkerAmbiguous = "cmd-marker-ambiguous"
 	// ruleCmdMarkerOverrides — #1808 review — a honoured `cmd:` marker replaces
 	// a first span that is itself command-shaped (multi-word).
@@ -1409,6 +1409,9 @@ func rowFindings(cmdCell, expect string) []rowFinding {
 
 	cmd := briefdoc.VerifyCommand(cmdCell)
 	if cmd == "" {
+		if strings.TrimSpace(cmdCell) != "" && !truncatedCodeSpan(cmdCell) && !briefdoc.RawMarkerPresent(cmdCell) {
+			add(ruleCmdMarkerAmbiguous, "has no unambiguous visible command. The runner will not execute this row. Keep one code span in Command and move explanations to Expect, or mark the intended command with `cmd:` in plain text")
+		}
 		// Lint the surviving prefix of a shredded row as well. Only this
 		// diagnostic sees the synthetic closer. The runner refuses the row.
 		cell := strings.TrimSpace(cmdCell)

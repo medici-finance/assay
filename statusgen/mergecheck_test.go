@@ -122,12 +122,12 @@ func TestMergecheckCatchesMergeIntroducedArityCollision(t *testing.T) {
 	// assumed.
 	for _, ref := range []string{"main", "feature"} {
 		tree := r.git("rev-parse", ref+"^{tree}")
-		code, out, err := execOverTree(r.dir, tree, "go-build")
+		results, err := execOverTree(r.dir, tree, "go-build")
 		if err != nil {
 			t.Fatalf("precondition: could not build %s: %v", ref, err)
 		}
-		if code != 0 {
-			t.Fatalf("precondition failed: %s does not build on its own (exit %d)\n%s", ref, code, out)
+		if result, ok := results["."]; !ok || result.code != 0 {
+			t.Fatalf("precondition failed: %s does not build on its own (exit %d)\n%s", ref, result.code, result.out)
 		}
 	}
 
@@ -440,5 +440,44 @@ func TestMergecheckRejectsUnknownProbe(t *testing.T) {
 				t.Errorf("want argument refusal %q, got exit %d: %s", tc.diagnostic, code, out)
 			}
 		})
+	}
+}
+
+// regression: #8680
+func TestMergecheckNestedBuild(t *testing.T) {
+	r := newFixtureRepo(t)
+	r.write("lib/go.mod", "module fixture\n\ngo 1.22\n")
+	r.write("lib/emit.go", "package lib\nfunc Emit(a int) {}\n")
+	// Compare each module separately. An unrelated broken module on both
+	// branches must not mask a compile regression in lib.
+	r.write("broken/go.mod", "module broken\n\ngo 1.22\n")
+	r.write("broken/doc.go", "package broken\nvar _ = undefined\n")
+	r.commit("base")
+	r.write("lib/emit.go", "package lib\nfunc Emit(a,b int) {}\n")
+	r.commit("change signature")
+	r.git("checkout", "--quiet", "-b", "feature", "HEAD~1")
+	r.write("lib/use.go", "package lib\nfunc Report() { Emit(1) }\n")
+	r.commit("new caller")
+	code, out := r.run("--base", "main", "--head", "feature", "--probe", "go-build")
+	if code != 1 || !strings.Contains(out, "MERGE-INTRODUCED") || !strings.Contains(out, "lib") || !strings.Contains(out, "PRE-EXISTING") {
+		t.Fatalf("want nested collision and independent pre-existing failure, got %d\n%s", code, out)
+	}
+}
+
+// regression: #8680
+func TestMergecheckNoGoTargets(t *testing.T) {
+	r := newFixtureRepo(t)
+	r.write("vendor/dep/go.mod", "module dep\n\ngo 1.22\n")
+	r.write("vendor/dep/doc.go", "package dep\n")
+	r.commit("no project module")
+	for _, step := range []string{"no module", "empty module"} {
+		if step == "empty module" {
+			r.write("go.mod", "module empty\n\ngo 1.22\n")
+			r.commit(step)
+		}
+		code, out := r.run("--base", "main", "--head", "HEAD", "--probe", "go-build")
+		if code != 2 || !strings.Contains(out, "VERDICT: could-not-check") {
+			t.Errorf("%s: want could-not-check, got %d\n%s", step, code, out)
+		}
 	}
 }

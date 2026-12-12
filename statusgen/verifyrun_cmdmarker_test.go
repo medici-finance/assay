@@ -70,9 +70,9 @@ func TestVerifyRunPrefersCmdMarker(t *testing.T) {
 	}
 }
 
-// TestVerifyRunNoMarkerUnchanged — a cell with no marked span lifts exactly the
-// first span, as before #1805: this is the compatibility guarantee that keeps
-// every witness already on main at its verdict. It also pins that neither a
+// TestVerifyRunNoMarkerUnchanged keeps the first span for unambiguous
+// cells without a marker. TestRefusedCommandLint covers ambiguous cells.
+// This also pins that neither a
 // GitHub Actions `run:` quotation nor a bare `cmd:` mention is a marker.
 func TestVerifyRunNoMarkerUnchanged(t *testing.T) {
 	cases := []struct{ name, cell, want string }{
@@ -692,5 +692,27 @@ func TestWitnessRowRoundTripsBacktickCommand(t *testing.T) {
 		Date: "2026-09-30", Runner: "human:alex", Tree: "0123456789ab"}
 	if fs := checkWitnesses(verify, witnessHeader+"\n"+w.row()+"\n"); len(fs) != 1 || fs[0].State != statePass {
 		t.Errorf("a backtick-bearing marked row must check pass against its own witness, got %+v (row %s)", fs, w.row())
+	}
+}
+
+// regression: #8680
+func TestRefusedCommandLint(t *testing.T) {
+	for _, cell := range []string{
+		"`go test ./...` — **`main` remains protected**",
+		"`go test ./...` then `go vet ./...`",
+		"`go test ./...` [details](notes.md)",
+		"go test ./... <!-- details -->",
+	} {
+		if got := briefdoc.VerifyCommand(cell); got != "" {
+			t.Fatalf("expected refusal for %q, got %q", cell, got)
+		}
+		if !hasRule(rowFindings(cell, "exit 0"), ruleCmdMarkerAmbiguous) {
+			t.Errorf("lint did not report refused command %q", cell)
+		}
+	}
+	for _, cell := range []string{"`cmd: go test ./...` — `main` remains protected", "`go test ./...`", "go test ./..."} {
+		if got := briefdoc.VerifyCommand(cell); got != "go test ./..." || hasRule(rowFindings(cell, "exit 0"), ruleCmdMarkerAmbiguous) {
+			t.Errorf("clear command %q lifted %q", cell, got)
+		}
 	}
 }

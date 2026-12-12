@@ -15,8 +15,8 @@ package deskkit
 // # The single-point-of-failure: the SOURCE RULE
 //
 // Hooks load only from the root-owned operator installation. The tools
-// ignore files in HOME, worktrees and repositories. A missing configuration
-// is optional. A present configuration must pass custody before parsing.
+// check for an unmigrated legacy file but never load it. A present
+// configuration must pass custody before parsing.
 //
 // # Failure classes (mirrors Symphony §5.3.4)
 //
@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -144,8 +145,8 @@ func HooksPath() (string, error) { return operatorHooks, nil }
 
 var readHookConfig = func() ([]byte, error) { return readInstalled(operatorHooks, HotfixRootOwned()) }
 
-// LoadHooks reads the operator hooks file. A MISSING file yields the zero Hooks (every hook a
-// no-op — the tools behave exactly as before hooks existed), nil error. An unreadable or
+// LoadHooks reads the operator hooks file. Hooks are optional when neither
+// the installed nor the legacy configuration exists. An unreadable or
 // malformed file is Unverifiable (fail closed): a hooks file the tools cannot positively
 // parse is never silently treated as empty, because "no hooks" and "hooks I could not read"
 // are different states and only one of them is safe to proceed on.
@@ -162,7 +163,21 @@ func LoadHooks() (Hooks, error) {
 	b, rerr := readHookConfig()
 	if rerr != nil {
 		if os.IsNotExist(rerr) {
-			return h, nil
+			dir, err := StateDir()
+			if err != nil {
+				return h, err
+			}
+			// Check existence only. Never open a legacy file or follow a
+			// symlink left in its place.
+			_, err = os.Lstat(filepath.Join(dir, "hooks.yaml"))
+			switch {
+			case os.IsNotExist(err):
+				return h, nil
+			case err != nil:
+				return h, Unverifiable("cannot check for legacy hooks.yaml", err)
+			default:
+				return h, Unverifiable("legacy hooks.yaml requires migration", fmt.Errorf("review and install hooks at %s or remove the retired configuration", path))
+			}
 		}
 		return h, Unverifiable("cannot read "+path, rerr)
 	}

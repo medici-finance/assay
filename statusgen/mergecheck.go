@@ -106,6 +106,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -314,29 +315,87 @@ func materializeCommands(tree string, archive, untar *exec.Cmd) error {
 // supplied here, independently of both the caller and the merged files.
 const mergeBuildProbe = "go-build"
 
-func execOverTree(root, tree, probe string) (int, string, error) {
+type moduleBuild struct {
+	code int
+	out  string
+}
+
+// A Go package pattern stops at the next module boundary. Run the same
+// probe in each project module, keeping the results separate so a failure
+// in one module cannot mask a new failure in another.
+func execOverTree(root, tree, probe string) (map[string]moduleBuild, error) {
 	if probe != mergeBuildProbe {
-		return 0, "", fmt.Errorf("unsupported merge probe %q", probe)
+		return nil, fmt.Errorf("unsupported merge probe %q", probe)
 	}
 	dir, err := os.MkdirTemp("", "statusgen-mergecheck-")
 	if err != nil {
-		return 0, "", err
+		return nil, err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	if err := materializeTree(root, tree, dir); err != nil {
-		return 0, "", err
+		return nil, err
 	}
-	cmd := exec.Command("go", "build", "./...")
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
+	goBin, err := exec.LookPath("go")
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return exitErr.ExitCode(), string(out), nil
-		}
-		return 0, string(out), err
+		return nil, err
 	}
-	return 0, string(out), nil
+	if !filepath.IsAbs(goBin) {
+		return nil, fmt.Errorf("the Go tool must resolve to an absolute path")
+	}
+	env := []string{"GO111MODULE=on", "GOWORK=off", "GOENV=off", "GOTOOLCHAIN=local", "GOPROXY=off"}
+	for _, key := range []string{"PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "SYSTEMROOT", "TMPDIR", "TEMP", "TMP", "GOCACHE", "GOMODCACHE", "GOPATH", "XDG_CACHE_HOME"} {
+		if value, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+value)
+		}
+	}
+	results := make(map[string]moduleBuild)
+	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			switch entry.Name() {
+			case ".git", "vendor", "node_modules", "testdata":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.Name() != "go.mod" {
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			return fmt.Errorf("expected a regular go.mod at %s", path)
+		}
+		module := filepath.Dir(path)
+		rel, err := filepath.Rel(dir, module)
+		if err != nil {
+			return err
+		}
+		cmd := exec.Command(goBin, "build", "./...")
+		cmd.Dir = module
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err == nil && bytes.Contains(out, []byte("matched no packages")) {
+			return fmt.Errorf("no buildable Go packages in %s", rel)
+		}
+		result := moduleBuild{out: string(out)}
+		if err != nil {
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() < 0 {
+				return fmt.Errorf("cannot build %s: %w", rel, err)
+			}
+			result.code = exitErr.ExitCode()
+		}
+		results[filepath.ToSlash(rel)] = result
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(results) == 0 {
+		return nil, errors.New("no project Go module found")
+	}
+	return results, nil
 }
 
 // runMergecheck is the subcommand entry point. It returns the process exit code.
@@ -346,7 +405,7 @@ func runMergecheck(args []string, stdout, stderr io.Writer) int {
 	root := fs.String("root", ".", "repository root to check")
 	base := fs.String("base", defaultMergecheckBase, "base ref the branch will merge into — spell it in full (see defaultMergecheckBase)")
 	head := fs.String("head", "HEAD", "the branch head to re-check")
-	probe := fs.String("probe", "", "optional build probe: go-build (runs go build ./... in the tree root)")
+	probe := fs.String("probe", "", "optional build probe: go-build (runs go build ./... in each project module with local dependencies)")
 	doFetch := fs.Bool("fetch", false, "run `git fetch origin` first — otherwise the base is only as current as the last fetch")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -491,29 +550,39 @@ func runMergecheck(args []string, stdout, stderr io.Writer) int {
 	if *probe == "" {
 		notices = append(notices, "no --probe given: NOTHING WAS COMPILED. The emit() arity class of collision is not covered by this run.")
 	} else {
-		code, out, xerr := execOverTree(absRoot, tm.Tree, *probe)
-		if xerr != nil {
+		merged, xerr := execOverTree(absRoot, tm.Tree, *probe)
+		var broken []string
+		for module, result := range merged {
+			if result.code != 0 {
+				broken = append(broken, module)
+			}
+		}
+		switch {
+		case xerr != nil:
 			unknown = append(unknown, fmt.Sprintf("build probe: the merged tree could not be materialised or run: %v", xerr))
-		} else if code == 0 {
-			p("checked-clean: `%s` exits 0 over the merged tree.", *probe)
-		} else {
-			headTree, terr := gitOut(absRoot, "rev-parse", headSHA+"^{tree}")
-			if terr != nil {
-				unknown = append(unknown, fmt.Sprintf("build probe: the command failed over the merged tree (exit %d) but the head tree could not be resolved, so merge-introduced and pre-existing cannot be told apart: %v", code, terr))
-			} else {
-				headCode, _, herr := execOverTree(absRoot, headTree, *probe)
+		case len(broken) == 0:
+			p("checked-clean: `%s` exits 0 over all %d project module(s) in the merged tree.", *probe, len(merged))
+		default:
+			head, err := execOverTree(absRoot, headSHA, *probe)
+			if err != nil {
+				unknown = append(unknown, fmt.Sprintf("build probe: cannot compare with head: %v", err))
+				break
+			}
+			sort.Strings(broken)
+			for _, module := range broken {
+				before, present := head[module]
+				after := merged[module]
 				switch {
-				case herr != nil:
-					unknown = append(unknown, fmt.Sprintf("build probe: the command failed over the merged tree (exit %d) but could not be run over the head tree, so the two cannot be told apart: %v", code, herr))
-				case headCode == 0:
+				case !present:
+					unknown = append(unknown, fmt.Sprintf("build probe: failing module %s has no counterpart on your head", module))
+				case before.code == 0:
 					failed = append(failed, fmt.Sprintf(
-						"MERGE-INTRODUCED: `%s` exits 0 on your head and %d over the merged tree.\n"+
-							"    Your branch is correct and the COMBINATION is not — this is the emit() arity class.\n"+
-							"    Output:\n%s", *probe, code, indent(out, "      ")))
+						"MERGE-INTRODUCED: `%s` in %s exits 0 on your head and %d over the merged tree.\n    Output:\n%s",
+						*probe, module, after.code, indent(after.out, "      ")))
+				case before.code != after.code || before.out != after.out:
+					unknown = append(unknown, fmt.Sprintf("build probe: %s fails differently on your head and the merged tree", module))
 				default:
-					notices = append(notices, fmt.Sprintf(
-						"PRE-EXISTING: `%s` exits %d over the merged tree and %d on your head alone. The merge is not the cause.",
-						*probe, code, headCode))
+					notices = append(notices, fmt.Sprintf("PRE-EXISTING: `%s` in %s fails identically over the merged tree and on your head alone.", *probe, module))
 				}
 			}
 		}

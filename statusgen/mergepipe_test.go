@@ -149,7 +149,12 @@ func TestPipeTreeCleanup(t *testing.T) {
 		{"archive_error", "missing-tree", mergeBuildProbe, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, out, err := execOverTree(r.dir, tc.tree, tc.command)
+			results, err := execOverTree(r.dir, tc.tree, tc.command)
+			result, ok := results["."]
+			if !tc.materializeError && !ok {
+				t.Fatal("missing root module result")
+			}
+			code, out := result.code, result.out
 			if (err != nil) != tc.materializeError || code != tc.want {
 				t.Fatalf("code=%d error=%v output=%s", code, err, out)
 			}
