@@ -2649,7 +2649,7 @@ compose this variable — their launch environment is exactly the allowlist in
 [The composed environment](#the-composed-environment) — and neither do container
 cells, whose launch is delegated to the operator's own launcher.
 
-## `cellctl gc` — a read-only reclaim report
+## `cellctl gc` — reclaim a cell's disk
 
 `cellctl gc <cell> [--role <role>]` runs the dry form of each existing reclaim target and
 prints one JSON line per target on stdout: `target`, `outcome` (`planned`, `skipped`,
@@ -2675,14 +2675,20 @@ byte figure: no target's dry run forecasts one. The targets are:
 gc adds no delete logic of its own. A target that fails or could not check is reported, the
 remaining targets still run, and the exit code is 1. `--role` applies to this report only.
 
-**Apply is held.** `gc --plan [--json]` writes a plan and changes nothing else. `gc --run`
-and `gc --apply <plan-id>` are the state-changing forms
-[cell-op-v1](../spec/cell-op-v1.md) §5 names: they are refused off a terminal and in a desk
-session, and on a terminal they show the plan and ask for its confirm code. Every gc plan
-action then refuses, so a confirmed apply reclaims nothing. Apply stays held until
-cell-op-v1 specifies a non-interactive maintenance class. Reclamation stays with the
-existing verbs (`cellctl scratch <cell> sweep --apply`, `cellctl cache <cell> clean`,
-`deskwt prune`) and the desk supervisor's own periodic scratch sweep.
+**Apply on a terminal.** `cellctl gc <cell> --run` is the one command that keeps a cell's
+disk clean. `gc --plan [--json]` writes a plan and changes nothing else. `gc --run` and
+`gc --apply <plan-id>` are the state-changing forms [cell-op-v1](../spec/cell-op-v1.md) §5
+names: they are refused off a terminal and in a desk session, and on a terminal they show
+the plan and ask for its confirm code. Each confirmed action then runs its target for real,
+through the same guarded entry point as the standalone verb:
+
+- `scratch`: `cellctl scratch <cell> sweep --apply`;
+- `go-cache`: `cellctl cache <cell> clean` (skipped while `CELL_GO_CACHE` is off);
+- `worktrees:<owner/repo>`: `deskwt prune --repo <path> --no-cache`.
+
+The scheduled, off-terminal apply stays held by the ruling on #7280 until cell-op-v1
+specifies a non-interactive maintenance class; between runs, the desk supervisor's
+periodic scratch sweep (`CELL_SCRATCH_SWEEP_INTERVAL`) keeps reclaiming scratch.
 
 ## Host desk cadence
 

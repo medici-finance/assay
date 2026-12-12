@@ -21,6 +21,10 @@ type scratchLaunch struct {
 	store *cellscratch.Store
 	run   *cellscratch.Run
 	tail  *cellscratch.Tail
+	// ackOnClose acknowledges the task when its session exits 0, so the next sweep
+	// reclaims its workspace instead of waiting out the handoff grace. Off with
+	// CELL_SCRATCH_ACK_ON_CLOSE=off.
+	ackOnClose bool
 }
 
 func (c *Cell) beginScratch(role string, env []string) (*scratchLaunch, []string, error) {
@@ -48,6 +52,10 @@ func (c *Cell) beginScratch(role string, env []string) (*scratchLaunch, []string
 	if err != nil {
 		return nil, env, err
 	}
+	ackOnClose, err := c.scratchAckOnClose()
+	if err != nil {
+		return nil, env, err
+	}
 	s, err := cellscratch.Open(filepath.Join(c.Dir, "run", "scratch"))
 	if err != nil {
 		return nil, env, err
@@ -65,14 +73,20 @@ func (c *Cell) beginScratch(role string, env []string) (*scratchLaunch, []string
 	for k, v := range map[string]string{"ASSAY_SCRATCH_ID": r.Record.ID, "ASSAY_SCRATCH_ROOT": s.Path, "ASSAY_SCRATCH_CELL": cellName, "CELLS_ROOT": cellsRoot} {
 		env = envSet(env, k, v)
 	}
-	return &scratchLaunch{s, r, r.Tail()}, env, nil
+	return &scratchLaunch{store: s, run: r, tail: r.Tail(), ackOnClose: ackOnClose}, env, nil
 }
 func (s *scratchLaunch) finish(result *cellcadence.Result) {
 	code := result.ExitCode
 	if code == 0 && result.Err != nil {
 		code = 1
 	} // malformed completion remains a diagnostic failure
-	err := s.run.Finish(code, !result.Uncertain && s.tail.Err() == nil)
+	var err error
+	if code == 0 && s.ackOnClose {
+		// Acknowledged before Finish, so the record finishes complete. A failed
+		// session is not acknowledged; its workspace waits out the handoff grace.
+		err = s.store.Acknowledge(s.run.Record.ID, scratchCloseReceipt(s.run.Record), false)
+	}
+	err = errors.Join(err, s.run.Finish(code, !result.Uncertain && s.tail.Err() == nil))
 	err = errors.Join(err, s.run.Close())
 	err = errors.Join(err, s.store.Close())
 	if err != nil {
@@ -118,6 +132,28 @@ func scratchArgv(harness string, args, env []string) []string {
 		}
 	}
 	return append(out, args[len(args)-1])
+}
+
+// scratchCloseReceipt is the receipt a clean session exit records when the cell
+// acknowledges on close. It names the session, not an evidence destination: the
+// cell's policy is that a verify or worker pass can be re-run.
+func scratchCloseReceipt(r cellscratch.Record) string {
+	return fmt.Sprintf("acknowledged on close: session %s (%s) exited 0; CELL_SCRATCH_ACK_ON_CLOSE", r.Session, r.Task)
+}
+
+// scratchAckOnClose reads CELL_SCRATCH_ACK_ON_CLOSE: on (the default) or off.
+func (c *Cell) scratchAckOnClose() (bool, error) {
+	if c.Env == nil {
+		return true, nil
+	}
+	switch raw := c.Env.Get("CELL_SCRATCH_ACK_ON_CLOSE"); raw {
+	case "", "on":
+		return true, nil
+	case "off":
+		return false, nil
+	default:
+		return false, fmt.Errorf("CELL_SCRATCH_ACK_ON_CLOSE must be on or off, not %q", raw)
+	}
 }
 
 // scratchPolicy reads existing cell.env settings; there is no second config file.
