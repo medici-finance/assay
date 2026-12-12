@@ -265,6 +265,10 @@ type BriefFile struct {
 	TypedID            string
 	RequiresMilestones []string
 	RefSelectors       []BriefRefSelector
+
+	// Handoffs are the `handoffs:` entries (graph-execution/45, handoffs.go):
+	// brief-v2 and later only; nil when absent.
+	Handoffs []BriefHandoff
 }
 
 var (
@@ -1182,6 +1186,8 @@ func parseBriefFileBytes(path string, raw []byte) (*BriefFile, bool, error) {
 			addBad("brief %q uses the prefixed b- definition form, which only schema brief-v4 defines", bf.Brief)
 		}
 	}
+	// handoffs: (graph-execution/45) — brief-v2 and later; refused under brief-v1.
+	parseHandoffs(data, bf, addBad)
 	if len(bad) > 0 {
 		return nil, false, fmt.Errorf("%s: %s", path, strings.Join(bad, "; "))
 	}
@@ -1733,11 +1739,26 @@ func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices boo
 		return reg
 	}
 	v2IDOwner := map[string]string{} // uuid -> first brief path that used it
+	// briefIDOwner is the duplicate-brief-ID gate (issue #8622): stream directory
+	// plus normalised brief number -> the first opted-in brief file carrying it,
+	// in walk order (sorted, not merge order).
+	// The key is the identity the `brief:` id names, read from the path, because
+	// the id checks below hold every schema's id to its path: a v1 id must equal
+	// <stream>/<NN>, a v2/v3/v4 id must name this stream and number. Keying on the
+	// path, not the raw id string, makes `07` and `7`, and a v1 and a v2 spelling
+	// of one id, the same ID. Only a file that carries a `brief:` id is counted: a
+	// legacy file or a sidecar such as brief-06-contract-*.md with no frontmatter
+	// is exempt above, so a sidecar sharing a number is not a duplicate
+	// (numberspace.go). CI lints the pull request merged with main, so this sees a
+	// collision between the branch and main; a collision between two open pull
+	// requests is newbrief's authoring-time read (newbriefopenprs.go).
+	briefIDOwner := map[string]string{}
 	// brief-v4 revision selectors bind against the whole scanned snapshot of
 	// their root, so pinned selectors are collected and bound after the loop.
 	v4Snaps := map[string]briefSnapshot{}
 	var v4Pending []briefV4PendingBinding
 	var msPending []milestoneStartPending
+	var handoffsPending []handoffPending
 	// withdrawn status (withdrawn.go): successor refs and depends-on-withdrawn
 	// resolve against every stream of the run, partitioned by root.
 	withdrawRes := newWithdrawalResolver(allStreams)
@@ -1789,6 +1810,16 @@ func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices boo
 			if !okName {
 				add("%s: filename must match brief-<NN>[-slug].md", path)
 				continue
+			}
+			if prev, dup := briefIDOwner[s.Dir+"\x00"+briefNumKey(num)]; dup {
+				// Sorted walk order is not merge order, so neither path is
+				// called "the later one": the author renumbers the brief their
+				// branch adds, never the one main already carries. When main
+				// already carries both, no branch added either, so the advice
+				// names the on-main case too: renumber the one merged second.
+				add("[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries. If main already carries both, renumber the one that merged second (`git log --first-parent --diff-filter=A -- <path>` on main names the merge that added each)", id, prev, path)
+			} else {
+				briefIDOwner[s.Dir+"\x00"+briefNumKey(num)] = path
 			}
 			if isBriefV2Family(bf.Schema) {
 				// brief-v2 / brief-v3: the id is the hierarchical <cell>:<repo>:<stream>:<NN>
@@ -1990,6 +2021,9 @@ func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices boo
 					}
 				}
 				row.Feathers = bf.Feathers
+				// handoffs: reach the evaluator on the PRODUCER's row
+				// (graph-execution/45); nil without the key.
+				row.Handoffs = bf.Handoffs
 				// value flows into the Next-up score;
 				// an invalid value is caught above and left off the row so the
 				// score falls back to med rather than trusting a bad token.
@@ -2193,6 +2227,14 @@ func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices boo
 			// every brief file is already parsed — so the reciprocity pass needs no
 			// second walk.
 			recip.dependsOf[edgeID] = bf.Depends
+			// handoffs: (graph-execution/45). The contract row must be in this
+			// brief's own Verify table; the consumer's depends: is checked once
+			// the whole scan's edge index is built (below).
+			problems = append(problems, handoffContractRowProblem(path, bf)...)
+			for _, h := range bf.Handoffs {
+				checkRef(add, path, "handoffs", h.Consumer, edgeID, byName)
+				handoffsPending = append(handoffsPending, handoffPending{path: path, producer: edgeID, consumer: h.Consumer})
+			}
 			recip.unblocksOf[edgeID] = bf.Unblocks
 			recip.knownV1[edgeID] = true
 			// Same-wave-dep lint: a brief's depends: must point
@@ -2258,6 +2300,7 @@ func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices boo
 		reg, _, _ := loadGraphRepos(root)
 		return reg
 	})
+	problems = append(problems, handoffDependsProblems(handoffsPending, recip.dependsOf)...)
 	notices = append(notices, recip.reciprocityNotices()...)
 	problems = append(problems, withdrawnRowProblems(streams)...)
 	sort.Strings(problems)

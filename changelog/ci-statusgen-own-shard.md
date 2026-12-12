@@ -1,0 +1,1 @@
+- CI runs the statusgen test suite on its own `build-test-shard (statusgen)` leg, with its skew baseline, under an explicit 20-minute `go test` timeout. On the shared `rest` leg, that one package took from 378 s to over the 600 s Go default on unchanged code. The release workflow's statusgen leg takes the same 20-minute timeout.

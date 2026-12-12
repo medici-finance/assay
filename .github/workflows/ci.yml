@@ -177,19 +177,22 @@ jobs:
           GOOS=darwin GOARCH=arm64 go vet ./...
 
   # build-test, sharded. The suite that used to run serially in one job (~15
-  # min, ~11 of them the tools/desk `go test ./...`) runs as four legs:
+  # min, ~11 of them the tools/desk `go test ./...`) runs as five legs:
   #
-  #   rest    release-image contract, statusgen test+vet, build+vet of every
-  #           module plus each module's own suite EXCEPT tools/desk's, and the
-  #           role-bound claim transport regressions;
-  #   desk-K  `go test` on the K-th third of tools/desk's packages.
+  #   rest       release-image contract, build+vet of every module plus each
+  #              module's own suite EXCEPT tools/desk's and statusgen's, and the
+  #              role-bound claim transport regressions;
+  #   desk-K     `go test` on the K-th third of tools/desk's packages;
+  #   statusgen  statusgen test+vet, with its skew baseline. Its package alone
+  #              took 378 s to over 600 s on unchanged code (#8639), so it runs
+  #              on its own runner under an explicit 20-minute test timeout.
   #
   # The desk legs split `go list ./...` with .github/scripts/go-test-shard.py,
   # which refuses unless the shards are pairwise disjoint, none is empty, and
   # their union equals the `go list ./...` it was given: every tools/desk package
   # is tested exactly once. The shard count is taken from the matrix itself
-  # (strategy.job-total), so adding or removing a desk-K entry re-partitions
-  # rather than dropping a third.
+  # (strategy.job-total less the rest and statusgen legs), so adding or removing
+  # a desk-K entry re-partitions rather than dropping a third.
   #
   # The required check is NOT this job: it is the `build-test` aggregator below,
   # which keeps the exact check name branch protection requires.
@@ -199,8 +202,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # `rest` must stay first: desk-K's K is its strategy.job-index.
-        shard: [rest, desk-1, desk-2, desk-3]
+        # `rest` must stay first and `statusgen` last: desk-K's K is its
+        # strategy.job-index.
+        shard: [rest, desk-1, desk-2, desk-3, statusgen]
     runs-on: medici-builder-public
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -230,18 +234,20 @@ jobs:
       # release's own checksums.txt (never a typed digest) and exports
       # SG_OLD_BIN through GITHUB_ENV. Ruling: medici-finance/assay#4459.
       - name: Fetch the statusgen skew baseline (checksum-verified)
-        if: matrix.shard == 'rest'
+        if: matrix.shard == 'statusgen'
         run: bash statusgen/fetch-baseline.sh statusgen-linux-amd64 "${RUNNER_TEMP}/sg-baseline"
 
-      # Run before the all-module sweep: statusgen alone does not depend on the
-      # desk child compiled by its offline bridge test. Match the release gate.
+      # statusgen alone does not depend on the desk child compiled by its
+      # offline bridge test; prepare-test-deps warms that child's dependencies.
+      # Match the release gate. The 20-minute timeout replaces Go's 10-minute
+      # default for this package only (#8639).
       - name: Test and vet statusgen
-        if: matrix.shard == 'rest'
+        if: matrix.shard == 'statusgen'
         run: |
           set -euo pipefail
           go version
           bash statusgen/prepare-test-deps.test.sh
-          cd statusgen && go test ./... && go vet ./...
+          cd statusgen && go test -timeout 20m ./... && go vet ./...
 
       - name: Build and vet every module
         if: matrix.shard == 'rest'
@@ -318,7 +324,7 @@ jobs:
       # computed from this commit's `go list ./...` and verified (disjoint, none
       # empty, union == the list) before any test runs; see go-test-shard.py.
       - name: Test tools/desk package shard
-        if: matrix.shard != 'rest'
+        if: matrix.shard != 'rest' && matrix.shard != 'statusgen'
         env:
           SHARD: ${{ matrix.shard }}
           JOB_INDEX: ${{ strategy.job-index }}
@@ -326,10 +332,11 @@ jobs:
         run: |
           set -euo pipefail
           go version
-          # Legs after `rest` are the desk shards: K = job-index, N = job-total - 1.
-          shards=$(( JOB_TOTAL - 1 ))
-          if [ "$SHARD" != "desk-${JOB_INDEX}" ]; then
-            echo "::error::matrix leg '$SHARD' is at job-index ${JOB_INDEX}; desk legs must be desk-1..desk-${shards} in order after rest"
+          # Legs between `rest` (first) and `statusgen` (last) are the desk
+          # shards: K = job-index, N = job-total - 2.
+          shards=$(( JOB_TOTAL - 2 ))
+          if [ "$SHARD" != "desk-${JOB_INDEX}" ] || [ "$JOB_INDEX" -gt "$shards" ]; then
+            echo "::error::matrix leg '$SHARD' is at job-index ${JOB_INDEX}; desk legs must be desk-1..desk-${shards} in order after rest and before statusgen"
             exit 1
           fi
           python3 -B .github/scripts/go-test-shard.py --self-test
