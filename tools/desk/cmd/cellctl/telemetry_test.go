@@ -232,9 +232,13 @@ func TestTelemetryRealHouseLaunchLogGrowth(t *testing.T) {
 			f := newPolicyFixture(t, "2.1.278")
 			f.prepareLocalLaunch(t)
 			home := filepath.Join(f.cellDir, "home")
+			// Capture the test binary's PASS separately. Otherwise the interactive
+			// launcher must sync that banner to its scratch log within the pipe
+			// drain deadline, making telemetry coverage depend on disk latency.
+			report := filepath.Join(t.TempDir(), "child.log")
 			script := "#!/bin/sh\ncase \"$1\" in\n--version) echo '2.1.278 (stub)'; exit 0;;\nplugin) exit 0;;\nesac\n" +
 				"export ASSAY_TEST_TELEMETRY_CHILD=1 HOME=" + bashQuote(home) + " USERPROFILE=" + bashQuote(home) + "\n" +
-				"exec " + bashQuote(os.Args[0]) + " '-test.run=^TestTelemetryChildProcess$'\n"
+				"exec " + bashQuote(os.Args[0]) + " '-test.run=^TestTelemetryChildProcess$' >" + bashQuote(report) + "\n"
 			must(t, os.WriteFile(filepath.Join(f.binDir, tc.harness), []byte(script), 0700))
 			path := filepath.Join(f.cellDir, "cell.env")
 			base, err := os.ReadFile(path)
@@ -247,9 +251,11 @@ func TestTelemetryRealHouseLaunchLogGrowth(t *testing.T) {
 					parent = "0"
 				}
 				r := f.run(t, []string{"CELLCTL_DESKWT=0", "PATH=" + f.binDir + ":/usr/bin:/bin", "ASSAY_TELEMETRY=" + parent}, "desk", "example", tc.role, "--cadence", "off")
-				if r.code != 0 {
-					t.Fatalf("launch value=%s exit=%d stdout=%s stderr=%s", value, r.code, r.stdout, r.stderr)
+				out, err := os.ReadFile(report)
+				if r.code != 0 || err != nil || !slices.Contains(strings.Split(string(out), "\n"), "PASS") {
+					t.Fatalf("launch value=%s exit=%d stdout=%s stderr=%s child=%q read=%v", value, r.code, r.stdout, r.stderr, out, err)
 				}
+				must(t, os.Remove(report))
 				if got := telemetryRows(t, home); got != []int{1, 1, 2}[i] {
 					t.Fatalf("value=%s rows=%d", value, got)
 				}
