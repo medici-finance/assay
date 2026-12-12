@@ -8109,15 +8109,21 @@ Two config forms; set one:
 Each **entry** is a JSON object:
 
 ```json
-{ "cmd": ["npx", "@agentclientprotocol/claude-agent-acp"], "model": "session-model", "pin": "0.4.1" }
+{ "cmd": ["/opt/agents/claude-agent-acp"], "model": "session-model", "pin": "@agentclientprotocol/claude-agent-acp@0.4.1", "integrity": "sha256:<64 lowercase hex digits>" }
 ```
 
-- `cmd` (**required**) — the ACP agent argv the engine spawns.
-- `model` — the model the runner runs (recorded in the derived `RunnerID`).
-- `pin` (**required**) — the runner **version pin**. `RunnerID` is derived from the resolved row
-  (`acp:<tier>:<cmd>@<pin>#<model>`) and stamped on every `Result` — attribution the engine
-  knows at spawn, not a worker self-report.
+- `cmd` starts with the absolute path of a preinstalled executable. Package managers are refused.
+- `model` selects the model.
+- `pin` names the package and exact release separated by an `@` sign.
+- `integrity` holds the reviewed executable SHA-256. Replace the placeholder
+  before use. The table checks the bytes at startup and again when resolving
+  each dispatch. The resulting `RunnerID` is `acp:sha256:<digest>` across tiers.
 - `isolate` — optional; defaults to `true`. An explicit `false` is a **config error** (see below).
+
+To migrate a version-only entry, install the approved runner first. Replace
+the package-manager command with the executable's absolute path, include the
+package name in `pin` and copy the reviewed binary checksum into `integrity`.
+Update any evidence filters that relied on the old tier and model in `RunnerID`.
 
 **Fail-closed rules** (every violation refuses, deskkit exit **5**; the whole boot pass stops):
 

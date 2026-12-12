@@ -16,13 +16,12 @@ import (
 )
 
 // A concrete, well-formed digest used across these tests — 64 lowercase hex.
-const testHarnessDigest = "sha256:" +
-	"1111111111111111111111111111111111111111111111111111111111111111"
+const testHarnessDigest = harnessDigest
 
 func testPin() harnessPin {
 	return harnessPin{
 		Image:  "ghcr.io/medici-finance/assay/desk-tools",
-		Tag:    "v1.0.6",
+		Tag:    harnessVersion,
 		Digest: testHarnessDigest,
 	}
 }
@@ -38,12 +37,13 @@ func TestVICPinValidate(t *testing.T) {
 		wantErr bool
 	}{
 		{"good digest pin", testPin(), false},
+		{"wrong registry", harnessPin{Image: "example.invalid/desk-tools", Tag: harnessVersion, Digest: harnessDigest}, true},
 		{"empty image", harnessPin{Image: "", Digest: testHarnessDigest}, true},
 		{"latest tag on image", harnessPin{Image: "ghcr.io/x/desk-tools:latest", Digest: testHarnessDigest}, true},
-		{"no digest", harnessPin{Image: "ghcr.io/x/desk-tools", Digest: ""}, true},
-		{"placeholder digest", harnessPin{Image: "ghcr.io/x/desk-tools", Digest: "PENDING-HARVEST-x"}, true},
-		{"truncated digest", harnessPin{Image: "ghcr.io/x/desk-tools", Digest: "sha256:abc123"}, true},
-		{"uppercased digest", harnessPin{Image: "ghcr.io/x/desk-tools", Digest: "sha256:" + strings.Repeat("A", 64)}, true},
+		{"no digest", harnessPin{Image: harnessRepository, Tag: harnessVersion, Digest: ""}, true},
+		{"placeholder digest", harnessPin{Image: harnessRepository, Tag: harnessVersion, Digest: "PENDING-HARVEST-x"}, true},
+		{"truncated digest", harnessPin{Image: harnessRepository, Tag: harnessVersion, Digest: "sha256:abc123"}, true},
+		{"uppercased digest", harnessPin{Image: harnessRepository, Tag: harnessVersion, Digest: "sha256:" + strings.Repeat("A", 64)}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -500,6 +500,17 @@ func TestVICInnerFlags(t *testing.T) {
 // readHarnessPin — reads the harness: block from paired-versions.yaml
 // ---------------------------------------------------------------------------
 
+// regression: #8678
+func TestVICReleasePin(t *testing.T) {
+	p, err := readHarnessPin("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestVICReadPin(t *testing.T) {
 	root := t.TempDir()
 	writePairedVersions(t, root, "  digest: "+testHarnessDigest+"\n")
@@ -507,7 +518,7 @@ func TestVICReadPin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readHarnessPin: %v", err)
 	}
-	if pin.Image != "ghcr.io/medici-finance/assay/desk-tools" || pin.Tag != "v1.0.6" || pin.Digest != testHarnessDigest {
+	if pin.Image != "ghcr.io/medici-finance/assay/desk-tools" || pin.Tag != harnessVersion || pin.Digest != testHarnessDigest {
 		t.Fatalf("readHarnessPin = %+v", pin)
 	}
 }
@@ -570,18 +581,22 @@ func TestVICRunDocker(t *testing.T) {
 }
 
 func TestVICRunRefusePlaceholder(t *testing.T) {
-	root := t.TempDir()
-	writePairedVersions(t, root, "  digest: PENDING-HARVEST-x\n")
-	writeFileWP10(t, filepath.Join(root, "b.md"), "# b\n")
-	// A fake docker that WOULD succeed if it were ever called — proving the refusal
-	// happens before any docker invocation.
-	bin := t.TempDir()
-	writeStubBinWP10(t, bin, "docker", "#!/bin/sh\nexit 0\n")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, digest := range []string{"PENDING-HARVEST-x", "sha256:" + strings.Repeat("1", 64)} {
+		t.Run(digest, func(t *testing.T) {
+			root := t.TempDir()
+			writePairedVersions(t, root, "  digest: "+digest+"\n")
+			writeFileWP10(t, filepath.Join(root, "b.md"), "# b\n")
+			// A fake docker that WOULD succeed if it were ever called — proving the refusal
+			// happens before any docker invocation.
+			bin := t.TempDir()
+			writeStubBinWP10(t, bin, "docker", "#!/bin/sh\nexit 0\n")
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	code := runInContainer(filepath.Join(root, "b.md"), root, "", false, false, false, "", "", os.Stdout, os.Stderr)
-	if code == verifyrunExitPass {
-		t.Fatalf("runInContainer must REFUSE a placeholder digest, got pass")
+			code := runInContainer(filepath.Join(root, "b.md"), root, "", false, false, false, "", "", os.Stdout, os.Stderr)
+			if code == verifyrunExitPass {
+				t.Fatal("unexpected launch for unapproved pin")
+			}
+		})
 	}
 }
 
@@ -865,7 +880,7 @@ func writePairedVersions(t *testing.T, root, digestLine string) {
 		"harness:\n" +
 		"  release_home: medici-finance/assay\n" +
 		"  image: ghcr.io/medici-finance/assay/desk-tools\n" +
-		"  tag: v1.0.6\n" +
+		"  tag: " + harnessVersion + "\n" +
 		digestLine
 	writeFileWP10(t, filepath.Join(root, "plugins", "assay", "paired-versions.yaml"), body)
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 	"github.com/medici-finance/assay/tools/desk/internal/runnertable"
+	"github.com/medici-finance/assay/tools/desk/internal/runnertable/runnertest"
 )
 
 // --- declared-source vs compiled diff ---------------------------------
@@ -213,7 +214,7 @@ func TestAssignHumanTierNeverDispatches(t *testing.T) {
 
 	tbl, err := runnertable.LoadRunnerTable(func(k string) string {
 		if k == "ASSAY_RUNNER_LOCAL" {
-			return `{"cmd":["x"],"pin":"1"}`
+			return runnertest.Entry(t, "m", "1.0.0")
 		}
 		return ""
 	}, nil)
@@ -241,7 +242,7 @@ func TestFlowActionToRunner(t *testing.T) {
 
 	tbl, err := runnertable.LoadRunnerTable(func(k string) string {
 		if k == "ASSAY_RUNNER_SESSION" {
-			return `{"cmd":["codex-acp"],"model":"strong","pin":"1.2.0"}`
+			return runnertest.Entry(t, "strong", "1.2.0")
 		}
 		return ""
 	}, nil)
@@ -252,10 +253,10 @@ func TestFlowActionToRunner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve pinned runner for %s: %v", tierName(tier), err)
 	}
-	if runner.Pin != "1.2.0" || runner.Model != "strong" {
+	if runner.Pin != "fixture@1.2.0" || runner.Model != "strong" {
 		t.Fatalf("resolved runner mismatch: %+v", runner)
 	}
-	if id := runner.RunnerID(tier); !strings.HasPrefix(id, "acp:session:") || !strings.Contains(id, "1.2.0") {
+	if id := runner.RunnerID(tier); id != "acp:"+runner.Integrity {
 		t.Fatalf("RunnerID not derived from the resolved entry: %q", id)
 	}
 }

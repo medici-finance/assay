@@ -63,11 +63,6 @@ const sourceArtifact = "desk-tools-source"
 // ambiguous as history grows, and an ambiguous anchor is not an anchor.
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// shortSHA is the shape release-desk.yml stamps in (`git rev-parse --short HEAD`).
-// Seven hex is git's floor; the guard refuses anything shorter as too weak to bind
-// a commit.
-var shortSHA = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
-
 // resolveHead is the seam for testing — production resolves HEAD in-process via
 // gitcore (brief 03; previously a `git rev-parse HEAD` subprocess through an
 // execCommand seam). A plain function value fake, rather than a faked subprocess, is
@@ -251,15 +246,15 @@ func verify(opts options, stampedSHA string, out *strings.Builder) error {
 				"build (`go run`/`go build` without the release -ldflags), so it cannot bind the "+
 				"source pin to a hash-verified artifact. Run the binary from the pinned release tarball.", nil)
 	}
-	if !shortSHA.MatchString(stampedSHA) {
+	if !fullSHA.MatchString(stampedSHA) {
 		return deskkit.Unverifiable(fmt.Sprintf(
-			"this binary's SourceSHA stamp %q is not >=7 hex characters — too weak to bind a commit",
+			"this binary's SourceSHA stamp %q is not a full 40-hex commit SHA",
 			stampedSHA), nil)
 	}
-	if !strings.HasPrefix(sourcePin.digest, stampedSHA) {
+	if sourcePin.digest != stampedSHA {
 		return deskkit.Refused(fmt.Sprintf(
 			"binary/source pin disagreement: the sha256-verified desk-tools binaries were built from "+
-				"commit %s…, but %s pins commit %s in %s. The pinned source is NOT the source these "+
+				"commit %s, but %s pins commit %s in %s. The pinned source is NOT the source these "+
 				"binaries came from.",
 			stampedSHA, sourceArtifact, sourcePin.digest, pinFile))
 	}
