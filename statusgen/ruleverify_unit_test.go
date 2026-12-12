@@ -75,12 +75,15 @@ func TestHoldsRuleLookalike(t *testing.T) {
 		"`holds rule` DR-a/b", "holds\u200brule DR-a/b", "ho\u00adlds rule DR-a/b", "\u200eholds rule DR-a/b",
 		"\uff48\uff4f\uff4c\uff44\uff53 rule DR-a/b", "HOLDS RULES: DR-a/b", "holds\u2060rules DR-a/b",
 		"hol\u0301ds rule DR-a/b", "holds\trule DR-a/b", "holds.rule DR-a/b",
+		"h\u043elds rule DR-a/b", "holds rul\u0435 DR-a/b", "h\u00f3lds rule DR-a/b", "h0lds rule DR-a/b",
+		"hoIds rule DR-a/b", "\U0001d421\U0001d428\U0001d425\U0001d41d\U0001d42c rule DR-a/b",
+		"\u24d7olds rule DR-a/b", "hold\u0455 rule DR-a/b",
 	} {
 		if ref, cites := holdsRuleExpect(in); !cites || ref != "" {
 			t.Errorf("holdsRuleExpect(%q) = %q, %v; want a refused citation", in, ref, cites)
 		}
 	}
-	for _, in := range []string{"householdsrule", "upholds rule-of-law", "holds", "rule holds", "holdsrules"} {
+	for _, in := range []string{"householdsrule", "upholds rule-of-law", "holds", "rule holds", "holdsrules", "exit 0, I hold 5 rules"} {
 		if _, cites := holdsRuleExpect(in); cites {
 			t.Errorf("holdsRuleExpect(%q) read an ordinary Expect as a citation", in)
 		}

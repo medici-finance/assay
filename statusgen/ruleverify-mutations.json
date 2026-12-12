@@ -100,8 +100,8 @@
     {
       "name": "invisible character between the words not stripped",
       "file": "ruleverify.go",
-      "old": "if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Mn, r) {",
-      "new": "if unicode.Is(unicode.Mn, r) {"
+      "old": "if unicode.In(r, unicode.Cf, unicode.Mn, unicode.Me) {",
+      "new": "if unicode.In(r, unicode.Mn, unicode.Me) {"
     },
     {
       "name": "--check does not re-derive a holds-rule pass",
@@ -138,6 +138,18 @@
       "file": "ruleverify.go",
       "old": "case carried == nil && !seenRule:",
       "new": "case false:"
+    },
+    {
+      "name": "compatibility and accented forms not normalised",
+      "file": "ruleverify.go",
+      "old": "range norm.NFKD.String(expect) {",
+      "new": "range expect + string(norm.NFKD.String(\"\")) {"
+    },
+    {
+      "name": "cross-script lookalike letters not folded",
+      "file": "ruleverify.go",
+      "old": "if c, ok := holdsRuleConfusable[r]; ok {",
+      "new": "if c, ok := holdsRuleConfusable[r]; false && ok {"
     }
   ]
 }

@@ -45,6 +45,7 @@ import (
 	"unicode"
 
 	"github.com/medici-finance/assay/statusgen/evaluation"
+	"golang.org/x/text/unicode/norm"
 )
 
 // ruleTrunkRef is the trunk branch the register commit must sit on. A rule
@@ -99,21 +100,26 @@ func holdsRuleExpect(expect string) (ref string, cites bool) {
 // punctuation or markup between the words (a no-break space, a hyphen, an
 // underscore, emphasis or a code span); an invisible format character
 // (zero-width space or joiner, soft hyphen, bidi mark) or a combining mark
-// anywhere; and fullwidth letters. Words that an invisible character alone
-// separates (`holds` U+200B `rule`) count as run together. Such a cell that is
-// not exactly the grammar is refused, so a lookalike never runs as an ordinary
-// row. Plain `holdsrule` in a cell with no invisible character is not a
-// citation.
+// anywhere; a compatibility form (fullwidth, mathematical or circled
+// letters); an accented letter; and a letter from another script, or a digit
+// or symbol, that is drawn like one of the letters of `holds rule`. Words that
+// an invisible character alone separates (`holds` U+200B `rule`) count as run
+// together. Such a cell that is not exactly the grammar is refused, so a
+// lookalike never runs as an ordinary row. Plain `holdsrule` in a cell with no
+// invisible character is not a citation.
 func holdsRuleMention(expect string) bool {
 	var b strings.Builder
 	hidden := false
-	for _, r := range expect {
-		if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Mn, r) {
+	// NFKD splits an accented letter into its base and a combining mark and
+	// takes a compatibility form (fullwidth, mathematical, circled) to the
+	// letter it is drawn from.
+	for _, r := range norm.NFKD.String(expect) {
+		if unicode.In(r, unicode.Cf, unicode.Mn, unicode.Me) {
 			hidden = true
 			continue
 		}
-		if r >= 0xFF01 && r <= 0xFF5E { // fullwidth ASCII
-			r -= 0xFEE0
+		if c, ok := holdsRuleConfusable[r]; ok {
+			r = c
 		}
 		if unicode.IsLetter(r) {
 			b.WriteRune(unicode.ToLower(r))
@@ -131,6 +137,20 @@ func holdsRuleMention(expect string) bool {
 		}
 	}
 	return false
+}
+
+// holdsRuleConfusable maps a character drawn like a letter of `holds rule`
+// (h o l d s r u e) to that letter: Cyrillic, Greek and Armenian lookalikes,
+// and the digits and symbols read as o, l and s.
+var holdsRuleConfusable = map[rune]rune{
+	'0': 'o', '\u043e': 'o', '\u041e': 'o', '\u03bf': 'o', '\u039f': 'o', '\u0585': 'o', '\u0555': 'o',
+	'1': 'l', 'I': 'l', '|': 'l', '\u04cf': 'l', '\u04c0': 'l', '\u01c0': 'l', '\u0399': 'l', '\u0406': 'l',
+	'5': 's', '$': 's', '\u0455': 's', '\u0405': 's',
+	'\u04bb': 'h', '\u04ba': 'h', '\u041d': 'h', '\u0397': 'h', '\u0570': 'h',
+	'\u0501': 'd', '\u0500': 'd',
+	'\u0433': 'r',
+	'\u03c5': 'u', '\u057d': 'u', '\u1d1c': 'u',
+	'\u0435': 'e', '\u0415': 'e', '\u0395': 'e', '\u04bd': 'e',
 }
 
 // parseRuleCheck splits a rule's `check:` into its package path and test name.
