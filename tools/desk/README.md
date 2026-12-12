@@ -3499,7 +3499,14 @@ sweep.
 `deskwt prune --dry-run` writes nothing, anywhere: it uses git's own `worktree prune
 --dry-run` for the bookkeeping count, reports the locks `--reclaim-stale-locks` would
 retire without unlocking any of them, deletes no worktree, and writes no singleton stamp.
-It still REPORTS everything a real sweep would do.
+It still REPORTS everything a real sweep would do, and words it as a plan: the summary
+line leads with `deskwt prune --dry-run:` and reads "would remove 3 merged+clean
+worktrees", "locks-would-reclaim", "dead-session-would-reap",
+"stale-registrations-would-clear", "verify-parents-would-remove", `review_would_retire=`
+and "branches-gc-would-collect", never the performed-act form a real sweep prints. Holds
+read the same in both modes. A dry run deletes no branch, so its line carries no
+`branches-deleted` count. Its audit row records result `dryrun` and a detail that starts
+`dry-run:`, so a rehearsal never reads as a sweep that removed worktrees.
 
 ### Finished review checkouts
 
@@ -6034,11 +6041,11 @@ by key — because the in-process fetch reads no program-naming key and starts n
 What the config still decides is the origin URL, and that is exactly what the gate above
 checks.
 
-deskgit's **push** is unchanged by this: it still runs `git push` with a fixed argv, the
-`--receive-pack` and `--no-recurse-submodules` pins, and an allowlisted child environment
-(`runGit`), and it trusts `PATH` to resolve `git` and `ssh` (security review S-3/Q3) — so for
-push, the pins-and-scrub reasoning above still applies, and absolute `git` plus a fixed system
-`PATH` remains the deferred follow-up.
+For **push**, `deskgit` checks the ownership and permissions of `/usr/bin/git`
+and its ancestors before launch. It uses the absolute executable with a fixed
+`/usr/bin:/bin` search path for Git's children, a fixed argument list and the
+`--receive-pack` and `--no-recurse-submodules` settings. Maintenance uses the
+same Git executable and search path for hook inventory and updates.
 
 ### Authenticated transport — `--as <role>` (fetch and push)
 
@@ -8744,6 +8751,19 @@ validation reads=0, reuse=0 on cold startup. The production candidate is availab
 only within that process. No current shipped entrypoint repeats activation, and
 no cross-process reuse or speedup is claimed. The mandatory fresh validation before
 any future reused return remains exercised by the in-package owner tests.
+
+### Local file publication
+
+Use `deskboard scratch` to create a private directory for a sweep. Choose unused
+filenames in it for `--out` and `--feedback-out`. See the [migration example](../../docs/deskboard.md).
+Keep `cell.env` as a regular file in its cell directory. For daily reports, use
+real directories from the repository root through the date directory.
+
+Unix credential caches use private directories (0700) and files (0600).
+On Windows, a new cache directory gets a protected access list granting full
+control only to the current user, including child files and directories. If the
+directory already exists, give it those permissions before running the tool.
+The tool refuses an incompatible access list and leaves it unchanged.
 
 ### Frozen review queue and local selection
 
