@@ -1702,8 +1702,8 @@
     {
       "name": "3d: the flip read supersedes without the witness check on the credited run",
       "file": "heldscope.go",
-      "old": "ok && (!latestRun || heldWitnessInLatest(evidence))",
-      "new": "ok"
+      "old": "\t\t\tinLatest = heldWitnessInLatest\n",
+      "new": "\t\t\tinLatest = func(string) bool { return true }\n"
     },
     {
       "name": "3d: a later non-pass verdict on a later line does not keep the hold",
