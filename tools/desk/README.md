@@ -283,7 +283,7 @@ This is the single most common new-operator mistake on this toolchain, so learn 
 | `3` | **disabled** — kill switch or a stop flag is armed | stop. Do not work around it; a human clears the flag |
 | `4` | **rate-limited** — a write meter or the breaker is open | read `retry-after:`, sleep it **once**, attempt **once**. Never poll |
 | `5` | **refused** — a deliberate safety stop | stop and fix the input. **Never a fallback trigger** |
-| `6` | **unverifiable** — the tool could not positively confirm state | the documented raw-command fallback is authorised |
+| `6` | **unverifiable** — the tool could not positively confirm state | follow the verb's instructions below. For review verdicts, stop and report the uncertain result |
 
 The distinction that matters is **5 versus 6**. Exit 5 is the tool telling you the thing
 you asked for is not allowed — a body that failed the secret scan, a push to the default
@@ -312,15 +312,15 @@ how you notice you are on a stale binary.
 
 ### 4. The write verbs, and their fallbacks
 
-| You want to | Verb | Fallback, on exit 3 or 6 only |
+| You want to | Verb | Handling for exits 3 and 6 |
 |---|---|---|
 | Open your draft PR | `deskpr create --title T (--body-file F \| --body-min B)` | `git push -u origin <branch>` + `gh pr create --draft`, then **verify `isDraft: true`** |
 | Push a follow-up | `deskpr update` | `git push` |
 | Correct the PR's own body/title | `deskpr edit --body-file F [--title T]` | `gh pr edit` — but see below: the fallback runs none of the gates |
 | Reply on **your own** PR as the worker | `deskreply <owner/repo> <pr> --body-file F` | `gh pr comment` |
 | Upsert your ONE workpad comment on your own PR | `deskreply <owner/repo> <pr> --workpad --body-file F` | none — the edit path needs the candidate comment's GraphQL node id, which only the tool's own find step resolves; escalate on exit 6 rather than guess |
-| Post a review verdict / flip ready | `deskpost review\|comment\|ready` | (reviewer desk only) |
-| Finish a review: post the verdict, confirm it, release the claim | `deskpost finish review\|security-review … --claim <claim key>` | the three separate steps: the verdict verb, a look at the change, the release command in the assignment |
+| Post a review verdict / flip ready | `deskpost review\|comment\|ready` | Stop and report the outcome to the owning desk. Do not submit through another route. |
+| Finish a review: post the verdict, confirm it, release the claim | `deskpost finish review\|security-review … --claim <claim key>` | Stop. Record the last confirmed step. Check the reviewer's submission at that head and lane before any later attempt. |
 | File an issue | `deskfile new -R <owner/repo> --title T --body-file F` | none — dedupe is the point |
 
 `deskpr create` is **draft-only by construction**: `--draft` is hardcoded into the
@@ -2573,13 +2573,9 @@ On exit 4, waits in-tool up to `<dur>` (max 90m — the budget window is a rolli
 the budget to free, then retries. Bounded and explicit: a retry-after longer than `<dur>`
 returns the plain exit 4 and says why.
 
-Use this instead of the raw `gh pr review` fallback. That command has **no head-pinning
-flag**: on one review PR a `CHANGES_REQUESTED` written against an earlier commit landed on a
-later commit that had already fixed two of its three findings. Under a saturated limiter the
-fallback is the *common* path, so `--head` — the guarantee that a verdict names the code it
-assessed — was off more often than on. Looping is safe by construction: a `ratelimited`
-audit line neither charges the budget nor feeds the non-progress breaker, so waiting cannot
-extend its own wait (#209).
+Keep the verdict pinned to the reviewed commit with `--head`. A direct forge review can
+land on a different commit if the branch advances during the wait (#197). A rate-limited
+attempt does not charge the budget or count toward the non-progress breaker (#209).
 
 `--dry-run` and `--wait` are mutually exclusive (a rehearsal has no write to wait for).
 
@@ -2739,14 +2735,10 @@ Constraints in code:
   appends an audit line for nothing, and the budget is shared across concurrent writers of
   the same tool. On the breaker, the fix is the input: the refusal reason is in the audit
   `detail`.
-- **If you fall back to raw `gh pr review` on exit 4, RE-ASSERT THE HEAD FIRST** (#197).
-  `gh pr review` has no head-pinning flag: it attaches the verdict to whatever the head is
-  at post time. Observed once — a `CHANGES_REQUESTED` written against an earlier commit landed
-  on a later one, a commit that had already fixed two of its three findings; both commands
-  exited 0 and nothing in the output said so. A stale `CHANGES_REQUESTED` blocks a flip on
-  closed findings; a stale `APPROVED` certifies a commit nobody reviewed. `deskpost review`
-  now prints the assertion recipe itself on exit 4 — read its stderr rather than
-  reconstructing the command from memory.
+- **Keep the original head on exit 4** (#197). Even if a diagnostic describes a manual
+  head check, the review desk must use `deskpost`. If the head has moved, review the new
+  commit before submitting a verdict. A verdict for the old commit can block changes
+  already made or approve work nobody has reviewed.
 
 ### `deskpost finish` — post, confirm, release, in one command (#2437)
 
