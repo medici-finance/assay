@@ -110,7 +110,7 @@ func TestHarnessArgv(t *testing.T) {
 		t.Errorf("claude argv = %q, want %q", got, want)
 	}
 	got = harnessArgv("codex", "worker-desk", "gpt-5.6-terra", "demo-worker-codex", "/wt")
-	want = []string{"codex", "--sandbox", "danger-full-access", "-C", "/wt", "-m", "gpt-5.6-terra",
+	want = []string{"codex", "--sandbox", "workspace-write", "-C", "/wt", "-m", "gpt-5.6-terra",
 		got[len(got)-1]}
 	if !strings.Contains(got[len(got)-1], "Call get_goal first.") || !strings.Contains(got[len(got)-1], `Invoke the "assay:worker-desk" skill now.`) {
 		t.Fatal("scrubbed launch lost Goal admission or role invocation")

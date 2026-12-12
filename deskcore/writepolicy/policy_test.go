@@ -255,3 +255,57 @@ func TestClassificationOwnsItsSnapshot(t *testing.T) {
 		t.Fatalf("caller changed the snapshot: %+v", got)
 	}
 }
+
+// regression: #8682
+func TestDeskOutputTargets(t *testing.T) {
+	for _, tc := range []struct {
+		cmd  string
+		want Decision
+	}{
+		{"bugs-gc --root /shared", Deny},
+		{"bugs-gc --root=/shared", Deny},
+		{"go run ./tools/bugs-gc -root=/shared -dry-run=false", Deny},
+		{"bugs-gc -root /shared -dry-run", Allow},
+		{"bugs-gc --dry-run=true --root /shared", Allow},
+		{"bugs-gc --root /owned", Allow},
+		{"opmetrics -root /shared", Deny},
+		{"opmetrics --root=/shared --stdout=false", Deny},
+		{"opmetrics --root /shared --stdout", Allow},
+		{"opmetrics -stdout=true -root=/shared", Allow},
+		{"opmetrics --transcripts /shared --root /owned", Allow},
+		{"deskboard prs --out /shared/file", Deny},
+		{"deskboard --out='/shared/file with spaces' prs", Deny},
+		{"deskboard review-queue --out /owned/data --feedback-out=/shared/file", Deny},
+		{"deskboard review-queue --feedback-out /shared/file --out /owned/data", Deny},
+		{"deskboard throughput --review-observation /shared/data", Allow},
+		{"deskboard prs --out=/owned/file", Allow},
+		{"go test ./tools/desk/cmd/opmetrics --root /shared", Allow},
+	} {
+		t.Run(tc.cmd, func(t *testing.T) {
+			got := completeFixture(t, fixtureInput("Bash", tc.cmd), nil)
+			if got.Decision != tc.want {
+				t.Fatalf("want %s, got %+v", tc.want, got)
+			}
+		})
+	}
+}
+
+// regression: #8682
+func TestInstalledHookPolicyIsHumanOnly(t *testing.T) {
+	const config = "/opt/desk-tools/etc/hooks.yaml"
+	for _, tc := range []struct {
+		tool, target string
+		want         Decision
+	}{
+		{"Write", config, Deny}, {"Edit", "/alias", Deny},
+		{"Bash", "echo value > " + config, Deny}, {"Bash", "cat " + config, Allow},
+		{"Write", "/owned/hooks.yaml", Allow},
+	} {
+		in := fixtureInput(tc.tool, tc.target)
+		in.Policy.SentinelPath = ""
+		got := completeFixture(t, in, map[string]string{"/alias": config})
+		if got.Decision != tc.want {
+			t.Errorf("%s %s: %+v", tc.tool, tc.target, got)
+		}
+	}
+}

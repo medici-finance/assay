@@ -122,7 +122,11 @@ func scrubbedRunCmd() *cobra.Command {
 			// This entrypoint belongs to the same launched agent, not a new tool
 			// invocation. Reuse the validated metadata from the outer env -i.
 			env.Pairs = deskkit.PerfContextEnv(env.Pairs, perfrec.ResolveContext(perfrec.ContextInput{}), false)
-			runForeground(harnessArgv(harness, role, model, session, wt), scrubbedProviderEnv(env.Pairs, p, model), wt)
+			argv, err := c.scrubbedScope(wt).Command(harnessArgv(harness, role, model, session, wt))
+			if err != nil {
+				return fmt.Errorf("scrubbed provider launch refused: %w", err)
+			}
+			runForeground(argv, scrubbedProviderEnv(env.Pairs, p, model), wt)
 			return nil
 		}}
 }

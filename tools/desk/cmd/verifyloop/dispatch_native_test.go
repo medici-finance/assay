@@ -20,12 +20,12 @@ import (
 
 // TestMain intercepts the test binary when it is re-exec'd as a fake ACP agent (the same
 // os/exec trick the acp package uses in its own TestMain): the native dispatch spawns
-// os.Args[0] as its runner, distinguished by VERIFYLOOP_FAKE_ACP, so the whole native path is
+// os.Args[0] as its runner, distinguished by the fixture argument, so the whole native path is
 // exercised with no real agent and no network. A normal `go test` run has the var unset and
 // falls through to m.Run().
 func TestMain(m *testing.M) {
-	if mode := os.Getenv("VERIFYLOOP_FAKE_ACP"); mode != "" {
-		runFakeACPAgent(mode)
+	if len(os.Args) >= 3 && os.Args[1] == "fixture-acp" {
+		runFakeACPAgent(os.Args[2])
 		os.Exit(0)
 	}
 	// plan now reads pending Evidence as well as blockers. Legacy board/runner
@@ -134,7 +134,7 @@ func fakeAgentTurn(mode string, modeDefault bool, sessionID string, nextID *int,
 	case "gitenv":
 		// Run real git in the runner's own cwd under the environment it was launched
 		// with, and report what the probe saw (see gitEnvProbe).
-		out, _ := exec.Command("sh", "-c", gitEnvProbe).CombinedOutput()
+		out, _ := exec.Command("sh", "-c", gitEnvProbe).Output()
 		return "VERDICT: PASS\n| git-env | 0 | " + strings.TrimSpace(string(out)) + " |\n"
 
 	case "freetext":
@@ -153,7 +153,7 @@ func fakeAgentTurn(mode string, modeDefault bool, sessionID string, nextID *int,
 		return "VERDICT: PASS\n| edit-attempt | 0 | perm-outcome=" + outcome + " |\n"
 
 	case "fs-escape":
-		target := os.Getenv("VERIFYLOOP_FAKE_TARGET")
+		target := os.Args[3]
 		refused := requestFSRead(sessionID, target, nextID, writeMsg, readMsg)
 		out := "fence-leaked"
 		if refused {
@@ -230,17 +230,16 @@ func nativeTestHome(t *testing.T) string {
 
 // nativeLoop builds a VerifyLoop wired for a fake-agent native dispatch in the given mode, with
 // an injected worktree (a plain temp dir, no real git).
-func nativeLoop(t *testing.T, mode string, extraEnv ...string) *VerifyLoop {
+func nativeLoop(t *testing.T, mode string, args ...string) *VerifyLoop {
 	t.Helper()
 	wt := t.TempDir()
-	env := append([]string{"VERIFYLOOP_FAKE_ACP=" + mode}, extraEnv...)
+	runner := append([]string{os.Args[0], "fixture-acp", mode}, args...)
 	return &VerifyLoop{
 		Attest:        fixtureAttestation,
 		Root:          t.TempDir(),
 		TargetSHA:     "deadbeef",
 		Native:        true,
-		RunnerCmd:     []string{os.Args[0]},
-		NativeEnv:     env,
+		RunnerCmd:     runner,
 		NativeTimeout: 20 * time.Second,
 		MakeWorktree: func(loopengine.Item) (string, func(), error) {
 			return wt, func() {}, nil
@@ -401,7 +400,7 @@ func TestNativeFsAccessRefusedOutsideWorktree(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("top secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	v := nativeLoop(t, "fs-escape", "VERIFYLOOP_FAKE_TARGET="+outside)
+	v := nativeLoop(t, "fs-escape", outside)
 
 	h, err := v.Dispatch(fixtureItem(), loopengine.TierLocal)
 	if err != nil {
@@ -514,4 +513,23 @@ func admitFixture(v *VerifyLoop, it loopengine.Item) {
 	v.Attest = fixtureAttestation
 	r, _ := fixtureAttestation(it, v.Root, "")
 	v.rememberRun(it, v.Root, r, nil)
+}
+
+// The fake agent takes its mode from argv so production never needs to
+// pass launcher variables to a verifier.
+func fixtureRunnerEntry(k, raw string) string {
+	if k != "ASSAY_RUNNER_LOCAL" || raw == "" {
+		return raw
+	}
+	var entry map[string]json.RawMessage
+	var cmd []string
+	if json.Unmarshal([]byte(raw), &entry) != nil || json.Unmarshal(entry["cmd"], &cmd) != nil {
+		return raw
+	}
+	entry["cmd"], _ = json.Marshal(append(cmd, "fixture-acp", "roundtrip"))
+	body, err := json.Marshal(entry)
+	if err != nil {
+		panic(err)
+	}
+	return string(body)
 }

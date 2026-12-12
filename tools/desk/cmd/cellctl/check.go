@@ -576,9 +576,14 @@ func (c *Cell) checkScrubbed(k *checker) {
 	} else {
 		ok := isDir(filepath.Join(c.Home, ".claude"))
 		if ok {
-			cmd := exec.Command("claude", "--version")
-			cmd.Env = append(os.Environ(), "CLAUDE_CONFIG_DIR="+filepath.Join(c.Home, ".claude"))
-			ok = cmd.Run() == nil
+			args, err := c.scrubbedScope(c.Home).Command([]string{"claude", "--version"})
+			ok = err == nil
+			if ok {
+				cmd := exec.Command(args[0], args[1:]...)
+				cmd.Env = []string{"HOME=" + c.Home, "CLAUDE_CONFIG_DIR=" + filepath.Join(c.Home, ".claude"), "PATH=/usr/bin:/bin", "KUBECONFIG=/dev/null"}
+				cmd.Dir = c.Home
+				ok = cmd.Run() == nil
+			}
 		}
 		k.chk(ok, "harness login under the cell home: %s/.claude present, claude --version (CLAUDE_CONFIG_DIR=%s/.claude)", c.Home, c.Home)
 	}
@@ -662,7 +667,16 @@ func (c *Cell) codexProbeCtx(ctx context.Context, dir string, args ...string) *e
 		return cmd
 	}
 	path, env, err := c.codexProbeEnv()
-	cmd := codexCmdOn(ctx, dir, path, env, args...)
+	cmd := codexCmdOn(ctx, c.Home, path, env, args...)
+	if err == nil && cmd.Err == nil {
+		var isolated []string
+		isolated, err = c.scrubbedScope(c.Home).Command(cmd.Args)
+		if err == nil {
+			cmd = exec.CommandContext(ctx, isolated[0], isolated[1:]...)
+			cmd.Dir = c.Home
+			cmd.Env = env
+		}
+	}
 	if err != nil {
 		// The cell's environment cannot be composed: fail the row with that reason. The
 		// checker's own environment is never a fallback (env is empty here).

@@ -312,6 +312,9 @@ func TestScrubbedProviderLaunchKeepsTokenOutOfTmuxAndRetainsLock(t *testing.T) {
 	c := scrubbedFixture(t)
 	provisionScrubbedToken(t, c)
 	bin := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(c.Dir, "worktrees", "the-desk"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	log := filepath.Join(bin, "tmux-calls")
 	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\ncase \"$3\" in has-session) exit 1;; list-panes) echo %d;; esac\n", log, os.Getpid())
 	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0700); err != nil {

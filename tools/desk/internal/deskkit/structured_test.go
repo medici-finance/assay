@@ -492,3 +492,30 @@ func TestOverrideHintNamesTheAuditedFields(t *testing.T) {
 		t.Errorf("a control-character reason was accepted: %v", err)
 	}
 }
+
+// regression: #8682
+func TestStructuredSopsFields(t *testing.T) {
+	body := "value: " + sopsEnvelope() + "\nsops" + ":\n  mac: " + sopsEnvelope() + "\n"
+	for name, raw := range map[string]string{
+		"unknown":           body + "  note: " + scanSecret40,
+		"nested":            body + "  other:\n    recipient: " + scanSecret40,
+		"comment":           body + "  # " + scanSecret40,
+		"wrong recipient":   body + "  age:\n    - recipient: " + scanSecret40,
+		"duplicate":         body + "  mac: " + sopsEnvelope(),
+		"trailing document": body + "---\nother: ok",
+		"malformed":         body + "  note: [",
+		"json field":        strings.Replace(sanctionedJSONSecretFixture, "\"version\":", "\"note\":\""+scanSecret40+"\", \"version\":", 1),
+		"malformed JSON":    strings.Replace(sanctionedJSONSecretFixture, "\"3.7.3\"", "\"3.7.3\",", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if BodyCheck([]byte(raw)) == nil {
+				t.Fatal("expected refusal")
+			}
+		})
+	}
+	for _, raw := range []string{newFileHunk(encryptedSecretFixture) + newFileHunk(configMapFixture), body + "  note: ordinary\n", strings.Join(strings.Fields(sanctionedJSONSecretFixture), "")} {
+		if err := BodyCheck([]byte(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

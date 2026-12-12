@@ -40,6 +40,7 @@ type ReasonCode string
 const (
 	NoObjection        ReasonCode = "no-objection"
 	Exempt             ReasonCode = "shared-home-exemption"
+	HookPolicyDenied   ReasonCode = "human-only-hook-policy"
 	SentinelDenied     ReasonCode = "human-only-sentinel"
 	SharedDenied       ReasonCode = "shared-write"
 	CalloutDenied      ReasonCode = "callout-refusal"

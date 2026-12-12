@@ -36,7 +36,7 @@ func (c *Cell) printPlan(env ComposedEnv, cwd string, argv []string) {
 // and the live path so the plan is a plan of exactly the launch that follows it.
 func harnessArgv(harness, role, model, session, wt string) []string {
 	if harness == "codex" {
-		return []string{"codex", "--sandbox", "danger-full-access", "-C", wt, "-m", model,
+		return []string{"codex", "--sandbox", "workspace-write", "-C", wt, "-m", model,
 			codexStandingPrompt(role, codexSupervisionPrompt(fmt.Sprintf("Invoke the %q skill now.", "assay:"+role)+codexStampPrompt))}
 	}
 	return []string{"claude", "--name", session, "--model", model, "/assay:" + role}

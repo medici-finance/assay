@@ -656,6 +656,23 @@ ONE repo this cell is scoped to). It writes `cell.env` (`CELL_KIND=scrubbed`, `C
 exactly the slug, and creates `home/.config/gh/` and an empty `home/.gitconfig` — real files, not
 links. It refuses an existing cell of the same name, exactly like every other kind.
 
+### Process isolation
+
+Scrubbed launches require `/usr/bin/bwrap` on Linux with working user namespaces
+or `/usr/bin/sandbox-exec` on macOS. Use physical absolute paths for the cell and
+its worktree. Before starting tmux, the launcher runs a local check under the same
+policy. Failure stops the launch. The role process and all its descendants inherit
+the OS restrictions, including when a cell-owned provider supplies the model.
+
+Both harnesses can use the cell home, its private temporary directory and the
+selected worktree. System runtime files, the selected executable, the cell shims
+and the installed desk binaries are read-only. Put any other required assets in
+the cell home. A separate checkout, an external cache or a linked worktree's
+backing Git directory remains outside the allowed paths. Operations that need
+those paths will fail. The launcher creates the worktree before starting the
+harness. Scrubbed cells retain outbound network access for provider and forge
+requests. A dry run prints the inner command without starting the OS sandbox.
+
 ### The composed environment
 
 The launch is `env -i` plus explicitly composed keys. `scrubbedEnvKeys` in
@@ -734,8 +751,8 @@ prompt is the literal `Reply with the single word READY and nothing else.` — n
 a tool. codex arm: `codex exec --ephemeral --sandbox read-only --skip-git-repo-check -m <model>
 "<prompt>"` — the sandbox flag enforces "tool-free, read-only" in the argv itself. claude arm:
 `claude -p --model <model> "<prompt>"` — `-p`/`--print` is non-interactive with no session, plus
-the tool-free prompt; there is no claude-side argv sandbox equal to codex's `--sandbox read-only`
-here, so the isolation rests on those two things together. Both arms print the resolved model
+the tool-free prompt. Both harnesses run inside the OS sandbox from the cell home,
+without a project worktree. Both arms print the resolved model
 before first contact. `DRY_RUN=1 cellctl smoke <cell>` prints the plan and the argv and runs
 nothing. Live `smoke` is never something a Verify row runs — every row in this project runs it
 against a stub harness.
@@ -1786,15 +1803,10 @@ configuration. The model comes from the **codex namespace** — `CODEX_MODEL_<ro
 used to reach `codex -m` unchanged and fail there). See *Per-harness namespaces and the tier-map
 fallback* above for the full resolution order.
 
-**`--sandbox danger-full-access` is required, honestly.** Per the ruled capability matrix (the
-`#937` live smoke run is the evidence codex CLI's default `workspace-write` sandbox blocks the
-`.git/refs/heads/` write a fresh worktree needs — codex-cli 0.154.0 gained its own `--worktree`
-flag, but a skill isolating via its own `git worktree add` call still hits the same
-`workspace-write` refusal), the worktree this window runs in could not have been **created** under
-a lesser sandbox in the first place. This is not a weakening introduced here — it is the existing
-precondition `cellctl desk`'s own worktree-creation step depends on, stated rather than glossed
-over. `#939` tracks where the capability matrix itself has drifted against newer codex
-releases; that staleness does not change what this flag is *for* on this exec line.
+The command above describes a host session. A scrubbed Codex role instead
+uses `--sandbox workspace-write` inside the mandatory OS sandbox. The host
+controller prepares the worktree first. A refusal at either layer ends the
+operation. Claude runs inside the same OS restrictions.
 
 **The-desk's Opus refusal binds the claude arm only.** `opus` / `claude-opus-*` is a Claude-family
 alias with no meaning to codex, so on `--harness codex` the refusal never fires — the resolved

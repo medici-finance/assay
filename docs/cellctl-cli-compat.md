@@ -239,7 +239,7 @@ Issue #2696 changes the default after harness resolution. `desk-house/8` and
 `desk-set-round-trip/3`, and `desk-policy/4` omit the former implicit five-minute cadence diagnostic;
 `up/4` removes those implicit cadence arguments from each role command;
 all other output and persistence behavior remains identical. `desk-scrubbed/2`
-replaces only the skill prompt argument with native Goal admission and readback.
+selects `workspace-write` and supplies native Goal admission and readback in the skill prompt.
 The original pre-migration transcripts are retained, and every other byte still
 must match. Explicit cadence durations and other harnesses keep their behavior.
 See [the cadence contract](cellctl-cadence.md) for continuation limits.

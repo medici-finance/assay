@@ -33,10 +33,10 @@
       "new": "if _, ok := sriPayloadLen[alg]; ok && payload != \"\" {"
     },
     {
-      "name": "drop the sops DOCUMENT signature (a pasted envelope alone is sanctioned)",
-      "file": "internal/deskkit/structured.go",
-      "old": "\tif !sopsDocument(s) {",
-      "new": "\tif false && !sopsDocument(s) {"
+      "name": "accept metadata without encrypted content",
+      "file": "internal/deskkit/sops.go",
+      "old": "\tif !doc.payload || !doc.mac {",
+      "new": "\tif !doc.mac {"
     },
     {
       "name": "#2060 — drop the cite-never-quote remedy from the sops-block refusal (a writer is handed the bare refusal again)",

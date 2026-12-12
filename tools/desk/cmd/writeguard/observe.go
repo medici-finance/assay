@@ -123,6 +123,8 @@ func (c Config) renderOutcome(out writepolicy.Outcome, calloutReason string) Ver
 		return Verdict{}
 	case writepolicy.Deny:
 		switch out.Reason {
+		case writepolicy.HookPolicyDenied:
+			return Verdict{Block: true, Reason: "writeguard: BLOCKED — only a human operator may change /opt/desk-tools/etc/hooks.yaml"}
 		case writepolicy.SentinelDenied:
 			return c.sentinelBlock(out.Detail.Tool, out.Detail.Target)
 		case writepolicy.SharedDenied:
