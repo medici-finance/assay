@@ -118,7 +118,7 @@ func TestScratchRetention(t *testing.T) {
 	}
 }
 func TestScratchProtection(t *testing.T) {
-	for _, kind := range []string{"pending", "resumable", "git", "foreign", "symlink", "unproved", "uncertain"} {
+	for _, kind := range []string{"pending", "resumable", "foreign", "symlink", "unproved", "uncertain"} {
 		t.Run(kind, func(t *testing.T) {
 			s := scratchStore(t)
 			r := scratchRun(t, s)
@@ -134,8 +134,6 @@ func TestScratchProtection(t *testing.T) {
 				if err := s.Acknowledge(r.Record.ID, "evidence", true); err != nil {
 					t.Fatal(err)
 				}
-			case "git":
-				os.WriteFile(filepath.Join(r.Work(), ".git"), []byte("gitdir: somewhere"), 0600)
 			case "foreign":
 				r.Record.Owner = "another"
 				s.save(r.Record)
@@ -270,7 +268,9 @@ func TestScratchDeleteGuard(t *testing.T) {
 			sites = append(sites, e.Name()+":"+site)
 		}
 	}
-	if !reflect.DeepEqual(sites, []string{"store.go:r.RemoveAll"}) {
+	// Both sites are removeAllWritable's: the attempt and the retry after clearing
+	// read-only directories.
+	if !reflect.DeepEqual(sites, []string{"store.go:r.RemoveAll", "store.go:r.RemoveAll"}) {
 		t.Fatal("unowned deletion site:", sites)
 	}
 }

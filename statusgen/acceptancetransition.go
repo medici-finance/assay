@@ -104,7 +104,9 @@ func transitionFirstParents(dir, predecessor string) ([]byte, error) {
 // transitionBriefBytes owns the raw version-source read for both record forms.
 // Parsing and refusal wording remain with the existing callers.
 func transitionBriefBytes(dir, file, rev string) ([]byte, error) {
-	return historyGit(dir, "show", "--end-of-options", rev+":./"+file).Output()
+	return memoBlobAt(dir, rev, file, func() ([]byte, error) {
+		return historyGit(dir, "show", "--end-of-options", rev+":./"+file).Output()
+	})
 }
 
 func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit bool, read func(string) (string, error)) (string, map[string]string, string) {

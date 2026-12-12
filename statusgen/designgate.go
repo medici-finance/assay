@@ -80,8 +80,16 @@ type decisionEntry struct {
 	Ruling       string   `yaml:"ruling"`
 	Alternatives []string `yaml:"alternatives"`
 	Accepted     []string `yaml:"accepted"`
-	Body         string   `yaml:"-"`
-	File         string   `yaml:"-"` // basename, for messages
+	// Rules is the OPTIONAL rules: list (registers-v1 §7.2, §7.3): the record's
+	// rules as data, each referenced as <DR-id>/<rule-id>. decisionrules.go
+	// validates and indexes it; a record without it is unchanged.
+	// A mistyped value is a PROBLEM on the rule, never an unreadable register.
+	Rules decisionRuleList `yaml:"rules"`
+	Body  string           `yaml:"-"`
+	File  string           `yaml:"-"` // basename, for messages
+	// indirect lists each top-level merge key or alias key in the frontmatter,
+	// which the lint flags on the record (registers-v1 §7.3).
+	indirect []string
 }
 
 // decisionConsequenceOrder is the ordered severity axis registers-v1 §3.5
@@ -142,6 +150,15 @@ func parseDecisionsDir(root string) ([]decisionEntry, error) {
 		if uerr := yaml.Unmarshal([]byte(fm), &e); uerr != nil {
 			return nil, fmt.Errorf("parsing %s/%s: %w", decisionsDirName, f.Name(), uerr)
 		}
+		// A rules: value written as an alias reaches the rules decoder already
+		// resolved, so it is flagged here, as a rules: value of the wrong shape;
+		// a top-level merge key or alias key is kept for the lint to flag on the
+		// record (registers-v1 §7.3).
+		aliasedRules, indirect := frontmatterIndirection(fm)
+		if aliasedRules {
+			e.Rules = decisionRuleList{notList: yamlKindName(&yaml.Node{Kind: yaml.AliasNode})}
+		}
+		e.indirect = indirect
 		e.Body = strings.TrimSpace(body)
 		e.File = f.Name()
 		entries = append(entries, e)
@@ -222,6 +239,10 @@ func decisionRegisterProblems(root string) []string {
 			add("%s: accepted must state at least one consequence accepted — a decision that accepts nothing hides its cost", p)
 		}
 	}
+	// rules: is optional; a record without it adds nothing here. A supersedes:
+	// reference resolves against the whole register, so this runs over every
+	// record at once rather than inside the per-record loop above.
+	problems = append(problems, decisionRuleProblems(entries, label)...)
 	return problems
 }
 

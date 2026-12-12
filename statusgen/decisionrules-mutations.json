@@ -1,0 +1,257 @@
+{
+  "test": "go test . -run 'TestDecisionRule' -count=1 -timeout 300s",
+  "control": {
+    "name": "CONTROL — rules: lint not wired into the decision-register lint",
+    "file": "designgate.go",
+    "old": "problems = append(problems, decisionRuleProblems(entries, label)...)",
+    "new": "_ = decisionRuleProblems"
+  },
+  "mutations": [
+    {
+      "name": "missing-id check disabled",
+      "file": "decisionrules.go",
+      "old": "case strings.TrimSpace(rid) == \"\":\n\t\t\t\tadd(\"id is required",
+      "new": "case false:\n\t\t\t\tadd(\"id is required"
+    },
+    {
+      "name": "invalid-id check disabled",
+      "file": "decisionrules.go",
+      "old": "case !ruleIDRe.MatchString(rid):",
+      "new": "case false && !ruleIDRe.MatchString(rid):"
+    },
+    {
+      "name": "duplicate-id check disabled",
+      "file": "decisionrules.go",
+      "old": "case seen[rid]:",
+      "new": "case false && seen[rid]:"
+    },
+    {
+      "name": "missing-statement check disabled",
+      "file": "decisionrules.go",
+      "old": "case stmt == \"\":",
+      "new": "case false:"
+    },
+    {
+      "name": "one-line statement check disabled",
+      "file": "decisionrules.go",
+      "old": "case strings.ContainsAny(stmt, \"\\r\\n\"):",
+      "new": "case false:"
+    },
+    {
+      "name": "both check: and judged: accepted",
+      "file": "decisionrules.go",
+      "old": "case r.Check != nil && r.Judged != nil:",
+      "new": "case false:"
+    },
+    {
+      "name": "neither check: nor judged: accepted",
+      "file": "decisionrules.go",
+      "old": "case r.Check == nil && r.Judged == nil:",
+      "new": "case false:"
+    },
+    {
+      "name": "empty check: accepted",
+      "file": "decisionrules.go",
+      "old": "case r.Check != nil && strings.TrimSpace(*r.Check) == \"\":",
+      "new": "case false:"
+    },
+    {
+      "name": "judged: value other than prose accepted",
+      "file": "decisionrules.go",
+      "old": "case r.Judged != nil && strings.TrimSpace(*r.Judged) != ruleJudgedProse:",
+      "new": "case false:"
+    },
+    {
+      "name": "self-supersession accepted",
+      "file": "decisionrules.go",
+      "old": "if decisionIDRe.MatchString(record) && ruleIDRe.MatchString(rid) && ref == record+\"/\"+rid {",
+      "new": "if false {"
+    },
+    {
+      "name": "malformed reference resolves",
+      "file": "decisionrules.go",
+      "old": "if !ok {\n\t\treturn registeredRule{}, ruleRefMalformed",
+      "new": "if !ok {\n\t\treturn registeredRule{}, ruleRefResolved"
+    },
+    {
+      "name": "unknown record reported as unknown rule",
+      "file": "decisionrules.go",
+      "old": "if !ix.records[record] {",
+      "new": "if false {"
+    },
+    {
+      "name": "unknown rule resolves",
+      "file": "decisionrules.go",
+      "old": "\treturn registeredRule{}, ruleRefUnknownRule\n}",
+      "new": "\treturn registeredRule{}, ruleRefResolved\n}"
+    },
+    {
+      "name": "duplicate reference indexed (last one wins) instead of ambiguous",
+      "file": "decisionrules.go",
+      "old": "if _, dup := ix.rules[ref]; dup {",
+      "new": "if _, dup := ix.rules[ref]; false && dup {"
+    },
+    {
+      "name": "ambiguous reference not refused by resolve",
+      "file": "decisionrules.go",
+      "old": "if ix.ambiguous[key] {",
+      "new": "if false {"
+    },
+    {
+      "name": "unreadable register read as an empty index",
+      "file": "decisionrules.go",
+      "old": "\t\treturn decisionRuleIndex{}, err\n",
+      "new": "\t\treturn decisionRuleIndex{}, nil\n"
+    },
+    {
+      "name": "rules: not-a-list check disabled",
+      "file": "decisionrules.go",
+      "old": "if e.Rules.notList != \"\" {",
+      "new": "if false && e.Rules.notList != \"\" {"
+    },
+    {
+      "name": "rules: not-a-list fails the register again",
+      "file": "decisionrules.go",
+      "old": "l.notList = yamlKindName(n)\n\t\treturn nil",
+      "new": "l.notList = yamlKindName(n)\n\t\treturn fmt.Errorf(\"not a list\")"
+    },
+    {
+      "name": "per-rule shape errors dropped",
+      "file": "decisionrules.go",
+      "old": "for _, msg := range r.shape {",
+      "new": "for _, msg := range r.shape[:0] {"
+    },
+    {
+      "name": "scalar supersedes accepted silently",
+      "file": "decisionrules.go",
+      "old": "case v.Kind != yaml.SequenceNode:\n\t\t\t\tr.addShape",
+      "new": "case false && v.Kind != yaml.SequenceNode:\n\t\t\t\tr.addShape"
+    },
+    {
+      "name": "bare or ~ check: read as absent",
+      "file": "decisionrules.go",
+      "old": "case yamlIsNull(v):\n\t\t\treturn \"\", true",
+      "new": "case yamlIsNull(v):\n\t\t\treturn \"\", false"
+    },
+    {
+      "name": "non-string statement accepted silently",
+      "file": "decisionrules.go",
+      "old": "r.addShape(fmt.Sprintf(\"%s: must be a string, not a %s\", key, yamlKindName(v)))",
+      "new": "_ = key"
+    },
+    {
+      "name": "PROBLEM label writes ids raw",
+      "file": "decisionrules.go",
+      "old": "case decisionIDRe.MatchString(record) && ruleIDRe.MatchString(id):",
+      "new": "case record != \"\" && id != \"\":"
+    },
+    {
+      "name": "lint trims a padded rule id",
+      "file": "decisionrules.go",
+      "old": "case !ruleIDRe.MatchString(rid):",
+      "new": "case !ruleIDRe.MatchString(strings.TrimSpace(rid)):"
+    },
+    {
+      "name": "index trims a padded rule id",
+      "file": "decisionrules.go",
+      "old": "if !ruleIDRe.MatchString(r.ID) {",
+      "new": "if !ruleIDRe.MatchString(strings.TrimSpace(r.ID)) {"
+    },
+    {
+      "name": "multi-line check: accepted",
+      "file": "decisionrules.go",
+      "old": "case r.Check != nil && strings.ContainsAny(",
+      "new": "case false && r.Check != nil && strings.ContainsAny("
+    },
+    {
+      "name": "supersedes cycle accepted",
+      "file": "decisionrules.go",
+      "old": "if c := cycles[ref]; c != nil {",
+      "new": "if c := cycles[ref]; false && c != nil {"
+    },
+    {
+      "name": "repeated rule key accepted (last value wins)",
+      "file": "decisionrules.go",
+      "old": "\tcase seen[key]:\n",
+      "new": "\tcase false && seen[key]:\n"
+    },
+    {
+      "name": "repeated rule key overrides the first value",
+      "file": "decisionrules.go",
+      "old": "appears more than once; a rule key may appear once\", key))\n\t\t\tcontinue\n",
+      "new": "appears more than once; a rule key may appear once\", key))\n"
+    },
+    {
+      "name": "merge key (<<) ignored silently",
+      "file": "decisionrules.go",
+      "old": "r.addShape(\"uses a YAML merge key (<<); write each rule key out in the rule itself\")",
+      "new": "_ = \"uses a YAML merge key (<<); write each rule key out in the rule itself\""
+    },
+    {
+      "name": "unknown rule key accepted",
+      "file": "decisionrules.go",
+      "old": "\tcase !ruleKeys[key]:\n",
+      "new": "\tcase false && !ruleKeys[key]:\n"
+    },
+    {
+      "name": "alias followed in a rule entry",
+      "file": "decisionrules.go",
+      "old": "func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {\n",
+      "new": "func (r *decisionRule) UnmarshalYAML(n *yaml.Node) error {\n\tfor n.Kind == yaml.AliasNode && n.Alias != nil {\n\t\tn = n.Alias\n\t}\n"
+    },
+    {
+      "name": "alias followed in a rule value",
+      "file": "decisionrules.go",
+      "old": "k, v := n.Content[i], n.Content[i+1]",
+      "new": "k, v := n.Content[i], func() *yaml.Node { x := n.Content[i+1]; for x.Kind == yaml.AliasNode && x.Alias != nil { x = x.Alias }; return x }()"
+    },
+    {
+      "name": "alias followed in a supersedes item",
+      "file": "decisionrules.go",
+      "old": "str(\"supersedes: item\", c)",
+      "new": "str(\"supersedes: item\", func() *yaml.Node { x := c; for x.Kind == yaml.AliasNode && x.Alias != nil { x = x.Alias }; return x }())"
+    },
+    {
+      "name": "shape messages per rule uncapped",
+      "file": "decisionrules.go",
+      "old": "if len(r.shape) < ruleShapeMax {",
+      "new": "if true || len(r.shape) < ruleShapeMax {"
+    },
+    {
+      "name": "aliased rules: value accepted",
+      "file": "designgate.go",
+      "old": "if aliasedRules {",
+      "new": "if false && aliasedRules {"
+    },
+    {
+      "name": "cycle pass run once per rule (quadratic)",
+      "file": "decisionrules.go",
+      "old": "if c := cycles[ref]; c != nil {",
+      "new": "if c := ix.supersedesCycles()[ref]; c != nil && cycles != nil {"
+    },
+    {
+      "name": "cycle message written out in full",
+      "file": "decisionrules.go",
+      "old": "if len(path) <= cycleShowMax {",
+      "new": "if true || len(path) <= cycleShowMax {"
+    },
+    {
+      "name": "top-level merge key accepted",
+      "file": "decisionrules.go",
+      "old": "indirect = append(indirect, \"a YAML merge key (<<) is used at the top level\")",
+      "new": "_ = \"a YAML merge key (<<) is used at the top level\""
+    },
+    {
+      "name": "top-level alias key accepted",
+      "file": "decisionrules.go",
+      "old": "indirect = append(indirect, \"a YAML alias is used as a top-level key\")",
+      "new": "_ = \"a YAML alias is used as a top-level key\""
+    },
+    {
+      "name": "record-level indirection not reported",
+      "file": "decisionrules.go",
+      "old": "for _, msg := range e.indirect {\n\t\t\tproblems = append(",
+      "new": "for _, msg := range e.indirect[:0] {\n\t\t\tproblems = append("
+    }
+  ]
+}
