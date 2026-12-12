@@ -405,6 +405,7 @@ func buildInnerCommand(briefRel string, check, dryRun, ci bool, timeout, rows st
 func runInContainer(briefPath, root, envFile string, check, dryRun, ci bool, timeout, rows string, stdout, stderr *os.File) int {
 	pin, err := installedHarnessPin(root)
 	if err != nil {
+		err = fmt.Errorf("refusing to run — %w", err)
 		fmt.Fprintln(stderr, "statusgen verifyrun --in-container:", err)
 		return verifyrunExitCouldNot
 	}
