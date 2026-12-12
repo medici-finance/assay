@@ -252,6 +252,18 @@
       "file": "decisionrules.go",
       "old": "for _, msg := range e.indirect {\n\t\t\tproblems = append(",
       "new": "for _, msg := range e.indirect[:0] {\n\t\t\tproblems = append("
+    },
+    {
+      "name": "cycles found by a walk per rule, message still bounded",
+      "file": "decisionrules.go",
+      "old": "func (ix decisionRuleIndex) supersedesCycles() map[string]*ruleCycle {\n",
+      "new": "func (ix decisionRuleIndex) supersedesCycles() map[string]*ruleCycle {\n\tif true {\n\t\tout := map[string]*ruleCycle{}\n\t\tfor ref := range ix.rules {\n\t\t\tseen := map[string]bool{}\n\t\t\tstack := append([]string(nil), ix.supersedesSucc(ref)...)\n\t\t\tfor len(stack) > 0 {\n\t\t\t\tx := stack[len(stack)-1]\n\t\t\t\tstack = stack[:len(stack)-1]\n\t\t\t\tif seen[x] {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t\tseen[x] = true\n\t\t\t\tstack = append(stack, ix.supersedesSucc(x)...)\n\t\t\t}\n\t\t\tif seen[ref] {\n\t\t\t\tcomp := make([]string, 0, len(seen))\n\t\t\t\tfor x := range seen {\n\t\t\t\t\tcomp = append(comp, x)\n\t\t\t\t}\n\t\t\t\tsort.Strings(comp)\n\t\t\t\tout[ref] = &ruleCycle{size: len(comp), shown: ix.showCycle(comp)}\n\t\t\t}\n\t\t}\n\t\treturn out\n\t}\n"
+    },
+    {
+      "name": "one extra shape problem worded as plural",
+      "file": "decisionrules.go",
+      "old": "add(\"and 1 more shape problem, not listed (registers-v1 §7.3)\")",
+      "new": "add(\"and 1 more shape problems, not listed (registers-v1 §7.3)\")"
     }
   ]
 }

@@ -49,7 +49,7 @@ var drBase = drRecord("DR-base-record-one", `rules:
     judged: prose
 `)
 
-// regression: #8658
+// regression: #8658, #8670
 func TestDecisionRulesLint(t *testing.T) {
 	const file = "docs/streams/decisions/DR-rules-under-test.md"
 	cases := []struct {
@@ -147,6 +147,8 @@ func TestDecisionRulesLint(t *testing.T) {
 			[]string{file, "a YAML alias is used as a top-level key; write each frontmatter key out"}},
 		{"ShapeCap", "rules:\n  - id: many-keys\n    statement: s\n    judged: prose\n    k01: v\n    k02: v\n    k03: v\n    k04: v\n    k05: v\n    k06: v\n    k07: v\n    k08: v\n    k09: v\n    k10: v\n    k11: v\n    k12: v\n    k13: v\n    k14: v\n    k15: v\n    k16: v\n    k17: v\n    k18: v\n    k19: v\n    k20: v\n",
 			[]string{file, "rule DR-rules-under-test/many-keys", "and 12 more shape problems, not listed"}},
+		{"ShapeCapOne", "rules:\n  - id: nine-keys\n    statement: s\n    judged: prose\n    k01: v\n    k02: v\n    k03: v\n    k04: v\n    k05: v\n    k06: v\n    k07: v\n    k08: v\n    k09: v\n",
+			[]string{file, "rule DR-rules-under-test/nine-keys", "and 1 more shape problem, not listed"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -352,17 +354,27 @@ func ringRules(b *strings.Builder, rec, prefix string, n int) {
 	}
 }
 
-// regression: #8658
+// regression: #8658, #8670
 func TestDecisionRulesCycleRingBounded(t *testing.T) {
 	// One ring of n rules: every rule is on the cycle and gets one PROBLEM, and
 	// each PROBLEM names the cycle's size and writes out at most cycleShowMax
-	// references, so the report is linear in n rather than n × n.
-	const n, rec = 600, "DR-cycle-ring-record"
+	// references, so the report is linear in n rather than n × n. The time
+	// bound pins the work as linear too: a walk per rule around a ring of this
+	// size is n × n steps and runs for tens of seconds, against well under a
+	// second for the single pass.
+	const n, rec = 20000, "DR-cycle-ring-record"
 	var b strings.Builder
 	b.WriteString("rules:\n")
 	ringRules(&b, rec, "r", n)
 	root := drWrite(t, map[string]string{"DR-cycle-ring-record.md": drRecord(rec, b.String())})
-	probs := decisionRegisterProblems(root)
+	done := make(chan []string, 1)
+	go func() { done <- decisionRegisterProblems(root) }()
+	var probs []string
+	select {
+	case probs = <-done:
+	case <-time.After(8 * time.Second):
+		t.Fatalf("lint of a %d-rule ring did not finish in 8s; cycle detection is not linear", n)
+	}
 	if len(probs) != n {
 		t.Fatalf("ring of %d rules gave %d PROBLEMs; want one per rule", n, len(probs))
 	}
