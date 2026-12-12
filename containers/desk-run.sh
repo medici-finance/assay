@@ -6,7 +6,7 @@
 #   docker run -it --name <desk> -v <desk>-work:/work \
 #     --mount type=bind,src=<pem>,dst=/run/secrets/assay/app.pem,ro \
 #     --env-file <env-file> -e GODEBUG=multipathtcp=0 \
-#     ghcr.io/medici-finance/assay/<desk>:<tag>
+#     ghcr.io/medici-finance/assay/<desk>:<tag>@sha256:<digest>
 #
 # That is the `docker run` recipe of containers/secrets.md section 4.1, composed
 # from three inputs this script validates: a desk name, an App PEM file and a
@@ -62,7 +62,7 @@ Usage: $prog <desk-name> [--version <tag>] [--dry-run] [--attach]
 Run an assay desk interactively in a container.
 
   <desk-name>          one of: $desks
-  --version <tag>      image tag to run (default: latest)
+  --version <tag>      confirm the release tag pinned by this launcher
   --dry-run            print the docker command instead of running it
   --attach             start the existing container of that name again and
                        attach (docker start -ai): its entrypoint runs into a
@@ -122,7 +122,8 @@ abspath() {
 
 # --- argument parsing --------------------------------------------------------
 desk=""
-version="latest"
+release="v1.0.52"
+version=$release
 dry_run=0
 attach=0
 version_set=0
@@ -226,6 +227,18 @@ if [ "$attach" -eq 1 ] && { [ "$pem_set" -eq 1 ] || [ "$env_set" -eq 1 ]; }; the
   die 2 "$prog: --attach resumes an existing container, whose mounts and env-file are fixed" \
     "drop --pem and --env-file, or remove the container (docker rm $desk) and start it again"
 fi
+
+# Standalone copy of the reviewed linux/amd64 release pins. The release
+# check compares this map and Compose to k8s/release-images.json.
+[ "$version" = "$release" ] || die 2 "$prog: --version must match pinned release $release"
+case $desk in
+  intake-desk) digest=sha256:16b5e263591ae279c273128a9c423dea7ed3572b0f501eea9ce80395ee3962fa ;;
+  worker-desk) digest=sha256:25f7be893ff5d3135cbea26cbfb9d1a0fcb356e92397f42030f9d9bbf4fcd6c5 ;;
+  pr-review-desk) digest=sha256:a0882bbb50cbc14ec4631d70415ebbcd02f7f9c736fb0395095991b1eb3eb68c ;;
+  verify-desk) digest=sha256:906d3487ae40858ca527af023b1f7443c6fc52d3c3afa771f9c6ba3c2e15423c ;;
+  the-desk) digest=sha256:c957dd21f3a132d63a8d16ee2bb60633f45357181b5f599b6dbf3ef9b6a4ce1e ;;
+esac
+image="$registry/$desk:$release@$digest"
 
 # --- credential preflight (fail-closed, new runs only) -----------------------
 # --attach resumes a container that already carries its mounts and env; its
@@ -371,7 +384,7 @@ else
     --mount "type=bind,src=$pem,dst=$pem_dst,ro" \
     --env-file "$envf" \
     -e GODEBUG=multipathtcp=0 \
-    "$registry/$desk:$version"
+    "$image"
 fi
 
 if [ "$dry_run" -eq 1 ]; then
@@ -399,6 +412,9 @@ have=0
 if [ "$attach" -eq 1 ]; then
   [ "$have" -eq 1 ] || die 4 "$prog: no container named '$desk' to re-attach to" \
     "start the desk first: $prog $desk"
+  current=$(docker container inspect --format '{{.Config.Image}}' "$desk") ||
+    die 4 "$prog: cannot check the existing container image"
+  [ "$current" = "$image" ] || die 4 "$prog: existing container does not use the pinned desk image"
 else
   [ "$have" -eq 0 ] || die 4 "$prog: a container named '$desk' already exists" \
     "start it again and attach (its entrypoint runs into a NEW shell; /work and the container filesystem are kept): $prog $desk --attach" \

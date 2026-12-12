@@ -30,6 +30,7 @@ on:
       - "docs/quality/**"
       - "!docs/quality/QUALITY.md"
       - "qualgen/**"
+      - "ci/install-go.sh"
       - ".github/workflows/assay-qualgen.yml"
   push:
     branches: [main]
@@ -41,6 +42,7 @@ on:
       - "docs/quality/**"
       - "!docs/quality/QUALITY.md"
       - "qualgen/**"
+      - "ci/install-go.sh"
       - ".github/workflows/assay-qualgen.yml"
 
 # Serialize runs per ref. A merge burst on main fires one regen run per push;
@@ -69,6 +71,7 @@ permissions:
 
 env:
   GO_VERSION: "1.27.4"
+  GO_LINUX_AMD64_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
 
 jobs:
   render:
@@ -77,14 +80,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Go
-        run: |
-          set -euo pipefail
-          url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
-          echo "fetching $url"
-          curl -fsSL "$url" -o "${RUNNER_TEMP}/go.tar.gz"
-          mkdir -p "${HOME}/go-toolchain"
-          tar -C "${HOME}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
-          echo "${HOME}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
+        run: bash ci/install-go.sh
       - name: Build qualgen from source
         run: |
           set -euo pipefail
@@ -112,6 +108,16 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Go
+        run: bash ci/install-go.sh
+      - name: Build qualgen from source
+        run: |
+          set -euo pipefail
+          go version
+          ( cd qualgen && go build -o "${RUNNER_TEMP}/qualgen" . )
       - name: Mint assay-board-writer App token
         id: app-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
@@ -120,23 +126,7 @@ jobs:
           private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Persist the App token as the push credential (checkout default), so
-          # the QUALITY.md `git push` below authenticates as assay-board-writer[bot].
           token: ${{ steps.app-token.outputs.token }}
-      - name: Install Go
-        run: |
-          set -euo pipefail
-          url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
-          echo "fetching $url"
-          curl -fsSL "$url" -o "${RUNNER_TEMP}/go.tar.gz"
-          mkdir -p "${HOME}/go-toolchain"
-          tar -C "${HOME}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
-          echo "${HOME}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
-      - name: Build qualgen from source
-        run: |
-          set -euo pipefail
-          go version
-          ( cd qualgen && go build -o "${RUNNER_TEMP}/qualgen" . )
       - name: Regenerate QUALITY.md
         env:
           # The CI-writer authorization `qualgen report` requires to take the

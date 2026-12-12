@@ -59,6 +59,7 @@ permissions:
 
 env:
   GO_VERSION: "1.27.4"
+  GO_LINUX_AMD64_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
 
 jobs:
   close:
@@ -152,6 +153,24 @@ jobs:
           fi
           echo "closer '$CLOSER' is an allowlisted human — proceeding"
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: build-source
+        with:
+          fetch-depth: 0
+          ref: main
+          persist-credentials: false
+
+      - name: Install Go
+        run: bash ci/install-go.sh
+
+      - name: Build statusgen from source
+        run: |
+          set -euo pipefail
+          go version
+          ( cd statusgen && go build -o "${RUNNER_TEMP}/statusgen" . )
+          ( cd tools/desk && go build -o "${RUNNER_TEMP}/deskread" ./cmd/deskread )
+          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+
       # Minted only AFTER the human gate passes, so an illegitimate close never
       # brings a write-capable token into existence. This App is the sole actor
       # on the branch ruleset's bypass list, which is why the done-flip push
@@ -166,28 +185,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ref: main
-          # Persist the App token as the push credential (checkout default), so
-          # the done-flip `git push` below authenticates as the board-writer App.
+          ref: ${{ steps.build-source.outputs.commit }}
           token: ${{ steps.app-token.outputs.token }}
-
-      - name: Install Go
-        run: |
-          set -euo pipefail
-          url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
-          echo "fetching $url"
-          curl -fsSL "$url" -o "${RUNNER_TEMP}/go.tar.gz"
-          mkdir -p "${HOME}/go-toolchain"
-          tar -C "${HOME}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
-          echo "${HOME}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
-
-      - name: Build statusgen from source
-        run: |
-          set -euo pipefail
-          go version
-          ( cd statusgen && go build -o "${RUNNER_TEMP}/statusgen" . )
-          ( cd tools/desk && go build -o "${RUNNER_TEMP}/deskread" ./cmd/deskread )
-          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
 
       - name: Advance the brief to done and push
         env:

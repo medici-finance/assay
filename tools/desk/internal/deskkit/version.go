@@ -13,7 +13,7 @@ import (
 // Version stamping. SourceSHA and BuiltAt are injected at build time
 // by the Makefile's desk-install / desk-build targets via:
 //
-//	-ldflags "-X github.com/medici-finance/assay/tools/desk/internal/deskkit.SourceSHA=<short-sha> \
+//	-ldflags "-X github.com/medici-finance/assay/tools/desk/internal/deskkit.SourceSHA=<full-sha> \
 //	          -X github.com/medici-finance/assay/tools/desk/internal/deskkit.BuiltAt=<rfc3339>"
 //
 // A `go run` / unstamped build leaves them empty; Version() then reports the

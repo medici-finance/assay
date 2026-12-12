@@ -36,6 +36,7 @@ on:
       - "changelog/**"
       - "STATUS.md"
       - "statusgen/**"
+      - "ci/install-go.sh"
       # statusgen resolves the forgeread module through a sibling `replace`, so a change
       # there changes what the lint binary is built from.
       - "forgeread/**"
@@ -68,6 +69,7 @@ on:
       # that reds the lint must red it on its own commit (#722).
       - "changelog/**"
       - "statusgen/**"
+      - "ci/install-go.sh"
       # statusgen resolves the forgeread module through a sibling `replace`, so a change
       # there changes what the lint binary is built from.
       - "forgeread/**"
@@ -108,8 +110,6 @@ permissions:
 
 env:
   GO_VERSION: "1.27.4"
-  # sha256 of go${GO_VERSION}.linux-amd64.tar.gz from go.dev/dl; the corroborate
-  # job refuses any other tarball. Bump both together.
   GO_LINUX_AMD64_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
 
 jobs:
@@ -124,14 +124,7 @@ jobs:
         with:
           fetch-depth: 0 # consumedFragmentIndex needs changelog/ history — a shallow clone reads a consumed fragment as a false PROBLEM (#999)
       - name: Install Go
-        run: |
-          set -euo pipefail
-          url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
-          echo "fetching $url"
-          curl -fsSL "$url" -o "${RUNNER_TEMP}/go.tar.gz"
-          mkdir -p "${HOME}/go-toolchain"
-          tar -C "${HOME}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
-          echo "${HOME}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
+        run: bash ci/install-go.sh
       - name: Build statusgen from source
         run: |
           set -euo pipefail
@@ -349,6 +342,17 @@ jobs:
       issues: read
       contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # consumedFragmentIndex needs changelog/ history; a shallow regen reads a consumed fragment as a false PROBLEM (#3364)
+      - name: Install Go
+        run: bash ci/install-go.sh
+      - name: Build statusgen from source
+        run: |
+          set -euo pipefail
+          go version
+          ( cd statusgen && go build -o "${RUNNER_TEMP}/statusgen" . )
       # Mint a token for the assay-board-writer App. This App is the sole actor
       # on the protect-main + leak-sweep ruleset bypass lists, so its push to
       # main is admitted where the default GITHUB_TOKEN's is rejected (GH013:
@@ -362,24 +366,8 @@ jobs:
           private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Persist the App token as the push credential (checkout default), so
-          # the STATUS.md `git push` below authenticates as assay-board-writer[bot].
           token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0 # consumedFragmentIndex needs changelog/ history; a shallow regen reads a consumed fragment as a false PROBLEM (#3364)
-      - name: Install Go
-        run: |
-          set -euo pipefail
-          url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
-          echo "fetching $url"
-          curl -fsSL "$url" -o "${RUNNER_TEMP}/go.tar.gz"
-          mkdir -p "${HOME}/go-toolchain"
-          tar -C "${HOME}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
-          echo "${HOME}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
-      - name: Build statusgen from source
-        run: |
-          set -euo pipefail
-          go version
-          ( cd statusgen && go build -o "${RUNNER_TEMP}/statusgen" . )
       - name: Regenerate STATUS.md
         env:
           GH_TOKEN: ${{ github.token }}
@@ -499,25 +487,12 @@ jobs:
       pull-requests: read
       contents: read
     steps:
-      - name: Mint assay-board-writer App token
-        id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          app-id: ${{ secrets.BOARD_APP_ID }}
-          private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the PR resolver walks the brief file's own history
-          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
       - name: Install Go
-        run: |
-          set -euo pipefail
-          url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
-          echo "fetching $url"
-          curl -fsSL "$url" -o "${RUNNER_TEMP}/go.tar.gz"
-          mkdir -p "${HOME}/go-toolchain"
-          tar -C "${HOME}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
-          echo "${HOME}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
+        run: bash ci/install-go.sh
       - name: Build statusgen from source
         run: |
           set -euo pipefail
@@ -542,6 +517,16 @@ jobs:
           fi
           tar -C "${RUNNER_TEMP}" -xzf "${RUNNER_TEMP}/gh.tar.gz"
           echo "${RUNNER_TEMP}/gh_2.63.2_linux_amd64/bin" >> "${GITHUB_PATH}"
+      - name: Mint assay-board-writer App token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.BOARD_APP_ID }}
+          private-key: ${{ secrets.BOARD_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the PR resolver walks the brief file's own history
+          token: ${{ steps.app-token.outputs.token }}
       - name: Auto-flip gate:model briefs from the App approval at the merged head
         env:
           ASSAY_HUMAN_LOGIN_MAP: ${{ vars.ASSAY_HUMAN_LOGIN_MAP }}

@@ -47,6 +47,7 @@ func TestForgeLocalAuthorityCompatibility(t *testing.T) {
 
 func TestForgeLocalAuthorityCI(t *testing.T) {
 	type workflowDoc struct {
+		Env         map[string]string `yaml:"env"`
 		On          map[string]any    `yaml:"on"`
 		Permissions map[string]string `yaml:"permissions"`
 		Jobs        map[string]struct {
@@ -99,9 +100,9 @@ func TestForgeLocalAuthorityCI(t *testing.T) {
 		if strings.HasPrefix(step.Uses, "actions/checkout@") {
 			checkoutSafe = step.With["persist-credentials"] == false
 		}
-		if step.Env["GO_SHA256"] != "" {
+		if strings.Contains(step.Run, "go.dev/dl/") {
 			checksum, extract := strings.Index(step.Run, "sha256sum -c -"), strings.Index(step.Run, "tar -C")
-			installSafe = step.Env["GO_VERSION"] == pin["GO_VERSION"] && step.Env["GO_SHA256"] == pin["GO_SHA256"] && checksum >= 0 && extract > checksum && strings.Contains(step.Run, "set -euo pipefail")
+			installSafe = workflow.Env["GO_VERSION"] == pin["GO_VERSION"] && workflow.Env["GO_LINUX_AMD64_SHA256"] == pin["GO_SHA256"] && strings.Contains(step.Run, "GO_LINUX_AMD64_SHA256") && checksum >= 0 && extract > checksum && strings.Contains(step.Run, "set -euo pipefail")
 		}
 		if strings.Contains(step.Run, "list -mod=readonly -deps -test ./internal/forgeservice/auth ./internal/forgeservice/auth/testfixture") {
 			closureSafe = step.Env["GOAUTH"] == "off" && step.Env["GOPROXY"] == "https://proxy.golang.org" && step.Env["GOSUMDB"] == "sum.golang.org"

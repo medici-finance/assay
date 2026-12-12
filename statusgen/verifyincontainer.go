@@ -22,8 +22,8 @@ package main
 // Verify command itself, preserving verifyrun.go's invariant that only its own
 // subshell path executes lifted markdown commands.
 //
-// PINNED BY TAG AND DIGEST, NEVER `latest`. The image reference is read from the
-// `harness:` block of plugins/assay/paired-versions.yaml and is used by its
+// PINNED BY TAG AND DIGEST, NEVER `latest`. The installed binary carries the release
+// harness pin. The checkout may only confirm that pin. Docker uses its
 // sha256 DIGEST (`<image>@sha256:<64hex>`), not by a floating tag. A `:latest`
 // reference, an absent digest, or a placeholder digest is REFUSED (fail-closed,
 // exit 2) — the same "never a floating/rolling ref, never a hand-invented hash"
@@ -106,7 +106,11 @@ const (
 	// directory is set inside the container.
 	containerWorkDir = "/work"
 
-	// pairedVersionsRel is the harness-image pin's home, relative to the repo root.
+	// The checked-out metadata must agree with the installed binary.
+	// TestVICReleasePin keeps this tuple in sync at release time.
+	harnessRepository = "ghcr.io/medici-finance/assay/desk-tools"
+	harnessVersion    = "v1.0.98"
+	harnessDigest     = "sha256:21e910940dc518c5734733b8c8e10430a9a517749769fec5bd5ebb3d1a40bde1"
 	pairedVersionsRel = "plugins/assay/paired-versions.yaml"
 )
 
@@ -206,19 +210,17 @@ func (p harnessPin) ref() string { return p.Image + "@" + p.Digest }
 // validate fails closed on anything that is not a concrete, digest-pinned,
 // non-latest reference. Every branch names what to fix.
 func (p harnessPin) validate() error {
-	if strings.TrimSpace(p.Image) == "" {
-		return fmt.Errorf("harness image is empty in %s (`harness.image:`) — nothing to run", pairedVersionsRel)
-	}
-	// A `latest` (or any floating) tag on the image field is refused outright: the
-	// whole point of the pin is that the reference is immutable.
-	if strings.HasSuffix(p.Image, ":latest") || strings.Contains(p.Image, ":latest@") {
-		return fmt.Errorf("harness image %q is pinned to `latest` — a floating tag is refused; pin by digest", p.Image)
+	if p.Image != harnessRepository {
+		return fmt.Errorf("expected harness repository %s", harnessRepository)
 	}
 	if strings.TrimSpace(p.Digest) == "" {
 		return fmt.Errorf("harness image has no digest in %s (`harness.digest:`) — refusing to run an un-digest-pinned image; harvest the release image's `sha256:` digest and pin it", pairedVersionsRel)
 	}
 	if !pinDigestRe.MatchString(p.Digest) {
 		return fmt.Errorf("harness digest %q is not a full `sha256:<64 hex>` (a placeholder, truncated, or upper-cased digest is refused, never run) — harvest the real image digest and pin it", p.Digest)
+	}
+	if p.Tag != harnessVersion || p.Digest != harnessDigest {
+		return fmt.Errorf("harness pin disagrees with the installed statusgen release, expected %s@%s", harnessVersion, harnessDigest)
 	}
 	return nil
 }
@@ -360,16 +362,17 @@ func buildInnerCommand(briefRel string, check, dryRun, ci bool, timeout, rows st
 // unpinned, composes the docker argv, and execs docker, streaming its output.
 // rows is the outer run's --rows value, passed to the inner run ("" for none).
 func runInContainer(briefPath, root, envFile string, check, dryRun, ci bool, timeout, rows string, stdout, stderr *os.File) int {
-	pin, err := readHarnessPin(root)
+	checkoutPin, err := readHarnessPin(root)
 	if err != nil {
 		fmt.Fprintln(stderr, "statusgen verifyrun --in-container:", err)
 		return verifyrunExitCouldNot
 	}
-	if err := pin.validate(); err != nil {
+	if err := checkoutPin.validate(); err != nil {
 		fmt.Fprintln(stderr, "statusgen verifyrun --in-container: refusing to run —", err)
 		return verifyrunExitCouldNot
 	}
 
+	pin := harnessPin{Image: harnessRepository, Tag: harnessVersion, Digest: harnessDigest}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		fmt.Fprintln(stderr, "statusgen verifyrun --in-container: cannot resolve root:", err)

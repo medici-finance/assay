@@ -1,12 +1,17 @@
 package runnertable
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
+	"github.com/medici-finance/assay/tools/desk/internal/runnertable/runnertest"
 )
 
 // envGetter builds a getenv closure over a fixed map (no process env mutation).
@@ -45,8 +50,8 @@ func TestRunnerTable(t *testing.T) {
 	// --- valid table resolves per tier -------------------------------------
 	t.Run("valid table resolves per tier", func(t *testing.T) {
 		tbl, err := LoadRunnerTable(envGetter(map[string]string{
-			"ASSAY_RUNNER_LOCAL":   `{"cmd":["npx","@agentclientprotocol/claude-agent-acp"],"model":"session-model","pin":"0.4.1"}`,
-			"ASSAY_RUNNER_SESSION": `{"cmd":["codex-acp"],"model":"strong","pin":"1.2.0"}`,
+			"ASSAY_RUNNER_LOCAL":   runnertest.Entry(t, "session-model", "0.4.1"),
+			"ASSAY_RUNNER_SESSION": runnertest.Entry(t, "strong", "1.2.0"),
 		}), nil)
 		if err != nil {
 			t.Fatalf("valid table failed to load: %v", err)
@@ -55,14 +60,14 @@ func TestRunnerTable(t *testing.T) {
 		if err != nil {
 			t.Fatalf("resolve local: %v", err)
 		}
-		if e.Model != "session-model" || e.Pin != "0.4.1" || len(e.Cmd) != 2 {
+		if e.Model != "session-model" || e.Pin != "fixture@0.4.1" || len(e.Cmd) != 1 {
 			t.Fatalf("local entry mis-resolved: %+v", e)
 		}
-		// RunnerID is derived from the resolved row (tier + cmd + model + pin).
-		if id := e.RunnerID(loopengine.TierLocal); !strings.Contains(id, "0.4.1") || !strings.Contains(id, "session-model") || !strings.HasPrefix(id, "acp:local:") {
+		// Only the verified bytes identify the runner.
+		if id := e.RunnerID(loopengine.TierLocal); id != "acp:"+e.Integrity {
 			t.Fatalf("RunnerID not derived from the entry: %q", id)
 		}
-		if s, err := tbl.Resolve(loopengine.TierSession); err != nil || s.Pin != "1.2.0" {
+		if s, err := tbl.Resolve(loopengine.TierSession); err != nil || s.Pin != "fixture@1.2.0" {
 			t.Fatalf("resolve session: %+v err=%v", s, err)
 		}
 		// An unconfigured tier fails closed, never a silent no-runner.
@@ -103,7 +108,7 @@ func TestRunnerTable(t *testing.T) {
 		}
 		// A runner that does NOT declare isolate (nil) defaults to isolate-capable and loads.
 		if _, err := LoadRunnerTable(envGetter(map[string]string{
-			"ASSAY_RUNNER_LOCAL": `{"cmd":["x"],"pin":"1"}`,
+			"ASSAY_RUNNER_LOCAL": runnertest.Entry(t, "m", "1.0.0"),
 		}), nil); err != nil {
 			t.Fatalf("an entry with isolate unset must default isolate-capable and load: %v", err)
 		}
@@ -112,7 +117,7 @@ func TestRunnerTable(t *testing.T) {
 	// --- boot validation catches a reachable-but-unconfigured tier ----------
 	t.Run("boot validation catches reachable-but-unconfigured tier", func(t *testing.T) {
 		tbl, err := LoadRunnerTable(envGetter(map[string]string{
-			"ASSAY_RUNNER_SESSION": `{"cmd":["x"],"pin":"1"}`, // session configured, local NOT
+			"ASSAY_RUNNER_SESSION": runnertest.Entry(t, "m", "1.0.0"), // session configured, local NOT
 		}), nil)
 		if err != nil {
 			t.Fatalf("table load: %v", err)
@@ -127,7 +132,7 @@ func TestRunnerTable(t *testing.T) {
 		}
 		// With TierLocal configured, the default reachable set validates clean.
 		tbl2, _ := LoadRunnerTable(envGetter(map[string]string{
-			"ASSAY_RUNNER_LOCAL": `{"cmd":["x"],"pin":"1"}`,
+			"ASSAY_RUNNER_LOCAL": runnertest.Entry(t, "m", "1.0.0"),
 		}), nil)
 		if err := tbl2.ValidateReachable(defaultReachable); err != nil {
 			t.Fatalf("a table covering all reachable tiers must validate clean: %v", err)
@@ -162,7 +167,7 @@ func TestRunnerTable(t *testing.T) {
 func TestRunnerTableNamespace(t *testing.T) {
 	productKey := "EXAMPLE" + "_WIDGET_RUNNER_LOCAL" // never a literal in-file (Verify row 4)
 	env := map[string]string{
-		productKey:             `{"cmd":["x"],"pin":"1"}`,
+		productKey:             runnertest.Entry(t, "m", "1.0.0"),
 		"PRODUCT_RUNNER_LOCAL": `{"cmd":["y"],"pin":"1"}`,
 	}
 	// A product-namespace key alone is invisible to the table: nothing is configured.
@@ -174,7 +179,7 @@ func TestRunnerTableNamespace(t *testing.T) {
 		t.Fatal("product-namespace keys must not produce a table — the loader reads ASSAY_* only")
 	}
 	// The same value under the ASSAY_ namespace IS read — proving it is the prefix that gates.
-	if !RunnerTableConfigured(envGetter(map[string]string{"ASSAY_RUNNER_LOCAL": `{"cmd":["x"],"pin":"1"}`})) {
+	if !RunnerTableConfigured(envGetter(map[string]string{"ASSAY_RUNNER_LOCAL": runnertest.Entry(t, "m", "1.0.0")})) {
 		t.Fatal("an ASSAY_RUNNER_ key must count as configured")
 	}
 }
@@ -183,7 +188,7 @@ func TestRunnerTableNamespace(t *testing.T) {
 func TestRunnerTableFileForm(t *testing.T) {
 	dir := t.TempDir()
 	path := dir + "/runners.json"
-	if err := os.WriteFile(path, []byte(`{"local":{"cmd":["npx","acp"],"model":"m","pin":"9.9.9"}}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"local":`+runnertest.Entry(t, "m", "9.9.9")+"}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	tbl, err := LoadRunnerTable(envGetter(map[string]string{"ASSAY_RUNNER_TABLE": path}), nil)
@@ -191,11 +196,55 @@ func TestRunnerTableFileForm(t *testing.T) {
 		t.Fatalf("file-form table load: %v", err)
 	}
 	e, err := tbl.Resolve(loopengine.TierLocal)
-	if err != nil || e.Pin != "9.9.9" {
+	if err != nil || e.Pin != "fixture@9.9.9" {
 		t.Fatalf("file-form local entry: %+v err=%v", e, err)
 	}
 	// A missing file fails closed as unverifiable (could not read the declared config).
 	if _, err := LoadRunnerTable(envGetter(map[string]string{"ASSAY_RUNNER_TABLE": dir + "/nope.json"}), nil); err == nil {
 		t.Fatal("a missing table file must fail closed")
+	}
+}
+
+func TestRunnerArtifact(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runner")
+	data := []byte("fixture")
+	if err := os.WriteFile(path, data, 0755); err != nil {
+		t.Fatal(err)
+	}
+	entry := RunnerEntry{Cmd: []string{path}, Pin: "fixture@1.2.3", Integrity: fmt.Sprintf("sha256:%x", sha256.Sum256(data))}
+	load := func(e RunnerEntry) (*RunnerTable, error) {
+		raw, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return LoadRunnerTable(envGetter(map[string]string{"ASSAY_RUNNER_LOCAL": string(raw)}), nil)
+	}
+	for _, bad := range []RunnerEntry{
+		{Cmd: []string{"npx", "runner"}, Pin: entry.Pin, Integrity: entry.Integrity},
+		{Cmd: entry.Cmd, Pin: "fixture@latest", Integrity: entry.Integrity},
+		{Cmd: entry.Cmd, Pin: entry.Pin, Integrity: "sha256:" + strings.Repeat("1", 64)},
+	} {
+		if _, err := load(bad); err == nil {
+			t.Fatal("invalid runner loaded")
+		}
+	}
+	table, err := load(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified, err := table.Resolve(loopengine.TierLocal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := verified.RunnerID(loopengine.TierLocal)
+	verified.Model = "alternate"
+	if id != "acp:"+entry.Integrity || verified.RunnerID(loopengine.TierSession) != id {
+		t.Fatalf("unexpected identity %q", id)
+	}
+	if err := os.WriteFile(path, []byte("updated"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := table.Resolve(loopengine.TierLocal); err == nil {
+		t.Fatal("changed runner accepted at dispatch")
 	}
 }

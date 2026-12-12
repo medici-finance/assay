@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.27.1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 #
 # ci-tools — a carry-only image of pinned, public CI binaries.
 #
@@ -38,7 +38,7 @@
 # Pinned Go toolchain. `GOTOOLCHAIN=local` forbids an on-the-fly toolchain
 # download, so the build is deterministic on THIS Go version (bump the base
 # tag if a tool's go.mod ever requires a newer toolchain).
-FROM golang:1.27.4-bookworm AS build
+FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
 
 ENV GOTOOLCHAIN=local \
     CGO_ENABLED=0 \
@@ -66,7 +66,7 @@ RUN go install \
 # not on any runtime hot path; a shell here lets the smoke test below actually
 # run. (The binaries are CGO_ENABLED=0 static, so they also run on a
 # scratch/distroless base if that is ever preferred.)
-FROM ubuntu:24.04
+FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 
 # Re-declare the version ARGs so they are in scope for the LABEL below (ARGs are
 # reset at each FROM). Values default to the same pins as the build stage; the

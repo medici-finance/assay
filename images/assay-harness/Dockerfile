@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.27.1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 # assay-harness — the free-tier headless-agent harness image.
 #
 # This image lives in `medici-finance/assay`, the release home, because the
@@ -33,9 +34,7 @@
 #
 # WHY EVERY BASE/TOOLCHAIN VERSION IS PINNED BY DIGEST: a base image that drifts
 # silently is a fleet-wide toolchain change nobody reviewed. Base images are
-# pinned by DIGEST (a tag is mutable at a registry). assay's sibling
-# `images/ci-tools/Dockerfile` pins by tag, not digest, so these are STANDALONE
-# digest pins with no sibling to keep them in lockstep; bump them deliberately
+# pinned by digest. Update each base deliberately
 # (they are the linux/amd64 golang:1.27.4-bookworm and debian:bookworm-slim
 # artifacts as of this image's addition). See the PR body's base-digest note.
 #

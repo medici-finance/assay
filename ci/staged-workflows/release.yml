@@ -1280,7 +1280,7 @@ jobs:
           # module. Resolve the sha at the root first, then cd in; stage each
           # platform's binaries under RUNNER_TEMP and tar into the repo root, where
           # the checksum + upload steps below expect the assets.
-          SHA_SHORT=$(git rev-parse --short HEAD)
+          SOURCE_COMMIT=$(git rev-parse HEAD)
           TIMESTAMP=$(date -u +%FT%TZ)
           # main.cellctlVersion is cmd/cellctl's own release-tag variable (desk-containers/10).
           # It joins the shared LDFLAGS rather than getting a build of its own: the Go linker
@@ -1288,7 +1288,7 @@ jobs:
           # other cmd/* and the one binary that has the variable gets stamped. Before that brief
           # cellctl was a shell script sed-stamped as a packaging exception; the exception is
           # gone and cellctl is stamped like every other verb.
-          LDFLAGS="-X github.com/medici-finance/assay/tools/desk/internal/deskkit.SourceSHA=${SHA_SHORT} \
+          LDFLAGS="-X github.com/medici-finance/assay/tools/desk/internal/deskkit.SourceSHA=${SOURCE_COMMIT} \
                    -X github.com/medici-finance/assay/tools/desk/internal/deskkit.BuiltAt=${TIMESTAMP} \
                    -X github.com/medici-finance/assay/tools/desk/internal/deskkit.ReleaseTag=${RELEASE_TAG} \
                    -X main.cellctlVersion=${RELEASE_TAG}"

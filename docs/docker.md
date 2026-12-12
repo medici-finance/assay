@@ -290,9 +290,11 @@ containers/desk-run.sh worker-desk
 ```
 
 The desk is one of `intake-desk`, `worker-desk`, `pr-review-desk`, `verify-desk`
-or `the-desk`. The script runs `ghcr.io/medici-finance/assay/<desk-name>:latest`
-in a container named after the desk, with the work volume `<desk-name>-work` on
-`/work`. Pass `--version vX.Y.Z` (or `sha-<short>`) to run a pinned tag.
+or `the-desk`. Both launchers use the tag and digest recorded in
+[release-images.json](../containers/k8s/release-images.json). The script names
+the container after the desk and mounts `<desk-name>-work` on `/work`.
+Pass `--version vX.Y.Z` to require that exact release. Reattaching checks
+the original image reference before starting the container.
 
 To see the exact command without running it, add `--dry-run`. The output names the
 credential paths and never their contents:
@@ -347,7 +349,7 @@ checkout root.
 
 Each service is named exactly by its desk (`intake-desk`, `worker-desk`, `pr-review-desk`,
 `verify-desk`, `the-desk`) and runs
-`ghcr.io/medici-finance/assay/<desk-name>:${DESK_VERSION:-latest}`, with `stdin_open` and
+the pinned image, with `stdin_open` and
 `tty` set. Shared configuration lives in one YAML anchor (`x-desk-common`).
 
 - **Work volume.** One named volume per desk on `/work`, named `<desk-name>-work`: the volume
@@ -369,8 +371,7 @@ Each service is named exactly by its desk (`intake-desk`, `worker-desk`, `pr-rev
   [`containers/desk.env.example`](../containers/desk.env.example) lists every model variable
   from [`containers/secrets.md`](../containers/secrets.md) section 3 with placeholder values
   only. Copy it, fill in your copy, and keep it out of version control.
-- **Version.** `DESK_VERSION=vX.Y.Z` (or `sha-<short>`) pins every desk to one tag. Unset, it
-  is `latest`, as with the launcher; for a standing stack, pin it.
+- **Version.** Upgrade the launcher and Compose file together with the release manifest.
 
 No credential value is in `compose.yaml` or in the example env-file, and none is in an image
 layer.
@@ -382,9 +383,6 @@ docker compose -f containers/compose.yaml run --rm worker-desk
 # A standing session: start it detached, attach, and re-attach later.
 docker compose -f containers/compose.yaml up -d worker-desk
 docker compose -f containers/compose.yaml attach worker-desk
-
-# Pin a released version.
-DESK_VERSION=vX.Y.Z docker compose -f containers/compose.yaml run --rm worker-desk
 ```
 
 Compose does not repeat the launcher's own checks (exit codes 2, 3 and 4 above). What

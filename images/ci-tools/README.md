@@ -38,7 +38,8 @@ carry. The proxy and checksum DB are plain public HTTPS.
 The recipe is fully **reproducible on any machine** with Docker and Go-proxy access:
 
 ```sh
-docker build -t ci-tools images/ci-tools
+python3 -B -m unittest tools.release.images_test.BuildInputTest.test_build_pins &&
+  docker build -t ci-tools images/ci-tools
 ```
 
 To bump a tool, edit its `ARG *_VERSION` in the [`Dockerfile`](./Dockerfile); the
