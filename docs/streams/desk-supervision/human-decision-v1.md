@@ -76,7 +76,7 @@ copies are byte-identical.
 | `issue` | int | The decision issue's number (> 0). |
 | `tracker` | string | `owner/repo#N` (or `!N`): the `--tracker` ref the close names, where the decided work continues. |
 | `brief` | string, optional | The brief id from the body's `<!-- needs-decision: <brief> -->` marker. Read only from a marker that is a whole line of its own (surrounding spaces allowed; not inside a sentence or a `>` quote). The id must match `<stream>/<NN>`: a lower-case stream of 1–64 characters (`a-z`, `0-9`, `-`, starting with a letter or digit), `/`, and 1–4 digits. Omitted when there is no such marker, when the id breaks that grammar, or when two markers name different ids. |
-| `options` | list of `{id, text_sha256}` | At most four. `id` is the option's letter **as the anchor ask wrote it** (`A`–`D` or `1`–`4`, uppercased). `text_sha256` is the sha256 hex of its cleaned text, never the text itself (cleaning: below). Empty when the ask stated no options. |
+| `options` | list of `{id, text_sha256}` | At most four. `id` is the option's letter **as the anchor ask wrote it** (`A`–`D` or `1`–`4`, uppercased). When every option is a numbered list line whose text opens with a distinct lettered label, `1. (a) …`, `2. (b) …`, the label is the id (`A`, `B`); the label stays in the text. `text_sha256` is the sha256 hex of its cleaned text, never the text itself (cleaning: below). Empty when the ask stated no options. |
 | `options_source` | `body` \| `relay` | Which ask the options were read from (the **anchor**; see below). |
 | `recommended` | id \| `none` | The id of the one option carrying the recommended marker (grammar: below), or `none` when the stated options carry no marker or more than one between them (two markers on one option count as two). |
 | `picked` | id \| `ambiguous` \| `unparsed` | The offered id the ruling names. See the pick rules below. |
@@ -148,7 +148,9 @@ the ruling as anything other than one definite option, the record says `unparsed
    `unsure`, `pending`, `reject`/`rejects`/`rejected`/`rejecting`, `except`, `instead`,
    `unless`, `rather`, `but`, `however`, `actually`, `…n't`.
 2. **Direct letter.** The first line is `<letter>` or `Option <letter>`, followed by the end
-   of the line, `.`, `)`, `!`, `:`, `,` or a dash. If the ruling names any **other** offered
+   of the line, `.`, `)`, `!`, `:`, `,` or a dash. A lower-case `a`–`d` counts only when it
+   is the whole ruling, optionally followed by `.` or `!`; inside a longer ruling it is
+   prose. If the ruling names any **other** offered
    id anywhere, the pick is `unparsed`. An id is named when it stands alone as a token, so
    `A, B`, `B` then `go with C` on a later line, and `2-3 days` all name more than one id.
    The ids counted are the anchor's, plus the body's when the anchor is a relay. Otherwise

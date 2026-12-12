@@ -23,10 +23,11 @@ roll remains a separate downstream job under its own existing identity.
 2. In the approved release job, verify the build inputs and use those exact
    Linux statusgen and desk-tools bytes for every image that carries them
    (deskd carries neither: it compiles from source inside its `docker build`,
-   with modules held to `deskd/go.sum`). Build desk-tools first,
-   desk-base from that newly built version, and the five desks from that base.
-   Build assay-harness with the same binaries and prepared plugin source, then
-   deskd from `images/deskd/Dockerfile` with `deskd/` as its only build context
+   with modules held to `deskd/go.sum`). Build desk-tools and assay-harness with the same release binaries.
+   The harness also uses the prepared plugin source. Build desk-base from the
+   new desk-tools image, then build the five desks and codex-runtime from that
+   base. The codex-runtime build context is `containers/codex-runtime/`.
+   Build deskd from `images/deskd/Dockerfile` with `deskd/` as its only build context
    and the source revision as its `REVISION` build argument, and
    verify-runner from the release statusgen plus its digest-pinned Go base and
    the Debian packages (Python libraries and row tools) pinned in
@@ -61,7 +62,7 @@ roll remains a separate downstream job under its own existing identity.
    this release, the archive checksum, a single Docker save manifest naming
    only the expected tag, and a single config whose digest is the receipt's
    image ID. After the load it re-reads the platform and image ID. Any
-   mismatch stops the release before a registry write. The other nine images
+   mismatch stops the release before a registry write. The other ten images
    stay `linux/amd64`.
 3. Check statusgen's version in every image that carries it (all except deskd),
    and in both runner platforms. deskd has no statusgen: its check reads the
@@ -91,8 +92,11 @@ roll remains a separate downstream job under its own existing identity.
    no pulls, network, mounts or credentials; it runs as user 1000:1000 with a
    read-only root, all capabilities dropped, no new privileges, default seccomp
    and bounded memory, CPU, process count and temporary storage. Run the existing layer-secret
-   gate on the shared desk base, all five desks and deskd. All checks precede the first
-   push. A failure stops the same job before any tag or GitHub release write.
+   gate on the shared desk base, all five desks, codex-runtime and deskd.
+   Before the layer scans, `check_codex_home` inspects the built image and
+   requires `HOME`, `CODEX_HOME` and `XDG_CONFIG_HOME` to match the private
+   job paths documented in the [runtime mount instructions](../containers/README.md#codex-worker-and-review-jobs).
+   All checks precede the first push. A failure stops the same job before any tag or GitHub release write.
 4. Serialize the publication job on the resolved umbrella version before registry
    absence checks, including dispatches with or without a leading `v`.
    Push every image by digest first, under a `staging-<umbrella-tag>` tag in
@@ -132,16 +136,16 @@ future workflow runs; an already-running release keeps its original job graph.
 ## Published reference artifacts
 
 `release-images.json` has schema `release-images-v1`, the umbrella `version`,
-`source_revision`, release `repository`, and exactly ten `images` records:
+`source_revision`, release `repository`, and exactly eleven `images` records:
 
 - desk-tools, assay-harness and desk-base;
 - intake-desk, worker-desk, pr-review-desk, verify-desk and the-desk;
-- deskd;
+- codex-runtime and deskd;
 - verify-runner.
 
 Each record has `name`, `platform` and a complete
 `<repository>:<umbrella-tag>@sha256:<registry-manifest-digest>` reference.
-`platform` is `linux/amd64` for nine images; verify-runner records
+`platform` is `linux/amd64` for ten images. The verify-runner record names
 `linux/amd64,linux/arm64` and its digest is the image index (manifest list)
 digest, not a per-platform one. One reference then serves both host
 architectures: the engine selects the native platform, and the index bytes the
@@ -149,10 +153,12 @@ digest covers name each per-platform manifest digest, so the pin stays
 immutable for both. Records from releases before the multi-arch runner carry
 `linux/amd64` for verify-runner; the contract still accepts them when a consumer
 validates an older release, while a new release must record both platforms.
-Records from releases before deskd carry the other nine images only. By default
-the contract refuses them; a consumer validating such a pinned record passes
-`names=(NAMES, LEGACY_NAMES)` to `validate()`, which accepts exactly the current
-ten names or exactly the legacy nine.
+The producer validates new records against the current eleven-image set.
+For pinned releases, pass `names=(NAMES, PRE_CODEX_NAMES, LEGACY_NAMES)` to
+`validate()` to accept any of the three complete sets. `PRE_CODEX_NAMES`
+covers the ten-image releases that include deskd and predate codex-runtime.
+`LEGACY_NAMES` covers the nine-image releases that predate deskd. A consumer
+that requires deskd can accept just `(NAMES, PRE_CODEX_NAMES)`.
 `verify-runner-image.txt` contains exactly its matching reference plus a newline.
 Both files are listed in `checksums.txt`. `tools/release/images_contract.py`
 rejects missing/duplicate images, wrong tags, repositories, platforms or source
