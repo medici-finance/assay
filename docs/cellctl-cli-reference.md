@@ -145,14 +145,14 @@ pause, wait for in-flight work to finish, hand off, then stop each targeted role
 
 ## `cellctl gc <cell> [--role <role>] [--plan [--json] | --run | --apply <plan-id>]`
 
-report each reclaim target's dry run for a desk (read-only; apply is held)
+reclaim a cell's disk: scratch, Go cache, worktrees (dry run by default; --run applies)
 
 ```
-  --apply                    string   apply the stored plan with this id, on this terminal, after the typed confirm (apply is held)
+  --apply                    string   apply the stored plan with this id, on this terminal, after the typed confirm
   --json                              print the plan or the result as cell-op-v1 JSON
   --plan                              write a plan and change nothing else; works off a terminal
   --role                     string   the desk role this report is for (deskwt runs as that loop)
-  --run                               plan and apply on this terminal after the typed confirm (apply is held)
+  --run                               plan and apply on this terminal after the typed confirm
 ```
 
 ## `cellctl hotfix install|status|clear`

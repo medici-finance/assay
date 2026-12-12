@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -283,7 +284,17 @@ func TestCreateEvidenceFlipWorkflow(t *testing.T) {
 		suffix = ".exe"
 	}
 	flipBinary := filepath.Join(bin, "deskevidence"+suffix)
-	build := exec.Command("go", "build", "-o", flipBinary, "../deskevidence")
+	// Bind the fixture resolver only in this test build. A production flip
+	// always requires the operator installation, even with a stub on PATH.
+	resolver := filepath.Join(bin, "resolver.go")
+	writeFile(t, resolver, "package main\nimport \"os/exec\"\nfunc init() { resolveAuditTool = exec.LookPath }\n")
+	overlay := filepath.Join(bin, "overlay.json")
+	data, err := json.Marshal(map[string]map[string]string{"Replace": {"../deskevidence/fixture_resolver.go": resolver}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, overlay, string(data))
+	build := exec.Command("go", "build", "-overlay", overlay, "-o", flipBinary, "../deskevidence")
 	build.Env = fakeBuildEnv()
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build deskevidence: %v\n%s", err, out)
@@ -319,7 +330,8 @@ func main() {
   dry := false
   for _, arg := range os.Args[2:] { if arg == "--dry-run" { dry = true } }
   if !dry {
-   if err := os.WriteFile(filepath.Join(os.Getenv("WORKFLOW_ROOT"), "docs/streams/fixture/README.md"), []byte("| 01 | verified | fixture-stamp |\n"), 0644); err != nil { panic(err) }
+   if os.Args[2] != "--root" { os.Exit(2) }
+   if err := os.WriteFile(filepath.Join(os.Args[3], "docs/streams/fixture/README.md"), []byte("| 01 | verified | fixture-stamp |\n"), 0644); err != nil { panic(err) }
   }
   fmt.Print("readme: docs/streams/fixture/README.md\nverified-stamp: fixture-stamp\n")
  case "brief": fmt.Println("{\"key\":\"fixture/01\",\"file\":\"docs/streams/fixture/brief-01-test.md\"}")
@@ -344,7 +356,7 @@ func main() {
 			args = append(args, "--dry-run")
 		}
 		flip := exec.Command(flipBinary, args...)
-		flip.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "WORKFLOW_ROOT="+work)
+		flip.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		if out, err := flip.CombinedOutput(); err != nil {
 			t.Fatalf("flip dry=%v: %v\n%s", dry, err, out)
 		}

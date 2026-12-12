@@ -150,14 +150,14 @@ func TestMaintenanceCorruptRefRefusesPlanAndApply(t *testing.T) {
 }
 
 func TestMaintenanceWarningHelper(t *testing.T) {
-	if os.Getenv("ASSAY_MAINTENANCE_WARNING_HELPER") != "1" {
+	if len(os.Args) < 4 || os.Args[2] != "--" || os.Args[3] != "maintenance-warning" {
 		return
 	}
 	for i, a := range os.Args {
 		if a != "--" {
 			continue
 		}
-		cmd := exec.Command("git", os.Args[i+1:]...)
+		cmd := exec.Command("git", os.Args[i+2:]...)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		err := cmd.Run()
 		_, _ = os.Stderr.WriteString("fixture: incomplete state warning\n")
@@ -175,11 +175,10 @@ func TestMaintenanceWarningsFailClosed(t *testing.T) {
 				task = "config"
 			}
 			old := maintenanceCommand
-			t.Setenv("ASSAY_MAINTENANCE_WARNING_HELPER", "1")
 			maintenanceCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
 				for _, arg := range args {
 					if arg == task {
-						return exec.CommandContext(ctx, os.Args[0], append([]string{"-test.run=^TestMaintenanceWarningHelper$", "--"}, args...)...)
+						return exec.CommandContext(ctx, os.Args[0], append([]string{"-test.run=^TestMaintenanceWarningHelper$", "--", "maintenance-warning"}, args...)...)
 					}
 				}
 				return old(ctx, name, args...)
@@ -296,7 +295,7 @@ func TestMaintenanceBadStampAndFailedInventoryHold(t *testing.T) {
 	}
 }
 func TestMaintenanceSlowHelper(t *testing.T) {
-	if os.Getenv("ASSAY_MAINTENANCE_SLOW_HELPER") == "1" {
+	if len(os.Args) == 4 && os.Args[2] == "--" && os.Args[3] == "maintenance-slow" {
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
@@ -304,10 +303,9 @@ func TestMaintenanceSlowHelper(t *testing.T) {
 func TestMaintenanceDeadline(t *testing.T) {
 	work, _ := maintenanceFixture(t)
 	old := maintenanceCommand
-	t.Setenv("ASSAY_MAINTENANCE_SLOW_HELPER", "1")
 	maintenanceCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
 		if strings.Contains(strings.Join(args, " "), "pack-refs") {
-			return exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMaintenanceSlowHelper$")
+			return exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMaintenanceSlowHelper$", "--", "maintenance-slow")
 		}
 		return old(ctx, name, args...)
 	}

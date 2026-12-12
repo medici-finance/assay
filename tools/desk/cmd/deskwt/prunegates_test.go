@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // hashTree returns a stable digest of every file under root (relative path + bytes), so a
@@ -245,16 +247,102 @@ func TestPruneDryRunIsReadOnly(t *testing.T) {
 	}
 	// And it must still SAY what it would have done — a report that declined to look
 	// would be worse than one that mutated.
-	if !strings.Contains(errout, "removed 1") {
+	if !strings.Contains(errout, "would remove 1") {
 		t.Fatalf("--dry-run did not report the removal it would make; stderr:\n%s", errout)
 	}
-	if !strings.Contains(errout, "reclaimed lock on") {
+	if !strings.Contains(errout, "would reclaim lock on") || !strings.Contains(errout, "locks-would-reclaim 1") {
 		t.Fatalf("--dry-run did not report the lock it would reclaim; stderr:\n%s", errout)
 	}
 	// No singleton stamp is written by a dry run either.
 	home, _ := os.UserHomeDir()
 	if entries, err := os.ReadDir(filepath.Join(home, ".config", "assay", "prune")); err == nil && len(entries) != 0 {
 		t.Fatalf("--dry-run wrote %d singleton stamp(s)", len(entries))
+	}
+}
+
+// --- row 6b: a PLAIN --dry-run keeps a merged+clean worktree and says "would" ---------
+//
+// Issue #8628: an operator ran `deskwt prune --dry-run` and read "removed 39 merged+clean
+// worktrees" on the summary line, with no dry-run qualifier on the count. Row 6 runs the dry
+// run with --reclaim-stale-locks; this row is the plain invocation the operator used. The
+// fixture holds ONE worktree the ordinary arm would remove. After the dry run the worktree
+// must still be on disk and registered, and every line that reports it — the summary and
+// the audit row — must word the count as a plan, never as an act.
+
+// regression: #8628
+func TestPruneDryRunKeepsMerged(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	target := addWorktree(t, "dry-merged-clean")
+	advanceMain(t, work, "first")
+
+	rc, errout := runCapErr(t, []string{"prune", "--dry-run"})
+	if rc != 0 {
+		t.Fatalf("prune --dry-run rc = %d, want 0; stderr:\n%s", rc, errout)
+	}
+	assertExists(t, target)
+	if list := mustGit(t, work, "worktree", "list", "--porcelain"); !strings.Contains(list, target) {
+		t.Fatalf("--dry-run deregistered %s:\n%s", target, list)
+	}
+	if !strings.Contains(errout, "would remove 1 merged+clean worktree") {
+		t.Fatalf("--dry-run summary does not word the removal as a plan; stderr:\n%s", errout)
+	}
+	if strings.Contains(errout, "removed 1") {
+		t.Fatalf("--dry-run summary reports a removal it did not make; stderr:\n%s", errout)
+	}
+	lines := strings.Split(strings.TrimSpace(string(auditBytes(t))), "\n")
+	last := lines[len(lines)-1]
+	if !strings.Contains(last, `"result":"`+deskkit.ResultDryRun+`"`) || !strings.Contains(last, "would remove 1") {
+		t.Fatalf("--dry-run audit row does not record a dry run of a planned removal: %s", last)
+	}
+}
+
+// TestPruneDryRunWordsEveryCount closes the class behind #8628 for every count a sweep line
+// carries, not only the one the operator saw: a result with every act count non-zero is
+// rendered both ways. The dry-run line and audit detail must carry the plan form of each
+// count and none of the act forms; the live line must carry the act forms. A new segment
+// that forgets its dry-run form fails here.
+
+// regression: #8628
+func TestPruneDryRunWordsEveryCount(t *testing.T) {
+	res := pruneResult{
+		reviews:       reviewBacklog{retired: 2},
+		bookkept:      3,
+		removed:       4,
+		reclaimed:     []reclaimEntry{{path: "/x"}},
+		staleRegs:     []staleRegEntry{{path: "/y"}},
+		reaped:        5,
+		verifyParents: 6,
+		branchGC:      branchGCResult{ran: true, merged: 7, cherry: 1},
+	}
+	acts := []string{"pruned 3", "removed 4", "locks-reclaimed 1", "dead-session-reaped 5",
+		"branches-deleted", "review_retired=2", "stale-registrations-cleared 1",
+		"verify-parents-removed 6", "branches-gc 8"}
+	plans := []string{"would prune 3", "would remove 4", "locks-would-reclaim 1", "dead-session-would-reap 5",
+		"review_would_retire=2", "stale-registrations-would-clear 1",
+		"verify-parents-would-remove 6", "branches-gc-would-collect 8"}
+
+	live := pruneSummaryLine(res)
+	for _, a := range acts {
+		if !strings.Contains(live, a) {
+			t.Errorf("live summary lacks %q: %s", a, live)
+		}
+	}
+	res.dryRun = true
+	for name, line := range map[string]string{"summary": pruneSummaryLine(res), "audit detail": pruneAuditDetail(res)} {
+		for _, p := range plans {
+			if !strings.Contains(line, p) {
+				t.Errorf("dry-run %s lacks the plan form %q: %s", name, p, line)
+			}
+		}
+		for _, a := range acts {
+			if strings.Contains(line, a) {
+				t.Errorf("dry-run %s words a count as an act (%q): %s", name, a, line)
+			}
+		}
+	}
+	if line := pruneSummaryLine(res); !strings.HasPrefix(line, "deskwt prune --dry-run: ") {
+		t.Errorf("dry-run summary does not lead with its mode: %s", line)
 	}
 }
 

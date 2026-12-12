@@ -20,9 +20,10 @@ import (
 var vectorsPath = filepath.Join("..", "..", "..", "..", "statusgen", "testdata", "cmd-marker-vectors.json")
 
 type vector struct {
-	Name   string  `json:"name"`
-	Cell   string  `json:"cell"`
-	Marked *string `json:"marked"`
+	Name    string  `json:"name"`
+	Cell    string  `json:"cell"`
+	Marked  *string `json:"marked"`
+	Refused bool    `json:"refused"`
 }
 
 func loadVectors(t *testing.T) []vector {
@@ -59,6 +60,12 @@ func TestMarkedSharedVectors(t *testing.T) {
 			want := firstSpan(v.Cell)
 			if v.Marked != nil {
 				want = *v.Marked
+			}
+			if v.Refused {
+				want = ""
+			}
+			if v.Refused && Refused(v.Cell) == "" {
+				t.Error("expected refusal")
 			}
 			if l := Lift(v.Cell); l != want {
 				t.Errorf("Lift(%q) = %q, want %q", v.Cell, l, want)
@@ -210,9 +217,9 @@ func TestLiftUnmarkedIsFirstSpan(t *testing.T) {
 		"`go test ./...`":           "go test ./...",
 		"  `make test`  ":           "make test",
 		"go test ./...":             "go test ./...",
-		"run `x` then `y`":          "x",
+		"run `x` then `y`":          "",
 		"`false`: confirm":          "false",
-		"`a` <!-- `cmd: true` -->`": "a",
+		"`a` <!-- `cmd: true` -->`": "",
 	} {
 		if got := Lift(cell); got != want {
 			t.Errorf("Lift(%q) = %q, want the first span %q", cell, got, want)
