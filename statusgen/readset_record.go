@@ -397,16 +397,46 @@ func (t *readSetTarget) redactTrace(l traceLog) traceLog {
 
 // carriesValue reports whether an entry would still record a value from the
 // row's redaction set (in a path, say), which redactTrace does not rewrite.
+// A `list` or `go-run` entry holds its strings JSON-escaped, so a value with
+// a quote, backslash, `<`, `>` or `&` in it does not appear verbatim in the
+// line: those entries are checked field by field, decoded.
 func (t *readSetTarget) carriesValue(entries []string) bool {
 	if t.redact == nil {
 		return false
 	}
 	for _, e := range entries {
-		if t.redact.Replace(e) != e {
+		if t.hasValue(entryFields(e)...) {
 			return true
 		}
 	}
 	return false
+}
+
+// hasValue reports whether any of ss holds a value from the redaction set.
+func (t *readSetTarget) hasValue(ss ...string) bool {
+	for _, s := range ss {
+		if t.redact.Replace(s) != s {
+			return true
+		}
+	}
+	return false
+}
+
+// entryFields is the raw line e plus, for a JSON-bodied entry, every string
+// it encodes, decoded.
+func entryFields(e string) []string {
+	fs := []string{e}
+	if dir, kids, legacy, ok := evaluation.ParseListEntry(e); ok && !legacy {
+		fs = append(fs, dir)
+		for n := range kids {
+			fs = append(fs, n)
+		}
+	}
+	if g, ok := evaluation.ParseGoRun(e); ok {
+		fs = append(fs, g.Dir, g.GOFLAGS, g.GOWORK, g.GOOS, g.GOARCH, g.CGOEnabled)
+		fs = append(fs, g.Args...)
+	}
+	return fs
 }
 
 // reasonCarriesValue is the could-not-check reason for a read set that would

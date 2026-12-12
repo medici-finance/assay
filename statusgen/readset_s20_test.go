@@ -109,3 +109,31 @@ func TestCoverageAutoflipLanding(t *testing.T) {
 		t.Errorf("autoflip dry run: want refused, landing not bound; got %v (%s)", flip.Outcome, flip.Reason)
 	}
 }
+
+// regression: F-carries-value-escaped
+// TestCarriesValueEscaped pins that a declared value is found in a `list` or
+// `go-run` entry even where the entry's JSON escapes it: a value holding `&`
+// or a quote is written `&` or `\"` in the line, so a check of the raw
+// line alone would let the read set record it.
+func TestCarriesValueEscaped(t *testing.T) {
+	const val = `s3&cr"t`
+	tg := (&readSetTarget{}).withRedact(strings.NewReplacer(val, "[redacted V]"))
+	for name, e := range map[string]string{
+		"list dir":   evaluation.ListEntry("cfg/"+val, map[string]string{"a": evaluation.KindFile}),
+		"list child": evaluation.ListEntry("cfg", map[string]string{"x-" + val: evaluation.KindFile}),
+		"go-run dir": evaluation.GoRunEntry(evaluation.GoRun{Dir: "w/" + val, Args: []string{"build"}}),
+		"go-run arg": evaluation.GoRunEntry(evaluation.GoRun{Dir: ".", Args: []string{"build", "-o", val}}),
+		"read path":  evaluation.EntryRead + " cfg/" + val,
+	} {
+		if strings.Contains(e, val) && name != "read path" {
+			t.Fatalf("%s: fixture does not escape the value: %s", name, e)
+		}
+		if !tg.carriesValue([]string{e}) {
+			t.Errorf("%s: %q carries the declared value, carriesValue says it does not", name, e)
+		}
+	}
+	clean := evaluation.ListEntry("cfg", map[string]string{"a": evaluation.KindFile})
+	if tg.carriesValue([]string{clean}) {
+		t.Errorf("a listing holding no declared value is reported as carrying one: %s", clean)
+	}
+}
