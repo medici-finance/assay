@@ -212,6 +212,12 @@ func Install(opts Options) error {
 		// Success line — brief 04's CI smoke and brief 05's doc assert on this shape.
 		fmt.Fprintf(out, "installed %s %s sha256:%s\n", v.pin.component, v.pin.tag, v.pin.sha256)
 	}
+	// The image digest becomes available after the binaries are built.
+	// Keep the reviewed input beside statusgen for verifyrun --in-container.
+	if err := writeInstallFile(opts.DestDir, manifestName, raw); err != nil {
+		return fmt.Errorf("installing %s: %w", manifestName, err)
+	}
+	placed[manifestName] = sha256Hex(raw)
 	if err := writeDestManifest(opts.DestDir, placed); err != nil {
 		return fmt.Errorf("writing %s: %w", destManifestName, err)
 	}
@@ -268,11 +274,15 @@ func writeDestManifest(destDir string, placed map[string]string) error {
 	for _, name := range names {
 		fmt.Fprintf(&b, "%s  %s\n", placed[name], name)
 	}
-	tmp := filepath.Join(destDir, destManifestName+".tmp")
-	if err := os.WriteFile(tmp, []byte(b.String()), 0o644); err != nil {
+	return writeInstallFile(destDir, destManifestName, []byte(b.String()))
+}
+
+func writeInstallFile(destDir, name string, raw []byte) error {
+	tmp := filepath.Join(destDir, name+".tmp")
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(destDir, destManifestName))
+	return os.Rename(tmp, filepath.Join(destDir, name))
 }
 
 // extractTarGz unpacks a desk-tools tarball into destDir. It places regular

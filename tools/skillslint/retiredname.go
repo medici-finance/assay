@@ -137,6 +137,7 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"containers/desk-run.test.sh", "launcher tests name the image"},
 	{"containers/k8s/", "kube manifests and compatibility contract name the image"},
 	{"docs/docker.md", "names the image and compose services"},
+	{"containers/release-images.json", "published desktop image names preserved exactly in the release asset"},
 	{"docs/release-images.md", "published image names"},
 	{"docs/kubernetes-compatibility-preparation.md", "kube compatibility contract names the image role"},
 	{"tools/desk/internal/kubecompat/profile.go", "kube compatibility role set names the image"},

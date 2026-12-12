@@ -137,8 +137,8 @@ def step_problems(text):
     if sorted(own) != sorted(STEP_KEYS) or any(entry.path != ('jobs', JOB, 'steps') for entry in step):
         problems.append('the step must hold only ' + ', '.join(STEP_KEYS))
     if [(entry.key, entry.value) for entry in entries if not entry.path and entry.key == 'env'] \
-            != [('env', '')] or [entry.key for entry in entries if entry.path == ('env',)] != ['go_version']:
-        problems.append('the workflow environment must hold only GO_VERSION')
+            != [('env', '')] or [entry.key for entry in entries if entry.path == ('env',)] != ['go_version', 'go_linux_amd64_sha256']:
+        problems.append('the workflow environment must hold only GO_VERSION and GO_LINUX_AMD64_SHA256')
     if any(entry.path == ('jobs', JOB) and entry.key == 'env' for entry in job):
         problems.append('the ' + JOB + ' job must not set its own environment')
     deadlines = own.get('timeout-minutes', [])
@@ -275,9 +275,9 @@ class ReleaseContractStepTest(unittest.TestCase):
         step = step_block(job, STEP)
         deadline = re.search(r'(?m)^        timeout-minutes: .*$', step).group(0) + '\n'
         header = '    runs-on: medici-builder-public\n'
-        top = '  GO_VERSION: "1.27.4"\n\njobs:\n'
+        top = '  GO_VERSION: "1.27.4"\n'
         keys = 'the step must hold only ' + ', '.join(STEP_KEYS)
-        workflow = 'the workflow environment must hold only GO_VERSION'
+        workflow = 'the workflow environment must hold only GO_VERSION and GO_LINUX_AMD64_SHA256'
         plants = {
             'step-directory': (step, deadline, deadline + '        working-directory: tools/desk\n', keys),
             'step-env': (step, deadline, deadline + '        env:\n          PYTHONPATH: ci/extra\n', keys),

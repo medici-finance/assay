@@ -256,20 +256,8 @@ RUN set -eux; \
 # is NOT redistributed inside this public image; this script installs it into
 # the persistent /work volume (via the npm prefix set below) so it persists
 # across restarts. See containers/README.md for the licence decision.
-RUN set -eux; \
-    printf '%s\n' \
-        '#!/bin/sh' \
-        '# Install the interactive agent CLI into the persistent /work volume.' \
-        '# The CLI is NOT baked into the public image (licence); it is installed' \
-        '# here at first run and persists via the npm prefix under /work.' \
-        'set -eu' \
-        ': "${AGENT_CLI_PACKAGE:=@anthropic-ai/claude-code}"' \
-        ': "${AGENT_CLI_VERSION:=latest}"' \
-        'echo "Installing ${AGENT_CLI_PACKAGE}@${AGENT_CLI_VERSION} into ${NPM_CONFIG_PREFIX} ..."' \
-        'npm install -g "${AGENT_CLI_PACKAGE}@${AGENT_CLI_VERSION}"' \
-        'echo "Installed. ${NPM_CONFIG_PREFIX}/bin is already on PATH."' \
-        > /usr/local/bin/install-agent-cli; \
-    chmod 0755 /usr/local/bin/install-agent-cli
+COPY --chmod=0644 containers/base/package.json containers/base/package-lock.json /opt/assay/agent-cli/
+COPY --chmod=0755 containers/base/install-agent-cli.sh /usr/local/bin/install-agent-cli
 
 # Persistent working state lives on /work. Route $HOME and the XDG / toolchain
 # caches under it so clones, worktrees, the go build cache, the npm-global

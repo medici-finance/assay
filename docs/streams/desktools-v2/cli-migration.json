@@ -505,6 +505,11 @@
       "class": "test",
       "pattern": "tools/release/transport_test.py",
       "reason": "retained offline bundle, credential and extraction controls run by the existing release regression reader; never an operator CLI (#5707)"
+    },
+    {
+      "class": "test",
+      "pattern": "tests/windows-port/bootstrap.test.ps1",
+      "reason": "Offline Windows bootstrap test using a stub downloader. Only the test harness invokes this file."
     }
   ],
   "entrypoints": [
@@ -3107,6 +3112,40 @@
       "parser": "bash positional argument",
       "complexity": "simple",
       "basis": "retained one required job-local destination; checksum-pinned client bootstrap",
+      "owner": "desktools-v2/79",
+      "state": "pending"
+    },
+    {
+      "executable": "install-go.sh",
+      "path": "ci/install-go.sh",
+      "kind": "script",
+      "module": "bash",
+      "release": "CI job setup in the source checkout",
+      "consumers": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/assay-qualgen.yml",
+        ".github/workflows/assay-statusgen.yml",
+        ".github/workflows/verify-gate-close.yml"
+      ],
+      "parser": "none (no flags)",
+      "complexity": "simple",
+      "basis": "One checksum-pinned Go bootstrap with fixed workflow inputs",
+      "owner": "desktools-v2/79",
+      "state": "pending"
+    },
+    {
+      "executable": "install-agent-cli.sh",
+      "path": "containers/base/install-agent-cli.sh",
+      "kind": "script",
+      "module": "sh",
+      "release": "Installed in the base image as /usr/local/bin/install-agent-cli",
+      "consumers": [
+        "containers/base/Dockerfile",
+        "containers/README.md"
+      ],
+      "parser": "none (no flags)",
+      "complexity": "simple",
+      "basis": "One installer using the packaged dependency lock and a fixed install prefix",
       "owner": "desktools-v2/79",
       "state": "pending"
     }

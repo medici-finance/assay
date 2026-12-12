@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.27.1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 # The release's own statusgen bytes plus the fleet's digest-pinned toolchain.
 #
 # PLATFORMS - linux/amd64 and linux/arm64 (#4323). The release builds this file

@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.27.1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 ARG BASE_IMAGE=ghcr.io/medici-finance/assay/desk-base:v1.0.99@sha256:1d0a28302c33eb2f3da60ec6596f7d76cc3569bafea43cc59b1f4cb766fce0b8
 FROM ${BASE_IMAGE}
 

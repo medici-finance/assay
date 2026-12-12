@@ -60,6 +60,7 @@ func fixture(t *testing.T, tag string) (manifestPath string, statusgen, desktool
 // TestWindowsInstallVerifiesCorrectHash — POSITIVE PATH (Verify row 4).
 // A correctly-hashed download installs: both assets are placed and a success
 // line naming the pinned version + verified sha256 is emitted.
+// regression: #8678
 func TestWindowsInstallVerifiesCorrectHash(t *testing.T) {
 	const tag = "v0.26.0"
 	manifest, _, _, fetch, trust := fixture(t, tag)
@@ -78,6 +79,14 @@ func TestWindowsInstallVerifiesCorrectHash(t *testing.T) {
 		t.Fatalf("expected clean install, got refusal: %v", err)
 	}
 
+	installed, err := os.ReadFile(filepath.Join(dest, manifestName))
+	if err != nil {
+		t.Fatal("missing installed paired-versions.yaml")
+	}
+	original, err := os.ReadFile(manifest)
+	if err != nil || !bytes.Equal(installed, original) {
+		t.Fatal("installed pin differs from the selected manifest")
+	}
 	// statusgen.exe placed.
 	if _, err := os.Stat(filepath.Join(dest, "statusgen-windows-amd64.exe")); err != nil {
 		t.Errorf("statusgen not placed: %v", err)
@@ -197,7 +206,7 @@ func TestInstallWritesDestManifest(t *testing.T) {
 		}
 		names = append(names, name)
 	}
-	if got := strings.Join(names, ","); got != "deskboard.exe,statusgen-windows-amd64.exe" {
+	if got := strings.Join(names, ","); got != "deskboard.exe,paired-versions.yaml,statusgen-windows-amd64.exe" {
 		t.Errorf("manifest covers %q, want every placed file", got)
 	}
 }

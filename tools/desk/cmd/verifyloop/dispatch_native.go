@@ -122,7 +122,7 @@ func (v *VerifyLoop) dispatchNative(it loopengine.Item, tier loopengine.Tier) (l
 
 // resolveRunner picks the runner argv + RunnerID for one dispatch. The tier→runner
 // table is THE runner surface when configured: it resolves the item's tier to a
-// pinned entry and derives the RunnerID from that row (tier + cmd + model + pin), so attribution
+// pinned entry and derives RunnerID from its executable digest and model, so attribution
 // is known at spawn. With no table, it falls back to the legacy single RunnerCmd (which
 // keeps the landed native path and its tests byte-for-byte). With neither, it refuses — a runner
 // that reaches the network is never a default.

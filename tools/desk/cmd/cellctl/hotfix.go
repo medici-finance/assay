@@ -559,7 +559,7 @@ func hotfixLdflags(statusgen bool, source, tag, builtAt, expires string) string 
 	}
 	const pkg = "github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	return strings.Join([]string{
-		"-X " + pkg + ".SourceSHA=" + source[:12],
+		"-X " + pkg + ".SourceSHA=" + source,
 		"-X " + pkg + ".BuiltAt=" + builtAt,
 		"-X " + pkg + ".ReleaseTag=" + tag,
 		"-X " + pkg + ".HotfixExpires=" + expires,

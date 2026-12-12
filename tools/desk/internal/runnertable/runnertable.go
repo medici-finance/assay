@@ -30,9 +30,16 @@
 package runnertable
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -61,9 +68,11 @@ var dispatchableTierNames = map[string]loopengine.Tier{
 // RunnerEntry is one resolved tier→runner mapping: the agent command the engine spawns for a
 // dispatchable Tier, the model it runs, and the MANDATORY version pin.
 type RunnerEntry struct {
-	Cmd   []string `json:"cmd"`
-	Model string   `json:"model"`
-	Pin   string   `json:"pin"`
+	Cmd            []string `json:"cmd"`
+	Model          string   `json:"model"`
+	Pin            string   `json:"pin"`
+	Integrity      string   `json:"integrity"`
+	verifiedDigest string
 	// Isolate declares whether this runner can run the dispatched verifier in an ISOLATED
 	// worktree. A nil pointer (key absent) defaults to true; an explicit false is the C-floor
 	// config error (LoadRunnerTable refuses it). It is a pointer precisely so "unset" and
@@ -72,16 +81,66 @@ type RunnerEntry struct {
 	Isolate *bool `json:"isolate,omitempty"`
 }
 
-// RunnerID is the identity the engine dispatched AS for this entry — derived from the resolved
-// table row (tier + cmd + model + pin), known at SPAWN, never a worker self-report. This is the
-// value that flows onto loopengine.Result.RunnerID so Evidence attribution reflects the real
-// child process the engine started.
-func (e RunnerEntry) RunnerID(tier loopengine.Tier) string {
-	id := "acp:" + tier.String() + ":" + strings.Join(e.Cmd, " ") + "@" + e.Pin
+// RunnerID pairs the verified executable with the configured model across tiers.
+// Keep the model visible to statusgen's Evidence floor.
+// An entry has no identity until Resolve has checked the actual executable.
+func (e RunnerEntry) RunnerID(_ loopengine.Tier) string {
+	if e.verifiedDigest == "" {
+		return ""
+	}
+	id := "acp:" + e.verifiedDigest
 	if e.Model != "" {
 		id += "#" + e.Model
 	}
 	return id
+}
+
+var packagePin = regexp.MustCompile(`^(?:@[a-z0-9._-]+/)?[a-z0-9._-]+@(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// Dispatch only a preinstalled executable. A package manager could resolve
+// different bytes after verification, even when the manager itself was pinned.
+func packageManager(name string) bool {
+	base := strings.ToLower(filepath.Base(name))
+	switch strings.TrimSuffix(strings.TrimSuffix(base, ".exe"), ".cmd") {
+	case "npm", "npx", "pnpm", "pnpx", "yarn", "yarnpkg", "bun", "bunx", "corepack", "pip", "pipx", "uv", "uvx", "go", "cargo":
+		return true
+	}
+	return false
+}
+
+func (e *RunnerEntry) verifyExecutable() error {
+	path := e.Cmd[0]
+	if !filepath.IsAbs(path) || !packagePin.MatchString(e.Pin) {
+		return deskkit.Refused("runner table: use an absolute executable path and an exact package version pin")
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return deskkit.Unverifiable("runner table: cannot resolve executable", err)
+	}
+	if packageManager(real) {
+		return deskkit.Refused("runner table: package managers cannot be runners")
+	}
+	file, err := os.Open(real)
+	if err != nil {
+		return deskkit.Unverifiable("runner table: cannot read executable", err)
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0) {
+		return deskkit.Refused("runner table: expected a regular executable")
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, file); err != nil {
+		return deskkit.Unverifiable("runner table: cannot hash executable", err)
+	}
+	actual := "sha256:" + hex.EncodeToString(h.Sum(nil))
+	if actual != e.Integrity {
+		return deskkit.Refused("runner table: executable does not match pinned integrity")
+	}
+	e.Cmd = slices.Clone(e.Cmd)
+	e.Cmd[0] = real
+	e.verifiedDigest = actual
+	return nil
 }
 
 // RunnerTable maps each dispatchable Tier to its resolved, validated RunnerEntry.
@@ -155,7 +214,11 @@ func LoadRunnerTable(getenv func(string) string, readFile func(string) ([]byte, 
 		if err := validateEntry(name, raw[name]); err != nil {
 			return nil, err
 		}
-		entries[tier] = raw[name]
+		entry := raw[name]
+		if err := entry.verifyExecutable(); err != nil {
+			return nil, err
+		}
+		entries[tier] = entry
 	}
 	return &RunnerTable{entries: entries}, nil
 }
@@ -170,6 +233,9 @@ func validateEntry(name string, e RunnerEntry) error {
 	if strings.TrimSpace(e.Pin) == "" {
 		return deskkit.Refused(fmt.Sprintf(
 			"runner table: tier %q runner %v has no version pin — refusing (pinning is mandatory; an unpinned runner is a config error, spec §7.3, same posture as .assay-versions)", name, e.Cmd))
+	}
+	if packageManager(e.Cmd[0]) {
+		return deskkit.Refused("runner table: install and pin the executable directly instead of using a package manager")
 	}
 	// The C floor: a runner that cannot isolate refuses; it never degrades.
 	if e.Isolate != nil && !*e.Isolate {
@@ -186,6 +252,10 @@ func (t *RunnerTable) Resolve(tier loopengine.Tier) (RunnerEntry, error) {
 	if !ok {
 		return RunnerEntry{}, deskkit.Refused(fmt.Sprintf(
 			"runner table: no runner configured for tier %q — refusing (add it to the tier→runner table)", tier))
+	}
+	// Recheck at dispatch, even for a long-lived table.
+	if err := e.verifyExecutable(); err != nil {
+		return RunnerEntry{}, err
 	}
 	return e, nil
 }

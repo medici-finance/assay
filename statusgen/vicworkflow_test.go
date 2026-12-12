@@ -131,15 +131,25 @@ func TestInContainerCIRoots(t *testing.T) {
 // coupled a CI fail-closed step to that token; that step was retired with the
 // native-Windows CI leg (#4106), and the launcher half stands on its own.
 func TestFailClosedStepToken(t *testing.T) {
+	t.Run("checkout mismatch", func(t *testing.T) { checkLaunchRefusal(t, false) })
+	t.Run("missing installed manifest", func(t *testing.T) { checkLaunchRefusal(t, true) })
+}
+
+func checkLaunchRefusal(t *testing.T, missing bool) {
+	t.Helper()
 	const token = "refusing to run"
 	root := t.TempDir()
 	writePairedVersions(t, root, "  digest: PENDING-HARVEST-x\n")
+	if missing {
+		dir := t.TempDir()
+		harnessExecutable = func() (string, error) { return filepath.Join(dir, "statusgen"), nil }
+	}
 	writeFileWP10(t, filepath.Join(root, "b.md"), "# b\n")
 	errf, err := os.CreateTemp(t.TempDir(), "stderr")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer errf.Close()
+	defer func() { _ = errf.Close() }()
 	code := runInContainer(filepath.Join(root, "b.md"), root, "", false, false, false, "", "", os.Stdout, errf)
 	out, _ := os.ReadFile(errf.Name())
 	if code != verifyrunExitCouldNot || !strings.Contains(string(out), token) {

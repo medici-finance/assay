@@ -40,7 +40,7 @@ func TestDeciderRefusesAtBoot(t *testing.T) {
 
 	t.Run("valid pinned contained entry loads clean", func(t *testing.T) {
 		d, err := LoadDecider(envGetter(map[string]string{
-			envDeciderKey: `{"cmd":["npx","claude-agent-acp"],"model":"decider-model","pin":"0.4.1","contained":true}`,
+			envDeciderKey: `{"cmd":["decider"],"model":"decider-model","pin":"0.4.1","contained":true}`,
 		}))
 		if err != nil {
 			t.Fatalf("a valid contained+pinned entry must load clean, got: %v", err)

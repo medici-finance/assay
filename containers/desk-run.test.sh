@@ -57,6 +57,9 @@ if [ "$1" = container ] && [ "$2" = ls ]; then
   [ -z "${STUB_EXISTING:-}" ] || printf '%s\n' "$STUB_EXISTING"
   exit 0
 fi
+if [ "$1" = container ] && [ "$2" = inspect ]; then
+  printf '%s\n' "$STUB_IMAGE"
+fi
 exit 0
 STUB
 chmod +x "$tmp/bin/docker"
@@ -83,7 +86,7 @@ fail() {
 # drun [VAR=val ...] /bin/sh <script> args... : run in a scrubbed environment,
 # with the stub docker first on PATH. Captures stdout, stderr and the status.
 drun() {
-  env -i HOME="$home" PATH="$stub_path" STUB_LOG="$log" "$@" >"$tmp/out" 2>"$tmp/err"
+  env -i HOME="$home" PATH="$stub_path" STUB_LOG="$log" STUB_IMAGE="$(pin worker-desk)" "$@" >"$tmp/out" 2>"$tmp/err"
   rc=$?
   cat "$tmp/out" "$tmp/err" >>"$all"
 }
@@ -96,10 +99,15 @@ has() { grep -F -q -- "$2" "$1"; }
 combined() { cat "$tmp/out" "$tmp/err"; }
 docker_calls() { wc -l <"$log" | tr -d ' '; }
 
-# expect <desk> <tag> : the exact command secrets.md section 4.1 prescribes.
+pin() {
+  sed -n 's/.*"ref": "\(ghcr.io[^"]*\)".*/\1/p' "$here/release-images.json" | grep -F "/$1:"
+}
+release=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' "$here/release-images.json")
+
+# expect <desk> : the exact command secrets.md section 4.1 prescribes.
 expect() {
-  printf 'docker run -it --name %s -v %s-work:/work --mount type=bind,src=%s,dst=/run/secrets/assay/app.pem,ro --env-file %s -e GODEBUG=multipathtcp=0 ghcr.io/medici-finance/assay/%s:%s' \
-    "$1" "$1" "$pem" "$envf" "$1" "$2"
+  printf 'docker run -it --name %s -v %s-work:/work --mount type=bind,src=%s,dst=/run/secrets/assay/app.pem,ro --env-file %s -e GODEBUG=multipathtcp=0 %s' \
+    "$1" "$1" "$pem" "$envf" "$(pin "$1")"
 }
 
 # --- dry-run output for each of the five desks -------------------------------
@@ -107,7 +115,7 @@ for d in intake-desk worker-desk pr-review-desk verify-desk the-desk; do
   name="dry-run composes the secrets.md docker run for $d"
   : >"$log"
   desk "$d" --dry-run
-  want=$(expect "$d" latest)
+  want=$(expect "$d")
   got=$(cat "$tmp/out")
   if [ "$rc" -ne 0 ]; then
     fail "$name" "exit $rc: $(combined)"
@@ -132,12 +140,17 @@ name="the PEM mount is read-only and the last mount option"
 desk worker-desk --dry-run
 if grep -q -E -- 'dst=/run/secrets/assay/app\.pem,ro( |$)' "$tmp/out"; then pass "$name"; else fail "$name" "$(cat "$tmp/out")"; fi
 
-name="--version and --version= choose the image tag"
-desk worker-desk --dry-run --version v1.2.3
+name="--version and --version= confirm only the pinned release"
+desk worker-desk --dry-run --version "$release"
 a=$(cat "$tmp/out")
-desk worker-desk --dry-run --version=sha-abc1234
+desk worker-desk --dry-run --version="$release"
 b=$(cat "$tmp/out")
-if [ "$a" = "$(expect worker-desk v1.2.3)" ] && [ "$b" = "$(expect worker-desk sha-abc1234)" ]; then pass "$name"; else fail "$name" "$a / $b"; fi
+if [ "$a" = "$(expect worker-desk)" ] && [ "$b" = "$a" ]; then pass "$name"; else fail "$name" "$a / $b"; fi
+
+name="unknown release is refused before docker"
+: >"$log"
+desk worker-desk --version latest
+if [ "$rc" -eq 2 ] && [ "$(docker_calls)" -eq 0 ]; then pass "$name"; else fail "$name" "rc=$rc"; fi
 
 name="--pem and --env-file override the environment"
 alt=$tmp/alt
@@ -262,11 +275,11 @@ desk worker-desk --dry-run --version=
 [ "$rc" -eq 2 ] || bad="$bad [empty]"
 if [ -z "$bad" ]; then pass "$name"; else fail "$name" "accepted:$bad"; fi
 
-# docker's tag limit is 128 characters: 128 is accepted, 129 is refused.
+# docker's tag limit is 128 characters: 129 is refused by length.
 tag128=$(awk 'BEGIN { for (i = 0; i < 128; i++) printf "a" }')
-name="a 128-character image tag is accepted"
+name="an unreviewed 128-character image tag is refused"
 desk worker-desk --dry-run --version "$tag128"
-if [ "$rc" -eq 0 ] && has "$tmp/out" "assay/worker-desk:$tag128"; then pass "$name"; else fail "$name" "rc=$rc"; fi
+if [ "$rc" -eq 2 ] && has "$tmp/err" "pinned release"; then pass "$name"; else fail "$name" "rc=$rc"; fi
 
 name="a 129-character image tag is refused (the 128-character limit)"
 desk worker-desk --dry-run --version "${tag128}a"
@@ -534,8 +547,8 @@ if [ -z "$bad" ] && [ "$(grep -c -x 'start -ai worker-desk' "$log")" -eq 2 ] && 
 # --- real-run path against the stub docker -----------------------------------
 name="a real run hands docker the exact run arguments the secrets.md command lists"
 : >"$log"
-desk the-desk --version v9.9.9
-want="run $(expect the-desk v9.9.9 | sed 's/^docker //; s/^run //')"
+desk the-desk --version "$release"
+want="run $(expect the-desk "$release" | sed 's/^docker //; s/^run //')"
 if [ "$rc" -eq 0 ] && grep -q -x -F -- "$want" "$log"; then pass "$name"; else fail "$name" "rc=$rc log: $(cat "$log")"; fi
 
 name="a real run refuses when a container of that name already exists"
@@ -552,6 +565,11 @@ name="--attach re-attaches to the existing container"
 : >"$log"
 drun STUB_EXISTING=worker-desk /bin/sh "$run" worker-desk --attach
 if [ "$rc" -eq 0 ] && grep -q -x 'start -ai worker-desk' "$log" && ! grep -q '^run ' "$log"; then pass "$name"; else fail "$name" "rc=$rc $(combined) log: $(cat "$log")"; fi
+
+name="--attach refuses a different image"
+: >"$log"
+drun STUB_EXISTING=worker-desk STUB_IMAGE=other /bin/sh "$run" worker-desk --attach
+if [ "$rc" -eq 4 ] && ! grep -q '^start ' "$log"; then pass "$name"; else fail "$name" "rc=$rc"; fi
 
 name="--attach with no such container is refused"
 : >"$log"

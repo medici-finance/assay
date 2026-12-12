@@ -82,13 +82,13 @@ func TestRepointedTagIsRefused_EndToEnd(t *testing.T) {
 		t.Fatal("fixture is broken: the two commits are identical")
 	}
 
-	// The consumer tree: pins reviewed, binaries stamped with reviewed's short SHA.
+	// The consumer tree: pins reviewed, binaries stamped with reviewed's full SHA.
 	consumer := filepath.Join(work, "consumer")
 	if err := os.MkdirAll(consumer, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	writePins(t, consumer, tag, fakeBinDigest, reviewed)
-	stamp := reviewed[:7]
+	stamp := reviewed
 
 	materialise := func(dest string) {
 		t.Helper()
@@ -188,14 +188,14 @@ func TestEachRefusalIsLoadBearing(t *testing.T) {
 			name:     "baseline agrees",
 			pins:     pinBody(tag, tag, goodCommit),
 			head:     goodCommit,
-			stamp:    goodCommit[:7],
+			stamp:    goodCommit,
 			wantCode: deskkit.ExitOK,
 		},
 		{
 			name:     "no source pin at all — the pre-#519 state",
 			pins:     fmt.Sprintf("desk-tools-linux-amd64 %s %s\n", tag, fakeBinDigest),
 			head:     goodCommit,
-			stamp:    goodCommit[:7],
+			stamp:    goodCommit,
 			wantCode: deskkit.ExitUnverifiable,
 			wantMsg:  "no desk-tools-source pin",
 		},
@@ -203,7 +203,7 @@ func TestEachRefusalIsLoadBearing(t *testing.T) {
 			name:     "no binary pin for this platform",
 			pins:     fmt.Sprintf("desk-tools-source %s %s\n", tag, goodCommit),
 			head:     goodCommit,
-			stamp:    goodCommit[:7],
+			stamp:    goodCommit,
 			wantCode: deskkit.ExitUnverifiable,
 			wantMsg:  "no desk-tools-linux-amd64 pin",
 		},
@@ -211,7 +211,7 @@ func TestEachRefusalIsLoadBearing(t *testing.T) {
 			name:     "source pin names a different tag from the binaries",
 			pins:     pinBody(tag, "desk-tools/v0.2.1", goodCommit),
 			head:     goodCommit,
-			stamp:    goodCommit[:7],
+			stamp:    goodCommit,
 			wantCode: deskkit.ExitRefused,
 			wantMsg:  "pin split",
 		},
@@ -219,7 +219,7 @@ func TestEachRefusalIsLoadBearing(t *testing.T) {
 			name:     "abbreviated commit pin is not an anchor",
 			pins:     pinBody(tag, tag, goodCommit[:12]),
 			head:     goodCommit,
-			stamp:    goodCommit[:7],
+			stamp:    goodCommit,
 			wantCode: deskkit.ExitUnverifiable,
 			wantMsg:  "not a full 40-hex commit SHA",
 		},
@@ -227,7 +227,7 @@ func TestEachRefusalIsLoadBearing(t *testing.T) {
 			name:     "non-hex commit pin",
 			pins:     pinBody(tag, tag, "HEAD"),
 			head:     goodCommit,
-			stamp:    goodCommit[:7],
+			stamp:    goodCommit,
 			wantCode: deskkit.ExitUnverifiable,
 			wantMsg:  "not a full 40-hex commit SHA",
 		},
@@ -235,7 +235,7 @@ func TestEachRefusalIsLoadBearing(t *testing.T) {
 			name:     "malformed pin line (two fields)",
 			pins:     fmt.Sprintf("desk-tools-linux-amd64 %s %s\ndesk-tools-source %s\n", tag, fakeBinDigest, tag),
 			head:     goodCommit,
-			stamp:    goodCommit[:7],
+			stamp:    goodCommit,
 			wantCode: deskkit.ExitUnverifiable,
 			wantMsg:  "malformed",
 		},
@@ -251,15 +251,15 @@ func TestEachRefusalIsLoadBearing(t *testing.T) {
 			name:     "stamp too short to bind",
 			pins:     pinBody(tag, tag, goodCommit),
 			head:     goodCommit,
-			stamp:    "135f",
+			stamp:    goodCommit[:39],
 			wantCode: deskkit.ExitUnverifiable,
-			wantMsg:  "too weak to bind",
+			wantMsg:  "not a full 40-hex commit SHA",
 		},
 		{
 			name:     "source pin is not the commit the binaries were built from",
 			pins:     pinBody(tag, tag, "0000000000000000000000000000000000000000"),
 			head:     "0000000000000000000000000000000000000000",
-			stamp:    goodCommit[:7],
+			stamp:    goodCommit,
 			wantCode: deskkit.ExitRefused,
 			wantMsg:  "binary/source pin disagreement",
 		},
@@ -267,7 +267,7 @@ func TestEachRefusalIsLoadBearing(t *testing.T) {
 			name:     "materialised tree is a different commit (repointed tag)",
 			pins:     pinBody(tag, tag, goodCommit),
 			head:     "1e8177b00b24d5c50009e7fa3eaa0be45c4fbe7b",
-			stamp:    goodCommit[:7],
+			stamp:    goodCommit,
 			wantCode: deskkit.ExitRefused,
 			wantMsg:  "SOURCE PIN MISMATCH",
 		},
@@ -275,7 +275,7 @@ func TestEachRefusalIsLoadBearing(t *testing.T) {
 			name:     "HEAD unresolvable — fail closed, never assume",
 			pins:     pinBody(tag, tag, goodCommit),
 			head:     "",
-			stamp:    goodCommit[:7],
+			stamp:    goodCommit,
 			wantCode: deskkit.ExitUnverifiable,
 			wantMsg:  "cannot resolve HEAD",
 		},
@@ -304,7 +304,7 @@ func TestEachRefusalIsLoadBearing(t *testing.T) {
 // for the real one.
 func TestPrefixMatchIsExact(t *testing.T) {
 	body := fmt.Sprintf("desk-tools-linux-amd64 t %s\ndesk-tools-source-notes t %s\n", fakeBinDigest, goodCommit)
-	f := newFixture(t, body, goodCommit, goodCommit[:7])
+	f := newFixture(t, body, goodCommit, goodCommit)
 	var out strings.Builder
 	err := verify(options{repoRoot: f.root, source: f.src, platform: "linux-amd64"}, f.stamp, &out)
 	if !deskkit.IsUnverifiable(err) {
@@ -398,7 +398,7 @@ func TestBinaryPinSpellings(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t, tc.pins, goodCommit, goodCommit[:7])
+			f := newFixture(t, tc.pins, goodCommit, goodCommit)
 			var out strings.Builder
 			err := verify(options{repoRoot: f.root, source: f.src, platform: tc.platform}, f.stamp, &out)
 			if got := deskkit.ExitCodeOf(err); got != tc.wantCode {

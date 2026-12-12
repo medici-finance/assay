@@ -357,6 +357,13 @@ func TestEvidenceFloorFailure(t *testing.T) {
 		want     bool // true = FAILS the floor
 	}{
 		{
+			// RunnerID from tools/desk/internal/runnertable.TestRunnerArtifact.
+			name: "native runner using a below-floor model",
+			evidence: "| # | Date | Runner |\n|---|------|--------|\n" +
+				"| 1 | 2026-07-09 | acp:sha256:f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d#claude-haiku-4.5 |",
+			want: true,
+		},
+		{
 			name: "a single row run only below the floor fails",
 			evidence: "| # | Date | Runner |\n|---|------|--------|\n" +
 				"| 1 | 2026-07-09 | haiku-verifier |",
