@@ -37,10 +37,9 @@ func verifyScratch(dir *os.Root) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 	sd, err := windows.GetSecurityInfo(windows.Handle(f.Fd()), windows.SE_FILE_OBJECT,
 		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
+	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
 	want, err := scratchSecurity()

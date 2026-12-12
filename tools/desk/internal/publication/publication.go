@@ -4,6 +4,7 @@ package publication
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,8 +34,7 @@ func Child(parent *os.Root, name string) (*os.Root, error) {
 		return nil, err
 	}
 	if opened, err := dir.Stat("."); err != nil || !os.SameFile(st, opened) {
-		dir.Close()
-		return nil, fmt.Errorf("%s changed while opening directory", name)
+		return nil, errors.Join(fmt.Errorf("%s changed while opening directory", name), err, dir.Close())
 	}
 	return dir, nil
 }
@@ -49,8 +49,11 @@ func Create(dir *os.Root, name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer dir.Remove(tmp)
-	return dir.Link(tmp, name)
+	err = dir.Link(tmp, name)
+	if cleanupErr := dir.Remove(tmp); cleanupErr != nil {
+		return errors.Join(err, cleanupErr)
+	}
+	return err
 }
 
 // Replace updates a regular file or creates a missing file. A caller editing an
@@ -63,15 +66,19 @@ func Replace(dir *os.Root, name string, data []byte, mode os.FileMode, original 
 	if err != nil {
 		return err
 	}
-	defer dir.Remove(tmp)
 	st, err := dir.Lstat(name)
-	if err != nil && !(original == nil && os.IsNotExist(err)) {
-		return err
+	switch {
+	case err != nil && (original != nil || !os.IsNotExist(err)):
+		return errors.Join(err, dir.Remove(tmp))
+	case st != nil && (!st.Mode().IsRegular() || original != nil && !os.SameFile(st, original)):
+		err = fmt.Errorf("%s must be a regular, unchanged file", name)
+	default:
+		err = dir.Rename(tmp, name)
 	}
-	if st != nil && (!st.Mode().IsRegular() || original != nil && !os.SameFile(st, original)) {
-		return fmt.Errorf("%s must be a regular, unchanged file", name)
+	if err != nil {
+		return errors.Join(err, dir.Remove(tmp))
 	}
-	return dir.Rename(tmp, name)
+	return nil
 }
 
 func stage(dir *os.Root, data []byte, mode os.FileMode) (string, error) {
@@ -87,8 +94,7 @@ func stage(dir *os.Root, data []byte, mode os.FileMode) (string, error) {
 		err = closeErr
 	}
 	if err != nil {
-		dir.Remove(name)
-		return "", err
+		return "", errors.Join(err, dir.Remove(name))
 	}
 	return name, nil
 }

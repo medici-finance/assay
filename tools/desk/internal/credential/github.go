@@ -630,14 +630,18 @@ func WriteTokenCache(path, token string, beforeRename func()) error {
 	return writeCredential(path, token, beforeRename)
 }
 
-func writeCredential(path, token string, beforeRename func()) error {
+func writeCredential(path, token string, beforeRename func()) (err error) {
 	dir := filepath.Dir(path)
 	tmpName := filepath.Join(dir, "."+filepath.Base(path)+"."+rand.Text()+".tmp")
 	st, err := writeNewPrivate(tmpName, token)
 	if err != nil {
 		return fmt.Errorf("prepare temporary file: %w", err)
 	}
-	defer os.Remove(tmpName)
+	defer func() {
+		if tmpName != "" {
+			err = errors.Join(err, os.Remove(tmpName))
+		}
+	}()
 	if beforeRename != nil {
 		beforeRename()
 	}
@@ -647,6 +651,7 @@ func writeCredential(path, token string, beforeRename func()) error {
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("rename temp over %s: %w", path, err)
 	}
+	tmpName = "" // The rename consumed the temporary name.
 	SyncDir(dir)
 	return verifyPrivatePath(path, false, st)
 }
@@ -673,8 +678,7 @@ func writeNewPrivate(path, content string) (os.FileInfo, error) {
 		err = closeErr
 	}
 	if err != nil {
-		os.Remove(path)
-		return nil, err
+		return nil, errors.Join(err, os.Remove(path))
 	}
 	return st, nil
 }
@@ -691,11 +695,10 @@ func verifyPrivatePath(path string, directory bool, want os.FileInfo) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
-		return fmt.Errorf("%s changed while opening", path)
+		return errors.Join(fmt.Errorf("%s changed while opening", path), err, f.Close())
 	}
-	return verifyPrivateHandle(f, directory)
+	return errors.Join(verifyPrivateHandle(f, directory), f.Close())
 }
 
 // writePerms records the granted permission map next to the token cache, 0600, through the

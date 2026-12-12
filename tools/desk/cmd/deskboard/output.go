@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"encoding/base32"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,7 +47,7 @@ func boardScratch() (string, error) {
 
 // Both report formats and both monitor artifacts use the same root and
 // no-replace publication. Open only a direct child of the trusted state path.
-func publishBoard(path string, data []byte) error {
+func publishBoard(path string, data []byte) (err error) {
 	state, err := deskkit.StateDir()
 	if err != nil {
 		return err
@@ -61,12 +62,12 @@ func publishBoard(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	defer func() { err = errors.Join(err, root.Close()) }()
 	dir, err := publication.Child(root, scratch)
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer func() { err = errors.Join(err, dir.Close()) }()
 	if err := verifyScratch(dir); err != nil {
 		return err
 	}

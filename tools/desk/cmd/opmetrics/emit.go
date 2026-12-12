@@ -30,6 +30,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -303,18 +304,19 @@ func WriteReport(root, date string, r Report) (string, []byte, error) {
 	}
 	for _, part := range []string{"docs", "reports", "daily", date} {
 		if err := dir.Mkdir(part, 0o755); err != nil && !os.IsExist(err) {
-			dir.Close()
-			return "", nil, err
+			return "", nil, errors.Join(err, dir.Close())
 		}
 		next, err := publication.Child(dir, part)
-		dir.Close()
 		if err != nil {
-			return "", nil, err
+			return "", nil, errors.Join(err, dir.Close())
+		}
+		if err := dir.Close(); err != nil {
+			return "", nil, errors.Join(err, next.Close())
 		}
 		dir = next
 	}
-	defer dir.Close()
-	if err := publication.Replace(dir, "opmetrics.json", raw, 0o644, nil); err != nil {
+	err = publication.Replace(dir, "opmetrics.json", raw, 0o644, nil)
+	if err = errors.Join(err, dir.Close()); err != nil {
 		return "", nil, fmt.Errorf("writing %s: %w", path, err)
 	}
 	return path, raw, nil

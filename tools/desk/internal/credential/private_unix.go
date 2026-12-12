@@ -3,6 +3,7 @@
 package credential
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"syscall"
@@ -16,11 +17,10 @@ func ensureCacheDirectory(dir string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	if err := f.Chmod(0o700); err != nil {
-		return err
+	if err = f.Chmod(0o700); err == nil {
+		err = verifyPrivateHandle(f, true)
 	}
-	return verifyPrivateHandle(f, true)
+	return errors.Join(err, f.Close())
 }
 
 func createPrivate(path string) (*os.File, error) {

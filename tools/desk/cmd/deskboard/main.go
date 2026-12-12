@@ -23,6 +23,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -440,8 +441,8 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 
 	if outPath != "" {
 		if err := publishBoard(outPath, rendered.Bytes()); err != nil {
-			logRun(sub, deskkit.ResultUnverifiable, "--out: "+err.Error())
-			fmt.Fprintln(stderr, "deskboard: --out:", err)
+			_, reportErr := fmt.Fprintln(stderr, "deskboard: --out:", err)
+			logRun(sub, deskkit.ResultUnverifiable, "--out: "+errors.Join(err, reportErr).Error())
 			return deskkit.ExitUnverifiable
 		}
 	}

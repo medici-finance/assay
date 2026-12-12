@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -340,23 +341,18 @@ func readCellEnvForEdit(envfile string) (*os.Root, os.FileInfo, []byte) {
 	}
 	st, err := dir.Lstat("cell.env")
 	if err != nil || !st.Mode().IsRegular() || filepath.Base(envfile) != "cell.env" {
-		dir.Close()
-		die("set: %s must be a regular file", envfile)
+		die("set: %v", errors.Join(fmt.Errorf("%s must be a regular file", envfile), err, dir.Close()))
 	}
 	f, err := dir.Open("cell.env")
 	if err != nil {
-		dir.Close()
-		die("set: cannot read %s: %v", envfile, err)
+		die("set: cannot read %s: %v", envfile, errors.Join(err, dir.Close()))
 	}
-	defer f.Close()
 	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
-		dir.Close()
-		die("set: %s changed while opening", envfile)
+		die("set: %v", errors.Join(fmt.Errorf("%s changed while opening", envfile), err, f.Close(), dir.Close()))
 	}
 	raw, err := io.ReadAll(f)
-	if err != nil {
-		dir.Close()
-		die("set: cannot read %s: %v", envfile, err)
+	if err = errors.Join(err, f.Close()); err != nil {
+		die("set: cannot read %s: %v", envfile, errors.Join(err, dir.Close()))
 	}
 	return dir, st, raw
 }
@@ -364,7 +360,6 @@ func readCellEnvForEdit(envfile string) (*os.Root, os.FileInfo, []byte) {
 // backupCellEnv writes one private copy before editing the configuration.
 func backupCellEnv(envfile string) string {
 	dir, _, raw := readCellEnvForEdit(envfile)
-	defer dir.Close()
 	stamp := time.Now().UTC()
 	name := "cell.env.bak-" + stamp.Format("20060102T150405Z")
 	err := publication.Create(dir, name, raw)
@@ -372,7 +367,7 @@ func backupCellEnv(envfile string) string {
 		name = "cell.env.bak-" + stamp.Format("20060102T150405.000000000Z")
 		err = publication.Create(dir, name, raw)
 	}
-	if err != nil {
+	if err = errors.Join(err, dir.Close()); err != nil {
 		die("set: cannot write %s: %v", name, err)
 	}
 	return filepath.Join(filepath.Dir(envfile), name)
@@ -406,7 +401,6 @@ func writeEnvKey(envfile, key, value string, force bool) string {
 // validated the pairs. It returns each key's previous value, in order.
 func writeEnvKeys(envfile string, kvs []string) []string {
 	dir, st, raw := readCellEnvForEdit(envfile)
-	defer dir.Close()
 	out := string(raw)
 	befores := make([]string, 0, len(kvs))
 	for _, kv := range kvs {
@@ -421,7 +415,8 @@ func writeEnvKeys(envfile string, kvs []string) []string {
 		out, before = rewriteEnvLine(out, key, stored)
 		befores = append(befores, before)
 	}
-	if err := publication.Replace(dir, "cell.env", []byte(out), st.Mode().Perm(), st); err != nil {
+	err := publication.Replace(dir, "cell.env", []byte(out), st.Mode().Perm(), st)
+	if err = errors.Join(err, dir.Close()); err != nil {
 		die("set: cannot write %s: %v", envfile, err)
 	}
 	return befores
@@ -458,8 +453,8 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
-	return publication.Replace(dir, filepath.Base(path), data, mode, nil)
+	err = publication.Replace(dir, filepath.Base(path), data, mode, nil)
+	return errors.Join(err, dir.Close())
 }
 
 // activeHarnessOf is the LAST `CELL_HARNESS=` line in a cell.env, or `claude` when the file
