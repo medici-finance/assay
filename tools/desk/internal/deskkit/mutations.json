@@ -33,10 +33,10 @@
       "new": "if _, ok := sriPayloadLen[alg]; ok && payload != \"\" {"
     },
     {
-      "name": "accept metadata without encrypted content",
+      "name": "drop the sops document MAC requirement (a pasted envelope alone is sanctioned)",
       "file": "internal/deskkit/sops.go",
       "old": "\tif !doc.payload || !doc.mac {",
-      "new": "\tif !doc.mac {"
+      "new": "\tif !doc.payload {"
     },
     {
       "name": "#2060 — drop the cite-never-quote remedy from the sops-block refusal (a writer is handed the bare refusal again)",
@@ -376,9 +376,9 @@
     },
     {
       "name": "drop the encrypted-CONTENT requirement (a bare sops footer becomes sanctioned)",
-      "file": "internal/deskkit/structured.go",
-      "old": "\t\tif !ok || m[0] < block.lo || m[1] > block.hi {",
-      "new": "\t\tif !ok || m[0] < block.hi {"
+      "file": "internal/deskkit/sops.go",
+      "old": "\tif !doc.payload || !doc.mac {",
+      "new": "\tif !doc.mac {"
     },
     {
       "name": "GitHub RefExists drops ValidateRefPath (a traversing ref reaches a URL; the namespace-escape golden + non-ref-path test redden)",
