@@ -309,6 +309,12 @@ The Go test runs the full 200-cell matrix and plants unexpected label text,
 changed label states, a false clean summary, an unrelated diagnostic, a changed
 exit code and changed plan bytes; each must produce a named divergence.
 
+On Linux without `/usr/bin/bwrap`, the six scrubbed `check` comparisons keep
+the oracle's active harness on PATH but make its probe return failure. The
+Go binary still has a working stub and must report the missing prerequisite
+through the same failed rows and exit status. Both transcripts remain intact.
+Setting `ASSAY_REQUIRE_BWRAP=1` makes the missing executable a fixture error.
+
 ## A pin outside the active harness namespace
 
 The intake-pin delivery (source `48f213f2e`) adds a post-write notice when

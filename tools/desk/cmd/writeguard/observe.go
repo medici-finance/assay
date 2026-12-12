@@ -52,6 +52,11 @@ func classifyCall(tool, target, cwd string) *classifiedCall {
 			Platform: platform, Cwd: cwd, Home: home, Env: env})}
 }
 
+func (c Config) policy() writepolicy.Policy {
+	return writepolicy.Policy{Profile: writepolicy.LegacyHook, SharedRoot: c.SharedRoot,
+		ProjectDir: c.ProjectDir, CwdTop: c.CwdTop, SentinelPath: c.SentinelPath, HookPath: c.HookPath}
+}
+
 func (c Config) evaluate(tool, target string) (Verdict, writepolicy.Outcome, observationStats) {
 	return c.evaluateWith(nil, tool, target)
 }
@@ -75,9 +80,8 @@ func (c Config) evaluateWith(call *classifiedCall, tool, target string) (Verdict
 		state = writepolicy.CalloutPending
 	}
 	in := writepolicy.Evaluation{Classified: cl, ClassificationID: cl.ID(),
-		Policy: writepolicy.Policy{Profile: writepolicy.LegacyHook, SharedRoot: c.SharedRoot,
-			ProjectDir: c.ProjectDir, CwdTop: c.CwdTop, SentinelPath: c.SentinelPath, HookPath: c.HookPath},
-		Claim: claim, Callout: writepolicy.CalloutObservation{State: state}}
+		Policy: c.policy(),
+		Claim:  claim, Callout: writepolicy.CalloutObservation{State: state}}
 	var stats observationStats
 	var calloutReason string
 	for {

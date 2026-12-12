@@ -2195,12 +2195,28 @@ func TestLoadedHookPathIsHumanOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := workerCfg()
-	cfg.HookPath = path
-	if v := cfg.CheckClaimSentinel("Write", path); !v.Block {
-		t.Fatal("loaded hook configuration must be human-only")
+	sharedRoot, wt := gitFixture(t)
+	t.Setenv("CLAUDE_PROJECT_DIR", wt)
+	cfg, err := observeConfig(sharedRoot, wt, wt)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if v := cfg.CheckClaimSentinel("Write", path+".example"); v.Block {
-		t.Fatal("unrelated sibling should be writable")
+	// The core also recognizes a fixed system path. Check the actual
+	// adapter input so that fallback cannot mask a missing observation.
+	if got := cfg.policy().HookPath; got == "" || got != path {
+		t.Fatalf("observed hook policy path = %q, want %q", got, path)
+	}
+	for _, target := range []string{path, path + ".example"} {
+		input, err := json.Marshal(map[string]any{"cwd": wt, "tool_name": "Write", "tool_input": fileToolInput{FilePath: target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := run(bytes.NewReader(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Block != (target == path) || (v.Block && !strings.Contains(v.Reason, "desk hooks configuration")) {
+			t.Fatalf("unexpected hook verdict for %q: %+v", target, v)
+		}
 	}
 }

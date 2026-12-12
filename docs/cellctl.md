@@ -673,6 +673,12 @@ directory and write the role's own index and administrative files, objects,
 refs and logs. The source checkout's files remain outside the sandbox. The
 shared Git configuration and hooks are read-only.
 
+The host prepares the role worktree before launch. Inside it, the role cannot
+register child worktrees or delete branches. Git needs to write the shared
+worktree registry or lock packed refs for those operations. A scrubbed
+worker-desk therefore cannot dispatch items that need their own worktrees.
+Perform branch cleanup outside the scrubbed session.
+
 With `CELL_GO_CACHE=on`, the role can write the managed build, module, GOPATH
 and temporary directories under the cell's own `go-cache`. An external
 `CELL_GO_CACHE_ROOT` stops the launch. Runtime files, the selected executable,
@@ -724,8 +730,9 @@ present only when the cell declares them; parity fixtures do not configure them.
 
 A configured cell-owned provider adds its endpoint, token and model aliases to the final
 harness environment only, after the secret-free launch plan. Herdr/provider launches
-set `ASSAY_COCKPIT=tmux` for child worktree handling. These additions never import host
-credentials; see the linked provisioning and lifecycle contract above.
+set `ASSAY_COCKPIT=tmux` to identify the private session. The role still cannot
+create child worktrees. These additions never import host credentials. See the
+linked provisioning and lifecycle contract above.
 
 `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are mutually exclusive — only the active harness's variable
 is ever exported. No `SSH_AUTH_SOCK`, no `GH_TOKEN`, no inherited `ANTHROPIC_*`, no `AWS_*`, and no
@@ -1355,9 +1362,9 @@ cockpit in its environment as `ASSAY_COCKPIT`:
 - The cell's value always wins over an `ASSAY_COCKPIT` the launching shell happened to carry.
 - `cellctl check <cell>` prints the value and the arm it selects on the line after the cockpit row:
   `ok    ASSAY_COCKPIT=tmux exported into every role window (worker-desk worktree arm: plain git worktree add, no cockpit CLI needed)`.
-- A scrubbed cell retains private tmux as process owner; an explicit Herdr setting
-  displays that session. Its child worktree handler uses tmux (plain git), as described
-  in the scrubbed provider/display contract.
+- A scrubbed cell retains private tmux as process owner. An explicit Herdr setting
+  displays that session. The [scrubbed process policy](#process-isolation) blocks
+  child worktree creation and branch deletion regardless of display.
 - An `--automate` run (below) carries no cockpit value; the cockpit launches it.
 
 With no cell at all, nothing exports `ASSAY_COCKPIT`, and the worker-desk step keeps its own

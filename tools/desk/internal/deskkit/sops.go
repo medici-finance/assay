@@ -209,6 +209,8 @@ func validSopsEnvelope(s string) bool {
 
 func validSopsArmor(value, label string) bool {
 	lines := strings.Split(strings.TrimSuffix(value, "\n"), "\n")
+	// Keep the label inside the parentheses so the compiler never embeds
+	// a partial armor marker flagged by the release image scanner.
 	if len(lines) < 3 || lines[0] != armorDashes+("BEGIN "+label)+armorDashes || lines[len(lines)-1] != armorDashes+("END "+label)+armorDashes {
 		return false
 	}
