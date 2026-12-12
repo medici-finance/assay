@@ -78,6 +78,11 @@ func TestHoldsRuleLookalike(t *testing.T) {
 		"h\u043elds rule DR-a/b", "holds rul\u0435 DR-a/b", "h\u00f3lds rule DR-a/b", "h0lds rule DR-a/b",
 		"hoIds rule DR-a/b", "\U0001d421\U0001d428\U0001d425\U0001d41d\U0001d42c rule DR-a/b",
 		"\u24d7olds rule DR-a/b", "hold\u0455 rule DR-a/b",
+		// A digit or symbol between the words is a separator, even one the
+		// fold or NFKD reads as a letter.
+		"holds5rule DR-a/b", "holds$rule DR-a/b", "holds|rule DR-a/b", "holds0rule DR-a/b",
+		"holds\u2122rule DR-a/b", "holds\u2460rule DR-a/b", "holds\u00b9rule DR-a/b", "holds\uff04rule DR-a/b",
+		"h\u043elds\u2122rule DR-a/b",
 	} {
 		if ref, cites := holdsRuleExpect(in); !cites || ref != "" {
 			t.Errorf("holdsRuleExpect(%q) = %q, %v; want a refused citation", in, ref, cites)

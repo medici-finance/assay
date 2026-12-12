@@ -142,14 +142,20 @@
     {
       "name": "compatibility and accented forms not normalised",
       "file": "ruleverify.go",
-      "old": "range norm.NFKD.String(expect) {",
-      "new": "range expect + string(norm.NFKD.String(\"\")) {"
+      "old": "for _, r := range norm.NFKD.String(expect) {",
+      "new": "for _, r := range expect {"
     },
     {
       "name": "cross-script lookalike letters not folded",
       "file": "ruleverify.go",
-      "old": "if c, ok := holdsRuleConfusable[r]; ok {",
-      "new": "if c, ok := holdsRuleConfusable[r]; false && ok {"
+      "old": "if c, ok := holdsRuleConfusable[r]; fold && ok {",
+      "new": "if c, ok := holdsRuleConfusable[r]; false && fold && ok {"
+    },
+    {
+      "name": "a digit or symbol between the words not a separator (letters-only reading dropped)",
+      "file": "ruleverify.go",
+      "old": "return holdsRuleRead(expect, false) || holdsRuleRead(expect, true)",
+      "new": "return holdsRuleRead(expect, true)"
     }
   ]
 }

@@ -101,30 +101,63 @@ func holdsRuleExpect(expect string) (ref string, cites bool) {
 // underscore, emphasis or a code span); an invisible format character
 // (zero-width space or joiner, soft hyphen, bidi mark) or a combining mark
 // anywhere; a compatibility form (fullwidth, mathematical or circled
-// letters); an accented letter; and a letter from another script, or a digit
-// or symbol, that is drawn like one of the letters of `holds rule`. Words that
-// an invisible character alone separates (`holds` U+200B `rule`) count as run
-// together. Such a cell that is not exactly the grammar is refused, so a
-// lookalike never runs as an ordinary row. Plain `holdsrule` in a cell with no
-// invisible character is not a citation.
+// letters); an accented letter; and a character from the fixed table
+// holdsRuleConfusable (a letter of another script, a digit or a symbol drawn
+// like one of the letters of `holds rule`). Words that an invisible character
+// alone separates (`holds` U+200B `rule`) count as run together. Such a cell
+// that is not exactly the grammar is refused, so a lookalike never runs as an
+// ordinary row. Plain `holdsrule` in a cell with no invisible character is not
+// a citation.
+//
+// The cell is read two ways, and a mention in either counts. In the first,
+// each letter is normalised (NFKD) and folded through the table, and every
+// character that is not a letter as written is a separator; on the letters of
+// `holds rule`, which NFKD and the table leave alone, this is the reading the
+// earlier plain match made, so normalising never narrows it. In the second,
+// the whole cell is normalised and folded, so a digit or symbol drawn like a
+// letter (`h0lds`) reads as that letter. A digit or symbol can stand for a
+// letter or between the words (`holds5rule`), so neither reading alone covers
+// both.
 func holdsRuleMention(expect string) bool {
+	return holdsRuleRead(expect, false) || holdsRuleRead(expect, true)
+}
+
+// holdsRuleRead reports whether one reading of expect names `holds rule`:
+// with whole set, the whole cell normalised and folded; otherwise only its
+// letters.
+func holdsRuleRead(expect string, whole bool) bool {
 	var b strings.Builder
 	hidden := false
-	// NFKD splits an accented letter into its base and a combining mark and
-	// takes a compatibility form (fullwidth, mathematical, circled) to the
-	// letter it is drawn from.
-	for _, r := range norm.NFKD.String(expect) {
+	emit := func(r rune, fold bool) {
 		if unicode.In(r, unicode.Cf, unicode.Mn, unicode.Me) {
 			hidden = true
-			continue
+			return
 		}
-		if c, ok := holdsRuleConfusable[r]; ok {
+		if c, ok := holdsRuleConfusable[r]; fold && ok {
 			r = c
 		}
 		if unicode.IsLetter(r) {
 			b.WriteRune(unicode.ToLower(r))
 		} else {
 			b.WriteByte(' ')
+		}
+	}
+	if whole {
+		// NFKD splits an accented letter into its base and a combining
+		// mark and takes a compatibility form (fullwidth, mathematical,
+		// circled) to the character it is drawn from.
+		for _, r := range norm.NFKD.String(expect) {
+			emit(r, true)
+		}
+	} else {
+		for _, r := range expect {
+			if !unicode.IsLetter(r) {
+				emit(r, false)
+				continue
+			}
+			for _, d := range norm.NFKD.String(string(r)) {
+				emit(d, true)
+			}
 		}
 	}
 	words := strings.Fields(b.String())

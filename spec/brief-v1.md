@@ -634,8 +634,8 @@ The body MUST contain a `## Verify` section with an executable table:
   span and nothing else in the cell. An Expect that names `holds rule` in any other
   spelling (another case, punctuation, markup or a no-break space between the words, an
   invisible format or combining character, fullwidth, mathematical or accented letters,
-  a letter of another script or a digit drawn like one of its letters) is refused as a
-  malformed citation, never run as an ordinary row. Its Command cell MUST be the same reference (as its
+  a letter, digit or symbol from the executor's fixed table of lookalikes of its letters)
+  is refused as a malformed citation, never run as an ordinary row. Its Command cell MUST be the same reference (as its
   command code span): the row names a rule, not a command, and an executor runs nothing
   the cell says. An executor resolves the reference at run time against the register at
   one stated commit, the register commit: a full 40-hex commit on the trunk branch's
