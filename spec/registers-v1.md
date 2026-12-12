@@ -823,6 +823,14 @@ alternatives:
   - "<a path not taken> — <why it was ruled out>"
 accepted:
   - "<a consequence accepted by taking this path>"
+rules:                                    # OPTIONAL — the record's rules as data
+  - id: <rule-id>
+    statement: "<one line: the rule>"
+    supersedes: ["DR-<slug>/<rule-id>"]   # OPTIONAL
+    check: "<pkg/path>:<TestName>"         # or a command line
+  - id: <rule-id>
+    statement: "<one line: the rule>"
+    judged: prose                         # no tool checks it yet; the verifier judges it
 ---
 
 <body: the decision, the constraint behind it, and what is explicitly not decided>
@@ -837,6 +845,15 @@ can rank its own backlog by blast radius:
 | `critical` | Getting this design wrong breaks a central product claim or cannot be walked back. |
 | `major` | Getting it wrong blocks a named user or forces an expensive rework, but a route back exists. |
 | `minor` | Getting it wrong is friction or cosmetics with a documented workaround. |
+
+**`rules` carries the record's rules as data.** A rule is one line a brief can be held to.
+Writing it in the record's frontmatter gives it a name a tool can cite, check and supersede;
+a rule that lives only in the prose body has none of those. A rule's global reference is
+`<DR-id>/<rule-id>`, for example `DR-example-record/one-line-rule`. Its `supersedes` list
+names the earlier rules it replaces. `check` names the tool that checks it; `judged: prose`
+says no tool checks it yet. A rule binds the same way in both cases, and a `judged: prose`
+rule is judged by the verifier. Section 7.3 gives the rules for the key and says when a rule
+takes effect.
 
 ### 7.3 Rules
 
@@ -861,6 +878,68 @@ can rank its own backlog by blast radius:
 - Append-only (section 3.1) and tombstone-withdrawal (section 3.3) are inherited: to
   retract a decision, keep the file and explain the reversal in the body; deleting it
   loses the record and trips the section 3.2 tombstone check.
+- `rules` is OPTIONAL. A record without it is valid and reads exactly as it did before the
+  key existed. When present it MUST be a list, and every entry MUST be a mapping that
+  satisfies all of these; each violation MUST be flagged, naming the record and the rule. A
+  value of the wrong YAML shape (`rules` that is not a list, an entry that is not a mapping,
+  a `statement` or `check` that is not a string, a `supersedes` that is not a list) is one of
+  those violations: it MUST be flagged on the record or rule it sits in, and it MUST NOT make
+  the rest of the register unreadable. A rule's keys are exactly `id`, `statement`,
+  `supersedes`, `check` and `judged`, each written out in the rule at most once. A repeated
+  key, a YAML merge key (`<<`) and any other key MUST each be flagged on the rule. A repeated
+  key MUST NOT silently take its later value: an implementation that keeps one keeps the
+  first, which is the one a reader of the record sees first. A YAML alias (`*name`) used as
+  the `rules` value, as an entry, as a key's value or as a `supersedes` item MUST be
+  flagged where it stands and MUST NOT be followed: one anchored mapping aliased many times
+  would otherwise multiply the lint's work and its report. An implementation MAY cap the
+  shape flags it lists for one rule, provided it reports how many more it found. A
+  record's top-level frontmatter keys MUST be written out: a top-level merge key (`<<`) or
+  a top-level key written as an alias MUST be flagged on the record, whether or not it
+  carries `rules`, because either can supply `rules` from text that does not sit under
+  `rules`. A key written with no value (`check:` or `check: ~`) is present with an empty
+  value, not absent:
+  - `id` MUST be present: 1–40 characters of `[a-z0-9-]`, starting and ending
+    alphanumeric, and unique within the record (not across the register). The id is
+    checked as written; surrounding whitespace makes it invalid, never trimmed. The rule's
+    global reference is `<DR-id>/<rule-id>`; it is the only form a record, a brief or a
+    tool uses to name a rule.
+  - `statement` MUST be present and MUST be one line: the rule itself.
+  - `supersedes` is OPTIONAL: a list of rule references, each `<DR-id>/<rule-id>`. Each
+    MUST resolve to exactly one rule in the register and MUST NOT name the rule itself, and
+    no chain of `supersedes` references may lead from a rule back to it (a cycle). A
+    reference that is malformed, names no record, names a record with no rule of that id,
+    or names a rule id that more than one rule answers to (two records sharing an id, or a
+    record repeating a rule id) MUST be flagged, and so MUST every rule in a cycle. Finding
+    the cycles MUST take time linear in the rules and references, and each rule's flag
+    MUST stay bounded however long its cycle is: name the cycle's size and write out only
+    part of it. A consumer that resolves a rule reference MUST treat every one of those outcomes as
+    naming no rule, never as a rule in force.
+  - Exactly ONE of `check` and `judged` MUST be present. `check` names how a tool checks
+    the rule: a Go test as `<pkg/path>:<TestName>`, or a command line. It MUST NOT be
+    empty and MUST be one line. `judged` MUST be the value `prose`: no tool checks the
+    rule yet, and the verifier judges it. A rule binds the same way whichever key it
+    carries.
+- **When a rule takes effect** is derived from the register, never written in it: it is the
+  earliest commit on the trunk branch's first-parent line in which the record's file
+  carries a rule with that id. A rule on a branch that has not landed is not yet in effect.
+  The record carries no effective-date field, because a typed date can disagree with
+  history, while the commit is something a consumer can read and check. Under the next rule
+  the derived commit is the one that landed the record. Whether a rule that has taken
+  effect is in force (the record's status and ruling, any later rule superseding it) is a
+  question for the consumer that applies rules. This derivation does not answer it.
+- **Rules are append-only with their record.** Section 3.1 permits amending an existing
+  entry "only for the transitions section 3.3 names (flipping a disposition or resolution,
+  and explaining why) and, for an incident, the additions section 4.6 names". Adding,
+  changing or removing a rule is neither. So a record that has landed on the trunk branch
+  MUST NOT gain, change or lose a rule in place:
+  - a new rule arrives in a new record;
+  - a rule is changed by a new record whose rule names the old one in `supersedes`;
+  - a rule that a landed record states only in prose is given a `rules:` entry by a new
+    record, which cites the earlier record in its body.
+
+  A record still in its pull request has not landed, and may carry `rules:` from the start.
+  The reference implementation does not yet compare a record's `rules:` with its landed
+  version (the section 3.1 SHOULD). Review is the control for an in-place rule edit today.
 
 ### 7.4 What this register does NOT establish
 
@@ -1066,6 +1145,20 @@ A conforming linter MUST:
     names only agent roles (`independence-unchecked`), or because a stamp is neither a
     real name nor the placeholder (`stamp-unparsed`). Neither is ever a pass. The gate
     binds to the parsed boolean value of `resolved`.
+14. Flag any DECISIONS entry whose OPTIONAL `rules:` list (section 7.3) holds a rule with
+    a missing, malformed or duplicate `id`, a missing or multi-line `statement`, both or
+    neither of `check` and `judged`, an empty or multi-line `check`, a `judged` value
+    other than `prose`, a `supersedes` entry that is malformed, names the rule itself, or
+    does not resolve to exactly one rule in the register, or a `supersedes` cycle; and any
+    `rules:` value of the wrong YAML shape, a YAML alias in the rules, a top-level merge key
+    or alias key in the record's frontmatter, or a rule key that is repeated, a merge key or
+    not one of the five, which is flagged on its record or rule
+    without following the alias and without making the register unreadable.
+    Each flag names the record and the rule, and quotes any id that breaks its grammar, so
+    record data never reaches lint output raw.
+    A record with no `rules:` MUST NOT be flagged for the absence. The reference
+    implementation implements this in `statusgen/decisionrules.go`, wired into `--lint`
+    through the DECISIONS register check.
 
 A conforming consumer of the REQUIREMENTS register that dereferences requirement ids on behalf
 of another record (section 6.6) MUST resolve them three-state and MUST NOT treat an unknown,
