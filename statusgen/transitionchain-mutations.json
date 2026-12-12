@@ -1,5 +1,5 @@
 {
-  "test": "go test . -run '^Test(TransitionChain|TransitionCombinedColumns|ChainRefusesForgedApproval|ChainRefusesReplayedApproval|ChainRefusesSkippedLink|ChainRefusesReorderedChain|ChainRefusesEditAfterApproval|ChainRoundTripNoop|ChainRoundTripRefusals|ChainRoundTripThenBump|ChainRoundTripBetweenLinks|ChainExecution|TransitionV1Unchanged)$' -count=1 -timeout 120s -failfast && go test . -run '^Test(AcceptanceTransition|TransitionExecution|TransitionCISkip|TransitionContext|ContextExecution|ProtectedRecordRun|ProtectedRecordRefusal|ProtectedRecordCredit|ExpectOnlyTransition|ExpectTransitionExecution|ExpectTransitionRefusals|ExpectScopeExecution|TransitionDeliveredPlaceholder|TransitionRootPaths|SnapshotApprovalContext|SnapshotOriginFailures|SnapshotInjectedOrigin|SnapshotRewriteFallback|AuthorityNeutralIncludes|GlobalIncludeApproval)$' -count=1 -timeout 240s",
+  "test": "go test . -run '^Test(TransitionChain|ChainVersionOnlyLink|ChainVersionOnlyLinkRefusals|TransitionCombinedColumns|ChainRefusesForgedApproval|ChainRefusesReplayedApproval|ChainRefusesSkippedLink|ChainRefusesReorderedChain|ChainRefusesEditAfterApproval|ChainRoundTripNoop|ChainRoundTripRefusals|ChainRoundTripThenBump|ChainRoundTripBetweenLinks|ChainExecution|TransitionV1Unchanged)$' -count=1 -timeout 120s -failfast && go test . -run '^Test(AcceptanceTransition|TransitionExecution|TransitionCISkip|TransitionContext|ContextExecution|ProtectedRecordRun|ProtectedRecordRefusal|ProtectedRecordCredit|ExpectOnlyTransition|ExpectTransitionExecution|ExpectTransitionRefusals|ExpectScopeExecution|TransitionDeliveredPlaceholder|TransitionRootPaths|SnapshotApprovalContext|SnapshotOriginFailures|SnapshotInjectedOrigin|SnapshotRewriteFallback|AuthorityNeutralIncludes|GlobalIncludeApproval)$' -count=1 -timeout 240s",
   "control": {
     "name": "drop per-link payload binding",
     "file": "acceptancetransition.go",
@@ -108,6 +108,24 @@
       "file": "acceptancetransition.go",
       "old": "case open && table == acceptedTable && v == acceptedVersion:",
       "new": "case open && func() bool { n := map[string]int{}; for _, l := range strings.Split(table, \"\\n\") { n[l]++ }; for _, l := range strings.Split(acceptedTable, \"\\n\") { n[l]-- }; for _, c := range n { if c != 0 { return false } }; return true }() && v == acceptedVersion:"
+    },
+    {
+      "name": "version-only ignores first parent bytes",
+      "file": "acceptancetransition.go",
+      "old": "versionOnly := chain != nil && delivered == amended && before == amended && divergence == amended",
+      "new": "versionOnly := chain != nil && delivered == amended && divergence == amended"
+    },
+    {
+      "name": "version-only ignores divergence base bytes",
+      "file": "acceptancetransition.go",
+      "old": "versionOnly := chain != nil && delivered == amended && before == amended && divergence == amended",
+      "new": "versionOnly := chain != nil && delivered == amended && before == amended"
+    },
+    {
+      "name": "version-only ignores prior link bytes",
+      "file": "acceptancetransition.go",
+      "old": "versionOnly := chain != nil && delivered == amended && before == amended && divergence == amended",
+      "new": "versionOnly := chain != nil && before == amended && divergence == amended"
     }
   ]
 }
