@@ -119,6 +119,8 @@ func TestOpenShellProof(t *testing.T) {
 		{`"row":2`, `"Row":2`}, {`"row":2`, `"row":2,"extra":true`}, {`"row":2`, `"row":null`},
 		{`"revision":"`, `"revision":"a`}, {testOpenShellEnrollment().Command, strings.Repeat("d", 64)}, {o.openShellBundle, strings.Repeat("B", 64)},
 		{"all example", "some example"}, {"7219778a", "ffffffff"}, {"@sha256:", "@"},
+		{`"row":2`, `"row":2.0`}, {`"row":2`, `"row":2e0`},
+		{"1899999999", `"1899999999"`}, {"1900000899", "9223372036854775808"},
 		{"1899999999", "1900000001"}, {"1900000899", "1900000900"}, {`"expires_at":1900000899,`, ""},
 	} {
 		bad := strings.Replace(raw, tc[0], tc[1], 1)

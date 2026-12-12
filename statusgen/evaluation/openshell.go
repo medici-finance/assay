@@ -1,6 +1,9 @@
 package evaluation
 
-import "encoding/json/v2"
+import (
+	"errors"
+	"strconv"
+)
 
 // OpenShellObservation is an unsigned result. It is never a witness record.
 type OpenShellObservation struct {
@@ -35,13 +38,56 @@ type OpenShellEnrollment struct {
 // DecodeOpenShellObservation reads the closed wire shape. Pickup checks its values against main.
 func DecodeOpenShellObservation(raw []byte) (OpenShellObservation, error) {
 	var p OpenShellObservation
-	err := json.Unmarshal(raw, &p, json.RejectUnknownMembers(true))
+	err := decodeOpenShellFields(raw, &p.Row, map[string]*string{
+		"schema": &p.Schema, "revision": &p.Revision, "producer": &p.Producer, "consumer": &p.Consumer,
+		"command_sha256": &p.Command, "bundle_sha256": &p.Bundle, "output": &p.Output,
+		"artifact_sha256": &p.Artifact, "image": &p.Image,
+	}, map[string]*int64{"observed_at": &p.Observed, "expires_at": &p.Expires})
 	return p, err
 }
 
 // DecodeOpenShellEnrollment decodes repository data separately from the untrusted result.
 func DecodeOpenShellEnrollment(raw []byte) (OpenShellEnrollment, error) {
 	var e OpenShellEnrollment
-	err := json.Unmarshal(raw, &e, json.RejectUnknownMembers(true))
+	err := decodeOpenShellFields(raw, &e.Row, map[string]*string{
+		"schema": &e.Schema, "namespace": &e.Namespace, "producer": &e.Producer, "producer_path": &e.ProducerPath,
+		"consumer": &e.Consumer, "consumer_path": &e.ConsumerPath, "class": &e.Class,
+		"command_sha256": &e.Command, "output": &e.Output,
+	}, nil)
 	return e, err
+}
+
+// Use the same strict JSON reader as witness records. Each name is required
+// exactly once, so a matching field count plus typed reads rejects extra keys.
+func decodeOpenShellFields(raw []byte, row *int, text map[string]*string, times map[string]*int64) error {
+	value, err := decodeJSON(raw)
+	if err != nil {
+		return err
+	}
+	obj, ok := value.(map[string]any)
+	if !ok || len(obj) != 1+len(text)+len(times) {
+		return errors.New("unexpected OpenShell fields")
+	}
+	number, ok := obj["row"].(jsonNumber)
+	if !ok {
+		return errors.New("expected numeric OpenShell row")
+	}
+	if *row, err = strconv.Atoi(string(number)); err != nil {
+		return err
+	}
+	for key, dst := range text {
+		if *dst, err = jsonStringField(obj, key); err != nil {
+			return err
+		}
+	}
+	for key, dst := range times {
+		number, ok := obj[key].(jsonNumber)
+		if !ok {
+			return errors.New("expected numeric OpenShell timestamp")
+		}
+		if *dst, err = strconv.ParseInt(string(number), 10, 64); err != nil {
+			return err
+		}
+	}
+	return nil
 }
