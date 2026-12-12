@@ -1300,3 +1300,17 @@ func TestKillSwitchIsHonoured(t *testing.T) {
 		t.Error("a disabled deskdispatch still ran a child process")
 	}
 }
+
+// regression: #8680
+func TestDispatchHelperCustody(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "helper")
+	if err := os.WriteFile(p, []byte("fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(p))
+	for _, name := range []string{p, "helper"} {
+		if _, err := dispatchExecutable(name); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}

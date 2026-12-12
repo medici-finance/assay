@@ -134,23 +134,31 @@ func TestPipeTreeCleanup(t *testing.T) {
 	t.Setenv("TMP", dir)
 	t.Setenv("TEMP", dir)
 	r := newFixtureRepo(t)
-	r.write("payload.txt", "synthetic payload")
+	r.write("go.mod", "module example.test/fixture\n\ngo 1.24\n")
+	r.write("payload.go", "package fixture\n")
 	r.commit("fixture")
+	r.write("payload.go", "package fixture\nvar Value = missingValue\n")
+	r.commit("compile failure")
 	for _, tc := range []struct {
 		name, tree, command string
 		want                int
 		materializeError    bool
 	}{
-		{"success", "HEAD", "cat payload.txt", 0, false},
-		{"command_error", "HEAD", "exit 7", 7, false},
-		{"archive_error", "missing-tree", "echo unexpected", 0, true},
+		{"success", "HEAD~1", mergeBuildProbe, 0, false},
+		{"command_error", "HEAD", mergeBuildProbe, 1, false},
+		{"archive_error", "missing-tree", mergeBuildProbe, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, out, err := execOverTree(r.dir, tc.tree, tc.command)
+			results, err := execOverTree(r.dir, tc.tree, tc.command)
+			result, ok := results["."]
+			if !tc.materializeError && !ok {
+				t.Fatal("missing root module result")
+			}
+			code, out := result.code, result.out
 			if (err != nil) != tc.materializeError || code != tc.want {
 				t.Fatalf("code=%d error=%v output=%s", code, err, out)
 			}
-			if tc.name == "success" && out != "synthetic payload" {
+			if tc.name == "command_error" && !strings.Contains(out, "missingValue") {
 				t.Fatalf("pipeline did not extract: %q", out)
 			}
 			paths, err := filepath.Glob(filepath.Join(dir, "statusgen-mergecheck-*"))
