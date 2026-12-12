@@ -203,9 +203,10 @@ func TestVerificationDefinitionMatrix(t *testing.T) {
 	t.Run("cmd-marker shared vectors", func(t *testing.T) {
 		var doc struct {
 			Vectors []struct {
-				Name   string  `json:"name"`
-				Cell   string  `json:"cell"`
-				Marked *string `json:"marked"`
+				Name    string  `json:"name"`
+				Cell    string  `json:"cell"`
+				Marked  *string `json:"marked"`
+				Refused bool    `json:"refused"`
 			} `json:"vectors"`
 		}
 		loadVectorTable(t, "cmd-marker-vectors.json", &doc)
@@ -223,6 +224,9 @@ func TestVerificationDefinitionMatrix(t *testing.T) {
 			want := CodeSpan(v.Cell)
 			if v.Marked != nil {
 				want = *v.Marked
+			}
+			if v.Refused {
+				want = ""
 			}
 			if got := VerifyCommand(v.Cell); got != want {
 				t.Errorf("%s: VerifyCommand(%q) = %q, want %q", v.Name, v.Cell, got, want)

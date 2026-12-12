@@ -264,26 +264,31 @@ func TestStageSourceTokenMutants(t *testing.T) {
 		if n := strings.Count(src, m.before); n != 1 {
 			t.Fatalf("%s: mutation anchor found %d times, want 1", m.name, n)
 		}
-		script := filepath.Join(t.TempDir(), "stage-source.sh")
-		putFile(t, script, strings.Replace(src, m.before, m.after, 1))
-		hit, other := custodyFailures(t, script), helperFailures(t, script)
-		if m.helper {
-			hit, other = other, hit
-		}
-		for _, w := range m.want {
-			found := false
-			for _, f := range hit {
-				found = found || strings.HasPrefix(f, w+": ")
+		// Each mutant runs its cases in its own temp dirs and environment, so
+		// the mutants run at the same time (#8639).
+		t.Run(m.name, func(t *testing.T) {
+			t.Parallel()
+			script := filepath.Join(t.TempDir(), "stage-source.sh")
+			putFile(t, script, strings.Replace(src, m.before, m.after, 1))
+			hit, other := custodyFailures(t, script), helperFailures(t, script)
+			if m.helper {
+				hit, other = other, hit
 			}
-			if !found {
-				t.Errorf("%s: case %s survived the mutant; failures were %q", m.name, w, hit)
+			for _, w := range m.want {
+				found := false
+				for _, f := range hit {
+					found = found || strings.HasPrefix(f, w+": ")
+				}
+				if !found {
+					t.Errorf("%s: case %s survived the mutant; failures were %q", m.name, w, hit)
+				}
 			}
-		}
-		if len(hit) != len(m.want) {
-			t.Errorf("%s: %d cases failed, want exactly %v: %q", m.name, len(hit), m.want, hit)
-		}
-		if len(other) != 0 {
-			t.Errorf("%s: the other site's cases failed too: %q", m.name, other)
-		}
+			if len(hit) != len(m.want) {
+				t.Errorf("%s: %d cases failed, want exactly %v: %q", m.name, len(hit), m.want, hit)
+			}
+			if len(other) != 0 {
+				t.Errorf("%s: the other site's cases failed too: %q", m.name, other)
+			}
+		})
 	}
 }
