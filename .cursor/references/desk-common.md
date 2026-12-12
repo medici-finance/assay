@@ -153,10 +153,12 @@ other pipeline stages remain independently readable. Inbox forwards the selected
 `PR_MONITOR_REVIEW_OBSERVATION` to that reader. This adapter requires the source
 change shipping with this recipe; v1.0.59 alone does not contain this new flag.
 
-The prior supported recipe remains: run the unselected event monitor, retain the
-independent classified `deskboard actions --delta --quiet` cadence, and plan with
-`reviewloop plan --actions ACTIONS --prs PRS` using unique scratch files from
-`deskboard actions --out ACTIONS` and `deskboard prs --out PRS`. Legacy dispatch
+For the legacy recipe, run the unselected event monitor and keep the independent
+`deskboard actions --delta --quiet` cadence. Run `deskboard scratch` once to create
+a private directory. Use fresh filenames in that directory for `deskboard actions
+--out ACTIONS` and `deskboard prs --out PRS`, then pass those same paths to
+`reviewloop plan --actions ACTIONS --prs PRS`. See the review-desk skill for the
+complete example and desk-shell.md §Scratch files for older tools. Legacy dispatch
 omits `--observation`, and legacy throughput omits `--review-observation`. Run only
 one recipe’s effects. Before rollback, retain outstanding findings/handles, invalidate
 new-mode artifacts and reconcile completed effects; a mode switch does not cancel a
