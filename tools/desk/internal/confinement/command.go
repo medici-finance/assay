@@ -12,6 +12,11 @@ import (
 	"strings"
 )
 
+const (
+	darwinSandbox = "/usr/bin/sandbox-exec"
+	linuxSandbox  = "/usr/bin/bwrap"
+)
+
 type Scope struct {
 	Worktree string
 	// A cell can use its own home and reach its configured provider.
@@ -70,12 +75,11 @@ func (s Scope) Command(argv []string) ([]string, error) {
 }
 
 func (s Scope) darwin(payload, roots []string) ([]string, error) {
-	const sandbox = "/usr/bin/sandbox-exec"
-	if _, err := exec.LookPath(sandbox); err != nil {
+	if _, err := exec.LookPath(darwinSandbox); err != nil {
 		return nil, err
 	}
 	// Parameters keep filesystem names out of the policy grammar.
-	args := []string{sandbox, "-D", "PROGRAM=" + payload[0]}
+	args := []string{darwinSandbox, "-D", "PROGRAM=" + payload[0]}
 	var profile strings.Builder
 	profile.WriteString(`(version 1)
 (deny default)
@@ -106,11 +110,10 @@ func (s Scope) darwin(payload, roots []string) ([]string, error) {
 }
 
 func (s Scope) linux(payload, roots []string) ([]string, error) {
-	const sandbox = "/usr/bin/bwrap"
-	if _, err := exec.LookPath(sandbox); err != nil {
+	if _, err := exec.LookPath(linuxSandbox); err != nil {
 		return nil, err
 	}
-	args := []string{sandbox, "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"}
+	args := []string{linuxSandbox, "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"}
 	ro := []string{"/bin", "/usr/bin", "/usr/lib", "/usr/lib64", "/lib", "/lib64", "/usr/share", "/usr/local/go", "/etc/ld.so.cache"}
 	if s.CellHome != "" {
 		args = append(args, "--share-net")
