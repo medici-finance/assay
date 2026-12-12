@@ -3499,7 +3499,14 @@ sweep.
 `deskwt prune --dry-run` writes nothing, anywhere: it uses git's own `worktree prune
 --dry-run` for the bookkeeping count, reports the locks `--reclaim-stale-locks` would
 retire without unlocking any of them, deletes no worktree, and writes no singleton stamp.
-It still REPORTS everything a real sweep would do.
+It still REPORTS everything a real sweep would do, and words it as a plan: the summary
+line leads with `deskwt prune --dry-run:` and reads "would remove 3 merged+clean
+worktrees", "locks-would-reclaim", "dead-session-would-reap",
+"stale-registrations-would-clear", "verify-parents-would-remove", `review_would_retire=`
+and "branches-gc-would-collect", never the performed-act form a real sweep prints. Holds
+read the same in both modes. A dry run deletes no branch, so its line carries no
+`branches-deleted` count. Its audit row records result `dryrun` and a detail that starts
+`dry-run:`, so a rehearsal never reads as a sweep that removed worktrees.
 
 ### Finished review checkouts
 
