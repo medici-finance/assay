@@ -9,6 +9,15 @@ description: Run the work-dispatch role of the process desk — keep a standing 
 **review-desk** (a separate window) reviews those PRs and flips them ready; **human:<name>** merges. Run it
 in its own window as a standing loop — ONE window at capacity replaces running two.
 
+**Division of work.** A worker builds, tests and repairs on its own PR. It never approves and
+never runs a ready verb. Marking an enrolled PR ready at the controller's request, after the
+worker's own recheck of enrollment, independent approval of the current head against the
+recorded base, and required CI for that head, is staged until graph-execution/25 ships. Today,
+review-desk flips every PR. A consumer brief picked up on a producer's delivery runs its first
+test against the landed delivery and records it, per
+[`consumer-handoff.md`](../../references/consumer-handoff.md). The roles and the routing rules
+are in [desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
+
 **The stream board is a derived, generated surface** — this
 desk opens the PR carrying its link trailer (`Brief: <stream>/<NN>`, or `Issue: #<N>` for
 issue-only work with no brief, or its resolving form `Fixes: #<N>` when merging should close the issue — never for an issue carrying `needs-decision` or `human-decided` (or any decision-gate issue): such work links with `Issue: #<N>` and the close stays on the human-only path); it never hand-edits a stream README's Briefs table.
@@ -937,8 +946,7 @@ A hit means exit cleanly (restart by `rm <flag>` + re-arm); never halt mid-dispa
   [`../../references/desk-common.md`](../../references/desk-common.md) §Driver-act runsheet entry.
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
-  standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`).
+  standing-authorized for every desk/loop** — the worker loop uses `deskpr create`.
   **The verify desk lands verdicts through the project's verdict-transcription lane** where the
   project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
   push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need

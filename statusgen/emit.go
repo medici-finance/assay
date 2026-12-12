@@ -559,7 +559,26 @@ func emit(streams []*Stream, findings []Finding, nu NextUp, ages map[string]stri
 			if p.DriveTerm > 0 {
 				score = fmt.Sprintf("%d + %d (drive:%s)", p.Score, p.DriveTerm, p.DriveSlug)
 			}
+			if p.ReceiptDigest != "" {
+				marker += " [receipt " + p.ReceiptDigest + "]"
+			}
 			w("| %s | %s — %s%s | %d | %s |", p.Stream.Name, p.Brief.Num, p.Brief.Title, marker, p.Brief.Wave, score)
+		}
+	}
+	// Waiting on a delivery (graph-execution/45): every todo consumer a handoff
+	// edge holds or admits. Absent when no brief declares `handoffs:`, so such a
+	// board is byte-identical to the pre-handoff generator.
+	if len(nu.DeliveryWaits) > 0 {
+		w("")
+		w("## Waiting on a delivery")
+		w("")
+		w("_A consumer whose producer declares a `handoffs:` entry for it starts from a consumer receipt for the producer's landed delivery, before the producer is verified. Each row is one handoff edge: the receipt digest and landing commit, or the one hold code and its owner. Offline the edge is could-not-check and the consumer waits as before._")
+		w("")
+		w("| Consumer | Producer | Receipt or hold | Owner | Next act |")
+		w("|---|---|---|---|---|")
+		for _, h := range nu.DeliveryWaits {
+			state, owner, next := deliveryWaitCells(h)
+			w("| %s | %s | %s | %s | %s |", h.Consumer, h.Producer, state, owner, next)
 		}
 	}
 

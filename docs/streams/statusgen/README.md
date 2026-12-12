@@ -377,8 +377,10 @@ and fixed-D execution/recording (I-1/I-3); /29 owns prospective review context a
 PR 4139 rather than a second preflight. /31 owns corroborated metadata, /38 bounded
 historical compatibility/backfill, and /35 the real active cohort/report.
 
-The current head is the pending FDV-SUBJECT/D/A and custody decisions plus /37's
-admission and binding work on top of /36's delivered reader; /36 owes its existing
+The current head is /37's admission and binding work on top of /36's delivered reader. The
+delivery-binding decisions (D1 to D3) and the fixed-delivery decisions (FDV-SUBJECT, FDV-HISTORY
+and FDV-REUSE, all approved 2026-12-09) are ruled, and /37 version 5 states the policy changes
+its I-2 slice applies; /36 owes its existing
 independent acceptance, not new implementation. /14's verified design is preserved. /27 (PR 4134), /28 (PR 4140)
 and /32 (PR 4137) have source implementations; their acceptance remains owed, and
 stale `todo` board cells do not justify rebuilding them.
