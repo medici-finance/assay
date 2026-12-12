@@ -408,7 +408,9 @@ func decisionRuleProblems(entries []decisionEntry, label func(decisionEntry) str
 			for _, msg := range r.shape {
 				add("%s (registers-v1 §7.3)", msg)
 			}
-			if r.shapeMore > 0 {
+			if r.shapeMore == 1 {
+				add("and 1 more shape problem, not listed (registers-v1 §7.3)")
+			} else if r.shapeMore > 1 {
 				add("and %d more shape problems, not listed (registers-v1 §7.3)", r.shapeMore)
 			}
 			if r.notMapping {
