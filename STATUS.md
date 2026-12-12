@@ -201,7 +201,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | derived-board | 04 | implemented | 3250 | 2 | 26d | driver | human action, cite #1175 | — | — |
 | windows-port | 03 [exec:strong] | implemented | 3250 | 4 | 26d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | milestone-support | 09 [exec:strong] | implemented | 3160 | 4 | 17d | driver | close the sign-off card | — | — |
-| desk-containers | 35 [exec:strong] | implemented | 3000 | 4 | 21h | driver | human action, cite medici-finance/assay#6615 | — | — |
+| desk-containers | 35 [exec:strong] | implemented | 3000 | 4 | 23h | driver | human action, cite medici-finance/assay#6615 | — | — |
 | desktools-v2 | 60 [exec:strong] | implemented | 2750 | 3 | 26d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | forge-neutral | 09 [exec:strong] | implemented | 2750 | 1 | 26d | driver | resolve the recorded blocker before sign-off: hold (check-definition), cite medici-finance/assay#1281 | — | — |
 | forge-neutral | 13 [exec:strong] | implemented | 2750 | 1 | 26d | driver | resolve the recorded blocker before sign-off: hold (environment), cite medici-finance/assay#1800 | — | — |
@@ -277,7 +277,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 48 [exec:strong] | implemented | 2230 | 2 | 24d | worker | fix, cite medici-finance/assay#6977 | — | — |
 | intake-class-routing | 04 [exec:strong] | implemented | 2230 | 0 | 24d | worker | fix, cite medici-finance/assay#6099 | — | — |
 | intake-class-routing | 05 | implemented | 2230 | 0 | 24d | worker | fix, cite medici-finance/assay#7068 | — | — |
-| intake-class-routing | 02 [exec:strong] | implemented | 2160 | 0 | 16d | worker | fix, cite medici-finance/assay#7803 | — | — |
+| intake-class-routing | 02 [exec:strong] | implemented | 2160 | 0 | 17d | worker | fix, cite medici-finance/assay#7803 | — | — |
 | desktools-go-git | 05 | implemented | 1750 | 1 | 26d | worker | fix, cite medici-finance/assay#8272 | — | — |
 | desktools-go-git | 06 | verified | 1750 | 1 | 26d | worker | fix, cite medici-finance/assay#2337 | 2026-10-30 assay-verifier-app[bot] @ 40925e8233c8 (forge-identity) | — |
 | desktools-v2 | 19 [exec:strong] | implemented | 1750 | 1 | 26d | worker | fix, cite medici-finance/assay#6811 | — | — |
@@ -372,7 +372,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | build-less-brittle | 05 [exec:strong] | verified | 4250 | 2 | 26d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ fe2217521989 (claude-opus-5-5) | — |
 | build-less-brittle | 06 [exec:strong] | verified | 4250 | 2 | 26d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ d6662bbc6b4f (claude-opus-5-5) | — |
 | statusgen | 22 [exec:strong] | verified | 4250 | 6 | 26d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 4b15482af5c6 (claude-opus-5-5) | — |
-| graph-execution | 45 [exec:strong] | implemented | 4000 | 4 | 34h | verify runner | none | — | — |
+| graph-execution | 45 [exec:strong] | implemented | 4000 | 4 | 36h | verify runner | none | — | — |
 | build-less-brittle | 09 [exec:strong] | verified | 3750 | 1 | 26d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ fe2217521989 (claude-opus-5-5) | — |
 | build-less-brittle | 11 [exec:strong] | verified | 3750 | 1 | 26d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ ecb8c74a4ae8 (claude-opus-5-5) | — |
 | harness-portability | 06 [exec:strong] | verified | 3750 | 5 | 26d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ bed1a31ba875 (claude-opus-5-5) | — |
@@ -420,8 +420,8 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | harness-portability | 13 [exec:strong] | implemented | 1250 | 0 | 26d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 15 [exec:strong] | implemented | 1250 | 0 | 26d | verify-desk | dispatch one judge | — | — |
 | desk-tools | 30 [exec:strong] | implemented | 1160 | 0 | 17d | verify-desk | dispatch one judge | — | — |
-| desk-tools | 55 [exec:strong] | implemented | 1100 | 0 | 10d | verify-desk | triage, then re-bucket | — | — |
-| desk-tools | 53 [exec:strong] | implemented | 1000 | 0 | 28h | verify-desk | dispatch one judge | — | — |
+| desk-tools | 55 [exec:strong] | implemented | 1100 | 0 | 11d | verify-desk | triage, then re-bucket | — | — |
+| desk-tools | 53 [exec:strong] | implemented | 1000 | 0 | 31h | verify-desk | dispatch one judge | — | — |
 
 ### Could-not-check (3)
 
@@ -459,7 +459,7 @@ _Deliberately WIDER than `--signoff-digest`: this counts every `gate: human` bri
 | verification-handoff | 26d | 01 |
 | windows-port | 26d | 03 |
 | tool-refactoring | 21d | 06 |
-| intake-class-routing | 16d | 02 |
+| intake-class-routing | 17d | 02 |
 | verifyrun-services | 5d | 02 |
 
 ## Unresolved findings
