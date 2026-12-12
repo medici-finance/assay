@@ -28,11 +28,6 @@ package main
 //   - cleartext http, a remote-helper `<transport>::<address>`, or any other transport.
 //   - an https URL naming a different repo than the fetch origin.
 //
-// The ONE other admitted shape is a LOCAL destination (a `file://` URL or an absolute path).
-// It reaches no forge and presents no identity or credential to anyone, so the custody question
-// this gate answers does not arise; the offline test fixtures push to a local bare repository
-// through exactly that shape.
-
 import (
 	"fmt"
 	"path/filepath"
@@ -181,6 +176,9 @@ func urlHost(u string) string {
 	return strings.ToLower(rest)
 }
 
+// Only offline fixtures install a local transport. No configuration sets this.
+var localPushFixture func(string) bool
+
 // pushDestinationGate is the push-destination gate for create and update. It runs after
 // preflight (which decided repo from the fetch URL) and before the token mint, so a
 // mis-configured remote costs no network round trip. It is not wired into `edit`, which pushes
@@ -207,7 +205,7 @@ func pushDestinationGate(dir, verb, repo, fetchURL string) error {
 	case len(dests) > 1:
 		reason = fmt.Sprintf("git resolves origin's push URL list to %d values, and `git push` pushes to EVERY "+
 			"one of them — deskpr pushes to exactly one", len(dests))
-	case kinds[0] == pushLocal:
+	case kinds[0] == pushLocal && localPushFixture != nil && localPushFixture(dests[0]):
 		return nil
 	case kinds[0] != pushHTTPS:
 		reason = "the one push destination git resolves is not an https URL"

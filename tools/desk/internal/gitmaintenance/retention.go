@@ -18,7 +18,11 @@ func effectiveReflogRecovery(ctx context.Context, repo string) (map[string]strin
 		"gc.reflogexpire":            "90 days (Git default)",
 		"gc.reflogexpireunreachable": "30 days (Git default)",
 	}
-	argv := []string{"git", "-c", "protocol.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+	git, err := resolveGit()
+	if err != nil {
+		return nil, err
+	}
+	argv := []string{git, "-c", "protocol.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
 		"config", "--null", "--get-regexp", `^gc(\..*)?\.reflogexpire(unreachable)?$`}
 	env := append(refCASEnv(os.Environ()), "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 	var stdout, stderr boundedBuffer

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"gopkg.in/yaml.v3"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,18 +10,19 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// plantHooks writes hooks.yaml into the desk-tools state dir (<HOME>/.config/assay), the ONE
-// place hooks are read from. withEnv() sets HOME to a fresh temp dir, so this is that
-// session's state dir. Call it AFTER withEnv.
+// Supply operator-approved hooks without touching host configuration.
 func plantHooks(t *testing.T, body string) {
 	t.Helper()
-	dir := filepath.Join(os.Getenv("HOME"), ".config", "assay")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	var hooks deskkit.Hooks
+	if err := yaml.Unmarshal([]byte(body), &hooks); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "hooks.yaml"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	old := runLifecycleHook
+	runLifecycleHook = hooks.Run
+	t.Cleanup(func() { runLifecycleHook = old })
+	plan := lifecyclePlan
+	lifecyclePlan = func(name string) (string, error) { return hooks.DryRunLine(name), nil }
+	t.Cleanup(func() { lifecyclePlan = plan })
 }
 
 // TestAfterCreateRunsOnceForNewPath (Verify row 6): the after_create hook runs exactly once

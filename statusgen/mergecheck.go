@@ -141,8 +141,8 @@ var ciInvokedPrefixes = []string{".github/scripts/", ".github/actions/", ".githu
 // below are exactly the ones that produced the incidents this tool exists for. No silent
 // caps: if a shape is not on this list and not probed, that is a bug in this list.
 var blindSpots = []string{
-	"TYPE- AND SIGNATURE-LEVEL collisions (the emit() arity case) unless --exec runs a build over the merged tree. Without --exec, nothing here compiles anything.",
-	"BEHAVIOURAL collisions — two changes that compile and contradict each other at runtime. No probe here executes the merged program's logic beyond whatever --exec runs.",
+	"TYPE- AND SIGNATURE-LEVEL collisions (the emit() arity case) unless --probe runs a build over the merged tree. Without --probe, nothing here compiles anything.",
+	"BEHAVIOURAL collisions — two changes that compile and contradict each other at runtime. No probe here executes the merged program's logic beyond whatever --probe runs.",
 	"SEMANTIC collisions in any hand-maintained namespace other than docs/brief-rules.md rule numbers: issue/finding IDs, board rows, config keys, generated-artifact contents.",
 	"Collisions with a PR that is OPEN but NOT YET MERGED. The trial merge is against the base ref only; two open PRs that collide with each other are invisible until the first one lands.",
 	"APPROVAL currency — see the file header. The available signal (review commit_id) has been observed once to disagree with the head named in a review body, and the direction and frequency of that error are unmeasured, so it is not a sound staleness signal in either direction and is reported as could-not-check rather than measured.",
@@ -267,7 +267,7 @@ func fileInTree(root, tree, path string) (string, bool, error) {
 }
 
 // materializeTree extracts a tree into dir so a command can be run over it. Used only by
-// --exec; without it nothing is ever written outside the object database.
+// --probe; without it nothing is ever written outside the object database.
 func materializeTree(root, tree, dir string) error {
 	archive := exec.Command("git", "-C", root, "archive", "--format=tar", tree)
 	untar := exec.Command("tar", "-x", "-C", dir)
@@ -310,15 +310,14 @@ func materializeCommands(tree string, archive, untar *exec.Cmd) error {
 	return nil
 }
 
-// execOverTree runs cmdline with `sh -c` inside a fresh extraction of tree. Returns the
-// exit code and the combined output.
-//
-// SECURITY. This executes a command the OPERATOR typed on their own command line, over a
-// tree they are already merging into their own branch. That is a different exposure from
-// verifyrun's (shell lifted out of a markdown file an author controls): there is no
-// attacker-authored string on this path. It is still opt-in and never reachable from
-// --lint, which is offline and side-effect-free.
-func execOverTree(root, tree, cmdline string) (int, string, error) {
+// Only a named build probe can run over the materialized tree. Its argv is
+// supplied here, independently of both the caller and the merged files.
+const mergeBuildProbe = "go-build"
+
+func execOverTree(root, tree, probe string) (int, string, error) {
+	if probe != mergeBuildProbe {
+		return 0, "", fmt.Errorf("unsupported merge probe %q", probe)
+	}
 	dir, err := os.MkdirTemp("", "statusgen-mergecheck-")
 	if err != nil {
 		return 0, "", err
@@ -327,7 +326,7 @@ func execOverTree(root, tree, cmdline string) (int, string, error) {
 	if err := materializeTree(root, tree, dir); err != nil {
 		return 0, "", err
 	}
-	cmd := exec.Command("sh", "-c", cmdline)
+	cmd := exec.Command("go", "build", "./...")
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -347,9 +346,14 @@ func runMergecheck(args []string, stdout, stderr io.Writer) int {
 	root := fs.String("root", ".", "repository root to check")
 	base := fs.String("base", defaultMergecheckBase, "base ref the branch will merge into — spell it in full (see defaultMergecheckBase)")
 	head := fs.String("head", "HEAD", "the branch head to re-check")
-	execCmd := fs.String("exec", "", "command to run over the trial-merged tree (e.g. \"cd statusgen && go build ./...\"); without it, compile-level collisions are invisible")
+	probe := fs.String("probe", "", "optional build probe: go-build (runs go build ./... in the tree root)")
 	doFetch := fs.Bool("fetch", false, "run `git fetch origin` first — otherwise the base is only as current as the last fetch")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	if *probe != "" && *probe != mergeBuildProbe || fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "mergecheck: expected --probe go-build and no positional arguments")
 		return 2
 	}
 
@@ -481,35 +485,35 @@ func runMergecheck(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	// ── Probe 4: --exec over the merged tree, with the same merge-introduced /
+	// ── Probe 4: --probe over the merged tree, with the same merge-introduced /
 	// pre-existing split. This is the only probe that can see a compile-level
 	// collision such as the emit() arity case.
-	if *execCmd == "" {
-		notices = append(notices, "no --exec given: NOTHING WAS COMPILED. The emit() arity class of collision is not covered by this run.")
+	if *probe == "" {
+		notices = append(notices, "no --probe given: NOTHING WAS COMPILED. The emit() arity class of collision is not covered by this run.")
 	} else {
-		code, out, xerr := execOverTree(absRoot, tm.Tree, *execCmd)
+		code, out, xerr := execOverTree(absRoot, tm.Tree, *probe)
 		if xerr != nil {
-			unknown = append(unknown, fmt.Sprintf("--exec probe: the merged tree could not be materialised or run: %v", xerr))
+			unknown = append(unknown, fmt.Sprintf("build probe: the merged tree could not be materialised or run: %v", xerr))
 		} else if code == 0 {
-			p("checked-clean: `%s` exits 0 over the merged tree.", *execCmd)
+			p("checked-clean: `%s` exits 0 over the merged tree.", *probe)
 		} else {
 			headTree, terr := gitOut(absRoot, "rev-parse", headSHA+"^{tree}")
 			if terr != nil {
-				unknown = append(unknown, fmt.Sprintf("--exec probe: the command failed over the merged tree (exit %d) but the head tree could not be resolved, so merge-introduced and pre-existing cannot be told apart: %v", code, terr))
+				unknown = append(unknown, fmt.Sprintf("build probe: the command failed over the merged tree (exit %d) but the head tree could not be resolved, so merge-introduced and pre-existing cannot be told apart: %v", code, terr))
 			} else {
-				headCode, _, herr := execOverTree(absRoot, headTree, *execCmd)
+				headCode, _, herr := execOverTree(absRoot, headTree, *probe)
 				switch {
 				case herr != nil:
-					unknown = append(unknown, fmt.Sprintf("--exec probe: the command failed over the merged tree (exit %d) but could not be run over the head tree, so the two cannot be told apart: %v", code, herr))
+					unknown = append(unknown, fmt.Sprintf("build probe: the command failed over the merged tree (exit %d) but could not be run over the head tree, so the two cannot be told apart: %v", code, herr))
 				case headCode == 0:
 					failed = append(failed, fmt.Sprintf(
 						"MERGE-INTRODUCED: `%s` exits 0 on your head and %d over the merged tree.\n"+
 							"    Your branch is correct and the COMBINATION is not — this is the emit() arity class.\n"+
-							"    Output:\n%s", *execCmd, code, indent(out, "      ")))
+							"    Output:\n%s", *probe, code, indent(out, "      ")))
 				default:
 					notices = append(notices, fmt.Sprintf(
 						"PRE-EXISTING: `%s` exits %d over the merged tree and %d on your head alone. The merge is not the cause.",
-						*execCmd, code, headCode))
+						*probe, code, headCode))
 				}
 			}
 		}

@@ -456,7 +456,7 @@ func runAdd(o addOpts) (err error) {
 
 	// --dry-run: report the after_create hook plan and touch nothing (no claim, no worktree).
 	if *dryRun {
-		line, herr := deskkit.HookDryRunLine(deskkit.HookAfterCreate)
+		line, herr := lifecyclePlan(deskkit.HookAfterCreate)
 		if herr != nil {
 			return herr
 		}
@@ -732,7 +732,7 @@ func runAdd(o addOpts) (err error) {
 	// guard, so this is always a fresh path). FATAL failure class: a hook that fails ABORTS
 	// creation, so the just-made worktree is rolled back rather than left half-provisioned
 	// with, e.g., no credential helper. The hook runs with cwd = the new worktree.
-	if _, herr := deskkit.RunHook(deskkit.HookAfterCreate, deskkit.HookEnv{
+	if _, herr := runLifecycleHook(deskkit.HookAfterCreate, deskkit.HookEnv{
 		RunKey: name, Worktree: resolvePath(target), Repo: repo,
 	}); herr != nil {
 		return deskkit.Unverifiable("after_create hook failed at "+target, herr)
@@ -787,7 +787,7 @@ func runRemove(o removeOpts) (err error) {
 
 	// --dry-run: report the before_remove hook plan and touch nothing.
 	if *dryRun {
-		line, herr := deskkit.HookDryRunLine(deskkit.HookBeforeRemove)
+		line, herr := lifecyclePlan(deskkit.HookBeforeRemove)
 		if herr != nil {
 			return herr
 		}
@@ -998,7 +998,7 @@ func runRemove(o removeOpts) (err error) {
 	// caller asked to remove). The hook runs with cwd = the worktree about to be removed.
 	// The repo is read BEFORE the delete: dir may be the home itself (#4272), gone after it.
 	ac.repo = repoOrEmpty(dir)
-	if _, herr := deskkit.RunHook(deskkit.HookBeforeRemove, deskkit.HookEnv{
+	if _, herr := runLifecycleHook(deskkit.HookBeforeRemove, deskkit.HookEnv{
 		RunKey: filepath.Base(rt), Worktree: rt, Repo: ac.repo,
 	}); herr != nil {
 		fmt.Fprintln(os.Stderr, "deskwt: before_remove hook failed (deletion proceeds): "+herr.Error())
@@ -1222,3 +1222,6 @@ func targetGitStatus(rt string) (string, error) {
 	}
 	return string(out), nil
 }
+
+var runLifecycleHook = deskkit.RunHook
+var lifecyclePlan = deskkit.HookDryRunLine

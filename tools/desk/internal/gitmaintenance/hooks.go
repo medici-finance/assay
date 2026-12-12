@@ -12,11 +12,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
+
+var resolveGit = deskkit.SystemGit
 
 // CheckHooks includes effective global and worktree settings while dropping
 // inherited GIT_* command/config injection. It writes neither config nor locks.
@@ -86,15 +87,12 @@ func hookRead(ctx context.Context, dir, common, operation string, start func(con
 	default:
 		panic("unaudited maintenance hook inspection")
 	}
-	env := make([]string, 0, len(os.Environ())+4)
-	for _, value := range os.Environ() {
-		key, _, _ := strings.Cut(value, "=")
-		if !strings.HasPrefix(strings.ToUpper(key), "GIT_") {
-			env = append(env, value)
-		}
+	git, err := resolveGit()
+	if err != nil {
+		return deskkit.ToolRun{Err: err, Stderr: err.Error(), ExitCode: deskkit.ExitUnverifiable}
 	}
-	env = append(env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
-	return deskkit.Run(deskkit.ToolCall{Name: "git", Args: args, Dir: dir, Env: env,
+	env := indexEnv(os.Environ())
+	return deskkit.Run(deskkit.ToolCall{Name: git, Args: args, Dir: dir, Env: env,
 		Start: func(name string, argv ...string) *exec.Cmd {
 			cmd := start(ctx, name, argv...)
 			cmd.WaitDelay = time.Second
