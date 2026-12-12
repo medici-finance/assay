@@ -142,20 +142,32 @@
     {
       "name": "compatibility and accented forms not normalised",
       "file": "ruleverify.go",
-      "old": "for _, r := range norm.NFKD.String(expect) {",
-      "new": "for _, r := range expect {"
+      "old": "for _, d := range norm.NFKD.String(string(r)) {",
+      "new": "for _, d := range norm.NFC.String(string(r)) {"
     },
     {
       "name": "cross-script lookalike letters not folded",
       "file": "ruleverify.go",
-      "old": "if c, ok := holdsRuleConfusable[r]; fold && ok {",
-      "new": "if c, ok := holdsRuleConfusable[r]; false && fold && ok {"
+      "old": "if c, ok := holdsRuleConfusable[r]; normalised && ok {",
+      "new": "if c, ok := holdsRuleConfusable[r]; false && normalised && ok {"
     },
     {
       "name": "a digit or symbol between the words not a separator (letters-only reading dropped)",
       "file": "ruleverify.go",
       "old": "return holdsRuleRead(expect, false) || holdsRuleRead(expect, true)",
       "new": "return holdsRuleRead(expect, true)"
+    },
+    {
+      "name": "a word an invisible character joined to its neighbour not matched",
+      "file": "ruleverify.go",
+      "old": "regexp.MustCompile(`holds ?rule`)",
+      "new": "regexp.MustCompile(`\\bholds ?rules?\\b`)"
+    },
+    {
+      "name": "a digit or symbol for a letter and between the words not matched",
+      "file": "ruleverify.go",
+      "old": "case softened && holdsRuleSoftRe.MatchString(w):",
+      "new": "case false && softened && holdsRuleSoftRe.MatchString(w):"
     }
   ]
 }

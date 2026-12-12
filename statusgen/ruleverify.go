@@ -103,73 +103,92 @@ func holdsRuleExpect(expect string) (ref string, cites bool) {
 // anywhere; a compatibility form (fullwidth, mathematical or circled
 // letters); an accented letter; and a character from the fixed table
 // holdsRuleConfusable (a letter of another script, a digit or a symbol drawn
-// like one of the letters of `holds rule`). Words that an invisible character
-// alone separates (`holds` U+200B `rule`) count as run together. Such a cell
-// that is not exactly the grammar is refused, so a lookalike never runs as an
-// ordinary row. Plain `holdsrule` in a cell with no invisible character is not
-// a citation.
+// like one of the letters of `holds rule`). Such a cell that is not exactly
+// the grammar is refused, so a lookalike never runs as an ordinary row.
 //
 // The cell is read two ways, and a mention in either counts. In the first,
 // each letter is normalised (NFKD) and folded through the table, and every
-// character that is not a letter as written is a separator; on the letters of
-// `holds rule`, which NFKD and the table leave alone, this is the reading the
-// earlier plain match made, so normalising never narrows it. In the second,
-// the whole cell is normalised and folded, so a digit or symbol drawn like a
-// letter (`h0lds`) reads as that letter. A digit or symbol can stand for a
-// letter or between the words (`holds5rule`), so neither reading alone covers
-// both.
+// other character as written is a separator except an invisible or combining
+// mark, which is dropped; on the letters of `holds rule`, which NFKD and the
+// table leave alone, this is the reading the earlier plain match made, so
+// normalising never narrows it. In the second, the whole cell is normalised
+// and folded, so a digit or symbol drawn like a letter (`h0lds`) reads as
+// that letter. A digit or symbol can stand for a letter or between the words
+// (`holds5rule`), so neither reading alone covers both.
+//
+// In either reading the words are `holds` then `rule` or `rules`. Where a
+// character was dropped as invisible, `holds rule` anywhere in the letters
+// counts, the space optional, since the dropped character may have joined a
+// word to its neighbour (`x` U+200B `holds rule`, or an enclosing mark where
+// the earlier plain match read a separator). Where the second reading
+// turned a digit or symbol into a letter, one word of `holds`, any one
+// letter, then `rule` or `rules` counts (`h0lds5rule`). Plain `holdsrule`,
+// with neither, is not a citation.
 func holdsRuleMention(expect string) bool {
 	return holdsRuleRead(expect, false) || holdsRuleRead(expect, true)
 }
+
+var (
+	// holdsRuleHiddenRe is the mention in a reading that dropped an
+	// invisible character: anywhere in the letters, the space optional.
+	holdsRuleHiddenRe = regexp.MustCompile(`holds ?rule`)
+	// holdsRuleSoftRe is the mention in a reading that turned a digit or
+	// symbol into a letter: one word, with one letter between the two.
+	holdsRuleSoftRe = regexp.MustCompile(`^holds.rules?$`)
+)
 
 // holdsRuleRead reports whether one reading of expect names `holds rule`:
 // with whole set, the whole cell normalised and folded; otherwise only its
 // letters.
 func holdsRuleRead(expect string, whole bool) bool {
 	var b strings.Builder
-	hidden := false
-	emit := func(r rune, fold bool) {
+	hidden, softened := false, false
+	// emit writes one character of the reading and reports whether it
+	// wrote a letter. A normalised character is folded through the table.
+	emit := func(r rune, normalised bool) bool {
 		if unicode.In(r, unicode.Cf, unicode.Mn, unicode.Me) {
 			hidden = true
-			return
+			return false
 		}
-		if c, ok := holdsRuleConfusable[r]; fold && ok {
+		if c, ok := holdsRuleConfusable[r]; normalised && ok {
 			r = c
 		}
-		if unicode.IsLetter(r) {
-			b.WriteRune(unicode.ToLower(r))
-		} else {
+		if !unicode.IsLetter(r) {
 			b.WriteByte(' ')
+			return false
 		}
+		b.WriteRune(unicode.ToLower(r))
+		return true
 	}
-	if whole {
+	for _, r := range expect {
+		letter := unicode.IsLetter(r)
+		if !whole && !letter {
+			emit(r, false)
+			continue
+		}
 		// NFKD splits an accented letter into its base and a combining
 		// mark and takes a compatibility form (fullwidth, mathematical,
 		// circled) to the character it is drawn from.
-		for _, r := range norm.NFKD.String(expect) {
-			emit(r, true)
+		wrote := false
+		for _, d := range norm.NFKD.String(string(r)) {
+			if emit(d, true) {
+				wrote = true
+			}
 		}
-	} else {
-		for _, r := range expect {
-			if !unicode.IsLetter(r) {
-				emit(r, false)
-				continue
-			}
-			for _, d := range norm.NFKD.String(string(r)) {
-				emit(d, true)
-			}
+		if wrote && !letter {
+			softened = true
 		}
 	}
 	words := strings.Fields(b.String())
 	for i, w := range words {
 		switch {
-		case hidden && (w == "holdsrule" || w == "holdsrules"):
-			return true
 		case w == "holds" && i+1 < len(words) && (words[i+1] == "rule" || words[i+1] == "rules"):
+			return true
+		case softened && holdsRuleSoftRe.MatchString(w):
 			return true
 		}
 	}
-	return false
+	return hidden && holdsRuleHiddenRe.MatchString(strings.Join(words, " "))
 }
 
 // holdsRuleConfusable maps a character drawn like a letter of `holds rule`
