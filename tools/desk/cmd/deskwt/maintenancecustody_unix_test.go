@@ -76,8 +76,8 @@ func TestLegacyPIDPublication(t *testing.T) {
 // regression: #2513
 func TestLegacyCrashHelper(t *testing.T) {
 	mode := os.Getenv("ASSAY_LEGACY_CRASH_MODE")
-	if len(os.Args) > 1 && os.Args[len(os.Args)-1] == "legacy-child" {
-		if err := publishLegacyPID(os.Getenv("ASSAY_LEGACY_CHILD_PID"), os.Getpid(), os.WriteFile); err != nil {
+	if len(os.Args) == 5 && os.Args[2] == "--" && os.Args[3] == "legacy-child" {
+		if err := publishLegacyPID(os.Args[4], os.Getpid(), os.WriteFile); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(20 * time.Second)
@@ -88,7 +88,7 @@ func TestLegacyCrashHelper(t *testing.T) {
 	}
 	maintenanceCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
 		if strings.Contains(strings.Join(args, " "), "pack-refs") {
-			return exec.CommandContext(ctx, os.Args[0], "-test.run=^TestLegacyCrashHelper$", "--", "legacy-child")
+			return exec.CommandContext(ctx, os.Args[0], "-test.run=^TestLegacyCrashHelper$", "--", "legacy-child", os.Getenv("ASSAY_LEGACY_CHILD_PID"))
 		}
 		return exec.CommandContext(ctx, name, args...)
 	}

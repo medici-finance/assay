@@ -71,9 +71,8 @@ func TestReviewFreshAllocation(t *testing.T) {
 						}
 					}
 					argv = append(argv, target, "refs/remotes/origin/main")
-					c := exec.Command("sh", append([]string{"-c", "git \"$@\" >&2 && printf '%s\\n' \"$REVIEW_TARGET\"", "fixture"}, argv...)...)
-					c.Env = append(os.Environ(), "REVIEW_TARGET="+target)
-					return c
+					// The fixture's target is shell data. The runner owns the child environment.
+					return exec.Command("sh", append([]string{"-c", "git \"$@\" >&2 && printf '%s\\n' \"$0\"", target}, argv...)...)
 				}
 				return prior(name, args...)
 			}

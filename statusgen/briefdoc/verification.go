@@ -429,6 +429,10 @@ func MarkerOverridesCommandSpan(cell string) string {
 	return first
 }
 
+// Markup-like tags, character references and links can change which text a
+// reader sees. Keep ordinary shell redirection and bracket expressions usable.
+var plainCommandMarkup = regexp.MustCompile(`(?i)<(?:[!?]|/?[a-z][^<>]*>)|&(?:[a-z][a-z0-9]*|#[0-9]+|#x[0-9a-f]+);|\](?:\(|\[)`)
+
 // VerifyCommand lifts the command a Verify row's Command cell names. It is the
 // ONE place a Verify command is lifted out of its cell — every site that runs,
 // re-executes, or lints the command goes through it (the class guard,
@@ -438,6 +442,14 @@ func MarkerOverridesCommandSpan(cell string) string {
 // span is ambiguous and the lint says so (the cmd-marker-ambiguous rule); the first
 // still runs, so the row's behaviour never depends on the lint having been read.
 func VerifyCommand(cell string) string {
+	// A whole-cell shell command has no span selection to resolve. Preserve
+	// variables, bracket expressions and redirects, excluding hidden markup.
+	if !strings.Contains(cell, "`") {
+		if plainCommandMarkup.MatchString(cell) {
+			return ""
+		}
+		return strings.TrimSpace(cell)
+	}
 	if m := MarkedCommands(cell); len(m) > 0 {
 		return m[0]
 	}
@@ -445,10 +457,7 @@ func VerifyCommand(cell string) string {
 	if !plain || RawMarkerPresent(cell) {
 		return ""
 	}
-	if len(spans) == 0 {
-		return strings.TrimSpace(cell)
-	}
-	if !spans[0].SpaceLed || !spans[0].CleanEnd {
+	if len(spans) == 0 || !spans[0].SpaceLed || !spans[0].CleanEnd {
 		return ""
 	}
 	// A second command-shaped span needs an explicit marker. A trailing

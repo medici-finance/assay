@@ -10,7 +10,7 @@
     {
       "name": "#2684 review S1: CommentLed judges the whole cell, not the first span (a comment span after prose runs)",
       "file": "internal/verifycmd/verifycmd.go",
-      "old": "\tif CommentOnly(firstSpan(cell)) {",
+      "old": "\tif CommentOnly(Lift(cell)) {",
       "new": "\tif CommentOnly(strings.TrimSpace(cell)) {"
     },
     {

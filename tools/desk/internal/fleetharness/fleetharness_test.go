@@ -285,6 +285,9 @@ func newFleetEnv(t *testing.T) *fleetEnv {
 	clone := filepath.Join(root, "clone")
 	run(t, root, "git", "clone", ownOrigin, clone)
 	run(t, clone, "git", "remote", "set-head", "origin", "--auto")
+	// The push gate checks one HTTPS destination matching the fixture slug.
+	// The invocation disables Git transports and stops at the dead API proxy.
+	run(t, clone, "git", "remote", "set-url", "--push", "origin", "https://github.com/"+e.ownRepo+".git")
 	e.detached = filepath.Join(root, "wt-detached")
 	run(t, clone, "git", "worktree", "add", e.detached, "refs/remotes/origin/"+e.branch, "--detach")
 
@@ -523,6 +526,7 @@ func (e *fleetEnv) exec(t *testing.T, dir string, withCredential bool, verb stri
 		"PATH="+e.bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"HOME="+e.home,
 		"XDG_CONFIG_HOME="+filepath.Join(e.home, ".config"),
+		"GIT_ALLOW_PROTOCOL=",
 		"CLAUDE_SESSION_ID=fleet-harness",
 		"DESK_TOOLS_DISABLED=",
 		// The workflow these scenarios measure is a DISPATCHED WORKER's, and such a

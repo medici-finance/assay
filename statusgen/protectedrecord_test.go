@@ -125,7 +125,7 @@ func TestProtectedRecordRefusal(t *testing.T) {
 				editVerify(t, f, "`printf supplemental`", "`printf other`")
 			}},
 		{name: "command-at-delivery", want: "original row 1 differs from its delivered definition",
-			deliver: func(v string) string { return strings.Replace(v, "`true`", "`true || :`", 1) }},
+			deliver: func(v string) string { return strings.Replace(v, "`true`", "`true && :`", 1) }},
 		{name: "expect-at-delivery", want: "original row 2 differs from its delivered definition",
 			deliver: func(v string) string { return strings.Replace(v, "| exit 1 |", "| exit 0 |", 1) }},
 		{name: "row-list-line", want: "nothing else",
