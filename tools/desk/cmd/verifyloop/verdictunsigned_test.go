@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,15 +75,6 @@ func TestUnsignedOutNeverResolvesVerifierKey(t *testing.T) {
 		t.Fatalf("arm A: payload schema=%q entries=%d, want %q and 2 (both runner rows)", p.Schema, len(p.Entries), deskkit.VerdictSchemaVersion)
 	}
 
-	// CONTROL: the signed path in the SAME environment finds no key — so arm A is not vacuous.
-	var ctl bytes.Buffer
-	err = runVerdict(verdictRunConfig{root: root, repo: exRepo, head: exHead,
-		dryRun: true, window: time.Hour, exec: fakeExec, out: &ctl})
-	if err == nil || deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable ||
-		!strings.Contains(err.Error(), "cannot find the verifier private key") {
-		t.Fatalf("control: signed path in the no-key env = %v (exit %d), want exit 6 naming the missing key", err, deskkit.ExitCodeOf(err))
-	}
-
 	// Arm B: a REAL key is reachable through VERIFIER_PEM, and still nothing is signed.
 	pemPath, _ := writeTestKey(t)
 	t.Setenv("VERIFIER_PEM", pemPath)
@@ -134,26 +126,14 @@ func runBin(t *testing.T, bin string, args ...string) (stdout, stderr string, co
 }
 
 // Row 3.
-func TestUnsignedComposeSignedByDeskverdictMatchesCombined(t *testing.T) {
+// regression: #8684
+func TestUnsignedComposeSignedByDeskverdictAfterRows(t *testing.T) {
 	now := time.Date(2026, 10, 8, 3, 0, 0, 0, time.UTC)
 	fixedNow := func() time.Time { return now }
 	root := demoRoot(t)
 	pemPath, _ := writeTestKey(t)
 	base := verdictRunConfig{root: root, repo: exRepo, head: exHead, session: "s-29",
 		runner: "verify-desk-engine", exec: fakeExec, now: fixedNow}
-
-	// (a) the combined path, one flush.
-	var a bytes.Buffer
-	ca := base
-	ca.pem, ca.dryRun, ca.window, ca.out = pemPath, true, time.Hour, &a
-	if err := runVerdict(ca); err != nil {
-		t.Fatalf("(a) combined dry-run: %v", err)
-	}
-	i := strings.Index(a.String(), "\nsigned verdict ")
-	if i < 0 || strings.Count(a.String(), verdictFenceTagLiteral) != 1 {
-		t.Fatalf("(a) expected exactly one flushed body; got:\n%s", a.String())
-	}
-	bodyA := a.String()[:i]
 
 	// (b) the unsigned path, same inputs.
 	dir := privDir(t)
@@ -169,17 +149,7 @@ func TestUnsignedComposeSignedByDeskverdictMatchesCombined(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// (c) the file IS the combined path's canonical form, and the printed digest is its sha256.
-	open := verdictFenceTagLiteral + "\n"
-	j := strings.Index(bodyA, open)
-	k := strings.Index(bodyA, "\n```\n")
-	if j < 0 || k < j {
-		t.Fatalf("(c) cannot find the fenced payload in (a):\n%s", bodyA)
-	}
-	fenced := bodyA[j+len(open) : k]
-	if string(fileBytes) != fenced+"\n" {
-		t.Fatalf("(c) file is not the combined path's canonical payload plus newline:\nfile:   %q\nfenced: %q", fileBytes, fenced)
-	}
+	// Signing starts only once the runner has returned. Check its digest first.
 	m := sha256Line.FindAllStringSubmatch(b.String(), -1)
 	sum := sha256.Sum256(fileBytes)
 	if len(m) != 1 || m[0][1] != hex.EncodeToString(sum[:]) {
@@ -187,7 +157,7 @@ func TestUnsignedComposeSignedByDeskverdictMatchesCombined(t *testing.T) {
 	}
 	digest := m[0][1]
 
-	// (d) the host signs the file with all five binding flags: byte-identical to (a).
+	// (d) the host signs the file with all five binding flags: after the runner returned.
 	bin := buildDeskverdict(t)
 	signed, serr, code := runBin(t, bin, "sign", "--payload", payloadPath, "--pem", pemPath,
 		"--expect-sha256", digest, "--expect-repo", exRepo, "--expect-head", exHead,
@@ -196,10 +166,9 @@ func TestUnsignedComposeSignedByDeskverdictMatchesCombined(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("(d) deskverdict sign exit %d: %s", code, serr)
 	}
-	if !bytes.Equal([]byte(signed), []byte(bodyA)) {
-		t.Fatalf("(d) host-signed body is not byte-identical to the combined body:\n--- combined\n%s\n--- host-signed\n%s", bodyA, signed)
+	if !strings.Contains(signed, verdictFenceTagLiteral+"\n"+string(fileBytes)+"```") {
+		t.Fatal("signer altered composed bytes")
 	}
-
 	// (e) the bare payload is refused on STRUCTURE (a public key is supplied).
 	pubOut, perr, code := runBin(t, bin, "pubkey", "--pem", pemPath)
 	if code != 0 {
@@ -339,6 +308,22 @@ func TestUnsignedOutRefusals(t *testing.T) {
 		noDigest(t, out.String())
 	})
 
+	t.Run("digest-output-fails", func(t *testing.T) {
+		path := filepath.Join(privDir(t), "payload.json")
+		reader, out := io.Pipe()
+		if err := reader.Close(); err != nil {
+			t.Fatal(err)
+		}
+		err := runVerdict(verdictRunConfig{root: demoRoot(t), repo: exRepo, head: exHead,
+			exec: fakeExec, out: out, unsignedOut: path})
+		if deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable || !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("closed output = %v, want exit 6 with write failure", err)
+		}
+		if data, err := os.ReadFile(path); err != nil || !json.Valid(data) {
+			t.Fatalf("completed payload missing or invalid: %v", err)
+		}
+	})
+
 	t.Run("v-success-line-digest-only", func(t *testing.T) {
 		path := filepath.Join(privDir(t), "payload.json")
 		var out bytes.Buffer
@@ -361,8 +346,7 @@ func TestUnsignedOutRefusals(t *testing.T) {
 	})
 }
 
-// An explicit empty --unsigned-out is a caller error, refused (exit 5) — never a silent fall
-// back to the signed, key-resolving path that an absent flag selects.
+// regression: #8684
 func TestUnsignedOutExplicitEmptyIsRefused(t *testing.T) {
 	for _, args := range [][]string{
 		{"--unsigned-out", ""},
@@ -372,10 +356,8 @@ func TestUnsignedOutExplicitEmptyIsRefused(t *testing.T) {
 			t.Fatalf("parseVerdictFlags(%q) = %v, want exit 5", args, err)
 		}
 	}
-	// CONTROL: an absent flag still parses (the signed path is the default).
-	cfg, err := parseVerdictFlags(nil)
-	if err != nil || cfg.unsignedOut != "" {
-		t.Fatalf("parseVerdictFlags(nil) = %+v, %v; want the default config", cfg, err)
+	if _, err := parseVerdictFlags(nil); deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
+		t.Fatal("missing --unsigned-out accepted")
 	}
 }
 

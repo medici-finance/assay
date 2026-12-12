@@ -65,6 +65,17 @@ var (
 // fire, unlike anything deferred here), then hands the exit code through
 // finishFixtureRoster so the fixture HOME is removed and proven gone before os.Exit (#1195).
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "fixture-guard" {
+		// Never run a host's real gh. Model the missing executable even
+		// when a runner has installed it under /usr/bin.
+		execCommand = func(name string, args ...string) *exec.Cmd {
+			if name == "gh" {
+				name = filepath.Join(os.Getenv("HOME"), "missing-gh")
+			}
+			return exec.Command(name, args...)
+		}
+		os.Exit(run([]string{"origin", "https://github.com/example-org/tracker.git"}, os.Stdin, os.Stderr))
+	}
 	rosterCleanup, rerr := installFixtureRoster()
 	if rerr != nil {
 		panic("cannot install the test-fixture roster: " + rerr.Error())
@@ -452,5 +463,19 @@ func TestUnparseableRemoteAllowedFailOpen(t *testing.T) {
 	rc := run([]string{"origin", "not-a-valid-url"}, stdin, &stderr)
 	if rc != deskkit.ExitOK {
 		t.Fatalf("unparseable remote rc = %d, want 0 (ExitOK; fail-open)", rc)
+	}
+}
+
+// regression: #8684
+func TestRequiredHookLookup(t *testing.T) {
+	home := t.TempDir()
+	plantFixtureRoster(t, home)
+	cmd := exec.Command(os.Args[0], "fixture-guard")
+	cmd.Env = deskkit.PushGuardEnv(home)
+	cmd.Dir = home
+	cmd.Stdin = strings.NewReader("refs/heads/test-branch x refs/heads/test-branch y\n")
+	out, err := cmd.CombinedOutput()
+	if err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != deskkit.ExitUnverifiable || !strings.Contains(string(out), "LOOKUP-FAILED") {
+		t.Fatalf("missing gh must stop an authenticated push: %v\n%s", err, out)
 	}
 }

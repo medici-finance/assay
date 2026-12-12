@@ -166,6 +166,10 @@ var UnresolvedArgv = []Allowance{
 			"registers only that existing exec site; resolved forge calls and other unresolved sites " +
 			"retain their independent refusals.",
 	},
+	{
+		Key:    "internal/confinement/command.go::Scope.Command::<unresolved>",
+		Reason: "LookPath resolves a local payload before constructing the platform sandbox arguments. The lookup starts no process and does not certify the payload.",
+	},
 	{Key: "cmd/cellctl/comms_init.go::Cell.initComms::<unresolved>", Reason: "The Codex executable resolved from PATH is hashed and queried with --version to pin the contained reader. It is a local harness version probe, not a forge CLI; no inference or authentication command is invoked."},
 	{
 		Key: "cmd/cellctl/hotfix.go::hotfixRunTimeout::<unresolved>",
@@ -387,6 +391,18 @@ var UnresolvedArgv = []Allowance{
 		Reason: "runs the test binary that muhar's internal direct build mode just wrote with `go test -c -o` " +
 			"into its own temp dir, in the suite's package directory, with the suite's own test flags. argv[0] is " +
 			"that freshly built path, never a forge CLI; the build itself is a constant `go`.",
+	},
+	{
+		Key:    "cmd/verifyloop/verdictrun.go::offlineGo.run::<unresolved>",
+		Reason: "The offline check runs through the system sandbox launcher selected by platform. The payload itself is a verification command that this checker cannot certify.",
+	},
+	{
+		Key:    "cmd/verifyloop/verdictrun.go::deriveRepo::<unresolved>",
+		Reason: "SystemGit resolves the installed Git executable to read the local origin setting. No network request is made.",
+	},
+	{
+		Key:    "cmd/verifyloop/verdictrun.go::deriveHead::<unresolved>",
+		Reason: "SystemGit resolves the installed Git executable to read the local HEAD revision.",
 	},
 	{
 		Key: "cmd/verifyloop/plan.go::baseQueueRows::<unresolved>",

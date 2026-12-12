@@ -125,7 +125,7 @@ func newPTFake(t *testing.T) *ptFake {
 		v: ptVar{exists: true, masked: true, protected: true, scope: "*", value: ptOld},
 		toks: []*ptTok{{id: ptOldID, name: ptName, active: true, scopes: []string{"write_repository"}, level: 40,
 			expires: ptDate(3), value: ptOld}}}
-	f.srv = httptest.NewServer(http.HandlerFunc(f.handle))
+	f.srv = httptest.NewTLSServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.srv.Close)
 	f.cloneHost = f.srv.URL
 	return f
@@ -596,6 +596,10 @@ func newPTHarness(t *testing.T, f *ptFake) *ptHarness {
 		createRestricted: createRestricted,
 		classifyCustody:  deskkit.ClassifyCustodyOwnerOnly,
 		githubAPIBase:    "https://api.github.invalid",
+	}
+	if f != nil {
+		h.e.http.Transport = f.srv.Client().Transport
+		t.Cleanup(deskkit.SetGitLabOriginForTest(f.srv.URL))
 	}
 	return h
 }

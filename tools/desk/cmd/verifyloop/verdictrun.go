@@ -14,47 +14,94 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/confinement"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
 
-// verdictrun.go — the DETERMINISTIC runner + batcher (brief 04). It pops the Awaiting queue,
-// runs each brief's check/check:ci Verify rows locally (exit code = verdict), accumulates the
-// row results into the verdict-v1 payload shape, and flushes one SIGNED payload per ~5-minute
-// batch window (or when the queue drains). There is NO model in this hot path.
-//
-// Filing the resulting verifier-App-authored `verify-verdict` issue is the autonomous-drive
-// cutover, which is gate: human — BLOCKED-ON-HUMAN. So this reference build STOPS at a signed
-// would-be body:
-//
-//   - `--dry-run` composes + signs + prints the body without filing — the CI-testable
-//     surface (brief 04 Task step 4). Rate gate at the real filing site is
-//     deskkit.AllowVerdictIssueWrite (the verdict-issue bucket), wired at cutover.
-//
-// Fail-closed envelope (operating-envelope preflight pattern): a missing verifier PEM is
-// reported loudly and NOTHING is filed — an unsigned verdict BODY is never emitted;
-// an unsigned PAYLOAD is written only to an explicit `--unsigned-out` file.
-//
-//   - `--unsigned-out <file>` (the keyless-compose split) is the split path for a fenced runner: it
-//     runs the same rows, composes ONE payload in the same canonical form, writes it to a NEW
-//     file UNSIGNED and prints only its sha256. It never resolves, opens or reads a key — the
-//     branch is taken before resolveVerifierPEMPath (runVerdictUnsigned, below).
-//     The key-holding host signs it afterwards with `deskverdict sign --expect-sha256 …`.
+// This process only composes unsigned results. A separate host holds the
+// signing key and verifies the dispatch record after the composer exits.
 
 // rowExec runs one Verify command from `root` and returns its exit code and combined output.
 // It is the runner's single side-effecting primitive, injectable so the batch/payload logic
 // is unit-testable without spawning shells.
 type rowExec func(root, command string) (exit int, output string)
 
-// shellExec is the default rowExec: run the command via `sh -c` from the repo root, exactly
-// as a human running the Verify row would. The exit code is the verdict. The row runs under
-// the declared verifier Git environment (deskkit.VerifierGitEnv): the operator's global and
-// system Git configuration never reach a verifier row.
+// Both check classes run in the same offline sandbox. No fallback shell
+// may inherit the parent process environment or access its home directory.
 func shellExec(root, command string) (int, string) {
-	cmd := exec.Command("sh", "-c", command)
-	cmd.Dir = root
-	cmd.Env = deskkit.VerifierGitEnv(os.Environ())
+	return (offlineGo{}).run(root, command)
+}
+
+type offlineGo struct{ root, cache string }
+
+// The caller chooses a preinstalled toolchain and a prefilled, credential-free
+// module cache. Neither input can be a writable part of the reviewed checkout.
+func (g offlineGo) valid(work string) bool {
+	if g.root == "" && g.cache == "" {
+		return true
+	}
+	for _, p := range []string{g.root, g.cache} {
+		clean, err := filepath.EvalSymlinks(p)
+		if err != nil || !filepath.IsAbs(p) || clean != p || filepath.Dir(p) == p || strings.ContainsRune(p, os.PathListSeparator) {
+			return false
+		}
+		if st, err := os.Stat(p); err != nil || !st.IsDir() {
+			return false
+		}
+		for _, pair := range [][2]string{{work, p}, {p, work}} {
+			rel, err := filepath.Rel(pair[0], pair[1])
+			if err != nil || filepath.IsLocal(rel) {
+				return false
+			}
+		}
+	}
+	tool, err := os.Stat(filepath.Join(g.root, "bin", "go"))
+	return err == nil && tool.Mode().IsRegular() && tool.Mode().Perm()&0111 != 0
+}
+
+func (g offlineGo) run(root, command string) (int, string) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return couldNotRunExit, "invalid runner root"
+	}
+	work, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return couldNotRunExit, "cannot resolve runner root"
+	}
+	if !g.valid(work) {
+		return couldNotRunExit, "invalid offline toolchain or module cache"
+	}
+	tmp, err := os.MkdirTemp("", "verify-row-")
+	if err != nil {
+		return couldNotRunExit, "cannot create verifier scratch"
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	scratch, err := filepath.EvalSymlinks(tmp)
+	if err != nil {
+		return couldNotRunExit, "cannot resolve verifier scratch"
+	}
+	scope := confinement.Scope{Worktree: work, Scratch: scratch}
+	if g.root != "" {
+		scope.ReadOnly = []string{g.root, g.cache}
+	}
+	argv, err := scope.Command([]string{"/bin/sh", "-c", command})
+	if err != nil {
+		return couldNotRunExit, "cannot isolate verifier row"
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir = work
+	env := confinement.OfflineEnv(scratch)
+	if g.root != "" {
+		for i, kv := range env {
+			if path, ok := strings.CutPrefix(kv, "PATH="); ok {
+				env[i] = "PATH=" + filepath.Join(g.root, "bin") + string(os.PathListSeparator) + path
+			}
+		}
+		env = append(env, "GOROOT="+g.root, "GOMODCACHE="+g.cache, "GOCACHE="+filepath.Join(scratch, "build"), "GOPATH="+filepath.Join(scratch, "go"), "GOENV=off")
+	}
+	cmd.Env = deskkit.VerifierGitEnv(env)
 	out, err := cmd.CombinedOutput()
 	return exitCodeOf(err), string(out)
 }
@@ -76,14 +123,12 @@ func exitCodeOf(err error) int {
 // verdictRunConfig is the parsed invocation.
 type verdictRunConfig struct {
 	performance verifyPerformance
+	goInputs    offlineGo
 	root        string
-	repo        string // owner/name; derived from git origin when empty
-	head        string // commit SHA the rows ran against; derived from git HEAD when empty
-	runner      string // runner identity stamped into provenance (an App bot login)
-	session     string // runner session id
-	pem         string // verifier private-key PEM override
-	window      time.Duration
-	dryRun      bool
+	repo        string  // owner/name; derived from git origin when empty
+	head        string  // commit SHA the rows ran against; derived from git HEAD when empty
+	runner      string  // runner identity stamped into provenance (an App bot login)
+	session     string  // runner session id
 	exec        rowExec // nil => shellExec
 	now         func() time.Time
 	out         io.Writer // nil => os.Stdout
@@ -103,7 +148,7 @@ func (c verdictRunConfig) execFn() rowExec {
 	if c.exec != nil {
 		return c.exec
 	}
-	return shellExec
+	return c.goInputs.run
 }
 
 func (c verdictRunConfig) nowFn() time.Time {
@@ -132,10 +177,6 @@ func cmdVerdictMeasured(args []string, performance verifyPerformance) int {
 		return deskkit.ExitCodeOf(err)
 	}
 	cfg.performance = performance
-	// Fail-closed: a red envelope (missing/unreadable PEM, an unreadable Awaiting queue, a
-	// signing failure) is reported LOUDLY on stderr — never a silent non-zero exit. The
-	// verdict lane's whole contract is "file nothing, report the envelope error loudly"
-	// (brief 04 Context), so the CLI must surface it exactly as the `plan` path does.
 	if err := runVerdict(cfg); err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 		return deskkit.ExitCodeOf(err)
@@ -143,12 +184,6 @@ func cmdVerdictMeasured(args []string, performance verifyPerformance) int {
 	return deskkit.ExitOK
 }
 
-// parseVerdictFlags is the flag-parsing seam for `verdict`: it returns the parsed config, or a
-// refusal (exit 5) for a flag error or a combination that has no meaning. --unsigned-out never
-// combines with --pem (a key path in a keyless run is a caller error, never silently ignored),
-// --dry-run, or an EXPLICIT --window (the batching window does not apply to a run that composes
-// one payload; a silent ignore would hide a caller who expected batching). An explicit empty
-// --unsigned-out is refused too, never taken as the flag's absence.
 func parseVerdictFlags(args []string) (verdictRunConfig, error) {
 	fs := flag.NewFlagSet("verdict", flag.ContinueOnError)
 	root := fs.String("root", ".", "repo root to scan for the Awaiting queue")
@@ -156,121 +191,31 @@ func parseVerdictFlags(args []string) (verdictRunConfig, error) {
 	sha := fs.String("sha", "", "commit SHA the rows ran against (default: git HEAD)")
 	runner := fs.String("runner", "", "runner identity stamped into provenance")
 	session := fs.String("session", "", "runner session id (default: CLAUDE_SESSION_ID)")
-	pem := fs.String("pem", "", "verifier private-key PEM (default: VERIFIER_PEM, else <config-home>/verifier-app.pem)")
-	window := fs.Duration("window", defaultBatchWindow, "batch flush window")
-	dryRun := fs.Bool("dry-run", false, "compose + sign + print the would-be body without filing")
+	goRoot := fs.String("go-root", "", "absolute path to the preinstalled offline Go toolchain, paired with --module-cache")
+	moduleCache := fs.String("module-cache", "", "absolute path to a prefilled read-only Go module cache, paired with --go-root")
 	unsignedOut := fs.String("unsigned-out", "", "write the canonical verdict-v1 payload to this new file UNSIGNED and print its sha256; resolves and reads no key; sign it on the key-holding host with deskverdict sign --expect-sha256")
 	if err := fs.Parse(args); err != nil {
 		return verdictRunConfig{}, deskkit.RefusedWithCause("verifyloop verdict: bad flags", err)
 	}
-	passed := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { passed[f.Name] = true })
-	// An explicit empty value is refused, never read as "flag absent": absent selects the
-	// signed, key-resolving path, which a caller who asked for the keyless mode never wants.
-	if passed["unsigned-out"] && *unsignedOut == "" {
-		return verdictRunConfig{}, deskkit.Refused(
-			"verifyloop verdict: --unsigned-out was given an empty path — name the NEW file to write the unsigned payload to, or drop the flag for the signed path")
+	if fs.NArg() != 0 || *unsignedOut == "" {
+		return verdictRunConfig{}, deskkit.Refused("verifyloop verdict requires --unsigned-out <new file> and no positional arguments")
 	}
-	if *unsignedOut != "" {
-		for _, bad := range []string{"pem", "dry-run", "window"} {
-			if passed[bad] {
-				return verdictRunConfig{}, deskkit.Refused(fmt.Sprintf(
-					"verifyloop verdict: --unsigned-out does not combine with --%s — the keyless mode reads no key, "+
-						"files nothing and composes ONE payload per run; drop --%s", bad, bad))
-			}
-		}
+	if (*goRoot == "") != (*moduleCache == "") {
+		return verdictRunConfig{}, deskkit.Refused("specify both --go-root and --module-cache")
 	}
 	return verdictRunConfig{
+		goInputs:    offlineGo{root: *goRoot, cache: *moduleCache},
 		root:        *root,
 		repo:        *repo,
 		head:        *sha,
 		runner:      *runner,
 		session:     *session,
-		pem:         *pem,
-		window:      *window,
-		dryRun:      *dryRun,
 		unsignedOut: *unsignedOut,
 	}, nil
 }
 
-// runVerdict is the testable core: resolve the envelope (PEM), read the queue, run the
-// rows, batch, sign, and print. It returns a *deskkit.DeskError on a fail-closed envelope /
-// signing failure and nil on success.
-func runVerdict(cfg verdictRunConfig) error {
-	// The keyless compose-only mode branches HERE, before the key is resolved: nothing below
-	// this line runs for it, so it never reaches resolveVerifierPEMPath or signPayload.
-	if cfg.unsignedOut != "" {
-		return runVerdictUnsigned(cfg)
-	}
-
-	// Operating-envelope preflight: resolve the verifier PEM up front. A missing PEM is an
-	// envelope error reported loudly — file nothing, sign nothing.
-	pemPath, err := resolveVerifierPEMPath(cfg.pem)
-	if err != nil {
-		return err
-	}
-
-	repo, head, meta := runIdentity(cfg)
-
-	stopScan := cfg.performance.phase("queue-scan")
-	items, err := scanAwaiting(cfg.root, head)
-	stopScan()
-	if err != nil {
-		return deskkit.Unverifiable("cannot read the Awaiting queue", err)
-	}
-
-	out := cfg.emit()
-	execFn := cfg.execFn()
-	window := cfg.window
-	if window <= 0 {
-		window = defaultBatchWindow
-	}
-
-	var b batch
-	var flushed int
-	flush := func() error {
-		if len(b.rows) == 0 {
-			return nil
-		}
-		stop := cfg.performance.phase("sign")
-		n, err := emitBatch(out, repo, head, cfg.nowFn(), meta, b.rows, pemPath, cfg.dryRun, window)
-		stop()
-		if err != nil {
-			return err
-		}
-		flushed += n
-		b.reset()
-		return nil
-	}
-
-	for i, it := range items {
-		stop := cfg.performance.phase("rows")
-		rows := runBriefRows(cfg.root, it, execFn)
-		stop()
-		for _, r := range rows {
-			b.add(r, cfg.nowFn())
-		}
-		drained := i == len(items)-1
-		if b.dueToFlush(cfg.nowFn(), window, drained) {
-			if err := flush(); err != nil {
-				return err
-			}
-		}
-	}
-	// Drain-flush anything the loop left (e.g. an empty queue produced nothing).
-	if err := flush(); err != nil {
-		return err
-	}
-
-	if flushed == 0 {
-		fmt.Fprintln(out, "verdict runner: no runner-executed (check/check:ci) rows in the Awaiting queue — nothing to sign")
-	}
-	return nil
-}
-
 // runIdentity derives the repo, head and provenance the payload is stamped with — the explicit
 // flag values, else git origin / git HEAD / the session tag / the engine's default runner name.
-// Both the signed path and the keyless path call it, so the two stamp identical values.
 func runIdentity(cfg verdictRunConfig) (repo, head string, meta sessionMeta) {
 	repo = cfg.repo
 	if repo == "" {
@@ -291,42 +236,24 @@ func runIdentity(cfg verdictRunConfig) (repo, head string, meta sessionMeta) {
 	return repo, head, sessionMeta{ID: session, Runner: runner}
 }
 
-// emitBatch composes, signs, and prints one batch's payload. It returns the number of rows
-// in the payload. Filing is BLOCKED-ON-HUMAN, so both dry-run and default paths print the
-// signed body rather than file it; the rate gate at the real filing site is
-// deskkit.AllowVerdictIssueWrite, wired at cutover.
-func emitBatch(out io.Writer, repo, head string, ts time.Time, meta sessionMeta, rows []rowResult, pemPath string, dryRun bool, window time.Duration) (int, error) {
-	payload := composePayload(repo, head, ts, meta, rows)
-	body, err := signPayload(payload, pemPath)
-	if err != nil {
-		return 0, deskkit.Unverifiable("cannot sign verdict payload (verify signing key envelope)", err)
+// runVerdict emits a single canonical payload and digest after all rows exit.
+// The host checks the digest against its own dispatch record.
+func runVerdict(cfg verdictRunConfig) error {
+	if cfg.unsignedOut == "" {
+		return deskkit.Refused("verifyloop verdict requires --unsigned-out")
 	}
-	briefs := map[string]bool{}
-	for _, r := range rows {
-		briefs[r.BriefPath] = true
+	if cfg.exec == nil {
+		if os.Geteuid() <= 0 {
+			return deskkit.Refused("run the composer as a dedicated unprivileged account")
+		}
+		probe := "true"
+		if cfg.goInputs.root != "" {
+			probe = "go version"
+		}
+		if code, _ := cfg.execFn()(cfg.root, probe); code != 0 {
+			return deskkit.Unverifiable("offline verifier sandbox unavailable", nil)
+		}
 	}
-	fmt.Fprint(out, body)
-	tail := "dry-run: not filed"
-	if !dryRun {
-		tail = "filing a verify-verdict issue is the autonomous cutover (gate: human, BLOCKED-ON-HUMAN) — not filed"
-	}
-	fmt.Fprintf(out, "\nsigned verdict for %d row(s) across %d brief(s) (window %s) — %s\n",
-		len(rows), len(briefs), window, tail)
-	return len(rows), nil
-}
-
-// runVerdictUnsigned is the keyless compose-only branch of runVerdict (--unsigned-out, the
-// keyless-compose split). It runs the same rows as the signed path, composes ONE payload over all of
-// them in the same canonical form signPayload signs, writes it to a NEW file and prints only its
-// sha256. It never calls resolveVerifierPEMPath, signPayload or deskkit.FindConfigFile, and it
-// reads neither VERIFIER_PEM nor ASSAY_CONFIG_HOME: the rows it runs are arbitrary shell, and
-// the point of this mode is that no key is ever in their reach.
-//
-// On every non-zero exit it leaves no file of its own behind and prints no digest, so a file
-// present after a failed run was not written by this run. The digest it prints is the binding
-// between the file and this run; the key-holding host checks it with `deskverdict sign
-// --expect-sha256`, and takes repo, head and the time bounds from its own dispatch record.
-func runVerdictUnsigned(cfg verdictRunConfig) error {
 	path := cfg.unsignedOut
 	// Refuse an existing entry (a file, a link, a FIFO — anything) before the queue is read or
 	// any row runs, and leave it untouched.
@@ -355,7 +282,9 @@ func runVerdictUnsigned(cfg verdictRunConfig) error {
 	}
 	out := cfg.emit()
 	if len(rows) == 0 {
-		fmt.Fprintln(out, "verdict runner: no runner-executed (check/check:ci) rows in the Awaiting queue — nothing to compose")
+		if _, err := fmt.Fprintln(out, "verdict runner: no runner-executed (check/check:ci) rows in the Awaiting queue — nothing to compose"); err != nil {
+			return deskkit.Unverifiable("cannot report empty verdict queue", err)
+		}
 		return nil
 	}
 
@@ -404,10 +333,12 @@ func runVerdictUnsigned(cfg verdictRunConfig) error {
 	for _, r := range rows {
 		briefs[r.BriefPath] = true
 	}
-	fmt.Fprintf(out, "unsigned verdict payload for %d row(s) across %d brief(s) written to %s sha256=%s — NOT signed; "+
+	if _, err := fmt.Fprintf(out, "unsigned verdict payload for %d row(s) across %d brief(s) written to %s sha256=%s — NOT signed; "+
 		"sign it on the key-holding host with deskverdict sign --expect-sha256 <this digest>, "+
 		"taking repo, head and time bounds from the host's own dispatch record\n",
-		len(rows), len(briefs), path, digest)
+		len(rows), len(briefs), path, digest); err != nil {
+		return deskkit.Unverifiable(fmt.Sprintf("unsigned payload written to %s but cannot report its digest", path), err)
+	}
 	return nil
 }
 
@@ -498,42 +429,15 @@ func rowRefusal(row verifyRow) string {
 // never a silent pass.
 const couldNotRunExit = 127
 
-// resolveVerifierPEMPath resolves the verifier private-key PEM, honouring (in order) an
-// explicit override, the VERIFIER_PEM env, and finally verifier-app.pem on the App-credential
-// search path — the SAME resolution deskverdict/deskevidence use. It FAILS CLOSED, naming
-// every directory searched, so a missing key is a loud envelope error and never a silent pass.
-func resolveVerifierPEMPath(override string) (string, error) {
-	if override != "" {
-		return expandHomePath(override), nil
-	}
-	if v := strings.TrimSpace(os.Getenv("VERIFIER_PEM")); v != "" {
-		return expandHomePath(v), nil
-	}
-	path, searched, found := deskkit.FindConfigFile("verifier-app.pem")
-	if !found {
-		return "", deskkit.Unverifiable(fmt.Sprintf(
-			"verify signing envelope RED: cannot find the verifier private key — set VERIFIER_PEM=<file>, "+
-				"or place verifier-app.pem in one of: %s. Nothing signed, nothing filed.",
-			strings.Join(searched, ", ")), nil)
-	}
-	return expandHomePath(path), nil
-}
-
-// expandHomePath expands a leading "~/" to the user's home directory. No-op otherwise.
-func expandHomePath(p string) string {
-	if strings.HasPrefix(p, "~/") {
-		if h, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(h, p[2:])
-		}
-	}
-	return p
-}
-
 // deriveRepo returns owner/name from the git origin URL of root, or "" when it cannot be
 // determined (the payload then carries an empty repo, which a consumer treats as a refuse).
 func deriveRepo(root string) string {
-	cmd := exec.Command("git", "-C", root, "config", "--get", "remote.origin.url")
-	cmd.Env = deskkit.VerifierGitEnv(os.Environ())
+	git, err := deskkit.SystemGit()
+	if err != nil {
+		return ""
+	}
+	cmd := exec.Command(git, "-C", root, "config", "--get", "remote.origin.url")
+	cmd.Env = deskkit.VerifierGitEnv(confinement.OfflineEnv(root))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return ""
@@ -557,8 +461,12 @@ func repoFromRemote(url string) string {
 
 // deriveHead returns the current git HEAD SHA of root, or "" when unavailable.
 func deriveHead(root string) string {
-	cmd := exec.Command("git", "-C", root, "rev-parse", "HEAD")
-	cmd.Env = deskkit.VerifierGitEnv(os.Environ())
+	git, err := deskkit.SystemGit()
+	if err != nil {
+		return ""
+	}
+	cmd := exec.Command(git, "-C", root, "rev-parse", "HEAD")
+	cmd.Env = deskkit.VerifierGitEnv(confinement.OfflineEnv(root))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return ""

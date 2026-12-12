@@ -22,10 +22,9 @@
 // advance/steal is old=<the value last read> (the server rejects a stale old — closing the
 // races the old `PATCH force=true` and DELETE-then-POST steal left open). Reads use a filtered
 // upload-pack, so a bash/REST-minted tag (commit target) and a Go-minted tag (empty-blob target)
-// both read the same way. The forge (github/gitlab) resolves token-free from ASSAY_REPO_FORGES
-// or the origin host; the credential comes from --token-file or
-// GH_TOKEN/GITHUB_TOKEN/GITLAB_TOKEN — the same ambient identity the script uses, so this
-// changes the transport, not who the claim is placed as. The tagger date is client-stamped (a
+// both read the same way. ASSAY_REPO_FORGES selects the forge. The origin confirms
+// its installed instance before the command reads a credential.
+// The tagger date is client-stamped (a
 // documented change from the server-stamped gh-CLI port): mutual exclusion rests on the
 // server-side CAS, not the timestamp, which now drives only the TTL age display.
 //
@@ -106,9 +105,9 @@ of whitespace, or another "--" option where the value belongs, is refused (exit 
 value there clears the inherited performance value. "--branch -" records a branchless
 claim (a detached review or verify home).
 
-The forge credential is read from --token-file <0600 file> when given, else GH_TOKEN /
-GITHUB_TOKEN / GITLAB_TOKEN. The forge (github/gitlab) resolves from ASSAY_REPO_FORGES or the
-origin remote host; every forge call is an in-process git-smart-HTTP request (no gh/glab CLI).
+Set ASSAY_REPO_FORGES in the roster. The checkout must match the configured instance.
+Supply --token-file <0600 file> or set GH_TOKEN / GITHUB_TOKEN for GitHub and
+GITLAB_TOKEN for GitLab. Each forge call uses in-process git-smart-HTTP.
 
 acquire   take the claim if free; reclaim it if the holder is past its TTL; refuse (exit 5)
           if a live holder owns it. Review dispatch supplies --review-run <dispatch ref>

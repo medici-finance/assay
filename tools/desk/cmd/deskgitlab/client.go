@@ -19,7 +19,6 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -150,24 +149,26 @@ func fetchIcon(rawURL string) []byte {
 	return b
 }
 
-// validateGitLabURL refuses a base URL that would carry a credential in the clear. HTTPS is
-// required; plain HTTP is accepted only for a loopback host (a local test stub).
+// The live destination belongs to the operator. A flag can only confirm it.
+var installedOrigin = deskkit.GitLabOrigin
+
 func validateGitLabURL(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("error: --gitlab-url %q is not an absolute base URL (want e.g. https://gitlab.example.invalid)", raw)
+	_, err := deskkit.HTTPSOrigin(raw)
+	if err != nil {
+		return fmt.Errorf("error: --gitlab-url is not https or is not an absolute base URL")
 	}
-	switch u.Scheme {
-	case "https":
-		return nil
-	case "http":
-		h := u.Hostname()
-		if h == "127.0.0.1" || h == "::1" || h == "localhost" {
-			return nil
-		}
+	return nil
+}
+
+func checkLiveOrigin(raw, approved string) error {
+	requested, err := deskkit.HTTPSOrigin(raw)
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf("error: --gitlab-url %q is not https — refusing to send a credential over an unencrypted "+
-		"connection (plain http is accepted only for a loopback test stub)", raw)
+	if requested != approved {
+		return fmt.Errorf("error: --gitlab-url differs from the operator's GitLab origin")
+	}
+	return nil
 }
 
 // uriEncode is jq's @uri: every byte outside the unreserved set A-Z a-z 0-9 - _ . ~ is

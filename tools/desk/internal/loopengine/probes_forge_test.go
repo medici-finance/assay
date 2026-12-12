@@ -106,6 +106,7 @@ func TestHouseBranchListOpts_GitLabPairsTokenWithOauthUsername(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "gitlab-desk.token"), []byte("glpat-fixture\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(deskkit.SetGitLabOriginForTest("https://gitlab.example.test"))
 	t.Setenv("GITLAB_API_BASE", "https://gitlab.example.test")
 
 	opts, err := houseBranchListOpts("example-org/gitlab-pilot")

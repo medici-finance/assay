@@ -1,5 +1,7 @@
 # Role-bound Git readers
 
+Configure [operator transport settings](transport-settings.md) before using GitLab custody or a custom fetch CA.
+
 `deskdispatch` refreshes an existing change's source branch using the dispatching
 session's bound role. `CheckoutGitRead` reads the configured `origin` through
 `gitcore.RemoteURLs`, checks the expected repository and the credential's HTTPS

@@ -1,19 +1,20 @@
 package main
 
 import (
-	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
@@ -33,35 +34,6 @@ func writeTestKey(t *testing.T) (pemPath string, pub *rsa.PublicKey) {
 		t.Fatalf("write key: %v", err)
 	}
 	return pemPath, &key.PublicKey
-}
-
-// --- Row 1: batch window flush logic ----------------------------------------
-
-func TestBatchDueToFlush(t *testing.T) {
-	start := time.Date(2026, 8, 17, 20, 0, 0, 0, time.UTC)
-	window := 5 * time.Minute
-
-	// Empty batch never flushes, drained or not.
-	var empty batch
-	if empty.dueToFlush(start.Add(time.Hour), window, true) {
-		t.Fatalf("empty batch flushed — a flush must produce a non-empty payload")
-	}
-
-	b := batch{}
-	b.add(rowResult{Exit: 0}, start)
-
-	// Inside the window, not drained → hold.
-	if b.dueToFlush(start.Add(4*time.Minute), window, false) {
-		t.Fatalf("flushed before window elapsed and not drained")
-	}
-	// Window elapsed → flush.
-	if !b.dueToFlush(start.Add(5*time.Minute), window, false) {
-		t.Fatalf("did not flush after the window elapsed")
-	}
-	// Drained before window → flush (whichever first).
-	if !b.dueToFlush(start.Add(time.Minute), window, true) {
-		t.Fatalf("did not flush on queue drain inside the window")
-	}
 }
 
 // --- Row 1: payload composition + FAIL row inclusion + provenance digest -----
@@ -123,108 +95,71 @@ func TestSignedBodyVerifiesAndTamperRefuses(t *testing.T) {
 	}
 }
 
-// --- Row 2: a DRY-RUN body verifies with the deskverdict-verify primitive; a
-// flipped byte then refuses. This is the Verify-table row-2 check named exactly so
-// `go test -run 'DryRunSignVerify'` selects it (a `-run` filter that matches nothing
-// exits 0 — a false green — so the row is only a real assertion when a test carries
-// this name). It exercises the actual `--dry-run` emit path (runVerdict dryRun),
-// extracts the emitted signed body, and verifies it through deskkit.VerifyVerdictBody
-// — the same body-level verify `deskverdict verify` calls — so signing and verifying
-// share one canonical form end-to-end.
-func TestDryRunSignVerify(t *testing.T) {
-	root := demoRoot(t)
-	pemPath, pub := writeTestKey(t)
-
-	var out bytes.Buffer
-	err := runVerdict(verdictRunConfig{
-		root: root, repo: "medici-finance/assay", head: "cafe1234",
-		pem: pemPath, dryRun: true, window: time.Hour, exec: fakeExec, out: &out,
-	})
+// signPayload marshals the payload, canonicalises it, signs the SHA-256 of the canonical
+// bytes (RS256) with the verifier private key at pemPath, and returns the assembled
+// issue-body block (fenced canonical payload + HTML-comment signature trailer). It reuses
+// the deskkit verdict primitives verbatim so signing and verifying share one canonical form.
+func signPayload(p verdictPayload, pemPath string) (string, error) {
+	canonical, err := canonicalPayloadBytes(p)
 	if err != nil {
-		t.Fatalf("runVerdict dry-run: %v", err)
+		return "", err
 	}
+	keyPEM, err := os.ReadFile(pemPath)
+	if err != nil {
+		return "", fmt.Errorf("cannot read verifier key at %s: %w", pemPath, err)
+	}
+	key, err := deskkit.ParseRSAPrivateKeyPEM(keyPEM)
+	if err != nil {
+		return "", fmt.Errorf("%w (%s)", err, pemPath)
+	}
+	sig, err := deskkit.SignVerdictCanonical(canonical, key)
+	if err != nil {
+		return "", err
+	}
+	return deskkit.AssembleVerdictBody(canonical, sig), nil
+}
 
-	// The emitted signed body is everything before the trailing "signed verdict …" summary.
-	s := out.String()
-	body := s
-	if i := strings.Index(s, "\nsigned verdict "); i >= 0 {
-		body = s[:i]
+// regression: #8684
+func TestRunnerRequiresUnsignedOutput(t *testing.T) {
+	for _, args := range [][]string{nil, {"--dry-run"}, {"--pem", "unused"}, {"--window", "1m"}, {"--unsigned-out="}} {
+		if _, err := parseVerdictFlags(args); deskkit.ExitCodeOf(err) != deskkit.ExitRefused {
+			t.Fatalf("expected refusal for %q", args)
+		}
 	}
-	if !strings.Contains(body, verdictFenceTagLiteral) {
-		t.Fatalf("dry-run body carries no verdict-payload block; got:\n%s", s)
-	}
-
-	// The untampered dry-run body verifies with deskverdict's body-level verify.
-	if state, msg := deskkit.VerifyVerdictBody(body, pub); state != deskkit.VerdictVerified {
-		t.Fatalf("VerifyVerdictBody(dry-run body) = %v (%s), want Verified", state, msg)
-	}
-
-	// Flip one byte of the logical payload (PASS -> FAIL) and the signature must refuse:
-	// the digest no longer matches the canonical bytes that were signed.
-	tampered := strings.Replace(body, `"result":"PASS"`, `"result":"FAIL"`, 1)
-	if tampered == body {
-		t.Fatalf("test setup: no PASS result to flip in the dry-run body:\n%s", body)
-	}
-	if state, msg := deskkit.VerifyVerdictBody(tampered, pub); state != deskkit.VerdictRefused {
-		t.Fatalf("VerifyVerdictBody(one flipped byte) = %v (%s), want Refused", state, msg)
+	r := &recExec{}
+	if err := runVerdict(verdictRunConfig{root: demoRoot(t), exec: r.run}); deskkit.ExitCodeOf(err) != deskkit.ExitRefused || r.calls != 0 {
+		t.Fatal("ran rows without unsigned output")
 	}
 }
 
-// --- Row 3: missing-PEM env → non-zero, names the envelope, files nothing ----
-
-func TestRunVerdictMissingPEMFailsClosedAndFilesNothing(t *testing.T) {
-	root := demoRoot(t)
-	// VERIFIER_PEM points at a nonexistent file: the runner resolves it, runs the rows, then
-	// the sign step fails closed — nothing signed, nothing emitted.
-	t.Setenv("VERIFIER_PEM", filepath.Join(t.TempDir(), "does-not-exist.pem"))
-
-	var out bytes.Buffer
-	err := runVerdict(verdictRunConfig{
-		root: root, repo: "medici-finance/assay", head: "sha",
-		dryRun: true, window: time.Hour, exec: fakeExec, out: &out,
-	})
-	if !deskkit.IsUnverifiable(err) {
-		t.Fatalf("runVerdict with missing PEM = %v, want Unverifiable (exit 6)", err)
+// The ordinary Linux shards may have no bubblewrap. They must observe the
+// same explicit refusal for every runnable row. Hosted CI exercises success.
+func rowIsolationRefused(t *testing.T, exit int, out string) bool {
+	t.Helper()
+	if !testfixture.MissingBubblewrap(t) {
+		return false
 	}
-	if !strings.Contains(err.Error(), "verifier") {
-		t.Fatalf("envelope error must name the verifier key, got: %v", err)
+	if exit != couldNotRunExit || !strings.Contains(out, "cannot isolate verifier row") {
+		t.Fatalf("expected missing isolation refusal, got %d %q", exit, out)
 	}
-	if strings.Contains(out.String(), verdictFenceTagLiteral) || strings.Contains(out.String(), "signed verdict") {
-		t.Fatalf("a fail-closed envelope must file/emit NOTHING; got:\n%s", out.String())
-	}
+	return true
 }
 
-// --- End-to-end: dry-run composes + signs + prints, no filing ----------------
-
-func TestRunVerdictDryRunEndToEnd(t *testing.T) {
-	root := demoRoot(t)
-	pemPath, pub := writeTestKey(t)
-
-	var out bytes.Buffer
-	err := runVerdict(verdictRunConfig{
-		root: root, repo: "medici-finance/assay", head: "sha",
-		pem: pemPath, dryRun: true, window: time.Hour, exec: fakeExec, out: &out,
-	})
-	if err != nil {
-		t.Fatalf("runVerdict dry-run: %v", err)
+// regression: #8684
+func TestRowExecOfflineHome(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "signing-fixture")
+	if err := os.WriteFile(outside, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	s := out.String()
-	if !strings.Contains(s, "signed verdict for 2 row(s) across 1 brief(s)") {
-		t.Fatalf("summary line missing/wrong; got:\n%s", s)
+	t.Setenv("VERIFIER_PEM", outside)
+	t.Setenv("GITLAB_TOKEN", "fixture")
+	exit, out := shellExec(root, fmt.Sprintf(`test -z "$VERIFIER_PEM$GITLAB_TOKEN" && test "$GOPROXY" = off && test ! -r '%s' && echo isolated`, outside))
+	if rowIsolationRefused(t, exit, out) {
+		return
 	}
-	if !strings.Contains(s, verdictFenceTagLiteral) {
-		t.Fatalf("dry-run body must carry the verdict-payload block; got:\n%s", s)
-	}
-	// The emitted body (everything before the trailing summary line) must verify.
-	body := s
-	if i := strings.Index(s, "\nsigned verdict "); i >= 0 {
-		body = s[:i]
-	}
-	if state, msg := deskkit.VerifyVerdictBody(body, pub); state != deskkit.VerdictVerified {
-		t.Fatalf("emitted dry-run body did not verify: %v (%s)", state, msg)
-	}
-	if !strings.Contains(body, `"result":"FAIL"`) {
-		t.Fatalf("dry-run payload must include the FAIL row; got body:\n%s", body)
+	if exit != 0 || out != "isolated\n" {
+		t.Fatalf("row isolation failed: %d %q", exit, out)
 	}
 }
 
@@ -278,6 +213,9 @@ func TestRowExecGitEnv(t *testing.T) {
 	repo, _ := gitEnvRepo(t)
 	inheritBadGitEnv(t)
 	exit, out := shellExec(repo, gitEnvProbe)
+	if rowIsolationRefused(t, exit, out) {
+		return
+	}
 	if exit != 0 || out != gitEnvWant {
 		t.Fatalf("row Git env = %q (exit %d), want %q", out, exit, gitEnvWant)
 	}

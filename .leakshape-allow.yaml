@@ -438,22 +438,10 @@ allow:
       - 243c59b25ecbaf1c3512545e8958107647e2d1da76dc24334eefdcea5430d4d0
     reason: *fx-ssh
   - path: tools/desk/cmd/deskwt/rolefetch_isolation_test.go
-    shape: tilde-root
-    sha256:
-      - efe9f7b3155daad56c7a378f9db4ed88fc29bc06760ca967f5a8458067be8724
-    reason: *fx-tilde
-  - path: tools/desk/cmd/deskwt/rolefetch_isolation_test.go
     shape: home-path
     sha256:
       - f4dbc01a9e5ec598cfcf38d40ecb78d535b79c6e60c84010827083c6588b457c
     reason: *fx-tilde-account
-  - path: tools/desk/cmd/deskwt/rolefetch_test.go
-    shape: tilde-root
-    sha256:
-      - 3a20b98ddfc42e1386ada782ee276ced9336826e07587fe24dadaf8f7820dc96
-      - 56fd8b9a2d4f8bcd23c742697baa65031254928ba009d7bd96833ddaa37da754
-      - f23edb16316ac95611b681f54f3c2e5e78819490a445be3c347cfb23ef11d6f2
-    reason: *fx-tilde
   - path: tools/desk/cmd/deskwt/roleinit_test.go
     shape: noreply-id-email
     sha256:

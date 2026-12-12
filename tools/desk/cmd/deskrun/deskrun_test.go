@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/transporttest"
 )
 
 // fakeForge records every call. The embedded nil deskkit.Forge PANICS on any method deskrun
@@ -271,7 +272,7 @@ func TestDeskrunDryRunMintsNothing(t *testing.T) {
 func countingServer(t *testing.T) (*httptest.Server, *int64) {
 	t.Helper()
 	var n int64
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := transporttest.GitLab(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt64(&n, 1)
 		w.WriteHeader(http.StatusNotFound)
 	}))

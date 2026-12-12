@@ -77,6 +77,7 @@ func serveSelfCheck(w http.ResponseWriter, r *http.Request, valid string) {
 // host to srv, so the value's host is irrelevant — only that it is SET matters to the code path.
 func pointHTTPClientAt(t *testing.T, srv *httptest.Server) {
 	t.Helper()
+	t.Cleanup(deskkit.SetGitLabOriginForTest("https://gitlab.example.com"))
 	t.Setenv("GITLAB_API_BASE", "https://gitlab.example.com/api/v4")
 	old := httpClient
 	httpClient = &http.Client{Transport: &rewriteTransport{orig: srv.URL}}
@@ -254,6 +255,8 @@ func TestGitLabModeRefusal(t *testing.T) {
 
 func TestGitLabMissingFileRefusal(t *testing.T) {
 	setupTest(t)
+	t.Cleanup(deskkit.SetGitLabOriginForTest("https://gitlab.example.com"))
+	t.Setenv("GITLAB_API_BASE", "https://gitlab.example.com/api/v4")
 	// No gitlab-worker.token provisioned.
 	rc, _, stderr := runCap(t, []string{"--forge", "gitlab", "worker"})
 	if rc != deskkit.ExitUnverifiable {
@@ -266,14 +269,18 @@ func TestGitLabMissingFileRefusal(t *testing.T) {
 
 // TestGitLabRotateRefusesWithoutAPIBase backs Blocker 2: with a valid custody file present but
 // GITLAB_API_BASE unset, the command must refuse BEFORE any network contact rather than probe a
-// default target — the role's live PAT is never transmitted to a guessed SaaS host. No client is
-// pointed at a server, so any attempted request would fail the test's isolation regardless; the
-// assertion is that the refusal names the missing env var and no token leaks.
+// default target. Even when the guessed host is approved, the fixture must see no rotation.
+// The refusal names the missing env var and no token leaks.
 func TestGitLabRotateRefusesWithoutAPIBase(t *testing.T) {
 	homeDir := setupTest(t)
 	tokPath := gitlabTokenPath(homeDir, "worker")
 	writeTokenCache(t, tokPath, glOldWorker)
 
+	valid := glOldWorker
+	srv, calls := makeRotateServer(t, &valid, glNewWorker, "2124-01-08T00:00:00Z")
+	defer srv.Close()
+	pointHTTPClientAt(t, srv)
+	t.Cleanup(deskkit.SetGitLabOriginForTest("https://gitlab.example.invalid"))
 	// Ensure the base is unset for this process even if an ambient value leaked in.
 	t.Setenv("GITLAB_API_BASE", "")
 
@@ -283,6 +290,9 @@ func TestGitLabRotateRefusesWithoutAPIBase(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "GITLAB_API_BASE") {
 		t.Fatalf("refusal must name GITLAB_API_BASE; got: %s", stderr)
+	}
+	if *calls != 0 {
+		t.Fatalf("unset API base reached rotation %d times", *calls)
 	}
 	// The custody file is untouched — nothing rotated.
 	got, err := os.ReadFile(tokPath)
@@ -334,4 +344,20 @@ func isBareToken(s string) bool {
 		}
 	}
 	return true
+}
+
+// regression: #8684
+func TestGitLabRotateOrigin(t *testing.T) {
+	home := setupTest(t)
+	writeTokenCache(t, gitlabTokenPath(home, "worker"), glOldWorker)
+	valid := glOldWorker
+	srv, calls := makeRotateServer(t, &valid, glNewWorker, "2124-01-08T00:00:00Z")
+	defer srv.Close()
+	pointHTTPClientAt(t, srv)
+	t.Setenv("GITLAB_API_BASE", "https://other.example.invalid/api/v4")
+	code, stdout, stderr := runCap(t, []string{"--forge", "gitlab", "worker"})
+	if code != deskkit.ExitUnverifiable || *calls != 0 || !strings.Contains(stderr, "approved GitLab endpoint") {
+		t.Fatalf("unapproved origin: exit %d, requests %d", code, *calls)
+	}
+	assertNoTokenLeak(t, stdout+stderr)
 }

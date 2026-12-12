@@ -37,8 +37,8 @@
 // Every mode that reaches the network prints its target before its first request.
 //
 // OFFLINE CONTRACT. --dry-run enumerates every action and makes ZERO network calls. A real
-// run refuses before any network contact unless GITLAB_API_BASE is set (an environment-only
-// binding the verb resolves when it runs; there is no default host) — and on success it prints the export
+// GitLab run requires GITLAB_API_BASE to agree with the operator's gitlab_origin.
+// There is no default host. On success the verb prints the export
 // line the operator adds to the shell that runs the desk verbs; it never writes roster.env.
 //
 // A BOOTSTRAP VERB. Like deskinstall, it runs before a fleet — or a roster — exists, so it
@@ -190,5 +190,5 @@ func gitlabAPIBase(raw string) (string, error) {
 	if err := validateAPIBase("GITLAB_API_BASE", base); err != nil {
 		return "", err
 	}
-	return strings.TrimRight(base, "/"), nil
+	return deskkit.ApprovedGitLabAPIBase(base)
 }

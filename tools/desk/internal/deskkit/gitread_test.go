@@ -11,6 +11,7 @@ import (
 
 // regression: #3327
 func TestGitReadGitLab(t *testing.T) {
+	withGitLabOrigin(t, "https://gitlab.example.invalid:8443")
 	installRoster(t, "ASSAY_ALLOWED_REPOS=example-team/project:ci:private\nASSAY_REPO_FORGES=example-team/project=gitlab\nASSAY_TRUSTED_BOT_SLUGS=worker=gitlab:example-worker:9001\n")
 	t.Setenv("DESK_LOOP", "worker-desk")
 	t.Setenv("GITLAB_API_BASE", "https://gitlab.example.invalid:8443/api/v4")
