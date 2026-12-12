@@ -85,8 +85,12 @@ func (c config) home() string {
 	wtd := c.resolvePath(c.worktreesDir())
 	cwd := c.resolvePath(c.Cwd)
 	if c.underDir(cwd, wtd) && !c.samePath(cwd, wtd) {
-		rel := strings.TrimPrefix(cwd, wtd+c.paths.separator())
-		first := strings.Split(rel, c.paths.separator())[0]
+		// Keep the observed spelling of the worktree name even when the
+		// Windows root matched through a different case or volume prefix.
+		sep := c.paths.separator()
+		rel := strings.TrimPrefix(c.paths.identity(cwd), c.paths.identity(wtd)+sep)
+		parts := strings.Split(c.paths.Clean(cwd), sep)
+		first := parts[len(parts)-1-strings.Count(rel, sep)]
 		return c.paths.Join(c.worktreesDir(), first)
 	}
 	if !c.underDir(cwd, root) {
@@ -229,12 +233,13 @@ func (c config) block(tool, target string) verdict {
 // --- path helpers ---
 
 func (c config) samePath(a, b string) bool {
-	return c.paths.Clean(a) == c.paths.Clean(b)
+	return c.paths.identity(a) == c.paths.identity(b)
 }
 
 func (c config) underDir(p, dir string) bool {
-	p, dir = c.paths.Clean(p), c.paths.Clean(dir)
-	return p == dir || strings.HasPrefix(p, dir+c.paths.separator())
+	p, dir = c.paths.identity(p), c.paths.identity(dir)
+	sep := c.paths.separator()
+	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, sep)+sep)
 }
 
 // expandHome expands a leading "~", "~/…" or "$HOME"/"$HOME/…" prefix to the
@@ -283,10 +288,10 @@ func (c config) resolvePath(p string) string {
 		return p
 	}
 	if o.State == PathFailed {
-		if c.managed {
+		if c.managed || c.paths.platform == Windows {
 			*c.unresolved = true
 		}
-		return p // explicit legacy deepest-ancestor failure fallback
+		return p // legacy POSIX deepest-ancestor failure fallback
 	}
 	return o.Resolved
 }

@@ -42,7 +42,11 @@ func deleteTempRef(ctx context.Context, dir, name, expected string) error {
 	if err := CheckHooks(ctx, dir); err != nil {
 		return err
 	}
-	argv := []string{"git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "protocol.allow=never", "update-ref", "--no-deref", "-d", name, expected}
+	git, err := resolveGit()
+	if err != nil {
+		return err
+	}
+	argv := []string{git, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "protocol.allow=never", "update-ref", "--no-deref", "-d", name, expected}
 	env := append(refCASEnv(os.Environ()), "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
 	var stdout, stderr refOutput
 	_, uncertain, err := refProcess(ctx, argv, env, dir, &stdout, &stderr)
@@ -77,9 +81,9 @@ func refCASEnv(parent []string) []string {
 			continue
 		}
 		switch strings.ToUpper(key) {
-		case "PATH", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "SYSTEMROOT", "WINDIR", "XDG_CONFIG_HOME", "APPDATA", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE", "TZ":
+		case "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "SYSTEMROOT", "WINDIR", "XDG_CONFIG_HOME", "APPDATA", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE", "TZ":
 			out = append(out, pair)
 		}
 	}
-	return append(out, "GIT_TERMINAL_PROMPT=0")
+	return append(out, "PATH="+deskkit.SystemPath, "GIT_TERMINAL_PROMPT=0")
 }

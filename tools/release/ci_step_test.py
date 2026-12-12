@@ -195,8 +195,8 @@ class ReleaseContractStepTest(unittest.TestCase):
             'never-runs': ("        if: matrix.shard == 'rest'\n", "        if: false\n", rest),
             'rest-not-scheduled': ('shard: [rest, ', 'shard: [',
                                    'the rest shard must stay in the ' + JOB + ' matrix'),
-            'rest-excluded': ('        shard: [rest, desk-1, desk-2, desk-3]\n',
-                              '        shard: [rest, desk-1, desk-2, desk-3]\n'
+            'rest-excluded': ('        shard: [rest, desk-1, desk-2, desk-3, statusgen]\n',
+                              '        shard: [rest, desk-1, desk-2, desk-3, statusgen]\n'
                               '        exclude:\n          - shard: rest\n',
                               'the ' + JOB + ' matrix must not exclude a shard'),
             'continue-on-error': (deadline, deadline + '\n        continue-on-error: true',
@@ -253,8 +253,8 @@ class ReleaseContractStepTest(unittest.TestCase):
                                       "        if: matrix.shard == 'rest'\n        \"if\": false\n",
                                       unread + '"if": false'),
             'job-skipped': (job, header, header + '    if: false\n', rest),
-            'shard-excluded-quoted': (job, '        shard: [rest, desk-1, desk-2, desk-3]\n',
-                                      '        shard: [rest, desk-1, desk-2, desk-3]\n'
+            'shard-excluded-quoted': (job, '        shard: [rest, desk-1, desk-2, desk-3, statusgen]\n',
+                                      '        shard: [rest, desk-1, desk-2, desk-3, statusgen]\n'
                                       '        "exclude":\n          - shard: rest\n',
                                       unread + '"exclude":'),
         }

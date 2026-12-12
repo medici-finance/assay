@@ -2001,14 +2001,17 @@ is refused rather than launching codex against Anthropic with a provider the ope
 | `CELL_ROLE_SECRET_SURFACE` | the read-isolation surface the cell declares for its role secrets; only `container` is accepted this release. Unset, `host` (per-role OS identity launch is not built yet) or anything else binds no role secret: `check` reports a MISS and `desk` refuses |
 
 **Reserved key, not yet a lever: `CELL_DEV_ENV_FILE`.** It is kept out of the table above
-because `cellctl` does not read it yet: no surface binds the file until the design-decision
-record `DR-desk-containers-35` is approved, and the launcher behaviour (the
-`ASSAY_CELL_DEV_ENV_FILE` path, the coordinator's write verb and its change receipts) lands with
-brief desk-containers/37, which also makes it a lever. The key names the cell's one dev-env
+because `cellctl` does not read it yet. The design-decision record `DR-desk-containers-35` is
+approved: the file reaches only windows that can open no role secret, each surface proves the
+coordinator is its only writer, and the launcher pin is kept in one install file
+(`/etc/assay/launcher-pin` on Linux, `/private/etc/assay/launcher-pin` on macOS). No surface binds
+the file until the launcher behaviour (the `ASSAY_CELL_DEV_ENV_FILE` path, the launcher record,
+the coordinator's write verb and its change receipts) lands with brief desk-containers/37, which
+also makes it a lever. The key names the cell's one dev-env
 file, an absolute path outside every git checkout and worktree: `NAME=value` and `#` comment
 lines only, every name in the `DEVENV_[A-Z0-9_]+` namespace, every value dev-only and at least 8
-characters. The coordinator role is its only writer; worker, reviewer and verifier read it only;
-intake neither. A Verify row receives only the names its `Env` cell declares
+characters. The coordinator role is its only writer; worker, reviewer and verifier read it only,
+and only in a window that can open no role secret; intake neither. A Verify row receives only the names its `Env` cell declares
 (`service:<name>:<NAME>[,<NAME>…]`). It is read from `cell.env` only, never `defaults.env` or
 the launching shell. The contract is [`containers/secrets.md`](../containers/secrets.md) §4.5.
 
@@ -2646,7 +2649,7 @@ compose this variable — their launch environment is exactly the allowlist in
 [The composed environment](#the-composed-environment) — and neither do container
 cells, whose launch is delegated to the operator's own launcher.
 
-## `cellctl gc` — a read-only reclaim report
+## `cellctl gc` — reclaim a cell's disk
 
 `cellctl gc <cell> [--role <role>]` runs the dry form of each existing reclaim target and
 prints one JSON line per target on stdout: `target`, `outcome` (`planned`, `skipped`,
@@ -2672,14 +2675,20 @@ byte figure: no target's dry run forecasts one. The targets are:
 gc adds no delete logic of its own. A target that fails or could not check is reported, the
 remaining targets still run, and the exit code is 1. `--role` applies to this report only.
 
-**Apply is held.** `gc --plan [--json]` writes a plan and changes nothing else. `gc --run`
-and `gc --apply <plan-id>` are the state-changing forms
-[cell-op-v1](../spec/cell-op-v1.md) §5 names: they are refused off a terminal and in a desk
-session, and on a terminal they show the plan and ask for its confirm code. Every gc plan
-action then refuses, so a confirmed apply reclaims nothing. Apply stays held until
-cell-op-v1 specifies a non-interactive maintenance class. Reclamation stays with the
-existing verbs (`cellctl scratch <cell> sweep --apply`, `cellctl cache <cell> clean`,
-`deskwt prune`) and the desk supervisor's own periodic scratch sweep.
+**Apply on a terminal.** `cellctl gc <cell> --run` is the one command that keeps a cell's
+disk clean. `gc --plan [--json]` writes a plan and changes nothing else. `gc --run` and
+`gc --apply <plan-id>` are the state-changing forms [cell-op-v1](../spec/cell-op-v1.md) §5
+names: they are refused off a terminal and in a desk session, and on a terminal they show
+the plan and ask for its confirm code. Each confirmed action then runs its target for real,
+through the same guarded entry point as the standalone verb:
+
+- `scratch`: `cellctl scratch <cell> sweep --apply`;
+- `go-cache`: `cellctl cache <cell> clean` (skipped while `CELL_GO_CACHE` is off);
+- `worktrees:<owner/repo>`: `deskwt prune --repo <path> --no-cache`.
+
+The scheduled, off-terminal apply stays held by the ruling on #7280 until cell-op-v1
+specifies a non-interactive maintenance class; between runs, the desk supervisor's
+periodic scratch sweep (`CELL_SCRATCH_SWEEP_INTERVAL`) keeps reclaiming scratch.
 
 ## Host desk cadence
 

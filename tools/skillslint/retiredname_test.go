@@ -142,3 +142,88 @@ func TestRetiredReviewNameGate(t *testing.T) {
 		}
 	})
 }
+
+// regression: #8411
+// TestRetiredNameTransientUnused — after a release aggregation removes the
+// fragments, only changelog/README.md is left and it does not name the retired
+// loop, so the fragment entry covers nothing. That is expected and must not be
+// reported as stale.
+func TestRetiredNameTransientUnused(t *testing.T) {
+	allow := realEntries(t,
+		"tools/desk/internal/deskkit/loopnames.go",
+		"docs/streams/",
+		"changelog/*.md",
+	)
+	root := writeTree(t, map[string]string{
+		"tools/desk/internal/deskkit/loopnames.go": `"review-desk": {"pr-review-desk"},`,
+		"docs/streams/x/brief-01.md":               "ran pr-review-desk",
+		"changelog/README.md":                      "one fragment per change\n",
+	})
+	_, issues, err := RetiredNameIssues(root, allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issues) != 0 {
+		t.Fatalf("want no issues once the fragments are removed, got %v", issues)
+	}
+}
+
+// regression: #8411
+// TestRetiredNameOtherStale — the exemption reaches only the fragment glob. Run
+// the whole real allowlist over a tree that names the retired loop nowhere:
+// every other entry is still stale, and so is each planted entry, including
+// changelog/ paths a release never removes.
+func TestRetiredNameOtherStale(t *testing.T) {
+	allow := append([]retiredNameAllow{}, retiredNameAllowlist...)
+	planted := []retiredNameAllow{
+		{"changelog.md", "planted: a sibling of the directory, not under it"},
+		{"docs/changelog/", "planted: a changelog directory elsewhere"},
+		{"tools/changelog/*.md", "planted: the same glob under another root"},
+		{"changelog/README.md", "planted: the README survives every release"},
+		{"changelog/sub/", "planted: a subdirectory the release never reads"},
+		{"changelog/notes.txt", "planted: a non-.md file the release never removes"},
+		{"changelog/*", "planted: a wider glob that also covers the README"},
+	}
+	allow = append(allow, planted...)
+	root := writeTree(t, map[string]string{
+		"README.md":           "hand off to review-desk\n",
+		"changelog/README.md": "one fragment per change\n",
+		"changelog/notes.txt": "no retired name here\n",
+	})
+	_, issues, err := RetiredNameIssues(root, allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := map[string]bool{}
+	for _, is := range issues {
+		if !strings.HasPrefix(is.Msg, "stale allowlist entry ") {
+			t.Errorf("unexpected issue %v", is)
+			continue
+		}
+		stale[is.Msg] = true
+	}
+	exempt := 0
+	for _, a := range allow {
+		want := `stale allowlist entry "` + a.Pattern + `"`
+		found := false
+		for m := range stale {
+			if strings.HasPrefix(m, want+" ") {
+				found = true
+			}
+		}
+		if a.Pattern == "changelog/*.md" {
+			exempt++
+			if found {
+				t.Error("changelog/*.md reported stale")
+			}
+			continue
+		}
+		if !found {
+			t.Errorf("entry %q not reported stale", a.Pattern)
+		}
+	}
+	if exempt != 1 || len(issues) != len(allow)-1 {
+		t.Fatalf("want %d stale issues and one exempt entry, got %d and %d",
+			len(allow)-1, len(issues), exempt)
+	}
+}

@@ -1,0 +1,12 @@
+2026-12-06T16:31:35Z claims-page incomplete: resume with --after assay--issue-2816 --limit 1
+2026-12-06T16:31:35Z assay--issue-2816  ALIVE last=none via=- action=none
+2026-12-06T16:31:44Z claims-page incomplete: resume with --after assay--issue-2816 --limit 1
+2026-12-06T16:31:44Z assay--issue-2816  ALIVE last=2026-12-06T16:31:39Z via=audit line action=none
+2026-12-06T16:31:54Z claims-page incomplete: resume with --after assay--issue-2816 --limit 1
+2026-12-06T16:31:54Z assay--issue-2816  ALIVE last=2026-12-06T16:31:53Z via=audit line action=none
+2026-12-06T16:32:03Z claims-page incomplete: resume with --after assay--issue-2816 --limit 1
+2026-12-06T16:32:03Z assay--issue-2816  ALIVE last=2026-12-06T16:31:58Z via=audit line action=none
+2026-12-06T16:32:12Z claims-page incomplete: resume with --after assay--issue-2816 --limit 1
+2026-12-06T16:32:12Z [dry-run] would arm STOP.run.assay--issue-2816, journal SUPERSEDED reason=claim-released (claim NOT released)
+2026-12-06T16:32:12Z [dry-run] HOOK after_run: none (assay--issue-2816)
+2026-12-06T16:32:12Z assay--issue-2816  INELIGIBLE(claim-released) via=reconcile action=STOP

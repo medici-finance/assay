@@ -351,7 +351,63 @@ type readSetTarget struct {
 	armExecs int // execs before the row's own shell (the network-off wrapper's)
 
 	unavailable string // known reason a host run cannot record this brief
+
+	// redact is the row's redaction set when it received declared values
+	// (verifyrun-services/02); nil otherwise. finish passes the traced go
+	// execs, and any reason it records, through it.
+	redact *strings.Replacer
 }
+
+// withRedact is the target with the row's redaction set r.
+func (t *readSetTarget) withRedact(r *strings.Replacer) *readSetTarget {
+	if t == nil || r == nil {
+		return t
+	}
+	c := *t
+	c.redact = r
+	return &c
+}
+
+// redactTrace is l with each traced go exec's arguments and environment
+// values passed through the row's redaction set: a value the row received
+// may sit in a flag, and the go-run entry records both.
+func (t *readSetTarget) redactTrace(l traceLog) traceLog {
+	if t.redact == nil || len(l.GoRuns) == 0 {
+		return l
+	}
+	runs := make([]traceGoRun, len(l.GoRuns))
+	for i, g := range l.GoRuns {
+		args := make([]string, len(g.Args))
+		for j, a := range g.Args {
+			args[j] = t.redact.Replace(a)
+		}
+		env := make(map[string]string, len(g.Env))
+		for k, v := range g.Env {
+			env[k] = t.redact.Replace(v)
+		}
+		runs[i] = traceGoRun{Cwd: g.Cwd, Args: args, Env: env}
+	}
+	l.GoRuns = runs
+	return l
+}
+
+// carriesValue reports whether an entry would still record a value from the
+// row's redaction set (in a path, say), which redactTrace does not rewrite.
+func (t *readSetTarget) carriesValue(entries []string) bool {
+	if t.redact == nil {
+		return false
+	}
+	for _, e := range entries {
+		if t.redact.Replace(e) != e {
+			return true
+		}
+	}
+	return false
+}
+
+// reasonCarriesValue is the could-not-check reason for a read set that would
+// record a value the row received.
+const reasonCarriesValue = "the row's read set would record a value its service tag declares"
 
 // forRow is the target for one Verify row.
 func (t *readSetTarget) forRow(id, command string) *readSetTarget {
@@ -374,8 +430,14 @@ func readSetStatePath(stateDir, digest string) string {
 // finish classifies a row's trace and, when it yields a read set, writes the
 // file and returns its `sha256:` token; otherwise the could-not-check token.
 func (t *readSetTarget) finish(l traceLog) string {
-	entries, why := t.env.classifyTrace(l)
+	entries, why := t.env.classifyTrace(t.redactTrace(l))
+	if why == "" && t.carriesValue(entries) {
+		why = reasonCarriesValue
+	}
 	if why != "" {
+		if t.redact != nil {
+			why = t.redact.Replace(why)
+		}
 		return evaluation.ReadSetCellToken("", why)
 	}
 	content := evaluation.FormatReadSet(evaluation.ReadSetHeader{
