@@ -1389,7 +1389,7 @@ func main() {
 	// collision (see mergecheck.go's header).
 	//
 	// Intercepted before flag parsing for the same reason `verifyrun` and `init`
-	// are: it owns its own flag namespace, and its `--base`/`--head`/`--exec` mean
+	// are: it owns its own flag namespace, and its `--base`/`--head`/`--probe` mean
 	// nothing to the parent parser.
 	//
 	// Never part of `--lint`. The lint is offline and side-effect-free; mergecheck

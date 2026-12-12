@@ -95,7 +95,11 @@ func native(ctx context.Context, common, operation string) ([]byte, error) {
 	}
 	args = append(args, operationArgs...)
 	var stdout, stderr boundedBuffer
-	_, uncertain, err := cellrunner.Run(ctx, append([]string{"git"}, args...), maintenanceEnv(os.Environ()), filepath.Dir(common), &stdout, &stderr)
+	git, err := resolveGit()
+	if err != nil {
+		return nil, err
+	}
+	_, uncertain, err := cellrunner.Run(ctx, append([]string{git}, args...), maintenanceEnv(os.Environ()), filepath.Dir(common), &stdout, &stderr)
 	if uncertain {
 		err = errors.Join(err, errCleanupUnknown)
 	}
@@ -160,11 +164,11 @@ func maintenanceEnv(parent []string) []string {
 			continue
 		}
 		switch strings.ToUpper(key) {
-		case "PATH", "SYSTEMROOT", "WINDIR", "TMPDIR", "TMP", "TEMP":
+		case "SYSTEMROOT", "WINDIR", "TMPDIR", "TMP", "TEMP":
 			out = append(out, pair)
 		}
 	}
-	return append(out, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM="+os.DevNull, "GIT_CONFIG_GLOBAL="+os.DevNull,
+	return append(out, "PATH="+deskkit.SystemPath, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM="+os.DevNull, "GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1",
 		"GIT_ALLOW_PROTOCOL=", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 }
