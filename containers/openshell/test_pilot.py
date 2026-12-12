@@ -65,6 +65,14 @@ class PilotTests(unittest.TestCase):
                 self.observe(mismatch)
             self.assertFalse(self.result.exists())
 
+    def test_missing_proof_directory(self):
+        # regression: #8694
+        self.result = self.work / "missing" / "result.json"
+        def unexpected(*args):
+            self.fail("launched before checking the output directory")
+        with self.assertRaises(FileNotFoundError):
+            self.observe(unexpected)
+
     def test_invalid_revision_or_gateway_failure(self):
         with self.assertRaises(ValueError):
             pilot.prepare(self.repo, "HEAD", self.work / "another")

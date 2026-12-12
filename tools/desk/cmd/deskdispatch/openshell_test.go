@@ -10,22 +10,38 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/gitcore/gittest"
+	"github.com/medici-finance/assay/statusgen/evaluation"
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 )
 
-// Copy the enrolled briefs into a disposable repository. The test exercises
-// an actual remote-tracking ref without needing a network or the user's Git state.
+const (
+	testOpenShellRow      = "| 2 | check +flow | `go test -count=1 ./example` | pass |"
+	testOpenShellProducer = "---\nbrief: example:project:example-stream:11\n---\n## Verify\n\n| # | Class | Command | Expect |\n|---|---|---|---|\n" + testOpenShellRow + "\n"
+	testOpenShellConsumer = "---\nbrief: example:project:example-stream:12\ndepends: [example-stream/11]\n---\n"
+)
+
+func testOpenShellEnrollment() evaluation.OpenShellEnrollment {
+	return evaluation.OpenShellEnrollment{
+		Schema: "assay-openshell-enrollment-v1", Namespace: "example:project",
+		Producer: "example-stream/11", ProducerPath: "docs/streams/example-stream/brief-11-producer.md",
+		Consumer: "example-stream/12", ConsumerPath: "docs/streams/example-stream/brief-12-consumer.md",
+		Row: 2, Class: "check +flow", Command: "abd5eb19fd72f872ceeff387f7d159416582681851ab8d7f2b458d9c96a791ba", Output: "all example checks passed",
+	}
+}
+
+// Exercise the actual local tracking ref in a disposable repository.
 func openShellFixture(t *testing.T) (dispatchOpts, string) {
 	t.Helper()
 	f := gittest.NewFixture(t)
-	for _, path := range []string{openShellProducer, openShellConsumer} {
-		b, err := os.ReadFile(filepath.Join("../../../..", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		pickupWrite(t, f.Dir, path, string(b))
+	e := testOpenShellEnrollment()
+	enrollment, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"add", "docs"}, {"commit", "-qm", "enrolled briefs"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}} {
+	pickupWrite(t, f.Dir, openShellEnrollmentPath, string(enrollment))
+	pickupWrite(t, f.Dir, e.ProducerPath, testOpenShellProducer)
+	pickupWrite(t, f.Dir, e.ConsumerPath, testOpenShellConsumer)
+	for _, args := range [][]string{{"add", "docs", openShellEnrollmentPath}, {"commit", "-qm", "enrolled briefs"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}} {
 		if _, err := f.Git(args...); err != nil {
 			t.Fatal(err)
 		}
@@ -37,15 +53,12 @@ func openShellFixture(t *testing.T) (dispatchOpts, string) {
 	before := dispatchClock
 	dispatchClock = func() time.Time { return time.Unix(1900000000, 0) }
 	t.Cleanup(func() { dispatchClock = before })
-	o := dispatchOpts{kit: "worker", item: "forge-neutral/54", root: f.Dir, brief: openShellConsumer,
+	o := dispatchOpts{kit: "worker", item: e.Consumer, root: f.Dir, brief: e.ConsumerPath,
 		openShellProof: filepath.Join(t.TempDir(), "proof.json"), openShellBundle: strings.Repeat("b", 64)}
-	raw, err := json.Marshal(map[string]any{
-		"schema": "assay-openshell-observation-v1", "revision": revision,
-		"producer": "forge-neutral/53", "row": 4, "consumer": "forge-neutral/54",
-		"command_sha256": openShellCommand, "bundle_sha256": o.openShellBundle,
-		"image":  "example.invalid/verify:v1@sha256:" + strings.Repeat("a", 64),
-		"output": openShellSummary, "artifact_sha256": "4e17e8b2ebc1b813dc786f54319d9d361e05cfa87e37ce395ea2c29efa872344",
-		"observed_at": 1899999999, "expires_at": 1900000899,
+	raw, err := json.Marshal(evaluation.OpenShellObservation{
+		Schema: "assay-openshell-observation-v1", Revision: revision, Producer: e.Producer, Row: e.Row, Consumer: e.Consumer,
+		Command: e.Command, Bundle: o.openShellBundle, Image: "example.invalid/verify:v1@sha256:" + strings.Repeat("a", 64),
+		Output: e.Output, Artifact: "7219778a647598e26e273d3311a40e8cba1ece7cd090e4d63ef81d5dd70cc434", Observed: 1899999999, Expires: 1900000899,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +72,7 @@ func openShellFixture(t *testing.T) (dispatchOpts, string) {
 // regression: #8694
 func TestOpenShellCLI(t *testing.T) {
 	o, _ := openShellFixture(t)
-	args := []string{"assay--forge-neutral--54", "--root", o.root, "--brief", o.brief}
+	args := []string{"example--example-stream--12", "--root", o.root, "--brief", o.brief}
 	check := func(want bool, extra ...string) {
 		t.Helper()
 		var out bytes.Buffer
@@ -91,7 +104,7 @@ func TestOpenShellCLI(t *testing.T) {
 	}
 	o.contextReceipt = ""
 	plantReceiptTree(t, o.root, true)
-	calls := useReceiptEligibility(t, `[{"id":"forge-neutral/54","handoffs":[{"producer":"forge-neutral/53","consumer":"forge-neutral/54","hold":"receipt-stale"}]}]`, nil)
+	calls := useReceiptEligibility(t, `[{"id":"example-stream/12","handoffs":[{"producer":"example-stream/11","consumer":"example-stream/12","hold":"receipt-stale"}]}]`, nil)
 	if _, _, err := pickupAdmit(o, o); err == nil || !strings.Contains(err.Error(), "receipt-stale") || *calls != 1 {
 		t.Fatalf("receipt gate calls %d: %v", *calls, err)
 	}
@@ -101,11 +114,11 @@ func TestOpenShellCLI(t *testing.T) {
 func TestOpenShellProof(t *testing.T) {
 	o, raw := openShellFixture(t)
 	for _, tc := range [][2]string{
-		{"}", "} {}"}, {"observation-v1", "observation-v2"}, {"forge-neutral/53", "forge-neutral/52"}, {"forge-neutral/54", "forge-neutral/55"},
-		{`"row":4`, `"row":3`}, {`"row":4`, `"row":"4"`}, {`"row":4`, `"row":1,"row":4`},
-		{`"row":4`, `"Row":4`}, {`"row":4`, `"row":4,"extra":true`}, {`"row":4`, `"row":null`},
-		{`"revision":"`, `"revision":"a`}, {openShellCommand, strings.Repeat("d", 64)}, {o.openShellBundle, strings.Repeat("B", 64)},
-		{"11 coordinator", "10 coordinator"}, {"4e17e8b2", "ffffffff"}, {"@sha256:", "@"},
+		{"}", "} {}"}, {"observation-v1", "observation-v2"}, {"example-stream/11", "example-stream/10"}, {"example-stream/12", "example-stream/13"},
+		{`"row":2`, `"row":3`}, {`"row":2`, `"row":"2"`}, {`"row":2`, `"row":1,"row":2`},
+		{`"row":2`, `"Row":2`}, {`"row":2`, `"row":2,"extra":true`}, {`"row":2`, `"row":null`},
+		{`"revision":"`, `"revision":"a`}, {testOpenShellEnrollment().Command, strings.Repeat("d", 64)}, {o.openShellBundle, strings.Repeat("B", 64)},
+		{"all example", "some example"}, {"7219778a", "ffffffff"}, {"@sha256:", "@"},
 		{"1899999999", "1900000001"}, {"1900000899", "1900000900"}, {`"expires_at":1900000899,`, ""},
 	} {
 		bad := strings.Replace(raw, tc[0], tc[1], 1)
@@ -133,25 +146,15 @@ func TestOpenShellProof(t *testing.T) {
 // regression: #8694
 func TestOpenShellSource(t *testing.T) {
 	o, raw := openShellFixture(t)
-	producer, err := os.ReadFile(filepath.Join(o.root, openShellProducer))
-	if err != nil {
-		t.Fatal(err)
-	}
-	changed := strings.Replace(string(producer), "^TestRefreshSourceReceiptFlow$", "^TestOther$", 1)
-	if openShellRow(changed) {
-		t.Fatal("changed command accepted")
-	}
-	for _, line := range strings.Split(string(producer), "\n") {
-		if strings.HasPrefix(line, "| 4 | check +flow +mutation |") && openShellRow(strings.Replace(string(producer), line, line+"\n"+line, 1)) {
-			t.Fatal("ambiguous Verify row accepted")
-		}
-	}
-	pickupWrite(t, o.root, openShellProducer, changed)
+	e := testOpenShellEnrollment()
+	changed := strings.Replace(testOpenShellProducer, "./example", "./other", 1)
+	pickupWrite(t, o.root, openShellEnrollmentPath, "{}")
+	pickupWrite(t, o.root, e.ProducerPath, changed)
 	if err := openShellPickupAdmit(o); err != nil {
-		t.Fatalf("read dirty producer instead of main: %v", err)
+		t.Fatalf("read dirty enrollment or producer instead of main: %v", err)
 	}
 	other := o
-	other.item = "forge-neutral/55"
+	other.item = "example-stream/13"
 	if openShellPickupAdmit(other) == nil {
 		t.Fatal("accepted another item")
 	}
@@ -167,7 +170,7 @@ func TestOpenShellSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next := f.CommitFile(t, openShellProducer, changed, "different check")
+	next := f.CommitFile(t, e.ProducerPath, changed, "different check")
 	if _, err := f.Git("update-ref", "refs/remotes/origin/main", next); err != nil {
 		t.Fatal(err)
 	}
@@ -189,8 +192,86 @@ func TestOpenShellSource(t *testing.T) {
 	if err := openShellPickupAdmit(o); err != nil {
 		t.Fatal(err)
 	}
-	pickupWrite(t, o.root, openShellConsumer, "changed consumer")
+	pickupWrite(t, o.root, e.ConsumerPath, "changed consumer")
 	if openShellPickupAdmit(o) == nil {
 		t.Fatal("accepted changed consumer")
+	}
+}
+
+// regression: #8694
+func TestOpenShellEnrollment(t *testing.T) {
+	e := testOpenShellEnrollment()
+	o, raw := openShellFixture(t)
+	proof, err := evaluation.DecodeOpenShellObservation([]byte(raw))
+	if err != nil || !openShellMatchesEnrollment(e, proof) {
+		t.Fatal("fixture mismatch")
+	}
+	wire, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range [][2]string{
+		{"enrollment-v1", "enrollment-v2"},
+		{`"row":2`, `"row":0`}, {`"row":2`, `"row":1,"row":2`},
+		{`"row":2`, `"Row":2`}, {`"row":2`, `"row":2,"extra":false`},
+		{`"row":2`, `"row":null`}, {"example:project", "example:../project"},
+		{e.ConsumerPath, e.ProducerPath}, {e.Output, ""}, {e.Command, "invalid"},
+	} {
+		bad := strings.Replace(string(wire), tc[0], tc[1], 1)
+		if bad == string(wire) {
+			t.Fatalf("unused replacement %q", tc[0])
+		}
+		candidate, err := evaluation.DecodeOpenShellEnrollment([]byte(bad))
+		if err == nil && openShellMatchesEnrollment(candidate, proof) {
+			t.Errorf("accepted enrollment %q -> %q", tc[0], tc[1])
+		}
+	}
+	for _, bad := range []string{
+		"docs/streams/example-stream/brief-12-producer.md",
+		"docs/streams/other/brief-11-producer.md",
+		"docs/streams/example-stream/../example-stream/brief-11-producer.md",
+		"docs/streams/example-stream/brief-11-sub/name.md",
+		"/" + e.ProducerPath, e.ProducerPath + ".txt",
+	} {
+		mismatch := e
+		mismatch.ProducerPath = bad
+		if openShellMatchesEnrollment(mismatch, proof) {
+			t.Errorf("accepted path %q", bad)
+		}
+	}
+	for _, bad := range []string{
+		strings.Replace(testOpenShellProducer, "project:", "other:", 1),
+		strings.Replace(testOpenShellProducer, "| 2 |", "| 3 |", 1),
+		strings.Replace(testOpenShellProducer, "| 2 |", "|   |", 1),
+		strings.Replace(testOpenShellProducer, "check +flow", "manual", 1),
+		strings.Replace(testOpenShellProducer, "go test", "go  test", 1),
+		testOpenShellProducer + testOpenShellRow + "\n",
+	} {
+		if openShellRow(e, bad) {
+			t.Errorf("accepted wrong row in %q", bad)
+		}
+	}
+	for _, bad := range []string{
+		strings.Replace(testOpenShellConsumer, "project:", "other:", 1),
+		strings.Replace(testOpenShellConsumer, "/11", "/13", 1),
+		strings.Replace(testOpenShellConsumer, "]", ", example-stream/11]", 1),
+		strings.Replace(testOpenShellConsumer, "]", ", 11]", 1),
+	} {
+		if openShellDependency(e, bad) {
+			t.Errorf("accepted wrong consumer in %q", bad)
+		}
+	}
+	// Matching the hash of a substituted result is insufficient.
+	proof.Output = "different result"
+	proof.Artifact = "157f542ef9856dee00aa16c1817efbe5ca7e801a93666d90a77228ec28cab575"
+	forged, err := json.Marshal(proof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(o.openShellProof, forged, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := openShellPickupAdmit(o); err == nil {
+		t.Fatal("accepted unlisted result")
 	}
 }

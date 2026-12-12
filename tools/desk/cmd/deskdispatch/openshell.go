@@ -1,47 +1,30 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/json/v2"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
 // The pilot enrolls exactly one Verify row. A local observation can stop a
 // pickup but cannot satisfy a handoff, publish evidence or grant a claim.
 const (
-	openShellPair     = "--openshell-proof and --openshell-bundle-sha256 require two nonempty values"
-	openShellProducer = "docs/streams/forge-neutral/brief-53-qualified-native-mirror-attempt-accounting-and-retry-metadata.md"
-	openShellConsumer = "docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md"
-	openShellCommand  = "cdd2670370df43100d6da4f208cbd16a61c65b3f8c9e2180e005d158eb92172f"
-	openShellSummary  = "11 coordinator receipt cases passed: complete, partial, failure, cancelled, admission, caller-budget, unknown-budget, unknown-count, aged-empty, missing-native-bound, future-native-bound"
+	openShellPair           = "--openshell-proof and --openshell-bundle-sha256 require two nonempty values"
+	openShellEnrollmentPath = "containers/openshell/enrollment.json"
 )
 
 var (
-	openShellDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	openShellImage  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}$`)
+	openShellNamespace = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*$`)
+	openShellSlug      = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*[.]md$`)
+	openShellDigest    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	openShellImage     = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}$`)
 )
-
-type openShellObservation struct {
-	Schema   string `json:"schema"`
-	Revision string `json:"revision"`
-	Producer string `json:"producer"`
-	Row      int    `json:"row"`
-	Consumer string `json:"consumer"`
-	Command  string `json:"command_sha256"`
-	Bundle   string `json:"bundle_sha256"`
-	Output   string `json:"output"`
-	Artifact string `json:"artifact_sha256"`
-	Observed int64  `json:"observed_at"`
-	Expires  int64  `json:"expires_at"`
-	Image    string `json:"image"`
-}
 
 func openShellPickupAdmit(o dispatchOpts) error {
 	if !o.openShellRequested && o.openShellProof == "" && o.openShellBundle == "" {
@@ -50,13 +33,8 @@ func openShellPickupAdmit(o dispatchOpts) error {
 	if o.openShellProof == "" || o.openShellBundle == "" {
 		return refusePickup(openShellPair)
 	}
-	brief := o.brief
-	if !filepath.IsAbs(brief) {
-		brief = filepath.Join(o.root, brief)
-	}
-	if !workerKit(o.kit) || o.pr != 0 || o.crossRepo || briefIDFromItem(o.item) != "forge-neutral/54" ||
-		absOr(brief) != filepath.Join(absOr(o.root), openShellConsumer) {
-		return refusePickup("OpenShell pickup requires a fresh same-repository worker for forge-neutral/54")
+	if !workerKit(o.kit) || o.pr != 0 || o.crossRepo {
+		return refusePickup("OpenShell pickup requires a fresh same-repository worker")
 	}
 	if !openShellDigest.MatchString(o.openShellBundle) {
 		return refusePickup("expected a lowercase SHA-256 digest for --openshell-bundle-sha256")
@@ -66,19 +44,16 @@ func openShellPickupAdmit(o dispatchOpts) error {
 		return refusePickup("OpenShell observation must be a regular file of at most 16384 bytes")
 	}
 	raw, err := readPickupFile(o.openShellProof)
-	var p openShellObservation
-	// json/v2 rejects duplicate and case-mismatched names. Every field must
-	// have a nonzero value, so an omitted or null field also fails validation.
-	if err != nil || len(raw) > 16384 || json.Unmarshal(raw, &p, json.RejectUnknownMembers(true)) != nil {
-		return refusePickup("cannot read a strict OpenShell observation")
+	if err != nil || len(raw) > 16384 {
+		return refusePickup("cannot read the OpenShell observation")
 	}
-	if p.Schema != "assay-openshell-observation-v1" || p.Producer != "forge-neutral/53" || p.Row != 4 ||
-		p.Consumer != "forge-neutral/54" || p.Command != openShellCommand || p.Bundle != o.openShellBundle ||
-		!openShellImage.MatchString(p.Image) || p.Output != openShellSummary || p.Artifact != fmt.Sprintf("%x", sha256.Sum256([]byte(p.Output))) {
-		return refusePickup("OpenShell observation differs from the enrolled check, expected bundle or complete result")
+	p, err := evaluation.DecodeOpenShellObservation(raw)
+	if err != nil || p.Schema != "assay-openshell-observation-v1" || p.Bundle != o.openShellBundle ||
+		!openShellImage.MatchString(p.Image) || p.Artifact != evaluation.ReadSetDigest([]byte(p.Output)) {
+		return refusePickup("invalid OpenShell observation, result or bundle digest")
 	}
-	if !openShellEnrollment(o.root, brief, p.Revision) {
-		return refusePickup("cannot confirm the OpenShell revision, Verify row or consumer against local origin/main")
+	if !openShellMatchesMain(o, p) {
+		return refusePickup("cannot confirm the OpenShell enrollment, Verify row, consumer or result against local origin/main")
 	}
 	now := dispatchClock().Unix()
 	if p.Observed <= 0 || p.Observed > now || p.Expires != p.Observed+900 || now >= p.Expires {
@@ -87,23 +62,39 @@ func openShellPickupAdmit(o dispatchOpts) error {
 	return nil
 }
 
-// Use the locally fetched main commit for both reads. Neither a dirty
-// producer brief nor the proof itself can supply the command to verify.
-func openShellEnrollment(root, brief, revision string) bool {
-	repo, err := gitcore.Open(root)
+// Read the enrollment and both briefs from the same local origin/main.
+// Neither a dirty enrollment nor the observation can select the paths to read.
+func openShellMatchesMain(o dispatchOpts, p evaluation.OpenShellObservation) bool {
+	repo, err := gitcore.Open(o.root)
 	if err != nil {
 		return false
 	}
 	main, found, err := repo.LocalRefHash("refs/remotes/origin/main")
-	if err != nil || !found || main != revision {
+	if err != nil || !found || main != p.Revision {
 		return false
 	}
-	producer, large, err := repo.FileAtBounded(main, openShellProducer, pickupMaxReceipt)
-	if err != nil || large || !openShellRow(producer) {
-		return false
-	}
-	consumer, large, err := repo.FileAtBounded(main, openShellConsumer, pickupMaxReceipt)
+	raw, large, err := repo.FileAtBounded(main, openShellEnrollmentPath, 16384)
 	if err != nil || large {
+		return false
+	}
+	e, err := evaluation.DecodeOpenShellEnrollment([]byte(raw))
+	if err != nil || !openShellMatchesEnrollment(e, p) || briefIDFromItem(o.item) != e.Consumer {
+		return false
+	}
+
+	brief := o.brief
+	if !filepath.IsAbs(brief) {
+		brief = filepath.Join(o.root, brief)
+	}
+	if absOr(brief) != filepath.Join(absOr(o.root), filepath.FromSlash(e.ConsumerPath)) {
+		return false
+	}
+	producer, large, err := repo.FileAtBounded(main, e.ProducerPath, pickupMaxReceipt)
+	if err != nil || large || !openShellRow(e, producer) {
+		return false
+	}
+	consumer, large, err := repo.FileAtBounded(main, e.ConsumerPath, pickupMaxReceipt)
+	if err != nil || large || !openShellDependency(e, consumer) {
 		return false
 	}
 	info, err := os.Lstat(brief)
@@ -111,30 +102,59 @@ func openShellEnrollment(root, brief, revision string) bool {
 		return false
 	}
 	local, err := readPickupFile(brief)
-	if err != nil || string(local) != consumer {
-		return false
-	}
-	fields, err := briefdoc.ParseMapping(briefdoc.Frontmatter(consumer))
-	deps, _ := fields["depends"].([]any)
-	return err == nil && fields["brief"] == "assay:assay:forge-neutral:54" && slices.Contains(deps, any("forge-neutral/53"))
+	return err == nil && string(local) == consumer
 }
 
-func openShellRow(producer string) bool {
+func openShellMatchesEnrollment(e evaluation.OpenShellEnrollment, p evaluation.OpenShellObservation) bool {
+	return e.Schema == "assay-openshell-enrollment-v1" && openShellNamespace.MatchString(e.Namespace) &&
+		e.Producer != e.Consumer && openShellPath(e.Producer, e.ProducerPath) && openShellPath(e.Consumer, e.ConsumerPath) &&
+		e.Producer == p.Producer && e.Consumer == p.Consumer && e.Row > 0 && e.Row == p.Row && e.Class != "" &&
+		openShellDigest.MatchString(e.Command) && e.Command == p.Command && strings.TrimSpace(e.Output) != "" && e.Output == p.Output
+}
+
+func openShellPath(id, path string) bool {
+	stream, num, err := evaluation.SplitBriefKey(id)
+	if err != nil {
+		return false
+	}
+	slug, ok := strings.CutPrefix(path, "docs/streams/"+stream+"/brief-"+num+"-")
+	return ok && openShellSlug.MatchString(slug)
+}
+
+func openShellDependency(e evaluation.OpenShellEnrollment, consumer string) bool {
+	fields, err := briefdoc.ParseMapping(briefdoc.Frontmatter(consumer))
+	if err != nil || fields["brief"] != e.Namespace+":"+strings.ReplaceAll(e.Consumer, "/", ":") {
+		return false
+	}
+	deps, _ := fields["depends"].([]any)
+	seen := make(map[string]bool)
+	for _, dep := range deps {
+		key, ok := dep.(string)
+		if _, _, err := evaluation.SplitBriefKey(key); !ok || err != nil || seen[key] || key == e.Consumer {
+			return false
+		}
+		seen[key] = true
+	}
+	return seen[e.Producer]
+}
+
+func openShellRow(e evaluation.OpenShellEnrollment, producer string) bool {
 	front, body, err := briefdoc.Split(producer)
 	if err != nil {
 		return false
 	}
 	fields, err := briefdoc.ParseMapping(front)
-	if err != nil || fields["brief"] != "assay:assay:forge-neutral:53" {
+	if err != nil || fields["brief"] != e.Namespace+":"+strings.ReplaceAll(e.Producer, "/", ":") {
 		return false
 	}
 	found := false
 	for _, row := range briefdoc.CompileVerification(briefdoc.Section(body, "Verify", true)) {
-		if row.ID != "4" {
+		if row.ID != strconv.Itoa(e.Row) {
 			continue
 		}
-		if found || !row.Numbered || row.ClassCell != "check +flow +mutation" || row.ProseLed != "" || row.EnvCell != "" || row.ShellCell != "" ||
-			fmt.Sprintf("%x", sha256.Sum256([]byte(row.Command))) != openShellCommand {
+		// The enrollment hashes the exact command, including quoted whitespace.
+		if found || !row.Numbered || row.ExecClass != "check" || row.ClassCell != e.Class || row.ProseLed != "" ||
+			row.EnvCell != "" || row.ShellCell != "" || row.Command == "" || evaluation.ReadSetDigest([]byte(row.Command)) != e.Command {
 			return false
 		}
 		found = true

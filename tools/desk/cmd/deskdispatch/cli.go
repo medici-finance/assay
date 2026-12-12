@@ -91,7 +91,7 @@ func dispatchBindings(mode string) []cli.Binding {
 			str("context-snapshot", "", "statusgen context snapshot DIR; recheck --context-receipt before the claim"),
 			str("context-receipt", "", "context-handoff receipt the brief was authored against (with --context-snapshot)"),
 			str("openshell-proof", "", "supplemental OpenShell observation file for the enrolled worker brief (with --openshell-bundle-sha256)"),
-			str("openshell-bundle-sha256", "", "expected OpenShell bundle digest, obtained independently of --openshell-proof"),
+			str("openshell-bundle-sha256", "", "operator-supplied bundle digest to compare with --openshell-proof"),
 			str(deskkit.ScanOverrideFlag, "", deskkit.OutboundOverrideHelp), boolean("kits", "list embedded prompt kits and exit"))
 	}
 }

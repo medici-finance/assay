@@ -7,6 +7,13 @@ test with Go's JSON reporter and requires the package, parent test and all
 11 coordinator cases to pass. The command digest identifies the original
 Verify row. The artifact digest covers the fixed case summary.
 
+The [enrollment](enrollment.json) identifies the two briefs, the Verify
+row, the exact command digest and expected output. The launcher checks
+its local copy. Pickup reads the enrollment and both briefs directly at
+the same local `origin/main` commit. The desk binary carries no stream
+configuration. The Assay maintainers own changing or retiring this pilot
+after the consumer runs.
+
 The observation is unsigned local data. It can stop a dispatch. It cannot
 approve work, clear an existing hold, satisfy a dependency, sign a receipt
 or replace landed Evidence. Keep the launcher, checkout, observation
@@ -30,7 +37,11 @@ pin=$(python3 -I -B "$pilot" prepare --revision "$revision" --bundle "$work/bund
 printf '%s\n' "$pin"
 ```
 
-Keep this pin separately for dispatch. The bundle contains the reviewed
+Keep this pin separately for dispatch. Pickup compares the supplied value
+with the observation. The operator is responsible for obtaining it independently.
+Use the same reviewed checkout and Git archive settings for both exports.
+If the pins differ, check local attributes such as export-ignore, export-subst
+and line endings before rebuilding. The bundle contains the reviewed
 guest script, enrollment and just `forgeread/go.mod`, `mirror` and `refresh`
 from the specified commit. The host rebuilds the bundle before launch.
 The guest checks its contents before and after testing with a fresh cache,
@@ -58,13 +69,14 @@ job or provider configuration.
 
 ## Run on an approved test gateway
 
-Use an isolated operator profile with the intended gateway selected and
-no default providers. The client interface was checked against OpenShell
+Use an isolated operator profile with no default providers. Set `OPENSHELL_GATEWAY`
+to the approved gateway name in that profile. The client interface was checked against OpenShell
 0.1.11. The following command contacts the configured gateway. It prints the
-sandbox name and image before creation. The policy requires Landlock, UID
+gateway name, sandbox name and image before creation. The policy requires Landlock, UID
 and GID 999, a read-only bundle and no network policies.
 
 ```sh
+OPENSHELL_GATEWAY="${OPENSHELL_GATEWAY:?select a named test gateway}" \
 python3 -I -B "$pilot" verify --revision "$revision" --allow-gateway \
   --image "$IMAGE" --bundle-sha256 "$pin" --proof "$work/observation.json"
 ```
@@ -84,7 +96,8 @@ append both options to its normal `deskdispatch` invocation.
 
 Use the independent pin from preparation. A changed revision, changed row,
 modified consumer, incomplete result or elapsed 900 seconds since launch
-requires a fresh run. Both options omitted leaves ordinary pickup unchanged.
+requires a fresh run. Creation, execution and teardown all count toward that window.
+Omitting both options leaves ordinary pickup unchanged.
 Stop the pilot by reverting to that invocation under the platform's rollout
 policy. Before expanding enrollment, record a real create, offline run,
 deletion and pickup, plus a held pickup with a mismatched pin. Keep existing

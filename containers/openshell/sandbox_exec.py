@@ -22,7 +22,7 @@ IMAGE = re.compile(
 
 def client_env():
     keys = ("PATH", "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "SSL_CERT_FILE",
-            "SSL_CERT_DIR", "OPENSHELL_COLOR", "OPENSHELL_TELEMETRY_DISABLED")
+            "SSL_CERT_DIR", "OPENSHELL_GATEWAY", "OPENSHELL_COLOR", "OPENSHELL_TELEMETRY_DISABLED")
     return {key: os.environ[key] for key in keys if key in os.environ}
 
 
@@ -44,8 +44,11 @@ def run(image: str, request: bytes) -> bytes:
     if not POLICY.is_file():
         raise ValueError("missing OpenShell verifier policy")
 
+    target = os.environ.get("OPENSHELL_GATEWAY", "")
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", target):
+        raise ValueError("select a named gateway with OPENSHELL_GATEWAY")
     name = "assay-verify-" + secrets.token_hex(8)
-    print(f"OpenShell target {name} on the configured gateway using {image}", file=sys.stderr, flush=True)
+    print(f"OpenShell target {name} on gateway {target} using {image}", file=sys.stderr, flush=True)
     gateway("create", "--name", name, "--detach", "--from", image,
             "--policy", str(POLICY), "--timeout", "150", "--no-create-retry",
             "--cpu", "2", "--memory", "2Gi", "--", "/bin/sleep", "900")

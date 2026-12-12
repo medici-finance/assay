@@ -21,8 +21,23 @@ import guest
 import sandbox_exec
 
 
+def read_enrollment():
+    """The local pilot is fixed. Pickup independently reads the enrollment at main."""
+    profile = json.loads((HERE / "enrollment.json").read_bytes(), object_pairs_hook=guest.unique_fields)
+    if (not isinstance(profile, dict) or profile.get("schema") != "assay-openshell-enrollment-v1"
+            or profile.get("producer") != "forge-neutral/53" or profile.get("consumer") != "forge-neutral/54"
+            or profile.get("row") != 4 or profile.get("command_sha256") != guest.COMMAND_SHA256
+            or profile.get("output") != guest.SUMMARY):
+        raise ValueError("unexpected pilot enrollment")
+    return profile
+
+
 def prepare(repo, revision, bundle):
     """Export the enrolled files from a local Git object, ignoring worktree edits."""
+    return export_bundle(repo, revision, bundle, read_enrollment())
+
+
+def export_bundle(repo, revision, bundle, profile):
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("expected full revision")
     bundle.mkdir(mode=0o700)
@@ -46,8 +61,8 @@ def prepare(repo, revision, bundle):
         if not all((bundle / "source" / name).exists() for name in guest.SOURCE_PATHS):
             raise ValueError("missing source input")
         shutil.copyfile(HERE / "guest.py", bundle / "guest.py")
-        enrollment = dict(schema="assay-openshell-v1", revision=revision, brief="forge-neutral/53",
-                          row=4, command_sha256=guest.COMMAND_SHA256, source_paths=guest.SOURCE_PATHS)
+        enrollment = dict(schema="assay-openshell-v1", revision=revision, brief=profile["producer"],
+                          row=profile["row"], command_sha256=profile["command_sha256"], source_paths=guest.SOURCE_PATHS)
         (bundle / "enrollment.json").write_bytes(json.dumps(enrollment, sort_keys=True).encode())
         return guest.bundle_digest(bundle)
     except Exception:
@@ -61,25 +76,27 @@ def observe(repo, revision, pin, image, proof, *, run=sandbox_exec.run):
         raise FileExistsError("choose a fresh proof filename")
     if not sandbox_exec.IMAGE.fullmatch(image):
         raise ValueError("expected a digest-pinned image")
+    profile = read_enrollment()
     with tempfile.TemporaryDirectory() as tmp:
-        if prepare(repo, revision, Path(tmp) / "bundle") != pin:
+        if export_bundle(repo, revision, Path(tmp) / "bundle", profile) != pin:
             raise ValueError("bundle pin mismatch")
-    request = {"bundle_sha256": pin, "nonce": secrets.token_hex(32)}
-    start = int(time.time())
-    raw = run(image, json.dumps(request).encode())
-    if not 0 < len(raw) <= sandbox_exec.MAX_RESULT:
-        raise ValueError("missing or oversized observation")
-    result = json.loads(raw, object_pairs_hook=guest.unique_fields)
-    digest = hashlib.sha256(guest.SUMMARY.encode()).hexdigest()
-    if result != dict(request, output=guest.SUMMARY, artifact_sha256=digest):
-        raise ValueError("unexpected verification result")
-    if not start <= int(time.time()) < start + 900:
-        raise ValueError("observation outside the dispatch window")
-    record = dict(schema="assay-openshell-observation-v1", revision=revision, producer="forge-neutral/53",
-                  row=4, consumer="forge-neutral/54", command_sha256=guest.COMMAND_SHA256,
-                  bundle_sha256=pin, image=image, artifact_sha256=digest, output=guest.SUMMARY,
-                  observed_at=start, expires_at=start + 900)
+    # Reserve the writable destination before contacting the gateway.
     with tempfile.NamedTemporaryFile(dir=proof.parent) as temp:
+        request = {"bundle_sha256": pin, "nonce": secrets.token_hex(32)}
+        start = int(time.time())
+        raw = run(image, json.dumps(request).encode())
+        if not 0 < len(raw) <= sandbox_exec.MAX_RESULT:
+            raise ValueError("missing or oversized observation")
+        result = json.loads(raw, object_pairs_hook=guest.unique_fields)
+        digest = hashlib.sha256(guest.SUMMARY.encode()).hexdigest()
+        if result != dict(request, output=guest.SUMMARY, artifact_sha256=digest):
+            raise ValueError("unexpected verification result")
+        if not start <= int(time.time()) < start + 900:
+            raise ValueError("observation outside the dispatch window")
+        record = dict(schema="assay-openshell-observation-v1", revision=revision, producer=profile["producer"],
+                      row=profile["row"], consumer=profile["consumer"], command_sha256=profile["command_sha256"],
+                      bundle_sha256=pin, image=image, artifact_sha256=digest, output=guest.SUMMARY,
+                      observed_at=start, expires_at=start + 900)
         temp.write(json.dumps(record, sort_keys=True).encode())
         temp.flush()
         os.link(temp.name, proof)

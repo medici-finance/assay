@@ -12,10 +12,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sandbox_exec as client
 
 
+class PolicyTests(unittest.TestCase):
+    def test_verification_policy(self):
+        # Pin the entire policy without requiring a YAML package or a gateway.
+        policy = Path(__file__).resolve().with_name("policy.yaml").read_text(encoding="utf-8")
+        self.assertEqual(
+            "\n".join(line for line in policy.splitlines() if not line.startswith("#")),
+            """version: 1
+filesystem_policy:
+  include_workdir: false
+  read_only: [/opt/assay-verify, /usr, /lib, /etc, /proc, /dev/urandom]
+  read_write: [/tmp, /dev/null]
+landlock:
+  compatibility: hard_requirement
+process:
+  run_as_user: "999"
+  run_as_group: "999"
+network_policies: {}""",
+        )
+
+
 class SandboxTests(unittest.TestCase):
     image = "example.invalid/verify:v1@sha256:" + "a" * 64
 
     def setUp(self):
+        self.enterContext(patch.dict(client.os.environ, {"OPENSHELL_GATEWAY": "fixture"}))
         self.stderr = self.enterContext(redirect_stderr(io.StringIO()))
         self.lifecycle = self.enterContext(patch.object(client.subprocess, "run"))
         self.launch = self.enterContext(patch.object(client.subprocess, "Popen"))
@@ -32,6 +53,7 @@ class SandboxTests(unittest.TestCase):
         events = []
 
         def lifecycle(argv, **kwargs):
+            self.assertIn("on gateway fixture ", self.stderr.getvalue())
             self.assertIn(self.image, self.stderr.getvalue())
             events.append(argv[2])
 
@@ -43,7 +65,7 @@ class SandboxTests(unittest.TestCase):
         self.lifecycle.side_effect = lifecycle
         self.launch.side_effect = receive
         with patch.dict(client.os.environ, {"PATH": "/bin", "HOME": "/client", "GH_TOKEN": "fixture",
-                                           "PGPASSWORD": "fixture", "OPENSHELL_TELEMETRY_DISABLED": "1"}, clear=True):
+                                           "PGPASSWORD": "fixture", "OPENSHELL_GATEWAY": "fixture", "OPENSHELL_TELEMETRY_DISABLED": "1"}, clear=True):
             self.assertEqual(client.run(self.image, request), b'{"passed":true}\n')
         self.assertEqual(events, ["create", "exec", "delete"])
         create, delete = self.lifecycle.call_args_list
@@ -65,7 +87,7 @@ class SandboxTests(unittest.TestCase):
         ])
         for invocation in (create, self.launch.call_args, delete):
             self.assertEqual(invocation.kwargs["env"],
-                             {"PATH": "/bin", "HOME": "/client", "OPENSHELL_TELEMETRY_DISABLED": "1"})
+                             {"PATH": "/bin", "HOME": "/client", "OPENSHELL_GATEWAY": "fixture", "OPENSHELL_TELEMETRY_DISABLED": "1"})
             self.assertEqual(invocation.kwargs["stderr"], subprocess.DEVNULL)
             self.assertFalse(invocation.kwargs.get("shell"))
         self.assertEqual(options["stdout"], subprocess.PIPE)
@@ -82,6 +104,11 @@ class SandboxTests(unittest.TestCase):
                 client.run(self.image, request)
         self.lifecycle.assert_not_called()
         self.launch.assert_not_called()
+
+    def test_missing_gateway(self):
+        with patch.dict(client.os.environ, {}, clear=True), self.assertRaises(ValueError):
+            client.run(self.image, b"{}")
+        self.lifecycle.assert_not_called()
 
     def test_failed_creation_never_runs_guest(self):
         self.lifecycle.side_effect = subprocess.CalledProcessError(1, "fixture")
