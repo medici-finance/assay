@@ -468,9 +468,9 @@ func ciCrossModuleRegistry() []ciEntry {
 		},
 		{
 			test: "statusgen/lifecycleworkflow_test.go", module: "statusgen",
-			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,
+			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
 			reads:      []string{"ci/staged-workflows/lifecycle-preflight.yml"},
-			runInvokes: []string{"cd statusgen && go test ./... && go vet ./..."},
+			runInvokes: []string{statusgenInvoke + " && go vet ./..."},
 			why:        "the unconditional statusgen suite executes the prospective lifecycle job's head binding and refusal propagation when its staged workflow changes",
 		},
 		{
