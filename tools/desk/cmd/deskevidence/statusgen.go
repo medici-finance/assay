@@ -50,6 +50,19 @@ const (
 	auditDecision closureAudit = "--decision-gate"
 )
 
+var resolveAuditTool = deskkit.InstalledTool
+var auditChildEnv = auditEnvironment
+
+func auditEnvironment() []string {
+	env := []string{"PATH=" + deskkit.DeskPath, "KUBECONFIG=" + os.DevNull}
+	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "TMPDIR", "LANG", "DESK_LOOP", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM"} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
+}
+
 // statusgenAudit is the only statusgen child constructor. Its closed vocabulary
 // contains closure audits, never row execution. Forge custody is scoped to this
 // child and to explicit approval permission; Git configuration remains observable.
@@ -61,25 +74,18 @@ func statusgenAudit(ctx context.Context, kind closureAudit, root string, options
 	case auditBrief, auditClosure, auditFlip, auditVerdict:
 		argv = []string{string(kind), "--root", root}
 	default:
-		cmd := exec.CommandContext(ctx, "statusgen")
-		cmd.Err = deskkit.Unverifiable("unsupported statusgen closure audit", nil)
-		return cmd
+		return &exec.Cmd{Err: deskkit.Unverifiable("unsupported statusgen closure audit", nil)}
+	}
+	bin, err := resolveAuditTool("statusgen")
+	if err != nil {
+		return &exec.Cmd{Err: deskkit.Unverifiable("cannot verify installed statusgen", err)}
 	}
 	argv = append(argv, args...)
 	permitted := options.acceptanceForge
 	argv = options.args(argv...)
-	cmd := exec.CommandContext(ctx, "statusgen", argv...)
+	cmd := exec.CommandContext(ctx, bin, argv...)
 	cmd.Dir = os.TempDir()
-	var env []string
-	for _, kv := range cmd.Environ() {
-		key, _, _ := strings.Cut(kv, "=")
-		switch strings.ToUpper(key) {
-		case "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
-			"GITLAB_TOKEN", "CI_JOB_TOKEN", "CELLCTL_GH_AMBIENT", "GH_HOST", "GH_REPO", "GH_DEBUG":
-			continue
-		}
-		env = append(env, kv)
-	}
+	env := auditChildEnv()
 	cmd.Env = env
 	if permitted {
 		if strings.TrimSpace(options.credential.Token) == "" {

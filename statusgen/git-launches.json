@@ -1,6 +1,6 @@
 {
   "direct_ceiling": 83,
-  "dynamic_ceiling": 12,
+  "dynamic_ceiling": 11,
   "seam_ceiling": 108,
   "reasons": {
     "s001": {
@@ -637,11 +637,6 @@
       "operation": "exec.Command(\"git\", \"-C\", root, \"worktree\", \"remove\", \"--force\", \"--quiet\", dir)",
       "why": "Native worktree/archive lifecycle is retained, including linked administrative registration, attributes/export behavior, cleanup and caller materialization guards. Canonical linked-worktree reading does not implement the same provisioning/archive contract.",
       "owner": "statusgen/lintaudit.go — productionWorktree caller maintainer"
-    },
-    "s130": {
-      "operation": "exec.Command(\"sh\", \"-c\", cmdline)",
-      "why": "Opaque command, shell, forge/container or Verify executor. This conservative source bucket can launch Git but is not a repository-read API. Preserve its existing executable, process, cancellation and consent contract; no runtime Git frequency is inferred.",
-      "owner": "statusgen/mergecheck.go — execOverTree caller maintainer"
     },
     "s131": {
       "operation": "exec.Command(\"git\", \"-C\", root, \"cat-file\", \"-p\", tree+\":\"+path)",
@@ -1829,12 +1824,6 @@
       "expression": "exec.Command(\"git\", \"-C\", root, \"worktree\", \"remove\", \"--force\", \"--quiet\", dir)",
       "disposition": "retained",
       "reason": "s129"
-    },
-    {
-      "key": "mergecheck.go::execOverTree::dynamic#1",
-      "expression": "exec.Command(\"sh\", \"-c\", cmdline)",
-      "disposition": "retained",
-      "reason": "s130"
     },
     {
       "key": "mergecheck.go::fileInTree::direct#1",

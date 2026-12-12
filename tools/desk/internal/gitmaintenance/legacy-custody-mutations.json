@@ -46,8 +46,8 @@
     {
       "name": "ambient Git overrides must be stripped",
       "file": "internal/gitmaintenance/indexes.go",
-      "old": "if !strings.HasPrefix(strings.ToUpper(pair), \"GIT_\") {",
-      "new": "if true {"
+      "old": "env := refCASEnv(parent)",
+      "new": "env := parent"
     },
     {
       "name": "transport denial and lazy-fetch prohibition must remain",

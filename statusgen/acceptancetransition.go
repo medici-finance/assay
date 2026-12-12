@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -695,10 +694,6 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 // Command approval only changes an identified code span; it cannot opt into this.
 const plainCommandApproval = "PlainCommand"
 
-// Markup-like tags, character references and links can change which text a
-// reader sees. Keep ordinary shell redirection and bracket expressions usable.
-var plainCommandMarkup = regexp.MustCompile(`(?i)<(?:[!?]|/?[a-z][^<>]*>)|&[a-z][a-z0-9]*;|\](?:\(|\[)`)
-
 func plainTransitionCommand(row verifyRow) bool {
 	if !row.Classed || (row.Class != classCheck && row.Class != classCheckCI) || row.Shell != "sh" ||
 		row.ProseLed != "" || row.Command == "" || row.Command != row.CommandCell {
@@ -707,7 +702,7 @@ func plainTransitionCommand(row verifyRow) bool {
 	// Exclude spans, shell comments, markup and invisible formatting. Shell
 	// variables, redirections, quoted arguments and escaped table pipes stay literal.
 	cell := row.CommandCell
-	if strings.ContainsAny(cell, "`#") || plainCommandMarkup.MatchString(cell) {
+	if strings.ContainsAny(cell, "`#") {
 		return false
 	}
 	return strings.IndexFunc(cell, func(r rune) bool {

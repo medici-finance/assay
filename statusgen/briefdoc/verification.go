@@ -137,8 +137,7 @@ func CodeSpan(cell string) string {
 // could-not-run, the transcribe-verdict check:ci lane refuses it, and --check
 // does not audit an old pass witness on it as pass (#1808 review).
 //
-// COMPATIBILITY. A cell with no marked span lifts exactly what CodeSpan lifts
-// today, byte for byte, so no row already on main changes command. A row the
+// A plain cell keeps its first visible span. A row the
 // lint flags prose-led does change outcome on its next run: whatever its witness
 // recorded, the new witness is could-not-run (no flagged row on main records a
 // pass). A cell that is one code span needs no marker; the marker is for cells
@@ -237,8 +236,8 @@ func proseOutsideSpans(cell string) string {
 // the end of the cell or followed by whitespace or plain punctuation.
 //
 // MarkedCommands honours no marker in a cell that is not plain, and the lint
-// says why (the cmd-marker-not-honoured rule). A cell with no marker never reaches this
-// rule's consequences — VerifyCommand falls back to CodeSpan exactly as before.
+// says why (the cmd-marker-not-honoured rule). VerifyCommand also requires
+// plain prose for an unmarked cell, including no escaped or unmatched delimiter.
 //
 // The same rule is implemented for tools/desk's executors in
 // tools/desk/internal/verifycmd; both are held to one shared vector table,
@@ -250,8 +249,8 @@ func RenderedCodeSpans(cell string) (spans []RenderedSpan, plain bool) {
 		c := cell[i]
 		switch {
 		case c == '\\' && i+1 < len(cell) && isASCIIPunct(cell[i+1]):
-			if cell[i+1] == '$' {
-				plain = false // an escaped dollar still opens math on GitHub
+			if cell[i+1] == '$' || cell[i+1] == '`' {
+				plain = false // math or literal delimiters
 			}
 			i += 2
 		case c == '<' || c == '[':
@@ -279,7 +278,8 @@ func RenderedCodeSpans(cell string) (spans []RenderedSpan, plain bool) {
 				j += m
 			}
 			if closeAt < 0 {
-				i += n // an unclosed opener is literal backticks
+				plain = false // an unclosed opener is literal text
+				i += n
 				continue
 			}
 			if !parenLed(cell, i) {
@@ -429,19 +429,47 @@ func MarkerOverridesCommandSpan(cell string) string {
 	return first
 }
 
+// Markup-like tags, character references and links can change which text a
+// reader sees. Keep ordinary shell redirection and bracket expressions usable.
+var plainCommandMarkup = regexp.MustCompile(`(?i)<(?:[!?]|/?[a-z][^<>]*>)|&(?:[a-z][a-z0-9]*|#[0-9]+|#x[0-9a-f]+);|\](?:\(|\[)`)
+
 // VerifyCommand lifts the command a Verify row's Command cell names. It is the
 // ONE place a Verify command is lifted out of its cell — every site that runs,
 // re-executes, or lints the command goes through it (the class guard,
 // TestVerifyCommandLiftHasOneChokePoint, fails on a new site that calls CodeSpan
 // on a Verify cell directly). The first `cmd:`-marked span wins; with no marked
-// span the result is CodeSpan's, unchanged. A cell carrying more than one marked
+// span only an unambiguous rendered command is eligible. A cell carrying more than one marked
 // span is ambiguous and the lint says so (the cmd-marker-ambiguous rule); the first
 // still runs, so the row's behaviour never depends on the lint having been read.
 func VerifyCommand(cell string) string {
+	// A whole-cell shell command has no span selection to resolve. Preserve
+	// variables, bracket expressions and redirects, excluding hidden markup.
+	if !strings.Contains(cell, "`") {
+		if plainCommandMarkup.MatchString(cell) {
+			return ""
+		}
+		return strings.TrimSpace(cell)
+	}
 	if m := MarkedCommands(cell); len(m) > 0 {
 		return m[0]
 	}
-	return CodeSpan(cell)
+	spans, plain := RenderedCodeSpans(cell)
+	if !plain || RawMarkerPresent(cell) {
+		return ""
+	}
+	if len(spans) == 0 || !spans[0].SpaceLed || !spans[0].CleanEnd {
+		return ""
+	}
+	// A second command-shaped span needs an explicit marker. A trailing
+	// heading or a filename can still describe the check.
+	if len(spans) > 1 && !ShellCommentOnly(spans[0].Text) && !ShellNoOp(spans[0].Text) && ProseLedMention(cell) == "" {
+		for _, sp := range spans[1:] {
+			if !ShellCommentOnly(sp.Text) && (strings.ContainsAny(sp.Text, " \t") || !nonExecExtensions[filepath.Ext(sp.Text)]) {
+				return ""
+			}
+		}
+	}
+	return spans[0].Text
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"gopkg.in/yaml.v3"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,18 +9,17 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// writeStateHooks plants a hooks.yaml in the desk-tools state dir (<HOME>/.config/assay),
-// the ONE place hooks are read from. install() sets HOME to a temp dir, so this is that
-// session's state dir.
+// Supply operator-approved hooks without touching host configuration.
 func writeStateHooks(t *testing.T, body string) {
 	t.Helper()
-	dir := filepath.Join(os.Getenv("HOME"), ".config", "assay")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	var hooks deskkit.Hooks
+	if err := yaml.Unmarshal([]byte(body), &hooks); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "hooks.yaml"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	old := runLifecycleHook
+	runLifecycleHook = hooks.Run
+	t.Cleanup(func() { runLifecycleHook = old })
+
 }
 
 // TestBeforeRunFailureAbortsAndReleases (Verify row 5): a before_run hook that fails aborts

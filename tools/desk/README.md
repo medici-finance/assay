@@ -6034,11 +6034,11 @@ by key — because the in-process fetch reads no program-naming key and starts n
 What the config still decides is the origin URL, and that is exactly what the gate above
 checks.
 
-deskgit's **push** is unchanged by this: it still runs `git push` with a fixed argv, the
-`--receive-pack` and `--no-recurse-submodules` pins, and an allowlisted child environment
-(`runGit`), and it trusts `PATH` to resolve `git` and `ssh` (security review S-3/Q3) — so for
-push, the pins-and-scrub reasoning above still applies, and absolute `git` plus a fixed system
-`PATH` remains the deferred follow-up.
+For **push**, `deskgit` checks the ownership and permissions of `/usr/bin/git`
+and its ancestors before launch. It uses the absolute executable with a fixed
+`/usr/bin:/bin` search path for Git's children, a fixed argument list and the
+`--receive-pack` and `--no-recurse-submodules` settings. Maintenance uses the
+same Git executable and search path for hook inventory and updates.
 
 ### Authenticated transport — `--as <role>` (fetch and push)
 

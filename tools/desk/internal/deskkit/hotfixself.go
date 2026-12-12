@@ -76,11 +76,21 @@ func evaluateHotfixSelf(in hotfixSelfInput) hotfixSelfVerdict {
 		if in.Fallback == "" {
 			return v
 		}
-		if WithinDir(in.Fallback, in.PinnedBin) && !WithinDir(in.Fallback, in.Overlay) {
-			v.Fallback = in.Fallback
+		expected := filepath.Join(in.PinnedBin, tool)
+		if in.Fallback != expected || WithinDir(expected, in.Overlay) || expected == in.Exe {
+			v.Reason += " (unexpected fallback path)"
 			return v
 		}
-		v.Reason = reason + " (and " + HotfixFallbackEnv + " " + in.Fallback + " is not under the pinned dir " + in.PinnedBin + ")"
+		version, err := verifiedPinnedVersion(in, tool)
+		want, _ := HotfixBase(in.Tag)
+		if root := NearestPinRoot(in.Cwd); root != "" {
+			want, _, _ = DeskToolsReleasePin(root, in.Platform)
+		}
+		if err != nil || want == "" || !SameReleaseTag(version, want) {
+			v.Reason += " (pinned fallback could not be verified)"
+			return v
+		}
+		v.Fallback = expected
 		return v
 	}
 	if !hot || strings.TrimSpace(in.Expires) == "" {
@@ -107,7 +117,7 @@ func evaluateHotfixSelf(in hotfixSelfInput) hotfixSelfVerdict {
 		pin, _, _ = DeskToolsReleasePin(root, in.Platform)
 	}
 	if pin == "" && in.PinnedVersion != nil && in.PinnedBin != "" {
-		if t, err := in.PinnedVersion(filepath.Join(in.PinnedBin, tool)); err == nil && artifactTagPattern.MatchString(t) {
+		if t, err := verifiedPinnedVersion(in, tool); err == nil && artifactTagPattern.MatchString(t) {
 			pin = t
 		}
 	}
@@ -199,12 +209,50 @@ func quoteOrDev(tag string) string {
 	return tag
 }
 
+// The installation manifest covers individual binaries. Check the exact
+// member before even the version query, which starts the installed binary.
+func verifiedPinnedVersion(in hotfixSelfInput, tool string) (string, error) {
+	if in.PinnedVersion == nil || tool == "" || filepath.Base(tool) != tool || tool == "." || tool == ".." {
+		return "", fmt.Errorf("invalid pinned tool")
+	}
+	path := filepath.Join(in.PinnedBin, tool)
+	if _, err := checkedFile(path, true, in.Owner); err != nil {
+		return "", err
+	}
+	manifest, err := readInstalled(filepath.Join(in.PinnedBin, "MANIFEST.sha256"), in.Owner)
+	if err != nil {
+		return "", err
+	}
+	digest, err := selfDigest(path)
+	if err != nil {
+		return "", err
+	}
+	matches := 0
+	for _, line := range strings.Split(string(manifest), "\n") {
+		hash, name, ok := strings.Cut(line, "  ")
+		if ok && name == tool {
+			if hash != digest {
+				return "", fmt.Errorf("digest mismatch for %s", tool)
+			}
+			matches++
+		}
+	}
+	if matches != 1 {
+		return "", fmt.Errorf("expected one manifest entry for %s", tool)
+	}
+	version, err := in.PinnedVersion(path)
+	if err != nil || !artifactTagPattern.MatchString(version) {
+		return "", fmt.Errorf("cannot verify installed release")
+	}
+	return version, nil
+}
+
 // pinnedVersionReal runs a pinned install's --version with the fallback variable unset.
 func pinnedVersionReal(path string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "--version")
-	cmd.Env = hotfixEnvWithout(os.Environ(), HotfixFallbackEnv)
+	cmd.Env = []string{"PATH=" + DeskPath}
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err
@@ -240,7 +288,7 @@ func runHotfixSelfCheck() {
 	cwd, _ := os.Getwd()
 	in := hotfixSelfInput{
 		Tag: ReleaseTag, Expires: HotfixExpires, BuiltAt: BuiltAt,
-		Exe: exe, Overlay: HotfixOverlayDir(), DefaultOverlay: DefaultHotfixOverlay, PinnedBin: DeskToolsBinDir(), Owner: ActiveHotfixOwner(),
+		Exe: exe, Overlay: HotfixOverlayDir(), DefaultOverlay: DefaultHotfixOverlay, PinnedBin: DefaultDeskToolsBin, Owner: ActiveHotfixOwner(),
 		Cwd: cwd, Fallback: os.Getenv(HotfixFallbackEnv), Now: time.Now(),
 		Platform: runtime.GOOS + "-" + runtime.GOARCH, PinnedVersion: pinnedVersionReal,
 	}
@@ -257,7 +305,11 @@ func applyHotfixSelfVerdict(v hotfixSelfVerdict, tag string, stderr io.Writer,
 	}
 	if v.Fallback != "" {
 		fmt.Fprintf(stderr, "desk-tools NOTICE: hotfix %s refused (%s); running pinned %s\n", quoteOrDev(tag), v.Reason, v.Fallback)
-		exit(execFn(v.Fallback, os.Args[1:], hotfixEnvWithout(os.Environ(), HotfixFallbackEnv)))
+		env := os.Environ()
+		for _, key := range []string{HotfixFallbackEnv, HotfixOverlayEnv, DeskToolsBinEnv} {
+			env = hotfixEnvWithout(env, key)
+		}
+		exit(execFn(v.Fallback, os.Args[1:], DeskChildEnv(env)))
 		return
 	}
 	fmt.Fprintf(stderr, "desk-tools: refusing to run: %s\n", v.Reason)

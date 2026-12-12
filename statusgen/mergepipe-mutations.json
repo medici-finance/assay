@@ -22,7 +22,7 @@
     {
       "name": "Temporary extraction directory is not removed",
       "file": "mergecheck.go",
-      "old": "defer os.RemoveAll(dir)",
+      "old": "defer func() { _ = os.RemoveAll(dir) }()",
       "new": "defer func() {}()"
     }
   ],

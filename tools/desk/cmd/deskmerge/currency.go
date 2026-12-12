@@ -256,6 +256,9 @@ func originNames(url, repo string) bool {
 		strings.HasSuffix(u, ":"+strings.ToLower(repo))
 }
 
+// completeTempRef lets tests supply a cleanup refusal independently of the installed Git.
+var completeTempRef = (*gitmaintenance.TempRef).Complete
+
 // cleanupWarn receives best-effort temporary-ref cleanup warnings (a test seam).
 var cleanupWarn io.Writer = os.Stderr
 
@@ -346,7 +349,7 @@ func fetchState(root, repo string, p prInfo) (baseSHA, headSHA string, err error
 		// Cleanup is best-effort and never changes the verdict: both SHAs were
 		// observed before completion and everything downstream uses only them.
 		// Recovery can consume the retained receipt only after durable completion.
-		if _, cleanupErr := tmp.Complete(context.Background()); cleanupErr != nil {
+		if _, cleanupErr := completeTempRef(tmp, context.Background()); cleanupErr != nil {
 			fmt.Fprintf(cleanupWarn, "deskmerge: warning: temporary fetch ref %s was not removed (%s); its receipt is retained; recovery requires confirmed producer completion before a later `deskwt maintain objects --apply` pass\n",
 				deskkit.StripControl(tmp.Name), deskkit.StripControl(cleanupErr.Error()))
 		}

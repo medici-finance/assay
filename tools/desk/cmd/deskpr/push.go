@@ -190,7 +190,9 @@ func pushEndpoint(s pushSpec) (string, gitcore.ListOpts, error) {
 	var endpoint gitcore.ListOpts
 	switch classifyPushDest(dest) {
 	case pushLocal:
-		// No forge, no credential.
+		if localPushFixture == nil || !localPushFixture(dest) {
+			return "", gitcore.ListOpts{}, deskkit.Refused("refused: deskpr requires an HTTPS push destination")
+		}
 		endpoint.URL = dest
 	case pushHTTPS:
 		slug, perr := parseRepo(dest)
@@ -203,7 +205,7 @@ func pushEndpoint(s pushSpec) (string, gitcore.ListOpts, error) {
 		}
 		endpoint = ep.Opts
 	default:
-		return "", gitcore.ListOpts{}, deskkit.Refused("refused: origin's push destination " + deskkit.RedactRemoteUserinfo(dest) + " is not an https URL or a local repository")
+		return "", gitcore.ListOpts{}, deskkit.Refused("refused: origin's push destination " + deskkit.RedactRemoteUserinfo(dest) + " is not an https URL")
 	}
 
 	return dest, endpoint, nil

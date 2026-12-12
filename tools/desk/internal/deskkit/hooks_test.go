@@ -8,10 +8,12 @@ import (
 	"time"
 )
 
-// writeHooksFile plants a hooks.yaml in the state directory (the dirOverride setup() points
-// deskkit at). This is the ONE place hooks are ever read from.
+// Supply the approved fixture through the test-only reader.
 func writeHooksFile(t *testing.T, stateDir, body string) {
 	t.Helper()
+	old := readHookConfig
+	readHookConfig = func() ([]byte, error) { return os.ReadFile(filepath.Join(stateDir, "hooks.yaml")) }
+	t.Cleanup(func() { readHookConfig = old })
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		t.Fatalf("mkdir state dir: %v", err)
 	}
@@ -21,7 +23,7 @@ func writeHooksFile(t *testing.T, stateDir, body string) {
 }
 
 // TestHooksIgnoreItemTreeFile is the negative control behind the source rule: a hooks.yaml
-// placed in the cwd, in a worktree, or in a repo root is NEVER read. Only <StateDir>/hooks.yaml
+// placed in the cwd, in a worktree, or in a repo root is NEVER read. Only the operator file
 // is. This is the layer that makes the state-dir-only rule real — an untrusted head that
 // drops a hooks.yaml into the item's tree must not get it executed.
 func TestHooksIgnoreItemTreeFile(t *testing.T) {
@@ -228,5 +230,32 @@ func TestHooksMalformedFailsClosed(t *testing.T) {
 	}
 	if !IsUnverifiable(err) {
 		t.Fatalf("malformed hooks.yaml should be Unverifiable (exit 6), got %v", err)
+	}
+}
+
+// regression: #8680
+func TestLegacyHooksRequireMigration(t *testing.T) {
+	dir := setup(t)
+	old := readHookConfig
+	t.Cleanup(func() { readHookConfig = old })
+	readHookConfig = func() ([]byte, error) { return nil, os.ErrNotExist }
+	legacy := filepath.Join(dir, "hooks.yaml")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("before_run: exit 0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if ran, err := RunHook(HookBeforeRun, HookEnv{}); ran || !IsUnverifiable(err) || !strings.Contains(err.Error(), operatorHooks) {
+		t.Fatalf("unmigrated hooks: ran=%v err=%v, want exit 6 with installation guidance", ran, err)
+	}
+	if plan, err := HookDryRunLine(HookBeforeRun); plan != "" || !IsUnverifiable(err) {
+		t.Fatalf("dry run reported %q, %v for unmigrated hooks", plan, err)
+	}
+	if err := os.Remove(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if plan, err := HookDryRunLine(HookBeforeRun); plan != "HOOK before_run: none" || err != nil {
+		t.Fatalf("after retirement: %q, %v", plan, err)
 	}
 }

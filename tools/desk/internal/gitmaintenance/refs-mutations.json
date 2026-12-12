@@ -221,8 +221,8 @@
     {
       "name": "let producer cleanup change the verdict",
       "file": "cmd/deskmerge/currency.go",
-      "old": "if _, cleanupErr := tmp.Complete(context.Background()); cleanupErr != nil {",
-      "new": "if _, cleanupErr := tmp.Complete(context.Background()); cleanupErr != nil {\n\t\t\tif err == nil {\n\t\t\t\terr = cleanupErr\n\t\t\t}"
+      "old": "if _, cleanupErr := completeTempRef(tmp, context.Background()); cleanupErr != nil {",
+      "new": "if _, cleanupErr := completeTempRef(tmp, context.Background()); cleanupErr != nil {\n\t\t\tif err == nil {\n\t\t\t\terr = cleanupErr\n\t\t\t}"
     },
     {
       "name": "silence producer cleanup failure",

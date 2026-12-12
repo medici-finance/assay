@@ -3,8 +3,8 @@
   "control": {
     "name": "CONTROL — briefdoc.VerifyCommand ignores the marker (the pre-#1805 first-span lift)",
     "file": "briefdoc/verification.go",
-    "old": "\tif m := MarkedCommands(cell); len(m) > 0 {\n\t\treturn m[0]\n\t}\n\treturn CodeSpan(cell)",
-    "new": "\treturn CodeSpan(cell)"
+    "old": "\tif m := MarkedCommands(cell); len(m) > 0 {\n\t\treturn m[0]\n\t}",
+    "new": "\tif len(MarkedCommands(cell)) > 0 {\n\t\treturn CodeSpan(cell)\n\t}"
   },
   "mutations": [
     {
@@ -112,7 +112,7 @@
     {
       "name": "an unclosed opener's tail counted as a span",
       "file": "briefdoc/verification.go",
-      "old": "\t\t\tif closeAt < 0 {\n\t\t\t\ti += n // an unclosed opener is literal backticks\n\t\t\t\tcontinue\n\t\t\t}",
+      "old": "\t\t\tif closeAt < 0 {\n\t\t\t\tplain = false // an unclosed opener is literal text\n\t\t\t\ti += n\n\t\t\t\tcontinue\n\t\t\t}",
       "new": "\t\t\tif closeAt < 0 {\n\t\t\t\tcloseAt = len(cell)\n\t\t\t}"
     },
     {
@@ -214,8 +214,8 @@
     {
       "name": "SR-1808-1 rr4: an escaped dollar no longer taints the cell (spaced escaped dollars honour the marker)",
       "file": "briefdoc/verification.go",
-      "old": "\t\t\tif cell[i+1] == '$' {\n\t\t\t\tplain = false",
-      "new": "\t\t\tif false {\n\t\t\t\tplain = false"
+      "old": "\t\t\tif cell[i+1] == '$' || cell[i+1] == '`' {\n\t\t\t\tplain = false",
+      "new": "\t\t\tif cell[i+1] == '`' {\n\t\t\t\tplain = false"
     },
     {
       "name": "SR-1808-1 rr4: a character reference no longer taints the cell (spaced reference dollars honour the marker)",

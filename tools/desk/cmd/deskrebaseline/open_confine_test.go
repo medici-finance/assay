@@ -195,14 +195,17 @@ func TestOpenRefusesDirtyIndex(t *testing.T) {
 func TestOpenRefusesHeadNotBase(t *testing.T) {
 	a := staleRenameCheckout(t)
 	calls := stubDeskpr(t)
-	writeFile(t, a, "extra.txt", "unreviewed\n")
-	gitCommit(t, a, "unreviewed local commit")
-
 	lb, err := loadBrief("", a, filepath.Join(a, confineBriefRel))
 	if err != nil {
 		t.Fatal(err)
 	}
 	row, f, cls := classifyRow(t, a, lb)
+	writeFile(t, a, "extra.txt", "unreviewed\n")
+	gitCommit(t, a, "unreviewed local commit")
+
+	if _, err := loadBrief("", a, filepath.Join(a, confineBriefRel)); err == nil {
+		t.Fatal("accepted a checkout ahead of base")
+	}
 	code := openRebaselinePR(a, confineRepo, lb, row, f, cls)
 
 	if code == deskkit.ExitOK {
@@ -248,5 +251,42 @@ func TestOpenCommitsOnlyTheBriefRow(t *testing.T) {
 	got, _ := os.ReadFile(filepath.Join(a, confineBriefRel))
 	if !strings.Contains(string(got), "`test -f tools/new/widget.go`") || strings.Contains(string(got), "tools/old/widget.go") {
 		t.Fatalf("row 1 was not re-pointed at the rename target:\n%s", got)
+	}
+}
+
+// regression: #8680
+func TestBriefBeforeProbe(t *testing.T) {
+	old := runCommand
+	defer func() { runCommand = old }()
+	calls := 0
+	runCommand = func(string, string) (bool, int, string) { calls++; return true, 0, "" }
+	root := staleRenameCheckout(t)
+	other := staleRenameCheckout(t)
+	path := filepath.Join(root, confineBriefRel)
+	opts := options{root: root, repo: confineRepo, brief: path, row: 1}
+	if rebaseline(opts) != 0 || calls != 1 {
+		t.Fatal("expected the tracked base row to run once")
+	}
+	writeFile(t, root, "copy.md", confineBrief)
+	writeFile(t, root, confineBriefRel, confineBrief+"\n")
+	for _, candidate := range []string{path, filepath.Join(root, "copy.md"), filepath.Join(other, confineBriefRel)} {
+		opts.brief = candidate
+		for _, opts.open = range []bool{false, true} {
+			if rebaseline(opts) == 0 || calls != 1 {
+				t.Fatalf("unexpected probe of %s (open=%v)", candidate, opts.open)
+			}
+		}
+	}
+}
+
+// regression: #8680
+func TestRenameLiteralOperand(t *testing.T) {
+	for _, dest := range []string{"-notes", "two names.md", "../sibling.md", "docs/file.md ", "a/../b", "notes(2).md"} {
+		if validRename(dest) {
+			t.Errorf("accepted %q", dest)
+		}
+	}
+	if !validRename("docs/test-v2.md") {
+		t.Error("literal path rejected")
 	}
 }

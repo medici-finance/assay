@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/verifycmd"
 )
 
@@ -22,10 +23,16 @@ import (
 // succeeded. It is a package var so tests can stub git. It never contacts a remote — every
 // call the gatherer makes reads local history only (offline envelope, common clause C3).
 var gitOutput = func(dir string, args ...string) (string, bool) {
-	cmd := exec.Command("git", args...)
+	git, err := deskkit.SystemGit()
+	if err != nil {
+		return "", false
+	}
+	cmd := exec.Command(git, args...)
+	cmd.Env = []string{"PATH=" + deskkit.SystemPath, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_NO_REPLACE_OBJECTS=1"}
 	cmd.Dir = dir
 	out, err := cmd.Output()
-	return strings.TrimSpace(string(out)), err == nil
+	// Preserve whitespace in rename destinations, including the final record.
+	return strings.TrimSuffix(string(out), "\n"), err == nil
 }
 
 // runCommand runs the row's command in dir under `sh -c` and reports whether it EXECUTED at
@@ -96,7 +103,9 @@ func gatherRowFacts(repoRoot string, row verifyRow, riskBearing bool, riskReason
 	// A rename hop is only proof once the row, rewritten to the hop, passes its own Expect
 	// against the renamed file (#1953). This runs the rewritten command, even in dry-run.
 	if mayRun && f.PathRef != "" && !f.PathExists && f.RenameHop != "" {
-		_, f.RenameProbe = probeRow(repoRoot, renamed(row.Command, f), renamed(row.ExpectCell, f))
+		if rewritten := renamed(row.Command, f); rewritten != row.Command && validRename(f.RenameHop) {
+			_, f.RenameProbe = probeRow(repoRoot, rewritten, renamed(row.ExpectCell, f))
+		}
 	}
 
 	// safe:idiom (#5529). Only an idiom the checked-in, ruling-referenced list retires is a
@@ -162,6 +171,14 @@ func resolvePinnedPath(repoRoot, command string) (pathRef string, exists bool, r
 	return "", false, ""
 }
 
+// Rewriting a whole literal token must preserve one argument in every
+// supported quoting context, including unquoted operands.
+var renamePath = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./-]*$`)
+
+func validRename(path string) bool {
+	return renamePath.MatchString(path) && filepath.IsLocal(path) && filepath.ToSlash(filepath.Clean(path)) == path && path != "."
+}
+
 // singleRenameHop reports whether git records a SINGLE rename hop from a now-missing path to
 // a path that exists today. had is true only when the path has rename history at all (so the
 // caller can tell "gone with a chain / no existing endpoint" — refused:gone — from "never a
@@ -180,7 +197,7 @@ func singleRenameHop(repoRoot, missing string) (hop string, had bool) {
 	}
 	var hops []string
 	for _, line := range strings.Split(out, "\n") {
-		fields := strings.Split(strings.TrimSpace(line), "\t")
+		fields := strings.Split(line, "\t")
 		if len(fields) != 3 || !strings.HasPrefix(fields[0], "R") {
 			continue
 		}
@@ -194,7 +211,7 @@ func singleRenameHop(repoRoot, missing string) (hop string, had bool) {
 	}
 	// Exactly one recorded hop, and its target exists now → a single, verifiable hop.
 	uniq := dedupe(hops)
-	if len(uniq) == 1 && fileExists(repoRoot, uniq[0]) {
+	if len(uniq) == 1 && validRename(uniq[0]) && fileExists(repoRoot, uniq[0]) {
 		return uniq[0], true
 	}
 	// A chain, or an endpoint that no longer exists: history exists but no single safe hop.

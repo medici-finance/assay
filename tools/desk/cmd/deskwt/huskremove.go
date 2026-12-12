@@ -146,7 +146,7 @@ func removeHusk(guard *pathGuard, dir, rt string) (handled bool, detail string, 
 	// there is no such cwd and nothing left to clean, so the hook is SKIPPED — never run with
 	// an empty worktree, where it would inherit the caller's checkout as its cwd.
 	if !dirMissing {
-		if _, herr := deskkit.RunHook(deskkit.HookBeforeRemove, deskkit.HookEnv{
+		if _, herr := runLifecycleHook(deskkit.HookBeforeRemove, deskkit.HookEnv{
 			RunKey: filepath.Base(rt), Worktree: rt, Repo: repoOrEmpty(dir),
 		}); herr != nil {
 			fmt.Fprintln(os.Stderr, "deskwt: before_remove hook failed (deletion proceeds): "+herr.Error())

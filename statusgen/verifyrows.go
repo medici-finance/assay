@@ -1317,7 +1317,7 @@ const (
 	// ruleProseLedCommand — #1805 — a prose Command cell whose FIRST code span
 	// (what the witness executes) is a mention, not a command.
 	ruleProseLedCommand = "prose-led-command"
-	// ruleCmdMarkerAmbiguous — #1805 — two `cmd:` markers in one Command cell.
+	// ruleCmdMarkerAmbiguous covers competing markers and cells without a clear visible command.
 	ruleCmdMarkerAmbiguous = "cmd-marker-ambiguous"
 	// ruleCmdMarkerOverrides — #1808 review — a honoured `cmd:` marker replaces
 	// a first span that is itself command-shaped (multi-word).
@@ -1404,10 +1404,21 @@ func rowFindings(cmdCell, expect string) []rowFinding {
 		add(ruleCmdMarkerVacuous, "marks `%s` as its command, which exits 0 without looking at anything — the row passes whatever the tree holds. Mark the command that performs the check", m[0])
 	}
 	if len(m) == 0 && briefdoc.RawMarkerPresent(cmdCell) {
-		add(ruleCmdMarkerNotHonoured, "carries a `cmd:` span that verifyrun does NOT honour, so the row runs its first code span instead: a marker counts only in a cell whose rendered text shows it as code — not between backslash-escaped backticks, and not in a cell whose prose carries a `<` or `[` (raw HTML, an HTML comment, a link or an image, each of which can hide text from the rendered table) or a `$` in any spelling (bare, `\\$`, or a character reference such as `&#36;`; any character reference counts — GitHub renders a dollar-wrapped span as math, not code), and not in a cell where a code span is fused to the text before it (a URL, a dollar, `~~`; only whitespace, the start of the cell or a `(` may lead a span). The marker span itself must follow whitespace or the start of the cell, and end the cell or be followed by whitespace or punctuation. Remove the escapes, move the HTML/link/math/dollar out of the Command cell, and set the spans apart with spaces")
+		add(ruleCmdMarkerNotHonoured, "carries a `cmd:` span that verifyrun does NOT honour, so the row cannot run: a marker counts only in a cell whose rendered text shows it as code — not between backslash-escaped backticks, and not in a cell whose prose carries a `<` or `[` (raw HTML, an HTML comment, a link or an image, each of which can hide text from the rendered table) or a `$` in any spelling (bare, `\\$`, or a character reference such as `&#36;`; any character reference counts — GitHub renders a dollar-wrapped span as math, not code), and not in a cell where a code span is fused to the text before it (a URL, a dollar, `~~`; only whitespace, the start of the cell or a `(` may lead a span). The marker span itself must follow whitespace or the start of the cell, and end the cell or be followed by whitespace or punctuation. Remove the escapes, move the HTML/link/math/dollar out of the Command cell, and set the spans apart with spaces")
 	}
 
 	cmd := briefdoc.VerifyCommand(cmdCell)
+	if cmd == "" {
+		if strings.TrimSpace(cmdCell) != "" && !truncatedCodeSpan(cmdCell) && !briefdoc.RawMarkerPresent(cmdCell) {
+			add(ruleCmdMarkerAmbiguous, "has no unambiguous visible command. The runner will not execute this row. Keep one code span in Command and move explanations to Expect, or mark the intended command with `cmd:` in plain text")
+		}
+		// Lint the surviving prefix of a shredded row as well. Only this
+		// diagnostic sees the synthetic closer. The runner refuses the row.
+		cell := strings.TrimSpace(cmdCell)
+		if strings.HasPrefix(cell, "`") && strings.Count(cell, "`") == 1 {
+			cmd = briefdoc.VerifyCommand(cell + "`")
+		}
+	}
 	if cmd == "" {
 		return out
 	}

@@ -176,11 +176,22 @@ var UnresolvedArgv = []Allowance{
 			"environment. It registers the blind spot and grants no forge permit.",
 	},
 	{
+		Key: "cmd/deskevidence/statusgen.go::statusgenAudit::<unresolved>",
+		Reason: "statusgenAudit runs a fixed set of closure audits through statusgen. InstalledTool " +
+			"verifies the installed statusgen path before launch. Only an explicitly permitted audit " +
+			"can receive a verifier credential. The executable is statusgen and needs no forge CLI permit.",
+	},
+	{
+		Key: "cmd/deskrebaseline/facts.go::gitOutput::<unresolved>",
+		Reason: "gitOutput reads local history using /usr/bin/git verified by SystemGit. Its environment " +
+			"disables lazy fetching and all transport protocols. This local Git command needs no forge CLI permit.",
+	},
+	{
 		Key: "internal/deskkit/hotfixself.go::pinnedVersionReal::<unresolved>",
-		Reason: "a hotfix binary's start-up check runs the pinned install's own --version to read its tag. " +
-			"argv[0] is the pinned fallback path the shim handed over, a desk binary in the root-owned " +
-			"install directory, not a forge CLI; the child gets the caller's environment minus the " +
-			"fallback variable. It registers the blind spot and grants no forge permit.",
+		Reason: "the hotfix startup check runs the pinned desk binary with --version after checking its " +
+			"ownership and manifest digest. The probe receives only the fixed desk PATH. A subsequent " +
+			"fallback uses DeskChildEnv after removing the fallback, overlay and bin directory variables. " +
+			"Neither step invokes a forge CLI.",
 	},
 	{
 		Key: "internal/deskkit/hotfixexec_windows.go::hotfixExecFallback::<unresolved>",

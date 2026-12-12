@@ -61,8 +61,11 @@ deskrebaseline <brief> --row K [--root DIR] [--repo owner/name] [--open]
 - `deskrebaseline --help` (also `-h`, `help`, `--version`) answers before anything is read. A
   command line it cannot use is refused with exit 5 before the brief is read: a missing
   `--row`, a row that is not a positive integer, a second `<brief>`, or an unknown flag.
+- Both preview and publication require `HEAD` at the fetched `refs/remotes/origin/main`.
+  The resolved brief must be a clean, tracked regular file under `--root` matching that
+  base byte for byte. The command checks this before parsing any row and never fetches.
 - **Without `--open` (dry-run)** — prints the classification, the git intactness evidence, and
-  the plan. It creates **no branch** and always exits `0`: a classification report is not a
+  the plan. It creates **no branch** and exits `0` after successful preflight: a classification report is not a
   refusal. Read the printed `verdict:` line.
   - **Dry-run executes the row's command.** The behaviour probe (does the command still run,
     and does it return a different result?) *is* one of the classification signals, so

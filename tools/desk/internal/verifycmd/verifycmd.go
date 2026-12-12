@@ -55,8 +55,8 @@ func Marked(cell string) (string, bool) {
 }
 
 // Lift returns the command a Verify Command cell names (briefdoc.VerifyCommand):
-// the first honoured `cmd:` span when there is one, otherwise the content of the
-// cell's first code span, or the trimmed cell when it has no backtick. The
+// the first honoured `cmd:` span, otherwise a visible unambiguous span or
+// a trimmed plain cell without backticks. The
 // executors run this string and nothing else. They once ran the whole unwrapped
 // cell instead, where "`false`: confirm" ran as a command substitution and then
 // the `:` builtin, so the zero exit recorded a pass for a check that failed
@@ -87,7 +87,7 @@ func CommentLed(cell string) string {
 		}
 		return ""
 	}
-	if CommentOnly(firstSpan(cell)) {
+	if CommentOnly(Lift(cell)) {
 		return UnmarkedCommentWhy
 	}
 	return ""
@@ -140,7 +140,7 @@ const (
 	MarkedCommentWhy   = "the `cmd:`-marked command is only a shell comment, so it runs nothing; replace it with the command that performs the check"
 	UnmarkedCommentWhy = "the Verify command is a shell comment (an inline heading such as `## Coverage` lifts as one), so it runs nothing; mark the real command with a `cmd:` code span, or keep the row a manual procedure with its evidence"
 	NoOpWhy            = "the Verify command is a shell no-op (`:` or a cmd.exe REM / `::` remark), so it exits 0 having checked nothing; replace the no-op with the command that performs the check"
-	NoCommandWhy       = "the Verify command cell names no command (its first code span is blank)"
+	NoCommandWhy       = "the Verify command cell needs a visible, unambiguous command"
 	proseLedFix        = "mark the command with a `cmd:` code span"
 )
 

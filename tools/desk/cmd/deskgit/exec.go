@@ -28,7 +28,7 @@ var execCommand = exec.Command
 // invocation itself, so it needs NO `GIT_*` var inherited — we pass a curated allowlist
 // and drop everything else. Membership is by exact name or, for `LC_`, by prefix.
 var envAllowlist = map[string]bool{
-	"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "SHELL": true,
+	"HOME": true, "USER": true, "LOGNAME": true, "SHELL": true,
 	"TERM": true, "TMPDIR": true, "TMP": true, "TEMP": true,
 	"LANG": true, "LANGUAGE": true, "TZ": true,
 	// ssh-agent socket — needed for key auth on an ssh origin (git@github…). It names
@@ -53,7 +53,7 @@ func scrubbedEnv(parent []string) []string {
 		}
 	}
 	// Never block on a credential/askpass prompt (we dropped GIT_ASKPASS/SSH_ASKPASS).
-	out = append(out, "GIT_TERMINAL_PROMPT=0")
+	out = append(out, "PATH="+deskkit.SystemPath, "GIT_TERMINAL_PROMPT=0")
 	return out
 }
 
@@ -78,7 +78,11 @@ func runGit(dir string, args ...string) (string, error) {
 // other guarantee runGit makes (explicit argv, no shell string) is preserved because the
 // argv is still an explicit slice built from literal verbs plus validated values.
 func runGitWithEnv(dir string, env []string, args ...string) (string, error) {
-	cmd := execCommand("git", args...)
+	git, err := deskkit.SystemGit()
+	if err != nil {
+		return "", deskkit.Unverifiable("cannot verify system Git", err)
+	}
+	cmd := execCommand(git, args...)
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -86,7 +90,7 @@ func runGitWithEnv(dir string, env []string, args ...string) (string, error) {
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
-	err := cmd.Run()
+	err = cmd.Run()
 	stdout := strings.TrimSpace(out.String())
 	if err != nil {
 		// An argument can be a remote URL, and git's stderr quotes the remote it failed on

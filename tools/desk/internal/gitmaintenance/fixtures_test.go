@@ -19,6 +19,8 @@ import (
 
 // regression: #2513
 func TestMain(m *testing.M) {
+	// Offline fixtures install recording wrappers for maintenance operations.
+	resolveGit = func() (string, error) { return exec.LookPath("git") }
 	cachequiet.Isolate()
 	os.Exit(runFixtureMain(m))
 }

@@ -141,6 +141,8 @@ func TestRefusesRiskBearing(t *testing.T) {
 	// gate:human brief is risk-bearing; a non-risk brief is not.
 	riskBrief := filepath.Join(root, "risk-brief.md")
 	os.WriteFile(riskBrief, []byte("---\ngate: human\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\n---\n\n## Verify\n\n| # | Class | Command | Expect |\n|---|-------|---------|--------|\n| 2 | check | `test -f a/x.go` | exists |\n"), 0o644)
+	gitCommit(t, root, "add risk brief")
+	gitRun(t, root, "update-ref", baseRef, "HEAD")
 	lb, err := loadBrief("", root, riskBrief)
 	if err != nil {
 		t.Fatal(err)
