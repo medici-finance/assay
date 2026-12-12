@@ -24,7 +24,7 @@ import (
 //     skip carries a registry row whose reads overlap the skippable set, or
 //     names a path in that set in its own text.
 //   - TestCIMatrixLegsRunTheirRows fails when a registry row pinned to one
-//     matrix leg (build-test-shard's `rest` or `desk-1`) points at a leg whose
+//     matrix leg (build-test-shard's `rest`, `statusgen` or `desk-1`) points at a leg whose
 //     step-level `if: matrix.X == / != '...'` conditions exclude the command the
 //     row relies on. The registry guard does not model step-level `if:`, so
 //     without this check the `rest` pin would also be satisfied by the desk-shard
@@ -353,8 +353,8 @@ func ciJobNeeds(t *testing.T, jobLines []string, wfName, id string) []string {
 
 // TestCIMatrixLegsRunTheirRows checks every ci.yml registry row pinned to a
 // matrix leg against the steps that leg actually runs, evaluating step-level
-// `if: matrix.<key> == '<v>'` and `!= '<v>'`. A row whose command lives only in a
-// step its leg skips fails.
+// `if: matrix.<key> == '<v>'` and `!= '<v>'`, alone or joined by `&&`. A row
+// whose command lives only in a step its leg skips fails.
 func TestCIMatrixLegsRunTheirRows(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("../../../..", ciWorkflow))
 	if err != nil {
@@ -388,21 +388,27 @@ func TestCIMatrixLegGuardFires(t *testing.T) {
   suite:
     strategy:
       matrix:
-        shard: [rest, desk-1]
+        shard: [rest, desk-1, statusgen]
     steps:
       - name: rest only
         if: matrix.shard == 'rest'
+        run: cd perfrec && go test ./...
+      - name: statusgen only
+        if: matrix.shard == 'statusgen'
         run: cd statusgen && go test ./...
       - name: desk legs
-        if: matrix.shard != 'rest'
+        if: matrix.shard != 'rest' && matrix.shard != 'statusgen'
         run: cd tools/desk && go test ./...
 `
 	row := func(module, leg string) ciEntry {
 		j := ciJobRef{id: "suite", matrixValue: leg, check: "suite (" + leg + ")"}
 		return ciEntry{test: module + "/x_test.go", module: module, workflow: "fixture.yml", prJob: j, pushJob: j}
 	}
-	if f := ciMatrixLegFaults(t, wf, row("statusgen", "rest"), row("statusgen", "rest").prJob); len(f) != 0 {
+	if f := ciMatrixLegFaults(t, wf, row("perfrec", "rest"), row("perfrec", "rest").prJob); len(f) != 0 {
 		t.Fatalf("healthy rest row reported: %v", f)
+	}
+	if f := ciMatrixLegFaults(t, wf, row("statusgen", "statusgen"), row("statusgen", "statusgen").prJob); len(f) != 0 {
+		t.Fatalf("healthy statusgen row reported: %v", f)
 	}
 	if f := ciMatrixLegFaults(t, wf, row("tools/desk", "desk-1"), row("tools/desk", "desk-1").prJob); len(f) != 0 {
 		t.Fatalf("healthy desk row reported: %v", f)
@@ -412,6 +418,14 @@ func TestCIMatrixLegGuardFires(t *testing.T) {
 	}
 	if f := ciMatrixLegFaults(t, wf, row("statusgen", "desk-1"), row("statusgen", "desk-1").prJob); len(f) == 0 {
 		t.Fatal("a row pinned to a leg that skips its step was not reported")
+	}
+	if f := ciMatrixLegFaults(t, wf, row("statusgen", "rest"), row("statusgen", "rest").prJob); len(f) == 0 {
+		t.Fatal("a row pinned to a leg that skips its step was not reported")
+	}
+	// The second term of a conjunction must count: the statusgen leg passes
+	// `!= 'rest'` but not `!= 'statusgen'`, so it does not run the desk step.
+	if f := ciMatrixLegFaults(t, wf, row("tools/desk", "statusgen"), row("tools/desk", "statusgen").prJob); len(f) == 0 {
+		t.Fatal("a leg excluded by the second term of an && condition was counted as running the step")
 	}
 }
 
@@ -471,7 +485,8 @@ func ciMatrixKeys(jobLines []string) []string {
 }
 
 // ciLegStepText returns the text of each step the given leg runs. A step `if:`
-// that names a matrix key is evaluated for `==` / `!=` against one literal; any
+// that names a matrix key is evaluated for `==` / `!=` against one literal, or
+// for a conjunction (`&&`) of such terms, every one of which must hold; any
 // other matrix condition, or a matrix with more than one key, Fatals. A step
 // `if:` that names no matrix key does not depend on the leg and is kept.
 func ciLegStepText(t *testing.T, jobLines []string, wfName string, job ciJobRef, keys []string) []string {
@@ -524,12 +539,18 @@ func ciLegStepText(t *testing.T, jobLines []string, wfName string, job ciJobRef,
 			out = append(out, strings.Join(st, "\n"))
 			continue
 		}
-		m := ciStepMatrixIfRe.FindStringSubmatch(expr)
-		if m == nil || len(keys) != 1 || m[1] != keys[0] {
-			t.Fatalf("%s: jobs.%s has a step `if: %s` this guard does not model (matrix keys %v): teach "+
-				"ciLegStepText the shape rather than assuming the step runs", wfName, job.id, expr, keys)
+		runs := true
+		for _, term := range strings.Split(expr, "&&") {
+			m := ciStepMatrixIfRe.FindStringSubmatch(strings.TrimSpace(term))
+			if m == nil || len(keys) != 1 || m[1] != keys[0] {
+				t.Fatalf("%s: jobs.%s has a step `if: %s` this guard does not model (matrix keys %v): teach "+
+					"ciLegStepText the shape rather than assuming the step runs", wfName, job.id, expr, keys)
+			}
+			if (m[2] == "==") != (m[3] == job.matrixValue) {
+				runs = false
+			}
 		}
-		if (m[2] == "==") == (m[3] == job.matrixValue) {
+		if runs {
 			out = append(out, strings.Join(st, "\n"))
 		}
 	}

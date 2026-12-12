@@ -9,6 +9,13 @@ The **review half** of the process-desk pipeline: **intake-desk** turns the inbo
 placeholder briefs; **worker-desk** dispatches workers that implement them behind draft PRs;
 **this desk** reviews those PRs and flips them ready-for-human; **human:<name> merges** — always.
 
+**Division of work.** This desk is the independent reviewer. It reviews the current head; binding
+the verdict to the recorded base as well is staged with graph-execution/25. It keeps the ready
+flip for every PR today. After graph-execution/25 ships, the worker marks an ENROLLED PR ready
+under its own App, after its own recheck; this desk still owns the approval that recheck reads,
+and still flips every PR that is not enrolled. The roles and the routing rules are in
+[desk-common §Division of work and routing](../../references/desk-common.md#division-of-work-and-routing).
+
 **The stream board is a derived, generated surface** — this
 desk reviews the diff and the PR body's link trailer (`Brief: <stream>/<NN>`, or `Issue: #<N>` / its resolving form `Fixes: #<N>`, never the latter for a decision-gate issue) that
 feed it; it never edits a board row itself.
@@ -378,12 +385,12 @@ Use per-invocation scratch files, never a fixed name in a shared scratch dir.
 In the legacy recipe, planner exit 6 is BLIND, never "all clear"; without `--prs`
 every outward verb is SUPPRESSED as could-not-check.
 
-**Supported legacy recipe — unchanged.** Write each sweep to a per-invocation scratch file and pass its path — never a fixed name in a
-shared scratch dir (desk-shell.md §Scratch files):
+**Supported legacy recipe.** Use fresh names in the directory printed by `deskboard scratch`. With older tools, follow desk-shell.md §Scratch files.
 
 ```bash
-ACTIONS=<a per-invocation scratch file — desk-shell.md §Scratch files>
-PRS=<a per-invocation scratch file — desk-shell.md §Scratch files>
+BOARD_DIR=$(deskboard scratch)
+ACTIONS="$BOARD_DIR/actions.json"
+PRS="$BOARD_DIR/prs.json"
 deskboard actions --out "$ACTIONS"    # JSON is the default shape
 deskboard prs     --out "$PRS"        # supplies the head SHAs `actions` omits
 reviewloop plan --actions "$ACTIONS" --prs "$PRS"
@@ -1351,8 +1358,7 @@ concluding anything about install state.
 
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
-  standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`).
+  standing-authorized for every desk/loop** — the worker loop uses `deskpr create`.
   **The verify desk lands verdicts through the project's verdict-transcription lane** where the
   project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
   push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need

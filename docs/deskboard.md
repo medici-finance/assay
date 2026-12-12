@@ -6,8 +6,22 @@ summary; the file retains every row and its resolved facts. Without `--out`, std
 is the complete JSON artifact. `--table`, `--delta` and `--quiet` are refused for
 this verb so a summary cannot be mistaken for the planning artifact.
 
-Artifacts are written atomically with mode 0600, checked close errors, and no following
-of a final destination symlink. File custody is the integrity boundary: these unsigned
+Run `deskboard scratch` once per sweep. It prints the path of a new private
+directory in the desk state directory. Give `--out` and `--feedback-out` distinct
+unused filenames directly inside it. Existing files, links and other directories
+are refused. Scripts that previously passed a pre-created temporary file should
+switch to the following pattern.
+
+```sh
+board_dir=$(deskboard scratch) || exit 1
+deskboard review-queue --out "$board_dir/review.json" || exit 1
+```
+
+Read the file only after the command succeeds. Remove the files and their
+directory when the last consumer finishes. Atomic publication requires a
+filesystem with hard link support. To stream the report, omit `--out`.
+
+File custody is the integrity boundary. These unsigned
 observations and their provenance digests do not authenticate a provider or policy
 approval. Anyone able to replace a snapshot can fabricate internally consistent facts.
 Live adoption must re-read authoritative source state before every effect; a saved
