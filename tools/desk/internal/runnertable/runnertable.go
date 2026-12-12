@@ -81,13 +81,18 @@ type RunnerEntry struct {
 	Isolate *bool `json:"isolate,omitempty"`
 }
 
-// RunnerID is stable across tiers, aliases and caller-supplied model names.
+// RunnerID pairs the verified executable with the configured model across tiers.
+// Keep the model visible to statusgen's Evidence floor.
 // An entry has no identity until Resolve has checked the actual executable.
 func (e RunnerEntry) RunnerID(_ loopengine.Tier) string {
 	if e.verifiedDigest == "" {
 		return ""
 	}
-	return "acp:" + e.verifiedDigest
+	id := "acp:" + e.verifiedDigest
+	if e.Model != "" {
+		id += "#" + e.Model
+	}
+	return id
 }
 
 var packagePin = regexp.MustCompile(`^(?:@[a-z0-9._-]+/)?[a-z0-9._-]+@(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)

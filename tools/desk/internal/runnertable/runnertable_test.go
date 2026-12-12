@@ -63,8 +63,8 @@ func TestRunnerTable(t *testing.T) {
 		if e.Model != "session-model" || e.Pin != "fixture@0.4.1" || len(e.Cmd) != 1 {
 			t.Fatalf("local entry mis-resolved: %+v", e)
 		}
-		// Only the verified bytes identify the runner.
-		if id := e.RunnerID(loopengine.TierLocal); id != "acp:"+e.Integrity {
+		// Attribution binds the selected model to the verified executable.
+		if id := e.RunnerID(loopengine.TierLocal); id != "acp:"+e.Integrity+"#session-model" {
 			t.Fatalf("RunnerID not derived from the entry: %q", id)
 		}
 		if s, err := tbl.Resolve(loopengine.TierSession); err != nil || s.Pin != "fixture@1.2.0" {
@@ -238,9 +238,31 @@ func TestRunnerArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := verified.RunnerID(loopengine.TierLocal)
-	verified.Model = "alternate"
 	if id != "acp:"+entry.Integrity || verified.RunnerID(loopengine.TierSession) != id {
 		t.Fatalf("unexpected identity %q", id)
+	}
+	// Keep this ID in step with TestEvidenceFloorFailure in statusgen.
+	modelID := func(model string) string {
+		t.Helper()
+		config := entry
+		config.Model = model
+		tbl, err := load(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner, err := tbl.Resolve(loopengine.TierLocal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return runner.RunnerID(loopengine.TierLocal)
+	}
+	cheapID := modelID("claude-haiku-4.5")
+	t.Logf("native evidence runner: %s", cheapID)
+	if cheapID != id+"#claude-haiku-4.5" {
+		t.Errorf("below-floor model missing from identity %q", cheapID)
+	}
+	if modelID("claude-opus-4.5") == cheapID {
+		t.Error("different models sharing an executable have the same identity")
 	}
 	if err := os.WriteFile(path, []byte("updated"), 0755); err != nil {
 		t.Fatal(err)

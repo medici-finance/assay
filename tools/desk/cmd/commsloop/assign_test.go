@@ -256,7 +256,7 @@ func TestFlowActionToRunner(t *testing.T) {
 	if runner.Pin != "fixture@1.2.0" || runner.Model != "strong" {
 		t.Fatalf("resolved runner mismatch: %+v", runner)
 	}
-	if id := runner.RunnerID(tier); id != "acp:"+runner.Integrity {
+	if id := runner.RunnerID(tier); id != "acp:"+runner.Integrity+"#strong" {
 		t.Fatalf("RunnerID not derived from the resolved entry: %q", id)
 	}
 }

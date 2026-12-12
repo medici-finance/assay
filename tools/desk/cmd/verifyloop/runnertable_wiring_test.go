@@ -25,12 +25,12 @@ func wiringEnvGetter(m map[string]string) func(string) string {
 
 // TestNativeDispatchRoundTripViaTable drives the native ACP path with the runner selected by the
 // tier→runner table (not the LE/15 legacy RunnerCmd) and asserts Result.RunnerID is derived from
-// the resolved entry — attribution the engine knows at spawn, based on the verified executable.
+// the resolved entry — attribution the engine knows at spawn, based on the verified executable and model.
 func TestNativeDispatchRoundTripViaTable(t *testing.T) {
 	nativeTestHome(t)
 	wt := t.TempDir()
 	tbl, err := runnertable.LoadRunnerTable(wiringEnvGetter(map[string]string{
-		"ASSAY_RUNNER_LOCAL": runnertest.Entry(t, "local-model", "1.0.0"),
+		"ASSAY_RUNNER_LOCAL": runnertest.Entry(t, "claude-haiku-4.5", "1.0.0"),
 	}), nil)
 	if err != nil {
 		t.Fatalf("build runner table: %v", err)
@@ -53,8 +53,8 @@ func TestNativeDispatchRoundTripViaTable(t *testing.T) {
 	if r.Verdict != loopengine.VerdictPass {
 		t.Fatalf("verdict = %q, want PASS", r.Verdict)
 	}
-	if !strings.HasPrefix(r.RunnerID, "acp:sha256:") {
-		t.Fatalf("Result.RunnerID not derived from the table entry (want verified digest): %q", r.RunnerID)
+	if !strings.HasPrefix(r.RunnerID, "acp:sha256:") || !strings.HasSuffix(r.RunnerID, "#claude-haiku-4.5") {
+		t.Fatalf("Result.RunnerID not derived from the table entry (want verified digest and model): %q", r.RunnerID)
 	}
 }
 

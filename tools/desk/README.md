@@ -8117,13 +8117,16 @@ Each **entry** is a JSON object:
 - `pin` names the package and exact release separated by an `@` sign.
 - `integrity` holds the reviewed executable SHA-256. Replace the placeholder
   before use. The table checks the bytes at startup and again when resolving
-  each dispatch. The resulting `RunnerID` is `acp:sha256:<digest>` across tiers.
+  each dispatch. The resulting `RunnerID` is `acp:sha256:<digest>#<model>` across
+  tiers. The model suffix lets statusgen apply the verifier floor to Evidence
+  rows when several models share an executable. Native verification requires
+  a model. Entries without a model omit the suffix.
 - `isolate` — optional; defaults to `true`. An explicit `false` is a **config error** (see below).
 
 To migrate a version-only entry, install the approved runner first. Replace
 the package-manager command with the executable's absolute path, include the
 package name in `pin` and copy the reviewed binary checksum into `integrity`.
-Update any evidence filters that relied on the old tier and model in `RunnerID`.
+Update evidence filters that matched the old tier, command or package pin in `RunnerID`.
 
 **Fail-closed rules** (every violation refuses, deskkit exit **5**; the whole boot pass stops):
 
