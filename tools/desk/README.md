@@ -8730,6 +8730,19 @@ only within that process. No current shipped entrypoint repeats activation, and
 no cross-process reuse or speedup is claimed. The mandatory fresh validation before
 any future reused return remains exercised by the in-package owner tests.
 
+### Local file publication
+
+Use `deskboard scratch` to create a private directory for a sweep. Choose unused
+filenames in it for `--out` and `--feedback-out`. See the [migration example](../../docs/deskboard.md).
+Keep `cell.env` as a regular file in its cell directory. For daily reports, use
+real directories from the repository root through the date directory.
+
+Unix credential caches use private directories (0700) and files (0600).
+On Windows, a new cache directory gets a protected access list granting full
+control only to the current user, including child files and directories. If the
+directory already exists, give it those permissions before running the tool.
+The tool refuses an incompatible access list and leaves it unchanged.
+
 ### Frozen review queue and local selection
 
 `deskboard review-queue --out FILE` saves the complete review-observation-v1

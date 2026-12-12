@@ -385,12 +385,12 @@ Use per-invocation scratch files, never a fixed name in a shared scratch dir.
 In the legacy recipe, planner exit 6 is BLIND, never "all clear"; without `--prs`
 every outward verb is SUPPRESSED as could-not-check.
 
-**Supported legacy recipe — unchanged.** Write each sweep to a per-invocation scratch file and pass its path — never a fixed name in a
-shared scratch dir (desk-shell.md §Scratch files):
+**Supported legacy recipe.** Use fresh names in the directory printed by `deskboard scratch`. With older tools, follow desk-shell.md §Scratch files.
 
 ```bash
-ACTIONS=<a per-invocation scratch file — desk-shell.md §Scratch files>
-PRS=<a per-invocation scratch file — desk-shell.md §Scratch files>
+BOARD_DIR=$(deskboard scratch)
+ACTIONS="$BOARD_DIR/actions.json"
+PRS="$BOARD_DIR/prs.json"
 deskboard actions --out "$ACTIONS"    # JSON is the default shape
 deskboard prs     --out "$PRS"        # supplies the head SHAs `actions` omits
 reviewloop plan --actions "$ACTIONS" --prs "$PRS"
