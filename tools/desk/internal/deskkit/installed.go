@@ -104,7 +104,7 @@ func readInstalled(path string, owner HotfixOwnerCheck) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open checked file: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	now, err := f.Stat()
 	if err != nil || !os.SameFile(info, now) {
 		return nil, fmt.Errorf("installed file changed while opening %s", path)

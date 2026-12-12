@@ -353,7 +353,7 @@ func runMergecheck(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *probe != "" && *probe != mergeBuildProbe || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "mergecheck: expected --probe go-build and no positional arguments")
+		_, _ = fmt.Fprintln(stderr, "mergecheck: expected --probe go-build and no positional arguments")
 		return 2
 	}
 
