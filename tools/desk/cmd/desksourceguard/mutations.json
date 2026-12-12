@@ -16,8 +16,8 @@
     {
       "name": "disarm the binary<->source binding (pin any commit you like)",
       "file": "cmd/desksourceguard/verify.go",
-      "old": "if !strings.HasPrefix(sourcePin.digest, stampedSHA) {",
-      "new": "if false && !strings.HasPrefix(sourcePin.digest, stampedSHA) {"
+      "old": "if sourcePin.digest != stampedSHA {",
+      "new": "if false && sourcePin.digest != stampedSHA {"
     },
     {
       "name": "disarm the tag-agreement check (source and binaries may split)",

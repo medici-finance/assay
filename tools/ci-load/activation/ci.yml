@@ -76,6 +76,7 @@ concurrency:
 
 env:
   GO_VERSION: "1.27.4"
+  GO_LINUX_AMD64_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
 
 jobs:
   build-test:
@@ -84,14 +85,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Go
-        run: |
-          set -euo pipefail
-          url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
-          echo "fetching $url"
-          curl -fsSL "$url" -o "${RUNNER_TEMP}/go.tar.gz"
-          mkdir -p "${HOME}/go-toolchain"
-          tar -C "${HOME}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
-          echo "${HOME}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
+        run: bash ci/install-go.sh
 
       - name: Build and vet every module
         run: |
@@ -176,14 +170,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Go
-        run: |
-          set -euo pipefail
-          url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
-          echo "fetching $url"
-          curl -fsSL "$url" -o "${RUNNER_TEMP}/go.tar.gz"
-          mkdir -p "${HOME}/go-toolchain"
-          tar -C "${HOME}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
-          echo "${HOME}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
+        run: bash ci/install-go.sh
 
       - name: skillslint
         run: |
@@ -206,18 +193,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Go
-        env:
-          # Keep this download pin in sync with GO_VERSION, as in release.yml.
-          GO_SHA256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
-        run: |
-          set -euo pipefail
-          url="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
-          echo "fetching $url"
-          curl -fsSL "$url" -o "${RUNNER_TEMP}/go.tar.gz"
-          echo "${GO_SHA256}  ${RUNNER_TEMP}/go.tar.gz" | sha256sum -c -
-          mkdir -p "${HOME}/go-toolchain"
-          tar -C "${HOME}/go-toolchain" -xzf "${RUNNER_TEMP}/go.tar.gz"
-          echo "${HOME}/go-toolchain/go/bin" >> "${GITHUB_PATH}"
+        run: bash ci/install-go.sh
 
       # No generator or line-ending rewrite precedes these clean-checkout checks.
       - name: Native harnessgen suite on fresh checkout
@@ -241,7 +217,7 @@ jobs:
             (cd "$(dirname "$module")" && go build ./...)
           done <<< "$modules"
           mkdir -p tools/desk/dist
-          source_sha="$(git rev-parse --short HEAD)"
+          source_sha="$(git rev-parse HEAD)"
           built_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           stamp="-X github.com/medici-finance/assay/tools/desk/internal/deskkit.SourceSHA=${source_sha} -X github.com/medici-finance/assay/tools/desk/internal/deskkit.BuiltAt=${built_at}"
           for directory in tools/desk/cmd/*; do
