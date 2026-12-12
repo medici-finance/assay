@@ -40,11 +40,16 @@ func checkedFile(path string, executable bool, owner HotfixOwnerCheck) (os.FileI
 	if err != nil {
 		return nil, err
 	}
-	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0022 != 0 || (executable && fi.Mode().Perm()&0111 == 0) {
+	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0022 != 0 {
 		return nil, fmt.Errorf("invalid installed file %s", path)
 	}
 	if err := owner(path); err != nil {
 		return nil, err
+	}
+	if executable {
+		if err := calloutExecutable(path); err != nil {
+			return nil, err
+		}
 	}
 	return fi, nil
 }
