@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/medici-finance/assay/tools/desk/internal/cli"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/publication"
 )
 
 // knownCellEnvKey reports a key `cellctl set` writes without --force: a lever in the key
@@ -329,17 +331,51 @@ func shadowedPinNotices(envfile string, kvs []string, namespaceChosen bool) []st
 	return notes
 }
 
-// backupCellEnv writes one `cell.env.bak-<stamp>` copy of envfile and returns its path.
-func backupCellEnv(envfile string) string {
-	backup := envfile + ".bak-" + time.Now().UTC().Format("20060102T150405Z")
-	raw, err := os.ReadFile(envfile)
+// Pin the resolved cell directory for the read and subsequent publication.
+// Never resolve the cell.env entry itself.
+func readCellEnvForEdit(envfile string) (*os.Root, os.FileInfo, []byte) {
+	dir, err := os.OpenRoot(filepath.Dir(envfile))
 	if err != nil {
+		die("set: cannot open cell directory: %v", err)
+	}
+	st, err := dir.Lstat("cell.env")
+	if err != nil || !st.Mode().IsRegular() || filepath.Base(envfile) != "cell.env" {
+		dir.Close()
+		die("set: %s must be a regular file", envfile)
+	}
+	f, err := dir.Open("cell.env")
+	if err != nil {
+		dir.Close()
 		die("set: cannot read %s: %v", envfile, err)
 	}
-	if err := os.WriteFile(backup, raw, 0o600); err != nil {
-		die("set: cannot write %s: %v", backup, err)
+	defer f.Close()
+	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
+		dir.Close()
+		die("set: %s changed while opening", envfile)
 	}
-	return backup
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		dir.Close()
+		die("set: cannot read %s: %v", envfile, err)
+	}
+	return dir, st, raw
+}
+
+// backupCellEnv writes one private copy before editing the configuration.
+func backupCellEnv(envfile string) string {
+	dir, _, raw := readCellEnvForEdit(envfile)
+	defer dir.Close()
+	stamp := time.Now().UTC()
+	name := "cell.env.bak-" + stamp.Format("20060102T150405Z")
+	err := publication.Create(dir, name, raw)
+	if os.IsExist(err) {
+		name = "cell.env.bak-" + stamp.Format("20060102T150405.000000000Z")
+		err = publication.Create(dir, name, raw)
+	}
+	if err != nil {
+		die("set: cannot write %s: %v", name, err)
+	}
+	return filepath.Join(filepath.Dir(envfile), name)
 }
 
 func envWithFileForCursor(envfile string, kvs []string) *Env {
@@ -369,10 +405,8 @@ func writeEnvKey(envfile, key, value string, force bool) string {
 // directory, renamed over it), so a reader never sees a half-written cell.env. The caller has
 // validated the pairs. It returns each key's previous value, in order.
 func writeEnvKeys(envfile string, kvs []string) []string {
-	raw, err := os.ReadFile(envfile)
-	if err != nil {
-		die("set: cannot read %s: %v", envfile, err)
-	}
+	dir, st, raw := readCellEnvForEdit(envfile)
+	defer dir.Close()
 	out := string(raw)
 	befores := make([]string, 0, len(kvs))
 	for _, kv := range kvs {
@@ -387,12 +421,7 @@ func writeEnvKeys(envfile string, kvs []string) []string {
 		out, before = rewriteEnvLine(out, key, stored)
 		befores = append(befores, before)
 	}
-	st, serr := os.Stat(envfile)
-	mode := os.FileMode(0o600)
-	if serr == nil {
-		mode = st.Mode().Perm()
-	}
-	if err := writeFileAtomic(envfile, []byte(out), mode); err != nil {
+	if err := publication.Replace(dir, "cell.env", []byte(out), st.Mode().Perm(), st); err != nil {
 		die("set: cannot write %s: %v", envfile, err)
 	}
 	return befores
@@ -423,30 +452,14 @@ func rewriteEnvLine(raw, key, stored string) (string, string) {
 	return out, before
 }
 
-// writeFileAtomic replaces path with data through a temp file in the target's own directory and
-// a rename. A symlinked path is resolved first, so the link survives and its target is replaced.
+// writeFileAtomic publishes auxiliary cell files alongside the configuration.
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	dir, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	defer dir.Close()
+	return publication.Replace(dir, filepath.Base(path), data, mode, nil)
 }
 
 // activeHarnessOf is the LAST `CELL_HARNESS=` line in a cell.env, or `claude` when the file

@@ -437,33 +437,9 @@ func writeVerifyGitLabToken(path, token string) error {
 	if terr != nil {
 		return terr
 	}
-	dir := filepath.Dir(target)
-	tmp, err := os.CreateTemp(dir, ".gitlab-token-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp in %s: %w", dir, err)
+	if err := writeCredential(target, token, nil); err != nil {
+		return err
 	}
-	tmpName := tmp.Name()
-	defer func() { _ = os.Remove(tmpName) }()
-
-	if _, err := tmp.Write([]byte(token)); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp: %w", err)
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync temp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
-	if err := os.Rename(tmpName, target); err != nil {
-		return fmt.Errorf("rename temp over %s: %w", target, err)
-	}
-	SyncDir(dir)
 
 	got, err := os.ReadFile(path)
 	if err != nil {

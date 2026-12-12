@@ -21,6 +21,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -107,7 +108,7 @@ func boardBindings() []cli.Binding {
 		{Key: "delta", Kind: cli.Bool, Flag: "delta", Persistent: true, Default: false, Usage: "only changed rows (prs/actions/queue/nextup)"},
 		{Key: "quiet", Kind: cli.Bool, Flag: "quiet", Persistent: true, Default: false, Usage: "summary line (prs/actions/queue/nextup)"},
 		{Key: "review-observation", Kind: cli.String, Flag: "review-observation", Persistent: true, Usage: "throughput only: reuse a complete fresh review observation; no review recollection on hold"},
-		{Key: "out", Kind: cli.String, Flag: "out", Persistent: true, Default: "", Usage: "write primary output to a caller-minted file"},
+		{Key: "out", Kind: cli.String, Flag: "out", Persistent: true, Default: "", Usage: "write a fresh file in the directory returned by deskboard scratch"},
 		{Key: "min-age-hours", Kind: cli.String, Flag: "min-age-hours", Persistent: true, Default: "48", Usage: "stalled draft window in positive hours"},
 		{Key: "merge-now-threshold", Kind: cli.String, Flag: "merge-now-threshold", Persistent: true, Default: "20m", Usage: "MERGE-NOW approved-age decay duration"},
 		{Key: "unreviewed-threshold", Kind: cli.String, Flag: "unreviewed-threshold", Persistent: true, Default: "30m", Usage: "UNREVIEWED neglect alarm duration"},
@@ -140,6 +141,25 @@ func executeRecorded(args []string, stdout, stderr io.Writer, pre func(io.Writer
 		root := cli.NewRoot("deskboard", "read-only cross-repo board")
 		root.Long = "Read-only cross-repo board. Output is JSON except stalled (table by default).\nAll roster, custody, scope, kill-switch and admission checks apply to execution."
 		set := cli.Declare(root, boardBindings()...)
+		root.AddCommand(&cobra.Command{
+			Use: "scratch", Short: "create a private output directory and print its path", Args: cobra.NoArgs,
+			RunE: func(c *cobra.Command, _ []string) error {
+				if c.Flags().NFlag() != 0 {
+					return deskkit.Refused("deskboard scratch takes no output or collection flags")
+				}
+				if pre != nil {
+					if n := pre(stderr); n != 0 {
+						return boardExit(n)
+					}
+				}
+				dir, err := boardScratch()
+				if err != nil {
+					return deskkit.Unverifiable("deskboard scratch", err)
+				}
+				_, err = fmt.Fprintln(stdout, dir)
+				return err
+			},
+		})
 		handler := func(sub string) func(*cobra.Command, []string) error {
 			return func(command *cobra.Command, rest []string) error {
 				o, err := resolveBoard(set)
@@ -395,20 +415,11 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 		logRun(sub, deskkit.ResultOK, rep.detail)
 		return deskkit.ExitOK
 	}
-	// --out redirects the PRIMARY output (table or JSON) to a caller-minted scratch
-	// file instead of stdout — a portable substitute for a shell `>` redirect
-	// (desk-shell.md §Scratch files) that does not depend on the invoking shell.
-	// Banners (stderr) and the audit line are unaffected either way.
+	// Finish rendering before publishing any output file.
 	out := stdout
+	var rendered bytes.Buffer
 	if outPath != "" {
-		f, ferr := os.Create(outPath)
-		if ferr != nil {
-			logRun(sub, deskkit.ResultUnverifiable, "--out: "+ferr.Error())
-			fmt.Fprintln(stderr, "deskboard: --out: cannot create", outPath+":", ferr)
-			return deskkit.ExitUnverifiable
-		}
-		defer f.Close()
-		out = f
+		out = &rendered
 	}
 	if wantTable {
 		printBanners(stderr, hdr)
@@ -423,6 +434,14 @@ func runBoard(sub string, rest, args []string, o boardOptions, stdout, stderr io
 		if err := enc.Encode(rep.value); err != nil {
 			logRun(sub, deskkit.ResultUnverifiable, "encode: "+err.Error())
 			fmt.Fprintln(stderr, "deskboard: encode failed:", err)
+			return deskkit.ExitUnverifiable
+		}
+	}
+
+	if outPath != "" {
+		if err := publishBoard(outPath, rendered.Bytes()); err != nil {
+			logRun(sub, deskkit.ResultUnverifiable, "--out: "+err.Error())
+			fmt.Fprintln(stderr, "deskboard: --out:", err)
 			return deskkit.ExitUnverifiable
 		}
 	}
