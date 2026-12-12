@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -305,6 +306,22 @@ func TestUnsignedOutRefusals(t *testing.T) {
 			t.Fatalf("empty queue wrote a file (lstat err %v)", lerr)
 		}
 		noDigest(t, out.String())
+	})
+
+	t.Run("digest-output-fails", func(t *testing.T) {
+		path := filepath.Join(privDir(t), "payload.json")
+		reader, out := io.Pipe()
+		if err := reader.Close(); err != nil {
+			t.Fatal(err)
+		}
+		err := runVerdict(verdictRunConfig{root: demoRoot(t), repo: exRepo, head: exHead,
+			exec: fakeExec, out: out, unsignedOut: path})
+		if deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable || !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("closed output = %v, want exit 6 with write failure", err)
+		}
+		if data, err := os.ReadFile(path); err != nil || !json.Valid(data) {
+			t.Fatalf("completed payload missing or invalid: %v", err)
+		}
 	})
 
 	t.Run("v-success-line-digest-only", func(t *testing.T) {

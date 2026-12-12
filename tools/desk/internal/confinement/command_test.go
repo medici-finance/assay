@@ -39,7 +39,9 @@ func TestChildBoundary(t *testing.T) {
 			if runtime.GOOS == "darwin" {
 				// Request a local listener without sending traffic.
 				if ln, err := net.Listen("tcp4", "127.0.0.1:0"); err == nil {
-					ln.Close()
+					if err := ln.Close(); err != nil {
+						t.Fatalf("unexpected network access and listener close failed: %v", err)
+					}
 					t.Fatal("unexpected network access")
 				}
 			} else {

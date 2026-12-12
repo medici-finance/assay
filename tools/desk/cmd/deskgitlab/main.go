@@ -198,7 +198,7 @@ func runCreate(cmd *cobra.Command, set *cli.Set, stdout, stderr io.Writer) int {
 			err = checkLiveOrigin(requested, approved)
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, err)
+			_, _ = fmt.Fprintln(stderr, err)
 			return cli.ExitUsage
 		}
 		if err := cmd.Flags().Set("gitlab-url", approved); err != nil {

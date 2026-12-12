@@ -222,7 +222,9 @@ func runVerdict(cfg verdictRunConfig) error {
 	}
 	out := cfg.emit()
 	if len(rows) == 0 {
-		fmt.Fprintln(out, "verdict runner: no runner-executed (check/check:ci) rows in the Awaiting queue — nothing to compose")
+		if _, err := fmt.Fprintln(out, "verdict runner: no runner-executed (check/check:ci) rows in the Awaiting queue — nothing to compose"); err != nil {
+			return deskkit.Unverifiable("cannot report empty verdict queue", err)
+		}
 		return nil
 	}
 
@@ -271,10 +273,12 @@ func runVerdict(cfg verdictRunConfig) error {
 	for _, r := range rows {
 		briefs[r.BriefPath] = true
 	}
-	fmt.Fprintf(out, "unsigned verdict payload for %d row(s) across %d brief(s) written to %s sha256=%s — NOT signed; "+
+	if _, err := fmt.Fprintf(out, "unsigned verdict payload for %d row(s) across %d brief(s) written to %s sha256=%s — NOT signed; "+
 		"sign it on the key-holding host with deskverdict sign --expect-sha256 <this digest>, "+
 		"taking repo, head and time bounds from the host's own dispatch record\n",
-		len(rows), len(briefs), path, digest)
+		len(rows), len(briefs), path, digest); err != nil {
+		return deskkit.Unverifiable(fmt.Sprintf("unsigned payload written to %s but cannot report its digest", path), err)
+	}
 	return nil
 }
 
