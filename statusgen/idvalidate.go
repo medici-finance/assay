@@ -66,6 +66,12 @@ func grandfatheredIDs(root string) map[string]bool {
 		return out
 	}
 	base := mb
+	// show reads one blob from the git tree at the merge-base. It is the one
+	// native read this function makes, shared by the per-entry files and the
+	// legacy single-file registers below.
+	show := func(line string) ([]byte, error) {
+		return gitShowObject(root, base, line)
+	}
 	for _, dir := range []string{"docs/streams/intake", "docs/streams/findings"} {
 		// List all .md files at the merge-base.
 		lsCmd := exec.Command("git", "-C", root, "ls-tree", "--name-only", "-r", base, dir+"/")
@@ -79,7 +85,7 @@ func grandfatheredIDs(root string) map[string]bool {
 				continue
 			}
 			// Read the file's YAML frontmatter from the merge-base git tree.
-			showOut, err := gitShowObject(root, base, line)
+			showOut, err := show(line)
 			if err != nil {
 				continue
 			}
@@ -95,23 +101,24 @@ func grandfatheredIDs(root string) map[string]bool {
 	// migration can never lint clean (#8396). Each register is read from the
 	// git tree at the merge-base with the same parser the working-tree
 	// fallback uses; an absent file adds nothing.
-	for _, id := range legacyRegisterIDsAt(root, base) {
+	for _, id := range legacyRegisterIDs(show) {
 		out[id] = true
 	}
 	return out
 }
 
-// legacyRegisterIDsAt returns the entry ids in the legacy single-file
-// registers (docs/streams/INTAKE.md and docs/streams/FINDINGS.md) as they
-// stand in the git tree at rev.
-func legacyRegisterIDsAt(root, rev string) []string {
+// legacyRegisterIDs returns the entry ids in the legacy single-file
+// registers (docs/streams/INTAKE.md and docs/streams/FINDINGS.md) as show
+// reads them. Only entry-heading ids are returned, through the one parser of
+// each format; an id that appears only in an entry's body text is not.
+func legacyRegisterIDs(show func(string) ([]byte, error)) []string {
 	var ids []string
-	if raw, err := gitShowObject(root, rev, "docs/streams/INTAKE.md"); err == nil {
+	if raw, err := show("docs/streams/INTAKE.md"); err == nil {
 		for _, e := range parseIntakeLegacyText(raw) {
 			ids = append(ids, e.ID)
 		}
 	}
-	if raw, err := gitShowObject(root, rev, "docs/streams/FINDINGS.md"); err == nil {
+	if raw, err := show("docs/streams/FINDINGS.md"); err == nil {
 		for _, f := range parseFindingsLegacyText(raw) {
 			ids = append(ids, f.ID)
 		}
