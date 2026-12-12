@@ -100,10 +100,6 @@ type VerifyLoop struct {
 	// RunnerCmd empty refuses to dispatch. When RunnerTable is set it supersedes this
 	// (the table replaced the single value as the real runner selection).
 	RunnerCmd []string
-	// NativeEnv is appended to the spawned runner's environment (e.g. an
-	// ANTHROPIC_API_KEY for per-worker billing per the acp README note).
-	// Empty inherits the parent environment unchanged.
-	NativeEnv []string
 	// NativeTimeout caps one native dispatch (spawn→initialize→session→prompt→
 	// parse). Zero uses defaultNativeTimeout.
 	NativeTimeout time.Duration

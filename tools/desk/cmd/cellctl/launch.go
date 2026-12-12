@@ -425,6 +425,25 @@ func (c *Cell) scrubbedDeskLaunchWithOptions(role, harness, model, session, wt, 
 	if _, err := exec.LookPath("tmux"); err != nil {
 		die("desk: tmux is required for a scrubbed cell (the private-socket session) and is not on PATH")
 	}
+	scope, err := c.scrubbedRoleScope(wt)
+	if err != nil {
+		die("scrubbed launch refused: %v", err)
+	}
+	if err := c.checkIsolation(scope, harness); err != nil {
+		die("scrubbed launch refused: %v", err)
+	}
+	// The provider entrypoint validates the original role path, then resolves
+	// the registration again before starting the harness.
+	if provider == "" {
+		wt = scope.Worktree
+	}
+	argv := c.scrubbedLaunchArgv(role, harness, model, session, wt, provider)
+	if provider == "" {
+		argv, err = scope.Command(argv)
+		if err != nil {
+			die("scrubbed launch refused: %v", err)
+		}
+	}
 	_ = os.MkdirAll(filepath.Join(c.Dir, "run"), 0o700)
 	sockpath := filepath.Join(c.Dir, "run", "tmux.sock")
 	sessname := c.Name + "-cell"
@@ -443,25 +462,19 @@ func (c *Cell) scrubbedDeskLaunchWithOptions(role, harness, model, session, wt, 
 		child := deskkit.PerfAgentContext(performance[0], perfDeskFunction(role), nil, nil)
 		env.Pairs = deskkit.PerfContextEnv(env.Pairs, child, false)
 	}
-	argv := c.scrubbedLaunchArgv(role, harness, model, session, wt, provider)
 	if p, err := c.cachePolicy(); err != nil {
 		die("Go cache policy: %v", err)
 	} else if p != nil {
 		argv = append([]string{selfPath(), "cache-run"}, argv...)
 	}
-	var cmdline strings.Builder
-	cmdline.WriteString("env -i")
-	for _, kv := range env.Pairs {
-		cmdline.WriteString(" ")
-		cmdline.WriteString(bashQuote(kv))
-	}
-	for _, a := range argv {
-		cmdline.WriteString(" ")
-		cmdline.WriteString(bashQuote(a))
-	}
+	// tmux executes multiple arguments directly, without parsing policy text
+	// or environment values as shell input.
+	launch := []string{"-S", sockpath, "new-session", "-d", "-s", sessname, "-c", scope.Worktree, "/usr/bin/env", "-i"}
+	launch = append(launch, env.Pairs...)
+	launch = append(launch, argv...)
 	fmt.Printf("[launch] %s/%s kind=scrubbed model=%s harness=%s session=%s cwd=%s (env -i composed — see docs/cellctl.md Scrubbed cells)\n",
 		c.Name, role, model, harness, sessname, wt)
-	if err := exec.Command("tmux", "-S", sockpath, "new-session", "-d", "-s", sessname, "-c", wt, cmdline.String()).Run(); err != nil {
+	if err := exec.Command("tmux", launch...).Run(); err != nil {
 		_ = os.RemoveAll(lockdir)
 		die("scrubbed session launch failed: %v", err)
 	}

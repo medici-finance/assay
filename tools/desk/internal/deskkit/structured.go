@@ -34,7 +34,7 @@ import (
 //     ScanSurface — GitHub token prefixes, AWS access-key IDs, JWT shapes, private-key PEM
 //     headers — run over the WHOLE surface regardless of any span computed here. A
 //     `ghp_…` token pasted inside a sops block still refuses. This is the containment that
-//     makes the sops-block exemption below tolerable rather than a hole.
+//     keeps the literal checks independent of the structured fields.
 //
 // See docs/desk-tools-gate-bar.md for the ship bar these rules are measured against, and
 // testdata/corpus/ for the golden corpus (both directions) that pins them.
@@ -91,10 +91,6 @@ var (
 	// not match this is not a delimiter at all: it is the marker quoted in prose or in the
 	// detector's own source.
 	reArmorLabel = regexp.MustCompile(`^ ([A-Z0-9][A-Z0-9 ]*)-{5}`)
-
-	// reArmorBlock matches a complete armor block — BEGIN delimiter, body, END delimiter —
-	// capturing the label and the body. Non-greedy so adjacent blocks do not merge.
-	reArmorBlock = regexp.MustCompile(`(?s)-{5}BEGIN ([A-Z0-9][A-Z0-9 ]*)-{5}(.*?)-{5}END [A-Z0-9][A-Z0-9 ]*-{5}`)
 )
 
 // privateKeyLabel is the substring that makes an armor label secret-bearing whatever else
@@ -231,51 +227,9 @@ func neutraliseSopsMarkers(s string) string {
 // digest for each algorithm SRI defines: base64 of 32, 48 and 64 raw bytes.
 var sriPayloadLen = map[string]int{"sha256": 44, "sha384": 64, "sha512": 88}
 
-// sopsDocument reports whether s carries the sops DOCUMENT signature — a line-anchored
-// `sops:` mapping key AND, under it, a sops-metadata field. Both are required: prose that
-// merely says "sops" has neither, and a lone `sops:` line in prose has only the first.
-func sopsDocument(s string) bool {
-	return reSopsKey.MatchString(s) && reSopsField.MatchString(s)
-}
-
-// sanctionedSopsDocument reports whether s is a genuine encrypted-at-rest sops MANIFEST.
-// Three independent structures must all be present, and each excludes a different
-// imitation:
-//
-//  1. the document signature — a line-anchored `sops:` mapping key AND a sops-metadata
-//     field under it. Prose that says "sops" has neither.
-//  2. at least one COMPLETE `ENC[AES256…,data:…,iv:…,tag:…,type:…]` envelope — all four
-//     fields, in order. A truncated paste, a hand-written imitation, or a
-//     coincidental substring has no such grammar.
-//  3. at least one of those envelopes OUTSIDE the `sops:` metadata block — i.e. the
-//     document actually has ENCRYPTED CONTENT, not merely a footer.
-//
-// This is the discriminator the sops policy turns on. The
-// sanctioned Flux path is `sops encrypt → commit → push → reconcile`, so an encrypted
-// manifest is content that is SUPPOSED to be committed; refusing it unconditionally made
-// the sanctioned path unusable and pushed the operator into a human-executed manual
-// step the tooling was meant to handle.
-//
-// (3) is the narrow one and it is worth being explicit about, because the obvious spelling
-// stops one step short. Every sops document ends with a `mac:` envelope inside its own
-// metadata block — that envelope is the integrity tag over the ciphertext, not ciphertext
-// of anything the author wrote. A rule satisfied by (1) and (2) alone therefore admits a
-// BARE FOOTER: a `sops:` block with a `mac:` and a `version:` and no encrypted values at
-// all. That is not an encrypted-at-rest manifest, it is a fragment, and the entire
-// justification for admitting sops content — "the secrets in this file are ciphertext" —
-// says nothing about it. Requiring an envelope outside the metadata block is what makes the
-// exemption apply to the artifact the operator could not commit and to nothing else.
+// Require one complete manifest, including an encrypted payload and its MAC.
 func sanctionedSopsDocument(s string) bool {
-	if !sopsDocument(s) {
-		return false
-	}
-	block, ok := sopsMetadataBlock(s)
-	for _, m := range reSopsEnvelope.FindAllStringIndex(s, -1) {
-		if !ok || m[0] < block.lo || m[1] > block.hi {
-			return true
-		}
-	}
-	return false
+	return len(sopsDocumentSpans(s)) != 0
 }
 
 // The three span finders below are the registry's artifact-context entries (go-sum,
@@ -304,93 +258,6 @@ func sriSpans(s string) []span {
 		}
 	}
 	return out
-}
-
-// sopsDocumentSpans returns, inside a SANCTIONED sops document only (see
-// sanctionedSopsDocument), the ciphertext payloads of complete sops envelopes, the
-// generated `sops:` metadata block and the bodies of armored ciphertext blocks within it.
-// On any other surface it returns no span.
-func sopsDocumentSpans(s string) []span {
-	var out []span
-	if !sanctionedSopsDocument(s) {
-		return out
-	}
-	// Complete sops envelopes: data, iv and tag payloads (groups 1..3). The `type:` field
-	// is a bare word and never forms a run.
-	for _, m := range reSopsEnvelope.FindAllStringSubmatchIndex(s, -1) {
-		for g := 1; g <= 3; g++ {
-			out = append(out, span{m[2*g], m[2*g+1]})
-		}
-	}
-	// The generated `sops:` metadata block: age/pgp recipients, key fingerprints, the
-	// encrypted data keys and the MAC. This is machine-written key-management material,
-	// none of it plaintext, and it is the half of the sops case an envelope-only
-	// exemption misses. Containment: the literal-pattern arms still scan this region, so a
-	// token or private key hidden under `sops:` is refused by those and not by this.
-	if b, ok := sopsMetadataBlock(s); ok {
-		out = append(out, b)
-		for _, m := range reArmorBlock.FindAllStringSubmatchIndex(s, -1) {
-			label := strings.TrimSpace(s[m[2]:m[3]])
-			if armorCiphertextOrPublicLabels[label] && m[4] >= b.lo && m[5] <= b.hi {
-				out = append(out, span{m[4], m[5]})
-			}
-		}
-	}
-	return out
-}
-
-// sopsMetadataBlock returns the byte range of the `sops:` mapping and everything nested
-// under it, using YAML/JSON indentation to find the end: the block runs to the first
-// subsequent NON-BLANK line indented no deeper than the `sops:` line itself. An
-// unterminated block runs to the end of the surface, which is the common case (sops writes
-// its metadata last).
-func sopsMetadataBlock(s string) (span, bool) {
-	loc := reSopsKey.FindStringIndex(s)
-	if loc == nil {
-		return span{}, false
-	}
-	// reSopsKey's leading `\s*` can span newlines, so the match may START on an earlier
-	// blank line than the one carrying the key. Re-anchor on the physical line the key sits
-	// on before measuring its indentation, or a blank line above the block silently sets
-	// the indent to 0 and the block ends at the first line it should have contained.
-	start := strings.LastIndexByte(s[:loc[1]], '\n') + 1
-	indent := lineIndent(s[start:])
-	pos := loc[1]
-	for pos < len(s) {
-		nl := strings.IndexByte(s[pos:], '\n')
-		if nl < 0 {
-			return span{start, len(s)}, true
-		}
-		lineStart := pos + nl + 1
-		if lineStart >= len(s) {
-			return span{start, len(s)}, true
-		}
-		lineEnd := lineStart
-		if n := strings.IndexByte(s[lineStart:], '\n'); n >= 0 {
-			lineEnd = lineStart + n
-		} else {
-			lineEnd = len(s)
-		}
-		line := s[lineStart:lineEnd]
-		if strings.TrimSpace(line) != "" && lineIndent(line) <= indent {
-			return span{start, lineStart}, true
-		}
-		pos = lineEnd
-		if lineEnd == len(s) {
-			return span{start, len(s)}, true
-		}
-	}
-	return span{start, len(s)}, true
-}
-
-// lineIndent counts the leading spaces/tabs of a line (a tab counts as one, which is all
-// the relative comparison above needs).
-func lineIndent(line string) int {
-	n := 0
-	for n < len(line) && (line[n] == ' ' || line[n] == '\t') {
-		n++
-	}
-	return n
 }
 
 // coveredBy reports whether [lo,hi) lies ENTIRELY inside one of the exempt spans. Partial

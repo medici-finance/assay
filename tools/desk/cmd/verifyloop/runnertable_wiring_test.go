@@ -20,7 +20,7 @@ import (
 // same pattern internal/runnertable's own tests use, kept local since env-var-backed test
 // tables are the package's public construction path (no exported struct-literal surface).
 func wiringEnvGetter(m map[string]string) func(string) string {
-	return func(k string) string { return m[k] }
+	return func(k string) string { return fixtureRunnerEntry(k, m[k]) }
 }
 
 // TestNativeDispatchRoundTripViaTable drives the native ACP path with the runner selected by the
@@ -40,7 +40,6 @@ func TestNativeDispatchRoundTripViaTable(t *testing.T) {
 		Root:          t.TempDir(),
 		TargetSHA:     "deadbeef",
 		Native:        true,
-		NativeEnv:     []string{"VERIFYLOOP_FAKE_ACP=roundtrip"},
 		NativeTimeout: 20 * time.Second,
 		RunnerTable:   tbl,
 		MakeWorktree:  func(loopengine.Item) (string, func(), error) { return wt, func() {}, nil },
@@ -50,6 +49,9 @@ func TestNativeDispatchRoundTripViaTable(t *testing.T) {
 		t.Fatalf("native Dispatch via table: %v", err)
 	}
 	r := awaitResult(t, h)
+	if nativeIsolationRefused(t, r) {
+		return
+	}
 	if r.Verdict != loopengine.VerdictPass {
 		t.Fatalf("verdict = %q, want PASS", r.Verdict)
 	}

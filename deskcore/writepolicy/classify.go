@@ -198,29 +198,38 @@ func (c config) CheckBash(command string) verdict {
 // is not stopped — the same limit the whole guard already has. It removes the
 // one-token reflex path, which is the failure mode observed.
 func (c config) CheckClaimSentinel(tool, target string) verdict {
-	if c.SentinelPath == "" {
-		return verdict{}
+	// A claim can authorize checkout writes, never changes to the installed
+	// hook policy. The fixed path applies even when the claim file is disabled.
+	code := SentinelDenied
+	hitsSentinel := func(p string) bool {
+		if c.SentinelPath != "" && c.samePath(p, c.resolvePath(c.SentinelPath)) {
+			return true
+		}
+		if (c.HookPath != "" && c.samePath(p, c.resolvePath(c.HookPath))) ||
+			(c.paths.platform != Windows && c.samePath(p, c.resolvePath("/opt/desk-tools/etc/hooks.yaml"))) {
+			code = HookPolicyDenied
+			return true
+		}
+		return false
 	}
-	sentinel := c.resolvePath(c.SentinelPath)
-	hitsSentinel := func(p string) bool { return c.samePath(p, sentinel) }
 
 	if tool == "Bash" {
 		// failSafe=false: an unidentifiable write target is not evidence of a
 		// write to THIS one path, and blocking every such command machine-wide
 		// would be absurd. The write-indicator scan keeps its own fail-safe.
 		if name, hit := c.scanWriteIndicators(target, hitsSentinel, false); hit {
-			return c.sentinelBlock(tool+" ("+name+")", target)
+			return c.sentinelBlock(code, tool+" ("+name+")", target)
 		}
 		return verdict{}
 	}
 	if hitsSentinel(c.resolveToken(target, c.Cwd)) {
-		return c.sentinelBlock(tool, target)
+		return c.sentinelBlock(code, tool, target)
 	}
 	return verdict{}
 }
 
-func (c config) sentinelBlock(tool, target string) verdict {
-	return verdict{Block: true, Code: SentinelDenied, Detail: Detail{Tool: tool, Target: target}}
+func (c config) sentinelBlock(code ReasonCode, tool, target string) verdict {
+	return verdict{Block: true, Code: code, Detail: Detail{Tool: tool, Target: target}}
 }
 func (c config) block(tool, target string) verdict {
 	return verdict{Block: true, Code: SharedDenied, Detail: Detail{Tool: tool, Target: target, Home: c.home(), SharedHomed: c.sharedHomed()}}
@@ -1580,6 +1589,81 @@ func findMutationTargets(c config, cmd string, matchStart, matchEnd int) []strin
 	return roots
 }
 
+// deskOutputTargets tracks explicit file destinations independently. bugs-gc
+// defaults to cwd and stops parsing at its first operand. opmetrics requires
+// a root for file output. deskboard writes to stdout unless given output paths.
+func deskOutputTargets(c config, cmd string, start, end int) []string {
+	if !isInvocation(cmd, start, end) {
+		return []string{}
+	}
+	tool := cmd[start:end]
+	args := commandWords(strings.ReplaceAll(segmentAfter(cmd, end), "\\\n", ""))
+	var root, out, feedback string
+	var readOnly bool
+	for len(args) > 0 {
+		arg := args[0]
+		args = args[1:]
+		if arg == "--" || (tool == "bugs-gc" && !strings.HasPrefix(arg, "-")) {
+			break
+		}
+		if !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		key, val, assigned := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
+		switch key {
+		case "help", "h":
+			if !assigned || val == "true" {
+				return []string{}
+			}
+		case "dry-run", "stdout":
+			if tool == "bugs-gc" && key == "dry-run" || tool == "opmetrics" && key == "stdout" {
+				readOnly = !assigned
+				if assigned {
+					// Match the true spellings accepted by Go flag.Bool.
+					switch val {
+					case "1", "t", "T", "TRUE", "true", "True":
+						readOnly = true
+					}
+				}
+			}
+		case "root", "out", "feedback-out", "date", "desk-tools", "gh-fixture", "gh-json", "now", "transcripts", "trend", "tz", "review-observation", "min-age-hours", "merge-now-threshold", "unreviewed-threshold", "rate-floor", "tier":
+			if !assigned {
+				if len(args) == 0 {
+					return nil
+				}
+				val, args = args[0], args[1:]
+			}
+			switch key {
+			case "root":
+				root = val
+			case "out":
+				out = val
+			case "feedback-out":
+				feedback = val
+			}
+		}
+	}
+	if readOnly {
+		return []string{}
+	}
+	if tool == "deskboard" {
+		targets := []string{}
+		for _, file := range []string{out, feedback} {
+			if file != "" {
+				targets = append(targets, file)
+			}
+		}
+		return targets
+	}
+	if root != "" {
+		return []string{root}
+	}
+	if tool == "bugs-gc" {
+		return c.cwdTargets(cmd, start)
+	}
+	return []string{}
+}
+
 var indicatorSpecs = []indicatorSpec{
 	{
 		name: "output redirection",
@@ -1665,6 +1749,24 @@ var indicatorSpecs = []indicatorSpec{
 		re:          regexp.MustCompile(`\bgit\s+((-C|-c|--git-dir(=| )|--work-tree(=| ))\s*\S+\s+)*(add|commit|checkout|switch|restore|clean|merge|rebase|reset|stash|cherry-pick|am|apply|mv|rm)([\s;&|)]|$)`),
 		targetAware: true,
 		extract:     gitMutationTargets,
+	},
+	{
+		name:        "bugs-gc",
+		re:          regexp.MustCompile(`\bbugs-gc\b`),
+		targetAware: true,
+		extract:     deskOutputTargets,
+	},
+	{
+		name:        "deskboard",
+		re:          regexp.MustCompile(`\bdeskboard\b`),
+		targetAware: true,
+		extract:     deskOutputTargets,
+	},
+	{
+		name:        "opmetrics",
+		re:          regexp.MustCompile(`\bopmetrics\b`),
+		targetAware: true,
+		extract:     deskOutputTargets,
 	},
 	{
 		name:        "statusgen (writes STATUS.md)",
@@ -1848,10 +1950,8 @@ func oddBackslashesBefore(s string, i int) bool {
 	return n%2 == 1
 }
 
-// argTokens splits a command segment into whitespace-separated argument
-// tokens, respecting single/double quotes (a quoted phrase is one token,
-// with the quotes stripped), and skipping flags (tokens starting with "-").
-func argTokens(segment string) []string {
+// commandWords preserves flags and quoted arguments for commands with named outputs.
+func commandWords(segment string) []string {
 	var tokens []string
 	var b strings.Builder
 	var quote byte
@@ -1879,6 +1979,14 @@ func argTokens(segment string) []string {
 		}
 	}
 	flush()
+	return tokens
+}
+
+// argTokens splits a command segment into whitespace-separated argument
+// tokens, respecting single/double quotes (a quoted phrase is one token,
+// with the quotes stripped), and skipping flags (tokens starting with "-").
+func argTokens(segment string) []string {
+	tokens := commandWords(segment)
 	var out []string
 	for _, t := range tokens {
 		if strings.HasPrefix(t, "-") {

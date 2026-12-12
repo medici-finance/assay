@@ -40,6 +40,7 @@ type ReasonCode string
 const (
 	NoObjection        ReasonCode = "no-objection"
 	Exempt             ReasonCode = "shared-home-exemption"
+	HookPolicyDenied   ReasonCode = "human-only-hook-policy"
 	SentinelDenied     ReasonCode = "human-only-sentinel"
 	SharedDenied       ReasonCode = "shared-write"
 	CalloutDenied      ReasonCode = "callout-refusal"
@@ -123,8 +124,8 @@ type PathObservation struct {
 }
 
 type Policy struct {
-	Profile                                      Profile
-	SharedRoot, ProjectDir, CwdTop, SentinelPath string
+	Profile                                                Profile
+	SharedRoot, ProjectDir, CwdTop, SentinelPath, HookPath string
 }
 type ClaimSource string
 
@@ -199,15 +200,15 @@ type verdict struct {
 	Detail Detail
 }
 type config struct {
-	classified                                        Classification
-	SharedRoot, ProjectDir, Cwd, CwdTop, SentinelPath string
-	SharedOK, managed                                 bool
-	lex                                               LexicalContext
-	paths                                             pathSyntax
-	observed                                          map[string]PathObservation
-	pending                                           map[string]PathRequest
-	needCallout, needClaimBody, unresolved            *bool
-	callout                                           CalloutObservation
+	classified                                                  Classification
+	SharedRoot, ProjectDir, Cwd, CwdTop, SentinelPath, HookPath string
+	SharedOK, managed                                           bool
+	lex                                                         LexicalContext
+	paths                                                       pathSyntax
+	observed                                                    map[string]PathObservation
+	pending                                                     map[string]PathRequest
+	needCallout, needClaimBody, unresolved                      *bool
+	callout                                                     CalloutObservation
 }
 
 func outcome(d Decision, r ReasonCode) Outcome {
@@ -270,7 +271,7 @@ func Evaluate(in Evaluation) Outcome {
 	pending := map[string]PathRequest{}
 	needCallout, needClaimBody, unresolved := false, false, false
 	c := config{SharedRoot: in.Policy.SharedRoot, ProjectDir: in.Policy.ProjectDir, Cwd: cl.lex.Cwd,
-		CwdTop: in.Policy.CwdTop, SentinelPath: in.Policy.SentinelPath, managed: managed,
+		CwdTop: in.Policy.CwdTop, SentinelPath: in.Policy.SentinelPath, HookPath: in.Policy.HookPath, managed: managed,
 		classified: cl, lex: cl.lex, paths: paths, observed: observed, pending: pending, needCallout: &needCallout,
 		needClaimBody: &needClaimBody, unresolved: &unresolved, callout: in.Callout}
 	r := cl.request

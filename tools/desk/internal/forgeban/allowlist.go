@@ -166,6 +166,10 @@ var UnresolvedArgv = []Allowance{
 			"registers only that existing exec site; resolved forge calls and other unresolved sites " +
 			"retain their independent refusals.",
 	},
+	{
+		Key:    "internal/confinement/command.go::Scope.Command::<unresolved>",
+		Reason: "LookPath resolves a local payload before constructing the platform sandbox arguments. The lookup starts no process and does not certify the payload.",
+	},
 	{Key: "cmd/cellctl/comms_init.go::Cell.initComms::<unresolved>", Reason: "The Codex executable resolved from PATH is hashed and queried with --version to pin the contained reader. It is a local harness version probe, not a forge CLI; no inference or authentication command is invoked."},
 	{
 		Key: "cmd/cellctl/hotfix.go::hotfixRunTimeout::<unresolved>",
@@ -286,6 +290,14 @@ var UnresolvedArgv = []Allowance{
 		Key: "cmd/cellctl/env.go::scrubbedHarnessPath::<unresolved>",
 		Reason: "exec.LookPath of the harness name (claude|codex) to pin its directory into a scrubbed " +
 			"cell's composed PATH; presence probe, launches nothing.",
+	},
+	{
+		Key:    "cmd/cellctl/check.go::Cell.checkScrubbed::<unresolved>",
+		Reason: "The platform sandbox runs the local Claude version check inside the cell home. The launcher path depends on the operating system.",
+	},
+	{
+		Key:    "cmd/cellctl/confinement.go::Cell.checkIsolation::<unresolved>",
+		Reason: "The platform sandbox runs /usr/bin/true to check local isolation before launching a session. No forge is contacted.",
 	},
 	{
 		Key: "cmd/cellctl/check.go::Cell.codexProbeCtx::<unresolved>",

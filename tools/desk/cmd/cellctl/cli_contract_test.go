@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/clicontract"
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 )
 
 // The CLI contract tests (desktools-v2/16). They exercise the BUILT binary through the fixture
@@ -358,7 +359,7 @@ func TestCLIConfigFlow(t *testing.T) {
 // environment, then answers READY (the smoke probe's expected reply).
 func (w *cliWorld) logStub(t *testing.T) string {
 	t.Helper()
-	logPath := filepath.Join(w.root, "claude.log")
+	logPath := filepath.Join(w.cellsRoot, "scrub", "home", "claude.log")
 	script := "#!/bin/sh\ncase \"$1\" in\n--version) echo '2.1.278 (stub)'; exit 0;;\nesac\n" +
 		"{ echo '--run'; for a in \"$@\"; do printf 'ARG=%s\\n' \"$a\"; done; " +
 		"env | grep -E '^(CLAUDE_CONFIG_DIR|DESK_MODEL_OVERRIDE|ANTHROPIC_MODEL)=' | sort; } >> '" + logPath + "'\necho READY\n"
@@ -388,6 +389,12 @@ func TestCLIConfigLaunch(t *testing.T) {
 		values := []string{"m-one", "/tmp/a dir/with space.txt", `D:\op\m`, "a=b,c=d", "-dash-leading"}
 		for _, v := range values {
 			r := w.run(t, nil, "smoke", "scrub", "--harness", "claude", "--model", v)
+			if testfixture.MissingBubblewrap(t) {
+				if r.Code == 0 || !strings.Contains(r.Stderr, "/usr/bin/bwrap") || readLog(t, logPath) != "" {
+					t.Fatalf("expected isolated smoke refusal: %+v", r)
+				}
+				return
+			}
 			if r.Code != 0 {
 				t.Fatalf("smoke --model %q: exit %d\n%s%s", v, r.Code, r.Stdout, r.Stderr)
 			}

@@ -14,11 +14,11 @@ import (
 // SharedOK is retained for the inherited adapter fixtures; run supplies the
 // complete claim observation, whose expiry and scope the core evaluates.
 type Config struct {
-	SharedRoot, ProjectDir, Cwd, CwdTop, SentinelPath string
-	SharedOK                                          bool
-	Callout                                           string
-	CalloutTimeout                                    time.Duration
-	claim                                             *writepolicy.ClaimObservation
+	SharedRoot, ProjectDir, Cwd, CwdTop, SentinelPath, HookPath string
+	SharedOK                                                    bool
+	Callout                                                     string
+	CalloutTimeout                                              time.Duration
+	claim                                                       *writepolicy.ClaimObservation
 }
 type Verdict struct {
 	Block  bool
@@ -76,7 +76,7 @@ func (c Config) evaluateWith(call *classifiedCall, tool, target string) (Verdict
 	}
 	in := writepolicy.Evaluation{Classified: cl, ClassificationID: cl.ID(),
 		Policy: writepolicy.Policy{Profile: writepolicy.LegacyHook, SharedRoot: c.SharedRoot,
-			ProjectDir: c.ProjectDir, CwdTop: c.CwdTop, SentinelPath: c.SentinelPath},
+			ProjectDir: c.ProjectDir, CwdTop: c.CwdTop, SentinelPath: c.SentinelPath, HookPath: c.HookPath},
 		Claim: claim, Callout: writepolicy.CalloutObservation{State: state}}
 	var stats observationStats
 	var calloutReason string
@@ -123,6 +123,8 @@ func (c Config) renderOutcome(out writepolicy.Outcome, calloutReason string) Ver
 		return Verdict{}
 	case writepolicy.Deny:
 		switch out.Reason {
+		case writepolicy.HookPolicyDenied:
+			return Verdict{Block: true, Reason: "writeguard: BLOCKED — only a human operator may change the desk hooks configuration"}
 		case writepolicy.SentinelDenied:
 			return c.sentinelBlock(out.Detail.Tool, out.Detail.Target)
 		case writepolicy.SharedDenied:

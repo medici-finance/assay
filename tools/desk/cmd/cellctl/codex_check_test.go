@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 )
 
 // codexCheckWorld puts the test harness on PATH as `codex`, gives the caller a HOME with no
@@ -85,6 +87,22 @@ func runCodexRows(t *testing.T, c *Cell) (string, bool) {
 	return out, k.ok
 }
 
+func missingCodexIsolation(t *testing.T, c *Cell, record, out string, ok bool) bool {
+	t.Helper()
+	if !testfixture.MissingBubblewrap(t) {
+		return false
+	}
+	if ok || !strings.Contains(out, "MISS  codex --version") || !strings.Contains(out, "MISS  codex authenticated") {
+		t.Fatalf("Codex rows passed without isolation: %s", out)
+	}
+	for _, path := range []string{record, filepath.Join(c.Home, ".codex", "record")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("unexpected harness run: %s (%v)", path, err)
+		}
+	}
+	return true
+}
+
 // A scrubbed cell's launch runs Codex with CODEX_HOME=<cell home>/.codex and the composed PATH,
 // so every Codex row of `check` must read that home: logged in there with assay@assay installed
 // passes from a caller whose HOME has no Codex home, and every run the rows make carries the
@@ -96,6 +114,9 @@ func TestCodexRowsReadCellHome(t *testing.T) {
 	cellCodex := filepath.Join(c.Home, ".codex")
 	codexLogin(t, cellCodex)
 	out, ok := runCodexRows(t, c)
+	if missingCodexIsolation(t, c, record, out, ok) {
+		return
+	}
 	for _, row := range []string{
 		"ok    codex --version",
 		"ok    codex authenticated (codex login status, or equivalent) under CODEX_HOME=" + cellCodex,
@@ -169,7 +190,11 @@ func TestCodexScrubbedProbeGetsComposedEnv(t *testing.T) {
 	codexLogin(t, cellCodex)
 	t.Setenv("GH_TOKEN", "canary-not-a-credential")
 	t.Setenv("SSH_AUTH_SOCK", filepath.Join(t.TempDir(), "agent"))
-	if out, ok := runCodexRows(t, c); !ok {
+	out, ok := runCodexRows(t, c)
+	if missingCodexIsolation(t, c, record, out, ok) {
+		return
+	}
+	if !ok {
 		t.Fatalf("a logged-in cell home was not clean:\n%s", out)
 	}
 	allowed := map[string]bool{}
