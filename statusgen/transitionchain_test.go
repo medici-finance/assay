@@ -70,6 +70,9 @@ func chainFixtureWith(t *testing.T, shape string, between func(*chainFixture)) *
 		f.write(t, strings.Replace(f.body, "Historical result retained.\n", "Historical result retained.\n"+repairDelivered, 1))
 		vfCommit(t, root, vfMailWorker)
 	}
+	if shape == "version-only" {
+		f.amend(t, f.body, "none", true)
+	}
 	first := f.body
 	ids := []int{1, 2, 3, 4, 6}
 	if shape == "repeat" {
@@ -121,6 +124,13 @@ func (f *chainFixture) amend(t *testing.T, body, rows string, merge bool) {
 		vfGit(t, f.root, vfMailHuman, "checkout", "-q", "main")
 		vfGit(t, f.root, vfMailHuman, "merge", "--no-ff", "-q", "-m", fmt.Sprintf("amendment %d", k), fmt.Sprintf("link-%d", k))
 	}
+	f.link(t, branch, rows)
+}
+
+// link records HEAD as the next amendment with an exact v2 approval.
+func (f *chainFixture) link(t *testing.T, branch, rows string) {
+	t.Helper()
+	k := len(f.amendments) + 1
 	rev := vfRev(t, f.root, "HEAD")
 	prior := f.delivery
 	if k > 1 {
@@ -244,6 +254,160 @@ func TestTransitionChain(t *testing.T) {
 				if _, why := f.plan(t); why != "" {
 					t.Fatalf("v1 normalization changed: %s", why)
 				}
+			}
+		})
+	}
+}
+
+// regression: #8440
+func TestChainVersionOnlyLink(t *testing.T) {
+	// The synthetic repository and fake forge own this test's authority inputs.
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+	t.Setenv("GIT_CONFIG_PARAMETERS", "")
+	t.Setenv("GIT_CONFIG", "")
+	f := chainFixtureAt(t, "version-only")
+	p, why := f.plan(t)
+	if why != "" {
+		t.Fatal(why)
+	}
+	const want = "1=Command,2=Command,3=Command,4=Command,5=Command+Expect,6=Command,7=Command+Expect"
+	if p.Changes != want || len(p.Revisions) != 7 ||
+		p.Revisions["1"] != f.amendments[1] || p.Revisions["5"] != f.amendments[2] {
+		t.Fatalf("version-only link changed row authority: %+v", p)
+	}
+	if f.reads != 6 {
+		t.Fatalf("expected three separately corroborated approvals, got %d forge reads", f.reads)
+	}
+
+	// A later version-only link must preserve effective, not merely delivered,
+	// rows when another link left an Expect change unapproved.
+	body := strings.Replace(f.body, "| 1 | `true && true` | exit 0 |", "| 1 | `true && true` | exit 0 and unchecked |", 1)
+	body = strings.Replace(body, "| 2 | `true && true` |", "| 2 | `true && true && true` |", 1)
+	f.amend(t, body, "2:Command", false)
+	f.amend(t, f.body, "none", false)
+	p, why = f.plan(t)
+	if why != "" {
+		t.Fatal(why)
+	}
+	if row := briefVerifyRows(p.Verify)[0]; row.Expect != "exit 0" ||
+		p.Revisions["1"] != f.amendments[1] || p.Revisions["2"] != f.amendments[3] {
+		t.Fatalf("version-only link changed the effective obligation: %+v", p)
+	}
+}
+
+// regression: #8440
+func TestChainVersionOnlyLinkRefusals(t *testing.T) {
+	// The synthetic repository and fake forge own this test's authority inputs.
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+	t.Setenv("GIT_CONFIG_PARAMETERS", "")
+	t.Setenv("GIT_CONFIG", "")
+	for _, mode := range []string{"missing-link", "changed-row", "changed-table-bytes", "prior-bytes", "parent-bytes", "merge-parent-bytes", "divergence-bytes", "jump", "changed-evidence", "empty-rows", "bare-none", "v1", "wrong-predecessor", "edited", "missing-approval"} {
+		t.Run(mode, func(t *testing.T) {
+			shape := "version-only"
+			if mode == "changed-row" {
+				shape = "container"
+			}
+			f := chainFixtureAt(t, shape)
+			switch mode {
+			case "missing-link":
+				lines := strings.Split(f.descriptor, "\n")
+				f.descriptor = lines[0] + "\n" + strings.Replace(lines[2], "link=2", "link=1", 1)
+				f.refuse(t, "link 1 missing at "+f.amendments[0][:12], true)
+			case "changed-row":
+				f.payloads[0] = strings.Split(f.payloads[0], "rows=")[0] + "rows=none"
+				f.refuse(t, "human approval does not name the exact transition payload", false)
+			case "changed-table-bytes":
+				body := strings.Replace(f.body, "\n## Evidence", "\n\n## Evidence", 1)
+				f.amend(t, body, "none", false)
+				f.refuse(t, "link 4: no changed original command or Expect", true)
+			case "prior-bytes":
+				// An unlinked whitespace-only commit is kept by the amendment,
+				// so only the preceding approved revision's bytes differ.
+				spaced := strings.Replace(f.body, "\n## Evidence", "\n\n## Evidence", 1)
+				f.write(t, spaced)
+				vfCommit(t, f.root, vfMailHuman)
+				f.amend(t, spaced, "none", false)
+				f.refuse(t, "link 4: no changed original command or Expect", true)
+			case "bare-none":
+				// A bare rows value binds nothing; the resolver refuses it
+				// before the exact-payload match is reached.
+				f.payloads[0] = "none"
+				f.refuse(t, "does not name the record acceptance-transition", false)
+			case "parent-bytes":
+				// An unlinked whitespace-only commit leaves the first parent's
+				// Verify bytes different from the amendment's.
+				original := f.body
+				f.write(t, strings.Replace(original, "\n## Evidence", "\n\n## Evidence", 1))
+				vfCommit(t, f.root, vfMailHuman)
+				f.amend(t, original, "none", false)
+				f.refuse(t, "link 4: no changed original command or Expect", true)
+			case "merge-parent-bytes":
+				// The divergence base matches, but the merge resolution drops a
+				// blank line that the first parent carries.
+				original := f.body
+				bumped := strings.Replace(original, "version: 4", "version: 5", 1)
+				vfGit(t, f.root, vfMailHuman, "checkout", "-q", "-b", "link-4")
+				f.write(t, bumped)
+				vfCommit(t, f.root, vfMailHuman)
+				branch := vfRev(t, f.root, "HEAD")
+				vfGit(t, f.root, vfMailHuman, "checkout", "-q", "main")
+				f.write(t, strings.Replace(original, "\n## Evidence", "\n\n## Evidence", 1))
+				vfCommit(t, f.root, vfMailHuman)
+				vfGit(t, f.root, vfMailHuman, "merge", "--no-ff", "--no-commit", "-q", "link-4")
+				f.write(t, bumped)
+				vfCommit(t, f.root, vfMailHuman)
+				f.link(t, branch, "none")
+				f.refuse(t, "link 4: no changed original command or Expect", true)
+			case "divergence-bytes":
+				// Both parents match the amendment, but the unique divergence
+				// base carries a blank line that main later removed.
+				original := f.body
+				spaced := strings.Replace(original, "\n## Evidence", "\n\n## Evidence", 1)
+				f.write(t, spaced)
+				vfCommit(t, f.root, vfMailHuman)
+				vfGit(t, f.root, vfMailHuman, "checkout", "-q", "-b", "link-4")
+				f.write(t, strings.Replace(spaced, "version: 4", "version: 5", 1))
+				vfCommit(t, f.root, vfMailHuman)
+				branch := vfRev(t, f.root, "HEAD")
+				vfGit(t, f.root, vfMailHuman, "checkout", "-q", "main")
+				f.write(t, original)
+				vfCommit(t, f.root, vfMailHuman)
+				vfGit(t, f.root, vfMailHuman, "merge", "--no-ff", "-q", "-m", "amendment 4", "link-4")
+				merged, e := os.ReadFile(f.path)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if string(merged) != strings.Replace(original, "version: 4", "version: 5", 1) {
+					t.Fatal("merge did not restore the amended table")
+				}
+				f.write(t, string(merged))
+				f.link(t, branch, "none")
+				f.refuse(t, "link 4: no changed original command or Expect", true)
+			case "jump":
+				f.amend(t, strings.Replace(f.body, "version: 4", "version: 6", 1), "none", false)
+				f.refuse(t, "link 4: amendment must increment", true)
+			case "changed-evidence":
+				const appended = "\nAdditional historical witness material.\n"
+				f.write(t, strings.Replace(f.body, "\n## Review", appended+"\n## Review", 1))
+				vfCommit(t, f.root, vfMailHuman)
+				f.amend(t, strings.Replace(f.body, appended, "", 1), "none", false)
+				f.refuse(t, "link 4: amendment changed historical Evidence", true)
+			case "empty-rows":
+				f.payloads[0] = strings.TrimSuffix(f.payloads[0], "none")
+				f.refuse(t, "human approval does not name the exact transition payload", false)
+			case "v1":
+				f.payloads[0] = fmt.Sprintf("Approve acceptance-transition v1\nrepo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\namendment=%s\nrows=none", rlRepo, vfBriefRel, f.delivery, f.base, f.base, f.amendments[0])
+				f.refuse(t, "human approval does not name the exact transition payload", false)
+			case "wrong-predecessor":
+				f.payloads[0] = strings.Replace(f.payloads[0], "predecessor="+f.delivery, "predecessor="+f.base, 1)
+				f.refuse(t, "human approval does not name the exact transition payload", false)
+			case "edited":
+				login, _ := HumanLogin("alex")
+				f.replies[0] = rlCommentJSONWith(login, "User", rlRepo, rlIssue, f.payloads[0], rlPosted, "2026-09-02T10:00:00Z")
+				f.refuse(t, "human approval could not be corroborated", false)
+			case "missing-approval":
+				f.statuses = map[int]int{0: http.StatusNotFound}
+				f.refuse(t, "human approval could not be corroborated", false)
 			}
 		})
 	}

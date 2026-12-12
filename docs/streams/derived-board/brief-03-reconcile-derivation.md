@@ -1327,6 +1327,103 @@ rows_passed=6 rows_total=10 (rows 1, 2, 3, 6, 7 and 8 pass; row 10 is check-defi
 
 **VERIFY: BLOCKED** — 6/10 rows pass, and no row fails on delivered behaviour. Row 10 is check-definition: the harness reports `Totals: 41 caught, 0 NOT CAUGHT, 0 could-not-mutate.`, so every guard and the positive control are caught, but the row pins `Totals: 36 caught, …`, a stale literal (medici-finance/assay#2852). Rows 4 and 9 are could-not-run (environment): admitted rows carry no forge read credential (medici-finance/assay#4173, medici-finance/assay#6746). Row 5 is could-not-run (environment): an admitted host row gets an empty HOME, so the lint refuses its configuration before the evaluator runs (medici-finance/assay#7103). Status stays implemented.
 
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `cd statusgen && ok=0; for f in Lifecycle:20 BriefV2:14 GHFetch:5; do s=${f%%:*}; out=$(go test . -run "$s" -count=1 -v) \|\| { echo "suite $s failed"; exit 1; }; n=$(printf '%s\n' "$out" \| grep -c '^--- PASS'); [ "$n" -ge "${f##*:}" ] && ok=$((ok+1)) \|\| echo "suite $s: $n passes, below ${f##*:}"; done; echo "suites-at-floor=$ok"` | pass exit=0 sandbox=container-netns | sha256:51393e15c6f7 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
+| 2 | `cd statusgen && go run . reconcile --root . --offline --json \| python3 -c "import json,sys;d=json.load(sys.stdin);assert all(b['cell']=='unknown' for b in d['briefs'] if b['source']=='pr');print('ok')"` | pass exit=0 sandbox=container-netns | sha256:dc51b8c96c2d | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
+| 3 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go test -C statusgen -count=1 -timeout 90s -v -run '^TestApplyCouldNotCheckExitsNonzero$' . > "$o" && grep -F -- '--- PASS: TestApplyCouldNotCheckExitsNonzero ' "$o" && grep -F -- 'HTTP 401' "$o")` | pass exit=0 sandbox=container-netns | sha256:ed4d066eca28 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
+| 6 | `cd statusgen && go test . -run 'Demotion' -count=1 -v \| grep -c PASS` | pass exit=0 sandbox=container-netns | sha256:e6c21e8d260f | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
+| 7 | `grep -c 'reconcile' statusgen/README.md` | pass exit=0 sandbox=container-netns | sha256:238903180cc1 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
+| 8 | `cd statusgen && go vet ./... && ! grep -rn 'graphql' --include=*.go ghfetch.go reconcile.go lifecycle.go briefv2.go` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
+| 10 | `T=$(mktemp -d) && (cd tools/desk && go build -o "$T/muhar" ./cmd/muhar) && cd statusgen && "$T/muhar" -spec reconcilefold-mutations.json -j 4 > "$T/out" 2>&1; rc=$?; L=$(tail -1 "$T/out"); echo "$L"; [ $rc -eq 0 ] && [ "$L" = 'Totals: 36 caught, 0 NOT CAUGHT, 0 could-not-mutate.' ]` | fail exit=1 sandbox=container-netns | sha256:f5951214ba30 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
+Tree-Digest: sha256:887e5bb3632bfb4e748c75a116d9350f1772a9d2d26e9b72e1f6e2c638433e3a
+Container-Image: sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8416 run=c24a366af368839fd3c476153b5dfe238131f86efb3debd44b57cd6765e2b5cc source=76a42880d7402753e595157fde2d17fc79b3b292 brief=docs/streams/derived-board/brief-03-reconcile-derivation.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=c24a366af368839fd3c476153b5dfe238131f86efb3debd44b57cd6765e2b5cc source=76a42880d7402753e595157fde2d17fc79b3b292 tree=sha256:887e5bb3632bfb4e748c75a116d9350f1772a9d2d26e9b72e1f6e2c638433e3a witness=sha256:a17d8a16a29ef8189556d84eddddbc8d0a9e979c23302cad18c91fd024dc60b6 opened=2026-12-04T23:26:29Z closed=2026-12-04T23:48:48Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 4 | `cd statusgen && go run . reconcile --root . --repo medici-finance/assay --json \| python3 -c "import json,sys;d=json.load(sys.stdin);b=[x for x in d['briefs'] if x['id'].endswith(':derived-board:02')][0];assert b['cell'] in ('implemented','verified','done') and b['witness'].startswith('PR #80');print(b['cell'])"` | fail exit=1 | sha256:e99a44655abd | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
+| 5 | `cd statusgen && printf -- '---\nbrief: x/01\ntitle: t\nwave: 0\ndepends: []\nunblocks: []\neffort: S\ngate: model\nrisk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}\nschema: brief-v2\ngates: [{on: "rec:ingest/06", type: ordering-gate, reason: r}]\n---\n' > testdata/tmp-v2.md && go run . --lint --root testdata/v2-smoke; echo rc=$?` | fail exit=0 | sha256:9b9c73e0341a | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=76a42880d740 |
+| 9 | `F=$(mktemp) && cd statusgen && { go test . -run '^TestFoldWiresAllInputs$' -count=1 -v > "$F" 2>&1 && grep -qF -e '--- PASS: TestFoldWiresAllInputs' "$F"; } \|\| { echo fold-test-failed; exit 1; }; go run . reconcile --root . --repo medici-finance/assay --json \| python3 -c "import json,sys;d=json.load(sys.stdin);assert d['lookedAt'] and not d.get('unread'),'a fold read is unread: %s'%d.get('unread');bl=[b for b in d['briefs'] if b['cell']=='blocked' and b['witness'].startswith('linked issue label')];assert bl,'no brief derives blocked from a linked issue label - the fold inputs are not wired (#1787)';print('fold-wired')"` | fail exit=1 | sha256:1a426c721ac0 | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=51e4a86cb49c red rc=1 · head=76a42880d740 · delivering=8471d921ab93 output=sha256:ffe0ce4610fd01a891a064878ce30cfad19b87807df6c4a69142e4eab7d3c2cf log=row-000001.log |
+Verification-Attestation: medici-finance/assay#8416 run=c24a366af368839fd3c476153b5dfe238131f86efb3debd44b57cd6765e2b5cc source=76a42880d7402753e595157fde2d17fc79b3b292 brief=docs/streams/derived-board/brief-03-reconcile-derivation.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+Independent verifier, not the implementer, on merged main at 76a42880d7402753e595157fde2d17fc79b3b292, admitted under desk-tools v1.0.98. The home is a detached worktree at that source. `deskdispatch --check-verifier` admitted it before any row (rc=0; attestation above) and again after this Evidence edit. Since afc01d2f9a24, three declared files changed. statusgen/main.go gained the record-index flag and the delivery-bind verb; the reconcile verb and the lint arm are untouched. statusgen/README.md gained 16 lines. statusgen/verifyrun.go gained the git-history flag. muhar's build mode and row selection also changed. ghfetch.go, lifecycle.go, briefv2.go, reconcile.go, reconcilefold.go and reconcilefold-mutations.json (41 mutations) are unchanged. gate: model. Risk metadata is present and every field reads no (irreversible: no).
+
+Environment. `statusgen verifyrun --rows` split the table across two lanes.
+
+Rows 1, 2, 3, 6, 7, 8 and 10 ran in one admitted container-netns bracket. The host opened it at 23:26:29Z, the container ran the rows, and the host closed it at 23:48:48Z. The container was verify-runner v1.0.98 (statusgen v1.0.98, go1.27.4 linux/arm64) with `--network none`, a read-only root and a read-only home mount. The open step's module cache and git history were mounted read-only, and `--user` was passed as printed.
+
+Rows 4, 5 and 9 ran on the host (darwin/arm64, statusgen v1.0.98), from 23:49:17Z to 23:59:13Z, in one `statusgen verifyrun --rows 4,5,9 --fail-first --base 51e4a86cb49c073434781b3c790ddf3c961a0341 --delivering-commit 8471d921ab936fefe86b69523a413bc8b2bbe17d --timeout 30m` invocation. Rows 4 and 9 need a live forge read. Row 5 writes an untracked fixture into the tree, which the bracket's tree digest refuses.
+
+Both lanes used the same fail-first pair. The delivering commit is the merge commit of medici-finance/assay#2472, and the base is its first parent. Both lanes used the declared verifier Git environment: every GIT_* variable and SSH_ASKPASS unset, GIT_CONFIG_GLOBAL=/dev/null, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_COUNT=0, GIT_TERMINAL_PROMPT=0 and KUBECONFIG=/dev/null. Neither lane had a forge credential in its environment. Row 5's fixture (statusgen/testdata/tmp-v2.md) was removed after the host run, so the home holds only this Evidence edit. No forge write was made.
+
+Container attempts. The bracket took three container runs under the same receipt; only the third is landed above.
+
+1. The first run passed only the flags the open step printed, and every Go row failed with exit 1. Under the printed `--user`, the image's HOME is `/`. verifyrun pins each admitted row's GOCACHE to the runner's own cache directory, which is then `/.cache/go-build` on the read-only root. That attempt was discarded and its witness was not landed. The fault is filed as medici-finance/assay#8422.
+2. The second run was refused before any row (`refusing --witness … the file exists`, rc=2): the container still saw the previous witness file after it had been moved away. The output was re-pointed at a fresh directory.
+3. The third run added only `--tmpfs /tmp --env HOME=/tmp --env GOCACHE=/tmp/go-build`, with the same receipt, mounts, image and tree digest. `statusgen verifyrun --bracket-digest` on the closed witness prints `verdict=match span-lines=tree-digest:1,container-image:1,attestation:1`.
+
+Credit. No row is credited yet. The landing step has not landed the bracket and its span, so `--bracket-digest --credit` cannot read verifier authorship until the desk lands this block and re-runs the check. The container rows are recorded uncredited (credit-unchecked). The host rows carry no bracket, so they are uncredited.
+
+Row accounting. Container rows 1, 2, 3, 6, 7 and 8 pass. Each output digest was compared with the sha256 of the expected text plus a trailing newline, and these match:
+
+- Row 1 is `suites-at-floor=3` (51393e15c6f7).
+- Row 2 is `ok` (dc51b8c96c2d).
+- Row 6 is the count 16 (e6c21e8d260f; floor 3).
+- Row 7 is the count 15 (238903180cc1; floor 1).
+- Row 8's digest is that of empty output (e3b0c44298fc).
+
+Row 3's output carries test timings, so it is scored on exit status. Its two `grep -F` gates require `--- PASS: TestApplyCouldNotCheckExitsNonzero ` and `HTTP 401`, both from the test's own local stub. Fail-first selected no risk-bearing row in the container lane, so every Base there is not-selected. Rows 4, 5 and 9 fail on the host for the environmental causes below. Row 10 fails against a stale pinned literal.
+
+The probes below were run after the witnessed runs, for diagnosis only.
+
+| Probe | Command | Observed | Date | Runner | Credit |
+|-------|---------|----------|------|--------|--------|
+| S10 | row 10's muhar build and run, in the same image with `--network none`, read-only home, and a tmpfs HOME and GOCACHE | muhar rc=0; last line `Totals: 41 caught, 0 NOT CAUGHT, 0 could-not-mutate.` | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (on-behalf-of human:ian) | supplemental; no acceptance credit |
+| S9a | `go test . -run '^TestFoldWiresAllInputs$' -count=1 -v` in statusgen, fresh HOME, host | exit 0; `--- PASS: TestFoldWiresAllInputs (0.41s)` | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (on-behalf-of human:ian) | supplemental; no acceptance credit |
+| S4 | `go run . reconcile --root . --repo medici-finance/assay --json` in statusgen, fresh HOME, no forge credential, host | rc=0; lookedAt true; 1523 unread reads, each `could-not-check: no forge token variable is set and the stored forge login is not used where verifier admission is required`; derived-board/02 derives `unknown` with witness `PR #80 (merged c93ae91)`; 0 briefs derive blocked from a linked issue label | 2026-12-04 | assay-verifier-app[bot] @ 76a42880d740 (on-behalf-of human:ian) | supplemental; no acceptance credit |
+
+Row 10. This row is a check-definition blocker, not a failed obligation. Its digest, sha256:f5951214ba30, is the sha256 of `Totals: 41 caught, 0 NOT CAUGHT, 0 could-not-mutate.`, and probe S10 printed the same line with muhar rc=0. The pinned text `Totals: 36 caught, …` would give sha256:076108ff58b9. The harness caught all 41 mutations and the positive control, so the guards are intact; the row exits 1 only because it pins 36. The stale literal is tracked on medici-finance/assay#2852 (open 2026-12-04). medici-finance/assay#7008, the PR that amends the row, is still an open draft.
+
+Rows 4 and 9. Both rows need a forge read credential. An admitted row's forge reads use only the run's read-only verifier credential, and verifyrun hands that credential only to a row whose command passes `--acceptance-forge`. Neither row does, so every pull-request read is could-not-check. Probe S4 shows the refusal text and its effect: derived-board/02 derives unknown, and no brief derives blocked from a label. This is tracked on medici-finance/assay#4173 (open 2026-12-04).
+
+Row 9's fail-first base is red. At 51e4a86cb49c it prints `fold-test-failed` (base log; sha256:ffe0ce4610fd), because the fold test does not exist there. At head its digest, sha256:1a426c721ac0, is not that of `fold-test-failed`, so the head failure came from the live reconcile half; probe S9a shows the fixture half passing at head. Row 4's digest, sha256:e99a44655abd, matches none of `implemented` (59d5b5dd37b8), `verified` (672eb8316fec) or `done` (d117fa006ba9).
+
+Row 5. verifyrun records `output does not contain "[eligibility-could-not-check] demo/01: held by rec:ingest/06"`; the exit 0 comes from the trailing `echo rc=$?`. An admitted host row runs with a fresh, empty HOME, so `statusgen --lint` finds no roster and refuses its configuration before the eligibility evaluator runs. The 2026-12-01 probes S5 and S5e showed the evaluator printing the expected NOTICE once a roster is present, and the evaluator files are unchanged since then. This is tracked on medici-finance/assay#7103 (open 2026-12-04).
+
+Risk-bearing value. No trigger fires: risk metadata is present, every field is no, and no risk-classed path is touched. The enumeration was re-read at this source over statusgen/ghfetch.go, reconcile.go, lifecycle.go, briefv2.go and reconcilefold.go. Line numbers are unchanged since afc01d2f9a24:
+
+- githubAPIBase = "https://api.github.com" @ statusgen/ghfetch.go:52
+- http.Client Timeout = 30 * time.Second @ statusgen/ghfetch.go:71
+- fetchAllPullsMaxPages = 1000 @ statusgen/ghfetch.go:122
+- perPage = 100 @ statusgen/ghfetch.go:139
+- status != http.StatusOK @ statusgen/ghfetch.go:146 and :215
+- reviews per_page=100 @ statusgen/ghfetch.go:210
+- blockingIssueLabels @ statusgen/lifecycle.go:160
+- uuidV4Re @ statusgen/briefv2.go:84
+- Version < 1 refused @ statusgen/briefv2.go:438
+- openIssuePages = 20 @ statusgen/reconcilefold.go:337
+- perPage = 100 @ statusgen/reconcilefold.go:351
+- status != 200 @ statusgen/reconcilefold.go:359
+- reconcileOK = 0, reconcileUsageErr = 2, reconcileCouldNotCheck = 3 @ statusgen/reconcile.go:76, :77, :81
+
+Ranked by blast radius, the page sizes and page caps come first, because they decide whether a read is complete. The blocking label set comes next, because it decides the blocked cell. The rest are transport constants or exit codes. None is irreversible. The tool only reads, and `reconcile --apply` writes README Status cells in a working tree, so an edit and a redeploy undo any of them.
+
+RISK-VALUE: DERIVED — perPage = 100 @ statusgen/ghfetch.go:139 — the GitHub REST maximum per_page for the pulls list; completeness is decided by a short page (statusgen/ghfetch.go:154), so a smaller value only costs calls.
+RISK-VALUE: DERIVED — fetchAllPullsMaxPages = 1000 @ statusgen/ghfetch.go:122 — a non-termination bound; reaching it returns lookedAt=false (statusgen/ghfetch.go:158), so any value fails closed.
+RISK-VALUE: DERIVED — openIssuePages = 20 @ statusgen/reconcilefold.go:337 — a full last page at the cap returns lookedAt=false (statusgen/reconcilefold.go:378), so the value fails closed at any repository size.
+RISK-VALUE: DERIVED — blockingIssueLabels = {question, needs-decision, help wanted} @ statusgen/lifecycle.go:160 — equal to the label set of the blocked row in docs/streams/derived-board/spec.md §2.
+
+rows_passed=6 rows_total=10 (rows 1, 2, 3, 6, 7 and 8 pass in the container bracket; row 10 is check-definition: a stale pinned literal; rows 4 and 9 are could-not-run: no forge read credential in the admitted row; row 5 is could-not-run: no roster in the admitted row's empty HOME)
+
+**VERIFY: BLOCKED** — 6 of 10 rows pass, and no row fails on delivered behaviour. Row 10 is check-definition: the harness reports `Totals: 41 caught, 0 NOT CAUGHT, 0 could-not-mutate.`, so every guard and the positive control are caught, but the row pins `Totals: 36 caught, …` (medici-finance/assay#2852). Rows 4 and 9 are could-not-run (environment), because admitted rows carry no forge read credential (medici-finance/assay#4173). Row 5 is could-not-run (environment), because an admitted host row gets an empty HOME, so the lint refuses its configuration before the evaluator runs (medici-finance/assay#7103). Status stays implemented.
+
 ## Review
 Gate: model. Reviewer records verdict + date in the stream README table.
 Reviewer questions: (1) find one input combination where the engine prints a negative

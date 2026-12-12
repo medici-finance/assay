@@ -191,14 +191,11 @@ func mustJSON(t *testing.T, v any) string {
 	return string(b)
 }
 
-// buildStatusgenBinary builds this package's CLI once for a test.
+// buildStatusgenBinary returns this package's CLI, built once per test binary
+// (statusgenbin_test.go).
 func buildStatusgenBinary(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "statusgen")
-	if out, err := goquiet.Cmd(exec.Command("go", "build", "-o", bin, ".")).CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
-	return bin
+	return sharedStatusgenBinary(t)
 }
 
 func runCLIJSON(t *testing.T, bin, root, mode string) string {
