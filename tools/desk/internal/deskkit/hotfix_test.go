@@ -134,6 +134,11 @@ func newSelfFixture(t *testing.T, pin string) selfFixture {
 	}
 	hfWriteFile(t, filepath.Join(f.checkout, AssayVersionsFile), "desk-tools "+pin+" "+strings.Repeat("a", 64)+"\n")
 	hfWriteFile(t, filepath.Join(f.pinned, "deskpr"), "#!/bin/sh\n")
+	digest, err := FileSHA256(filepath.Join(f.pinned, "deskpr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hfWriteFile(t, filepath.Join(f.pinned, "MANIFEST.sha256"), digest+"  deskpr\n")
 	hfWriteFile(t, filepath.Join(f.overlay, "bin", "deskpr"), "#!/bin/sh\n")
 	return f
 }
@@ -166,7 +171,14 @@ func TestHotfixSelfCheck(t *testing.T) {
 	entry := HotfixEntry{Tool: "deskpr", SHA256: sum, SourceSHA: "0123456789ab" + strings.Repeat("0", 28),
 		BasePin: "v1.0.41", BuiltAt: built, Expires: live, SourceRule: HotfixSourceRule}
 	hfWriteManifest(t, f.overlay, entry)
-	owner := HotfixOwnedBy(uint32(os.Getuid()))
+	// A temporary fixture shares its ancestors with the system temp directory.
+	fixtureOwner := HotfixOwnedBy(uint32(os.Getuid()))
+	owner := func(path string) error {
+		if WithinDir(os.TempDir(), path) || WithinDir(filepath.Dir(filepath.Dir(f.pinned)), path) {
+			return nil
+		}
+		return fixtureOwner(path)
+	}
 	base := func() hotfixSelfInput {
 		return hotfixSelfInput{
 			Tag: "v1.0.41+hotfix-0123456789ab", Expires: live, BuiltAt: built,
@@ -187,6 +199,7 @@ func TestHotfixSelfCheck(t *testing.T) {
 		in := base()
 		in.Now = now.Add(72 * time.Hour)
 		in.Fallback = fallback
+		in.PinnedVersion = func(string) (string, error) { return "v1.0.41", nil }
 		v := evaluateHotfixSelf(in)
 		if v.Fallback != fallback || !strings.Contains(v.Reason, HotfixReasonExpired) {
 			t.Fatalf("expired with fallback: %+v", v)
@@ -217,9 +230,26 @@ func TestHotfixSelfCheck(t *testing.T) {
 		in := base()
 		in.Cwd = g.checkout
 		in.Fallback = fallback
+		in.PinnedVersion = func(string) (string, error) { return "v1.0.42", nil }
 		v := evaluateHotfixSelf(in)
 		if v.Fallback != fallback || !strings.Contains(v.Reason, HotfixReasonOutlived) {
 			t.Fatalf("pin moved: %+v", v)
+		}
+	})
+	t.Run("invalid-pinned-install", func(t *testing.T) {
+		g := newSelfFixture(t, "v1.0.41")
+		in := base()
+		in.Now = now.Add(72 * time.Hour)
+		in.PinnedBin = g.pinned
+		in.Fallback = filepath.Join(g.pinned, "deskpr")
+		queries := 0
+		in.PinnedVersion = func(string) (string, error) { queries++; return "v1.0.42", nil }
+		if v := evaluateHotfixSelf(in); v.Fallback != "" || queries != 1 {
+			t.Fatalf("version mismatch: %+v, queries=%d", v, queries)
+		}
+		hfWriteFile(t, in.Fallback, "different")
+		if v := evaluateHotfixSelf(in); v.Fallback != "" || queries != 1 {
+			t.Fatal("digest mismatch launched a child")
 		}
 	})
 	t.Run("no-fallback-exits-6", func(t *testing.T) {
@@ -328,6 +358,7 @@ func TestHotfixSelfCheck(t *testing.T) {
 				in := base()
 				in.Exe, in.Overlay, in.PinnedBin, in.Cwd = gexe, g.overlay, g.pinned, g.checkout
 				in.Fallback = filepath.Join(g.pinned, "deskpr")
+				in.PinnedVersion = func(string) (string, error) { return "v1.0.41", nil }
 				if v := evaluateHotfixSelf(in); v.Reason != "" {
 					t.Fatalf("control: the unmutated fixture is refused: %+v", v)
 				}
@@ -336,7 +367,11 @@ func TestHotfixSelfCheck(t *testing.T) {
 				if !strings.Contains(v.Reason, c.reason) {
 					t.Fatalf("reason %q, want %q", v.Reason, c.reason)
 				}
-				if v.Fallback != in.Fallback {
+				if name == "wrong-owner" || name == "no-owner-check" {
+					if v.Fallback != "" {
+						t.Fatal("unverified owner admitted")
+					}
+				} else if v.Fallback != in.Fallback {
 					t.Fatalf("fallback %q, want the pinned %q", v.Fallback, in.Fallback)
 				}
 			})

@@ -47,7 +47,7 @@
 //
 // EXIT CODES (deskkit contract):
 //
-//	dry-run (no --open) — always exit 0: a classification report is not a refusal. Read the
+//	dry-run (no --open) — exit 0 after successful preflight: a classification report is not a refusal. Read the
 //	    printed `verdict:` line; a refused:* verdict means "file the issue as today".
 //	--open on a safe:* verdict — 0 when the PR opened (deskpr's own exit otherwise).
 //	--open on a refused:* verdict — 5 (refused): no branch, no PR; file the issue.
@@ -81,6 +81,9 @@ const helpLong = `deskrebaseline — re-baseline a provably-intact-but-stale Ver
   deskrebaseline --version
 
 <brief> is a brief file path, or a <stream>/<NN> id (resolved under --root, then --repo's root).
+
+Both preview and --open execute rows. They first require HEAD at refs/remotes/origin/main
+and a clean, tracked brief inside --root matching that base. A failed check exits 6.
 
 Without --open the verb is a DRY-RUN: it prints the classification and git evidence, creates
 no branch, and exits 0. --open pushes rebaseline/<stream>-<NN>-row-K and opens a DRAFT PR via

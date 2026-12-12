@@ -98,6 +98,16 @@ func installFixtureRoster() (cleanup func(), err error) {
 }
 
 func TestMain(m *testing.M) {
+	resolveAuditTool = exec.LookPath
+	auditChildEnv = func() []string {
+		env := auditEnvironment()
+		for _, k := range []string{"TRANSITION_ARGV_LOG", "APPROVAL_CHILD_LOG", "STORED_LOGIN_LOG"} {
+			if v, ok := os.LookupEnv(k); ok {
+				env = append(env, k+"="+v)
+			}
+		}
+		return env
+	}
 	clearAmbientGitEnv()
 	if err := pinFixtureGoCaches(); err != nil {
 		panic(err)

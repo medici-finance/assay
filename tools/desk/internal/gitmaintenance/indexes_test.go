@@ -76,7 +76,7 @@ func TestIndexCustodyResults(t *testing.T) {
 // regression: #2513
 func TestIndexAmbientEnv(t *testing.T) {
 	got := indexEnv([]string{"HOME=legitimate", "git_dir=hostile", "GIT_CONFIG_COUNT=1", "ASSAY_FIXTURE=preserved"})
-	want := []string{"HOME=legitimate", "ASSAY_FIXTURE=preserved", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C"}
+	want := []string{"HOME=legitimate", "PATH=/usr/bin:/bin", "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("environment: %v", got)
 	}

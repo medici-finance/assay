@@ -8,10 +8,12 @@ import (
 	"time"
 )
 
-// writeHooksFile plants a hooks.yaml in the state directory (the dirOverride setup() points
-// deskkit at). This is the ONE place hooks are ever read from.
+// Supply the approved fixture through the test-only reader.
 func writeHooksFile(t *testing.T, stateDir, body string) {
 	t.Helper()
+	old := readHookConfig
+	readHookConfig = func() ([]byte, error) { return os.ReadFile(filepath.Join(stateDir, "hooks.yaml")) }
+	t.Cleanup(func() { readHookConfig = old })
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		t.Fatalf("mkdir state dir: %v", err)
 	}
@@ -21,7 +23,7 @@ func writeHooksFile(t *testing.T, stateDir, body string) {
 }
 
 // TestHooksIgnoreItemTreeFile is the negative control behind the source rule: a hooks.yaml
-// placed in the cwd, in a worktree, or in a repo root is NEVER read. Only <StateDir>/hooks.yaml
+// placed in the cwd, in a worktree, or in a repo root is NEVER read. Only the operator file
 // is. This is the layer that makes the state-dir-only rule real — an untrusted head that
 // drops a hooks.yaml into the item's tree must not get it executed.
 func TestHooksIgnoreItemTreeFile(t *testing.T) {

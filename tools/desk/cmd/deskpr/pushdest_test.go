@@ -299,3 +299,17 @@ func TestClassifyPushDestSingleLetterHostGOOSGated(t *testing.T) {
 		}
 	}
 }
+
+// regression: #8680
+func TestProductionRequiresHTTPS(t *testing.T) {
+	work := newBaseFixture(t)
+	saved := localPushFixture
+	localPushFixture = nil
+	defer func() { localPushFixture = saved }()
+	if err := pushDestinationGate(work, "create", "example-org/tracker", ghURL); err == nil {
+		t.Fatal("local gate passed")
+	}
+	if _, _, err := pushEndpoint(pushSpec{dir: work, repo: "example-org/tracker"}); err == nil {
+		t.Fatal("local endpoint resolved")
+	}
+}

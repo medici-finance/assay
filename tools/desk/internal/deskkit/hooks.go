@@ -1,7 +1,6 @@
 package deskkit
 
-// hooks.go — operator-configured lifecycle hooks, loaded from the desk-tools STATE
-// DIRECTORY and from nowhere else.
+// hooks.go — operator-configured lifecycle hooks, loaded from the operator installation and from nowhere else.
 //
 // # What this is
 //
@@ -15,17 +14,9 @@ package deskkit
 //
 // # The single-point-of-failure: the SOURCE RULE
 //
-// Hooks load from `<StateDir>/hooks.yaml` and from NOWHERE else. The state directory is the
-// same $HOME-anchored, deliberately-non-relocatable directory the kill switch and the audit
-// log live in (killswitch.go's deskDir): an operator-relocatable hooks path would let a
-// caller move — and so bypass — the hooks the same way relocating the state dir would bypass
-// the kill switch. So there is NO hooks-path flag anywhere, LoadHooks takes no path
-// argument, and a `hooks.yaml` placed inside a worktree or a repo root is NEVER read. The
-// negative control — a hooks.yaml in the item's own tree is inert — is the layer behind the
-// source rule, and its test (TestHooksIgnoreItemTreeFile) is what proves the layer exists.
-// This matters because the item's tree is untrusted content: an agent (or an untrusted PR
-// head) that could drop a hooks.yaml the tools would execute is exactly the surface this
-// closes.
+// Hooks load only from the root-owned operator installation. The tools
+// ignore files in HOME, worktrees and repositories. A missing configuration
+// is optional. A present configuration must pass custody before parsing.
 //
 // # Failure classes (mirrors Symphony §5.3.4)
 //
@@ -44,7 +35,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -76,7 +66,7 @@ const maxHookOutputBytes = 2000
 // can drag the caller. See the note in Run.
 const hookWaitDelay = 2 * time.Second
 
-// Hooks is the schema of <StateDir>/hooks.yaml. Each field is a shell snippet run at the
+// Hooks is the schema of the operator hooks file. Each field is a shell snippet run at the
 // matching lifecycle moment; an empty field is a no-op. Unknown keys in the file are
 // ignored (yaml.v3 does not error on them without KnownFields), so a newer file can carry
 // keys an older binary does not know without breaking it.
@@ -129,10 +119,15 @@ func HookDryRunLine(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return h.DryRunLine(name), nil
+}
+
+// DryRunLine reports whether the loaded configuration includes this hook.
+func (h Hooks) DryRunLine(name string) string {
 	if h.Has(name) {
-		return "HOOK " + name + ": would run", nil
+		return "HOOK " + name + ": would run"
 	}
-	return "HOOK " + name + ": none", nil
+	return "HOOK " + name + ": none"
 }
 
 // HookFatalOnFailure reports whether a failure of the named hook aborts the operation
@@ -143,21 +138,13 @@ func HookFatalOnFailure(name string) bool {
 	return name == HookAfterCreate || name == HookBeforeRun
 }
 
-// hooksFileName is the ONE file name hooks are ever read from, under the state directory.
-const hooksFileName = "hooks.yaml"
+const operatorHooks = "/opt/desk-tools/etc/hooks.yaml"
 
-// HooksPath returns the ONE path hooks are loaded from — <StateDir>/hooks.yaml — for
-// documentation and error messages. It never consults any argument, flag, cwd, worktree, or
-// repo root: the source rule is that the state directory is the only home.
-func HooksPath() (string, error) {
-	dir, err := StateDir()
-	if err != nil {
-		return "", Unverifiable("cannot resolve the desk-tools state directory for hooks.yaml", err)
-	}
-	return filepath.Join(dir, hooksFileName), nil
-}
+func HooksPath() (string, error) { return operatorHooks, nil }
 
-// LoadHooks reads <StateDir>/hooks.yaml. A MISSING file yields the zero Hooks (every hook a
+var readHookConfig = func() ([]byte, error) { return readInstalled(operatorHooks, HotfixRootOwned()) }
+
+// LoadHooks reads the operator hooks file. A MISSING file yields the zero Hooks (every hook a
 // no-op — the tools behave exactly as before hooks existed), nil error. An unreadable or
 // malformed file is Unverifiable (fail closed): a hooks file the tools cannot positively
 // parse is never silently treated as empty, because "no hooks" and "hooks I could not read"
@@ -172,7 +159,7 @@ func LoadHooks() (Hooks, error) {
 	if err != nil {
 		return h, err
 	}
-	b, rerr := os.ReadFile(path)
+	b, rerr := readHookConfig()
 	if rerr != nil {
 		if os.IsNotExist(rerr) {
 			return h, nil
@@ -227,13 +214,13 @@ func (h Hooks) Run(name string, he HookEnv) (ran bool, err error) {
 	defer cancel()
 
 	// /bin/sh -c is the shell every desk host has; the snippet is operator-authored config
-	// from a $HOME-owned file (the same trust root as the kill switch), never agent- or
+	// from the operator configuration, never agent- or
 	// PR-supplied text — the source rule is what guarantees that.
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", script)
 	if he.Worktree != "" {
 		cmd.Dir = he.Worktree
 	}
-	cmd.Env = hookEnviron(name, he)
+	cmd.Env = DeskChildEnv(hookEnviron(name, he))
 
 	// The timeout must reap the hook's whole PROCESS TREE, not just the shell. Whether
 	// `sh -c 'sleep 30'` even HAS a tree is host-dependent — BSD/macOS sh exec's the last

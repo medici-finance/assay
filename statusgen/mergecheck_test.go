@@ -122,7 +122,7 @@ func TestMergecheckCatchesMergeIntroducedArityCollision(t *testing.T) {
 	// assumed.
 	for _, ref := range []string{"main", "feature"} {
 		tree := r.git("rev-parse", ref+"^{tree}")
-		code, out, err := execOverTree(r.dir, tree, "go build ./...")
+		code, out, err := execOverTree(r.dir, tree, "go-build")
 		if err != nil {
 			t.Fatalf("precondition: could not build %s: %v", ref, err)
 		}
@@ -141,7 +141,7 @@ func TestMergecheckCatchesMergeIntroducedArityCollision(t *testing.T) {
 		t.Fatalf("precondition failed: the fixture branches conflict textually (%v); the fixture no longer reproduces the class", tm.Conflicts)
 	}
 
-	code, out := r.run("--base", "main", "--head", "feature", "--exec", "go build ./...")
+	code, out := r.run("--base", "main", "--head", "feature", "--probe", "go-build")
 	if code != 1 {
 		t.Fatalf("positive control: want exit 1 (checked-failed), got %d\n%s", code, out)
 	}
@@ -159,7 +159,7 @@ func TestMergecheckCleanWhenTheArityCollisionIsRemoved(t *testing.T) {
 	}
 	// The mutation: same two branches, same merge, no signature change on main.
 	r := arityFixture(t, false)
-	code, out := r.run("--base", "main", "--head", "feature", "--exec", "go build ./...")
+	code, out := r.run("--base", "main", "--head", "feature", "--probe", "go-build")
 	if code != 0 {
 		t.Fatalf("negative control: want exit 0, got %d — the check fires on a corpus with no collision\n%s", code, out)
 	}
@@ -183,7 +183,7 @@ func TestMergecheckAttributesPreExistingBreakageToTheBranch(t *testing.T) {
 	r.write("broken.go", "package main\n\nfunc broken() { this is not go }\n")
 	r.commit("feature: broken on its own")
 
-	code, out := r.run("--base", "main", "--head", "feature", "--exec", "go build ./...")
+	code, out := r.run("--base", "main", "--head", "feature", "--probe", "go-build")
 	if !strings.Contains(out, "PRE-EXISTING") {
 		t.Errorf("want the failure attributed PRE-EXISTING to the branch\n%s", out)
 	}
@@ -418,5 +418,27 @@ func TestMergecheckDefaultBaseIsSpelledInFull(t *testing.T) {
 	// re-check on a base dozens of commits behind the real remote tip.
 	if defaultMergecheckBase != "refs/remotes/origin/main" {
 		t.Fatalf("default base must be the full refs/remotes/ spelling, got %q", defaultMergecheckBase)
+	}
+}
+
+// regression: #8680
+func TestMergecheckRejectsUnknownProbe(t *testing.T) {
+	r := newFixtureRepo(t)
+	r.write("README.md", "fixture\n")
+	r.commit("base")
+	if code, out := r.run("--base", "main"); code != 0 {
+		t.Fatalf("valid fixture failed: exit %d, %s", code, out)
+	}
+	for _, tc := range []struct{ flag, value, diagnostic string }{
+		{"--probe", "other", "expected --probe go-build"},
+		// An empty value distinguishes a removed flag from an accepted no-op.
+		{"--exec", "", "flag provided but not defined: -exec"},
+	} {
+		t.Run(tc.flag, func(t *testing.T) {
+			code, out := r.run("--base", "main", tc.flag, tc.value)
+			if code != 2 || !strings.Contains(out, tc.diagnostic) {
+				t.Errorf("want argument refusal %q, got exit %d: %s", tc.diagnostic, code, out)
+			}
+		})
 	}
 }
