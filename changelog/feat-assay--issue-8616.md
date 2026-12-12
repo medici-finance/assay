@@ -1,2 +1,0 @@
-### Changed
-- statusgen/37 (version 5) and statusgen/29 (version 4) cite the approved fixed-delivery decisions for the delivery subject, historical subject and row reuse, lift the waits they settled, and state the policy changes that statusgen/37's I-2 slice applies to `spec/lifecycle-v1.md`, `docs/contracts.md`, `docs/protected-paths.md` and the shared transition audit together with the code that enforces them.
