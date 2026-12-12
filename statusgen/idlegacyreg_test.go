@@ -25,6 +25,7 @@ func legacyMigrationRepo(t *testing.T, setRemote bool, extra map[string]string) 
 	mustMkdirAll(t, sdir)
 	writeTemp(t, sdir, "INTAKE.md", "# Intake\n\n"+
 		"## I-07 — 2026-05-01 — Legacy numeric intake\n\nDisposition: new\n\n"+
+		"Follow-up tracked as I-55; compare F-77.\n\n"+
 		"## "+legacyLongSlug+" — 2026-05-02 — Legacy long slug\n\nDisposition: new\n")
 	writeTemp(t, sdir, "FINDINGS.md", "# Findings\n\n"+
 		"## F-03 — 2026-05-03 — Legacy numeric finding\n\nAffects: x\nResolved: yes\n")
@@ -117,5 +118,25 @@ func TestLegacyMigrationFailClosed(t *testing.T) {
 	}
 	if hit := problemsNaming(idFormatProblems(root), "I-07"); len(hit) == 0 {
 		t.Error("with origin/main unresolvable, I-07 must be treated as new and refused")
+	}
+}
+
+// regression: #8396
+func TestLegacyProseIDNotLanded(t *testing.T) {
+	// I-55 appears only in the body prose of a legacy entry, never as an
+	// entry heading, so it is not landed; a new per-entry file using it is
+	// still refused as a brand-new numeric id.
+	root := legacyMigrationRepo(t, true, map[string]string{
+		"2026-06-03-prose-id.md": "---\nid: I-55\ndate: \"2026-06-03\"\ntitle: Prose id reused\ndisposition: new\n---\n\nBody.",
+	})
+	g := grandfatheredIDs(root)
+	for _, id := range []string{"I-55", "F-77"} {
+		if g[id] {
+			t.Errorf("%s is only mentioned in legacy body text but is in the landed set", id)
+		}
+	}
+	hit := problemsNaming(idFormatProblems(root), "I-55")
+	if len(hit) == 0 || !strings.Contains(hit[0], "numeric") {
+		t.Errorf("prose-only id I-55 on a new entry must still be refused as numeric; got %v", hit)
 	}
 }
