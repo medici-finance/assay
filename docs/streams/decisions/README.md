@@ -31,10 +31,12 @@ built rather than only when the finished diff reaches the review gate.
 - `rules` — optional: the record's rules as data, each one line a brief can be held to. A
   rule has an `id` unique within the record, a one-line `statement`, an optional
   `supersedes` list of earlier rules, and exactly one of `check` (a Go test as
-  `<pkg/path>:<TestName>`, or a command line) or `judged: prose` (no tool checks it yet; the
-  verifier judges it, and it binds all the same). Elsewhere a rule is named
-  `<DR-id>/<rule-id>`. `statusgen --lint` flags a malformed rule, naming the record and the
-  rule. A rule takes effect at the trunk commit that landed it; there is no date field. A
+  `<pkg/path>:<TestName>`, the only form a check may take) or `judged: prose` (no tool
+  checks it yet; the verifier judges it, and it binds all the same). Elsewhere a rule is
+  named `<DR-id>/<rule-id>`. `statusgen --lint` flags a malformed rule, naming the record and
+  the rule. A brief's Verify row holds the brief to a rule with the Expect
+  `holds rule <DR-id>/<rule-id>`; `statusgen verifyrun` resolves it against this register
+  on trunk ([`brief-v1.md`](../../../spec/brief-v1.md) §4.4). A rule takes effect at the trunk commit that landed it; there is no date field. A
   landed record never gains, changes or loses a rule in place: a new or changed rule comes in
   a new record, which names any rule it replaces in `supersedes`
   ([`registers-v1.md`](../../../spec/registers-v1.md) §7.3).
@@ -63,7 +65,7 @@ rules:                                    # optional; delete the key if the reco
   - id: <rule-id>
     statement: "<one line: the rule>"
     supersedes: ["DR-<slug>/<rule-id>"]   # optional
-    check: "<pkg/path>:<TestName>"         # or a command line; or, instead, judged: prose
+    check: "<pkg/path>:<TestName>"         # a Go test only; or, instead, judged: prose
 ---
 
 <body: the decision, the constraint behind it, and what is explicitly NOT decided>

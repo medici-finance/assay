@@ -64,10 +64,19 @@ func TestDecisionRulesLint(t *testing.T) {
     statement: "A later rule."
     supersedes: ["DR-base-record-one/checked-rule", "DR-base-record-one/judged-rule"]
     judged: prose
-  - id: cmd-rule
+  - id: test-rule
     statement: "The lint passes."
-    check: "statusgen --lint"
+    check: "statusgen/briefdoc:TestLint_2"
 `, nil},
+		// regression: #8671 — a check names a Go test, never a command line.
+		{"CommandLineCheck", "rules:\n  - id: cmd-rule\n    statement: s\n    check: \"statusgen --lint\"\n",
+			[]string{file, "rule DR-rules-under-test/cmd-rule", `check: "statusgen --lint" is not a Go test of the form pkg/path:TestName`}},
+		{"DotDotCheck", "rules:\n  - id: dotdot\n    statement: s\n    check: \"../x:TestX\"\n",
+			[]string{file, "rule DR-rules-under-test/dotdot", "is not a Go test of the form"}},
+		{"OptionCheck", "rules:\n  - id: opt\n    statement: s\n    check: \"-exec=sh:TestX\"\n",
+			[]string{file, "rule DR-rules-under-test/opt", "is not a Go test of the form"}},
+		{"LowerTestName", "rules:\n  - id: lower\n    statement: s\n    check: \"pkg:Testing\"\n",
+			[]string{file, "rule DR-rules-under-test/lower", "is not a Go test of the form"}},
 		{"MissingID", "rules:\n  - statement: s\n    judged: prose\n", []string{file, "rule #1 (no id)", "id is required"}},
 		{"InvalidID", "rules:\n  - id: Bad_ID\n    statement: s\n    judged: prose\n", []string{file, `invalid id "Bad_ID"`}},
 		{"DupID", "rules:\n  - id: twice\n    statement: s\n    judged: prose\n  - id: twice\n    statement: s2\n    judged: prose\n",
