@@ -183,6 +183,10 @@ func (w *cliWorld) run(t *testing.T, env []string, args ...string) cliRun {
 
 var stampRE = regexp.MustCompile(`\d{8}T\d{6}Z`)
 
+// A second backup in the same second uses nanoseconds to keep both copies.
+// Only the backup path can carry this higher-precision UTC stamp.
+var backupStampRE = regexp.MustCompile(`cell\.env\.bak-\d{8}T\d{6}\.\d{9}Z`)
+
 // binPathRE matches the quoted path of the binary under test (a dry-run plan re-invokes
 // itself) and buildStampRE its version stamp, which differs between the baseline and a rebuild.
 var (
@@ -222,5 +226,6 @@ func (w *cliWorld) norm(s string) string {
 	s = binPathRE.ReplaceAllString(s, "'<BIN>'")
 	s = buildStampRE.ReplaceAllString(s, "dev-<BUILD>")
 	s = volatileRE.ReplaceAllString(s, `"volatile":"<V>"`)
+	s = backupStampRE.ReplaceAllString(s, "cell.env.bak-<STAMP>")
 	return stampRE.ReplaceAllString(s, "<STAMP>")
 }

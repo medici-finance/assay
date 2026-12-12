@@ -28,7 +28,7 @@ func TestReviewObservationPrivateAtomicOutput(t *testing.T) {
 				t.Fatalf("missing regular output: %v", err)
 			}
 			if err := deskkit.VerifyCustodyOwnerOnly(out, info); err != nil {
-				t.Fatal(err)
+				t.Fatalf("artifact not a private regular file: %v", err)
 			}
 			if err := os.WriteFile(out, []byte("original"), 0o600); err != nil {
 				t.Fatal(err)
