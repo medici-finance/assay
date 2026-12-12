@@ -135,7 +135,7 @@ func TestUnsignedComposeSignedByDeskverdictAfterRows(t *testing.T) {
 	base := verdictRunConfig{root: root, repo: exRepo, head: exHead, session: "s-29",
 		runner: "verify-desk-engine", exec: fakeExec, now: fixedNow}
 
-	// (b) the unsigned path, same inputs.
+	// (b) Compose without passing the key to the runner.
 	dir := privDir(t)
 	payloadPath := filepath.Join(dir, "payload.json")
 	var b bytes.Buffer
@@ -149,7 +149,12 @@ func TestUnsignedComposeSignedByDeskverdictAfterRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Signing starts only once the runner has returned. Check its digest first.
+	// (c) Check the file independently of the signer, which canonicalises
+	// its own input. The digest must include the single trailing newline.
+	canonical, err := deskkit.CanonicalizeJSON(fileBytes)
+	if err != nil || !bytes.Equal(fileBytes, append(canonical, '\n')) {
+		t.Fatal("(c) expected canonical JSON followed by one newline")
+	}
 	m := sha256Line.FindAllStringSubmatch(b.String(), -1)
 	sum := sha256.Sum256(fileBytes)
 	if len(m) != 1 || m[0][1] != hex.EncodeToString(sum[:]) {

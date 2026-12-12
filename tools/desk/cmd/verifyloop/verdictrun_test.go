@@ -133,7 +133,8 @@ func TestRunnerRequiresUnsignedOutput(t *testing.T) {
 }
 
 // The ordinary Linux shards may have no bubblewrap. They must observe the
-// same explicit refusal for every runnable row. Hosted CI exercises success.
+// same explicit refusal for every runnable row. Set
+// ASSAY_REQUIRE_BWRAP=1 on Linux to require the sandbox success path.
 func rowIsolationRefused(t *testing.T, exit int, out string) bool {
 	t.Helper()
 	if !testfixture.MissingBubblewrap(t) {
