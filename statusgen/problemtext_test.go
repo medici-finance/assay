@@ -39,6 +39,7 @@ var scanProblemOther = map[string]string{
 	"eligibilitycli.go|e":        "eligibility notices name graph edges",
 	"notice_report.go|Totals":    "a notice report's counts",
 	"streamview/bindings.go|rep": "binding findings name tracked files and revisions",
+	"lifecyclepreflight.go|b":    "a preflight brief's problems name board rows and briefs",
 }
 
 // scanRawProblemSites lists file:line of each use that may print a list element outside

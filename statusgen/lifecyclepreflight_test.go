@@ -21,13 +21,13 @@ func pfClient(t *testing.T, body string, files []prFile, status int) *ghClient {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/o/r/pulls/30":
-			json.NewEncoder(w).Encode(map[string]any{"number": 30, "body": body, "head": map[string]string{"sha": pfHead}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"number": 30, "body": body, "head": map[string]string{"sha": pfHead}})
 		case "/repos/o/r/pulls/30/files":
 			if status != 200 {
 				w.WriteHeader(status)
 				return
 			}
-			json.NewEncoder(w).Encode(files)
+			_ = json.NewEncoder(w).Encode(files)
 		default:
 			w.WriteHeader(404)
 		}
@@ -463,9 +463,9 @@ func pfClientSeq(t *testing.T, bodies [2]string, files []prFile) *ghClient {
 				body = bodies[1]
 			}
 			reads++
-			json.NewEncoder(w).Encode(map[string]any{"number": 30, "body": body, "head": map[string]string{"sha": pfHead}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"number": 30, "body": body, "head": map[string]string{"sha": pfHead}})
 		case "/repos/o/r/pulls/30/files":
-			json.NewEncoder(w).Encode(files)
+			_ = json.NewEncoder(w).Encode(files)
 		default:
 			w.WriteHeader(404)
 		}

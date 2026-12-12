@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -75,7 +74,7 @@ func runLifecyclePreflight(args []string, stdout, stderr *os.File) int {
 		return 2
 	}
 	if fs.NArg() != 0 || !preflightRepo.MatchString(*repo) || *pr <= 0 || !preflightSHA.MatchString(*head) {
-		fmt.Fprintln(stderr, "lifecycle-preflight requires --repo owner/name --pr N --expected-head SHA")
+		_, _ = fmt.Fprintln(stderr, "lifecycle-preflight requires --repo owner/name --pr N --expected-head SHA")
 		return 2
 	}
 	res := lifecyclePreflightResult{Schema: "lifecycle-preflight-v1", Repo: *repo, PR: *pr, HeadSHA: *head, Briefs: []preflightBrief{}}
@@ -92,19 +91,19 @@ func runLifecyclePreflight(args []string, stdout, stderr *os.File) int {
 	}
 	if *jsonOut {
 		if err := json.NewEncoder(stdout).Encode(res); err != nil {
-			fmt.Fprintln(stderr, err)
+			_, _ = fmt.Fprintln(stderr, err)
 			return 3
 		}
 	} else {
-		fmt.Fprintf(stdout, "lifecycle-preflight: passed=%t lookedAt=%t PR #%d head %s\n", res.Passed, res.LookedAt, res.PR, res.HeadSHA)
+		_, _ = fmt.Fprintf(stdout, "lifecycle-preflight: passed=%t lookedAt=%t PR #%d head %s\n", res.Passed, res.LookedAt, res.PR, res.HeadSHA)
 		for _, b := range res.Briefs {
-			fmt.Fprintf(stdout, "  %s: %s %s -> %s\n", b.ID, b.Classification, b.From, b.To)
+			_, _ = fmt.Fprintf(stdout, "  %s: %s %s -> %s\n", b.ID, b.Classification, b.From, b.To)
 			for _, p := range b.Problems {
-				fmt.Fprintf(stdout, "    %s\n", p)
+				_, _ = fmt.Fprintf(stdout, "    %s\n", p)
 			}
 		}
 		if res.Reason != "" {
-			fmt.Fprintln(stdout, res.Reason)
+			_, _ = fmt.Fprintln(stdout, res.Reason)
 		}
 	}
 	return code
@@ -117,14 +116,15 @@ func runLifecyclePreflight(args []string, stdout, stderr *os.File) int {
 // PR merge checkout (HEAD^2 is the expected head); anything else is
 // could-not-check, never a fall-back to the working tree.
 func preflightBaseRev(root, head, explicit string) (string, error) {
+	// resolveCommit is the inventoried rev-parse read mergecheck already uses; no
+	// new Git launch site is added for the judged base.
 	rev := func(spec string) (string, error) {
-		out, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", spec+"^{commit}").Output()
-		if err != nil {
-			return "", fmt.Errorf("git rev-parse %s: %w", spec, err)
-		}
-		return strings.TrimSpace(string(out)), nil
+		return resolveCommit(root, spec)
 	}
 	if explicit != "" {
+		if strings.HasPrefix(explicit, "-") {
+			return "", fmt.Errorf("--base-rev %q is not a revision", explicit)
+		}
 		return rev(explicit)
 	}
 	prHead, err := rev("HEAD^2")
@@ -160,7 +160,7 @@ func checkLifecyclePreflight(root, repo string, n int, head, baseRev string, c *
 	// cross-repo delivery unjudged. It is could-not-check here by design: the
 	// maintainer lane in docs/lifecycle-preflight.md owns such a PR.
 	if preflightHasCrossRepoDelivery(pull.Body) {
-		return fail(fmt.Errorf("Cross-repo-brief: delivery is not evaluated by this repository's lifecycle check; a maintainer confirms its lifecycle in the brief's own repository (maintainer lane)"))
+		return fail(fmt.Errorf("a Cross-repo-brief: delivery is not evaluated by this repository's lifecycle check; a maintainer confirms its lifecycle in the brief's own repository (maintainer lane)"))
 	}
 	// Authors:/Issue: carriers have no delivery edge, exactly as reconciliation.
 	if len(refs) == 0 {

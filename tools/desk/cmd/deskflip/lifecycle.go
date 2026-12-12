@@ -120,7 +120,9 @@ func checkLifecyclePreflight(body string, files []fileInfo, checks []rollupEntry
 		}
 		runs = append(runs, c)
 	}
-	for _, c := range latestPerRollupName(runs) {
+	// Every run here shares the one name, so the reduction yields at most one: the latest.
+	if latest := latestPerRollupName(runs); len(latest) > 0 {
+		c := latest[0]
 		if c.AppSlug != lifecycleProducerApp {
 			return false, deskkit.Unverifiable(fmt.Sprintf(
 				"condition %s: the latest %s check run at %s was created by App %q, not %s — a check run "+
