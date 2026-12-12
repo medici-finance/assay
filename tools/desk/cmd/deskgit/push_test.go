@@ -57,7 +57,7 @@ func onBranch(t *testing.T, work, branch string) {
 func gitCallWith(calls [][]string, verb string) []string {
 	for _, c := range calls {
 		// "gitcore" is the synthetic entry the in-process fetch seam records (see withEnvCmds).
-		if len(c) == 0 || (c[0] != "git" && c[0] != "gitcore") {
+		if len(c) == 0 || (c[0] != "/usr/bin/git" && c[0] != "gitcore") {
 			continue
 		}
 		for _, a := range c[1:] {
@@ -122,7 +122,7 @@ func TestPushAdvancesFixtureRemote(t *testing.T) {
 		t.Fatalf("ephemeral helper %s still exists after the push (stat err %v)", helperSpec, err)
 	}
 	argv := strings.Join(append(append([]string{}, call[:4]...), call[5:]...), " ")
-	want := "git -c credential.helper= -c push --porcelain --receive-pack=git-receive-pack --no-recurse-submodules origin refs/heads/feature-1:refs/heads/feature-1"
+	want := "/usr/bin/git -c credential.helper= -c push --porcelain --receive-pack=git-receive-pack --no-recurse-submodules origin refs/heads/feature-1:refs/heads/feature-1"
 	if argv != want {
 		t.Fatalf("push argv (helper path elided) = %q\n want %q", argv, want)
 	}
