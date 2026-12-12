@@ -56,6 +56,12 @@
       "new": "case false:"
     },
     {
+      "name": "check: outside the Go-test form accepted",
+      "file": "decisionrules.go",
+      "old": "case r.Check != nil && !ruleCheckForm(strings.TrimSpace(*r.Check)):",
+      "new": "case false:"
+    },
+    {
       "name": "judged: value other than prose accepted",
       "file": "decisionrules.go",
       "old": "case r.Judged != nil && strings.TrimSpace(*r.Judged) != ruleJudgedProse:",

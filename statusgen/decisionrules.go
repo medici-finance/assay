@@ -4,8 +4,8 @@ package main
 //
 // A decision record MAY carry an OPTIONAL `rules:` list. Each rule has an id
 // unique within its record, a one-line statement, an optional `supersedes:` list
-// of earlier rules, and exactly one of `check:` (a named Go test or a command
-// line) or `judged: prose` (the verifier judges it). A rule is referenced across
+// of earlier rules, and exactly one of `check:` (a named Go test,
+// `<pkg/path>:<TestName>`) or `judged: prose` (the verifier judges it). A rule is referenced across
 // the register as `<DR-id>/<rule-id>`.
 //
 // This file does three things, and only these:
@@ -438,9 +438,11 @@ func decisionRuleProblems(entries []decisionEntry, label func(decisionEntry) str
 			case r.Check == nil && r.Judged == nil:
 				add("carries neither check: nor judged: — a rule names exactly one of them; a rule no tool checks yet is `judged: prose` (registers-v1 §7.3)")
 			case r.Check != nil && strings.TrimSpace(*r.Check) == "":
-				add("check: is empty — name a Go test as pkg/path:TestName or a command line (registers-v1 §7.3)")
+				add("check: is empty — name a Go test as pkg/path:TestName (registers-v1 §7.3)")
 			case r.Check != nil && strings.ContainsAny(strings.TrimSpace(*r.Check), "\r\n"):
-				add("check: must be one line — a Go test as pkg/path:TestName or one command line (registers-v1 §7.3)")
+				add("check: must be one line — a Go test as pkg/path:TestName (registers-v1 §7.3)")
+			case r.Check != nil && !ruleCheckForm(strings.TrimSpace(*r.Check)):
+				add("check: %s is not a Go test of the form pkg/path:TestName, the one form a check may name; a rule no Go test checks is `judged: prose` (registers-v1 §7.3)", quoteCheck(strings.TrimSpace(*r.Check)))
 			case r.Judged != nil && strings.TrimSpace(*r.Judged) != ruleJudgedProse:
 				add("judged: %q is not %q, the one value judged: takes (registers-v1 §7.3)", *r.Judged, ruleJudgedProse)
 			}
@@ -634,4 +636,20 @@ func (ix decisionRuleIndex) showCycle(comp []string) string {
 		return strings.Join(append(path, start), " → ")
 	}
 	return fmt.Sprintf("%s → … → %s, %d steps", strings.Join(path[:cycleShowMax], " → "), start, len(path))
+}
+
+// ruleCheckForm reports whether a rule's check: is in the one form a check may
+// name, a Go test `<pkg/path>:<TestName>` (ruleverify.go's parseRuleCheck).
+func ruleCheckForm(check string) bool {
+	_, _, ok := parseRuleCheck(check)
+	return ok
+}
+
+// quoteCheck renders a refused check: for a PROBLEM, quoted so record data
+// never reaches lint output raw, and left out past ruleCheckMax bytes.
+func quoteCheck(check string) string {
+	if len(check) > ruleCheckMax {
+		return fmt.Sprintf("(%d bytes)", len(check))
+	}
+	return fmt.Sprintf("%q", check)
 }

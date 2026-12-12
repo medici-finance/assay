@@ -135,36 +135,60 @@ func parseDecisionsDir(root string) ([]decisionEntry, error) {
 	}
 	var entries []decisionEntry
 	for _, f := range files {
-		if f.IsDir() || !strings.HasSuffix(f.Name(), ".md") || f.Name() == "README.md" {
+		if f.IsDir() || !decisionRecordName(f.Name()) {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, f.Name()))
 		if err != nil {
 			return nil, fmt.Errorf("reading %s/%s: %w", decisionsDirName, f.Name(), err)
 		}
-		fm, body, ferr := splitFrontmatter(string(raw))
-		if ferr != nil {
-			return nil, fmt.Errorf("parsing %s/%s: %w", decisionsDirName, f.Name(), ferr)
+		e, err := parseDecisionRecord(f.Name(), raw)
+		if err != nil {
+			return nil, err
 		}
-		var e decisionEntry
-		if uerr := yaml.Unmarshal([]byte(fm), &e); uerr != nil {
-			return nil, fmt.Errorf("parsing %s/%s: %w", decisionsDirName, f.Name(), uerr)
-		}
-		// A rules: value written as an alias reaches the rules decoder already
-		// resolved, so it is flagged here, as a rules: value of the wrong shape;
-		// a top-level merge key or alias key is kept for the lint to flag on the
-		// record (registers-v1 §7.3).
-		aliasedRules, indirect := frontmatterIndirection(fm)
-		if aliasedRules {
-			e.Rules = decisionRuleList{notList: yamlKindName(&yaml.Node{Kind: yaml.AliasNode})}
-		}
-		e.indirect = indirect
-		e.Body = strings.TrimSpace(body)
-		e.File = f.Name()
 		entries = append(entries, e)
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
+	sortDecisionEntries(entries)
 	return entries, nil
+}
+
+// decisionRecordName reports whether a file in the decisions directory is a
+// record: every .md file but the README.
+func decisionRecordName(name string) bool {
+	return strings.HasSuffix(name, ".md") && name != "README.md"
+}
+
+// sortDecisionEntries orders records by id, as every register reader returns
+// them.
+func sortDecisionEntries(entries []decisionEntry) {
+	sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
+}
+
+// parseDecisionRecord parses one decision record's bytes, named name in the
+// decisions directory. The working-tree reader (parseDecisionsDir) and the
+// reader of the register at a commit (ruleverify.go) share it, so a record
+// reads the same from either.
+func parseDecisionRecord(name string, raw []byte) (decisionEntry, error) {
+	fm, body, ferr := splitFrontmatter(string(raw))
+	if ferr != nil {
+		return decisionEntry{}, fmt.Errorf("parsing %s/%s: %w", decisionsDirName, name, ferr)
+	}
+	var e decisionEntry
+	if uerr := yaml.Unmarshal([]byte(fm), &e); uerr != nil {
+		return decisionEntry{}, fmt.Errorf("parsing %s/%s: %w", decisionsDirName, name, uerr)
+	}
+	// A rules: value written as an alias reaches the rules decoder already
+	// resolved, so it is flagged here, as a rules: value of the wrong shape;
+	// a top-level merge key or alias key is kept for the lint to flag on the
+	// record (registers-v1 §7.3).
+	aliasedRules, indirect := frontmatterIndirection(fm)
+	if aliasedRules {
+		e.Rules = decisionRuleList{notList: yamlKindName(&yaml.Node{Kind: yaml.AliasNode})}
+	}
+	e.indirect = indirect
+	e.Body = strings.TrimSpace(body)
+	e.File = name
+	return e, nil
 }
 
 // decisionRegisterProblems validates the DECISIONS register at root — every rule
@@ -175,17 +199,24 @@ func decisionRegisterProblems(root string) []string {
 	if err != nil {
 		return []string{fmt.Sprintf("decisions register unreadable: %v", err)}
 	}
+	return decisionEntriesProblems(entries, func(e decisionEntry) string {
+		if e.File != "" {
+			return "docs/streams/" + decisionsDirName + "/" + e.File
+		}
+		return "decisions register"
+	})
+}
+
+// decisionEntriesProblems is decisionRegisterProblems over records already
+// read. Every PROBLEM about one record starts with label(e) and ": ", so a
+// caller can tell which record each PROBLEM is about (ruleverify.go refuses a
+// rule whose record has any).
+func decisionEntriesProblems(entries []decisionEntry, label func(decisionEntry) string) []string {
 	if len(entries) == 0 {
 		return nil
 	}
 	var problems []string
 	add := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
-	label := func(e decisionEntry) string {
-		if e.File != "" {
-			return "docs/streams/" + decisionsDirName + "/" + e.File
-		}
-		return "decisions register"
-	}
 	idOwner := map[string]string{}
 	for _, e := range entries {
 		p := label(e)
