@@ -504,7 +504,7 @@ func renderSweepDetail(w io.Writer, res pruneResult) {
 		if res.dryRun {
 			verb = "would reclaim lock on"
 		}
-		fmt.Fprintf(w, "  %s %s — reason %s — stale: %s\n", verb, r.path, lockReasonText(r.reason), r.why)
+		_, _ = fmt.Fprintf(w, "  %s %s — reason %s — stale: %s\n", verb, r.path, lockReasonText(r.reason), r.why)
 	}
 	// The dead-session plan. A DRY RUN prints it whole — every worktree the arm considered,
 	// REAP and KEEP alike, with the session it attributed and the reason — because
