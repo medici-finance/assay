@@ -28,7 +28,7 @@ domain: complicated
 consumers:
   - "statusgen/README.md (verbs): fixed-here"
   - "docs/streams/derived-board/spec.md §8 Q2: fixed-here"
-version: 6
+version: 7
 id: c4f45c56-1898-4dcc-aaaa-d10ecda4df98
 ---
 
