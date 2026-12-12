@@ -1,0 +1,77 @@
+{
+  "test": "go test . -run 'TestHoldsRule|TestParseRuleCheck|TestRuleTestVerdict|TestRuleWitnessCredit|TestRuleCheckDir' -count=1 -timeout 600s",
+  "control": {
+    "name": "CONTROL — holds-rule rows run as ordinary command rows",
+    "file": "verifyrun.go",
+    "old": "if _, cites := holdsRuleExpect(r.Expect); cites {",
+    "new": "if _, cites := holdsRuleExpect(r.Expect); false && cites {"
+  },
+  "mutations": [
+    {
+      "name": "lint-red record's rule runs",
+      "file": "ruleverify.go",
+      "old": "if n := reg.redRecords[rr.File]; n > 0 {",
+      "new": "if n := reg.redRecords[rr.File]; false && n > 0 {"
+    },
+    {
+      "name": "rule on a supersedes cycle not could-not-check",
+      "file": "ruleverify.go",
+      "old": "if c := reg.cycles[ref]; c != nil {",
+      "new": "if c := reg.cycles[ref]; false && c != nil {"
+    },
+    {
+      "name": "superseded rule runs",
+      "file": "ruleverify.go",
+      "old": "if len(reg.supersededBy[ref]) > 0 {",
+      "new": "if false {"
+    },
+    {
+      "name": "rule edited in place runs",
+      "file": "ruleverify.go",
+      "old": "if why := reg.editedInPlace(rr, ref); why != \"\" {",
+      "new": "if why := reg.editedInPlace(rr, ref); false && why != \"\" {"
+    },
+    {
+      "name": "register commit off trunk accepted",
+      "file": "ruleverify.go",
+      "old": ".Run(); err != nil {",
+      "new": ".Run(); false && err != nil {"
+    },
+    {
+      "name": "Command cell other than the reference accepted",
+      "file": "ruleverify.go",
+      "old": "if strings.TrimSpace(r.Command) != ref {",
+      "new": "if false {"
+    },
+    {
+      "name": "judged: prose not recorded as needing judgement",
+      "file": "ruleverify.go",
+      "old": "if rr.Rule.Judged != nil {",
+      "new": "if false {"
+    },
+    {
+      "name": "go test exit 0 alone is a pass",
+      "file": "ruleverify.go",
+      "old": "case exit == 0 && passed && !failed && !skipped:",
+      "new": "case exit == 0 || passed && !failed && !skipped:"
+    },
+    {
+      "name": "symlinked package directory followed",
+      "file": "ruleverify.go",
+      "old": "fi, err := os.Lstat(dir)",
+      "new": "fi, err := os.Stat(dir)"
+    },
+    {
+      "name": "check grammar admits a leading dot",
+      "file": "ruleverify.go",
+      "old": "^([A-Za-z0-9_][A-Za-z0-9_.-]*(?:/",
+      "new": "^([A-Za-z0-9_.][A-Za-z0-9_.-]*(?:/"
+    },
+    {
+      "name": "pass witness credited without the resolved rule",
+      "file": "verifyrun.go",
+      "old": "if ok, why := ruleWitnessCredit(r.Expect, latest); !ok {",
+      "new": "if ok, why := ruleWitnessCredit(r.Expect, latest); false && !ok {"
+    }
+  ]
+}

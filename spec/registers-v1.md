@@ -827,7 +827,7 @@ rules:                                    # OPTIONAL — the record's rules as d
   - id: <rule-id>
     statement: "<one line: the rule>"
     supersedes: ["DR-<slug>/<rule-id>"]   # OPTIONAL
-    check: "<pkg/path>:<TestName>"         # or a command line
+    check: "<pkg/path>:<TestName>"         # a Go test, the one form a check may name
   - id: <rule-id>
     statement: "<one line: the rule>"
     judged: prose                         # no tool checks it yet; the verifier judges it
@@ -915,10 +915,16 @@ takes effect.
     part of it. A consumer that resolves a rule reference MUST treat every one of those outcomes as
     naming no rule, never as a rule in force.
   - Exactly ONE of `check` and `judged` MUST be present. `check` names how a tool checks
-    the rule: a Go test as `<pkg/path>:<TestName>`, or a command line. It MUST NOT be
-    empty and MUST be one line. `judged` MUST be the value `prose`: no tool checks the
-    rule yet, and the verifier judges it. A rule binds the same way whichever key it
-    carries.
+    the rule, and it has one form: a Go test, `<pkg/path>:<TestName>`. `<pkg/path>` is
+    the package directory relative to the repository root, one or more `/`-separated
+    segments of `[A-Za-z0-9_.-]`, each starting with a letter, digit or underscore (so no
+    segment is empty, `.`, `..`, hidden or an option); `<TestName>` is a Go test function
+    name, `Test` then `[A-Za-z0-9_]` with no lower-case letter straight after `Test`; the
+    whole value is at most 200 bytes. Any other value, a command line included, MUST be
+    flagged: a check is data a tool runs, and a value that names a command would let
+    record text choose what runs. It MUST NOT be empty and MUST be one line. `judged`
+    MUST be the value `prose`: no tool checks the rule yet, and the verifier judges it. A
+    rule binds the same way whichever key it carries.
 - **When a rule takes effect** is derived from the register, never written in it: it is the
   earliest commit on the trunk branch's first-parent line in which the record's file
   carries a rule with that id. A rule on a branch that has not landed is not yet in effect.
@@ -938,8 +944,18 @@ takes effect.
     record, which cites the earlier record in its body.
 
   A record still in its pull request has not landed, and may carry `rules:` from the start.
-  The reference implementation does not yet compare a record's `rules:` with its landed
-  version (the section 3.1 SHOULD). Review is the control for an in-place rule edit today.
+  The lint does not compare a record's `rules:` with its landed version, so review is the
+  control for an in-place rule edit before it merges. After it merges, a consumer that
+  holds a brief to a rule (`brief-v1.md` §4.4, `holds rule`) MUST make the section 3.1
+  comparison for that rule: it reads every version of the rule's record on the trunk
+  branch's first-parent line up to the trunk tip, and MUST refuse the rule when any
+  version that carries it states it differently (its `id`, `statement`, `supersedes`,
+  `check` or `judged`) from the register commit it resolved against, when the rule was
+  dropped from the record after that commit, or when it was dropped and put back. A
+  history it cannot read in full (a shallow clone, a version that does not parse) is
+  could-not-check, never a pass. The register commit in the witness alone would not
+  catch an edit made after that commit, nor show that the text a delivered brief was
+  judged against is the text the rule landed with; the comparison does both.
 
 ### 7.4 What this register does NOT establish
 
@@ -1150,7 +1166,8 @@ A conforming linter MUST:
     neither of `check` and `judged`, an empty or multi-line `check`, a `judged` value
     other than `prose`, a `supersedes` entry that is malformed, names the rule itself, or
     does not resolve to exactly one rule in the register, or a `supersedes` cycle; and any
-    `rules:` value of the wrong YAML shape, a YAML alias in the rules, a top-level merge key
+    `rules:` value of the wrong YAML shape, a `check` that is not a Go test of the form
+    `<pkg/path>:<TestName>` (section 7.3), a YAML alias in the rules, a top-level merge key
     or alias key in the record's frontmatter, or a rule key that is repeated, a merge key or
     not one of the five, which is flagged on its record or rule
     without following the alias and without making the register unreadable.
