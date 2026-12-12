@@ -159,7 +159,7 @@ function Get-BuildStamp {
     # SourceSHA + BuiltAt, embedded via -ldflags so every audit record and
     # --version shows exactly which source a binary was built from -- the same
     # stamp the Makefile computes.
-    $sha = (& git -C $RepoRoot rev-parse --short HEAD 2>$null)
+    $sha = (& git -C $RepoRoot rev-parse HEAD 2>$null)
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($sha)) { $sha = 'unknown' }
     $builtAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
     return "-X $DeskPkg.SourceSHA=$sha -X $DeskPkg.BuiltAt=$builtAt"

@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.27.1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 
 # =============================================================================
 # assay house CI-runner tools — one combined Linux runtime image (linux/amd64).
@@ -43,7 +43,7 @@
 # golang:1.27.4 is the fleet's single Go toolchain and covers the `go 1.27.0`
 # line of every go.mod (#2918). Alpine base, CGO off -> fully static Linux binaries.
 ARG BINARY_STAGE=builder
-FROM golang:1.27.4-alpine AS builder
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 
 # Target GOOS/GOARCH. Defaulted so a plain `docker build` produces linux/amd64
 # without buildx; a buildx build would override these per platform.
@@ -144,7 +144,7 @@ FROM ${BINARY_STAGE} AS toolkit
 
 # Git release archive verified against the upstream maintainer signature.
 # Keep the version and checksum together when upgrading.
-FROM alpine:3.21 AS gitbuild
+FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab AS gitbuild
 USER root
 ARG GIT_VERSION=2.56.1
 ARG GIT_TARBALL_SHA256=f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
@@ -166,12 +166,12 @@ RUN set -eux; \
 # stage would leave the distro git executables, helper tree and package record
 # beside the source-built git. Only the gh binary (it needs just musl, which
 # the final stage already has) is copied across; the package and its git dependency stay in this stage.
-FROM alpine:3.21 AS ghbin
+FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab AS ghbin
 RUN set -eux; \
     apk add --no-cache github-cli; \
     test -x /usr/bin/gh
 
-FROM alpine:3.21
+FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 
 # The explicit /work bind mount may be owned by root on a Docker Desktop backend;
 # trust ONLY that checkout (never `safe.directory=*`), keeping USER desk. The

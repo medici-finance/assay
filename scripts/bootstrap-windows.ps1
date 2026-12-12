@@ -34,11 +34,9 @@ param(
   [Parameter()][ValidatePattern('^[0-9a-f]{64}$')][string]$Sha256,
   # No `? :` ternary here: it is PowerShell 7-only, and this script is run with powershell.exe (5.1).
   [ValidateSet('amd64','arm64')][string]$Arch = $(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }),
-  [string]$Dest = (Join-Path $env:LOCALAPPDATA 'Assay\bin'),
-  # Override for testing only -- the adopter-facing usage never passes this; the default
-  # locates the manifest committed in the same clone this script lives in.
-  [string]$ManifestPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'plugins/assay/paired-versions.yaml')
+  [string]$Dest = (Join-Path $env:LOCALAPPDATA 'Assay\bin')
 )
+$ManifestPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'plugins/assay/paired-versions.yaml'
 $ErrorActionPreference = 'Stop'
 $asset = "statusgen-windows-$Arch.exe"
 $platformKey = "windows-$Arch"
@@ -49,11 +47,12 @@ $platformKey = "windows-$Arch"
 # the sibling `desk-tools:` block carries its OWN windows-<arch> lines with a different asset/sha.
 # Every resolution failure below is a distinct, named refusal; nothing is downloaded before one of
 # them either passes or is bypassed by construction (there is no fall-through path).
-if (-not (Test-Path $ManifestPath)) {
+if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
   throw "REFUSED: manifest not found at $ManifestPath -- cannot resolve the pinned sha256 for $platformKey"  # guard:resolve
 }
-$manifestLines = @(Get-Content -Path $ManifestPath -ErrorAction Stop)
-if ($manifestLines.Count -eq 0) {
+$manifestBytes = [IO.File]::ReadAllBytes($ManifestPath)
+$manifestLines = @([Text.Encoding]::UTF8.GetString($manifestBytes) -split "\r?\n")
+if ($manifestBytes.Length -eq 0) {
   throw "REFUSED: manifest at $ManifestPath is empty -- cannot resolve the pinned sha256 for $platformKey"  # guard:resolve
 }
 $blockStart = -1
@@ -84,10 +83,13 @@ if ($fields.Count -ne 3) {
 $manifestAsset  = $fields[0]
 $manifestTag    = $fields[1]
 $manifestSha256 = $fields[2]
-if ($manifestSha256 -notmatch '^[0-9a-f]{64}$') {
+if ($manifestSha256 -cnotmatch '^[0-9a-f]{64}$') {
   throw "REFUSED: manifest sha256 for $platformKey is not 64 lowercase hex: '$manifestSha256'"  # guard:resolve
 }
-if ($manifestTag -ne $Tag) {
+if ($manifestAsset -cne $asset) {
+  throw "REFUSED: manifest asset does not match $asset"
+}
+if ($Tag -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z' -or $manifestTag -cne $Tag) {
   throw "REFUSED: requested tag $Tag does not match the manifest's pinned tag $manifestTag for $platformKey -- refusing to resolve a sha256 the manifest never pinned"  # guard:resolve
 }
 
@@ -101,7 +103,12 @@ if ($Sha256) {
 Write-Host "resolved $platformKey from manifest: tag=$manifestTag sha256=$Sha256"
 
 # --- Download + verify-or-refuse (unchanged control; still precedes placement) ------------------
-$url = "https://github.com/medici-finance/assay/releases/download/$Tag/$asset"
+$releasePath = "/medici-finance/assay/releases/download/$manifestTag/$asset"
+$url = [Uri]("https://github.com" + $releasePath)
+if ($url.Authority -cne 'github.com' -or $url.Scheme -cne 'https' -or
+    $url.UserInfo -or $url.Fragment -or $url.PathAndQuery -cne $releasePath) {
+  throw "REFUSED: unexpected release download URI"
+}
 $tmp = Join-Path $env:TEMP $asset
 Invoke-WebRequest -Uri $url -OutFile $tmp
 $got = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToLower()
@@ -114,6 +121,8 @@ Move-Item -Force $tmp (Join-Path $Dest $asset)
 # statusgen-windows-<arch>.exe to exist under $Dest); additionally place a bare `statusgen.exe`
 # copy so the three-command install target -- `statusgen --version` resolving by name -- holds.
 Copy-Item -Force (Join-Path $Dest $asset) (Join-Path $Dest 'statusgen.exe')
+# Keep the same reviewed bytes beside the launcher for in-container runs.
+[IO.File]::WriteAllBytes((Join-Path $Dest 'paired-versions.yaml'), $manifestBytes)
 Write-Host "bootstrapped $asset $Tag sha256:$Sha256 -> $Dest"
 
 # --- Write the user PATH entry, idempotently -------------------------------------------------------

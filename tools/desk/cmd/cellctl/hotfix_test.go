@@ -180,6 +180,7 @@ func hfEnvValue(env []string, key string) (string, bool) {
 
 // Row 2: install builds a main-resident commit, stamps it, and records the eleven-field
 // manifest entry; the build environment is set from scratch whatever the caller exports.
+// regression: #8678
 func TestHotfixInstall(t *testing.T) {
 	w := newHotfixWorld(t, hfBase)
 	t.Setenv("GOFLAGS", "-mod=mod")
@@ -244,6 +245,9 @@ func TestHotfixInstall(t *testing.T) {
 		if _, err := os.Stat(mc); err == nil {
 			t.Errorf("the throwaway module cache %s outlived the install", mc)
 		}
+	}
+	if !strings.Contains(w.builds[0].Ldflags, ".SourceSHA="+w.sha+" ") {
+		t.Error("hotfix build must stamp the full source commit")
 	}
 	if !strings.Contains(w.builds[0].Ldflags, "-X main.cellctlVersion="+wantTag) ||
 		!strings.Contains(w.builds[0].Ldflags, "ReleaseTag="+wantTag) {

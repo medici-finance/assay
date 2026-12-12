@@ -974,6 +974,63 @@ def move_step(text, job, name, before):
     return mutate_job(''.join(lines[:starts[0] - 1] + lines[end - 1:]), job, before, step + before)
 
 
+class BuildInputTest(unittest.TestCase):
+    root = HERE.parent.parent
+    frontend = '# syntax=docker/dockerfile:1.27.1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e'
+    reviewed = {
+        'alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab',
+        'golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280',
+        'golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea',
+        'ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391',
+    }
+
+    def check_recipe(self, raw):
+        self.assertEqual(raw.splitlines()[0], self.frontend)
+        for image in re.findall(r'(?im)^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)', raw):
+            if image != 'scratch' and not image.startswith('$') and not image.startswith('debian:'):
+                self.assertIn(image, self.reviewed)
+
+    def test_build_pins(self):
+        paths = [self.root / 'Dockerfile']
+        for directory in ('images', 'containers'):
+            paths.extend((self.root / directory).glob('*/Dockerfile'))
+        for path in paths:
+            with self.subTest(file=path):
+                self.check_recipe(path.read_text())
+        for raw in ['# syntax=docker/dockerfile:1', self.frontend + '\nFROM alpine:3.21',
+                    self.frontend + '\nFROM alpine:3.21@sha256:' + '1' * 64]:
+            with self.assertRaises(AssertionError):
+                self.check_recipe(raw)
+
+    def test_desktop_images(self):
+        base = self.root / 'containers'
+        release = json.loads((base / 'release-images.json').read_text())
+        paired = (self.root / 'plugins/assay/paired-versions.yaml').read_text()
+        tags = set(re.findall(r'(?m)^  tag: (v[0-9.]+)$', paired))
+        self.assertEqual(tags, {release['version']}, 'desktop images must follow the paired release')
+        compose = (base / 'compose.yaml').read_text()
+        refs = {row['name']: row['ref'] for row in release['images'] if row['name'].endswith('-desk')}
+        self.assertEqual(len(refs), 5)
+        for name, ref in refs.items():
+            prefix = 'ghcr.io/medici-finance/assay/' + name + ':' + release['version']
+            self.assertRegex(ref, '^' + re.escape(prefix) + '@sha256:[0-9a-f]{64}$')
+            self.assertIn(f'  {name}:\n    <<: *desk-common\n    image: {ref}\n', compose)
+            result = subprocess.run(['sh', str(base / 'desk-run.sh'), name, '--dry-run',
+                                     '--pem', __file__, '--env-file', __file__],
+                                    capture_output=True, text=True, check=True)
+            self.assertEqual(result.stdout.split()[-1], ref)
+
+    def test_agent_lock(self):
+        base = self.root / 'containers/base'
+        version = json.loads((base / 'package.json').read_text())['dependencies']['@anthropic-ai/claude-code']
+        self.assertRegex(version, r'^\d+\.\d+\.\d+$')
+        rows = json.loads((base / 'package-lock.json').read_text())['packages']
+        for suffix in ('', '-linux-arm64', '-linux-x64'):
+            row = rows['node_modules/@anthropic-ai/claude-code' + suffix]
+            self.assertEqual(row['version'], version)
+            self.assertRegex(row['integrity'], r'^sha512-[A-Za-z0-9+/]{86}==$')
+
+
 class ModuleCopyTest(unittest.TestCase):
     def test_image_sources_include_local_module_closure(self):
         repo = HERE.parents[1]
