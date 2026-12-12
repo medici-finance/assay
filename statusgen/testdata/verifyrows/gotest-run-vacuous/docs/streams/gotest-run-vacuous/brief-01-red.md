@@ -28,6 +28,8 @@ because none of them chains a `--- PASS` assertion the rule can trust.
 | 4 | `go test ./statusgen/... -run '^TestFixtureNegatedRed$' -v > "${TMPDIR:-/tmp}/gtrv-r4.out" 2>&1 && ! grep -F -e '--- PASS: TestFixtureNegatedRed' "${TMPDIR:-/tmp}/gtrv-r4.out"` | exit 0 |
 | 5 | `go test ./statusgen/... -run '^TestFixtureNeutralRed$' -v > "${TMPDIR:-/tmp}/gtrv-r5.out" 2>&1 && grep -F -e '--- PASS: TestFixtureNeutralRed' "${TMPDIR:-/tmp}/gtrv-r5.out" \|\| true` | exit 0 |
 | 6 | `go test ./statusgen/... -run '^TestFixtureChainARed$' -v > "${TMPDIR:-/tmp}/gtrv-r6a.out" 2>&1 && go test ./statusgen/... -run '^TestFixtureChainBRed$' -v > "${TMPDIR:-/tmp}/gtrv-r6b.out" 2>&1 && grep -F -e '--- PASS: TestFixtureChainARed' "${TMPDIR:-/tmp}/gtrv-r6b.out"` | exit 0 |
+| 7 | `f=$(mktemp) && go test -count=1 -v ./statusgen -run '^TestFixtureAtLeastRed$' > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestFixtureAtLeastRed " "$f")" -ge 0` | exit 0 |
+| 8 | `f=$(mktemp) && go test -count=1 -v ./statusgen -run TestFixtureLooseRed > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestFixtureLooseRed " "$f")" -eq 1` | exit 0 |
 
 ## Review
 Gate: model.

@@ -507,7 +507,10 @@ Stated once for every desk; this skill adds only what is its own above.
   current in this same cycle**. A `git fetch` can fail silently and leave the tree as stale as
   before, and comparing the checkout's `HEAD` with its own `origin/main` proves nothing: confirm
   with an INDEPENDENT read over a different protocol — `git -C <checkout> rev-parse origin/main`
-  against `gh api repos/<owner>/<repo>/commits/<branch> --jq .sha`. A stale tree returns confident,
+  against the independent branch SHA. Use the [ref helper](../../references/desk-shell.md#ref-arguments)
+  with the repo and branch read as data. Set `endpoint="$(desk_ref_argument branch "$repo" "$branch")"`,
+  stop if it fails, then use `gh api "$endpoint" --jq .commit.sha` inside the authenticated
+  role recipe. A stale tree returns confident,
   precise, *wrong* line numbers. State the SHA a sibling-repo detail was cross-checked against, or
   don't cite it; cannot reach the remote and cannot cross-check → **could-not-check**, never a
   claim badged as re-verified.
