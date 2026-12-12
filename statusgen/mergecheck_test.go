@@ -481,3 +481,27 @@ func TestMergecheckNoGoTargets(t *testing.T) {
 		}
 	}
 }
+
+// regression: #8680
+func TestMergecheckLoad(t *testing.T) {
+	for _, tc := range []struct{ name, manifest, source string }{
+		{"dependency", "go 1.22\nrequire example.invalid/unavailable v1.0.0\n", "import _ \"example.invalid/unavailable\"\n"},
+		{"toolchain", "go 1.99.0\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newFixtureRepo(t)
+			r.write("nested/go.mod", "module fixture\n\n"+tc.manifest)
+			r.write("nested/emit.go", "package nested\n"+tc.source+"func Emit(a int) {}\n")
+			r.commit("base")
+			r.write("nested/emit.go", "package nested\n"+tc.source+"func Emit(a, b int) {}\n")
+			r.commit("change signature")
+			r.git("checkout", "--quiet", "-b", "feature", "HEAD~1")
+			r.write("nested/use.go", "package nested\nfunc Report() { Emit(1) }\n")
+			r.commit("add caller")
+			code, out := r.run("--base", "main", "--head", "feature", "--probe", "go-build")
+			if code != 2 || !strings.Contains(out, "VERDICT: could-not-check") || !strings.Contains(out, "nested") || strings.Contains(out, "PRE-EXISTING:") {
+				t.Fatalf("want an inconclusive nested probe, got %d\n%s", code, out)
+			}
+		})
+	}
+}

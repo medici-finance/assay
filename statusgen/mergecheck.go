@@ -316,8 +316,9 @@ func materializeCommands(tree string, archive, untar *exec.Cmd) error {
 const mergeBuildProbe = "go-build"
 
 type moduleBuild struct {
-	code int
-	out  string
+	code       int
+	out        string
+	loadFailed bool
 }
 
 // A Go package pattern stops at the next module boundary. Run the same
@@ -390,6 +391,15 @@ func execOverTree(root, tree, probe string) (map[string]moduleBuild, error) {
 				return fmt.Errorf("cannot build %s: %w", rel, err)
 			}
 			result.code = exitErr.ExitCode()
+			// Identical setup failures can hide a merge collision. Check
+			// dependency loading with the same offline tool and environment
+			// before treating any build failure as pre-existing.
+			list := exec.Command("go", "list", "-deps", "./...")
+			if list.Path != goBin {
+				return errors.New("the Go tool path changed during dependency loading")
+			}
+			list.Dir, list.Env = cmd.Dir, cmd.Env
+			result.loadFailed = list.Run() != nil
 		}
 		results[filepath.ToSlash(rel)] = result
 		return nil
@@ -590,6 +600,8 @@ func runMergecheck(args []string, stdout, stderr io.Writer) int {
 					failed = append(failed, fmt.Sprintf(
 						"MERGE-INTRODUCED: `%s` in %s exits 0 on your head and %d over the merged tree.\n    Output:\n%s",
 						*probe, module, after.code, indent(after.out, "      ")))
+				case before.loadFailed || after.loadFailed:
+					unknown = append(unknown, fmt.Sprintf("build probe: cannot load the packages and dependencies of %s with the local toolchain", module))
 				case before.code != after.code || before.out != after.out:
 					unknown = append(unknown, fmt.Sprintf("build probe: %s fails differently on your head and the merged tree", module))
 				default:
