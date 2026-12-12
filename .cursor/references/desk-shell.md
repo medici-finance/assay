@@ -519,3 +519,29 @@ Apply validated handoff entries to each tool call with per-command `env KEY=valu
 ... tool ...` arguments or that tool's supported `--perf-*` flags. Quote values;
 never evaluate the handoff as shell code or export it into a persistent shell.
 Use `--perf-loop-role` for descriptive desk attribution; never alter `DESK_LOOP`.
+
+## Ref arguments
+
+Use this Bash helper with values read into variables from structured output. Never
+paste a branch name into a shell line. Stop on any nonzero result. The `branch`
+form returns one API path for the authenticated recipe above. The `pr` form
+fetches the head into `refs/heads/prN` using the worker role.
+
+```bash
+desk_ref_argument() {
+  local LC_ALL=C
+  case "$1" in
+    branch)
+      [[ $# == 3 && $2 =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ &&
+         $3 =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]*$ ]] || return 2
+      git check-ref-format "refs/heads/$3" || return 2
+      printf 'repos/%s/branches/%s\n' "$2" "${3//\//%2F}"
+      ;;
+    pr)
+      [[ $# == 2 && $2 =~ ^[1-9][0-9]*$ ]] || return 2
+      deskgit fetch --as worker --pr "$2"
+      ;;
+    *) return 2 ;;
+  esac
+}
+```

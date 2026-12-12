@@ -7,20 +7,13 @@ verb, and nothing ran at run-*end* at all. Lifecycle hooks make those four momen
 declarative, **checked** configuration (mirroring OpenAI Symphony's hook block) instead of a
 sentence.
 
-## The source rule (the single point of failure)
+## Operator configuration
 
-Hooks are read from **one** place: the desk-tools **state directory**,
-`~/.config/assay/hooks.yaml` — the same `$HOME`-anchored directory the kill switch and the
-audit log live in. They are read from **nowhere else**:
-
-- there is **no** hooks-path flag on any tool, and `LoadHooks` takes no path argument;
-- a `hooks.yaml` placed inside a worktree or a repo root is **never** read.
-
-This is deliberate. The state directory is not operator-relocatable (relocating it would
-move the kill switch too), and the item's own tree is **untrusted** content — an agent, or
-an untrusted PR head, that could drop a `hooks.yaml` the tools would execute is exactly the
-surface this rule closes. The negative control — a `hooks.yaml` in the item tree is inert —
-is the layer behind the rule, pinned by `deskkit`'s `TestHooksIgnoreItemTreeFile`.
+Lifecycle hooks load only from `/opt/desk-tools/etc/hooks.yaml`. The file and its
+parent directories must be root-owned, with no group or other write permission.
+Symbolic links are refused. An operator upgrading from the old per-user location
+must review and install the hooks they want to retain. Files under `$HOME` and
+in a checkout have no effect.
 
 Absent the file, **every hook is a no-op** and the tools behave exactly as before hooks
 existed. A file the loader cannot read or parse is a fail-closed refusal (exit 6), never
@@ -42,7 +35,7 @@ dispatcher that never dispatched.
 ## Schema
 
 ```yaml
-# ~/.config/assay/hooks.yaml
+# /opt/desk-tools/etc/hooks.yaml
 timeout_ms: 60000        # per-hook wall-clock budget; non-positive ⇒ 60000 (Symphony default)
 after_create:  "…shell…"
 before_run:    "…shell…"
@@ -85,12 +78,9 @@ and touches nothing.
 ## Defaults
 
 The shipped defaults live in [`tools/desk/hooks.example.yaml`](../../tools/desk/hooks.example.yaml).
-To adopt them:
-
-```sh
-cp tools/desk/hooks.example.yaml ~/.config/assay/hooks.yaml
-# then edit for your deployment — the commit identity is deployment-specific
-```
+An operator should review the example, set deployment-specific values such as
+the commit identity and install the result at the path above with mode `0644`.
+The containing directory should have mode `0755`.
 
 They express: `after_create` — the worktree-local credential helper and App commit identity
 (what `deskwt role-init` sets today, expressed once); `before_run` — refuse when

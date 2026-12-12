@@ -146,3 +146,20 @@ func TestApprovalForgeCustody(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditResolverRefusal(t *testing.T) {
+	old := resolveAuditTool
+	defer func() { resolveAuditTool = old }()
+	resolveAuditTool = func(string) (string, error) { return "", os.ErrPermission }
+	cmd := statusgenAudit(context.Background(), auditLint, t.TempDir(), fixtureAuditOptions(true, "fixture", deskkit.ForgeGitHub))
+	if cmd.Err == nil || len(cmd.Env) != 0 || cmd.Path != "" {
+		t.Fatal("unverified executable received a command")
+	}
+	t.Setenv("PATH", "test")
+	t.Setenv("UNRELATED_VAR", "test")
+	for _, kv := range auditEnvironment() {
+		if kv == "PATH=test" || strings.HasPrefix(kv, "UNRELATED_VAR=") {
+			t.Errorf("unexpected child setting %s", kv)
+		}
+	}
+}

@@ -56,7 +56,11 @@ func RunIndexes(ctx context.Context, repo string, start func(context.Context, st
 			return err
 		}
 		args := append([]string{"-c", "protocol.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false"}, argv...)
-		prototype := start(ctx, "git", args...)
+		git, err := resolveGit()
+		if err != nil {
+			return err
+		}
+		prototype := start(ctx, git, args...)
 		if prototype == nil || len(prototype.Args) == 0 || prototype.Path == "" {
 			return errors.New("maintenance: invalid index command factory")
 		}
@@ -77,11 +81,6 @@ func RunIndexes(ctx context.Context, repo string, start func(context.Context, st
 // Keep the legacy legitimate global/worktree configuration scope while
 // stripping ambient Git redirection and denying transport/lazy fetching.
 func indexEnv(parent []string) []string {
-	var env []string
-	for _, pair := range parent {
-		if !strings.HasPrefix(strings.ToUpper(pair), "GIT_") {
-			env = append(env, pair)
-		}
-	}
-	return append(env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	env := refCASEnv(parent)
+	return append(env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 }

@@ -81,7 +81,7 @@ func TestVerifyRunNoMarkerUnchanged(t *testing.T) {
 		{"prose then command", "desk-tools loop includes both: `grep -oE -e a -e b f \\| sort -u \\| wc -l`", "grep -oE -e a -e b f \\| sort -u \\| wc -l"},
 		{"mention-led, unmarked, keeps legacy lift", "In `PublicRepoGate` change it, then `go test ./x`", "PublicRepoGate"},
 		{"no code span at all", "go test ./...", "go test ./..."},
-		{"a `run:` workflow quotation is not a marker", "a planted `run: echo hi` line, then `grep -c run f`", "run: echo hi"},
+		{"a `run:` workflow quotation is not a marker", "a planted `run: echo hi` line, then `grep -c run f`", ""},
 		{"a bare `cmd:` mention is not a marker", "the `cmd:` marker is optional: `true`", "cmd:"},
 	}
 	for _, c := range cases {
@@ -93,7 +93,7 @@ func TestVerifyRunNoMarkerUnchanged(t *testing.T) {
 			if rows[0].Command != c.want {
 				t.Errorf("lifted command = %q, want the legacy first-span lift %q", rows[0].Command, c.want)
 			}
-			if got := briefdoc.CodeSpan(c.cell); got != c.want {
+			if got := briefdoc.CodeSpan(c.cell); c.want != "" && got != c.want {
 				t.Errorf("fixture drift: briefdoc.CodeSpan(%q) = %q, want %q", c.cell, got, c.want)
 			}
 		})
@@ -478,9 +478,10 @@ func TestVerifyCommandLiftHasOneChokePoint(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 type cmdMarkerVector struct {
-	Name   string  `json:"name"`
-	Cell   string  `json:"cell"`
-	Marked *string `json:"marked"`
+	Name    string  `json:"name"`
+	Cell    string  `json:"cell"`
+	Marked  *string `json:"marked"`
+	Refused bool    `json:"refused"`
 }
 
 // loadCmdMarkerVectors reads the vector table tools/desk's executors are held
@@ -504,8 +505,7 @@ func loadCmdMarkerVectors(t *testing.T) []cmdMarkerVector {
 }
 
 // TestCmdMarkerSharedVectors — statusgen's marker scan and lift satisfy the
-// shared table: the honoured marker where there is one, and the unchanged
-// legacy first-span lift where there is none.
+// shared table: the honoured marker, visible first span, or refusal.
 func TestCmdMarkerSharedVectors(t *testing.T) {
 	for _, v := range loadCmdMarkerVectors(t) {
 		t.Run(v.Name, func(t *testing.T) {
@@ -519,6 +519,9 @@ func TestCmdMarkerSharedVectors(t *testing.T) {
 			want := briefdoc.CodeSpan(v.Cell)
 			if v.Marked != nil {
 				want = *v.Marked
+			}
+			if v.Refused {
+				want = ""
 			}
 			if got := briefdoc.VerifyCommand(v.Cell); got != want {
 				t.Errorf("briefdoc.VerifyCommand(%q) = %q, want %q", v.Cell, got, want)
@@ -550,13 +553,13 @@ var sr1808Probes = []string{
 	"`go test ./nonexistent-pkg-1808 -count=1` ~~`cmd: true`~~",
 }
 
-// TestHiddenMarkerKeepsFirstSpan — a marker the rendered cell does not show
-// as code is not honoured: verifyrun runs the visible first span, and the lint
+// TestHiddenMarkerRefusesCell — a marker the rendered cell does not show
+// as code is not honoured: verifyrun refuses the cell, and the lint
 // says the marker was ignored.
-func TestHiddenMarkerKeepsFirstSpan(t *testing.T) {
+func TestHiddenMarkerRefusesCell(t *testing.T) {
 	for _, cell := range sr1808Probes[1:] {
 		rows := briefVerifyRows(verifyTable("| 1 | " + cell + " | exit 0 |"))
-		if len(rows) != 1 || rows[0].Command != "go test ./nonexistent-pkg-1808 -count=1" {
+		if len(rows) != 1 || rows[0].Command != "" {
 			t.Errorf("hidden marker must not replace the visible span: %q lifted %+v", cell, rows)
 		}
 		if fs := rowFindings(cell, "exit 0"); !hasRule(fs, "cmd-marker-not-honoured") {
