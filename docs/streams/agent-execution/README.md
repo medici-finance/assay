@@ -80,7 +80,7 @@ Global waves include the existing graph-execution prerequisites:
 | Wave | New work | Existing prerequisite |
 |---|---|---|
 | 1 | 01 qualified execution profile contract; 10 offline Pi Durable runner investigation (optional input, not a prerequisite) | graph-execution/20, wave 0 |
-| 2 | 02 prepared-environment receipt and workspace port | 01 |
+| 2 | 02 prepared-environment receipt and workspace port; 11 Vercel durable-harness evaluation (optional input, not a prerequisite) | 01; 10 for 11 |
 | 3 | 06 AX compatibility and 07 Harness² refinement investigations | 01–02; independent of core integration |
 | 10 | 03 local supervisor/adapter readiness enforcement | 02 and graph-execution/22 (9), /26 (8) |
 | 14 | 04 recovery and external-effect qualification; 08 Kubernetes executor profile | 03 and graph-execution/21 (9), /25 (13) |
