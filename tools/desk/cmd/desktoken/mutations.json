@@ -3,8 +3,8 @@
   "control": {
     "name": "CONTROL — invert the 0600 custody-mode check on the token cache (a 0600 cache becomes the only UNACCEPTABLE one)",
     "file": "internal/credential/github.go",
-    "old": "\t\tif fi.Mode().Perm() != 0o600 {",
-    "new": "\t\tif fi.Mode().Perm() == 0o600 {"
+    "old": "\t\tif err := ad.Custody.OwnerOnly(tokenPath, fi); err != nil {",
+    "new": "\t\tif err := ad.Custody.OwnerOnly(tokenPath, fi); err == nil {"
   },
   "mutations": [
     {
@@ -40,8 +40,8 @@
     {
       "name": "rename the rotated token over the custody PATH instead of the link's resolved target (a symlinked custody layout is replaced by a regular file and the provisioned file is stranded holding the invalidated token)",
       "file": "internal/credential/gitlab.go",
-      "old": "\tif err := os.Rename(tmpName, target); err != nil {",
-      "new": "\ttarget = path\n\tif err := os.Rename(tmpName, target); err != nil {"
+      "old": "\tif err := writeCredential(target, token, nil); err != nil {",
+      "new": "\ttarget = path\n\tif err := writeCredential(target, token, nil); err != nil {"
     },
     {
       "name": "make the write-target resolver report every custody as unlinked (a symlinked layout is written over instead of through)",
@@ -160,7 +160,7 @@
     {
       "name": "drop the 0600 custody check on a probe candidate (a world-readable token file becomes reusable)",
       "file": "internal/credential/installid.go",
-      "old": "\t\t\tif serr != nil || fi.IsDir() || fi.Mode().Perm() != 0o600 {",
+      "old": "\t\t\tif serr != nil || verifyPrivatePath(m, false, fi) != nil {",
       "new": "\t\t\tif serr != nil || fi.IsDir() {"
     },
     {
@@ -208,7 +208,7 @@
     {
       "name": "publish the token cache in place instead of by temp-file rename (a concurrent reader can see an empty or partial token and fall back to the ambient login)",
       "file": "internal/credential/github.go",
-      "old": "\tif beforeRename != nil {\n\t\tbeforeRename()\n\t}\n\tif err := os.Rename(tmpName, path); err != nil {\n\t\treturn fmt.Errorf(\"rename temp over %s: %w\", path, err)\n\t}",
+      "old": "\tif beforeRename != nil {\n\t\tbeforeRename()\n\t}\n\tif err := verifyPrivatePath(tmpName, false, st); err != nil {\n\t\treturn err\n\t}\n\tif err := os.Rename(tmpName, path); err != nil {\n\t\treturn fmt.Errorf(\"rename temp over %s: %w\", path, err)\n\t}",
       "new": "\tif err := os.WriteFile(path, []byte(token), 0o600); err != nil {\n\t\treturn fmt.Errorf(\"write in place %s: %w\", path, err)\n\t}\n\tif beforeRename != nil {\n\t\tbeforeRename()\n\t}"
     },
     {

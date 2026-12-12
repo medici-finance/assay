@@ -56,6 +56,23 @@ func (p pathSyntax) Clean(s string) string {
 	}
 	return p.native(v + path.Clean(tail))
 }
+
+// identity is for comparison only. Keep the original observed spelling for
+// adapter requests, display and the actual filesystem operation.
+func (p pathSyntax) identity(s string) string {
+	if p.platform != Windows {
+		return p.Clean(s)
+	}
+	s = strings.ToUpper(p.slash(s))
+	switch {
+	case strings.HasPrefix(s, "//?/UNC/"):
+		s = "//" + s[len("//?/UNC/"):]
+	case strings.HasPrefix(s, "//?/") && len(s) >= 7 && s[5:7] == ":/":
+		s = s[4:]
+	}
+	return p.Clean(s)
+}
+
 func (p pathSyntax) Join(parts ...string) string {
 	var s string
 	for _, part := range parts {

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -23,7 +24,20 @@ var execCommand = exec.Command
 // (goClaimBinary) is available when a repo carries no tools/dispatch-claim.sh. It is a seam
 // ONLY so a test controls availability deterministically instead of depending on whatever
 // happens to be installed on the test runner's PATH.
-var lookPath = exec.LookPath
+var lookPath = deskkit.InstalledTool
+
+var resolveChild = dispatchExecutable
+
+func dispatchExecutable(name string) (string, error) {
+	switch {
+	case name == "git":
+		return deskkit.SystemGit()
+	case filepath.IsAbs(name):
+		return deskkit.TrustedExecutable(name)
+	default:
+		return deskkit.InstalledTool(name)
+	}
+}
 
 // mintTokenFn is the seam the CLAIM step's role-token mint runs through (resolveClaimAuth,
 // issue 1151), so a full-run dispatch test hands the claim child a stub token without a real
@@ -102,7 +116,13 @@ func runCmd(dir, name string, args ...string) runResult {
 // never receives the dispatcher's token. A new child that writes to the forge joins the first
 // two rows, never the third.
 func runCmdEnv(dir string, env []string, name string, args ...string) runResult {
-	env = roleSecretChildEnv(env)
+	path, err := resolveChild(name)
+	if err != nil {
+		err = deskkit.Unverifiable("cannot verify dispatch helper "+name, err)
+		return runResult{err: err, stderr: err.Error(), run: deskkit.ToolRun{Name: name, Args: args, Err: err, Stderr: err.Error(), ExitCode: deskkit.ExitUnverifiable}}
+	}
+	name = path
+	env = deskkit.DeskChildEnv(roleSecretChildEnv(env))
 	call := deskkit.ToolCall{Name: name, Args: args, Dir: dir, Env: env, Start: execCommand}
 	// The capture, the exit-status recovery and the preamble strip are the shared runner's
 	// (deskkit/runtool.go). The recording seam stays LOCAL — ToolCall.Start is execCommand —
