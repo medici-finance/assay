@@ -1739,6 +1739,20 @@ func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices boo
 		return reg
 	}
 	v2IDOwner := map[string]string{} // uuid -> first brief path that used it
+	// briefIDOwner is the duplicate-brief-ID gate (issue #8622): stream directory
+	// plus normalised brief number -> the first opted-in brief file carrying it,
+	// in walk order (sorted, not merge order).
+	// The key is the identity the `brief:` id names, read from the path, because
+	// the id checks below hold every schema's id to its path: a v1 id must equal
+	// <stream>/<NN>, a v2/v3/v4 id must name this stream and number. Keying on the
+	// path, not the raw id string, makes `07` and `7`, and a v1 and a v2 spelling
+	// of one id, the same ID. Only a file that carries a `brief:` id is counted: a
+	// legacy file or a sidecar such as brief-06-contract-*.md with no frontmatter
+	// is exempt above, so a sidecar sharing a number is not a duplicate
+	// (numberspace.go). CI lints the pull request merged with main, so this sees a
+	// collision between the branch and main; a collision between two open pull
+	// requests is newbrief's authoring-time read (newbriefopenprs.go).
+	briefIDOwner := map[string]string{}
 	// brief-v4 revision selectors bind against the whole scanned snapshot of
 	// their root, so pinned selectors are collected and bound after the loop.
 	v4Snaps := map[string]briefSnapshot{}
@@ -1796,6 +1810,16 @@ func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices boo
 			if !okName {
 				add("%s: filename must match brief-<NN>[-slug].md", path)
 				continue
+			}
+			if prev, dup := briefIDOwner[s.Dir+"\x00"+briefNumKey(num)]; dup {
+				// Sorted walk order is not merge order, so neither path is
+				// called "the later one": the author renumbers the brief their
+				// branch adds, never the one main already carries. When main
+				// already carries both, no branch added either, so the advice
+				// names the on-main case too: renumber the one merged second.
+				add("[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries. If main already carries both, renumber the one that merged second (`git log --first-parent --diff-filter=A -- <path>` on main names the merge that added each)", id, prev, path)
+			} else {
+				briefIDOwner[s.Dir+"\x00"+briefNumKey(num)] = path
 			}
 			if isBriefV2Family(bf.Schema) {
 				// brief-v2 / brief-v3: the id is the hierarchical <cell>:<repo>:<stream>:<NN>

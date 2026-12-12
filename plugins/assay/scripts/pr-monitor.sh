@@ -308,21 +308,37 @@ if [[ -n "${PR_MONITOR_REVIEW_OBSERVATION:-}" ]]; then
       classified_hold "producer requires released v1.0.59 or later"
     fi
   done
-  observed=$(mktemp "${PR_MONITOR_REVIEW_OBSERVATION}.XXXXXX") || classified_hold "artifact directory unavailable"
-  planned=$(mktemp "${PR_MONITOR_REVIEW_OBSERVATION}.XXXXXX") || { rm -f "$observed"; classified_hold "plan scratch unavailable"; }
-  # Matching adapters carry only opaque head-bound feedback tokens in a private
-  # companion to the SAME collection. Older producer/consumer pairs keep the prior recipe.
+  # Keep publication on the destination filesystem. New boards require unused
+  # names in their own private directory. Older producers accept the staging paths.
+  umask 077
+  stage=$(mktemp -d "${PR_MONITOR_REVIEW_OBSERVATION}.XXXXXX") || classified_hold "artifact directory unavailable"
+  observed="$stage/observation.json"
+  planned="$stage/plan.json"
+  board_dir="$stage"
+  cleanup_review_files() {
+    rm -f "$board_dir/feedback.json" "$board_dir/observation.json" "$observed" "$planned"
+    if [[ "$board_dir" != "$stage" ]]; then rmdir "$board_dir"; fi
+    rmdir "$stage"
+  }
+  trap cleanup_review_files EXIT
+  board_help=$(deskboard review-queue --help 2>/dev/null) || classified_hold "producer capabilities unavailable"
+  if [[ "$board_help" == *"deskboard scratch"* ]]; then
+    scratch=$(deskboard scratch) || classified_hold "board scratch unavailable"
+    [[ -n "$scratch" && -d "$scratch" ]] || classified_hold "board scratch invalid"
+    board_dir="$scratch"
+  fi
   feedback_args=()
   feedback=""
   if command -v deskmonitor >/dev/null 2>&1 && [[ "$(deskmonitor pr --help 2>/dev/null)" == *"--from-review"* ]] &&
-     [[ "$(deskboard review-queue --help 2>/dev/null)" == *"--feedback-out"* ]]; then
-    feedback=$(mktemp "${observed}.feedback.XXXXXX") || classified_hold "feedback scratch unavailable"
-    trap 'rm -f "$feedback"' EXIT
+     [[ "$board_help" == *"--feedback-out"* ]]; then
+    feedback="$board_dir/feedback.json"
     feedback_args=(--feedback-out "$feedback")
   fi
-  if ! deskboard review-queue --out "$observed" "${feedback_args[@]}" > /dev/null; then
-    rm -f "$observed" "$planned"
+  if ! deskboard review-queue --out "$board_dir/observation.json" "${feedback_args[@]}" > /dev/null; then
     classified_hold "review-queue incomplete, quarantined, degraded or unavailable"
+  fi
+  if [[ "$board_dir" != "$stage" ]]; then
+    cp "$board_dir/observation.json" "$observed" || classified_hold "observation staging failed"
   fi
   # Explicit requested scope comes from the launcher's repo list, not the artifact.
   scope=$(printf '%s\n' "${REPOS[@]}" | jq -Rsc 'split("\n") | map(select(length>0) | {provider:"github",host:"github.com",repository:ascii_downcase})')
@@ -350,6 +366,8 @@ if [[ -n "${PR_MONITOR_REVIEW_OBSERVATION:-}" ]]; then
     printf 'REVIEW-OBSERVATION: %s\n' "$PR_MONITOR_REVIEW_OBSERVATION"
     exit 0
   fi
+  cleanup_review_files
+  trap - EXIT
   printf 'REVIEW-PLAN: %s\n' "${PR_MONITOR_REVIEW_OBSERVATION}.plan"
   printf 'REVIEW-OBSERVATION: %s\n' "$PR_MONITOR_REVIEW_OBSERVATION"
 fi
