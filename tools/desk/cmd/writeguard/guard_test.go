@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
 // Fabricated (nonexistent) layout — resolvePath degrades to Clean for paths
@@ -2185,4 +2187,20 @@ func TestIssue1193BlockMessageTeachesReissue(t *testing.T) {
 		t.Fatal("expected block for relative touch from a shared-homed session")
 	}
 	assertGuidance(t, v.Reason)
+}
+
+// regression: #8682
+func TestLoadedHookPathIsHumanOnly(t *testing.T) {
+	path, err := deskkit.HooksPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := workerCfg()
+	cfg.HookPath = path
+	if v := cfg.CheckClaimSentinel("Write", path); !v.Block {
+		t.Fatal("loaded hook configuration must be human-only")
+	}
+	if v := cfg.CheckClaimSentinel("Write", path+".example"); v.Block {
+		t.Fatal("unrelated sibling should be writable")
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/perfrec"
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -162,6 +163,12 @@ echo READY
 		t.Fatal(err)
 	}
 	r := f.run(t, []string{"GH_TOKEN=host-canary", "ANTHROPIC_API_KEY=host-native", "SSH_AUTH_SOCK=/host/agent"}, "smoke", "example")
+	if testfixture.MissingBubblewrap(t) {
+		if r.code == 0 || !strings.Contains(r.stderr, "/usr/bin/bwrap") || strings.Contains(r.stdout, "READY") {
+			t.Fatalf("unexpected provider smoke result without isolation: %+v", r)
+		}
+		return
+	}
 	if r.code != 0 || !strings.HasSuffix(r.stdout, "READY\n") {
 		t.Fatalf("smoke: %+v", r)
 	}
@@ -169,9 +176,8 @@ echo READY
 		t.Fatal("smoke did not name its network target before contact")
 	}
 	wt := filepath.Join(f.cellDir, "worktrees", "the-desk")
-	if err := os.MkdirAll(wt, 0700); err != nil {
-		t.Fatal(err)
-	}
+	gitIn(t, f.repoDir, "commit", "--quiet", "--allow-empty", "-m", "fixture")
+	gitIn(t, f.repoDir, "worktree", "add", "--detach", wt)
 	r = f.run(t, []string{"GH_TOKEN=host-canary"}, "--cells-root", f.cellsRoot, "scrubbed-run", "example", "the-desk", "claude", "k3[1m]", "s", wt, "kimi")
 	if r.code != 0 || !strings.Contains(r.stdout, "READY") {
 		t.Fatalf("runtime: %+v", r)
@@ -312,9 +318,10 @@ func TestScrubbedProviderLaunchKeepsTokenOutOfTmuxAndRetainsLock(t *testing.T) {
 	c := scrubbedFixture(t)
 	provisionScrubbedToken(t, c)
 	bin := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(c.Dir, "worktrees", "the-desk"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	c.Repo = t.TempDir()
+	gitIn(t, c.Repo, "init", "--quiet")
+	gitIn(t, c.Repo, "commit", "--quiet", "--allow-empty", "-m", "fixture")
+	gitIn(t, c.Repo, "worktree", "add", "--detach", filepath.Join(c.Dir, "worktrees", "the-desk"))
 	log := filepath.Join(bin, "tmux-calls")
 	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\ncase \"$3\" in has-session) exit 1;; list-panes) echo %d;; esac\n", log, os.Getpid())
 	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0700); err != nil {
@@ -323,6 +330,15 @@ func TestScrubbedProviderLaunchKeepsTokenOutOfTmuxAndRetainsLock(t *testing.T) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	launch := func() {
 		c.scrubbedDeskLaunchWithOptions("the-desk", "claude", "k3[1m]", "s", filepath.Join(c.Dir, "worktrees", "the-desk"), "kimi", cockpitResolution{Cockpit: "tmux"})
+	}
+	if testfixture.MissingBubblewrap(t) {
+		if code := dieRun(launch); code <= 0 {
+			t.Fatalf("provider launch without isolation: exit=%d", code)
+		}
+		if _, err := os.Stat(log); !os.IsNotExist(err) {
+			t.Fatalf("tmux ran before refusal: %v", err)
+		}
+		return
 	}
 	launch()
 	raw, err := os.ReadFile(log)

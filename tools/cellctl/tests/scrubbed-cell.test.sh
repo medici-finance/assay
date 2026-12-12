@@ -187,6 +187,11 @@ case_check_pass(){
   printf '[{"id":"assay@assay","enabled":true}]\n' > "$CODEX_STATE/skills"
   local out rc=0
   out="$("$CELLCTL" check "$cell" 2>&1)" || rc=$?
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert "check-pass: unavailable isolation fails the probe" '[[ $rc -eq 1 ]] && grep -q "MISS  codex --version" <<<"$out"'
+    assert "check-pass: unavailable isolation cannot report login success" 'grep -q "MISS  harness login under the cell home" <<<"$out"'
+    return
+  fi
   assert "check-pass: exits 0 on a fully-provisioned scrubbed cell" '[[ $rc -eq 0 ]]'
   assert "check-pass: reports all preconditions met" 'grep -q "all preconditions met" <<<"$out"'
   assert "check-pass: PEM row ok" 'grep -q "ok    PEM .*worker-desk-app.pem is regular, mode 0600" <<<"$out"'
@@ -250,11 +255,24 @@ case_check_home_mode(){
   assert "check-home-mode: 0700 config home is ok" 'grep -q "ok    config home mode 0700" <<<"$out"'
 }
 
+# On a Linux host without bubblewrap, a real launch must fail before it
+# creates any session state. The hosted qualification runs the success cases.
+assert_launch_refused(){
+  local cell="$1" out rc=0
+  out="$("$CELLCTL" desk "$cell" worker-desk </dev/null 2>&1)" || rc=$?
+  assert "$cell: isolation refusal" '[[ $rc -ne 0 ]] && grep -q "scrubbed launch refused: .*usr/bin/bwrap" <<<"$out"'
+  assert "$cell: no lock or socket" '[[ ! -e "$CELLS_ROOT/$cell/run/lock.d" && ! -e "$CELLS_ROOT/$cell/run/tmux.sock" ]]'
+}
+
 # ---------------------------------------------------------------- env-scrub
 case_env_scrub(){
   local cell="case-env-scrub"
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo \
     --roots "example-org/example-repo=$REPO" >/dev/null
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_launch_refused "$cell"
+    return
+  fi
   local C="$CELLS_ROOT/$cell"
   local fixture_home="$C/home"
   mkdir -p "$T/canary"; : > "$T/canary/canary-tool"; chmod +x "$T/canary/canary-tool"
@@ -317,6 +335,17 @@ case_plan_grammar(){
   assert "plan-grammar: [plan] env KEY set equals SCRUBBED_ENV_KEYS minus the inactive harness var" '[[ "$got" == "$want" ]]'
 }
 
+assert_smoke_refused(){
+  local cell="$1" fixture_home="$2" out rc
+  local harness
+  for harness in claude codex; do
+    rc=0
+    out="$("$CELLCTL" smoke "$cell" --harness "$harness" 2>&1)" || rc=$?
+    assert "$cell: $harness smoke refused" '[[ $rc -ne 0 ]] && grep -q "scrubbed smoke refused: .*usr/bin/bwrap" <<<"$out"'
+    assert "$cell: $harness did not run" '[[ ! -e "$fixture_home/$harness-smoke.out" ]]'
+  done
+}
+
 # ---------------------------------------------------------------- smoke-ready
 case_smoke_ready(){
   local cell="case-smoke-ready"
@@ -328,6 +357,10 @@ case_smoke_ready(){
   printf 'READY\n' > "$CLAUDE_STATE/answer"; printf 'READY\n' > "$CODEX_STATE/answer"
   rm -f "$fixture_home/claude-smoke.out" "$fixture_home/codex-smoke.out"
   local out rc=0
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_smoke_refused "$cell" "$fixture_home"
+    return
+  fi
   out="$("$CELLCTL" smoke "$cell" --harness claude 2>&1)" || rc=$?
   assert "smoke-ready(claude): exits 0" '[[ $rc -eq 0 ]]'
   assert "smoke-ready(claude): prints READY" '[[ "$(tail -n1 <<<"$out")" == "READY" ]]'
@@ -350,6 +383,10 @@ case_smoke_not_ready(){
   rm -rf "$CLAUDE_STATE"; mkdir -p "$CLAUDE_STATE"
   printf 'READY\n' > "$CLAUDE_STATE/answer"; printf '2\n' > "$CLAUDE_STATE/exit-code"
   local out rc=0
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_smoke_refused "$cell" "$fixture_home"
+    return
+  fi
   out="$("$CELLCTL" smoke "$cell" --harness claude 2>&1)" || rc=$?
   assert "smoke-not-ready: READY-but-nonzero-exit → exit 1" '[[ $rc -eq 1 ]]'
   assert "smoke-not-ready: READY-but-nonzero-exit → 'smoke: not ready:' line" 'grep -q "smoke: not ready:" <<<"$out"'
@@ -365,6 +402,10 @@ case_smoke_not_ready(){
 case_lock(){
   local cell="case-lock"
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_launch_refused "$cell"
+    return
+  fi
   local C="$CELLS_ROOT/$cell"
   "$CELLCTL" desk "$cell" worker-desk </dev/null >/dev/null 2>&1
   for i in $(seq 1 50); do [[ -f "$C/run/lock.d/pid" ]] && break; sleep 0.1; done
@@ -400,6 +441,10 @@ case_lock(){
 case_status(){
   local cell="case-status"
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_launch_refused "$cell"
+    return
+  fi
   local out
   out="$("$CELLCTL" status "$cell")"
   assert "status: a fresh cell is stopped" '[[ "$out" == "stopped" ]]'
@@ -415,6 +460,10 @@ case_status(){
 case_down(){
   local cell="case-down"
   "$CELLCTL" new "$cell" --kind scrubbed --repo "$REPO" --repo-slug example-org/example-repo >/dev/null
+  if [[ "${CELLCTL_EXPECT_MISSING_BWRAP:-}" == 1 ]]; then
+    assert_launch_refused "$cell"
+    return
+  fi
   local C="$CELLS_ROOT/$cell"
   "$CELLCTL" desk "$cell" worker-desk </dev/null >/dev/null 2>&1
   local wt="$C/worktrees/worker-desk"

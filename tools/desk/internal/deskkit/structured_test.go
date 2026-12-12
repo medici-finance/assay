@@ -497,15 +497,18 @@ func TestOverrideHintNamesTheAuditedFields(t *testing.T) {
 func TestStructuredSopsFields(t *testing.T) {
 	body := "value: " + sopsEnvelope() + "\nsops" + ":\n  mac: " + sopsEnvelope() + "\n"
 	for name, raw := range map[string]string{
-		"unknown":           body + "  note: " + scanSecret40,
-		"nested":            body + "  other:\n    recipient: " + scanSecret40,
-		"comment":           body + "  # " + scanSecret40,
-		"wrong recipient":   body + "  age:\n    - recipient: " + scanSecret40,
-		"duplicate":         body + "  mac: " + sopsEnvelope(),
-		"trailing document": body + "---\nother: ok",
-		"malformed":         body + "  note: [",
-		"json field":        strings.Replace(sanctionedJSONSecretFixture, "\"version\":", "\"note\":\""+scanSecret40+"\", \"version\":", 1),
-		"malformed JSON":    strings.Replace(sanctionedJSONSecretFixture, "\"3.7.3\"", "\"3.7.3\",", 1),
+		"opaque AWS data key":     body + "  kms:\n    - enc: " + sri512Digest,
+		"opaque GCP data key":     body + "  gcp_kms:\n    - enc: " + sri512Digest,
+		"modified encrypted file": strings.Replace(newFileHunk(encryptedSecretFixture), "@@ -0,0 ", "@@ -1,3 ", 1),
+		"unknown":                 body + "  note: " + scanSecret40,
+		"nested":                  body + "  other:\n    recipient: " + scanSecret40,
+		"comment":                 body + "  # " + scanSecret40,
+		"wrong recipient":         body + "  age:\n    - recipient: " + scanSecret40,
+		"duplicate":               body + "  mac: " + sopsEnvelope(),
+		"trailing document":       body + "---\nother: ok",
+		"malformed":               body + "  note: [",
+		"json field":              strings.Replace(sanctionedJSONSecretFixture, "\"version\":", "\"note\":\""+scanSecret40+"\", \"version\":", 1),
+		"malformed JSON":          strings.Replace(sanctionedJSONSecretFixture, "\"3.7.3\"", "\"3.7.3\",", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if BodyCheck([]byte(raw)) == nil {

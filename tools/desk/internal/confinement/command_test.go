@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 )
 
 // regression: #8682
@@ -76,6 +78,12 @@ func TestChildBoundary(t *testing.T) {
 			env = append(env, "CELL_FIXTURE=1")
 		}
 		argv, err := s.Command([]string{os.Args[0], "-test.run=^TestChildBoundary$", inside, outside, "child"})
+		if testfixture.MissingBubblewrap(t) {
+			if err == nil || !strings.Contains(err.Error(), linuxSandbox) || len(argv) != 0 {
+				t.Fatalf("expected a missing backend refusal, got %v, %v", argv, err)
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

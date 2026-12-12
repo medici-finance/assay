@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/acp"
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
@@ -258,6 +259,19 @@ func awaitResult(t *testing.T, h loopengine.Handle) loopengine.Result {
 	}
 }
 
+func nativeIsolationRefused(t *testing.T, r loopengine.Result) bool {
+	t.Helper()
+	if !testfixture.MissingBubblewrap(t) {
+		return false
+	}
+	if r.Verdict != loopengine.VerdictBlocked || len(r.Rows) != 0 {
+		t.Fatalf("native runner ran without isolation: %+v", r)
+	}
+	assertAuditHas(t, "native isolation unavailable:")
+	assertAuditHas(t, "/usr/bin/bwrap")
+	return true
+}
+
 func fixtureItem() loopengine.Item {
 	return loopengine.Item{
 		ID:        "fixture/15",
@@ -278,6 +292,9 @@ func TestNativeDispatchRoundTrip(t *testing.T) {
 		t.Fatalf("native Dispatch: %v", err)
 	}
 	r := awaitResult(t, h)
+	if nativeIsolationRefused(t, r) {
+		return
+	}
 
 	if r.Verdict != loopengine.VerdictPass {
 		t.Fatalf("verdict = %q, want PASS", r.Verdict)
@@ -313,6 +330,9 @@ func TestNativeRunnerGitEnv(t *testing.T) {
 		t.Fatalf("native Dispatch: %v", err)
 	}
 	r := awaitResult(t, h)
+	if nativeIsolationRefused(t, r) {
+		return
+	}
 	if len(r.Rows) != 1 {
 		t.Fatalf("parsed %d rows, want 1: %+v", len(r.Rows), r.Rows)
 	}
@@ -346,6 +366,9 @@ func TestNativePermissionRefusesMutation(t *testing.T) {
 		t.Fatalf("native Dispatch: %v", err)
 	}
 	r := awaitResult(t, h)
+	if nativeIsolationRefused(t, r) {
+		return
+	}
 	if len(r.Rows) != 1 {
 		t.Fatalf("want 1 row carrying the permission outcome, got %+v", r.Rows)
 	}
@@ -386,6 +409,9 @@ func TestNativeUnparseableReportBlocked(t *testing.T) {
 		t.Fatalf("native Dispatch: %v", err)
 	}
 	r := awaitResult(t, h)
+	if nativeIsolationRefused(t, r) {
+		return
+	}
 	if r.Verdict != loopengine.VerdictBlocked {
 		t.Fatalf("unparseable report verdict = %q, want BLOCKED", r.Verdict)
 	}
@@ -407,6 +433,9 @@ func TestNativeFsAccessRefusedOutsideWorktree(t *testing.T) {
 		t.Fatalf("native Dispatch: %v", err)
 	}
 	r := awaitResult(t, h)
+	if nativeIsolationRefused(t, r) {
+		return
+	}
 	if len(r.Rows) != 1 || !strings.Contains(r.Rows[0].Output, "fence-refused") {
 		t.Fatalf("out-of-worktree fs read was NOT refused by the fence: %+v", r.Rows)
 	}

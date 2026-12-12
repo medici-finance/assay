@@ -4,7 +4,6 @@ package writepolicy
 import (
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -206,7 +205,8 @@ func (c config) CheckClaimSentinel(tool, target string) verdict {
 		if c.SentinelPath != "" && c.samePath(p, c.resolvePath(c.SentinelPath)) {
 			return true
 		}
-		if c.paths.platform != Windows && c.samePath(p, c.resolvePath("/opt/desk-tools/etc/hooks.yaml")) {
+		if (c.HookPath != "" && c.samePath(p, c.resolvePath(c.HookPath))) ||
+			(c.paths.platform != Windows && c.samePath(p, c.resolvePath("/opt/desk-tools/etc/hooks.yaml"))) {
 			code = HookPolicyDenied
 			return true
 		}
@@ -1619,7 +1619,11 @@ func deskOutputTargets(c config, cmd string, start, end int) []string {
 			if tool == "bugs-gc" && key == "dry-run" || tool == "opmetrics" && key == "stdout" {
 				readOnly = !assigned
 				if assigned {
-					readOnly, _ = strconv.ParseBool(val)
+					// Match the true spellings accepted by Go flag.Bool.
+					switch val {
+					case "1", "t", "T", "TRUE", "true", "True":
+						readOnly = true
+					}
 				}
 			}
 		case "root", "out", "feedback-out", "date", "desk-tools", "gh-fixture", "gh-json", "now", "transcripts", "trend", "tz", "review-observation", "min-age-hours", "merge-now-threshold", "unreviewed-threshold", "rate-floor", "tier":

@@ -425,13 +425,21 @@ func (c *Cell) scrubbedDeskLaunchWithOptions(role, harness, model, session, wt, 
 	if _, err := exec.LookPath("tmux"); err != nil {
 		die("desk: tmux is required for a scrubbed cell (the private-socket session) and is not on PATH")
 	}
-	if err := c.checkIsolation(wt); err != nil {
+	scope, err := c.scrubbedRoleScope(wt)
+	if err != nil {
 		die("scrubbed launch refused: %v", err)
+	}
+	if err := c.checkIsolation(scope, harness); err != nil {
+		die("scrubbed launch refused: %v", err)
+	}
+	// The provider entrypoint validates the original role path, then resolves
+	// the registration again before starting the harness.
+	if provider == "" {
+		wt = scope.Worktree
 	}
 	argv := c.scrubbedLaunchArgv(role, harness, model, session, wt, provider)
 	if provider == "" {
-		var err error
-		argv, err = c.scrubbedScope(wt).Command(argv)
+		argv, err = scope.Command(argv)
 		if err != nil {
 			die("scrubbed launch refused: %v", err)
 		}
@@ -461,7 +469,7 @@ func (c *Cell) scrubbedDeskLaunchWithOptions(role, harness, model, session, wt, 
 	}
 	// tmux executes multiple arguments directly, without parsing policy text
 	// or environment values as shell input.
-	launch := []string{"-S", sockpath, "new-session", "-d", "-s", sessname, "-c", wt, "/usr/bin/env", "-i"}
+	launch := []string{"-S", sockpath, "new-session", "-d", "-s", sessname, "-c", scope.Worktree, "/usr/bin/env", "-i"}
 	launch = append(launch, env.Pairs...)
 	launch = append(launch, argv...)
 	fmt.Printf("[launch] %s/%s kind=scrubbed model=%s harness=%s session=%s cwd=%s (env -i composed — see docs/cellctl.md Scrubbed cells)\n",

@@ -19,11 +19,14 @@ const (
 
 type Scope struct {
 	Worktree string
+	Scratch  string // optional private temporary space, including for offline verifiers
 	// A cell can use its own home and reach its configured provider.
 	// Verifiers leave CellHome empty and run offline.
-	CellHome string
-	CellTemp string
-	ReadOnly []string
+	CellHome  string
+	CellTemp  string
+	CellGit   []string // writable data for a registered linked worktree
+	CellCache []string // managed cache data directories only
+	ReadOnly  []string
 }
 
 func (s Scope) Command(argv []string) ([]string, error) {
@@ -39,6 +42,9 @@ func (s Scope) Command(argv []string) ([]string, error) {
 		return nil, fmt.Errorf("cannot resolve confined executable")
 	}
 	roots := []string{s.Worktree}
+	if s.Scratch != "" {
+		roots = append(roots, s.Scratch)
+	}
 	if s.CellHome != "" {
 		if s.CellHome != s.Worktree {
 			roots = append(roots, s.CellHome)
@@ -46,6 +52,8 @@ func (s Scope) Command(argv []string) ([]string, error) {
 		if s.CellTemp != "" {
 			roots = append(roots, s.CellTemp)
 		}
+		roots = append(roots, s.CellGit...)
+		roots = append(roots, s.CellCache...)
 	}
 	for i, p := range roots {
 		clean, err := filepath.EvalSymlinks(p)
@@ -91,6 +99,17 @@ func (s Scope) darwin(payload, roots []string) ([]string, error) {
  (subpath "/bin") (subpath "/usr/bin") (subpath "/usr/libexec")
  (subpath "/usr/local/go") (subpath "/Library/Developer/CommandLineTools"))
 `)
+	// realpath and Git stat each ancestor of their absolute paths. Permit
+	// metadata on those exact names only, without directory listings.
+	seen := map[string]bool{}
+	for _, root := range append(roots, s.ReadOnly...) {
+		for p := filepath.Dir(root); !seen[p]; p = filepath.Dir(p) {
+			key := fmt.Sprintf("PARENT%d", len(seen))
+			seen[p] = true
+			args = append(args, "-D", key+"="+p)
+			fmt.Fprintf(&profile, `(allow file-read-metadata (literal (param "%s")))`, key)
+		}
+	}
 	for i, p := range roots {
 		key := fmt.Sprintf("ROOT%d", i)
 		args = append(args, "-D", key+"="+p)
@@ -124,11 +143,13 @@ func (s Scope) linux(payload, roots []string) ([]string, error) {
 			args = append(args, "--ro-bind", p, p)
 		}
 	}
-	for _, p := range roots {
-		args = append(args, "--bind", p, p)
-	}
+	// Mount the shared Git directory read-only before its selected
+	// writable subdirectories (objects, refs and the linked tree's index).
 	for _, p := range s.ReadOnly {
 		args = append(args, "--ro-bind", p, p)
+	}
+	for _, p := range roots {
+		args = append(args, "--bind", p, p)
 	}
 	bin := payload[0]
 	args = append(args, "--ro-bind", bin, bin, "--chdir", s.Worktree, "--")
@@ -137,5 +158,10 @@ func (s Scope) linux(payload, roots []string) ([]string, error) {
 
 // OfflineEnv is a complete environment. Callers must not append os.Environ().
 func OfflineEnv(dir string) []string {
-	return []string{"PATH=/usr/local/go/bin:/usr/bin:/bin", "HOME=" + dir, "TMPDIR=" + dir, "KUBECONFIG=/dev/null", "GOPROXY=off", "GOTOOLCHAIN=local"}
+	path := "/usr/local/go/bin:/usr/bin:/bin"
+	if runtime.GOOS == "darwin" {
+		// Use the direct Git driver. The /usr/bin/git xcrun shim needs a host cache.
+		path = "/Library/Developer/CommandLineTools/usr/bin:" + path
+	}
+	return []string{"PATH=" + path, "HOME=" + dir, "TMPDIR=" + dir, "KUBECONFIG=/dev/null", "GOPROXY=off", "GOTOOLCHAIN=local"}
 }

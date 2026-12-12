@@ -49,6 +49,9 @@ func TestNativeDispatchRoundTripViaTable(t *testing.T) {
 		t.Fatalf("native Dispatch via table: %v", err)
 	}
 	r := awaitResult(t, h)
+	if nativeIsolationRefused(t, r) {
+		return
+	}
 	if r.Verdict != loopengine.VerdictPass {
 		t.Fatalf("verdict = %q, want PASS", r.Verdict)
 	}

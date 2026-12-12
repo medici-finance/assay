@@ -473,7 +473,13 @@ func gitDetachedWorktree(it loopengine.Item) (string, func(), error) {
 	if strings.TrimSpace(it.TargetSHA) == "" {
 		return "", nil, fmt.Errorf("no TargetSHA to create an isolated worktree at")
 	}
-	base, err := os.MkdirTemp("", "verifyloop-"+sanitizeID(it.ID)+"-")
+	// Resolve the host's temporary directory before creating the worktree.
+	// On macOS the default path often starts with the /var symlink.
+	temp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil || !filepath.IsAbs(temp) {
+		return "", nil, fmt.Errorf("cannot resolve verifier temporary directory")
+	}
+	base, err := os.MkdirTemp(temp, "verifyloop-"+sanitizeID(it.ID)+"-")
 	if err != nil {
 		return "", nil, err
 	}

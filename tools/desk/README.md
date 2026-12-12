@@ -8100,8 +8100,11 @@ opens a fresh follow-up branch (`RequiresFollowUpBranch`/`FollowUpBranch`).
 
 ### Tier→runner config — the `ASSAY_RUNNER_*` table
 
-Native ACP dispatch spawns a real agent per verify item. **Which** agent it
-spawns is a config table, not code: each dispatchable `Tier` (`local`, `cheap`, `session`) maps
+Native verification requires an offline ACP executable with its dependencies
+already installed inside the allowed runtime or worktree. Package downloads
+and remote inference are unavailable. A detached tree has no access to its
+backing Git metadata, so the runner must be able to work from the files alone.
+This requirement applies to verifyloop. Each dispatchable `Tier` (`local`, `cheap`, `session`) maps
 to a pinned runner. `TierHuman` is **non-dispatchable** (it routes via `Land`) and has no entry.
 This is the first real home for dual-track runner selection (Claude / Codex / Gemini) — a new
 runner is a config row, not a code change (`cmd/verifyloop/runnertable.go`, spec §4.3).
@@ -8117,10 +8120,11 @@ Two config forms; set one:
 | `ASSAY_RUNNER_TABLE` | path to a JSON file `{"local": {…}, "cheap": {…}, "session": {…}}` | authoritative when set; per-tier keys ignored |
 | `ASSAY_RUNNER_LOCAL` / `ASSAY_RUNNER_CHEAP` / `ASSAY_RUNNER_SESSION` | one JSON entry each | used when `ASSAY_RUNNER_TABLE` is unset |
 
-Each **entry** is a JSON object:
+Each **entry** is a JSON object. This example assumes a self-contained
+executable installed separately at the given path.
 
 ```json
-{ "cmd": ["npx", "@agentclientprotocol/claude-agent-acp"], "model": "session-model", "pin": "0.4.1" }
+{ "cmd": ["/opt/desk-tools/bin/offline-acp"], "model": "local-model", "pin": "0.4.1" }
 ```
 
 - `cmd` (**required**) — the ACP agent argv the engine spawns.

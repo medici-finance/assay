@@ -658,20 +658,28 @@ links. It refuses an existing cell of the same name, exactly like every other ki
 
 ### Process isolation
 
-Scrubbed launches require `/usr/bin/bwrap` on Linux with working user namespaces
-or `/usr/bin/sandbox-exec` on macOS. Use physical absolute paths for the cell and
-its worktree. Before starting tmux, the launcher runs a local check under the same
-policy. Failure stops the launch. The role process and all its descendants inherit
-the OS restrictions, including when a cell-owned provider supplies the model.
+Scrubbed launches require tmux with direct command arguments, plus
+`/usr/bin/bwrap` with working user namespaces on Linux or
+`/usr/bin/sandbox-exec` and the Command Line Tools Git driver on macOS.
+Use a physical absolute path for the cell. Before starting tmux, the launcher
+checks that the OS can apply the policy. Failure stops the launch. The
+harness and its descendants inherit the restrictions, including when a
+cell-owned provider supplies the model.
 
-Both harnesses can use the cell home, its private temporary directory and the
-selected worktree. System runtime files, the selected executable, the cell shims
-and the installed desk binaries are read-only. Put any other required assets in
-the cell home. A separate checkout, an external cache or a linked worktree's
-backing Git directory remains outside the allowed paths. Operations that need
-those paths will fail. The launcher creates the worktree before starting the
-harness. Scrubbed cells retain outbound network access for provider and forge
-requests. A dry run prints the inner command without starting the OS sandbox.
+The role can write to its home, its private temporary directory and its linked
+worktree. The launcher resolves a deskwt link and verifies that the configured
+repository registers the physical tree. Git can read the common metadata
+directory and write the role's own index and administrative files, objects,
+refs and logs. The source checkout's files remain outside the sandbox. The
+shared Git configuration and hooks are read-only.
+
+With `CELL_GO_CACHE=on`, the role can write the managed build, module, GOPATH
+and temporary directories under the cell's own `go-cache`. An external
+`CELL_GO_CACHE_ROOT` stops the launch. Runtime files, the selected executable,
+the cell shims and installed desk binaries are read-only. Put other required
+assets in the cell home. Scrubbed cells retain outbound network access for
+provider and forge requests. A dry run prints the inner command without
+starting the OS sandbox.
 
 ### The composed environment
 
@@ -1805,8 +1813,12 @@ fallback* above for the full resolution order.
 
 The command above describes a host session. A scrubbed Codex role instead
 uses `--sandbox workspace-write` inside the mandatory OS sandbox. The host
-controller prepares the worktree first. A refusal at either layer ends the
-operation. Claude runs inside the same OS restrictions.
+controller prepares the worktree first. On macOS the launcher tests a nested
+sandbox before opening the tmux session. Systems that refuse a second
+Seatbelt profile cannot run scrubbed Codex role windows. The launch stops
+with a diagnostic and leaves both restrictions in place. The tool-free
+smoke probe does not exercise shell commands. Claude uses a single OS
+sandbox and does not require nesting.
 
 **The-desk's Opus refusal binds the claude arm only.** `opus` / `claude-opus-*` is a Claude-family
 alias with no meaning to codex, so on `--harness codex` the refusal never fires — the resolved

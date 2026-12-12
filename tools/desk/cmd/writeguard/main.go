@@ -158,6 +158,10 @@ func run(stdin io.Reader) (Verdict, error) {
 	}
 
 	sentinel, _ := sentinelPath() // "" on error: the sentinel gate is then inert
+	hookPath, err := deskkit.HooksPath()
+	if err != nil {
+		return Verdict{Block: true, Reason: "writeguard: cannot resolve desk hooks configuration"}, nil
+	}
 	claim := observeClaim()
 	cfg := Config{
 		SharedRoot: sharedRoot,
@@ -169,6 +173,7 @@ func run(stdin io.Reader) (Verdict, error) {
 		// alone is unreachable from the Bash tool.
 		claim:        &claim,
 		SentinelPath: sentinel,
+		HookPath:     hookPath,
 		// The adopter's dangerous-command callout, "" when unconfigured (the shipped
 		// state: compiled generic indicators only). Read from the roster's config-home
 		// file, never from the environment — see the class declaration in main().
