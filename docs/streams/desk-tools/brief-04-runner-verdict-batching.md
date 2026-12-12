@@ -75,13 +75,13 @@ facts:
    CI-testable surface.
 
 ## Verify
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go test ./cmd/verifyloop/... -run Batch -count=1 && go test ./cmd/verifyloop/... -run Payload -count=1 && go test ./cmd/verifyloop/... -run FailRow -count=1` | exit 0 — batch-window flush logic, payload composition, and FAIL-row inclusion all pass (chained single-pattern runs; `-run` compiles RE2, so a table-cell alternation would match nothing) |
-| 2 | `cd tools/desk && go test ./cmd/verifyloop/... -run 'DryRunSignVerify' -count=1` | exit 0 — a dry-run body over a test key verifies with `deskverdict verify`; one flipped byte then refuses |
-| 3 | `cd tools/desk && go test ./cmd/verifyloop/... -run 'MissingPEM' -count=1` | exit 0 — a missing-PEM env makes the runner exit non-zero naming the envelope and file nothing |
-| 4 | `cd tools/desk && go build -o dist/verifyloop ./cmd/verifyloop && ./dist/verifyloop --dry-run --root ../.. 2>&1 \| grep -q 'signed verdict'` | exit 0; output contains "signed verdict" (against the live local PEM + real queue). `tools/desk` is two levels below the repo root, so the scan root is `../..`; needs the config-home verifier PEM present, else a loud envelope error (could-not-check). |
-| 5 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
+| # | Class | Command | Expect |
+|---|-------|---------|--------|
+| 1 | check:ci | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestComposePayloadIncludesFailRowsAndStampsProvenance$' -count=1` | exit 0, the payload contains failing rows and provenance |
+| 2 | check:ci +mutation | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestSignedBodyVerifiesAndTamperRefuses$' -count=1` | exit 0, the signed fixture verifies and an edited body fails |
+| 3 | check:ci | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestRunnerRequiresUnsignedOutput$' -count=1` | exit 0, the runner refuses execution without an unsigned output file |
+| 4 | check:ci +flow | `cd tools/desk && go test ./cmd/verifyloop/ -run '^TestUnsignedComposeSignedByDeskverdictAfterRows$' -count=1` | exit 0, the separate signer binds the payload after the rows finish |
+| 5 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
 
 ## Evidence
 The runner + batcher (Task steps 1–4) and the verdict-issue rate bucket (Task step 3,

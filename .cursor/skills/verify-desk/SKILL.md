@@ -415,8 +415,8 @@ existing grants.
    round summary ("all N of this round landed") is not a stopping point.** Standing down is not
    something a turn drifts into — before ANY wrap-up the stand-down checklist below is printed,
    every line answered, and a `no` on any line means the turn continues with the next batch
-   instead. `verifyloop verdict` composes and signs the verdict; the project's verdict filer files
-   it (**Landing**).
+   instead. The runner composes an unsigned payload. The signing host signs it after
+   the runner exits and the project's verdict filer files it (**Landing**).
 
    **Stand-down checklist — printed before any wrap-up, never satisfied by a summary line:**
    ```
@@ -905,12 +905,12 @@ obligation-creating sink is a SAFE dry-run default; the real filing sink is the 
 **Where the project has armed the verdict-transcription lane, a verdict lands by signed verdict issue,
 and no session pushes `main` on this path.** In order:
 
-1. **Compose and sign.** The verifier session's `verifyrun` rows are composed and signed by
-   `verifyloop verdict` (or composed unsigned and signed on the host; either way the body is signed by
-   the time it is filed).
-2. **File.** The project's **verdict filer** files that signed body as a verify-verdict issue. The
-   verdict filer is a capability the project binds; `verifyloop verdict` composes and signs the body
-   and does not file it.
+1. **Compose and sign.** Run `verifyloop verdict --unsigned-out <new file>` on a dedicated
+   unprivileged runner without credentials. Wait for the runner and its rows to exit. On a
+   separate key-holding host, use `deskverdict sign` with the payload digest and the host's
+   own repository, commit and time bounds. Follow the host contract in `verifyloop --help`.
+2. **File.** The project's **verdict filer** files that signed body as a verify-verdict issue.
+   The project supplies the filer separately.
 3. **Transcribe.** The project's transcription workflow runs `statusgen --transcribe-verdict`, which
    re-checks the issue's author, the signature and that the body was never edited, re-runs the
    `check:ci` rows network-off, and is the sole writer of the resulting Evidence and `gate: model`

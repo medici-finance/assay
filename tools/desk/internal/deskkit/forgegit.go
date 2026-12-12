@@ -125,6 +125,11 @@ func forgeGitEndpoint(repoSlug, role string, kindHost *string) (ForgeGitEndpoint
 	username := gitcore.GitHubGitUsername
 	if kind == ForgeGitLab {
 		username = gitcore.GitLabGitUsername
+		api, err := url.Parse(baseURL)
+		if err != nil {
+			return ForgeGitEndpoint{}, Refused("invalid GitLab instance")
+		}
+		host = api.Host
 	}
 	return ForgeGitEndpoint{
 		Kind: kind,

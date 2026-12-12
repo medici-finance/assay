@@ -4,7 +4,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -37,6 +36,10 @@ func fetchRoleBase(dir, role, repo, username string) error {
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 		return deskkit.Refused("refused: role-init requires HTTPS or an SSH origin that resolves to an App HTTPS endpoint; set origin with git remote set-url origin https://<host>/<owner>/<repo>.git and re-run")
 	}
+	transport, err := roleFetchTransport(dir, origin)
+	if err != nil {
+		return err
+	}
 	path, err := roleCredentialPath(role, repo, origin)
 	if err != nil {
 		return err
@@ -44,85 +47,103 @@ func fetchRoleBase(dir, role, repo, username string) error {
 	if !filepath.IsAbs(path) || strings.ContainsAny(path, "'\r\n") {
 		return deskkit.Refused("refused: role-init requires an absolute credential file path without quotes or newlines")
 	}
-	return fetchRoleHTTPS(dir, role, origin, username, path)
+	return fetchRoleHTTPS(dir, role, origin, username, path, transport)
 }
 
-func fetchRoleHTTPS(dir, role, origin, username, path string) error {
-	u, _ := url.Parse(origin) // validated by fetchRoleBase
-	// Snapshot effective settings before moving HOME. Retain TLS/proxy settings,
-	// including global and conditional includes, without consulting a user's netrc.
-	config, err := runGit(dir, "config", "--null", "--list", "--includes")
+var fetchSettings = deskkit.FetchTransport
+
+// Read policy before custody. The configuration snapshot is used solely to
+// reject overrides and clear request headers. It is never replayed to Git.
+type roleTransport struct {
+	git, ca, proxy string
+	reset          []string
+}
+
+func roleFetchTransport(dir, origin string) (roleTransport, error) {
+	var tr roleTransport
+	var err error
+	tr.git, err = deskkit.SystemGit()
 	if err != nil {
-		return err
+		return tr, deskkit.Unverifiable("cannot resolve git for role fetch", err)
 	}
-	// Let Git select the setting for THIS endpoint before expanding its path.
-	// Expanding all scopes also evaluates irrelevant ~user paths, unlike a fetch.
-	// These are http.c's git_config_pathname TLS options (cookies are suppressed).
-	var tlsSettings [][2]string
-	for _, option := range []string{"sslcert", "sslkey", "sslcapath", "sslcainfo", "pinnedpubkey"} {
-		tls := deskkit.Run(deskkit.ToolCall{Name: "git", Args: []string{"config", "--null", "--path", "--includes", "--get-urlmatch", "http." + option, origin}, Dir: dir, Start: execCommand})
-		if tls.ExitCode == 1 { // no setting applies to this endpoint
+	tr.ca, tr.proxy, err = fetchSettings()
+	if err != nil {
+		return tr, err
+	}
+	for _, kv := range os.Environ() {
+		key, v, _ := strings.Cut(kv, "=")
+		key = strings.ToUpper(key)
+		if v == "" {
 			continue
 		}
-		if tls.Failed() {
-			return tls.Fail(deskkit.ExitUnverifiable, "resolve role fetch TLS paths")
+		switch key {
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "GIT_PROXY_COMMAND", "CURL_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR":
+			return tr, deskkit.Refused("role fetch requires operator-managed proxy and TLS settings")
 		}
-		// An exact-endpoint override preserves the selected value despite more
-		// general raw settings in the snapshot or repository configuration.
-		tlsSettings = append(tlsSettings, [2]string{"http." + origin + "." + option, strings.TrimSuffix(tls.Stdout, "\x00")})
+		if strings.HasPrefix(key, "GIT_SSL_") || strings.HasPrefix(key, "GIT_PROXY_SSL_") {
+			return tr, deskkit.Refused("role fetch refuses inherited TLS settings")
+		}
 	}
+	config, err := runGit(dir, "config", "--null", "--list", "--includes")
+	if err != nil {
+		return tr, err
+	}
+	for _, record := range strings.Split(config, "\x00") {
+		key, _, _ := strings.Cut(record, "\n")
+		lower := strings.ToLower(key)
+		if strings.HasPrefix(lower, "remote.") && strings.HasSuffix(lower, ".proxy") {
+			return tr, deskkit.Refused("role fetch refuses remote proxy settings")
+		}
+		if !strings.HasPrefix(lower, "http.") {
+			continue
+		}
+		suffix := lower[strings.LastIndex(lower, ".")+1:]
+		switch suffix {
+		case "extraheader", "cookiefile":
+			tr.reset = append(tr.reset, "-c", key+"=")
+		case "savecookies", "followredirects":
+			tr.reset = append(tr.reset, "-c", key+"=false")
+		default:
+			if !strings.HasPrefix(suffix, "ssl") && !strings.HasPrefix(suffix, "proxy") && suffix != "pinnedpubkey" && suffix != "curloptresolve" {
+				continue
+			}
+			// Only relevant scoped options affect this fetch. Never expand a path
+			// before checking whether this endpoint actually uses it.
+			args := []string{"config", "--includes", "--get-urlmatch", "http." + suffix, origin}
+			r := deskkit.Run(deskkit.ToolCall{Name: tr.git, Args: args, Dir: dir, Start: execCommand})
+			if r.ExitCode == 1 {
+				continue
+			}
+			if !r.Failed() && suffix == "sslverify" && strings.EqualFold(strings.TrimSpace(r.Stdout), "true") {
+				continue
+			}
+			return tr, deskkit.Refused("role fetch requires operator-managed proxy and TLS settings")
+		}
+	}
+	return tr, nil
+}
+
+func fetchRoleHTTPS(dir, role, origin, username, path string, tr roleTransport) error {
+	u, _ := url.Parse(origin)
 	home, err := os.MkdirTemp("", "deskwt-fetch-*")
 	if err != nil {
 		return deskkit.Unverifiable("cannot isolate role fetch home", err)
 	}
 	defer os.RemoveAll(home)
-	var env []string
-	for _, entry := range os.Environ() {
-		key, _, _ := strings.Cut(entry, "=")
-		key = strings.ToUpper(key)
-		if key == "HOME" || key == "USERPROFILE" || key == "XDG_CONFIG_HOME" || key == "NETRC" || strings.HasPrefix(key, "GIT_CONFIG") {
-			continue
-		}
-		env = append(env, entry)
+	env := []string{"PATH=" + deskkit.SystemPath, "HOME=" + home, "USERPROFILE=" + home, "XDG_CONFIG_HOME=" + home, "NETRC=" + os.DevNull,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS="}
+	if tr.ca != "" {
+		env = append(env, "GIT_SSL_CAINFO="+tr.ca)
 	}
-	env = append(env, "HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME="+home, "NETRC="+os.DevNull,
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=")
+	if tr.proxy != "" {
+		env = append(env, "HTTPS_PROXY="+tr.proxy)
+	}
 	args := []string{"-c", "credential.helper=", "-c", "credential.https://" + u.Host + ".helper=" + deskkit.AppTokenHelper(username, path),
 		"-c", "credential.username=" + username, "-c", "http.extraHeader=", "-c", "http.cookieFile=", "-c", "http.saveCookies=false", "-c", "http.followRedirects=false"}
-	count := 0
-	for _, record := range strings.Split(config, "\x00") {
-		if record == "" {
-			continue
-		}
-		key, value, hasValue := strings.Cut(record, "\n")
-		lower := strings.ToLower(key)
-		if lower == "include.path" || (strings.HasPrefix(lower, "includeif.") && strings.HasSuffix(lower, ".path")) {
-			continue
-		}
-		// A valueless Git boolean is true, not the false represented by an empty value.
-		if !hasValue {
-			value = "true"
-		}
-		env = append(env, "GIT_CONFIG_KEY_"+strconv.Itoa(count)+"="+key, "GIT_CONFIG_VALUE_"+strconv.Itoa(count)+"="+value)
-		count++
-		if strings.HasPrefix(lower, "http.") {
-			suffix := lower[strings.LastIndex(lower, ".")+1:]
-			switch suffix {
-			case "extraheader", "cookiefile":
-				args = append(args, "-c", key+"=")
-			case "savecookies", "followredirects":
-				args = append(args, "-c", key+"=false")
-			}
-		}
-	}
-	// Keep selected values in the snapshot, after inherited entries so they win.
-	for _, setting := range tlsSettings {
-		env = append(env, "GIT_CONFIG_KEY_"+strconv.Itoa(count)+"="+setting[0], "GIT_CONFIG_VALUE_"+strconv.Itoa(count)+"="+setting[1])
-		count++
-	}
-	env = append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(count))
+	args = append(args, tr.reset...)
+	args = append(args, "-c", "http."+origin+".sslVerify=true")
 	// Prove the explicit endpoint is not rewritten to a different transport/host.
-	resolved := deskkit.Run(deskkit.ToolCall{Name: "git", Args: append(append([]string{}, args...), "ls-remote", "--get-url", origin), Dir: dir, Env: env, Start: execCommand})
+	resolved := deskkit.Run(deskkit.ToolCall{Name: tr.git, Args: append(append([]string{}, args...), "ls-remote", "--get-url", origin), Dir: dir, Env: env, Start: execCommand})
 	if resolved.Failed() {
 		return resolved.Fail(deskkit.ExitUnverifiable, "resolve role fetch endpoint")
 	}
@@ -130,7 +151,7 @@ func fetchRoleHTTPS(dir, role, origin, username, path string) error {
 		return deskkit.Refused("refused: role fetch HTTPS endpoint is rewritten; correct url.*.insteadOf configuration and re-run")
 	}
 	args = append(args, "fetch", "--no-tags", "--no-recurse-submodules", origin, "+refs/heads/main:refs/remotes/origin/main")
-	r := deskkit.Run(deskkit.ToolCall{Name: "git", Args: args, Dir: dir, Env: env, Start: execCommand})
+	r := deskkit.Run(deskkit.ToolCall{Name: tr.git, Args: args, Dir: dir, Env: env, Start: execCommand})
 	if r.Failed() {
 		return r.Fail(deskkit.ExitUnverifiable, "role-init fetch as %s", role)
 	}

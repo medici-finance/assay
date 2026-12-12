@@ -89,8 +89,7 @@ func runMeasured(args []string, performance verifyPerformance) int {
 	}
 	deskkit.WarnIfUnpinned(os.Stderr)
 
-	// `verifyloop --dry-run [--root .]` is shorthand for `verifyloop verdict --dry-run …`:
-	// the deterministic runner's CI-testable surface (compose + sign + print, no filing).
+	// Route obsolete shorthand to the same usage refusal.
 	if args[0] == "--dry-run" || args[0] == "-dry-run" {
 		deskkit.PerfCommand(verifyPerfVerbs, "verdict")
 		return cmdVerdictMeasured(args, performance)
@@ -98,8 +97,6 @@ func runMeasured(args []string, performance verifyPerformance) int {
 
 	switch args[0] {
 	case "verdict":
-		// The deterministic runner: run check/check:ci rows, batch ~5 min, sign, print the
-		// would-be verify-verdict issue body. Filing is BLOCKED-ON-HUMAN (autonomous cutover).
 		return cmdVerdictMeasured(args[1:], performance)
 	case "plan":
 		// The OPERATING-ENVELOPE preflight runs at BOOT, before the queue is even
@@ -274,9 +271,7 @@ const usage = `verifyloop — verify-desk reference consumer of the drain engine
 USAGE:
   verifyloop plan    [--root <repo>] [--sha <targetSHA>] [--runner <id>] [--no-forge]
                      [--json] [--base-queue]
-  verifyloop verdict --root <repo> [--dry-run] [--window 5m] [--runner <id>] [--pem <path>]
-                     [--unsigned-out <file>]
-  verifyloop --dry-run [--root <repo>]        # shorthand for 'verdict --dry-run'
+  verifyloop verdict --root <repo> --unsigned-out <new file> [--runner <id>]
   verifyloop --version
 
 'plan' prints the deterministic scheduler output: the Awaiting queue, each item's tier, and
@@ -348,19 +343,11 @@ contract govern freshness; pending Evidence grants no lifecycle authority. --no-
 neither blockers nor pending Evidence, so the queue is could-not-check. The last line is
 'verify-desk plan: wait=<n> dispatchable=<n> could-not-check=<n>'.
 
-'verdict' is the DETERMINISTIC runner: it runs each brief's check/check:ci Verify rows locally
-(exit code = verdict), batches results over the flush window into ONE signed verdict-v1
-payload, and prints the would-be verifier-App issue body. --dry-run composes + signs + prints
-without filing (the CI-testable surface). A missing verifier PEM is a loud envelope error and
-nothing is signed. Filing the issue is the autonomous cutover — gate: human, BLOCKED-ON-HUMAN.
-
-'verdict --unsigned-out <file>' is the keyless half of a split run, for rows that execute in a
-fence (a sealed container) that holds no key: it runs the same rows, composes ONE canonical
-verdict-v1 payload over all of them, writes it to <file> (which must not exist) UNSIGNED and
-prints one line carrying its sha256 and nothing else to bind to. This mode resolves, opens and
-reads no key: not --pem (refused with this flag, as are --dry-run and --window), not
-VERIFIER_PEM, not any config-home verifier-app.pem. It never prints a fenced verdict body. Any
-non-zero exit leaves no file of its own and prints no digest; an empty queue writes no file.
+Run 'verdict --unsigned-out <file>' under a dedicated unprivileged identity in a
+credential-free checkout. Every check and check:ci row runs offline with a minimal
+environment. An unavailable sandbox stops composition. Use a separate signer host
+that the composer cannot access. The composer writes one unsigned canonical
+verdict-v1 payload to a new file and prints its sha256. An empty queue writes no file.
 The signature happens afterwards on the key-holding host, under this host contract:
   H1  Before starting the fence, the host writes its own dispatch record outside the fence:
       repo, head sha and dispatch time (whole seconds, RFC3339, no fraction). It runs the

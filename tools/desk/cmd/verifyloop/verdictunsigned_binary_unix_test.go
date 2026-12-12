@@ -20,8 +20,7 @@ import (
 //   - in a checkout with no usable roster, `verdict --unsigned-out` exits 6, writes no
 //     payload and prints no digest (H2: that means do not sign);
 //   - with only a roster in the fence's HOME and no key anywhere, the same command exits 0,
-//     writes the payload and prints one digest line — and the signed path in that same
-//     environment still finds no key, so the keyless success is not a key read.
+//     writes the payload and prints one digest line.
 //
 // regression: #2419
 func TestUnsignedOutBinaryActivation(t *testing.T) {
@@ -110,10 +109,10 @@ func TestUnsignedOutBinaryActivation(t *testing.T) {
 			t.Fatalf("the fixture HOME holds a key (stat err %v) — the keyless success proves nothing", err)
 		}
 
-		// CONTROL: the signed path in the same environment finds no key.
-		code, _, stderr = run(h, "verdict", "--root", ".", "--repo", exRepo, "--sha", exHead, "--dry-run")
-		if code != 6 || !strings.Contains(stderr, "cannot find the verifier private key") {
-			t.Fatalf("control: signed path exit = %d, want 6 with 'cannot find the verifier private key'\nstderr: %s", code, stderr)
+		// The binary has no combined run-and-sign mode.
+		code, _, stderr = run(h, "verdict", "--dry-run")
+		if code != 5 {
+			t.Fatalf("obsolete mode: %d %s", code, stderr)
 		}
 	})
 }

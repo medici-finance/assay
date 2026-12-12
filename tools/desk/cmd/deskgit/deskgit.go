@@ -633,7 +633,7 @@ func cmdFetch(args []string) (err error) {
 //
 // Unlike fetch, push is an OUTWARD WRITE: it takes the outward-write budget
 // (deskkit.AllowWrite) and its audit line records role/repo/branch — never the token. The
-// pre-push hook (deskpushguard, via core.hooksPath) still runs; no --no-verify is passed.
+// pre-push hook runs separately, before the credential is acquired.
 func cmdPush(args []string) (err error) {
 	ac := &auditCtx{verb: "push"}
 	defer func() { ac.finalize(err) }()
@@ -724,6 +724,10 @@ func cmdPush(args []string) (err error) {
 		return derr
 	}
 
+	if err := runPushGuard(dir, branch, repo, dests); err != nil {
+		return err
+	}
+
 	// Outward-write budget — charged BEFORE the credential is read, so a rate-limited push
 	// never touches the token file.
 	if aerr := deskkit.AllowWrite("deskgit", repo, 0); aerr != nil {
@@ -745,9 +749,11 @@ func cmdPush(args []string) (err error) {
 	pushArgs := append(append([]string{}, argvPrefix...),
 		"push", "--porcelain", "--receive-pack=git-receive-pack", "--no-recurse-submodules", "origin",
 		"refs/heads/"+branch+":refs/heads/"+branch)
+	// Disable all hooks in the only child carrying push credentials.
+	env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0="+os.DevNull)
 	out, perr := runGitWithEnv(dir, env, pushArgs...)
 	if perr != nil {
-		return deskkit.Unverifiable("git push failed", perr)
+		return deskkit.Unverifiable("git push failed", nil)
 	}
 	// Audit records role/repo/branch and the effective origin URL — never the token or its
 	// path's contents. deskkit.RedactRemoteUserinfo masks any userinfo in the echoed URL.
@@ -760,9 +766,7 @@ func cmdPush(args []string) (err error) {
 		ac.detail = "up to date: " + branch + " already at origin/" + branch + " as " + *asRole +
 			" [origin " + deskkit.RedactRemoteUserinfo(originURL) + "]"
 	}
-	if out != "" {
-		fmt.Fprintln(os.Stderr, out)
-	}
+	fmt.Fprintln(os.Stderr, ac.detail)
 	return nil
 }
 

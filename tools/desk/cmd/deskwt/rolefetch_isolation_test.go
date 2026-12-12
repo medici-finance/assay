@@ -15,7 +15,7 @@ import (
 // Real Git and a local TLS server prove which identity reaches the transport.
 // All credentials here are placeholders; no external endpoint is contacted.
 func TestRoleFetchCredentialIsolation(t *testing.T) {
-	lanes := []string{"netrc", "header", "header-global", "header-env", "header-include", "cookie", "tls-home", "tls-home-scoped"}
+	lanes := []string{"netrc", "header", "header-global", "header-env", "header-include", "cookie"}
 	for _, option := range []string{"sslCert", "sslKey", "sslCAPath", "sslCAInfo", "pinnedPubkey"} {
 		for _, scope := range []string{"host", "path", "port", "scheme", "user"} {
 			lanes = append(lanes, "unused-"+option+"-"+scope)
@@ -47,13 +47,12 @@ func TestRoleFetchCredentialIsolation(t *testing.T) {
 			}))
 			defer srv.Close()
 			cert := filepath.Join(t.TempDir(), "ca.pem")
-			if lane == "tls-home" || lane == "tls-home-scoped" {
-				cert = filepath.Join(os.Getenv("HOME"), "review-ca.pem")
-			}
 			if err := os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0600); err != nil {
 				t.Fatal(err)
 			}
-			mustGit(t, work, "config", "--global", "http.sslCAInfo", cert)
+			prev := fetchSettings
+			t.Cleanup(func() { fetchSettings = prev })
+			fetchSettings = func() (string, string, error) { return cert, "", nil }
 			mustGit(t, work, "remote", "set-url", "origin", srv.URL)
 			u, _ := url.Parse(srv.URL)
 			if strings.HasPrefix(lane, "unused-") {
@@ -72,12 +71,6 @@ func TestRoleFetchCredentialIsolation(t *testing.T) {
 				mustGit(t, work, "config", "--global", "http."+unused+"."+option, "~assay-fixture-no-such-user/ca.pem")
 			}
 			switch lane {
-			case "tls-home", "tls-home-scoped":
-				key := "http.sslCAInfo"
-				if lane == "tls-home-scoped" {
-					key = "http." + srv.URL + ".sslCAInfo"
-				}
-				mustGit(t, work, "config", "--global", key, "~/review-ca.pem")
 			case "netrc":
 				writeFile(t, filepath.Join(os.Getenv("HOME"), ".netrc"), "machine "+u.Hostname()+" login ambient password placeholder\n")
 			case "header":
@@ -101,7 +94,11 @@ func TestRoleFetchCredentialIsolation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = fetchRoleHTTPS(work, "verifier", srv.URL, "x-access-token", path)
+			transport, err := roleFetchTransport(work, srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = fetchRoleHTTPS(work, "verifier", srv.URL, "x-access-token", path, transport)
 			mu.Lock()
 			gotRequests, gotBad := requests, bad
 			mu.Unlock()

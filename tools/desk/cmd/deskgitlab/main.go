@@ -126,7 +126,7 @@ func bindings() []cli.Binding {
 		{Key: "project", Kind: cli.String, Flag: "project",
 			Usage: "fleet project (`path-or-id`) to configure; omit to provision accounts only"},
 		{Key: "gitlab-url", Kind: cli.String, Flag: "gitlab-url", Default: defaultGitLabURL,
-			Usage: "instance base `url` (self-managed EE: your instance's base URL)"},
+			Usage: "instance base `url` (must match the operator configuration for live runs)"},
 		{Key: "pat-expiry-days", Kind: cli.String, Flag: "pat-expiry-days", Default: strconv.Itoa(defaultPATDays),
 			Usage: "PAT lifetime in whole `days` (spec.md §5's RECOMMENDED backstop)"},
 		{Key: "out-dir", Kind: cli.String, Flag: "out-dir",
@@ -184,7 +184,28 @@ func execute(args []string, stdout, stderr io.Writer, sinks ...func(perfrec.Cont
 // runCreate resolves and checks the settings, then hands them to the provisioner: every
 // refusal happens here, before any file, directory or network effect.
 func runCreate(cmd *cobra.Command, set *cli.Set, stdout, stderr io.Writer) int {
-	v, err := set.Resolve(cli.Inputs{LookupEnv: lookupEnv})
+	// Check the destination before resolving any secret binding.
+	dry, _ := cmd.Flags().GetBool("dry-run")
+	avatarsOnly, _ := cmd.Flags().GetBool("avatars-only")
+	lookup := lookupEnv
+	if dry || avatarsOnly {
+		lookup = func(string) (string, bool) { return "", false }
+	}
+	if !dry {
+		approved, err := installedOrigin()
+		if err == nil && cmd.Flags().Changed("gitlab-url") {
+			requested, _ := cmd.Flags().GetString("gitlab-url")
+			err = checkLiveOrigin(requested, approved)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return cli.ExitUsage
+		}
+		if err := cmd.Flags().Set("gitlab-url", approved); err != nil {
+			return cli.ExitUsage
+		}
+	}
+	v, err := set.Resolve(cli.Inputs{LookupEnv: lookup})
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return cli.ExitUsage

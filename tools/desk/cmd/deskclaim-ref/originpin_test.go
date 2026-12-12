@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/gitquiet"
 	"github.com/medici-finance/assay/tools/desk/internal/regression"
 )
@@ -134,6 +135,14 @@ func TestResolveHostAliasChecksResolvedHost(t *testing.T) {
 func TestClaimStoreKeepsExplicitTarget(t *testing.T) {
 	pinnedOrigin(t, "https://github.com:443/example-org/example-repo.git")
 	const target = "example-org/selected"
+	old := claimInstance
+	t.Cleanup(func() { claimInstance = old })
+	claimInstance = func(slug string) (deskkit.ForgeKind, string, error) {
+		if slug != target {
+			t.Fatal("wrong claim namespace")
+		}
+		return deskkit.ForgeGitHub, "github.com", nil
+	}
 	readOrigin := func() (string, error) { return checkedOriginURL(".") }
 	repo, err := resolveRepo(target, readOrigin)
 	if err != nil {
@@ -147,5 +156,35 @@ func TestClaimStoreKeepsExplicitTarget(t *testing.T) {
 	}
 	if got := store.(*gogitStore).url; got != "https://github.com/example-org/selected.git" {
 		t.Fatalf("claim endpoint = %q, want explicit target on github.com", got)
+	}
+}
+
+// regression: #8684
+func TestClaimInstanceBeforeToken(t *testing.T) {
+	old, read := claimInstance, claimToken
+	t.Cleanup(func() { claimInstance, claimToken = old, read })
+	claimInstance = func(string) (deskkit.ForgeKind, string, error) {
+		return deskkit.ForgeGitLab, "git.example.invalid", nil
+	}
+	calls := 0
+	claimToken = func(_ string, k deskkit.ForgeKind) (string, error) {
+		calls++
+		if k != deskkit.ForgeGitLab {
+			t.Fatal("wrong token family")
+		}
+		return "fixture", nil
+	}
+	for _, origin := range []string{"", "https://other.invalid/team/project", "https://git.example.invalid:8443/team/project"} {
+		if _, err := newForgeStore("team/project", "", func() (string, error) { return origin, nil }); err == nil || calls != 0 {
+			t.Fatalf("accepted wrong claim destination %q", origin)
+		}
+	}
+	if _, err := newForgeStore("team/project", "", func() (string, error) { return "https://git.example.invalid/team/project", nil }); err != nil || calls != 1 {
+		t.Fatalf("approved destination: %v", err)
+	}
+	t.Setenv("GH_TOKEN", "github-fixture")
+	t.Setenv("GITLAB_TOKEN", "gitlab-fixture")
+	if got, err := resolveToken("", deskkit.ForgeGitLab); err != nil || got != "gitlab-fixture" {
+		t.Fatal("wrong forge token")
 	}
 }

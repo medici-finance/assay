@@ -360,12 +360,18 @@ func githubCustody(role string, repo ForgeRepo) (string, string, error) {
 // across the same App-credential search path (ConfigHomeDirs).
 func gitlabTokenFileName(role string) string { return "gitlab-" + role + ".token" }
 
+var readGitLabPAT = gitlabRoleTokenFile
+
 func gitlabCustody(role string) (string, string, error) {
-	tok, _, err := gitlabRoleTokenFile(role)
+	base, err := gitlabAPIBase()
 	if err != nil {
 		return "", "", err
 	}
-	return tok, gitlabAPIBaseOverride(), nil
+	tok, _, err := readGitLabPAT(role)
+	if err != nil {
+		return "", "", err
+	}
+	return tok, base, nil
 }
 
 // gitlabRoleTokenFile resolves the role's already-provisioned GitLab PAT custody file: it
@@ -678,17 +684,6 @@ func GitHubTokenIdentityForRepo(repo ForgeRepo, originURL, token string) (TokenI
 // this package or through an alias, fails the guard.
 func githubAppRoleToken(role, repo string) (token, path string, err error) {
 	return RoleTokenForRepo(role, repo)
-}
-
-// gitlabAPIBaseOverride reads GITLAB_API_BASE at call time (never cached), the same
-// deployment-supplied self-hosted-instance override cmd/desktoken/gitlab.go's rotation
-// path reads. Empty means GitLabForge's own default (GitLabAPIBase, gitlab.com) — unlike
-// the rotation path, ForgeFor does not REQUIRE this: rotation transmits a live PAT and a
-// wrong default would misdirect a credential, but reading through an already-resolved
-// GitLabForge to gitlab.com when nothing else was configured is the backend's own shipped
-// default behavior, not a new risk this resolver introduces.
-func gitlabAPIBaseOverride() string {
-	return strings.Trim(os.Getenv("GITLAB_API_BASE"), " \t\r\n")
 }
 
 // verifyCustodyFileMode enforces that a custody file is a regular file locked to its
