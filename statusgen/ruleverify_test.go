@@ -466,6 +466,31 @@ func TestHoldsRuleMovedRecord(t *testing.T) {
 }
 
 // regression: #8671
+func TestHoldsRuleMergedEdit(t *testing.T) {
+	// A rule changed on a side branch and merged into trunk is an edit in
+	// place: every first-parent version of the register is read, so a change
+	// that reaches trunk only through a merge is seen at the merge commit.
+	f := newRuleFix(t, map[string]string{"DR-rule-fixture-one.md": ruleRecordOne}, holdsTable("DR-rule-fixture-one/passes"))
+	landed := f.head(t)
+	runGit(t, f.root, "checkout", "-q", "-b", "side")
+	rec := filepath.Join(f.root, "docs", "streams", "decisions", "DR-rule-fixture-one.md")
+	putFile(t, rec, strings.Replace(ruleRecordOne, "rulecheck:TestRulePasses", "rulecheck:TestRuleFails", 1))
+	runGit(t, f.root, "commit", "-q", "-am", "change a landed rule's check on a side branch")
+	runGit(t, f.root, "checkout", "-q", "-")
+	putFile(t, filepath.Join(f.root, "trunk.txt"), "x\n")
+	f.commit(t, "trunk moves on")
+	runGit(t, f.root, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+	runGit(t, f.root, "update-ref", "refs/remotes/origin/main", f.head(t))
+	for _, args := range [][]string{{"--register-commit", landed}, nil} {
+		code, out, ev := f.run(t, args...)
+		mustRefuse(t, f, code, out, ev, "", "edited in place")
+		if f.ran("TestRulePasses") || f.ran("TestRuleFails") {
+			t.Fatal("a rule changed through a merge ran its check")
+		}
+	}
+}
+
+// regression: #8671
 func TestHoldsRuleTwoRecords(t *testing.T) {
 	// Two files on one trunk version carrying the same record id: the history
 	// cannot say which one is the record, so the rule is could-not-check.
