@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -446,8 +447,8 @@ func (cl *Client) serveFSRead(params json.RawMessage) (any, *wireError) {
 			var root *os.Root
 			root, err = os.OpenRoot(cl.opts.FSRoot)
 			if err == nil {
-				defer root.Close()
 				data, err = root.ReadFile(rel)
+				err = errors.Join(err, root.Close())
 			}
 		}
 	} else {
