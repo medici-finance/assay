@@ -318,6 +318,9 @@ func Evaluate(in Evaluation) Outcome {
 	if managed && unresolved {
 		return outcome(Unknown, ManagedHold)
 	}
+	if paths.platform == Windows && unresolved {
+		return outcome(Unknown, InvalidObservation)
+	}
 	if needClaimBody {
 		result = outcome(Unknown, MissingObservation)
 		result.Need.ClaimBody = true

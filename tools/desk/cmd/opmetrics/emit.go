@@ -30,9 +30,13 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/publication"
 )
 
 // SchemaVersion identifies the day-file shape. Downstream consumers select on it.
@@ -290,11 +294,29 @@ func WriteReport(root, date string, r Report) (string, []byte, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	path := DayFilePath(root, date)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", nil, fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
+	if _, err := time.Parse(time.DateOnly, date); err != nil {
+		return "", nil, err
 	}
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
+	path := DayFilePath(root, date)
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, part := range []string{"docs", "reports", "daily", date} {
+		if err := dir.Mkdir(part, 0o755); err != nil && !os.IsExist(err) {
+			return "", nil, errors.Join(err, dir.Close())
+		}
+		next, err := publication.Child(dir, part)
+		if err != nil {
+			return "", nil, errors.Join(err, dir.Close())
+		}
+		if err := dir.Close(); err != nil {
+			return "", nil, errors.Join(err, next.Close())
+		}
+		dir = next
+	}
+	err = publication.Replace(dir, "opmetrics.json", raw, 0o644, nil)
+	if err = errors.Join(err, dir.Close()); err != nil {
 		return "", nil, fmt.Errorf("writing %s: %w", path, err)
 	}
 	return path, raw, nil

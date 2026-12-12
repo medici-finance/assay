@@ -83,9 +83,9 @@ func githubReadOnly(req GitHubRequest, ad Adapters, installID, jwt string) (Cred
 	if derr != nil {
 		return Credential{}, "", false, unverifiable("read-only credential directory: "+filepath.Dir(out), derr)
 	}
-	if !dfi.IsDir() || dfi.Mode().Perm()&0o077 != 0 {
+	if err := verifyPrivatePath(filepath.Dir(out), true, dfi); err != nil {
 		return Credential{}, "", false, unverifiable(fmt.Sprintf(
-			"read-only credential directory %s must be a private (0700) directory, has %v", filepath.Dir(out), dfi.Mode()), nil)
+			"read-only credential directory %s must be a private (0700) directory, has %v", filepath.Dir(out), dfi.Mode()), err)
 	}
 	for _, p := range []string{out, PermsPath(out)} {
 		if _, err := os.Lstat(p); err == nil || !os.IsNotExist(err) {
@@ -163,21 +163,11 @@ func grantString(perms map[string]string) string {
 // writeExclusive creates path 0600 with O_CREATE|O_EXCL, which fails on ANY existing entry at
 // path, a symlink (dangling or not) included: it never replaces, truncates or writes through.
 func writeExclusive(path, content string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	st, err := writeNewPrivate(path, content)
 	if err != nil {
 		return err
 	}
-	if _, err := f.WriteString(content); err != nil {
-		_ = f.Close()
-		_ = os.Remove(path)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(path)
-		return err
-	}
-	return f.Close()
+	return verifyPrivatePath(path, false, st)
 }
 
 // RevokeInstallationToken ends an installation credential before its natural expiry

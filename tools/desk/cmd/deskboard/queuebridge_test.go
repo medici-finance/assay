@@ -111,7 +111,11 @@ ASSAY_REPO_FORGES=example-org/tracker=github
 	http.DefaultTransport = transport
 	t.Cleanup(func() { http.DefaultTransport = old })
 	boardGuard = func() error { return nil }
-	out := filepath.Join(q.Root, "observation.json")
+	scratch, err := boardScratch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(scratch, "observation.json")
 	var stdout, stderr bytes.Buffer
 	if legacyCost {
 		hdr := Header{AsOf: time.Now().UTC().Format(time.RFC3339)}
@@ -131,7 +135,7 @@ ASSAY_REPO_FORGES=example-org/tracker=github
 		return
 	}
 	args := []string{"review-queue", "--out", out, "--rate-floor", "0"}
-	feedbackPath := filepath.Join(q.Root, "feedback.json")
+	feedbackPath := filepath.Join(scratch, "feedback.json")
 	if throughput {
 		args = append(args, "--feedback-out", feedbackPath)
 	}

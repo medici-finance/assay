@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -166,23 +164,12 @@ func collectReviewQueue(feedbackPath string) (*Report, error) {
 	return &Report{value: observation, detail: summary, render: func(w io.Writer) { _, _ = fmt.Fprintln(w, summary) }}, nil
 }
 
-// Sensitive artifacts replace the destination atomically without following its
-// final symlink. CreateTemp supplies 0600 even under a permissive operator umask.
 func writeReviewObservation(path string, value any) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".review-observation-*")
+	b, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	encodeErr := json.NewEncoder(f).Encode(value)
-	closeErr := f.Close()
-	if encodeErr != nil {
-		return encodeErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(f.Name(), path)
+	return publishBoard(path, append(b, '\n'))
 }
 
 // One local policy digest for collection and frozen-depth applicability.
