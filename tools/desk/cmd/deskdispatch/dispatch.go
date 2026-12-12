@@ -649,7 +649,7 @@ func dispatch(o dispatchOpts) error {
 	// claim is RELEASED so a corrected re-run is not wedged behind a dispatcher that never
 	// dispatched. The hook is the checked form of the KUBECONFIG=/dev/null envelope every
 	// agent is otherwise asked to remember.
-	if _, herr := deskkit.RunHook(deskkit.HookBeforeRun, deskkit.HookEnv{
+	if _, herr := runLifecycleHook(deskkit.HookBeforeRun, deskkit.HookEnv{
 		RunKey: plan.claimKey, Worktree: home, Repo: repo, Role: o.kit,
 	}); herr != nil {
 		released := held.release()
@@ -2801,3 +2801,5 @@ func aliasHolderLine(showOut string) string {
 	}
 	return ""
 }
+
+var runLifecycleHook = deskkit.RunHook
