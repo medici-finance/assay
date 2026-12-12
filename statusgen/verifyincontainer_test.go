@@ -16,7 +16,8 @@ import (
 )
 
 // A concrete, well-formed digest used across these tests — 64 lowercase hex.
-const testHarnessDigest = harnessDigest
+const testHarnessDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+const harnessVersion = "v9.8.7"
 
 func testPin() harnessPin {
 	return harnessPin{
@@ -37,7 +38,7 @@ func TestVICPinValidate(t *testing.T) {
 		wantErr bool
 	}{
 		{"good digest pin", testPin(), false},
-		{"wrong registry", harnessPin{Image: "example.invalid/desk-tools", Tag: harnessVersion, Digest: harnessDigest}, true},
+		{"wrong registry", harnessPin{Image: "example.invalid/desk-tools", Tag: harnessVersion, Digest: testHarnessDigest}, true},
 		{"empty image", harnessPin{Image: "", Digest: testHarnessDigest}, true},
 		{"latest tag on image", harnessPin{Image: "ghcr.io/x/desk-tools:latest", Digest: testHarnessDigest}, true},
 		{"no digest", harnessPin{Image: harnessRepository, Tag: harnessVersion, Digest: ""}, true},
@@ -511,6 +512,21 @@ func TestVICReleasePin(t *testing.T) {
 	}
 }
 
+// regression: #8678
+func TestVICReleaseCycle(t *testing.T) {
+	old := statusgenVersion
+	t.Cleanup(func() { statusgenVersion = old })
+	statusgenVersion = "v9.8.7"
+	published := harnessPin{Image: harnessRepository, Tag: statusgenVersion, Digest: "sha256:" + strings.Repeat("a", 64)}
+	if err := published.validate(); err != nil {
+		t.Fatalf("published release pin refused: %v", err)
+	}
+	published.Tag = "v9.8.6"
+	if published.validate() == nil {
+		t.Fatal("older release accepted")
+	}
+}
+
 func TestVICReadPin(t *testing.T) {
 	root := t.TempDir()
 	writePairedVersions(t, root, "  digest: "+testHarnessDigest+"\n")
@@ -883,6 +899,12 @@ func writePairedVersions(t *testing.T, root, digestLine string) {
 		"  tag: " + harnessVersion + "\n" +
 		digestLine
 	writeFileWP10(t, filepath.Join(root, "plugins", "assay", "paired-versions.yaml"), body)
+	dir := t.TempDir()
+	installed := strings.Replace(body, digestLine, "  digest: "+testHarnessDigest+"\n", 1)
+	writeFileWP10(t, filepath.Join(dir, "paired-versions.yaml"), installed)
+	previous := harnessExecutable
+	t.Cleanup(func() { harnessExecutable = previous })
+	harnessExecutable = func() (string, error) { return filepath.Join(dir, "statusgen"), nil }
 }
 
 func writeFileWP10(t *testing.T, path, body string) {

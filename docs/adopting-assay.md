@@ -1548,11 +1548,17 @@ statusgen verifyrun --in-container --brief docs\streams\<stream>\brief-NN.md
 
 This runs `statusgen verifyrun` inside the pinned harness container (the combined
 `ghcr.io/medici-finance/assay/desk-tools` image, resolved by its **sha256 digest** from
-`paired-versions.yaml` — never a floating `latest`), with the checkout bind-mounted at `/work`, and
+the `paired-versions.yaml` installed beside `statusgen`), with the checkout bind-mounted at `/work`, and
 writes the witness back into the brief's Evidence **host-owned** (Docker Desktop maps the mount's
 ownership to you). It needs Docker Desktop with the **Linux-container backend**; the harness image is
 Linux whichever host launches it. Credentials, if a row needs them, are supplied only via
 `--env-file <path>` (the role env-file — the path, never its contents; see `containers/secrets.md`).
+
+The bootstrap and `deskinstall` place the reviewed manifest beside the binary.
+For a manual installation, put the matching trusted release's `paired-versions.yaml`
+in the same installation directory outside the reviewed checkout. Refresh both
+together. The launcher checks the installed tag against the binary and compares
+the checkout's harness entry with the installed entry before starting Docker.
 
 **Bind-mount caveats, so a could-not-run row's cause is legible:**
 - **NTFS mtime is coarse.** Nothing in this path keys a cache on mtime — the brief parse keys on

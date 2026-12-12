@@ -1,0 +1,58 @@
+{
+  "schema": "release-images-v1",
+  "version": "v1.0.98",
+  "source_revision": "a53feb25f75a6c755b13516e26b39bc9e8b64c7f",
+  "repository": "medici-finance/assay",
+  "images": [
+    {
+      "name": "desk-tools",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/medici-finance/assay/desk-tools:v1.0.98@sha256:21e910940dc518c5734733b8c8e10430a9a517749769fec5bd5ebb3d1a40bde1"
+    },
+    {
+      "name": "assay-harness",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/medici-finance/assay/assay-harness:v1.0.98@sha256:892af1a03cd40fb99aa0110fca75e40629c7d2deeb5b55f43ba80d2cc7a188f6"
+    },
+    {
+      "name": "desk-base",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/medici-finance/assay/desk-base:v1.0.98@sha256:ece10cac7cbb38978f8a57b94040a09f22d76d2ee647f89967083f4197ae773a"
+    },
+    {
+      "name": "intake-desk",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/medici-finance/assay/intake-desk:v1.0.98@sha256:722d4a7b0b619427809db57091da65f515055a7c1080d1011d9e15b238db28ae"
+    },
+    {
+      "name": "worker-desk",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/medici-finance/assay/worker-desk:v1.0.98@sha256:f384625980eb4ab73bdd81779beb0fb6e374059fc98e1c064577daa8b9780706"
+    },
+    {
+      "name": "pr-review-desk",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/medici-finance/assay/pr-review-desk:v1.0.98@sha256:a28162c8decd1742fcafd8170c0def1a93064970bac326886ca30b53c9502546"
+    },
+    {
+      "name": "verify-desk",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/medici-finance/assay/verify-desk:v1.0.98@sha256:1ff143cc99d77443ec64833db3e4b00dad4a1ae00e9ad4234dbac40b91fba428"
+    },
+    {
+      "name": "the-desk",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/medici-finance/assay/the-desk:v1.0.98@sha256:0ddbe69dcd8ae1cfbfbcac6233048527a229c3eac9b95259177b50d3b9c73362"
+    },
+    {
+      "name": "deskd",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/medici-finance/assay/deskd:v1.0.98@sha256:a22240179804c0489b0238619dee92897601b8f1e411dcf020df81ca55aec2d2"
+    },
+    {
+      "name": "verify-runner",
+      "platform": "linux/amd64,linux/arm64",
+      "ref": "ghcr.io/medici-finance/verify-runner:v1.0.98@sha256:0355cf391177868757f3fbc408ff97e6e52af8329d53b5f0e2efa6c40becd503"
+    }
+  ]
+}

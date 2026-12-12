@@ -1004,7 +1004,10 @@ class BuildInputTest(unittest.TestCase):
 
     def test_desktop_images(self):
         base = self.root / 'containers'
-        release = json.loads((base / 'k8s/release-images.json').read_text())
+        release = json.loads((base / 'release-images.json').read_text())
+        paired = (self.root / 'plugins/assay/paired-versions.yaml').read_text()
+        tags = set(re.findall(r'(?m)^  tag: (v[0-9.]+)$', paired))
+        self.assertEqual(tags, {release['version']}, 'desktop images must follow the paired release')
         compose = (base / 'compose.yaml').read_text()
         refs = {row['name']: row['ref'] for row in release['images'] if row['name'].endswith('-desk')}
         self.assertEqual(len(refs), 5)

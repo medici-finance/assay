@@ -119,7 +119,7 @@ func (e *RunnerEntry) verifyExecutable() error {
 	if err != nil {
 		return deskkit.Unverifiable("runner table: cannot read executable", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0) {
 		return deskkit.Refused("runner table: expected a regular executable")

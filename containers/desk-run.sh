@@ -122,7 +122,7 @@ abspath() {
 
 # --- argument parsing --------------------------------------------------------
 desk=""
-release="v1.0.52"
+release="v1.0.98"
 version=$release
 dry_run=0
 attach=0
@@ -229,14 +229,14 @@ if [ "$attach" -eq 1 ] && { [ "$pem_set" -eq 1 ] || [ "$env_set" -eq 1 ]; }; the
 fi
 
 # Standalone copy of the reviewed linux/amd64 release pins. The release
-# check compares this map and Compose to k8s/release-images.json.
+# check compares this map and Compose to release-images.json.
 [ "$version" = "$release" ] || die 2 "$prog: --version must match pinned release $release"
 case $desk in
-  intake-desk) digest=sha256:16b5e263591ae279c273128a9c423dea7ed3572b0f501eea9ce80395ee3962fa ;;
-  worker-desk) digest=sha256:25f7be893ff5d3135cbea26cbfb9d1a0fcb356e92397f42030f9d9bbf4fcd6c5 ;;
-  pr-review-desk) digest=sha256:a0882bbb50cbc14ec4631d70415ebbcd02f7f9c736fb0395095991b1eb3eb68c ;;
-  verify-desk) digest=sha256:906d3487ae40858ca527af023b1f7443c6fc52d3c3afa771f9c6ba3c2e15423c ;;
-  the-desk) digest=sha256:c957dd21f3a132d63a8d16ee2bb60633f45357181b5f599b6dbf3ef9b6a4ce1e ;;
+  intake-desk) digest=sha256:722d4a7b0b619427809db57091da65f515055a7c1080d1011d9e15b238db28ae ;;
+  worker-desk) digest=sha256:f384625980eb4ab73bdd81779beb0fb6e374059fc98e1c064577daa8b9780706 ;;
+  pr-review-desk) digest=sha256:a28162c8decd1742fcafd8170c0def1a93064970bac326886ca30b53c9502546 ;;
+  verify-desk) digest=sha256:1ff143cc99d77443ec64833db3e4b00dad4a1ae00e9ad4234dbac40b91fba428 ;;
+  the-desk) digest=sha256:0ddbe69dcd8ae1cfbfbcac6233048527a229c3eac9b95259177b50d3b9c73362 ;;
 esac
 image="$registry/$desk:$release@$digest"
 

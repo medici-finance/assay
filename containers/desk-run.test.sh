@@ -100,9 +100,9 @@ combined() { cat "$tmp/out" "$tmp/err"; }
 docker_calls() { wc -l <"$log" | tr -d ' '; }
 
 pin() {
-  sed -n 's/.*"ref": "\(ghcr.io[^"]*\)".*/\1/p' "$here/k8s/release-images.json" | grep -F "/$1:"
+  sed -n 's/.*"ref": "\(ghcr.io[^"]*\)".*/\1/p' "$here/release-images.json" | grep -F "/$1:"
 }
-release=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' "$here/k8s/release-images.json")
+release=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' "$here/release-images.json")
 
 # expect <desk> : the exact command secrets.md section 4.1 prescribes.
 expect() {

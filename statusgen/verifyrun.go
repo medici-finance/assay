@@ -2546,8 +2546,8 @@ Flags:
                     the host — the supported execution-witness runner on Windows,
                     where a native pipefail bash is unreliable (#1418). Reads the
                     image (digest-pinned, never latest) from the harness block of
-                    plugins/assay/paired-versions.yaml and REFUSES fail-closed on an
-                    unpinned/placeholder digest. Bind-mounts the checkout at /work,
+                    paired-versions.yaml beside statusgen and requires agreement with
+                    plugins/assay/paired-versions.yaml. Mounts the checkout at /work,
                     maps --user to the host uid:gid (POSIX) so Evidence lands
                     host-owned, and passes ONLY --env-file through for credentials.
   --rule51          rule-51 lane (docs/brief-rules.md rule 51): for a row whose command

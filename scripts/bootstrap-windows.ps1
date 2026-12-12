@@ -50,8 +50,9 @@ $platformKey = "windows-$Arch"
 if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
   throw "REFUSED: manifest not found at $ManifestPath -- cannot resolve the pinned sha256 for $platformKey"  # guard:resolve
 }
-$manifestLines = @(Get-Content -LiteralPath $ManifestPath -ErrorAction Stop)
-if ($manifestLines.Count -eq 0) {
+$manifestBytes = [IO.File]::ReadAllBytes($ManifestPath)
+$manifestLines = @([Text.Encoding]::UTF8.GetString($manifestBytes) -split "\r?\n")
+if ($manifestBytes.Length -eq 0) {
   throw "REFUSED: manifest at $ManifestPath is empty -- cannot resolve the pinned sha256 for $platformKey"  # guard:resolve
 }
 $blockStart = -1
@@ -120,6 +121,8 @@ Move-Item -Force $tmp (Join-Path $Dest $asset)
 # statusgen-windows-<arch>.exe to exist under $Dest); additionally place a bare `statusgen.exe`
 # copy so the three-command install target -- `statusgen --version` resolving by name -- holds.
 Copy-Item -Force (Join-Path $Dest $asset) (Join-Path $Dest 'statusgen.exe')
+# Keep the same reviewed bytes beside the launcher for in-container runs.
+[IO.File]::WriteAllBytes((Join-Path $Dest 'paired-versions.yaml'), $manifestBytes)
 Write-Host "bootstrapped $asset $Tag sha256:$Sha256 -> $Dest"
 
 # --- Write the user PATH entry, idempotently -------------------------------------------------------

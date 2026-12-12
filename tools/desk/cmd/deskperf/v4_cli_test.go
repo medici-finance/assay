@@ -27,6 +27,13 @@ func buildV4CLI(t *testing.T) string {
 		t.Fatal(e)
 	}
 	base := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "USERPROFILE=" + os.Getenv("USERPROFILE"), "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "KUBECONFIG=" + os.DevNull}
+	// CI warms a job-local cache outside HOME. Preserve only the cache paths
+	// needed by go env so the offline child sees the same modules as the shard.
+	for _, key := range []string{"GOPATH", "GOMODCACHE", "GOCACHE"} {
+		if value := os.Getenv(key); value != "" {
+			base = append(base, key+"="+value)
+		}
+	}
 	if systemRoot := os.Getenv("SystemRoot"); systemRoot != "" {
 		base = append(base, "SystemRoot="+systemRoot)
 	}

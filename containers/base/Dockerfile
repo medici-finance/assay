@@ -256,7 +256,7 @@ RUN set -eux; \
 # is NOT redistributed inside this public image; this script installs it into
 # the persistent /work volume (via the npm prefix set below) so it persists
 # across restarts. See containers/README.md for the licence decision.
-COPY containers/base/package.json containers/base/package-lock.json /opt/assay/agent-cli/
+COPY --chmod=0644 containers/base/package.json containers/base/package-lock.json /opt/assay/agent-cli/
 COPY --chmod=0755 containers/base/install-agent-cli.sh /usr/local/bin/install-agent-cli
 
 # Persistent working state lives on /work. Route $HOME and the XDG / toolchain

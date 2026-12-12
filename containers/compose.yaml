@@ -22,7 +22,7 @@
 # containers/desk.env.example names the variables with placeholder values only.
 #
 # Host inputs (all optional; the defaults match desk-run.sh):
-# Images are fixed to k8s/release-images.json, including the digest.
+# Images are fixed to release-images.json, including the digest.
 #   ASSAY_DESK_ENV_FILE      the model env-file (default: $XDG_CONFIG_HOME/assay/desk.env)
 #   ASSAY_DESK_PEM_FILE_DIR  directory holding one <desk-name>.pem per desk
 #                            (default: $XDG_CONFIG_HOME/assay, itself defaulting to $HOME/.config)
@@ -47,7 +47,7 @@ x-desk-common: &desk-common
 services:
   intake-desk:
     <<: *desk-common
-    image: ghcr.io/medici-finance/assay/intake-desk:v1.0.52@sha256:16b5e263591ae279c273128a9c423dea7ed3572b0f501eea9ce80395ee3962fa
+    image: ghcr.io/medici-finance/assay/intake-desk:v1.0.98@sha256:722d4a7b0b619427809db57091da65f515055a7c1080d1011d9e15b238db28ae
     secrets:
       - source: intake-desk-pem
         target: /run/secrets/assay/app.pem
@@ -56,7 +56,7 @@ services:
 
   worker-desk:
     <<: *desk-common
-    image: ghcr.io/medici-finance/assay/worker-desk:v1.0.52@sha256:25f7be893ff5d3135cbea26cbfb9d1a0fcb356e92397f42030f9d9bbf4fcd6c5
+    image: ghcr.io/medici-finance/assay/worker-desk:v1.0.98@sha256:f384625980eb4ab73bdd81779beb0fb6e374059fc98e1c064577daa8b9780706
     secrets:
       - source: worker-desk-pem
         target: /run/secrets/assay/app.pem
@@ -65,7 +65,7 @@ services:
 
   pr-review-desk:
     <<: *desk-common
-    image: ghcr.io/medici-finance/assay/pr-review-desk:v1.0.52@sha256:a0882bbb50cbc14ec4631d70415ebbcd02f7f9c736fb0395095991b1eb3eb68c
+    image: ghcr.io/medici-finance/assay/pr-review-desk:v1.0.98@sha256:a28162c8decd1742fcafd8170c0def1a93064970bac326886ca30b53c9502546
     secrets:
       - source: pr-review-desk-pem
         target: /run/secrets/assay/app.pem
@@ -74,7 +74,7 @@ services:
 
   verify-desk:
     <<: *desk-common
-    image: ghcr.io/medici-finance/assay/verify-desk:v1.0.52@sha256:906d3487ae40858ca527af023b1f7443c6fc52d3c3afa771f9c6ba3c2e15423c
+    image: ghcr.io/medici-finance/assay/verify-desk:v1.0.98@sha256:1ff143cc99d77443ec64833db3e4b00dad4a1ae00e9ad4234dbac40b91fba428
     secrets:
       - source: verify-desk-pem
         target: /run/secrets/assay/app.pem
@@ -83,7 +83,7 @@ services:
 
   the-desk:
     <<: *desk-common
-    image: ghcr.io/medici-finance/assay/the-desk:v1.0.52@sha256:c957dd21f3a132d63a8d16ee2bb60633f45357181b5f599b6dbf3ef9b6a4ce1e
+    image: ghcr.io/medici-finance/assay/the-desk:v1.0.98@sha256:0ddbe69dcd8ae1cfbfbcac6233048527a229c3eac9b95259177b50d3b9c73362
     secrets:
       - source: the-desk-pem
         target: /run/secrets/assay/app.pem
