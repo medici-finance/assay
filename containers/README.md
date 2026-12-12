@@ -265,9 +265,13 @@ Instead the base installs the Node runtime and ships
 across container restarts without ever living in an image layer:
 
 ```sh
-install-agent-cli            # installs the default CLI package @ latest
-AGENT_CLI_VERSION=x.y.z install-agent-cli   # pin a version
+install-agent-cli
 ```
+
+The installer uses the exact version and integrity hashes in
+`containers/base/package-lock.json`. It refuses conflicting package and version
+overrides. Update `package.json` and the lock together when upgrading the CLI.
+The installer disables lifecycle scripts and installs the verified Linux binary.
 
 If the CLI's terms later permit redistribution in a public image, this can move
 to a baked install; the persistent-`/work` fallback is the conservative choice

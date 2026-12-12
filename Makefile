@@ -51,7 +51,7 @@ INSTALL_DIR  := /opt/desk-tools/bin
 MANIFEST        := $(INSTALL_DIR)/MANIFEST.sha256
 LEGACY_MANIFEST := $(DESK_DIR)/MANIFEST.sha256
 
-SHA      := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+SHA      := $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 BUILT_AT := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS  := -X $(DESK_PKG).SourceSHA=$(SHA) -X $(DESK_PKG).BuiltAt=$(BUILT_AT)
 
