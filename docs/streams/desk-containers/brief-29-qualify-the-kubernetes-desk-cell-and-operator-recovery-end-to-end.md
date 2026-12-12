@@ -2,15 +2,15 @@
 brief: assay:assay:desk-containers:29
 title: Qualify the Kubernetes desk cell and operator recovery end to end
 why: Only a complete five-role and recovery proof can establish that the new Kubernetes profile preserves authority, useful work and the existing efficiency gains.
-wave: 13
-depends: ["desk-containers/28", "desk-containers/27", "desk-containers/18", "desk-containers/20"]
+wave: 14
+depends: ["desk-containers/28", "desk-containers/27", "desk-containers/18", "desk-containers/20", "graph-execution/45", "graph-execution/25"]
 unblocks: ["cell-api/07", "cell-api/05"]
 effort: M
 gate: human
 risk: {regulatory: no, customer: no, irreversible: yes, sensitive-data: yes}
 issues: []
 schema: brief-v2
-version: 6
+version: 7
 authored: 2026-10-20 by Assay architecture authoring session
 sources:
   - https://github.com/medici-finance/assay/issues/3669
@@ -156,6 +156,44 @@ Read the [instance contract](../../proposals/non-ci-architecture/30-desk-instanc
 
 - **Instance amendment:** Extend independent journey qualification to two heterogeneous workers and three reviewers, approximate role work pacing across two repositories, paused-peer preservation, divide-not-duplicate reviews and overlapping replacement with busy child/unknown-effect controls. Preserve all effective credential/RBAC/network, operator restart, rollback, attribution and zero-idle-launch checks. Production adapter fixture proof and separately authorized witnessed cluster proof remain distinct.
 
+## Qualify one brief through the two container roles
+
+Within the existing authorized disposable run, drive one synthetic brief through the
+worker and independent reviewer using their normal entrypoints. Require a draft, a
+review finding, a repaired head, a fresh independent review and green required CI.
+The ready transition follows graph-execution/25 §Ready transition (the maintainer's ruling on
+#8598). The read-only controller asks the worker to mark the enrolled PR ready and holds no
+worker credential. The worker rechecks enrollment, independent approval of the current head
+against the recorded base, and required CI for that head before it acts. The reviewer owns
+approval. Missing or stale evidence keeps the PR in draft, with the reason and its owner on
+the board. Exercise a human merge checkpoint with the fixture forge. Record the two acting
+principals, reviewed base/head, CI subject, ready actor and landing revision in the
+qualification report. The ready actor is the actor the forge records on the PR's
+ready-for-review event, read back from the forge after the act, never the worker's own
+report of it. It must be the worker App, through `deskflip` under the worker loop as
+graph-execution/25 §Ready transition specifies; a ready event recorded under the reviewer
+App or any other identity fails the journey. Workers, reviewers and
+the controller cannot merge the fixture PR. The qualification profile carries the operator's
+credential-separated record that graph-execution/25 §Ready transition requires, alongside the
+enrollment entry for the synthetic brief's repo-relative path. The journey checks both before
+the worker calls `deskflip`. Without the record, `deskflip` refuses the worker caller before
+minting anything. The journey asserts that refusal, then records the separated profile and
+retries; the ready step is never qualified on a profile that lacks the record. The worker's
+recheck is a `depends:` prerequisite of this brief. If the selected profile still lacks it, W1 and row 4 exit
+non-zero and the report names the gap against graph-execution/25; the ready step is never
+recorded as qualified without it.
+
+Give the landed change one named consumer with a runnable contract test. First show its
+dependency hold. After landing, bind the passing producer evidence to the landing revision,
+first parent, consumer and allowed use. Show the receipt at worker pickup and run the first
+consumer test against that delivery. Record dispatch and test outcome separately. A stale
+receipt or a receipt for a different consumer must leave pickup held. Keep an unrelated
+release qualification visibly pending throughout. Report each outcome separately so
+a successful two-role handoff is reusable evidence while the five-role, recovery and
+adoption obligations retain their own results. If the selected profile lacks the receipt
+or pickup capability, record that gap against graph-execution/45, which owns the
+receipt, its holds and the pickup recheck, and leave this journey unqualified.
+
 ## Verify
 
 The real-profile row is deliberately a separate gate. An offline-only result is useful but
@@ -174,9 +212,10 @@ coverage. These inputs are future implementation-verification evidence, not clai
 | 1 | check +flow +mutation | `sh containers/k8s/qualify.sh --offline --suite lifecycle` | exit 0; actual operator/adapter fixture proves five roles, immutable execution identity and disconnect/restart recovery; planted duplicate-launch/old-UID acceptance fails |
 | 2 | check +flow +mutation | `sh containers/k8s/qualify.sh --offline --suite authority-recovery` | exit 0; production-code fake-API paths hold missing/unknown authority and old execution; planted ambient-target fallback, stop-on-delete assumption or direct publisher bypass fails |
 | 3 | check +flow +mutation | `sh containers/k8s/qualify.sh --offline --suite efficiency` | exit 0; matched role fixtures preserve policy/coverage, zero idle/reconnect model calls and bounded work; duplicate usage, recursive finish scan or required-read removal fails |
-| 4 | gate:human +flow +mutation +dereference | `sh containers/k8s/qualify.sh --kubeconfig "$ASSAY_DISPOSABLE_KUBECONFIG" --context "$ASSAY_DISPOSABLE_CONTEXT" --allow-cluster-queries --suite real-profile` | exit 0 only with explicit authorization, kubeconfig/context, receipt-bound API/TLS identity and complete independent evidence; real terminal, transcript/API/node/downstream log custody (including denied readers and planted shared-log leakage), hostile containment, reschedule, partition, CNPG restore and fenced rollback satisfy operator-declared objectives. Missing target/evidence holds; no production or default context contact |
+| 4 | gate:human +flow +mutation +dereference | `sh containers/k8s/qualify.sh --kubeconfig "$ASSAY_DISPOSABLE_KUBECONFIG" --context "$ASSAY_DISPOSABLE_CONTEXT" --allow-cluster-queries --suite real-profile` | exit 0 only with explicit authorization, kubeconfig/context, receipt-bound API/TLS identity and complete independent evidence; real terminal, transcript/API/node/downstream log custody (including denied readers and planted shared-log leakage), hostile containment, reschedule, partition, CNPG restore and fenced rollback satisfy operator-declared objectives. The worker-review-handoff journey records the same ready-actor, pickup and first-consumer-test observations as W1, bound to this run's role executions; the ready actor is read from the forge's ready-for-review event and must be the worker App. Missing target/evidence holds; no production or default context contact |
 | 5 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief desk-containers/29 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0 only for the named landed delivery and its first parent; record exact corroborated/disproved/unchecked counts, 0 disproved; unchecked required consumers stay held and omitted consumers remain a review obligation |
 | I1 | check +flow +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && go -C tools/desk test -count=1 -v ./cmd/cellctl/ -run '^TestDeskInstancesJourney$' > "$o" 2>&1 && grep -F -- '--- PASS: TestDeskInstancesJourney ' "$o")` | Named test executes (zero matching tests is not a pass); Production-path disposable fixture traverses desired population → supervisor → fake Kubernetes → claims/capacity → instance/API status and replacement. Mutation: duplicate one review assignment, permanently omit observed draining work from the estimate or resume a paused peer makes the journey fail. Actual activation additionally requires the existing independent effective-profile proof. |
+| W1 | check +flow +mutation | `sh containers/k8s/qualify.sh --offline --suite worker-review-handoff` | exit 0. The named journey exercises production entrypoints with fake providers. The fake forge records the actor of the ready-for-review event, and that actor must be the worker App, after the worker's own recheck; a ready event recorded under the reviewer App, or a worker call that presents the `review-desk` loop or a reviewer credential, makes the suite exit non-zero. A ready act by the controller or reviewer principal, a ready act by the worker with no controller request, a ready act by the worker on an unenrolled PR, an approval authored by the worker principal, an approval of an earlier head or base, or missing or stale required CI, makes the suite exit non-zero; in each of those cases the PR stays draft with its reason on the work record. A profile without the worker's recheck also exits non-zero. A profile without the operator's credential-separated record must refuse the worker caller before any credential is minted, with the PR left in draft; if that refusal is missing, the suite exits non-zero. A wrong-consumer receipt or moved review subject prevents pickup. The valid case records one pickup and the first consumer test result. Row 4 repeats this journey on the authorized profile and binds the observations to its role executions. |
 
 ## Pre-mortem
 
