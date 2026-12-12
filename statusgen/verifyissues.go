@@ -1920,7 +1920,9 @@ func closeVerifyFlipPlanFor(root, briefID string, now time.Time, adjudication *v
 // (entries split at live column-0 `### ` headings, text before the first
 // heading the first entry) is not read at all, when that marker's bold is
 // exactly **VERIFY: PASS**, no verify verdict whose value is not PASS (any
-// value, in any form) follows it anywhere and its heading surely renders. That entry and everything after it
+// value, in any form) follows it anywhere, its heading surely renders, and
+// no row of the run the latest PASS credits lies above that heading
+// (heldPassRunBelow). That entry and everything after it
 // are read in full; the rules below decide every Evidence 3d does not admit.
 //
 // Otherwise supersession is inferred at ONE granularity only (#1894,

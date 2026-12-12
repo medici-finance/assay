@@ -1790,6 +1790,18 @@
       "new": "for e := 1; e < len(starts); e++ {"
     },
     {
+      "name": "3d: off the flip read, a strict PASS entry supersedes the run recorded above its heading",
+      "file": "heldscope.go",
+      "old": "\t\tinLatest := heldPassRunBelow\n",
+      "new": "\t\tinLatest := func(string) bool { return true }\n"
+    },
+    {
+      "name": "3d: a PASS with no selectable run supersedes nothing off the flip read",
+      "file": "heldscope.go",
+      "old": "\tif _, err := flipLatestPass(evidence); err != nil {\n\t\treturn true\n",
+      "new": "\tif _, err := flipLatestPass(evidence); err != nil {\n\t\treturn false\n"
+    },
+    {
       "name": "3d: the autoflip drops superseded holds without the witness check",
       "file": "verifyissues.go",
       "old": "\t\trefusals = superseded\n",

@@ -210,10 +210,16 @@ import (
 //     full strength by every rule above: no wording is exempted, and a hold
 //     there refuses as always. A loose PASS (plain "VERIFY: PASS", a marker
 //     with a note inside the bold, a marker in a quote or a list item)
-//     supersedes nothing. On the flip read (latestRun true) 3d also needs
-//     every Date/Runner row of the run verifyflip credits to lie under the
-//     superseding heading (heldWitnessInLatest), so rows above it that the
-//     witness check counts as that run's are never dropped. Every consumer
+//     supersedes nothing. 3d also needs every Date/Runner row of the run
+//     verifyflip credits for the latest PASS to lie under the superseding
+//     heading (heldWitnessInLatest), so rows above it that the witness check
+//     counts as that run's are never dropped: the latest run is read at full
+//     strength. On the flip read (latestRun true) that run must be
+//     selectable; on every other read a PASS with no selectable run has no
+//     credited row above the heading, and 3d stands (heldPassRunBelow). A
+//     strict PASS entry that only closes a run recorded above its heading
+//     supersedes nothing, so the rules that read that run (the human-gate
+//     witness route, #7901) decide. Every consumer
 //     reads 3d: the verify-gate card, the sign-off act and awaiting bucket,
 //     close-verify (and the verify-gate-close workflow that runs it), the
 //     acceptance-route signal list, verifyflip and the reconcile fold. The
@@ -2051,14 +2057,38 @@ func heldScanScope(evidence string, latestRun bool) heldScope {
 	// where rules 3a to 3c apply it is the same last entry and 3d only
 	// widens what they drop to everything before it.
 	if heldPassRule {
-		// On the flip read the run verifyflip credits must also lie under the
-		// superseding heading (heldWitnessInLatest, as for 3c): rows above it
-		// that the witness check counts as this run's are not superseded by it.
-		if from, ok := heldPassSupersedes(lines, live, inFence, html, starts); ok && (!latestRun || heldWitnessInLatest(evidence)) {
+		// The run the latest PASS credits must lie under the superseding
+		// heading (heldWitnessInLatest, as for 3c): rows above it that the
+		// witness check counts as this run's are that run, read at full
+		// strength, never superseded by it. On the flip read the run must be
+		// one verifyflip selects; on every other read a PASS with no
+		// selectable run leaves nothing above the heading to credit
+		// (heldPassRunBelow).
+		inLatest := heldPassRunBelow
+		if latestRun {
+			inLatest = heldWitnessInLatest
+		}
+		if from, ok := heldPassSupersedes(lines, live, inFence, html, starts); ok && inLatest(evidence) {
 			scope.pass = from
 		}
 	}
 	return scope
+}
+
+// heldPassRunBelow is rule 3d's run check on the reads with no witness check
+// (the card, close-verify, the sign-off act and awaiting bucket, the
+// acceptance-route signals): when flipLatestPass selects a run for the latest
+// PASS, every row of it must lie under the superseding heading
+// (heldWitnessInLatest), so a strict PASS entry that only closes a run
+// recorded above its heading (a witness table, then a heading and a bare
+// marker) supersedes nothing and the rules that read that run, such as the
+// human-gate witness route (#7901), decide. When no run is selectable there
+// is no credited row above the heading to drop, and 3d stands as before.
+func heldPassRunBelow(evidence string) bool {
+	if _, err := flipLatestPass(evidence); err != nil {
+		return true
+	}
+	return heldWitnessInLatest(evidence)
 }
 
 // heldPassRule turns rule 3d on. It is always true in the binary; it is a

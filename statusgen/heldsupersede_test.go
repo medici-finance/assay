@@ -359,6 +359,37 @@ func TestHeldNonPassVerdict(t *testing.T) {
 	}
 }
 
+// TestHeldSupersedeRunAbove: a strict PASS entry that only closes a run
+// recorded above its own heading (a dated witness table, then the heading and
+// a bare marker) supersedes nothing on any read: that run is the latest run,
+// read at full strength, so the earlier hold stays read and every read
+// answers as with 3d off. The control moves the same table under the heading.
+// regression: #7901
+func TestHeldSupersedeRunAbove(t *testing.T) {
+	early := sdEarlier["prose hold"]
+	above := early + sdHead + sdRow1 + "\n### Re-run — 2026-07-11\n\n**VERIFY: PASS**\n"
+	if _, err := flipLatestPass(above); err != nil {
+		t.Fatalf("fixture: verifyflip selects no run, so this case does not test the run check: %v", err)
+	}
+	for _, latestRun := range []bool{false, true} {
+		if got := heldScanScope(above, latestRun).pass; got >= 0 {
+			t.Errorf("latestRun=%v: rule 3d named a superseding entry at line %d over a run above its heading", latestRun, got+1)
+		}
+	}
+	on := sdReads(above)
+	var off map[string]bool
+	sdWithout3d(func() { off = sdReads(above) })
+	for read, held := range on {
+		if held != off[read] {
+			t.Errorf("run above: %s held=%v with 3d on, %v with it off", read, held, off[read])
+		}
+		if read != "verifyflip read" && !held {
+			t.Errorf("run above: %s admitted the earlier hold", read)
+		}
+	}
+	sdExpect(t, "control: run below", early+sdLatest, false)
+}
+
 // TestHeldSupersedeBoundaryDoubt: a superseding heading the page may not
 // draw (an element left open before it) supersedes nothing.
 func TestHeldSupersedeBoundaryDoubt(t *testing.T) {
