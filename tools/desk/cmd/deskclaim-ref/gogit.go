@@ -110,7 +110,13 @@ func newForgeStore(repo, tokenFile string, readOrigin func() (string, error)) (d
 	if err != nil {
 		return nil, err
 	}
-	if host == "" || !strings.EqualFold(host, originHost) {
+	// SSH has its own port. Match its resolved hostname and retain the
+	// operator's HTTPS port for the actual claim request.
+	checkHost := host
+	if deskkit.IsSSHTransport(origin) {
+		checkHost, _, _ = strings.Cut(host, ":")
+	}
+	if checkHost == "" || !strings.EqualFold(checkHost, originHost) {
 		return nil, fmt.Errorf("claim origin differs from the approved host for %s", repo)
 	}
 	token, err := claimToken(tokenFile, kind)

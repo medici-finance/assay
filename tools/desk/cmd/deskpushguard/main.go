@@ -1,14 +1,13 @@
 // Command deskpushguard is a git pre-push hook that refuses a push to a branch
 // whose PR is MERGED or CLOSED. It reads the pre-push hook's stdin ref lines, queries
-// gh for each branch's PR state, and exits non-zero only on positive MERGED/CLOSED
-// confirmation. Fail-OPEN: any ambiguity or error allows the push. This inverts the
-// desk-tools fail-closed convention.
+// gh for each branch's PR state, and refuses positive MERGED/CLOSED results.
+// Authenticated deskgit pushes also require a conclusive PR lookup.
 //
 // A PR lookup has three outcomes, never two: a PR found, positively no PR, or LOOKUP-FAILED
 // (#8022). When the `gh pr view` lookup fails, or answers empty, unparseable, with no state,
-// or with an open state and no PR number, the push is still allowed for now, but the guard
+// or with an open state and no PR number, only a standalone push may continue. The guard
 // prints a LOOKUP-FAILED notice and audits it as could-not-check: a lookup that did not run is
-// never reported the way a clean "no PR" result is. Fallback lookup and exit 6 come later.
+// never reported the way a clean "no PR" result is.
 //
 // It ALSO refuses a push that introduces a new register entry (docs/streams/findings/ or
 // docs/streams/intake/) whose `id:` frontmatter collides with an entry already present on
@@ -44,6 +43,7 @@
 //
 // Environment:
 //
+//	DESKPUSHGUARD_REQUIRE_LOOKUP=1  stop if gh cannot establish PR state
 //	DESKPUSHGUARD_OFF=1        skip the check (with stderr warning)
 //	DESKPUSHGUARD_FAKE_STATE=X  fake the gh response (testing only)
 //	DESKPUSHGUARD_SCAN_OVERRIDE=<why>  audited override of an overridable outbound-check
@@ -140,12 +140,16 @@ func run(args []string, stdin io.Reader, stderr io.Writer) int {
 		refs = append(refs, ref)
 	}
 
+	requireLookup := os.Getenv("DESKPUSHGUARD_REQUIRE_LOOKUP") == "1"
+	if requireLookup && (sc.Err() != nil || len(refs) == 0) {
+		return deskkit.ExitUnverifiable
+	}
 	if len(refs) == 0 {
 		return deskkit.ExitOK
 	}
 
 	// DESKPUSHGUARD_OFF escape hatch.
-	if os.Getenv("DESKPUSHGUARD_OFF") == "1" {
+	if !requireLookup && os.Getenv("DESKPUSHGUARD_OFF") == "1" {
 		for _, ref := range refs {
 			fmt.Fprintf(stderr, "deskpushguard: DESKPUSHGUARD_OFF=1 — skipping guard for branch %s\n", ref.branch)
 		}
@@ -175,19 +179,28 @@ func run(args []string, stdin io.Reader, stderr io.Writer) int {
 		collisions = append(collisions, cs...)
 	}
 
-	// Derive repo from remote URL. Fail-OPEN: if we can't parse the remote, skip the
+	// Standalone hooks skip the lookup on an unparseable remote. Desk pushes require the
 	// MERGED/CLOSED PR-state check (it needs gh+repo), but still enforce any register-id
 	// collision already found above.
 	var blocked []blockedRef
 	var lookupFailed []uncheckedRef
 	repo, err := deriveRepo(remoteURL, remoteName)
 	if err != nil {
+		if requireLookup {
+			_, _ = fmt.Fprintln(stderr, "deskpushguard: unable to identify the PR repository")
+			return deskkit.ExitUnverifiable
+		}
 		fmt.Fprintf(stderr, "deskpushguard: cannot derive repo from remote %q: %v — skipping PR-state check (fail-open)\n", deskkit.RedactRemoteUserinfo(remoteURL), err)
 	} else {
 		// Check each ref.
 		for _, ref := range refs {
 			info, err := fetchPR(repo, ref.branch)
 			if err != nil {
+				if requireLookup {
+					auditLookupFailed(stderr, []uncheckedRef{{branch: ref.branch, reason: err.Error()}})
+					_, _ = fmt.Fprintln(stderr, "deskpushguard: LOOKUP-FAILED, authenticated push requires a completed PR lookup")
+					return deskkit.ExitUnverifiable
+				}
 				// LOOKUP-FAILED (#8022): the PR lookup failed, so the
 				// merged/closed check did not run. Still allowed for now, but announced as a
 				// non-pass and audited as could-not-check — never the silence of "no PR".
@@ -487,7 +500,7 @@ func parseRepo(url string) (string, error) {
 // the caller treats as a pass. (nil, nil) comes only from gh's own "no pull requests found".
 func fetchPR(repo, branch string) (*prInfo, error) {
 	// Testing seam: DESKPUSHGUARD_FAKE_STATE overrides gh invocation.
-	if fake := os.Getenv("DESKPUSHGUARD_FAKE_STATE"); fake != "" {
+	if fake := os.Getenv("DESKPUSHGUARD_FAKE_STATE"); fake != "" && os.Getenv("DESKPUSHGUARD_REQUIRE_LOOKUP") != "1" {
 		if fake == "NONE" {
 			return nil, nil
 		}

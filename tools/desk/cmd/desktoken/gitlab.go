@@ -23,23 +23,6 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// gitlabAPIBase returns the explicitly-configured GitLab REST v4 base URL and whether it was
-// set. GitLab Enterprise is self-hosted, so there is no universal host the way GitHub has
-// api.github.com; the deployment supplies its own via GITLAB_API_BASE (e.g.
-// https://gitlab.example.com/api/v4; gitlab.com's SaaS base is https://gitlab.com/api/v4).
-//
-// There is deliberately NO default. Rotation transmits the role's live PAT in a PRIVATE-TOKEN
-// header, so silently falling back to gitlab.com would send a self-hosted deployment's
-// credential to a public SaaS endpoint the moment it forgot to configure its host. An unset
-// base reaches the provider empty, and the provider refuses before first contact.
-//
-// Read at call time (not a package-level var) so a test — or a shell — that sets the env var
-// after process start still takes effect.
-func gitlabAPIBase() (string, bool) {
-	v := strings.TrimSpace(os.Getenv("GITLAB_API_BASE"))
-	return v, v != ""
-}
-
 // gitlabRotateLockPath is the per-role serialisation file that guards one custody file's
 // read→rotate→write-verify sequence (the provider's credential.GitLabRotateLockPath). It is
 // deliberately NOT the custody file: the write lands by rename, which would orphan a lock held
@@ -139,7 +122,15 @@ func cmdGitLabRotate(role string, ac *auditCtx, rotate bool, clients ...*http.Cl
 	}
 	ac.role = role
 
-	base, _ := gitlabAPIBase()
+	var base string
+	if rotate {
+		var err error
+		raw := os.Getenv("GITLAB_API_BASE")
+		base, err = deskkit.ApprovedGitLabAPIBase(raw)
+		if err != nil {
+			return err
+		}
+	}
 	cred, err := credential.GitLab(credential.GitLabRequest{
 		Role:     role,
 		Paths:    deskkit.CredentialPaths(),

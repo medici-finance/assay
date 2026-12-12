@@ -199,6 +199,9 @@ func runCreate(cmd *cobra.Command, set *cli.Set, stdout, stderr io.Writer) int {
 		}
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
+			if !avatarsOnly {
+				_, _ = fmt.Fprintln(stderr, "GITLAB_TOKEN must be set for live provisioning after the GitLab origin is configured")
+			}
 			return cli.ExitUsage
 		}
 		if err := cmd.Flags().Set("gitlab-url", approved); err != nil {

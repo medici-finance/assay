@@ -753,7 +753,7 @@ func cmdPush(args []string) (err error) {
 	env = append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0="+os.DevNull)
 	out, perr := runGitWithEnv(dir, env, pushArgs...)
 	if perr != nil {
-		return deskkit.Unverifiable("git push failed", nil)
+		return deskkit.Unverifiable(pushFailure(out, perr), nil)
 	}
 	// Audit records role/repo/branch and the effective origin URL — never the token or its
 	// path's contents. deskkit.RedactRemoteUserinfo masks any userinfo in the echoed URL.
@@ -1084,4 +1084,22 @@ func exactRepoPath(p string) (string, error) {
 		return "", fmt.Errorf("expected exactly owner/repo, got %q", deskkit.RedactRemoteUserinfo(p))
 	}
 	return parts[0] + "/" + parts[1], nil
+}
+
+// Preserve the reason for a failed push without copying remote text, raw URLs,
+// helper arguments, or other arbitrary child output into the diagnostic.
+var passwordPrompt = regexp.MustCompile(`Password for 'https?://<redacted>@[A-Za-z0-9._-]+(:[0-9]+)?'`)
+
+func pushFailure(porcelain string, err error) string {
+	message := err.Error()
+	if prompt := passwordPrompt.FindString(message); prompt != "" {
+		return "git push failed: " + prompt + " unavailable"
+	}
+	detail := strings.ToLower(porcelain + " " + message)
+	for _, reason := range []string{"non-fast-forward", "fetch first", "protected branch", "remote rejected", "authentication failed", "certificate verification failed", "could not resolve host"} {
+		if strings.Contains(detail, reason) {
+			return "git push failed: " + reason
+		}
+	}
+	return "git push failed"
 }

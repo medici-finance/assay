@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -32,6 +31,37 @@ type rowExec func(root, command string) (exit int, output string)
 // Both check classes run in the same offline sandbox. No fallback shell
 // may inherit the parent process environment or access its home directory.
 func shellExec(root, command string) (int, string) {
+	return (offlineGo{}).run(root, command)
+}
+
+type offlineGo struct{ root, cache string }
+
+// The caller chooses a preinstalled toolchain and a prefilled, credential-free
+// module cache. Neither input can be a writable part of the reviewed checkout.
+func (g offlineGo) valid(work string) bool {
+	if g.root == "" && g.cache == "" {
+		return true
+	}
+	for _, p := range []string{g.root, g.cache} {
+		clean, err := filepath.EvalSymlinks(p)
+		if err != nil || !filepath.IsAbs(p) || clean != p || filepath.Dir(p) == p || strings.ContainsRune(p, os.PathListSeparator) {
+			return false
+		}
+		if st, err := os.Stat(p); err != nil || !st.IsDir() {
+			return false
+		}
+		for _, pair := range [][2]string{{work, p}, {p, work}} {
+			rel, err := filepath.Rel(pair[0], pair[1])
+			if err != nil || filepath.IsLocal(rel) {
+				return false
+			}
+		}
+	}
+	tool, err := os.Stat(filepath.Join(g.root, "bin", "go"))
+	return err == nil && tool.Mode().IsRegular() && tool.Mode().Perm()&0111 != 0
+}
+
+func (g offlineGo) run(root, command string) (int, string) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return couldNotRunExit, "invalid runner root"
@@ -40,17 +70,36 @@ func shellExec(root, command string) (int, string) {
 	if err != nil {
 		return couldNotRunExit, "cannot resolve runner root"
 	}
-	argv, err := (confinement.Scope{Worktree: work}).Command([]string{"/bin/sh", "-c", command})
+	if !g.valid(work) {
+		return couldNotRunExit, "invalid offline toolchain or module cache"
+	}
+	tmp, err := os.MkdirTemp("", "verify-row-")
+	if err != nil {
+		return couldNotRunExit, "cannot create verifier scratch"
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	scratch, err := filepath.EvalSymlinks(tmp)
+	if err != nil {
+		return couldNotRunExit, "cannot resolve verifier scratch"
+	}
+	scope := confinement.Scope{Worktree: work, Scratch: scratch}
+	if g.root != "" {
+		scope.ReadOnly = []string{g.root, g.cache}
+	}
+	argv, err := scope.Command([]string{"/bin/sh", "-c", command})
 	if err != nil {
 		return couldNotRunExit, "cannot isolate verifier row"
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = work
-	env := confinement.OfflineEnv(work)
-	if runtime.GOOS == "darwin" {
-		// Use the installed developer tools directly. The system git launcher
-		// tries to create an xcrun cache outside the confined directory.
-		env = append(env, "PATH=/Library/Developer/CommandLineTools/usr/bin:/usr/local/go/bin:/usr/bin:/bin")
+	env := confinement.OfflineEnv(scratch)
+	if g.root != "" {
+		for i, kv := range env {
+			if path, ok := strings.CutPrefix(kv, "PATH="); ok {
+				env[i] = "PATH=" + filepath.Join(g.root, "bin") + string(os.PathListSeparator) + path
+			}
+		}
+		env = append(env, "GOROOT="+g.root, "GOMODCACHE="+g.cache, "GOCACHE="+filepath.Join(scratch, "build"), "GOPATH="+filepath.Join(scratch, "go"), "GOENV=off")
 	}
 	cmd.Env = deskkit.VerifierGitEnv(env)
 	out, err := cmd.CombinedOutput()
@@ -74,6 +123,7 @@ func exitCodeOf(err error) int {
 // verdictRunConfig is the parsed invocation.
 type verdictRunConfig struct {
 	performance verifyPerformance
+	goInputs    offlineGo
 	root        string
 	repo        string  // owner/name; derived from git origin when empty
 	head        string  // commit SHA the rows ran against; derived from git HEAD when empty
@@ -98,7 +148,7 @@ func (c verdictRunConfig) execFn() rowExec {
 	if c.exec != nil {
 		return c.exec
 	}
-	return shellExec
+	return c.goInputs.run
 }
 
 func (c verdictRunConfig) nowFn() time.Time {
@@ -141,6 +191,8 @@ func parseVerdictFlags(args []string) (verdictRunConfig, error) {
 	sha := fs.String("sha", "", "commit SHA the rows ran against (default: git HEAD)")
 	runner := fs.String("runner", "", "runner identity stamped into provenance")
 	session := fs.String("session", "", "runner session id (default: CLAUDE_SESSION_ID)")
+	goRoot := fs.String("go-root", "", "absolute path to the preinstalled offline Go toolchain, paired with --module-cache")
+	moduleCache := fs.String("module-cache", "", "absolute path to a prefilled read-only Go module cache, paired with --go-root")
 	unsignedOut := fs.String("unsigned-out", "", "write the canonical verdict-v1 payload to this new file UNSIGNED and print its sha256; resolves and reads no key; sign it on the key-holding host with deskverdict sign --expect-sha256")
 	if err := fs.Parse(args); err != nil {
 		return verdictRunConfig{}, deskkit.RefusedWithCause("verifyloop verdict: bad flags", err)
@@ -148,7 +200,11 @@ func parseVerdictFlags(args []string) (verdictRunConfig, error) {
 	if fs.NArg() != 0 || *unsignedOut == "" {
 		return verdictRunConfig{}, deskkit.Refused("verifyloop verdict requires --unsigned-out <new file> and no positional arguments")
 	}
+	if (*goRoot == "") != (*moduleCache == "") {
+		return verdictRunConfig{}, deskkit.Refused("specify both --go-root and --module-cache")
+	}
 	return verdictRunConfig{
+		goInputs:    offlineGo{root: *goRoot, cache: *moduleCache},
 		root:        *root,
 		repo:        *repo,
 		head:        *sha,
@@ -190,7 +246,11 @@ func runVerdict(cfg verdictRunConfig) error {
 		if os.Geteuid() <= 0 {
 			return deskkit.Refused("run the composer as a dedicated unprivileged account")
 		}
-		if code, _ := shellExec(cfg.root, "true"); code != 0 {
+		probe := "true"
+		if cfg.goInputs.root != "" {
+			probe = "go version"
+		}
+		if code, _ := cfg.execFn()(cfg.root, probe); code != 0 {
 			return deskkit.Unverifiable("offline verifier sandbox unavailable", nil)
 		}
 	}

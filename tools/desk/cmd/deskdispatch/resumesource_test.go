@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/transporttest"
 )
 
 const resumeSHA = "1111111111111111111111111111111111111111"
@@ -43,7 +44,11 @@ func TestResumeSource(t *testing.T) {
 						t.Cleanup(deskkit.ReloadConfig)
 					}
 					reads := 0
-					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					start := httptest.NewServer
+					if forge == "gitlab" {
+						start = func(h http.Handler) *httptest.Server { return transporttest.GitLab(t, h) }
+					}
+					server := start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						reads++
 						if r.Method != "GET" {
 							t.Errorf("unexpected write: %s", r.Method)

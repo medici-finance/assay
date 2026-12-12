@@ -70,8 +70,8 @@
     {
       "name": "restore a default API base (an unset GITLAB_API_BASE resumes probing a guessed host with the live PAT)",
       "file": "cmd/desktoken/gitlab.go",
-      "old": "\treturn v, v != \"\"",
-      "new": "\tif v == \"\" {\n\t\treturn \"https://gitlab.example.invalid/api/v4\", true\n\t}\n\treturn v, v != \"\""
+      "old": "\t\traw := os.Getenv(\"GITLAB_API_BASE\")",
+      "new": "\t\traw := os.Getenv(\"GITLAB_API_BASE\")\n\t\tif raw == \"\" {\n\t\t\traw = \"https://gitlab.example.invalid/api/v4\"\n\t\t}"
     },
     {
       "name": "skip the post-rotation self-check (a rotated token the forge does not yet accept is returned as good, the first-read 401 comes back)",

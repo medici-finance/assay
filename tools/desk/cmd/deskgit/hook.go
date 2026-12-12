@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
@@ -19,18 +20,25 @@ func runPushGuard(dir, branch, repo string, dests []string) error {
 		return deskkit.Unverifiable("cannot resolve git for pre-push", err)
 	}
 	ref := "refs/heads/" + branch
-	sha, err := runGit(dir, "rev-parse", "--verify", ref)
+	local, err := gitcore.Open(dir)
 	if err != nil {
+		return deskkit.Unverifiable("cannot open the push repository", err)
+	}
+	sha, found, err := local.LocalRefHash(ref)
+	if err != nil || !found || strings.Trim(sha, "0") == "" {
 		return deskkit.Unverifiable("cannot identify the pre-push commit", nil)
 	}
-	old, err := runGit(dir, "rev-parse", "--verify", "refs/remotes/origin/"+branch)
-	if err != nil {
+	old, found, err := local.LocalRefHash("refs/remotes/origin/" + branch)
+	if err != nil || (found && strings.Trim(old, "0") == "") {
+		return deskkit.Unverifiable("cannot read the local tracking tip", err)
+	}
+	if !found {
 		old = strings.Repeat("0", len(sha))
 	}
 	for _, dest := range dests {
 		cmd := execCommand(git, "hook", "run", "--ignore-missing", "--to-stdin=/dev/stdin", "pre-push", "--", "origin", deskkit.RedactRemoteUserinfo(dest))
 		cmd.Dir = dir
-		cmd.Env = []string{"PATH=" + deskkit.DeskPath, "HOME=" + os.Getenv("HOME"), "GIT_TERMINAL_PROMPT=0", "KUBECONFIG=" + os.DevNull}
+		cmd.Env = deskkit.PushGuardEnv(os.Getenv("HOME"))
 		cmd.Stdin = strings.NewReader(fmt.Sprintf("%s %s %s %s\n", ref, sha, ref, old))
 		// Neither stream belongs in an audit record.
 		if err := cmd.Run(); err != nil {
@@ -48,8 +56,8 @@ func runPushGuard(dir, branch, repo string, dests []string) error {
 			return deskkit.Refused("authenticated push requires file-based hooks")
 		}
 	}
-	current, err := runGit(dir, "rev-parse", "--verify", ref)
-	if err != nil || current != sha {
+	current, found, err := local.LocalRefHash(ref)
+	if err != nil || !found || current != sha {
 		return deskkit.Refused("branch changed during pre-push")
 	}
 	checked, err := resolveDestinations(dir, repo, true)

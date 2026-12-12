@@ -393,7 +393,7 @@ var UnresolvedArgv = []Allowance{
 			"that freshly built path, never a forge CLI; the build itself is a constant `go`.",
 	},
 	{
-		Key:    "cmd/verifyloop/verdictrun.go::shellExec::<unresolved>",
+		Key:    "cmd/verifyloop/verdictrun.go::offlineGo.run::<unresolved>",
 		Reason: "The offline check runs through the system sandbox launcher selected by platform. The payload itself is a verification command that this checker cannot certify.",
 	},
 	{

@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"github.com/medici-finance/assay/gitcore/gitstub"
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -96,6 +97,15 @@ func TestUnsignedOutBinaryActivation(t *testing.T) {
 		h := home(true)
 		payload := filepath.Join(privDir(t), "payload.json")
 		code, stdout, stderr := run(h, "verdict", "--root", ".", "--repo", exRepo, "--sha", exHead, "--unsigned-out", payload)
+		if testfixture.MissingBubblewrap(t) {
+			if code != 6 || !strings.Contains(stderr, "offline verifier sandbox unavailable") || strings.Contains(stdout, "sha256=") {
+				t.Fatalf("unexpected result without isolation: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+			}
+			if _, err := os.Lstat(payload); !os.IsNotExist(err) {
+				t.Fatalf("refused run left a payload (lstat err %v)", err)
+			}
+			return
+		}
 		if code != 0 {
 			t.Fatalf("exit = %d, want 0\nstdout: %s\nstderr: %s", code, stdout, stderr)
 		}

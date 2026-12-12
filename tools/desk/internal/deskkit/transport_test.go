@@ -34,3 +34,11 @@ func TestGitLabOriginBeforePAT(t *testing.T) {
 		t.Fatalf("approved endpoint: %s %v", base, err)
 	}
 }
+
+// regression: #8684
+func TestWindowsTransportDefaults(t *testing.T) {
+	settings, err := transportSettingsFor("windows")
+	if err != nil || settings != (TransportSettings{}) {
+		t.Fatalf("Windows should use absent transport settings, got %+v, %v", settings, err)
+	}
+}

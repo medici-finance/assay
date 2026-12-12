@@ -80,7 +80,8 @@ func TestReviewerAuthGitlabPAT(t *testing.T) {
 		homeDir := setupTest(t)
 		plantRoster(t, homeDir, rosterWithGitLabForge())
 		t.Setenv("REVIEWER_APP_ID", "")
-		_ = homeDir
+		t.Cleanup(deskkit.SetGitLabOriginForTest("https://gitlab.example.invalid"))
+		t.Setenv("GITLAB_API_BASE", "https://gitlab.example.invalid/api/v4")
 		// No gitlab-reviewer.token provisioned: the custody read refuses BEFORE any network.
 
 		rc, stdout, stderr := runCap(t, []string{"reviewer", "--repo", glExampleRepo})

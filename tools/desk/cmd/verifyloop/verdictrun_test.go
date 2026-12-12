@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
@@ -131,6 +132,19 @@ func TestRunnerRequiresUnsignedOutput(t *testing.T) {
 	}
 }
 
+// The ordinary Linux shards may have no bubblewrap. They must observe the
+// same explicit refusal for every runnable row. Hosted CI exercises success.
+func rowIsolationRefused(t *testing.T, exit int, out string) bool {
+	t.Helper()
+	if !testfixture.MissingBubblewrap(t) {
+		return false
+	}
+	if exit != couldNotRunExit || !strings.Contains(out, "cannot isolate verifier row") {
+		t.Fatalf("expected missing isolation refusal, got %d %q", exit, out)
+	}
+	return true
+}
+
 // regression: #8684
 func TestRowExecOfflineHome(t *testing.T) {
 	root := t.TempDir()
@@ -141,6 +155,9 @@ func TestRowExecOfflineHome(t *testing.T) {
 	t.Setenv("VERIFIER_PEM", outside)
 	t.Setenv("GITLAB_TOKEN", "fixture")
 	exit, out := shellExec(root, fmt.Sprintf(`test -z "$VERIFIER_PEM$GITLAB_TOKEN" && test "$GOPROXY" = off && test ! -r '%s' && echo isolated`, outside))
+	if rowIsolationRefused(t, exit, out) {
+		return
+	}
 	if exit != 0 || out != "isolated\n" {
 		t.Fatalf("row isolation failed: %d %q", exit, out)
 	}
@@ -196,6 +213,9 @@ func TestRowExecGitEnv(t *testing.T) {
 	repo, _ := gitEnvRepo(t)
 	inheritBadGitEnv(t)
 	exit, out := shellExec(repo, gitEnvProbe)
+	if rowIsolationRefused(t, exit, out) {
+		return
+	}
 	if exit != 0 || out != gitEnvWant {
 		t.Fatalf("row Git env = %q (exit %d), want %q", out, exit, gitEnvWant)
 	}

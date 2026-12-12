@@ -24,8 +24,17 @@ type TransportSettings struct {
 }
 
 var loadTransportSettings = func() (TransportSettings, error) {
+	return transportSettingsFor(runtime.GOOS)
+}
+
+func transportSettingsFor(platform string) (TransportSettings, error) {
+	// Windows has no root-owned installation path. Keep GitHub's default
+	// available and refuse operations that require installed GitLab policy.
+	if platform == "windows" {
+		return TransportSettings{}, nil
+	}
 	path := "/etc/assay/transport.json"
-	if runtime.GOOS == "darwin" {
+	if platform == "darwin" {
 		path = "/private/etc/assay/transport.json"
 	}
 	data, err := readInstalled(path, HotfixRootOwned())
@@ -75,6 +84,25 @@ func GitLabOrigin() (string, error) {
 		return "", Unverifiable("configure gitlab_origin in operator transport settings", err)
 	}
 	return origin, nil
+}
+
+// ApprovedGitLabAPIBase validates the full REST URL used by provisioning
+// and rotation. Self-hosted deployments may mount GitLab under a subpath.
+func ApprovedGitLabAPIBase(raw string) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || strings.ContainsAny(raw, "?#") || !strings.HasSuffix(u.Path, "/api/v4") {
+		return "", Unverifiable("GITLAB_API_BASE must be an HTTPS REST URL ending in /api/v4", nil)
+	}
+	origin, err := GitLabOrigin()
+	if err != nil {
+		return "", err
+	}
+	requested, err := HTTPSOrigin("https://" + u.Host)
+	if err != nil || requested != origin {
+		return "", Unverifiable("GITLAB_API_BASE differs from the approved GitLab endpoint", nil)
+	}
+	return origin + u.EscapedPath(), nil
 }
 
 // A launcher may assert the configured destination but cannot select one.
@@ -155,4 +183,10 @@ func SetGitLabOriginForTest(origin string) func() {
 	prev := loadTransportSettings
 	loadTransportSettings = func() (TransportSettings, error) { return TransportSettings{GitLabOrigin: origin}, nil }
 	return func() { loadTransportSettings = prev }
+}
+
+// PushGuardEnv is the complete environment of an authenticated pre-push check.
+// The guard must stop on a failed PR lookup before deskgit requests a token.
+func PushGuardEnv(home string) []string {
+	return []string{"PATH=" + DeskPath, "HOME=" + home, "GIT_TERMINAL_PROMPT=0", "DESKPUSHGUARD_REQUIRE_LOOKUP=1", "KUBECONFIG=" + os.DevNull}
 }

@@ -84,6 +84,20 @@ const fixtureTokenValue = "fixture-token-not-a-secret"
 
 func withEnv(t *testing.T, work string) *[][]string {
 	t.Helper()
+	// CI may supply a proxy or CA bundle. Clear inherited transport settings
+	// before individual cases install the values they intend to exercise.
+	for _, pair := range os.Environ() {
+		key, _, _ := strings.Cut(pair, "=")
+		upper := strings.ToUpper(key)
+		switch upper {
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "GIT_PROXY_COMMAND", "CURL_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR":
+			t.Setenv(key, "")
+		default:
+			if strings.HasPrefix(upper, "GIT_SSL_") || strings.HasPrefix(upper, "GIT_PROXY_SSL_") {
+				t.Setenv(key, "")
+			}
+		}
+	}
 	fixtureHome := t.TempDir()
 	t.Setenv("HOME", fixtureHome)
 	plantFixtureRoster(t, fixtureHome)

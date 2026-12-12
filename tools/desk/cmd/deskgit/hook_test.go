@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ func TestPushGuardBeforeToken(t *testing.T) {
 		t.Setenv("GH_TOKEN", fixtureToken)
 		dir := t.TempDir()
 		mustGit(t, work, "config", "core.hooksPath", dir)
-		hook := "#!/bin/sh\nread ref sha dest old || exit 9\nprintf '%s %s %s %s\\n' \"$ref\" \"$dest\" \"$DESKGIT_TOKEN\" \"$GH_TOKEN\" >>\"$HOME/guard\"\necho fixture-guard-output >&2\n"
+		hook := "#!/bin/sh\n[ \"$DESKPUSHGUARD_REQUIRE_LOOKUP\" = 1 ] || exit 8\nread ref sha dest old || exit 9\nprintf '%s %s %s %s\\n' \"$ref\" \"$dest\" \"$DESKGIT_TOKEN\" \"$GH_TOKEN\" >>\"$HOME/guard\"\necho fixture-guard-output >&2\n"
 		if stop {
 			hook += "exit 2\n"
 		}
@@ -37,6 +38,20 @@ func TestPushGuardBeforeToken(t *testing.T) {
 			if strings.Contains(row.Detail, "fixture-guard-output") || strings.Contains(row.Detail, fixtureToken) {
 				t.Fatal("audit contains guard output or credential")
 			}
+		}
+	}
+}
+
+// regression: #8684
+func TestPushFailureDiagnostic(t *testing.T) {
+	for detail, want := range map[string]string{
+		"fatal: could not read Password for 'http://corpuser@127.0.0.1:8080': terminal prompts disabled": "Password for 'http://<redacted>@127.0.0.1:8080'",
+		"remote rejected (protected branch)": "protected branch",
+		"non-fast-forward":                   "non-fast-forward",
+	} {
+		err := errors.New(deskkit.RedactRemoteUserinfo(detail + " private-fixture"))
+		if got := pushFailure("", err); !strings.Contains(got, want) || strings.Contains(got, "private-fixture") || strings.Contains(got, "corpuser") {
+			t.Fatalf("unexpected push diagnostic: %s", got)
 		}
 	}
 }
