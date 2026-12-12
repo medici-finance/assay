@@ -66,6 +66,18 @@ the calling session's token variables. Its PR lookup must succeed or
 positively report that the branch has no PR. If `gh` is unavailable or
 cannot read PR state, the authenticated push stops before token resolution.
 
+## Prepare the signing key
+
+Run `deskverdict keygen` on a Linux or macOS signing host. Windows hosts
+cannot verify mode 0600 and refuse key generation. Choose a new filename in a
+private directory for `--priv` and a different new filename for the optional
+`--pub`. The command refuses existing output paths, including symbolic links.
+It checks that the private file is a regular file with mode 0600 before
+writing the key. The public key also goes to standard output.
+
+For rotation, use a new pair of filenames and update the verification
+configuration before retiring the previous pair.
+
 ## Compose and sign verdicts separately
 
 Use a dedicated unprivileged account on a runner with a credential-free

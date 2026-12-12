@@ -1088,12 +1088,12 @@ func exactRepoPath(p string) (string, error) {
 
 // Preserve the reason for a failed push without copying remote text, raw URLs,
 // helper arguments, or other arbitrary child output into the diagnostic.
-var passwordPrompt = regexp.MustCompile(`Password for 'https?://<redacted>@[A-Za-z0-9._-]+(:[0-9]+)?'`)
+var passwordPrompt = regexp.MustCompile(`Password for 'https?://[^'[:space:]/?#@]+@[A-Za-z0-9._-]+(:[0-9]+)?'`)
 
 func pushFailure(porcelain string, err error) string {
 	message := err.Error()
 	if prompt := passwordPrompt.FindString(message); prompt != "" {
-		return "git push failed: " + prompt + " unavailable"
+		return "git push failed: " + deskkit.RedactRemoteUserinfo(prompt) + " unavailable"
 	}
 	detail := strings.ToLower(porcelain + " " + message)
 	for _, reason := range []string{"non-fast-forward", "fetch first", "protected branch", "remote rejected", "authentication failed", "certificate verification failed", "could not resolve host"} {

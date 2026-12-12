@@ -44,6 +44,10 @@ func TestPushGuardBeforeToken(t *testing.T) {
 
 // regression: #8684
 func TestPushFailureDiagnostic(t *testing.T) {
+	raw := errors.New("Password for 'http://fixture@127.0.0.1:8080': ignored")
+	if got := pushFailure("", raw); !strings.Contains(got, deskkit.RedactRemoteUserinfo("http://fixture@127.0.0.1:8080")) || strings.Contains(got, "fixture") {
+		t.Fatalf("unexpected prompt diagnostic: %s", got)
+	}
 	for detail, want := range map[string]string{
 		"fatal: could not read Password for 'http://corpuser@127.0.0.1:8080': terminal prompts disabled": "Password for 'http://<redacted>@127.0.0.1:8080'",
 		"remote rejected (protected branch)": "protected branch",
