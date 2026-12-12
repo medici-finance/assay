@@ -1,7 +1,7 @@
 ---
 brief: assay:assay:desk-containers:07
 title: Optional Linux operator terminal layout over the shared desk attach path
-wave: 11
+wave: 13
 depends: ["desk-containers/28"]
 unblocks: []
 effort: M

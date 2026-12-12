@@ -361,17 +361,35 @@ type Issue struct {
 	// from the issue's opening. omitempty keeps every issue read that
 	// predates this field byte-identical in the golden corpus.
 	CreatedAt string `json:",omitempty"`
+	// UpdatedAt is the issue's last-update time (RFC3339) as the forge reports it, EMPTY where
+	// the read did not report one. Consumer: the forgechange issue read. omitempty keeps every
+	// issue read that predates this field byte-identical in the golden corpus.
+	UpdatedAt string `json:",omitempty"`
+	// Confidential is GitLab's confidential-issue flag. GitHub has no such flag and leaves it
+	// false. Consumer: the forgechange issue comment, which refuses a confidential issue.
+	Confidential bool `json:",omitempty"`
 }
 
 // Review is one review/approval on a change (GitHub review ↔ GitLab MR approval). CommitID
 // pins the verdict to a reviewed head — the property "read reviews at head" depends on.
 type Review struct {
-	ID          int64
-	Author      Account
-	State       string // APPROVED | CHANGES_REQUESTED | COMMENTED | DISMISSED | PENDING
-	CommitID    string
-	Body        string
-	SubmittedAt string
+	URL           string `json:",omitempty"` // provider permalink; absent when no review object exists
+	accountIDOnly bool   // native GitLab approval has an actor ID, no submission ID
+	ID            int64
+	Author        Account
+	State         string // APPROVED | CHANGES_REQUESTED | COMMENTED | DISMISSED | PENDING
+	CommitID      string
+	Body          string
+	SubmittedAt   string
+}
+
+// SubmissionID names a review or verdict note. A native GitLab approval identifies
+// its actor only; that number must never be cited as a review.
+func (r Review) SubmissionID() int64 {
+	if r.accountIDOnly {
+		return 0
+	}
+	return r.ID
 }
 
 // ChangedFile is one entry of a change's file list. PreviousFilename is set only on a
@@ -401,6 +419,8 @@ type ChangedFile struct {
 // stamp silently keeps whichever entry the forge happened to list last. Consumer:
 // cmd/deskflip's latest-run-per-name reduction.
 type StatusContext struct {
+	RunID     string `json:",omitempty"`
+	URL       string `json:",omitempty"`
 	State     string // success | pending | failure | error
 	Context   string
 	CreatedAt string // RFC3339, "" when the forge reported none
@@ -413,6 +433,9 @@ type StatusContext struct {
 // not stamped — sorts OLDEST at the consumer, which is the fail-safe direction: a stampless
 // queued orphan never supersedes a completed run. Consumer: cmd/deskflip.
 type CheckRun struct {
+	URL   string `json:",omitempty"` // provider details page
+	JobID string `json:",omitempty"`
+	RunID string `json:",omitempty"` // owning workflow run or pipeline, for deskrun log
 	// ID is the forge's own identifier for this RUN — GitHub's check-run id, GitLab's
 	// pipeline-job id — rendered as a string so the interface stays forge-neutral about
 	// how each forge numbers them. It identifies one EXECUTION, not the check: a re-run of
@@ -534,6 +557,10 @@ type EditChangeInput struct {
 // interface's own parameter names) does not read a `query` argument as an endpoint address.
 type SearchIssuesInput struct {
 	Query string
+	// OpenOnly scopes the free-text search to OPEN issues on the backend (`is:open` on GitHub,
+	// `state=opened` on GitLab), so closed issues cannot fill the forge's one result page ahead of
+	// the open ones a dedupe must score. It applies to free-text mode only.
+	OpenOnly bool
 	// DecisionGateMarkers selects the fixed, repo-scoped decision-marker discovery
 	// query instead of free text. Both backends walk every page or return an error;
 	// only this mode carries Body. Query must be empty in this mode. Consumers must
@@ -667,6 +694,11 @@ type Comment struct {
 	// check (forge-neutral brief 35). omitempty keeps every comment read that predates this field
 	// byte-identical in the golden corpus.
 	UpdatedAt string `json:",omitempty"`
+	// Internal marks a GitLab internal note (formerly "confidential"), which only project
+	// members of Reporter rank and above can read. GitHub has no such note and leaves it false.
+	// Consumer: the forgechange issue comment read, which excludes internal notes. omitempty
+	// keeps every comment read that predates this field byte-identical in the golden corpus.
+	Internal bool `json:",omitempty"`
 }
 
 // CommentRef identifies a comment that was just posted. ID is the SAME opaque id
@@ -1010,8 +1042,10 @@ type ReviewQueue struct {
 // different answer).
 type QueuedChange struct {
 	OpenChange
-	Reviews         []Review
-	ReviewsComplete bool
+	// A complete head-pinned check population for monitor deltas. Advisory only.
+	MonitorChecksComplete bool `json:"-"`
+	Reviews               []Review
+	ReviewsComplete       bool
 }
 
 // ChangeStates is the set of change lifecycle states a ListChanges read is scoped to. It is a

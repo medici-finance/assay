@@ -4,6 +4,20 @@ Issue #2798 closes a shared parsing/expansion defect: declarations silently beca
 an empty or partial wake input scope. A single error-returning parser and tree
 resolver now own the writer, coverage and Source-to-Evidence shape contract.
 
+## Authoring diagnostics
+
+`statusgen --lint` reads each opted-in brief with the shared declared-file grammar.
+A refusal names the source line. A missing root-level literal names the entry and
+line, unless the entry carries a `(planned)` or `(new)` annotation or a `NEW`
+marker. Lint also
+reports when this grammar and the permissive authoring diagnostics read different
+path sets. These findings are advisory while existing declarations are repaired.
+
+Repository tags use the same reader as dispatch. Differential lint
+(`--lint --diff-base`) reports a new, unknown alias on a changed brief as a
+problem. A previously reported alias stays a notice. An unreadable registry
+produces a could-not-check notice.
+
 ## Declaration grammar
 
 Only an exact, column-zero `files:` inside one unfenced `## Context` declares inputs.
@@ -18,6 +32,9 @@ inline or continue as list items. Bare and backtick-quoted repository paths are
 equivalent. Commas, semicolons, `+` and `and` separate declarations. Optional bold
 action labels, parenthesized annotations and the existing `and tests`/`their tests`
 annotations are prose; name actual test paths when those tests belong to scope.
+An upper-case `NEW` marker word directly before a backtick-quoted path, as in
+`` `a.go` + NEW `b.go` ``, declares that path as planned. Before a bare path, in
+lower case or before an unclosed quote, it still refuses.
 An em-dash description, or a colon after a quoted path, ends the declaration part
 of that line. Backticks inside that description, facts, other sections and fenced
 examples do not add files. Structural headings or files markers inside a region

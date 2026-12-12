@@ -1761,6 +1761,98 @@ func showsAppRun(cell string) bool {
 	return eachShownText(cell, func(t string) bool { return isAppRunnerCell(t) || identityShowsTag(t) })
 }
 
+// showsAppRunOutsideCode is showsAppRun for a cell the lint does not read as Runner, where a
+// code span alone never makes the cell show as App-run: the cell counts only when the text
+// outside its spans shows as one too. A code span shows as code, so an App login a command
+// quotes (`--author 'example-app[bot]'`) or a bracket expression (`[0-9a-f]`) in a Command
+// cell is no second Runner stamp. The text outside the spans is read as it is without them,
+// so a cell that shows App-run text outside its spans is refused whatever its spans hold.
+// Spans pair as CommonMark pairs them (see codeSpans); a backtick run no span closes, or one a
+// backslash escapes, is text and is read as shown, and so is a span a renderer can typeset as
+// math (see mathLikeSpan), which stays in the reading. A span that touches text outside it,
+// with no white space between, also stays in the reading: a reader sees the two as one word,
+// so a login whose tag sits in an adjoining span still shows as one.
+// The tool pairs spans without modelling the inline constructs a renderer reads before code
+// spans (raw HTML tags, autolinks, link and image destinations and titles, and any other), so
+// a backtick inside one can pair here and not in a renderer. The exemption therefore holds only
+// when the text outside the dropped spans is plain (see plainOutsideCode): no character that can
+// open or close such a construct, escape a backtick, or leave a span unpaired. Any other cell,
+// and a cell that is not valid UTF-8, is read whole, as showsAppRun reads it.
+func showsAppRunOutsideCode(cell string) bool {
+	if !showsAppRun(cell) {
+		return false
+	}
+	if !utf8.ValidString(cell) {
+		return true
+	}
+	out := dropCodeSpans(cell, func(sp []int) bool { return !mathLikeSpan(cell, sp) && !spanTouchesText(cell, sp) })
+	return !plainOutsideCode(out) || showsAppRun(out)
+}
+
+// plainOutsideCode reports whether s, the text of a cell outside its dropped code spans, holds
+// only characters that open no inline construct: ASCII letters and digits, spaces and tabs, and
+// the punctuation listed below. It is an allow-list, so a construct no one has listed fails closed.
+func plainOutsideCode(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == ' ' || c == '\t' {
+			continue
+		}
+		if !strings.ContainsRune(".,:;'\"-_/=+@#%?", rune(c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// spanTouchesText reports whether the code span s[sp[0]:sp[1]] has text directly before or
+// after it, with no white space between. The neighbours are read as whole runes, never as
+// single bytes: a byte inside a multibyte character is no white space a reader sees, and a
+// byte that does not decode reads as utf8.RuneError, which counts as text.
+func spanTouchesText(s string, sp []int) bool {
+	if sp[0] > 0 {
+		if r, _ := utf8.DecodeLastRuneInString(s[:sp[0]]); !unicode.IsSpace(r) {
+			return true
+		}
+	}
+	if sp[1] < len(s) {
+		if r, _ := utf8.DecodeRuneInString(s[sp[1]:]); !unicode.IsSpace(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// mathLikeSpan reports whether the code span s[sp[0]:sp[1]] is one a renderer can typeset as
+// math rather than show as code: it sits directly between two `$` (the `$` + span + `$` form),
+// or its text opens with `$`.
+func mathLikeSpan(s string, sp []int) bool {
+	if sp[0] > 0 && sp[1] < len(s) && s[sp[0]-1] == '$' && s[sp[1]] == '$' {
+		return true
+	}
+	return strings.HasPrefix(strings.TrimLeft(strings.Trim(s[sp[0]:sp[1]], "`"), " \t"), "$")
+}
+
+// withoutCodeSpans returns s with its code spans (see codeSpans) removed.
+func withoutCodeSpans(s string) string {
+	return dropCodeSpans(s, func([]int) bool { return true })
+}
+
+// dropCodeSpans returns s with each code span (see codeSpans) removed for which drop reports true.
+func dropCodeSpans(s string, drop func(sp []int) bool) string {
+	var b strings.Builder
+	last := 0
+	for _, sp := range codeSpans(s) {
+		if !drop(sp) {
+			continue
+		}
+		b.WriteString(s[last:sp[0]])
+		last = sp[1]
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
 // showsAttribution reports whether a line shows a reader App-run or on-behalf-of text in any
 // of its shown texts: a `[bot]` tag or the on-behalf-of marker anywhere, or a word that shows
 // as App-run (see identityShowsTag). A word starts the text or follows a space, a tab or a `(`,
@@ -1911,7 +2003,7 @@ func evidenceLayoutProblem(lines []string, start, end int, onBranch map[string]b
 				// whose Runner cell is its last cell, so only that cell may show as App-run.
 				if spans := cellSpans(view[k]); added(k) {
 					for j, sp := range spans[:max(len(spans)-1, 0)] {
-						if showsAppRun(view[k][sp[0]:sp[1]]) || showsAppRun(lines[i][sp[0]:sp[1]]) {
+						if showsAppRunOutsideCode(view[k][sp[0]:sp[1]]) || showsAppRunOutsideCode(lines[i][sp[0]:sp[1]]) {
 							return i, fmt.Sprintf("it begins with `|` under no table header, so the lint reads its Runner "+
 								"cell from its last cell, but its cell %d shows as an App-run Runner cell", j+1)
 						}
@@ -1977,7 +2069,7 @@ func evidenceLayoutProblem(lines []string, start, end int, onBranch map[string]b
 			r = runner
 		}
 		for j, sp := range spans {
-			if j != r && (showsAppRun(view[k][sp[0]:sp[1]]) || showsAppRun(lines[i][sp[0]:sp[1]])) {
+			if j != r && (showsAppRunOutsideCode(view[k][sp[0]:sp[1]]) || showsAppRunOutsideCode(lines[i][sp[0]:sp[1]])) {
 				return i, fmt.Sprintf("its cell %d shows as an App-run Runner cell, but the lint reads its Runner cell "+
 					"from cell %d", j+1, r+1)
 			}
@@ -2030,17 +2122,11 @@ func outsideEvidenceProblem(lines []string, start, end int, onBranch map[string]
 // which pairs only backtick runs of the same length. A line holding a backslash (which can
 // escape a backtick) is returned whole in the first reading.
 func outsideCodeSpans(line string) []string {
-	var b strings.Builder
-	last := 0
-	for _, sp := range codeSpans(line) {
-		b.WriteString(line[last:sp[0]])
-		last = sp[1]
-	}
-	b.WriteString(line[last:])
+	b := withoutCodeSpans(line)
 	if strings.Contains(line, "\\") {
-		return []string{line, b.String()}
+		return []string{line, b}
 	}
-	return []string{codeSpanRe.ReplaceAllString(line, ""), b.String()}
+	return []string{codeSpanRe.ReplaceAllString(line, ""), b}
 }
 
 // outsideRefusal is the refusal for an outsideEvidenceProblem line.
@@ -2701,7 +2787,7 @@ func hasEvidenceHeading(lines []string) bool {
 
 // cellSpans returns each table cell's [start,end) byte offsets in line, splitting on `|` but
 // not on an escaped `\|`, and dropping at most one blank cell at each end — the cell
-// boundaries statusgen's splitRowEscaped reads.
+// boundaries statusgen's briefdoc.SplitRowEscaped reads.
 func cellSpans(line string) [][2]int {
 	var spans [][2]int
 	cur := 0

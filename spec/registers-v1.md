@@ -10,8 +10,10 @@ made without a major-version bump; no stability commitment.
 This document specifies the append-only registers — FINDINGS, INTAKE, REQUIREMENTS and
 DECISIONS — that form the system's memory: what invalidated a plan (FINDINGS), what raw
 ideas are queued (INTAKE), what the product was asked to do (REQUIREMENTS), and what was
-decided about how to build it and why (DECISIONS). A conforming implementation MUST
-maintain each register as an append-only log that satisfies every MUST in this document.
+decided about how to build it and why (DECISIONS). An incident is a FINDINGS entry with a
+severity, a stated cause, tracked actions and a signed postmortem (section 4.6). A
+conforming implementation MUST maintain each register as an append-only log that
+satisfies every MUST in this document.
 
 Section 8 (RETRO) is **informative, not normative** — see the note there.
 
@@ -67,7 +69,8 @@ or deleted. Registers are the audit trail; a silent edit erases the record of wh
 decision was made.
 
 Amending an existing entry is permitted only for the transitions section 3.3 names
-(flipping a disposition or resolution, and explaining why). A conforming implementation
+(flipping a disposition or resolution, and explaining why) and, for an incident, the
+additions section 4.6 names. A conforming implementation
 SHOULD detect in-place gutting of an entry's load-bearing fields by comparing against
 the version of the entry that has already landed on the trunk branch.
 
@@ -240,6 +243,194 @@ The NOTICE fires only when a finding is unresolved AND `class: recurring` AND
 either names no `control:` or names a control that has not landed. A resolved
 finding is closed and inert (like a tombstone), so it is never flagged.
 
+### 4.6 The incident object (`kind: incident`) and the postmortem gate
+
+A finding records what someone noticed. An **incident** is a finding about something that
+went wrong in use: it has a severity, a stated cause, a set of corrective actions, and a
+postmortem that a human other than the responders has signed. An incident is a FINDINGS
+entry that declares `kind: incident`. It keeps the finding's `F-<slug>` ID, its entry
+directory, and every rule of sections 3 and 4.1–4.5 except where this section says
+otherwise. An entry without `kind:` (or with any other value) is an ordinary finding, and
+nothing in this section applies to it.
+
+```
+---
+id: F-<slug>
+date: "YYYY-MM-DD"
+title: "<title>"
+affects: ["<stream>/<NN>", ...]         # MAY be empty for an incident, see rules
+kind: incident
+sev: minor | major | critical           # the ordered axis required by section 3.5
+trigger: "<what was observed, and how it was detected>"
+timeline:
+  - "<YYYY-MM-DD or RFC3339 timestamp> <event>"
+root-cause: "<the mechanism that produced the symptom>"
+actions:
+  - "<a corrective action>"
+actions-become: ["<stream>/<NN>", "I-<slug>", ...]   # typed IDs, section 3.4
+run-by: ["human:<name>", ...]           # who ran the incident response
+postmortem-by: "human:<name>"           # REQUIRED before resolved: true
+postmortem-ruling: "https://github.com/<owner>/<repo>/issues/<N>#issuecomment-<ID>"   # OPTIONAL
+resolved: false
+---
+
+<body: what happened, the evidence, the postmortem narrative>
+```
+
+**`sev` is the section 3.5 ordered axis**, lowest to highest: `minor` < `major` <
+`critical`. The incident object is a new schema, so section 3.5 binds it from this first
+version. The vocabulary is the one REQUIREMENTS (`impact`) and DECISIONS (`consequence`)
+already use, and the levels are defined by the consequence that was actually observed:
+
+| Level | Meaning |
+|-------|---------|
+| `critical` | A central claim of the product was false in use, data was lost or exposed, or a named user could not proceed at all. |
+| `major` | A named user was blocked on a real task, but another route to their goal existed. |
+| `minor` | Degraded behaviour with a workaround that held. |
+
+The ordinary FINDINGS register still has no severity axis. This section does not
+retrofit one (section 3.5): `sev` is defined only for incident entries, and nothing
+assigns a default to a finding that is not an incident.
+
+**Rules.** For an entry with `kind: incident`:
+
+- `sev`, `trigger`, `timeline`, `root-cause`, `actions`, `actions-become` and `run-by`
+  MUST all be present. `sev` MUST be one of the three ordered levels; a missing or
+  out-of-set value MUST be flagged, naming the offending value (section 3.5).
+- `timeline` MUST carry at least one event, and each event MUST begin with a
+  `YYYY-MM-DD` date or an RFC3339 timestamp. Events SHOULD be in time order.
+- `root-cause` MUST state a cause: the mechanism that produced the symptom, not a
+  restatement of the symptom. ISO 9001 clause 10.2 asks for exactly this, and
+  `docs/iso9001-mapping.md` names a root cause that restates the symptom as the gap an
+  auditor finds first. Whether a sentence states a cause is a judgement, so this rule is
+  enforced by the postmortem gate below, where a human reads it. A linter can check only
+  presence, plus one mechanical floor: a `root-cause` that is identical to `trigger`
+  (after trimming whitespace and ignoring case) MUST be flagged.
+- `actions` MUST carry at least one action. `actions-become` MUST carry at least one ID,
+  and every ID MUST be a typed brief ID (`<stream>/<NN>`) or an INTAKE ID (`I-<slug>`)
+  per section 3.4. Prose names MUST NOT be used. This is how an incident's actions land in
+  the front door as tracked work instead of ending in a narrative. An ID that no brief or
+  INTAKE entry in this repository defines MUST be flagged.
+- `run-by` MUST name at least one identity. A human is named with a `human:<name>` token;
+  a non-human responder (an agent role, an automation) is named by its role or runner
+  token.
+- `affects` MAY be empty for an incident, because an incident can arise outside any
+  brief. When it names briefs, section 4.3 applies unchanged: an unresolved incident
+  keeps each affected brief flagged and excluded from Next-up. The rule of section 4.3
+  that `affects` names one or more briefs does not bind an incident.
+
+**When an incident is filed, and what may be added later.** The rules above bind from the
+first commit of the entry, so an incident is filed once its cause and its actions are
+known. Until the entry is resolved, it MAY grow by appending only: new `timeline` events,
+new `actions`, new `actions-become` IDs and new `run-by` identities. An item already
+written MUST NOT be removed or rewritten (section 3.1). `postmortem-by` and
+`postmortem-ruling` are added in the same change that sets `resolved: true`; that change
+is the section 3.3 resolution transition, and adding those two fields is part of it.
+
+**No automatic action tier.** The incident object records and gates; it does not act. A
+conforming implementation MUST NOT run, schedule or dispatch any procedure against a live
+system because of an incident entry or any of its fields. An action becomes work only by
+becoming a brief or an INTAKE entry (`actions-become`), which then moves through the
+ordinary lifecycle and its own gates.
+
+**The postmortem gate.** An incident MUST NOT close without a postmortem sign-off from a
+human who did not run it. Concretely, an entry with `kind: incident` MUST NOT carry
+`resolved: true` unless:
+
+1. `postmortem-by` names a human with a `human:<name>` token. It is a `gate: human`
+   sign-off (`lifecycle-v1.md` §4.3), and, as for the design-approval gate
+   (`lifecycle-v1.md` §4.4), a model or a role identity MUST NOT stand in for it.
+2. The name in `postmortem-by` does not appear among the `human:<name>` tokens in
+   `run-by`, evaluated as set out below. Condition 2 passes only in the two real-name
+   cases listed there; every other case is could-not-check and fails the gate.
+3. The entry still satisfies every rule above. A postmortem is signed on the incident as
+   recorded, cause and actions included.
+
+The gate applies to every incident whose `resolved` value parses to boolean true, however
+that value is spelled in the file. An implementation MUST bind the gate to the parsed
+value, never to the literal token `true`, so that another spelling a parser reads as true
+cannot step around it.
+
+**How condition 2 is evaluated.** Each `human:` token in `postmortem-by` and `run-by` is
+read as a whole: its text runs from just after `human:` to the next whitespace, quote,
+comma or closing bracket, or to the end of the value. That text takes one of three forms:
+
+- a **real name**, when every character is in `[0-9A-Za-z_]`. Real names are compared
+  after lowercasing, so `human:Ann` and `human:ann` are the same name. This matches the
+  reference stamp reader, which lowercases each name it parses
+  (`statusgen/decisionruling.go:145`, `:698`);
+- the **placeholder**, the literal `<name>`. It names nobody (section 7.5) and MUST NOT
+  compare equal to anything, including another placeholder;
+- an **unparsed stamp**, anything else (for example `human:ann-smith` or an empty
+  `human:`). It MUST NOT be cut down to a leading run of name characters. The reference
+  stamp pattern (`statusgen/corroborate.go:382`) matches only the leading
+  `[0-9A-Za-z_]` run and would read `human:ann-smith` as `ann`, so an implementation of
+  this gate MUST check that the whole text matched before it uses the name.
+
+Condition 2 is then decided as follows. Only the first two cases are a pass:
+
+- `postmortem-by` is a real name and `run-by` contains no `human:` token (the responders
+  were only agent roles or automations): condition 2 is met.
+- `postmortem-by` and every `human:` token in `run-by` are real names: condition 2 is met
+  exactly when the signer's lowercased name is not among the responders' lowercased
+  names.
+- `postmortem-by` or any `human:` token in `run-by` is the placeholder, on either side
+  and whatever else the entry carries, including a `run-by` of agent roles only:
+  condition 2 is **could-not-check**, reason `independence-unchecked`. A placeholder
+  names nobody, so the entry cannot show that the signer did not respond. A
+  `postmortem-ruling` does not change this: it corroborates who signed (section 7.5
+  condition 4), not who responded.
+- `postmortem-by` or any `human:` token in `run-by` is an unparsed stamp, and no
+  placeholder is present: condition 2 is **could-not-check**, reason `stamp-unparsed`.
+
+Could-not-check MUST fail the gate under its named reason, so that it is not mistaken for
+a name match, and MUST NEVER be reported as a pass. No field, link or flag bypasses it.
+
+The consequence is deliberate. On a public repository the placeholder is the only form a
+human stamp can take (section 7.5), so no incident there can close through this gate,
+whoever responded, until a later revision defines an anchor that identifies the signer and
+the responders. Until then such an incident stays open, and the open entry is what records
+that its independent review has not been shown.
+
+Withdrawal (section 3.3) is a close. An incident judged after the fact not to have been an
+incident is withdrawn by the same signed `resolved: true` flip, with the body explaining
+why.
+
+**Reused machinery, no new channel.** The sign-off is the existing human stamp and its
+existing corroboration. Nothing here adds a stamp grammar, an identity map or a
+corroboration check:
+
+- `postmortem-by` takes the same `human:<name>` token as the lifecycle's Verified and
+  Reviewed stamps and the DECISIONS register's `decided-by` (section 7.3), including the
+  literal placeholder `human:<name>` on a public repository (section 7.5).
+- `postmortem-ruling` is OPTIONAL and takes exactly the `ruling` link grammar of section
+  7.5. When present, the section 7.5 corroboration check applies to it unchanged, reading
+  the incident's `F-<slug>` wherever that section reads the record's `DR-<slug>`: the
+  ruling comment must name the incident's ID, and its decision issue must carry the marker
+  `<!-- decision-gate: F-<slug> -->`. Only that marker form satisfies section 7.5
+  condition 6 for an incident: its second branch, a brief whose `design:` cites the
+  record, does not apply, because no brief cites a finding through `design:`. The same
+  failure reasons apply, and so does the placeholder rule: a `postmortem-by` placeholder
+  with no resolvable `postmortem-ruling` is `placeholder-unratified`. A resolvable ruling
+  corroborates the signature only: condition 2 on a placeholder `postmortem-by` stays
+  could-not-check (`independence-unchecked`), and the gate still fails.
+- A real-name `postmortem-by` with no `postmortem-ruling` is corroborated the way any
+  `human:<name>` stamp is: through the human-login map against the reviews and comments
+  on the pull request that sets `resolved: true`.
+
+**What the gate does and does not attest.** Condition 2 compares normalised names as
+written. It is an attribution check on authored text, not an identity check: nothing
+stops one actor from writing a `run-by` list that omits them. Corroboration ties the
+signer's name to a forge account that really posted the sign-off, but it cannot show that
+account took no part in the response. Where either side is the placeholder, which is
+every human stamp on a public repository, the gate attests nothing about independence,
+even when every responder is an agent role: it reports could-not-check
+(`independence-unchecked`) and the incident stays open. An unparsed stamp is
+could-not-check in the same way (`stamp-unparsed`). A conforming implementation MUST NOT
+claim signer≠responder as a mechanical boundary. This is the same attribution-not-identity
+limit section 7.4 declares for `decided-by` and `lifecycle-v1.md` §7.1.2 declares for
+verification.
+
 ## 5. INTAKE register
 
 ### 5.1 Purpose
@@ -268,7 +459,7 @@ is not backfilled):
 | Key | Value | A conforming linter MUST report a PROBLEM when |
 |---|---|---|
 | `triaged` | a date (`YYYY-MM-DD`) or an RFC3339 timestamp | the value parses as neither |
-| `triaged-by` | one member of the closed role set: `the-desk`, `worker-desk`, `pr-review-desk`, `verify-desk`, `intake-desk`, `driver` | the value is not a member. Membership is checked against the list, never a pattern, so a person's login is always a PROBLEM. The PROBLEM quotes the value only up to the longest member's length |
+| `triaged-by` | one member of the closed role set: `the-desk`, `worker-desk`, `review-desk`, `verify-desk`, `intake-desk`, `driver`, plus `pr-review-desk`, the retired alias of `review-desk`, which stays valid for stamps already written | the value is not a member. Membership is checked against the list, never a pattern, so a person's login is always a PROBLEM. The PROBLEM quotes the value only up to the longest member's length |
 | `triager-tier` | `any` or `strong` | the value is anything else, such as a vendor model name |
 
 An absent key is legal. The register is committed to git, which is why no key may carry a person's
@@ -632,6 +823,14 @@ alternatives:
   - "<a path not taken> — <why it was ruled out>"
 accepted:
   - "<a consequence accepted by taking this path>"
+rules:                                    # OPTIONAL — the record's rules as data
+  - id: <rule-id>
+    statement: "<one line: the rule>"
+    supersedes: ["DR-<slug>/<rule-id>"]   # OPTIONAL
+    check: "<pkg/path>:<TestName>"         # a Go test, the one form a check may name
+  - id: <rule-id>
+    statement: "<one line: the rule>"
+    judged: prose                         # no tool checks it yet; the verifier judges it
 ---
 
 <body: the decision, the constraint behind it, and what is explicitly not decided>
@@ -646,6 +845,15 @@ can rank its own backlog by blast radius:
 | `critical` | Getting this design wrong breaks a central product claim or cannot be walked back. |
 | `major` | Getting it wrong blocks a named user or forces an expensive rework, but a route back exists. |
 | `minor` | Getting it wrong is friction or cosmetics with a documented workaround. |
+
+**`rules` carries the record's rules as data.** A rule is one line a brief can be held to.
+Writing it in the record's frontmatter gives it a name a tool can cite, check and supersede;
+a rule that lives only in the prose body has none of those. A rule's global reference is
+`<DR-id>/<rule-id>`, for example `DR-example-record/one-line-rule`. Its `supersedes` list
+names the earlier rules it replaces. `check` names the tool that checks it; `judged: prose`
+says no tool checks it yet. A rule binds the same way in both cases, and a `judged: prose`
+rule is judged by the verifier. Section 7.3 gives the rules for the key and says when a rule
+takes effect.
 
 ### 7.3 Rules
 
@@ -670,6 +878,87 @@ can rank its own backlog by blast radius:
 - Append-only (section 3.1) and tombstone-withdrawal (section 3.3) are inherited: to
   retract a decision, keep the file and explain the reversal in the body; deleting it
   loses the record and trips the section 3.2 tombstone check.
+- `rules` is OPTIONAL. A record without it is valid and reads exactly as it did before the
+  key existed. When present it MUST be a list, and every entry MUST be a mapping that
+  satisfies all of these; each violation MUST be flagged, naming the record and the rule. A
+  value of the wrong YAML shape (`rules` that is not a list, an entry that is not a mapping,
+  a `statement` or `check` that is not a string, a `supersedes` that is not a list) is one of
+  those violations: it MUST be flagged on the record or rule it sits in, and it MUST NOT make
+  the rest of the register unreadable. A rule's keys are exactly `id`, `statement`,
+  `supersedes`, `check` and `judged`, each written out in the rule at most once. A repeated
+  key, a YAML merge key (`<<`) and any other key MUST each be flagged on the rule. A repeated
+  key MUST NOT silently take its later value: an implementation that keeps one keeps the
+  first, which is the one a reader of the record sees first. A YAML alias (`*name`) used as
+  the `rules` value, as an entry, as a key's value or as a `supersedes` item MUST be
+  flagged where it stands and MUST NOT be followed: one anchored mapping aliased many times
+  would otherwise multiply the lint's work and its report. An implementation MAY cap the
+  shape flags it lists for one rule, provided it reports how many more it found. A
+  record's top-level frontmatter keys MUST be written out: a top-level merge key (`<<`) or
+  a top-level key written as an alias MUST be flagged on the record, whether or not it
+  carries `rules`, because either can supply `rules` from text that does not sit under
+  `rules`. A key written with no value (`check:` or `check: ~`) is present with an empty
+  value, not absent:
+  - `id` MUST be present: 1–40 characters of `[a-z0-9-]`, starting and ending
+    alphanumeric, and unique within the record (not across the register). The id is
+    checked as written; surrounding whitespace makes it invalid, never trimmed. The rule's
+    global reference is `<DR-id>/<rule-id>`; it is the only form a record, a brief or a
+    tool uses to name a rule.
+  - `statement` MUST be present and MUST be one line: the rule itself.
+  - `supersedes` is OPTIONAL: a list of rule references, each `<DR-id>/<rule-id>`. Each
+    MUST resolve to exactly one rule in the register and MUST NOT name the rule itself, and
+    no chain of `supersedes` references may lead from a rule back to it (a cycle). A
+    reference that is malformed, names no record, names a record with no rule of that id,
+    or names a rule id that more than one rule answers to (two records sharing an id, or a
+    record repeating a rule id) MUST be flagged, and so MUST every rule in a cycle. Finding
+    the cycles MUST take time linear in the rules and references, and each rule's flag
+    MUST stay bounded however long its cycle is: name the cycle's size and write out only
+    part of it. A consumer that resolves a rule reference MUST treat every one of those outcomes as
+    naming no rule, never as a rule in force.
+  - Exactly ONE of `check` and `judged` MUST be present. `check` names how a tool checks
+    the rule, and it has one form: a Go test, `<pkg/path>:<TestName>`. `<pkg/path>` is
+    the package directory relative to the repository root, one or more `/`-separated
+    segments of `[A-Za-z0-9_.-]`, each starting with a letter, digit or underscore (so no
+    segment is empty, `.`, `..`, hidden or an option); `<TestName>` is a Go test function
+    name, `Test` then `[A-Za-z0-9_]` with no lower-case letter straight after `Test`; the
+    whole value is at most 200 bytes. Any other value, a command line included, MUST be
+    flagged: a check is data a tool runs, and a value that names a command would let
+    record text choose what runs. It MUST NOT be empty and MUST be one line. `judged`
+    MUST be the value `prose`: no tool checks the rule yet, and the verifier judges it. A
+    rule binds the same way whichever key it carries.
+- **When a rule takes effect** is derived from the register, never written in it: it is the
+  earliest commit on the trunk branch's first-parent line in which the record's file
+  carries a rule with that id. A rule on a branch that has not landed is not yet in effect.
+  The record carries no effective-date field, because a typed date can disagree with
+  history, while the commit is something a consumer can read and check. Under the next rule
+  the derived commit is the one that landed the record. Whether a rule that has taken
+  effect is in force (the record's status and ruling, any later rule superseding it) is a
+  question for the consumer that applies rules. This derivation does not answer it.
+- **Rules are append-only with their record.** Section 3.1 permits amending an existing
+  entry "only for the transitions section 3.3 names (flipping a disposition or resolution,
+  and explaining why) and, for an incident, the additions section 4.6 names". Adding,
+  changing or removing a rule is neither. So a record that has landed on the trunk branch
+  MUST NOT gain, change or lose a rule in place:
+  - a new rule arrives in a new record;
+  - a rule is changed by a new record whose rule names the old one in `supersedes`;
+  - a rule that a landed record states only in prose is given a `rules:` entry by a new
+    record, which cites the earlier record in its body.
+
+  A record still in its pull request has not landed, and may carry `rules:` from the start.
+  The lint does not compare a record's `rules:` with its landed version, so review is the
+  control for an in-place rule edit before it merges. After it merges, a consumer that
+  holds a brief to a rule (`brief-v1.md` §4.4, `holds rule`) MUST make the section 3.1
+  comparison for that rule: it reads every version of the register on the trunk
+  branch's first-parent line up to the trunk tip, finds the rule's record in each by its
+  `id` (never by file name: a record moved or renamed to another file in the same commit
+  that changes the rule is still compared), and MUST refuse the rule when any
+  version that carries it states it differently (its `id`, `statement`, `supersedes`,
+  `check` or `judged`) from the register commit it resolved against, when the rule was
+  dropped from the record after that commit, or when it was dropped and put back. A
+  history it cannot read in full (a shallow clone, a version holding a record that does
+  not parse or is not a regular file, a version holding the record's `id` in more than
+  one file) is could-not-check, never a pass. The register commit in the witness alone would not
+  catch an edit made after that commit, nor show that the text a delivered brief was
+  judged against is the text the rule landed with; the comparison does both.
 
 ### 7.4 What this register does NOT establish
 
@@ -842,8 +1131,10 @@ A conforming linter MUST:
 8. Flag any register entry whose format does not match sections 4.2, 5.2 or 6.2.
    **Diverges for FINDINGS** — the reference implementation validates each `affects:`
    entry it finds, but accepts a finding whose `affects:` is empty, which section 4.3
-   forbids. The INTAKE half (date and disposition key) holds. See the divergence
-   section.
+   forbids. The INTAKE half (date and disposition key) holds. An entry with
+   `kind: incident` is excepted: section 4.6 lets its `affects:` be empty, so an empty
+   `affects:` on an incident is conforming and is not part of this divergence. See the
+   divergence section.
 9. Flag any REQUIREMENTS entry whose `impact` is missing or outside the ordered
    vocabulary of section 6.2, naming the offending value (sections 3.5, 6.3).
 10. Flag any `satisfies:` entry on a brief that does not match the requirement-ref
@@ -861,6 +1152,33 @@ A conforming linter MUST:
     (section 7, `brief-v1.md` §3.2) that does not match the `DR-<slug>` grammar or
     dereferences to no record — subject to the grandfathering and three-state rules the
     design-approval gate carries (`lifecycle-v1.md` §4.4).
+13. Flag any FINDINGS entry with `kind: incident` (section 4.6) that is missing a
+    required field, whose `sev` is outside the ordered vocabulary (naming the offending
+    value), whose `timeline` has an event without a leading date, whose `root-cause` is
+    identical to its `trigger`, or whose `actions-become` holds an entry that is not a
+    typed brief or INTAKE ID or that dereferences to nothing in this repository. And flag,
+    as a hard PROBLEM, any such entry with `resolved: true` that fails the postmortem gate
+    of section 4.6: no `postmortem-by` naming a human, a `postmortem-by` name that
+    appears in `run-by` after normalisation, or an independence check that is
+    could-not-check because either side is the placeholder, including when `run-by`
+    names only agent roles (`independence-unchecked`), or because a stamp is neither a
+    real name nor the placeholder (`stamp-unparsed`). Neither is ever a pass. The gate
+    binds to the parsed boolean value of `resolved`.
+14. Flag any DECISIONS entry whose OPTIONAL `rules:` list (section 7.3) holds a rule with
+    a missing, malformed or duplicate `id`, a missing or multi-line `statement`, both or
+    neither of `check` and `judged`, an empty or multi-line `check`, a `judged` value
+    other than `prose`, a `supersedes` entry that is malformed, names the rule itself, or
+    does not resolve to exactly one rule in the register, or a `supersedes` cycle; and any
+    `rules:` value of the wrong YAML shape, a `check` that is not a Go test of the form
+    `<pkg/path>:<TestName>` (section 7.3), a YAML alias in the rules, a top-level merge key
+    or alias key in the record's frontmatter, or a rule key that is repeated, a merge key or
+    not one of the five, which is flagged on its record or rule
+    without following the alias and without making the register unreadable.
+    Each flag names the record and the rule, and quotes any id that breaks its grammar, so
+    record data never reaches lint output raw.
+    A record with no `rules:` MUST NOT be flagged for the absence. The reference
+    implementation implements this in `statusgen/decisionrules.go`, wired into `--lint`
+    through the DECISIONS register check.
 
 A conforming consumer of the REQUIREMENTS register that dereferences requirement ids on behalf
 of another record (section 6.6) MUST resolve them three-state and MUST NOT treat an unknown,

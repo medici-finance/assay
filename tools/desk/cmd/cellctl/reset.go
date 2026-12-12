@@ -204,6 +204,11 @@ func acquireCellLock(c *Cell, name string) (*os.File, error) {
 	return f, nil
 }
 
+// resetAfterRecover runs between reset's record recovery and its cache wipe.
+// It does nothing in production; a test enrolls a consumer record there, the
+// race the wipe's kept-record check exists for.
+var resetAfterRecover = func(cellcache.Policy) {}
+
 // Reset stages quiescence before data removal. Its marker blocks new cellctl
 // launches; held custody locks stay on their original inodes until released.
 func (c *Cell) resetCell(plan resetPlan) (err error) {
@@ -332,8 +337,17 @@ func (c *Cell) resetCell(plan resetPlan) (err error) {
 		if e = cellcache.Recover(*policy, true); e != nil {
 			return e
 		}
-		if _, e = cellcache.Wipe(*policy, false); e != nil {
+		resetAfterRecover(*policy)
+		wiped, e := cellcache.Wipe(*policy, false)
+		if e != nil {
 			return e
+		}
+		// A wipe under a live record now ends clean when it leaves no
+		// pressure, so it no longer fails on the record itself. Reset has just
+		// cleared every record, so one here enrolled after quiescence: the
+		// caches were not wiped, and reset must not report that they were.
+		if n := len(wiped.SkippedActive); n > 0 {
+			return fmt.Errorf("cache wipe kept data for %d consumer record(s) enrolled after quiescence", n)
 		}
 	} else if !os.IsNotExist(e) {
 		return e
@@ -437,7 +451,7 @@ func (c *Cell) cockpitWantValue() string {
 
 func cmdReset(cell string, hard bool) {
 	c := loadCell(cell)
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		die("reset currently supports house cells only")
 	}
 	plan, err := c.planReset(hard)

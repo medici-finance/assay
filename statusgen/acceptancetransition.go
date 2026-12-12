@@ -6,9 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 // The transport is deliberately unavailable until a command explicitly opts in.
@@ -100,10 +103,21 @@ func transitionFirstParents(dir, predecessor string) ([]byte, error) {
 // transitionBriefBytes owns the raw version-source read for both record forms.
 // Parsing and refusal wording remain with the existing callers.
 func transitionBriefBytes(dir, file, rev string) ([]byte, error) {
-	return historyGit(dir, "show", "--end-of-options", rev+":./"+file).Output()
+	return memoBlobAt(dir, rev, file, func() ([]byte, error) {
+		return historyGit(dir, "show", "--end-of-options", rev+":./"+file).Output()
+	})
 }
 
 func acceptanceTransition(path, verify, full, run, delivery, base, original, baseline, delivered string, audit bool, read func(string) (string, error)) (string, map[string]string, string) {
+	// A relative spelling becomes exactly its absolute twin, working directory
+	// plus the raw spelling uncleaned, so EvalSymlinks resolves it like the OS open.
+	if !filepath.IsAbs(path) {
+		wd, e := os.Getwd()
+		if e != nil {
+			return "", nil, "acceptance transition: cannot resolve brief path"
+		}
+		path = wd + string(filepath.Separator) + path
+	}
 	links, why := transitionLinks(run)
 	if why != "" {
 		return "", nil, why
@@ -289,12 +303,13 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	if e != nil || strings.TrimSpace(before) != strings.TrimSpace(delivered) {
 		return fail("acceptance changed between delivery and amendment")
 	}
+	divergence := before
 	if len(pp) == 2 {
 		bases, err := flipMergeBases(dir, pp[0], pp[1])
 		if err != nil || len(bases) != 1 {
 			return fail("amendment has no unique merge base")
 		}
-		divergence, err := read(bases[0])
+		divergence, err = read(bases[0])
 		if err != nil || !reflect.DeepEqual(briefVerifyRows(divergence), briefVerifyRows(before)) || (chain != nil && strings.TrimSpace(divergence) != strings.TrimSpace(before)) {
 			return fail("amendment divergence differs from pre-merge main acceptance")
 		}
@@ -352,7 +367,15 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		}
 		oldContext, oldOK := transitionContext(old)
 		nextContext, nextOK := transitionContext(next)
-		if !oldOK || !nextOK || oldContext != nextContext {
+		column := "Command"
+		if chain != nil && plainTransitionCommand(old) && plainTransitionCommand(next) {
+			column = plainCommandApproval
+			prior := plainCommandRowContext(baseline, source)
+			if prior == nil || !slices.Equal(prior, plainCommandRowContext(delivered, old)) ||
+				!slices.Equal(prior, plainCommandRowContext(amended, next)) {
+				return fail("plain-shell replacement must retain every other original row cell")
+			}
+		} else if !oldOK || !nextOK || oldContext != nextContext {
 			return fail("changed commands require one unambiguous code span and identical surrounding context")
 		}
 		comparable := next
@@ -365,9 +388,13 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if !reflect.DeepEqual(source, old) {
 			return fail("a changed command must still carry its complete original delivered definition")
 		}
-		candidates[old.ID], columns[old.ID], required[old.ID] = next, "Command", true
+		candidates[old.ID], columns[old.ID], required[old.ID] = next, column, true
 	}
-	if len(candidates) == 0 {
+	// Unlike ordinary row matching, version-only links require exactly the
+	// same Verify section bytes at every bound revision after read's CRLF
+	// normalization. The approval's rows value cannot make a link version-only.
+	versionOnly := chain != nil && delivered == amended && before == amended && divergence == amended
+	if len(candidates) == 0 && !versionOnly {
 		return fail("no changed original command or Expect")
 	}
 	// Bind the existing brief-v2 acceptance version, not an invented counter.
@@ -436,6 +463,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		}
 	}
 
+	if versionOnly && chain.preflight {
+		return baseline, nil, ""
+	}
 	selected := map[string]bool{}
 	rawIDs, matched, typed := "", true, false
 	if chain != nil && chain.preflight {
@@ -462,11 +492,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if e != nil {
 			return fail("cannot resolve canonical repository path")
 		}
-		absolutePath, e := filepath.Abs(path)
-		if e != nil {
-			return fail("cannot resolve absolute brief path")
-		}
-		canonicalPath, e := filepath.EvalSymlinks(absolutePath)
+		canonicalPath, e := filepath.EvalSymlinks(path)
 		if e != nil {
 			return fail("cannot resolve canonical brief path")
 		}
@@ -520,6 +546,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 					return fail("only link 1 may cite a v1 approval")
 				}
 				for _, column := range columns {
+					if column == plainCommandApproval {
+						return fail("plain-shell replacement requires an explicit v2 PlainCommand approval")
+					}
 					if column == "Command+Expect" {
 						return fail("v1 approval cannot authorize combined columns")
 					}
@@ -532,7 +561,12 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		}
 		rawIDs, matched = strings.CutPrefix(approvalBody, payloadPrefix)
 		items := strings.Split(rawIDs, ",")
-		if chain != nil && rawIDs == "" {
+		if versionOnly {
+			if !typed || !matched || rawIDs != "none" {
+				return fail("human approval does not name the exact transition payload")
+			}
+			items = nil
+		} else if chain != nil && rawIDs == "" {
 			items = nil
 		}
 		for _, item := range items {
@@ -552,6 +586,11 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if why := corroborateEvidenceRepairs(repo, rel, repairs, client); why != "" {
 			return fail(why)
 		}
+	}
+	if versionOnly {
+		// This link cannot adopt unapproved Expect drift or move a row's
+		// acceptance revision. It only accounts for the version in the chain.
+		return baseline, nil, ""
 	}
 	changes := map[string]verifyRow{}
 	var ids []string
@@ -580,7 +619,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	commandCol, expectCol := -1, -1
 	rewritten := map[string]bool{}
 	for i, line := range lines {
-		cells := splitRowEscaped(strings.TrimSpace(line))
+		cells := briefdoc.SplitRowEscaped(strings.TrimSpace(line))
 		for j := range cells {
 			cells[j] = strings.TrimSpace(cells[j])
 		}
@@ -611,7 +650,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 			}
 			cells[expectCol] = changed.Expect
 		}
-		if columns[cells[0]] == "Command+Expect" {
+		if columns[cells[0]] == "Command+Expect" || columns[cells[0]] == plainCommandApproval {
 			cells[commandCol] = changed.CommandCell
 		} else if columns[cells[0]] == "Command" {
 			originalCell := originals[cells[0]].CommandCell
@@ -651,12 +690,59 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	return effective, revisions, ""
 }
 
+// PlainCommand opts into replacing the whole executable cell. A historical
+// Command approval only changes an identified code span; it cannot opt into this.
+const plainCommandApproval = "PlainCommand"
+
+func plainTransitionCommand(row verifyRow) bool {
+	if !row.Classed || (row.Class != classCheck && row.Class != classCheckCI) || row.Shell != "sh" ||
+		row.ProseLed != "" || row.Command == "" || row.Command != row.CommandCell {
+		return false
+	}
+	// Exclude spans, shell comments, markup and invisible formatting. Shell
+	// variables, redirections, quoted arguments and escaped table pipes stay literal.
+	cell := row.CommandCell
+	if strings.ContainsAny(cell, "`#") {
+		return false
+	}
+	return strings.IndexFunc(cell, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029'
+	}) < 0
+}
+
+// Compare all columns, including Env, extra columns and raw obligation tokens,
+// which the execution projection need not retain. Ambiguous rows fail closed.
+func plainCommandRowContext(table string, row verifyRow) []string {
+	layout := transitionLayout(table)
+	header := strings.Split(layout, "|")
+	col := slices.Index(header, "Command")
+	if col < 0 || slices.Contains(header[col+1:], "Command") {
+		return nil
+	}
+	var context []string
+	for line := range strings.SplitSeq(table, "\n") {
+		cells := briefdoc.SplitRowEscaped(strings.TrimSpace(line))
+		if len(cells) == 0 || strings.TrimSpace(cells[0]) != row.ID {
+			continue
+		}
+		if context != nil || len(cells) != len(header) || strings.TrimSpace(cells[col]) != row.CommandCell {
+			return nil
+		}
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		cells[col] = layout
+		context = cells
+	}
+	return context
+}
+
 // transitionContext binds both sides of the unique executable span separately:
 // concatenating them would let context move across the command. Reuse the
 // renderer and execution parser; do not infer a command from surrounding prose.
 func transitionContext(row verifyRow) ([2]string, bool) {
-	spans, plain := renderedCodeSpans(row.CommandCell)
-	if !plain || len(spans) != 1 || !spans[0].cleanEnd || spans[0].text != row.Command || row.ProseLed != "" {
+	spans, plain := briefdoc.RenderedCodeSpans(row.CommandCell)
+	if !plain || len(spans) != 1 || !spans[0].CleanEnd || spans[0].Text != row.Command || row.ProseLed != "" {
 		return [2]string{}, false
 	}
 	before, after, found := strings.Cut(row.CommandCell, codeSpanOf(row.Command))
@@ -709,7 +795,7 @@ func transitionDeliveredEvidencePreserved(historical, delivered string) bool {
 // transitionLayout binds the explicit table header, including column order.
 func transitionLayout(table string) string {
 	for _, line := range strings.Split(table, "\n") {
-		cells := splitRowEscaped(strings.TrimSpace(line))
+		cells := briefdoc.SplitRowEscaped(strings.TrimSpace(line))
 		if len(cells) > 0 && strings.TrimSpace(cells[0]) == "#" {
 			for i := range cells {
 				cells[i] = strings.TrimSpace(cells[i])

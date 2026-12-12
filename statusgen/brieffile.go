@@ -193,6 +193,7 @@ type BriefFile struct {
 	Evidence        string // body of the `## Evidence` section (between it and the next `## `)
 	Verify          string // body of the `## Verify` section (prefix-matched; decorated headings allowed)
 	Body            string // full markdown body after the frontmatter (decision-reflection check)
+	bodyLineOffset  int    // number of lines before Body in the original document
 	// DeclaredPaths are the repo-relative paths a brief names on the `files:` line
 	// of its `## Context` section — the paths it declares it will touch. Parsed by
 	// extractContextDeclaredPaths; the mistake-proofing/01 cross-read compares them
@@ -264,6 +265,10 @@ type BriefFile struct {
 	TypedID            string
 	RequiresMilestones []string
 	RefSelectors       []BriefRefSelector
+
+	// Handoffs are the `handoffs:` entries (graph-execution/45, handoffs.go):
+	// brief-v2 and later only; nil when absent.
+	Handoffs []BriefHandoff
 }
 
 var (
@@ -1181,6 +1186,8 @@ func parseBriefFileBytes(path string, raw []byte) (*BriefFile, bool, error) {
 			addBad("brief %q uses the prefixed b- definition form, which only schema brief-v4 defines", bf.Brief)
 		}
 	}
+	// handoffs: (graph-execution/45) — brief-v2 and later; refused under brief-v1.
+	parseHandoffs(data, bf, addBad)
 	if len(bad) > 0 {
 		return nil, false, fmt.Errorf("%s: %s", path, strings.Join(bad, "; "))
 	}
@@ -1190,6 +1197,7 @@ func parseBriefFileBytes(path string, raw []byte) (*BriefFile, bool, error) {
 	// rather than the exact-match extractEvidence uses.
 	bf.Verify = extractSectionByPrefix(body, "Verify")
 	bf.Body = body
+	bf.bodyLineOffset = strings.Count(fmRaw, "\n") + 3
 	bf.DeclaredPaths, bf.DeclaredPathsFound = extractContextDeclaredPaths(body)
 	bf.DeclaredEntriesRaw, bf.DeclaredEntriesRawFound = extractContextDeclaredEntriesRaw(body)
 	return bf, true, nil
@@ -1206,6 +1214,12 @@ var (
 	mdLinkTextRe = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 )
 
+// PROFILE (tool-refactoring/03): this is the permissive DIAGNOSTIC reader of the
+// `files:` declaration, kept for the cross-read and lint, which must still
+// report on a malformed line. It is not the declared-input grammar: the strict
+// reader, which refuses what it cannot read, is briefdoc.DeclaredFiles. A
+// change to what a declaration may name belongs there, not here.
+//
 // extractContextDeclaredPaths reads the `files:` declared-paths line from a
 // brief's `## Context` section and returns the paths it names. This is the first
 // half of mistake-proofing/01: the declared-paths line is parsed by nothing else
@@ -1687,13 +1701,13 @@ var briefHistoryNoticesInHydration bool
 var staleFailHistoryQueries atomic.Int64
 
 // checkBriefFilesMode is checkBriefFiles with one choice: whether to compute the
-// notices that need a git history query (waitingBriefNotice: the stale-FAIL
+// notices that need the strict input scan or a git history query (waitingBriefNotice: the stale-FAIL
 // route, which reads the shallow state, refs, config and first-parent history of
 // main once per waiting brief). Every PROBLEM, every hydrated Brief field and
 // every other notice is produced identically in both modes. A caller that
 // discards the notices (loadHydratedStreams) passes false and no longer pays one
 // history query per waiting brief; the lint and STATUS.md paths pass true.
-func checkBriefFilesMode(streams, allStreams []*Stream, historyNotices bool) (problems, notices []string) {
+func checkBriefFilesMode(streams, allStreams []*Stream, includeCostlyNotices bool) (problems, notices []string) {
 	add := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
 	notice := func(format string, a ...any) { notices = append(notices, fmt.Sprintf(format, a...)) }
 
@@ -1725,11 +1739,26 @@ func checkBriefFilesMode(streams, allStreams []*Stream, historyNotices bool) (pr
 		return reg
 	}
 	v2IDOwner := map[string]string{} // uuid -> first brief path that used it
+	// briefIDOwner is the duplicate-brief-ID gate (issue #8622): stream directory
+	// plus normalised brief number -> the first opted-in brief file carrying it,
+	// in walk order (sorted, not merge order).
+	// The key is the identity the `brief:` id names, read from the path, because
+	// the id checks below hold every schema's id to its path: a v1 id must equal
+	// <stream>/<NN>, a v2/v3/v4 id must name this stream and number. Keying on the
+	// path, not the raw id string, makes `07` and `7`, and a v1 and a v2 spelling
+	// of one id, the same ID. Only a file that carries a `brief:` id is counted: a
+	// legacy file or a sidecar such as brief-06-contract-*.md with no frontmatter
+	// is exempt above, so a sidecar sharing a number is not a duplicate
+	// (numberspace.go). CI lints the pull request merged with main, so this sees a
+	// collision between the branch and main; a collision between two open pull
+	// requests is newbrief's authoring-time read (newbriefopenprs.go).
+	briefIDOwner := map[string]string{}
 	// brief-v4 revision selectors bind against the whole scanned snapshot of
 	// their root, so pinned selectors are collected and bound after the loop.
 	v4Snaps := map[string]briefSnapshot{}
 	var v4Pending []briefV4PendingBinding
 	var msPending []milestoneStartPending
+	var handoffsPending []handoffPending
 	// withdrawn status (withdrawn.go): successor refs and depends-on-withdrawn
 	// resolve against every stream of the run, partitioned by root.
 	withdrawRes := newWithdrawalResolver(allStreams)
@@ -1768,10 +1797,29 @@ func checkBriefFilesMode(streams, allStreams []*Stream, historyNotices bool) (pr
 				continue // legacy / opted-out → exempt
 			}
 
+			// Hydration discards notices. Only lint needs the strict declaration diagnostics.
+			if includeCostlyNotices {
+				var reg *graphRepos
+				tags := briefdoc.BriefFilesTags(bf.Body)
+				if len(tags) > 0 {
+					reg = graphReposFor(s.Root)
+				}
+				notices = append(notices, declaredFilesNotices(s.Root, path, bf, reg, tags)...)
+			}
 			id, num, okName := expectedBriefID(path)
 			if !okName {
 				add("%s: filename must match brief-<NN>[-slug].md", path)
 				continue
+			}
+			if prev, dup := briefIDOwner[s.Dir+"\x00"+briefNumKey(num)]; dup {
+				// Sorted walk order is not merge order, so neither path is
+				// called "the later one": the author renumbers the brief their
+				// branch adds, never the one main already carries. When main
+				// already carries both, no branch added either, so the advice
+				// names the on-main case too: renumber the one merged second.
+				add("[brief-id-duplicate] brief ID %s is carried by both %s and %s, so a reference to it cannot tell them apart. Renumber the one this branch adds (`statusgen newbrief` allots a free number) and update anything that cites it; never renumber the brief main already carries. If main already carries both, renumber the one that merged second (`git log --first-parent --diff-filter=A -- <path>` on main names the merge that added each)", id, prev, path)
+			} else {
+				briefIDOwner[s.Dir+"\x00"+briefNumKey(num)] = path
 			}
 			if isBriefV2Family(bf.Schema) {
 				// brief-v2 / brief-v3: the id is the hierarchical <cell>:<repo>:<stream>:<NN>
@@ -1973,6 +2021,9 @@ func checkBriefFilesMode(streams, allStreams []*Stream, historyNotices bool) (pr
 					}
 				}
 				row.Feathers = bf.Feathers
+				// handoffs: reach the evaluator on the PRODUCER's row
+				// (graph-execution/45); nil without the key.
+				row.Handoffs = bf.Handoffs
 				// value flows into the Next-up score;
 				// an invalid value is caught above and left off the row so the
 				// score falls back to med rather than trusting a bad token.
@@ -2116,7 +2167,7 @@ func checkBriefFilesMode(streams, allStreams []*Stream, historyNotices bool) (pr
 				// — noticing every gated todo floods the register with items
 				// nobody is waiting on; the brief's "top-of-Next-up"
 				// case is covered by the Next-up-pick check in run() instead.
-				if historyNotices {
+				if includeCostlyNotices {
 					if message := waitingBriefNotice(s.Root, path, bf, row.Status); message != "" {
 						notice("%s", message)
 					}
@@ -2176,6 +2227,14 @@ func checkBriefFilesMode(streams, allStreams []*Stream, historyNotices bool) (pr
 			// every brief file is already parsed — so the reciprocity pass needs no
 			// second walk.
 			recip.dependsOf[edgeID] = bf.Depends
+			// handoffs: (graph-execution/45). The contract row must be in this
+			// brief's own Verify table; the consumer's depends: is checked once
+			// the whole scan's edge index is built (below).
+			problems = append(problems, handoffContractRowProblem(path, bf)...)
+			for _, h := range bf.Handoffs {
+				checkRef(add, path, "handoffs", h.Consumer, edgeID, byName)
+				handoffsPending = append(handoffsPending, handoffPending{path: path, producer: edgeID, consumer: h.Consumer})
+			}
 			recip.unblocksOf[edgeID] = bf.Unblocks
 			recip.knownV1[edgeID] = true
 			// Same-wave-dep lint: a brief's depends: must point
@@ -2241,6 +2300,7 @@ func checkBriefFilesMode(streams, allStreams []*Stream, historyNotices bool) (pr
 		reg, _, _ := loadGraphRepos(root)
 		return reg
 	})
+	problems = append(problems, handoffDependsProblems(handoffsPending, recip.dependsOf)...)
 	notices = append(notices, recip.reciprocityNotices()...)
 	problems = append(problems, withdrawnRowProblems(streams)...)
 	sort.Strings(problems)

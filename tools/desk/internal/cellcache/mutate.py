@@ -20,7 +20,18 @@ Every mutation ends in exactly one of three states, never two:
                    `new`, the mutant does not compile ("[build failed]" /
                    "[setup failed]" in the suite output), or the suite timed
                    out. A non-compiling mutant proves nothing about the
-                   tests, so it is never counted as caught.
+                   tests, so it is never counted as caught. A package that
+                   hits its own `go test -timeout` ("panic: test timed out",
+                   which prints no "--- FAIL:") judged nothing either: unless
+                   another package caught the mutant, it is COULD-NOT-MUTATE,
+                   never MISSED.
+
+A baseline whose only failures are packages hitting their own `go test
+-timeout` is COULD-NOT-CHECK for those packages, not a broken harness: the run
+goes on, and a mutant only the timed-out package could catch ends
+COULD-NOT-MUTATE. The whole-suite limit defaults to twice the largest `-timeout`
+in the spec's test command (at least 300s, at most 3600s), so the gate never
+kills a slow but healthy package before go can report it.
 
 The spec's `control` mutation is a mutation the suite MUST catch. It runs after
 the baseline and before any verdict; if it is not caught the harness itself is
@@ -53,6 +64,12 @@ DEFAULT_SUITE_TIMEOUT = 300.0
 MAX_SUITE_TIMEOUT = 3600.0
 SUITE_TIMEOUT = DEFAULT_SUITE_TIMEOUT
 TIMEOUT_ENV = "CELLCACHE_MUTATE_SUITE_TIMEOUT"
+# A test binary that outlives its `go test -timeout` panics with this line and
+# prints no "--- FAIL:"; its package's "FAIL\t<import path>\t<elapsed>" follows.
+GO_TIMEOUT = re.compile(r"^panic: test timed out after ", re.M)
+PKG_FAIL = re.compile(r"^FAIL\s+(\S+)\s+\S+\s*$", re.M)
+GO_DURATION = re.compile(r"(\d+(?:\.\d*)?)(ns|us|\u00b5s|ms|s|m|h)")
+DURATION_UNITS = {"ns": 1e-9, "us": 1e-6, "\u00b5s": 1e-6, "ms": 1e-3, "s": 1.0, "m": 60.0, "h": 3600.0}
 ACTIVE = []  # the suite process currently running, if any, for the signal handler
 SKIP_DIRS = (".git", "dist", "node_modules", "__pycache__")
 
@@ -110,11 +127,50 @@ def run_suite(command, cwd, env):
     return proc.returncode, out
 
 
-def suite_timeout(environ):
-    """The per-suite timeout from the environment, or raise HarnessBroken."""
+def go_duration(raw):
+    """Seconds in a Go duration ("90s", "10m", "1h30m"), or None if unparsable."""
+    pos, total = 0, 0.0
+    for m in GO_DURATION.finditer(raw):
+        if m.start() != pos:
+            return None
+        total += float(m.group(1)) * DURATION_UNITS[m.group(2)]
+        pos = m.end()
+    return total if raw and pos == len(raw) else None
+
+
+def go_test_timeout(command):
+    """The largest `-timeout` (or `-test.timeout`) in a go test argv, in seconds;
+    0 when none is set (go's own default then applies)."""
+    largest = 0.0
+    for i, arg in enumerate(command):
+        name, eq, value = arg.lstrip("-").partition("=")
+        if not arg.startswith("-") or name not in ("timeout", "test.timeout"):
+            continue
+        if not eq:
+            value = command[i + 1] if i + 1 < len(command) else ""
+        seconds = go_duration(value)
+        if seconds:
+            largest = max(largest, seconds)
+    return largest
+
+
+def timed_out_packages(out):
+    """Import paths of the packages whose test binary hit its `go test -timeout`."""
+    found = []
+    for m in GO_TIMEOUT.finditer(out):
+        pkg = PKG_FAIL.search(out, m.end())
+        name = pkg.group(1) if pkg else "a package"
+        if name not in found:
+            found.append(name)
+    return found
+
+
+def suite_timeout(environ, command=()):
+    """The per-suite timeout from the environment, or twice the spec's largest
+    go test -timeout (within [DEFAULT, MAX]); raise HarnessBroken on a bad value."""
     raw = environ.get(TIMEOUT_ENV)
     if raw is None:
-        return DEFAULT_SUITE_TIMEOUT
+        return min(MAX_SUITE_TIMEOUT, max(DEFAULT_SUITE_TIMEOUT, 2 * go_test_timeout(command)))
     try:
         value = float(raw)
     except ValueError:
@@ -146,6 +202,9 @@ def judge(code, out):
         return COULD_NOT_MUTATE, "mutant does not compile (suite reports a build/setup failure)"
     if code != 0 and "--- FAIL:" in out:
         return CAUGHT, ""
+    hung = timed_out_packages(out)
+    if hung:
+        return COULD_NOT_MUTATE, "%s hit its go test -timeout, so no test judged the mutant" % ", ".join(hung)
     return MISSED, ""
 
 
@@ -191,13 +250,6 @@ def main(argv):
                         help="I/N: run only mutations at spec index = I (mod N); baseline and control run in every shard")
     args = parser.parse_args(argv)
 
-    global SUITE_TIMEOUT
-    try:
-        SUITE_TIMEOUT = suite_timeout(os.environ)
-    except HarnessBroken as err:
-        print("HARNESS BROKEN: " + str(err))
-        return 2
-
     try:
         spec = json.loads(Path(args.spec).read_text())
         command = shlex.split(spec["test"])
@@ -206,6 +258,14 @@ def main(argv):
     except (OSError, ValueError, KeyError) as err:
         print("HARNESS BROKEN: unreadable spec (%s: %s); a spec needs test, control and mutations" % (type(err).__name__, err))
         return 2
+
+    global SUITE_TIMEOUT
+    try:
+        SUITE_TIMEOUT = suite_timeout(os.environ, command)
+    except HarnessBroken as err:
+        print("HARNESS BROKEN: " + str(err))
+        return 2
+    print("suite timeout: %gs" % SUITE_TIMEOUT, flush=True)
     if args.shard:
         try:
             i, n = (int(x) for x in args.shard.split("/"))
@@ -236,10 +296,20 @@ def main(argv):
             return 2
 
         code, out = run_suite(command, work, env)
-        if code != 0 or BUILD_FAILED.search(out or ""):
+        out = out or ""
+        hung = timed_out_packages(out)
+        # Red only because packages hit their own go test -timeout: those
+        # packages are could-not-check; every other failure breaks the harness.
+        only_timeouts = (code is not None and code != 0 and hung and "--- FAIL:" not in out
+                         and set(PKG_FAIL.findall(out)) <= set(hung))
+        if code != 0 and not only_timeouts or BUILD_FAILED.search(out):
             print(out)
             print("HARNESS BROKEN: baseline suite is not green on pristine source")
             return 2
+        if only_timeouts:
+            print("COULD-NOT-CHECK baseline: %s hit its go test -timeout on pristine source; "
+                  "a mutant no other package catches is COULD-NOT-MUTATE, never MISSED"
+                  % ", ".join(hung), flush=True)
 
         state, reason, out = plant_and_run(work, control, command, env)
         if state != CAUGHT:
@@ -263,7 +333,9 @@ def main(argv):
 
     print("Totals: %d caught, %d NOT CAUGHT, %d could-not-mutate."
           % (tally[CAUGHT], tally[MISSED], tally[COULD_NOT_MUTATE]))
-    if tally[MISSED] or tally[COULD_NOT_MUTATE]:
+    if only_timeouts:
+        print("Baseline could-not-check: %s." % ", ".join(hung))
+    if tally[MISSED] or tally[COULD_NOT_MUTATE] or only_timeouts:
         return 1
     print("All cache mutants caught; the source tree was never written.")
     return 0

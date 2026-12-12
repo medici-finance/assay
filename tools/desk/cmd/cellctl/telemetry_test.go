@@ -227,7 +227,7 @@ func TestTelemetryRealHouseLaunchLogGrowth(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("recording harness fixture uses Unix shell scripts")
 	}
-	for _, tc := range []struct{ harness, role string }{{"claude", "pr-review-desk"}, {"codex", "intake-desk"}} {
+	for _, tc := range []struct{ harness, role string }{{"claude", "review-desk"}, {"codex", "intake-desk"}} {
 		t.Run(tc.harness, func(t *testing.T) {
 			f := newPolicyFixture(t, "2.1.278")
 			f.prepareLocalLaunch(t)

@@ -92,6 +92,7 @@ prints one line per change:
 
   PR-EVENT: <slug>#<num> <kind> <old> -> <new>
     kind ∈ opened | pushed | draft-flip | state | merge-state | closed
+           | review | checks (when the installed Go monitor supports feedback)
 
 Forge-aware read: when `deskmonitor` is on PATH, a legacy cycle is run by
 `deskmonitor pr` (same arguments, knobs, state files, output and exit codes), which
@@ -307,11 +308,37 @@ if [[ -n "${PR_MONITOR_REVIEW_OBSERVATION:-}" ]]; then
       classified_hold "producer requires released v1.0.59 or later"
     fi
   done
-  observed=$(mktemp "${PR_MONITOR_REVIEW_OBSERVATION}.XXXXXX") || classified_hold "artifact directory unavailable"
-  planned=$(mktemp "${PR_MONITOR_REVIEW_OBSERVATION}.XXXXXX") || { rm -f "$observed"; classified_hold "plan scratch unavailable"; }
-  if ! deskboard review-queue --out "$observed" > /dev/null; then
-    rm -f "$observed" "$planned"
+  # Keep publication on the destination filesystem. New boards require unused
+  # names in their own private directory. Older producers accept the staging paths.
+  umask 077
+  stage=$(mktemp -d "${PR_MONITOR_REVIEW_OBSERVATION}.XXXXXX") || classified_hold "artifact directory unavailable"
+  observed="$stage/observation.json"
+  planned="$stage/plan.json"
+  board_dir="$stage"
+  cleanup_review_files() {
+    rm -f "$board_dir/feedback.json" "$board_dir/observation.json" "$observed" "$planned"
+    if [[ "$board_dir" != "$stage" ]]; then rmdir "$board_dir"; fi
+    rmdir "$stage"
+  }
+  trap cleanup_review_files EXIT
+  board_help=$(deskboard review-queue --help 2>/dev/null) || classified_hold "producer capabilities unavailable"
+  if [[ "$board_help" == *"deskboard scratch"* ]]; then
+    scratch=$(deskboard scratch) || classified_hold "board scratch unavailable"
+    [[ -n "$scratch" && -d "$scratch" ]] || classified_hold "board scratch invalid"
+    board_dir="$scratch"
+  fi
+  feedback_args=()
+  feedback=""
+  if command -v deskmonitor >/dev/null 2>&1 && [[ "$(deskmonitor pr --help 2>/dev/null)" == *"--from-review"* ]] &&
+     [[ "$board_help" == *"--feedback-out"* ]]; then
+    feedback="$board_dir/feedback.json"
+    feedback_args=(--feedback-out "$feedback")
+  fi
+  if ! deskboard review-queue --out "$board_dir/observation.json" "${feedback_args[@]}" > /dev/null; then
     classified_hold "review-queue incomplete, quarantined, degraded or unavailable"
+  fi
+  if [[ "$board_dir" != "$stage" ]]; then
+    cp "$board_dir/observation.json" "$observed" || classified_hold "observation staging failed"
   fi
   # Explicit requested scope comes from the launcher's repo list, not the artifact.
   scope=$(printf '%s\n' "${REPOS[@]}" | jq -Rsc 'split("\n") | map(select(length>0) | {provider:"github",host:"github.com",repository:ascii_downcase})')
@@ -324,13 +351,23 @@ if [[ -n "${PR_MONITOR_REVIEW_OBSERVATION:-}" ]]; then
   if ! reviewloop plan --snapshot "$observed" --selection "$selection" --now "$moment" > "$planned"; then
     rm -f "$observed" "$planned"; classified_hold "shared planner refused observation/policy";
   fi
-  CLASSIFIED_JSON=$(jq -ce '[.inputs.changes[] | {repo:.identity.repository.repository, number:.identity.number, headRefOid:.identity.head, isDraft:.facts.change.IsDraft, state:"OPEN", mergeStateStatus:.facts.change.MergeStateStatus}]' "$observed") || {
-    rm -f "$observed" "$planned"; classified_hold "invalid classified event inputs";
-  }
+  if [[ -z "$feedback" ]]; then
+    CLASSIFIED_JSON=$(jq -ce '[.inputs.changes[] | {repo:.identity.repository.repository, number:.identity.number, headRefOid:.identity.head, isDraft:.facts.change.IsDraft, state:"OPEN", mergeStateStatus:.facts.change.MergeStateStatus}]' "$observed") || {
+      rm -f "$observed" "$planned"; classified_hold "invalid classified event inputs";
+    }
+  fi
   # Hand off private artifact paths, not the full population on every wake.
   # The complete plan remains advisory and consumers validate the observation.
   mv "$planned" "${PR_MONITOR_REVIEW_OBSERVATION}.plan" || { rm -f "$observed" "$planned"; classified_hold "plan publication failed"; }
   mv "$observed" "$PR_MONITOR_REVIEW_OBSERVATION" || { rm -f "$observed"; classified_hold "artifact publication failed"; }
+  if [[ -n "$feedback" ]]; then
+    deskmonitor pr --from-review "$PR_MONITOR_REVIEW_OBSERVATION" "$feedback" "${REPOS[@]}" || classified_hold "feedback or event checkpoint unavailable"
+    printf 'REVIEW-PLAN: %s\n' "${PR_MONITOR_REVIEW_OBSERVATION}.plan"
+    printf 'REVIEW-OBSERVATION: %s\n' "$PR_MONITOR_REVIEW_OBSERVATION"
+    exit 0
+  fi
+  cleanup_review_files
+  trap - EXIT
   printf 'REVIEW-PLAN: %s\n' "${PR_MONITOR_REVIEW_OBSERVATION}.plan"
   printf 'REVIEW-OBSERVATION: %s\n' "$PR_MONITOR_REVIEW_OBSERVATION"
 fi
@@ -364,7 +401,7 @@ if [[ -n "${DESK_LOOP:-}" ]]; then
   case "$DESK_LOOP" in
     the-desk)                  ROLE="desk" ;;
     worker-desk|batch-fanout)  ROLE="worker" ;;
-    pr-review-desk)            ROLE="reviewer" ;;
+    review-desk|pr-review-desk) ROLE="reviewer" ;;  # pr-review-desk: the retired name
     verify-desk)               ROLE="verifier" ;;
     intake-desk|issue-loop)    ROLE="issue-loop" ;;
     *) ROLE_WHY="DESK_LOOP '$(printf '%s' "$DESK_LOOP" | tr -c 'A-Za-z0-9._-' '?' | cut -c1-40)' has no App role to mint a read token as" ;;

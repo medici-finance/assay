@@ -259,7 +259,7 @@ nothing measured.
     |---|---|
     | `pass` | the row ran and satisfied every constraint readable from its Expect cell |
     | `fail` | the row ran and contradicted one |
-    | `could-not-run` | **no verdict was produced** — command not found or not executable, an unsubstituted `<placeholder>`, a timeout, or a row whose Expect declares a numeric floor the output carries no number to compare against |
+    | `could-not-run` | **no verdict was produced** — command not found or not executable, an unsubstituted `<placeholder>`, a timeout, a row whose Expect declares a numeric floor the output carries no number to compare against, or a piped row with a count floor whose last stage counted 0 after an upstream stage exited 126 or 127 (an upstream exit of 1 stays `fail`) |
 
     `verifyrun --check <path>` re-reads the section and exits **0** (every row witnessed,
     matching and passing), **1** (a witness records a failure), or **2** (a row has no witness,
@@ -545,9 +545,14 @@ another instrument acts on — reports in three states, never two: **checked-cle
     view is the wrong read surface because another open PR may have already claimed the
     same number. The durable fix is **slug-identified briefs** (``<stream>/brief-01-three-state``
     instead of ``brief-01``) — the findings and intake registers already use this
-    pattern and have eliminated the collision class. Until slugs are adopted, the
-    CI check in ``.github/workflows/statusgen.yml`` flags a brief-NN filename whose
-    number duplicates one claimed by another open PR. Reason: three parallel sessions
+    pattern and have eliminated the collision class. Until slugs are adopted, two
+    checks hold the line. ``statusgen newbrief`` is the authoring check: it skips
+    any number an open PR already touches in the stream. ``statusgen --lint`` is
+    the gate: it refuses two brief files carrying one ``brief:`` ID and names both
+    paths, and CI runs it on the PR merged with main. Two open PRs that pick one
+    ID both pass until the first merges; the second goes red on its next CI run
+    after that (a push or a merge of main), and a run from before the first merge
+    does not re-lint it. Reason: three parallel sessions
     each picking next-free from merged main all claim the same number; at least one
     must renumber after the fact. Slug identity kills the counter entirely.
 19. **A register with per-entry files uses slugs, not sequential numbers.** Findings
@@ -671,6 +676,17 @@ passing run — which is why they are lint rules and not review vigilance.
     satisfy a named selector.
     - Write: `go test -run '^Name$' -v ./pkg/... > "${TMPDIR:-/tmp}/x.out" 2>&1
       && grep -F -e '--- PASS: Name' "${TMPDIR:-/tmp}/x.out"`.
+
+    A count of exactly one is accepted as well (#8555), in this one shape and no
+    other: `f=$(mktemp) && cd dir && go test -count=1 -v . -run '^Name$' > "$f"
+    2>&1; test "$(grep -c -F -e "--- PASS: Name " "$f")" -eq 1` (`; test` and
+    `&& test` both work). The selector is anchored at both ends, the file is
+    fresh, and the pattern ends with a space so that a passing subtest of a
+    failed test does not count. A test that matches nothing counts 0 and fails
+    the row. The shape is for one package: a package pattern with `...`, or a
+    second package word starting with `.`, keeps the notice. Any other comparison (`-ge`, `-eq 2`), a second selector,
+    another file, a command before the shape, or a trailing `; …`, `|| …` or
+    `| …` keeps the notice.
 
     `-run '^$'` is exempt: it is the standard idiom for running NO tests
     alongside `-bench`/`-fuzz`, deliberately matches no test name, and so has
@@ -866,8 +882,9 @@ passing run — which is why they are lint rules and not review vigilance.
       version 2 span whose source repository is outside that set is
       `credit=not-credited`.
       Known limits: a
-      linked worktree's git directory is not mounted in the container, so rows
-      that need git history run on the host, and the container takes its
+      linked worktree's git directory is not mounted in the container unless the
+      open step took `--git-history` and it is mounted read-only as printed, so
+      otherwise rows that need git history run on the host, and the container takes its
       Runner cell only from the receipt, which is keyless: the close step's
       host re-derivation is what confirms it, and a receipt written by an
       older `statusgen` (no `runner` or `runner_tree`) is refused; the
@@ -926,8 +943,11 @@ passing run — which is why they are lint rules and not review vigilance.
       **container-netns transition bracket**, opened and closed on the dispatch
       host with the same `--acceptance-record` descriptor. The host plans and
       re-plans through the shared evaluator, re-reading transition approvals
-      with `--acceptance-forge`. Inside it the container executes the receipt's
-      planned table, not the current table; the container refuses forge reads.
+      with `--acceptance-forge`. By default the container takes the same descriptor and executes the
+      table carried in the receipt. If that table is byte-identical to admitted source,
+      the host may add `--source-acceptance` at open. The container then takes only the
+      receipt, checks its approval coordinates and reads the digest-bound table from
+      its explicit `--root`. Both forms keep approval reads on the host.
       Close compares the exact table, descriptor, source, changes and witness
       commands. `deskdispatch --check-verifier` runs only on the dispatch host:
       a different runtime still refuses `environment changed since admission:
@@ -998,6 +1018,30 @@ passing run — which is why they are lint rules and not review vigilance.
       Verify environment.
     - `cluster:<name>` — a live cluster, run by the pod runner (`check:cluster`).
 
+    A `service:<name>` cell may also DECLARE the cell dev-env names the row needs
+    (desk-containers/35): `service:<name>:<NAME>[,<NAME>…]`, for example
+    `service:pg-local:DEVENV_PGHOST,DEVENV_PGPORT`. `<name>` keeps its grammar,
+    which admits neither `:` nor `,`, so the form parses without ambiguity. A row
+    that declares no names receives none from the cell's dev-env file
+    ([`../containers/secrets.md`](../containers/secrets.md) §4.5). A declarable
+    name matches `DEVENV_[A-Z0-9_]+`, or `ASSAY_TEST_[A-Z0-9_]+` except every name
+    under `ASSAY_TEST_DOCKER_`, and nothing else (deny by default): no shell,
+    loader, interpreter, forge client, git or Assay component reads the `DEVENV_`
+    namespace on its own. Only `DEVENV_` names come from the dev-env file. An
+    `ASSAY_TEST_` name is the test-service exception (verifyrun-services/02,
+    [D1 amendment](https://github.com/medici-finance/assay/issues/8271#issuecomment-7388359987)):
+    an admitted run adds back, after its scrub, the inherited value of each one the
+    row's own cell declares, and only to that row; it is never read from the file.
+    An `ASSAY_TEST_DOCKER_*` name points a row at a container engine and is never
+    declarable. The row passes a declared value to its tool explicitly in its own
+    command (`PGHOST="$DEVENV_PGHOST" psql …`), where review sees it. In every
+    table with the column, whatever the row's class, `statusgen --lint`
+    hard-errors on a malformed name, a duplicate name, a name outside the
+    allow-list (naming its class where it is a path-and-home, dynamic-loader,
+    interpreter-options, tool-configuration, agent-socket or Assay name, and the
+    container-engine exclusion for an `ASSAY_TEST_DOCKER_*` name) and declared
+    names on any kind but `service`.
+
     `<name>` is lower-case letters, digits, `.`, `_` and `-`. In a table that
     carries the column, `statusgen --lint` hard-errors (PROBLEM) on an Env cell
     outside the grammar; on a `check:ci` row naming anything but `tree` (CI reaches
@@ -1011,7 +1055,7 @@ passing run — which is why they are lint rules and not review vigilance.
     the checkout. A row that needs a project secret or a live service is witnessed
     by someone other than the implementer, in the environment it names; the
     implementer's own report of its run is not that witness (see the verify-desk
-    and pr-review-desk skills).
+    and review-desk skills).
 
     *(Numbering note: the authoring repo's copy of this file allocated this rule and
     the typed-edge rule in the Dependencies section the same number in parallel —

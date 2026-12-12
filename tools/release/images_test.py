@@ -50,6 +50,33 @@ def raw_docker_builds(source):
     return found
 
 
+def raw_registry_pushes(source):
+    """Line numbers of docker registry-write argument lists (push, manifest
+    push, imagetools create) not handed to registry_push."""
+    import ast
+    found, inside = [], set()
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == 'registry_push':
+            inside.update(id(n) for n in ast.walk(node))
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == 'registry_push'):
+            inside.add(id(node))
+    for node in ast.walk(tree):
+        items = node.args if isinstance(node, ast.Call) else node.elts if isinstance(node, (ast.List, ast.Tuple)) else None
+        if items is None or id(node) in inside:
+            continue
+        words = []
+        for item in items:
+            if not (isinstance(item, ast.Constant) and isinstance(item.value, str)):
+                break
+            words.append(item.value)
+        if words[:1] == ['docker'] and ('push' in words[1:3]
+                                        or words[1:4] == ['buildx', 'imagetools', 'create']):
+            found.append(node.lineno)
+    return found
+
+
 NATIVE_CONFIG = b'{"architecture":"arm64","os":"linux"}'
 NATIVE_ID = 'sha256:' + hashlib.sha256(NATIVE_CONFIG).hexdigest()
 
@@ -981,6 +1008,75 @@ class ModuleCopyTest(unittest.TestCase):
                 self.assertEqual(missing, [], 'local module manifests missing from image: ' + name)
 
 
+def route_docker(module):
+    """Run each `docker` command MODULE makes as the fake program on PATH, in
+    this process.
+
+    A publish makes about 144 docker calls, and the fake started one
+    interpreter for each, about 90ms apiece on a loaded host; that cost alone
+    took the suite past its budget (#8659). The program on PATH is compiled
+    once and executed per call with its own argv, globals and streams, and
+    exits the way a process does: sys.exit's code, 1 for an uncaught error.
+    Every other command still runs as a real process. test_seam_parity holds
+    this to the real process call for call."""
+    import io
+    import traceback
+    import types
+    real = subprocess
+    path = shutil.which('docker')
+    program = compile(Path(path).read_text(), path, 'exec')
+
+    def run(args, check=False, text=False, stdout=None, stderr=None,
+            capture_output=False, **kwargs):
+        args = [os.fspath(arg) for arg in args]
+        if args[:1] != ['docker']:
+            return real.run(args, check=check, text=text, stdout=stdout, stderr=stderr,
+                            capture_output=capture_output, **kwargs)
+        if kwargs or not text:
+            raise AssertionError(f'docker seam cannot model {sorted(kwargs)} text={text}')
+        if capture_output:
+            stdout = stderr = real.PIPE
+        out, err = io.StringIO(), io.StringIO()
+        saved = sys.argv, sys.stdout, sys.stderr
+        sys.argv = [path, *args[1:]]
+        sys.stdout = out if stdout == real.PIPE else saved[1]
+        sys.stderr = sys.stdout if stderr == real.STDOUT else err if stderr == real.PIPE else saved[2]
+        try:
+            exec(program, {'__name__': '__main__', '__file__': path})
+            code = 0
+        except SystemExit as exit:
+            code = exit.code
+            if code is None:
+                code = 0
+            elif not isinstance(code, int):
+                print(code, file=sys.stderr)
+                code = 1
+        except Exception:
+            traceback.print_exc()
+            code = 1
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            sys.argv, sys.stdout, sys.stderr = saved
+        result = real.CompletedProcess(args, code,
+                                       out.getvalue() if stdout == real.PIPE else None,
+                                       err.getvalue() if stderr == real.PIPE else None)
+        if check:
+            result.check_returncode()
+        return result
+
+    shim = types.ModuleType('subprocess')
+    shim.__dict__.update(vars(real))
+    shim.run = run
+    module.subprocess = shim
+
+
+# The child's prefix that routes its images module's docker calls in process.
+SEAM = ('import importlib.util as u, images; s = u.spec_from_file_location("seam", %r); '
+        'm = u.module_from_spec(s); s.loader.exec_module(m); m.route_docker(images); '
+        % str(Path(__file__).resolve()))
+
+
 class ImagesTest(unittest.TestCase):
     def test_proof_joined(self):
         suite = HERE.parents[1] / 'images/verify-runner/source_proof_test.py'
@@ -1034,8 +1130,22 @@ import hashlib, io, json, os, sys, tarfile
 args = sys.argv[1:]
 with open(os.environ['CALLS'], 'a') as f: f.write(json.dumps(args)+'\\n')
 mode = os.environ.get('MODE', '')
-def digest(ref): return 'sha256:' + hashlib.sha256(ref.encode()).hexdigest()
+# A digest belongs to the image, not the tag: a staging tag names the same image.
+def digest(ref): return 'sha256:' + hashlib.sha256(ref.replace(':staging-', ':').encode()).hexdigest()
 ARCHES = {'linux/amd64': '-linux-amd64', 'linux/arm64': '-linux-arm64'}
+# The registry's version tags (#7619): those attached by imagetools create
+# persist in TAGS, so a second run against the same file is a re-run.
+def held():
+    try: return json.load(open(os.environ['TAGS']))
+    except FileNotFoundError: return {}
+def named(ref):
+    tags = held()
+    if ref in tags: return tags[ref]
+    if mode == 'exists' or (mode == 'arch-tag-exists' and ref.endswith('-linux-arm64')):
+        return digest('old ' + ref)
+    if '/desk-tools:' in ref and mode in ('one-same', 'one-other'):
+        return digest(ref if mode == 'one-same' else 'old ' + ref)
+    return None
 if args[:2] == ['builder', 'prune']: sys.exit(1 if mode == 'prune-fail' else 0)
 if args[:1] == ['info']:
     print('linux/amd64' if mode == 'native-wrong-host' else 'linux/aarch64'); sys.exit(0)
@@ -1063,7 +1173,7 @@ if args[:2] == ['manifest', 'inspect'] and '@' in args[-1]:
     media = 'application/vnd.oci.image.manifest.v1+json' if mode == 'index-not-list' else 'application/vnd.oci.image.index.v1+json'
     print(json.dumps({'schemaVersion': 2, 'mediaType': media, 'manifests': entries})); sys.exit(0)
 if args[:2] == ['manifest', 'inspect']:
-    if mode == 'exists' or (mode == 'arch-tag-exists' and args[-1].endswith('-linux-arm64')):
+    if mode != 'lookup-fail' and named(args[-1]):
         print('{}'); sys.exit(0)
     print('unauthorized' if mode == 'lookup-fail' else 'manifest unknown', file=sys.stderr)
     sys.exit(1)
@@ -1071,6 +1181,26 @@ if args[:2] == ['manifest', 'create']: sys.exit(0)
 if args[:2] == ['manifest', 'push']:
     if mode != 'index-no-digest': print('sha256:' + 'c'*64)
     sys.exit(0)
+if args[:3] == ['buildx', 'imagetools', 'inspect']:
+    if not named(args[-1]): print('ERROR: not found', file=sys.stderr); sys.exit(1)
+    print(json.dumps({'mediaType': 'application/vnd.oci.image.manifest.v1+json',
+                      'digest': named(args[-1])})); sys.exit(0)
+if args[:3] == ['buildx', 'imagetools', 'create']:
+    ref = args[args.index('--tag') + 1]
+    if mode == 'tag-fail-pr-review' and '/pr-review-desk:' in ref:
+        print('denied: permission_denied: write_package', file=sys.stderr); sys.exit(1)
+    tags = held()
+    tags[ref] = digest('drift') if mode == 'tag-drift' else args[-1].split('@')[1]
+    with open(os.environ['TAGS'], 'w') as f: json.dump(tags, f)
+    sys.exit(0)
+if args[:4] == ['image', 'inspect', '--format', '{{json .Config.Env}}']:
+    assert '/codex-runtime:' in args[-1]
+    env = {'HOME': '/var/lib/assay-codex', 'CODEX_HOME': '/var/lib/assay-codex/.codex', 'XDG_CONFIG_HOME': '/var/lib/assay-codex/.config'}
+    if mode.startswith('workspace-'):
+        env[mode.removeprefix('workspace-')] = '/work/config'
+    if mode.startswith('missing-'):
+        del env[mode.removeprefix('missing-')]
+    print(json.dumps([k + '=' + v for k, v in env.items()])); sys.exit(0)
 if args[:2] == ['image', 'inspect'] and args[3] == '{{json .Config}}':
     user = {'deskd-root-user': '0:0', 'deskd-named-user': 'deskd', 'deskd-no-user': ''}.get(mode, '65532:65532')
     revision = 'b'*40 if mode == 'deskd-wrong-revision' else 'a'*40
@@ -1088,17 +1218,21 @@ if args[0] == 'run' and 'python3' in args:
 if args[0] == 'run':
     print('v0.0.0' if mode == 'stale' and 'desk-base:' in args[-2] else 'v1.2.3')
 if args[0] == 'push' and mode == 'push-fail': sys.exit(1)
+if args[0] == 'push' and mode == 'push-fail-pr-review' and '/pr-review-desk:' in args[-1]: sys.exit(1)
 if args[:2] == ['image', 'inspect']:
     if mode == 'missing-digest': sys.exit(0)
     repo = args[-1].rsplit(':', 1)[0]
     if mode == 'wrong-digest-repo': repo = 'ghcr.io/unrelated/image'
-    print(repo + '@' + digest(args[-1]))
+    # A rebuild of the same version yields other digests (verify-runner aside).
+    rebuilt = '#rebuilt' if mode == 'rebuilt' and 'verify-runner' not in repo else ''
+    print(repo + '@' + digest(args[-1] + rebuilt))
 ''')
         docker.chmod(0o755)
         self.out = self.root / 'output'
         self.calls = self.root / 'calls'
         self.env = dict(os.environ, PATH=str(bindir) + os.pathsep + os.environ['PATH'],
-                        CALLS=str(self.calls), PYTHONDONTWRITEBYTECODE='1')
+                        CALLS=str(self.calls), TAGS=str(self.root / 'tags.json'),
+                        PYTHONDONTWRITEBYTECODE='1')
 
     SUITE = ('deskboard', 'cellctl', 'deskpr', 'hooks/pre-push')
 
@@ -1201,8 +1335,9 @@ if args[:2] == ['image', 'inspect']:
             self.suite(extra=[('deskboard', 0o755)])
             self.refused_before_build('duplicate Linux suite archive member')
 
-    def invoke(self, publish=False, mode='', native=None):
-        code = ('from pathlib import Path; import sys; from images import build_images; '
+    def invoke(self, publish=False, mode='', native=None, in_process=True):
+        code = ((SEAM if in_process else '') +
+                'from pathlib import Path; import sys; from images import build_images; '
                 'build_images(Path(sys.argv[1]), *sys.argv[2:8], sys.argv[8] == "publish", '
                 'native=sys.argv[9])')
         return subprocess.run(['python3', '-c', code, str(self.root), VERSION, SOURCE,
@@ -1212,8 +1347,8 @@ if args[:2] == ['image', 'inspect']:
                               cwd=self.script.parent,
                               env=dict(self.env, MODE=mode), text=True, capture_output=True)
 
-    def invoke_native(self, mode=''):
-        code = ('from pathlib import Path; import sys; from images import build_native_runner; '
+    def invoke_native(self, mode='', in_process=True):
+        code = ((SEAM if in_process else '') + 'from pathlib import Path; import sys; from images import build_native_runner; '
                 'build_native_runner(Path(sys.argv[1]), *sys.argv[2:5], '
                 'Path(sys.argv[5]), Path(sys.argv[6]))')
         return subprocess.run(['python3', '-c', code, str(self.root), VERSION, SOURCE,
@@ -1223,6 +1358,41 @@ if args[:2] == ['image', 'inspect']:
 
     def recorded(self):
         return self.calls.read_text().splitlines() if self.calls.exists() else []
+
+    def observed(self, result):
+        """What a publish left behind, with this fixture's paths and clock
+        masked, and a traceback's echo of the child's -c source line."""
+        def mask(text):
+            text = text.replace(str(self.root), '<root>')
+            text = re.sub(r'(File "<string>", line 1, in <module>\n) .*\n(?: *[~^]+\n)?', r'\1', text)
+            return re.sub(r'BUILT_AT=[0-9TZ:-]+', 'BUILT_AT=<t>', text)
+        tags = self.root / 'tags.json'
+        files = sorted(p for p in self.out.rglob('*') if p.is_file()) if self.out.exists() else []
+        return {'exit': result.returncode, 'stderr': mask(result.stderr),
+                'stdout': sorted(mask(result.stdout).splitlines()),
+                'calls': mask('\n'.join(self.recorded())),
+                'tags': tags.read_text() if tags.exists() else None,
+                'output': {str(p.relative_to(self.out)): hashlib.sha256(
+                    mask(p.read_bytes().decode('latin-1')).encode('latin-1')).hexdigest()
+                    for p in files}}
+
+    # regression: #8659
+    def test_seam_parity(self):
+        # The in-process docker seam stands for the fake run as a process:
+        # a whole publish, passing and refused, leaves the same exit, calls,
+        # tags, record and output either way.
+        cases = [('publish', mode) for mode in ('', 'push-fail', 'tag-fail-pr-review')]
+        cases += [('native', mode) for mode in ('', 'native-wrong-host')]
+        for entry, mode in cases:
+            with self.subTest(entry=entry, mode=mode):
+                seen = []
+                for in_process in (False, True):
+                    self.setUp()
+                    result = (self.invoke(True, mode, in_process=in_process) if entry == 'publish'
+                              else self.invoke_native(mode, in_process=in_process))
+                    seen.append(self.observed(result))
+                self.assertTrue(seen[0]['calls'])
+                self.assertEqual(seen[0], seen[1])
 
     # regression: #3469
     def test_python_before_publish(self):
@@ -1260,16 +1430,32 @@ if args[:2] == ['image', 'inspect']:
                 self.assertFalse(any('"push"' in s for s in self.recorded()))
                 self.assertFalse((self.out / 'release-images.json').exists())
 
+    def test_codex_runtime_home_checked_before_publish(self):
+        for problem in ('missing', 'workspace'):
+            for key in ('HOME', 'CODEX_HOME', 'XDG_CONFIG_HOME'):
+                with self.subTest(problem=problem, key=key):
+                    case = self.fresh()
+                    result = case.invoke(publish=True, mode=f'{problem}-{key}')
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f'codex-runtime {key} must be', result.stderr)
+                    self.assertFalse(any(s.startswith('["push"') for s in case.recorded()))
+                    self.assertFalse((case.out / 'release-images.json').exists())
+
     def test_dry_build_never_pushes_or_writes_pinnable_refs(self):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.out / 'release-images.json').exists())
         calls = self.recorded()
         self.assertFalse(any('"push"' in s or '"manifest"' in s for s in calls))
-        self.assertEqual(sum(s.startswith('scan ') for s in calls), 7)
-        # The native job checks arm64; this job checks eight amd64 images
+        self.assertEqual(sum(s.startswith('scan ') for s in calls), 8)
+        self.assertIn('scan ghcr.io/example/assay/codex-runtime:v1.2.3', calls)
+        builds = [json.loads(s) for s in calls if s.startswith('["build",')]
+        runtime, = [c for c in builds if 'ghcr.io/example/assay/codex-runtime:v1.2.3' in c]
+        self.assertIn('BASE_IMAGE=ghcr.io/example/assay/desk-base:v1.2.3', runtime)
+        self.assertEqual(Path(runtime[-1]), self.root.resolve() / 'containers/codex-runtime')
+        # The native job checks arm64; this job checks nine amd64 images
         # and the amd64 runner, plus its capability probe and deskd's usage.
-        self.assertEqual(sum('"run"' in s for s in calls), 11)
+        self.assertEqual(sum('"run"' in s for s in calls), 12)
         self.assertIn('DESK_TOOLS_IMAGE=ghcr.io/example/assay/desk-tools:v1.2.3', '\n'.join(calls))
         self.assertEqual((self.root / '.release-images/harness/statusgen').read_bytes(),
                          (self.inputs / 'statusgen-linux-amd64').read_bytes())
@@ -1329,7 +1515,7 @@ if args[:2] == ['image', 'inspect']:
         refs = contract.validate(manifest, VERSION, SOURCE,
                                  (self.out / 'verify-runner-image.txt').read_text(), 'example/assay',
                                  runner_platforms=strict)
-        self.assertEqual(len(refs), 10)
+        self.assertEqual(len(refs), 11)
         # regression: #4323 — the runner reference pins the index digest the
         # registry returned, and its record names both platforms.
         runner = next(i for i in manifest['images'] if i['name'] == 'verify-runner')
@@ -1340,13 +1526,15 @@ if args[:2] == ['image', 'inspect']:
         calls = self.recorded()
         parsed = [json.loads(s) if s.startswith('[') else [] for s in calls]
         pushes = [i for i, c in enumerate(parsed) if c[:1] == ['push']]
-        self.assertEqual(len(pushes), 11)
+        self.assertEqual(len(pushes), 12)
+        # regression: #7619 — every push goes to a staging tag; version tags
+        # are attached by digest afterwards.
         self.assertEqual([parsed[i][1] for i in pushes][-2:],
-                         ['ghcr.io/example/verify-runner:v1.2.3-linux-amd64',
-                          'ghcr.io/example/verify-runner:v1.2.3-linux-arm64'])
+                         ['ghcr.io/example/verify-runner:staging-v1.2.3-linux-amd64',
+                          'ghcr.io/example/verify-runner:staging-v1.2.3-linux-arm64'])
         create = next(i for i, c in enumerate(parsed) if c[:2] == ['manifest', 'create'])
         self.assertEqual(parsed[create][2:], [
-            'ghcr.io/example/verify-runner:v1.2.3',
+            'ghcr.io/example/verify-runner:staging-v1.2.3',
             'ghcr.io/example/verify-runner@' + 'sha256:' + hashlib.sha256(
                 b'ghcr.io/example/verify-runner:v1.2.3-linux-amd64').hexdigest(),
             'ghcr.io/example/verify-runner@' + 'sha256:' + hashlib.sha256(
@@ -1363,7 +1551,7 @@ if args[:2] == ['image', 'inspect']:
         self.assertLessEqual({'ghcr.io/example/verify-runner:v1.2.3',
                               'ghcr.io/example/verify-runner:v1.2.3-linux-amd64',
                               'ghcr.io/example/verify-runner:v1.2.3-linux-arm64'}, absent)
-        self.assertEqual(len(absent), 12)
+        self.assertEqual(len(absent), 13)
         # An amd64-only runner record is a legacy consumer record: the default
         # contract still admits it, the producer's strict call does not.
         legacy = copy.deepcopy(manifest)
@@ -1438,7 +1626,8 @@ if args[:2] == ['image', 'inspect']:
                                  'example/assay', runner_platforms=(contract.RUNNER_PLATFORM,))
         self.assertEqual(refs['deskd'], record[0]['ref'])
         calls, at = deskd_calls(case)
-        self.assertIn(deskd, [calls[i][1] for i in at['push']])
+        # regression: #7619 — pushed under its staging tag, tagged by digest after.
+        self.assertIn('ghcr.io/example/assay/deskd:staging-v1.2.3', [calls[i][1] for i in at['push']])
         checks = at['build'] + at['config'] + at['usage'] + at['scan']
         self.assertEqual(len(checks), 4)
         self.assertLess(max(checks), min(at['push']))
@@ -1466,8 +1655,8 @@ if args[:2] == ['image', 'inspect']:
         images = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(images)
         self.assertEqual(set(images.NAMES), set(contract.NAMES))
-        self.assertEqual(set(contract.LEGACY_NAMES), set(contract.NAMES) - {'deskd'})
-        both = (contract.NAMES, contract.LEGACY_NAMES)
+        self.assertEqual(set(contract.LEGACY_NAMES), set(contract.PRE_CODEX_NAMES) - {'deskd'})
+        supported = (contract.NAMES, contract.PRE_CODEX_NAMES, contract.LEGACY_NAMES)
 
         def record(names):
             items = []
@@ -1488,13 +1677,14 @@ if args[:2] == ['image', 'inspect']:
             return next(i for i in manifest['images'] if i['name'] == 'deskd')
 
         complete = record(contract.NAMES)
-        self.assertEqual(len(check(complete)), 10)
-        # The default is strict: only the current ten-image set passes.
+        self.assertEqual(len(check(complete)), 11)
+        # The default is strict: only the current image set passes.
         refused = {}
         refused['ten-without-deskd'] = copy.deepcopy(complete)
         deskd_entry(refused['ten-without-deskd']).update(
             next(i for i in complete['images'] if i['name'] == 'desk-tools'))
         refused['nine-image'] = record(contract.LEGACY_NAMES)
+        refused['ten-image'] = record(contract.PRE_CODEX_NAMES)
         refused['bare-tag'] = copy.deepcopy(complete)
         deskd_entry(refused['bare-tag'])['ref'] = f'ghcr.io/example/assay/deskd:{VERSION}'
         refused['wrong-repository'] = copy.deepcopy(complete)
@@ -1508,8 +1698,8 @@ if args[:2] == ['image', 'inspect']:
             with self.subTest(default=name), self.assertRaises(ValueError):
                 check(manifest)
         # A consumer of an older record opts in by name, and nothing else loosens.
-        self.assertEqual(len(check(record(contract.LEGACY_NAMES), names=both)), 9)
-        self.assertEqual(len(check(complete, names=both)), 10)
+        self.assertEqual(len(check(record(contract.LEGACY_NAMES), names=supported)), 9)
+        self.assertEqual(len(check(complete, names=supported)), 11)
         mixed = record(contract.LEGACY_NAMES - {'the-desk'} | {'deskd'})
         duplicate = copy.deepcopy(complete)
         duplicate['images'].append(duplicate['images'][0])
@@ -1517,22 +1707,27 @@ if args[:2] == ['image', 'inspect']:
         unknown['images'].append(dict(unknown['images'][0], name='unknown'))
         for name, manifest in {'mixed': mixed, 'duplicate': duplicate, 'unknown': unknown,
                                'bare-tag': refused['bare-tag']}.items():
-            with self.subTest(both=name), self.assertRaises(ValueError):
-                check(manifest, names=both)
+            with self.subTest(historical=name), self.assertRaises(ValueError):
+                check(manifest, names=supported)
         for names in (contract.NAMES, (), 'deskd', (frozenset(),), (['deskd'],), ({1},)):
             with self.subTest(names=names), self.assertRaises(ValueError):
                 check(complete, names=names)
-        # The real bytes of both pinned pre-deskd records pass only with the legacy set.
+        # The real bytes of the pinned pre-deskd record pass only with the legacy set.
         root = HERE.parents[1]
-        for path in ('containers/k8s/release-images.json',
-                     'containers/k8s/components/compatibility-cellctl/candidate-release-images.json'):
-            with self.subTest(pinned=path):
-                pinned = json.loads((root / path).read_bytes())
-                runner = next(i['ref'] for i in pinned['images'] if i['name'] == 'verify-runner') + '\n'
-                args = (pinned, pinned['version'], pinned['source_revision'], runner, 'medici-finance/assay')
-                self.assertEqual(set(contract.validate(*args, names=both)), set(contract.LEGACY_NAMES))
-                with self.assertRaises(ValueError):
-                    contract.validate(*args)
+
+        def pinned_args(path):
+            pinned = json.loads((root / path).read_bytes())
+            runner = next(i['ref'] for i in pinned['images'] if i['name'] == 'verify-runner') + '\n'
+            return (pinned, pinned['version'], pinned['source_revision'], runner, 'medici-finance/assay')
+
+        legacy = pinned_args('containers/k8s/release-images.json')
+        self.assertEqual(set(contract.validate(*legacy, names=supported)), set(contract.LEGACY_NAMES))
+        with self.assertRaises(ValueError):
+            contract.validate(*legacy)
+        # regression: #8261 -- the compatibility candidate is stamped from each
+        # release's own record, so it is a complete current record, deskd included.
+        current = pinned_args('containers/k8s/components/compatibility-cellctl/candidate-release-images.json')
+        self.assertEqual(set(contract.validate(*current, names=supported)), set(contract.PRE_CODEX_NAMES))
 
     # regression: cell-api/09 f-sec-1
     def test_release_builds_clear_cache_mounts(self):
@@ -1553,7 +1748,7 @@ if args[:2] == ['image', 'inspect']:
             self.assertEqual(result.returncode, 0, result.stderr)
             calls = parsed(case)
             builds = [i for i, c in enumerate(calls) if isinstance(c, list) and c[:1] == ['build']]
-            self.assertEqual(len(builds), 10 if case is self else 1)
+            self.assertEqual(len(builds), 11 if case is self else 1)
             self.assertEqual([calls[i - 1] for i in builds], [prune] * len(builds))
             self.assertEqual(sum(c == prune for c in calls), len(builds))
             # The prune leaves the instruction cache, whose RUN keys ignore
@@ -1606,7 +1801,11 @@ if args[:2] == ['image', 'inspect']:
                 case, result = cases[mode], results[mode]
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertFalse((case.out / 'release-images.json').exists())
-                if mode in ['exists', 'lookup-fail', 'stale', 'scan-fail', 'arch-tag-exists', 'wrong-arch']:
+                # regression: #7619 — no refusal moves a version tag. An
+                # existing tag is compared by digest after the pushes, so
+                # 'exists' and 'arch-tag-exists' push staging tags first.
+                self.assertFalse(any('"imagetools", "create"' in s for s in case.recorded()))
+                if mode in ['lookup-fail', 'stale', 'scan-fail', 'wrong-arch']:
                     self.assertFalse(any('"push"' in s for s in case.recorded()))
 
     def test_release_has_one_approval_before_all_publication(self):
@@ -2878,6 +3077,444 @@ if args[:2] == ['image', 'inspect']:
             out.addfile(info)
         self.assertNotEqual(self.invoke().returncode, 0)
         self.assertFalse(any('"build"' in s for s in self.recorded()))
+
+
+PUSHED = 'ghcr.io/example/assay/pr-review-desk:v1.2.3'
+UNKNOWN_BLOB = 'unknown blob\n'
+HTTP_503 = 'received unexpected HTTP status: 503 Service Unavailable\n'
+AUTH_REFUSAL = 'denied: permission_denied: write_package\n'
+
+
+def load_images(source=None):
+    """images.py as a fresh module, optionally from mutated source text."""
+    import types
+    module = types.ModuleType('images_under_test')
+    text = (HERE / 'images.py').read_text() if source is None else source
+    exec(compile(text, str(HERE / 'images.py'), 'exec'), module.__dict__)
+    return module
+
+
+class FakeDocker:
+    """Stands in for subprocess inside images.py: each docker push takes the
+    next scripted (exit code, stderr) outcome; image inspect reports a digest."""
+    PIPE, STDOUT = subprocess.PIPE, subprocess.STDOUT
+    CalledProcessError = subprocess.CalledProcessError
+    CompletedProcess = subprocess.CompletedProcess
+    LIMIT = 10
+
+    def __init__(self, outcomes):
+        self.outcomes, self.pushes, self.calls = list(outcomes), 0, []
+
+    def run(self, args, check=False, **kwargs):
+        self.calls.append(list(args))
+        if args[1:2] == ['push'] or args[1:3] == ['manifest', 'push']:
+            self.pushes += 1
+            if self.pushes > self.LIMIT:
+                raise AssertionError('push retried without a bound')
+            code, err = self.outcomes.pop(0) if self.outcomes else (0, '')
+            out = 'sha256:' + 'c' * 64 + '\n' if args[1] == 'manifest' else None
+        else:
+            code, err = 0, ''
+            out = PUSHED.rsplit(':', 1)[0] + '@sha256:' + 'd' * 64 + '\n'
+        result = subprocess.CompletedProcess(args, code, stdout=out, stderr=err)
+        if check:
+            result.check_returncode()
+        return result
+
+
+def push_with(outcomes, source=None):
+    """Run push_digest against scripted push outcomes with a recorded sleep.
+    Returns (digest or the raised error, push attempts, sleeps)."""
+    images, fake, sleeps = load_images(source), FakeDocker(outcomes), []
+    images.subprocess = fake
+    try:
+        got = images.push_digest(PUSHED, sleep=sleeps.append)
+    except subprocess.CalledProcessError as error:
+        got = error
+    return got, fake.pushes, sleeps
+
+
+class PushRetryTest(unittest.TestCase):
+    """#7619: one registry-transient push failure must not burn a release."""
+
+    # regression: #7619
+    def test_unknown_blob_retried(self):
+        got, pushes, sleeps = push_with([(1, UNKNOWN_BLOB), (0, '')])
+        self.assertEqual(got, 'sha256:' + 'd' * 64)
+        self.assertEqual(pushes, 2)
+        self.assertEqual(len(sleeps), 1)
+
+    # regression: #7619
+    def test_server_error_retried(self):
+        # Each fixture is a 5xx spelling the push must retry. Some match more
+        # than one alternative (HTTP_503 matches the numeric status and
+        # 'service unavailable'), so dropping one alternative need not turn
+        # any subtest here red. test_each_classifier_alternative_pinned is
+        # what pins each alternative on its own.
+        for stderr in (HTTP_503, 'HTTP 500\n', 'received unexpected HTTP status: 504\n',
+                       'http: 599\n', '500 Internal Server Error\n', '502 Bad Gateway\n',
+                       '503 Service Unavailable\n', '504 Gateway Timeout\n'):
+            with self.subTest(stderr=stderr):
+                got, pushes, sleeps = push_with([(1, stderr), (0, '')])
+                self.assertEqual(got, 'sha256:' + 'd' * 64)
+                self.assertEqual((pushes, sleeps), (2, [15]))
+
+    # regression: #7619
+    def test_each_classifier_alternative_pinned(self):
+        # Every alternative of both patterns has its own fixture, which matches
+        # only that alternative within its pattern. Dropping any one
+        # alternative flips its fixture's outcome: a transient stops being
+        # retried, or a mixed refusal-plus-transient starts being retried.
+        transient = {
+            r'unknown blob': 'unknown blob\n',
+            r'blob unknown': 'blob unknown to registry\n',
+            r'\bhttp(?: status)?:? 5[0-9]{2}\b': 'HTTP 500\n',
+            r'internal server error': '500 Internal Server Error\n',
+            r'bad gateway': '502 Bad Gateway\n',
+            r'service unavailable': '503 Service Unavailable\n',
+            r'gateway timeout': '504 Gateway Timeout\n',
+            r'\bhttp(?: status)?:? 429\b': 'received unexpected HTTP status: 429\n',
+            r'toomanyrequests': 'toomanyrequests: retry later\n',
+            r'too many requests': '429 Too Many Requests\n',
+            r'connection reset': 'read: connection reset by peer\n',
+            r'i/o timeout': 'dial tcp: i/o timeout\n',
+            r'tls handshake timeout': 'net/http: TLS handshake timeout\n',
+        }
+        refusal = {
+            r'denied': 'denied: blob unknown\n',
+            r'unauthori[sz]ed': 'unauthorized: HTTP 429\n',
+            r'forbidden': 'forbidden: toomanyrequests\n',
+            r'authenticat': 'authentication required: too many requests\n',
+            r'already exists': 'tag already exists: connection reset by peer\n',
+            r'\b401\b': 'HTTP 401: i/o timeout\n',
+            r'\b403\b': 'HTTP 403: TLS handshake timeout\n',
+        }
+        images = load_images()
+        for name, table, retried in (('PUSH_TRANSIENT', transient, True),
+                                     ('PUSH_REFUSAL', refusal, False)):
+            alternatives = getattr(images, name).pattern.split('|')
+            with self.subTest(inventory=name):
+                self.assertEqual(sorted(alternatives), sorted(table))
+            for alternative, stderr in table.items():
+                with self.subTest(pattern=name, alternative=alternative):
+                    hits = [a for a in alternatives if re.search(a, stderr, re.I)]
+                    self.assertEqual(hits, [alternative])
+                    self.assertEqual(images.registry_transient(stderr), retried)
+                    mutant = load_images()
+                    kept = '|'.join(a for a in alternatives if a != alternative)
+                    setattr(mutant, name, re.compile(kept, re.I))
+                    self.assertEqual(mutant.registry_transient(stderr), not retried,
+                                     'SURVIVED: drop ' + alternative)
+        # The pushed path agrees with the classifier for each new class.
+        for stderr in transient.values():
+            with self.subTest(pushed=stderr):
+                got, pushes, sleeps = push_with([(1, stderr), (0, '')])
+                self.assertEqual((pushes, sleeps), (2, [15]))
+        for stderr in refusal.values():
+            with self.subTest(refused=stderr):
+                got, pushes, sleeps = push_with([(1, stderr), (0, '')])
+                self.assertEqual((pushes, sleeps), (1, []))
+
+    # regression: #7619
+    def test_transient_retry_is_bounded(self):
+        images = load_images()
+        got, pushes, sleeps = push_with([(1, UNKNOWN_BLOB)] * 9)
+        # The original registry error surfaces, not a generic one.
+        self.assertIsInstance(got, subprocess.CalledProcessError)
+        self.assertIn('unknown blob', got.stderr)
+        self.assertEqual(got.cmd, ['docker', 'push', PUSHED])
+        self.assertEqual(pushes, images.PUSH_ATTEMPTS)
+        self.assertEqual(images.PUSH_ATTEMPTS, 3)
+        self.assertEqual(sleeps, [15, 30])
+
+    # regression: #7619
+    def test_refusals_never_retried(self):
+        for stderr in (AUTH_REFUSAL, 'unauthorized: authentication required\n',
+                       'denied: requested access to the resource is denied\n',
+                       '403 Forbidden\n', 'unauthorized: 503 Service Unavailable\n',
+                       'tag already exists\n', 'manifest invalid\n', '',
+                       # One mixed refusal-plus-transient fixture per veto term:
+                       # the refusal must win over the transient marker.
+                       'denied: unknown blob\n', 'forbidden: HTTP 503\n',
+                       'authentication required: 502 Bad Gateway\n',
+                       'tag already exists: unknown blob\n'):
+            with self.subTest(stderr=stderr):
+                got, pushes, sleeps = push_with([(1, stderr), (0, '')])
+                self.assertIsInstance(got, subprocess.CalledProcessError)
+                self.assertEqual((pushes, sleeps), (1, []))
+
+    # regression: #7619
+    def test_existing_tag_still_refused(self):
+        # An existing tag at another digest still stops the release. Since
+        # the digest-first order, it is compared after the pushes, which only
+        # reach staging tags: no version tag is written or moved.
+        case = ImagesTest('test_dry_build_never_pushes_or_writes_pinnable_refs')
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        result = case.invoke(True, 'exists')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('image tag already exists; fix forward', result.stderr)
+        calls = [json.loads(s) for s in case.recorded() if s.startswith('[')]
+        writes = [c[-1] for c in calls if c[:1] == ['push'] or c[:2] == ['manifest', 'push']]
+        self.assertEqual(len(writes), 13)
+        self.assertTrue(all(':staging-v1.2.3' in ref for ref in writes))
+        self.assertFalse(any(c[:3] == ['buildx', 'imagetools', 'create'] for c in calls))
+        # Every target is refused at once, so the log names the whole clash.
+        self.assertEqual(result.stderr.count(', this run pushed '), 13)
+
+    # regression: #7619
+    def test_partial_publish_reported(self):
+        case = ImagesTest('test_dry_build_never_pushes_or_writes_pinnable_refs')
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        result = case.invoke(True, 'push-fail-pr-review')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((case.out / 'release-images.json').exists())
+        line = next(s for s in result.stderr.splitlines() if 'pushed before the failure' in s)
+        for name in ('desk-tools', 'assay-harness', 'desk-base', 'intake-desk', 'worker-desk'):
+            ref = f'ghcr.io/example/assay/{name}:v1.2.3'
+            self.assertIn(ref + '@sha256:' + hashlib.sha256(ref.encode()).hexdigest(), line)
+        self.assertNotIn('pr-review-desk', line)
+
+    # regression: #7619
+    def test_every_push_is_retried(self):
+        # The class: a registry write made as a single attempt. Every docker
+        # push and manifest push goes through registry_push; a planted
+        # second push outside it is caught, and the shipped module has none.
+        source = (HERE / 'images.py').read_text()
+        self.assertEqual(raw_registry_pushes(source), [])
+        anchor = '    check_runner_platform(ref, platform)\n'
+        for plant in ('    run("docker", "push", ref)\n',
+                      '    subprocess.run(["docker", "manifest", "push", ref])\n',
+                      # regression: #7619 — a version-tag write is a registry write too.
+                      '    run("docker", "buildx", "imagetools", "create", "--tag", ref, ref)\n'):
+            with self.subTest(plant=plant):
+                planted = source.replace(anchor, anchor + plant, 1)
+                self.assertNotEqual(planted, source)
+                self.assertEqual(len(raw_registry_pushes(planted)), 1)
+        # The runner index push retries a transient too.
+        images, fake, sleeps = load_images(), FakeDocker([(1, HTTP_503), (0, '')]), []
+        images.subprocess = fake
+        out = images.registry_push('docker', 'manifest', 'push', '--purge', PUSHED,
+                                   capture=True, sleep=sleeps.append)
+        self.assertEqual(out.split()[-1], 'sha256:' + 'c' * 64)
+        self.assertEqual((fake.pushes, len(sleeps)), (2, 1))
+
+    # regression: #7619
+    def test_retry_mutations_killed(self):
+        # Each planted weakening of the retry must turn a scenario red.
+        source = (HERE / 'images.py').read_text()
+        mutations = {
+            'retry every error': ('not registry_transient(result.stderr)', 'False'),
+            'unbounded retry': ('attempt >= PUSH_ATTEMPTS or ', ''),
+            'retry auth': ('not PUSH_REFUSAL.search(stderr) and ', ''),
+        }
+        scenarios = [lambda s: self.assertEqual(push_with([(1, AUTH_REFUSAL), (0, '')], s)[1], 1),
+                     lambda s: self.assertEqual(push_with([(1, '')], s)[1], 1),
+                     lambda s: self.assertEqual(push_with([(1, UNKNOWN_BLOB)] * 9, s)[1], 3),
+                     lambda s: self.assertEqual(
+                         push_with([(1, 'unauthorized: 503 Service Unavailable\n'), (0, '')], s)[1], 1)]
+        for name, (old, new) in mutations.items():
+            with self.subTest(mutation=name):
+                self.assertIn(old, source)
+                mutated = source.replace(old, new, 1)
+                killed = 0
+                for scenario in scenarios:
+                    try:
+                        scenario(mutated)
+                    except AssertionError:
+                        killed += 1
+                self.assertGreater(killed, 0, 'SURVIVED: ' + name)
+
+
+RUNNER = 'ghcr.io/example/verify-runner:v1.2.3'
+
+
+def tag_targets():
+    """Every version tag a publish attaches, with the digest the fake pushes."""
+    names = load_images().NAMES
+    refs = [f'ghcr.io/example/assay/{n}:v1.2.3' for n in names if n != 'verify-runner']
+    refs += [RUNNER + '-linux-amd64', RUNNER + '-linux-arm64']
+    wanted = {ref: 'sha256:' + hashlib.sha256(ref.encode()).hexdigest() for ref in refs}
+    wanted[RUNNER] = 'sha256:' + 'c' * 64
+    return wanted
+
+
+class DigestFirstTest(unittest.TestCase):
+    """#7619: every image is pushed by digest before any version tag moves, and
+    a version tag already in place must name the digest this run pushed."""
+
+    def fixture(self, tags=None):
+        case = ImagesTest('test_dry_build_never_pushes_or_writes_pinnable_refs')
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        if tags is not None:
+            case.env['TAGS'] = tags.env['TAGS']
+        return case
+
+    def publish(self, mode='', source=None, tags=None):
+        case = self.fixture(tags)
+        if source is not None:
+            case.script.write_text(source)
+        return case, case.invoke(True, mode)
+
+    @staticmethod
+    def calls(case):
+        return [json.loads(s) for s in case.recorded() if s.startswith('[')]
+
+    def creates(self, case):
+        return [(c[c.index('--tag') + 1], c[-1]) for c in self.calls(case)
+                if c[:3] == ['buildx', 'imagetools', 'create']]
+
+    @staticmethod
+    def held(case):
+        path = Path(case.env['TAGS'])
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def check_push_fail(self, source=None):
+        case, result = self.publish('push-fail-pr-review', source)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('no version tag attached', result.stderr)
+        self.assertEqual(self.creates(case), [])
+        self.assertEqual(self.held(case), {})
+
+    def check_all_tagged(self, source=None):
+        case, result = self.publish('', source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        wanted = tag_targets()
+        self.assertEqual(self.held(case), wanted)
+        self.assertEqual(sorted(self.creates(case)),
+                         sorted((ref, ref.rsplit(':', 1)[0] + '@' + d) for ref, d in wanted.items()))
+        calls = self.calls(case)
+        writes = [i for i, c in enumerate(calls) if c[:1] == ['push'] or c[:2] == ['manifest', 'push']]
+        tags = [i for i, c in enumerate(calls) if c[:3] == ['buildx', 'imagetools', 'create']]
+        self.assertLess(max(writes), min(tags))
+        self.assertTrue(all(':staging-v1.2.3' in calls[i][-1] for i in writes))
+        for image in json.loads((case.out / 'release-images.json').read_text())['images']:
+            ref, pinned = image['ref'].split('@')
+            self.assertEqual(wanted[ref], pinned)
+
+    def partial_tags(self, source=None):
+        """A first run whose tagging stops at pr-review-desk: five tags attached."""
+        first, result = self.publish('tag-fail-pr-review', source)
+        self.assertNotEqual(result.returncode, 0)
+        attached = {ref: d for ref, d in tag_targets().items()
+                    if re.search(r'/(desk-tools|assay-harness|desk-base|intake-desk|worker-desk):', ref)}
+        self.assertEqual(self.held(first), attached)
+        self.assertIn('Version tags written before the failure: ' + ' '.join(attached),
+                      result.stderr)
+        return first, attached
+
+    def check_rerun_same(self, source=None):
+        first, attached = self.partial_tags(source)
+        case, result = self.publish('', source, tags=first)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.held(case), tag_targets())
+        self.assertEqual({ref for ref, _ in self.creates(case)}, set(tag_targets()) - set(attached))
+
+    def check_rerun_new(self, source=None):
+        first, attached = self.partial_tags(source)
+        case, result = self.publish('rebuilt', source, tags=first)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('image tag already exists; fix forward', result.stderr)
+        for ref in attached:
+            self.assertIn(ref, result.stderr)
+        self.assertEqual(self.creates(case), [])
+        self.assertEqual(self.held(case), attached)
+        self.assertFalse((case.out / 'release-images.json').exists())
+
+    def check_same_accepted(self, source=None):
+        case, result = self.publish('one-same', source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        desk_tools = 'ghcr.io/example/assay/desk-tools:v1.2.3'
+        self.assertNotIn(desk_tools, [ref for ref, _ in self.creates(case)])
+        self.assertEqual(len(self.creates(case)), len(tag_targets()) - 1)
+        self.assertTrue((case.out / 'release-images.json').exists())
+
+    def check_other_refused(self, source=None):
+        case, result = self.publish('one-other', source)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('image tag already exists; fix forward: '
+                      'ghcr.io/example/assay/desk-tools:v1.2.3', result.stderr)
+        # Refused on the digests compared, not on the tag's presence alone.
+        old = 'sha256:' + hashlib.sha256(b'old ghcr.io/example/assay/desk-tools:v1.2.3').hexdigest()
+        self.assertIn(f'names {old}, this run pushed {tag_targets()["ghcr.io/example/assay/desk-tools:v1.2.3"]}',
+                      result.stderr)
+        self.assertEqual(self.creates(case), [])
+        self.assertEqual(self.held(case), {})
+        self.assertFalse((case.out / 'release-images.json').exists())
+
+    def check_read_back(self, source=None):
+        case, result = self.publish('tag-drift', source)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('after tagging', result.stderr)
+        self.assertEqual(len(self.creates(case)), 1)
+        # The drifted tag did move, so the failure line must name it.
+        moved = self.creates(case)[0][0]
+        self.assertIn('Version tags written before the failure: ' + moved, result.stderr)
+        self.assertFalse((case.out / 'release-images.json').exists())
+
+    # regression: #7619
+    def test_push_fail_moves_no_tag(self):
+        self.check_push_fail()
+
+    # regression: #7619
+    def test_all_pushed_tags_every(self):
+        self.check_all_tagged()
+
+    # regression: #7619
+    def test_rerun_same_digest_done(self):
+        self.check_rerun_same()
+
+    # regression: #7619
+    def test_rerun_new_digest_refused(self):
+        self.check_rerun_new()
+
+    # regression: #7619
+    def test_same_digest_tag_accepted(self):
+        self.check_same_accepted()
+
+    # regression: #7619
+    def test_other_digest_tag_refused(self):
+        self.check_other_refused()
+
+    # regression: #7619
+    def test_tag_read_back_checked(self):
+        self.check_read_back()
+
+    # regression: #7619
+    def test_digest_mutations_killed(self):
+        # Each planted weakening of the digest-first order must turn a
+        # scenario red. The scenarios run whole publishes, so each mutation
+        # runs them at once in fixtures of its own.
+        source = (HERE / 'images.py').read_text()
+        mutations = {
+            'tag before all pushes succeed': (
+                'digest = push_digest(stage_tag(ref))',
+                'digest = attach_tag(ref, push_digest(stage_tag(ref)), [])'),
+            'accept a mismatching digest': (
+                'clash.append(f"{ref} names {got}, this run pushed {digest}")',
+                'attach[ref] = digest'),
+            'skip the digest compare': ('elif got == digest:', 'elif True:'),
+            'skip the tag read-back': ('if got != digest:', 'if False:'),
+        }
+        scenarios = [self.check_push_fail, self.check_all_tagged, self.check_rerun_new,
+                     self.check_other_refused, self.check_read_back]
+
+        def killed(mutated, scenario):
+            try:
+                scenario(mutated)
+            except AssertionError:
+                return 1
+            return 0
+
+        for name, (old, new) in mutations.items():
+            with self.subTest(mutation=name):
+                self.assertEqual(source.count(old), 1, old)
+                mutated = source.replace(old, new, 1)
+                with ThreadPoolExecutor(max_workers=len(scenarios)) as pool:
+                    kills = sum(pool.map(lambda s: killed(mutated, s), scenarios))
+                self.assertGreater(kills, 0, 'SURVIVED: ' + name)
 
 
 if __name__ == '__main__':

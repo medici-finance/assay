@@ -91,6 +91,7 @@ const (
 	noticeStatusUnknown             = "unknown"
 	noticeStatusActive              = "active"
 	noticeStatusClosedThisBranch    = "closed-this-branch"
+	noticeStatusClosedBaseUnknown   = "closed-base-unknown"
 	noticeStatusDonePreExisting     = "done-pre-existing"
 	noticeStatusVerifiedPreExisting = "verified-pre-existing"
 	noticeRuleUnclassified          = "(unclassified)"
@@ -235,13 +236,13 @@ func noticeRecordKey(line string) (key string, isBrief bool) {
 type recordInfo struct {
 	ID     string // <stream>/<NN>
 	Status string // README row status; "" when the file has no README row
-	Pre    bool   // closed at the merge-base (or base unresolved: grandfathered)
+	Pre    bool   // closed at the merge-base; never true when the lookup failed
 }
 
 // recordIndex maps brief files to their standing. baseOK false means the
-// merge-base could not be resolved: closed records are then treated as
-// pre-existing (the established grandfathering fallback), and the report says
-// so as a could-not-check state instead of presenting it as established fact.
+// closed-at-base lookup failed: no record is then treated as pre-existing, every
+// finding stays its own NOTICE, and the report says so as a could-not-check
+// state.
 type recordIndex struct {
 	byKey  map[string]recordInfo
 	baseOK bool
@@ -269,7 +270,7 @@ func buildRecordIndex(streams []*Stream, grandfathered map[string]bool, baseOK b
 			info := recordInfo{ID: id, Status: status}
 			if isClosedStatus(status) {
 				idx.closed++
-				info.Pre = !baseOK || grandfathered[s.Name+"/"+num]
+				info.Pre = baseOK && grandfathered[s.Name+"/"+num]
 			}
 			idx.byKey[filepath.Base(s.Dir)+"/"+filepath.Base(path)] = info
 		}
@@ -311,6 +312,8 @@ func classifyNotice(line string, idx *recordIndex) (f noticeFinding, historical 
 			f.Status = noticeStatusUnknown
 		case isClosedStatus(info.Status) && info.Pre:
 			f.Status = info.Status + "-pre-existing"
+		case isClosedStatus(info.Status) && !idx.baseOK:
+			f.Status = noticeStatusClosedBaseUnknown
 		case isClosedStatus(info.Status):
 			f.Status = noticeStatusClosedThisBranch
 		default:
@@ -429,7 +432,7 @@ func buildNoticeReport(notices []string, idx *recordIndex) *noticeReport {
 	case !idx.baseOK && idx.closed > 0:
 		rep.CouldNotCheck = append(rep.CouldNotCheck, couldNotCheckState{
 			Scope:  "closure-baseline",
-			Reason: fmt.Sprintf("the merge-base could not be resolved, so %d closed record(s) were all treated as pre-existing (historical); a closure made on this branch cannot be told apart from older history in this run", idx.closed),
+			Reason: fmt.Sprintf("the closed-at-base lookup failed, so none of %d closed record(s) is treated as historical: their findings are listed one by one, and a closure made on this branch cannot be told apart from older history in this run", idx.closed),
 		})
 	}
 	for _, rc := range rep.ByRule {

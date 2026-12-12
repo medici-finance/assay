@@ -69,7 +69,8 @@ managed consumers may use these paths. Do not export them into unrelated shells
 or delegate cache users to services that outlive process supervision.
 
 Before HOME changes, the launcher composes `GOCACHE=<root>/build`,
-`GOMODCACHE=<root>/mod`, `GOPATH=<root>/gopath`, `GOFLAGS` (see "Builds share
+`GOMODCACHE=<root>/mod`, `GOPATH=<root>/gopath`, `GOTMPDIR=<root>/tmp` (see
+"Build work directories"), `GOFLAGS` (see "Builds share
 the cache across worktrees") and non-secret serialized `ASSAY_GO_CACHE_POLICY`. Codex receives these in its command environment;
 scrubbed cells add only these validated values to their composed environment.
 Changing task HOME does not create another compiler cache. Launch plans print
@@ -82,7 +83,57 @@ or traversal into another storage domain. Each cell has its own byte budget;
 cells on the same filesystem sample the same available-space pool. There is no
 aggregate cross-cell quota or reservation for future build writes. `gopath` is
 stable but never reclaimed: installed executables are not disposable compiler
-or module cache entries. Scratch, worktrees and session evidence are excluded.
+or module cache entries. `tmp` is outside the budget too: it holds only build
+work directories, which the sweep in "Build work directories" removes by age.
+Scratch, worktrees and session evidence are excluded.
+
+## Build work directories
+
+Every `go build`, `go test` and `go run` creates a work directory named
+`go-build<digits>` under `GOTMPDIR` and removes it when it ends. A build that is
+killed — a pass ended by its budget, an agent stopped mid-run — leaves it behind,
+and nothing else removes it, so an unmanaged `GOTMPDIR` grows by one compile
+tree per killed build. A managed cache therefore exports `GOTMPDIR=<root>/tmp`,
+and enrollment creates that directory (the Go toolchain refuses a `GOTMPDIR`
+that does not exist).
+
+Every maintenance pass sweeps it under the per-root lock: each live `clean`,
+`Check` and `deskwt prune` pass, and the cadence maintenance between passes even
+when its fresh measurement lets it skip the walk. A `go-build*` directory is
+removed only when both hold:
+
+- **No live consumer can hold it.** A consumer enrolls before its child starts,
+  so every work directory it creates is newer than its enrollment, and a
+  directory's modification time is never earlier than its creation. A directory
+  whose modification time is before the earliest active record's enrollment
+  (less the two-second clock margin) was created before every live consumer
+  existed. Consumers enroll under the same lock the sweep holds, so the set of
+  records cannot change while it decides. An active record whose enrollment time
+  cannot be read refuses the whole sweep.
+- **Nothing in it changed within `CELL_GO_CACHE_BUILD_MAX_AGE`.** The directory
+  and every member are walked through the verified root with the measurement's
+  checks; a linked, foreign, cross-device or other-writable member refuses that
+  directory. This also covers a `GOTMPDIR` user the records cannot see, such as
+  a shell that copied the variables.
+
+A directory that is not named `go-build*`, or that fails either test, is kept.
+The sweep never holds admission: a refusal is reported in the pass's
+`tmp_sweep` object (`removed`, `removed_bytes`, `kept`, `held` and a `reason`
+starting `could-not-check`), never as a pass failure. A dry run (`status`) lists
+what it would remove and removes nothing.
+
+The bound this gives is the oldest live record's lifetime, not the trim age
+alone. A standing role window is an active record for as long as it runs, so
+every work directory created after it enrolled is kept, whichever consumer
+created it, including consumers that have already exited: the sweep cannot tell
+whose directory it is, and no PID or age is accepted as proof. Each such
+directory is listed in `held` with the record that holds it, so a window holding
+the sweep is visible in the report. The record named is the oldest live one. A
+directory goes at the first pass after every live record that enrolled before it
+last changed is released; until then each pass names the oldest such record
+still live. A policy recorded before this setting existed
+exports no `GOTMPDIR`, creates no `tmp/` and is never swept, so consumers it
+launched keep their custody; relaunch them to move their work directories.
 
 ## Builds share the cache across worktrees
 
@@ -135,7 +186,18 @@ finds byte-budget or free-space pressure with consumer records held, or when
 the cache's logical size is above the **high-water mark** (75% of the budget)
 whether or not records are held. 75% is the margin the lock-free admission
 pre-check (`Admit`) requires, so a cache trimmed below it lets the next launch
-admit without waiting on the lock.
+admit without waiting on the lock. It also trims, records or none, when free
+space is above the floor but inside the launch's **free-space margin** (the
+floor plus a quarter of the budget, the margin a bounded launch refuses on), so
+the `clean` that refusal names acts on it. That margin trim takes `build/`
+entries oldest first and stops as soon as it has taken the bytes the margin is
+short: it does not go on to the low-water mark, and it does not run the age
+trim, so the rest of the cache stays warm. It runs only when the compiler
+cache is at least that large: when emptying `build/` could not clear the
+margin, nothing is trimmed for it and the shortfall says so. It applies only
+when the margin is the sole cause; a pass under pressure or above the
+high-water mark trims as it always has. The margin is not pressure: it never
+removes a root whole or touches `mod/`.
 
 A trim lists every selected entry with its modification time and removes them
 **oldest first** until the cache is at or under the **low-water mark**
@@ -191,8 +253,8 @@ is skipped, never followed, and reported, and the trim continues with the next
 entry; the pass still ends `could-not-check`. Files are unlinked through the verified root, and directories are removed
 by the same verified-descriptor path as inactive cleanup. If the trim clears pressure, admission passes with consumers
 still running. If it does not, the result is `storage-deferred` as before.
-Below the high-water mark and without pressure nothing is trimmed, so warm
-caches stay warm. Above it, with consumers live, every pass trims down to the
+Below the high-water mark, outside the free-space margin and without pressure
+nothing is trimmed, so warm caches stay warm. Above it, with consumers live, every pass trims down to the
 safety floor where it must to reach the low-water mark, so the narrow windows
 above apply on routine passes, not only under pressure. When what a trim can
 never take (the module cache) alone holds the cache above the low-water mark,
@@ -201,8 +263,14 @@ trim age and reports the shortfall as untrimmable, rather than evicting every
 entry past the floor on each pass. Pressure with no consumer records still removes the compiler
 and module roots whole, as before. An explicit `cellctl cache <cell> wipe` that
 finds live records runs the same trim with a target of zero, so it removes every
-entry older than the safety floor, and still reports `storage-deferred`,
-because it could not discard the rest. A dry run
+entry older than the safety floor and keeps the rest. Its outcome, like every
+pass's, is decided by the measurement after it: when no pressure remains it
+records `checked-clean` (its reason names the records it kept data for), so the
+next launch admits without a second `clean`; when pressure remains it records
+`storage-deferred`, and a launch refusing that record judges its remedy from
+that measurement, naming a clean only where one could bring the cache inside
+the launch margins. A wipe that could not measure in full leaves a refusal
+saying that a clean must follow the wipe. A dry run
 (`status`, `deskwt prune --dry-run`) trims nothing.
 
 A policy recorded before these settings existed has no trim age, low-water mark
@@ -211,7 +279,7 @@ default is not serialized, so a default policy's form is unchanged and
 consumers launched by an older `cellctl` keep their custody.
 
 Each report that trimmed carries a `low_water_trim` object: the trigger
-(`pressure`, `high-water` or `wipe`), the target and floor it used, whether the
+(`pressure`, `high-water`, `margin` or `wipe`), the target and floor it used, whether the
 low-water mark was reached and, when the floor stopped the trim first, the
 `shortfall_bytes` still above the target with a reason naming the floor.
 
@@ -225,8 +293,58 @@ when it acts. A root whose owning directory the sweep itself removed
 is reaped as an orphan, gated on its lease set re-read under its own lock.
 
 The same lock serializes cleanup and consumer enrollment. Active records survive
-supervisor crashes and uncertain child-tree cleanup; PID age never proves
-inactivity. Long-running roles can hold the module cache, and compiler-cache
+supervisor crashes and uncertain child-tree cleanup for as long as their holder
+lock (below) is held or the child's process group has a process in it, and a
+timestamp-only record until confirmed recovery. Age never proves inactivity,
+and the only pid read is the process group the record names.
+
+Each record file carries an exclusive holder lock (`flock`), taken before
+the record's content is written. The supervisor holds it for the consumer's
+whole lifetime and passes it to the child as an inherited descriptor
+(without close-on-exec), so the child shares it and it survives `exec`. A
+descendant shares it only while it keeps that descriptor open: the child's
+exec chain and its plain fork/exec descendants (a shell running a command,
+for example) do. A descendant started through a runtime whose spawn API
+passes only stdio does not: Python's `subprocess` defaults, Node's and Bun's
+`child_process` spawns, and a process that closes its descriptors all drop
+it. That includes tool commands, such as a `go build` or `go test`, that an
+agent harness under the supervisor starts.
+
+So the record also names the child's process group. The runner starts the
+child as the leader of a new process group (whose id is the child's pid), and
+the supervisor appends `starting` to the record before the child starts and
+`group <pid>` once it has. A descendant stays in that group, whether or not
+it kept the descriptor, unless it moves itself to another group or session.
+A sweep (clean, wipe and the orphan-root reap) treats a record as stale only
+when the group it names has no process left (`kill(-group, 0)` fails with
+`ESRCH`) and it can then take the record's lock, which means no process still
+holds it. It removes a stale record (reported as `swept_stale`; a dry run
+removes no record) and then treats the cache as having no consumer. A record
+that says `starting` but names no group (the supervisor stopped between the
+two writes) stays pinned until recovery: a child may have started in a group
+nothing names. When the supervisor cannot prove its tree finished, it keeps
+its share of the lock until it exits.
+
+The boundary is a descendant that both drops the lock and leaves the group:
+one started in a new session or process group (`setsid`, Node's `detached`,
+Python's `start_new_session` or `process_group`, a daemon, or a job of an
+interactive shell with job control) that does not keep the inherited
+descriptor. After a supervisor crash, once the group is empty and no process
+holds the lock, a sweep can report the record as `swept_stale` while such a
+process still uses the cache; `mod/`, `gopath/`, `tmp/` and the whole root
+then lose that record's protection. This is the same boundary as the
+runner's own proof that a tree has stopped, which also reads the group.
+Every process holding the lock shares one open file description, so one
+that unlocks it (`flock(fd, LOCK_UN)` on the inherited descriptor, fd 3 when
+it is the only one passed) releases it for all of them while they still run;
+the record then stays live only while its group has a process. A group id
+the system reuses for an unrelated group keeps a record live until that
+group ends; it never sweeps one. This is cooperation inside one OS account,
+as for the owned root, not protection from a process in the consumer's own
+tree. Records written before this lock existed carry only a timestamp and no
+lock to probe. They stay pinned until `cellctl cache <cell> recover --confirm-stopped`.
+
+Long-running roles can hold the module cache, and compiler-cache
 entries younger than the trim age, beyond the byte budget. Existing tasks are
 never killed to meet a floor.
 
@@ -301,6 +419,51 @@ Missing measurements are `could-not-check`, also exit 6. Retry the same item aft
 space returns: the gate measures again and normal claim deduplication still
 applies. A held harness launch starts no child; cadence records a failed pass
 and can retry at its next interval.
+
+### Checked-clean is not the same as admissible
+
+A pass reports `checked-clean` while the logical size is within the byte budget
+and free space is at or above the floor. A bounded launch asks for more: size at
+most three quarters of the budget, and free space at least the floor plus a
+quarter of the budget. A cache between the two is clean by measurement and still
+refused at launch. Neither limit moves; the report and the refusal say what the
+gap is.
+
+A report outside either launch margin carries `launch_shortfall`, a
+`checked-clean` one included:
+
+- `size_over_bytes`: how far the size is above three quarters of the budget;
+- `free_short_bytes`: how far free space is below the floor plus a quarter of
+  the budget;
+- `outside_build_bytes`: the measured size not under `build/`, which no trim
+  takes (absent when no pass measured it);
+- `remedy`: the same advice a launch refusal gives.
+
+The remedy depends on what a clean can actually remove:
+
+- **Module data alone is over the size margin.** A clean removes `mod/` only
+  under budget or disk pressure, so a clean alone cannot clear this. Raise
+  `CELL_GO_CACHE_BYTES` to the figure named, or, with no live consumer, run
+  `cellctl cache <cell> wipe`.
+- **Compiler-cache entries are too young to trim.** Wait until enough of them
+  have been unused for the age named, then clean, or raise the budget. The age
+  is the safety floor, or the trim age when data outside `build/` already holds
+  the cache above the low-water mark. Entries that builds keep using stay young.
+- **Free space is short but above the floor.** A clean trims compiler-cache
+  entries past the safety floor, oldest first, and stops once it has taken the
+  bytes named, so the refusal names a clean first. When the compiler cache is smaller
+  than the shortfall, a clean cannot clear it and trims nothing for it (it still
+  sweeps leftover `GOTMPDIR` work directories): free the bytes named on the
+  cache filesystem. A wipe is offered then only when the cache is at least as
+  large as the shortfall.
+- **Free space is below the floor.** A clean is named only when what it could
+  remove covers the shortfall.
+
+Raising the budget also raises the free-space requirement; the advice says so
+when the new requirement is not met. A refusal of a measurement older than five
+minutes still just asks for a fresh one. `deskdispatch` and `deskwt` admit
+through the locked check, so a `checked-clean` report with a shortfall does not
+by itself hold a dispatch.
 
 ### `cellctl up` cleans once on a reclaimable deferral
 
@@ -378,8 +541,11 @@ cellctl cache example recover --confirm-stopped
 ```
 
 `status` is dry-run: no initialization, removal or report rewrite. A missing root
-is could-not-check, never invented as zero usage. `clean` writes a report and
-removes data only under pressure or above the high-water mark; it does not
+is could-not-check, never invented as zero usage. A `checked-clean` result from
+either command does not promise a launch will admit: read `launch_shortfall`
+(see [Checked-clean is not the same as admissible](#checked-clean-is-not-the-same-as-admissible)). `clean` writes a report and
+removes data only under pressure, above the high-water mark or inside the
+free-space margin; it does not
 force a warm purge. With consumers live, that removal is the compiler-cache
 trim only. Recovery only
 clears crash custody after explicit operator confirmation. It neither kills tasks
@@ -392,7 +558,8 @@ for next-cleanup comparisons. Each complete JSON record includes policy,
 filesystem identity, UTC before/after timestamps, logical usage, available bytes,
 skipped active records, reclaimed logical bytes, the number and summed logical
 bytes of compiler-cache entries the trim removed (`trimmed_build_entries`,
-`trimmed_build_bytes`), the trim's `low_water_trim` outcome and cleanup failures. The trimmed counts are what the
+`trimmed_build_bytes`), the trim's `low_water_trim` outcome, the `GOTMPDIR`
+sweep's `tmp_sweep` outcome and cleanup failures. The trimmed counts are what the
 trim removed, barring a concurrent removal or a partially failed directory
 removal; reclaimed bytes are a before/after difference that concurrent
 builds can blur. Retention
@@ -418,18 +585,29 @@ and proxy access are disabled.
 ### Mutation gate
 
 Reproducible mutants live in `tools/desk/internal/cellcache/mutations.json`, and
-`python3 internal/cellcache/mutate.py` (run from `tools/desk`, about ten minutes;
-`--shard i/n` runs a slice) plants each one and requires a behaviour test
+`python3 internal/cellcache/mutate.py` (run from `tools/desk`; `--shard i/n` runs
+a slice) plants each one and requires a behaviour test
 (`--- FAIL:`) to catch it. It plants them in a temporary copy of the module, so
 the checkout is never written and a killed run leaves it clean. Every mutant ends
 in one of three states: `CAUGHT`, `MISSED`, or `COULD-NOT-MUTATE` (the mutant
 does not compile, its `file` is absolute, escapes the module or is not a file
 there, its `old` text is empty, equals `new` or no longer matches, or the suite
 timed out; `CELLCACHE_MUTATE_SUITE_TIMEOUT` sets the per-suite limit in seconds,
-default 300, at most 3600; any other value, including `nan`, `inf`, zero, a
+at most 3600, and by default it is twice the largest `-timeout` in the spec's
+test command, at least 300 and at most 3600; any other value, including `nan`, `inf`, zero, a
 negative or non-numeric one, is reported as a broken harness, exit 2, before any
 suite starts). A timeout, or any error while reading a suite's output, kills the
-suite's whole process group. The gate exits 1 on any `MISSED` or `COULD-NOT-MUTATE`. The spec's
+suite's whole process group. A package that hits its own `go test -timeout`
+prints no `--- FAIL:` and judges nothing: a mutant no other package catches is
+`COULD-NOT-MUTATE`, never `MISSED`, and a baseline whose only failures are such
+timeouts is reported `COULD-NOT-CHECK` for those packages rather than as a broken
+harness. The spec's `-timeout` is sized to its slowest package (the cache package
+took about 180s on a loaded developer host, so it is 600s). A full run takes
+hours, not minutes: it runs the suite 90 times (the baseline, the control and the
+spec's 88 mutations), each run about as long as its slowest package, and each one
+is capped by the suite limit above, by default 1200s for the shipped spec. A
+`--shard i/n` slice still runs the baseline and the control. The gate exits 1 on
+any `MISSED` or `COULD-NOT-MUTATE`, and on a could-not-check baseline. The spec's
 `control` mutation must be caught or the harness is reported broken (exit 2) with
 no per-mutant verdict. SIGTERM and SIGINT stop the running suite and remove the
 copy. The map uses its own runner rather than `muhar` because of one case:

@@ -123,3 +123,33 @@ func TestApplyStampWritesAsAsked(t *testing.T) {
 		t.Fatalf("writes=%d labels=%v, want the requested alias standing", f.writes, f.labels)
 	}
 }
+
+// regression: #7918 — a version-first id (`gemini-4-neon`) names its family after the version.
+func TestFamilyWordVersionFirst(t *testing.T) {
+	for _, c := range []struct {
+		slug, fam string
+		ok        bool
+	}{
+		{"gemini-4-neon", "neon", true},
+		{"gemini-4-hydrogen", "hydrogen", true},
+		{"claude-opus-5-5", "opus", true},
+		{"gpt-6-1-sol", "", false},
+		{"gpt-6.1-sol", "", false},
+		{"gemini-4", "", false},
+		{"opus", "", false},
+		{"4-neon", "", false},
+	} {
+		fam, ok := familyWord(c.slug)
+		if fam != c.fam || ok != c.ok {
+			t.Errorf("familyWord(%q) = (%q, %v), want (%q, %v)", c.slug, fam, ok, c.fam, c.ok)
+		}
+	}
+	// The alias settles onto the standing full id, as `opus` does onto `claude-opus-5-5`.
+	ok := func(l string) bool { return l == "authority" }
+	full, _ := StampAuthored.Labels("gemini-4-neon", "strong")
+	alias, _ := StampAuthored.Labels("neon", "strong")
+	got := StampAuthored.SettleRequest(stampTL("authority", full...), alias, ok)
+	if !slices.Contains(got, "authored-model:gemini-4-neon") {
+		t.Fatalf("settled %v, want the standing gemini-4-neon kept", got)
+	}
+}

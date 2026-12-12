@@ -58,7 +58,10 @@ func writeFileSecure(p string, data []byte) error {
 // secrets_test.go for the assertion that it never reaches stdout, the audit log, or a
 // served page.
 func writePEM(app, pem string) error {
-	p := deskkit.ConfigHomeWritePath(app + ".pem")
+	p, err := deskkit.ConfigHomeWritePathChecked(app + ".pem")
+	if err != nil {
+		return err
+	}
 	if err := mkdirSecure(filepath.Dir(p)); err != nil {
 		return err
 	}
@@ -66,10 +69,10 @@ func writePEM(app, pem string) error {
 }
 
 // appsEnvPath is where apps.env is read from and written to: the head of the
-// App-credential search path (deskkit.ConfigHomeWritePath), matching every other writer of
-// this file.
-func appsEnvPath() string {
-	return deskkit.ConfigHomeWritePath("apps.env")
+// App-credential search path (deskkit.ConfigHomeWritePathChecked), matching every other writer
+// of this file. While the cell identity marker refuses, it returns the refusal and no path.
+func appsEnvPath() (string, error) {
+	return deskkit.ConfigHomeWritePathChecked("apps.env")
 }
 
 // writeAppRecords writes/updates this App's `<PREFIX>_APP_ID`, `<PREFIX>_CLIENT_ID` and
@@ -106,7 +109,10 @@ func writeBindings(spec AppSpec) error {
 // written 0600 — it carries App IDs and secrets, so it follows the credential-plane mode
 // discipline the PEM does.
 func mergeAppsEnv(updates map[string]string) error {
-	p := appsEnvPath()
+	p, err := appsEnvPath()
+	if err != nil {
+		return err
+	}
 	existing, err := os.ReadFile(p)
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -159,7 +165,11 @@ func mergeAppsEnv(updates map[string]string) error {
 // readAppsEnv returns the current apps.env contents, or "" if it does not exist yet —
 // diagnostics and tests read the file back through this rather than re-deriving the path.
 func readAppsEnv() string {
-	b, err := os.ReadFile(appsEnvPath())
+	p, err := appsEnvPath()
+	if err != nil {
+		return ""
+	}
+	b, err := os.ReadFile(p)
 	if err != nil {
 		return ""
 	}

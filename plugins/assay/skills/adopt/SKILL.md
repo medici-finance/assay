@@ -112,12 +112,14 @@ commands and the per-step Verify; hold these non-negotiables:
   Mind the composition cap — Codex truncates the combined `AGENTS.md` (32 KiB by default), so a long
   existing file can silently push the method's rules past the cut. Verify the way the guide's Claude
   side does: start a session and ask it to state a resident rule without being handed the text.
-- **The dispatch-config step is part of the install** (guide Codex §3 + the binding file): the
-  subagent feature flag has graduated on codex-cli 0.154.0 and no longer gates dispatch — the control
-  that matters is the per-session concurrency cap: a desk pool wider than the cap queues rather than
-  fans out, and a cap of 1 serializes outright. Exact config keys live in the binding file, not
-  here. The non-negotiable is the *stated* degradation: where parallel dispatch is unavailable, the
-  fan-out runs serially, one item at a time, and says so in session — never silently.
+- **The dispatch-config step is part of the install** (guide Codex §3 + the binding file): which
+  subagent tools a Codex session gets is decided by harness settings and the model, and has changed
+  between CLI versions. The per-session concurrency cap bounds the pool: a spawn past it is refused,
+  not queued (read from codex-cli 0.172.0 source), so a desk pool wider than the cap holds the excess
+  item until a slot frees, and a cap of 1 serializes the pool. Exact config keys live in the binding
+  file, not here. The non-negotiable is the *stated* degradation: where parallel dispatch is
+  unavailable, the fan-out runs serially, one item at a time, and says so in session — never
+  silently.
 - **Sandbox floor.** Under the default `workspace-write` sandbox, branch/ref writes and network are
   blocked, so skills that must create isolated worktrees or write to the forge REFUSE rather than
   half-run. That refusal is correct behaviour — do not work around it; those windows need the

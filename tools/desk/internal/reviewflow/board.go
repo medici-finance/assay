@@ -85,7 +85,7 @@ type PRsReport struct {
 //
 // THE JOIN IS NOT AN IMPLEMENTATION DETAIL, it is a measured gap. `deskboard actions`
 // carries the ACTION and no head SHA (board.go:1291); `deskboard prs` carries the head
-// SHA and no review state, and the pr-review-desk skill forbids substituting it for the
+// SHA and no review state, and the review-desk skill forbids substituting it for the
 // classified sweep for exactly that reason. Neither verb alone can produce the
 // (repo, pr, head, verb) idempotency key every outward write is keyed on. So the reactor
 // reads BOTH and joins on (repo, number) — and a row present in `actions` but absent from

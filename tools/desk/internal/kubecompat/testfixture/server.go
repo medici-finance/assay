@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,6 +30,8 @@ import (
 )
 
 type RoleState struct {
+	// ObservedImageID optionally varies the running status independently of the Pod template.
+	ObservedImageID  string
 	UID, ContainerID string
 	Restart          int32
 	Replicas         int32
@@ -49,6 +52,7 @@ type Server struct {
 	LastResize                 kc.Size
 	Fault                      string
 	Calls                      int
+	connections                int
 	Files                      map[string]string
 	AfterStart                 func(string)
 
@@ -58,6 +62,10 @@ type Server struct {
 	// so without this the program can exit, and close the connection, while the
 	// frame is still unread. Only set it for an attach whose client sends a size.
 	AwaitResize bool
+
+	// Terminal connects native attach streams to an optional retained offline process.
+	// Closing an operator connection cancels this presentation only.
+	Terminal TerminalHandler
 }
 
 func New(t testing.TB) *Server {
@@ -74,7 +82,15 @@ func New(t testing.TB) *Server {
 		s.Roles[role] = &RoleState{UID: "pod-" + role, ContainerID: "containerd://" + role, Ready: true}
 	}
 	s.Profile = p
-	s.HTTP = httptest.NewTLSServer(http.HandlerFunc(s.serve))
+	s.HTTP = httptest.NewUnstartedServer(http.HandlerFunc(s.serve))
+	s.HTTP.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			s.mu.Lock()
+			s.connections++
+			s.mu.Unlock()
+		}
+	}
+	s.HTTP.StartTLS()
 	t.Cleanup(s.HTTP.Close)
 	p.Endpoint = s.HTTP.URL
 	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.HTTP.Certificate().Raw})
@@ -213,6 +229,9 @@ func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
 		}
 		yes := true
 		cs := core.ContainerStatus{Name: role, ContainerID: r.ContainerID, RestartCount: r.Restart, ImageID: "docker-pullable://" + s.Profile.Roles[role].Image, Ready: r.Ready, State: core.ContainerState{Running: &core.ContainerStateRunning{}}}
+		if r.ObservedImageID != "" {
+			cs.ImageID = r.ObservedImageID
+		}
 		if r.Termination != nil {
 			cs.State = core.ContainerState{Terminated: r.Termination}
 		}
@@ -267,6 +286,10 @@ func (s *Server) attach(w http.ResponseWriter, req *http.Request, role string, a
 		case <-req.Context().Done():
 			return
 		}
+	}
+	if s.Terminal != nil {
+		s.attachTerminal(req, conn, role, streams)
+		return
 	}
 	resized := make(chan struct{})
 	if resize := streams[core.StreamTypeResize]; resize != nil {
@@ -326,3 +349,10 @@ func (s *Server) attach(w http.ResponseWriter, req *http.Request, role string, a
 func (s *Server) Input(role string) string { s.mu.Lock(); defer s.mu.Unlock(); return s.Files[role] }
 func (s *Server) Resize() kc.Size          { s.mu.Lock(); defer s.mu.Unlock(); return s.LastResize }
 func (s *Server) ContactCount() int        { s.mu.Lock(); defer s.mu.Unlock(); return s.Calls }
+
+// ConnectionCount includes accepted connections that never produced an HTTP request.
+func (s *Server) ConnectionCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connections
+}

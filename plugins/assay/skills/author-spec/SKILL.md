@@ -62,6 +62,10 @@ install does not ship.
 ## Start from the controlling source
 
 Find the existing spec, relevant decisions, affected consumers and current implementation.
+Resolve existing owners from the project's ownership records, roster and accepted
+decisions. Cite the evidence for implementation and approval separately. If a new
+assignment is needed, propose a specific owner with reasons and ask the authorized
+person only for the appointment or grant that remains open.
 Choose **create** only when no sufficient source exists, **adopt** when an existing artifact
 already settles the needed questions, or **revise** for a bounded change to that source.
 Keep adequate formats and content. Adoption may need only citations and a short gap note;
@@ -90,6 +94,9 @@ name the expected improvement, behaviour to preserve, and an observable acceptan
 Judge safer delivery and reduced recurring complexity, not a lower score in isolation.
 
 ## Capture delivery milestones
+
+When first use could change a design decision, scope the run and the decision it
+informs using [Plan through first use](../../references/milestone-authoring.md#plan-through-first-use-when-it-can-change-the-design).
 
 For stream scoping, staged delivery or a requested milestone revision, read the
 [shared milestone authoring procedure](../../references/milestone-authoring.md),

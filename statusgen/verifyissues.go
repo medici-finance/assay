@@ -993,9 +993,25 @@ func verifyPassHeldWitnessed(evidence, path string) (bool, string) {
 // HELD) is a hold on each read line it spans, with no negation, routing or
 // quoting excuse, and Evidence whose comments do not settle is refused.
 func unroutedHeldLine(evidence string, latestRun bool) (bool, string) {
+	refusals := scanHeldRefusals(evidence, latestRun)
+	if len(refusals) == 0 {
+		return false, ""
+	}
+	return true, refusals[0].reason
+}
+
+type heldRefusalSignal struct {
+	// line is the one-based Evidence line, or zero for a whole-document refusal.
+	line   int
+	reason string
+}
+
+// scanHeldRefusals returns every line-level refusal in source order. The
+// ordinary gates project the first reason from this same result.
+func scanHeldRefusals(evidence string, latestRun bool) []heldRefusalSignal {
 	joinText, joinSrc, settled := heldCommentJoins(evidence)
 	if !settled {
-		return true, "HTML comments that still change after repeated stripping"
+		return []heldRefusalSignal{{reason: "HTML comments that still change after repeated stripping"}}
 	}
 	joined := heldJoinedLines(evidence, joinSrc, heldOrCouldNotCheckRe.FindAllStringIndex(joinText, -1))
 	inFence := false
@@ -1150,13 +1166,14 @@ func unroutedHeldLine(evidence string, latestRun bool) (bool, string) {
 		}
 	}
 	superseded := scope.supersedes(hits)
+	var refusals []heldRefusalSignal
 	for k, i := range hits {
 		if superseded && i < scope.from {
 			continue
 		}
-		return true, quotes[k]
+		refusals = append(refusals, heldRefusalSignal{line: i + 1, reason: quotes[k]})
 	}
-	return false, ""
+	return refusals
 }
 
 // evidenceVerifierInfo returns the date and the Runner cell, verbatim, of the
@@ -1341,7 +1358,7 @@ func briefLinkAtCommit(root, rel string) func() string {
 // card by the same route (implemented + recorded **VERIFY: PASS**) and close the
 // same way — the Verified cell is stamped from the recorded model run, the Reviewed
 // cell from the human closer — so the body is otherwise identical.
-func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, card gateCard) string {
+func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, card gateCard, settled ...humanGateRow) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\n", verifyMarker(bf.Brief))
 	b.WriteString(renderCardLinks(card))
@@ -1396,7 +1413,11 @@ func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, ca
 	// Every section below is lifted from the brief and unbounded; each is a
 	// cuttable unit for capIssueBody, which keeps the header above and the
 	// generated prompts and checklist below whole (#4091).
-	sections := append([]string{intro}, verifySections(body, bf.Evidence)...)
+	sections := []string{intro}
+	if len(settled) > 0 {
+		sections = append(sections, humanGateWitnessSummary(settled))
+	}
+	sections = append(sections, verifySections(body, bf.Evidence)...)
 
 	// UNRUN/deferred rows — surfaced prominently.
 	if ur := unrunRowsText(bf.Evidence); ur != "" {
@@ -1517,10 +1538,8 @@ func verifyIssues(root string, streams []*Stream, existing map[string]bool) []ve
 					// a close-time gate, not an emission gate.
 					continue
 				}
-				if held, _ := verifyPassHeldContradiction(bf.Evidence); held {
-					// A PASS line is not a flip signal while a non-deferred
-					// row still reads HELD/could-not-check — no card is
-					// raised on the strength of the marker alone.
+				settled, clear := humanGateHoldDecision(root, bf)
+				if !clear {
 					continue
 				}
 				marker := verifyMarker(bf.Brief)
@@ -1534,7 +1553,7 @@ func verifyIssues(root string, streams []*Stream, existing map[string]bool) []ve
 					Title:  issueTitle("verify-gate: ", bf.Brief, bf.Title),
 					Labels: []string{"verify-gate"},
 					Marker: marker,
-					Body:   renderImplementedGateBody(root, bf, bf.Risk["irreversible"] == "yes", card),
+					Body:   renderImplementedGateBody(root, bf, bf.Risk["irreversible"] == "yes", card, settled...),
 				})
 			}
 		}
@@ -1696,7 +1715,11 @@ func closeVerify(root, briefID string, now time.Time) error {
 // decision issue. The close lands on the default branch with no pull request, so
 // this is the only network check that sees it.
 func closeVerifyPlan(root, briefID string, now time.Time) (readme string, updated []byte, local string, err error) {
-	readme, updated, local, err = closeVerifyFlipPlan(root, briefID, now)
+	return closeVerifyPlanFor(root, briefID, now, nil)
+}
+
+func closeVerifyPlanFor(root, briefID string, now time.Time, adjudication *verifiedAcceptanceAdjudication) (readme string, updated []byte, local string, err error) {
+	readme, updated, local, err = closeVerifyFlipPlanFor(root, briefID, now, adjudication)
 	if err != nil {
 		return "", nil, "", err
 	}
@@ -1708,6 +1731,10 @@ func closeVerifyPlan(root, briefID string, now time.Time) (readme string, update
 
 // closeVerifyFlipPlan is closeVerifyPlan before the decision-gate hold.
 func closeVerifyFlipPlan(root, briefID string, now time.Time) (readme string, updated []byte, local string, err error) {
+	return closeVerifyFlipPlanFor(root, briefID, now, nil)
+}
+
+func closeVerifyFlipPlanFor(root, briefID string, now time.Time, adjudication *verifiedAcceptanceAdjudication) (readme string, updated []byte, local string, err error) {
 	// Accept either brief-key form: a brief-v1 <stream>/<NN> id or a brief-v2
 	// <cell>:<repo>:<stream>:<NN> id (issue #804), plus the reference grammar's
 	// <alias>:<stream>/<NN> and <cell>:<alias>:<stream>/<NN> forms. Any repo
@@ -1779,7 +1806,7 @@ func closeVerifyFlipPlan(root, briefID string, now time.Time) (readme string, up
 		// claim, NOT on how (or whether) a PASS marker was written — plus the
 		// FAIL read, both BEFORE the floor read on the cell the done row will
 		// carry (two-stamp model).
-		if err := closeVerifyHeldRefusal(briefID, row.Status, bf.Evidence); err != nil {
+		if err := closeVerifyAdjudicatedHold(root, briefID, row.Status, bf, adjudication); err != nil {
 			return "", nil, "", err
 		}
 		if err := closeVerifyFailRefusal(briefID, row.Status, bf.Evidence); err != nil {
@@ -1805,7 +1832,7 @@ func closeVerifyFlipPlan(root, briefID string, now time.Time) (readme string, up
 		if !hasVerifyPass(bf.Evidence) {
 			return "", nil, "", fmt.Errorf("refusing: brief %s status is %q (not verified) and Evidence has no **VERIFY: PASS** marker — a human-gated brief needs a recorded model verify pass before the human sign-off can advance it", briefID, row.Status)
 		}
-		if err := closeVerifyHeldRefusal(briefID, row.Status, bf.Evidence); err != nil {
+		if err := closeVerifyAdjudicatedHold(root, briefID, row.Status, bf, adjudication); err != nil {
 			return "", nil, "", err
 		}
 		// The stamp is the latest strict PASS run's (latestPassSpan, the

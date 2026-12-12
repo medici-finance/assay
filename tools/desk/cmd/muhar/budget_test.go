@@ -365,8 +365,8 @@ func TestBudgetSelector(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			cmd := exec.Command(os.Args[0], "-test.run=^TestBudgetWork$")
-			cmd.Dir = root
 			cmd.Env = append(os.Environ(), "MUHAR_FIXTURE="+dir)
+			startIn(cmd, root)
 			_, err := cs.output(cmd, true)
 			errs <- err
 		}()

@@ -320,3 +320,13 @@ adapter adds that line only to the oracle's Codex `set` fixture. The write,
 backup, exit code and all other bytes are unchanged; an additional unknown
 notice still fails parity. This is the second instance of the declared Go
 extension class covered by the matrix test.
+
+## The peer kind in the kind list
+
+Issue #5877 adds the `peer` cell kind, so every refusal that lists the kinds now names it.
+`show-refusals/2`, `desk-refusals/4`, `set-refusals/6` and `kind-whole-line/4` read
+`k8s|house|container|scrubbed|peer, got '<value>'`. `kind-whole-line/3`, `kind-whole-line/7`,
+`kind-whole-line/8`, `kind-whole-line/10` and `kind-whole-line/11` read `--kind needs a value
+(k8s|house|container|scrubbed|peer)`. `new-refusals/1` and `new-trailing-value/10` read `k8s,
+house, container, scrubbed or peer, got '<value>'`. Each keeps exit 3, and every other byte
+still must match.

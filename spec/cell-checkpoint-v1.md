@@ -19,6 +19,22 @@ so an absent or null `paused`, `stopped` or `cancel_requested` is refused rather
 as not held. A nullable count written as explicit `null` stays unknown. A plain
 JSON decode of this record is not a conforming reader.
 
+### CellCheckpoint field inventory
+
+The top-level fields of the record, in declaration order. `TestCellCheckpointSpecFields`
+compares this list to the exported fields of `drainloop.CellCheckpoint`.
+
+<!-- checkpoint-fields:begin -->
+- `Schema` — `schema`; the fixed value `cell-checkpoint/v1`.
+- `Ownership` — `ownership`; Cell owner, generation and backend.
+- `Activation` — `activation`; activation record, never the selector of the current incarnation.
+- `Budget` — `budget`; balances, reservations and attempt usage.
+- `CancelRequested` — `cancel_requested`; cancellation intent.
+- `Stopped` — `stopped`; durable stop.
+- `OverrideRefs` — `override_refs`; override references.
+- `PendingEffects` — `pending_effects`; outstanding effect references.
+<!-- checkpoint-fields:end -->
+
 `CellBudget` contains separate balances, outstanding reservations and attempt
 usage. Each balance binds account/provider/unit, policy reference, exact window,
 limit, operator headroom and nullable consumed amount. Distinct units and windows

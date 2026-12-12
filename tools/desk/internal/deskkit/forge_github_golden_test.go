@@ -121,6 +121,9 @@ type goldenServer struct {
 	commitPulls []map[string]any
 	// pullCommits is a pull request's commits LIST (op 57, forge-neutral brief 33), served on page 1.
 	pullCommits []map[string]any
+	// gitBlobs is the git blobs API, keyed by object id: ReadFile's second read of a file the
+	// Contents API served with its content left out (#7933). An id with no entry is a 404.
+	gitBlobs map[string]map[string]any
 }
 
 var (
@@ -147,6 +150,7 @@ var (
 	gPRLabel1  = regexp.MustCompile(`/issues/[0-9]+/labels/[^/]+$`)
 	gRepoLabel = regexp.MustCompile(`^/repos/[^/]+/[^/]+/labels$`)
 	gContents  = regexp.MustCompile(`^/repos/[^/]+/[^/]+/contents/`)
+	gGitBlob   = regexp.MustCompile(`^/repos/[^/]+/[^/]+/git/blobs/([^/]+)$`)
 	gSearchIss = regexp.MustCompile(`^/search/issues$`)
 
 	// op 40's routes: the ruleset two-hop plus the four fixed-endpoint hardening kinds.
@@ -196,6 +200,8 @@ func (s *goldenServer) handler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		enc(s.contentsGet)
+	case r.Method == http.MethodGet && gGitBlob.MatchString(path) && s.gitBlobs[gGitBlob.FindStringSubmatch(path)[1]] != nil:
+		enc(s.gitBlobs[gGitBlob.FindStringSubmatch(path)[1]])
 	case r.Method == http.MethodPut && gContents.MatchString(path):
 		w.WriteHeader(http.StatusCreated)
 		enc(s.contentsPut)

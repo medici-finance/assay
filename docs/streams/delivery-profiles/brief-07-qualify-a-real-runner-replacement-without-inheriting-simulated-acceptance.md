@@ -2,7 +2,7 @@
 brief: assay:assay:delivery-profiles:07
 title: "Qualify a real-runner replacement without inheriting simulated acceptance"
 why: "Replacing a fake with a real runner changes what has been demonstrated. A new qualification must expose contract drift and cannot reuse simulated acceptance."
-wave: 17
+wave: 19
 depends: ["delivery-profiles/06", "graph-execution/22"]
 unblocks: []
 effort: M

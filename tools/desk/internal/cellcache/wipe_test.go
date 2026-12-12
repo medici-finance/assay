@@ -5,6 +5,7 @@ package cellcache
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -40,8 +41,10 @@ func TestWipeRefusesLiveConsumerWithoutPressure(t *testing.T) {
 	}
 	defer l.Finish(true)
 	material(t, p, "build/live", 128)
-	if r, err := Wipe(p, false); err == nil || r.Outcome != "storage-deferred" {
-		t.Fatalf("active wipe accepted: %+v %v", r, err)
+	// The record refuses removal of the live data; with no pressure left the
+	// measurement is within policy, so it records clean (#8132).
+	if r, err := Wipe(p, false); err != nil || r.Outcome != "checked-clean" || len(r.SkippedActive) != 1 || !strings.Contains(r.Reason, "active consumer record") {
+		t.Fatalf("active wipe: %+v %v", r, err)
 	}
 	if _, err = os.Stat(filepath.Join(p.Root, "build/live")); err != nil {
 		t.Fatal("live cache removed", err)

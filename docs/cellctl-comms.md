@@ -44,7 +44,7 @@ operator-owned files outside the repository:
     "the-desk": "/srv/cells/example/comms/signing.key",
     "intake-desk": "/srv/cells/example/comms/signing.key",
     "worker-desk": "/srv/cells/example/comms/signing.key",
-    "pr-review-desk": "/srv/cells/example/comms/signing.key",
+    "review-desk": "/srv/cells/example/comms/signing.key",
     "verify-desk": "/srv/cells/example/comms/signing.key"
   },
   "decider": {

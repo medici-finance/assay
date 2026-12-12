@@ -9,7 +9,7 @@ why: >-
   Restart is a sequence of runner-lifecycle transitions, not a mechanism of its own, so the
   verb is a thin adapter: it composes `drain` and `up` and inherits whatever implements
   those transitions, interim today and the lifecycle contract later.
-wave: 10
+wave: 12
 depends: ["desk-containers/17", "desk-containers/18", "desk-containers/33"]
 unblocks: ["desk-containers/23"]
 effort: M

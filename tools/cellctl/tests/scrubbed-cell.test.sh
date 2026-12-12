@@ -52,9 +52,9 @@ export GIT_CONFIG_NOSYSTEM=1
 git init -q --bare -b main "$T/origin.git"
 git clone -q "$T/origin.git" "$T/seed" 2>/dev/null
 mkdir -p "$T/seed/docs/streams"; echo "# streams" > "$T/seed/docs/streams/README.md"
-mkdir -p "$T/seed/plugins/assay/codex"
-printf '## Assay resident operating rules\n\n1. EVIDENCE-NOT-CLAIMS: ...\n' > "$T/seed/plugins/assay/codex/AGENTS-assay.md"
-cp "$T/seed/plugins/assay/codex/AGENTS-assay.md" "$T/seed/AGENTS.md"
+# The checkout's root AGENTS.md carries the resident rules (`check` reads it); cellctl reads the
+# fragment itself from the installed plugin bundle, never from the checkout.
+printf '## Assay resident operating rules\n\n1. EVIDENCE-NOT-CLAIMS: ...\n' > "$T/seed/AGENTS.md"
 git -C "$T/seed" add -A && git -C "$T/seed" -c user.name=x -c user.email=x@example.invalid commit -q -m "seed"
 git -C "$T/seed" push -q origin main
 git clone -q "$T/origin.git" "$T/checkout"

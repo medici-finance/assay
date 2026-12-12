@@ -79,6 +79,7 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 43 | [Desk read-side consumers call the board library in-process](brief-43-desk-read-side-consumers-call-the-board-library-in-process.md) | 4 | M | todo | — | — |
 | 44 | [Hydration budget: profile a real tree and remove the dominant cost](brief-44-hydration-budget-profile-a-real-tree-and-remove-the-dominant-cost.md) | 1 | M | implemented | — | — |
 | 45 | [Prepare an offline fail-first cache for the selected delivery](brief-45-prepare-an-offline-fail-first-cache-for-the-selected-delivery.md) | 1 | M | todo | — | — |
+| 47 | [Hold the start: refuse to begin a gated brief whose design record or ruling is missing](brief-47-hold-the-start-refuse-to-begin-a-gated-brief-whose-design-record-or-ruling-is-missing.md) | 1 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
@@ -249,6 +250,11 @@ account for every included finding.
 | C — board ownership and merged delivery | `already-merged-unflipped`, `out-of-repo-deliverable`, `dehoused`, `re-homed`, `statusgen-source-elsewhere`, `deferred-by-gate` in `statusgen/boardhonesty.go`; `sibling-merge-unreconciled` in `statusgen/siblingmerge.go`; `mergedPRStatusNotices` in `statusgen/mergedstatus.go`, for a merged implementation whose row remains todo/in-progress | /32 routes each observed class to existing eligibility/reconciliation owners. A heuristic mention is not an ownership declaration; unavailable forge/sibling evidence stays unknown. An Authors trailer never proves delivery. |
 | C — accepted-run attribution and register links | `verified-runner-attribution` in `statusgen/verifiedrunneragree.go`; `registerRefProblems` in `statusgen/registerrefs.go`, specifically references to a generated register view rather than a durable entry | /32 derives new attribution from the accepted run; historical Evidence stays frozen. The existing register backfill may rewrite a uniquely identified durable entry. Missing/ambiguous targets remain author-owed and no target is invented. |
 
+For brief input declarations, the differential authoring inventory also includes
+`declared-file-alias`. Its subject is the unregistered alias. A missing registry,
+a declaration grammar refusal, a missing root filename or a disagreement between
+the input and diagnostic readers stays advisory.
+
 “Derivable Family B” is an instance-level disposition, not every rule in a B row:
 the report must name the immutable source and unique derivation for each repair.
 All other B instances are author-owed, with a named owner and tracked disposition.
@@ -371,8 +377,10 @@ and fixed-D execution/recording (I-1/I-3); /29 owns prospective review context a
 PR 4139 rather than a second preflight. /31 owns corroborated metadata, /38 bounded
 historical compatibility/backfill, and /35 the real active cohort/report.
 
-The current head is the pending FDV-SUBJECT/D/A and custody decisions plus /37's
-admission and binding work on top of /36's delivered reader; /36 owes its existing
+The current head is /37's admission and binding work on top of /36's delivered reader. The
+delivery-binding decisions (D1 to D3) and the fixed-delivery decisions (FDV-SUBJECT, FDV-HISTORY
+and FDV-REUSE, all approved 2026-12-09) are ruled, and /37 version 5 states the policy changes
+its I-2 slice applies; /36 owes its existing
 independent acceptance, not new implementation. /14's verified design is preserved. /27 (PR 4134), /28 (PR 4140)
 and /32 (PR 4137) have source implementations; their acceptance remains owed, and
 stale `todo` board cells do not justify rebuilding them.

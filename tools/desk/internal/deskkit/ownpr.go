@@ -29,6 +29,12 @@ package deskkit
 // The PR must also be OPEN: a merged or closed PR is refused whatever the checkout, and that
 // check runs FIRST so a checkout that happens to sit on a merged PR's head commit can never
 // be read as licence to write to it.
+//
+// This file also owns the one OTHER question a head-branch name answers: which changes used a
+// given branch name (SameRepoChangesOnBranch). That is not an own-checkout check, so the
+// commit-lineage rule above does not apply to it: a landing that must not write to a finished
+// change's branch asks about the ref NAME it is about to write, and only a name compare answers
+// that. It lives here so every head-branch name compare in the desk tools has one owner.
 
 import (
 	"fmt"
@@ -81,6 +87,25 @@ func CheckOwnPR(tool string, local OwnPRLocal, remote OwnPRRemote) (OwnPRMatch, 
 			"the worktree's branch must be the PR's head branch, or its HEAD commit must BE the PR's head commit "+
 			"(if you have commits on top of the PR head, push them to the PR's head branch first)",
 		where, shortOid(local.Head), remote.Number, remote.HeadRef, shortOid(remote.HeadOid), tool))
+}
+
+// SameRepoChangesOnBranch returns the changes in cs whose head (source) branch is the branch
+// named `branch` in THIS repository, in their input order. The name is compared exactly: git ref
+// names are case-sensitive, and the caller passes the bare name (no refs/heads/ prefix, no
+// surrounding space). An empty name matches nothing. A fork's change (CrossRepoFork) is left
+// out: its same-named branch is a ref of another repository. A change whose cross-repo flag the
+// read did not establish (empty) is KEPT, so an unknown origin errs toward counting the change.
+func SameRepoChangesOnBranch(cs []ChangeRef, branch string) []ChangeRef {
+	if branch == "" {
+		return nil
+	}
+	var out []ChangeRef
+	for _, c := range cs {
+		if c.HeadRef == branch && c.CrossRepo != CrossRepoFork {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // sameCommit reports whether two SHAs name the same commit. Both must be present and of the

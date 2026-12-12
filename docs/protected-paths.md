@@ -4,7 +4,7 @@ Brief: verify-integrity/01. A worker PR can edit the brief's own Verify table, a
 a client-side guard or a golden fixture in the same diff as the code those things check —
 and, absent this check, nothing notices. `deskpathguard check` is the reviewer-side control
 that closes that gap; this page states the protected set, the exemptions and the boundary of
-what the check does and does not do, once, so the check, `pr-review-desk` and `verify-desk`
+what the check does and does not do, once, so the check, `review-desk` and `verify-desk`
 can all cite it rather than restate it.
 
 ## The protected set (initial)
@@ -119,6 +119,8 @@ renumbering one refuses. An edited command needs a witness of the original comma
 and an edited Expect cannot change the required original process exit. As with
 ordinary witnesses, output assertions require independent inspection of the recorded
 output hash and primary output. The audit does not reconstruct output from a hash.
+Unchanged delivered text does not freeze the judgement of an Expect clause: under Ruling A (https://github.com/medici-finance/assay/issues/8653#issuecomment-7624728329), a later decision-register rule in force at verification supersedes a conflicting delivered Expect clause without an acceptance transition; see
+[Explicit human-approved acceptance transitions](#explicit-human-approved-acceptance-transitions).
 
 Each added row's latest matching witness reports `author-added; execution exit=0
 sandbox=unshare; no acceptance credit` (with the actual observed exit and sandbox).
@@ -190,6 +192,47 @@ The immutable-delivery rule above remains the default. A versioned brief may opt
 into later, separately landed command or Expect corrections. This is a new human act,
 not an authority inferred from merging a source edit, incrementing `version:`, a
 label, a local record, an APPROVED review, or a bot relaying a person's words.
+
+A later decision-register rule is not such a correction, and it needs no transition.
+Ruling A (https://github.com/medici-finance/assay/issues/8653#issuecomment-7624728329): a brief's acceptance is its delivered Verify table plus the decision-register rules in force at verification.
+A later register rule supersedes a conflicting delivered Expect clause without an
+acceptance transition. The verdict records the clause as superseded by the rule, and
+the row is judged against the rule. Acceptance transitions remain only for changing a
+brief's own Command or Expect. A brief that declares an exception naming the rule,
+approved by the driver in their own hand, keeps its clause (Ruling B, the same
+comment). The record is
+[DR-rules-bind-briefs](streams/decisions/DR-rules-bind-briefs.md). Supersession edits
+nothing: the delivered Verify text stays as delivered, and every original row still
+runs its original Command.
+
+A record is in force only when, as it stands at the verified commit, it is not
+withdrawn, every `**Status:**` line it carries has first token `approved` or `routed`
+(a record with no Status line is judged on its ruling alone; any other token, `accepted`
+included, supersedes nothing), its `ruling:` link corroborates under all six
+registers-v1 §7.5 conditions (an unedited comment by a personal account that the
+human-login map resolves to the driver, naming the record's `DR-` id, on an issue whose
+decision-gate marker names the record or a brief whose `design:` cites it), and no
+later record in force supersedes it for the clause in question. Any other record,
+including one with no `ruling:` link, supersedes nothing, and the row is judged against
+its delivered clause. A forge read that fails is could-not-check and holds the row; it
+never counts as "no rule". An exception counts only when its cited approval is an
+issue-comment URL passing the same §7.5 conditions 1 to 5, naming the rule's `DR-` id,
+and also naming the brief (path or `<stream>/<NN>` id) and granting it the exception;
+the rule's own `ruling:` comment is never an exception approval. One that fails any of
+these is no exception, and one that cannot be read holds the row. The verifier writes
+the supersession note in the row's Observed cell, quoting the superseded clause in a
+code span (a clause containing HELD or could-not-check is cited by row number and
+position instead) and the rule relied on with the record id and ruling URL, and leaves
+the Expected cell as delivered. Supersession does not forbid a transition: a brief may still take an
+ordinary human-approved transition that drops the overruled clause from its own Expect.
+
+The closure tools do not apply supersession yet. `statusgen verifyrun` judges the
+delivered Expect, so where the superseded clause sets the required exit or a
+machine-read output assertion, the row records `fail`, and closure, `verifyflip` and
+`--lint` refuse it. Such a row stays open with the refusal recorded until #8653 lands
+supersession in the tools; nobody edits a witness or routes around the refusal to
+close it. A clause the tools do not read (prose beyond the exit and the
+machine-read output forms) is judged by the verifier under the rule today.
 
 The legacy one-line transition supports a command-only or an Expect-only correction to an existing
 original row. A command correction retains its exact Expect, class, shell, order and
@@ -321,8 +364,12 @@ A protected or transition record may run inside a closed **container-netns trans
 opened and closed with the same `--acceptance-record` descriptor. The dispatch host
 performs the protected plan and clean-source checks at open, re-reads transition approval
 with `--acceptance-forge`, and binds the exact planned table, row IDs, source and changes
-in the receipt. Inside it the container executes the receipt's planned table, not the
-current table; it reads no Git history or forge and refuses `--acceptance-forge`.
+in the receipt. By default the container takes the same descriptor and executes the
+table carried in the receipt. For a table byte-identical to admitted source, the host
+may add `--source-acceptance` at open. The receipt then carries the approval coordinates
+and table digest. The container takes only the receipt and reads the table from its
+explicit `--root`, checking both digests before any row runs. Both forms keep approval
+reads on the host.
 Close re-plans with a fresh approval read and compares the complete receipt plan,
 byte-exact table and witness descriptor, changes and commands before appending anything.
 `deskdispatch --check-verifier` runs only on the dispatch host. A different-runtime
@@ -364,7 +411,7 @@ original=<sha>
 link=<k>
 predecessor=<previous amendment; delivery for link 1>
 amendment=<sha>
-rows=<id>:<Command|Expect|Command+Expect>,...
+rows=<id>:<Command|Expect|Command+Expect|PlainCommand>,...
 ```
 
 Rows appear in table order with their exact changed-column token. Every changed
@@ -372,9 +419,33 @@ Command must be named. An unnamed Expect drift retains the prior effective Expec
 Each link is applied to the preceding effective rows, so a previously corrected row
 may be corrected again. A `Command+Expect` approval may replace the whole Command
 cell, including prose and multiple spans; row ID, order, class, shell and obligations
-remain fixed. Command-only corrections retain the one-span/context rule. Link 1
+remain fixed. The `Command` token retains the one-span/context rule. Link 1
 alone may reuse a v1 approval under the unchanged v1 rules, without combined cells.
 Legacy one-line descriptors retain their original rules and refusal verdicts.
+
+An ordered v2 link may use the exact payload suffix `rows=none` for an amendment
+that increments the brief version by one and leaves the Verify section byte-identical.
+The planner compares section bytes after CRLF normalization at the preceding
+approved revision, the amendment's first parent, the amendment and, for merges,
+the unique divergence base. It derives eligibility from Git before granting
+authority to the payload. The ordinary ancestry, version, historical Evidence and
+fresh witness requirements still apply. The existing marked issue and a separate
+unedited mapped-human v2 approval are required for the exact link. An empty row
+list, a v1 approval or a changed Verify section cannot authorize this link form.
+It carries the effective table forward unchanged without assigning any row a new
+acceptance revision. Later row corrections still require their own exact links.
+[Design ruling](https://github.com/medici-finance/assay/issues/8440#issuecomment-7438858510)
+
+Use `PlainCommand` in a v2 approval when both Git revisions contain an entire
+unformatted shell command in an explicitly classed `check` or `check:ci` row
+using `sh`. Inspect both raw cells at the immutable revisions named in the
+approval. Each must equal the command the runner extracts. This form excludes
+backticks, hash signs, markup-like tags, links and character references, and
+invisible formatting. Shell variables, redirections and table-escaped pipes
+can be part of the command. Every other cell, including Expect, environment
+and obligation annotations, must agree across the original effective row, the
+predecessor and the amendment. For example, `rows=5:PlainCommand` approves
+only that replacement. The receipt reports the affected column as `Command`.
 
 Every first-parent Verify or version change from delivery through HEAD must be
 exactly one ordered amendment, with one exception, the byte-identical round trip

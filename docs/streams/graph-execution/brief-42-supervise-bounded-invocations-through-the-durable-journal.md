@@ -13,7 +13,7 @@ gate-why: "Composes durable process state with role/profile/generation and launc
 decision-trigger: spec
 issues: [5492]
 schema: brief-v2
-version: 1
+version: 2
 id: 4665c5e6-0de1-49c5-a39f-4dd335bac0ed
 authored: 2026-11-05 by statusgen newbrief
 sources:
@@ -86,6 +86,7 @@ single-point-of-failure: the journal-admitted invocation boundary; protected ope
 4. Implement observe/cancel/reconcile and idle retention only for declared supported adapter capabilities. Timers, unchanged observations, repeated receipts and timeout/cancel reconciliation run in code and never call Start as a progress heartbeat or invoke a model waiter. Completion delivery does not count as work acceptance. Viewer attach/detach has no launch path.
 5. Expose only sanitized typed lifecycle state for the caller binding, mode, optional workflow identity, model/profile, usage completeness and held state. Refuse unsupported mandatory fields and stale generation. Errors and status exclude argv payloads, credentials and adapter errors that can echo them. Preserve all runner conformance, generation-fence and independent-control fixtures.
 6. Deliver both-mode, duplicate/crash/unknown-stop/accounting, fail-closed and zero-wait-launch production-path tests using stateful fake adapters. Link real journal qualification from /41, preserving its environment limits; do not substitute in-memory restart evidence for PostgreSQL. Add each required fail-first mutation and update owner docs/changelog.
+7. Parent row I1 (graph-execution/26 instance amendment): key standing ownership and process control by instance plus execution generation, keeping the role binding separate. Distinct mixed-profile instances may run side by side; duplicate same-instance starts yield one owner; a wrong generation or profile is refused below the caller; a predecessor's child usage stays counted while a successor starts; an unknown stop is never treated as released.
 
 ## Interface contract
 
@@ -112,6 +113,7 @@ future delivery inputs.
 | 5 | check:ci | `(test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && git merge-base --is-ancestor "$ASSAY_DELIVERY_SHA" refs/remotes/origin/main && consumer_out=$(mktemp) && trap 'rm -f "$consumer_out"' 0 && statusgen --root . --consumers --brief graph-execution/42 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA" > "$consumer_out" && cat "$consumer_out" && grep -Eqx -- 'summary: [1-9][0-9]* corroborated, 0 disproved, 0 unchecked, 0 brief\(s\) claiming nothing' "$consumer_out")` | Exit 0 only for the named landed implementation delivery and its first parent: each `consumers:` entry flips to fixed-here where the diff edits it and corroborates; record exact corroborated/disproved/unchecked counts, none disproved or unchecked. Missing, unknown, not-yet-landed or wrong-parent inputs fail closed. A routing claim the diff contradicts fails. |
 | 6 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminRedactsCredentialCanary$' ./supervisor/... > "$o" && grep -F -- '--- PASS: TestLoopAdminRedactsCredentialCanary ' "$o")` | Task 5: exit 0; named PASS. A stateful fake adapter receives argv and returns an error, both carrying a planted credential-shaped canary. The canary never appears in typed status, receipts, returned errors or captured logs. Mutation: pass the adapter error through verbatim; the named test fails. |
 | 7 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestLoopAdminStaleGenerationRefused$' ./supervisor/... > "$o" && grep -F -- '--- PASS: TestLoopAdminStaleGenerationRefused ' "$o")` | Task 2: exit 0; named PASS. A superseded owner generation and a superseded claim generation are each refused at child launch (no adapter Start) and at receipt delivery (the receipt is held, never delivered to the stale holder). Mutations: skip the generation recheck at launch; skip it at receipt delivery; each fails the named test. |
+| 8 | check +flow +mutation | `(cd loopadmin && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -timeout 90s -v -run '^TestDeskInstanceOwners$' ./supervisor/... > "$o" && grep -F -- '--- PASS: TestDeskInstanceOwners ' "$o")` | Parent row I1: exit 0; named PASS (zero matching tests is not a pass). Distinct mixed-profile peers run, duplicate same-instance starts produce one owner, wrong generation/profile refuses below the caller, and predecessor child usage remains counted during successor start. Mutations: key ownership only by role; treat an unknown stop as released; each fails the named test. |
 
 ## Pre-mortem and dispatch checks
 

@@ -113,7 +113,7 @@ func hasReviewRequestLabel(r BoardRow) bool {
 
 // isForeignDispatchToken reports whether a row is a dispatch token owned by a DIFFERENT loop's
 // consumer, and therefore must NOT be dispatched by worker-desk. The concrete case is a
-// `review-request` issue: the process desk files it as a token for the pr-review-desk (review)
+// `review-request` issue: the process desk files it as a token for the review-desk (review)
 // loop, and the issue-loop work-scanner deliberately EXCLUDES it by its `review-request` label
 // (the-desk SKILL: the label "distinguishes dispatch tokens from work issues").
 //

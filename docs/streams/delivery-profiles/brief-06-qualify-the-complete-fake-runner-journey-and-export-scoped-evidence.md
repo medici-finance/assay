@@ -2,7 +2,7 @@
 brief: assay:assay:delivery-profiles:06
 title: "Qualify the complete fake-runner journey and export scoped evidence"
 why: "Component tests cannot establish that an operator can complete the journey or that its evidence reports the simulated boundary honestly."
-wave: 16
+wave: 18
 depends: ["delivery-profiles/05"]
 unblocks: ["delivery-profiles/07"]
 effort: M

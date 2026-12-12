@@ -43,9 +43,9 @@ func onceWorkerRecord() deskkit.WorkerRecordReader {
 // authoringStamp runs the shared authoring-stamp condition (#6855) for `ready`. stop is true
 // when the verb must return res (a refusal, or could-not-check); otherwise the decision line is
 // reported on stderr and the flip proceeds.
-func authoringStamp(repo string, pr int, head string, fr deskkit.ForgeRepo, body string,
+func authoringStamp(repo string, pr int, head, headRef string, fr deskkit.ForgeRepo, body string,
 	tl deskkit.StampTimeline, read deskkit.WorkerRecordReader) (writeResult, bool) {
-	msg, err := deskkit.AuthoringStampGate(fr, pr, body, tl, read)
+	msg, err := deskkit.AuthoringStampGate(fr, pr, headRef, body, tl, read)
 	if err != nil {
 		if deskkit.ExitCodeOf(err) == deskkit.ExitRefused {
 			return refused("ready", repo, pr, head, err.Error()), true

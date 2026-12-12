@@ -105,6 +105,11 @@ statusgen() {
   printf '%s\n%s\n' "${ASSAY_DELIVERY_SHA-unset}" "${ASSAY_DELIVERY_BASE_SHA-unset}" > "$VR_TEST_DELIVERY"
 }
 readlink() { [ "$1" = /proc/self/ns/net ] || return 1; printf 'net:[123]\n'; }
+# The witness starts its children through env -i; keep them on the seams above.
+env() {
+  [ "$1" = -i ] || return 1; shift
+  ( while [ "$#" -gt 0 ] && [ "${1#*=}" != "$1" ]; do export "$1"; shift; done; "$@" )
+}
 ''')
         # Parse all candidates first. Syntax/import failures cannot accidentally
         # satisfy a delivery or source refusal assertion.

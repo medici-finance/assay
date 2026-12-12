@@ -221,3 +221,32 @@ func TestCacheUpBinaryCleansOnce(t *testing.T) {
 		})
 	}
 }
+
+// Module data alone over the margin: up still runs its one clean, which
+// reclaims nothing, then refuses saying a clean cannot clear it. The budget
+// the refusal names admits.
+//
+// regression: #4180
+func TestCacheUpModShortfall(t *testing.T) {
+	c, p := admissionCell(t)
+	must(t, os.MkdirAll(filepath.Join(p.Root, "mod"), 0700))
+	must(t, os.WriteFile(filepath.Join(p.Root, "mod", "big"), make([]byte, 900000), 0600))
+	time.Sleep(cellcache.AdmitMtimeSlack)
+	_, err := cellcache.Check(p, false)
+	must(t, err)
+	stderr := captureStderrOf(t, func() { _, err = c.upPrepareLaunch() })
+	if err == nil || !strings.Contains(err.Error(), "a clean alone cannot clear this") || !strings.Contains(err.Error(), "CELL_GO_CACHE_BYTES to at least 1200000") {
+		t.Fatalf("want a refusal naming a remedy that can work, got %v", err)
+	}
+	if strings.Contains(err.Error(), "run cellctl cache <cell> clean") {
+		t.Fatalf("refusal still prescribes a clean: %v", err)
+	}
+	lines := upCleanLines(stderr)
+	if len(lines) != 1 || !strings.Contains(lines[0], "after 900000, reclaimed 0") || strings.Contains(lines[0], "cannot clear") {
+		t.Fatalf("want one short clean line that reclaimed nothing:\n%s", stderr)
+	}
+	c.Env.Put("CELL_GO_CACHE_BYTES", "1200000")
+	if _, err = c.upPrepareLaunch(); err != nil {
+		t.Fatalf("the named budget did not admit: %v", err)
+	}
+}

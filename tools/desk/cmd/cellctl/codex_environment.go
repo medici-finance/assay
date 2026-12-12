@@ -63,12 +63,21 @@ func (c *Cell) codexCommandEnvironment(env []string) (map[string]string, error) 
 	// Record the operator context only when capture found an operator-side
 	// resource. From an already cell-scoped parent it stays unset, and the house
 	// check then refuses the cell link compared with itself.
-	if operatorConfig != "" {
+	if operatorConfig != "" && c.Kind != "peer" {
 		values[operatorConfigKey] = operatorConfig
+	}
+	// A peer cell's command shells get the cell's gh config, the fail-closed marker and the git,
+	// ssh and netrc values (#5877), with the cell's git wrapper first on PATH. The
+	// operator config context is never recorded for it.
+	if c.Kind == "peer" {
+		for _, v := range c.peerWindowValues() {
+			values[v[0]] = v[1]
+		}
+		values["PATH"] = c.peerGitWrapDir() + string(filepath.ListSeparator) + values["PATH"]
 	}
 	// Forward only named non-secret launch context. Values are config overrides
 	// on argv, so copying the entire environment here would disclose credentials.
-	for _, key := range []string{"CLAUDE_CONFIG_DIR", "GOCACHE", "GOMODCACHE", "GOPATH", "GOFLAGS", "ASSAY_GO_CACHE_POLICY", "MUHAR_LEASE_DIR", "MUHAR_TOTAL_SLOTS", "DESK_LOOP", "DESK_SESSION", "DESK_ROOTS", "DESK_CELL", "DESK_ROLE", "DESK_COMMS_GATEWAY", "DESK_COMMS_KEY", "ASSAY_COCKPIT", "ASSAY_REPAIR_ADMISSION", "ASSAY_PERF_PROFILE", "ASSAY_PERF_SESSION_ID", "ASSAY_PERF_AGENT_ID", "ASSAY_PERF_PARENT_AGENT_ID", "ASSAY_PERF_PARENT_INVOCATION_ID", "ASSAY_PERF_ROLE", "ASSAY_PERF_WORK", envCellDBDSN, envCellDBPassfile} {
+	for _, key := range []string{"CLAUDE_CONFIG_DIR", "GOCACHE", "GOMODCACHE", "GOPATH", "GOTMPDIR", "GOFLAGS", "ASSAY_GO_CACHE_POLICY", "MUHAR_LEASE_DIR", "MUHAR_TOTAL_SLOTS", "DESK_LOOP", "DESK_SESSION", "DESK_ROOTS", "DESK_CELL", "DESK_ROLE", "DESK_COMMS_GATEWAY", "DESK_COMMS_KEY", "ASSAY_COCKPIT", "ASSAY_REPAIR_ADMISSION", "ASSAY_PERF_PROFILE", "ASSAY_PERF_SESSION_ID", "ASSAY_PERF_AGENT_ID", "ASSAY_PERF_PARENT_AGENT_ID", "ASSAY_PERF_PARENT_INVOCATION_ID", "ASSAY_PERF_ROLE", "ASSAY_PERF_WORK", envCellDBDSN, envCellDBPassfile} {
 		for _, kv := range env {
 			k, value, ok := strings.Cut(kv, "=")
 			if ok && strings.EqualFold(k, key) {

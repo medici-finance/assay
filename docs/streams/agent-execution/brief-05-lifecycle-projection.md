@@ -2,7 +2,7 @@
 brief: "assay:assay:agent-execution:05"
 title: "Expose preparation, execution, recovery and acceptance separately"
 why: "A running sandbox may contain a failed command, and a published candidate may still await acceptance. Operators need those distinct facts to recover the right component without accidentally relaunching work."
-wave: 13
+wave: 15
 depends: ["agent-execution/03", "agent-execution/04", "graph-execution/27"]
 unblocks: []
 effort: "M"

@@ -39,6 +39,8 @@ The board is derived from agent-authored artifacts, checked by the linter and re
 | [tools/desk/](tools/desk/) | The desk tooling, a Go submodule (`github.com/medici-finance/assay/tools/desk`). Importing one of its packages from another module? See [how to pin it](docs/consuming-the-desk-go-module.md) — a bare repo tag does not resolve. |
 | [Dockerfile](Dockerfile) | Builds one combined Linux image with the desk-tools suite + `statusgen` on PATH, published to GHCR. See [docs/docker.md](docs/docker.md). |
 
+For writing projects, install [Editorial](plugins/editorial/README.md) from the same marketplace. Select `editorial@assay` to load the article editing skills independently.
+
 ## Building and generated Cursor files
 
 `make build-all` compiles every tracked Go module and emits every desk executable
@@ -74,7 +76,7 @@ Native macOS/Windows binaries are a separate artifact. See
 
 The install guide is [docs/adopting-assay.md](docs/adopting-assay.md). It reads as a runbook for a coding agent to follow step by step, and covers three cases: a green-field repo, an existing suite of repos, and carving a unit out of a larger project.
 
-Some steps are deliberately human-gated and never run autonomously: creating the reviewer GitHub App, choosing the trust-roster values, granting repo admin, and merging to `main`. Agents open draft PRs; a human reviews and merges.
+Some steps are deliberately human-gated and never run autonomously: creating the reviewer GitHub App, choosing the trust-roster values, granting repo admin, and merging product code to `main`. Agents open draft PRs; a human reviews and merges. The few automated writes to `main` that are not product-code merges (for example the generated board, the verifier's Evidence landing, and optional Evidence auto-merge, whose `docs/streams/` scope is checked when it arms a merge and not on a later push) are listed with their defaults and open gaps in [docs/autonomy-control-matrix.md](docs/autonomy-control-matrix.md).
 
 ## Links
 
@@ -83,4 +85,18 @@ Some steps are deliberately human-gated and never run autonomously: creating the
 
 ## License
 
-Apache 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Before contributing, read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md); report security issues per [SECURITY.md](SECURITY.md).
+Apache 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+The licence covers the repository's documentation as well as its code. A directory that carries its own licence file is governed by that file instead. Two directories do today:
+
+- [`plugins/editorial/skills/humanizer/`](plugins/editorial/skills/humanizer/LICENSE.txt) is under the MIT licence, with a third-party copyright.
+- [`containers/k8s/schemas/`](containers/k8s/schemas/LICENSE) holds unmodified upstream Kubernetes schemas under Apache-2.0, with third-party copyright holders that the root NOTICE does not cover.
+
+The documentation, specifications, templates and diagrams in [`docs/`](docs/), [`spec/`](spec/) and [`examples/`](examples/) are licensed under Apache-2.0 for commercial and non-commercial use alike. You may copy, adapt and include them in internal or external documentation, subject to the licence's conditions, which include keeping the licence and NOTICE attribution and marking the files you changed. No file in those directories carries a different licence header or notice. Two limits still apply:
+
+- Short quotations of third-party sources, such as vendor documentation cited in a table, remain under their owners' terms.
+- The licence grants no trademark rights (Apache-2.0, section 6).
+
+The [assay.guide](https://assay.guide/) site publishes under its own terms. Those terms do not narrow the licence on files in this repository: material taken from this repository is available under Apache-2.0, whether or not a site page also shows it.
+
+Before contributing, read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md); report security issues per [SECURITY.md](SECURITY.md).

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
 	"github.com/medici-finance/assay/statusgen/verifyqueue"
 )
@@ -190,6 +191,11 @@ type awaitBrief struct {
 	RiskYes      bool   // any risk axis == yes (queueFor's risk fact)
 	Reviewed     string // the README Reviewed cell; "" or "—" = empty
 	BlockedBy    string // "env" or ""
+	// HoldSettled is the shared human-gate hold decision (humanGateHoldDecision)
+	// for an implemented gate:human brief with a PASS: every held row is
+	// settled by separately admitted witnesses. awaitInputs sets it; the card
+	// issuer reads the same decision.
+	HoldSettled bool
 }
 
 // awaitRows is the brief's Verify table: its parsed rows plus the raw section
@@ -278,7 +284,7 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 		return bucketCouldNotCheck, ownerVerifyDesk, couldNotCheckLabel +
 			"a verify-outcome record for this brief is dated beyond the clock-skew tolerance — it never wins, so the latest state is unknown"
 	}
-	if oc.Latest != nil && evaluation.ParseVerificationOutcome(oc.Latest.Outcome) == evaluation.OutcomeUnknown {
+	if oc.Latest != nil && evaluation.ClassifyOutcome(oc.Latest.Outcome) == evaluation.OutcomeUnrecognised {
 		return bucketCouldNotCheck, ownerVerifyDesk, couldNotCheckLabel +
 			fmt.Sprintf("the latest verify-outcome record has an unrecognised outcome %q", oc.Latest.Outcome)
 	}
@@ -381,14 +387,15 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 
 // signOffAct is row 1's next act. A sign-off card is raised for a gate:human
 // brief that is verified, or implemented with the strict bold PASS marker and
-// no held row (verifyIssues); for any other brief on this row no card exists,
-// and the act says so instead of naming one.
+// no held row, or with every held row settled by the shared human-gate hold
+// decision (verifyIssues, b.HoldSettled); for any other brief on this row no
+// card exists, and the act says so instead of naming one.
 func signOffAct(b awaitBrief, evidence string) string {
 	if b.Gate == "human" {
 		if b.Status == "verified" {
 			return nextActCloseCard
 		}
-		if held, _ := verifyPassHeldContradiction(evidence); !held && hasVerifyPass(evidence) {
+		if held, _ := verifyPassHeldContradiction(evidence); (!held || b.HoldSettled) && hasVerifyPass(evidence) {
 			return nextActCloseCard
 		}
 	}
@@ -415,10 +422,10 @@ func recordedBlocker(latest *awaitOutcome, verdict, evidence string) (blocker *a
 	if latest == nil {
 		return nil, ""
 	}
-	switch evaluation.ParseVerificationOutcome(latest.Outcome) {
-	case evaluation.OutcomeBlocked, evaluation.OutcomeNeedsContext:
+	switch evaluation.ClassifyOutcome(latest.Outcome) {
+	case evaluation.OutcomeHold:
 		return latest, ""
-	case evaluation.OutcomeFailed:
+	case evaluation.OutcomeFail:
 		if verdict != verdictPass {
 			return latest, ""
 		}
@@ -490,7 +497,7 @@ func heldSignOffAct(blocker *awaitOutcome) string {
 		kind = "no recognised kind"
 	}
 	outcome := "fail"
-	if evaluation.ParseVerificationOutcome(blocker.Outcome).Held() {
+	if evaluation.ClassifyOutcome(blocker.Outcome) == evaluation.OutcomeHold {
 		outcome = "hold"
 	}
 	ref := blockerRefText(blocker.BlockerRef)
@@ -550,7 +557,7 @@ func unrunAwaitRows(rows []verifyRowCells, evidence string) []unrunAwaitRow {
 	evRows := parseEvidenceRows(evidence)
 	var out []unrunAwaitRow
 	for i, r := range rows {
-		id := normalizeRowID(r.Num)
+		id := briefdoc.NormalizeRowID(r.Num)
 		if id == "" {
 			id = strconv.Itoa(i + 1)
 		}
@@ -666,6 +673,11 @@ func awaitInputs(s *Stream, br *Brief) (awaitBrief, awaitRows, awaitEvidence, aw
 					}
 					if b.BlockedBy == "" {
 						b.BlockedBy = bf.BlockedBy
+					}
+					// The sign-off act names the card only where the issuer
+					// raises one: the same hold decision, read once here.
+					if b.Gate == "human" && b.Status == "implemented" && hasVerifyPass(bf.Evidence) {
+						_, b.HoldSettled = humanGateHoldDecision(s.Root, bf)
 					}
 				}
 			}

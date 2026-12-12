@@ -52,6 +52,50 @@ func TestWriteScopeInSpanAnnotation(t *testing.T) {
 	}
 }
 
+// regression: #8373
+func TestWriteScopeListEntryAllPaths(t *testing.T) {
+	brief := "---\nbrief: x/01\n---\n\n## Context\n\nfiles:\n" +
+		"- `a/one.go` + `b/two.go` — both named on one line\n" +
+		"- `c/three.go`, `d/four.go` (planned); `e/five.go` and `f/six.go` — joined\n" +
+		"- `g/seven.go` — see `prose/not-a-path.go` in the description\n" +
+		"- `h/eight.go` is its own module; tests run from `prose/also-not.go`\n\n## Task\ndo\n"
+	got := DeriveWriteScopes(brief)
+	want := []WriteScope{
+		{Prefix: "a/one.go"}, {Prefix: "b/two.go"}, {Prefix: "c/three.go"}, {Prefix: "d/four.go"},
+		{Prefix: "e/five.go"}, {Prefix: "f/six.go"}, {Prefix: "g/seven.go"}, {Prefix: "h/eight.go"},
+	}
+	if !got.Derivable || !reflect.DeepEqual(got.Scopes, want) {
+		t.Fatalf("scopes:\n got %+v\nwant %+v", got.Scopes, want)
+	}
+	// The inline form reads the same line the same way.
+	inline := DeriveWriteScopes("## Context\nfiles: `a/one.go` + `b/two.go`\n")
+	if !reflect.DeepEqual(inline.Scopes, want[:2]) {
+		t.Fatalf("inline scopes: got %+v want %+v", inline.Scopes, want[:2])
+	}
+	// A span only after the description dash is still read, as before.
+	late := DeriveWriteScopes("## Context\nfiles:\n- the doc — `docs/x.md`\n")
+	if !reflect.DeepEqual(late.Scopes, []WriteScope{{Prefix: "docs/x.md"}}) {
+		t.Fatalf("late span: got %+v", late.Scopes)
+	}
+}
+
+// regression: #8373
+func TestWriteScopeListJoinForms(t *testing.T) {
+	// Joins this reader accepts; the statusgen/briefdoc declaration parser refuses each.
+	for _, e := range []string{"`a.go` `b.go`", "`a.go` (planned) `b.go`", "`a.go`, and `b.go`",
+		"`a.go`; and `b.go`", "`a.go` + (note) `b.go`"} {
+		got := DeriveWriteScopes("## Context\nfiles:\n- " + e + " — desc\n")
+		if want := []WriteScope{{Prefix: "a.go"}, {Prefix: "b.go"}}; !reflect.DeepEqual(got.Scopes, want) {
+			t.Errorf("%s: got %+v want %+v", e, got.Scopes, want)
+		}
+	}
+	// The description dash cuts the entry even inside an annotation: b.go is not read.
+	got := DeriveWriteScopes("## Context\nfiles:\n- `a.go` (x — y) + `b.go`\n")
+	if want := []WriteScope{{Prefix: "a.go"}}; !reflect.DeepEqual(got.Scopes, want) {
+		t.Errorf("dash in annotation: got %+v want %+v", got.Scopes, want)
+	}
+}
+
 // TestDeriveWriteScopes_InlineFilesForm covers the single-line `files: cmd/fanoutloop/` shape
 // that the existing board fixtures use.
 func TestDeriveWriteScopes_InlineFilesForm(t *testing.T) {

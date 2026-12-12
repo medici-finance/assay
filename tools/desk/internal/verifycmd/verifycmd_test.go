@@ -20,9 +20,10 @@ import (
 var vectorsPath = filepath.Join("..", "..", "..", "..", "statusgen", "testdata", "cmd-marker-vectors.json")
 
 type vector struct {
-	Name   string  `json:"name"`
-	Cell   string  `json:"cell"`
-	Marked *string `json:"marked"`
+	Name    string  `json:"name"`
+	Cell    string  `json:"cell"`
+	Marked  *string `json:"marked"`
+	Refused bool    `json:"refused"`
 }
 
 func loadVectors(t *testing.T) []vector {
@@ -60,6 +61,12 @@ func TestMarkedSharedVectors(t *testing.T) {
 			if v.Marked != nil {
 				want = *v.Marked
 			}
+			if v.Refused {
+				want = ""
+			}
+			if v.Refused && Refused(v.Cell) == "" {
+				t.Error("expected refusal")
+			}
 			if l := Lift(v.Cell); l != want {
 				t.Errorf("Lift(%q) = %q, want %q", v.Cell, l, want)
 			}
@@ -67,7 +74,7 @@ func TestMarkedSharedVectors(t *testing.T) {
 	}
 }
 
-// commentVectorsPath is the shell-comment table statusgen's shellCommentOnly is
+// commentVectorsPath is the shell-comment table statusgen's briefdoc.ShellCommentOnly is
 // held to as well (#2684).
 var commentVectorsPath = filepath.Join("..", "..", "..", "..", "statusgen", "testdata", "shell-comment-vectors.json")
 
@@ -203,16 +210,16 @@ func TestCommandRefusedBareLifts(t *testing.T) {
 }
 
 // TestLiftUnmarkedIsFirstSpan — a cell with no marker lifts its first code span,
-// byte for byte what statusgen's verifyCommand lifts, never the whole cell
+// byte for byte what statusgen's briefdoc.VerifyCommand lifts, never the whole cell
 // (#3147: the whole-cell lift ran "`false`: confirm" as a passing `:`).
 func TestLiftUnmarkedIsFirstSpan(t *testing.T) {
 	for cell, want := range map[string]string{
 		"`go test ./...`":           "go test ./...",
 		"  `make test`  ":           "make test",
 		"go test ./...":             "go test ./...",
-		"run `x` then `y`":          "x",
+		"run `x` then `y`":          "",
 		"`false`: confirm":          "false",
-		"`a` <!-- `cmd: true` -->`": "a",
+		"`a` <!-- `cmd: true` -->`": "",
 	} {
 		if got := Lift(cell); got != want {
 			t.Errorf("Lift(%q) = %q, want the first span %q", cell, got, want)

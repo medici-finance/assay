@@ -265,13 +265,13 @@ window acts as, and no other role's:
 |---|---|---|
 | `the-desk` | `desk`, plus `worker` or `verifier` if it dispatches those kits | a dispatched agent runs in this window's environment and mints its own kit's role |
 | `worker-desk` | `worker`, `desk` | `deskdispatch` takes the claim and the model stamp as `desk`: the dispatcher attests, never the dispatched role |
-| `pr-review-desk` | `reviewer`, plus `worker` if it runs `deskreply` | a review dispatch claims and stamps as `reviewer` |
-| `verify-desk` | `verifier`, `desk` | a verifier dispatch claims and stamps as `desk` |
+| `review-desk` (retired name `pr-review-desk`) | `reviewer`, plus `worker` if it runs `deskreply` | a review dispatch claims and stamps as `reviewer` |
+| `verify-desk` | `verifier`, `desk` | a verifier dispatch claims as `verifier` and stamps as `desk` |
 | `intake-desk` | `issue-loop`, plus `worker` if it runs `deskreply` | `deskreply` always posts as `worker` |
 
 Add `verifier` to any window that runs `deskevidence`. A review kit claims and stamps as
 `reviewer` wherever it is dispatched, and the table gives `the-desk` no `reviewer` key:
-dispatch review kits from `pr-review-desk`. From a `the-desk` home provisioned by this table,
+dispatch review kits from `review-desk`. From a `the-desk` home provisioned by this table,
 a review dispatch fails closed when it mints the reviewer claim credential. Add a by-name role (`cell-issues`,
 `release-runner`, `auditor`) only to the window that uses it. Every extra key is reach that
 window keeps over another role. The table is the minimum the tools need today, not a
@@ -283,7 +283,7 @@ one OS user still let a determined session read another directory. A separate OS
 host) per role is what makes the split a boundary.
 
 **What the tools check (#6069).** The loop-to-role table is the one every desk verb reads:
-`the-desk` acts as `desk`, `worker-desk` as `worker`, `pr-review-desk` as `reviewer`,
+`the-desk` acts as `desk`, `worker-desk` as `worker`, `review-desk` (or its retired name `pr-review-desk`) as `reviewer`,
 `verify-desk` as `verifier`, and `intake-desk` as `issue-loop`.
 
 - `desktoken` refuses, with exit 5, a role that another loop acts as, when `$DESK_LOOP` is
@@ -382,7 +382,7 @@ repo='<owner>/<repo>'
 case "${DESK_LOOP:-}" in
   the-desk)                 role=desk ;;
   worker-desk|batch-fanout) role=worker ;;
-  pr-review-desk)           role=reviewer ;;
+  review-desk|pr-review-desk) role=reviewer ;;
   verify-desk)              role=verifier ;;
   intake-desk|issue-loop)   role=issue-loop ;;
   *)                        role= ;;
@@ -518,3 +518,29 @@ Apply validated handoff entries to each tool call with per-command `env KEY=valu
 ... tool ...` arguments or that tool's supported `--perf-*` flags. Quote values;
 never evaluate the handoff as shell code or export it into a persistent shell.
 Use `--perf-loop-role` for descriptive desk attribution; never alter `DESK_LOOP`.
+
+## Ref arguments
+
+Use this Bash helper with values read into variables from structured output. Never
+paste a branch name into a shell line. Stop on any nonzero result. The `branch`
+form returns one API path for the authenticated recipe above. The `pr` form
+fetches the head into `refs/heads/prN` using the worker role.
+
+```bash
+desk_ref_argument() {
+  local LC_ALL=C
+  case "$1" in
+    branch)
+      [[ $# == 3 && $2 =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ &&
+         $3 =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]*$ ]] || return 2
+      git check-ref-format "refs/heads/$3" || return 2
+      printf 'repos/%s/branches/%s\n' "$2" "${3//\//%2F}"
+      ;;
+    pr)
+      [[ $# == 2 && $2 =~ ^[1-9][0-9]*$ ]] || return 2
+      deskgit fetch --as worker --pr "$2"
+      ;;
+    *) return 2 ;;
+  esac
+}
+```

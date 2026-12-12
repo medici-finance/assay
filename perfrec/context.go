@@ -175,7 +175,7 @@ func roleValid(s string) bool {
 }
 func deskRoleValid(s string) bool {
 	switch s {
-	case "the-desk", "worker-desk", "pr-review-desk", "verify-desk", "intake-desk":
+	case "the-desk", "worker-desk", "review-desk", "verify-desk", "intake-desk", "pr-review-desk":
 		return true
 	}
 	return false

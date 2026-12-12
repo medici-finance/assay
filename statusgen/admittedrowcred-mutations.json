@@ -1,9 +1,9 @@
 {
-  "test": "go test . -run '^(TestAdmittedRowsNoCred|TestAdmittedEnvScrubsCred|TestAdmittedEnvNarrowOnly|TestRowreadHoldsNoToken|TestRowreadBrokerClosed|TestAdmittedRowOwnHome|TestAdmittedRunCredAfterScrub|TestRunCredRowRead|TestAdmittedRunHandsCred|TestAdmittedRowInputsPass|TestAdmittedRowSeesDelivery|TestAdmittedScrubbedInputCouldNotRun|TestAdmittedRowScrubbedRefs|TestScrubbedRowNeverGreen)$' -count=1 -timeout 600s",
+  "test": "go test . -run '^(TestAdmittedRowsNoCred|TestAdmittedEnvScrubsCred|TestAdmittedEnvPassList|TestAdmittedEnvNarrowOnly|TestRowreadHoldsNoToken|TestRowreadBrokerClosed|TestAdmittedRowOwnHome|TestAdmittedRunCredAfterScrub|TestRunCredRowRead|TestAdmittedRunHandsCred|TestAdmittedRowInputsPass|TestAdmittedRowSeesDelivery|TestAdmittedRowBareDelivery|TestAdmittedScrubbedInputCouldNotRun|TestAdmittedDroppedInputNotRun|TestAdmittedRowScrubbedRefs|TestScrubbedRowNeverGreen|TestAdmittedRowSelfBound|TestAdmittedSelfDefaultRuns|TestAdmittedUnboundRefused|TestDeclaredNameAddBack|TestDeclaredDockerNameScrubbed|TestDisposablePostgresDeclarationLint|TestDeclaredNameCouldNotRun|TestRowRedactionAndOrigin|TestRedactOwnPlaceholder|TestInheritedTwiceRefused|TestRedactLongestFirst|TestDeclaredFollowsRow|TestDeclaredRowIDShared|TestForgeRunNoDeclared|TestReadSetRedactsDeclared|TestOriginRecordIntact)$' -count=1 -timeout 600s",
   "control": {
     "name": "admitted rows keep every credential pointer",
     "file": "verifieradmission.go",
-    "old": "\t\tcase admittedRowCredential(key):\n",
+    "old": "\tcase admittedRowCredential(key):\n",
     "new": ""
   },
   "mutations": [
@@ -106,7 +106,7 @@
     {
       "name": "an inherited row-read socket passes through",
       "file": "verifieradmission.go",
-      "old": "\t\tcase strings.EqualFold(key, rowreadSocketVar):\n",
+      "old": "\tcase strings.EqualFold(key, rowreadSocketVar):\n",
       "new": ""
     },
     {
@@ -146,6 +146,12 @@
       "new": "\treturn slices.Contains(admittedRowInputs, key) && value != \"\"\n"
     },
     {
+      "name": "the unprefixed delivery pair is dropped from the rows",
+      "file": "verifieradmission.go",
+      "old": "\"ASSAY_DELIVERY_BASE_SHA\", \"DELIVERY_HEAD\", \"DELIVERY_BASE\"}",
+      "new": "\"ASSAY_DELIVERY_BASE_SHA\"}"
+    },
+    {
       "name": "an admitted row that reads a scrubbed ASSAY_* input runs and records fail",
       "file": "verifyrun.go",
       "old": "\t\tif names := admittedRowScrubbedRefs(command, plan.rowEnv()); len(names) > 0 {\n\t\t\treturn runResult{exit: -1, couldNotRun: true, reason: admittedScrubbedNote(names)}\n\t\t}\n",
@@ -160,14 +166,38 @@
     {
       "name": "the delivery coordinates count as scrubbed inputs",
       "file": "verifieradmission.go",
-      "old": "\t\tif !slices.Contains(admittedRowEnv([]string{probe}), probe) {\n",
-      "new": "\t\tif !slices.Contains(admittedRowEnv([]string{probe}), probe) || probe != \"\" {\n"
+      "old": "\t\tif slices.Contains(admittedRowEnv([]string{probe}), probe) {\n",
+      "new": "\t\tif slices.Contains(admittedRowEnv([]string{probe}), probe) && probe == \"\" {\n"
     },
     {
       "name": "a name the run sets after the scrub still counts as scrubbed",
       "file": "verifieradmission.go",
       "old": "\t\t\treturn strings.EqualFold(key, name)\n",
       "new": "\t\t\treturn strings.EqualFold(key, name) && false\n"
+    },
+    {
+      "name": "an unlisted variable passes through to the rows",
+      "file": "verifieradmission.go",
+      "old": "\t\tcase admittedRowGlobal(kv), admittedRowPass(kv):\n\t\t\tenv = append(env, kv)\n",
+      "new": "\t\tdefault:\n\t\t\tenv = append(env, kv)\n"
+    },
+    {
+      "name": "a pass-list name matches as a prefix",
+      "file": "verifieradmission.go",
+      "old": "return strings.HasPrefix(key, \"LC_\") || slices.Contains(admittedRowPassNames, key)",
+      "new": "return strings.HasPrefix(key, \"LC_\") || slices.ContainsFunc(admittedRowPassNames, func(n string) bool { return strings.HasPrefix(key, n) })"
+    },
+    {
+      "name": "the locale prefix widens past LC_",
+      "file": "verifieradmission.go",
+      "old": "return strings.HasPrefix(key, \"LC_\") ||",
+      "new": "return strings.HasPrefix(key, \"LC\") ||"
+    },
+    {
+      "name": "a listed proxy URL carrying a user name passes",
+      "file": "verifieradmission.go",
+      "old": "slices.Contains(admittedRowURLNames, key) && strings.Contains(value, \"@\")",
+      "new": "slices.Contains(admittedRowURLNames, key) && value == \"\\x00\""
     },
     {
       "name": "a could-not-run row reads as pass",
@@ -186,6 +216,276 @@
       "file": "verifyrun.go",
       "old": "\t\t\" This note is not permission to run it outside admission, where the row sees the full environment\" +\n\t\t\" admission removes: do that only once the row itself has been reviewed for what it reads\"\n",
       "new": "\t\t\" Run it outside admission\"\n"
+    },
+    {
+      "name": "the scrubbed-input rule counts only ASSAY_* names again",
+      "file": "verifieradmission.go",
+      "old": "\t\t\tif admittedRowDenied(probe)",
+      "new": "\t\t\tcontinue\n\t\t\tif admittedRowDenied(probe)"
+    },
+    {
+      "name": "a named refusal that predates the allow-list counts as a scrubbed input",
+      "file": "verifieradmission.go",
+      "old": "admittedRowDenied(probe) || slices.Contains(admittedRowShellVars",
+      "new": "slices.Contains(admittedRowShellVars"
+    },
+    {
+      "name": "a shell or run variable counts as a scrubbed input",
+      "file": "verifieradmission.go",
+      "old": "slices.Contains(admittedRowShellVars, strings.ToUpper(name)) ||",
+      "new": "false ||"
+    },
+    {
+      "name": "a lower-case local counts as a scrubbed input",
+      "file": "verifieradmission.go",
+      "old": "m[2] != \"\" && !admittedRowEnvShaped(name) ||",
+      "new": "false ||"
+    },
+    {
+      "name": "a name the row assigns itself counts as a scrubbed input",
+      "file": "verifieradmission.go",
+      "old": "|| !admittedRowOnlyReads(command, name) {",
+      "new": "{"
+    },
+    {
+      "name": "an empty default is the row's own value",
+      "file": "admittedrowbind.go",
+      "old": "value := strings.Trim(command[at+op:i], \"\\\"' \\t\")",
+      "new": "value := \"x\" + strings.Trim(command[at+op:i], \"\\\"' \\t\")"
+    },
+    {
+      "name": "an alternate or guard form is the row's own value",
+      "file": "admittedrowbind.go",
+      "old": "case strings.HasPrefix(rest, \":-\"), strings.HasPrefix(rest, \":=\"):",
+      "new": "case strings.HasPrefix(rest, \":-\"), strings.HasPrefix(rest, \":=\"), strings.HasPrefix(rest, \":+\"), strings.HasPrefix(rest, \":?\"):"
+    },
+    {
+      "name": "a prefix assignment binds the command's own arguments",
+      "file": "admittedrowbind.go",
+      "old": "return at < b.to && quote >= 0",
+      "new": "return at < b.to"
+    },
+    {
+      "name": "a shell assignment reaches a child's script",
+      "file": "admittedrowbind.go",
+      "old": "return quote == b.quote",
+      "new": "return true"
+    },
+    {
+      "name": "a read inside the assigned value is the row's own",
+      "file": "admittedrowbind.go",
+      "old": "if at < b.from {",
+      "new": "if at < 0 {"
+    },
+    {
+      "name": "an assignment after a pipe or || binds",
+      "file": "admittedrowbind.go",
+      "old": "start, assigning = true, false",
+      "new": "start, assigning = true, true"
+    },
+    {
+      "name": "an assignment inside parentheses binds",
+      "file": "admittedrowbind.go",
+      "old": "if depth == 0 && assigning {",
+      "new": "if assigning {"
+    },
+    {
+      "name": "a background assignment binds",
+      "file": "admittedrowbind.go",
+      "old": "return j, j+1 < len(command) && command[j+1] == '&'",
+      "new": "return j, true"
+    },
+    {
+      "name": "a pwsh read of a bound name is the row's own",
+      "file": "admittedrowbind.go",
+      "old": "case loc[2] >= 0:\n\t\t\tif strings.EqualFold(command[loc[2]:loc[3]], name) {",
+      "new": "case loc[2] >= 0:\n\t\t\tif false {"
+    },
+    {
+      "name": "a quoted assignment binds",
+      "file": "admittedrowbind.go",
+      "old": "\t\tcase '\"':\n\t\t\te, ok := admittedRowDoubleQuoteEnd(command, i)\n\t\t\tif !ok {\n\t\t\t\treturn binds, quotes\n\t\t\t}\n\t\t\ti = e\n\t\t\tcontinue\n",
+      "new": "\t\tcase '\"':\n\t\t\tstart = true\n"
+    },
+    {
+      "name": "a colon-assign inside a subshell, pipeline or child script binds",
+      "file": "admittedrowbind.go",
+      "old": "if !admittedRowInSpan(transient, start) && !admittedRowEscaped(command, start) {",
+      "new": "if true {"
+    },
+    {
+      "name": "a colon-assign behind an escaped dollar binds",
+      "file": "admittedrowbind.go",
+      "old": " && !admittedRowEscaped(command, start) {",
+      "new": " {"
+    },
+    {
+      "name": "a colon-assign in a pipeline segment binds",
+      "file": "admittedrowbind.go",
+      "old": "if after || leaves {",
+      "new": "if (after || leaves) \u0026\u0026 false {"
+    },
+    {
+      "name": "a colon-assign inside parentheses or a substitution binds",
+      "file": "admittedrowbind.go",
+      "old": "\t\t\tspans = append(spans, [2]int{i, m})\n\t\t\ti = m\n",
+      "new": "\t\t\ti = m\n"
+    },
+    {
+      "name": "a colon-assign in a backgrounded command binds",
+      "file": "admittedrowbind.go",
+      "old": "\t\t\t\tseg(i, true)\n\t\t\t\ti++\n",
+      "new": "\t\t\t\tseg(i, false)\n\t\t\t\ti++\n"
+    },
+    {
+      "name": "every read of a scrubbed name is the row's own",
+      "file": "verifieradmission.go",
+      "old": "\t\tif admittedRowSelfBound(command, name) {\n",
+      "new": "\t\tif true {\n"
+    },
+    {
+      "name": "an undeclared ASSAY_TEST_ name is added back",
+      "file": "verifyrun.go",
+      "old": "\t\tin, why := admittedRowDeclaredInputs(plan.rowDeclared, plan.inherited)\n",
+      "new": "\t\tin, why := admittedRowDeclaredInputs(func() (n []string) { for _, kv := range plan.inherited { k, _, _ := strings.Cut(kv, \"=\"); n = append(n, k) }; return }(), plan.inherited)\n"
+    },
+    {
+      "name": "one row's declared names reach every row",
+      "file": "verifyrun.go",
+      "old": "\t\trowPlan.rowDeclared = r.declared\n",
+      "new": "\t\trowPlan.rowDeclared = rows[0].declared\n"
+    },
+    {
+      "name": "an ASSAY_ name outside ASSAY_TEST_ is added back",
+      "file": "verifieradmission.go",
+      "old": "\treturn rowEnvVarNameRe.MatchString(name) \u0026\u0026 strings.HasPrefix(name, rowEnvTestPrefix) \u0026\u0026\n",
+      "new": "\treturn rowEnvVarNameRe.MatchString(name) \u0026\u0026 strings.HasPrefix(name, \"ASSAY_\") \u0026\u0026\n"
+    },
+    {
+      "name": "the add-back hands a row an ASSAY_TEST_DOCKER_ name",
+      "file": "verifieradmission.go",
+      "old": "\treturn rowEnvVarNameRe.MatchString(name) \u0026\u0026 strings.HasPrefix(name, rowEnvTestPrefix) \u0026\u0026\n\t\t!strings.HasPrefix(name, rowEnvDockerPrefix)\n",
+      "new": "\treturn rowEnvVarNameRe.MatchString(name) \u0026\u0026 strings.HasPrefix(name, rowEnvTestPrefix)\n"
+    },
+    {
+      "name": "the allow-list admits an ASSAY_TEST_DOCKER_ name",
+      "file": "rowclass.go",
+      "old": "\treturn rowEnvAllowedNameRe.MatchString(name) \u0026\u0026 !strings.HasPrefix(name, rowEnvDockerPrefix)\n",
+      "new": "\treturn rowEnvAllowedNameRe.MatchString(name)\n"
+    },
+    {
+      "name": "a disposable-postgres cell need not declare the DSN",
+      "file": "rowclass.go",
+      "old": "\tif env != rowEnvService+\":\"+rowEnvPostgresService || slices.Contains(names, rowEnvPostgresDSN) {\n",
+      "new": "\tif true {\n"
+    },
+    {
+      "name": "a read of an ASSAY_TEST_ name is never counted scrubbed",
+      "file": "verifieradmission.go",
+      "old": "\t\tif admittedRowSelfBound(command, name) {\n",
+      "new": "\t\tif strings.HasPrefix(name, \"ASSAY_TEST_\") || admittedRowSelfBound(command, name) {\n"
+    },
+    {
+      "name": "the scrubbed-name check reads the inherited env",
+      "file": "verifyrun.go",
+      "old": "\t\tif names := admittedRowScrubbedRefs(command, plan.rowEnv()); len(names) \u003e 0 {\n",
+      "new": "\t\tif names := admittedRowScrubbedRefs(command, plan.inherited); len(names) \u003e 0 {\n"
+    },
+    {
+      "name": "the scrubbed-name check reads the run-wide env",
+      "file": "verifyrun.go",
+      "old": "\t\tif names := admittedRowScrubbedRefs(command, plan.rowEnv()); len(names) \u003e 0 {\n",
+      "new": "\t\tif names := admittedRowScrubbedRefs(command, admittedRowEnv(plan.inherited)); len(names) \u003e 0 {\n"
+    },
+    {
+      "name": "a declared name with no value runs",
+      "file": "verifyrun.go",
+      "old": "\t\tif len(in.unset) \u003e 0 {\n",
+      "new": "\t\tif false {\n"
+    },
+    {
+      "name": "a received value is left out of the redaction set",
+      "file": "verifieradmission.go",
+      "old": "\t\tpairs = append(pairs, v, rowRedactPlaceholder(names[i]))\n",
+      "new": "\t\tif i \u003e 0 {\n\t\t\tpairs = append(pairs, v, rowRedactPlaceholder(names[i]))\n\t\t}\n"
+    },
+    {
+      "name": "a received value is recorded with the wrong origin",
+      "file": "verifieradmission.go",
+      "old": "const rowOriginInherited = \"inherited\"\n",
+      "new": "const rowOriginInherited = \"generated\"\n"
+    },
+    {
+      "name": "a value is added back without redaction or origin",
+      "file": "verifyrun.go",
+      "old": "\t\treturn in.seal(runRowCommand(root, command, timeout, wrapper, plan, shell))\n",
+      "new": "\t\treturn runRowCommand(root, command, timeout, wrapper, plan, shell)\n"
+    },
+    {
+      "name": "a value inside its own placeholder is redacted anyway",
+      "file": "verifieradmission.go",
+      "old": "\t\tif strings.Contains(rowRedactPlaceholder(names[i]), v) {\n",
+      "new": "\t\tif false {\n"
+    },
+    {
+      "name": "a name inherited more than once is added back",
+      "file": "verifieradmission.go",
+      "old": "\t\tif len(found) > 1 {\n",
+      "new": "\t\tif false {\n"
+    },
+    {
+      "name": "the redaction set follows declaration order",
+      "file": "verifieradmission.go",
+      "old": "\tslices.SortStableFunc(order, func(a, b int) int { return len(values[b]) - len(values[a]) })\n",
+      "new": "\tslices.SortStableFunc(order, func(a, b int) int { return 0 })\n"
+    },
+    {
+      "name": "declared names follow the row ID",
+      "file": "verifyrun.go",
+      "old": "\t\trows[i].declared = lists[i]\n",
+      "new": "\t\trows[i].declared = lists[slices.IndexFunc(rows, func(r verifyRow) bool { return r.ID == rows[i].ID })]\n"
+    },
+    {
+      "name": "a declaring row may share its ID in the lint",
+      "file": "rowclass.go",
+      "old": "\t\t\tif id := sharedDeclaredRowID(withRowDeclared(briefVerifyRows(bf.Verify), bf.Verify)); id != \"\" {\n",
+      "new": "\t\t\tif id := \"\"; id != \"\" {\n"
+    },
+    {
+      "name": "an admitted run of a shared declaring ID runs",
+      "file": "verifyrun.go",
+      "old": "\t\tif id := sharedDeclaredRowID(rows); id != \"\" {\n",
+      "new": "\t\tif id := \"\"; id != \"\" {\n"
+    },
+    {
+      "name": "the forge form keeps the row's declared names",
+      "file": "verifyrun.go",
+      "old": "\t\t\tforgePlan.rowDeclared = nil\n",
+      "new": "\t\t\tforgePlan.rowDeclared = rowPlan.rowDeclared\n"
+    },
+    {
+      "name": "the read set gets no redaction set",
+      "file": "verifyrun.go",
+      "old": "\tp.readSet = p.readSet.withRedact(in.redact)\n",
+      "new": ""
+    },
+    {
+      "name": "the read set records go execs unredacted",
+      "file": "readset_record.go",
+      "old": "\tentries, why := t.env.classifyTrace(t.redactTrace(l))\n",
+      "new": "\tentries, why := t.env.classifyTrace(l)\n"
+    },
+    {
+      "name": "a read set that carries a value is written",
+      "file": "readset_record.go",
+      "old": "\tif why == \"\" && t.carriesValue(entries) {\n",
+      "new": "\tif false {\n"
+    },
+    {
+      "name": "a read-set reason carries a value",
+      "file": "readset_record.go",
+      "old": "\t\t\twhy = t.redact.Replace(why)\n",
+      "new": "\t\t\twhy += \"\"\n"
     }
   ]
 }

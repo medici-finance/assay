@@ -238,6 +238,10 @@ var envKeyOtherReads = map[string]envOtherRead{
 		why: "the tier-map entry for the role's tier and harness"},
 	"Get(mvar)@desk.go:cmdDesk": {prefixes: []string{"DESK_MODEL_", "CODEX_MODEL_", "CURSOR_MODEL_"},
 		why: "the per-role pin, read to refuse an Opus pin on the-desk"},
+	"Get(k)@cell.go:rolePinKey": {prefixes: []string{"DESK_MODEL_", "CODEX_MODEL_", "CURSOR_MODEL_"},
+		why: "the per-role pin under the role's current name, to prefer it over the retired name's"},
+	"Get(ok)@cell.go:rolePinKey": {prefixes: []string{"DESK_MODEL_", "CODEX_MODEL_", "CURSOR_MODEL_"},
+		why: "the per-role pin under the retired role name (pr_review_desk), read when the current one is unset"},
 	"GetOrSet(k)@cell.go:loadCell": {prefixes: []string{"TIER_MODEL_"},
 		why: "the compiled tier map, applied from tierModelDefaults"},
 	"Get(k)@modelreset.go:tierEntry": {prefixes: []string{"TIER_MODEL_"},
@@ -729,6 +733,8 @@ func cellSnapshot(t *testing.T, c *Cell) map[string]string {
 	m["scratch"] = fmt.Sprintf("%v %v", sp, err)
 	si, err := c.scratchSweepInterval()
 	m["scratch sweep interval"] = fmt.Sprintf("%v %v", si, err)
+	ack, err := c.scratchAckOnClose()
+	m["scratch ack on close"] = fmt.Sprintf("%v %v", ack, err)
 	for _, role := range strings.Fields(rolesDefault) {
 		for _, harness := range harnessValues {
 			m["model "+role+" on "+harness] = fmt.Sprintf("%+v", c.resolveRoleModel(role, harness))
@@ -989,6 +995,7 @@ var templateDefaultProof = map[string]string{
 	"CELL_SCRATCH_MAX_AGE":            "resolved: scratch",
 	"CELL_SCRATCH_MAX_BYTES":          "resolved: scratch",
 	"CELL_SCRATCH_SWEEP_INTERVAL":     "resolved: scratch sweep interval",
+	"CELL_SCRATCH_ACK_ON_CLOSE":       "resolved: scratch ack on close",
 	"CELL_HARNESS":                    "resolved: harness",
 	"CELL_COCKPIT":                    "resolved: cockpit",
 	"CELLCTL_GENERATED_FILES":         "resolved: generated files",

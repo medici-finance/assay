@@ -3,10 +3,13 @@
 
 Usage: provision_mutations.py --delivery <full sha> --base <full sha>
 
-Runs in a clean detached or branch checkout, linked or not. The delivery and its
-first-parent base are pinned explicitly: the delivery must be this checkout's HEAD
-or an ancestor of it, and the base must be the delivery's first parent. Only the
-files the faults mutate must be unmodified; other working-tree edits are ignored.
+Runs only in a linked worktree, on a branch or detached (a post-merge verifier
+home is detached). A primary checkout, including one with a separate Git
+directory, and any layout that cannot be verified are refused before a fault can
+be written. The delivery and its first-parent base are pinned explicitly: the
+delivery must be this checkout's HEAD or an ancestor of it, and the base must be
+the delivery's first parent. Only the files the faults mutate must be unmodified;
+other working-tree edits are ignored.
 
 Each control must compile, then fail at its named runtime assertion. Fixture or
 compiler failure is invalid evidence. Original source bytes are always restored.
@@ -45,6 +48,21 @@ def git(*arguments):
     return result.returncode, result.stdout.decode().strip()
 
 
+def require_linked_worktree():
+    """Refuse anything but a linked worktree, before any fault is written."""
+    require((REPO / ".git").is_file(), "linked worktree required; primary checkouts are refused")
+    code, top = git("rev-parse", "--show-toplevel")
+    require(code == 0 and Path(top).resolve() == REPO.resolve(),
+            "linked worktree required; repository root could not be established")
+    code, directories = git("rev-parse", "--git-dir", "--git-common-dir")
+    directories = directories.splitlines()
+    require(code == 0 and len(directories) == 2,
+            "linked worktree required; Git directory layout could not be established")
+    git_dir, common_dir = [(REPO / directory).resolve() for directory in directories]
+    require(git_dir != common_dir and (git_dir / "commondir").is_file(),
+            "linked worktree required; primary or unrecognized Git layout refused")
+
+
 def pinned(arguments):
     """Return (delivery, base) from exactly `--delivery <sha> --base <sha>`."""
     require(len(arguments) == 4 and arguments[0] == "--delivery" and arguments[2] == "--base",
@@ -60,6 +78,7 @@ def pinned(arguments):
 
 
 def main():
+    require_linked_worktree()
     delivery, base = pinned(sys.argv[1:])
     require(os.environ.get("ASSAY_TEST_POSTGRES_DSN"), "explicit disposable test DSN required")
     core = "workflow/store/refresh_provision.go"
