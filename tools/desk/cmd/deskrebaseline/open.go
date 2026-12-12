@@ -56,7 +56,7 @@ func computeNewRow(root string, row verifyRow, f RowFacts, cls Classification) (
 	newCommand, newExpect = row.Command, row.Expect
 	switch cls.Verdict {
 	case SafeRename:
-		if f.PathRef == "" || f.RenameHop == "" {
+		if f.PathRef == "" || !validRename(f.RenameHop) {
 			return "", "", false
 		}
 		newCommand, newExpect = renamed(newCommand, f), renamed(newExpect, f)

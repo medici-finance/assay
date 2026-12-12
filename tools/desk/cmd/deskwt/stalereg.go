@@ -344,9 +344,12 @@ func staleRegLine(e staleRegEntry, dryRun bool) string {
 // staleRegSegment is the summary line's additive segment, present only when the pass
 // acted — the noise-floor contract: a sweep with no stale registrations says nothing
 // about them.
-func staleRegSegment(n int) string {
+func staleRegSegment(n int, dryRun bool) string {
 	if n == 0 {
 		return ""
+	}
+	if dryRun {
+		return fmt.Sprintf(", stale-registrations-would-clear %d", n)
 	}
 	return fmt.Sprintf(", stale-registrations-cleared %d", n)
 }

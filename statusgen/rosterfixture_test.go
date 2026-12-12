@@ -165,5 +165,6 @@ func TestMain(m *testing.M) {
 	closeVerifyDecisionGateFn = func(string, string, []byte) error { return nil }
 	code := gitquiet.Run(m)
 	cleanup()
+	removeSharedStatusgenBinaries()
 	os.Exit(code)
 }
