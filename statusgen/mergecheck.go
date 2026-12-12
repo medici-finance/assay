@@ -371,7 +371,12 @@ func execOverTree(root, tree, probe string) (map[string]moduleBuild, error) {
 		if err != nil {
 			return err
 		}
-		cmd := exec.Command(goBin, "build", "./...")
+		cmd := exec.Command("go", "build", "./...")
+		// Command resolves the executable before changing directories.
+		// Every module must use the same absolute tool selected above.
+		if cmd.Path != goBin {
+			return errors.New("the Go tool path changed during the build probe")
+		}
 		cmd.Dir = module
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()
@@ -563,7 +568,13 @@ func runMergecheck(args []string, stdout, stderr io.Writer) int {
 		case len(broken) == 0:
 			p("checked-clean: `%s` exits 0 over all %d project module(s) in the merged tree.", *probe, len(merged))
 		default:
-			head, err := execOverTree(absRoot, headSHA, *probe)
+			// Archive tree objects on both sides of the comparison.
+			headTree, err := gitOut(absRoot, "rev-parse", headSHA+"^{tree}")
+			if err != nil {
+				unknown = append(unknown, fmt.Sprintf("build probe: cannot resolve the head tree: %v", err))
+				break
+			}
+			head, err := execOverTree(absRoot, headTree, *probe)
 			if err != nil {
 				unknown = append(unknown, fmt.Sprintf("build probe: cannot compare with head: %v", err))
 				break
