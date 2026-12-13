@@ -312,7 +312,7 @@ func readBracketReceipt(path, home, brief string) (bracketReceipt, string, strin
 		return r, "", "", fmt.Errorf("a cross-repository receipt is not admitted in container mode")
 	}
 	if rel, ok := relWithin(home, brief); !ok || rel != b.Brief {
-		return r, "", "", fmt.Errorf("the receipt admits brief %s, but this run's brief is %s", b.Brief, brief)
+		return r, "", "", briefBindingProblem(home, brief, b.Brief)
 	}
 	return r, line, b.Brief, nil
 }
@@ -387,7 +387,7 @@ func crossRepoBindingProblem(b attestation.Binding, home, brief string) error {
 		return fmt.Errorf("the brief %s sits inside the home (%s): a cross-repository run reads its tracking repository's brief from outside the deliverable home. Pass --root <the deliverable home> and the tracking brief", brief, rel)
 	}
 	if !strings.HasSuffix(filepath.ToSlash(resolveExisting(brief)), "/"+b.Brief) {
-		return fmt.Errorf("the receipt admits brief %s, but this run's brief is %s", b.Brief, brief)
+		return fmt.Errorf("the receipt admits brief %s (tracking-repository path), but this run's brief resolves to %s", b.Brief, resolveExisting(brief))
 	}
 	raw, err := os.ReadFile(brief)
 	if err != nil {
@@ -457,6 +457,52 @@ func relWithin(root, p string) (string, bool) {
 		return "", false
 	}
 	return filepath.ToSlash(rel), true
+}
+
+// briefAgainstRoot resolves a relative --brief against a root, never the
+// process working directory (#4396), and returns it absolute, so a relative
+// root is not applied a second time. Neither part is cleaned: the result is the
+// root and the brief as written, so the filesystem and every later check read
+// the same spelling. runVerifyrun calls it once on --root for every mode, and
+// again on the admission root for a verifier-admitted run. An absolute brief is
+// returned unchanged. With no root the brief is returned as given: the root is
+// then derived from the brief itself.
+func briefAgainstRoot(root, brief string) string {
+	if root == "" || brief == "" || filepath.IsAbs(brief) {
+		return brief
+	}
+	if !filepath.IsAbs(root) {
+		if wd, err := os.Getwd(); err == nil {
+			root = wd + string(filepath.Separator) + root
+		}
+	}
+	return root + string(filepath.Separator) + brief
+}
+
+// readsAdmittedBrief reports whether path opens the file admission checked for
+// the brief as named under root. An absolute brief is handed to admission as is.
+func readsAdmittedBrief(root, named, path string) bool {
+	if named == "" || filepath.IsAbs(named) {
+		return true
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	return resolveExisting(path) == resolveExisting(filepath.Join(resolveExisting(abs), named))
+}
+
+// briefBindingProblem is the refusal text for a brief that is not the one the
+// receipt admits. It names what differs: the home-relative brief the receipt
+// binds, against this run's brief in home-relative form and resolved, or the
+// fact that it lies outside the home.
+func briefBindingProblem(home, brief, admitted string) error {
+	resolved := resolveExisting(brief)
+	rel, inside := relWithin(home, brief)
+	if !inside {
+		return fmt.Errorf("the receipt admits brief %s (home-relative), but this run's brief resolves to %s, which lies outside the home %s", admitted, resolved, resolveExisting(home))
+	}
+	return fmt.Errorf("the receipt admits brief %s (home-relative), but this run's brief is home-relative %s (resolved %s under the home %s)", admitted, rel, resolved, resolveExisting(home))
 }
 
 // resolveExisting makes s absolute and resolves it one component at a time,

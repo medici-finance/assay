@@ -1044,7 +1044,7 @@ func TestRoadmapNextUpHonorsSiblingMergeHold(t *testing.T) {
 	}
 	t.Cleanup(func() { autonomyMergedAuthors, autonomyGates = oa, og })
 
-	const pick = `href="docs/streams/example-stream/brief-02.md"`
+	const pick = `href="../../streams/example-stream/brief-02-x.md"`
 	deck := func(t *testing.T, optIn bool) string {
 		t.Helper()
 		root := siblingBriefTree(t, "deliverable_repo: ex\n")

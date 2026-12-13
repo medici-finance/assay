@@ -273,7 +273,7 @@ func classifyPhantom(briefID, body, rowCell string, mergedIDs map[string]bool, b
 // reconcile's own lint hold there (reconcileFlipVerdicts), so the NOTICE never
 // tells a reader to reconcile a row the reconcile refuses to write.
 func boardHonestyNotices(root string, streams []*Stream, merged []mergedPR, mergedErr error) []string {
-	finds, notices := phantomFindings(root, streams, merged, mergedErr)
+	finds, notices := phantomFindingsWith(root, streams, merged, mergedErr, true)
 	for _, f := range finds {
 		reason, fix := f.Reason, phantomRemediation[f.Class]
 		if !f.Flip.Clean() {
@@ -418,13 +418,32 @@ func strongPhantom(class, id string, delivering map[string]mergedPR, partial boo
 // state is could-not-check, never "delivered". A re-homed pointer row is still held,
 // because its evidence is the row and its missing brief file, not the history.
 func applyPhantomHolds(root string, streams []*Stream, merged []mergedPR, mergedErr error) {
-	finds, _ := phantomFindings(root, streams, merged, mergedErr)
+	applyPhantomHoldsWith(root, streams, merged, mergedErr, false)
+}
+
+// applyPhantomHoldsWith is applyPhantomHolds for a caller that says whether it
+// is a dispatch read (--next-up, --roadmap: holdPhantomRowsFromGit). A dispatch
+// read needs only which rows to hold out of Next-up, so the record-owed rows
+// that only the reconcile commit names are held without the reconcile's routing
+// re-judge (applyRecordOwed); the board render (run()) re-judges every one.
+//
+// The verdict memo is opened here when no run() holds one, so the walk's
+// verdicts (phantomFindings) are reused by applyRecordOwed below, never judged
+// a second time in the same call.
+func applyPhantomHoldsWith(root string, streams []*Stream, merged []mergedPR, mergedErr error, dispatchRead bool) {
+	if flipMemo == nil {
+		defer beginFlipMemo()()
+	}
+	finds, _ := phantomFindingsWith(root, streams, merged, mergedErr, !dispatchRead)
 	for _, f := range finds {
 		if f.Hold != "" {
 			f.Stream.Briefs[f.Index].PhantomHeld = f.Hold
 			f.Stream.Briefs[f.Index].PhantomFlip = f.Flip.State()
 		}
 	}
+	// The rows the reconcile would flip but holds, named as "delivered, record
+	// owed" (#8008). Here, so every caller of this function reads them too.
+	applyRecordOwed(root, streams, merged, mergedErr, dispatchRead)
 }
 
 // planFlipWrites is the reconcile's read-only write path the planner asks. It is
@@ -443,9 +462,9 @@ var flipMemo map[string]*flipVerdict
 // beginFlipMemo opens the invocation's verdict memo and returns its close, which
 // restores whatever scope was open before (run() may nest under another run()).
 func beginFlipMemo() (end func()) {
-	prev := flipMemo
-	flipMemo = map[string]*flipVerdict{}
-	return func() { flipMemo = prev }
+	prev, prevHeld := flipMemo, heldListMemo
+	flipMemo, heldListMemo = map[string]*flipVerdict{}, map[string][]heldCand{}
+	return func() { flipMemo, heldListMemo = prev, prevHeld }
 }
 
 // reconcileFlipVerdicts asks the reconcile's OWN decision path what it would do
@@ -545,6 +564,15 @@ func heldFlipVerdict(problems []string) *flipVerdict {
 // hold under root (reconcileFlipVerdicts), so its label says whether
 // reconciling can clear it.
 func phantomFindings(root string, streams []*Stream, merged []mergedPR, mergedErr error) ([]phantomFinding, []string) {
+	return phantomFindingsWith(root, streams, merged, mergedErr, true)
+}
+
+// phantomFindingsWith is phantomFindings; foldRecordOwed adds the rows the newest
+// reconcile commit lists as held (recordowed.go, witness 2) to the same verdict
+// batch, so the board render pays one reconcile hold evaluation, not two: its
+// cost is a whole-board baseline, nearly flat in the number of rows. A dispatch
+// read passes false: it does not re-judge those rows (applyRecordOwed).
+func phantomFindingsWith(root string, streams []*Stream, merged []mergedPR, mergedErr error, foldRecordOwed bool) ([]phantomFinding, []string) {
 	var notices []string
 	var finds []phantomFinding
 	add := func(format string, a ...any) { notices = append(notices, fmt.Sprintf(format, a...)) }
@@ -669,6 +697,15 @@ func phantomFindings(root string, streams []*Stream, merged []mergedPR, mergedEr
 		if f.Class == phantomMergedUnflipped && f.Hold != "" {
 			key := filepath.Base(f.Stream.Dir) + "/" + f.Stream.Briefs[f.Index].Num
 			flipIDs[key], flipPRs[key] = f.ID, delivering[f.ID].Number
+		}
+	}
+	if foldRecordOwed {
+		// Keyed apart from every finding id, so these verdicts reach only the memo
+		// that applyRecordOwed reads.
+		for k, pr := range recordOwedListed(root, streams) {
+			if _, ok := flipIDs[k]; !ok {
+				flipIDs[k], flipPRs[k] = "record-owed\x00"+k, pr
+			}
 		}
 	}
 	verdicts := reconcileFlipVerdicts(root, flipIDs, flipPRs)
