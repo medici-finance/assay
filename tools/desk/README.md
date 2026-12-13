@@ -6034,11 +6034,11 @@ by key — because the in-process fetch reads no program-naming key and starts n
 What the config still decides is the origin URL, and that is exactly what the gate above
 checks.
 
-deskgit's **push** is unchanged by this: it still runs `git push` with a fixed argv, the
-`--receive-pack` and `--no-recurse-submodules` pins, and an allowlisted child environment
-(`runGit`), and it trusts `PATH` to resolve `git` and `ssh` (security review S-3/Q3) — so for
-push, the pins-and-scrub reasoning above still applies, and absolute `git` plus a fixed system
-`PATH` remains the deferred follow-up.
+For **push**, `deskgit` checks the ownership and permissions of `/usr/bin/git`
+and its ancestors before launch. It uses the absolute executable with a fixed
+`/usr/bin:/bin` search path for Git's children, a fixed argument list and the
+`--receive-pack` and `--no-recurse-submodules` settings. Maintenance uses the
+same Git executable and search path for hook inventory and updates.
 
 ### Authenticated transport — `--as <role>` (fetch and push)
 
@@ -7772,11 +7772,15 @@ dispatch), `pr`, `session_tag`, `tier` (`--tier`, recorded as its canonical lowe
 `brief_effort` (the brief's frontmatter values), `model_stamp` (`applied` | `pending` |
 `skipped`), `attempt_local` and `dispatch_instructions_sha256` (the sha256 of the role
 dispatch-instruction text the prompt quoted, null when it quoted none;
-`docs/cellctl-role-context.md` §"Dispatched agents").
+`docs/cellctl-role-context.md` §"Dispatched agents"). A dispatch that a consumer receipt admitted
+adds `consumer_receipt_digest`: the comma-joined `consumer-receipt-v1`
+digests deskdispatch derived again at pickup, against main as its checkout last fetched it.
+Every other line omits the key.
 
 - A frontmatter value that is absent, unreadable or outside its grammar or vocabulary is
   null, never guessed and never recorded as the text it was.
-- A `released` line carries null in every dispatch-only field.
+- A `released` line carries null in every dispatch-only field and never carries
+  `consumer_receipt_digest`.
 - `attempt_local` is 1 plus the number of earlier `dispatched` lines with the same
   `claim_key` in THIS file. It is a local ordinal: another machine dispatching the same item
   keeps its own count. It is never a global attempt number.
@@ -7865,6 +7869,7 @@ enforces it: a line whose field is outside its grammar is never written.
 | `brief_effort` | `S` \| `M` \| `L` |
 | `model_stamp` | `applied` \| `pending` \| `skipped` |
 | `dispatch_instructions_sha256` | 64 lowercase hex characters |
+| `consumer_receipt_digest` | one or more `cr1-` plus 24 lowercase hex, comma-joined |
 
 No space, control character or invisible format character fits any row. No markdown link, URL
 with a scheme, mention or markup fits any row except `claim_key` and `dispatch_ref`: the
@@ -8724,6 +8729,19 @@ validation reads=0, reuse=0 on cold startup. The production candidate is availab
 only within that process. No current shipped entrypoint repeats activation, and
 no cross-process reuse or speedup is claimed. The mandatory fresh validation before
 any future reused return remains exercised by the in-package owner tests.
+
+### Local file publication
+
+Use `deskboard scratch` to create a private directory for a sweep. Choose unused
+filenames in it for `--out` and `--feedback-out`. See the [migration example](../../docs/deskboard.md).
+Keep `cell.env` as a regular file in its cell directory. For daily reports, use
+real directories from the repository root through the date directory.
+
+Unix credential caches use private directories (0700) and files (0600).
+On Windows, a new cache directory gets a protected access list granting full
+control only to the current user, including child files and directories. If the
+directory already exists, give it those permissions before running the tool.
+The tool refuses an incompatible access list and leaves it unchanged.
 
 ### Frozen review queue and local selection
 

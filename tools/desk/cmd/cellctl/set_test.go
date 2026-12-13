@@ -162,3 +162,31 @@ func TestSetExpandsVariablesAsBootDoes(t *testing.T) {
 		t.Errorf("a variable only the launching shell sets became part of set's view of the cell")
 	}
 }
+
+// regression: F-output-publication
+func TestCellEnvRegularFileRequired(t *testing.T) {
+	dir := t.TempDir()
+	env := filepath.Join(dir, "cell.env")
+	if err := os.Mkdir(env, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	assertDies(t, "directory", func() { writeEnvKeys(env, []string{"CELL=demo"}) })
+	if err := os.Remove(env); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "other.env")
+	if err := os.WriteFile(target, []byte("CELL=original\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, env); err != nil {
+		t.Skip(err)
+	}
+	assertDies(t, "linked backup source", func() { backupCellEnv(env) })
+	assertDies(t, "linked configuration", func() { writeEnvKeys(env, []string{"CELL=demo"}) })
+	if got, err := os.ReadFile(target); err != nil || string(got) != "CELL=original\n" {
+		t.Fatalf("configuration target changed: %q, %v", got, err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 || entries[0].Type()&os.ModeSymlink == 0 {
+		t.Fatalf("unexpected cell directory: %v, %v", entries, err)
+	}
+}
