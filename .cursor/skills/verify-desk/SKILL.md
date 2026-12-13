@@ -1047,7 +1047,8 @@ a branch as the target instead of `main`:
 record aimed at `main` with `--root` goes to a side branch `evidence/<file>-<digest>` and a draft PR
 under the verifier App, which does steps 0 and 2. Pass the branch it prints in place of `main` for
 every further landing of the run. `--flip-verified`, `--remove-superseded` and a verified outcome
-record are refused on `main`; they need that branch.
+record are refused on `main`; they need that branch. The tool cannot see the ruling, so the
+precondition above still binds: where none names the repo, do not run the landing to open the lane.
 
 0. **Cutting by hand: cut the branch FIRST, server-side, from the current main.** Cutting from the
    fetched remote head keeps the Evidence off a tip that has already moved:
