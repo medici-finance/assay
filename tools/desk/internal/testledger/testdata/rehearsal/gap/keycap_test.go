@@ -43,8 +43,10 @@ func TestCharKeysCountedApart(t *testing.T) {
 	w := New(2)
 	w.Allow("a")
 	w.Allow("a")
-	if !w.Allow("b") || !w.Allow("b") {
-		t.Fatal("one key's attempts spent another key's cap")
+	for i := 0; i < 2; i++ {
+		if !w.Allow("b") {
+			t.Fatal("one key's attempts spent another key's cap")
+		}
 	}
 }
 
@@ -74,12 +76,13 @@ func TestCharCapChangeApplies(t *testing.T) {
 	if !w.Allow("a") {
 		t.Fatal("a raised Cap did not apply from the next Allow")
 	}
-	w.Cap = 1
 	w.Reset()
+	w.Cap = 3
 	w.Allow("b")
-	w.Cap = 0
-	if w.Allow("c") {
-		t.Fatal("a lowered Cap did not apply from the next Allow")
+	w.Allow("b")
+	w.Cap = 1
+	if w.Allow("b") {
+		t.Fatal("a lowered Cap did not apply against the count the window already holds")
 	}
 }
 
@@ -102,8 +105,10 @@ func TestRefusedRetriesSpendNothing(t *testing.T) {
 	w.Allow("ingest")
 	w.Allow("ingest")
 	w.Cap = 3
-	if !w.Allow("ingest") || !w.Allow("ingest") {
-		t.Fatal("refused retries were charged against the key's cap")
+	for i := 0; i < 2; i++ {
+		if !w.Allow("ingest") {
+			t.Fatal("refused retries were charged against the key's cap")
+		}
 	}
 }
 
@@ -115,8 +120,10 @@ func TestRefusedBurstLeavesBudget(t *testing.T) {
 		w.Allow("export")
 	}
 	w.Cap = 2
-	if !w.Allow("export") || !w.Allow("export") {
-		t.Fatal("a refused burst exhausted the key")
+	for i := 0; i < 2; i++ {
+		if !w.Allow("export") {
+			t.Fatal("a refused burst exhausted the key")
+		}
 	}
 }
 
