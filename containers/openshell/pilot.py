@@ -162,17 +162,35 @@ def stage_k8s(repo, version, assets, output):
     return pin
 
 
-def install_k8s(context):
+# https://docs.nvidia.com/openshell/v0.1.11/kubernetes/setup
+# OCI chart content layer, not the manifest. See README for the exact source.
+CHART_SHA256 = "d1a1694e8e5b34a43588f69710a67f64ad3ab26ddacc3f5ef4aeb4a9c644d4a6"
+
+
+def install_k8s(context, chart, image):
     """Operator-only, first install. Do not upgrade an existing gateway."""
     if not context.strip() or context.startswith("-") or not context.isprintable():
         raise ValueError("select a named test context")
+    if not sandbox_exec.IMAGE.fullmatch(image):
+        raise ValueError("expected the promoted pilot image by digest")
+    repository, digest = image.split("@")
+    if ":" in repository.rsplit("/", 1)[1]:
+        repository = repository.rsplit(":", 1)[0]
+    archive = chart.read_bytes()
+    if hashlib.sha256(archive).hexdigest() != CHART_SHA256:
+        raise ValueError("OpenShell 0.1.11 chart digest mismatch")
     namespace = "assay-openshell-pilot"
-    print(f"Installing OpenShell 0.1.11 on context {context} in {namespace}", file=sys.stderr, flush=True)
-    subprocess.run(["helm", "install", "openshell", "oci://quay.io/ai-openshell/charts/openshell",
-                    "--version", "0.1.11", "--namespace", namespace, "--create-namespace",
-                    "--kube-context", context, "--values", str(HERE / "gateway-values.json"),
-                    "--wait", "--timeout", "10m"], check=True, stdin=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL, timeout=900)
+    # Helm must read the same bytes we verified, even if the input file changes.
+    with tempfile.TemporaryDirectory() as tmp:
+        local = Path(tmp) / "openshell-0.1.11.tgz"
+        local.write_bytes(archive)
+        print(f"Installing OpenShell 0.1.11 on context {context} in {namespace}", file=sys.stderr, flush=True)
+        subprocess.run(["helm", "install", "openshell", str(local),
+                        "--namespace", namespace, "--create-namespace",
+                        "--kube-context", context, "--values", str(HERE / "gateway-values.json"),
+                        "--set-string", "sandbox.image.repository=" + repository,
+                        "--set-string", "sandbox.image.digest=" + digest,
+                        "--wait", "--timeout", "10m"], check=True, stdin=subprocess.DEVNULL, timeout=900)
 
 
 def rehearse(proof, pin):
@@ -220,6 +238,8 @@ def main(argv=None):
     build.add_argument("--output", required=True, type=Path)
     install = sub.add_parser("install-k8s", allow_abbrev=False, help="install a fresh OpenShell test gateway with Helm")
     install.add_argument("--context", required=True)
+    install.add_argument("--chart", type=Path, required=True, help="local OpenShell 0.1.11 chart archive")
+    install.add_argument("--image", required=True, help="promoted pilot image by digest")
     install.add_argument("--allow-install", required=True, action="store_true",
                          help="authorize the Helm install in the selected test context")
     check = sub.add_parser("rehearse", help="check both pickup outcomes without claiming work")
@@ -232,7 +252,7 @@ def main(argv=None):
         elif args.action == "stage-k8s":
             print(stage_k8s(HERE.parents[1], args.version, args.release_dir, args.output))
         elif args.action == "install-k8s":
-            install_k8s(args.context)
+            install_k8s(args.context, args.chart, args.image)
         elif args.action == "prepare":
             print(prepare(args.repo, args.revision, args.bundle))
         else:

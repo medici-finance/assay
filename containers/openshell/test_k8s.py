@@ -21,33 +21,57 @@ import pilot
 class KubernetesTests(unittest.TestCase):
     # regression: #8744
     def test_install_is_explicit_and_targeted(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        chart = root / "chart.tgz"
+        chart.write_bytes(b"fixture")
+        image = "example.invalid:5000/assay/pilot:v1@sha256:" + "b" * 64
+        args = ["install-k8s", "--allow-install", "--context", "example",
+                "--chart", str(chart), "--image", image]
         with patch.object(subprocess, "run") as helm, redirect_stderr(io.StringIO()) as err:
-            for options in ([], ["--context", "example"], ["--allow-install"]):
+            for flag in ("--allow-install", "--context", "--chart", "--image"):
+                pos = args.index(flag)
                 with self.assertRaises(SystemExit):
-                    pilot.main(["install-k8s", *options])
+                    pilot.main(args[:pos] + args[pos + (1 if pos == 1 else 2):])
+            self.assertEqual(pilot.main(args), 2)
+            self.assertIn("chart digest", err.getvalue())
             helm.assert_not_called()
-            args = ["install-k8s", "--allow-install", "--context"]
-            self.assertEqual(pilot.main(args + [" "]), 2)
-            helm.assert_not_called()
-            helm.return_value.returncode = 0
-            self.assertEqual(pilot.main(args + ["example"]), 0)
-            cmd = helm.call_args.args[0]
-            self.assertEqual(cmd[:4], ["helm", "install", "openshell",
-                                      "oci://quay.io/ai-openshell/charts/openshell"])
-            for flag, expected in (("--namespace", "assay-openshell-pilot"),
-                                   ("--kube-context", "example"), ("--version", "0.1.11")):
-                self.assertEqual(cmd[cmd.index(flag)+1], expected)
-            self.assertIn("--wait", cmd)
-            self.assertIn("example", err.getvalue())
-            values = json.loads(Path(cmd[cmd.index("--values")+1]).read_bytes())
-            self.assertEqual(values["service"]["type"], "ClusterIP")
-            self.assertTrue(values["agentSandbox"]["preflight"]["enabled"])
-            self.assertTrue(values["networkPolicy"]["enabled"])
-            self.assertFalse(values["server"]["auth"]["allowUnauthenticatedUsers"])
-            self.assertTrue(values["server"]["tls"]["enableMtls"])
-            helm.side_effect = subprocess.CalledProcessError(1, cmd)
-            self.assertEqual(pilot.main(args + ["example"]), 2)
-            self.assertEqual(helm.call_count, 2)
+            with patch.object(pilot, "CHART_SHA256", hashlib.sha256(chart.read_bytes()).hexdigest()):
+                self.assertEqual(pilot.main(args[:-1] + ["example.invalid/assay:latest"]), 2)
+                self.assertEqual(pilot.main(args[:3] + [" "] + args[4:]), 2)
+                helm.assert_not_called()
+
+                def inspect(cmd, **opts):
+                    self.assertEqual(cmd[:3], ["helm", "install", "openshell"])
+                    local = Path(cmd[3])
+                    self.assertNotEqual(local, chart)
+                    self.assertEqual(local.read_bytes(), b"fixture")
+                    self.assertIsNone(opts.get("stderr"))
+                    self.assertTrue(opts["check"])
+                    self.assertIn("example", err.getvalue())
+
+                helm.side_effect = inspect
+                self.assertEqual(pilot.main(args), 0)
+                cmd = helm.call_args.args[0]
+                self.assertFalse(Path(cmd[3]).exists())
+                for flag, expected in (("--namespace", "assay-openshell-pilot"), ("--kube-context", "example")):
+                    self.assertEqual(cmd[cmd.index(flag) + 1], expected)
+                self.assertIn("--wait", cmd)
+                self.assertIn("sandbox.image.repository=example.invalid:5000/assay/pilot", cmd)
+                self.assertIn("sandbox.image.digest=sha256:" + "b" * 64, cmd)
+                values = json.loads(Path(cmd[cmd.index("--values") + 1]).read_bytes())
+                for key in ("gateway", "sandboxRuntime", "supervisor"):
+                    self.assertRegex(values[key]["image"]["digest"], r"^sha256:[0-9a-f]{64}$")
+                self.assertEqual(values["service"]["type"], "ClusterIP")
+                self.assertTrue(values["agentSandbox"]["preflight"]["enabled"])
+                self.assertTrue(values["networkPolicy"]["enabled"])
+                self.assertFalse(values["server"]["auth"]["allowUnauthenticatedUsers"])
+                self.assertTrue(values["server"]["tls"]["enableMtls"])
+                helm.side_effect = subprocess.CalledProcessError(1, cmd)
+                self.assertEqual(pilot.main(args), 2)
+                self.assertEqual(helm.call_count, 2)
+                chart.write_bytes(b"changed")
+                self.assertEqual(pilot.main(args), 2)
+                self.assertEqual(helm.call_count, 2)
 
     def release(self, root, source):
         version = "v1.0.101"

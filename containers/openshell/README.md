@@ -31,6 +31,9 @@ An operator must first verify the release and its tag through the usual
 release process. Fetch the tag locally. Put `checksums.txt`,
 `release-images.json` and `verify-runner-image.txt` from that same release
 in a directory outside the checkout. Set `assets` to its absolute path.
+Set `version` to a published tag containing this change (target v1.0.101).
+Wait for publication. If any file under `containers/openshell` (including this
+guide) or the release reader has changed on main, use a matching later release.
 The checksums detect mismatched downloads. They cannot establish provenance.
 
 ```sh
@@ -40,7 +43,7 @@ go -C tools/desk test -timeout=90s -count=1 -run '^TestOpenShell' ./cmd/deskdisp
 work=$(mktemp -d)
 pilot=containers/openshell/pilot.py
 stage="$work/stage"
-python3 -I -B "$pilot" stage-k8s --version v1.0.101 \
+python3 -I -B "$pilot" stage-k8s --version "${version:?select the matching published tag}" \
   --release-dir "${assets:?select the verified release assets}" --output "$stage"
 revision=$(cat "$stage/revision")
 pin=$(cat "$stage/bundle-sha256")
@@ -88,6 +91,19 @@ to the promoted image. Follow the [OpenShell 0.1.11 prerequisites](https://docs.
 The platform must already have the Agent Sandbox CRD and controller.
 Use Helm 3 and the OpenShell 0.1.11 CLI.
 
+Obtain the chart from the [upstream installation source](https://docs.nvidia.com/openshell/v0.1.11/kubernetes/setup).
+The installer checks the archive against the SHA-256 of the chart content
+layer from [the published OCI manifest](https://quay.io/v2/ai-openshell/charts/openshell/manifests/sha256:666adbafe3a89f304fb7e8b78145d12cfad8ecffbdd2cf687d2f41cecdf0bd0a).
+Helm receives a private copy of the verified bytes. The gateway, sandbox
+runtime and supervisor pins in `gateway-values.json` are the OCI index
+digests of `quay.io/ai-openshell/{gateway,sandbox,supervisor}:0.1.11`.
+The promoted pilot image supplies the default workload digest. Update all
+four pins together when changing OpenShell releases. Stop on any mismatch.
+
+```sh
+helm pull oci://quay.io/ai-openshell/charts/openshell --version 0.1.11 --destination "$work"
+```
+
 Confirm the context identifies that cluster and reserve the fresh namespace
 `assay-openshell-pilot`. This command writes cluster resources. It prints
 the target and installs Helm release `openshell` from chart 0.1.11 with
@@ -95,14 +111,15 @@ the target and installs Helm release `openshell` from chart 0.1.11 with
 
 ```sh
 python3 -I -B "$pilot" install-k8s --context "${context:?select the approved test context}" \
-  --allow-install
+  --chart "$work/openshell-0.1.11.tgz" --image "$IMAGE" --allow-install
 ```
 
 The gateway uses ClusterIP and mutual TLS. Use the platform's private
 connection and [authenticated client profile](https://docs.nvidia.com/openshell/v0.1.11/kubernetes/access-control)
 for this release. Keep credentials out of the checkout, build and evidence.
 Do not disable authentication or expose the service to complete this step.
-After a timeout or failed install, check the release and any resources left
+After a timeout or failed install, retain Helm diagnostics privately.
+Check the release and any resources left
 in the namespace before deciding whether to clean up or retry.
 
 ## Run on the Kubernetes gateway
