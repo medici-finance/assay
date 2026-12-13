@@ -137,6 +137,9 @@ type fakeForge struct {
 	// changeListLater, when set, is served from the second read on: the write-window recheck
 	// sees it while admission saw changeList (a change that merged between the two).
 	changeListLater *deskkit.ChangeList
+	// beyondWindow are changes the forge holds outside its recent-changes window: an unscoped
+	// read omits them and reports Incomplete, a read asked by head branch returns them.
+	beyondWindow []deskkit.ChangeRef
 }
 
 // ListChanges answers the branch-reuse gate: no change on any branch unless a test scripts one.
@@ -152,11 +155,17 @@ func (f *fakeForge) ListChanges(_ deskkit.ForgeRepo, states deskkit.ChangeStates
 		src = f.changeListLater
 	}
 	if src == nil {
-		return &deskkit.ChangeList{}, nil
+		src = &deskkit.ChangeList{}
 	}
 	out := &deskkit.ChangeList{Incomplete: src.Incomplete}
-	for _, c := range src.Changes {
-		if states.Want(c.State) {
+	all := append([]deskkit.ChangeRef(nil), src.Changes...)
+	if states.HeadRef != "" {
+		all = append(all, f.beyondWindow...)
+	} else if len(f.beyondWindow) > 0 {
+		out.Incomplete = true
+	}
+	for _, c := range all {
+		if states.Want(c.State) && (states.HeadRef == "" || c.HeadRef == states.HeadRef) {
 			out.Changes = append(out.Changes, c)
 		}
 	}

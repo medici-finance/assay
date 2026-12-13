@@ -1048,7 +1048,8 @@ type QueuedChange struct {
 	ReviewsComplete       bool
 }
 
-// ChangeStates is the set of change lifecycle states a ListChanges read is scoped to. It is a
+// ChangeStates is the set of change lifecycle states a ListChanges read is scoped to, plus an
+// optional head branch (HeadRef). It is a
 // struct of booleans rather than a slice so an EMPTY request is a compile-visible zero value
 // the op refuses (rather than a nil slice that could read as "all"): a states-less read is a
 // caller bug, never a silent whole-repo scan. Consumer: the phantom / already-represented
@@ -1057,6 +1058,12 @@ type ChangeStates struct {
 	Open   bool
 	Merged bool
 	Closed bool
+	// HeadRef, when non-empty, narrows the read to the changes whose head (source) branch has
+	// exactly this bare name, asked of the forge BY that name. Such a read is not held to the
+	// recent-changes window: it is walked to the end, so it never sets ChangeList.Incomplete, and
+	// a walk that cannot finish is an error. The forge filter matches the name alone, so a fork's
+	// same-named branch is included. ChangesOnBranch is the per-branch entry point.
+	HeadRef string
 }
 
 // OpenAndMerged is the ChangeStates the represented-PR reconciliation uses: a brief is
@@ -1903,7 +1910,8 @@ type Forge interface {
 	// exceeds it, so a consumer that reads absence as evidence treats a truncated read as
 	// could-not-check rather than a confident negative. A states-less request (ChangeStates.Any
 	// false) is REFUSED before any request is built — the state set must be STATED, never
-	// defaulted to a whole-repo scan. Consumer: cmd/deskdispatch's phantom check via
+	// defaulted to a whole-repo scan. A read scoped by ChangeStates.HeadRef is not windowed: it
+	// returns every change on that branch or an error. Consumer: cmd/deskdispatch's phantom check via
 	// deskkit.RepresentedPRRefs (freeze rule: this read lands with the call site that consumes
 	// it).
 	ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeList, error)
