@@ -71,6 +71,9 @@ func cmdSet(args []string, out io.Writer) error {
 	// local audit log: this verb is meant to be re-run by every pass over the same PR,
 	// and a fresh session with an empty audit log must still no-op.
 	existing, readErr := readDispositionViaForge(*repo, *pr, true)
+	if deskkit.IsRefused(readErr) {
+		return readErr
+	}
 	if readErr != nil {
 		return deskkit.Unverifiable(
 			fmt.Sprintf("could-not-check: cannot read %s#%d before writing — refusing to write a "+
@@ -128,6 +131,7 @@ func cmdSet(args []string, out io.Writer) error {
 
 	auditLine(*repo, *pr, "set", deskkit.ResultOK, string(rec.Verdict))
 	fmt.Fprintf(out, "recorded: %s on %s#%d (evidence %s)\n", rec.Verdict, *repo, *pr, rec.Evidence)
+	_, _ = fmt.Fprintln(out, "Only visible markers from roster-pinned accounts count. A marker from an unlisted writer is ignored on the next pass.")
 	fmt.Fprintf(out, "queued for deskclose — this tool does not close PRs\n")
 	return nil
 }

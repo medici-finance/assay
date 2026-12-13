@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -148,6 +147,10 @@ func TestSetWritesIndexThenRecord(t *testing.T) {
 		"--verdict", "SUPERSEDED", "--evidence", "https://github.com/example-org/tracker/pull/223")
 	if code != deskkit.ExitOK {
 		t.Fatalf("want exit 0, got %d: %s", code, out)
+	}
+
+	if !strings.Contains(out, "unlisted writer") || !strings.Contains(out, "ignored") {
+		t.Errorf("set did not explain how an unlisted writer affects the record: %s", out)
 	}
 
 	var order []string
@@ -465,13 +468,6 @@ func TestUnknownSubcommandRefuses(t *testing.T) {
 	}
 }
 
-// jsonQuote renders s as a JSON string literal, for embedding a marker body in a stub
-// payload without hand-escaping it.
-func jsonQuote(s string) (string, error) {
-	b, err := json.Marshal(s)
-	return string(b), err
-}
-
 func TestMainHelpIsOK(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -513,11 +509,7 @@ func TestDispositionMarkerSource(t *testing.T) {
 		{"deleted", deskkit.Account{}, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body, err := jsonQuote(rec.Marker())
-			if err != nil {
-				t.Fatal(err)
-			}
-			s := &ghStub{replies: []stubReply{{match: "pr view", stdout: `{"labels":[{"name":"disposition:superseded"}],"comments":[{"body":` + body + `}]}`}}}
+			s := &ghStub{}
 			s.install(t)
 			comment := deskkit.Comment{Author: tc.author, Body: rec.Marker(), Minimized: tc.minimized}
 			f := &stubForge{comments: []deskkit.Comment{comment}}
@@ -554,7 +546,7 @@ func TestDispositionLastTrustedRecord(t *testing.T) {
 
 // regression: #8772
 func TestSetRepairsLabelOnly(t *testing.T) {
-	s := &ghStub{replies: []stubReply{{match: "pr view", stdout: `{"labels":[{"name":"disposition:needs-rebase"}]}`}}}
+	s := &ghStub{}
 	s.install(t)
 	installStubForge(t, &stubForge{labels: []string{deskkit.DispositionNeedsRebase.Label()}})
 	code, out := runVerb(t, "set", "-R", allowedRepo, "--pr", "829", "--verdict", "NEEDS-REBASE", "--dry-run")
@@ -571,7 +563,7 @@ func TestSetRequiresGitHub(t *testing.T) {
 		return &stubForge{}, deskkit.ForgeResolution{Kind: deskkit.ForgeGitLab}, nil
 	})
 	code, out := runVerb(t, "set", "-R", allowedRepo, "--pr", "1", "--verdict", "NEEDS-REBASE")
-	if code != deskkit.ExitUnverifiable || len(s.calls) != 0 {
+	if code != deskkit.ExitRefused || !strings.Contains(out, "requires a GitHub change") || len(s.calls) != 0 {
 		t.Fatalf("expected no gh calls on a different forge, got %d, %s, %v", code, out, s.calls)
 	}
 }
