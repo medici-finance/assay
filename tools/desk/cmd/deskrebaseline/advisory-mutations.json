@@ -64,8 +64,8 @@
     {
       "name": "rename proof uses unrewritten Expect",
       "file": "cmd/deskrebaseline/facts.go",
-      "old": "renamed(row.Command, f), renamed(row.ExpectCell, f)",
-      "new": "renamed(row.Command, f), row.ExpectCell"
+      "old": "rewritten, renamed(row.ExpectCell, f)",
+      "new": "rewritten, row.ExpectCell"
     },
     {
       "name": "rebaseline parser loses escaped-pipe lift",

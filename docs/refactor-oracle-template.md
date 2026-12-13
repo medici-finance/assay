@@ -201,6 +201,9 @@ shell's directory: Go commands name their directory with `go -C`.
 | 4 | `go -C <module> test ./... -count=1 -v 2>&1 \| awk '/^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL\|^go: /{b++} /^[[:space:]]*--- PASS/{p++} END{print b+0, p+0}'; go -C tools/desk test ./internal/testledger/ -run TestReportTestLedger -count=1 -v -args -base=<merge-base> -head=<candidate-source> 2>&1 \| grep -E 'untrailed\|characterization-untriaged\|could-not-check\|retired-trailed\|^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL'` | `0 N` with N ≥ the number of tests named in §2 and §3 (a `go:` error line, such as a missing module directory, counts as a failure, and a module where nothing ran prints `0 0`), then only `retired-trailed` lines, each `drop` test named in one whose quoted reason is `accident per oracle §3`: every `keep` and failure-mode test passes, and every `drop` left with the trailer. An `untrailed`, `characterization-untriaged`, `could-not-check`, `SKIP` or `FAIL` line refuses (a skipped or unreadable report is never clean) |
 | 5 | `go -C tools/desk test ./internal/arch/ -count=1 && git grep -c '// semantic: <s-row>' <candidate-source> -- <owner path>` | `ok`, then ≥ `1` (the invariants hold and the owner is still declared) |
 
+A module kept under `testdata/` (a rehearsal case) adds `-under=<module>` to row 4's ledger
+command: the ledger's whole-tree walk skips `testdata/` and would print `clean` over it.
+
 **Worked example.** At r10, before the intervening change:
 
 - Row 1: `SOURCES-READ` only.
@@ -215,9 +218,11 @@ shell's directory: Go commands name their directory with `go -C`.
 
 Residue is §3's `unknown` rows, plus any `keep` or `drop` whose maps-to cell is empty, `none` or a
 placeholder (`—`, `n/a`): what the record does not settle (`Residue` in `tools/desk/internal/testledger`).
-Zero rows, zero asks. Otherwise file exactly one `needs-decision` issue whose body is `DecisionBody(rows)`: one
+Zero rows, zero asks. Otherwise file exactly one `needs-decision` issue whose body is
+`ResidueAsk(class line, rows, evidence)`: the class issue's line, then `DecisionBody(rows)` (one
 `## Question k of n: <test>` block per row, with `Observes:` (the reason cell), `Recommended:` and
-`Default:` (the reason's `recommend:` word, else `keep`), and the two options, recommended first.
+`Default:` (the reason's `recommend:` word, else `keep`), and the two options, recommended first),
+then the §3 read as `### Evidence` and the `### Fork test` block `deskfile new` requires.
 Options are immutable at filing: a new option is a new decision, never an edit to this one.
 The reply is one line: `residue: default`, `residue: keep <test…>; drop rest` or
 `residue: drop <test…>; keep rest`. It counts only when the forge records its author as the

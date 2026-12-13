@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/testledger/ -count=1 -timeout 180s -run 'TestLedgerFixture|TestTrailerGrammar|TestTrailerCoverage|TestEveryDepartureIsShown|TestRangeProbes|TestResidueFixtures|TestResidueRows|TestDecisionBodyShape|TestResidueReplyIgnoresNonDriver|TestResidueGrammar'",
+  "test": "go test ./internal/testledger/ -count=1 -timeout 180s -run 'TestLedgerFixture|TestTrailerGrammar|TestTrailerCoverage|TestEveryDepartureIsShown|TestRangeProbes|TestResidueFixtures|TestResidueRows|TestDecisionBodyShape|TestResidueAskShape|TestReportUnderReadsTestdataModule|TestResidueReplyIgnoresNonDriver|TestResidueGrammar'",
   "control": {
     "name": "report a deletion under another label",
     "file": "internal/testledger/ledger.go",
@@ -240,6 +240,48 @@
       "file": "internal/testledger/ledger.go",
       "old": "if !ok || len(f) == 0 {",
       "new": "if !ok {"
+    },
+    {
+      "name": "the residue ask carries no fork-test block",
+      "file": "internal/testledger/ledger.go",
+      "old": "b.WriteString(\"\\n### Fork test\\n\\n\")",
+      "new": "b.WriteString(\"\\n### Fork\\n\\n\")"
+    },
+    {
+      "name": "the residue ask fences no evidence",
+      "file": "internal/testledger/ledger.go",
+      "old": "\"\\n### Evidence\\n\\n%s\\n%s\\n%s\\n\"",
+      "new": "\"\\nEvidence:\\n\\n%s\\n%s\\n%s\\n\""
+    },
+    {
+      "name": "the residue ask claims a gate catches a wrong default",
+      "file": "internal/testledger/ledger.go",
+      "old": "caught-by: nothing — no record",
+      "new": "caught-by: draft-pr — no record"
+    },
+    {
+      "name": "the evidence fence is never lengthened past an inner fence",
+      "file": "internal/testledger/ledger.go",
+      "old": "for strings.Contains(evidence, fence) {",
+      "new": "for false && strings.Contains(evidence, fence) {"
+    },
+    {
+      "name": "the residue ask accepts empty evidence",
+      "file": "internal/testledger/ledger.go",
+      "old": "if strings.TrimSpace(evidence) == \"\" {",
+      "new": "if false {"
+    },
+    {
+      "name": "the scoped ledger walk ignores -under",
+      "file": "internal/testledger/ledger_test.go",
+      "old": "\tif under == \"\" {\n\t\treturn testledger.Tests(fsys)",
+      "new": "\tif true {\n\t\treturn testledger.Tests(fsys)"
+    },
+    {
+      "name": "the scoped walk reports fixture-relative packages",
+      "file": "internal/testledger/ledger_test.go",
+      "old": "tests[i].Pkg = path.Join(under, tests[i].Pkg)",
+      "new": "tests[i].Pkg = path.Join(\".\", tests[i].Pkg)"
     }
   ]
 }

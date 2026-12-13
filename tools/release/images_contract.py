@@ -5,7 +5,8 @@ import re
 # release's record passes it, by name; the default accepts the current set only.
 LEGACY_NAMES = frozenset({"desk-tools", "assay-harness", "desk-base", "intake-desk", "worker-desk",
                           "pr-review-desk", "verify-desk", "the-desk", "verify-runner"})
-NAMES = LEGACY_NAMES | {"deskd"}
+PRE_CODEX_NAMES = LEGACY_NAMES | {"deskd"}
+NAMES = PRE_CODEX_NAMES | {"codex-runtime"}
 # verify-runner is published as one image index over these platforms (#4323); its
 # reference pins the index digest, which names each platform's manifest digest.
 RUNNER_PLATFORMS = ("linux/amd64", "linux/arm64")

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -19,11 +20,13 @@ import (
 )
 
 // Test-only flags: `go test ./internal/testledger/ -run TestReportTestLedger -v -args
-// -base=<rev|dir> -head=<rev|dir>`. There is no default range: on a merged checkout
-// `git merge-base origin/main HEAD` is HEAD itself (#1657), so the caller names the base.
+// -base=<rev|dir> -head=<rev|dir> [-under=<path>]`. There is no default range: on a merged
+// checkout `git merge-base origin/main HEAD` is HEAD itself (#1657), so the caller names the
+// base. -under walks one subtree, testdata/ included, for a module kept under testdata/.
 var (
-	baseFlag = flag.String("base", "", "the earlier tree: a git revision (read via `git archive`) or a directory")
-	headFlag = flag.String("head", "", "the later tree: a git revision (read via `git archive`) or a directory")
+	baseFlag  = flag.String("base", "", "the earlier tree: a git revision (read via `git archive`) or a directory")
+	headFlag  = flag.String("head", "", "the later tree: a git revision (read via `git archive`) or a directory")
+	underFlag = flag.String("under", "", "walk only this slash path from the tree root, as its own root, so a module under testdata/ is read; oracles, briefs and trailers are still read whole-tree")
 )
 
 func fixtureLines(t *testing.T) ([]string, []testledger.Retirement) {
@@ -496,7 +499,11 @@ func TestReportTestLedger(t *testing.T) {
 	if *baseFlag == "" || *headFlag == "" {
 		t.Skip("could-not-check (no range: pass -args -base=<rev|dir> -head=<rev|dir>)")
 	}
-	lines, notes, err := report(*baseFlag, *headFlag)
+	root, err := repoRoot()
+	if err != nil {
+		t.Skipf("could-not-check (%v)", err)
+	}
+	lines, notes, err := reportIn(root, *baseFlag, *headFlag, *underFlag)
 	for _, n := range notes {
 		t.Log(n)
 	}
@@ -508,6 +515,67 @@ func TestReportTestLedger(t *testing.T) {
 	}
 	for _, l := range lines {
 		t.Log(l)
+	}
+}
+
+// TestReportUnderReadsTestdataModule: the whole-tree walk skips testdata/, so a test retired
+// from a module kept there (a rehearsal fixture) leaves no line and the report reads clean;
+// -under walks that module as its own root and shows the retirement with its trailer and
+// commit, while the whole-tree walk is unchanged.
+//
+// FAIL-FIRST: with scopedTests ignoring under (the walk before this test), the scoped report
+// read clean like the whole-tree one:
+//
+//	scoped report has no "retired-trailed: pkg/testdata/mod.TestRetired deleted in <head>" line: [], <nil>
+//
+// regression: #8566
+func TestReportUnderReadsTestdataModule(t *testing.T) {
+	root := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid",
+			"-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = root
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write := func(name, src string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const hdr = "import \"testing\"\n\nfunc TestKept(t *testing.T) {}\n"
+	run("init", "-q")
+	write("pkg/a_test.go", "package pkg\n\n"+hdr)
+	write("pkg/testdata/mod/m_test.go", "package mod\n\n"+hdr+"\nfunc TestRetired(t *testing.T) {}\n")
+	run("add", "-A")
+	run("commit", "-q", "-m", "base")
+	base := run("rev-parse", "HEAD")
+	write("pkg/testdata/mod/m_test.go", "package mod\n\n"+hdr)
+	run("commit", "-q", "-a", "-m", "retire\n\nRetires-test: TestRetired — accident per oracle §3")
+	head := run("rev-parse", "HEAD")
+
+	whole, _, err := reportIn(root, base, head, "")
+	if err != nil || len(whole) != 0 {
+		t.Errorf("whole-tree report = %q, %v; want clean (testdata/ is not walked)", whole, err)
+	}
+	scoped, _, err := reportIn(root, base, head, "pkg/testdata/mod/")
+	want := "retired-trailed: pkg/testdata/mod.TestRetired deleted in " + run("rev-parse", "--short", head)
+	if err != nil || len(scoped) != 1 || !strings.HasPrefix(scoped[0], want) {
+		t.Errorf("scoped report has no %q line: %q, %v", want, scoped, err)
+	}
+	for _, bad := range []string{"../x", "/abs", "pkg/none", "."} {
+		if lines, _, err := reportIn(root, base, head, bad); err == nil {
+			t.Errorf("-under %q: %q, want a could-not-check reason", bad, lines)
+		}
 	}
 }
 
@@ -586,12 +654,19 @@ func TestRepoTagsReadAsWritten(t *testing.T) {
 	t.Logf("%d tests read, %d tagged", len(fns), tagged)
 }
 
-// report reads both sides and renders the lines. A non-nil error is a could-not-check reason.
+// report reads both sides of this repository and renders the lines. A non-nil error is a
+// could-not-check reason.
 func report(base, head string) (lines, notes []string, err error) {
 	root, err := repoRoot()
 	if err != nil {
 		return nil, nil, err
 	}
+	return reportIn(root, base, head, "")
+}
+
+// reportIn is report over the repository at root, walking only the subtree under when it is
+// set (scopedTests).
+func reportIn(root, base, head, under string) (lines, notes []string, err error) {
 	baseFS, baseRev, err := tree(root, base)
 	if err != nil {
 		return nil, nil, err
@@ -600,11 +675,11 @@ func report(base, head string) (lines, notes []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	baseTests, err := testledger.Tests(baseFS)
+	baseTests, err := scopedTests(baseFS, under)
 	if err != nil {
 		return nil, nil, fmt.Errorf("base %s: %v", base, err)
 	}
-	headTests, err := testledger.Tests(headFS)
+	headTests, err := scopedTests(headFS, under)
 	if err != nil {
 		return nil, nil, fmt.Errorf("head %s: %v", head, err)
 	}
@@ -643,6 +718,34 @@ func report(base, head string) (lines, notes []string, err error) {
 		notes = append(notes, fmt.Sprintf("note: Verify rows partly unread: %v", rowErr))
 	}
 	return lines, notes, nil
+}
+
+// scopedTests is testledger.Tests over fsys, or, when under is set, over that subtree walked
+// as its own root: the walk skips testdata/ below its root, never the root itself, so a
+// module kept under testdata/ (a rehearsal fixture) is read. Each test's package and file are
+// given back as paths from the tree root, so the lines, the trailer lookup and the oracle and
+// Verify reads stay whole-tree. Without under the walk is unchanged.
+func scopedTests(fsys fs.FS, under string) ([]testledger.TestFunc, error) {
+	if under == "" {
+		return testledger.Tests(fsys)
+	}
+	under = strings.TrimSuffix(filepath.ToSlash(under), "/")
+	if !fs.ValidPath(under) || under == "." {
+		return nil, fmt.Errorf("-under %q is not a slash path below the tree root", under)
+	}
+	if st, err := fs.Stat(fsys, under); err != nil || !st.IsDir() {
+		return nil, fmt.Errorf("-under %q is not a directory in the tree", under)
+	}
+	sub, err := fs.Sub(fsys, under)
+	if err != nil {
+		return nil, err
+	}
+	tests, err := testledger.Tests(sub)
+	for i := range tests {
+		tests[i].Pkg = path.Join(under, tests[i].Pkg)
+		tests[i].File = path.Join(under, tests[i].File)
+	}
+	return tests, err
 }
 
 // tree reads arg as a directory or as a revision (returning its commit id). A name that is
@@ -846,6 +949,45 @@ func TestDecisionBodyShape(t *testing.T) {
 	}
 	if testledger.DecisionBody(nil) != "" {
 		t.Error("zero residue rows render an ask")
+	}
+}
+
+// TestResidueAskShape pins the body the runbook prescribes: the class line, DecisionBody once,
+// an `### Evidence` fence holding the evidence whole, and a fork-test block that keeps the
+// filing on `needs-decision` (caught-by: nothing, no subject). That `deskfile new` files it is
+// pinned beside the gate itself (cmd/deskfile, TestResidueAskFilesOnNeedsDecision).
+func TestResidueAskShape(t *testing.T) {
+	rows := []testledger.TriageRow{{Test: "TestCharA", Verdict: "unknown", Reason: "observes A", MapsTo: "none"}}
+	const class = "Class issue #1: class: example — a refused attempt is counted"
+	evidence := "$ grep -c x f\n```inner fence```\n1"
+	body, err := testledger.ResidueAsk(class, rows, evidence)
+	if err != nil {
+		t.Fatalf("ResidueAsk: %v", err)
+	}
+	if !strings.HasPrefix(body, class+"\n\n"+testledger.DecisionBody(rows)) {
+		t.Errorf("ask does not open with the class line, then DecisionBody:\n%s", body)
+	}
+	for _, s := range []string{
+		"\n### Evidence\n\n````\n" + evidence + "\n````\n",
+		"\n### Fork test\n\noption: A — ", "\noption: B — ", "\ndefault: A\n",
+		"\ncaught-by: nothing — ", "\nruled-check: Residue over the oracle's §3 table → 1 row(s) ",
+	} {
+		if !strings.Contains(body, s) {
+			t.Errorf("ask lacks %q:\n%s", s, body)
+		}
+	}
+	if strings.Count("\n"+body, "\n## Question ") != 1 || strings.Contains(body, "\nsubject:") {
+		t.Errorf("ask has a second question or a subject line:\n%s", body)
+	}
+	if b, err := testledger.ResidueAsk(class, nil, evidence); b != "" || err != nil {
+		t.Errorf("zero rows: %q, %v; want no ask", b, err)
+	}
+	for name, in := range map[string][2]string{
+		"no class": {"", evidence}, "two-line class": {class + "\nmore", evidence}, "no evidence": {class, " \n"},
+	} {
+		if b, err := testledger.ResidueAsk(in[0], rows, in[1]); b != "" || err == nil {
+			t.Errorf("%s: rendered %q, want an error", name, b)
+		}
 	}
 }
 
