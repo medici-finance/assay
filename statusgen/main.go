@@ -648,7 +648,11 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	// cell. Transition-scoped like unrunGateChecks below: only a closure
 	// this branch made is a PROBLEM. See witnessgate.go.
 	wgProblems, wgNotices := witnessGateChecks(root, checkStreams)
-	problems = append(problems, protectedClosureProblems(checkStreams)...)
+	// On a fork pull_request run only, the unbound-verifier could-not-check on a
+	// brief the diff does not touch is a NOTICE (protectedforkscope.go, #8726).
+	pcProblems, pcNotices := scopedClosureProblems(root, checkStreams)
+	problems = append(problems, pcProblems...)
+	notices = append(notices, pcNotices...)
 	problems = append(problems, wgProblems...)
 	notices = append(notices, wgNotices...)
 	// Missing EXECUTION WITNESS, but only for closures THIS branch makes: a
