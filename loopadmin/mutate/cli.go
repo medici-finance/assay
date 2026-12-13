@@ -53,7 +53,7 @@ type cliEnv struct {
 // mutation) and report a failure as before.
 func gateMain(o options, _, stderr io.Writer) int {
 	if err := run(o.Map, o.Test); err != nil {
-		fmt.Fprintln(stderr, "mutate:", err)
+		_, _ = fmt.Fprintln(stderr, "mutate:", err)
 		return 1
 	}
 	return 0
@@ -89,7 +89,7 @@ func runCLI(args []string, stdout, stderr io.Writer, env cliEnv) int {
 	if errors.As(err, &ee) {
 		return ee.code
 	}
-	fmt.Fprintf(stderr, "mutate: %v\nRun 'mutate --help' for usage.\n", err)
+	_, _ = fmt.Fprintf(stderr, "mutate: %v\nRun 'mutate --help' for usage.\n", err)
 	return exitUsage
 }
 
@@ -125,7 +125,7 @@ func newRootCmd(env cliEnv) *cobra.Command {
 	root.RunE = func(cmd *cobra.Command, _ []string) error {
 		v, err := s.resolve(env.lookupEnv)
 		if err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "mutate: %v\n", err)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "mutate: %v\n", err)
 			return exitError{exitUsage}
 		}
 		if env.observe != nil {

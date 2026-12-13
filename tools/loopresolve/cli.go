@@ -54,15 +54,15 @@ type cliEnv struct {
 func resolveMain(o options, stdout, stderr io.Writer) int {
 	f, err := schema.Load(o.Cells)
 	if err != nil {
-		fmt.Fprintf(stderr, "loopresolve: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "loopresolve: %v\n", err)
 		return exitBadFile
 	}
 	out, err := Resolve(f, o.Cell, o.Role, o.Prefix)
 	if err != nil {
-		fmt.Fprintf(stderr, "loopresolve: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "loopresolve: %v\n", err)
 		return exitUsage
 	}
-	fmt.Fprint(stdout, out)
+	_, _ = fmt.Fprint(stdout, out)
 	return exitOK
 }
 
@@ -99,7 +99,7 @@ func runCLI(args []string, stdout, stderr io.Writer, env cliEnv) int {
 	if errors.As(err, &ee) {
 		return ee.code
 	}
-	fmt.Fprintf(stderr, "loopresolve: %v\nRun 'loopresolve --help' for usage.\n", err)
+	_, _ = fmt.Fprintf(stderr, "loopresolve: %v\nRun 'loopresolve --help' for usage.\n", err)
 	return exitUsage
 }
 
@@ -137,7 +137,7 @@ func newRootCmd(env cliEnv) *cobra.Command {
 	root.RunE = func(cmd *cobra.Command, _ []string) error {
 		v, err := s.resolve(env.lookupEnv)
 		if err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "loopresolve: %v\n", err)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "loopresolve: %v\n", err)
 			return exitError{exitUsage}
 		}
 		if env.observe != nil {
@@ -147,8 +147,8 @@ func newRootCmd(env cliEnv) *cobra.Command {
 		// Required, as before: absent and empty are both missing, and refused before
 		// cells.yaml is opened.
 		if o.Cells == "" || o.Cell == "" || o.Role == "" {
-			fmt.Fprintln(cmd.ErrOrStderr(), usageLine)
-			fmt.Fprint(cmd.ErrOrStderr(), cmd.Flags().FlagUsages())
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), usageLine)
+			_, _ = fmt.Fprint(cmd.ErrOrStderr(), cmd.Flags().FlagUsages())
 			return exitError{exitUsage}
 		}
 		return exitWith(env.resolve(o, cmd.OutOrStdout(), cmd.ErrOrStderr()))

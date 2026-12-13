@@ -87,13 +87,13 @@ func checkMain(o options, stdout, stderr io.Writer) int {
 	cfgPath := filepath.Join(o.Root, "freshness.yaml")
 	data, err := os.ReadFile(cfgPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "freshness: cannot read %s: %v\n", cfgPath, err)
+		_, _ = fmt.Fprintf(stderr, "freshness: cannot read %s: %v\n", cfgPath, err)
 		return 2
 	}
 
 	var cfg config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		fmt.Fprintf(stderr, "freshness: cannot parse %s: %v\n", cfgPath, err)
+		_, _ = fmt.Fprintf(stderr, "freshness: cannot parse %s: %v\n", cfgPath, err)
 		return 2
 	}
 
@@ -101,7 +101,7 @@ func checkMain(o options, stdout, stderr io.Writer) int {
 	if len(o.Only) > 0 {
 		artifacts, err = selectOnly(cfg.Artifacts, o.Only)
 		if err != nil {
-			fmt.Fprintf(stderr, "freshness: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "freshness: %v\n", err)
 			return 2
 		}
 	}
@@ -110,14 +110,14 @@ func checkMain(o options, stdout, stderr io.Writer) int {
 	if o.AsOf != "" {
 		today, err = time.Parse("2006-01-02", o.AsOf)
 		if err != nil {
-			fmt.Fprintf(stderr, "freshness: invalid --as-of date %q: %v\n", o.AsOf, err)
+			_, _ = fmt.Fprintf(stderr, "freshness: invalid --as-of date %q: %v\n", o.AsOf, err)
 			return 2
 		}
 	}
 
 	absRoot, err := filepath.Abs(o.Root)
 	if err != nil {
-		fmt.Fprintf(stderr, "freshness: cannot resolve root: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "freshness: cannot resolve root: %v\n", err)
 		return 2
 	}
 
@@ -129,7 +129,7 @@ func checkMain(o options, stdout, stderr io.Writer) int {
 			status = "STALE"
 			anyStale = true
 		}
-		fmt.Fprintf(stdout, "%s  %s  %s\n", status, a.Path, reason)
+		_, _ = fmt.Fprintf(stdout, "%s  %s  %s\n", status, a.Path, reason)
 
 		for _, c := range a.Claims {
 			cStale, cReason := checkClaim(a, c, today, absRoot)
@@ -138,7 +138,7 @@ func checkMain(o options, stdout, stderr io.Writer) int {
 				cStatus = "STALE"
 				anyStale = true
 			}
-			fmt.Fprintf(stdout, "  %s  claim %q  %s\n", cStatus, c.Anchor, cReason)
+			_, _ = fmt.Fprintf(stdout, "  %s  claim %q  %s\n", cStatus, c.Anchor, cReason)
 		}
 	}
 

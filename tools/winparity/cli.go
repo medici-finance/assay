@@ -53,7 +53,7 @@ type cliEnv struct {
 func checkMain(o options, stdout, stderr io.Writer) int {
 	fi, err := os.Stat(o.Root)
 	if err != nil || !fi.IsDir() {
-		fmt.Fprintf(stderr, "winparity: --root %q is not a directory\n", o.Root)
+		_, _ = fmt.Fprintf(stderr, "winparity: --root %q is not a directory\n", o.Root)
 		return exitUsage
 	}
 	if Check(o.Root, stdout) {
@@ -92,7 +92,7 @@ func runCLI(args []string, stdout, stderr io.Writer, env cliEnv) int {
 	if errors.As(err, &ee) {
 		return ee.code
 	}
-	fmt.Fprintf(stderr, "winparity: %v\nRun 'winparity --help' for usage.\n", err)
+	_, _ = fmt.Fprintf(stderr, "winparity: %v\nRun 'winparity --help' for usage.\n", err)
 	return exitUsage
 }
 
@@ -126,7 +126,7 @@ func newRootCmd(env cliEnv) *cobra.Command {
 	root.RunE = func(cmd *cobra.Command, _ []string) error {
 		v, err := s.resolve(env.lookupEnv)
 		if err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "winparity: %v\n", err)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "winparity: %v\n", err)
 			return exitError{exitUsage}
 		}
 		if env.observe != nil {
