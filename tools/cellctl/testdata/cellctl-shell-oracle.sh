@@ -2307,7 +2307,7 @@ scrubbed_desk_launch(){
   scrubbed_compose_env "$role" "$harness" "$session"
   local -a argv=()
   if [[ "$harness" == "codex" ]]; then
-    argv=(codex --sandbox danger-full-access -C "$wt" -m "$model" "$(oracle_codex_prompt "$role")")
+    argv=(codex --sandbox workspace-write -C "$wt" -m "$model" "$(oracle_codex_prompt "$role")")
   else
     argv=(claude --name "$session" --model "$model" "/assay:$role")
   fi
@@ -2538,7 +2538,7 @@ cmd_desk(){
       fi
       local -a scr_argv=()
       if [[ "$harness" == "codex" ]]; then
-        scr_argv=(codex --sandbox danger-full-access -C "$wt" -m "$model" "$(oracle_codex_prompt "$role")")
+        scr_argv=(codex --sandbox workspace-write -C "$wt" -m "$model" "$(oracle_codex_prompt "$role")")
       else
         scr_argv=(claude --name "$session" --model "$model" "/assay:$role")
       fi
@@ -2714,7 +2714,7 @@ cmd_smoke(){
   fi
   if [[ "${DRY_RUN:-0}" == "1" ]]; then
     echo "[dry-run] cell=$CELL kind=scrubbed smoke harness=$harness model=$model"
-    scrubbed_print_plan "$CELL_REPO" "${argv[@]}"
+    scrubbed_print_plan "$CELL_HOME" "${argv[@]}"
     return 0
   fi
   echo "[smoke] resolved model=$model harness=$harness (read-only, tool-free, one shot)"

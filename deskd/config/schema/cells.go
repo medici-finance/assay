@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"github.com/medici-finance/assay/deskd/internal/humanid"
+	"io"
 	"os"
 	"regexp"
 	"strings"
@@ -587,13 +588,20 @@ func Load(path string) (*File, error) {
 	return Parse(data)
 }
 
-// Parse strictly decodes and validates cells.yaml content.
+// Parse strictly decodes and validates a single cells.yaml document.
 func Parse(data []byte) (*File, error) {
 	var f File
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true) // unknown fields are errors
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("parse: %w", err)
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err != nil {
+			return nil, fmt.Errorf("parse: invalid trailing YAML: %w", err)
+		}
+		return nil, fmt.Errorf("parse: cells.yaml must contain exactly one YAML document")
 	}
 	if err := f.Validate(); err != nil {
 		return nil, err

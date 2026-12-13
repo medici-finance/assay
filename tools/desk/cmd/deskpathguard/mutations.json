@@ -24,6 +24,18 @@
       "file": "cmd/deskpathguard/check.go",
       "old": "\t\tif kind == deskkit.TargetIssue {",
       "new": "\t\tif false && kind == deskkit.TargetIssue {"
+    },
+    {
+      "name": "Rename evaluation omits the previous path",
+      "file": "cmd/deskpathguard/check.go",
+      "old": "[]string{f.Filename, f.PreviousFilename}",
+      "new": "[]string{f.Filename}"
+    },
+    {
+      "name": "The original brief looks for hunks under its old name",
+      "file": "cmd/deskpathguard/check.go",
+      "old": "verifySectionTouched(diffText, f.Filename)",
+      "new": "verifySectionTouched(diffText, path)"
     }
   ]
 }

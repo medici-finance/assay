@@ -201,6 +201,11 @@ type witness struct {
 	// naming the recorded read-set file, or `(reads could-not-check: <why>)`.
 	// "" (a row that did not execute) adds nothing.
 	Reads string
+	// Rule is a `holds rule` row's resolution (ruleverify.go): the register
+	// commit, the cited reference, the rule's check or `judged=prose`, and a
+	// digest of its statement, as Result-cell tokens. "" for every other row,
+	// which then renders byte-identical.
+	Rule string
 	// Rule51 is the rule-51 lane's stamp (rule51.go): the tokens `verifyrun
 	// --rule51` writes into the Result cell of an in-class row whose offline
 	// run failed. "" for every other row, which then renders byte-identical.
@@ -229,6 +234,9 @@ func (w witness) row() string {
 	}
 	if w.Sandbox != "" {
 		result += " sandbox=" + w.Sandbox
+	}
+	if w.Rule != "" {
+		result += " " + w.Rule
 	}
 	if w.Rule51 != "" {
 		result += " " + w.Rule51
@@ -726,6 +734,10 @@ type shellPlan struct {
 	// runWitnessesSandboxed sets for each row.
 	inherited   []string
 	rowDeclared []string
+	// rules is the DECISIONS register at the run's register commit, read once
+	// when a selected row cites a rule (ruleverify.go). nil makes every
+	// `holds rule` row could-not-check.
+	rules *ruleRegister
 }
 
 // admittedScrubbedNote is the could-not-run note for an admitted row that
@@ -1917,6 +1929,19 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 			})
 			continue
 		}
+		// A `holds rule` row (ruleverify.go) is never run as written: verifyrun
+		// resolves the cited rule against the register at the run's register
+		// commit and runs only that rule's Go test, or refuses it.
+		if _, cites := holdsRuleExpect(r.Expect); cites {
+			rw := runRuleRow(plan, sandbox, refused, root, r, timeout)
+			out = append(out, witness{
+				ID: r.ID, Command: r.Command, State: rw.state, Exit: rw.exit,
+				OutHash: hashOutput(rw.output), Date: date, Runner: runner,
+				RunnerSource: runnerSource, Tree: tree, Sandbox: rw.sandbox,
+				Rule: rw.tokens, Note: rw.note,
+			})
+			continue
+		}
 		var res runResult
 		// The recorder target, when the run has one, is narrowed to this row:
 		// its read set names the row's ID and command digest.
@@ -2161,6 +2186,12 @@ func checkWitnesses(verifySection, evidenceSection string) []checkFinding {
 		default:
 			switch witnessStateOf(latest) {
 			case statePass:
+				// A `holds rule` row's pass counts only when its witness
+				// records the resolved rule (ruleverify.go).
+				if ok, why := ruleWitnessCredit(r.Expect, latest); !ok {
+					out = append(out, checkFinding{r.ID, stateCouldNotRun, why})
+					break
+				}
 				// A pass recorded (by an older binary) on a row now flagged
 				// prose-led (#1808 review A2) measured the mention, not a check:
 				// verifyrun would not run it today, so the pass proves nothing.
@@ -2304,6 +2335,7 @@ Usage:
   statusgen verifyrun --brief <path> [--dry-run] [--timeout <dur>] [--root <dir>] [--sandbox <mode>]
   statusgen verifyrun --brief <path> --fail-first [--base <rev>] [--delivering-commit <rev>] [--dry-run]
   statusgen verifyrun --brief <path> --rows <id>[,<id>...] [any run flags above or below]
+  statusgen verifyrun --brief <path> --register-commit <40 hex> [any run flags above]
   statusgen verifyrun --check <path>
   statusgen verifyrun --open-bracket --root <home> --brief <path> --out <receipt>
   statusgen verifyrun --sandbox=container-netns --brief <path> --admission-receipt <receipt>
@@ -2319,7 +2351,14 @@ one witness row per Verify row to the brief's ` + "`## Evidence`" + ` section:
   | 1 | ` + "`go test ./...`" + ` | pass exit=0 | sha256:6f1a0b3c9d22 | 2026-08-13 | human:alex @ b988d175ab12 |
 
 Flags:
-  --brief <path>    brief file whose Verify table to run (or pass the path positionally)
+  --brief <path>    brief file whose Verify table to run (or pass the path positionally).
+                    With --root, a relative path resolves against --root, never
+                    the working directory; the bracket's steps resolve a
+                    cross-repository tracking brief the same way. A
+                    cross-repository host run reads the tracking brief its
+                    admission names. With no --root, a verifier-admitted run
+                    reads the brief its admission checked. A verifier-admitted
+                    run refuses a spelling that does not open that brief
   --check           audit an existing witness table; runs nothing. It always audits
                     the whole Verify table (the last witness per row wins),
                     whatever --rows earlier runs used
@@ -2593,6 +2632,21 @@ Flags:
                     first parent is the base, and the Base cell records
                     ` + "`· delivering=<sha>`" + `; the lint checks both again (#2721).
                     Refused on a cross-repository run, which does not bind it
+  --register-commit <40 hex>  the trunk commit whose DECISIONS register a
+                    ` + "`holds rule <DR-id>/<rule-id>`" + ` row is resolved against
+                    (default: the tip of refs/remotes/origin/main). It must be on
+                    that branch. Such a row's Command cell is the reference itself
+                    and never runs: verifyrun runs only the rule's check, a Go test
+                    ` + "`<pkg/path>:<TestName>`" + `, as ` + "`go test -json -count=1 -run ^<TestName>$`" + `
+                    in the package's module, with no shell. A rule that cannot be
+                    resolved, is lint-red, superseded, on a supersedes cycle or
+                    edited in place on trunk is refused (could-not-run, nothing
+                    ran); a ` + "`judged: prose`" + ` rule is could-not-run, needing the
+                    verifier's judgement. The Result cell records register=,
+                    rule=, check= or judged=prose, and statement=sha256:<12>.
+                    Not with --check, --in-container, --sandbox container-netns or
+                    the bracket steps; a container or cross-repository run records
+                    every such row could-not-run
   --env-file <path> role env-file forwarded to the container as --env-file (the
                     PATH only; its contents are never read or logged). Defaults to
                     the ASSAY_VERIFY_ENV_FILE environment variable. Omit for offline.
@@ -2649,7 +2703,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// Letting the package print it would emit it twice on `--help` — once here
 	// and once from the ErrHelp branch below.
 	fs.Usage = func() {}
-	briefPath := fs.String("brief", "", "brief file whose Verify table to run")
+	briefPath := fs.String("brief", "", "brief file whose Verify table to run; with --root, a relative path resolves against --root, not the working directory")
 	sourceAcceptance := fs.Bool("source-acceptance", false, "open a protected bracket with the Verify table supplied by admitted source")
 	transitionRecord := fs.String("acceptance-record", "", "coordinate-only protected record or transition descriptor; host or closed container-netns bracket; host transitions require --acceptance-forge")
 	checkMode := fs.Bool("check", false, "audit an existing witness table instead of running anything")
@@ -2682,6 +2736,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	bracketDigestMode := fs.Bool("bracket-digest", false, "read-only: check every Admission-Bracket line of --witness <file> against the digest of its span, one line per bracket")
 	rule51Mode := fs.Bool("rule51", false, "rule-51 lane: an admitted host run also runs `--lint --acceptance-forge` for each repo-wide lint row the offline run recorded red, and stamps that row's witness with the result")
 	rowsFlag := fs.String("rows", "", "comma-separated Verify row IDs (the # column) to run and record; every other row is reported not selected")
+	registerCommit := fs.String("register-commit", "", "the 40-hex trunk commit whose DECISIONS register a `holds rule` row is resolved against (default: the tip of "+ruleTrunkRef+")")
 	// --help is handled by ContinueOnError returning flag.ErrHelp; print the
 	// usage and exit 0, because asking for help is not an error.
 	if err := fs.Parse(args); err != nil {
@@ -2698,6 +2753,14 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	}
 	if *rule51Mode && (*checkMode || *inContainer || *sandbox == sandboxContainerNetns || *openBracket || *closeBracket || *bracketDigestMode) {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --rule51 runs rows in the host lane only: it does not combine with --check, --in-container, --sandbox "+sandboxContainerNetns+" or the bracket steps; no row ran")
+		return verifyrunExitUsageError
+	}
+	if *registerCommit != "" && (*checkMode || *inContainer || *sandbox == sandboxContainerNetns || *openBracket || *closeBracket || *bracketDigestMode) {
+		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --register-commit applies to a host row run only: it does not combine with --check, --in-container, --sandbox "+sandboxContainerNetns+" or the bracket steps; no row ran")
+		return verifyrunExitUsageError
+	}
+	if *registerCommit != "" && !registerCommitRe.MatchString(*registerCommit) {
+		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --register-commit takes a full 40-hex lowercase commit id; no row ran")
 		return verifyrunExitUsageError
 	}
 	if *baseLog != "" && (!*failFirstMode || *checkMode || *inContainer || *openBracket || *closeBracket || *bracketDigestMode) {
@@ -2848,11 +2911,16 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --history-pack applies only to a container-netns --fail-first execution")
 		return verifyrunExitUsageError
 	}
+	path := *briefPath
+	if path == "" && fs.NArg() > 0 {
+		path = fs.Arg(0)
+	}
+	// A relative --brief resolves against --root, never the working directory,
+	// here, once, for every mode that reads it (#4396). The host admission is
+	// asked about the brief as named, and resolves a relative one itself.
+	named := path
+	path = briefAgainstRoot(*rootDir, path)
 	if *openBracket || *closeBracket || *openOut != "" {
-		path := *briefPath
-		if path == "" && fs.NArg() > 0 {
-			path = fs.Arg(0)
-		}
 		hostStep := "statusgen verifyrun: --open-bracket and --close-bracket are host steps around a container run; they run no rows and take no --sandbox, --container-image-digest, --check, --dry-run, --fail-first or --in-container"
 		switch {
 		case *openBracket && *closeBracket:
@@ -2916,10 +2984,6 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		return verifyrunExitUsageError
 	}
 
-	path := *briefPath
-	if path == "" && fs.NArg() > 0 {
-		path = fs.Arg(0)
-	}
 	if path == "" {
 		fmt.Fprint(stderr, verifyrunUsage)
 		return verifyrunExitUsageError
@@ -2993,10 +3057,24 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			admissionRoot = repoRootFor(path)
 		}
 		var admissionErr error
-		attestation, path, admittedHome, npmStaging, admissionErr = verifierAdmission(admissionRoot, path)
+		var admittedBrief string
+		attestation, admittedBrief, admittedHome, npmStaging, admissionErr = verifierAdmission(admissionRoot, named)
 		if admissionErr != nil {
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun:", admissionErr)
 			return verifyrunExitCouldNot
+		}
+		// Rows are read from the brief admission checked: the tracking brief a
+		// cross-repository admission names, else the brief as named under the
+		// admission root, refused when that does not open the checked file.
+		switch {
+		case admittedHome != "":
+			path = admittedBrief
+		case attestation != "":
+			path = briefAgainstRoot(admissionRoot, named)
+			if !readsAdmittedBrief(admissionRoot, named, path) {
+				_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: refusing --brief %s: under the root %s it does not open the brief admission checked. No row ran\n", named, admissionRoot)
+				return verifyrunExitCouldNot
+			}
 		}
 		// A cross-repository admission has moved path to the tracking checkout,
 		// so the row root is never derived from it: it is the admitted
@@ -3077,7 +3155,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	}
 
 	if *checkMode {
-		return runVerifyrunCheck(path, verify, evidence, stdout)
+		return runVerifyrunCheck(path, verify, evidence, rowRoot(), stdout)
 	}
 
 	root := rowRoot()
@@ -3238,6 +3316,21 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			}
 		}
 		plan.readCred = runCred
+	}
+	// A `holds rule` row (ruleverify.go) resolves its rule against the register
+	// at one trunk commit, read once here, and only when a selected row cites
+	// a rule. A container run and a cross-repository run never read one: their
+	// rows run in a tree whose trunk history is not the brief's, so every such
+	// row is could-not-check there.
+	if rowsCiteRules(rows) {
+		switch {
+		case netnsContainer:
+			plan.rules = &ruleRegister{err: "a container run does not read the register; run this row on the host"}
+		case admittedHome != "":
+			plan.rules = &ruleRegister{err: "a cross-repository run's rows run in the deliverable home, which does not hold the brief's register"}
+		default:
+			plan.rules = loadRuleRegister(root, *registerCommit)
+		}
 	}
 	// Fail-first (verify-integrity/03): the base run comes FIRST, on its own
 	// checkout, so the head run below is the ordinary run, unchanged.
@@ -3499,7 +3592,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 }
 
 // runVerifyrunCheck is the `--check` half: audit, never execute.
-func runVerifyrunCheck(path, verify, evidence string, stdout *os.File) int {
+func runVerifyrunCheck(path, verify, evidence, root string, stdout *os.File) int {
 	// The audit does not run the lint, so it refuses an unterminated `<!--`
 	// itself (#1939) rather than report rows the rendered page may hide.
 	findings, refusal := closureWitnesses(verify, evidence, path)
@@ -3507,6 +3600,10 @@ func runVerifyrunCheck(path, verify, evidence string, stdout *os.File) int {
 		fmt.Fprintf(stdout, "%s: refused — %s\n", path, refusal)
 		return verifyrunExitCouldNot
 	}
+	// A passing `holds rule` row is re-derived from the register at the commit
+	// its witness records (ruleverify.go); one that does not re-derive is
+	// could-not-run.
+	rederiveRuleWitnesses(root, verify, evidence, findings)
 	if len(findings) == 0 {
 		fmt.Fprintf(stdout, "%s: no Verify rows to check\n", path)
 		return verifyrunExitCouldNot

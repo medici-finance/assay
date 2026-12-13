@@ -40,11 +40,8 @@ func sgBrief(version, evidence string) []byte {
 	return []byte(fm + "---\n\n# Brief 18\n\n## Evidence\n\n" + evidence + "\n## Review\n")
 }
 
-// The Evidence landing itself refuses a ruling
-// that does not name this brief's exact subject, and Evidence that names another
-// revision, before and after staging the write.
-// regression: #7088
-func TestEvidenceRulingSubjectGate(t *testing.T) {
+func sgRoot(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "docs", "streams"), 0o755); err != nil {
 		t.Fatal(err)
@@ -53,13 +50,49 @@ func TestEvidenceRulingSubjectGate(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "docs", "streams", "graph-repos.yaml"), []byte(reg), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prev := rulingHumansFn
-	rulingHumansFn = func() map[string]string { return map[string]string{"example": "example-human"} }
-	t.Cleanup(func() { rulingHumansFn = prev })
+	return root
+}
 
+// Exercise the landing's production roster read. The fixture maps alex to
+// ada:2001. The comment ID is a separate value even on the same issue.
+// regression: #8752
+func TestEvidenceRulingAccountID(t *testing.T) {
+	root := sgRoot(t)
+	fr := deskkit.ForgeRepo{Owner: "example-org", Name: "example-repo"}
+	content := sgBrief("1", "")
+	for _, tc := range []struct {
+		name string
+		id   int64
+		want int
+	}{
+		{"same account", 2001, deskkit.ExitOK},
+		{"different account", 2002, deskkit.ExitRefused},
+		{"comment ID is not an account ID", 9001, deskkit.ExitRefused},
+		{"no author ID", 0, deskkit.ExitUnverifiable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &subjectForge{
+				comments: []deskkit.Comment{{DatabaseID: 9001, Author: deskkit.Account{Login: "AdA", Type: "User", ID: tc.id},
+					Body: "Option 1.", CreatedAt: sgCreated, UpdatedAt: sgCreated}},
+				issue: &deskkit.Issue{Number: 41, Body: "<!-- decision-gate: example:ex:sdlc:18 -->"},
+			}
+			err := rulingSubjectGateAt(f, fr, root, sgTarget, content, content)
+			if got := deskkit.ExitCodeOf(err); got != tc.want {
+				t.Fatalf("got exit %d (%v), want %d", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// The Evidence landing itself refuses a ruling
+// that does not name this brief's exact subject, and Evidence that names another
+// revision, before and after staging the write.
+// regression: #7088
+func TestEvidenceRulingSubjectGate(t *testing.T) {
+	root := sgRoot(t)
 	forge := func(comment string) *subjectForge {
 		return &subjectForge{
-			comments: []deskkit.Comment{{DatabaseID: 9001, Author: deskkit.Account{Login: "example-human", Type: "User"},
+			comments: []deskkit.Comment{{DatabaseID: 9001, Author: deskkit.Account{Login: "ada", ID: 2001, Type: "User"},
 				Body: comment, CreatedAt: sgCreated, UpdatedAt: sgCreated}},
 			issue: &deskkit.Issue{Number: 41, Body: "Decision.\n\n<!-- decision-gate: example:ex:sdlc:18 -->\n"},
 		}

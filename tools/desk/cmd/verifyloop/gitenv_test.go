@@ -159,11 +159,21 @@ func TestLandingGitEnv(t *testing.T) {
 // send the add to another repository, and leave the remove's registration behind.
 func TestDetachedWtGitEnv(t *testing.T) {
 	work, _ := durableFixture(t)
+	if runtime.GOOS != "windows" {
+		alias := filepath.Join(t.TempDir(), "temp")
+		if err := os.Symlink(t.TempDir(), alias); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("TMPDIR", alias)
+	}
 	head := gitT(t, work, "rev-parse", "HEAD")
 	inheritBadGitEnv(t)
 	dir, cleanup, err := gitDetachedWorktree(loopengine.Item{ID: "example/01", TargetSHA: head, Payload: map[string]string{"root": work}})
 	if err != nil {
 		t.Fatalf("detached worktree add: %v", err)
+	}
+	if physical, err := filepath.EvalSymlinks(dir); err != nil || physical != dir {
+		t.Fatalf("detached worktree is not physical: %s (%v)", dir, err)
 	}
 	if got := gitT(t, dir, "rev-parse", "HEAD"); got != head {
 		t.Fatalf("detached worktree HEAD = %s, want %s", got, head)

@@ -7,15 +7,15 @@ import (
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
 
-// forge_test.go — a minimal deskkit.Forge double for the two READ verbs: `read`'s two calls
-// (GetIssueTyped of the PR, ListComments) and `sweep`'s one (ListOpenChanges). Embedding deskkit.Forge
+// forge_test.go — a minimal deskkit.Forge double for the preflight and read verbs:
+// (GetIssueTyped of the PR, ListCommentsTyped) and `sweep`'s one (ListOpenChanges). Embedding deskkit.Forge
 // (nil) means any OTHER method panics if it is ever reached — which is the point: the read
 // verbs must never touch anything but these three, and never shell out to `gh` at all
 // (#984, #1123).
 type stubForge struct {
 	deskkit.Forge
 	labels       []string
-	comments     []string
+	comments     []deskkit.Comment
 	failIssue    error
 	failComments error
 
@@ -37,15 +37,14 @@ func (s *stubForge) GetIssueTyped(fr deskkit.ForgeRepo, n int, kind deskkit.Targ
 	return &deskkit.Issue{Number: n, Labels: s.labels}, nil
 }
 
-func (s *stubForge) ListComments(fr deskkit.ForgeRepo, n int) ([]deskkit.Comment, error) {
+func (s *stubForge) ListCommentsTyped(fr deskkit.ForgeRepo, n int, kind deskkit.TargetKind) ([]deskkit.Comment, error) {
+	if kind != deskkit.TargetChange {
+		return nil, deskkit.Unverifiable("expected PR comments", nil)
+	}
 	if s.failComments != nil {
 		return nil, s.failComments
 	}
-	out := make([]deskkit.Comment, 0, len(s.comments))
-	for _, b := range s.comments {
-		out = append(out, deskkit.Comment{Body: b})
-	}
-	return out, nil
+	return s.comments, nil
 }
 
 func (s *stubForge) ListOpenChanges(fr deskkit.ForgeRepo) (*deskkit.OpenChanges, error) {
@@ -60,15 +59,15 @@ func (s *stubForge) ListOpenChanges(fr deskkit.ForgeRepo) (*deskkit.OpenChanges,
 // desktoken/mint path runs — the same shortcut deskclose's own tests take (stubRemote.install).
 func installStubForge(t *testing.T, sf *stubForge) {
 	t.Helper()
-	installForge(t, func(repo string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+	installForge(t, func(repo string) (deskkit.Forge, deskkit.ForgeResolution, error) {
 		owner, name, _ := strings.Cut(repo, "/")
-		return sf, deskkit.ForgeRepo{Owner: owner, Name: name}, nil
+		return sf, deskkit.ForgeResolution{Repo: deskkit.ForgeRepo{Owner: owner, Name: name}, Kind: deskkit.ForgeGitHub}, nil
 	})
 }
 
 // installForge substitutes the whole resolver, so a case can hand back a REAL backend
 // (a deskkit.GitLabForge pointed at an httptest instance) rather than a double.
-func installForge(t *testing.T, fn func(string) (deskkit.Forge, deskkit.ForgeRepo, error)) {
+func installForge(t *testing.T, fn func(string) (deskkit.Forge, deskkit.ForgeResolution, error)) {
 	t.Helper()
 	old := forgeForFn
 	forgeForFn = fn
@@ -79,8 +78,7 @@ func installForge(t *testing.T, fn func(string) (deskkit.Forge, deskkit.ForgeRep
 // be resolved (or whose token cannot be minted) presents to a verb.
 func installForgeError(t *testing.T, err error) {
 	t.Helper()
-	installForge(t, func(repo string) (deskkit.Forge, deskkit.ForgeRepo, error) {
-		owner, name, _ := strings.Cut(repo, "/")
-		return nil, deskkit.ForgeRepo{Owner: owner, Name: name}, err
+	installForge(t, func(repo string) (deskkit.Forge, deskkit.ForgeResolution, error) {
+		return nil, deskkit.ForgeResolution{}, err
 	})
 }

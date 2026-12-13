@@ -3,10 +3,12 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -18,6 +20,10 @@ type SessionID string
 
 // Opts configures Spawn and the negotiated ACP session.
 type Opts struct {
+	// CleanEnv supplies only Env to the child. ReadOnlyFS denies all
+	// fs/write callbacks, including those issued before the first prompt.
+	CleanEnv   bool
+	ReadOnlyFS bool
 	// Dir is the working directory of the spawned agent PROCESS itself --
 	// not the session cwd (that's the cwd argument to NewSession).
 	Dir string
@@ -155,7 +161,9 @@ func Spawn(cmd []string, opts Opts) (*Client, error) {
 
 	c := exec.Command(cmd[0], cmd[1:]...)
 	c.Dir = opts.Dir
-	if len(opts.Env) > 0 || len(opts.Unset) > 0 {
+	if opts.CleanEnv {
+		c.Env = append([]string{}, opts.Env...)
+	} else if len(opts.Env) > 0 || len(opts.Unset) > 0 {
 		c.Env = append(withoutEnv(os.Environ(), opts.Unset), opts.Env...)
 	}
 	c.Stderr = opts.Stderr
@@ -430,7 +438,22 @@ func (cl *Client) serveFSRead(params json.RawMessage) (any, *wireError) {
 	if !cl.fsAllowed(SessionID(req.SessionID), req.Path, false) {
 		return nil, &wireError{Code: -32000, Message: fmt.Sprintf("acp: fs/read_text_file refused: %s outside policy", req.Path)}
 	}
-	data, err := os.ReadFile(req.Path)
+	var data []byte
+	var err error
+	if cl.opts.FSRoot != "" {
+		var rel string
+		rel, err = filepath.Rel(cl.opts.FSRoot, req.Path)
+		if err == nil {
+			var root *os.Root
+			root, err = os.OpenRoot(cl.opts.FSRoot)
+			if err == nil {
+				data, err = root.ReadFile(rel)
+				err = errors.Join(err, root.Close())
+			}
+		}
+	} else {
+		data, err = os.ReadFile(req.Path)
+	}
 	if err != nil {
 		return nil, &wireError{Code: -32000, Message: fmt.Sprintf("acp: read failed: %v", err)}
 	}
@@ -442,7 +465,7 @@ func (cl *Client) serveFSWrite(params json.RawMessage) (any, *wireError) {
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, &wireError{Code: -32602, Message: "acp: invalid fs/write_text_file params"}
 	}
-	if !cl.fsAllowed(SessionID(req.SessionID), req.Path, true) {
+	if cl.opts.ReadOnlyFS || !cl.fsAllowed(SessionID(req.SessionID), req.Path, true) {
 		return nil, &wireError{Code: -32000, Message: fmt.Sprintf("acp: fs/write_text_file refused: %s outside policy", req.Path)}
 	}
 	if err := os.WriteFile(req.Path, []byte(req.Content), 0o644); err != nil {

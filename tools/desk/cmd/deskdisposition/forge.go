@@ -1,6 +1,6 @@
 package main
 
-// forge.go — deskdisposition's forge wiring for the two READ verbs, `read` and `sweep`.
+// forge.go — deskdisposition's forge wiring for all three verbs.
 //
 // THE DEFECT (#984). `read` used to shell out to `gh pr view -R <repo> <N> --json
 // labels,comments` under whatever identity `gh` resolved AMBIENTLY. That is fine for a
@@ -19,10 +19,8 @@ package main
 // deskfile's every-verb does) read in process (deskkit.WriteVerbRoleCredential, #5457) and reaches the forge through the resolved
 // deskkit.Forge under that App's custody, via REST (go-gh's client), never `gh`. There is
 // no ambient fallback here either: an empty token is a hard refusal at the custody step,
-// same as every other migrated verb. `set` is UNCHANGED — it still shells to `gh` under the
-// ambient identity, per the tool's original design, because routing a WRITE through the seam
-// changes WHO performs it; only `read` was the authenticated-by-another-tool's-child path
-// this defect was found on.
+// same as every other migrated verb. The preflight for `set` uses the same PR read.
+// The label and comment writes still use the caller's gh identity.
 //
 // `sweep` joined them for a DIFFERENT defect (#1123): shelling `gh pr list` asked GitHub
 // about a repo whichever forge actually serves it, so a GitLab project's queue read as
@@ -98,17 +96,13 @@ var forgeForFn = forgeFor
 // forgeFor mints the session token (once) and resolves the forge serving owner/name. The forge
 // comes from the resolver — the roster binding, else an unambiguous origin host, else a
 // could-not-check refusal.
-func forgeFor(repo string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+func forgeFor(repo string) (deskkit.Forge, deskkit.ForgeResolution, error) {
 	owner, name, _ := strings.Cut(repo, "/")
 	fr := deskkit.ForgeRepo{Owner: owner, Name: name}
 	if ghToken == "" {
 		if merr := mintTokenFn(repo); merr != nil {
-			return nil, fr, merr
+			return nil, deskkit.ForgeResolution{}, merr
 		}
 	}
-	fg, err := deskkit.ForgeFor(fr, mintedRole)
-	if err != nil {
-		return nil, fr, err
-	}
-	return fg, fr, nil
+	return deskkit.ResolveForge(fr, mintedRole)
 }
