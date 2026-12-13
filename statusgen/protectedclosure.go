@@ -154,7 +154,9 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		return refuse(why)
 	}
 	read := func(rev string) (string, error) {
-		b, err := historyGit(dir, "show", "--end-of-options", rev+":./"+file).Output()
+		b, err := memoBlobAt(dir, rev, file, func() ([]byte, error) {
+			return historyGit(dir, "show", "--end-of-options", rev+":./"+file).Output()
+		})
 		if err != nil {
 			return "", err
 		}
@@ -374,7 +376,9 @@ func deliveryCoordinates(dir, delivery, base, original string) (parents []string
 	if !isObjectID(parents[0]) {
 		return nil, "delivery first parent is not an immutable object id"
 	}
-	mainline, err := historyGit(dir, "rev-list", "--first-parent", "--end-of-options", head, "^"+parents[0]).Output()
+	mainline, err := memoFirstParents(dir, head, parents[0], func() ([]byte, error) {
+		return historyGit(dir, "rev-list", "--first-parent", "--end-of-options", head, "^"+parents[0]).Output()
+	})
 	if err != nil {
 		return nil, "cannot read the immutable first-parent delivery history"
 	}
@@ -394,8 +398,21 @@ func deliveryCoordinates(dir, delivery, base, original string) (parents []string
 
 // The lint shares exactly the same original-row audit as the closure verbs.
 // This also refuses malformed or forged markers in a newly asserted closure.
+// It is the unscoped form: every refusal is a PROBLEM.
 func protectedClosureProblems(streams []*Stream) []string {
-	var problems []string
+	problems, _ := protectedClosureScoped(streams, nil)
+	return problems
+}
+
+// scopedClosureProblems is run()'s form. It is protectedClosureProblems except on
+// a fork pull_request run, where the unbound-verifier could-not-check on a brief
+// the pull request's diff does not touch is a NOTICE (protectedforkscope.go).
+// Every other run, and every other refusal, is judged exactly as the unscoped form.
+func scopedClosureProblems(root string, streams []*Stream) (problems, notices []string) {
+	return protectedClosureScoped(streams, newForkProvenanceScope(root, streams))
+}
+
+func protectedClosureScoped(streams []*Stream, scope *forkProvenanceScope) (problems, notices []string) {
 	for _, s := range streams {
 		for _, b := range s.Briefs {
 			if b.Status != "verified" && b.Status != "done" {
@@ -407,6 +424,10 @@ func protectedClosureProblems(streams []*Stream) []string {
 			}
 			findings, refusal := closureWitnesses(art.Verify, art.Evidence, art.Path)
 			if refusal != "" {
+				if scope.untouchedUnbound(s, b, refusal) {
+					notices = append(notices, s.Name+"/"+b.Num+": "+refusal+forkScopeNoticeSuffix)
+					continue
+				}
 				problems = append(problems, s.Name+"/"+b.Num+": "+refusal)
 				continue
 			}
@@ -417,7 +438,7 @@ func protectedClosureProblems(streams []*Stream) []string {
 			}
 		}
 	}
-	return problems
+	return problems, append(notices, scope.notes()...)
 }
 
 // acceptanceChanges describes the exact approved columns from authenticated

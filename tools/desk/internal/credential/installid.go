@@ -138,7 +138,7 @@ func readInstallIDCache(p Paths, now time.Time, appName, owner string) (string, 
 		return "", false
 	}
 	fi, err := os.Stat(path)
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || verifyPrivatePath(path, false, fi) != nil {
 		return "", false
 	}
 	if now.Sub(fi.ModTime()) >= installIDMaxAge {
@@ -166,10 +166,7 @@ func writeInstallIDCache(p Paths, appName, owner, id string) {
 	if !ok {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return
-	}
-	_ = os.WriteFile(path, []byte(id+"\n"), 0o600)
+	_ = WriteTokenCache(path, id+"\n", nil)
 }
 
 // invalidateInstallIDCache removes the entry for (appName, owner) from EVERY directory on
@@ -213,7 +210,7 @@ func probeCachedInstallID(p Paths, now time.Time, role, appName, owner string) (
 				continue
 			}
 			fi, serr := os.Stat(m)
-			if serr != nil || fi.IsDir() || fi.Mode().Perm() != 0o600 {
+			if serr != nil || verifyPrivatePath(m, false, fi) != nil {
 				continue
 			}
 			if now.Sub(fi.ModTime()) >= ReuseWindow {

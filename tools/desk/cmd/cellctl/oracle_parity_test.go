@@ -31,7 +31,8 @@ func TestShellOracleParity(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "bash", suite)
 		cmd.Dir = t.TempDir()
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "CELLCTL_A=" + oracle, "CELLCTL_B=" + impl, "PARITY_ONLY=" + only, "KUBECONFIG=/dev/null"}
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "CELLCTL_A=" + oracle, "CELLCTL_B=" + impl, "PARITY_ONLY=" + only, "KUBECONFIG=/dev/null",
+			"ASSAY_REQUIRE_BWRAP=" + os.Getenv("ASSAY_REQUIRE_BWRAP")}
 		out, err := cmd.CombinedOutput()
 		got := 0
 		if err != nil {
@@ -58,6 +59,8 @@ func TestShellOracleParity(t *testing.T) {
 		{"exit-status", "house/claude/tmux/check", `cat`},
 		{"unknown-set-notice", "k8s/codex/tmux/set", `cat; printf '[set] notice: unexpected extension\n'`},
 		{"second-site", "container/claude/tmux/status", `cat; printf '  ?     could-not-check: labels: unexpected second site\n'`},
+		{"scrubbed-claude-probe", "scrubbed/claude/tmux/check", `sed 's/harness login under the cell home/unexpected probe/'`},
+		{"scrubbed-codex-probe", "scrubbed/codex/tmux/check", `sed 's/codex --version/unexpected probe/'`},
 		{"plan-bytes", "scrubbed/claude/tmux/desk", `awk '$0 == "[plan] env KUBECONFIG=/dev/null" { $0 = "[plan] env KUBECONFIG=wrong" } { print }'`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

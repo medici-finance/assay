@@ -9,9 +9,8 @@ package main
 //
 // The reads authenticate as this session's minted App token, resolved from the loop identity
 // the session presents ($DESK_LOOP), the same custody deskboard's reads use. A session with no
-// resolvable role gets a refusal, which forgeFor returns as an error and the caller renders as a
-// soft miss ("?"/omitted row) — the SAME graceful degradation the former `gh` shell-out gave on
-// any failure. These are READ-only annotations; deskroster mints no token for and performs no
+// resolvable role gets a refusal. A detail read then displays "?" and a list read marks
+// ownership coverage incomplete. These reads mint no token for and perform no
 // forge WRITE, so this changes transport, not the token-custody posture of any write path.
 
 import (

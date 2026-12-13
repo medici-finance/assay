@@ -31,6 +31,7 @@ var scanProblemSites = map[string]string{
 var scanProblemOther = map[string]string{
 	"boardhonesty.go|v":          "a flip verdict's problems name board rows and PRs",
 	"boardhonesty.go|h":          "a held row's problems name board rows and PRs",
+	"recordowed.go|v":            "a flip verdict's problems name board rows and PRs",
 	"reconcile.go|h":             "a held row's problems name board rows and PRs",
 	"projectobligations.go|res":  "obligation findings name source revisions",
 	"topology.go|rep":            "topology findings name tracked files and refs",
