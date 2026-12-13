@@ -155,7 +155,7 @@ func landAsDraft(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug string, in des
 		if open := deskkit.SameRepoChangesOnBranch(cl.Changes, side); len(open) > 0 {
 			ac.successResult = deskkit.ResultNoop
 			ac.detail = fmt.Sprintf("noop: %s already carries %s and change #%d is open on it", side, target, open[0].Number)
-			fmt.Fprintln(stdout, ac.detail)
+			_, _ = fmt.Fprintln(stdout, ac.detail)
 			return nil
 		}
 		tip, err := fg.GetCommit(fr, side)
@@ -206,9 +206,9 @@ func landAsDraft(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug string, in des
 	if aerr != nil {
 		return aerr
 	}
-	fmt.Fprintf(stdout, "landed %s on %s: %s takes no direct write, so wrote branch %s and opened draft %s (%s) — %s\n",
+	_, _ = fmt.Fprintf(stdout, "landed %s on %s: %s takes no direct write, so wrote branch %s and opened draft %s (%s) — %s\n",
 		target, repoSlug, base, side, loc, commit, attr)
-	fmt.Fprintf(stdout, "further rows of this run, the status flip included, land on branch %s (pass it in place of %s)\n",
+	_, _ = fmt.Fprintf(stdout, "further rows of this run, the status flip included, land on branch %s (pass it in place of %s)\n",
 		side, base)
 	return nil
 }

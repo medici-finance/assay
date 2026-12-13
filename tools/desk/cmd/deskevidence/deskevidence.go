@@ -951,7 +951,7 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		ac.successResult = deskkit.ResultNoop
 		ac.detail = fmt.Sprintf("dry-run: would %s %s on %s via conditional forge write for %s (sha256 %s, +%d/-%d rows)",
 			verb, targetRepoPath, branch, repoSlug, bodyDig, added, removed)
-		fmt.Fprintf(stdout, "dry-run plan: conditional forge write to %s — %s %s on %s, "+
+		_, _ = fmt.Fprintf(stdout, "dry-run plan: conditional forge write to %s — %s %s on %s, "+
 			"authenticated as the verifier App (%s); sha256 %s; no local `git commit` in this plan\n",
 			repoSlug, verb, targetRepoPath, ac.planBranch(branch, targetRepoPath, commitContent), deskkit.RoleAppLoginOrEmpty("verifier"), bodyDig)
 		rows := make([]string, 0, len(stampedRows))
