@@ -7118,15 +7118,17 @@ body there with a line shaped like a verdict line is quoted between boundary lin
 reviewer role is not bound where the dispatch runs, the section lists **no** review as a
 verdict, quotes no body, and says so.
 
-**The packet's caps are stated in its own header.** No quoted item is ever cut short: one over its
-cap is left out **whole** and listed under "Omitted" by name, size and reason, so a reader
-always knows what it was not shown and reads that item at the source.
+**The packet's caps are stated in its own header.** The item and overall limits count
+the bytes of quoted text, including escapes and line prefixes. Boundary lines and a newline
+added to separate the closing boundary are outside the count. An item that exceeds either
+limit is left out whole. The omission list gives its name, source size and reason. If quoting
+puts it over the limit, the reason also gives its size after quoting.
 
 | Cap | Value | Why |
 |---|---|---|
 | one touched file | 64 KiB | covers ordinary source files whole; a larger file is usually generated or vendored, and half of one is worse than a pointer to it |
 | the diff | 192 KiB | the one item a reviewer must see whole, so it gets three times a file's allowance |
-| the whole packet | 512 KiB | keeps one packet readable in a single pass without displacing the agent's working room |
+| quoted text across all items | 512 KiB | keeps one packet readable in a single pass without displacing the agent's working room |
 | touched files read | 60, within 60 s | one forge read each, made while the dispatch holds its claim |
 
 A removed file, or a path that is not safe to put in a forge request, is listed and not
@@ -7738,8 +7740,11 @@ the row commands, a commit's changed paths — is between a boundary pair, where
 puts `[quoted] ` in front of any line that would begin like a boundary line. The packet
 lists no review and counts no earlier verdict, so no author identity is involved.
 
-Caps are the shared builder's — 64 KiB for one item, 512 KiB overall — plus the limits
-above, all stated in the file; an item over a cap is listed by name and size, never cut short. The file is written
+The verifier packet allows 64 KiB of quoted text per item and 512 KiB of quoted text
+across all items, in addition to the limits above. Escapes and line prefixes count.
+For example, the three bytes in `<<<` take 12 bytes when written as `[quoted] <<<`.
+An item that does not fit is omitted whole. Its entry gives the source size and, when
+quoting took it over the limit, the quoted size. The file is written
 beside `--prompt-file`, else under the user cache directory, and **never inside the verifier
 home**: an additional file there refuses `--check-verifier`, so a prompt file that sits in
 the home gets no packet. The packet records the deliverable home's commit and reads the brief from its
