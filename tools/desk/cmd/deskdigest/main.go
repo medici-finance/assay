@@ -69,8 +69,8 @@ USAGE:
   --post             create-or-update THIS WEEK's digest issue in --digest-repo.
   --digest-repo R    where the weekly digest issue lives (required by --post; must be in
                      the desk-tools repo set — deskdigest introduces no repo list).
-  --repos a,b        the repos to read. Required unless --all-repos is given: deskdigest
-                     does not default its own read target.
+  --repos a,b        exact names from the roster scan scope. An unlisted name stops
+                     the whole run before any forge read. Required unless --all-repos is given.
   --all-repos        read the roster's whole scan scope. The explicit opt-in that replaces
                      a silent default — a bare run reads nothing and says why.
   --rulings <path>   where to read R-3 from (default docs/streams/issue-flow/rulings.md).
