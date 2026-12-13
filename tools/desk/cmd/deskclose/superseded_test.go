@@ -40,13 +40,16 @@ const (
 // plantProposal appends a worker-shaped proposal comment to the item's thread, with
 // the given forge-attested author.
 func (s *stubRemote) plantProposal(repo string, n int, author, target string) {
-	body := proposalMarker + "\nSuperseded-By: " + target + "\nProposed-By: " + author + "\nProposed-At: 2026-08-30\n\nproposal text\n"
-	s.plantComment(repo, n, author, body)
+	s.plantProposalOn(fmt.Sprintf("%s#%d", repo, n), author, target)
 }
 
-func (s *stubRemote) plantComment(repo string, n int, author, body string) {
-	entry, _ := json.Marshal(map[string]any{"body": body, "user": map[string]string{"login": author}})
-	key := repo + "#" + fmt.Sprint(n)
+func (s *stubRemote) plantCommentOn(key, author, body string) {
+	var w stubCommentWire
+	w.Body, w.User.Login = body, author
+	if author == workerLogin {
+		w.User.ID = workerBotID
+	}
+	entry, _ := json.Marshal(w)
 	s.threads[key] = append(s.threads[key], string(entry))
 }
 
@@ -267,9 +270,10 @@ func TestSupersededReviewerConfirms(t *testing.T) {
 	})
 
 	t.Run("the same actor cannot propose AND confirm", func(t *testing.T) {
-		s, rul := prWorld(t)
-		s.plantProposal(testRepo, 90, reviewerLogin, testRepo+"#40")
-		err := execErr(modeSuperseded, "-R", testRepo, "90", "--by", testRepo+"#40", "--rulings", rul)
+		s, _ := prWorld(t)
+		s.plantProposal(testRepo, 90, workerLogin, testRepo+"#40")
+		// Exercise the independent same-actor check with an eligible proposal.
+		_, err := standingProposal(testRepo, 90, deskkit.TargetChange, testRepo+"#40", caller{login: workerLogin}, "confirm")
 		if err == nil || !deskkit.IsRefused(err) {
 			t.Fatalf("want a refusal, got %v", err)
 		}
@@ -285,7 +289,7 @@ func TestSupersededReviewerConfirms(t *testing.T) {
 		s, rul := prWorld(t)
 		// The comment CLAIMS the worker wrote it; the forge says the reviewer did.
 		body := proposalMarker + "\nSuperseded-By: " + testRepo + "#40\nProposed-By: " + workerLogin + "\nProposed-At: 2026-08-30\n"
-		s.plantComment(testRepo, 90, reviewerLogin, body)
+		s.plantCommentOn(testRepo+"#90", reviewerLogin, body)
 		code, _ := execCLI(modeSuperseded, "-R", testRepo, "90", "--by", testRepo+"#40", "--rulings", rul)
 		if code != deskkit.ExitRefused {
 			t.Fatalf("want exit 5, got %d", code)
@@ -346,7 +350,7 @@ func TestSupersededReviewerConfirms(t *testing.T) {
 	t.Run("a proposal quoted inside a code fence is documentation, not a proposal", func(t *testing.T) {
 		s, rul := prWorld(t)
 		body := "here is the schema:\n```\n" + proposalMarker + "\nSuperseded-By: " + testRepo + "#40\n```\n"
-		s.plantComment(testRepo, 90, workerLogin, body)
+		s.plantCommentOn(testRepo+"#90", workerLogin, body)
 		code, _ := execCLI(modeSuperseded, "-R", testRepo, "90", "--by", testRepo+"#40", "--rulings", rul)
 		if code != deskkit.ExitRefused || s.closes() != 0 {
 			t.Fatalf("a fenced example was read as a live proposal (exit %d, closes %d)", code, s.closes())
@@ -627,4 +631,52 @@ func plantRoster(t *testing.T, content string) {
 	t.Setenv("HOME", home)
 	deskkit.ReloadConfig()
 	t.Cleanup(deskkit.ReloadConfig)
+}
+
+// regression: #8782
+func TestProposalWorkerIdentity(t *testing.T) {
+	const body = proposalMarker + "\nSuperseded-By: #40\nProposed-By: " + workerLogin + "\nProposed-At: 2026-08-30\n"
+	for _, tc := range []struct {
+		name, login    string
+		id             int64
+		hidden, accept bool
+	}{
+		{"worker", workerLogin, workerBotID, false, true},
+		{"worker alias", "app/assay-worker-app", workerBotID, false, true},
+		{"other login", deskAppLogin, workerBotID, false, false},
+		{"wrong ID", workerLogin, workerBotID + 1, false, false},
+		{"no ID", workerLogin, 0, false, false},
+		{"minimized", workerLogin, workerBotID, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, rul := prWorld(t)
+			plantMarkerComment(s, 90, "725", tc.login, tc.id, "", tc.hidden, body)
+			code, _ := execCLI(modeSuperseded, "-R", testRepo, "90", "--by", testRepo+"#40", "--rulings", rul)
+			if tc.accept {
+				if code != deskkit.ExitOK || s.closes() != 1 {
+					t.Fatalf("worker proposal: exit %d, closes %d", code, s.closes())
+				}
+			} else if code != deskkit.ExitRefused || len(s.writes()) != 0 {
+				t.Fatalf("ineligible proposal: exit %d, writes %d", code, len(s.writes()))
+			}
+		})
+	}
+	t.Run("last eligible proposal", func(t *testing.T) {
+		s, rul := prWorld(t)
+		s.plantProposal(testRepo, 90, workerLogin, "#40")
+		s.plantProposal(testRepo, 90, deskAppLogin, "#999")
+		code, _ := execCLI(modeSuperseded, "-R", testRepo, "90", "--by", testRepo+"#40", "--rulings", rul)
+		if code != deskkit.ExitOK || s.closes() != 1 {
+			t.Fatalf("latest eligible worker proposal lost: exit %d, closes %d", code, s.closes())
+		}
+	})
+	t.Run("unpinned worker", func(t *testing.T) {
+		s, rul := prWorld(t)
+		plantRoster(t, strings.Replace(fixtureRoster, "worker=assay-worker-app:300000006", "worker=assay-worker-app", 1))
+		s.plantProposal(testRepo, 90, workerLogin, "#40")
+		code, _ := execCLI(modeSuperseded, "-R", testRepo, "90", "--by", testRepo+"#40", "--rulings", rul)
+		if code != deskkit.ExitUnverifiable || len(s.writes()) != 0 {
+			t.Fatalf("unpinned worker: exit %d, writes %d", code, len(s.writes()))
+		}
+	})
 }
