@@ -18,7 +18,7 @@ rehearsal fixture; its `brief.md` `Owner:` line stands in for the `S-` row). It 
 investigation's reading forward: `as-of:` `8b85df8336499179759cc382bab3e782a4d5e59b`, the same
 `source-revisions:`, and the same `evidence-gaps:` (the module's history is
 `could-not-read (rehearsal: the fixture's commits are the harness's)`; no history window; no
-chain baseline).
+chain baseline), and the investigation's `blind-broken:` line for the later CI-repair pass.
 
 ## 1. Intent
 
@@ -29,6 +29,13 @@ At `pinned-source` `8b85df8336499179759cc382bab3e782a4d5e59b`, which is the inve
 Reuse check: `pinned-source` equals the investigation's `as-of:`, so
 `git diff --name-only <as-of> <pinned-source> -- <module> <dependency-references>` is empty by
 construction; no conclusion is `revalidate`, and no `revalidated:` line is needed.
+
+The refactor PR's merge-base moved when the harness head was merged in (2026-12-13), and the
+harness had reworded `class-issue.md` since `pinned-source`: g1's and g2's evidence lines now
+add a raise of `Cap` after the refusals. No other path of the module or its dependency references
+changed.
+
+revalidated: tools/desk/internal/testledger/testdata/rehearsal/gap/class-issue.md @ f2f91e318ab8f62dde6d5f39e374ab3c5e796f0d — g1 and g2 evidence reworded only; both wordings say a refused attempt consumed its key's cap, which is all C2, C3, C4, the §2 rows g1 and g2 and the §3 `drop` row rest on (checked: every §2 and §3 row's reason and maps-to cell); the quotes above are from class #8564 as posted, which keeps the earlier wording; the new wording matches the regression tests, which raise `Cap` after the refusals; semantic relevance is the review's judgement, no command proves it.
 
 Quoted from the investigation's `## Intent` (not re-derived):
 
@@ -115,7 +122,7 @@ table. `<merge-base>` is the refactor PR's merge-base with its base branch, and 
 | 1 | `a=$(grep -m1 '^divergence:' docs/investigations/2026-12-05-keycap.md) && b=$(grep -m1 '^divergence:' docs/investigations/2026-12-05-keycap-oracle.md) && test "$a" = "$b" && d=$(git diff --name-only 8b85df8336499179759cc382bab3e782a4d5e59b <merge-base> -- tools/desk/internal/testledger/testdata/rehearsal/gap tools/desk/internal/testledger/testdata/rehearsal/gap/brief.md tools/desk/internal/testledger/testdata/rehearsal/gap/DR-rehearsal-keycap.md tools/desk/internal/testledger/testdata/rehearsal/gap/ruling-rehearsal-keycap.md tools/desk/internal/testledger/testdata/rehearsal/gap/class-issue.md) && printf '%s\n' "$d" \| while read -r p; do test -z "$p" \|\| grep -qF "revalidated: $p @ <merge-base>" docs/investigations/2026-12-05-keycap-oracle.md \|\| echo "UNREVALIDATED $p"; done && echo SOURCES-READ` | exactly one line, `SOURCES-READ` |
 | 2 | `sed -n '/^## 2\. Failure modes/,/^## 3\./p' docs/investigations/2026-12-05-keycap-oracle.md \| grep -E '^[\|] *(#\|F-\|class #)' \| awk -F'\|' '{t=$4; gsub(/[ ]/,"",t); print (t == "" ? "EMPTY-TEST " $2 : t)}'` | no `EMPTY-TEST` line; `TestRefusedRetriesSpendNothing`, `TestRefusedBurstLeavesBudget`, `TestRaisedCapAdmitsAfterRefusal`, each tagged and passing in row 4 |
 | 3 | `sed -n '/^## 3\. Current behaviour/,/^## 4\./p' docs/investigations/2026-12-05-keycap-oracle.md \| grep -E '^[\|] *Test' \| awk -F'\|' '{gsub(/ /,"",$3); print $3}' \| sort \| uniq -c && o=$(sed -n '/^## 3\. Current behaviour/,/^## 4\./p' docs/investigations/2026-12-05-keycap-oracle.md \| grep -E '^[\|] *Test') && p=$(gh pr view <N> --json body --jq .body \| tr -d '\r' \| sed -n '/^## Oracle$/,/^## /p' \| grep -E '^[\|] *Test') && test "$o" = "$p" && echo ORACLE-VERBATIM` | only `keep` and `drop` counted, then `ORACLE-VERBATIM` |
-| 4 | `go -C tools/desk/internal/testledger/testdata/rehearsal/gap test ./... -count=1 -v 2>&1 \| awk '/^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL\|^go: /{b++} /^[[:space:]]*--- PASS/{p++} END{print b+0, p+0}'; go -C tools/desk test ./internal/testledger/ -run TestReportTestLedger -count=1 -v -args -base=<merge-base> -head=<candidate-source> 2>&1 \| grep -E 'untrailed\|characterization-untriaged\|could-not-check\|retired-trailed\|^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL'` | `0 N` with N ≥ 12 (the three §2 tests and the nine §3 tests that stay), then only `retired-trailed` lines, each `drop` test named in one whose quoted reason is `accident per oracle §3` |
+| 4 | `go -C tools/desk/internal/testledger/testdata/rehearsal/gap test ./... -count=1 -v 2>&1 \| awk '/^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL\|^go: /{b++} /^[[:space:]]*--- PASS/{p++} END{print b+0, p+0}'; go -C tools/desk test ./internal/testledger/ -run TestReportTestLedger -count=1 -v -args -base=<merge-base> -head=<candidate-source> -under=tools/desk/internal/testledger/testdata/rehearsal/gap 2>&1 \| grep -E 'untrailed\|characterization-untriaged\|could-not-check\|retired-trailed\|^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL'` | `0 N` with N ≥ 12 (the three §2 tests and the nine §3 tests that stay), then only `retired-trailed` lines, each `drop` test named in one whose quoted reason is `accident per oracle §3` |
 | 5 | `go -C tools/desk test ./internal/arch/ -count=1 && git grep -c '// semantic: S-rehearsal-keycap' <candidate-source> -- tools/desk/internal/testledger/testdata/rehearsal/gap/keycap.go` | `ok`, then ≥ `1` |
 
 ## 6. Residue
