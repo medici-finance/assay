@@ -286,8 +286,11 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 		now := ad.Now()
 		age := now.Sub(fi.ModTime())
 		expires, recorded := cachedExpiry(tokenPath, fi.ModTime())
-		lasts := req.MinRemaining <= 0 || expires.Sub(now) >= req.MinRemaining
-		if age < ReuseWindow && (!recorded || now.Before(expires)) && lasts {
+		// A caller with long work ahead passes over a cache with less life left than it asked for.
+		if req.MinRemaining > 0 && expires.Sub(now) < req.MinRemaining {
+			age = ReuseWindow // treated as past the window: mint over it
+		}
+		if age < ReuseWindow && (!recorded || now.Before(expires)) {
 			raw, rerr := os.ReadFile(tokenPath)
 			if rerr != nil {
 				return Credential{}, "", false, unverifiable("cannot read token cache: "+tokenPath, rerr)

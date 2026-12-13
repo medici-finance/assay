@@ -372,8 +372,11 @@ func lookupRoleTokenMemo(k roleOwnerKey) (roleTokenMemoEntry, bool) {
 		return roleTokenMemoEntry{}, false
 	}
 	now := roleTokenNow()
-	short := roleTokenMinLife > 0 && (e.expires.IsZero() || e.expires.Sub(now) < roleTokenMinLife)
-	if short || now.Sub(e.at) >= roleTokenMemoMaxAge || (!e.expires.IsZero() && !now.Before(e.expires.Add(-roleTokenExpirySkew))) {
+	if roleTokenMinLife > 0 && (e.expires.IsZero() || e.expires.Sub(now) < roleTokenMinLife) {
+		delete(roleTokenMemo, k)
+		return roleTokenMemoEntry{}, false
+	}
+	if now.Sub(e.at) >= roleTokenMemoMaxAge || (!e.expires.IsZero() && !now.Before(e.expires.Add(-roleTokenExpirySkew))) {
 		delete(roleTokenMemo, k)
 		return roleTokenMemoEntry{}, false
 	}
