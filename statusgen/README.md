@@ -169,11 +169,14 @@ witness behind one or more Verify rows is a hard PROBLEM, one line per stream.
 **0** nothing was disproved · **1** a routing claim is contradicted by the diff ·
 **2** COULD-NOT-CHECK — the diff could not be taken, or `--brief` named a brief this
 diff carries no evidence about (the post-merge re-run). "Could not check" never
-renders as "checked clean". Only entries this branch itself wrote are judged: one
-unchanged since the merge-base was claimed by an earlier branch and reads
-`UNCHECKED`, so touching a merged brief for any other reason cannot red-gate it.
-To re-corroborate a merged brief, hand it the diff that made the claims —
-`git checkout M^2 && … --base $(git merge-base M^1 M^2)` for its merge commit `M`.
+renders as "checked clean". Branch mode reports entries unchanged since the
+merge-base as `UNCHECKED`. Delivery mode checks those claims against the
+original change.
+For same-repository post-merge rows, run `verifyrun --fail-first --delivering-commit <landed-sha>`
+with the brief path. Use `--consumers --brief <id> --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"`
+in the row to check the delivery against its first parent.
+See [consumer delivery checks](../docs/consumer-delivery-checks.md) for fail-first guards,
+exact summary counts and the fallback for bare commands.
 
 Omit `--root` to default to `.` (run from the target repo's root instead of
 passing the flag).
