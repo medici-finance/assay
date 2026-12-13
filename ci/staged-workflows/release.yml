@@ -582,7 +582,7 @@ jobs:
           set -euo pipefail
           go version
           bash statusgen/prepare-test-deps.test.sh
-          cd statusgen && go test ./... && go vet ./...
+          cd statusgen && go test -timeout 20m ./... && go vet ./...
 
       # desk-tools is its own Go module at tools/desk/. Same full-suite gate,
       # from that module root.

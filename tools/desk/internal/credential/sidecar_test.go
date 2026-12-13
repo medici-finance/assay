@@ -26,7 +26,10 @@ func TestSidecarWritesAreAtomic(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name+"/link", func(t *testing.T) {
-			dir := t.TempDir()
+			dir := filepath.Join(t.TempDir(), "cache")
+			if err := ensureCacheDirectory(dir); err != nil {
+				t.Fatal(err)
+			}
 			tokenPath := filepath.Join(dir, "worker-token")
 			victim := filepath.Join(dir, "victim")
 			if err := os.WriteFile(victim, []byte("keep"), 0o600); err != nil {
@@ -42,7 +45,10 @@ func TestSidecarWritesAreAtomic(t *testing.T) {
 			checkSidecar(t, c.path(tokenPath), c.want)
 		})
 		t.Run(c.name+"/mode", func(t *testing.T) {
-			dir := t.TempDir()
+			dir := filepath.Join(t.TempDir(), "cache")
+			if err := ensureCacheDirectory(dir); err != nil {
+				t.Fatal(err)
+			}
 			tokenPath := filepath.Join(dir, "worker-token")
 			if err := os.WriteFile(c.path(tokenPath), []byte("old"), 0o644); err != nil {
 				t.Fatal(err)
@@ -59,8 +65,8 @@ func checkSidecar(t *testing.T, path, want string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("sidecar %s: mode %v, want a 0600 regular file", path, fi.Mode())
+	if err := verifyPrivatePath(path, false, fi); err != nil {
+		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(path); string(b) != want {
 		t.Fatalf("sidecar %s = %q, want %q", path, b, want)

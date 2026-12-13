@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strings"
 
+	trustcore "github.com/medici-finance/assay/deskcore/trust"
 	"github.com/medici-finance/assay/statusgen/workref"
 )
 
@@ -53,10 +54,10 @@ type RulingIssueObservation struct {
 type RulingSubjectInput struct {
 	Comment       *RulingCommentObservation
 	Issue         *RulingIssueObservation
-	ExpectedRepo  string            // the repository whose decision issue the brief records
-	ExpectedIssue int               // the brief's decision-issue number
-	ExpectedID    int64             // the ruling link's comment id (0 = not named)
-	Humans        map[string]string // configured human name → login
+	ExpectedRepo  string // the repository whose decision issue the brief records
+	ExpectedIssue int    // the brief's decision-issue number
+	ExpectedID    int64  // the ruling link's comment id (0 = not named)
+	Roster        Config // one snapshot for the human mapping and account pins
 	// The judged brief: its declared identity (brief: value or board id), its
 	// explicit version (0 = none; never defaulted), and the resolved context and
 	// registry at the judged base.
@@ -119,15 +120,25 @@ func RulingSubjectGate(in RulingSubjectInput) RulingSubjectResult {
 	case c.Author.Type != "User" || strings.HasSuffix(strings.ToLower(c.Author.Login), "[bot]"):
 		return res(workref.Refused, RulingSubjectActor, "the ruling author is a %s account, not a person", c.Author.Type)
 	}
-	mapped := false
-	for _, login := range in.Humans {
+	mapped := ""
+	for _, login := range in.Roster.HumanLogins {
 		if login != "" && strings.EqualFold(login, c.Author.Login) {
-			mapped = true
+			mapped = login
 			break
 		}
 	}
-	if !mapped {
+	if mapped == "" {
 		return res(workref.Refused, RulingSubjectActor, "the ruling author is not mapped as a human")
+	}
+	// Only the human map establishes eligibility. A configured ID further
+	// constrains that login, including for rulings before the subject cutover.
+	if pin, _ := trustcore.ExpectedID(mapped, in.Roster.Humans, nil, nil); pin > 0 {
+		if c.Author.ID == 0 {
+			return res(workref.CouldNotCheck, RulingSubjectActor, "the forge did not report the ruling author's account ID")
+		}
+		if c.Author.ID != pin {
+			return res(workref.Refused, RulingSubjectActor, "the ruling author's account ID does not match the roster")
+		}
 	}
 	// The presented subject: the judged brief's resolved key and explicit version.
 	presented, err := workref.BriefSubject(in.Declared, in.Version, in.Declaring, in.Registry)

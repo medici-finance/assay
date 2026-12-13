@@ -5,20 +5,15 @@ package main
 // which briefs count as compared.
 
 import (
-	"context"
 	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
 // regression: #4273
@@ -288,12 +283,7 @@ func TestDiffBaseResolvedOnce(t *testing.T) {
 //
 // regression: #4273
 func TestRecordLookupFollowsDiffBase(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "statusgen")
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	if out, err := goquiet.Cmd(exec.CommandContext(ctx, "go", "build", "-o", bin, ".")).CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	bin := sharedStatusgenBinary(t)
 	old := diffLintExeFn
 	t.Cleanup(func() { diffLintExeFn = old })
 	diffLintExeFn = func() (string, error) { return bin, nil }

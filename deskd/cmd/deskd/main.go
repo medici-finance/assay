@@ -345,7 +345,7 @@ func main() {
 	operatorWriter := answer.NewPerRequestHumanWriter(*apiBase)
 	sessions := answer.NewSessionStore(nil, func() bool { return false })
 	answerSvc := answer.NewService(operatorWriter, draftAdapter{db}, db, nil)
-	answerSvc.SetAnswerAs(resolveAnswerAs(cfg)) // the cell's authorized answerer
+	answerSvc.SetAnswerAs(resolveAnswerAs(cfg)) // interactive session policy
 
 	// The signed-intent path (the authorization contract gap 3): on ONLY when the
 	// reviewed intent-keys file enrols a key AND the bot gateway credential is
@@ -406,6 +406,7 @@ func main() {
 	// against the GitHub API here, fail-closed — a private repo in an opted-in
 	// cell refuses startup.
 	policy := buildCellPolicy(ctx, cfg, permRouter)
+	answerSvc.SetSignedAnswerer(policy.signedAnswerer(db))
 
 	guard := &identity.Guard{
 		Sessions: userSessions,
@@ -1159,6 +1160,22 @@ type cellPolicy struct {
 	repoCell   map[string]*schema.Cell // "owner/name" -> owning cell
 	anonOK     map[string]bool         // cell name -> verified anonymous-read
 	loginGated bool
+}
+
+// A signed action needs both the indexed cell and its current configuration.
+// Refuse stale rows when a repository moves or its cell is removed.
+func (p *cellPolicy) signedAnswerer(db *index.DB) func(domain.EscalationID, answer.Ref) string {
+	return func(id domain.EscalationID, ref answer.Ref) string {
+		cell := p.repoCell[ref.Repo]
+		if cell == nil || cell.Name == "" {
+			return ""
+		}
+		name, err := db.ItemCell(id, ref.Repo, ref.Number, ref.URL)
+		if err != nil || string(name) != cell.Name {
+			return ""
+		}
+		return cell.AnswerAsLogin()
+	}
 }
 
 func (p *cellPolicy) AnswerAsForRepo(owner, name string) string {
