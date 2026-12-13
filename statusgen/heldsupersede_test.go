@@ -206,6 +206,11 @@ func TestHeldSupersedeLaterVerdictKeepsHold(t *testing.T) {
 		"no-break space":    "VERIFY: BLOCKED",
 		"upper, no colon":   "**VERIFY** BLOCKED on row 3.",
 		"empty value":       "VERIFY: (row 3 still open)",
+		// A PASS joined into a longer value is not exactly PASS (F1, round 2).
+		"PASS-PARTIAL":         "VERIFY: PASS-PARTIAL",
+		"PASS-pending":         "VERIFY: PASS-pending sign-off on row 3.",
+		"PASS/PARTIAL":         "VERIFY: PASS/PARTIAL",
+		"PASS-PARTIAL heading": "### Re-run 3 — VERIFY: PASS-PARTIAL — 2026-07-13",
 	} {
 		ev := after(line)
 		reads := sdReads(ev)
@@ -342,6 +347,10 @@ func TestHeldNonPassVerdict(t *testing.T) {
 		"VERIFY -- blocked", "verify - blocked", "VERIFY: BLOCKED", "**VERIFY** BLOCKED",
 		"VERIFY:", "VERIFY: 4/4", "Verify: see row 3", "verify verify: pending",
 		"VERIFY: PASS; VERIFY: MIXED", "**VERIFY: PASSED**",
+		// A PASS joined into a longer value is not exactly PASS.
+		"VERIFY: PASS-PARTIAL", "VERIFY: PASS-pending sign-off on row 3.", "VERIFY: PASS/PARTIAL",
+		"**VERIFY: PASS-PARTIAL**", "VERIFY: PASS_PARTIAL", "VERIFY: PASS2", "VERIFY: PASS?",
+		"VERIFY: PASS.5", "VERIFY: `PASS`-PARTIAL", "### Re-run 3 — VERIFY: PASS-PARTIAL — 2026-07-13",
 	} {
 		if !heldNonPassVerdict(s) {
 			t.Errorf("heldNonPassVerdict missed %q", s)
@@ -352,6 +361,10 @@ func TestHeldNonPassVerdict(t *testing.T) {
 		"verified: blocked", "unverify: fail", "blocked", "FAIL",
 		"the verifyrun tool: failing rows none", "the Verify table", "verify the build",
 		"the verify-gate card", "spec/verify-flow.md",
+		// PASS ends at a space, the end, or closing marks and punctuation;
+		// a note set off by a space is a note after the value.
+		"**VERIFY: PASS**.", "_VERIFY: PASS_.", "(VERIFY: PASS), and", "VERIFY: PASS — re-run green",
+		"VERIFY: PASS (row 3 PARTIAL)", "VERIFY: PASS: rows 1-4",
 	} {
 		if heldNonPassVerdict(s) {
 			t.Errorf("heldNonPassVerdict matched %q", s)
@@ -388,6 +401,38 @@ func TestHeldSupersedeRunAbove(t *testing.T) {
 		}
 	}
 	sdExpect(t, "control: run below", early+sdLatest, false)
+}
+
+// TestHeldSupersedeUnselectableRun locks an accepted residual (review A1 on
+// #7529): when verifyflip selects no run for the latest PASS (here the rows
+// above the heading carry two dates), there is no credited run to keep under
+// the heading, so off the flip read 3d stands and drops a could-not-check row
+// recorded above the PASS heading. Every read but the flip read admits; with
+// 3d off each refuses. The flip read still refuses, because it needs a
+// selectable run with a passing witness for every row.
+func TestHeldSupersedeUnselectableRun(t *testing.T) {
+	row2 := "| 2 | `go test ./integration/...` | -1 | could-not-check exit=-1 | 2026-07-10 | " + sdRunner + " |\n"
+	ev := sdHead + sdRow1 + row2 + "\n### Re-run — 2026-07-11\n\n**VERIFY: PASS**\n"
+	if _, err := flipLatestPass(ev); err == nil {
+		t.Fatal("fixture: verifyflip selects a run, so this case does not test the unselectable residual")
+	}
+	on := sdReads(ev)
+	var off map[string]bool
+	sdWithout3d(func() { off = sdReads(ev) })
+	for read, held := range on {
+		if read == "verifyflip read" {
+			if !held {
+				t.Errorf("unselectable run: the flip read admitted with no selectable run")
+			}
+			continue
+		}
+		if held {
+			t.Errorf("unselectable run: %s held with 3d on; the accepted residual is that it admits", read)
+		}
+		if !off[read] {
+			t.Errorf("unselectable run: %s admitted with 3d off, so 3d is not what drops the row", read)
+		}
+	}
 }
 
 // TestHeldSupersedeBoundaryDoubt: a superseding heading the page may not

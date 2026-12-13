@@ -1738,8 +1738,20 @@
     {
       "name": "3d: the after-marker read is a deny-list (only BLOCKED keeps the hold)",
       "file": "heldscope.go",
-      "old": "if !strings.EqualFold(rest[:end], \"PASS\") {",
+      "old": "if !strings.EqualFold(rest[:end], \"PASS\") || heldPassJoined(rest[end:]) {",
       "new": "if strings.EqualFold(rest[:end], \"BLOCKED\") {"
+    },
+    {
+      "name": "3d: the verdict value is read as letters only (VERIFY: PASS-PARTIAL reads as PASS)",
+      "file": "heldscope.go",
+      "old": "if !strings.EqualFold(rest[:end], \"PASS\") || heldPassJoined(rest[end:]) {",
+      "new": "if !strings.EqualFold(rest[:end], \"PASS\") {"
+    },
+    {
+      "name": "3d: closing emphasis after PASS joins the value (**VERIFY: PASS** reads as no pass)",
+      "file": "heldscope.go",
+      "old": "strings.ContainsRune(\"*_`.,;:!)]\", r)",
+      "new": "strings.ContainsRune(\".,;:!)]\", r)"
     },
     {
       "name": "3d: the after-marker read is case-sensitive (verify: blocked is missed)",

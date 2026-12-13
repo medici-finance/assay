@@ -203,7 +203,8 @@ import (
 //     shape), only when no verdict that is not a pass follows the marker's
 //     PASS anywhere in the Evidence (heldNonPassVerdict: an allow-list, so
 //     every verify verdict whose value is not PASS counts — BLOCKED, MIXED,
-//     PENDING, _not yet run_, could not check or any other — bold or plain,
+//     PENDING, _not yet run_, could not check, a PASS joined into a longer
+//     value such as PASS-PARTIAL or PASS/PARTIAL, or any other — bold or plain,
 //     in a code span, at a line start or inside a line, in any case, after a
 //     colon, a dash or a no-break space, quoted or fenced) and its heading
 //     is one the page surely draws (heldBoundaryDoubt, as for 3c). The superseding entry and everything after it are read at
@@ -1230,7 +1231,9 @@ func heldVerdictPad(r rune) bool {
 // (heldVerdictPad), by a separator — ":", an em or en dash, "--", or a "-"
 // set off by a space — or, for the upper-case label VERIFY, by its value
 // directly ("**VERIFY** BLOCKED"). The value is the run of letters after the
-// separator and any further padding; an empty value is not a pass. Prose
+// separator and any further padding, and it is a pass only when it is PASS
+// and nothing joins it into a longer word (heldPassJoined: "PASS-PARTIAL",
+// "PASS/PARTIAL" and "PASS?" are not a pass); an empty value is not a pass. Prose
 // that uses the word in lower or title case with no separator ("the Verify
 // table") is not a verdict.
 func heldNonPassVerdict(s string) bool {
@@ -1264,11 +1267,33 @@ func heldNonPassVerdict(s string) bool {
 		if end < 0 {
 			end = len(rest)
 		}
-		if !strings.EqualFold(rest[:end], "PASS") {
+		if !strings.EqualFold(rest[:end], "PASS") || heldPassJoined(rest[end:]) {
 			return true
 		}
 	}
 	return false
+}
+
+// heldPassJoined reports whether the text right after a PASS value joins
+// that word into a longer value, so the verdict is not exactly PASS
+// ("PASS-PARTIAL", "PASS/PARTIAL", "PASS_PARTIAL", "PASS2", "PASS?"). The
+// value ends, and is PASS, only when what follows, after a run of closing
+// emphasis or code-span marks ("*", "_", "`") and closing punctuation
+// (. , ; : ! ) ]), is the end of the text or a space; so "**VERIFY: PASS**",
+// "_VERIFY: PASS_." and "(VERIFY: PASS)," are a pass. Every other character
+// joins, and the verdict counts as not a pass (fail closed), which matches
+// verifyflip's own verdict word (flipVerdictTokRe), where "PASS-PARTIAL" is
+// not PASS either. A note set off from PASS by a space ("PASS (row 3
+// PARTIAL)", "PASS — re-run green") is a note after the value, read the same
+// as a note after the exact marker; the flip read still refuses a note it
+// does not accept.
+func heldPassJoined(s string) bool {
+	s = strings.TrimLeftFunc(s, func(r rune) bool { return strings.ContainsRune("*_`.,;:!)]", r) })
+	if s == "" {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(s)
+	return !unicode.IsSpace(r)
 }
 
 // heldVerdictAfter reports whether a verdict that is not a pass
