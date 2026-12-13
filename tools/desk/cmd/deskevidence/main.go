@@ -17,13 +17,16 @@
 // only" does NOT mean the write is local: a forge commit carries the
 // branch, so the commit lands on the REMOTE branch as soon as the call
 // returns. There is nothing left to push and nothing to stage — including
-// on main. Because of that, main/master are refused unless VERIFIER_MAIN_OK
-// is exactly "1" in the environment (the prefix "refs/heads/" is stripped
-// before the comparison, so refs/heads/main does not slip past), the repo
-// must be in the compiled-in set (deskkit.IsAllowedRepo), and a target
-// named STATUS.md is refused on every branch because that file is generated
-// and main's CI is its single writer. All three refusals are exit 5 and
-// happen before any network call.
+// on main. Because of that, main/master are never written unless
+// VERIFIER_MAIN_OK is exactly "1" in the environment (the prefix
+// "refs/heads/" is stripped before the comparison, so refs/heads/main does
+// not slip past). Unsanctioned, a landing with --root goes to a side branch
+// evidence/<file>-<digest> and a draft change (draftroute.go); without
+// --root, or with --flip-verified, --remove-superseded or a verified outcome
+// record, it is refused. The repo must be in the compiled-in set
+// (deskkit.IsAllowedRepo), and a target named STATUS.md is refused on every
+// branch because that file is generated and main's CI is its single writer.
+// The command-line refusals are exit 5 and happen before any network call.
 //
 // Inherits deskkit: Guard, BodyCheck, AllowWrite,
 // audit + idempotency, fail-closed.
