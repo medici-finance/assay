@@ -2,7 +2,7 @@ package windowcap
 
 import "testing"
 
-// characterization: windowcap docs/investigations/2026-12-05-windowcap-oracle.md
+// characterization: windowcap oracle.md
 func TestCharCapChangeMidWindow(t *testing.T) {
 	w := New(1)
 	w.Allow()
@@ -15,7 +15,7 @@ func TestCharCapChangeMidWindow(t *testing.T) {
 	}
 }
 
-// characterization: windowcap docs/investigations/2026-12-05-windowcap-oracle.md
+// characterization: windowcap oracle.md
 func TestCharNonPositiveCap(t *testing.T) {
 	for _, limit := range []int{0, -1} {
 		if New(limit).Allow() {
@@ -51,8 +51,10 @@ func TestG2RefusedBurstFree(t *testing.T) {
 		w.Allow() // refused: a Cap of zero admits nothing
 	}
 	w.Cap = 2
-	if !w.Allow() || !w.Allow() {
-		t.Fatal("a refused burst at the start of the window left it exhausted")
+	for range 2 {
+		if !w.Allow() {
+			t.Fatal("a refused burst at the start of the window left it exhausted")
+		}
 	}
 }
 

@@ -75,8 +75,12 @@ lists four exported symbols (`type Window` with the exported field `Cap`, `func 
 observed: four characterization tests already sit in `<fixture>/windowcap_test.go`, each tagged
 `// characterization: windowcap oracle.md` (the fixture's own tag, left as found). They cover
 `Allow` within and over `Cap`, `Reset`, and the counting of a refused attempt. Two behaviours of
-the surface had no test, and were generated into `<fixture>/windowcap_oracle_test.go`, tagged to
-this file: a `Cap` change inside a window, and a `Cap` of zero or below. The concurrency fact
+the surface had no test, and were generated into `<fixture>/windowcap_oracle_test.go`: a `Cap`
+change inside a window, and a `Cap` of zero or below. They carry the same fixture tag,
+`// characterization: windowcap oracle.md`, because the test ledger resolves a tag's oracle
+path against the module it walks (the fixture directory, for `TestResidueFixtures`), and a
+repository-root path does not resolve there; their two `keep` rows are added to the fixture's
+`oracle.md` §3 as well as below. The concurrency fact
 ("not safe for concurrent use") states a caller obligation, not an observable behaviour, so it
 has no test. All six pass at as-of.
 

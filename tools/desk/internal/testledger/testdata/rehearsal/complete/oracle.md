@@ -41,6 +41,8 @@ only. Acceptance traces to intent: §3's sourced rows are what row 3 of §5 coun
 | TestCharAllowRefusesOverCap | keep | refuses every write after `Cap` | brief.md fact 1 |
 | TestCharResetOpensWindow | keep | `Reset` opens a new window | brief.md fact 3 |
 | TestCharRefusedWriteIsCounted | drop | counts a refused attempt; the ruling makes a refused attempt free | ruling-rehearsal-windowcap 2026-10-14; class rehearsal-complete g3 |
+| TestCharCapChangeMidWindow | keep | a `Cap` raised inside a window applies from the next `Allow` | brief.md fact 4 |
+| TestCharNonPositiveCap | keep | a `Cap` of zero or below admits nothing | brief.md fact 5 |
 
 ## 4. Invariants
 
