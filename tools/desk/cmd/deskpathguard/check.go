@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -134,26 +135,25 @@ func cmdCheck(args []string, out io.Writer) error {
 	}
 
 	changed, cerr := fg.ListChangedFiles(fr, req.number)
-	diffReadable := cerr == nil
+	var diffText string
+	if cerr == nil && slices.ContainsFunc(changed, func(f deskkit.ChangedFile) bool {
+		return isBriefPath(f.Filename) || isBriefPath(f.PreviousFilename)
+	}) {
+		diffText, cerr = fg.ChangeDiff(fr, req.number)
+	}
 	var entries []FileEntry
-	hasBrief := false
-	if diffReadable {
+	if cerr == nil {
 		for _, f := range changed {
-			entries = append(entries, FileEntry{Path: f.Filename})
-			if isBriefPath(f.Filename) {
-				hasBrief = true
-			}
-		}
-		if hasBrief {
-			diffText, derr := fg.ChangeDiff(fr, req.number)
-			if derr != nil {
-				diffReadable = false
-			} else {
-				for i := range entries {
-					if isBriefPath(entries[i].Path) {
-						entries[i].VerifySectionTouched = verifySectionTouched(diffText, entries[i].Path)
-					}
+			// A rename touches both paths. The diff identifies the hunks for
+			// either side by the destination, even when only the source is a brief.
+			for i, path := range []string{f.Filename, f.PreviousFilename} {
+				if path == "" || (i == 1 && path == f.Filename) {
+					continue
 				}
+				entries = append(entries, FileEntry{
+					Path:                 path,
+					VerifySectionTouched: isBriefPath(path) && verifySectionTouched(diffText, f.Filename),
+				})
 			}
 		}
 	}
@@ -168,7 +168,7 @@ func cmdCheck(args []string, out io.Writer) error {
 		VerifierLogins: verifier.AcceptedLogins(),
 		ExistingLabels: iss.Labels,
 		Files:          entries,
-		DiffReadable:   diffReadable,
+		DiffReadable:   cerr == nil,
 	})
 
 	fmt.Fprintf(out, "deskpathguard: %s#%d state=%s reason=%q\n", req.repo, req.number, res.State, res.Reason)

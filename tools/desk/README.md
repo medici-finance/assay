@@ -4938,11 +4938,10 @@ never named.
 
 ### The superseded lane is two-role, keyed on the token
 
-`deskclose superseded` no longer lets one identity record "my scope landed elsewhere" and
-close on it in the same sitting. The verb reads the identity of the token in use from the
-forge (`viewer { login }` — the one self-identification an App installation token can make;
-REST `/user` refuses integrations) and maps it through the roster's `worker=` / `reviewer=`
-binding. **No flag selects the role.**
+`deskclose superseded` takes its role from the session App and the roster's
+`worker=` and `reviewer=` bindings. **No flag selects the role.** The last visible
+proposal from the configured worker login and numeric account ID stands. A missing
+worker ID pin stops the lane with exit 6 before a proposal or verdict is written.
 
 | Token role | What the verb does | Writes | Closes? |
 |---|---|---|---|
@@ -5550,6 +5549,16 @@ binding, immutability read, closure, attribution, receipts), then prints the pla
 path, branch and record digest and exits 0. It makes no commits-API write and spends no write
 budget. Before #4554 this route parsed `--dry-run` and ignored it, so a dry run committed the
 record for real.
+
+**`deskevidence check <record-file>`** (#8548). The offline pre-check for a hand-written record.
+It runs the same code the landing runs on the record's own bytes: JSON and keys, `brief`, `ts`,
+`outcome`, the run's join keys, `attempts`, `row_results` and row counts, `sha` when present, and,
+for a `verify-fail` or `blocked` record, `blocker_kind`, `blocker_ref` and the wake receipt. It
+reads that file only: no token, forge, admission or write. It stops at the first refusal and
+prints the landing's own message (exit 5; exit 6 when the file cannot be read). A record with no
+`sha` passes and the `sha` is printed as owed, since the record can be written before the Evidence
+commit exists. A pass is **not** a landing verdict: `--dry-run` above remains the route that runs
+every gate, and it needs the admission, the forge and the landed Evidence commit.
 
 **`--remove-superseded <record> --superseded-by <newer>`** (#4823). The sanctioned way a
 verify-outcome record leaves the tree. No gate enforces that: a reviewed pull request that
@@ -7118,15 +7127,17 @@ body there with a line shaped like a verdict line is quoted between boundary lin
 reviewer role is not bound where the dispatch runs, the section lists **no** review as a
 verdict, quotes no body, and says so.
 
-**The packet's caps are stated in its own header.** No quoted item is ever cut short: one over its
-cap is left out **whole** and listed under "Omitted" by name, size and reason, so a reader
-always knows what it was not shown and reads that item at the source.
+**The packet's caps are stated in its own header.** The item and overall limits count
+the bytes of quoted text, including escapes and line prefixes. Boundary lines and a newline
+added to separate the closing boundary are outside the count. An item that exceeds either
+limit is left out whole. The omission list gives its name, source size and reason. If quoting
+puts it over the limit, the reason also gives its size after quoting.
 
 | Cap | Value | Why |
 |---|---|---|
 | one touched file | 64 KiB | covers ordinary source files whole; a larger file is usually generated or vendored, and half of one is worse than a pointer to it |
 | the diff | 192 KiB | the one item a reviewer must see whole, so it gets three times a file's allowance |
-| the whole packet | 512 KiB | keeps one packet readable in a single pass without displacing the agent's working room |
+| quoted text across all items | 512 KiB | keeps one packet readable in a single pass without displacing the agent's working room |
 | touched files read | 60, within 60 s | one forge read each, made while the dispatch holds its claim |
 
 A removed file, or a path that is not safe to put in a forge request, is listed and not
@@ -7738,8 +7749,11 @@ the row commands, a commit's changed paths — is between a boundary pair, where
 puts `[quoted] ` in front of any line that would begin like a boundary line. The packet
 lists no review and counts no earlier verdict, so no author identity is involved.
 
-Caps are the shared builder's — 64 KiB for one item, 512 KiB overall — plus the limits
-above, all stated in the file; an item over a cap is listed by name and size, never cut short. The file is written
+The verifier packet allows 64 KiB of quoted text per item and 512 KiB of quoted text
+across all items, in addition to the limits above. Escapes and line prefixes count.
+For example, the three bytes in `<<<` take 12 bytes when written as `[quoted] <<<`.
+An item that does not fit is omitted whole. Its entry gives the source size and, when
+quoting took it over the limit, the quoted size. The file is written
 beside `--prompt-file`, else under the user cache directory, and **never inside the verifier
 home**: an additional file there refuses `--check-verifier`, so a prompt file that sits in
 the home gets no packet. The packet records the deliverable home's commit and reads the brief from its

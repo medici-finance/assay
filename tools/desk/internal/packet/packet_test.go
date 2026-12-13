@@ -69,6 +69,7 @@ func TestHeaderRecordsHeadAndBuildTime(t *testing.T) {
 
 // TestCapsOmitWholeAndList is the caps table: an item is written whole or it is named in
 // the omission list with its size and the reason. Nothing is ever cut short.
+// regression: #8710
 func TestCapsOmitWholeAndList(t *testing.T) {
 	big := []byte(strings.Repeat("x", 40))
 	cases := []struct {
@@ -114,6 +115,40 @@ func TestCapsOmitWholeAndList(t *testing.T) {
 			wantOut:    []string{"— `c.go` —"},
 			wantOmits:  []string{"c.go|40|past its 100-byte overall cap"},
 			wantQuoted: 85,
+		},
+		{
+			name:       "escaped text fits both caps exactly",
+			caps:       Caps{PerItem: 8, Overall: 8},
+			sections:   []Section{itemSection("Files", "a.go", []byte("é\r"), 0)},
+			wantIn:     []string{"— `a.go` — 8 bytes —", "\né\\u000D\n" + closeLine(testToken)},
+			wantQuoted: 8,
+		},
+		{
+			name:      "escaped line break exceeds the item cap",
+			caps:      Caps{PerItem: 5, Overall: 64},
+			sections:  []Section{itemSection("Files", "a.go", []byte("\u2028"), 0)},
+			wantOut:   []string{"— `a.go` —", `\u2028`},
+			wantOmits: []string{"a.go|3|6 bytes after quoting, over the 5-byte cap"},
+		},
+		{
+			name:      "line prefix counts against an item override",
+			caps:      Caps{PerItem: 64, Overall: 64},
+			sections:  []Section{itemSection("Diff", "diff", []byte("<<<"), 11)},
+			wantOut:   []string{"— `diff` —", "[quoted] <<<"},
+			wantOmits: []string{"diff|3|12 bytes after quoting, over the 11-byte cap"},
+		},
+		{
+			name: "quoted items share the overall cap and omissions cost nothing",
+			caps: Caps{PerItem: 16, Overall: 14},
+			sections: []Section{
+				itemSection("Files", "a.go", []byte("<<<"), 0),
+				itemSection("Files", "b.go", []byte("\r"), 0),
+				itemSection("Files", "c.go", []byte("ok"), 0),
+			},
+			wantIn:     []string{"— `a.go` — 12 bytes —", "\n[quoted] <<<\n", "— `c.go` — 2 bytes —"},
+			wantOut:    []string{"— `b.go` —", `\u000D`},
+			wantOmits:  []string{"b.go|1|6 bytes after quoting, would take the packet past its 14-byte overall cap"},
+			wantQuoted: 14,
 		},
 		{
 			name:      "binary content is named, not written",

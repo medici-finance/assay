@@ -60,7 +60,7 @@ func TestRulingAliasAuthority(t *testing.T) {
 			ExpectedRepo:  rsgRepo,
 			ExpectedIssue: rsgIssue,
 			ExpectedID:    rsgComment,
-			Humans:        map[string]string{"example": rsgHuman},
+			Roster:        Config{HumanLogins: map[string]string{"example": rsgHuman}},
 			Declared:      rsgBrief,
 			Version:       1,
 			Declaring:     declaring,
@@ -109,10 +109,35 @@ func TestRulingAliasAuthority(t *testing.T) {
 		}, want{workref.Refused, RulingSubjectSubject, false}},
 		{"edited comment", func(in *RulingSubjectInput) { in.Comment.UpdatedAt = "2026-09-02T10:00:00Z" }, want{workref.Refused, RulingSubjectEdited, false}},
 		{"edit state unknown", func(in *RulingSubjectInput) { in.Comment.UpdatedAt = "" }, want{workref.CouldNotCheck, RulingSubjectEdited, false}},
+		{"matching pin with mixed case", func(in *RulingSubjectInput) {
+			in.Roster.Humans = map[string]int64{rsgHuman: 2001}
+			in.Comment.Author.Login = strings.ToUpper(rsgHuman)
+			in.Comment.Author.ID = 2001
+		}, bound},
+		{"different pin", func(in *RulingSubjectInput) {
+			in.Roster.Humans = map[string]int64{rsgHuman: 2001, "another": 2002}
+			in.Comment.Author.ID = 2002
+		}, want{workref.Refused, RulingSubjectActor, false}},
+		{"pin but no id", func(in *RulingSubjectInput) {
+			in.Roster.Humans = map[string]int64{rsgHuman: 2001}
+		}, want{workref.CouldNotCheck, RulingSubjectActor, false}},
+		{"pin without a human mapping", func(in *RulingSubjectInput) {
+			in.Roster.Humans = map[string]int64{rsgHuman: 2001}
+			in.Roster.HumanLogins = nil
+			in.Comment.Author.ID = 2001
+		}, want{workref.Refused, RulingSubjectActor, false}},
+		{"explicitly unpinned login", func(in *RulingSubjectInput) {
+			in.Roster.Humans = map[string]int64{rsgHuman: 0}
+			in.Comment.Author.ID = 2001
+		}, bound},
+		{"mapped login outside trusted list", func(in *RulingSubjectInput) {
+			in.Roster.Humans = map[string]int64{"another": 2002}
+			in.Comment.Author.ID = 2001
+		}, bound},
 		{"bot actor", func(in *RulingSubjectInput) { in.Comment.Author = Account{Login: "example-app", Type: "Bot"} }, want{workref.Refused, RulingSubjectActor, false}},
 		{"App login", func(in *RulingSubjectInput) {
 			in.Comment.Author = Account{Login: "example-app[bot]", Type: "User"}
-			in.Humans["app"] = "example-app[bot]"
+			in.Roster.HumanLogins["app"] = "example-app[bot]"
 		}, want{workref.Refused, RulingSubjectActor, false}},
 		{"unmapped person", func(in *RulingSubjectInput) { in.Comment.Author = Account{Login: "someone-else", Type: "User"} }, want{workref.Refused, RulingSubjectActor, false}},
 		{"actor type unknown", func(in *RulingSubjectInput) { in.Comment.Author.Type = "" }, want{workref.CouldNotCheck, RulingSubjectActor, false}},

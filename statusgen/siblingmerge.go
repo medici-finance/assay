@@ -204,12 +204,17 @@ func invalidSiblingRegistryNotices(reg *graphRepos) []string {
 // escape, so no value interpolated into a NOTICE (a path, a git error, an
 // alias from a brief's frontmatter) can end the line and start a forged one.
 func noticeSafe(s string) string {
-	if strings.IndexFunc(s, isNoticeBreaking) < 0 {
+	return escapeSingleLine(s, isNoticeBreaking)
+}
+
+// escapeSingleLine makes the selected runes visible without quoting ordinary text.
+func escapeSingleLine(s string, escape func(rune) bool) string {
+	if strings.IndexFunc(s, escape) < 0 {
 		return s
 	}
 	var b strings.Builder
 	for _, r := range s {
-		if isNoticeBreaking(r) {
+		if escape(r) {
 			fmt.Fprintf(&b, "\\u%04x", r)
 			continue
 		}

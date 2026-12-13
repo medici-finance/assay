@@ -26,7 +26,6 @@ package main
 // did, through the UNTYPED read, or the fix would have broken every existing caller.
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -49,8 +48,7 @@ func changeKey(repo string, n int) string { return fmt.Sprintf("%s!%d", repo, n)
 func (s *stubRemote) plantProposalOn(key, author, target string) {
 	body := proposalMarker + "\nSuperseded-By: " + target + "\nProposed-By: " + author +
 		"\nProposed-At: 2026-08-30\n\nproposal text\n"
-	entry, _ := json.Marshal(map[string]any{"body": body, "user": map[string]string{"login": author}})
-	s.threads[key] = append(s.threads[key], string(entry))
+	s.plantCommentOn(key, author, body)
 }
 
 // collisionWorld is a project whose issue and change sequences are SEPARATE:
