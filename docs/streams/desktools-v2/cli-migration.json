@@ -33,6 +33,11 @@
     },
     {
       "class": "test",
+      "pattern": "containers/openshell/test_k8s.py",
+      "reason": "Offline release staging, Helm argument and pickup rehearsal tests."
+    },
+    {
+      "class": "test",
       "pattern": "containers/openshell/test_pilot.py",
       "reason": "Offline unittest suite for the pilot launcher and observation using a local guest."
     },
@@ -2367,14 +2372,15 @@
       "path": "containers/openshell/pilot.py",
       "kind": "script",
       "module": "python3",
-      "release": "Operator launcher run from a source checkout to prepare the bundle and verify one row in OpenShell. Neither installed nor included in the guest image.",
+      "release": "Operator launcher run from a source checkout to prepare the bundle, install a Kubernetes gateway, verify one row and rehearse pickup. Neither installed nor included in the guest image.",
       "consumers": [
         "containers/openshell/README.md",
+        "containers/openshell/test_k8s.py",
         "containers/openshell/test_pilot.py"
       ],
       "parser": "Python argparse",
       "complexity": "simple",
-      "basis": "133 lines at 9c6ae30d0, two verbs (prepare and verify) and seven distinct options",
+      "basis": "Five argparse verbs for bundle preparation, release staging, Helm installation, verification and pickup rehearsal",
       "owner": "desktools-v2/57",
       "state": "pending"
     },
