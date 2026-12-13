@@ -2,6 +2,7 @@
   "schema": 1,
   "version": "1.0.102",
   "files": {
+    ".cursor/references/agent-change-evaluation.md": "817a32a4808268b95ca0d51e47093f769bc629a8eaa1e980d4fca67d48474dfe",
     ".cursor/references/claude-code.md": "63cd8043647d68f47d8c51ce214e63ee1f5168fe96db5b177312e15470ee4232",
     ".cursor/references/codex.md": "15c0587edc4855bbc31a936914118204f510c4b34cdc681b0079e1c3f3838bc2",
     ".cursor/references/consumer-handoff.md": "70e89b18423c74b15ea775a8e3e1b23584578ef3bc5239376950b089f83772a7",
@@ -22,8 +23,8 @@
     ".cursor/skills/article-craft/references/editorial-calibration.md": "427332c31e29a73f2b10ad50b5f87dab868787eeeac8f625179396c5d7cd193f",
     ".cursor/skills/article-craft/references/genres.md": "ee92e267fed72fdc2d6a1721db4e3be2d803d5bdd3c8d155093751b6dd67fe0c",
     ".cursor/skills/ask-decision/SKILL.md": "d4c001713b3572c310f49a2eb7e5151a7bd148c914a58f15a9c8b6035e305b48",
-    ".cursor/skills/author-brief/SKILL.md": "81f9e382d8326ee38d14c61628d62b66f962d90bad9414801fea80305ade012d",
-    ".cursor/skills/author-spec/SKILL.md": "73fdbe7695e9eb83fe0b2aaeffb5dc4a66389a594909ebf9ecc13bbfcbe38f90",
+    ".cursor/skills/author-brief/SKILL.md": "f4fdfcc0f13eb6f1cb2e3c5f6a34368ddd01bf72460f6ca53e0effb91eaebfb8",
+    ".cursor/skills/author-spec/SKILL.md": "cc659dd09459aec976b89bca2516686cf2a2b6690b5bd66e33787a37e61a7662",
     ".cursor/skills/author-spec/references/quality-requirements.md": "b89b1d814fa8737f73273c964cf94a772321e4006161a8e0422f54c1acb2901b",
     ".cursor/skills/author-spec/references/review-prompts.md": "3b75799a47769ad8d469880aaf97b5b69c9e3bfc0ce400e36052b598873a06a6",
     ".cursor/skills/cut-release/SKILL.md": "2df521c7f987b39290e0ac005dcc80137b644aed8e03b42ff3c681b99bfe46fb",
