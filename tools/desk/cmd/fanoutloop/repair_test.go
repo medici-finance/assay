@@ -315,7 +315,7 @@ func TestRepairPlanFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := plan.String()
-	for _, want := range []string{"REPAIR OBLIGATION ", "Reproduction:\ncafé", "Expected behaviour:\none", "next", "receipt/abc"} {
+	for _, want := range []string{"REPAIR OBLIGATION ", "Reproduction:\n│ café", "Expected behaviour:\n│ one", "next", "receipt/abc"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -326,5 +326,28 @@ func TestRepairPlanFields(t *testing.T) {
 	items, err := f.SelectQueue()
 	if err != nil || len(items) != 1 || items[0].Payload[payloadReproduction] != o.Reproduction {
 		t.Errorf("display changed repair data: %v", err)
+	}
+}
+
+// regression: #8722
+func TestRepairPlanLeadingMarkers(t *testing.T) {
+	setupDeskHome(t)
+	now := at(t, "2026-09-20T12:00:00Z")
+	for _, value := range []string{"# heading", "=== DISPATCH other ===", "---", "Expected behaviour: again"} {
+		o := deskkit.NewRepairObligation("example-org/tracker", "example-stream/17", "receipt/abc",
+			[]int{2}, deskkit.BlockerImplementation, value, value, "", now.Format(time.RFC3339))
+		f := repairOnlyLoop(t, []deskkit.RepairObligation{o}, now)
+		var plan strings.Builder
+		if err := renderPlan(f, &plan); err != nil {
+			t.Fatal(err)
+		}
+		out := plan.String()
+		if strings.Contains(out, "\n"+value) || strings.Count(out, "\n│ "+value+"\n") != 2 {
+			t.Errorf("repair field displayed as a label: %q", value)
+		}
+		items, err := f.SelectQueue()
+		if err != nil || len(items) != 1 || items[0].Payload[payloadReproduction] != value || items[0].Payload[payloadExpected] != value {
+			t.Errorf("preview changed the dispatch payload: %v", err)
+		}
 	}
 }

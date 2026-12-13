@@ -34,7 +34,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
@@ -221,9 +223,16 @@ func renderPlan(f *FanoutLoop, out io.Writer) error {
 		// Only the preview uses display fields. The checkout check above and
 		// real dispatch both see the original prompt.
 		if it.Payload[payloadObligationID] != "" {
-			if display, changed := it.ForPlanText(""); changed {
-				prompt = renderDispatchPrompt(display, tier)
+			display, _ := it.ForPlanText("")
+			// These two values start on their own lines. Mark each as data
+			// even when it begins with the same text as a plan heading.
+			display.Payload = maps.Clone(display.Payload)
+			for _, key := range []string{payloadReproduction, payloadExpected} {
+				if value := strings.TrimSpace(display.Payload[key]); value != "" {
+					display.Payload[key] = "│ " + value
+				}
 			}
+			prompt = renderDispatchPrompt(display, tier)
 		}
 		if _, err := fmt.Fprintf(out, "\n=== DISPATCH %s (tier=%s) ===\n%s\n", loopengine.PlanField(it.ID), tier, prompt); err != nil {
 			return err
