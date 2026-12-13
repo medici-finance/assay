@@ -433,3 +433,29 @@ func TestContextSummaryFields(t *testing.T) {
 		t.Errorf("disposition split across lines or lost formatting: %q", out.String())
 	}
 }
+
+// regression: #8721
+func TestContextDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ flag, want string }{
+		{"--bogus\n\u202eflag", "--bogus\\u000a\\u202eflag"},
+		{"--bad\x9b\xff", "--bad\\x9b\\xff"},
+		{"--bad\xff\n�\\file", "--bad\\xff\\u000a�\\file"},
+	} {
+		var out, diag bytes.Buffer
+		code := runContext([]string{"discover", tc.flag}, &out, &diag)
+		want := "statusgen context: unknown flag: " + tc.want + "\nRun 'statusgen context --help' for usage.\n"
+		if code != 2 || out.Len() != 0 || diag.String() != want {
+			t.Errorf("unexpected diagnostic for %q: exit %d, stdout %q, stderr %q", tc.flag, code, out.String(), diag.String())
+		}
+	}
+
+	// The OS supplies the rest of the error for the missing snapshot.
+	var out, diag bytes.Buffer
+	path := filepath.Join(t.TempDir(), "missing\n\u202esnapshot")
+	code := runContext([]string{"discover", "--snapshot", path}, &out, &diag)
+	got := diag.String()
+	if code != 1 || out.Len() != 0 || !strings.HasPrefix(got, "statusgen context discover: snapshot: ") ||
+		!strings.Contains(got, "missing\\u000a\\u202esnapshot") || strings.Count(got, "\n") != 1 || !strings.HasSuffix(got, "\n") {
+		t.Errorf("unexpected diagnostic for missing snapshot: exit %d, stdout %q, stderr %q", code, out.String(), got)
+	}
+}

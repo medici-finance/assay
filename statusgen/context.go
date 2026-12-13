@@ -30,6 +30,7 @@ import (
 	"os"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/medici-finance/assay/statusgen/contexthandoff"
 	"github.com/spf13/cobra"
@@ -228,10 +229,29 @@ func ctxWriteJSON(w io.Writer, v any) error {
 // formatting so fields and errors cannot add lines or change text direction.
 // JSON and canonical receipts use their own writers and keep the original data.
 func ctxLine(w io.Writer, format string, args ...any) {
-	line := escapeSingleLine(fmt.Sprintf(format, args...), func(r rune) bool {
+	line := escapeSingleLine(ctxTextBytes(fmt.Sprintf(format, args...)), func(r rune) bool {
 		return isNoticeBreaking(r) || unicode.Is(unicode.Bidi_Control, r)
 	})
 	_, _ = fmt.Fprintln(w, line)
+}
+
+// Flags and OS errors can contain invalid UTF-8. Make each such byte
+// visible before rune processing, preserving genuine replacement characters.
+func ctxTextBytes(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	var b []byte
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && n == 1 {
+			b = fmt.Appendf(b, "\\x%02x", s[0])
+		} else {
+			b = append(b, s[:n]...)
+		}
+		s = s[n:]
+	}
+	return string(b)
 }
 
 // ctxCoverageLines prints the coverage a receipt states: architecture only,
