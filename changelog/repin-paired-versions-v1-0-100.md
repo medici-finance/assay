@@ -1,2 +1,0 @@
-### Changed
-- The public installer pairing (`plugins/assay/paired-versions.yaml`) now selects the published v1.0.100 statusgen, desk-tools and harness image, with every binary hash taken from the v1.0.100 `checksums.txt` and the image digest from its `release-images.json`; the coupled `containers/base/Dockerfile` desk-tools image pin moves with it. The compatibility-cellctl candidate pins the five desk role images of the same release, stamped by `pairedversions stamp-candidate` from that release's `release-images.json`.
