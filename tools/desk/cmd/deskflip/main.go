@@ -77,6 +77,12 @@ nothing is mutated:
                     token path, because a flip written under an operator's own login reads
                     as a human decision and cannot be taken back.
   pr-open-draft     the PR is OPEN and still a draft. Anything else is nothing to flip.
+  hold-until        the description holds the PR in draft with a line "Hold-until: #<number>",
+                    naming a PR of the same repo that must merge first. Held until the forge
+                    reports every named PR merged: one still open, closed unmerged or unreadable
+                    is could-not-check (exit 6). A line that declares a hold but does not parse
+                    refuses (exit 5). Removing the line is the only manual lift. Re-run by
+                    head-stable against the re-read description.
   model-floor       the ready-flip is an authority-bearing write, so it requires a
                     strong-tier dispatch. The tier is read from the PR's DISPATCHER-ATTESTED
                     stamp (not a self-report): an attested below-tier dispatch, or a stamp

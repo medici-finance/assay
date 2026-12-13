@@ -163,6 +163,10 @@ func (b *forgeBackend) getPR(pr int) (*prInfo, error) {
 		ChangedFiles: p.ChangedFiles,
 		// The forge's merge verdict, read only by `ready`'s post-flip backstop (#6242).
 		MergeableState: p.MergeStateStatus,
+		// Read by the hold-until condition. MergeCommitSHA stays unset, so the external
+		// prerequisite reader, which needs both, is unchanged.
+		Merged:   p.Merged,
+		MergedAt: p.MergedAt,
 	}
 	out.User.Login = p.Author.Login
 	out.User.ID = p.Author.ID
