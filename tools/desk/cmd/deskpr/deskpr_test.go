@@ -186,6 +186,7 @@ var (
 // fire, unlike anything deferred here), then hands the exit code through
 // finishFixtureRoster so the fixture HOME is removed and proven gone before os.Exit (#1195).
 func TestMain(m *testing.M) {
+	localPushFixture = func(string) bool { return true }
 	rosterCleanup, rerr := installFixtureRoster()
 	if rerr != nil {
 		panic("cannot install the test-fixture roster: " + rerr.Error())

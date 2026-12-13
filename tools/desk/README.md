@@ -283,7 +283,7 @@ This is the single most common new-operator mistake on this toolchain, so learn 
 | `3` | **disabled** — kill switch or a stop flag is armed | stop. Do not work around it; a human clears the flag |
 | `4` | **rate-limited** — a write meter or the breaker is open | read `retry-after:`, sleep it **once**, attempt **once**. Never poll |
 | `5` | **refused** — a deliberate safety stop | stop and fix the input. **Never a fallback trigger** |
-| `6` | **unverifiable** — the tool could not positively confirm state | the documented raw-command fallback is authorised |
+| `6` | **unverifiable** — the tool could not positively confirm state | follow the verb's instructions below. For review verdicts, stop and report the uncertain result |
 
 The distinction that matters is **5 versus 6**. Exit 5 is the tool telling you the thing
 you asked for is not allowed — a body that failed the secret scan, a push to the default
@@ -312,15 +312,15 @@ how you notice you are on a stale binary.
 
 ### 4. The write verbs, and their fallbacks
 
-| You want to | Verb | Fallback, on exit 3 or 6 only |
+| You want to | Verb | Handling for exits 3 and 6 |
 |---|---|---|
 | Open your draft PR | `deskpr create --title T (--body-file F \| --body-min B)` | `git push -u origin <branch>` + `gh pr create --draft`, then **verify `isDraft: true`** |
 | Push a follow-up | `deskpr update` | `git push` |
 | Correct the PR's own body/title | `deskpr edit --body-file F [--title T]` | `gh pr edit` — but see below: the fallback runs none of the gates |
 | Reply on **your own** PR as the worker | `deskreply <owner/repo> <pr> --body-file F` | `gh pr comment` |
 | Upsert your ONE workpad comment on your own PR | `deskreply <owner/repo> <pr> --workpad --body-file F` | none — the edit path needs the candidate comment's GraphQL node id, which only the tool's own find step resolves; escalate on exit 6 rather than guess |
-| Post a review verdict / flip ready | `deskpost review\|comment\|ready` | (reviewer desk only) |
-| Finish a review: post the verdict, confirm it, release the claim | `deskpost finish review\|security-review … --claim <claim key>` | the three separate steps: the verdict verb, a look at the change, the release command in the assignment |
+| Post a review verdict / flip ready | `deskpost review\|comment\|ready` | Stop and report the outcome to the owning desk. Do not submit through another route. |
+| Finish a review: post the verdict, confirm it, release the claim | `deskpost finish review\|security-review … --claim <claim key>` | Stop. Record the last confirmed step. Check the reviewer's submission at that head and lane before any later attempt. |
 | File an issue | `deskfile new -R <owner/repo> --title T --body-file F` | none — dedupe is the point |
 
 `deskpr create` is **draft-only by construction**: `--draft` is hardcoded into the
@@ -434,7 +434,7 @@ no tool reinvents it with holes:
 | `AllowWrite(tool) error` / `AllowWriteAt(tool, now)` | **Two meters** (C-5/TM-4, #209). Budget: ≤20/tool/rolling hour (`RateLimitPerPRPerHour`, raised 10→20 by PR #1053, 2026-08-14), charged only by attempts that may have reached the remote (`ok`, `unverifiable`). Breaker: 5 consecutive non-progress attempts (`refused`, `noop`) → open for 15m. Neither meter counts `ratelimited`/`disabled` — its own output — which is what made the old single counter non-recovering; nor `dryrun` (#214), which wrote nothing. Exit-4 errors carry a **retry-after** (`RetryAfterOf(err)`). The cap is a **chosen throughput ceiling**, not a figure derived from an incident — `ratelimit.go` states what each value is chosen against. |
 | `AlreadyDone(repo, pr, head, verb) bool` / `AlreadyDoneIn(entries, …)` | Idempotency: only prior `ok`/`noop` entries count as done (C-5). `dryrun` never counts — a rehearsal must not suppress the real write. |
 | audit `result` | `ok` · `noop` (attempted, idempotency short-circuited it) · `dryrun` (`--dry-run`: stopped **before** the write, invisible to both meters, #214) · `refused` · `disabled` · `ratelimited` · `unverifiable` · `contended` (the bounded audit-lock wait ran out before anything was read or sent; invisible to both meters, #6227). |
-| `BodyCheck([]byte) error` | Shared secret scan (C-3); refuses token/PEM/JWT/AKIA/sops shapes + high-entropy runs. Exempts only the shapes the benign-shape registry declares (`benignshapes.go`), one entry each, every entry bounded by a refusal its tests keep:<!-- benign-shapes:begin --><br>`git-sha` (run; 4d8e66826 (first scan)): a git SHA (exactly 40 or 64 lowercase hex)<br>`path-like` (run; #209, #1052): a slash-separated path, absolute or repo-relative, built from word-shaped segments<br>`identifier` (run; 8d90074d3; widened by #1643, #2036, #4077): a bare word-shaped CamelCase identifier (a 2-4 letter acronym, optionally plural like PRs, a V plus 1-2 digits like V1, the numeronyms K8s, I18n, L10n, A11y and the term OAuth count as words)<br>`assignment` (run; 4d8e66826 (first scan); #775): a key=VALUE assignment whose key is short or word-shaped and whose value is a git SHA, path or identifier<br>`all-equals` (run; #781): an all-'=' banner separator<br>`issue-list` (run; cea8ebb75): a slash-list of short issue numbers<br>`enum-slash-list` (run; #966): a slash-list of short ALL-CAPS enum words<br>`quantifier-path` (run; #883): a word-shaped path behind one leading '+' quantifier or diff marker<br>`go-subtest` (run; #4077): a Go subtest name (TestX/sub) whose head is an exempt identifier and whose subtest path is words of at most 16 chars<br>`diffstat-bar` (run; #4077): an all-'+' diffstat bar<br>`digest-key` (line; #1643): a git SHA behind an ALL-CAPS env-var key ending in SHA, SHA1, SHA256, DIGEST, CHECKSUM or COMMIT (optionally then HEX), never a credential-named variable<br>`public-release-checksum` (source-pair; #4284): a release checksum and adjacent asset URL that match one independently published record shipped with the scanner<br>`caps-key` (line; #1642): an ALL-CAPS env-var key of up to 16 letters in front of a value exempt on its own, unless the name carries a credential stem such as TOKEN, SECRET, KEY or PASS, or a digest stem<br>`doc-path-hex` (line; cea8ebb75): a doc-path segment of exactly 32 lowercase hex beside a doc extension or a word-shaped segment<br>`k8s-uid` (line; #966): a 32-hex run behind a recognised Kubernetes object-kind prefix and hyphen (pvc-UID and the like)<br>`pgp-fingerprint` (line; #750, #1161): a PGP key fingerprint (40 uppercase hex after a pgp: or fp: field, or on a line that names it with fingerprint, fpr, pgp or gpg)<br>`go-debug-list` (line; #6821): a Go GODEBUG settings list (DefaultGODEBUG= or GODEBUG= then lowercase name=DIGITS items)<br>`cnpg-wait-condition` (line; #4284): the complete kubectl wait argument that waits for the CloudNativePG ContinuousArchiving condition, standing alone<br>`go-sum` (artifact; #778): a go.sum h1: digest (exactly 43 base64 and one pad behind the h1: marker)<br>`sri-integrity` (artifact; #778): an SRI integrity digest of the exact length its algorithm fixes (sha256, sha384, sha512)<br>`sops-document` (artifact; #778): the envelope payloads, metadata block and armor bodies of a complete encrypted sops document, and only when the whole surface is one<!-- benign-shapes:end --><br> `${NAME}`/`$NAME` substitutions never form a run (`$`, `{`, `}`, `_` are outside the run class). Refuses `glpat-` GitLab tokens (#1642). Opaque material between slashes still refuses, including an AWS **secret access key**, whose `/` characters defeat a length-only segment gate. **Also refuses impersonated human rulings (#45)**: a body claiming a configured human's decision BY NAME — `"Decision (Alex, ...)"`, `"Ruling: ... — Alex"`, `"I (Alex) have decided"` — is refused categorically, since no desk write path ever posts as a human; see `ImpersonatedRulingClaim` (`impersonation.go`). |
+| `BodyCheck([]byte) error` | Shared secret scan (C-3); refuses token/PEM/JWT/AKIA/sops shapes + high-entropy runs. Exempts only the shapes the benign-shape registry declares (`benignshapes.go`), one entry each, every entry bounded by a refusal its tests keep:<!-- benign-shapes:begin --><br>`git-sha` (run; 4d8e66826 (first scan)): a git SHA (exactly 40 or 64 lowercase hex)<br>`path-like` (run; #209, #1052): a slash-separated path, absolute or repo-relative, built from word-shaped segments<br>`identifier` (run; 8d90074d3; widened by #1643, #2036, #4077): a bare word-shaped CamelCase identifier (a 2-4 letter acronym, optionally plural like PRs, a V plus 1-2 digits like V1, the numeronyms K8s, I18n, L10n, A11y and the term OAuth count as words)<br>`assignment` (run; 4d8e66826 (first scan); #775): a key=VALUE assignment whose key is short or word-shaped and whose value is a git SHA, path or identifier<br>`all-equals` (run; #781): an all-'=' banner separator<br>`issue-list` (run; cea8ebb75): a slash-list of short issue numbers<br>`enum-slash-list` (run; #966): a slash-list of short ALL-CAPS enum words<br>`quantifier-path` (run; #883): a word-shaped path behind one leading '+' quantifier or diff marker<br>`go-subtest` (run; #4077): a Go subtest name (TestX/sub) whose head is an exempt identifier and whose subtest path is words of at most 16 chars<br>`diffstat-bar` (run; #4077): an all-'+' diffstat bar<br>`digest-key` (line; #1643): a git SHA behind an ALL-CAPS env-var key ending in SHA, SHA1, SHA256, DIGEST, CHECKSUM or COMMIT (optionally then HEX), never a credential-named variable<br>`public-release-checksum` (source-pair; #4284): a release checksum and adjacent asset URL that match one independently published record shipped with the scanner<br>`caps-key` (line; #1642): an ALL-CAPS env-var key of up to 16 letters in front of a value exempt on its own, unless the name carries a credential stem such as TOKEN, SECRET, KEY or PASS, or a digest stem<br>`doc-path-hex` (line; cea8ebb75): a doc-path segment of exactly 32 lowercase hex beside a doc extension or a word-shaped segment<br>`k8s-uid` (line; #966): a 32-hex run behind a recognised Kubernetes object-kind prefix and hyphen (pvc-UID and the like)<br>`pgp-fingerprint` (line; #750, #1161): a PGP key fingerprint (40 uppercase hex after a pgp: or fp: field, or on a line that names it with fingerprint, fpr, pgp or gpg)<br>`go-debug-list` (line; #6821): a Go GODEBUG settings list (DefaultGODEBUG= or GODEBUG= then lowercase name=DIGITS items)<br>`cnpg-wait-condition` (line; #4284): the complete kubectl wait argument that waits for the CloudNativePG ContinuousArchiving condition, standing alone<br>`go-sum` (artifact; #778): a go.sum h1: digest (exactly 43 base64 and one pad behind the h1: marker)<br>`sri-integrity` (artifact; #778): an SRI integrity digest of the exact length its algorithm fixes (sha256, sha384, sha512)<br>`sops-document` (artifact; #778): the envelope payloads, public recipient identifiers and armored ciphertext of a complete encrypted sops document, and only when the whole surface is one<!-- benign-shapes:end --><br> `${NAME}`/`$NAME` substitutions never form a run (`$`, `{`, `}`, `_` are outside the run class). Refuses `glpat-` GitLab tokens (#1642). Opaque material between slashes still refuses, including an AWS **secret access key**, whose `/` characters defeat a length-only segment gate. **Also refuses impersonated human rulings (#45)**: a body claiming a configured human's decision BY NAME — `"Decision (Alex, ...)"`, `"Ruling: ... — Alex"`, `"I (Alex) have decided"` — is refused categorically, since no desk write path ever posts as a human; see `ImpersonatedRulingClaim` (`impersonation.go`). |
 | `Version()` / `WarnIfUnpinned(w)` | Reports the embedded `sourceSHA`/`builtAt`; warns loudly when unpinned (C-1). |
 | `OperationContext(work, trackingRoot, deliveryRoot, targets)` | Observation adapter for the `statusgen/domain` operation subject. Reads the tracking checkout's origin and HEAD and the delivery checkout's origin, binds the decision target and Evidence destination to the tracking observation and the selected brief path, and returns the subject. Its `Dispatch`, `Review`, `PRPublication` and `EvidencePublication` projections are the only reads. A missing coordinate is `ExitUnverifiable` (6), never another repository; a coordinate that disagrees with the selected brief (a moved tracking checkout, a review or candidate in the wrong repository) is `ExitRefused` (5). It authorizes no effect. No desk verb routes through it yet: deskdispatch, deskpr, deskfile, deskevidence and verifyloop keep their own coordinate derivation until their follow-up migrations move them onto the projections. |
 | exit codes | `ExitOK 0`, `ExitDisabled 3`, `ExitRateLimited 4`, `ExitRefused 5`, `ExitUnverifiable 6`. `ExitCodeOf(err)` maps a typed error, failing **closed** to 6 for any unexpected error. |
@@ -2573,13 +2573,9 @@ On exit 4, waits in-tool up to `<dur>` (max 90m — the budget window is a rolli
 the budget to free, then retries. Bounded and explicit: a retry-after longer than `<dur>`
 returns the plain exit 4 and says why.
 
-Use this instead of the raw `gh pr review` fallback. That command has **no head-pinning
-flag**: on one review PR a `CHANGES_REQUESTED` written against an earlier commit landed on a
-later commit that had already fixed two of its three findings. Under a saturated limiter the
-fallback is the *common* path, so `--head` — the guarantee that a verdict names the code it
-assessed — was off more often than on. Looping is safe by construction: a `ratelimited`
-audit line neither charges the budget nor feeds the non-progress breaker, so waiting cannot
-extend its own wait (#209).
+Keep the verdict pinned to the reviewed commit with `--head`. A direct forge review can
+land on a different commit if the branch advances during the wait (#197). A rate-limited
+attempt does not charge the budget or count toward the non-progress breaker (#209).
 
 `--dry-run` and `--wait` are mutually exclusive (a rehearsal has no write to wait for).
 
@@ -2739,14 +2735,10 @@ Constraints in code:
   appends an audit line for nothing, and the budget is shared across concurrent writers of
   the same tool. On the breaker, the fix is the input: the refusal reason is in the audit
   `detail`.
-- **If you fall back to raw `gh pr review` on exit 4, RE-ASSERT THE HEAD FIRST** (#197).
-  `gh pr review` has no head-pinning flag: it attaches the verdict to whatever the head is
-  at post time. Observed once — a `CHANGES_REQUESTED` written against an earlier commit landed
-  on a later one, a commit that had already fixed two of its three findings; both commands
-  exited 0 and nothing in the output said so. A stale `CHANGES_REQUESTED` blocks a flip on
-  closed findings; a stale `APPROVED` certifies a commit nobody reviewed. `deskpost review`
-  now prints the assertion recipe itself on exit 4 — read its stderr rather than
-  reconstructing the command from memory.
+- **Keep the original head on exit 4** (#197). Even if a diagnostic describes a manual
+  head check, the review desk must use `deskpost`. If the head has moved, review the new
+  commit before submitting a verdict. A verdict for the old commit can block changes
+  already made or approve work nobody has reviewed.
 
 ### `deskpost finish` — post, confirm, release, in one command (#2437)
 
@@ -3499,7 +3491,14 @@ sweep.
 `deskwt prune --dry-run` writes nothing, anywhere: it uses git's own `worktree prune
 --dry-run` for the bookkeeping count, reports the locks `--reclaim-stale-locks` would
 retire without unlocking any of them, deletes no worktree, and writes no singleton stamp.
-It still REPORTS everything a real sweep would do.
+It still REPORTS everything a real sweep would do, and words it as a plan: the summary
+line leads with `deskwt prune --dry-run:` and reads "would remove 3 merged+clean
+worktrees", "locks-would-reclaim", "dead-session-would-reap",
+"stale-registrations-would-clear", "verify-parents-would-remove", `review_would_retire=`
+and "branches-gc-would-collect", never the performed-act form a real sweep prints. Holds
+read the same in both modes. A dry run deletes no branch, so its line carries no
+`branches-deleted` count. Its audit row records result `dryrun` and a detail that starts
+`dry-run:`, so a rehearsal never reads as a sweep that removed worktrees.
 
 ### Finished review checkouts
 
@@ -6034,11 +6033,11 @@ by key — because the in-process fetch reads no program-naming key and starts n
 What the config still decides is the origin URL, and that is exactly what the gate above
 checks.
 
-deskgit's **push** is unchanged by this: it still runs `git push` with a fixed argv, the
-`--receive-pack` and `--no-recurse-submodules` pins, and an allowlisted child environment
-(`runGit`), and it trusts `PATH` to resolve `git` and `ssh` (security review S-3/Q3) — so for
-push, the pins-and-scrub reasoning above still applies, and absolute `git` plus a fixed system
-`PATH` remains the deferred follow-up.
+For **push**, `deskgit` checks the ownership and permissions of `/usr/bin/git`
+and its ancestors before launch. It uses the absolute executable with a fixed
+`/usr/bin:/bin` search path for Git's children, a fixed argument list and the
+`--receive-pack` and `--no-recurse-submodules` settings. Maintenance uses the
+same Git executable and search path for hook inventory and updates.
 
 ### Authenticated transport — `--as <role>` (fetch and push)
 
@@ -6206,6 +6205,9 @@ become a permanent machine-wide exemption, it **expires** (12h from mtime by def
 `WRITEGUARD_SHARED_OK_TTL`; renew by touching it again, drop it with `rm`) and can be
 **scoped** by writing shared-checkout paths into it, one per line (an empty file claims any
 checkout). `WRITEGUARD_SHARED_OK_FILE` overrides the path; `XDG_CONFIG_HOME` is honored.
+
+The installed hook policy at `/opt/desk-tools/etc/hooks.yaml` is human-only.
+A checkout claim never permits a session to change it.
 
 **The claim is HUMAN-ONLY, mechanically (#1259 review).** The guard REFUSES every
 tool-surface write to the sentinel path — Bash and Edit/Write/MultiEdit/NotebookEdit
@@ -7116,15 +7118,17 @@ body there with a line shaped like a verdict line is quoted between boundary lin
 reviewer role is not bound where the dispatch runs, the section lists **no** review as a
 verdict, quotes no body, and says so.
 
-**The packet's caps are stated in its own header.** No quoted item is ever cut short: one over its
-cap is left out **whole** and listed under "Omitted" by name, size and reason, so a reader
-always knows what it was not shown and reads that item at the source.
+**The packet's caps are stated in its own header.** The item and overall limits count
+the bytes of quoted text, including escapes and line prefixes. Boundary lines and a newline
+added to separate the closing boundary are outside the count. An item that exceeds either
+limit is left out whole. The omission list gives its name, source size and reason. If quoting
+puts it over the limit, the reason also gives its size after quoting.
 
 | Cap | Value | Why |
 |---|---|---|
 | one touched file | 64 KiB | covers ordinary source files whole; a larger file is usually generated or vendored, and half of one is worse than a pointer to it |
 | the diff | 192 KiB | the one item a reviewer must see whole, so it gets three times a file's allowance |
-| the whole packet | 512 KiB | keeps one packet readable in a single pass without displacing the agent's working room |
+| quoted text across all items | 512 KiB | keeps one packet readable in a single pass without displacing the agent's working room |
 | touched files read | 60, within 60 s | one forge read each, made while the dispatch holds its claim |
 
 A removed file, or a path that is not safe to put in a forge request, is listed and not
@@ -7736,8 +7740,11 @@ the row commands, a commit's changed paths — is between a boundary pair, where
 puts `[quoted] ` in front of any line that would begin like a boundary line. The packet
 lists no review and counts no earlier verdict, so no author identity is involved.
 
-Caps are the shared builder's — 64 KiB for one item, 512 KiB overall — plus the limits
-above, all stated in the file; an item over a cap is listed by name and size, never cut short. The file is written
+The verifier packet allows 64 KiB of quoted text per item and 512 KiB of quoted text
+across all items, in addition to the limits above. Escapes and line prefixes count.
+For example, the three bytes in `<<<` take 12 bytes when written as `[quoted] <<<`.
+An item that does not fit is omitted whole. Its entry gives the source size and, when
+quoting took it over the limit, the quoted size. The file is written
 beside `--prompt-file`, else under the user cache directory, and **never inside the verifier
 home**: an additional file there refuses `--check-verifier`, so a prompt file that sits in
 the home gets no packet. The packet records the deliverable home's commit and reads the brief from its
@@ -7772,11 +7779,15 @@ dispatch), `pr`, `session_tag`, `tier` (`--tier`, recorded as its canonical lowe
 `brief_effort` (the brief's frontmatter values), `model_stamp` (`applied` | `pending` |
 `skipped`), `attempt_local` and `dispatch_instructions_sha256` (the sha256 of the role
 dispatch-instruction text the prompt quoted, null when it quoted none;
-`docs/cellctl-role-context.md` §"Dispatched agents").
+`docs/cellctl-role-context.md` §"Dispatched agents"). A dispatch that a consumer receipt admitted
+adds `consumer_receipt_digest`: the comma-joined `consumer-receipt-v1`
+digests deskdispatch derived again at pickup, against main as its checkout last fetched it.
+Every other line omits the key.
 
 - A frontmatter value that is absent, unreadable or outside its grammar or vocabulary is
   null, never guessed and never recorded as the text it was.
-- A `released` line carries null in every dispatch-only field.
+- A `released` line carries null in every dispatch-only field and never carries
+  `consumer_receipt_digest`.
 - `attempt_local` is 1 plus the number of earlier `dispatched` lines with the same
   `claim_key` in THIS file. It is a local ordinal: another machine dispatching the same item
   keeps its own count. It is never a global attempt number.
@@ -7865,6 +7876,7 @@ enforces it: a line whose field is outside its grammar is never written.
 | `brief_effort` | `S` \| `M` \| `L` |
 | `model_stamp` | `applied` \| `pending` \| `skipped` |
 | `dispatch_instructions_sha256` | 64 lowercase hex characters |
+| `consumer_receipt_digest` | one or more `cr1-` plus 24 lowercase hex, comma-joined |
 
 No space, control character or invisible format character fits any row. No markdown link, URL
 with a scheme, mention or markup fits any row except `claim_key` and `dispatch_ref`: the
@@ -8027,6 +8039,14 @@ no output parsing.
 There is **no `--skip-preflight` and no env silencer.** A desk that can switch its own
 envelope check off has an envelope check only on the passes that would have been green.
 
+Native verification runs the ACP process and its descendants inside a local OS
+sandbox. It requires `/usr/bin/bwrap` with working user namespaces on Linux or
+`/usr/bin/sandbox-exec` on macOS. The runner gets a fixed environment, local
+toolchain, detached worktree and no external network access. Stage dependencies
+in advance. Host credentials, external Git metadata and remote model services
+are unavailable. A missing or unusable sandbox yields a blocked result. File
+callbacks are read-only and rooted in the same worktree.
+
 **Reference consumer.** `verifyloop plan` runs it at boot before the Awaiting queue is even
 read (`cmd/verifyloop/preflight.go`). That file is what an adopting desk copies.
 
@@ -8084,8 +8104,11 @@ opens a fresh follow-up branch (`RequiresFollowUpBranch`/`FollowUpBranch`).
 
 ### Tier→runner config — the `ASSAY_RUNNER_*` table
 
-Native ACP dispatch spawns a real agent per verify item. **Which** agent it
-spawns is a config table, not code: each dispatchable `Tier` (`local`, `cheap`, `session`) maps
+Native verification requires an offline ACP executable with its dependencies
+already installed inside the allowed runtime or worktree. Package downloads
+and remote inference are unavailable. A detached tree has no access to its
+backing Git metadata, so the runner must be able to work from the files alone.
+This requirement applies to verifyloop. Each dispatchable `Tier` (`local`, `cheap`, `session`) maps
 to a pinned runner. `TierHuman` is **non-dispatchable** (it routes via `Land`) and has no entry.
 This is the first real home for dual-track runner selection (Claude / Codex / Gemini) — a new
 runner is a config row, not a code change (`cmd/verifyloop/runnertable.go`, spec §4.3).
@@ -8101,10 +8124,11 @@ Two config forms; set one:
 | `ASSAY_RUNNER_TABLE` | path to a JSON file `{"local": {…}, "cheap": {…}, "session": {…}}` | authoritative when set; per-tier keys ignored |
 | `ASSAY_RUNNER_LOCAL` / `ASSAY_RUNNER_CHEAP` / `ASSAY_RUNNER_SESSION` | one JSON entry each | used when `ASSAY_RUNNER_TABLE` is unset |
 
-Each **entry** is a JSON object:
+Each **entry** is a JSON object. This example assumes a self-contained
+executable installed separately at the given path.
 
 ```json
-{ "cmd": ["npx", "@agentclientprotocol/claude-agent-acp"], "model": "session-model", "pin": "0.4.1" }
+{ "cmd": ["/opt/desk-tools/bin/offline-acp"], "model": "local-model", "pin": "0.4.1" }
 ```
 
 - `cmd` (**required**) — the ACP agent argv the engine spawns.
@@ -8724,6 +8748,19 @@ validation reads=0, reuse=0 on cold startup. The production candidate is availab
 only within that process. No current shipped entrypoint repeats activation, and
 no cross-process reuse or speedup is claimed. The mandatory fresh validation before
 any future reused return remains exercised by the in-package owner tests.
+
+### Local file publication
+
+Use `deskboard scratch` to create a private directory for a sweep. Choose unused
+filenames in it for `--out` and `--feedback-out`. See the [migration example](../../docs/deskboard.md).
+Keep `cell.env` as a regular file in its cell directory. For daily reports, use
+real directories from the repository root through the date directory.
+
+Unix credential caches use private directories (0700) and files (0600).
+On Windows, a new cache directory gets a protected access list granting full
+control only to the current user, including child files and directories. If the
+directory already exists, give it those permissions before running the tool.
+The tool refuses an incompatible access list and leaves it unchanged.
 
 ### Frozen review queue and local selection
 

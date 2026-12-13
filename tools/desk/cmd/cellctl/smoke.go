@@ -69,7 +69,7 @@ func cmdSmoke(cell string, v *cli.Values, extra []string) {
 	}
 	if c.Env.Get("DRY_RUN") == "1" {
 		fmt.Printf("[dry-run] cell=%s kind=scrubbed smoke harness=%s model=%s\n", c.Name, harness, model)
-		c.printPlan(env, c.Repo, argv)
+		c.printPlan(env, c.Home, argv)
 		return
 	}
 	if provider != "" {
@@ -77,8 +77,12 @@ func cmdSmoke(cell string, v *cli.Values, extra []string) {
 	} else {
 		fmt.Printf("[smoke] resolved model=%s harness=%s (read-only, tool-free, one shot)\n", model, harness)
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = c.Repo
+	isolated, err := c.scrubbedScope(c.Home).Command(argv)
+	if err != nil {
+		die("scrubbed smoke refused: %v", err)
+	}
+	cmd := exec.Command(isolated[0], isolated[1:]...)
+	cmd.Dir = c.Home
 	cmd.Env = env.Pairs
 	if provider != "" {
 		cmd.Env = scrubbedProviderEnv(cmd.Env, prov, model)
