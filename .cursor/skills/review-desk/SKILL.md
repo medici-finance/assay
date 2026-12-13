@@ -386,12 +386,12 @@ Use per-invocation scratch files, never a fixed name in a shared scratch dir.
 In the legacy recipe, planner exit 6 is BLIND, never "all clear"; without `--prs`
 every outward verb is SUPPRESSED as could-not-check.
 
-**Supported legacy recipe — unchanged.** Write each sweep to a per-invocation scratch file and pass its path — never a fixed name in a
-shared scratch dir (desk-shell.md §Scratch files):
+**Supported legacy recipe.** Use fresh names in the directory printed by `deskboard scratch`. With older tools, follow desk-shell.md §Scratch files.
 
 ```bash
-ACTIONS=<a per-invocation scratch file — desk-shell.md §Scratch files>
-PRS=<a per-invocation scratch file — desk-shell.md §Scratch files>
+BOARD_DIR=$(deskboard scratch)
+ACTIONS="$BOARD_DIR/actions.json"
+PRS="$BOARD_DIR/prs.json"
 deskboard actions --out "$ACTIONS"    # JSON is the default shape
 deskboard prs     --out "$PRS"        # supplies the head SHAs `actions` omits
 reviewloop plan --actions "$ACTIONS" --prs "$PRS"
@@ -801,6 +801,14 @@ house-specific detail a public, generic kit cannot carry.** Edit a clause here, 
   a local stub does not; when they disagree CI wins and the reviewer investigates *why*.
   **Stub-validation trap:** proving a script emits the right argv is NOT proving the tool accepts
   it; a reviewer that stubs a binary must say so and may not call that end-to-end proof.
+- **Brief lifecycle coverage.** Adopted means the base branch's required status checks include
+  `lifecycle-preflight`, the predicate `deskflip` reads. Where adopted, require the review kit's
+  CI-first lifecycle check (`review-prompt.md` §2) in the verdict before the ready-flip. Let
+  `deskflip` consume the current-head result; lifecycle classification and transition rules
+  belong to statusgen. Before adoption, record the coverage gap as a note that does not block
+  approval, and route gate provisioning to the desk rather than claiming the prevention is live.
+  A `Cross-repo-brief:` PR is the maintainer lane: its could-not-check result is expected, the
+  reviewer records it as a note, and `deskflip` refuses that PR so a maintainer flips it by hand.
 - **Prompt-audit (scoped) — on any PR touching a `**/SKILL.md`, a `**/references/*.md` file
   (a skill's own, a bundle-level reference, or a dispatched kit itself), or a `CLAUDE.md`.**
   Run the review kit's scoped prompt-audit clause (`review-prompt.md` §16, "Scoped
@@ -1359,8 +1367,7 @@ concluding anything about install state.
 
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
-  standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`).
+  standing-authorized for every desk/loop** — the worker loop uses `deskpr create`.
   **The verify desk lands verdicts through the project's verdict-transcription lane** where the
   project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
   push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need

@@ -35,6 +35,17 @@ pass=0; fail=0
 ok()   { echo "ok   - $1"; pass=$((pass+1)); }
 bad()  { echo "FAIL - $1"; fail=$((fail+1)); }
 
+# The scripts and the revision under examination live in separate checkouts.
+workflow="$here/changelog-check.yml"
+if grep -Fq 'ref: ${{ github.event.pull_request.base.sha }}' "$workflow" &&
+   grep -Fq 'path: gate' "$workflow" &&
+   grep -Fq 'working-directory: changes' "$workflow" &&
+   grep -Fq 'run: bash "$GITHUB_WORKSPACE/gate/tools/changelog/check.sh"' "$workflow"; then
+  ok "workflow runs the base gate against the proposed change"
+else
+  bad "workflow checkout or gate selection changed"
+fi
+
 # run_case <name> <expected-exit> — the caller has staged a repo in $R with base
 # at tag 'base' and head at HEAD; env SKIP, PR_NUMBER, BASE_REF and
 # GITHUB_BASE_REF are read from the environment (`SKIP=true run_case …`,

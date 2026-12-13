@@ -64,7 +64,10 @@ func TestReviewDriverParity(t *testing.T) {
 	}
 	write("gh", "echo legacy-GH-called >> \"$CALL_LOG\"; exit 99\n")
 	write("deskboard", `if [ "${1:-}" = --version ]; then echo 'deskboard releaseTag=v1.0.59'; exit; fi
-if [ "${2:-}" = --help ]; then echo --feedback-out; exit; fi
+if [ "${2:-}" = --help ]; then echo 'deskboard scratch --feedback-out'; exit; fi
+if [ "$1" = scratch ]; then mkdir "$HOME/board"; echo "$HOME/board"; exit; fi
+[ "$3" = "$HOME/board/observation.json" ] && [ ! -e "$3" ] || exit 9
+[ "$5" = "$HOME/board/feedback.json" ] && [ ! -e "$5" ] || exit 9
 printf 'collect\n' >> "$CALL_LOG"
 [ "$1" = review-queue ] && [ "$2" = --out ]
 [ "${HELD:-0}" != 1 ] || exit 6

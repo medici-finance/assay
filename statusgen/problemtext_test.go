@@ -31,6 +31,7 @@ var scanProblemSites = map[string]string{
 var scanProblemOther = map[string]string{
 	"boardhonesty.go|v":          "a flip verdict's problems name board rows and PRs",
 	"boardhonesty.go|h":          "a held row's problems name board rows and PRs",
+	"recordowed.go|v":            "a flip verdict's problems name board rows and PRs",
 	"reconcile.go|h":             "a held row's problems name board rows and PRs",
 	"projectobligations.go|res":  "obligation findings name source revisions",
 	"topology.go|rep":            "topology findings name tracked files and refs",
@@ -39,6 +40,7 @@ var scanProblemOther = map[string]string{
 	"eligibilitycli.go|e":        "eligibility notices name graph edges",
 	"notice_report.go|Totals":    "a notice report's counts",
 	"streamview/bindings.go|rep": "binding findings name tracked files and revisions",
+	"lifecyclepreflight.go|b":    "a preflight brief's problems name board rows and briefs",
 }
 
 // scanRawProblemSites lists file:line of each use that may print a list element outside

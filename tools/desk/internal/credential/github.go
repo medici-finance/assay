@@ -277,9 +277,8 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 	// this provider's own regular file, so a symlink here is refused — never handed out as the
 	// role's token, and never written through by the mint below.
 	if _, fi, serr := ad.Custody.Lstat(tokenPath, false); serr == nil {
-		if fi.Mode().Perm() != 0o600 {
-			return Credential{}, "", false, unverifiable(
-				fmt.Sprintf("token cache at %s has permissions %o; must be 0600", tokenPath, fi.Mode().Perm()), nil)
+		if err := ad.Custody.OwnerOnly(tokenPath, fi); err != nil {
+			return Credential{}, "", false, unverifiable("token cache at "+tokenPath, err)
 		}
 		now := ad.Now()
 		age := now.Sub(fi.ModTime())
@@ -338,12 +337,6 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 		return Credential{}, "", false, unverifiable("exchange JWT for installation token", xerr)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(tokenPath), 0o700); err != nil {
-		return Credential{}, "", false, unverifiable("mkdir token dir", err)
-	}
-	if err := os.Chmod(filepath.Dir(tokenPath), 0o700); err != nil {
-		return Credential{}, "", false, unverifiable("chmod token dir", err)
-	}
 	if err := WriteTokenCache(tokenPath, result.Token, req.BeforeRename); err != nil {
 		return Credential{}, "", false, unverifiable("write token to "+tokenPath, err)
 	}
@@ -631,37 +624,81 @@ func mintedExpiry(tokenPath, expiresAt string, now time.Time) time.Time {
 // directory, synced, renamed over the path. A symlink at path is replaced, not written
 // through. beforeRename, when non-nil, runs between the synced temp write and the rename.
 func WriteTokenCache(path, token string, beforeRename func()) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp in %s: %w", dir, err)
+	if err := ensureCacheDirectory(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("prepare token directory: %w", err)
 	}
-	tmpName := tmp.Name()
-	defer func() { _ = os.Remove(tmpName) }()
+	return writeCredential(path, token, beforeRename)
+}
 
-	if _, err := tmp.Write([]byte(token)); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp: %w", err)
+func writeCredential(path, token string, beforeRename func()) (err error) {
+	dir := filepath.Dir(path)
+	tmpName := filepath.Join(dir, "."+filepath.Base(path)+"."+rand.Text()+".tmp")
+	st, err := writeNewPrivate(tmpName, token)
+	if err != nil {
+		return fmt.Errorf("prepare temporary file: %w", err)
 	}
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync temp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
+	defer func() {
+		if tmpName != "" {
+			err = errors.Join(err, os.Remove(tmpName))
+		}
+	}()
 	if beforeRename != nil {
 		beforeRename()
+	}
+	if err := verifyPrivatePath(tmpName, false, st); err != nil {
+		return err
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("rename temp over %s: %w", path, err)
 	}
+	tmpName = "" // The rename consumed the temporary name.
 	SyncDir(dir)
-	return nil
+	return verifyPrivatePath(path, false, st)
+}
+
+// Verify the new handle before writing the first byte, then retain its
+// identity for both the pre-publication and final path checks.
+func writeNewPrivate(path, content string) (os.FileInfo, error) {
+	f, err := createPrivate(path)
+	if err != nil {
+		return nil, err
+	}
+	err = verifyPrivateHandle(f, false)
+	if err == nil {
+		_, err = f.WriteString(content)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	st, statErr := f.Stat()
+	if err == nil {
+		err = statErr
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return nil, errors.Join(err, os.Remove(path))
+	}
+	return st, nil
+}
+
+func verifyPrivatePath(path string, directory bool, want os.FileInfo) error {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if directory && !st.IsDir() || !directory && !st.Mode().IsRegular() || want != nil && !os.SameFile(st, want) {
+		return fmt.Errorf("unexpected file at %s", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
+		return errors.Join(fmt.Errorf("%s changed while opening", path), err, f.Close())
+	}
+	return errors.Join(verifyPrivateHandle(f, directory), f.Close())
 }
 
 // writePerms records the granted permission map next to the token cache, 0600, through the

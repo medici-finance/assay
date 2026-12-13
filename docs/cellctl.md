@@ -656,6 +656,37 @@ ONE repo this cell is scoped to). It writes `cell.env` (`CELL_KIND=scrubbed`, `C
 exactly the slug, and creates `home/.config/gh/` and an empty `home/.gitconfig` — real files, not
 links. It refuses an existing cell of the same name, exactly like every other kind.
 
+### Process isolation
+
+Scrubbed launches require tmux with direct command arguments, plus
+`/usr/bin/bwrap` with working user namespaces on Linux or
+`/usr/bin/sandbox-exec` and the Command Line Tools Git driver on macOS.
+Use a physical absolute path for the cell. Before starting tmux, the launcher
+checks that the OS can apply the policy. Failure stops the launch. The
+harness and its descendants inherit the restrictions, including when a
+cell-owned provider supplies the model.
+
+The role can write to its home, its private temporary directory and its linked
+worktree. The launcher resolves a deskwt link and verifies that the configured
+repository registers the physical tree. Git can read the common metadata
+directory and write the role's own index and administrative files, objects,
+refs and logs. The source checkout's files remain outside the sandbox. The
+shared Git configuration and hooks are read-only.
+
+The host prepares the role worktree before launch. Inside it, the role cannot
+register child worktrees or delete branches. Git needs to write the shared
+worktree registry or lock packed refs for those operations. A scrubbed
+worker-desk therefore cannot dispatch items that need their own worktrees.
+Perform branch cleanup outside the scrubbed session.
+
+With `CELL_GO_CACHE=on`, the role can write the managed build, module, GOPATH
+and temporary directories under the cell's own `go-cache`. An external
+`CELL_GO_CACHE_ROOT` stops the launch. Runtime files, the selected executable,
+the cell shims and installed desk binaries are read-only. Put other required
+assets in the cell home. Scrubbed cells retain outbound network access for
+provider and forge requests. A dry run prints the inner command without
+starting the OS sandbox.
+
 ### The composed environment
 
 The launch is `env -i` plus explicitly composed keys. `scrubbedEnvKeys` in
@@ -699,8 +730,9 @@ present only when the cell declares them; parity fixtures do not configure them.
 
 A configured cell-owned provider adds its endpoint, token and model aliases to the final
 harness environment only, after the secret-free launch plan. Herdr/provider launches
-set `ASSAY_COCKPIT=tmux` for child worktree handling. These additions never import host
-credentials; see the linked provisioning and lifecycle contract above.
+set `ASSAY_COCKPIT=tmux` to identify the private session. The role still cannot
+create child worktrees. These additions never import host credentials. See the
+linked provisioning and lifecycle contract above.
 
 `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are mutually exclusive — only the active harness's variable
 is ever exported. No `SSH_AUTH_SOCK`, no `GH_TOKEN`, no inherited `ANTHROPIC_*`, no `AWS_*`, and no
@@ -734,8 +766,8 @@ prompt is the literal `Reply with the single word READY and nothing else.` — n
 a tool. codex arm: `codex exec --ephemeral --sandbox read-only --skip-git-repo-check -m <model>
 "<prompt>"` — the sandbox flag enforces "tool-free, read-only" in the argv itself. claude arm:
 `claude -p --model <model> "<prompt>"` — `-p`/`--print` is non-interactive with no session, plus
-the tool-free prompt; there is no claude-side argv sandbox equal to codex's `--sandbox read-only`
-here, so the isolation rests on those two things together. Both arms print the resolved model
+the tool-free prompt. Both harnesses run inside the OS sandbox from the cell home,
+without a project worktree. Both arms print the resolved model
 before first contact. `DRY_RUN=1 cellctl smoke <cell>` prints the plan and the argv and runs
 nothing. Live `smoke` is never something a Verify row runs — every row in this project runs it
 against a stub harness.
@@ -1330,9 +1362,9 @@ cockpit in its environment as `ASSAY_COCKPIT`:
 - The cell's value always wins over an `ASSAY_COCKPIT` the launching shell happened to carry.
 - `cellctl check <cell>` prints the value and the arm it selects on the line after the cockpit row:
   `ok    ASSAY_COCKPIT=tmux exported into every role window (worker-desk worktree arm: plain git worktree add, no cockpit CLI needed)`.
-- A scrubbed cell retains private tmux as process owner; an explicit Herdr setting
-  displays that session. Its child worktree handler uses tmux (plain git), as described
-  in the scrubbed provider/display contract.
+- A scrubbed cell retains private tmux as process owner. An explicit Herdr setting
+  displays that session. The [scrubbed process policy](#process-isolation) blocks
+  child worktree creation and branch deletion regardless of display.
 - An `--automate` run (below) carries no cockpit value; the cockpit launches it.
 
 With no cell at all, nothing exports `ASSAY_COCKPIT`, and the worker-desk step keeps its own
@@ -1786,15 +1818,14 @@ configuration. The model comes from the **codex namespace** — `CODEX_MODEL_<ro
 used to reach `codex -m` unchanged and fail there). See *Per-harness namespaces and the tier-map
 fallback* above for the full resolution order.
 
-**`--sandbox danger-full-access` is required, honestly.** Per the ruled capability matrix (the
-`#937` live smoke run is the evidence codex CLI's default `workspace-write` sandbox blocks the
-`.git/refs/heads/` write a fresh worktree needs — codex-cli 0.154.0 gained its own `--worktree`
-flag, but a skill isolating via its own `git worktree add` call still hits the same
-`workspace-write` refusal), the worktree this window runs in could not have been **created** under
-a lesser sandbox in the first place. This is not a weakening introduced here — it is the existing
-precondition `cellctl desk`'s own worktree-creation step depends on, stated rather than glossed
-over. `#939` tracks where the capability matrix itself has drifted against newer codex
-releases; that staleness does not change what this flag is *for* on this exec line.
+The command above describes a host session. A scrubbed Codex role instead
+uses `--sandbox workspace-write` inside the mandatory OS sandbox. The host
+controller prepares the worktree first. On macOS the launcher tests a nested
+sandbox before opening the tmux session. Systems that refuse a second
+Seatbelt profile cannot run scrubbed Codex role windows. The launch stops
+with a diagnostic and leaves both restrictions in place. The tool-free
+smoke probe does not exercise shell commands. Claude uses a single OS
+sandbox and does not require nesting.
 
 **The-desk's Opus refusal binds the claude arm only.** `opus` / `claude-opus-*` is a Claude-family
 alias with no meaning to codex, so on `--harness codex` the refusal never fires — the resolved
@@ -2649,7 +2680,7 @@ compose this variable — their launch environment is exactly the allowlist in
 [The composed environment](#the-composed-environment) — and neither do container
 cells, whose launch is delegated to the operator's own launcher.
 
-## `cellctl gc` — a read-only reclaim report
+## `cellctl gc` — reclaim a cell's disk
 
 `cellctl gc <cell> [--role <role>]` runs the dry form of each existing reclaim target and
 prints one JSON line per target on stdout: `target`, `outcome` (`planned`, `skipped`,
@@ -2675,14 +2706,20 @@ byte figure: no target's dry run forecasts one. The targets are:
 gc adds no delete logic of its own. A target that fails or could not check is reported, the
 remaining targets still run, and the exit code is 1. `--role` applies to this report only.
 
-**Apply is held.** `gc --plan [--json]` writes a plan and changes nothing else. `gc --run`
-and `gc --apply <plan-id>` are the state-changing forms
-[cell-op-v1](../spec/cell-op-v1.md) §5 names: they are refused off a terminal and in a desk
-session, and on a terminal they show the plan and ask for its confirm code. Every gc plan
-action then refuses, so a confirmed apply reclaims nothing. Apply stays held until
-cell-op-v1 specifies a non-interactive maintenance class. Reclamation stays with the
-existing verbs (`cellctl scratch <cell> sweep --apply`, `cellctl cache <cell> clean`,
-`deskwt prune`) and the desk supervisor's own periodic scratch sweep.
+**Apply on a terminal.** `cellctl gc <cell> --run` is the one command that keeps a cell's
+disk clean. `gc --plan [--json]` writes a plan and changes nothing else. `gc --run` and
+`gc --apply <plan-id>` are the state-changing forms [cell-op-v1](../spec/cell-op-v1.md) §5
+names: they are refused off a terminal and in a desk session, and on a terminal they show
+the plan and ask for its confirm code. Each confirmed action then runs its target for real,
+through the same guarded entry point as the standalone verb:
+
+- `scratch`: `cellctl scratch <cell> sweep --apply`;
+- `go-cache`: `cellctl cache <cell> clean` (skipped while `CELL_GO_CACHE` is off);
+- `worktrees:<owner/repo>`: `deskwt prune --repo <path> --no-cache`.
+
+The scheduled, off-terminal apply stays held by the ruling on #7280 until cell-op-v1
+specifies a non-interactive maintenance class; between runs, the desk supervisor's
+periodic scratch sweep (`CELL_SCRATCH_SWEEP_INTERVAL`) keeps reclaiming scratch.
 
 ## Host desk cadence
 
