@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.101",
+  "version": "1.0.102",
   "files": {
     ".cursor/references/claude-code.md": "63cd8043647d68f47d8c51ce214e63ee1f5168fe96db5b177312e15470ee4232",
     ".cursor/references/codex.md": "15c0587edc4855bbc31a936914118204f510c4b34cdc681b0079e1c3f3838bc2",
@@ -16,7 +16,7 @@
     ".cursor/references/milestone-authoring.md": "a115b13658f2ecb4ee995378c5349b8b3f98f61ae788ec2b39e20d4c79dc1cf1",
     ".cursor/references/standing-note.md": "f08c7aa81ecb6b4a73b89e587a273c984dacaa5aa965d4447e21963e90197654",
     ".cursor/references/tick-contract.md": "8b7fcdae2657afa49eb996ba7ab0e7e68c33bf51fbe35df2bb17fa20669736a2",
-    ".cursor/rules/assay.mdc": "8f39f7e26a909221823fcfd557fe778a1952f978a9e05158621069d33607b74c",
+    ".cursor/rules/assay.mdc": "035a22886db3027aa230b906ac0e769511c1c72ccccbff90e7c8fe747940b92f",
     ".cursor/skills/adopt/SKILL.md": "e741da3638da505916ba67c91d4b9c40c935daf846696439cec2d0a3c4f634bf",
     ".cursor/skills/article-craft/SKILL.md": "bdf878bc649f477478a6d6def8e2d24b9665c907e85cc91daaf96f67541f6346",
     ".cursor/skills/article-craft/references/editorial-calibration.md": "427332c31e29a73f2b10ad50b5f87dab868787eeeac8f625179396c5d7cd193f",
@@ -40,19 +40,19 @@
     ".cursor/skills/review-desk/references/merge-time-recheck.md": "93b9f930a81a5d9711f817c51b800201ad50e8bd8731ec7d6380fbdfdc15d891",
     ".cursor/skills/review-desk/references/out-of-scope-filing.md": "81fea11039f21c387fae4ca52ff5441fdcf6d6efcf9ac17ff41e5f7cb83c3380",
     ".cursor/skills/review-desk/references/re-anchor.md": "946b9aff1493cbf9ca2529b65bcfb1cb5c5d0ae0413ef5db0058acdf0498d0e0",
-    ".cursor/skills/review-desk/references/verdict-format.md": "3a2012908e1a6ad3e1a9dfe98d815ecd4d799539f5ac5456ca3743ec1356dfdd",
+    ".cursor/skills/review-desk/references/verdict-format.md": "99837a4c890e6828503cd5523ddaab1653e4176d21cd0c07be9e2addb9035028",
     ".cursor/skills/session-coach/SKILL.md": "a0827c8ab4a8fcfbc79e2456d95f3f6581b371b748d318da148d36a33452b975",
     ".cursor/skills/session-coach/example.md": "4853dad1eda099d81bdc8e612cab0a8b309af99bcb7d6d64bdfde534bcfa08b3",
     ".cursor/skills/system-demo/SKILL.md": "e13915b75b8843dcbbe183091c883b7dc17fd7267c59408d9a068b6cc0dd1dca",
     ".cursor/skills/system-demo/references/storyboard.md": "9d55dd566e084c1a48eaecb09b6370e2745cd3d7268fdb08494187a80eeff531",
     ".cursor/skills/the-desk/SKILL.md": "d1ab0076dbedca3062aff2478f923b45906c63b8af625fcf7e1fd50927ce6e58",
-    ".cursor/skills/trace-path-to-live/SKILL.md": "f5316d6c59698a2f9ef086347d75cc3da2e7585d9587ee90eeb3979a84238118",
+    ".cursor/skills/trace-path-to-live/SKILL.md": "aa580d71866f50e1fc78f0ea64c1e66b8dc8cdf4b6dc08d06e15b98ee0028f77",
     ".cursor/skills/trace-path-to-live/references/progress.md": "3802a1f2750f6c2141c818c640078ff921c04c0b441adb2ed364836739cf16a4",
-    ".cursor/skills/trace-path-to-live/references/report.md": "a1400f9166900a512ba55e55ed336cb2d12908227838de43200ef10f0e47f4db",
+    ".cursor/skills/trace-path-to-live/references/report.md": "b7df61b93c53d83c067f6b9efe8f4a0b3e94db7f143dad749ae54ea4eee8c69c",
     ".cursor/skills/upgrade-assay/SKILL.md": "8db8b91be4168d78ef7418d54a8465baa71233b5d56b42193208b00850172d6c",
     ".cursor/skills/verify-desk/SKILL.md": "0068e8242cceb232446877e0054ce1230c1a24d3467861dc5f86067471e52a0f",
     ".cursor/skills/worker-desk/SKILL.md": "4445ad5f180556d92e70e05e1c5e0d0e14f7315f83dd66fbd0e2ee22c5ba9bfd",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },
-  "bindingsSha256": "acc2b146fbb0ff773069f5c370765778928debb61c9a487fef4fb74abf8318c0"
+  "bindingsSha256": "420964996f3b76309a5721d691d02d232ac9c48e70081ec6259b3664efaeefae"
 }

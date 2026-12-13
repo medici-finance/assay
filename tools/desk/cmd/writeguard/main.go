@@ -82,8 +82,9 @@ func main() {
 
 		v, err := run(os.Stdin)
 		if err != nil {
-			// Fail open: a broken guard must never brick every session.
-			// Printing nothing on exit 0 means "no decision".
+			// Malformed payloads and checkout discovery errors leave the
+			// decision unset. A failure to resolve the hooks path returns
+			// an explicit blocking verdict instead.
 			return 0
 		}
 		if v.Block {
@@ -157,22 +158,9 @@ func run(stdin io.Reader) (Verdict, error) {
 		return Verdict{}, err
 	}
 
-	sentinel, _ := sentinelPath() // "" on error: the sentinel gate is then inert
-	claim := observeClaim()
-	cfg := Config{
-		SharedRoot: sharedRoot,
-		ProjectDir: projectDir,
-		Cwd:        in.Cwd,
-		CwdTop:     worktreeToplevel(in.Cwd),
-		// #1035: the shared-homed exemption is opt-in. #1190: the claim is
-		// the env token OR a short-lived sentinel file, because the env token
-		// alone is unreachable from the Bash tool.
-		claim:        &claim,
-		SentinelPath: sentinel,
-		// The adopter's dangerous-command callout, "" when unconfigured (the shipped
-		// state: compiled generic indicators only). Read from the roster's config-home
-		// file, never from the environment — see the class declaration in main().
-		Callout: deskkit.WriteguardCalloutPath(),
+	cfg, err := observeConfig(sharedRoot, projectDir, in.Cwd)
+	if err != nil {
+		return Verdict{Block: true, Reason: "writeguard: cannot resolve desk hooks configuration"}, nil
 	}
 
 	// What the tool call targets: a file path, or a Bash command string.
@@ -198,6 +186,31 @@ func run(stdin io.Reader) (Verdict, error) {
 
 	v, _, _ := cfg.evaluateWith(classified, in.ToolName, target)
 	return v, nil
+}
+
+func observeConfig(sharedRoot, projectDir, cwd string) (Config, error) {
+	sentinel, _ := sentinelPath() // "" on error: the sentinel gate is then inert
+	hookPath, err := deskkit.HooksPath()
+	if err != nil {
+		return Config{}, err
+	}
+	claim := observeClaim()
+	return Config{
+		SharedRoot: sharedRoot,
+		ProjectDir: projectDir,
+		Cwd:        cwd,
+		CwdTop:     worktreeToplevel(cwd),
+		// #1035: the shared-homed exemption is opt-in. #1190: the claim is
+		// the env token OR a short-lived sentinel file, because the env token
+		// alone is unreachable from the Bash tool.
+		claim:        &claim,
+		SentinelPath: sentinel,
+		HookPath:     hookPath,
+		// The adopter's dangerous-command callout, "" when unconfigured (the shipped
+		// state: compiled generic indicators only). Read from the roster's config-home
+		// file, never from the environment — see the class declaration in main().
+		Callout: deskkit.WriteguardCalloutPath(),
+	}, nil
 }
 
 // --- the shared-OK claim (#1035 opt-in, #1190 reachability) ---
