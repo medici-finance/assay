@@ -59,7 +59,8 @@ func TestBlockedTimeoutFiling(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	claim := heartbeatDeadClaim()
-	dup := deskkit.DedupeRefusalPrefix + "42"
+	dup := deskkit.DedupeRefusalPrefix + `42 "desksupervise: x--01 blocked-timeout (wall-cap exceeded)" (score 1.00). Attach your observation there instead:`
+	other := deskkit.DedupeRefusalPrefix + `43 "desksupervise: x--02 blocked-timeout (wall-cap exceeded)" (score 0.80). Attach your observation there instead:`
 	for _, tc := range []struct {
 		name      string
 		code      int
@@ -67,7 +68,11 @@ func TestBlockedTimeoutFiling(t *testing.T) {
 		wantError bool
 	}{
 		{"filed", 0, "created", false},
-		{"duplicate", 5, "NOTICE: budget check\n" + dup + " existing issue", false},
+		{"duplicate", 5, "NOTICE: budget check\n" + dup, false},
+		{"different claim", 5, other, true},
+		{"different top match", 5, other + "\n" + dup, true},
+		{"incomplete duplicate", 5, deskkit.DedupeRefusalPrefix + "42", true},
+		{"invalid issue number", 5, strings.Replace(dup, "#42", "#?", 1), true},
 		{"budget", 5, "refused: filing budget exhausted", true},
 		{"evidence", 5, "refused: missing evidence", true},
 		{"quoted", 5, "refused: unsupported title containing " + dup, true},

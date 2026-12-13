@@ -7,6 +7,7 @@ import (
 	"github.com/medici-finance/assay/gitcore"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,7 +69,7 @@ func reclaimVersion(claim claimRecord, opts gitcore.ListOpts, push func(context.
 	return nil
 }
 
-// doFileBlockedTimeout lets deskfile deduplicate repeat filings by claim key.
+// doFileBlockedTimeout accepts a repeat only when deskfile names this exact title.
 // Its help-wanted gate requires fenced evidence, so include the classification
 // from this sweep and the dry-run command an operator can use to recheck it.
 func doFileBlockedTimeout(claim claimRecord) error {
@@ -104,8 +105,13 @@ func doFileBlockedTimeout(claim claimRecord) error {
 		// Configuration notices may precede the verdict. Only deskfile's
 		// first refusal line can confirm that the issue already exists.
 		for line := range strings.Lines(string(out)) {
-			if strings.HasPrefix(line, deskkit.DedupeRefusalPrefix) {
-				return nil
+			if match, ok := strings.CutPrefix(line, deskkit.DedupeRefusalPrefix); ok {
+				// deskfile ranks similar titles. Another claim can score highly.
+				number, rest, _ := strings.Cut(match, " ")
+				issue, parseErr := strconv.ParseUint(number, 10, 64)
+				if parseErr == nil && issue > 0 && strings.HasPrefix(rest, strconv.Quote(title)+" (score ") {
+					return nil
+				}
 			}
 			if strings.HasPrefix(line, "refused:") {
 				break
