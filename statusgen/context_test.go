@@ -392,3 +392,44 @@ func TestContextHelpOffline(t *testing.T) {
 		t.Errorf("bare context: exit %d, want 2", code)
 	}
 }
+
+// regression: #8721
+func TestContextSummaryFields(t *testing.T) {
+	// Compare the text and canonical receipt for the same active claim.
+	dir := ctxCopyJourney(t)
+	claim := "refs/dispatch/é\x1b\u202e終"
+	enc, err := json.Marshal(claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctxEditFile(t, dir, "snapshot.json", "\"refs/dispatch/alpha-04\"", string(enc))
+	var out, diag bytes.Buffer
+	args := []string{"discover", "--snapshot", dir}
+	if code := runContext(append(args, "--json"), &out, &diag); code != 0 {
+		t.Fatalf("discover --json: exit %d: %q", code, diag.String())
+	}
+	h, err := contexthandoff.DecodeHandoff(out.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.ActiveWork) != 1 || h.ActiveWork[0].Claim != claim || out.String() != string(h.Canonical())+"\n" {
+		t.Fatal("canonical receipt changed the claim or its encoding")
+	}
+	out.Reset()
+	if code := runContext(args, &out, &diag); code != 0 {
+		t.Fatalf("discover: exit %d: %q", code, diag.String())
+	}
+	if !strings.Contains(out.String(), "receipt "+h.Digest()) || !strings.Contains(out.String(), "refs/dispatch/é\\u001b\\u202e終") {
+		t.Errorf("discover did not preserve the digest and visibly escape the claim: %q", out.String())
+	}
+
+	// The shared coverage section also prints free-form disposition text.
+	h.Product = &contexthandoff.Product{Dispositions: []contexthandoff.ProductDisposition{{
+		Rationale: "a  b: café ☕\n\t\r\u0085\u2028\u2029\u2066終\u2069",
+	}}}
+	out.Reset()
+	ctxCoverageLines(&out, h)
+	if !strings.HasSuffix(out.String(), "a  b: café ☕\\u000a\\u0009\\u000d\\u0085\\u2028\\u2029\\u2066終\\u2069\n") {
+		t.Errorf("disposition split across lines or lost formatting: %q", out.String())
+	}
+}
