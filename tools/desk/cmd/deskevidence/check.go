@@ -71,11 +71,11 @@ func runCheck(args []string, out io.Writer) error {
 			return err
 		}
 	}
-	fmt.Fprintf(out, "deskevidence check: %s: the record-only gates passed. This is not a landing verdict.\n", args[0])
+	_, _ = fmt.Fprintf(out, "deskevidence check: %s: the record-only gates passed. This is not a landing verdict.\n", args[0])
 	if sha == "" {
-		fmt.Fprintln(out, "owed: sha is absent; the landing refuses a record without its full commit SHA "+
+		_, _ = fmt.Fprintln(out, "owed: sha is absent; the landing refuses a record without its full commit SHA "+
 			"(the Evidence commit, or under --outcome-only the admitted observation commit)")
 	}
-	fmt.Fprintln(out, checkNotChecked)
+	_, _ = fmt.Fprintln(out, checkNotChecked)
 	return nil
 }

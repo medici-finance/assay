@@ -200,7 +200,7 @@ func run(args []string) int {
 		return deskkit.ExitOK
 	}
 	if args[0] == "check" && deskkit.HelpOnly(args) {
-		fmt.Fprintln(os.Stderr, checkUsage)
+		_, _ = fmt.Fprintln(os.Stderr, checkUsage)
 		return deskkit.ExitOK
 	}
 
@@ -228,7 +228,7 @@ func run(args []string) int {
 	if args[0] == "check" {
 		err := runCheck(args[1:], stdout)
 		if err != nil {
-			fmt.Fprintln(stderr, "deskevidence: "+err.Error())
+			_, _ = fmt.Fprintln(stderr, "deskevidence: "+err.Error())
 		}
 		return deskkit.ExitCodeOf(err)
 	}
