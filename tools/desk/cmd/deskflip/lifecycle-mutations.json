@@ -84,6 +84,42 @@
       "file": "cmd/deskflip/flip.go",
       "old": "\t\t\tcond, short(head), o.pr), nil)",
       "new": "\t\t\tcondChecksGreen, short(head), o.pr), nil)"
+    },
+    {
+      "name": "S6: a run titled for another PR at the same head is accepted",
+      "file": "cmd/deskflip/lifecycle.go",
+      "old": "\treturn s.DisplayTitle == lifecycleRunTitle(pr), nil",
+      "new": "\treturn true, nil"
+    },
+    {
+      "name": "S6: another workflow or another event binds",
+      "file": "cmd/deskflip/lifecycle.go",
+      "old": "\tif s.Event != \"pull_request\" || s.Path != lifecycleWorkflowFile {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "S6: a run at another head binds",
+      "file": "cmd/deskflip/lifecycle.go",
+      "old": "\tif !strings.EqualFold(s.HeadSHA, head) {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "S6: an unreadable run subject reads as bound",
+      "file": "cmd/deskflip/lifecycle.go",
+      "old": "\t\treturn unbound(\"its workflow run \"+c.RunID+\" could not be read\", err)",
+      "new": "\t\treturn true, nil"
+    },
+    {
+      "name": "S6: a check run with no workflow run binds",
+      "file": "cmd/deskflip/lifecycle.go",
+      "old": "\t\treturn unbound(\"the forge reported no workflow run for it\", nil)",
+      "new": "\t\treturn true, nil"
+    },
+    {
+      "name": "S6: the forge read drops the run id",
+      "file": "cmd/deskflip/flip.go",
+      "old": "AppSlug: c.AppSlug, RunID: c.RunID,",
+      "new": "AppSlug: c.AppSlug,"
     }
   ]
 }

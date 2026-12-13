@@ -183,3 +183,23 @@ func TestLifecycleWorkflowRejectsWrongDataHead(t *testing.T) {
 		})
 	}
 }
+
+// regression: #4139
+// S6: check runs are keyed by commit, so the run title is what binds a verdict to its PR.
+// deskflip (lifecycleRunTitle) accepts only "lifecycle-preflight PR #<n>" for PR n; this
+// title must render from the triggering pull_request event's own number.
+func TestLifecycleWorkflowRunNameBindsPR(t *testing.T) {
+	var w struct {
+		RunName string `yaml:"run-name"`
+	}
+	b, err := os.ReadFile(filepath.Join("..", "ci", "staged-workflows", "lifecycle-preflight.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(b, &w); err != nil {
+		t.Fatal(err)
+	}
+	if want := "lifecycle-preflight PR #${{ github.event.pull_request.number }}"; w.RunName != want {
+		t.Fatalf("run-name = %q, want %q", w.RunName, want)
+	}
+}

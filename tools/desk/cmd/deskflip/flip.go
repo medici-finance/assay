@@ -504,7 +504,7 @@ func flip(o flipOpts) error {
 		}
 		return requiredSet, requiredErr
 	}
-	lifecycleAdopted, err := checkLifecyclePreflight(pr.Body, files, checks, head, requiredForLifecycle, bodyEditedAt)
+	lifecycleAdopted, err := checkLifecyclePreflight(pr.Body, files, checks, head, o.pr, lifecycleSubjectReader(fg, fr), requiredForLifecycle, bodyEditedAt)
 	if err != nil {
 		return err
 	}
@@ -1422,6 +1422,15 @@ type liveBodyRead struct {
 // forge reports no edit. It is NOT memoized: the pre-mutation re-check must see an edit made
 // after the first read, and the read only happens when a standing CR has declared the
 // body-edit class — the common path never pays for it.
+// lifecycleSubjectReader returns the workflow-run subject read for the lifecycle condition.
+// On a forge that cannot serve it the read answers could-not-check, which that condition
+// refuses on.
+func lifecycleSubjectReader(fg deskkit.Forge, fr deskkit.ForgeRepo) lifecycleSubjectRead {
+	return func(runID string) (*deskkit.WorkflowRunSubject, error) {
+		return deskkit.ReadWorkflowRunSubject(fg, fr, deskkit.RunRef{ID: runID})
+	}
+}
+
 func bodyEditedAtReader(fg deskkit.Forge, fr deskkit.ForgeRepo, pr int) func() (string, error) {
 	return func() (string, error) {
 		tp, err := fg.PRTrustEvents(fr, pr)
@@ -1925,6 +1934,9 @@ type rollupEntry struct {
 	// status context or a forge that reports no producer. checks-green ignores it; the
 	// lifecycle-preflight condition binds its verdict to it.
 	AppSlug string
+	// RunID is the workflow run that owns a GitHub Actions check run (deskkit.CheckRun.RunID);
+	// lifecycle-preflight reads it to bind the verdict to the change it judged.
+	RunID string
 }
 
 func (e rollupEntry) label() string {
@@ -2097,7 +2109,7 @@ func readChecks(o flipOpts, read func() (*deskkit.ChecksAtHead, error), head str
 			ID:   c.ID,
 			Name: c.Name, Status: c.Status, Conclusion: c.Conclusion,
 			StartedAt: c.StartedAt, CompletedAt: c.CompletedAt,
-			AppSlug: c.AppSlug,
+			AppSlug: c.AppSlug, RunID: c.RunID,
 		})
 	}
 	return out, nil

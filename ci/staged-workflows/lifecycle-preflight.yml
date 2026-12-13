@@ -1,4 +1,7 @@
 name: lifecycle-preflight
+# The run title names the PR the verdict judged. Check runs are keyed by commit, so two PRs
+# at one head share a rollup; deskflip accepts only the run titled for the PR it flips.
+run-name: "lifecycle-preflight PR #${{ github.event.pull_request.number }}"
 
 # Pending maintainer promotion. This file runs nowhere until copied to
 # .github/workflows/lifecycle-preflight.yml after the checker lands on main.

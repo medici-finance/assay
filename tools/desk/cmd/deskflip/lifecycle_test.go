@@ -18,7 +18,25 @@ func lpRun(c rollupEntry) rollupEntry {
 	if c.AppSlug == "" {
 		c.AppSlug = lifecycleProducerApp
 	}
+	if c.RunID == "" {
+		c.RunID = "9001"
+	}
 	return c
+}
+
+// lpSubj is the unit tests' subject read: every run is the lifecycle workflow's pull_request
+// run at headSHA titled for PR #7 unless other names it, in which case it is titled for #8.
+func lpSubj(other ...string) lifecycleSubjectRead {
+	return func(runID string) (*deskkit.WorkflowRunSubject, error) {
+		pr := 7
+		for _, o := range other {
+			if o == runID {
+				pr = 8
+			}
+		}
+		return &deskkit.WorkflowRunSubject{Event: "pull_request", Path: lifecycleWorkflowFile,
+			DisplayTitle: lifecycleRunTitle(pr), HeadSHA: headSHA}, nil
+	}
 }
 
 func TestLifecyclePreflightDeliveryRequiresPositiveSuccess(t *testing.T) {
@@ -45,7 +63,7 @@ func TestLifecyclePreflightDeliveryRequiresPositiveSuccess(t *testing.T) {
 		}, want: `"some-bot"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			adopted, err := checkLifecyclePreflight("Brief: example/01\n", []fileInfo{{Path: "src/code.go"}}, tc.check, headSHA, lpAdopted, nil)
+			adopted, err := checkLifecyclePreflight("Brief: example/01\n", []fileInfo{{Path: "src/code.go"}}, tc.check, headSHA, 7, lpSubj(), lpAdopted, nil)
 			if (err == nil) != tc.pass || adopted != tc.pass {
 				t.Fatalf("adopted=%v error=%v, pass=%v", adopted, err, tc.pass)
 			}
@@ -60,16 +78,16 @@ func TestLifecyclePreflightDeliveryRequiresPositiveSuccess(t *testing.T) {
 // authoring-only exemption, so deskflip no longer exempts an authoring-shaped diff.
 func TestLifecyclePreflightExemptsOnlyNonDeliveries(t *testing.T) {
 	for _, body := range []string{"Issue: #7\n", "Authors: example/01\n", ""} {
-		if adopted, err := checkLifecyclePreflight(body, []fileInfo{{Path: "code.go"}}, nil, headSHA, lpAdopted, nil); err != nil || adopted {
+		if adopted, err := checkLifecyclePreflight(body, []fileInfo{{Path: "code.go"}}, nil, headSHA, 7, lpSubj(), lpAdopted, nil); err != nil || adopted {
 			t.Fatalf("%q: adopted=%v err=%v", body, adopted, err)
 		}
 	}
 	authoring := []fileInfo{{Path: "docs/streams/example/brief-01-new.md", Status: "added"}}
-	if _, err := checkLifecyclePreflight("Brief: example/01\n", authoring, nil, headSHA, lpAdopted, nil); err == nil {
+	if _, err := checkLifecyclePreflight("Brief: example/01\n", authoring, nil, headSHA, 7, lpSubj(), lpAdopted, nil); err == nil {
 		t.Fatal("an authoring-shaped Brief: diff was exempted by deskflip; statusgen owns that exemption")
 	}
 	for _, delivery := range []string{"Brief: example/01\n", "Cross-repo-brief: sibling:example:01\n", "Brief: example/01\nIssue: #7\n", "Partial delivery.\n\nBrief: example/01\n"} {
-		if _, err := checkLifecyclePreflight(delivery, []fileInfo{{Path: "code.go"}}, nil, headSHA, lpAdopted, nil); err == nil {
+		if _, err := checkLifecyclePreflight(delivery, []fileInfo{{Path: "code.go"}}, nil, headSHA, 7, lpSubj(), lpAdopted, nil); err == nil {
 			t.Fatalf("delivery declaration incorrectly exempted: %q", delivery)
 		}
 	}
@@ -92,7 +110,7 @@ func TestLifecyclePreflightAdoptionPredicate(t *testing.T) {
 		{name: "required set unreadable: refuse", required: func() ([]string, error) { return nil, fmt.Errorf("offline fixture") }, checks: success, refuse: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			adopted, err := checkLifecyclePreflight("Brief: example/01\n", []fileInfo{{Path: "code.go"}}, tc.checks, headSHA, tc.required, nil)
+			adopted, err := checkLifecyclePreflight("Brief: example/01\n", []fileInfo{{Path: "code.go"}}, tc.checks, headSHA, 7, lpSubj(), tc.required, nil)
 			if (err != nil) != tc.refuse || adopted != tc.adopted {
 				t.Fatalf("adopted=%v err=%v, want adopted=%v refuse=%v", adopted, err, tc.adopted, tc.refuse)
 			}
@@ -110,10 +128,10 @@ func TestLifecyclePreflightWorkflowDiffCannotVouch(t *testing.T) {
 		{Path: "ci/moved.yml", Status: "renamed", PreviousFilename: ".github/workflows/old.yml"},
 	} {
 		files := []fileInfo{{Path: "code.go"}, f}
-		if _, err := checkLifecyclePreflight("Brief: example/01\n", files, success, headSHA, lpAdopted, nil); err == nil || !strings.Contains(err.Error(), "workflow or action definition") {
+		if _, err := checkLifecyclePreflight("Brief: example/01\n", files, success, headSHA, 7, lpSubj(), lpAdopted, nil); err == nil || !strings.Contains(err.Error(), "workflow or action definition") {
 			t.Fatalf("%+v: err=%v, want a workflow-diff refusal", f, err)
 		}
-		if adopted, err := checkLifecyclePreflight("Brief: example/01\n", files, nil, headSHA, lpNotAdopted, nil); err != nil || adopted {
+		if adopted, err := checkLifecyclePreflight("Brief: example/01\n", files, nil, headSHA, 7, lpSubj(), lpNotAdopted, nil); err != nil || adopted {
 			t.Fatalf("%+v not adopted: adopted=%v err=%v", f, adopted, err)
 		}
 	}
@@ -176,7 +194,7 @@ func TestLifecyclePreflightBodyEditInvalidatesOldSuccess(t *testing.T) {
 				return tc.edited, nil
 			}
 			checks := []rollupEntry{lpRun(rollupEntry{Status: "completed", Conclusion: "success", StartedAt: tc.started})}
-			_, err := checkLifecyclePreflight("Brief: example/01\n", []fileInfo{{Path: "code.go"}}, checks, headSHA, lpAdopted, read)
+			_, err := checkLifecyclePreflight("Brief: example/01\n", []fileInfo{{Path: "code.go"}}, checks, headSHA, 7, lpSubj(), lpAdopted, read)
 			if (err == nil) != tc.pass {
 				t.Fatalf("error=%v, pass=%v", err, tc.pass)
 			}
@@ -270,7 +288,7 @@ func TestLifecycleCrossRepoMaintainerLane(t *testing.T) {
 		"Brief: example/01\nCross-repo-brief: other/repo#dg/05\n",
 	} {
 		checks := []rollupEntry{lpRun(rollupEntry{Status: "completed", Conclusion: "success"})}
-		_, err := checkLifecyclePreflight(body, []fileInfo{{Path: "code.go"}}, checks, headSHA, lpAdopted, nil)
+		_, err := checkLifecyclePreflight(body, []fileInfo{{Path: "code.go"}}, checks, headSHA, 7, lpSubj(), lpAdopted, nil)
 		if err == nil || !strings.Contains(err.Error(), "maintainer lane") {
 			t.Fatalf("body=%q err=%v", body, err)
 		}
@@ -283,5 +301,89 @@ func TestLifecycleRequiredReadLabel(t *testing.T) {
 	_, err := readRequiredChecks(flipOpts{pr: 7}, nil, deskkit.ForgeRepo{}, condLifecyclePreflight, "", headSHA)
 	if err == nil || !strings.HasPrefix(err.Error(), "condition "+condLifecyclePreflight+":") {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+// regression: #4139
+// S6: the rollup is read by commit, so a success for ANOTHER PR at the same head is in it.
+// Only a run bound to this PR (its workflow, event, head and run title) is the verdict.
+func TestLifecycleOtherPRRunRefused(t *testing.T) {
+	ok := rollupEntry{Status: "completed", Conclusion: "success", StartedAt: "2026-01-02T00:00:00Z"}
+	other := lpRun(ok)
+	other.RunID = "9002"
+	mine := lpRun(rollupEntry{Status: "completed", Conclusion: "failure", StartedAt: "2026-01-01T00:00:00Z"})
+	body, files := "Brief: example/01\n", []fileInfo{{Path: "code.go"}}
+	_, err := checkLifecyclePreflight(body, files, []rollupEntry{other}, headSHA, 7, lpSubj("9002"), lpAdopted, nil)
+	if err == nil || !strings.Contains(err.Error(), "judged another PR") {
+		t.Fatalf("another PR's success accepted: %v", err)
+	}
+	// A newer other-PR success never masks this PR's own failure.
+	if _, err := checkLifecyclePreflight(body, files, []rollupEntry{mine, other}, headSHA, 7, lpSubj("9002"), lpAdopted, nil); err == nil {
+		t.Fatal("this PR's failed run was masked by another PR's success")
+	}
+	// The same success, bound to this PR, passes.
+	if a, err := checkLifecyclePreflight(body, files, []rollupEntry{lpRun(ok)}, headSHA, 7, lpSubj(), lpAdopted, nil); err != nil || !a {
+		t.Fatalf("bound success refused: %v", err)
+	}
+}
+
+// regression: #4139
+// S6: a run whose subject cannot be proven is could-not-check, never skipped into a pass.
+func TestLifecycleUnboundRunRefused(t *testing.T) {
+	ok := lpRun(rollupEntry{Status: "completed", Conclusion: "success"})
+	noID := ok
+	noID.RunID = ""
+	sub := func(s deskkit.WorkflowRunSubject, err error) lifecycleSubjectRead {
+		return func(string) (*deskkit.WorkflowRunSubject, error) { return &s, err }
+	}
+	good := deskkit.WorkflowRunSubject{Event: "pull_request", Path: lifecycleWorkflowFile, DisplayTitle: lifecycleRunTitle(7), HeadSHA: headSHA}
+	other := good
+	other.Path = ".github/workflows/other.yml"
+	push := good
+	push.Event = "push"
+	moved := good
+	moved.HeadSHA = "b" + headSHA[1:]
+	for _, tc := range []struct {
+		name  string
+		c     rollupEntry
+		subj  lifecycleSubjectRead
+		wants string
+	}{
+		{"no run id", noID, lpSubj(), "no workflow run"},
+		{"no subject read", ok, nil, "cannot read which change"},
+		{"read fails", ok, sub(good, fmt.Errorf("offline")), "could not be read"},
+		{"other workflow", ok, sub(other, nil), "not " + lifecycleWorkflowFile},
+		{"push event", ok, sub(push, nil), "on pull_request"},
+		{"other head", ok, sub(moved, nil), "not at the head"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := checkLifecyclePreflight("Brief: example/01\n", []fileInfo{{Path: "code.go"}}, []rollupEntry{tc.c}, headSHA, 7, tc.subj, lpAdopted, nil)
+			if err == nil || !strings.Contains(err.Error(), tc.wants) {
+				t.Fatalf("err=%v, want %q", err, tc.wants)
+			}
+		})
+	}
+}
+
+// regression: #4139
+// S6, end to end: the forge serves a success at this head whose workflow run is titled for
+// another PR; the flip refuses and mutates nothing.
+func TestDeliveryOtherPRRunNoFlip(t *testing.T) {
+	s := newStub()
+	s.install(t)
+	s.reviews = approvalAtHead(t, headSHA)
+	s.pr.Body = "Brief: example-stream/15\n"
+	s.requiredChecks = []string{condLifecyclePreflight}
+	s.rollup = append(s.rollup, lpRun(rollupEntry{Status: "completed", Conclusion: "success"}))
+	s.runSubjects = map[string]deskkit.WorkflowRunSubject{"9001": {Event: "pull_request",
+		Path: lifecycleWorkflowFile, DisplayTitle: lifecycleRunTitle(8), HeadSHA: headSHA}}
+	plantBriefRoot(t, privateCIRepo, "example-stream", "15", nonRisk)
+	out := captureStderr(t, func() {
+		if rc := run([]string{"7", "--repo", privateCIRepo}); rc != deskkit.ExitUnverifiable {
+			t.Fatalf("rc=%d", rc)
+		}
+	})
+	if !strings.Contains(out, "judged another PR") || len(s.mutated()) > 0 || !s.saw("GET", "/actions/runs/9001") {
+		t.Fatalf("out=%s mutated=%v", out, s.mutated())
 	}
 }

@@ -59,7 +59,10 @@ wins and the reviewer investigates WHY.
 checks include `lifecycle-preflight` (read the branch protection or ruleset required set; the
 same predicate `deskflip` reads). Where adopted, require a successful `lifecycle-preflight` check at the current head for every PR carrying a
 `Brief:` or `Cross-repo-brief:` delivery trailer, including a declared partial delivery. Only a
-check run created by GitHub Actions counts; a commit status of that name is not the result. Read its classification and
+check run created by GitHub Actions counts; a commit status of that name is not the result.
+Check runs are keyed by commit, so the run must also be titled for this PR
+(`lifecycle-preflight PR #<n>`); a success titled for another PR at the same head is not this
+PR's result. Read its classification and
 transition diagnostics against the current body and diff: a stored `todo` row and green lint
 do not prove the proposed delivery can advance. Genuine brief authoring and declared partial
 work may be exempt from an `implemented` transition only when statusgen classifies them that
@@ -72,7 +75,9 @@ provisioning to the desk; do not report the prevention as live. A `Cross-repo-br
 is the exception to the blocking rule: statusgen never judges another repository's board, so its
 could-not-check result is expected. Record it as a maintainer-lane note (the brief's lifecycle is
 confirmed in its own repository and the PR is flipped by hand) and judge the rest of the PR on
-its merits; do not block approval on that result alone.
+its merits; do not block approval on that result alone. On a mixed body that also carries a
+local `Brief:`, the note says the maintainer must confirm that local brief's lifecycle too, since
+no instrument judges it in this lane.
 <!-- lane:correctness:end -->
 
 **Stub-validation trap.** Proving a script emits the right argv is NOT proving the tool

@@ -1253,6 +1253,20 @@ func TestForgeGithubGolden(t *testing.T) {
 			run: func(f *GitHubForge) (any, error) { return f.RunStatus(forgeTestRepo, RunRef{ID: "501"}) },
 		},
 		{
+			// regression: #4139
+			// ReadWorkflowRunSubject: the run read for what it ran for; the "@ref" suffix
+			// GitHub appends to a pull_request run's workflow path is removed.
+			name: "workflow_run_subject",
+			setup: func(s *goldenServer) {
+				s.run = map[string]any{"id": 501, "event": "pull_request", "status": "completed",
+					"path":          ".github/workflows/lifecycle-preflight.yml@refs/pull/7/merge",
+					"display_title": "lifecycle-preflight PR #7", "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+			},
+			run: func(f *GitHubForge) (any, error) {
+				return ReadWorkflowRunSubject(f, forgeTestRepo, RunRef{ID: "501"})
+			},
+		},
+		{
 			name: "run_status_waiting",
 			setup: func(s *goldenServer) {
 				s.run = map[string]any{"id": 501, "status": "waiting", "conclusion": nil,

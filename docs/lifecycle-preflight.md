@@ -31,6 +31,27 @@ Statusgen alone decides whether a declared brief is authoring-only or a partial
 delivery; deskflip requires the check for every declaration. The review kit
 requires reviewers to inspect that result against the actual PR.
 
+### The verdict is bound to its PR
+
+GitHub keys check runs by commit, not by PR. Two PRs whose heads are the same
+commit share one set of check runs, so a success that judged one PR's body would
+otherwise read as a success for the other. The workflow therefore titles each
+run `lifecycle-preflight PR #<n>` from its own `pull_request` event, and
+`deskflip` reads the workflow run behind the check run. It accepts the run only
+when that run is the `.github/workflows/lifecycle-preflight.yml` workflow, was
+triggered by `pull_request`, ran at the current head, and carries this PR's
+title. A run titled for another PR is passed over; if no run for this PR remains,
+the flip is refused. A run whose workflow run cannot be read is could-not-check,
+never accepted. The binding trusts the workflow definition the run used. A PR
+that changes workflows is already refused, but a run for another PR against a
+different base branch uses that branch's definition.
+
+The branch-protection required check has no such binding: GitHub satisfies it
+with any successful `lifecycle-preflight` check run at the head commit. A human
+merging by hand, in the maintainer lane or otherwise, confirms in the PR's
+checks that the passing `lifecycle-preflight` run's title names this PR. A
+success titled for another PR is not this PR's verdict.
+
 ### Cross-repo deliveries use the maintainer lane
 
 Statusgen judges only the repository it runs in, so it does not evaluate a
@@ -39,6 +60,9 @@ reports could-not-check, and the required check can never pass for it. On an
 adopted repository such a PR therefore cannot be flipped by `deskflip`, which
 refuses it and names this lane. A maintainer confirms the brief's lifecycle in
 the brief's own repository, records that in the PR, and flips and merges by hand.
+On a mixed body, where a `Brief:` sits beside the `Cross-repo-brief:`, no
+instrument judges the local brief either, so the maintainer also confirms that
+local brief's lifecycle in this repository before merging.
 Reviewers note the could-not-check result as expected for this lane rather than
 treating it as a blocking finding. This is a deliberate default: automating it
 would need a cross-repository read of the other board, which the checker does
