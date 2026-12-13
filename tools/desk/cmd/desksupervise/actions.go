@@ -68,22 +68,18 @@ func reclaimVersion(claim claimRecord, opts gitcore.ListOpts, push func(context.
 	return nil
 }
 
-// doFileBlockedTimeout is the production fileBlockedTimeoutFunc: `deskfile new` with a
-// deterministic title keyed on the claim's key, so a repeat tick's filing collides with
-// deskfile's OWN dedupe-before-file search and comes back exit 5 ("already claimed") —
-// that IS the "idempotent by marker" the Task asks for; desksupervise adds no marker file
-// of its own. deskfile is invoked as a sibling binary (the same shell-to-desk-verb pattern
-// deskdispatch uses for the consumer's own claim script), never re-implemented here.
+// doFileBlockedTimeout lets deskfile deduplicate repeat filings by claim key.
+// Its help-wanted gate requires fenced evidence, so include the classification
+// from this sweep and the dry-run command an operator can use to recheck it.
 func doFileBlockedTimeout(claim claimRecord) error {
 	title := fmt.Sprintf("desksupervise: %s blocked-timeout (wall-cap exceeded)", claim.Key)
 	body := fmt.Sprintf(
-		"desksupervise's liveness observer classified dispatch claim `%s` OVER-WALL-CAP "+
-			"(start-to-close expiry) for item `%s` on branch `%s`, dispatched at %s.\n\n"+
-			"The worker is presumed still running (a wall-cap expiry is a pure clock check, "+
-			"independent of heartbeat) but has exceeded its tier's start-to-close budget. The "+
-			"claim was landed blocked-timeout rather than reclaimed, so it is NOT re-dispatched "+
-			"automatically — a human should look at the run before deciding whether to retry it.\n",
-		claim.Key, claim.Item, claim.Branch, claim.DispatchedAt)
+		"Dispatch claim `%s` for `%s` on branch `%s` exceeded its start-to-close budget. "+
+			"It was dispatched at %s. The worker may still be running. Check the run before "+
+			"retrying. The observer does not reclaim or redispatch this claim automatically.\n\n"+
+			"### Evidence\n\n```\ndesksupervise tick --repo %s --dry-run\n%s  %s\n```\n",
+		claim.Key, claim.Item, claim.Branch, claim.DispatchedAt,
+		deskkit.ShellSingleQuote(claim.Repo), claim.Key, loopengine.BlockedStartToClose)
 
 	f, err := os.CreateTemp("", "desksupervise-blocked-timeout-*.md")
 	if err != nil {
@@ -105,9 +101,16 @@ func doFileBlockedTimeout(claim claimRecord) error {
 		return nil
 	}
 	if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == deskkit.ExitRefused {
-		// deskfile's own dedupe found an existing filing for this key — that IS the
-		// idempotent no-op this action wants, not a failure.
-		return nil
+		// Configuration notices may precede the verdict. Only deskfile's
+		// first refusal line can confirm that the issue already exists.
+		for line := range strings.Lines(string(out)) {
+			if strings.HasPrefix(line, deskkit.DedupeRefusalPrefix) {
+				return nil
+			}
+			if strings.HasPrefix(line, "refused:") {
+				break
+			}
+		}
 	}
 	return fmt.Errorf("file blocked-timeout for %s: deskfile new failed: %w (%s)", claim.Key, err, strings.TrimSpace(string(out)))
 }
