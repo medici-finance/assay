@@ -57,14 +57,35 @@ func seedOne(t *testing.T) (*index.DB, string) {
 // an answerer; the comment box renders for a commenter; an unauthenticated
 // viewer sees the sign-in affordance and neither write surface. The server still
 // gates every route regardless — this only checks the CHROME matches the tier.
+//
+// regression: #8736
 func TestItemAffordancesByTier(t *testing.T) {
 	db, id := seedOne(t)
 	path := "/item/" + id
 
+	// A late template error can leave a 200 and the beginning of the page.
+	renderItem := func(viewer identity.ViewerInfo) string {
+		t.Helper()
+		code, body := renderWithViewer(t, db, path, fakeViewer{viewer})
+		main, footer, ok := strings.Cut(body, "</main>")
+		if code != http.StatusOK || !ok || !strings.Contains(footer, `<script src="/static/app.js"></script>`) ||
+			!strings.HasSuffix(strings.TrimSpace(footer), "</html>") {
+			t.Errorf("incomplete item page for %q (status %d)", viewer.Login, code)
+		}
+		if viewer.CanComment {
+			_, section, _ := strings.Cut(main, `id="comment-block"`)
+			comment, _, closed := strings.Cut(section, "</section>")
+			if !closed || !strings.Contains(comment, `href="`+issueURL(11)+`"`) {
+				t.Errorf("missing GitHub issue link in comment section for %q", viewer.Login)
+			}
+		}
+		return body
+	}
+
 	// Answerer: answer block present.
-	_, ansBody := renderWithViewer(t, db, path, fakeViewer{identity.ViewerInfo{
+	ansBody := renderItem(identity.ViewerInfo{
 		Authenticated: true, Login: "operator", Capability: "answerer", CanComment: true, CanAnswer: true,
-	}})
+	})
 	if !strings.Contains(ansBody, "answer-block") {
 		t.Fatal("answerer should see the answer block")
 	}
@@ -73,9 +94,9 @@ func TestItemAffordancesByTier(t *testing.T) {
 	}
 
 	// Commenter: comment box present, answer block ABSENT.
-	_, comBody := renderWithViewer(t, db, path, fakeViewer{identity.ViewerInfo{
+	comBody := renderItem(identity.ViewerInfo{
 		Authenticated: true, Login: "bob", Capability: "commenter", CanComment: true, CanAnswer: false,
-	}})
+	})
 	if strings.Contains(comBody, "answer-block") {
 		t.Fatal("a commenter must NOT see the answer block (UI affordance gating)")
 	}
@@ -84,7 +105,7 @@ func TestItemAffordancesByTier(t *testing.T) {
 	}
 
 	// Anonymous: neither write surface, sign-in shown.
-	_, anonBody := renderWithViewer(t, db, path, fakeViewer{identity.ViewerInfo{}})
+	anonBody := renderItem(identity.ViewerInfo{})
 	if strings.Contains(anonBody, "answer-block") || strings.Contains(anonBody, "comment-block") {
 		t.Fatal("an anonymous viewer must see no write surface")
 	}

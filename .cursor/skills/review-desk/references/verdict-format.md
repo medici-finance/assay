@@ -31,6 +31,18 @@ at-head correctness CHANGES_REQUESTED (the 2026-08-15 laundering). A plain comme
 failure — invisible to the flip gate, so it moves nothing. Exactly one verdict kind per body, read
 per-lane.
 
+## When posting stops
+
+**Exit 3 (disabled)** means `deskpost` made no submission. **Exit 6 (unverifiable)** means
+the review may already have landed. In either case, **stop**. Record the PR, full head SHA,
+review lane, exit code, reason and what you know about delivery. Return that record to the
+owning desk. Never submit the verdict through another route.
+
+Before any later `deskpost` attempt, check the submitted reviews read-only. Look for the
+reviewer App's verdict in the same lane at the reviewed head. If it landed, record its review
+ID and skip the retry. If the result is still uncertain or posting remains disabled, leave it
+with the owning desk. If the head moved, the new head needs its own review.
+
 ## The body schema — the BODY FILE must carry it; `--verdict` does NOT satisfy it
 
 deskpost body-checks the file independently and refuses (exit 5) unless the body carries all four
@@ -53,8 +65,7 @@ SCHEMA refusal (rules 1–4 above) is fixed by the body's author first; the refu
 audit `detail`. A CONTENT-SCAN refusal (`refused: <rule id> at body:<line>`) is not a schema
 defect — it is a STOP (`SKILL.md` § "A scan refusal on a verdict body is a STOP — never reword
 it"). Any other exit-5 refusal that names no scan rule — a malformed typed finding block, for
-one — is the body author's to fix, like a schema refusal. **Exit 5 is NEVER a fallback trigger** —
-fall back only on exit 3 (disabled) / 6 (unverifiable).
+one — is the body author's to fix, like a schema refusal. **Exit 5 is NEVER a fallback trigger.**
 
 ## Coverage — the correctness verdict's per-class accounting block
 
@@ -214,13 +225,3 @@ ruling, not an override — and the one re-issue is the reviewer's own, restatin
 as a `path:line` citation. Whether the reviewer may restate its OWN prose on those two rules is
 still open, a maintainer decision (`SKILL.md` § "A scan refusal on a verdict body is a STOP —
 never reword it").
-
-## If a raw `gh pr review` is ever unavoidable
-
-Run it **BARE and read `gh`'s OWN exit — never `gh pr review … | grep …`**: the
-pipe's last stage owns `$?`, so a SUCCESSFUL post reads as failed and gets re-posted, and a
-submitted review cannot be retracted, so the retry is permanent duplicate noise. If a pipe is
-unavoidable, use `set -o pipefail` + `${PIPESTATUS[0]}` / `$pipestatus[1]`. Before any manual
-retry, check the post already landed — `gh pr view <N> -R <slug> --json reviews` for an
-`assay-reviewer-app[bot]` review at the current head — and skip if so. (`deskpost review` needs no
-such care: it reads the App's live reviews at head and no-ops on a duplicate.)

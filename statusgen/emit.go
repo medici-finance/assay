@@ -476,10 +476,16 @@ func emit(streams []*Stream, findings []Finding, nu NextUp, ages map[string]stri
 	// A delivered row the reconcile's own lint hold refuses to write is named
 	// apart: "reconcile" cannot clear it, so its line carries the hold's PROBLEM
 	// and the record that clears it instead.
+	owed := map[string]bool{}
+	for _, id := range nu.RecordOwed {
+		owed[id] = true
+	}
 	if len(nu.PhantomElsewhere) > 0 {
 		ids := make([]string, 0, len(nu.PhantomElsewhere))
 		for id := range nu.PhantomElsewhere {
-			ids = append(ids, id)
+			if !owed[id] { // named once, on the record-owed line below
+				ids = append(ids, id)
+			}
 		}
 		sort.Strings(ids)
 		var frags []string
@@ -506,6 +512,16 @@ func emit(streams []*Stream, findings []Finding, nu NextUp, ages map[string]stri
 				w("")
 			}
 		}
+	}
+	// Delivered, record owed (recordowed.go, #8008): delivered by a merged PR,
+	// held by the reconcile on a missing record. Named here so the Next-up
+	// reader knows why the row is absent; the detail is its own section below.
+	if len(nu.RecordOwed) > 0 {
+		w("> **Delivered, record owed — held out of dispatch (%d in active streams):** %s. A merged PR delivered each one; the "+
+			"reconcile holds the row on a missing design record, decision issue or ruling. The missing item, the "+
+			"next act and its owner are in `## Delivered, record owed` below, which also lists rows in streams that are not active.",
+			len(nu.RecordOwed), strings.Join(nu.RecordOwed, ", "))
+		w("")
 	}
 	// Overflow is an alarm (SCADA / EEMUA-191): when the eligible backlog exceeds
 	// what the caps show, say so explicitly — never silently truncate. The
@@ -559,7 +575,26 @@ func emit(streams []*Stream, findings []Finding, nu NextUp, ages map[string]stri
 			if p.DriveTerm > 0 {
 				score = fmt.Sprintf("%d + %d (drive:%s)", p.Score, p.DriveTerm, p.DriveSlug)
 			}
+			if p.ReceiptDigest != "" {
+				marker += " [receipt " + p.ReceiptDigest + "]"
+			}
 			w("| %s | %s — %s%s | %d | %s |", p.Stream.Name, p.Brief.Num, p.Brief.Title, marker, p.Brief.Wave, score)
+		}
+	}
+	// Waiting on a delivery (graph-execution/45): every todo consumer a handoff
+	// edge holds or admits. Absent when no brief declares `handoffs:`, so such a
+	// board is byte-identical to the pre-handoff generator.
+	if len(nu.DeliveryWaits) > 0 {
+		w("")
+		w("## Waiting on a delivery")
+		w("")
+		w("_A consumer whose producer declares a `handoffs:` entry for it starts from a consumer receipt for the producer's landed delivery, before the producer is verified. Each row is one handoff edge: the receipt digest and landing commit, or the one hold code and its owner. Offline the edge is could-not-check and the consumer waits as before._")
+		w("")
+		w("| Consumer | Producer | Receipt or hold | Owner | Next act |")
+		w("|---|---|---|---|---|")
+		for _, h := range nu.DeliveryWaits {
+			state, owner, next := deliveryWaitCells(h)
+			w("| %s | %s | %s | %s | %s |", h.Consumer, h.Producer, state, owner, next)
 		}
 	}
 
@@ -571,6 +606,10 @@ func emit(streams []*Stream, findings []Finding, nu NextUp, ages map[string]stri
 	// frontier/state, plus the git-derived last-regen heartbeat.
 	if len(activeDriveStatuses) > 0 {
 		w("%s", driveSections(activeDriveStatuses, activeDriveHeartbeat))
+	}
+
+	if sec := recordOwedSection(streams); sec != "" {
+		w("%s", strings.TrimSuffix(sec, "\n"))
 	}
 
 	gates := gateScores(streams, briefTouch)
@@ -699,7 +738,11 @@ func emit(streams []*Stream, findings []Finding, nu NextUp, ages map[string]stri
 			if br.StaleRef != "" {
 				stale = fmt.Sprintf(" ⚠ %s", br.StaleRef)
 			}
-			w("- %s %s — %s (wave %d)%s", br.Num, br.Title, br.Status, br.Wave, stale)
+			status := br.Status
+			if br.RecordOwed != nil {
+				status = "delivered, record owed (row: " + br.Status + ")"
+			}
+			w("- %s %s — %s (wave %d)%s", br.Num, br.Title, status, br.Wave, stale)
 		}
 	}
 

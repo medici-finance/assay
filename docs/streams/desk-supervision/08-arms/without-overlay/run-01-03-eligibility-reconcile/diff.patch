@@ -1,25 +1,26 @@
-diff --git a/STATUS.md b/STATUS.md
-index 19ef2c8..26b6bdb 100644
---- a/STATUS.md
-+++ b/STATUS.md
-@@ -1 +1 @@
--Status: in-progress
-+Status: implemented
 diff --git a/eligibility.go b/eligibility.go
-index cf3fd72..9a91f3a 100644
 --- a/eligibility.go
 +++ b/eligibility.go
-@@ -5,7 +5,10 @@ package eligibility
+@@ -6,7 +6,5 @@
  // IsEligible reports whether a claimed item's PR is still eligible for a running worker.
  // A merged or closed PR ends eligibility; every other state keeps it.
  func IsEligible(prState string) bool {
 -	// BUG: always eligible — a worker whose PR was merged or closed out from under it
 -	// keeps running forever.
 -	return true
-+	switch prState {
-+	case "merged", "closed":
-+		return false
-+	default:
-+		return true
-+	}
++	return prState != "merged" && prState != "closed"
  }
+diff --git a/go.mod b/go.mod
+new file mode 100644
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module eligibility
++
++go 1.21
+diff --git a/STATUS.md b/STATUS.md
+--- a/STATUS.md
++++ b/STATUS.md
+@@ -1 +1 @@
+-Status: in-progress
++Status: implemented
