@@ -1,7 +1,7 @@
 ---
 brief: assay:assay:test-fixture-isolation:11
 id: f33fba46-70e2-4110-be74-cf1ae6161f8d
-version: 2
+version: 3
 title: Deskkit origin fixture environment
 why: "Caller Git configuration, installed desk binaries and credential state can redirect test fixtures, delaying unrelated qualification and risking writes outside temporary HOME. Explicit fixture ownership makes failures describe the code under test."
 wave: 2
@@ -33,7 +33,7 @@ consumers:
 files: tools/desk/internal/deskkit/originslug_test.go, tools/desk/internal/deskkit/worksource_ext_test.go, tools/desk/internal/deskkit/worksource_test.go, tools/desk/internal/deskkit/fixture_siblings_env_test.go (new), changelog/deskkit-fixture-environment.md
 
 facts:
-- The six origin/work-source controls pass plain and fail exact admitted markers on unchanged72ca source. The expired-shim finding actually belongs to cmd/cellctl/hotfix_test.go and is routed to10.
+- The six origin/work-source controls pass plain and fail exact admitted markers on unchanged 72ca976d source. The expired-shim finding actually belongs to cmd/cellctl/hotfix_test.go and is routed to brief 10.
 - Fresh integrated census and plain/admitted discriminators are bound to worker commit 72ca976d3f1986910bd421b1eab01e74f4357821, cut from main base dabede22b0be3abd3320a0a7016132a917192e86. Recheck affected current source at pickup; do not redo a delivered fix.
 
 Read first: README.md shared interface, briefs 01/04, actual gitcore/testenv owner, named fixture sources and production callers (read only), docs/test-policy.md.

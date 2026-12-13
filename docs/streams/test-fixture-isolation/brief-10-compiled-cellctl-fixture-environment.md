@@ -1,7 +1,7 @@
 ---
 brief: assay:assay:test-fixture-isolation:10
 id: 73eb770a-08ee-45ff-85ea-eb132e746917
-version: 2
+version: 3
 title: Compiled cellctl and shim fixture environment
 why: "Caller Git configuration, installed desk binaries and credential state can redirect test fixtures, delaying unrelated qualification and risking writes outside temporary HOME. Explicit fixture ownership makes failures describe the code under test."
 wave: 2
@@ -33,7 +33,7 @@ consumers:
 files: tools/desk/cmd/cellctl/hotfix_test.go, tools/desk/cmd/cellctl/policy_binary_test.go, tools/desk/cmd/cellctl/cli_nonhelp_parity_test.go, tools/desk/cmd/cellctl/compiled_fixture_env_test.go (new), changelog/cellctl-compiled-fixture-environment.md
 
 facts:
-- On unchanged integrated72ca source, both CLI parity cases pass with ordinary readonly Go flags in plain and exact admitted profiles, but fail with caller buildvcs=false even in a plain profile. cellctlBinary builds with a nil child environment; the assertions correctly require the intended native build metadata.
+- On unchanged integrated 72ca976d source, both CLI parity cases pass with ordinary readonly Go flags in plain and exact admitted profiles, but fail with caller buildvcs=false even in a plain profile. cellctlBinary builds with a nil child environment; the assertions correctly require the intended native build metadata.
 - Fresh integrated census and plain/admitted discriminators are bound to worker commit 72ca976d3f1986910bd421b1eab01e74f4357821, cut from main base dabede22b0be3abd3320a0a7016132a917192e86. Recheck affected current source at pickup; do not redo a delivered fix.
 
 Read first: README.md shared interface, briefs 01/04, actual gitcore/testenv owner, named fixture sources and production callers (read only), docs/test-policy.md.
