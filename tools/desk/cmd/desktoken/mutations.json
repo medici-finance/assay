@@ -3,8 +3,8 @@
   "control": {
     "name": "CONTROL — invert the 0600 custody-mode check on the token cache (a 0600 cache becomes the only UNACCEPTABLE one)",
     "file": "internal/credential/github.go",
-    "old": "\t\tif err := ad.Custody.OwnerOnly(tokenPath, fi); err != nil {",
-    "new": "\t\tif err := ad.Custody.OwnerOnly(tokenPath, fi); err == nil {"
+    "old": "\tif err := ad.Custody.OwnerOnly(tokenPath, fi); err != nil {",
+    "new": "\tif err := ad.Custody.OwnerOnly(tokenPath, fi); err == nil {"
   },
   "mutations": [
     {
@@ -262,8 +262,8 @@
     {
       "name": "ignore the recorded expiry on reuse (an expired cache inside the 50-minute window is handed out)",
       "file": "internal/credential/github.go",
-      "old": "\t\tif age < ReuseWindow && (!recorded || now.Before(expires)) {",
-      "new": "\t\tif age < ReuseWindow && (recorded || !recorded) {"
+      "old": "\tif age >= ReuseWindow || (recorded && !now.Before(expires)) {",
+      "new": "\tif age >= ReuseWindow || (recorded && false) {"
     },
     {
       "name": "write the owner sidecar in place (a link at .owner is written through, a wider existing mode is kept)",
@@ -300,6 +300,24 @@
       "file": "internal/credential/github.go",
       "old": "\tbody, err := readCappedResponse(resp.Body)",
       "new": "\tread := readCappedResponse\n\tif method == \"DELETE\" {\n\t\tread = io.ReadAll\n\t}\n\tbody, err := read(resp.Body)"
+    },
+    {
+      "name": "drop the per-cache GitHub mint lock (parallel mints for one installation race their renames over one cache and refuse with unexpected file again, #8792)",
+      "file": "internal/credential/github.go",
+      "old": "\tlock, lerr := acquireGitHubMintLock(ad.Lock, req.LockWait, role, tokenPath)\n\tif lerr != nil {\n\t\treturn Credential{}, \"\", false, lerr\n\t}\n\tdefer lock.release()",
+      "new": "\t_ = acquireGitHubMintLock"
+    },
+    {
+      "name": "grant the GitHub mint lock unconditionally (a held lock no longer serialises the mint, #8792)",
+      "file": "internal/credential/github.go",
+      "old": "\t\tlerr := lk.TryLock(f)\n\t\tif lerr == nil {\n\t\t\treturn &githubMintLock{f: f, lk: lk}, nil",
+      "new": "\t\tlerr := lk.TryLock(f)\n\t\tif true {\n\t\t\treturn &githubMintLock{f: f, lk: lk}, nil"
+    },
+    {
+      "name": "skip the cache re-check under the GitHub mint lock (a caller that waited on a peer mints again instead of adopting its value, #8792)",
+      "file": "internal/credential/github.go",
+      "old": "\t} else if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID); rerr != nil || ok {",
+      "new": "\t} else if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID); false && (rerr != nil || ok) {"
     }
   ]
 }
