@@ -4938,11 +4938,10 @@ never named.
 
 ### The superseded lane is two-role, keyed on the token
 
-`deskclose superseded` no longer lets one identity record "my scope landed elsewhere" and
-close on it in the same sitting. The verb reads the identity of the token in use from the
-forge (`viewer { login }` — the one self-identification an App installation token can make;
-REST `/user` refuses integrations) and maps it through the roster's `worker=` / `reviewer=`
-binding. **No flag selects the role.**
+`deskclose superseded` takes its role from the session App and the roster's
+`worker=` and `reviewer=` bindings. **No flag selects the role.** The last visible
+proposal from the configured worker login and numeric account ID stands. A missing
+worker ID pin stops the lane with exit 6 before a proposal or verdict is written.
 
 | Token role | What the verb does | Writes | Closes? |
 |---|---|---|---|
