@@ -24,7 +24,7 @@ import (
 )
 
 // The line statusgen prints when the forge refuses the credential on an approval read.
-const refusedProblem = "PROBLEM: agent-execution/01: protected table: acceptance transition: " +
+const refusedProblem = "PROBLEM: example-stream/01: protected table: acceptance transition: " +
 	"human approval could not be corroborated: comment 6455692591 on medici-finance/assay: HTTP 401: Bad credentials"
 
 type mintTransport func(*http.Request) (*http.Response, error)
