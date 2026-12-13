@@ -14,6 +14,14 @@ import (
 
 const legacyLongSlug = "I-legacy-slug-well-over-twenty-chars"
 
+// legacyFindingSlug is an over-length slug-form finding heading id.
+const legacyFindingSlug = "F-legacy-finding-slug-over-twenty"
+
+// legacyIDs is every entry id the fixture's legacy registers carry: intake
+// numeric and over-length slug, findings numeric, collision-suffix and
+// over-length slug.
+var legacyIDs = []string{"I-07", legacyLongSlug, "F-03", "F-22-a", legacyFindingSlug}
+
 // legacyMigrationRepo builds a repo whose origin/main carries legacy entries
 // only in INTAKE.md and FINDINGS.md, then a branch commit that moves them into
 // per-entry files and adds the per-entry files named in extra.
@@ -28,7 +36,9 @@ func legacyMigrationRepo(t *testing.T, setRemote bool, extra map[string]string) 
 		"Follow-up tracked as I-55; compare F-77.\n\n"+
 		"## "+legacyLongSlug+" — 2026-05-02 — Legacy long slug\n\nDisposition: new\n")
 	writeTemp(t, sdir, "FINDINGS.md", "# Findings\n\n"+
-		"## F-03 — 2026-05-03 — Legacy numeric finding\n\nAffects: x\nResolved: yes\n")
+		"## F-03 — 2026-05-03 — Legacy numeric finding\n\nAffects: x\nResolved: yes\n\n"+
+		"## F-22-a — 2026-05-04 — Legacy suffixed finding\n\nAffects: x\nResolved: yes\n\n"+
+		"## "+legacyFindingSlug+" — 2026-05-05 — Legacy slug finding\n\nAffects: x\nResolved: yes\n")
 	gitRun(t, root, "add", "-A")
 	gitRun(t, root, "commit", "-q", "-m", "main: legacy registers")
 	if setRemote {
@@ -52,6 +62,10 @@ func legacyMigrationRepo(t *testing.T, setRemote bool, extra map[string]string) 
 		"---\nid: "+legacyLongSlug+"\ndate: \"2026-05-02\"\ntitle: Legacy long slug\ndisposition: new\n---\n\nBody.")
 	writeTemp(t, fdir, "2026-05-03-legacy-finding.md",
 		"---\nid: F-03\ndate: \"2026-05-03\"\ntitle: Legacy numeric finding\naffects: [x]\nresolved: true\n---\n\nBody.")
+	writeTemp(t, fdir, "2026-05-04-legacy-suffixed.md",
+		"---\nid: F-22-a\ndate: \"2026-05-04\"\ntitle: Legacy suffixed finding\naffects: [x]\nresolved: true\n---\n\nBody.")
+	writeTemp(t, fdir, "2026-05-05-legacy-slug.md",
+		"---\nid: "+legacyFindingSlug+"\ndate: \"2026-05-05\"\ntitle: Legacy slug finding\naffects: [x]\nresolved: true\n---\n\nBody.")
 	for name, body := range extra {
 		writeTemp(t, idir, name, body)
 	}
@@ -74,13 +88,13 @@ func problemsNaming(problems []string, id string) []string {
 func TestLegacyRegisterIDsLanded(t *testing.T) {
 	root := legacyMigrationRepo(t, true, nil)
 	g := grandfatheredIDs(root)
-	for _, id := range []string{"I-07", legacyLongSlug, "F-03"} {
+	for _, id := range legacyIDs {
 		if !g[id] {
 			t.Errorf("%s is on main in a legacy register but is not in the landed set: %v", id, g)
 		}
 	}
 	problems := idFormatProblems(root)
-	for _, id := range []string{"I-07", legacyLongSlug, "F-03"} {
+	for _, id := range legacyIDs {
 		if hit := problemsNaming(problems, id); len(hit) > 0 {
 			t.Errorf("migrated legacy id %s was refused: %v", id, hit)
 		}

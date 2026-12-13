@@ -110,7 +110,11 @@ func grandfatheredIDs(root string) map[string]bool {
 // legacyRegisterIDs returns the entry ids in the legacy single-file
 // registers (docs/streams/INTAKE.md and docs/streams/FINDINGS.md) as show
 // reads them. Only entry-heading ids are returned, through the one parser of
-// each format; an id that appears only in an entry's body text is not.
+// each format; an id that appears only in an entry's body text is not. Every
+// heading id form is returned, whatever its shape: numeric (`I-07`, `F-03`),
+// collision-suffixed (`F-22-a`) and slug form, over-length legacy slugs
+// included, since intakeHeadRe and findingHeadRe both accept any
+// letter-prefixed id.
 func legacyRegisterIDs(show func(string) ([]byte, error)) []string {
 	var ids []string
 	if raw, err := show("docs/streams/INTAKE.md"); err == nil {

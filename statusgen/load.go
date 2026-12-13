@@ -10,7 +10,14 @@ import (
 	"strings"
 )
 
-var findingHeadRe = regexp.MustCompile(`^## (F-\d+) — (\d{4}-\d{2}-\d{2}) — (.+)$`)
+// findingHeadRe matches an entry heading in the monolithic
+// docs/streams/FINDINGS.md register. Like intakeHeadRe, the id is any
+// letter-prefixed form: the frozen numeric legacy form (`F-03`), its
+// collision suffix (`F-22-a`), or the slug form (`F-<slug>`, which
+// generateFindingsView itself writes, over-length legacy slugs included).
+// Id-format rules are enforced by the id validator, not by this pattern, so a
+// heading is never silently dropped for the shape of its id (#8396).
+var findingHeadRe = regexp.MustCompile(`^## (F-[A-Za-z0-9-]+) — (\d{4}-\d{2}-\d{2}) — (.+)$`)
 
 // intakeHeadRe matches an entry heading in the monolithic docs/streams/INTAKE.md
 // view. Both `##` (the ordinary entries) and `###` (the decision-queue section)
