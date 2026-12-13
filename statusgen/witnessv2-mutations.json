@@ -641,7 +641,7 @@
    "name": "release: a stat-ed directory replaced by a file counted as present (review f-recorded-dir-kind-change-released)",
    "file": "evaluation/readset.go",
    "old": "d != \".\" && !holdsBelow(tf, d) {",
-   "new": "d != \".\" && !holds(tf, d) {"
+   "new": "d != \".\" && !(holdsBelow(tf, d) || sort.SearchStrings(tf, d) < len(tf) && tf[sort.SearchStrings(tf, d)] == d) {"
   },
   {
    "name": "time: a merge's parents read with no clock (review S19)",
@@ -650,10 +650,10 @@
    "new": "stop := func() bool { return false }"
   },
   {
-   "name": "switch: the read-set judgement shipped with no recorder (review S20)",
+   "name": "switch: the read-set judgement turned off although the recorder shipped (review S20)",
    "file": "readset_platform.go",
-   "old": "const readSetRecorderShipped = false",
-   "new": "const readSetRecorderShipped = true"
+   "old": "const readSetRecorderShipped = true",
+   "new": "const readSetRecorderShipped = false"
   },
   {
    "name": "switch: the judge honours a token although no recorder is declared (review S20)",
@@ -678,6 +678,42 @@
    "file": "coverage.go",
    "old": "\tif opts.readSets != nil {\n\t\tin.ReadSetsRecorded = true\n",
    "new": "\tin.ReadSetsRecorded = true\n\tif opts.readSets != nil {\n"
+  },
+  {
+   "name": "binding: autoflip releases a read-set row with no landing-identity binding (review S20, prerequisite 1)",
+   "file": "autoflip.go",
+   "old": "if evidenceCarriesReadSet(bf.Evidence) {",
+   "new": "if false && evidenceCarriesReadSet(bf.Evidence) {"
+  },
+  {
+   "name": "binding: a read set an unbound identity landed is judged (review S20, prerequisite 1)",
+   "file": "evaluation/readset.go",
+   "old": "if !o.IntroFound || !o.IntroFile || !o.IntroBound {",
+   "new": "if !o.IntroFound || !o.IntroFile {"
+  },
+  {
+   "name": "compile step: a go row whose read set declares no compile step is judged (review S20, prerequisite 2)",
+   "file": "evaluation/readset.go",
+   "old": "if rs.goRow && builds == 0 {",
+   "new": "if false && rs.goRow && builds == 0 {"
+  },
+  {
+   "name": "compile step: the floor is taken at the witness's revision only (review S20, prerequisite 2)",
+   "file": "evaluation/readset.go",
+   "old": "if at.rev == t && t == w {",
+   "new": "if at.rev == t {"
+  },
+  {
+   "name": "kinds: a listing written with no child kinds is judged (review S20, prerequisite 3)",
+   "file": "evaluation/readset.go",
+   "old": "if legacy {\n\t\t\t\treturn nil, ReasonListNoKinds",
+   "new": "if false && legacy {\n\t\t\t\treturn nil, ReasonListNoKinds"
+  },
+  {
+   "name": "kinds: a listed child that changed kind is read as unchanged (review S20, prerequisite 3)",
+   "file": "evaluation/readset.go",
+   "old": "if was != now {",
+   "new": "if false && was != now {"
   }
  ]
 }

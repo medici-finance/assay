@@ -739,8 +739,8 @@ func runSiblingMergeIfOptedIn(streams []*Stream, root string) (notices []string,
 // disagree about the same tree.
 func holdPhantomRowsFromGit(streams []*Stream, root string) {
 	ownRepo, _ := rootRepo(streams)
-	merged, _, err := deliveryHistory(root, ownRepo) // crossroot.go: own root + every configured root
-	applyPhantomHolds(root, streams, merged, err)
+	merged, _, err := deliveryHistory(root, ownRepo)        // crossroot.go: own root + every configured root
+	applyPhantomHoldsWith(root, streams, merged, err, true) // a dispatch read: --next-up, --roadmap
 }
 
 // siblingMergeOffNotices is what --lint prints INSTEAD of the check when the
