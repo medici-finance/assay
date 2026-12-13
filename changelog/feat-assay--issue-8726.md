@@ -1,3 +1,0 @@
-### Fixed
-
-- `statusgen --lint` on a pull request from a fork no longer fails on every closed protected brief because the fork run binds no verifier role. On a fork `pull_request` run only, the "no verifier role is bound" could-not-check is a NOTICE for a brief the pull request does not touch. A brief whose file or Briefs-table row the pull request changes still gets a PROBLEM. Fork detection reads the event payload (head repository differs from base), and an unreadable payload, merge-base or diff keeps the PROBLEM. Same-repository pull requests, main and scheduled runs, and every other provenance refusal are unchanged, and the reconcile hold still uses the unscoped check.
