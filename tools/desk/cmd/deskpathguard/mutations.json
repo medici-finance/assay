@@ -32,10 +32,16 @@
       "new": "[]string{f.Filename}"
     },
     {
-      "name": "The original brief looks for hunks under its old name",
+      "name": "A brief leaving its tree is treated as an ordinary move",
       "file": "cmd/deskpathguard/check.go",
-      "old": "verifySectionTouched(diffText, f.Filename)",
-      "new": "verifySectionTouched(diffText, path)"
+      "old": "touched := isBriefPath(f.PreviousFilename) && !isBriefPath(f.Filename)",
+      "new": "touched := false"
+    },
+    {
+      "name": "A missing rename header is treated as a clean change",
+      "file": "cmd/deskpathguard/verifysection.go",
+      "old": "return renamed && !matched",
+      "new": "return false && renamed && !matched"
     }
   ]
 }
