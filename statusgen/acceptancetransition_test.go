@@ -322,38 +322,6 @@ func runTransitionExecution(t *testing.T, f transitionFixture) {
 	}
 }
 
-// regression: fork PRs run --lint with no roster variables (Actions does not
-// pass repository variables to a fork's pull_request workflows), so the
-// verifier-bound provenance read is could-not-check there, never a PROBLEM:
-// reporting it would red every fork PR that touches a lint-triggering path
-// over briefs it never touched. The closure verbs keep refusing.
-func TestProtectedClosureProblemsUnavailableRoster(t *testing.T) {
-	f := transitionFixtureAt(t)
-	f.evidence(t, nil)
-	streams, _, err := loadStreams(f.root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if problems := protectedClosureProblems(streams); len(problems) != 0 {
-		t.Fatalf("fixture roster must pass lint: %v", problems)
-	}
-	scanWithRoster(t, scanExampleRoster()) // no verifier= entry
-	if p := evidenceActorPolicyFromRoster(); p.Unavailable == "" {
-		t.Fatal("the no-verifier roster must make the policy unavailable")
-	}
-	resetReadMemo()
-	if problems := protectedClosureProblems(streams); len(problems) != 0 {
-		t.Fatalf("unavailable roster must be could-not-check, not a PROBLEM: %v", problems)
-	}
-	verify, evidence, err := briefSections(f.path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, why := closureWitnesses(verify, evidence, f.path); !strings.Contains(why, "no verifier role is bound") {
-		t.Fatalf("the closure verb must still refuse without a bound verifier: %q", why)
-	}
-}
-
 // regression: #3467
 func TestTransitionCISkip(t *testing.T) {
 	f := transitionFixtureAt(t, false, true)

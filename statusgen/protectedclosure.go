@@ -400,10 +400,6 @@ func deliveryCoordinates(dir, delivery, base, original string) (parents []string
 // This also refuses malformed or forged markers in a newly asserted closure.
 func protectedClosureProblems(streams []*Stream) []string {
 	var problems []string
-	// A refusal carrying the roster's Unavailable reason is could-not-check
-	// (evidenceActorGate emits that NOTICE), not a defect in the brief: a
-	// fork PR's lint runs with no roster variables bound at all.
-	unavailable := evidenceActorPolicyFromRoster().Unavailable
 	for _, s := range streams {
 		for _, b := range s.Briefs {
 			if b.Status != "verified" && b.Status != "done" {
@@ -415,9 +411,6 @@ func protectedClosureProblems(streams []*Stream) []string {
 			}
 			findings, refusal := closureWitnesses(art.Verify, art.Evidence, art.Path)
 			if refusal != "" {
-				if unavailable != "" && strings.Contains(refusal, unavailable) {
-					continue
-				}
 				problems = append(problems, s.Name+"/"+b.Num+": "+refusal)
 				continue
 			}
