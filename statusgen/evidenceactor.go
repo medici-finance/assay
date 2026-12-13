@@ -169,547 +169,65 @@ package main
 //     satisfy the check. A row cannot be greened by editing a file.
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
-	"unicode/utf8"
+
+	"github.com/medici-finance/assay/statusgen/evidenceattr"
 )
 
-// noreplyEmailRe matches GitHub's noreply commit address,
-// `<numeric-id>+<login>@users.noreply.github.com`. The numeric id is the whole
-// point of parsing it — see the trusted-signal note in the file header.
-var noreplyEmailRe = regexp.MustCompile(`^(\d+)\+([^@]+)@users\.noreply\.github\.com$`)
-
-// githubIdentityFromEmail resolves a commit author email to the GitHub identity it
-// pins. ok is false for any address that is not the noreply form: a plain address
-// carries no GitHub identity at all, so it can never satisfy the check.
-//
-// The `[bot]` suffix is stripped from the login so a bot address compares against
-// the roster's bare App slug, which is the form ASSAY_TRUSTED_BOT_SLUGS stores.
-func githubIdentityFromEmail(email string) (login string, id int64, ok bool) {
-	m := noreplyEmailRe.FindStringSubmatch(strings.TrimSpace(email))
-	if m == nil {
-		return "", 0, false
-	}
-	n, err := strconv.ParseInt(m[1], 10, 64)
-	if err != nil || n <= 0 {
-		return "", 0, false
-	}
-	return strings.TrimSuffix(m[2], "[bot]"), n, true
-}
-
-// actorRef is one accepted identity: a login, and the permanent numeric id when
-// the roster pinned one. ID == 0 means UNPINNED — see matches.
-type actorRef struct {
-	Login string
-	ID    int64
-}
-
-// matches reports whether a commit identity is this actor.
-//
-// When the ref is id-pinned, the ID IS THE COMPARISON and the login is ignored:
-// that is what makes a login re-registered by somebody else fail to match. Only an
-// UNPINNED ref falls back to comparing logins, which is the weaker key the policy
-// summary states in its output.
-func (a actorRef) matches(login string, id int64) bool {
-	if a.ID != 0 {
-		return id == a.ID
-	}
-	return a.Login != "" && strings.EqualFold(a.Login, login)
-}
-
-// evidenceActorPolicy is the accepted-actor set, derived from the roster.
-//
-// Unavailable is the could-not-check state: non-empty means the policy could not
-// be established and NO row may be judged against it.
-type evidenceActorPolicy struct {
-	Verifier actorRef
-	// VerifierForge is the forge the accepted verifier lives on (forge-neutral/07).
-	// It selects which commit-address form classify matches against: the GitHub
-	// noreply regex, or the GitLab service-account noreply shape. The zero value
-	// (forgeUnknown) is treated as github by classify's dispatch, but a verifier
-	// whose roster entry names a forge this build does not understand never reaches
-	// classify at all — evidenceActorPolicyFromRoster returns Unavailable for it, so
-	// an unrecognised forge is could-not-check, never a pass.
-	VerifierForge forgeKind
-	// VerifierDisplayName is the bound GitLab verifier's DISPLAY name, from the roster's
-	// ASSAY_GITLAB_DISPLAY_NAMES map (#1477). It is the OFFLINE fallback: a GitLab commit
-	// carries the account's display name in author_name while the roster binds the account by
-	// USERNAME, so on `--lint` (offline, network-free) the gate compares the commit's author
-	// name against this declared display name when it does not already match the username. It
-	// is set ONLY for a GitLab verifier and ONLY when the roster declares one; empty otherwise,
-	// in which case the display-name path is simply not available (the ONLINE resolution, which
-	// deskevidence performs via the typed forge, is the preferred path). Never consulted for a
-	// GitHub verifier — a GitHub display name is free text the header already refuses to trust.
-	VerifierDisplayName string
-	Humans              []actorRef
-	Unavailable         string
-}
-
-// idPinned reports whether acceptance of the verifier is keyed on the PERMANENT
-// numeric id rather than only on the login. It is true only for a GitHub verifier
-// carrying a numeric id: a GitLab verifier is matched by username + service-account
-// address SHAPE, because the numeric user id that would pin it is not present in the
-// commit metadata (see the file header on the GitLab address), so GitLab is always
-// the weaker LOGIN-ONLY form and idPinned reports false for it (Verifier.ID is left 0
-// for a GitLab verifier).
-func (p evidenceActorPolicy) idPinned() bool {
-	return p.VerifierForge != forgeGitLab && p.Verifier.ID != 0
-}
-
-// matchStrengthNote describes, for the NOTICE, how the accepted verifier is matched
-// and why that strength — id-pinned on GitHub, login-only on GitHub without an id, or
-// login-only-by-shape on GitLab. The three are not interchangeable: a reader deciding
-// whether to promote this check to a hard gate needs to know which one is in force.
-func (p evidenceActorPolicy) matchStrengthNote() string {
-	switch {
-	case p.VerifierForge == forgeGitLab:
-		return "LOGIN-ONLY by GitLab service-account username + address shape (a GitLab commit " +
-			"address carries a per-account suffix, not the roster's numeric user id, so the id " +
-			"cannot pin the match — weaker than GitHub's id-pinned form)"
-	case p.idPinned():
-		return "id-pinned"
-	default:
-		return fmt.Sprintf("LOGIN-ONLY (the %s verifier entry carries no numeric id, so acceptance "+
-			"rests on a re-registerable login)", scanEnvTrustedBotSlugs)
-	}
-}
-
-// evidenceActorPolicyFromRoster derives the accepted-actor set from the effective
-// roster configuration.
-//
-// It fails closed in three distinguishable ways, each with its own message,
-// because "the gate did not run" and "the gate ran and found nothing" have to stay
-// separable for whoever reads the NOTICE.
-func evidenceActorPolicyFromRoster() evidenceActorPolicy {
-	cfg := scanEffectiveConfig()
-
-	if len(cfg.Problems) > 0 {
-		return evidenceActorPolicy{Unavailable: fmt.Sprintf(
-			"the trust roster (%s) is absent or invalid, so no accepted verifier identity could be "+
-				"resolved (%d configuration problem(s), first: %s)",
-			scanShownPath(scanConfigHomePath()), len(cfg.Problems), scanProblemText(cfg.Problems[:1], ""))}
-	}
-
-	slug := strings.TrimSpace(cfg.RoleBots["verifier"])
-	if slug == "" {
-		return evidenceActorPolicy{Unavailable: fmt.Sprintf(
-			"no verifier role is bound: %s carries no `verifier=<forge>:<slug>[:<id>]` entry in %s. Without a "+
-				"declared verifier identity there is nothing to compare an Evidence commit against, and "+
-				"reporting every row unbacked would be a verdict about this checker's own ignorance",
-			scanEnvTrustedBotSlugs, cfg.Source)}
-	}
-
-	// THE THIRD could-not-check reason (forge-neutral/07 task 3): the verifier role is
-	// bound, but its entry names a forge this build does not understand. An Evidence
-	// commit's author cannot be matched against a forge whose commit-address form is
-	// unknown, so no row may be reported backed OR unbacked — that would be a verdict
-	// derived from the checker's own ignorance of the forge, the exact false-clean the
-	// three-state rule exists to prevent. Never rounds up to a pass.
-	verifierForge := forgeGitHub
-	if ident, ok := cfg.BotIdents[strings.ToLower(slug)]; ok {
-		if ident.Forge == forgeUnknown {
-			return evidenceActorPolicy{Unavailable: fmt.Sprintf(
-				"the verifier role is bound to slug %q on forge %q, which this build does not understand "+
-					"(it recognises github and gitlab). An Evidence commit authored on a forge whose "+
-					"commit-address form is unknown cannot be matched to the accepted verifier, so no "+
-					"`verified`/`done` row is reported backed or unbacked by this run — an unrecognised "+
-					"forge is could-not-check, never a pass",
-				slug, ident.ForgeRaw)}
-		}
-		verifierForge = ident.Forge
-	}
-
-	// The flat Bots view carries the numeric id for GitHub entries only; a GitLab
-	// verifier is matched login-only by username + address shape (see idPinned), so its
-	// actorRef is left id-unpinned regardless of the numeric user id the roster records.
-	verifierID := int64(0)
-	if verifierForge == forgeGitHub {
-		verifierID = cfg.Bots[slug]
-	}
-	p := evidenceActorPolicy{
-		Verifier:      actorRef{Login: slug, ID: verifierID},
-		VerifierForge: verifierForge,
-	}
-	// The OFFLINE display-name fallback (#1477): a GitLab verifier's commit carries the
-	// account's DISPLAY name, not the roster username, so on `--lint` (offline) the gate needs
-	// a declared display name to compare against. Set it only for a GitLab verifier the roster
-	// declares one for; a GitHub verifier's display name stays untrusted free text (file
-	// header), so this is left empty there.
-	if verifierForge == forgeGitLab {
-		if dn := strings.TrimSpace(cfg.GitLabDisplayNames[strings.ToLower(slug)]); dn != "" {
-			p.VerifierDisplayName = dn
-		}
-	}
-	for login, id := range cfg.Humans {
-		p.Humans = append(p.Humans, actorRef{Login: login, ID: id})
-	}
-	sort.Slice(p.Humans, func(i, j int) bool { return p.Humans[i].Login < p.Humans[j].Login })
-	return p
-}
-
-// actorVerdict is what the policy makes of one commit identity.
-type actorVerdict int
+// The line-attribution and actor-classification helpers live in
+// statusgen/evidenceattr, shared with the consumer receipt
+// (graph-execution/45). These names keep this package's call sites unchanged.
+type (
+	actorRef     = evidenceattr.ActorRef
+	actorVerdict = evidenceattr.Verdict
+	blameAuthor  = evidenceattr.Author
+	blameLine    = evidenceattr.Line
+)
 
 const (
-	// actorRejected — not an accepted identity. The ordinary flagged case.
-	actorRejected actorVerdict = iota
-	// actorVerifier — the bound verifier App.
-	actorVerifier
-	// actorHuman — a roster-known human.
-	actorHuman
-	// actorImpostor — the author claims the verifier identity but the pinned id
-	// disagrees, or the display name claims it while the address pins nobody.
-	// Rejected exactly like actorRejected; separated because it is a TAMPER
-	// SIGNAL rather than a backlog row and is reported on its own line.
-	actorImpostor
+	actorRejected = evidenceattr.Rejected
+	actorVerifier = evidenceattr.VerifierActor
+	actorHuman    = evidenceattr.Human
+	actorImpostor = evidenceattr.Impostor
 )
 
-// classify judges one commit author (display name + email) against the policy,
-// dispatching on the accepted verifier's forge. A GitLab verifier is matched by the
-// GitLab service-account address shape plus the git author username; every other case
-// (github, and the zero-value default) takes the GitHub path unchanged. An
-// unrecognised forge never reaches here — evidenceActorPolicyFromRoster returns
-// Unavailable for it, so no row is judged against a forge this build cannot match.
+func githubIdentityFromEmail(email string) (string, int64, bool) {
+	return evidenceattr.GitHubIdentityFromEmail(email)
+}
+
+// attr is the policy in evidenceattr's terms.
+func (p evidenceActorPolicy) attr() evidenceattr.Policy {
+	return evidenceattr.Policy{
+		Verifier:            p.Verifier,
+		GitLab:              p.VerifierForge == forgeGitLab,
+		VerifierDisplayName: p.VerifierDisplayName,
+		Humans:              p.Humans,
+		Unavailable:         p.Unavailable,
+	}
+}
+
+// classify judges one commit author against the policy (evidenceattr.Policy.Classify).
 func (p evidenceActorPolicy) classify(name, email string) (actorVerdict, string) {
-	if p.VerifierForge == forgeGitLab {
-		return p.classifyGitLab(name, email)
-	}
-	return p.classifyGitHub(name, email)
+	return p.attr().Classify(name, email)
 }
 
-// classifyGitLab judges a commit author against a GitLab verifier binding. The match
-// is LOGIN-ONLY by construction (see the file header and idPinned): the git author
-// EMAIL must be a GitLab service-account noreply address (the shape gate — a random
-// person's address, or a GitHub noreply address, does not match it), and the git
-// author NAME must be the verifier's roster username. The numeric user id is not in the
-// commit metadata, so it cannot pin the match — this is the weaker form the brief and
-// identity.md record as such. A DIFFERENT GitLab service account (the implementer/
-// worker) fails the name test and is rejected, which is the negative control the pilot
-// needed: a worker's own Evidence commit reads unbacked. Roster-known humans
-// (ASSAY_TRUSTED_LOGINS, GitHub-shaped) are still honoured via the GitHub address form,
-// so a human who verified is not spuriously rejected on a GitLab deployment.
-func (p evidenceActorPolicy) classifyGitLab(name, email string) (actorVerdict, string) {
-	e := strings.ToLower(strings.TrimSpace(email))
-	if scanGitlabServiceAccountRe.MatchString(e) {
-		trimmedName := strings.TrimSpace(name)
-		// ACCEPT 1 — the author name is the roster verifier USERNAME. The original exact
-		// match, still honoured: it fires on a deployment whose admin set the service
-		// account's display name equal to its username (the local workaround #1477 notes).
-		if p.Verifier.Login != "" && strings.EqualFold(trimmedName, p.Verifier.Login) {
-			return actorVerifier, fmt.Sprintf(
-				"committed by the bound GitLab verifier service account (author name %q matches the roster "+
-					"verifier username, commit address %q is the GitLab service-account form) — LOGIN-ONLY "+
-					"match: the address carries a per-account suffix, not the roster's numeric user id, so "+
-					"the id cannot pin it", name, email)
-		}
-		// ACCEPT 2 (#1477, offline fallback) — the author name is the bound verifier's declared
-		// DISPLAY name. GitLab writes the account's DISPLAY name into author_name, never the
-		// username the roster binds, so ACCEPT 1 could never fire on an ordinary deployment and
-		// `implemented -> verified` was permanently blocked. The roster's
-		// ASSAY_GITLAB_DISPLAY_NAMES declares the display name so the OFFLINE gate has a value
-		// to compare against instead of one it cannot derive. Still LOGIN-ONLY — the address
-		// pins no numeric id — and this is the same class of trust as ACCEPT 1: a declared
-		// value the roster owner set, not something inferred from the commit.
-		if p.VerifierDisplayName != "" && strings.EqualFold(trimmedName, p.VerifierDisplayName) {
-			return actorVerifier, fmt.Sprintf(
-				"committed by the bound GitLab verifier service account (author name %q matches the roster's "+
-					"declared display name for verifier username %q; commit address %q is the GitLab "+
-					"service-account form) — LOGIN-ONLY match by declared display name: the address carries a "+
-					"per-account suffix, not the roster's numeric user id, so the id cannot pin it",
-				name, p.Verifier.Login, email)
-		}
-		// A service-account address whose author name matches neither. NAME the
-		// display-name-vs-username gap (#1477 suggestion 3): as written this rejection reads
-		// like a wrong-account tamper signal, but the everyday cause is exactly that gap —
-		// GitLab put the account's DISPLAY name in author_name while the roster binds the
-		// USERNAME. State the remedy so a reader is not sent hunting a tamper that is not there.
-		return actorRejected, fmt.Sprintf(
-			"committed by GitLab service account with author name %q, which matches neither the roster "+
-				"verifier username %q nor a declared display name for it. If this IS the bound verifier "+
-				"account, GitLab is writing its DISPLAY name into the commit while the roster binds its "+
-				"USERNAME — declare the display name in %s (`%s=<display name>`) so the offline gate accepts "+
-				"it, or let the account be resolved online (deskevidence resolves the commit's GitLab account "+
-				"to its username via the typed forge). If it is a DIFFERENT account, the row is genuinely "+
-				"unbacked.", name, p.Verifier.Login, scanEnvGitLabDisplayNames, p.Verifier.Login)
-	}
-	// A roster-known GitLab HUMAN backs a row via GitLab's PRIVATE commit noreply address
-	// (`<id>-<username>@users.noreply.<host>`, #1477). A human who verified on a GitLab
-	// deployment commits under that address, not the GitHub noreply form, so without this arm
-	// a GitLab human verifier was rejected exactly as the service account was. The numeric id
-	// IS carried in this address, so the match id-pins wherever the roster human entry pinned
-	// one — the stronger key, unlike the service-account form.
-	if user, id, ok := gitlabHumanIdentityFromEmail(email); ok {
-		for _, h := range p.Humans {
-			if h.matches(user, id) {
-				return actorHuman, fmt.Sprintf("committed by human:%s (GitLab private commit address)", h.Login)
-			}
-		}
-	}
-	// A roster-known human on the GitHub noreply form still backs a row (a human whose commits
-	// carry the GitHub-shaped address even on a GitLab-verifier deployment).
-	if login, id, ok := githubIdentityFromEmail(email); ok {
-		for _, h := range p.Humans {
-			if h.matches(login, id) {
-				return actorHuman, fmt.Sprintf("committed by human:%s", h.Login)
-			}
-		}
-	}
-	return actorRejected, fmt.Sprintf(
-		"address %q is neither the bound verifier's GitLab service-account form nor a roster-known "+
-			"human's commit address (GitLab private `<id>-<username>@users.noreply.<host>` or GitHub "+
-			"noreply) — it matches no accepted actor", email)
+func evidenceLineRange(raw string) (int, int, bool) { return evidenceattr.EvidenceLineRange(raw) }
+func isEvidenceHeading(trimmed string) bool         { return evidenceattr.IsEvidenceHeading(trimmed) }
+func sectionLineRange(raw string, isHeading func(string) bool) (int, int, bool) {
+	return evidenceattr.SectionLineRange(raw, isHeading)
 }
-
-// classifyGitHub judges a commit author against a GitHub verifier binding — the
-// original policy, unchanged. reason is a short human-readable clause naming what was
-// decided and why.
-func (p evidenceActorPolicy) classifyGitHub(name, email string) (actorVerdict, string) {
-	login, id, pinned := githubIdentityFromEmail(email)
-
-	if !pinned {
-		// No GitHub identity in the address. If the DISPLAY NAME nonetheless
-		// claims the verifier, that is the local-spoof shape and is named.
-		if p.claimsVerifierByName(name) {
-			return actorImpostor, fmt.Sprintf(
-				"author name %q claims the verifier identity but the commit address %q is not a GitHub "+
-					"noreply address, so it pins no account — a display name is free text",
-				name, email)
-		}
-		return actorRejected, fmt.Sprintf("address %q pins no GitHub account", email)
-	}
-
-	if p.Verifier.matches(login, id) {
-		if p.idPinned() {
-			return actorVerifier, fmt.Sprintf("committed by the bound verifier App (id %d)", id)
-		}
-		return actorVerifier, fmt.Sprintf(
-			"committed by login %q, which matches the bound verifier slug — LOGIN-ONLY match, because "+
-				"the %s entry for the verifier role carries no numeric id", login, scanEnvTrustedBotSlugs)
-	}
-
-	// Right login, wrong id: the pinned identity is what refuses this.
-	if p.idPinned() && strings.EqualFold(login, p.Verifier.Login) {
-		return actorImpostor, fmt.Sprintf(
-			"address %q carries the verifier login but GitHub id %d, and the roster pins the verifier "+
-				"role to id %d — a login that does not resolve to the pinned account is not that account",
-			email, id, p.Verifier.ID)
-	}
-
-	for _, h := range p.Humans {
-		if h.matches(login, id) {
-			return actorHuman, fmt.Sprintf("committed by human:%s", h.Login)
-		}
-	}
-
-	return actorRejected, fmt.Sprintf("committed by %s (id %d), which the roster does not accept as a verifier", login, id)
+func blamePorcelainAuthors(lines []blameLine) ([]blameAuthor, bool) {
+	return evidenceattr.PorcelainAuthors(lines)
 }
-
-// claimsVerifierByName reports whether a display name reads as the verifier App.
-// Used ONLY to name an impostor, never to accept one.
-func (p evidenceActorPolicy) claimsVerifierByName(name string) bool {
-	n := strings.ToLower(strings.TrimSpace(name))
-	slug := strings.ToLower(p.Verifier.Login)
-	return slug != "" && (n == slug || n == slug+"[bot]" || n == "app/"+slug)
-}
-
-// ---------------------------------------------------------------------------
-// Reading the Evidence section's line range and its blame
-// ---------------------------------------------------------------------------
-
-// evidenceLineRange locates the `## Evidence` section in a RAW brief file and
-// returns its body's 1-based inclusive line range.
-//
-// The heading test is `strings.TrimSpace(line) == "## Evidence"`, character for
-// character what extractEvidence uses, so the range this returns is the range of
-// the text the rest of statusgen calls Evidence. A decorated heading
-// (`## Evidence (notes)`) is not the section, here as there.
-//
-// ok is false when there is no heading or the section body is empty.
-func evidenceLineRange(raw string) (start, end int, ok bool) {
-	return sectionLineRange(raw, isEvidenceHeading)
-}
-
-// isEvidenceHeading is the `## Evidence` heading test — exact after trimming,
-// so a decorated `## Evidence (notes)` or a `### Evidence` subsection is not
-// the section.
-func isEvidenceHeading(trimmed string) bool {
-	return trimmed == "## Evidence"
-}
-
-// sectionLineRange is the line-range parser behind evidenceLineRange, with the
-// heading test passed in: the FIRST line whose trimmed text satisfies isHeading
-// opens the section, and the next `## ` heading (or EOF) closes it. It returns
-// the body's 1-based inclusive line range, heading excluded; ok is false when no
-// line matches or the body is empty. The record-section exemption in the
-// backticked-path check (recordsection.go) reuses this parser rather than
-// carrying a second section detector.
-func sectionLineRange(raw string, isHeading func(trimmed string) bool) (start, end int, ok bool) {
-	// A terminal newline ends the last physical line; Split's extra empty
-	// element is not a line Git can blame. Remove exactly that delimiter,
-	// retaining real trailing blank lines and unterminated final content.
-	lines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
-	head := -1
-	for i, l := range lines {
-		if isHeading(strings.TrimSpace(l)) {
-			head = i
-			break
-		}
-	}
-	if head < 0 {
-		return 0, 0, false
-	}
-	last := len(lines) - 1
-	for i := head + 1; i < len(lines); i++ {
-		if strings.HasPrefix(strings.TrimSpace(lines[i]), "## ") {
-			last = i - 1
-			break
-		}
-	}
-	if last <= head {
-		return 0, 0, false
-	}
-	return head + 2, last + 1, true // 1-based, body only (heading excluded)
-}
-
-// blameAuthor is one distinct (name, email) pair owning at least one blamed line.
-type blameAuthor struct {
-	Name  string
-	Email string
-}
-
-// blamePorcelainAuthors parses `git blame --line-porcelain` output into the set of
-// distinct authors owning the CONTENT-BEARING lines of the blamed range.
-//
-// CONTENT-BEARING IS THE WHOLE POINT, and it is a fail-open this check had before
-// the positive control caught it: a blank line inside an Evidence section is
-// structure, not evidence, and it survives an edit that replaces every real row.
-// Attributing it made a section whose entire table had been rewritten by the
-// implementer still read as verifier-backed, on the strength of one unchanged
-// empty line. Boilerplate inside HTML comments is excluded for the same reason —
-// the brief template ships the Evidence contract comment, so whoever created the
-// file owns it, and owning a template line is not having verified anything.
-//
-// This is why the parse is --line-porcelain rather than --porcelain: the cheaper
-// form emits author fields once per distinct commit with no way to tell which
-// LINES they cover, so it cannot answer "who owns the non-blank ones".
-//
-// sawBoundary reports whether any CONTENT-BEARING line is owned by a git-blame
-// BOUNDARY commit — the marker git emits for a commit whose parents blame could not
-// walk to. In a shallow/grafted clone that is the graft point, and a content line
-// pinned to it means the real backing commit is unreachable behind the graft, not
-// absent. The caller pairs this with `--is-shallow-repository` so it fires only on
-// graft-induced unreachability, never on a genuine root commit in a full clone.
-// --line-porcelain repeats the `boundary` header for every line of the boundary
-// commit (verified against a real shallow clone), so it is read per line-group.
-//
-// It takes records that already went through blameRawLines: the author fields
-// blame prints are not the commit's own (see blameRawLines).
-func blamePorcelainAuthors(lines []blameLine) (authors []blameAuthor, sawBoundary bool) {
-	seen := map[string]bool{}
-	inComment := false
-	for _, bl := range lines {
-		var bearing bool
-		bearing, inComment = blameLineBearsContent(bl.Content, inComment)
-		if !bearing {
-			continue
-		}
-		if bl.Boundary {
-			sawBoundary = true
-		}
-		key := bl.Author.Name + "\x00" + bl.Author.Email
-		if !seen[key] {
-			seen[key] = true
-			authors = append(authors, bl.Author)
-		}
-	}
-	return authors, sawBoundary
-}
-
-// blameLine is one blamed line of `git blame --line-porcelain` output: its
-// author, its content (the text after the leading TAB, trimmed), whether the
-// owning commit carried the `boundary` header, and that commit's id (empty when
-// the record's header line did not name one).
-type blameLine struct {
-	Author   blameAuthor
-	Content  string
-	Boundary bool
-	Commit   string
-}
-
-// blameHeaderRe is the first line of a --line-porcelain record:
-// `<commit> <orig-line> <final-line>[ <group-size>]`.
-var blameHeaderRe = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64}) [0-9]+ [0-9]+( [0-9]+)?$`)
-
-// blamePorcelainLines parses `git blame --line-porcelain` output into ONE
-// record per blamed line, in output order, with no filtering. A line whose
-// group carried no author header comes back with an empty Author — never with
-// the previous line's. It is the unfiltered layer under blamePorcelainAuthors:
-// a caller that must account for EVERY line it asked about (the verify flip's
-// provenance check) counts these records against the lines it requested,
-// rather than inferring coverage from a content-filtered author set.
-func blamePorcelainLines(out string) []blameLine {
-	var lines []blameLine
-	var cur blameLine
-	for _, line := range strings.Split(out, "\n") {
-		switch {
-		case strings.HasPrefix(line, "author "):
-			cur.Author.Name = strings.TrimSpace(strings.TrimPrefix(line, "author "))
-		case strings.HasPrefix(line, "author-mail "):
-			cur.Author.Email = strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "author-mail ")), "<>")
-		case line == "boundary":
-			cur.Boundary = true
-		case blameHeaderRe.MatchString(line):
-			cur.Commit = line[:strings.IndexByte(line, ' ')]
-		case strings.HasPrefix(line, "\t"):
-			// The blamed line's own content, verbatim after the leading TAB.
-			cur.Content = strings.TrimSpace(line[1:])
-			lines = append(lines, cur)
-			cur = blameLine{}
-		}
-	}
-	return lines
-}
-
-// blameLineBearsContent reports whether a line carries any non-space text
-// OUTSIDE HTML comments, given whether a comment is already open when the
-// line starts, and returns whether one is still open when it ends. A line
-// that only opens, continues or closes a comment carries no evidence; text
-// before an opening marker or after a closing one does.
-//
-// The answer ACCUMULATES across the whole line: once any portion outside a
-// comment is content, a later comment on the same line never takes it back.
-// (The earlier inline form reset the verdict at each `<!--` preceded by
-// blanks, so `text <!-- a --> <!-- b -->` read as non-bearing and its author
-// dropped out of the set — the flip-verdict-provenance gap on assay#2095.)
-func blameLineBearsContent(content string, inComment bool) (bearing, stillInComment bool) {
-	for rest := content; ; {
-		if inComment {
-			_, after, found := strings.Cut(rest, "-->")
-			if !found {
-				return bearing, true
-			}
-			inComment = false
-			rest = after
-			continue
-		}
-		before, after, found := strings.Cut(rest, "<!--")
-		if strings.TrimSpace(before) != "" {
-			bearing = true
-		}
-		if !found {
-			return bearing, false
-		}
-		inComment = true
-		rest = after
-	}
+func blamePorcelainLines(out string) []blameLine { return evidenceattr.PorcelainLines(out) }
+func blameLineBearsContent(content string, inComment bool) (bool, bool) {
+	return evidenceattr.LineBearsContent(content, inComment)
 }
 
 // blameEvidenceAuthors blames one Evidence line range and returns its authors.
@@ -722,18 +240,16 @@ func blameLineBearsContent(content string, inComment bool) (bearing, stillInComm
 // pins no GitHub account and therefore cannot back a row.
 //
 // A line whose commit carries an ambiguous author header (see rawCommitAuthor)
-// is read as the fixed ambiguousAuthor identity, which backs nothing, rather
+// is read as the fixed evidenceattr.AmbiguousAuthor identity, which backs nothing, rather
 // than failing the whole range: this is the lint's lower layer, and an
 // unreadable header must never turn a row's PROBLEM into a could-not-check
 // NOTICE. The verb keeps could-not-check (exit 2), where it fails closed.
 func blameEvidenceAuthors(root, rel string, start, end int) (authors []blameAuthor, sawBoundary bool, err error) {
-	cmd := historyGit(root, "blame", "--line-porcelain",
-		"-L", fmt.Sprintf("%d,%d", start, end), "--", rel)
-	out, cerr := cmd.Output()
+	out, cerr := blameEvidenceOutput(root, "", rel, start, end)
 	if cerr != nil {
-		return nil, false, fmt.Errorf("git blame -L %d,%d %s: %w", start, end, rel, cerr)
+		return nil, false, cerr
 	}
-	lines, rerr := blameRawLines(root, string(out), true)
+	lines, rerr := blameRawLines(root, out, true)
 	if rerr != nil {
 		return nil, false, fmt.Errorf("git blame -L %d,%d %s: %w", start, end, rel, rerr)
 	}
@@ -741,146 +257,32 @@ func blameEvidenceAuthors(root, rel string, start, end int) (authors []blameAuth
 	return authors, sawBoundary, nil
 }
 
-// blameRawLines parses `git blame --line-porcelain` output (blamePorcelainLines)
-// and replaces every record's author with the author recorded in that line's
-// COMMIT OBJECT. It is the only way blame output may become an identity.
-//
-// Why: the author fields blame prints are not the commit's. Blame rewrites them
-// through the repository's identity-mapping configuration, which any commit to
-// the repository can change, and it has no switch to turn that off. Judged
-// as printed, a line committed by one identity can read as another's while
-// every commit object stays truthful. The commit object's own author header is
-// what the commit says, and only that is judged.
-//
-// A record whose commit is the all-zero id (not committed yet) gets git's fixed
-// not-committed-yet identity whatever blame printed, so it can never read as an
-// accepted actor. A record naming no commit keeps an empty author, which every
-// caller treats as could-not-check. A commit that cannot be read is an error.
-//
-// A commit whose author header is ambiguous is an error too (the verb's
-// could-not-check, exit 2), unless ambiguousAsUnbacked is set: then its lines
-// read as ambiguousAuthor, an identity no roster entry matches, so the
-// Evidence-actor lint can only reject them, never skip the row.
+// blameEvidenceOutput is statusgen's one Evidence blame launch: the
+// `--line-porcelain` output for lines start..end of rel. rev "" blames the
+// working tree (blameEvidenceAuthors); a commit id blames the file as that commit
+// holds it (the consumer receipt, graph-execution/45, through
+// consumerreceipt.Input.Blame). The output names commits only: a caller turns it
+// into identities with evidenceattr.RawLines and a commit-object reader.
+func blameEvidenceOutput(root, rev, rel string, start, end int) (string, error) {
+	args := []string{"blame", "--line-porcelain", "-L", fmt.Sprintf("%d,%d", start, end)}
+	at := ""
+	if rev != "" {
+		args = append(args, rev)
+		at = " " + rev
+	}
+	out, err := historyGit(root, append(args, "--", rel)...).Output()
+	if err != nil {
+		return "", fmt.Errorf("git blame -L %d,%d%s %s: %w", start, end, at, rel, err)
+	}
+	return string(out), nil
+}
+
+// blameRawLines is evidenceattr.RawLines through the cached reader.
 func blameRawLines(dir, out string, ambiguousAsUnbacked bool) ([]blameLine, error) {
-	lines := blamePorcelainLines(out)
-	for i := range lines {
-		c := lines[i].Commit
-		switch {
-		case c == "":
-			lines[i].Author = blameAuthor{}
-		case strings.Trim(c, "0") == "":
-			lines[i].Author = blameAuthor{Name: "Not Committed Yet", Email: "not.committed.yet"}
-		default:
-			a, err := rawCommitAuthor(dir, c)
-			var amb *ambiguousAuthorError
-			switch {
-			case err == nil:
-			case ambiguousAsUnbacked && errors.As(err, &amb):
-				a = ambiguousAuthor
-			default:
-				return nil, err
-			}
-			lines[i].Author = a
-		}
-	}
-	return lines, nil
+	return evidenceattr.RawLines(dir, out, ambiguousAsUnbacked, rawCommitAuthor)
 }
 
-// ambiguousAuthor is the identity a line reads as when its commit's author
-// header is ambiguous and the caller asked for a verdict, not a refusal. It
-// pins no account, so classify can never accept it.
-var ambiguousAuthor = blameAuthor{Name: "Ambiguous Author Header", Email: "ambiguous.author.header"}
-
-// ambiguousAuthorError is a commit author header another reader could see
-// differently (or that cannot be read as an author at all).
-type ambiguousAuthorError struct{ msg string }
-
-func (e *ambiguousAuthorError) Error() string { return e.msg }
-
-func ambiguousAuthorf(format string, args ...any) error {
-	return &ambiguousAuthorError{msg: fmt.Sprintf(format, args...)}
-}
-
-// rawCommitAuthors caches rawCommitAuthor by commit id. A commit id names its
-// content, so one id has one author header in any repository.
-var rawCommitAuthors sync.Map
-
-// rawCommitAuthor returns the author name and address written in commit c's
-// object header (`author <name> <<email>> <time> <tz>`), read with
-// `git cat-file commit` (historyGit: no replacement object, no graft), which
-// applies no identity mapping.
-//
-// The header must be UNAMBIGUOUS, or the read is an error (could-not-check,
-// never a verdict): another reader of the same commit — `git log`'s %an/%ae,
-// which the publish-identity gate uses — must not be able to see a different
-// identity. git log re-encodes a header from the commit's declared `encoding`
-// and splits at the first `<` and `>` without trimming, while this reader
-// takes the bytes as stored, so it refuses: an `encoding` header other than
-// UTF-8; more than one `author` header; a header that is not exactly
-// `author <name> <<email>> <digits> <+|-><4 digits>`; a name or address with
-// surrounding whitespace, an address with any whitespace, or either holding a
-// `<`, a `>`, a control character or invalid UTF-8.
-func rawCommitAuthor(dir, c string) (blameAuthor, error) {
-	if a, ok := rawCommitAuthors.Load(c); ok {
-		return a.(blameAuthor), nil
-	}
-	read := gitCoreFor(dir)
-	var out []byte
-	err := read.err
-	if err == nil {
-		if read.native != "" {
-			out, err = historyGit(dir, "cat-file", "commit", c).Output()
-		} else {
-			out, err = read.repo.RawCommit(c)
-		}
-	}
-	if err != nil {
-		return blameAuthor{}, fmt.Errorf("git cat-file commit %.12s: %v", c, err)
-	}
-	a, err := parseRawAuthor(string(out))
-	if err != nil {
-		return blameAuthor{}, fmt.Errorf("commit %.12s: %w", c, err)
-	}
-	rawCommitAuthors.Store(c, a)
-	return a, nil
-}
-
-// rawAuthorLineRe is the one author header shape parseRawAuthor accepts: a
-// name and an address with no surrounding whitespace, separated by exactly
-// one space, then the timestamp and zone.
-var rawAuthorLineRe = regexp.MustCompile(`^author ([^\s<>](?:[^<>]*[^\s<>])?) <([^\s<>]+)> [0-9]+ [+-][0-9]{4}$`)
-
-// parseRawAuthor reads the author from a raw commit object (see
-// rawCommitAuthor for what makes a header ambiguous).
-func parseRawAuthor(obj string) (blameAuthor, error) {
-	head, _, _ := strings.Cut(obj, "\n\n")
-	var authors []string
-	for _, line := range strings.Split(head, "\n") {
-		if rest, ok := strings.CutPrefix(line, "encoding "); ok {
-			if e := strings.ToLower(strings.TrimSpace(rest)); e != "utf-8" && e != "utf8" {
-				return blameAuthor{}, ambiguousAuthorf("ambiguous author: the commit declares encoding %q, which other readers re-encode", rest)
-			}
-		}
-		if strings.HasPrefix(line, "author ") {
-			authors = append(authors, line)
-		}
-	}
-	switch len(authors) {
-	case 0:
-		return blameAuthor{}, ambiguousAuthorf("no author header")
-	case 1:
-	default:
-		return blameAuthor{}, ambiguousAuthorf("ambiguous author: %d author headers", len(authors))
-	}
-	m := rawAuthorLineRe.FindStringSubmatch(authors[0])
-	if m == nil || !utf8.ValidString(m[1]+m[2]) || strings.IndexFunc(m[1]+m[2], isRawAuthorControl) >= 0 {
-		return blameAuthor{}, ambiguousAuthorf("ambiguous or unreadable author header")
-	}
-	return blameAuthor{Name: m[1], Email: m[2]}, nil
-}
-
-// isRawAuthorControl reports a control character, which no identity holds.
-func isRawAuthorControl(r rune) bool { return r < 0x20 || r == 0x7f }
+func parseRawAuthor(obj string) (blameAuthor, error) { return evidenceattr.ParseRawAuthor(obj) }
 
 // historyGitPrefix is the argument prefix of every provenance git read. The
 // reads must be independent of the runner's own checkout: none of this state
@@ -944,6 +346,183 @@ func historyGit(dir string, args ...string) *exec.Cmd {
 		args = append([]string{"blame", "--no-ignore-revs-file"}, args[1:]...)
 	}
 	return historyGitEnv(exec.Command("git", append(historyGitPrefix(dir), args...)...))
+}
+
+// Unavailable is the could-not-check state: non-empty means the policy could not
+// be established and NO row may be judged against it.
+type evidenceActorPolicy struct {
+	Verifier actorRef
+	// VerifierForge is the forge the accepted verifier lives on (forge-neutral/07).
+	// It selects which commit-address form classify matches against: the GitHub
+	// noreply regex, or the GitLab service-account noreply shape. The zero value
+	// (forgeUnknown) is treated as github by classify's dispatch, but a verifier
+	// whose roster entry names a forge this build does not understand never reaches
+	// classify at all — evidenceActorPolicyFromRoster returns Unavailable for it, so
+	// an unrecognised forge is could-not-check, never a pass.
+	VerifierForge forgeKind
+	// VerifierDisplayName is the bound GitLab verifier's DISPLAY name, from the roster's
+	// ASSAY_GITLAB_DISPLAY_NAMES map (#1477). It is the OFFLINE fallback: a GitLab commit
+	// carries the account's display name in author_name while the roster binds the account by
+	// USERNAME, so on `--lint` (offline, network-free) the gate compares the commit's author
+	// name against this declared display name when it does not already match the username. It
+	// is set ONLY for a GitLab verifier and ONLY when the roster declares one; empty otherwise,
+	// in which case the display-name path is simply not available (the ONLINE resolution, which
+	// deskevidence performs via the typed forge, is the preferred path). Never consulted for a
+	// GitHub verifier — a GitHub display name is free text the header already refuses to trust.
+	VerifierDisplayName string
+	Humans              []actorRef
+	Unavailable         string
+	// VerifierUnbound marks the one could-not-check where the roster is readable
+	// but binds no verifier role (the empty `verifier=` case below). The lint's
+	// fork-PR scoping (protectedforkscope.go) keys on this field, never on the
+	// message text alone, and on no other Unavailable reason.
+	VerifierUnbound bool
+}
+
+// idPinned reports whether acceptance of the verifier is keyed on the PERMANENT
+// numeric id rather than only on the login. It is true only for a GitHub verifier
+// carrying a numeric id: a GitLab verifier is matched by username + service-account
+// address SHAPE, because the numeric user id that would pin it is not present in the
+// commit metadata (see the file header on the GitLab address), so GitLab is always
+// the weaker LOGIN-ONLY form and idPinned reports false for it (Verifier.ID is left 0
+// for a GitLab verifier).
+func (p evidenceActorPolicy) idPinned() bool {
+	return p.VerifierForge != forgeGitLab && p.Verifier.ID != 0
+}
+
+// matchStrengthNote describes, for the NOTICE, how the accepted verifier is matched
+// and why that strength — id-pinned on GitHub, login-only on GitHub without an id, or
+// login-only-by-shape on GitLab. The three are not interchangeable: a reader deciding
+// whether to promote this check to a hard gate needs to know which one is in force.
+func (p evidenceActorPolicy) matchStrengthNote() string {
+	switch {
+	case p.VerifierForge == forgeGitLab:
+		return "LOGIN-ONLY by GitLab service-account username + address shape (a GitLab commit " +
+			"address carries a per-account suffix, not the roster's numeric user id, so the id " +
+			"cannot pin the match — weaker than GitHub's id-pinned form)"
+	case p.idPinned():
+		return "id-pinned"
+	default:
+		return fmt.Sprintf("LOGIN-ONLY (the %s verifier entry carries no numeric id, so acceptance "+
+			"rests on a re-registerable login)", scanEnvTrustedBotSlugs)
+	}
+}
+
+// evidenceActorPolicyFromRoster derives the accepted-actor set from the effective
+// roster configuration.
+//
+// It fails closed in three distinguishable ways, each with its own message,
+// because "the gate did not run" and "the gate ran and found nothing" have to stay
+// separable for whoever reads the NOTICE.
+func evidenceActorPolicyFromRoster() evidenceActorPolicy {
+	cfg := scanEffectiveConfig()
+
+	if len(cfg.Problems) > 0 {
+		return evidenceActorPolicy{Unavailable: fmt.Sprintf(
+			"the trust roster (%s) is absent or invalid, so no accepted verifier identity could be "+
+				"resolved (%d configuration problem(s), first: %s)",
+			scanShownPath(scanConfigHomePath()), len(cfg.Problems), scanProblemText(cfg.Problems[:1], ""))}
+	}
+
+	slug := strings.TrimSpace(cfg.RoleBots["verifier"])
+	if slug == "" {
+		return evidenceActorPolicy{Unavailable: fmt.Sprintf(
+			"no verifier role is bound: %s carries no `verifier=<forge>:<slug>[:<id>]` entry in %s. Without a "+
+				"declared verifier identity there is nothing to compare an Evidence commit against, and "+
+				"reporting every row unbacked would be a verdict about this checker's own ignorance",
+			scanEnvTrustedBotSlugs, cfg.Source), VerifierUnbound: true}
+	}
+
+	// THE THIRD could-not-check reason (forge-neutral/07 task 3): the verifier role is
+	// bound, but its entry names a forge this build does not understand. An Evidence
+	// commit's author cannot be matched against a forge whose commit-address form is
+	// unknown, so no row may be reported backed OR unbacked — that would be a verdict
+	// derived from the checker's own ignorance of the forge, the exact false-clean the
+	// three-state rule exists to prevent. Never rounds up to a pass.
+	verifierForge := forgeGitHub
+	if ident, ok := cfg.BotIdents[strings.ToLower(slug)]; ok {
+		if ident.Forge == forgeUnknown {
+			return evidenceActorPolicy{Unavailable: fmt.Sprintf(
+				"the verifier role is bound to slug %q on forge %q, which this build does not understand "+
+					"(it recognises github and gitlab). An Evidence commit authored on a forge whose "+
+					"commit-address form is unknown cannot be matched to the accepted verifier, so no "+
+					"`verified`/`done` row is reported backed or unbacked by this run — an unrecognised "+
+					"forge is could-not-check, never a pass",
+				slug, ident.ForgeRaw)}
+		}
+		verifierForge = ident.Forge
+	}
+
+	// The flat Bots view carries the numeric id for GitHub entries only; a GitLab
+	// verifier is matched login-only by username + address shape (see idPinned), so its
+	// actorRef is left id-unpinned regardless of the numeric user id the roster records.
+	verifierID := int64(0)
+	if verifierForge == forgeGitHub {
+		verifierID = cfg.Bots[slug]
+	}
+	p := evidenceActorPolicy{
+		Verifier:      actorRef{Login: slug, ID: verifierID},
+		VerifierForge: verifierForge,
+	}
+	// The OFFLINE display-name fallback (#1477): a GitLab verifier's commit carries the
+	// account's DISPLAY name, not the roster username, so on `--lint` (offline) the gate needs
+	// a declared display name to compare against. Set it only for a GitLab verifier the roster
+	// declares one for; a GitHub verifier's display name stays untrusted free text (file
+	// header), so this is left empty there.
+	if verifierForge == forgeGitLab {
+		if dn := strings.TrimSpace(cfg.GitLabDisplayNames[strings.ToLower(slug)]); dn != "" {
+			p.VerifierDisplayName = dn
+		}
+	}
+	for login, id := range cfg.Humans {
+		p.Humans = append(p.Humans, actorRef{Login: login, ID: id})
+	}
+	sort.Slice(p.Humans, func(i, j int) bool { return p.Humans[i].Login < p.Humans[j].Login })
+	return p
+}
+
+// rawCommitAuthors caches rawCommitAuthor by commit id. A commit id names its
+// content, so one id has one author header in any repository.
+var rawCommitAuthors sync.Map
+
+// rawCommitAuthor returns the author name and address written in commit c's
+// object header (`author <name> <<email>> <time> <tz>`), read with
+// `git cat-file commit` (historyGit: no replacement object, no graft), which
+// applies no identity mapping.
+//
+// The header must be UNAMBIGUOUS, or the read is an error (could-not-check,
+// never a verdict): another reader of the same commit — `git log`'s %an/%ae,
+// which the publish-identity gate uses — must not be able to see a different
+// identity. git log re-encodes a header from the commit's declared `encoding`
+// and splits at the first `<` and `>` without trimming, while this reader
+// takes the bytes as stored, so it refuses: an `encoding` header other than
+// UTF-8; more than one `author` header; a header that is not exactly
+// `author <name> <<email>> <digits> <+|-><4 digits>`; a name or address with
+// surrounding whitespace, an address with any whitespace, or either holding a
+// `<`, a `>`, a control character or invalid UTF-8.
+func rawCommitAuthor(dir, c string) (blameAuthor, error) {
+	if a, ok := rawCommitAuthors.Load(c); ok {
+		return a.(blameAuthor), nil
+	}
+	read := gitCoreFor(dir)
+	var out []byte
+	err := read.err
+	if err == nil {
+		if read.native != "" {
+			out, err = historyGit(dir, "cat-file", "commit", c).Output()
+		} else {
+			out, err = read.repo.RawCommit(c)
+		}
+	}
+	if err != nil {
+		return blameAuthor{}, fmt.Errorf("git cat-file commit %.12s: %v", c, err)
+	}
+	a, err := parseRawAuthor(string(out))
+	if err != nil {
+		return blameAuthor{}, fmt.Errorf("commit %.12s: %w", c, err)
+	}
+	rawCommitAuthors.Store(c, a)
+	return a, nil
 }
 
 // isShallowRepository reports whether the object DB behind root is shallow or

@@ -12,7 +12,13 @@ package main
 // are not ignored, so a new file is checked before it is committed) and fails on
 // a line naming the retired spelling outside the allowlist below. Every allowlist
 // entry carries a one-line reason, and an entry that no longer covers any match is
-// itself a failure, so the list cannot rot into a blanket exemption.
+// itself a failure, so the list cannot rot into a blanket exemption. The one
+// exception is the entry for the pending changelog fragments
+// (retiredNameFragmentGlob): each release aggregation removes every fragment, so
+// that entry may go unused without being reported. The exception is one exact
+// pattern held in one constant, which the allowlist row also uses, so it cannot
+// reach any other entry: not changelog/README.md, a subdirectory or a non-.md
+// file, all of which survive a release.
 
 import (
 	"bytes"
@@ -37,6 +43,20 @@ var retiredNameTokens = []string{"pr-review-desk", "pr_review_desk"}
 type retiredNameAllow struct {
 	Pattern string
 	Reason  string
+}
+
+// retiredNameFragmentGlob covers the pending changelog fragments. The release
+// workflow (tools/changelog/aggregate.py) aggregates the top-level changelog/*.md
+// files other than README.md into CHANGELOG.md and then removes them; README.md,
+// subdirectories and non-.md files stay. Only the allowlist entry with exactly
+// this pattern is not reported stale when it covers no match. Every other entry
+// is, including any other pattern under changelog/.
+const retiredNameFragmentGlob = "changelog/*.md"
+
+// retiredNameTransient reports whether an unused entry with this pattern is
+// expected rather than stale.
+func retiredNameTransient(pattern string) bool {
+	return pattern == retiredNameFragmentGlob
 }
 
 // retiredNameAllowlist is the real allowlist. Keep each reason to one line.
@@ -134,7 +154,7 @@ var retiredNameAllowlist = []retiredNameAllow{
 	{"statusgen/testdata/instances/root/spec/workflow-patterns/", "byte copy of the digest-pinned pattern"},
 	{"statusgen/testdata/patterns/", "pattern fixtures kept byte-aligned with the digest-pinned pattern"},
 	{"CHANGELOG.md", "release history"},
-	{"changelog/*.md", "pending changelog fragments describe the rename"},
+	{retiredNameFragmentGlob, "pending changelog fragments describe the rename; may go unused, each release removes them"},
 	{"plugins/assay/PARITY.md", "parity history"},
 	{"plugins/assay/RELEASE-NOTES.md", "release history"},
 	{"plugins/assay/SOURCES.yaml", "provenance notes"},
@@ -201,8 +221,9 @@ func retiredNameFiles(root string) ([]string, error) {
 
 // RetiredNameIssues scans root for the retired review-loop name outside allow.
 // It returns the number of files scanned and one Issue per offending line
-// (Path "file:line") plus one per stale allowlist entry. A missing or empty root
-// is an error: a scan that read nothing proved nothing.
+// (Path "file:line") plus one per stale allowlist entry. An unused
+// retiredNameFragmentGlob entry is not stale. A missing or empty root is an error: a
+// scan that read nothing proved nothing.
 func RetiredNameIssues(root string, allow []retiredNameAllow) (checked int, issues []Issue, err error) {
 	info, serr := os.Stat(root)
 	if serr != nil || !info.IsDir() {
@@ -263,7 +284,7 @@ func RetiredNameIssues(root string, allow []retiredNameAllow) (checked int, issu
 		}
 	}
 	for i, a := range allow {
-		if !used[i] {
+		if !used[i] && !retiredNameTransient(a.Pattern) {
 			issues = append(issues, Issue{
 				Path: "tools/skillslint/retiredname.go",
 				Msg:  fmt.Sprintf("stale allowlist entry %q (%s): no file it covers names the retired review loop; remove it", a.Pattern, a.Reason),

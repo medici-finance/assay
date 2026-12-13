@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/acp"
+	"github.com/medici-finance/assay/tools/desk/internal/confinement"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
@@ -162,14 +163,17 @@ func (v *VerifyLoop) runNativeDispatch(it loopengine.Item, dir, prompt string, r
 	v.auditNative("dispatch", deskkit.ResultOK, it, "native dispatch spawning runner ["+strings.Join(runnerCmd, " ")+"] runnerID="+runnerID+" cwd="+dir)
 
 	var stderr bytes.Buffer
-	// The runner is a verifier launch (#4823): every GIT_* variable and SSH_ASKPASS that
-	// acp.Spawn would inherit (deskkit.VerifierGitUnset of that same os.Environ()) is
-	// removed, and its declared Git environment is applied to NativeEnv and appended after
-	// it, so no inherited or configured value overrides it.
-	cl, err := acp.Spawn(runnerCmd, acp.Opts{
+	// Apply the boundary to the whole process tree, including commands
+	// the runner executes directly without a permission callback.
+	argv, err := (confinement.Scope{Worktree: dir}).Command(runnerCmd)
+	if err != nil {
+		return blocked("native isolation unavailable: "+err.Error(), "")
+	}
+	cl, err := acp.Spawn(argv, acp.Opts{
 		Dir:              dir,
-		Env:              deskkit.VerifierGitEnv(v.NativeEnv),
-		Unset:            deskkit.VerifierGitUnset(os.Environ()),
+		CleanEnv:         true,
+		Env:              deskkit.VerifierGitEnv(confinement.OfflineEnv(dir)),
+		ReadOnlyFS:       true,
 		Stderr:           &stderr,
 		FSRoot:           dir, // the fs fence: reads/writes are refused outside the worktree
 		PermissionPolicy: v.permissionPolicy(it, dir),
@@ -317,14 +321,8 @@ func verifyDeskAllows(req acp.PermissionRequest, worktree string) (allow bool, r
 // chaining/redirection/substitution (see isVerifyCommand). Kept deliberately narrow: this is
 // safety plumbing where a subtle over-broad match survives tests.
 //
-// This allowlist is NOT the isolation boundary and must not be read as one. It matches the
-// LEADING token only: `cat`, `head`, `tail`, `grep`, `rg`, `ls`, `wc` carry no path check, so an
-// absolute path outside the worktree is not refused here (the fs fence, FSRoot=worktree, covers
-// fs/* ACP callbacks but not commands the agent execs directly); and `go test` / `go run`
-// execute arbitrary code by construction. Isolation therefore rests on the worktree CONTENTS at
-// Item.TargetSHA — a detached checkout of exactly the SHA under verification and nothing else —
-// not on this allowlist. The allowlist's job is narrower: keep a verify turn from reaching for an
-// obviously non-verify tool (curl, a package installer) in the common case.
+// This classifies requests for the audit log. The process sandbox restricts
+// paths and network access for the runner and all commands it starts.
 var verifyCommandPrefixes = []string{
 	"go build", "go test", "go run", "go vet",
 	"git diff", "git show", "git status", "git log", "git rev-parse", "git ls-files",
@@ -475,7 +473,13 @@ func gitDetachedWorktree(it loopengine.Item) (string, func(), error) {
 	if strings.TrimSpace(it.TargetSHA) == "" {
 		return "", nil, fmt.Errorf("no TargetSHA to create an isolated worktree at")
 	}
-	base, err := os.MkdirTemp("", "verifyloop-"+sanitizeID(it.ID)+"-")
+	// Resolve the host's temporary directory before creating the worktree.
+	// On macOS the default path often starts with the /var symlink.
+	temp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil || !filepath.IsAbs(temp) {
+		return "", nil, fmt.Errorf("cannot resolve verifier temporary directory")
+	}
+	base, err := os.MkdirTemp(temp, "verifyloop-"+sanitizeID(it.ID)+"-")
 	if err != nil {
 		return "", nil, err
 	}

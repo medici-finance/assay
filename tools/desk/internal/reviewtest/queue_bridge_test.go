@@ -278,7 +278,7 @@ func TestReviewPlanNoFetch(t *testing.T) {
 	}
 	if os.Getenv("ASSAY_REVIEW_CONTRACT_MUTANT") != "1" {
 		t.Run("mutation-controls", func(t *testing.T) {
-			contractMutation(t, "cmd/deskboard/reviewobservation.go", `encodeErr := json.NewEncoder(f).Encode(value)`, `_ = os.Chmod(f.Name(),0644); encodeErr := json.NewEncoder(f).Encode(value)`, "^TestReviewObservationPrivateAtomicOutput$", "artifact not a private regular file", "./cmd/deskboard")
+			contractMutation(t, "internal/publication/publication.go", `tmp, err := stage(dir, data, 0o600)`, `tmp, err := stage(dir, data, 0o644)`, "^TestReviewObservationPrivateAtomicOutput$/^review-queue$", "artifact not a private regular file", "./cmd/deskboard")
 			contractMutation(t, "cmd/deskboard/reviewobservation.go", `security = "blocked"`, `security = "missing"`, "^TestQueuePlanBridge$", "security fail was lost")
 			contractMutation(t, "cmd/reviewloop/plan.go", `strings.TrimSpace(*nowStr) == ""`, `*nowStr == ""`, "^TestReviewPlanNoFetch$", "invalid-now accepted")
 			contractMutation(t, "cmd/deskboard/reviewobservation.go", `part.truncated || len(part.external) != 0`, `part.truncated`, "^TestQueuePartialAndDepth$", "incomplete collector emitted complete artifact")

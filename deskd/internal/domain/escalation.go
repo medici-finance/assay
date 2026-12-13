@@ -160,8 +160,8 @@ type Option struct {
 // Unverified marks `answered-unverified` (the authorization contract gap 3, item (5)):
 // the issue closed with an answer marker that could NOT be verified as the
 // named human's decision — a bot-authored record whose signature, key,
-// answer_as, issue or time binding failed, or a human-authored record naming
-// someone other than its author. It is an ANOMALY, never a human decision: By
+// answer_as, issue or time binding failed, or a direct record whose author,
+// marker login and cell answerer disagree. For an unverified answer, By
 // is the comment's real author, and Option/OptionsRev are left empty so no
 // consumer can read the record's claimed choice as decided.
 type Answer struct {

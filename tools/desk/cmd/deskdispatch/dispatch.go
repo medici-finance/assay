@@ -186,6 +186,8 @@ type dispatchOpts struct {
 	// contextSnapshot and contextReceipt are --context-snapshot / --context-receipt (statusgen/21,
 	// pickup.go): the receipt is rechecked against the snapshot before the claim.
 	contextSnapshot, contextReceipt string
+	openShellProof, openShellBundle string
+	openShellRequested              bool
 	// briefShown is how the prompt spells the specification: the caller's own spelling when the file
 	// sits under --root, else its absolute path (resolveBrief). brief itself is the resolved absolute
 	// path every reader uses.
@@ -263,10 +265,15 @@ func dispatch(o dispatchOpts) error {
 	if err != nil {
 		return err
 	}
-	// CONTEXT PICKUP — before the claim and before any child process (pickup.go): a receipt
-	// that must be reconciled or cannot be confirmed holds here, never after a launch.
-	if plan.pickup, err = pickupAdmit(o); err != nil {
+	// PICKUP — before the claim (pickup.go): a context receipt that must be reconciled or
+	// cannot be confirmed holds here, before any child process; then every consumer receipt
+	// that admits this brief is derived again against main, and a stale or wrong-consumer
+	// one holds here too, never after a launch.
+	if plan.pickup, plan.receipts, err = pickupAdmit(o, plan.gateOpts(o)); err != nil {
 		return err
+	}
+	for _, r := range plan.receipts {
+		o.say("%s", receiptSummary(r))
 	}
 	if err := resolveResume(o, &plan); err != nil {
 		return err
@@ -644,7 +651,7 @@ func dispatch(o dispatchOpts) error {
 	// claim is RELEASED so a corrected re-run is not wedged behind a dispatcher that never
 	// dispatched. The hook is the checked form of the KUBECONFIG=/dev/null envelope every
 	// agent is otherwise asked to remember.
-	if _, herr := deskkit.RunHook(deskkit.HookBeforeRun, deskkit.HookEnv{
+	if _, herr := runLifecycleHook(deskkit.HookBeforeRun, deskkit.HookEnv{
 		RunKey: plan.claimKey, Worktree: home, Repo: repo, Role: o.kit,
 	}); herr != nil {
 		released := held.release()
@@ -911,6 +918,9 @@ type dispatchPlan struct {
 	dl deliverable
 	// pickup is the admitted context recheck (pickup.go), or nil when no receipt was given.
 	pickup *pickupResult
+	// receipts are the consumer receipts the pickup derived again and admitted
+	// (receiptpickup.go), or nil when no handoff edge admits this brief.
+	receipts []receiptHandoff
 	// followUpOf is the MERGED PR a --rework dispatch follows up (0 = not a follow-up). Set by
 	// applyFollowUp, pre-claim, so the worktree branch and the prompt agree. followUpPartial marks a
 	// fresh dispatch following a declared `covers: partial` merged PR (#8364) rather than a rework.
@@ -2793,3 +2803,5 @@ func aliasHolderLine(showOut string) string {
 	}
 	return ""
 }
+
+var runLifecycleHook = deskkit.RunHook

@@ -455,9 +455,12 @@ func clearParentAfterRemove(guard *pathGuard, dir, rt string) (string, error) {
 }
 
 // verifyParentSegment is prune's summary segment, present only when a parent went.
-func verifyParentSegment(n int) string {
+func verifyParentSegment(n int, dryRun bool) string {
 	if n == 0 {
 		return ""
+	}
+	if dryRun {
+		return fmt.Sprintf(", verify-parents-would-remove %d", n)
 	}
 	return fmt.Sprintf(", verify-parents-removed %d", n)
 }
