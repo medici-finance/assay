@@ -70,6 +70,10 @@ type stub struct {
 
 	pr     prFixture
 	rollup []rollupEntry
+	// runSubjects overrides what GET /actions/runs/{id} serves for a check run's owning
+	// workflow run, keyed by run id. A run with no entry is served as the lifecycle workflow's
+	// pull_request run for PR #7 at headSHA — bound to the PR under test.
+	runSubjects map[string]deskkit.WorkflowRunSubject
 
 	reviews []reviewInfo
 	// reviewsAfterFirstRead, when non-nil, is what EVERY read of the reviews endpoint after
@@ -405,6 +409,15 @@ func (s *stub) handle(t *testing.T) http.HandlerFunc {
 		case strings.HasSuffix(path, "/check-runs"):
 			enc(s.servedCheckRuns())
 
+		case r.Method == http.MethodGet && strings.Contains(path, "/actions/runs/"):
+			id := path[strings.LastIndex(path, "/")+1:]
+			sub, ok := s.runSubjects[id]
+			if !ok {
+				sub = deskkit.WorkflowRunSubject{Event: "pull_request", Path: lifecycleWorkflowFile + "@refs/pull/7/merge",
+					DisplayTitle: lifecycleRunTitle(7), HeadSHA: headSHA}
+			}
+			enc(map[string]any{"id": id, "event": sub.Event, "path": sub.Path,
+				"display_title": sub.DisplayTitle, "head_sha": sub.HeadSHA})
 		case strings.HasSuffix(path, "/check-suites"):
 			enc(s.servedSuites())
 
@@ -670,6 +683,15 @@ func (s *stub) servedCheckRuns() map[string]any {
 		item := map[string]any{
 			"name": e.Name, "status": e.Status, "conclusion": e.Conclusion,
 			"started_at": e.StartedAt, "completed_at": e.CompletedAt,
+		}
+		if e.AppSlug != "" {
+			item["app"] = map[string]any{"slug": e.AppSlug}
+		}
+		// A RunID is served as GitHub serves it: inside the Actions job URL, which the forge
+		// parses back into CheckRun.RunID (the host must be the API host, scheme https).
+		if e.RunID != "" {
+			item["details_url"] = "https://" + strings.TrimPrefix(s.srv.URL, "http://") +
+				"/" + privateCIRepo + "/actions/runs/" + e.RunID + "/job/1"
 		}
 		// An entry with no ID is served WITHOUT an id key at all, not with id 0 — a forge
 		// that reports no identifier is a real case, and the check-only-CR exemption's

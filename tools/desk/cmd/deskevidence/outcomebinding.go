@@ -106,6 +106,17 @@ func localCommit(root, sha string) bool {
 	return outcomeGit(root, "cat-file", "-e", sha+"^{commit}").Run() == nil
 }
 
+// checkEvidenceSHA refuses a record sha that cannot name an Evidence commit.
+func checkEvidenceSHA(sha string) error {
+	if _, err := hex.DecodeString(sha); err != nil || sha == "" {
+		return deskkit.Refused("refused: outcome record has an invalid Evidence revision or run")
+	}
+	if len(sha) != 40 {
+		return deskkit.Refused("refused: outcome record must name the full Evidence commit SHA")
+	}
+	return nil
+}
+
 // An outcome may hold future verification work. Admission alone does not prove
 // that this run's Evidence landed: its earlier write may have been refused.
 // Read both the named commit and target branch before publishing a new receipt.
@@ -114,11 +125,8 @@ func validateOutcomeEvidenceBinding(root string, fg deskkit.Forge, fr deskkit.Fo
 	if err := admittedRunComplete(fr, receipt); err != nil {
 		return err
 	}
-	if _, err := hex.DecodeString(sha); err != nil || sha == "" {
-		return deskkit.Refused("refused: outcome record has an invalid Evidence revision or run")
-	}
-	if len(sha) != 40 {
-		return deskkit.Refused("refused: outcome record must name the full Evidence commit SHA")
+	if err := checkEvidenceSHA(sha); err != nil {
+		return err
 	}
 	atCommit, err := gitShowAt(root, sha, b.Brief)
 	if err != nil {

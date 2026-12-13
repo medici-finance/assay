@@ -841,7 +841,9 @@ against, so never split it into prose ("its exit code, 6") or drop the exit code
 desk; the `VERIFY FAIL` commit-subject convention is grep-fragile, so bounce-back rate is not
 computable from prose). Write the record to the dispatcher-named outcome path from your prompt —
 never invent one, and never write it inside the home, where it is an untracked file that refuses
-admission; with `--root`, `deskevidence` refuses a relative or in-home `--outcome-record`. The record carries
+admission; with `--root`, `deskevidence` refuses a relative or in-home `--outcome-record`. Before landing, run
+`deskevidence check <record-file>` and fix what it names: it applies the landing's record-only gates to that file
+alone and writes nothing, and a pass is not a landing verdict. The record carries
 `attempts`: one entry per run of the Verify table in the dispatch, as the verifier reported them (window,
 `rows_run`, disposition and reason; a discarded run keeps its entry). `deskperf reruns` counts them. A record a newer record for the same brief supersedes leaves the tree only through `deskevidence
 --remove-superseded <record> --superseded-by <newer record>`: one pinned, conditional forge commit

@@ -16,7 +16,7 @@ can be done now to move it forward. The answer is a page with:
 
 - the six-line monthly progress chart first, under any stall statement;
 - banked evidence; burn beside scope growth;
-- separate seven-day and four-week movement boards, with evidence-backed focus;
+- compact seven-day and four-week numeric movement tables, with evidence-backed focus;
 - outcome context in details;
 - the prerequisite graph, showing only work that is not fully done;
 - the critical path;
@@ -137,6 +137,8 @@ Read [Report presentation](references/report.md) and
 stall statement, six-line chart, banked evidence, burn and growth, movement and outcome
 views, comparisons, blockers, obstacles, graph and coverage; hide only `done` nodes
 and retain `verified` work awaiting final approval.
+Default to the compact comparison layout: keep related periods aligned in numeric tables,
+with restrained row shading and inspectable evidence, rather than a chart card per metric.
 Write the self-contained report outside repositories and never commit it.
 
 ## Boundaries
