@@ -7740,8 +7740,11 @@ the row commands, a commit's changed paths — is between a boundary pair, where
 puts `[quoted] ` in front of any line that would begin like a boundary line. The packet
 lists no review and counts no earlier verdict, so no author identity is involved.
 
-Caps are the shared builder's — 64 KiB for one item, 512 KiB overall — plus the limits
-above, all stated in the file; an item over a cap is listed by name and size, never cut short. The file is written
+The verifier packet allows 64 KiB of quoted text per item and 512 KiB of quoted text
+across all items, in addition to the limits above. Escapes and line prefixes count.
+For example, the three bytes in `<<<` take 12 bytes when written as `[quoted] <<<`.
+An item that does not fit is omitted whole. Its entry gives the source size and, when
+quoting took it over the limit, the quoted size. The file is written
 beside `--prompt-file`, else under the user cache directory, and **never inside the verifier
 home**: an additional file there refuses `--check-verifier`, so a prompt file that sits in
 the home gets no packet. The packet records the deliverable home's commit and reads the brief from its
