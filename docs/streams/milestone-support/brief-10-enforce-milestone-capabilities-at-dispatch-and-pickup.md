@@ -19,6 +19,9 @@ domain: complicated
 outcome: none
 gate-why: "Changes worker start/resume admission; stale readiness or unknown capabilities must not launch unsupported work with possible irreversible effects."
 decision-trigger: spec
+design: DR-milestone-support-10
+decision-issue: 8432
+ruling: "https://github.com/medici-finance/assay/issues/8432#issuecomment-7440635840"
 sources:
   - docs/streams/milestone-support/README.md
   - spec/milestone-v1.md
@@ -116,14 +119,19 @@ The wrong-but-plausible delivery is the mutation named in each Verify row. Each 
 
 Gate: human, derived from the declared risks. Independent review checks compatibility and consumer-flow evidence. No reviewer/worker stamp, release permission or acceptance receipt is created by this authoring change.
 
-## Proposed milestone dispatch and pickup admission — pending human ruling
+## Proposed milestone dispatch and pickup admission — ruled as DR-milestone-support-10
 
-**Proposal only. This appendix claims no implementation, no Task or Verify change, no
-Evidence and no lifecycle credit.** The brief is human-gated, and its decision issue is
-open with no ruling. This appendix gives the concrete design that the Human decision
-section asks for, so the maintainer can accept it, correct it or hold it. Until an
-unedited human ruling names this proposal, nothing here changes dispatch, claim, pickup or
-resume behavior, a reader capability, or a worker or coordinator procedure.
+**Ruled. This appendix claims no implementation, no Task or Verify change, no Evidence and
+no lifecycle credit.** The driver accepted this proposal as reviewed in PR #8434 at
+`95289b7ee96eaa0da7933dacc020d1d7c61c7554`: option 1 with eligibility source A
+(https://github.com/medici-finance/assay/issues/8432#issuecomment-7440635840), and option
+(b) for Q1 (https://github.com/medici-finance/assay/issues/8432#issuecomment-7539089337).
+Q2 does not apply under source A, and Q3 needed no answer. The ruling is transcribed in
+[DR-milestone-support-10](../decisions/DR-milestone-support-10.md), which this brief cites
+through `design:`. The text below is the proposal as ruled, kept unchanged, so its open
+questions and its "Exact ruling needed" paragraph describe the state before the ruling.
+Nothing here changes dispatch, claim, pickup or resume behavior, a reader capability, or a
+worker or coordinator procedure until the implementation PR lands.
 
 ### Architecture pickup and source coverage
 
