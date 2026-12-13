@@ -52,6 +52,7 @@ func TestVerifierMintAgedCache(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
+			t.Setenv(deskkit.EnvConfigHome, "") // fall back to the fixture home
 			plantFixtureRoster(t, home)
 			t.Setenv("DESK_TOOLS_DISABLED", "")
 			t.Setenv("CLAUDE_SESSION_ID", "test")
