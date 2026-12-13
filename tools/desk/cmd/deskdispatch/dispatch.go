@@ -1035,8 +1035,8 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 				"launched, so an unrecognised value must not be recorded as though it meant something.",
 			stepModelStamp, o.tier, strings.Join(deskkit.DispatchTiers(), "|")))
 	}
-	// The brief's own exec-tier against --tier (briefadmission.go): pure, so here, pre-claim.
-	if err := briefTierRefusal(o); err != nil {
+	// Check the explicit brief's identity and tier before using it for a gate.
+	if err := checkBriefAdmission(o); err != nil {
 		return plan, err
 	}
 

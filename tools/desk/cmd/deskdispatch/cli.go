@@ -80,7 +80,7 @@ func dispatchBindings(mode string) []cli.Binding {
 			str("claim-root", "", "checkout carrying consumer scripts (default: --root); claims land in --repo, except a cross-repo verifier's, which land in this checkout's origin"),
 			str("model", "", "exact model selected by the dispatcher"), str("branch", "", "fresh branch, or verified resume source branch"),
 			str("observation", "", "advisory review observation file (review kit only)"),
-			str("brief", "", "item specification path"), boolean("gate-human", "ensure the human decision issue exists"),
+			str("brief", "", "item specification path (for a brief key, the file must declare the same brief ID)"), boolean("gate-human", "ensure the human decision issue exists"),
 			integer("pr", "already-open change to resume"), str("prompt-file", "", "caller task path (never written); emit to a new .emitted.md sibling"),
 			boolean("quiet", "suppress per-step OK lines"), boolean("dry-run", "print the plan and prompt; touch nothing"),
 			str("worktree", "", "operator-stated existing home, with --dry-run only"), boolean("rework", "follow up a merged delivery on a new branch"),
