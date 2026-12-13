@@ -140,10 +140,9 @@ func TestSetRefusalPathsMakeZeroWrites(t *testing.T) {
 
 // TestSetWritesIndexThenRecord pins the write order and the verb set.
 func TestSetWritesIndexThenRecord(t *testing.T) {
-	s := &ghStub{replies: []stubReply{
-		{match: "pr view", stdout: `{"labels":[{"name":"bug"}],"comments":[{"body":"a prose review comment"}]}`},
-	}}
+	s := &ghStub{}
 	s.install(t)
+	installStubForge(t, &stubForge{labels: []string{"bug"}, comments: []deskkit.Comment{{Body: "a prose review comment"}}})
 
 	code, out := runVerb(t, "set", "-R", allowedRepo, "--pr", "829",
 		"--verdict", "SUPERSEDED", "--evidence", "https://github.com/example-org/tracker/pull/223")
@@ -179,9 +178,7 @@ func TestSetWritesIndexThenRecord(t *testing.T) {
 	if !strings.Contains(out, "deskclose") {
 		t.Error("the output must say the close is deskclose's, not this tool's")
 	}
-	if !strings.Contains(strings.Join(s.calls[0], " "), "pr view") {
-		t.Error("set must READ the PR before writing — it refuses on an unknown current state")
-	}
+
 }
 
 // TestSetIsIdempotent — the sweep re-runs this verb on every pass; a second identical
@@ -193,14 +190,9 @@ func TestSetIsIdempotent(t *testing.T) {
 		RecordedBy: "earlier-session",
 		RecordedAt: "2026-08-09",
 	}
-	body, err := jsonQuote(rec.Marker())
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &ghStub{replies: []stubReply{
-		{match: "pr view", stdout: `{"labels":[{"name":"disposition:superseded"}],"comments":[{"body":` + body + `}]}`},
-	}}
+	s := &ghStub{}
 	s.install(t)
+	installStubForge(t, &stubForge{labels: []string{rec.Verdict.Label()}, comments: []deskkit.Comment{dispositionComment(rec)}})
 
 	code, out := runVerb(t, "set", "-R", allowedRepo, "--pr", "829",
 		"--verdict", "SUPERSEDED", "--evidence", "https://github.com/example-org/tracker/pull/223")
@@ -218,8 +210,9 @@ func TestSetIsIdempotent(t *testing.T) {
 // TestSetRefusesWhenItCannotReadCurrentState — three-state on the write path: a record
 // written over an unknown state could silently contradict an existing one.
 func TestSetRefusesWhenItCannotReadCurrentState(t *testing.T) {
-	s := &ghStub{replies: []stubReply{{match: "pr view", fail: true}}}
+	s := &ghStub{}
 	s.install(t)
+	installStubForge(t, &stubForge{failComments: errors.New("incomplete thread")})
 	code, out := runVerb(t, "set", "-R", allowedRepo, "--pr", "1", "--verdict", "NEEDS-REBASE")
 	if code != deskkit.ExitUnverifiable {
 		t.Fatalf("want exit 6 unverifiable, got %d: %s", code, out)
@@ -311,10 +304,10 @@ func TestSweepReadsGitLabMergeRequests(t *testing.T) {
 	// The ambient-gh shape a GitLab slug produced: `gh pr list` cannot resolve the project.
 	s := &ghStub{replies: []stubReply{{match: "pr list", fail: true}}}
 	s.install(t)
-	installForge(t, func(repo string) (deskkit.Forge, deskkit.ForgeRepo, error) {
+	installForge(t, func(repo string) (deskkit.Forge, deskkit.ForgeResolution, error) {
 		owner, name, _ := strings.Cut(repo, "/")
 		return &deskkit.GitLabForge{Token: "test-injected-token-0000", BaseURL: srv.URL, Client: srv.Client()},
-			deskkit.ForgeRepo{Owner: owner, Name: name}, nil
+			deskkit.ForgeResolution{Repo: deskkit.ForgeRepo{Owner: owner, Name: name}, Kind: deskkit.ForgeGitLab}, nil
 	})
 
 	code, out := runVerb(t, "sweep", "-R", glProject)
@@ -407,7 +400,7 @@ func TestReadEmitsTheEvidenceForDeskclose(t *testing.T) {
 	s.install(t)
 	installStubForge(t, &stubForge{
 		labels:   []string{"disposition:superseded"},
-		comments: []string{rec.Marker()},
+		comments: []deskkit.Comment{dispositionComment(rec)},
 	})
 	code, out := runVerb(t, "read", "-R", allowedRepo, "--pr", "829")
 	if code != deskkit.ExitOK {
@@ -442,7 +435,7 @@ func TestReadNeverShellsToAmbientGH(t *testing.T) {
 	s.install(t)
 	installStubForge(t, &stubForge{
 		labels:   []string{"disposition:superseded"},
-		comments: []string{rec.Marker()},
+		comments: []deskkit.Comment{dispositionComment(rec)},
 	})
 	code, out := runVerb(t, "read", "-R", allowedRepo, "--pr", "40")
 	if code != deskkit.ExitOK {
@@ -497,4 +490,88 @@ func TestMainHelpIsOK(t *testing.T) {
 		}
 	}
 	_ = os.Stdout
+}
+
+func dispositionComment(rec deskkit.Disposition) deskkit.Comment {
+	return deskkit.Comment{Author: deskkit.Account{Login: "assay-worker-app[bot]", ID: 300000006}, Body: rec.Marker()}
+}
+
+// regression: #8772
+func TestDispositionMarkerSource(t *testing.T) {
+	rec := deskkit.Disposition{Verdict: deskkit.DispositionSuperseded, Evidence: "example-org/tracker#223", RecordedBy: "ada", RecordedAt: "2026-08-09"}
+	for _, tc := range []struct {
+		name              string
+		author            deskkit.Account
+		minimized, accept bool
+	}{
+		{"human", deskkit.Account{Login: "ada", ID: 2001}, false, true},
+		{"worker", dispositionComment(rec).Author, false, true},
+		{"hidden", dispositionComment(rec).Author, true, false},
+		{"wrong account", deskkit.Account{Login: "ada", ID: 2002}, false, false},
+		{"unknown login", deskkit.Account{Login: "other", ID: 2001}, false, false},
+		{"missing account", deskkit.Account{Login: "ada"}, false, false},
+		{"deleted", deskkit.Account{}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := jsonQuote(rec.Marker())
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := &ghStub{replies: []stubReply{{match: "pr view", stdout: `{"labels":[{"name":"disposition:superseded"}],"comments":[{"body":` + body + `}]}`}}}
+			s.install(t)
+			comment := deskkit.Comment{Author: tc.author, Body: rec.Marker(), Minimized: tc.minimized}
+			f := &stubForge{comments: []deskkit.Comment{comment}}
+			installStubForge(t, f)
+			code, out := runVerb(t, "read", "-R", allowedRepo, "--pr", "829")
+			if code != 0 || strings.Contains(out, rec.Evidence) != tc.accept || strings.Contains(out, "dispatch-eligible=true") == tc.accept {
+				t.Errorf("read exit %d, accepted=%t, output %s", code, tc.accept, out)
+			}
+			f.labels = []string{rec.Verdict.Label()}
+			code, out = runVerb(t, "set", "-R", allowedRepo, "--pr", "829", "--verdict", string(rec.Verdict), "--evidence", rec.Evidence, "--dry-run")
+			if code != 0 || strings.HasPrefix(out, "noop:") != tc.accept || strings.HasPrefix(out, "dry-run:") == tc.accept || len(s.mutating()) != 0 {
+				t.Errorf("set exit %d, accepted=%t, output %s", code, tc.accept, out)
+			}
+		})
+	}
+}
+
+// regression: #8772
+func TestDispositionLastTrustedRecord(t *testing.T) {
+	s := &ghStub{}
+	s.install(t)
+	rec := deskkit.Disposition{Verdict: deskkit.DispositionSuperseded, Evidence: "example-org/tracker#223", RecordedAt: "2026-08-09"}
+	first := dispositionComment(rec)
+	rec.Evidence = "example-org/tracker#224"
+	last := dispositionComment(rec)
+	hidden := first
+	hidden.Minimized = true
+	installStubForge(t, &stubForge{labels: []string{rec.Verdict.Label()}, comments: []deskkit.Comment{first, last, hidden, {Body: first.Body}}})
+	code, out := runVerb(t, "read", "-R", allowedRepo, "--pr", "829")
+	if code != 0 || !strings.Contains(out, rec.Evidence) {
+		t.Fatalf("want last visible trusted evidence, got %d, %s", code, out)
+	}
+}
+
+// regression: #8772
+func TestSetRepairsLabelOnly(t *testing.T) {
+	s := &ghStub{replies: []stubReply{{match: "pr view", stdout: `{"labels":[{"name":"disposition:needs-rebase"}]}`}}}
+	s.install(t)
+	installStubForge(t, &stubForge{labels: []string{deskkit.DispositionNeedsRebase.Label()}})
+	code, out := runVerb(t, "set", "-R", allowedRepo, "--pr", "829", "--verdict", "NEEDS-REBASE", "--dry-run")
+	if code != 0 || !strings.HasPrefix(out, "dry-run:") {
+		t.Fatalf("want to restore missing marker, got %d, %s", code, out)
+	}
+}
+
+// regression: #8772
+func TestSetRequiresGitHub(t *testing.T) {
+	s := &ghStub{}
+	s.install(t)
+	installForge(t, func(string) (deskkit.Forge, deskkit.ForgeResolution, error) {
+		return &stubForge{}, deskkit.ForgeResolution{Kind: deskkit.ForgeGitLab}, nil
+	})
+	code, out := runVerb(t, "set", "-R", allowedRepo, "--pr", "1", "--verdict", "NEEDS-REBASE")
+	if code != deskkit.ExitUnverifiable || len(s.calls) != 0 {
+		t.Fatalf("expected no gh calls on a different forge, got %d, %s, %v", code, out, s.calls)
+	}
 }
