@@ -1,0 +1,15 @@
+{
+  "replicaCount": 1,
+  "service": {"type": "ClusterIP"},
+  "agentSandbox": {"preflight": {"enabled": true}},
+  "storageClass": {"preflight": {"enabled": true}},
+  "networkPolicy": {"enabled": true},
+  "grpcRoute": {"enabled": false},
+  "server": {
+    "telemetryEnabled": false,
+    "auth": {"allowUnauthenticatedUsers": false},
+    "disableTls": false,
+    "tls": {"enableMtls": true},
+    "drivers": {"kubernetes": {"workspaceMode": "shared", "allowDriverConfig": false}}
+  }
+}
