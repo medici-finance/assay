@@ -24,13 +24,13 @@ package main
 // the verifier binding, still judges the brief.
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"sort"
 	"strings"
 )
 
@@ -150,17 +150,27 @@ func forkPullRequestFromEvent() (fork bool, why string) {
 }
 
 // protectedTouchedBriefs returns the "<stream>/<num>" briefs the working tree changes relative to
-// its merge-base with refs/remotes/origin/main: the brief file is added, edited, renamed or
-// deleted, or its Briefs-table row differs. A stream whose README cannot be compared row by row
-// counts every brief in it as touched. An error means nothing is known.
+// its merge-base with refs/remotes/origin/main: a brief file is added, edited, renamed, deleted
+// or untracked, or the brief's Briefs-table row differs. A stream whose README cannot be compared
+// row by row, or whose directory lies outside the lint root, counts every brief in it as touched.
+// An error means nothing is known.
+//
+// It starts no Git process of its own (the statusgen Git-launch inventory is down-only). It reuses
+// three existing recorded reads: productionChangedBriefs (the notice ratchet's brief-file diff,
+// untracked files included), treeFiles (the merge-base tree listing, which is what catches a
+// deleted or renamed-away brief file) and transitionBriefBytes (the README blob at the base).
 func protectedTouchedBriefs(root string, streams []*Stream) (map[string]bool, error) {
 	base := mergeBaseExact(root, remoteMainRef)
 	if !isObjectID(base) {
 		return nil, fmt.Errorf("the merge-base with %s could not be resolved", remoteMainRef)
 	}
-	changed, err := protectedChangedPaths(root, base)
+	edited, err := productionChangedBriefs(root, base)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the brief files changed since the merge-base could not be read (%v)", err)
+	}
+	baseTree, err := treeFiles(root, base)
+	if err != nil {
+		return nil, fmt.Errorf("the merge-base tree could not be listed (%v)", err)
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
@@ -179,57 +189,50 @@ func protectedTouchedBriefs(root string, streams []*Stream) (map[string]bool, er
 	}
 	touched := map[string]bool{}
 	for _, s := range streams {
+		dir, dirOK := rel(s.Dir)
 		readme, ok := rel(filepath.Join(s.Dir, "README.md"))
 		rowsDiffer := func(string) bool { return true }
-		if ok && !changed[readme] {
-			rowsDiffer = func(string) bool { return false }
-		} else if ok {
+		if ok && dirOK {
 			if baseRows, headRows, ok := protectedRowsAt(root, s, base, readme); ok {
 				rowsDiffer = func(num string) bool { return !reflect.DeepEqual(baseRows[num], headRows[num]) }
 			}
 		}
-		files := map[string][]string{}
+		// The brief files per number on each side, root-relative and sorted. A file added,
+		// deleted or renamed makes the two lists differ; an edit in place is in edited.
+		headFiles, baseFiles := map[string][]string{}, map[string][]string{}
 		for _, path := range briefFilePaths(s) {
 			if _, n, valid := expectedBriefID(path); valid {
-				files[n] = append(files[n], path)
+				r, ok := rel(path)
+				if !ok {
+					r = "\x00outside:" + path
+				}
+				headFiles[n] = append(headFiles[n], r)
 			}
+		}
+		for p := range baseTree {
+			if dirOK && filepath.ToSlash(filepath.Dir(filepath.FromSlash(p))) == dir {
+				if _, n, valid := expectedBriefID(p); valid && isBriefPath(p) {
+					baseFiles[n] = append(baseFiles[n], p)
+				}
+			}
+		}
+		for _, list := range baseFiles {
+			sort.Strings(list)
 		}
 		for _, b := range s.Briefs {
 			key := s.Name + "/" + b.Num
-			if rowsDiffer(b.Num) {
+			if !dirOK || rowsDiffer(b.Num) || !slices.Equal(headFiles[b.Num], baseFiles[b.Num]) {
 				touched[key] = true
 				continue
 			}
-			for _, path := range files[b.Num] {
-				if r, ok := rel(path); !ok || changed[r] {
+			for _, r := range headFiles[b.Num] {
+				if _, changed := edited[r]; changed {
 					touched[key] = true
 				}
 			}
 		}
 	}
 	return touched, nil
-}
-
-// protectedChangedPaths lists every path, relative to root, the working tree differs on from
-// base: both sides of a rename (--no-renames), deletions included, plus untracked files.
-func protectedChangedPaths(root, base string) (map[string]bool, error) {
-	out, err := exec.Command("git", "-C", root, "diff", "--name-only", "--no-renames", "-z", "--relative", "--no-color", base, "--", ".").Output()
-	if err != nil {
-		return nil, fmt.Errorf("the diff against the merge-base could not be read (%v)", err)
-	}
-	un, err := exec.Command("git", "-C", root, "ls-files", "--others", "--exclude-standard", "-z").Output()
-	if err != nil {
-		return nil, fmt.Errorf("the untracked files could not be listed (%v)", err)
-	}
-	changed := map[string]bool{}
-	for _, list := range [][]byte{out, un} {
-		for _, p := range bytes.Split(bytes.TrimRight(list, "\x00"), []byte{0}) {
-			if len(p) > 0 {
-				changed[filepath.ToSlash(string(p))] = true
-			}
-		}
-	}
-	return changed, nil
 }
 
 // protectedRowsAt parses the stream's Briefs table at base and in the working tree, keyed by
@@ -250,7 +253,7 @@ func protectedRowsAt(root string, s *Stream, base, readme string) (baseRows, hea
 		}
 		return m, true
 	}
-	old, err := gitShowObject(root, base, "./"+readme)
+	old, err := transitionBriefBytes(root, readme, base)
 	if err != nil {
 		return nil, nil, false
 	}
