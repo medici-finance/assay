@@ -186,6 +186,8 @@ type dispatchOpts struct {
 	// contextSnapshot and contextReceipt are --context-snapshot / --context-receipt (statusgen/21,
 	// pickup.go): the receipt is rechecked against the snapshot before the claim.
 	contextSnapshot, contextReceipt string
+	openShellProof, openShellBundle string
+	openShellRequested              bool
 	// briefShown is how the prompt spells the specification: the caller's own spelling when the file
 	// sits under --root, else its absolute path (resolveBrief). brief itself is the resolved absolute
 	// path every reader uses.

@@ -49,8 +49,8 @@ type pickupResult struct {
 // pickupAdmit is the pickup assessment before the claim. It rechecks the dispatch's
 // context receipt against its snapshot (contextPickupAdmit), then derives again every
 // consumer receipt that admits this brief against main (receiptPickupAdmit,
-// receiptpickup.go). gate is o carrying the plan's brief key. A hold from either stops
-// the dispatch here, never after a launch.
+// receiptpickup.go). An optional OpenShell observation may only add a refusal.
+// gate is o carrying the plan's brief key. Every hold precedes the claim.
 func pickupAdmit(o, gate dispatchOpts) (*pickupResult, []receiptHandoff, error) {
 	ctx, err := contextPickupAdmit(o)
 	if err != nil {
@@ -58,6 +58,9 @@ func pickupAdmit(o, gate dispatchOpts) (*pickupResult, []receiptHandoff, error) 
 	}
 	receipts, err := receiptPickupAdmit(gate)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := openShellPickupAdmit(gate); err != nil {
 		return nil, nil, err
 	}
 	return ctx, receipts, nil

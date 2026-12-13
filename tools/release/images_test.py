@@ -1725,9 +1725,10 @@ if args[:2] == ['image', 'inspect']:
         with self.assertRaises(ValueError):
             contract.validate(*legacy)
         # regression: #8261 -- the compatibility candidate is stamped from each
-        # release's own record, so it is a complete current record, deskd included.
+        # release's own record, so it is a complete current record: deskd and
+        # codex-runtime included once its release publishes them.
         current = pinned_args('containers/k8s/components/compatibility-cellctl/candidate-release-images.json')
-        self.assertEqual(set(contract.validate(*current, names=supported)), set(contract.PRE_CODEX_NAMES))
+        self.assertEqual(set(contract.validate(*current, names=supported)), set(contract.NAMES))
 
     # regression: cell-api/09 f-sec-1
     def test_release_builds_clear_cache_mounts(self):

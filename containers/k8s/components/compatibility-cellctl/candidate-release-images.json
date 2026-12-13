@@ -1,58 +1,63 @@
 {
   "schema": "release-images-v1",
-  "version": "v1.0.99",
-  "source_revision": "6a63d277a2c50bf37314631d89e95ee27bf3e910",
+  "version": "v1.0.100",
+  "source_revision": "4cc138f8950edfb72a33af2067a9f2b5167fb336",
   "repository": "medici-finance/assay",
   "images": [
     {
       "name": "desk-tools",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/desk-tools:v1.0.99@sha256:3f2233b79a77ec1f1b7be6c4b2d92a8866abc2f7eff764214f168955af1add3b"
+      "ref": "ghcr.io/medici-finance/assay/desk-tools:v1.0.100@sha256:2bf54fe4865e586318c3337e6bee07a21cca020b3602234a50a2f8c7fcda3475"
     },
     {
       "name": "assay-harness",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/assay-harness:v1.0.99@sha256:aedf052dba7ee2fc51b076f99fc77a6f36c8e17ca9c7ff96f33fb006749eed2b"
+      "ref": "ghcr.io/medici-finance/assay/assay-harness:v1.0.100@sha256:ce99b134937df3751ae52987bff9f37553928314eb88e1a0107b0babe41f1d5d"
     },
     {
       "name": "desk-base",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/desk-base:v1.0.99@sha256:1d0a28302c33eb2f3da60ec6596f7d76cc3569bafea43cc59b1f4cb766fce0b8"
+      "ref": "ghcr.io/medici-finance/assay/desk-base:v1.0.100@sha256:b811893040ede6d65ed0fb4b0dfc529b26106fd399985895dc2f2a1abe9509d5"
     },
     {
       "name": "intake-desk",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/intake-desk:v1.0.99@sha256:fec9cfb0ac6a3ebe64b7802890683116110b79fabde7286a18ef8987f95ce78b"
+      "ref": "ghcr.io/medici-finance/assay/intake-desk:v1.0.100@sha256:779460a4bd2a09bc825d1b95713831c8ff41721dd3206d493d78b91ccc763004"
     },
     {
       "name": "worker-desk",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/worker-desk:v1.0.99@sha256:6a72dd0d0442a4a30dc6684e43a397bcd492f7744c1c6d96ed2ab30ac5169d7a"
+      "ref": "ghcr.io/medici-finance/assay/worker-desk:v1.0.100@sha256:684079a3b71e00df0cdf19ce84498f781ec808a129ea619b937bbd0fa800dcd3"
     },
     {
       "name": "pr-review-desk",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/pr-review-desk:v1.0.99@sha256:a4a388c52d2578483d5e3d6d93f03dd7552e218035fafaca038de78d134dcd07"
+      "ref": "ghcr.io/medici-finance/assay/pr-review-desk:v1.0.100@sha256:e0fda1b5853da83e82b60df9a126a91169d807b017056e1a7ea12d821d2104ef"
     },
     {
       "name": "verify-desk",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/verify-desk:v1.0.99@sha256:74ed9a223bf3c7deca75a317e3d0cfdb75072a035b7b362484a6559b0005d487"
+      "ref": "ghcr.io/medici-finance/assay/verify-desk:v1.0.100@sha256:ce5fa6ba58b35f32e325dc94140eee4b8684b12f63b8150ba8b072cac9314748"
     },
     {
       "name": "the-desk",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/the-desk:v1.0.99@sha256:2bbe357b269a339133d6806e0f09bf7366f95e95e3e51bbef7fd55f6458f24af"
+      "ref": "ghcr.io/medici-finance/assay/the-desk:v1.0.100@sha256:db2bc4ec09c3909f234ca54c6b1c6437e0681de5711683154e3dd2669fad3469"
+    },
+    {
+      "name": "codex-runtime",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/medici-finance/assay/codex-runtime:v1.0.100@sha256:8b9e4299ffb8c3d8a787dfc990b2ca497f54027c24850e0d719209ae5a4af215"
     },
     {
       "name": "deskd",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/deskd:v1.0.99@sha256:4987bc581be6062503f528936198a3f98f3db5243d4584e8d9e07e345cb5da6e"
+      "ref": "ghcr.io/medici-finance/assay/deskd:v1.0.100@sha256:9c817e993175e3f39e234b763cdcd6a8d086722f49154dcc61e6a7fe1774da2a"
     },
     {
       "name": "verify-runner",
       "platform": "linux/amd64,linux/arm64",
-      "ref": "ghcr.io/medici-finance/verify-runner:v1.0.99@sha256:729cc74c942632318fa85ebe239ca14748b5a833987f6e29881d276e88032627"
+      "ref": "ghcr.io/medici-finance/verify-runner:v1.0.100@sha256:9b10e478f04b324179683cb6c8403c8bddab39b3f94948eb18e0dd011a1f11f8"
     }
   ]
 }

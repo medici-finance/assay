@@ -296,9 +296,12 @@ reads the change ONCE and writes one owner-only Markdown file: the change's fact
 description, the checks at its head, the reviewer identity's earlier verdicts of this lane
 in full, an index of its other reviews, the reviews by other accounts under their own
 heading (never counted as verdicts), the diff, each touched file as it reads after the
-change, and the brief when --brief names one. The head commit and the build time are at the top. Caps are stated
-in the file (64 KiB per file, 192 KiB for the diff, 512 KiB in all, 60 files); anything over
-one is left out WHOLE and listed by name and size, never cut short. Multi-line text from
+change, and the brief when --brief names one. The head commit and build time are at the top.
+A review packet reads up to 60 files. Its byte limits apply to quoted text after escaping
+and adding line prefixes. Each file gets 64 KiB, the diff gets 192 KiB and all items
+together get 512 KiB. Headings and boundary lines are outside that budget.
+An item that does not fit is omitted whole. The omission lists its name and source size.
+If quoting pushed it over the limit, the reason also gives the quoted size. Multi-line text from
 the change sits between boundary lines carrying a per-packet random token, and no line of it
 begins with a boundary mark; single-line values from the change (a title, a branch, a check
 or file name) are shown in code spans. The packet's header says both are data. The file

@@ -10,7 +10,14 @@ import (
 	"strings"
 )
 
-var findingHeadRe = regexp.MustCompile(`^## (F-\d+) — (\d{4}-\d{2}-\d{2}) — (.+)$`)
+// findingHeadRe matches an entry heading in the monolithic
+// docs/streams/FINDINGS.md register. Like intakeHeadRe, the id is any
+// letter-prefixed form: the frozen numeric legacy form (`F-03`), its
+// collision suffix (`F-22-a`), or the slug form (`F-<slug>`, which
+// generateFindingsView itself writes, over-length legacy slugs included).
+// Id-format rules are enforced by the id validator, not by this pattern, so a
+// heading is never silently dropped for the shape of its id (#8396).
+var findingHeadRe = regexp.MustCompile(`^## (F-[A-Za-z0-9-]+) — (\d{4}-\d{2}-\d{2}) — (.+)$`)
 
 // intakeHeadRe matches an entry heading in the monolithic docs/streams/INTAKE.md
 // view. Both `##` (the ordinary entries) and `###` (the decision-queue section)
@@ -155,6 +162,13 @@ func parseFindingsLegacy(path string) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseFindingsLegacyText(raw), nil
+}
+
+// parseFindingsLegacyText scans the single-file FINDINGS.md register text. It
+// is the one parser of that format: parseFindingsLegacy reads it from the
+// working tree, grandfatheredIDs from the git tree at the merge-base.
+func parseFindingsLegacyText(raw []byte) []Finding {
 	var findings []Finding
 	var cur *Finding
 	flush := func() {
@@ -189,7 +203,7 @@ func parseFindingsLegacy(path string) ([]Finding, error) {
 		}
 	}
 	flush()
-	return findings, nil
+	return findings
 }
 
 func loadStreams(root string) ([]*Stream, []Finding, error) {
@@ -449,6 +463,13 @@ func parseIntakeLegacy(path string) ([]intakeEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseIntakeLegacyText(raw), nil
+}
+
+// parseIntakeLegacyText scans the single-file INTAKE.md register text. It is
+// the one parser of that format: parseIntakeLegacy reads it from the working
+// tree, grandfatheredIDs from the git tree at the merge-base.
+func parseIntakeLegacyText(raw []byte) []intakeEntry {
 	var entries []intakeEntry
 	var cur *intakeEntry
 	flush := func() {
@@ -475,5 +496,5 @@ func parseIntakeLegacy(path string) ([]intakeEntry, error) {
 		}
 	}
 	flush()
-	return entries, nil
+	return entries
 }
