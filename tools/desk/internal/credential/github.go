@@ -99,6 +99,9 @@ type GitHubRequest struct {
 	Fresh bool
 	// PathOnly resolves the cache path and returns it without reading or minting (--ttl).
 	PathOnly bool
+	// MinRemaining is the least life a CACHED token must have left to be reused; with less, a
+	// new one is minted over it. Zero applies only the reuse window and the recorded expiry.
+	MinRemaining time.Duration
 	// BeforeRename is a test seam run between the synced temp write and the publishing
 	// rename of a newly minted token.
 	BeforeRename func()
@@ -283,7 +286,8 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 		now := ad.Now()
 		age := now.Sub(fi.ModTime())
 		expires, recorded := cachedExpiry(tokenPath, fi.ModTime())
-		if age < ReuseWindow && (!recorded || now.Before(expires)) {
+		lasts := req.MinRemaining <= 0 || expires.Sub(now) >= req.MinRemaining
+		if age < ReuseWindow && (!recorded || now.Before(expires)) && lasts {
 			raw, rerr := os.ReadFile(tokenPath)
 			if rerr != nil {
 				return Credential{}, "", false, unverifiable("cannot read token cache: "+tokenPath, rerr)

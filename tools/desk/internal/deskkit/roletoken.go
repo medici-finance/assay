@@ -304,6 +304,33 @@ type roleTokenMemoEntry struct {
 // it out, so a verb never starts a forge call with a token about to die mid-request.
 const roleTokenExpirySkew = 5 * time.Minute
 
+// roleTokenMinLife is the life a token must have left to be handed out, set for the span of one
+// lookup by a caller whose work is long (RequireRoleTokenLife). Zero applies no such bound.
+// Guarded by roleTokenMu.
+var roleTokenMinLife time.Duration
+
+// RequireRoleTokenLife makes GitHub App token lookups hand out only a token with at least d
+// left, until the returned function restores the previous bound: a memo entry or cached token
+// with less is replaced by a fresh mint of the SAME role on the SAME account. It only narrows
+// reuse; a mint that fails still refuses, and a GitLab credential is unaffected.
+func RequireRoleTokenLife(d time.Duration) (restore func()) {
+	roleTokenMu.Lock()
+	defer roleTokenMu.Unlock()
+	prev := roleTokenMinLife
+	roleTokenMinLife = d
+	return func() {
+		roleTokenMu.Lock()
+		defer roleTokenMu.Unlock()
+		roleTokenMinLife = prev
+	}
+}
+
+func requiredRoleTokenLife() time.Duration {
+	roleTokenMu.Lock()
+	defer roleTokenMu.Unlock()
+	return roleTokenMinLife
+}
+
 // roleTokenNow is the clock the age guard reads. A package var so a test can age an entry
 // without sleeping for 45 minutes.
 var roleTokenNow = time.Now
@@ -345,7 +372,8 @@ func lookupRoleTokenMemo(k roleOwnerKey) (roleTokenMemoEntry, bool) {
 		return roleTokenMemoEntry{}, false
 	}
 	now := roleTokenNow()
-	if now.Sub(e.at) >= roleTokenMemoMaxAge || (!e.expires.IsZero() && !now.Before(e.expires.Add(-roleTokenExpirySkew))) {
+	short := roleTokenMinLife > 0 && (e.expires.IsZero() || e.expires.Sub(now) < roleTokenMinLife)
+	if short || now.Sub(e.at) >= roleTokenMemoMaxAge || (!e.expires.IsZero() && !now.Before(e.expires.Add(-roleTokenExpirySkew))) {
 		delete(roleTokenMemo, k)
 		return roleTokenMemoEntry{}, false
 	}
