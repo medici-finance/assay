@@ -5551,6 +5551,16 @@ path, branch and record digest and exits 0. It makes no commits-API write and sp
 budget. Before #4554 this route parsed `--dry-run` and ignored it, so a dry run committed the
 record for real.
 
+**`deskevidence check <record-file>`** (#8548). The offline pre-check for a hand-written record.
+It runs the same code the landing runs on the record's own bytes: JSON and keys, `brief`, `ts`,
+`outcome`, the run's join keys, `attempts`, `row_results` and row counts, `sha` when present, and,
+for a `verify-fail` or `blocked` record, `blocker_kind`, `blocker_ref` and the wake receipt. It
+reads that file only: no token, forge, admission or write. It stops at the first refusal and
+prints the landing's own message (exit 5; exit 6 when the file cannot be read). A record with no
+`sha` passes and the `sha` is printed as owed, since the record can be written before the Evidence
+commit exists. A pass is **not** a landing verdict: `--dry-run` above remains the route that runs
+every gate, and it needs the admission, the forge and the landed Evidence commit.
+
 **`--remove-superseded <record> --superseded-by <newer>`** (#4823). The sanctioned way a
 verify-outcome record leaves the tree. No gate enforces that: a reviewed pull request that
 deletes a record still merges, so what binds a desk is the verify-desk rule (never remove a
