@@ -588,7 +588,7 @@
       "complexity": "simple",
       "basis": "158 LOC, ~0 verbs, ~2 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "qualgen",
@@ -645,7 +645,7 @@
       "complexity": "simple",
       "basis": "106 LOC, ~0 verbs, ~2 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "claimguard",
@@ -2004,7 +2004,7 @@
       "complexity": "simple",
       "basis": "286 LOC, ~0 verbs, ~3 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "harnessgen",
@@ -2075,7 +2075,7 @@
       "complexity": "simple",
       "basis": "128 LOC, ~0 verbs, ~4 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "metrics-harvest",
@@ -2199,7 +2199,7 @@
       "complexity": "simple",
       "basis": "287 LOC, ~0 verbs, ~1 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "entrypoint.sh",
