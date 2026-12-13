@@ -601,6 +601,10 @@ func TestVICRunRefusePlaceholder(t *testing.T) {
 		t.Run(digest, func(t *testing.T) {
 			root := t.TempDir()
 			writePairedVersions(t, root, "  digest: "+digest+"\n")
+			if strings.HasPrefix(digest, "PENDING") {
+				// Agreeing pins, so the placeholder reaches validate().
+				installCheckoutPin(t, root)
+			}
 			writeFileWP10(t, filepath.Join(root, "b.md"), "# b\n")
 			// A fake docker that WOULD succeed if it were ever called — proving the refusal
 			// happens before any docker invocation.
@@ -905,6 +909,21 @@ func writePairedVersions(t *testing.T, root, digestLine string) {
 	previous := harnessExecutable
 	t.Cleanup(func() { harnessExecutable = previous })
 	harnessExecutable = func() (string, error) { return filepath.Join(dir, "statusgen"), nil }
+}
+
+// installCheckoutPin installs the checkout's own manifest beside statusgen, so
+// the installed and checkout pins agree and a run reaches validate().
+func installCheckoutPin(t *testing.T, root string) {
+	t.Helper()
+	exe, err := harnessExecutable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "plugins", "assay", "paired-versions.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFileWP10(t, filepath.Join(filepath.Dir(exe), "paired-versions.yaml"), string(raw))
 }
 
 func writeFileWP10(t *testing.T, path, body string) {

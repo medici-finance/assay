@@ -125,22 +125,37 @@ func TestInContainerCIRoots(t *testing.T) {
 	}
 }
 
-// TestFailClosedStepToken pins the launcher's own refusal line: when it refuses a
-// placeholder digest it must exit could-not-run AND print the refusal TOKEN, so a
-// caller can tell a real refusal from any other non-zero exit. It once also
-// coupled a CI fail-closed step to that token; that step was retired with the
-// native-Windows CI leg (#4106), and the launcher half stands on its own.
+// TestFailClosedStepToken pins the launcher's own refusal line: every fail-closed
+// refusal must exit could-not-run AND print the refusal TOKEN, so a caller can
+// tell a real refusal from any other non-zero exit. Three cases, each stopping at
+// a different check and each asserting its own cause:
+//   - "placeholder digest": the installed and checkout manifests agree and both
+//     carry a placeholder, so the run reaches validate() and refuses there;
+//   - "checkout mismatch": the checkout pin differs from the installed release;
+//   - "missing installed manifest": no paired-versions.yaml beside statusgen.
+//
+// It once also coupled a CI fail-closed step to that token; that step was retired
+// with the native-Windows CI leg (#4106), and the launcher half stands on its own.
 func TestFailClosedStepToken(t *testing.T) {
-	t.Run("checkout mismatch", func(t *testing.T) { checkLaunchRefusal(t, false) })
-	t.Run("missing installed manifest", func(t *testing.T) { checkLaunchRefusal(t, true) })
+	t.Run("placeholder digest", func(t *testing.T) { checkLaunchRefusal(t, "placeholder") })
+	t.Run("checkout mismatch", func(t *testing.T) { checkLaunchRefusal(t, "mismatch") })
+	t.Run("missing installed manifest", func(t *testing.T) { checkLaunchRefusal(t, "missing") })
 }
 
-func checkLaunchRefusal(t *testing.T, missing bool) {
+func checkLaunchRefusal(t *testing.T, mode string) {
 	t.Helper()
 	const token = "refusing to run"
+	cause := map[string]string{
+		"placeholder": "is not a full `sha256:<64 hex>`",
+		"mismatch":    "differs from the installed release",
+		"missing":     "cannot read paired-versions.yaml beside statusgen",
+	}[mode]
 	root := t.TempDir()
 	writePairedVersions(t, root, "  digest: PENDING-HARVEST-x\n")
-	if missing {
+	switch mode {
+	case "placeholder":
+		installCheckoutPin(t, root)
+	case "missing":
 		dir := t.TempDir()
 		harnessExecutable = func() (string, error) { return filepath.Join(dir, "statusgen"), nil }
 	}
@@ -152,7 +167,7 @@ func checkLaunchRefusal(t *testing.T, missing bool) {
 	defer func() { _ = errf.Close() }()
 	code := runInContainer(filepath.Join(root, "b.md"), root, "", false, false, false, "", "", os.Stdout, errf)
 	out, _ := os.ReadFile(errf.Name())
-	if code != verifyrunExitCouldNot || !strings.Contains(string(out), token) {
-		t.Fatalf("launcher refusal must exit %d and print %q; got exit %d, stderr:\n%s", verifyrunExitCouldNot, token, code, out)
+	if code != verifyrunExitCouldNot || !strings.Contains(string(out), token) || !strings.Contains(string(out), cause) {
+		t.Fatalf("launcher refusal must exit %d and print %q with cause %q; got exit %d, stderr:\n%s", verifyrunExitCouldNot, token, cause, code, out)
 	}
 }
