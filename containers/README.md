@@ -17,6 +17,7 @@ land, the per-desk images and launch surfaces.
 | `pr-review-desk/Dockerfile` | Thin per-desk image for `review-desk`. The image, this directory and its `ASSAY_DESK` value keep the desk's earlier name, `pr-review-desk`, until a separate decision renames them; `/pr-review-desk` redirects to `/review-desk`. |
 | `verify-desk/Dockerfile` | Thin per-desk image for `verify-desk`. |
 | `the-desk/Dockerfile` | Thin per-desk image for the coordinator `the-desk`. |
+| [`openshell/`](openshell/README.md) | Opt-in disposable sandbox for one offline Verify row. |
 | `codex-runtime/` | Assay-owned Codex CLI image for non-interactive worker and review Jobs. |
 | `entrypoint.sh` | Shared interactive boot baked into all five desk images: fail-closed credential preflight, then desk identity + skill pointer, then the interactive session. |
 | `desk-run.sh` | Interactive desktop launcher: validates the desk name and the credential files, then runs the desk image with the secrets.md mounts (`--dry-run` prints the command, `--attach` resumes a container). The default PEM is per desk (`<config>/assay/<desk-name>.pem`); the launcher mounts the file and does not decide which App the desk mints as. |

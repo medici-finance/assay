@@ -23,9 +23,11 @@ package main
 // that lost its text. The review kit is pinned the same way for the reviewer's half.
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -391,4 +393,54 @@ func containsID(ids []string, id string) bool {
 		}
 	}
 	return false
+}
+
+// The exit and its disposition must share a section. Ignore Markdown, wrapping
+// and punctuation so edits to the explanation do not change the contract.
+//
+// regression: #8705
+func TestVerdictPostOutcomes(t *testing.T) {
+	raw, err := os.ReadFile(verdictFormatPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sections []string
+	for _, section := range strings.Split(string(raw), "\n## ") {
+		words := strings.FieldsFunc(strings.ToLower(section), func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		})
+		sections = append(sections, " "+strings.Join(words, " ")+" ")
+	}
+	handoff := []string{"stop", "owning desk", "record", "pr", "full head sha", "lane", "exit code", "reason", "delivery", "read only", "review id"}
+	for _, tc := range []struct {
+		outcome string
+		cues    []string
+	}{
+		{fmt.Sprintf("exit %d disabled", deskkit.ExitDisabled), handoff},
+		{fmt.Sprintf("exit %d unverifiable", deskkit.ExitUnverifiable), handoff},
+		{fmt.Sprintf("exit %d", deskkit.ExitRefused), []string{"schema refusal", "author", "fix", "content scan refusal", "stop", "never a fallback"}},
+	} {
+		found := false
+		for _, section := range sections {
+			if !strings.Contains(section, " "+tc.outcome+" ") {
+				continue
+			}
+			found = true
+			for _, cue := range tc.cues {
+				if !strings.Contains(section, " "+cue+" ") {
+					t.Errorf("%s guidance missing %q", tc.outcome, cue)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("missing deskpost outcome %q", tc.outcome)
+		}
+	}
+	for _, section := range sections {
+		for _, fallback := range []string{"gh pr review", "fall back only on exit"} {
+			if strings.Contains(section, " "+fallback+" ") {
+				t.Errorf("verdict reference still offers a direct submission fallback: %q", fallback)
+			}
+		}
+	}
 }

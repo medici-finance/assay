@@ -27,7 +27,7 @@ func TestDisabledPolicyRefusesDirectSignedAndLivePaths(t *testing.T) {
 		t.Fatalf("direct live path: %v", err)
 	}
 	act := &SignedAct{verified: true, login: "operator", expires: time.Now().Add(time.Hour)}
-	if err := s.requireAct(act, contract.Action("answer"), Ref{Repo: "example-org/repo", Number: 1}); err != humanid.ErrDisabled {
+	if err := s.requireAct(act, contract.Action("answer"), "01ID", Ref{Repo: "example-org/repo", Number: 1}); err != humanid.ErrDisabled {
 		t.Fatalf("direct signed path: %v", err)
 	}
 	w := NewPerRequestHumanWriter("http://invalid.example")
