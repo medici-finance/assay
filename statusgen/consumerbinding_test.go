@@ -8,13 +8,18 @@ import (
 )
 
 // regression: #6099
-// Like #8562, the merge has no Brief trailer or Verification-Table marker.
-// Its first parent, side tip and the later checkout are all distinct.
+// Like #8562, neither delivery has a Brief trailer or Verification-Table marker.
 func TestVerifyrunConsumerBinding(t *testing.T) {
 	ffHermeticGitEnv(t)
 	slUnset(t, admittedRowInputs...)
 	bin := buildStatusgenBinary(t)
 	t.Setenv("PATH", filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Run("merge", func(t *testing.T) { checkConsumerBinding(t, false) })
+	t.Run("squash", func(t *testing.T) { checkConsumerBinding(t, true) })
+}
+
+func checkConsumerBinding(t *testing.T, squash bool) {
+	t.Helper()
 	root := consumersFixture(t, []string{"web/fixed.go: fixed-here"}, map[string]string{"web/fixed.go": "before\n"})
 	path := filepath.Join(root, derivedBrief)
 	// A red from missing or wrongly expanded coordinates (exit 17) must
@@ -33,7 +38,12 @@ func TestVerifyrunConsumerBinding(t *testing.T) {
 	mustWrite(t, filepath.Join(root, "web/fixed.go"), "delivered\n")
 	mustGitCommitAll(t, root, "implementation")
 	runGit(t, root, "checkout", "-q", main)
-	runGit(t, root, "merge", "--no-ff", "-qm", "title-only merge", "side")
+	if squash {
+		runGit(t, root, "merge", "--squash", "-q", "side")
+		mustGitCommitAll(t, root, "title-only squash")
+	} else {
+		runGit(t, root, "merge", "--no-ff", "-qm", "title-only merge", "side")
+	}
 	delivery := mustGitOut(t, root, "rev-parse", "HEAD")
 	mustWrite(t, filepath.Join(root, "other"), "later\n")
 	mustGitCommitAll(t, root, "unrelated main movement")

@@ -2788,7 +2788,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 	})
 	if emptyPin != "" {
-		fmt.Fprintf(stderr, "statusgen verifyrun: explicit --%s is empty; no row ran\n", emptyPin)
+		_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: explicit --%s is empty; no row ran\n", emptyPin)
 		return verifyrunExitUsageError
 	}
 	if observationSet && (!*closeBracket || *kubeObservation == "") {
@@ -3402,7 +3402,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		if delivering != "" {
 			if err := plan.bindRowDelivery(delivering, base); err != nil {
-				fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", err)
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", err)
 				return verifyrunExitCouldNot
 			}
 		}
