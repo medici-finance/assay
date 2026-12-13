@@ -24,7 +24,9 @@ alone cannot establish where a test ran.
 
 Use a reviewed Assay checkout with a current local `origin/main`, Git,
 Python 3.12+ and Go matching `forgeread/go.mod`. From the repository root
-run the tests and export to a fresh directory.
+run the tests and export to a fresh directory. Run the Python suite even
+when the repository checks are green. The CI jobs do not run this suite.
+Record the revision, test result and bundle digest together.
 
 ```sh
 set -eu
@@ -64,14 +66,20 @@ openshell policy lint containers/openshell/policy.yaml
 The platform operator owns image promotion and gateway qualification.
 Obtain the promoted image's immutable registry reference as `IMAGE` from
 the approved build record. Check that it matches this bundle and base.
+Keep the build log and policy lint result with that record. A successful
+lint run cannot confirm that the image builds or runs on the gateway.
 Pickup checks image reference syntax only. The pilot has no image publishing
 job or provider configuration.
 
 ## Run on an approved test gateway
 
 Use an isolated operator profile with no default providers. Set `OPENSHELL_GATEWAY`
-to the approved gateway name in that profile. The client interface was checked against OpenShell
-0.1.11. The following command contacts the configured gateway. It prints the
+to the approved gateway name in that profile. The launcher targets OpenShell
+0.1.11. Before relying on a run, confirm in the gateway's own records that
+the named sandbox ran on the intended gateway and was deleted. The
+launcher's printed target alone cannot confirm either step.
+
+The following command contacts the configured gateway. It prints the
 gateway name, sandbox name and image before creation. The policy requires Landlock, UID
 and GID 999, a read-only bundle and no network policies.
 

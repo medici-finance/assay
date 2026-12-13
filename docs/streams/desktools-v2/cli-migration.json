@@ -2374,7 +2374,7 @@
       ],
       "parser": "Python argparse",
       "complexity": "simple",
-      "basis": "116 lines at 8b9ef4470, two verbs (prepare and verify) and seven distinct options",
+      "basis": "133 lines at 9c6ae30d0, two verbs (prepare and verify) and seven distinct options",
       "owner": "desktools-v2/57",
       "state": "pending"
     },
