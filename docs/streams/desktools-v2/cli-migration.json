@@ -2414,7 +2414,7 @@
       "parser": "bash manual flag loop",
       "complexity": "simple",
       "basis": "427 lines at c7f8a9118f (desk-containers/27)",
-      "owner": "desktools-v2/57",
+      "owner": "desktools-v2/35",
       "state": "pending"
     },
     {
