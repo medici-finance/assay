@@ -504,6 +504,7 @@ func pgProbeFakes(t *testing.T, bin, rec, ctl string) {
 		// unshare: the outer boundary maps root; the nested one maps the given uid.
 		"unshare": record("unshare") +
 			`case $2 in --map-user=*) FAKE_UID=${2#*=} ;; --map-root-user) FAKE_UID=0 ;; *) exit 1 ;; esac` + "\n" +
+			"case $2 in --map-user=*) [ ! -e " + c("nested-fails") + " ] || exit 1 ;; esac\n" +
 			"export FAKE_UID\nshift 3\nexec \"$@\"\n",
 		"statusgen": record("statusgen") +
 			`if [ "$1" = __verifyrun-netns ]; then FAKE_NETNS=1; export FAKE_NETNS; shift 2; exec "$@"; fi` + "\nexit 1\n",
@@ -520,6 +521,7 @@ func pgProbeFakes(t *testing.T, bin, rec, ctl string) {
 			`[ "${FAKE_UID:-0}" != 0 ] || { echo 'initdb: cannot be run as root' >&2; exit 1; }` + "\n" +
 			`case ${m:-trust} in scram-sha-256|md5|password) [ -s "$pw" ] || exit 1 ;; esac` + "\n" +
 			`mkdir -p "$d" || exit 1` + "\n" +
+			"if [ -e " + c("hba-only") + " ]; then cat " + c("hba-only") + ` > "$d/pg_hba.conf"; exit; fi` + "\n" +
 			`{ for l in 'local all all' 'host all all 127.0.0.1/32' 'host all all ::1/128'; do echo "$l ${m:-trust}"; done; cat ` + c("hba-extra") + ` 2>/dev/null || :; } > "$d/pg_hba.conf"` + "\n",
 		// postgres: records its start, says it is ready, then waits to be stopped.
 		"postgres": record("postgres") +
@@ -532,6 +534,7 @@ func pgProbeFakes(t *testing.T, bin, rec, ctl string) {
 			"case $p in\n" +
 			"start)\n" +
 			`  l=${o#*listen_addresses=}; l=${l%% *}; port=${o#*port=}; port=${port%% *}` + "\n" +
+			"  [ ! -s " + c("pid-port") + " ] || port=$(cat " + c("pid-port") + ")\n" +
 			`  postgres -D "$d" $o </dev/null >/dev/null 2>&1 &` + "\n" +
 			`  pid=$!; i=0; until [ -e "$d/fake.ready" ] || [ $i -ge 200 ]; do sleep 0.05; i=$((i+1)); done` + "\n" +
 			`  [ -e "$d/fake.ready" ] || exit 1` + "\n" +
@@ -625,6 +628,17 @@ func runPgProbe(t *testing.T, script string, ctl map[string]string) pgProbeRun {
 	return r
 }
 
+// leftover names the server data directory or password file a probe run
+// left in its fixture, or "".
+func (r pgProbeRun) leftover() string {
+	for _, f := range []string{"data", "pw"} {
+		if _, err := os.Stat(filepath.Join(r.pgDir, f)); !errors.Is(err, os.ErrNotExist) {
+			return f
+		}
+	}
+	return ""
+}
+
 func requireProbeShell(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -674,6 +688,9 @@ func pgProbeStartProblem(t *testing.T, script string) string {
 	if !strings.Contains(" "+pg[0].args+" ", " -c listen_addresses=127.0.0.1 ") || strings.Count(pg[0].args, "listen_addresses=") != 1 {
 		return "the server was not told to listen on 127.0.0.1 only: " + pg[0].args
 	}
+	if !strings.Contains(" "+pg[0].args+" ", " -c port=54329 ") || strings.Count(pg[0].args, "port=") != 1 {
+		return "the server was not told to use port 54329 only: " + pg[0].args
+	}
 	stops := 0
 	for _, c := range r.calls("pg_ctl") {
 		if strings.HasSuffix(c.args, " stop") {
@@ -696,6 +713,22 @@ func pgProbeStartProblem(t *testing.T, script string) string {
 	r = runPgProbe(t, script, map[string]string{"initdb-fails": ""})
 	if r.code == 0 || !r.has("postgres server=failed at=initdb") || len(r.calls("postgres")) != 0 {
 		return "the probe did not fail with `postgres server=failed at=initdb` when initdb failed (exit " + strconv.Itoa(r.code) + "):\n" + r.out
+	}
+	if f := r.leftover(); f != "" {
+		return "a failed initdb left the probe's " + f + " in the fixture"
+	}
+
+	r = runPgProbe(t, script, map[string]string{"nested-fails": ""})
+	if r.code == 0 || !r.has("postgres server=failed at=server") || len(r.calls("postgres")) != 0 {
+		return "the probe did not fail with `postgres server=failed at=server` when the nested namespace failed (exit " + strconv.Itoa(r.code) + "):\n" + r.out
+	}
+	if f := r.leftover(); f != "" {
+		return "a failed nested namespace left the probe's " + f + " in the fixture"
+	}
+
+	r = runPgProbe(t, script, map[string]string{"pid-port": "54330\n"})
+	if r.code == 0 || !r.has("postgres server=failed at=ready") {
+		return "the probe did not fail with `postgres server=failed at=ready` when the server recorded port 54330 (exit " + strconv.Itoa(r.code) + "):\n" + r.out
 	}
 
 	r = runPgProbe(t, script, map[string]string{"survives": ""})
@@ -733,6 +766,19 @@ func pgProbePasswordProblem(t *testing.T, script string) string {
 		if r.code == 0 || !r.has("postgres server=failed at=hba") || len(r.calls("postgres")) != 0 {
 			return "the probe started a server whose pg_hba.conf holds `" + extra + "` (exit " + strconv.Itoa(r.code) + "):\n" + r.out
 		}
+		if f := r.leftover(); f != "" {
+			return "a refused pg_hba.conf left the probe's " + f + " in the fixture"
+		}
+	}
+	// Every entry names scram-sha-256, but the socket or 127.0.0.1 has none.
+	for want, only := range map[string]string{
+		"socket":       "host all all 127.0.0.1/32 scram-sha-256\n",
+		"127.0.0.1/32": "local all all scram-sha-256\nhost all all ::1/128 scram-sha-256\n",
+	} {
+		r := runPgProbe(t, script, map[string]string{"hba-only": only})
+		if r.code == 0 || !r.has("postgres server=failed at=hba") || len(r.calls("postgres")) != 0 {
+			return "the probe started a server whose pg_hba.conf has no " + want + " entry (exit " + strconv.Itoa(r.code) + "):\n" + r.out
+		}
 	}
 	return ""
 }
@@ -751,7 +797,11 @@ func TestVerifyRunnerProbeStartsPostgres(t *testing.T) {
 	stop := `    pg_ctl -D "$pg/data" -m immediate -w -t 60 stop > "$pg/stop.log" 2>&1 || fail stop ;;` + "\n"
 	cleanup := `    rm -rf "$pg/data" "$pg/pw" || fail cleanup` + "\n" + `    [ ! -e "$pg/data" ] || fail cleanup` + "\n"
 	netns := `  ( netns_run sh "$FX/pg.sh" run "$FX" ) > "$FX/pg.log" 2>&1` + "\n"
-	requireAnchors(t, text, "witness.sh", survivor, nested, listen, stop, cleanup, netns)
+	portArg := `-c port=$port `
+	portCheck := `[ "$(sed -n 4p "$pg/data/postmaster.pid")" = "$port" ] || stop_fail ready`
+	failScrub := `[ "$mode" != run ] || scrub; `
+	nestedScrub := `|| fail server; scrub; exit 1; }`
+	requireAnchors(t, text, "witness.sh", survivor, nested, listen, stop, cleanup, netns, portArg, portCheck, failScrub, nestedScrub)
 	swap := func(old, repl string) string { return strings.Replace(text, old, repl, 1) }
 
 	mutants := map[string]string{
@@ -762,6 +812,10 @@ func TestVerifyRunnerProbeStartsPostgres(t *testing.T) {
 		"stopped -m fast":          swap(stop, strings.Replace(stop, "-m immediate", "-m fast", 1)),
 		"data directory left":      swap(cleanup, `    rm -f "$pg/pw" || fail cleanup`+"\n"),
 		"netns_run bypassed":       swap(netns, `  ( sh "$FX/pg.sh" run "$FX" ) > "$FX/pg.log" 2>&1`+"\n"),
+		"port not passed":          swap(portArg, ""),
+		"port check skipped":       swap(portCheck, ":"),
+		"fail keeps password":      swap(failScrub, ""),
+		"server fail keeps files":  swap(nestedScrub, "|| fail server; exit 1; }"),
 	}
 	wantRule := map[string]string{
 		"survivor check skipped":   "at=survivor",
@@ -770,6 +824,10 @@ func TestVerifyRunnerProbeStartsPostgres(t *testing.T) {
 		"stopped -m fast":          "-m immediate",
 		"data directory left":      "",
 		"netns_run bypassed":       "outside netns_run",
+		"port not passed":          "port 54329",
+		"port check skipped":       "at=ready",
+		"fail keeps password":      "nested namespace left the probe's pw",
+		"server fail keeps files":  "failed initdb left the probe's pw",
 	}
 	for name, script := range mutants {
 		p := pgProbeStartProblem(t, script)
@@ -791,15 +849,18 @@ func TestVerifyRunnerProbeRequiresPassword(t *testing.T) {
 
 	method := ` -A scram-sha-256 `
 	hba := `"$pg/data/pg_hba.conf" || fail hba` + "\n"
-	requireAnchors(t, text, "witness.sh", method, hba)
+	sites := `END { exit !(n && !bad && l && h) }`
+	requireAnchors(t, text, "witness.sh", method, hba, sites)
 	mutants := map[string]string{
 		// The brief's mutation: no method, so initdb's default applies.
 		"method dropped":    strings.Replace(text, method, " ", 1),
 		"hba check skipped": strings.Replace(text, hba, `"$pg/data/pg_hba.conf" || :`+"\n", 1),
+		"hba sites dropped": strings.Replace(text, sites, `END { exit !(n && !bad) }`, 1),
 	}
 	wantRule := map[string]string{
 		"method dropped":    "-A scram-sha-256",
 		"hba check skipped": "pg_hba.conf holds",
+		"hba sites dropped": "pg_hba.conf has no ",
 	}
 	for name, script := range mutants {
 		p := pgProbePasswordProblem(t, script)

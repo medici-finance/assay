@@ -220,7 +220,10 @@ PATH=$PATH:/usr/lib/postgresql/15/bin
 export PATH
 mode=$1 fx=$2
 pg=$fx/pg port=54329
-fail() { printf 'server=failed at=%s\n' "$1" >> "$pg/result"; exit 1; }
+# In run mode a failure also removes the data directory and the password file, so a failed
+# probe leaves no credential or cluster in the fixture.
+scrub() { rm -rf "$pg/data" "$pg/pw"; }
+fail() { printf 'server=failed at=%s\n' "$1" >> "$pg/result"; [ "$mode" != run ] || scrub; exit 1; }
 stop_fail() { pg_ctl -D "$pg/data" -m immediate -w -t 60 stop > "$pg/stop.log" 2>&1; fail "$1"; }
 case $fx in /*) ;; *) exit 2 ;; esac
 case $fx in *[!A-Za-z0-9/._-]*) exit 2 ;; esac
@@ -236,7 +239,7 @@ case $mode in
     (umask 077 && printf '%s\n' "$pw" > "$pg/pw") || fail password
     # A failed server step keeps its own reason; one that left none fails as server.
     unshare --user --map-user="$uid" --map-group="$gid" sh "$0" server "$fx" ||
-      { [ -s "$pg/result" ] || fail server; exit 1; }
+      { [ -s "$pg/result" ] || fail server; scrub; exit 1; }
     rm -rf "$pg/data" "$pg/pw" || fail cleanup
     [ ! -e "$pg/data" ] || fail cleanup
     printf 'server=ok uid=%s listen=127.0.0.1:%s auth=scram-sha-256 stop=immediate data=removed\n' \

@@ -314,7 +314,11 @@ while it runs. In the same layer it deletes the service enable links and the gen
 snakeoil key and certificate, then fails the build if any of them, a cluster or a data
 directory is left. `check.py` proves `initdb` and `postgres` run and report major 15 on each
 platform; `witness.sh probe` starts and stops one server inside the probe's own namespace,
-which the release fence cannot. Before publication, inspect both images and their layers
+which the release fence cannot. Before publication, confirm from the staged build on
+`RUNNER_BASE` itself, on each platform, that apt resolved exactly the admitted transaction
+(these 14 packages newly installed, nothing else installed, upgraded or removed): the build
+does not fail on a fifteenth unpinned package, and `packages.txt` only records one. Then
+inspect both images and their layers
 against the base, check the installed inventory for advisories, and record the runtime
 account (the package creates the `postgres` system account), the inventory and the
 candidate digest. A pin change updates this paragraph and `verifyrunner_postgres_test.go`
