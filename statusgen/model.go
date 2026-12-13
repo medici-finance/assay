@@ -266,6 +266,14 @@ type Brief struct {
 	// Neither is cleared by reconciling, so the board names each apart
 	// (NextUp.PhantomFlip) with its own fix.
 	PhantomFlip phantomFlipState
+	// RecordOwed is set by applyRecordOwed (recordowed.go), NOT from frontmatter,
+	// on a todo|in-progress row a merged PR delivered but the reconcile holds:
+	// writing it to implemented would add a lint PROBLEM (§4.4 design record,
+	// §4.5 decision issue or ruling). It names the delivery PR, what is missing
+	// and the next act with its owner. Read by eligibleBase (nextup.go) as an
+	// eligibility exclusion and rendered as "delivered, record owed"; NEVER a
+	// score input, and nothing writes the row from it (#8008).
+	RecordOwed *recordOwed
 	// WithdrawnDate, WithdrawnReason and SupersededBy are the brief-v3
 	// `withdrawn-date:` / `withdrawn-reason:` / `superseded-by:` frontmatter keys,
 	// wired from BriefFile by checkBriefFiles (withdrawn.go). They describe a

@@ -195,6 +195,11 @@ type NextUp struct {
 	// reconciling cannot clear them, so the board names each state apart with
 	// its own fix. A plain reconcile-able id is absent.
 	PhantomFlip map[string]phantomFlipState
+	// RecordOwed lists, in board order, the id of every brief held OUT of Next-up
+	// as delivered, record owed (Brief.RecordOwed, #8008). Such an id may also
+	// sit in PhantomElsewhere (the walk found its merge); the board renders it
+	// once, on the record-owed line, with its owner.
+	RecordOwed []string
 	// --- Drive fields (methodology-metrics/45). All zero when no drive is active,
 	// keeping a no-manifest board byte-identical to the pre-drives generator. ---
 	//
@@ -587,6 +592,11 @@ func eligibleBase(streams []*Stream, s *Stream, b Brief, claimed map[string]bool
 	if b.PhantomHeld != "" {
 		return false
 	}
+	// Delivered, record owed (recordowed.go, #8008): a merged PR delivered the
+	// row, but the reconcile holds it on a missing record. Never fresh work.
+	if b.RecordOwed != nil {
+		return false
+	}
 	if claimed[s.Name+"/"+b.Num] {
 		return false
 	}
@@ -961,6 +971,9 @@ func nextUp(streams []*Stream, claims ClaimView, briefTouch map[string]time.Time
 						nu.MergedElsewhere = map[string]string{}
 					}
 					nu.MergedElsewhere[s.Name+"/"+b.Num] = b.MergedInSibling
+				}
+				if b.RecordOwed != nil && s.Status == "active" {
+					nu.RecordOwed = append(nu.RecordOwed, s.Name+"/"+b.Num)
 				}
 				if b.PhantomHeld != "" && s.Status == "active" {
 					if nu.PhantomElsewhere == nil {
