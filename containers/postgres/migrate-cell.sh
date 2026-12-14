@@ -76,6 +76,8 @@ done
 [ -n "$cell" ] && [ -n "$target" ] && [ -n "$target_dsn" ] && [ -n "$target_passfile" ] && [ -n "$backup_dir" ] ||
 	{ usage >&2; die "--cell, --kubectl, --target-dsn, --target-passfile and --backup-dir are required" 2; }
 [ -f "$load_kc" ] && [ -r "$load_kc" ] || die "--load-kubeconfig '$load_kc' is not a readable file" 2
+# It holds a bearer credential, so it gets the same mode rule as the target passfile.
+require_secret_mode "$load_kc" "load kubeconfig"
 [[ "$deadline" =~ ^[0-9]+$ ]] && [ "$deadline" -ge 1 ] || die "--deadline-minutes '$deadline' is not a positive integer" 2
 check_project "$PG_PROJECT"
 kube_ref "$target"

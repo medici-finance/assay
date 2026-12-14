@@ -361,6 +361,18 @@ not do it.
 | Barman Cloud Plugin | v0.15.1, in the operator's namespace |
 | Namespace `assay-pg` | create it before the first apply; the component does not |
 
+Label the namespace for the `restricted` Pod Security Standard, as the desk base does for its own
+namespace. Run the label with `--dry-run=server` first: the API server then prints a warning for
+each running pod that would break the standard, and changes nothing.
+
+```sh
+kubectl label namespace assay-pg pod-security.kubernetes.io/enforce=restricted --dry-run=server
+kubectl label namespace assay-pg pod-security.kubernetes.io/enforce=restricted
+```
+
+This applies to a real cluster. The kind overlay's throwaway object store is not written to the
+`restricted` standard, so the drill's namespace stays unlabelled.
+
 The operand image is `ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie`, pinned by digest in
 `cluster.yaml`. The local server above is 18.6, so a migration is same-major with a newer minor.
 To move a pin, resolve the digest from the registry and read that release's CRDs; never copy one
@@ -468,6 +480,11 @@ creates by default). The operator's `streaming_replica` and `cnpg_metrics_export
 granted back what they used. The exporter does not connect to cell databases, so per-database
 metrics for them are not collected. The replication grant was derived from the release's source;
 no failover test here exercises it.
+
+The script leaves the operator's default `app` database, its owner role `app`, and the Secret
+`assay-pg-app` that holds that role's password. No cell uses them, but the role can log in, so
+it is a standing login on the cluster. Keep it or retire it on purpose; this package has not
+tested retiring it.
 
 ### Add a cell
 
@@ -749,7 +766,7 @@ containers/postgres/migrate-cell.sh --cell example-cell --kubectl assay-pg/assay
 
 | Step | What happens |
 |------|--------------|
-| 1 | Refuses, before changing anything, unless: the server majors are equal and the target minor is at least the source's; the target objects are applied with the role unable to log in; the target database is empty; no `assay_restore` exists; every source extension is declared and available; and the installed extensions and their schemas match. |
+| 1 | Refuses, before changing anything, unless: the restore kubeconfig and the pgpass file are each mode 0600 or 0400; the server majors are equal and the target minor is at least the source's; the target objects are applied with the role unable to log in; the target database is empty; no `assay_restore` exists; every source extension is declared and available; and the installed extensions and their schemas match. |
 | 2 | `cellctl down`, then the source role `NOLOGIN`. Refuses while it can log in or holds a session. |
 | 3 | One final `backup.sh` run. Its start time and sha256 are the **declared recovery point**, written to the migration log. |
 | 4 | Loads the dump as the one-shot, non-superuser `assay_restore`, from the host through a port-forward made with `--load-kubeconfig`, over TLS `verify-full`. Teardown on every exit path: `NOLOGIN`, end its sessions, `REASSIGN OWNED` and `DROP OWNED`, `DROP ROLE`. Then `REVOKE CONNECT, TEMPORARY ... FROM PUBLIC`. |

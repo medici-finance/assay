@@ -16,6 +16,11 @@ spec:
         app: assay-drill-s3
     spec:
       automountServiceAccountToken: false
+      # runAsNonRoot and readOnlyRootFilesystem are not set: the image's user and the paths it
+      # writes outside /data and /logs have not been checked against a drill run.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: rustfs
           # 1.0.6
