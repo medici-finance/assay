@@ -171,9 +171,10 @@ type OutcomeReceiptInput struct {
 	SiblingSources map[string]string
 }
 
-// checkNonPassBlocker refuses a non-pass record whose caller-supplied blocker fields cannot
+// CheckNonPassBlocker refuses a non-pass record whose caller-supplied blocker fields cannot
 // hold it: blocker_kind outside the closed set, or a blocker_ref that is not a reference.
-func checkNonPassBlocker(r WakeReceipt) error {
+// `deskevidence check` calls it before a receipt is derived (#8548).
+func CheckNonPassBlocker(r WakeReceipt) error {
 	if !blockerKinds[r.BlockerKind] {
 		return Refused("refused: blocker_kind " + strconv.Quote(r.BlockerKind) + " is not one of " +
 			"implementation, check-definition, human-action, environment, unknown — a " + r.Outcome +
@@ -200,7 +201,7 @@ func CheckSuppliedReceipt(r WakeReceipt) error {
 	if strings.TrimSpace(r.ID) == "" {
 		return named("receipt_id", "empty")
 	}
-	if err := checkNonPassBlocker(r); err != nil {
+	if err := CheckNonPassBlocker(r); err != nil {
 		return err
 	}
 	if !wakePredicates[r.WakePredicate] {
@@ -255,7 +256,7 @@ func BuildOutcomeRecord(raw []byte, in OutcomeReceiptInput, tree OutcomeTree) ([
 	if err := json.Unmarshal(line, &fields); err != nil {
 		return nil, Refused("refused: invalid verify-outcome record JSON: " + err.Error())
 	}
-	if err := checkNonPassBlocker(r); err != nil {
+	if err := CheckNonPassBlocker(r); err != nil {
 		return nil, err
 	}
 	sha := strings.TrimSpace(r.SHA)

@@ -24,6 +24,18 @@
       "file": "cmd/deskreply/exec.go",
       "old": "\tif kind == deskkit.TargetIssue {",
       "new": "\tif false && kind == deskkit.TargetIssue {"
+    },
+    {
+      "name": "A fork is admitted as a local branch",
+      "file": "cmd/deskreply/deskreply.go",
+      "old": "\tcase deskkit.CrossRepoSame:\n\tcase deskkit.CrossRepoFork:",
+      "new": "\tcase deskkit.CrossRepoSame, deskkit.CrossRepoFork:\n\tcase \"unreachable\":"
+    },
+    {
+      "name": "Missing head repository is treated as a same-repository change",
+      "file": "cmd/deskreply/deskreply.go",
+      "old": "\tcase deskkit.CrossRepoSame:",
+      "new": "\tcase deskkit.CrossRepoSame, \"\":"
     }
   ]
 }

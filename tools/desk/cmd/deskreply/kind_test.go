@@ -28,7 +28,7 @@ func collideErr(fr deskkit.ForgeRepo, n int) error {
 }
 
 func (f *collidingForge) GetPullRequest(fr deskkit.ForgeRepo, n int) (*deskkit.PullRequest, error) {
-	return &deskkit.PullRequest{Number: n, State: "open", HeadRef: "feature/test-branch", HeadSHA: "0000000000000000000000000000000000000001"}, nil
+	return &deskkit.PullRequest{Number: n, State: "open", CrossRepo: deskkit.CrossRepoSame, HeadRef: "feature/test-branch", HeadSHA: "0000000000000000000000000000000000000001"}, nil
 }
 
 func (f *collidingForge) GetIssue(fr deskkit.ForgeRepo, n int) (*deskkit.Issue, error) {

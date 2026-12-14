@@ -304,6 +304,51 @@ unknown provenance fails closed.
 ## Evidence
 <!-- appended at implementation time by a NON-implementer: one row per Verify item
      (command, exit code, output line(s) or hash, date, runner). -->
+### Verification 2026-12-13: non-implementer verifier on merged main 56d93ff7ef64
+
+Row 6 (check +flow, host) ran with ASSAY_DELIVERY_SHA=1a42d8eeb03289c4db5d5a75749be24c464a4b5d (merge of #8626) and ASSAY_DELIVERY_BASE_SHA=85829134a0b2c6ef9df4b7663d0e950319236a8b (its first parent):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 6 | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && statusgen --root . --consumers --brief graph-execution/45 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | pass exit=0 | sha256:9e1f7c85c390 | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8819 run=ea68766f895df4936010eaf93f63f75bf9049984ec1a30882c3f1e4ca9ccee18 source=56d93ff7ef6413fa00fea251a7375e4a7196caad brief=docs/streams/graph-execution/brief-45-a-named-consumer-starts-from-a-receipt-for-the-producer-s-landed-delivery.md model=claude-opus-5-5 tier=strong
+
+Rows 1-5, 7 and 8 (check:ci) ran in one closed admission bracket. The witness bytes follow, unedited:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestConsumerReceiptDerive$' ./... > "$o" && grep -q -- '--- PASS: TestConsumerReceiptDerive' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestConsumerReceiptHolds$' ./... > "$o" && grep -q -- '--- PASS: TestConsumerReceiptHolds' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestEligibilityHandoffEdge$' ./... > "$o" && grep -q -- '--- PASS: TestEligibilityHandoffEdge' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `(cd tools/desk && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestPickupRechecksReceipt$' ./cmd/deskdispatch/ > "$o" && grep -q -- '--- PASS: TestPickupRechecksReceipt' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestBoardDeliveryWaits$' ./... > "$o" && grep -q -- '--- PASS: TestBoardDeliveryWaits' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `(cd statusgen && o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -count=1 -v -run '^TestLintHandoffs$' ./... > "$o" && grep -q -- '--- PASS: TestLintHandoffs' "$o")` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `grep -qF 'handoffs:' spec/brief-v1.md && grep -qF 'handoffs' schemas/brief-v2.json && grep -qF 'handoffs' schemas/brief-v3.json && grep -qF 'handoffs' schemas/brief-v4.json && grep -qF 'consumer-receipt-v1' docs/lifecycle.md && grep -qF 'handoff' docs/dependency-graph-design.md && grep -qF 'receipt-unavailable-offline' docs/contracts.md && grep -qF 'verifier-not-id-pinned' docs/contracts.md` | pass exit=0 sandbox=container-netns | sha256:e3b0c44298fc | 2026-12-13 | assay-verifier-app[bot] @ 56d93ff7ef64 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:68e223cae03d4b0ffa41819864a9ff1d21122875e37ba7037920b180da714ef4
+Container-Image: sha256:600a6ae0d9f4bf613099a962f732a39f3aea481941e12d8c04b0293cc282ba6b
+Module-Cache: sha256:60b06f0673d39369c3593655a8a78f352cd5366249188a71a7629639d5949134
+Verification-Attestation: medici-finance/assay#8819 run=ea68766f895df4936010eaf93f63f75bf9049984ec1a30882c3f1e4ca9ccee18 source=56d93ff7ef6413fa00fea251a7375e4a7196caad brief=docs/streams/graph-execution/brief-45-a-named-consumer-starts-from-a-receipt-for-the-producer-s-landed-delivery.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=ea68766f895df4936010eaf93f63f75bf9049984ec1a30882c3f1e4ca9ccee18 source=56d93ff7ef6413fa00fea251a7375e4a7196caad tree=sha256:68e223cae03d4b0ffa41819864a9ff1d21122875e37ba7037920b180da714ef4 witness=sha256:adfab2d830b163ffe3b831efe439bdb3c8c8014a4d6c0848170edfc1240c1a58 opened=2026-12-13T23:20:45Z closed=2026-12-13T23:31:30Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+All 8 of 8 Verify rows pass at 56d93ff7ef64. Row 6 ran on the host through `statusgen verifyrun --rows 6`. A hand run of the same command reports 15 corroborated, 0 disproved and 2 unchecked, and the 2 unchecked entries are out-of-scope notes. The same command with the base set to a commit that is not the delivery's first parent exits 2 with COULD-NOT-CHECK, so the row can fail. Rows 1-5, 7 and 8 ran as follows:
+- `statusgen verifyrun --open-bracket` on the host at 23:20:45Z.
+- One `docker run --network none --read-only --cap-drop ALL --security-opt no-new-privileges`, as a non-root user, of the image.lock-pinned verify-runner v1.0.101 by digest. Inside it ran `statusgen verifyrun --sandbox=container-netns --rows 1,2,3,4,5,7,8`. The home, the bracket's git-history snapshot and the module cache were mounted read-only, with GOPROXY=off, GOTOOLCHAIN=local and GOFLAGS=-mod=readonly.
+- `--close-bracket` on the host at 23:31:30Z.
+
+`--bracket-digest` reports verdict=match. A first container attempt also set GOSUMDB=off, an extra variable the bracket did not print. Admission refused it before any row ran, so it produced no witness. The run above uses only the printed flags.
+
+Drift note, which does not change these rows: Task 3 says the contract row's Runner SHA "must be the landing commit's prefix". After this delivery, #8652 (Issue #8649) changed `contractRow` so that a row naming any commit on main's first-parent chain from the landing commit to the head also qualifies, and a landing-commit row is still preferred. At this head, row 2's "against another commit" case uses a side-branch commit, which still holds. The brief text is therefore narrower than the shipped rule.
+
+RISK-VALUE: DERIVED — five hold codes `awaiting-delivery`, `awaiting-contract-run`, `contract-failed`, `receipt-stale`, `receipt-wrong-consumer` @ statusgen/evaluation/handoff.go:29-33 — the brief and docs/lifecycle.md name these exact strings, and row 2 asserts each one.
+RISK-VALUE: DERIVED — `ReasonReceiptUnavailableOffline = "receipt-unavailable-offline"` @ statusgen/evaluation/handoff.go:38 and `ReasonVerifierNotIDPinned = "verifier-not-id-pinned"` @ statusgen/consumerreceipt/consumerreceipt.go:42 — the brief names both reasons, docs/contracts.md carries them (row 8), and they are could-not-check reasons that never satisfy an edge.
+RISK-VALUE: DERIVED — `Schema = "consumer-receipt-v1"` @ statusgen/consumerreceipt/consumerreceipt.go:37 — the brief names this record name, and docs/lifecycle.md carries it (row 8).
+RISK-VALUE: DERIVED — Runner grammar `[0-9a-f]{12}` with `+dirty`/`+unknown` refused @ statusgen/consumerreceipt/consumerreceipt.go:305 — this is the brief's "12-character SHA" and its refused suffixes, and row 2 covers both refusals.
+RISK-VALUE: NAMED, NOT DERIVED — digest grammar `cr1-` + 24 hex @ statusgen/consumerreceipt/consumerreceipt.go:87,91 (mirrored @ tools/desk/cmd/deskdispatch/receiptpickup.go:59) — a reversible format choice that the brief does not fix. Row 1 checks that the digest is the seal, and the seal covers the first parent.
+RISK-VALUE: NAMED, NOT DERIVED — `ContractSource = "evidence-row"` @ statusgen/consumerreceipt/consumerreceipt.go:80 — a label for the brief's single contract source (the Evidence row). It is reversible and not security-bearing, because acceptance comes from the row blame and the id pin, not from this string.
+
+**VERIFY: PASS** — 8 of 8 rows pass at 56d93ff7ef64: row 6 on the host, and rows 1-5, 7 and 8 in one closed container-netns admission bracket (bracket-digest verdict=match).
 
 ## Review
 Gate: model (from frontmatter — all four risk answers no). Reviewer records verdict + date in the stream README table.

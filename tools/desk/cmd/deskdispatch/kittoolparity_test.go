@@ -74,7 +74,7 @@ func TestAgentReleaseLineHasCred(t *testing.T) {
 			case "verifier":
 				// This prompt test needs a valid model-gated brief; unreadable YAML
 				// deliberately takes the conservative human-gate path.
-				if err := os.WriteFile(filepath.Join(root, "spec.md"), []byte("---\ngate: model\n---\n# fixture\n"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(root, "spec.md"), []byte("---\nbrief: example-stream/07\ngate: model\n---\n# fixture\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 				args = append(args, "--model", "gpt-6-astra", "--brief", "spec.md")
