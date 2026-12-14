@@ -103,11 +103,127 @@ def observe(repo, revision, pin, image, proof, *, run=sandbox_exec.run):
     return digest
 
 
+def release_revisions(repo, version):
+    """Resolve the local tag and the exact revision that deskdispatch will read."""
+    if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", version):
+        raise ValueError("expected a release tag such as v1.0.101")
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-C", repo, *args], text=True, stderr=subprocess.DEVNULL,
+            env={"PATH": os.environ["PATH"], "GIT_NO_LAZY_FETCH": "1",
+                 "GIT_ALLOW_PROTOCOL": "", "GIT_NO_REPLACE_OBJECTS": "1"}).strip()
+
+    source = git("rev-parse", "--verify", f"refs/tags/{version}^{{commit}}")
+    revision = git("rev-parse", "--verify", "refs/remotes/origin/main^{commit}")
+    if git("rev-parse", "HEAD") != revision:
+        raise ValueError("use a reviewed checkout at local origin/main")
+    # A tag can point at a prepared release commit outside main's history.
+    paths = ("containers/openshell", "tools/release/images_contract.py")
+    if (git("diff", "--name-only", source, revision, "--", *paths)
+            or git("status", "--porcelain", "--untracked-files=all", "--", *paths)):
+        raise ValueError("pilot or release reader differs from the selected release")
+    return source, revision
+
+
+def stage_k8s(repo, version, assets, output):
+    """Use the publisher's image contract. Only the bundle becomes build context."""
+    sys.path.insert(0, str(HERE.parents[1] / "tools/release"))
+    try:
+        import images_contract
+    finally:
+        sys.path.pop(0)
+    source, revision = release_revisions(repo, version)
+    sums = (assets / "checksums.txt").read_text(encoding="utf-8").splitlines()
+
+    def checked(name):
+        raw = (assets / name).read_bytes()
+        entries = [line for line in sums if line.endswith("  " + name)]
+        if entries != [hashlib.sha256(raw).hexdigest() + "  " + name]:
+            raise ValueError("missing, duplicate or mismatched release checksum for " + name)
+        return raw
+
+    manifest = json.loads(checked("release-images.json"), object_pairs_hook=guest.unique_fields)
+    runner = checked("verify-runner-image.txt").decode("utf-8")
+    try:
+        refs = images_contract.validate(manifest, version, source, runner, "medici-finance/assay")
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("invalid release image record") from exc
+    runtime = refs["codex-runtime"].split("@sha256:")[1]
+    output.mkdir(mode=0o700)
+    try:
+        pin = prepare(repo, revision, output / "bundle")
+        for name, value in (("revision", revision), ("runtime-tag", version),
+                            ("runtime-sha256", runtime), ("bundle-sha256", pin)):
+            (output / name).write_text(value + "\n", encoding="ascii")
+    except BaseException:
+        shutil.rmtree(output)
+        raise
+    return pin
+
+
+# https://docs.nvidia.com/openshell/v0.1.11/kubernetes/setup
+# OCI chart content layer, not the manifest. See README for the exact source.
+CHART_SHA256 = "d1a1694e8e5b34a43588f69710a67f64ad3ab26ddacc3f5ef4aeb4a9c644d4a6"
+
+
+def install_k8s(context, chart, image):
+    """Operator-only, first install. Do not upgrade an existing gateway."""
+    if not context.strip() or context.startswith("-") or not context.isprintable():
+        raise ValueError("select a named test context")
+    if not sandbox_exec.IMAGE.fullmatch(image):
+        raise ValueError("expected the promoted pilot image by digest")
+    repository, digest = image.split("@")
+    if ":" in repository.rsplit("/", 1)[1]:
+        repository = repository.rsplit(":", 1)[0]
+    archive = chart.read_bytes()
+    if hashlib.sha256(archive).hexdigest() != CHART_SHA256:
+        raise ValueError("OpenShell 0.1.11 chart digest mismatch")
+    namespace = "assay-openshell-pilot"
+    # Helm must read the same bytes we verified, even if the input file changes.
+    with tempfile.TemporaryDirectory() as tmp:
+        local = Path(tmp) / "openshell-0.1.11.tgz"
+        local.write_bytes(archive)
+        print(f"Installing OpenShell 0.1.11 on context {context} in {namespace}", file=sys.stderr, flush=True)
+        subprocess.run(["helm", "install", "openshell", str(local),
+                        "--namespace", namespace, "--create-namespace",
+                        "--kube-context", context, "--values", str(HERE / "gateway-values.json"),
+                        "--set-string", "sandbox.image.repository=" + repository,
+                        "--set-string", "sandbox.image.digest=" + digest,
+                        "--wait", "--timeout", "10m"], check=True, stdin=subprocess.DEVNULL, timeout=900)
+
+
+def rehearse(proof, pin):
+    """Exercise the released worker admission path without claiming the brief."""
+    if not re.fullmatch(r"[0-9a-f]{64}", pin):
+        raise ValueError("expected the independently prepared bundle digest")
+    profile = read_enrollment()
+    repo = HERE.parents[1]
+    item = "assay--" + profile["consumer"].replace("/", "--")
+    args = ["deskdispatch", item, "--dry-run", "--root", str(repo),
+            "--repo", "medici-finance/assay", "--kit", "worker", "--tier", "strong",
+            "--brief", str(repo / profile["consumer_path"]), "--openshell-proof", str(proof),
+            "--openshell-bundle-sha256"]
+
+    def check(value):
+        return subprocess.run([*args, value], stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=60, check=False)
+
+    mismatch = ("0" if pin[0] != "0" else "1") + pin[1:]
+    held = check(mismatch)
+    if held.returncode != 5 or "invalid OpenShell observation, result or bundle digest" not in held.stderr:
+        raise ValueError("expected a pickup hold for the mismatched pin")
+    accepted = check(pin)
+    if accepted.returncode != 0 or "deskdispatch: PLAN (dry run" not in accepted.stdout:
+        raise ValueError("matching pickup dry run did not produce a plan")
+    print(f"{item}: mismatched pin held, matching pin planned (two dry runs, no claim)")
+
+
 def main(argv=None):
-    cli = argparse.ArgumentParser(description=__doc__)
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = cli.add_subparsers(dest="action", required=True)
     stage = sub.add_parser("prepare", help="export the offline input bundle")
-    verify = sub.add_parser("verify", help="launch one disposable OpenShell sandbox")
+    verify = sub.add_parser("verify", allow_abbrev=False, help="launch one disposable OpenShell sandbox")
     for command in (stage, verify):
         command.add_argument("--revision", required=True, help="full Assay commit ID")
         command.add_argument("--repo", type=Path, default=HERE.parents[1])
@@ -116,9 +232,28 @@ def main(argv=None):
     verify.add_argument("--image", required=True)
     verify.add_argument("--bundle-sha256", required=True)
     verify.add_argument("--proof", type=Path, required=True)
+    build = sub.add_parser("stage-k8s", help="prepare Kubernetes pilot image inputs offline")
+    build.add_argument("--version", required=True)
+    build.add_argument("--release-dir", required=True, type=Path)
+    build.add_argument("--output", required=True, type=Path)
+    install = sub.add_parser("install-k8s", allow_abbrev=False, help="install a fresh OpenShell test gateway with Helm")
+    install.add_argument("--context", required=True)
+    install.add_argument("--chart", type=Path, required=True, help="local OpenShell 0.1.11 chart archive")
+    install.add_argument("--image", required=True, help="promoted pilot image by digest")
+    install.add_argument("--allow-install", required=True, action="store_true",
+                         help="authorize the Helm install in the selected test context")
+    check = sub.add_parser("rehearse", help="check both pickup outcomes without claiming work")
+    check.add_argument("--proof", type=Path, required=True)
+    check.add_argument("--bundle-sha256", required=True)
     args = cli.parse_args(argv)
     try:
-        if args.action == "prepare":
+        if args.action == "rehearse":
+            rehearse(args.proof, args.bundle_sha256)
+        elif args.action == "stage-k8s":
+            print(stage_k8s(HERE.parents[1], args.version, args.release_dir, args.output))
+        elif args.action == "install-k8s":
+            install_k8s(args.context, args.chart, args.image)
+        elif args.action == "prepare":
             print(prepare(args.repo, args.revision, args.bundle))
         else:
             print(observe(args.repo, args.revision, args.bundle_sha256, args.image, args.proof))

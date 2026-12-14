@@ -70,6 +70,10 @@ type stub struct {
 
 	pr     prFixture
 	rollup []rollupEntry
+	// runSubjects overrides what GET /actions/runs/{id} serves for a check run's owning
+	// workflow run, keyed by run id. A run with no entry is served as the lifecycle workflow's
+	// pull_request run for PR #7 at headSHA — bound to the PR under test.
+	runSubjects map[string]deskkit.WorkflowRunSubject
 
 	reviews []reviewInfo
 	// reviewsAfterFirstRead, when non-nil, is what EVERY read of the reviews endpoint after
@@ -85,6 +89,10 @@ type stub struct {
 	// body2 is what the SECOND read of the change reports as its body; "" means unchanged. It
 	// models a PR body edited between the gate's first read and the pre-mutation re-read.
 	body2 string
+	// deps is the status of each OTHER pull a `Hold-until:` line may name, by number;
+	// depReads counts the reads of them (#8391).
+	deps     map[int]string
+	depReads int
 	// bodyEditedAt is the PR body's last-edited time the fake forge's trust-events GraphQL read
 	// serves (GitHub's lastEditedAt); "" serves null — never edited. trustErr makes that read
 	// answer 500 (could-not-check).
@@ -405,6 +413,15 @@ func (s *stub) handle(t *testing.T) http.HandlerFunc {
 		case strings.HasSuffix(path, "/check-runs"):
 			enc(s.servedCheckRuns())
 
+		case r.Method == http.MethodGet && strings.Contains(path, "/actions/runs/"):
+			id := path[strings.LastIndex(path, "/")+1:]
+			sub, ok := s.runSubjects[id]
+			if !ok {
+				sub = deskkit.WorkflowRunSubject{Event: "pull_request", Path: lifecycleWorkflowFile + "@refs/pull/7/merge",
+					DisplayTitle: lifecycleRunTitle(7), HeadSHA: headSHA}
+			}
+			enc(map[string]any{"id": id, "event": sub.Event, "path": sub.Path,
+				"display_title": sub.DisplayTitle, "head_sha": sub.HeadSHA})
 		case strings.HasSuffix(path, "/check-suites"):
 			enc(s.servedSuites())
 
@@ -423,6 +440,23 @@ func (s *stub) handle(t *testing.T) http.HandlerFunc {
 			sha := path[strings.LastIndex(path, "/")+1:]
 			enc(map[string]any{"sha": sha, "commit": map[string]any{
 				"committer": map[string]any{"date": date}}})
+
+		case r.Method == http.MethodGet && s.depStatus(path) != "":
+			// A pull a `Hold-until:` line names (#8391). Served apart from the change
+			// under test, so it never counts as one of that change's own reads.
+			s.depReads++
+			switch st := s.depStatus(path); st {
+			case "error":
+				w.WriteHeader(http.StatusInternalServerError)
+			case "missing":
+				w.WriteHeader(http.StatusNotFound)
+			default:
+				out := map[string]any{"state": st, "merged": false}
+				if st == "merged" {
+					out = map[string]any{"state": "closed", "merged": true, "merged_at": "2026-01-03T00:00:00Z"}
+				}
+				enc(out)
+			}
 
 		case r.Method == http.MethodGet && strings.Contains(path, "/pulls/"):
 			if s.failPR {
@@ -454,6 +488,20 @@ func (s *stub) handle(t *testing.T) http.HandlerFunc {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}
+}
+
+// depStatus is the fixture status of a pull OTHER than the change under test ("open",
+// "closed", "merged", "error", "missing"), or "" when the path does not name one.
+func (s *stub) depStatus(path string) string {
+	i := strings.LastIndex(path, "/pulls/")
+	if i < 0 {
+		return ""
+	}
+	n, err := strconv.Atoi(path[i+len("/pulls/"):])
+	if err != nil {
+		return ""
+	}
+	return s.deps[n]
 }
 
 // servedPR renders the change. The SECOND read reports head2 when a case set one — the
@@ -670,6 +718,15 @@ func (s *stub) servedCheckRuns() map[string]any {
 		item := map[string]any{
 			"name": e.Name, "status": e.Status, "conclusion": e.Conclusion,
 			"started_at": e.StartedAt, "completed_at": e.CompletedAt,
+		}
+		if e.AppSlug != "" {
+			item["app"] = map[string]any{"slug": e.AppSlug}
+		}
+		// A RunID is served as GitHub serves it: inside the Actions job URL, which the forge
+		// parses back into CheckRun.RunID (the host must be the API host, scheme https).
+		if e.RunID != "" {
+			item["details_url"] = "https://" + strings.TrimPrefix(s.srv.URL, "http://") +
+				"/" + privateCIRepo + "/actions/runs/" + e.RunID + "/job/1"
 		}
 		// An entry with no ID is served WITHOUT an id key at all, not with id 0 — a forge
 		// that reports no identifier is a real case, and the check-only-CR exemption's

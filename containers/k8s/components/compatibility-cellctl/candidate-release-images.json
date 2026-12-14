@@ -1,63 +1,63 @@
 {
   "schema": "release-images-v1",
-  "version": "v1.0.100",
-  "source_revision": "4cc138f8950edfb72a33af2067a9f2b5167fb336",
+  "version": "v1.0.101",
+  "source_revision": "d051c67747b8620c6b3583c81cc5655e89a820dd",
   "repository": "medici-finance/assay",
   "images": [
     {
       "name": "desk-tools",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/desk-tools:v1.0.100@sha256:2bf54fe4865e586318c3337e6bee07a21cca020b3602234a50a2f8c7fcda3475"
+      "ref": "ghcr.io/medici-finance/assay/desk-tools:v1.0.101@sha256:b2337315ccd8c6dbcd855758a608f44d0fc61212d9054064d912865046125555"
     },
     {
       "name": "assay-harness",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/assay-harness:v1.0.100@sha256:ce99b134937df3751ae52987bff9f37553928314eb88e1a0107b0babe41f1d5d"
+      "ref": "ghcr.io/medici-finance/assay/assay-harness:v1.0.101@sha256:221cfb85944f0cfb30451992825f664c7d2e0068dbc0a95669615e168bc88cf6"
     },
     {
       "name": "desk-base",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/desk-base:v1.0.100@sha256:b811893040ede6d65ed0fb4b0dfc529b26106fd399985895dc2f2a1abe9509d5"
+      "ref": "ghcr.io/medici-finance/assay/desk-base:v1.0.101@sha256:012652b8053d9ea158de5ca95f6efef3af0ffd7f13a536afc7155640451590c2"
     },
     {
       "name": "intake-desk",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/intake-desk:v1.0.100@sha256:779460a4bd2a09bc825d1b95713831c8ff41721dd3206d493d78b91ccc763004"
+      "ref": "ghcr.io/medici-finance/assay/intake-desk:v1.0.101@sha256:4c093d3ee0673e772fb223c952587173c5cded81c35c63cce4d4fe676fe482e5"
     },
     {
       "name": "worker-desk",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/worker-desk:v1.0.100@sha256:684079a3b71e00df0cdf19ce84498f781ec808a129ea619b937bbd0fa800dcd3"
+      "ref": "ghcr.io/medici-finance/assay/worker-desk:v1.0.101@sha256:5b74833f7a2e2b8fc24c3d2ebca6f22689ba2434e0e9a703b4242df50cb05419"
     },
     {
       "name": "pr-review-desk",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/pr-review-desk:v1.0.100@sha256:e0fda1b5853da83e82b60df9a126a91169d807b017056e1a7ea12d821d2104ef"
+      "ref": "ghcr.io/medici-finance/assay/pr-review-desk:v1.0.101@sha256:c27aa166701ccc7a7081f0de7f7e0a7660f9a4580f5bbd8be45265a28272a352"
     },
     {
       "name": "verify-desk",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/verify-desk:v1.0.100@sha256:ce5fa6ba58b35f32e325dc94140eee4b8684b12f63b8150ba8b072cac9314748"
+      "ref": "ghcr.io/medici-finance/assay/verify-desk:v1.0.101@sha256:7d33a10459d0ab3e8796664e795f744950b3464e3bcda2405892bb2767385fc3"
     },
     {
       "name": "the-desk",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/the-desk:v1.0.100@sha256:db2bc4ec09c3909f234ca54c6b1c6437e0681de5711683154e3dd2669fad3469"
+      "ref": "ghcr.io/medici-finance/assay/the-desk:v1.0.101@sha256:9d84d498a06d07c72433c5d8dfbb92d16d0673fe5b6865bd63253505c5d8fd26"
     },
     {
       "name": "codex-runtime",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/codex-runtime:v1.0.100@sha256:8b9e4299ffb8c3d8a787dfc990b2ca497f54027c24850e0d719209ae5a4af215"
+      "ref": "ghcr.io/medici-finance/assay/codex-runtime:v1.0.101@sha256:f804262554152ed0147ca564f2e051f466d2b7e4489f04bb78e4ae1da7455811"
     },
     {
       "name": "deskd",
       "platform": "linux/amd64",
-      "ref": "ghcr.io/medici-finance/assay/deskd:v1.0.100@sha256:9c817e993175e3f39e234b763cdcd6a8d086722f49154dcc61e6a7fe1774da2a"
+      "ref": "ghcr.io/medici-finance/assay/deskd:v1.0.101@sha256:05c39400da6b8f8ddbdbd380296bee6467ecaaeefa92d634d061d5cd144dfa45"
     },
     {
       "name": "verify-runner",
       "platform": "linux/amd64,linux/arm64",
-      "ref": "ghcr.io/medici-finance/verify-runner:v1.0.100@sha256:9b10e478f04b324179683cb6c8403c8bddab39b3f94948eb18e0dd011a1f11f8"
+      "ref": "ghcr.io/medici-finance/verify-runner:v1.0.101@sha256:600a6ae0d9f4bf613099a962f732a39f3aea481941e12d8c04b0293cc282ba6b"
     }
   ]
 }

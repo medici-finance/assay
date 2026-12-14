@@ -258,22 +258,28 @@ type decisionTarget struct{ repo string }
 // brief (its file, its board row, and so its decision issue), never the repo its deliverable lands
 // in. repo is the dispatch's resolved deliverable repo and root its --root.
 //
-//   - no cross-repo declaration at all → the dispatch repo (tracking and deliverable are one);
-//   - a resolved tracking repo → that repo, whatever the deliverable is;
-//   - tracking repo unknown (its alias reserved but unpublished in the registry copy read) and the
-//     tracking checkout is not --root → ok=false. The caller refuses: falling through to the
-//     deliverable repo is the defect itself — a dedupe in the wrong repo and, when that repo is
-//     public, the brief's gate prose copied there.
-func (d deliverable) decisionTarget(root, repo string) (decisionTarget, bool) {
+// The dispatch repo has already passed the roster check. A published tracking alias
+// names a separate decision destination, so check it before reading or filing there.
+func (d deliverable) decisionTarget(root, repo string) (decisionTarget, error) {
 	switch {
 	case !d.active:
-		return decisionTarget{repo: repo}, true
+		return decisionTarget{repo: repo}, nil
 	case d.trackingRepo != "":
-		return decisionTarget{repo: d.trackingRepo}, true
+		if !deskkit.IsAllowedRepo(d.trackingRepo) {
+			return decisionTarget{}, deskkit.Refused(fmt.Sprintf(
+				"step %s: the tracking repo %s is not in the desk repo set. Nothing was claimed.",
+				stepDecisionGate, d.trackingRepo))
+		}
+		return decisionTarget{repo: d.trackingRepo}, nil
 	case !d.crossRepo(root):
-		return decisionTarget{repo: repo}, true
+		return decisionTarget{repo: repo}, nil
 	}
-	return decisionTarget{}, false
+	return decisionTarget{}, deskkit.Unverifiable(fmt.Sprintf(
+		"step %s: this human-gated item is tracked under alias %q, which the registry at %s reserves but "+
+			"does not publish, so the repo its decision issue lives in cannot be resolved (could-not-check). "+
+			"The gate never falls back to the deliverable repo %s. Point --claim-root at a tracking "+
+			"checkout whose registry publishes %q. Nothing was claimed.",
+		stepDecisionGate, d.homeAlias, d.registryPath, repo, d.homeAlias), nil)
 }
 
 // briefV2Alias returns the repo-alias segment of a brief-v2 typed id (`<cell>:<alias>:<stream>:<NN>`),
@@ -324,8 +330,8 @@ func resolveBriefPath(o dispatchOpts) string {
 }
 
 // resolveBrief resolves --brief ONCE, before anything else reads it, and returns the options with
-// o.brief replaced by the resolved ABSOLUTE path — so every reader (the deliverable resolution, the
-// human-gate detection, the decision script, the write-scope echo) reads the SAME file. briefShown
+// o.brief replaced by the resolved ABSOLUTE path — so the deliverable, pickup and prompt use the
+// same input. A brief-shaped key also selects the canonical record for admission. briefShown
 // keeps the caller's spelling for the prompt when the file sits under --root (the agent's worktree
 // carries it at that relative path); a brief found only under --claim-root is shown by its absolute
 // path in the tracking checkout. A --brief that resolves nowhere is REFUSED here: a dispatch that

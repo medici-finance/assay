@@ -1,5 +1,0 @@
-### Changed
-- Read-set judgement is on (`readSetRecorderShipped = true`): a witness whose row carries a recorded read set is released when only files outside that set changed, instead of being held by any change outside the board's bookkeeping. Rows witnessed before the recorder still take the conservative scope until they are re-witnessed. Three checks hold the release paths review S20 named: autoflip binds the identity that landed the read set as the reconcile fold does, a go row whose read set declares no compile step is could-not-check (and the compile-input floor is also taken at the item's revision), and a `list` entry records each child's kind. A read set written before kinds were recorded is refused as could-not-check, with that reason stated.
-
-### Fixed
-- The recorder's check that a read set would record a value the row declared now decodes `list` and `go-run` entries before matching, so a value holding a quote, backslash, `<`, `>` or `&` (which those entries write JSON-escaped) is still caught and the row stays could-not-check.

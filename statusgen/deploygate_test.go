@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -138,5 +139,39 @@ func TestDeployTransitionUnreadableRegisterCouldNotCheck(t *testing.T) {
 	joined := strings.Join(notices, "\n")
 	if !strings.Contains(joined, "COULD-NOT-CHECK") {
 		t.Errorf("an unreadable deploys register must be reported COULD-NOT-CHECK, never a silent pass; got:\n%s", joined)
+	}
+}
+
+// regression: #2282
+// TestDeployBareHumanRefused: a deploy record whose authority and rollback-approver are
+// the bare prefix "human:" names nobody, so the deploy gate must refuse both under
+// --lint. The committed fixtures that name a human (human:ada) must stay clean.
+func TestDeployBareHumanRefused(t *testing.T) {
+	root, _ := dpFixture(t)
+	bare := "---\nid: DEPLOY-fixture-bare-human\nkind: deploy\ndate: \"2026-09-17\"\n" +
+		"title: \"Fixture deploy naming no human\"\nenvironment: staging\nbrief: dp/01\n" +
+		"authority: \"human:\"\nrollback: none-accepted\nrollback-approver: \"human:\"\n---\n\nbody\n"
+	if err := os.WriteFile(filepath.Join(root, "docs", "streams", "deploys", "DEPLOY-fixture-bare-human.md"), []byte(bare), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	streams, _, err := loadStreams(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(deployTransitionProblems(root, streams), "\n")
+	if !strings.Contains(joined, `DEPLOY-fixture-bare-human.md: authority "human:" must name a human`) {
+		t.Errorf("authority: \"human:\" names nobody and must be refused; got:\n%s", joined)
+	}
+	if !strings.Contains(joined, "DEPLOY-fixture-bare-human.md: rollback: none-accepted requires rollback-approver") {
+		t.Errorf("rollback-approver: \"human:\" names nobody and must be refused; got:\n%s", joined)
+	}
+	for _, named := range []string{"DEPLOY-fixture-clean", "DEPLOY-fixture-rollback-ok"} {
+		if strings.Contains(joined, named) {
+			t.Errorf("%s names human:ada and must stay clean; got:\n%s", named, joined)
+		}
+	}
+	lintOut := captureStderr(t, func() { run(root, "lint", nil, nil, "") })
+	if !strings.Contains(lintOut, `DEPLOY-fixture-bare-human.md: authority "human:" must name a human`) {
+		t.Errorf("statusgen --lint must report the bare human: authority; got:\n%s", lintOut)
 	}
 }

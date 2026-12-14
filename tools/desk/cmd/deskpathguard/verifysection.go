@@ -1,82 +1,113 @@
 package main
 
-// verifysection.go — best-effort detection of whether a unified diff touches a brief's
-// `## Verify` table specifically, from the diff TEXT alone.
-//
-// The forge seam's structured file list (ListChangedFiles → ChangedFile) carries no patch/
-// hunk field — only the raw path and status — so this reads deskkit.Forge.ChangeDiff's raw
-// unified-diff text instead, the same read `deskboard diff` uses for its human display. Two
-// signals decide, either sufficient: (a) a hunk header's own trailing context
-// (`@@ -a,b +c,d @@ <context>`, the line git's own function-context heuristic already
-// attaches for many text file types) naming a heading, and (b) walking every context and
-// changed line in the file's hunks and tracking which markdown ATX heading (`## ...`) they
-// fall under. A CHANGED (+/-) line while the tracked heading matches the Verify prefix
-// marks the section touched; a heading LINE ITSELF being added or removed also updates the
-// tracked heading before that line is tested, so opening or closing the section is itself a
-// touch of whichever heading it opens.
-//
-// This is a heuristic, not a byte-exact section parse: a hunk whose limited context window
-// includes neither the enclosing heading nor a git-supplied trailing-context heading cannot
-// be attributed. That bound is accepted for this brief (effort: S) — the LOWER layer this
-// brief documents as the safety net (README "single-point-of-failure") is verify-desk's
-// merge-base re-derivation (rederive.go), which reads the FULL table content rather than a
-// diff hunk and so does not share this approximation.
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
-// verifySectionTouched reports whether diffText's hunks for path touch the `## Verify`
-// section.
-func verifySectionTouched(diffText, path string) bool {
-	lines := strings.Split(diffText, "\n")
-	inFile := false
+type verifyImpact int
+
+const (
+	verifyUnclear verifyImpact = iota
+	verifyUntouched
+	verifyChanged
+)
+
+// verifyDiff uses only the heading context of the current hunk. Missing
+// context needs a full table comparison unless a definite edit already wins.
+func verifyDiff(diffText, path, previous string) verifyImpact {
+	renamed := previous != "" && previous != path
+	inFile, matched, inHunk := false, false, false
 	section := ""
-	touched := false
-	for _, line := range lines {
-		switch {
-		case strings.HasPrefix(line, "diff --git "):
-			inFile = diffGitLineMatches(line, path)
-			section = ""
-			continue
-		case strings.HasPrefix(line, "+++ "):
-			if strings.TrimPrefix(strings.TrimPrefix(line, "+++ "), "b/") == path {
-				inFile = true
-			}
-			continue
-		case strings.HasPrefix(line, "--- "):
-			continue
-		}
-		if !inFile {
-			continue
+	edited, ambiguous := false, false
+	for line := range strings.SplitSeq(diffText, "\n") {
+		if strings.HasPrefix(line, "diff --git ") {
+			inFile, inHunk = false, false
 		}
 		if strings.HasPrefix(line, "@@") {
+			// Hunk content in any file can resemble a file header.
+			inHunk = true
+			section = ""
 			if idx := strings.LastIndex(line, "@@"); idx > 1 {
-				trailing := strings.TrimSpace(line[idx+2:])
-				if h, ok := headingText(trailing); ok {
+				if h, ok := headingText(line[idx+2:]); ok {
 					section = h
 				}
 			}
 			continue
 		}
-		if line == "" {
+		if !inHunk && headerNamesBrief(line, path, previous) {
+			inFile, matched = true, true
+			continue
+		}
+		if inFile && !inHunk && (strings.HasPrefix(line, "Binary files ") || line == "GIT binary patch") {
+			ambiguous = true
+		}
+		if !inFile || !inHunk || line == "" {
 			continue
 		}
 		marker := line[0]
 		if marker != '+' && marker != '-' && marker != ' ' {
-			continue // e.g. "\ No newline at end of file"
+			continue
 		}
-		content := line[1:]
-		if h, ok := headingText(content); ok {
+		before := section
+		h, heading := headingText(line[1:])
+		if heading {
 			section = h
 		}
-		if (marker == '+' || marker == '-') && isVerifyHeading("## "+section) {
-			touched = true
+		if marker == ' ' {
+			continue
+		}
+		edited = true
+		if isVerifyHeading("## "+section) || isVerifyHeading("## "+before) {
+			return verifyChanged
+		}
+		if section == "" || heading {
+			ambiguous = true
 		}
 	}
-	return touched
+	if !matched || ambiguous || (!edited && !renamed) {
+		return verifyUnclear
+	}
+	return verifyUntouched
 }
 
-// diffGitLineMatches reports whether a `diff --git a/X b/Y` line names path as its "b" side.
-func diffGitLineMatches(diffGitLine, path string) bool {
-	return strings.HasSuffix(diffGitLine, " b/"+path) || strings.Contains(diffGitLine, " b/"+path+" ")
+// Git may C-quote either path independently. The file headers use a/
+// and b/ prefixes, while the extended rename headers use bare paths.
+func headerNamesBrief(line, path, previous string) bool {
+	switch {
+	case strings.HasPrefix(line, "diff --git "):
+		pair := strings.TrimPrefix(line, "diff --git ")
+		for _, sep := range []string{" b/", " \"b/"} {
+			if i := strings.Index(pair, sep); i >= 0 &&
+				(headerPathMatches(pair[:i], "a/", previous) || headerPathMatches(pair[i+1:], "b/", path)) {
+				return true
+			}
+		}
+	case strings.HasPrefix(line, "rename from "):
+		return headerPathMatches(strings.TrimPrefix(line, "rename from "), "", previous)
+	case strings.HasPrefix(line, "rename to "):
+		return headerPathMatches(strings.TrimPrefix(line, "rename to "), "", path)
+	case strings.HasPrefix(line, "--- "):
+		return headerPathMatches(strings.TrimPrefix(line, "--- "), "a/", previous)
+	case strings.HasPrefix(line, "+++ "):
+		return headerPathMatches(strings.TrimPrefix(line, "+++ "), "b/", path)
+	}
+	return false
+}
+
+func headerPathMatches(value, prefix, path string) bool {
+	if path == "" {
+		return false
+	}
+	value, _, _ = strings.Cut(value, "\t")
+	if strings.HasPrefix(value, "\"") {
+		decoded, err := strconv.Unquote(value)
+		if err != nil {
+			return false
+		}
+		value = decoded
+	}
+	return strings.TrimPrefix(value, prefix) == path
 }
 
 // headingText reports whether s (a line with its 1-char diff marker already stripped) is a

@@ -33,6 +33,11 @@
     },
     {
       "class": "test",
+      "pattern": "containers/openshell/test_k8s.py",
+      "reason": "Offline release staging, Helm argument and pickup rehearsal tests."
+    },
+    {
+      "class": "test",
       "pattern": "containers/openshell/test_pilot.py",
       "reason": "Offline unittest suite for the pilot launcher and observation using a local guest."
     },
@@ -613,7 +618,7 @@
       "complexity": "simple",
       "basis": "158 LOC, ~0 verbs, ~2 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "qualgen",
@@ -670,7 +675,7 @@
       "complexity": "simple",
       "basis": "106 LOC, ~0 verbs, ~2 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "claimguard",
@@ -2029,7 +2034,7 @@
       "complexity": "simple",
       "basis": "286 LOC, ~0 verbs, ~3 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "harnessgen",
@@ -2100,7 +2105,7 @@
       "complexity": "simple",
       "basis": "128 LOC, ~0 verbs, ~4 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "metrics-harvest",
@@ -2224,7 +2229,7 @@
       "complexity": "simple",
       "basis": "287 LOC, ~0 verbs, ~1 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "entrypoint.sh",
@@ -2367,14 +2372,15 @@
       "path": "containers/openshell/pilot.py",
       "kind": "script",
       "module": "python3",
-      "release": "Operator launcher run from a source checkout to prepare the bundle and verify one row in OpenShell. Neither installed nor included in the guest image.",
+      "release": "Operator launcher run from a source checkout to prepare the bundle, install a Kubernetes gateway, verify one row and rehearse pickup. Neither installed nor included in the guest image.",
       "consumers": [
         "containers/openshell/README.md",
+        "containers/openshell/test_k8s.py",
         "containers/openshell/test_pilot.py"
       ],
       "parser": "Python argparse",
       "complexity": "simple",
-      "basis": "133 lines at 9c6ae30d0, two verbs (prepare and verify) and seven distinct options",
+      "basis": "Five argparse verbs for bundle preparation, release staging, Helm installation, verification and pickup rehearsal",
       "owner": "desktools-v2/57",
       "state": "pending"
     },

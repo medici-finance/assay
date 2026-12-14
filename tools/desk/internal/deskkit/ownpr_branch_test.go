@@ -28,8 +28,8 @@ func TestSameRepoChangesOnBranch(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := SameRepoChangesOnBranch(all, tc.branch); !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("SameRepoChangesOnBranch(%q) = %+v, want %+v", tc.branch, got, tc.want)
+			if got := sameRepoChangesOnBranch(all, tc.branch); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("sameRepoChangesOnBranch(%q) = %+v, want %+v", tc.branch, got, tc.want)
 			}
 		})
 	}
