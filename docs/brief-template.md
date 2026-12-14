@@ -199,11 +199,11 @@ keep it to scope + intent, not a keystroke script.>
 # read the command text and are linted; this one is a judgement call and is not.
 # If this brief changes a shared value, add a FLOW-level row: not "the changed site behaves"
 # but "the cross-component flow that depends on this value still completes end-to-end."
-# It also carries the consumers: corroboration — `statusgen --consumers --brief <stream>/<NN>`,
-# expecting exit 0 with the UNCHECKED entries named in the Expect column for the reviewer to weigh.
-# Re-run after the merge, the same row pins itself to the delivery: the Evidence's
-# Verification-Table marker, else the one first-parent commit carrying `Brief: <stream>/<NN>`.
-# With neither it exits 2 (COULD-NOT-CHECK) — see brief-rules.md rule 9.
+# For same-repository post-merge corroboration, first test the delivered behavior, then run
+# `statusgen --root . --consumers --brief <stream>/<NN> --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"`.
+# Assert exact summary counts. Name each UNCHECKED entry in Expect for the reviewer.
+# verifyrun --fail-first --delivering-commit <landed-sha> supplies both IDs on both runs.
+# Label a branch-only check pre-merge and pin its --base. See brief-rules.md rule 9.
 # If this brief adds a CHECK or guard, add a MUTATION-TEST row (brief-rules.md rule 16):
 # revert the fix or break the guarded thing, confirm the check goes RED.
 # If this brief touches a shared lister/flag/query, add a NEIGHBOUR row (brief-rules.md rule 17):

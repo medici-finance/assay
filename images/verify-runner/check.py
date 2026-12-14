@@ -3,9 +3,26 @@ import importlib.metadata
 import json
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
+
+# PostgreSQL server binaries (#8392). Debian keeps them in a versioned directory
+# outside PATH. Each must run on this platform and print the pinned major; the
+# release fence denies the user namespace a server start needs, so the witness
+# probe (witness.sh probe) is what starts one. This runs before the third-party
+# imports so tools/release/images_test.py can execute it without them.
+POSTGRES_MAJOR = 15
+tools = {}
+for name in ('initdb', 'postgres'):
+    path = f'/usr/lib/postgresql/{POSTGRES_MAJOR}/bin/{name}'
+    output = subprocess.check_output([path, '--version'], stdin=subprocess.DEVNULL,
+                                     text=True, timeout=60).strip()
+    match = re.fullmatch(rf'{name} \(PostgreSQL\) ([0-9]+)\.[0-9]+(?: \([^\r\n]*\))?', output)
+    if not match or int(match[1]) != POSTGRES_MAJOR:
+        raise RuntimeError(f'{path} --version did not report PostgreSQL {POSTGRES_MAJOR}: {output!r}')
+    tools[name] = output
 
 import jsonschema
 import yaml
@@ -84,7 +101,6 @@ ROW_TOOLS = {
 }
 # A version line each tool must carry, where another program can take its name.
 ROW_TOOL_VERSION_MARK = {'yq': b'mikefarah'}
-tools = {}
 for name, (args, stdin, want, version_args) in ROW_TOOLS.items():
     path = shutil.which(name)
     if path is None:

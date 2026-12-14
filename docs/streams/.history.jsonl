@@ -725,3 +725,6 @@
 {"ts":"2026-12-13T00:04:42Z","brief":"statusgen/46","from":"","to":"implemented","sha":"fc3d16ce2dfbce66cc7f3b2770e9eebaf60b27dc"}
 {"ts":"2026-12-13T04:23:59Z","brief":"agent-execution/11","from":"","to":"todo","sha":"98385a724c632ed59e78bf6dad767bc6c42077bf"}
 {"ts":"2026-12-13T04:23:59Z","brief":"desk-tools/54","from":"","to":"todo","sha":"98385a724c632ed59e78bf6dad767bc6c42077bf"}
+{"ts":"2026-12-14T00:46:19Z","brief":"build-less-brittle/13","from":"todo","to":"in-progress","sha":"896129b293a60423cfd177c9e30cb45cc5ce8ae3"}
+{"ts":"2026-12-14T00:46:19Z","brief":"desktools-v2/48","from":"todo","to":"implemented","sha":"896129b293a60423cfd177c9e30cb45cc5ce8ae3"}
+{"ts":"2026-12-14T00:46:19Z","brief":"verifyrun-services/01","from":"todo","to":"implemented","sha":"896129b293a60423cfd177c9e30cb45cc5ce8ae3"}

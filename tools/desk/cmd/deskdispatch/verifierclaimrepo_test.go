@@ -27,7 +27,7 @@ func crossVerifierFixture(t *testing.T) (source, tracking, brief string) {
 	crossDispatchConfig(t, "public")
 	source = crossDispatchRepo(t, "example-org/source", map[string]string{"source.txt": "deliverable\n"})
 	const rel = "docs/streams/sample/brief-01-check.md"
-	body := "---\nhomed-in: example-org/source\n---\n# Fixture\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `true` | exit 0 |\n\n## Evidence\n"
+	body := "---\nbrief: sample/01\nhomed-in: example-org/source\n---\n# Fixture\n\n## Verify\n\n| # | Command | Expect |\n|---|---|---|\n| 1 | `true` | exit 0 |\n\n## Evidence\n"
 	registry := "schema: graph-repos-v1\nself: track\nrepos:\n  track:\n    repo: example-org/tracking\n  source:\n    repo: example-org/source\n"
 	tracking = crossDispatchRepo(t, "example-org/tracking", map[string]string{rel: body, "docs/streams/graph-repos.yaml": registry})
 	t.Setenv("DESK_LOOP", "verify-desk")
