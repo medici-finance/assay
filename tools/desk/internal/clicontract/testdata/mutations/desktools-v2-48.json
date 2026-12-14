@@ -1,0 +1,162 @@
+{
+  "test": "(cd ../../loopadmin && HOME=$(mktemp -d) KUBECONFIG=/dev/null go test -count=1 -timeout 300s -run '^(TestCLIHelpOffline|TestCLIConfigFlow|TestCLILegacyForms)$' ./mutate) && (cd ../../tools/bugs-gc && HOME=$(mktemp -d) KUBECONFIG=/dev/null go test -count=1 -timeout 300s -run '^(TestCLIHelpOffline|TestCLIConfigFlow|TestCLILegacyForms)$' .) && (cd ../../tools/freshness && HOME=$(mktemp -d) KUBECONFIG=/dev/null go test -count=1 -timeout 300s -run '^(TestCLIHelpOffline|TestCLIConfigFlow|TestCLILegacyForms)$' .) && (cd ../../tools/loopresolve && HOME=$(mktemp -d) KUBECONFIG=/dev/null go test -count=1 -timeout 300s -run '^(TestCLIHelpOffline|TestCLIConfigFlow|TestCLILegacyForms)$' .) && (cd ../../tools/winparity && HOME=$(mktemp -d) KUBECONFIG=/dev/null go test -count=1 -timeout 300s -run '^(TestCLIHelpOffline|TestCLIConfigFlow|TestCLILegacyForms)$' .)",
+  "build": "(cd ../../loopadmin && KUBECONFIG=/dev/null go test -vet=off -c -o /dev/null ./mutate) && (cd ../../tools/bugs-gc && KUBECONFIG=/dev/null go test -vet=off -c -o /dev/null .) && (cd ../../tools/freshness && KUBECONFIG=/dev/null go test -vet=off -c -o /dev/null .) && (cd ../../tools/loopresolve && KUBECONFIG=/dev/null go test -vet=off -c -o /dev/null .) && (cd ../../tools/winparity && KUBECONFIG=/dev/null go test -vet=off -c -o /dev/null .)",
+  "control": {
+    "name": "CONTROL — mutate: a parse failure exits with the wrong code (usage exit 2 becomes 1)",
+    "file": "../../loopadmin/mutate/cli.go",
+    "old": "for usage.\\n\", err)\n\treturn exitUsage\n}",
+    "new": "for usage.\\n\", err)\n\treturn 1\n}"
+  },
+  "mutations": [
+    {
+      "name": "mutate: help runs after a config read (an environment variable is read before the command line is parsed)",
+      "file": "../../loopadmin/mutate/cli.go",
+      "old": "\terr := root.Execute()",
+      "new": "\tenv.lookupEnv(\"MUTATE_MAP\")\n\terr := root.Execute()"
+    },
+    {
+      "name": "mutate: an undeclared config key binding (--map also read from MUTATE_MAP)",
+      "file": "../../loopadmin/mutate/cli.go",
+      "old": "setting{key: \"map\", kind: kindString, flag: \"map\", def: \"testdata/mutations.json\"",
+      "new": "setting{key: \"map\", kind: kindString, flag: \"map\", env: \"MUTATE_MAP\", def: \"testdata/mutations.json\""
+    },
+    {
+      "name": "mutate: one legacy flag form dropped (the Go flag package's single-dash spellings such as -map x and -help)",
+      "file": "../../loopadmin/mutate/cli.go",
+      "old": "root.SetArgs(normalizeGoFlags(root, args))",
+      "new": "root.SetArgs(args)"
+    },
+    {
+      "name": "mutate: one legacy form dropped (--version prints Cobra's banner instead of the bare version)",
+      "file": "../../loopadmin/mutate/cli.go",
+      "old": "\troot.SetVersionTemplate(\"{{.Version}}\\n\")",
+      "new": ""
+    },
+    {
+      "name": "mutate: completion entrypoint reopened (__complete answers instead of refusing)",
+      "file": "../../loopadmin/mutate/cli.go",
+      "old": "\trefuseCompletionRequests(root)\n",
+      "new": ""
+    },
+    {
+      "name": "bugs-gc: help runs after a config read (an environment variable is read before the command line is parsed)",
+      "file": "../../tools/bugs-gc/cli.go",
+      "old": "\terr := root.Execute()",
+      "new": "\tenv.lookupEnv(\"BUGS_GC_ROOT\")\n\terr := root.Execute()"
+    },
+    {
+      "name": "bugs-gc: an undeclared config key binding (--root also read from BUGS_GC_ROOT)",
+      "file": "../../tools/bugs-gc/cli.go",
+      "old": "setting{key: \"root\", kind: kindString, flag: \"root\", def: \".\"",
+      "new": "setting{key: \"root\", kind: kindString, flag: \"root\", env: \"BUGS_GC_ROOT\", def: \".\""
+    },
+    {
+      "name": "bugs-gc: one legacy flag form dropped (the Go flag package's single-dash spellings such as -root x and -help)",
+      "file": "../../tools/bugs-gc/cli.go",
+      "old": "root.SetArgs(normalizeGoFlags(root, args))",
+      "new": "root.SetArgs(args)"
+    },
+    {
+      "name": "bugs-gc: one legacy form dropped (--version prints Cobra's banner instead of the bare version)",
+      "file": "../../tools/bugs-gc/cli.go",
+      "old": "\troot.SetVersionTemplate(\"{{.Version}}\\n\")",
+      "new": ""
+    },
+    {
+      "name": "bugs-gc: completion entrypoint reopened (__complete answers instead of refusing)",
+      "file": "../../tools/bugs-gc/cli.go",
+      "old": "\trefuseCompletionRequests(root)\n",
+      "new": ""
+    },
+    {
+      "name": "freshness: help runs after a config read (an environment variable is read before the command line is parsed)",
+      "file": "../../tools/freshness/cli.go",
+      "old": "\terr := root.Execute()",
+      "new": "\tenv.lookupEnv(\"FRESHNESS_ROOT\")\n\terr := root.Execute()"
+    },
+    {
+      "name": "freshness: an undeclared config key binding (--root also read from FRESHNESS_ROOT)",
+      "file": "../../tools/freshness/cli.go",
+      "old": "setting{key: \"root\", kind: kindString, flag: \"root\", def: \".\"",
+      "new": "setting{key: \"root\", kind: kindString, flag: \"root\", env: \"FRESHNESS_ROOT\", def: \".\""
+    },
+    {
+      "name": "freshness: one legacy flag form dropped (the Go flag package's single-dash spellings such as -root x and -help)",
+      "file": "../../tools/freshness/cli.go",
+      "old": "root.SetArgs(normalizeGoFlags(root, args))",
+      "new": "root.SetArgs(args)"
+    },
+    {
+      "name": "freshness: one legacy form dropped (--version prints Cobra's banner instead of the bare version)",
+      "file": "../../tools/freshness/cli.go",
+      "old": "\troot.SetVersionTemplate(\"{{.Version}}\\n\")",
+      "new": ""
+    },
+    {
+      "name": "freshness: completion entrypoint reopened (__complete answers instead of refusing)",
+      "file": "../../tools/freshness/cli.go",
+      "old": "\trefuseCompletionRequests(root)\n",
+      "new": ""
+    },
+    {
+      "name": "loopresolve: help runs after a config read (an environment variable is read before the command line is parsed)",
+      "file": "../../tools/loopresolve/cli.go",
+      "old": "\terr := root.Execute()",
+      "new": "\tenv.lookupEnv(\"LOOPRESOLVE_CELLS\")\n\terr := root.Execute()"
+    },
+    {
+      "name": "loopresolve: an undeclared config key binding (--cells also read from LOOPRESOLVE_CELLS)",
+      "file": "../../tools/loopresolve/cli.go",
+      "old": "setting{key: \"cells\", kind: kindString, flag: \"cells\", def: \"\"",
+      "new": "setting{key: \"cells\", kind: kindString, flag: \"cells\", env: \"LOOPRESOLVE_CELLS\", def: \"\""
+    },
+    {
+      "name": "loopresolve: one legacy flag form dropped (the Go flag package's single-dash spellings such as -cells x and -help)",
+      "file": "../../tools/loopresolve/cli.go",
+      "old": "root.SetArgs(normalizeGoFlags(root, args))",
+      "new": "root.SetArgs(args)"
+    },
+    {
+      "name": "loopresolve: one legacy form dropped (--version prints Cobra's banner instead of the bare version)",
+      "file": "../../tools/loopresolve/cli.go",
+      "old": "\troot.SetVersionTemplate(\"{{.Version}}\\n\")",
+      "new": ""
+    },
+    {
+      "name": "loopresolve: completion entrypoint reopened (__complete answers instead of refusing)",
+      "file": "../../tools/loopresolve/cli.go",
+      "old": "\trefuseCompletionRequests(root)\n",
+      "new": ""
+    },
+    {
+      "name": "winparity: help runs after a config read (an environment variable is read before the command line is parsed)",
+      "file": "../../tools/winparity/cli.go",
+      "old": "\terr := root.Execute()",
+      "new": "\tenv.lookupEnv(\"WINPARITY_ROOT\")\n\terr := root.Execute()"
+    },
+    {
+      "name": "winparity: an undeclared config key binding (--root also read from WINPARITY_ROOT)",
+      "file": "../../tools/winparity/cli.go",
+      "old": "setting{key: \"root\", kind: kindString, flag: \"root\", def: \".\"",
+      "new": "setting{key: \"root\", kind: kindString, flag: \"root\", env: \"WINPARITY_ROOT\", def: \".\""
+    },
+    {
+      "name": "winparity: one legacy flag form dropped (the Go flag package's single-dash spellings such as -root x and -help)",
+      "file": "../../tools/winparity/cli.go",
+      "old": "root.SetArgs(normalizeGoFlags(root, args))",
+      "new": "root.SetArgs(args)"
+    },
+    {
+      "name": "winparity: one legacy form dropped (--version prints Cobra's banner instead of the bare version)",
+      "file": "../../tools/winparity/cli.go",
+      "old": "\troot.SetVersionTemplate(\"{{.Version}}\\n\")",
+      "new": ""
+    },
+    {
+      "name": "winparity: completion entrypoint reopened (__complete answers instead of refusing)",
+      "file": "../../tools/winparity/cli.go",
+      "old": "\trefuseCompletionRequests(root)\n",
+      "new": ""
+    }
+  ]
+}

@@ -36,6 +36,7 @@ func dispatchedWtName(t *testing.T, kit, sess string) string {
 	s.replies = happyReplies(t.TempDir())
 	args := []string{longItem, "--root", root, "--prompt-file", filepath.Join(t.TempDir(), "p.md")}
 	if kit == "verifier" {
+		bkSpec(t, root, longItem)
 		args = append(args, "--kit", "verifier", "--model", "gpt-6-astra", "--brief", "spec.md")
 	}
 	if rc := run(args); rc != deskkit.ExitOK {

@@ -1867,7 +1867,7 @@ func main() {
 	// human-stamp corroboration mode below is forge-backed.
 	consumersMode := flag.Bool("consumers", false, "corroborate the consumers: routing claims of the briefs this branch touches against its own diff (exit 1 = a claim is DISPROVED, 2 = the diff could not be taken)")
 	consumersDelivery := flag.String("delivery", "", "--consumers: immutable full delivery commit SHA; requires --brief and --base set to its first parent; evaluates delivered claims and tree, never the working tree")
-	consumersBase := flag.String("base", remoteMainRef, "--consumers: base ref for the three-dot diff; with --brief and no --base/--delivery, a brief the diff does not carry is pinned to the delivery its committed Verification-Table marker records (first parent as base), else COULD-NOT-CHECK")
+	consumersBase := flag.String("base", remoteMainRef, "--consumers: base ref for the three-dot diff; with --brief and no --base/--delivery, a brief outside the diff needs a committed Verification-Table marker or a unique Brief trailer delivery. For post-merge checks pin --delivery and its first-parent --base")
 	consumersBrief := flag.String("brief", "", "brief ID (<stream>/<NN>); optional for --consumers, required for --coverage-replay-at")
 	corroborateMode := flag.Bool("corroborate", false, "check human:<name> stamps against PR reviews/comments for corroboration (requires --pr)")
 	corroboratePRs := flag.String("pr", "", "comma-separated PR numbers (required with --corroborate; with --decision-gate, the PRs to judge)")
@@ -2353,11 +2353,22 @@ func main() {
 	// sub-command; never reads or writes STATUS.md. Exits 1 when the branch diff
 	// DISPROVES a routing claim, 2 when the diff itself could not be taken.
 	if *consumersMode {
+		// Empty expansions must never switch a pinned request to history
+		// inference, a branch diff or an untargeted scan.
+		baseGiven := false
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "base", "delivery", "brief":
+				if f.Value.String() == "" {
+					fmt.Fprintf(os.Stderr, "statusgen: --consumers: COULD-NOT-CHECK: explicit --%s is empty\n", f.Name)
+					exitProcess(2)
+				}
+				baseGiven = baseGiven || f.Name == "base"
+			}
+		})
 		if *consumersDelivery != "" {
 			exitProcess(runDeliveryConsumers(*root, *consumersBase, *consumersBrief, *consumersDelivery))
 		}
-		baseGiven := false
-		flag.Visit(func(f *flag.Flag) { baseGiven = baseGiven || f.Name == "base" })
 		if !baseGiven && *consumersBrief != "" {
 			exitProcess(runConsumersDerived(*root, *consumersBrief))
 		}

@@ -74,7 +74,7 @@ New span lines for service evidence (the span-lines proposal, open decision O1).
 <!-- statusgen:briefs:begin -->
 | # | Brief | Wave | Effort | Status | Verified | Reviewed |
 |---|-------|------|--------|--------|----------|----------|
-| 01 | [PostgreSQL server binaries in the verify-runner image](brief-01-postgresql-server-binaries-in-the-verify-runner-image.md) | 1 | M | todo | — | — |
+| 01 | [PostgreSQL server binaries in the verify-runner image](brief-01-postgresql-server-binaries-in-the-verify-runner-image.md) | 1 | M | implemented | — | — |
 | 02 | [Per-row redaction, origin record and declared-name add-back for admitted rows](brief-02-per-row-redaction-origin-record-and-declared-name-add-back.md) | 1 | L | implemented | — | — |
 | 03 | [Disposable PostgreSQL lane for tagged rows in the witness Job](brief-03-disposable-postgresql-lane-in-the-witness-job.md) | 2 | L | todo | — | — |
 | 04 | [Admit an Env-only acceptance transition for delivered briefs](brief-04-admit-an-env-only-acceptance-transition.md) | 1 | M | todo | — | — |

@@ -1,0 +1,2 @@
+### Fixed
+- `statusgen evidenceverdict` reads a brief's board status only from a brief file that sits at the path asked about. It exits 2 (could-not-check) when that path is a symlink or is reached through a symlinked directory below `--root`, and a symlink that points at a real brief can no longer answer with its own board row in place of the real brief's. A `--root` that is itself spelled through a symlink still resolves.

@@ -113,7 +113,8 @@ RUN set -eux; \
     cd statusgen; \
     go build -trimpath -ldflags "-X main.statusgenVersion=${VERSION}" -o /out/statusgen .
 
-# bugs-gc: its own stdlib-only module (de-housed from the toolkit). No stamp —
+# bugs-gc: its own module (de-housed from the toolkit; Cobra and Viper for its
+# command line, fetched from its go.sum on build). No stamp —
 # the tool carries no version var; the module source is the pin.
 COPY tools/bugs-gc/ ./tools/bugs-gc/
 RUN set -eux; \
