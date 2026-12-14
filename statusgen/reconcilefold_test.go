@@ -220,6 +220,7 @@ func foldMergedPull(n int, briefRef, headSHA string) map[string]any {
 		"number": n, "state": "closed", "body": "Does it.\n\nBrief: " + briefRef + "\n",
 		"merged_at": "2026-10-01T00:00:00Z", "merge_commit_sha": strings.Repeat("a", 40),
 		"head": map[string]any{"sha": headSHA, "ref": "feat/fx"},
+		"base": map[string]any{"ref": "main", "repo": map[string]any{"default_branch": "main"}},
 	}
 }
 
@@ -1033,6 +1034,7 @@ func foldBackfillPull(n int, num string) map[string]any {
 		"number": n, "state": "closed", "body": "Does it, no trailer.\n",
 		"merged_at": "2026-10-01T00:00:00Z", "merge_commit_sha": strings.Repeat("f", 40),
 		"head": map[string]any{"sha": strings.Repeat("9", 40), "ref": "feat/fx-" + num},
+		"base": map[string]any{"ref": "main", "repo": map[string]any{"default_branch": "main"}},
 	}
 }
 
