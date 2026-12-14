@@ -74,6 +74,35 @@ func TestDecisionGateUsesTrackingRepo(t *testing.T) {
 	}
 }
 
+// regression: #8773
+func TestDecisionGateUnlistedTracking(t *testing.T) {
+	s := &stub{}
+	home, root := s.install(t)
+	const unlisted = "example-org/unlisted"
+	registry := strings.Replace(exampleRegistry, "example-org/tracker", unlisted, 1)
+	trk := trackingCheckout(t, registry, "gate: human", "homed-in: "+allowedRepo, "decision-issue: 41")
+	withPortsOnPath(t, goClaimBinary, goDecisionBinary)
+	s.replies = append(happyReplies(filepath.Join(t.TempDir(), "worker-home")),
+		reply{match: goDecisionBinary + " ensure", stdout: "exists: decision issue #41"})
+	mints := recordMint(t, home, nil)
+	forge := &fakeDecisionForge{}
+	useDecisionForge(t, forge)
+
+	err := cmdDispatch([]string{"example-stream/05", "--root", root, "--claim-root", trk,
+		"--brief", exampleBriefRel, "--kit", "worker", "--quiet",
+		"--prompt-file", filepath.Join(t.TempDir(), "p.md")})
+	if err == nil || deskkit.ExitCodeOf(err) != deskkit.ExitRefused ||
+		!strings.Contains(err.Error(), unlisted) || !strings.Contains(err.Error(), stepDecisionGate) {
+		t.Errorf("want a decision-gate refusal naming %s, got %v", unlisted, err)
+	}
+	if len(forge.reads) != 0 {
+		t.Errorf("expected no decision read, got %v", forge.reads)
+	}
+	if len(claimCalls(s)) != 0 || s.ran("deskwt add") || len(*mints) != 0 || len(decisionRepoArg(s)) != 0 {
+		t.Errorf("expected no mint, claim, worktree or decision helper, calls=%v mints=%v", s.calls, *mints)
+	}
+}
+
 // regression: #5525
 // TestDecisionGateUnknownTracking — the tracking alias is named but reserved-unpublished in
 // the registry copy this run read, so the tracking repo is unknown. The gate must never fall

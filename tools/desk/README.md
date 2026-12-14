@@ -4938,11 +4938,10 @@ never named.
 
 ### The superseded lane is two-role, keyed on the token
 
-`deskclose superseded` no longer lets one identity record "my scope landed elsewhere" and
-close on it in the same sitting. The verb reads the identity of the token in use from the
-forge (`viewer { login }` — the one self-identification an App installation token can make;
-REST `/user` refuses integrations) and maps it through the roster's `worker=` / `reviewer=`
-binding. **No flag selects the role.**
+`deskclose superseded` takes its role from the session App and the roster's
+`worker=` and `reviewer=` bindings. **No flag selects the role.** The last visible
+proposal from the configured worker login and numeric account ID stands. A missing
+worker ID pin stops the lane with exit 6 before a proposal or verdict is written.
 
 | Token role | What the verb does | Writes | Closes? |
 |---|---|---|---|
@@ -5173,10 +5172,9 @@ deskdigest --all-repos --post --digest-repo <owner/repo>   # create-or-update th
            [--rulings <path>] [--now <RFC3339>] [--week 2026-W33]
 ```
 
-The read scope is **chosen, never defaulted**: pass `--repos <owner/repo,…>` to name the repos,
-or `--all-repos` to read the roster's whole scan scope. A bare run reads nothing and refuses,
-for the same reason `--post` refuses to default its write target — a probe that picks its own
-targets is a probe nobody aimed.
+Choose repositories from the roster’s `ASSAY_SCAN_REPOS` with `--repos <owner/repo,…>`,
+or use `--all-repos` for the whole list. Each supplied name must match a scan entry exactly.
+A bare run or a list containing an unlisted repository stops before any forge read.
 
 ### Three invariants, and they are why it exists
 
@@ -5559,6 +5557,16 @@ binding, immutability read, closure, attribution, receipts), then prints the pla
 path, branch and record digest and exits 0. It makes no commits-API write and spends no write
 budget. Before #4554 this route parsed `--dry-run` and ignored it, so a dry run committed the
 record for real.
+
+**`deskevidence check <record-file>`** (#8548). The offline pre-check for a hand-written record.
+It runs the same code the landing runs on the record's own bytes: JSON and keys, `brief`, `ts`,
+`outcome`, the run's join keys, `attempts`, `row_results` and row counts, `sha` when present, and,
+for a `verify-fail` or `blocked` record, `blocker_kind`, `blocker_ref` and the wake receipt. It
+reads that file only: no token, forge, admission or write. It stops at the first refusal and
+prints the landing's own message (exit 5; exit 6 when the file cannot be read). A record with no
+`sha` passes and the `sha` is printed as owed, since the record can be written before the Evidence
+commit exists. A pass is **not** a landing verdict: `--dry-run` above remains the route that runs
+every gate, and it needs the admission, the forge and the landed Evidence commit.
 
 **`--remove-superseded <record> --superseded-by <newer>`** (#4823). The sanctioned way a
 verify-outcome record leaves the tree. No gate enforces that: a reviewed pull request that

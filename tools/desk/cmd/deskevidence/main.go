@@ -54,6 +54,7 @@ USAGE:
                [--row <NN> [--row <NN> ...]] [--dry-run] [--acceptance-forge]
   deskevidence <owner/repo> <branch> --outcome-record <local-file> [--outcome-only | --flip-verified]
                [--root <dir>] [--dry-run]
+  deskevidence check <record-file>
   deskevidence flip --root <worktree> --brief <stream>/<NN> --sha <sha> [--base main] [--dry-run]
   deskevidence --version
 
@@ -70,6 +71,9 @@ opt-in, audits receive a noncredential refusal marker, closing stored-login fall
 a decision gate requiring a recorded human ruling remains held because it cannot authenticate.
 Local flip corroboration requires an existing
 verifier session and a proven, authorized repository origin; it never changes roles.
+
+check runs, offline, the gates --outcome-record applies to the record's own bytes, before any
+landing is attempted (` + "`deskevidence check --help`" + `).
 
 A landing refuses a <branch> that already backs a merged change, or a closed one with no
 open change beside it: a finished change's branch is never written again. Cut a branch
@@ -198,6 +202,10 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, flipUsage)
 		return deskkit.ExitOK
 	}
+	if args[0] == "check" && deskkit.HelpOnly(args) {
+		_, _ = fmt.Fprintln(os.Stderr, checkUsage)
+		return deskkit.ExitOK
+	}
 
 	// kill-switch check is the FIRST action of the tool. Guard writes its
 	// own result=disabled audit line and maps to exit 3.
@@ -218,6 +226,15 @@ func run(args []string) int {
 
 	// Running from source (go run / unstamped) is a drift risk — say so loudly.
 	deskkit.WarnIfUnpinned(stderr)
+
+	// `check` (#8548) reads one local file: no audit lock, no write budget, no credential.
+	if args[0] == "check" {
+		err := runCheck(args[1:], stdout)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "deskevidence: "+err.Error())
+		}
+		return deskkit.ExitCodeOf(err)
+	}
 
 	// `flip` (#2074) is a LOCAL commit on a branch — no forge write, so it takes
 	// no audit lock and no write budget; the PR that carries it does.

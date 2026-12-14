@@ -810,3 +810,44 @@ func TestReplyOwnPRByHeadCommit(t *testing.T) {
 		})
 	}
 }
+
+// regression: #8783
+func TestReplyHeadRepository(t *testing.T) {
+	for _, tc := range []struct {
+		name, headRepo       string
+		exactCommit, workpad bool
+		want                 int
+	}{
+		{"fork on matching branch", "other/tracker", false, false, deskkit.ExitRefused},
+		{"fork at matching commit", "other/tracker", true, false, deskkit.ExitRefused},
+		{"unknown on matching branch", "", false, false, deskkit.ExitUnverifiable},
+		{"unknown at matching commit", "", true, true, deskkit.ExitUnverifiable},
+		{"fork workpad", "other/tracker", false, true, deskkit.ExitRefused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := newBaseFixture(t)
+			withEnv(t, work)
+			t.Setenv("FAKEGH_PR_HEAD_REPO", tc.headRepo)
+			if tc.exactCommit {
+				t.Setenv("FAKEGH_PR_HEAD", "feature/held-elsewhere")
+				t.Setenv("FAKEGH_PR_OID", mustGit(t, work, "rev-parse", "HEAD"))
+			}
+			args := []string{"example-org/tracker", "7", "--body-file"}
+			if tc.workpad {
+				swapWorkpadSeams(t, func(deskkit.Forge, deskkit.ForgeRepo, int, string) ([]workpadCandidate, error) {
+					t.Error("unexpected workpad lookup")
+					return nil, nil
+				}, nil)
+				args = append(args, bodyFileWith(t, workpadBody("example@abc1234", "- a step")), "--workpad", "--kind", "mr")
+			} else {
+				args = append(args, bodyFileWith(t, "a plain reply"))
+			}
+			if rc := run(args); rc != tc.want {
+				t.Errorf("exit %d, want %d", rc, tc.want)
+			}
+			if writes := forgeRec(t).writes(); len(writes) != 0 {
+				t.Errorf("expected no writes, got %d", len(writes))
+			}
+		})
+	}
+}

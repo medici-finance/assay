@@ -690,6 +690,36 @@
       "file": "cmd/deskevidence/deskevidence.go",
       "old": "\t\treturn refuseDoneBranch(fresh, fr, branch)\n",
       "new": "\t\treturn nil\n"
+    },
+    {
+      "name": "check skips the record-only gates it shares with the outcome-record landing",
+      "file": "cmd/deskevidence/check.go",
+      "old": "\tshape, err := checkRecordShape(raw, false)\n\tif err != nil {",
+      "new": "\tshape, err := checkRecordShape(raw, false)\n\tif false && err != nil {"
+    },
+    {
+      "name": "check passes a supplied wake receipt the landing refuses",
+      "file": "cmd/deskevidence/check.go",
+      "old": "\t\t\tif err := deskkit.CheckSuppliedReceipt(r); err != nil {",
+      "new": "\t\t\tif err := deskkit.CheckSuppliedReceipt(r); false && err != nil {"
+    },
+    {
+      "name": "check passes a non-pass record whose blocker the landing refuses",
+      "file": "cmd/deskevidence/check.go",
+      "old": "\t\t\tif err := deskkit.CheckNonPassBlocker(r); err != nil {",
+      "new": "\t\t\tif err := deskkit.CheckNonPassBlocker(r); false && err != nil {"
+    },
+    {
+      "name": "check passes a non-pass record missing the run fields the landing requires",
+      "file": "cmd/deskevidence/check.go",
+      "old": "\t\t\tif err := deskkit.CheckWakeV1RunFields(shape.join); err != nil {",
+      "new": "\t\t\tif err := deskkit.CheckWakeV1RunFields(shape.join); false && err != nil {"
+    },
+    {
+      "name": "check passes a short sha the landing refuses",
+      "file": "cmd/deskevidence/check.go",
+      "old": "\t\tif err := checkEvidenceSHA(sha); err != nil {",
+      "new": "\t\tif err := checkEvidenceSHA(sha); false && err != nil {"
     }
   ]
 }
