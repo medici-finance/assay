@@ -359,6 +359,9 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 		return err
 	}
 	defer cleanup()
+	if perr := ac.refusePinnedDraft(landedHead); perr != nil {
+		return perr
+	}
 	closureRef := branch
 	if landedHead != "" {
 		closureRef = landedHead
@@ -458,9 +461,9 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 		}
 		ac.successResult = deskkit.ResultNoop
 		ac.detail = fmt.Sprintf("dry-run: would %s %s on %s via conditional forge write for %s (%s, sha256 %s)", action, target, branch, repoSlug, mode, bodyDig)
-		if _, err := fmt.Fprintf(stdout, "dry-run plan: conditional forge write to %s — %s %s on branch %s (%s for %s), "+
+		if _, err := fmt.Fprintf(stdout, "dry-run plan: conditional forge write to %s — %s %s on %s (%s for %s), "+
 			"authenticated as the verifier App (%s); sha256 %s; no local `git commit` in this plan\n",
-			repoSlug, action, target, branch, mode, wr.Brief, deskkit.RoleAppLoginOrEmpty("verifier"), bodyDig); err != nil {
+			repoSlug, action, target, ac.planBranch(branch, targetRepoPath, commitContent), mode, wr.Brief, deskkit.RoleAppLoginOrEmpty("verifier"), bodyDig); err != nil {
 			return deskkit.Unverifiable("cannot report the outcome landing dry-run plan", err)
 		}
 		return nil
@@ -468,6 +471,11 @@ func cmdOutcomeRecordWrite(localFile, repoSlug, owner, name, branch, root string
 
 	if werr := ac.enterWriteWindow(toolName, repoSlug, 0); werr != nil {
 		return werr
+	}
+
+	// Never write the human-gated base: choose the side-branch lane first (#8550).
+	if ac.draftRoute {
+		return landOutcomeRecordAsChange(fg, fr, repoSlug, branch, targetRepoPath, commitContent, wr.Brief, ac)
 	}
 
 	writeInput.Message = "Evidence: verify-outcome record for " + wr.Brief + ac.attestationTrailer() + commitSuffix
@@ -526,66 +534,20 @@ func checkOutcomeRecordClosure(lintRoot, landedRoot, targetRepoPath string, comm
 }
 
 // landOutcomeRecordAsChange mirrors landEvidenceAsChange for the per-file record shape: on a
-// forge whose default branch takes no direct write (GitLab), the record lands on a new side
-// branch and a draft change is opened from it.
+// base that takes no direct write, the record lands on a new side branch and a draft change is
+// opened from it.
 func landOutcomeRecordAsChange(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug, base, target string, content []byte, brief string, ac *auditCtx) error {
-	dig := deskkit.Sha256Hex(content)
-	side := "evidence/" + sanitizeBranchComponent(filepath.Base(target)) + "-" + dig[:8]
-
 	commitSuffix, oerr := deskkit.OnBehalfOfCommitSuffix("", repoSlug)
 	if oerr != nil {
 		return oerr
 	}
-
-	res, werr := fg.WriteFile(fr, deskkit.WriteFileInput{
+	return landAsDraft(fg, fr, repoSlug, deskkit.WriteFileInput{
 		File:        target,
-		Branch:      side,
+		Branch:      sideBranchFor(target, content),
 		Content:     content,
 		Message:     "Evidence: verify-outcome record for " + brief + ac.attestationTrailer() + commitSuffix,
 		StartBranch: base,
-	})
-	if werr != nil {
-		return werr
-	}
-	if res.DefaultBranchNotWritable {
-		return deskkit.Unverifiable(fmt.Sprintf(
-			"could-not-check: the forge reported side branch %s not directly writable either — the "+
-				"verify-outcome record was NOT landed", side), nil)
-	}
-
-	if reportWriteNoop(res, target, ac) {
-		return nil
-	}
-
-	// CreateHeldDraftChange, never the raw CreateDraftChange — see landEvidenceAsChange (#2254).
-	pr, perr := deskkit.CreateHeldDraftChange(fg, fr, deskkit.DraftChangeInput{
-		Title: "Evidence: " + target,
-		Body: "Verify-outcome record for `" + brief + "`, landed on branch `" + side + "` and opened as a " +
-			"draft change because the default branch `" + base + "` takes no direct write on this forge.\n\n" + ac.attestationRecord(),
-		Head: side,
-		Base: base,
-	})
-	if perr != nil {
-		if pr != nil {
-			ac.detail = fmt.Sprintf("landed %s on %s in %s via %s, but its merge-hold was NOT opened",
-				target, repoSlug, side, draftChangeLabel(pr))
-		}
-		return perr
-	}
-
-	attr, aerr := checkWriteAttribution(fg, fr, res)
-	loc := fmt.Sprintf("change #%d", pr.Number)
-	if pr.URL != "" {
-		loc = pr.URL
-	}
-	ac.detail = fmt.Sprintf("landed %s on %s in %s via draft %s (commit %s) — default branch not directly writable — %s",
-		target, repoSlug, side, loc, res.CommitSHA, attr)
-	if aerr != nil {
-		return aerr
-	}
-	fmt.Fprintf(stdout, "landed %s on %s: %s takes no direct write, so wrote branch %s and opened draft %s (commit %s) — %s\n",
-		target, repoSlug, base, side, loc, res.CommitSHA, attr)
-	return nil
+	}, "Verify-outcome record for `"+brief+"`", "", ac)
 }
 
 // draftChangeLabel names a draft change in an audit detail: "draft change #N" when the forge

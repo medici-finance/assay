@@ -330,8 +330,8 @@ func resolveBriefPath(o dispatchOpts) string {
 }
 
 // resolveBrief resolves --brief ONCE, before anything else reads it, and returns the options with
-// o.brief replaced by the resolved ABSOLUTE path — so every reader (the deliverable resolution, the
-// human-gate detection, the decision script, the write-scope echo) reads the SAME file. briefShown
+// o.brief replaced by the resolved ABSOLUTE path — so the deliverable, pickup and prompt use the
+// same input. A brief-shaped key also selects the canonical record for admission. briefShown
 // keeps the caller's spelling for the prompt when the file sits under --root (the agent's worktree
 // carries it at that relative path); a brief found only under --claim-root is shown by its absolute
 // path in the tracking checkout. A --brief that resolves nowhere is REFUSED here: a dispatch that

@@ -26,7 +26,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -436,7 +435,7 @@ func driftReportPath(root string, generated time.Time) string {
 // path written.
 func writeDriftReport(root, repo string, rows []driftRow, generated time.Time) (path string, err error) {
 	path = driftReportPath(root, generated)
-	if err := os.WriteFile(path, []byte(renderDriftReport(repo, generated, rows)), 0o644); err != nil {
+	if err := writeStreamOutput(root, path, []byte(renderDriftReport(repo, generated, rows))); err != nil {
 		return "", err
 	}
 	return path, nil

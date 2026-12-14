@@ -130,8 +130,8 @@
     {
       "name": "drop the closed-default-branch lane's ExpectedSHA precondition (landEvidenceAsChange's side-branch write is cut from a table that already moved, and the backend's own pre-write probe only ever compares the write to itself \u2014 the round-2 race the direct-write fix left open)",
       "file": "cmd/deskevidence/deskevidence.go",
-      "old": "\t\tStartBranch: base,\n\t\tAppendOnly:  appendOnly,\n\t\tAllowShrink: allowShrink,\n\t\tExpectedSHA: rowScopeSHA,\n\t\tCompanions:  companions,\n\t})",
-      "new": "\t\tStartBranch: base,\n\t\tAppendOnly:  appendOnly,\n\t\tAllowShrink: allowShrink,\n\t\tExpectedSHA: \"\",\n\t\tCompanions:  companions,\n\t})"
+      "old": "\t\tStartBranch: base,\n\t\tAppendOnly:  appendOnly,\n\t\tAllowShrink: allowShrink,\n\t\tExpectedSHA: rowScopeSHA,\n\t\tCompanions:  companions,\n\t},",
+      "new": "\t\tStartBranch: base,\n\t\tAppendOnly:  appendOnly,\n\t\tAllowShrink: allowShrink,\n\t\tExpectedSHA: \"\",\n\t\tCompanions:  companions,\n\t},"
     },
     {
       "name": "disarm the statusgen PROBLEM-diff pre-flight (a landing that introduces a PROBLEM is written anyway)",
@@ -720,6 +720,18 @@
       "file": "cmd/deskevidence/check.go",
       "old": "\t\tif err := checkEvidenceSHA(sha); err != nil {",
       "new": "\t\tif err := checkEvidenceSHA(sha); false && err != nil {"
+    },
+    {
+      "name": "a refused approval read is not judged (a credential that expired mid-audit reads as newly introduced PROBLEM lines, or cancels out of the delta)",
+      "file": "cmd/deskevidence/statusgen.go",
+      "old": "\t\t\tif refusedReadRe.Match(line) {",
+      "new": "\t\t\tif false && refusedReadRe.Match(line) {"
+    },
+    {
+      "name": "the verifier credential life floor is dropped (an aged cached credential is reused and dies during the audits)",
+      "file": "cmd/deskevidence/github.go",
+      "old": "\tdefer deskkit.RequireRoleTokenLife(verifierCredentialLife)()",
+      "new": "\tdefer deskkit.RequireRoleTokenLife(0)()"
     }
   ]
 }

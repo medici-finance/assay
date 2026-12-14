@@ -469,7 +469,9 @@ type prInfo struct {
 	// only once the PR merges (merged_at is null on an open or plain-closed PR), and
 	// merge_commit_sha names the commit that landed. They are additive — every other reader
 	// ignores them — so carrying them here does not change any existing gate.
-	MergedAt       string `json:"merged_at"`
+	MergedAt string `json:"merged_at"`
+	// Merged is the forge's merged flag, read with MergedAt by the hold-until condition (#8391).
+	Merged         bool   `json:"merged"`
 	MergeCommitSHA string `json:"merge_commit_sha"`
 	// Labels are the label NAMES on the PR, read in the SAME payload as Body so the
 	// desk-decided condition's two halves (label and block) come from one read and cannot
