@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"unicode"
 )
 
 // VerifiedStampPattern is the one dated-runner grammar used by all closure adapters.
@@ -28,9 +27,15 @@ func HasHumanReviewer(stamp string) bool {
 	return false
 }
 
+// nameRuneRE matches one letter (\p{L}, the set unicode.IsLetter accepts) or one
+// decimal digit (\p{Nd}, the set unicode.IsDigit accepts). It is a regexp rather
+// than a unicode call because the evaluation library's pure-dependency boundary
+// allows regexp and not unicode.
+var nameRuneRE = regexp.MustCompile(`[\p{L}\p{Nd}]`)
+
 // hasNameRune reports whether name holds at least one letter or digit.
 func hasNameRune(name string) bool {
-	return strings.IndexFunc(name, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0
+	return nameRuneRE.MatchString(name)
 }
 
 // ClosureStructureError retains the underlying parser refusal for CLI projections.

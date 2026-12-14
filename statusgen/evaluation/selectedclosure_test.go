@@ -39,7 +39,7 @@ func TestHumanReviewerNeedsName(t *testing.T) {
 		"human::",
 		"human:-",
 		"human:_",
-		"human:​",
+		"human:\u200B",
 		"reviewed by human: and nobody",
 	} {
 		if HasHumanReviewer(stamp) {
