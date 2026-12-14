@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // VerifiedStampPattern is the one dated-runner grammar used by all closure adapters.
@@ -11,13 +12,25 @@ const VerifiedStampPattern = `^\d{4}-\d{2}-\d{2} \S`
 
 var verifiedStampRE = regexp.MustCompile(VerifiedStampPattern)
 
+// HasHumanReviewer reports whether stamp names a human: some whitespace-separated
+// field is "human:<name>", where <name> is the rest of that field and holds at least
+// one letter or digit. The prefix alone is not a name. A bare "human:", the
+// space-separated "human: alex" (whose "human:" field is bare), and a name made only
+// of punctuation ("human::", "human:-", "human:_") all name nobody and are refused.
+// The prefix test stays case-sensitive and anchored at the start of the field, so
+// "superhuman:x" and "non-human:x" are still not human stamps.
 func HasHumanReviewer(stamp string) bool {
 	for _, tok := range strings.Fields(stamp) {
-		if strings.HasPrefix(tok, "human:") {
+		if name, ok := strings.CutPrefix(tok, "human:"); ok && hasNameRune(name) {
 			return true
 		}
 	}
 	return false
+}
+
+// hasNameRune reports whether name holds at least one letter or digit.
+func hasNameRune(name string) bool {
+	return strings.IndexFunc(name, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0
 }
 
 // ClosureStructureError retains the underlying parser refusal for CLI projections.

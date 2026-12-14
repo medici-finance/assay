@@ -1,0 +1,2 @@
+### Fixed
+- `statusgen`: a `human:` stamp now has to name someone. A bare `human:`, the space-split `human: alex`, and a punctuation-only name such as `human::` no longer count as human authority on the deploy gate (`authority:`, `rollback-approver:`), the design-approval `decided-by:`, the human-gate and irreversible done checks, point quality, or the verified-outcome closure check. Every `human:<name>` form accepted before still passes.

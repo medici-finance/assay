@@ -198,6 +198,18 @@ func TestDesignGateRegisterShape(t *testing.T) {
 		}
 	})
 
+	// regression: #2282 — decided-by reads the same human-authority predicate as the
+	// deploy gate, so a bare prefix or a punctuation-only name names nobody.
+	t.Run("BareHumanDecidedByFlagged", func(t *testing.T) {
+		for _, v := range []string{"human:", "human: ada", "human::"} {
+			root := t.TempDir()
+			write(t, root, "DR-bare-human-signed.md", "---\nid: DR-bare-human-signed\ndate: \"2026-09-10\"\ntitle: t\nconsequence: major\ndecided-by: \""+v+"\"\nalternatives: [\"a\"]\naccepted: [\"c\"]\n---\nbody\n")
+			if !hasProblem(decisionRegisterProblems(root), "decided-by", "must name a human") {
+				t.Errorf("decided-by %q names nobody and must be flagged", v)
+			}
+		}
+	})
+
 	t.Run("NoAlternativesFlagged", func(t *testing.T) {
 		root := t.TempDir()
 		write(t, root, "DR-no-alternatives.md", "---\nid: DR-no-alternatives\ndate: \"2026-09-10\"\ntitle: t\nconsequence: major\ndecided-by: \"human:ada\"\nalternatives: []\naccepted: [\"c\"]\n---\nbody\n")
