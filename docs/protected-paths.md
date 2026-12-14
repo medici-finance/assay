@@ -202,11 +202,18 @@ the edit is declared as a transition (#7870). A declared transition raises the
 brief-v2 `version:` by exactly one, and the pull request body carries the decision
 issue's marker line for that brief, `<!-- acceptance-transition: <brief path> -->`.
 An edit that returns the section byte-for-byte, with `version:` equal, to the
-accepted state passes without one. The accepted state is the delivery or the last
-link; the state before the latest link also passes, so a declined link can be
-backed out. A return to any older table, such as the delivered one after a later
-link, is refused. The check is keyed on the board row, not the path: a pull request
-that adds, removes or moves a delivered row's brief file is refused. The check reads the pull request event and the merge-base history.
+accepted state passes without one. The accepted state is the latest delivery (a
+row demoted and delivered again anchors on the re-delivery) or the last link; the
+state before the latest link also passes, so a declined link can be backed out.
+Whether a link was approved is a forge fact this check cannot see, so after a
+single link the delivered table is still reachable this way; the post-merge checks
+below judge it. A return two or more links back is refused. The check is keyed on
+the board row, not the path: a pull request that adds, removes or moves a
+delivered row's brief file is refused, except an approved archive move of an
+unchanged file (the same blob) to the stream's `done/` directory or with the whole
+stream to `docs/archive/<stream>/`. A move that also edits the file is refused, and
+an archived brief's Verify table is guarded like any other. Non-regular brief files
+fail closed. The check reads the pull request event and the merge-base history.
 It fails closed when either cannot be read, so the lint job needs full history
 (`fetch-depth: 0`). Outside a pull request it does nothing. Passing it does not
 approve anything. The human approval names the merged amendment commit, so it

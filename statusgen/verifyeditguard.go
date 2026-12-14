@@ -22,14 +22,16 @@ import (
 //
 // This rule runs only on a pull_request event. It is keyed on the board row:
 // a pull request that adds, removes or moves the brief file of a row delivered
-// at the merge-base is refused. For every brief file the pull request changes
+// at the merge-base is refused, except an approved archive move of an
+// unchanged file (verifyEditArchived). A delivered row's brief file that is
+// not a regular file fails closed. For every brief file the pull request changes
 // whose board row at the merge-base is delivered
 // (implemented, verified or done), it compares the Verify section at the
 // merge-base with the section at HEAD. A changed section passes when it is
 // either:
 //
 //   - a byte-identical return, version equal, to the accepted state: the
-//     delivery or the last link, or the state before the latest link so a
+//     latest delivery or the last link, or the state before the latest link so a
 //     declined link can be backed out (verifyEditAccepted; the round trip
 //     docs/protected-paths.md already allows), or
 //   - a declared transition: the brief-v2 `version:` goes up by exactly one AND
@@ -87,9 +89,49 @@ func verifyEditPRFromEvent() (pr verifyEditPR, on bool, why string) {
 	return pr, true, ""
 }
 
-// verifyEditBriefRe matches a stream brief file, capturing the stream
-// directory and the brief number the board row carries.
-var verifyEditBriefRe = regexp.MustCompile(`^docs/streams/([^/]+)/brief-([0-9]+[a-z]?)(?:-[^/]*)?\.md$`)
+// verifyEditBriefRe matches a brief file in each place a board row's brief
+// may live (spec/reader-capabilities-v1.md): docs/streams/<stream>/, its
+// done/ archive, and the whole-stream archive docs/archive/<stream>/ (with its
+// own done/). It captures the area, the stream, the done/ level and the brief
+// number the board row carries.
+var verifyEditBriefRe = regexp.MustCompile(`^docs/(streams|archive)/([^/]+)/(done/)?brief-([0-9]+[a-z]?)(?:-[^/]*)?\.md$`)
+
+// verifyEditPlace is where a brief file lives: its row and its archive level
+// (0 the stream, 1 the stream's done/, 2 the archived stream, 3 its done/).
+type verifyEditPlace struct {
+	stream, num string
+	level       int
+}
+
+// verifyEditWhere parses rel as a brief file; ok is false for any other path.
+func verifyEditWhere(rel string) (p verifyEditPlace, ok bool) {
+	m := verifyEditBriefRe.FindStringSubmatch(rel)
+	if m == nil {
+		return p, false
+	}
+	p = verifyEditPlace{stream: m[2], num: m[4]}
+	if m[1] == "archive" {
+		p.level += 2
+	}
+	if m[3] != "" {
+		p.level++
+	}
+	return p, true
+}
+
+// verifyEditArchives reports whether moving src to dst is an approved archive
+// move (spec/reader-capabilities-v1.md; precedent #827): the same row and the
+// same file name, one or more levels further archived — the stream's done/,
+// or the whole stream under docs/archive/.
+func verifyEditArchives(src, dst string) bool {
+	a, okA := verifyEditWhere(src)
+	b, okB := verifyEditWhere(dst)
+	return okA && okB && a.stream == b.stream && a.num == b.num &&
+		path.Base(src) == path.Base(dst) && b.level > a.level && !(a.level == 1 && b.level == 2)
+}
+
+// verifyEditRegular reports whether a tree mode is a regular file's.
+func verifyEditRegular(mode string) bool { return mode == "100644" || mode == "100755" }
 
 // verifyEditDelivered reports whether a board status is delivered: the brief's
 // Verify table is then the accepted one.
@@ -161,8 +203,9 @@ func (v verifyEditRepo) objects(commits []string, rel string) (map[string]evalua
 	return out, nil
 }
 
-// changed lists the stream-root-relative paths under docs/streams that differ
-// between base and head; renames are not detected, so a move lists both ends.
+// changed lists the stream-root-relative paths under docs/streams and
+// docs/archive that differ between base and head; renames are not detected,
+// so a move lists both ends.
 func (v verifyEditRepo) changed(base, head string) ([]string, error) {
 	names, ok := v.r.DiffNames(base, head)
 	if !ok {
@@ -170,15 +213,15 @@ func (v verifyEditRepo) changed(base, head string) ([]string, error) {
 	}
 	var out []string
 	for _, n := range names {
-		if rel, in := strings.CutPrefix(n, v.prefix); in && strings.HasPrefix(rel, "docs/streams/") {
+		if rel, in := strings.CutPrefix(n, v.prefix); in && (strings.HasPrefix(rel, "docs/streams/") || strings.HasPrefix(rel, "docs/archive/")) {
 			out = append(out, rel)
 		}
 	}
 	return out, nil
 }
 
-// rowFiles lists the brief files bound to row stream/num at commit: every
-// docs/streams/<stream>/brief-<num>[-*].md there, sorted.
+// rowFiles lists the brief files bound to row stream/num at commit, in every
+// place verifyEditBriefRe names, sorted.
 func (v verifyEditRepo) rowFiles(commit, stream, num string) ([]string, error) {
 	all := v.r.TreeFiles(commit)
 	if all == nil {
@@ -187,12 +230,75 @@ func (v verifyEditRepo) rowFiles(commit, stream, num string) ([]string, error) {
 	var files []string
 	for _, n := range all {
 		rel, in := strings.CutPrefix(n, v.prefix)
-		if m := verifyEditBriefRe.FindStringSubmatch(rel); in && m != nil && m[1] == stream && m[2] == num {
+		if p, ok := verifyEditWhere(rel); in && ok && p.stream == stream && p.num == num {
 			files = append(files, rel)
 		}
 	}
 	sort.Strings(files)
 	return files, nil
+}
+
+// irregular returns the first of files that is not a regular file at commit
+// (a symbolic link or a submodule), "" when every one is regular.
+func (v verifyEditRepo) irregular(commit string, files []string) (string, error) {
+	entries, ok := v.r.TreeModes(commit)
+	if !ok {
+		return "", fmt.Errorf("the tree of %s could not be listed", shortSHA(commit))
+	}
+	modes := make(map[string]string, len(entries))
+	for _, e := range entries {
+		modes[e.Path] = e.Mode
+	}
+	for _, f := range files {
+		if !verifyEditRegular(modes[v.prefix+f]) {
+			return f, nil
+		}
+	}
+	return "", nil
+}
+
+// rowStatus reads row stream/num's board status at commit from the stream's
+// README, or from the archived stream's README when the stream has none.
+func (v verifyEditRepo) rowStatus(commit, stream, num string) (string, bool, error) {
+	for _, dir := range []string{"streams", "archive"} {
+		got, err := v.objects([]string{commit}, path.Join("docs", dir, stream, "README.md"))
+		if err != nil {
+			return "", false, err
+		}
+		if o, found := got[commit]; found {
+			st, row := verifyEditRowStatus(o.Content, stream, num)
+			return st, row, nil
+		}
+	}
+	return "", false, nil
+}
+
+// archived reports whether head holds every base file of a row only at an
+// approved archive place (verifyEditArchives), each byte-identical: the same
+// blob id. Any edit, extra file or other destination does not pass.
+func (v verifyEditRepo) archived(base, head string, was, now []string) (bool, error) {
+	if len(was) == 0 || len(was) != len(now) {
+		return false, nil
+	}
+	var specs []string
+	for i := range was {
+		if !verifyEditArchives(was[i], now[i]) {
+			return false, nil
+		}
+		specs = append(specs, base+":"+v.prefix+was[i], head+":"+v.prefix+now[i])
+	}
+	got, ok := v.r.CatObjects(specs)
+	if !ok {
+		return false, fmt.Errorf("the moved brief files could not be read")
+	}
+	for i := 0; i < len(specs); i += 2 {
+		a, okA := got[specs[i]]
+		b, okB := got[specs[i+1]]
+		if !okA || !okB || a.Type != "blob" || a.OID != b.OID {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // verifyEditState is one revision of a brief as the guard compares it: the
@@ -241,7 +347,9 @@ func verifyEditRowStatus(raw []byte, stream, num string) (status string, ok bool
 // state; a change that restores the state before the latest link backs that
 // link out (a declined approval). Whether a link was approved is a forge
 // fact, so the state before the latest link stays reachable too: a declined
-// link can be reverted, and a return to anything older does not pass. Any
+// link can be reverted, and a return two or more links back does not pass.
+// After a single link the state before it is the delivery, so offline the
+// delivered table stays reachable; the post-merge checks judge it. Any
 // other change is an unlinked span and moves nothing. A re-baseline
 // descriptor feeds this function a different history[0]; it needs no second
 // notion of "accepted".
@@ -266,8 +374,10 @@ func verifyEditAccepted(history []verifyEditState) []verifyEditState {
 	return links
 }
 
-// history reads what verifyEditAccepted takes: rel at the first first-parent
-// commit up to base where row stream/num reads delivered, then rel at each
+// history reads what verifyEditAccepted takes: rel at the latest delivery —
+// the first commit of the run of first-parent commits ending at base where
+// row stream/num reads delivered, so a demote and re-delivery re-anchors
+// (F1b) — then rel at each
 // later first-parent commit up to base that changed it. One listing of the
 // stream directory per first-parent commit and one batch per blob set; the
 // walk runs only for a delivered section the pull request changes undeclared.
@@ -312,16 +422,19 @@ func (v verifyEditRepo) history(base, stream, num, rel string) ([]verifyEditStat
 	if !ok {
 		return nil, fmt.Errorf("the stream README history could not be read")
 	}
-	delivery := -1
-	for i := range fps {
-		if o, found := boards[at[i].readme]; found {
-			if st, row := verifyEditRowStatus(o.Content, stream, num); row && verifyEditDelivered(st) {
-				delivery = i
-				break
-			}
+	delivered := func(i int) bool {
+		o, found := boards[at[i].readme]
+		if !found {
+			return false
 		}
+		st, row := verifyEditRowStatus(o.Content, stream, num)
+		return row && verifyEditDelivered(st)
 	}
-	if delivery < 0 {
+	delivery := len(fps)
+	for delivery > 0 && delivered(delivery-1) {
+		delivery--
+	}
+	if delivery == len(fps) {
 		return nil, fmt.Errorf("no first-parent commit up to %s shows %s/%s delivered", shortSHA(base), stream, num)
 	}
 	if at[delivery].brief == "" {
@@ -390,20 +503,19 @@ func verifyEditGuardProblems(root string) []string {
 	seen := map[rowKey]bool{}
 	var keys []rowKey
 	for _, rel := range names {
-		if m := verifyEditBriefRe.FindStringSubmatch(rel); m != nil && !seen[rowKey{m[1], m[2]}] {
-			seen[rowKey{m[1], m[2]}] = true
-			keys = append(keys, rowKey{m[1], m[2]})
+		if p, ok := verifyEditWhere(rel); ok && !seen[rowKey{p.stream, p.num}] {
+			seen[rowKey{p.stream, p.num}] = true
+			keys = append(keys, rowKey{p.stream, p.num})
 		}
 	}
 	var problems []string
 	for _, k := range keys {
 		id := k.stream + "/" + k.num
-		boards, err := v.objects([]string{base}, path.Join("docs", "streams", k.stream, "README.md"))
+		status, row, err := v.rowStatus(base, k.stream, k.num)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("verify-edit guard (#7870): %s: %v — failing closed", id, err))
 			continue
 		}
-		status, row := verifyEditRowStatus(boards[base].Content, k.stream, k.num)
 		if !row || !verifyEditDelivered(status) {
 			continue // not delivered at the base: its table is not yet accepted
 		}
@@ -417,15 +529,34 @@ func verifyEditGuardProblems(root string) []string {
 			problems = append(problems, fmt.Sprintf("verify-edit guard (#7870): %s: the brief files could not be listed (%v) — failing closed", id, err))
 			continue
 		}
-		if !slices.Equal(was, now) {
-			problems = append(problems, fmt.Sprintf("docs/streams/%s: this pull request adds, removes or moves the brief file of %s, which the board shows %s at the merge-base %s (merge-base %q, head %q). The accepted Verify table and every acceptance transition are bound to the delivered file's path, so the guard cannot judge a moved table; restore the file at its merge-base path (docs/protected-paths.md#explicit-human-approved-acceptance-transitions)",
-				k.stream, id, status, shortSHA(base), was, now))
+		odd, err := v.irregular(base, was)
+		if err == nil && odd == "" {
+			odd, err = v.irregular(head, now)
+		}
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("verify-edit guard (#7870): %s: %v — failing closed", id, err))
 			continue
 		}
-		for _, rel := range was {
-			if p := v.fileProblem(base, head, pr.Body, k.stream, k.num, rel, status); p != "" {
-				problems = append(problems, p)
+		if odd != "" {
+			problems = append(problems, fmt.Sprintf("verify-edit guard (#7870): %s: the brief file %s of a row the board shows %s is not a regular file, so its Verify table cannot be judged — failing closed", id, odd, status))
+			continue
+		}
+		if slices.Equal(was, now) {
+			for _, rel := range was {
+				if p := v.fileProblem(base, head, pr.Body, k.stream, k.num, rel, status); p != "" {
+					problems = append(problems, p)
+				}
 			}
+			continue
+		}
+		moved, err := v.archived(base, head, was, now)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("verify-edit guard (#7870): %s: %v — failing closed", id, err))
+			continue
+		}
+		if !moved {
+			problems = append(problems, fmt.Sprintf("docs/streams/%s: this pull request adds, removes or moves the brief file of %s, which the board shows %s at the merge-base %s (merge-base %q, head %q). The accepted Verify table and every acceptance transition are bound to the delivered file's path, so the guard cannot judge a moved table; restore the file at its merge-base path, or archive it unchanged (docs/protected-paths.md#explicit-human-approved-acceptance-transitions)",
+				k.stream, id, status, shortSHA(base), was, now))
 		}
 	}
 	sort.Strings(problems)
