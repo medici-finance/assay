@@ -85,7 +85,7 @@ roll remains a separate downstream job under its own existing identity.
    script is a `root:root` regular file, executable, with no set-user-id or
    set-group-id bit, that neither its group nor others can write, and,
    executed directly with no argument, prints its usage and exits 2. It runs
-   the row tools `jq`, `shellcheck`, `tmux` and `yq` from `PATH`, so a release
+   the row tools `jq`, `shellcheck`, `tmux`, `yq` and `rg` from `PATH`, so a release
    whose runner lacks one stops before any push; `yq --version` must also name
    mikefarah, since rows reject any other program called `yq`. The probe
    prints Python and distribution versions into the release build log. It uses
@@ -286,6 +286,13 @@ cover them; their risk summary (publisher, exact versions and release dates, per
 persistence, transitive packages) is recorded on #4771. The `jq` pin is a
 `bookworm-security` version, which the archive drops once superseded, so that build fails
 closed and needs a reviewed pin update sooner than the others.
+`ripgrep=13.0.0-4+b2` is one more direct Debian pin in the same block, added because many
+Verify rows end with an `rg -q` named-PASS guard that exits 127 in a runner without it
+([issue 4811](https://github.com/medici-finance/assay/issues/4811)). It installs only
+`/usr/bin/rg` (plus completions and docs), has no maintainer scripts, and pulls in no package
+the base image does not already ship on `linux/amd64` or `linux/arm64`; its risk summary is
+recorded on #8867. `check.py` runs `rg -q` on a go test PASS line, and
+`verifyrunner_rg_test.go` holds the pin and the probe in place.
 `yq` is not a Debian package: bookworm's `yq` is a different program. The Dockerfile
 fetches mikefarah yq's static release binary over https, checks it against a per-architecture
 sha256 pin (amd64 and arm64) before installing it root-owned at `/usr/local/bin/yq`, and

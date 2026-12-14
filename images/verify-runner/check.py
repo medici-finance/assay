@@ -89,7 +89,8 @@ for name in ENTRYPOINTS:
 # expression and shellcheck lints a clean script from stdin; tmux only reports
 # its version, since starting a server needs more than this fence allows. yq
 # (#5531) converts YAML from stdin to compact JSON, and its version line must
-# name mikefarah: rows reject any other program called yq.
+# name mikefarah: rows reject any other program called yq. rg (#4811) runs the
+# `rg -q -- '^--- PASS: '` guard Verify rows end with, on a go test PASS line.
 # name: (probe args, probe stdin, expected stdout or None, version args).
 ROW_TOOLS = {
     'jq': (['-n', '-c', '{"sum": (1 + 1)}'], b'', b'{"sum":2}\n', ['--version']),
@@ -97,6 +98,8 @@ ROW_TOOLS = {
                    ['--version']),
     'tmux': (['-V'], b'', None, ['-V']),
     'yq': (['-o=json', '-I=0', '.'], b'nodes: [example]\n', b'{"nodes":["example"]}\n',
+           ['--version']),
+    'rg': (['-q', '--', '^--- PASS: TestProbe '], b'--- PASS: TestProbe (0.00s)\n', b'',
            ['--version']),
 }
 # A version line each tool must carry, where another program can take its name.
