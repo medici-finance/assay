@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -328,5 +329,58 @@ func TestRebaselineThenTransition(t *testing.T) {
 	f.descriptor = lines[0] + "\n" + lines[2]
 	if _, why := f.plan(t); why == "" {
 		t.Fatal("chain without the re-baseline admitted the unbumped edit")
+	}
+}
+
+// regression: #8881
+// TestRebaselineNoReturn: after a re-baseline, the table before it is no
+// longer an accepted state. The planner refuses a brief whose table returned
+// to the delivered one, and the Verify-edit guard's walk (#8876) starts at the
+// re-baselining commit, so its first accepted state is the re-baselined table
+// and the delivered table is not reachable from it.
+func TestRebaselineNoReturn(t *testing.T) {
+	for _, merge := range []bool{false, true} {
+		t.Run(fmt.Sprint("merge", merge), func(t *testing.T) {
+			f := rbFixtureAt(t, merge)
+			raw, err := os.ReadFile(f.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fps := strings.Fields(gitOutT(t, f.root, "rev-list", "--first-parent", "--reverse", "HEAD"))
+			delivery, rebase := slices.Index(fps, f.delivery), slices.Index(fps, f.rebase)
+			if delivery < 0 || rebase <= delivery {
+				t.Fatalf("fixture history %v", fps)
+			}
+			withLine := strings.Replace(string(raw), "Historical result retained.\n", "Historical result retained.\n\n"+f.descriptor+"\n", 1)
+			start, why := rebaselineHistoryStart(fps, delivery, []byte(withLine))
+			if why != "" || start != rebase {
+				t.Fatalf("guard walk starts at %d (%q), want the re-baselining commit %d", start, why, rebase)
+			}
+			at := func(c string) string {
+				v, _ := briefSectionsOf(gitOutT(t, f.root, "show", c+":"+vfBriefRel))
+				return v
+			}
+			if first := at(fps[start]); first == at(f.delivery) || !strings.Contains(first, "true && true") {
+				t.Fatalf("the guard's first accepted state is still the delivered table:\n%s", first)
+			}
+			if start, why := rebaselineHistoryStart(fps, delivery, raw); why != "" || start != delivery {
+				t.Fatalf("without a line the walk starts at the delivery: %d %q", start, why)
+			}
+			stray := strings.Replace(withLine, "commit="+f.rebase, "commit="+f.base, 1)
+			if start, why := rebaselineHistoryStart(fps, delivery, []byte(stray)); start != -1 || !strings.Contains(why, "not on the first-parent history after the delivery") {
+				t.Fatalf("a re-baseline before the delivery was followed: %d %q", start, why)
+			}
+			twice := strings.Replace(withLine, f.descriptor, f.descriptor+"\n"+strings.SplitN(f.descriptor, "\n", 2)[1], 1)
+			if start, why := rebaselineHistoryStart(fps, delivery, []byte(twice)); start != -1 || why == "" {
+				t.Fatalf("a duplicated line was followed: %d %q", start, why)
+			}
+
+			// The planner: the table returned to the delivered one refuses.
+			f.write(t, strings.Replace(string(raw), "| 2 | `true && true` |", "| 2 | `true` |", 1))
+			vfCommit(t, f.root, vfMailHuman)
+			if _, why := f.plan(t); !strings.Contains(why, "differs from the re-baselined delivery") {
+				t.Fatalf("a return to the pre-re-baseline table was admitted: %q", why)
+			}
+		})
 	}
 }

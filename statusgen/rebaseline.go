@@ -70,6 +70,35 @@ func rebaselineCommit(evidence string) string {
 	return mark.commit
 }
 
+// rebaselineHistoryStart is the one call a Verify-edit guard makes to start
+// its accepted-state walk (#8876). fps is the first-parent history oldest
+// first, delivery the index of the delivering commit in it, and brief the
+// brief file's bytes at the guard's base. Without a Re-Baseline line the walk
+// starts at the delivery. With one, it starts at the re-baselining commit, so
+// the pre-re-baseline table is no longer an accepted state; the commit must
+// sit on fps after the delivery. A malformed line, or a commit not found
+// there, fails closed. The guard reads coordinates only: crediting the
+// re-baseline still needs the planner's corroboration.
+func rebaselineHistoryStart(fps []string, delivery int, brief []byte) (int, string) {
+	if delivery < 0 || delivery >= len(fps) {
+		return -1, "re-baseline: the delivery is not on the first-parent history"
+	}
+	_, evidence := briefSectionsOf(string(brief))
+	mark, present, why := rebaselineLine(evidence)
+	switch {
+	case why != "":
+		return -1, why
+	case !present:
+		return delivery, ""
+	}
+	for i := delivery + 1; i < len(fps); i++ {
+		if fps[i] == mark.commit {
+			return i, ""
+		}
+	}
+	return -1, "re-baseline: commit " + shortSHA(mark.commit) + " is not on the first-parent history after the delivery"
+}
+
 // approvalAuthority resolves the brief's repository and repository-relative
 // path for an approval payload. path must be absolute.
 func approvalAuthority(path string) (repo, rel, why string) {
