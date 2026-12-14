@@ -1473,8 +1473,10 @@ func isSectionHeading(l string) bool { return briefdoc.IsSection(l) }
 func evidenceHasContent(section string) bool { return briefdoc.HasContent(section) }
 
 // hasHumanReviewer reports whether a Reviewed-column value names a human — a
-// whitespace-separated token with the "human:" prefix (e.g. "human:alex"). A tag
-// that merely contains the substring (e.g. "superhuman:x") does NOT count.
+// whitespace-separated token with the "human:" prefix and a name after it that
+// starts with ASCII [0-9A-Za-z_] (e.g. "human:alex"). A tag that merely contains the
+// substring (e.g. "superhuman:x") does NOT count, and neither does the prefix with
+// no name ("human:") or a name the stamp parser cannot read ("human::").
 func hasHumanReviewer(reviewed string) bool { return evaluation.HasHumanReviewer(reviewed) }
 
 // verifyTableHasRow reports whether a `## Verify` section body contains at least

@@ -24,6 +24,14 @@ type pagedOpenChanges struct {
 	body     int  // bytes of filler in each change body (a heavy page); 0 serves an empty body
 	fault    func(i int, first int) string
 	requests []string // "first/after" per request
+	sameHead string   // non-empty: every change is on this one head branch
+}
+
+func (f *pagedOpenChanges) headOf(num int) string {
+	if f.sameHead != "" {
+		return f.sameHead
+	}
+	return fmt.Sprintf("b%d", num)
 }
 
 func (f *pagedOpenChanges) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -97,16 +105,23 @@ func (f *pagedOpenChanges) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if f.onePage {
 		first, start = f.n+1, 0
 	}
-	end := min(start+first, f.n)
+	// The served population, newest first, narrowed by head branch as the forge narrows it.
+	var nums []int
+	for num := f.n; num > 0; num-- {
+		if want, ok := req.Variables["head"].(string); !ok || want == f.headOf(num) {
+			nums = append(nums, num)
+		}
+	}
+	end := min(start+first, len(nums))
 	nodes := []any{}
 	for i := start; i < end; i++ {
-		num := f.n - i // newest first
+		num := nums[i]
 		head := fmt.Sprintf("%040x", num)
 		nodes = append(nodes, map[string]any{
 			"number": num, "title": fmt.Sprintf("change %d", num), "state": "OPEN", "isDraft": num%2 == 0,
 			"body":       strings.Repeat("x", f.body),
 			"author":     map[string]any{"login": "ada", "__typename": "User"},
-			"headRefOid": head, "headRefName": fmt.Sprintf("b%d", num), "baseRefName": "main",
+			"headRefOid": head, "headRefName": f.headOf(num), "baseRefName": "main",
 			"labels":  map[string]any{"nodes": []any{map[string]any{"name": "l" + strconv.Itoa(num%3)}}},
 			"reviews": map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": []any{map[string]any{"databaseId": num, "author": map[string]any{"login": "rev", "__typename": "Bot", "databaseId": 9}, "state": "APPROVED", "commit": map[string]any{"oid": head}, "body": "ok", "submittedAt": "2026-11-01T00:00:00Z"}}},
 			"commits": map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{"oid": head, "committedDate": "2026-10-31T00:00:00Z"}}}},
@@ -116,7 +131,7 @@ func (f *pagedOpenChanges) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
 		"visibility": "PUBLIC",
 		"pullRequests": map[string]any{
-			"pageInfo": map[string]any{"hasNextPage": end < f.n, "endCursor": strconv.Itoa(end)},
+			"pageInfo": map[string]any{"hasNextPage": end < len(nums), "endCursor": strconv.Itoa(end)},
 			"nodes":    nodes,
 		},
 	}}})
