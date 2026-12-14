@@ -43,7 +43,7 @@ func openOutputDir(anchor, relative string, homes ...os.FileInfo) (*os.Root, err
 	}
 	anchorInfo, err := current.Stat(".")
 	if err != nil || insideHome(anchorInfo) {
-		current.Close()
+		_ = current.Close()
 		return nil, fmt.Errorf("base-log must be outside the admitted and baseline history homes")
 	}
 	for _, part := range strings.Split(relative, string(filepath.Separator)) {
@@ -52,26 +52,26 @@ func openOutputDir(anchor, relative string, homes ...os.FileInfo) (*os.Root, err
 		}
 		before, err := current.Lstat(part)
 		if err != nil {
-			current.Close()
+			_ = current.Close()
 			return nil, err
 		}
 		if before.Mode()&os.ModeSymlink != 0 || !before.IsDir() {
-			current.Close()
+			_ = current.Close()
 			return nil, fmt.Errorf("output parent must contain only real directories")
 		}
 		if insideHome(before) {
-			current.Close()
+			_ = current.Close()
 			return nil, fmt.Errorf("base-log must be outside the admitted and baseline history homes")
 		}
 		next, err := current.OpenRoot(part)
 		if err != nil {
-			current.Close()
+			_ = current.Close()
 			return nil, err
 		}
 		after, err := next.Stat(".")
-		current.Close()
+		_ = current.Close()
 		if err != nil || !os.SameFile(before, after) {
-			next.Close()
+			_ = next.Close()
 			return nil, fmt.Errorf("output parent changed while opening")
 		}
 		current = next
