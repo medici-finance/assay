@@ -291,7 +291,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | tool-refactoring | 01 [exec:strong] | implemented | 4720 | 5 | 23d | worker | fix, cite medici-finance/assay#1702 | — | — |
 | forge-neutral | 49 [exec:strong] | implemented | 4280 | 4 | 29d | worker | fix, cite medici-finance/assay#5564 | — | — |
 | forge-neutral | 04 [exec:strong] | implemented | 3780 | 3 | 29d | worker | fix, cite medici-finance/assay#1281 | — | — |
-| tool-refactoring | 03 [exec:strong] | implemented | 3720 | 3 | 22d | worker | fix, cite medici-finance/assay#7389 | — | — |
+| tool-refactoring | 03 [exec:strong] | implemented | 3720 | 3 | 23d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | tool-refactoring | 06 [exec:strong] | implemented | 3230 | 2 | 23d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | tool-refactoring | 05 [exec:strong] | implemented | 3220 | 2 | 22d | worker | fix, cite medici-finance/assay#7389 | — | — |
 | cell-api | 09 [exec:strong] | implemented | 2780 | 3 | 29d | worker | fix, cite medici-finance/assay#7161 | — | — |
@@ -311,7 +311,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | windows-port | 15 [exec:strong] | implemented | 1780 | 1 | 29d | worker | fix, cite medici-finance/assay#7770 | — | — |
 | desk-tools | 34 [exec:strong] | implemented | 1720 | 1 | 22d | worker | fix, cite medici-finance/assay#7658 | — | — |
 | desk-tools | 61 [exec:strong] | implemented | 1660 | 1 | 17d | worker | fix, cite medici-finance/assay#6978 | — | — |
-| desktools-v2 | 48 [exec:strong] | implemented | 1500 | 1 | 17h | worker | fix, cite medici-finance/assay#6811 | — | — |
+| desktools-v2 | 48 [exec:strong] | implemented | 1500 | 1 | 18h | worker | fix, cite medici-finance/assay#6811 | — | — |
 | desk-supervision | 08 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#2816 | — | — |
 | desk-supervision | 36 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#4823 | — | — |
 | desk-tools | 01 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#1546 | — | — |
@@ -321,7 +321,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 28 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#1735 | — | — |
 | desk-tools | 31 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#1927 | — | — |
 | desk-tools | 36 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#2688 | — | — |
-| desk-tools | 56 [exec:strong] | implemented | 1280 | 0 | 28d | worker | fix, cite medici-finance/assay#6659 | — | — |
+| desk-tools | 56 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#6659 | — | — |
 | desktools-v2 | 13 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#4823 | — | — |
 | desktools-v2 | 74 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#5014 | — | — |
 | forge-gitlab | 18 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#5782 | — | — |
@@ -330,7 +330,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 68 [exec:strong] | implemented | 1200 | 0 | 21d | worker | fix, cite medici-finance/assay#7568 | — | — |
 | desk-tools | 33 [exec:strong] | implemented | 1190 | 0 | 19d | worker | fix, cite medici-finance/assay#1927 | — | — |
 | desk-containers | 41 [exec:strong] | implemented | 1100 | 0 | 10d | worker | fix, cite medici-finance/assay#8389 | — | — |
-| statusgen | 46 [exec:strong] | implemented | 1010 | 0 | 42h | worker | fix, cite medici-finance/assay#8825 | — | — |
+| statusgen | 46 [exec:strong] | implemented | 1010 | 0 | 43h | worker | fix, cite medici-finance/assay#8825 | — | — |
 
 ### Environment-blocked (37)
 
@@ -439,7 +439,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 17 [exec:strong] | implemented | 2280 | 0 | 29d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 14 [exec:strong] | implemented | 2280 | 2 | 29d | verify-desk | triage, then re-bucket | — | — |
 | verifyrun-services | 02 [exec:strong] | implemented | 2070 | 2 | 8d | verify-desk | triage, then re-bucket | — | — |
-| verifyrun-services | 01 [exec:strong] | implemented | 2000 | 2 | 17h | verify-desk | triage, then re-bucket | — | — |
+| verifyrun-services | 01 [exec:strong] | implemented | 2000 | 2 | 18h | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 73 [exec:strong] | implemented | 1620 | 1 | 12d | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 59 | implemented | 1280 | 0 | 29d | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 71 [exec:strong] | implemented | 1280 | 0 | 29d | verify-desk | dispatch one judge | — | — |
