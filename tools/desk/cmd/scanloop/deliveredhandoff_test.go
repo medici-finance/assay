@@ -20,6 +20,8 @@ func TestDeliveredRepairHandoff(t *testing.T) {
 		delivered, merged, want                bool
 	}{
 		{"merged repair", "qualification", "Issue: #77", "#88", "#77", true, true, true},
+		{"side-branch repair", "qualification", "Issue: #77", "#88", "#77", true, true, false},
+		{"side-branch forge-linked repair", "qualification", "", "closure event with a merged change", "#77", true, true, false},
 		{"merged resolving repair", "qualification", "Fixes: example-org/tracker#77", "example-org/tracker#88", "#77", true, true, true},
 		{"closed unmerged", "qualification", "Issue: #77", "#88", "#77", true, false, false},
 		{"different source", "qualification", "Issue: #78", "#88", "#77", true, true, false},
@@ -46,14 +48,20 @@ func TestDeliveredRepairHandoff(t *testing.T) {
 					json.NewEncoder(w).Encode(map[string]any{"number": 77, "state": "closed", "user": map[string]any{"login": "ada", "id": 2001, "type": "User"}})
 				case "/repos/example-org/tracker/issues/78":
 					json.NewEncoder(w).Encode(map[string]any{"number": 78, "state": "closed", "user": map[string]any{"login": "ada", "id": 2001, "type": "User"}})
+				case "/repos/example-org/tracker":
+					json.NewEncoder(w).Encode(map[string]any{"default_branch": "main"})
 				case "/repos/example-org/tracker/pulls/88":
-					json.NewEncoder(w).Encode(map[string]any{"number": 88, "state": "closed", "merged": tc.merged, "body": tc.body})
+					base := "main"
+					if strings.HasPrefix(tc.name, "side-branch") {
+						base = "stack/repair" // merged, but into a stacking branch (#8886)
+					}
+					json.NewEncoder(w).Encode(map[string]any{"number": 88, "state": "closed", "merged": tc.merged, "body": tc.body, "base": map[string]any{"ref": base}})
 				case "/graphql":
 					nodes := []any{}
 					if tc.name == "only linked change still open" {
 						nodes = append(nodes, map[string]any{"number": 88, "state": "OPEN", "merged": false, "repository": map[string]any{"nameWithOwner": "example-org/tracker"}})
 					}
-					if tc.name == "forge-linked repair" || tc.name == "incomplete closure history" {
+					if tc.name == "forge-linked repair" || tc.name == "side-branch forge-linked repair" || tc.name == "incomplete closure history" {
 						nodes = append(nodes, map[string]any{"number": 88, "state": "MERGED", "merged": true, "repository": map[string]any{"nameWithOwner": "example-org/tracker"}})
 					}
 					json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{"issue": map[string]any{
@@ -114,6 +122,10 @@ func (f *repairEvidenceForge) IssueStateEvents(deskkit.ForgeRepo, int) (*deskkit
 	return &f.history, nil
 }
 
+func (f *repairEvidenceForge) RepoDefaultBranch(deskkit.ForgeRepo) (string, error) {
+	return "main", nil
+}
+
 func (f *repairEvidenceForge) GetPullRequest(_ deskkit.ForgeRepo, number int) (*deskkit.PullRequest, error) {
 	if number != f.change.Number {
 		return nil, deskkit.Unverifiable("missing change", nil)
@@ -133,28 +145,35 @@ func TestRepairEvidenceIdentityAndLatestReopen(t *testing.T) {
 	for _, tc := range []struct {
 		name, evidence, state, mergedAt string
 		reopened, want                  bool
+		base                            string // "" = the default branch
 	}{
-		{"explicit PR URL", prURL, "closed", after, false, true},
-		{"wrong PR URL with another merged closer", "https://github.com/example-org/tracker/pull/89", "closed", after, false, false},
-		{"foreign short-form ref", "example-org/other#88", "closed", after, false, false},
-		{"foreign PR URL", "https://github.com/example-org/other/pull/88", "closed", after, false, false},
-		{"other forge same PR coordinates", "https://another.example/example-org/tracker/pull/88", "closed", after, false, false},
-		{"issue URL with same number", "https://github.com/example-org/tracker/issues/88", "closed", after, false, false},
-		{"run URL with merged closer", "https://github.com/example-org/tracker/actions/runs/88", "closed", after, false, false},
-		{"wrong typed change", "example-org/tracker!89", "closed", after, false, false},
-		{"typed merge request", "example-org/tracker!88", "closed", after, false, true},
-		{"open with merge signals", "#88", "open", after, false, false},
-		{"missing state with merge flag", "#88", "", "", false, false},
-		{"reopen with undated closer", "closed by the repair", "closed", after, true, false},
-		{"previous repair after reopening", "#88", "closed", before, true, false},
-		{"unreadable merge timestamp", "#88", "closed", "unreadable", true, false},
-		{"same second as reopen", "#88", "closed", reopen, true, false},
-		{"undated repair after reopening", "#88", "closed", "", true, false},
-		{"dated repair after reopening", "#88", "closed", after, true, true},
+		{"explicit PR URL", prURL, "closed", after, false, true, ""},
+		{"wrong PR URL with another merged closer", "https://github.com/example-org/tracker/pull/89", "closed", after, false, false, ""},
+		{"foreign short-form ref", "example-org/other#88", "closed", after, false, false, ""},
+		{"foreign PR URL", "https://github.com/example-org/other/pull/88", "closed", after, false, false, ""},
+		{"other forge same PR coordinates", "https://another.example/example-org/tracker/pull/88", "closed", after, false, false, ""},
+		{"issue URL with same number", "https://github.com/example-org/tracker/issues/88", "closed", after, false, false, ""},
+		{"run URL with merged closer", "https://github.com/example-org/tracker/actions/runs/88", "closed", after, false, false, ""},
+		{"wrong typed change", "example-org/tracker!89", "closed", after, false, false, ""},
+		{"typed merge request", "example-org/tracker!88", "closed", after, false, true, ""},
+		{"open with merge signals", "#88", "open", after, false, false, ""},
+		{"missing state with merge flag", "#88", "", "", false, false, ""},
+		{"reopen with undated closer", "closed by the repair", "closed", after, true, false, ""},
+		{"previous repair after reopening", "#88", "closed", before, true, false, ""},
+		{"unreadable merge timestamp", "#88", "closed", "unreadable", true, false, ""},
+		{"same second as reopen", "#88", "closed", reopen, true, false, ""},
+		{"undated repair after reopening", "#88", "closed", "", true, false, ""},
+		{"dated repair after reopening", "#88", "closed", after, true, true, ""},
+		{"side-branch repair", "#88", "closed", after, false, false, "stack/repair"},
+		{"side-branch closing change", "closed by the repair", "closed", after, false, false, "stack/repair"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			base := tc.base
+			if base == "" {
+				base = "main"
+			}
 			f := &repairEvidenceForge{
-				change:  deskkit.PullRequest{Number: 88, URL: prURL, Body: "Issue: #77", State: tc.state, Merged: true, MergedAt: tc.mergedAt},
+				change:  deskkit.PullRequest{Number: 88, URL: prURL, Body: "Issue: #77", State: tc.state, Merged: true, MergedAt: tc.mergedAt, BaseRef: base},
 				history: deskkit.IssueStateHistory{Complete: true, ClosingChanges: []deskkit.ClosingChange{{Repo: source.Slug(), Number: 88, Merged: true}}},
 			}
 			if tc.reopened {
