@@ -402,7 +402,8 @@ def candidate_images():
         sys.path.pop(0)
     refs = {item['name']: item['ref'] for item in record['images']}
     try:
-        # The pinned candidate predates codex-runtime and already includes deskd.
+        # The candidate is stamped from a published release record: accept the
+        # current set, and the pre-codex-runtime set for an older pin.
         images = validate(record, record['version'], record['source_revision'],
                           refs['verify-runner'] + '\n', 'medici-finance/assay', names=(NAMES, PRE_CODEX_NAMES))
     except (KeyError, ValueError, TypeError) as error:

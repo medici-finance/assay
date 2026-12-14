@@ -1,0 +1,89 @@
+package main
+
+import (
+	"strings"
+
+	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+)
+
+// A rename can have two consecutive brief entries in the evaluation.
+type pendingBrief struct {
+	first          int
+	path, previous string
+}
+
+// Copy the IDs by value, independent of any later refresh of the forge object.
+type changeRevisions struct{ base, head string }
+
+func readRevisions(fg deskkit.Forge, repo deskkit.ForgeRepo, number int) changeRevisions {
+	pr, err := fg.GetPullRequest(repo, number)
+	if err != nil || pr == nil || !deskkit.IsFullSHA(pr.BaseSHA) || !deskkit.IsFullSHA(pr.HeadSHA) {
+		return changeRevisions{}
+	}
+	return changeRevisions{pr.BaseSHA, pr.HeadSHA}
+}
+
+// Only an identical Verify section at both revisions can clear a pending brief.
+// The executors read every cell of every row, Shell and Env included, so the
+// whole section text is compared, never a subset of parsed cells. A table that
+// does not parse stays protected. All pending briefs share a
+// single checked base and head pair. On GitHub the base revision is the
+// base branch tip rather than the merge-base: a later main edit to the same
+// section then labels the change, which fails safe.
+// Each pending brief gets one outcome line naming why it cleared or stayed.
+func resolveBriefs(fg deskkit.Forge, repo deskkit.ForgeRepo, number int, before changeRevisions, entries []FileEntry, pending []pendingBrief) []string {
+	var outcomes []string
+	note := func(b pendingBrief, outcome string) {
+		outcomes = append(outcomes, "verify-comparison: "+b.path+" "+outcome)
+	}
+	after := readRevisions(fg, repo, number)
+	if before == (changeRevisions{}) || before != after {
+		reason := "could-not-compare (change revisions unavailable)"
+		if before.base != "" && after.base != "" {
+			reason = "could-not-compare (base or head moved)"
+		}
+		for _, b := range pending {
+			note(b, reason)
+		}
+		return outcomes
+	}
+	section := func(path, ref string) (string, bool) {
+		f, err := fg.ReadFile(repo, deskkit.ReadFileInput{File: path, Ref: ref})
+		if err != nil || f == nil || !f.Exists || f.Kind != deskkit.FileKindRegular {
+			return "", false
+		}
+		// Blank lines at the section's edges hold no cell; everything else counts.
+		text := strings.TrimSpace(extractVerifySection(string(f.Content)))
+		rows, err := parseVerifyTable(text)
+		if err != nil || len(rows) == 0 {
+			return "", false
+		}
+		return text, true
+	}
+	for _, b := range pending {
+		from := b.path
+		if b.previous != "" {
+			from = b.previous
+		}
+		base, ok := section(from, before.base)
+		if !ok {
+			note(b, "could-not-compare (base Verify table unreadable)")
+			continue
+		}
+		head, ok := section(b.path, before.head)
+		if !ok {
+			note(b, "could-not-compare (head Verify table unreadable)")
+			continue
+		}
+		if base != head {
+			note(b, "changed")
+			continue
+		}
+		note(b, "unchanged")
+		entries[b.first].VerifySectionTouched = false
+		if from != b.path && isBriefPath(from) {
+			entries[b.first+1].VerifySectionTouched = false
+		}
+	}
+	return outcomes
+}

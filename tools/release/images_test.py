@@ -10,12 +10,14 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('images_contract', HERE / 'images_contract.py')
@@ -1008,6 +1010,42 @@ class ModuleCopyTest(unittest.TestCase):
                 self.assertEqual(missing, [], 'local module manifests missing from image: ' + name)
 
 
+class VerifyRunnerCheckTest(unittest.TestCase):
+    # regression: #8392
+    def test_verify_runner_checks_postgres(self):
+        # Run the shipped release probe through its PostgreSQL checks with a fake
+        # --version. It stops at its next import, jsonschema, which only the
+        # release image carries.
+        script = HERE.parents[1] / 'images/verify-runner/check.py'
+        binaries = ['initdb', 'postgres']
+        good = '{name} (PostgreSQL) 15.20 (Debian 15.20-0+deb12u1)\n'
+        cases = {'pinned major': (None, good)}
+        for name in binaries:
+            cases[name + ' other major'] = (name, '{name} (PostgreSQL) 16.6 (Debian 16.6-1)\n')
+            cases[name + ' prefix major'] = (name, '{name} (PostgreSQL) 150.20\n')
+            cases[name + ' other program'] = (name, 'pg_ctl (PostgreSQL) 15.20\n')
+        for case, (wrong, line) in cases.items():
+            with self.subTest(case=case):
+                calls = []
+
+                def version(argv, **kwargs):
+                    name = Path(argv[0]).name
+                    self.assertEqual(argv, [f'/usr/lib/postgresql/15/bin/{name}', '--version'])
+                    calls.append(name)
+                    return (line if name == wrong else good).format(name=name)
+
+                with mock.patch('subprocess.check_output', side_effect=version), \
+                        mock.patch.dict(sys.modules, {'jsonschema': None}):
+                    if wrong:
+                        with self.assertRaisesRegex(RuntimeError, f'/bin/{wrong} --version'):
+                            runpy.run_path(str(script))
+                    else:
+                        with self.assertRaises(ModuleNotFoundError) as stop:
+                            runpy.run_path(str(script))
+                        self.assertEqual(stop.exception.name, 'jsonschema')
+                        self.assertEqual(sorted(calls), binaries)
+
+
 def route_docker(module):
     """Run each `docker` command MODULE makes as the fake program on PATH, in
     this process.
@@ -1725,9 +1763,10 @@ if args[:2] == ['image', 'inspect']:
         with self.assertRaises(ValueError):
             contract.validate(*legacy)
         # regression: #8261 -- the compatibility candidate is stamped from each
-        # release's own record, so it is a complete current record, deskd included.
+        # release's own record, so it is a complete current record: deskd and
+        # codex-runtime included once its release publishes them.
         current = pinned_args('containers/k8s/components/compatibility-cellctl/candidate-release-images.json')
-        self.assertEqual(set(contract.validate(*current, names=supported)), set(contract.PRE_CODEX_NAMES))
+        self.assertEqual(set(contract.validate(*current, names=supported)), set(contract.NAMES))
 
     # regression: cell-api/09 f-sec-1
     def test_release_builds_clear_cache_mounts(self):

@@ -250,7 +250,12 @@ func decisionEntriesProblems(entries []decisionEntry, label func(decisionEntry) 
 		// stand in for it. Every on-behalf-of relay is removed first
 		// (hasHumanAuthority): a relay records which human an App acted for and is
 		// never that human's approval, and the online stamp lane strips it.
-		if !hasHumanAuthority(e.DecidedBy) {
+		// The one exception is the documented placeholder `human:<name>`
+		// (registers-v1 §7.5, decisionPlaceholderName): a public record cannot carry
+		// a real name, so its authority is the ruling link the --corroborate ruling
+		// lane resolves, never this offline shape check. Only that exact literal
+		// passes; any other name the stamp parser cannot read is still refused.
+		if !hasHumanAuthority(e.DecidedBy) && !isDecisionPlaceholder(e.DecidedBy) {
 			add(`%s: decided-by %q must name a human ("human:<name>") — a design decision on a risk-gated brief is a recorded human act, not a model self-sign-off`, p, e.DecidedBy)
 		}
 		// ruling: is optional, but when present it must be the ONE documented

@@ -12,16 +12,15 @@ import (
 // against (the authorization contract gap 3, item (5)). It is supplied by the caller
 // per cell — never read off the record being checked.
 //
-// The zero value trusts no signature: every BOT-authored record then derives
-// `answered-unverified`. That is the correct shape when no key is enrolled
-// (the intent path is off, so no genuine bot-carried record can exist).
+// The zero value verifies no records. A configured AnswerAs without keys
+// can still verify comments posted directly by the cell's answerer.
 type AnswerVerifier struct {
 	// Keys returns the ed25519 keys enrolled for a login in the reviewed
 	// intent-keys file AS LOADED. Revoking a key there un-derives every record
 	// it signed (on the next poll after the file is reloaded) — intended.
 	Keys func(login string) []ed25519.PublicKey
 	// AnswerAs is the cell's CURRENT answer_as. An answer_as handover
-	// re-derives earlier intent-path records as answered-unverified.
+	// makes records naming the previous answerer unverified on re-derivation.
 	AnswerAs string
 }
 
@@ -79,7 +78,7 @@ func (v AnswerVerifier) verify(rec contract.AnswerRecord, iss RawIssue, c RawCom
 //     enrolled key, action=answer, login= is the cell's current answer_as,
 //     issue= is THIS issue, posted inside [iat, exp+120s] (lower edge at whole-second created_at resolution);
 //   - a HUMAN-authored record derives as that login's answer ONLY when the
-//     comment author IS that login;
+//     comment author, marker login and cell's current answer_as agree;
 //   - anything else — including a present-but-unparsed marker — derives
 //     `answered-unverified` ([domain.Answer.Unverified]) attributed to the
 //     comment's real AUTHOR, with no option: an anomaly to show, never a
@@ -99,7 +98,8 @@ func DeriveAnswer(iss RawIssue, v AnswerVerifier) (*domain.Answer, bool) {
 			if c.AuthorBot {
 				verified = v.verify(rec, iss, c) == nil
 			} else {
-				verified = c.Login != "" && strings.EqualFold(c.Login, rec.Login)
+				verified = c.Login != "" && strings.EqualFold(c.Login, rec.Login) &&
+					strings.EqualFold(c.Login, v.AnswerAs)
 			}
 		}
 		if !verified {

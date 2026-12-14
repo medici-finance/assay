@@ -111,15 +111,22 @@ func newForgeRecorder(t *testing.T) *forgeRecorder {
 			}
 			enc(map[string]any{"visibility": vis})
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/pulls/"):
+			baseRepo := env("FAKEGH_PR_REPO", "example-org/tracker")
+			headRepo, set := os.LookupEnv("FAKEGH_PR_HEAD_REPO")
+			if !set {
+				headRepo = baseRepo
+			}
 			enc(map[string]any{
 				"number": 7, "state": strings.ToLower(env("FAKEGH_PR_STATE", "OPEN")),
 				"draft": false, "node_id": "PR_node", "changed_files": 1,
 				"user": map[string]any{"login": "worker[bot]", "id": 99},
+				"base": map[string]any{"repo": map[string]any{"full_name": baseRepo}},
 				"head": map[string]any{
-					"sha": env("FAKEGH_PR_OID", "1111111111111111111111111111111111111111"),
-					"ref": env("FAKEGH_PR_HEAD", "feature/test-branch"),
+					"repo": map[string]any{"full_name": headRepo},
+					"sha":  env("FAKEGH_PR_OID", "1111111111111111111111111111111111111111"),
+					"ref":  env("FAKEGH_PR_HEAD", "feature/test-branch"),
 				},
-				"html_url": "https://github.com/" + env("FAKEGH_PR_REPO", "example-org/tracker") + "/pull/7",
+				"html_url": "https://github.com/" + baseRepo + "/pull/7",
 			})
 		default:
 			w.WriteHeader(http.StatusNotFound)

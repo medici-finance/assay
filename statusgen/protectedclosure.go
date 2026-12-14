@@ -398,8 +398,21 @@ func deliveryCoordinates(dir, delivery, base, original string) (parents []string
 
 // The lint shares exactly the same original-row audit as the closure verbs.
 // This also refuses malformed or forged markers in a newly asserted closure.
+// It is the unscoped form: every refusal is a PROBLEM.
 func protectedClosureProblems(streams []*Stream) []string {
-	var problems []string
+	problems, _ := protectedClosureScoped(streams, nil)
+	return problems
+}
+
+// scopedClosureProblems is run()'s form. It is protectedClosureProblems except on
+// a fork pull_request run, where the unbound-verifier could-not-check on a brief
+// the pull request's diff does not touch is a NOTICE (protectedforkscope.go).
+// Every other run, and every other refusal, is judged exactly as the unscoped form.
+func scopedClosureProblems(root string, streams []*Stream) (problems, notices []string) {
+	return protectedClosureScoped(streams, newForkProvenanceScope(root, streams))
+}
+
+func protectedClosureScoped(streams []*Stream, scope *forkProvenanceScope) (problems, notices []string) {
 	for _, s := range streams {
 		for _, b := range s.Briefs {
 			if b.Status != "verified" && b.Status != "done" {
@@ -411,6 +424,10 @@ func protectedClosureProblems(streams []*Stream) []string {
 			}
 			findings, refusal := closureWitnesses(art.Verify, art.Evidence, art.Path)
 			if refusal != "" {
+				if scope.untouchedUnbound(s, b, refusal) {
+					notices = append(notices, s.Name+"/"+b.Num+": "+refusal+forkScopeNoticeSuffix)
+					continue
+				}
 				problems = append(problems, s.Name+"/"+b.Num+": "+refusal)
 				continue
 			}
@@ -421,7 +438,7 @@ func protectedClosureProblems(streams []*Stream) []string {
 			}
 		}
 	}
-	return problems
+	return problems, append(notices, scope.notes()...)
 }
 
 // acceptanceChanges describes the exact approved columns from authenticated

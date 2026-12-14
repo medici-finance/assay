@@ -303,6 +303,14 @@ var UnresolvedArgv = []Allowance{
 			"cell's composed PATH; presence probe, launches nothing.",
 	},
 	{
+		Key:    "cmd/cellctl/check.go::Cell.checkScrubbed::<unresolved>",
+		Reason: "The platform sandbox runs the local Claude version check inside the cell home. The launcher path depends on the operating system.",
+	},
+	{
+		Key:    "cmd/cellctl/confinement.go::Cell.checkIsolation::<unresolved>",
+		Reason: "The platform sandbox runs /usr/bin/true to check local isolation before launching a session. No forge is contacted.",
+	},
+	{
 		Key: "cmd/cellctl/check.go::Cell.codexProbeCtx::<unresolved>",
 		Reason: "runs the local Codex harness (argv[0] is `codex`) for `cellctl check`'s Codex rows on a " +
 			"house or k8s cell, in the checker's own environment; a harness probe, not a forge CLI.",

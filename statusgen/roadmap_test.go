@@ -668,8 +668,8 @@ func TestRoadmapBlockerCellEscaping(t *testing.T) {
 	if !strings.Contains(html, "&lt;script&gt;") {
 		t.Error("blocker text should be html-escaped inside the anchor")
 	}
-	if !strings.Contains(html, `href="../../streams/findings/evil&quot;.md&quot;&gt;&lt;script&gt;`) {
-		t.Error("href value should be html-escaped")
+	if !strings.Contains(html, `href="../../streams/findings/evil%22.md%22%3E%3Cscript%3E`) {
+		t.Error("finding filename should be encoded as a URL segment")
 	}
 }
 
@@ -754,5 +754,80 @@ func TestRoadmapLadderPanel(t *testing.T) {
 	}
 	if strings.Contains(zero, "step: 0") {
 		t.Errorf("zero report must not fabricate a step")
+	}
+}
+
+// regression: #8702
+func TestRoadmapLabels(t *testing.T) {
+	s := mkStream(`Q&A: 東京 #2`, "active", "P1")
+	s.Serves = `"Apps" & services`
+	s.Owner = `Renée & Jo`
+	row := roadmapStreamRow{
+		Stream: s, HealthColor: "amber", HealthReason: "two < three",
+		Deltas:     []string{"1→done & 2→verified"},
+		TopBlocker: "Café & tea", BlockerFindingLink: "a&b #5?.md",
+	}
+	pick := Pick{
+		Stream: s, Brief: Brief{Num: "01", Title: `Read "A & B" <today>`},
+		Score: 4, DriveTerm: 1, DriveSlug: "A&B",
+	}
+	goals := []goalMix{{Label: `R&D "β"`}}
+	page := renderRoadmap([]*Stream{s}, []roadmapStreamRow{row}, nil, goals, false, "", NextUp{Picks: []Pick{pick}}, LadderReport{}, nil, "a&b", day(0))
+	for _, want := range []string{
+		`<code>a&amp;b</code>`,
+		`<div class="label">R&amp;D &quot;β&quot;</div>`,
+		`<strong>Q&amp;A: 東京 #2</strong> &mdash; <a href="../../streams/Q&amp;A%3A%20%E6%9D%B1%E4%BA%AC%20%232/brief-01.md">Read &quot;A &amp; B&quot; &lt;today&gt;</a>`,
+		`score 4 + 1 (drive:A&amp;B)`,
+		`<a class="stream-page" href="Q&amp;A%3A%20%E6%9D%B1%E4%BA%AC%20%232.html">Q&amp;A: 東京 #2</a>`,
+		`>&quot;Apps&quot; &amp; services</span>`,
+		`<span class="health-reason">two &lt; three</span>`,
+		`<span class="delta">1→done &amp; 2→verified</span>`,
+		`<a href="../../streams/findings/a&amp;b%20%235%3F.md">Café &amp; tea</a>`,
+		`<td>Renée &amp; Jo</td>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("missing literal text or link %q", want)
+		}
+	}
+}
+
+// regression: #8702
+func TestRoadmapCadenceLinks(t *testing.T) {
+	saved := activeCadence
+	t.Cleanup(func() { activeCadence = saved })
+	activeCadence = &cadenceView{Cadence: "weekly", Label: "2026-W23", Brand: neutralBrand()}
+	s := mkStream("alpha", "active", "P1")
+	row := roadmapStreamRow{Stream: s, HealthColor: "green", TopBlocker: "Release", BlockerFindingLink: "release.md"}
+	pick := Pick{Stream: s, Brief: Brief{Num: "01", Title: "Design"}}
+	s.Dir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(s.Dir, "brief-01-plan #1.md"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	nu := NextUp{Picks: []Pick{pick}}
+	page := renderRoadmap([]*Stream{s}, []roadmapStreamRow{row}, nil, nil, false, "", nu, LadderReport{}, roadmapBriefFiles(nu.Picks), "abc1234", day(0))
+	for _, want := range []string{
+		`href="alpha.html">alpha</a>`,
+		`href="../../../streams/alpha/brief-01-plan%20%231.md">Design</a>`,
+		`href="../../../streams/findings/release.md">Release</a>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("cadence page missing %q", want)
+		}
+	}
+}
+
+// regression: #8702
+func TestRoadmapDirectPalette(t *testing.T) {
+	saved := activeCadence
+	t.Cleanup(func() { activeCadence = saved })
+	activeCadence = &cadenceView{
+		Cadence: "monthly", Label: "2026-10",
+		Brand: brandConfig{Bg: "#12x", Surface: "#FfF", Accent: "unknown"},
+	}
+	page := renderRoadmap(nil, nil, nil, nil, false, "", NextUp{}, LadderReport{}, nil, "abcd", day(0))
+	defaults := neutralBrand()
+	want := "--bg: " + defaults.Bg + "; --surface: #FfF; --blue: " + defaults.Accent + ";"
+	if !strings.Contains(page, want) {
+		t.Errorf("direct cadence palette missing %q", want)
 	}
 }

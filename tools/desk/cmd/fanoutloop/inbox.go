@@ -46,11 +46,12 @@ const kindInbox = "inbox-issue"
 
 // InboxIssue is one open issue addressed to this desk, as the inbox source read it.
 type InboxIssue struct {
-	Repo   string // owner/name
-	Number int
-	Title  string
-	Labels []string
-	Author string
+	Repo     string // owner/name
+	Number   int
+	Title    string
+	Labels   []string
+	Author   string
+	AuthorID int64
 	// Trusted is the trust gate's answer: a trusted author, or an untrusted author with a
 	// current blessing read in full.
 	Trusted bool
@@ -602,8 +603,10 @@ func liveInboxIssues(repo, role string, resolve forgeResolver) func() ([]InboxIs
 			if !malformed && !issueflow.Select(issueflow.Inbox, cand, role) {
 				continue
 			}
-			ii := InboxIssue{Repo: repo, Number: is.Number, Title: is.Title, Labels: is.Labels, Author: is.Author.Login}
-			if deskkit.TrustedAuthor(is.Author.Login) {
+			ii := InboxIssue{Repo: repo, Number: is.Number, Title: is.Title, Labels: is.Labels, Author: is.Author.Login, AuthorID: is.Author.ID}
+			// Both typed issue lists carry account IDs. A missing ID needs the same
+			// independent blessing as any other unverified author.
+			if ii.AuthorID > 0 && deskkit.TrustedAuthorID(ii.Author, ii.AuthorID) {
 				ii.Trusted = true
 			} else if tp, terr := fg.IssueTrustEvents(fr, is.Number); terr != nil || tp == nil {
 				ii.TrustUnknown = fmt.Sprintf("cannot read trust events for %s#%d", repo, is.Number)
