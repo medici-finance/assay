@@ -170,3 +170,187 @@ func TestVerifyEditEventPayload(t *testing.T) {
 		t.Fatalf("a payload with no base commit must fail closed, got on=%v why=%q", on, why)
 	}
 }
+
+// veWrite writes body at the repo-relative slash path rel under root.
+func veWrite(t *testing.T, root, rel, body string) {
+	t.Helper()
+	p := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// veRead returns the fixture brief's bytes.
+func veRead(t *testing.T, root string) string {
+	t.Helper()
+	raw, err := os.ReadFile(vfBrief(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// veMove renames the fixture brief to name and relinks the board row.
+func veMove(t *testing.T, root, name string) {
+	t.Helper()
+	vfGit(t, root, vfMailWorker, "mv", vfBriefRel, "docs/streams/vf/"+name)
+	readme := filepath.Join(root, "docs", "streams", "vf", "README.md")
+	raw, err := os.ReadFile(readme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(raw), "./brief-01-flip.md", "./"+name, 1)
+	if err := os.WriteFile(readme, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// veHasPathChange reports one problem that names a delivered row's file change.
+func veHasPathChange(got []string) bool {
+	return len(got) == 1 && strings.Contains(got[0], "adds, removes or moves") && strings.Contains(got[0], "vf/01")
+}
+
+// regression: F2
+func TestVerifyEditMoveRefused(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(string) string
+		body string
+	}{
+		{"move-sweep", veSweep, ""},
+		{"move-only", func(s string) string { return s }, ""},
+		{"move-declared", func(s string) string { return veBump(veSweep(s)) }, veMarker},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, base := veFixture(t, "verified")
+			raw := c.edit(veRead(t, root))
+			veMove(t, root, "brief-01-moved.md")
+			veWrite(t, root, "docs/streams/vf/brief-01-moved.md", raw)
+			vfCommit(t, root, vfMailWorker)
+			vePR(t, base, c.body)
+			if got := verifyEditGuardProblems(root); !veHasPathChange(got) {
+				t.Fatalf("moving a delivered row's brief file must be refused, got %q", got)
+			}
+		})
+	}
+}
+
+// regression: F2
+func TestVerifyEditDeleteAddRefused(t *testing.T) {
+	t.Run("delete", func(t *testing.T) {
+		root, base := veFixture(t, "done")
+		vfGit(t, root, vfMailWorker, "rm", "-q", vfBriefRel)
+		vfCommit(t, root, vfMailWorker)
+		vePR(t, base, "")
+		if got := verifyEditGuardProblems(root); !veHasPathChange(got) {
+			t.Fatalf("removing a delivered row's brief file must be refused, got %q", got)
+		}
+	})
+	t.Run("add-second", func(t *testing.T) {
+		root, base := veFixture(t, "implemented")
+		veWrite(t, root, "docs/streams/vf/brief-01-other.md", veSweep(veRead(t, root)))
+		vfCommit(t, root, vfMailWorker)
+		vePR(t, base, "")
+		if got := verifyEditGuardProblems(root); !veHasPathChange(got) {
+			t.Fatalf("adding a second file for a delivered row must be refused, got %q", got)
+		}
+	})
+	t.Run("delete-readd", func(t *testing.T) {
+		root, base := veFixture(t, "verified")
+		raw := veRead(t, root)
+		vfGit(t, root, vfMailWorker, "rm", "-q", vfBriefRel)
+		vfCommit(t, root, vfMailWorker)
+		veWrite(t, root, vfBriefRel, veSweep(raw))
+		vfCommit(t, root, vfMailWorker)
+		vePR(t, base, "")
+		got := verifyEditGuardProblems(root)
+		if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
+			t.Fatalf("a delete then re-add carrying a sweep must be refused, got %q", got)
+		}
+	})
+}
+
+// regression: F2
+func TestVerifyEditOddNameRefused(t *testing.T) {
+	root, _ := veFixture(t, "verified")
+	odd := "brief-01-quality: a \"b\" é.md"
+	veMove(t, root, odd)
+	vfCommit(t, root, vfMailWorker)
+	base := vfRev(t, root, "HEAD")
+	rel := "docs/streams/vf/" + odd
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	veWrite(t, root, rel, veSweep(string(raw)))
+	vfCommit(t, root, vfMailWorker)
+	vePR(t, base, "")
+	got := verifyEditGuardProblems(root)
+	if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") || !strings.Contains(got[0], odd) {
+		t.Fatalf("a sweep of a delivered brief with a quoted or spaced name must be refused, got %q", got)
+	}
+}
+
+// veT2 is a second link's table: row 1 rewritten again.
+func veT2(s string) string {
+	return strings.Replace(s, "| 1 | `true --quiet` | exit 0 |", "| 1 | `true --verbose` | exit 0 |", 1)
+}
+
+// regression: F1
+func TestVerifyEditRevertDeclinedOK(t *testing.T) {
+	root, _ := veFixture(t, "verified")
+	veEdit(t, root, func(s string) string { return veBump(veSweep(s)) }) // link 1: (T1, v2)
+	t1 := veRead(t, root)
+	veEdit(t, root, func(s string) string { return strings.Replace(veT2(s), "version: 2", "version: 3", 1) }) // link 2, declined
+	base := vfRev(t, root, "HEAD")
+	veEdit(t, root, func(string) string { return t1 })
+	vePR(t, base, "")
+	if got := verifyEditGuardProblems(root); len(got) != 0 {
+		t.Fatalf("reverting a declined link to the accepted (T1, v2) must pass, got %q", got)
+	}
+}
+
+// regression: F1
+func TestVerifyEditSupersededRefused(t *testing.T) {
+	root, _ := veFixture(t, "verified")
+	t0 := veRead(t, root)
+	veEdit(t, root, func(s string) string { return veBump(veSweep(s)) }) // link 1: (T1, v2)
+	t1 := veRead(t, root)
+	veEdit(t, root, veT2) // a stray unlinked edit at v2
+	base := vfRev(t, root, "HEAD")
+	veEdit(t, root, func(string) string { return veBump(t0) }) // T0 at v2
+	vePR(t, base, "")
+	got := verifyEditGuardProblems(root)
+	if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
+		t.Fatalf("returning to the superseded T0 at v2 must be refused, got %q", got)
+	}
+	veEdit(t, root, func(string) string { return t1 })
+	if got := verifyEditGuardProblems(root); len(got) != 0 {
+		t.Fatalf("returning to the accepted link (T1, v2) must pass, got %q", got)
+	}
+}
+
+// regression: F3
+func TestVerifyEditSubdirRoot(t *testing.T) {
+	root, _ := veFixture(t, "verified")
+	if err := os.RemoveAll(filepath.Join(root, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	outer := t.TempDir()
+	sub := filepath.Join(outer, "sub")
+	if err := os.Rename(root, sub); err != nil {
+		t.Fatal(err)
+	}
+	vfGit(t, outer, vfMailVerifier, "init", "-q")
+	vfCommit(t, outer, vfMailVerifier)
+	base := vfRev(t, outer, "HEAD")
+	veEdit(t, sub, veSweep)
+	vePR(t, base, "")
+	got := verifyEditGuardProblems(sub)
+	if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
+		t.Fatalf("a --root below the repository top must still be guarded, got %q", got)
+	}
+}
