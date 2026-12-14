@@ -189,7 +189,7 @@ func cmdCheck(args []string, out io.Writer) error {
 
 	fmt.Fprintf(out, "deskpathguard: %s#%d state=%s reason=%q\n", req.repo, req.number, res.State, res.Reason)
 	for _, o := range outcomes {
-		fmt.Fprintln(out, o)
+		_, _ = fmt.Fprintln(out, o) // A diagnostic write must never prevent applying the label.
 	}
 
 	if res.State == stateCouldNotCheck {
