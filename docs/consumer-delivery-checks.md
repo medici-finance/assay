@@ -31,6 +31,29 @@ completeness. Independently inspect the actual delivery mapping and relevant cha
 before using these results as acceptance evidence. This limit also applies when the
 delivery pin is derived from committed Evidence below.
 
+## Authoring a same-repository Verify row
+
+Use `statusgen verifyrun --brief <path> --fail-first --delivering-commit <landed-sha>` after
+the merge. The runner supplies the checked commit as `ASSAY_DELIVERY_SHA` and its first
+parent as `ASSAY_DELIVERY_BASE_SHA` to both the base and head runs. Conflicting inherited
+values cause refusal. The verifier still checks which change actually delivered the work.
+This binding applies only within the same repository.
+
+First test a property of the delivered feature in the current tree. A missing feature
+should fail on the parent before the consumer check runs. A parent checkout cannot
+establish that its descendant is an ancestor of HEAD, so a history refusal alone would
+prove nothing about the feature. Chain the feature check with `&&` to the following
+command, replacing `example/01` with the brief ID.
+
+```sh
+statusgen --root . --consumers --brief example/01 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"
+```
+
+Preserve the command's exit status and assert the exact summary counts, including
+unchecked entries. Record the remaining review obligations in Expect. Existing protected
+rows still require the [acceptance transition](protected-paths.md#explicit-human-approved-acceptance-transitions)
+for any command change.
+
 ## Unchanged links inside the delivered tree
 
 An unrelated symlink no longer makes every historical consumer check unreadable.
@@ -124,9 +147,10 @@ delivery with no corroborated claim returns 2. Unchecked exclusions remain revie
 obligations. Neither a successful path-touch check nor this mode establishes
 that the consumer list is complete or that a consumer's behavior is correct.
 
-For an undelivered brief, mark the branch check explicitly **pre-merge**, name its brief
-and pin `--base` to the branch fork. At implementation, replace that provisional row with
-the actual delivery and parent pins before requesting post-merge verification. Do not
+For an undelivered brief, author the post-merge command with the two variables above.
+For a separate branch-only check, mark it explicitly **pre-merge**, name its brief
+and pin `--base` to the branch fork. An explicit `--base` alone always selects that
+branch check. On merged main, `git merge-base origin/main HEAD` can equal HEAD. Do not
 invent a SHA, silently choose the oldest/latest matching history entry, widen the base to
 make the tree pass, or rewrite historical Evidence. Separate authoring and implementation
 commits are supported by delivery mode; inherited entries are evaluated only on that

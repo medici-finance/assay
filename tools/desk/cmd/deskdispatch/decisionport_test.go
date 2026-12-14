@@ -167,7 +167,7 @@ func TestAttestWorkerBriefGateRunsThePortEndToEnd(t *testing.T) {
 	s := &stub{}
 	_, root := s.install(t)
 	if err := os.WriteFile(filepath.Join(root, "spec.md"),
-		[]byte("---\ngate: human\n---\n# example spec\n"), 0o600); err != nil {
+		[]byte("---\nbrief: example/01\ngate: human\n---\n# example spec\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	withPortsOnPath(t, goClaimBinary, goDecisionBinary)

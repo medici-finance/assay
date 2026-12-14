@@ -87,6 +87,8 @@ type fakeForge struct {
 
 	pr         deskkit.PullRequest
 	head2      string // what the SECOND PR read reports as head; "" = unchanged
+	body2      string // what the SECOND PR read reports as body; "" = unchanged
+	unreadable int    // the OTHER pull whose read answers an error; 0 = none
 	prReads    int
 	files      []deskkit.ChangedFile
 	reviews    []deskkit.Review
@@ -196,6 +198,9 @@ func (f *fakeForge) GetPullRequest(r deskkit.ForgeRepo, n int) (*deskkit.PullReq
 	if err := f.rec("GetPullRequest", fmt.Sprint(n), ""); err != nil {
 		return nil, err
 	}
+	if n == f.unreadable {
+		return nil, errors.New("HTTP 500 from the fake forge")
+	}
 	if mp, ok := f.merged[n]; ok && n != f.pr.Number {
 		return &mp, nil
 	}
@@ -204,6 +209,9 @@ func (f *fakeForge) GetPullRequest(r deskkit.ForgeRepo, n int) (*deskkit.PullReq
 	pr.Labels = append([]string{}, f.pr.Labels...)
 	if f.prReads > 1 && f.head2 != "" {
 		pr.HeadSHA = f.head2
+	}
+	if f.prReads > 1 && f.body2 != "" {
+		pr.Body = f.body2
 	}
 	return &pr, nil
 }

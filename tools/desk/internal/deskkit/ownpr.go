@@ -31,7 +31,7 @@ package deskkit
 // be read as licence to write to it.
 //
 // This file also owns the one OTHER question a head-branch name answers: which changes used a
-// given branch name (SameRepoChangesOnBranch). That is not an own-checkout check, so the
+// given branch name (ChangesOnBranch). That is not an own-checkout check, so the
 // commit-lineage rule above does not apply to it: a landing that must not write to a finished
 // change's branch asks about the ref NAME it is about to write, and only a name compare answers
 // that. It lives here so every head-branch name compare in the desk tools has one owner.
@@ -89,13 +89,37 @@ func CheckOwnPR(tool string, local OwnPRLocal, remote OwnPRRemote) (OwnPRMatch, 
 		where, shortOid(local.Head), remote.Number, remote.HeadRef, shortOid(remote.HeadOid), tool))
 }
 
-// SameRepoChangesOnBranch returns the changes in cs whose head (source) branch is the branch
+// ChangesOnBranch returns every change of repo, open, merged or closed, whose head (source)
+// branch is the branch named `branch` in THIS repository (see sameRepoChangesOnBranch). It is
+// the one exported way to ask which changes used a branch name, and it asks the forge BY that
+// name (ChangeStates.HeadRef): filtering a repo-wide ListChanges instead answers from the
+// recent-changes window, which cannot show that an older change does not exist. It returns the
+// whole set or an error — an unreadable or incomplete list is never an empty one — and an empty
+// name is refused, since it would read every branch.
+func ChangesOnBranch(fg Forge, repo ForgeRepo, branch string) ([]ChangeRef, error) {
+	if branch == "" {
+		return nil, Unverifiable("no branch name to read the changes of", nil)
+	}
+	cl, err := fg.ListChanges(repo, ChangeStates{Open: true, Merged: true, Closed: true, HeadRef: branch})
+	if err != nil {
+		return nil, err
+	}
+	if cl == nil {
+		return nil, Unverifiable("the change list for branch "+branch+" came back empty-handed", nil)
+	}
+	if cl.Incomplete {
+		return nil, Unverifiable("the change list for branch "+branch+" was not read to its end", nil)
+	}
+	return sameRepoChangesOnBranch(cl.Changes, branch), nil
+}
+
+// sameRepoChangesOnBranch returns the changes in cs whose head (source) branch is the branch
 // named `branch` in THIS repository, in their input order. The name is compared exactly: git ref
 // names are case-sensitive, and the caller passes the bare name (no refs/heads/ prefix, no
 // surrounding space). An empty name matches nothing. A fork's change (CrossRepoFork) is left
 // out: its same-named branch is a ref of another repository. A change whose cross-repo flag the
 // read did not establish (empty) is KEPT, so an unknown origin errs toward counting the change.
-func SameRepoChangesOnBranch(cs []ChangeRef, branch string) []ChangeRef {
+func sameRepoChangesOnBranch(cs []ChangeRef, branch string) []ChangeRef {
 	if branch == "" {
 		return nil
 	}

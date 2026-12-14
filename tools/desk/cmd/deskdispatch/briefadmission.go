@@ -5,7 +5,7 @@ package main
 // A brief can be startable on the board and still not be startable by THIS dispatch:
 //
 //   - its `exec-tier:` is stricter than --tier. A worker launched below the tier the brief
-//     demands stops at pickup, after the claim and the worktree exist. briefTierRefusal is
+//     demands stops at pickup, after the claim and the worktree exist. checkBriefAdmission is
 //     pure and offline, so it runs in validateCallerPreconditions — a dry run refuses too.
 //
 //   - it is `gate: human` and its decision issue is open, labelled and unruled. The worker
@@ -22,6 +22,7 @@ package main
 // verifier produces what the human decides on. A decision read that fails never holds.
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -76,10 +77,51 @@ func briefLabel(o dispatchOpts) string {
 	return o.brief
 }
 
-// briefTierRefusal refuses a dispatch whose --tier is weaker than the brief's `exec-tier:`.
-func briefTierRefusal(o dispatchOpts) error {
-	b, ok := readBriefAdmission(o)
-	if !ok {
+// explicitAdmission checks identity before using --brief for repository resolution.
+// An issue or review key does not name a canonical record.
+func explicitAdmission(o dispatchOpts) (deskkit.BriefAdmission, string, error) {
+	b, _ := readBriefAdmission(o)
+	id := briefIDFromItem(o.item)
+	if _, _, err := deskkit.SplitBriefKey(id); err != nil || o.brief == "" {
+		return b, "", nil
+	}
+	if !b.Frontmatter || deskkit.CanonicalBriefID(b.ID) != id {
+		return b, "", deskkit.Refused(fmt.Sprintf("step %s: --brief %q must declare a valid brief ID matching %s. Nothing was claimed.",
+			stepClaimAcquire, briefLabel(o), id))
+	}
+	return b, id, nil
+}
+
+// checkBriefAdmission runs after the registry identifies the tracking checkout.
+func (p *dispatchPlan) checkBriefAdmission(o dispatchOpts, b deskkit.BriefAdmission, id string) error {
+	if id != "" {
+		// A split delivery can have a different brief at the same path. Never
+		// consult it, even when the tracking checkout has no matching file.
+		lookup := o
+		if p.dl.crossRepo(o.root) {
+			lookup.root, lookup.claimRoot = p.dl.trackingRoot, ""
+		}
+		path, shown, err := keyBriefFn(lookup)
+		if err != nil {
+			return err
+		}
+		if lookup.root != o.root {
+			shown = path // the decision helper runs from the delivery checkout
+		}
+		p.keyBrief, p.keyBriefShown = path, shown
+		canonical, readable := readBriefAdmission(p.gateOpts(o))
+		if p.keyBrief == "" || !readable || !canonical.Frontmatter || deskkit.CanonicalBriefID(canonical.ID) != id {
+			return briefKeyRefusal(o.item, "cannot verify the canonical brief for "+id)
+		}
+		// ParseBriefAdmission normalizes case. The schema defaults an absent tier to any.
+		if b.Gate != canonical.Gate || cmp.Or(b.ExecTier, "any") != cmp.Or(canonical.ExecTier, "any") {
+			return deskkit.Refused(fmt.Sprintf("step %s: --brief %q must match the canonical gate and exec-tier for %s. Nothing was claimed.",
+				stepClaimAcquire, briefLabel(o), id))
+		}
+		b = canonical
+		p.gateHuman = canonical.GatesHuman()
+	}
+	if o.brief == "" {
 		return nil
 	}
 	covers, err := deskkit.TierCovers(o.tier, b.ExecTier)
