@@ -2631,6 +2631,9 @@ Flags:
                     delivered the change, HEAD or an ancestor of HEAD. Its
                     first parent is the base, and the Base cell records
                     ` + "`· delivering=<sha>`" + `; the lint checks both again (#2721).
+                    Both passes receive ASSAY_DELIVERY_SHA and
+                    ASSAY_DELIVERY_BASE_SHA (its first parent) as full IDs.
+                    Conflicting inherited values refuse the run before execution.
                     Refused on a cross-repository run, which does not bind it
   --register-commit <40 hex>  the trunk commit whose DECISIONS register a
                     ` + "`holds rule <DR-id>/<rule-id>`" + ` row is resolved against
@@ -2772,7 +2775,11 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// records; it never narrows an audit. It is checked before any mode runs, so
 	// a refused selector runs no row and writes nothing, --dry-run included.
 	rowsSet, observationSet := false, false
+	var emptyPin string
 	fs.Visit(func(f *flag.Flag) {
+		if (f.Name == "base" || f.Name == "delivering-commit") && f.Value.String() == "" {
+			emptyPin = f.Name
+		}
 		if f.Name == "rows" {
 			rowsSet = true
 		}
@@ -2780,6 +2787,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			observationSet = true
 		}
 	})
+	if emptyPin != "" {
+		_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: explicit --%s is empty; no row ran\n", emptyPin)
+		return verifyrunExitUsageError
+	}
 	if observationSet && (!*closeBracket || *kubeObservation == "") {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --kubernetes-observation requires --close-bracket and a sha256 digest")
 		return verifyrunExitUsageError
@@ -3388,6 +3399,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if berr != nil {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", berr)
 			return verifyrunExitCouldNot
+		}
+		if delivering != "" {
+			if err := plan.bindRowDelivery(delivering, base); err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", err)
+				return verifyrunExitCouldNot
+			}
 		}
 		var risk map[string]string
 		if bf, ok, perr := parseBriefFile(path); perr == nil && ok {
