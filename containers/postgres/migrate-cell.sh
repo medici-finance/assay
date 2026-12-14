@@ -212,6 +212,9 @@ done <<<"$src_exts"
 
 # --- From here on the run changes things: a trap undoes what must never survive ------------------
 umask 077
+# Until finish is installed below, this trap alone removes the work directory on any exit.
+work=""
+trap '[ -z "$work" ] || rm -rf -- "$work"' EXIT
 work=$(mktemp -d)
 run_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 final_log=$logfile
