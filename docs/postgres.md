@@ -347,6 +347,7 @@ credential value.
 | `containers/postgres/cnpg-harden.sql` | Run once on a new cluster. |
 | `containers/postgres/migrate-cell.sh` | Moves one cell from the local server to the cluster. |
 | `containers/postgres/check-isolation.sh --kubectl <namespace>/<cluster>` | The drift check, against the cluster's current primary. |
+| `containers/postgres/kind-drill.sh` | The Kubernetes drill, in a throwaway kind cluster it creates and deletes ([§Kind drill](#kind-drill)). |
 
 ### Prerequisites and versions
 
@@ -795,3 +796,40 @@ offered, for the reason in [§Restore](#restore): a dump is cell-controlled inpu
 For a first cutover of all cells into a **new** cluster, CloudNativePG's `bootstrap.initdb.import`
 is an option. It runs only when a cluster is created, needs network reach from the cluster to the
 source, and is not what this package's scripts do or check.
+
+### Kind drill
+
+```sh
+containers/postgres/kind-drill.sh                 # every check
+containers/postgres/kind-drill.sh --mutation M2   # one planted defect; it must exit non-zero
+```
+
+The drill creates the kind cluster `assay-pg-drill-<id>` from a node image pinned by digest, with
+a kubeconfig of its own in a private work directory. It never reads yours: `KUBECONFIG` is set to
+`/dev/null` before the first tool runs. Before any change to the cluster it refuses unless that
+kubeconfig's current context is `kind-assay-pg-drill-<id>`, is the only context in it, and serves
+its API on `127.0.0.1`. It downloads the cert-manager, CloudNativePG and Barman Cloud Plugin
+release manifests at the versions above and refuses any whose sha256 is not the pinned one. It
+creates the Secrets with random values from files, applies the `postgres-kind` overlay, starts a
+throwaway brief-26 server with one cell holding test rows and the escalation and persistence
+probe from [§Drill](#drill), and runs `migrate-cell.sh` with a load kubeconfig for
+`assay-pg-restore`. `cellctl` is a stub on the drill's `PATH` that records its arguments: the
+drill's cell is not one of your cells.
+
+It then checks, printing `ok` or `FAIL` per line: the migration validated; no role but `postgres`
+has `rolsuper`; `assay_restore` is gone and owns nothing; the probe's password does not log in; the
+marker table is empty; the teardown ran steps 1–4 in order; `kubectl auth can-i` prints `no` for
+`pods/exec`, `pods/attach`, `pods/ephemeralcontainers`, Secret reads and pod creation as both
+`assay-pg-restore` and `example-cell`; the source role is `NOLOGIN`; the target role cannot log in
+until `login: true` and can after; `check-isolation.sh --kubectl` passes; WAL archiving reports
+success; an on-demand backup completes; and a second `Cluster` recovered from it holds the rows
+while its cell role cannot log in. It deletes the kind cluster and the compose project on every
+exit path and checks both are gone.
+
+`--mutation` plants one defect: `M1` skips step 2's `--disable-login`, `M2` restores as
+`postgres`, `M3` binds the `edit` ClusterRole to `assay-pg-restore`, `M4` removes the teardown's
+`REASSIGN OWNED` / `DROP OWNED`. `M1`, `M2` and `M4` change a copy of the scripts in the work
+directory, never the files in your checkout. A mutation run must exit non-zero, and its `FAIL`
+lines are the result. Without a running Docker daemon, or with a tool missing, the drill exits 3:
+could-not-check, never a pass. `containers/postgres/kind-drill.test.sh` checks the refusals
+offline, with fakes for docker, kind, kubectl and curl.
