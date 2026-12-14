@@ -140,7 +140,9 @@ func laneFakes(t *testing.T) string {
 	serviceLaneReadyWait = 2 * time.Second
 	t.Cleanup(func() {
 		for _, pid := range laneLivePids(t, bin) {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
 		}
 		serviceLaneBinDirs, serviceLaneAccountFn, serviceLaneProcsFn, serviceLaneReadyWait = dirs, account, procs, ready
 	})
@@ -159,7 +161,9 @@ func laneLivePids(t *testing.T, bin string) []int {
 		if err != nil {
 			t.Fatalf("pids file: %v", err)
 		}
-		if syscall.Kill(pid, 0) == nil {
+		// Signal 0 probes liveness without delivering anything. os.Process
+		// keeps this file compiling on Windows, where laneFakes skips.
+		if p, err := os.FindProcess(pid); err == nil && p.Signal(syscall.Signal(0)) == nil {
 			live = append(live, pid)
 		}
 	}

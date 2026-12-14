@@ -1197,16 +1197,23 @@ func runRowCommand(root, command string, timeout time.Duration, wrapper []string
 
 // argvCmd is the one construction of a process verifyrun launches from an
 // argv it was handed: a row's (newRowCmd) and each step of the
-// disposable-PostgreSQL lane (serviceLane.run). Each caller sets its own
-// process group, environment, directory and stdin.
-func argvCmd(ctx context.Context, argv []string) *exec.Cmd {
-	return exec.CommandContext(ctx, argv[0], argv[1:]...)
+// disposable-PostgreSQL lane (serviceLane.run). The process gets exactly env
+// and never the caller's environment: a nil env becomes an empty one, since an
+// unset Env would inherit it. Each caller sets its own process group,
+// directory and stdin.
+func argvCmd(ctx context.Context, argv, env []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	if env == nil {
+		env = []string{}
+	}
+	cmd.Env = env
+	return cmd
 }
 
 // newRowCmd builds one row's process: its own process group, the run's row
 // environment, no stdin.
 func newRowCmd(ctx context.Context, root string, argv []string, plan shellPlan, shell string) *exec.Cmd {
-	cmd := argvCmd(ctx, argv)
+	cmd := argvCmd(ctx, argv, plan.rowEnv())
 	// Keep the unchanged row deadline effective for ordinary descendants too:
 	// killing only the shell leaves children holding the output pipe, so a
 	// timed-out check can keep running while verifyrun waits for their EOF.
@@ -1220,7 +1227,6 @@ func newRowCmd(ctx context.Context, root string, argv []string, plan shellPlan, 
 	// otherwise outrun the deadline.
 	killWholeProcessGroup(cmd)
 	cmd.Dir = root
-	cmd.Env = plan.rowEnv()
 	// On Windows a `cmd` row's command line must be built RAW, not from
 	// os/exec's default per-argument escaping (issue #1424). See winCmdLine and
 	// applyRowCmdLine: os/exec would wrap the row (`syscall.EscapeArg`) in an
@@ -4214,14 +4220,14 @@ func (l *serviceLane) psql(stdin string, args ...string) (string, error) {
 func (l *serviceLane) run(stdin *string, extraEnv string, argv ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), serviceLaneStepWait)
 	defer cancel()
-	cmd := argvCmd(ctx, argv)
+	env := slices.Clone(l.env)
+	if extraEnv != "" {
+		env = append(env, extraEnv)
+	}
+	cmd := argvCmd(ctx, argv, env)
 	killWholeProcessGroup(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = l.dir
-	cmd.Env = slices.Clone(l.env)
-	if extraEnv != "" {
-		cmd.Env = append(cmd.Env, extraEnv)
-	}
 	if stdin != nil {
 		cmd.Stdin = strings.NewReader(*stdin)
 	}
