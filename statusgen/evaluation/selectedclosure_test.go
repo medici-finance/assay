@@ -30,7 +30,8 @@ func TestSelectedClosureProfiles(t *testing.T) {
 
 // regression: #2282
 func TestHumanReviewerNeedsName(t *testing.T) {
-	// Refused: the prefix with no name, or a "name" with no letter or digit.
+	// Refused: the prefix with no name, or a "name" that does not start with an
+	// ASCII [0-9A-Za-z_] character.
 	for _, stamp := range []string{
 		"human:",
 		"2026-10-25 human:",
@@ -38,7 +39,6 @@ func TestHumanReviewerNeedsName(t *testing.T) {
 		"2026-10-25 human: alex", // the "human:" field is bare; "alex" is a separate field
 		"human::",
 		"human:-",
-		"human:_",
 		"human:\u200B",
 		"reviewed by human: and nobody",
 	} {
@@ -53,6 +53,7 @@ func TestHumanReviewerNeedsName(t *testing.T) {
 		"human:alex-b",
 		"human:Alex_1",
 		"human:7",
+		"human:_", // "_" is in the stamp parser's name class, so it parses to a name
 		"human:alex,",
 		"human:alex:",
 		"human:alex (on-behalf-of human:ada)",
@@ -67,5 +68,36 @@ func TestHumanReviewerNeedsName(t *testing.T) {
 	bare := SelectedClosure{Status: "verified", Stamp: "2026-10-25 human:", HumanRows: []string{"1"}, Claims: []ClosureClaim{{ID: "1", State: "pass"}}}
 	if ValidateSelectedClosure(bare) == nil {
 		t.Error("gate:human row admitted under a bare human: stamp")
+	}
+}
+
+// regression: #2282
+// TestHumanReviewerNameStart: the name must start with a character the stamp
+// parser reads (ASCII [0-9A-Za-z_]). A name that starts with punctuation, an
+// invisible character or a non-ASCII character is refused even when a letter
+// follows, because the parser cannot name it.
+func TestHumanReviewerNameStart(t *testing.T) {
+	for _, stamp := range []string{
+		"human:-alex",      // leading punctuation
+		"human:.alex",      // leading punctuation
+		"human:(alex)",     // leading punctuation
+		"human:\u200Balex", // leading zero-width space
+		"human:\u200Dalex", // leading zero-width joiner
+		"human:\uFEFFalex", // leading byte-order mark
+		"human:\u3164",     // Hangul filler: a letter that renders blank
+		"human:\u0430lex",  // Cyrillic first letter
+		"human:\u00E9mile", // Latin-1 first letter
+		"human:\uFF41lex",  // fullwidth first letter
+		"human:\u0661",     // Arabic-Indic digit
+		"2026-10-25 human:\u3164",
+	} {
+		if HasHumanReviewer(stamp) {
+			t.Errorf("HasHumanReviewer(%q) = true; the name must start with ASCII [0-9A-Za-z_]", stamp)
+		}
+	}
+	for _, stamp := range []string{"human:a", "human:Z", "human:0", "human:_x", "human:a\u00E9"} {
+		if !HasHumanReviewer(stamp) {
+			t.Errorf("HasHumanReviewer(%q) = false; an ASCII-led name must count", stamp)
+		}
 	}
 }

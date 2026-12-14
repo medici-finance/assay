@@ -12,30 +12,33 @@ const VerifiedStampPattern = `^\d{4}-\d{2}-\d{2} \S`
 var verifiedStampRE = regexp.MustCompile(VerifiedStampPattern)
 
 // HasHumanReviewer reports whether stamp names a human: some whitespace-separated
-// field is "human:<name>", where <name> is the rest of that field and holds at least
-// one letter or digit. The prefix alone is not a name. A bare "human:", the
-// space-separated "human: alex" (whose "human:" field is bare), and a name made only
-// of punctuation ("human::", "human:-", "human:_") all name nobody and are refused.
-// The prefix test stays case-sensitive and anchored at the start of the field, so
-// "superhuman:x" and "non-human:x" are still not human stamps.
+// field is "human:<name>", where <name> is the rest of that field and its first
+// character is ASCII [0-9A-Za-z_]. That is the name shape the stamp parser
+// (humanStampRe in statusgen/corroborate.go, `human:([0-9A-Za-z_]+)`) reads, so a
+// stamp this predicate counts is one the parser can also name; what follows the
+// first character is not constrained, as it is not there. The prefix alone is not a
+// name: a bare "human:", the space-separated "human: alex" (whose "human:" field is
+// bare), and a name that starts with punctuation, a non-ASCII character or an
+// invisible character all name nobody and are refused. The prefix test stays
+// case-sensitive and anchored at the start of the field, so "superhuman:x" and
+// "non-human:x" are still not human stamps.
 func HasHumanReviewer(stamp string) bool {
 	for _, tok := range strings.Fields(stamp) {
-		if name, ok := strings.CutPrefix(tok, "human:"); ok && hasNameRune(name) {
+		if name, ok := strings.CutPrefix(tok, "human:"); ok && startsWithNameChar(name) {
 			return true
 		}
 	}
 	return false
 }
 
-// nameRuneRE matches one letter (\p{L}, the set unicode.IsLetter accepts) or one
-// decimal digit (\p{Nd}, the set unicode.IsDigit accepts). It is a regexp rather
-// than a unicode call because the evaluation library's pure-dependency boundary
-// allows regexp and not unicode.
-var nameRuneRE = regexp.MustCompile(`[\p{L}\p{Nd}]`)
-
-// hasNameRune reports whether name holds at least one letter or digit.
-func hasNameRune(name string) bool {
-	return nameRuneRE.MatchString(name)
+// startsWithNameChar reports whether name's first byte is ASCII [0-9A-Za-z_]. A
+// non-ASCII first character starts with a byte >= 0x80, which is never in the set.
+func startsWithNameChar(name string) bool {
+	if name == "" {
+		return false
+	}
+	c := name[0]
+	return c == '_' || ('0' <= c && c <= '9') || ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z')
 }
 
 // ClosureStructureError retains the underlying parser refusal for CLI projections.
