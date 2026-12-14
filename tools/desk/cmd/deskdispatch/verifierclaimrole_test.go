@@ -130,7 +130,7 @@ func TestVerifyDeskAgentReleaseRole(t *testing.T) {
 	withGoClaimOnPath(t)
 	t.Setenv("DESK_LOOP", "verify-desk")
 	s.replies = []reply{{match: "remote get-url origin", stdout: "git@github.com:medici-finance/assay.git"}}
-	if err := os.WriteFile(filepath.Join(root, "spec.md"), []byte("---\ngate: model\n---\n# fixture\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "spec.md"), []byte("---\nbrief: example-stream/07\ngate: model\n---\n# fixture\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	promptFile := filepath.Join(t.TempDir(), "prompt.md")

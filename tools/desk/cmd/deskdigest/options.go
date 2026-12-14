@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,7 +34,7 @@ func parseOpts(args []string, stderr io.Writer) (*opts, error) {
 	dry := fs.Bool("dry-run", false, "print the digest, write nothing")
 	post := fs.Bool("post", false, "create-or-update this week's digest issue")
 	digestRepo := fs.String("digest-repo", "", "owner/repo the weekly digest issue lives in")
-	repos := fs.String("repos", "", "comma-separated read scope")
+	repos := fs.String("repos", "", "comma-separated subset of the roster scan scope")
 	allRepos := fs.Bool("all-repos", false, "read the roster's whole scan scope (explicit opt-in)")
 	rulings := fs.String("rulings", defaultRulingsPath, "path to the rulings register")
 	nowStr := fs.String("now", "", "freeze the clock (RFC3339)")
@@ -97,8 +98,12 @@ func parseOpts(args []string, stderr io.Writer) (*opts, error) {
 	// as could-not-check rather than silence.
 	switch {
 	case strings.TrimSpace(*repos) != "":
+		scope := deskkit.ScanRepos()
 		for _, r := range strings.Split(*repos, ",") {
 			if r = strings.TrimSpace(r); r != "" {
+				if !slices.Contains(scope, r) {
+					return nil, deskkit.Refused("refused: --repos entry " + deskkit.StripControl(r) + " is outside the roster scan scope")
+				}
 				o.Repos = append(o.Repos, r)
 			}
 		}

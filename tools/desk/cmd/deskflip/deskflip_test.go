@@ -1565,7 +1565,7 @@ func TestForeignRepoRefused(t *testing.T) {
 // right after pr-open-draft, whose body read answers it before anything else is bought.
 func TestConditionListIsTheDocumentedContract(t *testing.T) {
 	want := []string{"caller-role", "app-token", "pr-open-draft", "hold-until", "mergeable", "reviewer-approved",
-		"checks-green", "desk-decided", "model-floor", "authoring-stamp", "security-verdict", "not-reverted", "head-stable"}
+		"checks-green", "desk-decided", "model-floor", "authoring-stamp", "security-verdict", "lifecycle-preflight", "not-reverted", "head-stable"}
 	if len(flipConditions) != len(want) {
 		t.Fatalf("flipConditions has %d entries, want %d", len(flipConditions), len(want))
 	}

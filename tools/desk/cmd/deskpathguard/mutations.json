@@ -24,6 +24,30 @@
       "file": "cmd/deskpathguard/check.go",
       "old": "\t\tif kind == deskkit.TargetIssue {",
       "new": "\t\tif false && kind == deskkit.TargetIssue {"
+    },
+    {
+      "name": "Rename evaluation omits the previous path",
+      "file": "cmd/deskpathguard/check.go",
+      "old": "[]string{f.Filename, f.PreviousFilename}",
+      "new": "[]string{f.Filename}"
+    },
+    {
+      "name": "A brief leaving its tree is treated as an ordinary move",
+      "file": "cmd/deskpathguard/check.go",
+      "old": "touched := isBriefPath(f.PreviousFilename) && !isBriefPath(f.Filename)",
+      "new": "touched := false"
+    },
+    {
+      "name": "A missing rename header is treated as a clean change",
+      "file": "cmd/deskpathguard/verifysection.go",
+      "old": "return renamed && !matched",
+      "new": "return false && renamed && !matched"
+    },
+    {
+      "name": "A later rename hunk inherits the prior section despite missing its own heading",
+      "file": "cmd/deskpathguard/verifysection.go",
+      "old": "if renamed {",
+      "new": "if false {"
     }
   ]
 }
