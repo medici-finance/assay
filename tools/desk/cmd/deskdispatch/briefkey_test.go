@@ -515,3 +515,40 @@ func TestBriefKeySplitWithoutPath(t *testing.T) {
 		})
 	}
 }
+
+// regression: #8908
+func TestBriefKeySplitRequiresTrackingRoot(t *testing.T) {
+	for _, tc := range []struct{ name, alias string }{
+		{"omitted", "example-trk"},
+		{"same", "example-trk"},
+		{"linked", "example-trk"},
+		{"unpublished", "example-hidden"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &stub{}
+			home, root := s.install(t)
+			strictKeyBrief(t)
+			plantScripts(t, root)
+			bkPlant(t, root, registryRel, exampleRegistry)
+			bkPlant(t, root, exampleBriefRel, "---\nbrief: example-stream/05\ngate: model\n---\n")
+			withPortsOnPath(t, goClaimBinary, goDecisionBinary)
+			mints := recordMint(t, home, nil)
+			s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
+			args := []string{"--cross-repo"}
+			switch tc.name {
+			case "same":
+				args = append(args, "--claim-root", root)
+			case "linked":
+				link := filepath.Join(t.TempDir(), "also-delivery")
+				if err := os.Symlink(root, link); err != nil {
+					t.Skipf("directory links unavailable: %v", err)
+				}
+				args = append(args, "--claim-root", link)
+			}
+			rc, stderr, _ := bkRun(t, root, tc.alias+":example-stream/05", args...)
+			if rc != deskkit.ExitRefused || !strings.Contains(stderr, "--claim-root") || len(claimCalls(s)) != 0 || len(*mints) != 0 {
+				t.Fatalf("expected a tracking checkout refusal before claim and mint, rc %d: %s", rc, stderr)
+			}
+		})
+	}
+}

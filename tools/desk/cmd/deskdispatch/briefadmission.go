@@ -98,6 +98,16 @@ func explicitAdmission(o dispatchOpts) (deskkit.BriefAdmission, string, error) {
 
 // checkBriefAdmission runs after the registry identifies the tracking checkout.
 func (p *dispatchPlan) checkBriefAdmission(o dispatchOpts, b deskkit.BriefAdmission, id string) error {
+	// With only a key, the registry's default root would be the delivery
+	// checkout itself. Check the accepted split flag even for an unpublished
+	// tracking alias, where crossRepo cannot compare repository names.
+	if id != "" && o.brief == "" && p.dl.crossRepoBrief {
+		tracking, terr := os.Stat(p.dl.trackingRoot)
+		delivery, derr := os.Stat(o.root)
+		if terr != nil || derr != nil || os.SameFile(tracking, delivery) {
+			return briefKeyRefusal(o.item, "key-only split delivery needs --claim-root to name a tracking checkout distinct from --root")
+		}
+	}
 	split := p.dl.crossRepo(o.root)
 	if id != "" && (o.brief != "" || split) {
 		// A split delivery can have a different brief at the same path. Never

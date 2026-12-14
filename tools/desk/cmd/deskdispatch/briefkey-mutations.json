@@ -138,6 +138,18 @@
       "file": "cmd/deskdispatch/dispatch.go",
       "old": "!plan.gateHuman && plan.keyBrief == \"\" && strings.TrimSpace(o.brief) == \"\"",
       "new": "!plan.gateHuman && strings.TrimSpace(o.brief) == \"\""
+    },
+    {
+      "name": "The delivery checkout can stand in for a separate tracking root",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "os.SameFile(tracking, delivery)",
+      "new": "tracking == nil || delivery == nil"
+    },
+    {
+      "name": "An unpublished home alias suppresses the tracking root check",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "o.brief == \"\" && p.dl.crossRepoBrief",
+      "new": "o.brief == \"\" && p.dl.crossRepo(o.root)"
     }
   ]
 }
