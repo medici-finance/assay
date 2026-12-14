@@ -73,12 +73,14 @@ flag is accepted and changes nothing. `--kind issue` is refused (exit 5): an iss
   nothing there to change).
 - The `## Verify`-table detection (condition 1's first bullet) starts from the diff text:
   `verifyDiff` in `tools/desk/cmd/deskpathguard/verifysection.go` reads each hunk's heading
-  context. An edit it cannot place in or out of the section is settled by `resolveBriefs` in
-  `verifycomparison.go`, which reads the brief at the change's base and head commits and
-  clears it only when the whole `## Verify` section text is identical at both, so a Shell or
-  Env cell edit still counts. An unreadable file or table stays protected, and each compared
-  brief prints a `verify-comparison:` line with its outcome. The lower layer is verify-desk's
-  merge-base re-derivation, next.
+  context. Before listing files, the check reads the base and head commit IDs once. When
+  a mixed change needs a comparison, `resolveBriefs` in `verifycomparison.go` reads the IDs
+  again after the diff. These two reads cover all uncertain briefs. If either ID changed
+  or could not be read, those briefs stay protected without any file reads. Otherwise,
+  the check reads each brief at both commits and clears it only when the whole `## Verify`
+  section text is identical, so a Shell or Env cell edit still counts. An unreadable file
+  or table stays protected. Each compared brief prints a `verify-comparison:` line
+  with its outcome. The next section covers verify-desk's merge-base re-derivation.
 
 ## The re-derivation step (verify-desk)
 
