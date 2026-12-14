@@ -78,13 +78,55 @@ FROM ${RUNNER_BASE}
 # under test shells out to must already be here. jq, shellcheck and tmux are
 # Debian packages with exact pins; their risk summary is issue #4771 (not #3469).
 # check.py proves each one runs.
+#
+# PostgreSQL 15 server binaries (initdb, postgres, pg_ctl under
+# /usr/lib/postgresql/15/bin, not on PATH) for the witness probe and the in-namespace
+# row lane. Their risk summary is issue #8392, which admits postgresql-15 and exactly
+# the 13 bookworm packages it pulls in, each pinned below, on amd64 and arm64. The
+# image holds binaries only: before configure, createcluster.d turns off the default
+# cluster and policy-rc.d (removed again here) denies every service start; after it,
+# the enable links and the generated snakeoil key, certificate and hash link are deleted
+# in this same layer, so none of them reaches any layer. The tests after the install fail
+# the build if the policy file, a cluster, a data directory, an enable link, a private key
+# or a dangling certificate link is left.
 RUN apt-get update \
+ && mkdir -p /etc/postgresql-common/createcluster.d \
+ && echo 'create_main_cluster = false' \
+      > /etc/postgresql-common/createcluster.d/no-main-cluster.conf \
+ && printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d \
+ && chmod 0755 /usr/sbin/policy-rc.d \
  && apt-get install -y --no-install-recommends \
       python3-yaml=6.0-3+b2 \
       python3-jsonschema=4.10.3-1 \
       jq=1.6-2.1+deb12u3 \
       shellcheck=0.9.0-1 \
       tmux=3.3a-3 \
+      postgresql-15=15.20-0+deb12u1 \
+      postgresql-client-15=15.20-0+deb12u1 \
+      libpq5=15.20-0+deb12u1 \
+      postgresql-common=248+deb12u2 \
+      postgresql-client-common=248+deb12u2 \
+      ssl-cert=1.1.2 \
+      libjson-perl=4.10000-1 \
+      libc-l10n=2.36-9+deb12u14 \
+      locales=2.36-9+deb12u14 \
+      libicu72=72.1-3+deb12u1 \
+      libxml2=2.9.14+dfsg-1.3~deb12u6 \
+      libz3-4=4.8.12-3.1 \
+      libllvm14=1:14.0.6-12 \
+      libxslt1.1=1.1.35-1+deb12u4 \
+ && rm -f /usr/sbin/policy-rc.d \
+      /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem \
+      /etc/systemd/system/multi-user.target.wants/postgresql.service \
+      /etc/rc?.d/[KS][0-9][0-9]postgresql \
+ && find /etc/ssl/certs -maxdepth 1 -lname ssl-cert-snakeoil.pem -delete \
+ && test ! -e /usr/sbin/policy-rc.d \
+ && test ! -e /etc/postgresql/15 \
+ && test ! -e /var/lib/postgresql/15 \
+ && test -z "$(find /etc/postgresql /var/lib/postgresql -mindepth 1)" \
+ && test -z "$(find /etc/ssl/private -type f)" \
+ && test -z "$(find /etc/ssl -xtype l)" \
+ && test -z "$(find /etc/systemd/system /etc/rc?.d -name '*postgresql*')" \
  && apt-get purge -y git git-man \
  && mkdir -p /usr/local/share/verify-runner \
  && dpkg-query -W -f='${binary:Package}=${Version}\n' \
