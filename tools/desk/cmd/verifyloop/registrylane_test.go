@@ -55,7 +55,7 @@ var offlineRows = []string{
 	"`docker run --rm --pull never example/app:dev --version`",
 	"no docker runtime is needed for this row",
 	"the docker pullthrough cache config parses",
-	"`grep -c docker_pushed metrics.txt` prints 0",
+	"the count of docker logins in the audit log is 0",
 }
 
 // regression: F-docker-run-overbroad
