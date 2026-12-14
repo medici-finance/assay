@@ -100,8 +100,9 @@ func TestBranchDiffK8sSecretOwnership(t *testing.T) {
 	}
 }
 
-// #8916: a grep in another file's context cannot change who owns a complete
+// A grep in another file's context cannot change who owns a complete
 // new manifest's settings. A separate placeholder Secret arms the whole diff.
+// regression: #8916
 func TestBranchDiffK8sFileProof(t *testing.T) {
 	template := strings.Join(gitNewFile("template.yaml", "kind: Secret\nstringData:\n  example: ${EXAMPLE}\n"), "\n") + "\n"
 	edit := template + "diff --git a/brief.md b/brief.md\n--- a/brief.md\n+++ b/brief.md\n@@ -6,2 +6,2 @@\n grep 'kind: Secret'\n-old\n+new\n"
@@ -117,6 +118,7 @@ func TestBranchDiffK8sFileProof(t *testing.T) {
 	}{
 		{"edit first", edit + store, false},
 		{"manifest first", store + edit, false},
+		{"ConfigMap beside edit", edit + file("kind: ConfigMap\ndata:\n  mode: daily\n"), false},
 		{"no final newline", store + "\\ No newline at end of file\n" + edit, false},
 		{"Secret first", secret + edit, true},
 		{"Secret last", edit + secret, true},
