@@ -275,6 +275,10 @@ func TestBriefRenameAttribution(t *testing.T) {
 		{"attributed Verify edit", "rename from " + from + "\n" + verify, true},
 		{"unmatched file", "diff --git a/other b/other\n" + evidence, true},
 		{"missing heading", "rename to " + to + "\n@@ -1 +1 @@\n-old\n+new\n", true},
+		{"second hunk without heading", "rename from " + from + "\n" + evidence +
+			"@@ -50 +50 @@ Some prose line\n-| 1 | old |\n+| 1 | new |\n", true},
+		{"headers inside hunk", "rename to " + to + "\n@@ -1 +1 @@ ## Verify\n--- a/" + from + "\n+++ b/" + to + "\n", true},
+		{"tab after old path", "--- a/" + from + "\t\n" + evidence, false},
 		{"no diff", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

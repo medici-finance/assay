@@ -42,6 +42,12 @@
       "file": "cmd/deskpathguard/verifysection.go",
       "old": "return renamed && !matched",
       "new": "return false && renamed && !matched"
+    },
+    {
+      "name": "A later rename hunk inherits the prior section despite missing its own heading",
+      "file": "cmd/deskpathguard/verifysection.go",
+      "old": "if renamed {",
+      "new": "if false {"
     }
   ]
 }
