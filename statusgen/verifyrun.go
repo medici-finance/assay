@@ -3005,6 +3005,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	prevAdmission := verifyrunAdmission.Swap(verifyrunPending)
 	defer verifyrunAdmission.Store(prevAdmission)
 	attestation, admittedHome, containerTree, npmStaging := "", "", "", ""
+	// admissionCheck is the host admission receipt; a cross-repository
+	// acceptance plan takes its version-2 binding from it.
+	var admissionCheck []byte
 	var container containerAdmit
 	var runCred *runReadCredential
 	sourceReceipt := false
@@ -3069,7 +3072,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		var admissionErr error
 		var admittedBrief string
-		attestation, admittedBrief, admittedHome, npmStaging, admissionErr = verifierAdmission(admissionRoot, named)
+		attestation, admittedBrief, admittedHome, npmStaging, admissionCheck, admissionErr = verifierAdmission(admissionRoot, named)
 		if admissionErr != nil {
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun:", admissionErr)
 			return verifyrunExitCouldNot
@@ -3124,8 +3127,16 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// execution and does not need to parse the brief here — the inner run reads it
 	// against the bind-mounted /work. The pass-through flags (--check/--dry-run/--ci
 	// and a non-default --timeout) travel into the container.
-	if *transitionRecord != "" && (*inContainer || *checkMode || admittedHome != "") {
+	if *transitionRecord != "" && (*inContainer || *checkMode) {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --acceptance-record requires host execution and same-repository admission")
+		return verifyrunExitCouldNot
+	}
+	// Cross-repository transition admission (DR-crossrepo-transition): a
+	// version-2 run may carry an acceptance record on the host, planned from
+	// the tracking checkout and bound to the binding, but never with
+	// --fail-first, as protected container execution already refuses it.
+	if *transitionRecord != "" && admittedHome != "" && *failFirstMode {
+		fmt.Fprintln(stderr, "statusgen verifyrun: --acceptance-record under cross-repository admission cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 		return verifyrunExitCouldNot
 	}
 	if *inContainer {
@@ -3205,6 +3216,18 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	if netnsContainer && (container.cell.Acceptance != nil || *transitionRecord != "") {
 		var why string
 		protectedExecution, transitionDescriptor, transitionRun, why = containerAcceptance(container.cell, *transitionRecord, verify)
+		if why != "" {
+			fmt.Fprintln(stderr, why)
+			return verifyrunExitCouldNot
+		}
+	} else if *transitionRecord != "" && admittedHome != "" {
+		binding, err := checkBinding(admissionCheck)
+		if err != nil {
+			fmt.Fprintln(stderr, "statusgen verifyrun: cross-repository transition admission refused; no row ran:", err)
+			return verifyrunExitCouldNot
+		}
+		var why string
+		protectedExecution, transitionDescriptor, transitionRun, why = planCrossRepoAcceptance(binding, admittedHome, path, verify, evidence, *transitionRecord)
 		if why != "" {
 			fmt.Fprintln(stderr, why)
 			return verifyrunExitCouldNot
