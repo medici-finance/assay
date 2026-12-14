@@ -5,7 +5,7 @@ package main
 // owes the editing commit's table, never the pre-edit one. The descriptor is
 //
 //	Verification-Table: delivery=<sha> base=<sha> original=<sha>
-//	Re-Baseline: commit=<sha> approval=<url> [home=<owner/repo>]
+//	Re-Baseline: commit=<sha> approval=<url>
 //
 // It is admitted only with a same-repository human approval that names this
 // brief, these coordinates and the class ruling, on an issue marked for the
@@ -30,7 +30,7 @@ const rebaselineRuling = "https://github.com/medici-finance/assay/issues/7869#is
 const rebaselinePrefix = "Re-Baseline:"
 
 type rebaselineMark struct {
-	commit, approval, home string
+	commit, approval string
 }
 
 // rebaselineLine parses the one literal Re-Baseline line of a run. present is
@@ -45,17 +45,10 @@ func rebaselineLine(run string) (mark rebaselineMark, present bool, why string) 
 		return fail("one literal live Re-Baseline line is required")
 	}
 	f := strings.Fields(markers[0].text)
-	if (len(f) != 3 && len(f) != 4) || !strings.HasPrefix(f[1], "commit=") || !strings.HasPrefix(f[2], "approval=") ||
-		(len(f) == 4 && !strings.HasPrefix(f[3], "home=")) {
-		return fail("expected Re-Baseline: commit=<full-sha> approval=<url> [home=<owner/repo>]")
+	if len(f) != 3 || !strings.HasPrefix(f[1], "commit=") || !strings.HasPrefix(f[2], "approval=") {
+		return fail("expected Re-Baseline: commit=<full-sha> approval=<url>")
 	}
 	mark = rebaselineMark{commit: strings.TrimPrefix(f[1], "commit="), approval: strings.TrimPrefix(f[2], "approval=")}
-	if len(f) == 4 {
-		mark.home = strings.TrimPrefix(f[3], "home=")
-		if !repoFrontmatterRe.MatchString(mark.home) {
-			return fail("home must name owner/repo")
-		}
-	}
 	if !isObjectID(mark.commit) {
 		return fail("the re-baselining commit must be a full object id")
 	}
@@ -75,28 +68,6 @@ func rebaselineCommit(evidence string) string {
 		return ""
 	}
 	return mark.commit
-}
-
-// rebaselineAdmission is the cross-repository gate for an acceptance record.
-// admittedHome is the deliverable home a version-2 receipt admitted ("" for a
-// same-repository run) and homeRepo its origin owner/repo. A re-baseline that
-// names home= is the cross-repository admission record; without one, or with
-// any other record kind, a cross-repository run still refuses.
-func rebaselineAdmission(descriptor, admittedHome, homeRepo string) string {
-	mark, present, why := rebaselineLine(descriptor)
-	switch {
-	case why != "":
-		return why
-	case admittedHome == "" && present && mark.home != "":
-		return "re-baseline: home= names a cross-repository delivery, but this run has no cross-repository admission"
-	case admittedHome == "":
-		return ""
-	case !present || mark.home == "":
-		return "--acceptance-record requires host execution and same-repository admission; only a re-baseline record naming home= admits a cross-repository run"
-	case homeRepo == "" || !strings.EqualFold(homeRepo, mark.home):
-		return "re-baseline: home=" + mark.home + " is not the admitted deliverable home"
-	}
-	return ""
 }
 
 // approvalAuthority resolves the brief's repository and repository-relative
@@ -275,12 +246,8 @@ func rebaselineCorroborate(path, delivery, base, original string, mark rebaselin
 	if !transitionForge {
 		return "could-not-check human authority: --acceptance-forge is required"
 	}
-	home := mark.home
-	if home == "" {
-		home = "none"
-	}
-	payload := fmt.Sprintf("Approve acceptance-rebaseline v1\nrepo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\nrebaseline=%s\nhome=%s\nruling=%s",
-		repo, rel, delivery, base, original, mark.commit, home, rebaselineRuling)
+	payload := fmt.Sprintf("Approve acceptance-rebaseline v1\nrepo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\nrebaseline=%s\nruling=%s",
+		repo, rel, delivery, base, original, mark.commit, rebaselineRuling)
 	fmt.Fprintln(os.Stderr, "re-baseline: reading approval", mark.approval)
 	client := transitionClient
 	if client == nil {

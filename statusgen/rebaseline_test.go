@@ -61,7 +61,7 @@ func rbFixtureAt(t *testing.T, merge bool) *rbFixture {
 	}
 	f.rebase = vfRev(t, root, "HEAD")
 	f.descriptor = fmt.Sprintf("Verification-Table: delivery=%s base=%s original=%s\nRe-Baseline: commit=%s approval=%s", f.delivery, f.base, f.base, f.rebase, rlURL(rlRepo, rlIssue, rlComment))
-	f.payload = fmt.Sprintf("Approve acceptance-rebaseline v1\nrepo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\nrebaseline=%s\nhome=none\nruling=https://github.com/%s/issues/%d#issuecomment-%d", rlRepo, vfBriefRel, f.delivery, f.base, f.base, f.rebase, rbRulingRepo, rbRulingIssue, rbRulingComment)
+	f.payload = fmt.Sprintf("Approve acceptance-rebaseline v1\nrepo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\nrebaseline=%s\nruling=https://github.com/%s/issues/%d#issuecomment-%d", rlRepo, vfBriefRel, f.delivery, f.base, f.base, f.rebase, rbRulingRepo, rbRulingIssue, rbRulingComment)
 	f.issue = rlIssueJSON("<!-- acceptance-rebaseline: " + vfBriefRel + " -->")
 	login, _ := HumanLogin("alex")
 	f.ruling = rbRulingJSON(login, "User", rlPosted)

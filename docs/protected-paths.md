@@ -557,7 +557,7 @@ the editing commit's table becomes the owed table for such a brief. A
 
 ```text
 Verification-Table: delivery=<sha> base=<sha> original=<sha>
-Re-Baseline: commit=<sha> approval=<url> [home=<owner/repo>]
+Re-Baseline: commit=<sha> approval=<url>
 ```
 
 The planner checks the Git graph before any forge read. The re-baselining commit
@@ -585,7 +585,6 @@ delivery=<sha>
 base=<sha>
 original=<sha>
 rebaseline=<sha>
-home=<owner/repo or none>
 ruling=https://github.com/medici-finance/assay/issues/7869#issuecomment-7703899104
 ```
 
@@ -597,15 +596,14 @@ line without a `Verification-Table:` line refuses, so an unmarked current-table 
 gains no credit. The verify-desk hold on unmarked runs whose rows differ from the
 original is unchanged.
 
-**Cross-repository admission.** A tracking brief whose table was edited in its
-tracking repository while the delivery's rows run in another repository names
-that deliverable home with `home=<owner/repo>`. `statusgen verifyrun` admits
-`--acceptance-record` on a cross-repository (version 2 receipt) run only for such a
-record, and only when `home=` equals the admitted home's `origin`. A
-cross-repository run with any other record still refuses with "requires host
-execution and same-repository admission", and a record naming `home=` refuses on a
-run without cross-repository admission. The approval binds `home=`, so a home the
-human did not approve refuses.
+**Cross-repository runs.** Every coordinate in the line and the payload (`repo=`,
+the brief, the delivery, base, original and re-baselining commits) resolves in the
+brief's own (tracking) repository, and the approval is read from that repository by
+the same resolver transitions use. This section defines no cross-repository
+admission. `statusgen verifyrun` still refuses `--acceptance-record` on a
+cross-repository run and with `--in-container` or `--check`. When
+cross-repository acceptance records are admitted, a re-baseline record follows the
+same admission as a transition record and needs no field of its own.
 
 **Verify-edit guard anchor.** After a re-baseline, the accepted table is the table
 at the re-baselining commit or at the last link after it, at the same `version:`. A

@@ -1,50 +1,61 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // regression: #8881
-func TestRebaselineCrossRepoAdmit(t *testing.T) {
+// TestRebaselineCrossRepoRefused: this change defines no cross-repository
+// admission of its own. A re-baseline record on a cross-repository (version 2)
+// run, or with --in-container or --check, refuses before any row runs, and the
+// Re-Baseline line carries no coordinate beyond commit= and approval=, so no
+// home can be named outside the tracking repository.
+func TestRebaselineCrossRepoRefused(t *testing.T) {
 	const (
-		vt   = "Verification-Table: delivery=1111111111111111111111111111111111111111 base=2222222222222222222222222222222222222222 original=2222222222222222222222222222222222222222"
-		rb   = "Re-Baseline: commit=3333333333333333333333333333333333333333 approval=https://github.com/example-org/tracking/issues/4#issuecomment-5"
-		home = "/work/deliverable"
+		vt = "Verification-Table: delivery=1111111111111111111111111111111111111111 base=2222222222222222222222222222222222222222 original=2222222222222222222222222222222222222222"
+		rb = "Re-Baseline: commit=3333333333333333333333333333333333333333 approval=https://github.com/example-org/tracking/issues/4#issuecomment-5"
 	)
-	for _, tc := range []struct {
-		name, record, admitted, repo, want string
-	}{
-		{"same-repo", vt + "\n" + rb, "", "", ""},
-		{"cross-repo-admitted", vt + "\n" + rb + " home=example-org/deliverable", home, "example-org/deliverable", ""},
-		{"cross-repo-no-record", vt + "\n" + rb, home, "example-org/deliverable", "only a re-baseline record naming home= admits a cross-repository run"},
-		{"cross-repo-protected", vt, home, "example-org/deliverable", "requires host execution and same-repository admission"},
-		{"record-no-admission", vt + "\n" + rb + " home=example-org/deliverable", "", "", "has no cross-repository admission"},
-		{"wrong-home", vt + "\n" + rb + " home=example-org/other", home, "example-org/deliverable", "is not the admitted deliverable home"},
-		{"unreadable-home", vt + "\n" + rb + " home=example-org/deliverable", home, "", "is not the admitted deliverable home"},
+	if transition, why := acceptanceRecordKind(vt + "\n" + rb); why != "" || !transition {
+		t.Fatalf("re-baseline record kind %v %q", transition, why)
+	}
+	for _, extra := range []string{" home=example-org/deliverable", " repo=example-org/other"} {
+		if _, why := acceptanceRecordKind(vt + "\n" + rb + extra); why == "" {
+			t.Fatalf("extra coordinate admitted: %q", extra)
+		}
+	}
+
+	fx, tracking := newCrossRepoFixture(t)
+	t.Setenv("DESK_LOOP", "")
+	clock := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	savedNow := nowFunc
+	nowFunc = func() time.Time { return clock }
+	t.Cleanup(func() { nowFunc = savedNow })
+	putFile(t, fx.check, crossCheck(t, crossBinding(t, fx), tracking, fx.home))
+	if res, stderr := captureVerifyrun(t, []string{"--open-bracket", "--root", fx.home, "--brief", fx.brief, "--out", fx.receipt}); res.code != verifyrunExitPass {
+		t.Fatalf("open: exit %d stderr %q", res.code, stderr)
+	}
+	record := filepath.Join(t.TempDir(), "record.txt")
+	putFile(t, record, vt+"\n"+rb+"\n")
+	for name, args := range map[string][]string{
+		"cross-repo":   append(fx.runArgs(), "--acceptance-record", record),
+		"in-container": {"--root", fx.home, "--brief", fx.brief, "--acceptance-record", record, "--in-container"},
+		"check":        {"--root", fx.home, "--brief", fx.brief, "--acceptance-record", record, "--check"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			why := rebaselineAdmission(tc.record, tc.admitted, tc.repo)
-			if (tc.want == "") != (why == "") || !strings.Contains(why, tc.want) {
-				t.Fatalf("wanted %q, got %q", tc.want, why)
-			}
-		})
-	}
-	if transition, why := acceptanceRecordKind(vt + "\n" + rb + " home=example-org/deliverable"); why != "" || !transition {
-		t.Fatalf("cross-repository record kind %v %q", transition, why)
-	}
-	if _, why := acceptanceRecordKind(vt + "\n" + rb + " home=not a repo"); why == "" {
-		t.Fatal("malformed home admitted")
-	}
-	// The human approval binds home=: naming a home the approval did not
-	// name refuses before any credit.
-	f := rbFixtureAt(t, false)
-	f.descriptor += " home=example-org/deliverable"
-	if _, why := f.plan(t); !strings.Contains(why, "exact re-baseline payload") {
-		t.Fatalf("unapproved home admitted: %q", why)
-	}
-	f.payload = strings.Replace(f.payload, "home=none", "home=example-org/deliverable", 1)
-	if _, why := f.plan(t); why != "" {
-		t.Fatalf("approved home refused: %q", why)
+		res, diag := captureVerifyrun(t, args)
+		want := "requires host execution and same-repository admission"
+		if name == "cross-repo" {
+			// The container lane refuses a record its receipt did not plan.
+			want = "container acceptance refused; no row ran"
+		}
+		if res.code == verifyrunExitPass || !strings.Contains(diag, want) {
+			t.Fatalf("%s: re-baseline record admitted: %d %s", name, res.code, diag)
+		}
+		if _, err := os.Stat(fx.marker); err == nil {
+			t.Fatalf("%s: a row ran under a refused record", name)
+		}
 	}
 }
