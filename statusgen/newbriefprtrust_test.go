@@ -21,8 +21,14 @@ import (
 // with apiFiles (one path a line), and returns the file it appends each call's
 // argv to. A non-zero apiExit makes every `api` call print an error on stderr
 // and exit with that code instead.
+//
+// It also supplies its own placeholder forge credential, as the autonomy gate
+// fixture does: where verifier admission is required (a verifier worktree),
+// ghGuard refuses a gh launch with no forge credential variable set, so a test
+// that relied on the caller's environment never reached the stub (#8862).
 func nbFakeGH(t *testing.T, listing, apiFiles string, apiExit int) string {
 	t.Helper()
+	t.Setenv("GH_TOKEN", "fixture-placeholder-not-a-credential")
 	bin := t.TempDir()
 	argsFile := filepath.Join(t.TempDir(), "gh.args")
 	api := "api) cat <<'EOF'\n" + apiFiles + "\nEOF\n;;\n"
