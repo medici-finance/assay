@@ -269,7 +269,9 @@ func TestRebaselineExecution(t *testing.T) {
 	vfGit(t, f.root, vfMailVerifier, "config", "user.name", vfRunner)
 	vfGit(t, f.root, vfMailVerifier, "config", "user.email", vfMailVerifier)
 	record := filepath.Join(t.TempDir(), "record.txt")
-	os.WriteFile(record, []byte(f.descriptor), 0600)
+	if err := os.WriteFile(record, []byte(f.descriptor), 0600); err != nil {
+		t.Fatal(err)
+	}
 	result, diag := captureVerifyrun(t, []string{"--root", f.root, "--brief", f.path, "--acceptance-record", record, "--acceptance-forge"})
 	if result.code != 0 {
 		t.Fatalf("execution %d %s", result.code, diag)
@@ -290,7 +292,9 @@ func TestRebaselineExecution(t *testing.T) {
 	}
 	// A witness older than the re-baselining commit ran another table: refuse.
 	raw, _ := os.ReadFile(f.path)
-	os.WriteFile(f.path, []byte(strings.ReplaceAll(string(raw), " @ "+f.rebase, " @ "+f.delivery)), 0644)
+	if err := os.WriteFile(f.path, []byte(strings.ReplaceAll(string(raw), " @ "+f.rebase, " @ "+f.delivery)), 0644); err != nil {
+		t.Fatal(err)
+	}
 	vfCommit(t, f.root, vfMailVerifier)
 	resetReadMemo()
 	streams, _, _ = loadStreams(f.root)

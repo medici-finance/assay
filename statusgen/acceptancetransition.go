@@ -99,6 +99,12 @@ func transitionFirstParents(dir, predecessor string) ([]byte, error) {
 	return historyGit(dir, "rev-list", "--first-parent", "--reverse", "HEAD", "^"+predecessor).Output()
 }
 
+// transitionParents reads the parents of an amending or re-baselining commit.
+// It is the one native seam caller both acceptance routes share.
+func transitionParents(dir, rev string) ([]string, error) {
+	return provenanceParents(dir, rev)
+}
+
 // transitionBriefBytes owns the raw version-source read for both record forms.
 // Parsing and refusal wording remain with the existing callers.
 func transitionBriefBytes(dir, file, rev string) ([]byte, error) {
@@ -294,7 +300,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	if !found {
 		return fail("amendment is not after delivery on the observed first-parent chain")
 	}
-	pp, e := provenanceParents(dir, amendment)
+	pp, e := transitionParents(dir, amendment)
 	if e != nil || (len(pp) != 1 && len(pp) != 2) {
 		return fail("amendment must have one or two parents")
 	}

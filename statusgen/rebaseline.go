@@ -58,18 +58,6 @@ func rebaselineLine(run string) (mark rebaselineMark, present bool, why string) 
 	return mark, true, ""
 }
 
-// rebaselineCommit returns the re-baselining commit a record names, or "".
-// It reads coordinates only and grants nothing: it is the anchor a Verify-edit
-// guard returns to, since after a re-baseline the accepted table is the one at
-// that commit (or at the last transition link after it).
-func rebaselineCommit(evidence string) string {
-	mark, present, why := rebaselineLine(evidence)
-	if !present || why != "" {
-		return ""
-	}
-	return mark.commit
-}
-
 // rebaselineHistoryStart is the one call a Verify-edit guard makes to start
 // its accepted-state walk (#8876). fps is the first-parent history oldest
 // first, delivery the index of the delivering commit in it, and brief the
@@ -199,7 +187,7 @@ func rebaselineAdopt(path, verify, full, run, delivery, base, original string, m
 	if !found {
 		return fail("the re-baselining commit is not after delivery on the observed first-parent chain")
 	}
-	pp, e := provenanceParents(dir, r)
+	pp, e := transitionParents(dir, r)
 	if e != nil || (len(pp) != 1 && len(pp) != 2) {
 		return fail("the re-baselining commit must have one or two parents")
 	}
