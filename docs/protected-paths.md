@@ -210,9 +210,11 @@ single link the delivered table is still reachable this way; the post-merge chec
 below judge it. A return two or more links back is refused. The check is keyed on
 the board row, not the path: a pull request that adds, removes or moves a
 delivered row's brief file is refused, except an approved archive move of an
-unchanged file (the same blob) to the stream's `done/` directory or with the whole
-stream to `docs/archive/<stream>/`. A move that also edits the file is refused, and
-an archived brief's Verify table is guarded like any other. Non-regular brief files
+unchanged file (the same blob) to the stream's `done/` directory or to
+`docs/archive/<stream>/`, alone or with the whole stream. A move that also edits the
+file is refused. An archived brief's Verify table is guarded like any other, with
+the same round trip anchored on its archive move, and the row's status is read
+from the live or the archived stream README, whichever shows it delivered. Non-regular brief files
 fail closed. The check reads the pull request event and the merge-base history.
 It fails closed when either cannot be read, so the lint job needs full history
 (`fetch-depth: 0`). Outside a pull request it does nothing. Passing it does not
