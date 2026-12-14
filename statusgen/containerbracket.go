@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -632,11 +633,8 @@ func writeNewBracketFile(path, body string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := f.WriteString(body); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
+	_, writeErr := f.WriteString(body)
+	return errors.Join(writeErr, f.Close())
 }
 
 // runOpenBracket is `verifyrun --open-bracket`: the host's first half. It
