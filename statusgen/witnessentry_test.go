@@ -344,6 +344,14 @@ func TestWitnessChildEnv(t *testing.T) {
 			"timeout":   record("timeout") + "exit 1\n",
 			"getent":    "exit 1\n",
 			"go":        "exit 1\n",
+			// The probe's PostgreSQL start (#8392): the image's postgres account, and an
+			// initdb and pg_ctl that leave what the probe reads.
+			"id": "case $* in '-g postgres') echo 103 ;; *) echo 100 ;; esac\n",
+			"initdb": record("initdb") + "while [ $# -gt 0 ]; do [ \"$1\" != -D ] || d=$2; shift; done\n" +
+				"mkdir -p \"$d\" && printf 'local all all scram-sha-256\\nhost all all 127.0.0.1/32 scram-sha-256\\n' > \"$d/pg_hba.conf\"\n",
+			"pg_ctl": record("pg_ctl") + "for a; do [ \"$p\" != -D ] || d=$a; [ \"$p\" != -o ] || o=$a; p=$a; done\n" +
+				"case $p in start) printf '%s\\n' $$ \"$d\" 0 \"${o##*port=}\" \"$d\" 127.0.0.1 0 'ready   ' | sed '4s/ .*//' > \"$d/postmaster.pid\" ;;\n" +
+				"stop) rm -f \"$d/postmaster.pid\" ;; esac\n",
 		} {
 			putFile(t, filepath.Join(bin, name), "#!/bin/bash\n"+body)
 			if err := os.Chmod(filepath.Join(bin, name), 0o755); err != nil {

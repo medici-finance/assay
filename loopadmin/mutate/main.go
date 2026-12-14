@@ -14,7 +14,6 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -34,13 +33,7 @@ type mutation struct {
 }
 
 func main() {
-	mapPath := flag.String("map", "testdata/mutations.json", "mutation map")
-	only := flag.String("test", "", "run only the mutation for this test name")
-	flag.Parse()
-	if err := run(*mapPath, *only); err != nil {
-		fmt.Fprintln(os.Stderr, "mutate:", err)
-		os.Exit(1)
-	}
+	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr, cliEnv{lookupEnv: os.LookupEnv, gate: gateMain}))
 }
 
 func run(mapPath, only string) error {
