@@ -2054,7 +2054,7 @@
       "complexity": "simple",
       "basis": "988 LOC, ~6 verbs, ~8 flags at 3ad1ad83c871",
       "owner": "desktools-v2/49",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "harnesslint",
@@ -2074,7 +2074,7 @@
       "complexity": "simple",
       "basis": "471 LOC, ~2 verbs, ~1 flags at 3ad1ad83c871",
       "owner": "desktools-v2/49",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "intake-eval",
@@ -2140,7 +2140,7 @@
       "complexity": "simple",
       "basis": "585 LOC, ~0 verbs, ~1 flags at 3ad1ad83c871",
       "owner": "desktools-v2/49",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "plugindrift",
@@ -2209,7 +2209,7 @@
       "complexity": "simple",
       "basis": "820 LOC, ~0 verbs, ~5 flags at 3ad1ad83c871",
       "owner": "desktools-v2/49",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "winparity",
@@ -2522,7 +2522,8 @@
       "complexity": "simple",
       "basis": "151 lines at 3ad1ad83c871",
       "owner": "desktools-v2/49",
-      "state": "pending"
+      "state": "migrated",
+      "migrated_to": "tools/pairedversions"
     },
     {
       "executable": "inbound-monitor.sh",
