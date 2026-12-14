@@ -175,18 +175,10 @@ func (p proposal) target() string {
 	return itemRef(p.Target.Repo, p.Target.Number, p.Target.Kind)
 }
 
-// threadComment is the subset of an issue/PR comment the proposal reader consumes.
-type threadComment struct {
-	Body string `json:"body"`
-	User struct {
-		Login string `json:"login"`
-	} `json:"user"`
-}
-
-// readThread fetches every comment on the item through the resolved forge (ListComments, which
+// readThread fetches every comment on the item through the resolved forge (ListCommentsTyped, which
 // paginates to exhaustion internally). A read failure is could-not-check — a proposal that could
 // not be read is not an absent one.
-func readThread(repo string, n int, kind deskkit.TargetKind) ([]threadComment, error) {
+func readThread(repo string, n int, kind deskkit.TargetKind) ([]deskkit.Comment, error) {
 	fg, fr, ferr := forgeForFn(repo)
 	if ferr != nil {
 		return nil, ferr
@@ -201,14 +193,7 @@ func readThread(repo string, n int, kind deskkit.TargetKind) ([]threadComment, e
 			"could-not-check: cannot read the comment thread on %s#%d — whether a proposal stands is "+
 				"unknown, so nothing is confirmed, disputed or re-proposed", repo, n), err)
 	}
-	out := make([]threadComment, 0, len(comments))
-	for _, c := range comments {
-		var tc threadComment
-		tc.Body = c.Body
-		tc.User.Login = c.Author.Login
-		out = append(out, tc)
-	}
-	return out, nil
+	return comments, nil
 }
 
 var proposalFieldRe = regexp.MustCompile(`(?i)^\s*(Superseded-By|Proposed-By|Proposed-At)\s*:\s*(.*)$`)
@@ -262,10 +247,14 @@ func parseProposalMarker(body string) (proposal, bool) {
 	return p, true
 }
 
-// findProposal returns the standing proposal on the item: the LAST proposal marker in
-// the thread, with its forge-attested author. A worker may re-propose against a
-// different target, and comments arrive in submission order, so last wins.
+// findProposal selects the last visible worker proposal. A later eligible
+// marker with an invalid target still supersedes an earlier valid one.
 func findProposal(repo string, n int, kind deskkit.TargetKind) (proposal, bool, error) {
+	worker, bound := deskkit.EffectiveConfig().RoleBotIdentity(roleWorker)
+	if !bound || worker.ID <= 0 {
+		return proposal{}, false, deskkit.Unverifiable(
+			"could-not-check: superseded requires a worker login and numeric account ID in the roster", nil)
+	}
 	thread, err := readThread(repo, n, kind)
 	if err != nil {
 		return proposal{}, false, err
@@ -273,8 +262,11 @@ func findProposal(repo string, n int, kind deskkit.TargetKind) (proposal, bool, 
 	var found proposal
 	ok := false
 	for _, c := range thread {
+		if c.Minimized || c.Author.ID != worker.ID || !deskkit.SameActor(c.Author.Login, worker.PrimaryLogin()) {
+			continue
+		}
 		if p, isP := parseProposalMarker(c.Body); isP {
-			p.Author = strings.TrimSpace(c.User.Login)
+			p.Author = strings.TrimSpace(c.Author.Login)
 			if p.Parsed && p.Target.Repo == "" {
 				p.Target.Repo = repo
 			}
@@ -570,7 +562,7 @@ func standingProposal(repo string, n int, kind deskkit.TargetKind, target string
 	}
 	if !found {
 		return proposal{}, deskkit.Refused(fmt.Sprintf(
-			"refused: %s#%d carries no standing proposal (no %s comment), so there is nothing to %s. "+
+			"refused: %s#%d carries no standing proposal (no visible %s comment from the pinned worker), so there is nothing to %s. "+
 				"A %s answers a %s's proposal; it does not originate the supersession — the two-role "+
 				"property is the point of the lane. Have the worker run `%s %s -R %s %d --by <ref>` first.",
 			repo, n, proposalMarker, half, roleReviewer, roleWorker, toolName, modeSuperseded, repo, n))

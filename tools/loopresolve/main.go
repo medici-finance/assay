@@ -13,7 +13,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"os"
 	"strings"
@@ -32,35 +31,7 @@ const (
 )
 
 func main() {
-	fs := flag.NewFlagSet("loopresolve", flag.ContinueOnError)
-	cells := fs.String("cells", "", "path to cells.yaml (required)")
-	cell := fs.String("cell", "", "cell name to resolve (required)")
-	role := fs.String("role", "", "loop role to resolve within that cell (required)")
-	prefix := fs.String("prefix", "ASSAY_", "prefix for the emitted variable names")
-	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: loopresolve --cells <cells.yaml> --cell <name> --role <role> [--prefix P]")
-		fs.PrintDefaults()
-	}
-	if err := fs.Parse(os.Args[1:]); err != nil {
-		os.Exit(exitUsage)
-	}
-	if *cells == "" || *cell == "" || *role == "" {
-		fs.Usage()
-		os.Exit(exitUsage)
-	}
-
-	f, err := schema.Load(*cells)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "loopresolve: %v\n", err)
-		os.Exit(exitBadFile)
-	}
-
-	out, err := Resolve(f, *cell, *role, *prefix)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "loopresolve: %v\n", err)
-		os.Exit(exitUsage)
-	}
-	fmt.Print(out)
+	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr, cliEnv{lookupEnv: os.LookupEnv, resolve: resolveMain}))
 }
 
 // Resolve renders the (cell, role) pair as shell-sourceable assignments, or

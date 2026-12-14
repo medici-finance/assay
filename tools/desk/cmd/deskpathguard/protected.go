@@ -116,7 +116,8 @@ func loginMatches(login string, accepted []string) bool {
 }
 
 // FileEntry is one changed path plus — for a brief file only — whether its diff hunks
-// touched the `## Verify` table specifically (see verifysection.go's verifySectionTouched).
+// touched the `## Verify` table specifically (see verifysection.go's verifyDiff and
+// verifycomparison.go's resolveBriefs).
 // The field is meaningless (and ignored) for a non-brief path.
 type FileEntry struct {
 	Path                 string

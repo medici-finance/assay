@@ -335,6 +335,37 @@ func admittedRowInput(kv string) bool {
 	return slices.Contains(admittedRowInputs, key) && fullObjectIDRe.MatchString(value)
 }
 
+// bindRowDelivery supplies the same authenticated coordinates to both
+// fail-first passes. Only failFirstBaseRev resolves the delivery. Never use
+// an inherited value to choose the range or restore other scrubbed inputs.
+func (p *shellPlan) bindRowDelivery(delivery, base string) error {
+	if !isObjectID(delivery) || !isObjectID(base) {
+		return fmt.Errorf("delivery and first parent must be full commit IDs")
+	}
+	env := p.rowEnv()
+	// Admission may already have dropped a malformed value. Look for
+	// conflicts in the original input, but add the pair to the row env only.
+	original := p.inherited
+	if original == nil {
+		original = env
+	}
+	for _, kv := range original {
+		key, value, _ := strings.Cut(kv, "=")
+		switch {
+		case strings.EqualFold(key, "ASSAY_DELIVERY_SHA"):
+			if value != delivery {
+				return fmt.Errorf("ASSAY_DELIVERY_SHA conflicts with --delivering-commit")
+			}
+		case strings.EqualFold(key, "ASSAY_DELIVERY_BASE_SHA"):
+			if value != base {
+				return fmt.Errorf("ASSAY_DELIVERY_BASE_SHA conflicts with the first parent of --delivering-commit")
+			}
+		}
+	}
+	p.env = withRowVars(env, "ASSAY_DELIVERY_SHA="+delivery, "ASSAY_DELIVERY_BASE_SHA="+base)
+	return nil
+}
+
 // admittedReplayInputVar names the one file path an admitted row still
 // receives: the read-only cohort replay that derived-board/10 Verify row 14
 // reads (ruling A on medici-finance/assay#7454). It is not a commit id, so it

@@ -55,6 +55,8 @@ const usage = `deskclose — close issues/PRs only as propagation of a human-aut
 USAGE:
   deskclose duplicate      -R <owner/repo> <item> --of <ref> --mined <summary> [--kind K] [--of-kind K]
   deskclose superseded     -R <owner/repo> <item> --by <ref> [--kind K] [--by-kind K] [--dispute <reason>]
+      A worker proposes. A reviewer confirms or disputes the last visible proposal
+      from the worker login and numeric account ID pinned in the roster.
   deskclose review-request -R <owner/repo> <item> [--kind K]
   deskclose manifest       -R <owner/repo> --file <manifest.yaml> [--resume-from <N>]
                                                                  [--max-wait <dur>]

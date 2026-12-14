@@ -1286,6 +1286,10 @@ func (b *budgetFlags) Set(v string) error {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "lifecycle-preflight" {
+		exitProcess(runLifecyclePreflight(os.Args[2:], os.Stdout, os.Stderr))
+	}
+
 	// The check:ci network-off sandbox re-executes statusgen as its in-namespace
 	// helper (netns.go, issue #1925). Dispatched first: it brings loopback up,
 	// proves isolation and execs the row — or refuses — and never returns.
@@ -1662,7 +1666,7 @@ func main() {
 		first := os.Args[1]
 		if first != "" && !strings.HasPrefix(first, "-") {
 			fmt.Fprintf(os.Stderr, "statusgen: unknown subcommand %q\n", first)
-			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, regen, migrate, lint, verify-gate-close, acceptance-route, human-name, enforcement-status, phantoms, preview-stamps, version")
+			fmt.Fprintln(os.Stderr, "known subcommands: init, newbrief, verifyrun, verifyclosure, evidenceverdict, verifyflip, mergecheck, shardcheck, conform, brief, context, backfill, reconcile, lifecycle-preflight, regen, migrate, lint, verify-gate-close, acceptance-route, human-name, enforcement-status, phantoms, preview-stamps, version")
 			fmt.Fprintln(os.Stderr, "(for the default regenerate, pass flags only — e.g. --root DIR, --check, --lint)")
 			exitProcess(2)
 		}
@@ -1863,7 +1867,7 @@ func main() {
 	// human-stamp corroboration mode below is forge-backed.
 	consumersMode := flag.Bool("consumers", false, "corroborate the consumers: routing claims of the briefs this branch touches against its own diff (exit 1 = a claim is DISPROVED, 2 = the diff could not be taken)")
 	consumersDelivery := flag.String("delivery", "", "--consumers: immutable full delivery commit SHA; requires --brief and --base set to its first parent; evaluates delivered claims and tree, never the working tree")
-	consumersBase := flag.String("base", remoteMainRef, "--consumers: base ref for the three-dot diff; with --brief and no --base/--delivery, a brief the diff does not carry is pinned to the delivery its committed Verification-Table marker records (first parent as base), else COULD-NOT-CHECK")
+	consumersBase := flag.String("base", remoteMainRef, "--consumers: base ref for the three-dot diff; with --brief and no --base/--delivery, a brief outside the diff needs a committed Verification-Table marker or a unique Brief trailer delivery. For post-merge checks pin --delivery and its first-parent --base")
 	consumersBrief := flag.String("brief", "", "brief ID (<stream>/<NN>); optional for --consumers, required for --coverage-replay-at")
 	corroborateMode := flag.Bool("corroborate", false, "check human:<name> stamps against PR reviews/comments for corroboration (requires --pr)")
 	corroboratePRs := flag.String("pr", "", "comma-separated PR numbers (required with --corroborate; with --decision-gate, the PRs to judge)")
@@ -2349,11 +2353,22 @@ func main() {
 	// sub-command; never reads or writes STATUS.md. Exits 1 when the branch diff
 	// DISPROVES a routing claim, 2 when the diff itself could not be taken.
 	if *consumersMode {
+		// Empty expansions must never switch a pinned request to history
+		// inference, a branch diff or an untargeted scan.
+		baseGiven := false
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "base", "delivery", "brief":
+				if f.Value.String() == "" {
+					fmt.Fprintf(os.Stderr, "statusgen: --consumers: COULD-NOT-CHECK: explicit --%s is empty\n", f.Name)
+					exitProcess(2)
+				}
+				baseGiven = baseGiven || f.Name == "base"
+			}
+		})
 		if *consumersDelivery != "" {
 			exitProcess(runDeliveryConsumers(*root, *consumersBase, *consumersBrief, *consumersDelivery))
 		}
-		baseGiven := false
-		flag.Visit(func(f *flag.Flag) { baseGiven = baseGiven || f.Name == "base" })
 		if !baseGiven && *consumersBrief != "" {
 			exitProcess(runConsumersDerived(*root, *consumersBrief))
 		}

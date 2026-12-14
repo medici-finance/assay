@@ -1176,6 +1176,41 @@ func TestBodyCheckGatesTheWrite(t *testing.T) {
 	}
 }
 
+// regression: #8802
+func TestReposRequireScanMembership(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"unknown", []string{"--repos", "example-org/other"}},
+		{"case mismatch", []string{"--dry-run", "--repos", "example-org/Tracker"}},
+		{"mixed", []string{"--post", "--digest-repo", "example-org/tracker", "--repos", "example-org/tracker,example-org/console"}},
+		{"explicit with all", []string{"--all-repos", "--repos", "example-org/console"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &ghScript{}
+			g.install(t)
+			var out, errb bytes.Buffer
+			err := dispatch(tc.args, &out, &errb)
+			if !deskkit.IsRefused(err) || !strings.Contains(err.Error(), "--repos") || len(g.calls) != 0 {
+				t.Fatalf("want scope refusal before any forge call, got err=%v calls=%d", err, len(g.calls))
+			}
+		})
+	}
+}
+
+// regression: #8802
+func TestReposPreserveSubset(t *testing.T) {
+	var errb bytes.Buffer
+	o, err := parseOpts([]string{"--repos", " example-org/agents, ,example-org/tracker "}, &errb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(o.Repos, ","); got != "example-org/agents,example-org/tracker" {
+		t.Fatalf("unexpected read scope %q", got)
+	}
+}
+
 // TestBareInvocationRefusesUnaimedScope — a run that names no read scope must not silently
 // fan a live read across the roster's whole scan scope. It is refused (exit 5) BEFORE any
 // network read, and --all-repos is the explicit opt-in that a caller who DOES want the whole

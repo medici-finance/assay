@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -134,26 +135,34 @@ func cmdCheck(args []string, out io.Writer) error {
 	}
 
 	changed, cerr := fg.ListChangedFiles(fr, req.number)
-	diffReadable := cerr == nil
+	var diffText string
+	if cerr == nil && slices.ContainsFunc(changed, func(f deskkit.ChangedFile) bool {
+		return isBriefPath(f.Filename) || isBriefPath(f.PreviousFilename)
+	}) {
+		diffText, cerr = fg.ChangeDiff(fr, req.number)
+	}
 	var entries []FileEntry
-	hasBrief := false
-	if diffReadable {
+	var pending []pendingBrief
+	if cerr == nil {
 		for _, f := range changed {
-			entries = append(entries, FileEntry{Path: f.Filename})
+			// A brief moved out of the tree loses its entire table, even
+			// when the rename has no edited lines. Match either name once.
+			touched := isBriefPath(f.PreviousFilename) && !isBriefPath(f.Filename)
 			if isBriefPath(f.Filename) {
-				hasBrief = true
-			}
-		}
-		if hasBrief {
-			diffText, derr := fg.ChangeDiff(fr, req.number)
-			if derr != nil {
-				diffReadable = false
-			} else {
-				for i := range entries {
-					if isBriefPath(entries[i].Path) {
-						entries[i].VerifySectionTouched = verifySectionTouched(diffText, entries[i].Path)
-					}
+				impact := verifyDiff(diffText, f.Filename, f.PreviousFilename)
+				if impact == verifyUnclear {
+					pending = append(pending, pendingBrief{len(entries), f.Filename, f.PreviousFilename})
 				}
+				touched = impact != verifyUntouched
+			}
+			for i, path := range []string{f.Filename, f.PreviousFilename} {
+				if path == "" || (i == 1 && path == f.Filename) {
+					continue
+				}
+				entries = append(entries, FileEntry{
+					Path:                 path,
+					VerifySectionTouched: isBriefPath(path) && touched,
+				})
 			}
 		}
 	}
@@ -162,16 +171,26 @@ func cmdCheck(args []string, out io.Writer) error {
 	desk, _ := cfg.RoleBotIdentity("desk")
 	verifier, _ := cfg.RoleBotIdentity("verifier")
 
-	res := Evaluate(EvalInput{
+	input := EvalInput{
 		AuthorLogin:    iss.Author.Login,
 		DeskLogins:     desk.AcceptedLogins(),
 		VerifierLogins: verifier.AcceptedLogins(),
 		ExistingLabels: iss.Labels,
 		Files:          entries,
-		DiffReadable:   diffReadable,
-	})
+		DiffReadable:   cerr == nil,
+	}
+	// Assume uncertain files require review first. Exempt changes need no extra reads.
+	res := Evaluate(input)
+	var outcomes []string
+	if res.Label && len(pending) > 0 {
+		outcomes = resolveBriefs(fg, fr, req.number, entries, pending)
+		res = Evaluate(input)
+	}
 
 	fmt.Fprintf(out, "deskpathguard: %s#%d state=%s reason=%q\n", req.repo, req.number, res.State, res.Reason)
+	for _, o := range outcomes {
+		_, _ = fmt.Fprintln(out, o) // A diagnostic write must never prevent applying the label.
+	}
 
 	if res.State == stateCouldNotCheck {
 		return deskkit.Unverifiable(fmt.Sprintf(
