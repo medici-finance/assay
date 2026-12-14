@@ -130,6 +130,26 @@ func TestGatedDraftResumes(t *testing.T) {
 	}
 }
 
+// The resume check asks by head branch: an open draft older than the recent-changes window is
+// still seen, so a resumed landing does not open a second draft beside it.
+// regression: #8549
+func TestGatedResumeSeesOldDraft(t *testing.T) {
+	f, errBuf, root := gatedSetup(t)
+	args := []string{gatedRepo, "main", "--evidence-file", gatedPath, "--root", root}
+	side := landOnce(t, f, errBuf, args)
+	f.refFiles = map[string]string{side: "row\n"}
+	f.beyondWindow = []deskkit.ChangeRef{{Number: 4243, State: "OPEN", HeadRef: side}}
+	if code := run(args); code != deskkit.ExitOK {
+		t.Fatalf("resume exit = %d (stderr %q)", code, errBuf.String())
+	}
+	if len(f.writes) != 1 || len(f.changes) != 1 {
+		t.Fatalf("resume: writes=%d changes=%d, want a noop on the old open draft", len(f.writes), len(f.changes))
+	}
+	if out := stdout.(*bytes.Buffer).String(); !strings.Contains(out, "#4243 is open") {
+		t.Fatalf("noop does not name the old open draft: %q", out)
+	}
+}
+
 // A side branch somebody else authored is never turned into a draft under the verifier.
 // regression: #8550
 func TestGatedResumeForeignTip(t *testing.T) {

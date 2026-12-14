@@ -148,11 +148,18 @@ func landAsDraft(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug string, in des
 		resumed = !res.Changed
 	}
 	if resumed {
-		cl, err := fg.ListChanges(fr, deskkit.ChangeStates{Open: true})
-		if err != nil || cl == nil {
+		// Asked by head branch, so an open change older than the recent-changes window is seen.
+		onSide, err := deskkit.ChangesOnBranch(fg, fr, side)
+		if err != nil {
 			return deskkit.Unverifiable("could-not-check: cannot read whether a change is open on "+side, err)
 		}
-		if open := deskkit.SameRepoChangesOnBranch(cl.Changes, side); len(open) > 0 {
+		var open []deskkit.ChangeRef
+		for _, c := range onSide {
+			if strings.EqualFold(c.State, "OPEN") {
+				open = append(open, c)
+			}
+		}
+		if len(open) > 0 {
 			ac.successResult = deskkit.ResultNoop
 			ac.detail = fmt.Sprintf("noop: %s already carries %s and change #%d is open on it", side, target, open[0].Number)
 			_, _ = fmt.Fprintln(stdout, ac.detail)
