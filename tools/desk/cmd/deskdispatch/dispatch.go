@@ -1031,8 +1031,8 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 				"launched, so an unrecognised value must not be recorded as though it meant something.",
 			stepModelStamp, o.tier, strings.Join(deskkit.DispatchTiers(), "|")))
 	}
-	// Check the explicit brief's identity and tier before using it for a gate.
-	if err := plan.checkBriefAdmission(o); err != nil {
+	admission, admissionID, err := explicitAdmission(o)
+	if err != nil {
 		return plan, err
 	}
 
@@ -1115,6 +1115,9 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 		return plan, err
 	}
 	plan.dl = dl
+	if err := plan.checkBriefAdmission(o, admission, admissionID); err != nil {
+		return plan, err
+	}
 	if o.kit == "verifier" && dl.crossRepo(o.root) {
 		if err := verifierPrivatePromptDestination(verifierEmittedDest(o.promptFile)); err != nil {
 			return plan, err

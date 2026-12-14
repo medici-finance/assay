@@ -429,3 +429,38 @@ func TestBriefKeyOpenShellInput(t *testing.T) {
 		t.Fatalf("expected pickup to check the actual source, rc %d: %s", rc, stderr)
 	}
 }
+
+// regression: #8844. A split delivery can have an unrelated brief with
+// the same stream and number. Only the tracking checkout sets the gate.
+func TestBriefKeySplitTracking(t *testing.T) {
+	const copyText = "---\nbrief: example-stream/05\ndeliverable_repo: example-tool\ngate: model\n---\n"
+	for _, tc := range []struct{ name, tracking, delivery, refusal string }{
+		{"unrelated delivery file", copyText, "# Unrelated\n", ""},
+		{"different tracking gate", strings.Replace(copyText, "gate: model", "gate: human", 1), copyText, "canonical gate"},
+		{"different tracking tier", strings.Replace(copyText, "gate: model", "gate: model\nexec-tier: strong", 1), copyText, "exec-tier"},
+		{"missing tracking brief", "", copyText, "no file matches"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &stub{}
+			_, root := s.install(t)
+			strictKeyBrief(t)
+			tracking := t.TempDir()
+			plantScripts(t, tracking)
+			bkPlant(t, tracking, registryRel, exampleRegistry)
+			if tc.tracking != "" {
+				bkPlant(t, tracking, exampleBriefRel, tc.tracking)
+			}
+			bkPlant(t, root, exampleBriefRel, tc.delivery)
+			bkPlant(t, tracking, "copy.md", copyText)
+			s.replies = happyReplies(t.TempDir())
+			rc, stderr, _ := bkRun(t, root, "example-stream/05", "--brief", filepath.Join(tracking, "copy.md"), "--claim-root", tracking, "--tier", "strong", "--dry-run")
+			if tc.refusal == "" {
+				if rc != deskkit.ExitOK {
+					t.Fatalf("tracking brief must admit the copy, rc %d: %s", rc, stderr)
+				}
+			} else if rc != deskkit.ExitRefused || !strings.Contains(stderr, tc.refusal) {
+				t.Fatalf("expected %q from the tracking brief, rc %d: %s", tc.refusal, rc, stderr)
+			}
+		})
+	}
+}

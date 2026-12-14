@@ -77,24 +77,38 @@ func briefLabel(o dispatchOpts) string {
 	return o.brief
 }
 
-// checkBriefAdmission checks an explicit brief against its item before comparing tiers.
-// A fallback line read on malformed frontmatter cannot establish a brief's identity.
-// Issue and review keys need no such binding.
-func (p *dispatchPlan) checkBriefAdmission(o dispatchOpts) error {
-	if strings.TrimSpace(o.brief) == "" {
-		return nil
-	}
-	b, ok := readBriefAdmission(o)
+// explicitAdmission checks identity before using --brief for repository resolution.
+// An issue or review key does not name a canonical record.
+func explicitAdmission(o dispatchOpts) (deskkit.BriefAdmission, string, error) {
+	b, _ := readBriefAdmission(o)
 	id := briefIDFromItem(o.item)
-	if _, _, err := deskkit.SplitBriefKey(id); err == nil {
-		if !b.Frontmatter || deskkit.CanonicalBriefID(b.ID) != id {
-			return deskkit.Refused(fmt.Sprintf("step %s: --brief %q must declare a valid brief ID matching %s. Nothing was claimed.",
-				stepClaimAcquire, briefLabel(o), id))
+	if _, _, err := deskkit.SplitBriefKey(id); err != nil || o.brief == "" {
+		return b, "", nil
+	}
+	if !b.Frontmatter || deskkit.CanonicalBriefID(b.ID) != id {
+		return b, "", deskkit.Refused(fmt.Sprintf("step %s: --brief %q must declare a valid brief ID matching %s. Nothing was claimed.",
+			stepClaimAcquire, briefLabel(o), id))
+	}
+	return b, id, nil
+}
+
+// checkBriefAdmission runs after the registry identifies the tracking checkout.
+func (p *dispatchPlan) checkBriefAdmission(o dispatchOpts, b deskkit.BriefAdmission, id string) error {
+	if id != "" {
+		// A split delivery can have a different brief at the same path. Never
+		// consult it, even when the tracking checkout has no matching file.
+		lookup := o
+		if p.dl.crossRepo(o.root) {
+			lookup.root, lookup.claimRoot = p.dl.trackingRoot, ""
 		}
-		p.keyBrief, p.keyBriefShown, err = keyBriefFn(o)
+		path, shown, err := keyBriefFn(lookup)
 		if err != nil {
 			return err
 		}
+		if lookup.root != o.root {
+			shown = path // the decision helper runs from the delivery checkout
+		}
+		p.keyBrief, p.keyBriefShown = path, shown
 		canonical, readable := readBriefAdmission(p.gateOpts(o))
 		if p.keyBrief == "" || !readable || !canonical.Frontmatter || deskkit.CanonicalBriefID(canonical.ID) != id {
 			return briefKeyRefusal(o.item, "cannot verify the canonical brief for "+id)
@@ -107,7 +121,7 @@ func (p *dispatchPlan) checkBriefAdmission(o dispatchOpts) error {
 		b = canonical
 		p.gateHuman = canonical.GatesHuman()
 	}
-	if !ok {
+	if o.brief == "" {
 		return nil
 	}
 	covers, err := deskkit.TierCovers(o.tier, b.ExecTier)

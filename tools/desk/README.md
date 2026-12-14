@@ -7338,7 +7338,8 @@ may name the repo its deliverable lands in by ALIAS — the brief's `deliverable
 segment of the brief's own brief-v2 `brief:` id (the last two name the alias the brief is tracked
 under). `--brief` is resolved once — absolute, else under `--root`, else under `--claim-root` — and
 supplies the deliverable, pickup checks and prompt. For a brief-shaped key the file must agree
-with the key's canonical brief on ID, gate and execution tier. The canonical brief governs tier
+with the key's canonical brief on ID, gate and execution tier. For a cross-repository delivery,
+only the tracking checkout supplies that canonical brief. The canonical brief governs tier
 admission and the human decision, including which decision issue to read. A missing record or a
 mismatch stops dispatch before the claim. Every registry alias key, `repo:` value
 (strict `owner/name`) and `self:` (an alias that is a registered key) is validated before any of it

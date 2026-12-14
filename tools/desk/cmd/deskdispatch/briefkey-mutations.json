@@ -120,6 +120,12 @@
       "file": "cmd/deskdispatch/dispatch.go",
       "old": "pickupAdmit(o, plan.sourceOpts(o))",
       "new": "pickupAdmit(o, plan.gateOpts(o))"
+    },
+    {
+      "name": "A split dispatch reads the delivery brief ahead of the tracking brief",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "lookup.root, lookup.claimRoot = p.dl.trackingRoot, \"\"",
+      "new": "lookup = o"
     }
   ]
 }
