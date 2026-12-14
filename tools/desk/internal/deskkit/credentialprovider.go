@@ -233,6 +233,7 @@ func providerMint(role, owner string) (path, stderr string, err error) {
 		return "", "", rerr
 	}
 	req.Owner = OwnerOf(owner)
+	req.MinRemaining = requiredRoleTokenLife()
 	cred, gerr := credential.GitHub(req, CredentialAdapters(audit, credentialHTTP))
 	if gerr != nil {
 		return "", "", CredentialError(gerr)

@@ -2438,8 +2438,8 @@ Flags:
                     could-not-attribute when there is no runner), run
                     deskdispatch --check-verifier, digest the home's tree, and
                     write the receipt (check JSON, tree, opened, runner,
-                    runner_source, runner_tree, on_behalf_of) to --out, outside
-                    the home.
+                    runner_source, runner_tree, on_behalf_of) to --out, which
+                    must name a new file outside the home.
   --history-out <file>  with --open-bracket, export complete admitted HEAD history
                     to a new Git object pack outside the home. Mount it read-only in
                     the container; no host config, hooks or credentials travel.
@@ -2631,6 +2631,9 @@ Flags:
                     delivered the change, HEAD or an ancestor of HEAD. Its
                     first parent is the base, and the Base cell records
                     ` + "`· delivering=<sha>`" + `; the lint checks both again (#2721).
+                    Both passes receive ASSAY_DELIVERY_SHA and
+                    ASSAY_DELIVERY_BASE_SHA (its first parent) as full IDs.
+                    Conflicting inherited values refuse the run before execution.
                     Refused on a cross-repository run, which does not bind it
   --register-commit <40 hex>  the trunk commit whose DECISIONS register a
                     ` + "`holds rule <DR-id>/<rule-id>`" + ` row is resolved against
@@ -2721,7 +2724,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	admissionReceipt := fs.String("admission-receipt", "", "container-netns and --close-bracket: the receipt file --open-bracket wrote, read-only and outside the home")
 	imageDigest := fs.String("container-image-digest", "", "container-netns only (required): sha256:<64 hex> digest of the image the rows run in, supplied by the host")
 	openBracket := fs.Bool("open-bracket", false, "host open step of a container run: run the admission check, digest the home and write the receipt to --out")
-	openOut := fs.String("out", "", "with --open-bracket: the receipt file to write, outside the home")
+	openOut := fs.String("out", "", "with --open-bracket: a new receipt file outside the home")
 	historyOut := fs.String("history-out", "", "with --open-bracket: export admitted HEAD history to a new Git object pack outside the home")
 	moduleCacheDir := fs.String("module-cache", "", "with --open-bracket: download the home's Go module roots into this new directory outside the home and record its digest in the receipt")
 	rosterCopy := fs.String("roster-copy", "", "with --open-bracket: write the host roster's statusgen keys to this new file outside the home for the container, and record its digest in the receipt")
@@ -2772,7 +2775,11 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// records; it never narrows an audit. It is checked before any mode runs, so
 	// a refused selector runs no row and writes nothing, --dry-run included.
 	rowsSet, observationSet := false, false
+	var emptyPin string
 	fs.Visit(func(f *flag.Flag) {
+		if (f.Name == "base" || f.Name == "delivering-commit") && f.Value.String() == "" {
+			emptyPin = f.Name
+		}
 		if f.Name == "rows" {
 			rowsSet = true
 		}
@@ -2780,6 +2787,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			observationSet = true
 		}
 	})
+	if emptyPin != "" {
+		_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: explicit --%s is empty; no row ran\n", emptyPin)
+		return verifyrunExitUsageError
+	}
 	if observationSet && (!*closeBracket || *kubeObservation == "") {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --kubernetes-observation requires --close-bracket and a sha256 digest")
 		return verifyrunExitUsageError
@@ -3388,6 +3399,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if berr != nil {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", berr)
 			return verifyrunExitCouldNot
+		}
+		if delivering != "" {
+			if err := plan.bindRowDelivery(delivering, base); err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", err)
+				return verifyrunExitCouldNot
+			}
 		}
 		var risk map[string]string
 		if bf, ok, perr := parseBriefFile(path); perr == nil && ok {

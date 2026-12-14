@@ -28,7 +28,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -73,76 +72,52 @@ type upstream struct {
 	Globs []string `yaml:"globs"`
 }
 
-// onlyFlag collects one or more --only values: repeatable (--only a --only b)
-// and/or comma-separated (--only a,b). Order of first appearance is preserved
-// for the "unknown path" error message; duplicates are harmless.
-type onlyFlag struct {
-	paths []string
-}
-
-func (o *onlyFlag) String() string { return strings.Join(o.paths, ",") }
-
-func (o *onlyFlag) Set(v string) error {
-	for _, p := range strings.Split(v, ",") {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			o.paths = append(o.paths, p)
-		}
-	}
-	return nil
-}
-
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// run executes the freshness check and returns the process exit code. It is
-// factored out of main so tests can drive it without an os.Exit call.
+// run parses args (cli.go) and executes the freshness check, returning the process exit
+// code. It is factored out of main so tests can drive it without an os.Exit call.
 func run(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("freshness", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	asOf := fs.String("as-of", "", "Pretend today is this date (YYYY-MM-DD) for testing")
-	root := fs.String("root", ".", "Path to assay root (containing freshness.yaml)")
-	var only onlyFlag
-	fs.Var(&only, "only", "Scope the check (and exit code) to this artifact path; repeatable or comma-separated")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
+	return runCLI(args, stdout, stderr, cliEnv{lookupEnv: os.LookupEnv, check: checkMain})
+}
 
-	cfgPath := filepath.Join(*root, "freshness.yaml")
+// checkMain is the freshness check over parsed options.
+func checkMain(o options, stdout, stderr io.Writer) int {
+	cfgPath := filepath.Join(o.Root, "freshness.yaml")
 	data, err := os.ReadFile(cfgPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "freshness: cannot read %s: %v\n", cfgPath, err)
+		_, _ = fmt.Fprintf(stderr, "freshness: cannot read %s: %v\n", cfgPath, err)
 		return 2
 	}
 
 	var cfg config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		fmt.Fprintf(stderr, "freshness: cannot parse %s: %v\n", cfgPath, err)
+		_, _ = fmt.Fprintf(stderr, "freshness: cannot parse %s: %v\n", cfgPath, err)
 		return 2
 	}
 
 	artifacts := cfg.Artifacts
-	if len(only.paths) > 0 {
-		artifacts, err = selectOnly(cfg.Artifacts, only.paths)
+	if len(o.Only) > 0 {
+		artifacts, err = selectOnly(cfg.Artifacts, o.Only)
 		if err != nil {
-			fmt.Fprintf(stderr, "freshness: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "freshness: %v\n", err)
 			return 2
 		}
 	}
 
 	today := time.Now().Truncate(24 * time.Hour)
-	if *asOf != "" {
-		today, err = time.Parse("2006-01-02", *asOf)
+	if o.AsOf != "" {
+		today, err = time.Parse("2006-01-02", o.AsOf)
 		if err != nil {
-			fmt.Fprintf(stderr, "freshness: invalid --as-of date %q: %v\n", *asOf, err)
+			_, _ = fmt.Fprintf(stderr, "freshness: invalid --as-of date %q: %v\n", o.AsOf, err)
 			return 2
 		}
 	}
 
-	absRoot, err := filepath.Abs(*root)
+	absRoot, err := filepath.Abs(o.Root)
 	if err != nil {
-		fmt.Fprintf(stderr, "freshness: cannot resolve root: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "freshness: cannot resolve root: %v\n", err)
 		return 2
 	}
 
@@ -154,7 +129,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			status = "STALE"
 			anyStale = true
 		}
-		fmt.Fprintf(stdout, "%s  %s  %s\n", status, a.Path, reason)
+		_, _ = fmt.Fprintf(stdout, "%s  %s  %s\n", status, a.Path, reason)
 
 		for _, c := range a.Claims {
 			cStale, cReason := checkClaim(a, c, today, absRoot)
@@ -163,7 +138,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				cStatus = "STALE"
 				anyStale = true
 			}
-			fmt.Fprintf(stdout, "  %s  claim %q  %s\n", cStatus, c.Anchor, cReason)
+			_, _ = fmt.Fprintf(stdout, "  %s  claim %q  %s\n", cStatus, c.Anchor, cReason)
 		}
 	}
 

@@ -1,0 +1,23 @@
+{
+  "test": "go test . -run '^TestOpenBracketNewReceipt$' -count=1 -timeout 90s",
+  "control": {
+    "name": "CONTROL — the open step replaces an existing receipt",
+    "file": "containerbracket.go",
+    "old": "writeNewBracketFile(out, body)",
+    "new": "os.WriteFile(out, []byte(body), 0o644)"
+  },
+  "mutations": [
+    {
+      "name": "The bracket file writer accepts occupied paths",
+      "file": "containerbracket.go",
+      "old": "os.O_WRONLY|os.O_CREATE|os.O_EXCL",
+      "new": "os.O_WRONLY|os.O_CREATE"
+    },
+    {
+      "name": "The open step reports success when it cannot create the receipt",
+      "file": "containerbracket.go",
+      "old": "if err := writeNewBracketFile(out, body); err != nil {",
+      "new": "if err := writeNewBracketFile(out, body); err != nil && false {"
+    }
+  ]
+}

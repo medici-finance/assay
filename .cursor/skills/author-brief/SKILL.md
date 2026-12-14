@@ -468,24 +468,23 @@ questions is `yes`, `gate` must be `human`; only when all four are `no` may `gat
      PR on its first push. So route each path this brief's own implementation will later touch to the
      **deferred disposition**: `follow-up <stream>/<NN>` targeting THIS brief. The implementation
      change that lands the path then replaces that routing with `fixed-here`, in the same change.
-     A self-targeting `follow-up` corroborates by construction — the brief's own file contains its
-     own ID, so the gate's back-reference check is satisfied the moment the brief exists. Every entry
-     still ends in exactly one of the three routing tokens; an entry with none claims nothing and can
-     corroborate nothing. Worked example — the same consumer written wrongly then rightly on an
-     authoring PR that only files the brief:
+     A self-route to an existing path stays UNCHECKED until the diff touches every path
+     the site names. Each entry must include exactly one of the three routing tokens.
+     Compare these entries on an authoring PR that only files the brief.
      - wrong (asserts a fix this diff did not make; the gate disproves it): `- "src/pipeline/router.go: fixed-here"`
      - right (deferred to this brief until its implementation lands): `- "src/pipeline/router.go: follow-up <stream>/<NN> (this brief; flips to fixed-here when the implementation edits the path)"`
      Run your project's consumers check — the diff-aware `statusgen --consumers` gate — over the
      branch before pushing an authoring change, so the deferred routing is confirmed locally rather
      than by a red check in CI.
-   - **The consumers Verify row works after the merge too**: the bare
-     `statusgen --consumers --brief <stream>/<NN>` row re-runs on merged main with no hand-pinned
-     commits. It pins itself to the delivery and that commit's first parent, read locally: the
-     committed Evidence's `Verification-Table:` marker if there is one, otherwise the one
-     first-parent commit whose message (or a commit it merged) carries `Brief: <stream>/<NN>`. So
-     the implementation PR's commits carry that trailer, and a later PR for the same brief should
-     not repeat it: zero or several candidates is exit 2 (COULD-NOT-CHECK), and the remedy is an
-     explicit `--delivery <full-sha> --base <its first parent>`.
+   - **Pin the consumers Verify row to the delivery.** For a same-repository post-merge row,
+     first test the delivered behavior so the parent fails for the missing change. Then run
+     `statusgen --root . --consumers --brief <stream>/<NN> --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"`.
+     Assert the exact summary counts and name each UNCHECKED obligation in Expect.
+     `verifyrun --fail-first --delivering-commit <landed-sha>` supplies both IDs on both runs.
+     A branch-only check must say pre-merge in Expect and pin its `--base`.
+     Existing bare commands can derive a delivery from a committed `Verification-Table:`
+     marker or a unique delivery in the `Brief:` trailer history. The `consumer-delivery-range` lint still
+     requires explicit pins for authored post-merge rows.
    - **Flow Verify row**: a shared-value brief's Verify table must carry at least one row exercising
      the cross-component flow end-to-end (e.g. *frontend submits form → API persists → dashboard row
      appears*), not just the changed site. Site-green does not imply flow-green. This one stays a

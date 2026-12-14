@@ -32,6 +32,9 @@ type fakeForge struct {
 
 	mu    sync.Mutex
 	files map[string]string // repo-path -> content served by ReadFile / written by WriteFile
+	// refFiles is what ReadFile serves at one named ref, whatever the path: a side branch
+	// that already holds content the base does not.
+	refFiles map[string]string
 
 	// defaultBranch, when set, makes a WriteFile targeting it return the
 	// DefaultBranchNotWritable sentinel (nothing recorded) — the GitLab-shaped closed default.
@@ -272,6 +275,9 @@ func (f *fakeForge) ReadFile(_ deskkit.ForgeRepo, in deskkit.ReadFileInput) (*de
 	f.hits = append(f.hits, "GET "+in.File)
 	f.reads = append(f.reads, in)
 	c, sha, ok := f.serveLocked(in.File)
+	if held, set := f.refFiles[in.Ref]; set {
+		c, sha, ok = held, "sha-"+in.Ref, true
+	}
 	if !ok {
 		return nil, deskkit.Unverifiable("not found: "+in.File,
 			&deskkit.ForgeAPIError{Status: 404, Method: "GET", Path: in.File})
