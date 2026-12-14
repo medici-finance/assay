@@ -143,6 +143,7 @@ is the one contract; /15–/17 own its foundation, rollout and completion.
 | 81 | [Run acceptance-transition rows inside a closed container-netns bracket](brief-81-run-acceptance-transition-rows-inside-a-closed-container-netns-bracket.md) | 1 | M | implemented | — | — |
 | 82 | [Port the desk-tools tarball manifest script](brief-82-port-the-desk-tools-tarball-manifest-script.md) | 4 | S | todo | — | — |
 | 83 | [Admit acceptance transitions for cross-repository briefs](brief-83-admit-acceptance-transitions-for-cross-repository-briefs.md) | 2 | M | todo | — | — |
+| 84 | [Bind the cross-repository fail-first base to a delivery anchor](brief-84-bind-the-cross-repository-fail-first-base-to-a-delivery-anchor.md) | 2 | M | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
