@@ -3,8 +3,9 @@
 # cluster, a database or Docker: every case stops in step 1, before any tool is needed.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
+dir=""
+trap '[ -z "$dir" ] || rm -rf "$dir"' EXIT
 dir=$(mktemp -d)
-trap 'rm -rf "$dir"' EXIT
 
 kc="$dir/load.kubeconfig"
 printf 'apiVersion: v1\nkind: Config\n' > "$kc"
