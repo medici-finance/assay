@@ -134,6 +134,10 @@ func cmdCheck(args []string, out io.Writer) error {
 			"could-not-check: cannot read %s#%d before evaluating its protected-path touch", req.repo, req.number), ierr)
 	}
 
+	// The file list and diff are read by change number. Spend one metadata
+	// read before either call so an ambiguous comparison can check that
+	// both revisions stayed stable. Clear and exempt cases need no recheck.
+	before := readRevisions(fg, fr, req.number)
 	changed, cerr := fg.ListChangedFiles(fr, req.number)
 	var diffText string
 	if cerr == nil && slices.ContainsFunc(changed, func(f deskkit.ChangedFile) bool {
@@ -179,11 +183,11 @@ func cmdCheck(args []string, out io.Writer) error {
 		Files:          entries,
 		DiffReadable:   cerr == nil,
 	}
-	// Assume uncertain files require review first. Exempt changes need no extra reads.
+	// Assume uncertain files require review first. Exempt changes need no table reads.
 	res := Evaluate(input)
 	var outcomes []string
 	if res.Label && len(pending) > 0 {
-		outcomes = resolveBriefs(fg, fr, req.number, entries, pending)
+		outcomes = resolveBriefs(fg, fr, req.number, before, entries, pending)
 		res = Evaluate(input)
 	}
 

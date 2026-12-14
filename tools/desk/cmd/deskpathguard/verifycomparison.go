@@ -12,23 +12,38 @@ type pendingBrief struct {
 	path, previous string
 }
 
+// Copy the IDs by value, independent of any later refresh of the forge object.
+type changeRevisions struct{ base, head string }
+
+func readRevisions(fg deskkit.Forge, repo deskkit.ForgeRepo, number int) changeRevisions {
+	pr, err := fg.GetPullRequest(repo, number)
+	if err != nil || pr == nil || !deskkit.IsFullSHA(pr.BaseSHA) || !deskkit.IsFullSHA(pr.HeadSHA) {
+		return changeRevisions{}
+	}
+	return changeRevisions{pr.BaseSHA, pr.HeadSHA}
+}
+
 // Only an identical Verify section at both revisions can clear a pending brief.
 // The executors read every cell of every row, Shell and Env included, so the
 // whole section text is compared, never a subset of parsed cells. A table that
-// does not parse stays protected. Both revisions are resolved once for the
-// change, never from mutable branch names. On GitHub the base revision is the
+// does not parse stays protected. All pending briefs share a
+// single checked base and head pair. On GitHub the base revision is the
 // base branch tip rather than the merge-base: a later main edit to the same
 // section then labels the change, which fails safe.
 // Each pending brief gets one outcome line naming why it cleared or stayed.
-func resolveBriefs(fg deskkit.Forge, repo deskkit.ForgeRepo, number int, entries []FileEntry, pending []pendingBrief) []string {
+func resolveBriefs(fg deskkit.Forge, repo deskkit.ForgeRepo, number int, before changeRevisions, entries []FileEntry, pending []pendingBrief) []string {
 	var outcomes []string
 	note := func(b pendingBrief, outcome string) {
 		outcomes = append(outcomes, "verify-comparison: "+b.path+" "+outcome)
 	}
-	pr, err := fg.GetPullRequest(repo, number)
-	if err != nil || pr == nil || !deskkit.IsFullSHA(pr.BaseSHA) || !deskkit.IsFullSHA(pr.HeadSHA) {
+	after := readRevisions(fg, repo, number)
+	if before == (changeRevisions{}) || before != after {
+		reason := "could-not-compare (change revisions unavailable)"
+		if before.base != "" && after.base != "" {
+			reason = "could-not-compare (base or head moved)"
+		}
 		for _, b := range pending {
-			note(b, "could-not-compare (change revisions unavailable)")
+			note(b, reason)
 		}
 		return outcomes
 	}
@@ -50,12 +65,12 @@ func resolveBriefs(fg deskkit.Forge, repo deskkit.ForgeRepo, number int, entries
 		if b.previous != "" {
 			from = b.previous
 		}
-		base, ok := section(from, pr.BaseSHA)
+		base, ok := section(from, before.base)
 		if !ok {
 			note(b, "could-not-compare (base Verify table unreadable)")
 			continue
 		}
-		head, ok := section(b.path, pr.HeadSHA)
+		head, ok := section(b.path, before.head)
 		if !ok {
 			note(b, "could-not-compare (head Verify table unreadable)")
 			continue
