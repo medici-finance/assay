@@ -554,3 +554,48 @@ func TestVerifyEditNonRegularRefused(t *testing.T) {
 		}
 	})
 }
+
+// veEditAt rewrites the brief at rel through edit and commits it.
+func veEditAt(t *testing.T, root, rel string, edit func(string) string) {
+	t.Helper()
+	veWrite(t, root, rel, edit(string(veReadAt(t, root, rel))))
+	vfCommit(t, root, vfMailWorker)
+}
+
+// regression: F5
+func TestVerifyEditArchivedRevertOK(t *testing.T) {
+	for _, c := range []struct{ name, dst string }{
+		{"done-dir", "docs/streams/vf/done/brief-01-flip.md"},
+		{"archive-alone", "docs/archive/vf/brief-01-flip.md"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, _ := veFixture(t, "done")
+			veArchive(t, root, c.dst, nil)
+			veEditAt(t, root, c.dst, func(s string) string { return veBump(veSweep(s)) }) // link 1: (T1, v2)
+			t1 := string(veReadAt(t, root, c.dst))
+			veEditAt(t, root, c.dst, func(s string) string { return strings.Replace(veT2(s), "version: 2", "version: 3", 1) }) // link 2, declined
+			base := vfRev(t, root, "HEAD")
+			veEditAt(t, root, c.dst, func(string) string { return t1 })
+			vePR(t, base, "")
+			if got := verifyEditGuardProblems(root); len(got) != 0 {
+				t.Fatalf("reverting a declined link on an archived brief must pass, got %q", got)
+			}
+		})
+	}
+}
+
+// regression: F6
+func TestVerifyEditArchivedNameReuse(t *testing.T) {
+	root, _ := veFixture(t, "done")
+	veArchiveStream(t, root)
+	live := strings.Replace(string(veReadAt(t, root, "docs/archive/vf/README.md")), "| S | done |", "| S | in-progress |", 1)
+	veWrite(t, root, "docs/streams/vf/README.md", live)
+	vfCommit(t, root, vfMailWorker)
+	base := vfRev(t, root, "HEAD")
+	veEditAt(t, root, "docs/archive/vf/brief-01-flip.md", veSweep)
+	vePR(t, base, "")
+	got := verifyEditGuardProblems(root)
+	if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
+		t.Fatalf("an archived delivered brief must stay guarded when a live stream reuses its name, got %q", got)
+	}
+}
