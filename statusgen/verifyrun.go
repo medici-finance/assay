@@ -2438,8 +2438,8 @@ Flags:
                     could-not-attribute when there is no runner), run
                     deskdispatch --check-verifier, digest the home's tree, and
                     write the receipt (check JSON, tree, opened, runner,
-                    runner_source, runner_tree, on_behalf_of) to --out, outside
-                    the home.
+                    runner_source, runner_tree, on_behalf_of) to --out, which
+                    must name a new file outside the home.
   --history-out <file>  with --open-bracket, export complete admitted HEAD history
                     to a new Git object pack outside the home. Mount it read-only in
                     the container; no host config, hooks or credentials travel.
@@ -2724,7 +2724,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	admissionReceipt := fs.String("admission-receipt", "", "container-netns and --close-bracket: the receipt file --open-bracket wrote, read-only and outside the home")
 	imageDigest := fs.String("container-image-digest", "", "container-netns only (required): sha256:<64 hex> digest of the image the rows run in, supplied by the host")
 	openBracket := fs.Bool("open-bracket", false, "host open step of a container run: run the admission check, digest the home and write the receipt to --out")
-	openOut := fs.String("out", "", "with --open-bracket: the receipt file to write, outside the home")
+	openOut := fs.String("out", "", "with --open-bracket: a new receipt file outside the home")
 	historyOut := fs.String("history-out", "", "with --open-bracket: export admitted HEAD history to a new Git object pack outside the home")
 	moduleCacheDir := fs.String("module-cache", "", "with --open-bracket: download the home's Go module roots into this new directory outside the home and record its digest in the receipt")
 	rosterCopy := fs.String("roster-copy", "", "with --open-bracket: write the host roster's statusgen keys to this new file outside the home for the container, and record its digest in the receipt")

@@ -623,11 +623,16 @@ func writeContainerWitness(path, home, table string) error {
 	if rel, ok := relWithin(home, path); ok {
 		return fmt.Errorf("refusing --witness %s: it sits inside the home (%s), which would change the tree the bracket binds", path, rel)
 	}
+	return writeNewBracketFile(path, strings.TrimRight(table, "\n")+"\n")
+}
+
+// Each receipt and witness belongs to one run. Reserve its path at creation.
+func writeNewBracketFile(path, body string) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
-	if _, err := f.WriteString(strings.TrimRight(table, "\n") + "\n"); err != nil {
+	if _, err := f.WriteString(body); err != nil {
 		f.Close()
 		return err
 	}
@@ -852,7 +857,7 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		body += `,"acceptance":` + string(a)
 	}
 	body += `}` + "\n"
-	if err := os.WriteFile(out, []byte(body), 0o644); err != nil {
+	if err := writeNewBracketFile(out, body); err != nil {
 		return refuse("%v", err)
 	}
 	fmt.Fprintf(stdout, "opened %s tree=%s runner=%s (%s) receipt=%s\n", opened, tree, cell.Runner, cell.RunnerSource, out)
