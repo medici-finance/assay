@@ -841,7 +841,7 @@ func TestServiceLaneRealServer(t *testing.T) {
 		if c, err := net.DialTimeout("tcp", u.Host, 2*time.Second); err != nil {
 			t.Errorf("the row's own DSN address is not reachable: %v", err)
 		} else {
-			c.Close()
+			_ = c.Close()
 		}
 		addrs, _ := net.InterfaceAddrs()
 		for _, a := range addrs {
@@ -850,7 +850,7 @@ func TestServiceLaneRealServer(t *testing.T) {
 				continue
 			}
 			if c, err := net.DialTimeout("tcp", net.JoinHostPort(ip.String(), u.Port()), 2*time.Second); err == nil {
-				c.Close()
+				_ = c.Close()
 				t.Errorf("the server's port answers on %s", ip)
 			}
 		}

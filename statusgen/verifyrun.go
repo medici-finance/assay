@@ -1195,10 +1195,18 @@ func runRowCommand(root, command string, timeout time.Duration, wrapper []string
 	return res
 }
 
+// argvCmd is the one construction of a process verifyrun launches from an
+// argv it was handed: a row's (newRowCmd) and each step of the
+// disposable-PostgreSQL lane (serviceLane.run). Each caller sets its own
+// process group, environment, directory and stdin.
+func argvCmd(ctx context.Context, argv []string) *exec.Cmd {
+	return exec.CommandContext(ctx, argv[0], argv[1:]...)
+}
+
 // newRowCmd builds one row's process: its own process group, the run's row
 // environment, no stdin.
 func newRowCmd(ctx context.Context, root string, argv []string, plan shellPlan, shell string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := argvCmd(ctx, argv)
 	// Keep the unchanged row deadline effective for ordinary descendants too:
 	// killing only the shell leaves children holding the output pipe, so a
 	// timed-out check can keep running while verifyrun waits for their EOF.
@@ -2871,7 +2879,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// by this flag, refused before any row runs unless the run is the witness
 	// Job's: container-netns with an admission receipt.
 	if why := serviceLaneFlagRefusal(serviceLaneSet, *serviceLane, *sandbox, *admissionReceipt); why != "" {
-		fmt.Fprintln(stderr, "statusgen verifyrun:", why)
+		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun:", why)
 		return verifyrunExitUsageError
 	}
 	var selectedIDs []string
@@ -4206,7 +4214,7 @@ func (l *serviceLane) psql(stdin string, args ...string) (string, error) {
 func (l *serviceLane) run(stdin *string, extraEnv string, argv ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), serviceLaneStepWait)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := argvCmd(ctx, argv)
 	killWholeProcessGroup(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = l.dir
@@ -4369,7 +4377,7 @@ func serviceLanePort() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
@@ -4467,7 +4475,7 @@ func writeNewPrivate(path, body string) error {
 		return err
 	}
 	if _, err := f.WriteString(body); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	return f.Close()
