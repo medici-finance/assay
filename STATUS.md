@@ -270,7 +270,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
 | desktools-v2 | 15 [exec:strong] | verified | 30280 | 58 | 29d | worker | fix, cite medici-finance/assay#7267 | 2026-10-04 assay-verifier-app[bot] @ 5f5072d89b11 (claude-opus-5-5) | — |
-| graph-execution | 36 [exec:strong] | implemented | 22250 | 40 | 25d | worker | fix, cite medici-finance/assay#7602 | — | — |
+| graph-execution | 36 [exec:strong] | implemented | 22250 | 40 | 26d | worker | fix, cite medici-finance/assay#7602 | — | — |
 | forge-neutral | 47 [exec:strong] | implemented | 14760 | 25 | 27d | worker | fix, cite medici-finance/assay#5377 | — | — |
 | forge-neutral | 48 [exec:strong] | implemented | 14120 | 24 | 12d | worker | fix, cite medici-finance/assay#8409 | — | — |
 | desk-tools | 40 [exec:strong] | implemented | 11260 | 20 | 27d | worker | fix, cite medici-finance/assay#4560 | — | — |
@@ -311,7 +311,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | windows-port | 15 [exec:strong] | implemented | 1780 | 1 | 29d | worker | fix, cite medici-finance/assay#7770 | — | — |
 | desk-tools | 34 [exec:strong] | implemented | 1720 | 1 | 23d | worker | fix, cite medici-finance/assay#7658 | — | — |
 | desk-tools | 61 [exec:strong] | implemented | 1660 | 1 | 17d | worker | fix, cite medici-finance/assay#6978 | — | — |
-| desktools-v2 | 48 [exec:strong] | implemented | 1500 | 1 | 20h | worker | fix, cite medici-finance/assay#6811 | — | — |
+| desktools-v2 | 48 [exec:strong] | implemented | 1500 | 1 | 22h | worker | fix, cite medici-finance/assay#6811 | — | — |
 | desk-supervision | 08 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#2816 | — | — |
 | desk-supervision | 36 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#4823 | — | — |
 | desk-tools | 01 [exec:strong] | implemented | 1280 | 0 | 29d | worker | fix, cite medici-finance/assay#1546 | — | — |
@@ -330,7 +330,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 68 [exec:strong] | implemented | 1200 | 0 | 21d | worker | fix, cite medici-finance/assay#7568 | — | — |
 | desk-tools | 33 [exec:strong] | implemented | 1190 | 0 | 19d | worker | fix, cite medici-finance/assay#1927 | — | — |
 | desk-containers | 41 [exec:strong] | implemented | 1100 | 0 | 10d | worker | fix, cite medici-finance/assay#8389 | — | — |
-| statusgen | 46 [exec:strong] | implemented | 1010 | 0 | 45h | worker | fix, cite medici-finance/assay#8825 | — | — |
+| statusgen | 46 [exec:strong] | implemented | 1010 | 0 | 47h | worker | fix, cite medici-finance/assay#8825 | — | — |
 
 ### Environment-blocked (37)
 
@@ -439,7 +439,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 17 [exec:strong] | implemented | 2280 | 0 | 29d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 14 [exec:strong] | implemented | 2280 | 2 | 29d | verify-desk | triage, then re-bucket | — | — |
 | verifyrun-services | 02 [exec:strong] | implemented | 2070 | 2 | 8d | verify-desk | triage, then re-bucket | — | — |
-| verifyrun-services | 01 [exec:strong] | implemented | 2000 | 2 | 20h | verify-desk | triage, then re-bucket | — | — |
+| verifyrun-services | 01 [exec:strong] | implemented | 2000 | 2 | 22h | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 73 [exec:strong] | implemented | 1620 | 1 | 12d | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 59 | implemented | 1280 | 0 | 29d | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 71 [exec:strong] | implemented | 1280 | 0 | 29d | verify-desk | dispatch one judge | — | — |
