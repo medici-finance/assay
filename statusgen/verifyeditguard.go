@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -171,9 +172,64 @@ func verifyEditDeliveredAt(root, base, stream, num, rel string) (string, error) 
 	return "", fmt.Errorf("no first-parent commit up to %s shows %s/%s delivered", base, stream, num)
 }
 
-// verifyEditGuardProblems is the rule. Stub: the fail-first tests run red
-// against it before the rule lands.
+// verifyEditGuardProblems is the rule. root is the repository root; HEAD is
+// the pull request's checked-out revision.
 func verifyEditGuardProblems(root string) []string {
-	_, _, _ = verifyEditPRFn()
-	return nil
+	pr, on, why := verifyEditPRFn()
+	if !on {
+		return nil
+	}
+	if why != "" {
+		return []string{fmt.Sprintf("verify-edit guard (#7870): %s, so the pull request's edits to delivered Verify tables cannot be judged — failing closed", why)}
+	}
+	base, err := verifyEditGit(root, "merge-base", pr.BaseSHA, "HEAD")
+	if err != nil {
+		return []string{fmt.Sprintf("verify-edit guard (#7870): the merge-base of %s and HEAD could not be read (%v) — fetch full history; failing closed", pr.BaseSHA, err)}
+	}
+	names, err := verifyEditGit(root, "diff", "--name-only", "--no-renames", base, "HEAD", "--", "docs/streams")
+	if err != nil {
+		return []string{fmt.Sprintf("verify-edit guard (#7870): the changed files could not be listed (%v) — failing closed", err)}
+	}
+	var problems []string
+	for _, rel := range strings.Fields(names) {
+		m := verifyEditBriefRe.FindStringSubmatch(rel)
+		if m == nil {
+			continue
+		}
+		stream, num := m[1], m[2]
+		status, ok := verifyEditRowStatus(root, base, stream, num)
+		if !ok || !verifyEditDelivered(status) {
+			continue // not delivered at the base: its table is not yet accepted
+		}
+		was, wasVersion, wasThere, err := verifyEditSection(root, base, rel)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("verify-edit guard (#7870): %s: %v — failing closed", rel, err))
+			continue
+		}
+		now, nowVersion, nowThere, err := verifyEditSection(root, "HEAD", rel)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("verify-edit guard (#7870): %s: %v — failing closed", rel, err))
+			continue
+		}
+		if !wasThere || !nowThere || was == now {
+			continue // added, removed or moved files are judged by the closure checks; unchanged passes
+		}
+		if delivered, derr := verifyEditDeliveredAt(root, base, stream, num, rel); derr == nil && delivered == now {
+			continue // a byte-identical return to the delivered table
+		}
+		var missing []string
+		if wasVersion == 0 || nowVersion != wasVersion+1 {
+			missing = append(missing, fmt.Sprintf("a brief-v2 `version:` bump by exactly one (base %d, head %d)", wasVersion, nowVersion))
+		}
+		if !verifyEditMarker(pr.Body, rel) {
+			missing = append(missing, fmt.Sprintf("the pull request body line `<!-- acceptance-transition: %s -->`", rel))
+		}
+		if len(missing) == 0 {
+			continue
+		}
+		problems = append(problems, fmt.Sprintf("%s: this pull request edits the Verify table of %s/%s, which the board shows %s at the merge-base %s, without an acceptance transition; it needs %s, and the human approval on a decision issue after merge (docs/protected-paths.md#explicit-human-approved-acceptance-transitions). Revert the Verify edit or declare the transition",
+			rel, stream, num, strings.ToLower(strings.TrimSpace(status)), shortSHA(base), strings.Join(missing, " and ")))
+	}
+	sort.Strings(problems)
+	return problems
 }

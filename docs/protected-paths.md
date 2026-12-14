@@ -196,6 +196,18 @@ into later, separately landed command or Expect corrections. This is a new human
 not an authority inferred from merging a source edit, incrementing `version:`, a
 label, a local record, an APPROVED review, or a bot relaying a person's words.
 
+On a pull request, `statusgen --lint` refuses an edit to the Verify section of a
+brief the board shows `implemented`, `verified` or `done` at the merge-base unless
+the edit is declared as a transition (#7870). A declared transition raises the
+brief-v2 `version:` by exactly one, and the pull request body carries the decision
+issue's marker line for that brief, `<!-- acceptance-transition: <brief path> -->`.
+An edit that returns the section byte-for-byte to the table as delivered passes
+without one. The check reads the pull request event and the merge-base history.
+It fails closed when either cannot be read, so the lint job needs full history
+(`fetch-depth: 0`). Outside a pull request it does nothing. Passing it does not
+approve anything. The human approval names the merged amendment commit, so it
+follows the merge, and the post-merge checks below still require it.
+
 A later decision-register rule is not such a correction, and it needs no transition.
 Ruling A (https://github.com/medici-finance/assay/issues/8653#issuecomment-7624728329): a brief's acceptance is its delivered Verify table plus the decision-register rules in force at verification.
 A later register rule supersedes a conflicting delivered Expect clause without an
