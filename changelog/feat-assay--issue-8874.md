@@ -1,0 +1,2 @@
+### Fixed
+- `verifyloop` now classes a Verify row as online-lane when its command needs a container registry or a container runtime (`crane`, `docker pull`, `docker run`, or a compound registry phrase such as "from the registry" or "registry digest"), so a brief whose only remaining rows need a registry is bucketed awaiting-online-lane instead of being re-dispatched to an offline verifier. A plain mention of a registry in prose stays offline.

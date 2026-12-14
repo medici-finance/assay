@@ -753,6 +753,16 @@ var onlineLanePhrases = []struct {
 	{"hand-off to the pod", "online"},
 	{"offline→pod", "online"},
 	{"offline->pod", "online"},
+	// A Verify row whose command needs a container registry or a container runtime cannot run
+	// offline either. `crane ` carries its trailing space so a longer word does not match.
+	// "registry" alone is ordinary prose (a plugin registry, a registry file), so only compound
+	// phrases that name a container-registry read are listed.
+	{"crane ", "online"},
+	{"docker pull", "online"},
+	{"docker run", "online"},
+	{"from the registry", "online"},
+	{"registry digest", "online"},
+	{"registry manifest", "online"},
 	{"live session", "live-session"},
 	{"live-session", "live-session"},
 }
