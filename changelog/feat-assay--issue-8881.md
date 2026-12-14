@@ -1,0 +1,2 @@
+### Added
+- `statusgen` accepts a `Re-Baseline:` line after `Verification-Table:`. For a delivered brief whose Verify table was edited without a version bump, the editing commit's table becomes the owed table, once a same-repository human approval names the brief and the class ruling and the ruling itself reads unedited (#8881). A `home=` field admits the record on a cross-repository verifier run; every other record still refuses there.

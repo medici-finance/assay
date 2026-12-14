@@ -60,7 +60,8 @@ func protectedMarkersNamed(text normalizedProtectedEvidence, prefix string) []pr
 
 func hasProtectedTableMarker(evidence string) bool {
 	text := normalizeProtectedEvidence(evidence)
-	return len(protectedMarkers(text)) > 0 || len(protectedMarkersNamed(text, "Acceptance-Transition:")) > 0
+	return len(protectedMarkers(text)) > 0 || len(protectedMarkersNamed(text, "Acceptance-Transition:")) > 0 ||
+		len(protectedMarkersNamed(text, rebaselinePrefix)) > 0
 }
 
 // protectedSelectsRun reports whether the protected audit of evidence reads
@@ -106,6 +107,11 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 	if len(markers) == 0 {
 		if proposal != "" || len(protectedMarkersNamed(text, "Acceptance-Transition:")) > 0 {
 			return protectedPlan{}, "protected table: acceptance transition requires immutable delivery provenance"
+		}
+		// A re-baseline never stands alone: without coordinates it would be a
+		// path to credit the unmarked current table (#8881).
+		if len(protectedMarkersNamed(text, rebaselinePrefix)) > 0 {
+			return protectedPlan{}, "protected table: a Re-Baseline line requires immutable delivery provenance"
 		}
 		return protectedPlan{Verify: verify, Evidence: evidence}, ""
 	}
@@ -203,12 +209,24 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 	if !reflect.DeepEqual(briefVerifyRows(old), briefVerifyRows(baseline)) {
 		return refuse("original table differs from pre-delivery baseline; independent re-derivation is required")
 	}
+	// A re-baselined delivery (#8881) moves the owed table to the editing
+	// commit's table; a later transition chain starts from that commit.
+	accepted, chainFrom := original, delivery
+	if mark, present, why := rebaselineLine(evidence); why != "" {
+		return protectedPlan{}, why
+	} else if present {
+		owed, why := rebaselineAdopt(paths[0], verify, fullEvidence, evidence, delivery, base, original, mark, strings.Contains(evidence, "Acceptance-Transition:"), proposal == "", read)
+		if why != "" {
+			return protectedPlan{}, why
+		}
+		baseline, delivered, accepted, chainFrom = owed, owed, mark.commit, mark.commit
+	}
 	var revisions map[string]string
 	var changes string
 	if strings.Contains(evidence, "Acceptance-Transition:") {
 		var why string
 		originalVerify := baseline
-		baseline, revisions, why = acceptanceTransition(paths[0], verify, fullEvidence, evidence, delivery, base, original, baseline, delivered, proposal == "", read)
+		baseline, revisions, why = acceptanceTransition(paths[0], verify, fullEvidence, evidence, chainFrom, base, original, baseline, delivered, proposal == "", read)
 		if why != "" {
 			if strings.HasPrefix(why, "acceptance transition: link ") {
 				return protectedPlan{}, why
@@ -274,7 +292,7 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		}
 		added = append(added, checkFinding{row.ID, stateAuthorAdded, "supplemental row; no acceptance credit (immutable original table preserved)"})
 	}
-	return protectedPlan{Verify: baseline, Evidence: evidence, Added: added, Original: original, Revisions: revisions, Changes: changes}, ""
+	return protectedPlan{Verify: baseline, Evidence: evidence, Added: added, Original: accepted, Revisions: revisions, Changes: changes}, ""
 }
 
 // acceptanceRecordKind classifies a verifyrun --acceptance-record descriptor.
@@ -297,6 +315,25 @@ func acceptanceRecordKind(descriptor string) (transition bool, why string) {
 		}
 		lines = lines[:repaired]
 	}
+	// A Re-Baseline line (#8881) sits directly after the Verification-Table
+	// line, optionally followed by ordered chain lines. It always needs the
+	// forge, so it classifies as a transition.
+	if len(lines) > 1 && strings.HasPrefix(lines[0], "Verification-Table:") && strings.HasPrefix(lines[1], rebaselinePrefix) {
+		if _, _, why := rebaselineLine(lines[1]); why != "" {
+			return false, "statusgen verifyrun: --acceptance-record: " + why
+		}
+		if len(lines) == 2 {
+			return true, ""
+		}
+		links, why := transitionLinks(strings.Join(lines[2:], "\n"))
+		if why != "" {
+			return false, "statusgen verifyrun: --acceptance-record: " + why
+		}
+		if len(links) > 0 && len(links) == len(lines)-2 {
+			return true, ""
+		}
+		return false, "statusgen verifyrun: --acceptance-record: a Re-Baseline line may be followed only by ordered chain lines and then Evidence-Repair lines"
+	}
 	if len(lines) > 1 && strings.HasPrefix(lines[0], "Verification-Table:") {
 		links, why := transitionLinks(strings.Join(lines[1:], "\n"))
 		if why != "" {
@@ -312,7 +349,7 @@ func acceptanceRecordKind(descriptor string) (transition bool, why string) {
 	case len(lines) == 2 && strings.HasPrefix(lines[0], "Verification-Table:") && strings.HasPrefix(lines[1], "Acceptance-Transition:"):
 		return true, ""
 	}
-	return false, "statusgen verifyrun: --acceptance-record must hold one Verification-Table line, optionally followed by one Acceptance-Transition line or ordered chain lines and then Evidence-Repair lines, and nothing else"
+	return false, "statusgen verifyrun: --acceptance-record must hold one Verification-Table line, optionally followed by one Re-Baseline line, one Acceptance-Transition line or ordered chain lines, and then Evidence-Repair lines, and nothing else"
 }
 
 // originalDefinitionDrift refuses a protected record whose original rows were
@@ -419,7 +456,7 @@ func protectedClosureScoped(streams []*Stream, scope *forkProvenanceScope) (prob
 				continue
 			}
 			art, ok := loadBriefArtifacts(s, b.Num)
-			if !ok || (!strings.Contains(art.Evidence, "Verification-Table:") && !strings.Contains(art.Evidence, "Acceptance-Transition:")) {
+			if !ok || (!strings.Contains(art.Evidence, "Verification-Table:") && !strings.Contains(art.Evidence, "Acceptance-Transition:") && !strings.Contains(art.Evidence, rebaselinePrefix)) {
 				continue
 			}
 			findings, refusal := closureWitnesses(art.Verify, art.Evidence, art.Path)

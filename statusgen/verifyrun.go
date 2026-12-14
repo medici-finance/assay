@@ -3124,9 +3124,23 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// execution and does not need to parse the brief here — the inner run reads it
 	// against the bind-mounted /work. The pass-through flags (--check/--dry-run/--ci
 	// and a non-default --timeout) travel into the container.
-	if *transitionRecord != "" && (*inContainer || *checkMode || admittedHome != "") {
+	if *transitionRecord != "" && (*inContainer || *checkMode) {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --acceptance-record requires host execution and same-repository admission")
 		return verifyrunExitCouldNot
+	}
+	// Only a re-baseline record naming the admitted home (#8881) admits a
+	// cross-repository run; any other record still refuses there, and a
+	// record naming a home refuses without that admission.
+	if *transitionRecord != "" {
+		_, descriptor, _, _ := readAcceptanceRecord(*transitionRecord)
+		homeRepo := ""
+		if admittedHome != "" {
+			homeRepo = witnessOriginRepo(admittedHome)
+		}
+		if why := rebaselineAdmission(descriptor, admittedHome, homeRepo); why != "" {
+			fmt.Fprintln(stderr, "statusgen verifyrun:", why)
+			return verifyrunExitCouldNot
+		}
 	}
 	if *inContainer {
 		root := rowRoot()
