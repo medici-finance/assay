@@ -5502,16 +5502,25 @@ half reached this repo without them:
 - **C-4 repo set.** `deskevidence` was the only outward-writing desk command with no
   `deskkit.IsAllowedRepo` check, so a typo'd or hostile `owner/repo` reached the App-token
   commit path unchecked. It now gates on the same compiled-in set as every other tool.
-- **`main` / `master`.** Refused unless `VERIFIER_MAIN_OK` is exactly `1` — the same exact-`1`
+- **`main` / `master`.** Never written unless `VERIFIER_MAIN_OK` is exactly `1` — the same exact-`1`
   convention as the kill switch (`internal/deskkit/killswitch.go`), so `VERIFIER_MAIN_OK=0`
   reads as off and behaves as off. Unset, empty and any other value all fail closed. The
   comparison strips a leading `refs/heads/`, so `refs/heads/main` cannot walk past it. Any
-  other branch needs no sanction.
+  other branch needs no sanction. An unsanctioned landing is refused without `--root`; with it,
+  the draft route below applies.
 - **`STATUS.md`.** Refused on **every** branch, for both `--evidence-file` and `--brief-path`.
   `STATUS.md` is generated and main's CI is its single writer. Since the gate above makes
   `main` a *sanctioned* channel and `VERIFIER_MAIN_OK` is set routinely in the verify-desk
   window, one coarse env var must not also open `main` to a generated file. The refusal keys
   on the basename, so `docs/…/status.md` and `STATUS-notes.md` still commit normally.
+
+**Draft route for a human-gated default branch.** With `--root` and no sanction, an Evidence
+row or an outcome record aimed at `main` is written to a side branch `evidence/<file>-<digest>`
+cut from it, and a draft change (with its merge-hold) is opened under the verifier App. The
+`main` head is never written. The command prints the side branch: pass it in place of `main` for
+further landings of the same run. A re-run of the same landing does not rewrite the branch; it
+opens the draft if none is open. `--flip-verified`, `--remove-superseded` and a verified outcome
+record need the branch that already holds their Evidence and stay refused on `main`.
 
 Two more gates, added after three same-day main-red episodes traced to a `deskevidence`
 landing with no pre-commit check that the landed content was clean:

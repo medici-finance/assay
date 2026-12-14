@@ -1053,10 +1053,15 @@ and the drain moves on; do not open Evidence PRs on a repo speculatively.
 Once the ruling exists, land each verdict as a PR instead of a push — same `deskevidence`, same guards,
 a branch as the target instead of `main`:
 
-0. **Cut the branch FIRST, server-side, from the current main.** `deskevidence` writes to a branch that
-   already exists and REFUSES `main`/`master` outright, so this step is a precondition, not a
-   convenience — and cutting server-side from the fetched remote head keeps the Evidence off a tip that
-   has already moved:
+**The tool can open the lane itself.** With `VERIFIER_MAIN_OK` unset, an Evidence row or outcome
+record aimed at `main` with `--root` goes to a side branch `evidence/<file>-<digest>` and a draft PR
+under the verifier App, which does steps 0 and 2. Pass the branch it prints in place of `main` for
+every further landing of the run. `--flip-verified`, `--remove-superseded` and a verified outcome
+record are refused on `main`; they need that branch. The tool cannot see the ruling, so the
+precondition above still binds: where none names the repo, do not run the landing to open the lane.
+
+0. **Cutting by hand: cut the branch FIRST, server-side, from the current main.** Cutting from the
+   fetched remote head keeps the Evidence off a tip that has already moved:
 
    ```
    git push origin refs/remotes/origin/main:refs/heads/verify-desk/<stream>-<NN>-evidence-<YYYYMMDD>-<HHMM>

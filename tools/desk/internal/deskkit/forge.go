@@ -785,9 +785,9 @@ type WriteFileInput struct {
 	// AllowShrink overrides AppendOnly when a row reduction is genuinely intended.
 	AllowShrink bool
 	// StartBranch, when set and Branch does not yet exist, creates Branch off StartBranch as
-	// PART of the write (GitLab's Commit API `start_branch`). It exists so the
-	// Evidence-lane fallback needs no separate CreateRef op on the frozen interface. Empty
-	// means "write to Branch, which must already exist".
+	// PART of the write (GitLab's Commit API `start_branch`; the GitHub backend creates the
+	// ref first). It exists so the Evidence side-branch lane needs no separate CreateRef op on
+	// the frozen interface. Empty means "write to Branch, which must already exist".
 	StartBranch string
 	// ExpectedSHA, when non-empty, makes the write CONDITIONAL on the file's current content id
 	// (the FileContent.SHA a caller's own ReadFile returned) being exactly this value. The
@@ -894,7 +894,8 @@ type WriteFileResult struct {
 	// NOTHING was written and no write call was made. The caller lands the change on a side
 	// branch (WriteFile with StartBranch) and opens a draft change instead. GitHub's default
 	// branch is directly writable by the verifier App (the direct-main carve-out), so its
-	// backend never sets this.
+	// backend never sets this; a caller holding its own gate on that branch writes the side
+	// branch without waiting for the sentinel.
 	DefaultBranchNotWritable bool
 	// Rows and PriorRows are the row counts the shrink guard compared (0 when AppendOnly was
 	// not set), so a caller can name the delta in its own success line.
