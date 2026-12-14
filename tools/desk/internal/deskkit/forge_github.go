@@ -858,8 +858,10 @@ const (
 	forgeListChangesMinPage = 6
 	forgeListChangesRetries = 4
 	// forgeBranchChangesRequests is the runaway bound of a ListChanges walk scoped to one head
-	// branch, which has no item window: 100 requests is 2500 changes on one branch name at 25 a
-	// page. Reaching it fails the read could-not-check; it never hands back a shorter list.
+	// branch, which has no item window: 100 requests is at most 2500 changes on one branch name
+	// at 25 a page. Retries count toward it and a halved page size stays halved, so after a
+	// transient failure it covers fewer (about 600 at the floor size of 6). Reaching it fails the
+	// read could-not-check; it never hands back a shorter list.
 	forgeBranchChangesRequests = 100
 )
 
@@ -1712,6 +1714,7 @@ func (g *GitHubForge) ChecksAtHead(repo ForgeRepo, sha string) (*ChecksAtHead, e
 				ID: checkRunID(c.ID), URL: details, RunID: runID, JobID: jobID,
 				Name: c.Name, Status: c.Status, Conclusion: c.Conclusion,
 				StartedAt: c.StartedAt, CompletedAt: c.CompletedAt,
+				AppSlug: c.App.Slug,
 			})
 		}
 		if len(cr.CheckRuns) < forgeCIPerPage {
@@ -3509,12 +3512,38 @@ func (g *GitHubForge) ReadFile(repo ForgeRepo, in ReadFileInput) (*FileContent, 
 	return &FileContent{Content: decoded, SHA: w.SHA, Exists: true, Kind: kind}, nil
 }
 
+// cutStartBranch honours WriteFileInput.StartBranch: when branch does not exist it is created
+// at start's head. The Contents API has no inline form, so this is a ref create ahead of the
+// write; a write refused afterwards leaves a branch with no commit of its own, which the next
+// attempt reuses. An existing branch is left exactly where it is.
+func (g *GitHubForge) cutStartBranch(repo ForgeRepo, branch, start string) error {
+	name := strings.TrimPrefix(branch, "refs/heads/")
+	exists, err := g.RefExists(repo, "heads/"+name)
+	if err != nil || exists {
+		return err
+	}
+	head, err := g.branchHead(repo, start)
+	if err != nil {
+		return err
+	}
+	return g.doJSON(http.MethodPost, fmt.Sprintf("/repos/%s/%s/git/refs", repo.Owner, repo.Name),
+		map[string]string{"ref": "refs/heads/" + name, "sha": head}, nil)
+}
+
 // WriteFile writes a file's whole content on a branch via the Contents API, as the minted
 // (App) identity. GitHub's default branch is directly writable by the verifier App — the
-// direct-main carve-out — so this backend never returns the DefaultBranchNotWritable sentinel
-// and ignores StartBranch: on GitHub the Evidence row lands on the target branch directly. The
-// idempotency read and the append-only shrink guard are folded in per WriteFileInput.
+// direct-main carve-out — so this backend never returns the DefaultBranchNotWritable sentinel:
+// a caller that must keep a write off the default branch names another Branch itself, with
+// StartBranch, which is cut first (cutStartBranch). The idempotency read and the append-only
+// shrink guard are folded in per WriteFileInput.
 func (g *GitHubForge) WriteFile(repo ForgeRepo, in WriteFileInput) (*WriteFileResult, error) {
+	if in.StartBranch != "" {
+		if err := g.cutStartBranch(repo, in.Branch, in.StartBranch); err != nil {
+			return nil, err
+		}
+		// Branch exists now; the paired and pinned writes below refuse a StartBranch.
+		in.StartBranch = ""
+	}
 	cur, rerr := g.ReadFile(repo, ReadFileInput{File: in.File, Ref: in.Branch})
 	if rerr != nil {
 		if !IsForgeNotFound(rerr) {
@@ -3855,6 +3884,29 @@ func (g *GitHubForge) ApproveGate(repo ForgeRepo, run RunRef, in ApproveGateInpu
 		"state":           "approved",
 		"comment":         ghRunApprovalComment,
 	}, nil)
+}
+
+// workflowRunSubject reads one workflow run (`GET /repos/{o}/{r}/actions/runs/{id}`) for what
+// it ran for: event, workflow path, display title and head SHA. Needs only `actions: read`.
+// A run whose fields the forge did not report comes back with them empty, which a binding
+// consumer reads as unbound.
+func (g *GitHubForge) workflowRunSubject(repo ForgeRepo, run RunRef) (*WorkflowRunSubject, error) {
+	id, err := ValidateRunID(run)
+	if err != nil {
+		return nil, err
+	}
+	var w struct {
+		Event        string `json:"event"`
+		Path         string `json:"path"`
+		DisplayTitle string `json:"display_title"`
+		HeadSHA      string `json:"head_sha"`
+	}
+	path := fmt.Sprintf("/repos/%s/%s/actions/runs/%d", repo.Owner, repo.Name, id)
+	if err := g.doJSON(http.MethodGet, path, nil, &w); err != nil {
+		return nil, err
+	}
+	file, _, _ := strings.Cut(w.Path, "@")
+	return &WorkflowRunSubject{Event: w.Event, Path: file, DisplayTitle: w.DisplayTitle, HeadSHA: w.HeadSHA}, nil
 }
 
 // RunStatus reads one workflow run (`GET /repos/{o}/{r}/actions/runs/{id}`) and maps its
