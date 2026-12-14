@@ -20,6 +20,16 @@ type DB struct {
 	sql *sql.DB
 }
 
+// ItemCell reads one current cell only if the item still names the same
+// platform issue. A missing or changed row returns sql.ErrNoRows.
+func (d *DB) ItemCell(id domain.EscalationID, repo string, key int, url string) (domain.CellName, error) {
+	var cell string
+	err := d.sql.QueryRow(`SELECT cell FROM derived_escalations
+		WHERE id = ? AND repo = ? AND platform_key = ? AND platform_url = ?`,
+		string(id), repo, key, url).Scan(&cell)
+	return domain.CellName(cell), err
+}
+
 // Open opens (creating if needed) the index at path.
 func Open(path string) (*DB, error) {
 	h, err := sql.Open("sqlite", path)

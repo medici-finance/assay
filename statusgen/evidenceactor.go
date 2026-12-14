@@ -372,6 +372,11 @@ type evidenceActorPolicy struct {
 	VerifierDisplayName string
 	Humans              []actorRef
 	Unavailable         string
+	// VerifierUnbound marks the one could-not-check where the roster is readable
+	// but binds no verifier role (the empty `verifier=` case below). The lint's
+	// fork-PR scoping (protectedforkscope.go) keys on this field, never on the
+	// message text alone, and on no other Unavailable reason.
+	VerifierUnbound bool
 }
 
 // idPinned reports whether acceptance of the verifier is keyed on the PERMANENT
@@ -425,7 +430,7 @@ func evidenceActorPolicyFromRoster() evidenceActorPolicy {
 			"no verifier role is bound: %s carries no `verifier=<forge>:<slug>[:<id>]` entry in %s. Without a "+
 				"declared verifier identity there is nothing to compare an Evidence commit against, and "+
 				"reporting every row unbacked would be a verdict about this checker's own ignorance",
-			scanEnvTrustedBotSlugs, cfg.Source)}
+			scanEnvTrustedBotSlugs, cfg.Source), VerifierUnbound: true}
 	}
 
 	// THE THIRD could-not-check reason (forge-neutral/07 task 3): the verifier role is

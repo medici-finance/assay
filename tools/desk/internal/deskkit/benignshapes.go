@@ -225,7 +225,7 @@ var benignShapes = []benignShape{
 	},
 	{
 		ID: "sops-document", Context: ctxArtifact, Issue: "#778",
-		Doc: "the envelope payloads, metadata block and armor bodies of a complete encrypted sops " +
+		Doc: "the envelope payloads, public recipient identifiers and armored ciphertext of a complete encrypted sops " +
 			"document, and only when the whole surface is one",
 		Admitted: []string{"neg-sops-encrypted-manifest.txt"},
 		Bounds:   []string{"pos-unanchored-digest-runs.txt", "pos-opaque-token-material.txt"},

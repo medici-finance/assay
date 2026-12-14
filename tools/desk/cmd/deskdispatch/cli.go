@@ -80,7 +80,7 @@ func dispatchBindings(mode string) []cli.Binding {
 			str("claim-root", "", "checkout carrying consumer scripts (default: --root); claims land in --repo, except a cross-repo verifier's, which land in this checkout's origin"),
 			str("model", "", "exact model selected by the dispatcher"), str("branch", "", "fresh branch, or verified resume source branch"),
 			str("observation", "", "advisory review observation file (review kit only)"),
-			str("brief", "", "item specification path"), boolean("gate-human", "ensure the human decision issue exists"),
+			str("brief", "", "item specification path (for a brief key, the file must declare the same brief ID)"), boolean("gate-human", "ensure the human decision issue exists"),
 			integer("pr", "already-open change to resume"), str("prompt-file", "", "caller task path (never written); emit to a new .emitted.md sibling"),
 			boolean("quiet", "suppress per-step OK lines"), boolean("dry-run", "print the plan and prompt; touch nothing"),
 			str("worktree", "", "operator-stated existing home, with --dry-run only"), boolean("rework", "follow up a merged delivery on a new branch"),
@@ -90,6 +90,8 @@ func dispatchBindings(mode string) []cli.Binding {
 			str("target-head", "", "verifier kit only: exact 40-hex head of --target-change the reviewer App approved; a moved head voids the run"),
 			str("context-snapshot", "", "statusgen context snapshot DIR; recheck --context-receipt before the claim"),
 			str("context-receipt", "", "context-handoff receipt the brief was authored against (with --context-snapshot)"),
+			str("openshell-proof", "", "supplemental OpenShell observation file for the enrolled worker brief (with --openshell-bundle-sha256)"),
+			str("openshell-bundle-sha256", "", "operator-supplied bundle digest to compare with --openshell-proof"),
 			str(deskkit.ScanOverrideFlag, "", deskkit.OutboundOverrideHelp), boolean("kits", "list embedded prompt kits and exit"))
 	}
 }
@@ -201,6 +203,9 @@ func newDispatchCLI(mode string, env dispatchCLI) *cobra.Command {
 			o.targetHead = v.String("target-head")
 			o.contextSnapshot = v.String("context-snapshot")
 			o.contextReceipt = v.String("context-receipt")
+			o.openShellProof = v.String("openshell-proof")
+			o.openShellBundle = v.String("openshell-bundle-sha256")
+			o.openShellRequested = v.Source("openshell-proof") == cli.Flag || v.Source("openshell-bundle-sha256") == cli.Flag
 			override = v.String(deskkit.ScanOverrideFlag)
 		}
 		return env.handle(mode, o, override)

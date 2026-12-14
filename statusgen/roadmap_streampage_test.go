@@ -257,3 +257,44 @@ func TestNextWaveGate(t *testing.T) {
 		t.Errorf("all-done gate: %q", got)
 	}
 }
+
+// regression: #8702
+func TestStreamPageLiteralLabels(t *testing.T) {
+	now := time.Date(2026, 7, 16, 0, 0, 0, 0, time.UTC)
+	s := mkStream("R&D #2 東京", "active", "P1", Brief{Num: "01", Wave: 1, Title: "Cost < budget & time", Status: `QA & "review"`})
+	s.Dir, s.Owner, s.Serves = t.TempDir(), "Design & UX", `Research & "tools"`
+	const brief = "brief-01-notes #2.md"
+	for name, text := range map[string]string{"README.md": "# Demo — Plan & build.\n", brief: ""} {
+		if err := os.WriteFile(filepath.Join(s.Dir, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	findings := []Finding{{ID: "F-01", Title: "Compare A & B", Affects: []string{s.Name}}}
+	files := map[string]string{"F-01": "notes 50%.md"}
+	streams := []*Stream{s}
+	rows := buildRows(streams, findings, now)
+	prev := activeCadence
+	t.Cleanup(func() { activeCadence = prev })
+	for _, tc := range []struct {
+		root    string
+		cadence *cadenceView
+	}{{"../../streams/", nil}, {"../../../streams/", &cadenceView{}}} {
+		activeCadence = tc.cadence
+		pages := renderAllStreamPages(rows, streams, nil, findings, files, nil, "1234567", now, now)
+		page := pages["R&D #2 東京.html"]
+		const dir = "R&amp;D%20%232%20%E6%9D%B1%E4%BA%AC/"
+		for _, want := range []string{
+			`<h1><a href="` + tc.root + dir + `README.md">R&amp;D #2 東京</a></h1>`,
+			`href="` + tc.root + dir + `brief-01-notes%20%232.md">01</a>`,
+			`href="` + tc.root + `findings/notes%2050%25.md">finding F-01 affects the stream</a>`,
+			"owner Design &amp; UX", `>Research &amp; &quot;tools&quot;</span>`,
+			`<div class="outcome">Plan &amp; build.</div>`,
+			`<td>Cost &lt; budget &amp; time</td>`, `<td>Compare A &amp; B</td>`,
+			`<span class="status-token QA &amp; &quot;review&quot;">QA &amp; &quot;review&quot;</span>`,
+		} {
+			if !strings.Contains(page, want) {
+				t.Errorf("stream page from %s missing %q", tc.root, want)
+			}
+		}
+	}
+}

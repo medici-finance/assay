@@ -86,6 +86,11 @@ func liveReceiptInput(s *Stream, producerNum, consumer string) (consumerreceipt.
 	if err != nil {
 		return fail("producer-unreadable", err.Error())
 	}
+	// Every read below pairs path with top, which is absolute and
+	// symlink-resolved. Under a relative --root (the default `.` included)
+	// path is relative to the working directory, so re-anchor it at top
+	// (#8647).
+	path = filepath.Join(top, filepath.FromSlash(rel))
 	mainRef := ""
 	for _, r := range []string{"refs/remotes/origin/main", "refs/heads/main"} {
 		if ok, err := read.repo.CommitVerifyQuiet(r); err == nil && ok {
@@ -154,12 +159,19 @@ func resolveProducerDelivery(root string, s *Stream, path, id string, bf *BriefF
 	return consumerreceipt.Resolved{State: consumerreceipt.Delivered, PR: res.PR, Commit: commit}
 }
 
+// relUnder returns path relative to top, slash-separated, or an error when
+// path is outside top. Either argument may be relative to the working
+// directory: both are made absolute and symlink-resolved before they are
+// compared, so a relative --root inside the tree is not refused (#8647).
+// filepath.Abs cleans ".." lexically before symlinks are resolved, so a
+// relative path whose ".." crosses a symlink can still be refused; that
+// fails closed as producer-unreadable.
 func relUnder(top, path string) (string, error) {
-	a, err := filepath.EvalSymlinks(top)
+	a, err := absReal(top)
 	if err != nil {
 		return "", err
 	}
-	b, err := filepath.EvalSymlinks(path)
+	b, err := absReal(path)
 	if err != nil {
 		return "", err
 	}
@@ -168,6 +180,25 @@ func relUnder(top, path string) (string, error) {
 		return "", fmt.Errorf("%s is outside %s", path, top)
 	}
 	return filepath.ToSlash(rel), nil
+}
+
+// absReal is p made absolute against the working directory, then
+// symlink-resolved.
+func absReal(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+// absOrSelf is p made absolute against the working directory, or p unchanged
+// when the working directory cannot be read.
+func absOrSelf(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
 }
 
 // runReceipt is `statusgen receipt --producer <id> --consumer <id> [--json]`:

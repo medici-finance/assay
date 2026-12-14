@@ -5,7 +5,7 @@ package main
 // A brief can be startable on the board and still not be startable by THIS dispatch:
 //
 //   - its `exec-tier:` is stricter than --tier. A worker launched below the tier the brief
-//     demands stops at pickup, after the claim and the worktree exist. briefTierRefusal is
+//     demands stops at pickup, after the claim and the worktree exist. checkBriefAdmission is
 //     pure and offline, so it runs in validateCallerPreconditions — a dry run refuses too.
 //
 //   - it is `gate: human` and its decision issue is open, labelled and unruled. The worker
@@ -76,9 +76,19 @@ func briefLabel(o dispatchOpts) string {
 	return o.brief
 }
 
-// briefTierRefusal refuses a dispatch whose --tier is weaker than the brief's `exec-tier:`.
-func briefTierRefusal(o dispatchOpts) error {
+// checkBriefAdmission checks an explicit brief against its item before comparing tiers.
+// A fallback line read on malformed frontmatter cannot establish a brief's identity.
+// Issue and review keys need no such binding.
+func checkBriefAdmission(o dispatchOpts) error {
+	if strings.TrimSpace(o.brief) == "" {
+		return nil
+	}
 	b, ok := readBriefAdmission(o)
+	id := briefIDFromItem(o.item)
+	if _, _, err := deskkit.SplitBriefKey(id); err == nil && (!b.Frontmatter || deskkit.CanonicalBriefID(b.ID) != id) {
+		return deskkit.Refused(fmt.Sprintf("step %s: --brief %q must declare a valid brief ID matching %s. Nothing was claimed.",
+			stepClaimAcquire, briefLabel(o), id))
+	}
 	if !ok {
 		return nil
 	}

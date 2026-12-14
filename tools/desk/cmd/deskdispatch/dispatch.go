@@ -186,6 +186,8 @@ type dispatchOpts struct {
 	// contextSnapshot and contextReceipt are --context-snapshot / --context-receipt (statusgen/21,
 	// pickup.go): the receipt is rechecked against the snapshot before the claim.
 	contextSnapshot, contextReceipt string
+	openShellProof, openShellBundle string
+	openShellRequested              bool
 	// briefShown is how the prompt spells the specification: the caller's own spelling when the file
 	// sits under --root, else its absolute path (resolveBrief). brief itself is the resolved absolute
 	// path every reader uses.
@@ -1033,8 +1035,8 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 				"launched, so an unrecognised value must not be recorded as though it meant something.",
 			stepModelStamp, o.tier, strings.Join(deskkit.DispatchTiers(), "|")))
 	}
-	// The brief's own exec-tier against --tier (briefadmission.go): pure, so here, pre-claim.
-	if err := briefTierRefusal(o); err != nil {
+	// Check the explicit brief's identity and tier before using it for a gate.
+	if err := checkBriefAdmission(o); err != nil {
 		return plan, err
 	}
 
@@ -1384,14 +1386,9 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 		// --cross-repo dispatch keyed on the deliverable missed the existing issue and filed (or
 		// failed on) a second one there. An unknown tracking repo refuses here, before the claim,
 		// rather than fall through to the deliverable.
-		target, known := plan.dl.decisionTarget(o.root, plan.repo)
-		if !known {
-			return plan, deskkit.Unverifiable(fmt.Sprintf(
-				"step %s: this human-gated item is tracked under alias %q, which the registry at %s reserves but "+
-					"does not publish, so the repo its decision issue lives in cannot be resolved (could-not-check). "+
-					"The gate never falls back to the deliverable repo %s. Point --claim-root at a tracking "+
-					"checkout whose registry publishes %q. Nothing was claimed.",
-				stepDecisionGate, plan.dl.homeAlias, plan.dl.registryPath, plan.repo, plan.dl.homeAlias), nil)
+		target, err := plan.dl.decisionTarget(o.root, plan.repo)
+		if err != nil {
+			return plan, err
 		}
 		plan.decision = target
 		// The decision helper resolves in the claim tool's order (issue 6131): its pure-Go PATH

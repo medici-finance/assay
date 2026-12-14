@@ -2351,7 +2351,14 @@ one witness row per Verify row to the brief's ` + "`## Evidence`" + ` section:
   | 1 | ` + "`go test ./...`" + ` | pass exit=0 | sha256:6f1a0b3c9d22 | 2026-08-13 | human:alex @ b988d175ab12 |
 
 Flags:
-  --brief <path>    brief file whose Verify table to run (or pass the path positionally)
+  --brief <path>    brief file whose Verify table to run (or pass the path positionally).
+                    With --root, a relative path resolves against --root, never
+                    the working directory; the bracket's steps resolve a
+                    cross-repository tracking brief the same way. A
+                    cross-repository host run reads the tracking brief its
+                    admission names. With no --root, a verifier-admitted run
+                    reads the brief its admission checked. A verifier-admitted
+                    run refuses a spelling that does not open that brief
   --check           audit an existing witness table; runs nothing. It always audits
                     the whole Verify table (the last witness per row wins),
                     whatever --rows earlier runs used
@@ -2624,6 +2631,9 @@ Flags:
                     delivered the change, HEAD or an ancestor of HEAD. Its
                     first parent is the base, and the Base cell records
                     ` + "`· delivering=<sha>`" + `; the lint checks both again (#2721).
+                    Both passes receive ASSAY_DELIVERY_SHA and
+                    ASSAY_DELIVERY_BASE_SHA (its first parent) as full IDs.
+                    Conflicting inherited values refuse the run before execution.
                     Refused on a cross-repository run, which does not bind it
   --register-commit <40 hex>  the trunk commit whose DECISIONS register a
                     ` + "`holds rule <DR-id>/<rule-id>`" + ` row is resolved against
@@ -2696,7 +2706,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// Letting the package print it would emit it twice on `--help` — once here
 	// and once from the ErrHelp branch below.
 	fs.Usage = func() {}
-	briefPath := fs.String("brief", "", "brief file whose Verify table to run")
+	briefPath := fs.String("brief", "", "brief file whose Verify table to run; with --root, a relative path resolves against --root, not the working directory")
 	sourceAcceptance := fs.Bool("source-acceptance", false, "open a protected bracket with the Verify table supplied by admitted source")
 	transitionRecord := fs.String("acceptance-record", "", "coordinate-only protected record or transition descriptor; host or closed container-netns bracket; host transitions require --acceptance-forge")
 	checkMode := fs.Bool("check", false, "audit an existing witness table instead of running anything")
@@ -2765,7 +2775,11 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// records; it never narrows an audit. It is checked before any mode runs, so
 	// a refused selector runs no row and writes nothing, --dry-run included.
 	rowsSet, observationSet := false, false
+	var emptyPin string
 	fs.Visit(func(f *flag.Flag) {
+		if (f.Name == "base" || f.Name == "delivering-commit") && f.Value.String() == "" {
+			emptyPin = f.Name
+		}
 		if f.Name == "rows" {
 			rowsSet = true
 		}
@@ -2773,6 +2787,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			observationSet = true
 		}
 	})
+	if emptyPin != "" {
+		_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: explicit --%s is empty; no row ran\n", emptyPin)
+		return verifyrunExitUsageError
+	}
 	if observationSet && (!*closeBracket || *kubeObservation == "") {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --kubernetes-observation requires --close-bracket and a sha256 digest")
 		return verifyrunExitUsageError
@@ -2904,11 +2922,16 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --history-pack applies only to a container-netns --fail-first execution")
 		return verifyrunExitUsageError
 	}
+	path := *briefPath
+	if path == "" && fs.NArg() > 0 {
+		path = fs.Arg(0)
+	}
+	// A relative --brief resolves against --root, never the working directory,
+	// here, once, for every mode that reads it (#4396). The host admission is
+	// asked about the brief as named, and resolves a relative one itself.
+	named := path
+	path = briefAgainstRoot(*rootDir, path)
 	if *openBracket || *closeBracket || *openOut != "" {
-		path := *briefPath
-		if path == "" && fs.NArg() > 0 {
-			path = fs.Arg(0)
-		}
 		hostStep := "statusgen verifyrun: --open-bracket and --close-bracket are host steps around a container run; they run no rows and take no --sandbox, --container-image-digest, --check, --dry-run, --fail-first or --in-container"
 		switch {
 		case *openBracket && *closeBracket:
@@ -2972,10 +2995,6 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		return verifyrunExitUsageError
 	}
 
-	path := *briefPath
-	if path == "" && fs.NArg() > 0 {
-		path = fs.Arg(0)
-	}
 	if path == "" {
 		fmt.Fprint(stderr, verifyrunUsage)
 		return verifyrunExitUsageError
@@ -3049,10 +3068,24 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			admissionRoot = repoRootFor(path)
 		}
 		var admissionErr error
-		attestation, path, admittedHome, npmStaging, admissionErr = verifierAdmission(admissionRoot, path)
+		var admittedBrief string
+		attestation, admittedBrief, admittedHome, npmStaging, admissionErr = verifierAdmission(admissionRoot, named)
 		if admissionErr != nil {
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun:", admissionErr)
 			return verifyrunExitCouldNot
+		}
+		// Rows are read from the brief admission checked: the tracking brief a
+		// cross-repository admission names, else the brief as named under the
+		// admission root, refused when that does not open the checked file.
+		switch {
+		case admittedHome != "":
+			path = admittedBrief
+		case attestation != "":
+			path = briefAgainstRoot(admissionRoot, named)
+			if !readsAdmittedBrief(admissionRoot, named, path) {
+				_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: refusing --brief %s: under the root %s it does not open the brief admission checked. No row ran\n", named, admissionRoot)
+				return verifyrunExitCouldNot
+			}
 		}
 		// A cross-repository admission has moved path to the tracking checkout,
 		// so the row root is never derived from it: it is the admitted
@@ -3366,6 +3399,12 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if berr != nil {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", berr)
 			return verifyrunExitCouldNot
+		}
+		if delivering != "" {
+			if err := plan.bindRowDelivery(delivering, base); err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", err)
+				return verifyrunExitCouldNot
+			}
 		}
 		var risk map[string]string
 		if bf, ok, perr := parseBriefFile(path); perr == nil && ok {

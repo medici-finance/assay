@@ -225,6 +225,7 @@ func TestServiceRefusesUnverified(t *testing.T) {
 			w := &fakeWriter{}
 			svc := NewService(w, nil, nil, nil)
 			svc.SetAnswerAs("operator")
+			svc.SetSignedAnswerer(func(domain.EscalationID, Ref) string { return "operator" })
 			req := AnswerRequest{ID: "01ID", Ref: testRef, Option: "keep-it", OptionsRev: rev}
 			if tc.req != nil {
 				req = tc.req(req)
@@ -261,6 +262,7 @@ func TestSignedAnswerRecordsSigner(t *testing.T) {
 	w := &fakeWriter{}
 	svc := NewService(w, nil, nil, nil)
 	svc.SetAnswerAs("operator")
+	svc.SetSignedAnswerer(func(domain.EscalationID, Ref) string { return "operator" })
 	act := acceptAnswer(t)
 	res, err := svc.AnswerSigned(context.Background(), act, AnswerRequest{ID: "01ID", Ref: testRef, Option: "keep-it", OptionsRev: strings.Repeat("a", 40)})
 	if err != nil {
@@ -498,5 +500,61 @@ func TestGatewayRereadsEachUse(t *testing.T) {
 	}
 	if len(auths) != 2 {
 		t.Fatalf("a refused gateway read still reached the platform (fell back to an earlier token?): %v", auths)
+	}
+}
+
+// regression: #8750
+func TestSignedAnswerNeedsItemPolicy(t *testing.T) {
+	w := &fakeWriter{}
+	svc := NewService(w, nil, nil, nil)
+	svc.SetAnswerAs("operator")
+	_, err := svc.AnswerSigned(context.Background(), acceptAnswer(t), AnswerRequest{
+		ID: "01ID", Ref: testRef, Option: "keep-it", OptionsRev: strings.Repeat("a", 40),
+	})
+	if !errors.Is(err, ErrIntentNotAnswerer) || w.comments+w.closes != 0 {
+		t.Fatalf("no item policy: err=%v comments=%d closes=%d", err, w.comments, w.closes)
+	}
+}
+
+// regression: #8750
+func TestSignedActionsUseItemAnswerer(t *testing.T) {
+	for _, action := range []contract.Action{contract.ActionAnswer, contract.ActionAck} {
+		for _, id := range []domain.EscalationID{"one", "two", "absent"} {
+			t.Run(string(action)+"/"+string(id), func(t *testing.T) {
+				w := &fakeWriter{}
+				svc := NewService(w, nil, nil, nil)
+				svc.SetAnswerAs("other")
+				svc.SetSignedAnswerer(func(item domain.EscalationID, ref Ref) string {
+					if ref != testRef || item != id {
+						t.Fatalf("wrong target %s %+v", item, ref)
+					}
+					return map[domain.EscalationID]string{"one": "Operator", "two": "other"}[item]
+				})
+				var err error
+				if action == contract.ActionAnswer {
+					_, err = svc.AnswerSigned(context.Background(), acceptAnswer(t), AnswerRequest{
+						ID: id, Ref: testRef, Option: "keep-it", OptionsRev: strings.Repeat("a", 40),
+					})
+				} else {
+					pub, priv := genKey(t)
+					v := NewIntentVerifier(ringFor(t, "operator", pub), nil)
+					act, e := v.Accept(signed(priv, action, "operator", "", "", time.Now().UTC(), time.Minute), action, testRef.URL)
+					if e != nil {
+						t.Fatal(e)
+					}
+					err = svc.AckSigned(context.Background(), act, id, testRef)
+				}
+				if id != "one" {
+					if !errors.Is(err, ErrIntentNotAnswerer) || w.comments+w.closes+w.reacts != 0 {
+						t.Fatalf("unexpected result %v, writer %+v", err, w)
+					}
+					return
+				}
+				if err != nil || (action == contract.ActionAck && w.reacts != 1) ||
+					(action == contract.ActionAnswer && (w.comments != 1 || w.closes != 1)) {
+					t.Fatalf("expected action, got %v, writer %+v", err, w)
+				}
+			})
+		}
 	}
 }

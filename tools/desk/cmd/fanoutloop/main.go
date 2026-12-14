@@ -34,7 +34,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
@@ -209,14 +211,32 @@ func renderPlan(f *FanoutLoop, out io.Writer) error {
 	for _, it := range items {
 		tier, terr := f.TierPolicy(it)
 		if terr != nil {
-			fmt.Fprintf(out, "\n-- %s: tier error: %v\n", it.ID, terr)
+			if _, err := fmt.Fprintf(out, "\n-- %s: tier error: %v\n", loopengine.PlanField(it.ID), loopengine.PlanField(terr.Error())); err != nil {
+				return err
+			}
 			continue
 		}
 		prompt := renderDispatchPrompt(it, tier)
 		if err := assertNoSharedCheckout(prompt); err != nil {
 			return deskkit.Refused(err.Error())
 		}
-		fmt.Fprintf(out, "\n=== DISPATCH %s (tier=%s) ===\n%s\n", it.ID, tier, prompt)
+		// Only the preview uses display fields. The checkout check above and
+		// real dispatch both see the original prompt.
+		if it.Payload[payloadObligationID] != "" {
+			display, _ := it.ForPlanText("")
+			// These two values start on their own lines. Mark each as data
+			// even when it begins with the same text as a plan heading.
+			display.Payload = maps.Clone(display.Payload)
+			for _, key := range []string{payloadReproduction, payloadExpected} {
+				if value := strings.TrimSpace(display.Payload[key]); value != "" {
+					display.Payload[key] = "│ " + value
+				}
+			}
+			prompt = renderDispatchPrompt(display, tier)
+		}
+		if _, err := fmt.Fprintf(out, "\n=== DISPATCH %s (tier=%s) ===\n%s\n", loopengine.PlanField(it.ID), tier, prompt); err != nil {
+			return err
+		}
 	}
 
 	// LANDED-UNRECONCILED (#1339): fresh Next-up rows whose brief already has a MERGED PR. Their board

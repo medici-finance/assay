@@ -239,7 +239,7 @@ Issue #2696 changes the default after harness resolution. `desk-house/8` and
 `desk-set-round-trip/3`, and `desk-policy/4` omit the former implicit five-minute cadence diagnostic;
 `up/4` removes those implicit cadence arguments from each role command;
 all other output and persistence behavior remains identical. `desk-scrubbed/2`
-replaces only the skill prompt argument with native Goal admission and readback.
+selects `workspace-write` and supplies native Goal admission and readback in the skill prompt.
 The original pre-migration transcripts are retained, and every other byte still
 must match. Explicit cadence durations and other harnesses keep their behavior.
 See [the cadence contract](cellctl-cadence.md) for continuation limits.
@@ -308,6 +308,12 @@ scaffold bytes and every other output byte retain the existing comparison.
 The Go test runs the full 200-cell matrix and plants unexpected label text,
 changed label states, a false clean summary, an unrelated diagnostic, a changed
 exit code and changed plan bytes; each must produce a named divergence.
+
+On Linux without `/usr/bin/bwrap`, the six scrubbed `check` comparisons keep
+the oracle's active harness on PATH but make its probe return failure. The
+Go binary still has a working stub and must report the missing prerequisite
+through the same failed rows and exit status. Both transcripts remain intact.
+Setting `ASSAY_REQUIRE_BWRAP=1` makes the missing executable a fixture error.
 
 ## A pin outside the active harness namespace
 
