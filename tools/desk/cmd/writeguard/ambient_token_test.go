@@ -712,10 +712,10 @@ func TestHookStatusWordsReadLikeTheShell(t *testing.T) {
 	t.Setenv("CLAUDE_PROJECT_DIR", wt)
 	ambientEnv(t, "worker-desk", "fixture-session")
 	for _, row := range []struct{ word, line string }{
-		{"-n", "gh pr list --json status | grep -v %s 5"},
-		{"-n", "gh pr list --json status | head %s 5"},
-		{"-l", "gh pr list --json status | wc %s"},
-		{".a", "gh pr view 1 --json status --jq %s"},
+		{"-n", "gh pr list -s status | grep -v %s 5"},
+		{"-n", "gh pr list -s status | head %s 5"},
+		{"-l", "gh pr list -s status | wc %s"},
+		{".a", "gh pr view 1 -s status --jq %s"},
 	} {
 		allowed, refused := 0, 0
 		for _, w := range hookQuoteMixes(row.word) {
@@ -788,28 +788,28 @@ func TestHookStatusReads(t *testing.T) {
 	}
 	for _, cmd := range []string{
 		`gh "$s" status -t`,
-		"gh pr view 1 --json status --jq x.y",
-		"gh pr view 1 --json status -qx.y",
-		`T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 --json status --jq x.y`,
-		`GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
-		`GH_TOKEN=$(cat "$X") gh pr view 1 --json status`,
-		`GH_TOKEN=$(cat "$T") gh pr view 1 --json status; T=$(desktoken worker)`,
-		`git status || T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
-		"git status # ; T=$(desktoken worker)\nGH_TOKEN=$(cat \"$T\") gh pr view 1 --json status",
-		"gh pr view 1 --json status --template x",
-		"gh pr list --json status | grep ^a",
-		"gh pr list --json status | grep 'a''b'",
-		"gh pr list --json status | grep 'a;b'",
+		"gh pr view 1 -s status --jq x.y",
+		"gh pr view 1 -s status -qx.y",
+		`T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 -s status --jq x.y`,
+		`GH_TOKEN=$(cat "$T") gh pr view 1 -s status`,
+		`GH_TOKEN=$(cat "$X") gh pr view 1 -s status`,
+		`GH_TOKEN=$(cat "$T") gh pr view 1 -s status; T=$(desktoken worker)`,
+		`git status || T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 -s status`,
+		"git status # ; T=$(desktoken worker)\nGH_TOKEN=$(cat \"$T\") gh pr view 1 -s status",
+		"gh pr view 1 -s status --template x",
+		"gh pr list -s status | grep ^a",
+		"gh pr list -s status | grep 'a''b'",
+		"gh pr list -s status | grep 'a;b'",
 		`git status "a;b"; gh pr view 1`,
 		`git status "'"; x; "'"; gh pr view 1`,
-		"gh pr list --json status | grep x\ty",
-		`T=$(desktoken worker); GH_TOKEN=$(cat "$T")gh pr view 1 --json status`,
-		`GH_TOKEN=$(cat "$(desktoken worker --repo o/n)") gh pr view 1 --json status`,
-		`GH_TOKEN="$(cat "$(desktoken worker --repo o/n)")" gh pr view 1 --json status`,
-		`tokfile="$(desktoken "$role" --repo "$repo")"; GH_TOKEN="$(cat "$tokfile")" gh issue list -R "$repo" --limit 1 --json status`,
-		"if ! tokfile=\"$(desktoken \"$role\" --repo \"$repo\")\"; then\n  false\nelse\n  GH_TOKEN=\"$(cat \"$tokfile\")\" gh issue list -R \"$repo\" --limit 1 --json status\nfi",
-		`tokfile="$(desktoken --no-rotate "$role" --repo "$repo")"; GH_TOKEN="$(cat "$tokfile")" gh issue list -R "$repo" --limit 1 --json status`,
-		"PATH=$(desktoken worker); gh pr view 1 --json status",
+		"gh pr list -s status | grep x\ty",
+		`T=$(desktoken worker); GH_TOKEN=$(cat "$T")gh pr view 1 -s status`,
+		`GH_TOKEN=$(cat "$(desktoken worker --repo o/n)") gh pr view 1 -s status`,
+		`GH_TOKEN="$(cat "$(desktoken worker --repo o/n)")" gh pr view 1 -s status`,
+		`tokfile="$(desktoken "$role" --repo "$repo")"; GH_TOKEN="$(cat "$tokfile")" gh issue list -R "$repo" --limit 1 -s status`,
+		"if ! tokfile=\"$(desktoken \"$role\" --repo \"$repo\")\"; then\n  false\nelse\n  GH_TOKEN=\"$(cat \"$tokfile\")\" gh issue list -R \"$repo\" --limit 1 -s status\nfi",
+		`tokfile="$(desktoken --no-rotate "$role" --repo "$repo")"; GH_TOKEN="$(cat "$tokfile")" gh issue list -R "$repo" --limit 1 -s status`,
+		"PATH=$(desktoken worker); gh pr view 1 -s status",
 		`git status; gh pr list | grep "x -A" 123`,
 		`gh "$s" status --show-token`,
 		`gh "$s" status -at`,
@@ -820,7 +820,7 @@ func TestHookStatusReads(t *testing.T) {
 		`gh au status "$f"`,
 		`gh au status -aat`,
 		"git status && gh issue mine",
-		"gh pr view 1 --json status; ./x.sh",
+		"gh pr view 1 -s status; ./x.sh",
 		"gh auth status",
 		"gh auth status -t",
 		"git status && gh auth token",
@@ -847,8 +847,8 @@ func TestHookStatusGitDirUnset(t *testing.T) {
 	for _, cmd := range []string{
 		"git -C $H status --porcelain --ignored; gh pr view 1",
 		"git -C a -c core.pager=x status; gh pr view 1",
-		"unset -f x; gh pr view 1 --json status",
-		`unset "$v"; gh pr view 1 --json status`,
+		"unset -f x; gh pr view 1 -s status",
+		`unset "$v"; gh pr view 1 -s status`,
 		"unset GH_TOKEN; gh auth status",
 		"git -C a status; gh auth token",
 	} {
@@ -864,11 +864,41 @@ func TestHookStatusUnsetMinted(t *testing.T) {
 	_, wt := gitFixture(t)
 	t.Setenv("CLAUDE_PROJECT_DIR", wt)
 	ambientEnv(t, "verify-desk", "fixture-session")
-	ambientAllowed(t, wt, `unset T; T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 --json status`)
+	ambientAllowed(t, wt, `unset T; T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1 -s status`)
 	for _, cmd := range []string{
-		`T=$(desktoken worker); unset T; GH_TOKEN=$(cat "$T") gh pr view 1 --json status`,
-		"GH_TOKEN=$(desktoken worker); unset GH_TOKEN; gh pr view 1 --json status",
-		"unset GH_CONFIG_DIR; gh pr view 1 --json status",
+		`T=$(desktoken worker); unset T; GH_TOKEN=$(cat "$T") gh pr view 1 -s status`,
+		"GH_TOKEN=$(desktoken worker); unset GH_TOKEN; gh pr view 1 -s status",
+		"unset GH_CONFIG_DIR; gh pr view 1 -s status",
+	} {
+		v, err := ambientRun(t, wt, "Bash", ambientBash(cmd))
+		requireAmbientRefusal(t, v, err, cmd)
+	}
+}
+
+// regression: #8202
+func TestHookStatusFieldList(t *testing.T) {
+	// Through run(): a --json field list on a listed gh read clears, a field
+	// named status included, beside a redirect, a filter program or the role
+	// prefix; the credential reads and a status outside the list still refuse.
+	_, wt := gitFixture(t)
+	t.Setenv("CLAUDE_PROJECT_DIR", wt)
+	ambientEnv(t, "review-desk", "fixture-session")
+	for _, cmd := range []string{
+		"gh run view 1 --json status,conclusion > f.json",
+		"gh pr view 1 --json headRefOid,status | python3 -I -c 'import sys'",
+		`T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh run view 1 --json status,conclusion,jobs --jq '.jobs[]|{n:.name}'`,
+		"gh pr view 1 --json statusCheckRollup,mergeStateStatus > f.json",
+		"gh run list --json name,status > runs.json",
+	} {
+		ambientAllowed(t, wt, cmd)
+	}
+	for _, cmd := range []string{
+		"gh auth status",
+		"gh auth token",
+		"gh config get oauth_token",
+		"gh pr view 1 --json status | gh status",
+		"echo status; gh pr view 1 --json state > f.json",
+		`GH_TOKEN=$(cat "$T") gh pr view 1 --json status > f.json`,
 	} {
 		v, err := ambientRun(t, wt, "Bash", ambientBash(cmd))
 		requireAmbientRefusal(t, v, err, cmd)

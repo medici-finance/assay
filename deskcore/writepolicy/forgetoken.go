@@ -43,14 +43,182 @@ var forgeTriggerWords = []string{"auth", "token", "oauth_token", "git-credential
 
 // forgeTrigger reports whether s holds one of the trigger words as a whole
 // word after normalization (forgeHasWord), or `status` and `gh` in a text that
-// forgeListedReads does not clear. It over-approximates on purpose.
+// forgeListedReads does not clear. It over-approximates on purpose. A `status`
+// that is only a field name in the `--json` list of a listed gh read does not
+// count (forgeMaskFields, #8202); the four other words are matched on s as written.
 func forgeTrigger(s string) bool {
 	for _, w := range forgeTriggerWords[:4] {
 		if forgeHasWord(s, w, false) {
 			return true
 		}
 	}
-	return forgeHasWord(s, "status", false) && forgeHasWord(s, "gh", true) && !forgeListedReads(s)
+	return forgeHasWord(forgeMaskFields(s), "status", false) && forgeHasWord(s, "gh", true) && !forgeListedReads(s)
+}
+
+var (
+	// forgeFieldList: a `--json` value as gh reads it, field names joined by commas.
+	forgeFieldList = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(,[A-Za-z_][A-Za-z0-9_]*)*$`)
+	// forgeRedefines: a word that can define a shell function or alias named gh, or
+	// run text that does (alias, function, eval, source, and `.` where a command
+	// starts), or `gh` before `(`. A field list is masked only in a text holding
+	// none of them, so the gh that runs is the program, not a function that passes
+	// the list on as a subcommand.
+	forgeRedefines = regexp.MustCompile(`(^|[^A-Za-z0-9_./-])(alias|function|eval|source)([^A-Za-z0-9_./-]|$)|(^|[;&|\n({]|[;&|\n({][ \t]+|^[ \t]+)\.[ \t\n]|(^|[^A-Za-z0-9_-])gh[ \t]*\(`)
+)
+
+// forgeMaskFields returns s with the `--json` field list of each listed gh read
+// overwritten by `_`, so a field named `status` is not read as the word (#8202).
+// A piece qualifies only when its first three words are `gh` and a forgeGhReads
+// pair, spelled literally, after at most a `GH_TOKEN=$(cat "$T")` prefix whose
+// variable a role mint earlier in s assigned in the way forgeListedReads requires.
+// Those pairs are gh's own commands and cannot be an alias, so no word after them
+// can turn the call into `gh auth status`: a field list there is data. A value is
+// masked only when it holds nothing but letters, digits, `_`, commas and quotes and
+// reads as a field list once unquoted, as `--json V` or `--json=V`. Nothing is
+// masked after a backslash or inside a quote left open before the flag, since the
+// split at forgeSeparator ignores quotes and the piece may then be part of another
+// command's quoted word. Nothing is masked in a text that could give `gh` another
+// meaning first (forgeRedefines). Only the `status` check reads the result.
+func forgeMaskFields(s string) string {
+	if forgeRedefines.MatchString(s) {
+		return s
+	}
+	var b []byte
+	minted, assigned := map[string]bool{}, map[string]bool{}
+	for _, p := range forgePieces(s) {
+		if p.mint(s, minted, assigned) {
+			continue
+		}
+		c, off := p.cmd, p.off
+		if m := forgeRoleEnv.FindStringSubmatch(c); m != nil {
+			if !minted[m[1]] {
+				continue
+			}
+			c, off = c[len(m[0]):], off+len(m[0])
+		}
+		if strings.ContainsRune(s[:off], '\\') || forgeQuoteOpen(s[:off]) {
+			continue
+		}
+		w := forgeWordSpans(c)
+		if len(w) < 3 || c[w[0][0]:w[0][1]] != "gh" || !forgeGhReads[c[w[1][0]:w[1][1]]+" "+c[w[2][0]:w[2][1]]] {
+			continue
+		}
+		for i := 3; i < len(w); i++ {
+			word, vs, ve := c[w[i][0]:w[i][1]], -1, -1
+			switch {
+			case word == "--json" && i+1 < len(w):
+				vs, ve = w[i+1][0], w[i+1][1]
+			case strings.HasPrefix(word, "--json="):
+				vs, ve = w[i][0]+len("--json="), w[i][1]
+			}
+			if vs < 0 || forgeQuoteOpen(c[:w[i][0]]) || !forgeFieldValue(c[vs:ve]) {
+				continue
+			}
+			if b == nil {
+				b = []byte(s)
+			}
+			for k := off + vs; k < off+ve; k++ {
+				b[k] = '_'
+			}
+		}
+	}
+	if b == nil {
+		return s
+	}
+	return string(b)
+}
+
+// forgeFieldValue reports whether v, a raw word, is a literal --json field list:
+// only letters, digits, `_`, commas and quote bytes, and a forgeFieldList once
+// read as the shell reads it.
+func forgeFieldValue(v string) bool {
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte(`_,'"`, c) >= 0) {
+			return false
+		}
+	}
+	return !forgeQuoteOpen(v) && forgeFieldList.MatchString(forgeUnquote(v))
+}
+
+// forgeQuoteOpen reports whether t, read with no backslash in it, ends inside a
+// quoted span.
+func forgeQuoteOpen(t string) bool {
+	var open byte
+	for i := 0; i < len(t); i++ {
+		switch c := t[i]; {
+		case open == 0 && (c == '"' || c == '\''):
+			open = c
+		case c == open:
+			open = 0
+		}
+	}
+	return open != 0
+}
+
+// forgeWordSpans returns the start and end of each blank-separated word in c.
+func forgeWordSpans(c string) [][2]int {
+	var spans [][2]int
+	start := -1
+	for i := 0; i <= len(c); i++ {
+		blank := i == len(c) || c[i] == ' ' || c[i] == '\t'
+		switch {
+		case blank && start >= 0:
+			spans = append(spans, [2]int{start, i})
+			start = -1
+		case !blank && start < 0:
+			start = i
+		}
+	}
+	return spans
+}
+
+// forgePiece is one command of a text split at forgeSeparator: cmd trimmed of
+// blanks, off its offset in the text, start the offset of the untrimmed piece,
+// and before and after the separators around it.
+type forgePiece struct {
+	cmd, before, after string
+	start, off         int
+}
+
+// forgePieces splits s at forgeSeparator, dropping empty pieces.
+func forgePieces(s string) []forgePiece {
+	var out []forgePiece
+	seps := forgeSeparator.FindAllStringIndex(s, -1)
+	for i := 0; i <= len(seps); i++ {
+		start, end, before, after := 0, len(s), "", ""
+		if i > 0 {
+			start, before = seps[i-1][1], s[seps[i-1][0]:seps[i-1][1]]
+		}
+		if i < len(seps) {
+			end, after = seps[i][0], s[seps[i][0]:seps[i][1]]
+		}
+		raw := s[start:end]
+		c := strings.TrimLeft(raw, " \t")
+		off := start + len(raw) - len(c)
+		c = strings.TrimRight(c, " \t")
+		if c == "" {
+			continue
+		}
+		out = append(out, forgePiece{cmd: c, before: before, after: after, start: start, off: off})
+	}
+	return out
+}
+
+// mint reports whether the piece is a role mint (forgeRoleMint). If so it records
+// the variable in assigned, and in minted when the mint is sure to run in this
+// shell before the next command: only `;` or a newline before it, `;`, a newline
+// or `&&` after it, and no `#` earlier in s that could comment it out.
+func (p forgePiece) mint(s string, minted, assigned map[string]bool) bool {
+	m := forgeRoleMint.FindStringSubmatch(p.cmd)
+	if m == nil {
+		return false
+	}
+	assigned[m[1]] = true
+	if forgeMintBefore.MatchString(p.before) && forgeMintAfter.MatchString(p.after) && !strings.Contains(s[:p.start], "#") {
+		minted[m[1]] = true
+	}
+	return true
 }
 
 // forgeGhReads: the gh reads that clear `status`. Each is a pair, because a gh
@@ -143,26 +311,11 @@ var (
 // `unset` can empty it before a GH_TOKEN prefix reads it.
 func forgeListedReads(s string) bool {
 	minted, assigned := map[string]bool{}, map[string]bool{}
-	seps := forgeSeparator.FindAllStringIndex(s, -1)
-	for i := 0; i <= len(seps); i++ {
-		start, end, before, after := 0, len(s), "", ""
-		if i > 0 {
-			start, before = seps[i-1][1], s[seps[i-1][0]:seps[i-1][1]]
-		}
-		if i < len(seps) {
-			end, after = seps[i][0], s[seps[i][0]:seps[i][1]]
-		}
-		c := strings.Trim(s[start:end], " \t")
-		if c == "" {
+	for _, p := range forgePieces(s) {
+		if p.mint(s, minted, assigned) {
 			continue
 		}
-		if m := forgeRoleMint.FindStringSubmatch(c); m != nil {
-			assigned[m[1]] = true
-			if forgeMintBefore.MatchString(before) && forgeMintAfter.MatchString(after) && !strings.Contains(s[:start], "#") {
-				minted[m[1]] = true
-			}
-			continue
-		}
+		c := p.cmd
 		if m := forgeRoleEnv.FindStringSubmatch(c); m != nil {
 			if !minted[m[1]] {
 				return false

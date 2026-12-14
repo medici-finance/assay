@@ -128,7 +128,23 @@ as the only sanctioned path and says a failed or empty mint is a stop to report.
   `gh au status "$f"` and `git status && gh issue mine` refuse: a computed word
   or a gh alias could be the credential read. The clearing reads text only, so a
   listed read still runs whatever `PATH` or an earlier config step put behind its
-  name. Before matching, one pass drops quotes, a
+  name. The `--json` field list of a listed gh read is not searched for `status`
+  (#8202): when a command starts `gh` and a listed pair, spelled literally (after a
+  `GH_TOKEN` prefix only where that prefix clears), the value after `--json` or
+  `--json=` is a list of field names (letters, digits, `_`, commas and closed
+  quotes), and no open quote or backslash comes before it, `status` in that value
+  is not a word. Such a command is still that listed gh read whatever else the
+  value says, and the credential reads it stands for start `gh auth`. Nothing is
+  masked in a text holding `alias`, `function`, `eval`, `source`, a `.` where a
+  command starts, or `gh` before `(`, since a shell function named gh could pass
+  the list on as a subcommand. So
+  `gh run view 1 --json status,conclusion > f.json` and
+  `gh pr view 1 --json headRefOid,status | python3 -I -c …` run, as field names
+  such as `statusCheckRollup` and `mergeStateStatus` already did, while `status`
+  elsewhere on the line still counts: `gh pr view 1 --json status | gh status`,
+  a jq object shorthand `--jq '{status}'`, or `echo status` beside the read
+  refuse. The words `auth`, `token`, `oauth_token` and `git-credential` are matched
+  on the whole text, inside a field list too. Before matching, one pass drops quotes, a
   `$` before a quote, backslashes and line continuations, and decodes `\xHH`,
   `\uHHHH`, `\UHHHHHHHH` and octal escapes. A word starts and ends at a blank, a
   newline or one of ``;&|()<>`{},``, and at a backslash sequence that a shell,
@@ -146,22 +162,22 @@ as the only sanctioned path and says a failed or empty mint is a stop to report.
   `mkdir -p auth`, `gh auth status`, `gh auth login`, `gh pr view token`,
   `git status && gh pr create -t title` (`pr create` is not a listed read),
   `gh status` and `gh api repos/x/y/pulls | grep status` (a gh alias could sit
-  under either), `cd x && gh pr view 1 --json status` and
-  `[ "$n" -lt 5 ] && gh run view 1 --json status` (any other command beside a
-  listed read), `gh run view "$id" --json status` (a computed argument),
-  `gh pr list --json status | head -5c` and `gh pr checks 1 | grep -3A 2 status`
+  under either), `cd x && gh pr view 1 -s status` and
+  `[ "$n" -lt 5 ] && gh run view 1 -s status` (any other command beside a
+  listed read), `gh run view "$id" -s status` (a computed argument),
+  `gh pr list -s status | head -5c` and `gh pr checks 1 | grep -3A 2 status`
   (a count flag read two ways by different tools),
-  `gh run view 1 --json status --jq '.status | ascii_upcase'` and
-  `gh pr list --json status | grep 'a;b'` (a quoted separator splits the text),
-  `gh pr list --json status --search "it's"` (a quote byte reaches `gh` in the word),
-  `gh run view 1 --json status --jq length` and
-  `gh pr list --json status --jq '.[0].status'` (only literal field paths clear), `gh pr view 1 --json status --template x` (off the closed flag list),
-  `gh issue list --search "a b" --json status` and
+  `gh run view 1 -s status --jq '.status | ascii_upcase'` and
+  `gh pr list -s status | grep 'a;b'` (a quoted separator splits the text),
+  `gh pr list -s status --search "it's"` (a quote byte reaches `gh` in the word),
+  `gh run view 1 -s status --jq length` and
+  `gh pr list -s status --jq '.[0].status'` (only literal field paths clear), `gh pr view 1 -s status --template x` (off the closed flag list),
+  `gh issue list --search "a b" -s status` and
   `gh pr checks 1 | grep 'a b status'` (a quoted blank),
   `grep 'a''b'` beside the pair (a single-quoted span closing against another `'`),
-  `gh pr list --json status | grep ^a` and `grep a#` beside it (`^` or `#` outside
+  `gh pr list -s status | grep ^a` and `grep a#` beside it (`^` or `#` outside
   quotes on a filter operand; `grep '^a'` clears),
-  `F=$(desktoken worker); gh pr view 1 --json status` (the mint under another name),
+  `F=$(desktoken worker); gh pr view 1 -s status` (the mint under another name),
   `GH_TOKEN=$(cat "$T") gh pr view 1 --json status` with no mint earlier in the same
   text, and `git status && T=$(desktoken worker); GH_TOKEN=$(cat "$T") gh pr view 1
   --json status` (a mint a separator could skip),
@@ -170,7 +186,7 @@ as the only sanctioned path and says a failed or empty mint is a stop to report.
   then `GH_TOKEN="$(cat "$tokfile")" gh issue list -R "$repo" --limit 1 --json status`
   (the role recipe in `plugins/assay/references/desk-shell.md` and its `.cursor` twin;
   #5077 tracks both),
-  `gh pr list --search is:open --json status`, `gh pr list -L5 --json status` (a
+  `gh pr list --search is:open -s status`, `gh pr list -L5 -s status` (a
   short flag with an attached value), and a commit
   message, PR body or comment passed inline (`-m "…"`, `--body "…"`) that says
   "auth" or "token". The way through is a file: `git commit -F <file>`,
@@ -196,7 +212,7 @@ as the only sanctioned path and says a failed or empty mint is a stop to report.
 | 6 | Shapes a shell lexer could misplace (heredoc delimiters, `((`, `$((`, `$[`, `${…}`, `name[…]`, substitutions, backquotes, process substitution, unclosed spans, quote forms) refused with a trigger word and allowed without, and the message idioms refused when they name one, at the core and at the hook | `cd deskcore && go test ./writepolicy/ -run 'TestForgeArithHeredoc\|TestForgeShiftSiblings\|TestUnmodeled\|TestForgeReviewShapes\|TestForgeIdiomOutcomes' -count=1`; `cd tools/desk && go test ./cmd/writeguard/ -run 'TestAmbientTokenArithHeredoc\|TestAmbientTokenSubstHeredoc\|TestHookUnmodeled\|TestHookReviewShapes\|TestHookIdiomOutcomes' -count=1` | PASS |
 | 7 | One test per class the latest reviews found (word span, command prefix, dynamic arity, clobber operator, string run as a command, pass-through), each red on the earlier shell-model scan, at the core and at the hook | `cd deskcore && go test ./writepolicy/ -run 'TestForgeWordSpan\|TestForgeCommandPrefix\|TestForgeDynamicArity\|TestForgeClobberOperator\|TestForgeStringToCommand\|TestForgePassThrough' -count=1`; `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookReviewClasses' -count=1` | PASS |
 | 8 | A backslash sequence read both ways: a line continuation a shell drops at the end of its input (the last body line of a quoted heredoc fed to it), and an escape decoding to a blank or a newline at a word's end or start, at the core and at the hook | `cd deskcore && go test ./writepolicy/ -run 'TestForgeWordBreak' -count=1`; `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookWordBreak' -count=1` | PASS |
-| 9 | `gh` and `status` clear only as listed reads: those reads allowed, on their own or with the role mint and a command-scoped `GH_TOKEN`; computed words, gh aliases, other programs, flags off the closed list, anything but a literal field path for `--jq`, a quoted blank, a number that opens a file, an `unset` of `GH_CONFIG_DIR` or of a minted variable, and every literal `gh auth` form refused, at the core and at the hook | `cd deskcore && go test ./writepolicy/ -run 'TestForgeStatusComputedForms\|TestForgeStatusAliasForms\|TestForgeStatusOtherCommands\|TestForgeStatusReadsAllowed\|TestForgeStatusKeepsAuthForms\|TestForgeStatusRetainedRefusals\|TestForgeStatusJqFieldPathsOnly\|TestForgeStatusQuotedBlank\|TestForgeStatusGhArgsClosed\|TestForgeStatusExpansionBesideRead\|TestForgeStatusQuotedSeparators\|TestForgeStatusBlankForms\|TestForgeStatusWebValueForms\|TestForgeStatusFilterNumbers\|TestForgeStatusClearedWordsSurviveExpansion\|TestForgeStatusFilterOperandQuotes\|TestForgeStatusWordsReadLikeTheShell\|TestForgeStatusClearedFiltersOpenNoFile\|TestForgeStatusClosedSets\|TestForgeStatusPrefixNeedsMint\|TestForgeStatusPrefixFormsRunTheMint\|TestForgeStatusGitDirReads\|TestForgeStatusUnsetNames\|TestForgeStatusDirUnsetNearMiss\|TestForgeStatusUnsetMinted' -count=1`; `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookStatusReads\|TestHookStatusWordsReadLikeTheShell\|TestHookStatusGitDirUnset\|TestHookStatusUnsetMinted' -count=1` | PASS |
+| 9 | `gh` and `status` clear only as listed reads: those reads allowed, on their own or with the role mint and a command-scoped `GH_TOKEN`; computed words, gh aliases, other programs, flags off the closed list, anything but a literal field path for `--jq`, a quoted blank, a number that opens a file, an `unset` of `GH_CONFIG_DIR` or of a minted variable, and every literal `gh auth` form refused; a `--json` field list on a listed read, `status` included, allowed beside any other command (#8202), at the core and at the hook | `cd deskcore && go test ./writepolicy/ -run 'TestForgeStatusComputedForms\|TestForgeStatusAliasForms\|TestForgeStatusOtherCommands\|TestForgeStatusReadsAllowed\|TestForgeStatusKeepsAuthForms\|TestForgeStatusRetainedRefusals\|TestForgeStatusJqFieldPathsOnly\|TestForgeStatusQuotedBlank\|TestForgeStatusGhArgsClosed\|TestForgeStatusExpansionBesideRead\|TestForgeStatusQuotedSeparators\|TestForgeStatusBlankForms\|TestForgeStatusWebValueForms\|TestForgeStatusFilterNumbers\|TestForgeStatusClearedWordsSurviveExpansion\|TestForgeStatusFilterOperandQuotes\|TestForgeStatusWordsReadLikeTheShell\|TestForgeStatusClearedFiltersOpenNoFile\|TestForgeStatusClosedSets\|TestForgeStatusPrefixNeedsMint\|TestForgeStatusPrefixFormsRunTheMint\|TestForgeStatusGitDirReads\|TestForgeStatusUnsetNames\|TestForgeStatusDirUnsetNearMiss\|TestForgeStatusUnsetMinted\|TestForgeStatusFieldListCleared' -count=1`; `cd tools/desk && go test ./cmd/writeguard/ -run 'TestHookStatusReads\|TestHookStatusWordsReadLikeTheShell\|TestHookStatusGitDirUnset\|TestHookStatusUnsetMinted\|TestHookStatusFieldList' -count=1` | PASS |
 
 ## gh output filter check
 
