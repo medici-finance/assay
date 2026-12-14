@@ -21,7 +21,8 @@ import (
 const skippedLine = "SKIPPED: item is not human-gated"
 
 // boardlessKeyBrief is the harness's resolver: the real one, except that a key whose stream has no
-// directory under any base reads as naming no brief — the fixture checkout carries no board.
+// directory under any base uses the fixture's explicit brief as its only record.
+// Strict fixtures exercise the production lookup, including missing streams.
 func boardlessKeyBrief(o dispatchOpts) (string, string, error) {
 	p, shown, err := briefFromItemKey(o)
 	if err == nil {
@@ -36,7 +37,7 @@ func boardlessKeyBrief(o dispatchOpts) (string, string, error) {
 			return p, shown, err
 		}
 	}
-	return "", "", nil
+	return o.brief, o.briefShown, nil
 }
 
 // strictKeyBrief restores the production resolver for one test.
@@ -246,26 +247,48 @@ func bkSpec(t *testing.T, root, id string) {
 	bkPlant(t, root, "spec.md", "---\nbrief: "+id+"\n---\n# example spec\n")
 }
 
-// An explicit file with a matching identity still supplies its own gate metadata.
-// It need not be in the default stream directory.
+// A matching copy can supply the prompt, but the decision helper must read
+// the record the key names, including when it lives under --claim-root.
+// regression: #8844
 func TestExplicitBriefUnchanged(t *testing.T) {
-	for name, key := range map[string]string{
-		"key-names-gated": "assay--example--01",
-		"key-unresolved":  "assay--example--09",
+	s := &stub{}
+	_, root := s.install(t)
+	strictKeyBrief(t)
+	tracking := t.TempDir()
+	plantScripts(t, tracking)
+	bkPlant(t, tracking, rrBriefRel, bkGated)
+	bkPlant(t, root, "explicit.md", "---\nbrief: example/01\ngate: human\nexec-tier: any\n---\n# Copy\n")
+	s.replies = append(happyReplies(filepath.Join(t.TempDir(), "worker-home")),
+		reply{match: "decision-issue.sh ensure", stdout: "created: decision issue #7"})
+	rc, stderr, prompt := bkRun(t, root, "assay--example--01", "--brief", "explicit.md", "--claim-root", tracking)
+	if rc != deskkit.ExitOK || !strings.Contains(prompt, "explicit.md") || !s.ran("decision-issue.sh ensure "+filepath.Join(tracking, rrBriefRel)) {
+		t.Fatalf("expected the copy in the prompt and the tracking brief at the gate, rc %d, calls %v: %s", rc, s.calls, stderr)
+	}
+}
+
+// regression: #8844
+func TestBriefKeyExplicitSettings(t *testing.T) {
+	const spec = "---\nbrief: example/01\ngate: model\n"
+	for _, tc := range []struct{ name, canonical, want string }{
+		{"key-names-gated", bkGated, "gate"},
+		{"key-unresolved", "", "no file matches"},
+		{"tier", spec + "exec-tier: strong\n---\n", "exec-tier"},
+		{"wrong ID", "---\nbrief: example/02\ngate: model\n---\n", "canonical"},
+		{"unreadable metadata", spec + "bad: [\n---\n", "canonical"},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			s := &stub{}
 			_, root := s.install(t)
+			strictKeyBrief(t)
 			plantScripts(t, root)
-			bkPlant(t, root, rrBriefRel, bkGated)
-			bkPlant(t, root, "explicit.md", "---\nbrief: "+briefIDFromItem(key)+"\ngate: model\n---\n\n# Explicit\n")
-			s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
-			rc, stderr, _ := bkRun(t, root, key, "--brief", "explicit.md")
-			if rc != deskkit.ExitOK {
-				t.Fatalf("rc = %d, want 0:\n%s", rc, stderr)
+			if tc.canonical != "" {
+				bkPlant(t, root, rrBriefRel, tc.canonical)
 			}
-			if s.ran("decision-issue.sh") || !strings.Contains(stderr, stepDecisionGate+" "+skippedLine+"\n") {
-				t.Errorf("an explicit non-gating --brief did not decide the gate unchanged: %v\n%s", s.calls, stderr)
+			bkPlant(t, root, "explicit.md", spec+"---\n# Copy\n")
+			s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
+			rc, stderr, prompt := bkRun(t, root, "assay--example--01", "--brief", "explicit.md", "--tier", "strong")
+			if rc != deskkit.ExitRefused || !strings.Contains(stderr, tc.want) || len(s.calls) != 0 || prompt != "" {
+				t.Fatalf("want pre-claim refusal naming %q, got rc %d, calls %v: %s", tc.want, rc, s.calls, stderr)
 			}
 		})
 	}
@@ -350,6 +373,7 @@ func TestBriefKeyExplicitIdentity(t *testing.T) {
 			_, root := s.install(t)
 			plantScripts(t, root)
 			bkPlant(t, root, registryRel, exampleRegistry)
+			bkPlant(t, root, rrBriefRel, "---\nbrief: example/01\ngate: model\n---\n")
 			bkPlant(t, root, "explicit.md", "---\n"+tc.fields+"\ngate: model\n---\n# Spec\n")
 			s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
 			rc, stderr, prompt := bkRun(t, root, tc.item, "--brief", "explicit.md", "--tier", "strong")
@@ -363,5 +387,45 @@ func TestBriefKeyExplicitIdentity(t *testing.T) {
 				t.Fatalf("expected identity refusal before claim, got rc %d, calls %v: %s", rc, s.calls, stderr)
 			}
 		})
+	}
+}
+
+// regression: #8844
+func TestBriefKeyCopyDecision(t *testing.T) {
+	s := &stub{}
+	_, root := s.install(t)
+	strictKeyBrief(t)
+	plantScripts(t, root)
+	bkPlant(t, root, rrBriefRel, "---\nbrief: example/01\ngate: human\ndecision-issue: 41\n---\n")
+	bkPlant(t, root, "copy.md", bkGated)
+	useRatifier(t, true)
+	useDecisionForge(t, openDecision(41, "", "someone-else"))
+	rc, stderr, _ := bkRun(t, root, "example/01", "--brief", "copy.md", "--gate-human")
+	if rc != deskkit.ExitRefused || !strings.Contains(stderr, decisionHeldMarker) || len(s.calls) != 0 {
+		t.Fatalf("expected the canonical decision to hold before claim, rc %d: %s", rc, stderr)
+	}
+}
+
+// A copy may agree on the gate and tier but still differ from the path
+// enrolled for this OpenShell observation.
+// regression: #8844
+func TestBriefKeyOpenShellInput(t *testing.T) {
+	s := &stub{}
+	s.install(t)
+	strictKeyBrief(t)
+	o, _ := openShellFixture(t)
+	plantScripts(t, o.root)
+	s.replies = happyReplies(t.TempDir())
+	bkPlant(t, o.root, registryRel, strings.ReplaceAll(exampleRegistry, "example-tool", "project"))
+	bkPlant(t, o.root, "copy.md", testOpenShellConsumer)
+	run := func(path string) (int, string, string) {
+		return bkRun(t, o.root, o.item, "--brief", path, "--dry-run",
+			"--openshell-proof", o.openShellProof, "--openshell-bundle-sha256", o.openShellBundle)
+	}
+	if rc, stderr, _ := run(o.brief); rc != deskkit.ExitOK {
+		t.Fatalf("enrolled path refused, rc %d: %s", rc, stderr)
+	}
+	if rc, stderr, _ := run("copy.md"); rc != deskkit.ExitRefused || !strings.Contains(stderr, "OpenShell enrollment") || len(claimCalls(s)) != 0 {
+		t.Fatalf("expected pickup to check the actual source, rc %d: %s", rc, stderr)
 	}
 }

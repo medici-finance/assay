@@ -22,6 +22,7 @@ package main
 // verifier produces what the human decides on. A decision read that fails never holds.
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -79,15 +80,32 @@ func briefLabel(o dispatchOpts) string {
 // checkBriefAdmission checks an explicit brief against its item before comparing tiers.
 // A fallback line read on malformed frontmatter cannot establish a brief's identity.
 // Issue and review keys need no such binding.
-func checkBriefAdmission(o dispatchOpts) error {
+func (p *dispatchPlan) checkBriefAdmission(o dispatchOpts) error {
 	if strings.TrimSpace(o.brief) == "" {
 		return nil
 	}
 	b, ok := readBriefAdmission(o)
 	id := briefIDFromItem(o.item)
-	if _, _, err := deskkit.SplitBriefKey(id); err == nil && (!b.Frontmatter || deskkit.CanonicalBriefID(b.ID) != id) {
-		return deskkit.Refused(fmt.Sprintf("step %s: --brief %q must declare a valid brief ID matching %s. Nothing was claimed.",
-			stepClaimAcquire, briefLabel(o), id))
+	if _, _, err := deskkit.SplitBriefKey(id); err == nil {
+		if !b.Frontmatter || deskkit.CanonicalBriefID(b.ID) != id {
+			return deskkit.Refused(fmt.Sprintf("step %s: --brief %q must declare a valid brief ID matching %s. Nothing was claimed.",
+				stepClaimAcquire, briefLabel(o), id))
+		}
+		p.keyBrief, p.keyBriefShown, err = keyBriefFn(o)
+		if err != nil {
+			return err
+		}
+		canonical, readable := readBriefAdmission(p.gateOpts(o))
+		if p.keyBrief == "" || !readable || !canonical.Frontmatter || deskkit.CanonicalBriefID(canonical.ID) != id {
+			return briefKeyRefusal(o.item, "cannot verify the canonical brief for "+id)
+		}
+		// ParseBriefAdmission normalizes case. The schema defaults an absent tier to any.
+		if b.Gate != canonical.Gate || cmp.Or(b.ExecTier, "any") != cmp.Or(canonical.ExecTier, "any") {
+			return deskkit.Refused(fmt.Sprintf("step %s: --brief %q must match the canonical gate and exec-tier for %s. Nothing was claimed.",
+				stepClaimAcquire, briefLabel(o), id))
+		}
+		b = canonical
+		p.gateHuman = canonical.GatesHuman()
 	}
 	if !ok {
 		return nil
