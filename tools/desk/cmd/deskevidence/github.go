@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -115,6 +116,11 @@ func publishEvidenceIdentityGate(dir string, receipt deskkit.VerifierReceipt) er
 	})
 }
 
+// verifierCredentialLife is the life a landing needs left on its credential. The paired lint
+// audits alone have been measured at about 20 minutes, ahead of the closure audits and the
+// write; an installation token lives about 60, so this reuses only one minted minutes ago.
+const verifierCredentialLife = 50 * time.Minute
+
 // mintVerifierToken reads the verifier role's credential for the repo's owner READ-ONLY through
 // deskkit.WriteVerbRoleCredential (never the desktoken binary, so never its rotation path —
 // #5457), then sets it as ghToken so every subsequent forge call authenticates as the verifier.
@@ -126,7 +132,11 @@ func publishEvidenceIdentityGate(dir string, receipt deskkit.VerifierReceipt) er
 // deskevidence lands Evidence as the verifier App by design, including for a verifier agent
 // a coordinator window dispatched, so under another loop the helper admits the audited
 // cross-role override (#6069) rather than refusing it. The reason names this verb.
+//
+// The credential must also outlast the statusgen audits that run under it (#8395): a cached
+// one with less than verifierCredentialLife left is replaced by a fresh mint of the same role.
 func mintVerifierToken(repoSlug string) (deskkit.RoleCredential, error) {
+	defer deskkit.RequireRoleTokenLife(verifierCredentialLife)()
 	cred, err := deskkit.WriteVerbRoleCredential("deskevidence", "verifier", repoSlug)
 	if err != nil {
 		return deskkit.RoleCredential{}, err
