@@ -26,8 +26,13 @@ import (
 // fixture does: where verifier admission is required (a verifier worktree),
 // ghGuard refuses a gh launch with no forge credential variable set, so a test
 // that relied on the caller's environment never reached the stub (#8862).
+// Inside an admitted Verify row ghGuard ignores token variables by design, so
+// the fixture first removes the row's git config pins from this test's
+// environment (clearAdmittedRowPins), as the autonomy fixture does. ghGuard
+// itself is unchanged.
 func nbFakeGH(t *testing.T, listing, apiFiles string, apiExit int) string {
 	t.Helper()
+	clearAdmittedRowPins(t)
 	t.Setenv("GH_TOKEN", "fixture-placeholder-not-a-credential")
 	bin := t.TempDir()
 	argsFile := filepath.Join(t.TempDir(), "gh.args")
@@ -109,6 +114,35 @@ func nbAssertCutPartial(t *testing.T, reason string) {
 	}
 	if !strings.Contains(got, "#11 (") || !strings.Contains(got, reason) {
 		t.Errorf("the partial line must name the cut PR #11 and %q; got %q", reason, got)
+	}
+}
+
+// regression: #8862
+// TestNewBriefUnderRowPins: the newbrief fixture's fake gh starts even when
+// the test runs with an admitted Verify row's git config pins set and no forge
+// token variable, the environment a verifier's Verify row gives it.
+func TestNewBriefUnderRowPins(t *testing.T) {
+	for _, kv := range admittedRowEnv(nil) {
+		if key, val, _ := strings.Cut(kv, "="); strings.HasPrefix(key, "GIT_CONFIG_") {
+			t.Setenv(key, val)
+		}
+	}
+	slUnset(t, forgeTokenVars...)
+	if !admittedRowEnvMarked() {
+		t.Fatal("the planted pins do not mark an admitted Verify row; the test checks nothing")
+	}
+	argsFile := nbFakeGH(t, nbCutPRListing, "docs/streams/demo/README.md\ndocs/streams/demo/brief-09-late.md", 0)
+	prev := newBriefOpenPRs
+	newBriefOpenPRs = defaultNewBriefOpenPRs
+	t.Cleanup(func() { newBriefOpenPRs = prev })
+	var stderr bytes.Buffer
+	newBriefHeldNumbers(false, "o/r", "demo", &stderr)
+	b, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatalf("under admitted row pins the gh stub was never called: %v; stderr %q", err, stderr.String())
+	}
+	if lines := strings.Split(strings.TrimSpace(string(b)), "\n"); len(lines) != 2 {
+		t.Fatalf("the fake gh was not launched twice (list, then the per-PR read): %q", lines)
 	}
 }
 
