@@ -2,8 +2,8 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,40 +44,20 @@ func pathsFor(root string) artifactPaths {
 }
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: harnessgen <verb> [flags]\n\nverbs:\n  resident   generate the resident-rules delivery artifacts\n  codex      generate the Codex plugin manifest (.codex-plugin/plugin.json)\n  cursor     generate the Cursor resident-rules rule (.cursor/rules → cursor/assay.mdc)")
-		os.Exit(exitCouldNotCheck)
-	}
-	switch os.Args[1] {
-	case "resident":
-		os.Exit(residentCmd(os.Args[2:]))
-	case "codex":
-		os.Exit(codexCmd(os.Args[2:]))
-	case "cursor":
-		os.Exit(cursorCmd(os.Args[2:]))
-	default:
-		fmt.Fprintf(os.Stderr, "harnessgen: unknown verb %q (known: resident, codex, cursor)\n", os.Args[1])
-		os.Exit(exitCouldNotCheck)
-	}
+	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr, prodEnv()))
 }
 
-func residentCmd(args []string) int {
-	fs := flag.NewFlagSet("resident", flag.ContinueOnError)
-	check := fs.Bool("check", false, "do not write; exit non-zero if the committed artifacts differ from what the source would generate")
-	root := fs.String("root", ".", "repository root the plugins/ paths are resolved against")
-	if err := fs.Parse(args); err != nil {
-		return exitCouldNotCheck
-	}
-	p := pathsFor(*root)
+func residentMain(opt options, stdout, stderr io.Writer) int {
+	p := pathsFor(opt.Root)
 
 	srcBytes, err := os.ReadFile(p.source)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen resident: could-not-check: reading source %s: %v\n", p.source, err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen resident: could-not-check: reading source %s: %v\n", p.source, err)
 		return exitCouldNotCheck
 	}
 	s, err := parseSource(string(srcBytes))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen resident: could-not-check: %s is unparseable: %v\n", p.source, err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen resident: could-not-check: %s is unparseable: %v\n", p.source, err)
 		return exitCouldNotCheck
 	}
 
@@ -89,7 +69,7 @@ func residentCmd(args []string) int {
 	if strings.Contains(s.Header, versionPlaceholder) {
 		meta, err := readClaudeManifest(p.pluginManifest)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "harnessgen resident: could-not-check: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "harnessgen resident: could-not-check: %v\n", err)
 			return exitCouldNotCheck
 		}
 		version = meta.Version
@@ -97,7 +77,7 @@ func residentCmd(args []string) int {
 
 	arts, err := generate(s, version)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen resident: could-not-check: %s: %v\n", p.source, err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen resident: could-not-check: %s: %v\n", p.source, err)
 		return exitCouldNotCheck
 	}
 
@@ -109,7 +89,7 @@ func residentCmd(args []string) int {
 		{p.codexFragment, arts.CodexFragment},
 	}
 
-	if *check {
+	if opt.Check {
 		var diffs []string
 		var unreadable []string
 		for _, t := range targets {
@@ -124,28 +104,28 @@ func residentCmd(args []string) int {
 		}
 		if len(unreadable) > 0 {
 			for _, u := range unreadable {
-				fmt.Fprintf(os.Stderr, "harnessgen resident --check: could-not-check: cannot read committed artifact %s\n", u)
+				_, _ = fmt.Fprintf(stderr, "harnessgen resident --check: could-not-check: cannot read committed artifact %s\n", u)
 			}
 			return exitCouldNotCheck
 		}
 		if len(diffs) > 0 {
-			fmt.Fprintln(os.Stderr, "harnessgen resident --check: DRIFT — committed artifacts differ from the source; run `cd tools/harnessgen && go run . resident --root ../..` and commit:")
+			_, _ = fmt.Fprintln(stderr, "harnessgen resident --check: DRIFT — committed artifacts differ from the source; run `cd tools/harnessgen && go run . resident --root ../..` and commit:")
 			for _, d := range diffs {
-				fmt.Fprintf(os.Stderr, "  %s\n", d)
+				_, _ = fmt.Fprintf(stderr, "  %s\n", d)
 			}
 			return exitDrift
 		}
-		fmt.Println("harnessgen resident --check: clean — committed artifacts match the source")
+		_, _ = fmt.Fprintln(stdout, "harnessgen resident --check: clean — committed artifacts match the source")
 		return exitClean
 	}
 
 	// Write mode.
 	if err := writeArtifacts(targets); err != nil {
-		fmt.Fprintf(os.Stderr, "harnessgen resident: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "harnessgen resident: %v\n", err)
 		return exitCouldNotCheck
 	}
 	for _, t := range targets {
-		fmt.Printf("wrote %s\n", t.path)
+		_, _ = fmt.Fprintf(stdout, "wrote %s\n", t.path)
 	}
 	return exitClean
 }

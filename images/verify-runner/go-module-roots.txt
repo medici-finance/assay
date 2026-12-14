@@ -13,11 +13,14 @@ loopadmin
 cellconfig
 tools/bugs-gc
 tools/freshness
+tools/harnessgen
+tools/harnesslint
 tools/intake-eval
 tools/loopresolve
 tools/metrics-harvest
 tools/pairedversions
 tools/plugindrift
 tools/skillslint
+tools/toolvalidation
 tools/winparity
 # not provisioned: deskd — it requires this repository's own tools/desk module by version from the public proxy, which the cluster stager still refuses under the repository owner; the host-only public proof does not provision deskd in this lane.
