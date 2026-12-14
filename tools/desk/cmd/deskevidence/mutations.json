@@ -692,6 +692,18 @@
       "new": "\t\treturn nil\n"
     },
     {
+      "name": "the done-branch gate reads the repo-wide recent-changes window instead of asking by head branch (a finished change older than the window is never seen)",
+      "file": "internal/deskkit/ownpr.go",
+      "old": "Open: true, Merged: true, Closed: true, HeadRef: branch})",
+      "new": "Open: true, Merged: true, Closed: true})"
+    },
+    {
+      "name": "an unfinished read of one branch's changes is taken as the whole list (a landing proceeds on a partial answer)",
+      "file": "internal/deskkit/ownpr.go",
+      "old": "\tif cl.Incomplete {",
+      "new": "\tif false && cl.Incomplete {"
+    },
+    {
       "name": "check skips the record-only gates it shares with the outcome-record landing",
       "file": "cmd/deskevidence/check.go",
       "old": "\tshape, err := checkRecordShape(raw, false)\n\tif err != nil {",
