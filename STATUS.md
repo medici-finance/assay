@@ -193,10 +193,10 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
 | desktools-v2 | 16 [exec:strong] | implemented | 29780 | 57 | 28d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite #2240 | — | — |
-| graph-execution | 40 [exec:strong] | implemented | 24260 | 44 | 26d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
+| graph-execution | 40 [exec:strong] | implemented | 24260 | 44 | 27d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | graph-execution | 03 [exec:strong] | implemented | 19280 | 34 | 28d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | forge-neutral | 36 [exec:strong] | implemented | 18780 | 33 | 28d | driver | resolve the recorded blocker before sign-off: hold (environment), cite medici-finance/assay#7036 | — | — |
-| forge-neutral | 46 [exec:strong] | implemented | 17260 | 30 | 26d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
+| forge-neutral | 46 [exec:strong] | implemented | 17260 | 30 | 27d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | graph-execution | 31 [exec:strong] | implemented | 16280 | 28 | 28d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | desk-containers | 15 [exec:strong] | implemented | 14780 | 27 | 28d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#7429 | — | — |
 | desk-tools | 45 [exec:strong] | implemented | 14780 | 27 | 28d | driver | resolve the recorded blocker before sign-off: hold (environment), cite #4905 | — | — |
@@ -215,10 +215,10 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 34 [exec:strong] | implemented | 4280 | 4 | 28d | driver | resolve the recorded blocker before sign-off: hold (check-definition), cite medici-finance/assay#2475 | — | — |
 | harness-portability | 04 [exec:strong] | implemented | 4280 | 6 | 28d | driver | human action, cite medici-finance/assay#7869 | — | — |
 | milestone-support | 06 [exec:strong] | implemented | 4280 | 6 | 28d | driver | resolve the recorded blocker before sign-off: hold (environment), cite medici-finance/assay#6656 | — | — |
-| milestone-support | 08 [exec:strong] | implemented | 4260 | 6 | 26d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
+| milestone-support | 08 [exec:strong] | implemented | 4260 | 6 | 27d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | desk-containers | 26 | implemented | 3780 | 5 | 28d | driver | resolve the recorded blocker before sign-off: hold (human-action), cite medici-finance/assay#2940 | — | — |
 | verification-handoff | 03 [exec:strong] | implemented | 3780 | 5 | 28d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
-| milestone-support | 07 [exec:strong] | implemented | 3760 | 5 | 26d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
+| milestone-support | 07 [exec:strong] | implemented | 3760 | 5 | 27d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
 | apps-installer | 10 | implemented | 3280 | 2 | 28d | driver | human action, cite medici-finance/assay#8086 | — | — |
 | derived-board | 04 | implemented | 3280 | 2 | 28d | driver | human action, cite #1175 | — | — |
 | windows-port | 03 [exec:strong] | implemented | 3280 | 4 | 28d | driver | sign off the PASS verdict (no sign-off card is raised for this brief) | — | — |
@@ -270,10 +270,10 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 |---|---|---|---|---|---|---|---|---|---|
 | desktools-v2 | 15 [exec:strong] | verified | 30280 | 58 | 28d | worker | fix, cite medici-finance/assay#7267 | 2026-10-04 assay-verifier-app[bot] @ 5f5072d89b11 (claude-opus-5-5) | — |
 | graph-execution | 36 [exec:strong] | implemented | 22250 | 40 | 25d | worker | fix, cite medici-finance/assay#7602 | — | — |
-| forge-neutral | 47 [exec:strong] | implemented | 14760 | 25 | 26d | worker | fix, cite medici-finance/assay#5377 | — | — |
+| forge-neutral | 47 [exec:strong] | implemented | 14760 | 25 | 27d | worker | fix, cite medici-finance/assay#5377 | — | — |
 | forge-neutral | 48 [exec:strong] | implemented | 14120 | 24 | 12d | worker | fix, cite medici-finance/assay#8409 | — | — |
-| desk-tools | 40 [exec:strong] | implemented | 11260 | 20 | 26d | worker | fix, cite medici-finance/assay#4560 | — | — |
-| desk-tools | 41 [exec:strong] | implemented | 11260 | 20 | 26d | worker | fix, cite medici-finance/assay#4560 | — | — |
+| desk-tools | 40 [exec:strong] | implemented | 11260 | 20 | 27d | worker | fix, cite medici-finance/assay#4560 | — | — |
+| desk-tools | 41 [exec:strong] | implemented | 11260 | 20 | 27d | worker | fix, cite medici-finance/assay#4560 | — | — |
 | desktools-v2 | 58 [exec:strong] | implemented | 11260 | 20 | 26d | worker | fix, cite medici-finance/assay#6099 | — | — |
 | forge-neutral | 55 [exec:strong] | implemented | 10780 | 17 | 28d | worker | fix, cite medici-finance/assay#5752 | — | — |
 | forge-neutral | 57 [exec:strong] | implemented | 10780 | 17 | 28d | worker | fix, cite medici-finance/assay#5817 | — | — |
@@ -296,12 +296,12 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | cell-api | 09 [exec:strong] | implemented | 2780 | 3 | 28d | worker | fix, cite medici-finance/assay#7161 | — | — |
 | desk-containers | 09 [exec:strong] | implemented | 2780 | 3 | 28d | worker | fix, cite medici-finance/assay#7516 | — | — |
 | measured-status | 05 [exec:strong] | implemented | 2480 | 0 | 28d | worker | fix, cite #3038 | — | — |
-| measured-status | 06 [exec:strong] | implemented | 2460 | 0 | 26d | worker | fix, cite medici-finance/assay#4170 | — | — |
+| measured-status | 06 [exec:strong] | implemented | 2460 | 0 | 27d | worker | fix, cite medici-finance/assay#4170 | — | — |
 | contributor-trust | 09 [exec:strong] | implemented | 2280 | 0 | 28d | worker | fix, cite medici-finance/assay#8832 | — | — |
 | desk-containers | 10 [exec:strong] | implemented | 2280 | 2 | 28d | worker | fix, cite medici-finance/assay#2142 | — | — |
-| desk-tools | 48 [exec:strong] | implemented | 2260 | 2 | 26d | worker | fix, cite medici-finance/assay#6977 | — | — |
-| intake-class-routing | 04 [exec:strong] | implemented | 2260 | 0 | 26d | worker | fix, cite medici-finance/assay#6099 | — | — |
-| intake-class-routing | 05 | implemented | 2260 | 0 | 26d | worker | fix, cite medici-finance/assay#7068 | — | — |
+| desk-tools | 48 [exec:strong] | implemented | 2260 | 2 | 27d | worker | fix, cite medici-finance/assay#6977 | — | — |
+| intake-class-routing | 04 [exec:strong] | implemented | 2260 | 0 | 27d | worker | fix, cite medici-finance/assay#6099 | — | — |
+| intake-class-routing | 05 | implemented | 2260 | 0 | 27d | worker | fix, cite medici-finance/assay#7068 | — | — |
 | intake-class-routing | 02 [exec:strong] | implemented | 2190 | 0 | 19d | worker | fix, cite medici-finance/assay#7803 | — | — |
 | desktools-go-git | 05 | implemented | 1780 | 1 | 28d | worker | fix, cite medici-finance/assay#8272 | — | — |
 | desktools-go-git | 06 | verified | 1780 | 1 | 28d | worker | fix, cite medici-finance/assay#2337 | 2026-10-30 assay-verifier-app[bot] @ 40925e8233c8 (forge-identity) | — |
@@ -329,7 +329,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 68 [exec:strong] | implemented | 1200 | 0 | 20d | worker | fix, cite medici-finance/assay#7568 | — | — |
 | desk-tools | 33 [exec:strong] | implemented | 1190 | 0 | 19d | worker | fix, cite medici-finance/assay#1927 | — | — |
 | desk-containers | 41 [exec:strong] | implemented | 1100 | 0 | 10d | worker | fix, cite medici-finance/assay#8389 | — | — |
-| statusgen | 46 [exec:strong] | implemented | 1010 | 0 | 38h | worker | fix, cite medici-finance/assay#8825 | — | — |
+| statusgen | 46 [exec:strong] | implemented | 1010 | 0 | 39h | worker | fix, cite medici-finance/assay#8825 | — | — |
 
 ### Environment-blocked (37)
 
@@ -337,8 +337,8 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 |---|---|---|---|---|---|---|---|---|---|
 | graph-execution | 41 [exec:strong] | implemented | 23690 | 43 | 19d | operator | environment blocker, cite medici-finance/assay#8271 | — | — |
 | graph-execution | 13 [exec:strong] | implemented | 16280 | 28 | 28d | operator | environment blocker, cite medici-finance/assay#5048 | — | — |
-| forge-neutral | 51 [exec:strong] | implemented | 15760 | 27 | 26d | operator | environment blocker, cite medici-finance/assay#6998 | — | — |
-| forge-neutral | 50 [exec:strong] | implemented | 13760 | 23 | 26d | operator | environment blocker, cite medici-finance/assay#6851 | — | — |
+| forge-neutral | 51 [exec:strong] | implemented | 15760 | 27 | 27d | operator | environment blocker, cite medici-finance/assay#6998 | — | — |
+| forge-neutral | 50 [exec:strong] | implemented | 13760 | 23 | 27d | operator | environment blocker, cite medici-finance/assay#6851 | — | — |
 | forge-neutral | 39 [exec:strong] | implemented | 13280 | 22 | 28d | operator | environment blocker, cite medici-finance/assay#6998 | — | — |
 | desk-tools | 38 [exec:strong] | implemented | 12780 | 23 | 28d | operator | environment blocker, cite medici-finance/assay#4823 | — | — |
 | forge-neutral | 33 [exec:strong] | implemented | 12780 | 21 | 28d | operator | environment blocker, cite medici-finance/assay#4823 | — | — |
@@ -347,7 +347,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 42 [exec:strong] | implemented | 10780 | 19 | 28d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
 | cellctl-windows | 00 [exec:strong] | implemented | 5780 | 7 | 28d | operator | `$log = New-TemporaryFile; go test ./internal/celllaunch -run '^TestLaunchSpecRoundTrip$' -count=1 -v *> $log; if ($LASTEXITCODE -ne 0) { Get-Content $log; exit 1 }; if (-not (Select-String -Path $log -SimpleMatch '--- PASS: TestLaunchSpecRoundTrip ')) { exit 1 }; if (Select-String -Path $log -SimpleMatch '--- SKIP:') { exit 1 }` | — | — |
 | graph-execution | 34 [exec:strong] | implemented | 4780 | 5 | 28d | operator | environment blocker, cite medici-finance/assay#4823 | — | — |
-| statusgen | 44 [exec:strong] | implemented | 3760 | 5 | 26d | operator | environment blocker, cite medici-finance/assay#7662 | — | — |
+| statusgen | 44 [exec:strong] | implemented | 3760 | 5 | 27d | operator | environment blocker, cite medici-finance/assay#7662 | — | — |
 | build-less-brittle | 14 [exec:strong] | verified | 3280 | 0 | 28d | operator | environment blocker, cite medici-finance/assay#7292 | 2026-10-26 assay-verifier-app[bot] @ e07782de22a5 (forge-identity) | — |
 | iso-9001 | 03 [exec:strong] | verified | 3280 | 4 | 28d | operator | environment blocker, cite medici-finance/assay#7662 | 2026-10-19 assay-verifier-app[bot] @ 810a5edf064b (claude-opus-5-5) | — |
 | derived-board | 10 [exec:strong] | implemented | 2280 | 0 | 28d | operator | environment blocker, cite medici-finance/assay#4700 | — | — |
@@ -355,9 +355,9 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-supervision | 24 [exec:strong] | implemented | 2280 | 2 | 28d | operator | environment blocker, cite medici-finance/assay#7582 | — | — |
 | forge-neutral | 14 [exec:strong] | implemented | 2280 | 0 | 28d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
 | desk-tools | 50 [exec:strong] | implemented | 2270 | 2 | 27d | operator | environment blocker, cite medici-finance/assay#7036 | — | — |
-| desk-tools | 62 [exec:strong] | implemented | 2260 | 2 | 26d | operator | environment blocker, cite medici-finance/assay#6444 | — | — |
-| intake-class-routing | 01 [exec:strong] | implemented | 2260 | 0 | 26d | operator | environment blocker, cite medici-finance/assay#6898 | — | — |
-| intake-class-routing | 03 | implemented | 2260 | 0 | 26d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
+| desk-tools | 62 [exec:strong] | implemented | 2260 | 2 | 27d | operator | environment blocker, cite medici-finance/assay#6444 | — | — |
+| intake-class-routing | 01 [exec:strong] | implemented | 2260 | 0 | 27d | operator | environment blocker, cite medici-finance/assay#6898 | — | — |
+| intake-class-routing | 03 | implemented | 2260 | 0 | 27d | operator | environment blocker, cite medici-finance/assay#1800 | — | — |
 | desk-supervision | 31 [exec:strong] | implemented | 1780 | 1 | 28d | operator | environment blocker, cite medici-finance/assay#4322 | — | — |
 | desk-supervision | 32 [exec:strong] | implemented | 1780 | 1 | 28d | operator | environment blocker, cite medici-finance/assay#6547 | — | — |
 | desk-supervision | 33 [exec:strong] | implemented | 1780 | 1 | 28d | operator | environment blocker, cite medici-finance/assay#7662 | — | — |
@@ -428,7 +428,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| graph-execution | 45 [exec:strong] | implemented | 4030 | 4 | 3d | verify-desk | dispatch one judge | — | — |
+| graph-execution | 45 [exec:strong] | implemented | 4030 | 4 | 4d | verify-desk | dispatch one judge | — | — |
 | composability | 02 | implemented | 2780 | 3 | 28d | verify-desk | triage, then re-bucket | — | — |
 | contributor-trust | 01 [exec:strong] | implemented | 2780 | 1 | 28d | verify-desk | triage, then re-bucket | — | — |
 | contributor-trust | 06 | implemented | 2780 | 1 | 28d | verify-desk | dispatch one judge | — | — |
