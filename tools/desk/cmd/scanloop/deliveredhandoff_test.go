@@ -49,13 +49,17 @@ func TestDeliveredRepairHandoff(t *testing.T) {
 				case "/repos/example-org/tracker/issues/78":
 					json.NewEncoder(w).Encode(map[string]any{"number": 78, "state": "closed", "user": map[string]any{"login": "ada", "id": 2001, "type": "User"}})
 				case "/repos/example-org/tracker":
-					json.NewEncoder(w).Encode(map[string]any{"default_branch": "main"})
+					if err := json.NewEncoder(w).Encode(map[string]any{"default_branch": "main"}); err != nil {
+						t.Error(err)
+					}
 				case "/repos/example-org/tracker/pulls/88":
 					base := "main"
 					if strings.HasPrefix(tc.name, "side-branch") {
 						base = "stack/repair" // merged, but into a stacking branch (#8886)
 					}
-					json.NewEncoder(w).Encode(map[string]any{"number": 88, "state": "closed", "merged": tc.merged, "body": tc.body, "base": map[string]any{"ref": base}})
+					if err := json.NewEncoder(w).Encode(map[string]any{"number": 88, "state": "closed", "merged": tc.merged, "body": tc.body, "base": map[string]any{"ref": base}}); err != nil {
+						t.Error(err)
+					}
 				case "/graphql":
 					nodes := []any{}
 					if tc.name == "only linked change still open" {
