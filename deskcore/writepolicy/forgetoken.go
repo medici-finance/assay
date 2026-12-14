@@ -64,6 +64,24 @@ var (
 	// none of them, so the gh that runs is the program, not a function that passes
 	// the list on as a subcommand.
 	forgeRedefines = regexp.MustCompile(`(^|[^A-Za-z0-9_./-])(alias|function|eval|source)([^A-Za-z0-9_./-]|$)|(^|[;&|\n({]|[;&|\n({][ \t]+|^[ \t]+)\.[ \t\n]|(^|[^A-Za-z0-9_-])gh[ \t]*\(`)
+	// forgeWordFlows: a way the shell could carry a word of one command to another,
+	// put another program or function behind the name gh, or hold text shaped like a
+	// command as data (F-1 on #8202). A field list is masked only in a text holding none:
+	//   - `$` other than `$name`, `${name}` or `$(`: the last argument (`$_`), a
+	//     positional or special parameter, indirection, flags, arithmetic;
+	//   - `!` before a word: history expansion;
+	//   - a name, nameref or special array: a subscript, `functions`, `aliases`,
+	//     `BASH_CMDS`, `BASH_COMMAND`, `ZSH_DEBUG_CMD`, `declare`, `typeset`, `local`,
+	//     `integer`, `float`, `let`, `fc`, `history`;
+	//   - a function of any name (`()`), `trap`, and what resolves the name gh: a
+	//     `PATH`, `path`, `FPATH` or `fpath` word, `hash`, `enable`, `autoload`, `zmodload`;
+	//   - arithmetic or a conditional, `((` and `[[`, which can run what a value names;
+	//   - a heredoc or here-string, `<<`, whose body is data.
+	forgeWordFlows = regexp.MustCompile(`\$($|[^A-Za-z({]|\(\(|\{([^A-Za-z]|[A-Za-z][A-Za-z0-9_]*([^A-Za-z0-9_}]|$)))` +
+		`|![^ \t\n=(]` +
+		`|[A-Za-z0-9_]\[[^]]|(?i:functions|aliases|BASH_CMDS|BASH_COMMAND|ZSH_DEBUG_CMD)` +
+		`|(^|[^A-Za-z0-9_./-])(declare|typeset|local|integer|float|let|fc|history|trap|hash|enable|autoload|zmodload|PATH|path|FPATH|fpath)([^A-Za-z0-9_./-]|$)` +
+		`|\([ \t]*\)|\(\(|\[\[|<<`)
 )
 
 // forgeMaskFields returns s with the `--json` field list of each listed gh read
@@ -78,9 +96,13 @@ var (
 // masked after a backslash or inside a quote left open before the flag, since the
 // split at forgeSeparator ignores quotes and the piece may then be part of another
 // command's quoted word. Nothing is masked in a text that could give `gh` another
-// meaning first (forgeRedefines). Only the `status` check reads the result.
+// meaning first (forgeRedefines), or that could carry a word of the list to
+// another command or hold a command-shaped line as data (forgeWordFlows). Nothing
+// is masked after a `#`, which can hide a closing `)`, or inside a `(` left open
+// before the piece, where the piece may be an array element. Only the `status`
+// check reads the result.
 func forgeMaskFields(s string) string {
-	if forgeRedefines.MatchString(s) {
+	if forgeRedefines.MatchString(s) || forgeWordFlows.MatchString(s) {
 		return s
 	}
 	var b []byte
@@ -96,7 +118,7 @@ func forgeMaskFields(s string) string {
 			}
 			c, off = c[len(m[0]):], off+len(m[0])
 		}
-		if strings.ContainsRune(s[:off], '\\') || forgeQuoteOpen(s[:off]) {
+		if strings.ContainsAny(s[:off], `\#`) || forgeQuoteOpen(s[:off]) || forgeParenOpen(s[:off]) {
 			continue
 		}
 		w := forgeWordSpans(c)
@@ -128,13 +150,34 @@ func forgeMaskFields(s string) string {
 	return string(b)
 }
 
+// forgeParenOpen reports whether s, read outside single and double quotes, opens
+// more `(` than it closes.
+func forgeParenOpen(s string) bool {
+	depth, q := 0, byte(0)
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case q != 0:
+			if c == q {
+				q = 0
+			}
+		case c == '\'' || c == '"':
+			q = c
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		}
+	}
+	return depth > 0
+}
+
 // forgeFieldValue reports whether v, a raw word, is a literal --json field list:
 // only letters, digits, `_`, commas and quote bytes, and a forgeFieldList once
 // read as the shell reads it.
 func forgeFieldValue(v string) bool {
 	for i := 0; i < len(v); i++ {
 		c := v[i]
-		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte(`_,'"`, c) >= 0) {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && strings.IndexByte(`_,'"`, c) < 0 {
 			return false
 		}
 	}

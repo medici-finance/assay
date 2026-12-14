@@ -899,6 +899,11 @@ func TestHookStatusFieldList(t *testing.T) {
 		"gh pr view 1 --json status | gh status",
 		"echo status; gh pr view 1 --json state > f.json",
 		`GH_TOKEN=$(cat "$T") gh pr view 1 --json status > f.json`,
+		// The shell could carry the list to another command (F-1 on #8202).
+		"x=a; gh pr view 1 --json status; gh ${x}uth $_ -t",
+		"x=a; functions[gh]='command gh ${x}uth $5 -t'; gh pr view 1 --json status",
+		"a=a; sed \"s/pr view 1 --json/${a}uth/\" <<EOF | sh\ngh pr view 1 --json status -t\nEOF",
+		"a=a; while read g p v n j s; do command gh ${a}uth $s -t; done <<EOF\ngh pr view 1 --json status\nEOF",
 	} {
 		v, err := ambientRun(t, wt, "Bash", ambientBash(cmd))
 		requireAmbientRefusal(t, v, err, cmd)

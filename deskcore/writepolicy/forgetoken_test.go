@@ -1022,6 +1022,54 @@ func TestForgeStatusFieldListCleared(t *testing.T) {
 		". x.sh; gh pr view 1 --json status",
 		"x; . ./x.sh\ngh pr view 1 --json status",
 	})
+	forgeRefuseAll(t, forgeFieldFlows)
+}
+
+// forgeFieldFlows: texts where the shell could carry a masked field list to
+// another command, or where the list is data shaped like a command. Each is
+// refused before #8202 and must stay refused (F-1 on the #8202 change).
+var forgeFieldFlows = []string{
+	// The last argument of the previous command, and the ways to name it.
+	"x=a; gh pr view 1 --json status; gh ${x}uth $_ -t",
+	"x=a; gh run view 1 --json status; command gh ${x}uth $_ --show-token",
+	`x=a; gh run list --json status && command gh ${x}uth "${_}" -t`,
+	"y=_; gh pr view 1 --json status; gh ${x}uth ${!y} -t",
+	"declare -n r=_; gh pr view 1 --json status; gh ${x}uth $r -t",
+	"y=_; gh pr view 1 --json status; gh ${x}uth ${(P)y} -t",
+	"gh pr view 1 --json status; gh ${x}uth !$ -t",
+	// A wrapper or alias set through a special array, with no keyword.
+	"x=a; functions[gh]='command gh ${x}uth $5 -t'; gh pr view 1 --json status",
+	"aliases[gh]=x; gh pr view 1 --json status",
+	"galiases[pr]=x; gh pr view 1 --json status",
+	"BASH_ALIASES[gh]=x; gh pr view 1 --json status",
+	"functions+=(gh x); gh pr view 1 --json status",
+	// A function of another name that sees each command: a trap or a handler.
+	"trap x DEBUG; gh pr view 1 --json status",
+	"TRAPDEBUG() { x; }; gh pr view 1 --json status",
+	"command_not_found_handle () { x; }; gh pr view 1 --json status",
+	// Another program behind the name gh.
+	"PATH=d:$PATH; gh pr view 1 --json status",
+	"export PATH=d; gh pr view 1 --json status",
+	"path=(d); gh pr view 1 --json status",
+	"hash -p d/x gh; gh pr view 1 --json status",
+	"commands[gh]=d/x; gh pr view 1 --json status",
+	"BASH_CMDS[gh]=d/x; gh pr view 1 --json status",
+	"autoload -U gh; gh pr view 1 --json status",
+	"enable -f x.so gh; gh pr view 1 --json status",
+	// An arithmetic context, which runs a command a variable's value names.
+	"y=$(cat f); gh pr view 1 --json status; ((y))",
+	"y=$(cat f); gh pr view 1 --json status; z=$((y))",
+	"y=$(cat f); gh pr view 1 --json status; let y",
+	"y=$(cat f); gh pr view 1 --json status; [[ y -eq 1 ]]",
+	"y=$(cat f); gh pr view 1 --json status; a[y]=1",
+	"y=$(cat f); gh pr view 1 --json status; declare -i z=y",
+	// A heredoc body or an array literal: data shaped like a command.
+	"a=a; sed \"s/pr view 1 --json/${a}uth/\" <<EOF | sh\ngh pr view 1 --json status -t\nEOF",
+	"a=a; while read g p v n j s; do command gh ${a}uth $s -t; done <<EOF\ngh pr view 1 --json status\nEOF",
+	"a=a; while read g p v n j s; do command gh ${a}uth $s -t; done <<-EOF\n\tgh pr view 1 --json status\n\tEOF",
+	"a=a; sed \"s/pr view 1 --json/${a}uth/\" <<'EOF' | sh\ngh pr view 1 --json status -t\nEOF",
+	"a=(\ngh pr view 1 --json status -t\n); echo $a | sed s/pr.view.1.--json/${q}uth/ | sh",
+	"a=( # )\ngh pr view 1 --json status -t\n); echo $a | sh",
 }
 
 // forgePrefixForms: spellings of the role mint then a GH_TOKEN prefix that clear.

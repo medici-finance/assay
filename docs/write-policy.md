@@ -137,7 +137,12 @@ as the only sanctioned path and says a failed or empty mint is a stop to report.
   value says, and the credential reads it stands for start `gh auth`. Nothing is
   masked in a text holding `alias`, `function`, `eval`, `source`, a `.` where a
   command starts, or `gh` before `(`, since a shell function named gh could pass
-  the list on as a subcommand. So
+  the list on as a subcommand. Nor is anything masked in a text that could carry a
+  word of the list to another command or put another program behind `gh`: a `$`
+  other than `$name`, `${name}` or `$(`, a `!` before a word, a subscript after a
+  name, `functions`, `aliases`, `trap`, a function of any name, a `PATH` word,
+  `hash`, `let`, `declare`, `((`, `[[` or a heredoc; nor after a `#` or inside a
+  `(` left open before the read. So
   `gh run view 1 --json status,conclusion > f.json` and
   `gh pr view 1 --json headRefOid,status | python3 -I -c …` run, as field names
   such as `statusCheckRollup` and `mergeStateStatus` already did, while `status`
