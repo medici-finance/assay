@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
@@ -553,5 +554,87 @@ func TestCarriedHoldKeyForms(t *testing.T) {
 	}
 	if strings.Contains(got, "=== DISPATCH alpha/01") {
 		t.Errorf("two standing holds did not withhold alpha/01:\n%s", got)
+	}
+}
+
+type inboxAuthorForge struct {
+	deskkit.Forge
+	author  deskkit.Account
+	history *deskkit.TrustPayload
+	reads   int
+}
+
+func (f *inboxAuthorForge) ListOpenIssues(deskkit.ForgeRepo) ([]deskkit.IssueSummary, error) {
+	return []deskkit.IssueSummary{{Number: 42, Author: f.author, Labels: []string{"to:worker"}}}, nil
+}
+
+func (f *inboxAuthorForge) IssueTrustEvents(deskkit.ForgeRepo, int) (*deskkit.TrustPayload, error) {
+	f.reads++
+	return f.history, nil
+}
+
+// regression: #8809
+func TestInboxAuthorIdentity(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".config", "assay")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const roster = `ASSAY_BLESS_LOGIN=ada:2001
+ASSAY_TRUSTED_LOGINS=ada:2001,unlisted-id
+ASSAY_TRUSTED_BOT_SLUGS=worker=example-worker:3001
+ASSAY_ALLOWED_REPOS=example-org/example:ci:private
+`
+	if err := os.WriteFile(filepath.Join(dir, "roster.env"), []byte(roster), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deskkit.ReloadConfig()
+	t.Cleanup(deskkit.ReloadConfig)
+	if cfg := deskkit.EffectiveConfig(); !cfg.Configured() {
+		t.Fatalf("fixture roster: %v", cfg.Problems)
+	}
+
+	current := &deskkit.TrustPayload{Complete: true, Events: []deskkit.ContentEvent{{Author: "ada", AuthorID: 2001, CreatedAt: time.Unix(100, 0)}}}
+	empty := &deskkit.TrustPayload{Complete: true}
+	for _, tc := range []struct {
+		name, login string
+		id          int64
+		history     *deskkit.TrustPayload
+		reads       int
+		offer       bool
+	}{
+		{"matched", "ada", 2001, nil, 0, true},
+		{"worker", "example-worker[bot]", 3001, nil, 0, true},
+		{"wrong worker", "example-worker[bot]", 3002, empty, 1, false},
+		{"mismatched", "ada", 2002, empty, 1, false},
+		{"missing", "ada", 0, empty, 1, false},
+		{"unlisted", "other", 2001, empty, 1, false},
+		{"unpinned", "unlisted-id", 2002, empty, 1, false},
+		{"blessed", "ada", 2002, current, 1, true},
+		{"unreadable", "ada", 2002, nil, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fg := &inboxAuthorForge{author: deskkit.Account{Login: tc.login, ID: tc.id}, history: tc.history}
+			read := liveInboxIssues(inboxTestRepo, "worker", func(deskkit.ForgeRepo) (deskkit.Forge, error) { return fg, nil })
+			issues, err := read()
+			if err != nil || len(issues) != 1 {
+				t.Fatalf("inbox=%v, err=%v", issues, err)
+			}
+			if issues[0].AuthorID != tc.id || issues[0].Author != tc.login {
+				t.Errorf("inbox lost the forge account: %+v", issues[0])
+			}
+			if fg.reads != tc.reads || issues[0].Trusted != tc.offer {
+				t.Errorf("history reads=%d trusted=%t, want %d and %t", fg.reads, issues[0].Trusted, tc.reads, tc.offer)
+			}
+			loop := inboxLoop(t, func() ([]InboxIssue, error) { return issues, nil }, nil)
+			items, err := loop.SelectQueue()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if offered := len(items) > 0 && items[0].ID == inboxItemID(inboxTestRepo, 42); offered != tc.offer {
+				t.Errorf("queue=%v, want offer=%t", itemIDs(items), tc.offer)
+			}
+		})
 	}
 }
