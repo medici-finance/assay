@@ -1,6 +1,9 @@
 package writepolicy
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // --- gh output filter that reads beyond the JSON output (#5078) ---
 //
@@ -21,7 +24,9 @@ import "strings"
 //
 // Cost: one pass for the gh word, at most ghFilterDepth+1 passes over any byte in
 // each reading, each of which reads a filter value at most twice, and a shared
-// budget for reading again: spent, the whole text is judged with no string credit.
+// budget for reading again and for matching each closed brace against a range:
+// spent, the whole text is judged with no string credit, and a brace closed after
+// that is taken as a range of characters.
 func ghFilterReads(s string) bool {
 	if !forgeHasWord(s, "gh", true) {
 		return false
@@ -264,6 +269,7 @@ type ghWord struct {
 	quoted int  // offset in text of the first quoted piece, or -1
 	after  bool // unquoted text follows the last quoted piece
 	brace  bool // holds an unquoted brace expansion
+	chars  bool // holds an unquoted brace that could be a range of characters
 }
 
 // plain reports whether the word from offset at is one piece of quoting with no
@@ -285,14 +291,130 @@ func (w ghWord) namesDescriptor(s string) bool {
 }
 
 // braceFlag reports whether a brace expansion could produce a filter flag. The
-// expansion is not worked out, so this refuses one it finds that could.
+// expansion is not worked out, so this refuses one it finds that could. A $'…' or
+// $"…" piece can spell any byte, and bash drops what follows a \0 in one, so a brace
+// word holding one is refused. Otherwise each word the expansion gives starts with a
+// byte of the text that is first in it, comes right after a brace or a comma, or
+// comes right after an expansion, which can give nothing or split the word in two:
+// the only other bytes the shell drops are quotes and a backslash, which the text no
+// longer holds. A word with no expansion that starts with neither a `-` nor a brace
+// gives only words starting with that byte. A flag starts with a `-` at one of those
+// places and holds a q after it. A range of characters can give any byte, a `-` or a
+// q too (zsh's {+../}), so a word that could hold one is refused. A range of numbers
+// gives a digit after any `-`.
 func (w ghWord) braceFlag() bool {
-	t := ghStandIns.Replace(w.text)
-	if !w.brace || t == "" || t[0] != '-' && t[0] != '{' {
+	t := w.text
+	if !w.brace || t == "" {
 		return false
 	}
-	return strings.Contains(t, "-") && (strings.Contains(t, "q") || strings.Contains(t, ".."))
+	if strings.IndexByte(t, ghDollarQuote) >= 0 {
+		return true
+	}
+	if t[0] != '-' && t[0] != '{' && strings.IndexByte(t, ghExpansion) < 0 {
+		return false
+	}
+	if w.chars {
+		return true
+	}
+	for i := 0; i < len(t); i++ {
+		if t[i] == '-' && (i == 0 || strings.IndexByte("{,}\x00", t[i-1]) >= 0) {
+			return strings.Contains(t[i:], "q")
+		}
+	}
+	return false
 }
+
+// ghBraceRange says whether the text between an unquoted brace pair could be a range,
+// and whether it could be a range of characters. zsh works the range out after the
+// other expansions and after taking the quotes out, so `..`, its ends and its step
+// can each be quoted, escaped or given by an expansion. The text is matched against
+// the range's form, x..y or x..y..n with x and y one character or a number and n a
+// number, with an expansion standing for any text at all; a $'…' piece can spell any
+// byte, so it is taken as one that could. A range whose ends and step are digits
+// written out gives numbers, and any other one is taken as a range of characters.
+func ghBraceRange(in string) (rng, chars bool) {
+	if strings.IndexByte(in, ghDollarQuote) >= 0 {
+		return true, true
+	}
+	set := uint16(1)
+	for i := 0; i < len(in) && set != 0; i++ {
+		if in[i] == ghExpansion {
+			for s := range ghRangeNext {
+				if set&(1<<s) != 0 {
+					set |= ghRangeReach[s]
+				}
+			}
+			continue
+		}
+		class := 3
+		switch c := in[i]; {
+		case '0' <= c && c <= '9':
+			class = 0
+		case c == '+' || c == '-':
+			class = 1
+		case c == '.':
+			class = 2
+		case c >= 0x80: // one character in a UTF-8 locale: skip its continuation bytes
+			for i+1 < len(in) && in[i+1]&0xC0 == 0x80 {
+				i++
+			}
+		}
+		next := uint16(0)
+		for s, to := range ghRangeNext {
+			if set&(1<<s) != 0 {
+				next |= to[class]
+			}
+		}
+		set = next
+	}
+	if set&ghRangeDone == 0 {
+		return false, false
+	}
+	return true, strings.IndexByte(in, ghExpansion) >= 0 || !ghNumRange.MatchString(in)
+}
+
+var ghNumRange = regexp.MustCompile(`^[-+]?[0-9]+\.\.[-+]?[0-9]+(\.\.[-+]?[0-9]+)?$`)
+
+// ghRangeNext is the range's form as states: for each, the states a digit, a sign, a
+// dot or any other byte leads to. State 0 is the start; ghRangeDone holds the ones a
+// whole range ends in.
+var ghRangeNext = [13][4]uint16{
+	{1 << 2, 1<<1 | 1<<3, 1 << 1, 1 << 1}, // 0: the first end
+	{0, 0, 1 << 4, 0},                     // 1: after a one-character first end
+	{1 << 2, 0, 1 << 4, 0},                // 2: in the first end's digits
+	{1 << 2, 0, 0, 0},                     // 3: after the first end's sign
+	{0, 0, 1 << 5, 0},                     // 4: after the first dot
+	{1 << 7, 1<<6 | 1<<9, 1 << 6, 1 << 6}, // 5: the second end
+	{0, 0, 1 << 8, 0},                     // 6: after a one-character second end
+	{1 << 7, 0, 1 << 8, 0},                // 7: in the second end's digits
+	{0, 0, 1 << 10, 0},                    // 8: after the step's first dot
+	{1 << 7, 0, 0, 0},                     // 9: after the second end's sign
+	{1 << 12, 1 << 11, 0, 0},              // 10: the step
+	{1 << 12, 0, 0, 0},                    // 11: after the step's sign
+	{1 << 12, 0, 0, 0},                    // 12: in the step's digits
+}
+
+const ghRangeDone = 1<<6 | 1<<7 | 1<<12
+
+// ghRangeReach holds, for each state, the states some text leads to from it.
+var ghRangeReach = func() (r [13]uint16) {
+	for s := range r {
+		r[s] = 1 << s
+		for changed := true; changed; {
+			changed = false
+			for t, to := range ghRangeNext {
+				if r[s]&(1<<t) != 0 {
+					for _, n := range to {
+						if r[s]|n != r[s] {
+							r[s], changed = r[s]|n, true
+						}
+					}
+				}
+			}
+		}
+	}
+	return r
+}()
 
 // word reads the shell word at p. An unterminated quote runs to the end of s.
 func (g *ghFilterScan) word(s string, p, d int) ghWord {
@@ -306,6 +428,7 @@ func (g *ghFilterScan) word(s string, p, d int) ghWord {
 		w.after = false
 	}
 	opened, parted := false, false
+	var opens []int // offsets in the text of the unquoted braces not yet closed
 	for p < len(s) {
 		c := s[p]
 		switch {
@@ -354,10 +477,23 @@ func (g *ghFilterScan) word(s string, p, d int) ghWord {
 			switch {
 			case c == '{':
 				opened = true
+				opens = append(opens, b.Len())
 			case opened && (c == ',' || c == '.' && p+1 < len(s) && s[p+1] == '.'):
 				parted = true
-			case parted && c == '}':
-				w.brace = true
+			case c == '}':
+				if n := len(opens); n > 0 {
+					// The match reads the text since the `{`, so nested braces
+					// would make it quadratic: it is charged to the budget, and once
+					// that is spent the brace is taken as a range of characters.
+					in := b.String()[opens[n-1]+1:]
+					opens = opens[:n-1]
+					rng, chars := true, true
+					if !g.spent && g.spend(len(in)) {
+						rng, chars = ghBraceRange(in)
+					}
+					w.brace, w.chars = w.brace || rng, w.chars || chars
+				}
+				w.brace = w.brace || parted
 			}
 			b.WriteByte(c)
 			w.after = w.pieces > 0
