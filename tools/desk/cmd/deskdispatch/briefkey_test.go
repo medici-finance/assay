@@ -241,8 +241,13 @@ func TestIssueKeyStillSkips(t *testing.T) {
 	}
 }
 
-// An explicit --brief wins over the key, unchanged: its own (non-gating) metadata decides, and a
-// key whose brief would not resolve is not consulted at all.
+func bkSpec(t *testing.T, root, id string) {
+	t.Helper()
+	bkPlant(t, root, "spec.md", "---\nbrief: "+id+"\n---\n# example spec\n")
+}
+
+// An explicit file with a matching identity still supplies its own gate metadata.
+// It need not be in the default stream directory.
 func TestExplicitBriefUnchanged(t *testing.T) {
 	for name, key := range map[string]string{
 		"key-names-gated": "assay--example--01",
@@ -253,7 +258,7 @@ func TestExplicitBriefUnchanged(t *testing.T) {
 			_, root := s.install(t)
 			plantScripts(t, root)
 			bkPlant(t, root, rrBriefRel, bkGated)
-			bkPlant(t, root, "explicit.md", "---\ngate: model\n---\n\n# Explicit\n")
+			bkPlant(t, root, "explicit.md", "---\nbrief: "+briefIDFromItem(key)+"\ngate: model\n---\n\n# Explicit\n")
 			s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
 			rc, stderr, _ := bkRun(t, root, key, "--brief", "explicit.md")
 			if rc != deskkit.ExitOK {
@@ -323,5 +328,40 @@ func TestBriefKeySymlinkRefused(t *testing.T) {
 	}
 	if len(s.calls) != 0 {
 		t.Fatalf("the refusal came after %d child process(es): %v", len(s.calls), s.calls)
+	}
+}
+
+// regression: #8804
+func TestBriefKeyExplicitIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, item, fields string
+		accept             bool
+	}{
+		{"claim mismatch", "assay--example--01", "brief: example/02", false},
+		{"stream mismatch", "example/01", "brief: another/01", false},
+		{"alias mismatch", "example-tool:example/01", "brief: example/12", false},
+		{"missing", "example/01", "title: No ID", false},
+		{"malformed", "example/01", "brief: example/01\nbad: [", false},
+		{"matching alias", "example-tool:example/01", "brief: example/01", true},
+		{"issue", "issue-42", "title: Issue context", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &stub{}
+			_, root := s.install(t)
+			plantScripts(t, root)
+			bkPlant(t, root, registryRel, exampleRegistry)
+			bkPlant(t, root, "explicit.md", "---\n"+tc.fields+"\ngate: model\n---\n# Spec\n")
+			s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
+			rc, stderr, prompt := bkRun(t, root, tc.item, "--brief", "explicit.md", "--tier", "strong")
+			if tc.accept {
+				if rc != deskkit.ExitOK || prompt == "" {
+					t.Fatalf("expected dispatch, rc %d: %s", rc, stderr)
+				}
+				return
+			}
+			if rc != deskkit.ExitRefused || !strings.Contains(stderr, "matching example/01") || len(claimCalls(s)) != 0 || s.ran("deskwt add") || s.ran("decision-issue.sh") || prompt != "" {
+				t.Fatalf("expected identity refusal before claim, got rc %d, calls %v: %s", rc, s.calls, stderr)
+			}
+		})
 	}
 }
