@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -353,4 +354,203 @@ func TestVerifyEditSubdirRoot(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
 		t.Fatalf("a --root below the repository top must still be guarded, got %q", got)
 	}
+}
+
+// veStatus rewrites the fixture row's status from one value to another.
+func veStatus(t *testing.T, root, from, to string) {
+	t.Helper()
+	readme := filepath.Join(root, "docs", "streams", "vf", "README.md")
+	raw, err := os.ReadFile(readme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(raw), "| S | "+from+" |", "| S | "+to+" |", 1)
+	if s == string(raw) {
+		t.Fatalf("no row reads %q", from)
+	}
+	if err := os.WriteFile(readme, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	vfCommit(t, root, vfMailWorker)
+}
+
+// regression: F1b
+func TestVerifyEditLatestDelivery(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(string) string
+	}{
+		{"redeliver-same-version", veSweep},
+		{"redeliver-bumped", func(s string) string { return veBump(veSweep(s)) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, _ := veFixture(t, "verified")
+			t0 := veRead(t, root)
+			veStatus(t, root, "verified", "in-progress")
+			veEdit(t, root, c.edit) // T5 while undelivered
+			veStatus(t, root, "in-progress", "verified")
+			base := vfRev(t, root, "HEAD")
+			veEdit(t, root, func(string) string { return t0 })
+			vePR(t, base, "")
+			got := verifyEditGuardProblems(root)
+			if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
+				t.Fatalf("a return to the table of an earlier delivery must be refused, got %q", got)
+			}
+		})
+	}
+}
+
+// veArchive moves the fixture brief to the repo-relative path dst unchanged,
+// or through edit, and relinks the board row.
+func veArchive(t *testing.T, root, dst string, edit func(string) string) {
+	t.Helper()
+	raw := veRead(t, root)
+	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(path.Dir(dst))), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	vfGit(t, root, vfMailWorker, "mv", vfBriefRel, dst)
+	if edit != nil {
+		veWrite(t, root, dst, edit(raw))
+	}
+	readme := filepath.Join(root, "docs", "streams", "vf", "README.md")
+	if b, err := os.ReadFile(readme); err == nil {
+		s := strings.Replace(string(b), "./brief-01-flip.md", "./done/brief-01-flip.md", 1)
+		if err := os.WriteFile(readme, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vfCommit(t, root, vfMailWorker)
+}
+
+// veArchiveStream moves the whole fixture stream to docs/archive/vf.
+func veArchiveStream(t *testing.T, root string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(root, "docs", "archive"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	vfGit(t, root, vfMailWorker, "mv", "docs/streams/vf", "docs/archive/vf")
+	vfCommit(t, root, vfMailWorker)
+}
+
+// regression: F4
+func TestVerifyEditArchiveMoveOK(t *testing.T) {
+	t.Run("done-dir", func(t *testing.T) {
+		root, base := veFixture(t, "done")
+		veArchive(t, root, "docs/streams/vf/done/brief-01-flip.md", nil)
+		vePR(t, base, "")
+		if got := verifyEditGuardProblems(root); len(got) != 0 {
+			t.Fatalf("an unchanged done brief moved to <stream>/done/ must pass, got %q", got)
+		}
+	})
+	t.Run("archive-stream", func(t *testing.T) {
+		root, base := veFixture(t, "done")
+		veArchiveStream(t, root)
+		vePR(t, base, "")
+		if got := verifyEditGuardProblems(root); len(got) != 0 {
+			t.Fatalf("an unchanged all-done stream moved to docs/archive/ must pass, got %q", got)
+		}
+	})
+}
+
+// regression: F4
+func TestVerifyEditArchiveEditRefused(t *testing.T) {
+	for _, c := range []struct {
+		name, dst string
+		edit      func(string) string
+		body      string
+	}{
+		{"done-sweep", "docs/streams/vf/done/brief-01-flip.md", veSweep, ""},
+		{"done-declared", "docs/streams/vf/done/brief-01-flip.md", func(s string) string { return veBump(veSweep(s)) }, veMarker},
+		{"archive-sweep", "docs/archive/vf/brief-01-flip.md", veSweep, ""},
+		{"other-stream", "docs/archive/zz/brief-01-flip.md", nil, ""},
+		{"other-name", "docs/streams/vf/done/brief-01-moved.md", nil, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, base := veFixture(t, "done")
+			veArchive(t, root, c.dst, c.edit)
+			vePR(t, base, c.body)
+			if got := verifyEditGuardProblems(root); !veHasPathChange(got) {
+				t.Fatalf("an archive move that is not byte-identical to an approved place must be refused, got %q", got)
+			}
+		})
+	}
+}
+
+// regression: F4
+func TestVerifyEditArchivedSweepRefused(t *testing.T) {
+	t.Run("done-dir", func(t *testing.T) {
+		root, _ := veFixture(t, "done")
+		veArchive(t, root, "docs/streams/vf/done/brief-01-flip.md", nil)
+		base := vfRev(t, root, "HEAD")
+		veWrite(t, root, "docs/streams/vf/done/brief-01-flip.md", veSweep(string(veReadAt(t, root, "docs/streams/vf/done/brief-01-flip.md"))))
+		vfCommit(t, root, vfMailWorker)
+		vePR(t, base, "")
+		got := verifyEditGuardProblems(root)
+		if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
+			t.Fatalf("a sweep of an archived delivered brief must be refused, got %q", got)
+		}
+	})
+	t.Run("archive-stream", func(t *testing.T) {
+		root, _ := veFixture(t, "done")
+		veArchiveStream(t, root)
+		base := vfRev(t, root, "HEAD")
+		veWrite(t, root, "docs/archive/vf/brief-01-flip.md", veSweep(string(veReadAt(t, root, "docs/archive/vf/brief-01-flip.md"))))
+		vfCommit(t, root, vfMailWorker)
+		vePR(t, base, "")
+		got := verifyEditGuardProblems(root)
+		if len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
+			t.Fatalf("a sweep of a brief in an archived stream must be refused, got %q", got)
+		}
+	})
+}
+
+// veReadAt returns the bytes at the repo-relative path rel.
+func veReadAt(t *testing.T, root, rel string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// veLink replaces the fixture brief with a symbolic link to target.
+func veLink(t *testing.T, root, target string) {
+	t.Helper()
+	if err := os.Remove(vfBrief(root)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, vfBrief(root)); err != nil {
+		t.Fatal(err)
+	}
+	vfCommit(t, root, vfMailWorker)
+}
+
+// regression: non-regular brief
+func TestVerifyEditNonRegularRefused(t *testing.T) {
+	isMode := func(got []string) bool {
+		return len(got) == 1 && strings.Contains(got[0], "not a regular file")
+	}
+	t.Run("retarget", func(t *testing.T) {
+		root, _ := veFixture(t, "verified")
+		raw := veRead(t, root)
+		veWrite(t, root, "docs/streams/vf/tables/a.md", raw)
+		veWrite(t, root, "docs/streams/vf/tables/b.md", veSweep(raw))
+		veLink(t, root, "tables/a.md")
+		base := vfRev(t, root, "HEAD")
+		veLink(t, root, "tables/b.md")
+		vePR(t, base, "")
+		if got := verifyEditGuardProblems(root); !isMode(got) {
+			t.Fatalf("a delivered brief that is a symbolic link must fail closed, got %q", got)
+		}
+	})
+	t.Run("introduced", func(t *testing.T) {
+		root, base := veFixture(t, "verified")
+		veWrite(t, root, "docs/streams/vf/tables/b.md", veSweep(veRead(t, root)))
+		veLink(t, root, "tables/b.md")
+		vePR(t, base, veMarker)
+		if got := verifyEditGuardProblems(root); !isMode(got) {
+			t.Fatalf("a pull request that makes a delivered brief a symbolic link must fail closed, got %q", got)
+		}
+	})
 }
