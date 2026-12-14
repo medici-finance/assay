@@ -321,7 +321,14 @@ variable (`GITHUB_ACTIONS`, `RUNNER_TEMP` and the like) alike. A listed proxy or
 URL carries a user name is dropped too; one that carries a secret elsewhere in its URL (a path or
 query) is not checked for it and passes. The run then adds what it hands the
 row itself: the git narrowing settings, its row-read socket, and its read-only credential path for
-a row that passes `--acceptance-forge`. A row that reads a dropped variable by name (`$NAME`,
+a row that passes `--acceptance-forge`.
+
+For a same-repository `--fail-first --delivering-commit <rev>` run, the runner also supplies
+`ASSAY_DELIVERY_SHA` (the resolved commit) and `ASSAY_DELIVERY_BASE_SHA` (its first parent)
+to both passes. If either inherited value conflicts with the resolved pair, the runner stops
+before executing any row. See [consumer delivery checks](consumer-delivery-checks.md).
+
+A row that reads a dropped variable by name (`$NAME`,
 `${NAME}`, `$env:NAME` or `%NAME%`) is recorded could-not-run, never fail, with a note naming it:
 it cannot run as written under admission, and its own guard on the missing value would otherwise
 read as a defect in the delivery. That covers every `ASSAY_*` variable and every other variable the
