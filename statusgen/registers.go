@@ -1344,7 +1344,7 @@ func writeRegisterViews(root string) error {
 	}
 	if intakeView != "" {
 		intakePath := filepath.Join(root, "docs", "streams", "INTAKE.md")
-		if err := os.WriteFile(intakePath, []byte(intakeView), 0o644); err != nil {
+		if err := writeStreamOutput(root, intakePath, []byte(intakeView)); err != nil {
 			return fmt.Errorf("writing INTAKE.md: %w", err)
 		}
 	}
@@ -1356,7 +1356,7 @@ func writeRegisterViews(root string) error {
 	}
 	if findingsView != "" {
 		findingsPath := filepath.Join(root, "docs", "streams", "FINDINGS.md")
-		if err := os.WriteFile(findingsPath, []byte(findingsView), 0o644); err != nil {
+		if err := writeStreamOutput(root, findingsPath, []byte(findingsView)); err != nil {
 			return fmt.Errorf("writing FINDINGS.md: %w", err)
 		}
 	}

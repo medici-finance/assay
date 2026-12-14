@@ -115,6 +115,56 @@ Only imports change while the old parser stays: TestCLIOwnerMigrated and /17's s
 
 ## Evidence
 <!-- Independent verifier records actual command, exit, output, date and runner. -->
+### Non-implementer verifier run — 2026-12-14 claude-opus-5-5 verifier at af683a2dfcd0 (merged main; delivery PR #8719, merge de9ef1793f01)
+
+Environment: detached checkout of merged main af683a2dfcd041f36b9a0a210cb3e69009bdc867; go1.27.4 darwin/arm64 (every owned module pins toolchain go1.27.4), GOFLAGS=-trimpath, inherited GOCACHE/GOMODCACHE, KUBECONFIG=/dev/null, no live infrastructure. All nine rows are class `check` (no `check:ci` row), so they ran on the host with no container bracket. Witness produced by statusgen v1.0.101 `verifyrun --dry-run`; admission (`deskdispatch --check-verifier`) passed at 2026-12-14T01:24:31Z. The checkout's git status was empty after every run.
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run '^TestCLIHelpOffline$'); (cd tools/bugs-gc && go test -count=1 -v . -run '^TestCLIHelpOffline$'); (cd tools/freshness && go test -count=1 -v . -run '^TestCLIHelpOffline$'); (cd tools/loopresolve && go test -count=1 -v . -run '^TestCLIHelpOffline$'); (cd tools/winparity && go test -count=1 -v . -run '^TestCLIHelpOffline$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIHelpOffline " "$f")" -eq 5` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run '^TestCLIConfigFlow$'); (cd tools/bugs-gc && go test -count=1 -v . -run '^TestCLIConfigFlow$'); (cd tools/freshness && go test -count=1 -v . -run '^TestCLIConfigFlow$'); (cd tools/loopresolve && go test -count=1 -v . -run '^TestCLIConfigFlow$'); (cd tools/winparity && go test -count=1 -v . -run '^TestCLIConfigFlow$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLIConfigFlow " "$f")" -eq 5` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `f=$(mktemp) && { (cd loopadmin && go test -count=1 -v ./mutate -run '^TestCLILegacyForms$'); (cd tools/bugs-gc && go test -count=1 -v . -run '^TestCLILegacyForms$'); (cd tools/freshness && go test -count=1 -v . -run '^TestCLILegacyForms$'); (cd tools/loopresolve && go test -count=1 -v . -run '^TestCLILegacyForms$'); (cd tools/winparity && go test -count=1 -v . -run '^TestCLILegacyForms$'); } > "$f" 2>&1; test "$(grep -c -F -e "--- PASS: TestCLILegacyForms " "$f")" -eq 5` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `(cd tools/desk && s=internal/clicontract/testdata/mutations/desktools-v2-48.json && n=$(jq -e '.mutations \| length' "$s") && test "$n" -gt 0 && o=$(mktemp) && trap 'rm -f "$o"' 0 && { go run ./cmd/muhar -j 1 -spec "$s" > "$o"; r=$?; cat "$o"; test "$r" -eq 0; } && test "$(tail -n 1 "$o")" = "Totals: $n caught, 0 NOT CAUGHT, 0 could-not-mutate.")` | pass exit=0 | sha256:04dbc1a87d1f | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `(cd loopadmin && go test -count=1 ./mutate/...) && (cd tools/bugs-gc && go test -count=1 ./...) && (cd tools/freshness && go test -count=1 ./...) && (cd tools/loopresolve && go test -count=1 ./...) && (cd tools/winparity && go test -count=1 ./...)` | pass exit=0 | sha256:ec88b39d8f52 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `(cd loopadmin && GOOS=windows go vet ./mutate) && (cd tools/bugs-gc && GOOS=windows go vet .) && (cd tools/freshness && GOOS=windows go vet .) && (cd tools/loopresolve && GOOS=windows go vet .) && (cd tools/winparity && GOOS=windows go vet .)` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `f=$(mktemp) && cd tools/desk && CLI_OWNER=desktools-v2/48 go test -count=1 -v ./internal/clicontract -run '^TestCLIOwnerMigrated$' > "$f" 2>&1 && grep -F -e "--- PASS: TestCLIOwnerMigrated " "$f"` | pass exit=0 | sha256:8f4adf7b8a1d | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `bash tools/desk/internal/regression/check-floor.sh` | pass exit=0 | sha256:a8c770ab1f5d | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --root . --consumers` | pass exit=0 | sha256:1a6fd5c98be2 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8836 run=56f91eb5581a8de7b2ffa7ec53ecf92165e8d79b270e4b1c7e0719a4dd9598fa source=af683a2dfcd041f36b9a0a210cb3e69009bdc867 brief=docs/streams/desktools-v2/brief-48-migrate-the-small-standalone-module-clis-to-cobra-and-viper.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+Key output per row (supplemental re-run 2026-12-14T01:29:16Z–01:31:37Z, same checkout; shows what the digests stand for, no credit):
+- Rows 1–3: TestCLIHelpOffline, TestCLIConfigFlow, TestCLILegacyForms each `pass=5 skip=0 fail=0` across loopadmin/mutate, bugs-gc, freshness, loopresolve, winparity (the row's `-eq 5` assertion holds; the empty-output digest is the assertion's silent success).
+- Row 4: `Harness healthy: baseline GREEN, positive control CAUGHT.` then `Totals: 25 caught, 0 NOT CAUGHT, 0 could-not-mutate.` (spec length 25).
+- Row 5: `ok` for all five packages.
+- Row 6: GOOS=windows vet clean for all five (empty output).
+- Row 7: `--- PASS: TestCLIOwnerMigrated` with CLI_OWNER=desktools-v2/48.
+- Row 8: floor `seed passes=26`.
+- Row 9: `consumers: no brief files in the diff against af683a2dfcd0 — nothing to corroborate`.
+
+Credit: host run with no admission bracket, so this witness is credit-unchecked; no `check:ci` row exists, so no bracketed run was owed.
+
+Row 9 disposition — HELD on check definition. The row as written diffs against HEAD on merged main and reports "nothing to corroborate"; it cannot fail post-merge, and the closure lint's [consumer-delivery-range] rule refuses it (plain lint also prints that notice for this row). Same class as desktools-v2/19 row 9, tracked on medici-finance/assay#6811 (open). Supplemental pinned probe (`--brief desktools-v2/48`, base 652f76429ee0 = first parent, delivery de9ef1793f01): 7 corroborated, 0 disproved, 11 unchecked. The 11 unchecked are self-routed sites that quote the legacy invocation forms (READMEs, quality docs, Makefile, Windows build script, winparity workflows, freshness config) that this delivery left untouched by design; row 3 (TestCLILegacyForms, 5/5) covers that the legacy forms still parse. No pass is claimed for row 9.
+
+Fail-first: none owed. The brief's risk block is all "no" and no Verify row matches the risk-bearing selector (statusgen unrun.go:108, `risk-bearing|live|mutating|end-to-end`).
+
+Old parser gone (review note): the non-test sources of the five packages contain no `flag.Parse`, `flag.NewFlagSet` or standard flag package use. The only "flag" hits are the setting-source name literals in each cli.go. Each cli.go builds a fresh `viper.NewWithOptions(viper.KeyDelimiter("::"))` per invocation with `DisableDefaultCmd: true`, and has no AutomaticEnv, config-file search or global Viper.
+
+Risk values (enumerated over the five new cli.go files and loopresolve main.go; ranked by blast radius as exit codes, then defaults that select paths or env prefixes):
+RISK-VALUE: exitUsage = 2 @ loopadmin/mutate/cli.go:35, tools/bugs-gc/cli.go:35, tools/freshness/cli.go:35, tools/winparity/cli.go:34 — DERIVED from the CLI contract's Unknown-input rule (ExitUsage = 2) and the pre-migration FlagSet/usage exit 2 at 652f76429ee0; reversible.
+RISK-VALUE: exitOK = 0 / exitBadFile = 1 / exitUsage = 2 @ tools/loopresolve/main.go:28-30 — DERIVED, unchanged from the base constants at 652f76429ee0; reversible.
+RISK-VALUE: prefix default "ASSAY_" @ tools/loopresolve/cli.go:134 — DERIVED, equals the base flag default; reversible.
+RISK-VALUE: map default "testdata/mutations.json" @ loopadmin/mutate/cli.go:122 — DERIVED, equals the base flag default; reversible.
+The other defaults (root ".", dry-run false, and empty strings or lists) equal their base flag defaults. No environment names are declared, so the env layer is empty.
+
+Row accounting: 9 required; 8 checked-clean (rows 1–8); 1 held on check definition (row 9, medici-finance/assay#6811); 0 failed.
+
+Attempts:
+1. 2026-12-14T01:25:39Z–01:28:16Z, rows 1–9, host `verifyrun --dry-run`, all exit 0 — uncredited (credit-unchecked); this is the witness above.
+2. 2026-12-14T01:29:16Z–01:31:37Z, rows 1–5 and 7–9 re-run with logs kept, plus the pinned consumers probe at 01:31:50Z–01:31:52Z — discarded (superseded): supplemental output only.
+
+**VERIFY: BLOCKED** — rows 1–8 checked-clean on merged main; row 9 held on check definition (unfailable post-merge consumers row, medici-finance/assay#6811); 0 obligations failed.
 
 ## Review
 Gate: model. Check legacy-form coverage against the consumers and that the old parser is gone.

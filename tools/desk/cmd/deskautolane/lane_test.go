@@ -545,7 +545,7 @@ func TestAutoLane_RecomputeDoesNot_AdmitUnenacted(t *testing.T) {
 // TestAutoLaneMergeConditionOrder pins the ordered condition chain.
 func TestAutoLaneMergeConditionOrder(t *testing.T) {
 	want := []string{"caller-role", "config", "app-token", "pr-open-ready", "prior-ejection", "area-admit",
-		"score", "reviewer-approved", "checks-green", "mergeable", "lane-armed", "ruling-signed", "head-stable"}
+		"score", "reviewer-approved", "checks-green", "mergeable", "hold-until", "lane-armed", "ruling-signed", "head-stable"}
 	if !reflect.DeepEqual(mergeConditions, want) {
 		t.Fatalf("mergeConditions = %v\nwant %v", mergeConditions, want)
 	}
