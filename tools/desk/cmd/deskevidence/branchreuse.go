@@ -29,27 +29,21 @@ import (
 // main and master are skipped: the main-branch guard owns them, and a closed change from a
 // fork's own main is not evidence about this repository's.
 //
-// The read is bounded (ListChanges walks the most recently updated changes to a ceiling).
-// A change found is decisive. A change NOT found in a window the walk could not finish is
-// reported on stderr as could-not-check, never as a clean bill: the landing proceeds, since
-// refusing every landing in a repository whose history exceeds the window would block them
-// all. A read that fails refuses.
+// The changes are asked of the forge by head branch (deskkit.ChangesOnBranch), so the answer
+// covers the branch's whole history however long the repository's is. A read that fails, or
+// that could not be finished, refuses.
 func refuseDoneBranch(fg deskkit.Forge, fr deskkit.ForgeRepo, branch string) error {
 	bare := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
 	if bare == "" || bare == "main" || bare == "master" {
 		return nil
 	}
-	cl, err := fg.ListChanges(fr, deskkit.ChangeStates{Open: true, Merged: true, Closed: true})
+	onBranch, err := deskkit.ChangesOnBranch(fg, fr, bare)
 	if err != nil {
 		return deskkit.Unverifiable("could-not-check: cannot read the changes that used branch "+bare+
 			", so a landing cannot be shown to avoid a finished change's branch", err)
 	}
-	if cl == nil {
-		return deskkit.Unverifiable("could-not-check: the change list for branch "+bare+" came back empty-handed", nil)
-	}
 	var open bool
 	var merged, closed *deskkit.ChangeRef
-	onBranch := deskkit.SameRepoChangesOnBranch(cl.Changes, bare)
 	for i := range onBranch {
 		c := &onBranch[i]
 		switch strings.ToUpper(c.State) {
@@ -70,10 +64,6 @@ func refuseDoneBranch(fg deskkit.Forge, fr deskkit.ForgeRepo, branch string) err
 	}
 	if closed != nil && !open {
 		return doneBranchRefusal(bare, closed, "closed")
-	}
-	if cl.Incomplete && !open {
-		_, _ = fmt.Fprintln(stderr, "deskevidence: could-not-check: the change list for "+bare+
-			" was cut off at its ceiling, so an older merged or closed change on this branch would not have been seen")
 	}
 	return nil
 }

@@ -857,6 +857,12 @@ const (
 	forgeListChangesPage    = 25
 	forgeListChangesMinPage = 6
 	forgeListChangesRetries = 4
+	// forgeBranchChangesRequests is the runaway bound of a ListChanges walk scoped to one head
+	// branch, which has no item window: 100 requests is at most 2500 changes on one branch name
+	// at 25 a page. Retries count toward it and a halved page size stays halved, so after a
+	// transient failure it covers fewer (about 600 at the floor size of 6). Reaching it fails the
+	// read could-not-check; it never hands back a shorter list.
+	forgeBranchChangesRequests = 100
 )
 
 // ghOpenChangesQuery is the bulk open-PR read, hand-authored so it requests EXACTLY the
@@ -885,7 +891,9 @@ const ghOpenChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$afte
 // no per-change connection: one bounded read per page, no checks or actions scope.
 const ghOpenChangeRowsQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:$first,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number state isDraft author{login __typename ...on User{databaseId} ...on Bot{databaseId}} headRefOid baseRefName}}}}`
 
-// ghListChangesQuery is the states-scoped, cursor-paginated changes read behind ListChanges. It
+// ghListChangesQuery is the states-scoped, cursor-paginated changes read behind ListChanges.
+// `$head` is sent only for a read scoped to one head branch (ChangeStates.HeadRef); unsent, the
+// headRefName argument does not filter. It
 // requests EXACTLY the ChangeRef fields — number, state, head oid, source branch (headRefName),
 // title, body (with its link trailers), mergedAt — and no rollup, so it carries none of
 // ghOpenChangesQuery's actions:read/checks:read scope surface. `$states` is a
@@ -895,7 +903,7 @@ const ghOpenChangeRowsQuery = `query($owner:String!,$name:String!,$first:Int!,$a
 // added the base branch (baseRefName), the fork facts (isCrossRepository, headRepository) and
 // the author with its kind and numeric id (the Actor interface carries no databaseId, so the id
 // is read through the concrete-type fragments) — still no rollup.
-const ghListChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String,$states:[PullRequestState!]){repository(owner:$owner,name:$name){pullRequests(states:$states,first:$first,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number state headRefOid headRefName baseRefName title body mergedAt updatedAt isCrossRepository headRepository{nameWithOwner} author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}}}`
+const ghListChangesQuery = `query($owner:String!,$name:String!,$first:Int!,$after:String,$states:[PullRequestState!],$head:String){repository(owner:$owner,name:$name){pullRequests(states:$states,headRefName:$head,first:$first,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number state headRefOid headRefName baseRefName title body mergedAt updatedAt isCrossRepository headRepository{nameWithOwner} author{login __typename ...on User{databaseId} ...on Bot{databaseId}}}}}}`
 
 // ghReviewQueueReviewsSel is the ONE selection ReviewQueueSnapshot adds to the open-changes
 // read. It is held as its own constant so a test can prove the snapshot query is EXACTLY
@@ -1311,6 +1319,9 @@ func (g *GitHubForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 		if req.Cursor != "" {
 			vars["after"] = req.Cursor
 		}
+		if states.HeadRef != "" {
+			vars["head"] = states.HeadRef
+		}
 		var resp struct {
 			Data struct {
 				Repository struct {
@@ -1341,15 +1352,23 @@ func (g *GitHubForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 		conn := resp.Data.Repository.PullRequests
 		return pager.Page[ghListChangeNode]{Items: conn.Nodes, More: conn.PageInfo.HasNextPage, Next: conn.PageInfo.EndCursor}, nil
 	}
-	res, err := pager.Walk(context.Background(), pager.Policy{
+	policy := pager.Policy{
 		PageSize: forgeListChangesPage, MinPageSize: forgeListChangesMinPage,
 		MaxItems: forgeListChangesWindow, MaxRetries: forgeListChangesRetries,
 		Classify: ghReadClass,
-	}, func(n ghListChangeNode) string { return strconv.Itoa(n.Number) }, fetch)
+	}
+	pageCap := forgeListChangesWindow / forgeListChangesPage
+	if states.HeadRef != "" {
+		// One branch's changes are read whole: no item window, only the runaway bound.
+		policy.MaxItems, policy.MaxRequests = 0, forgeBranchChangesRequests
+		pageCap = forgeBranchChangesRequests
+	}
+	res, err := pager.Walk(context.Background(), policy,
+		func(n ghListChangeNode) string { return strconv.Itoa(n.Number) }, fetch)
 	if err != nil {
 		return nil, ghPagedReadErr("list-changes", err)
 	}
-	out := &ChangeList{PageCap: forgeListChangesWindow / forgeListChangesPage, Incomplete: res.Truncated}
+	out := &ChangeList{PageCap: pageCap, Incomplete: res.Truncated}
 	for _, n := range res.Items {
 		ref := ChangeRef{
 			Number: n.Number, State: strings.ToUpper(n.State), HeadSHA: n.HeadRefOid,
