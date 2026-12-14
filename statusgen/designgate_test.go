@@ -210,6 +210,24 @@ func TestDesignGateRegisterShape(t *testing.T) {
 		}
 	})
 
+	// regression: #2282 — the documented public placeholder human:<name> stays
+	// accepted (its authority is the ruling link), and only that exact literal does.
+	t.Run("PlaceholderDecidedByOnly", func(t *testing.T) {
+		cases := map[string]bool{
+			"human:<name>":  false,
+			"human:<bob>":   true,
+			"human:<name>x": true,
+			"human:-name":   true,
+		}
+		for v, wantFlag := range cases {
+			root := t.TempDir()
+			write(t, root, "DR-placeholder.md", "---\nid: DR-placeholder\ndate: \"2026-09-10\"\ntitle: t\nconsequence: major\ndecided-by: \""+v+"\"\nalternatives: [\"a\"]\naccepted: [\"c\"]\n---\nbody\n")
+			if got := hasProblem(decisionRegisterProblems(root), "decided-by", "must name a human"); got != wantFlag {
+				t.Errorf("decided-by %q flagged=%v, want %v", v, got, wantFlag)
+			}
+		}
+	})
+
 	t.Run("NoAlternativesFlagged", func(t *testing.T) {
 		root := t.TempDir()
 		write(t, root, "DR-no-alternatives.md", "---\nid: DR-no-alternatives\ndate: \"2026-09-10\"\ntitle: t\nconsequence: major\ndecided-by: \"human:ada\"\nalternatives: []\naccepted: [\"c\"]\n---\nbody\n")
