@@ -3136,7 +3136,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// the tracking checkout and bound to the binding, but never with
 	// --fail-first, as protected container execution already refuses it.
 	if *transitionRecord != "" && admittedHome != "" && *failFirstMode {
-		fmt.Fprintln(stderr, "statusgen verifyrun: --acceptance-record under cross-repository admission cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --acceptance-record under cross-repository admission cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 		return verifyrunExitCouldNot
 	}
 	if *inContainer {
@@ -3223,13 +3223,13 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	} else if *transitionRecord != "" && admittedHome != "" {
 		binding, err := checkBinding(admissionCheck)
 		if err != nil {
-			fmt.Fprintln(stderr, "statusgen verifyrun: cross-repository transition admission refused; no row ran:", err)
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: cross-repository transition admission refused; no row ran:", err)
 			return verifyrunExitCouldNot
 		}
 		var why string
 		protectedExecution, transitionDescriptor, transitionRun, why = planCrossRepoAcceptance(binding, admittedHome, path, verify, evidence, *transitionRecord)
 		if why != "" {
-			fmt.Fprintln(stderr, why)
+			_, _ = fmt.Fprintln(stderr, why)
 			return verifyrunExitCouldNot
 		}
 	} else if *transitionRecord != "" {

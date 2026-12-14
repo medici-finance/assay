@@ -164,7 +164,7 @@ func (x crossTransFixture) editReceipt(t *testing.T, edit func(*bracketReceipt))
 // brief is unchanged.
 func (x crossTransFixture) assertNoRow(t *testing.T, before string) {
 	t.Helper()
-	x.containerFixture.assertNothingRan(t, before)
+	x.assertNothingRan(t, before)
 	if _, err := os.Stat(x.homeRan); err == nil {
 		t.Fatal("a Verify row ran in the deliverable home although the run was refused")
 	}

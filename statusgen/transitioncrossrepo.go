@@ -98,22 +98,28 @@ func crossRepoBriefDigestProblem(b attestation.Binding, brief string) error {
 // crossRepoTrackingProblem checks the tracking checkout that holds brief: the
 // brief's repository-relative path there is the binding's Brief, and the
 // checkout is clean at the binding's TrackingSource.
+//
+// The tracking checkout is the brief's resolved path with the bound Brief
+// removed from its end, and it must be a repository root. It is derived from
+// the binding rather than asked of Git, so admission adds no native Git
+// seam caller (statusgen/git-launches.json). acceptanceStep still resolves
+// the brief's repository top during planning and refuses, before any forge
+// read, when the brief's path there is not binding.Brief
+// (crossRepoApprovalRepo), so a brief inside a nested repository is refused
+// there.
 func crossRepoTrackingProblem(b attestation.Binding, brief string) error {
-	topRaw, err := provenanceRepoTop(filepath.Dir(brief))
-	if err != nil {
-		return fmt.Errorf("cross-repository transition admission cannot resolve the tracking checkout: %w", err)
-	}
-	top, err := filepath.EvalSymlinks(strings.TrimSpace(topRaw))
-	if err != nil {
-		return fmt.Errorf("cross-repository transition admission cannot resolve the tracking checkout: %w", err)
-	}
 	canonical, err := filepath.EvalSymlinks(brief)
 	if err != nil {
 		return fmt.Errorf("cross-repository transition admission cannot resolve the brief: %w", err)
 	}
-	rel, err := filepath.Rel(top, canonical)
-	if err != nil || !filepath.IsLocal(rel) || filepath.ToSlash(rel) != b.Brief {
+	suffix := "/" + b.Brief
+	slashed := filepath.ToSlash(canonical)
+	if b.Brief == "" || !strings.HasSuffix(slashed, suffix) {
 		return fmt.Errorf("the brief's path in the tracking checkout is not the bound brief %s", b.Brief)
+	}
+	top := filepath.FromSlash(strings.TrimSuffix(slashed, suffix))
+	if _, err := os.Lstat(filepath.Join(top, ".git")); err != nil {
+		return fmt.Errorf("the brief's path in the tracking checkout is not the bound brief %s: %s is not a repository root", b.Brief, top)
 	}
 	full, ok := (coverageRepo{root: top}).ResolveCommit("HEAD")
 	if !ok || !isObjectID(full) || strings.Contains(treeSHA(top), "+") {
