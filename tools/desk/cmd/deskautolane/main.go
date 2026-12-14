@@ -66,7 +66,8 @@ merge      Evaluates, in a pinned order, every condition a lane merge must pass.
            writes NOTHING: it prints "dry-run: would merge ..." or "dry-run: would eject: ..."
            and stops. Without --dry-run a failing category or score EJECTS (as recompute
            does), and a PR that passes every condition is refused at merge-write: this
-           release carries no merge mutation.
+           release carries no merge mutation. A description line "Hold-until: #<number>" holds
+           the merge until that PR of the same repository has merged (condition hold-until).
 
 The lane is CLOSED unless the four required ASSAY_AUTOAPPROVE_* roster keys are set, and every write
 is refused until the enactment gate holds: R-8's Sign-off line in the rulings register

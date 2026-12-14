@@ -1561,9 +1561,10 @@ func TestForeignRepoRefused(t *testing.T) {
 // rule that the check-only-CR exemption must decide first, so an operator rejected for a
 // non-CI reason is not sent to the CI gate. It was edited again to ADD not-reverted (#6253
 // review F2) right before head-stable, which stays last. And again to ADD authoring-stamp
-// (#6855) right after model-floor, whose label timeline it shares.
+// (#6855) right after model-floor, whose label timeline it shares. And to ADD hold-until (#8391)
+// right after pr-open-draft, whose body read answers it before anything else is bought.
 func TestConditionListIsTheDocumentedContract(t *testing.T) {
-	want := []string{"caller-role", "app-token", "pr-open-draft", "mergeable", "reviewer-approved",
+	want := []string{"caller-role", "app-token", "pr-open-draft", "hold-until", "mergeable", "reviewer-approved",
 		"checks-green", "desk-decided", "model-floor", "authoring-stamp", "security-verdict", "lifecycle-preflight", "not-reverted", "head-stable"}
 	if len(flipConditions) != len(want) {
 		t.Fatalf("flipConditions has %d entries, want %d", len(flipConditions), len(want))

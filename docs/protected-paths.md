@@ -71,11 +71,14 @@ flag is accepted and changes nothing. `--kind issue` is refused (exit 5): an iss
   transition, never at the ready-flip. `deskflip`'s own conditions are unchanged; see
   `tools/desk/cmd/deskflip`'s test suite, which this brief adds no new case to (there is
   nothing there to change).
-- The `## Verify`-table detection (condition 1's first bullet) is a best-effort heuristic
-  over the diff text, not a byte-exact section parse — see the doc comment on
-  `verifySectionTouched` in `tools/desk/cmd/deskpathguard/verifysection.go` for its bound.
-  The lower layer that does not share this approximation is verify-desk's merge-base
-  re-derivation, next.
+- The `## Verify`-table detection (condition 1's first bullet) starts from the diff text:
+  `verifyDiff` in `tools/desk/cmd/deskpathguard/verifysection.go` reads each hunk's heading
+  context. An edit it cannot place in or out of the section is settled by `resolveBriefs` in
+  `verifycomparison.go`, which reads the brief at the change's base and head commits and
+  clears it only when the whole `## Verify` section text is identical at both, so a Shell or
+  Env cell edit still counts. An unreadable file or table stays protected, and each compared
+  brief prints a `verify-comparison:` line with its outcome. The lower layer is verify-desk's
+  merge-base re-derivation, next.
 
 ## The re-derivation step (verify-desk)
 
