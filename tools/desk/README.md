@@ -5172,10 +5172,9 @@ deskdigest --all-repos --post --digest-repo <owner/repo>   # create-or-update th
            [--rulings <path>] [--now <RFC3339>] [--week 2026-W33]
 ```
 
-The read scope is **chosen, never defaulted**: pass `--repos <owner/repo,…>` to name the repos,
-or `--all-repos` to read the roster's whole scan scope. A bare run reads nothing and refuses,
-for the same reason `--post` refuses to default its write target — a probe that picks its own
-targets is a probe nobody aimed.
+Choose repositories from the roster’s `ASSAY_SCAN_REPOS` with `--repos <owner/repo,…>`,
+or use `--all-repos` for the whole list. Each supplied name must match a scan entry exactly.
+A bare run or a list containing an unlisted repository stops before any forge read.
 
 ### Three invariants, and they are why it exists
 

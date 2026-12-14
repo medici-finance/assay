@@ -144,15 +144,19 @@ func cmdCheck(args []string, out io.Writer) error {
 	var entries []FileEntry
 	if cerr == nil {
 		for _, f := range changed {
-			// A rename touches both paths. The diff identifies the hunks for
-			// either side by the destination, even when only the source is a brief.
+			// A brief moved out of the tree loses its entire table, even
+			// when the rename has no edited lines. Match either name once.
+			touched := isBriefPath(f.PreviousFilename) && !isBriefPath(f.Filename)
+			if isBriefPath(f.Filename) {
+				touched = verifySectionTouched(diffText, f.Filename, f.PreviousFilename)
+			}
 			for i, path := range []string{f.Filename, f.PreviousFilename} {
 				if path == "" || (i == 1 && path == f.Filename) {
 					continue
 				}
 				entries = append(entries, FileEntry{
 					Path:                 path,
-					VerifySectionTouched: isBriefPath(path) && verifySectionTouched(diffText, f.Filename),
+					VerifySectionTouched: isBriefPath(path) && touched,
 				})
 			}
 		}
