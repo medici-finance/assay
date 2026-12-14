@@ -1352,7 +1352,7 @@ func corroborateStampsRuled(stamps []stamp, data *ghPRData, repo string, pr int,
 					Stamp:    s,
 					Verdict:  verdictCorroborated,
 					Login:    login,
-					Evidence: fmt.Sprintf("APPROVED review by %s: %s", login, reviewURL(repo, pr, r)),
+					Evidence: fmt.Sprintf("APPROVED review by %s: %s", scanShownMapped(login), reviewURL(repo, pr, r)),
 				})
 				goto nextStamp
 			}
@@ -1364,7 +1364,7 @@ func corroborateStampsRuled(stamps []stamp, data *ghPRData, repo string, pr int,
 						Stamp:    s,
 						Verdict:  verdictCorroborated,
 						Login:    login,
-						Evidence: fmt.Sprintf("approval comment by %s: %s", login, c.URL),
+						Evidence: fmt.Sprintf("approval comment by %s: %s", scanShownMapped(login), c.URL),
 					})
 					goto nextStamp
 				}
@@ -1393,7 +1393,7 @@ func corroborateStampsRuled(stamps []stamp, data *ghPRData, repo string, pr int,
 			Stamp:    s,
 			Verdict:  verdictMissing,
 			Login:    login,
-			Evidence: fmt.Sprintf("no APPROVED review or explicit approval comment from %s on PR #%d", login, pr),
+			Evidence: fmt.Sprintf("no APPROVED review or explicit approval comment from %s on PR #%d", scanShownMapped(login), pr),
 		})
 	nextStamp:
 	}

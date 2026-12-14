@@ -48,6 +48,7 @@ func benignAdmitCases() map[string]string {
 		"digest-key-sha":        "ARG BASE_DIGEST_HEX=" + benignRand("digest-key-sha", benignLowerHex, 64),
 		"caps-key-test-name":    "make test TEST=TestBenignEntries" + "AreBoundedByRefusals",
 		"pgp-recipient":         "creation_rules:\n  - pgp: " + benignRand("pgp-recipient", benignUpperHex, 40) + "\n",
+		"cnpg-wait-line":        "\tk -n \"$NS\" wait --" + cnpgWaitFlag + cnpgWaitCond + " \"clusters.postgresql.cnpg.io/$CLUSTER\" --timeout=300s",
 	}
 }
 
@@ -68,6 +69,10 @@ func benignBoundCases() map[string]string {
 		"credential-key-sha":   "SIGNING_SEC" + "RET_SHA=" + benignRand("credential-key-sha", benignLowerHex, 64),
 		"credential-key-ident": "DB_PA" + "SS=TestBenignEntries" + "AreBoundedByRefusals",
 		"upper-hex-unnamed":    "value " + benignRand("upper-hex-unnamed", benignUpperHex, 40),
+		"cnpg-other-condition": "wait --" + cnpgWaitFlag + benignRand("cnpg-other-condition", benignBase62, 24),
+		"cnpg-glued-token":     "wait --" + cnpgWaitFlag + cnpgWaitCond + "-" + benignRand("cnpg-glued-token", benignBase62, 8),
+		"cnpg-no-dashes":       "wait '-" + cnpgWaitFlag + cnpgWaitCond,
+		"cnpg-glued-front":     "wait x--" + cnpgWaitFlag + cnpgWaitCond,
 	}
 }
 

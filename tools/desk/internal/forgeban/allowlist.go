@@ -166,6 +166,10 @@ var UnresolvedArgv = []Allowance{
 			"registers only that existing exec site; resolved forge calls and other unresolved sites " +
 			"retain their independent refusals.",
 	},
+	{
+		Key:    "internal/confinement/command.go::Scope.Command::<unresolved>",
+		Reason: "LookPath resolves a local payload before constructing the platform sandbox arguments. The lookup starts no process and does not certify the payload.",
+	},
 	{Key: "cmd/cellctl/comms_init.go::Cell.initComms::<unresolved>", Reason: "The Codex executable resolved from PATH is hashed and queried with --version to pin the contained reader. It is a local harness version probe, not a forge CLI; no inference or authentication command is invoked."},
 	{
 		Key: "cmd/cellctl/hotfix.go::hotfixRunTimeout::<unresolved>",
@@ -176,11 +180,22 @@ var UnresolvedArgv = []Allowance{
 			"environment. It registers the blind spot and grants no forge permit.",
 	},
 	{
+		Key: "cmd/deskevidence/statusgen.go::statusgenAudit::<unresolved>",
+		Reason: "statusgenAudit runs a fixed set of closure audits through statusgen. InstalledTool " +
+			"verifies the installed statusgen path before launch. Only an explicitly permitted audit " +
+			"can receive a verifier credential. The executable is statusgen and needs no forge CLI permit.",
+	},
+	{
+		Key: "cmd/deskrebaseline/facts.go::gitOutput::<unresolved>",
+		Reason: "gitOutput reads local history using /usr/bin/git verified by SystemGit. Its environment " +
+			"disables lazy fetching and all transport protocols. This local Git command needs no forge CLI permit.",
+	},
+	{
 		Key: "internal/deskkit/hotfixself.go::pinnedVersionReal::<unresolved>",
-		Reason: "a hotfix binary's start-up check runs the pinned install's own --version to read its tag. " +
-			"argv[0] is the pinned fallback path the shim handed over, a desk binary in the root-owned " +
-			"install directory, not a forge CLI; the child gets the caller's environment minus the " +
-			"fallback variable. It registers the blind spot and grants no forge permit.",
+		Reason: "the hotfix startup check runs the pinned desk binary with --version after checking its " +
+			"ownership and manifest digest. The probe receives only the fixed desk PATH. A subsequent " +
+			"fallback uses DeskChildEnv after removing the fallback, overlay and bin directory variables. " +
+			"Neither step invokes a forge CLI.",
 	},
 	{
 		Key: "internal/deskkit/hotfixexec_windows.go::hotfixExecFallback::<unresolved>",
@@ -250,6 +265,14 @@ var UnresolvedArgv = []Allowance{
 			"is trusted host code that owns its own runtime custody.",
 	},
 	{
+		Key: "cmd/cellctl/peer.go::Cell.peerEffectiveGitConfig::<unresolved>",
+		Reason: "runs `git config --list --show-scope --show-origin -z` with the real git found on PATH " +
+			"past the peer cell's own git wrapper, under the composed window environment, outside any " +
+			"repository and inside CELL_REPO and each CELL_ROOTS checkout, to read which config files, " +
+			"credential helpers and credential-bearing keys the window's git would load (#5877). It " +
+			"reads local config only; it is not a forge CLI and reaches no network.",
+	},
+	{
 		Key: "cmd/cellctl/cursor.go::cursorHeadlessPreflight::<unresolved>",
 		Reason: "runs the Cursor agent executable with --help under a five-second deadline to verify " +
 			"its documented noninteractive permission flags. Production passes agent; tests pass a " +
@@ -278,6 +301,30 @@ var UnresolvedArgv = []Allowance{
 		Key: "cmd/cellctl/env.go::scrubbedHarnessPath::<unresolved>",
 		Reason: "exec.LookPath of the harness name (claude|codex) to pin its directory into a scrubbed " +
 			"cell's composed PATH; presence probe, launches nothing.",
+	},
+	{
+		Key:    "cmd/cellctl/check.go::Cell.checkScrubbed::<unresolved>",
+		Reason: "The platform sandbox runs the local Claude version check inside the cell home. The launcher path depends on the operating system.",
+	},
+	{
+		Key:    "cmd/cellctl/confinement.go::Cell.checkIsolation::<unresolved>",
+		Reason: "The platform sandbox runs /usr/bin/true to check local isolation before launching a session. No forge is contacted.",
+	},
+	{
+		Key: "cmd/cellctl/check.go::Cell.codexProbeCtx::<unresolved>",
+		Reason: "runs the local Codex harness (argv[0] is `codex`) for `cellctl check`'s Codex rows on a " +
+			"house or k8s cell, in the checker's own environment; a harness probe, not a forge CLI.",
+	},
+	{
+		Key: "cmd/cellctl/check.go::codexCmdOn::<unresolved>",
+		Reason: "runs the local Codex harness (argv[0] is its path resolved on a scrubbed cell's " +
+			"composed PATH by lookPathIn) for `cellctl check`'s Codex rows; a harness probe, " +
+			"not a forge CLI.",
+	},
+	{
+		Key: "cmd/cellctl/check.go::lookPathIn::<unresolved>",
+		Reason: "exec.LookPath of the harness name (codex) joined onto each absolute entry of a scrubbed " +
+			"cell's composed PATH, to resolve the binary `check` runs; presence probe, launches nothing.",
 	},
 	{
 		Key: "cmd/cellctl/lifecycle.go::Cell.liveClaims::<unresolved>",

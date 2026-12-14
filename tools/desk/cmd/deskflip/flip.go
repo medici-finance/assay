@@ -17,18 +17,19 @@ const toolName = "deskflip"
 // caller (a loop, a runbook, a human reading the line) keys on it. A name that drifts
 // breaks every consumer, so these are constants.
 const (
-	condCallerRole       = "caller-role"
-	condAppToken         = "app-token"
-	condPROpenDraft      = "pr-open-draft"
-	condModelFloor       = "model-floor"
-	condAuthoringStamp   = deskkit.AuthoringStampCondition
-	condReviewerApproved = "reviewer-approved"
-	condChecksGreen      = "checks-green"
-	condMergeable        = "mergeable"
-	condSecurityVerdict  = "security-verdict"
-	condDeskDecided      = deskkit.DeskDecidedCondition
-	condNotReverted      = "not-reverted"
-	condHeadStable       = "head-stable"
+	condCallerRole         = "caller-role"
+	condAppToken           = "app-token"
+	condPROpenDraft        = "pr-open-draft"
+	condModelFloor         = "model-floor"
+	condAuthoringStamp     = deskkit.AuthoringStampCondition
+	condReviewerApproved   = "reviewer-approved"
+	condChecksGreen        = "checks-green"
+	condMergeable          = "mergeable"
+	condSecurityVerdict    = "security-verdict"
+	condLifecyclePreflight = "lifecycle-preflight"
+	condDeskDecided        = deskkit.DeskDecidedCondition
+	condNotReverted        = "not-reverted"
+	condHeadStable         = "head-stable"
 )
 
 // flipConditions is the ordered condition list, pinned by a test so a condition cannot be
@@ -109,6 +110,7 @@ var flipConditions = []string{
 	condModelFloor,
 	condAuthoringStamp,
 	condSecurityVerdict,
+	condLifecyclePreflight,
 	condNotReverted,
 	condHeadStable,
 }
@@ -117,7 +119,7 @@ var flipConditions = []string{
 // review. The flip stays with the desk that watched the review — a flip issued by a
 // session that did not watch it is a flip whose preconditions nobody was tracking as they
 // changed.
-const flipRole = "pr-review-desk"
+const flipRole = "review-desk"
 
 // reviewerRole is the roster role whose App verdict governs the correctness gate. The
 // login itself is NEVER a literal here: it is read from the roster binding, so a
@@ -391,7 +393,7 @@ func flip(o flipOpts) error {
 		//   required set EMPTY      → nothing gates the merge on a check, so the absent rollup
 		//                             is everything there will ever be — GREEN.
 		//   could-not-read the set  → fail CLOSED: refuse rather than assume none required.
-		required, rerr := readRequiredChecks(o, fg, fr, pr.BaseRef, head)
+		required, rerr := readRequiredChecks(o, fg, fr, condChecksGreen, pr.BaseRef, head)
 		if rerr != nil {
 			return rerr
 		}
@@ -418,7 +420,7 @@ func flip(o flipOpts) error {
 		// the flip cross-checks that every branch-protection-required context is PRESENT in the
 		// rollup and refuses when one is missing — the same three-state contract the empty-rollup
 		// arm above applies, extended to a rollup that is non-empty but incomplete.
-		required, rerr := readRequiredChecks(o, fg, fr, pr.BaseRef, head)
+		required, rerr := readRequiredChecks(o, fg, fr, condChecksGreen, pr.BaseRef, head)
 		if rerr != nil {
 			return rerr
 		}
@@ -468,7 +470,7 @@ func flip(o flipOpts) error {
 	// before it leaves draft: `--stamp-only` refuses a merged change, so a stamp missing at
 	// merge can never land. Reads the SAME timeline model-floor just read, plus the record.
 	readRecord := onceWorkerRecord(fg)
-	if err := checkAuthoringStamp(o, fr, pr.Body, stampTimelineOf(pr.Labels, events), readRecord); err != nil {
+	if err := checkAuthoringStamp(o, fr, pr.HeadRef, pr.Body, stampTimelineOf(pr.Labels, events), readRecord); err != nil {
 		return err
 	}
 
@@ -486,6 +488,31 @@ func flip(o flipOpts) error {
 		return err
 	}
 	o.say("%s OK: %d changed file(s) read", condSecurityVerdict, len(files))
+
+	// Adoption is read from the server, never assumed: the condition binds only where the
+	// base branch's required status checks name lifecycle-preflight. Memoized so the
+	// required set is read once for this flip.
+	var (
+		requiredRead bool
+		requiredSet  []string
+		requiredErr  error
+	)
+	requiredForLifecycle := func() ([]string, error) {
+		if !requiredRead {
+			requiredRead = true
+			requiredSet, requiredErr = readRequiredChecks(o, fg, fr, condLifecyclePreflight, pr.BaseRef, head)
+		}
+		return requiredSet, requiredErr
+	}
+	lifecycleAdopted, err := checkLifecyclePreflight(pr.Body, files, checks, head, o.pr, lifecycleSubjectReader(fg, fr), requiredForLifecycle, bodyEditedAt)
+	if err != nil {
+		return err
+	}
+	if lifecycleAdopted {
+		o.say("%s OK: delivery check succeeded at %s (check run by %s)", condLifecyclePreflight, short(head), lifecycleProducerApp)
+	} else {
+		o.say("%s OK: no Brief:/Cross-repo-brief: delivery declared, or %q does not require %s (not adopted)", condLifecyclePreflight, pr.BaseRef, condLifecyclePreflight)
+	}
 
 	if !alreadyReady {
 		if err := checkNotReverted(o, fg, fr, head); err != nil {
@@ -553,6 +580,18 @@ func flip(o flipOpts) error {
 	// desk-decided re-runs against the SAME re-read (review finding F2 on attention-budget/19's
 	// PR): an `Undeclared-desk-decision:` line posted at this head during the checks, or a body
 	// or label edited between the reads, is exactly the change this re-read exists to see.
+	// The body can acquire a delivery trailer without a head change. The check observed
+	// above judged the FIRST body; a changed body that declares (or declared) a delivery
+	// is unjudged, so refuse before any mutation. An unchanged body was judged above.
+	if body2 != pr.Body && (lifecycleDelivery(pr.Body) || lifecycleDelivery(body2)) {
+		adopted, err := lifecycleAdoptedOn(requiredForLifecycle)
+		if err != nil {
+			return err
+		}
+		if adopted {
+			return deskkit.Unverifiable(fmt.Sprintf("condition %s: the PR body changed during gating; rerun lifecycle-preflight for the current declaration", condLifecyclePreflight), nil)
+		}
+	}
 	pr2 := pr
 	pr2.Body = body2
 	pr2.Labels = labels2
@@ -561,7 +600,7 @@ func flip(o flipOpts) error {
 	}
 	// authoring-stamp re-runs against the re-read body and labels: a stamp removed, or a body
 	// line edited, between the reads moves no head. The record read is reused, not repeated.
-	if err := checkAuthoringStamp(o, fr, body2, stampTimelineOf(labels2, events), readRecord); err != nil {
+	if err := checkAuthoringStamp(o, fr, pr.HeadRef, body2, stampTimelineOf(labels2, events), readRecord); err != nil {
 		return err
 	}
 	o.say("%s OK: still %s, and the verdicts at that head are unchanged", condHeadStable, short(head))
@@ -859,9 +898,9 @@ func onceWorkerRecord(fg deskkit.Forge) deskkit.WorkerRecordReader {
 // checkAuthoringStamp is the authoring-stamp condition (#6855), decided by the ONE shared
 // implementation `deskpost ready` also calls (deskkit.AuthoringStampGate), so the two flip
 // verbs cannot drift. A refusal names the condition and carries the exact `--stamp-only` line.
-func checkAuthoringStamp(o flipOpts, fr deskkit.ForgeRepo, body string, tl deskkit.StampTimeline,
+func checkAuthoringStamp(o flipOpts, fr deskkit.ForgeRepo, headRef, body string, tl deskkit.StampTimeline,
 	read deskkit.WorkerRecordReader) error {
-	msg, err := deskkit.AuthoringStampGate(fr, o.pr, body, tl, read)
+	msg, err := deskkit.AuthoringStampGate(fr, o.pr, headRef, body, tl, read)
 	if err != nil {
 		return err
 	}
@@ -1383,6 +1422,15 @@ type liveBodyRead struct {
 // forge reports no edit. It is NOT memoized: the pre-mutation re-check must see an edit made
 // after the first read, and the read only happens when a standing CR has declared the
 // body-edit class — the common path never pays for it.
+// lifecycleSubjectReader returns the workflow-run subject read for the lifecycle condition.
+// On a forge that cannot serve it the read answers could-not-check, which that condition
+// refuses on.
+func lifecycleSubjectReader(fg deskkit.Forge, fr deskkit.ForgeRepo) lifecycleSubjectRead {
+	return func(runID string) (*deskkit.WorkflowRunSubject, error) {
+		return deskkit.ReadWorkflowRunSubject(fg, fr, deskkit.RunRef{ID: runID})
+	}
+}
+
 func bodyEditedAtReader(fg deskkit.Forge, fr deskkit.ForgeRepo, pr int) func() (string, error) {
 	return func() (string, error) {
 		tp, err := fg.PRTrustEvents(fr, pr)
@@ -1813,6 +1861,7 @@ type prInfo struct {
 	IsDraft      bool
 	Mergeable    string
 	HeadRefOid   string
+	HeadRef      string // source branch; authoring-stamp compares it with the record's (#8380)
 	BaseRef      string
 	ChangedFiles int
 	Labels       []labelInfo
@@ -1881,6 +1930,13 @@ type rollupEntry struct {
 	StartedAt   string
 	CompletedAt string
 	CreatedAt   string
+	// AppSlug is the App that created a check run (deskkit.CheckRun.AppSlug); "" for a
+	// status context or a forge that reports no producer. checks-green ignores it; the
+	// lifecycle-preflight condition binds its verdict to it.
+	AppSlug string
+	// RunID is the workflow run that owns a GitHub Actions check run (deskkit.CheckRun.RunID);
+	// lifecycle-preflight reads it to bind the verdict to the change it judged.
+	RunID string
 }
 
 func (e rollupEntry) label() string {
@@ -1983,6 +2039,7 @@ func readPR(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo) (prInfo, error) 
 		IsDraft:      ch.Draft,
 		Mergeable:    ch.Mergeable,
 		HeadRefOid:   ch.HeadSHA,
+		HeadRef:      ch.HeadRef,
 		BaseRef:      ch.BaseRef,
 		ChangedFiles: ch.ChangedFiles,
 		Labels:       labels,
@@ -2052,6 +2109,7 @@ func readChecks(o flipOpts, read func() (*deskkit.ChecksAtHead, error), head str
 			ID:   c.ID,
 			Name: c.Name, Status: c.Status, Conclusion: c.Conclusion,
 			StartedAt: c.StartedAt, CompletedAt: c.CompletedAt,
+			AppSlug: c.AppSlug, RunID: c.RunID,
 		})
 	}
 	return out, nil
@@ -2067,20 +2125,23 @@ func readChecks(o flipOpts, read func() (*deskkit.ChecksAtHead, error), head str
 // on the real required set rather than the roster tag is undone if "could not read it" reads
 // as "nothing required". A 404 (no protection / no required checks) is NOT an error at the
 // backend; it comes back as an empty set, which the caller reads as green.
-func readRequiredChecks(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, base, head string) ([]string, error) {
+//
+// cond names the condition the read serves (checks-green, or lifecycle-preflight's adoption
+// predicate), so a refusal sends the operator to the gate that actually asked (#4139 review A4).
+func readRequiredChecks(o flipOpts, fg deskkit.Forge, fr deskkit.ForgeRepo, cond, base, head string) ([]string, error) {
 	if strings.TrimSpace(base) == "" {
 		return nil, deskkit.Unverifiable(fmt.Sprintf(
-			"condition %s: no rollup at %s and PR #%d reports no base branch, so which branch's required "+
-				"checks would decide the absent rollup cannot be established — could-not-check is never green.",
-			condChecksGreen, short(head), o.pr), nil)
+			"condition %s: at %s PR #%d reports no base branch, so which branch's required "+
+				"checks apply cannot be established — could-not-check is never a pass.",
+			cond, short(head), o.pr), nil)
 	}
 	required, err := fg.RequiredStatusChecks(fr, base)
 	if err != nil {
 		return nil, deskkit.Unverifiable(fmt.Sprintf(
-			"condition %s: cannot read the required status checks on %q (%s) — with an absent rollup the flip "+
+			"condition %s: cannot read the required status checks on %q (%s) — the flip "+
 				"depends on knowing what is required, and a required-set that could not be read is "+
 				"could-not-check, never 'nothing required'.",
-			condChecksGreen, base, firstLine(err.Error())), err)
+			cond, base, firstLine(err.Error())), err)
 	}
 	return required, nil
 }

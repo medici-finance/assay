@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/tools/desk/internal/confinement/testfixture"
 )
 
 // runCellctlSuite runs one tools/cellctl/tests suite against a binary built from this tree, under
@@ -46,6 +48,9 @@ func runCellctlSuite(t *testing.T, suite string, tools []string, args ...string)
 		"PATH=" + strings.Join(path, string(os.PathListSeparator)),
 		"CELLCTL=" + cellctlBinary(t), "TMPDIR=" + tmp, "HOME=" + tmp, "LC_ALL=C",
 	}
+	if suite == "scrubbed-cell.test.sh" && testfixture.MissingBubblewrap(t) {
+		cmd.Env = append(cmd.Env, "CELLCTL_EXPECT_MISSING_BWRAP=1")
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "\n"+suite+": OK\n") {
 		t.Fatalf("%s %s: %v\n%s", suite, strings.Join(args, " "), err, out)
@@ -64,6 +69,16 @@ func TestHarnessShellSuite(t *testing.T) {
 	out := runCellctlSuite(t, "harness.test.sh", []string{"bash", "git"})
 	if n := strings.Count(out, "\n  ok    "); n < 40 {
 		t.Fatalf("harness.test.sh ran only %d assertions:\n%s", n, out)
+	}
+}
+
+// TestReviewDeskAliasShellSuite runs tools/cellctl/tests/review-desk-alias.test.sh against the Go
+// binary, so the retired review name stays a working alias in the binary as well as the oracle.
+func TestReviewDeskAliasShellSuite(t *testing.T) {
+	t.Parallel()
+	out := runCellctlSuite(t, "review-desk-alias.test.sh", []string{"bash", "git"})
+	if n := strings.Count(out, "\n  ok    "); n < 7 {
+		t.Fatalf("review-desk-alias.test.sh ran only %d assertions:\n%s", n, out)
 	}
 }
 

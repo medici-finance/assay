@@ -2,7 +2,7 @@
 brief: assay:assay:delivery-profiles:04
 title: "Connect the real orchestration supervisor to the selected runner"
 why: "The delivered journey must exercise the real orchestration owner. A demo-only launch controller would hide the integration work instead of proving it."
-wave: 10
+wave: 11
 depends: ["delivery-profiles/02", "graph-execution/26", "cell-api/02"]
 unblocks: ["delivery-profiles/05"]
 effort: M

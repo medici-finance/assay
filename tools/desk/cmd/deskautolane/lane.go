@@ -25,7 +25,7 @@ const (
 
 // laneLoop is the loop identity that owns the lane: the review desk, whose App is the
 // reviewer role — the identity that applies the admission label and would perform a merge.
-const laneLoop = "pr-review-desk"
+const laneLoop = "review-desk"
 
 // reviewerRole / workerRole are the roster roles the lane reads. Logins are never literals
 // here: they come from the roster's role bindings.

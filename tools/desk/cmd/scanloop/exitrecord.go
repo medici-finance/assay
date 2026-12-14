@@ -69,7 +69,10 @@ const (
 // intakeExitRoles is the CLOSED role set: the five canonical desk loop names plus `driver`, the
 // neutral token for a stamp a human wrote by hand. It is a literal here and in statusgen (which
 // cannot import deskkit); both are pinned to the schema document's "Closed role set" table.
-var intakeExitRoles = []string{"the-desk", "worker-desk", "pr-review-desk", "verify-desk", "intake-desk", "driver"}
+// `pr-review-desk`, the retired name of `review-desk`, sits after them and before `driver`: it
+// stays a member forever so a record already written with it keeps validating, and new records
+// emit `review-desk`. `driver` stays last; landRole's refusal message relies on that.
+var intakeExitRoles = []string{"the-desk", "worker-desk", "review-desk", "verify-desk", "intake-desk", "pr-review-desk", "driver"}
 
 // classifierKinds are the reasons classify returns. A `kind` outside them is refused.
 var classifierKinds = []string{kindNewIssue, kindUpdate, kindUnreadableState, kindNoScanTarget, kindOutsideBoundary}

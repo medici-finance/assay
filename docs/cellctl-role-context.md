@@ -17,7 +17,7 @@ cp tools/cellctl/examples/role-context.json <cell-dir>/role-context.json   # the
 cp tools/cellctl/examples/review-dispatch.md <cell-dir>/review-dispatch.md # the file it names
 cellctl set <cell> CELL_ROLE_CONTEXT=role-context.json
 cellctl check <cell>                     # what each role will start with; MISS on anything missing
-DRY_RUN=1 cellctl desk <cell> pr-review-desk
+DRY_RUN=1 cellctl desk <cell> review-desk
 ```
 
 The path is absolute or relative to the cell directory. The file is read at every launch; a
@@ -54,8 +54,8 @@ role:
 {
   "version": 1,
   "roles": {
-    "pr-review-desk": {
-      "memory_dir": "memory/pr-review-desk",
+    "review-desk": {
+      "memory_dir": "memory/review-desk",
       "agents": ["builtin:lean-reviewer"],
       "dispatch_agent": "lean-reviewer",
       "agents_off": ["general-purpose"],
@@ -198,7 +198,7 @@ so a prefix does **not** outrank a worktree `AGENTS.md`.
 A dry run prints the role's context and the flags it adds, with sizes instead of contents:
 
 ```
-[dry-run] context role=pr-review-desk source=<cell-dir>/role-context.json sha256=<digest> plugins_off=none skills_off=none memory=<cell-dir>/memory/pr-review-desk instructions=none instructions_off=none agents=lean-reviewer dispatch_agent=lean-reviewer agents_off=general-purpose tools_off=none connectors=off
+[dry-run] context role=review-desk source=<cell-dir>/role-context.json sha256=<digest> plugins_off=none skills_off=none memory=<cell-dir>/memory/review-desk instructions=none instructions_off=none agents=lean-reviewer dispatch_agent=lean-reviewer agents_off=general-purpose tools_off=none connectors=off
 [dry-run] context flags: --strict-mcp-config --agents=<640 bytes> --append-system-prompt=<262 bytes> --settings+=autoMemoryDirectory,disableClaudeAiConnectors,permissions
 ```
 
@@ -206,8 +206,8 @@ A real launch that applies a context says so before the harness starts — the s
 one line for every plugin it switches off:
 
 ```
-[context] role=pr-review-desk source=<cell-dir>/role-context.json sha256=<digest> plugins_off=extras@example-market …
-[context] role=pr-review-desk plugins_off switches off the whole plugin extras@example-market for this window: its skills, agents, connectors, commands and hooks
+[context] role=review-desk source=<cell-dir>/role-context.json sha256=<digest> plugins_off=extras@example-market …
+[context] role=review-desk plugins_off switches off the whole plugin extras@example-market for this window: its skills, agents, connectors, commands and hooks
 ```
 
 For a Codex role the flags line reads `-c developer_instructions=<N bytes>`.
@@ -221,7 +221,7 @@ nothing declared; starts with the cell-wide context` — then one row per `dispa
 kit, with the file's resolved path, size and sha256:
 
 ```
-ok    role context: pr-review-desk dispatch_instructions kit=review path=<cell-dir>/review-dispatch.md size=<bytes> sha256=<digest>
+ok    role context: review-desk dispatch_instructions kit=review path=<cell-dir>/review-dispatch.md size=<bytes> sha256=<digest>
 ```
 
 It warns when:

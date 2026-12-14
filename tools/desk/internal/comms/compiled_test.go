@@ -161,3 +161,27 @@ func TestReservedVerbGrepControl(t *testing.T) {
 		}
 	}
 }
+
+// TestLaneACLFoldsRetiredReviewName — the review desk's retired name `pr-review-desk` is the same
+// lane role as `review-desk`: it may message its within-cell peers in both directions, and a
+// message between the two spellings is a refused self-message.
+func TestLaneACLFoldsRetiredReviewName(t *testing.T) {
+	acl := Compiled()
+	if !acl.Allow("cell-a", "pr-review-desk", "handoff", "cell-a", "worker-desk") {
+		t.Error("pr-review-desk -> worker-desk handoff refused; the retired name must keep its lane")
+	}
+	if !acl.Allow("cell-a", "worker-desk", "handoff", "cell-a", "pr-review-desk") {
+		t.Error("worker-desk -> pr-review-desk handoff refused")
+	}
+	if !acl.Allow("cell-a", "review-desk", "notify", "cell-a", "verify-desk") {
+		t.Error("review-desk -> verify-desk notify refused")
+	}
+	for _, pair := range [][2]string{{"review-desk", "pr-review-desk"}, {"pr-review-desk", "review-desk"}, {"pr-review-desk", "pr-review-desk"}} {
+		if acl.Allow("cell-a", pair[0], "handoff", "cell-a", pair[1]) {
+			t.Errorf("%s -> %s allowed; the two spellings are one role and a role may not message itself", pair[0], pair[1])
+		}
+	}
+	if acl.Allow("cell-a", "reviewer-desk", "handoff", "cell-a", "worker-desk") {
+		t.Error("an unknown role was admitted")
+	}
+}

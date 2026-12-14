@@ -121,6 +121,8 @@ func buildEnvKeys() []envKey {
 			desc: "Age past which managed task scratch is swept, as a duration."},
 		{key: "CELL_SCRATCH_MAX_BYTES", class: envMachine, group: envGroupCache, def: "268435456",
 			desc: "Total size past which managed task scratch is swept oldest first, in bytes (256 MiB)."},
+		{key: "CELL_SCRATCH_ACK_ON_CLOSE", class: envMachine, group: envGroupCache, def: "on",
+			desc: "Acknowledge a desk session's managed scratch when it exits 0, so the next sweep reclaims it instead of waiting out the 24h handoff grace: on or off."},
 		{key: "CELL_SCRATCH_SWEEP_INTERVAL", class: envMachine, group: envGroupCache, def: "6h",
 			desc: "How often a running desk supervisor sweeps managed task scratch, as a duration of at least 1m; 0 turns it off."},
 

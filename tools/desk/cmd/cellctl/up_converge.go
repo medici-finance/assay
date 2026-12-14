@@ -176,6 +176,7 @@ func (c *Cell) upTargets(requested []string, noTheDesk bool) []string {
 	}
 	want := map[string]bool{}
 	for _, r := range requested {
+		r = normalizeRole(r) // a retired role name (pr-review-desk) selects its renamed window
 		if !valueIn(r, all) {
 			die("up: --role %s is not a role of cell '%s' (roles: %s)", r, c.Name, strings.Join(all, " "))
 		}
@@ -331,7 +332,7 @@ func (c *Cell) convergeRoles(probes []upProbe, reconciled map[string]bool, gate 
 				rows = append(rows, upRow{Role: p.Role, State: upStateFailed, Detail: firstOutLine(err.Error())})
 				continue
 			}
-			if sched == "" && c.Kind == "house" {
+			if sched == "" && c.houseMechanics() {
 				// The lease holder now running in the window completes the role's surface receipt.
 				c.bindSurface(p.Role)
 			}
@@ -453,7 +454,7 @@ func (c *Cell) upActions(probes []upProbe, comms *reconcileEntry) (actions []cel
 // upPlan is `up --plan [--json]`: one plan for the whole cell, or an ok result saying there is
 // nothing stale to plan. It changes nothing but the plan store.
 func upPlan(cmd *cobra.Command, c *Cell, roles []string) {
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		die("up: --plan is for house cells; '%s' is a %s cell", c.Name, c.Kind)
 	}
 	commsCfg, err := c.loadDeskComms()

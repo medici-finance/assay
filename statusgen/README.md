@@ -169,11 +169,14 @@ witness behind one or more Verify rows is a hard PROBLEM, one line per stream.
 **0** nothing was disproved · **1** a routing claim is contradicted by the diff ·
 **2** COULD-NOT-CHECK — the diff could not be taken, or `--brief` named a brief this
 diff carries no evidence about (the post-merge re-run). "Could not check" never
-renders as "checked clean". Only entries this branch itself wrote are judged: one
-unchanged since the merge-base was claimed by an earlier branch and reads
-`UNCHECKED`, so touching a merged brief for any other reason cannot red-gate it.
-To re-corroborate a merged brief, hand it the diff that made the claims —
-`git checkout M^2 && … --base $(git merge-base M^1 M^2)` for its merge commit `M`.
+renders as "checked clean". Branch mode reports entries unchanged since the
+merge-base as `UNCHECKED`. Delivery mode checks those claims against the
+original change.
+For same-repository post-merge rows, run `verifyrun --fail-first --delivering-commit <landed-sha>`
+with the brief path. Use `--consumers --brief <id> --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"`
+in the row to check the delivery against its first parent.
+See [consumer delivery checks](../docs/consumer-delivery-checks.md) for fail-first guards,
+exact summary counts and the fallback for bare commands.
 
 Omit `--root` to default to `.` (run from the target repo's root instead of
 passing the flag).
@@ -219,6 +222,22 @@ require separate source history and are outside this comparison.
 
 The output is advisory. No Verify rows run, and the command grants no closure
 credit. Omit `--json` for a text report.
+
+### Preview a prospective delivery binding
+
+`statusgen delivery-bind --dry-run --brief STREAM/NN --pr NUMBER --delivery SHA`
+checks one GitHub merge against checkout `HEAD` and the checkout's `origin/main`
+tip. Use `--root DIR` to name a checkout and supply an authorized `GH_TOKEN` for
+the forge reads. The command uses the existing PR attribution and exact-head
+review checks. It reads the brief's version and Verify table from the delivered
+tree, and reports the declared paths shared by the PR and the landed diff.
+It handles two-parent merges and one-parent landings of single-commit PRs. A
+one-parent landing of a multi-commit PR needs an independently recorded main
+tip from before the integration to distinguish squash from rebase.
+
+The JSON is a preview. The protected tag writer and binding admission for
+closeout will consume the corroborated fields after their own checks. The
+command creates no ref, allows no historical backfill, and grants no credit.
 
 ### `reconcile` — derive lifecycle state from PRs, witnesses and approvals
 
@@ -941,6 +960,52 @@ pull request, and on push to `main` regenerates and commits `STATUS.md`
 self-triggering loop). Adopters wiring this into their own repo should copy
 the workflow and adjust the `docs/streams/**` path filters if their stream
 docs live elsewhere.
+
+### Prospective delivery lifecycle check
+
+`statusgen lifecycle-preflight --root <PR-merge-checkout> --repo owner/name --pr N --expected-head <40-character-PR-head-SHA> [--base-rev <commit>] --json`
+
+This read-only GitHub check tests the lifecycle transition an implementation PR
+would establish before it merges. It reads the authoritative PR body and complete
+changed-file list, then evaluates only its `Brief:` delivery edges using the same
+authoring/Evidence classifier, structured `delivery:` partial declarations and
+in-memory lint hold as reconciliation. `Authors:` and `Issue:` carriers create no
+implementation edge. Partial deliveries keep `to` equal to `from`: the check proposes no implementation
+transition for them. Every declared brief, including a partial delivery, requires a
+readable complete file list. An unresolved partial claim,
+unreadable input, missing brief/board row, or changed head cannot pass.
+
+A full delivery is evaluated prospectively at `implemented`, even if the board
+still says `todo`. The human decision gate uses its existing two-layer evaluator
+with its base layer and the alias registry (`docs/streams/graph-repos.yaml`) read
+as committed at the judged base, never from the tree under judgment, so a delivery
+cannot downgrade its own brief's gate or widen which markers rule on it. The
+judged base is `--base-rev` when given; otherwise `--root` must be the PR merge
+checkout (`HEAD^2` equal to `--expected-head`) and the base is `HEAD^1`. Any other
+root is could-not-check. Any `Cross-repo-brief:` carrier, alone or beside a
+`Brief:`, is could-not-check (the maintainer lane in docs/lifecycle-preflight.md), as is a delivering brief that cites a `design:` record while its
+`authored:` date does not parse;
+a referenced risk-gated design record uses the existing register validator, and a
+present ruling URL uses the existing network ruling resolver. Optional ruling URLs
+remain optional under the existing PR-anchor policy. The tool neither approves a
+design nor advances verification or writes a generated board. Its human-authority
+reads confirm provenance, with the same limitations as `--decision-gate` and
+`--corroborate`; review still judges whether a recorded design reflects the ruling.
+
+JSON schema `lifecycle-preflight-v1` returns `repo`, `pr`, `headSha`, `lookedAt`,
+`passed`, `briefs` (each with `id`, `classification`, `from`, `to`, and any
+`problems`), and an optional `reason`. Classifications are `delivery`, `partial`,
+and `authoring-or-evidence`. Exit codes: **0** admitted or genuinely exempt,
+**1** lifecycle refusal, **2** invalid arguments, **3** could-not-check. Consumers
+must require exit 0 and the expected repository, PR and immutable head, never infer
+success from an empty list. Authentication is read-only through `GITHUB_TOKEN` or
+`--token-file`; roster human-login configuration follows existing network modes.
+
+CI must run a trusted checker against a materialized tree for that PR head (or its
+merge with the intended base), and keep the head-bound check result required for
+merge. Do not execute PR-authored checker code with forge credentials. `deskflip`
+consumes the current-head `lifecycle-preflight` check result rather than copying
+lifecycle policy into desk tooling.
 
 ### CI rate-limit recovery
 

@@ -343,5 +343,45 @@ RISK-VALUE: NAMED, NOT DERIVED — max-age-days = 45 @ freshness.yaml:53 — a r
 
 **VERIFY: FAIL** — 3 of 4 rows pass (1, 2, 4, all on the witness). Row 3 fails on a hand dereference: the doc quotes no two-harness output for a shared query. Satisfying it needs a human-run live session, a recorded ruling, or a row re-baseline (#1834, OPEN). Status stays implemented.
 
+### Non-implementer verifier re-run: 2026-12-05 (UTC), verify-desk dispatched verifier (claude-opus-5-5, strong tier), merged main 9354d68a5d0cb8e26811f9d399d1569fce5c2370
+
+Runner is not the implementer. Own detached temporary worktree at the merged head. Offline envelope observed (KUBECONFIG=/dev/null); no third-party tool was downloaded, installed or executed. No PR, no push, no status flip. Admitted by deskdispatch --check-verifier (exit 0, run 7aa0d17a8a7d, brief sha256 1741ba7bcb32, tier strong) before any row ran. The execution witness below (statusgen verifyrun v1.0.98, write mode with --fail-first and --delivering-commit d73d7c9966, exit 1) ran on a clean tree at the source sha under the declared verifier Git environment; its rows and attestation line are exactly as the tool wrote them. No row is classed check:ci, so the network-off sandbox and container bracket did not apply. The brief carries no risk-bearing row, so the fail-first base run selected no row (base not-selected on every row).
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 1 | `test -f docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 2 | `grep -qiE -e identical -e degraded -e portable -e native-only docs/research/specmem-portability-spike.md` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 3 | `(dereferencing) the doc records the SAME query run from BOTH harnesses with their actual returned output quoted — proving portability was exercised, not asserted` | fail exit=2 | sha256:2b9c659c2dc3 | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+| 4 | `grep -q 'specmem-portability-spike' freshness.yaml` | pass exit=0 | sha256:e3b0c44298fc | 2026-12-05 | assay-verifier-app[bot] @ 9354d68a5d0c (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=9354d68a5d0c |
+Verification-Attestation: medici-finance/assay#8483 run=7aa0d17a8a7d0e0a397646031888b38df4c48ec2785e25baf51db9bbf5e82a68 source=9354d68a5d0cb8e26811f9d399d1569fce5c2370 brief=docs/streams/harness-portability/brief-10-specmem-portable-memory-spike.md model=claude-opus-5-5 tier=strong
+
+Ran by: non-implementer verifier on merged main
+
+Row notes (what rests on the witness, and what on a hand read; all observed 2026-12-05 by this verifier, claude-opus-5-5):
+
+- **Row 1**: expected exit 0; observed exit 0 on the witness. Hand cross-check: the findings doc is present, 177 lines, sha256 4cd77c28c8ac.
+- **Row 2**: expected exit 0; observed exit 0 on the witness. Hand cross-check, case-insensitive line counts per term: identical 8, degraded 5, portable 11, native-only 7.
+- **Row 3**: expected two harnesses' outputs for one query, both quoted and compared; observed absent, so the row fails. The witness's exit 2 is the shell refusing the prose as a command, not an observation about the doc. The observation is a hand read of the whole doc: it quotes no returned output from either harness for any query. Its header says the live cross-harness run is BLOCKED (its §7); its §8 table marks item 3 BLOCKED ("no live SpecMem server + second harness offline (§7); protocol to discharge in §6 — no fabricated output"); its §6 is a protocol for a later run, not a record of one. A live SpecMem MCP server and a second MCP-capable harness are outside this offline envelope, so this verifier could not produce the record either.
+- **Row 4**: expected exit 0; observed exit 0 on the witness. Hand cross-check: freshness.yaml line 51 registers the doc with last-reviewed "2026-08-24", max-age-days 45, upstreams empty.
+
+Findings:
+
+- **No change in the deliverable since the 2026-10-30 records.** The doc is byte-identical to the delivering change d73d7c9966 (#1814; sha256 4cd77c28c8ac). freshness.yaml changed once since, in f6871f41e3 (2026-12-01), which moved the review dates of two other entries (the Codex and Claude Code binding references); this item's entry at lines 51 to 54 is unchanged.
+- **The Verify table is as delivered.** Its rows were last changed by the re-home commit 527a938be9 (2026-08-26), before delivery; no row's Command or Expect was amended after delivery, so no acceptance transition is needed.
+- **Row 3 is the sole failure.** Closing it needs a human-run live two-harness session following the doc's §6 protocol, a recorded ruling that the row closes as blocked-by-design, or a re-baseline of the row by the brief author. Tracked at #1834 (OPEN, help wanted; read 2026-12-05, last updated 2026-10-14, no ruling recorded).
+- **The freshness registration remains past its clock.** last-reviewed 2026-08-24 plus max-age-days 45 makes the entry stale from 2026-10-08, fifty-eight days before this run. Not a Verify row; it needs a freshness review of the doc.
+
+Risk-bearing value enumeration (scope: the diff of d73d7c9966 for this item, meaning the findings doc and its freshness.yaml entry, plus the brief's named deliverables; nothing in scope changed since):
+
+- max-age-days = 45 @ freshness.yaml:53. If wrong, the doc is flagged stale early or late; an edit undoes it.
+- last-reviewed = "2026-08-24" @ freshness.yaml:52. If wrong, the staleness date shifts; an edit undoes it.
+- upstreams = [] @ freshness.yaml:54. If wrong, upstream changes do not invalidate the doc; an edit undoes it. The inline comment gives the reason: the SpecMem upstream is not a locally tracked clone.
+
+All three are reversible operational knobs and rank last; none is irreversible. The findings doc introduces no operational literal; its NO-GO read is a conclusion, and the brief says it informs and does not gate. Frontmatter risk is all-no.
+
+RISK-VALUE: NAMED, NOT DERIVED — max-age-days = 45 @ freshness.yaml:53 — a reversible staleness knob; all 8 max-age-days entries in freshness.yaml are 45, which is consistency, not a first-principles derivation, and none is needed for a reversible knob.
+
+**VERIFY: FAIL** — 3 of 4 rows pass (1, 2, 4, all on the witness). Row 3 fails on a hand dereference: the doc quotes no two-harness output for a shared query. Satisfying it needs a human-run live session, a recorded ruling, or a row re-baseline (#1834, OPEN). Status stays implemented.
+
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the harness-portability README table.

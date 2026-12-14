@@ -18,6 +18,36 @@
     },
     {
       "class": "test",
+      "pattern": "containers/openshell/guest.py",
+      "reason": "Image-internal test harness for forge-neutral/53 Verify row 4. The launcher sends a fixed JSON challenge on stdin. The guest runs only TestRefreshSourceReceiptFlow and accepts no CLI options."
+    },
+    {
+      "class": "library",
+      "pattern": "containers/openshell/sandbox_exec.py",
+      "reason": "Imported by pilot.py to manage the OpenShell sandbox and exchange the test observation. No standalone command."
+    },
+    {
+      "class": "test",
+      "pattern": "containers/openshell/test_guest.py",
+      "reason": "Offline unittest suite for the guest bundle and Go test event checks."
+    },
+    {
+      "class": "test",
+      "pattern": "containers/openshell/test_k8s.py",
+      "reason": "Offline release staging, Helm argument and pickup rehearsal tests."
+    },
+    {
+      "class": "test",
+      "pattern": "containers/openshell/test_pilot.py",
+      "reason": "Offline unittest suite for the pilot launcher and observation using a local guest."
+    },
+    {
+      "class": "test",
+      "pattern": "containers/openshell/test_sandbox_exec.py",
+      "reason": "Offline unittest suite for the sandbox lifecycle and result transport using a stand-in client."
+    },
+    {
+      "class": "test",
       "pattern": "containers/k8s/compatibility/qualify.sh",
       "reason": "desk-containers/32 source-checkout entrypoint for the offline five-role CLI qualification fixture; it is not installed in the release."
     },
@@ -85,6 +115,11 @@
       "class": "test",
       "pattern": "statusgen/test-role-claims.sh",
       "reason": "offline fixed-selector transport regression suite shared by PR CI and mutation qualification; never installed or released as an operator entrypoint (#3327)"
+    },
+    {
+      "class": "test",
+      "pattern": "statusgen/test-sharded.sh",
+      "reason": "test runner that splits the statusgen root package across separate go test processes over a checked disjoint partition of its top-level tests; run by CI and developers, never installed or released as an operator entrypoint (#8161)"
     },
     {
       "class": "test",
@@ -377,6 +412,11 @@
       "reason": "skill-benchmark fixture checks executed by skillbench, not by operators"
     },
     {
+      "class": "demo",
+      "pattern": "docs/proposals/verifyrun-disposable-postgres/prototype.sh",
+      "reason": "throwaway prototype for the staged design of issue #8271: run by hand inside a local --network none container per the proposal page, named by no workflow, Makefile or plugin bundle, never installed or released as an operator CLI"
+    },
+    {
       "class": "fixture",
       "pattern": "docs/vision/build_pdf.py",
       "reason": "offline publication builder for the committed vision-report PDF (issue #2489): takes no arguments, is run by hand per docs/vision/BUILD.md when the report changes, is named by no workflow, Makefile or plugin bundle, and is not an Assay operator command"
@@ -578,7 +618,7 @@
       "complexity": "simple",
       "basis": "158 LOC, ~0 verbs, ~2 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "qualgen",
@@ -635,7 +675,7 @@
       "complexity": "simple",
       "basis": "106 LOC, ~0 verbs, ~2 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "claimguard",
@@ -1994,7 +2034,7 @@
       "complexity": "simple",
       "basis": "286 LOC, ~0 verbs, ~3 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "harnessgen",
@@ -2065,7 +2105,7 @@
       "complexity": "simple",
       "basis": "128 LOC, ~0 verbs, ~4 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "metrics-harvest",
@@ -2189,7 +2229,7 @@
       "complexity": "simple",
       "basis": "287 LOC, ~0 verbs, ~1 flags at 3ad1ad83c871",
       "owner": "desktools-v2/48",
-      "state": "pending"
+      "state": "migrated"
     },
     {
       "executable": "entrypoint.sh",
@@ -2324,6 +2364,23 @@
       "parser": "POSIX sh manual flag loop",
       "complexity": "simple",
       "basis": "375 lines at desk-containers/04 round 1; composes one docker run and passes credential paths, never values",
+      "owner": "desktools-v2/57",
+      "state": "pending"
+    },
+    {
+      "executable": "pilot.py",
+      "path": "containers/openshell/pilot.py",
+      "kind": "script",
+      "module": "python3",
+      "release": "Operator launcher run from a source checkout to prepare the bundle, install a Kubernetes gateway, verify one row and rehearse pickup. Neither installed nor included in the guest image.",
+      "consumers": [
+        "containers/openshell/README.md",
+        "containers/openshell/test_k8s.py",
+        "containers/openshell/test_pilot.py"
+      ],
+      "parser": "Python argparse",
+      "complexity": "simple",
+      "basis": "Five argparse verbs for bundle preparation, release staging, Helm installation, verification and pickup rehearsal",
       "owner": "desktools-v2/57",
       "state": "pending"
     },

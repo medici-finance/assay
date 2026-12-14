@@ -1,0 +1,43 @@
+{
+  "schema": "release-images-v1",
+  "version": "v1.2.3",
+  "source_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "repository": "example-org/example-releases",
+  "images": [
+    {
+      "name": "deskd",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/example-org/example-releases/deskd:v1.2.3@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    {
+      "name": "the-desk",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/example-org/example-releases/the-desk:v1.2.3@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "name": "intake-desk",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/example-org/example-releases/intake-desk:v1.2.3@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    {
+      "name": "worker-desk",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/example-org/example-releases/worker-desk:v1.2.3@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "name": "pr-review-desk",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/example-org/example-releases/pr-review-desk:v1.2.3@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    {
+      "name": "verify-desk",
+      "platform": "linux/amd64",
+      "ref": "ghcr.io/example-org/example-releases/verify-desk:v1.2.3@sha256:5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    {
+      "name": "verify-runner",
+      "platform": "linux/amd64,linux/arm64",
+      "ref": "ghcr.io/example-org/verify-runner:v1.2.3@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  ]
+}

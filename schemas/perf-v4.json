@@ -98,9 +98,10 @@
                         "",
                         "the-desk",
                         "worker-desk",
-                        "pr-review-desk",
+                        "review-desk",
                         "verify-desk",
-                        "intake-desk"
+                        "intake-desk",
+                        "pr-review-desk"
                       ],
                       "type": "string"
                     },

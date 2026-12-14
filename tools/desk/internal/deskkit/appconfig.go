@@ -51,6 +51,9 @@ func expandHome(p string) string {
 //
 // The App ID VALUE never appears in source — only this resolution logic does.
 func AppID(role string) (string, error) {
+	if err := cellIdentityRefusal(); err != nil {
+		return "", err
+	}
 	envName := roleEnvName(role)
 	if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
 		return v, nil
@@ -123,6 +126,9 @@ func AppEnvPrefix(appName string) string {
 // it on the App a role is BOUND to. For the default App-name `<role>-app` the two are the
 // same key, so a fresh mint reads the same file it always did.
 func AppIDForApp(appName string) (string, error) {
+	if err := cellIdentityRefusal(); err != nil {
+		return "", err
+	}
 	envName := AppEnvPrefix(appName) + "_APP_ID"
 	if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
 		return v, nil

@@ -3,8 +3,8 @@
   "control": {
     "name": "CONTROL \u2014 drop the explicit :443 (a global `url.<ssh>.insteadOf = https://<host>/` rewrites the App URL straight back to SSH)",
     "file": "cmd/deskwt/transport.go",
-    "old": "\thttpsURL := \"https://\" + host + \":443/\" + repo + \".git\"",
-    "new": "\thttpsURL := \"https://\" + host + \"/\" + repo + \".git\""
+    "old": "{ return \"https://\" + host + \":443/\" + repo + \".git\" }",
+    "new": "{ return \"https://\" + host + \"/\" + repo + \".git\" }"
   },
   "mutations": [
     {
@@ -46,8 +46,8 @@
     {
       "name": "refuse but do not roll back (the role worktree is left on disk with the inherited transport)",
       "file": "cmd/deskwt/deskwt.go",
-      "old": "transportDetail, terr := wireRoleTransport(resolvePath(target), roleKey, repo)\n\t\tif terr != nil {\n\t\t\tif rerr := removeWorktreeDir(guard, dir, resolvePath(target)); rerr != nil {\n\t\t\t\treturn fmt.Errorf(\"%w; rollback failed: %v\", terr, rerr)\n\t\t\t}\n\t\t\tfmt.Fprintln(os.Stderr, \"deskwt: worktree ROLLED BACK\")\n\t\t\treturn terr\n\t\t}",
-      "new": "transportDetail, terr := wireRoleTransport(resolvePath(target), roleKey, repo)\n\t\tif terr != nil {\n\t\t\treturn terr\n\t\t}"
+      "old": "if note := rollbackFailedAdd(guard, dir, target, owned); note != \"\" {",
+      "new": "if note := \"\"; note != \"\" {"
     },
     {
       "name": "a --role add never wires the transport at all (the worktree inherits the shared checkout's)",
@@ -58,14 +58,14 @@
     {
       "name": "deskdispatch cuts the verifier worktree without --role (the dispatch path never reaches the transport writer)",
       "file": "cmd/deskdispatch/reviewworktree.go",
-      "old": "\targs = append(args, \"--base\", base, \"--role\", plan.identityRole)",
-      "new": "\targs = append(args, \"--base\", base)\n\tif !(verifierKit(o.kit)) {\n\t\targs = append(args, \"--role\", plan.identityRole)\n\t}"
+      "old": "\targs = append(args, \"--role\", plan.identityRole)\n\treturn runCmd(o.root, \"deskwt\", args...)",
+      "new": "\tif !(verifierKit(o.kit)) {\n\t\targs = append(args, \"--role\", plan.identityRole)\n\t}\n\treturn runCmd(o.root, \"deskwt\", args...)"
     },
     {
       "name": "deskdispatch cuts the worker worktree without --role",
       "file": "cmd/deskdispatch/reviewworktree.go",
-      "old": "\targs = append(args, \"--base\", base, \"--role\", plan.identityRole)",
-      "new": "\targs = append(args, \"--base\", base)\n\tif !(!plan.detached) {\n\t\targs = append(args, \"--role\", plan.identityRole)\n\t}"
+      "old": "\targs = append(args, \"--role\", plan.identityRole)\n\treturn runCmd(o.root, \"deskwt\", args...)",
+      "new": "\tif !(!plan.detached) {\n\t\targs = append(args, \"--role\", plan.identityRole)\n\t}\n\treturn runCmd(o.root, \"deskwt\", args...)"
     },
     {
       "name": "class guard no longer detects credential-only references (positive control must fail)",

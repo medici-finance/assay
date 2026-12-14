@@ -79,7 +79,7 @@ needs only the credential's location passes --no-rotate. On GitLab the printed p
 the role's custody file and the ONLY copy of its credential: never delete it.
 
 Role separation (#6069). When $DESK_LOOP is set, desktoken refuses (exit 5) a role
-that another loop acts under: the-desk -> desk, worker-desk -> worker, pr-review-desk ->
+that another loop acts under: the-desk -> desk, worker-desk -> worker, review-desk ->
 reviewer, verify-desk -> verifier, intake-desk -> issue-loop (the table every desk verb
 reads; retired loop names resolve to their successor). An unknown $DESK_LOOP is exit 6.
 Roles no loop acts under (cell-issues, release-runner, auditor, intake-loop) are taken by

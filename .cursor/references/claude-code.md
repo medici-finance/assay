@@ -56,7 +56,8 @@ binding ([`cursor.md`](./cursor.md)) that carry the `degrades`/`refuses` cells.
 | `install` | runs |
 | `intake-desk` | runs |
 | `pdfingest` | runs |
-| `pr-review-desk` | runs |
+| `review-desk` | runs |
+| `pr-review-desk` | runs — deprecated alias stub of `review-desk`; it only redirects |
 | `pr-shepherd` | runs |
 | `session-coach` | runs  *(Derived from the skill body and this harness's capability rows; not a live measurement.)* |
 | `article-craft` | **runs** — draft and review local text. A fresh reader can perform the independent comprehension check. A single-session read is recorded as a self-check. |

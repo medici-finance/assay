@@ -121,7 +121,14 @@ type Service struct {
 	// lives in requireLive: a live session may write ONLY when its authenticated
 	// Actor equals answerAs. Empty means "default to the write identity", which
 	// preserves the pre-brief behaviour (answer as operator, gated on operator).
-	answerAs string
+	answerAs       string
+	signedAnswerer func(domain.EscalationID, Ref) string
+}
+
+// SetSignedAnswerer installs the item policy before serving requests. A missing
+// policy or an unresolved item refuses signed actions, even in single-cell mode.
+func (s *Service) SetSignedAnswerer(resolve func(domain.EscalationID, Ref) string) {
+	s.signedAnswerer = resolve
 }
 
 // NewService builds the write path. A nil DraftStore falls back to an in-memory

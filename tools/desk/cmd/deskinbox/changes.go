@@ -28,7 +28,7 @@ func newChangesCommand(out, stderr io.Writer, now time.Time, pre func(io.Writer)
 	cmd := &cobra.Command{
 		Use:   "changes [owner/repo ...]",
 		Short: "report changes to human actions since this consumer's last delivery",
-		Long:  "Print JSON with events and a receipt. After successful delivery, pass that receipt to --ack with the same consumer and repository set. An empty events array needs no acknowledgement. Withdrawn events cancel a previous request.",
+		Long:  "Print JSON with events and a receipt. After successful delivery, pass that receipt to --ack with the same consumer and repository set. An empty events array needs no acknowledgement. Withdrawn events cancel a previous request.\n\nAn issue or repository whose action state could not be checked is listed under could_not_check with its owner and the act that clears it, and is also reported on stderr. It yields no event and keeps its earlier delivery state, so it is never offered as ready and never withdrawn on a guess; the events that did verify are still delivered. Exit 6 means no repository could be read at all.",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			deskkit.PerfCommand(perfVerbs, "changes")
@@ -43,8 +43,8 @@ func newChangesCommand(out, stderr io.Writer, now time.Time, pre func(io.Writer)
 			if code := begin(stderr, pre); code != deskkit.ExitOK {
 				return codeErr(code)
 			}
-			if err := runChanges(out, args, now, opts, *observer); err != nil {
-				_, _ = fmt.Fprintln(stderr, "deskinbox changes:", err)
+			if err := runChanges(out, stderr, args, now, opts, *observer); err != nil {
+				_, _ = fmt.Fprintln(stderr, "deskinbox changes:", diagText(err))
 				return codeErr(deskkit.ExitCodeOf(err))
 			}
 			return nil
@@ -56,7 +56,7 @@ func newChangesCommand(out, stderr io.Writer, now time.Time, pre func(io.Writer)
 	return cmd
 }
 
-func runChanges(out io.Writer, args []string, now time.Time, opts changeOptions, observer deskkit.RequestObserver) error {
+func runChanges(out, stderr io.Writer, args []string, now time.Time, opts changeOptions, observer deskkit.RequestObserver) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
@@ -85,11 +85,14 @@ func runChanges(out io.Writer, args []string, now time.Time, opts changeOptions,
 		if opts.ack != "" {
 			return acknowledgeChanges(path, state, opts.ack, now)
 		}
-		live, err := actionableSnapshot(repos, observer)
+		snap, err := actionableSnapshot(repos, observer)
 		if err != nil {
 			return err
 		}
-		return deliverChanges(out, path, state, live, now, opts.remindAfter)
+		for _, u := range snap.unchecked {
+			_, _ = fmt.Fprintf(stderr, "deskinbox changes: could-not-check %s (%s): %s\n", cleanText(u.ID), cleanText(u.Owner), cleanText(u.Act))
+		}
+		return deliverChanges(out, path, state, snap, now, opts.remindAfter)
 	})
 }
 
@@ -113,25 +116,62 @@ type changeAction struct {
 
 var readChangeAction = readInboxAction
 
-func actionableSnapshot(repos []string, observer deskkit.RequestObserver) (map[string]changeAction, error) {
+// uncheckedItem names one issue (owner/repo#N) or one whole repository
+// (owner/repo) whose action state this run could not verify, with the owner
+// and the act that clears it.
+type uncheckedItem struct {
+	ID    string `json:"id"`
+	Owner string `json:"owner"`
+	Act   string `json:"act"`
+}
+
+// changeSnapshot is one observation of the scope. Live holds the verified
+// human-ready acts. Unchecked holds what could not be verified; those IDs (or
+// every ID under an unchecked repository) are held: no event, no withdrawal.
+type changeSnapshot struct {
+	live      map[string]changeAction
+	unchecked []uncheckedItem
+}
+
+// held reports whether the delivery state of id must be left as it was,
+// because this observation could not check the issue or its repository.
+func (s changeSnapshot) held(id string) bool {
+	for _, u := range s.unchecked {
+		if u.ID == id || strings.HasPrefix(id, u.ID+"#") {
+			return true
+		}
+	}
+	return false
+}
+
+// actionableSnapshot fails per item: one issue or repository that cannot be
+// verified is reported as could-not-check and never suppresses the verified
+// remainder. Only a scope in which no repository could be read is an error.
+func actionableSnapshot(repos []string, observer deskkit.RequestObserver) (changeSnapshot, error) {
 	rows, failures := fetchQueueMatching(repos, func(labels []string) bool {
 		return hasEscalationLabel(labels) || hasVerifyGateLabel(labels)
 	}, observer)
-	if len(failures) > 0 {
+	if len(failures) > 0 && len(failures) >= len(repos) {
 		f := failures[0]
-		return nil, deskkit.Unverifiable("incomplete discovery for "+f.Repo, f.Err)
+		return changeSnapshot{}, deskkit.Unverifiable("incomplete discovery for "+f.Repo, f.Err)
 	}
-	live := make(map[string]changeAction)
+	snap := changeSnapshot{live: make(map[string]changeAction)}
+	for _, f := range failures {
+		snap.unchecked = append(snap.unchecked, uncheckedItem{ID: f.Repo, Owner: "reader",
+			Act: "Retry the read; listing the open issues failed: " + runeTrunc(cleanText(fmt.Sprint(f.Err)), 200)})
+	}
 	for _, row := range rows {
 		id := row.Repo + "#" + strconv.Itoa(row.Number)
 		a, err := readChangeAction(row.Repo, row.Number, observer)
 		if err != nil {
-			return nil, deskkit.Unverifiable("incomplete observation for "+id, err)
+			snap.unchecked = append(snap.unchecked, uncheckedItem{ID: id, Owner: "reader",
+				Act: "Retry the read; the issue observation failed: " + runeTrunc(cleanText(err.Error()), 200)})
+			continue
 		}
 		switch a.State {
 		case "ready":
 			if a.Owner == "human" {
-				live[id] = changeAction{
+				snap.live[id] = changeAction{
 					rank: row.Rank, createdAt: row.CreatedAt,
 					Title: a.Title, Owner: a.Owner, Act: a.Act, Verify: a.Verify, Evidence: a.Evidence, URL: a.URL,
 				}
@@ -139,8 +179,9 @@ func actionableSnapshot(repos []string, observer deskkit.RequestObserver) (map[s
 		case "prepare", "stale", "closed", "screened":
 			// Withdraw a previously announced act once it leaves the human.
 		default:
-			return nil, deskkit.Unverifiable(fmt.Sprintf("unverified action state for %s (%s): %s", id, a.Owner, a.Act), nil)
+			snap.unchecked = append(snap.unchecked, uncheckedItem{ID: id, Owner: a.Owner, Act: a.Act})
 		}
 	}
-	return live, nil
+	slices.SortFunc(snap.unchecked, func(x, y uncheckedItem) int { return strings.Compare(x.ID, y.ID) })
+	return snap, nil
 }

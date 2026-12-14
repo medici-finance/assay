@@ -190,12 +190,12 @@ func TestCycleForceAfterTimeout(t *testing.T) {
 func TestCycleSyncFailLeavesDown(t *testing.T) {
 	w := newLCWorld(t)
 	w.cadenceRole("worker-desk", "tmux")
-	w.cadenceRole("pr-review-desk", "tmux")
-	w.receipt("pr-review-desk", "tmux", "@9")
+	w.cadenceRole("review-desk", "tmux")
+	w.receipt("review-desk", "tmux", "@9")
 	w.procs.kids[92] = []int{harnessPID}
 	f := newCycleFakes(w)
 	f.sync["worker-desk"] = syncReport{Harness: "claude", Pin: "1.0.45", Old: "1.0.30", New: "1.0.30", Outcome: syncFailed, Detail: "record 1.0.30, pin 1.0.45"}
-	r := w.lc.cycle(cycleOptsFor("worker-desk", "pr-review-desk"), f.ops())
+	r := w.lc.cycle(cycleOptsFor("worker-desk", "review-desk"), f.ops())
 	if r.Outcome != cellop.Partial || len(f.restarts) != 0 {
 		t.Fatalf("a failed check restarted: %s %v", r.Outcome, f.restarts)
 	}
@@ -254,13 +254,13 @@ func TestCycleSkipsDownRole(t *testing.T) {
 func TestCycleAllAtOnce(t *testing.T) {
 	w := newLCWorld(t)
 	w.cadenceRole("worker-desk", "tmux")
-	w.cadenceRole("pr-review-desk", "tmux")
-	w.receipt("pr-review-desk", "tmux", "@9")
+	w.cadenceRole("review-desk", "tmux")
+	w.receipt("review-desk", "tmux", "@9")
 	w.procs.kids[92] = []int{harnessPID}
 	f := newCycleFakes(w)
 	var order []string
 	w.onStop = func(role string) { order = append(order, "stop:"+role) }
-	o := cycleOptsFor("worker-desk", "pr-review-desk")
+	o := cycleOptsFor("worker-desk", "review-desk")
 	o.AllAtOnce = true
 	ops := f.ops()
 	restart := ops.restart
@@ -268,7 +268,7 @@ func TestCycleAllAtOnce(t *testing.T) {
 	if r := w.lc.cycle(o, ops); r.Outcome != cellop.OK {
 		t.Fatalf("outcome %s: %v", r.Outcome, deref(r.Detail))
 	}
-	want := "stop:worker-desk stop:pr-review-desk restart:worker-desk restart:pr-review-desk"
+	want := "stop:worker-desk stop:review-desk restart:worker-desk restart:review-desk"
 	if got := strings.Join(order, " "); got != want {
 		t.Fatalf("order %q, want %q", got, want)
 	}
@@ -280,12 +280,12 @@ func TestCycleAllAtOnce(t *testing.T) {
 func TestCycleAllAtOnceTimeoutStopped(t *testing.T) {
 	w := newLCWorld(t)
 	w.cadenceRole("worker-desk", "tmux")
-	w.cadenceRole("pr-review-desk", "tmux")
-	w.receipt("pr-review-desk", "tmux", "@9")
+	w.cadenceRole("review-desk", "tmux")
+	w.receipt("review-desk", "tmux", "@9")
 	w.procs.kids[92] = []int{harnessPID}
-	w.claim("pr-review-desk", "example--brief-4")
+	w.claim("review-desk", "example--brief-4")
 	f := newCycleFakes(w)
-	o := cycleOptsFor("worker-desk", "pr-review-desk")
+	o := cycleOptsFor("worker-desk", "review-desk")
 	o.AllAtOnce = true
 	r := w.lc.cycle(o, f.ops())
 	if r.Outcome != cellop.Partial || r.ExitCode() == 0 || len(f.restarts) != 0 {
@@ -297,13 +297,13 @@ func TestCycleAllAtOnceTimeoutStopped(t *testing.T) {
 	if p, _ := w.lc.Paused("worker-desk"); p {
 		t.Error("the stopped role kept the cycle's stop, so a later up meets a paused role")
 	}
-	if p, _ := w.lc.Paused("pr-review-desk"); p {
+	if p, _ := w.lc.Paused("review-desk"); p {
 		t.Error("the timed-out role was left paused, not running")
 	}
 	if line := reportLine(t, r, "worker-desk"); !strings.Contains(line, "left down") || strings.Contains(line, "left running") {
 		t.Errorf("the stopped role reads %q", line)
 	}
-	if line := reportLine(t, r, "pr-review-desk"); !strings.Contains(line, "left running") {
+	if line := reportLine(t, r, "review-desk"); !strings.Contains(line, "left running") {
 		t.Errorf("the timed-out role reads %q", line)
 	}
 	if !valueIn("cellctl up "+w.c.Name+" --role worker-desk", r.Next) {
@@ -398,28 +398,28 @@ func TestCyclePausedRoleStaysDown(t *testing.T) {
 func TestCycleForcePartialConfirm(t *testing.T) {
 	w := newLCWorld(t)
 	w.cadenceRole("worker-desk", "tmux")
-	w.cadenceRole("pr-review-desk", "tmux")
-	w.receipt("pr-review-desk", "tmux", "@9")
+	w.cadenceRole("review-desk", "tmux")
+	w.receipt("review-desk", "tmux", "@9")
 	w.procs.kids[92] = []int{harnessPID}
 	w.claim("worker-desk", "example--brief-7")
-	w.claim("pr-review-desk", "example--brief-8")
+	w.claim("review-desk", "example--brief-8")
 	f := newCycleFakes(w)
 	ops := f.ops()
 	full := ops.confirm
 	ops.confirm = func(actions []cellop.Action) cellop.Result {
 		var head []cellop.Action
 		for _, a := range actions {
-			if a.ID == "stop-now:pr-review-desk" {
+			if a.ID == "stop-now:review-desk" {
 				break
 			}
 			head = append(head, a)
 		}
 		r := full(head)
-		r.Actions = append(r.Actions, actionResult(w.c.Name, "stop-now:pr-review-desk", cellop.ActionFailed, "the close was refused"))
+		r.Actions = append(r.Actions, actionResult(w.c.Name, "stop-now:review-desk", cellop.ActionFailed, "the close was refused"))
 		r.Finish(cellop.Failed, cellop.ReasonActionFailed, "the close was refused", w.clock)
 		return r
 	}
-	o := cycleOptsFor("worker-desk", "pr-review-desk")
+	o := cycleOptsFor("worker-desk", "review-desk")
 	o.AllAtOnce, o.Force = true, true
 	r := w.lc.cycle(o, ops)
 	if r.Outcome == cellop.OK || len(f.restarts) != 0 {
@@ -428,7 +428,7 @@ func TestCycleForcePartialConfirm(t *testing.T) {
 	if line := reportLine(t, r, "worker-desk"); !strings.Contains(line, "left down") || strings.Contains(line, "left running") {
 		t.Errorf("the stopped role reads %q", line)
 	}
-	if line := reportLine(t, r, "pr-review-desk"); !strings.Contains(line, "left running") {
+	if line := reportLine(t, r, "review-desk"); !strings.Contains(line, "left running") {
 		t.Errorf("the role whose stop failed reads %q", line)
 	}
 	if !valueIn("cellctl up "+w.c.Name+" --role worker-desk", r.Next) {
@@ -715,21 +715,21 @@ func TestCycleOwnStopUnlifted(t *testing.T) {
 func TestCycleAllAtOnceNotReached(t *testing.T) {
 	w := newLCWorld(t)
 	w.cadenceRole("worker-desk", "tmux")
-	w.cadenceRole("pr-review-desk", "tmux")
-	w.receipt("pr-review-desk", "tmux", "@9")
+	w.cadenceRole("review-desk", "tmux")
+	w.receipt("review-desk", "tmux", "@9")
 	w.procs.kids[92] = []int{harnessPID}
 	f := newCycleFakes(w)
 	f.sync["worker-desk"] = syncReport{Harness: "claude", Pin: "1.0.45", Old: "1.0.30", New: "1.0.30", Outcome: syncFailed, Detail: "record 1.0.30, pin 1.0.45"}
-	o := cycleOptsFor("worker-desk", "pr-review-desk")
+	o := cycleOptsFor("worker-desk", "review-desk")
 	o.AllAtOnce = true
 	r := w.lc.cycle(o, f.ops())
 	if r.Outcome != cellop.Partial || len(f.restarts) != 0 || len(w.stops) != 2 {
 		t.Fatalf("outcome %s restarts %v stops %v", r.Outcome, f.restarts, w.stops)
 	}
-	if line := reportLine(t, r, "pr-review-desk"); !strings.Contains(line, "left down") {
+	if line := reportLine(t, r, "review-desk"); !strings.Contains(line, "left down") {
 		t.Errorf("the role not reached reads %q", line)
 	}
-	if !valueIn("cellctl up "+w.c.Name+" --role pr-review-desk", r.Next) {
+	if !valueIn("cellctl up "+w.c.Name+" --role review-desk", r.Next) {
 		t.Errorf("Next does not bring the role not reached back: %v", r.Next)
 	}
 }
@@ -775,8 +775,8 @@ func TestCycleConfirmsFirst(t *testing.T) {
 		},
 		"all-at-once": func(w *lcWorld, o *cycleOpts) {
 			w.cadenceRole("worker-desk", "tmux")
-			w.cadenceRole("pr-review-desk", "tmux")
-			o.Roles = append(o.Roles, "pr-review-desk")
+			w.cadenceRole("review-desk", "tmux")
+			o.Roles = append(o.Roles, "review-desk")
 			o.AllAtOnce = true
 		},
 		"force": func(w *lcWorld, o *cycleOpts) {
@@ -816,10 +816,10 @@ func TestCycleDeclineDrainsNone(t *testing.T) {
 	for _, allAtOnce := range []bool{false, true} {
 		w := newLCWorld(t)
 		w.cadenceRole("worker-desk", "tmux")
-		w.interactiveRole("pr-review-desk", "tmux")
+		w.interactiveRole("review-desk", "tmux")
 		f := newCycleFakes(w)
 		f.refuse = true
-		o := cycleOptsFor("worker-desk", "pr-review-desk")
+		o := cycleOptsFor("worker-desk", "review-desk")
 		o.AllAtOnce = allAtOnce
 		o.Force = true
 		r := w.lc.cycle(o, f.ops())
@@ -830,7 +830,7 @@ func TestCycleDeclineDrainsNone(t *testing.T) {
 			t.Fatalf("all-at-once=%v: a declined cycle acted: confirms=%d stops=%v syncs=%v restarts=%v sleeps=%v",
 				allAtOnce, f.confirms, w.stops, f.syncs, f.restarts, w.sleeps)
 		}
-		for _, role := range []string{"worker-desk", "pr-review-desk"} {
+		for _, role := range []string{"worker-desk", "review-desk"} {
 			if p, _ := w.lc.Paused(role); p {
 				t.Errorf("all-at-once=%v: a declined cycle paused %s", allAtOnce, role)
 			}
@@ -848,13 +848,13 @@ func TestCycleUnmeasuredAsksNone(t *testing.T) {
 	w := newLCWorld(t)
 	w.cadenceRole("worker-desk", "tmux")
 	w.lc.probes.cadence = func(role string) (cadenceReading, error) {
-		if role == "pr-review-desk" {
+		if role == "review-desk" {
 			return cadenceReading{}, errors.New("lease unreadable")
 		}
 		return w.cad[role], nil
 	}
 	f := newCycleFakes(w)
-	r := w.lc.cycle(cycleOptsFor("worker-desk", "pr-review-desk"), f.ops())
+	r := w.lc.cycle(cycleOptsFor("worker-desk", "review-desk"), f.ops())
 	if r.Outcome != cellop.CouldNotCheck || f.admits != 0 || len(w.stops) != 0 {
 		t.Fatalf("outcome %s admits=%d stops=%v", r.Outcome, f.admits, w.stops)
 	}

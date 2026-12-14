@@ -321,7 +321,14 @@ variable (`GITHUB_ACTIONS`, `RUNNER_TEMP` and the like) alike. A listed proxy or
 URL carries a user name is dropped too; one that carries a secret elsewhere in its URL (a path or
 query) is not checked for it and passes. The run then adds what it hands the
 row itself: the git narrowing settings, its row-read socket, and its read-only credential path for
-a row that passes `--acceptance-forge`. A row that reads a dropped variable by name (`$NAME`,
+a row that passes `--acceptance-forge`.
+
+For a same-repository `--fail-first --delivering-commit <rev>` run, the runner also supplies
+`ASSAY_DELIVERY_SHA` (the resolved commit) and `ASSAY_DELIVERY_BASE_SHA` (its first parent)
+to both passes. If either inherited value conflicts with the resolved pair, the runner stops
+before executing any row. See [consumer delivery checks](consumer-delivery-checks.md).
+
+A row that reads a dropped variable by name (`$NAME`,
 `${NAME}`, `$env:NAME` or `%NAME%`) is recorded could-not-run, never fail, with a note naming it:
 it cannot run as written under admission, and its own guard on the missing value would otherwise
 read as a defect in the delivery. That covers every `ASSAY_*` variable and every other variable the
@@ -352,6 +359,31 @@ backgrounded as a whole, in a pipeline continued on the next line, or in an `&&`
 background; or a `${NAME:=x}` written in a comment. Such a row runs and sees the name unset.
 A row that reads a dropped variable some other way, or names it bare, runs and sees it unset. The note is not permission to run the row outside admission: which rows to
 amend, or which inputs to carry in, is the author's call.
+
+**Declared test-service names.** One exception puts a scrubbed value back, and only on the row
+that asks for it. A row whose `Env` cell is `service:<name>:<NAME>[,<NAME>…]` declares the
+`ASSAY_TEST_*` names it reads, for example `service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN`.
+After the scrub, the admitted run adds back the inherited value of each declared name, to that row
+alone. The add-back never covers a name under `ASSAY_TEST_DOCKER_` (a container-engine pointer
+that no row receives; `--lint` reports the declaration as a PROBLEM), any other `ASSAY_*` name, or
+a name the row does not declare. An untagged row that reads `$ASSAY_TEST_*` is still could-not-run
+with the note above. A `service:disposable-postgres` cell must declare `ASSAY_TEST_POSTGRES_DSN`.
+Before a declared value reaches the row, the run builds two things for it:
+
+- **A redaction set.** Every value the row receives is replaced by `[redacted NAME]`, by literal
+  match, in the row's captured output (so the output hash is taken over the redacted bytes), its
+  could-not-run reason, its witness note and the report verifyrun prints.
+- **An origin record.** The witness note names each received value's source, for example
+  `origin: ASSAY_TEST_POSTGRES_DSN=inherited`. It never holds the value.
+
+If either cannot be built, the row is could-not-check: never pass, and never its own fail. That
+happens when a value is shorter than 4 bytes (too short to replace without rewriting ordinary
+text), when a value appears in its own placeholder, when the cell declares a name twice, or when
+the inherited environment carries a name more than once. A declared name with no value, unset or
+empty, makes the row could-not-run with the note "the row's service tag declares NAME, but this
+run has no value for it". Redaction protects against an accidental echo only. A row that
+re-encodes a value (base64, split, reversed) gets it past the literal match, so redaction is never
+containment. The value also stays readable through the same-user routes listed below.
 
 What a row can still reach today, because it runs as the invoking user:
 

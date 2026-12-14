@@ -144,7 +144,10 @@ type bracketReceipt struct {
 	ModuleCache *receiptModuleCache `json:"module_cache,omitempty"`
 	// Roster is the roster copy the open step wrote for the container
 	// (--roster-copy, #6904); nil when it wrote none.
-	Roster     *receiptRoster     `json:"roster,omitempty"`
+	Roster *receiptRoster `json:"roster,omitempty"`
+	// GitHistory is the read-only git directory the open step built for the
+	// container's head rows (--git-history, #6998); nil when it built none.
+	GitHistory *receiptGitHistory `json:"git_history,omitempty"`
 	Acceptance *receiptAcceptance `json:"acceptance,omitempty"`
 }
 
@@ -276,6 +279,9 @@ func readBracketReceipt(path, home, brief string) (bracketReceipt, string, strin
 	if err != nil {
 		return r, "", "", fmt.Errorf("unreadable check output in the receipt: %w", err)
 	}
+	if err := receiptGitHistoryProblem(r.GitHistory, b.Source); err != nil {
+		return r, "", "", err
+	}
 	switch b.Version {
 	case 1:
 		if b.Repo == "" || !hex64Re.MatchString(b.Run) || !hex40Re.MatchString(b.Source) || b.Brief == "" || !filepath.IsLocal(b.Brief) || filepath.ToSlash(filepath.Clean(b.Brief)) != b.Brief {
@@ -306,7 +312,7 @@ func readBracketReceipt(path, home, brief string) (bracketReceipt, string, strin
 		return r, "", "", fmt.Errorf("a cross-repository receipt is not admitted in container mode")
 	}
 	if rel, ok := relWithin(home, brief); !ok || rel != b.Brief {
-		return r, "", "", fmt.Errorf("the receipt admits brief %s, but this run's brief is %s", b.Brief, brief)
+		return r, "", "", briefBindingProblem(home, brief, b.Brief)
 	}
 	return r, line, b.Brief, nil
 }
@@ -381,7 +387,7 @@ func crossRepoBindingProblem(b attestation.Binding, home, brief string) error {
 		return fmt.Errorf("the brief %s sits inside the home (%s): a cross-repository run reads its tracking repository's brief from outside the deliverable home. Pass --root <the deliverable home> and the tracking brief", brief, rel)
 	}
 	if !strings.HasSuffix(filepath.ToSlash(resolveExisting(brief)), "/"+b.Brief) {
-		return fmt.Errorf("the receipt admits brief %s, but this run's brief is %s", b.Brief, brief)
+		return fmt.Errorf("the receipt admits brief %s (tracking-repository path), but this run's brief resolves to %s", b.Brief, resolveExisting(brief))
 	}
 	raw, err := os.ReadFile(brief)
 	if err != nil {
@@ -431,6 +437,11 @@ func containerAdmission(receiptPath, root, brief string) (containerAdmit, error)
 			return containerAdmit{}, fmt.Errorf("container admission refused; no Verify rows executed: %w", err)
 		}
 	}
+	if r.GitHistory != nil {
+		if err := containerGitHistory(root, r.GitHistory); err != nil {
+			return containerAdmit{}, fmt.Errorf("container admission refused; no Verify rows executed: %w", err)
+		}
+	}
 	cell := bracketReceipt{Check: r.Check, Runner: r.Runner, RunnerSource: r.RunnerSource, RunnerTree: r.RunnerTree, OnBehalfOf: r.OnBehalfOf, Acceptance: r.Acceptance}
 	return containerAdmit{attestation: line, tree: tree, cell: cell, moduleCache: moduleCache, roster: roster}, nil
 }
@@ -446,6 +457,52 @@ func relWithin(root, p string) (string, bool) {
 		return "", false
 	}
 	return filepath.ToSlash(rel), true
+}
+
+// briefAgainstRoot resolves a relative --brief against a root, never the
+// process working directory (#4396), and returns it absolute, so a relative
+// root is not applied a second time. Neither part is cleaned: the result is the
+// root and the brief as written, so the filesystem and every later check read
+// the same spelling. runVerifyrun calls it once on --root for every mode, and
+// again on the admission root for a verifier-admitted run. An absolute brief is
+// returned unchanged. With no root the brief is returned as given: the root is
+// then derived from the brief itself.
+func briefAgainstRoot(root, brief string) string {
+	if root == "" || brief == "" || filepath.IsAbs(brief) {
+		return brief
+	}
+	if !filepath.IsAbs(root) {
+		if wd, err := os.Getwd(); err == nil {
+			root = wd + string(filepath.Separator) + root
+		}
+	}
+	return root + string(filepath.Separator) + brief
+}
+
+// readsAdmittedBrief reports whether path opens the file admission checked for
+// the brief as named under root. An absolute brief is handed to admission as is.
+func readsAdmittedBrief(root, named, path string) bool {
+	if named == "" || filepath.IsAbs(named) {
+		return true
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	return resolveExisting(path) == resolveExisting(filepath.Join(resolveExisting(abs), named))
+}
+
+// briefBindingProblem is the refusal text for a brief that is not the one the
+// receipt admits. It names what differs: the home-relative brief the receipt
+// binds, against this run's brief in home-relative form and resolved, or the
+// fact that it lies outside the home.
+func briefBindingProblem(home, brief, admitted string) error {
+	resolved := resolveExisting(brief)
+	rel, inside := relWithin(home, brief)
+	if !inside {
+		return fmt.Errorf("the receipt admits brief %s (home-relative), but this run's brief resolves to %s, which lies outside the home %s", admitted, resolved, resolveExisting(home))
+	}
+	return fmt.Errorf("the receipt admits brief %s (home-relative), but this run's brief is home-relative %s (resolved %s under the home %s)", admitted, rel, resolved, resolveExisting(home))
 }
 
 // resolveExisting makes s absolute and resolves it one component at a time,
@@ -591,13 +648,15 @@ func runOpenBracket(home, brief, out, moduleCache string, stdout, stderr io.Writ
 	if len(historyOut) > 0 {
 		history = historyOut[0]
 	}
-	return runOpenAcceptance(home, brief, out, moduleCache, history, "", "", false, stdout, stderr)
+	return runOpenAcceptance(home, brief, out, moduleCache, history, "", "", "", false, stdout, stderr)
 }
 
 // runOpenAcceptance is the open step with every option. With rosterCopy it
 // also writes the container's roster copy (rostercopy.go) to that new file and
+// records it in the receipt. With gitHistory it also builds the container's
+// read-only head-row git directory (githistorymount.go) at that new path and
 // records it in the receipt.
-func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, rosterCopy string, sourceAcceptance bool, stdout, stderr io.Writer) int {
+func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, rosterCopy, gitHistory string, sourceAcceptance bool, stdout, stderr io.Writer) int {
 	refuse := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "statusgen verifyrun --open-bracket: refused, no receipt written: "+format+"\n", a...)
 		return verifyrunExitCouldNot
@@ -622,6 +681,16 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		}
 		if _, _, err := renderRosterCopy(); err != nil {
 			return refuse("%v", err)
+		}
+	}
+	if gitHistory != "" {
+		if p := gitHistoryPathProblem(home, gitHistory); p != "" {
+			return refuse("%s", p)
+		}
+		for _, other := range []string{out, historyOut, rosterCopy} {
+			if other != "" && canonicalPath(gitHistory) == canonicalPath(other) {
+				return refuse("--git-history needs its own output directory")
+			}
 		}
 	}
 	// The Runner cell is derived here, on the host, where the home's git
@@ -734,6 +803,16 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 			return refuse("%v", err)
 		}
 	}
+	var gitHist *receiptGitHistory
+	if gitHistory != "" {
+		binding, err := checkBinding(check)
+		if err != nil {
+			return refuse("%v", err)
+		}
+		if gitHist, err = writeGitHistory(home, gitHistory, binding.Source); err != nil {
+			return refuse("%v", err)
+		}
+	}
 	var roster *receiptRoster
 	if rosterCopy != "" {
 		if roster, err = writeRosterCopy(rosterCopy); err != nil {
@@ -758,6 +837,13 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		}
 		body += `,"roster":` + string(m)
 	}
+	if gitHist != nil {
+		m, err := json.Marshal(gitHist)
+		if err != nil {
+			return refuse("%v", err)
+		}
+		body += `,"git_history":` + string(m)
+	}
 	if acceptance != nil {
 		a, err := json.Marshal(acceptance)
 		if err != nil {
@@ -777,6 +863,13 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	if roster != nil {
 		fmt.Fprintf(stdout, "roster-copy %s digest=%s keys=%s\n", rosterCopy, roster.Digest, strings.Join(roster.Keys, ","))
 		fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(containerRosterFlags(rosterCopy), " "))
+	}
+	if gitHist != nil {
+		_, _ = fmt.Fprintf(stdout, "git-history %s digest=%s source=%s gitdir=%s\n", gitHistory, gitHist.Digest, gitHist.Source, gitHist.GitDir)
+		_, _ = fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(containerGitHistoryFlags(gitHistory, gitHist), " "))
+	}
+	if user := containerUserFlags(); user != nil {
+		_, _ = fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(user, " "))
 	}
 	return verifyrunExitPass
 }

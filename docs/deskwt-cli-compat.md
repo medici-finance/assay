@@ -38,6 +38,7 @@ parse time).
 | `deskwt maintain objects` | none (`objects` must be the first word after `maintain`; only the root's persistent flags, `--trace` and the `--perf-*` flags below, with the value word a `--perf-*` flag takes, may stand between them) | `runObjectMaintenance` |
 | `deskwt role-init [<role>]` | 0 or 1 | `runRoleInit` |
 | `deskwt role-clean [<role>]` | 0 or 1 | `runRoleClean` |
+| `deskwt stranded` | none | `runStranded` |
 
 There are no hidden or internal entrypoints. Cobra's `completion` command is disabled, and
 `__complete` / `__completeNoDesc` are refused as unknown verbs (exit 2).
@@ -108,6 +109,7 @@ the recorder behaves as it did before.
 | role-init, role-clean | `--session` | string | `""` (`DESK_SESSION`, then `CLAUDE_SESSION_ID`) |
 | role-init, role-clean | `--repo-root` | string | `""` (current directory) |
 | role-init | `--no-fetch` | bool | false |
+| stranded | `--repo` | string | `""` (current directory) |
 
 Prune's duration settings stay text at the parser: `runPrune` parses them and keeps every
 bound and combination refusal (`--interval soon`, `--lock-ttl` without an opt-in,

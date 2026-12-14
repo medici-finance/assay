@@ -137,11 +137,11 @@ does not need to solve. A standing note is scoped to one loop's own continuity, 
 
 ## Worked example
 
-Here is a worked example note, from a pr-review-desk session, written just before a
+Here is a worked example note, from a review-desk session, written just before a
 rate-limit park mid-cycle:
 
-- **Boot** — role pr-review-desk, loop and session ids exported this run; re-verify with
-  `deskboot pr-review-desk --check`, not this line.
+- **Boot** — role review-desk, loop and session ids exported this run; re-verify with
+  `deskboot review-desk --check`, not this line.
 - **Monitors** — event monitor and cadenced sweep both watching the open-PR queue; re-verify
   liveness from the monitor's own heartbeat, surfaced by `deskboard --watch-status`.
 - **Hands-off** — PR #941 handed to the driver for a `needs-decision` call; re-read

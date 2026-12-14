@@ -448,6 +448,11 @@ type CheckRun struct {
 	Conclusion  string // success | failure | neutral | ...
 	StartedAt   string // RFC3339, "" when the forge reported none
 	CompletedAt string // RFC3339, "" when the forge reported none
+	// AppSlug names the App that CREATED the run (GitHub: check_run.app.slug) — the
+	// producer, which a name alone never establishes: any principal that can create a
+	// check run may give it any name. "" when the forge reported none (GitLab jobs),
+	// which a consumer binding a verdict to its producer must treat as unbound.
+	AppSlug string
 }
 
 // checkRunID renders a forge's numeric run id as the interface's string ID.
@@ -557,6 +562,10 @@ type EditChangeInput struct {
 // interface's own parameter names) does not read a `query` argument as an endpoint address.
 type SearchIssuesInput struct {
 	Query string
+	// OpenOnly scopes the free-text search to OPEN issues on the backend (`is:open` on GitHub,
+	// `state=opened` on GitLab), so closed issues cannot fill the forge's one result page ahead of
+	// the open ones a dedupe must score. It applies to free-text mode only.
+	OpenOnly bool
 	// DecisionGateMarkers selects the fixed, repo-scoped decision-marker discovery
 	// query instead of free text. Both backends walk every page or return an error;
 	// only this mode carries Body. Query must be empty in this mode. Consumers must
@@ -1685,6 +1694,31 @@ type RunState struct {
 	Status     string
 	Conclusion string `json:",omitempty"`
 	URL        string `json:",omitempty"`
+}
+
+// WorkflowRunSubject is what one workflow run records about what it ran FOR: the triggering
+// event, the workflow file it executed, its title and the commit it ran at. A check run's
+// name and producer App say nothing about which change a by-SHA result judged; a consumer
+// that must bind a verdict to one change reads this (#4139 review S6). Every field is
+// forge-origin text; a renderer control-strips it.
+type WorkflowRunSubject struct {
+	Event string
+	// Path is the workflow file, any "@ref" suffix removed (".github/workflows/x.yml").
+	Path string
+	// DisplayTitle is the run's title: the workflow's run-name when it sets one.
+	DisplayTitle string
+	HeadSHA      string
+}
+
+// ReadWorkflowRunSubject reads what workflow run `run` ran for. It is not on Forge: only the
+// GitHub backend serves it, and on any other backend it is could-not-check — a consumer that
+// binds a verdict to its change must then refuse, never read the run as bound.
+func ReadWorkflowRunSubject(f Forge, repo ForgeRepo, run RunRef) (*WorkflowRunSubject, error) {
+	g, ok := backendOf(f).(*GitHubForge)
+	if !ok || g == nil {
+		return nil, Unverifiable("could-not-check: ReadWorkflowRunSubject is served only by the GitHub backend for "+repo.Slug(), nil)
+	}
+	return g.workflowRunSubject(repo, run)
 }
 
 // RunLogPart is one job's log text (RunLog). Name is the job (GitHub: the archive's whole-job

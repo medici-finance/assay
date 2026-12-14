@@ -3,9 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -80,13 +77,7 @@ func (c *Cell) codexMultiAgentOn() bool { return c.codexMultiAgentOnAt(c.Repo) }
 func (c *Cell) codexMultiAgentOnAt(dir string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "codex", "features", "list")
-	cmd.Dir = dir
-	cmd.Env = os.Environ()
-	if c.Kind == "scrubbed" {
-		cmd.Env = envSet(cmd.Env, "CODEX_HOME", filepath.Join(c.Home, ".codex"))
-	}
-	out, err := cmd.Output()
+	out, err := c.codexProbeCtx(ctx, dir, "features", "list").Output()
 	return err == nil && codexMultiAgentFeatureEnabled(string(out))
 }
 

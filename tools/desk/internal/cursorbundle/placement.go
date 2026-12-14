@@ -36,13 +36,13 @@ import (
 // plugins/assay/cursor/packaging.md.
 const cursorPackagingMarker = "<!-- assay:cursor-packaging"
 
-// bindingsBegin / bindingsEnd delimit the AGENTS.md bindings block this mode
+// BindingsBegin / BindingsEnd delimit the AGENTS.md bindings block this mode
 // writes — the same begin/end shape the repo already uses for
 // `statusgen:briefs:begin`/`:end` in stream READMEs, so a re-run REPLACES the
 // span between them instead of appending a second block.
 const (
-	bindingsBegin = "<!-- assay:bindings:begin -->"
-	bindingsEnd   = "<!-- assay:bindings:end -->"
+	BindingsBegin = "<!-- assay:bindings:begin -->"
+	BindingsEnd   = "<!-- assay:bindings:end -->"
 )
 
 // Harness --check exit contract, matching tools/harnessgen cursor's so the
@@ -235,18 +235,18 @@ func forgeBindingLine(forge string) (string, error) {
 	}
 }
 
-// mergeAgentsBindings returns the full desired AGENTS.md content: existing
+// MergeAgentsBindings returns the full desired AGENTS.md content: existing
 // content outside the assay:bindings block is kept byte-for-byte; the span
 // between the delimiters (if present) is REPLACED with block; otherwise
 // block is appended after a single separating blank line. Idempotent:
 // feeding its own output back in with an unchanged block reproduces the same
 // bytes.
-func mergeAgentsBindings(existing []byte, block string) []byte {
-	full := bindingsBegin + "\n" + block + "\n" + bindingsEnd + "\n"
+func MergeAgentsBindings(existing []byte, block string) []byte {
+	full := BindingsBegin + "\n" + block + "\n" + BindingsEnd + "\n"
 	text := string(existing)
-	if bi := strings.Index(text, bindingsBegin); bi != -1 {
-		if rel := strings.Index(text[bi:], bindingsEnd); rel != -1 {
-			ei := bi + rel + len(bindingsEnd)
+	if bi := strings.Index(text, BindingsBegin); bi != -1 {
+		if rel := strings.Index(text[bi:], BindingsEnd); rel != -1 {
+			ei := bi + rel + len(BindingsEnd)
 			return []byte(text[:bi] + strings.TrimSuffix(full, "\n") + text[ei:])
 		}
 	}
@@ -430,10 +430,10 @@ func buildCursorPlan(opts Options) (*cursorPlan, error) {
 	if aerr != nil && !os.IsNotExist(aerr) {
 		return nil, fmt.Errorf("reading %s: %w", filepath.Join(opts.RepoRoot, "AGENTS.md"), aerr)
 	}
-	if err := validateBindings(existingAgents); err != nil {
+	if err := ValidateBindings(existingAgents); err != nil {
 		return nil, err
 	}
-	desiredAgents := mergeAgentsBindings(existingAgents, blockBody)
+	desiredAgents := MergeAgentsBindings(existingAgents, blockBody)
 	plan.files = append(plan.files, plannedFile{rel: "AGENTS.md", content: desiredAgents})
 
 	// Second, independent escape gate (defense in depth — names are already

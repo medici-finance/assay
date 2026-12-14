@@ -38,7 +38,7 @@ func triageWorld(t *testing.T) (*stubRemote, string) {
 
 // plantCom= plant a comment on issue n via the id-bearing s.comment path, so its author
 // login+id, minimized flag and permalink are all set the way a real ListComments read carries
-// them (the threads path used by plantComment/plantProposal sets neither id nor minimized).
+// them.
 func plantMarkerComment(s *stubRemote, n int, cid, login string, id int64, typ string, minimized bool, body string) {
 	issueURL := fmt.Sprintf("https://api.github.com/repos/%s/issues/%d", testRepo, n)
 	html := fmt.Sprintf("https://github.com/%s/issues/%d#issuecomment-%s", testRepo, n, cid)
@@ -582,6 +582,29 @@ func TestTriageQueuedCloseRetryReadsNewReply(t *testing.T) {
 	}
 }
 
+// regression: #8629 — the ask labels numbered options `(a)`/`(b)` under a bold Options label
+// and asks for a bare `a` or `b`; that reply resolves and closes, recorded as the label.
+func TestTriageQueueLetteredLabels(t *testing.T) {
+	const ask = "**Options** (recommended default first):\n\n1. **(a) Approve the entry** for this call.\n" +
+		"2. **(b) Reject the subprocess**.\n\n**Reply shape.** `a`, or `b`, on this issue.\n"
+	for _, tc := range []struct{ reply, picked string }{{"a", "A"}, {"B", "B"}} {
+		s, rul, url := queuedWorld(t, ask, tc.reply)
+		if code, out := recClose(t, rul, url); code != 0 {
+			t.Fatalf("reply %q: exit %d: %s", tc.reply, code, out)
+		}
+		if rec := recDecode(t, s); rec.Picked != tc.picked || len(rec.Options) != 2 || rec.Options[0].ID != "A" {
+			t.Fatalf("reply %q: recorded %+v", tc.reply, rec)
+		}
+	}
+	for _, reply := range []string{"1", "a, b", "c", "a — once it passes"} {
+		s, rul, url := queuedWorld(t, ask, reply)
+		if code, _ := recClose(t, rul, url); code != deskkit.ExitRefused {
+			t.Fatalf("reply %q: want refusal, got %d", reply, code)
+		}
+		assertNoWrites(t, s)
+	}
+}
+
 func TestTriageQueueVisibleOffer(t *testing.T) {
 	for _, body := range []string{"~~~\n## Options\nA. example\n~~~", "> ## Options\n> A. example", "    ## Options\n    A. example"} {
 		s, rul, url := queuedWorld(t, body, "A")
@@ -625,4 +648,59 @@ func TestTriageQueueGitLab(t *testing.T) {
 	if err != nil || !it.closed() || hasLabel(it, labelNeedsDecision) || !hasLabel(it, dispositionHumanDecided) {
 		t.Fatalf("issue: %+v (%v)", it, err)
 	}
+}
+
+// legacyWorld is queuedWorld with the older pending-decision label in place of needs-decision.
+func legacyWorld(t *testing.T, reply string) (*stubRemote, string, string) {
+	t.Helper()
+	s, rul, url := queuedWorld(t, queuedAsk, reply)
+	key := fmt.Sprintf("%s#%d", testRepo, triageIssue)
+	s.items[key] = strings.Replace(s.items[key], `{"name":"needs-decision"}`, `{"name":"decision-needed"}`, 1)
+	return s, rul, url
+}
+
+// regression: #8120
+func TestTriageLegacyDryRun(t *testing.T) {
+	s, rul, url := legacyWorld(t, "sample/02: 1")
+	code, out := recClose(t, rul, url, "--dry-run")
+	if code != 0 || !strings.Contains(out, "decision-needed -> human-decided") {
+		t.Fatalf("dry-run did not describe the legacy transition: code %d: %s", code, out)
+	}
+	assertNoWrites(t, s)
+}
+
+// regression: #8120
+func TestTriageLegacyLabelDecided(t *testing.T) {
+	_, rul, url := legacyWorld(t, "sample/02: 1")
+	if code, out := recClose(t, rul, url); code != 0 {
+		t.Fatalf("close: code %d: %s", code, out)
+	}
+	it, err := fetchItem(testRepo, triageIssue, deskkit.TargetIssue)
+	if err != nil || !it.closed() || hasPendingDecision(it) || !hasLabel(it, dispositionHumanDecided) {
+		t.Fatalf("a closed decided issue kept a pending label or lacks %s: %+v (%v)", dispositionHumanDecided, it, err)
+	}
+}
+
+// regression: #8120
+func TestTriageLegacyRequeued(t *testing.T) {
+	s, rul, url := legacyWorld(t, "sample/02: 1")
+	s.queueLabelEvents = []deskkit.LabelEvent{{Name: labelDecisionNeeded, CreatedAt: recT1}}
+	if code, _ := recClose(t, rul, url); code != deskkit.ExitRefused {
+		t.Fatalf("a ruling that predates a legacy requeue must be refused, got %d", code)
+	}
+	assertNoWrites(t, s)
+}
+
+// regression: #8120
+func TestNotPlannedLegacyRefused(t *testing.T) {
+	s, rul := triageWorld(t)
+	s.items[fmt.Sprintf("%s#%d", testRepo, triageIssue)] =
+		issueJSON(triageIssue, "open", []string{labelDecisionNeeded}, "an idea worth triaging")
+	plantTrustedMarker(s, triageIssue)
+	code, out := execCLI(modeTriage, "-R", testRepo, fmt.Sprint(triageIssue),
+		"--disposition", dispositionNotPlanned, "--rulings", rul)
+	if code != deskkit.ExitRefused {
+		t.Fatalf("a %s issue must never close as not-planned, got %d\n%s", labelDecisionNeeded, code, out)
+	}
+	assertNoWrites(t, s)
 }

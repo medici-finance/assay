@@ -87,8 +87,8 @@ M1–M6/C1–C4 and implemented-brief status remain unchanged.
 | 09 | [Brittle investigation: a strong-tier task template that reads the original intent and the issues found, and recommends reconcile, redesign or accept](brief-09-brittle-investigation.md) | 3 | M | verified | 2026-10-07 assay-verifier-app[bot] @ fe2217521989 (claude-opus-5-5) | — |
 | 10 | [Architectural fitness functions in CI: dependency direction, the hub's import allow-list, and one implementation per registered meaning](brief-10-fitness-functions.md) | 2 | M | done | 2026-09-30 assay-verifier-app[bot] @ ca81ea0a9603 (claude-opus-5-5) | 2026-11-02 assay-reviewer-app[bot] (approved PR #1930 @ d16e13702ba88e58abb3d3814ec7723904e7c9ef) |
 | 11 | [Regression tests are a ratchet: every fix ships a tagged bug-reproducing test, a tagged test leaves only with a Retires-test: trailer, and a report lists what left untagged for review to judge](brief-11-regression-test-ratchet.md) | 4 | M | verified | 2026-10-19 assay-verifier-app[bot] @ ecb8c74a4ae8 (claude-opus-5-5) | — |
-| 12 | [The refactor oracle: what a redesign is coded against — intent, failure modes, triaged characterization tests, invariants, and an acceptance rule](brief-12-refactor-oracle.md) | 5 | M | implemented | — | — |
-| 13 | [Incident-time refactor by an agent, with one human residue: the strong-tier session runs the investigation, assembles the oracle, drafts the refactor PR, and asks the driver exactly one typed decision, only for what the record does not settle](brief-13-incident-refactor-by-agent.md) | 6 | L | todo | — | — |
+| 12 | [The refactor oracle: what a redesign is coded against — intent, failure modes, triaged characterization tests, invariants, and an acceptance rule](brief-12-refactor-oracle.md) | 5 | M | done | 2026-12-04 assay-verifier-app[bot] @ 76a42880d740 (forge-identity) | 2026-12-05 assay-reviewer-app[bot] (approved PR #3916 @ 15b2821d066fb1cbc352c4cf90755ff2f7512d35) |
+| 13 | [Incident-time refactor by an agent, with one human residue: the strong-tier session runs the investigation, assembles the oracle, drafts the refactor PR, and asks the driver exactly one typed decision, only for what the record does not settle](brief-13-incident-refactor-by-agent.md) | 6 | L | in-progress | — | — |
 | 14 | [Bind consumer acceptance obligations to immutable delivery provenance before post-merge dispatch](brief-14-bind-consumer-acceptance-obligations-to-immutable-delivery-provenance-before-post-merge-dispatch.md) | 0 | M | verified | 2026-10-26 assay-verifier-app[bot] @ e07782de22a5 (forge-identity) | — |
 | 15 | [Witness inputs are recorded, not parsed](brief-15-witness-inputs-are-recorded-not-parsed.md) | 0 | L | todo | — | — |
 <!-- statusgen:briefs:end -->
@@ -104,7 +104,7 @@ M1–M6/C1–C4 and implemented-brief status remain unchanged.
         │                                                └──► 09 brittle investigation ──────────────────────────────┴──────────────┘
         └──► 08 hotspot metric + brittle mark ───────────────┘
 03 weight ratchet ──────────────────► 06, 07 ──────────────────────────────────┘
-14 delivery-binding design (independent of 01–13; its implementation briefs follow its owed decisions)
+14 delivery-binding design (implemented outside this stream: statusgen/36 ──► statusgen/37 I-1 to I-3 ──► statusgen/29 I-4; owners' holds below)
 15 recorded witness inputs (independent of 01–14; gate: human — ruled option 1 on its decision issue; dispatchable once it merges)
 ```
 
@@ -142,13 +142,33 @@ scanner fix becomes the real head of the 04 → 05 chain.
 
 | Wave | Briefs | Starts when |
 |---|---|---|
-| 0 | 01, 03, 14, 15 | this stream merged (the spec approval); 14 starts now, independent of 01–13; 15 is ruled and starts once it merges |
+| 0 | 01, 03, 14, 15 | this stream merged (the spec approval); 14 is independent of 01–13 and its implementation is owned outside this stream (below); 15 is ruled and starts once it merges |
 | 1 | 02, 07, 08 | 01 merged (07 also after 03) |
 | 2 | 04, 06, 10 | 02 merged (06 also after 03 and 07; 10 after 01 and 07) |
 | 3 | 05, 09 | 03 and 04 merged (09 after 04 and 08) |
 | 4 | 11 | 05, 06 and 07 merged (it edits the same kits and register) |
 | 5 | 12 | 09, 10 and 11 merged |
 | 6 | 13 | 05, 09 and 12 merged; its rehearsal needs the driver's one `residue: default` reply |
+
+**Delivery-binding implementation (2026-12-09).** The implementation table in
+[the design record](design-delivery-binding.md#implementation-briefs) adds
+no brief to this stream. The fixed-delivery planning amendment (#4579, merged 2026-11-05)
+assigned I-1 (the binder), I-2 (`--delivery bound` in the checker) and I-3 (the staged CI job
+and tag ruleset) to statusgen/37, and I-4 (authoring guidance) to statusgen/29. It introduced
+no new brief ID. statusgen/37 waits on statusgen/36; statusgen/29 waits on statusgen/27 and
+statusgen/37. The design record's three decisions (D1 to D3) are ruled, each option a:
+[D1](https://github.com/medici-finance/assay/issues/4380#issuecomment-7559924424),
+[D2](https://github.com/medici-finance/assay/issues/4381#issuecomment-6528600579) and
+[D3](https://github.com/medici-finance/assay/issues/4380#issuecomment-7560992903).
+Those rulings do not lift the owners' own holds. statusgen/37's Ground rules keep FDV-SUBJECT
+pending until it is ruled under its own reply token, and statusgen/37 and statusgen/29 both hold
+the fixed-subject, historical-subject and row-reuse policy for its own authority decisions
+(FDV-SUBJECT, FDV-HISTORY and FDV-REUSE in
+[the fixed-delivery proposal](../../proposals/fixed-delivery-verification/README.md#authority-and-decisions-before-implementation)).
+Each owner's "Delivery-binding rulings — 2026-12-09" section says what D1 to D3 settle for it
+and what they leave open.
+A dry-run planner, `statusgen delivery-bind --dry-run` (#7877), already previews a binding
+and writes no tag. I-1 extends it; it does not add a verb.
 
 **Third-pass amendment (2026-09-24).** Briefs 11–13 were added, and two open decisions were
 settled (spec §10): D-A, the ratchet and `design-fit` start advisory for a month and are

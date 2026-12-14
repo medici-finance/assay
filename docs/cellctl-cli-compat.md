@@ -239,7 +239,7 @@ Issue #2696 changes the default after harness resolution. `desk-house/8` and
 `desk-set-round-trip/3`, and `desk-policy/4` omit the former implicit five-minute cadence diagnostic;
 `up/4` removes those implicit cadence arguments from each role command;
 all other output and persistence behavior remains identical. `desk-scrubbed/2`
-replaces only the skill prompt argument with native Goal admission and readback.
+selects `workspace-write` and supplies native Goal admission and readback in the skill prompt.
 The original pre-migration transcripts are retained, and every other byte still
 must match. Explicit cadence durations and other harnesses keep their behavior.
 See [the cadence contract](cellctl-cadence.md) for continuation limits.
@@ -309,6 +309,12 @@ The Go test runs the full 200-cell matrix and plants unexpected label text,
 changed label states, a false clean summary, an unrelated diagnostic, a changed
 exit code and changed plan bytes; each must produce a named divergence.
 
+On Linux without `/usr/bin/bwrap`, the six scrubbed `check` comparisons keep
+the oracle's active harness on PATH but make its probe return failure. The
+Go binary still has a working stub and must report the missing prerequisite
+through the same failed rows and exit status. Both transcripts remain intact.
+Setting `ASSAY_REQUIRE_BWRAP=1` makes the missing executable a fixture error.
+
 ## A pin outside the active harness namespace
 
 The intake-pin delivery (source `48f213f2e`) adds a post-write notice when
@@ -320,3 +326,13 @@ adapter adds that line only to the oracle's Codex `set` fixture. The write,
 backup, exit code and all other bytes are unchanged; an additional unknown
 notice still fails parity. This is the second instance of the declared Go
 extension class covered by the matrix test.
+
+## The peer kind in the kind list
+
+Issue #5877 adds the `peer` cell kind, so every refusal that lists the kinds now names it.
+`show-refusals/2`, `desk-refusals/4`, `set-refusals/6` and `kind-whole-line/4` read
+`k8s|house|container|scrubbed|peer, got '<value>'`. `kind-whole-line/3`, `kind-whole-line/7`,
+`kind-whole-line/8`, `kind-whole-line/10` and `kind-whole-line/11` read `--kind needs a value
+(k8s|house|container|scrubbed|peer)`. `new-refusals/1` and `new-trailing-value/10` read `k8s,
+house, container, scrubbed or peer, got '<value>'`. Each keeps exit 3, and every other byte
+still must match.

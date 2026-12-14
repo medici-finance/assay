@@ -143,6 +143,9 @@ const BriefHandoffReceipt = "brief-checkout-handoff-v1"
 const (
 	HolderRemovableMarker = "All four holder checks passed"
 	HolderKeptMarker      = "Holder kept:"
+	// HolderStrandedMarker follows the kept marker when the holder sits outside the
+	// sanctioned prefixes but `deskwt stranded` would offer it for clearing by hand (#8074).
+	HolderStrandedMarker = "Stranded holder:"
 )
 
 // DeliveredLocalBrief identifies a single local delivery. An authoring, issue,

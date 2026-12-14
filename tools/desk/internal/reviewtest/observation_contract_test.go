@@ -302,7 +302,7 @@ func TestReviewContractFlow(t *testing.T) {
 	t.Run("legacy-command-oracle", func(t *testing.T) {
 		var cases []oracleCase
 		fixture(t, "oracle.json", &cases)
-		bin := build(t)
+		bin := build(t, "deskboard", "reviewloop")
 		for _, c := range cases {
 			if c.Tool != "deskboard" && c.Tool != "reviewloop" {
 				continue

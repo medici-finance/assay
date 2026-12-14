@@ -57,6 +57,16 @@ T="$(cd "$made" && pwd -P)" || exit 1
 [ -n "$T" ] || exit 1
 trap 'rm -rf "$T"' EXIT
 
+# Linux qualification may never count an absent launcher as a passing run.
+missing_bwrap=0
+if [[ "$OSTYPE" == linux* && ! -e /usr/bin/bwrap ]]; then
+  if [[ "${ASSAY_REQUIRE_BWRAP:-}" == 1 ]]; then
+    echo "parity: qualification requires /usr/bin/bwrap" >&2
+    exit 2
+  fi
+  missing_bwrap=1
+fi
+
 ONLY="${PARITY_ONLY:-}"
 cells=0; divergent=0; divergent_names=()
 
@@ -206,7 +216,7 @@ mk_fixture(){
   git -C "$repo" remote add origin "$repo" >/dev/null 2>&1
   mkdir -p "$d/home/.config/assay" "$d/worktrees" "$d/index" "$d/bin"
   local roots="example-org/example-repo=$repo"
-  local common="ROLES=\"the-desk pr-review-desk verify-desk intake-desk worker-desk\"
+  local common="ROLES=\"the-desk review-desk verify-desk intake-desk worker-desk\"
 CELL_COCKPIT=$cockpit
 DESK_MODEL_DEFAULT=sonnet
 DESK_MODEL_the_desk=fable
@@ -364,6 +374,12 @@ normalise(){
 run_impl(){
   local root="$1" impl="$2" out="$3" kind="$4" harness="$5"; shift 5
   local rc=0
+  # The frozen oracle predates confinement. On an unprovisioned Linux
+  # host, leave its harness discoverable but make every probe fail. The
+  # Go side keeps a working stub so an unconfined fallback would diverge.
+  if [[ $missing_bwrap == 1 && "$kind/$1" == scrubbed/check && "$impl" -ef "$HERE/../testdata/cellctl-shell-oracle.sh" ]]; then
+    printf '#!/bin/sh\nexit 1\n' > "$root/bin/$harness" || exit 2
+  fi
   env -i \
     HOME="$root/home" \
     PATH="$root/bin:/usr/bin:/bin:/usr/sbin:/sbin" \

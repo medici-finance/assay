@@ -280,3 +280,49 @@ func TestEndToEndBlindProbeRendersCouldNotCheck(t *testing.T) {
 		t.Errorf("rendered answer does not carry the could-not-check state:\n%s", a.Render())
 	}
 }
+
+// regression: #8708
+func TestPRCountCoverage(t *testing.T) {
+	for _, probe := range []struct{ id, field string }{
+		{"pr-inventory-count", "prs"},
+		{"pr-action-count", "rows"},
+	} {
+		t.Run(probe.id, func(t *testing.T) {
+			q, ok := Lookup(probe.id)
+			if !ok {
+				t.Fatal("missing count question")
+			}
+			if !strings.Contains(q.Source.Limit, "100") || !strings.Contains(q.Source.Probe, "prPopulation.complete") {
+				t.Errorf("source omits the per-repository cap or population check: %+v", q.Source)
+			}
+			empty := `"` + probe.field + `":[]`
+			one := `"` + probe.field + `":[{"number":1,"action":"NEEDS-REVIEW"}]`
+			complete := `"prPopulation":{"complete":true,"cap":100}`
+			for _, tc := range []struct {
+				name, report string
+				want         State
+			}{
+				{"missing", `{` + one + `}`, CouldNotCheck},
+				{"incomplete", `{"prPopulation":{"complete":false,"cap":100,"truncatedRepos":["org/repo"]},` + one + `}`, CouldNotCheck},
+				{"partial-empty", `{"prPopulation":{"complete":false},` + empty + `}`, CouldNotCheck},
+				{"unreadable", `{` + complete + `,"repoCoverage":{"read":1,"unreadable":[{"repo":"org/other"}]},` + one + `}`, CouldNotCheck},
+				{"rows-only", `[]`, CouldNotCheck},
+				{"no-rows-field", `{` + complete + `}`, CouldNotCheck},
+				{"complete-empty", `{` + complete + `,` + empty + `}`, Checked},
+				{"complete", `{` + complete + `,` + one + `}`, Checked},
+			} {
+				got, why := Classify(q, []byte(tc.report), nil)
+				if got != tc.want || got == CouldNotCheck && why == "" {
+					t.Errorf("%s: got %s (%s), want %s", tc.name, got, why, tc.want)
+				}
+			}
+			// The cap applies separately to each repository. Combined totals
+			// can reach it even when no repository was truncated.
+			for _, n := range []int64{0, 101} {
+				if got, ok := Computed(q, n, testStamp()).Value(); !ok || got != n {
+					t.Errorf("complete count %d became %d (ok=%v)", n, got, ok)
+				}
+			}
+		})
+	}
+}

@@ -16,7 +16,7 @@ import (
 // shared between the human and every agent, so a `shared-agent` comment saying
 // "I (Alex) decided X" is textually INDISTINGUISHABLE from Alex deciding X. Only
 // `ada`, Alex's distinct human GitHub login (ASSAY_HUMAN_LOGIN_MAP: alex:ada), proves
-// it. See the pr-review-desk SKILL.md dispatch template ("Only `ada` proves
+// it. See the review-desk SKILL.md dispatch template ("Only `ada` proves
 // Alex; `shared-agent` proves nothing") for the process-side half of this fix — this
 // file is the mechanical half.
 //
@@ -104,7 +104,7 @@ func humanRulingRes(name string) (parenRe, dashRe, firstPersonRe *regexp.Regexp)
 
 // ImpersonatedRulingClaim scans text for a ruling/decision claim attributed BY
 // NAME to one of the CONFIGURED human names (ASSAY_HUMAN_LOGIN_MAP — the same
-// map trust.go's expectedID and the pr-review-desk dispatch template key off).
+// map trust.go's expectedID and the review-desk dispatch template key off).
 // Only configured names are checked: an unconfigured roster (or a roster naming
 // nobody) has nothing to detect against and this always answers found=false,
 // the same fail-shape as every other roster-gated check in this package (P1 —

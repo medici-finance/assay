@@ -192,3 +192,62 @@ func TestCmdCheckRow4UnreadableDiffIsCouldNotCheck(t *testing.T) {
 		t.Fatalf("a could-not-check diff must never apply a label: %+v", fg.applied)
 	}
 }
+
+// regression: #8771
+func TestCmdCheckRenamePaths(t *testing.T) {
+	const brief = "docs/streams/demo/brief-01-check.md"
+	const note = "docs/note.md"
+	const workflow = ".github/workflows/check.yml"
+	const fixture = "pkg/testdata/golden"
+	const verifyDiff = "diff --git a/" + brief + " b/" + note + "\n@@ -1 +1 @@ ## Verify\n-old\n+new\n"
+	for _, tc := range []struct {
+		name, from, to string
+		diff           string
+		diffErr        error
+		wantCalls      int
+		protected      string
+	}{
+		{name: "move out of workflow", from: workflow, to: "check.yml", protected: workflow},
+		{name: "same name reported once", from: workflow, to: workflow, protected: workflow},
+		{name: "move out of fixtures", from: fixture, to: note, protected: fixture},
+		{name: "move into fixtures", from: note, to: fixture, protected: fixture},
+		{name: "fixture only", from: fixture, to: "testdata/new"},
+		{name: "ordinary rename", from: note, to: "docs/new.md"},
+		{name: "former brief Verify edit", from: brief, to: note, diff: verifyDiff, wantCalls: 1, protected: brief},
+		{name: "former brief Evidence edit", from: brief, to: note, diff: strings.Replace(verifyDiff, "## Verify", "## Evidence", 1), wantCalls: 1},
+		{name: "brief only", from: brief, to: "docs/streams/demo/brief-01-new.md", wantCalls: 1},
+		{name: "former brief unreadable", from: brief, to: note, diffErr: errors.New("diff unavailable"), wantCalls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fg := &fakeForge{
+				issue:   &deskkit.Issue{IsPullRequest: true, Author: deskkit.Account{Login: workerLogin}},
+				files:   []deskkit.ChangedFile{{Status: "renamed", PreviousFilename: tc.from, Filename: tc.to}},
+				diff:    tc.diff,
+				diffErr: tc.diffErr,
+			}
+			plantCheckWorld(t, fg)
+			var buf bytes.Buffer
+			err := cmdCheck([]string{fixtureRepo, "42", "--dry-run"}, &buf)
+			out := buf.String()
+			if fg.diffCalls != tc.wantCalls || len(fg.applied) != 0 {
+				t.Fatalf("dry run made %d diff reads and %d writes, want %d and 0", fg.diffCalls, len(fg.applied), tc.wantCalls)
+			}
+			if tc.diffErr != nil {
+				if deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable || !strings.Contains(out, "state=could-not-check") {
+					t.Fatalf("unreadable diff: err=%v output=%s", err, out)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.protected == "" {
+				if !strings.Contains(out, "state=checked-clean") || !strings.Contains(out, "label: none") {
+					t.Fatalf("expected a clean result, got %s", out)
+				}
+			} else if !strings.Contains(out, "protected path ("+tc.protected+")") || !strings.Contains(out, gateForcedLine) {
+				t.Fatalf("expected forced gate naming %q, got %s", tc.protected, out)
+			}
+		})
+	}
+}

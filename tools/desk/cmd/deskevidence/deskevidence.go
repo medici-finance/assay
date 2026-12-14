@@ -162,6 +162,11 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 	if aerr != nil {
 		return nil, fr, receipt, aerr
 	}
+	// A merged or closed change's branch is done: refuse before anything is written to it. Read
+	// through the landing's own forge, so the one choke point covers every landing shape.
+	if derr := refuseDoneBranch(fg, fr, branch); derr != nil {
+		return nil, fr, receipt, derr
+	}
 	// Admission (the attestation record, its trust events and labels, the verifier home's
 	// checkout and tree) was read during preparation, outside the audit lock. It is re-run in
 	// the write window through the forge WITHOUT the publication snapshot — so its reads are
@@ -177,6 +182,12 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 			return changedSincePrep("the admitted verifier binding", nil)
 		}
 		return nil
+	})
+	// The done-branch gate is re-read in the write window too, through the forge without the
+	// publication snapshot: a change on the branch that merged or closed after preparation
+	// refuses here, before anything is written.
+	ac.addRecheck(func() error {
+		return refuseDoneBranch(fresh, fr, branch)
 	})
 	return fg, fr, receipt, nil
 }

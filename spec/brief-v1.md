@@ -3,7 +3,7 @@
 **Version:** v1.0-draft
 **Status:** DRAFT — published for review. v1.0-draft is unstable: breaking changes MAY be
 made without a major-version bump; no stability commitment.
-**Describes reference implementation:** `statusgen` v1.0.98
+**Describes reference implementation:** `statusgen` v1.0.102
 
 ## 1. Scope
 
@@ -77,6 +77,7 @@ validated against the value set given.
 | `outcome-revision` | string | OPTIONAL | The approved product target revision of the brief's `outcome` that the brief was selected against (statusgen/23): a revision name matching `^[a-z0-9][a-z0-9._-]*$`, such as `r1`. It qualifies `outcome` and never changes its grammar; there is no `REQ@revision` form. A present value MUST be flagged when the brief carries no `outcome` or `outcome: none` (a revision binds no requirement) or when it does not match the revision grammar. A wrong TYPE is a parse error. Absence is never flagged: a brief without it is **unbound**, which a [context-handoff-v3](./context-handoff-v3.md) receipt reports as an unknown product assessment, never as aligned. |
 | `parallel-streams` | array[mapping] | OPTIONAL | Declared shards of an intra-brief split. Each entry is a mapping with a REQUIRED `name` (string) and an OPTIONAL `files` (array of path globs the shard owns); no other key is permitted in an entry. Absent means one worker per brief. Only the entry SHAPE is validated in frontmatter — whether a declared split may actually be dispatched is decided by `statusgen shardcheck` against the file tree, not by the frontmatter linter. A declaration that parses is a request, not a permission. |
 | `split-from` | string | OPTIONAL | The `<stream>/<NN>` id of the brief this brief was split off from — the explicit parent for the split-flag conservation gate (§3.4), used when the parentage is NOT encoded in the numbering (a split across streams, or a renumbered child). Absent means the brief is not a declared split child. A value that is not a `<stream>/<NN>` in-repo brief reference, or that names the brief itself, MUST be flagged; a wrong TYPE is a parse error. A value that does not resolve to a brief in the tree is a `could-not-check` NOTICE (the parent may have been retired in the same change), never a silent pass. |
+| `handoffs` | array[mapping] | OPTIONAL (`brief-v2` and later) | Producer handoffs: each entry is a closed mapping with `consumer:` (one consumer brief id; `<stream>/<NN>`, or under `brief-v4` any typed brief reference), `needs:` (one line: what the consumer builds on) and `contract:` (the `#` id of THIS brief's Verify row that proves it). The named consumer's `depends:` edge on this brief is then satisfied by a valid `consumer-receipt-v1` receipt for this brief's landed delivery, before this brief is `verified`; no other edge, `gates:` entry, human gate or release gate is ever satisfied by a receipt. A conforming linter MUST flag an entry whose consumer does not list this brief in its own `depends:`, whose `contract:` row is not in this brief's Verify table, or a consumer named twice. Under `brief-v1` the key MUST be refused: a `brief-v1` reader tolerates unknown keys, so the handoff would be in force for no reader. Absent means today's semantics: the consumer waits for `verified`/`done`. |
 
 ### 3.3 Frontmatter linter requirements
 
@@ -619,12 +620,77 @@ The body MUST contain a `## Verify` section with an executable table:
   needs, as `service:<name>:<NAME>[,<NAME>…]`; `<name>` admits neither `:` nor
   `,`, so the form parses without ambiguity. A row that declares no names
   receives none from the cell's dev-env file. Each declared name MUST match
-  `DEVENV_[A-Z0-9_]+` (an allow-list that denies every other name by default),
-  MUST be well-formed and MUST NOT repeat; declared names MUST NOT appear on any
+  `DEVENV_[A-Z0-9_]+` or `ASSAY_TEST_[A-Z0-9_]+` (an allow-list that denies every
+  other name by default), MUST NOT start with `ASSAY_TEST_DOCKER_`, MUST be
+  well-formed and MUST NOT repeat; only `DEVENV_` names come from the dev-env
+  file, and an `ASSAY_TEST_` name is a test-service name the verifier's own run
+  supplies to the declaring row, never read from that file; declared names MUST NOT appear on any
   kind but `service`. A row passes a declared value to a tool explicitly in its
   own command, where review sees it. A conforming linter MUST refuse each
   violation. The file's custody rules are the runtime credential contract's
   (`containers/secrets.md` §4.5 in the reference implementation).
+- A row MAY hold the brief to a rule of the decisions register (`registers-v1.md` §7.3)
+  with the Expect `holds rule <DR-id>/<rule-id>`, the reference optionally in one code
+  span and nothing else in the cell. An Expect that names `holds rule` in any other
+  spelling (another case, punctuation, markup or a no-break space between the words, an
+  invisible format or combining character, fullwidth, mathematical or accented letters,
+  a letter, digit or symbol from the executor's fixed table of lookalikes of its letters,
+  alone or together; an invisible character that joins a word to its neighbour) is
+  refused as a malformed citation, never run as an ordinary row. Its Command cell MUST be the same reference (as its
+  command code span): the row names a rule, not a command, and an executor runs nothing
+  the cell says. An executor resolves the reference at run time against the register at
+  one stated commit, the register commit: a full 40-hex commit on the trunk branch's
+  first-parent line (the reference implementation's `verifyrun --register-commit`,
+  default the tip of `refs/remotes/origin/main`, refused when it is not one of that
+  tip's first-parent commits; a commit reached only through a merge's second parent is
+  refused, because the register never stood at it on trunk).
+  The executor MUST refuse the rule, running nothing and recording the row
+  could-not-run, when the reference is malformed or names no record or no rule at that
+  commit; when the rule has any shape problem or its record has any register lint
+  problem (`registers-v1.md` §9.2 items 13 and 14, text a top-level merge or alias key
+  brings in included); when the rule is on a `supersedes` cycle (could-not-check); when
+  the rule is superseded (the note names the current rule or rules, which the brief
+  should cite instead); and when `registers-v1.md` §3.1 does not hold for it (below). A
+  rule with `check:` runs only that check, which is a Go test `<pkg/path>:<TestName>`
+  and nothing else: the executor refuses any other value before running anything, and
+  runs `go test -json -count=1 -run '^<TestName>$' ./<rel>` with no shell, in the
+  package's own Go module inside the checkout (every path segment a real directory,
+  never a symlink), under the run's ordinary sandbox, timeout and environment, so record
+  text never chooses a command, a path outside the checkout or an environment variable.
+  The row passes only when the test reports a `pass` event for that exact name and the
+  run exits 0; a `fail` event with a non-zero exit fails it; a skip, no such test or a
+  build failure is could-not-run. A rule with `judged: prose` binds the brief the same
+  way, but no tool checks it: the row is could-not-run, and the note says the rule needs
+  the verifier's judgement against its statement. Such a row never reads as passed on
+  its own; the verifier's judgement is recorded the way other prose judgements are.
+- The witness of a `holds rule` row records, in its Result cell after the state and exit,
+  `register=<40 hex>` (the register commit), `rule=<DR-id>/<rule-id>`, either
+  `check=<pkg/path>:<TestName>` or `judged=prose` (or `check=refused` for a check the
+  grammar refuses), and `statement=sha256:<12 hex>`, the digest of the rule's statement
+  as the register holds it at that commit (the statement itself is never copied into the
+  witness). With the brief's delivered Verify table, those fields are enough to re-derive
+  the verdict: the rule, its statement and its check are read again from the register at
+  that commit. A witness checker MUST NOT credit a passing `holds rule` row whose Result
+  cell lacks the register commit, the same reference or a check in the Go-test form. An
+  audit that can read the register (the reference implementation's `verifyrun --check`)
+  re-derives the row: it reads the register again at the recorded commit, which must be
+  on the trunk's first-parent line, and credits the pass only when the witness's check
+  and statement digest are the cited rule's there; a register it cannot read there is
+  could-not-run.
+- The register commit pins what the rule said when the row ran, and `registers-v1.md`
+  §3.1 (a landed record is append-only) is what makes that text the rule's only text: a
+  rule changed after it landed would leave two texts for one id, and the commit alone
+  would not show which one a delivered brief was judged against. The executor does not
+  take §3.1 on trust. For each cited rule it reads every version of the register on the
+  trunk's first-parent history up to the trunk tip, finds the rule's record in each by
+  its `id` (never by its file name, so a record moved or renamed to another file is the
+  same record), and refuses the rule when any
+  version that carries it states it differently from the register commit, when the
+  record has since dropped it, or when it was dropped and put back; history it cannot
+  read in full (a shallow clone, a version holding a record that does not parse or is not
+  a regular file, or a version holding the record's id in more than one file) is
+  could-not-check. A changed rule comes in as
+  a new rule that supersedes the old one, which the superseded refusal then reports.
 - Prose deliverables (docs, articles) MUST use PRESENCE gates: checks that required
   elements exist (file, section, token). The Verify section MUST state that
   it gates presence, not quality; quality is owned by the review gate.

@@ -67,3 +67,20 @@ func TestKeptHolderHintStays(t *testing.T) {
 		t.Fatalf("a kept holder was offered: %s", hint)
 	}
 }
+
+// A stranded holder outside the prefixes points at the report, and only from a line of
+// deskwt's own: the marker quoted mid-line, as a lock reason is, selects nothing.
+//
+// regression: #8074
+func TestStrandedHolderHint(t *testing.T) {
+	refusal := "refused: branch feat/item-1 already exists and is CHECKED OUT in the worktree /x\n" +
+		deskkit.HolderKeptMarker + " `deskwt remove` does not accept /x, so no removal is offered (refused)."
+	said := refusal + "\n" + deskkit.HolderStrandedMarker + " /x is clean."
+	if hint := worktreeCreateHint("worker", "feat/item-1", said); !strings.Contains(hint, "deskwt stranded") {
+		t.Fatalf("a stranded holder did not name the report: %s", hint)
+	}
+	quoted := refusal + "\n  unlocked: FAIL (locked \"" + deskkit.HolderStrandedMarker + "\")"
+	if hint := worktreeCreateHint("worker", "feat/item-1", quoted); strings.Contains(hint, "deskwt stranded") {
+		t.Fatalf("a quoted marker selected the stranded hint: %s", hint)
+	}
+}

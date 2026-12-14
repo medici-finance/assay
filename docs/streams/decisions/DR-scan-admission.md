@@ -4,7 +4,7 @@ date: "2026-11-10"
 title: "The shared secret scan admits a high-entropy run only through a declared benign-shape registry, each entry bounded by refusals it must keep; the existing admissions move into it unchanged"
 consequence: critical  # the transcriber's classification, not part of a ruling
 decided-by: "human:ian"
-ruling: "https://github.com/medici-finance/assay/issues/4284#issuecomment-7287489028"
+ruling: "https://github.com/medici-finance/assay/issues/4284#issuecomment-7288453544"
 alternatives:
   - "Adopt the registry for new shapes only and leave the existing predicates as code (brief 61's option 2, not taken). Brief 61's reason: the unaudited part stays as it is, and the scan keeps two ways to admit a run."
   - "Keep fixing one false positive at a time with one more predicate or closed-list word (brief 61's option 3, not taken). Issue 4284's reason: that is the mechanism that produced the class. It has meant ten widenings since August, three of which had to be narrowed again after a widening admitted credential-shaped material."
@@ -67,12 +67,19 @@ under this record's id.
 | 2026-11-10 | Entries: the four open shape groups with paired refusals, plus the word-shaped entropy cap. No vendor-example list. The labelled 32-hex digest stays refused. Option A on the decision issue, which is option 1 of brief 63's Human decision. History: it names the earlier id. | https://github.com/medici-finance/assay/issues/4284#issuecomment-6774321215 | desk-tools/63 |
 | 2026-11-10 | Restates the two rulings above under this record's id, with no change in scope. | https://github.com/medici-finance/assay/issues/4284#issuecomment-6775008196 | desk-tools/61, desk-tools/63 |
 | 2026-11-30 | Permit offline admission of a public release asset checksum only when its exact URL and full SHA-256 match a trusted record shipped independently of the proposed change. Before adding a record, compare the publisher's release metadata with a fresh hash of the asset. Preserve credential refusals and refuse absent, mismatched or ambiguous provenance. Paired rejection tests and security review are required before release. | https://github.com/medici-finance/assay/issues/4284#issuecomment-7287489028 | desk-containers/27 |
+| 2026-11-30 | Admit only the complete public kubectl wait argument for the CloudNativePG ContinuousArchiving condition, as CloudNativePG v1.30.2 documents it. Keep all other operands and credential checks in force. Paired rejection tests, a full scan of the corrected component diff, and security review are required before release. | https://github.com/medici-finance/assay/issues/4284#issuecomment-7288453544 | desk-containers/27 |
 
 The first record covers the cert-manager v1.21.3 manifest. On 2026-11-30 the
 publisher's [release asset record](https://api.github.com/repos/cert-manager/cert-manager/releases/assets/670268685)
 and an independent SHA-256 of the 1,034,826 downloaded bytes agreed. The
 canonical download URL and digest are compiled into the scanner. Reading a
 candidate branch or scanning a diff never updates this record.
+
+The wait-condition ruling is the `cnpg-wait-condition` registry entry. It admits one
+fixed 33-character run, the flag value `for=condition=` then `ContinuousArchiving`, and only
+when it stands behind `--` between argument delimiters. Any other condition name, a glued
+prefix or suffix, a case change or a missing dash stays refused, and every other run on the
+line is scanned on its own.
 
 ## Not decided here
 

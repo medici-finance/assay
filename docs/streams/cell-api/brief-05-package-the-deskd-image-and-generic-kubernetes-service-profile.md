@@ -2,7 +2,7 @@
 brief: assay:assay:cell-api:05
 title: Package the deskd image and generic Kubernetes service profile
 why: "A desk workload image and an operator image do not package the service. A separate public deskd image and generic Kubernetes profile make its read, health and network boundaries inspectable before any deployment."
-wave: 14
+wave: 16
 depends: ["cell-api/03", "cell-api/08", "cell-api/09", "desk-containers/27", "desk-containers/29"]
 unblocks: ["cell-api/06"]
 effort: M

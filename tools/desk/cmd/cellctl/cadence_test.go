@@ -50,7 +50,7 @@ func TestCadenceStopAndRoleOwnership(t *testing.T) {
 	}
 	// regression: PR #2971 — the cell-scoped flags stop the supervisor too, and another
 	// cell's flag or another role's does not.
-	for _, p := range []string{filepath.Join(c.Config, "STOP.cell.other"), filepath.Join(c.Config, "STOP.cell.sample.pr-review-desk")} {
+	for _, p := range []string{filepath.Join(c.Config, "STOP.cell.other"), filepath.Join(c.Config, "STOP.cell.sample.review-desk")} {
 		if err := os.WriteFile(p, []byte("stop"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +208,7 @@ func TestBinaryCodexCadenceDefault(t *testing.T) {
 		want       string
 	}{
 		{"policy-codex", "intake-desk", nil, ""},
-		{"policy-claude", "pr-review-desk", nil, ""},
+		{"policy-claude", "review-desk", nil, ""},
 		{"off", "intake-desk", []string{"--cadence", "off"}, ""},
 		{"override", "intake-desk", []string{"--cadence", "9m", "--tick-budget", "40m"}, "interval=9m0s budget=40m0s"},
 	} {

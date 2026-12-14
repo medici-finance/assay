@@ -41,7 +41,7 @@ func writeCommsPrivate(path string, b []byte) error {
 }
 
 func (c *Cell) initComms(o commsInitOptions) error {
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		return fmt.Errorf("comms init requires a house cell")
 	}
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {

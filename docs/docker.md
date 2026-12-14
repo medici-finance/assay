@@ -69,8 +69,8 @@ image.
   the binaries plus `git`, `gh`, and `ca-certificates` under a non-root user.
 - `.github/workflows/release.yml` owns image publication as part of the umbrella
   release. Its single approved release job uses the prepared Linux binaries,
-  builds/checks every image in the release set (the desk images, verify-runner
-  and deskd), pushes them, then publishes the tag and release
+  builds/checks every image in the release set (including the desks, codex-runtime,
+  verify-runner and deskd), pushes them, then publishes the tag and release
   assets with checksummed immutable image references. `dry_run` builds and checks
   without publishing. See [the release contract](release-images.md).
 
@@ -205,7 +205,7 @@ commands below run from the checkout root.
   `ASSAY_DESK_PEM_FILE` is one value for every desk started from that shell, so
   set it per desk window or pass `--pem <file>` per desk.
   The supported minimum is three distinct App identities: the implementer
-  (worker-desk), the reviewer (pr-review-desk) and the verifier (verify-desk)
+  (worker-desk), the reviewer (review-desk) and the verifier (verify-desk)
   each need their own App key, and none of those three may be pointed at
   another's file
   ([#463](https://github.com/medici-finance/assay/issues/463)). Pointing
@@ -521,8 +521,8 @@ an attach connection establishes safe recovery or a qualified managed cell.
 The historical Kubernetes base still consumes its recorded shell-only v1.0.52
 images. The separate `containers/k8s/components/compatibility-cellctl` template
 selects the new image-owned bounded launcher and installs all roles paused. Its
-candidate record now pins the five published v1.0.65 role manifest references and
-the unchanged release image record. All five role images are `linux/amd64`, matching
+candidate record pins the five role manifest references of the latest umbrella
+release, from that release's own image record. Every release re-pins it once a maintainer applies the staged roll patch, and until then the CI check catches drift. All five role images are `linux/amd64`, matching
 the inherited node selectors; the separate multi-platform verify-runner does not
 provide ARM64 desk images. See the [candidate provenance and preparation handoff](../containers/k8s/components/compatibility-cellctl/README.md).
 Actual launch/init identities, existing role-custodian groups and operator/agent

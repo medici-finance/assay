@@ -206,7 +206,7 @@ func rulingStampResult(s stamp, o rulingOutcome) corroborateResult {
 				Verdict: verdictCorroborated,
 				Login:   o.Author,
 				Evidence: fmt.Sprintf("ruling comment by %s (mapped human %q) on this record's decision issue: %s",
-					o.Author, o.Name, o.Detail),
+					scanShownMapped(o.Author), o.Name, o.Detail),
 			}
 		}
 		// A co-signer: the record's ruling link is present and resolves, but to a
@@ -216,7 +216,7 @@ func rulingStampResult(s stamp, o rulingOutcome) corroborateResult {
 			Verdict: verdictMissing,
 			Login:   o.Author,
 			Evidence: fmt.Sprintf("ruling %s: the ruling comment %s is by %s (mapped human %q), but decided-by also names human:%s — a ruling link corroborates only the human who wrote it (registers-v1 §7.5)",
-				rulingWrongAuthor, o.Detail, o.Author, o.Name, s.Name),
+				rulingWrongAuthor, o.Detail, o.Author, scanShownMapped(o.Name), s.Name),
 		}
 	}
 	reason, detail := o.Reason, o.Detail
@@ -474,7 +474,7 @@ func rulingAuthorName(rec decisionRecordStamp, humanLogins map[string]string, lo
 			want = append(want, fmt.Sprintf("human:%s (no mapping in %s)", n, scanEnvHumanLoginMap))
 			continue
 		}
-		want = append(want, fmt.Sprintf("human:%s → %s", n, l))
+		want = append(want, fmt.Sprintf("human:%s → %s", n, scanShownMapped(l)))
 		if strings.EqualFold(l, login) {
 			return n, ""
 		}

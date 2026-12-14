@@ -186,6 +186,8 @@ type dispatchOpts struct {
 	// contextSnapshot and contextReceipt are --context-snapshot / --context-receipt (statusgen/21,
 	// pickup.go): the receipt is rechecked against the snapshot before the claim.
 	contextSnapshot, contextReceipt string
+	openShellProof, openShellBundle string
+	openShellRequested              bool
 	// briefShown is how the prompt spells the specification: the caller's own spelling when the file
 	// sits under --root, else its absolute path (resolveBrief). brief itself is the resolved absolute
 	// path every reader uses.
@@ -205,7 +207,8 @@ type dispatchOpts struct {
 type dispatchRun struct {
 	// dispatchRef is the dispatch_ref minted after claim-acquire, or ""
 	// when none was minted (a dry run, a dispatch that stopped before the claim, a failed mint).
-	dispatchRef string
+	dispatchRef       string
+	reviewHomeStamped bool
 }
 
 // dispatchClock and dispatchEntropy are the production clock and secure entropy source the
@@ -262,10 +265,15 @@ func dispatch(o dispatchOpts) error {
 	if err != nil {
 		return err
 	}
-	// CONTEXT PICKUP — before the claim and before any child process (pickup.go): a receipt
-	// that must be reconciled or cannot be confirmed holds here, never after a launch.
-	if plan.pickup, err = pickupAdmit(o); err != nil {
+	// PICKUP — before the claim (pickup.go): a context receipt that must be reconciled or
+	// cannot be confirmed holds here, before any child process; then every consumer receipt
+	// that admits this brief is derived again against main, and a stale or wrong-consumer
+	// one holds here too, never after a launch.
+	if plan.pickup, plan.receipts, err = pickupAdmit(o, plan.gateOpts(o)); err != nil {
 		return err
+	}
+	for _, r := range plan.receipts {
+		o.say("%s", receiptSummary(r))
 	}
 	if err := resolveResume(o, &plan); err != nil {
 		return err
@@ -356,7 +364,8 @@ func dispatch(o dispatchOpts) error {
 	// has an OPEN or MERGED PR is refused here, keyed on that PR's `Brief:` trailer rather than a
 	// derived branch name, so the branch-naming mismatch that let phantom rows through is closed. It
 	// wedges nothing (no claim yet) and is a no-op for a review/verifier dispatch or a --pr resume.
-	// A --rework dispatch whose brief already has a MERGED PR comes back as a FOLLOW-UP: the plan's
+	// A --rework dispatch whose brief already has a MERGED PR, and a fresh dispatch whose only merged
+	// PRs are declared `covers: partial` deliveries (#8364), come back as a FOLLOW-UP: the plan's
 	// branch is moved off the merged branch's name here, still pre-claim, so the worktree, the claim
 	// and the prompt all see the follow-up branch. With no --brief it reads the brief the item key
 	// names (plan.gateOpts), so the `delivery:` set-aside (#6751) holds on the key-only path too.
@@ -387,8 +396,13 @@ func dispatch(o dispatchOpts) error {
 			return err
 		}
 		branch = plan.branch
-		o.say("%s FOLLOW-UP: %s was delivered by merged %s#%d; this rework dispatches on a NEW branch %s",
-			stepClaimAcquire, briefIDFromItem(o.item), repo, followUp.pr, branch)
+		if followUp.partial {
+			o.say("%s FOLLOW-UP: %s has a merged partial delivery %s#%d; this dispatch continues it on a NEW branch %s",
+				stepClaimAcquire, briefIDFromItem(o.item), repo, followUp.pr, branch)
+		} else {
+			o.say("%s FOLLOW-UP: %s was delivered by merged %s#%d; this rework dispatches on a NEW branch %s",
+				stepClaimAcquire, briefIDFromItem(o.item), repo, followUp.pr, branch)
+		}
 	}
 
 	// DECISION HOLD — before the claim (briefadmission.go). A fresh worker dispatch of a
@@ -637,7 +651,7 @@ func dispatch(o dispatchOpts) error {
 	// claim is RELEASED so a corrected re-run is not wedged behind a dispatcher that never
 	// dispatched. The hook is the checked form of the KUBECONFIG=/dev/null envelope every
 	// agent is otherwise asked to remember.
-	if _, herr := deskkit.RunHook(deskkit.HookBeforeRun, deskkit.HookEnv{
+	if _, herr := runLifecycleHook(deskkit.HookBeforeRun, deskkit.HookEnv{
 		RunKey: plan.claimKey, Worktree: home, Repo: repo, Role: o.kit,
 	}); herr != nil {
 		released := held.release()
@@ -717,6 +731,7 @@ func dispatch(o dispatchOpts) error {
 	}
 	if serr != nil {
 		if o.kit == "verifier" {
+			held.home = "" // retained on purpose, and the message below says how to recover it
 			released := held.release()
 			return held.settle(deskkit.Unverifiable(fmt.Sprintf("verifier attestation failed; NO prompt emitted. Claim %s; retained worktree %s for recovery (deskdispatch --attest-verifier --root <home>). Reacquire the original claim before launching a recovered run: %v", released, home, serr), serr))
 		}
@@ -825,6 +840,10 @@ type dispatchPlan struct {
 	repo                                     string
 	branch                                   string
 	wtName                                   string
+	// verifySiblings are the sibling repositories a verifier's brief declares
+	// (`../<repo>/<path>`), sorted and unique: deskwt snapshots each read-only from its merged
+	// main into the home's per-run parent (#7972). Empty for every other kit.
+	verifySiblings []string
 	// gateHuman is the EFFECTIVE human-decision gate: the explicit --gate-human flag OR a
 	// --brief whose own frontmatter gates on a human (`gate: human`). Derived once here so
 	// the decision-gate step, its pre-claim precondition (the decision script must exist),
@@ -899,9 +918,14 @@ type dispatchPlan struct {
 	dl deliverable
 	// pickup is the admitted context recheck (pickup.go), or nil when no receipt was given.
 	pickup *pickupResult
+	// receipts are the consumer receipts the pickup derived again and admitted
+	// (receiptpickup.go), or nil when no handoff edge admits this brief.
+	receipts []receiptHandoff
 	// followUpOf is the MERGED PR a --rework dispatch follows up (0 = not a follow-up). Set by
-	// applyFollowUp, pre-claim, so the worktree branch and the prompt agree.
-	followUpOf int
+	// applyFollowUp, pre-claim, so the worktree branch and the prompt agree. followUpPartial marks a
+	// fresh dispatch following a declared `covers: partial` merged PR (#8364) rather than a rework.
+	followUpOf      int
+	followUpPartial bool
 	// now and entropy are the clock and the secure entropy source the dispatch_ref is minted
 	// from — fields on the plan so a test can fix both.
 	now     func() time.Time
@@ -1011,8 +1035,8 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 				"launched, so an unrecognised value must not be recorded as though it meant something.",
 			stepModelStamp, o.tier, strings.Join(deskkit.DispatchTiers(), "|")))
 	}
-	// The brief's own exec-tier against --tier (briefadmission.go): pure, so here, pre-claim.
-	if err := briefTierRefusal(o); err != nil {
+	// Check the explicit brief's identity and tier before using it for a gate.
+	if err := checkBriefAdmission(o); err != nil {
 		return plan, err
 	}
 
@@ -1258,6 +1282,18 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 		}
 		plan.wtName = scoped
 	}
+	// A verifier home lives in its own per-run parent, with a read-only merged-main snapshot
+	// of each sibling repository its brief declares beside it, so a Verify row's
+	// `../<repo>/...` resolves to this run's snapshot (#7972). A brief whose declarations do
+	// not parse is refused here, before the claim.
+	if verifierKit(o.kit) {
+		sibs, err := verifierSiblings(resolveBriefPath(o))
+		if err != nil {
+			return plan, deskkit.Refused(fmt.Sprintf("step %s: the brief's declared files do not parse (%v), so its "+
+				"sibling repositories cannot be snapshotted; nothing was claimed.", stepWorktreeCreate, err))
+		}
+		plan.verifySiblings = sibs
+	}
 
 	// The consumer scripts' HOME. --root is the ITEM's repo and stays the worktree source;
 	// --claim-root exists because the scripts were centralized out of the consumer repos,
@@ -1350,14 +1386,9 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 		// --cross-repo dispatch keyed on the deliverable missed the existing issue and filed (or
 		// failed on) a second one there. An unknown tracking repo refuses here, before the claim,
 		// rather than fall through to the deliverable.
-		target, known := plan.dl.decisionTarget(o.root, plan.repo)
-		if !known {
-			return plan, deskkit.Unverifiable(fmt.Sprintf(
-				"step %s: this human-gated item is tracked under alias %q, which the registry at %s reserves but "+
-					"does not publish, so the repo its decision issue lives in cannot be resolved (could-not-check). "+
-					"The gate never falls back to the deliverable repo %s. Point --claim-root at a tracking "+
-					"checkout whose registry publishes %q. Nothing was claimed.",
-				stepDecisionGate, plan.dl.homeAlias, plan.dl.registryPath, plan.repo, plan.dl.homeAlias), nil)
+		target, err := plan.dl.decisionTarget(o.root, plan.repo)
+		if err != nil {
+			return plan, err
 		}
 		plan.decision = target
 		// The decision helper resolves in the claim tool's order (issue 6131): its pure-Go PATH
@@ -1647,8 +1678,10 @@ type heldClaim struct {
 	tool, key    string
 	repo, phrase string
 	auth         claimAuth
-	// home is the worktree this run created, set once it stands; "" when there is none or
-	// it must be kept. A release that succeeds removes it (abortHome).
+	// home is the worktree this run created, set once it stands; "" when there is none, when
+	// it must be kept (an adopted or custody home, an attestation-bound one), or once abortHome
+	// has handled it. A release that succeeds removes it (abortHome); when the release fails
+	// the home stays, and settle names the exact command that reclaims it.
 	home string
 }
 
@@ -1659,6 +1692,7 @@ func (h *heldClaim) release() string {
 		h.phrase = releaseClaim(h.o, h.tool, h.auth, h.key, h.repo)
 		if h.home != "" && h.phrase == "released" {
 			h.phrase += abortHome(h.o, h.home)
+			h.home = "" // handled: the phrase above says whether it went
 		}
 	}
 	return h.phrase
@@ -1672,7 +1706,7 @@ func (h *heldClaim) release() string {
 func abortHome(o dispatchOpts, home string) string {
 	r := runCmd(o.root, "deskwt", "remove", home)
 	if r.err != nil {
-		return "; its worktree " + home + " was NOT removed (" + r.run.Said() + ") — remove it with `deskwt remove " + home + "`"
+		return "; its worktree " + home + " was NOT removed (" + r.run.Said() + ") — remove it with " + removeCommand(home)
 	}
 	return "; its worktree " + home + " was removed"
 }
@@ -1681,10 +1715,20 @@ func abortHome(o dispatchOpts, home string) string {
 // non-nil one releases the claim — unless an abort path already did and named it in its own
 // message — and appends the outcome to the error, keeping its exit code.
 func (h *heldClaim) settle(err error) error {
-	if err == nil || h.phrase != "" {
+	if err == nil {
 		return err
 	}
-	note := fmt.Sprintf(" The dispatch claim %s was %s, so a re-run is not refused behind it.", h.key, h.release())
+	note := ""
+	if h.phrase == "" {
+		note = fmt.Sprintf(" The dispatch claim %s was %s, so a re-run is not refused behind it.", h.key, h.release())
+	}
+	if h.home != "" {
+		note += fmt.Sprintf(" The worktree %s this run created is still in place; reclaim it with %s once the claim is released. "+
+			"Cleanup is needed before reusing this directory name; review passes use fresh names.", h.home, removeCommand(h.home))
+	}
+	if note == "" {
+		return err
+	}
 	if de, ok := err.(*deskkit.DeskError); ok {
 		cp := *de
 		cp.Msg += note
@@ -2225,6 +2269,12 @@ func stepStamp(o dispatchOpts, repo string) (string, error) {
 	if o.stampOnly && (change.State != "open" || change.MergedAt != "") {
 		return "", deskkit.Refused("stamp-only requires an open change")
 	}
+	// A resume dispatch onto a change that names a worker attestation never writes the
+	// authoring pair: the record's original author stands, and only --stamp-only, bound to that
+	// record below, may write it (#8122). Read-only; returns before any write or dry-run plan.
+	if held, ok := attestedResumeHold(o, repo, change); ok {
+		return held, nil
+	}
 	// A change admitted under a worker pre-work attestation is stamped only with the selection,
 	// repository, kit and branch that attestation binds (#3056). Read-only; refuses before any write.
 	bound := ""
@@ -2395,7 +2445,7 @@ func stepQueueLabelApply(o dispatchOpts, repo string) string {
 // stampRoleForKit names the App identity a dispatch of this kit must stamp under: the role
 // that actually DISPATCHED the session.
 //
-// The review lane is dispatched by the reviewer App (pr-review-desk drives its own reviewers),
+// The review lane is dispatched by the reviewer App (review-desk drives its own reviewers),
 // every other lane by the desk App. The floor accepts both, and only these two — so this
 // choice is the writer's half of the same one-list rule deskkit.DispatcherRoles holds for the
 // reader: a lane whose dispatcher is not in that set has no way to mint a trusted stamp, which
@@ -2748,3 +2798,5 @@ func aliasHolderLine(showOut string) string {
 	}
 	return ""
 }
+
+var runLifecycleHook = deskkit.RunHook
