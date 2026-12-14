@@ -464,3 +464,54 @@ func TestBriefKeySplitTracking(t *testing.T) {
 		})
 	}
 }
+
+// regression: #8908
+func TestBriefKeySplitWithoutPath(t *testing.T) {
+	const key = "example-trk:example-stream/05"
+	const model = "---\nbrief: example-stream/05\ngate: model\n---\n"
+	const human = "---\nbrief: example-stream/05\ngate: human\n---\n"
+	const strong = "---\nbrief: example-stream/05\ngate: model\nexec-tier: strong\n---\n"
+	for _, tc := range []struct{ name, tracking, delivery, refusal string }{
+		{"tracking gate", human, model, ""},
+		{"tracking tier", strong, model, "exec-tier: strong"},
+		{"unrelated delivery tier", model, strong, ""},
+		{"unrelated delivery gate", model, human, ""},
+		{"missing record", "", model, "no file matches"},
+		{"wrong record", strings.Replace(model, "/05", "/06", 1), model, "cannot verify the canonical brief"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &stub{}
+			home, root := s.install(t)
+			strictKeyBrief(t)
+			tracking := t.TempDir()
+			plantScripts(t, tracking)
+			bkPlant(t, tracking, registryRel, exampleRegistry)
+			if tc.tracking != "" {
+				bkPlant(t, tracking, exampleBriefRel, tc.tracking)
+			}
+			bkPlant(t, root, exampleBriefRel, tc.delivery)
+			withPortsOnPath(t, goClaimBinary, goDecisionBinary)
+			recordMint(t, home, nil)
+			s.replies = append(happyReplies(filepath.Join(t.TempDir(), "worker-home")),
+				reply{match: goDecisionBinary + " ensure", stdout: "exists: decision issue #4"})
+			rc, stderr, _ := bkRun(t, root, key, "--cross-repo", "--claim-root", tracking, "--tier", "any")
+			if tc.refusal != "" {
+				if rc != deskkit.ExitRefused || !strings.Contains(stderr, tc.refusal) || len(claimCalls(s)) != 0 {
+					t.Fatalf("expected %q before claim, rc %d: %s", tc.refusal, rc, stderr)
+				}
+				return
+			}
+			if rc != deskkit.ExitOK {
+				t.Fatalf("tracking brief should admit, rc %d: %s", rc, stderr)
+			}
+			path := filepath.Join(tracking, exampleBriefRel)
+			if tc.tracking == human {
+				if !s.ran("ensure " + path) {
+					t.Fatalf("expected tracking path at the gate: %v", s.calls)
+				}
+			} else if s.ran(goDecisionBinary+" ensure") || !strings.Contains(stderr, path) {
+				t.Fatalf("expected a skip naming the tracking brief: %s", stderr)
+			}
+		})
+	}
+}

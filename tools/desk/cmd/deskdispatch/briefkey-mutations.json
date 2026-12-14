@@ -126,6 +126,18 @@
       "file": "cmd/deskdispatch/briefadmission.go",
       "old": "lookup.root, lookup.claimRoot = p.dl.trackingRoot, \"\"",
       "new": "lookup = o"
+    },
+    {
+      "name": "Only explicit paths select the canonical record for split delivery",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "id != \"\" && (o.brief != \"\" || split)",
+      "new": "id != \"\" && o.brief != \"\""
+    },
+    {
+      "name": "The later gate lookup replaces the tracking brief with a delivery copy",
+      "file": "cmd/deskdispatch/dispatch.go",
+      "old": "!plan.gateHuman && plan.keyBrief == \"\" && strings.TrimSpace(o.brief) == \"\"",
+      "new": "!plan.gateHuman && strings.TrimSpace(o.brief) == \"\""
     }
   ]
 }
