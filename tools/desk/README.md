@@ -7356,8 +7356,11 @@ may name the repo its deliverable lands in by ALIAS — the brief's `deliverable
 `homed-in: <owner>/<name>` frontmatter, an `<alias>:<stream>/<NN>` item-key prefix, or the alias
 segment of the brief's own brief-v2 `brief:` id (the last two name the alias the brief is tracked
 under). `--brief` is resolved once — absolute, else under `--root`, else under `--claim-root` — and
-that one file feeds the deliverable resolution, the human-gate detection, the decision script and
-the prompt; a `--brief` that resolves nowhere is refused. Every registry alias key, `repo:` value
+supplies the deliverable, pickup checks and prompt. For a brief-shaped key the file must agree
+with the key's canonical brief on ID, gate and execution tier. For a cross-repository delivery,
+only the tracking checkout supplies that canonical brief. The canonical brief governs tier
+admission and the human decision, including which decision issue to read. A missing record or a
+mismatch stops dispatch before the claim. Every registry alias key, `repo:` value
 (strict `owner/name`) and `self:` (an alias that is a registered key) is validated before any of it
 reaches a claim key, a claim or token repo, or a prompt; a bad value refuses the dispatch (exit 5). The alias resolves through `graph-repos.yaml` (schema
 `graph-repos-v1`) in the stream root at `--claim-root`, else `--root` — never by a repo name's
