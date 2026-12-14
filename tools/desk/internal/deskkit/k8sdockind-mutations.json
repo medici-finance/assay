@@ -3,8 +3,8 @@
   "control": {
     "name": "CONTROL — disarm the decrypted-k8s-secret arm (a decrypted Secret scans clean in every document position)",
     "file": "internal/deskkit/bodycheck.go",
-    "old": "\tcase k8sLine(raw) > 0:",
-    "new": "\tcase false && k8sLine(raw) > 0:"
+    "old": "\tcase k8sDiffLine(raw, refs) > 0:",
+    "new": "\tcase false && k8sDiffLine(raw, refs) > 0:"
   },
   "mutations": [
     {
