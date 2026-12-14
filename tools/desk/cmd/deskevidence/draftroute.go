@@ -173,8 +173,13 @@ func landAsDraft(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug string, in des
 	// merge-hold marker thread, or deskflip's reviewer-approved condition has nothing to release
 	// and refuses the Evidence change however it was reviewed (#2254).
 	why := "the default branch `" + base + "` takes no direct write on this forge"
+	// The audit detail and the stdout line give the same reason as the draft body: on the
+	// human-gated route that is the missing sanction, never a forge limit.
+	detailWhy, outWhy := "default branch not directly writable", base+" takes no direct write"
 	if ac.draftRoute {
 		why = "`" + base + "` is human-gated and this landing carries no direct-write sanction"
+		detailWhy = base + " is human-gated and this landing carries no direct-write sanction"
+		outWhy = detailWhy
 	}
 	pr, perr := deskkit.CreateHeldDraftChange(fg, fr, deskkit.DraftChangeInput{
 		Title: "Evidence: " + target,
@@ -201,13 +206,13 @@ func landAsDraft(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug string, in des
 	if delta != "" {
 		commit += ", " + delta
 	}
-	ac.detail = fmt.Sprintf("landed %s on %s in %s via draft %s (%s) — default branch not directly writable — %s",
-		target, repoSlug, side, loc, commit, attr)
+	ac.detail = fmt.Sprintf("landed %s on %s in %s via draft %s (%s) — %s — %s",
+		target, repoSlug, side, loc, commit, detailWhy, attr)
 	if aerr != nil {
 		return aerr
 	}
-	_, _ = fmt.Fprintf(stdout, "landed %s on %s: %s takes no direct write, so wrote branch %s and opened draft %s (%s) — %s\n",
-		target, repoSlug, base, side, loc, commit, attr)
+	_, _ = fmt.Fprintf(stdout, "landed %s on %s: %s, so wrote branch %s and opened draft %s (%s) — %s\n",
+		target, repoSlug, outWhy, side, loc, commit, attr)
 	_, _ = fmt.Fprintf(stdout, "further rows of this run, the status flip included, land on branch %s (pass it in place of %s)\n",
 		side, base)
 	return nil

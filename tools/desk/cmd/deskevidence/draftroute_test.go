@@ -65,6 +65,10 @@ func TestGatedEvidenceDraft(t *testing.T) {
 			if !strings.Contains(out, side) || !strings.Contains(out, "further rows") {
 				t.Fatalf("stdout does not say where the rest of the run lands: %q", out)
 			}
+			// The reason is the missing sanction, not a forge limit (review F3/S1).
+			if !strings.Contains(out, "human-gated") || strings.Contains(out, "takes no direct write") {
+				t.Fatalf("stdout names a forge limit, not the missing sanction: %q", out)
+			}
 		})
 	}
 }
