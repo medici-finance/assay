@@ -6,8 +6,11 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
 // verifyeditguard.go — the pull-request side of the acceptance-transition
@@ -17,13 +20,17 @@ import (
 // stopped a pull request from editing a delivered table without declaring one,
 // so a sweep-shaped edit could land and only be noticed much later (#7869).
 //
-// This rule runs only on a pull_request event. For every brief file the pull
-// request changes whose board row at the merge-base is delivered
+// This rule runs only on a pull_request event. It is keyed on the board row:
+// a pull request that adds, removes or moves the brief file of a row delivered
+// at the merge-base is refused. For every brief file the pull request changes
+// whose board row at the merge-base is delivered
 // (implemented, verified or done), it compares the Verify section at the
 // merge-base with the section at HEAD. A changed section passes when it is
 // either:
 //
-//   - a byte-identical return to the section as delivered (the round trip
+//   - a byte-identical return, version equal, to the accepted state: the
+//     delivery or the last link, or the state before the latest link so a
+//     declined link can be backed out (verifyEditAccepted; the round trip
 //     docs/protected-paths.md already allows), or
 //   - a declared transition: the brief-v2 `version:` goes up by exactly one AND
 //     the pull request body carries the same marker a transition's decision
@@ -106,44 +113,114 @@ func verifyEditMarker(body, rel string) bool {
 	return false
 }
 
-// verifyEditGit runs a provenance read and returns its trimmed output.
-func verifyEditGit(root string, args ...string) (string, error) {
-	out, err := historyGit(root, args...).Output()
-	if err != nil {
-		return "", fmt.Errorf("git %s: %v", strings.Join(args, " "), err)
-	}
-	return strings.TrimSpace(string(out)), nil
+// verifyEditRepo is the rule's history read. It launches no Git of its own:
+// every read goes through the coverage reader's existing reads (merge-base,
+// -z name diff, -z tree listing, first-parent list, batched object read).
+// Paths the rule handles are relative to the stream root; prefix maps them to
+// the repository top, so a root below the top is judged like the top (F3).
+type verifyEditRepo struct {
+	r      coverageRepo
+	prefix string
 }
 
-// verifyEditSection reads rel at rev and returns its Verify section (CRLF
-// normalized, frontmatter stripped) and its brief-v2 version (0 when absent).
-// exists is false when rel is absent at rev.
-func verifyEditSection(root, rev, rel string) (section string, version int, exists bool, err error) {
-	out, gerr := historyGit(root, "show", rev+":"+rel).Output()
-	if gerr != nil {
-		if _, terr := verifyEditGit(root, "cat-file", "-e", rev+"^{commit}"); terr != nil {
-			return "", 0, false, fmt.Errorf("revision %s is not readable (%v)", rev, terr)
-		}
-		return "", 0, false, nil
+func openVerifyEditRepo(root string) (verifyEditRepo, error) {
+	r := coverageRepo{root: root}
+	prefix, ok := r.RootPrefix()
+	if !ok {
+		return verifyEditRepo{}, fmt.Errorf("the stream root's place in its repository could not be read")
 	}
-	content := strings.ReplaceAll(string(out), "\r\n", "\n")
-	if bf, ok, perr := parseBriefFileBytes(rel, out); perr == nil && ok {
-		version = bf.Version
+	return verifyEditRepo{r: r, prefix: prefix}, nil
+}
+
+// commit resolves rev to its full commit id.
+func (v verifyEditRepo) commit(rev string) (string, error) {
+	sha, ok := v.r.ResolveCommit(rev)
+	if !ok {
+		return "", fmt.Errorf("revision %s is not readable", rev)
+	}
+	return sha, nil
+}
+
+// objects reads rel at each commit in one batch, keyed by commit; a commit
+// where rel is absent is absent from the map. Commits must be readable.
+func (v verifyEditRepo) objects(commits []string, rel string) (map[string]evaluation.CatObject, error) {
+	specs := make([]string, len(commits))
+	for i, c := range commits {
+		specs[i] = c + ":" + v.prefix + rel
+	}
+	got, ok := v.r.CatObjects(specs)
+	if !ok {
+		return nil, fmt.Errorf("%s could not be read", rel)
+	}
+	out := map[string]evaluation.CatObject{}
+	for i, c := range commits {
+		if o, found := got[specs[i]]; found {
+			out[c] = o
+		}
+	}
+	return out, nil
+}
+
+// changed lists the stream-root-relative paths under docs/streams that differ
+// between base and head; renames are not detected, so a move lists both ends.
+func (v verifyEditRepo) changed(base, head string) ([]string, error) {
+	names, ok := v.r.DiffNames(base, head)
+	if !ok {
+		return nil, fmt.Errorf("git diff failed")
+	}
+	var out []string
+	for _, n := range names {
+		if rel, in := strings.CutPrefix(n, v.prefix); in && strings.HasPrefix(rel, "docs/streams/") {
+			out = append(out, rel)
+		}
+	}
+	return out, nil
+}
+
+// rowFiles lists the brief files bound to row stream/num at commit: every
+// docs/streams/<stream>/brief-<num>[-*].md there, sorted.
+func (v verifyEditRepo) rowFiles(commit, stream, num string) ([]string, error) {
+	all := v.r.TreeFiles(commit)
+	if all == nil {
+		return nil, fmt.Errorf("the tree of %s could not be listed", shortSHA(commit))
+	}
+	var files []string
+	for _, n := range all {
+		rel, in := strings.CutPrefix(n, v.prefix)
+		if m := verifyEditBriefRe.FindStringSubmatch(rel); in && m != nil && m[1] == stream && m[2] == num {
+			files = append(files, rel)
+		}
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+// verifyEditState is one revision of a brief as the guard compares it: the
+// Verify section (CRLF normalized, frontmatter stripped) and the brief-v2
+// `version:` (0 when absent).
+type verifyEditState struct {
+	Section string
+	Version int
+}
+
+// verifyEditParse reads a brief file's bytes as a verifyEditState.
+func verifyEditParse(rel string, raw []byte) verifyEditState {
+	var st verifyEditState
+	content := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	if bf, ok, perr := parseBriefFileBytes(rel, raw); perr == nil && ok {
+		st.Version = bf.Version
 	}
 	if _, body, serr := splitFrontmatter(content); serr == nil {
 		content = body
 	}
-	return extractSectionByPrefix(content, "Verify"), version, true, nil
+	st.Section = extractSectionByPrefix(content, "Verify")
+	return st
 }
 
-// verifyEditRowStatus returns the board status of brief num in the stream
-// README at rev; ok is false when no such row exists there.
-func verifyEditRowStatus(root, rev, stream, num string) (status string, ok bool) {
-	content, found := readmeAtCommit(root, rev, path.Join("docs", "streams", stream, "README.md"))
-	if !found {
-		return "", false
-	}
-	_, rows, parsed := parseStreamSnapshot(content, stream)
+// verifyEditRowStatus returns the board status of brief num in a stream
+// README's bytes; ok is false when no such row exists there.
+func verifyEditRowStatus(raw []byte, stream, num string) (status string, ok bool) {
+	_, rows, parsed := parseStreamSnapshot(string(raw), stream)
 	if !parsed {
 		return "", false
 	}
@@ -155,25 +232,135 @@ func verifyEditRowStatus(root, rev, stream, num string) (status string, ok bool)
 	return "", false
 }
 
-// verifyEditDeliveredAt finds the first first-parent commit up to base at
-// which the brief's row reads delivered, and returns the Verify section there.
-func verifyEditDeliveredAt(root, base, stream, num, rel string) (string, error) {
-	readme := path.Join("docs", "streams", stream, "README.md")
-	out, err := verifyEditGit(root, "log", "--first-parent", "--reverse", "--format=%H", base, "--", readme)
-	if err != nil {
-		return "", err
-	}
-	for _, sha := range strings.Fields(out) {
-		if st, ok := verifyEditRowStatus(root, sha, stream, num); ok && verifyEditDelivered(st) {
-			section, _, _, serr := verifyEditSection(root, sha, rel)
-			return section, serr
+// verifyEditAccepted is the single notion of the accepted state a
+// byte-identical return may reach (docs/protected-paths.md, the #6599 round
+// trip): the delivery or the last link, with section AND version equal.
+// history is the brief's state at the delivery anchor followed by its state at
+// each later first-parent change up to the merge-base. Offline, a link is a
+// change that raises `version:` by exactly one over the current accepted
+// state; a change that restores the state before the latest link backs that
+// link out (a declined approval). Whether a link was approved is a forge
+// fact, so the state before the latest link stays reachable too: a declined
+// link can be reverted, and a return to anything older does not pass. Any
+// other change is an unlinked span and moves nothing. A re-baseline
+// descriptor feeds this function a different history[0]; it needs no second
+// notion of "accepted".
+func verifyEditAccepted(history []verifyEditState) []verifyEditState {
+	var links []verifyEditState
+	for _, st := range history {
+		n := len(links)
+		switch {
+		case n == 0:
+			links = append(links, st)
+		case st == links[n-1]:
+		case st.Version == links[n-1].Version+1:
+			links = append(links, st)
+		case n > 1 && st == links[n-2]:
+			links = links[:n-1]
 		}
 	}
-	return "", fmt.Errorf("no first-parent commit up to %s shows %s/%s delivered", base, stream, num)
+	n := len(links)
+	if n > 1 {
+		return []verifyEditState{links[n-1], links[n-2]}
+	}
+	return links
 }
 
-// verifyEditGuardProblems is the rule. root is the repository root; HEAD is
-// the pull request's checked-out revision.
+// history reads what verifyEditAccepted takes: rel at the first first-parent
+// commit up to base where row stream/num reads delivered, then rel at each
+// later first-parent commit up to base that changed it. One listing of the
+// stream directory per first-parent commit and one batch per blob set; the
+// walk runs only for a delivered section the pull request changes undeclared.
+func (v verifyEditRepo) history(base, stream, num, rel string) ([]verifyEditState, error) {
+	fps, ok := v.r.FirstParents(base)
+	if !ok || len(fps) == 0 {
+		return nil, fmt.Errorf("the first-parent history of %s could not be read", shortSHA(base))
+	}
+	slices.Reverse(fps)
+	trees, err := v.objects(fps, path.Dir(rel))
+	if err != nil {
+		return nil, err
+	}
+	type ids struct{ readme, brief string }
+	at := make([]ids, len(fps))
+	var readmes []string
+	seen := map[string]bool{}
+	for i, c := range fps {
+		o, found := trees[c]
+		if !found || o.Type != "tree" {
+			continue
+		}
+		ents, parsed := parseRawTree(o.Content, len(base)/2)
+		if !parsed {
+			return nil, fmt.Errorf("the stream directory at %s could not be read", shortSHA(c))
+		}
+		for _, e := range ents {
+			switch {
+			case e.mode == "40000":
+			case e.name == "README.md":
+				at[i].readme = e.oid
+			case e.name == path.Base(rel):
+				at[i].brief = e.oid
+			}
+		}
+		if r := at[i].readme; r != "" && !seen[r] {
+			seen[r] = true
+			readmes = append(readmes, r)
+		}
+	}
+	boards, ok := v.r.CatObjects(readmes)
+	if !ok {
+		return nil, fmt.Errorf("the stream README history could not be read")
+	}
+	delivery := -1
+	for i := range fps {
+		if o, found := boards[at[i].readme]; found {
+			if st, row := verifyEditRowStatus(o.Content, stream, num); row && verifyEditDelivered(st) {
+				delivery = i
+				break
+			}
+		}
+	}
+	if delivery < 0 {
+		return nil, fmt.Errorf("no first-parent commit up to %s shows %s/%s delivered", shortSHA(base), stream, num)
+	}
+	if at[delivery].brief == "" {
+		return nil, fmt.Errorf("%s is absent at the delivery %s", rel, shortSHA(fps[delivery]))
+	}
+	var order, want []string
+	prev := ""
+	for i := delivery; i < len(fps); i++ {
+		if b := at[i].brief; b != prev {
+			prev = b
+			if b != "" {
+				order = append(order, b)
+				if !seen[b] {
+					seen[b] = true
+					want = append(want, b)
+				}
+			}
+		}
+	}
+	blobs, ok := v.r.CatObjects(want)
+	if !ok {
+		return nil, fmt.Errorf("the history of %s could not be read", rel)
+	}
+	history := make([]verifyEditState, 0, len(order))
+	for _, b := range order {
+		o, found := blobs[b]
+		if !found {
+			return nil, fmt.Errorf("the history of %s could not be read", rel)
+		}
+		history = append(history, verifyEditParse(rel, o.Content))
+	}
+	return history, nil
+}
+
+// verifyEditGuardProblems is the rule. root is the stream root (the
+// repository top or a directory below it); HEAD is the pull request's
+// checked-out revision. The rule is keyed on the board row (stream/NN), never
+// on a path, so a move, a removal or a second file for a delivered row is
+// judged rather than skipped (F2, S-1).
 func verifyEditGuardProblems(root string) []string {
 	pr, on, why := verifyEditPRFn()
 	if !on {
@@ -182,54 +369,97 @@ func verifyEditGuardProblems(root string) []string {
 	if why != "" {
 		return []string{fmt.Sprintf("verify-edit guard (#7870): %s, so the pull request's edits to delivered Verify tables cannot be judged — failing closed", why)}
 	}
-	base, err := verifyEditGit(root, "merge-base", pr.BaseSHA, "HEAD")
-	if err != nil {
-		return []string{fmt.Sprintf("verify-edit guard (#7870): the merge-base of %s and HEAD could not be read (%v) — fetch full history; failing closed", pr.BaseSHA, err)}
+	v, err := openVerifyEditRepo(root)
+	var head string
+	if err == nil {
+		head, err = v.commit("HEAD")
 	}
-	names, err := verifyEditGit(root, "diff", "--name-only", "--no-renames", base, "HEAD", "--", "docs/streams")
+	if err != nil {
+		return []string{fmt.Sprintf("verify-edit guard (#7870): %v — failing closed", err)}
+	}
+	bases, ok := v.r.MergeBaseAll(pr.BaseSHA, head)
+	if !ok || len(bases) != 1 {
+		return []string{fmt.Sprintf("verify-edit guard (#7870): no single merge-base of %s and HEAD could be read (%d found) — fetch full history; failing closed", pr.BaseSHA, len(bases))}
+	}
+	base := bases[0]
+	names, err := v.changed(base, head)
 	if err != nil {
 		return []string{fmt.Sprintf("verify-edit guard (#7870): the changed files could not be listed (%v) — failing closed", err)}
 	}
+	type rowKey struct{ stream, num string }
+	seen := map[rowKey]bool{}
+	var keys []rowKey
+	for _, rel := range names {
+		if m := verifyEditBriefRe.FindStringSubmatch(rel); m != nil && !seen[rowKey{m[1], m[2]}] {
+			seen[rowKey{m[1], m[2]}] = true
+			keys = append(keys, rowKey{m[1], m[2]})
+		}
+	}
 	var problems []string
-	for _, rel := range strings.Fields(names) {
-		m := verifyEditBriefRe.FindStringSubmatch(rel)
-		if m == nil {
+	for _, k := range keys {
+		id := k.stream + "/" + k.num
+		boards, err := v.objects([]string{base}, path.Join("docs", "streams", k.stream, "README.md"))
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("verify-edit guard (#7870): %s: %v — failing closed", id, err))
 			continue
 		}
-		stream, num := m[1], m[2]
-		status, ok := verifyEditRowStatus(root, base, stream, num)
-		if !ok || !verifyEditDelivered(status) {
+		status, row := verifyEditRowStatus(boards[base].Content, k.stream, k.num)
+		if !row || !verifyEditDelivered(status) {
 			continue // not delivered at the base: its table is not yet accepted
 		}
-		was, wasVersion, wasThere, err := verifyEditSection(root, base, rel)
+		status = strings.ToLower(strings.TrimSpace(status))
+		was, err := v.rowFiles(base, k.stream, k.num)
+		var now []string
+		if err == nil {
+			now, err = v.rowFiles(head, k.stream, k.num)
+		}
 		if err != nil {
-			problems = append(problems, fmt.Sprintf("verify-edit guard (#7870): %s: %v — failing closed", rel, err))
+			problems = append(problems, fmt.Sprintf("verify-edit guard (#7870): %s: the brief files could not be listed (%v) — failing closed", id, err))
 			continue
 		}
-		now, nowVersion, nowThere, err := verifyEditSection(root, "HEAD", rel)
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("verify-edit guard (#7870): %s: %v — failing closed", rel, err))
+		if !slices.Equal(was, now) {
+			problems = append(problems, fmt.Sprintf("docs/streams/%s: this pull request adds, removes or moves the brief file of %s, which the board shows %s at the merge-base %s (merge-base %q, head %q). The accepted Verify table and every acceptance transition are bound to the delivered file's path, so the guard cannot judge a moved table; restore the file at its merge-base path (docs/protected-paths.md#explicit-human-approved-acceptance-transitions)",
+				k.stream, id, status, shortSHA(base), was, now))
 			continue
 		}
-		if !wasThere || !nowThere || was == now {
-			continue // added, removed or moved files are judged by the closure checks; unchanged passes
+		for _, rel := range was {
+			if p := v.fileProblem(base, head, pr.Body, k.stream, k.num, rel, status); p != "" {
+				problems = append(problems, p)
+			}
 		}
-		if delivered, derr := verifyEditDeliveredAt(root, base, stream, num, rel); derr == nil && delivered == now {
-			continue // a byte-identical return to the delivered table
-		}
-		var missing []string
-		if wasVersion == 0 || nowVersion != wasVersion+1 {
-			missing = append(missing, fmt.Sprintf("a brief-v2 `version:` bump by exactly one (base %d, head %d)", wasVersion, nowVersion))
-		}
-		if !verifyEditMarker(pr.Body, rel) {
-			missing = append(missing, fmt.Sprintf("the pull request body line `<!-- acceptance-transition: %s -->`", rel))
-		}
-		if len(missing) == 0 {
-			continue
-		}
-		problems = append(problems, fmt.Sprintf("%s: this pull request edits the Verify table of %s/%s, which the board shows %s at the merge-base %s, without an acceptance transition; it needs %s, and the human approval on a decision issue after merge (docs/protected-paths.md#explicit-human-approved-acceptance-transitions). Revert the Verify edit or declare the transition",
-			rel, stream, num, strings.ToLower(strings.TrimSpace(status)), shortSHA(base), strings.Join(missing, " and ")))
 	}
 	sort.Strings(problems)
 	return problems
+}
+
+// fileProblem judges one delivered brief file present at both base and head;
+// "" passes.
+func (v verifyEditRepo) fileProblem(base, head, body, stream, num, rel, status string) string {
+	got, err := v.objects([]string{base, head}, rel)
+	if err != nil {
+		return fmt.Sprintf("verify-edit guard (#7870): %s: %v — failing closed", rel, err)
+	}
+	was, now := verifyEditParse(rel, got[base].Content), verifyEditParse(rel, got[head].Content)
+	if was.Section == now.Section {
+		return ""
+	}
+	if history, herr := v.history(base, stream, num, rel); herr == nil {
+		for _, accepted := range verifyEditAccepted(history) {
+			if accepted == now {
+				return "" // a byte-identical return to an accepted state, version equal
+			}
+		}
+	}
+	var missing []string
+	if was.Version == 0 || now.Version != was.Version+1 {
+		missing = append(missing, fmt.Sprintf("a brief-v2 `version:` bump by exactly one (base %d, head %d)", was.Version, now.Version))
+	}
+	if !verifyEditMarker(body, rel) {
+		missing = append(missing, fmt.Sprintf("the pull request body line `<!-- acceptance-transition: %s -->`", rel))
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s: this pull request edits the Verify table of %s/%s, which the board shows %s at the merge-base %s, without an acceptance transition; it needs %s, and the human approval on a decision issue after merge (docs/protected-paths.md#explicit-human-approved-acceptance-transitions). Revert the Verify edit or declare the transition",
+		rel, stream, num, status, shortSHA(base), strings.Join(missing, " and "))
 }

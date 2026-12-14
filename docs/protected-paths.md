@@ -201,8 +201,12 @@ brief the board shows `implemented`, `verified` or `done` at the merge-base unle
 the edit is declared as a transition (#7870). A declared transition raises the
 brief-v2 `version:` by exactly one, and the pull request body carries the decision
 issue's marker line for that brief, `<!-- acceptance-transition: <brief path> -->`.
-An edit that returns the section byte-for-byte to the table as delivered passes
-without one. The check reads the pull request event and the merge-base history.
+An edit that returns the section byte-for-byte, with `version:` equal, to the
+accepted state passes without one. The accepted state is the delivery or the last
+link; the state before the latest link also passes, so a declined link can be
+backed out. A return to any older table, such as the delivered one after a later
+link, is refused. The check is keyed on the board row, not the path: a pull request
+that adds, removes or moves a delivered row's brief file is refused. The check reads the pull request event and the merge-base history.
 It fails closed when either cannot be read, so the lint job needs full history
 (`fetch-depth: 0`). Outside a pull request it does nothing. Passing it does not
 approve anything. The human approval names the merged amendment commit, so it
