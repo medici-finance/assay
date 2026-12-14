@@ -17,6 +17,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -57,15 +58,19 @@ func TestScanIssueReadUsesNativeForgeNotGH(t *testing.T) {
 	// stays only so the stub scripts can resolve `cat`. The `gh` on PATH is the failing stub,
 	// so a read that succeeds here succeeded WITHOUT any working `gh`.
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// ghIssueLister below launches the failing stub through ghGuard.
+	fakeGHBehindGuard(t)
 
 	const repo = "example-org/alpha"
 
 	// Guard: the gh stub is effective — the PRE-migration lister (ghIssueLister, which shells
 	// `gh`) errors. Without this a defaultScanIssueLister that silently fell back to gh could
 	// pass the assertion below on a broken stub.
-	if _, err := ghIssueLister(repo); err == nil {
-		t.Fatal("ghIssueLister succeeded with `gh` stubbed to fail — the gh stub is not effective, " +
-			"so the native-read assertion below would prove nothing")
+	// The error must be the stub's own: inside an admitted Verify row ghGuard
+	// refuses the launch first, and that refusal proves nothing about the stub.
+	if _, err := ghIssueLister(repo); err == nil || !strings.Contains(err.Error(), "stubbed to fail") {
+		t.Fatalf("ghIssueLister err = %v with `gh` stubbed to fail — the gh stub did not run, "+
+			"so the native-read assertion below would prove nothing", err)
 	}
 
 	// The PRODUCTION --scan-issues lister reads the same repo successfully with no working

@@ -1083,13 +1083,18 @@ func (g *GitLabForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 	orderBy, sort := "updated_at", "desc"
 	out := &ChangeList{PageCap: gitlabMaxChangesPage}
 	types := newGitlabTypeCache(g, cl)
+	var sourceBranch *string // nil: every branch
+	if states.HeadRef != "" {
+		sourceBranch = gitlab.Ptr(states.HeadRef)
+	}
 	for page := 1; page <= gitlabMaxChangesPage; page++ {
 		chunk, resp, lerr := cl.MergeRequests.ListProjectMergeRequests(repo.Slug(),
 			&gitlab.ListProjectMergeRequestsOptions{
-				State:       &stateAll,
-				OrderBy:     &orderBy,
-				Sort:        &sort,
-				ListOptions: gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)},
+				State:        &stateAll,
+				SourceBranch: sourceBranch,
+				OrderBy:      &orderBy,
+				Sort:         &sort,
+				ListOptions:  gitlab.ListOptions{PerPage: gitlabPerPage, Page: int64(page)},
 			})
 		if lerr != nil {
 			return nil, g.mapErr(http.MethodGet, listPath, lerr)
@@ -1124,6 +1129,11 @@ func (g *GitLabForge) ListChanges(repo ForgeRepo, states ChangeStates) (*ChangeL
 			return out, nil
 		}
 		if page == gitlabMaxChangesPage {
+			if states.HeadRef != "" {
+				// A branch-scoped read is whole or it failed; it is never a shorter list.
+				return nil, Unverifiable(fmt.Sprintf("list-changes read of one branch could not be completed: "+
+					"more than %d pages of merge requests", gitlabMaxChangesPage), nil)
+			}
 			out.Incomplete = true
 			return out, nil
 		}

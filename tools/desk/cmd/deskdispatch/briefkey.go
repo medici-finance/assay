@@ -1,25 +1,9 @@
 package main
 
-// briefkey.go — the brief an item KEY names, read for the human-decision gate when no --brief was
-// given (#6173).
-//
-// THE DEFECT. The gate read the brief's `gate: human` only through --brief. A brief-shaped key
-// (`<repo>--<stream>--<NN>`, `<stream>/<NN>`, alias-prefixed) dispatched without --brief was never
-// read, so a gated brief printed "decision-gate SKIPPED: item is not human-gated" and dispatched
-// with no decision issue in front of the human.
-//
-// THE RULE. With no --brief and no --gate-human, a key that reduces to a valid `<stream>/<NN>`
-// (briefIDFromItem, then deskkit.SplitBriefKey) names exactly one file,
-// docs/streams/<stream>/brief-<NN>-*.md, looked up under --root then --claim-root, the order
-// resolveBrief uses. No file, more than one, an unreadable one or directory, or a symlink is
-// REFUSED before the claim: a skip there would be a could-not-check reported as "not human-gated". A key that is not
-// brief-shaped (issue-<N>, a review key, item-1) names no brief and changes nothing.
-//
-// THE SCOPE. The derived brief feeds the human gate ONLY: the gate detection, the recorded-ruling
-// read, the decision tool's argument and the pre-claim decision hold (plan.gateOpts). Every other
-// reader of o.brief (deliverable resolution, exec-tier check, write scopes, the prompt's
-// specification line, the dispatch record, worker attestation) keeps reading --brief alone, so
-// their behaviour on a key-only dispatch is what it was.
+// A brief-shaped item names one record under --root, then --claim-root.
+// Without --brief the key supplies the gate input (#6173). With --brief,
+// admission also checks the explicit file against that record (#8844).
+// The prompt and deliverable keep the caller's explicit specification.
 
 import (
 	"errors"
@@ -106,7 +90,7 @@ func briefFromItemKey(o dispatchOpts) (path, shown string, err error) {
 func briefKeyRefusal(item, why string) error {
 	return deskkit.Refused(fmt.Sprintf(
 		"step %s: could-not-check: item key %q names a brief but none resolved (%s); the human gate was not "+
-			"read, so nothing is dispatched on it. Nothing was claimed. Pass --brief <path>, or fix the key.",
+			"read, so nothing is dispatched on it. Nothing was claimed. Check the item key and its stream directory.",
 		stepClaimAcquire, item, why))
 }
 
@@ -118,11 +102,20 @@ func absOr(p string) string {
 	return p
 }
 
-// gateOpts is o as the human-gate steps and the phantom check's `delivery:` set-aside (#6751) read
-// it: with the key-named brief standing in for an empty --brief. Every other step keeps o.
+// gateOpts selects the canonical record for the human gate.
 func (p dispatchPlan) gateOpts(o dispatchOpts) dispatchOpts {
 	if p.keyBrief != "" {
 		o.brief, o.briefShown = p.keyBrief, p.keyBriefShown
 	}
 	return o
+}
+
+// sourceOpts keeps pickup and delivery checks tied to the actual input.
+// In particular, OpenShell must verify the enrolled path, even for a copy
+// whose gate and tier agree with the canonical brief.
+func (p dispatchPlan) sourceOpts(o dispatchOpts) dispatchOpts {
+	if o.brief != "" {
+		return o
+	}
+	return p.gateOpts(o)
 }

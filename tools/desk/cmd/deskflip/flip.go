@@ -20,6 +20,7 @@ const (
 	condCallerRole         = "caller-role"
 	condAppToken           = "app-token"
 	condPROpenDraft        = "pr-open-draft"
+	condHoldUntil          = deskkit.HoldUntilCondition
 	condModelFloor         = "model-floor"
 	condAuthoringStamp     = deskkit.AuthoringStampCondition
 	condReviewerApproved   = "reviewer-approved"
@@ -99,10 +100,15 @@ const (
 // at the current head: a head the backstop already returned to draft is never flipped again,
 // or the revert would repeat on every tick. It runs only when there is a ready mutation to
 // guard (a draft PR), and it never ADMITS anything: a match refuses, no match passes.
+//
+// hold-until (#8391) sits right after pr-open-draft: it reads the description that step
+// already returned, and costs a forge read only when the description declares a hold. It
+// refuses until every change a `Hold-until:` line names has merged, and never ADMITS anything.
 var flipConditions = []string{
 	condCallerRole,
 	condAppToken,
 	condPROpenDraft,
+	condHoldUntil,
 	condMergeable,
 	condReviewerApproved,
 	condChecksGreen,
@@ -284,6 +290,12 @@ func flip(o flipOpts) error {
 	// it and neither can buy a second round trip for the same fact. Each wraps the same raw
 	// outcome in its OWN condition's message (see checksAtHeadOnce).
 	rollupAtHead := checksAtHeadOnce(fg, fr, head)
+
+	// --- hold-until --------------------------------------------------------------
+	if err := deskkit.HoldUntilGate(pr.Body, fr, fg); err != nil {
+		return err
+	}
+	o.say("%s OK: no unlifted hold in the description", condHoldUntil)
 
 	// --- mergeable ---------------------------------------------------------------
 	rawMergeStatus := ""
@@ -596,6 +608,10 @@ func flip(o flipOpts) error {
 	pr2.Body = body2
 	pr2.Labels = labels2
 	if err := checkDeskDecided(o, pr2, reviews2, reviewerLogin, head); err != nil {
+		return err
+	}
+	// hold-until re-runs against the re-read body: a hold added during the checks moves no head.
+	if err := deskkit.HoldUntilGate(body2, fr, fg); err != nil {
 		return err
 	}
 	// authoring-stamp re-runs against the re-read body and labels: a stamp removed, or a body

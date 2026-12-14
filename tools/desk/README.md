@@ -74,7 +74,7 @@ changed or discarded.
 | `reviewloop` | `plan` — review-desk's BOARD REACTOR: classifies a `deskboard` sweep against an action table derived from deskboard's own ACTION constants, coalesces outward verbs on `(repo, pr, head, verb)`, and answers the #79 idle question in THREE states. Not a drain: it does not link `internal/loopengine`. `--records <thread.json>` additionally derives the PERSISTENT REVIEW-FINDING ledger for one PR (`review-finding/v1`; `deskkit.DeriveLedger`): outstanding findings, per-class rounds against the existing cap, the single arbiter packet, and every could-not-check — so finding IDs and round counts survive a replacement agent | read-only (spawns nothing, writes nothing, makes no GitHub call) | no |
 | `deskboot` | `<role>` — the adapter verb for a loop's BOOT seam: loop identity, worktree prune + lock, roster register, envelope preflight, token-mint proof, board summary, worktree currency, first-sweep prerequisites (a roster forge mapping for the repo; desk-tools provenance — a pin line or the in-tree source, never statusgen lines alone). Fails closed with the step NAMED | local-only (delegates every step to the verb that owns it) | no |
 | `deskdispatch` | `<item-key>` — the adapter verb for a loop's DISPATCH seam: durable claim, worktree in the item's own repo, the `before_run` [lifecycle hook](../../docs/desk-tools/hooks.md) (failure ⇒ exit 6, no prompt, claim released), roster register, human-decision gate, model-stamp labels, assembled agent prompt from `cmd/deskdispatch/references/` | outward write (the wrapped claim + stamp) | no |
-| `deskflip` | `<N>` — the adapter verb for a loop's LAND seam: the ready-flip gate. Refuses unless the reviewer App approved AT HEAD, checks are green, the PR is mergeable, the `desk-decided` label and body block agree with no standing `Undeclared-desk-decision:` finding, a risk-classed PR carries a security verdict at head, and the caller is the review role | outward write | no |
+| `deskflip` | `<N>` — the adapter verb for a loop's LAND seam: the ready-flip gate. Refuses unless the reviewer App approved AT HEAD, checks are green, the PR is mergeable, no `Hold-until: #N` line in the description is unlifted, the `desk-decided` label and body block agree with no standing `Undeclared-desk-decision:` finding, a risk-classed PR carries a security verdict at head, and the caller is the review role | outward write | no |
 | `deskpost` | `review`, `security-review`, `comment`, `ready` — as the reviewer App; `finish` posts a verdict, confirms it at the reviewed head and releases the review claim in one command | outward write | yes |
 | `deskpr` | `create` (draft-only), `update` (follow-up push), `edit` (body/title of the branch's open PR, no push; its link trailer is fixed except through `--relink-from N --relink-to M --relink-reason TEXT`, all three or none, which runs only from the PR's own checkout and moves only a same-repository `Issue:`/`Fixes:` link to an open, trusted-or-blessed, ungated issue (a pull-request number refuses) and posts an audit comment naming old, new and reason BEFORE the body edit — #5020); each takes `--check`, an OFFLINE gate run — every local check the write path runs, stopped before any token mint or connection; `--decided <file>` on `create`/`edit` declares a desk-taken reversible default as a `## Desk-decided` body section (decision:/alternative:/cost: triples) plus the `desk-decided` label — see "Desk-decided: the merge is the gate" below; a branch-diff secret-scan refusal names where the offending line lives as `<path>:<line> (<side>)` — the line in the head file for an `added` or `context` line, in the base file for a `removed` one, and `unknown line` when the diff does not number it (never a guess), with a path that carries control or bidi characters printed Go-quoted — and `--explain` prints the same as `line=<n> path=<path> side=<side>` (#3196) | outward write | yes |
 | `deskreply` | PR reply comment under the **worker** identity; `--workpad` upserts ONE marked progress comment per PR (find the worker's own newest unresolved comment carrying the workpad marker and edit it in place, or create the first one) instead of always posting a new reply — `--dry-run` (plain reply or `--workpad`) reports what would post without writing; `--kind mr` names the merge request where a GitLab number also names an issue (without it that number refuses could-not-check, exit 6), and `--kind issue` is refused because the verb replies only on your own PR | outward write | yes |
@@ -1630,6 +1630,23 @@ PR `deskflip` refuses here cannot be flipped through `deskpost ready` instead (#
 **Absence of a block, by itself, is NEVER a refusal** — that is the stricter alternative (option 2 of the driver's
 decision on #1677) and is not built without a ruling naming it specifically.
 
+**Holding a change until another merges.** A line of its own in the PR description,
+
+```
+Hold-until: #<number>
+```
+
+keeps the change in draft, and unmerged, until that pull request of the same repository has
+merged (#8391). `deskflip` (condition `hold-until`), `deskpost ready` and `deskautolane merge`
+run one shared gate, `deskkit.HoldUntilGate`, and run it again on their pre-mutation re-read.
+`deskboard` shows the same reason as a BLOCKED row, so it recommends neither a flip nor a
+merge. The lift is read from the forge: the named pull request must report merged (closed
+without merging does not count). Removing the line from the description is the only manual
+lift. A named pull request that is not merged or cannot be read is could-not-check (exit 6).
+A hold line that cannot be read refuses (exit 5): no colon, no `#<number>`, another
+repository, or trailing text. Several lines all hold. A line inside a code fence holds too,
+so quote the syntax in running text, not at the start of a line.
+
 A `## Desk-decided` heading inside a fenced code block is a quoted example, not a
 declaration: the section reader skips fenced regions, so a PR body that documents the
 format neither trips `create`'s hand-written-heading refusal nor `deskflip`'s label/block
@@ -2660,7 +2677,8 @@ Constraints in code:
   trusts the caller): PR open+draft; the App's latest **correctness** verdict is APPROVED at
   the current head; CI green at that head; **no standing `Security-Review: fail` at the head
   (risk-classed or not)**; and — for a **risk-classed** PR — the App's **last** security
-  verdict at the head is `Security-Review: pass` (#216). A PR is
+  verdict at the head is `Security-Review: pass` (#216). It also refuses while the
+  description holds the change (see **Holding a change until another merges**). A PR is
   risk-classed when its repo is **PUBLIC** (unconditionally — the public-repo risk rule), when its repo's
   visibility is not stated in the compiled-in policy, when the changed-file list could not
   be read in full, or when any changed path (**including a rename's previous path**)
@@ -5416,8 +5434,10 @@ local `autolane:eject` audit line OR the reviewer App's marked ejection comment 
 second host or a fresh `HOME` still sees it; with neither set, an unreadable half is
 could-not-check), `area-admit` (including: the PR's base must be the repo's default branch),
 `score`, `reviewer-approved` (at the current head), `checks-green`
-(latest run per check name, plus every required context present), `mergeable`, `lane-armed`
-(kill switch, kill signal, daily cap), `ruling-signed`, `head-stable`.
+(latest run per check name, plus every required context present), `mergeable`, `hold-until`
+(no unlifted `Hold-until: #N` line in the description), `lane-armed`
+(kill switch, kill signal, daily cap), `ruling-signed`, `head-stable` (which also re-reads
+the description's hold).
 
 **Category tripwires** (never scored): an author other than the roster's worker App; no single
 `Brief:`/`Issue:` trailer; any changed path outside the repo's opted-in globs; any stream brief
@@ -5482,16 +5502,25 @@ half reached this repo without them:
 - **C-4 repo set.** `deskevidence` was the only outward-writing desk command with no
   `deskkit.IsAllowedRepo` check, so a typo'd or hostile `owner/repo` reached the App-token
   commit path unchecked. It now gates on the same compiled-in set as every other tool.
-- **`main` / `master`.** Refused unless `VERIFIER_MAIN_OK` is exactly `1` — the same exact-`1`
+- **`main` / `master`.** Never written unless `VERIFIER_MAIN_OK` is exactly `1` — the same exact-`1`
   convention as the kill switch (`internal/deskkit/killswitch.go`), so `VERIFIER_MAIN_OK=0`
   reads as off and behaves as off. Unset, empty and any other value all fail closed. The
   comparison strips a leading `refs/heads/`, so `refs/heads/main` cannot walk past it. Any
-  other branch needs no sanction.
+  other branch needs no sanction. An unsanctioned landing is refused without `--root`; with it,
+  the draft route below applies.
 - **`STATUS.md`.** Refused on **every** branch, for both `--evidence-file` and `--brief-path`.
   `STATUS.md` is generated and main's CI is its single writer. Since the gate above makes
   `main` a *sanctioned* channel and `VERIFIER_MAIN_OK` is set routinely in the verify-desk
   window, one coarse env var must not also open `main` to a generated file. The refusal keys
   on the basename, so `docs/…/status.md` and `STATUS-notes.md` still commit normally.
+
+**Draft route for a human-gated default branch.** With `--root` and no sanction, an Evidence
+row or an outcome record aimed at `main` is written to a side branch `evidence/<file>-<digest>`
+cut from it, and a draft change (with its merge-hold) is opened under the verifier App. The
+`main` head is never written. The command prints the side branch: pass it in place of `main` for
+further landings of the same run. A re-run of the same landing does not rewrite the branch; it
+opens the draft if none is open. `--flip-verified`, `--remove-superseded` and a verified outcome
+record need the branch that already holds their Evidence and stay refused on `main`.
 
 Two more gates, added after three same-day main-red episodes traced to a `deskevidence`
 landing with no pre-commit check that the landed content was clean:
@@ -7336,8 +7365,11 @@ may name the repo its deliverable lands in by ALIAS — the brief's `deliverable
 `homed-in: <owner>/<name>` frontmatter, an `<alias>:<stream>/<NN>` item-key prefix, or the alias
 segment of the brief's own brief-v2 `brief:` id (the last two name the alias the brief is tracked
 under). `--brief` is resolved once — absolute, else under `--root`, else under `--claim-root` — and
-that one file feeds the deliverable resolution, the human-gate detection, the decision script and
-the prompt; a `--brief` that resolves nowhere is refused. Every registry alias key, `repo:` value
+supplies the deliverable, pickup checks and prompt. For a brief-shaped key the file must agree
+with the key's canonical brief on ID, gate and execution tier. For a cross-repository delivery,
+only the tracking checkout supplies that canonical brief. The canonical brief governs tier
+admission and the human decision, including which decision issue to read. A missing record or a
+mismatch stops dispatch before the claim. Every registry alias key, `repo:` value
 (strict `owner/name`) and `self:` (an alias that is a registered key) is validated before any of it
 reaches a claim key, a claim or token repo, or a prompt; a bad value refuses the dispatch (exit 5). The alias resolves through `graph-repos.yaml` (schema
 `graph-repos-v1`) in the stream root at `--claim-root`, else `--root` — never by a repo name's
