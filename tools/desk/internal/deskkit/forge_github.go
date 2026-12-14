@@ -3493,12 +3493,38 @@ func (g *GitHubForge) ReadFile(repo ForgeRepo, in ReadFileInput) (*FileContent, 
 	return &FileContent{Content: decoded, SHA: w.SHA, Exists: true, Kind: kind}, nil
 }
 
+// cutStartBranch honours WriteFileInput.StartBranch: when branch does not exist it is created
+// at start's head. The Contents API has no inline form, so this is a ref create ahead of the
+// write; a write refused afterwards leaves a branch with no commit of its own, which the next
+// attempt reuses. An existing branch is left exactly where it is.
+func (g *GitHubForge) cutStartBranch(repo ForgeRepo, branch, start string) error {
+	name := strings.TrimPrefix(branch, "refs/heads/")
+	exists, err := g.RefExists(repo, "heads/"+name)
+	if err != nil || exists {
+		return err
+	}
+	head, err := g.branchHead(repo, start)
+	if err != nil {
+		return err
+	}
+	return g.doJSON(http.MethodPost, fmt.Sprintf("/repos/%s/%s/git/refs", repo.Owner, repo.Name),
+		map[string]string{"ref": "refs/heads/" + name, "sha": head}, nil)
+}
+
 // WriteFile writes a file's whole content on a branch via the Contents API, as the minted
 // (App) identity. GitHub's default branch is directly writable by the verifier App — the
-// direct-main carve-out — so this backend never returns the DefaultBranchNotWritable sentinel
-// and ignores StartBranch: on GitHub the Evidence row lands on the target branch directly. The
-// idempotency read and the append-only shrink guard are folded in per WriteFileInput.
+// direct-main carve-out — so this backend never returns the DefaultBranchNotWritable sentinel:
+// a caller that must keep a write off the default branch names another Branch itself, with
+// StartBranch, which is cut first (cutStartBranch). The idempotency read and the append-only
+// shrink guard are folded in per WriteFileInput.
 func (g *GitHubForge) WriteFile(repo ForgeRepo, in WriteFileInput) (*WriteFileResult, error) {
+	if in.StartBranch != "" {
+		if err := g.cutStartBranch(repo, in.Branch, in.StartBranch); err != nil {
+			return nil, err
+		}
+		// Branch exists now; the paired and pinned writes below refuse a StartBranch.
+		in.StartBranch = ""
+	}
 	cur, rerr := g.ReadFile(repo, ReadFileInput{File: in.File, Ref: in.Branch})
 	if rerr != nil {
 		if !IsForgeNotFound(rerr) {

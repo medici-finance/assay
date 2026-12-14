@@ -116,6 +116,7 @@ func admitVerifierEvidence(root, repo, target string, fg deskkit.Forge, ac *audi
 		return receipt, err
 	}
 	ac.attestation = receipt.EvidenceBinding()
+	ac.brief = receipt.Binding.Brief
 	ac.toolUpgrade = ""
 	if receipt.ToolUpgrade != nil {
 		// Admission accepted a desk-tools upgrade against main's pin: the landing
@@ -162,6 +163,7 @@ func admitLanding(root, repoSlug, owner, name, target, branch string, ac *auditC
 	if aerr != nil {
 		return nil, fr, receipt, aerr
 	}
+	fg = ac.guardBase(fg)
 	// A merged or closed change's branch is done: refuse before anything is written to it. Read
 	// through the landing's own forge, so the one choke point covers every landing shape.
 	if derr := refuseDoneBranch(fg, fr, branch); derr != nil {
@@ -262,26 +264,6 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		return deskkit.Refused("refused: " + repoSlug + " is not in the desk-tools repo set")
 	}
 
-	// Main-branch write guard (#1282). A Contents-API commit is NOT a local commit
-	// awaiting a push: it writes to the remote branch immediately, so committing with
-	// branch=main IS a write to main. main/master are human-gated, so refuse unless the
-	// caller has explicitly sanctioned it via VERIFIER_MAIN_OK.
-	//
-	// The comparison is made on the ref name with any "refs/heads/" prefix stripped, so
-	// spelling the branch "refs/heads/main" cannot walk past the guard. Only the guard's
-	// view is normalised — the value handed to the API is the caller's, unchanged.
-	//
-	// The sanction must be exactly "1", matching this repo's convention for an
-	// arming variable (internal/deskkit/killswitch.go) and the tool's own help text.
-	// VERIFIER_MAIN_OK=0 therefore does NOT sanction a main write.
-	if bare := strings.TrimPrefix(branch, "refs/heads/"); bare == "main" || bare == "master" {
-		if os.Getenv("VERIFIER_MAIN_OK") != "1" {
-			return deskkit.Refused("refused: branch " + branch +
-				" is human-gated — a forge commit lands on the remote branch immediately; " +
-				"set VERIFIER_MAIN_OK=1 to sanction a main-branch Evidence commit")
-		}
-	}
-
 	fs := flag.NewFlagSet("deskevidence", flag.ContinueOnError)
 	fs.SetOutput(new(strings.Builder))
 	evidenceFile := fs.String("evidence-file", "", "repo-relative path to the evidence/brief file, or with --brief-path an absolute fragment path outside --root (required, unless --outcome-record is given)")
@@ -348,6 +330,11 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	}
 	if rootFlag.count > 1 {
 		return deskkit.Refused(fmt.Sprintf("refused: --root given %d times — name the landing root once", rootFlag.count))
+	}
+	// Main-branch write guard (#1282), and the draft route out of it (#8550) — draftroute.go.
+	branch, gateErr := gateMain(branch, *root, *flipVerified || *removeSuperseded != "" || *supersededBy != "", ac)
+	if gateErr != nil {
+		return gateErr
 	}
 	// Preparation lock on the PARSED --root (the value admission and the local read use),
 	// before admission reads the home. The root the landing stages into is locked as well once
@@ -844,6 +831,9 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		return err
 	}
 	defer cleanup()
+	if perr := ac.refusePinnedDraft(landedHead); perr != nil {
+		return perr
+	}
 	closureRef := branch
 	if landedHead != "" {
 		closureRef = landedHead
@@ -961,9 +951,9 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		ac.successResult = deskkit.ResultNoop
 		ac.detail = fmt.Sprintf("dry-run: would %s %s on %s via conditional forge write for %s (sha256 %s, +%d/-%d rows)",
 			verb, targetRepoPath, branch, repoSlug, bodyDig, added, removed)
-		fmt.Fprintf(stdout, "dry-run plan: conditional forge write to %s — %s %s on branch %s, "+
+		_, _ = fmt.Fprintf(stdout, "dry-run plan: conditional forge write to %s — %s %s on %s, "+
 			"authenticated as the verifier App (%s); sha256 %s; no local `git commit` in this plan\n",
-			repoSlug, verb, targetRepoPath, branch, deskkit.RoleAppLoginOrEmpty("verifier"), bodyDig)
+			repoSlug, verb, targetRepoPath, ac.planBranch(branch, targetRepoPath, commitContent), deskkit.RoleAppLoginOrEmpty("verifier"), bodyDig)
 		rows := make([]string, 0, len(stampedRows))
 		for _, to := range stampedRows {
 			rows = append(rows, to)
@@ -1009,6 +999,12 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 
 	if err := requireRecordCapabilities(commitContent, targetRepoPath); err != nil {
 		return err
+	}
+
+	// A human-gated base is never written, so the lane is chosen before any write: a forge that
+	// accepts a direct write to it reports no sentinel to fall back on (#8550).
+	if ac.draftRoute {
+		return landEvidenceAsChange(fg, fr, repoSlug, branch, targetRepoPath, commitContent, appendOnly, *allowShrink, remoteContent, rowScopeSHA, companions, ac)
 	}
 
 	// Write the Evidence row through the resolved forge, as the verifier App.
@@ -1059,11 +1055,11 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	return nil
 }
 
-// landEvidenceAsChange is the Evidence lane for a forge whose default branch takes no direct
-// write (GitLab — pilot D-8). It writes the row to a NEW side branch (WriteFile with
-// StartBranch cutting it from the closed default), opens a DRAFT change from that branch, and
-// names the change on stdout — so a verified brief's Evidence still lands, as a reviewable
-// change rather than a direct commit, and NO direct write to the default branch is attempted.
+// landEvidenceAsChange is the Evidence lane for a base that takes no direct write: a
+// human-gated main (#8550) or a forge-closed default branch (GitLab — pilot D-8). It writes the
+// row to a NEW side branch cut from the base, opens a DRAFT change from that branch, and names
+// the change on stdout — so a verified brief's Evidence still lands, as a reviewable change
+// rather than a direct commit, and NO direct write to the base is attempted.
 //
 // rowScopeSHA, when non-empty, is the content id rowScopeWriteTimeCheck's independent re-fetch
 // (of base, the same ref StartBranch cuts the side branch from) already validated the pending
@@ -1078,9 +1074,6 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 // a diff no merge can surface because the side branch's parent already carries the reversion.
 // Empty (no row-scope rows named) means no such precondition applies, exactly as before.
 func landEvidenceAsChange(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug, base, target string, content []byte, appendOnly, allowShrink bool, remoteContent []byte, rowScopeSHA string, companions []deskkit.CompanionFile, ac *auditCtx) error {
-	dig := deskkit.Sha256Hex(content)
-	side := "evidence/" + sanitizeBranchComponent(path.Base(target)) + "-" + dig[:8]
-
 	// On-behalf-of trailer (multi-principal/01) — see the direct-write path above.
 	commitSuffix, oerr := deskkit.OnBehalfOfCommitSuffix("", repoSlug)
 	if oerr != nil {
@@ -1091,9 +1084,10 @@ func landEvidenceAsChange(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug, base
 		return err
 	}
 
-	res, werr := fg.WriteFile(fr, deskkit.WriteFileInput{
+	added, removed := rowDelta(remoteContent, content)
+	return landAsDraft(fg, fr, repoSlug, deskkit.WriteFileInput{
 		File:        target,
-		Branch:      side,
+		Branch:      sideBranchFor(target, content),
 		Content:     content,
 		Message:     "Evidence: verification row for " + target + ac.attestationTrailer() + commitSuffix,
 		StartBranch: base,
@@ -1101,76 +1095,7 @@ func landEvidenceAsChange(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug, base
 		AllowShrink: allowShrink,
 		ExpectedSHA: rowScopeSHA,
 		Companions:  companions,
-	})
-	if werr != nil {
-		return werr
-	}
-	if res.DefaultBranchNotWritable {
-		// The side branch is not the default; a sentinel here is a backend contradiction, not
-		// a lane to fall further through.
-		return deskkit.Unverifiable(fmt.Sprintf(
-			"could-not-check: the forge reported side branch %s not directly writable either — the Evidence "+
-				"row was NOT landed", side), nil)
-	}
-
-	if reportWriteNoop(res, target, ac) {
-		return nil
-	}
-
-	// CreateHeldDraftChange, never the raw CreateDraftChange: the draft must carry the desk's
-	// merge-hold marker thread, or deskflip's reviewer-approved condition has nothing to release
-	// and refuses the Evidence change however it was reviewed (#2254).
-	pr, perr := deskkit.CreateHeldDraftChange(fg, fr, deskkit.DraftChangeInput{
-		Title: "Evidence: " + target,
-		Body: "Verification Evidence row for `" + target + "`, landed on branch `" + side + "` and opened " +
-			"as a draft change because the default branch `" + base + "` takes no direct write on this forge. " +
-			"A reviewer verdict lands the row.\n\n" + ac.attestationRecord(),
-		Head: side,
-		Base: base,
-	})
-	if perr != nil {
-		if pr != nil {
-			ac.detail = fmt.Sprintf("landed %s on %s in %s via %s, but its merge-hold was NOT opened",
-				target, repoSlug, side, draftChangeLabel(pr))
-		}
-		return perr
-	}
-
-	// Attribute the exact write receipt, never the draft change's mutable head.
-	attr, aerr := checkWriteAttribution(fg, fr, res)
-	added, removed := rowDelta(remoteContent, content)
-	delta := fmt.Sprintf("+%d/-%d rows", added, removed)
-	loc := fmt.Sprintf("change #%d", pr.Number)
-	if pr.URL != "" {
-		loc = pr.URL
-	}
-	ac.detail = fmt.Sprintf("landed %s on %s in %s via draft %s (commit %s, %s) — default branch not directly writable — %s",
-		target, repoSlug, side, loc, res.CommitSHA, delta, attr)
-	if aerr != nil {
-		return aerr
-	}
-	fmt.Fprintf(stdout, "landed %s on %s: %s takes no direct write, so wrote branch %s and opened draft %s (commit %s, %s) — %s\n",
-		target, repoSlug, base, side, loc, res.CommitSHA, delta, attr)
-	return nil
-}
-
-// sanitizeBranchComponent renders a file-base into a git-branch-safe component: only letters,
-// digits, dot, dash and underscore survive, and everything else collapses to a dash.
-func sanitizeBranchComponent(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == '_':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('-')
-		}
-	}
-	out := strings.Trim(b.String(), "-.")
-	if out == "" {
-		out = "evidence"
-	}
-	return out
+	}, "Verification Evidence row for `"+target+"`", fmt.Sprintf("+%d/-%d rows", added, removed), ac)
 }
 
 // publicRepoGateFn is the seam for deskkit.PublicRepoGate — tests set it to a no-op stub so
@@ -1267,6 +1192,8 @@ type auditCtx struct {
 	bodyDig       string
 	detail        string
 	successResult string          // ResultOK unless a noop set it to ResultNoop
+	draftRoute    bool            // main is human-gated and unsanctioned: land on a side branch (gateMain)
+	brief         string          // the attested brief path, for a draft change's link trailer
 	lock          *auditLock      // held from enterWriteWindow through the audit append
 	lockWaited    time.Duration   // lock waiting spent so far; the run's total is bounded by lockWait
 	prep          []*prepLock     // preparation locks held, one per canonical landing root (enterPrep)
