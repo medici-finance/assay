@@ -24,14 +24,14 @@ index 1111111..2222222 100644
 
 func TestVerifySectionTouchedFromHunkTrailer(t *testing.T) {
 	path := "docs/streams/verify-integrity/brief-01-protected-verifier-paths.md"
-	if !verifySectionTouched(verifyTableEditDiff, path, "") {
+	if verifyDiff(verifyTableEditDiff, path, "") != verifyChanged {
 		t.Fatalf("a hunk whose @@ trailer names ## Verify must be reported touched")
 	}
 }
 
 func TestVerifySectionNotTouchedOutsideVerify(t *testing.T) {
 	path := "docs/streams/verify-integrity/brief-01-protected-verifier-paths.md"
-	if verifySectionTouched(evidenceEditDiff, path, "") {
+	if verifyDiff(evidenceEditDiff, path, "") != verifyUntouched {
 		t.Fatalf("a hunk whose @@ trailer names ## Evidence must NOT be reported as touching ## Verify")
 	}
 }
@@ -50,7 +50,7 @@ index 1111111..2222222 100644
 -| 1 | check | old | pass |
 +| 1 | check | new | pass |
 `
-	if !verifySectionTouched(diff, "docs/streams/x/brief-02-y.md", "") {
+	if verifyDiff(diff, "docs/streams/x/brief-02-y.md", "") != verifyChanged {
 		t.Fatalf("an inline ## Verify heading in the hunk body must be tracked")
 	}
 }
@@ -58,7 +58,7 @@ index 1111111..2222222 100644
 func TestVerifySectionIgnoresOtherFiles(t *testing.T) {
 	// The diff touches ## Verify, but for a DIFFERENT file — asking about a file not in the
 	// diff at all must report false, not accidentally match the other file's hunk.
-	if verifySectionTouched(verifyTableEditDiff, "docs/streams/other/brief-09-z.md", "") {
+	if verifyDiff(verifyTableEditDiff, "docs/streams/other/brief-09-z.md", "") != verifyUnclear {
 		t.Fatalf("a diff for a different file must not be reported touched")
 	}
 }
