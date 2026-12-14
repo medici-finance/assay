@@ -85,9 +85,10 @@ roll remains a separate downstream job under its own existing identity.
    script is a `root:root` regular file, executable, with no set-user-id or
    set-group-id bit, that neither its group nor others can write, and,
    executed directly with no argument, prints its usage and exits 2. It runs
-   the row tools `jq`, `shellcheck`, `tmux`, `yq` and `rg` from `PATH`, so a release
+   the row tools `jq`, `shellcheck`, `tmux`, `yq`, `rg` and `unshare` from `PATH`, so a release
    whose runner lacks one stops before any push; `yq --version` must also name
-   mikefarah, since rows reject any other program called `yq`. The probe
+   mikefarah, since rows reject any other program called `yq`, and `unshare --version`
+   must name util-linux. The probe
    prints Python and distribution versions into the release build log. It uses
    no pulls, network, mounts or credentials; it runs as user 1000:1000 with a
    read-only root, all capabilities dropped, no new privileges, default seccomp
@@ -293,6 +294,9 @@ Verify rows end with an `rg -q` named-PASS guard that exits 127 in a runner with
 the base image does not already ship on `linux/amd64` or `linux/arm64`; its risk summary is
 recorded on #8867. `check.py` runs `rg -q` on a go test PASS line, and
 `verifyrunner_rg_test.go` holds the pin and the probe in place.
+`unshare` has no pin of its own: it ships in the base image's `util-linux`. `check.py`
+probes it anyway, so a base image that drops it stops the release, and the same test
+keeps that probe in place.
 `yq` is not a Debian package: bookworm's `yq` is a different program. The Dockerfile
 fetches mikefarah yq's static release binary over https, checks it against a per-architecture
 sha256 pin (amd64 and arm64) before installing it root-owned at `/usr/local/bin/yq`, and

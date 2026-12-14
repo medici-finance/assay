@@ -37,6 +37,15 @@ var debianRowTools = map[string]string{
 // its own guard.
 var nonDebianRowTools = map[string]string{"yq": "verifyrunner_yq_test.go"}
 
+// baseRowTools maps each probed row tool that the base image already ships to
+// the Debian package that ships it. The Dockerfile installs nothing for these;
+// check.py must probe each one and require its version line to name that
+// package, so a release on a base that drops or replaces it stops. One line
+// per tool.
+var baseRowTools = map[string]string{
+	"unshare": "util-linux",
+}
+
 // reviewedRowToolPins holds the exact versions whose risk summary this change
 // recorded (ripgrep: #8867). jq, shellcheck and tmux (#4771) need only an
 // exact pin here; a reviewed bump of those does not touch this file.
@@ -66,8 +75,10 @@ func checkPyRowTools(checkPy string) (map[string]string, string) {
 
 // verifyRunnerRowToolsProblem returns why the Dockerfile and check.py do not
 // agree on the Debian row tools, or "". It requires that:
-//   - every ROW_TOOLS key is a known Debian or non-Debian row tool;
-//   - every known Debian row tool is in ROW_TOOLS, and rg's probe runs `-q`;
+//   - every ROW_TOOLS key is a known Debian, base or non-Debian row tool;
+//   - every known Debian and base row tool is in ROW_TOOLS, and rg's probe
+//     runs `-q`;
+//   - each base row tool's version line must name the package that ships it;
 //   - each Debian row tool's package is apt-installed exactly once, in the
 //     final stage, with an exact `=version` pin, which is the reviewed one
 //     where reviewedRowToolPins names it.
@@ -83,6 +94,9 @@ func verifyRunnerRowToolsProblem(dockerfile, checkPy string) string {
 	sort.Strings(keys)
 	for _, k := range keys {
 		if _, ok := debianRowTools[k]; ok {
+			continue
+		}
+		if _, ok := baseRowTools[k]; ok {
 			continue
 		}
 		if _, ok := nonDebianRowTools[k]; !ok {
@@ -101,6 +115,25 @@ func verifyRunnerRowToolsProblem(dockerfile, checkPy string) string {
 	}
 	if !strings.Contains(probed["rg"], "'-q'") {
 		return "check.py's rg probe does not run `rg -q`, the guard Verify rows end with"
+	}
+	marks := ""
+	for _, line := range strings.Split(checkPy, "\n") {
+		if strings.HasPrefix(line, "ROW_TOOL_VERSION_MARK = {") {
+			marks = line
+		}
+	}
+	base := make([]string, 0, len(baseRowTools))
+	for k := range baseRowTools {
+		base = append(base, k)
+	}
+	sort.Strings(base)
+	for _, k := range base {
+		if _, ok := probed[k]; !ok {
+			return "check.py's ROW_TOOLS does not probe " + k + ", so a release on a base image without it would not stop"
+		}
+		if !strings.Contains(marks, "'"+k+"': b'"+baseRowTools[k]+"'") {
+			return "check.py's ROW_TOOL_VERSION_MARK does not require " + k + "'s version line to name " + baseRowTools[k]
+		}
 	}
 
 	ins := parseDockerfile(dockerfile)
@@ -168,7 +201,9 @@ func TestVerifyRunnerImageInstallsRg(t *testing.T) {
 	rgProbe := "    'rg': (['-q', '--', '^--- PASS: TestProbe '], b'--- PASS: TestProbe (0.00s)\\n', b'',\n" +
 		"           ['--version']),\n"
 	jqProbe := "    'jq': (['-n', '-c', '{\"sum\": (1 + 1)}'], b'', b'{\"sum\":2}\\n', ['--version']),\n"
-	requireAnchors(t, py, "check.py", rgProbe, jqProbe)
+	unshareProbe := "    'unshare': (['--version'], b'', None, ['--version']),\n"
+	unshareMark := ", 'unshare': b'util-linux'}"
+	requireAnchors(t, py, "check.py", rgProbe, jqProbe, unshareProbe, unshareMark)
 
 	dfSwap := func(old, repl string) string { return strings.Replace(df, old, repl, 1) }
 	pySwap := func(old, repl string) string { return strings.Replace(py, old, repl, 1) }
@@ -182,6 +217,9 @@ func TestVerifyRunnerImageInstallsRg(t *testing.T) {
 		"rg probe removed":                 {df, pySwap(rgProbe, ""), "does not probe rg"},
 		"rg probe without -q":              {df, pySwap(rgProbe, strings.Replace(rgProbe, "'-q', ", "", 1)), "does not run `rg -q`"},
 		"unmapped tool probed":             {df, pySwap(rgProbe, rgProbe+"    'fd': (['--version'], b'', None, ['--version']),\n"), "does not map"},
+		"unshare probe removed":            {df, pySwap(unshareProbe, ""), "does not probe unshare"},
+		"unshare mark removed":             {df, pySwap(unshareMark, "}"), "name util-linux"},
+		"unshare mark other package":       {df, pySwap(unshareMark, ", 'unshare': b'busybox'}"), "name util-linux"},
 		// The class at a site this change does not touch: another Debian row
 		// tool dropped from the image or from the probe must go red too.
 		"plant: jq pin removed":   {dfSwap(jqPin, ""), py, "does not apt-install jq"},
