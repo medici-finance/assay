@@ -56,16 +56,22 @@
       "new": "inHunk = inFile"
     },
     {
-      "name": "Changed rows compare equal",
+      "name": "Changed sections compare equal",
       "file": "cmd/deskpathguard/verifycomparison.go",
-      "old": "if !ok || !slices.Equal(base, head) {",
-      "new": "if !ok || false && !slices.Equal(base, head) {"
+      "old": "if base != head {",
+      "new": "if false && base != head {"
     },
     {
       "name": "A missing document clears the review",
       "file": "cmd/deskpathguard/verifycomparison.go",
-      "old": "if !ok || !slices.Equal(base, head) {",
-      "new": "if ok && !slices.Equal(base, head) {"
+      "old": "note(b, \"could-not-compare (head Verify table unreadable)\")\n\t\t\tcontinue",
+      "new": "head = base"
+    },
+    {
+      "name": "Only parsed row cells are compared, so Shell and Env edits clear",
+      "file": "cmd/deskpathguard/verifycomparison.go",
+      "old": "return text, true",
+      "new": "return rows[0].Num + rows[0].Class + rows[0].Command + rows[0].Expect, true"
     },
     {
       "name": "Missing section context suppresses comparison",

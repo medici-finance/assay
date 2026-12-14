@@ -1,7 +1,7 @@
 package main
 
 import (
-	"slices"
+	"strings"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -12,37 +12,63 @@ type pendingBrief struct {
 	path, previous string
 }
 
-// Only a complete comparison of the same rows can clear a pending brief.
-// Resolve both revisions once for the change, never from mutable branch names.
-func resolveBriefs(fg deskkit.Forge, repo deskkit.ForgeRepo, number int, entries []FileEntry, pending []pendingBrief) {
+// Only an identical Verify section at both revisions can clear a pending brief.
+// The executors read every cell of every row, Shell and Env included, so the
+// whole section text is compared, never a subset of parsed cells. A table that
+// does not parse stays protected. Both revisions are resolved once for the
+// change, never from mutable branch names. On GitHub the base revision is the
+// base branch tip rather than the merge-base: a later main edit to the same
+// section then labels the change, which fails safe.
+// Each pending brief gets one outcome line naming why it cleared or stayed.
+func resolveBriefs(fg deskkit.Forge, repo deskkit.ForgeRepo, number int, entries []FileEntry, pending []pendingBrief) []string {
+	var outcomes []string
+	note := func(b pendingBrief, outcome string) {
+		outcomes = append(outcomes, "verify-comparison: "+b.path+" "+outcome)
+	}
 	pr, err := fg.GetPullRequest(repo, number)
 	if err != nil || pr == nil || !deskkit.IsFullSHA(pr.BaseSHA) || !deskkit.IsFullSHA(pr.HeadSHA) {
-		return
+		for _, b := range pending {
+			note(b, "could-not-compare (change revisions unavailable)")
+		}
+		return outcomes
 	}
-	table := func(path, ref string) ([]verifyRow, bool) {
+	section := func(path, ref string) (string, bool) {
 		f, err := fg.ReadFile(repo, deskkit.ReadFileInput{File: path, Ref: ref})
 		if err != nil || f == nil || !f.Exists || f.Kind != deskkit.FileKindRegular {
-			return nil, false
+			return "", false
 		}
-		rows, err := parseVerifyTable(extractVerifySection(string(f.Content)))
-		return rows, err == nil
+		// Blank lines at the section's edges hold no cell; everything else counts.
+		text := strings.TrimSpace(extractVerifySection(string(f.Content)))
+		rows, err := parseVerifyTable(text)
+		if err != nil || len(rows) == 0 {
+			return "", false
+		}
+		return text, true
 	}
 	for _, b := range pending {
 		from := b.path
 		if b.previous != "" {
 			from = b.previous
 		}
-		base, ok := table(from, pr.BaseSHA)
+		base, ok := section(from, pr.BaseSHA)
 		if !ok {
+			note(b, "could-not-compare (base Verify table unreadable)")
 			continue
 		}
-		head, ok := table(b.path, pr.HeadSHA)
-		if !ok || !slices.Equal(base, head) {
+		head, ok := section(b.path, pr.HeadSHA)
+		if !ok {
+			note(b, "could-not-compare (head Verify table unreadable)")
 			continue
 		}
+		if base != head {
+			note(b, "changed")
+			continue
+		}
+		note(b, "unchanged")
 		entries[b.first].VerifySectionTouched = false
 		if from != b.path && isBriefPath(from) {
 			entries[b.first+1].VerifySectionTouched = false
 		}
 	}
+	return outcomes
 }

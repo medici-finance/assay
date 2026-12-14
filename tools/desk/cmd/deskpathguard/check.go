@@ -181,12 +181,16 @@ func cmdCheck(args []string, out io.Writer) error {
 	}
 	// Assume uncertain files require review first. Exempt changes need no extra reads.
 	res := Evaluate(input)
+	var outcomes []string
 	if res.Label && len(pending) > 0 {
-		resolveBriefs(fg, fr, req.number, entries, pending)
+		outcomes = resolveBriefs(fg, fr, req.number, entries, pending)
 		res = Evaluate(input)
 	}
 
 	fmt.Fprintf(out, "deskpathguard: %s#%d state=%s reason=%q\n", req.repo, req.number, res.State, res.Reason)
+	for _, o := range outcomes {
+		fmt.Fprintln(out, o)
+	}
 
 	if res.State == stateCouldNotCheck {
 		return deskkit.Unverifiable(fmt.Sprintf(

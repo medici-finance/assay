@@ -124,3 +124,49 @@ func TestComparisonUsesOneRevisionPair(t *testing.T) {
 	fg.pr.BaseSHA = ""
 	check(true, 2, 4) // no reads using a floating ref
 }
+
+// regression: #8849
+func TestExecutedCellEdits(t *testing.T) {
+	const path = "docs/streams/demo/brief-01-test.md"
+	const old = "docs/streams/demo/brief-01-old.md"
+	const doc = "## Verify\n| # | Class | Env | Shell | Command | Expect |\n|---|---|---|---|---|---|\n| 1 | tree | local | bash | `make check` | pass |\n"
+	const header = "diff --git a/" + path + " b/" + path + "\n"
+	const edit = "@@ -8 +8 @@ Intro\n-old\n+new\n"
+	env := strings.Replace(doc, "local", "service:staging", 1)
+	shell := strings.Replace(doc, "bash", "pwsh", 1)
+	for _, tc := range []struct {
+		name, diff, previous, head, outcome string
+		protect                             bool
+	}{
+		{"env only", header + edit, "", env, "changed", true},
+		{"shell only", header + edit, "", shell, "changed", true},
+		{"renamed env only", "rename from " + old + "\n" + edit, old, env, "changed", true},
+		{"renamed shell only", "rename from " + old + "\n" + edit, old, shell, "changed", true},
+		{"prose after table", header + edit, "", doc + "Run on Linux.\n", "changed", true},
+		{"unchanged", header + edit, "", doc + "## Evidence\ndone\n", "unchanged", false},
+		{"head unreadable", header + edit, "", "", "could-not-compare (head Verify table unreadable)", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fg := &comparisonForge{fakeForge: &fakeForge{
+				issue: &deskkit.Issue{IsPullRequest: true, Author: deskkit.Account{Login: workerLogin}},
+				files: []deskkit.ChangedFile{{Filename: path, PreviousFilename: tc.previous}, {Filename: "main.go"}}, diff: tc.diff,
+			}, pr: deskkit.PullRequest{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40)}}
+			fg.documents = map[string]string{fg.pr.BaseSHA: doc}
+			if tc.head != "" {
+				fg.documents[fg.pr.HeadSHA] = tc.head
+			}
+			plantCheckWorld(t, fg)
+			var buf bytes.Buffer
+			if err := cmdCheck([]string{fixtureRepo, "42", "--dry-run"}, &buf); err != nil {
+				t.Fatal(err)
+			}
+			got := buf.String()
+			if strings.Contains(got, gateForcedLine) != tc.protect {
+				t.Fatalf("want review=%t, got %s", tc.protect, got)
+			}
+			if !strings.Contains(got, "verify-comparison: "+path+" "+tc.outcome+"\n") {
+				t.Fatalf("want outcome %q, got %s", tc.outcome, got)
+			}
+		})
+	}
+}
