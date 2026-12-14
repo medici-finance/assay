@@ -113,6 +113,15 @@ step() { printf '\n== %s\n' "$*"; }
 
 created=0 started=0 fwd_pid="" work=""
 
+# unforward — stop this run's port-forward, if one is running.
+unforward() {
+	if [ -n "$fwd_pid" ]; then
+		kill "$fwd_pid" 2>/dev/null || true
+		wait "$fwd_pid" 2>/dev/null || true
+		fwd_pid=""
+	fi
+}
+
 # shellcheck disable=SC2329 # invoked by trap EXIT
 finish() {
 	local rc=$? left
@@ -463,13 +472,6 @@ forward() {
 		fi
 		sleep 0.5
 	done
-}
-unforward() {
-	if [ -n "$fwd_pid" ]; then
-		kill "$fwd_pid" 2>/dev/null || true
-		wait "$fwd_pid" 2>/dev/null || true
-		fwd_pid=""
-	fi
 }
 # login <passfile> <user> <cluster> — current_user over TLS verify-full through the forward.
 login() {

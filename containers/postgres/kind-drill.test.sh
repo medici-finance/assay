@@ -122,6 +122,7 @@ called() { grep -q -E -- "$1" "$log"; }
 common() {
 	! grep -q -F "KUBECONFIG=$sentinel" "$log" || fail "$1: a fake ran under the caller's KUBECONFIG"
 	! has 'every check passed' || fail "$1: the run claimed a pass"
+	! has 'command not found' || fail "$1: the exit path called something undefined"
 }
 # The cluster the run created, and that it deleted that one and no other.
 deleted_own() {
