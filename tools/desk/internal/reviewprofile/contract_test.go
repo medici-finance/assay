@@ -59,6 +59,8 @@ func TestAssessmentContract(t *testing.T) {
 	t.Run("packet withholds labels and later repairs", testPacketWithholds)
 	t.Run("unknown usage stays unknown", testUnknownUsage)
 	t.Run("schema file matches the reader", testSchemaFile)
+	t.Run("manifest digest matches the spec vector", testDigestVector)
+	t.Run("unknown field names are deterministic", testUnknownFieldOrder)
 	t.Run("package stays pure", testPureImports)
 	t.Run("finding lanes are review-finding-v1 lanes", func(t *testing.T) {
 		want := []string{deskkit.LaneCorrectness.Name, deskkit.LaneSecurity.Name, deskkit.LaneFactCheck.Name, deskkit.LaneFailFirst.Name}
@@ -627,6 +629,18 @@ func checkSchema(root, s map[string]any, v any, path string) error {
 	return nil
 }
 
+// pureImports is the closed set the contract package may import: standard
+// library packages that touch no filesystem, process, network or clock, plus
+// the repository's one JCS canonicaliser, which reads no configuration,
+// credentials, files or network. Anything else is refused, so a new import is
+// a reviewed edit to this list.
+var pureImports = map[string]bool{
+	"bytes": true, "crypto/sha256": true, "encoding/hex": true, "encoding/json": true,
+	"errors": true, "fmt": true, "io": true, "io/fs": true, "path": true, "reflect": true,
+	"regexp": true, "sort": true, "strings": true,
+	"github.com/medici-finance/assay/deskcore/verdict": true,
+}
+
 func testPureImports(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -643,9 +657,78 @@ func testPureImports(t *testing.T) {
 		}
 		for _, imp := range parsed.Imports {
 			p, _ := strconv.Unquote(imp.Path.Value)
-			if strings.Contains(strings.Split(p, "/")[0], ".") || p == "os" || p == "net" || strings.HasPrefix(p, "net/") || p == "os/exec" || p == "time" {
+			if !pureImports[p] {
 				t.Errorf("%s imports %s: the contract package reads only what it is handed", f, p)
 			}
+		}
+	}
+}
+
+// digestVectorPin is the vector's digest as an independent JCS implementation
+// computes it (Python json.dumps with sorted keys, compact separators and
+// ensure_ascii off, over the same ordered manifest), so the spec block and the
+// reader cannot drift together.
+const digestVectorPin = "sha256:5e55d8d71acca815a158d5e02277cb94675d4d1a225e2f51c3dcddca248bbfe6"
+
+// testDigestVector reads the worked vector in spec/review-assessment-v1.md
+// section 3 and requires the reader's ManifestDigest to equal the digest the
+// spec states for it.
+//
+// regression: F1-manifest-digest
+func testDigestVector(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "spec", "review-assessment-v1.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const begin, end = "<!-- manifest-digest-vector:begin -->", "<!-- manifest-digest-vector:end -->"
+	i, j := bytes.Index(raw, []byte(begin)), bytes.Index(raw, []byte(end))
+	if i < 0 || j < i {
+		t.Fatalf("spec has no manifest digest vector block")
+	}
+	block := string(raw[i+len(begin) : j])
+	lo := strings.Index(block, "```json")
+	hi := strings.LastIndex(block, "```")
+	if lo < 0 || hi <= lo {
+		t.Fatalf("vector block has no json fence")
+	}
+	d := json.NewDecoder(strings.NewReader(block[lo+len("```json") : hi]))
+	d.DisallowUnknownFields()
+	var c Context
+	if err := d.Decode(&c); err != nil {
+		t.Fatalf("vector: %v", err)
+	}
+	text := c.MigrationStage + strings.Join(c.Unavailable, "")
+	for _, r := range []string{"<", ">", "&", "\u2028", "\t", `"`, `\`} {
+		if !strings.Contains(text, r) {
+			t.Errorf("vector strings lack %q, so it no longer exercises the escaping rule", r)
+		}
+	}
+	if len(c.Sources) < 2 || c.Sources[0].Path < c.Sources[1].Path {
+		t.Errorf("vector sources must be out of path order")
+	}
+	if c.ManifestDigest != digestVectorPin {
+		t.Errorf("spec vector digest = %s, independent pin %s", c.ManifestDigest, digestVectorPin)
+	}
+	if got := ManifestDigest(c); got != c.ManifestDigest {
+		t.Errorf("ManifestDigest(vector) = %s, spec states %s", got, c.ManifestDigest)
+	}
+	if err := checkContext(c, ProfilePerformance, "context"); err != nil {
+		t.Errorf("vector context refused: %v", err)
+	}
+}
+
+// testUnknownFieldOrder: with several unknown fields the refusal names the
+// same one, the first by name, on every run.
+func testUnknownFieldOrder(t *testing.T) {
+	raw := mutateJSON(t, fixture(t, perfCase+"assessment.json"), func(m map[string]any) {
+		for _, k := range []string{"zeta", "mu", "beta", "omega", "kappa", "alpha", "tau"} {
+			m[k] = true
+		}
+	})
+	for n := 0; n < 20; n++ {
+		_, err := DecodeAssessment(raw)
+		if err == nil || !strings.Contains(err.Error(), "assessment.alpha is unknown") {
+			t.Fatalf("run %d: %v, want the refusal to name assessment.alpha", n, err)
 		}
 	}
 }

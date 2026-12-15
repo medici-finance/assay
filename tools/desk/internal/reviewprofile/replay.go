@@ -24,6 +24,12 @@ type Result struct {
 // Replay loads the kit at kitPath inside fsys and replays every case in order.
 // Case files are resolved relative to the kit's directory. The first refusal
 // stops the replay.
+//
+// Case paths are contained lexically: no absolute path, backslash, or ".",
+// ".." or empty segment. A symlink inside fsys is followed as fsys follows
+// it, and each case file is read whole. A caller replaying a kit the
+// repository does not own passes a root-confined fs.FS (os.Root's FS) and
+// bounds file sizes.
 func Replay(fsys fs.FS, kitPath string) ([]Result, error) {
 	raw, err := fs.ReadFile(fsys, kitPath)
 	if err != nil {

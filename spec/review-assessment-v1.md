@@ -65,12 +65,41 @@ expected result or kit).
   `contractRevision`; an `architecture` source at `architectureRevision`. The
   `architecture` profile requires at least one `architecture` source;
 - `unavailable`: context the producer needed and could not read;
-- `manifestDigest`: `sha256:` followed by the lowercase hex SHA-256 of the JSON encoding of
-  `{"trigger", "contractRevision", "architectureRevision", "migrationStage", "sources",
-  "unavailable"}` in that key order, with `sources` ordered by `path` (each source encoded
-  with keys `path`, `revision`, `scope`, `freshness`), `unavailable` sorted, and no
-  insignificant whitespace; inside strings, `<`, `>` and `&` are escaped as `<`,
-  `>` and `&`. A digest that does not match is invalid.
+- `manifestDigest`: `sha256:` followed by the lowercase hex SHA-256 of the RFC 8785 (JSON
+  Canonicalization Scheme, JCS) form of the object with exactly the members `trigger`,
+  `contractRevision`, `architectureRevision`, `migrationStage`, `sources` and
+  `unavailable`, where `sources` is ordered by `path` and `unavailable` is sorted, both by
+  byte-wise comparison of their UTF-8 encodings, and each source has exactly the members
+  `path`, `revision`, `scope` and `freshness`. JCS sorts member names, writes no
+  insignificant whitespace and escapes inside strings only the quotation mark, the reverse
+  solidus and the control characters U+0000 to U+001F (as `\b`, `\t`, `\n`, `\f`, `\r`,
+  or a reverse solidus, `u` and four lowercase hex digits). Every other character,
+  including `<`, `>`, `&`, U+2028 and U+2029, is written as its literal UTF-8 bytes. The
+  manifest carries no numbers. A digest that does not match is invalid.
+
+  Worked vector. The context below carries `<`, `>`, `&`, U+2028, a tab, a quotation mark
+  and a reverse solidus, and two sources out of path order; its `manifestDigest` is the
+  digest the rule above gives (the reference reader's test reads this block):
+
+  <!-- manifest-digest-vector:begin -->
+  ```json
+  {
+    "trigger": "pr",
+    "contractRevision": "cccccccccccccccccccccccccccccccccccccccc",
+    "architectureRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "migrationStage": "a<b>&c\u2028d\te",
+    "manifestDigest": "sha256:5e55d8d71acca815a158d5e02277cb94675d4d1a225e2f51c3dcddca248bbfe6",
+    "sources": [
+      {"path": "z.go", "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "scope": "changed", "freshness": "current"},
+      {"path": "docs/arch.md", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": "architecture", "freshness": "stale"}
+    ],
+    "unavailable": ["load \"profile\"", "bench\\runs"]
+  }
+  ```
+  <!-- manifest-digest-vector:end -->
+
+  The bytes hashed begin `{"architectureRevision":"aaaa` and hold `"migrationStage":"a<b>&c`,
+  then U+2028 as the three bytes `e2 80 a8`, then `d\te"`.
 
 ## 4. Conclusions
 

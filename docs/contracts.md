@@ -550,8 +550,13 @@ and the offline replay kit (packet, expected result, kit). The wire shape is
 [`schemas/review-assessment-v1.json`](../schemas/review-assessment-v1.json); the reader's
 closed decode and cross-field rules are normative where the schema is structural only.
 
-The package is pure: it reads bytes or an `fs.FS` it is handed and imports only the
-standard library. It references review-finding-v1 findings by `(lane, id)` and checks
+The package is pure: it reads bytes or an `fs.FS` it is handed and imports only a closed
+list of standard-library packages plus `deskcore/verdict`, whose `CanonicalizeJSON` is the
+repository's one RFC 8785 (JCS) writer and computes `manifestDigest`; the spec's section 3
+carries a worked digest vector that the test reads. A later adapter that replays a kit
+the repository does not own passes a root-confined `fs.FS` (one backed by `os.Root`,
+because the reader's path containment is lexical and `os.DirFS` follows symlinks) and
+bounds the size of each case file. It references review-finding-v1 findings by `(lane, id)` and checks
 its lane list against `deskkit`'s four lanes in test; it never clones the finding, run
 record or verdict contracts, and `deskkit` does not import it. A v1 assessment is
 advisory: an unsupported, refused, missing or not-applicable assessment is never an
@@ -569,8 +574,9 @@ effect boundary.
 Qualification: `TestAssessmentContract` replays the frozen positive, negative and
 transition fixtures against independent expected results, and fires every refusal class
 (missing or wrong candidate, contract, scope, profile version, unsupported schema, leaked
-label or later repair, unknown usage written as zero), schema-to-reader shape parity and
-the pure-import check.
+label or later repair, unknown usage written as zero), schema-to-reader shape parity,
+the spec's manifest digest vector against an independently computed pin, and the
+pure-import allowlist.
 
 ## Write-policy semantic extraction — 20 October 2026
 

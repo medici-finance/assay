@@ -23,6 +23,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/medici-finance/assay/deskcore/verdict"
 )
 
 // Wire schema names. A reader of this version refuses any other value with
@@ -614,8 +616,14 @@ func checkContext(c Context, profile, path string) error {
 }
 
 // ManifestDigest is the canonical digest of a context manifest: SHA-256 over
-// the JSON encoding of its fields other than the digest itself, with sources
-// ordered by path and unavailable entries sorted.
+// the RFC 8785 (JCS) canonical JSON of its fields other than the digest
+// itself, with sources ordered by path and unavailable entries sorted, both
+// byte-wise. The canonicaliser is the repository's one JCS writer,
+// verdict.CanonicalizeJSON; it equals RFC 8785 here because every member name
+// is fixed ASCII and the manifest carries no numbers. Inside strings JCS
+// escapes only the quote, the reverse solidus and U+0000..U+001F, so <, >, &,
+// U+2028 and U+2029 are hashed as their literal UTF-8 bytes
+// (spec/review-assessment-v1.md section 3 carries a worked vector).
 func ManifestDigest(c Context) string {
 	sources := append([]Source(nil), c.Sources...)
 	sort.Slice(sources, func(i, j int) bool { return sources[i].Path < sources[j].Path })
@@ -624,7 +632,7 @@ func ManifestDigest(c Context) string {
 	if sources == nil {
 		sources = []Source{}
 	}
-	canonical, _ := json.Marshal(struct {
+	raw, err := json.Marshal(struct {
 		Trigger              string   `json:"trigger"`
 		ContractRevision     string   `json:"contractRevision"`
 		ArchitectureRevision string   `json:"architectureRevision"`
@@ -632,6 +640,13 @@ func ManifestDigest(c Context) string {
 		Sources              []Source `json:"sources"`
 		Unavailable          []string `json:"unavailable"`
 	}{c.Trigger, c.ContractRevision, c.ArchitectureRevision, c.MigrationStage, sources, unavailable})
+	if err != nil {
+		return ""
+	}
+	canonical, err := verdict.CanonicalizeJSON(raw)
+	if err != nil {
+		return ""
+	}
 	sum := sha256.Sum256(canonical)
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
@@ -950,10 +965,15 @@ func requiredShape(v any, t reflect.Type, path string) error {
 				return err
 			}
 		}
+		unknown := make([]string, 0, len(obj))
 		for name := range obj {
 			if !fields[name] {
-				return fmt.Errorf("%s.%s is unknown", path, name)
+				unknown = append(unknown, name)
 			}
+		}
+		if len(unknown) > 0 {
+			sort.Strings(unknown)
+			return fmt.Errorf("%s.%s is unknown", path, unknown[0])
 		}
 	case reflect.Slice:
 		items, ok := v.([]any)

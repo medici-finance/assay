@@ -12,7 +12,7 @@
     "contractRevision": "cccccccccccccccccccccccccccccccccccccccc",
     "architectureRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "migrationStage": "none",
-    "manifestDigest": "sha256:d09821ee7a10631c286f945652dae6a085de1c25aa9896f29f3c61593c593420",
+    "manifestDigest": "sha256:0ccff29bdc72bebe433c0baeb2018a1dbf1ae15ac02ea04bcc921600135cd17b",
     "sources": [
       {"path": "internal/render/batch.go", "revision": "2222222222222222222222222222222222222222", "scope": "changed", "freshness": "current"},
       {"path": "spec/render-budget.md", "revision": "cccccccccccccccccccccccccccccccccccccccc", "scope": "contract", "freshness": "current"}

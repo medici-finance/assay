@@ -12,7 +12,7 @@
     "contractRevision": "cccccccccccccccccccccccccccccccccccccccc",
     "architectureRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "migrationStage": "dual-write",
-    "manifestDigest": "sha256:4b4098b1f994bf199de125d84d04d2b343add6d838a8bb8eed8734f143c51fcb",
+    "manifestDigest": "sha256:5f8d3907356c076b08a4e4c169562d410acc2b720454bc149d4c3f9ca8f039cf",
     "sources": [
       {"path": "docs/architecture/approved.md", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": "architecture", "freshness": "current"},
       {"path": "docs/decisions/dual-write.md", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": "context", "freshness": "current"},
