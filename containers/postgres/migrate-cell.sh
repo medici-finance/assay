@@ -242,6 +242,14 @@ teardown() {
 	note "teardown step 2: terminate every session of assay_restore"
 	printf "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = 'assay_restore';\n" | kube_value -d postgres >/dev/null ||
 		{ note "teardown step 2: pg_terminate_backend for assay_restore failed" >&2; failed=1; }
+	# Before step 3 hands them to $db: the relations the load's own code created as assay_restore,
+	# outside SET ROLE. They hold nothing from the dump; step 5 names them and leaves out exactly
+	# these. No record, no step 5: it then refuses rather than compare.
+	if printf '%s\n' "$PG_LOAD_RESIDUE_SQL" | kube_value -d "$db" >"$work/residue.tmp"; then
+		mv "$work/residue.tmp" "$work/residue.list"
+	else
+		note "teardown: could not record the relations assay_restore owns in $db" >&2
+	fi
 	note "teardown step 3: in $db, REASSIGN OWNED BY assay_restore TO $db; DROP OWNED BY assay_restore"
 	printf 'SET search_path = pg_catalog;\nREASSIGN OWNED BY assay_restore TO "%s";\nDROP OWNED BY assay_restore;\n' "$db" | kube_super -d "$db" ||
 		{ note "teardown step 3: REASSIGN OWNED / DROP OWNED BY assay_restore failed" >&2; failed=1; }
@@ -390,14 +398,25 @@ note "step 5: compare the dump with the target"
 # The want side only converts the archive to text; the got side reads the target's tables with
 # pg_dump, which copies rows out and runs no code of the cell.
 kube_pod pg_restore -a -f - <"$dump" | normalize_dump_data >"$work/want.txt" || fail "could not read the dump's data"
-kube_pod pg_dump -a --no-password -d "$db" </dev/null | normalize_dump_data >"$work/got.txt" || fail "could not dump the target"
+[ -f "$work/residue.list" ] || fail "VALIDATION FAILED: no record of the relations the load created as assay_restore"
+residue=$(pg_residue_excludes "$work/residue.list") ||
+	fail "VALIDATION FAILED: the load created as assay_restore a relation whose name cannot be quoted for pg_dump"
+excludes=()
+while IFS= read -r arg; do [ -z "$arg" ] || excludes+=("$arg"); done <<<"$residue"
+if [ "${#excludes[@]}" != 0 ]; then
+	# Cell code in the dump ran during the load and created these after RESET ROLE; teardown step 3
+	# handed them to $db. A dump table can never hide here: the want side still holds it.
+	note "step 5: left out of the comparison, created during the load by the dump's own code as assay_restore and now owned by $db: $(tr '\n' ' ' <"$work/residue.list")"
+fi
+kube_pod pg_dump -a --no-password -d "$db" ${excludes[@]+"${excludes[@]}"} </dev/null | normalize_dump_data >"$work/got.txt" ||
+	fail "could not dump the target"
 if [ ! -s "$work/want.txt" ] || ! cmp -s "$work/want.txt" "$work/got.txt"; then
 	# Table names only: row values never reach the console or the log.
 	differing=$({ diff "$work/want.txt" "$work/got.txt" || true; } | awk -F'\t' '/^[<>] / && NF > 1 { sub(/^[<>] /, "", $1); print $1 }' | LC_ALL=C sort -u | tr '\n' ';')
 	fail "VALIDATION FAILED: the target's data differs from the dump${differing:+ in: $differing}"
 fi
 [ "$(tgt "$db" "$extensions")" = "$src_exts" ] || fail "VALIDATION FAILED: the extension lists differ"
-note "validated: data matches the dump ($(grep -c . "$work/want.txt") sorted data-only lines, every table, a consumer's schema-migration table included); extensions match"
+note "validated: data matches the dump ($(grep -c . "$work/want.txt") sorted data-only lines, every table, a consumer's schema-migration table included; ${#excludes[@]} relation(s) the load created as assay_restore left out); extensions match"
 
 # --- Step 6: switch the cell's endpoint ---------------------------------------------------------
 note "step 6: point the cell at the cluster"

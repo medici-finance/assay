@@ -304,9 +304,25 @@ for msg in 'Connection refused' 'certificate verify failed' 'password retrieved 
 done
 pg_login_rejected cell nologin 'psql: error: FATAL:  role "cell" is not permitted to log in' || fail "missed NOLOGIN"
 pg_login_rejected assay_restore dropped 'FATAL:  password authentication failed for user "assay_restore"' || fail "missed dropped role"
-pg_login_rejected cell recovery 'FATAL:  pg_hba.conf rejects connection for host "127.0.0.1", user "cell", database "cell", SSL encryption' || fail "missed recovery rejection"
-if pg_login_rejected cell recovery 'Connection refused' || pg_login_rejected assay_restore dropped 'Connection refused'; then
+hba='FATAL:  pg_hba.conf rejects connection for host "127.0.0.1", user "cell", database "cell", SSL encryption'
+nologin='psql: error: FATAL:  role "cell" is not permitted to log in'
+pg_login_rejected cell hba-reject "$hba" || fail "missed the pg_hba reject rule's refusal"
+if pg_login_rejected cell hba-reject 'Connection refused' || pg_login_rejected assay_restore dropped 'Connection refused'; then
 	fail "transport failure counted as a login refusal"
 fi
+# regression: the 2026-12-15 rehearsal. The recovered cluster's check accepted either refusal, and
+# under its reject-all rule the server never reaches the role's LOGIN attribute, so the check did
+# not isolate NOLOGIN. No reason the drill uses may accept two causes.
+while IFS= read -r reason; do
+	if pg_login_rejected cell "$reason" "$hba" && pg_login_rejected cell "$reason" "$nologin"; then
+		fail "refusal reason '$reason' accepts both a pg_hba reject and NOLOGIN"
+	fi
+done < <(sed -n -E 's/.*expect_refusal "[^"]*" "?[$a-z_]+"? ([a-z-]+)$/\1/p' "$here/kind-drill.sh" | sort -u)
+# The recovered cluster's NOLOGIN claim is checked with nologin, after its reject-rule check.
+# shellcheck disable=SC2016 # the drill's literal text
+awk '/expect_refusal "\$work\/cell\.pgpass" "\$db" hba-reject$/ { seen = 1 }
+	seen && /expect_refusal "\$work\/cell\.pgpass" "\$db" nologin$/ { found = 1 }
+	END { exit !found }' "$here/kind-drill.sh" ||
+	fail "kind-drill.sh has no NOLOGIN check on the recovered cluster"
 
-printf 'kind-drill.test.sh: ok (9 preflight cases and 5 rehearsal regressions)\n'
+printf 'kind-drill.test.sh: ok (9 preflight cases and 6 rehearsal regressions)\n'

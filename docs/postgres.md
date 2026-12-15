@@ -773,7 +773,7 @@ containers/postgres/migrate-cell.sh --cell example-cell --kubectl assay-pg/assay
 | 2 | `cellctl down`, then the source role `NOLOGIN`. Refuses while it can log in or holds a session. |
 | 3 | One final `backup.sh` run. Its start time and sha256 are the **declared recovery point**, written to the migration log. |
 | 4 | Loads the dump as the one-shot, non-superuser `assay_restore`, from the host through a port-forward made with `--load-kubeconfig`, over TLS `verify-full`. Teardown on every exit path: `NOLOGIN`, end its sessions, `REASSIGN OWNED` and `DROP OWNED`, `DROP ROLE`. Then `REVOKE CONNECT, TEMPORARY ... FROM PUBLIC`. |
-| 5 | The sorted data-only text of the dump must equal that of a dump of the target, and the extension lists must match. The comparison includes empty tables, duplicate rows, and the consumer’s schema-migration table. |
+| 5 | The sorted data-only text of the dump must equal that of a dump of the target, and the extension lists must match. The comparison includes empty tables, duplicate rows, and the consumer’s schema-migration table. It leaves out only the relations that `assay_restore` owned when the teardown reached step 3, read from the catalog just before that step hands them to the cell role: code in the dump created them during the load after `RESET ROLE` (the drill's probe creates one), so they hold nothing from the dump. The run names each one. Any other extra table still fails the comparison, and a dump table cannot be left out this way because the dump's side still holds it. |
 | 6 | `cellctl set` of `CELL_DB_DSN` and `CELL_DB_PASSFILE`. The source role stays `NOLOGIN` and the source database is kept. |
 | 7 (you) | Run the consumer's reconcile procedure against the new server. With no consumer schema the log records `nothing to reconcile: no consumer schema`. |
 | 8 (you) | Set `login: true` on the `DatabaseRole` in Git, wait until it is applied, then `cellctl desk` or `cellctl up`. |
@@ -818,14 +818,22 @@ probe from [§Drill](#drill), and runs `migrate-cell.sh` with a load kubeconfig 
 `assay-pg-restore`. `cellctl` is a stub on the drill's `PATH` that records its arguments: the
 drill's cell is not one of your cells.
 
-It then checks, printing `ok` or `FAIL` per line: the migration validated; no role but `postgres`
+It then checks, printing `ok` or `FAIL` per line: the migration validated; the data load ran as
+`assay_restore`, shown by the server rather than by the script's own output: the probe's table was
+created by the load's session user and is now owned by the cell role, where a superuser load
+leaves it owned by `postgres`; no role but `postgres`
 has `rolsuper`; `assay_restore` is gone and owns nothing; the probe's password does not log in; the
 marker table is empty; the teardown ran steps 1–4 in order; `kubectl auth can-i` prints `no` for
 `pods/exec`, `pods/attach`, `pods/ephemeralcontainers`, Secret reads and pod creation as both
 `assay-pg-restore` and `example-cell`; the source role is `NOLOGIN`; the target role cannot log in
 until `login: true` and can after; `check-isolation.sh --kubectl` passes; WAL archiving reports
 success; an on-demand backup completes; and a second `Cluster` recovered from it holds the rows
-while its cell role cannot log in. It deletes the kind cluster and the compose project on every
+while its cell role cannot log in. On the recovered cluster it checks the cell role twice. Under
+the recovery procedure's reject rule, the refusal is `pg_hba.conf rejects connection`, which shows
+the rule and says nothing about the role. Then, after the catalog shows `rolcanlogin = f`, it
+performs step 4 of [§Point-in-time restore](#point-in-time-restore), replacing the reject rule with
+`hostnossl all all all reject`, and only the server's `role ... is not permitted to log in` refusal
+passes. Each refusal line prints the server's message. It deletes the kind cluster and the compose project on every
 exit path and checks both are gone.
 
 `--mutation` plants one defect: `M1` skips step 2's `--disable-login`, `M2` restores as
@@ -834,4 +842,7 @@ exit path and checks both are gone.
 directory, never the files in your checkout. A mutation run must exit non-zero, and its `FAIL`
 lines are the result. Without a running Docker daemon, or with a tool missing, the drill exits 3:
 could-not-check, never a pass. `containers/postgres/kind-drill.test.sh` checks the refusals
-offline, with fakes for docker, kind, kubectl and curl.
+offline, with fakes for docker, kind, kubectl and curl. `containers/postgres/load-residue.test.sh`
+runs the probe through `migrate-cell.sh`'s load, teardown and step-5 comparison in one disposable
+local PostgreSQL container with no network. Without Docker or a local `postgres:18-alpine` image it
+exits 3 (could-not-check); it never pulls an image.

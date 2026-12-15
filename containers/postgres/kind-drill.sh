@@ -416,10 +416,17 @@ if grep -q -F "migrate-cell.sh: validated: data matches the dump" "$work/migrate
 else
 	bad "no validated line in the migration output"
 fi
-if grep -q -F "migrate-cell.sh: data loaded into $db as assay_restore" "$work/migrate.out"; then
-	ok "step 4's data load succeeded, through the port-forward of the load kubeconfig ($restore_sa)"
+# regression: the 2026-12-15 rehearsal printed this line under M2 as well, from the script's own
+# note. The server decides it instead: the probe's RESET ROLE lands on the load's session user, so
+# app.escaped was created by that user. Only assay_restore's objects are handed to $db by teardown
+# step 3, and migrate-cell.sh records them before it; a superuser load leaves it owned by postgres.
+escaped_owner=$(printf "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = to_regclass('app.escaped');\n" | kube_value -d "$db" 2>/dev/null || echo "query failed")
+if grep -q -F "migrate-cell.sh: data loaded into $db as assay_restore" "$work/migrate.out" &&
+	grep -q -E "^migrate-cell\.sh: step 5: left out of the comparison, .* as assay_restore and now owned by $db: \"app\"\.\"escaped\" \$" "$work/migrate.out" &&
+	[ "$escaped_owner" = "$db" ]; then
+	ok "step 4's data load ran as assay_restore, through the port-forward of the load kubeconfig ($restore_sa): the probe's app.escaped was created as assay_restore (recorded before teardown step 3) and is now owned by $db"
 else
-	bad "step 4's data load did not complete"
+	bad "step 4's data load is not shown to have run as assay_restore (app.escaped owner: ${escaped_owner:-none}; residue line: $(grep -c -F 'step 5: left out of the comparison' "$work/migrate.out"))"
 fi
 if [ "$(tr '\n' ';' <"$work/cellctl.log" 2>/dev/null)" = "down $cell;set $cell CELL_DB_DSN=$dsn CELL_DB_PASSFILE=$work/target.pgpass;" ]; then
 	ok "the cellctl stub saw down, then set, for $cell"
@@ -462,7 +469,7 @@ expect_refusal() {
 	if message=$(pg_drill_login "$1" "$2" "$db" 2>&1); then
 		bad "login as $2 on $KUBE_CLUSTER succeeded ($3)"
 	elif pg_login_rejected "$2" "$3" "$message"; then
-		ok "PostgreSQL refused login as $2 on $KUBE_CLUSTER ($3)"
+		ok "PostgreSQL refused login as $2 on $KUBE_CLUSTER ($3): $(grep -o -m 1 'FATAL:.*' <<<"$message")"
 	else
 		bad "no matching PostgreSQL refusal for $2 on $KUBE_CLUSTER ($3): $message"
 	fi
@@ -588,7 +595,30 @@ if kubectl -n "$ns" wait --for=condition=Ready clusters.postgresql.cnpg.io/assay
 	if [ "$rows" = 50 ]; then ok "the recovered cluster holds the 50 test rows"; else bad "the recovered cluster's app.data: $rows"; fi
 	canlogin=$(printf "SELECT rolcanlogin FROM pg_roles WHERE rolname = '%s';\n" "$db" | kube_value -d postgres)
 	if [ "$canlogin" = f ]; then ok "on the recovered cluster $db is NOLOGIN"; else bad "recovered $db has rolcanlogin=$canlogin"; fi
-	expect_refusal "$work/cell.pgpass" "$db" recovery
+	# The recovery procedure's reject rule (docs/postgres.md, point-in-time restore, step 2) refuses
+	# every client password connection before the server reads the role, so this refusal is the
+	# rule's alone and proves nothing about NOLOGIN.
+	expect_refusal "$work/cell.pgpass" "$db" hba-reject
+	# Step 4 of the same procedure, and only after the catalog check above: the steady-state rule.
+	# The server then reaches the role's own LOGIN attribute, and only its NOLOGIN refusal counts.
+	if [ "$canlogin" = f ]; then
+		own_context
+		kubectl -n "$ns" patch clusters.postgresql.cnpg.io assay-pg-2 --type merge \
+			-p '{"spec":{"postgresql":{"pg_hba":["hostnossl all all all reject"]}}}' >/dev/null
+		hba=""
+		for _ in $(seq 1 60); do
+			hba=$(printf "SELECT count(*) FILTER (WHERE type = 'host' AND auth_method = 'reject') || ' ' || count(*) FILTER (WHERE type = 'hostnossl' AND auth_method = 'reject') FROM pg_hba_file_rules;\n" | kube_value -d postgres 2>/dev/null || true)
+			[ "$hba" != "0 1" ] || break
+			sleep 2
+		done
+		if [ "$hba" = "0 1" ]; then
+			# The file is read on reload; give the instance manager's reload a moment.
+			sleep 5
+			expect_refusal "$work/cell.pgpass" "$db" nologin
+		else
+			bad "assay-pg-2's pg_hba did not change to the steady-state rule (host reject, hostnossl reject: ${hba:-unreadable})"
+		fi
+	fi
 else
 	bad "Cluster assay-pg-2 did not recover, or its DatabaseRole was not applied"
 fi

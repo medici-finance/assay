@@ -259,16 +259,16 @@ pg_drill_login() {
 		--dbname="$pg_drill_tls hostaddr=127.0.0.1 port=$pg_forward_port user=$2 dbname=$3 connect_timeout=10"
 }
 
-# Match PostgreSQL's own refusal for the tested role. The recovered cluster
-# denies even TLS connections in pg_hba. Never count transport errors as proof.
+# Match PostgreSQL's own refusal for the tested role, one cause per reason: a refusal that two
+# causes could produce proves neither. pg_hba is checked before the role's attributes, so under a
+# reject rule only hba-reject can match, and it says nothing about LOGIN. Never count transport
+# errors as proof.
 pg_login_rejected() {
 	local role=$1 reason=$2 detail=$3
 	case "$reason" in
 	dropped) [[ "$detail" =~ FATAL:[[:space:]]+"password authentication failed for user \"$role\"" ]] ;;
-	nologin | recovery)
-		[[ "$detail" =~ FATAL:[[:space:]]+"role \"$role\" is not permitted to log in" ]] ||
-			{ [ "$reason" = recovery ] && [[ "$detail" =~ FATAL:[[:space:]]+"pg_hba.conf rejects connection for host ".*", user \"$role\", database \"$role\"," ]]; }
-		;;
+	nologin) [[ "$detail" =~ FATAL:[[:space:]]+"role \"$role\" is not permitted to log in" ]] ;;
+	hba-reject) [[ "$detail" =~ FATAL:[[:space:]]+"pg_hba.conf rejects connection for host ".*", user \"$role\", database \"$role\"," ]] ;;
 	*) return 1 ;;
 	esac
 }
@@ -292,6 +292,30 @@ libpq_only() {
 		for v in $(compgen -e PG); do unset "$v"; done
 		PGPASSFILE=$passfile exec "$@"
 	)
+}
+
+# The relations a load's own code created as assay_restore, outside SET ROLE, one per line as a
+# pg_dump pattern with both parts double-quoted, so that no character in a name is a wildcard. Run
+# it in the loaded database after teardown steps 1 and 2 and before step 3, which hands these
+# relations to the cell role. A name with a control character prints as '!', which
+# pg_residue_excludes refuses.
+# shellcheck disable=SC2034 # used by migrate-cell.sh and load-residue.test.sh
+PG_LOAD_RESIDUE_SQL="SET search_path = pg_catalog;
+SELECT CASE WHEN n.nspname ~ '[[:cntrl:]]' OR c.relname ~ '[[:cntrl:]]' THEN '!'
+  ELSE '\"' || replace(n.nspname, '\"', '\"\"') || '\".\"' || replace(c.relname, '\"', '\"\"') || '\"' END
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_roles r ON r.oid = c.relowner
+ WHERE r.rolname = 'assay_restore' AND c.relkind IN ('r', 'p', 'S', 'm', 'f')
+ ORDER BY 1;"
+
+# pg_residue_excludes <file> — one --exclude-table argument per line of a PG_LOAD_RESIDUE_SQL
+# record. It refuses (exit 1, no output) any line that is not exactly two double-quoted parts.
+pg_residue_excludes() {
+	local line excl=()
+	while IFS= read -r line || [ -n "$line" ]; do
+		[[ "$line" =~ ^\"([^\"]|\"\")+\"\.\"([^\"]|\"\")+\"$ ]] || return 1
+		excl+=("--exclude-table=$line")
+	done <"$1"
+	[ "${#excl[@]}" = 0 ] || printf '%s\n' "${excl[@]}"
 }
 
 # Compare data-only pg_dump and pg_restore output independently of row order.
