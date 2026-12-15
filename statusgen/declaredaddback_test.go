@@ -17,7 +17,11 @@ import (
 const (
 	dsnName  = "ASSAY_TEST_POSTGRES_DSN"
 	dsnValue = "postgres://fixture-user@db.invalid:5432/fixture-secret-db"
-	dsnCell  = "service:disposable-postgres:" + dsnName
+	// dsnCell declares the name under a service other than
+	// disposable-postgres: since verifyrun-services/03 a
+	// disposable-postgres row outside the witness Job's lane is
+	// could-not-check, so these add-back fixtures use another service.
+	dsnCell = "service:fixture-db:" + dsnName
 )
 
 // envRows runs a Verify table with an Env column through verifyrun --dry-run
@@ -114,7 +118,7 @@ func TestDisposablePostgresDeclarationLint(t *testing.T) {
 		wantOneEnvProblem(t, probs, "Verify row 1", dsnName, "verifyrun-services/02")
 	}
 	if probs := rowEnvProblems(t, envHeader, envSep,
-		"| 1 | check | "+dsnCell+" | `true` | exit 0 |",
+		"| 1 | check | service:disposable-postgres:"+dsnName+" | `true` | exit 0 |",
 		"| 2 | check | service:orders-staging | `true` | exit 0 |"); len(probs) != 0 {
 		t.Fatalf("declared or other bare service cells: got %v, want none", probs)
 	}
