@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -77,5 +78,60 @@ func TestAdmittedHostRowRoster(t *testing.T) {
 	}
 	if !strings.Contains(out, "rows get no roster") {
 		t.Fatalf("the run does not say its rows got no roster:\n%s", out)
+	}
+	if strings.Contains(out, "--roster-copy") {
+		t.Fatalf("a host run that took no --roster-copy names that flag in its note:\n%s", out)
+	}
+}
+
+// regression: #7103
+// TestHostRosterWhyNoFlag: the reason an admitted host run gives for leaving
+// its rows' HOME empty names no flag, because a host run takes none: every
+// refusal renderRosterCopy can return reaches the host lane without the
+// --roster-copy prefix, while the open step that does take the flag still
+// names it.
+func TestHostRosterWhyNoFlag(t *testing.T) {
+	cases := []struct {
+		name, roster, want string
+		mode               os.FileMode
+	}{
+		{"absent", "", "no host roster at", 0},
+		{"does not load", fixtureRoster + "ASSAY_NOT_A_SCHEMA_KEY=1\n", "does not load", 0o600},
+	}
+	if runtime.GOOS != "windows" {
+		// The owner check reads the mode bits on unix only.
+		cases = append(cases, struct {
+			name, roster, want string
+			mode               os.FileMode
+		}{"group-writable", fixtureRoster, "refusing the host roster", 0o620})
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			if c.roster != "" {
+				dir := filepath.Join(home, ".config", "assay")
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				f := filepath.Join(dir, "roster.env")
+				if err := os.WriteFile(f, []byte(c.roster), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(f, c.mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			useHome(t, home)
+			raw, why := admittedRowRoster(false, nil)
+			if raw != nil || why == "" {
+				t.Fatalf("a refused host roster rendered a copy (%d bytes) or gave no reason", len(raw))
+			}
+			if strings.Contains(why, "--roster-copy") || !strings.Contains(why, c.want) {
+				t.Fatalf("host-lane reason %q: want %q and no --roster-copy", why, c.want)
+			}
+			if _, err := writeRosterCopy(filepath.Join(t.TempDir(), "copy.env")); err == nil || !strings.HasPrefix(err.Error(), "--roster-copy: ") {
+				t.Fatalf("the open step's refusal %v does not name --roster-copy", err)
+			}
+		})
 	}
 }
