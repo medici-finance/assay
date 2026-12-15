@@ -190,11 +190,12 @@ brief supplies the binding. The others come from its platform or reviewed source
 activating brief MUST supply the culprit-class binding before its caller passes a culprit
 class, and until it does its caller MUST pass none, so a class with two exits takes its
 judgement exit and a run cannot select the mechanical exit. A caller MUST proceed only on
-the admit exit (exit 0): a refuse, a hold, a usage error, a disabled tool, a missing binary
-and a crash each stop its next step. Exit 0 is a verdict only for a gate evaluation:
-`help`, `--help` and `--version` exit 0 with no verdict record, so a caller passes none of
-them. A class's `limits` are the activating implementation's to enforce; the gate reads
-none of them.
+the admit exit (exit 0) together with a `--json` verdict record whose `verdict` is `admit`.
+Exit 0 without that record, or with any other verdict, never counts. A refuse, a hold, a
+usage error, a disabled tool, a missing binary and a crash each stop its next step. The
+gate exits 0 only on an admit: `help`, `-h`, `--help` and `--version` evaluate nothing, and
+in this mode they exit nonzero with no verdict record. A class's `limits` are the
+activating implementation's to enforce; the gate reads none of them.
 
 **Exits and routes.** A class names its exit node(s):
 

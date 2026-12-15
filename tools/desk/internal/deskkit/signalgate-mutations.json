@@ -294,6 +294,24 @@
       "file": "cmd/deskdispatch/cli.go",
       "old": "\tif err != nil {\n\t\t// A caller that cannot read the record holds, even on an admit.",
       "new": "\tif false {\n\t\t// A caller that cannot read the record holds, even on an admit."
+    },
+    {
+      "name": "CLI: help and version exit 0 in gate mode",
+      "file": "cmd/deskdispatch/cli.go",
+      "old": "\tif mode == \"--signal-gate\" && code == 0 && !evaluated {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "CLI: count a help request as an evaluation",
+      "file": "cmd/deskdispatch/cli.go",
+      "old": "\tevaluated := false\n",
+      "new": "\tevaluated := true\n"
+    },
+    {
+      "name": "CLI: make every mode's help exit nonzero",
+      "file": "cmd/deskdispatch/cli.go",
+      "old": "\tif mode == \"--signal-gate\" && code == 0 && !evaluated {",
+      "new": "\tif code == 0 && !evaluated {"
     }
   ]
 }

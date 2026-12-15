@@ -172,7 +172,8 @@ func newDispatchCLI(mode string, env dispatchCLI) *cobra.Command {
 		}
 		if mode == "--signal-gate" {
 			// Every required flag must be given, even with an empty value; a missing one is a
-			// usage error with no verdict, so of the gate's evaluations only an admit can exit 0.
+			// usage error with no verdict, so only an admit can exit 0 (parseDispatchCLI makes help
+			// and version exit nonzero in this mode).
 			for _, k := range signalGateRequired {
 				if v.Source(k) != cli.Flag {
 					return &deskkit.DeskError{Code: cli.ExitUsage, Msg: "deskdispatch --signal-gate requires --" + k}
@@ -272,8 +273,8 @@ type signalGateOpts struct {
 
 // executeSignalGate decides one node of a signal-pattern run (deskkit.SignalGateNamed) and maps the
 // verdict to the exit contract: ExitOK on admit, ExitRefused on refuse, ExitUnverifiable on hold.
-// Exit 0 is the only proceed. (help, --help and --version also exit 0, but they evaluate nothing and print
-// no verdict.)
+// Exit 0 is the only proceed, and only an admit exits 0: help, -h, --help and --version evaluate
+// nothing and exit nonzero in this mode (parseDispatchCLI).
 func executeSignalGate(o dispatchOpts) error {
 	v := deskkit.SignalGateNamed(o.root, o.signal.pattern, o.signal.expectedSHA256, o.signal.run)
 	out := o.signal.out
@@ -305,10 +306,29 @@ func cliVersion() string {
 
 func parseDispatchCLI(args []string, env dispatchCLI, streams cli.IO) int {
 	mode, args := modeArgs(args)
-	return cli.Run(func() *cobra.Command { return newDispatchCLI(mode, env) }, args, cli.Options{
+	evaluated := false
+	if mode == "--signal-gate" && env.handle != nil {
+		handle := env.handle
+		env.handle = func(m string, o dispatchOpts, override string) error {
+			evaluated = true
+			return handle(m, o, override)
+		}
+	}
+	code := cli.Run(func() *cobra.Command { return newDispatchCLI(mode, env) }, args, cli.Options{
 		Performance: env.performance, IO: streams, Version: cliVersion(), VersionTemplate: "{{.Version}}\n", GoFlagCompat: true,
 		ExitCode: func(err error) int { deskkit.ReportError(streams.Err, err); return deskkit.ExitCodeOf(err) },
 	})
+	// In --signal-gate mode exit 0 means admit and nothing else. A run that exits 0 without
+	// evaluating the gate (help, -h, --help, --version, or any other shared-layer path that
+	// returns before the mode runs) is a usage error with no verdict record. Other modes keep
+	// the shared layer's exit 0 for help and version.
+	if mode == "--signal-gate" && code == 0 && !evaluated {
+		if streams.Err != nil {
+			_, _ = fmt.Fprintln(streams.Err, "deskdispatch --signal-gate: no gate evaluation ran, so this exit is not a verdict (help and version exit nonzero in this mode)")
+		}
+		return cli.ExitUsage
+	}
+	return code
 }
 
 // Compatibility entrypoints used by existing direct-domain regression tests. They

@@ -48,7 +48,7 @@ func sgCLI(args ...string) (int, string, bool) {
 	return code, out.String(), decided
 }
 
-// regression: #5147 — only an admit exits 0.
+// regression: #5147 — only an admit exits 0, help and version included (finding A4).
 func TestSignalGateCLI(t *testing.T) {
 	root, digest := sgCLIRoot(t, "signal-example")
 	base := func(extra ...string) []string {
@@ -156,6 +156,56 @@ func TestSignalGateCLI(t *testing.T) {
 		var errs bytes.Buffer
 		if code := parseDispatchCLI(base(extra...), env, cli.IO{Out: sgFailWriter{}, Err: &errs}); code != deskkit.ExitUnverifiable {
 			t.Errorf("unwritable record %v: exit %d, want %d: %s", extra, code, deskkit.ExitUnverifiable, errs.String())
+		}
+	}
+	// help, -h, --help and --version evaluate nothing, so they exit nonzero (finding A4).
+	sgHelpNonZero(t, root, digest)
+}
+
+// sgHelpNonZero checks that a help or version request in gate mode, wherever it sits in the
+// argument list, exits nonzero with no verdict record, and that the admit still exits 0.
+func sgHelpNonZero(t *testing.T, root, digest string) {
+	t.Helper()
+	full := []string{"--root", root, "--pattern", "signal-example", "--class", "example-gate-red",
+		"--trigger", "push", "--ref", "refs/heads/main", "--node", "judge", "--pattern-sha256", digest,
+		"--liveness", "live", "--liveness-source", "example-org/example-app#ci-main", "--json"}
+	gate := func(a ...string) []string { return append([]string{"--signal-gate"}, a...) }
+	type tc struct {
+		label string
+		args  []string
+	}
+	var cases []tc
+	for _, req := range []string{"--help", "-h", "--version"} {
+		cases = append(cases,
+			tc{req + " alone", gate(req)},
+			tc{req + " first", gate(append([]string{req}, full...)...)},
+			tc{req + " mid", gate(append(append(append([]string{}, full[:4]...), req), full[4:]...)...)},
+			tc{req + " last", gate(append(append([]string{}, full...), req)...)},
+			tc{req + " after --trace", append([]string{"--trace", "--signal-gate"}, append(append([]string{}, full...), req)...)},
+		)
+	}
+	cases = append(cases, tc{"bare help after mode", gate("help")}, tc{"bare help before mode", []string{"help", "--signal-gate"}})
+	for _, c := range cases {
+		code, out, decided := sgCLI(c.args...)
+		if code == deskkit.ExitOK || decided || strings.Contains(out, "signal-gate:") || strings.Contains(out, `"verdict"`) {
+			t.Errorf("%s: exit %d decided=%v, want nonzero with no verdict record", c.label, code, decided)
+		}
+	}
+	// The admit itself still exits 0 with its record, so the mapping is scoped to non-evaluations.
+	if code, out, decided := sgCLI(gate(full...)...); code != deskkit.ExitOK || !decided || !strings.Contains(out, `"verdict":"admit"`) {
+		t.Errorf("admit: exit %d decided=%v: %s", code, decided, out)
+	}
+}
+
+// Other modes' help and version are the shared CLI layer's and still exit 0.
+func TestSignalGateOtherModesHelp(t *testing.T) {
+	for _, args := range [][]string{
+		{"--help"}, {"-h"}, {"help"}, {"--version"},
+		{"--stamp-only", "--help"}, {"--check-verifier", "-h"}, {"--attest-verifier", "--help"},
+		{"--stage-npm", "--help"}, {"help", "--stamp-only"}, {"--stamp-only", "--version"},
+	} {
+		if code, out, decided := sgCLI(args...); code != deskkit.ExitOK || decided || out == "" {
+			t.Errorf("%v: exit %d decided=%v, want 0 with output: %q", args, code, decided, out)
 		}
 	}
 }
