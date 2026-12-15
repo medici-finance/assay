@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/medici-finance/assay/comms/backend/file"
+	"github.com/medici-finance/assay/comms/server"
 	"github.com/medici-finance/assay/tools/desk/internal/comms"
 	"github.com/medici-finance/assay/tools/desk/internal/commsqueue"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -127,10 +129,11 @@ const envelopeItemKey = "envelope"
 // accepted-queue, gated by the kill switch FIRST (so an armed STOP halts the
 // drain before a single item is even read this cycle — Verify row 6).
 func (l *Loop) SelectQueue() ([]loopengine.Item, error) {
-	if err := l.guard(); err != nil {
-		return nil, fmt.Errorf("commsloop: %w", err)
+	d, err := l.drain()
+	if err != nil {
+		return nil, err
 	}
-	items, err := readMonitor(l.Mon)
+	items, err := d.Select()
 	if err != nil {
 		return nil, err
 	}
@@ -371,25 +374,19 @@ func (l *Loop) deliverToAddressee(item loopengine.Item) error {
 	if err != nil {
 		return err
 	}
-	acked, err := commsqueue.IsAcked(l.Root, env.To.Cell, env.To.Role, env.ID)
+	d, err := l.drain()
 	if err != nil {
-		return deskkit.Unverifiable(fmt.Sprintf("commsloop: could-not-deliver %s to %s/%s mailbox", env.ID, env.To.Cell, env.To.Role), err)
+		return err
 	}
-	if acked {
+	err = d.Deliver(*env, normalizeClass(env.Class))
+	switch {
+	case err == nil:
 		return nil
-	}
-	notice := commsqueue.Notice{
-		ID:      env.ID,
-		From:    env.From,
-		Verb:    env.Verb,
-		Class:   normalizeClass(env.Class),
-		Payload: env.Payload,
-		Sent:    env.Sent,
-	}
-	if err := commsqueue.DeliverToMailbox(l.Root, env.To.Cell, env.To.Role, notice); err != nil {
+	case errors.Is(err, server.ErrMailboxUnreadable):
+		return deskkit.Unverifiable(fmt.Sprintf("commsloop: could-not-deliver %s to %s/%s mailbox", env.ID, env.To.Cell, env.To.Role), err)
+	default:
 		return deskkit.Unverifiable(fmt.Sprintf("commsloop: could-not-deliver %s to %s/%s mailbox (item stays queued, nothing landed)", env.ID, env.To.Cell, env.To.Role), err)
 	}
-	return nil
 }
 
 // Land implements loopengine.Loop: exactly ONE tracked exit per accepted
@@ -402,6 +399,10 @@ func (l *Loop) Land(result loopengine.Result) error {
 		return err
 	}
 	now := l.clock()
+	d, err := l.drain()
+	if err != nil {
+		return err
+	}
 
 	switch result.Verdict {
 	case loopengine.VerdictRouteHuman:
@@ -409,27 +410,64 @@ func (l *Loop) Land(result loopengine.Result) error {
 		if reason == "" {
 			reason = "quarantined (no reason recorded — see TierPolicy)"
 		}
-		if err := commsqueue.Quarantine(l.Root, *env, reason, now, l.Filer); err != nil &&
-			!isExpectedQuarantineErr(err) {
-			return err
-		}
-		return commsqueue.RemoveAccepted(l.Root, env.ID)
+		return d.Hold(*env, reason, now)
 
 	case loopengine.VerdictPass:
 		reason := l.takeReason(result.Item.ID)
 		if reason == "" {
 			reason = "no routing rationale recorded — see TierPolicy"
 		}
-		if err := commsqueue.AppendJournal(l.Root,
-			fmt.Sprintf("%s landed id=%s from=%s/%s to=%s/%s verb=%s (%s, no session fired)",
-				now.Format(time.RFC3339), env.ID, env.From.Cell, env.From.Role, env.To.Cell, env.To.Role, env.Verb, reason)); err != nil {
-			return err
-		}
-		return commsqueue.RemoveAccepted(l.Root, env.ID)
+		return d.Land(*env, reason, now)
 
 	default:
 		return fmt.Errorf("commsloop: unexpected verdict %q for message %s", result.Verdict, env.ID)
 	}
+}
+
+// drain builds the shared drain service over this loop's ports: the kill
+// switch as Stop, the Assay quarantine filer as Quarantine, and the file
+// backend at Root with the Monitor as its queue read. commsloop is the
+// supervised adapter around it: loopengine supervises the cycle, the router
+// and assignment table decide each message's exit, and the drain carries it
+// out.
+func (l *Loop) drain() (*server.Drain, error) {
+	return server.NewDrain(server.DrainConfig{
+		Stop:       server.StopFunc(func() error { return guardErr(l.guard()) }),
+		Quarantine: loopQuarantine{root: l.Root, filer: l.Filer},
+		Backend:    loopBackend{DrainStore: server.DrainStore{Store: file.Store{Root: l.Root}}, mon: l.Mon},
+	})
+}
+
+// guardErr keeps the kill-switch error's historical "commsloop:" prefix.
+func guardErr(err error) error {
+	if err != nil {
+		return fmt.Errorf("commsloop: %w", err)
+	}
+	return nil
+}
+
+// loopBackend reads the accepted queue through the Monitor, so a nil or
+// unreachable Monitor refuses instead of reading as an empty queue.
+type loopBackend struct {
+	server.DrainStore
+	mon Monitor
+}
+
+func (b loopBackend) ListAccepted() ([]file.AcceptedItem, error) { return readMonitor(b.mon) }
+
+// loopQuarantine is the Assay quarantine-filing port: it holds the message
+// and files its issue. A held message whose issue failed to file is still
+// held, so ErrQuarantined is informational here (see isExpectedQuarantineErr).
+type loopQuarantine struct {
+	root  string
+	filer commsqueue.IssueFiler
+}
+
+func (q loopQuarantine) Quarantine(env comms.Envelope, reason string, now time.Time) error {
+	if err := commsqueue.Quarantine(q.root, env, reason, now, q.filer); err != nil && !isExpectedQuarantineErr(err) {
+		return err
+	}
+	return nil
 }
 
 // isExpectedQuarantineErr reports whether err is commsqueue.Quarantine's
