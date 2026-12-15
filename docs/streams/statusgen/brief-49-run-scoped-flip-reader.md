@@ -108,7 +108,8 @@ A descriptive qualifier may differ from row to row.
   leading token: `pass`, `fail`, `could-not-run`, `deferred` and `skip` are not holds; `held`,
   `could-not-check` and `blocked` refuse; any other token refuses as could-not-check. Notes,
   Observed, Output and prose decide nothing. A `fail` row is left to the witness check, which owns
-  coverage.
+  coverage. Only rows keyed to a Verify row are read for hold state: a supplemental row (such as
+  an `S1` reading) earns no credit, so it decides nothing either.
 - **B.** Keep today's whole-entry hold scan alongside the Result-cell layer. Rejected by the class
   decision on #8244, because it keeps every group 1 and group 2 instance refused.
 

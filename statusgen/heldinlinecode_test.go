@@ -42,7 +42,9 @@ func runHeldScanCases(t *testing.T, cases []heldScanCase) {
 }
 
 // runHeldScanCasesFlip is runHeldScanCases with flipAdmits naming the cases
-// only the flip-side read (flipHeldRefusal, rule 3c) admits. Every case is
+// only the rule-3c scan (heldRefusal with latestRun, which the autoflip
+// pre-check verifyPassHeldWitnessed still reads) admits. The verified flip no
+// longer reads this scan (statusgen/49): flipcorpus_test.go pins its read. Every case is
 // checked at all three reads: the card and close-verify reads must decide as
 // written whatever flipAdmits says, and the flip read must agree with them
 // except on a named case, where it admits.
@@ -103,8 +105,8 @@ func runHeldScanCasesFlipAs(t *testing.T, cases []heldScanCase, flipAdmits map[s
 				t.Errorf("closeVerifyHeldRefusal err=%v, want refusal=%v", err, tc.wantHeld)
 			}
 			wantFlip := tc.wantHeld && !flipAdmits[tc.name]
-			if err := flipHeldRefusal("ic/01", "verified", tc.evidence); (err != nil) != wantFlip {
-				t.Errorf("flipHeldRefusal err=%v, want refusal=%v", err, wantFlip)
+			if err := heldRefusal("ic/01", "implemented", tc.evidence, true); (err != nil) != wantFlip {
+				t.Errorf("rule-3c scan err=%v, want refusal=%v", err, wantFlip)
 			}
 		})
 	}
