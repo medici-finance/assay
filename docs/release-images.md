@@ -434,6 +434,21 @@ The screen reads a copy of each root's `go.mod` and `go.sum` taken once before
 it starts, and the download is bound to those bytes: a root whose files differ
 from the screened copy just before or just after its download refuses.
 
+**Fail-first base modules.** A container `--fail-first` run executes its
+risk-bearing rows at a base commit too, and that commit's module requirements can
+differ from the head's. With `--fail-first` (and `--base` or
+`--delivering-commit`, resolved exactly as the container run resolves them), the
+open step also downloads the base commit's requirements into the same cache. It
+reads every `go.mod` and `go.sum` of the base commit from git into a scratch tree
+outside the home, screens each listed root present at the base the same way, and
+downloads it under the same environment after the head roots. A base that needs
+a public Assay module version the head's proof does not bind refuses, so no
+second proof is requested. The receipt's `module_cache` records `base` and
+`base_roots`. A container `--fail-first` run whose resolved base is not that
+base refuses before any row runs. Without `--fail-first` at the open step, the
+cache holds only the head's requirements, so a base row that needs other modules
+records unproven.
+
 It then prints one line naming the proxy, the checksum
 database, the roots and the cache before it downloads anything. The cache path may
 hold no comma, quote, whitespace or control character, since it is written into
