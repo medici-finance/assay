@@ -73,6 +73,15 @@
       "module": "statusgen",
       "package": ".",
       "test": "TestMilestoneImportExport"
+    },
+    {
+      "name": "flow-reader-skips-join",
+      "target": "statusgen/milestonehistory.go",
+      "old": "joinHistoryIdentity(entries, treeIdentities(root)), nil // flow-join",
+      "new": "entries, nil // flow-join",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneFlowJoin"
     }
   ]
 }
