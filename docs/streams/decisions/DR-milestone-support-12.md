@@ -20,7 +20,7 @@ The unedited ruling by the configured human driver says:
 
 > milestone-support/12: Option 1 — accept the bounded implementation as designed (issuecomment-7721786474). Q1: yes, first-parent commit time on the protected default branch, commit precision. Q2: yes, number-spelling variants stay binding-only. This authorizes the implementation draft PR only; review, verification, merge, status and release stay gated.
 
-The ruling's creation and update timestamps are both `2026-12-15T03:25:20Z`.
+The ruling's creation and update timestamps are both `2026-12-15T21:26:33Z`.
 This transcription uses the implementing worker's pickup observation of the
 ruling and the reviewed design. It creates no new approval.
 
