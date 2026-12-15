@@ -68,7 +68,9 @@ func TestAdmittedHostRowRoster(t *testing.T) {
 	if err := os.Remove(roster); err != nil {
 		t.Fatal(err)
 	}
-	os.Remove(log)
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
 	res, out = run()
 	if res.code == verifyrunExitPass {
 		t.Fatalf("admitted host rows passed with no host roster to copy:\n%s", out)
