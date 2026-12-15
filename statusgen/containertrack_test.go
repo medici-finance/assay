@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,15 @@ func stubReadOnlyExcept(t *testing.T, dir string) {
 	orig := mountReadOnly
 	mountReadOnly = func(p string) (bool, error) { return !sameDirectory(p, dir), nil }
 	t.Cleanup(func() { mountReadOnly = orig })
+}
+
+// stubGitMasked answers that the tracking tree's git directory is masked, as
+// the container's mount masks it; the fixture's host checkout keeps its own.
+func stubGitMasked(t *testing.T) {
+	t.Helper()
+	orig := trackingGitMasked
+	trackingGitMasked = func(string) (bool, error) { return true, nil }
+	t.Cleanup(func() { trackingGitMasked = orig })
 }
 
 // regression: #4619
@@ -255,5 +265,176 @@ func TestTrackCloseRebinds(t *testing.T) {
 	}
 	if !strings.Contains(getFile(t, fx.witness), admissionBracketPrefix) {
 		t.Fatal("the restored close appended no bracket line")
+	}
+}
+
+// regression: #4619
+// TestTrackGitDirMasked: the tracking checkout's git directory is not readable
+// inside the container. The open step prints a mount that masks the tracking
+// checkout's top-level .git directory, and the container refuses a version-2
+// run whose tracking tree shows a git directory with anything in it, so the
+// checkout's .git/config is never readable by a row. An empty (masked) git
+// directory, a gitfile and no .git entry at all are admitted.
+func TestTrackGitDirMasked(t *testing.T) {
+	t.Run("open prints the mask", func(t *testing.T) {
+		fx, tracking := trackFixture(t)
+		res, out := captureVerifyrunOut(t, fx.openArgs())
+		if res.code != verifyrunExitPass {
+			t.Fatalf("open: exit %d out %q", res.code, out)
+		}
+		if !strings.Contains(out, "--mount type=tmpfs,target="+filepath.Join(tracking, ".git")+",readonly") {
+			t.Fatalf("the open step printed no mount masking the tracking checkout's git directory:\n%s", out)
+		}
+	})
+	t.Run("unmasked git directory refused", func(t *testing.T) {
+		fx, tracking := trackFixture(t)
+		trackingGitMasked = gitDirEmpty
+		if _, err := os.Stat(filepath.Join(tracking, ".git", "config")); err != nil {
+			t.Fatalf("fixture: the tracking checkout has no .git/config: %v", err)
+		}
+		fx.writeBracketReceipt(t, crossCheck(t, crossBinding(t, fx), tracking, fx.home))
+		before := getFile(t, fx.brief)
+		res, stderr := captureVerifyrun(t, fx.runArgs())
+		if res.code == verifyrunExitPass || !strings.Contains(stderr, "git directory") {
+			t.Fatalf("exit %d stderr %q, want the run refused while the tracking checkout's .git/config is readable", res.code, stderr)
+		}
+		fx.assertNothingRan(t, before)
+	})
+	for _, c := range []struct {
+		name string
+		mask func(t *testing.T, gitDir string)
+	}{
+		{"masked git directory admitted", func(t *testing.T, gitDir string) {
+			if err := os.Mkdir(gitDir, 0o555); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"gitfile admitted", func(t *testing.T, gitDir string) {
+			putFile(t, gitDir, "gitdir: /unmounted-host/git/worktrees/tracking\n")
+		}},
+		{"no git entry admitted", func(*testing.T, string) {}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fx, tracking := trackFixture(t)
+			trackingGitMasked = gitDirEmpty
+			fx.writeBracketReceipt(t, crossCheck(t, crossBinding(t, fx), tracking, fx.home))
+			gitDir := filepath.Join(tracking, ".git")
+			hidden := filepath.Join(t.TempDir(), "git-metadata")
+			if err := os.Rename(gitDir, hidden); err != nil {
+				t.Fatal(err)
+			}
+			c.mask(t, gitDir)
+			res, stderr := captureVerifyrun(t, fx.runArgs())
+			_ = os.Chmod(gitDir, 0o755)
+			_ = os.RemoveAll(gitDir)
+			if err := os.Rename(hidden, gitDir); err != nil {
+				t.Fatal(err)
+			}
+			if res.code != verifyrunExitPass {
+				t.Fatalf("exit %d stderr %q, want the run admitted", res.code, stderr)
+			}
+			if _, err := os.Stat(fx.marker); err != nil {
+				t.Fatal("the row did not run")
+			}
+		})
+	}
+}
+
+// regression: #4619
+// TestTrackWitnessBindsTree: a version-2 container witness records the
+// tracking tree in one Tracking-Tree-Digest line directly under its
+// Tree-Digest line, so the bracket's witness= digest covers the tracking
+// binding. The close step refuses a witness whose line is not the tracking
+// tree the host re-derives. Once bracketed, --bracket-digest counts the line,
+// and an edited line, a missing or doubled line under a recomputed witness=,
+// or the line under a version-1 attestation, is a mismatch that --credit does
+// not credit.
+func TestTrackWitnessBindsTree(t *testing.T) {
+	fx, tracking := trackFixture(t)
+	clock := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	savedNow := nowFunc
+	nowFunc = func() time.Time { return clock }
+	t.Cleanup(func() { nowFunc = savedNow })
+	if res, stderr := captureVerifyrun(t, fx.openArgs()); res.code != verifyrunExitPass {
+		t.Fatalf("open: exit %d stderr %q", res.code, stderr)
+	}
+	if res, stderr := captureVerifyrun(t, fx.runArgs()); res.code != verifyrunExitPass {
+		t.Fatalf("container run: exit %d stderr %q", res.code, stderr)
+	}
+	clock = clock.Add(time.Minute)
+	trackingTree, err := homeTreeDigest(tracking)
+	if err != nil {
+		t.Fatal(err)
+	}
+	witness := getFile(t, fx.witness)
+	own := trackingTreeDigestPrefix + trackingTree
+	lines := strings.Split(witness, "\n")
+	at := -1
+	for i, l := range lines {
+		if strings.HasPrefix(l, treeDigestPrefix) && i+1 < len(lines) {
+			at = i + 1
+		}
+	}
+	if strings.Count(witness, trackingTreeDigestPrefix) != 1 || at < 0 || lines[at] != own {
+		t.Fatalf("the container witness does not carry one %q line directly under its Tree-Digest line:\n%s", own, witness)
+	}
+
+	// The close compares the witness's line with the host's tracking tree.
+	other := "sha256:" + strings.Repeat("1", 64)
+	putFile(t, fx.witness, strings.Replace(witness, own, trackingTreeDigestPrefix+other, 1))
+	res, stderr := captureVerifyrun(t, fx.closeArgs())
+	if res.code == verifyrunExitPass || !strings.Contains(stderr, "Tracking-Tree-Digest") {
+		t.Fatalf("exit %d stderr %q, want the close refused for a witness whose tracking tree is not the host's", res.code, stderr)
+	}
+	putFile(t, fx.witness, witness)
+	if res, stderr := captureVerifyrun(t, fx.closeArgs()); res.code != verifyrunExitPass {
+		t.Fatalf("close: exit %d stderr %q", res.code, stderr)
+	}
+	closed := getFile(t, fx.witness)
+	above, line, _ := strings.Cut(closed, admissionBracketPrefix)
+	if above != witness {
+		t.Fatalf("the close changed the witness above its bracket:\n%s", closed)
+	}
+	const counted = "span-lines=tree-digest:1,container-image:1,attestation:1,tracking-tree-digest:1"
+	if res, out := captureVerifyrunOut(t, []string{"--bracket-digest", "--witness", tempWitness(t, closed)}); res.code != verifyrunExitPass ||
+		!strings.Contains(out, " verdict=match "+counted) {
+		t.Fatalf("--bracket-digest of the closed witness: exit %d output %q, want verdict=match %s", res.code, out, counted)
+	}
+
+	// A span edited after the close, with its witness= recomputed where the
+	// edit would otherwise only move the digest.
+	recomputed := func(span string) string {
+		return span + admissionBracketPrefix + strings.Replace(line, digestOf(t, witness), digestOf(t, span), 1)
+	}
+	att := regexp.MustCompile(`(?m)^Verification-Attestation: .*$`).FindString(witness)
+	v1 := regexp.MustCompile(` source-repo=\S+| tracking-source=\S+`).ReplaceAllString(att, "")
+	if _, ok := parseContainerAttestation(v1); !ok || v1 == att {
+		t.Fatalf("fixture: cannot derive a version-1 attestation from %q", att)
+	}
+	for _, c := range []struct{ name, text, why string }{
+		{"edited line", strings.Replace(closed, own, trackingTreeDigestPrefix+other, 1), ""},
+		{"missing line, recomputed", recomputed(strings.Replace(witness, own+"\n", "", 1)), "Tracking-Tree-Digest"},
+		{"two lines, recomputed", recomputed(strings.Replace(witness, own+"\n", own+"\n"+own+"\n", 1)), "Tracking-Tree-Digest"},
+		{"malformed line, recomputed", recomputed(strings.Replace(witness, own, trackingTreeDigestPrefix+"sha256:short", 1)), "Tracking-Tree-Digest"},
+		{"line under a version-1 attestation, recomputed", recomputed(strings.Replace(witness, att, v1, 1)), "Tracking-Tree-Digest"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			res, out := captureVerifyrunOut(t, []string{"--bracket-digest", "--witness", tempWitness(t, c.text)})
+			if res.code == verifyrunExitPass || !strings.Contains(out, " verdict=mismatch ") || !strings.Contains(out, c.why) {
+				t.Fatalf("exit %d output %q, want verdict=mismatch naming %q", res.code, out, c.why)
+			}
+			for _, check := range bracketChecks(c.text) {
+				if v := (&creditContext{}).credit(check); v.verdict != creditNotCredited {
+					t.Fatalf("--credit of the edited span: %s, want %s", v.verdict, creditNotCredited)
+				}
+			}
+		})
+	}
+	// Control: the same version-1 attestation without the line, recomputed,
+	// is bound to its span.
+	plain := recomputed(strings.Replace(strings.Replace(witness, att, v1, 1), own+"\n", "", 1))
+	if res, out := captureVerifyrunOut(t, []string{"--bracket-digest", "--witness", tempWitness(t, plain)}); res.code != verifyrunExitPass ||
+		!strings.Contains(out, " verdict=match span-lines=tree-digest:1,container-image:1,attestation:1\n") {
+		t.Fatalf("version-1 control: exit %d output %q", res.code, out)
 	}
 }

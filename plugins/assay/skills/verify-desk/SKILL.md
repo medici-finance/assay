@@ -258,9 +258,11 @@ could-not-check. A version 2 (cross-repository) receipt runs the same bracket wi
 naming the deliverable home and `--brief` naming the tracking repository's brief outside it;
 every step refuses unless both repositories are named and differ and the brief holds the
 bytes the receipt admits. Open binds both trees on the host (home clean at the source,
-tracking checkout clean at the tracking source) and prints a read-only mount for each; the
-container refuses unless both are mounted read-only and the tracking tree digests to the
-receipt's `tracking_tree`, and close binds both again. `--credit` credits such a span only when both repositories pass the
+tracking checkout clean at the tracking source) and prints a read-only mount for each, plus
+an empty mount masking the tracking checkout's `.git`; the container refuses unless both are
+mounted read-only, that `.git` is masked, and the tracking tree digests to the receipt's
+`tracking_tree`. The witness carries one `Tracking-Tree-Digest:` line, which close checks
+and `--bracket-digest` counts (`tracking-tree-digest:1`), and close binds both trees again. `--credit` credits such a span only when both repositories pass the
 repository checks: the tracking repository, where the record lives, is the brief's own, and the
 source repository (`source-repo=`) is in the configured repository set; otherwise it answers
 `credit=not-credited`. A linked

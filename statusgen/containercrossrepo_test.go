@@ -52,6 +52,9 @@ func newCrossRepoFixture(t *testing.T) (containerFixture, string) {
 	runGit(t, tracking, "commit", "-q", "-m", "tracking")
 	fx.tracking = tracking
 	stubMountRO(t, true)
+	// The fixture's container step reads the host's own tracking checkout,
+	// whose git directory the container's mount masks.
+	stubGitMasked(t)
 	return fx, tracking
 }
 

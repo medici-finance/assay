@@ -2687,7 +2687,9 @@ Flags:
                     bracket=L<n> header=L<n> witness=sha256:<64 hex>
                     recorded=<the bracket's witness=> verdict=<v>
                     span-lines=tree-digest:<n>,container-image:<n>,attestation:<n>
-                    (none with no header). A bracket's
+                    (none with no header), then ,tracking-tree-digest:<n>
+                    when the span holds a version-2 attestation or a
+                    Tracking-Tree-Digest line. A bracket's
                     span runs from the nearest witness table header above it to
                     the line before it; trailing whitespace is stripped, blank
                     lines dropped, lines joined with LF, and each Runner cell
@@ -2701,7 +2703,9 @@ Flags:
                     sha256:<64 hex>), the bracket line is the close step's
                     form, its tree= equals that span's Tree-Digest, its run=
                     and source= equal that span's attestation and its opened=
-                    is strictly before closed= (the reason goes to stderr).
+                    is strictly before closed=; a version-2 span also holds
+                    exactly one Tracking-Tree-Digest line (sha256:<64 hex>)
+                    and a version-1 span none (the reason goes to stderr).
                     verdict is match, mismatch, no-table (no header above) or
                     shared (another bracket has the same
                     header; neither credits the rows). Exit 0 only when every
@@ -3767,7 +3771,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 				return verifyrunExitCouldNot
 			}
 		}
-		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.moduleCache, attestation)
+		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.trackingTree, container.moduleCache, attestation)
 	} else if attestation != "" {
 		if npmStaging != "" {
 			// The staged npm dependency set the rows ran on (#7572); admission

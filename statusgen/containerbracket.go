@@ -64,9 +64,15 @@ import (
 // (crossRepoPlanBound), and records that checkout's digest as the receipt's
 // tracking_tree. The container derives the tracking tree from the brief path
 // and the binding (crossRepoTrackingTop) and refuses unless it digests to
-// tracking_tree and both it and the home are mounted read-only; it digests the
-// tracking tree again after the rows. The close step re-binds both trees on
-// the host. A version-1 receipt carries no tracking tree.
+// tracking_tree, both it and the home are mounted read-only and the tracking
+// checkout's top-level git directory is masked (the open step prints the
+// mount), so no row reads the checkout's git configuration; it digests the
+// tracking tree again after the rows and records it in a Tracking-Tree-Digest
+// line directly under Tree-Digest, inside the bracket's span. The close step
+// re-binds both trees on the host and requires that line to equal the
+// tracking tree it re-derives; --bracket-digest requires exactly one such line
+// in a version-2 span and none in a version-1 span. A version-1 receipt
+// carries no tracking tree.
 //
 // A container-sandboxed row is credited only inside a closed bracket. The
 // bracket digest is keyless and computed from the file's own bytes, so a
@@ -78,10 +84,13 @@ import (
 // nothing in this file checks those conditions.
 
 const (
-	containerImagePrefix   = "Container-Image: "
-	treeDigestPrefix       = "Tree-Digest: "
-	admissionBracketPrefix = "Admission-Bracket: "
-	attestationPrefix      = "Verification-Attestation: "
+	containerImagePrefix = "Container-Image: "
+	treeDigestPrefix     = "Tree-Digest: "
+	// trackingTreeDigestPrefix is a version-2 witness's tracking tree line,
+	// directly under its Tree-Digest line and inside the bracket's span.
+	trackingTreeDigestPrefix = "Tracking-Tree-Digest: "
+	admissionBracketPrefix   = "Admission-Bracket: "
+	attestationPrefix        = "Verification-Attestation: "
 )
 
 var (
@@ -515,8 +524,67 @@ func containerTrackingMount(b attestation.Binding, trackingTree, root, brief str
 			return "", fmt.Errorf("the %s %s is not mounted read-only; a cross-repository container run mounts both the deliverable home and the tracking tree read-only", m.what, m.path)
 		}
 	}
+	if err := trackingGitProblem(top); err != nil {
+		return "", err
+	}
 	return top, nil
 }
+
+// trackingGitProblem refuses a tracking tree whose top-level .git shows the
+// checkout's git directory inside the container: its config (remote URLs and
+// any credential they carry) and its objects are not part of the bound tree,
+// and no row may read them. A gitfile, no entry, or a directory the open
+// step's mount masks to empty is admitted; a directory with any entry, or any
+// other kind of entry, is refused.
+func trackingGitProblem(top string) error {
+	gitDir := filepath.Join(top, ".git")
+	info, err := os.Lstat(gitDir)
+	switch {
+	case os.IsNotExist(err):
+		return nil
+	case err != nil:
+		return fmt.Errorf("cannot read the tracking tree's git entry %s: %v", gitDir, err)
+	case info.Mode().IsRegular():
+		return nil
+	case !info.IsDir():
+		return fmt.Errorf("the tracking tree's git entry %s is neither a gitfile nor a directory; mount the tracking checkout as the open step printed", gitDir)
+	}
+	masked, err := trackingGitMasked(gitDir)
+	if err != nil {
+		return fmt.Errorf("cannot tell whether the tracking tree's git directory %s is masked: %v", gitDir, err)
+	}
+	if !masked {
+		return fmt.Errorf("the tracking tree's git directory %s is readable inside the container; mount it masked, as the open step printed, so no row reads the checkout's git configuration", gitDir)
+	}
+	return nil
+}
+
+// containerTrackingMaskFlags masks the tracking checkout's top-level git
+// directory with an empty read-only mount, so the container sees the tree the
+// open step bound and none of the checkout's git metadata. A checkout whose
+// .git is a gitfile, or that has none, needs no mask.
+func containerTrackingMaskFlags(top string) []string {
+	gitDir := filepath.Join(top, ".git")
+	if info, err := os.Lstat(gitDir); err != nil || !info.IsDir() {
+		return nil
+	}
+	return []string{"--mount", "type=tmpfs,target=" + gitDir + ",readonly"}
+}
+
+// gitDirEmpty reports whether the directory dir holds no entries: a git
+// directory masked by an empty mount.
+func gitDirEmpty(dir string) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
+	return len(entries) == 0, nil
+}
+
+// trackingGitMasked reads whether the tracking tree's top-level git directory
+// is masked inside the container. Tests that run the container step on the
+// host's own tree replace it, as they replace mountReadOnly.
+var trackingGitMasked = gitDirEmpty
 
 // containerTrackingFlags is the read-only mount a version-2 container run
 // takes for a tree the open step bound, at the same path inside the container.
@@ -702,10 +770,15 @@ func homeTreeDigest(root string) (string, error) {
 
 // containerWitnessLines are the lines a container run writes under its
 // witness table: Tree-Digest between the table and the attestation line (Task
-// 3), the image digest beside it, then the open step's module cache digest
-// when the receipt carries one (#4683), the attestation last.
-func containerWitnessLines(image, tree, moduleCache, attestation string) string {
-	lines := treeDigestPrefix + tree + "\n" + containerImagePrefix + image + "\n"
+// 3), a version-2 run's Tracking-Tree-Digest directly under it, the image
+// digest beside them, then the open step's module cache digest when the
+// receipt carries one (#4683), the attestation last.
+func containerWitnessLines(image, tree, trackingTree, moduleCache, attestation string) string {
+	lines := treeDigestPrefix + tree + "\n"
+	if trackingTree != "" {
+		lines += trackingTreeDigestPrefix + trackingTree + "\n"
+	}
+	lines += containerImagePrefix + image + "\n"
 	if moduleCache != "" {
 		lines += moduleCachePrefix + moduleCache + "\n"
 	}
@@ -1016,9 +1089,10 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	fmt.Fprintf(stdout, "opened %s tree=%s runner=%s (%s) receipt=%s\n", opened, tree, cell.Runner, cell.RunnerSource, out)
 	if trackingTree != "" {
 		// A cross-repository run mounts both trees read-only: the home and the
-		// tracking checkout, each at the path the receipt and --brief name.
+		// tracking checkout, each at the path the receipt and --brief name,
+		// with the tracking checkout's git directory masked empty.
 		_, _ = fmt.Fprintf(stdout, "tracking-tree %s digest=%s\n", trackingTop, trackingTree)
-		_, _ = fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(append(containerTrackingFlags(home), containerTrackingFlags(trackingTop)...), " "))
+		_, _ = fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(append(append(containerTrackingFlags(home), containerTrackingFlags(trackingTop)...), containerTrackingMaskFlags(trackingTop)...), " "))
 	}
 	if mc != nil {
 		fmt.Fprintf(stdout, "module-cache %s digest=%s roots=%s\n", moduleCache, mc.Digest, strings.Join(mc.Roots, ","))
@@ -1065,13 +1139,17 @@ type containerBlock struct {
 	attestation string
 	brief       string // the attestation's home-relative brief
 	tree        string
-	moduleCache string   // the Module-Cache value, "" when the run recorded none
-	rows        []string // the table rows between its own header and Tree-Digest
+	moduleCache string // the Module-Cache value, "" when the run recorded none
+	// trackingTree is a version-2 run's Tracking-Tree-Digest value, "" when
+	// the witness carries no such line.
+	trackingTree string
+	rows         []string // the table rows between its own header and Tree-Digest
 }
 
 // findContainerBlock reads a container witness file: it must END with the
-// witness table and then the Tree-Digest, Container-Image and version-1 or
-// version-2 attestation lines, in that order, with at least one sandbox=container-netns
+// witness table and then the Tree-Digest, a version-2 run's
+// Tracking-Tree-Digest, Container-Image and version-1 or version-2
+// attestation lines, in that order, with at least one sandbox=container-netns
 // row in the table directly above. A file that already carries a bracket line
 // is refused.
 func findContainerBlock(text string) (containerBlock, error) {
@@ -1091,24 +1169,33 @@ func findContainerBlock(text string) (containerBlock, error) {
 		}
 	}
 	n := len(lines)
-	// The trailer is Tree-Digest, Container-Image, an optional Module-Cache
-	// and the attestation; ti is the Tree-Digest line's index.
-	ti, moduleCache := n-3, ""
+	// The trailer is Tree-Digest, a version-2 run's Tracking-Tree-Digest,
+	// Container-Image, an optional Module-Cache and the attestation; ci is the
+	// Container-Image line's index and ti the Tree-Digest line's.
+	ci, moduleCache, trackingTree := n-2, "", ""
 	if n >= 2 && strings.HasPrefix(lines[n-2], moduleCachePrefix) {
-		ti, moduleCache = n-4, strings.TrimPrefix(lines[n-2], moduleCachePrefix)
+		ci, moduleCache = n-3, strings.TrimPrefix(lines[n-2], moduleCachePrefix)
 		if !sha256DigestRe.MatchString(moduleCache) {
 			return containerBlock{}, fmt.Errorf("malformed %q", lines[n-2])
 		}
 	}
-	if ti < 1 || !strings.HasPrefix(lines[ti], treeDigestPrefix) || !strings.HasPrefix(lines[ti+1], containerImagePrefix) || !strings.HasPrefix(lines[n-1], attestationPrefix) {
+	ti := ci - 1
+	if ti >= 0 && strings.HasPrefix(lines[ti], trackingTreeDigestPrefix) {
+		trackingTree = strings.TrimPrefix(lines[ti], trackingTreeDigestPrefix)
+		if !sha256DigestRe.MatchString(trackingTree) {
+			return containerBlock{}, fmt.Errorf("malformed %q", lines[ti])
+		}
+		ti--
+	}
+	if ti < 1 || !strings.HasPrefix(lines[ti], treeDigestPrefix) || !strings.HasPrefix(lines[ci], containerImagePrefix) || !strings.HasPrefix(lines[n-1], attestationPrefix) {
 		return containerBlock{}, fmt.Errorf("the witness does not end with the %s, %sand attestation lines a container run records", strings.TrimSpace(treeDigestPrefix), containerImagePrefix)
 	}
 	tree := strings.TrimPrefix(lines[ti], treeDigestPrefix)
 	if !sha256DigestRe.MatchString(tree) {
 		return containerBlock{}, fmt.Errorf("malformed %q", lines[ti])
 	}
-	if !sha256DigestRe.MatchString(strings.TrimPrefix(lines[ti+1], containerImagePrefix)) {
-		return containerBlock{}, fmt.Errorf("malformed %q", lines[ti+1])
+	if !sha256DigestRe.MatchString(strings.TrimPrefix(lines[ci], containerImagePrefix)) {
+		return containerBlock{}, fmt.Errorf("malformed %q", lines[ci])
 	}
 	att, ok := parseContainerAttestation(lines[n-1])
 	if !ok {
@@ -1145,7 +1232,7 @@ func findContainerBlock(text string) (containerBlock, error) {
 		// table's Tree-Digest, image and attestation lines.
 		return containerBlock{}, fmt.Errorf("the container rows above the %sline carry no witness table header of their own, so the bracket's span would start at another table", treeDigestPrefix)
 	}
-	return containerBlock{lines: lines, attestation: lines[n-1], brief: att.brief, tree: tree, moduleCache: moduleCache, rows: rows}, nil
+	return containerBlock{lines: lines, attestation: lines[n-1], brief: att.brief, tree: tree, moduleCache: moduleCache, trackingTree: trackingTree, rows: rows}, nil
 }
 
 // containerRowRunnerProblem is the close step's check of the Runner cell of
@@ -1309,7 +1396,14 @@ func runCloseBracket(home, brief, receiptPath, witnessPath, record, observation 
 		if trackingTree != receipt.TrackingTree {
 			return refuse("the tracking checkout %s digests to %s, not the tracking tree %s recorded at the open step: the tracking checkout moved between open and close", top, trackingTree, receipt.TrackingTree)
 		}
+		// The witness's own record of the tracking tree is the one the
+		// bracket's span digest covers, so it must be the host's too.
+		if block.trackingTree != trackingTree {
+			return refuse("the witness's %s%q is not the tracking tree %s the host re-derives: the witness was not taken on this tracking checkout", trackingTreeDigestPrefix, block.trackingTree, trackingTree)
+		}
 		cellBrief = hostBrief
+	} else if block.trackingTree != "" {
+		return refuse("the witness carries a %sline, but its attestation names a version-1 run", trackingTreeDigestPrefix)
 	}
 	host, ok := hostRunnerCell(home, cellBrief)
 	if !ok {
@@ -1461,8 +1555,12 @@ type bracketCheck struct {
 	verdict           string // match | mismatch | no-table | shared
 	why               string // a digest match the span's own lines do not support
 	// counts is the span's Tree-Digest, Container-Image and attestation line
-	// counts, the lines the credit rule needs one of each of; nil with no span.
+	// counts, the lines the credit rule needs one of each of, then its
+	// Tracking-Tree-Digest line count; nil with no span.
 	counts []int
+	// tracking prints the Tracking-Tree-Digest count: the span holds such a
+	// line or a version-2 attestation, which needs exactly one.
+	tracking bool
 }
 
 func (c bracketCheck) String() string {
@@ -1473,6 +1571,9 @@ func (c bracketCheck) String() string {
 	spanLines := "none"
 	if c.counts != nil {
 		spanLines = fmt.Sprintf("tree-digest:%d,container-image:%d,attestation:%d", c.counts[0], c.counts[1], c.counts[2])
+		if c.tracking {
+			spanLines += fmt.Sprintf(",tracking-tree-digest:%d", c.counts[3])
+		}
 	}
 	return fmt.Sprintf("bracket=L%d header=%s witness=%s recorded=%s verdict=%s span-lines=%s", c.bracket, header, witness, c.recorded, c.verdict, spanLines)
 }
@@ -1497,7 +1598,14 @@ func bracketChecks(text string) []bracketCheck {
 		digest, header := witnessSpanDigest(lines, i)
 		if header >= 0 {
 			trees, images, attestations := spanLineCounts(lines[header:i])
-			c.counts = []int{len(trees), images, len(attestations)}
+			tracking := spanTrackingTrees(lines[header:i])
+			c.counts = []int{len(trees), images, len(attestations), len(tracking)}
+			c.tracking = len(tracking) > 0
+			for _, a := range attestations {
+				if v, ok := parseContainerAttestation(a); ok && v.version == 2 {
+					c.tracking = true
+				}
+			}
 			if digest == c.recorded {
 				c.why = spanBindingProblem(lines[header:i], l)
 			}
@@ -1594,6 +1702,17 @@ func spanBindingProblem(span []string, bracket string) string {
 	if b[1] != a.run || b[2] != a.source {
 		return fmt.Sprintf("the bracket's run=%s source=%s are not its own span's attestation run=%s source=%s", b[1], b[2], a.run, a.source)
 	}
+	// A version-2 span records the tracking tree it ran on in exactly one
+	// Tracking-Tree-Digest line, inside the span the witness= digest covers; a
+	// version-1 span records none.
+	switch tracking := spanTrackingTrees(span); {
+	case a.version == 2 && len(tracking) != 1:
+		return fmt.Sprintf("its own span holds %d %s lines; a version-2 span holds exactly one", len(tracking), strings.TrimSpace(trackingTreeDigestPrefix))
+	case a.version != 2 && len(tracking) != 0:
+		return fmt.Sprintf("its own span holds %d %s lines under a version-1 attestation, which records none", len(tracking), strings.TrimSpace(trackingTreeDigestPrefix))
+	case len(tracking) == 1 && !sha256DigestRe.MatchString(tracking[0]):
+		return fmt.Sprintf("its own span's %s %s is not a sha256:<64 hex> digest", strings.TrimSpace(trackingTreeDigestPrefix), tracking[0])
+	}
 	opened, err := parseBracketTime(b[5])
 	if err != nil {
 		return fmt.Sprintf("the bracket's opened=%s %v", b[5], err)
@@ -1644,6 +1763,18 @@ func spanLineCounts(span []string) (trees []string, images int, attestations []s
 		}
 	}
 	return trees, images, attestations
+}
+
+// spanTrackingTrees returns a span's Tracking-Tree-Digest values, trimmed.
+func spanTrackingTrees(span []string) []string {
+	var out []string
+	for _, l := range span {
+		l = strings.TrimSpace(l)
+		if strings.HasPrefix(l, strings.TrimSpace(trackingTreeDigestPrefix)) {
+			out = append(out, strings.TrimSpace(strings.TrimPrefix(l, strings.TrimSpace(trackingTreeDigestPrefix))))
+		}
+	}
+	return out
 }
 
 // spanImage returns the value of a span's first Container-Image line, trimmed.

@@ -42,6 +42,7 @@ func newCrossTrans(t *testing.T, drift, bracket bool, edit func(*attestation.Bin
 	// The container mounts both trees read-only, as a cross-repository
 	// container run must (mount flags are read only on Linux).
 	stubMountRO(t, true)
+	stubGitMasked(t)
 	f := contextFixture(t, nil, func(stage, body string) string {
 		if drift {
 			if stage == "original" {
