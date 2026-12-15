@@ -248,7 +248,15 @@ check resolves `could-not-check`, because the source has no completed run inside
 schedule interval or its run history cannot be read, the instance is held and no node
 runs, `contain` included. A silent source therefore never reads as a quiet one. The
 pattern is inactive like every signal pattern in this version: the file is a reviewed
-definition, and the lint is its only enforcement.
+definition, and the lint and review of the file are its only enforcement. The lint covers
+part of it. `pattern-containment-set` holds `contain` to an effect-free human decision,
+`pattern-judgement-no-default` holds the gate-red judgement exit `judge` to a human
+decision with a default, and `pattern-effect-exceeds-role` bounds every node's effects to
+§7, so no node can merge or deploy. No rule requires `file` or the outage exit `mitigate`
+to be a human decision, or the `outage` exit to stay at `mitigate`:
+`pattern-human-role-not-decision` constrains only a node that already declares
+`role: human`. Human ownership of filing and of the outage mitigation rests on review of
+the pattern file alone.
 
 ## 5. `risk-input` — risk class as a declared input
 
