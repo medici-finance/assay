@@ -51,12 +51,12 @@
       "group": 3,
       "want": "refuse",
       "refusal": "runner mismatch: rows of the latest PASS read",
-      "note": "a different on-behalf-of principal on one row",
+      "note": "a different on-behalf-of principal on one row: the last row's principal name changes; the edit names only the name so the fixture carries no new principal stamp",
       "edits": [
         {
           "op": "replace",
-          "old": " @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:ian) |",
-          "new": " @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:alex) |",
+          "old": "ian) |",
+          "new": "alex) |",
           "all": false
         }
       ]
