@@ -28,6 +28,9 @@ func TestHumanSignoffSeparatelyWitnessedRows(t *testing.T) {
 		{"unterminated opener", false},
 		// A checkout whose ordinary reads need the native replacement profile refuses.
 		{"replacement ref", false},
+		// An exit too large to read leaves the owed exit unknown: a recorded
+		// `pass exit=0` is not credited for it (regression: C5).
+		{"overflowing exit", false},
 		// regression: #8389 — row 9 names its exit only in prose, so its owed
 		// exit is undecided and its `pass exit=0` witness is never credited.
 		{"prose exit", false},
@@ -46,6 +49,9 @@ func TestHumanSignoffSeparatelyWitnessedRows(t *testing.T) {
 				// Evidence openers already refuse in the span reader; the Verify
 				// section is reached only by the closure audit.
 				opts.verify += "\n<!-- reviewer note\n"
+			}
+			if test.name == "overflowing exit" {
+				opts.verify = strings.Replace(opts.verify, "| 9 | `true` | exit 0 |", "| 9 | `true` | exit 99999999999999999999; output contains `x` |", 1)
 			}
 
 			root, readme := vfFixture(t, opts)
