@@ -561,6 +561,13 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if repo == "" {
 			return fail("cannot bind approval to the repository origin")
 		}
+		// Under a version-2 binding the approval repository is binding.Repo,
+		// and an origin that names another repository refuses here, before
+		// any forge read (DR-crossrepo-transition).
+		var refusal string
+		if repo, refusal = crossRepoApprovalRepo(repo, rel); refusal != "" {
+			return fail(refusal)
+		}
 		payloadPrefix := fmt.Sprintf("Approve acceptance-transition v1\nrepo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\namendment=%s\nrows=", repo, rel, delivery, base, original, amendment)
 		if !transitionForge {
 			return fail("could-not-check human authority: --acceptance-forge is required")

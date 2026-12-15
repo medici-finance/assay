@@ -65,32 +65,30 @@ func (r *ring) Write(p []byte) uint64 {
 // it can (up to and including the next newline) so a resumed client never sees
 // a byte-severed first line; if a single line exceeds the byte cap it drops a
 // raw prefix rather than growing without bound.
+//
+// It finds the cut point first (one pass for the byte cap, one newline count
+// for the line cap) and copies the retained window ONCE. Copying the window per
+// dropped line, or recounting its newlines per dropped line, made one write
+// that pushed k lines out cost k full-window copies.
 func (r *ring) evict() {
-	for len(r.buf) > r.maxBytes {
-		if !r.dropOldestLine() {
+	cut := 0
+	for len(r.buf)-cut > r.maxBytes {
+		i := bytes.IndexByte(r.buf[cut:], '\n')
+		if i < 0 {
 			// One line longer than the whole byte cap: drop a raw prefix.
-			drop := len(r.buf) - r.maxBytes
-			r.buf = append([]byte(nil), r.buf[drop:]...)
-		}
-	}
-	for bytes.Count(r.buf, []byte{'\n'}) > r.maxLines {
-		if !r.dropOldestLine() {
+			cut = len(r.buf) - r.maxBytes
 			break
 		}
+		cut += i + 1
 	}
-}
-
-// dropOldestLine removes bytes up to and including the first newline. It
-// reports whether it dropped anything (false when there is no newline to drop
-// at). It re-slices into a fresh backing array so the retained window does not
-// pin the whole grown buffer.
-func (r *ring) dropOldestLine() bool {
-	i := bytes.IndexByte(r.buf, '\n')
-	if i < 0 {
-		return false
+	for n := bytes.Count(r.buf[cut:], []byte{'\n'}); n > r.maxLines; n-- {
+		cut += bytes.IndexByte(r.buf[cut:], '\n') + 1
 	}
-	r.buf = append([]byte(nil), r.buf[i+1:]...)
-	return true
+	if cut > 0 {
+		// A fresh backing array, so the retained window does not pin the whole
+		// grown buffer.
+		r.buf = append([]byte(nil), r.buf[cut:]...)
+	}
 }
 
 // Since returns a copy of the bytes written after cursor c, or [ErrCursorEvicted]

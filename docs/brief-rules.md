@@ -947,8 +947,18 @@ passing run — which is why they are lint rules and not review vigilance.
       Close compares the exact table, descriptor, source, changes and witness
       commands. `deskdispatch --check-verifier` runs only on the dispatch host:
       a different runtime still refuses `environment changed since admission:
-      runtime`; never re-admit inside the runner. `--in-container`, `--check`
-      and cross-repository admission with the record stay refused. Protected
+      runtime`; never re-admit inside the runner. Under
+      cross-repository transition admission (a version-2 binding),
+      cross-repository admission may carry the record on the host and in the
+      bracket: the plan is computed from the tracking
+      checkout, which must be clean at the bound tracking commit and hold the
+      bound brief bytes before and after planning; the approval is read from
+      the binding's tracking repository, and an `origin` naming another
+      repository refuses before any forge read; the rows run in the deliverable
+      home at the bound source. The receipt's acceptance member also carries the
+      tracking commit and brief digest, each equal to the binding's.
+      `--in-container` and `--check` with the record still refuse, and so does
+      `--fail-first` under cross-repository admission. Protected
       container execution needs explicit `--root` and refuses `--fail-first`,
       whose baseline history is outside this plan. Credit is unchanged (`credit=credited` only); a digest match alone grants none.
     - `check` — deterministic but ENV-BOUND (a live PEM, a real queue, a tool on

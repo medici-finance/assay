@@ -14,9 +14,8 @@ description: >-
 # Author Brief
 
 **A stream board's Briefs table is a derived, generated surface once `statusgen` is wired up** — a
-brief states the authoring facts and the edges
-(`why:`, `depends`, `unblocks`, `gate`, `risk`); it never states the lifecycle cell, and no one
-hand-edits the generated table.
+brief states the authoring facts and the edges (`why:`, `depends`, `unblocks`, `gate`, `risk`); it
+never states the lifecycle cell, and no one hand-edits the generated table.
 
 ## Model-tier gate (check BEFORE anything else)
 
@@ -101,20 +100,18 @@ When the design of later work depends on first use, apply
 [Plan through first use](../../references/milestone-authoring.md#plan-through-first-use-when-it-can-change-the-design)
 before decomposing that work into executable briefs.
 
-When the source defines delivery milestones or the request needs staged outcomes,
-read the [shared milestone authoring procedure](../../references/milestone-authoring.md),
-including its support check and **Author-brief** section. Map existing/new briefs to
-`<stream>:m-<NN>` outcomes and criteria; prefer `<stream>:b-<NN>` for new briefs
-with optional `@<brief-version>` on references; use full
-`<cell>:<repo>:<stream>:b-<NN>` IDs in brief definitions. Once the pinned generator
-and required readers support brief §3.8, write colon-only forms and preserve legacy
-aliases as compatibility reads. Until then use
-supported legacy IDs for executable briefs and `b-` labels in scoping proposals;
-disclose the limitation. Do not rewrite existing identities or Evidence. Membership is
-owned by the milestone, not a second brief field. Separate actual brief start needs
-from prerequisites for final outcome acceptance. If the source lacks a consequential
-outcome/scope decision, reconcile it with `author-spec` before committing affected work;
-continue independent authoring. Unsupported declarations remain proposals, not live YAML.
+When the source defines delivery milestones or the request needs staged outcomes, read the [shared
+milestone authoring procedure](../../references/milestone-authoring.md), including its support check
+and **Author-brief** section. Map existing/new briefs to `<stream>:m-<NN>` outcomes and criteria;
+prefer `<stream>:b-<NN>` for new briefs with optional `@<brief-version>` on references; use full
+`<cell>:<repo>:<stream>:b-<NN>` IDs in brief definitions. Once the pinned generator and required
+readers support brief §3.8, write colon-only forms and preserve legacy aliases as compatibility
+reads. Until then use supported legacy IDs for executable briefs and `b-` labels in scoping
+proposals; disclose the limitation. Do not rewrite existing identities or Evidence. Membership is
+owned by the milestone, not a second brief field. Separate actual brief start needs from
+prerequisites for final outcome acceptance. If the source lacks a consequential outcome/scope
+decision, reconcile it with `author-spec` before committing affected work; continue independent
+authoring. Unsupported declarations remain proposals, not live YAML.
 
 For a source using simulated dependencies, apply the shared procedure's **Outcomes
 delivered with simulated dependencies** section. Preserve its real/substitute matrix
@@ -146,21 +143,24 @@ head: brief 01 settles it". "That makes 01 the head", "established from the stat
 
 ## Carry quality obligations into execution
 
-Carry applicable quality attributes and cost-model obligations from the controlling spec
-into the brief's existing Context, Task, DoD and Verify fields. Name the affected path or
-quality scenario, operating conditions, acceptance target or unresolved decision, behaviour
-to preserve, and evidence owner and method. For performance, retain workload and budget. Cite the source; do not silently invent or relax
-budgets. If the source omits a consequential constraint, surface the gap before committing
-work that depends on it. Keep unrelated briefs free of boilerplate quality checklists.
+Carry applicable quality attributes and cost-model obligations from the controlling spec into the
+brief's existing Context, Task, DoD and Verify fields. Name the affected path or quality scenario,
+operating conditions, acceptance target or unresolved decision, behaviour to preserve, and evidence
+owner and method. For performance, retain workload and budget. Cite the source; do not silently
+invent or relax budgets. If the source omits a consequential constraint, surface the gap before
+committing work that depends on it. Keep unrelated briefs free of boilerplate quality checklists.
 
-Where algorithm or data structure choice is consequential, state what needs comparison and
-why. An unresolved choice that could invalidate downstream work needs a bounded spike ahead
-of that work, with a decision criterion and explicit dependencies. Verification should cover
-applicable resource budgets and scaling as well as functional equivalence; a faster result
-that skips required behaviour does not pass. Reuse the spec's workload and measurement
-conditions so that the evidence answers the original requirement. Keep cross-cutting
-obligations traceable to the briefs that implement them and the brief that verifies the
-end-to-end result; passing isolated component checks is insufficient for a system target.
+Where algorithm or data structure choice is consequential, state what needs comparison and why. An
+unresolved choice that could invalidate downstream work needs a bounded spike ahead of that work,
+with a decision criterion and explicit dependencies. Verification should cover applicable resource
+budgets and scaling as well as functional equivalence; a faster result that skips required behaviour
+does not pass. Reuse the spec's workload and measurement conditions so that the evidence answers the
+original requirement. Keep cross-cutting obligations traceable to the briefs that implement them and
+the brief that verifies the end-to-end result; passing isolated component checks is insufficient for
+a system target. A change that can alter agent decisions or actions carries the spec's comparison
+into Context, Task and Verify as [agent-change
+evaluation](../../references/agent-change-evaluation.md) §3 sets out; an ordinary product brief
+carries none of it.
 
 **Give each Verify row a stage and each failure class one outcome.** Put each obligation at the
 earliest stage that can prove it: PR CI on offline fixtures first, and a live profile only where

@@ -1,0 +1,2 @@
+### Added
+- `statusgen verifyrun` admits acceptance transitions for cross-repository briefs. Under a version-2 binding, `--acceptance-record` now runs on the host and in the container-netns bracket: the plan comes from the clean tracking checkout at the bound tracking commit, the approval is read only from the binding's tracking repository, and the rows run in the deliverable home. A version-2 receipt's `acceptance` member also carries the tracking commit and brief digest. `--in-container`, `--check` and `--fail-first` with the record still refuse.
