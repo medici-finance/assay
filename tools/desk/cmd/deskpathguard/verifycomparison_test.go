@@ -90,7 +90,7 @@ func TestCheckAmbiguousBrief(t *testing.T) {
 				}
 				want = []deskkit.ReadFileInput{{File: from, Ref: fg.pr.BaseSHA}, {File: path, Ref: fg.pr.HeadSHA}}
 			}
-			if !slices.Equal(fg.reads, want) || fg.lookups != tc.reads/2 {
+			if !slices.Equal(fg.reads, want) || fg.lookups != 1+tc.reads/2 {
 				t.Fatalf("lookups=%d reads=%v, want %v", fg.lookups, fg.reads, want)
 			}
 		})
@@ -118,11 +118,11 @@ func TestComparisonUsesOneRevisionPair(t *testing.T) {
 			t.Fatalf("lookups=%d reads=%v, got %s", fg.lookups, fg.reads, buf.String())
 		}
 	}
-	check(false, 0, 0) // brief-only
+	check(false, 1, 0) // brief-only: initial metadata only
 	fg.files = append(fg.files, deskkit.ChangedFile{Filename: "main.go"})
-	check(false, 1, 4)
+	check(false, 3, 4) // both briefs share the same two observations
 	fg.pr.BaseSHA = ""
-	check(true, 2, 4) // no reads using a floating ref
+	check(true, 5, 4) // no reads using a floating ref
 }
 
 // regression: #8849
@@ -166,6 +166,69 @@ func TestExecutedCellEdits(t *testing.T) {
 			}
 			if !strings.Contains(got, "verify-comparison: "+path+" "+tc.outcome+"\n") {
 				t.Fatalf("want outcome %q, got %s", tc.outcome, got)
+			}
+		})
+	}
+}
+
+// Simulate a forge refreshing a shared pull request object during either
+// unpinned read. Remembering the pointer alone loses the earlier revisions.
+type movingForge struct {
+	*comparisonForge
+	afterList, afterDiff deskkit.PullRequest
+}
+
+func (f *movingForge) ListChangedFiles(fr deskkit.ForgeRepo, n int) ([]deskkit.ChangedFile, error) {
+	f.pr = f.afterList
+	return f.fakeForge.ListChangedFiles(fr, n)
+}
+
+func (f *movingForge) ChangeDiff(fr deskkit.ForgeRepo, n int) (string, error) {
+	f.pr = f.afterDiff
+	return f.fakeForge.ChangeDiff(fr, n)
+}
+
+// regression: #8909
+func TestComparisonNeedsStableRevisions(t *testing.T) {
+	const path = "docs/streams/demo/brief-01-test.md"
+	const doc = "## Verify\n| Command | Expect |\n|---|---|\n| check | ok |\n"
+	start := deskkit.PullRequest{BaseSHA: strings.Repeat("a", 40), HeadSHA: strings.Repeat("b", 40)}
+	newHead, newBase := start, start
+	newHead.HeadSHA = strings.Repeat("c", 40)
+	newBase.BaseSHA = strings.Repeat("d", 40)
+	short := start
+	short.HeadSHA = "main"
+
+	for _, tc := range []struct {
+		name                   string
+		before, listed, diffed deskkit.PullRequest
+	}{
+		{"head moves during list", start, newHead, newHead},
+		{"head moves during diff", start, start, newHead},
+		{"base moves during diff", start, start, newBase},
+		{"missing initial metadata", deskkit.PullRequest{}, start, start},
+		{"missing final metadata", start, start, deskkit.PullRequest{}},
+		{"floating head", short, short, short},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fg := &movingForge{comparisonForge: &comparisonForge{
+				fakeForge: &fakeForge{
+					issue: &deskkit.Issue{IsPullRequest: true, Author: deskkit.Account{Login: workerLogin}},
+					files: []deskkit.ChangedFile{{Filename: path}, {Filename: "main.go"}},
+				},
+				pr: tc.before,
+				documents: map[string]string{
+					start.BaseSHA: doc, start.HeadSHA: doc, newBase.BaseSHA: doc, newHead.HeadSHA: doc,
+				},
+			}, afterList: tc.listed, afterDiff: tc.diffed}
+			plantCheckWorld(t, fg)
+			var buf bytes.Buffer
+			if err := cmdCheck([]string{fixtureRepo, "42", "--dry-run"}, &buf); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(buf.String(), gateForcedLine) || !strings.Contains(buf.String(), "verify-comparison: "+path+" could-not-compare") ||
+				len(fg.reads) != 0 || len(fg.applied) != 0 {
+				t.Fatalf("want review without file reads or writes, got %v %v %s", fg.reads, fg.applied, buf.String())
 			}
 		})
 	}

@@ -73,12 +73,14 @@ flag is accepted and changes nothing. `--kind issue` is refused (exit 5): an iss
   nothing there to change).
 - The `## Verify`-table detection (condition 1's first bullet) starts from the diff text:
   `verifyDiff` in `tools/desk/cmd/deskpathguard/verifysection.go` reads each hunk's heading
-  context. An edit it cannot place in or out of the section is settled by `resolveBriefs` in
-  `verifycomparison.go`, which reads the brief at the change's base and head commits and
-  clears it only when the whole `## Verify` section text is identical at both, so a Shell or
-  Env cell edit still counts. An unreadable file or table stays protected, and each compared
-  brief prints a `verify-comparison:` line with its outcome. The lower layer is verify-desk's
-  merge-base re-derivation, next.
+  context. Before listing files, the check reads the base and head commit IDs once. When
+  a mixed change needs a comparison, `resolveBriefs` in `verifycomparison.go` reads the IDs
+  again after the diff. These two reads cover all uncertain briefs. If either ID changed
+  or could not be read, those briefs stay protected without any file reads. Otherwise,
+  the check reads each brief at both commits and clears it only when the whole `## Verify`
+  section text is identical, so a Shell or Env cell edit still counts. An unreadable file
+  or table stays protected. Each compared brief prints a `verify-comparison:` line
+  with its outcome. The next section covers verify-desk's merge-base re-derivation.
 
 ## The re-derivation step (verify-desk)
 
@@ -195,6 +197,31 @@ The immutable-delivery rule above remains the default. A versioned brief may opt
 into later, separately landed command or Expect corrections. This is a new human act,
 not an authority inferred from merging a source edit, incrementing `version:`, a
 label, a local record, an APPROVED review, or a bot relaying a person's words.
+
+On a pull request, `statusgen --lint` refuses an edit to the Verify section of a
+brief the board shows `implemented`, `verified` or `done` at the merge-base unless
+the edit is declared as a transition (#7870). A declared transition raises the
+brief-v2 `version:` by exactly one, and the pull request body carries the decision
+issue's marker line for that brief, `<!-- acceptance-transition: <brief path> -->`.
+An edit that returns the section byte-for-byte, with `version:` equal, to the
+accepted state passes without one. The accepted state is the latest delivery (a
+row demoted and delivered again anchors on the re-delivery) or the last link; the
+state before the latest link also passes, so a declined link can be backed out.
+Whether a link was approved is a forge fact this check cannot see, so after a
+single link the delivered table is still reachable this way; the post-merge checks
+below judge it. A return two or more links back is refused. The check is keyed on
+the board row, not the path: a pull request that adds, removes or moves a
+delivered row's brief file is refused, except an approved archive move of an
+unchanged file (the same blob) to the stream's `done/` directory or to
+`docs/archive/<stream>/`, alone or with the whole stream. A move that also edits the
+file is refused. An archived brief's Verify table is guarded like any other, with
+the same round trip anchored on its archive move, and the row's status is read
+from the live or the archived stream README, whichever shows it delivered. Non-regular brief files
+fail closed. The check reads the pull request event and the merge-base history.
+It fails closed when either cannot be read, so the lint job needs full history
+(`fetch-depth: 0`). Outside a pull request it does nothing. Passing it does not
+approve anything. The human approval names the merged amendment commit, so it
+follows the merge, and the post-merge checks below still require it.
 
 A later decision-register rule is not such a correction, and it needs no transition.
 Ruling A (https://github.com/medici-finance/assay/issues/8653#issuecomment-7624728329): a brief's acceptance is its delivered Verify table plus the decision-register rules in force at verification.
@@ -382,10 +409,21 @@ execution requires explicit `--root` and refuses `--fail-first`: the receipt bin
 the head plan, not baseline history. Keep baseline qualification on the host. Credit is unchanged:
 `credit=credited` only, never a matching bracket digest alone.
 
-Execution with `--acceptance-record` and `--in-container`, `--check` or cross-repository
-admission remains unsupported and refuses. The fenced runner gains no network access.
+Under cross-repository transition admission (a version-2 binding), cross-repository
+admission may carry an acceptance record on the host and in the bracket. Every coordinate
+resolves in the tracking repository. The plan is computed from the tracking checkout, which
+must be clean at the binding's tracking commit and hold the bound brief bytes before and
+after planning. The approval, and any Evidence-Repair approval, is read from the binding's
+tracking repository; a tracking `origin` naming another repository refuses before any forge
+read. The rows run in the deliverable home at the bound source. A version-2 receipt's
+acceptance member also carries the tracking commit and brief digest, each equal to the
+binding's; the container refuses a member whose values differ, and close re-plans both.
+Source acceptance is refused for a version-2 receipt. Execution with `--acceptance-record`
+and `--in-container` or `--check` still refuses, as does `--fail-first` under
+cross-repository admission. The fenced runner gains no network access.
 Row retirement, class and shell changes, row add/delete/renumber, supplemental amendment
-or promotion, and table-layout migrations remain unsupported. Human closure gates, independent review and release/pin
+or promotion, and table-layout migrations other than the `Env`-column addition of an
+ordered `Env` link remain unsupported. Human closure gates, independent review and release/pin
 requirements remain separate; this mechanism performs none of those actions.
 
 #### Ordered approval chains
@@ -414,7 +452,7 @@ original=<sha>
 link=<k>
 predecessor=<previous amendment; delivery for link 1>
 amendment=<sha>
-rows=<id>:<Command|Expect|Command+Expect|PlainCommand>,...
+rows=<id>:<Command|Expect|Command+Expect|PlainCommand|Env>,...
 ```
 
 Rows appear in table order with their exact changed-column token. Every changed
@@ -424,7 +462,8 @@ may be corrected again. A `Command+Expect` approval may replace the whole Comman
 cell, including prose and multiple spans; row ID, order, class, shell and obligations
 remain fixed. The `Command` token retains the one-span/context rule. Link 1
 alone may reuse a v1 approval under the unchanged v1 rules, without combined cells.
-Legacy one-line descriptors retain their original rules and refusal verdicts.
+Legacy one-line descriptors retain their original rules and refusal verdicts,
+except that they refuse any Env change (see `Env` below).
 
 An ordered v2 link may use the exact payload suffix `rows=none` for an amendment
 that increments the brief version by one and leaves the Verify section byte-identical.
@@ -449,6 +488,26 @@ can be part of the command. Every other cell, including Expect, environment
 and obligation annotations, must agree across the original effective row, the
 predecessor and the amendment. For example, `rows=5:PlainCommand` approves
 only that replacement. The receipt reports the affected column as `Command`.
+
+Use `Env` (`rows=<id>:Env`) in a v2 approval for a row whose Env cell alone
+changes (human ruling D7 on https://github.com/medici-finance/assay/issues/8271).
+Every changed Env must be named; an unnamed Env change refuses, and every
+unnamed row keeps its prior effective Env. Every other cell of an `Env` row
+(Command, Expect, class, shell, obligations and any extra column) must stay
+byte-identical, so a row cannot change Env together with another column in one
+link; correct the other column in its own link. A v1 approval, including one
+reused by link 1, and a legacy one-line descriptor refuse any Env change. One
+layout change is admitted: an `Env` link may add the `Env` column to a table that
+has none. The amendment header must equal the prior header with exactly one
+`Env` cell inserted, the link must name at least one `Env` row, and every unnamed
+row takes an empty Env cell, which is the meaning it had without the column. A
+non-empty Env on an unnamed row refuses, and every other header change still
+refuses as "table-layout changes are unsupported". The transition admits an empty
+Env on an unnamed row, but `statusgen --lint` refuses one on a `check` or
+`check:cluster` row once the column exists, so the link that adds the column must
+name every env-bound row. An `Env` link earns no
+credit: every original row still needs a fresh witness at or after the final
+amendment. The receipt below names each net Env change as `Env`.
 
 Every first-parent Verify or version change from delivery through HEAD must be
 exactly one ordered amendment, with one exception, the byte-identical round trip
@@ -485,8 +544,12 @@ It deliberately retains the complete walk rather than applying path-history
 simplification that could omit an acceptance edit.
 
 The same protected planner produces one effective table, per-row last approved
-amendment revisions, and one net `Acceptance-Changes:` receipt. Its tokens are
-`ID=Command`, `ID=Expect`, and `ID=Command+Expect`. Every original row needs a fresh
+amendment revisions, and one net `Acceptance-Changes:` receipt. Each changed row
+appears once in table order, with changed columns joined by `+` in the order
+`Command`, `Expect`, `Env`. For example, `1=Env,2=Command+Env` records a change
+to row 1's environment and separate changes to row 2's command and environment.
+Combined receipt entries do not authorize combined changes in a single link.
+Columns restored to their original value are omitted. Every original row needs a fresh
 witness at or after the final amendment. This shape is also the integration contract
 for the closed container-netns transition bracket; the host owns all approval reads.
 Verify-desk drafts each link's payload for the driver, never posts an approval, and

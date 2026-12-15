@@ -56,6 +56,18 @@
       "new": "inHunk = inFile"
     },
     {
+      "name": "A different revision pair can clear the pending briefs",
+      "file": "cmd/deskpathguard/verifycomparison.go",
+      "old": "before == (changeRevisions{}) || before != after",
+      "new": "before == (changeRevisions{})"
+    },
+    {
+      "name": "Matching invalid revisions permit file reads",
+      "file": "cmd/deskpathguard/verifycomparison.go",
+      "old": "before == (changeRevisions{}) || before != after",
+      "new": "before != after"
+    },
+    {
       "name": "Changed sections compare equal",
       "file": "cmd/deskpathguard/verifycomparison.go",
       "old": "if base != head {",

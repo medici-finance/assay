@@ -1368,7 +1368,8 @@ func validateCallerPreconditions(o dispatchOpts) (dispatchPlan, error) {
 	// way (#6173). It is resolved here, pre-claim, and a key whose brief cannot be read is REFUSED
 	// rather than reported as "not human-gated". It feeds the gate steps and the phantom check's
 	// `delivery:` set-aside (gateOpts).
-	if !plan.gateHuman && strings.TrimSpace(o.brief) == "" {
+	// Keep the tracking path already selected at split-repo admission.
+	if !plan.gateHuman && plan.keyBrief == "" && strings.TrimSpace(o.brief) == "" {
 		kb, shown, kerr := keyBriefFn(o)
 		if kerr != nil {
 			return plan, kerr

@@ -28,12 +28,12 @@ Freshness checked on 2026-11-17 at `dabede22b0be3abd3320a0a7016132a917192e86`: s
 | # | Brief | Wave | Effort | Status | Verified | Reviewed |
 |---|-------|------|--------|--------|----------|----------|
 | 01 | [Shared explicit fixture environment](brief-01-shared-explicit-fixture-environment.md) | 0 | M | todo | — | — |
-| 02 | [Statusgen Git fixture migration](brief-02-statusgen-git-fixture-migration.md) | 1 | M | implemented | — | — |
-| 03 | [Desk fixture migration](brief-03-desk-fixture-migration.md) | 1 | M | implemented | — | — |
+| 02 | [Statusgen Git fixture migration](brief-02-statusgen-git-fixture-migration.md) | 1 | M | todo | — | — |
+| 03 | [Desk fixture migration](brief-03-desk-fixture-migration.md) | 1 | M | todo | — | — |
 | 04 | [Hostile environment CI coverage](brief-04-hostile-environment-ci-coverage.md) | 3 | M | todo | — | — |
-| 05 | [Desk command fixture siblings](brief-05-desk-command-fixture-siblings.md) | 1 | M | implemented | — | — |
+| 05 | [Desk command fixture siblings](brief-05-desk-command-fixture-siblings.md) | 1 | M | todo | — | — |
 | 06 | [Worktree fixture siblings](brief-06-worktree-fixture-siblings.md) | 2 | M | todo | — | — |
-| 07 | [Dispatch and fleet fixture siblings](brief-07-dispatch-and-fleet-fixture-siblings.md) | 1 | M | implemented | — | — |
+| 07 | [Dispatch and fleet fixture siblings](brief-07-dispatch-and-fleet-fixture-siblings.md) | 1 | M | todo | — | — |
 | 08 | [Statusgen remaining fixture siblings](brief-08-statusgen-remaining-fixture-siblings.md) | 2 | L | todo | — | — |
 | 09 | [Nonmutating child fixture environment](brief-09-nonmutating-child-environment.md) | 1 | M | todo | — | — |
 | 10 | [Compiled cellctl and shim fixture environment](brief-10-compiled-cellctl-fixture-environment.md) | 2 | M | todo | — | — |
