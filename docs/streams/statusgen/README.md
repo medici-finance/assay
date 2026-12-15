@@ -170,6 +170,14 @@ statusgen/25 and milestone-support/11 keep their own records and are not changed
 delivers planning only; it does not satisfy these briefs.
 
 ## Conventions
+- Historian rows and brief-flow exports keep one permanent brief identity across spellings
+  and renames, and record delivery-milestone membership and acceptance pointers as
+  `membership` records (`spec/brief-flow-event-v1.md` §4.1, §9.1, §14.3;
+  `statusgen/milestonehistory.go`). An export with no milestone data stays byte-for-byte
+  `brief-flow-export/v1`; an export that has milestone data declares the reader semantics it needs and is
+  refused whole by a reader that lacks them. `briefflow.go` and `flow.go` still key by
+  alias; wiring them to the uuid join is milestone-support/13. Implemented by
+  milestone-support/12.
 - `statusgen --lint-audit` reports 30-day per-rule firing counts; COLD (0-firing,
   un-tested) rules are retirement candidates — retirement stays a human call. Implemented
   by statusgen/01, PR #78.
