@@ -1,0 +1,56 @@
+{
+  "root": "../..",
+  "test": "(cd comms && GOWORK=off go test ./server/ -run '^(TestServerBypassRefused|TestServerCompatibilityFlow)$' -count=1) && (cd tools/desk && GOWORK=off go test ./cmd/commsgw/ -run '^(TestGatewayListenersShareServicePath|TestLocalOnlyRefusesForeignAck)$' -count=1)",
+  "build": "(cd comms && GOWORK=off go test -count=1 -run '^$' ./server/) && (cd tools/desk && GOWORK=off go test -count=1 -run '^$' ./cmd/commsgw/)",
+  "note": "Fail-first evidence for brief comms-core/02. Each mutation disarms one control of the extracted comms service or its gateway wiring; the named test must go red. Run from tools/desk with -j 1: the spec spans the comms and tools/desk modules, so root is the repository root.",
+  "control": {
+    "name": "CONTROL: the filter never delivers, so every accepted path goes red",
+    "file": "comms/server/server.go",
+    "old": "\tif !d.Deliver {",
+    "new": "\tif true || !d.Deliver {"
+  },
+  "mutations": [
+    {
+      "name": "Poll and Ack drop the caller's cell binding: TestServerBypassRefused and TestLocalOnlyRefusesForeignAck go red",
+      "file": "comms/server/server.go",
+      "old": "\tif c.Cell == \"\" || cell != c.Cell {",
+      "new": "\tif false && (c.Cell == \"\" || cell != c.Cell) {"
+    },
+    {
+      "name": "construction accepts a missing authorizer: TestServerBypassRefused goes red",
+      "file": "comms/server/server.go",
+      "old": "\tcase cfg.Authorizer == nil:",
+      "new": "\tcase false && cfg.Authorizer == nil:"
+    },
+    {
+      "name": "a failing filter delivers instead of holding: TestServerBypassRefused goes red",
+      "file": "comms/server/server.go",
+      "old": "\tif !d.Deliver {",
+      "new": "\tif false && !d.Deliver {"
+    },
+    {
+      "name": "the file backend changes record indentation: TestServerCompatibilityFlow goes red",
+      "file": "comms/backend/file/file.go",
+      "old": "\traw, err := json.MarshalIndent(v, \"\", \"  \")",
+      "new": "\traw, err := json.MarshalIndent(v, \"\", \"\\t\")"
+    },
+    {
+      "name": "the A2A listener is built off the shared service: TestGatewayListenersShareServicePath goes red",
+      "file": "tools/desk/cmd/commsgw/service.go",
+      "old": "Emitter: NoOpInboxEmitter{}, Filer: filer, Service: svc}",
+      "new": "Emitter: NoOpInboxEmitter{}, Filer: filer, Service: nil}"
+    },
+    {
+      "name": "the quarantine port drops the Assay deskfile filer: TestGatewayListenersShareServicePath goes red",
+      "file": "tools/desk/cmd/commsgw/service.go",
+      "old": "\tq := queueQuarantine{root: cfg.QueueDir, filer: filer}",
+      "new": "\tq := queueQuarantine{root: cfg.QueueDir, filer: nil}"
+    },
+    {
+      "name": "the local socket loses the prose gate as its filter: TestGatewayListenersShareServicePath goes red",
+      "file": "tools/desk/cmd/commsgw/service.go",
+      "old": "\tsvc, err := newService(cfg.QueueDir, cfg.Cell, deps, proseFilter{gate: gate}, q)",
+      "new": "\tsvc, err := newService(cfg.QueueDir, cfg.Cell, deps, server.DeliverAll, q)"
+    }
+  ]
+}
