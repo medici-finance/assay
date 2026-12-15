@@ -359,6 +359,15 @@ func TestRulingLabelForm(t *testing.T) {
 		"Ruling: A.\nShip it when CI is green.":      DecisionPickUnparsed,
 		"Ruling: A. Provided the review approves.":   DecisionPickUnparsed,
 		"Ruling: A. Only for this release.":          DecisionPickUnparsed,
+		"Ruling: A. Ship after CI is green.":         DecisionPickUnparsed,
+		"Ruling: A. As long as CI is green.":         DecisionPickUnparsed,
+		"Ruling: A. So long as it ships.":            DecisionPickUnparsed,
+		"Ruling: A. Contingent on the audit.":        DecisionPickUnparsed,
+		"Ruling: A. On condition the audit passes.":  DecisionPickUnparsed,
+		"Ruling: A. Given that CI is green.":         DecisionPickUnparsed,
+		"Ruling: A. In case the audit passes.":       DecisionPickUnparsed,
+		"Ruling: A. Before the release.":             DecisionPickUnparsed,
+		"Ruling:\tA. Reviewed.":                      DecisionPickUnparsed, // tab after the label
 		"> Ruling: A. Reviewed.":                     DecisionPickUnparsed, // quoted
 		"```\nRuling: A. Reviewed.\n```":             DecisionPickUnparsed, // fenced
 		"Ruling: a. Reviewed.":                       DecisionPickUnparsed, // lower case in prose

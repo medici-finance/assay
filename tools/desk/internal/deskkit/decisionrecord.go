@@ -441,7 +441,8 @@ func VisibleDecisionText(body string) string {
 
 // The ruling grammar. Its first-line shapes are the oracle's `isruling` (assay-inbox.sh): the
 // first content line names an offered letter ("B", "B.", "Option C — …") or ratifies
-// ("ratified", "I ratify", "approved"). The oracle only screens an item for a desk that then
+// ("ratified", "I ratify", "approved"). The labelled form `Ruling: B.` is read here only; the
+// oracle does not recognise it, so the inbox leaves such a reply to a desk to reconcile. The oracle only screens an item for a desk that then
 // reads the comment; the record is read by nobody, so the record's reading is stricter: a
 // question, a refusal, a hold or a qualifier anywhere in the comment, or any SECOND offered
 // id named anywhere in it, is `unparsed`, never a definite pick.
@@ -453,10 +454,13 @@ var (
 	rulingBareLowerRe = regexp.MustCompile(`^([a-d])[.!]?$`)
 	// A labelled ruling (#8949): the first line opens `Ruling: <id>.`, an upper-case offered
 	// id and a period, then whitespace and prose or the end. Only that exact shape; every
-	// screen below still applies, and a conditional anywhere in such a ruling is unparsed.
-	rulingLabelRe       = regexp.MustCompile(`^Ruling:[ \t]+([A-D1-4])\.(?:\s|$)`)
+	// screen below still applies. A labelled ruling that carries one of the listed
+	// conditional words or phrases anywhere is unparsed. The list is closed: prose that
+	// qualifies the pick without one of these words is not caught by it.
+	rulingLabelRe       = regexp.MustCompile(`^Ruling: +([A-D1-4])\.(?:\s|$)`)
 	rulingConditionalRe = regexp.MustCompile(`(?i)\b(?:if|once|when|whenever|until|till|provided|providing|` +
-		`assuming|subject\s+to|conditional(?:ly)?|depending|depends|only)\b`)
+		`assuming|subject\s+to|conditional(?:ly)?|depending|depends|only|after|before|contingent|` +
+		`as\s+long\s+as|so\s+long\s+as|on\s+(?:the\s+)?condition|given\s+that|in\s+case)\b`)
 	rulingRatifyRe = regexp.MustCompile(`(?i)^(?:i\s+)?(?:ratif(?:y|ied)|approved?)\b`)
 	// A refusal, a hold, or a qualifier that changes what was ratified or picked.
 	rulingNegatesRe = regexp.MustCompile(`(?i)\b(?:no|not|none|neither|nor|don'?t|didn'?t|won'?t|hold|wait|later|` +

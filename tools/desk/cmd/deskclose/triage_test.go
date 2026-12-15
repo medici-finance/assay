@@ -629,6 +629,13 @@ func TestTriageQueueRulingLabel(t *testing.T) {
 		"> Ruling: A. Reviewed.", "```\nRuling: A. Reviewed.\n```", "    Ruling: A. Reviewed.",
 		"Ruling: A. Reviewed.\n> B", "Ruling: A. Reviewed. <!-- B -->", "**Ruling:** A. Reviewed.",
 		"Ruling: a. Reviewed.", "Ruling: A", "Ruling: A.B", "ruling: A. Reviewed.",
+		"Ruling: A. Provided the review approves.", "Ruling: A. Only for this release.",
+		"Ruling: A. Ship after CI is green.", "Ruling: A. As long as CI is green.",
+		"Ruling: A. So long as it ships.", "Ruling: A. Contingent on the audit.",
+		"Ruling: A. On condition the audit passes.", "Ruling: A. Given that CI is green.",
+		"Ruling: A. In case the audit passes.", "Ruling: A. Before the release.",
+		"Ruling: Option A. Reviewed.", "Ruling: A — reviewed.", "Ruling:\tA. Reviewed.",
+		"The ruling is below.\nRuling: A. Reviewed.",
 	} {
 		s, rul, url := queuedWorld(t, ask, reply)
 		if code, _ := recClose(t, rul, url); code != deskkit.ExitRefused {
