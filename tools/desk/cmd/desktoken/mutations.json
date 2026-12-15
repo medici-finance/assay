@@ -318,6 +318,12 @@
       "file": "internal/credential/github.go",
       "old": "\t} else if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID, req.MinRemaining); rerr != nil || ok {",
       "new": "\t} else if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID, req.MinRemaining); false && (rerr != nil || ok) {"
+    },
+    {
+      "name": "let the GitHub arm run without the Lock adapter (a caller wired without it reaches the mint lock with no locker, #8792)",
+      "file": "internal/credential/github.go",
+      "old": "\tif e := ad.check(true); e != nil {",
+      "new": "\tif e := ad.check(false); e != nil {"
     }
   ]
 }
