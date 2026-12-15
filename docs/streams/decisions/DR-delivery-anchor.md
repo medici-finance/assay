@@ -27,6 +27,7 @@ accepted:
 
 **Status:** approved — the driver ruled on the record's decision issue, #8940, from their own
 account on 2026-12-15 (the `ruling:` link above).
+**Routes-to:** docs/streams/desktools-v2/
 
 **Ratified.** The driver [ratified this record as drafted on 2026-12-15](https://github.com/medici-finance/assay/issues/8940#issuecomment-7722525440)
 (option A on #8940, for desktools-v2/84), from the driver's own account on the decision issue
