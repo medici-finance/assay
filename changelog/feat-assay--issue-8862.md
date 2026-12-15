@@ -1,2 +1,0 @@
-### Fixed
-- The `statusgen newbrief` open-PR read tests now set up their own forge environment in their shared fake-`gh` fixture: it clears an admitted Verify row's git config pins and supplies a placeholder forge credential, as the autonomy gate fixture does. The tests pass with no credential variable set, in a checkout that carries the verifier attestation file, and under the admitted Verify row's git config pins; a new case pins the last one.
