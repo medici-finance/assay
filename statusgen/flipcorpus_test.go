@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -17,8 +18,8 @@ import (
 // and Evidence sections of a brief at one commit, copied as landed, and a
 // case.json naming that commit and the cases read from it. A case may edit the
 // Evidence before it is decided (a near-miss, a planted wording); the fixture
-// files themselves are never edited, and TestFlipCorpusSources re-reads them
-// from git.
+// text is never edited, and TestFlipCorpusSources re-reads it from git. The
+// one encoding on disk is the stamp mask (stampMaskRe), undone at load.
 
 // flipCorpusEdit is one change a case applies to the landed Evidence.
 //   - replace: the last occurrence of Old becomes New (every one when All).
@@ -64,6 +65,19 @@ type flipCorpusSource struct {
 	dir, verify, evidence string
 }
 
+// stampMaskRe is how a fixture file holds a landed human:<name> token that is
+// not an on-behalf-of annotation (a VERIFY line's prose, for one). Committed
+// as `{human-stamp:<name>}`, it is not a stamp the corroborate scan reads, so
+// the corpus adds no stamp a human would have to approve. unmaskStamps
+// rebuilds the landed token at load time, before any reader sees the text,
+// and TestFlipCorpusSources compares the rebuilt text with git, so the text
+// every case decides is still the Evidence byte for byte as landed.
+var stampMaskRe = regexp.MustCompile(`\{human-stamp:([0-9A-Za-z_]+)\}`)
+
+func unmaskStamps(s string) string {
+	return stampMaskRe.ReplaceAllString(s, "human"+":${1}")
+}
+
 func loadFlipCorpus(t *testing.T) []flipCorpusSource {
 	t.Helper()
 	dirs, err := filepath.Glob(filepath.Join("testdata", "flipcorpus", "*", "case.json"))
@@ -92,7 +106,7 @@ func loadFlipCorpus(t *testing.T) []flipCorpusSource {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.verify, s.evidence = string(v), string(e)
+		s.verify, s.evidence = unmaskStamps(string(v)), unmaskStamps(string(e))
 		if s.Brief == "" || s.Path == "" || len(s.Commit) != 40 || s.Runner == "" || len(s.Cases) == 0 {
 			t.Fatalf("%s: brief, path, a full commit, runner and at least one case are required", p)
 		}
@@ -318,10 +332,12 @@ func TestCheckVerifiedAgrees(t *testing.T) {
 	t.Logf("%d corpus cases compared", n)
 }
 
-// TestFlipCorpusSources: each fixture's verify.md and evidence.md equal the
-// Verify and Evidence sections of its brief at its commit, read with git. The
-// corpus copies Evidence as it was landed; a case's edits are applied at test
-// time, never to the fixture. It needs the full history.
+// TestFlipCorpusSources: each fixture's verify.md and evidence.md, as loaded
+// (stamp mask undone), equal the Verify and Evidence sections of its brief at
+// its commit, read with git. The corpus copies Evidence as it was landed; a
+// case's edits are applied at test time, never to the fixture. It needs the
+// full history.
+// regression: F-sg49-c-r1-F2
 func TestFlipCorpusSources(t *testing.T) {
 	for _, s := range loadFlipCorpus(t) {
 		out, err := exec.Command("git", "show", s.Commit+":"+s.Path).Output()

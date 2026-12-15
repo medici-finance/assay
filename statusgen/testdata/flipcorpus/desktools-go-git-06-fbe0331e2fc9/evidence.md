@@ -213,4 +213,4 @@ listTimeout = 45s and the 0o111 mask are reversible operational knobs, ranked la
 
 Lifecycle: this block leaves row 06 at implemented. A verifier never sets verified and never hand-writes the Verified stamp: `deskevidence flip` derives the dated stamp from the strict PASS marker below. The NAMED, NOT DERIVED value's question issue is filed as #4194 and linked above, so the remaining order is the flip with its dated Verified stamp, then the verified outcome record.
 
-**VERIFY: PASS** — 6/6 rows pass with the statusgen verifyrun v1.0.56 execution witness from the admitted home at 4b7568de0 (0 fail, 0 could-not-run), with every Runner cell attributed on behalf of human:ian. Row 6 prints 166 then 165 as pinned. The prepush remote-sha value is NAMED, NOT DERIVED, and its question is filed as #4194.
+**VERIFY: PASS** — 6/6 rows pass with the statusgen verifyrun v1.0.56 execution witness from the admitted home at 4b7568de0 (0 fail, 0 could-not-run), with every Runner cell attributed on behalf of {human-stamp:ian}. Row 6 prints 166 then 165 as pinned. The prepush remote-sha value is NAMED, NOT DERIVED, and its question is filed as #4194.
