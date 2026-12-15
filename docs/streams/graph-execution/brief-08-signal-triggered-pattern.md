@@ -31,7 +31,7 @@ exec-tier: strong
 exec-tier-why: "(a) the containment taxonomy and the outage-vs-regression exit rule are design decisions the facts bound but do not fully pre-specify; (c) a node that is allowed one effect too many survives every happy-path test and is exactly the fault the lint row must catch"
 domain: complicated
 consumers:
-  - "spec/workflow-patterns/ (the pattern bank 02 creates gains a third file): follow-up graph-execution/08 (this brief; flips to fixed-here when the pattern file lands)"
+  - "spec/workflow-patterns/signal-triggered-v1.yaml (the pattern bank 02 creates gains a third file): fixed-here (the pattern file lands in this change)"
   - "plugins/assay/skills/ (the desk procedures that would DISPATCH into this pattern): out-of-scope (this brief ships the reviewed pattern definition only; wiring a desk to dispatch on a live signal is a later, not-yet-authored brief, which must depend on graph-execution/35, the run-time layer that refuses a run failing a class's admission, runs only a class's route, and holds an instance whose liveness check is could-not-check)"
 version: 2
 id: 3482df1a-a5e1-4cd5-9c8d-0d423c2541ae
