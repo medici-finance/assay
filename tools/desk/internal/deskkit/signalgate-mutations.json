@@ -299,7 +299,7 @@
       "name": "CLI: help and version exit 0 in gate mode",
       "file": "cmd/deskdispatch/cli.go",
       "old": "\tif mode == \"--signal-gate\" && code == 0 && !evaluated {",
-      "new": "\tif false {"
+      "new": "\tif mode == \"--signal-gate\" && code == 0 && !evaluated && false {"
     },
     {
       "name": "CLI: count a help request as an evaluation",
