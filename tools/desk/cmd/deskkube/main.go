@@ -105,17 +105,17 @@ func newTree(stdout, stderr io.Writer) *cobra.Command {
 	}
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		if cmd.ArgsLenAtDash() < 0 {
-			fmt.Fprintf(stderr, "%s: refused: choose doctor, whoami, or -- <kubectl args...>\n", toolName)
+			_, _ = fmt.Fprintf(stderr, "%s: refused: choose doctor, whoami, or -- <kubectl args...>\n", toolName)
 			return exitErr(deskkit.ExitRefused)
 		}
 		v, err := set.Resolve(cli.Inputs{})
 		if err != nil {
-			fmt.Fprintf(stderr, "%s: refused: %v\n", toolName, err)
+			_, _ = fmt.Fprintf(stderr, "%s: refused: %v\n", toolName, err)
 			return exitErr(deskkit.ExitRefused)
 		}
 		role := v.String("role")
 		if role != "" && !roleRE.MatchString(role) {
-			fmt.Fprintf(stderr, "%s: refused: --role %q is not a desk role name\n", toolName, role)
+			_, _ = fmt.Fprintf(stderr, "%s: refused: --role %q is not a desk role name\n", toolName, role)
 			return exitErr(deskkit.ExitRefused)
 		}
 		return codeErr(runKubectl(role, args, stdout, stderr))
@@ -126,7 +126,7 @@ func newTree(stdout, stderr io.Writer) *cobra.Command {
 	doctor.RunE = func(*cobra.Command, []string) error {
 		v, err := dset.Resolve(cli.Inputs{})
 		if err != nil {
-			fmt.Fprintf(stderr, "%s: refused: %v\n", toolName, err)
+			_, _ = fmt.Fprintf(stderr, "%s: refused: %v\n", toolName, err)
 			return exitErr(deskkit.ExitRefused)
 		}
 		c, cr, code := preflight(stderr, false)
@@ -150,7 +150,7 @@ func newTree(stdout, stderr io.Writer) *cobra.Command {
 		if cr.soon() {
 			token = "valid, expires within 24h"
 		}
-		fmt.Fprintf(stdout, "kubeconfig: %s\nuser: %s\nserver: %s\ntoken: %s\ntest namespace: %s\nwrites: %s\nnamespace globs: %s\n",
+		_, _ = fmt.Fprintf(stdout, "kubeconfig: %s\nuser: %s\nserver: %s\ntoken: %s\ntest namespace: %s\nwrites: %s\nnamespace globs: %s\n",
 			cr.path, cr.user, cr.server, token, c.testNS, writes, strings.Join(c.globs, ","))
 		return nil
 	}
@@ -172,32 +172,32 @@ func execute(args []string, stdout, stderr io.Writer) int {
 // a non-doctor call, the drift state (exit 6). It prints the one expiry warning.
 func preflight(stderr io.Writer, refuseOnDrift bool) (*config, *cred, int) {
 	if err := deskkit.Guard(); err != nil {
-		fmt.Fprintln(stderr, err.Error())
+		_, _ = fmt.Fprintln(stderr, err.Error())
 		return nil, nil, deskkit.ExitCodeOf(err)
 	}
 	c, err := loadConfig()
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: %v\n", toolName, err)
+		_, _ = fmt.Fprintf(stderr, "%s: %v\n", toolName, err)
 		return nil, nil, deskkit.ExitCodeOf(err)
 	}
 	if refuseOnDrift {
 		armed, err := driftArmed()
 		if err != nil {
-			fmt.Fprintf(stderr, "%s: cannot read the drift state: %v\n", toolName, err)
+			_, _ = fmt.Fprintf(stderr, "%s: cannot read the drift state: %v\n", toolName, err)
 			return nil, nil, deskkit.ExitUnverifiable
 		}
 		if armed {
-			fmt.Fprintf(stderr, "%s: refused: the last doctor found RBAC drift; run %s doctor until it passes\n", toolName, toolName)
+			_, _ = fmt.Fprintf(stderr, "%s: refused: the last doctor found RBAC drift; run %s doctor until it passes\n", toolName, toolName)
 			return nil, nil, deskkit.ExitUnverifiable
 		}
 	}
 	cr, err := checkCred(c.kubeconfig)
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: %v\n", toolName, err)
+		_, _ = fmt.Fprintf(stderr, "%s: %v\n", toolName, err)
 		return nil, nil, deskkit.ExitCodeOf(err)
 	}
 	if cr.soon() {
-		fmt.Fprintf(stderr, "%s: warning: the kubeconfig token expires within 24h\n", toolName)
+		_, _ = fmt.Fprintf(stderr, "%s: warning: the kubeconfig token expires within 24h\n", toolName)
 	}
 	return c, cr, deskkit.ExitOK
 }
@@ -214,24 +214,24 @@ func runKubectl(role string, args []string, stdout, stderr io.Writer) int {
 		line.Namespace, line.VerbClass = cl.namespace, cl.class
 	}
 	if err := writeAudit(line); err != nil {
-		fmt.Fprintf(stderr, "%s: cannot write %s: %v\n", toolName, logName, err)
+		_, _ = fmt.Fprintf(stderr, "%s: cannot write %s: %v\n", toolName, logName, err)
 		return deskkit.ExitUnverifiable
 	}
 	exit := deskkit.ExitOK
 	var rf *refusal
 	switch {
 	case errors.As(perr, &rf):
-		fmt.Fprintf(stderr, "%s: refused: %s\n", toolName, rf.msg)
+		_, _ = fmt.Fprintf(stderr, "%s: refused: %s\n", toolName, rf.msg)
 		exit = deskkit.ExitRefused
 	case perr != nil:
-		fmt.Fprintf(stderr, "%s: %v\n", toolName, perr)
+		_, _ = fmt.Fprintf(stderr, "%s: %v\n", toolName, perr)
 		exit = deskkit.ExitRefused
 	default:
 		exit = passThrough(c, cr, args, stdout, stderr)
 	}
 	line.Phase, line.Exit = "end", &exit
 	if err := writeAudit(line); err != nil {
-		fmt.Fprintf(stderr, "%s: cannot write %s: %v\n", toolName, logName, err)
+		_, _ = fmt.Fprintf(stderr, "%s: cannot write %s: %v\n", toolName, logName, err)
 		if exit == deskkit.ExitOK {
 			return deskkit.ExitUnverifiable
 		}
@@ -253,7 +253,7 @@ func passThrough(c *config, cr *cred, args []string, stdout, stderr io.Writer) i
 	if errors.As(err, &ee) {
 		return 1
 	}
-	fmt.Fprintf(stderr, "%s: cannot run %s: %v\n", toolName, c.kubectl, err)
+	_, _ = fmt.Fprintf(stderr, "%s: cannot run %s: %v\n", toolName, c.kubectl, err)
 	return deskkit.ExitUnverifiable
 }
 

@@ -94,8 +94,8 @@
     {
       "name": "the under-24h expiry warning is not printed",
       "file": "cmd/deskkube/main.go",
-      "old": "\tif cr.soon() {\n\t\tfmt.Fprintf(stderr,",
-      "new": "\tif false {\n\t\tfmt.Fprintf(stderr,"
+      "old": "\tif cr.soon() {\n\t\t_, _ = fmt.Fprintf(stderr,",
+      "new": "\tif false {\n\t\t_, _ = fmt.Fprintf(stderr,"
     },
     {
       "name": "an unknown deskkube.env key is ignored",

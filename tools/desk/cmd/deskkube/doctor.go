@@ -208,23 +208,23 @@ var newAccessFn = newAccess
 func runDoctor(c *config, cr *cred, asJSON bool, stdout, stderr io.Writer) int {
 	a, err := newAccessFn(cr)
 	if err != nil {
-		fmt.Fprintf(stderr, "%s doctor: cannot build a client: %v\n", toolName, err)
+		_, _ = fmt.Fprintf(stderr, "%s doctor: cannot build a client: %v\n", toolName, err)
 		return deskkit.ExitUnverifiable
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), doctorTimeout)
 	defer cancel()
 	rep, err := diagnose(ctx, a, c)
 	if err != nil {
-		fmt.Fprintf(stderr, "%s doctor: could not check: %v\n", toolName, err)
+		_, _ = fmt.Fprintf(stderr, "%s doctor: could not check: %v\n", toolName, err)
 		return deskkit.ExitUnverifiable
 	}
 	if err := recordDrift(rep); err != nil {
-		fmt.Fprintf(stderr, "%s doctor: cannot record the drift state: %v\n", toolName, err)
+		_, _ = fmt.Fprintf(stderr, "%s doctor: cannot record the drift state: %v\n", toolName, err)
 		return deskkit.ExitUnverifiable
 	}
 	if asJSON {
 		b, _ := json.MarshalIndent(rep, "", "  ")
-		fmt.Fprintln(stdout, string(b))
+		_, _ = fmt.Fprintln(stdout, string(b))
 	} else {
 		for _, ch := range rep.Checks {
 			mark := "PASS"
@@ -235,17 +235,17 @@ func runDoctor(c *config, cr *cred, asJSON bool, stdout, stderr io.Writer) int {
 			if scope == "" {
 				scope = "(all namespaces)"
 			}
-			fmt.Fprintf(stdout, "%s  %s in %s: want %s, got %s\n", mark, ch.Name, scope, yesNo(ch.Want), yesNo(ch.Got))
+			_, _ = fmt.Fprintf(stdout, "%s  %s in %s: want %s, got %s\n", mark, ch.Name, scope, yesNo(ch.Want), yesNo(ch.Got))
 		}
 		for _, ns := range rep.Unbound {
-			fmt.Fprintf(stdout, "UNBOUND  %s matches the namespace globs but has no binding\n", ns)
+			_, _ = fmt.Fprintf(stdout, "UNBOUND  %s matches the namespace globs but has no binding\n", ns)
 		}
 		for _, p := range rep.Faults {
-			fmt.Fprintf(stdout, "FAIL  %s\n", p)
+			_, _ = fmt.Fprintf(stdout, "FAIL  %s\n", p)
 		}
 	}
 	if !rep.OK {
-		fmt.Fprintf(stderr, "%s doctor: RBAC drift; every non-doctor call is refused until doctor passes\n", toolName)
+		_, _ = fmt.Fprintf(stderr, "%s doctor: RBAC drift; every non-doctor call is refused until doctor passes\n", toolName)
 		return deskkit.ExitUnverifiable
 	}
 	return deskkit.ExitOK

@@ -56,7 +56,9 @@ func newEnv(t *testing.T) *env {
 	t.Setenv("KUBECONFIG", "/dev/null")
 	for _, k := range []string{"DESK_LOOP", "DESK_SESSION", "CLAUDE_SESSION_ID", "DESK_TOOLS_DISABLED"} {
 		t.Setenv(k, "")
-		os.Unsetenv(k)
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
 	}
 	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + e.out + "/argv'\nenv > '" + e.out + "/env'\nexit ${FAKE_KUBECTL_EXIT:-0}\n"
 	if err := os.WriteFile(e.kubectl, []byte(script), 0o700); err != nil {
