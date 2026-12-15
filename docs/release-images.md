@@ -85,7 +85,7 @@ roll remains a separate downstream job under its own existing identity.
    script is a `root:root` regular file, executable, with no set-user-id or
    set-group-id bit, that neither its group nor others can write, and,
    executed directly with no argument, prints its usage and exits 2. It runs
-   the row tools `jq`, `shellcheck`, `tmux`, `yq`, `rg` and `unshare` from `PATH`, so a release
+   the row tools `jq`, `shellcheck`, `tmux`, `yq`, `rg`, `unshare`, `node` and `pdftotext` from `PATH`, so a release
    whose runner lacks one stops before any push; `yq --version` must also name
    mikefarah, since rows reject any other program called `yq`, and `unshare --version`
    must name util-linux. The probe
@@ -297,6 +297,22 @@ recorded on #8867. `check.py` runs `rg -q` on a go test PASS line, and
 `unshare` has no pin of its own: it ships in the base image's `util-linux`. `check.py`
 probes it anyway, so a base image that drops it stops the release, and the same test
 keeps that probe in place.
+`nodejs=18.20.4+dfsg-1~deb12u3` and `poppler-utils=22.12.0-2+deb12u3` are two more direct
+Debian pins in the same block, added because some Verify rows run a page's script with `node`
+or read a rendered PDF's text with `pdftotext`, and exit 127 in a runner without them. Their
+risk summary (publisher, exact versions and release dates, permissions, persistence,
+transitive packages, the rejected alternative) is recorded on #9054. It admits the two
+packages and exactly the 35 bookworm packages they pull in on `linux/amd64` and
+`linux/arm64` (8 for `nodejs`, 27 for `poppler-utils`), and the Dockerfile pins every one of
+them at its assessed version, so apt chooses none of their versions. Both direct pins are
+bookworm security updates, so like `jq` they fail closed once superseded, and so does any
+transitive pin the archive replaces. As with PostgreSQL, the build does not fail on an extra
+unpinned package, so confirm from the staged build's `packages.txt` that apt installed these 37
+and nothing else new. No package in the set installs a set-id file, a service or a timer; `nodejs` and `fontconfig-config` run a `postinst` at build time only. Bookworm's
+Node.js is the 18.x line, past upstream end of life but still patched by Debian; the runner uses
+it only to run rows offline. `check.py` runs `node --version` and `pdftotext -v`, and
+`verifyrunner_rg_test.go` holds both direct pins, all 35 transitive pins and both probes in
+place. A change to any of them is a new assessment.
 `yq` is not a Debian package: bookworm's `yq` is a different program. The Dockerfile
 fetches mikefarah yq's static release binary over https, checks it against a per-architecture
 sha256 pin (amd64 and arm64) before installing it root-owned at `/usr/local/bin/yq`, and
@@ -433,6 +449,24 @@ module still binds the Assay version it names, so such a root refuses until
 The screen reads a copy of each root's `go.mod` and `go.sum` taken once before
 it starts, and the download is bound to those bytes: a root whose files differ
 from the screened copy just before or just after its download refuses.
+
+**Fail-first base modules.** A container `--fail-first` run executes its
+risk-bearing rows at a base commit too, and that commit's module requirements can
+differ from the head's. With `--fail-first` (and `--base` or
+`--delivering-commit`, resolved exactly as the container run resolves them), the
+open step also downloads the base commit's requirements into the same cache. It
+reads every `go.mod` and `go.sum` of the base commit from git into a scratch tree
+outside the home, screens each listed root present at the base the same way, and
+downloads it under the same environment after the head roots. A base that needs
+a public Assay module version the head's proof does not bind refuses, so no
+second proof is requested. The receipt's `module_cache` records `base` and
+`base_roots`. A container `--fail-first` run whose resolved base is not that
+base refuses before any row runs. In a shallow clone, `--fail-first` at the open
+step refuses with could-not-check and sends nothing: the canonical Git reader does
+not read a repository with a shallow boundary, and there is no native Git
+fallback. Without `--fail-first` at the open step, the
+cache holds only the head's requirements, so a base row that needs other modules
+records unproven.
 
 It then prints one line naming the proxy, the checksum
 database, the roots and the cache before it downloads anything. The cache path may

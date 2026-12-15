@@ -1335,6 +1335,11 @@ const (
 	// pipefail (grep exits 1 on no match), and a stray match leaves nothing but
 	// the exit status to decide it.
 	ruleGrepPipeZeroCount = "grep-pipe-zero-count"
+	// ruleExitInProse — #8389 — an unquoted non-zero `exit N` in the Expect
+	// cell's prose. verifyrun reads the required exit only from a leading or a
+	// marked clause (expectexit.go), so this mention sets nothing; the NOTICE
+	// lists it so a cell that meant "the command exits N" is re-authored.
+	ruleExitInProse = "exit-in-prose"
 )
 
 // isVacuousCommand reports a marked command that exits 0 without looking at
@@ -1381,6 +1386,15 @@ func rowFindings(cmdCell, expect string) []rowFinding {
 	// anything about what survived.
 	if truncatedCodeSpan(cmdCell) {
 		add(ruleShreddedCell, "the Command cell's code span is unterminated — a RAW `|` in the command was read as a table-cell delimiter, cutting the command at the pipe and shifting every column after it (the Expect cell shown is another fragment of the command, not an expectation). The brief therefore prints a command nobody can run, and every other row check goes blind past the cut. Escape shell pipes and regex alternations as `\\|` inside the table cell")
+	}
+
+	// exit-in-prose (#8389): judged on the Expect cell alone, so it runs before
+	// the command lift and is skipped for a shredded row, whose Expect is a
+	// fragment of the command.
+	if !truncatedCodeSpan(cmdCell) {
+		if ms := exitMentionsInProse(expect); len(ms) > 0 {
+			add(ruleExitInProse, "names %s in the Expect cell's prose, outside code spans — `statusgen verifyrun` reads the required exit only from a leading clause (the cell begins `exit N`) or a marked clause (a clause that is `exit N` and nothing else, e.g. `…; exit 1`), so this mention sets nothing and the row is held to the exit the leading or marked clause names, else `exit 0`. If it is a code the program under test returns, quote it (`exit 5`). If the row's own command must exit with it, lead the cell with it", strings.Join(ms, ", "))
+		}
 	}
 
 	// prose-led-command (#1805; not R12 of docs/verify-row-strength.md): the command the witness would execute is a prose mention.

@@ -276,7 +276,7 @@ func checkedOriginURL(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return deskkit.SlugRemoteURL(repo, "origin")
+	return deskkit.ClaimOriginURL(repo)
 }
 
 // sshConfigHostname resolves an OpenSSH `Host` alias to the real hostname its config maps it
