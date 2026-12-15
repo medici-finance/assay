@@ -98,6 +98,8 @@ A descriptive qualifier may differ from row to row.
 - **C.** Treat any parenthesised qualifier as descriptive. Rejected: it lets a contradicting
   identity through. This is mutant 3 of Task 5.
 
+Default if no answer: none — blocks until answered
+
 **D2. Run boundary.**
 - **A (default).** The credited run is the one latestPassSpan and latestPassRunFrom select today: it
   runs from the verdict before the latest strict PASS, or from the latest entry heading when that
@@ -114,6 +116,8 @@ A descriptive qualifier may differ from row to row.
 - **B.** Keep today's whole-entry hold scan alongside the Result-cell layer. Rejected by the class
   decision on #8244, because it keeps every group 1 and group 2 instance refused.
 
+Default if no answer: none — blocks until answered
+
 **D3. Ordering rule for the flip and the verified outcome record (#7048, #6734).**
 - **A (default).** The flip and its verified record land together as one paired landing (`deskevidence`
   with `--outcome-record` and `--flip-verified`, through `verifyflip --plan-outcome`).
@@ -128,6 +132,8 @@ A descriptive qualifier may differ from row to row.
 - **B.** Only the newest record at the credited source counts. A later pass record at the same
   source then supersedes an earlier blocked record there. This is looser than the brief's rule; the
   gate may choose it if same-source re-runs after an environment block are common.
+
+Default if no answer: none — blocks until answered
 
 ## Ground rules
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
