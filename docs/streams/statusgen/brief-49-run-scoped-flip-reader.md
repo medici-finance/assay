@@ -14,6 +14,7 @@ unblocks: []
 effort: L
 gate: human
 decision-issue: 8983
+ruling: "https://github.com/medici-finance/assay/issues/8983#issuecomment-7747049309"
 design: DR-statusgen-49
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 gate-why: >-
