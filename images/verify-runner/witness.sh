@@ -37,7 +37,11 @@
 # namespace id, then runs
 #   unshare --user --map-root-user --net statusgen __verifyrun-netns <outer-id> \
 #     statusgen verifyrun --sandbox container-netns --brief <path> --root /work/checkout \
-#       --admission-receipt <receipt> --container-image-digest <digest> --witness <file>
+#       --admission-receipt <receipt> --container-image-digest <digest> --witness <file> \
+#       --service-lane witness-job
+# The last flag selects the disposable-PostgreSQL lane (verifyrun-services/03): a row tagged
+# service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN gets its own server inside this one
+# namespace, after the helper has approved it. No other caller passes it.
 # statusgen's own helper raises lo inside the new namespace (a new namespace starts with lo
 # DOWN) and proves lo is up, no other interface is up and the namespace differs from <outer-id>,
 # and only then execs verifyrun. Every boundary failure is terminal: there is no unsandboxed
@@ -429,7 +433,7 @@ case $1 in
     # in a file a row could also write
     exec 3>&1
     out=$(netns_run statusgen verifyrun --sandbox container-netns --brief "$BRIEF" --root "$WORK" \
-      --admission-receipt "$RECEIPT" --container-image-digest "$DIGEST" --witness "$WITNESS" \
+      --admission-receipt "$RECEIPT" --container-image-digest "$DIGEST" --witness "$WITNESS" --service-lane witness-job \
       | { while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&3; printf '%s\n' "$l"; done; }
       exit "${PIPESTATUS[0]}")
     rc=$?
