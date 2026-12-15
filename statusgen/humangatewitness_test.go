@@ -31,11 +31,20 @@ func TestHumanSignoffSeparatelyWitnessedRows(t *testing.T) {
 		// An exit too large to read leaves the owed exit unknown: a recorded
 		// `pass exit=0` is not credited for it (regression: C5).
 		{"overflowing exit", false},
+		// regression: #8389 — row 9 names its exit only in prose, so its owed
+		// exit is undecided and its `pass exit=0` witness is never credited.
+		{"prose exit", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			opts := vfDefaults()
 			opts.gate, opts.outcome, opts.evidence = "human", "none", ""
 			opts.verify = "| # | Command | Expect |\n|---|---------|--------|\n| 9 | `true` | exit 0 |\n| 10 | `false` | exit 1 |\n| 11 | `statusgen --root . --lint` | exit 0 |\n"
+			if test.name == "prose exit" {
+				opts.verify = strings.Replace(opts.verify, "| 9 | `true` | exit 0 |", "| 9 | `true` | the gate returns exit 5 to its caller |", 1)
+				if spec := parseExpect("the gate returns exit 5 to its caller"); !spec.exitUndecided() {
+					t.Fatalf("fixture Expect is not prose-only: %+v", spec)
+				}
+			}
 			if test.name == "unterminated opener" {
 				// Evidence openers already refuse in the span reader; the Verify
 				// section is reached only by the closure audit.
