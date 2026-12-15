@@ -435,8 +435,10 @@ func moduleCachePathProblem(home, cache string) string {
 // the same environment, after the head roots. The receipt records the base
 // and those roots.
 func prepareModuleCache(home, cache string, owners []string, base string, stdout io.Writer) (receiptModuleCache, error) {
-	manifest := filepath.Join(home, filepath.FromSlash(moduleRootsManifest))
-	roots, ok := bakedModuleRoots(manifest)
+	roots, ok, err := homeModuleRoots(home)
+	if err != nil {
+		return receiptModuleCache{}, err
+	}
 	if !ok {
 		return receiptModuleCache{}, fmt.Errorf("could-not-check — the home lists no Go module roots in %s, so there is nothing to download for --module-cache", moduleRootsManifest)
 	}
@@ -670,7 +672,7 @@ func onlyModuleProxyStreamResets(out []byte) bool {
 
 func changedModuleRootFile(dir string, snapshot [2][]byte) string {
 	for i, name := range moduleRootFiles {
-		data, err := os.ReadFile(filepath.Join(dir, name))
+		data, err := readHomeFile(dir, name)
 		if err != nil || !bytes.Equal(data, snapshot[i]) {
 			return name
 		}
@@ -681,15 +683,16 @@ func changedModuleRootFile(dir string, snapshot [2][]byte) string {
 // moduleRootFiles are the two files of a module root the download is bound to.
 var moduleRootFiles = [2]string{"go.mod", "go.sum"}
 
-// snapshotModuleRoots reads every root's go.mod and go.sum once and writes a
-// copy of exactly those bytes under dst, at the same home-relative paths, for
-// the egress screen to read. It returns the bytes per root and dst.
+// snapshotModuleRoots reads every root's go.mod and go.sum once, each only from
+// a regular file (readHomeFile), and writes a copy of exactly those bytes under
+// dst, at the same home-relative paths, for the egress screen to read. It
+// returns the bytes per root and dst.
 func snapshotModuleRoots(home string, roots []string, dst string) (map[string][2][]byte, string, error) {
 	snaps := map[string][2][]byte{}
 	for _, r := range roots {
 		var snap [2][]byte
 		for i, f := range moduleRootFiles {
-			b, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(r), f))
+			b, err := readHomeFile(home, r+"/"+f)
 			if err != nil {
 				return nil, "", fmt.Errorf("could-not-check — module root %s: %v; the download is bound to each root's go.mod and go.sum, and nothing was sent to the proxy", r, err)
 			}
@@ -716,7 +719,10 @@ func snapshotModuleRoots(home string, roots []string, dst string) (map[string][2
 // that lists none needs a receipt carrying none. A receipt from an open step
 // that predates the cache, or one edited after it, refuses here.
 func moduleCacheRequirementProblem(home string, mc *receiptModuleCache) error {
-	roots, listed := bakedModuleRoots(filepath.Join(home, filepath.FromSlash(moduleRootsManifest)))
+	roots, listed, err := homeModuleRoots(home)
+	if err != nil {
+		return err
+	}
 	switch {
 	case listed && mc == nil:
 		return fmt.Errorf("could-not-check — the home lists Go module roots in %s, but the receipt carries no module_cache; its rows would resolve from the image's baked cache. Re-open the bracket with --module-cache", moduleRootsManifest)
