@@ -91,6 +91,7 @@ var (
 	hotfixGoProxy   = defaultHotfixGoProxy
 	hotfixGoVersion = realHotfixGoVersion
 	hotfixRunBuild  = realHotfixRunBuild
+	hotfixDryEuid   = os.Geteuid
 )
 
 func defaultHotfixCloneURL() string {
@@ -263,29 +264,29 @@ func parseHotfixInstall(args []string) (hotfixInstallOpts, error) {
 func hotfixInstall(args []string, stdout, stderr io.Writer) int {
 	o, err := parseHotfixInstall(args)
 	if err != nil {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n%s", err, hotfixUsage)
+		_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n%s", err, hotfixUsage)
 		return hotfixExitUsage
 	}
 	for _, t := range o.tools {
 		if !hotfixToolName.MatchString(t) {
-			fmt.Fprintf(stderr, "cellctl: hotfix install: %q is not a desk tool name\n", t)
+			_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: %q is not a desk tool name\n", t)
 			return hotfixExitRefused
 		}
 		if deskkit.HotfixNeverTarget(t) {
-			fmt.Fprintf(stderr, "cellctl: hotfix install: %s is never a hotfix target (it installs, selects or refuses hotfixes, so it always runs the pinned release)\n", t)
+			_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: %s is never a hotfix target (it installs, selects or refuses hotfixes, so it always runs the pinned release)\n", t)
 			return hotfixExitRefused
 		}
 	}
 	if hasStatusgen(o.tools) && len(o.tools) > 1 {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: statusgen is installed on its own: it is built from its own module over its own pin line; run `cellctl hotfix install statusgen` and the desk tools as two installs\n")
+		_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: statusgen is installed on its own: it is built from its own module over its own pin line; run `cellctl hotfix install statusgen` and the desk tools as two installs\n")
 		return hotfixExitRefused
 	}
 	if !deskkit.IsFullSHA(o.source) {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: --source %q is not a 40-hex lowercase commit\n", o.source)
+		_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: --source %q is not a 40-hex lowercase commit\n", o.source)
 		return hotfixExitRefused
 	}
 	if o.ttl > deskkit.HotfixMaxTTL {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: --ttl %s exceeds the ruled ceiling %s (HotfixMaxTTL)\n", o.ttl, deskkit.HotfixMaxTTL)
+		_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: --ttl %s exceeds the ruled ceiling %s (HotfixMaxTTL)\n", o.ttl, deskkit.HotfixMaxTTL)
 		return hotfixExitRefused
 	}
 	verb := "cellctl: hotfix install"
@@ -294,14 +295,14 @@ func hotfixInstall(args []string, stdout, stderr io.Writer) int {
 		verb += " --dry-run"
 		// The dry run clones as whoever runs it, so it never runs as root: no source is ever
 		// fetched with root privileges.
-		if os.Geteuid() == 0 {
-			fmt.Fprintf(stderr, "%s: run the dry run without sudo: it clones the source as the invoking user\n", verb)
+		if hotfixDryEuid() == 0 {
+			_, _ = fmt.Fprintf(stderr, "%s: run the dry run without sudo: it clones the source as the invoking user\n", verb)
 			return hotfixExitRefused
 		}
 	} else {
 		var err error
 		if inv, err = hotfixWho(); err != nil {
-			fmt.Fprintf(stderr, "cellctl: hotfix install %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install %v\n", err)
 			return hotfixExitRefused
 		}
 	}
@@ -310,17 +311,17 @@ func hotfixInstall(args []string, stdout, stderr io.Writer) int {
 	pinName := hotfixPinName(o.tools[0])
 	pinTag, found := deskkit.HotfixToolPin(pinRoot, o.tools[0], runtime.GOOS+"-"+runtime.GOARCH)
 	if !found {
-		fmt.Fprintf(stderr, "%s: could-not-check: no %s pin in a .assay-versions at or above %s\n", verb, pinName, cwd)
+		_, _ = fmt.Fprintf(stderr, "%s: could-not-check: no %s pin in a .assay-versions at or above %s\n", verb, pinName, cwd)
 		return hotfixExitUnknown
 	}
 	pin := bareReleaseTag(pinTag)
 	if !regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(pin) {
-		fmt.Fprintf(stderr, "%s: the %s pin %q is not a bare vX.Y.Z release\n", verb, pinName, pinTag)
+		_, _ = fmt.Fprintf(stderr, "%s: the %s pin %q is not a bare vX.Y.Z release\n", verb, pinName, pinTag)
 		return hotfixExitRefused
 	}
 	forge := hotfixForge()
 	if err := forge.CheckSourceOnMain(o.source); err != nil {
-		fmt.Fprintf(stderr, "%s: %v\n", verb, err)
+		_, _ = fmt.Fprintf(stderr, "%s: %v\n", verb, err)
 		return deskkit.HotfixCodeOf(err)
 	}
 	// Eligibility reads the full pin..source diff from the install's own clone, made only once
@@ -328,7 +329,7 @@ func hotfixInstall(args []string, stdout, stderr io.Writer) int {
 	var clone hotfixClone
 	defer func() {
 		if clone.tmp != "" {
-			os.RemoveAll(clone.tmp)
+			_ = os.RemoveAll(clone.tmp)
 		}
 	}()
 	changed := func(pinSHA string) ([]string, error) {
@@ -340,32 +341,32 @@ func hotfixInstall(args []string, stdout, stderr io.Writer) int {
 		return hotfixChangedFiles(inv, clone, pinSHA, o.source)
 	}
 	if err := forge.CheckEligible(pin, o.source, changed); err != nil {
-		fmt.Fprintf(stderr, "%s: %v\n", verb, err)
+		_, _ = fmt.Fprintf(stderr, "%s: %v\n", verb, err)
 		return deskkit.HotfixCodeOf(err)
 	}
 	if clone.src == "" {
-		fmt.Fprintf(stderr, "%s: %s: could-not-check: eligibility was decided without a clone\n", verb, deskkit.HotfixReasonIneligible)
+		_, _ = fmt.Fprintf(stderr, "%s: %s: could-not-check: eligibility was decided without a clone\n", verb, deskkit.HotfixReasonIneligible)
 		return hotfixExitUnknown
 	}
 	if o.dryRun {
-		fmt.Fprintf(stdout, "hotfix dry-run: source %s satisfies the source rule %s (the forge reports main...%s as behind or identical) and is eligible over pin %s (its full diff touches no ineligible path); nothing was built or installed\n",
+		_, _ = fmt.Fprintf(stdout, "hotfix dry-run: source %s satisfies the source rule %s (the forge reports main...%s as behind or identical) and is eligible over pin %s (its full diff touches no ineligible path); nothing was built or installed\n",
 			o.source, deskkit.HotfixSourceRule, o.source[:12], pin)
 		return 0
 	}
 	overlay := deskkit.HotfixOverlayDir()
 	owner := hotfixOwner()
 	if err := ensureHotfixOverlay(overlay, owner); err != nil {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", err)
 		return deskkit.HotfixCodeOf(err)
 	}
 	built, err := buildHotfix(o, inv, pin, clone, stderr)
 	if err != nil {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", err)
 		return deskkit.HotfixCodeOf(err)
 	}
 	m, merr := deskkit.ReadHotfixManifest(overlay)
 	if merr != nil && !errors.Is(merr, os.ErrNotExist) {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", merr)
+		_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", merr)
 		return hotfixExitRefused
 	}
 	if m == nil {
@@ -375,7 +376,7 @@ func hotfixInstall(args []string, stdout, stderr io.Writer) int {
 	for _, tool := range o.tools {
 		sum, err := installHotfixBinary(inv, overlay, tool, filepath.Join(built.out, tool), tag)
 		if err != nil {
-			fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", err)
+			_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", err)
 			return deskkit.HotfixCodeOf(err)
 		}
 		e := deskkit.HotfixEntry{
@@ -393,7 +394,7 @@ func hotfixInstall(args []string, stdout, stderr io.Writer) int {
 	}
 	sort.Slice(m.Entries, func(i, j int) bool { return m.Entries[i].Tool < m.Entries[j].Tool })
 	if err := deskkit.WriteHotfixManifest(overlay, m); err != nil {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: manifest: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "cellctl: hotfix install: manifest: %v\n", err)
 		return hotfixExitRefused
 	}
 	_ = chownRoot(deskkit.HotfixManifestPath(overlay))

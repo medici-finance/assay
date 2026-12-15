@@ -106,7 +106,7 @@ func newHotfixWorld(t *testing.T, pin string) *hotfixWorld {
 		for _, f := range files {
 			fl = append(fl, fmt.Sprintf(`{"filename":%q}`, f))
 		}
-		fmt.Fprintf(rw, `{"status":%q,"base_commit":{"sha":%q},"files":[%s]}`, status, baseSHA, strings.Join(fl, ","))
+		_, _ = fmt.Fprintf(rw, `{"status":%q,"base_commit":{"sha":%q},"files":[%s]}`, status, baseSHA, strings.Join(fl, ","))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -159,8 +159,12 @@ func (w *hotfixWorld) source(paths ...string) {
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		fmt.Fprintf(f, "// source %d\n", w.sources)
-		f.Close()
+		if _, err := fmt.Fprintf(f, "// source %d\n", w.sources); err != nil {
+			w.t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			w.t.Fatal(err)
+		}
 	}
 	gitIn(w.t, w.srcDir, "add", "-A")
 	gitIn(w.t, w.srcDir, "commit", "-q", "-m", fmt.Sprintf("fixture source %d", w.sources))
@@ -590,6 +594,17 @@ func TestHotfixDryRun(t *testing.T) {
 	}
 	if code, _, _ := w.run("install", "deskboard", "--source", "nothex", "--dry-run"); code != hotfixExitRefused {
 		t.Errorf("non-sha source: rc=%d", code)
+	}
+	// The dry run clones as whoever runs it, so it refuses root before any forge read or clone.
+	w.mainStatus = "behind"
+	save := hotfixDryEuid
+	t.Cleanup(func() { hotfixDryEuid = save })
+	hotfixDryEuid = func() int { return 0 }
+	cloneURL := hotfixCloneURL
+	t.Cleanup(func() { hotfixCloneURL = cloneURL })
+	hotfixCloneURL = func() string { t.Error("dry-run as root cloned"); return "" }
+	if code, out, errs := w.run("install", "deskboard", "--source", w.sha, "--dry-run"); code != hotfixExitRefused || !strings.Contains(errs, "without sudo") || out != "" {
+		t.Errorf("dry-run as root: rc=%d, want a refusal naming sudo\n%s\n%s", code, out, errs)
 	}
 }
 
