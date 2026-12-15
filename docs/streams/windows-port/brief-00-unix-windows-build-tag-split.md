@@ -1112,7 +1112,7 @@ RISK-VALUE: DERIVED — process-group kill = Setpgid: true @ statusgen/procgroup
 RISK-VALUE: DERIVED — world SID = "S-1-1-0" @ statusgen/rosterowner_windows.go:62 (deskkit copy @ tools/desk/internal/deskkit/rosterowner_windows.go:81) — S-1-1-0 is the Windows well-known Everyone SID; a nil DACL grants everyone full access, so modelling it as a write-granting World ACE makes the evaluator refuse it.
 RISK-VALUE: NAMED, NOT DERIVED — runtime effect of the windows lock values on a Windows host @ tools/desk/internal/deskkit/filelock_windows.go:28 — derived above from the API contract and source only; no Verify row executes the windows lock and this darwin host cannot, so a contended-lock run on native Windows is the missing observation. Question open: medici-finance/assay#4131.
 
-**VERIFY: PASS** — 16 of 16 rows pass by hand at 052dd0ac2efc; 0 fail, 0 unrunnable. Row 7 passes on its re-anchored definition (medici-finance/assay#6443 repaired by medici-finance/assay#7786).
+**VERIFY: BLOCKED** — 16 of 16 rows meet Expect by hand at 052dd0ac2efc, 0 fail; the execution witness passes 8 rows and records could-not-run for the other 8 (2, 7, 9, 10, 13, 14, 14a and 15), whose Command cells carry no `cmd:` marker (medici-finance/assay#9026). Row 7 passes on its re-anchored definition (medici-finance/assay#6443 repaired by medici-finance/assay#7786).
 
 ## Review
 Gate: **model** (from frontmatter). All four risk answers are `no` — this is a compile-target
