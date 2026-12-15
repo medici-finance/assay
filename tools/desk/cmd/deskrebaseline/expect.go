@@ -89,10 +89,15 @@ func parseExpect(cell string) expectSpec {
 		}
 	}
 	spec.nonZero = !spec.exitFrom && expectNonZeroRe.MatchString(exitRest)
-	if m := expectMinRe.FindStringSubmatch(rest); m != nil && !spec.minSet {
+	// A `≥ N` beside an `output is `M` or more` floor: the stricter (larger) one binds
+	// (statusgen parseExpect). Keeping only the first would let the looser floor pass.
+	if m := expectMinRe.FindStringSubmatch(rest); m != nil {
 		n, err := strconv.Atoi(m[1])
-		spec.minCount, spec.minSet = n, true
-		spec.invalid = spec.invalid || err != nil
+		if err != nil {
+			spec.minSet, spec.invalid = true, true
+		} else if !spec.minSet || n > spec.minCount {
+			spec.minCount, spec.minSet = n, true
+		}
 	}
 	// Containment clauses only add constraints (statusgen parseExpect, #7389).
 	spec.claims, spec.claimsUnreadable = parseOutputClaims(cell)

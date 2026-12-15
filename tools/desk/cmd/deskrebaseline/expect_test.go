@@ -92,3 +92,36 @@ func TestRenameUnjudgedFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+// regression: S2 (expect-constraint-dropped)
+// TestExpectStricterFloorWins — mirrors statusgen: an `or more` floor beside a `≥` floor
+// is held to the larger, and an overflowing floor is never decided.
+func TestExpectStricterFloorWins(t *testing.T) {
+	for _, tc := range []struct {
+		expect string
+		min    int
+		out    string
+		want   judgement
+	}{
+		{"output is `1` or more; ≥ `5`", 5, "2\n", judgeFail},
+		{"output is `1` or more; at least 5", 5, "5\n", judgePass},
+		{"output is `5` or more; ≥ `1`", 5, "2\n", judgeFail},
+		{"output is `5` or more; >= 1", 5, "7\n", judgePass},
+	} {
+		spec := parseExpect(tc.expect)
+		if !spec.minSet || spec.minCount != tc.min {
+			t.Errorf("parseExpect(%q) floor = %d (set %v), want %d", tc.expect, spec.minCount, spec.minSet, tc.min)
+		}
+		if got := spec.judge(true, 0, tc.out); got != tc.want {
+			t.Errorf("judge(%q, %q) = %s, want %s", tc.expect, tc.out, got, tc.want)
+		}
+	}
+	for _, expect := range []string{
+		"output is `99999999999999999999` or more",
+		"output is `1` or more; ≥ `99999999999999999999`",
+	} {
+		if got := parseExpect(expect).judge(true, 0, "4\n"); got != judgeUndecided {
+			t.Errorf("judge(%q) = %s, want %s", expect, got, judgeUndecided)
+		}
+	}
+}

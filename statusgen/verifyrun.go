@@ -485,6 +485,12 @@ type expectSpec struct {
 	// output but its literal cannot be read, which is never decided on the exit.
 	claims           []outputClaim
 	claimsUnreadable bool
+
+	// invalid is set when Expect names a numeric constraint (an exit code or a
+	// count floor) whose number does not fit an int. The constraint cannot be
+	// read, so the row is never decided on what is left of the cell: it is
+	// could-not-run (deskrebaseline's expectSpec.invalid is the mirror).
+	invalid bool
 }
 
 // decidable reports whether Expect said anything beyond the default exit code.
@@ -533,9 +539,9 @@ func parseExpect(expect string) expectSpec {
 		// `≥ `1``. Reading it as the exact line `1` failed every row whose
 		// count was above the floor (#1702).
 		if bareCountRe.MatchString(lit) && expectOrMoreRe.MatchString(expect[m[1]:]) {
-			if n, err := strconv.Atoi(lit); err == nil {
-				spec.minCount, spec.minSet = n, true
-			}
+			n, err := strconv.Atoi(lit)
+			spec.minCount, spec.minSet = n, true
+			spec.invalid = err != nil
 		} else {
 			spec.wantLine = lit
 		}
@@ -551,10 +557,18 @@ func parseExpect(expect string) expectSpec {
 	if m := expectExitRe.FindStringSubmatch(exitRest); m != nil {
 		if n, err := strconv.Atoi(m[1]); err == nil {
 			spec.exitCode, spec.exitFrom = n, true
+		} else {
+			spec.invalid = true
 		}
 	}
-	if m := expectMinRe.FindStringSubmatch(rest); m != nil && !spec.minSet {
-		if n, err := strconv.Atoi(m[1]); err == nil {
+	// A `≥ N` beside an `output is `M` or more` floor: both are declared, so
+	// the stricter (larger) one binds. Keeping only the first would let the
+	// looser floor pass a count the other forbids.
+	if m := expectMinRe.FindStringSubmatch(rest); m != nil {
+		n, err := strconv.Atoi(m[1])
+		if err != nil {
+			spec.invalid = true
+		} else if !spec.minSet || n > spec.minCount {
 			spec.minCount, spec.minSet = n, true
 		}
 	}
@@ -573,6 +587,11 @@ func parseExpect(expect string) expectSpec {
 func (e expectSpec) verdict(res runResult) (state, note string) {
 	if res.couldNotRun {
 		return stateCouldNotRun, res.reason
+	}
+	if e.invalid {
+		// A declared number the reader cannot hold is a constraint it cannot
+		// check; deciding the row on the rest of the cell would drop it.
+		return stateCouldNotRun, "Expect names a number too large to read; the row is not decided on the rest of the cell"
 	}
 	if res.exit != e.exitCode {
 		// A count-floor row whose last stage counted 0 after an upstream stage

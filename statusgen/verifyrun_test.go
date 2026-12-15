@@ -142,6 +142,54 @@ func TestOutputIsOrMoreIsFloor(t *testing.T) {
 	}
 }
 
+// regression: S1 (expect-constraint-dropped)
+// TestExpectOverflowNotPass — a number in Expect that does not fit an int is a
+// declared constraint the reader cannot hold. The row is could-not-run, never a
+// pass on what is left of the cell, and it is not in the rule-51 class.
+func TestExpectOverflowNotPass(t *testing.T) {
+	const big = "99999999999999999999"
+	for _, expect := range []string{
+		"output is `" + big + "` or more",
+		"exit 0; output is `" + big + "` or more",
+		"output ≥ `" + big + "`",
+		"exit " + big,
+	} {
+		got, note := parseExpect(expect).verdict(runResult{output: []byte("4\n")})
+		if got != stateCouldNotRun {
+			t.Errorf("verdict(%q) = %q (%s), want %q", expect, got, note, stateCouldNotRun)
+		}
+	}
+	if rule51Class("statusgen --lint", "output is `"+big+"` or more") {
+		t.Error("rule51Class admitted an Expect whose floor overflows")
+	}
+}
+
+// regression: S2 (expect-constraint-dropped)
+// TestExpectStricterFloorWins — a cell that declares both an `or more` floor
+// and a `≥` floor is held to the larger of the two, in either order.
+func TestExpectStricterFloorWins(t *testing.T) {
+	cases := []struct {
+		expect string
+		min    int
+		out    string
+		want   string
+	}{
+		{"output is `1` or more; ≥ `5`", 5, "2\n", stateFail},
+		{"output is `1` or more; at least 5", 5, "5\n", statePass},
+		{"output is `5` or more; ≥ `1`", 5, "2\n", stateFail},
+		{"output is `5` or more; >= 1", 5, "7\n", statePass},
+	}
+	for _, tc := range cases {
+		spec := parseExpect(tc.expect)
+		if !spec.minSet || spec.minCount != tc.min {
+			t.Errorf("parseExpect(%q) floor = %d (set %v), want %d", tc.expect, spec.minCount, spec.minSet, tc.min)
+		}
+		if got, note := spec.verdict(runResult{output: []byte(tc.out)}); got != tc.want {
+			t.Errorf("verdict(%q, %q) = %q (%s), want %q", tc.expect, tc.out, got, note, tc.want)
+		}
+	}
+}
+
 // TestCouldNotRunIsNeverPass is the invariant stated as its own test, because it
 // is the one property every other part of the design is arranged to protect.
 func TestCouldNotRunIsNeverPass(t *testing.T) {
