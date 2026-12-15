@@ -498,7 +498,8 @@ var (
 	// `output is `rc=0`` — the dominant convention in the corpus.
 	expectOutputIsRe = regexp.MustCompile("(?i)output\\s+is\\s+`([^`]*)`")
 	// `exit 0`, `exit=1`, `exit code 2`. Requires the digits to follow
-	// immediately so prose like "its own exit, not pass" does not match.
+	// immediately so prose like "its own exit, not pass" does not match. Only
+	// a leading or marked clause counts as the required exit (expectexit.go).
 	expectExitRe = regexp.MustCompile(`(?i)\bexit(?:\s+code)?\s*=?\s*(\d+)`)
 	// `≥ `1``, `>= 4`, `at least 2`.
 	expectMinRe = regexp.MustCompile("(?i)(?:≥|>=|at least)\\s*`?(\\d+)`?")
@@ -533,9 +534,12 @@ func parseExpect(expect string) expectSpec {
 	// token (`exit=1`) precisely because the compound itself always exits 0. The
 	// min-count convention legitimately quotes its floor (`≥ `1``), so it still
 	// reads the backticks-intact text — only the exit parse sees them stripped.
+	// Of that text, only a leading or a marked exit clause sets the required
+	// exit; an `exit N` in the prose after it names a code the program under
+	// test returns, not the row's own exit (#8389, expectexit.go).
 	exitRest := expectCodeSpanRe.ReplaceAllString(rest, " ")
-	if m := expectExitRe.FindStringSubmatch(exitRest); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
+	if digits, _, ok := requiredExitMatch(exitRest); ok {
+		if n, err := strconv.Atoi(digits); err == nil {
 			spec.exitCode, spec.exitFrom = n, true
 		}
 	}
