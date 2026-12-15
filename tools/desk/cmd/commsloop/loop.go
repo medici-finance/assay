@@ -464,7 +464,9 @@ type loopQuarantine struct {
 }
 
 func (q loopQuarantine) Quarantine(env comms.Envelope, reason string, now time.Time) error {
-	if err := commsqueue.Quarantine(q.root, env, reason, now, q.filer); err != nil && !isExpectedQuarantineErr(err) {
+	// commsqueue.Quarantine never returns nil: a held message always comes
+	// back as ErrQuarantined, so only a non-ErrQuarantined error propagates.
+	if err := commsqueue.Quarantine(q.root, env, reason, now, q.filer); !isExpectedQuarantineErr(err) {
 		return err
 	}
 	return nil
