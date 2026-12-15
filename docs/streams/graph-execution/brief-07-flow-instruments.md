@@ -749,6 +749,89 @@ RISK-VALUE: NAMED, NOT DERIVED — gtSmallN = 5 @ statusgen/gatetelemetry.go:76 
 - medici-finance/assay#4729 — check-definition (row 8, carried). Row 8 needs a reviewed Command-only amendment that pins `--delivery 5ea3f4a8bbd6e84527cd55887889f231245aeed3 --base 983327a4aee06a0435ccd0c8c3b50cdde0c72a66`. Next actor: the brief author. Its row 6 half is now settled (see the mutation probe).
 
 **VERIFY: FAIL** — implementation: row 1 (TestFlowCard under the admitted row environment, medici-finance/assay#2715) and row 9 (main-wide lint PROBLEMs on three other briefs' acceptance transitions, medici-finance/assay#4823); row 8 check-definition still owed (medici-finance/assay#4729). Witness at 6a950da71703: 7 of 9 rows pass, 2 fail, 0 could-not-run (rows 1, 2, 6 and 7 in the closed network-off container bracket; rows 3, 4, 5, 8 and 9 on the host). The tests this brief delivered pass, both mutation checks are caught, and neither failing row names this brief's code. gate: model; status stays implemented.
+### Non-implementer verifier run — 2026-12-14 claude-opus-5-5 verifier at af683a2dfcd0 (container + host verifyrun witness; VERIFY: FAIL — row 9, check-definition: the authored row is outside the rule-51 class)
+
+This fresh non-implementer pass ran against merged main af683a2dfcd041f36b9a0a210cb3e69009bdc867 in the attested detached home, bound by medici-finance/assay#8851. `deskdispatch --check-verifier` admitted the home before the run and again after it (rc=0 both times). Row 4's `--bottleneck` run writes a dated factory-floor report under the fixture's docs/reports directory. That file was moved out of the home before each later step, so the tree was clean when the bracket opened and when it closed.
+
+**Delivery and delivered code.** Implementation PR #1347 merged as commit 5ea3f4a8bbd6e84527cd55887889f231245aeed3 (first parent 983327a4aee06a0435ccd0c8c3b50cdde0c72a66). Since the previous source 6a950da71703, statusgen/flow.go changed only through graph-execution/45 (commits 6e043f0f14 and 0afce09c73, 26 lines added and 5 removed). Those commits add receipt-satisfied depends: edges to eligibleAt. statusgen/flow_test.go has not changed.
+
+**Lane split.** The current table classes rows 1, 2 and 6 as check:ci, so they ran in the network-off container witness. Rows 3, 4, 5, 7, 8 and 9 are check rows and ran in the host witness, before the bracket opened. The two `--rows` selections are disjoint and together cover all nine rows. The host run used `--dry-run`, so the home holds no Evidence edit. Fail-first selected no rows: no row's text names a risk-bearing, live, mutating or end-to-end obligation, and every risk answer in the brief is `no`.
+
+**Container witness (rows 1, 2, 6).** The image is the release-pinned runner `ghcr.io/medici-finance/verify-runner:v1.0.101@sha256:600a6ae0d9f4bf613099a962f732a39f3aea481941e12d8c04b0293cc282ba6b`. It ran with `--network none --read-only --cap-drop ALL --security-opt no-new-privileges` under the host uid, plus the module-cache, git-history and GOPROXY=off / GOTOOLCHAIN=local / GOFLAGS=-mod=readonly flags that `--open-bracket` printed. The home was mounted read-only, /tmp was an exec tmpfs, and GOCACHE was on that tmpfs. `--bracket-digest` returned verdict=match (span-lines=tree-digest:1,container-image:1,attestation:1).
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd statusgen && go test -run '^TestFlow' -count=1 -v ./... > "${TMPDIR:-/tmp}/flow-row1.out" 2>&1 && grep -F -e '--- PASS: TestFlow' "${TMPDIR:-/tmp}/flow-row1.out"` | pass exit=0 sandbox=container-netns | sha256:6271b3feecbc | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd statusgen && go test -run '^TestFlowRefusesOpenInterval$' -count=1 -v ./... > "${TMPDIR:-/tmp}/flow-row2.out" 2>&1 && grep -F -e '--- PASS: TestFlowRefusesOpenInterval' "${TMPDIR:-/tmp}/flow-row2.out"` | pass exit=0 sandbox=container-netns | sha256:d7d1f0302db1 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd statusgen && go test -run '^TestFlowForgeGatedOnFlagNotToken$' -count=1 -v ./... > "${TMPDIR:-/tmp}/flow-row6.out" 2>&1 && grep -F -e '--- PASS: TestFlowForgeGatedOnFlagNotToken' "${TMPDIR:-/tmp}/flow-row6.out"` | pass exit=0 sandbox=container-netns | sha256:eaa20b3b98d8 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:96ab83aeaba40a753bec7729c75b8ec5f6bd703cb2ea58a39f4338863c9a709c
+Container-Image: sha256:600a6ae0d9f4bf613099a962f732a39f3aea481941e12d8c04b0293cc282ba6b
+Module-Cache: sha256:3c2a7f823efd8df887d5141dbbccf5a698b4f70a6e36342f82bb8cd7269fb1ed
+Verification-Attestation: medici-finance/assay#8851 run=bcd5ae1e31cc75a9245115b58b836ea3273c502cb55f72fc8bc01660e893d8be source=af683a2dfcd041f36b9a0a210cb3e69009bdc867 brief=docs/streams/graph-execution/brief-07-flow-instruments.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=bcd5ae1e31cc75a9245115b58b836ea3273c502cb55f72fc8bc01660e893d8be source=af683a2dfcd041f36b9a0a210cb3e69009bdc867 tree=sha256:96ab83aeaba40a753bec7729c75b8ec5f6bd703cb2ea58a39f4338863c9a709c witness=sha256:facdaf5b65bd80890e6cbdbe5c568e8e13a263d5a55e8b76ddf0f2c7317f190c opened=2026-12-14T02:15:46Z closed=2026-12-14T02:29:46Z before=receipt after=check-verifier
+
+Ran by: non-implementer verifier on merged main
+
+**Host witness (rows 3, 4, 5, 7, 8, 9).** On the host, `statusgen verifyrun --rows 3,4,5,7,8,9 --dry-run` (rc=1) printed this table:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 3 | `cd statusgen && f="$(mktemp)" && go run . --root testdata/flow/window-a --flow --since 2026-08-01 --until 2026-09-20 --json > "$f"; jq -e '.environment.statusgen_version != "" and .resolution.seconds > 0 and (.briefs[] \| select(.id=="example-app/02") \| .eligible_to_start.status=="measured")' "$f"` | pass exit=0 | sha256:ccbbbbecaa90 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd statusgen && go run . --root testdata/flow/window-a --bottleneck \| grep -c 'constraint'` | pass exit=0 | sha256:8c23f5651554 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd statusgen && f="$(mktemp)" && env -u GH_TOKEN -u GITHUB_TOKEN go run . --root testdata/flow/window-a --flow --forge --json > "$f"; jq -e '.ci_slot_saturation.status == "could-not-check"' "$f"` | pass exit=0 | sha256:4f12ab0a9f57 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd statusgen && d="$(mktemp -d)" && go build -o "$d/statusgen" . && "$d/statusgen" --root testdata/flow/window-a --flow --json > /dev/null; rc=$?; echo rc=$rc; test "$rc" -eq 3` | pass exit=0 | sha256:5649a3197d23 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `statusgen --root . --consumers --brief assay:assay:graph-execution:07 --base 983327a4aee06a0435ccd0c8c3b50cdde0c72a66; rc=$?; echo rc=$rc; test "$rc" -eq 0` | pass exit=0 | sha256:c65884326df6 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `statusgen --root . --lint; rc=$?; echo rc=$rc; test "$rc" -eq 0` | fail exit=1 | sha256:3c6ed1c9b358 | 2026-12-14 | assay-verifier-app[bot] @ af683a2dfcd0 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) |
+Verification-Attestation: medici-finance/assay#8851 run=bcd5ae1e31cc75a9245115b58b836ea3273c502cb55f72fc8bc01660e893d8be source=af683a2dfcd041f36b9a0a210cb3e69009bdc867 brief=docs/streams/graph-execution/brief-07-flow-instruments.md model=claude-opus-5-5 tier=strong
+
+**Row readings.**
+- Rows 1, 2 and 6 pass in the container (exit=0). Row 1's `^TestFlow` selector passes under the admitted row environment at this source. The failure recorded on 2026-11-11 under medici-finance/assay#2715 does not reproduce here.
+- Rows 3, 4 and 5 pass on the host. Row 3's jq returns true over the window-a fixture, and row 4 counts 2 `constraint` lines. Row 5 shows ci_slot_saturation as could-not-check with the forge variables unset.
+- Row 7 passes: the built binary returns rc=3 (could-not-check) on the fixture.
+- Row 8 passes with exit=0: "summary: 1 corroborated, 0 disproved, 1 unchecked, 0 brief(s) claiming nothing". The docs/iso9001-mapping.md row is CORROBORATED. statusgen/bottleneck.go is UNCHECKED, out of scope, and unchanged since the merge-base. Lint still prints NOTICE [consumer-delivery-range]: the row carries no immutable delivery snapshot (medici-finance/assay#4729, carried).
+- Row 9 FAILS with exit=1: `LINT: FAIL 6 problem(s)`. All six PROBLEMs are in other briefs and share one class, "protected table: acceptance transition: could-not-check human authority: --acceptance-forge is required". The briefs are agent-execution/01, desk-tools/37, desk-tools/39, desktools-v2/65, forge-neutral/54 and graph-execution/16. None is in this brief.
+  Rule 51 credits a clean-lint row only through `statusgen verifyrun --rule51`, and only when the row command is in the exact rule-51 class. This row's authored command, `statusgen --root . --lint; rc=$?; echo rc=$rc; test "$rc" -eq 0`, carries `;` and `$`. rule51CommandClass (statusgen/rule51.go:86) therefore puts it outside the class, and no admitted run can stamp it.
+  The row needs a reviewed protected-row repair to the class form, `statusgen --root . --lint` with Expect exit 0 / `LINT: PASS`, before it can be credited.
+
+**Supplemental probes (no acceptance credit; diagnosis only).**
+- Row 9 diagnostic. This was a forge-enabled hand run, recorded here for a reader only. It is not a rule-36 witness and rule 51 never credits it.
+
+```
+command: statusgen --root . --lint --acceptance-forge   (host, clean home at af683a2dfcd0, verifier read credential)
+date: 2026-12-14 (02:30:03Z to 02:35:15Z)   ran by: non-implementer verifier (as stated, not derived)
+exit: 0   state: pass   primary output: LINT: PASS
+approval reads: 40 stderr lines "acceptance transition: reading approval <url>"
+combined output: sha256:2332933051c8991f3409d1a3b94f645a176c2d8f3c0ecff45538134c3053d903
+```
+
+The probe shows that all six offline PROBLEMs come from the approval read, which only works against the forge. None is a defect in this brief's deliverable. What still blocks the row is its form.
+
+**Risk-bearing values.** The enumeration covered flow.go, the --flow and --ci-hours-per-day flags in main.go, and the constants they reuse. The brief is gate: model with risk all `no`. It is a read-only reporting instrument, so every value can be reversed by a code change, and none is a money, credential or production knob.
+- `gtExitCouldNotCheck = 3` @ statusgen/gatetelemetry.go:72; flowExitCode returns it at statusgen/flow.go:660 and :663; `return 0` @ statusgen/flow.go:665; `return 1` @ statusgen/flow.go:674, :679, :684, :692
+- `ci-hours-per-day` default `0` @ statusgen/main.go:1898, with the guard `ciHoursPerDay <= 0` @ statusgen/flow.go:498
+- the `!forgeMode` gate @ statusgen/flow.go:491
+- `len(seen) < 2` @ statusgen/flow.go:451
+- `gtSmallN = 5` @ statusgen/gatetelemetry.go:76, reused as `len(secs) < gtSmallN` @ statusgen/flow.go:476
+- `defaultDoraWindowDays = 28` @ statusgen/roadmapdora.go:37 (predates the brief; an operational knob)
+
+Ranking: the exit-code contract ranks first, because consumers key on it. The forge gate is second, then the divisor sentinel, the resolution floor and the thin-data floor. The default window is last.
+
+RISK-VALUE: DERIVED — gtExitCouldNotCheck = 3 @ statusgen/gatetelemetry.go:72 — the brief requires --flow to carry the --gate-telemetry exit contract (0 / 1 malformed / 3 could-not-check) through unchanged. flowExitCode returns the shared constant rather than a second literal, and row 7 witnesses rc=3.
+RISK-VALUE: DERIVED — !forgeMode gate @ statusgen/flow.go:491 — the brief's reviewer question requires that only an explicit --forge reaches the network. The gate keys on the flag alone, never on the environment. Row 6 (TestFlowForgeGatedOnFlagNotToken) passes in the network-off container.
+RISK-VALUE: DERIVED — ci-hours-per-day default = 0 @ statusgen/main.go:1898 — the brief says "no default — absent ⇒ could-not-check, never an invented number". 0 is the absent sentinel, and the `<= 0` guard at statusgen/flow.go:498 turns 0 or any negative value into could-not-check.
+RISK-VALUE: DERIVED — len(seen) < 2 @ statusgen/flow.go:451 — the resolution is the median gap between distinct regen instants, and forming one gap takes at least two instants.
+RISK-VALUE: NAMED, NOT DERIVED — gtSmallN = 5 @ statusgen/gatetelemetry.go:76 — the brief says to reuse this constant, and flow.go does. Why 5 is the right thin-data floor belongs to the gate-telemetry brief that introduced it, outside this item's diff.
+RISK-VALUE: N/A — defaultDoraWindowDays = 28 @ statusgen/roadmapdora.go:37 — it predates this brief and is not in its diff.
+
+**Carried advisories (observations, not row failures).**
+- The ci_slot_saturation check-run reader is still absent. ci_slot_saturation therefore never reaches ok, and the "rc=0 only when every source was read" half of row 7's Expect cannot be reached.
+- Row 1's unanchored `^TestFlow` selector also captures later briefs' TestFlow* tests, so a failure in any of them reds this row.
+
+**Blockers.**
+- Row 9, check-definition. The authored row command sits outside the rule-51 class, so a clean forge-enabled lint cannot be credited. It needs a reviewed protected-row repair to `statusgen --root . --lint` (Expect exit 0 / `LINT: PASS`). Next actor: the brief author. Related: medici-finance/assay#4823 (rule 51) and medici-finance/assay#8825 (the same row shape on another brief).
+- medici-finance/assay#4729, check-definition (row 8, carried; row 8 passes). Row 8 still needs a reviewed Command-only amendment that pins `--delivery 5ea3f4a8bbd6e84527cd55887889f231245aeed3 --base 983327a4aee06a0435ccd0c8c3b50cdde0c72a66`. Next actor: the brief author.
+
+**VERIFY: FAIL** — row 9 failed (exit=1). The authored clean-lint row is outside the rule-51 class, so it cannot be credited even though the forge-enabled lint passes. 8 of 9 rows pass, and row 1 no longer fails under medici-finance/assay#2715 at this source.
 
 ## Review
 Gate: model (from frontmatter). Reviewer records verdict + date in the stream README table.

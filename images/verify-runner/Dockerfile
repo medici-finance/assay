@@ -77,7 +77,9 @@ FROM ${RUNNER_BASE}
 # Row tools (#4684, #4318): rows run with no network, so a tool a row or the code
 # under test shells out to must already be here. jq, shellcheck and tmux are
 # Debian packages with exact pins; their risk summary is issue #4771 (not #3469).
-# check.py proves each one runs.
+# ripgrep (#4811) is one more exact Debian pin, for the `rg -q` named-PASS guard
+# that ends many Verify rows; its risk summary is issue #8867, and it pulls in no
+# package the base does not already ship. check.py proves each one runs.
 #
 # PostgreSQL 15 server binaries (initdb, postgres, pg_ctl under
 # /usr/lib/postgresql/15/bin, not on PATH) for the witness probe and the in-namespace
@@ -101,6 +103,7 @@ RUN apt-get update \
       jq=1.6-2.1+deb12u3 \
       shellcheck=0.9.0-1 \
       tmux=3.3a-3 \
+      ripgrep=13.0.0-4+b2 \
       postgresql-15=15.20-0+deb12u1 \
       postgresql-client-15=15.20-0+deb12u1 \
       libpq5=15.20-0+deb12u1 \

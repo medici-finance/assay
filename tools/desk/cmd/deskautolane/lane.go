@@ -54,6 +54,7 @@ const (
 	condReviewerApproved = "reviewer-approved"
 	condChecksGreen      = "checks-green"
 	condMergeable        = "mergeable"
+	condHoldUntil        = deskkit.HoldUntilCondition
 	condLaneArmed        = "lane-armed"
 	condRulingSigned     = "ruling-signed"
 	condHeadStable       = "head-stable"
@@ -72,6 +73,9 @@ const (
 //   - area-admit, score — the category and the demotion score; either failing EJECTS;
 //   - reviewer-approved, checks-green, mergeable — the merge step's own re-read at the
 //     current head, catching a state the score alone did not see;
+//   - hold-until — a `Hold-until: #N` line in the description holds the merge until that PR
+//     has merged (deskkit.HoldUntilGate, #8391). Re-run on head-stable's re-read, since a
+//     description edit moves no head;
 //   - lane-armed — the kill switch, the kill signal and the daily cap;
 //   - ruling-signed — the enactment gate;
 //   - head-stable — LAST, because its purpose is to be the final read before the mutation.
@@ -86,6 +90,7 @@ var mergeConditions = []string{
 	condReviewerApproved,
 	condChecksGreen,
 	condMergeable,
+	condHoldUntil,
 	condLaneArmed,
 	condRulingSigned,
 	condHeadStable,
@@ -648,6 +653,12 @@ func cmdMerge(o *opts) error {
 	}
 	o.say("%s OK", condMergeable)
 
+	// --- hold-until ---
+	if err := deskkit.HoldUntilGate(f.pr.Body, fr, fg); err != nil {
+		return err
+	}
+	o.say("%s OK: no unlifted hold in the description", condHoldUntil)
+
 	// --- lane-armed ---
 	if err := checkLaneArmed(o, cfg); err != nil {
 		return err
@@ -667,6 +678,9 @@ func cmdMerge(o *opts) error {
 	if h2 := strings.TrimSpace(pr2.HeadSHA); h2 != f.head {
 		return deskkit.Refused(fmt.Sprintf("refused: %s — the head moved during the checks (%s -> %s)",
 			condHeadStable, short(f.head), short(h2)))
+	}
+	if err := deskkit.HoldUntilGate(pr2.Body, fr, fg); err != nil {
+		return err
 	}
 	o.say("%s OK: still %s", condHeadStable, short(f.head))
 

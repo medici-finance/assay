@@ -123,7 +123,7 @@ func fixtureRederivePath(t *testing.T, base, head, brief string, nested bool) (s
 func TestDecoratedVerifyDiff(t *testing.T) {
 	for _, h := range []string{"## Verify (executable checks)", "## Verify: offline", "## VerifyChecks"} {
 		diff := "diff --git a/brief.md b/brief.md\n@@ -1,2 +1,2 @@ " + h + "\n-old\n+new\n"
-		if !verifySectionTouched(diff, "brief.md", "") {
+		if verifyDiff(diff, "brief.md", "") != verifyChanged {
 			t.Errorf("missed %q", h)
 		}
 	}

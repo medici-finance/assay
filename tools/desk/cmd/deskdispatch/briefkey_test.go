@@ -21,7 +21,8 @@ import (
 const skippedLine = "SKIPPED: item is not human-gated"
 
 // boardlessKeyBrief is the harness's resolver: the real one, except that a key whose stream has no
-// directory under any base reads as naming no brief — the fixture checkout carries no board.
+// directory under any base uses the fixture's explicit brief as its only record.
+// Strict fixtures exercise the production lookup, including missing streams.
 func boardlessKeyBrief(o dispatchOpts) (string, string, error) {
 	p, shown, err := briefFromItemKey(o)
 	if err == nil {
@@ -36,7 +37,7 @@ func boardlessKeyBrief(o dispatchOpts) (string, string, error) {
 			return p, shown, err
 		}
 	}
-	return "", "", nil
+	return o.brief, o.briefShown, nil
 }
 
 // strictKeyBrief restores the production resolver for one test.
@@ -246,26 +247,48 @@ func bkSpec(t *testing.T, root, id string) {
 	bkPlant(t, root, "spec.md", "---\nbrief: "+id+"\n---\n# example spec\n")
 }
 
-// An explicit file with a matching identity still supplies its own gate metadata.
-// It need not be in the default stream directory.
+// A matching copy can supply the prompt, but the decision helper must read
+// the record the key names, including when it lives under --claim-root.
+// regression: #8844
 func TestExplicitBriefUnchanged(t *testing.T) {
-	for name, key := range map[string]string{
-		"key-names-gated": "assay--example--01",
-		"key-unresolved":  "assay--example--09",
+	s := &stub{}
+	_, root := s.install(t)
+	strictKeyBrief(t)
+	tracking := t.TempDir()
+	plantScripts(t, tracking)
+	bkPlant(t, tracking, rrBriefRel, bkGated)
+	bkPlant(t, root, "explicit.md", "---\nbrief: example/01\ngate: human\nexec-tier: any\n---\n# Copy\n")
+	s.replies = append(happyReplies(filepath.Join(t.TempDir(), "worker-home")),
+		reply{match: "decision-issue.sh ensure", stdout: "created: decision issue #7"})
+	rc, stderr, prompt := bkRun(t, root, "assay--example--01", "--brief", "explicit.md", "--claim-root", tracking)
+	if rc != deskkit.ExitOK || !strings.Contains(prompt, "explicit.md") || !s.ran("decision-issue.sh ensure "+filepath.Join(tracking, rrBriefRel)) {
+		t.Fatalf("expected the copy in the prompt and the tracking brief at the gate, rc %d, calls %v: %s", rc, s.calls, stderr)
+	}
+}
+
+// regression: #8844
+func TestBriefKeyExplicitSettings(t *testing.T) {
+	const spec = "---\nbrief: example/01\ngate: model\n"
+	for _, tc := range []struct{ name, canonical, want string }{
+		{"key-names-gated", bkGated, "gate"},
+		{"key-unresolved", "", "no file matches"},
+		{"tier", spec + "exec-tier: strong\n---\n", "exec-tier"},
+		{"wrong ID", "---\nbrief: example/02\ngate: model\n---\n", "canonical"},
+		{"unreadable metadata", spec + "bad: [\n---\n", "canonical"},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			s := &stub{}
 			_, root := s.install(t)
+			strictKeyBrief(t)
 			plantScripts(t, root)
-			bkPlant(t, root, rrBriefRel, bkGated)
-			bkPlant(t, root, "explicit.md", "---\nbrief: "+briefIDFromItem(key)+"\ngate: model\n---\n\n# Explicit\n")
-			s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
-			rc, stderr, _ := bkRun(t, root, key, "--brief", "explicit.md")
-			if rc != deskkit.ExitOK {
-				t.Fatalf("rc = %d, want 0:\n%s", rc, stderr)
+			if tc.canonical != "" {
+				bkPlant(t, root, rrBriefRel, tc.canonical)
 			}
-			if s.ran("decision-issue.sh") || !strings.Contains(stderr, stepDecisionGate+" "+skippedLine+"\n") {
-				t.Errorf("an explicit non-gating --brief did not decide the gate unchanged: %v\n%s", s.calls, stderr)
+			bkPlant(t, root, "explicit.md", spec+"---\n# Copy\n")
+			s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
+			rc, stderr, prompt := bkRun(t, root, "assay--example--01", "--brief", "explicit.md", "--tier", "strong")
+			if rc != deskkit.ExitRefused || !strings.Contains(stderr, tc.want) || len(s.calls) != 0 || prompt != "" {
+				t.Fatalf("want pre-claim refusal naming %q, got rc %d, calls %v: %s", tc.want, rc, s.calls, stderr)
 			}
 		})
 	}
@@ -350,6 +373,7 @@ func TestBriefKeyExplicitIdentity(t *testing.T) {
 			_, root := s.install(t)
 			plantScripts(t, root)
 			bkPlant(t, root, registryRel, exampleRegistry)
+			bkPlant(t, root, rrBriefRel, "---\nbrief: example/01\ngate: model\n---\n")
 			bkPlant(t, root, "explicit.md", "---\n"+tc.fields+"\ngate: model\n---\n# Spec\n")
 			s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
 			rc, stderr, prompt := bkRun(t, root, tc.item, "--brief", "explicit.md", "--tier", "strong")
@@ -361,6 +385,169 @@ func TestBriefKeyExplicitIdentity(t *testing.T) {
 			}
 			if rc != deskkit.ExitRefused || !strings.Contains(stderr, "matching example/01") || len(claimCalls(s)) != 0 || s.ran("deskwt add") || s.ran("decision-issue.sh") || prompt != "" {
 				t.Fatalf("expected identity refusal before claim, got rc %d, calls %v: %s", rc, s.calls, stderr)
+			}
+		})
+	}
+}
+
+// regression: #8844
+func TestBriefKeyCopyDecision(t *testing.T) {
+	s := &stub{}
+	_, root := s.install(t)
+	strictKeyBrief(t)
+	plantScripts(t, root)
+	bkPlant(t, root, rrBriefRel, "---\nbrief: example/01\ngate: human\ndecision-issue: 41\n---\n")
+	bkPlant(t, root, "copy.md", bkGated)
+	useRatifier(t, true)
+	useDecisionForge(t, openDecision(41, "", "someone-else"))
+	rc, stderr, _ := bkRun(t, root, "example/01", "--brief", "copy.md", "--gate-human")
+	if rc != deskkit.ExitRefused || !strings.Contains(stderr, decisionHeldMarker) || len(s.calls) != 0 {
+		t.Fatalf("expected the canonical decision to hold before claim, rc %d: %s", rc, stderr)
+	}
+}
+
+// A copy may agree on the gate and tier but still differ from the path
+// enrolled for this OpenShell observation.
+// regression: #8844
+func TestBriefKeyOpenShellInput(t *testing.T) {
+	s := &stub{}
+	s.install(t)
+	strictKeyBrief(t)
+	o, _ := openShellFixture(t)
+	plantScripts(t, o.root)
+	s.replies = happyReplies(t.TempDir())
+	bkPlant(t, o.root, registryRel, strings.ReplaceAll(exampleRegistry, "example-tool", "project"))
+	bkPlant(t, o.root, "copy.md", testOpenShellConsumer)
+	run := func(path string) (int, string, string) {
+		return bkRun(t, o.root, o.item, "--brief", path, "--dry-run",
+			"--openshell-proof", o.openShellProof, "--openshell-bundle-sha256", o.openShellBundle)
+	}
+	if rc, stderr, _ := run(o.brief); rc != deskkit.ExitOK {
+		t.Fatalf("enrolled path refused, rc %d: %s", rc, stderr)
+	}
+	if rc, stderr, _ := run("copy.md"); rc != deskkit.ExitRefused || !strings.Contains(stderr, "OpenShell enrollment") || len(claimCalls(s)) != 0 {
+		t.Fatalf("expected pickup to check the actual source, rc %d: %s", rc, stderr)
+	}
+}
+
+// regression: #8844. A split delivery can have an unrelated brief with
+// the same stream and number. Only the tracking checkout sets the gate.
+func TestBriefKeySplitTracking(t *testing.T) {
+	const copyText = "---\nbrief: example-stream/05\ndeliverable_repo: example-tool\ngate: model\n---\n"
+	for _, tc := range []struct{ name, tracking, delivery, refusal string }{
+		{"unrelated delivery file", copyText, "# Unrelated\n", ""},
+		{"different tracking gate", strings.Replace(copyText, "gate: model", "gate: human", 1), copyText, "canonical gate"},
+		{"different tracking tier", strings.Replace(copyText, "gate: model", "gate: model\nexec-tier: strong", 1), copyText, "exec-tier"},
+		{"missing tracking brief", "", copyText, "no file matches"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &stub{}
+			_, root := s.install(t)
+			strictKeyBrief(t)
+			tracking := t.TempDir()
+			plantScripts(t, tracking)
+			bkPlant(t, tracking, registryRel, exampleRegistry)
+			if tc.tracking != "" {
+				bkPlant(t, tracking, exampleBriefRel, tc.tracking)
+			}
+			bkPlant(t, root, exampleBriefRel, tc.delivery)
+			bkPlant(t, tracking, "copy.md", copyText)
+			s.replies = happyReplies(t.TempDir())
+			rc, stderr, _ := bkRun(t, root, "example-stream/05", "--brief", filepath.Join(tracking, "copy.md"), "--claim-root", tracking, "--tier", "strong", "--dry-run")
+			if tc.refusal == "" {
+				if rc != deskkit.ExitOK {
+					t.Fatalf("tracking brief must admit the copy, rc %d: %s", rc, stderr)
+				}
+			} else if rc != deskkit.ExitRefused || !strings.Contains(stderr, tc.refusal) {
+				t.Fatalf("expected %q from the tracking brief, rc %d: %s", tc.refusal, rc, stderr)
+			}
+		})
+	}
+}
+
+// regression: #8908
+func TestBriefKeySplitWithoutPath(t *testing.T) {
+	const key = "example-trk:example-stream/05"
+	const model = "---\nbrief: example-stream/05\ngate: model\n---\n"
+	const human = "---\nbrief: example-stream/05\ngate: human\n---\n"
+	const strong = "---\nbrief: example-stream/05\ngate: model\nexec-tier: strong\n---\n"
+	for _, tc := range []struct{ name, tracking, delivery, refusal string }{
+		{"tracking gate", human, model, ""},
+		{"tracking tier", strong, model, "exec-tier: strong"},
+		{"unrelated delivery tier", model, strong, ""},
+		{"unrelated delivery gate", model, human, ""},
+		{"missing record", "", model, "no file matches"},
+		{"wrong record", strings.Replace(model, "/05", "/06", 1), model, "cannot verify the canonical brief"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &stub{}
+			home, root := s.install(t)
+			strictKeyBrief(t)
+			tracking := t.TempDir()
+			plantScripts(t, tracking)
+			bkPlant(t, tracking, registryRel, exampleRegistry)
+			if tc.tracking != "" {
+				bkPlant(t, tracking, exampleBriefRel, tc.tracking)
+			}
+			bkPlant(t, root, exampleBriefRel, tc.delivery)
+			withPortsOnPath(t, goClaimBinary, goDecisionBinary)
+			recordMint(t, home, nil)
+			s.replies = append(happyReplies(filepath.Join(t.TempDir(), "worker-home")),
+				reply{match: goDecisionBinary + " ensure", stdout: "exists: decision issue #4"})
+			rc, stderr, _ := bkRun(t, root, key, "--cross-repo", "--claim-root", tracking, "--tier", "any")
+			if tc.refusal != "" {
+				if rc != deskkit.ExitRefused || !strings.Contains(stderr, tc.refusal) || len(claimCalls(s)) != 0 {
+					t.Fatalf("expected %q before claim, rc %d: %s", tc.refusal, rc, stderr)
+				}
+				return
+			}
+			if rc != deskkit.ExitOK {
+				t.Fatalf("tracking brief should admit, rc %d: %s", rc, stderr)
+			}
+			path := filepath.Join(tracking, exampleBriefRel)
+			if tc.tracking == human {
+				if !s.ran("ensure " + path) {
+					t.Fatalf("expected tracking path at the gate: %v", s.calls)
+				}
+			} else if s.ran(goDecisionBinary+" ensure") || !strings.Contains(stderr, path) {
+				t.Fatalf("expected a skip naming the tracking brief: %s", stderr)
+			}
+		})
+	}
+}
+
+// regression: #8908
+func TestBriefKeySplitRequiresTrackingRoot(t *testing.T) {
+	for _, tc := range []struct{ name, alias string }{
+		{"omitted", "example-trk"},
+		{"same", "example-trk"},
+		{"linked", "example-trk"},
+		{"unpublished", "example-hidden"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &stub{}
+			home, root := s.install(t)
+			strictKeyBrief(t)
+			plantScripts(t, root)
+			bkPlant(t, root, registryRel, exampleRegistry)
+			bkPlant(t, root, exampleBriefRel, "---\nbrief: example-stream/05\ngate: model\n---\n")
+			withPortsOnPath(t, goClaimBinary, goDecisionBinary)
+			mints := recordMint(t, home, nil)
+			s.replies = happyReplies(filepath.Join(t.TempDir(), "worker-home"))
+			args := []string{"--cross-repo"}
+			switch tc.name {
+			case "same":
+				args = append(args, "--claim-root", root)
+			case "linked":
+				link := filepath.Join(t.TempDir(), "also-delivery")
+				if err := os.Symlink(root, link); err != nil {
+					t.Skipf("directory links unavailable: %v", err)
+				}
+				args = append(args, "--claim-root", link)
+			}
+			rc, stderr, _ := bkRun(t, root, tc.alias+":example-stream/05", args...)
+			if rc != deskkit.ExitRefused || !strings.Contains(stderr, "--claim-root") || len(claimCalls(s)) != 0 || len(*mints) != 0 {
+				t.Fatalf("expected a tracking checkout refusal before claim and mint, rc %d: %s", rc, stderr)
 			}
 		})
 	}
