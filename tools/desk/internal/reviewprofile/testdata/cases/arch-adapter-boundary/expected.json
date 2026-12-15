@@ -1,0 +1,8 @@
+{
+  "schema": "review-assessment-expected-v1",
+  "caseId": "arch-adapter-boundary",
+  "class": "positive",
+  "profile": {"id": "architecture", "version": "1"},
+  "conclusion": "advances",
+  "observationKinds": ["advances"]
+}

@@ -19,7 +19,7 @@ The [specification](spec.md) defines two selectively applied reviews. Start with
 <!-- statusgen:briefs:begin -->
 | # | Brief | Wave | Effort | Status | Verified | Reviewed |
 |---|-------|------|--------|--------|----------|----------|
-| 01 | [Freeze assessment contracts and the offline replay kit](brief-01-freeze-assessment-contracts-and-the-offline-replay-kit.md) | 0 | M | todo | — | — |
+| 01 | [Freeze assessment contracts and the offline replay kit](brief-01-freeze-assessment-contracts-and-the-offline-replay-kit.md) | 0 | M | implemented | — | — |
 | 02 | [Implement the evidence-led performance profile](brief-02-implement-the-evidence-led-performance-profile.md) | 1 | L | todo | — | — |
 | 03 | [Extend design-fit with the architecture profile](brief-03-extend-design-fit-with-the-architecture-profile.md) | 1 | M | todo | — | — |
 | 04 | [Calibrate incremental findings and full review cost](brief-04-calibrate-incremental-findings-and-full-review-cost.md) | 2 | L | todo | — | — |
