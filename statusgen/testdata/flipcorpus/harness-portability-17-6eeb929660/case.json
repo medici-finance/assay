@@ -1,0 +1,162 @@
+{
+  "brief": "harness-portability/17",
+  "path": "docs/streams/harness-portability/brief-17-skill-frontmatter-conformance-lint.md",
+  "commit": "6eeb929660c722f3a857ad8938af6d843494b14e",
+  "sha": "3cc6967ba3da",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#5530",
+      "group": 3,
+      "want": "flip",
+      "full_refusal": "lack a passing execution witness",
+      "note": "13/13 PASS with the (<model>, strong tier) qualifier; rows 9, 11 and 12 are hand rows and row 13 a rule-51 row, which the unchanged witness closure reads as could-not-run offline"
+    },
+    {
+      "name": "near-login",
+      "issue": "#5530",
+      "group": 3,
+      "want": "refuse",
+      "refusal": "runner mismatch: rows of the latest PASS name",
+      "note": "a different login on one row",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "| assay-verifier-app[bot] @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:ian) |",
+          "new": "| assay-reviewer-app[bot] @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:ian) |",
+          "all": false
+        }
+      ]
+    },
+    {
+      "name": "near-sha",
+      "issue": "#5530",
+      "group": 3,
+      "want": "refuse",
+      "refusal": "sha mismatch: rows of the latest PASS name",
+      "note": "a different sha on one row",
+      "edits": [
+        {
+          "op": "replace",
+          "old": " @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:ian) |",
+          "new": " @ 3cc6967ba3db (claude-opus-5-5, strong tier) (on-behalf-of human:ian) |",
+          "all": false
+        }
+      ]
+    },
+    {
+      "name": "near-principal",
+      "issue": "#5530",
+      "group": 3,
+      "want": "refuse",
+      "refusal": "runner mismatch: rows of the latest PASS read",
+      "note": "a different on-behalf-of principal on one row",
+      "edits": [
+        {
+          "op": "replace",
+          "old": " @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:ian) |",
+          "new": " @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:alex) |",
+          "all": false
+        }
+      ]
+    },
+    {
+      "name": "near-dirty",
+      "issue": "#5530",
+      "group": 3,
+      "want": "refuse",
+      "refusal": "runner mismatch: rows of the latest PASS read",
+      "note": "a +dirty tree suffix against bare",
+      "edits": [
+        {
+          "op": "replace",
+          "old": " @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:ian) |",
+          "new": " @ 3cc6967ba3da+dirty (claude-opus-5-5, strong tier) (on-behalf-of human:ian) |",
+          "all": false
+        }
+      ]
+    },
+    {
+      "name": "near-identity-source",
+      "issue": "#5530",
+      "group": 3,
+      "want": "refuse",
+      "refusal": "record identity sources",
+      "note": "an identity source contradicting the forge-identity rows",
+      "edits": [
+        {
+          "op": "replace",
+          "old": " @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:ian) |",
+          "new": " @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:ian) (git-config) |",
+          "all": false
+        }
+      ]
+    },
+    {
+      "name": "near-unwritten-qualifier",
+      "issue": "#5530",
+      "group": 3,
+      "want": "refuse",
+      "refusal": "runner mismatch: rows of the latest PASS read",
+      "note": "a qualifier no writer emits",
+      "edits": [
+        {
+          "op": "replace",
+          "old": " @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:ian) |",
+          "new": " @ 3cc6967ba3da (claude-opus-5-5, strong tier, re-run after fix) (on-behalf-of human:ian) |",
+          "all": false
+        }
+      ]
+    },
+    {
+      "name": "near-unknown-tier",
+      "issue": "#5530",
+      "group": 3,
+      "want": "refuse",
+      "refusal": "runner mismatch: rows of the latest PASS read",
+      "note": "a tier word outside the exec-tier vocabulary",
+      "edits": [
+        {
+          "op": "replace",
+          "old": " @ 3cc6967ba3da (claude-opus-5-5, strong tier) (on-behalf-of human:ian) |",
+          "new": " @ 3cc6967ba3da (claude-opus-5-5, ultra tier) (on-behalf-of human:ian) |",
+          "all": false
+        }
+      ]
+    },
+    {
+      "name": "near-implementer",
+      "issue": "#5530",
+      "group": 3,
+      "want": "refuse",
+      "refusal": "runner mismatch",
+      "note": "every Runner cell names the implementer App: the verifier's expected identity is not the run's",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "assay-verifier-app[bot] @",
+          "new": "assay-worker-app[bot] @",
+          "all": true
+        }
+      ]
+    },
+    {
+      "name": "plant-any-tier",
+      "issue": "#5530",
+      "group": 3,
+      "want": "flip",
+      "plant": true,
+      "full_refusal": "lack a passing execution witness",
+      "note": "planted wording: every tier word of the exec-tier vocabulary parses",
+      "edits": [
+        {
+          "op": "replace",
+          "old": "(claude-opus-5-5, strong tier)",
+          "new": "(claude-opus-5-5, any tier)",
+          "all": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "brief": "graph-execution/29",
+  "path": "docs/streams/graph-execution/brief-29-verifier-regression-floor.md",
+  "commit": "02dd0094f9db91d5ae2befd8eacbbf2581ba8568",
+  "sha": "0c292571a3e0",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#4721",
+      "group": 1,
+      "want": "flip",
+      "note": "supplemental mutation prose"
+    }
+  ]
+}
