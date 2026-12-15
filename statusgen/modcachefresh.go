@@ -61,11 +61,16 @@ const moduleCachePrefix = "Module-Cache: "
 
 // receiptModuleCache is the open step's module cache, as the receipt records
 // it: the cache's tree digest (homeTreeDigest) and the roots it was downloaded
-// for.
+// for. Base and BaseRoots are set when the open step also downloaded the
+// fail-first base commit's requirements (#8409): the full base commit and the
+// manifest roots present at it, so a container --fail-first run can refuse a
+// base other than the one whose modules the cache holds.
 type receiptModuleCache struct {
 	Digest      string              `json:"digest"`
 	Roots       []string            `json:"roots"`
 	PublicAssay *receiptPublicAssay `json:"public_assay,omitempty"`
+	Base        string              `json:"base,omitempty"`
+	BaseRoots   []string            `json:"base_roots,omitempty"`
 }
 
 // goModDownload runs `go mod download` in dir under exactly env. A var so tests
@@ -214,7 +219,58 @@ func matchModulePattern(pattern, path string) bool {
 // Assay owner also needs it, so its Assay requirements now cost one
 // unauthenticated GET and refuse when that GET fails. No request is made until
 // all paths pass the local screen. owners are lower-case forge owners.
-func moduleEgressProblem(home string, roots, owners []string, env []string, stdout io.Writer) (*receiptPublicAssay, error) {
+//
+// A fail-first base tree (#8409) is screened here as well, before the proof:
+// every path it could request must pass the same screen, and every public
+// Assay binding it carries must be one the head binds exactly, since only the
+// head's bindings are proven. So a refused base path, or a base binding the
+// head does not carry, refuses with nothing sent.
+func moduleEgressProblem(home string, roots, owners []string, env []string, stdout io.Writer, base ...egressBase) (*receiptPublicAssay, error) {
+	bindings, err := moduleEgressScreen(home, roots, owners, env)
+	if err != nil {
+		return nil, err
+	}
+	var baseBindings []publicAssayModule
+	for _, b := range base {
+		got, err := moduleEgressScreen(b.tree, b.roots, owners, env)
+		if err != nil {
+			return nil, fmt.Errorf("fail-first base %s: %w", ffShort(b.commit), err)
+		}
+		if missing := unprovenBaseBindings(got, bindings); len(missing) > 0 {
+			return nil, fmt.Errorf("could-not-check — the fail-first base %s requires public Assay module versions the head does not bind (%s); nothing was sent to the proxy", ffShort(b.commit), strings.Join(missing, ", "))
+		}
+		baseBindings = append(baseBindings, got...)
+	}
+	if len(bindings) == 0 {
+		return nil, nil
+	}
+	proof, err := provePublicAssay(bindings, stdout)
+	if err != nil {
+		return nil, err
+	}
+	// The proof binds the head's modules; a base binding it does not carry
+	// exactly is refused even here, after the one request, so no base module
+	// is downloaded on a binding the proof never covered.
+	if missing := unprovenBaseBindings(baseBindings, proof.Modules); len(missing) > 0 {
+		return nil, fmt.Errorf("could-not-check — the fail-first base requires public Assay module versions the head's proof does not bind (%s); nothing was sent to the proxy", strings.Join(missing, ", "))
+	}
+	return proof, nil
+}
+
+// egressBase is a fail-first base tree for moduleEgressProblem: the base
+// commit, the scratch tree its go.mod and go.sum files were written to, and
+// the manifest roots present at it.
+type egressBase struct {
+	commit, tree string
+	roots        []string
+}
+
+// moduleEgressScreen is moduleEgressProblem's local screen, which sends
+// nothing: every path the roots could request must pass
+// modulePathEgressProblem, and the public Assay bindings the roots carry are
+// returned for a proof. The fail-first base roots (#8409) are screened here
+// too, before any proof, and their bindings must be ones the head carries.
+func moduleEgressScreen(home string, roots, owners []string, env []string) ([]publicAssayModule, error) {
 	private := operatorPrivateModulePatterns()
 	why := map[string]string{}
 	var bindings []publicAssayModule
@@ -239,10 +295,7 @@ func moduleEgressProblem(home string, roots, owners []string, env []string, stdo
 		bindings = append(bindings, b...)
 	}
 	if len(why) == 0 {
-		if len(bindings) == 0 {
-			return nil, nil
-		}
-		return provePublicAssay(bindings, stdout)
+		return bindings, nil
 	}
 	var bad []string
 	for p, w := range why {
@@ -372,7 +425,16 @@ func moduleCachePathProblem(home, cache string) string {
 // root's go.mod and go.sum must be byte-identical afterwards, so the set
 // downloaded is the one go.sum names. Any failure is returned, and the caller
 // writes no receipt.
-func prepareModuleCache(home, cache string, owners []string, stdout io.Writer) (receiptModuleCache, error) {
+//
+// With base (a full commit the home's git holds, the fail-first base the open
+// step resolved), the same cache also receives the base tree's requirements
+// (#8409): the base's go.mod and go.sum files are read from git into a scratch
+// tree outside the home, every manifest root the base carries is screened the
+// same way (and any public Assay binding it needs must already be in the
+// head's proof, so no second proof is requested), and each is downloaded under
+// the same environment, after the head roots. The receipt records the base
+// and those roots.
+func prepareModuleCache(home, cache string, owners []string, base string, stdout io.Writer) (receiptModuleCache, error) {
 	manifest := filepath.Join(home, filepath.FromSlash(moduleRootsManifest))
 	roots, ok := bakedModuleRoots(manifest)
 	if !ok {
@@ -389,6 +451,9 @@ func prepareModuleCache(home, cache string, owners []string, stdout io.Writer) (
 	if len(owners) == 0 {
 		return receiptModuleCache{}, fmt.Errorf("could-not-check — the check names no repository owner to screen module paths against; nothing was sent to the proxy")
 	}
+	if base != "" && !isObjectID(base) {
+		return receiptModuleCache{}, fmt.Errorf("could-not-check — the fail-first base %q is not a full commit id; nothing was sent to the proxy", base)
+	}
 	scratch, err := os.MkdirTemp("", "verifyrun-moddl-")
 	if err != nil {
 		return receiptModuleCache{}, err
@@ -404,23 +469,57 @@ func prepareModuleCache(home, cache string, owners []string, stdout io.Writer) (
 	if err != nil {
 		return receiptModuleCache{}, err
 	}
-	proof, err := moduleEgressProblem(screened, roots, owners, env, stdout)
+	// The base tree is a scratch copy of the base commit's go.mod and go.sum
+	// files only, read from git objects; nothing else of the base is needed to
+	// resolve its module graph, and no file of the home is touched. It is
+	// written and screened before the head's proof request (moduleEgressProblem),
+	// so a base the screen refuses sends nothing.
+	var baseTree string
+	var baseRoots []string
+	var baseSnaps map[string][2][]byte
+	var baseScreen []egressBase
+	if base != "" {
+		baseTree = filepath.Join(scratch, "base")
+		if baseRoots, err = materializeBaseModuleFiles(home, base, roots, baseTree); err != nil {
+			return receiptModuleCache{}, err
+		}
+		var baseScreened string
+		if baseSnaps, baseScreened, err = snapshotModuleRoots(baseTree, baseRoots, filepath.Join(scratch, "base-screened")); err != nil {
+			return receiptModuleCache{}, err
+		}
+		baseScreen = append(baseScreen, egressBase{commit: base, tree: baseScreened, roots: baseRoots})
+	}
+	proof, err := moduleEgressProblem(screened, roots, owners, env, stdout, baseScreen...)
 	if err != nil {
 		return receiptModuleCache{}, err
 	}
 	fmt.Fprintf(stdout, "module-download proxy=%s sumdb=%s roots=%s cache=%s\n", moduleDownloadProxy, moduleDownloadSumDB, strings.Join(roots, ","), cache)
+	if base != "" {
+		_, _ = fmt.Fprintf(stdout, "module-download base=%s roots=%s cache=%s\n", base, strings.Join(baseRoots, ","), cache)
+	}
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		return receiptModuleCache{}, err
 	}
+	type job struct {
+		label, dir string
+		snap       [2][]byte
+	}
+	var jobs []job
 	for _, r := range roots {
-		dir := filepath.Join(home, filepath.FromSlash(r))
+		jobs = append(jobs, job{r, filepath.Join(home, filepath.FromSlash(r)), snaps[r]})
+	}
+	for _, r := range baseRoots {
+		jobs = append(jobs, job{r + "@base", filepath.Join(baseTree, filepath.FromSlash(r)), baseSnaps[r]})
+	}
+	for _, j := range jobs {
+		r, dir := j.label, j.dir
 		const maxAttempts = 3
 		for attempt := 1; ; attempt++ {
-			if f := changedModuleRootFile(dir, snaps[r]); f != "" {
+			if f := changedModuleRootFile(dir, j.snap); f != "" {
 				return receiptModuleCache{}, fmt.Errorf("could-not-check — module root %s changed its %s after the egress screen; no receipt was written", r, f)
 			}
 			out, err := goModDownload(dir, env)
-			if f := changedModuleRootFile(dir, snaps[r]); f != "" {
+			if f := changedModuleRootFile(dir, j.snap); f != "" {
 				return receiptModuleCache{}, fmt.Errorf("could-not-check — `go mod download` for %s changed its %s; the download must be bound to the source's go.sum as committed", r, f)
 			}
 			if err == nil {
@@ -437,7 +536,120 @@ func prepareModuleCache(home, cache string, owners []string, stdout io.Writer) (
 	if err != nil {
 		return receiptModuleCache{}, fmt.Errorf("could-not-check — %v", err)
 	}
-	return receiptModuleCache{Digest: digest, Roots: roots, PublicAssay: proof}, nil
+	return receiptModuleCache{Digest: digest, Roots: roots, PublicAssay: proof, Base: base, BaseRoots: baseRoots}, nil
+}
+
+// baseModuleFileLimit bounds one go.mod or go.sum read from the base commit;
+// a larger file refuses rather than being read whole.
+const baseModuleFileLimit = 16 << 20
+
+// baseModuleFiles reads every go.mod and go.sum of base's tree, keyed by
+// home-relative slash path, through the canonical Git reader (gitcore) from
+// the object store, never the working tree. A repository profile the reader
+// does not qualify, a file that is not a regular blob, or one over
+// baseModuleFileLimit refuses: there is no native Git fallback here.
+func baseModuleFiles(home, base string) (map[string][]byte, error) {
+	read := gitCoreForCommits(home, base)
+	if read.err != nil {
+		return nil, read.err
+	}
+	if read.native != "" {
+		return nil, fmt.Errorf("the canonical Git reader does not qualify this repository (%s)", read.native)
+	}
+	entries, err := read.repo.TreeEntries(base, true, false)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for _, e := range entries {
+		rel, ok := strings.CutPrefix(e.Path, read.prefix)
+		if !ok {
+			continue
+		}
+		if b := pathpkg.Base(rel); b != "go.mod" && b != "go.sum" {
+			continue
+		}
+		if e.Mode != "100644" && e.Mode != "100755" {
+			return nil, fmt.Errorf("%s is not a regular file (mode %s)", rel, e.Mode)
+		}
+		content, oversized, err := read.repo.FileAtBounded(base, e.Path, baseModuleFileLimit)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %v", rel, err)
+		}
+		if oversized {
+			return nil, fmt.Errorf("%s is larger than %d bytes", rel, baseModuleFileLimit)
+		}
+		files[rel] = []byte(content)
+	}
+	return files, nil
+}
+
+// materializeBaseModuleFiles writes every go.mod and go.sum of base's tree
+// under dst at the same paths (so a root's directory replacements resolve as
+// they do in the base) and returns the manifest roots that carry a go.mod at
+// base, in manifest order. A base carrying none of them refuses.
+func materializeBaseModuleFiles(home, base string, roots []string, dst string) ([]string, error) {
+	files, err := baseModuleFiles(home, base)
+	if err != nil {
+		return nil, fmt.Errorf("could-not-check — the fail-first base %s cannot be read from the home's git (%v); nothing was sent to the proxy", ffShort(base), err)
+	}
+	held := map[string]bool{}
+	names := make([]string, 0, len(files))
+	for f := range files {
+		names = append(names, f)
+	}
+	sort.Strings(names)
+	for _, f := range names {
+		if !filepath.IsLocal(filepath.FromSlash(f)) {
+			return nil, fmt.Errorf("could-not-check — the fail-first base %s lists %q, which is not a tree-relative path", ffShort(base), f)
+		}
+		b := files[f]
+		out := filepath.Join(dst, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(out, b, 0o600); err != nil {
+			return nil, err
+		}
+		held[f] = true
+	}
+	var at []string
+	for _, r := range roots {
+		if held[pathpkg.Join(r, "go.mod")] {
+			if !held[pathpkg.Join(r, "go.sum")] {
+				// A root with no dependencies may carry no go.sum; the
+				// download is still bound to an empty one.
+				if err := os.WriteFile(filepath.Join(dst, filepath.FromSlash(r), "go.sum"), nil, 0o600); err != nil {
+					return nil, err
+				}
+			}
+			at = append(at, r)
+		}
+	}
+	if len(at) == 0 {
+		return nil, fmt.Errorf("could-not-check — the fail-first base %s carries none of the module roots %s lists, so there is nothing of it to download", ffShort(base), moduleRootsManifest)
+	}
+	return at, nil
+}
+
+// unprovenBaseBindings is each base public Assay binding (path, version and
+// both checksums) that head does not carry exactly, as path@version.
+func unprovenBaseBindings(base, head []publicAssayModule) []string {
+	var missing []string
+	for _, b := range base {
+		found := false
+		for _, m := range head {
+			if m.Path == b.Path && m.Version == b.Version && m.Sum == b.Sum && m.GoModSum == b.GoModSum {
+				found = true
+				break
+			}
+		}
+		if !found {
+			missing = append(missing, b.Path+"@"+b.Version)
+		}
+	}
+	sort.Strings(missing)
+	return slices.Compact(missing)
 }
 
 // Retrying is safe only within this invocation's fresh cache. A failed run
@@ -622,6 +834,19 @@ func receiptModuleCacheProblem(mc *receiptModuleCache) error {
 	for _, r := range mc.Roots {
 		if !filepath.IsLocal(r) {
 			return fmt.Errorf("the receipt's module cache names %q, which is not a home-relative module root", r)
+		}
+	}
+	switch {
+	case mc.Base == "" && len(mc.BaseRoots) > 0:
+		return fmt.Errorf("the receipt's module cache names base roots but no base commit")
+	case mc.Base != "" && !isObjectID(mc.Base):
+		return fmt.Errorf("the receipt's module cache base %q is not a full commit id", mc.Base)
+	case mc.Base != "" && len(mc.BaseRoots) == 0:
+		return fmt.Errorf("the receipt's module cache names a base commit but no base root")
+	}
+	for _, r := range mc.BaseRoots {
+		if !slices.Contains(mc.Roots, r) {
+			return fmt.Errorf("the receipt's module cache base root %q is not one of its roots", r)
 		}
 	}
 	return nil

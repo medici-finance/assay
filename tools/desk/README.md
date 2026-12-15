@@ -4082,7 +4082,7 @@ A pinned install is the only supported way to run desk tools. When a fix has mer
 tool locally, for a few days, without touching the pinned install or the release path:
 
 ```bash
-cellctl hotfix install deskboard --source <40-hex sha> --dry-run   # no sudo: only decides the source rule
+cellctl hotfix install deskboard --source <40-hex sha> --dry-run   # no sudo (refused as root): source rule + full eligibility diff vs the pin; no build
 sudo cellctl hotfix install deskboard --source <40-hex sha> [--ttl 72h] [--ack "<why>"]
 cellctl hotfix status                                              # each entry and whether it is valid
 sudo cellctl hotfix clear [<tool>...]
@@ -4183,7 +4183,7 @@ one urgent fix, in this order:
 2. **Optional: bridge one machine with the overlay** while the release is cut:
 
    ```bash
-   cellctl hotfix install <tool> --source <40-hex merged sha> --dry-run   # decides the source rule only
+   cellctl hotfix install <tool> --source <40-hex merged sha> --dry-run   # no sudo: source rule + eligibility vs the pin; builds nothing
    sudo cellctl hotfix install <tool> --source <40-hex merged sha>
    ```
 
