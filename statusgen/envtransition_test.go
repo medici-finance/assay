@@ -114,6 +114,9 @@ func TestEnvOnlyTransition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains("\n"+ev+"\n", "\nAcceptance-Changes: 1=Env\n") {
+		t.Fatal("missing Env-only receipt for row 1")
+	}
 	rows := parseEvidenceRows(ev)
 	for _, id := range []string{"1", "2", "3"} {
 		if len(rows[id]) != 1 || witnessCommandOf(rows[id][0].Text) != "true" {
@@ -223,6 +226,9 @@ func TestEnvColumnAdded(t *testing.T) {
 		p, why := f.plan(t)
 		if why != "" {
 			t.Fatal(why)
+		}
+		if p.Changes != "1=Env,2=Env" {
+			t.Fatalf("changes %q, want 1=Env,2=Env", p.Changes)
 		}
 		if got := envRowsOf(p.Verify); !reflect.DeepEqual(got, map[string]string{"1": envService, "2": "host", "3": ""}) {
 			t.Fatalf("effective Env cells %v", got)
@@ -448,4 +454,25 @@ func TestEnvChainOrdering(t *testing.T) {
 		}, "1:Env")
 		f.refuse(t, "human approval omits a changed Env: row 2", false)
 	})
+}
+
+// regression: #8669
+func TestAcceptanceChangesEnv(t *testing.T) {
+	// Each column can change in a separate link. The receipt summarizes
+	// net changes in table order, including only rows with revisions.
+	revisions := map[string]string{"1": "rev1", "2": "rev2"}
+	// Row 1 changed command and Env, row 2 only Env. Row 3 has no revision.
+	effective := strings.ReplaceAll(envTable, " | host |", " | "+envService+" |")
+	effective = strings.Replace(effective, "host:runner", "host", 1)
+	effective = strings.Replace(effective, "`true`", "`true && true`", 1)
+	if got := acceptanceChanges(envTable, effective, revisions); got != "1=Command+Env,2=Env" {
+		t.Fatalf("changes %q, want 1=Command+Env,2=Env", got)
+	}
+	effective = strings.Replace(effective, "exit 0", "exit 0 and checked", 1)
+	if got := acceptanceChanges(envTable, effective, revisions); got != "1=Command+Expect+Env,2=Env" {
+		t.Fatalf("changes %q, want 1=Command+Expect+Env,2=Env", got)
+	}
+	if got := acceptanceChanges(envTable, envTable, revisions); got != "" {
+		t.Fatalf("reverted changes still in receipt: %q", got)
+	}
 }

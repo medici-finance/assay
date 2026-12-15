@@ -507,7 +507,7 @@ Env on an unnamed row, but `statusgen --lint` refuses one on a `check` or
 `check:cluster` row once the column exists, so the link that adds the column must
 name every env-bound row. An `Env` link earns no
 credit: every original row still needs a fresh witness at or after the final
-amendment. The receipt below names no `Env` token.
+amendment. The receipt below names each net Env change as `Env`.
 
 Every first-parent Verify or version change from delivery through HEAD must be
 exactly one ordered amendment, with one exception, the byte-identical round trip
@@ -544,8 +544,12 @@ It deliberately retains the complete walk rather than applying path-history
 simplification that could omit an acceptance edit.
 
 The same protected planner produces one effective table, per-row last approved
-amendment revisions, and one net `Acceptance-Changes:` receipt. Its tokens are
-`ID=Command`, `ID=Expect`, and `ID=Command+Expect`. Every original row needs a fresh
+amendment revisions, and one net `Acceptance-Changes:` receipt. Each changed row
+appears once in table order, with changed columns joined by `+` in the order
+`Command`, `Expect`, `Env`. For example, `1=Env,2=Command+Env` records a change
+to row 1's environment and separate changes to row 2's command and environment.
+Combined receipt entries do not authorize combined changes in a single link.
+Columns restored to their original value are omitted. Every original row needs a fresh
 witness at or after the final amendment. This shape is also the integration contract
 for the closed container-netns transition bracket; the host owns all approval reads.
 Verify-desk drafts each link's payload for the driver, never posts an approval, and
