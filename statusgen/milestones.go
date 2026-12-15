@@ -601,6 +601,21 @@ func milestoneStrings(v any) ([]string, bool) {
 	return out, true
 }
 
+// graphRoots lists the alias registry's roots in repository order; an alias
+// with no cell of its own is in the registry's cell.
+func graphRoots(reg *graphRepos) []workref.Root {
+	var roots []workref.Root
+	for alias, e := range reg.Aliases {
+		cell := e.Cell
+		if cell == "" {
+			cell = reg.Cell
+		}
+		roots = append(roots, workref.Root{Cell: cell, Repo: alias})
+	}
+	sort.Slice(roots, func(i, j int) bool { return roots[i].Repo < roots[j].Repo })
+	return roots
+}
+
 // milestoneOwner derives the canonical owning context and the workref registry
 // from the existing graph alias registry. The self alias is the registry's
 // explicit `self:` key or its single published alias; anything else is unknown.
@@ -608,20 +623,13 @@ func milestoneOwner(reg *graphRepos) (*workref.Context, workref.Registry, string
 	if reg == nil {
 		return nil, workref.Registry{}, "no docs/streams/graph-repos.yaml alias registry"
 	}
-	var roots []workref.Root
 	var published []string
 	for alias, e := range reg.Aliases {
-		cell := e.Cell
-		if cell == "" {
-			cell = reg.Cell
-		}
-		roots = append(roots, workref.Root{Cell: cell, Repo: alias})
 		if !e.Unpublished {
 			published = append(published, alias)
 		}
 	}
-	sort.Slice(roots, func(i, j int) bool { return roots[i].Repo < roots[j].Repo })
-	registry, err := workref.NewRegistry(roots, nil)
+	registry, err := workref.NewRegistry(graphRoots(reg), nil)
 	if err != nil {
 		return nil, workref.Registry{}, "alias registry: " + err.Error()
 	}

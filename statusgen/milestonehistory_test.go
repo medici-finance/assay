@@ -198,6 +198,10 @@ func TestMilestoneHistory(t *testing.T) {
 	if !reflect.DeepEqual(joinHistoryIdentity(mhHistory(), nil), mhHistory()) {
 		t.Fatal("with no identity adapter the rows must be unchanged")
 	}
+	// The alias-keyed flow readers see the renamed brief as one trajectory.
+	if got := briefHistory(joinedRows, "delivery/13"); len(got) != 2 {
+		t.Fatalf("flow reader sees %d rows for the renamed brief, want 2", len(got))
+	}
 
 	// Counts at each point use the membership in force at that point.
 	pts, err := MilestoneHistoryCounts(HistoryCountInput{TZ: "Europe/Amsterdam", AsOf: mhTime("2026-07-12T15:00:00Z"), Milestones: []string{mhRef}, Membership: recs, History: mhHistory(), Identities: ids})
@@ -437,5 +441,64 @@ func TestMilestoneImportExport(t *testing.T) {
 	}
 	if p := mhPoint(t, pts, "2026-07-09 UTC"); p.Counts == nil || p.Counts.TotalWork != 3 {
 		t.Fatalf("07-09: %+v", p)
+	}
+}
+
+// regression: milestone-support/12 — the board historian's own log is a fixed
+// point: every row keeps its spelling, so existing fact ids and the flow
+// readers' output do not change.
+func TestMilestoneHistoryRealLog(t *testing.T) {
+	entries, err := LoadHistory(historyAbsPath(".."))
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("historian log not readable: %v", err)
+	}
+	ids := treeIdentities("..")
+	if ids == nil {
+		t.Fatal("the tree's identity adapter could not be built")
+	}
+	for _, e := range entries {
+		if got, err := ids.compatAlias(e.Brief); err != nil || got != e.Brief {
+			t.Fatalf("historian spelling %q projects to %q (%v)", e.Brief, got, err)
+		}
+	}
+	joined, err := flowHistory("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(joined, entries) {
+		t.Fatal("no rename source exists: the flow readers' history must equal the log")
+	}
+}
+
+// regression: milestone-support/12 — the flow readers' history read joins each
+// row to its brief identity, so two spellings of one brief are one trajectory.
+func TestMilestoneFlowJoin(t *testing.T) {
+	root := t.TempDir()
+	streams := filepath.Join(root, "docs", "streams")
+	brief := filepath.Join("milestone-support", "brief-12-preserve-milestone-scope-and-identity-in-history-and-exports.md")
+	for _, rel := range []string{"graph-repos.yaml", brief} {
+		raw, err := os.ReadFile(filepath.Join("..", "docs", "streams", rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(streams, rel)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(streams, rel), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log := `{"ts":"2026-07-01T00:00:00Z","brief":"milestone-support/12","from":"","to":"todo","sha":"` + strings.Repeat("a", 40) + `"}
+{"ts":"2026-07-02T00:00:00Z","brief":"assay:assay:milestone-support:12","from":"todo","to":"in-progress","sha":"` + strings.Repeat("b", 40) + `"}
+`
+	if err := os.WriteFile(historyAbsPath(root), []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := flowHistory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := briefHistory(rows, "milestone-support/12"); len(got) != 2 {
+		t.Fatalf("flow reader sees %d rows for one brief under two spellings, want 2: %+v", len(got), rows)
 	}
 }

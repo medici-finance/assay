@@ -180,6 +180,38 @@ func joinHistoryIdentity(entries []HistoryEntry, ids *briefIdentities) []History
 	return out
 }
 
+// treeIdentities builds the identity adapter for a repository tree: its own
+// context and roots from the graph alias registry, and the reviewed bindings
+// from its brief files. It returns nil when any of them cannot be read.
+func treeIdentities(root string) *briefIdentities {
+	reg, _, err := loadGraphRepos(root)
+	if err != nil {
+		return nil
+	}
+	owner, _, why := milestoneOwner(reg)
+	if why != "" {
+		return nil
+	}
+	ids, err := newBriefIdentities(owner, graphRoots(reg), briefBindingsFromTree(root, *owner), nil)
+	if err != nil {
+		return nil
+	}
+	return ids
+}
+
+// flowHistory is the history read of the alias-keyed flow readers (flow.go,
+// briefflow.go): the historian log with each row joined to its brief's latest
+// locator (spec brief-flow-event-v1 §4.1). When the tree's identities cannot
+// be built, the rows are returned unchanged, as those readers read them
+// before the join.
+func flowHistory(root string) ([]HistoryEntry, error) {
+	entries, err := LoadHistory(historyAbsPath(root))
+	if err != nil {
+		return nil, err
+	}
+	return joinHistoryIdentity(entries, treeIdentities(root)), nil // flow-join
+}
+
 // Membership records -------------------------------------------------------
 
 const (
