@@ -145,7 +145,11 @@ type flipHeldRow struct {
 // flipRunHeld reads the hold state of the credited run (layer 2): every data
 // row keyed to a Verify row of verify, in every table in run whose header has a
 // Result column. A row keyed to no Verify row (a supplemental reading such as
-// S1) earns no credit, so it decides nothing either. A struck row is void. A
+// S1) earns no credit, so it decides nothing either. A row's key is read as
+// the witness reader (parseEvidenceRows) reads it: from the header's row-key
+// column (flipRowKeyCols) wherever it sits, normalised by
+// briefdoc.NormalizeRowID; a table with no such column keys on its first
+// cell, normalised the same way. A struck row is void. A
 // witness row's state is witnessStateOf; any other row's Result cell is read
 // by header position, counted from the right when an unescaped pipe widened
 // the row. It returns the first row that holds or reads no known token.
@@ -155,7 +159,7 @@ func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 		ids[r.ID] = true
 	}
 	lines := strings.Split(run, "\n")
-	width, result := 0, -1
+	width, result, keyCol := 0, -1, -1
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
 		if !strings.HasPrefix(line, "|") {
@@ -167,10 +171,14 @@ func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 		}
 		if i+1 < len(lines) && separatorRowRe.MatchString(strings.Trim(strings.TrimSpace(lines[i+1]), "|")) {
 			hdr := briefdoc.SplitRowEscaped(line)
-			width, result = len(hdr), -1
+			width, result, keyCol = len(hdr), -1, -1
 			for j, c := range hdr {
-				if strings.EqualFold(strings.TrimSpace(c), "result") {
+				name := strings.ToLower(strings.TrimSpace(c))
+				switch {
+				case name == "result":
 					result = j
+				case flipRowKeyCols[name]:
+					keyCol = j
 				}
 			}
 			i++
@@ -184,7 +192,7 @@ func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 		if len(cells) == 0 || strings.Trim(strings.Join(cells, ""), " -") == "" {
 			continue // a struck or empty row
 		}
-		key := strings.Trim(strings.TrimSpace(cells[0]), "*`")
+		key := flipRowKey(cells, keyCol)
 		if !ids[key] {
 			continue
 		}
@@ -209,6 +217,17 @@ func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 		}
 	}
 	return flipHeldRow{}, false
+}
+
+// flipRowKey is a data row's key for the held layer: the cell under the
+// header's row-key column (keyCol, from flipRowKeyCols), or the first cell
+// when the table has none, normalised by briefdoc.NormalizeRowID exactly as
+// parseEvidenceRows normalises a witness row's key.
+func flipRowKey(cells []string, keyCol int) string {
+	if keyCol >= 0 && keyCol < len(cells) {
+		return briefdoc.NormalizeRowID(cells[keyCol])
+	}
+	return briefdoc.NormalizeRowID(cells[0])
 }
 
 // flipResultToken is a Result cell's leading token, lower-cased, or "".

@@ -62,6 +62,36 @@
           "text": "Row 5 is carried from the earlier run at 9354d68a5d0c, which passed it.\n"
         }
       ]
+    },
+    {
+      "name": "held-key-second-col",
+      "issue": "F-sg49-s-r1-S1",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "held: brief desk-supervision/13: row \"2\"",
+      "note": "a held Result on a row keyed to Verify row 2 in a table whose # column is second: the held layer keys rows by the # column, as the witness reader does",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| Check | # | Result |\n|---|---|---|\n| re-read after the run | 2 | held |\n"
+        }
+      ]
+    },
+    {
+      "name": "held-key-underscore",
+      "issue": "F-sg49-s-r1-S1",
+      "group": 2,
+      "want": "refuse",
+      "refusal": "held: brief desk-supervision/13: row \"2\"",
+      "note": "a held Result on a row whose key is written _2_: the held layer normalises the key as the witness reader does",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "| # | Check | Result |\n|---|---|---|\n| _2_ | re-read after the run | held |\n"
+        }
+      ]
     }
   ]
 }
