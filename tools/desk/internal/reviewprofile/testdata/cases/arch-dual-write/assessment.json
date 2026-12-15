@@ -1,0 +1,64 @@
+{
+  "schema": "review-assessment-v1",
+  "assessmentId": "arch-dual-write.r1",
+  "profile": {"id": "architecture", "version": "1"},
+  "subject": {
+    "repository": "example/ledger-service",
+    "base": "6666666666666666666666666666666666666666",
+    "head": "7777777777777777777777777777777777777777"
+  },
+  "context": {
+    "trigger": "pr",
+    "contractRevision": "cccccccccccccccccccccccccccccccccccccccc",
+    "architectureRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "migrationStage": "dual-write",
+    "manifestDigest": "sha256:4b4098b1f994bf199de125d84d04d2b343add6d838a8bb8eed8734f143c51fcb",
+    "sources": [
+      {"path": "docs/architecture/approved.md", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": "architecture", "freshness": "current"},
+      {"path": "docs/decisions/dual-write.md", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": "context", "freshness": "current"},
+      {"path": "internal/store/writer.go", "revision": "7777777777777777777777777777777777777777", "scope": "changed", "freshness": "current"}
+    ],
+    "unavailable": ["production read-traffic profile"]
+  },
+  "run": {
+    "model": "synthetic-reviewer",
+    "provider": "fixture",
+    "modelVersion": "1",
+    "effort": "standard",
+    "harness": "fixture-harness@1",
+    "prompt": "architecture-profile-prompt@1",
+    "policy": "architecture-policy@1",
+    "router": "fixture-router@1",
+    "workload": "none",
+    "pricing": "none"
+  },
+  "applicability": {"status": "applicable", "reason": "the change writes ledger entries to both stores during migration"},
+  "conclusion": {
+    "value": "preserves",
+    "reasons": ["the duplicate write path is the accepted transitional step and keeps the target direction"]
+  },
+  "observations": [
+    {
+      "id": "o1",
+      "kind": "preserves",
+      "statement": "reads stay on the adapter; only writes are duplicated",
+      "evidence": [{"ref": "internal/store/writer.go:Write", "revision": "7777777777777777777777777777777777777777"}],
+      "missing": []
+    },
+    {
+      "id": "o2",
+      "kind": "transition",
+      "statement": "the second write path is a recorded transitional compromise",
+      "evidence": [{"ref": "docs/decisions/dual-write.md", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],
+      "missing": [],
+      "transition": {
+        "owner": "storage-migration",
+        "removalCondition": "every reader serves from the new store for one release",
+        "decision": "docs/decisions/dual-write.md"
+      }
+    }
+  ],
+  "findings": [],
+  "coverage": {"complete": false, "gaps": ["the rollback path was not exercised"]},
+  "authority": "advisory"
+}

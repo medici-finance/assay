@@ -1,0 +1,80 @@
+{
+  "schema": "review-assessment-v1",
+  "assessmentId": "perf-alloc-regression.r1",
+  "profile": {"id": "performance", "version": "1"},
+  "subject": {
+    "repository": "example/render-service",
+    "base": "1111111111111111111111111111111111111111",
+    "head": "2222222222222222222222222222222222222222"
+  },
+  "context": {
+    "trigger": "pr",
+    "contractRevision": "cccccccccccccccccccccccccccccccccccccccc",
+    "architectureRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "migrationStage": "none",
+    "manifestDigest": "sha256:d09821ee7a10631c286f945652dae6a085de1c25aa9896f29f3c61593c593420",
+    "sources": [
+      {"path": "internal/render/batch.go", "revision": "2222222222222222222222222222222222222222", "scope": "changed", "freshness": "current"},
+      {"path": "spec/render-budget.md", "revision": "cccccccccccccccccccccccccccccccccccccccc", "scope": "contract", "freshness": "current"}
+    ],
+    "unavailable": []
+  },
+  "run": {
+    "model": "synthetic-reviewer",
+    "provider": "fixture",
+    "modelVersion": "1",
+    "effort": "standard",
+    "harness": "fixture-harness@1",
+    "prompt": "performance-profile-prompt@1",
+    "policy": "performance-policy@1",
+    "router": "fixture-router@1",
+    "workload": "render-batch@1",
+    "pricing": "none"
+  },
+  "applicability": {"status": "applicable", "reason": "the change edits the batch render hot path"},
+  "conclusion": {
+    "value": "opportunities-found",
+    "reasons": ["allocations per batch rose past the declared budget and a bounded alternative exists"]
+  },
+  "observations": [
+    {
+      "id": "o1",
+      "kind": "measured-regression",
+      "statement": "median heap allocations per batch rose from 1150 to 1850",
+      "evidence": [
+        {"ref": "render-batch@1 median at base", "revision": "1111111111111111111111111111111111111111"},
+        {"ref": "render-batch@1 median at head", "revision": "2222222222222222222222222222222222222222"}
+      ],
+      "missing": []
+    },
+    {
+      "id": "o2",
+      "kind": "budget-violation",
+      "statement": "the batch allocation budget is exceeded",
+      "evidence": [{"ref": "render-batch@1 median at head", "revision": "2222222222222222222222222222222222222222"}],
+      "missing": [],
+      "budget": {"ref": "spec/render-budget.md#allocations", "unit": "allocs", "limit": 1200, "observed": 1850}
+    },
+    {
+      "id": "o3",
+      "kind": "design-opportunity",
+      "statement": "the per-row buffer is allocated inside the loop",
+      "evidence": [{"ref": "internal/render/batch.go:renderRows", "revision": "2222222222222222222222222222222222222222"}],
+      "missing": [],
+      "alternative": {
+        "description": "allocate one buffer per batch and reset it per row",
+        "costModel": "one allocation per batch instead of one per row",
+        "assumptions": ["rows are rendered sequentially"],
+        "validationPlan": "rerun render-batch@1 and compare medians at the new head"
+      }
+    }
+  ],
+  "findings": [{"lane": "correctness", "id": "perf-batch-alloc", "observation": "o2"}],
+  "coverage": {"complete": true, "gaps": []},
+  "resources": {
+    "tokens": {"state": "observed", "value": 4200, "source": "harness usage report"},
+    "wallMillis": {"state": "unknown", "source": ""},
+    "costMicros": {"state": "not-collected", "source": ""}
+  },
+  "authority": "advisory"
+}

@@ -1,0 +1,24 @@
+{
+  "schema": "review-assessment-packet-v1",
+  "caseId": "arch-dual-write",
+  "profile": {"id": "architecture", "version": "1"},
+  "subject": {
+    "repository": "example/ledger-service",
+    "base": "6666666666666666666666666666666666666666",
+    "head": "7777777777777777777777777777777777777777"
+  },
+  "context": {
+    "trigger": "pr",
+    "contractRevision": "cccccccccccccccccccccccccccccccccccccccc",
+    "architectureRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "migrationStage": "dual-write",
+    "manifestDigest": "sha256:4b4098b1f994bf199de125d84d04d2b343add6d838a8bb8eed8734f143c51fcb",
+    "sources": [
+      {"path": "docs/architecture/approved.md", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": "architecture", "freshness": "current"},
+      {"path": "docs/decisions/dual-write.md", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": "context", "freshness": "current"},
+      {"path": "internal/store/writer.go", "revision": "7777777777777777777777777777777777777777", "scope": "changed", "freshness": "current"}
+    ],
+    "unavailable": ["production read-traffic profile"]
+  },
+  "workload": "none"
+}

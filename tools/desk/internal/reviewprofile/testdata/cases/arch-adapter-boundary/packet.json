@@ -1,0 +1,23 @@
+{
+  "schema": "review-assessment-packet-v1",
+  "caseId": "arch-adapter-boundary",
+  "profile": {"id": "architecture", "version": "1"},
+  "subject": {
+    "repository": "example/ledger-service",
+    "base": "4444444444444444444444444444444444444444",
+    "head": "5555555555555555555555555555555555555555"
+  },
+  "context": {
+    "trigger": "pr",
+    "contractRevision": "cccccccccccccccccccccccccccccccccccccccc",
+    "architectureRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "migrationStage": "none",
+    "manifestDigest": "sha256:148c9caff143c77e7cc706026a08f01ee5552c18ad5ae7c490a95dbf4afa17ed",
+    "sources": [
+      {"path": "docs/architecture/approved.md", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "scope": "architecture", "freshness": "current"},
+      {"path": "internal/store/adapter.go", "revision": "5555555555555555555555555555555555555555", "scope": "changed", "freshness": "current"}
+    ],
+    "unavailable": []
+  },
+  "workload": "none"
+}
