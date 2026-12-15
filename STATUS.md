@@ -144,7 +144,7 @@ _Held by per-stream caps: 9 brief(s) across 2 stream(s) — top: desktools-v2. B
 | milestone-support | 10 — Enforce milestone capabilities at dispatch and pickup [exec:strong] | 6 | 1790 |
 | desk-tools | 60 — Operate is human, and the gate ladder — what an agent fleet owns, what a human owns, and the written condition under which a human gate may ever widen (every threshold recorded as not set) | 1 | 1290 |
 | statusgen | 34 — One owned scratch path for Verify rows [exec:strong] | 1 | 1290 |
-| desk-tools | 65 — Read each Verify row's disposition from a field the verifier tooling writes, not from Evidence prose [exec:strong] | 1 | 1270 |
+| desk-tools | 65 — Read each Verify row's disposition from a field the verifier tooling writes, not from Evidence prose [exec:strong] | 1 | 1280 |
 | statusgen | 45 — Prepare an offline fail-first cache for the selected delivery [exec:strong] | 1 | 1240 |
 | desk-tools | 67 — Pin the verdict transcriber's trust anchors in a committed file [exec:strong] | 1 | 1220 |
 | desk-containers | 40 — Host-surface role secrets — per-role OS identity launch and its verified checks [exec:strong] | 10 | 1180 |
@@ -304,7 +304,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 48 [exec:strong] | implemented | 2270 | 2 | 27d | worker | fix, cite medici-finance/assay#6977 | — | — |
 | intake-class-routing | 04 [exec:strong] | implemented | 2270 | 0 | 27d | worker | fix, cite medici-finance/assay#6099 | — | — |
 | intake-class-routing | 05 | implemented | 2270 | 0 | 27d | worker | fix, cite medici-finance/assay#7068 | — | — |
-| intake-class-routing | 02 [exec:strong] | implemented | 2190 | 0 | 20d | worker | fix, cite medici-finance/assay#7803 | — | — |
+| intake-class-routing | 02 [exec:strong] | implemented | 2200 | 0 | 20d | worker | fix, cite medici-finance/assay#7803 | — | — |
 | desktools-go-git | 05 | implemented | 1790 | 1 | 29d | worker | fix, cite medici-finance/assay#8272 | — | — |
 | desktools-go-git | 06 | verified | 1790 | 1 | 29d | worker | fix, cite medici-finance/assay#2337 | 2026-10-30 assay-verifier-app[bot] @ 40925e8233c8 (forge-identity) | — |
 | desktools-v2 | 19 [exec:strong] | implemented | 1790 | 1 | 29d | worker | fix, cite medici-finance/assay#6811 | — | — |
@@ -312,7 +312,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | windows-port | 15 [exec:strong] | implemented | 1790 | 1 | 29d | worker | fix, cite medici-finance/assay#7770 | — | — |
 | desk-tools | 34 [exec:strong] | implemented | 1730 | 1 | 23d | worker | fix, cite medici-finance/assay#7658 | — | — |
 | desk-tools | 61 [exec:strong] | implemented | 1670 | 1 | 17d | worker | fix, cite medici-finance/assay#6978 | — | — |
-| desktools-v2 | 48 [exec:strong] | implemented | 1510 | 1 | 25h | worker | fix, cite medici-finance/assay#6811 | — | — |
+| desktools-v2 | 48 [exec:strong] | implemented | 1510 | 1 | 26h | worker | fix, cite medici-finance/assay#6811 | — | — |
 | desk-supervision | 08 [exec:strong] | implemented | 1290 | 0 | 29d | worker | fix, cite medici-finance/assay#2816 | — | — |
 | desk-supervision | 36 [exec:strong] | implemented | 1290 | 0 | 29d | worker | fix, cite medici-finance/assay#4823 | — | — |
 | desk-tools | 01 [exec:strong] | implemented | 1290 | 0 | 29d | worker | fix, cite medici-finance/assay#1546 | — | — |
@@ -440,7 +440,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 17 [exec:strong] | implemented | 2290 | 0 | 29d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 14 [exec:strong] | implemented | 2290 | 2 | 29d | verify-desk | triage, then re-bucket | — | — |
 | verifyrun-services | 02 [exec:strong] | implemented | 2080 | 2 | 8d | verify-desk | triage, then re-bucket | — | — |
-| verifyrun-services | 01 [exec:strong] | implemented | 2010 | 2 | 25h | verify-desk | triage, then re-bucket | — | — |
+| verifyrun-services | 01 [exec:strong] | implemented | 2010 | 2 | 26h | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 73 [exec:strong] | implemented | 1620 | 1 | 12d | verify-desk | triage, then re-bucket | — | — |
 | verifyrun-services | 03 [exec:strong] | implemented | 1500 | 1 | 1h | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 59 | implemented | 1290 | 0 | 29d | verify-desk | triage, then re-bucket | — | — |
@@ -450,7 +450,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 30 [exec:strong] | implemented | 1200 | 0 | 20d | verify-desk | dispatch one judge | — | — |
 | desk-tools | 55 [exec:strong] | implemented | 1130 | 0 | 13d | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 53 [exec:strong] | implemented | 1040 | 0 | 4d | verify-desk | dispatch one judge | — | — |
-| desktools-v2 | 83 [exec:strong] | implemented | 1000 | 0 | 1h | verify-desk | triage, then re-bucket | — | — |
+| desktools-v2 | 83 [exec:strong] | implemented | 1000 | 0 | 2h | verify-desk | triage, then re-bucket | — | — |
 
 ### Could-not-check (3)
 
