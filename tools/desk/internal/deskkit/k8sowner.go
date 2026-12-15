@@ -83,7 +83,12 @@ import (
 // scalar); so does a ConfigMap whose new-file hunk lies inside the over-estimated reach
 // of a modification hunk just above it; and editing an EXISTING Secret (its `kind:` line
 // in a modification hunk) beside a new ConfigMap keeps the pre-fix refusal for the whole
-// diff.
+// diff. Those last two costs bind only an unindexed text. On the indexed branch-diff
+// path (ScanDiffSecrets with DiffLineIndex refs) indexedK8sFiles lifts them for a
+// COMPLETE new file: a new ConfigMap beside an edit of an existing Secret, or beside a
+// modification hunk that reaches into it, passes once the new file's own YAML proves its
+// owner. The data in the modification hunk itself is never proven by that path, so a
+// plaintext value written into the existing Secret still refuses.
 type k8sOwnerIndex struct {
 	readings []*k8sReading
 }
@@ -218,6 +223,67 @@ func (r *k8sReading) secretsAccounted(lines []string) bool {
 			}
 			return false
 		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// indexedK8sFiles supplies an independent ownership proof only for complete
+// new files in a Git-indexed diff (#8916). A Secret reference in another
+// file's edit cannot be part of this YAML stream. It still arms the scan,
+// including for data in fragments whose kind is outside the diff.
+// Never infer file boundaries from unindexed prose or from a range alone.
+func indexedK8sFiles(lines []string, refs []DiffLineRef) *k8sOwnerIndex {
+	idx := &k8sOwnerIndex{}
+	if len(lines) != len(refs) || k8sForeignBreak(lines) || k8sForeignEncoding(lines) {
+		return idx
+	}
+	r := &k8sReading{valid: true}
+	for h, ref := range refs {
+		if !ref.newFile || ref.Path == "" || ref.Side != "" {
+			continue
+		}
+		m := reK8sHunkRange.FindStringSubmatch(lines[h])
+		if m == nil || m[0] != lines[h] || m[1] != "0" || m[2] != "0" || m[3] != "1" {
+			continue
+		}
+		n, err := hunkCount(m[4])
+		start := h + 1
+		if err != nil || n < 1 || n > len(lines)-start {
+			continue
+		}
+		end := start + n
+		if !completeAddition(refs[start:end], ref.Path) {
+			continue
+		}
+		next := end
+		if next < len(lines) && lines[next] == `\ No newline at end of file` && refs[next].Side == "" {
+			next++
+		}
+		// The next record must end the diff or start a different file.
+		if next < len(lines) && (next != len(lines)-1 || lines[next] != "") &&
+			(refs[next].Side != "" || refs[next].Path == ref.Path || !reK8sHunkRange.MatchString(lines[next])) {
+			continue
+		}
+		// Parse the actual file bytes, with no second diff-marker stripping.
+		body := lines[start:end]
+		c := parseK8sChunk(body, 0, n)
+		single := k8sReading{chunks: []*k8sChunk{c}}
+		if !c.ok || !single.secretsAccounted(body) {
+			continue
+		}
+		c.start, c.end = start, end
+		c.keys = shiftK8sKeys(c.keys, start)
+		r.chunks = append(r.chunks, c)
+	}
+	idx.readings = append(idx.readings, r)
+	return idx
+}
+
+func completeAddition(refs []DiffLineRef, path string) bool {
+	for i, ref := range refs {
+		if ref.Path != path || ref.Side != DiffSideAdded || ref.FileLine != i+1 {
 			return false
 		}
 	}
