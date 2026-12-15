@@ -1,0 +1,36 @@
+{
+  "envelope": {
+    "schema": "cellmsg-v1",
+    "id": "legacy-accepted",
+    "cell": "cell-a",
+    "from": {
+      "cell": "cell-a",
+      "role": "worker-desk",
+      "app": "legacy-app",
+      "session": "legacy-session"
+    },
+    "to": {
+      "cell": "cell-a",
+      "role": "the-desk"
+    },
+    "verb": "status",
+    "class": "routine",
+    "refs": [
+      "brief:legacy"
+    ],
+    "payload": {
+      "note": "legacy fixture"
+    },
+    "sent": "2026-10-13T09:00:00Z",
+    "sig": {
+      "cell": "cell-a",
+      "role": "worker-desk",
+      "msgId": "legacy-accepted",
+      "nonce": "nonce-legacy-accepted",
+      "issuedAt": "2026-10-13T09:00:00Z",
+      "expiresAt": "2026-10-13T09:05:00Z",
+      "sig": "bGVnYWN5LXNpZ25hdHVyZS1ieXRlcw=="
+    }
+  },
+  "acceptedAt": "2026-10-13T09:00:01Z"
+}
