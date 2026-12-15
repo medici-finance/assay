@@ -249,9 +249,12 @@ func appendLine(root, name, line string) error {
 	if err != nil {
 		return fmt.Errorf("commsqueue: cannot open %s/%s: %w", root, name, err)
 	}
-	defer f.Close()
 	if _, err := f.WriteString(line + "\n"); err != nil {
+		_ = f.Close()
 		return fmt.Errorf("commsqueue: cannot append to %s/%s: %w", root, name, err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("commsqueue: cannot close %s/%s: %w", root, name, err)
 	}
 	return nil
 }
