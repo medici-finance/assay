@@ -20,11 +20,15 @@ accepted:
 **Ruling recorded (2026-12-15): option 1, with C1(a), C2(a) and C3.** The driver ruled on the
 decision issue for brief comms-core/02,
 [#6567](https://github.com/medici-finance/assay/issues/6567), from the driver's own login. The
-ruling comment
-([2026-12-15T03:32:56Z](https://github.com/medici-finance/assay/issues/6567#issuecomment-7722408794))
-reads: `1 — comms-core/02: approve the bounded extraction per issuecomment-7721920321 with
+ruling comment, posted 2026-12-15T21:26:32Z, is:
+
+https://github.com/medici-finance/assay/issues/6567#issuecomment-7750371945
+
+It reads: `comms-core/02: approve the bounded extraction per issuecomment-7721920321 with
 C1(a), C2(a) and C3 as stated. This authorizes the implementation draft PR only; review,
-verification, merge, status and release stay gated.` The record's `date:` is that comment's
+verification, merge, status and release stay gated.` Its last line is
+`Ruling-Subject: assay:assay:comms-core:b-02@1 card=none`. It restates an earlier comment on the
+same issue that carried no `Ruling-Subject:` line. The record's `date:` is that comment's
 posting date (UTC). The comment had not been edited when this record was written.
 
 This record copies that ruling into the register for the lifecycle's design-approval gate

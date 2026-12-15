@@ -11,7 +11,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: "The extraction moves admission, mailbox custody and drain behavior behind one authoritative path. A human confirms that no persisted-state, identity or activation change is hidden in the move."
 design: DR-comms-server-extract
 decision-issue: 6567
-ruling: "https://github.com/medici-finance/assay/issues/6567#issuecomment-7722408794"
+ruling: "https://github.com/medici-finance/assay/issues/6567#issuecomment-7750371945"
 issues: []
 schema: brief-v2
 outcome: none
