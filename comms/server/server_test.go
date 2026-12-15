@@ -192,7 +192,7 @@ func withLegacySig[T any](t *testing.T, path string, env func(*T) *contract.Enve
 	if err := json.Unmarshal(read(t, path), &v); err != nil {
 		t.Fatal(err)
 	}
-	env(&v).Sig.Sig = []byte("legacy-signature-bytes")
+	env(&v).Sig.Sig = []byte("legacy-sig")
 	out, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		t.Fatal(err)

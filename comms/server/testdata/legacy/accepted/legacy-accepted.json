@@ -29,7 +29,7 @@
       "nonce": "nonce-legacy-accepted",
       "issuedAt": "2026-10-13T09:00:00Z",
       "expiresAt": "2026-10-13T09:05:00Z",
-      "sig": "bGVnYWN5LXNpZ25hdHVyZS1ieXRlcw=="
+      "sig": "bGVnYWN5LXNpZw=="
     }
   },
   "acceptedAt": "2026-10-13T09:00:01Z"

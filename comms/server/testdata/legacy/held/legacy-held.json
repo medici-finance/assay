@@ -29,7 +29,7 @@
       "nonce": "nonce-legacy-held",
       "issuedAt": "2026-10-13T09:00:00Z",
       "expiresAt": "2026-10-13T09:05:00Z",
-      "sig": "bGVnYWN5LXNpZ25hdHVyZS1ieXRlcw=="
+      "sig": "bGVnYWN5LXNpZw=="
     }
   },
   "reason": "outbound prose gate: hold-for-human — message held for human review (payload digest sha256:0000)",
