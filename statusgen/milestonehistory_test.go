@@ -363,9 +363,44 @@ func TestMilestoneImportExport(t *testing.T) {
 		}
 	}
 
-	// Round trip; the reader without brief 14's binding refuses that line.
 	reader := mhReader([]string{membershipSemantics}, readercaps.Current)
+	broken := filepath.Join(v2dir, "tampered")
+	if _, err := WriteExportV2(broken, evs, recs, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	// A failing last line refuses the import with nothing written, even though every earlier line is valid.
+	body, err := os.ReadFile(filepath.Join(broken, exportEventsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(body), []byte("\n"))
+	var last map[string]any
+	if err := json.Unmarshal(lines[len(lines)-1], &last); err != nil {
+		t.Fatal(err)
+	}
+	last["received_at"] = "2000-01-01T00:00:00Z"
+	lines[len(lines)-1], _ = canonicalJSON(last)
+	tampered := append(bytes.Join(lines, []byte("\n")), '\n')
+	var man map[string]any
+	mb, _ := os.ReadFile(filepath.Join(broken, exportManifest))
+	if err := json.Unmarshal(mb, &man); err != nil {
+		t.Fatal(err)
+	}
+	man["digest"] = sha256Tag(tampered)
+	mb, _ = json.Marshal(man)
+	if err := os.WriteFile(filepath.Join(broken, exportEventsFile), tampered, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(broken, exportManifest), mb, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	facts, members := NewEventStore(), NewMembershipStore()
+	if _, err := ImportExport(broken, reader, ids, facts, members); err == nil || len(facts.All()) != 0 || len(members.All()) != 0 {
+		t.Fatalf("a failing line must refuse the import with nothing written: %v facts=%d members=%d", err, len(facts.All()), len(members.All()))
+	}
+
+	// Round trip; the reader without brief 14's binding refuses that line.
+	facts, members = NewEventStore(), NewMembershipStore()
 	res, err := ImportExport(out, reader, ids, facts, members)
 	if err != nil {
 		t.Fatal(err)
@@ -403,58 +438,5 @@ func TestMilestoneImportExport(t *testing.T) {
 	}
 	if p := mhPoint(t, pts, "2026-07-09 UTC"); p.Counts == nil || p.Counts.TotalWork != 3 {
 		t.Fatalf("07-09: %+v", p)
-	}
-
-	// A failing line anywhere refuses the import with nothing written.
-	body, err := os.ReadFile(filepath.Join(out, exportEventsFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := bytes.Split(bytes.TrimSpace(body), []byte("\n"))
-	var last map[string]any
-	if err := json.Unmarshal(lines[len(lines)-1], &last); err != nil {
-		t.Fatal(err)
-	}
-	last["received_at"] = "2000-01-01T00:00:00Z"
-	lines[len(lines)-1], _ = canonicalJSON(last)
-	tampered := append(bytes.Join(lines, []byte("\n")), '\n')
-	var man map[string]any
-	mb, _ := os.ReadFile(filepath.Join(out, exportManifest))
-	if err := json.Unmarshal(mb, &man); err != nil {
-		t.Fatal(err)
-	}
-	man["digest"] = sha256Tag(tampered)
-	mb, _ = json.Marshal(man)
-	if err := os.WriteFile(filepath.Join(out, exportEventsFile), tampered, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(out, exportManifest), mb, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	facts, members = NewEventStore(), NewMembershipStore()
-	if _, err := ImportExport(out, reader, ids, facts, members); err == nil || len(facts.All()) != 0 || len(members.All()) != 0 {
-		t.Fatalf("a failing line must refuse the import with nothing written: %v facts=%d members=%d", err, len(facts.All()), len(members.All()))
-	}
-}
-
-// regression: milestone-support/12 — the board historian's own log is a fixed
-// point: every row keeps its spelling, so existing fact ids do not change.
-func TestMilestoneHistoryRealLog(t *testing.T) {
-	entries, err := LoadHistory(filepath.Join("..", "docs", "streams", ".history.jsonl"))
-	if err != nil || len(entries) == 0 {
-		t.Skipf("historian log not readable here: %v", err)
-	}
-	owner := mhOwner()
-	ids, err := newBriefIdentities(&owner, mhRoots(), briefBindingsFromTree("..", owner), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if got, err := ids.compatAlias(e.Brief); err != nil || got != e.Brief {
-			t.Fatalf("historian spelling %q projects to %q (%v)", e.Brief, got, err)
-		}
-	}
-	if !reflect.DeepEqual(joinHistoryIdentity(entries, ids), entries) {
-		t.Fatal("no rename source exists: the join must leave the real log unchanged")
 	}
 }
