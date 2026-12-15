@@ -516,7 +516,7 @@ func acceptanceRecords(repo string, manifest domain.MilestoneManifest, a domain.
 	}
 	ref := manifest.Milestone
 	if res, err := workref.Parse(ref, workref.TypedMilestone); err == nil {
-		ref = res.Identity.String() + "@" + strconv.FormatUint(res.Revision, 10)
+		ref = res.String() + "@" + strconv.FormatUint(res.Revision, 10)
 	}
 	var out []*MembershipRecord
 	for _, h := range a.History {
