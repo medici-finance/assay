@@ -18,10 +18,11 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 	landedStatusgenOnPath(t)
 	for _, tc := range []struct {
 		name, refusal string
-		dryRun        bool
+		dryRun, gated bool
 	}{
 		{name: "record and row in one write"},
 		{name: "dry run", dryRun: true},
+		{name: "dry run on gated main", dryRun: true, gated: true},
 		{name: "mixed conditional write"},
 		{name: "mixed missing host binding", refusal: "latest PASS must name exactly the admitted"},
 		{name: "wrong observation", refusal: "candidate outcome record source_sha"},
@@ -36,6 +37,10 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 				if key, value, ok := strings.Cut(line, "="); ok && strings.HasPrefix(key, "ASSAY_") {
 					t.Setenv(key, value)
 				}
+			}
+			if tc.gated {
+				// regression: dry-run before gateMain — previewed, never refused by the gate.
+				t.Setenv("VERIFIER_MAIN_OK", "")
 			}
 			mixed := strings.HasPrefix(tc.name, "mixed ")
 			var extra []string
@@ -132,6 +137,9 @@ func TestOutcomeRecordWithVerifiedFlip(t *testing.T) {
 				if tc.dryRun {
 					if len(f.writes) != 0 || !strings.Contains(stdout.(*bytes.Buffer).String(), "atomic verified flip and outcome record") {
 						t.Fatalf("wrong dry run: writes=%v stdout=%s", f.writes, stdout)
+					}
+					if tc.gated && !strings.Contains(stdout.(*bytes.Buffer).String(), "a real run would be refused") {
+						t.Fatalf("gated dry run does not say the real run meets the gate: %s", stdout)
 					}
 				} else {
 					if len(f.writes) != 1 {

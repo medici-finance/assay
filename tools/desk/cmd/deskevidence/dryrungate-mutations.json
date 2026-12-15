@@ -1,0 +1,41 @@
+{
+  "test": "go test ./cmd/deskevidence -run 'TestDryRunNotGated|TestRealRunStillGated|TestDryRunBaseNeverWritten|TestGatedNoDraftShape|TestMainBranchRefusedWithoutSanction' -count=1 -timeout=120s",
+  "control": {
+    "name": "CONTROL: the main-branch gate is removed entirely",
+    "file": "cmd/deskevidence/draftroute.go",
+    "old": "\tif !humanGated(branch) || os.Getenv(\"VERIFIER_MAIN_OK\") == \"1\" {",
+    "new": "\tif true {"
+  },
+  "mutations": [
+    {
+      "name": "the defect: a dry run is refused by the gate instead of previewed",
+      "file": "cmd/deskevidence/draftroute.go",
+      "old": "\tif !dryRun {",
+      "new": "\tif true {"
+    },
+    {
+      "name": "planted second site: the caller drops --dry-run before the gate",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "*supersededBy != \"\", *dryRun, ac)",
+      "new": "*supersededBy != \"\", false, ac)"
+    },
+    {
+      "name": "the gate is weakened: a real run passes as if it were a dry run",
+      "file": "cmd/deskevidence/draftroute.go",
+      "old": "\tif !dryRun {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "a gated dry run is no longer wrapped by the write backstop",
+      "file": "cmd/deskevidence/draftroute.go",
+      "old": "\tif !a.draftRoute && !a.gatedDryRun {",
+      "new": "\tif !a.draftRoute {"
+    },
+    {
+      "name": "a gated dry run hides the refusal a real run would meet",
+      "file": "cmd/deskevidence/draftroute.go",
+      "old": "\"dry-run: a real run would be refused: \"+refusal",
+      "new": "\"dry-run\""
+    }
+  ]
+}
