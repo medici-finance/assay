@@ -352,7 +352,7 @@ func scanOutboundField(w OutboundWrite, fd OutboundField, scanners outboundScann
 	if w.Kind == OutboundKindFile {
 		pair = fileReleasePair(w.FileSources[fd.Name])
 	}
-	if err := scanSourceSurface(surface, []byte(text), false, benignShapes, pair); err != nil {
+	if err := scanSourceSurface(surface, []byte(text), false, benignShapes, pair, nil); err != nil {
 		var f *ScanFinding
 		rule, line := RuleSecretPrefix+"unclassified", 1
 		if errors.As(err, &f) && f != nil {

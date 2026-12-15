@@ -46,10 +46,10 @@ func TestPublishedReleasePinSource(t *testing.T) {
 		clean bool
 	}{
 		{"adjacent additions", []DiffLineRef{a, b}, true},
-		{"context and addition", []DiffLineRef{{a.Path, DiffSideContext, a.FileLine}, b}, true},
-		{"removed URL", []DiffLineRef{{a.Path, DiffSideRemoved, a.FileLine}, b}, false},
-		{"different path", []DiffLineRef{{"other.sh", a.Side, a.FileLine}, b}, false},
-		{"gap", []DiffLineRef{a, {b.Path, b.Side, 25}}, false},
+		{"context and addition", []DiffLineRef{{Path: a.Path, Side: DiffSideContext, FileLine: a.FileLine}, b}, true},
+		{"removed URL", []DiffLineRef{{Path: a.Path, Side: DiffSideRemoved, FileLine: a.FileLine}, b}, false},
+		{"different path", []DiffLineRef{{Path: "other.sh", Side: a.Side, FileLine: a.FileLine}, b}, false},
+		{"gap", []DiffLineRef{a, {Path: b.Path, Side: b.Side, FileLine: 25}}, false},
 		{"unplaced", []DiffLineRef{a, {}}, false},
 		{"missing index", nil, false},
 	} {
