@@ -74,10 +74,58 @@ design-fit:
 layering: one new in-package reader (statusgen/flipreader.go) that parses the latest run into typed rows; verifyflip, check-verified and the reconcile fold call it. No new process or trust boundary. The outcome writer keeps its own check and calls the same reader through statusgen (Task 4), so the two tools cannot disagree.
 
 ## Human decision
-<!-- decision-trigger: spec. The executor writes this section at pickup from the design step
-     (Task 1-2), naming the exact Runner forms the grammar admits and the ordering rule chosen,
-     and commits it into this file before implementing. The class decision itself (proceed) is
-     recorded on #8244. -->
+<!-- decision-trigger: spec. Written by the executor at pickup from the design step (Tasks 1-2).
+     The class decision itself (proceed) is recorded on #8244. -->
+The human confirms three choices at sign-off. Each one lists the options, and the first option is
+the default this brief implements.
+
+**D1. Runner forms the grammar admits.** A Runner cell reads
+`<login> @ <sha>[<tree suffix>][ <reads>][ (<qualifier>)]…`. Login, sha (an exact prefix of at
+least the tree-sha length), tree suffix, the on-behalf-of principal and any identity qualifier must
+agree across the run's rows. An identity source may be left out by a row but never contradicted.
+A descriptive qualifier may differ from row to row.
+- **A (default).** The descriptive qualifiers are the closed table in `statusgen/flipreader.go`,
+  which both the writers and the reader use. It holds `model verifier`, `model verifier <model>`,
+  `<model> verifier` and `<model>, <tier> tier`, where `<tier>` is an `exec-tier:` value (`any` or
+  `strong`). Any other parenthesised text is an identity qualifier and must agree exactly. A sha-less
+  cell inside the credited run refuses, as it does today (#4451). A sha-less cell outside the
+  credited run is never read (#7591).
+  Note for the gate: no code writer emits the `<model>, <tier> tier` form today. Verifiers stamp it
+  by hand, and the deskevidence verbs stamp only the principal. The table is therefore the single
+  source, and `runnerVerifierQual` renders the form from it.
+- **B.** No grammar extension. harness-portability/17 (#5530) stays refused until it is re-run with
+  one form throughout.
+- **C.** Treat any parenthesised qualifier as descriptive. Rejected: it lets a contradicting
+  identity through. This is mutant 3 of Task 5.
+
+**D2. Run boundary.**
+- **A (default).** The credited run is the one latestPassSpan and latestPassRunFrom select today: it
+  runs from the verdict before the latest strict PASS, or from the latest entry heading when that
+  reads as one run. The reader reads only that run's tables. Within it, Date/Runner rows come only
+  from tables keyed by a row column (`#`, `item` or `row`). An execution-witness row that the reader
+  does not read as a Date/Runner row refuses, so the run reader and the witness reader agree on
+  which tables are witness tables (#5429). Hold state comes only from Result cells, read as a
+  leading token: `pass`, `fail`, `could-not-run`, `deferred` and `skip` are not holds; `held`,
+  `could-not-check` and `blocked` refuse; any other token refuses as could-not-check. Notes,
+  Observed, Output and prose decide nothing. A `fail` row is left to the witness check, which owns
+  coverage.
+- **B.** Keep today's whole-entry hold scan alongside the Result-cell layer. Rejected by the class
+  decision on #8244, because it keeps every group 1 and group 2 instance refused.
+
+**D3. Ordering rule for the flip and the verified outcome record (#7048, #6734).**
+- **A (default).** The flip and its verified record land together as one paired landing (`deskevidence`
+  with `--outcome-record` and `--flip-verified`, through `verifyflip --plan-outcome`).
+  - verifyflip judges the candidate record from the landing.
+  - A landed record whose source is an ancestor of the credited source is superseded. It is never a
+    revision mismatch. Without a candidate it reads as "no record at the credited source", and that
+    refusal names the paired landing.
+  - Any landed record at the credited source whose outcome is not a pass refuses, as does a
+    candidate whose outcome is not a pass.
+  - `deskevidence` accepts a verified record for an `implemented` brief only inside the paired
+    landing.
+- **B.** Only the newest record at the credited source counts. A later pass record at the same
+  source then supersedes an earlier blocked record there. This is looser than the brief's rule; the
+  gate may choose it if same-source re-runs after an environment block are common.
 
 ## Ground rules
 - NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
