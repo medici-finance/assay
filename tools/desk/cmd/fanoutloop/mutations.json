@@ -8,6 +8,18 @@
   },
   "mutations": [
     {
+      "name": "Use login alone for a typed inbox author (#8809)",
+      "file": "cmd/fanoutloop/inbox.go",
+      "old": "if ii.AuthorID > 0 && deskkit.TrustedAuthorID(ii.Author, ii.AuthorID) {",
+      "new": "if deskkit.TrustedAuthor(ii.Author) {"
+    },
+    {
+      "name": "Allow a missing author ID to use the login fallback (#8809)",
+      "file": "cmd/fanoutloop/inbox.go",
+      "old": "if ii.AuthorID > 0 && deskkit.TrustedAuthorID(ii.Author, ii.AuthorID) {",
+      "new": "if deskkit.TrustedAuthorID(ii.Author, ii.AuthorID) {"
+    },
+    {
       "name": "treat an unreadable origin/main ref as an authoritative EMPTY board \u2014 drop the honest working-tree fallback so a root that was never fetched (or is not a git repo) silently plans zero rows instead of degrading to the working tree with a could-not-check note (#1674); TestReadNextUp_FallsBackToWorkingTreeWhenNoOriginMain must catch it",
       "file": "cmd/fanoutloop/board.go",
       "old": "\tout, err := cmd.Output()\n\tif err != nil {\n\t\treturn \"\", false\n\t}",

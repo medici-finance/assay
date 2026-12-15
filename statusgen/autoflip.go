@@ -458,6 +458,12 @@ type prShape struct {
 	Heads map[string]string
 }
 
+// offDefaultBranch reports whether the PR merged into a base other than the
+// repository's default branch. Both done-path resolvers walk past such a PR
+// (F1 on #1868, #8886); the reconcile's pull-list readers apply the same rule
+// through ghPull.defaultBranchMerge.
+func (s prShape) offDefaultBranch() bool { return s.BaseRef != s.DefaultBranch }
+
 // bulkMigrationDocsPrefix is the path prefix a brief-migration/reformat PR's
 // entire diff stays inside. A PR with at least one file OUTSIDE this prefix
 // touched something a pure brief-file rewrite would not.
@@ -738,6 +744,14 @@ func walkBriefHistory(res modelFlipResult, commits []string, rel, repo string, s
 			cand.Reason = fmt.Sprintf("could not read the diff shape of PR #%d: %v", n, g.shapeErr)
 			return withWalked(cand, walked)
 		}
+		if g.shape.offDefaultBranch() {
+			// The same side-branch rule resolver 1 applies (#8886): a commit on
+			// the default branch can belong to a stacked PR that merged into
+			// another base; that PR's merge is not the delivery.
+			walked = append(walked, fmt.Sprintf("#%d (merged into %q, not the default branch %q — not a delivery)",
+				n, g.shape.BaseRef, g.shape.DefaultBranch))
+			continue
+		}
 		verdict, why := attributeCandidate(g.shape, res.Brief)
 		if verdict == candidateCredit && !tr.files.overlaps(g.shape) {
 			verdict, why = candidateWalkPast, tr.files.missWhy(res.Brief)
@@ -877,7 +891,7 @@ func resolveByTrailer(res modelFlipResult, repo string, bfiles briefFiles, src m
 			t.stop = &stop
 			return t
 		}
-		if g.shape.BaseRef != g.shape.DefaultBranch {
+		if g.shape.offDefaultBranch() {
 			// Merged into a side branch: its code may never have reached the
 			// default branch, so it is not a delivery (F1 on #1868).
 			t.notes = append(t.notes, fmt.Sprintf("#%d (merged into %q, not the default branch %q — not a delivery)",

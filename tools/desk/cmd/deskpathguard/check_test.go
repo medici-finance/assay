@@ -214,7 +214,8 @@ func TestCmdCheckRenamePaths(t *testing.T) {
 		{name: "fixture only", from: fixture, to: "testdata/new"},
 		{name: "ordinary rename", from: note, to: "docs/new.md"},
 		{name: "former brief Verify edit", from: brief, to: note, diff: verifyDiff, wantCalls: 1, protected: brief},
-		{name: "former brief Evidence edit", from: brief, to: note, diff: strings.Replace(verifyDiff, "## Verify", "## Evidence", 1), wantCalls: 1},
+		{name: "former brief Evidence edit", from: brief, to: note, diff: strings.Replace(verifyDiff, "## Verify", "## Evidence", 1), wantCalls: 1, protected: brief},
+		{name: "brief moves without edits", from: brief, to: note, diff: "rename from " + brief + "\nrename to " + note + "\n", wantCalls: 1, protected: brief},
 		{name: "brief only", from: brief, to: "docs/streams/demo/brief-01-new.md", wantCalls: 1},
 		{name: "former brief unreadable", from: brief, to: note, diffErr: errors.New("diff unavailable"), wantCalls: 1},
 	} {
@@ -247,6 +248,52 @@ func TestCmdCheckRenamePaths(t *testing.T) {
 				}
 			} else if !strings.Contains(out, "protected path ("+tc.protected+")") || !strings.Contains(out, gateForcedLine) {
 				t.Fatalf("expected forced gate naming %q, got %s", tc.protected, out)
+			}
+		})
+	}
+}
+
+// regression: #8800
+func TestBriefRenameAttribution(t *testing.T) {
+	const from = "docs/streams/demo/brief-01-café.md"
+	const to = "docs/streams/demo/brief-01-changé.md"
+	const oldQuoted = "docs/streams/demo/brief-01-caf\\303\\251.md"
+	const newQuoted = "docs/streams/demo/brief-01-chang\\303\\251.md"
+	const evidence = "@@ -1 +1 @@ ## Evidence\n-old\n+new\n"
+	const verify = "@@ -1 +1 @@ ## Verify\n-old\n+new\n"
+	for _, tc := range []struct {
+		name, diff string
+		protect    bool
+	}{
+		{"old side", "diff --git a/" + from + " b/other\n" + evidence, false},
+		{"rename from", "rename from " + from + "\n" + evidence, false},
+		{"quoted old side", "diff --git \"a/" + oldQuoted + "\" b/other\n" + evidence, false},
+		{"quoted destination", "diff --git a/other \"b/" + newQuoted + "\"\n" + evidence, false},
+		{"quoted rename", "rename from \"" + oldQuoted + "\"\n" + evidence, false},
+		{"old header", "--- a/" + from + "\n+++ /dev/null\n" + evidence, false},
+		{"destination header", "+++ \"b/" + newQuoted + "\"\n" + evidence, false},
+		{"attributed Verify edit", "rename from " + from + "\n" + verify, true},
+		{"unmatched file", "diff --git a/other b/other\n" + evidence, true},
+		{"missing heading", "rename to " + to + "\n@@ -1 +1 @@\n-old\n+new\n", true},
+		{"second hunk without heading", "rename from " + from + "\n" + evidence +
+			"@@ -50 +50 @@ Some prose line\n-| 1 | old |\n+| 1 | new |\n", true},
+		{"headers inside hunk", "rename to " + to + "\n@@ -1 +1 @@ ## Verify\n--- a/" + from + "\n+++ b/" + to + "\n", true},
+		{"tab after old path", "--- a/" + from + "\t\n" + evidence, false},
+		{"no diff", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fg := &fakeForge{
+				issue: &deskkit.Issue{IsPullRequest: true, Author: deskkit.Account{Login: workerLogin}},
+				files: []deskkit.ChangedFile{{Status: "renamed", PreviousFilename: from, Filename: to}, {Filename: "main.go"}},
+				diff:  tc.diff,
+			}
+			plantCheckWorld(t, fg)
+			var buf bytes.Buffer
+			if err := cmdCheck([]string{fixtureRepo, "42", "--dry-run"}, &buf); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(buf.String(), gateForcedLine) != tc.protect || fg.diffCalls != 1 || len(fg.applied) != 0 {
+				t.Fatalf("want protected=%t with one read and no writes, got %s", tc.protect, buf.String())
 			}
 		})
 	}

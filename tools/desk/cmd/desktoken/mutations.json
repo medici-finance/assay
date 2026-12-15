@@ -316,8 +316,8 @@
     {
       "name": "skip the cache re-check under the GitHub mint lock (a caller that waited on a peer mints again instead of adopting its value, #8792)",
       "file": "internal/credential/github.go",
-      "old": "\t} else if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID); rerr != nil || ok {",
-      "new": "\t} else if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID); false && (rerr != nil || ok) {"
+      "old": "\t} else if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID, req.MinRemaining); rerr != nil || ok {",
+      "new": "\t} else if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID, req.MinRemaining); false && (rerr != nil || ok) {"
     }
   ]
 }

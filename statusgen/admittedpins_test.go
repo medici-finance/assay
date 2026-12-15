@@ -40,15 +40,7 @@ func clearAdmittedRowPins(t *testing.T) {
 // test runs with an admitted Verify row's git config pins set and no forge
 // token variable, the environment a verifier's Verify row gives it.
 func TestFakeGHUnderRowPins(t *testing.T) {
-	for _, kv := range admittedRowEnv(nil) {
-		if key, val, _ := strings.Cut(kv, "="); strings.HasPrefix(key, "GIT_CONFIG_") {
-			t.Setenv(key, val)
-		}
-	}
-	slUnset(t, forgeTokenVars...)
-	if !admittedRowEnvMarked() {
-		t.Fatal("the planted pins do not mark an admitted Verify row; the test checks nothing")
-	}
+	plantAdmittedRowPins(t)
 	root, log := autonomyGHFixture(t, `[{"number":11,"mergedAt":"2026-07-03T12:00:00Z"}]`, goTestLintRollup)
 	since, until := autonomyWindow(t)
 	prs, ok, cause := autonomyGates(root, since, until)
@@ -58,4 +50,41 @@ func TestFakeGHUnderRowPins(t *testing.T) {
 	if lines := gateCalls(t, log); len(lines) != 2 {
 		t.Fatalf("the fake gh was not launched twice: %q", lines)
 	}
+}
+
+// plantAdmittedRowPins sets, for this test only, the git config pins an
+// admitted Verify row carries and unsets every forge token variable: the
+// environment a verifier's Verify row gives a test.
+func plantAdmittedRowPins(t *testing.T) {
+	t.Helper()
+	for _, kv := range admittedRowEnv(nil) {
+		if key, val, _ := strings.Cut(kv, "="); strings.HasPrefix(key, "GIT_CONFIG_") {
+			t.Setenv(key, val)
+		}
+	}
+	slUnset(t, forgeTokenVars...)
+	if !admittedRowEnvMarked() {
+		t.Fatal("the planted pins do not mark an admitted Verify row; the test checks nothing")
+	}
+}
+
+// fakeGHBehindGuard prepares a test whose fake gh is launched through
+// ghGuard: it clears the admitted row pins (clearAdmittedRowPins) and sets a
+// placeholder GH_TOKEN, as the autonomy fixture does, so the fake starts
+// whether or not the test runs inside an admitted Verify row or a verifier
+// worktree. The placeholder is not a credential; the fakes ignore it.
+func fakeGHBehindGuard(t *testing.T) {
+	t.Helper()
+	clearAdmittedRowPins(t)
+	t.Setenv("GH_TOKEN", "fixture-placeholder-not-a-credential")
+}
+
+// regression: #8864
+// TestScanStubsUnderRowPins: the two --scan-issues tests whose failing fake gh
+// is reached through ghGuard still observe that fake, not ghGuard's refusal,
+// when they run with an admitted Verify row's pins set and no token variable.
+func TestScanStubsUnderRowPins(t *testing.T) {
+	plantAdmittedRowPins(t)
+	t.Run("nativeread", TestScanIssueReadUsesNativeForgeNotGH)
+	t.Run("nativetrust", TestScanIssuesTrustAndUnblockReadsUseNativeForgeNotGH)
 }

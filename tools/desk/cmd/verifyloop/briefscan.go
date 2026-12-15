@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/medici-finance/assay/statusgen/evaluation"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
@@ -753,8 +755,29 @@ var onlineLanePhrases = []struct {
 	{"hand-off to the pod", "online"},
 	{"offline→pod", "online"},
 	{"offline->pod", "online"},
+	// A Verify row whose command needs a container registry cannot run offline either.
+	// `crane ` carries its trailing space so a longer word does not match. "registry" alone is
+	// ordinary prose (a plugin registry, a registry file), so only compound phrases that name a
+	// container-registry read are listed. The docker verbs are in onlineLaneWords below.
+	{"crane ", "online"},
+	{"from the registry", "online"},
+	{"registry digest", "online"},
+	{"registry manifest", "online"},
 	{"live session", "live-session"},
 	{"live-session", "live-session"},
+}
+
+// onlineLaneWords extend onlineLanePhrases with phrases that match only as whole words, so
+// "docker pull" does not match "docker pullthrough". These docker verbs always reach a registry.
+// A bare `docker run` is deliberately absent: a local image run with `--network none` or
+// `--pull never` is offline-runnable, and a row that needs a remote image says `docker pull`.
+var onlineLaneWords = []struct {
+	phrase string
+	lane   string
+}{
+	{"docker pull", "online"},
+	{"docker push", "online"},
+	{"docker login", "online"},
 }
 
 // deriveOnlineLane returns the canonical lane if a Verify row's COMMAND cell names an
@@ -766,7 +789,35 @@ func deriveOnlineLane(command string) string {
 			return p.lane
 		}
 	}
+	for _, p := range onlineLaneWords {
+		if containsWholeWords(lc, p.phrase) {
+			return p.lane
+		}
+	}
 	return ""
+}
+
+// containsWholeWords reports whether phrase occurs in s with no word character (letter, digit
+// or underscore) directly before or after it.
+func containsWholeWords(s, phrase string) bool {
+	for from := 0; ; {
+		i := strings.Index(s[from:], phrase)
+		if i < 0 {
+			return false
+		}
+		start := from + i
+		end := start + len(phrase)
+		before, _ := utf8.DecodeLastRuneInString(s[:start])
+		after, _ := utf8.DecodeRuneInString(s[end:])
+		if (start == 0 || !isWordRune(before)) && (end == len(s) || !isWordRune(after)) {
+			return true
+		}
+		from = start + 1
+	}
+}
+
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 // longitudinalPhrases are the substrings in a Verify row's exit criteria that mean the brief can

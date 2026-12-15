@@ -237,7 +237,7 @@ func TestMintLockBusyRefuses(t *testing.T) {
 	cache := filepath.Join(cfg, "worker-token-4242")
 	seedExpiredCache(t, cache)
 	peer := holdMintLock(t, cache)
-	defer peer.Close()
+	defer func() { _ = peer.Close() }()
 
 	req := githubReq(cfg)
 	req.InstallID = "4242"

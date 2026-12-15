@@ -134,6 +134,10 @@ func cmdCheck(args []string, out io.Writer) error {
 			"could-not-check: cannot read %s#%d before evaluating its protected-path touch", req.repo, req.number), ierr)
 	}
 
+	// The file list and diff are read by change number. Spend one metadata
+	// read before either call so an ambiguous comparison can check that
+	// both revisions stayed stable. Clear and exempt cases need no recheck.
+	before := readRevisions(fg, fr, req.number)
 	changed, cerr := fg.ListChangedFiles(fr, req.number)
 	var diffText string
 	if cerr == nil && slices.ContainsFunc(changed, func(f deskkit.ChangedFile) bool {
@@ -142,17 +146,26 @@ func cmdCheck(args []string, out io.Writer) error {
 		diffText, cerr = fg.ChangeDiff(fr, req.number)
 	}
 	var entries []FileEntry
+	var pending []pendingBrief
 	if cerr == nil {
 		for _, f := range changed {
-			// A rename touches both paths. The diff identifies the hunks for
-			// either side by the destination, even when only the source is a brief.
+			// A brief moved out of the tree loses its entire table, even
+			// when the rename has no edited lines. Match either name once.
+			touched := isBriefPath(f.PreviousFilename) && !isBriefPath(f.Filename)
+			if isBriefPath(f.Filename) {
+				impact := verifyDiff(diffText, f.Filename, f.PreviousFilename)
+				if impact == verifyUnclear {
+					pending = append(pending, pendingBrief{len(entries), f.Filename, f.PreviousFilename})
+				}
+				touched = impact != verifyUntouched
+			}
 			for i, path := range []string{f.Filename, f.PreviousFilename} {
 				if path == "" || (i == 1 && path == f.Filename) {
 					continue
 				}
 				entries = append(entries, FileEntry{
 					Path:                 path,
-					VerifySectionTouched: isBriefPath(path) && verifySectionTouched(diffText, f.Filename),
+					VerifySectionTouched: isBriefPath(path) && touched,
 				})
 			}
 		}
@@ -162,16 +175,26 @@ func cmdCheck(args []string, out io.Writer) error {
 	desk, _ := cfg.RoleBotIdentity("desk")
 	verifier, _ := cfg.RoleBotIdentity("verifier")
 
-	res := Evaluate(EvalInput{
+	input := EvalInput{
 		AuthorLogin:    iss.Author.Login,
 		DeskLogins:     desk.AcceptedLogins(),
 		VerifierLogins: verifier.AcceptedLogins(),
 		ExistingLabels: iss.Labels,
 		Files:          entries,
 		DiffReadable:   cerr == nil,
-	})
+	}
+	// Assume uncertain files require review first. Exempt changes need no table reads.
+	res := Evaluate(input)
+	var outcomes []string
+	if res.Label && len(pending) > 0 {
+		outcomes = resolveBriefs(fg, fr, req.number, before, entries, pending)
+		res = Evaluate(input)
+	}
 
 	fmt.Fprintf(out, "deskpathguard: %s#%d state=%s reason=%q\n", req.repo, req.number, res.State, res.Reason)
+	for _, o := range outcomes {
+		_, _ = fmt.Fprintln(out, o) // A diagnostic write must never prevent applying the label.
+	}
 
 	if res.State == stateCouldNotCheck {
 		return deskkit.Unverifiable(fmt.Sprintf(

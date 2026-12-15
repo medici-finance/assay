@@ -324,6 +324,42 @@ func TestContainerNetnsReceipt(t *testing.T) {
 	}
 }
 
+// regression: #8847
+func TestOpenBracketNewReceipt(t *testing.T) {
+	fx := newContainerFixture(t)
+	t.Setenv("DESK_LOOP", "")
+	putFile(t, fx.check, validCheck)
+	if res, diag := captureVerifyrun(t, fx.openArgs()); res.code != verifyrunExitPass {
+		t.Fatalf("open: exit %d stderr %q", res.code, diag)
+	}
+	if _, _, _, err := readBracketReceipt(fx.receipt, fx.home, fx.brief); err != nil {
+		t.Fatalf("fresh receipt: %v", err)
+	}
+	link := fx.receipt + ".link"
+	if err := os.Symlink(fx.receipt, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, out string }{
+		{"existing", fx.receipt},
+		{"linked", link},
+		{"missing parent", filepath.Join(filepath.Dir(fx.receipt), "missing", "receipt.json")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Make a repeated write observable even when two opens share a timestamp.
+			const original = "previous receipt\n"
+			putFile(t, fx.receipt, original)
+			var stdout, stderr strings.Builder
+			code := runOpenBracket(fx.home, fx.brief, tc.out, "", &stdout, &stderr)
+			if code != verifyrunExitCouldNot || stdout.Len() != 0 || !strings.Contains(stderr.String(), tc.out) {
+				t.Errorf("want refusal naming %s, got exit %d stdout %q stderr %q", tc.out, code, stdout.String(), stderr.String())
+			}
+			if getFile(t, fx.receipt) != original {
+				t.Error("previous receipt changed")
+			}
+		})
+	}
+}
+
 // regression: #4071
 // TestCloseBracket: the open step writes a receipt only on an admitted home;
 // the close step appends one Admission-Bracket line only when the host check

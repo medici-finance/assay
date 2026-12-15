@@ -19,10 +19,9 @@
 //
 //	0  checked-clean       — no family flagged and none abstained
 //	3  checked-failed      — at least one family flagged
-//	4  could-not-check     — no flag, but a family could not render a verdict (fail closed)
+//	4  could-not-check     — the desk stopped the scan or a verdict was unavailable
 //
-// This tool performs no outward write and advances no desk flow, so it carries no kill
-// switch: its exit status IS the scan verdict.
+// A stopped scan returns 4 because 3 is reserved for a finding.
 package main
 
 import (
@@ -52,6 +51,7 @@ USAGE:
                     inert data) to this path. For a multi-document directory the renderings
                     are concatenated.
 
+A desk stop returns 4 before reading input or writing a rendering.
 Exit: 0 checked-clean · 3 checked-failed · 4 could-not-check (fail closed).`
 
 // Verdict exit codes — the brief's three-state contract, distinct from the shared desk-tool
@@ -126,6 +126,11 @@ func run(args []string) int {
 	}
 	if input == "" {
 		return usageErr("--input is required")
+	}
+
+	if err := deskkit.Guard(); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "deskscanuntrusted: could-not-check: %v\n", err)
+		return exitCNC
 	}
 
 	verdict, err := scanInput(input)

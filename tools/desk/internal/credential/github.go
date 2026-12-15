@@ -99,6 +99,9 @@ type GitHubRequest struct {
 	Fresh bool
 	// PathOnly resolves the cache path and returns it without reading or minting (--ttl).
 	PathOnly bool
+	// MinRemaining is the least life a CACHED token must have left to be reused; with less, a
+	// new one is minted over it. Zero applies only the reuse window and the recorded expiry.
+	MinRemaining time.Duration
 	// BeforeRename is a test seam run between the synced temp write and the publishing
 	// rename of a newly minted token.
 	BeforeRename func()
@@ -263,7 +266,7 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 	// Reuse the cached token while it is inside the reuse window — first WITHOUT the mint lock,
 	// so the common case (a fresh cache) never waits on a peer. --fresh skips reuse entirely.
 	if !req.Fresh {
-		if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID); rerr != nil || ok {
+		if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID, req.MinRemaining); rerr != nil || ok {
 			return cred, detail, ok, rerr
 		}
 	}
@@ -295,7 +298,7 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 		if rmErr := os.Remove(ExpirySidecarPath(tokenPath)); rmErr != nil && !os.IsNotExist(rmErr) {
 			return Credential{}, "", false, unverifiable("cannot remove token .expires sidecar for --fresh: "+ExpirySidecarPath(tokenPath), rmErr)
 		}
-	} else if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID); rerr != nil || ok {
+	} else if cred, detail, ok, rerr := reuseGitHubCache(ad, tokenPath, role, appName, owner, installID, req.MinRemaining); rerr != nil || ok {
 		// RE-CHECK UNDER THE LOCK: a peer that held it may have just minted. Its token is
 		// adopted only through the SAME checks as any reuse — no link, owner-only custody,
 		// inside the reuse window, recorded expiry not past, non-empty.
@@ -350,8 +353,9 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 // reused credential, ok=false (no error) when the caller must mint, or a refusal. Lstat, not
 // Stat: the cache is this provider's own regular file, so a symlink here is refused — never
 // handed out as the role's token, and never written through by the mint. The file must be
-// owner-only, inside the reuse window, before any recorded expiry, and non-empty.
-func reuseGitHubCache(ad Adapters, tokenPath, role, appName, owner, installID string) (Credential, string, bool, error) {
+// owner-only, inside the reuse window, before any recorded expiry, non-empty, and (when
+// minRemaining is set) left with at least that much life.
+func reuseGitHubCache(ad Adapters, tokenPath, role, appName, owner, installID string, minRemaining time.Duration) (Credential, string, bool, error) {
 	_, fi, serr := ad.Custody.Lstat(tokenPath, false)
 	if serr != nil {
 		if ad.Custody.IsLinkRefusal(serr) {
@@ -368,6 +372,10 @@ func reuseGitHubCache(ad Adapters, tokenPath, role, appName, owner, installID st
 	now := ad.Now()
 	age := now.Sub(fi.ModTime())
 	expires, recorded := cachedExpiry(tokenPath, fi.ModTime())
+	// A caller with long work ahead passes over a cache with less life left than it asked for.
+	if minRemaining > 0 && expires.Sub(now) < minRemaining {
+		age = ReuseWindow // treated as past the window: mint over it
+	}
 	if age >= ReuseWindow || (recorded && !now.Before(expires)) {
 		return Credential{}, "", false, nil
 	}
