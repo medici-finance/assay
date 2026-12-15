@@ -176,7 +176,9 @@ node in this order:
 A refusal therefore beats a hold. The gate does not enforce the other lint rules of this
 section at run time: the remedy set and the `refused-paths` floor, the replay fixture, the
 containment, judgement, decision-option and culprit-record rules, effect permissions, and
-the rest of `pattern-signal-input`. For those the lint and review are the only layers.
+the rest of `pattern-signal-input`. For those the lint and review are the only layers. The
+gate also resolves no actor and does not read a node's `role`, so an admit never authorizes
+a person's act at a human decision node.
 
 **Activation.** An activating brief MUST carry its own human gate. Its caller binds
 trigger, ref, liveness, class, culprit class, node, root, pattern and expected digest each
@@ -289,10 +291,13 @@ is an output of the pattern instead: the human decision `file` files a new item 
 the signal to an open one that `confirm` matched. The input's `liveness-check` comes
 before all of this. A runtime evaluates it before it creates an instance, and when the
 check resolves `could-not-check`, because the source has no completed run inside its own
-schedule interval or its run history cannot be read, the instance is held and no node
-runs, `contain` included. A silent source therefore never reads as a quiet one. The
-pattern is inactive like every signal pattern in this version: the file is a reviewed
-definition, and the lint and review of the file are its only enforcement. The lint covers
+schedule interval or its run history cannot be read, the instance is held: no automation
+runs a node of it, `contain` included. As **Liveness** above states, the hold stops the
+calling automation and never a person, who may still contain, file or mitigate by hand. A
+silent source therefore never reads as a quiet one. No activating brief exists for the
+pattern yet, so nothing runs it through the signal gate: the file is a reviewed
+definition, and until a brief activates it the lint and review of the file are its only
+enforcement. The lint covers
 part of it. `pattern-containment-set` holds `contain` to an effect-free human decision,
 `pattern-judgement-no-default` holds the gate-red judgement exit `judge` to a human
 decision with a default, and `pattern-effect-exceeds-role` bounds every node's effects to
