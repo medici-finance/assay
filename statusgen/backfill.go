@@ -75,7 +75,18 @@ type backfillCommit struct {
 // %ct is the committer date, matching gitLastTouch/gitCommitTime elsewhere in
 // this binary. A path with no history returns an empty slice (not an error).
 func streamReadmeCommits(root, rel string) ([]backfillCommit, error) {
-	out, err := exec.Command("git", "-C", root, "log", "--reverse", "--format=%H %ct", "--", rel).Output()
+	return gitPathCommits(root, rel, false)
+}
+
+// gitPathCommits is the commit walker both replays share. firstParent limits
+// the walk to the protected branch's own line (milestone membership history,
+// milestone-support/12); the README backfill keeps its full walk unchanged.
+func gitPathCommits(root, rel string, firstParent bool) ([]backfillCommit, error) {
+	args := []string{"-C", root, "log", "--reverse", "--format=%H %ct"}
+	if firstParent {
+		args = append(args, "--first-parent")
+	}
+	out, err := exec.Command("git", append(args, "--", rel)...).Output()
 	if err != nil {
 		return nil, fmt.Errorf("git log for %s: %w", rel, err)
 	}
