@@ -76,16 +76,19 @@ func rosterCopyPathProblem(home, copyPath string) string {
 
 // renderRosterCopy reads the host roster through the owner-checked loader and
 // renders the copy: the keys statusgen reads, sorted, one KEY=value per line.
+// Its errors name no flag: an admitted host run renders the copy without one
+// (admittedRowRoster), so only the --roster-copy callers (the open step's
+// precheck and writeRosterCopy) prefix the flag's name.
 func renderRosterCopy() ([]byte, []string, error) {
 	vals, path, err := scanReadConfigFile()
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil, fmt.Errorf("could-not-check — --roster-copy: no host roster at %s", path)
+			return nil, nil, fmt.Errorf("could-not-check — no host roster at %s", path)
 		}
-		return nil, nil, fmt.Errorf("--roster-copy: refusing the host roster %s: %v", path, err)
+		return nil, nil, fmt.Errorf("refusing the host roster %s: %v", path, err)
 	}
 	if cfg := scanParseConfig(scanClassWrite, "config file "+path, vals); len(cfg.Problems) > 0 {
-		return nil, nil, fmt.Errorf("--roster-copy: the host roster %s does not load (%s); the container would refuse it too", path, scanProblemText(cfg.Problems, "; "))
+		return nil, nil, fmt.Errorf("the host roster %s does not load (%s), so a row would refuse it too", path, scanProblemText(cfg.Problems, "; "))
 	}
 	kept := map[string]string{}
 	for _, k := range scanRosterReadKeys() {
@@ -102,7 +105,7 @@ func renderRosterCopy() ([]byte, []string, error) {
 	// A value the line format cannot carry back unchanged is refused, never
 	// silently altered.
 	if back := scanParseDotenv(b.String()); !maps.Equal(back, kept) {
-		return nil, nil, fmt.Errorf("--roster-copy: a value in %s does not survive the copy's KEY=value format unchanged", path)
+		return nil, nil, fmt.Errorf("a value in %s does not survive the copy's KEY=value format unchanged", path)
 	}
 	return b.Bytes(), keys, nil
 }
@@ -136,7 +139,7 @@ func rosterDigest(raw []byte) string {
 func writeRosterCopy(copyPath string) (*receiptRoster, error) {
 	raw, keys, err := renderRosterCopy()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("--roster-copy: %w", err)
 	}
 	f, err := os.OpenFile(copyPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
