@@ -35,10 +35,11 @@ type hotfixWorld struct {
 	t                           *testing.T
 	root, overlay, pinned, home string
 	srcDir, sha                 string
+	pinSHA                      string // the commit the forge reports as the pin (base_commit)
+	sources                     int
 	mu                          sync.Mutex
-	mainStatus                  string   // forge answer for main...<sha>
-	pinStatus                   string   // forge answer for <pin>...<sha>
-	pinFiles                    []string // files the forge lists for <pin>...<sha>
+	mainStatus                  string // forge answer for main...<sha>
+	pinStatus                   string // forge answer for <pin>...<sha>
 	compares                    []string
 	builds                      []hotfixBuildSpec
 	now                         time.Time
@@ -79,24 +80,33 @@ func newHotfixWorld(t *testing.T, pin string) *hotfixWorld {
 	write(filepath.Join(w.srcDir, "statusgen", "main.go"), "package main\n")
 	gitIn(t, w.srcDir, "init", "-q", "-b", "main")
 	gitIn(t, w.srcDir, "add", "-A")
-	gitIn(t, w.srcDir, "commit", "-q", "-m", "fixture source")
-	w.sha = gitIn(t, w.srcDir, "rev-parse", "HEAD")
+	gitIn(t, w.srcDir, "commit", "-q", "-m", "fixture pin")
+	w.pinSHA = gitIn(t, w.srcDir, "rev-parse", "HEAD")
+	w.source("tools/desk/cmd/deskboard/main.go")
 
+	// The fake forge answers like the real one: the compare names the pin's commit as
+	// base_commit and lists the changed files, but never more than the real forge's 300.
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.compares = append(w.compares, r.URL.Path)
 		spec := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-		base, _, _ := strings.Cut(spec, "...")
-		status, files := w.mainStatus, []string(nil)
+		base, head, _ := strings.Cut(spec, "...")
+		status, baseSHA, files := w.mainStatus, w.sha, []string(nil)
 		if base != "main" {
-			status, files = w.pinStatus, w.pinFiles
+			status, baseSHA = w.pinStatus, w.pinSHA
+			if out := gitIn(t, w.srcDir, "diff", "--name-only", w.pinSHA, head); out != "" {
+				files = strings.Split(out, "\n")
+			}
+			if len(files) > 300 {
+				files = files[:300]
+			}
 		}
 		var fl []string
 		for _, f := range files {
 			fl = append(fl, fmt.Sprintf(`{"filename":%q}`, f))
 		}
-		fmt.Fprintf(rw, `{"status":%q,"files":[%s]}`, status, strings.Join(fl, ","))
+		fmt.Fprintf(rw, `{"status":%q,"base_commit":{"sha":%q},"files":[%s]}`, status, baseSHA, strings.Join(fl, ","))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -132,6 +142,29 @@ func newHotfixWorld(t *testing.T, pin string) *hotfixWorld {
 	t.Setenv(deskkit.DeskToolsBinEnv, w.pinned)
 	t.Chdir(w.root)
 	return w
+}
+
+// source makes a new source commit over the pin that changes exactly paths, on its own branch,
+// and points w.sha at it.
+func (w *hotfixWorld) source(paths ...string) {
+	w.t.Helper()
+	w.sources++
+	gitIn(w.t, w.srcDir, "checkout", "-q", "-B", fmt.Sprintf("source-%d", w.sources), w.pinSHA)
+	for _, p := range paths {
+		full := filepath.Join(w.srcDir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			w.t.Fatal(err)
+		}
+		f, err := os.OpenFile(full, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		fmt.Fprintf(f, "// source %d\n", w.sources)
+		f.Close()
+	}
+	gitIn(w.t, w.srcDir, "add", "-A")
+	gitIn(w.t, w.srcDir, "commit", "-q", "-m", fmt.Sprintf("fixture source %d", w.sources))
+	w.sha = gitIn(w.t, w.srcDir, "rev-parse", "HEAD")
 }
 
 func (w *hotfixWorld) run(args ...string) (code int, stdout, stderr string) {
@@ -430,7 +463,7 @@ func TestHotfixSourceRule(t *testing.T) {
 func TestHotfixIneligibleSource(t *testing.T) {
 	w := newHotfixWorld(t, hfBase)
 	for _, p := range []string{"migrations/001.sql", "tools/desk/internal/deskkit/pins.go", "tools/desk/internal/deskkit/version.go", "tools/desk/cmd/deskmigrate/main.go"} {
-		w.pinFiles = []string{"tools/desk/cmd/deskboard/main.go", p}
+		w.source("tools/desk/cmd/deskboard/main.go", p)
 		code, _, errs := w.run("install", "deskboard", "--source", w.sha)
 		if code != hotfixExitRefused || !strings.Contains(errs, deskkit.HotfixReasonIneligible) || !strings.Contains(errs, p) {
 			t.Errorf("%s: rc=%d, want hotfix-ineligible naming the path\n%s", p, code, errs)
@@ -439,13 +472,85 @@ func TestHotfixIneligibleSource(t *testing.T) {
 	if len(w.builds) != 0 {
 		t.Error("an ineligible source was built")
 	}
-	w.pinFiles = []string{"tools/desk/cmd/deskboard/main.go"}
+	if _, err := os.Stat(w.overlay); err == nil {
+		t.Error("an ineligible source created the overlay")
+	}
+	w.source("tools/desk/cmd/deskboard/main.go")
 	if code, out, errs := w.run("install", "deskboard", "--source", w.sha); code != 0 {
 		t.Errorf("eligible source: rc=%d\n%s\n%s", code, out, errs)
 	}
 	w.pinStatus = "behind" // a hotfix never rolls a tool back
 	if code, _, errs := w.run("install", "deskboard", "--source", w.sha); code != hotfixExitRefused || !strings.Contains(errs, "not ahead") {
 		t.Errorf("behind the pin: rc=%d\n%s", code, errs)
+	}
+}
+
+// hfManyFiles is n eligible paths under deskboard's own package; they sort before every
+// tools/desk/internal path, so a forge listing capped at 300 shows them first.
+func hfManyFiles(n int) []string {
+	var ps []string
+	for i := 0; i < n; i++ {
+		ps = append(ps, fmt.Sprintf("tools/desk/cmd/deskboard/gen/f%03d.go", i))
+	}
+	return ps
+}
+
+// regression: #8951
+// TestHotfixEligibleOverCap: eligibility is decided from the full pin..source diff of the
+// install's own clone, never the forge's compare listing, which stops at 300 files. A source
+// 320 eligible files past its pin installs; the same source with an ineligible path the capped
+// listing never shows is refused naming that path.
+func TestHotfixEligibleOverCap(t *testing.T) {
+	w := newHotfixWorld(t, hfBase)
+	w.source(hfManyFiles(320)...)
+	if code, out, errs := w.run("install", "deskboard", "--source", w.sha); code != 0 {
+		t.Fatalf("320 eligible files: rc=%d, want an install\n%s\n%s", code, out, errs)
+	}
+	n := len(w.builds)
+	bad := "tools/desk/internal/deskkit/version.go"
+	w.source(append(hfManyFiles(320), bad)...)
+	code, _, errs := w.run("install", "deskboard", "--source", w.sha)
+	if code != hotfixExitRefused || !strings.Contains(errs, deskkit.HotfixReasonIneligible) || !strings.Contains(errs, bad) {
+		t.Errorf("ineligible path past the forge cap: rc=%d, want hotfix-ineligible naming %s\n%s", code, bad, errs)
+	}
+	if len(w.builds) != n {
+		t.Error("a source with an ineligible path past the forge cap was built")
+	}
+}
+
+// regression: #8951
+// TestHotfixDryRunEligibility: --dry-run runs the install's own eligibility check (pin, ahead of
+// the pin, the full changed-file list), so a refusal shows before sudo. It never asks for the
+// invoker, builds, or creates the overlay.
+func TestHotfixDryRunEligibility(t *testing.T) {
+	w := newHotfixWorld(t, hfBase)
+	hotfixWho = func() (hotfixInvoker, error) { return hotfixInvoker{}, fmt.Errorf("must not be asked") }
+	bad := "migrations/0009-x.md"
+	w.source(append(hfManyFiles(320), bad)...)
+	code, out, errs := w.run("install", "deskboard", "--source", w.sha, "--dry-run")
+	if code != hotfixExitRefused || !strings.Contains(errs, deskkit.HotfixReasonIneligible) || !strings.Contains(errs, bad) {
+		t.Errorf("ineligible dry-run: rc=%d, want hotfix-ineligible naming %s\n%s\n%s", code, bad, out, errs)
+	}
+	w.source(hfManyFiles(320)...)
+	if code, out, errs := w.run("install", "deskboard", "--source", w.sha, "--dry-run"); code != 0 || !strings.Contains(out, "eligib") {
+		t.Errorf("eligible dry-run: rc=%d, want 0 naming eligibility\n%s\n%s", code, out, errs)
+	}
+	w.pinStatus = "behind"
+	if code, _, errs := w.run("install", "deskboard", "--source", w.sha, "--dry-run"); code != hotfixExitRefused || !strings.Contains(errs, "not ahead") {
+		t.Errorf("dry-run behind the pin: rc=%d\n%s", code, errs)
+	}
+	w.pinStatus = "ahead"
+	if err := os.Remove(filepath.Join(w.root, ".assay-versions")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := w.run("install", "deskboard", "--source", w.sha, "--dry-run"); code != hotfixExitUnknown || !strings.Contains(errs, "could-not-check") {
+		t.Errorf("dry-run with no pin: rc=%d, want 6\n%s", code, errs)
+	}
+	if len(w.builds) != 0 {
+		t.Errorf("a dry-run built: %d builds", len(w.builds))
+	}
+	if _, err := os.Stat(w.overlay); err == nil {
+		t.Error("a dry-run created the overlay")
 	}
 }
 
@@ -470,11 +575,11 @@ func TestHotfixInstallNeedsSudo(t *testing.T) {
 	}
 }
 
-// Row 24 (offline half): --dry-run decides the source rule against the forge only.
+// Row 24 (offline half): --dry-run decides the source rule against the forge, and eligibility
+// as the install does; it never asks for the invoker and never builds.
 func TestHotfixDryRun(t *testing.T) {
 	w := newHotfixWorld(t, hfBase)
 	hotfixWho = func() (hotfixInvoker, error) { return hotfixInvoker{}, fmt.Errorf("must not be asked") }
-	hotfixCloneURL = func() string { t.Error("dry-run cloned"); return "" }
 	code, out, errs := w.run("install", "deskboard", "--source", w.sha, "--dry-run")
 	if code != 0 || !strings.Contains(out, "dry-run") {
 		t.Fatalf("on main: rc=%d\n%s\n%s", code, out, errs)

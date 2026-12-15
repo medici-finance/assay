@@ -45,8 +45,11 @@ const hotfixUsage = `usage:
 install   clone the public repository at <sha> (a commit already on main), build each <tool> as the
           invoking user with a build environment set from scratch, and install it root-owned into
           the overlay directory with a manifest entry. --ttl defaults to 72h; above the ruled
-          ceiling (168h) it is refused. --dry-run decides the source rule against the forge only:
-          no sudo, no clone, no build.
+          ceiling (168h) it is refused. Eligibility is decided from the full diff between the
+          pin's commit and the source in the install's own clone, never from the forge's file
+          listing (capped at 300 files). --dry-run runs the same source rule and eligibility
+          checks without sudo (refused as root): it clones as the invoking user into a throwaway
+          directory, and never builds or installs.
 status    read-only: each overlay entry and whether it is valid. Exit 0 all valid or none,
           1 any invalid (naming why), 6 could-not-check.
 clear     remove the named entries (all when none is named) and their binaries.
@@ -252,8 +255,11 @@ func parseHotfixInstall(args []string) (hotfixInstallOpts, error) {
 }
 
 // hotfixInstall runs the install verb. The order is the control: every refusal that needs no
-// network or privilege runs first, the source rule before the sudo gate only on --dry-run, and
-// nothing is cloned until the invoker, the pin, the source rule and eligibility all hold.
+// network or privilege runs first, then the sudo gate (skipped only by --dry-run, which refuses
+// root instead), the pin, the source rule, and eligibility. Nothing is cloned until the
+// invoker, the pin, the source rule and the forge's ahead-of-pin answer hold; the clone made
+// for the eligibility diff is the one built, and nothing is built or installed until every
+// changed file is eligible. --dry-run stops there.
 func hotfixInstall(args []string, stdout, stderr io.Writer) int {
 	o, err := parseHotfixInstall(args)
 	if err != nil {
@@ -282,41 +288,69 @@ func hotfixInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cellctl: hotfix install: --ttl %s exceeds the ruled ceiling %s (HotfixMaxTTL)\n", o.ttl, deskkit.HotfixMaxTTL)
 		return hotfixExitRefused
 	}
-	forge := hotfixForge()
+	verb := "cellctl: hotfix install"
+	var inv hotfixInvoker
 	if o.dryRun {
-		if err := forge.CheckSourceOnMain(o.source); err != nil {
-			fmt.Fprintf(stderr, "cellctl: hotfix install --dry-run: %v\n", err)
-			return deskkit.HotfixCodeOf(err)
+		verb += " --dry-run"
+		// The dry run clones as whoever runs it, so it never runs as root: no source is ever
+		// fetched with root privileges.
+		if os.Geteuid() == 0 {
+			fmt.Fprintf(stderr, "%s: run the dry run without sudo: it clones the source as the invoking user\n", verb)
+			return hotfixExitRefused
 		}
-		fmt.Fprintf(stdout, "hotfix dry-run: source %s satisfies the source rule %s (the forge reports main...%s as behind or identical); nothing was cloned, built or installed\n",
-			o.source, deskkit.HotfixSourceRule, o.source[:12])
-		return 0
-	}
-	inv, err := hotfixWho()
-	if err != nil {
-		fmt.Fprintf(stderr, "cellctl: hotfix install %v\n", err)
-		return hotfixExitRefused
+	} else {
+		var err error
+		if inv, err = hotfixWho(); err != nil {
+			fmt.Fprintf(stderr, "cellctl: hotfix install %v\n", err)
+			return hotfixExitRefused
+		}
 	}
 	cwd, _ := os.Getwd()
 	pinRoot := deskkit.NearestPinRoot(cwd)
 	pinName := hotfixPinName(o.tools[0])
 	pinTag, found := deskkit.HotfixToolPin(pinRoot, o.tools[0], runtime.GOOS+"-"+runtime.GOARCH)
 	if !found {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: could-not-check: no %s pin in a .assay-versions at or above %s\n", pinName, cwd)
+		fmt.Fprintf(stderr, "%s: could-not-check: no %s pin in a .assay-versions at or above %s\n", verb, pinName, cwd)
 		return hotfixExitUnknown
 	}
 	pin := bareReleaseTag(pinTag)
 	if !regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`).MatchString(pin) {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: the %s pin %q is not a bare vX.Y.Z release\n", pinName, pinTag)
+		fmt.Fprintf(stderr, "%s: the %s pin %q is not a bare vX.Y.Z release\n", verb, pinName, pinTag)
 		return hotfixExitRefused
 	}
+	forge := hotfixForge()
 	if err := forge.CheckSourceOnMain(o.source); err != nil {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", err)
+		fmt.Fprintf(stderr, "%s: %v\n", verb, err)
 		return deskkit.HotfixCodeOf(err)
 	}
-	if err := forge.CheckEligible(pin, o.source); err != nil {
-		fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", err)
+	// Eligibility reads the full pin..source diff from the install's own clone, made only once
+	// the forge has said the source is ahead of its pin; the build reuses that clone.
+	var clone hotfixClone
+	defer func() {
+		if clone.tmp != "" {
+			os.RemoveAll(clone.tmp)
+		}
+	}()
+	changed := func(pinSHA string) ([]string, error) {
+		var err error
+		clone, err = cloneHotfixSource(inv, o.source, pinSHA)
+		if err != nil {
+			return nil, err
+		}
+		return hotfixChangedFiles(inv, clone, pinSHA, o.source)
+	}
+	if err := forge.CheckEligible(pin, o.source, changed); err != nil {
+		fmt.Fprintf(stderr, "%s: %v\n", verb, err)
 		return deskkit.HotfixCodeOf(err)
+	}
+	if clone.src == "" {
+		fmt.Fprintf(stderr, "%s: %s: could-not-check: eligibility was decided without a clone\n", verb, deskkit.HotfixReasonIneligible)
+		return hotfixExitUnknown
+	}
+	if o.dryRun {
+		fmt.Fprintf(stdout, "hotfix dry-run: source %s satisfies the source rule %s (the forge reports main...%s as behind or identical) and is eligible over pin %s (its full diff touches no ineligible path); nothing was built or installed\n",
+			o.source, deskkit.HotfixSourceRule, o.source[:12], pin)
+		return 0
 	}
 	overlay := deskkit.HotfixOverlayDir()
 	owner := hotfixOwner()
@@ -324,10 +358,7 @@ func hotfixInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", err)
 		return deskkit.HotfixCodeOf(err)
 	}
-	built, err := buildHotfix(o, inv, pin, stderr)
-	if built.tmp != "" {
-		defer os.RemoveAll(built.tmp)
-	}
+	built, err := buildHotfix(o, inv, pin, clone, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "cellctl: hotfix install: %v\n", err)
 		return deskkit.HotfixCodeOf(err)
@@ -428,9 +459,17 @@ func chownRoot(path string) error {
 }
 
 type hotfixBuilt struct {
-	tmp, out         string
+	out              string
 	builtAt, expires string
 	goVersion, goSum string
+}
+
+// hotfixClone is the install's throwaway clone: the source checked out at src, plus the pin's
+// commit fetched beside it for the eligibility diff. tmp also holds the build's home, caches
+// and output; the caller removes it.
+type hotfixClone struct {
+	tmp, src string
+	gitEnv   []string
 }
 
 // hotfixBuildSpec is one `go build` the install verb runs: everything the build reads is here.
@@ -447,21 +486,25 @@ type hotfixBuildSpec struct {
 
 var goVersionLine = regexp.MustCompile(`(?m)^\s*GO_VERSION:\s*"?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"?\s*$`)
 
-func buildHotfix(o hotfixInstallOpts, inv hotfixInvoker, pin string, stderr io.Writer) (hotfixBuilt, error) {
-	b := hotfixBuilt{}
+// cloneHotfixSource makes the install's throwaway directory and clones into it, as the
+// invoker, the source checked out at its own commit and the pin's commit pinSHA fetched beside
+// it. The returned clone's tmp is set whenever the directory was made, error or not, so the
+// caller always removes it.
+func cloneHotfixSource(inv hotfixInvoker, source, pinSHA string) (hotfixClone, error) {
+	c := hotfixClone{}
 	tmp, err := os.MkdirTemp("", "cellctl-hotfix-")
 	if err != nil {
-		return b, hotfixFail(hotfixExitUnknown, "build dir: %v", err)
+		return c, hotfixFail(hotfixExitUnknown, "build dir: %v", err)
 	}
-	b.tmp = tmp
+	c.tmp = tmp
 	for _, d := range []string{"home", "gomodcache", "gocache", "gopath", "tmp", "out"} {
 		if err := os.Mkdir(filepath.Join(tmp, d), 0o700); err != nil {
-			return b, hotfixFail(hotfixExitUnknown, "build dir: %v", err)
+			return c, hotfixFail(hotfixExitUnknown, "build dir: %v", err)
 		}
 	}
 	if inv.Drop {
 		if err := chownTree(tmp, inv.UID, inv.GID); err != nil {
-			return b, hotfixFail(hotfixExitUnknown, "build dir: %v", err)
+			return c, hotfixFail(hotfixExitUnknown, "build dir: %v", err)
 		}
 	}
 	src := filepath.Join(tmp, "src")
@@ -473,17 +516,50 @@ func buildHotfix(o hotfixInstallOpts, inv hotfixInvoker, pin string, stderr io.W
 	url := hotfixCloneURL()
 	for _, step := range [][]string{
 		{"init", "-q", src},
-		{"-C", src, "fetch", "-q", "--depth", "1", "--no-tags", url, o.source},
+		{"-C", src, "fetch", "-q", "--depth", "1", "--no-tags", url, source},
 		{"-C", src, "checkout", "-q", "--detach", "FETCH_HEAD"},
+		{"-C", src, "fetch", "-q", "--depth", "1", "--no-tags", url, pinSHA},
 	} {
 		if out, err := hotfixRun(inv, tmp, gitEnv, "git", step...); err != nil {
-			return b, hotfixFail(hotfixExitUnknown, "could-not-check: git %s: %v: %s", step[len(step)-1], err, strings.TrimSpace(string(out)))
+			return c, hotfixFail(hotfixExitUnknown, "could-not-check: git %s: %v: %s", step[len(step)-1], err, strings.TrimSpace(string(out)))
 		}
 	}
 	head, err := hotfixRun(inv, tmp, gitEnv, "git", "-C", src, "rev-parse", "HEAD")
-	if err != nil || strings.TrimSpace(string(head)) != o.source {
-		return b, hotfixFail(hotfixExitRefused, "the clone's HEAD %q is not the source %s", strings.TrimSpace(string(head)), o.source)
+	if err != nil || strings.TrimSpace(string(head)) != source {
+		return c, hotfixFail(hotfixExitRefused, "the clone's HEAD %q is not the source %s", strings.TrimSpace(string(head)), source)
 	}
+	c.src, c.gitEnv = src, gitEnv
+	return c, nil
+}
+
+// hotfixChangedFiles is every path that differs between the pin's commit and the source in
+// the clone: renames off, so a renamed file is listed under its old and its new path. The
+// diff compares the two commits' trees, so the shallow clone needs no shared history.
+func hotfixChangedFiles(inv hotfixInvoker, c hotfixClone, pinSHA, source string) ([]string, error) {
+	for _, sha := range []string{pinSHA, source} {
+		out, err := hotfixRun(inv, c.tmp, c.gitEnv, "git", "-C", c.src, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+		if err != nil || strings.TrimSpace(string(out)) != sha {
+			return nil, hotfixFail(hotfixExitUnknown, "could-not-check: the clone has no commit %s", sha)
+		}
+	}
+	out, err := hotfixRun(inv, c.tmp, c.gitEnv, "git", "-C", c.src, "diff", "--no-renames", "--name-only", "-z", pinSHA, source, "--")
+	if err != nil {
+		return nil, hotfixFail(hotfixExitUnknown, "could-not-check: git diff %s..%s: %v", pinSHA[:12], source[:12], err)
+	}
+	var files []string
+	for _, p := range strings.Split(string(out), "\x00") {
+		if p != "" {
+			files = append(files, p)
+		}
+	}
+	return files, nil
+}
+
+// buildHotfix builds the tools from the clone cloneHotfixSource made.
+func buildHotfix(o hotfixInstallOpts, inv hotfixInvoker, pin string, c hotfixClone, stderr io.Writer) (hotfixBuilt, error) {
+	b := hotfixBuilt{}
+	tmp, src := c.tmp, c.src
+	var err error
 	// statusgen is its own module at the repository root's statusgen/ and builds as `.`, the
 	// release workflow's own statusgen build; every other tool is a tools/desk/cmd/<tool>.
 	sg := hasStatusgen(o.tools)
