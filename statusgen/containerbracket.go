@@ -690,7 +690,11 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	if rel, ok := relWithin(home, out); ok {
 		return refuse("--out %s sits inside the home (%s); the receipt must be outside it", out, rel)
 	}
-	if _, listed := bakedModuleRoots(filepath.Join(home, filepath.FromSlash(moduleRootsManifest))); listed && moduleCache == "" {
+	_, listed, err := homeModuleRoots(home)
+	if err != nil {
+		return refuse("%v", err)
+	}
+	if listed && moduleCache == "" {
 		return refuse("could-not-check — the home lists Go module roots in %s, so its container rows resolve modules from the tree under verification, never from the image's baked cache: pass --module-cache <new directory outside the home> and mount it as the open step prints", moduleRootsManifest)
 	}
 	if moduleCache != "" {

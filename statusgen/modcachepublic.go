@@ -7,8 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -201,6 +203,13 @@ func provePublicAssay(modules []publicAssayModule, stdout io.Writer) (*receiptPu
 func publicAssayReceiptProblem(home string, roots []string, proof *receiptPublicAssay) error {
 	var want []publicAssayModule
 	for _, r := range roots {
+		// The bindings below read the root's go.mod and go.sum from the home;
+		// each is admitted only as a regular file (go.sum may be absent).
+		for _, f := range moduleRootFiles {
+			if _, err := homeRegularFile(home, r+"/"+f); err != nil && (f == "go.mod" || !errors.Is(err, fs.ErrNotExist)) {
+				return fmt.Errorf("public Assay receipt binding: %w", err)
+			}
+		}
 		b, err := publicAssayBindings(filepath.Join(home, filepath.FromSlash(r)), r, moduleDownloadEnv("", ""))
 		if err != nil {
 			return fmt.Errorf("public Assay receipt binding: %w", err)
