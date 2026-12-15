@@ -21,7 +21,7 @@ gate-why: "Changes durable history and import identity interpretation; migration
 decision-trigger: spec
 design: DR-milestone-support-12
 decision-issue: 8346
-ruling: "https://github.com/medici-finance/assay/issues/8346#issuecomment-7722267325"
+ruling: "https://github.com/medici-finance/assay/issues/8346#issuecomment-7750372360"
 sources:
   - docs/streams/milestone-support/README.md
   - spec/milestone-v1.md

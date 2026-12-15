@@ -4,7 +4,7 @@ date: "2026-12-15"
 title: "Approve the bounded milestone history and export design"
 consequence: major
 decided-by: "human:ian"
-ruling: "https://github.com/medici-finance/assay/issues/8346#issuecomment-7722267325"
+ruling: "https://github.com/medici-finance/assay/issues/8346#issuecomment-7750372360"
 alternatives:
   - "Option 1b: main's regen CI appends membership to a new log. Not chosen: it adds a stateful store and a second single writer, which the brief excludes."
   - "Request corrections: hold implementation for a revised fact-id derivation, a line-level instead of whole-import refusal, or a separate export schema instead of v2. The driver accepted the design as written."
