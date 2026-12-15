@@ -16,9 +16,13 @@ spec:
         app: assay-drill-s3
     spec:
       automountServiceAccountToken: false
-      # runAsNonRoot and readOnlyRootFilesystem are not set: the image's user and the paths it
-      # writes outside /data and /logs have not been checked against a drill run.
+      # The pinned RustFS image declares a named user. Give kubelet its numeric
+      # identity and grant that group write access to the two emptyDir mounts.
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -45,6 +49,7 @@ spec:
             tcpSocket:
               port: 9000
           securityContext:
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]

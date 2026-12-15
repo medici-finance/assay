@@ -371,8 +371,10 @@ kubectl label namespace assay-pg pod-security.kubernetes.io/enforce=restricted -
 kubectl label namespace assay-pg pod-security.kubernetes.io/enforce=restricted
 ```
 
-This applies to a real cluster. The kind overlay's throwaway object store is not written to the
-`restricted` standard, so the drill's namespace stays unlabelled.
+The disposable kind drill leaves the namespace unlabelled. Its RustFS process runs as UID and
+GID 10001 with a read-only root filesystem. The Pod's filesystem group gives it write access to
+the temporary volumes at `/data` and `/logs`. This drill does not qualify namespace-wide policy
+enforcement on a real cluster.
 
 The operand image is `ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie`, pinned by digest in
 `cluster.yaml`. The local server above is 18.6, so a migration is same-major with a newer minor.
