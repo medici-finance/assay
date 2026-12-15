@@ -230,7 +230,8 @@ func TestTrackV1Unchanged(t *testing.T) {
 // regression: #4619
 // TestTrackCloseRebinds: the close step re-derives the tracking tree on the
 // host. A tracking checkout that changed between open and close appends
-// nothing; restored, the close appends the bracket line.
+// nothing, even when the witness's Tracking-Tree-Digest line is rewritten to
+// the moved checkout; restored, the close appends the bracket line.
 func TestTrackCloseRebinds(t *testing.T) {
 	fx, tracking := trackFixture(t)
 	clock := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
@@ -251,12 +252,29 @@ func TestTrackCloseRebinds(t *testing.T) {
 	stray := filepath.Join(tracking, "stray.txt")
 	putFile(t, stray, "ignored, but inside the tracking tree\n")
 	res, stderr := captureVerifyrun(t, closeArgs)
-	if res.code == verifyrunExitPass || !strings.Contains(stderr, "not the tracking tree") {
+	if res.code == verifyrunExitPass || !strings.Contains(stderr, "recorded at the open step") {
 		t.Fatalf("exit %d stderr %q, want the close refused for the changed tracking tree", res.code, stderr)
 	}
 	if got := getFile(t, fx.witness); got != witness {
 		t.Fatalf("a refused close changed the witness:\n%s", got)
 	}
+	// A witness whose Tracking-Tree-Digest line was rewritten to the moved
+	// checkout agrees with the host, so only the receipt's open-step digest
+	// can refuse it.
+	moved, err := homeTreeDigest(tracking)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(trackingTreeDigestPrefix) + `\S+$`)
+	if len(opened.FindAllString(witness, -1)) != 1 {
+		t.Fatalf("the witness does not hold one %sline:\n%s", trackingTreeDigestPrefix, witness)
+	}
+	putFile(t, fx.witness, opened.ReplaceAllLiteralString(witness, trackingTreeDigestPrefix+moved))
+	res, stderr = captureVerifyrun(t, closeArgs)
+	if res.code == verifyrunExitPass || !strings.Contains(stderr, "recorded at the open step") {
+		t.Fatalf("exit %d stderr %q, want the close refused for a witness rewritten to the moved tracking tree", res.code, stderr)
+	}
+	putFile(t, fx.witness, witness)
 	if err := os.Remove(stray); err != nil {
 		t.Fatal(err)
 	}
