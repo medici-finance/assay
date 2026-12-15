@@ -321,7 +321,14 @@ variable (`GITHUB_ACTIONS`, `RUNNER_TEMP` and the like) alike. A listed proxy or
 URL carries a user name is dropped too; one that carries a secret elsewhere in its URL (a path or
 query) is not checked for it and passes. The run then adds what it hands the
 row itself: the git narrowing settings, its row-read socket, and its read-only credential path for
-a row that passes `--acceptance-forge`. A row that reads a dropped variable by name (`$NAME`,
+a row that passes `--acceptance-forge`.
+
+For a same-repository `--fail-first --delivering-commit <rev>` run, the runner also supplies
+`ASSAY_DELIVERY_SHA` (the resolved commit) and `ASSAY_DELIVERY_BASE_SHA` (its first parent)
+to both passes. If either inherited value conflicts with the resolved pair, the runner stops
+before executing any row. See [consumer delivery checks](consumer-delivery-checks.md).
+
+A row that reads a dropped variable by name (`$NAME`,
 `${NAME}`, `$env:NAME` or `%NAME%`) is recorded could-not-run, never fail, with a note naming it:
 it cannot run as written under admission, and its own guard on the missing value would otherwise
 read as a defect in the delivery. That covers every `ASSAY_*` variable and every other variable the
@@ -377,6 +384,40 @@ empty, makes the row could-not-run with the note "the row's service tag declares
 run has no value for it". Redaction protects against an accidental echo only. A row that
 re-encodes a value (base64, split, reversed) gets it past the literal match, so redaction is never
 containment. The value also stays readable through the same-user routes listed below.
+
+**The disposable-PostgreSQL lane (`--service-lane witness-job`).** In the witness Job, the
+runner's `witness.sh` passes `--service-lane witness-job`. A row whose cell is
+`service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN` then gets a server started for it alone,
+not an inherited DSN. The flag is refused unless `--sandbox=container-netns` and
+`--admission-receipt` are also given. The lane starts a server only after the namespace helper's
+loopback-only check passed for that run; it never infers the namespace from a nested `unshare`
+that happens to work. For each tagged row, in order:
+
+- The server runs from a fresh `0700` directory inside the row's scratch, under a nested user
+  namespace (`unshare --user`, never `--net`) mapped to the image's `postgres` account. It listens
+  on `127.0.0.1` only, on a free port, and its socket directory is the same private directory.
+  `initdb` sets `scram-sha-256` for every connection. The bootstrap superuser's password is read
+  from a private file, which is removed before the server starts.
+- The row's role is created `LOGIN CREATEDB CREATEROLE NOSUPERUSER` with its own password, and
+  the run checks that the role is not a superuser before the row starts.
+- The row receives `ASSAY_TEST_POSTGRES_DSN` as a generated value. The origin record says
+  `ASSAY_TEST_POSTGRES_DSN=generated`, and a generated value takes precedence over an inherited one.
+  Both passwords are in the row's redaction set, under the labels `fixture role password` and
+  `bootstrap password`.
+- After the row finishes (pass, fail or timeout), the server is stopped (`pg_ctl -m immediate`),
+  the directory is removed, and the run confirms that no `postgres` process survives. Any
+  survivor is killed. A teardown the run cannot confirm withdraws the row's verdict: the row is
+  could-not-check. The next row does not start until teardown is complete.
+
+The witness note records the server version, the runner image digest and the teardown outcome
+(`service-lane: <version>; Container-Image <digest>; teardown confirmed`), and the Result cell
+carries `service-lane=witness-job`. Every step fails closed. A missing binary or account, a
+refused nested namespace, a failed `initdb`, a start or readiness failure, a server not on
+loopback, a `pg_hba.conf` line without a password method, or a role that comes back a superuser
+makes the row could-not-check, and no command from the row runs. Outside the Job lane (the host
+lane, or an admitted run without the flag), a `service:disposable-postgres` row that declares
+`ASSAY_TEST_POSTGRES_DSN` is could-not-check and does not run: it never receives an inherited DSN.
+Rows with other service tags keep the inherited add-back above.
 
 What a row can still reach today, because it runs as the invoking user:
 

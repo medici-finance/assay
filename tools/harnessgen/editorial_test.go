@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// Writing projects install this directory on its own. Verify its complete payload,
+// Projects install this directory on its own. Verify its complete payload,
 // not just its SKILL.md files: missing references break the prompts, and an extra
 // hook or skill changes what a fresh install loads.
 func TestEditorialPluginContents(t *testing.T) {
@@ -24,7 +24,9 @@ func TestEditorialPluginContents(t *testing.T) {
 		"README.md":                    "",
 		"skills/humanizer/SKILL.md":    "",
 		"skills/humanizer/LICENSE.txt": "",
-		"skills/humanizer/references/writing-patterns.md": "",
+		"skills/humanizer/references/writing-patterns.md":  "",
+		"skills/ui-design/SKILL.md":                        "",
+		"skills/ui-design/references/design-references.md": "",
 	}
 	for _, skill := range []string{"article-craft", "prose-cadence"} {
 		source := filepath.Join("plugins", "assay", "skills", skill)

@@ -315,7 +315,7 @@ func lookUpPastWindow(repo, briefID, xrLink string) (open, merged []int, err err
 // dropDeclaredPartialMerges returns merged without the PR numbers the brief's `delivery:` list
 // declares `covers: partial` for repo (deskkit.DeclaredPartialDeliveries, resolved through the
 // graph-repos.yaml of the tree that holds the brief). The brief is --brief, or with none the one the
-// item key names (the caller passes plan.gateOpts). The file must be the dispatched item's own brief:
+// item key names (the caller passes plan.sourceOpts). The file must be the dispatched item's own brief:
 // its frontmatter `brief:` id is compared with briefID inside DeclaredPartialDeliveries, so a --brief
 // file naming a different brief, or naming none, relaxes nothing. No brief at all, an unreadable
 // brief, an id that does not match, or a partial claim that cannot be resolved sets nothing aside —

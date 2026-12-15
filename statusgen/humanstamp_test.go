@@ -318,7 +318,8 @@ func TestHumanStamp_ReDateSameNameDoesNotFire(t *testing.T) {
 
 // TestHumanStamp_AmbiguousSpaceAfterColonFires pins the fix for the review
 // finding: brieffile.go's hasHumanReviewer (strings.Fields +
-// HasPrefix(tok, "human:")) is satisfied by the bare "human:" token alone, so
+// HasPrefix(tok, "human:")) was satisfied by the bare "human:" token alone
+// (refused since issue #2282), so
 // "human: mallory" (a space after the colon) passed the done-gate while
 // humanStampRe — this gate's own detector — required a name character
 // immediately after the colon and so never saw it at all. A one-character
@@ -353,8 +354,7 @@ func TestHumanStamp_AmbiguousSpaceAfterColonFires(t *testing.T) {
 // TestHumanStamp_BareColonNoNameFires covers the degenerate case of the same
 // bypass class: a "human:" token with nothing after it at all (not even a
 // later field), e.g. dropped in as "reviewed by human:". hasHumanReviewer
-// still accepts this (HasPrefix(tok, "human:") on the token "human:" itself);
-// the gate must still fire.
+// refuses this since issue #2282; the gain guard must still fire on its own.
 func TestHumanStamp_BareColonNoNameFires(t *testing.T) {
 	root, path := humanStampFixture(t)
 	c := strings.Replace(humanStampSampleReadme,

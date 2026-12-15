@@ -36,6 +36,27 @@ deskapps init --tier team|family [--org <login>] [--owner org|me] [--prefix <nam
   the network. Identity (`gh api user`) is **not** resolved on this path — dry-run's whole
   job is a network-free report of what a real run would create.
 
+### Permissions each App requests
+
+The manifest `deskapps init --tier` posts asks for exactly these repository permissions
+(`tools/desk/cmd/deskapps/manifest.go`). Nothing here requests `administration: write` or
+`actions_variables: write`.
+
+| App | Permissions |
+|---|---|
+| family `reviewer`, `desk` | `contents`, `issues`, `pull_requests`: write; `checks`, `statuses`, `actions`, `administration`: read |
+| family `worker` | `contents`, `issues`, `pull_requests`: write; `checks`, `statuses`, `actions`: read |
+| family `verifier` | `contents`, `issues`, `pull_requests`: write; `actions_variables`: read |
+| family `issue-loop`, `intake-loop` | `contents`, `issues`, `pull_requests`: write |
+| team `<prefix>-read` | `metadata`, `contents`, `issues`, `pull_requests`, `checks`, `statuses`, `actions`, `administration`: read |
+| team `<prefix>-act` | `contents`, `issues`, `pull_requests`: write; `checks`, `statuses`, `actions`, `administration`, `actions_variables`: read |
+
+`actions_variables: read` is there for the verifier, which reads a repository Actions
+variable naming the repositories its sweep covers; without it that read gets a 403. An App
+created before this permission was added does not gain it on its own: add **Variables: Read**
+under the App's repository permissions in its GitHub settings, then accept the updated
+permissions on each installation (GitHub asks the installing account to approve the change).
+
 ### `deskapps init --manifest`
 
 ```

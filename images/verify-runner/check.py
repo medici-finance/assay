@@ -3,9 +3,26 @@ import importlib.metadata
 import json
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
+
+# PostgreSQL server binaries (#8392). Debian keeps them in a versioned directory
+# outside PATH. Each must run on this platform and print the pinned major; the
+# release fence denies the user namespace a server start needs, so the witness
+# probe (witness.sh probe) is what starts one. This runs before the third-party
+# imports so tools/release/images_test.py can execute it without them.
+POSTGRES_MAJOR = 15
+tools = {}
+for name in ('initdb', 'postgres'):
+    path = f'/usr/lib/postgresql/{POSTGRES_MAJOR}/bin/{name}'
+    output = subprocess.check_output([path, '--version'], stdin=subprocess.DEVNULL,
+                                     text=True, timeout=60).strip()
+    match = re.fullmatch(rf'{name} \(PostgreSQL\) ([0-9]+)\.[0-9]+(?: \([^\r\n]*\))?', output)
+    if not match or int(match[1]) != POSTGRES_MAJOR:
+        raise RuntimeError(f'{path} --version did not report PostgreSQL {POSTGRES_MAJOR}: {output!r}')
+    tools[name] = output
 
 import jsonschema
 import yaml
@@ -72,7 +89,12 @@ for name in ENTRYPOINTS:
 # expression and shellcheck lints a clean script from stdin; tmux only reports
 # its version, since starting a server needs more than this fence allows. yq
 # (#5531) converts YAML from stdin to compact JSON, and its version line must
-# name mikefarah: rows reject any other program called yq.
+# name mikefarah: rows reject any other program called yq. rg (#4811) runs the
+# `rg -q -- '^--- PASS: '` guard Verify rows end with, on a go test PASS line.
+# unshare is not installed here: it comes with the base image's util-linux, and
+# is probed so a base that drops it stops the release. Creating a namespace
+# needs privileges this fence drops, so only its version line is checked, and
+# that line must name util-linux.
 # name: (probe args, probe stdin, expected stdout or None, version args).
 ROW_TOOLS = {
     'jq': (['-n', '-c', '{"sum": (1 + 1)}'], b'', b'{"sum":2}\n', ['--version']),
@@ -81,10 +103,12 @@ ROW_TOOLS = {
     'tmux': (['-V'], b'', None, ['-V']),
     'yq': (['-o=json', '-I=0', '.'], b'nodes: [example]\n', b'{"nodes":["example"]}\n',
            ['--version']),
+    'rg': (['-q', '--', '^--- PASS: TestProbe '], b'--- PASS: TestProbe (0.00s)\n', b'',
+           ['--version']),
+    'unshare': (['--version'], b'', None, ['--version']),
 }
 # A version line each tool must carry, where another program can take its name.
-ROW_TOOL_VERSION_MARK = {'yq': b'mikefarah'}
-tools = {}
+ROW_TOOL_VERSION_MARK = {'yq': b'mikefarah', 'unshare': b'util-linux'}
 for name, (args, stdin, want, version_args) in ROW_TOOLS.items():
     path = shutil.which(name)
     if path is None:

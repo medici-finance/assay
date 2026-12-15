@@ -19,7 +19,7 @@ func TestVerifierSnapshotsSiblings(t *testing.T) {
 	name := "verify-example-stream-07-deskdispatch-test"
 	home := filepath.Join(t.TempDir(), name, "tracker-"+name)
 	s.replies = happyReplies(home)
-	brief := "# Brief\n\n## Context\n\nfiles:\n- `tools/a.go`\n- `../zeta/docs/x.md`\n- `../alpha/lib/`\n- `../zeta/y.go`\n"
+	brief := "---\nbrief: example-stream/07\n---\n# Brief\n\n## Context\n\nfiles:\n- `tools/a.go`\n- `../zeta/docs/x.md`\n- `../alpha/lib/`\n- `../zeta/y.go`\n"
 	if err := os.WriteFile(filepath.Join(root, "spec.md"), []byte(brief), 0o600); err != nil {
 		t.Fatal(err)
 	}

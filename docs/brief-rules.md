@@ -163,23 +163,19 @@ nothing measured.
      (tracked in other-repo#NN)"`.
 
    Three rules follow from that table:
-   - **The brief carries a Verify row that runs the corroboration** —
-     `statusgen --consumers --brief <stream>/<NN>` — so the claims are re-run by whoever
-     verifies, not asserted once by whoever wrote them.
+   - **The brief carries a Verify row that checks the delivery.** In the same repository,
+     use `statusgen --root . --consumers --brief <stream>/<NN> --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"`.
+     Assert the exact summary counts. In a risk-bearing row, first test the delivered behavior
+     so its absence explains the failure on the parent.
    - **The `UNCHECKED` residue belongs in that row's "Expect" column**, in words a reviewer
      can weigh ("the two out-of-scope exclusions are judgements — reviewer confirms the
      frozen tree really has no live reader"). It does not get restated as fact in the
      frontmatter, where it would read as settled.
-   - **After the merge, the same row re-runs against the delivery.** On merged main HEAD
-     equals the base, so the branch diff is no evidence either way. The bare row then pins
-     itself to the brief's delivery and its first parent, read locally: the committed
-     Evidence's `Verification-Table:` marker when there is one, otherwise the one first-parent
-     commit whose message, or a commit it merged, carries `Brief: <stream>/<NN>`. The commit
-     that delivers the brief must therefore carry that trailer, and it must be the only one
-     (see [consumer delivery checks](consumer-delivery-checks.md)). When neither source names
-     exactly one delivery it exits **2 (COULD-NOT-CHECK)**; pass `--delivery <full-sha>
-     --base <its first parent>` explicitly. Exit 2 is deliberate — "could not check" must
-     never render as "checked clean".
+   - **After the merge**, run `statusgen verifyrun --brief <path> --fail-first --delivering-commit <landed-sha>`.
+     The runner supplies the delivery and first-parent IDs to both runs. An explicit
+     `--base` alone selects a branch diff, which can be empty on merged main.
+     See [consumer delivery checks](consumer-delivery-checks.md) for the history lookup
+     on existing bare commands and the cases that return exit 2.
 
    What the gate does **not** establish: that the list is COMPLETE. It judges the entries
    that were written; a consumer left off the list is invisible to it, and the run says so on
@@ -952,8 +948,18 @@ passing run — which is why they are lint rules and not review vigilance.
       Close compares the exact table, descriptor, source, changes and witness
       commands. `deskdispatch --check-verifier` runs only on the dispatch host:
       a different runtime still refuses `environment changed since admission:
-      runtime`; never re-admit inside the runner. `--in-container`, `--check`
-      and cross-repository admission with the record stay refused. Protected
+      runtime`; never re-admit inside the runner. Under
+      cross-repository transition admission (a version-2 binding),
+      cross-repository admission may carry the record on the host and in the
+      bracket: the plan is computed from the tracking
+      checkout, which must be clean at the bound tracking commit and hold the
+      bound brief bytes before and after planning; the approval is read from
+      the binding's tracking repository, and an `origin` naming another
+      repository refuses before any forge read; the rows run in the deliverable
+      home at the bound source. The receipt's acceptance member also carries the
+      tracking commit and brief digest, each equal to the binding's.
+      `--in-container` and `--check` with the record still refuse, and so does
+      `--fail-first` under cross-repository admission. Protected
       container execution needs explicit `--root` and refuses `--fail-first`,
       whose baseline history is outside this plan. Credit is unchanged (`credit=credited` only); a digest match alone grants none.
     - `check` — deterministic but ENV-BOUND (a live PEM, a real queue, a tool on

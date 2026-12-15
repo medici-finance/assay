@@ -338,10 +338,10 @@ func ScanSurfaceRulingClaim(surface string, content []byte) error {
 // bounded (benignshapes_test.go).
 // semantic: S-publication-scan
 func scanSurface(surface string, content []byte, rulingClaim bool, reg []benignShape) error {
-	return scanSourceSurface(surface, content, rulingClaim, reg, nil)
+	return scanSourceSurface(surface, content, rulingClaim, reg, nil, nil)
 }
 
-func scanSourceSurface(surface string, content []byte, rulingClaim bool, reg []benignShape, pair sourcePair) error {
+func scanSourceSurface(surface string, content []byte, rulingClaim bool, reg []benignShape, pair sourcePair, refs []DiffLineRef) error {
 	if surface == "" {
 		surface = SurfaceBody
 	}
@@ -370,6 +370,9 @@ func scanSourceSurface(surface string, content []byte, rulingClaim bool, reg []b
 	// self-reference problem the two neutralisations below exist for, applied to a marker
 	// this file did not carry when #380 was written.
 	raw := StripWorkpadMarkerLine(string(content))
+	if len(raw) != len(content) {
+		refs = nil // A normalized surface cannot prove a complete file.
+	}
 	s := markerSurface(raw)
 	switch {
 	case reGitHubToken.MatchString(s):
@@ -395,11 +398,11 @@ func scanSourceSurface(surface string, content []byte, rulingClaim bool, reg []b
 	// sanctioned document. Reading `s` therefore made a CORRECTLY sops-encrypted Secret
 	// look decrypted and refused it: a false positive on the exact artifact #778 exists to
 	// let through, caught by the corpus fixture neg-sops-encrypted-manifest.
-	case k8sLine(raw) > 0:
+	case k8sDiffLine(raw, refs) > 0:
 		return RefusedFinding("refused: "+surface+" contains a DECRYPTED Kubernetes Secret "+
 			"(kind: Secret with a data/stringData value that is not ENC[AES256_GCM…]) — "+
 			"sops-encrypt every value before committing",
-			&ScanFinding{Rule: "decrypted-k8s-secret", Line: k8sLine(raw), Shape: "k8s-plaintext-value"})
+			&ScanFinding{Rule: "decrypted-k8s-secret", Line: k8sDiffLine(raw, refs), Shape: "k8s-plaintext-value"})
 	// The sops arm STAYS, and #778 is still satisfied. An earlier draft of this branch
 	// deleted it outright on the reasoning that ciphertext at rest is sanctioned. Deleting
 	// it opens false negatives the entropy loop structurally cannot cover: a sops IMITATION
@@ -1245,11 +1248,20 @@ func decryptedK8sSecret(s string) bool {
 // / absent. The switch arm reads it so the explain finding can name WHERE the plaintext
 // value is; decryptedK8sSecret is the boolean wrapper the tests exercise directly.
 func k8sLine(s string) int {
+	return k8sDiffLine(s, nil)
+}
+
+// k8sDiffLine is k8sLine with optional DiffLineIndex refs. With nil refs (PR bodies,
+// comments, the outbound push check) it reads only the whole-text owner index. With
+// refs that align one-to-one with s, a data mapping the whole-text readings cannot place
+// may still be proven by indexedK8sFiles, which honours only complete new files carrying
+// Git new-file provenance. The refs can only narrow the refusal, never widen it.
+func k8sDiffLine(s string, refs []DiffLineRef) int {
 	if !reK8sSecretKind.MatchString(s) {
 		return 0
 	}
 	lines := strings.Split(s, "\n")
-	var owners *k8sOwnerIndex // built on first use: most texts never reach a data mapping
+	var owners, files *k8sOwnerIndex // built on first use: most texts never reach a data mapping
 	for i, line := range lines {
 		m := reK8sSecretData.FindStringSubmatch(strings.TrimRight(line, " \t\r"))
 		if m == nil {
@@ -1261,6 +1273,12 @@ func k8sLine(s string) int {
 		}
 		if owners.ownedByOtherKind(i, m[2]) {
 			continue // a YAML parse proves this mapping's owning object is not a Secret
+		}
+		if files == nil && len(refs) != 0 {
+			files = indexedK8sFiles(lines, refs)
+		}
+		if files != nil && files.ownedByOtherKind(i, m[2]) {
+			continue // the complete new file's own YAML proves a non-Secret owner
 		}
 		for j := i + 1; j < len(lines); j++ {
 			body := strings.TrimRight(lines[j], " \t\r")

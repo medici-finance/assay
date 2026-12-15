@@ -38,7 +38,7 @@ func triageWorld(t *testing.T) (*stubRemote, string) {
 
 // plantCom= plant a comment on issue n via the id-bearing s.comment path, so its author
 // login+id, minimized flag and permalink are all set the way a real ListComments read carries
-// them (the threads path used by plantComment/plantProposal sets neither id nor minimized).
+// them.
 func plantMarkerComment(s *stubRemote, n int, cid, login string, id int64, typ string, minimized bool, body string) {
 	issueURL := fmt.Sprintf("https://api.github.com/repos/%s/issues/%d", testRepo, n)
 	html := fmt.Sprintf("https://github.com/%s/issues/%d#issuecomment-%s", testRepo, n, cid)

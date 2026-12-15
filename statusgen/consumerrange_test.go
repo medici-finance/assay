@@ -23,6 +23,7 @@ func TestConsumerRange(t *testing.T) {
 		{"statusgen --consumers --base abc --delivery def", "exit 0", true},
 		{"statusgen --consumers --brief alpha/01 --base $(git merge-base refs/remotes/origin/main HEAD)", "exit 0", true},
 		{"statusgen --consumers --brief alpha/01; echo --base abc", "exit 0", true},
+		{`statusgen --root . --consumers --brief alpha/01 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"`, "exact counts", false},
 		{"statusgen --consumers --brief alpha/01 --base abc --delivery def", "exit 0", false},
 		{"statusgen --consumers --brief alpha/01 --base abc", "pre-merge only; exit 0", false},
 		{"statusgen --consumers --brief alpha/01 --base $(git merge-base main HEAD)", "pre-merge only; exit 0", false},

@@ -31,6 +31,7 @@ const verifierWorktreeEmail = "300000005+assay-verifier-app[bot]@users.noreply.g
 func TestVerifierDispatchStampsWorktreeIdentityNotTheSharedCheckouts(t *testing.T) {
 	s := &stub{}
 	_, root := s.install(t)
+	bkSpec(t, root, "verdict-lane/05")
 	plantScripts(t, root)
 
 	// A REAL shared checkout carrying an UNRELATED (dispatcher/desk) identity in its shared
@@ -96,6 +97,7 @@ func TestVerifierDispatchStampsWorktreeIdentityNotTheSharedCheckouts(t *testing.
 func TestVerifierKitUnboundIdentityRefusedPreClaim(t *testing.T) {
 	s := &stub{}
 	home, root := s.install(t)
+	bkSpec(t, root, "verdict-lane/05")
 	plantScripts(t, root)
 
 	// Re-plant a roster that binds every role EXCEPT verifier.

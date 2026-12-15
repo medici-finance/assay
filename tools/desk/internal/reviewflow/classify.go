@@ -138,14 +138,19 @@ type ClassifyInput struct {
 	// verdict's submitted time is AFTER the label/edit, so the signal clears — no loop.
 	NonCommitResolution     bool
 	NonCommitResolutionNote string
-	// DeclarationHold (#2690) is the ready gate's desk-decided refusal reason for this
-	// PR, reduced by the caller with deskkit.DeskDecidedRefusal (the ONE implementation
-	// deskflip and deskpost ready run): a malformed block, a label/block disagreement, or a
-	// reviewer `Undeclared-desk-decision:` line still standing in either lane at head.
+	// DeclarationHold (#2690) is the ready gate's refusal reason for this PR, reduced by
+	// the caller with the ONE implementation deskflip and deskpost ready run. It is either
+	// deskkit.DeskDecidedRefusal (a malformed block, a label/block disagreement, or a
+	// reviewer `Undeclared-desk-decision:` line still standing in either lane at head) or
+	// deskkit.HoldUntilGate (#8391: a `Hold-until:` line in the description is unlifted or
+	// cannot be read).
 	// Non-empty means the ready gate WILL refuse, so the classifier must not recommend FLIP
 	// or MERGE-NOW. Empty means no hold was found (or the caller did not evaluate one).
 	DeclarationHold string
 }
+
+// declarationHoldNote opens the note of a row the ready gate will refuse.
+const declarationHoldNote = "declaration hold — the ready gate will refuse this PR, so neither a flip nor a merge is recommended: "
 
 func Classify(in ClassifyInput, reviewer string) (action, note string) {
 	switch {
@@ -296,8 +301,7 @@ func Classify(in ClassifyInput, reviewer string) (action, note string) {
 		// this PR, so a FLIP or MERGE-NOW recommendation here would send the desk to a
 		// refusal it was told would succeed. The worker owns clearing it, like any finding.
 		if in.DeclarationHold != "" {
-			return ActBlocked, "declaration hold — the ready gate will refuse this PR, so neither a flip nor a merge is recommended: " +
-				in.DeclarationHold
+			return ActBlocked, declarationHoldNote + in.DeclarationHold
 		}
 		// #241: a declared human gate never resolves to MERGE-NOW. Security still
 		// ranks above it — a risk-classed PR needs its verdict either way.
@@ -362,6 +366,10 @@ func Classify(in ClassifyInput, reviewer string) (action, note string) {
 		}
 		return ActMergeNow, reviewer + " APPROVED at head, " + ciPhrase + ", draft — desk flips, then merge now" + checkedZero
 	case !in.Draft:
+		// "Awaiting human/merge" recommends the merge, which a held change must not get.
+		if in.DeclarationHold != "" {
+			return ActBlocked, declarationHoldNote + in.DeclarationHold
+		}
 		return ActReady, "already ready — awaiting human/merge"
 	case in.Fail > 0:
 		return ActCIRed, "bot APPROVED but a check failed/cancelled"

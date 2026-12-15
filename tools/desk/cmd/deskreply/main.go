@@ -37,8 +37,9 @@ TWO verbs, both scoped to YOUR OWN open PR: a plain reply (always a new comment)
 --workpad (find the newest unresolved comment authored by the worker identity that
 carries the workpad marker and edit it in place, or create the first one — never a
 second). Neither verb reviews, verdicts, readies, or merges. Before writing, it
-re-verifies in-tool that the PR is OPEN and that the branch checked out in this worktree
-matches the PR's head branch. On any state it cannot positively verify it refuses.
+checks that the PR is OPEN and its head is in the same repository. This checkout must
+match the head branch or the exact head commit. A fork is refused (exit 5). An
+unconfirmed head repository is unverifiable (exit 6).
 
 --dry-run runs every check the real call runs — including the forge reads (the PR's
 open/head-branch state, and with --workpad, the candidate comment list) — and stops

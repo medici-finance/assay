@@ -265,3 +265,33 @@ func TestReadmeCellRelayCaughtByGainGuard(t *testing.T) {
 		}
 	}
 }
+
+// regression: #2282
+// TestHumanReadersNeedName: every statusgen reader of the shared human-authority
+// predicate — the done/irreversible gates (hasHumanReviewer), point quality
+// (reviewedIsAttributed), and the deploy authority, rollback-approver and decided-by
+// reads (hasHumanAuthority) — refuses a human: prefix that carries no name or a name
+// that does not start with ASCII [0-9A-Za-z_], and still accepts ASCII-led names.
+func TestHumanReadersNeedName(t *testing.T) {
+	readers := []struct {
+		name string
+		read func(string) bool
+	}{
+		{"hasHumanReviewer", hasHumanReviewer},
+		{"hasHumanAuthority", hasHumanAuthority},
+		{"reviewedIsAttributed", reviewedIsAttributed},
+	}
+	for _, r := range readers {
+		for _, v := range []string{"human:", "human: ", "human: alex", "human::", "human:-", "on-behalf-of human:",
+			"human:-alex", "human:\u200Balex", "human:\u0430lex"} {
+			if r.read(v) {
+				t.Errorf("%s(%q) = true; a human: prefix with no name names nobody", r.name, v)
+			}
+		}
+		for _, v := range []string{"human:alex", "2026-07-02 human:alex", "human:alex-b", "human:alex,", "human:alex (on-behalf-of human:ada)"} {
+			if !r.read(v) {
+				t.Errorf("%s(%q) = false; a named human must still count", r.name, v)
+			}
+		}
+	}
+}
