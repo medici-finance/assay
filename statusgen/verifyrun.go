@@ -809,12 +809,13 @@ type shellPlan struct {
 	// (verifypipestage.go); "" outside an admitted run.
 	rowDir string
 	// rowRoster is the validated configuration to install in this execution's
-	// fresh HOME (rostercopy.go). Container rows get their receipted copy.
+	// fresh HOME (rostercopy.go, admittedRowRoster). Container rows get their
+	// receipted copy; host rows the host roster's statusgen keys (#7103).
 	rowRoster []byte
 	// rule51 turns on the rule-51 lane (verifyrun --rule51, rule51.go).
 	rule51 bool
-	// rule51HostRoster is captured before any authored row runs. Only the
-	// pinned native companion uses it. Authored host rows keep an empty HOME.
+	// rule51HostRoster is captured before any authored row runs, for the
+	// pinned native companion. It is the same copy the host rows get.
 	rule51HostRoster []byte
 	// inherited is an admitted run's invoking environment, the only source
 	// of the declared-name add-back (verifyrun-services/02). rowDeclared is
@@ -2769,10 +2770,11 @@ Flags:
                     ` + "`stamp=sha256:<64>`" + `. --check and the closure gate credit the row
                     only when that stamp binds to the witness, the forge run exited 0
                     with LINT: PASS, the pin is a release tag and the tree is clean.
-                    The pinned forge lint alone receives the validated statusgen keys from
-                    the host roster in its fresh HOME. Missing or invalid configuration
-                    records could-not-run. A hand citation is never credited. Not with --check,
-                    --in-container, --sandbox container-netns or the bracket steps
+                    The pinned forge lint, like every admitted host row, receives the
+                    validated statusgen keys from the host roster in its fresh HOME.
+                    Missing or invalid configuration records could-not-run. A hand
+                    citation is never credited. Not with --check, --in-container,
+                    --sandbox container-netns or the bracket steps
   --fail-first      fail-first audit (verify-integrity/03): BEFORE the head run, check
                     the base out into a temporary worktree and run each
                     RISK-BEARING row there (brief-wide risk yes, or a
@@ -3497,9 +3499,10 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	}
 	if attestation != "" {
 		// An admitted run's rows get the scrubbed environment and the run's
-		// row-read socket. Each row also gets a fresh, empty HOME and TMPDIR of
-		// its own (runVerifyCommandWith). All of it sits under one 0700
-		// scratch directory, removed when the run returns.
+		// row-read socket. Each row also gets a fresh HOME and TMPDIR of its
+		// own (runVerifyCommandWith), the HOME holding only the roster copy.
+		// All of it sits under one 0700 scratch directory, removed when the
+		// run returns.
 		environ := os.Environ()
 		scratch, err := os.MkdirTemp("", "verifyrun-row-")
 		if err != nil {
@@ -3525,11 +3528,20 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			plan.env = append(plan.env, kv)
 		}
 		plan.rowScratch = scratch
-		plan.rowRoster = container.roster
+		// Every admitted row's fresh HOME holds the roster copy (#7103):
+		// the receipted one in the container lane, the host roster's
+		// statusgen keys on the host. A missing or refused host roster
+		// leaves the rows' HOME empty, and the rule-51 companion unable to
+		// run; other rows still produce their own independent results.
+		roster, why := admittedRowRoster(netnsContainer, container.roster)
+		if why != "" {
+			if _, werr := fmt.Fprintf(stderr, "statusgen verifyrun: admitted rows get no roster in their HOME: %s\n", why); werr != nil {
+				return verifyrunExitCouldNot
+			}
+		}
+		plan.rowRoster = roster
 		if *rule51Mode && !netnsContainer {
-			// A missing or refused roster leaves the companion unable to run.
-			// Other rows still produce their own independent results.
-			plan.rule51HostRoster, _, _ = renderRosterCopy()
+			plan.rule51HostRoster = roster
 		}
 		if sock, sockDir, err := rowreadSocketPath(scratch); err == nil {
 			if sockDir != "" {
