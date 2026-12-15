@@ -1,10 +1,10 @@
 {
   "test": "go test ./cmd/deskevidence -run 'TestDryRunNotGated|TestRealRunStillGated|TestDryRunBaseNeverWritten|TestGatedNoDraftShape|TestMainBranchRefusedWithoutSanction' -count=1 -timeout=120s",
   "control": {
-    "name": "CONTROL: the main-branch gate is removed entirely",
+    "name": "CONTROL: the no-draft-route refusal for --flip-verified/--remove-superseded is dropped",
     "file": "cmd/deskevidence/draftroute.go",
-    "old": "\tif !humanGated(branch) || os.Getenv(\"VERIFIER_MAIN_OK\") == \"1\" {",
-    "new": "\tif true {"
+    "old": "\tcase needsBranch:",
+    "new": "\tcase false:"
   },
   "mutations": [
     {
