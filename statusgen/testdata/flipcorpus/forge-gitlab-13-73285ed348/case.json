@@ -1,0 +1,16 @@
+{
+  "brief": "forge-gitlab/13",
+  "path": "docs/streams/forge-gitlab/brief-13-board-reads-degrade-per-row.md",
+  "commit": "73285ed348cb51458ff139c98dc03dca2bf1f527",
+  "sha": "3cc6967ba3da",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#4721",
+      "group": 1,
+      "want": "flip",
+      "note": "2026-12-03 instance: prose saying each row's assertions held"
+    }
+  ]
+}

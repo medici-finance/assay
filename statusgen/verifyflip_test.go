@@ -343,8 +343,8 @@ func TestVflipUnwitnessed(t *testing.T) {
 
 func TestVflipHeldRow(t *testing.T) {
 	o := vfDefaults()
-	o.evidence = witnessTableFor(vfRow1, vfRow2) + "\n\nRow 2 is HELD pending a rerun.\n\n" + vfPass
-	vfRefuses(t, o, "HELD")
+	o.evidence = witnessTableFor(vfRow1, strings.Replace(vfRow2, "pass exit=1", "held", 1)) + "\n\nRow 2 is HELD pending a rerun.\n\n" + vfPass
+	vfRefuses(t, o, "held: brief")
 }
 
 // TestVflipDiffGuard: the post-condition refuses a rewrite that touches the
@@ -955,6 +955,12 @@ func vfEdit(t *testing.T, root, old, new string) {
 // reader does not.
 const vfNoDateHdr = "| # | Command | Result | Output | When | Who |\n|---|---|---|---|---|---|\n"
 
+// vfUndatedRowRefusal is how the flip refuses a run holding such a row since
+// statusgen/49: the run reader and the witness reader must read one set of
+// witness rows (#5429), so the run boundary refuses before provenance is
+// read. Provenance still refuses another App's lines in a dated table.
+const vfUndatedRowRefusal = "run boundary"
+
 // TestVflipRunRowNoDateHdr: a witness row in a table without Date/Runner
 // columns, committed by another App inside the PASS run BEFORE the verifier
 // recorded the PASS. Only blame of the whole run sees it: no commit follows
@@ -967,7 +973,7 @@ func TestVflipRunRowNoDateHdr(t *testing.T) {
 	vfCommit(t, root, vfMailWorker)
 	vfAppend(t, root, "\n\n"+vfPass)
 	vfCommit(t, root, vfMailVerifier)
-	vfExpect(t, root, readme, verifyflipExitRefused, "provenance")
+	vfExpect(t, root, readme, verifyflipExitRefused, vfUndatedRowRefusal)
 }
 
 // TestVflipRunRowAfterPass is the reviewer's shape: the same table inserted
@@ -981,7 +987,7 @@ func TestVflipRunRowAfterPass(t *testing.T) {
 	}
 	vfEdit(t, root, "\n"+vfPass, "\n"+vfNoDateHdr+vfRow2+"\n\n"+vfPass)
 	vfCommit(t, root, vfMailWorker)
-	vfExpect(t, root, readme, verifyflipExitRefused, "provenance")
+	vfExpect(t, root, readme, verifyflipExitRefused, vfUndatedRowRefusal)
 }
 
 // vfLaterFail is a verifier FAIL recorded after the verifier's PASS.
@@ -1278,7 +1284,7 @@ func TestVflipMailmapRunRow(t *testing.T) {
 	vfCommit(t, root, vfMailWorker)
 	vfAppend(t, root, "\n\n"+vfPass)
 	vfCommit(t, root, vfMailVerifier)
-	vfExpect(t, root, readme, verifyflipExitRefused, "provenance")
+	vfExpect(t, root, readme, verifyflipExitRefused, vfUndatedRowRefusal)
 }
 
 // TestVflipMailmapLint is the lower-layer pair: with the verb bypassed (the

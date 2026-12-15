@@ -1,0 +1,16 @@
+{
+  "brief": "graph-execution/34",
+  "path": "docs/streams/graph-execution/brief-34-signal-input-and-signal-classes.md",
+  "commit": "d7a66151bef17f6a4c3addabb5b2fb6f4bc3a5a2",
+  "sha": "3cc6967ba3da",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#7994",
+      "group": 4,
+      "want": "flip",
+      "note": "the Evidence as landed at this commit"
+    }
+  ]
+}

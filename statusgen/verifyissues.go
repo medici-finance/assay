@@ -1934,17 +1934,17 @@ func closeVerifyHeldRefusal(briefID, status, evidence string) error {
 	return heldRefusal(briefID, status, evidence, false)
 }
 
-// flipHeldRefusal is closeVerifyHeldRefusal with rule 3c read as well: when the
-// last entry is the PASS run verifyflip credits, holds before its heading are
-// not read (#4294, the maintainer's scope ruling). Only verifyflip and the
-// reconcile fold call it; both refuse unless that run carries a passing
-// witness for every Verify row (closureRunWitnesses), which is what makes
-// stopping at its heading safe.
-func flipHeldRefusal(briefID, status, evidence string) error {
-	return heldRefusal(briefID, status, evidence, true)
+// flipHeldRefusal is the verified flip's held read (statusgen/49): the Result
+// cells of the credited run only (flipRunHeld, flipreader.go), never a scan of
+// the whole Evidence entry as text. run is the run flipLatestPass selected.
+// Only verifyflip (flipEvidenceDecision) and the reconcile fold call it; both
+// also refuse unless that run carries a passing witness for every Verify row.
+// close-verify keeps the whole-entry scan (closeVerifyHeldRefusal).
+func flipHeldRefusal(briefID, verify, run string) error {
+	return flipRunHeldRefusal(briefID, verify, run)
 }
 
-// heldRefusal is the refusal both reads share, so their text cannot drift.
+// heldRefusal is close-verify's whole-entry held refusal.
 func heldRefusal(briefID, status, evidence string, latestRun bool) error {
 	held, why := unroutedHeldLine(evidence, latestRun)
 	if !held {
