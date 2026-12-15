@@ -1,0 +1,227 @@
+{
+  "test": "go test ./cmd/deskkube/... -count=1 -timeout 300s",
+  "mutations": [
+    {
+      "name": "the stop and DISABLED flags are not consulted, so an armed flag passes the call through",
+      "file": "cmd/deskkube/main.go",
+      "old": "\tif err := deskkit.Guard(); err != nil {",
+      "new": "\tif err := deskkit.Guard(); false && err != nil {"
+    },
+    {
+      "name": "a kubeconfig mode other than 0600 is accepted",
+      "file": "cmd/deskkube/owner_unix.go",
+      "old": "\tif exact && mode != 0o600 {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "a kubeconfig owned by another uid is accepted",
+      "file": "cmd/deskkube/owner_unix.go",
+      "old": "\tif uid := getuid(); int(st.Uid) != uid {",
+      "new": "\tif uid := getuid(); false && int(st.Uid) != uid {"
+    },
+    {
+      "name": "a group-writable deskkube.env is accepted",
+      "file": "cmd/deskkube/owner_unix.go",
+      "old": "\tif !exact && mode&0o022 != 0 {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "more than one cluster is accepted",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\tif n := len(kc.Clusters); n != 1 {",
+      "new": "\tif n := len(kc.Clusters); n > 99 {"
+    },
+    {
+      "name": "more than one user is accepted",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\tif n := len(kc.AuthInfos); n != 1 {",
+      "new": "\tif n := len(kc.AuthInfos); n > 99 {"
+    },
+    {
+      "name": "more than one context is accepted",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\tif n := len(kc.Contexts); n != 1 {",
+      "new": "\tif n := len(kc.Contexts); n > 99 {"
+    },
+    {
+      "name": "a client certificate beside the bearer is accepted",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\tcase a.ClientCertificate != \"\" || len(a.ClientCertificateData) > 0 || a.ClientKey != \"\" || len(a.ClientKeyData) > 0:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "an exec plugin is accepted",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\tcase a.Exec != nil:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "an auth provider is accepted",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\tcase a.AuthProvider != nil:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "basic auth is accepted",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\tcase a.Username != \"\" || a.Password != \"\":",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "impersonation in the kubeconfig is accepted",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\tcase a.Impersonate != \"\" || a.ImpersonateUID != \"\" || len(a.ImpersonateGroups) > 0 || len(a.ImpersonateUserExtra) > 0:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "an expired credential is accepted",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\tif !now().Before(exp) {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "a JWT with no exp claim is accepted as far-future",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\t\treturn time.Time{}, fmt.Errorf(\"JWT has no exp claim; use a credential that expires\")",
+      "new": "\t\treturn now().Add(1000 * time.Hour), nil"
+    },
+    {
+      "name": "a credential that is not a JWT is accepted as far-future",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\t\treturn time.Time{}, fmt.Errorf(\"not a JWT, so its expiry cannot be checked\")",
+      "new": "\t\treturn now().Add(1000 * time.Hour), nil"
+    },
+    {
+      "name": "the under-24h expiry warning is not printed",
+      "file": "cmd/deskkube/main.go",
+      "old": "\tif cr.soon() {\n\t\tfmt.Fprintf(stderr,",
+      "new": "\tif false {\n\t\tfmt.Fprintf(stderr,"
+    },
+    {
+      "name": "an unknown deskkube.env key is ignored",
+      "file": "cmd/deskkube/config.go",
+      "old": "\t\t\treturn nil, fmt.Errorf(\"line %d: unknown key %q\", n, k)",
+      "new": "\t\t\tcontinue"
+    },
+    {
+      "name": "identity, endpoint and TLS flags pass",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\t\tif deniedFlags[name] || strings.HasPrefix(name, \"as\") {",
+      "new": "\t\t\tif false {"
+    },
+    {
+      "name": "the --as family passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\t\tif deniedFlags[name] || strings.HasPrefix(name, \"as\") {",
+      "new": "\t\t\tif deniedFlags[name] {"
+    },
+    {
+      "name": "the -s shorthand passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\t\tif ch == 's' {",
+      "new": "\t\t\tif false {"
+    },
+    {
+      "name": "a write with --all-namespaces passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tcase fl.allNS:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "a write outside the test namespace, or with no -n, passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tcase fl.namespace != c.testNS:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "delete --all passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tcase fl.all && verb == \"delete\":",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "a write with -k passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tcase fl.kustomize:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "a -f List item naming another namespace passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tif items, ok := doc[\"items\"].([]any); ok {",
+      "new": "\tif items, ok := doc[\"items\"].([]any); ok && false {"
+    },
+    {
+      "name": "a write -f that is not a local manifest file passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tif err != nil || !fi.Mode().IsRegular() {\n\t\treturn refuse(\"a write's -f must name a local manifest file, not %q\", p)\n\t}",
+      "new": "\tif err != nil || false && !fi.Mode().IsRegular() {\n\t\treturn refuse(\"a write's -f must name a local manifest file, not %q\", p)\n\t}"
+    },
+    {
+      "name": "KUBECTL_* variables reach kubectl",
+      "file": "cmd/deskkube/main.go",
+      "old": "\t\tcase strings.HasPrefix(u, \"KUBECTL_\"), u == \"KUBECONFIG\", u == \"KUBERC\",",
+      "new": "\t\tcase u == \"KUBECONFIG\", u == \"KUBERC\","
+    },
+    {
+      "name": "proxy overrides reach kubectl",
+      "file": "cmd/deskkube/main.go",
+      "old": "\t\t\tu == \"HTTP_PROXY\", u == \"HTTPS_PROXY\", u == \"NO_PROXY\", u == \"ALL_PROXY\":",
+      "new": "\t\t\tu == \"NO_PROXY\":"
+    },
+    {
+      "name": "kubectl's own exit code leaks through instead of 1",
+      "file": "cmd/deskkube/main.go",
+      "old": "\tif errors.As(err, &ee) {\n\t\treturn 1\n\t}",
+      "new": "\tif errors.As(err, &ee) {\n\t\treturn ee.ExitCode()\n\t}"
+    },
+    {
+      "name": "a non-doctor call runs while the drift state stands",
+      "file": "cmd/deskkube/main.go",
+      "old": "\t\tif armed {",
+      "new": "\t\tif armed && false {"
+    },
+    {
+      "name": "doctor stops asserting get secrets is no outside the test namespace",
+      "file": "cmd/deskkube/doctor.go",
+      "old": "\t\tadd(\"get secrets\", ns, false, sec)",
+      "new": "\t\tadd(\"get secrets\", ns, false, sec && false)"
+    },
+    {
+      "name": "doctor stops asserting get secrets is yes in the test namespace",
+      "file": "cmd/deskkube/doctor.go",
+      "old": "\tadd(\"get secrets\", c.testNS, true, sec)",
+      "new": "\tadd(\"get secrets\", c.testNS, true, sec || true)"
+    },
+    {
+      "name": "doctor asks pods/exec as a resource name, the false-yes form",
+      "file": "cmd/deskkube/doctor.go",
+      "old": "\t\tex, err := a.canI(ctx, \"create\", \"pods\", \"exec\", ns)",
+      "new": "\t\tex, err := a.canI(ctx, \"create\", \"pods/exec\", \"\", ns)"
+    },
+    {
+      "name": "doctor stops asserting list namespaces is yes",
+      "file": "cmd/deskkube/doctor.go",
+      "old": "\tadd(\"list namespaces\", \"\", true, listNS)\n\tif !listNS {",
+      "new": "\tadd(\"list namespaces\", \"\", true, listNS || true)\n\tif !listNS && false {"
+    },
+    {
+      "name": "doctor's rules review ignores a wildcard verb",
+      "file": "cmd/deskkube/doctor.go",
+      "old": "\t\t\tif v == \"create\" || v == \"*\" {",
+      "new": "\t\t\tif v == \"create\" {"
+    },
+    {
+      "name": "doctor never arms the drift state",
+      "file": "cmd/deskkube/doctor.go",
+      "old": "\tif r.OK {",
+      "new": "\tif true {"
+    }
+  ],
+  "control": {
+    "name": "CONTROL — the write switch is never consulted, so a write runs with it off",
+    "file": "cmd/deskkube/policy.go",
+    "old": "\tif !c.writes {",
+    "new": "\tif false {"
+  }
+}

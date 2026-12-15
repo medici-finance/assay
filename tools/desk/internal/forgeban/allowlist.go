@@ -358,6 +358,12 @@ var UnresolvedArgv = []Allowance{
 			"It is reachable only past the operator opt-in, and never through a shell.",
 	},
 	{
+		Key: "cmd/deskkube/main.go::passThrough::<unresolved>",
+		Reason: "the desk kubectl verb's ONE pass-through site. argv[0] is the absolute kubectl path from " +
+			"the operator's private deskkube.env, the argv has passed the compiled-in verb and flag policy, " +
+			"and the child gets the checked kubeconfig only. No forge CLI is reachable, and never through a shell.",
+	},
+	{
 		Key:    "cmd/deskadvisory/advisory.go::runChecks::<unresolved>",
 		Reason: "exec.LookPath of a tool name held in a variable; presence probe, launches nothing.",
 	},
