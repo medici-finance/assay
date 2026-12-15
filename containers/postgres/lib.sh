@@ -184,6 +184,74 @@ kube_value() {
 	kube_super -At "$@"
 }
 
+# CNPG reports Ready before it has necessarily provisioned both grantees in
+# cnpg-harden.sql. Poll the prerequisite, never retry partially executed DDL.
+pg_wait_operator_roles() {
+	local n count
+	for ((n=0; n<60; n++)); do
+		count=$(printf "%s\n" "SELECT count(*) FROM pg_roles WHERE rolname IN ('streaming_replica', 'cnpg_metrics_exporter');" |
+			kube_value -d postgres) || return 1
+		[ "$count" != 2 ] || return 0
+		sleep 2
+	done
+	return 1
+}
+
+# One foreground client per forward. A previous client's disconnect can close
+# kubectl's stream. Never retry a restore or recycle its port for a later probe.
+pg_forward_pid="" pg_forward_port=""
+pg_stop_forward() {
+	if [ -n "$pg_forward_pid" ]; then
+		kill "$pg_forward_pid" 2>/dev/null || true
+		wait "$pg_forward_pid" 2>/dev/null || true
+		pg_forward_pid=""
+	fi
+	pg_forward_port=""
+}
+
+# pg_start_forward <log> <pod> [kubectl global flags...]. Call in the parent
+# shell, whose EXIT trap owns the child. Never print the kubeconfig or raw log.
+pg_start_forward() {
+	local log=$1 pod=$2 n
+	shift 2
+	pg_stop_forward
+	: >"$log" || return 1
+	kubectl "$@" -n "$KUBE_NS" port-forward --address 127.0.0.1 "pod/$pod" :5432 \
+		</dev/null >>"$log" 2>&1 &
+	pg_forward_pid=$!
+	for ((n=0; n<60; n++)); do
+		pg_forward_port=$(sed -n -E 's/^Forwarding from 127\.0\.0\.1:([0-9]+) -> 5432$/\1/p' "$log" | head -n 1)
+		kill -0 "$pg_forward_pid" 2>/dev/null || break
+		[ -z "$pg_forward_port" ] || return 0
+		sleep 0.5
+	done
+	pg_stop_forward
+	return 1
+}
+
+# Match PostgreSQL's own refusal for the tested role. The recovered cluster
+# denies even TLS connections in pg_hba. Never count transport errors as proof.
+pg_login_rejected() {
+	local role=$1 reason=$2 detail=$3
+	case "$reason" in
+	dropped) [[ "$detail" =~ FATAL:[[:space:]]+"password authentication failed for user \"$role\"" ]] ;;
+	nologin | recovery)
+		[[ "$detail" =~ FATAL:[[:space:]]+"role \"$role\" is not permitted to log in" ]] ||
+			{ [ "$reason" = recovery ] && [[ "$detail" =~ FATAL:[[:space:]]+"pg_hba.conf rejects connection for host ".*", user \"$role\", database \"$role\"," ]]; }
+		;;
+	*) return 1 ;;
+	esac
+}
+
+# Preserve the repository layout used by backup.sh's non-git root fallback.
+# The drill's backup directory is a sibling of this disposable repository.
+pg_copy_mutant() {
+	local scripts="$1/mutant/containers/postgres"
+	mkdir -p "$scripts" && cp -R "$PG_DIR/." "$scripts/" || return 1
+	printf '%s\n' "$scripts"
+}
+
+
 # libpq_only <passfile> <client> [args...] — run a libpq client on this host with every inherited
 # PG* variable dropped, so the one setting it takes from the environment is the passfile's path:
 # no inherited password, service file, host address or session option reaches the connection.

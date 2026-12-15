@@ -111,22 +111,13 @@ ok() { printf 'ok    %s\n' "$*"; }
 bad() { printf 'FAIL  %s\n' "$*"; fail=1; }
 step() { printf '\n== %s\n' "$*"; }
 
-created=0 started=0 fwd_pid="" work=""
-
-# unforward — stop this run's port-forward, if one is running.
-unforward() {
-	if [ -n "$fwd_pid" ]; then
-		kill "$fwd_pid" 2>/dev/null || true
-		wait "$fwd_pid" 2>/dev/null || true
-		fwd_pid=""
-	fi
-}
+created=0 started=0 work=""
 
 # shellcheck disable=SC2329 # invoked by trap EXIT
 finish() {
 	local rc=$? left
 	set +e
-	unforward
+	pg_stop_forward
 	[ "$created" = 0 ] && [ "$started" = 0 ] && [ -z "$work" ] && exit "$rc"
 	step "teardown"
 	if [ "$created" = 1 ]; then
@@ -313,6 +304,7 @@ else
 	die "Cluster assay-pg did not become Ready in 15 minutes"
 fi
 kube_ref "$ns/assay-pg"
+pg_wait_operator_roles || die "cannot confirm streaming_replica and cnpg_metrics_exporter before hardening"
 kube_super -d postgres <"$PG_DIR/cnpg-harden.sql" >/dev/null || die "cnpg-harden.sql failed on the new cluster"
 for kind_name in databaseroles/cell-example-cell databases/cell-example-cell; do
 	kubectl -n "$ns" wait --for=jsonpath='{.status.applied}'=true "${kind_name%%/*}.postgresql.cnpg.io/${kind_name#*/}" --timeout=300s >/dev/null ||
@@ -385,9 +377,7 @@ PY
 }
 case "$mutation" in
 M1 | M2 | M4)
-	scripts="$work/mutant"
-	mkdir "$scripts"
-	cp -R "$PG_DIR/." "$scripts/"
+	scripts=$(pg_copy_mutant "$work") || die "cannot copy migration scripts"
 	;;
 esac
 # shellcheck disable=SC2016 # the anchors are literal script text
@@ -455,47 +445,42 @@ fi
 login=$(printf "SELECT rolcanlogin FROM pg_roles WHERE rolname = '%s';\n" "$db" | pg_value -d postgres)
 if [ "$login" = f ]; then ok "the source role $db is NOLOGIN"; else bad "the source role $db has rolcanlogin=$login"; fi
 
-# forward <cluster> — a port-forward to the cluster's primary under this run's kubeconfig.
+# Each login uses its own forward. Resolve the current primary under this
+# run's kubeconfig, using the cluster selected by kube_ref.
 forward() {
-	local pod tries=0
-	unforward
-	pod=$(kubectl -n "$ns" get clusters.postgresql.cnpg.io "$1" -o 'jsonpath={.status.currentPrimary}')
-	kubectl -n "$ns" port-forward --address 127.0.0.1 "pod/$pod" :5432 </dev/null >"$work/forward.log" 2>&1 &
-	fwd_pid=$!
-	fwd_port=""
-	while [ -z "$fwd_port" ]; do
-		fwd_port=$(sed -n -E 's/^Forwarding from 127\.0\.0\.1:([0-9]+) -> 5432.*/\1/p' "$work/forward.log" | head -n 1)
-		[ -z "$fwd_port" ] || break
-		tries=$((tries + 1))
-		if [ "$tries" -ge 60 ] || ! kill -0 "$fwd_pid" 2>/dev/null; then
-			die "the port-forward to $pod did not start"
-		fi
-		sleep 0.5
-	done
+	local pod
+	pod=$(kube_primary) || die "no primary for $KUBE_CLUSTER"
+	pg_start_forward "$work/forward.log" "$pod" || die "the port-forward to $pod did not start"
 }
 # login <passfile> <user> <cluster> — current_user over TLS verify-full through the forward.
 login() {
 	printf 'SELECT current_user;\n' | libpq_only "$1" psql -X -q -At -v ON_ERROR_STOP=1 --no-password \
-		--dbname="host=$3-rw hostaddr=127.0.0.1 port=$fwd_port user=$2 dbname=$db sslmode=verify-full sslrootcert=$work/ca.crt connect_timeout=10"
+		--dbname="host=$3-rw hostaddr=127.0.0.1 port=$pg_forward_port user=$2 dbname=$db sslmode=verify-full sslrootcert=$work/ca.crt connect_timeout=10"
 }
 { printf '*:*:*:assay_restore:'; cat "$work/probe.password"; } >"$work/probe.pgpass"
 { printf '*:*:*:%s:' "$db"; cat "$work/cell.password"; printf '\n'; } >"$work/cell.pgpass"
 chmod 0600 "$work/probe.pgpass" "$work/cell.pgpass"
 
-forward assay-pg
-if out=$(login "$work/probe.pgpass" assay_restore assay-pg 2>&1); then
-	bad "a login as assay_restore with the probe's password SUCCEEDED"
-else
-	ok "a login as assay_restore with the probe's password is refused: $(printf '%s' "$out" | tail -n 1)"
-fi
+# A nonzero psql exit alone proves nothing about the role. A server refusal
+# must match the probe and the independently checked catalog state.
+expect_refusal() {
+	local message
+	forward
+	if message=$(login "$1" "$2" "$KUBE_CLUSTER" 2>&1); then
+		bad "login as $2 on $KUBE_CLUSTER succeeded ($3)"
+	elif pg_login_rejected "$2" "$3" "$message"; then
+		ok "PostgreSQL refused login as $2 on $KUBE_CLUSTER ($3)"
+	else
+		bad "no matching PostgreSQL refusal for $2 on $KUBE_CLUSTER ($3): $message"
+	fi
+	pg_stop_forward
+}
+expect_refusal "$work/probe.pgpass" assay_restore dropped
 
 step "admission: the target role before and after login: true"
 canlogin=$(printf "SELECT rolcanlogin FROM pg_roles WHERE rolname = '%s';\n" "$db" | kube_value -d postgres)
-if [ "$canlogin" = f ] && ! login "$work/cell.pgpass" "$db" assay-pg >/dev/null 2>&1; then
-	ok "before the flip, $db on the target is NOLOGIN and its login is refused"
-else
-	bad "before the flip, $db on the target has rolcanlogin=$canlogin or its login succeeded"
-fi
+if [ "$canlogin" = f ]; then ok "before the flip, $db is NOLOGIN"; else bad "before the flip, $db has rolcanlogin=$canlogin"; fi
+expect_refusal "$work/cell.pgpass" "$db" nologin
 own_context
 kubectl -n "$ns" patch databaseroles.postgresql.cnpg.io cell-example-cell --type merge -p '{"spec":{"login":true}}' >/dev/null
 for _ in $(seq 1 60); do
@@ -503,9 +488,10 @@ for _ in $(seq 1 60); do
 	[ "$canlogin" != t ] || break
 	sleep 2
 done
-who=$(login "$work/cell.pgpass" "$db" assay-pg 2>&1 || true)
+forward
+who=$(login "$work/cell.pgpass" "$db" "$KUBE_CLUSTER" 2>&1 || true)
 if [ "$who" = "$db" ]; then ok "after login: true, select current_user prints $who"; else bad "after login: true the login gave: $who"; fi
-unforward
+pg_stop_forward
 
 if "$PG_DIR/check-isolation.sh" --kubectl "$ns/assay-pg" >"$work/iso.out" 2>&1; then
 	ok "check-isolation.sh --kubectl $ns/assay-pg passes"
@@ -608,13 +594,8 @@ if kubectl -n "$ns" wait --for=condition=Ready clusters.postgresql.cnpg.io/assay
 	rows=$(printf 'SELECT count(*) FROM app.data;\n' | kube_value -d "$db" 2>/dev/null || echo "query failed")
 	if [ "$rows" = 50 ]; then ok "the recovered cluster holds the 50 test rows"; else bad "the recovered cluster's app.data: $rows"; fi
 	canlogin=$(printf "SELECT rolcanlogin FROM pg_roles WHERE rolname = '%s';\n" "$db" | kube_value -d postgres)
-	forward assay-pg-2
-	if [ "$canlogin" = f ] && ! login "$work/cell.pgpass" "$db" assay-pg-2 >/dev/null 2>&1; then
-		ok "on the recovered cluster $db is NOLOGIN and its login is refused"
-	else
-		bad "on the recovered cluster $db has rolcanlogin=$canlogin or its login succeeded"
-	fi
-	unforward
+	if [ "$canlogin" = f ]; then ok "on the recovered cluster $db is NOLOGIN"; else bad "recovered $db has rolcanlogin=$canlogin"; fi
+	expect_refusal "$work/cell.pgpass" "$db" recovery
 else
 	bad "Cluster assay-pg-2 did not recover, or its DatabaseRole was not applied"
 fi

@@ -190,4 +190,67 @@ deleted_own "control"
 no_cluster_writes "control"
 common "control"
 
-printf 'kind-drill.test.sh: ok (9 cases)\n'
+# Exercise a real copy like M2 and M4, with no git binary or Docker daemon.
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=lib.sh
+. "$here/lib.sh"
+scripts=$(pg_copy_mutant "$dir")
+for dest in "$dir/backups" "$scripts/../../backups"; do
+	out=$(env -i PATH="$bin" ASSAY_PG_SECRETS_DIR="$dir/home" FAKE_LOG="$log" \
+		"$bin/bash" "$scripts/backup.sh" --out "$dest" 2>&1) && fail "fake docker accepted a backup"
+	if [ "$dest" = "$dir/backups" ]; then
+		[ -d "$dest" ] || fail "the mutant refused its external backup directory"
+	else
+		has 'inside the repository working tree' || fail "the mutant lost its in-tree dump guard"
+	fi
+done
+
+# Ready can precede operator role reconciliation. Stub the SQL result, never the wait.
+(
+	kube_value() {
+		grep -q "streaming_replica.*cnpg_metrics_exporter" || exit 1
+		if [ -e "$dir/polled" ]; then echo 2; else touch "$dir/polled"; echo 1; fi
+	}
+	sleep() { :; }
+	pg_wait_operator_roles || fail "the drill did not wait for the second role"
+	kube_value() { cat >/dev/null; echo 1; }
+	if pg_wait_operator_roles; then fail "one role sufficed for hardening"; fi
+)
+
+# A stale bind line from a previous client must never select its dead port. Start
+# two different forwards under the same restricted identity and reap both.
+fake kubectl <<'EOF'
+case "$*" in
+"--kubeconfig load -n demo port-forward --address 127.0.0.1 pod/primary :5432")
+	printf 'Forwarding from 127.0.0.1:%s -> 5432\n' "$FAKE_PORT"
+	exec sleep 30 ;;
+*) exit 97 ;;
+esac
+EOF
+(
+	export PATH="$bin" FAKE_LOG="$log" KUBE_NS=demo
+	trap pg_stop_forward EXIT
+	for port in 23001 23002; do
+		export FAKE_PORT="$port"
+		pg_start_forward "$dir/forward.log" primary --kubeconfig load || fail "forward failed"
+		[ "$pg_forward_port" = "$port" ] || fail "forward reused an old bind"
+		prev=$pg_forward_pid
+		pg_stop_forward
+		if kill -0 "$prev" 2>/dev/null; then fail "forward survived cleanup"; fi
+	done
+	if pg_start_forward "$dir/forward.log" primary; then fail "dead forward counted as ready"; fi
+)
+
+# Neither a transport failure, a bad test password, nor a different role proves NOLOGIN.
+for msg in 'Connection refused' 'certificate verify failed' 'password retrieved from file' \
+	'FATAL:  password authentication failed for user "cell"' 'FATAL:  role "other" is not permitted to log in'; do
+	if pg_login_rejected cell nologin "$msg"; then fail "false refusal: $msg"; fi
+done
+pg_login_rejected cell nologin 'psql: error: FATAL:  role "cell" is not permitted to log in' || fail "missed NOLOGIN"
+pg_login_rejected assay_restore dropped 'FATAL:  password authentication failed for user "assay_restore"' || fail "missed dropped role"
+pg_login_rejected cell recovery 'FATAL:  pg_hba.conf rejects connection for host "127.0.0.1", user "cell", database "cell", SSL encryption' || fail "missed recovery rejection"
+if pg_login_rejected cell recovery 'Connection refused' || pg_login_rejected assay_restore dropped 'Connection refused'; then
+	fail "transport failure counted as a login refusal"
+fi
+
+printf 'kind-drill.test.sh: ok (9 preflight cases and 4 rehearsal regressions)\n'

@@ -232,7 +232,7 @@ fail() {
 	exit "${2:-1}"
 }
 
-role_attempted=0 role_created=0 pf_pid="" switched=0
+role_attempted=0 role_created=0 switched=0
 
 teardown() {
 	local failed=0
@@ -251,14 +251,6 @@ teardown() {
 	return "$failed"
 }
 
-stop_forward() {
-	if [ -n "$pf_pid" ]; then
-		kill "$pf_pid" 2>/dev/null || true
-		wait "$pf_pid" 2>/dev/null || true
-		pf_pid=""
-	fi
-}
-
 finish() {
 	local rc=$? comment
 	set +e
@@ -274,7 +266,7 @@ finish() {
 	if [ "$role_created" = 1 ]; then
 		teardown || rc=1
 	fi
-	stop_forward
+	pg_stop_forward
 	if [ "$rc" != 0 ]; then
 		if [ "$switched" = 1 ]; then
 			note "migration of cell '$cell' FAILED after the switch (exit $rc); admission stays closed on both servers" >&2
@@ -334,20 +326,12 @@ awk '!(/^[0-9]+;/ && (($4 == "EXTENSION" && $5 == "-") || ($4 == "COMMENT" && $5
 # The port-forward, with the load identity only. It goes to the primary's pod: forwarding to a
 # Service would need `get` on services, which the load identity does not hold.
 primary=$(kube_primary) || fail "cannot find the primary of $KUBE_NS/$KUBE_CLUSTER"
-kubectl --kubeconfig "$load_kc" -n "$KUBE_NS" port-forward --address 127.0.0.1 "pod/$primary" :5432 \
-	</dev/null >"$work/forward.log" 2>&1 &
-pf_pid=$!
-port="" tries=0
-while [ -z "$port" ]; do
-	port=$(sed -n -E 's/^Forwarding from 127\.0\.0\.1:([0-9]+) -> 5432.*/\1/p' "$work/forward.log" | head -n 1)
-	[ -z "$port" ] || break
-	tries=$((tries + 1))
-	if [ "$tries" -ge 60 ] || ! kill -0 "$pf_pid" 2>/dev/null; then
-		sed 's/^/  | /' "$work/forward.log" >&2
-		fail "the port-forward with --load-kubeconfig did not start"
-	fi
-	sleep 0.5
-done
+load_forward() {
+	pg_start_forward "$work/forward.log" "$primary" --kubeconfig "$load_kc" ||
+		fail "the port-forward with --load-kubeconfig did not start for $1"
+	# TLS still verifies the -rw name on both connections to this primary.
+	conn="host=$KUBE_CLUSTER-rw hostaddr=127.0.0.1 port=$pg_forward_port user=assay_restore dbname=$db sslmode=verify-full sslrootcert=$rootcert connect_timeout=10"
+}
 
 # The password exists only in a mode-0600 file in $work; the server receives a verifier, in a
 # session that logs no statement text. One transaction: the role never exists half-made.
@@ -372,8 +356,6 @@ unset verifier
 role_created=1
 note "created one-shot role assay_restore (VALID UNTIL $until; member of $db WITH INHERIT FALSE, SET TRUE)"
 
-# TLS verifies the cluster's certificate for its -rw name; the bytes go through the forward.
-conn="host=$KUBE_CLUSTER-rw hostaddr=127.0.0.1 port=$port user=assay_restore dbname=$db sslmode=verify-full sslrootcert=$rootcert"
 # as_restore <client> [args...] — only the passfile's PATH is in the environment.
 as_restore() {
 	local client=$1
@@ -382,17 +364,19 @@ as_restore() {
 }
 
 # Refuse rather than fall back: the session the data loads over is assay_restore, not a superuser.
+load_forward psql
 who=$(printf 'SELECT session_user || chr(124) || (SELECT rolsuper::text FROM pg_roles WHERE rolname = session_user);\n' |
 	as_restore psql -X -q -At -v ON_ERROR_STOP=1 --dbname="$conn") || true
 [ "$who" = "assay_restore|false" ] ||
 	fail "the data-load session is not a non-superuser assay_restore session (got '${who:-no connection}') — refusing"
 
+load_forward pg_restore
 as_restore pg_restore --dbname="$conn" --role="$db" --no-owner --exit-on-error --single-transaction \
 	--use-list="$work/load.list" "$dump" ||
 	fail "pg_restore into $db failed — the load ran in one transaction, so $db holds no partial data"
 note "data loaded into $db as assay_restore (SET ROLE $db)"
 
-stop_forward
+pg_stop_forward
 torn=0
 teardown || torn=1
 role_attempted=0 role_created=0
