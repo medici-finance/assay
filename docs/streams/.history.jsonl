@@ -752,3 +752,4 @@
 {"ts":"2026-12-15T20:02:49Z","brief":"statusgen/50","from":"","to":"todo","sha":"6ae8b2978fe094368699a1f94344f22739d3fc0a"}
 {"ts":"2026-12-15T20:52:47Z","brief":"graph-execution/35","from":"todo","to":"implemented","sha":"6b3875e47f7e369bb6b27ed5902788dbfa0e36dd"}
 {"ts":"2026-12-15T21:53:19Z","brief":"statusgen/49","from":"todo","to":"implemented","sha":"0ff7235b71923c06f13ec45ca98eebd14cd7675d"}
+{"ts":"2026-12-15T23:29:50Z","brief":"milestone-support/12","from":"todo","to":"implemented","sha":"16389ef100df2b84a02dcf7f716c85ac79eb2c50"}
