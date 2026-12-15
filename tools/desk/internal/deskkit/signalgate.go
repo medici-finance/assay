@@ -423,7 +423,6 @@ func EvaluateSignalGate(p SignalPattern, r SignalRun) SignalVerdict {
 	v := SignalVerdict{Pattern: p.pattern, Version: p.version, Digest: p.digest, Class: r.Class, Origin: r.Origin, Node: r.Node}
 
 	// Admission. A refused run has no lower-confidence path.
-	return v.with(SignalAdmit, "", "")
 	c, ok := p.classes[r.Class]
 	if !ok || !sgContains(p.inputClasses, r.Class) {
 		return v.with(SignalRefuse, SignalReasonClassUnknown, fmt.Sprintf("class %q is not declared and listed by the signal input", r.Class))
