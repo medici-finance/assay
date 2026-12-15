@@ -41,7 +41,7 @@ consumers:
   - "tools/desk/go.mod: fixed-here (golang.org/x/sys moves from the indirect block to the direct require block; the version and go.sum are unchanged)"
   - "docs/streams/windows-port/brief-01-release-build-matrix.md: follow-up windows-port/01 (01's Verify rows 5 and 6 become satisfiable once this lands; 01's premise sentence now points here)"
   - "docs/streams/windows-port/brief-02-portability-audit.md: out-of-scope (02 audits the delivery and glue layer — hooks, install path, config home, shell-outs — not the Go source this brief splits; nothing 02 reads changes here, so it is a wave-0 peer, not a consumer)"
-version: 10
+version: 11
 id: 381120b3-8be8-40a0-afb9-24d95d56dae0
 ---
 
