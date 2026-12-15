@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -34,14 +36,14 @@ func modeArgs(args []string) (string, []string) {
 	}
 	if i < len(args) {
 		switch args[i] {
-		case "--stamp-only", "--check-verifier", "--attest-verifier", "--stage-npm":
+		case "--stamp-only", "--check-verifier", "--attest-verifier", "--stage-npm", "--signal-gate":
 			mode = args[i]
 			out := append([]string{}, args[:i]...)
 			return mode, append(out, args[i+1:]...)
 		case "help":
 			if i+1 < len(args) {
 				switch args[i+1] {
-				case "--stamp-only", "--check-verifier", "--attest-verifier", "--stage-npm":
+				case "--stamp-only", "--check-verifier", "--attest-verifier", "--stage-npm", "--signal-gate":
 					mode = args[i+1]
 					out := append([]string{}, args[:i+1]...)
 					return mode, append(out, args[i+2:]...)
@@ -71,6 +73,15 @@ func dispatchBindings(mode string) []cli.Binding {
 			str("package", "", "home-relative directory holding package.json and package-lock.json (required)"),
 			str("cache", "", "npm cache filled before the run, an existing directory outside the home (required)"),
 			boolean("build", "also run the package's own build script, staging its dist directory"), boolean("dry-run", "validate arguments without mutation"))
+	case "--signal-gate":
+		return append(common, str("root", "", "repository root holding spec/workflow-patterns/ (required)"),
+			str("pattern", "", "pattern NAME, read from <root>/spec/workflow-patterns/<NAME>-v1.yaml (required)"),
+			str("class", "", "signal class id of the run (required)"), str("trigger", "", "trigger that started the run: schedule|push (required)"),
+			str("ref", "", "ref the run was started on; read only for push (required)"), str("node", "", "node about to run (required)"),
+			str("pattern-sha256", "", "expected sha256 of the pattern file, from outside any root the run can write"),
+			str("culprit-class", "", "culprit class from a bound classifier; only exactly mechanical selects mechanical-exit"),
+			str("liveness", "", "liveness state observed for this node: live|dead"), str("liveness-source", "", "source the liveness result was observed for"),
+			boolean("json", "print the verdict record as JSON"))
 	case "--stamp-only":
 		return append(common, str("repo", "", "target owner/repo (required)"), integer("pr", "already-open change number (required)"), str("model", "", "exact model selected by the dispatcher (required)"), str("tier", "", "selected execution tier (required)"), str("kit", "worker", "original dispatch kit"), integer("attestation", "worker pre-work attestation record (also read from the change)"), boolean("dry-run", "read and report without mutation"))
 	default:
@@ -105,7 +116,7 @@ func newDispatchCLI(mode string, env dispatchCLI) *cobra.Command {
 	}
 	root := cli.NewRoot(use, short)
 	root.Long = short + "\n\nExecution retains domain custody, claims, worktree isolation and rollback.\n" +
-		"Modes: --stamp-only, --check-verifier, --attest-verifier, --stage-npm. Request each mode's --help.\n" +
+		"Modes: --stamp-only, --check-verifier, --attest-verifier, --stage-npm, --signal-gate. Request each mode's --help.\n" +
 		"Dispatch steps: " + strings.Join(dispatchSteps, ", ") + ".\n" +
 		"Operational reference: docs/desk-tools/deskdispatch.md"
 	if mode == "" || mode == "--check-verifier" || mode == "--attest-verifier" {
@@ -158,6 +169,24 @@ func newDispatchCLI(mode string, env dispatchCLI) *cobra.Command {
 			if err := env.before(); err != nil {
 				return err
 			}
+		}
+		if mode == "--signal-gate" {
+			// Every required flag must be given, even with an empty value; a missing one is a
+			// usage error with no verdict, so only an admit can exit 0.
+			for _, k := range signalGateRequired {
+				if v.Source(k) != cli.Flag {
+					return &deskkit.DeskError{Code: cli.ExitUsage, Msg: "deskdispatch --signal-gate requires --" + k}
+				}
+			}
+			o := dispatchOpts{root: v.String("root"), signal: signalGateOpts{
+				pattern: v.String("pattern"), expectedSHA256: v.String("pattern-sha256"), json: v.Bool("json"), out: cmd.OutOrStdout(),
+				run: deskkit.SignalRun{
+					Class: v.String("class"), Node: v.String("node"), CulpritClass: v.String("culprit-class"),
+					Origin:   deskkit.SignalOrigin{Trigger: v.String("trigger"), Ref: v.String("ref")},
+					Liveness: deskkit.SignalLiveness{Source: v.String("liveness-source"), State: v.String("liveness")},
+				},
+			}}
+			return env.handle(mode, o, "")
 		}
 		o := dispatchOpts{dryRun: v.Bool("dry-run")}
 		o.performance, _ = cli.PerformanceContext(cmd)
@@ -221,9 +250,46 @@ func executeMode(mode string, o dispatchOpts, override string) error {
 		return executeVerifier(mode, o)
 	case "--stage-npm":
 		return executeStageNpm(o)
+	case "--signal-gate":
+		return executeSignalGate(o)
 	default:
 		return executeDispatch(o, override)
 	}
+}
+
+// signalGateRequired are --signal-gate's required flags. --pattern-sha256 is not among them: its
+// absence is a verdict (refuse, pattern-revision), not a usage error.
+var signalGateRequired = []string{"root", "pattern", "class", "trigger", "ref", "node"}
+
+// signalGateOpts is --signal-gate's input: the pattern it reads and the run it decides.
+type signalGateOpts struct {
+	pattern        string
+	expectedSHA256 string
+	run            deskkit.SignalRun
+	json           bool
+	out            io.Writer
+}
+
+// executeSignalGate decides one node of a signal-pattern run (deskkit.SignalGateNamed) and maps the
+// verdict to the exit contract: ExitOK on admit, ExitRefused on refuse, ExitUnverifiable on hold.
+// Exit 0 is the only proceed.
+func executeSignalGate(o dispatchOpts) error {
+	v := deskkit.SignalGateNamed(o.root, o.signal.pattern, o.signal.expectedSHA256, o.signal.run)
+	out := o.signal.out
+	if out == nil {
+		out = os.Stdout
+	}
+	if o.signal.json {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return deskkit.Unverifiable("signal gate: cannot encode the verdict", err)
+		}
+		fmt.Fprintln(out, string(b))
+	} else {
+		fmt.Fprintf(out, "signal-gate: %s reason=%s pattern=%s version=%d digest=%s class=%s trigger=%s ref=%s node=%s exit=%s\n",
+			v.Verdict, v.Reason, v.Pattern, v.Version, v.Digest, v.Class, v.Origin.Trigger, v.Origin.Ref, v.Node, v.Exit)
+	}
+	return v.Err()
 }
 
 func cliVersion() string {

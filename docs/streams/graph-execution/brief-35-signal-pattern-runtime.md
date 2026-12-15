@@ -40,8 +40,8 @@ exec-tier-why: "(a) the verdict order and the fail-closed reading of an unlinted
 domain: complicated
 outcome: none
 consumers:
-  - "tools/desk/internal/deskkit/signalgate.go (planned), tools/desk/cmd/deskdispatch/cli.go, tools/desk/cmd/deskdispatch/main.go: follow-up graph-execution/35 (this brief; flips to fixed-here when the implementation edits them)"
-  - "spec/workflow-pattern-v1.md: follow-up graph-execution/35 (this brief; §4.3 is 34's text, amended here to name the gate)"
+  - "tools/desk/internal/deskkit/signalgate.go, tools/desk/cmd/deskdispatch/cli.go, tools/desk/cmd/deskdispatch/main.go: fixed-here"
+  - "spec/workflow-pattern-v1.md: fixed-here"
   - "tools/autotriage/ responders (planned): follow-up auto-triage/02 and auto-triage/03 (each carries the edge to this brief and calls this gate before a live effect)"
   - "spec/workflow-patterns/signal-triggered-v1.yaml (planned): out-of-scope (graph-execution/08 authors it and activates nothing, so it carries no edge to this brief; the gate reads whatever pattern a caller names, and refuses or holds when it cannot read one)"
   - "tools/desk/internal/deskkit/graphadmission.go (planned): out-of-scope (graph-execution/14 owns that seam, and its text has no signal scope; a path from that seam to a signal run would be an activating brief, which depends on this one)"
