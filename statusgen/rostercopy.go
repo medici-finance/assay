@@ -21,7 +21,9 @@ import (
 // ~/.config/assay/roster.env, which the container does not have. A host roster
 // bind-mounted straight into that path does not help either: the loader's
 // owner check (checkFileOwner) refuses a file the container's user does not
-// own, and each admitted row runs under a fresh, empty HOME of its own anyway.
+// own, and each admitted row runs under a fresh HOME of its own anyway. (A host
+// run's rows get the same keys-only copy of the host roster in that HOME,
+// admittedRowRoster, #7103.)
 //
 //  1. host open: with --roster-copy <file>, `verifyrun --open-bracket` reads
 //     the host roster through the same owner-checked loader, refuses one that
@@ -34,7 +36,7 @@ import (
 //     mounts it read-only at containerRosterTarget;
 //  2. container: before any row, the run requires the copy at the target, on
 //     a read-only mount, digesting to the receipt's and loading cleanly
-//     (containerRosterCopy). Each admitted row already gets a fresh, empty
+//     (containerRosterCopy). Each admitted row already gets a fresh
 //     HOME; under a roster receipt that HOME also holds the copy as its
 //     config-home roster (directory 0700, file 0600, owned by the row's user;
 //     installRowRoster), so the row's statusgen reads it through the
@@ -103,6 +105,26 @@ func renderRosterCopy() ([]byte, []string, error) {
 		return nil, nil, fmt.Errorf("--roster-copy: a value in %s does not survive the copy's KEY=value format unchanged", path)
 	}
 	return b.Bytes(), keys, nil
+}
+
+// admittedRowRoster is the one place an admitted run decides what roster its
+// rows' fresh HOMEs hold (#7103). A container-netns run has no host roster:
+// its rows get the receipted copy (containerRosterCopy) or, with no roster
+// receipt, none. A host run's rows get renderRosterCopy of the invoking
+// user's roster, the same validated keys-only copy the container lane is
+// handed and the rule-51 companion uses, so a row's desk tool or statusgen
+// loads its trust configuration while no other key, credential or path from
+// the invoking HOME reaches it. A missing or refused host roster yields no
+// copy and says why; rows then run under an empty HOME, as before.
+func admittedRowRoster(netnsContainer bool, receipted []byte) ([]byte, string) {
+	if netnsContainer {
+		return receipted, ""
+	}
+	raw, _, err := renderRosterCopy()
+	if err != nil {
+		return nil, err.Error()
+	}
+	return raw, ""
 }
 
 func rosterDigest(raw []byte) string {

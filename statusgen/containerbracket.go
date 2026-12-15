@@ -270,9 +270,6 @@ func readBracketReceipt(path, home, brief string) (bracketReceipt, string, strin
 	if err := receiptModuleCacheProblem(r.ModuleCache); err != nil {
 		return r, "", "", err
 	}
-	if err := moduleCacheRequirementProblem(home, r.ModuleCache); err != nil {
-		return r, "", "", err
-	}
 	if err := receiptRosterProblem(r.Roster); err != nil {
 		return r, "", "", err
 	}
@@ -294,6 +291,13 @@ func readBracketReceipt(path, home, brief string) (bracketReceipt, string, strin
 		}
 	default:
 		return r, "", "", fmt.Errorf("unsupported receipt version %d", b.Version)
+	}
+	// Nothing is read from the home until the binding has accepted it as the
+	// home: a version-2 receipt's brief sits in the tracking checkout, and a
+	// home derived from that brief is the tracking tree, whose module roots
+	// are not the ones the open step downloaded (#8766).
+	if err := moduleCacheRequirementProblem(home, r.ModuleCache); err != nil {
+		return r, "", "", err
 	}
 	line, _, admitted, err := verifierAdmissionReceipt(r.Check, brief)
 	if err != nil {
@@ -407,6 +411,7 @@ type containerAdmit struct {
 	attestation, tree string
 	cell              bracketReceipt // Runner, RunnerSource, RunnerTree, OnBehalfOf
 	moduleCache       string         // the receipt's module cache digest, "" with none
+	moduleBase        string         // the base whose modules the cache also holds, "" with none
 	roster            []byte         // the verified roster copy each row's HOME holds, nil with none
 }
 
@@ -425,12 +430,12 @@ func containerAdmission(receiptPath, root, brief string) (containerAdmit, error)
 	if tree != r.Tree {
 		return containerAdmit{}, fmt.Errorf("container admission refused; no Verify rows executed: the mounted root %s digests to %s, not the %s the host recorded at the open step. The container is not running the admitted home", root, tree, r.Tree)
 	}
-	moduleCache := ""
+	moduleCache, moduleBase := "", ""
 	if r.ModuleCache != nil {
 		if err := containerModuleCacheProblem(root, r.ModuleCache); err != nil {
 			return containerAdmit{}, fmt.Errorf("container admission refused; no Verify rows executed: %w", err)
 		}
-		moduleCache = r.ModuleCache.Digest
+		moduleCache, moduleBase = r.ModuleCache.Digest, r.ModuleCache.Base
 	}
 	var roster []byte
 	if r.Roster != nil {
@@ -444,7 +449,25 @@ func containerAdmission(receiptPath, root, brief string) (containerAdmit, error)
 		}
 	}
 	cell := bracketReceipt{Check: r.Check, Runner: r.Runner, RunnerSource: r.RunnerSource, RunnerTree: r.RunnerTree, OnBehalfOf: r.OnBehalfOf, Acceptance: r.Acceptance}
-	return containerAdmit{attestation: line, tree: tree, cell: cell, moduleCache: moduleCache, roster: roster}, nil
+	return containerAdmit{attestation: line, tree: tree, cell: cell, moduleCache: moduleCache, moduleBase: moduleBase, roster: roster}, nil
+}
+
+// containerBaseCacheProblem refuses a container --fail-first base other than
+// the one whose modules the receipt's cache was filled with (#8409); "" when
+// the cache records no base or the bases match.
+func containerBaseCacheProblem(moduleCache, moduleBase, base string) string {
+	if moduleCache == "" || moduleBase == "" || moduleBase == base {
+		return ""
+	}
+	return fmt.Sprintf("the receipt's module cache holds the requirements of base %s, but this run resolved base %s; no row ran. Re-open the bracket with the same --fail-first --base/--delivering-commit this run uses", ffShort(moduleBase), ffShort(base))
+}
+
+// openFailFirst is --fail-first at the open step: the base is resolved there,
+// as the container run resolves it, and its modules are downloaded into the
+// same --module-cache (#8409).
+type openFailFirst struct {
+	on               bool
+	base, delivering string
 }
 
 // relWithin returns p's slash path relative to root when p lies inside root,
@@ -651,7 +674,7 @@ func runOpenBracket(home, brief, out, moduleCache string, stdout, stderr io.Writ
 	if len(historyOut) > 0 {
 		history = historyOut[0]
 	}
-	return runOpenAcceptance(home, brief, out, moduleCache, history, "", "", "", false, stdout, stderr)
+	return runOpenAcceptance(home, brief, out, moduleCache, history, "", "", "", false, openFailFirst{}, stdout, stderr)
 }
 
 // runOpenAcceptance is the open step with every option. With rosterCopy it
@@ -659,7 +682,7 @@ func runOpenBracket(home, brief, out, moduleCache string, stdout, stderr io.Writ
 // records it in the receipt. With gitHistory it also builds the container's
 // read-only head-row git directory (githistorymount.go) at that new path and
 // records it in the receipt.
-func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, rosterCopy, gitHistory string, sourceAcceptance bool, stdout, stderr io.Writer) int {
+func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, rosterCopy, gitHistory string, sourceAcceptance bool, ff openFailFirst, stdout, stderr io.Writer) int {
 	refuse := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "statusgen verifyrun --open-bracket: refused, no receipt written: "+format+"\n", a...)
 		return verifyrunExitCouldNot
@@ -674,6 +697,9 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		if p := moduleCachePathProblem(home, moduleCache); p != "" {
 			return refuse("%s", p)
 		}
+	}
+	if ff.on && (moduleCache == "" || record != "") {
+		return refuse("--fail-first at the open step downloads the base commit's modules into --module-cache, and a protected (--transition-record) run takes no --fail-first")
 	}
 	if rosterCopy != "" {
 		if p := rosterCopyPathProblem(home, rosterCopy); p != "" {
@@ -788,7 +814,24 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		if err != nil {
 			return refuse("%v", err)
 		}
-		got, err := prepareModuleCache(home, moduleCache, owners, stdout)
+		var ffBase string
+		if ff.on {
+			// The base is resolved exactly as the container run resolves it:
+			// a version 2 (cross-repository) binding takes the deliverable
+			// merge-base, any other the merge-base or the delivering parent.
+			switch {
+			case (admitted != "" || b.Version == 2) && ff.delivering != "":
+				return refuse("--delivering-commit is refused on a cross-repository (version 2 receipt) run: its base is bound to the deliverable merge-base exactly")
+			case admitted != "" || b.Version == 2:
+				ffBase, err = failFirstCrossRepoBaseRev(home, ff.base)
+			default:
+				ffBase, _, err = failFirstBaseRev(home, ff.base, ff.delivering, brief)
+			}
+			if err != nil {
+				return refuse("could-not-check — --fail-first: %v", err)
+			}
+		}
+		got, err := prepareModuleCache(home, moduleCache, owners, ffBase, stdout)
 		if err != nil {
 			return refuse("%v", err)
 		}
@@ -867,6 +910,9 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	fmt.Fprintf(stdout, "opened %s tree=%s runner=%s (%s) receipt=%s\n", opened, tree, cell.Runner, cell.RunnerSource, out)
 	if mc != nil {
 		fmt.Fprintf(stdout, "module-cache %s digest=%s roots=%s\n", moduleCache, mc.Digest, strings.Join(mc.Roots, ","))
+		if mc.Base != "" {
+			_, _ = fmt.Fprintf(stdout, "module-cache fail-first base=%s roots=%s\n", mc.Base, strings.Join(mc.BaseRoots, ","))
+		}
 		fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(containerModuleCacheFlags(moduleCache), " "))
 	}
 	if roster != nil {

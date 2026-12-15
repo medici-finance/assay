@@ -88,7 +88,7 @@ or removing any human gate (spec §5 states the divergence).
 | 05 | [Offline two-pattern experiment on frozen fixtures](brief-05-offline-experiment.md) | 10 | L | todo | — | — |
 | 06 | [Run records and the replay/learning loop](brief-06-run-records-and-replay.md) | 11 | L | todo | — | — |
 | 07 | [Flow instruments — service/wait split, CI-slot saturation, gate catch/override](brief-07-flow-instruments.md) | 1 | M | implemented | — | — |
-| 08 | [Signal-triggered pattern — incident and regression](brief-08-signal-triggered-pattern.md) | 2 | M | todo | — | — |
+| 08 | [Signal-triggered pattern — incident and regression](brief-08-signal-triggered-pattern.md) | 2 | M | implemented | — | — |
 | 09 | [Versioned workflow instances and shared identity](brief-09-instance-contract.md) | 1 | M | verified | 2026-10-19 assay-verifier-app[bot] @ 4b15482af5c6 (claude-opus-5-5) | — |
 | 10 | [Typed advice and separate deterministic policy records](brief-10-decision-contract.md) | 0 | M | done | 2026-09-30 assay-verifier-app[bot] @ b0088804294b (claude-opus-5-5) | 2026-09-30 assay-reviewer-app[bot] (approved PR #1499 @ f4c4e5222b775331f2d255daf981984b029023b3) |
 | 11 | [Optional pinned Laya provider with explicit CPU and GPU profiles](brief-11-laya-local-provider.md) | 1 | M | blocked | — | — |
@@ -114,14 +114,14 @@ or removing any human gate (spec §5 states the divergence).
 | 31 | [Accountable principal and assurance provenance](brief-31-accountable-principal-and-assurance-provenance.md) | 3 | M | implemented | — | — |
 | 32 | [Investigate criterion-level evidence freshness](brief-32-investigate-criterion-level-evidence-freshness.md) | 0 | M | verified | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
 | 33 | [Merge as a human decision node, and a derived risk-input mapping](brief-33-merge-decision-node-and-risk-input.md) | 0 | L | done | 2026-11-01 assay-verifier-app[bot] @ 65a4deb064cb (on-behalf-of human:ian) (forge-identity) | 2026-11-03 human:reviewer |
-| 34 | [Signal input, signal classes and decision options in the workflow-pattern schema](brief-34-signal-input-and-signal-classes.md) | 1 | L | implemented | — | — |
+| 34 | [Signal input, signal classes and decision options in the workflow-pattern schema](brief-34-signal-input-and-signal-classes.md) | 1 | L | verified | 2026-12-15 assay-verifier-app[bot] @ 4272e5091d00 (forge-identity) | — |
 | 35 | [Runtime gate for signal patterns - admission refusal, class routes and the liveness hold](brief-35-signal-pattern-runtime.md) | 2 | M | todo | — | — |
 | 36 | [Canonical PostgreSQL foundation for read-only consumers](brief-36-canonical-postgresql-foundation-for-read-only-consumers.md) | 0 | L | implemented | — | — |
 | 40 | [Extract the shared process runner with launch custody intact](brief-40-extract-the-shared-process-runner-with-launch-custody-intact.md) | 1 | M | implemented | — | — |
 | 41 | [Persist loop-admin journal and recovery in PostgreSQL](brief-41-persist-loop-admin-journal-and-recovery-in-postgresql.md) | 2 | L | implemented | — | — |
 | 42 | [Supervise bounded invocations through the durable journal](brief-42-supervise-bounded-invocations-through-the-durable-journal.md) | 6 | M | todo | — | — |
 | 43 | [Expose caller-scoped launch control and qualify the shared journey](brief-43-expose-caller-scoped-launch-control-and-qualify-the-shared-journey.md) | 7 | M | todo | — | — |
-| 45 | [A named consumer starts from a receipt for the producer's landed delivery](brief-45-a-named-consumer-starts-from-a-receipt-for-the-producer-s-landed-delivery.md) | 1 | L | implemented | — | — |
+| 45 | [A named consumer starts from a receipt for the producer's landed delivery](brief-45-a-named-consumer-starts-from-a-receipt-for-the-producer-s-landed-delivery.md) | 1 | L | verified | 2026-12-15 assay-verifier-app[bot] @ 4272e5091d00 (forge-identity) | — |
 <!-- statusgen:briefs:end -->
 
 ## Structured-work amendment (2026-09-30)
