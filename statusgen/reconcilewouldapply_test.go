@@ -199,10 +199,10 @@ func commitFixture(t *testing.T, root string) {
 // parityPulls is the recorded pull list behind parityFixtureReadmes: three
 // witnessed rows (a trailer, and two declared backfill branch matches).
 const parityPulls = `[
-	  {"number": 10, "state": "closed", "body": "Brief: apstream/01", "merged_at": "2026-01-01T00:00:00Z", "merge_commit_sha": "aaaaaaa1", "head": {"sha": "h10", "ref": "feat/x"}},
-	  {"number": 11, "state": "closed", "body": "no trailer", "merged_at": "2026-01-01T00:00:00Z", "merge_commit_sha": "bbbbbbb2", "head": {"sha": "h11", "ref": "feat/apstream-02"}},
-	  {"number": 12, "state": "closed", "body": "Brief: apstream/03", "merged_at": "2026-01-01T00:00:00Z", "merge_commit_sha": "ccccccc3", "head": {"sha": "h12", "ref": "feat/y"}},
-	  {"number": 13, "state": "closed", "body": "", "merged_at": "2026-01-01T00:00:00Z", "merge_commit_sha": "ddddddd4", "head": {"sha": "h13", "ref": "work/bpstream/01"}}
+	  {"number": 10, "state": "closed", "body": "Brief: apstream/01", "merged_at": "2026-01-01T00:00:00Z", "merge_commit_sha": "aaaaaaa1", "head": {"sha": "h10", "ref": "feat/x"}, "base": {"ref": "main", "repo": {"default_branch": "main"}}},
+	  {"number": 11, "state": "closed", "body": "no trailer", "merged_at": "2026-01-01T00:00:00Z", "merge_commit_sha": "bbbbbbb2", "head": {"sha": "h11", "ref": "feat/apstream-02"}, "base": {"ref": "main", "repo": {"default_branch": "main"}}},
+	  {"number": 12, "state": "closed", "body": "Brief: apstream/03", "merged_at": "2026-01-01T00:00:00Z", "merge_commit_sha": "ccccccc3", "head": {"sha": "h12", "ref": "feat/y"}, "base": {"ref": "main", "repo": {"default_branch": "main"}}},
+	  {"number": 13, "state": "closed", "body": "", "merged_at": "2026-01-01T00:00:00Z", "merge_commit_sha": "ddddddd4", "head": {"sha": "h13", "ref": "work/bpstream/01"}, "base": {"ref": "main", "repo": {"default_branch": "main"}}}
 	]`
 
 // stubParityPulls serves parityPulls for the test's duration, as the whole
