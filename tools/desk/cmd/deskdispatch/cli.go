@@ -272,7 +272,7 @@ type signalGateOpts struct {
 
 // executeSignalGate decides one node of a signal-pattern run (deskkit.SignalGateNamed) and maps the
 // verdict to the exit contract: ExitOK on admit, ExitRefused on refuse, ExitUnverifiable on hold.
-// Exit 0 is the only proceed. (--help and --version also exit 0, but they evaluate nothing and print
+// Exit 0 is the only proceed. (help, --help and --version also exit 0, but they evaluate nothing and print
 // no verdict.)
 func executeSignalGate(o dispatchOpts) error {
 	v := deskkit.SignalGateNamed(o.root, o.signal.pattern, o.signal.expectedSHA256, o.signal.run)

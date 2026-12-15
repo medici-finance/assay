@@ -192,9 +192,9 @@ class, and until it does its caller MUST pass none, so a class with two exits ta
 judgement exit and a run cannot select the mechanical exit. A caller MUST proceed only on
 the admit exit (exit 0): a refuse, a hold, a usage error, a disabled tool, a missing binary
 and a crash each stop its next step. Exit 0 is a verdict only for a gate evaluation:
-`--help` and `--version` exit 0 with no verdict record, so a caller passes neither. A
-class's `limits` are the activating implementation's to enforce; the gate reads none of
-them.
+`help`, `--help` and `--version` exit 0 with no verdict record, so a caller passes none of
+them. A class's `limits` are the activating implementation's to enforce; the gate reads
+none of them.
 
 **Exits and routes.** A class names its exit node(s):
 
