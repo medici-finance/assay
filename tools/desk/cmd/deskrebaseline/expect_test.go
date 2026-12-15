@@ -75,6 +75,15 @@ func TestExpectMirrorsStatusgen(t *testing.T) {
 		{"output names the leaked marker; exit 1", true, 0, "", judgeFail},
 		{"output names the leaked marker; exit 1", true, 1, "", judgePass},
 		{"Named PASS. It refuses (exit 5) before any read", true, 0, "", judgeUndecided},
+		// A declared could-not-check exit (statusgen TestDeclaredCNCExitNotFail).
+		{"exit 0; exit 4 (could-not-check) when no model is logged in", true, 4, "", judgeCouldNotRun},
+		{"exit 0; exit 4 (could-not-check) when no model is logged in", true, 1, "", judgeFail},
+		{"exit 0; exit 4 (could-not-check) when no model is logged in", true, 0, "", judgePass},
+		{"exit 4 (could-not-check) when no model is logged in; exit 0", true, 4, "", judgeCouldNotRun},
+		{"exit 4 (could-not-check) when no model is logged in; exit 0", true, 0, "", judgePass},
+		{"exit 0; exit 4 when no model is logged in", true, 4, "", judgeFail},
+		{"exit 1; exit 0 (could-not-check) when offline", true, 0, "", judgeFail},
+		{"exit 3; exit 3 (could-not-check) when offline", true, 4, "", judgeFail},
 	} {
 		if got := parseExpect(tc.expect).judge(tc.ran, tc.rc, tc.out); got != tc.want {
 			t.Errorf("judge(%q, rc %d) = %s, want %s", tc.expect, tc.rc, got, tc.want)
