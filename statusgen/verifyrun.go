@@ -485,6 +485,20 @@ type expectSpec struct {
 	// output but its literal cannot be read, which is never decided on the exit.
 	claims           []outputClaim
 	claimsUnreadable bool
+
+	// proseExit is the cell's first unquoted `exit N`, when it is non-zero and
+	// no leading or marked clause names the required exit (#8389). Such a row
+	// may have meant its command to exit N; the reader can no longer tell, so
+	// it is never a pass on the exit status (exitUndecided).
+	proseExit string
+}
+
+// exitUndecided reports a row whose required exit the reader cannot settle:
+// the cell names a non-zero exit only in prose and nothing else in it is
+// decidable. Its verdict is could-not-run, never the exit-status-only pass,
+// and no witness of it is credited as a pass (#8389).
+func (e expectSpec) exitUndecided() bool {
+	return e.proseExit != "" && !e.decidable()
 }
 
 // decidable reports whether Expect said anything beyond the default exit code.
@@ -543,6 +557,16 @@ func parseExpect(expect string) expectSpec {
 			spec.exitCode, spec.exitFrom = n, true
 		}
 	}
+	// With no leading or marked clause, the FIRST unquoted `exit N` is the one
+	// the earlier reader took as the required exit. When it is non-zero, the
+	// row may have meant its command to exit N, so the row is held undecided
+	// rather than passed on exit 0 (exitUndecided). A first mention of exit 0
+	// is the default either way and holds nothing.
+	if !spec.exitFrom {
+		if m := expectExitRe.FindStringSubmatch(exitRest); m != nil && strings.TrimLeft(m[1], "0") != "" {
+			spec.proseExit = strings.Join(strings.Fields(m[0]), " ")
+		}
+	}
 	if m := expectMinRe.FindStringSubmatch(rest); m != nil {
 		if n, err := strconv.Atoi(m[1]); err == nil {
 			spec.minCount, spec.minSet = n, true
@@ -554,6 +578,10 @@ func parseExpect(expect string) expectSpec {
 	return spec
 }
 
+// exitUndecidedNote is the could-not-run note of a row whose Expect names its
+// only exit in prose (expectSpec.exitUndecided).
+const exitUndecidedNote = "expect: names %s only in prose, not as a leading or marked exit clause, and nothing else in the Expect cell is decidable — the required exit is undecided; lead the cell with the exit the command must return, or quote a code the program under test returns and add an output assertion (#8389)"
+
 // verdict decides pass/fail/could-not-run for an executed row.
 //
 // The order matters. Anything that means "no verdict was produced" is settled
@@ -563,6 +591,12 @@ func parseExpect(expect string) expectSpec {
 func (e expectSpec) verdict(res runResult) (state, note string) {
 	if res.couldNotRun {
 		return stateCouldNotRun, res.reason
+	}
+	// The cell names a non-zero exit only in prose and decides nothing else:
+	// whether the command had to exit with it is unknown, so the row neither
+	// passes on its exit status nor fails against a guessed one (#8389).
+	if e.exitUndecided() {
+		return stateCouldNotRun, fmt.Sprintf(exitUndecidedNote, e.proseExit)
 	}
 	if res.exit != e.exitCode {
 		// A count-floor row whose last stage counted 0 after an upstream stage

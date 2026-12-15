@@ -111,7 +111,8 @@ func humanGateRows(verify, evidence, rel, repo string, holds []heldRefusalSignal
 		cells := witnessCells(text)
 		switch witnessStateOf(text) {
 		case statePass:
-			if strings.TrimSpace(cells[witnessCellResult]) != fmt.Sprintf("pass exit=%d", parseExpect(row.Expect).exitCode) {
+			spec := parseExpect(row.Expect)
+			if spec.exitUndecided() || strings.TrimSpace(cells[witnessCellResult]) != fmt.Sprintf("pass exit=%d", spec.exitCode) {
 				return nil, false
 			}
 		case stateFail:
