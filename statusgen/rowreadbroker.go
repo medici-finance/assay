@@ -4,17 +4,18 @@ package main
 // run's own read role, not one of its own.
 //
 // An admitted row carries no HOME, DESK_LOOP, GH_* or ASSAY_* variable of the
-// invoking process (admittedRowEnv), so the `deskread` verb behind
-// `statusgen rowread` could not resolve a role or find its key from inside the
-// row. The run answers the row instead: runVerifyrun listens on a unix socket
-// in the run's own scratch and names it to the rows in rowreadSocketVar. A
-// `statusgen rowread` that finds the variable forwards its arguments over the
-// socket, and the run executes the same verb (runRowreadWith: the same closed
-// set of read kinds, the same target validation, the same fail-closed answer)
-// in its own process, where deskread starts with the invoking environment
-// less the forge token variables. The row receives only the verb's exit
-// code, stdout and stderr. The socket accepts nothing but rowread arguments:
-// it is the read-only lane, never a general credential.
+// invoking process (admittedRowEnv), so it holds no forge credential of its
+// own. The run answers the row instead: for a row whose Env cell declares
+// `host:forge-read` (admittedRowForgeLane, rowforgelane.go) the run listens on
+// a unix socket in that row's own scratch and names it to the row in
+// rowreadSocketVar. A `statusgen rowread` that finds the variable forwards its
+// arguments over the socket, and the run executes the same verb
+// (runRowreadWith: the same closed set of read kinds, the same target
+// validation, the same fail-closed answer) in its own process, reading with
+// the run's read-only credential and nothing else (runCredentialComments).
+// The row receives only the verb's exit code, stdout and stderr. The socket
+// accepts nothing but rowread arguments: it is the read-only lane, never a
+// general credential.
 
 import (
 	"bytes"
@@ -25,7 +26,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -50,23 +50,26 @@ type rowreadReply struct {
 	Stderr string `json:"stderr"`
 }
 
-// rowreadSocketPath is where the run's socket goes: in the run's scratch, or,
-// when that path is longer than a unix socket address allows, in a short
-// directory of its own (made here; the caller removes it).
-func rowreadSocketPath(scratch string) (string, string, error) {
-	if sock := filepath.Join(scratch, "r.sock"); len(sock) < 100 {
-		return sock, "", nil
+// rowreadSocketPath is where a row's socket goes: in a directory of its own
+// under scratch, or, when that path is longer than a unix socket address
+// allows, in a short directory of its own under /tmp. The caller removes dir.
+func rowreadSocketPath(scratch string) (sock, dir string, err error) {
+	dir, err = os.MkdirTemp(scratch, "rr-")
+	if err == nil && len(filepath.Join(dir, "r.sock")) < 100 {
+		return filepath.Join(dir, "r.sock"), dir, nil
 	}
-	dir, err := os.MkdirTemp("/tmp", "vrr-")
-	if err != nil {
+	if err == nil {
+		os.RemoveAll(dir)
+	}
+	if dir, err = os.MkdirTemp("/tmp", "vrr-"); err != nil {
 		return "", "", err
 	}
 	return filepath.Join(dir, "r.sock"), dir, nil
 }
 
-// serveRowread answers row-read requests at sock with readerEnv as the
-// reader's environment until the returned stop is called.
-func serveRowread(sock string, readerEnv []string) (func(), error) {
+// serveRowread answers row-read requests at sock through reader until the
+// returned stop is called.
+func serveRowread(sock string, reader issueCommentsReader) (func(), error) {
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		return nil, err
@@ -75,8 +78,6 @@ func serveRowread(sock string, readerEnv []string) (func(), error) {
 		ln.Close()
 		return nil, err
 	}
-	reader := newDeskreadReader()
-	reader.env = readerEnv
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -95,7 +96,7 @@ func serveRowread(sock string, readerEnv []string) (func(), error) {
 }
 
 // rowreadAnswer runs one forwarded request through the verb and replies.
-func rowreadAnswer(conn net.Conn, reader deskreadReader) {
+func rowreadAnswer(conn net.Conn, reader issueCommentsReader) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(rowreadBrokerWait))
 	var req rowreadRequest
@@ -136,24 +137,4 @@ func rowreadForward(sock string, args []string, stdout, stderr io.Writer) int {
 	io.WriteString(stdout, reply.Stdout)
 	io.WriteString(stderr, reply.Stderr)
 	return reply.Code
-}
-
-// rowreadReaderEnv is the reader's environment for a brokered read: the
-// invoking environment, which holds the run's read role, less the forge token
-// variables and a cell's stored login, so the reader authenticates only with
-// the credential it mints. That credential is minted under the invoking
-// process's DESK_LOOP role, through the desk read path; it is not the run's
-// read-only credential file (runcredential.go), which only a row passing
-// --acceptance-forge is handed. A brokered read can therefore see what that
-// role can read, limited to the broker's closed set of read verbs.
-func rowreadReaderEnv(environ []string) []string {
-	var env []string
-	for _, kv := range environ {
-		key, _, _ := strings.Cut(kv, "=")
-		if admittedRowForgeToken(key) || strings.EqualFold(key, "CELLCTL_GH_AMBIENT") {
-			continue
-		}
-		env = append(env, kv)
-	}
-	return env
 }

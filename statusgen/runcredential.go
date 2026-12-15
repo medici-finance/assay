@@ -251,20 +251,29 @@ func readRunCredentialFile(path string) (string, error) {
 	if secret == "" || strings.ContainsAny(secret, " \t\r\n") {
 		return "", errors.New("the run credential file holds no single credential")
 	}
+	if _, err := readRunCredentialPerms(path); err != nil {
+		return "", err
+	}
+	return secret, nil
+}
+
+// readRunCredentialPerms reads the run credential's .perms sidecar: a
+// non-empty grant holding nothing but "read", or an error.
+func readRunCredentialPerms(path string) (map[string]string, error) {
 	grant, err := os.ReadFile(path + ".perms")
 	if err != nil {
-		return "", errors.New("the run credential has no recorded grant, so its scope is unknown")
+		return nil, errors.New("the run credential has no recorded grant, so its scope is unknown")
 	}
 	var perms map[string]string
 	if err := json.Unmarshal(grant, &perms); err != nil || len(perms) == 0 {
-		return "", errors.New("the run credential's recorded grant is unreadable, so its scope is unknown")
+		return nil, errors.New("the run credential's recorded grant is unreadable, so its scope is unknown")
 	}
 	for k, v := range perms {
 		if v != "read" {
-			return "", fmt.Errorf("the run credential's grant is wider than read-only (%s=%s)", k, v)
+			return nil, fmt.Errorf("the run credential's grant is wider than read-only (%s=%s)", k, v)
 		}
 	}
-	return secret, nil
+	return perms, nil
 }
 
 // revokeRunCredential ends the credential at the forge (DELETE

@@ -744,6 +744,9 @@ type runResult struct {
 	// version, the image digest and the teardown result.
 	serviceLane bool
 	lane        string
+	// forgeLane is the forge lane's witness line for a row it served
+	// (rowForgeLaneWitness); "" for any other row.
+	forgeLane string
 }
 
 // rowExitError is a traced row's non-zero exit: the recorder reaps the row
@@ -826,6 +829,11 @@ type shellPlan struct {
 	// rowService is the running row's own service environment
 	// (verifyRow.service), set beside rowDeclared.
 	rowService string
+	// rowForgeRead is set when the running row's own Env cell declares
+	// `host:forge-read` (verifyRow.forgeRead); rowForgeInternal only on the
+	// rule-51 companion's own plan. admittedRowForgeLane reads both.
+	rowForgeRead     bool
+	rowForgeInternal bool
 	// serviceLane is the run's --service-lane value, set only once the flag
 	// passed serviceLaneFlagRefusal; "" when the run has no lane
 	// (verifyrun-services/03). laneApproved is set per row by
@@ -1113,18 +1121,22 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 		return runResult{exit: -1, couldNotRun: true,
 			reason: "unsubstituted placeholder(s) " + strings.Join(mv, ", ") + " — the row cannot run as written"}
 	}
-	// A row of an admitted run that reads the forge gets the run's read-only
-	// credential's PATH, and only that row. This copy of plan is the row's own.
-	// A credential that cannot be had makes the row could-not-run. It never
-	// runs without one and is never scored.
-	if plan.readCred != nil && rowReadsForge(command) {
-		credPath, _, err := plan.readCred.ensure()
-		if err != nil {
-			return runResult{exit: -1, couldNotRun: true,
-				reason: "could-not-check: the row reads the forge, and the verifier's run-scoped read-only credential is unavailable: " + err.Error()}
-		}
-		plan.env = append(slices.Clip(plan.rowEnv()), runCredentialEnv+"="+credPath)
+	// A row of an admitted run reads the forge only through the lane
+	// admittedRowForgeLane opens for it (rowforgelane.go), the one decider of
+	// both the row-read socket and the run credential's path. This copy of
+	// plan is the row's own. A credential that cannot be had makes the row
+	// could-not-run. It never runs without one and is never scored.
+	if lane := admittedRowForgeLane(plan.readCred != nil || plan.rowScratch != "", plan.rowForgeRead, plan.rowForgeInternal, command); lane.open() {
+		return runForgeLaneRow(lane, plan, func(p shellPlan) runResult {
+			return runVerifyRowIn(root, command, timeout, wrapper, p, shell)
+		})
 	}
+	return runVerifyRowIn(root, command, timeout, wrapper, plan, shell)
+}
+
+// runVerifyRowIn is the rest of runVerifyCommandWith, once the row's forge
+// lane, if any, is set on plan.
+func runVerifyRowIn(root, command string, timeout time.Duration, wrapper []string, plan shellPlan, shell string) runResult {
 	// A row of an admitted run gets a HOME and a TMPDIR of its own, so it
 	// finds nothing an earlier row of the run left there. plan.rowDir, their
 	// parent, also holds the row's stage-status file (verifypipestage.go).
@@ -1840,6 +1852,9 @@ type verifyRow struct {
 	// names (rowEnvServiceOf), set beside declared; "" for any other row.
 	// The disposable-PostgreSQL lane reads it (verifyrun-services/03).
 	service string
+	// forgeRead is set, beside declared, when the row's own Env cell is
+	// `host:forge-read` (rowforgelane.go).
+	forgeRead bool
 }
 
 // withRowDeclared sets each row's declared names and service environment
@@ -1849,12 +1864,14 @@ type verifyRow struct {
 func withRowDeclared(rows []verifyRow, section string) []verifyRow {
 	lists := rowDeclaredLists(section)
 	services := rowServiceList(section)
-	if len(lists) != len(rows) || len(services) != len(rows) {
+	forge := rowForgeReadList(section)
+	if len(lists) != len(rows) || len(services) != len(rows) || len(forge) != len(rows) {
 		return rows
 	}
 	for i := range rows {
 		rows[i].declared = lists[i]
 		rows[i].service = services[i]
+		rows[i].forgeRead = forge[i]
 	}
 	return rows
 }
@@ -2086,6 +2103,7 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 		rowPlan.readSet = plan.readSet.forRow(r.ID, r.Command)
 		rowPlan.rowDeclared = r.declared
 		rowPlan.rowService = r.service
+		rowPlan.rowForgeRead = r.forgeRead
 		// The lane may start a server only in container-netns mode, and only
 		// once this run's loopback-only precheck has passed: the in-process
 		// record that the helper approved the namespace the rows share.
@@ -2137,6 +2155,16 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 				note = res.lane
 			} else {
 				note = res.lane + "; " + note
+			}
+		}
+		// The forge lane's record (credential class, repository, grant,
+		// digest, read counts; never the value) leads the note of a row it
+		// served (rowforgelane.go).
+		if res.forgeLane != "" {
+			if note == "" {
+				note = res.forgeLane
+			} else {
+				note = res.forgeLane + "; " + note
 			}
 		}
 		captureFailed := false
@@ -3536,15 +3564,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if *rule51Mode && !netnsContainer {
 			plan.rule51HostRoster = roster
 		}
-		if sock, sockDir, err := rowreadSocketPath(scratch); err == nil {
-			if sockDir != "" {
-				defer removeRowScratch(sockDir)
-			}
-			if stopBroker, err := serveRowread(sock, rowreadReaderEnv(environ)); err == nil {
-				defer stopBroker()
-				plan.env = append(plan.env, rowreadSocketVar+"="+sock)
-			}
-		}
+		// The row-read socket is no longer the run's: a row that declares
+		// `host:forge-read` gets one of its own (admittedRowForgeLane).
 		plan.readCred = runCred
 	}
 	// A `holds rule` row (ruleverify.go) resolves its rule against the register
