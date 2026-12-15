@@ -108,11 +108,17 @@ func LastVerdict(evidence string, blocked bool) Verdict {
 // brief's own ## Evidence section — the record the receipt itself lands
 // beside — is never one of the receipt's inputs.
 func WithoutSection(content, title string) string {
-	lines := strings.Split(content, "\n")
+	// Split off the final newline so a section that runs to the end of the file never takes it.
+	body, nl := strings.CutSuffix(content, "\n")
+	lines := strings.Split(body, "\n")
 	for {
 		start, end, ok := SectionBounds(lines, title, false)
 		if !ok {
-			return strings.Join(lines, "\n")
+			out := strings.Join(lines, "\n")
+			if nl {
+				out += "\n"
+			}
+			return out
 		}
 		lines = append(lines[:start-1:start-1], lines[end:]...)
 	}
