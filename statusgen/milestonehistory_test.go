@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,16 +86,14 @@ func mhRecords(t *testing.T) (string, string) {
 	return v1, strings.Replace(v1, old, `"assay:assay:delivery:b-12@2", "assay:assay:delivery:b-13"]`, 1)
 }
 
+// mhHistory is the board-historian fixture: brief 13 was filed as old/05 and
+// renamed on 07-04, so its rows carry two spellings.
 func mhHistory() []HistoryEntry {
-	return []HistoryEntry{
-		{Ts: "2026-06-30T00:00:00Z", Brief: "delivery/11", From: "", To: "todo", SHA: strings.Repeat("a", 40)},
-		{Ts: "2026-06-30T00:00:00Z", Brief: "delivery/12", From: "", To: "implemented", SHA: strings.Repeat("a", 40)},
-		{Ts: "2026-07-01T00:00:00Z", Brief: "old/05", From: "", To: "todo", SHA: strings.Repeat("b", 40)},
-		{Ts: "2026-07-03T00:00:00Z", Brief: "delivery/11", From: "todo", To: "in-progress", SHA: strings.Repeat("c", 40)},
-		{Ts: "2026-07-04T00:00:00Z", Brief: "delivery/13", From: "todo", To: "implemented", SHA: strings.Repeat("d", 40)},
-		{Ts: "2026-07-06T00:00:00Z", Brief: "delivery/12", From: "implemented", To: "blocked", SHA: strings.Repeat("e", 40)},
-		{Ts: "2026-07-07T00:00:00Z", Brief: "delivery/11", From: "in-progress", To: "done", SHA: strings.Repeat("f", 40)},
+	entries, err := LoadHistory(filepath.Join("testdata", "milestone-support", "12", "history.jsonl"))
+	if err != nil || len(entries) != 7 {
+		panic(fmt.Sprintf("milestone-support/12 history fixture: %d rows, %v", len(entries), err))
 	}
+	return entries
 }
 
 func mhCommit(t *testing.T, dir, rel, content, msg, date string) string {
