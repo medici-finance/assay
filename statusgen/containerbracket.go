@@ -741,6 +741,12 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	}
 	var acceptance *receiptAcceptance
 	if record != "" {
+		// Source acceptance carries the planned Verify bytes in the admitted
+		// source; a cross-repository receipt's source is the deliverable, which
+		// does not hold the brief, so it refuses before any plan or forge read.
+		if sourceAcceptance && admitted != "" {
+			return refuse("source acceptance is not admitted for a cross-repository receipt; open without it")
+		}
 		var why string
 		var descriptor string
 		acceptance, descriptor, why = hostAcceptance(home, brief, record, check, hostLine, stderr)
@@ -1547,6 +1553,13 @@ type receiptAcceptance struct {
 	VerifySHA    string            `json:"verify_sha256"`
 	Original     string            `json:"original"`
 	Revisions    map[string]string `json:"revisions"`
+	// TrackingSource and BriefSHA256 are carried by a version-2
+	// (cross-repository) member only: the tracking commit the plan was
+	// computed at and the brief digest it read, each equal to the binding's
+	// (DR-crossrepo-transition). A version-1 member carries neither, so its
+	// bytes are unchanged.
+	TrackingSource string `json:"tracking_source,omitempty"`
+	BriefSHA256    string `json:"brief_sha256,omitempty"`
 }
 
 func acceptanceSHA(raw []byte) string {
@@ -1559,7 +1572,7 @@ func hostAcceptance(home, brief, record string, check []byte, hostLine string, s
 	if err != nil {
 		return nil, "", err.Error()
 	}
-	if binding.Version != 1 {
+	if binding.Version != 1 && binding.Version != 2 {
 		return nil, "", "statusgen verifyrun: --acceptance-record requires host execution and same-repository admission"
 	}
 	if why := verifyrunRootBelowToplevel(home); why != "" {
@@ -1582,7 +1595,15 @@ func hostAcceptance(home, brief, record string, check []byte, hostLine string, s
 	defer release()
 	previousAdmission := verifyrunAdmission.Swap(verifyrunAdmitted)
 	defer verifyrunAdmission.Store(previousAdmission)
-	plan, descriptor, _, why := planAcceptanceRecord(brief, verify, evidence, record)
+	var plan protectedPlan
+	var descriptor, why string
+	if binding.Version == 2 {
+		// A cross-repository plan is computed from the tracking checkout that
+		// holds the brief and bound to the binding (transitioncrossrepo.go).
+		plan, descriptor, _, why = planCrossRepoAcceptance(binding, home, brief, verify, evidence, record)
+	} else {
+		plan, descriptor, _, why = planAcceptanceRecord(brief, verify, evidence, record)
+	}
 	if why != "" {
 		return nil, "", why
 	}
@@ -1604,6 +1625,9 @@ func hostAcceptance(home, brief, record string, check []byte, hostLine string, s
 	}
 	for _, row := range plan.Added {
 		a.Added = append(a.Added, row.ID)
+	}
+	if binding.Version == 2 {
+		a.TrackingSource, a.BriefSHA256 = binding.TrackingSource, binding.BriefSHA256
 	}
 	return a, descriptor, ""
 }
@@ -1631,8 +1655,26 @@ func containerAcceptance(receipt bracketReceipt, record, verify string) (protect
 		return fail("receipt acceptance and --acceptance-record must both be present")
 	}
 	binding, err := checkBinding(receipt.Check)
-	if err != nil || binding.Version != 1 {
+	if err != nil || (binding.Version != 1 && binding.Version != 2) {
 		return fail("--acceptance-record requires host execution and same-repository admission")
+	}
+	// A version-2 member must carry the tracking commit and brief digest the
+	// host planned at, each equal to the binding's; a version-1 member
+	// carries neither (DR-crossrepo-transition). Recorded values only: the
+	// container reads no Git and no forge.
+	if binding.Version == 2 {
+		switch {
+		case a.TrackingSource == "" || a.BriefSHA256 == "":
+			return fail("the version-2 acceptance member is missing its tracking commit or brief digest")
+		case a.TrackingSource != binding.TrackingSource:
+			return fail("planned tracking commit differs from the receipt binding")
+		case a.BriefSHA256 != binding.BriefSHA256:
+			return fail("planned brief digest differs from the receipt binding")
+		case a.SourceRecord != "":
+			return fail("source acceptance is not admitted for a version-2 receipt")
+		}
+	} else if a.TrackingSource != "" || a.BriefSHA256 != "" {
+		return fail("a version-1 acceptance member carries cross-repository tracking fields")
 	}
 	var raw []byte
 	var descriptor, why string

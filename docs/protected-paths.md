@@ -409,8 +409,18 @@ execution requires explicit `--root` and refuses `--fail-first`: the receipt bin
 the head plan, not baseline history. Keep baseline qualification on the host. Credit is unchanged:
 `credit=credited` only, never a matching bracket digest alone.
 
-Execution with `--acceptance-record` and `--in-container`, `--check` or cross-repository
-admission remains unsupported and refuses. The fenced runner gains no network access.
+Under cross-repository transition admission (a version-2 binding), cross-repository
+admission may carry an acceptance record on the host and in the bracket. Every coordinate
+resolves in the tracking repository. The plan is computed from the tracking checkout, which
+must be clean at the binding's tracking commit and hold the bound brief bytes before and
+after planning. The approval, and any Evidence-Repair approval, is read from the binding's
+tracking repository; a tracking `origin` naming another repository refuses before any forge
+read. The rows run in the deliverable home at the bound source. A version-2 receipt's
+acceptance member also carries the tracking commit and brief digest, each equal to the
+binding's; the container refuses a member whose values differ, and close re-plans both.
+Source acceptance is refused for a version-2 receipt. Execution with `--acceptance-record`
+and `--in-container` or `--check` still refuses, as does `--fail-first` under
+cross-repository admission. The fenced runner gains no network access.
 Row retirement, class and shell changes, row add/delete/renumber, supplemental amendment
 or promotion, and table-layout migrations other than the `Env`-column addition of an
 ordered `Env` link remain unsupported. Human closure gates, independent review and release/pin
