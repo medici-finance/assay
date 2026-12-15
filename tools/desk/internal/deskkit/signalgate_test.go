@@ -269,17 +269,20 @@ func TestSignalGateUnlintedEdges(t *testing.T) {
 	}
 	// The closed lists cover admission and the signal input too, and a trailing empty document counts.
 	for label, edit := range map[string][2]string{
-		"unknown admission key": {"admission: {triggers: [schedule]}", "admission: {triggers: [schedule], branches: [main]}"},
-		"unknown input key":     {"classes: [example-alert, example-gate-red]}", "classes: [example-alert, example-gate-red], probe: none}"},
-		"trailing empty doc":    {"join: review\n", "join: review\n---\n"},
-		"other schema":          {"schema: workflow-pattern-v1", "schema: workflow-pattern-v2"},
-		"duplicate class id":    {"  - id: example-gate-red\n", "  - id: example-alert\n    exit: judge\n    admission: {triggers: [schedule]}\n  - id: example-gate-red\n"},
-		"duplicate node id":     {"  - id: judge\n", "  - id: contain\n    kind: check\n  - id: judge\n"},
-		"no exit":               {"    exit: judge\n", ""},
-		"mechanical half only":  {"    mechanical-exit: propose\n", ""},
-		"exit names no node":    {"    judgement-exit: judge\n", "    judgement-exit: nowhere\n"},
-		"no signal input":       {"      - signal: {source: \"example-org/example-app#ci-main\", liveness-check: \"the source reported within the last hour\", classes: [example-alert, example-gate-red]}\n", "      - {artifact: trigger}\n"},
-		"blank source":          {"source: \"example-org/example-app#ci-main\"", "source: \"  \""},
+		"unknown admission key":  {"admission: {triggers: [schedule]}", "admission: {triggers: [schedule], branches: [main]}"},
+		"unknown input key":      {"classes: [example-alert, example-gate-red]}", "classes: [example-alert, example-gate-red], probe: none}"},
+		"trailing empty doc":     {"join: review\n", "join: review\n---\n"},
+		"other schema":           {"schema: workflow-pattern-v1", "schema: workflow-pattern-v2"},
+		"duplicate class id":     {"  - id: example-gate-red\n", "  - id: example-alert\n    exit: judge\n    admission: {triggers: [schedule]}\n  - id: example-gate-red\n"},
+		"duplicate node id":      {"  - id: judge\n", "  - id: contain\n    kind: check\n  - id: judge\n"},
+		"no exit":                {"    exit: judge\n", ""},
+		"mechanical half only":   {"    mechanical-exit: propose\n", ""},
+		"exit beside mechanical": {"    judgement-exit: judge\n", "    exit: judge\n"},
+		"exit beside judgement":  {"    mechanical-exit: propose\n", "    exit: judge\n"},
+		"exit beside both":       {"    judgement-exit: judge\n", "    judgement-exit: judge\n    exit: judge\n"},
+		"exit names no node":     {"    judgement-exit: judge\n", "    judgement-exit: nowhere\n"},
+		"no signal input":        {"      - signal: {source: \"example-org/example-app#ci-main\", liveness-check: \"the source reported within the last hour\", classes: [example-alert, example-gate-red]}\n", "      - {artifact: trigger}\n"},
+		"blank source":           {"source: \"example-org/example-app#ci-main\"", "source: \"  \""},
 	} {
 		sgExpect(t, label, sgGate(t, sgVariant(t, edit[0], edit[1]), sgRun("example-alert", "schedule", "", "judge", "")), SignalRefuse, SignalReasonPatternInvalid)
 	}

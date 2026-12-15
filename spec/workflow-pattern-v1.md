@@ -158,8 +158,9 @@ node in this order:
    (`pattern-invalid`) a schema other than `workflow-pattern-v1`; no signal input, or more
    than one; a duplicate key in a mapping it decodes; a merge key anywhere in the file; a
    second document; a key outside the closed list of a signal class, its `admission` or the
-   signal input; an empty `source`; an exit naming no node; and a class with no exit or
-   half of an exit pair. An `admission` wider than rule 3's floor below is refused
+   signal input; an empty `source`; an exit naming no node; and a class with no exit, with
+   half of an exit pair, or with `exit` beside either half. An `admission` wider than rule
+   3's floor below is refused
    (`admission-floor`). That floor is compiled into the gate, so a pattern cannot widen it.
 2. **Admission.** It refuses an undeclared class or one the signal input does not list
    (`class-unknown`); a class with no `admission`, whether or not any node declares effects
@@ -187,8 +188,10 @@ activating brief MUST supply the culprit-class binding before its caller passes 
 class, and until it does its caller MUST pass none, so a class with two exits takes its
 judgement exit and a run cannot select the mechanical exit. A caller MUST proceed only on
 the admit exit (exit 0): a refuse, a hold, a usage error, a disabled tool, a missing binary
-and a crash each stop its next step. A class's `limits` are the activating implementation's
-to enforce; the gate reads none of them.
+and a crash each stop its next step. Exit 0 is a verdict only for a gate evaluation:
+`--help` and `--version` exit 0 with no verdict record, so a caller passes neither. A
+class's `limits` are the activating implementation's to enforce; the gate reads none of
+them.
 
 **Exits and routes.** A class names its exit node(s):
 

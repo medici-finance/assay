@@ -280,6 +280,11 @@ func decodeSignalPattern(b []byte) (SignalPattern, error) {
 		if c.Exit == "" && (c.MechanicalExit == "" || c.JudgementExit == "") {
 			return p, signalRefused(SignalReasonPatternInvalid, "signal class %q names no exit, or one of mechanical-exit and judgement-exit without the other", c.ID)
 		}
+		// `exit` stands alone, as the lint requires: beside either half of the pair it would win for
+		// every culprit class and leave the half unread.
+		if c.Exit != "" && (c.MechanicalExit != "" || c.JudgementExit != "") {
+			return p, signalRefused(SignalReasonPatternInvalid, "signal class %q names exit together with mechanical-exit or judgement-exit; exit stands alone", c.ID)
+		}
 		for _, e := range []string{c.Exit, c.MechanicalExit, c.JudgementExit} {
 			if e != "" && !p.nodes[e] {
 				return p, signalRefused(SignalReasonPatternInvalid, "signal class %q names exit %q, which is not a node", c.ID, e)

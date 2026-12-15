@@ -110,6 +110,18 @@
       "new": "\tif c.Exit == \"\" && false {"
     },
     {
+      "name": "accept exit beside a half of the pair",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif c.Exit != \"\" && (c.MechanicalExit != \"\" || c.JudgementExit != \"\") {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "accept exit beside judgement-exit",
+      "file": "internal/deskkit/signalgate.go",
+      "old": "\tif c.Exit != \"\" && (c.MechanicalExit != \"\" || c.JudgementExit != \"\") {",
+      "new": "\tif c.Exit != \"\" && c.MechanicalExit != \"\" {"
+    },
+    {
       "name": "accept an exit naming no node",
       "file": "internal/deskkit/signalgate.go",
       "old": "\t\t\tif e != \"\" && !p.nodes[e] {",
