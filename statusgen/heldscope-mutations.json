@@ -1564,8 +1564,8 @@
     {
       "name": "#4294 3c: the flip read drops the latest-run rule",
       "file": "verifyissues.go",
-      "old": "return heldRefusal(briefID, status, evidence, true)",
-      "new": "return heldRefusal(briefID, status, evidence, false)"
+      "old": "func flipHeldRefusal(briefID, verify, run string) error {\n\treturn flipRunHeldRefusal(briefID, verify, run)",
+      "new": "func flipHeldRefusal(briefID, verify, run string) error {\n\treturn heldRefusal(briefID, \"implemented\", run, false)"
     },
     {
       "name": "#4294 3c: a stripped span over live lines no longer keeps 3c off",
