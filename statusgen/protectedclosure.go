@@ -254,6 +254,9 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		// the committed verifier record and its output hash need independent review.
 		if len(cells) > 0 && witnessStateOf(latest) == statePass {
 			spec := parseExpect(row.Expect)
+			if spec.invalid {
+				return refuse("original row " + row.ID + " names a number too large to read, so its owed exit is undecided and a pass witness cannot be credited")
+			}
 			if spec.exitUndecided() {
 				return refuse("original row " + row.ID + " names its exit only in prose, so its owed exit is undecided and a pass witness cannot be credited")
 			}

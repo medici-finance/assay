@@ -170,6 +170,21 @@ func TestExpectOverflowNotPass(t *testing.T) {
 	if rule51Class("statusgen --lint", "≥ `"+big+"`") {
 		t.Error("rule51Class admitted an Expect whose ≥ floor overflows")
 	}
+	// An overflowing exit beside a decidable clause: exitUndecided does not
+	// hold it, so only the invalid flag on the exit read keeps it from passing
+	// on exit 0 or entering the rule-51 class.
+	for _, expect := range []string{
+		"exit " + big + "; output is `ok`",
+		"output is `ok`; exit " + big,
+	} {
+		got, note := parseExpect(expect).verdict(runResult{output: []byte("ok\n")})
+		if got != stateCouldNotRun {
+			t.Errorf("verdict(%q) = %q (%s), want %q", expect, got, note, stateCouldNotRun)
+		}
+	}
+	if rule51Class("statusgen --lint", "exit "+big+"; output is `LINT: PASS`") {
+		t.Error("rule51Class admitted an overflowing exit beside an output clause")
+	}
 }
 
 // regression: S2 (expect-constraint-dropped)

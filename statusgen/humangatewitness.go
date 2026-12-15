@@ -112,7 +112,9 @@ func humanGateRows(verify, evidence, rel, repo string, holds []heldRefusalSignal
 		switch witnessStateOf(text) {
 		case statePass:
 			spec := parseExpect(row.Expect)
-			if spec.exitUndecided() || strings.TrimSpace(cells[witnessCellResult]) != fmt.Sprintf("pass exit=%d", spec.exitCode) {
+			// An Expect number too large to read leaves the owed exit unknown,
+			// exactly as a prose-only exit does: exitCode is 0 by default only.
+			if spec.invalid || spec.exitUndecided() || strings.TrimSpace(cells[witnessCellResult]) != fmt.Sprintf("pass exit=%d", spec.exitCode) {
 				return nil, false
 			}
 		case stateFail:
