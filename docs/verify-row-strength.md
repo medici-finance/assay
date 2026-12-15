@@ -307,7 +307,12 @@ Registry entry: `verify-unplaced-rows`.
 ### What an admitted row can reach
 
 An admitted run (one with a verifier admission receipt) does not hand its rows the invoking
-environment. Each row gets a fresh, empty `HOME` and `TMPDIR` of its own, and its environment is
+environment. Each row gets a fresh `HOME` and `TMPDIR` of its own. The `HOME` holds one file,
+a copy of the invoking user's roster cut down to the keys statusgen reads (trusted identities,
+the repository set, product keys) at `.config/assay/roster.env`, so a desk tool or `statusgen`
+in the row loads its trust configuration. No other key, credential or file from the invoking
+home is copied. A container-netns run hands its rows the copy its receipt names instead, and a
+run with no usable roster leaves the `HOME` empty and says so on stderr. The row's environment is
 built from an allow-list: an inherited variable reaches the row only when it is the search path
 (`PATH`), the account and shell names (`USER`, `LOGNAME`, `SHELL`), the bare `CI` flag, a locale
 or terminal setting (`LANG`, `LC_*`, `TERM`, `TZ` and similar), a Go toolchain
