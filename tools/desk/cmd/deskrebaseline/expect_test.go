@@ -30,6 +30,14 @@ func TestExpectMirrorsStatusgen(t *testing.T) {
 		{"`exit=0`; output ≥ `2`", 0, "", 2, true},
 		{"output is `1` or more", 0, "", 1, true},
 		{"exit 0; output is `3` or more (each ground)", 0, "", 3, true},
+		// #8389: only a leading or marked clause sets the required exit.
+		{"Named PASS (planned). The operator's `HOME` refuses (exit 5, text begins `refused:`)", 0, "", 0, false},
+		{"Named PASS (planned). A deny printed on exit 6, an exit 6 with no envelope", 0, "", 0, false},
+		{"the gate passes; Exit 2 is COULD-NOT-CHECK", 0, "", 0, false},
+		{"**exit 3** — the lint names the row", 3, "", 0, false},
+		{"output names the leaked marker; exit 1", 1, "", 0, false},
+		{"The verifier refuses the row. Exit 4.", 4, "", 0, false},
+		{"output is `refused`; exit 6", 6, "refused", 0, false},
 	} {
 		got := parseExpect(tc.expect)
 		if got.exitCode != tc.exit || got.wantLine != tc.line || got.minSet != tc.minSet || got.minCount != tc.min {
@@ -63,6 +71,10 @@ func TestExpectMirrorsStatusgen(t *testing.T) {
 		{"output is `1` or more", true, 0, "none\n", judgeCouldNotRun},
 		{"output is `rc=1` or more", true, 0, "rc=2\n", judgeFail},
 		{"output is `2`, while they remain the output is `4` or more", true, 0, "4\n", judgeFail},
+		// #8389: a marked exit is still enforced; a prose mention is not one.
+		{"output names the leaked marker; exit 1", true, 0, "", judgeFail},
+		{"output names the leaked marker; exit 1", true, 1, "", judgePass},
+		{"Named PASS. It refuses (exit 5) before any read", true, 0, "", judgeUndecided},
 	} {
 		if got := parseExpect(tc.expect).judge(tc.ran, tc.rc, tc.out); got != tc.want {
 			t.Errorf("judge(%q, rc %d) = %s, want %s", tc.expect, tc.rc, got, tc.want)

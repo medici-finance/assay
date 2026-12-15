@@ -81,8 +81,8 @@ func parseExpect(cell string) expectSpec {
 		rest = expectOutputIsRe.ReplaceAllString(cell, " ")
 	}
 	exitRest := expectCodeSpanRe.ReplaceAllString(rest, " ")
-	if m := expectExitRe.FindStringSubmatch(exitRest); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
+	if digits, ok := requiredExit(exitRest); ok {
+		if n, err := strconv.Atoi(digits); err == nil {
 			spec.exitCode, spec.exitFrom = n, true
 		} else {
 			spec.invalid = true
@@ -102,6 +102,42 @@ func parseExpect(cell string) expectSpec {
 	// Containment clauses only add constraints (statusgen parseExpect, #7389).
 	spec.claims, spec.claimsUnreadable = parseOutputClaims(cell)
 	return spec
+}
+
+// expectClauseBreaks and expectExitMarkedRe mirror statusgen (verifyrows.go
+// expectClauseBreaks, expectexit.go).
+var (
+	expectClauseBreaks = []string{". ", ".\n", " — ", " – ", " -- ", ";", "\n"}
+	expectExitMarkedRe = regexp.MustCompile(`(?i)^exit(?:\s+code)?\s*=?\s*(\d+)$`)
+)
+
+const expectExitTrim = " \t\r\n*_().,:"
+
+// requiredExit mirrors statusgen's requiredExitMatch (#8389): only a leading
+// clause (the cell begins `exit N`) or a marked clause (a clause that is `exit N`
+// and nothing else) sets the required exit. An `exit N` in the prose names a code
+// the program under test returns, not the row's own exit.
+func requiredExit(text string) (string, bool) {
+	lead := strings.TrimLeft(text, expectExitTrim)
+	if m := expectExitRe.FindStringSubmatchIndex(lead); m != nil && m[0] == 0 {
+		return lead[m[2]:m[3]], true
+	}
+	rest := text
+	for {
+		cut, width := len(rest), 0
+		for _, brk := range expectClauseBreaks {
+			if i := strings.Index(rest, brk); i >= 0 && i < cut {
+				cut, width = i, len(brk)
+			}
+		}
+		if m := expectExitMarkedRe.FindStringSubmatch(strings.Trim(rest[:cut], expectExitTrim)); m != nil {
+			return m[1], true
+		}
+		if width == 0 {
+			return "", false
+		}
+		rest = rest[cut+width:]
+	}
 }
 
 // judge decides one probed run. A run that could not execute is never a pass or a fail, and

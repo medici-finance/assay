@@ -491,6 +491,20 @@ type expectSpec struct {
 	// read, so the row is never decided on what is left of the cell: it is
 	// could-not-run (deskrebaseline's expectSpec.invalid is the mirror).
 	invalid bool
+
+	// proseExit is the cell's first unquoted `exit N`, when it is non-zero and
+	// no leading or marked clause names the required exit (#8389). Such a row
+	// may have meant its command to exit N; the reader can no longer tell, so
+	// it is never a pass on the exit status (exitUndecided).
+	proseExit string
+}
+
+// exitUndecided reports a row whose required exit the reader cannot settle:
+// the cell names a non-zero exit only in prose and nothing else in it is
+// decidable. Its verdict is could-not-run, never the exit-status-only pass,
+// and no witness of it is credited as a pass (#8389).
+func (e expectSpec) exitUndecided() bool {
+	return e.proseExit != "" && !e.decidable()
 }
 
 // decidable reports whether Expect said anything beyond the default exit code.
@@ -508,7 +522,8 @@ var (
 	expectOrMoreRe = regexp.MustCompile(`(?i)^\s+or\s+more\b`)
 	bareCountRe    = regexp.MustCompile(`^\d+$`)
 	// `exit 0`, `exit=1`, `exit code 2`. Requires the digits to follow
-	// immediately so prose like "its own exit, not pass" does not match.
+	// immediately so prose like "its own exit, not pass" does not match. Only
+	// a leading or marked clause counts as the required exit (expectexit.go).
 	expectExitRe = regexp.MustCompile(`(?i)\bexit(?:\s+code)?\s*=?\s*(\d+)`)
 	// `≥ `1``, `>= 4`, `at least 2`.
 	expectMinRe = regexp.MustCompile("(?i)(?:≥|>=|at least)\\s*`?(\\d+)`?")
@@ -553,12 +568,25 @@ func parseExpect(expect string) expectSpec {
 	// token (`exit=1`) precisely because the compound itself always exits 0. The
 	// min-count convention legitimately quotes its floor (`≥ `1``), so it still
 	// reads the backticks-intact text — only the exit parse sees them stripped.
+	// Of that text, only a leading or a marked exit clause sets the required
+	// exit; an `exit N` in the prose after it names a code the program under
+	// test returns, not the row's own exit (#8389, expectexit.go).
 	exitRest := expectCodeSpanRe.ReplaceAllString(rest, " ")
-	if m := expectExitRe.FindStringSubmatch(exitRest); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
+	if digits, _, ok := requiredExitMatch(exitRest); ok {
+		if n, err := strconv.Atoi(digits); err == nil {
 			spec.exitCode, spec.exitFrom = n, true
 		} else {
 			spec.invalid = true
+		}
+	}
+	// With no leading or marked clause, the FIRST unquoted `exit N` is the one
+	// the earlier reader took as the required exit. When it is non-zero, the
+	// row may have meant its command to exit N, so the row is held undecided
+	// rather than passed on exit 0 (exitUndecided). A first mention of exit 0
+	// is the default either way and holds nothing.
+	if !spec.exitFrom {
+		if m := expectExitRe.FindStringSubmatch(exitRest); m != nil && strings.TrimLeft(m[1], "0") != "" {
+			spec.proseExit = strings.Join(strings.Fields(m[0]), " ")
 		}
 	}
 	// A `≥ N` beside an `output is `M` or more` floor: both are declared, so
@@ -578,6 +606,10 @@ func parseExpect(expect string) expectSpec {
 	return spec
 }
 
+// exitUndecidedNote is the could-not-run note of a row whose Expect names its
+// only exit in prose (expectSpec.exitUndecided).
+const exitUndecidedNote = "expect: names %s only in prose, not as a leading or marked exit clause, and nothing else in the Expect cell is decidable — the required exit is undecided; lead the cell with the exit the command must return, or quote a code the program under test returns and add an output assertion (#8389)"
+
 // verdict decides pass/fail/could-not-run for an executed row.
 //
 // The order matters. Anything that means "no verdict was produced" is settled
@@ -592,6 +624,12 @@ func (e expectSpec) verdict(res runResult) (state, note string) {
 		// A declared number the reader cannot hold is a constraint it cannot
 		// check; deciding the row on the rest of the cell would drop it.
 		return stateCouldNotRun, "Expect names a number too large to read; the row is not decided on the rest of the cell"
+	}
+	// The cell names a non-zero exit only in prose and decides nothing else:
+	// whether the command had to exit with it is unknown, so the row neither
+	// passes on its exit status nor fails against a guessed one (#8389).
+	if e.exitUndecided() {
+		return stateCouldNotRun, fmt.Sprintf(exitUndecidedNote, e.proseExit)
 	}
 	if res.exit != e.exitCode {
 		// A count-floor row whose last stage counted 0 after an upstream stage
@@ -2571,7 +2609,14 @@ Flags:
                     mounted read-only at /go/pkg/mod, GOPROXY=off and
                     GOTOOLCHAIN=local. The container run checks the mount,
                     the environment and the digest before any row, and its
-                    witness records Module-Cache: <digest> (#4683).
+                    witness records Module-Cache: <digest> (#4683). With
+                    --fail-first (and optional --base or
+                    --delivering-commit, resolved as the container run
+                    resolves them) the step also downloads the base commit's
+                    module requirements into the same cache, from that
+                    commit's go.mod and go.sum files, and records the base in
+                    the receipt; a container --fail-first run refuses any
+                    other base before a row runs (#8409).
   --roster-copy <file>  with --open-bracket, read the host roster through the
                     owner-checked loader and write only the keys statusgen
                     reads (trusted identities, repository set, product keys;
@@ -3058,7 +3103,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	named := path
 	path = briefAgainstRoot(*rootDir, path)
 	if *openBracket || *closeBracket || *openOut != "" {
-		hostStep := "statusgen verifyrun: --open-bracket and --close-bracket are host steps around a container run; they run no rows and take no --sandbox, --container-image-digest, --check, --dry-run, --fail-first or --in-container"
+		hostStep := "statusgen verifyrun: --open-bracket and --close-bracket are host steps around a container run; they run no rows and take no --sandbox, --container-image-digest, --check, --dry-run or --in-container (--fail-first applies to --open-bracket only, to download the base's modules)"
 		switch {
 		case *openBracket && *closeBracket:
 			fmt.Fprintln(stderr, "statusgen verifyrun: --open-bracket and --close-bracket are separate steps")
@@ -3066,8 +3111,17 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openOut != "" && !*openBracket:
 			fmt.Fprintln(stderr, "statusgen verifyrun: --out only applies to --open-bracket")
 			return verifyrunExitUsageError
-		case *sandbox != sandboxUnshare || *imageDigest != "" || *checkMode || *dryRun || *failFirstMode || *inContainer:
+		case *sandbox != sandboxUnshare || *imageDigest != "" || *checkMode || *dryRun || (*failFirstMode && !*openBracket) || *inContainer:
 			fmt.Fprintln(stderr, hostStep)
+			return verifyrunExitUsageError
+		case *openBracket && (*baseRev != "" || *deliveringRev != "") && !*failFirstMode:
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --base and --delivering-commit only apply to --fail-first")
+			return verifyrunExitUsageError
+		case *openBracket && *failFirstMode && *moduleCacheDir == "":
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
+			return verifyrunExitUsageError
+		case *openBracket && *failFirstMode && *transitionRecord != "":
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
 			fmt.Fprintln(stderr, "statusgen verifyrun: --open-bracket takes exactly --root <home>, --brief <brief> and --out <file>")
@@ -3077,7 +3131,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitUsageError
 		}
 		if *openBracket {
-			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, *gitHistoryDir, *sourceAcceptance, stdout, stderr)
+			ff := openFailFirst{on: *failFirstMode, base: *baseRev, delivering: *deliveringRev}
+			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, *gitHistoryDir, *sourceAcceptance, ff, stdout, stderr)
 		}
 		return runCloseBracket(*rootDir, path, *admissionReceipt, *witnessFile, *transitionRecord, *kubeObservation, stdout, stderr)
 	}
@@ -3087,7 +3142,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 		if *failFirstMode {
-			fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitCouldNot
 		}
 	}
@@ -3551,6 +3606,18 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if berr != nil {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", berr)
 			return verifyrunExitCouldNot
+		}
+		if netnsContainer {
+			// The receipt's module cache holds the base's requirements only
+			// for the base the open step resolved (#8409): any other base
+			// would resolve modules the cache never received.
+			if why := containerBaseCacheProblem(container.moduleCache, container.moduleBase, base); why != "" {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", why)
+				return verifyrunExitCouldNot
+			}
+			if container.moduleCache != "" && container.moduleBase == "" {
+				_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: --fail-first: note: the receipt's module cache holds only the head tree's requirements; a base row that needs other modules records unproven. Re-open the bracket with --fail-first to download base %s's modules too (#8409)\n", ffShort(base))
+			}
 		}
 		if delivering != "" {
 			if err := plan.bindRowDelivery(delivering, base); err != nil {
