@@ -54,6 +54,8 @@ func (e expectSpec) decidable() bool {
 
 var (
 	expectOutputIsRe = regexp.MustCompile("(?i)output\\s+is\\s+`([^`]*)`")
+	expectOrMoreRe   = regexp.MustCompile(`(?i)^\s+or\s+more\b`)
+	bareCountRe      = regexp.MustCompile(`^\d+$`)
 	expectExitRe     = regexp.MustCompile(`(?i)\bexit(?:\s+code)?\s*=?\s*(\d+)`)
 	expectMinRe      = regexp.MustCompile("(?i)(?:≥|>=|at least)\\s*`?(\\d+)`?")
 	expectCodeSpanRe = regexp.MustCompile("`[^`]*`")
@@ -66,27 +68,76 @@ var (
 // token, not the row's required exit.
 func parseExpect(cell string) expectSpec {
 	spec, rest := expectSpec{}, cell
-	if m := expectOutputIsRe.FindStringSubmatch(cell); m != nil {
-		spec.wantLine = strings.TrimSpace(m[1])
+	if m := expectOutputIsRe.FindStringSubmatchIndex(cell); m != nil {
+		lit := strings.TrimSpace(cell[m[2]:m[3]])
+		// `output is `1` or more` is a floor, as in statusgen (#1702).
+		if bareCountRe.MatchString(lit) && expectOrMoreRe.MatchString(cell[m[1]:]) {
+			n, err := strconv.Atoi(lit)
+			spec.minCount, spec.minSet = n, true
+			spec.invalid = err != nil
+		} else {
+			spec.wantLine = lit
+		}
 		rest = expectOutputIsRe.ReplaceAllString(cell, " ")
 	}
 	exitRest := expectCodeSpanRe.ReplaceAllString(rest, " ")
-	if m := expectExitRe.FindStringSubmatch(exitRest); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
+	if digits, ok := requiredExit(exitRest); ok {
+		if n, err := strconv.Atoi(digits); err == nil {
 			spec.exitCode, spec.exitFrom = n, true
 		} else {
 			spec.invalid = true
 		}
 	}
 	spec.nonZero = !spec.exitFrom && expectNonZeroRe.MatchString(exitRest)
+	// A `≥ N` beside an `output is `M` or more` floor: the stricter (larger) one binds
+	// (statusgen parseExpect). Keeping only the first would let the looser floor pass.
 	if m := expectMinRe.FindStringSubmatch(rest); m != nil {
 		n, err := strconv.Atoi(m[1])
-		spec.minCount, spec.minSet = n, true
-		spec.invalid = spec.invalid || err != nil
+		if err != nil {
+			spec.minSet, spec.invalid = true, true
+		} else if !spec.minSet || n > spec.minCount {
+			spec.minCount, spec.minSet = n, true
+		}
 	}
 	// Containment clauses only add constraints (statusgen parseExpect, #7389).
 	spec.claims, spec.claimsUnreadable = parseOutputClaims(cell)
 	return spec
+}
+
+// expectClauseBreaks and expectExitMarkedRe mirror statusgen (verifyrows.go
+// expectClauseBreaks, expectexit.go).
+var (
+	expectClauseBreaks = []string{". ", ".\n", " — ", " – ", " -- ", ";", "\n"}
+	expectExitMarkedRe = regexp.MustCompile(`(?i)^exit(?:\s+code)?\s*=?\s*(\d+)$`)
+)
+
+const expectExitTrim = " \t\r\n*_().,:"
+
+// requiredExit mirrors statusgen's requiredExitMatch (#8389): only a leading
+// clause (the cell begins `exit N`) or a marked clause (a clause that is `exit N`
+// and nothing else) sets the required exit. An `exit N` in the prose names a code
+// the program under test returns, not the row's own exit.
+func requiredExit(text string) (string, bool) {
+	lead := strings.TrimLeft(text, expectExitTrim)
+	if m := expectExitRe.FindStringSubmatchIndex(lead); m != nil && m[0] == 0 {
+		return lead[m[2]:m[3]], true
+	}
+	rest := text
+	for {
+		cut, width := len(rest), 0
+		for _, brk := range expectClauseBreaks {
+			if i := strings.Index(rest, brk); i >= 0 && i < cut {
+				cut, width = i, len(brk)
+			}
+		}
+		if m := expectExitMarkedRe.FindStringSubmatch(strings.Trim(rest[:cut], expectExitTrim)); m != nil {
+			return m[1], true
+		}
+		if width == 0 {
+			return "", false
+		}
+		rest = rest[cut+width:]
+	}
 }
 
 // judge decides one probed run. A run that could not execute is never a pass or a fail, and
