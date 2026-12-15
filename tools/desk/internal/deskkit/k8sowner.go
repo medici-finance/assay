@@ -83,7 +83,12 @@ import (
 // scalar); so does a ConfigMap whose new-file hunk lies inside the over-estimated reach
 // of a modification hunk just above it; and editing an EXISTING Secret (its `kind:` line
 // in a modification hunk) beside a new ConfigMap keeps the pre-fix refusal for the whole
-// diff.
+// diff. Those last two costs bind only an unindexed text. On the indexed branch-diff
+// path (ScanDiffSecrets with DiffLineIndex refs) indexedK8sFiles lifts them for a
+// COMPLETE new file: a new ConfigMap beside an edit of an existing Secret, or beside a
+// modification hunk that reaches into it, passes once the new file's own YAML proves its
+// owner. The data in the modification hunk itself is never proven by that path, so a
+// plaintext value written into the existing Secret still refuses.
 type k8sOwnerIndex struct {
 	readings []*k8sReading
 }

@@ -1251,6 +1251,11 @@ func k8sLine(s string) int {
 	return k8sDiffLine(s, nil)
 }
 
+// k8sDiffLine is k8sLine with optional DiffLineIndex refs. With nil refs (PR bodies,
+// comments, the outbound push check) it reads only the whole-text owner index. With
+// refs that align one-to-one with s, a data mapping the whole-text readings cannot place
+// may still be proven by indexedK8sFiles, which honours only complete new files carrying
+// Git new-file provenance. The refs can only narrow the refusal, never widen it.
 func k8sDiffLine(s string, refs []DiffLineRef) int {
 	if !reK8sSecretKind.MatchString(s) {
 		return 0
@@ -1267,13 +1272,13 @@ func k8sDiffLine(s string, refs []DiffLineRef) int {
 			owners = newK8sOwnerIndex(lines)
 		}
 		if owners.ownedByOtherKind(i, m[2]) {
-			continue
+			continue // a YAML parse proves this mapping's owning object is not a Secret
 		}
 		if files == nil && len(refs) != 0 {
 			files = indexedK8sFiles(lines, refs)
 		}
 		if files != nil && files.ownedByOtherKind(i, m[2]) {
-			continue // a YAML parse proves this mapping's owning object is not a Secret
+			continue // the complete new file's own YAML proves a non-Secret owner
 		}
 		for j := i + 1; j < len(lines); j++ {
 			body := strings.TrimRight(lines[j], " \t\r")
