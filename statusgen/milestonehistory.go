@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -462,12 +461,16 @@ func readMilestoneCommits(root, stream string) ([]milestoneCommit, error) {
 	}
 	var out []milestoneCommit
 	for _, c := range commits {
-		ls, err := exec.Command("git", "-C", root, "ls-tree", "--name-only", c.SHA, "--", dir+"/").Output()
-		if err != nil {
-			return nil, fmt.Errorf("git ls-tree %s: %w", c.SHA, err)
-		}
+		// The directory listing reuses the README backfill's recorded blob
+		// read: git renders a tree path as a "tree <rev>:<path>" header line
+		// followed by one entry per line. A directory absent at this commit
+		// lists nothing, so every record reads as absent there.
+		listing, _ := readmeAtCommit(root, c.SHA, dir+"/")
 		mc := milestoneCommit{SHA: c.SHA, When: c.When, Files: map[string][]byte{}}
-		for _, name := range strings.Split(strings.TrimSpace(string(ls)), "\n") {
+		for _, name := range strings.Split(strings.TrimSpace(listing), "\n") {
+			if strings.HasPrefix(name, "tree ") {
+				continue
+			}
 			base := path.Base(strings.TrimSpace(name))
 			if !milestoneFileRe.MatchString(base) {
 				continue
