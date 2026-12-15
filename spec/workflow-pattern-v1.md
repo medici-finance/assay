@@ -92,9 +92,10 @@ schema but load-bearing together once `kind: observe` is used:
 signal can be watched. Where no deploy exists, the kind is **omitted entirely** —
 never recorded with `signal`/`band`/`window`/`source` present but empty, which
 would read as "declared and inapplicable" rather than "not applicable at all".
-Neither pattern this document's reference implementation ships
-(`spec/workflow-patterns/implementation-v1.yaml`, `spec/workflow-patterns/research-v1.yaml`)
-carries an `observe` entry, because neither pattern's own nodes assert a deploy —
+None of the patterns this document's reference implementation ships
+(`spec/workflow-patterns/implementation-v1.yaml`, `spec/workflow-patterns/research-v1.yaml`,
+`spec/workflow-patterns/signal-triggered-v1.yaml`) carries an `observe` entry, because none
+of their own nodes asserts a deploy —
 `implementation`'s `merge` node is a human decision that produces a merge commit, not a running deploy. The
 shape below is illustrative only, under a placeholder `example-org` deploy:
 
@@ -234,6 +235,20 @@ also refuses the same node:
    the node is `kind: decision`, `role: human`, with no `effects` and no `default` (no
    outcome of the containment step is pre-selected, `none-needed` included); and a pattern
    with a signal input has exactly one such node.
+
+**The shipped signal pattern.** `spec/workflow-patterns/signal-triggered-v1.yaml` is the
+one signal pattern this document's reference implementation ships. A signal, not an
+authored item, instantiates it: the entry node `contain` declares the `signal` input, so an
+instance exists only once a reading of the named source falls into one of the classes
+`outage`, `regression` or `gate-red`, and no brief or issue precedes it. The tracked item
+is an output of the pattern instead: the human decision `file` files a new item or attaches
+the signal to an open one that `confirm` matched. The input's `liveness-check` comes
+before all of this. A runtime evaluates it before it creates an instance, and when the
+check resolves `could-not-check`, because the source has no completed run inside its own
+schedule interval or its run history cannot be read, the instance is held and no node
+runs, `contain` included. A silent source therefore never reads as a quiet one. The
+pattern is inactive like every signal pattern in this version: the file is a reviewed
+definition, and the lint is its only enforcement.
 
 ## 5. `risk-input` — risk class as a declared input
 
