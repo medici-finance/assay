@@ -10,6 +10,7 @@ gate: human
 risk: {regulatory: no, customer: yes, irreversible: no, sensitive-data: no}
 gate-why: "It changes how a verification control picks the tree where risk-bearing rows must fail. A defect here would credit a fail-first witness run against a tree that already holds the change, or against a change that is not the one the brief describes, and a brief would close on rows that prove nothing. The driver ratifies the design record before work starts and accepts the change at done."
 decision-issue: 8940
+ruling: "https://github.com/medici-finance/assay/issues/8940#issuecomment-7722525440"
 design: DR-delivery-anchor
 issues: [5544, 2721]
 schema: brief-v2
@@ -68,7 +69,7 @@ Decide before work starts: how a post-merge cross-repository fail-first run find
 2. **A run-supplied delivering commit.** Accept `--delivering-commit` on a version 2 run with an ancestry check. Smaller, but the value comes from the run and nothing ties it to the brief's change.
 3. **No change.** Keep the exact merge-base rule. Post-merge cross-repository fail-first stays refused and such briefs never close.
 
-The direction comment on #5544 chose option 1. It does not name this brief or the design record, so it is not yet this brief's `ruling:` (see Design approval required).
+The direction comment on #5544 chose option 1. It does not name this brief or the design record, so it is not this brief's `ruling:`; the ruling is the driver's comment on #8940 (see Design approval required).
 
 ### Design approval required
 
