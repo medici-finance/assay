@@ -83,7 +83,7 @@ func TestEvBlockedNoRecordHeld(t *testing.T) {
 // regression: evidence-verdict held state (BLOCKED Evidence with a recorded outcome)
 func TestEvBlockedRecordedHeld(t *testing.T) {
 	root := evRoot(t, evBrief(evOfflineRow, "| 1 | could-not-check: toolchain absent |\n\n**VERIFY: BLOCKED** — 2026-12-01, toolchain absent\n"))
-	writeLegacyOutcome(t, root, "verify-blocked")
+	writeLegacyOutcome(t, root, "blocked")
 	d, r, _ := evClassify(t, root, openIssues)
 	if d != dispWaitReceipt || !strings.Contains(r, "BLOCKED") {
 		t.Fatalf("got %v %q; want WAIT naming the BLOCKED verdict", d, r)
