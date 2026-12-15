@@ -1,0 +1,269 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/medici-finance/assay/schemas/review-assessment-v1.json",
+  "title": "review-assessment-v1",
+  "description": "The review profile assessment envelope, its replay packet, expected result and replay kit. Normative text: spec/review-assessment-v1.md. Structural only: cross-field rules (manifest digest, kind-dependent details, conclusion support, binding to a packet) are enforced by the reference reader and listed in the spec.",
+  "$ref": "#/$defs/Assessment",
+  "$defs": {
+    "revision": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
+    "localId": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"},
+    "text": {"type": "string", "minLength": 1},
+    "Assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "assessmentId", "profile", "subject", "context", "run", "applicability", "conclusion", "observations", "findings", "coverage", "authority"],
+      "properties": {
+        "schema": {"const": "review-assessment-v1"},
+        "assessmentId": {"$ref": "#/$defs/localId"},
+        "profile": {"$ref": "#/$defs/Profile"},
+        "subject": {"$ref": "#/$defs/Subject"},
+        "context": {"$ref": "#/$defs/Context"},
+        "run": {"$ref": "#/$defs/Run"},
+        "applicability": {"$ref": "#/$defs/Applicability"},
+        "conclusion": {"$ref": "#/$defs/Conclusion"},
+        "observations": {"type": "array", "items": {"$ref": "#/$defs/Observation"}},
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/FindingRef"}},
+        "coverage": {"$ref": "#/$defs/Coverage"},
+        "resources": {"$ref": "#/$defs/Resources"},
+        "authority": {"const": "advisory"}
+      }
+    },
+    "Profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": {"enum": ["performance", "architecture"]},
+        "version": {"const": "1"}
+      }
+    },
+    "Subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "base", "head"],
+      "properties": {
+        "repository": {"$ref": "#/$defs/text"},
+        "base": {"$ref": "#/$defs/revision"},
+        "head": {"$ref": "#/$defs/revision"}
+      }
+    },
+    "Context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trigger", "contractRevision", "architectureRevision", "migrationStage", "manifestDigest", "sources", "unavailable"],
+      "properties": {
+        "trigger": {"enum": ["spec-design", "pr", "operations", "periodic"]},
+        "contractRevision": {"$ref": "#/$defs/revision"},
+        "architectureRevision": {"$ref": "#/$defs/revision"},
+        "migrationStage": {"$ref": "#/$defs/text"},
+        "manifestDigest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "sources": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/Source"}},
+        "unavailable": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+      }
+    },
+    "Source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "revision", "scope", "freshness"],
+      "properties": {
+        "path": {"$ref": "#/$defs/text"},
+        "revision": {"$ref": "#/$defs/revision"},
+        "scope": {"enum": ["changed", "context", "contract", "architecture"]},
+        "freshness": {"enum": ["current", "stale"]}
+      }
+    },
+    "Run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "provider", "modelVersion", "effort", "harness", "prompt", "policy", "router", "workload", "pricing"],
+      "properties": {
+        "model": {"$ref": "#/$defs/text"},
+        "provider": {"$ref": "#/$defs/text"},
+        "modelVersion": {"$ref": "#/$defs/text"},
+        "effort": {"$ref": "#/$defs/text"},
+        "harness": {"$ref": "#/$defs/text"},
+        "prompt": {"$ref": "#/$defs/text"},
+        "policy": {"$ref": "#/$defs/text"},
+        "router": {"$ref": "#/$defs/text"},
+        "workload": {"$ref": "#/$defs/text"},
+        "pricing": {"$ref": "#/$defs/text"}
+      }
+    },
+    "Applicability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reason"],
+      "properties": {
+        "status": {"enum": ["applicable", "not-applicable", "unsupported"]},
+        "reason": {"$ref": "#/$defs/text"}
+      }
+    },
+    "Conclusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "reasons"],
+      "properties": {
+        "value": {"enum": ["advances", "preserves", "moves-away", "opportunities-found", "no-justified-alternative", "cannot-assess", "not-assessed"]},
+        "reasons": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}}
+      }
+    },
+    "Observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "statement", "evidence", "missing"],
+      "properties": {
+        "id": {"$ref": "#/$defs/localId"},
+        "kind": {"enum": ["measured-regression", "measured-improvement", "budget-violation", "design-opportunity", "advances", "preserves", "moves-away", "transition", "unknown"]},
+        "statement": {"$ref": "#/$defs/text"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/EvidenceRef"}},
+        "missing": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "alternative": {"$ref": "#/$defs/Alternative"},
+        "budget": {"$ref": "#/$defs/Budget"},
+        "transition": {"$ref": "#/$defs/Transition"}
+      }
+    },
+    "EvidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "revision"],
+      "properties": {
+        "ref": {"$ref": "#/$defs/text"},
+        "revision": {"$ref": "#/$defs/revision"}
+      }
+    },
+    "Alternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "costModel", "assumptions", "validationPlan"],
+      "properties": {
+        "description": {"$ref": "#/$defs/text"},
+        "costModel": {"$ref": "#/$defs/text"},
+        "assumptions": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}},
+        "validationPlan": {"$ref": "#/$defs/text"}
+      }
+    },
+    "Budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "unit", "limit", "observed"],
+      "properties": {
+        "ref": {"$ref": "#/$defs/text"},
+        "unit": {"$ref": "#/$defs/text"},
+        "limit": {"type": "integer"},
+        "observed": {"type": "integer"}
+      }
+    },
+    "Transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "removalCondition", "decision"],
+      "properties": {
+        "owner": {"$ref": "#/$defs/text"},
+        "removalCondition": {"$ref": "#/$defs/text"},
+        "decision": {"$ref": "#/$defs/text"}
+      }
+    },
+    "FindingRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lane", "id", "observation"],
+      "properties": {
+        "lane": {"enum": ["correctness", "security", "fact-check", "fail-first"]},
+        "id": {"type": "string", "pattern": "^[^/]+$"},
+        "observation": {"$ref": "#/$defs/localId"}
+      }
+    },
+    "Coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["complete", "gaps"],
+      "properties": {
+        "complete": {"type": "boolean"},
+        "gaps": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+      }
+    },
+    "Resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tokens", "wallMillis", "costMicros"],
+      "properties": {
+        "tokens": {"$ref": "#/$defs/Measure"},
+        "wallMillis": {"$ref": "#/$defs/Measure"},
+        "costMicros": {"$ref": "#/$defs/Measure"}
+      }
+    },
+    "Measure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "source"],
+      "properties": {
+        "state": {"enum": ["observed", "unknown", "not-collected"]},
+        "value": {"type": "integer", "minimum": 0},
+        "source": {"type": "string"}
+      }
+    },
+    "Packet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "caseId", "profile", "subject", "context", "workload"],
+      "properties": {
+        "schema": {"const": "review-assessment-packet-v1"},
+        "caseId": {"$ref": "#/$defs/localId"},
+        "profile": {"$ref": "#/$defs/Profile"},
+        "subject": {"$ref": "#/$defs/Subject"},
+        "context": {"$ref": "#/$defs/Context"},
+        "workload": {"$ref": "#/$defs/text"}
+      }
+    },
+    "Expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "caseId", "class", "profile", "conclusion", "observationKinds"],
+      "properties": {
+        "schema": {"const": "review-assessment-expected-v1"},
+        "caseId": {"$ref": "#/$defs/localId"},
+        "class": {"enum": ["positive", "negative", "transition"]},
+        "profile": {"$ref": "#/$defs/Profile"},
+        "conclusion": {"enum": ["advances", "preserves", "moves-away", "opportunities-found", "no-justified-alternative", "cannot-assess", "not-assessed"]},
+        "observationKinds": {"type": "array", "items": {"enum": ["measured-regression", "measured-improvement", "budget-violation", "design-opportunity", "advances", "preserves", "moves-away", "transition", "unknown"]}},
+        "repairHead": {"$ref": "#/$defs/revision"}
+      }
+    },
+    "Kit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "benchmarks", "cases"],
+      "properties": {
+        "schema": {"const": "review-assessment-kit-v1"},
+        "benchmarks": {"type": "array", "items": {"$ref": "#/$defs/Benchmark"}},
+        "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/KitCase"}}
+      }
+    },
+    "Benchmark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "workload", "metric", "unit", "samples", "materiality"],
+      "properties": {
+        "id": {"$ref": "#/$defs/localId"},
+        "version": {"$ref": "#/$defs/text"},
+        "workload": {"$ref": "#/$defs/text"},
+        "metric": {"$ref": "#/$defs/text"},
+        "unit": {"$ref": "#/$defs/text"},
+        "samples": {"type": "integer", "minimum": 1},
+        "materiality": {"$ref": "#/$defs/text"}
+      }
+    },
+    "KitCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "class", "packet", "expected", "assessment"],
+      "properties": {
+        "id": {"$ref": "#/$defs/localId"},
+        "class": {"enum": ["positive", "negative", "transition"]},
+        "packet": {"$ref": "#/$defs/text"},
+        "expected": {"$ref": "#/$defs/text"},
+        "assessment": {"$ref": "#/$defs/text"}
+      }
+    }
+  }
+}

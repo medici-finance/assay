@@ -1,0 +1,2 @@
+### Fixed
+- `statusgen verifyrun --open-bracket --fail-first --module-cache <dir>` now downloads the fail-first base commit's Go module requirements into the same fresh cache, after the head's, from that commit's `go.mod`/`go.sum` and through the same egress screen. The receipt records the base, and a container `--fail-first` run on any other base refuses before a row runs. Before this change the cache held only the head's modules, so base rows that needed other modules recorded unproven (#8409).
