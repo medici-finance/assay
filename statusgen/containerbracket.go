@@ -270,9 +270,6 @@ func readBracketReceipt(path, home, brief string) (bracketReceipt, string, strin
 	if err := receiptModuleCacheProblem(r.ModuleCache); err != nil {
 		return r, "", "", err
 	}
-	if err := moduleCacheRequirementProblem(home, r.ModuleCache); err != nil {
-		return r, "", "", err
-	}
 	if err := receiptRosterProblem(r.Roster); err != nil {
 		return r, "", "", err
 	}
@@ -294,6 +291,13 @@ func readBracketReceipt(path, home, brief string) (bracketReceipt, string, strin
 		}
 	default:
 		return r, "", "", fmt.Errorf("unsupported receipt version %d", b.Version)
+	}
+	// Nothing is read from the home until the binding has accepted it as the
+	// home: a version-2 receipt's brief sits in the tracking checkout, and a
+	// home derived from that brief is the tracking tree, whose module roots
+	// are not the ones the open step downloaded (#8766).
+	if err := moduleCacheRequirementProblem(home, r.ModuleCache); err != nil {
+		return r, "", "", err
 	}
 	line, _, admitted, err := verifierAdmissionReceipt(r.Check, brief)
 	if err != nil {
