@@ -161,6 +161,44 @@ queued, held and acknowledged messages. It never takes over an active lease.
 A clean stop already removes the socket, so `run` can start again without
 recovery. The local-only gateway never removes an existing endpoint itself.
 
+## The comms service
+
+`commsgw` is a listener host over the public `comms/server` service, which
+stores messages through `comms/backend/file`. The local socket or pipe and the
+standalone A2A listener call the same service. Its admission order is
+unchanged: peer authentication, envelope parse, signed-assertion check, lane
+ACL, duplicate claim, sender rate limit, then the kill switch. The queue files,
+their JSON and their modes are unchanged, so an upgraded gateway reads queued,
+held and acknowledged messages written before the upgrade.
+
+The two listeners differ only in the content filter bound to them. The local
+socket uses the outbound prose gate, which holds by default. The A2A listener
+delivers to the accepted queue; the drain screens that peer-inbound content
+with its contained routing consultation and quarantines by default.
+
+**Mailbox refusal outside local-only mode.** A gateway now refuses a poll or
+acknowledgement of another cell's mailbox in every mode, with
+`commsgw: gateway refuses another cell's mailbox`. Before this change only a
+gateway with `ASSAY_COMMS_LOCAL_ONLY=1` refused it, and it still answers
+`commsgw: local-only gateway refuses another cell's mailbox`. The refusal is
+returned to the caller; it is not written to the refusal journal. A client that
+polled another cell's mailbox through a standalone gateway must poll through
+that cell's own gateway instead.
+
+**Limits.** The trust store holds one signing key per cell, so the service
+can bind a caller to its cell but cannot tell one role from another. Role
+isolation inside a cell remains a client-side limit of `deskcomms`. The file
+backend is a local queue, not a broker: it has no replication and no delivery
+guarantee beyond the atomic file writes it already made.
+
+A different host can construct the service with `server.New`, binding every
+port: an authenticator, an authorizer, the vocabulary, trust store, skew,
+replay guard, duplicate claim, rate limit, stop check, one filter per ingress,
+a quarantine port and a backend. A missing port fails construction; it is never
+treated as allow. Quarantine issue filing stays with the Assay host, which
+files through `deskfile`. The public module launches no process and opens no
+network connection.
+
 ## Cockpit compatibility
 
 Orca must advertise JSON terminal creation and single-terminal close. The adapter
