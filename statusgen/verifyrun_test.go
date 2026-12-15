@@ -165,6 +165,11 @@ func TestExpectOverflowNotPass(t *testing.T) {
 	if rule51Class("statusgen --lint", "exit "+big) {
 		t.Error("rule51Class admitted an Expect whose exit code overflows")
 	}
+	// An overflowing exit also sets proseExit since #8389, so exitUndecided
+	// excludes it too; a `≥` overflow sets only invalid and pins that term.
+	if rule51Class("statusgen --lint", "≥ `"+big+"`") {
+		t.Error("rule51Class admitted an Expect whose ≥ floor overflows")
+	}
 }
 
 // regression: S2 (expect-constraint-dropped)
