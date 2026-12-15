@@ -19,6 +19,9 @@ domain: complicated
 outcome: none
 gate-why: "Changes durable history and import identity interpretation; migration must not rewrite accepted history, duplicate claims or manufacture evidence."
 decision-trigger: spec
+design: DR-milestone-support-12
+decision-issue: 8346
+ruling: "https://github.com/medici-finance/assay/issues/8346#issuecomment-7722267325"
 sources:
   - docs/streams/milestone-support/README.md
   - spec/milestone-v1.md
@@ -29,8 +32,8 @@ sources:
 consumers:
   - "statusgen/history.go: fixed-here (writer unchanged; its rows resolve through the compatibility-alias projection, and the real log is pinned as a fixed point by TestMilestoneHistoryRealLog)"
   - "statusgen/backfill.go: fixed-here (milestone records are walked on first parents at commit precision)"
-  - "statusgen/briefflow.go: follow-up milestone-support/13 (keeps reading the historian by alias; the uuid join joinHistoryIdentity is available, and wiring it waits for a rename source)"
-  - "statusgen/flow.go: follow-up milestone-support/13 (same as briefflow.go)"
+  - "statusgen/briefflow.go: fixed-here (its history read goes through flowHistory, which joins each row to its brief identity; output is unchanged on the current tree, pinned by TestMilestoneHistoryRealLog)"
+  - "statusgen/flow.go: fixed-here (same history read as briefflow.go)"
   - "statusgen/testdata/milestone-support/12/: fixed-here"
   - "spec/brief-flow-event-v1.md: fixed-here (sections 4.1, 9.1 and 14.3)"
   - "docs/streams/statusgen/README.md: fixed-here"

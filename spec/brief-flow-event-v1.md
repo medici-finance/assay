@@ -189,8 +189,9 @@ above; a reader never derives a uuid from a spelling. An ambiguous span stays re
 when a binding exists.
 
 A trajectory is keyed by uuid, so the rows of one brief under an old and a new alias are one
-trajectory. A reader that still keys by alias MAY rewrite each resolvable row to the latest
-alias its uuid carries; with no rename source that rewrite changes nothing.
+trajectory. A reader that keys by alias rewrites each resolvable row to the latest alias its
+uuid carries, and leaves a row it cannot resolve as it is. With no rename source the rewrite
+changes nothing.
 
 ## 5. Facts, digests and corrections
 
@@ -396,7 +397,7 @@ definition; a report built on this contract uses nearest rank and labels it.
 |---|---|
 | Board historian (`statusgen/history.go`) | Format, encoder and single writer unchanged; read through §8 only. Refuses, on read and on write, a line carrying a human-act or actor member (§17.3). |
 | Historian replayer (`statusgen/backfill.go`) | Its `{brief, to, sha}` key is the §8 fact-id input, so replayed and live rows meet as one fact. Refuses to write a human-act line (§17.3). |
-| Brief-flow metrics (`statusgen/briefflow.go`) | Unchanged; they keep reading the historian directly (see the §10 note). The §4.1 alias join is available to them; wiring it in waits for a rename source. |
+| Brief-flow metrics (`statusgen/briefflow.go`) | They keep reading the historian directly (see the §10 note), through the §4.1 identity join, so a renamed brief is one trajectory. Output for a brief never renamed is unchanged. |
 | Run records (graph-execution/06) | Not landed. The role vocabulary agrees with its role list today; binding facts to run records waits for that owner. |
 | Workflow instances (graph-execution/09) | Not landed. Instance references are a later optional member, added through §3.3. |
 
