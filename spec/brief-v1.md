@@ -32,8 +32,10 @@ the consumer starts. If the prerequisite bundles that capability with unrelated 
 work, assess a separate delivery that lets the consumer proceed earlier. Split only at
 a coherent, testable boundary with a material delivery or coordination benefit; do not
 fragment work merely to increase completion counts. A dependency remains a whole-brief
-completion requirement: an implemented subtask or partial Evidence does not satisfy it.
-Do not introduce implicit sub-brief readiness semantics.
+completion requirement unless the producer declares a `handoffs:` entry for that consumer
+(§3.2); an implemented subtask or partial Evidence does not satisfy it. Where a consumer
+needs only the producer's landed interface, a declared handoff is the alternative to a
+split. Do not introduce implicit sub-brief readiness semantics.
 
 A split MUST account for all original deliverables, acceptance obligations, consumers
 and necessary correctness/security prerequisites. Allocate them explicitly to the

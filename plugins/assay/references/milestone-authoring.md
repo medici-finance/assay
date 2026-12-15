@@ -171,7 +171,10 @@ For brief authoring or a proposed split:
    derive affected waves again. Check cycles, coverage and the actual critical-path
    head. Show the previous wait, the proposed earlier delivery and what can proceed;
    if the real blocker remains unchanged, say so. A brief dependency still requires
-   completion of its named brief; a merged subtask does not satisfy the old broad brief.
+   completion of its named brief unless the producer declares a `handoffs:` entry for
+   that consumer (brief §3.2, [consumer-handoff.md](./consumer-handoff.md)); a merged
+   subtask does not satisfy the old broad brief. Where the consumer needs only the
+   producer's landed interface, prefer a declared handoff to a split.
    Keep completed identities/Evidence intact and bind any new claim to its real subject.
 
 For example, producer A promises X, Y and Z while consumer B needs only X. A1 can

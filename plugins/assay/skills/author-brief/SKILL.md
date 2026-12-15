@@ -128,7 +128,9 @@ enabling contribution per brief. Identify what each critical dependency supplies
 extract an earlier delivery when it safely unblocks consumers. Preserve all original
 requirements, controls and evidence obligations, and show the affected path before/after.
 Keep inseparable work together with a reason; this is not a requirement to split every
-feature. A dependency still waits for the named brief's completion. The procedure owns
+feature. A dependency still waits for the named brief's completion unless the producer
+declares a `handoffs:` entry for that consumer ([`consumer-handoff.md`](../../references/consumer-handoff.md));
+a consumer needing only the landed interface may use that instead of a split. The procedure owns
 split conservation and amendment steps; this introduces no schema or runtime gate.
 
 ## The most important judgment call: find the REAL head of the critical path
