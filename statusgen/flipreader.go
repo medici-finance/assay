@@ -117,11 +117,14 @@ func flipUnreadWitness(lines []string, at []int) string {
 // check owns. A token absent from the map is not known and refuses as
 // could-not-check.
 var flipResultTokens = map[string]bool{
-	"pass":            false,
-	"fail":            false,
-	"could-not-run":   false,
-	"deferred":        false,
-	"skip":            false,
+	"pass":          false,
+	"fail":          false,
+	"could-not-run": false,
+	"deferred":      false,
+	"skip":          false,
+	// The protected writer's author-added row: decided, and credited only by
+	// the protected closure (closureSatisfied), never by this layer.
+	stateAuthorAdded:  false,
 	"held":            true,
 	"could-not-check": true,
 	"blocked":         true,
@@ -187,6 +190,12 @@ func flipRunHeld(verify, run string) (flipHeldRow, bool) {
 		switch {
 		case isWitnessRow(line):
 			token = witnessStateOf(line)
+			// The protected writer's supplemental row (verifyrun's protected
+			// table) leads its Result cell with author-added, read as the
+			// protected closure reads it (protectedclosure.go).
+			if wc := witnessCells(line); token == "" && wc != nil && strings.HasPrefix(strings.TrimSpace(wc[witnessCellResult]), stateAuthorAdded) {
+				token = stateAuthorAdded
+			}
 		case len(cells) == width:
 			token = flipResultToken(cells[result])
 		case len(cells) > width:

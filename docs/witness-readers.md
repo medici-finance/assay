@@ -112,7 +112,7 @@ The census pattern (kept in sync with `witnessCensusPattern` in `statusgen/witne
 
 A flip reader credits one run: the latest strict `**VERIFY: PASS**` and the Date/Runner table above it, back to the verdict before it. The table must be keyed by row (a `#`, `item` or `row` column), so each Runner cell names the Verify row it ran. Nothing outside that span decides the flip: no earlier run, no prose between runs, no superseded HELD line. An execution witness row inside the span that sits outside such a table refuses as `run boundary`, because the reader cannot tell which run it belongs to.
 
-Inside the run, a row's hold state is the leading token of its Result cell. `held`, `could-not-check` and `blocked` hold; `pass`, `fail`, `could-not-run`, `deferred` and `skip` do not; any other token refuses as could-not-check. Notes, Observed and other prose decide nothing. Only rows keyed to a Verify row are read. close-verify and the automatic flip's pre-check keep the whole-entry hold scan.
+Inside the run, a row's hold state is the leading token of its Result cell. `held`, `could-not-check` and `blocked` hold; `pass`, `fail`, `could-not-run`, `deferred`, `skip` and the protected writer's `author-added` (credited only by the protected closure) do not; any other token refuses as could-not-check. Notes, Observed and other prose decide nothing. Only rows keyed to a Verify row are read. close-verify and the automatic flip's pre-check keep the whole-entry hold scan.
 
 ## Flip and outcome record ordering (statusgen/49)
 

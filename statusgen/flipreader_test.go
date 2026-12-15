@@ -164,6 +164,8 @@ func TestFlipRunHeldReadsResultCells(t *testing.T) {
 		{"unknown token", frRun("pass exit=0", "maybe", ""), "could-not-check: brief"},
 		{"empty result", frRun("pass exit=0", " ", ""), "could-not-check: brief"},
 		{"decided tokens", frRun("could-not-run", "deferred", ""), ""},
+		{"protected author-added row", frRun("pass exit=0", "author-added; execution exit=0; no acceptance credit", ""), ""},
+		{"author-added past the lead", frRun("pass exit=0", "maybe author-added", ""), "could-not-check: brief"},
 		{"supplemental row", frRun("pass exit=0", "pass exit=0", "| # | Probe | Result |\n|---|---|---|\n| S1 | `x` | held |"), ""},
 	} {
 		err := flipRunHeldRefusal("t/01", verify, tc.run)
