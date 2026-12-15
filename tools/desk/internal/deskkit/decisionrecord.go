@@ -451,7 +451,13 @@ var (
 	// ask with `(a)`/`(b)` labels requests (#8629). In prose a lone "a" is an article, so it is
 	// never read inside a longer reply.
 	rulingBareLowerRe = regexp.MustCompile(`^([a-d])[.!]?$`)
-	rulingRatifyRe    = regexp.MustCompile(`(?i)^(?:i\s+)?(?:ratif(?:y|ied)|approved?)\b`)
+	// A labelled ruling (#8949): the first line opens `Ruling: <id>.`, an upper-case offered
+	// id and a period, then whitespace and prose or the end. Only that exact shape; every
+	// screen below still applies, and a conditional anywhere in such a ruling is unparsed.
+	rulingLabelRe       = regexp.MustCompile(`^Ruling:[ \t]+([A-D1-4])\.(?:\s|$)`)
+	rulingConditionalRe = regexp.MustCompile(`(?i)\b(?:if|once|when|whenever|until|till|provided|providing|` +
+		`assuming|subject\s+to|conditional(?:ly)?|depending|depends|only)\b`)
+	rulingRatifyRe = regexp.MustCompile(`(?i)^(?:i\s+)?(?:ratif(?:y|ied)|approved?)\b`)
 	// A refusal, a hold, or a qualifier that changes what was ratified or picked.
 	rulingNegatesRe = regexp.MustCompile(`(?i)\b(?:no|not|none|neither|nor|don'?t|didn'?t|won'?t|hold|wait|later|` +
 		`undecided|unsure|pending|reject(?:s|ed|ing)?|except|instead|unless|rather|but|however|actually)\b|n't\b`)
@@ -614,6 +620,17 @@ func mentionedIDs(text string, ids map[string]bool) map[string]bool {
 	return out
 }
 
+// RulingLabelID returns the id a reply's labelled first line names (`Ruling: A. …`), read on
+// the reply exactly as given: no Markdown is stripped, so `**Ruling:** A.` names nothing. It is
+// the one grammar for that shape; the caller still needs ParseRulingPick's verdict to agree.
+func RulingLabelID(reply string) (string, bool) {
+	m := rulingLabelRe.FindStringSubmatch(reply)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
 // ParseRulingPick resolves the ruling to an offered id of the anchor ask, or to one of the
 // closed tokens `ambiguous` / `unparsed`, and says how it was picked.
 //
@@ -674,11 +691,18 @@ func parseRulingPick(body string, comments []Comment, anchorIdx, rulingIdx int, 
 			letter = []string{m[0], strings.ToUpper(m[1])}
 		}
 	}
+	labelled := false
+	if letter == nil {
+		if m := rulingLabelRe.FindStringSubmatch(first); m != nil {
+			letter, labelled = m, true
+		}
+	}
 	via = DecisionViaDirect
 	if letter == nil && rulingRatifyRe.MatchString(first) {
 		via = DecisionViaRatified
 	}
-	if strings.Contains(all, "?") || rulingNegatesRe.MatchString(all) {
+	if strings.Contains(all, "?") || rulingNegatesRe.MatchString(all) ||
+		(labelled && rulingConditionalRe.MatchString(all)) {
 		return DecisionPickUnparsed, via, relayIdx
 	}
 	ids := map[string]bool{}

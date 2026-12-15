@@ -340,6 +340,47 @@ func TestParseRulingPick(t *testing.T) {
 	}
 }
 
+// regression: #8949 — a first line `Ruling: A.` followed by prose names offered option A.
+// Every other shape near it stays unparsed or ambiguous.
+func TestRulingLabelForm(t *testing.T) {
+	checkPicks(t, decBody, map[string]string{
+		"Ruling: A. I reviewed the design and its regression tests.": "A",
+		"Ruling: C.":                                 "C",
+		"Ruling: B.\nI reviewed the design.":         "B",
+		"Ruling: D. Ship it.":                        DecisionPickUnparsed, // not offered
+		"Ruling: A. Also B is fine.":                 DecisionPickUnparsed, // two ids
+		"Ruling: A, B.":                              DecisionPickUnparsed,
+		"Ruling: A.\nGo with C.":                     DecisionPickUnparsed,
+		"Ruling: not A.":                             DecisionPickUnparsed, // negated
+		"Ruling: A. Not yet.":                        DecisionPickUnparsed,
+		"Ruling: A. Is that right?":                  DecisionPickUnparsed,
+		"Ruling: A. Once the tests pass.":            DecisionPickUnparsed, // conditional
+		"Ruling: A. If the tests pass.":              DecisionPickUnparsed,
+		"Ruling: A.\nShip it when CI is green.":      DecisionPickUnparsed,
+		"Ruling: A. Provided the review approves.":   DecisionPickUnparsed,
+		"Ruling: A. Only for this release.":          DecisionPickUnparsed,
+		"> Ruling: A. Reviewed.":                     DecisionPickUnparsed, // quoted
+		"```\nRuling: A. Reviewed.\n```":             DecisionPickUnparsed, // fenced
+		"Ruling: a. Reviewed.":                       DecisionPickUnparsed, // lower case in prose
+		"Ruling: A":                                  DecisionPickUnparsed, // no period
+		"Ruling: A.B":                                DecisionPickUnparsed,
+		"ruling: A. Reviewed.":                       DecisionPickUnparsed,
+		"Ruling: Option A. Reviewed.":                DecisionPickUnparsed,
+		"Ruling: A — reviewed.":                      DecisionPickUnparsed,
+		"The ruling is below.\nRuling: A. Reviewed.": DecisionPickUnparsed,
+	})
+	// Against a relay anchor whose body letters the options differently, a letter the
+	// alternatives disagree on is ambiguous, as for a bare letter.
+	relay := decComment(50, decAppLogin, decAppID, "2026-10-01T10:00:00Z", decRelayOpts)
+	for ruling, want := range map[string]string{"Ruling: B. Reviewed.": DecisionPickAmbiguous, "Ruling: C. Reviewed.": "C"} {
+		r := decComment(90, fixtureBlessLogin, fixtureBlessID, "2026-10-02T10:00:00Z", ruling)
+		thread := []Comment{relay, r}
+		if picked, via := ParseRulingPick(decBody, thread, DecisionAnchor(thread[:1]), 1, r); picked != want || via != DecisionViaDirect {
+			t.Errorf("relay anchor, ruling %q: picked %q via %q, want %q via direct", ruling, picked, via, want)
+		}
+	}
+}
+
 // regression: medici-finance/assay#2426 (SEC-5) — a ruling the thread does not locate has
 // no "before"; no later comment may stand in for an earlier relay.
 func TestParseRulingPickUnlocatedRuling(t *testing.T) {

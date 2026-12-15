@@ -150,7 +150,11 @@ the ruling as anything other than one definite option, the record says `unparsed
 2. **Direct letter.** The first line is `<letter>` or `Option <letter>`, followed by the end
    of the line, `.`, `)`, `!`, `:`, `,` or a dash. A lower-case `a`–`d` counts only when it
    is the whole ruling, optionally followed by `.` or `!`; inside a longer ruling it is
-   prose. If the ruling names any **other** offered
+   prose. A first line that opens `Ruling: <id>.`, with an upper-case id and a period and
+   then whitespace and prose or the end of the line, names that id too. A labelled ruling
+   with a conditional anywhere in it (`if`, `once`, `when`, `whenever`, `until`, `till`,
+   `provided`, `providing`, `assuming`, `subject to`, `conditional`, `depending`, `depends`,
+   `only`) is `unparsed`. If the ruling names any **other** offered
    id anywhere, the pick is `unparsed`. An id is named when it stands alone as a token, so
    `A, B`, `B` then `go with C` on a later line, and `2-3 days` all name more than one id.
    The ids counted are the anchor's, plus the body's when the anchor is a relay. Otherwise
