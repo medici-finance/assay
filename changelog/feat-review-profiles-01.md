@@ -1,0 +1,2 @@
+### Added
+- review-assessment-v1: a versioned, advisory envelope for performance and architecture review-profile assessments, with an exact-revision context manifest bound by an RFC 8785 (JCS) digest, observation kinds that keep measured results, budget violations, design opportunities and unknowns apart, and an offline replay kit (frozen positive, negative and transition fixtures with independent expected results) checked by a pure strict reader.

@@ -539,6 +539,45 @@ shape, refused partial/stale input, pure imports and an external-module compiler
 probe. Both include production-source mutation controls. Collection and CLI handoff
 remain desk-tools/40; dispatch admission remains desk-tools/41.
 
+## Review profile assessments — review-profiles/01
+
+`tools/desk/internal/reviewprofile` owns the meaning of
+[review-assessment-v1](../spec/review-assessment-v1.md): the performance and
+architecture profile assessment envelope, its context manifest and canonical
+`manifestDigest`, the observation kinds that keep a measured result, an explicit budget
+violation, a design opportunity and an unknown apart, the architecture direction values,
+and the offline replay kit (packet, expected result, kit). The wire shape is
+[`schemas/review-assessment-v1.json`](../schemas/review-assessment-v1.json); the reader's
+closed decode and cross-field rules are normative where the schema is structural only.
+
+The package is pure: it reads bytes or an `fs.FS` it is handed and imports only a closed
+list of standard-library packages plus `deskcore/verdict`, whose `CanonicalizeJSON` is the
+repository's one RFC 8785 (JCS) writer and computes `manifestDigest`; the spec's section 3
+carries a worked digest vector that the test reads. A later adapter that replays a kit
+the repository does not own passes a root-confined `fs.FS` (one backed by `os.Root`,
+because the reader's path containment is lexical and `os.DirFS` follows symlinks) and
+bounds the size of each case file. It references review-finding-v1 findings by `(lane, id)` and checks
+its lane list against `deskkit`'s four lanes in test; it never clones the finding, run
+record or verdict contracts, and `deskkit` does not import it. A v1 assessment is
+advisory: an unsupported, refused, missing or not-applicable assessment is never an
+approval and never a block.
+
+Compatibility: a v1 reader refuses any other `schema` value and any profile version other
+than `1` as unsupported; unknown, missing, duplicate and `null` fields are malformed.
+Adding a field, kind, conclusion or profile is a new version.
+
+Adapter consumers, none wired by this change: review-profiles/02 and /03 (profile
+producers), /04 (calibration over the kit), /05 (opt-in advisory routing) and /06
+(operational assessment). Each consumes `DecodeAssessment`/`Replay` and keeps its own
+effect boundary.
+
+Qualification: `TestAssessmentContract` replays the frozen positive, negative and
+transition fixtures against independent expected results, and fires every refusal class
+(missing or wrong candidate, contract, scope, profile version, unsupported schema, leaked
+label or later repair, unknown usage written as zero), schema-to-reader shape parity,
+the spec's manifest digest vector against an independently computed pin, and the
+pure-import allowlist.
+
 ## Write-policy semantic extraction — 20 October 2026
 
 The [write-policy contract](write-policy.md) and [checked census](write-policy-consumers.md)
