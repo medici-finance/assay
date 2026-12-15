@@ -94,7 +94,11 @@ for name in ENTRYPOINTS:
 # unshare is not installed here: it comes with the base image's util-linux, and
 # is probed so a base that drops it stops the release. Creating a namespace
 # needs privileges this fence drops, so only its version line is checked, and
-# that line must name util-linux.
+# that line must name util-linux. node and pdftotext (Debian nodejs and
+# poppler-utils) only report their version: some rows run a page's script with
+# node or read a rendered PDF's text with pdftotext. pdftotext prints its
+# version on stderr, so the recorded line falls back to stderr when stdout is
+# empty.
 # name: (probe args, probe stdin, expected stdout or None, version args).
 ROW_TOOLS = {
     'jq': (['-n', '-c', '{"sum": (1 + 1)}'], b'', b'{"sum":2}\n', ['--version']),
@@ -106,6 +110,8 @@ ROW_TOOLS = {
     'rg': (['-q', '--', '^--- PASS: TestProbe '], b'--- PASS: TestProbe (0.00s)\n', b'',
            ['--version']),
     'unshare': (['--version'], b'', None, ['--version']),
+    'node': (['--version'], b'', None, ['--version']),
+    'pdftotext': (['-v'], b'', None, ['-v']),
 }
 # A version line each tool must carry, where another program can take its name.
 ROW_TOOL_VERSION_MARK = {'yq': b'mikefarah', 'unshare': b'util-linux'}
@@ -126,7 +132,7 @@ for name, (args, stdin, want, version_args) in ROW_TOOLS.items():
     if mark is not None and mark not in version.stdout:
         raise RuntimeError(f'{name} {" ".join(version_args)} printed {version.stdout!r}, '
                            f'which does not name {mark.decode()}')
-    lines = version.stdout.decode(errors='replace').splitlines()
+    lines = (version.stdout or version.stderr).decode(errors='replace').splitlines()
     tools[name] = next((line.strip() for line in lines if any(c.isdigit() for c in line)), '')
 
 print(json.dumps({'python': platform.python_version(),
