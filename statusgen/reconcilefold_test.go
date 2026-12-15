@@ -568,6 +568,17 @@ func TestFoldHeldRowNoWitness(t *testing.T) {
 		"a non-deferred HELD row contradicts the PASS")
 }
 
+// TestFoldHeldResultTableNoWitness: the witness row passes, but a second
+// table in the credited run reads Result "held" for Verify row 1. Only the
+// reader's held layer (flipHeldRefusal) refuses it; the witness check alone
+// would admit the run.
+func TestFoldHeldResultTableNoWitness(t *testing.T) {
+	ev := witnessHeader + "\n" + foldRow + "\n| # | Result |\n|---|---|\n| 1 | held |\n" +
+		"\n**VERIFY: PASS** — row 1 green.\n"
+	wantCell(t, foldOneModel(t, foldFixtureBrief{ev: ev}), "fx/01", "implemented",
+		"a Result cell holding row 1 is no verified witness")
+}
+
 // TestFoldImplementerPassNoWitness: a PASS committed by the implementer (the
 // worker App), not the verifier, is no verified witness.
 func TestFoldImplementerPassNoWitness(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
+	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
 // The one reader of a Verify run for the verified flip (statusgen/49).
@@ -115,13 +116,14 @@ func flipUnreadWitness(lines []string, at []int) string {
 // flipResultTokens classifies a Result cell's leading token: true is a hold
 // (the row is not decided), false is a decided row whose coverage the witness
 // check owns. A token absent from the map is not known and refuses as
-// could-not-check.
+// could-not-check. The row-result words come from the protocol's owner,
+// statusgen/evaluation.
 var flipResultTokens = map[string]bool{
-	"pass":          false,
-	"fail":          false,
-	"could-not-run": false,
-	"deferred":      false,
-	"skip":          false,
+	evaluation.RowPass:        false,
+	evaluation.RowFail:        false,
+	evaluation.RowCouldNotRun: false,
+	evaluation.RowDeferred:    false,
+	"skip":                    false,
 	// The protected writer's author-added row: decided, and credited only by
 	// the protected closure (closureSatisfied), never by this layer.
 	stateAuthorAdded:  false,
