@@ -156,6 +156,21 @@ kube_ref() {
 	KUBE_CLUSTER=${1#*/}
 }
 
+# pg_drill_target <namespace/cluster> <private work directory>. Each CNPG
+# Cluster in the drill has its own default server CA. Select the service
+# name and its trust anchor together, including after recovery.
+pg_drill_target() {
+	local cert
+	pg_drill_tls=""
+	kube_ref "$1"
+	cert="$2/$KUBE_CLUSTER-ca.crt"
+	kubectl -n "$KUBE_NS" get secret "$KUBE_CLUSTER-ca" -o 'jsonpath={.data.ca\.crt}' </dev/null |
+		python3 -I -c 'import base64, sys; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read(), validate=True))' >"$cert" ||
+		return 1
+	[ -s "$cert" ] || return 1
+	pg_drill_tls="host=$KUBE_CLUSTER-rw sslmode=verify-full sslrootcert=$cert"
+}
+
 # kube_primary — the pod the Cluster names as its current primary. It returns non-zero rather than
 # dying, so a caller in a teardown can name the step that failed.
 kube_primary() {
@@ -212,7 +227,7 @@ pg_stop_forward() {
 # pg_start_forward <log> <pod> [kubectl global flags...]. Call in the parent
 # shell, whose EXIT trap owns the child. Never print the kubeconfig or raw log.
 pg_start_forward() {
-	local log=$1 pod=$2 n
+	local log=$1 pod=$2 n reason="timed out waiting for bind"
 	shift 2
 	pg_stop_forward
 	: >"$log" || return 1
@@ -221,12 +236,27 @@ pg_start_forward() {
 	pg_forward_pid=$!
 	for ((n=0; n<60; n++)); do
 		pg_forward_port=$(sed -n -E 's/^Forwarding from 127\.0\.0\.1:([0-9]+) -> 5432$/\1/p' "$log" | head -n 1)
-		kill -0 "$pg_forward_pid" 2>/dev/null || break
+		kill -0 "$pg_forward_pid" 2>/dev/null || { reason="process exited"; break; }
 		[ -z "$pg_forward_port" ] || return 0
 		sleep 0.5
 	done
 	pg_stop_forward
+	# Only fixed categories can reach stderr. Logs may include the API
+	# address, local paths or credential-plugin output.
+	if grep -Eiq 'forbidden|unauthorized' "$log"; then
+		reason="permission denied"
+	elif grep -Fiq 'connection refused' "$log"; then
+		reason="connection refused"
+	fi
+	printf 'port-forward: %s\n' "$reason" >&2
 	return 1
+}
+
+# pg_drill_login <passfile> <user> <db> — current_user over TLS verify-full through the forward.
+pg_drill_login() {
+	[ -n "$pg_drill_tls" ] || return 1
+	printf 'SELECT current_user;\n' | libpq_only "$1" psql -X -q -At -v ON_ERROR_STOP=1 --no-password \
+		--dbname="$pg_drill_tls hostaddr=127.0.0.1 port=$pg_forward_port user=$2 dbname=$3 connect_timeout=10"
 }
 
 # Match PostgreSQL's own refusal for the tested role. The recovered cluster

@@ -217,13 +217,53 @@ done
 	if pg_wait_operator_roles; then fail "one role sufficed for hardening"; fi
 )
 
+# The two CNPG Clusters issue independent CAs. Exercise the same target
+# selection used for migration, admission and recovery without a live cluster.
+(
+	kubectl() {
+		[ "$1 $2 $3 $4" = "-n demo get secret" ] && [ "$6" = -o ] &&
+			[ "$7" = 'jsonpath={.data.ca\.crt}' ] || return 97
+		case "$5" in
+		assay-pg-ca) printf 'Zmlyc3Q=' ;;
+		assay-pg-2-ca) printf 'c2Vjb25k' ;;
+		empty-ca) return 0 ;;
+		*) return 1 ;;
+		esac
+	}
+	libpq_only() { cat >/dev/null; printf '%s\n' "$@"; }
+	for cluster in assay-pg assay-pg-2; do
+		pg_drill_target "demo/$cluster" "$dir" || fail "failed to select $cluster"
+		probe=$(pg_forward_port=23000 pg_drill_login fake cell cell) || fail "no probe for $cluster"
+		grep -Fxq -- "--dbname=host=$cluster-rw sslmode=verify-full sslrootcert=$dir/$cluster-ca.crt hostaddr=127.0.0.1 port=23000 user=cell dbname=cell connect_timeout=10" <<<"$probe" ||
+			fail "probe target and CA differ for $cluster"
+	done
+	[ "$(cat "$dir/assay-pg-ca.crt")" = first ] && [ "$(cat "$dir/assay-pg-2-ca.crt")" = second ] ||
+		fail "recovery reused or overwrote the primary CA"
+	for cluster in empty missing; do
+		if pg_drill_target "demo/$cluster" "$dir" 2>/dev/null; then fail "accepted $cluster CA"; fi
+		[ -z "$pg_drill_tls" ] || fail "failed selection retained prior TLS settings"
+	done
+)
+
 # A stale bind line from a previous client must never select its dead port. Start
 # two different forwards under the same restricted identity and reap both.
 fake kubectl <<'EOF'
 case "$*" in
 "--kubeconfig load -n demo port-forward --address 127.0.0.1 pod/primary :5432")
-	printf 'Forwarding from 127.0.0.1:%s -> 5432\n' "$FAKE_PORT"
-	exec sleep 30 ;;
+	exec python3 -I - "$FAKE_PORT" "$FAKE_LOG" <<'PY'
+import signal, sys, time
+def stop(*_):
+    with open(sys.argv[2], 'a') as log:
+        log.write("stopped " + sys.argv[1] + "\n")
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+print("Forwarding from 127.0.0.1:" + sys.argv[1] + " -> 5432", flush=True)
+time.sleep(4)
+PY
+	;;
+"-n demo port-forward --address 127.0.0.1 pod/denied :5432")
+	echo 'error: Forbidden by example.invalid/private' >&2
+	exit 1 ;;
 *) exit 97 ;;
 esac
 EOF
@@ -236,9 +276,25 @@ EOF
 		[ "$pg_forward_port" = "$port" ] || fail "forward reused an old bind"
 		prev=$pg_forward_pid
 		pg_stop_forward
+		called "^stopped $port$" || fail "cleanup waited for natural exit instead of terminating $port"
 		if kill -0 "$prev" 2>/dev/null; then fail "forward survived cleanup"; fi
 	done
-	if pg_start_forward "$dir/forward.log" primary; then fail "dead forward counted as ready"; fi
+	# Hold back the bind line until the first poll sleeps, then let the
+	# fake exit before the next poll. No timing assumptions about kubectl.
+	kubectl() {
+		while [ ! -f "$dir/release" ]; do command sleep 0.02; done
+		printf 'Forwarding from 127.0.0.1:23003 -> 5432\n'
+	}
+	sleep() { touch "$dir/release"; wait "$pg_forward_pid"; }
+	if pg_start_forward "$dir/forward.log" primary 2>"$dir/dead"; then fail "dead bind counted as ready"; fi
+	[ "$(cat "$dir/dead")" = "port-forward: process exited" ] || fail "lost early exit diagnosis"
+)
+(
+	export PATH="$bin" FAKE_LOG="$log" KUBE_NS=demo
+	trap pg_stop_forward EXIT
+	if pg_start_forward "$dir/forward.log" denied 2>"$dir/diagnosis"; then fail "denied forward succeeded"; fi
+	[ "$(cat "$dir/diagnosis")" = "port-forward: permission denied" ] ||
+		fail "missing or unredacted forward diagnosis"
 )
 
 # Neither a transport failure, a bad test password, nor a different role proves NOLOGIN.
@@ -253,4 +309,4 @@ if pg_login_rejected cell recovery 'Connection refused' || pg_login_rejected ass
 	fail "transport failure counted as a login refusal"
 fi
 
-printf 'kind-drill.test.sh: ok (9 preflight cases and 4 rehearsal regressions)\n'
+printf 'kind-drill.test.sh: ok (9 preflight cases and 5 rehearsal regressions)\n'

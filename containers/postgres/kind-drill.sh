@@ -303,15 +303,13 @@ if kubectl -n "$ns" wait --for=condition=Ready clusters.postgresql.cnpg.io/assay
 else
 	die "Cluster assay-pg did not become Ready in 15 minutes"
 fi
-kube_ref "$ns/assay-pg"
+pg_drill_target "$ns/assay-pg" "$work" || die "cannot load the server CA for assay-pg"
 pg_wait_operator_roles || die "cannot confirm streaming_replica and cnpg_metrics_exporter before hardening"
 kube_super -d postgres <"$PG_DIR/cnpg-harden.sql" >/dev/null || die "cnpg-harden.sql failed on the new cluster"
 for kind_name in databaseroles/cell-example-cell databases/cell-example-cell; do
 	kubectl -n "$ns" wait --for=jsonpath='{.status.applied}'=true "${kind_name%%/*}.postgresql.cnpg.io/${kind_name#*/}" --timeout=300s >/dev/null ||
 		die "${kind_name} was not applied in 5 minutes"
 done
-python3 -I -c 'import base64, sys; sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))' \
-	<<<"$(kubectl -n "$ns" get secret assay-pg-ca -o 'jsonpath={.data.ca\.crt}')" >"$work/ca.crt"
 
 # ---------------------------------------------------------------------------------------------
 step "RBAC: what the restore identity and a cell identity may do"
@@ -405,7 +403,7 @@ chmod 0700 "$work/bin/cellctl"
 printf 'assay-pg-rw:5432:%s:%s:' "$db" "$db" | cat - "$work/cell.password" >"$work/target.pgpass"
 printf '\n' >>"$work/target.pgpass"
 chmod 0600 "$work/target.pgpass"
-dsn="host=assay-pg-rw port=5432 dbname=$db user=$db sslmode=verify-full sslrootcert=$work/ca.crt"
+dsn="$pg_drill_tls port=5432 dbname=$db user=$db"
 own_context
 rc=0
 PATH="$work/bin:$PATH" "$scripts/migrate-cell.sh" --project "$proj" --cell "$cell" --kubectl "$ns/assay-pg" \
@@ -446,16 +444,11 @@ login=$(printf "SELECT rolcanlogin FROM pg_roles WHERE rolname = '%s';\n" "$db" 
 if [ "$login" = f ]; then ok "the source role $db is NOLOGIN"; else bad "the source role $db has rolcanlogin=$login"; fi
 
 # Each login uses its own forward. Resolve the current primary under this
-# run's kubeconfig, using the cluster selected by kube_ref.
+# run's kubeconfig, using the cluster selected by pg_drill_target.
 forward() {
 	local pod
 	pod=$(kube_primary) || die "no primary for $KUBE_CLUSTER"
 	pg_start_forward "$work/forward.log" "$pod" || die "the port-forward to $pod did not start"
-}
-# login <passfile> <user> <cluster> — current_user over TLS verify-full through the forward.
-login() {
-	printf 'SELECT current_user;\n' | libpq_only "$1" psql -X -q -At -v ON_ERROR_STOP=1 --no-password \
-		--dbname="host=$3-rw hostaddr=127.0.0.1 port=$pg_forward_port user=$2 dbname=$db sslmode=verify-full sslrootcert=$work/ca.crt connect_timeout=10"
 }
 { printf '*:*:*:assay_restore:'; cat "$work/probe.password"; } >"$work/probe.pgpass"
 { printf '*:*:*:%s:' "$db"; cat "$work/cell.password"; printf '\n'; } >"$work/cell.pgpass"
@@ -466,7 +459,7 @@ chmod 0600 "$work/probe.pgpass" "$work/cell.pgpass"
 expect_refusal() {
 	local message
 	forward
-	if message=$(login "$1" "$2" "$KUBE_CLUSTER" 2>&1); then
+	if message=$(pg_drill_login "$1" "$2" "$db" 2>&1); then
 		bad "login as $2 on $KUBE_CLUSTER succeeded ($3)"
 	elif pg_login_rejected "$2" "$3" "$message"; then
 		ok "PostgreSQL refused login as $2 on $KUBE_CLUSTER ($3)"
@@ -489,7 +482,7 @@ for _ in $(seq 1 60); do
 	sleep 2
 done
 forward
-who=$(login "$work/cell.pgpass" "$db" "$KUBE_CLUSTER" 2>&1 || true)
+who=$(pg_drill_login "$work/cell.pgpass" "$db" "$db" 2>&1 || true)
 if [ "$who" = "$db" ]; then ok "after login: true, select current_user prints $who"; else bad "after login: true the login gave: $who"; fi
 pg_stop_forward
 
@@ -590,7 +583,7 @@ EOF
 if kubectl -n "$ns" wait --for=condition=Ready clusters.postgresql.cnpg.io/assay-pg-2 --timeout=900s >/dev/null &&
 	kubectl -n "$ns" wait --for=jsonpath='{.status.applied}'=true databaseroles.postgresql.cnpg.io/cell-example-cell-2 --timeout=300s >/dev/null; then
 	ok "Cluster assay-pg-2, recovered from the object store, is Ready with its DatabaseRole applied"
-	kube_ref "$ns/assay-pg-2"
+	pg_drill_target "$ns/assay-pg-2" "$work" || die "cannot load the server CA for assay-pg-2"
 	rows=$(printf 'SELECT count(*) FROM app.data;\n' | kube_value -d "$db" 2>/dev/null || echo "query failed")
 	if [ "$rows" = 50 ]; then ok "the recovered cluster holds the 50 test rows"; else bad "the recovered cluster's app.data: $rows"; fi
 	canlogin=$(printf "SELECT rolcanlogin FROM pg_roles WHERE rolname = '%s';\n" "$db" | kube_value -d postgres)
