@@ -445,7 +445,10 @@ downloads it under the same environment after the head roots. A base that needs
 a public Assay module version the head's proof does not bind refuses, so no
 second proof is requested. The receipt's `module_cache` records `base` and
 `base_roots`. A container `--fail-first` run whose resolved base is not that
-base refuses before any row runs. Without `--fail-first` at the open step, the
+base refuses before any row runs. In a shallow clone, `--fail-first` at the open
+step refuses with could-not-check and sends nothing: the canonical Git reader does
+not read a repository with a shallow boundary, and there is no native Git
+fallback. Without `--fail-first` at the open step, the
 cache holds only the head's requirements, so a base row that needs other modules
 records unproven.
 
