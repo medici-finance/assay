@@ -920,7 +920,9 @@ obligation-creating sink is a SAFE dry-run default; the real filing sink is the 
 **Where the project has armed the verdict-transcription lane, a verdict lands by signed verdict issue,
 and no session pushes `main` on this path.** In order:
 
-1. **Compose and sign.** Run `verifyloop verdict --unsigned-out <new file>` on a dedicated
+1. **Compose and sign.** If the dedicated runner or the separate signing host is unavailable,
+   stop and report `could-not-check` to the driver. Do not fall back to a direct `deskevidence` write.
+   Run `verifyloop verdict --unsigned-out <new file>` on a dedicated
    unprivileged runner without credentials. Wait for the runner and its rows to exit. On a
    separate key-holding host, use `deskverdict sign` with the payload digest and the host's
    own repository, commit and time bounds. Follow the host contract in `verifyloop --help`.
