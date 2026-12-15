@@ -132,7 +132,7 @@ func TestKubeCompatStopUncertainty(t *testing.T) {
 			if run := w.run(t, nil, "desk", "example", "worker-desk"); run.Code != 0 {
 				t.Fatal(run)
 			}
-			s.Fault = fault
+			s.Change("worker-desk", func(_ *testfixture.RoleState) { s.Fault = fault })
 			code, _ := kubeTTY(t, w, 700*time.Millisecond, "down", "example", "worker-desk")
 			if code == 0 {
 				t.Fatal("uncertain stop passed")
@@ -270,13 +270,14 @@ func TestKubeCompatPlanInputGone(t *testing.T) {
 // regression: #4759
 func TestKubeCompatPartialUp(t *testing.T) {
 	w, s := kubeWorld(t)
-	s.AfterStart = func(role string) {
+	afterStart := func(role string) {
 		if role == "intake-desk" {
 			if e := os.WriteFile(filepath.Join(w.cellDir, "home", ".config", "assay", "STOP.worker-desk"), []byte("held"), 0600); e != nil {
 				t.Error(e)
 			}
 		}
 	}
+	s.Change("intake-desk", func(_ *testfixture.RoleState) { s.AfterStart = afterStart })
 	got := w.run(t, nil, "up", "example", "--no-the-desk", "--role", "intake-desk", "--role", "worker-desk", "--json")
 	var result cellop.Result
 	if e := json.Unmarshal([]byte(got.Stdout), &result); e != nil {
