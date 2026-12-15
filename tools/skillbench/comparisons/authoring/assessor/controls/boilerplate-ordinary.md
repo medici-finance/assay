@@ -1,5 +1,5 @@
 ---
-brief: "cli/07"
+brief: "ledgerq:ledgerq:cli:07"
 title: "Add --since to ledgerq list"
 why: "Users want to list only recent ledger entries."
 wave: 0
@@ -9,7 +9,7 @@ effort: "S"
 gate: "model"
 risk: {"regulatory": "no", "customer": "no", "irreversible": "no", "sensitive-data": "no"}
 issues: []
-schema: "brief-v1"
+schema: "brief-v2"
 authored: "2026-12-13 by control author"
 sources: ["cli spec: list --since"]
 ---
@@ -26,6 +26,14 @@ facts:
 - `--since YYYY-MM-DD` keeps entries dated on or after the day; an invalid date exits 2
   with `invalid --since date` on stderr; undated entries are skipped only when `--since`
   is given.
+
+design-fit:
+  owner: `cmd/list.go`, which owns the list command's flags
+  contract: none — no semantic-owner row covers the list command
+  retires: []
+  weight: flags +1 (`--since`); verbs, refusals and rule-text lines 0
+  why-add: date filtering is the requested behaviour and belongs with the list command's
+    existing flag parsing; no existing flag filters by date, so there is nothing to remove
 
 Agent-change evaluation:
 

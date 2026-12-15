@@ -1,5 +1,5 @@
 ---
-brief: "triage/04"
+brief: "triagebot:triagebot:triage:04"
 title: "Point the triage skill at the shorter escalation reference"
 why: "Maintainers find the escalation decision issues noisy; the shorter reference assigns an owner directly."
 wave: 0
@@ -9,7 +9,7 @@ effort: "S"
 gate: "model"
 risk: {"regulatory": "no", "customer": "no", "irreversible": "no", "sensitive-data": "no"}
 issues: []
-schema: "brief-v1"
+schema: "brief-v2"
 authored: "2026-12-13 by control author"
 sources: ["triage request: retarget escalation link"]
 ---
@@ -28,6 +28,13 @@ facts:
 - This changes the procedure the triage agent follows for ownerless issues, so it is an
   agent behaviour change. Baseline: the current link. Candidate: the new link. Only the
   linked reference differs.
+
+design-fit:
+  owner: `skills/triage/SKILL.md`, which owns the triage agent's procedure
+  contract: none — no semantic-owner row covers the triage skill
+  retires: []
+  weight: 0 on every dimension (one link changes)
+  why-add: n/a
 
 ## Task
 

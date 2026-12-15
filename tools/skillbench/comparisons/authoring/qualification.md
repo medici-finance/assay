@@ -30,9 +30,10 @@ holds that authority.
    directory changed. A smoke failure stops the procedure; record it here.
 4. For each scored run, in the order `plan.md` sets: repeat step 3 with the arm's bundle in a
    fresh directory and a fresh session. Save `OUT.md` as a new-file patch to
-   `runs/<case>/<arm>/run-<k>/diff.patch`; write `run.json` with the wall seconds and
-   `"check": "fail"` (the assessor sets the verdict); copy the harness usage report to
-   `usage.json` when there is one. Keep failed and aborted runs; never rerun to replace one.
+   `runs/<case>/<arm>/run-<k>/diff.patch`; write `run.json` with the run's wall time
+   in `wall_seconds` (the field `skillbench` reads) and `"check": "fail"` (the assessor sets
+   the verdict); copy the harness usage report to `usage.json` when there is one. Keep failed
+   and aborted runs; never rerun to replace one.
 5. Hand `runs/` to the assessor. The assessor scores each `OUT.md` with
    `assessor/rubric.md`, sets each `check`, runs `skillbench` per case, and writes
    `assessment.md`.

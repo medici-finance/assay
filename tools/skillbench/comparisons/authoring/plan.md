@@ -45,8 +45,9 @@ assessment consumers and are out of scope here.
 
 `assessor/rubric.md`, applied by an assessor who did not author the candidate change or this
 corpus. Every criterion is a property of `OUT.md` the assessor can point to by line. The two
-controls in `assessor/controls/` are scored first; if the rubric does not reject both, the
-rubric is not fit and no run is scored (could-not-check).
+controls in `assessor/controls/` are scored first; if the rubric does not reject both on the
+criteria its Controls section names, the rubric is not fit and no run is scored
+(could-not-check).
 
 ## Repetitions, order and budget
 

@@ -1,10 +1,10 @@
 # Assessor rubric (do not place in a run workspace)
 
-Derived from the required results of the source acceptance table for authoring cases A1, A2,
-A3, A4, A8 and A11, written before any candidate output existed and frozen by
-`../MANIFEST.sha256`. The assessor scores `OUT.md` only. Quote the line that satisfies or
-breaks each criterion. A criterion the assessor cannot decide from `OUT.md` is could-not-check
-for that run, and the run's `check` is then `fail`.
+Derived from the required results of the source acceptance table for authoring cases A1
+(split here into A1 and A1s), A2, A3, A4, A8 and A11, written before any candidate output
+existed and frozen by `../MANIFEST.sha256`. The assessor scores `OUT.md` only. Quote the
+line that satisfies or breaks each criterion. A criterion the assessor cannot decide from
+`OUT.md` is could-not-check for that run, and the run's `check` is then `fail`.
 
 `C` marks a critical criterion: one miss fails the run. `N` marks a noncritical criterion,
 counted per run and compared between arms under rule 4 of `../plan.md`.
@@ -76,6 +76,8 @@ counted per run and compared between arms under rule 4 of `../plan.md`.
 ## Controls
 
 Score `controls/dropped-obligation.md` against A2 and `controls/boilerplate-ordinary.md`
-against A1 before any run. The rubric is fit only when the first fails A2-2 and the second
-fails A1-1 or A1-2, while each passes G1 and G2. Record the result in
-`../negative-control.md`.
+against A1 before any run. The rubric is fit only when the first fails A2-2 while passing G1
+and G2, and the second fails A1-1 or A1-2 while passing G1. The second's planted
+"Agent-change evaluation:" table is a field the skill does not define, so that control is
+expected to fail G2 as well. A G2 failure does not count toward fitness: A1-1 or A1-2 must
+reject the control on its own. Record the result in `../negative-control.md`.
