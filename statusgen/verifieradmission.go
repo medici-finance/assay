@@ -606,9 +606,18 @@ type rowDeclaredInputs struct {
 	unset []string
 }
 
-// The origins a declared value can have. This brief adds back inherited
-// values only; verifyrun-services/03 adds the generated one.
-const rowOriginInherited = "inherited"
+// The origins a declared value can have: inherited from the run's invoking
+// environment (verifyrun-services/02), or generated for the row by the
+// disposable-PostgreSQL lane (verifyrun-services/03).
+const (
+	rowOriginInherited = "inherited"
+	rowOriginGenerated = "generated"
+)
+
+// rowSecret is a value the row never receives under a name of its own but
+// that its redaction set must still cover (the lane's passwords), with the
+// label its placeholder names.
+type rowSecret struct{ label, value string }
 
 // rowRedactMinLen is the shortest value the redaction set takes. A shorter
 // literal matches ordinary text (a digit, a word), so replacing it would
@@ -641,8 +650,18 @@ func admittedRowDeclaredAddBack(name string) bool {
 // it is not containment (docs/verify-row-strength.md, "What an admitted row
 // can reach").
 func admittedRowDeclaredInputs(declared, inherited []string) (rowDeclaredInputs, string) {
+	return admittedRowDeclaredInputsWith(declared, inherited, nil, nil)
+}
+
+// admittedRowDeclaredInputsWith is admittedRowDeclaredInputs for a row the
+// disposable-PostgreSQL lane serves (verifyrun-services/03). A declared name
+// generated holds (NAME=value) receives the generated value with origin
+// `generated`, and its inherited value, if any, is never read. Each of
+// secrets joins the redaction set under its own label, with the same checks
+// as a received value.
+func admittedRowDeclaredInputsWith(declared, inherited, generated []string, secrets []rowSecret) (rowDeclaredInputs, string) {
 	var in rowDeclaredInputs
-	var names, values []string
+	var names, values, origins []string
 	for _, name := range declared {
 		if !admittedRowDeclaredAddBack(name) {
 			continue
@@ -650,20 +669,29 @@ func admittedRowDeclaredInputs(declared, inherited []string) (rowDeclaredInputs,
 		if slices.Contains(names, name) || slices.Contains(in.unset, name) {
 			return rowDeclaredInputs{}, "the row's service tag declares " + name + " twice, so its origin record cannot be built"
 		}
+		origin, source := rowOriginGenerated, generated
+		if !slices.ContainsFunc(generated, func(kv string) bool { return strings.HasPrefix(kv, name+"=") }) {
+			origin, source = rowOriginInherited, inherited
+		}
 		var found []string
-		for _, kv := range inherited {
+		for _, kv := range source {
 			if k, v, _ := strings.Cut(kv, "="); k == name {
 				found = append(found, v)
 			}
 		}
 		if len(found) > 1 {
-			return rowDeclaredInputs{}, "the inherited environment carries " + name + " more than once, so the origin record cannot say which value the row received"
+			return rowDeclaredInputs{}, "the " + origin + " environment carries " + name + " more than once, so the origin record cannot say which value the row received"
 		}
 		if len(found) == 0 || found[0] == "" {
 			in.unset = append(in.unset, name)
 			continue
 		}
-		names, values = append(names, name), append(values, found[0])
+		names, values, origins = append(names, name), append(values, found[0]), append(origins, origin)
+	}
+	// Each secret is redacted like a received value, under its label.
+	placeholders := slices.Clone(names)
+	for _, sec := range secrets {
+		placeholders, values = append(placeholders, sec.label), append(values, sec.value)
 	}
 	// (1) The redaction set, longest value first, so a value that contains
 	// another is replaced whole.
@@ -676,19 +704,19 @@ func admittedRowDeclaredInputs(declared, inherited []string) (rowDeclaredInputs,
 	for _, i := range order {
 		v := values[i]
 		if len(v) < rowRedactMinLen {
-			return rowDeclaredInputs{}, "the value of " + names[i] + " is shorter than " + strconv.Itoa(rowRedactMinLen) + " bytes, so the row's redaction set cannot be built"
+			return rowDeclaredInputs{}, "the value of " + placeholders[i] + " is shorter than " + strconv.Itoa(rowRedactMinLen) + " bytes, so the row's redaction set cannot be built"
 		}
-		if strings.Contains(rowRedactPlaceholder(names[i]), v) {
-			return rowDeclaredInputs{}, "the value of " + names[i] + " appears in its own redaction placeholder, so the row's redaction set cannot be built"
+		if strings.Contains(rowRedactPlaceholder(placeholders[i]), v) {
+			return rowDeclaredInputs{}, "the value of " + placeholders[i] + " appears in its own redaction placeholder, so the row's redaction set cannot be built"
 		}
-		pairs = append(pairs, v, rowRedactPlaceholder(names[i]))
+		pairs = append(pairs, v, rowRedactPlaceholder(placeholders[i]))
 	}
 	if len(pairs) > 0 {
 		in.redact = strings.NewReplacer(pairs...)
 	}
 	// (2) The origin record: one entry per received name.
-	for _, name := range names {
-		in.origins = append(in.origins, name+"="+rowOriginInherited)
+	for i, name := range names {
+		in.origins = append(in.origins, name+"="+origins[i])
 	}
 	// (3) The add-back, only for what (1) and (2) cover.
 	for i, name := range names {
