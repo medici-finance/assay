@@ -257,7 +257,10 @@ prevent the forgery, and a verifier roster entry with no numeric id leaves condi
 could-not-check. A version 2 (cross-repository) receipt runs the same bracket with `--root`
 naming the deliverable home and `--brief` naming the tracking repository's brief outside it;
 every step refuses unless both repositories are named and differ and the brief holds the
-bytes the receipt admits. `--credit` credits such a span only when both repositories pass the
+bytes the receipt admits. Open binds both trees on the host (home clean at the source,
+tracking checkout clean at the tracking source) and prints a read-only mount for each; the
+container refuses unless both are mounted read-only and the tracking tree digests to the
+receipt's `tracking_tree`, and close binds both again. `--credit` credits such a span only when both repositories pass the
 repository checks: the tracking repository, where the record lives, is the brief's own, and the
 source repository (`source-repo=`) is in the configured repository set; otherwise it answers
 `credit=not-credited`. A linked

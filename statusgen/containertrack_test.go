@@ -1,0 +1,259 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A version-2 (cross-repository) container run mounts two trees: the
+// deliverable home the rows run in and the tracking checkout that holds the
+// brief. The open step binds both on the host: the home clean at the
+// binding's source and the tracking checkout clean at its tracking source,
+// and it records each tree's digest in the receipt. The container admits the
+// run only when both mounts are read-only and each digests to the tree the
+// host bound, and the close step re-binds both on the host.
+
+// trackFixture is a cross-repository fixture with its check written for the
+// host steps.
+func trackFixture(t *testing.T) (containerFixture, string) {
+	t.Helper()
+	fx, tracking := newCrossRepoFixture(t)
+	t.Setenv("DESK_LOOP", "")
+	putFile(t, fx.check, crossCheck(t, crossBinding(t, fx), tracking, fx.home))
+	return fx, tracking
+}
+
+// stubReadOnlyExcept answers read-only for every path but the directory dir.
+func stubReadOnlyExcept(t *testing.T, dir string) {
+	t.Helper()
+	orig := mountReadOnly
+	mountReadOnly = func(p string) (bool, error) { return !sameDirectory(p, dir), nil }
+	t.Cleanup(func() { mountReadOnly = orig })
+}
+
+// regression: #4619
+// TestTrackOpenBindsTrees: the open step of a version-2 run records the
+// tracking checkout's tree digest in the receipt, and prints the read-only
+// mount for it, only when the tracking checkout is clean at the bound
+// tracking source and the home is clean at the bound source. A dirty or
+// moved tracking checkout, and a dirty or moved home, each write no receipt.
+func TestTrackOpenBindsTrees(t *testing.T) {
+	t.Run("control", func(t *testing.T) {
+		fx, tracking := trackFixture(t)
+		res, out := captureVerifyrunOut(t, fx.openArgs())
+		if res.code != verifyrunExitPass {
+			t.Fatalf("open: exit %d out %q", res.code, out)
+		}
+		var r bracketReceipt
+		if err := json.Unmarshal([]byte(getFile(t, fx.receipt)), &r); err != nil {
+			t.Fatal(err)
+		}
+		want, err := homeTreeDigest(tracking)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.TrackingTree != want {
+			t.Fatalf("the receipt's tracking tree is %q, want the tracking checkout's %q", r.TrackingTree, want)
+		}
+		if !strings.Contains(out, "type=bind,source="+tracking+",target="+tracking+",readonly") {
+			t.Fatalf("the open step printed no read-only mount for the tracking tree:\n%s", out)
+		}
+	})
+	cases := []struct {
+		name  string
+		after func(t *testing.T, fx containerFixture, tracking string)
+		why   string
+	}{
+		{"dirty tracking checkout", func(t *testing.T, _ containerFixture, tracking string) {
+			putFile(t, filepath.Join(tracking, "stray.txt"), "untracked\n")
+		}, "clean tracking checkout"},
+		{"moved tracking checkout", func(t *testing.T, _ containerFixture, tracking string) {
+			putFile(t, filepath.Join(tracking, "later.txt"), "later\n")
+			runGit(t, tracking, "add", ".")
+			runGit(t, tracking, "commit", "-q", "-m", "later")
+		}, "not the bound tracking source"},
+		{"dirty home", func(t *testing.T, fx containerFixture, _ string) {
+			putFile(t, filepath.Join(fx.home, "stray.txt"), "untracked\n")
+		}, "clean deliverable home"},
+		{"moved home", func(t *testing.T, fx containerFixture, _ string) {
+			putFile(t, filepath.Join(fx.home, "later.txt"), "later\n")
+			runGit(t, fx.home, "add", ".")
+			runGit(t, fx.home, "commit", "-q", "-m", "later")
+		}, "not the bound source"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fx, tracking := trackFixture(t)
+			c.after(t, fx, tracking)
+			res, stderr := captureVerifyrun(t, fx.openArgs())
+			if res.code == verifyrunExitPass || !strings.Contains(stderr, c.why) {
+				t.Fatalf("exit %d stderr %q, want a refusal naming %q", res.code, stderr, c.why)
+			}
+			if _, err := os.Stat(fx.receipt); err == nil {
+				t.Fatal("a refused open wrote a receipt")
+			}
+		})
+	}
+}
+
+// regression: #4619
+// TestTrackMountRefused: the container admits a version-2 receipt only when
+// the tracking tree the brief sits in digests to the receipt's tracking tree
+// and both it and the home are mounted read-only. A receipt with no tracking
+// tree, a tracking tree that changed, a brief mounted without its tree, a
+// writable tracking or home mount, and a changed home are each refused before
+// any row runs; a row that writes into the tracking tree leaves no witness.
+// The control runs the row.
+func TestTrackMountRefused(t *testing.T) {
+	cases := []struct {
+		name string
+		// edit runs after the receipt is written and returns the brief the
+		// container is given.
+		edit func(t *testing.T, fx containerFixture, tracking string) string
+		why  string
+	}{
+		{"receipt without tracking tree", func(t *testing.T, fx containerFixture, tracking string) string {
+			bare := fx
+			bare.tracking = ""
+			bare.writeBracketReceipt(t, crossCheck(t, crossBinding(t, fx), tracking, fx.home))
+			return fx.brief
+		}, "records no tracking tree"},
+		{"tracking tree changed", func(t *testing.T, fx containerFixture, tracking string) string {
+			putFile(t, filepath.Join(tracking, "stray.txt"), "after the open step\n")
+			return fx.brief
+		}, "not the tracking tree"},
+		{"brief mounted without its tree", func(t *testing.T, fx containerFixture, _ string) string {
+			alone := filepath.Join(t.TempDir(), "docs", "brief.md")
+			if err := os.MkdirAll(filepath.Dir(alone), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			putFile(t, alone, getFile(t, fx.brief))
+			return alone
+		}, "not the tracking tree"},
+		{"tracking mount writable", func(t *testing.T, fx containerFixture, tracking string) string {
+			stubReadOnlyExcept(t, tracking)
+			return fx.brief
+		}, "not mounted read-only"},
+		{"home mount writable", func(t *testing.T, fx containerFixture, _ string) string {
+			stubReadOnlyExcept(t, fx.home)
+			return fx.brief
+		}, "not mounted read-only"},
+		{"home tree changed", func(t *testing.T, fx containerFixture, _ string) string {
+			putFile(t, filepath.Join(fx.home, "stray.txt"), "after the open step\n")
+			return fx.brief
+		}, "The container is not running the admitted home"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fx, tracking := trackFixture(t)
+			fx.writeBracketReceipt(t, crossCheck(t, crossBinding(t, fx), tracking, fx.home))
+			brief := c.edit(t, fx, tracking)
+			before := getFile(t, fx.brief)
+			args := []string{"--sandbox=" + sandboxContainerNetns, "--root", fx.home, "--brief", brief,
+				"--admission-receipt", fx.receipt, "--container-image-digest", fixtureImage, "--witness", fx.witness}
+			res, stderr := captureVerifyrun(t, args)
+			if res.code == verifyrunExitPass || !strings.Contains(stderr, c.why) {
+				t.Fatalf("exit %d stderr %q, want a refusal naming %q", res.code, stderr, c.why)
+			}
+			fx.assertNothingRan(t, before)
+		})
+	}
+
+	t.Run("row writes tracking tree", func(t *testing.T) {
+		fx, tracking := trackFixture(t)
+		scribble := filepath.Join(tracking, "scribble")
+		putFile(t, fx.brief, strings.Replace(getFile(t, fx.brief), "touch "+fx.marker, "touch "+fx.marker+" "+scribble, 1))
+		runGit(t, tracking, "commit", "-q", "-am", "row writes")
+		fx.writeBracketReceipt(t, crossCheck(t, crossBinding(t, fx), tracking, fx.home))
+		res, stderr := captureVerifyrun(t, fx.runArgs())
+		if res.code == verifyrunExitPass || !strings.Contains(stderr, "changed the mounted tracking tree") {
+			t.Fatalf("exit %d stderr %q, want the run refused for the changed tracking tree", res.code, stderr)
+		}
+		if _, err := os.Stat(fx.witness); err == nil {
+			t.Fatal("a run that changed the tracking tree wrote a witness")
+		}
+	})
+
+	t.Run("control", func(t *testing.T) {
+		fx, tracking := trackFixture(t)
+		fx.writeBracketReceipt(t, crossCheck(t, crossBinding(t, fx), tracking, fx.home))
+		if res, stderr := captureVerifyrun(t, fx.runArgs()); res.code != verifyrunExitPass {
+			t.Fatalf("control: exit %d stderr %q", res.code, stderr)
+		}
+		if _, err := os.Stat(fx.marker); err != nil {
+			t.Fatal("control: the row did not run with both trees bound")
+		}
+	})
+}
+
+// regression: #4619
+// TestTrackV1Unchanged: a version-1 receipt runs as before, on a home that is
+// not mounted read-only, and a version-1 receipt that carries a tracking tree
+// is refused before any row runs.
+func TestTrackV1Unchanged(t *testing.T) {
+	fx := newContainerFixture(t)
+	t.Setenv("DESK_LOOP", "")
+	stubMountRO(t, false)
+	fx.writeBracketReceipt(t, validCheck)
+	clean := getFile(t, fx.receipt)
+	before := getFile(t, fx.brief)
+	putFile(t, fx.receipt, strings.Replace(clean, `"tree":`, `"tracking_tree":"sha256:`+strings.Repeat("0", 64)+`","tree":`, 1))
+	res, stderr := captureVerifyrun(t, fx.runArgs())
+	if res.code == verifyrunExitPass || !strings.Contains(stderr, "version-1 receipt carries no tracking tree") {
+		t.Fatalf("exit %d stderr %q, want the tracking tree refused on a version-1 receipt", res.code, stderr)
+	}
+	fx.assertNothingRan(t, before)
+
+	putFile(t, fx.receipt, clean)
+	if res, stderr := captureVerifyrun(t, fx.runArgs()); res.code != verifyrunExitPass {
+		t.Fatalf("version-1 control: exit %d stderr %q", res.code, stderr)
+	}
+	if _, err := os.Stat(fx.marker); err != nil {
+		t.Fatal("version-1 control: the row did not run")
+	}
+}
+
+// regression: #4619
+// TestTrackCloseRebinds: the close step re-derives the tracking tree on the
+// host. A tracking checkout that changed between open and close appends
+// nothing; restored, the close appends the bracket line.
+func TestTrackCloseRebinds(t *testing.T) {
+	fx, tracking := trackFixture(t)
+	clock := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	savedNow := nowFunc
+	nowFunc = func() time.Time { return clock }
+	t.Cleanup(func() { nowFunc = savedNow })
+	if res, stderr := captureVerifyrun(t, fx.openArgs()); res.code != verifyrunExitPass {
+		t.Fatalf("open: exit %d stderr %q", res.code, stderr)
+	}
+	if res, stderr := captureVerifyrun(t, fx.runArgs()); res.code != verifyrunExitPass {
+		t.Fatalf("container run: exit %d stderr %q", res.code, stderr)
+	}
+	clock = clock.Add(time.Minute)
+	witness := getFile(t, fx.witness)
+	closeArgs := fx.closeArgs()
+	ignored := filepath.Join(tracking, ".git", "info", "exclude")
+	putFile(t, ignored, "stray.txt\n")
+	stray := filepath.Join(tracking, "stray.txt")
+	putFile(t, stray, "ignored, but inside the tracking tree\n")
+	res, stderr := captureVerifyrun(t, closeArgs)
+	if res.code == verifyrunExitPass || !strings.Contains(stderr, "not the tracking tree") {
+		t.Fatalf("exit %d stderr %q, want the close refused for the changed tracking tree", res.code, stderr)
+	}
+	if got := getFile(t, fx.witness); got != witness {
+		t.Fatalf("a refused close changed the witness:\n%s", got)
+	}
+	if err := os.Remove(stray); err != nil {
+		t.Fatal(err)
+	}
+	if res, stderr := captureVerifyrun(t, closeArgs); res.code != verifyrunExitPass {
+		t.Fatalf("restored close: exit %d stderr %q", res.code, stderr)
+	}
+	if !strings.Contains(getFile(t, fx.witness), admissionBracketPrefix) {
+		t.Fatal("the restored close appended no bracket line")
+	}
+}

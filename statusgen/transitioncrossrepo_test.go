@@ -39,6 +39,9 @@ type crossTransFixture struct {
 func newCrossTrans(t *testing.T, drift, bracket bool, edit func(*attestation.Binding)) crossTransFixture {
 	t.Helper()
 	c := newContainerFixture(t)
+	// The container mounts both trees read-only, as a cross-repository
+	// container run must (mount flags are read only on Linux).
+	stubMountRO(t, true)
 	f := contextFixture(t, nil, func(stage, body string) string {
 		if drift {
 			if stage == "original" {

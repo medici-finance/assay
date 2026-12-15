@@ -2654,7 +2654,14 @@ Flags:
                     (cross-repository) receipt also needs --root naming the
                     deliverable home and --brief naming the tracking brief
                     outside it, holding the bytes the receipt's BriefSHA256
-                    names; its attestation line names both repositories.
+                    names; its attestation line names both repositories. The
+                    open step binds both trees on the host (the home clean at
+                    the source, the tracking checkout clean at the tracking
+                    source), records the tracking tree's digest and prints a
+                    read-only mount for each; the container refuses unless
+                    both are mounted read-only and the tracking tree the brief
+                    sits in digests to the receipt's, and the close step binds
+                    both again.
   --container-image-digest sha256:<64 hex>  the image the rows run in, named by
                     the host; recorded as Container-Image on the witness.
   --witness <file>  container-netns: a NEW file outside the home the witness
@@ -3739,6 +3746,14 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if err != nil || after != containerTree {
 			fmt.Fprintf(stderr, "statusgen verifyrun: the rows changed the mounted home (tree %s before the rows, %s after, %v); no witness written\n", containerTree, after, err)
 			return verifyrunExitCouldNot
+		}
+		if container.trackingRoot != "" {
+			// A cross-repository run's second mount is held to the same rule.
+			after, err := homeTreeDigest(container.trackingRoot)
+			if err != nil || after != container.trackingTree {
+				_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: the rows changed the mounted tracking tree %s (tree %s before the rows, %s after, %v); no witness written\n", container.trackingRoot, container.trackingTree, after, err)
+				return verifyrunExitCouldNot
+			}
 		}
 		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.moduleCache, attestation)
 	} else if attestation != "" {

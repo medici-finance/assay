@@ -1,0 +1,53 @@
+{
+  "test": "go test . -run '^Test(TrackOpenBindsTrees|TrackMountRefused|TrackV1Unchanged|TrackCloseRebinds)$' -count=1 -timeout 300s",
+  "control": {
+    "name": "CONTROL — the container never binds the tracking tree (pre-change)",
+    "file": "containerbracket.go",
+    "old": "\tif r.TrackingTree != \"\" {\n\t\t// readBracketReceipt admits a tracking tree only on a version-2",
+    "new": "\tif r.TrackingTree != \"\" && false {\n\t\t// readBracketReceipt admits a tracking tree only on a version-2"
+  },
+  "mutations": [
+    {
+      "name": "a tracking tree that is not the open step's is accepted",
+      "file": "containerbracket.go",
+      "old": "\tif tree != trackingTree {",
+      "new": "\tif tree != trackingTree && false {"
+    },
+    {
+      "name": "a writable mount is accepted",
+      "file": "containerbracket.go",
+      "old": "\t\tif !ro {\n\t\t\treturn \"\", fmt.Errorf(\"the %s %s is not mounted read-only",
+      "new": "\t\tif !ro && false {\n\t\t\treturn \"\", fmt.Errorf(\"the %s %s is not mounted read-only"
+    },
+    {
+      "name": "a version-2 receipt with no tracking tree is accepted",
+      "file": "containerbracket.go",
+      "old": "\t\tif !sha256DigestRe.MatchString(r.TrackingTree) {",
+      "new": "\t\tif !sha256DigestRe.MatchString(r.TrackingTree) && r.TrackingTree != \"\" {"
+    },
+    {
+      "name": "a version-1 receipt may carry a tracking tree",
+      "file": "containerbracket.go",
+      "old": "\t\tif r.TrackingTree != \"\" {\n\t\t\treturn r, \"\", \"\", fmt.Errorf(\"a version-1 receipt carries no tracking tree",
+      "new": "\t\tif r.TrackingTree != \"\" && false {\n\t\t\treturn r, \"\", \"\", fmt.Errorf(\"a version-1 receipt carries no tracking tree"
+    },
+    {
+      "name": "the open step does not bind the trees to the binding's commits",
+      "file": "containerbracket.go",
+      "old": "\t\tif err := crossRepoPlanBound(b, home, hostBrief); err != nil {",
+      "new": "\t\tif err := error(nil); err != nil {"
+    },
+    {
+      "name": "the rows may change the tracking tree",
+      "file": "verifyrun.go",
+      "old": "\t\t\tif err != nil || after != container.trackingTree {",
+      "new": "\t\t\tif err != nil {"
+    },
+    {
+      "name": "the close step does not re-digest the tracking tree",
+      "file": "containerbracket.go",
+      "old": "\t\tif trackingTree != receipt.TrackingTree {",
+      "new": "\t\tif trackingTree != receipt.TrackingTree && false {"
+    }
+  ]
+}

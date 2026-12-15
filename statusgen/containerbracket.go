@@ -58,6 +58,16 @@ import (
 // close steps also require the host check's admitted home to be --root and the
 // close step's host binding to equal the receipt's, field for field.
 //
+// A version-2 run also mounts the tracking tree, so both trees are bound by
+// digest. The open step requires the home clean at the binding's source and
+// the tracking checkout the host check admitted clean at its tracking source
+// (crossRepoPlanBound), and records that checkout's digest as the receipt's
+// tracking_tree. The container derives the tracking tree from the brief path
+// and the binding (crossRepoTrackingTop) and refuses unless it digests to
+// tracking_tree and both it and the home are mounted read-only; it digests the
+// tracking tree again after the rows. The close step re-binds both trees on
+// the host. A version-1 receipt carries no tracking tree.
+//
 // A container-sandboxed row is credited only inside a closed bracket. The
 // bracket digest is keyless and computed from the file's own bytes, so a
 // match shows only that the bracket is consistent with its span, not who
@@ -150,6 +160,10 @@ type bracketReceipt struct {
 	// container's head rows (--git-history, #6998); nil when it built none.
 	GitHistory *receiptGitHistory `json:"git_history,omitempty"`
 	Acceptance *receiptAcceptance `json:"acceptance,omitempty"`
+	// TrackingTree is a version-2 (cross-repository) receipt's tracking tree:
+	// the homeTreeDigest of the tracking checkout the open step found clean at
+	// the binding's tracking source. A version-1 receipt carries none.
+	TrackingTree string `json:"tracking_tree,omitempty"`
 }
 
 // receiptRunnerRe is the shape of a runner token executingRunner derives: a
@@ -285,9 +299,15 @@ func readBracketReceipt(path, home, brief string) (bracketReceipt, string, strin
 		if b.Repo == "" || !hex64Re.MatchString(b.Run) || !hex40Re.MatchString(b.Source) || b.Brief == "" || !filepath.IsLocal(b.Brief) || filepath.ToSlash(filepath.Clean(b.Brief)) != b.Brief {
 			return r, "", "", fmt.Errorf("incomplete receipt: it needs a repo, a 64-hex run, a 40-hex source and a home-relative brief")
 		}
+		if r.TrackingTree != "" {
+			return r, "", "", fmt.Errorf("a version-1 receipt carries no tracking tree; this one records %q, so it was not written by the open step for this binding", r.TrackingTree)
+		}
 	case 2:
 		if err := crossRepoBindingProblem(b, home, brief); err != nil {
 			return r, "", "", err
+		}
+		if !sha256DigestRe.MatchString(r.TrackingTree) {
+			return r, "", "", fmt.Errorf("the version-2 receipt records no tracking tree (sha256 digest) from the open step, so the tracking tree the brief sits in is unbound; re-open the bracket on the host with a statusgen that binds the tracking checkout, and mount that checkout read-only as the open step prints")
 		}
 	default:
 		return r, "", "", fmt.Errorf("unsupported receipt version %d", b.Version)
@@ -413,6 +433,9 @@ type containerAdmit struct {
 	moduleCache       string         // the receipt's module cache digest, "" with none
 	moduleBase        string         // the base whose modules the cache also holds, "" with none
 	roster            []byte         // the verified roster copy each row's HOME holds, nil with none
+	// trackingRoot and trackingTree are a version-2 run's mounted tracking
+	// tree and the digest it was admitted at; both "" for version 1.
+	trackingRoot, trackingTree string
 }
 
 // containerAdmission is the container half: the host's receipt replaces
@@ -429,6 +452,18 @@ func containerAdmission(receiptPath, root, brief string) (containerAdmit, error)
 	}
 	if tree != r.Tree {
 		return containerAdmit{}, fmt.Errorf("container admission refused; no Verify rows executed: the mounted root %s digests to %s, not the %s the host recorded at the open step. The container is not running the admitted home", root, tree, r.Tree)
+	}
+	trackingRoot := ""
+	if r.TrackingTree != "" {
+		// readBracketReceipt admits a tracking tree only on a version-2
+		// receipt, and requires one there.
+		b, err := checkBinding(r.Check)
+		if err != nil {
+			return containerAdmit{}, fmt.Errorf("container admission refused; no Verify rows executed: %w", err)
+		}
+		if trackingRoot, err = containerTrackingMount(b, r.TrackingTree, root, brief); err != nil {
+			return containerAdmit{}, fmt.Errorf("container admission refused; no Verify rows executed: %w", err)
+		}
 	}
 	moduleCache, moduleBase := "", ""
 	if r.ModuleCache != nil {
@@ -449,7 +484,44 @@ func containerAdmission(receiptPath, root, brief string) (containerAdmit, error)
 		}
 	}
 	cell := bracketReceipt{Check: r.Check, Runner: r.Runner, RunnerSource: r.RunnerSource, RunnerTree: r.RunnerTree, OnBehalfOf: r.OnBehalfOf, Acceptance: r.Acceptance}
-	return containerAdmit{attestation: line, tree: tree, cell: cell, moduleCache: moduleCache, moduleBase: moduleBase, roster: roster}, nil
+	return containerAdmit{attestation: line, tree: tree, cell: cell, moduleCache: moduleCache, moduleBase: moduleBase, roster: roster, trackingRoot: trackingRoot, trackingTree: r.TrackingTree}, nil
+}
+
+// containerTrackingMount is the container half of a version-2 run's second
+// tree. The tracking tree is the one the brief sits in, derived from the
+// binding's brief path (crossRepoTrackingTop); it must digest to the tracking
+// tree the open step bound on the host, clean at the binding's tracking
+// source, so a brief mounted without its tree, or a tree that moved, is
+// refused. Both it and the home must be mounted read-only. It returns the
+// tracking root, which is digested again after the rows.
+func containerTrackingMount(b attestation.Binding, trackingTree, root, brief string) (string, error) {
+	top, err := crossRepoTrackingTop(b, brief)
+	if err != nil {
+		return "", err
+	}
+	tree, err := homeTreeDigest(top)
+	if err != nil {
+		return "", fmt.Errorf("the tracking tree the brief sits in: %w", err)
+	}
+	if tree != trackingTree {
+		return "", fmt.Errorf("the mounted tracking tree %s digests to %s, not the tracking tree %s the host bound at the open step; mount the whole tracking checkout read-only, as the open step printed", top, tree, trackingTree)
+	}
+	for _, m := range []struct{ what, path string }{{"deliverable home", root}, {"tracking tree", top}} {
+		ro, err := mountReadOnly(m.path)
+		if err != nil {
+			return "", fmt.Errorf("cannot tell whether the %s %s is mounted read-only: %v", m.what, m.path, err)
+		}
+		if !ro {
+			return "", fmt.Errorf("the %s %s is not mounted read-only; a cross-repository container run mounts both the deliverable home and the tracking tree read-only", m.what, m.path)
+		}
+	}
+	return top, nil
+}
+
+// containerTrackingFlags is the read-only mount a version-2 container run
+// takes for a tree the open step bound, at the same path inside the container.
+func containerTrackingFlags(dir string) []string {
+	return []string{"--mount", "type=bind,source=" + dir + ",target=" + dir + ",readonly"}
 }
 
 // containerBaseCacheProblem refuses a container --fail-first base other than
@@ -740,6 +812,7 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	if err != nil {
 		return refuse("%v", err)
 	}
+	trackingTop, trackingTree := "", ""
 	if admitted != "" {
 		// A cross-repository receipt: the check admitted a deliverable home and
 		// moved the brief to its isolated tracking checkout. The home must be
@@ -756,6 +829,32 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		for _, p := range []string{brief, hostBrief} {
 			if err := crossRepoBindingProblem(b, home, p); err != nil {
 				return refuse("%v", err)
+			}
+		}
+		// Both trees are bound to the binding's commits here, on the host: the
+		// home clean at its source and the tracking checkout the host check
+		// admitted clean at its tracking source. The tracking tree's digest
+		// goes into the receipt, and the container admits the run only on a
+		// read-only mount that digests to it.
+		if err := crossRepoPlanBound(b, home, hostBrief); err != nil {
+			return refuse("%v", err)
+		}
+		if trackingTop, err = crossRepoTrackingTop(b, hostBrief); err != nil {
+			return refuse("%v", err)
+		}
+		if trackingTree, err = homeTreeDigest(trackingTop); err != nil {
+			return refuse("%v", err)
+		}
+		if givenTop, err := crossRepoTrackingTop(b, brief); err != nil {
+			return refuse("%v", err)
+		} else if !sameDirectory(givenTop, trackingTop) {
+			if given, err := homeTreeDigest(givenTop); err != nil || given != trackingTree {
+				return refuse("the brief %s sits in the tracking tree %s, which is not the tracking checkout %s the host check admitted at the bound tracking source", brief, givenTop, trackingTop)
+			}
+		}
+		for _, p := range []string{home, trackingTop} {
+			if why := mountPathProblem("the mounted tree", p); why != "" {
+				return refuse("%s", why)
 			}
 		}
 		if cell, ok = hostRunnerCell(home, hostBrief); !ok {
@@ -875,6 +974,9 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	body := `{"check":` + string(check) + `,"tree":"` + tree + `","opened":"` + opened +
 		`","runner":` + quoted(cell.Runner) + `,"runner_source":` + quoted(cell.RunnerSource) +
 		`,"runner_tree":` + quoted(cell.RunnerTree) + `,"on_behalf_of":` + quoted(cell.OnBehalfOf)
+	if trackingTree != "" {
+		body += `,"tracking_tree":` + quoted(trackingTree)
+	}
 	if mc != nil {
 		m, err := json.Marshal(mc)
 		if err != nil {
@@ -908,6 +1010,12 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		return refuse("%v", err)
 	}
 	fmt.Fprintf(stdout, "opened %s tree=%s runner=%s (%s) receipt=%s\n", opened, tree, cell.Runner, cell.RunnerSource, out)
+	if trackingTree != "" {
+		// A cross-repository run mounts both trees read-only: the home and the
+		// tracking checkout, each at the path the receipt and --brief name.
+		_, _ = fmt.Fprintf(stdout, "tracking-tree %s digest=%s\n", trackingTop, trackingTree)
+		_, _ = fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(append(containerTrackingFlags(home), containerTrackingFlags(trackingTop)...), " "))
+	}
 	if mc != nil {
 		fmt.Fprintf(stdout, "module-cache %s digest=%s roots=%s\n", moduleCache, mc.Digest, strings.Join(mc.Roots, ","))
 		if mc.Base != "" {
@@ -1178,6 +1286,24 @@ func runCloseBracket(home, brief, receiptPath, witnessPath, record, observation 
 			if err := crossRepoBindingProblem(hostBinding, home, p); err != nil {
 				return refuse("%v", err)
 			}
+		}
+		// Both trees are bound again on the host: the home and the tracking
+		// checkout clean at the binding's commits, and the tracking checkout
+		// digesting to the tracking tree the open step recorded and the
+		// container mounted.
+		if err := crossRepoPlanBound(hostBinding, home, hostBrief); err != nil {
+			return refuse("%v", err)
+		}
+		top, err := crossRepoTrackingTop(hostBinding, hostBrief)
+		if err != nil {
+			return refuse("%v", err)
+		}
+		trackingTree, err := homeTreeDigest(top)
+		if err != nil {
+			return refuse("%v", err)
+		}
+		if trackingTree != receipt.TrackingTree {
+			return refuse("the tracking checkout %s digests to %s, not the tracking tree %s recorded at the open step: the tracking checkout moved between open and close", top, trackingTree, receipt.TrackingTree)
 		}
 		cellBrief = hostBrief
 	}
