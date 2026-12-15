@@ -81,6 +81,12 @@ FROM ${RUNNER_BASE}
 # that ends many Verify rows; its risk summary is issue #8867, and it pulls in no
 # package the base does not already ship. check.py proves each one runs.
 #
+# node and pdftotext, for rows that run a page's script or read a rendered PDF's
+# text: Debian nodejs and poppler-utils, exact pins, plus exactly the 35 bookworm
+# packages they pull in on amd64 and arm64 (8 for nodejs, 27 for poppler-utils),
+# each pinned below the two direct pins. Their risk summary is the issue this
+# change's pull request links.
+#
 # PostgreSQL 15 server binaries (initdb, postgres, pg_ctl under
 # /usr/lib/postgresql/15/bin, not on PATH) for the witness probe and the in-namespace
 # row lane. Their risk summary is issue #8392, which admits postgresql-15 and exactly
@@ -104,6 +110,43 @@ RUN apt-get update \
       shellcheck=0.9.0-1 \
       tmux=3.3a-3 \
       ripgrep=13.0.0-4+b2 \
+      nodejs=18.20.4+dfsg-1~deb12u3 \
+      poppler-utils=22.12.0-2+deb12u3 \
+      libnode108=18.20.4+dfsg-1~deb12u3 \
+      libuv1=1.44.2-1+deb12u1 \
+      libc-ares2=1.18.1-3 \
+      node-acorn=8.8.1+ds+~cs25.17.7-2 \
+      node-busboy=1.6.0+~cs2.6.0-2 \
+      node-cjs-module-lexer=1.2.2+dfsg-5 \
+      node-undici=5.15.0+dfsg1+~cs20.10.9.3-1+deb12u4 \
+      node-xtend=4.0.2-3 \
+      libpoppler126=22.12.0-2+deb12u3 \
+      libcairo2=1.16.0-7 \
+      libpixman-1-0=0.42.2-1 \
+      libfontconfig1=2.14.1-4 \
+      fontconfig-config=2.14.1-4 \
+      fonts-dejavu-core=2.37-6 \
+      libfreetype6=2.12.1+dfsg-5+deb12u4 \
+      libpng16-16=1.6.39-2+deb12u6 \
+      libjpeg62-turbo=1:2.1.5-2 \
+      libopenjp2-7=2.5.0-2+deb12u3 \
+      libtiff6=4.5.0-6+deb12u5 \
+      libwebp7=1.2.4-0.2+deb12u1 \
+      libjbig0=2.1-6.1 \
+      libdeflate0=1.14-1 \
+      liblerc4=4.0.0+ds-2 \
+      liblcms2-2=2.14-2+deb12u1 \
+      libnss3=2:3.87.1-1+deb12u4 \
+      libnspr4=2:4.35-1 \
+      libx11-6=2:1.8.4-2+deb12u2 \
+      libx11-data=2:1.8.4-2+deb12u2 \
+      libxcb1=1.15-1 \
+      libxcb-render0=1.15-1 \
+      libxcb-shm0=1.15-1 \
+      libxau6=1:1.0.9-1 \
+      libxdmcp6=1:1.1.2-3 \
+      libxext6=2:1.3.4-1+b1 \
+      libxrender1=1:0.9.10-1.1 \
       postgresql-15=15.20-0+deb12u1 \
       postgresql-client-15=15.20-0+deb12u1 \
       libpq5=15.20-0+deb12u1 \
