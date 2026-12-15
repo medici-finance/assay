@@ -312,7 +312,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | windows-port | 15 [exec:strong] | implemented | 1790 | 1 | 29d | worker | fix, cite medici-finance/assay#7770 | — | — |
 | desk-tools | 34 [exec:strong] | implemented | 1730 | 1 | 23d | worker | fix, cite medici-finance/assay#7658 | — | — |
 | desk-tools | 61 [exec:strong] | implemented | 1670 | 1 | 17d | worker | fix, cite medici-finance/assay#6978 | — | — |
-| desktools-v2 | 48 [exec:strong] | implemented | 1510 | 1 | 26h | worker | fix, cite medici-finance/assay#6811 | — | — |
+| desktools-v2 | 48 [exec:strong] | implemented | 1510 | 1 | 27h | worker | fix, cite medici-finance/assay#6811 | — | — |
 | desk-supervision | 08 [exec:strong] | implemented | 1290 | 0 | 29d | worker | fix, cite medici-finance/assay#2816 | — | — |
 | desk-supervision | 36 [exec:strong] | implemented | 1290 | 0 | 29d | worker | fix, cite medici-finance/assay#4823 | — | — |
 | desk-tools | 01 [exec:strong] | implemented | 1290 | 0 | 29d | worker | fix, cite medici-finance/assay#1546 | — | — |
@@ -440,17 +440,17 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | forge-neutral | 17 [exec:strong] | implemented | 2290 | 0 | 29d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 14 [exec:strong] | implemented | 2290 | 2 | 29d | verify-desk | triage, then re-bucket | — | — |
 | verifyrun-services | 02 [exec:strong] | implemented | 2080 | 2 | 8d | verify-desk | triage, then re-bucket | — | — |
-| verifyrun-services | 01 [exec:strong] | implemented | 2010 | 2 | 26h | verify-desk | triage, then re-bucket | — | — |
+| verifyrun-services | 01 [exec:strong] | implemented | 2010 | 2 | 27h | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 73 [exec:strong] | implemented | 1620 | 1 | 12d | verify-desk | triage, then re-bucket | — | — |
-| verifyrun-services | 03 [exec:strong] | implemented | 1500 | 1 | 1h | verify-desk | triage, then re-bucket | — | — |
+| verifyrun-services | 03 [exec:strong] | implemented | 1500 | 1 | 2h | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 59 | implemented | 1290 | 0 | 29d | verify-desk | triage, then re-bucket | — | — |
 | desktools-v2 | 71 [exec:strong] | implemented | 1290 | 0 | 29d | verify-desk | dispatch one judge | — | — |
 | harness-portability | 13 [exec:strong] | implemented | 1290 | 0 | 29d | verify-desk | triage, then re-bucket | — | — |
 | harness-portability | 15 [exec:strong] | implemented | 1290 | 0 | 29d | verify-desk | dispatch one judge | — | — |
 | desk-tools | 30 [exec:strong] | implemented | 1200 | 0 | 20d | verify-desk | dispatch one judge | — | — |
-| desk-tools | 55 [exec:strong] | implemented | 1130 | 0 | 13d | verify-desk | triage, then re-bucket | — | — |
+| desk-tools | 55 [exec:strong] | implemented | 1130 | 0 | 14d | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 53 [exec:strong] | implemented | 1040 | 0 | 4d | verify-desk | dispatch one judge | — | — |
-| desktools-v2 | 83 [exec:strong] | implemented | 1000 | 0 | 2h | verify-desk | triage, then re-bucket | — | — |
+| desktools-v2 | 83 [exec:strong] | implemented | 1000 | 0 | 3h | verify-desk | triage, then re-bucket | — | — |
 
 ### Could-not-check (3)
 
