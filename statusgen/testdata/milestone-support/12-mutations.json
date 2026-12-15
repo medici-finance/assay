@@ -1,0 +1,78 @@
+{
+  "schema": "milestone-history-mutations-v1",
+  "runner": "python3 statusgen/testdata/milestone-support/12-mutate.py",
+  "cases": [
+    {
+      "name": "count-ignores-point",
+      "target": "statusgen/milestonehistory.go",
+      "old": "r.OccurredAt.After(at) { // membership-at-point",
+      "new": "false { // membership-at-point",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneHistory"
+    },
+    {
+      "name": "trajectory-by-alias",
+      "target": "statusgen/milestonehistory.go",
+      "old": "out[uuid] = append(out[uuid], e) // trajectory-key",
+      "new": "out[e.Brief] = append(out[e.Brief], e) // trajectory-key",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneHistory"
+    },
+    {
+      "name": "accepted-scope-is-latest",
+      "target": "statusgen/milestonehistory.go",
+      "old": "accepted := append([]string(nil), r.Members...) // receipt-scope",
+      "new": "accepted := append([]string(nil), current.Members...) // receipt-scope",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneHistory"
+    },
+    {
+      "name": "history-not-first-parent",
+      "target": "statusgen/backfill.go",
+      "old": "args = append(args, \"--first-parent\")",
+      "new": "args = append(args, \"--topo-order\")",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneHistory"
+    },
+    {
+      "name": "unbound-identity-minted",
+      "target": "statusgen/milestonehistory.go",
+      "old": "return \"\", unbound // identity-unbound",
+      "new": "_ = unbound\n\treturn sha256Tag([]byte(compat))[7:15] + \"-0000-4000-8000-000000000000\", nil // identity-unbound",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneImportExport"
+    },
+    {
+      "name": "unknown-period-as-zero",
+      "target": "statusgen/milestonehistory.go",
+      "old": "return nil // unknown-not-zero",
+      "new": "return &CountLines{} // unknown-not-zero",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneImportExport"
+    },
+    {
+      "name": "import-writes-before-checks",
+      "target": "statusgen/milestonehistory.go",
+      "old": "\t\tstaged = append(staged, rec)\n",
+      "new": "\t\tstaged = append(staged, rec)\n\t\tif rec.Fact != nil {\n\t\t\t_, _ = facts.Add(rec.Fact)\n\t\t} else {\n\t\t\t_, _ = members.Add(rec.Membership)\n\t\t}\n",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneImportExport"
+    },
+    {
+      "name": "fact-id-by-spelling",
+      "target": "statusgen/briefevent.go",
+      "old": "repo+\":\"+compat, e.SHA, \"status_observed\", e.To), // fact-id-compat",
+      "new": "repo+\":\"+e.Brief, e.SHA, \"status_observed\", e.To), // fact-id-compat",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneImportExport"
+    }
+  ]
+}

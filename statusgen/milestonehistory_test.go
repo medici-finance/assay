@@ -1,0 +1,460 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/medici-finance/assay/statusgen/readercaps"
+	"github.com/medici-finance/assay/statusgen/workref"
+)
+
+// milestone-support/12 fixtures. Three bound briefs in stream delivery of the
+// root assay:assay; brief 13 was first filed as old/05 and renamed on 07-04.
+const (
+	mhU11 = "11111111-1111-4111-8111-111111111111"
+	mhU12 = "12121212-1212-4121-8121-121212121212"
+	mhU13 = "13131313-1313-4131-8131-131313131313"
+	mhU14 = "14141414-1414-4141-8141-141414141414"
+	mhRef = "assay:assay:delivery:m-03@1"
+)
+
+func mhTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+func mhOwner() workref.Context { return workref.Context{Cell: "assay", Repo: "assay"} }
+
+func mhBind(stream, num, key string) workref.Binding {
+	return workref.Binding{Identity: workref.Identity{Kind: workref.Brief, Cell: "assay", Repo: "assay", Stream: stream, Number: num}, Key: key}
+}
+
+func mhBindings() []workref.Binding {
+	return []workref.Binding{mhBind("delivery", "11", mhU11), mhBind("delivery", "12", mhU12), mhBind("delivery", "13", mhU13)}
+}
+
+func mhRoots() []workref.Root { return []workref.Root{{Cell: "assay", Repo: "assay"}} }
+
+// mhIdentities is the adapter with the reviewed bindings and the rename span.
+func mhIdentities(t *testing.T, bindings []workref.Binding) *briefIdentities {
+	t.Helper()
+	owner := mhOwner()
+	spans := &AliasRegistry{spans: []aliasSpan{
+		{alias: "old/05", uuid: mhU13, reason: "renamed", from: mhTime("2026-06-01T00:00:00Z"), until: mhTime("2026-07-04T00:00:00Z")},
+		{alias: "delivery/13", uuid: mhU13, reason: "renamed", from: mhTime("2026-07-04T00:00:00Z")},
+	}}
+	ids, err := newBriefIdentities(&owner, mhRoots(), bindings, spans)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+func mhSource(t *testing.T) membershipSource {
+	t.Helper()
+	reg, err := workref.NewRegistry(mhRoots(), mhBindings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return membershipSource{Stream: "delivery", Owner: mhOwner(), Registry: reg, Repo: "example-org/example"}
+}
+
+// mhRecords returns the milestone record before and after brief 13 joins.
+func mhRecords(t *testing.T) (string, string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "milestone-support", "03", "canonical.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := string(raw)
+	old := `"assay:assay:delivery:b-12@2"]`
+	if strings.Count(v1, old) != 1 {
+		t.Fatal("ASSERT-FAIL[fixture] contributes anchor")
+	}
+	return v1, strings.Replace(v1, old, `"assay:assay:delivery:b-12@2", "assay:assay:delivery:b-13"]`, 1)
+}
+
+func mhHistory() []HistoryEntry {
+	return []HistoryEntry{
+		{Ts: "2026-06-30T00:00:00Z", Brief: "delivery/11", From: "", To: "todo", SHA: strings.Repeat("a", 40)},
+		{Ts: "2026-06-30T00:00:00Z", Brief: "delivery/12", From: "", To: "implemented", SHA: strings.Repeat("a", 40)},
+		{Ts: "2026-07-01T00:00:00Z", Brief: "old/05", From: "", To: "todo", SHA: strings.Repeat("b", 40)},
+		{Ts: "2026-07-03T00:00:00Z", Brief: "delivery/11", From: "todo", To: "in-progress", SHA: strings.Repeat("c", 40)},
+		{Ts: "2026-07-04T00:00:00Z", Brief: "delivery/13", From: "todo", To: "implemented", SHA: strings.Repeat("d", 40)},
+		{Ts: "2026-07-06T00:00:00Z", Brief: "delivery/12", From: "implemented", To: "blocked", SHA: strings.Repeat("e", 40)},
+		{Ts: "2026-07-07T00:00:00Z", Brief: "delivery/11", From: "in-progress", To: "done", SHA: strings.Repeat("f", 40)},
+	}
+}
+
+func mhCommit(t *testing.T, dir, rel, content, msg, date string) string {
+	t.Helper()
+	abs := filepath.Join(dir, rel)
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", rel)
+	runGitEnv(t, dir, []string{"GIT_AUTHOR_DATE=" + date, "GIT_COMMITTER_DATE=" + date}, "commit", "-q", "-m", msg)
+	return mhHead(t, dir)
+}
+
+func mhHead(t *testing.T, dir string) string {
+	t.Helper()
+	cmd := exec.Command("git", "-C", dir, "rev-parse", "HEAD")
+	cmd.Env = fixtureGitEnv(os.Environ())
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// mhRepo commits the milestone record on main, adds brief 13 on a side branch
+// dated 07-02 and merges it on 07-08, corrupts the record on 07-10 and
+// restores it on 07-11. It returns the merge commit.
+func mhRepo(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-q", "-b", "main")
+	runGit(t, dir, "config", "user.email", "test@example.com")
+	runGit(t, dir, "config", "user.name", "test")
+	runGit(t, dir, "config", "commit.gpgsign", "false")
+	v1, v2 := mhRecords(t)
+	rel := filepath.Join("docs", "streams", "delivery", "milestones", "m-03-build.md")
+	mhCommit(t, dir, rel, v1, "record", "2026-07-01T10:00:00Z")
+	runGit(t, dir, "checkout", "-q", "-b", "side")
+	mhCommit(t, dir, rel, v2, "add brief 13", "2026-07-02T09:00:00Z")
+	runGit(t, dir, "checkout", "-q", "main")
+	mhCommit(t, dir, filepath.Join("docs", "other.md"), "x\n", "unrelated", "2026-07-03T09:00:00Z")
+	date := "2026-07-08T12:00:00Z"
+	runGitEnv(t, dir, []string{"GIT_AUTHOR_DATE=" + date, "GIT_COMMITTER_DATE=" + date}, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+	merge := mhHead(t, dir)
+	mhCommit(t, dir, rel, "not a milestone record\n", "break", "2026-07-10T08:00:00Z")
+	mhCommit(t, dir, rel, v2, "restore", "2026-07-11T08:00:00Z")
+	return dir, merge
+}
+
+func mhPoint(t *testing.T, pts []HistoryPoint, label string) HistoryPoint {
+	t.Helper()
+	for _, p := range pts {
+		if p.Label == label {
+			return p
+		}
+	}
+	t.Fatalf("no point %s", label)
+	return HistoryPoint{}
+}
+
+// regression: milestone-support/12
+func TestMilestoneHistory(t *testing.T) {
+	dir, merge := mhRepo(t)
+	commits, err := readMilestoneCommits(dir, "delivery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := mhSource(t)
+	recs, refused, err := membershipObservations(commits, src, mhTime("2026-07-12T15:00:00Z"))
+	if err != nil || refused != 0 {
+		t.Fatalf("membership replay: refused=%d err=%v", refused, err)
+	}
+	if len(recs) != 4 {
+		t.Fatalf("want 4 observations (record, merge, unknown, restore), got %d", len(recs))
+	}
+	// First-parent commit time on the default branch: the side commit's own
+	// date (07-02) is never the time brief 13 joined.
+	joined := recs[1]
+	if joined.Revision != merge || !joined.OccurredAt.Equal(mhTime("2026-07-08T12:00:00Z")) || joined.Precision != "commit" {
+		t.Fatalf("brief 13 joined at %s %s, want the merge commit at 07-08", joined.Revision, joined.OccurredAt)
+	}
+	if want := []string{mhU11, mhU12 + "@2", mhU13}; !reflect.DeepEqual(joined.Members, want) || joined.DeliveryRef != mhRef {
+		t.Fatalf("members %v ref %s", joined.Members, joined.DeliveryRef)
+	}
+	if recs[2].Coverage != "unknown" || recs[2].Members != nil {
+		t.Fatalf("an unreadable record must be unknown membership: %+v", recs[2])
+	}
+
+	// One trajectory per permanent identity across the rename.
+	ids := mhIdentities(t, mhBindings())
+	traj, bad := historyTrajectories(mhHistory(), ids)
+	if len(bad) != 0 || len(traj) != 3 || len(traj[mhU13]) != 2 {
+		t.Fatalf("trajectories: %d refused, %d briefs, brief 13 rows %d", len(bad), len(traj), len(traj[mhU13]))
+	}
+	joinedRows := joinHistoryIdentity(mhHistory(), ids)
+	if joinedRows[2].Brief != "delivery/13" || joinedRows[0].Brief != "delivery/11" {
+		t.Fatalf("alias join: %+v", joinedRows)
+	}
+	if !reflect.DeepEqual(joinHistoryIdentity(mhHistory(), nil), mhHistory()) {
+		t.Fatal("with no identity adapter the rows must be unchanged")
+	}
+
+	// Counts at each point use the membership in force at that point.
+	pts, err := MilestoneHistoryCounts(HistoryCountInput{TZ: "Europe/Amsterdam", AsOf: mhTime("2026-07-12T15:00:00Z"), Milestones: []string{mhRef}, Membership: recs, History: mhHistory(), Identities: ids})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pts) != 10 {
+		t.Fatalf("want 3 period ends and 7 days, got %d", len(pts))
+	}
+	for _, label := range []string{"2026-06-21 Europe/Amsterdam", "2026-06-28 Europe/Amsterdam", "2026-07-10 Europe/Amsterdam"} {
+		if p := mhPoint(t, pts, label); p.Counts != nil || len(p.Unknown) == 0 {
+			t.Fatalf("%s must be unknown, never zero or today's membership: %+v", label, p)
+		}
+	}
+	want := map[string]CountLines{
+		"2026-07-05 Europe/Amsterdam": {TotalWork: 2, Remaining: 2, BeingImplemented: 1, AwaitingVerification: 1},
+		"2026-07-06 Europe/Amsterdam": {TotalWork: 2, Remaining: 2, BeingImplemented: 1, Blocked: 1},
+		"2026-07-08 Europe/Amsterdam": {TotalWork: 3, Remaining: 2, AwaitingVerification: 1, Blocked: 1},
+		"2026-07-12 Europe/Amsterdam": {TotalWork: 3, Remaining: 2, AwaitingVerification: 1, Blocked: 1},
+	}
+	for label, w := range want {
+		p := mhPoint(t, pts, label)
+		if p.Counts == nil || *p.Counts != w || p.Incomplete {
+			t.Fatalf("%s: got %+v (incomplete=%v unknown=%v), want %+v", label, p.Counts, p.Incomplete, p.Unknown, w)
+		}
+	}
+	if p := mhPoint(t, pts, "2026-07-05 Europe/Amsterdam"); p.Kind != "period" || len(p.Sources) != 1 {
+		t.Fatalf("period end must name its source revision: %+v", p)
+	}
+	if _, err := MilestoneHistoryCounts(HistoryCountInput{AsOf: mhTime("2026-07-12T15:00:00Z")}); err == nil {
+		t.Fatal("a missing timezone must be refused")
+	}
+
+	// Accepted scope stays bound to the receipt; work added later is separate.
+	f := msSetup(t)
+	assessment := f.run(t)
+	msSupported(t, assessment)
+	contract, err := os.ReadFile("testdata/milestone-support/06/contract.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grown := strings.Replace(string(contract), `"example:widgets:build:b-08@1"]`, `"example:widgets:build:b-08@1", "example:widgets:build:b-09"]`, 1)
+	if grown == string(contract) {
+		t.Fatal("ASSERT-FAIL[fixture] 06 contributes anchor")
+	}
+	wreg, err := workref.NewRegistry([]workref.Root{{Cell: "example", Repo: "widgets"}}, []workref.Binding{
+		{Identity: workref.Identity{Kind: workref.Brief, Cell: "example", Repo: "widgets", Stream: "build", Number: "07"}, Key: "00000000-0000-4000-8000-000000000001"},
+		{Identity: workref.Identity{Kind: workref.Brief, Cell: "example", Repo: "widgets", Stream: "build", Number: "08"}, Key: "00000000-0000-4000-8000-000000000002"},
+		{Identity: workref.Identity{Kind: workref.Brief, Cell: "example", Repo: "widgets", Stream: "build", Number: "09"}, Key: "00000000-0000-4000-8000-000000000003"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsrc := membershipSource{Stream: "build", Owner: workref.Context{Cell: "example", Repo: "widgets"}, Registry: wreg, Repo: "example-org/widgets"}
+	wcommits := []milestoneCommit{
+		{SHA: strings.Repeat("1", 40), When: mhTime("2026-11-01T00:00:00Z"), Files: map[string][]byte{"milestones/m-01-build.md": contract}},
+		{SHA: strings.Repeat("2", 40), When: mhTime("2026-11-10T00:00:00Z"), Files: map[string][]byte{"milestones/m-01-build.md": []byte(grown)}},
+	}
+	wrecs, _, err := membershipObservations(wcommits, wsrc, mhTime("2026-11-12T00:00:00Z"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc, err := acceptanceRecords("example-org/widgets", f.m, assessment, mhTime(msAt), mhTime("2026-11-12T00:00:00Z"))
+	if err != nil || len(acc) != 1 || acc[0].State != "accepted" || acc[0].DeliveryRef != wrecs[0].DeliveryRef {
+		t.Fatalf("acceptance pointer: %v %+v", err, acc)
+	}
+	all := append(append([]*MembershipRecord(nil), wrecs...), acc...)
+	receipt := []string{"00000000-0000-4000-8000-000000000001@1", "00000000-0000-4000-8000-000000000002@1"}
+	before := acceptedScope(all, wrecs[0].DeliveryRef, mhTime("2026-11-09T13:00:00Z"))
+	after := acceptedScope(all, wrecs[0].DeliveryRef, mhTime("2026-11-11T00:00:00Z"))
+	if len(before) != 1 || !reflect.DeepEqual(before[0].Accepted, receipt) || len(before[0].AddedAfter) != 0 {
+		t.Fatalf("scope at acceptance: %+v", before)
+	}
+	if len(after) != 1 || !reflect.DeepEqual(after[0].Accepted, receipt) || !reflect.DeepEqual(after[0].AddedAfter, []string{"00000000-0000-4000-8000-000000000003"}) {
+		t.Fatalf("work added after acceptance must be separate and the receipt unchanged: %+v", after)
+	}
+}
+
+func mhReader(semantics []string, state readercaps.ObservationState) readercaps.Observation {
+	return readercaps.Observation{State: state, Advertisement: readercaps.Advertisement{
+		Schema: readercaps.AdvertisementSchema, Provider: "fixture-reader", Version: "1",
+		Operations: []readercaps.Operation{{Operation: exportReadOperation, Schemas: []string{exportSchemaV2, eventSchemaMarker}, Semantics: semantics}},
+	}}
+}
+
+// mhExportInputs returns history facts (including one for brief 14, bound only
+// on the writer's side) and membership observations with an unknown commit.
+func mhExportInputs(t *testing.T) ([]*BriefEvent, []*MembershipRecord) {
+	t.Helper()
+	writer := mhIdentities(t, append(mhBindings(), mhBind("delivery", "14", mhU14)))
+	rows := append(mhHistory(), HistoryEntry{Ts: "2026-07-05T00:00:00Z", Brief: "delivery/14", From: "", To: "todo", SHA: strings.Repeat("9", 40)})
+	evs, refused := eventsFromHistory(rows, writer, "example-org/example")
+	if len(refused) != 0 {
+		t.Fatalf("writer refused rows: %v", refused)
+	}
+	v1, v2 := mhRecords(t)
+	commits := []milestoneCommit{
+		{SHA: strings.Repeat("1", 40), When: mhTime("2026-07-01T10:00:00Z"), Files: map[string][]byte{"milestones/m-03-build.md": []byte(v1)}},
+		{SHA: strings.Repeat("2", 40), When: mhTime("2026-07-08T12:00:00Z"), Files: map[string][]byte{"milestones/m-03-build.md": []byte(v2)}},
+		{SHA: strings.Repeat("3", 40), When: mhTime("2026-07-10T08:00:00Z"), Files: map[string][]byte{}},
+	}
+	recs, _, err := membershipObservations(commits, mhSource(t), mhTime("2026-07-12T15:00:00Z"))
+	if err != nil || len(recs) != 3 {
+		t.Fatalf("membership: %v %d", err, len(recs))
+	}
+	return evs, recs
+}
+
+// regression: milestone-support/12
+func TestMilestoneImportExport(t *testing.T) {
+	evs, recs := mhExportInputs(t)
+	ids := mhIdentities(t, mhBindings())
+
+	// Two spellings of one brief and transition are one fact.
+	pair := []HistoryEntry{
+		{Ts: "2026-07-03T00:00:00Z", Brief: "delivery/11", To: "in-progress", SHA: strings.Repeat("c", 40)},
+		{Ts: "2026-07-03T00:00:00Z", Brief: "assay:assay:delivery:11", To: "in-progress", SHA: strings.Repeat("c", 40)},
+	}
+	two, bad := eventsFromHistory(pair, ids, "example-org/example")
+	if len(bad) != 0 || len(two) != 2 || two[0].FactID != two[1].FactID || two[1].BriefUUID != mhU11 {
+		t.Fatalf("spellings must share one fact id: %v %+v", bad, two)
+	}
+	if got, _ := ids.compatAlias("delivery/011"); got != "delivery/011" {
+		t.Fatalf("number spellings are binding-only, never normalized: %s", got)
+	}
+	if _, err := ids.compatAlias("assay:other:delivery:11"); err == nil {
+		t.Fatal("another root's spelling must be refused")
+	}
+	// An unbound reference is refused, never minted.
+	if u, err := ids.UUID("delivery/14", mhTime("2026-07-05T00:00:00Z")); !errors.Is(err, errIdentityUnbound) || u != "" {
+		t.Fatalf("unbound brief: %q %v", u, err)
+	}
+
+	// With no milestone data the export bytes are exactly v1.
+	v1dir, v2dir := t.TempDir(), t.TempDir()
+	if _, err := WriteExport(filepath.Join(v1dir, "a"), evs, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteExportV2(filepath.Join(v1dir, "b"), evs, nil, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{exportEventsFile, exportManifest} {
+		a, _ := os.ReadFile(filepath.Join(v1dir, "a", name))
+		b, _ := os.ReadFile(filepath.Join(v1dir, "b", name))
+		if !bytes.Equal(a, b) {
+			t.Fatalf("v1 export changed: %s", name)
+		}
+	}
+	out := filepath.Join(v2dir, "export")
+	if _, err := WriteExportV2(out, evs, recs, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	// A reader that does not support the required semantics refuses before any write.
+	for name, reader := range map[string]readercaps.Observation{
+		"unsupported": mhReader([]string{}, readercaps.Current),
+		"stale":       mhReader([]string{membershipSemantics}, readercaps.Stale),
+	} {
+		facts, members := NewEventStore(), NewMembershipStore()
+		if _, err := ImportExport(out, reader, ids, facts, members); err == nil || len(facts.All()) != 0 || len(members.All()) != 0 {
+			t.Fatalf("%s reader must refuse the whole import before any write: %v", name, err)
+		}
+	}
+
+	// Round trip; the reader without brief 14's binding refuses that line.
+	reader := mhReader([]string{membershipSemantics}, readercaps.Current)
+	facts, members := NewEventStore(), NewMembershipStore()
+	res, err := ImportExport(out, reader, ids, facts, members)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Refused) != 1 || !errors.Is(res.Refused[0], errIdentityUnbound) {
+		t.Fatalf("an unbound subject must be refused as unbound: %v", res.Refused)
+	}
+	if res.Results["added"] != len(evs)-1+len(recs) || len(members.All()) != len(recs) {
+		t.Fatalf("round trip: %+v", res.Results)
+	}
+	for _, r := range members.All() {
+		found := false
+		for _, w := range recs {
+			found = found || bytes.Equal(w.Canonical, r.Canonical)
+		}
+		if !found {
+			t.Fatalf("membership record changed in round trip: %s", r.Canonical)
+		}
+	}
+	again, err := ImportExport(out, reader, ids, facts, members)
+	if err != nil || again.Results["duplicate"] != len(evs)-1+len(recs) || again.Results["added"] != 0 {
+		t.Fatalf("re-import must be duplicates only: %v %+v", err, again)
+	}
+
+	// Counts from the imported data: a period before the first observation,
+	// and a commit where the record was absent, are unknown, never zero.
+	pts, err := MilestoneHistoryCounts(HistoryCountInput{TZ: "UTC", AsOf: mhTime("2026-07-10T12:00:00Z"), Milestones: []string{mhRef}, Membership: members.All(), History: mhHistory(), Identities: ids})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range []string{"2026-06-19 UTC", "2026-06-26 UTC", "2026-07-10 UTC"} {
+		if p := mhPoint(t, pts, label); p.Counts != nil {
+			t.Fatalf("%s must be unknown: %+v", label, p)
+		}
+	}
+	if p := mhPoint(t, pts, "2026-07-09 UTC"); p.Counts == nil || p.Counts.TotalWork != 3 {
+		t.Fatalf("07-09: %+v", p)
+	}
+
+	// A failing line anywhere refuses the import with nothing written.
+	body, err := os.ReadFile(filepath.Join(out, exportEventsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(body), []byte("\n"))
+	var last map[string]any
+	if err := json.Unmarshal(lines[len(lines)-1], &last); err != nil {
+		t.Fatal(err)
+	}
+	last["received_at"] = "2000-01-01T00:00:00Z"
+	lines[len(lines)-1], _ = canonicalJSON(last)
+	tampered := append(bytes.Join(lines, []byte("\n")), '\n')
+	var man map[string]any
+	mb, _ := os.ReadFile(filepath.Join(out, exportManifest))
+	if err := json.Unmarshal(mb, &man); err != nil {
+		t.Fatal(err)
+	}
+	man["digest"] = sha256Tag(tampered)
+	mb, _ = json.Marshal(man)
+	if err := os.WriteFile(filepath.Join(out, exportEventsFile), tampered, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, exportManifest), mb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	facts, members = NewEventStore(), NewMembershipStore()
+	if _, err := ImportExport(out, reader, ids, facts, members); err == nil || len(facts.All()) != 0 || len(members.All()) != 0 {
+		t.Fatalf("a failing line must refuse the import with nothing written: %v facts=%d members=%d", err, len(facts.All()), len(members.All()))
+	}
+}
+
+// regression: milestone-support/12 — the board historian's own log is a fixed
+// point: every row keeps its spelling, so existing fact ids do not change.
+func TestMilestoneHistoryRealLog(t *testing.T) {
+	entries, err := LoadHistory(filepath.Join("..", "docs", "streams", ".history.jsonl"))
+	if err != nil || len(entries) == 0 {
+		t.Skipf("historian log not readable here: %v", err)
+	}
+	owner := mhOwner()
+	ids, err := newBriefIdentities(&owner, mhRoots(), briefBindingsFromTree("..", owner), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if got, err := ids.compatAlias(e.Brief); err != nil || got != e.Brief {
+			t.Fatalf("historian spelling %q projects to %q (%v)", e.Brief, got, err)
+		}
+	}
+	if !reflect.DeepEqual(joinHistoryIdentity(entries, ids), entries) {
+		t.Fatal("no rename source exists: the join must leave the real log unchanged")
+	}
+}
