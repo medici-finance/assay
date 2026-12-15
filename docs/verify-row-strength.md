@@ -113,7 +113,11 @@ is present but yields no path, the result is **COULD-NOT-CHECK**, never a findin
 
 `statusgen verifyrun --brief <path> --fail-first` runs each risk-bearing row twice. The first run
 is on the base, checked out into a temporary worktree, with the same sandbox and `--ci` mode as the
-head run. The second is the ordinary run at head. The default base is the merge-base of HEAD and
+head run. The second is the ordinary run at head. On an admitted run the base rows also get the
+head rows' roster copy in their fresh `HOME` (see "What an admitted row can reach"), so a base row
+that reads the roster (a desk tool, a `statusgen --lint`) is graded on the base code. Before the
+host lane carried the copy, such a row went red at base only because it found no roster, and that
+environmental red counted as an observed base red. The default base is the merge-base of HEAD and
 `origin/main`. Without `--delivering-commit`, `--base <rev>` may name that merge-base and nothing
 else: a branch commit, an older ancestor and an unknown object are all refused. A base that is
 HEAD itself is refused on every arm, so after a merge, when the merge-base IS HEAD, the default
@@ -311,8 +315,11 @@ environment. Each row gets a fresh `HOME` and `TMPDIR` of its own. The `HOME` ho
 a copy of the invoking user's roster cut down to the keys statusgen reads (trusted identities,
 the repository set, product keys) at `.config/assay/roster.env`, so a desk tool or `statusgen`
 in the row loads its trust configuration. No other key, credential or file from the invoking
-home is copied. A container-netns run hands its rows the copy its receipt names instead, and a
-run with no usable roster leaves the `HOME` empty and says so on stderr. The row's environment is
+home is copied. A container-netns run hands its rows the copy its receipt names instead; a
+container-netns run with no roster receipt leaves the `HOME` empty and prints no note, as before.
+A host run with no usable roster (none at the config path, or one the loader refuses) leaves the
+`HOME` empty and says why on stderr (`admitted rows get no roster in their HOME: <why>`). A
+`--fail-first` run's base rows get the same copy as its head rows (see "Fail-first"). The row's environment is
 built from an allow-list: an inherited variable reaches the row only when it is the search path
 (`PATH`), the account and shell names (`USER`, `LOGNAME`, `SHELL`), the bare `CI` flag, a locale
 or terminal setting (`LANG`, `LC_*`, `TERM`, `TZ` and similar), a Go toolchain
