@@ -162,6 +162,9 @@ func TestExpectOverflowNotPass(t *testing.T) {
 	if rule51Class("statusgen --lint", "output is `"+big+"` or more") {
 		t.Error("rule51Class admitted an Expect whose floor overflows")
 	}
+	if rule51Class("statusgen --lint", "exit "+big) {
+		t.Error("rule51Class admitted an Expect whose exit code overflows")
+	}
 }
 
 // regression: S2 (expect-constraint-dropped)
