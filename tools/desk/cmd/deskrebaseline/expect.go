@@ -54,6 +54,8 @@ func (e expectSpec) decidable() bool {
 
 var (
 	expectOutputIsRe = regexp.MustCompile("(?i)output\\s+is\\s+`([^`]*)`")
+	expectOrMoreRe   = regexp.MustCompile(`(?i)^\s+or\s+more\b`)
+	bareCountRe      = regexp.MustCompile(`^\d+$`)
 	expectExitRe     = regexp.MustCompile(`(?i)\bexit(?:\s+code)?\s*=?\s*(\d+)`)
 	expectMinRe      = regexp.MustCompile("(?i)(?:≥|>=|at least)\\s*`?(\\d+)`?")
 	expectCodeSpanRe = regexp.MustCompile("`[^`]*`")
@@ -66,8 +68,16 @@ var (
 // token, not the row's required exit.
 func parseExpect(cell string) expectSpec {
 	spec, rest := expectSpec{}, cell
-	if m := expectOutputIsRe.FindStringSubmatch(cell); m != nil {
-		spec.wantLine = strings.TrimSpace(m[1])
+	if m := expectOutputIsRe.FindStringSubmatchIndex(cell); m != nil {
+		lit := strings.TrimSpace(cell[m[2]:m[3]])
+		// `output is `1` or more` is a floor, as in statusgen (#1702).
+		if bareCountRe.MatchString(lit) && expectOrMoreRe.MatchString(cell[m[1]:]) {
+			n, err := strconv.Atoi(lit)
+			spec.minCount, spec.minSet = n, true
+			spec.invalid = err != nil
+		} else {
+			spec.wantLine = lit
+		}
 		rest = expectOutputIsRe.ReplaceAllString(cell, " ")
 	}
 	exitRest := expectCodeSpanRe.ReplaceAllString(rest, " ")
@@ -79,10 +89,15 @@ func parseExpect(cell string) expectSpec {
 		}
 	}
 	spec.nonZero = !spec.exitFrom && expectNonZeroRe.MatchString(exitRest)
+	// A `≥ N` beside an `output is `M` or more` floor: the stricter (larger) one binds
+	// (statusgen parseExpect). Keeping only the first would let the looser floor pass.
 	if m := expectMinRe.FindStringSubmatch(rest); m != nil {
 		n, err := strconv.Atoi(m[1])
-		spec.minCount, spec.minSet = n, true
-		spec.invalid = spec.invalid || err != nil
+		if err != nil {
+			spec.minSet, spec.invalid = true, true
+		} else if !spec.minSet || n > spec.minCount {
+			spec.minCount, spec.minSet = n, true
+		}
 	}
 	// Containment clauses only add constraints (statusgen parseExpect, #7389).
 	spec.claims, spec.claimsUnreadable = parseOutputClaims(cell)

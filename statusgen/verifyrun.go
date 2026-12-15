@@ -486,6 +486,12 @@ type expectSpec struct {
 	claims           []outputClaim
 	claimsUnreadable bool
 
+	// invalid is set when Expect names a numeric constraint (an exit code or a
+	// count floor) whose number does not fit an int. The constraint cannot be
+	// read, so the row is never decided on what is left of the cell: it is
+	// could-not-run (deskrebaseline's expectSpec.invalid is the mirror).
+	invalid bool
+
 	// proseExit is the cell's first unquoted `exit N`, when it is non-zero and
 	// no leading or marked clause names the required exit (#8389). Such a row
 	// may have meant its command to exit N; the reader can no longer tell, so
@@ -511,6 +517,10 @@ func (e expectSpec) decidable() bool {
 var (
 	// `output is `rc=0`` — the dominant convention in the corpus.
 	expectOutputIsRe = regexp.MustCompile("(?i)output\\s+is\\s+`([^`]*)`")
+	// ` or more` directly after an `output is `N`` span whose literal is a bare
+	// count: the clause is a numeric floor, not an exact line (#1702).
+	expectOrMoreRe = regexp.MustCompile(`(?i)^\s+or\s+more\b`)
+	bareCountRe    = regexp.MustCompile(`^\d+$`)
 	// `exit 0`, `exit=1`, `exit code 2`. Requires the digits to follow
 	// immediately so prose like "its own exit, not pass" does not match. Only
 	// a leading or marked clause counts as the required exit (expectexit.go).
@@ -538,8 +548,18 @@ func parseExpect(expect string) expectSpec {
 	// digit inside the expected output (`output is `rc=2``) can never be
 	// mistaken for an expected exit code.
 	rest := expect
-	if m := expectOutputIsRe.FindStringSubmatch(expect); m != nil {
-		spec.wantLine = strings.TrimSpace(m[1])
+	if m := expectOutputIsRe.FindStringSubmatchIndex(expect); m != nil {
+		lit := strings.TrimSpace(expect[m[2]:m[3]])
+		// `output is `1` or more` states a floor, the same constraint as
+		// `≥ `1``. Reading it as the exact line `1` failed every row whose
+		// count was above the floor (#1702).
+		if bareCountRe.MatchString(lit) && expectOrMoreRe.MatchString(expect[m[1]:]) {
+			n, err := strconv.Atoi(lit)
+			spec.minCount, spec.minSet = n, true
+			spec.invalid = err != nil
+		} else {
+			spec.wantLine = lit
+		}
 		rest = expectOutputIsRe.ReplaceAllString(expect, " ")
 	}
 	// The required PROCESS exit is read only from the UNQUOTED text: backticked
@@ -555,6 +575,8 @@ func parseExpect(expect string) expectSpec {
 	if digits, _, ok := requiredExitMatch(exitRest); ok {
 		if n, err := strconv.Atoi(digits); err == nil {
 			spec.exitCode, spec.exitFrom = n, true
+		} else {
+			spec.invalid = true
 		}
 	}
 	// With no leading or marked clause, the FIRST unquoted `exit N` is the one
@@ -567,8 +589,14 @@ func parseExpect(expect string) expectSpec {
 			spec.proseExit = strings.Join(strings.Fields(m[0]), " ")
 		}
 	}
+	// A `≥ N` beside an `output is `M` or more` floor: both are declared, so
+	// the stricter (larger) one binds. Keeping only the first would let the
+	// looser floor pass a count the other forbids.
 	if m := expectMinRe.FindStringSubmatch(rest); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
+		n, err := strconv.Atoi(m[1])
+		if err != nil {
+			spec.invalid = true
+		} else if !spec.minSet || n > spec.minCount {
 			spec.minCount, spec.minSet = n, true
 		}
 	}
@@ -591,6 +619,11 @@ const exitUndecidedNote = "expect: names %s only in prose, not as a leading or m
 func (e expectSpec) verdict(res runResult) (state, note string) {
 	if res.couldNotRun {
 		return stateCouldNotRun, res.reason
+	}
+	if e.invalid {
+		// A declared number the reader cannot hold is a constraint it cannot
+		// check; deciding the row on the rest of the cell would drop it.
+		return stateCouldNotRun, "Expect names a number too large to read; the row is not decided on the rest of the cell"
 	}
 	// The cell names a non-zero exit only in prose and decides nothing else:
 	// whether the command had to exit with it is unknown, so the row neither

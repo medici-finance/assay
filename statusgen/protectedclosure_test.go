@@ -633,6 +633,38 @@ func TestProtectedMarkerSelectedBoundary(t *testing.T) {
 	}
 }
 
+// regression: C5 (exit overflow read as exit 0)
+// TestProtectedExitOverflow — an original row whose Expect names an exit too
+// large to read owes an exit the reader cannot know, so a `pass exit=0`
+// witness is not credited for it, whatever the rest of the cell decides.
+func TestProtectedExitOverflow(t *testing.T) {
+	verify := strings.Replace(vfVerify, "| 1 | `true` | exit 0 |", "| 1 | `true` | exit 99999999999999999999; output contains `x` |", 1)
+	o := vfDefaults()
+	o.status, o.verified, o.evidence, o.verify = "verified", "2026-08-13 human:alex", "", verify
+	root, _ := vfFixture(t, o)
+	path := vfBrief(root)
+	base := vfRev(t, root, "HEAD")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := verify + "| 3 | `printf supplemental` | exit 0 |\n"
+	delivered := strings.Replace(string(raw), verify, current, 1)
+	if err := os.WriteFile(path, []byte(delivered), 0644); err != nil {
+		t.Fatal(err)
+	}
+	vfCommit(t, root, vfMailWorker)
+	delivery := vfRev(t, root, "HEAD")
+	evidence := "Verification-Table: delivery=" + delivery + " base=" + base + " original=" + base + "\n\n" +
+		strings.ReplaceAll(witnessTableFor(vfRow1, vfRow2), vfSHA, delivery) +
+		"\n| 3 | `printf supplemental` | author-added; execution exit=0 sandbox=unshare; no acceptance credit | sha256:bbbbbbbbbbbb | 2026-08-13 | human:alex @ " + delivery + " |\n"
+	resetReadMemo()
+	_, why := protectedAcceptance(current, evidence, path)
+	if !strings.Contains(why, "original row 1 names a number too large to read (an exit code or a count floor), so the row cannot be decided") {
+		t.Fatalf("protectedAcceptance refusal = %q, want the overflowing exit refused", why)
+	}
+}
+
 // regression: #8389
 func TestProtectedProseExitRefused(t *testing.T) {
 	// The original row names its exit only in prose ("exit 5" is a code the

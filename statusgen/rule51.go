@@ -79,7 +79,7 @@ func rule51Class(command, expect string) bool {
 		return false
 	}
 	e := parseExpect(expect)
-	return e.exitCode == 0 && !e.exitUndecided() && !e.minSet && (e.wantLine == "" || e.wantLine == "LINT: PASS")
+	return !e.invalid && e.exitCode == 0 && !e.exitUndecided() && !e.minSet && (e.wantLine == "" || e.wantLine == "LINT: PASS")
 }
 
 // rule51CommandClass is the command half of rule51Class.
