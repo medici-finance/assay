@@ -18,10 +18,12 @@ import (
 // reader, never duplicates forge custody or accepts a caller-supplied receipt.
 // It returns the attestation line, the brief to read and, for a version-2
 // (cross-repository) receipt, the admitted deliverable home the rows must run
-// in; a version-1 or unadmitted run returns no home.
-func verifierAdmission(root, brief string) (string, string, string, string, error) {
+// in; a version-1 or unadmitted run returns no home. The last value is the
+// admission receipt itself, from which a cross-repository acceptance plan
+// takes its binding (transitioncrossrepo.go); nil for an unadmitted run.
+func verifierAdmission(root, brief string) (string, string, string, string, []byte, error) {
 	if !verifierAdmissionMarked(root) {
-		return "", brief, "", "", nil
+		return "", brief, "", "", nil, nil
 	}
 	out, err := exec.Command("deskdispatch", "--check-verifier", "--root", root, "--brief", brief).Output()
 	if err != nil {
@@ -29,17 +31,17 @@ func verifierAdmission(root, brief string) (string, string, string, string, erro
 		if exit, ok := err.(*exec.ExitError); ok {
 			detail = strings.TrimSpace(string(exit.Stderr))
 		}
-		return "", "", "", "", fmt.Errorf("pre-work verifier admission failed; no Verify rows executed: %w: %s", err, detail)
+		return "", "", "", "", nil, fmt.Errorf("pre-work verifier admission failed; no Verify rows executed: %w: %s", err, detail)
 	}
 	line, path, home, err := verifierAdmissionReceipt(out, brief)
 	if err != nil {
-		return "", "", "", "", err
+		return "", "", "", "", nil, err
 	}
 	npm, err := verifierNpmStagingLine(out)
 	if err != nil {
-		return "", "", "", "", err
+		return "", "", "", "", nil, err
 	}
-	return line, path, home, npm, nil
+	return line, path, home, npm, out, nil
 }
 
 // npmStagingPrefix opens the witness line an admitted run with an npm staging

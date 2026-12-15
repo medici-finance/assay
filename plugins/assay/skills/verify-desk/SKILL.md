@@ -344,8 +344,13 @@ table, preserving every unamended Command and Expect and marking supplemental ro
 source, exact table, changes and witness commands before appending the bracket.
 `deskdispatch --check-verifier` runs only on the dispatch host; checking on another
 runtime still refuses `environment changed since admission: runtime`. Never re-admit
-inside the runner. `--in-container`, `--check` and cross-repository admission with the
-record stay refused. Protected container execution requires explicit `--root` and
+inside the runner. Under cross-repository transition admission (a version-2 binding),
+cross-repository admission may carry the record on the host and in the bracket: the plan comes from the tracking
+checkout, clean at the bound tracking commit and holding the bound brief bytes before and
+after planning; the approval is read from the binding's tracking repository (an `origin`
+naming another repository refuses before any forge read); the rows run in the deliverable
+home. `--in-container` and `--check` with the record still refuse, as does `--fail-first`
+under cross-repository admission. Protected container execution requires explicit `--root` and
 refuses `--fail-first`: baseline history is outside the bound plan; keep baseline
 qualification on the host. Credit is unchanged: `credit=credited` only, never digest match
 alone. Independent whole-table verification and human closure gates remain required.

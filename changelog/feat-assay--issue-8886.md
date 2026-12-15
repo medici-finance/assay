@@ -1,0 +1,3 @@
+### Fixed
+- `statusgen` no longer counts a pull request merged into a branch other than the repository's default branch (a stacking branch) as delivered. Such a merge flipped board rows to implemented for work that never reached `main`. Reconcile, `--backfill` and the done-path autoflip now credit only merges into the default branch, and a merged pull request whose base branch the forge does not report makes the pull list could-not-check.
+- `deskclose` superseded/review-request lanes and the `scanloop` intake repair handoff no longer accept a pull request merged into a side branch as the landed work.

@@ -66,10 +66,24 @@ func gitlabAllPulls(r deskreadReader, repo string) ([]ghPull, bool, string) {
 				return nil, false, fmt.Sprintf("%s: could-not-check: the list stopped at its %d-page bound, so it is not provably complete", what, e.PageCap)
 			}
 			src := deskreadModelFlipSource{r: r}
+			// The default branch is read once, and only when a change merged:
+			// a merge counts only into it (defaultBranchMerge, #8886).
+			defaultBranch := ""
+			for _, c := range *e.Changes {
+				if c.State == "MERGED" {
+					db, derr := r.readRepoKind("default-branch", repo)
+					if derr != nil {
+						return nil, false, derr.Error()
+					}
+					defaultBranch = db.DefaultBranch
+					break
+				}
+			}
 			pulls := make([]ghPull, 0, len(*e.Changes))
 			for _, c := range *e.Changes {
 				p := ghPull{Number: c.Number, Body: c.Body}
 				p.Head.SHA, p.Head.Ref = c.HeadSHA, c.HeadRef
+				p.Base.Ref, p.Base.Repo.DefaultBranch = c.BaseRef, defaultBranch
 				_, trailer := singleBriefTrailer(c.Body)
 				switch c.State {
 				case "MERGED":
@@ -93,7 +107,11 @@ func gitlabAllPulls(r deskreadReader, repo string) ([]ghPull, bool, string) {
 				}
 				pulls = append(pulls, p)
 			}
-			return pulls, true, ""
+			kept, why := admitPulls(pulls)
+			if why != "" {
+				return nil, false, fmt.Sprintf("%s: could-not-check: %s", what, why)
+			}
+			return kept, true, ""
 		}
 	}
 	if err != nil {

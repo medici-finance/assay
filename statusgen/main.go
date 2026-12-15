@@ -575,6 +575,10 @@ func run(root, mode string, budget []string, changed []string, scope string) int
 	// tree-only. Declared source: statusgen/verifiedrunneragree.go.
 	notices = append(notices, verifiedRunnerDisagreementNotices(checkStreams)...)
 	problems = append(problems, verifySectionProblems(checkStreams)...)
+	// A pull request that edits a delivered brief's Verify table must carry an
+	// acceptance transition (#7870). Inert outside a pull_request event; reads
+	// the merge-base board, never the working tree's rows.
+	problems = append(problems, verifyEditGuardProblems(root)...)
 	// An unterminated `<!--` in a Verify or Evidence section (#1939): the row
 	// parsers read past it, a rendered page may hide everything after it, so it
 	// is a PROBLEM rather than a silent disagreement between the two views.

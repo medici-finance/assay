@@ -195,3 +195,68 @@ func TestManifestJSONEmitsHookAttrsWhenURLSet(t *testing.T) {
 		t.Fatalf("hook_attributes.active = %v, want the defaulted false", hook["active"])
 	}
 }
+
+// regression: #8893
+// TestManifestActionsVarsRead pins #8893: the verifier reads a repository Actions variable,
+// which needs actions_variables:read. The family-tier verifier App and the team-tier `-act`
+// App (the one the verifier binds to) carry it, read-only; no other family role gains it, and
+// no App in either tier ever requests actions_variables:write.
+func TestManifestActionsVarsRead(t *testing.T) {
+	const want, never = "actions_variables:read", "actions_variables:write"
+
+	family, err := TierManifests("family", "assay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range family {
+		has := containsPerm(spec.Permissions, want)
+		if spec.Roles[0] == "verifier" && !has {
+			t.Fatalf("family verifier App %s lacks %s", spec.Name, want)
+		}
+		if spec.Roles[0] != "verifier" && has {
+			t.Fatalf("family %s App %s carries %s; only the verifier needs it", spec.Roles[0], spec.Name, want)
+		}
+	}
+
+	team, err := TierManifests("team", "assay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var act *AppSpec
+	for i := range team {
+		if !team[i].ReadOnly && containsPerm(team[i].Roles, "verifier") {
+			act = &team[i]
+		}
+	}
+	if act == nil || act.Name != "assay-act" {
+		t.Fatalf("no team-tier acting App bound to the verifier role: %+v", team)
+	}
+	if !containsPerm(act.Permissions, want) {
+		t.Fatalf("team App %s (bound to verifier) lacks %s", act.Name, want)
+	}
+
+	// The rendered manifest JSON is what GitHub receives: check the level there too.
+	for _, spec := range append(append([]AppSpec(nil), family...), team...) {
+		if containsPerm(spec.Permissions, never) {
+			t.Fatalf("App %s requests %s; variables are read-only", spec.Name, never)
+		}
+		raw, err := BuildManifestJSON(spec, "http://127.0.0.1:41873/callback")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m struct {
+			Perms map[string]string `json:"default_permissions"`
+		}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		if lvl, ok := m.Perms["actions_variables"]; ok && lvl != "read" {
+			t.Fatalf("App %s manifest posts actions_variables: %s, want read", spec.Name, lvl)
+		}
+		if spec.Name == "assay-verifier-app" || spec.Name == "assay-act" {
+			if m.Perms["actions_variables"] != "read" {
+				t.Fatalf("App %s manifest JSON lacks actions_variables: read: %s", spec.Name, raw)
+			}
+		}
+	}
+}
