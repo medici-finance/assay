@@ -93,6 +93,7 @@ const (
 	baseGreen       = "green"
 	baseUnproven    = "unproven"
 	baseNotSelected = "not-selected"
+	// baseAbsent (failfirst_absent.go) is red by proof, not by a run.
 )
 
 // witnessCellBase is the Base column's position in a fail-first witness row:
@@ -107,7 +108,7 @@ const witnessHeaderFailFirst = "| # | Command | Result | Output | Date | Runner 
 // failFirst is one row's base-run record.
 type failFirst struct {
 	Base         string // short base SHA, "" when the row was not run at base
-	State        string // red | green | unproven | not-selected
+	State        string // red | green | absent | unproven | not-selected
 	Head         string // the head tree token the same witness row ran on
 	Exit         int    // base exit code, -1 when nothing ran
 	Delivering   string // short delivering commit SHA, "" when none was recorded
@@ -116,7 +117,7 @@ type failFirst struct {
 }
 
 // failFirstCellRe reads a Base cell back.
-var failFirstCellRe = regexp.MustCompile(`\bbase=([0-9a-f]{7,40}|-)\s+(red|green|unproven|not-selected)\b(?:\s+rc=(-|\d+))?(?:\s*·\s*head=([^\s|]+))?`)
+var failFirstCellRe = regexp.MustCompile(`\bbase=([0-9a-f]{7,40}|-)\s+(red|green|absent|unproven|not-selected)\b(?:\s+rc=(-|\d+))?(?:\s*·\s*head=([^\s|]+))?`)
 
 // deliveringCellRe reads the delivering commit a Base cell records after its
 // head token.
@@ -163,7 +164,7 @@ func failFirstOf(text string) (failFirst, bool) {
 	}
 	if strings.Contains(cells[witnessCellBase], "delivering=") {
 		d := deliveringCellRe.FindStringSubmatch(cells[witnessCellBase])
-		if d == nil || (f.State != baseRed && f.State != baseGreen) || strings.Count(cells[witnessCellBase], "delivering=") != 1 {
+		if d == nil || (f.State != baseRed && f.State != baseGreen && f.State != baseAbsent) || strings.Count(cells[witnessCellBase], "delivering=") != 1 {
 			return failFirst{}, false
 		}
 		f.Delivering = d[1]
@@ -612,7 +613,9 @@ func runFailFirstBase(plan shellPlan, sandbox, root, base string, rows []verifyR
 	}
 	out := map[string]failFirst{}
 	var sel []verifyRow
+	cmdOf := map[string]string{}
 	for _, r := range rows {
+		cmdOf[r.ID] = r.Command
 		out[r.ID] = failFirst{State: baseNotSelected, Exit: -1}
 		if risky[r.ID] {
 			sel = append(sel, r)
@@ -654,6 +657,11 @@ func runFailFirstBase(plan shellPlan, sandbox, root, base string, rows []verifyR
 			f.State = baseRed
 		default:
 			f.State = baseUnproven
+			// #7516: a row whose pass needs the PASS line of a test the base
+			// tree does not name cannot pass there, whatever stopped it running.
+			if absentAtBase(root, base, cmdOf[w.ID]) {
+				f.State = baseAbsent
+			}
 		}
 		if retained != nil && (f.State == baseRed || f.State == baseGreen) {
 			if record, ok := retained.rows[w.ID]; ok {
@@ -699,6 +707,8 @@ func foldFailFirst(ws []witness, ff map[string]failFirst, risky map[string]bool,
 			}
 		case f.State == baseRed:
 			fmt.Fprintf(stdout, "row %s: fail-first — red at base %s, %s at head\n", w.ID, f.Base, w.State)
+		case f.State == baseAbsent:
+			fmt.Fprintf(stdout, "row %s: fail-first — absent at base %s: the row could not run there, but it needs the PASS line of a test that base does not name, so it cannot pass there; %s at head\n", w.ID, f.Base, w.State)
 		}
 	}
 	return worst

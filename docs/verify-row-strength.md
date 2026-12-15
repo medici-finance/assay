@@ -151,6 +151,17 @@ The base states are:
 - **`red`**: the row failed at base. This is what a row that discriminates looks like.
 - **`green`**: the row passed at base. If it also passes at head, it is **non-discriminating**:
   it passes with or without the change.
+- **`absent`**: the row could not run at base, but it cannot pass there either: its command needs
+  the `--- PASS: <name>` line of a Go test that no `.go` file at base names and some `.go` file at
+  HEAD does. The gate treats it as red, and the base-binding checks below still apply. The runner
+  records it only for a row that would otherwise be `unproven`, and only when the command has this
+  shape: every operator is `&&`, and every simple command is a `NAME=$(mktemp)` assignment, a
+  relative `cd` inside the tree, `trap 'rm -f "$NAME"' 0`, a `go test` whose single redirect
+  writes that file (no `-exec`, `-toolexec`, `-C`, `-modfile` or `-overlay`, no package outside
+  the tree), or a grep. One grep has no options but `-F`, `-q`, `-s`, `-e` and `--`, the single
+  pattern `--- PASS: <name>` (an optional trailing space) and that file as its only operand. Any
+  other command, operator, redirect or expansion leaves the row `unproven`. The cell carries no
+  `rc=`: no exit code proved it.
 - **`unproven`**: the row could not run at base.
 - **`not-selected`**: the row is not risk-bearing, or `--ci` skips it, and it was not run at base.
 

@@ -2692,7 +2692,7 @@ Flags:
                     the base out into a temporary worktree and run each
                     RISK-BEARING row there (brief-wide risk yes, or a
                     risk-bearing|live|mutating|end-to-end row tag). The witness
-                    table gains a Base column, ` + "`base=<sha> red|green|unproven · head=<sha>`" + `;
+                    table gains a Base column, ` + "`base=<sha> red|green|absent|unproven · head=<sha>`" + `;
                     a risk-bearing row green at base and passing at head is
                     non-discriminating and folds the exit code to 1. The lint
                     refuses a new closure whose risk-bearing row has no such
@@ -3555,7 +3555,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 		for id, f := range ff {
-			if delivering != "" && (f.State == baseRed || f.State == baseGreen) {
+			if delivering != "" && (f.State == baseRed || f.State == baseGreen || f.State == baseAbsent) {
 				f.Delivering = ffShort(delivering)
 				ff[id] = f
 			}
