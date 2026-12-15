@@ -1,0 +1,16 @@
+{
+  "brief": "desktools-v2/23",
+  "path": "docs/streams/desktools-v2/brief-23-migrate-deskfleet-to-cobra-and-viper.md",
+  "commit": "aefab8ac8ebbf2df1f100eab135f89740b64be84",
+  "sha": "3cc6967ba3da",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#4721",
+      "group": 1,
+      "want": "flip",
+      "note": "2026-12-03 instance: prose naming a past hold or a mutation"
+    }
+  ]
+}
