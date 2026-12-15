@@ -2,6 +2,7 @@ package main
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -42,6 +43,10 @@ type expectSpec struct {
 	// claims / claimsUnreadable: the output-containment clauses (expectcontains.go, #7389).
 	claims           []outputClaim
 	claimsUnreadable bool
+	// cncExits: the exits the Expect declares its command returns when it could not check
+	// (`exit 0; exit 4 (could-not-check) when …`, statusgen expectexit.go). A probe that
+	// returns one is could-not-run, never a changed result.
+	cncExits []int
 }
 
 // decidable reports whether the Expect names a constraint the judge can check (statusgen's
@@ -88,6 +93,11 @@ func parseExpect(cell string) expectSpec {
 			spec.invalid = true
 		}
 	}
+	if spec.exitFrom {
+		codes, invalid := declaredCNCExits(exitRest)
+		spec.cncExits = codes
+		spec.invalid = spec.invalid || invalid
+	}
 	spec.nonZero = !spec.exitFrom && expectNonZeroRe.MatchString(exitRest)
 	// A `≥ N` beside an `output is `M` or more` floor: the stricter (larger) one binds
 	// (statusgen parseExpect). Keeping only the first would let the looser floor pass.
@@ -113,6 +123,47 @@ var (
 
 const expectExitTrim = " \t\r\n*_().,:"
 
+// expectCNCExitRe and expectCNCLeadTrim mirror statusgen's could-not-check exit clause
+// (expectexit.go): a clause that begins `exit N (could-not-check)`.
+var expectCNCExitRe = regexp.MustCompile(`(?i)^exit(?:\s+code)?\s*=?\s*(\d+)[*_]*\s*\(\s*could[- ]not[- ]check\s*\)`)
+
+const expectCNCLeadTrim = " \t\r\n*_"
+
+// cncExitClause mirrors statusgen's: text begins with a could-not-check clause for a
+// non-zero exit.
+func cncExitClause(text string) (string, bool) {
+	m := expectCNCExitRe.FindStringSubmatch(strings.TrimLeft(text, expectCNCLeadTrim))
+	if m == nil || strings.TrimLeft(m[1], "0") == "" {
+		return "", false
+	}
+	return m[1], true
+}
+
+// declaredCNCExits mirrors statusgen's: each could-not-check exit the clauses of text
+// declare. A code too large to read sets invalid.
+func declaredCNCExits(text string) (codes []int, invalid bool) {
+	rest := text
+	for {
+		cut, width := len(rest), 0
+		for _, brk := range expectClauseBreaks {
+			if i := strings.Index(rest, brk); i >= 0 && i < cut {
+				cut, width = i, len(brk)
+			}
+		}
+		if digits, ok := cncExitClause(rest[:cut]); ok {
+			if n, err := strconv.Atoi(digits); err != nil {
+				invalid = true
+			} else {
+				codes = append(codes, n)
+			}
+		}
+		if width == 0 {
+			return codes, invalid
+		}
+		rest = rest[cut+width:]
+	}
+}
+
 // requiredExit mirrors statusgen's requiredExitMatch (#8389): only a leading
 // clause (the cell begins `exit N`) or a marked clause (a clause that is `exit N`
 // and nothing else) sets the required exit. An `exit N` in the prose names a code
@@ -120,7 +171,10 @@ const expectExitTrim = " \t\r\n*_().,:"
 func requiredExit(text string) (string, bool) {
 	lead := strings.TrimLeft(text, expectExitTrim)
 	if m := expectExitRe.FindStringSubmatchIndex(lead); m != nil && m[0] == 0 {
-		return lead[m[2]:m[3]], true
+		// A cell that begins with a declared could-not-check exit does not require it.
+		if _, cnc := cncExitClause(lead); !cnc {
+			return lead[m[2]:m[3]], true
+		}
 	}
 	rest := text
 	for {
@@ -144,6 +198,11 @@ func requiredExit(text string) (string, bool) {
 // a run against an Expect with nothing checkable is undecided whatever it returned.
 func (e expectSpec) judge(ran bool, rc int, out string) judgement {
 	if !ran {
+		return judgeCouldNotRun
+	}
+	// A declared could-not-check exit: the command reported it did not look (statusgen
+	// verdict). Never a changed result, never a pass.
+	if rc != e.exitCode && slices.Contains(e.cncExits, rc) {
 		return judgeCouldNotRun
 	}
 	for _, c := range e.claims {
