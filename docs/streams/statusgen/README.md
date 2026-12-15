@@ -83,6 +83,7 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 47 | [Hold the start: refuse to begin a gated brief whose design record or ruling is missing](brief-47-hold-the-start-refuse-to-begin-a-gated-brief-whose-design-record-or-ruling-is-missing.md) | 1 | M | todo | — | — |
 | 48 | [Enforce the incident object and its postmortem gate in the register lint](brief-48-enforce-the-incident-object-and-its-postmortem-gate-in-the-register-lint.md) | 1 | M | todo | — | — |
 | 49 | [Read the latest Verify run as data at the verified flip, with a two-direction regression corpus](brief-49-run-scoped-flip-reader.md) | 1 | L | implemented | — | — |
+| 50 | [Declared, path-checked row inputs for admitted verify rows](brief-50-declared-path-checked-row-inputs-for-admitted-verify-rows.md) | 1 | L | todo | — | — |
 | 51 | [Qualify future evidence for the delivered read-through coordinator](brief-51-prospective-acceptance-for-the-read-through-coordinator.md) | 1 | L | todo | — | — |
 <!-- statusgen:briefs:end -->
 
