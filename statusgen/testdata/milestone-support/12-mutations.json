@@ -15,7 +15,7 @@
       "name": "trajectory-by-alias",
       "target": "statusgen/milestonehistory.go",
       "old": "out[uuid] = append(out[uuid], e) // trajectory-key",
-      "new": "out[e.Brief] = append(out[e.Brief], e) // trajectory-key",
+      "new": "_ = uuid\n\t\tout[e.Brief] = append(out[e.Brief], e) // trajectory-key",
       "module": "statusgen",
       "package": ".",
       "test": "TestMilestoneHistory"
