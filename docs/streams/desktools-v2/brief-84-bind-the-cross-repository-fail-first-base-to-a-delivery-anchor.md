@@ -20,7 +20,7 @@ sources:
   - "#5544 — the issue: cross-repository fail-first refused on both lanes; the driver's direction comment (https://github.com/medici-finance/assay/issues/5544#issuecomment-7702575603) asks for a delivery anchor in the version 2 receipt, brief and spec first"
   - "#5550 — merged under ruling A on #5544: the exact deliverable merge-base rule this brief keeps for pre-merge runs"
   - "#2721 (open) — fail-first base: identify the delivering change, not just an ancestor of the merge-base"
-  - "docs/streams/decisions/DR-delivery-anchor.md — the design record this brief cites; drafted unratified in the same pull request"
+  - "docs/streams/decisions/DR-delivery-anchor.md — the design record this brief cites; added in the same pull request and ratified as drafted on #8940"
   - "docs/streams/desktools-v2/brief-83-admit-acceptance-transitions-for-cross-repository-briefs.md and docs/streams/decisions/DR-crossrepo-transition.md — the version 2 binding fields and the accepted residual that the tracking delivery coordinate is not related to a deliverable commit"
   - docs/verify-row-strength.md (the cross-repository paragraph and the Base cell rules)
   - docs/container-baseline-history.md (the version 2 history-pack paragraph)
@@ -73,7 +73,7 @@ The direction comment on #5544 chose option 1. It does not name this brief or th
 
 ### Design approval required
 
-Option 1 requires the design record `DR-delivery-anchor`, drafted unratified in the pull request that adds this brief, and the driver's ratification of its content before this brief moves to `in-progress`.
+Option 1 requires the design record `DR-delivery-anchor`, added in the pull request that adds this brief, and the driver's ratification of its content before this brief moves to `in-progress`. The driver ratified it as drafted on #8940.
 
 - **What the record states.** The anchor field and its source of truth; how runner and gate derive the base; the fail-closed cases; that `--delivering-commit` on a version 2 run must equal the anchor; that the pre-merge exact merge-base rule is unchanged; and that a version 2 receipt without the anchor is refused for risk-bearing rows.
 - **How it is approved.** The decision issue is #8940 (`decision-issue:` above). Its body carries the record's marker, `<!-- decision-gate: DR-delivery-anchor -->`; the decision-gate hold reads this brief's own ruling only from a comment on that issue, and only when the body also carries this brief's marker, `<!-- decision-gate: desktools-v2/84 -->`. The driver comments from the driver's own account on #8940, naming `DR-delivery-anchor` and `desktools-v2/84`. The record's `ruling:` and this brief's `ruling:` then link that comment, and `decided-by` names the driver.
