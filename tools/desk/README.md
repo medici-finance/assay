@@ -7398,6 +7398,8 @@ the worktree all land in `--repo`. The prompt tells the worker to carry the exac
 The flag is refused (exit 5, before anything durable) in each of these cases:
 - `--repo` is missing;
 - no tracking alias is named;
+- a brief key is supplied without an explicit file and `--claim-root` is missing or names
+  the same checkout as `--root`.
 - the brief declares `deliverable_repo`/`homed-in`, since an explicit deliverable is never
   overridden;
 - `--repo` is unregistered;

@@ -172,6 +172,7 @@ var statusKeyedLintRules = []statusKeyedLintRule{
 // reading a `.Status` that is NOT a brief row's Status cell, with the reason.
 var statusKeyedNotRows = map[string]string{
 	"requirementRegisterProblems": "reads a requirement-register entry's own status field, never a brief row",
+	"verifyEditGuardProblems":     "reads brief rows only from the pull request's merge-base README, which a reconcile Status write cannot change",
 }
 
 // problems evaluates every registered rule over the whole board, in registry

@@ -34,6 +34,7 @@ func mergedPull(n int, ref, body string) map[string]any {
 		"number": n, "state": "closed", "body": body,
 		"merged_at": "2026-10-01T00:00:00Z", "merge_commit_sha": strings.Repeat("a", 40),
 		"head": map[string]any{"sha": strings.Repeat("b", 40), "ref": ref},
+		"base": map[string]any{"ref": "main", "repo": map[string]any{"default_branch": "main"}},
 	}
 }
 

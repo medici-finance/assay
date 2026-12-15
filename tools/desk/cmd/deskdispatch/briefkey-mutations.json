@@ -126,6 +126,30 @@
       "file": "cmd/deskdispatch/briefadmission.go",
       "old": "lookup.root, lookup.claimRoot = p.dl.trackingRoot, \"\"",
       "new": "lookup = o"
+    },
+    {
+      "name": "Only explicit paths select the canonical record for split delivery",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "id != \"\" && (o.brief != \"\" || split)",
+      "new": "id != \"\" && o.brief != \"\""
+    },
+    {
+      "name": "The later gate lookup replaces the tracking brief with a delivery copy",
+      "file": "cmd/deskdispatch/dispatch.go",
+      "old": "!plan.gateHuman && plan.keyBrief == \"\" && strings.TrimSpace(o.brief) == \"\"",
+      "new": "!plan.gateHuman && strings.TrimSpace(o.brief) == \"\""
+    },
+    {
+      "name": "The delivery checkout can stand in for a separate tracking root",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "os.SameFile(tracking, delivery)",
+      "new": "tracking == nil || delivery == nil"
+    },
+    {
+      "name": "An unpublished home alias suppresses the tracking root check",
+      "file": "cmd/deskdispatch/briefadmission.go",
+      "old": "o.brief == \"\" && p.dl.crossRepoBrief",
+      "new": "o.brief == \"\" && p.dl.crossRepo(o.root)"
     }
   ]
 }

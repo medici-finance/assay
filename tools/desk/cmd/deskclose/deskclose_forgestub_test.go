@@ -44,6 +44,9 @@ type stubPullWire struct {
 		Type  string `json:"type"`
 	} `json:"user"`
 	Labels []struct{ Name string } `json:"labels"`
+	Base   struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
 }
 
 type stubCommentWire struct {
@@ -223,6 +226,9 @@ func (s *stubRemote) IssueTrustEvents(fr deskkit.ForgeRepo, n int) (*deskkit.Tru
 	return tp, nil
 }
 
+// RepoDefaultBranch answers "main" for every stub repository.
+func (s *stubRemote) RepoDefaultBranch(deskkit.ForgeRepo) (string, error) { return "main", nil }
+
 func (s *stubRemote) GetPullRequest(fr deskkit.ForgeRepo, n int) (*deskkit.PullRequest, error) {
 	// A change read is kind-implied: there is no ambiguity to resolve, so the change fixture
 	// wins wherever a project registers one under the separate-sequence key.
@@ -243,8 +249,11 @@ func (s *stubRemote) GetPullRequest(fr deskkit.ForgeRepo, n int) (*deskkit.PullR
 	for _, l := range w.Labels {
 		labels = append(labels, l.Name)
 	}
+	if w.Base.Ref == "" {
+		w.Base.Ref = "main" // a fixture that names no base merged into the default branch (#8886)
+	}
 	return &deskkit.PullRequest{
-		Number: w.Number, Title: w.Title, State: w.State, Merged: w.Merged, Draft: w.Draft,
+		Number: w.Number, Title: w.Title, State: w.State, Merged: w.Merged, Draft: w.Draft, BaseRef: w.Base.Ref,
 		Author: deskkit.Account{Login: stubRenderLogin(w.User.Login, w.User.Type), ID: w.User.ID},
 		Labels: labels,
 	}, nil

@@ -73,12 +73,14 @@ flag is accepted and changes nothing. `--kind issue` is refused (exit 5): an iss
   nothing there to change).
 - The `## Verify`-table detection (condition 1's first bullet) starts from the diff text:
   `verifyDiff` in `tools/desk/cmd/deskpathguard/verifysection.go` reads each hunk's heading
-  context. An edit it cannot place in or out of the section is settled by `resolveBriefs` in
-  `verifycomparison.go`, which reads the brief at the change's base and head commits and
-  clears it only when the whole `## Verify` section text is identical at both, so a Shell or
-  Env cell edit still counts. An unreadable file or table stays protected, and each compared
-  brief prints a `verify-comparison:` line with its outcome. The lower layer is verify-desk's
-  merge-base re-derivation, next.
+  context. Before listing files, the check reads the base and head commit IDs once. When
+  a mixed change needs a comparison, `resolveBriefs` in `verifycomparison.go` reads the IDs
+  again after the diff. These two reads cover all uncertain briefs. If either ID changed
+  or could not be read, those briefs stay protected without any file reads. Otherwise,
+  the check reads each brief at both commits and clears it only when the whole `## Verify`
+  section text is identical, so a Shell or Env cell edit still counts. An unreadable file
+  or table stays protected. Each compared brief prints a `verify-comparison:` line
+  with its outcome. The next section covers verify-desk's merge-base re-derivation.
 
 ## The re-derivation step (verify-desk)
 
@@ -195,6 +197,31 @@ The immutable-delivery rule above remains the default. A versioned brief may opt
 into later, separately landed command or Expect corrections. This is a new human act,
 not an authority inferred from merging a source edit, incrementing `version:`, a
 label, a local record, an APPROVED review, or a bot relaying a person's words.
+
+On a pull request, `statusgen --lint` refuses an edit to the Verify section of a
+brief the board shows `implemented`, `verified` or `done` at the merge-base unless
+the edit is declared as a transition (#7870). A declared transition raises the
+brief-v2 `version:` by exactly one, and the pull request body carries the decision
+issue's marker line for that brief, `<!-- acceptance-transition: <brief path> -->`.
+An edit that returns the section byte-for-byte, with `version:` equal, to the
+accepted state passes without one. The accepted state is the latest delivery (a
+row demoted and delivered again anchors on the re-delivery) or the last link; the
+state before the latest link also passes, so a declined link can be backed out.
+Whether a link was approved is a forge fact this check cannot see, so after a
+single link the delivered table is still reachable this way; the post-merge checks
+below judge it. A return two or more links back is refused. The check is keyed on
+the board row, not the path: a pull request that adds, removes or moves a
+delivered row's brief file is refused, except an approved archive move of an
+unchanged file (the same blob) to the stream's `done/` directory or to
+`docs/archive/<stream>/`, alone or with the whole stream. A move that also edits the
+file is refused. An archived brief's Verify table is guarded like any other, with
+the same round trip anchored on its archive move, and the row's status is read
+from the live or the archived stream README, whichever shows it delivered. Non-regular brief files
+fail closed. The check reads the pull request event and the merge-base history.
+It fails closed when either cannot be read, so the lint job needs full history
+(`fetch-depth: 0`). Outside a pull request it does nothing. Passing it does not
+approve anything. The human approval names the merged amendment commit, so it
+follows the merge, and the post-merge checks below still require it.
 
 A later decision-register rule is not such a correction, and it needs no transition.
 Ruling A (https://github.com/medici-finance/assay/issues/8653#issuecomment-7624728329): a brief's acceptance is its delivered Verify table plus the decision-register rules in force at verification.
@@ -382,8 +409,18 @@ execution requires explicit `--root` and refuses `--fail-first`: the receipt bin
 the head plan, not baseline history. Keep baseline qualification on the host. Credit is unchanged:
 `credit=credited` only, never a matching bracket digest alone.
 
-Execution with `--acceptance-record` and `--in-container`, `--check` or cross-repository
-admission remains unsupported and refuses. The fenced runner gains no network access.
+Under cross-repository transition admission (a version-2 binding), cross-repository
+admission may carry an acceptance record on the host and in the bracket. Every coordinate
+resolves in the tracking repository. The plan is computed from the tracking checkout, which
+must be clean at the binding's tracking commit and hold the bound brief bytes before and
+after planning. The approval, and any Evidence-Repair approval, is read from the binding's
+tracking repository; a tracking `origin` naming another repository refuses before any forge
+read. The rows run in the deliverable home at the bound source. A version-2 receipt's
+acceptance member also carries the tracking commit and brief digest, each equal to the
+binding's; the container refuses a member whose values differ, and close re-plans both.
+Source acceptance is refused for a version-2 receipt. Execution with `--acceptance-record`
+and `--in-container` or `--check` still refuses, as does `--fail-first` under
+cross-repository admission. The fenced runner gains no network access.
 Row retirement, class and shell changes, row add/delete/renumber, supplemental amendment
 or promotion, and table-layout migrations other than the `Env`-column addition of an
 ordered `Env` link remain unsupported. Human closure gates, independent review and release/pin
