@@ -7,7 +7,7 @@ why: >-
   map of named checkouts) is recorded could-not-run on every attempt. Several briefs are held this
   way, and each re-verify spends a strong-tier verifier run to learn nothing new. Today the only
   ways in are commit ids, one replay file and service names. This adds one reviewed channel: the
-  row declares each name it needs, from one allow-listed namespace that no tool in this repository reads today, and the run
+  row declares each name it needs, from one allow-listed namespace that no Go source or `.sh` script in this repository reads today, and the run
   passes a value only after checking that it is a real path inside a root the operator named.
   Nothing a row did not declare, no name outside the namespace, and no free-form string gets in.
 wave: 1
