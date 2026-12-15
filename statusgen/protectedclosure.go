@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 const stateAuthorAdded = "author-added"
@@ -251,8 +253,15 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		// remains owed. Output assertions retain the ordinary witness contract:
 		// the committed verifier record and its output hash need independent review.
 		if len(cells) > 0 && witnessStateOf(latest) == statePass {
+			spec := parseExpect(row.Expect)
+			if spec.invalid {
+				return refuse("original row " + row.ID + " names a number too large to read (an exit code or a count floor), so the row cannot be decided and a pass witness cannot be credited")
+			}
+			if spec.exitUndecided() {
+				return refuse("original row " + row.ID + " names its exit only in prose, so its owed exit is undecided and a pass witness cannot be credited")
+			}
 			exit := witnessResultRe.FindStringSubmatch(cells[witnessCellResult])
-			if len(exit) != 2 || exit[1] != fmt.Sprint(parseExpect(row.Expect).exitCode) {
+			if len(exit) != 2 || exit[1] != fmt.Sprint(spec.exitCode) {
 				return refuse("original row " + row.ID + " witness exit contradicts the original Expect")
 			}
 		}
@@ -444,25 +453,31 @@ func protectedClosureScoped(streams []*Stream, scope *forkProvenanceScope) (prob
 // acceptanceChanges describes the exact approved columns from authenticated
 // snapshots. It is output only: neither descriptors nor witnesses can supply it.
 func acceptanceChanges(original, effective string, revisions map[string]string) string {
-	old := map[string]verifyRow{}
-	for _, row := range briefVerifyRows(original) {
+	// The execution projection drops Env. Compare compiled cells directly
+	// so separate links on the same row yield one net receipt.
+	old := map[string]briefdoc.VerificationRow{}
+	for _, row := range briefdoc.CompileVerification(original) {
 		old[row.ID] = row
 	}
 	var changes []string
-	for _, row := range briefVerifyRows(effective) {
+	for _, row := range briefdoc.CompileVerification(effective) {
 		if revisions[row.ID] == "" {
 			continue
 		}
-		column := "Command"
-		if row.Expect != old[row.ID].Expect {
-			column = "Expect"
-			if row.CommandCell != old[row.ID].CommandCell {
-				column = "Command+Expect"
-			}
-		} else if row.CommandCell == old[row.ID].CommandCell {
-			continue
+		before := old[row.ID]
+		var columns []string
+		if row.CommandCell != before.CommandCell {
+			columns = append(columns, "Command")
 		}
-		changes = append(changes, row.ID+"="+column)
+		if row.Expect != before.Expect {
+			columns = append(columns, "Expect")
+		}
+		if row.EnvCell != before.EnvCell {
+			columns = append(columns, "Env")
+		}
+		if len(columns) > 0 {
+			changes = append(changes, row.ID+"="+strings.Join(columns, "+"))
+		}
 	}
 	return strings.Join(changes, ",")
 }

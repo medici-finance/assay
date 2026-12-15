@@ -83,20 +83,24 @@ printf 'env:\n  GO_VERSION: "%s"\n' "${goversion#go}" > "$tmp/work/src/.github/w
   cd "$tmp/work/src"
   git init -q -b main
   git add -A
+  git -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m "e2e pin"
+  printf 'e2e source\n' > e2e-source.txt
+  git add e2e-source.txt
   git -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m "e2e source"
 )
+pinsha="$(git -C "$tmp/work/src" rev-parse HEAD~1)"
 sha="$(git -C "$tmp/work/src" rev-parse HEAD)"
 git clone -q --bare "$tmp/work/src" "$tmp/work/src.git"
 echo "source $sha"
 
-step "fake forge: main...<source> is behind (on main); the pin base is an ancestor"
+step "fake forge: main...<source> is behind (on main); the pin base is its parent commit"
 cat > "$tmp/work/forge.py" <<'PY'
 import http.server, json, sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         spec = self.path.rsplit("/", 1)[-1].split("?")[0]
         base = spec.split("...")[0]
-        body = json.dumps({"status": "behind" if base == "main" else "ahead", "files": []}).encode()
+        body = json.dumps({"status": "behind" if base == "main" else "ahead", "base_commit": {"sha": sys.argv[2]}}).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
@@ -104,7 +108,7 @@ s = http.server.HTTPServer(("127.0.0.1", 0), H)
 open(sys.argv[1], "w").write(str(s.server_address[1]))
 s.serve_forever()
 PY
-python3 -I "$tmp/work/forge.py" "$tmp/work/forge.port" &
+python3 -I "$tmp/work/forge.py" "$tmp/work/forge.port" "$pinsha" &
 forge_pid=$!
 for _ in $(seq 1 50); do [ -s "$tmp/work/forge.port" ] && break; sleep 0.1; done
 [ -s "$tmp/work/forge.port" ] || { echo "FAIL: fake forge did not start" >&2; exit 1; }
