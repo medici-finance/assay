@@ -33,7 +33,7 @@ func checkWorkerPlan(t *testing.T, w *cliWorld, s *testfixture.Server) {
 	check := w.run(t, nil, "check", "example")
 	plan := w.run(t, nil, "up", "example", "--role", "worker-desk", "--plan", "--json")
 	var p cellop.Plan
-	if check.Code != 0 || plan.Code != 0 || s.Calls != 0 || json.Unmarshal([]byte(plan.Stdout), &p) != nil ||
+	if check.Code != 0 || plan.Code != 0 || s.ContactCount() != 0 || json.Unmarshal([]byte(plan.Stdout), &p) != nil ||
 		p.Verify() != nil || len(p.Actions) != 1 || p.Actions[0].ID != "up-worker-desk" {
 		t.Fatal("expected offline single-worker plan", check, plan)
 	}

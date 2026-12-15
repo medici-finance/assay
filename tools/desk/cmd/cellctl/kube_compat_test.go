@@ -29,11 +29,11 @@ func kubeWorld(t *testing.T) (*cliWorld, *testfixture.Server) {
 func TestKubeCompatCellctlLifecycle(t *testing.T) {
 	w, s := kubeWorld(t)
 	check := w.run(t, nil, "check", "example")
-	if check.Code != 0 || s.Calls != 0 {
+	if check.Code != 0 || s.ContactCount() != 0 {
 		t.Fatal("offline check contacted API", check)
 	}
 	plan := w.run(t, nil, "up", "example", "--plan", "--json")
-	if plan.Code != 0 || s.Calls != 0 {
+	if plan.Code != 0 || s.ContactCount() != 0 {
 		t.Fatal("offline plan contacted API", plan)
 	}
 	var stored cellop.Plan
@@ -158,7 +158,7 @@ func TestKubeCompatParity(t *testing.T) {
 			t.Fatal(e)
 		}
 		got := w.run(t, nil, "desk", "example", "worker-desk")
-		if got.Code == 0 || s.Calls != 0 {
+		if got.Code == 0 || s.ContactCount() != 0 {
 			t.Fatal("existing STOP bypassed", flag, got)
 		}
 	}
@@ -168,7 +168,7 @@ func TestKubeCompatParity(t *testing.T) {
 			path := filepath.Join(w.cellDir, "home", ".config", "assay", deskkit.CellStopFlagName("example", alias))
 			_ = os.WriteFile(path, []byte("held"), 0600)
 			got := w.run(t, nil, "desk", "example", "worker-desk")
-			if got.Code == 0 || s.Calls != 0 {
+			if got.Code == 0 || s.ContactCount() != 0 {
 				t.Fatal("role STOP alias bypassed", alias, got)
 			}
 		}
@@ -176,13 +176,13 @@ func TestKubeCompatParity(t *testing.T) {
 	w, s := kubeWorld(t)
 	for _, args := range [][]string{{"desk", "example", "worker-desk", "--model", "foreign"}, {"desk", "example", "worker-desk", "--cockpit", "tmux"}, {"up", "example", "--harness", "codex"}} {
 		got := w.run(t, nil, args...)
-		if got.Code == 0 || s.Calls != 0 {
+		if got.Code == 0 || s.ContactCount() != 0 {
 			t.Fatal("unsupported override reached API", args, got)
 		}
 	}
 	w.writeHouseEnv(t, "CELL_KIND=k8s\nCELL_KUBERNETES_CONFIG="+s.ProfilePath+"\nCELL_ROLE_CONTEXT=missing.json\n")
 	got := w.run(t, nil, "desk", "example", "worker-desk")
-	if got.Code == 0 || s.Calls != 0 {
+	if got.Code == 0 || s.ContactCount() != 0 {
 		t.Fatal("unsupported declared role context ignored", got)
 	}
 	for _, db := range []struct{ key, val string }{
@@ -193,7 +193,7 @@ func TestKubeCompatParity(t *testing.T) {
 		w.writeHouseEnv(t, "CELL_KIND=k8s\nCELL_KUBERNETES_CONFIG="+s.ProfilePath+"\n"+db.key+"="+db.val+"\n")
 		for _, args := range [][]string{{"desk", "example", "worker-desk"}, {"check", "example"}} {
 			got := w.run(t, nil, args...)
-			if got.Code == 0 || s.Calls != 0 || !strings.Contains(got.Stderr+got.Stdout, db.key) || strings.Contains(got.Stderr+got.Stdout, "hunter2") {
+			if got.Code == 0 || s.ContactCount() != 0 || !strings.Contains(got.Stderr+got.Stdout, db.key) || strings.Contains(got.Stderr+got.Stdout, "hunter2") {
 				t.Fatal("host-only database key silently ignored or leaked on the compatibility path", db.key, args, got)
 			}
 		}
@@ -205,12 +205,12 @@ func TestKubeCompatParity(t *testing.T) {
 	}
 	got = w.run(t, nil, "desk", "example", "worker-desk")
 	_ = lease.Close()
-	if got.Code == 0 || s.Calls != 0 {
+	if got.Code == 0 || s.ContactCount() != 0 {
 		t.Fatal("legacy local role lease bypassed", got)
 	}
 	w.writeHouseEnv(t, "")
 	got = w.run(t, []string{"DRY_RUN=1"}, "desk", "example", "worker-desk")
-	if got.Code != 0 || s.Calls != 0 || !strings.Contains(got.Stdout, "[dry-run]") {
+	if got.Code != 0 || s.ContactCount() != 0 || !strings.Contains(got.Stdout, "[dry-run]") {
 		t.Fatal("legacy house routing changed", got)
 	}
 	// The actual retained pre-migration corpus covers non-selected k8s/container/scrubbed
@@ -262,8 +262,8 @@ func TestKubeCompatPlanInputGone(t *testing.T) {
 	if e := json.Unmarshal([]byte(normalized[i:]), &result); e != nil || result.Outcome != cellop.CouldNotCheck {
 		t.Fatal("invalid could-not-check result", e, out)
 	}
-	if consumed, e := cellop.StoreFor(w.cellDir).Consumed(plan.ID); e != nil || consumed || s.Calls != 0 {
-		t.Fatal("unmeasured plan consumed/effected", consumed, e, s.Calls)
+	if consumed, e := cellop.StoreFor(w.cellDir).Consumed(plan.ID); e != nil || consumed || s.ContactCount() != 0 {
+		t.Fatal("unmeasured plan consumed/effected", consumed, e, s.ContactCount())
 	}
 }
 
