@@ -390,3 +390,52 @@ func addedTextFromIndex(diff string) map[string]string {
 	}
 	return out
 }
+
+// TestDiffLineNewFile pins DiffLineRef.newFile, the provenance indexedK8sFiles trusts to
+// treat a hunk as a complete new file. Only the FIRST hunk header of a Git addition that
+// carries both a `new file mode` line and a `--- /dev/null` base is marked; every other
+// shape that a `-0,0 +1,N` range alone could imitate stays unmarked.
+// regression: #8916
+func TestDiffLineNewFile(t *testing.T) {
+	added := "diff --git a/n.yaml b/n.yaml\nnew file mode 100644\nindex 0000000..1111111\n" +
+		"--- /dev/null\n+++ b/n.yaml\n@@ -0,0 +1,2 @@\n+a\n+b\n"
+	cases := []struct {
+		name, diff string
+		want       []string // "path|stripped header" of every ref marked newFile
+	}{
+		{"new file", added, []string{"n.yaml|@@ -0,0 +1,2 @@"}},
+		{"second hunk of a new file", added + "@@ -0,0 +3,1 @@\n+c\n",
+			[]string{"n.yaml|@@ -0,0 +1,2 @@"}},
+		{"top insertion in an existing file",
+			"diff --git a/e.yaml b/e.yaml\nindex 1111111..2222222 100644\n--- a/e.yaml\n+++ b/e.yaml\n@@ -0,0 +1,1 @@\n+a\n", nil},
+		{"mode-only change",
+			"diff --git a/m.sh b/m.sh\nold mode 100644\nnew mode 100755\n--- a/m.sh\n+++ b/m.sh\n@@ -0,0 +1,1 @@\n+a\n", nil},
+		{"rename",
+			"diff --git a/o.yaml b/r.yaml\nsimilarity index 90%\nrename from o.yaml\nrename to r.yaml\n" +
+				"--- a/o.yaml\n+++ b/r.yaml\n@@ -0,0 +1,1 @@\n+a\n", nil},
+		{"new file mode without a null base",
+			strings.Replace(added, "--- /dev/null", "--- a/n.yaml", 1), nil},
+		{"null base without new file mode",
+			strings.Replace(added, "new file mode 100644\n", "", 1), nil},
+		{"flag does not carry into the next file",
+			added + "diff --git a/e.yaml b/e.yaml\nindex 1111111..2222222 100644\n--- a/e.yaml\n+++ b/e.yaml\n@@ -0,0 +1,1 @@\n+a\n",
+			[]string{"n.yaml|@@ -0,0 +1,2 @@"}},
+		{"malformed header consumes the flag",
+			strings.Replace(added, "@@ -0,0 +1,2 @@", "@@ malformed @@", 1) + "@@ -0,0 +1,1 @@\n+c\n", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stripped, refs := DiffLineIndex(tc.diff)
+			lines := strings.Split(stripped, "\n")
+			var got []string
+			for i, r := range refs {
+				if r.newFile {
+					got = append(got, r.Path+"|"+lines[i])
+				}
+			}
+			if strings.Join(got, "\n") != strings.Join(tc.want, "\n") {
+				t.Fatalf("newFile marked on %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

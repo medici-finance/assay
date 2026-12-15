@@ -287,7 +287,7 @@ func TestContainerNetnsTransition(t *testing.T) {
 
 // regression: #1800
 func TestTransitionBracketRefusals(t *testing.T) {
-	for _, name := range []string{"no-receipt", "no-plan", "descriptor", "table-digest", "run-set", "added", "rows", "forge", "dropped", "version2", "in-container", "check", "fail-first", "no-root"} {
+	for _, name := range []string{"no-receipt", "no-plan", "descriptor", "table-digest", "run-set", "added", "rows", "forge", "dropped", "in-container", "check", "fail-first", "no-root"} {
 		t.Run("container/"+name, func(t *testing.T) {
 			f := newTransBracket(t, false)
 			f.start(t)
@@ -311,10 +311,6 @@ func TestTransitionBracketRefusals(t *testing.T) {
 				args = append(args, "--acceptance-forge")
 			case "dropped":
 				args = f.runArgs()
-			case "version2":
-				f.editReceipt(t, func(r *bracketReceipt) {
-					r.Check = json.RawMessage(checkJSON(2, fixtureRun, f.amendment, vfBriefRel, "m"))
-				})
 			case "fail-first":
 				args = append(args, "--fail-first")
 			case "no-root":

@@ -1208,7 +1208,7 @@ type classifyInput struct {
 	// verdict's submitted time is AFTER the label/edit, so the signal clears — no loop.
 	nonCommitResolution     bool
 	nonCommitResolutionNote string
-	// declarationHold (#2690): the ready gate's desk-decided refusal reason, see
+	// declarationHold (#2690): the ready gate's desk-decided or hold-until refusal reason, see
 	// reviewflow.ClassifyInput.DeclarationHold.
 	declarationHold string
 }
@@ -1282,6 +1282,31 @@ func declarationHold(p prBase, reviews []review) string {
 		rs = append(rs, deskkit.DeskDecidedReview{Login: r.User.Login, State: r.State, CommitID: r.CommitID, Body: r.Body})
 	}
 	return deskkit.DeskDecidedRefusal(p.Number, p.labelNames(), p.Body, rs, reviewerBotDisplay(), p.HeadRefOid)
+}
+
+// holdUntilReason reduces the description's `Hold-until:` hold (#8391) for the classifier. It
+// is deskkit.HoldUntilGate, the same function deskflip, `deskpost ready` and `deskautolane
+// merge` call, so the board cannot recommend a flip or a merge the gate refuses. An
+// unreadable or unparsable hold is a reason too. Returns "" when no hold stands.
+func holdUntilReason(repo, body string) string {
+	owner, name, _ := strings.Cut(repo, "/")
+	err := deskkit.HoldUntilGate(body, deskkit.ForgeRepo{Owner: owner, Name: name}, boardPulls{repo})
+	if err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// boardPulls reads a held-on change through the board's forge, which is resolved only when a
+// description names one.
+type boardPulls struct{ repo string }
+
+func (b boardPulls) GetPullRequest(_ deskkit.ForgeRepo, n int) (*deskkit.PullRequest, error) {
+	f, fr, err := forgeFor(b.repo)
+	if err != nil {
+		return nil, err
+	}
+	return f.GetPullRequest(fr, n)
 }
 
 func buildClassifyInput(p prBase, rs reviewState, ciRequired bool, zeroCI string) classifyInput {
@@ -2184,6 +2209,9 @@ func classifyPRFrom(repo string, p prBase, snapReviews []review, haveReviews boo
 	in.riskClassed = riskClassed
 	in.riskReason = riskReason
 	in.declarationHold = declarationHold(p, reviews)
+	if in.declarationHold == "" {
+		in.declarationHold = holdUntilReason(repo, p.Body)
+	}
 
 	action, note := classify(in)
 	note += staleGrantNote

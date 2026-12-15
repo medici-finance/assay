@@ -486,6 +486,9 @@ type forgeHookSet struct {
 	labelEvents   func(repo string, num int) ([]deskkit.LabelEvent, error)
 	compare       func(repo, base, head string) (*deskkit.RefComparison, error)
 	getPR         func(repo string, num int) (*deskkit.PullRequest, error)
+	// deps is the status of each pull a `Hold-until:` line names (#8391): "open", "merged"
+	// or "error". A number not listed falls through to the reader above.
+	deps map[int]string
 	// changedFiles independently forces ListChangedFiles to fail, distinct from getPR
 	// (GetPullRequest) — fetchChangedFiles calls both, and before this hook existed only
 	// GetPullRequest could be failed programmatically, so no test could isolate a
@@ -542,6 +545,15 @@ func (f *fakeForge) tb() *testing.T { return fakeForgeT }
 var fakeForgeT *testing.T
 
 func (f *fakeForge) GetPullRequest(_ deskkit.ForgeRepo, num int) (*deskkit.PullRequest, error) {
+	switch st := forgeHooks.deps[num]; st {
+	case "":
+	case "error":
+		return nil, deskkit.Unverifiable("simulated failure reading a named pull", nil)
+	case "merged":
+		return &deskkit.PullRequest{Number: num, State: "closed", Merged: true}, nil
+	default:
+		return &deskkit.PullRequest{Number: num, State: st}, nil
+	}
 	if forgeHooks.getPR != nil {
 		return forgeHooks.getPR(f.repo, num)
 	}

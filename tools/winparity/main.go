@@ -26,32 +26,8 @@
 // Network: none. It reads only two files under --root.
 package main
 
-import (
-	"flag"
-	"fmt"
-	"os"
-)
+import "os"
 
 func main() {
-	root := flag.String("root", ".", "path to the repository root to check")
-	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: winparity [--root DIR]\n\n")
-		fmt.Fprintf(os.Stderr, "Asserts that %s's declared target set equals %s's .PHONY set.\n\n", psRelPath, makefileRelPath)
-		fmt.Fprintf(os.Stderr, "exit 0 = in parity; 1 = drift or a could-not-check; 2 = usage error.\n")
-		flag.PrintDefaults()
-	}
-	flag.Parse()
-	if flag.NArg() != 0 {
-		flag.Usage()
-		os.Exit(2)
-	}
-	fi, err := os.Stat(*root)
-	if err != nil || !fi.IsDir() {
-		fmt.Fprintf(os.Stderr, "winparity: --root %q is not a directory\n", *root)
-		os.Exit(2)
-	}
-	if Check(*root, os.Stdout) {
-		return
-	}
-	os.Exit(1)
+	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr, cliEnv{lookupEnv: os.LookupEnv, check: checkMain}))
 }

@@ -85,9 +85,10 @@ roll remains a separate downstream job under its own existing identity.
    script is a `root:root` regular file, executable, with no set-user-id or
    set-group-id bit, that neither its group nor others can write, and,
    executed directly with no argument, prints its usage and exits 2. It runs
-   the row tools `jq`, `shellcheck`, `tmux` and `yq` from `PATH`, so a release
+   the row tools `jq`, `shellcheck`, `tmux`, `yq`, `rg` and `unshare` from `PATH`, so a release
    whose runner lacks one stops before any push; `yq --version` must also name
-   mikefarah, since rows reject any other program called `yq`. The probe
+   mikefarah, since rows reject any other program called `yq`, and `unshare --version`
+   must name util-linux. The probe
    prints Python and distribution versions into the release build log. It uses
    no pulls, network, mounts or credentials; it runs as user 1000:1000 with a
    read-only root, all capabilities dropped, no new privileges, default seccomp
@@ -286,6 +287,16 @@ cover them; their risk summary (publisher, exact versions and release dates, per
 persistence, transitive packages) is recorded on #4771. The `jq` pin is a
 `bookworm-security` version, which the archive drops once superseded, so that build fails
 closed and needs a reviewed pin update sooner than the others.
+`ripgrep=13.0.0-4+b2` is one more direct Debian pin in the same block, added because many
+Verify rows end with an `rg -q` named-PASS guard that exits 127 in a runner without it
+([issue 4811](https://github.com/medici-finance/assay/issues/4811)). It installs only
+`/usr/bin/rg` (plus completions and docs), has no maintainer scripts, and pulls in no package
+the base image does not already ship on `linux/amd64` or `linux/arm64`; its risk summary is
+recorded on #8867. `check.py` runs `rg -q` on a go test PASS line, and
+`verifyrunner_rg_test.go` holds the pin and the probe in place.
+`unshare` has no pin of its own: it ships in the base image's `util-linux`. `check.py`
+probes it anyway, so a base image that drops it stops the release, and the same test
+keeps that probe in place.
 `yq` is not a Debian package: bookworm's `yq` is a different program. The Dockerfile
 fetches mikefarah yq's static release binary over https, checks it against a per-architecture
 sha256 pin (amd64 and arm64) before installing it root-owned at `/usr/local/bin/yq`, and
@@ -293,7 +304,40 @@ fails closed on any other architecture or a mismatch
 ([issue 5531](https://github.com/medici-finance/assay/issues/5531)). A version bump
 updates the version and both checksums together, and `verifyrunner_yq_test.go` must list
 the new trio; its risk summary is recorded on #5531.
-Apt resolves transitive dependencies from the base suite during the approved build;
+
+PostgreSQL 15's server binaries (`initdb`, `postgres` and `pg_ctl` in
+`/usr/lib/postgresql/15/bin`, which is not on PATH) are a separate set of exact Debian pins,
+added for the in-namespace PostgreSQL row lane under DR-verifyrun-pg-lane. Their risk summary
+(publisher, exact versions and release dates, what the packages install and run, persistence,
+transitive packages) is recorded on #8392, where the maintainer confirmed it. It admits
+`postgresql-15=15.20-0+deb12u1` and exactly the 13 bookworm packages it pulls in on
+`linux/amd64` and `linux/arm64`, with zero upgrades and zero removals. The Dockerfile pins all
+14: `postgresql-15=15.20-0+deb12u1`, `postgresql-client-15=15.20-0+deb12u1`,
+`libpq5=15.20-0+deb12u1`, `postgresql-common=248+deb12u2`,
+`postgresql-client-common=248+deb12u2`, `ssl-cert=1.1.2`, `libjson-perl=4.10000-1`,
+`libc-l10n=2.36-9+deb12u14`, `locales=2.36-9+deb12u14`, `libicu72=72.1-3+deb12u1`,
+`libxml2=2.9.14+dfsg-1.3~deb12u6`, `libz3-4=4.8.12-3.1`, `libllvm14=1:14.0.6-12` and
+`libxslt1.1=1.1.35-1+deb12u4`. A build that would select any other package or version needs a
+new assessment, not a wider pin set. The first five are `bookworm-security` versions, so, like
+`jq`, they fail closed once superseded. The image holds binaries only. The install step turns
+off the default cluster before the packages are configured and denies every service start
+while it runs. In the same layer it deletes the service enable links and the generated
+snakeoil key and certificate, then fails the build if any of them, a cluster or a data
+directory is left. `check.py` proves `initdb` and `postgres` run and report major 15 on each
+platform; `witness.sh probe` starts and stops one server inside the probe's own namespace,
+which the release fence cannot. Before publication, confirm from the staged build on
+`RUNNER_BASE` itself, on each platform, that apt resolved exactly the admitted transaction
+(these 14 packages newly installed, nothing else installed, upgraded or removed): the build
+does not fail on a fifteenth unpinned package, and `packages.txt` only records one. Then
+inspect both images and their layers
+against the base, check the installed inventory for advisories, and record the runtime
+account (the package creates the `postgres` system account), the inventory and the
+candidate digest. A pin change updates this paragraph and `verifyrunner_postgres_test.go`
+together.
+[Package assessment](https://github.com/medici-finance/assay/issues/8392) ·
+[Maintainer approval under DR-verifyrun-pg-lane](https://github.com/medici-finance/assay/issues/8392#issuecomment-7419494510)
+
+For the other direct pins, apt resolves transitive dependencies from the base suite during the approved build;
 `/usr/local/share/verify-runner/packages.txt` records every installed Debian package
 and version in the immutable image, including transitive dependencies and Python.
 The capability check logs Python distribution versions separately. This is a record
