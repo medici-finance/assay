@@ -2576,7 +2576,14 @@ Flags:
                     mounted read-only at /go/pkg/mod, GOPROXY=off and
                     GOTOOLCHAIN=local. The container run checks the mount,
                     the environment and the digest before any row, and its
-                    witness records Module-Cache: <digest> (#4683).
+                    witness records Module-Cache: <digest> (#4683). With
+                    --fail-first (and optional --base or
+                    --delivering-commit, resolved as the container run
+                    resolves them) the step also downloads the base commit's
+                    module requirements into the same cache, from that
+                    commit's go.mod and go.sum files, and records the base in
+                    the receipt; a container --fail-first run refuses any
+                    other base before a row runs (#8409).
   --roster-copy <file>  with --open-bracket, read the host roster through the
                     owner-checked loader and write only the keys statusgen
                     reads (trusted identities, repository set, product keys;
@@ -3063,7 +3070,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	named := path
 	path = briefAgainstRoot(*rootDir, path)
 	if *openBracket || *closeBracket || *openOut != "" {
-		hostStep := "statusgen verifyrun: --open-bracket and --close-bracket are host steps around a container run; they run no rows and take no --sandbox, --container-image-digest, --check, --dry-run, --fail-first or --in-container"
+		hostStep := "statusgen verifyrun: --open-bracket and --close-bracket are host steps around a container run; they run no rows and take no --sandbox, --container-image-digest, --check, --dry-run or --in-container (--fail-first applies to --open-bracket only, to download the base's modules)"
 		switch {
 		case *openBracket && *closeBracket:
 			fmt.Fprintln(stderr, "statusgen verifyrun: --open-bracket and --close-bracket are separate steps")
@@ -3071,8 +3078,17 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openOut != "" && !*openBracket:
 			fmt.Fprintln(stderr, "statusgen verifyrun: --out only applies to --open-bracket")
 			return verifyrunExitUsageError
-		case *sandbox != sandboxUnshare || *imageDigest != "" || *checkMode || *dryRun || *failFirstMode || *inContainer:
+		case *sandbox != sandboxUnshare || *imageDigest != "" || *checkMode || *dryRun || (*failFirstMode && !*openBracket) || *inContainer:
 			fmt.Fprintln(stderr, hostStep)
+			return verifyrunExitUsageError
+		case *openBracket && (*baseRev != "" || *deliveringRev != "") && !*failFirstMode:
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --base and --delivering-commit only apply to --fail-first")
+			return verifyrunExitUsageError
+		case *openBracket && *failFirstMode && *moduleCacheDir == "":
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
+			return verifyrunExitUsageError
+		case *openBracket && *failFirstMode && *transitionRecord != "":
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
 			fmt.Fprintln(stderr, "statusgen verifyrun: --open-bracket takes exactly --root <home>, --brief <brief> and --out <file>")
@@ -3082,7 +3098,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitUsageError
 		}
 		if *openBracket {
-			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, *gitHistoryDir, *sourceAcceptance, stdout, stderr)
+			ff := openFailFirst{on: *failFirstMode, base: *baseRev, delivering: *deliveringRev}
+			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, *gitHistoryDir, *sourceAcceptance, ff, stdout, stderr)
 		}
 		return runCloseBracket(*rootDir, path, *admissionReceipt, *witnessFile, *transitionRecord, *kubeObservation, stdout, stderr)
 	}
@@ -3092,7 +3109,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 		if *failFirstMode {
-			fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitCouldNot
 		}
 	}
@@ -3556,6 +3573,18 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if berr != nil {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", berr)
 			return verifyrunExitCouldNot
+		}
+		if netnsContainer {
+			// The receipt's module cache holds the base's requirements only
+			// for the base the open step resolved (#8409): any other base
+			// would resolve modules the cache never received.
+			if why := containerBaseCacheProblem(container.moduleCache, container.moduleBase, base); why != "" {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", why)
+				return verifyrunExitCouldNot
+			}
+			if container.moduleCache != "" && container.moduleBase == "" {
+				_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: --fail-first: note: the receipt's module cache holds only the head tree's requirements; a base row that needs other modules records unproven. Re-open the bracket with --fail-first to download base %s's modules too (#8409)\n", ffShort(base))
+			}
 		}
 		if delivering != "" {
 			if err := plan.bindRowDelivery(delivering, base); err != nil {
