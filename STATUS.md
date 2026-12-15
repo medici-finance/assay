@@ -330,7 +330,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | statusgen | 40 [exec:strong] | implemented | 1290 | 0 | 29d | worker | fix, cite medici-finance/assay#2715 | — | — |
 | desk-tools | 68 [exec:strong] | implemented | 1210 | 0 | 21d | worker | fix, cite medici-finance/assay#7568 | — | — |
 | desk-tools | 33 [exec:strong] | implemented | 1190 | 0 | 19d | worker | fix, cite medici-finance/assay#1927 | — | — |
-| desk-containers | 41 [exec:strong] | implemented | 1100 | 0 | 10d | worker | fix, cite medici-finance/assay#8389 | — | — |
+| desk-containers | 41 [exec:strong] | implemented | 1100 | 0 | 11d | worker | fix, cite medici-finance/assay#8389 | — | — |
 | statusgen | 46 [exec:strong] | implemented | 1020 | 0 | 2d | worker | fix, cite medici-finance/assay#8825 | — | — |
 
 ### Environment-blocked (37)
