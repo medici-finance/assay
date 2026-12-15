@@ -50,7 +50,7 @@ var baseRowTools = map[string]string{
 
 // reviewedRowToolPins holds the exact versions whose risk summary was
 // recorded with the change that added them (ripgrep: #8867; nodejs and
-// poppler-utils: see rowToolDepPins). jq, shellcheck and tmux (#4771) need
+// poppler-utils: #9054, see rowToolDepPins). jq, shellcheck and tmux (#4771) need
 // only an exact pin here; a reviewed bump of those does not touch this file.
 var reviewedRowToolPins = map[string]string{
 	"ripgrep":       "13.0.0-4+b2",

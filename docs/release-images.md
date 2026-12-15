@@ -301,8 +301,7 @@ keeps that probe in place.
 Debian pins in the same block, added because some Verify rows run a page's script with `node`
 or read a rendered PDF's text with `pdftotext`, and exit 127 in a runner without them. Their
 risk summary (publisher, exact versions and release dates, permissions, persistence,
-transitive packages, the rejected alternative) is recorded on the
-issue this change's pull request links. It admits the two
+transitive packages, the rejected alternative) is recorded on #9054. It admits the two
 packages and exactly the 35 bookworm packages they pull in on `linux/amd64` and
 `linux/arm64` (8 for `nodejs`, 27 for `poppler-utils`), and the Dockerfile pins every one of
 them at its assessed version, so apt chooses none of their versions. Both direct pins are

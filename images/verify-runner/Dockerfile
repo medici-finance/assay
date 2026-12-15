@@ -84,8 +84,7 @@ FROM ${RUNNER_BASE}
 # node and pdftotext, for rows that run a page's script or read a rendered PDF's
 # text: Debian nodejs and poppler-utils, exact pins, plus exactly the 35 bookworm
 # packages they pull in on amd64 and arm64 (8 for nodejs, 27 for poppler-utils),
-# each pinned below the two direct pins. Their risk summary is the issue this
-# change's pull request links.
+# each pinned below the two direct pins. Their risk summary is issue #9054.
 #
 # PostgreSQL 15 server binaries (initdb, postgres, pg_ctl under
 # /usr/lib/postgresql/15/bin, not on PATH) for the witness probe and the in-namespace
