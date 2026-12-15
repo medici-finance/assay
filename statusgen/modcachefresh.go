@@ -219,22 +219,57 @@ func matchModulePattern(pattern, path string) bool {
 // Assay owner also needs it, so its Assay requirements now cost one
 // unauthenticated GET and refuse when that GET fails. No request is made until
 // all paths pass the local screen. owners are lower-case forge owners.
-func moduleEgressProblem(home string, roots, owners []string, env []string, stdout io.Writer) (*receiptPublicAssay, error) {
+//
+// A fail-first base tree (#8409) is screened here as well, before the proof:
+// every path it could request must pass the same screen, and every public
+// Assay binding it carries must be one the head binds exactly, since only the
+// head's bindings are proven. So a refused base path, or a base binding the
+// head does not carry, refuses with nothing sent.
+func moduleEgressProblem(home string, roots, owners []string, env []string, stdout io.Writer, base ...egressBase) (*receiptPublicAssay, error) {
 	bindings, err := moduleEgressScreen(home, roots, owners, env)
 	if err != nil {
 		return nil, err
 	}
+	var baseBindings []publicAssayModule
+	for _, b := range base {
+		got, err := moduleEgressScreen(b.tree, b.roots, owners, env)
+		if err != nil {
+			return nil, fmt.Errorf("fail-first base %s: %w", ffShort(b.commit), err)
+		}
+		if missing := unprovenBaseBindings(got, bindings); len(missing) > 0 {
+			return nil, fmt.Errorf("could-not-check — the fail-first base %s requires public Assay module versions the head does not bind (%s); nothing was sent to the proxy", ffShort(b.commit), strings.Join(missing, ", "))
+		}
+		baseBindings = append(baseBindings, got...)
+	}
 	if len(bindings) == 0 {
 		return nil, nil
 	}
-	return provePublicAssay(bindings, stdout)
+	proof, err := provePublicAssay(bindings, stdout)
+	if err != nil {
+		return nil, err
+	}
+	// The proof binds the head's modules; a base binding it does not carry
+	// exactly is refused even here, after the one request, so no base module
+	// is downloaded on a binding the proof never covered.
+	if missing := unprovenBaseBindings(baseBindings, proof.Modules); len(missing) > 0 {
+		return nil, fmt.Errorf("could-not-check — the fail-first base requires public Assay module versions the head's proof does not bind (%s); nothing was sent to the proxy", strings.Join(missing, ", "))
+	}
+	return proof, nil
+}
+
+// egressBase is a fail-first base tree for moduleEgressProblem: the base
+// commit, the scratch tree its go.mod and go.sum files were written to, and
+// the manifest roots present at it.
+type egressBase struct {
+	commit, tree string
+	roots        []string
 }
 
 // moduleEgressScreen is moduleEgressProblem's local screen, which sends
 // nothing: every path the roots could request must pass
 // modulePathEgressProblem, and the public Assay bindings the roots carry are
 // returned for a proof. The fail-first base roots (#8409) are screened here
-// too, and their bindings must already be covered by the head's proof.
+// too, before any proof, and their bindings must be ones the head carries.
 func moduleEgressScreen(home string, roots, owners []string, env []string) ([]publicAssayModule, error) {
 	private := operatorPrivateModulePatterns()
 	why := map[string]string{}
@@ -434,35 +469,33 @@ func prepareModuleCache(home, cache string, owners []string, base string, stdout
 	if err != nil {
 		return receiptModuleCache{}, err
 	}
-	proof, err := moduleEgressProblem(screened, roots, owners, env, stdout)
-	if err != nil {
-		return receiptModuleCache{}, err
-	}
 	// The base tree is a scratch copy of the base commit's go.mod and go.sum
 	// files only, read from git objects; nothing else of the base is needed to
-	// resolve its module graph, and no file of the home is touched.
+	// resolve its module graph, and no file of the home is touched. It is
+	// written and screened before the head's proof request (moduleEgressProblem),
+	// so a base the screen refuses sends nothing.
 	var baseTree string
 	var baseRoots []string
 	var baseSnaps map[string][2][]byte
+	var baseScreen []egressBase
 	if base != "" {
 		baseTree = filepath.Join(scratch, "base")
 		if baseRoots, err = materializeBaseModuleFiles(home, base, roots, baseTree); err != nil {
 			return receiptModuleCache{}, err
 		}
-		if baseSnaps, _, err = snapshotModuleRoots(baseTree, baseRoots, filepath.Join(scratch, "base-screened")); err != nil {
+		var baseScreened string
+		if baseSnaps, baseScreened, err = snapshotModuleRoots(baseTree, baseRoots, filepath.Join(scratch, "base-screened")); err != nil {
 			return receiptModuleCache{}, err
 		}
-		bindings, err := moduleEgressScreen(baseTree, baseRoots, owners, env)
-		if err != nil {
-			return receiptModuleCache{}, fmt.Errorf("fail-first base %s: %w", ffShort(base), err)
-		}
-		if missing := unprovenBaseBindings(bindings, proof); len(missing) > 0 {
-			return receiptModuleCache{}, fmt.Errorf("could-not-check — the fail-first base %s requires public Assay module versions the head's proof does not bind (%s); nothing was sent to the proxy", ffShort(base), strings.Join(missing, ", "))
-		}
+		baseScreen = append(baseScreen, egressBase{commit: base, tree: baseScreened, roots: baseRoots})
+	}
+	proof, err := moduleEgressProblem(screened, roots, owners, env, stdout, baseScreen...)
+	if err != nil {
+		return receiptModuleCache{}, err
 	}
 	fmt.Fprintf(stdout, "module-download proxy=%s sumdb=%s roots=%s cache=%s\n", moduleDownloadProxy, moduleDownloadSumDB, strings.Join(roots, ","), cache)
 	if base != "" {
-		fmt.Fprintf(stdout, "module-download base=%s roots=%s cache=%s\n", base, strings.Join(baseRoots, ","), cache)
+		_, _ = fmt.Fprintf(stdout, "module-download base=%s roots=%s cache=%s\n", base, strings.Join(baseRoots, ","), cache)
 	}
 	if err := os.MkdirAll(cache, 0o755); err != nil {
 		return receiptModuleCache{}, err
@@ -506,23 +539,47 @@ func prepareModuleCache(home, cache string, owners []string, base string, stdout
 	return receiptModuleCache{Digest: digest, Roots: roots, PublicAssay: proof, Base: base, BaseRoots: baseRoots}, nil
 }
 
-// gitBlobAt is the bytes of rel at rev in root's git, read from the object
-// store (never the working tree). A var so tests can stand in for git.
-var gitBlobAt = func(root, rev, rel string) ([]byte, error) {
-	return exec.Command("git", "-C", root, "cat-file", "blob", rev+":"+rel).Output()
-}
+// baseModuleFileLimit bounds one go.mod or go.sum read from the base commit;
+// a larger file refuses rather than being read whole.
+const baseModuleFileLimit = 16 << 20
 
-// gitModuleFilesAt lists every go.mod and go.sum path in rev's tree.
-var gitModuleFilesAt = func(root, rev string) ([]string, error) {
-	out, err := exec.Command("git", "-C", root, "ls-tree", "-r", "-z", "--name-only", rev).Output()
+// baseModuleFiles reads every go.mod and go.sum of base's tree, keyed by
+// home-relative slash path, through the canonical Git reader (gitcore) from
+// the object store, never the working tree. A repository profile the reader
+// does not qualify, a file that is not a regular blob, or one over
+// baseModuleFileLimit refuses: there is no native Git fallback here.
+func baseModuleFiles(home, base string) (map[string][]byte, error) {
+	read := gitCoreForCommits(home, base)
+	if read.err != nil {
+		return nil, read.err
+	}
+	if read.native != "" {
+		return nil, fmt.Errorf("the canonical Git reader does not qualify this repository (%s)", read.native)
+	}
+	entries, err := read.repo.TreeEntries(base, true, false)
 	if err != nil {
 		return nil, err
 	}
-	var files []string
-	for _, p := range strings.Split(string(out), "\x00") {
-		if b := pathpkg.Base(p); b == "go.mod" || b == "go.sum" {
-			files = append(files, p)
+	files := map[string][]byte{}
+	for _, e := range entries {
+		rel, ok := strings.CutPrefix(e.Path, read.prefix)
+		if !ok {
+			continue
 		}
+		if b := pathpkg.Base(rel); b != "go.mod" && b != "go.sum" {
+			continue
+		}
+		if e.Mode != "100644" && e.Mode != "100755" {
+			return nil, fmt.Errorf("%s is not a regular file (mode %s)", rel, e.Mode)
+		}
+		content, oversized, err := read.repo.FileAtBounded(base, e.Path, baseModuleFileLimit)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %v", rel, err)
+		}
+		if oversized {
+			return nil, fmt.Errorf("%s is larger than %d bytes", rel, baseModuleFileLimit)
+		}
+		files[rel] = []byte(content)
 	}
 	return files, nil
 }
@@ -532,19 +589,21 @@ var gitModuleFilesAt = func(root, rev string) ([]string, error) {
 // they do in the base) and returns the manifest roots that carry a go.mod at
 // base, in manifest order. A base carrying none of them refuses.
 func materializeBaseModuleFiles(home, base string, roots []string, dst string) ([]string, error) {
-	files, err := gitModuleFilesAt(home, base)
+	files, err := baseModuleFiles(home, base)
 	if err != nil {
-		return nil, fmt.Errorf("could-not-check — the fail-first base %s cannot be listed in the home's git (%v); nothing was sent to the proxy", ffShort(base), err)
+		return nil, fmt.Errorf("could-not-check — the fail-first base %s cannot be read from the home's git (%v); nothing was sent to the proxy", ffShort(base), err)
 	}
 	held := map[string]bool{}
-	for _, f := range files {
+	names := make([]string, 0, len(files))
+	for f := range files {
+		names = append(names, f)
+	}
+	sort.Strings(names)
+	for _, f := range names {
 		if !filepath.IsLocal(filepath.FromSlash(f)) {
 			return nil, fmt.Errorf("could-not-check — the fail-first base %s lists %q, which is not a tree-relative path", ffShort(base), f)
 		}
-		b, err := gitBlobAt(home, base, f)
-		if err != nil {
-			return nil, fmt.Errorf("could-not-check — the fail-first base %s: %s cannot be read from git (%v); nothing was sent to the proxy", ffShort(base), f, err)
-		}
+		b := files[f]
 		out := filepath.Join(dst, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
 			return nil, err
@@ -574,17 +633,15 @@ func materializeBaseModuleFiles(home, base string, roots []string, dst string) (
 }
 
 // unprovenBaseBindings is each base public Assay binding (path, version and
-// both checksums) the head's proof does not carry, as path@version.
-func unprovenBaseBindings(base []publicAssayModule, proof *receiptPublicAssay) []string {
+// both checksums) that head does not carry exactly, as path@version.
+func unprovenBaseBindings(base, head []publicAssayModule) []string {
 	var missing []string
 	for _, b := range base {
 		found := false
-		if proof != nil {
-			for _, m := range proof.Modules {
-				if m.Path == b.Path && m.Version == b.Version && m.Sum == b.Sum && m.GoModSum == b.GoModSum {
-					found = true
-					break
-				}
+		for _, m := range head {
+			if m.Path == b.Path && m.Version == b.Version && m.Sum == b.Sum && m.GoModSum == b.GoModSum {
+				found = true
+				break
 			}
 		}
 		if !found {

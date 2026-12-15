@@ -907,7 +907,7 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 	if mc != nil {
 		fmt.Fprintf(stdout, "module-cache %s digest=%s roots=%s\n", moduleCache, mc.Digest, strings.Join(mc.Roots, ","))
 		if mc.Base != "" {
-			fmt.Fprintf(stdout, "module-cache fail-first base=%s roots=%s\n", mc.Base, strings.Join(mc.BaseRoots, ","))
+			_, _ = fmt.Fprintf(stdout, "module-cache fail-first base=%s roots=%s\n", mc.Base, strings.Join(mc.BaseRoots, ","))
 		}
 		fmt.Fprintf(stdout, "container flags: %s\n", strings.Join(containerModuleCacheFlags(moduleCache), " "))
 	}

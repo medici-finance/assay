@@ -3044,13 +3044,13 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintln(stderr, hostStep)
 			return verifyrunExitUsageError
 		case *openBracket && (*baseRev != "" || *deliveringRev != "") && !*failFirstMode:
-			fmt.Fprintln(stderr, "statusgen verifyrun: --base and --delivering-commit only apply to --fail-first")
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --base and --delivering-commit only apply to --fail-first")
 			return verifyrunExitUsageError
 		case *openBracket && *failFirstMode && *moduleCacheDir == "":
-			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
 			return verifyrunExitUsageError
 		case *openBracket && *failFirstMode && *transitionRecord != "":
-			fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
 			fmt.Fprintln(stderr, "statusgen verifyrun: --open-bracket takes exactly --root <home>, --brief <brief> and --out <file>")
@@ -3071,7 +3071,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 		if *failFirstMode {
-			fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitCouldNot
 		}
 	}
@@ -3541,11 +3541,11 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			// for the base the open step resolved (#8409): any other base
 			// would resolve modules the cache never received.
 			if why := containerBaseCacheProblem(container.moduleCache, container.moduleBase, base); why != "" {
-				fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", why)
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", why)
 				return verifyrunExitCouldNot
 			}
 			if container.moduleCache != "" && container.moduleBase == "" {
-				fmt.Fprintf(stderr, "statusgen verifyrun: --fail-first: note: the receipt's module cache holds only the head tree's requirements; a base row that needs other modules records unproven. Re-open the bracket with --fail-first to download base %s's modules too (#8409)\n", ffShort(base))
+				_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: --fail-first: note: the receipt's module cache holds only the head tree's requirements; a base row that needs other modules records unproven. Re-open the bracket with --fail-first to download base %s's modules too (#8409)\n", ffShort(base))
 			}
 		}
 		if delivering != "" {

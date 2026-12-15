@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -195,19 +197,76 @@ func TestModCacheBaseBindsContainer(t *testing.T) {
 	if p := containerBaseCacheProblem("sha256:x", "", before); p != "" {
 		t.Fatalf("a cache recording no base refused: %s", p)
 	}
+}
+
+// regression: #8409
+// TestModCacheBaseReceipt: the receipt's base and base_roots are validated
+// when read: both or neither, base a full commit id, base_roots a subset of
+// roots. Each case names the one branch of receiptModuleCacheProblem it pins.
+func TestModCacheBaseReceipt(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("a", 64)
-	for _, bad := range []receiptModuleCache{
-		{Digest: digest, Roots: []string{"tools/desk"}, BaseRoots: []string{"tools/desk"}},
-		{Digest: digest, Roots: []string{"tools/desk"}, Base: "abc"},
-		{Digest: digest, Roots: []string{"tools/desk"}, Base: base},
-		{Digest: digest, Roots: []string{"tools/desk"}, Base: base, BaseRoots: []string{"statusgen"}},
+	base := strings.Repeat("b", 40)
+	roots := []string{"tools/desk", "statusgen"}
+	for _, tc := range []struct {
+		name string
+		mc   receiptModuleCache
+		want string
+	}{
+		{"base roots without a base", receiptModuleCache{Digest: digest, Roots: roots, BaseRoots: []string{"tools/desk"}}, "base roots but no base commit"},
+		{"base not a full commit id", receiptModuleCache{Digest: digest, Roots: roots, Base: "abc", BaseRoots: []string{"tools/desk"}}, "is not a full commit id"},
+		{"base without base roots", receiptModuleCache{Digest: digest, Roots: roots, Base: base}, "names a base commit but no base root"},
+		{"base root not a root", receiptModuleCache{Digest: digest, Roots: roots, Base: base, BaseRoots: []string{"tools/desk", "cmd/other"}}, `base root "cmd/other" is not one of its roots`},
 	} {
-		if receiptModuleCacheProblem(&bad) == nil {
-			t.Fatalf("receipt module cache %+v validated", bad)
+		t.Run(tc.name, func(t *testing.T) {
+			err := receiptModuleCacheProblem(&tc.mc)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("receipt module cache %+v: err %v, want %q", tc.mc, err, tc.want)
+			}
+		})
+	}
+	for _, good := range []receiptModuleCache{
+		{Digest: digest, Roots: roots},
+		{Digest: digest, Roots: roots, Base: base, BaseRoots: []string{"statusgen"}},
+	} {
+		if err := receiptModuleCacheProblem(&good); err != nil {
+			t.Fatalf("a valid record %+v refused: %v", good, err)
 		}
 	}
-	good := receiptModuleCache{Digest: digest, Roots: []string{"tools/desk"}, Base: base, BaseRoots: []string{"tools/desk"}}
-	if err := receiptModuleCacheProblem(&good); err != nil {
-		t.Fatalf("a valid base record refused: %v", err)
+}
+
+// regression: #8409
+// TestModCacheBaseScreenFirst: the base tree is screened before the head's
+// public Assay proof request. With a head that carries a public Assay binding
+// (so the proof GET would be sent), a base whose go.sum names a path off the
+// approved set, or a public Assay version the head does not bind, refuses with
+// zero proof calls, no download and an error naming the base.
+func TestModCacheBaseScreenFirst(t *testing.T) {
+	path := "github.com/medici-finance/assay/tools/desk"
+	for _, tc := range []struct {
+		name, sum, want string
+	}{
+		{"base path off the approved set", "evil.example/mod v1.0.0 h1:fixture=\n", "evil.example/mod (not on the approved public set)"},
+		{"base public version unbound", path + " v0.9.0 " + publicAssayFixtureSum() + "\n" + path + " v0.9.0/go.mod " + publicAssayFixtureSum() + "\n", path + "@v0.9.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newContainerFixture(t)
+			withModuleRoots(t, fx)
+			sum := filepath.Join(fx.home, "tools", "desk", "go.sum")
+			putFile(t, sum, getFile(t, sum)+tc.sum)
+			runGit(t, fx.home, "commit", "-am", "base")
+			base := gitOutT(t, fx.home, "rev-parse", "HEAD")
+			publicAssayRoot(t, fx)
+			noOperatorPrivate(t)
+			count := stubPublicAssay(t, http.StatusOK, publicAssayMetadata)
+			dl := stubDownload(t)
+			stubAmbient(t)
+			_, err := prepareModuleCache(fx.home, filepath.Join(t.TempDir(), "cache"), []string{"medici-finance"}, base, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), ffShort(base)) {
+				t.Fatalf("base refusal: err=%v, want %q naming base %s", err, tc.want, ffShort(base))
+			}
+			if *count != 0 || len(dl.calls) != 0 {
+				t.Fatalf("a refused base sent a request: proof calls=%d downloads=%v", *count, dl.calls)
+			}
+		})
 	}
 }
