@@ -739,3 +739,6 @@
 {"ts":"2026-12-14T14:03:22Z","brief":"test-fixture-isolation/09","from":"","to":"todo","sha":"4779f76dd571c54d0c64f1d54d58465899082e2f"}
 {"ts":"2026-12-14T14:03:22Z","brief":"test-fixture-isolation/10","from":"","to":"todo","sha":"4779f76dd571c54d0c64f1d54d58465899082e2f"}
 {"ts":"2026-12-14T14:03:22Z","brief":"test-fixture-isolation/11","from":"","to":"todo","sha":"4779f76dd571c54d0c64f1d54d58465899082e2f"}
+{"ts":"2026-12-15T00:52:18Z","brief":"desktools-v2/83","from":"todo","to":"implemented","sha":"7e2ebdb5ed3e4572e6af3d0d8c73cb356f95e8f2"}
+{"ts":"2026-12-15T01:23:27Z","brief":"verifyrun-services/03","from":"todo","to":"implemented","sha":"27e1b36235f8bd54a98867729fac12eaf23a1a37"}
+{"ts":"2026-12-15T02:42:30Z","brief":"statusgen/49","from":"","to":"todo","sha":"4320115f060255285ce85bf411454bc2ad40b889"}
