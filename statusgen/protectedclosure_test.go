@@ -660,7 +660,7 @@ func TestProtectedExitOverflow(t *testing.T) {
 		"\n| 3 | `printf supplemental` | author-added; execution exit=0 sandbox=unshare; no acceptance credit | sha256:bbbbbbbbbbbb | 2026-08-13 | human:alex @ " + delivery + " |\n"
 	resetReadMemo()
 	_, why := protectedAcceptance(current, evidence, path)
-	if !strings.Contains(why, "original row 1 names a number too large to read") {
+	if !strings.Contains(why, "original row 1 names a number too large to read (an exit code or a count floor), so the row cannot be decided") {
 		t.Fatalf("protectedAcceptance refusal = %q, want the overflowing exit refused", why)
 	}
 }
