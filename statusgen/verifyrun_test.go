@@ -49,6 +49,9 @@ func TestParseExpectReadsTheCorpusConventions(t *testing.T) {
 		// Backticks are stripped only for the exit read; a quoted min-count floor
 		// beside a printed exit token still reads the floor.
 		{"printed exit token beside a quoted floor", "`exit=0`; output ≥ `2`", 0, "", 2, true},
+		// #1702: `output is `N` or more` is a floor, never the exact line `N`.
+		{"output is N or more", "output is `1` or more", 0, "", 1, true},
+		{"exit then output is N or more", "exit 0; output is `3` or more (each ground)", 0, "", 3, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,6 +103,40 @@ func TestVerdictThreeState(t *testing.T) {
 			got, _ := parseExpect(tc.expect).verdict(tc.res)
 			if got != tc.want {
 				t.Errorf("verdict = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// regression: #1702
+// TestOutputIsOrMoreIsFloor — `output is `N` or more` is a floor on the count,
+// not the exact line `N`. desk-supervision/04 row 7 printed 4 against
+// `output is `1` or more` and was scored "no output line equals "1"".
+func TestOutputIsOrMoreIsFloor(t *testing.T) {
+	cases := []struct {
+		name   string
+		expect string
+		out    string
+		want   string
+	}{
+		{"count above the floor", "output is `1` or more", "4\n", statePass},
+		{"count at the floor", "output is `1` or more", "1\n", statePass},
+		{"count below the floor", "output is `1` or more", "0\n", stateFail},
+		{"floor with prose after it", "output is `2` or more (positive control)", "a\n3\n", statePass},
+		{"floor beside an exit", "exit 0; output is `3` or more (each ground)", "2\n", stateFail},
+		{"floor with no number", "output is `1` or more", "none\n", stateCouldNotRun},
+		// A literal that is not a bare count keeps the exact-line reading.
+		{"non-count literal stays a line", "output is `rc=1` or more", "rc=2\n", stateFail},
+		// A later `N or more` elsewhere in prose does not turn the first
+		// exact clause into a floor (forge-neutral/18 row 3's shape).
+		{"exact clause, later floor prose", "output is `2`, while they remain the output is `4` or more", "4\n", stateFail},
+		{"exact clause, later floor prose, exact", "output is `2`, while they remain the output is `4` or more", "2\n", statePass},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, note := parseExpect(tc.expect).verdict(runResult{output: []byte(tc.out)})
+			if got != tc.want {
+				t.Errorf("verdict = %q (%s), want %q", got, note, tc.want)
 			}
 		})
 	}

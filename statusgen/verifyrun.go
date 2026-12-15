@@ -497,6 +497,10 @@ func (e expectSpec) decidable() bool {
 var (
 	// `output is `rc=0`` — the dominant convention in the corpus.
 	expectOutputIsRe = regexp.MustCompile("(?i)output\\s+is\\s+`([^`]*)`")
+	// ` or more` directly after an `output is `N`` span whose literal is a bare
+	// count: the clause is a numeric floor, not an exact line (#1702).
+	expectOrMoreRe = regexp.MustCompile(`(?i)^\s+or\s+more\b`)
+	bareCountRe    = regexp.MustCompile(`^\d+$`)
 	// `exit 0`, `exit=1`, `exit code 2`. Requires the digits to follow
 	// immediately so prose like "its own exit, not pass" does not match.
 	expectExitRe = regexp.MustCompile(`(?i)\bexit(?:\s+code)?\s*=?\s*(\d+)`)
@@ -523,8 +527,18 @@ func parseExpect(expect string) expectSpec {
 	// digit inside the expected output (`output is `rc=2``) can never be
 	// mistaken for an expected exit code.
 	rest := expect
-	if m := expectOutputIsRe.FindStringSubmatch(expect); m != nil {
-		spec.wantLine = strings.TrimSpace(m[1])
+	if m := expectOutputIsRe.FindStringSubmatchIndex(expect); m != nil {
+		lit := strings.TrimSpace(expect[m[2]:m[3]])
+		// `output is `1` or more` states a floor, the same constraint as
+		// `≥ `1``. Reading it as the exact line `1` failed every row whose
+		// count was above the floor (#1702).
+		if bareCountRe.MatchString(lit) && expectOrMoreRe.MatchString(expect[m[1]:]) {
+			if n, err := strconv.Atoi(lit); err == nil {
+				spec.minCount, spec.minSet = n, true
+			}
+		} else {
+			spec.wantLine = lit
+		}
 		rest = expectOutputIsRe.ReplaceAllString(expect, " ")
 	}
 	// The required PROCESS exit is read only from the UNQUOTED text: backticked
@@ -539,7 +553,7 @@ func parseExpect(expect string) expectSpec {
 			spec.exitCode, spec.exitFrom = n, true
 		}
 	}
-	if m := expectMinRe.FindStringSubmatch(rest); m != nil {
+	if m := expectMinRe.FindStringSubmatch(rest); m != nil && !spec.minSet {
 		if n, err := strconv.Atoi(m[1]); err == nil {
 			spec.minCount, spec.minSet = n, true
 		}

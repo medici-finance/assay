@@ -2,6 +2,7 @@ package main
 
 import "testing"
 
+// regression: #1702 (the `output is `N` or more` floor vectors)
 // TestExpectMirrorsStatusgen — the Expect reader is a mirror of statusgen's (a separate
 // module), so it is held to the same vectors as statusgen/verifyrun_test.go
 // TestParseExpectReadsTheCorpusConventions and TestVerdictThreeState. Where statusgen passes
@@ -27,6 +28,8 @@ func TestExpectMirrorsStatusgen(t *testing.T) {
 		{"`exit=1`; output names the leaked marker", 0, "", 0, false},
 		{"exit 1 (the compound really exits non-zero)", 1, "", 0, false},
 		{"`exit=0`; output ≥ `2`", 0, "", 2, true},
+		{"output is `1` or more", 0, "", 1, true},
+		{"exit 0; output is `3` or more (each ground)", 0, "", 3, true},
 	} {
 		got := parseExpect(tc.expect)
 		if got.exitCode != tc.exit || got.wantLine != tc.line || got.minSet != tc.minSet || got.minCount != tc.min {
@@ -54,6 +57,12 @@ func TestExpectMirrorsStatusgen(t *testing.T) {
 		{"exit non-zero (the marker is absent)", true, 0, "", judgeUndecided},
 		{"exits nonzero; output is `refused`", true, 0, "refused\n", judgeUndecided},
 		{"output is `rc=0`", false, 127, "", judgeCouldNotRun},
+		// #1702: the floor form, mirrored from statusgen TestOutputIsOrMoreIsFloor.
+		{"output is `1` or more", true, 0, "4\n", judgePass},
+		{"output is `1` or more", true, 0, "0\n", judgeFail},
+		{"output is `1` or more", true, 0, "none\n", judgeCouldNotRun},
+		{"output is `rc=1` or more", true, 0, "rc=2\n", judgeFail},
+		{"output is `2`, while they remain the output is `4` or more", true, 0, "4\n", judgeFail},
 	} {
 		if got := parseExpect(tc.expect).judge(tc.ran, tc.rc, tc.out); got != tc.want {
 			t.Errorf("judge(%q, rc %d) = %s, want %s", tc.expect, tc.rc, got, tc.want)
