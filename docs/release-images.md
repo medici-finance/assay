@@ -503,7 +503,7 @@ in the receipt as `roster` and prints the flag that mounts it:
 The path may hold no comma, quote, whitespace or control character. Before any
 row, the container run refuses unless the copy is at that target on a read-only
 mount, digests to the receipt's and loads cleanly. Each admitted row already runs
-under a fresh, empty HOME; under a roster receipt that HOME also holds the copy as
+under a fresh HOME; under a roster receipt that HOME also holds the copy as
 `.config/assay/roster.env` (directory 0700, file 0600, owned by the row's user),
 so the row's statusgen reads it through the unchanged loader. A receipt with no
 `roster` leaves rows as they were.
