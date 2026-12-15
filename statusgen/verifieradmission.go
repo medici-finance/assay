@@ -186,7 +186,8 @@ func sameDirectory(a, b string) bool {
 // of the stored login) and the GITHUB_* token variables (admittedRowForgeToken).
 // An inherited row-read socket variable is removed as well: the run names its
 // own socket after this function, and no other. The caller gives each row a
-// fresh, empty HOME and TMPDIR of its own (admittedRowDirs, withRowVars). This
+// fresh HOME and TMPDIR of its own, the HOME holding only the run's keys-only
+// roster copy when it has one (admittedRowDirs, admittedRowRoster). This
 // function only builds the rows' copy. A row reads
 // forge state through the run's own read-only lanes: statusgen rowread, which
 // the run answers from its own process (rowreadbroker.go), or the run's
@@ -547,9 +548,9 @@ func admittedRowScrubbedRefs(command string, env []string) []string {
 // earlier row of the same run left behind. It returns that directory, which
 // the caller removes when the row ends, and the two variables to set.
 //
-// With roster (a container run whose receipt carries the open step's roster
-// copy, rostercopy.go) the fresh HOME also holds that copy as its config-home
-// roster, and nothing else.
+// With roster (admittedRowRoster: a container run's receipted copy, or a host
+// run's keys-only copy of the host roster, rostercopy.go) the fresh HOME also
+// holds that copy as its config-home roster, and nothing else.
 func admittedRowDirs(scratch string, roster []byte) (string, []string, error) {
 	dir, err := os.MkdirTemp(scratch, "row-")
 	if err != nil {
