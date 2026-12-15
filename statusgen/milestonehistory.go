@@ -19,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,6 +91,9 @@ func (b *briefIdentities) compatAlias(spelling string) (string, error) {
 // UUID resolves ref at instant at: an alias span first (ambiguity refuses),
 // then a reviewed binding. Anything else is refused and counted by the caller.
 func (b *briefIdentities) UUID(ref string, at time.Time) (string, error) {
+	if b == nil {
+		return "", fmt.Errorf("%s: %w", ref, errIdentityUnbound)
+	}
 	compat, err := b.compatAlias(ref)
 	if err != nil {
 		return "", err
@@ -437,7 +441,13 @@ func membershipObservations(commits []milestoneCommit, in membershipSource, rece
 				return nil, refused, err
 			}
 		}
-		for p, ref := range lastRef {
+		absent := make([]string, 0, len(lastRef))
+		for p := range lastRef {
+			absent = append(absent, p)
+		}
+		sort.Strings(absent) // emission order never depends on map order
+		for _, p := range absent {
+			ref := lastRef[p]
 			if _, present := c.Files[p]; !present && lastDigest[p] != "absent" {
 				lastDigest[p] = "absent"
 				if err := emit(ref, p, "", nil, 0, false); err != nil {
@@ -567,11 +577,22 @@ func membershipAt(recs []*MembershipRecord, ref string, at time.Time) *Membershi
 		if r.DeliveryRef != ref || r.Observation != "members" || r.OccurredAt.After(at) { // membership-at-point
 			continue
 		}
-		if best == nil || !r.OccurredAt.Before(best.OccurredAt) {
+		if best == nil || r.OccurredAt.After(best.OccurredAt) || (r.OccurredAt.Equal(best.OccurredAt) && membershipTieWins(r, best)) {
 			best = r
 		}
 	}
 	return best
+}
+
+// membershipTieWins orders two observations of one ref at the same instant
+// independently of slice order. A rename inside one commit yields the new
+// path's observation and the old path's absence together; the observation
+// with known coverage wins, then the greater fact id.
+func membershipTieWins(r, best *MembershipRecord) bool {
+	if (r.Coverage == "unknown") != (best.Coverage == "unknown") {
+		return best.Coverage == "unknown"
+	}
+	return r.FactID > best.FactID
 }
 
 // ScopeReading is one accepted receipt read against the membership in force at
@@ -957,14 +978,38 @@ func (s *MembershipStore) All() []*MembershipRecord {
 // ImportResult counts what one import did.
 type ImportResult struct {
 	Results map[string]int // added | corroborated | duplicate | held
-	Refused []error        // lines refused by the subject check
 }
 
-// ImportExport reads an export into the in-memory stores. Every check runs
-// before anything is added: manifest schema, the reader's own advertised
-// capability against the export's required semantics, digest and line count,
-// each line's record checks, then the subject check. An unsupported schema or
-// semantic refuses the whole import. It writes nothing anywhere.
+// decodeManifestV2 decodes a v2 manifest strictly: one envelope, no unknown,
+// duplicate or case-folded field, and the requirement object through the
+// strict readercaps decoder. The declared requirements must be exactly the
+// importer's own; an export cannot lower what its reader must support.
+func decodeManifestV2(mb []byte) (*ExportManifestV2, error) {
+	var man ExportManifestV2
+	if err := milestoneDecode(mb, &man); err != nil || man.EventSchema != eventSchemaMarker {
+		return nil, errors.New("manifest: unknown export or event schema version, or malformed manifest; refused")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(mb, &fields); err != nil {
+		return nil, errors.New("manifest: not valid JSON")
+	}
+	declared, err := readercaps.DecodeRequirements(fields["required"])
+	if err != nil {
+		return nil, fmt.Errorf("manifest: required semantics malformed; refused: %w", err)
+	}
+	if !reflect.DeepEqual(declared, exportRequirements()) {
+		return nil, errors.New("manifest: declared requirements differ from what this export kind requires; refused")
+	}
+	return &man, nil
+}
+
+// ImportExport reads an export into the in-memory stores. The import is whole
+// or nothing: every check runs before anything is added, and any failure
+// refuses the whole import with the stores untouched. The checks are the
+// manifest's strict decode, the reader's own advertised capability against
+// the importer's own requirements for the export kind (never the manifest's
+// claim about itself), digest and line count, each line's record checks, then
+// the subject of every alias-carrying fact. It writes nothing anywhere.
 func ImportExport(dir string, reader readercaps.Observation, ids *briefIdentities, facts *EventStore, members *MembershipStore) (*ImportResult, error) {
 	mb, err := os.ReadFile(filepath.Join(dir, exportManifest))
 	if err != nil {
@@ -987,11 +1032,11 @@ func ImportExport(dir string, reader readercaps.Observation, ids *briefIdentitie
 			lines = append(lines, ev.Canonical)
 		}
 	case exportSchemaV2:
-		var man ExportManifestV2
-		if err := json.Unmarshal(mb, &man); err != nil || man.EventSchema != eventSchemaMarker {
-			return nil, errors.New("manifest: unknown export or event schema version; refused")
+		man, err := decodeManifestV2(mb)
+		if err != nil {
+			return nil, err
 		}
-		if res := readercaps.Assess(man.Required, reader); res.State != readercaps.Supported {
+		if res := readercaps.Assess(exportRequirements(), reader); res.State != readercaps.Supported { // import-gate
 			return nil, fmt.Errorf("import refused before any write: required semantics %s (%s)", res.State, res.Reason)
 		}
 		body, err := os.ReadFile(filepath.Join(dir, exportEventsFile))
@@ -1023,15 +1068,16 @@ func ImportExport(dir string, reader readercaps.Observation, ids *briefIdentitie
 		if rec.Kind != "fact" && rec.Kind != "membership" {
 			return nil, fmt.Errorf("export line %d: record kind not carried by a brief-flow export; refused", i+1)
 		}
-		if rec.Fact != nil && rec.Fact.Alias != "" && ids != nil {
+		if rec.Fact != nil && rec.Fact.Alias != "" {
+			if ids == nil {
+				return nil, fmt.Errorf("export line %d: no identity adapter to check the subject; import refused", i+1)
+			}
 			u, uerr := ids.UUID(rec.Fact.Alias, rec.Fact.OccurredAt)
 			if uerr != nil {
-				res.Refused = append(res.Refused, fmt.Errorf("export line %d: %w", i+1, uerr))
-				continue
+				return nil, fmt.Errorf("export line %d: import refused: %w", i+1, uerr)
 			}
 			if u != rec.Fact.BriefUUID {
-				res.Refused = append(res.Refused, fmt.Errorf("export line %d: alias names a different brief at that instant; subject mismatch refused", i+1))
-				continue
+				return nil, fmt.Errorf("export line %d: alias names a different brief at that instant; subject mismatch, import refused", i+1)
 			}
 		}
 		staged = append(staged, rec)

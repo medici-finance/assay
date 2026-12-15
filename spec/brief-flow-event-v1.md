@@ -11,7 +11,8 @@ historical counts and the v2 export).
 **Schema:** [`schemas/brief-flow-event-v1.json`](../schemas/brief-flow-event-v1.json)
 **Acceptance runners:** `bash tests/brief-flow/07.sh <mode>` (§1–§13) and
 `bash tests/brief-flow/17.sh <mode>` (§14–§18); §4.1, §9.1 and §14.3 are checked by
-`TestMilestoneHistory` and `TestMilestoneImportExport` and the mutation manifest
+`TestMilestoneHistory`, `TestMilestoneImportExport` and `TestMilestoneImportGate` and the
+mutation manifest
 `statusgen/testdata/milestone-support/12-mutations.json`
 
 ## 1. Scope
@@ -352,14 +353,20 @@ carries `membership` records (§14.3) has manifest schema `brief-flow-export/v2`
 - `membership` — the number of membership records; how many are `observed`, `partial` and
   `unknown`; how many are acceptance pointers; and the delivery refs they name.
 
-An importer assesses `required` against its **own** advertised capabilities before it reads a
+An import is whole or nothing. The importer decodes the manifest strictly: one JSON object,
+no unknown, duplicate or case-folded field, and `required` through the strict
+`reader-requirements-v1` decoder. The declared `required` must equal, exactly, the requirement
+above; any other value, an empty list or an empty semantics list included, refuses the whole
+import. The importer never assesses the manifest's claim about itself: it assesses its **own**
+requirement for a v2 export against its **own** advertised capabilities before it reads a
 line. Anything other than supported (unsupported, stale or missing advertisement) refuses the
 whole import. An importer then checks the digest, the count and every line (§3, §14). For a
 fact that carries an `alias`, it also checks the subject: the alias resolved at
-`occurred_at` (§4.1) must give the line's `brief_uuid`. A line whose alias resolves to
-another brief, or to none, is refused and counted. Nothing is added to any store until every
-check has passed, so a failing line anywhere leaves the stores as they were. Re-importing an
-export adds nothing: every record is a duplicate (§5.3).
+`occurred_at` (§4.1) must give the line's `brief_uuid`. An importer with no way to resolve
+aliases refuses the import; it never skips the check. A line whose alias resolves to another
+brief, or to none, refuses the whole import. Nothing is added to any store until every check
+has passed, so any failing line, a subject failure included, leaves the stores as they were.
+Re-importing an export adds nothing: every record is a duplicate (§5.3).
 
 ## 10. Report grouping and quantiles
 
@@ -517,7 +524,10 @@ exactly when coverage is known, and `unbound` is non-zero exactly when coverage 
 The fact id is the §5.1 legacy derivation with namespace `milestone-record`, object
 `<repo>:<delivery_ref>`, the commit, kind `membership_observed`, and the digest of the member
 list (or `unknown`). Observations are append-only. A new contract version starts its own line
-of records, and the earlier version's records stay as they are.
+of records, and the earlier version's records stay as they are. When two observations of one
+`delivery_ref` share an instant (a record renamed inside one commit gives the new path's
+observation and the old path's absence), the one with known coverage is in force, then the
+greater `fact_id`, so the reading never depends on the order the records were read in.
 
 An acceptance enters history only as a pointer, `observation: acceptance`. It carries the
 receipt digest (`membership.receipt`), the decision pointer (`membership.decision`:
@@ -526,6 +536,11 @@ repository, issue, comment, digest), the receipt's own contributor list as `memb
 acceptance assessment (`spec/milestone-v1.md`). It never evaluates, extends or grants
 acceptance. Accepted scope is always the receipt's members. Members that join the milestone
 afterwards are reported as **added after acceptance**, and the receipt is unchanged.
+Every acceptance pointer derived from one assessment carries that assessment's single decision
+time as `occurred_at`, a revocation or supersession included: the acceptance history records
+no time of its own per entry. A revoked or superseded state therefore reads as in force from
+the original decision time. This is a known limit, not a claim about when the revocation
+happened.
 
 Historical counts use these records. A reader that reports milestone history gives seven daily
 points (end of day, in an explicitly named IANA timezone, the last capped at the as-of instant)

@@ -82,6 +82,78 @@
       "module": "statusgen",
       "package": ".",
       "test": "TestMilestoneFlowJoin"
+    },
+    {
+      "name": "import-gate-dropped",
+      "target": "statusgen/milestonehistory.go",
+      "old": "res.State != readercaps.Supported { // import-gate",
+      "new": "false && res.State != readercaps.Supported { // import-gate",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneImportGate"
+    },
+    {
+      "name": "declared-reqs-unchecked",
+      "target": "statusgen/milestonehistory.go",
+      "old": "if !reflect.DeepEqual(declared, exportRequirements()) {",
+      "new": "if false && !reflect.DeepEqual(declared, exportRequirements()) {",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneImportGate"
+    },
+    {
+      "name": "manifest-decode-lenient",
+      "target": "statusgen/milestonehistory.go",
+      "old": "if err := milestoneDecode(mb, &man); err != nil",
+      "new": "if err := json.Unmarshal(mb, &man); err != nil",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneImportGate"
+    },
+    {
+      "name": "subject-mismatch-line-drop",
+      "target": "statusgen/milestonehistory.go",
+      "old": "return nil, fmt.Errorf(\"export line %d: alias names a different brief at that instant; subject mismatch, import refused\", i+1)",
+      "new": "continue",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneImportGate"
+    },
+    {
+      "name": "unbound-subject-line-drop",
+      "target": "statusgen/milestonehistory.go",
+      "old": "return nil, fmt.Errorf(\"export line %d: import refused: %w\", i+1, uerr)",
+      "new": "continue",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneImportExport"
+    },
+    {
+      "name": "subject-check-needs-ids",
+      "target": "statusgen/milestonehistory.go",
+      "old": "if rec.Fact != nil && rec.Fact.Alias != \"\" {",
+      "new": "if rec.Fact != nil && rec.Fact.Alias != \"\" && ids != nil {",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneImportGate"
+    },
+    {
+      "name": "nil-adapter-panics",
+      "target": "statusgen/milestonehistory.go",
+      "old": "if b == nil {\n\t\treturn \"\", fmt.Errorf(\"%s: %w\", ref, errIdentityUnbound)",
+      "new": "if false {\n\t\treturn \"\", fmt.Errorf(\"%s: %w\", ref, errIdentityUnbound)",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneImportExport"
+    },
+    {
+      "name": "same-instant-by-order",
+      "target": "statusgen/milestonehistory.go",
+      "old": "(r.OccurredAt.Equal(best.OccurredAt) && membershipTieWins(r, best))",
+      "new": "r.OccurredAt.Equal(best.OccurredAt)",
+      "module": "statusgen",
+      "package": ".",
+      "test": "TestMilestoneHistory"
     }
   ]
 }

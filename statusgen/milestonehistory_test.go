@@ -278,6 +278,27 @@ func TestMilestoneHistory(t *testing.T) {
 	if len(after) != 1 || !reflect.DeepEqual(after[0].Accepted, receipt) || !reflect.DeepEqual(after[0].AddedAfter, []string{"00000000-0000-4000-8000-000000000003"}) {
 		t.Fatalf("work added after acceptance must be separate and the receipt unchanged: %+v", after)
 	}
+
+	// A record renamed inside one commit: the new path's observation and the old
+	// path's absence share an instant; the known observation wins in any order.
+	rv1, _ := mhRecords(t)
+	rcommits := []milestoneCommit{
+		{SHA: strings.Repeat("1", 40), When: mhTime("2026-07-01T10:00:00Z"), Files: map[string][]byte{"milestones/m-03-build.md": []byte(rv1)}},
+		{SHA: strings.Repeat("2", 40), When: mhTime("2026-07-08T12:00:00Z"), Files: map[string][]byte{"milestones/m-03-moved.md": []byte(rv1)}},
+	}
+	rrecs, _, err := membershipObservations(rcommits, mhSource(t), mhTime("2026-07-12T15:00:00Z"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := make([]*MembershipRecord, len(rrecs))
+	for i, r := range rrecs {
+		rev[len(rrecs)-1-i] = r
+	}
+	for _, order := range [][]*MembershipRecord{rrecs, rev} {
+		if m := membershipAt(order, mhRef, mhTime("2026-07-08T12:00:00Z")); m == nil || m.Coverage == "unknown" || m.RecordPath != "milestones/m-03-moved.md" {
+			t.Fatalf("rename in one commit must read the moved record in any order: %+v", m)
+		}
+	}
 }
 
 func mhReader(semantics []string, state readercaps.ObservationState) readercaps.Observation {
@@ -333,6 +354,11 @@ func TestMilestoneImportExport(t *testing.T) {
 	// An unbound reference is refused, never minted.
 	if u, err := ids.UUID("delivery/14", mhTime("2026-07-05T00:00:00Z")); !errors.Is(err, errIdentityUnbound) || u != "" {
 		t.Fatalf("unbound brief: %q %v", u, err)
+	}
+	// No adapter is unbound too, never a panic.
+	var none *briefIdentities
+	if u, err := none.UUID("delivery/11", mhTime("2026-07-05T00:00:00Z")); !errors.Is(err, errIdentityUnbound) || u != "" {
+		t.Fatalf("nil adapter: %q %v", u, err)
 	}
 
 	// With no milestone data the export bytes are exactly v1.
@@ -402,16 +428,18 @@ func TestMilestoneImportExport(t *testing.T) {
 		t.Fatalf("a failing line must refuse the import with nothing written: %v facts=%d members=%d", err, len(facts.All()), len(members.All()))
 	}
 
-	// Round trip; the reader without brief 14's binding refuses that line.
+	// A reader without brief 14's binding refuses the whole import: nothing is added.
 	facts, members = NewEventStore(), NewMembershipStore()
-	res, err := ImportExport(out, reader, ids, facts, members)
+	if _, err := ImportExport(out, reader, ids, facts, members); !errors.Is(err, errIdentityUnbound) || len(facts.All()) != 0 || len(members.All()) != 0 {
+		t.Fatalf("an unbound subject must refuse the whole import as unbound: %v facts=%d members=%d", err, len(facts.All()), len(members.All()))
+	}
+	// Round trip with every subject bound on the reader's side.
+	full := mhIdentities(t, append(mhBindings(), mhBind("delivery", "14", mhU14)))
+	res, err := ImportExport(out, reader, full, facts, members)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Refused) != 1 || !errors.Is(res.Refused[0], errIdentityUnbound) {
-		t.Fatalf("an unbound subject must be refused as unbound: %v", res.Refused)
-	}
-	if res.Results["added"] != len(evs)-1+len(recs) || len(members.All()) != len(recs) {
+	if res.Results["added"] != len(evs)+len(recs) || len(members.All()) != len(recs) {
 		t.Fatalf("round trip: %+v", res.Results)
 	}
 	for _, r := range members.All() {
@@ -423,8 +451,8 @@ func TestMilestoneImportExport(t *testing.T) {
 			t.Fatalf("membership record changed in round trip: %s", r.Canonical)
 		}
 	}
-	again, err := ImportExport(out, reader, ids, facts, members)
-	if err != nil || again.Results["duplicate"] != len(evs)-1+len(recs) || again.Results["added"] != 0 {
+	again, err := ImportExport(out, reader, full, facts, members)
+	if err != nil || again.Results["duplicate"] != len(evs)+len(recs) || again.Results["added"] != 0 {
 		t.Fatalf("re-import must be duplicates only: %v %+v", err, again)
 	}
 
@@ -441,6 +469,101 @@ func TestMilestoneImportExport(t *testing.T) {
 	}
 	if p := mhPoint(t, pts, "2026-07-09 UTC"); p.Counts == nil || p.Counts.TotalWork != 3 {
 		t.Fatalf("07-09: %+v", p)
+	}
+}
+
+// mhForge copies the v2 export at src with its manifest bytes rewritten by edit.
+func mhForge(t *testing.T, src string, edit func([]byte) []byte) string {
+	t.Helper()
+	dst := filepath.Join(t.TempDir(), "forged")
+	if err := os.MkdirAll(dst, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{exportEventsFile, exportManifest} {
+		b, err := os.ReadFile(filepath.Join(src, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == exportManifest {
+			b = edit(b)
+		}
+		if err := os.WriteFile(filepath.Join(dst, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dst
+}
+
+// mhSetManifest returns an edit that sets one top-level manifest field.
+func mhSetManifest(t *testing.T, key string, value any) func([]byte) []byte {
+	return func(b []byte) []byte {
+		var man map[string]any
+		if err := json.Unmarshal(b, &man); err != nil {
+			t.Fatal(err)
+		}
+		man[key] = value
+		out, err := json.Marshal(man)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+}
+
+// regression: milestone-support/12 — the import gate is owned by the importer:
+// a forged manifest cannot lower what the reader must support, and any subject
+// failure refuses the whole import with the stores untouched.
+func TestMilestoneImportGate(t *testing.T) {
+	evs, recs := mhExportInputs(t)
+	full := mhIdentities(t, append(mhBindings(), mhBind("delivery", "14", mhU14)))
+	out := filepath.Join(t.TempDir(), "export")
+	if _, err := WriteExportV2(out, evs, recs, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	supported := mhReader([]string{membershipSemantics}, readercaps.Current)
+	unsupported := mhReader([]string{}, readercaps.Current)
+	stale := mhReader([]string{membershipSemantics}, readercaps.Stale)
+	emptyOp := map[string]any{"schema": readercaps.RequirementsSchema, "required": []any{
+		map[string]any{"operation": exportReadOperation, "schemas": []string{exportSchemaV2, eventSchemaMarker}, "semantics": []string{}},
+	}}
+	dupKey := func(b []byte) []byte {
+		b = bytes.TrimRight(b, "\n")
+		return append(b[:len(b)-1], []byte(`,"required":{"schema":"`+readercaps.RequirementsSchema+`","required":[]}}`)...)
+	}
+	cases := []struct {
+		name   string
+		dir    string
+		reader readercaps.Observation
+		ids    *briefIdentities
+		want   error
+	}{
+		{"empty-list-unsupported", mhForge(t, out, mhSetManifest(t, "required", map[string]any{"schema": readercaps.RequirementsSchema, "required": []any{}})), unsupported, full, nil},
+		{"empty-list-supported", mhForge(t, out, mhSetManifest(t, "required", map[string]any{"schema": readercaps.RequirementsSchema, "required": []any{}})), supported, full, nil},
+		{"empty-list-stale", mhForge(t, out, mhSetManifest(t, "required", map[string]any{"schema": readercaps.RequirementsSchema, "required": []any{}})), stale, full, nil},
+		{"empty-semantics-unsupported", mhForge(t, out, mhSetManifest(t, "required", emptyOp)), unsupported, full, nil},
+		{"duplicate-key-unsupported", mhForge(t, out, dupKey), unsupported, full, nil},
+		{"unknown-field", mhForge(t, out, mhSetManifest(t, "extra", 1)), supported, full, nil},
+		{"unsupported", out, unsupported, full, nil},
+		{"nil-identities", out, supported, nil, nil},
+		{"unbound-subject", out, supported, mhIdentities(t, mhBindings()), errIdentityUnbound},
+		{"subject-mismatch", out, supported, mhIdentities(t, append(mhBindings(), mhBind("delivery", "14", "00000000-0000-4000-8000-000000000015"))), nil},
+	}
+	for _, c := range cases {
+		facts, members := NewEventStore(), NewMembershipStore()
+		_, err := ImportExport(c.dir, c.reader, c.ids, facts, members)
+		if err == nil || len(facts.All()) != 0 || len(members.All()) != 0 {
+			t.Errorf("%s: must refuse the whole import with nothing added: err=%v facts=%d members=%d", c.name, err, len(facts.All()), len(members.All()))
+			continue
+		}
+		if c.want != nil && !errors.Is(err, c.want) {
+			t.Errorf("%s: refusal must name its cause: %v", c.name, err)
+		}
+	}
+	// The honest export with every subject bound imports whole.
+	facts, members := NewEventStore(), NewMembershipStore()
+	res, err := ImportExport(out, supported, full, facts, members)
+	if err != nil || res.Results["added"] != len(evs)+len(recs) {
+		t.Fatalf("honest export must import whole: %v %+v", err, res)
 	}
 }
 
