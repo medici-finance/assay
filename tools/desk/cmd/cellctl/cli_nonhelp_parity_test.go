@@ -673,7 +673,7 @@ func cacheSpaceUnpinned(cases []goldenCase) []string {
 					pinned[k] = pinned[k] || strings.HasPrefix(kv, k)
 				}
 			}
-			if on && !(pinned[cacheSpaceKeys[0]] && pinned[cacheSpaceKeys[1]]) {
+			if on && (!pinned[cacheSpaceKeys[0]] || !pinned[cacheSpaceKeys[1]]) {
 				out = append(out, fmt.Sprintf("%s/%d", c.name, i))
 			}
 		}
