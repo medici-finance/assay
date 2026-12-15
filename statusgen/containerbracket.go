@@ -709,7 +709,7 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 			return refuse("--roster-copy needs its own output file")
 		}
 		if _, _, err := renderRosterCopy(); err != nil {
-			return refuse("%v", err)
+			return refuse("--roster-copy: %v", err)
 		}
 	}
 	if gitHistory != "" {
