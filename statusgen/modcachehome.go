@@ -68,7 +68,7 @@ func readHomeFile(home, rel string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read-only; a close error loses nothing
 	opened, err := f.Stat()
 	if err != nil {
 		return nil, err
