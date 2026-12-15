@@ -14,6 +14,7 @@ unblocks: []
 effort: L
 gate: human
 decision-issue: 8983
+design: DR-statusgen-49
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 gate-why: >-
   This is the anti-self-certification gate. A reader that admits one form too many lets a brief

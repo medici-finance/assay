@@ -357,3 +357,36 @@ func TestFlipCorpusSources(t *testing.T) {
 		}
 	}
 }
+
+// flipCorpusTagPrefix is the durable namespace for fixture source commits
+// that are on no main commit: one annotated tag per fixture, named
+// flipCorpusTagPrefix + <fixture dir>. A full-history checkout fetches tags,
+// so these commits stay readable after the branches they landed on are gone.
+const flipCorpusTagPrefix = "refs/tags/corpus/flipcorpus/"
+
+// TestFlipCorpusReachable: every case.json commit is reachable from HEAD or
+// from a tag under flipCorpusTagPrefix. Without it, TestFlipCorpusSources
+// passes only while unprotected side branches survive on the remote. A
+// failure names the fixture and the tag it wants.
+// regression: F-sg49-c-r1-F1
+func TestFlipCorpusReachable(t *testing.T) {
+	for _, s := range loadFlipCorpus(t) {
+		if exec.Command("git", "merge-base", "--is-ancestor", s.Commit, "HEAD").Run() == nil {
+			continue
+		}
+		out, err := exec.Command("git", "for-each-ref", "--contains", s.Commit,
+			"--format=%(refname)", flipCorpusTagPrefix).Output()
+		if err == nil && strings.TrimSpace(string(out)) != "" {
+			continue
+		}
+		why := "no tag under " + flipCorpusTagPrefix + " contains it"
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			why = "could-not-check: " + strings.TrimSpace(string(ee.Stderr))
+		} else if err != nil {
+			why = "could-not-check: " + err.Error()
+		}
+		t.Errorf("%s: commit %s is not reachable from HEAD and %s (want tag %s%s)",
+			s.dir, s.Commit, why, flipCorpusTagPrefix, filepath.Base(s.dir))
+	}
+}
