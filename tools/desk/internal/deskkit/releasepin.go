@@ -64,7 +64,7 @@ func atSourceLine(check func(line int, raw string) string) sourcePair {
 // ScanDiffSecrets scans DiffLineIndex output. That reader retains both sides:
 // an added checksum cannot acquire provenance from a removed URL.
 func ScanDiffSecrets(surface string, content []byte, refs []DiffLineRef) error {
-	return scanSourceSurface(surface, content, false, benignShapes, diffSourcePair(refs))
+	return scanSourceSurface(surface, content, false, benignShapes, diffSourcePair(refs), refs)
 }
 
 func diffSourcePair(refs []DiffLineRef) sourcePair {
