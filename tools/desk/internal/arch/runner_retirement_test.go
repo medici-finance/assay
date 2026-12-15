@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ const formerRunner = "tools/desk/" + retiredRunner
 
 // TestRetiredProcessReferences checks tracked worktree content, including
 // non-Go consumers such as workflows and mutation manifests. The architecture
-// test is independent of graph-execution/40's original acceptance and Evidence.
+// test is independent of the original acceptance run discussed in #8905.
 // regression: #8944
 func TestRetiredProcessReferences(t *testing.T) {
 	root, ok := repoRoot(moduleRoot(t))
@@ -80,7 +81,9 @@ func runnerProvenance(path, line string) bool {
 	}
 	switch path {
 	case "loopadmin/README.md":
-		return strings.HasPrefix(line, "| `process/` | The one process runner, moved here from `"+formerRunner+"` (graph-execution/26).")
+		// Check the row and its citation shape without shipping a real stream ID.
+		rest, ok := strings.CutPrefix(line, "| `process/` | The one process runner, moved here from `"+formerRunner+"` ")
+		return ok && regexp.MustCompile(`^\([a-z][a-z0-9-]*/26\)\. It runs one harness invocation `).MatchString(rest)
 	case "tools/desk/internal/deskkit/forge_surface_test.go":
 		return line == "// (loopadmin/process, moved from "+retiredRunner+", #5492)."
 	}
@@ -117,6 +120,7 @@ func TestRunnerRetirementControls(t *testing.T) {
 	requireError("search for retired runner")
 	git("init", "-q")
 	requireError("")
+	const readme = "| `process/` | The one process runner, moved here from `" + formerRunner + "` (example-stream/26). It runs one harness invocation per group. "
 	const report = "docs/reports/new/pilot.md"
 	const moved = "`loopadmin/process` `Runner` (moved from `" + formerRunner + "`)"
 	const note = "The brief names `" + formerRunner + "`. That package has since moved into `loopadmin/process`"
@@ -136,7 +140,9 @@ func TestRunnerRetirementControls(t *testing.T) {
 		{"tools/desk/internal/cellscratch/mutations.json", formerRunner, false},
 		{".github/workflows/check.yml", formerRunner, false},
 		{"pkg/run.go", "import \"" + formerRunner + "\"", false},
-		{"loopadmin/README.md", "| `process/` | The one process runner, moved here from `" + formerRunner + "` (graph-execution/26). " + formerRunner, false},
+		{"loopadmin/README.md", readme, true},
+		{"loopadmin/README.md", readme + formerRunner, false},
+		{"loopadmin/README.md", strings.Replace(readme, "example-stream/26", "missing", 1), false},
 		{"tools/desk/internal/deskkit/forge_surface_test.go", "// (loopadmin/process, moved from " + retiredRunner + ", #5492).\n" + retiredRunner, false},
 	} {
 		file := filepath.Join(root, tc.path)
