@@ -4,7 +4,7 @@ date: "2026-12-15"
 title: "The verified flip reads only the latest credited run, as data: Result cells for hold state, one closed Runner qualifier table, and one paired landing for the flip and its verified outcome record (statusgen/49 D1 A, D2 A, D3 A)"
 consequence: major # The author's classification, from the brief's gate-why; not part of the ruling.
 decided-by: "human:ian"
-ruling: "https://github.com/medici-finance/assay/issues/8983#issuecomment-7747049309"
+ruling: "https://github.com/medici-finance/assay/issues/8983#issuecomment-7748156468"
 alternatives:
   - "D1 B — no grammar extension. Not chosen: the ruling on #8983 selected D1 A. Under B, harness-portability/17 (#5530) stays refused until it is re-run with one Runner form throughout."
   - "D1 C — treat any parenthesised qualifier as descriptive. Rejected in the brief: it lets a contradicting identity through. It is mutant 3 of the brief's Task 5."
@@ -27,7 +27,7 @@ design only; it does not accept the brief that cites it (`statusgen/49`,
 
 ## The ruling
 
-https://github.com/medici-finance/assay/issues/8983#issuecomment-7747049309
+https://github.com/medici-finance/assay/issues/8983#issuecomment-7748156468
 
 The driver chose option A for each of D1, D2 and D3. Option A of each decision is the
 "A (default)" option the brief's `## Human decision` writes, and the `accepted:` lines above
