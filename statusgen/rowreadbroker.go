@@ -59,7 +59,9 @@ func rowreadSocketPath(scratch string) (sock, dir string, err error) {
 		return filepath.Join(dir, "r.sock"), dir, nil
 	}
 	if err == nil {
-		os.RemoveAll(dir)
+		if err := os.RemoveAll(dir); err != nil {
+			return "", "", err
+		}
 	}
 	if dir, err = os.MkdirTemp("/tmp", "vrr-"); err != nil {
 		return "", "", err

@@ -98,7 +98,7 @@ func rowForgeReadList(section string) []bool {
 // never scored. The row's witness note leads with the lane's record: the
 // credential class, repository, grant, a digest of the value and the read
 // counts. The value itself is never in it.
-func runForgeLaneRow(lane rowForgeLane, plan shellPlan, run func(shellPlan) runResult) runResult {
+func runForgeLaneRow(lane rowForgeLane, plan shellPlan, run func(shellPlan) runResult) (res runResult) {
 	refuse := func(why string) runResult {
 		return runResult{exit: -1, couldNotRun: true,
 			reason: "could-not-check: the row reads the forge, and " + why}
@@ -131,11 +131,15 @@ func runForgeLaneRow(lane rowForgeLane, plan shellPlan, run func(shellPlan) runR
 		if err != nil {
 			return refuse("the run's row-read socket could not start: " + err.Error())
 		}
-		defer stop()
+		defer func() {
+			if err := stop(); err != nil {
+				res.forgeLane += " socket-cleanup=failed"
+			}
+		}()
 		env = append(env, rowreadSocketVar+"="+sock)
 	}
 	plan.env = env
-	res := run(plan)
+	res = run(plan)
 	res.forgeLane = rowForgeLaneWitness(lane, cred.repo, grant, secret, reader)
 	return res
 }
@@ -176,17 +180,17 @@ func runCredentialGrant(path string) ([]string, error) {
 
 // startRowreadBroker serves one row's row-read socket in a directory of its
 // own under scratch, answered by reader, until the returned stop is called.
-func startRowreadBroker(scratch string, reader issueCommentsReader) (func(), string, error) {
+// stop reports whether that directory could be removed.
+func startRowreadBroker(scratch string, reader issueCommentsReader) (func() error, string, error) {
 	sock, dir, err := rowreadSocketPath(scratch)
 	if err != nil {
 		return nil, "", err
 	}
 	stopServe, err := serveRowread(sock, reader)
 	if err != nil {
-		os.RemoveAll(dir)
-		return nil, "", err
+		return nil, "", errors.Join(err, os.RemoveAll(dir))
 	}
-	return func() { stopServe(); os.RemoveAll(dir) }, sock, nil
+	return func() error { stopServe(); return os.RemoveAll(dir) }, sock, nil
 }
 
 // rowreadForgeBase is the REST base the brokered reader reads. Tests point it
@@ -251,7 +255,10 @@ func (r *runCredentialComments) read(repo string, number int) ([]issueComment, e
 // row the run handed no row-read socket: a could-not-check, and no reader of
 // its own.
 func rowreadUndeclared(stderr io.Writer) int {
-	fmt.Fprintln(stderr, "statusgen rowread: could-not-check: this admitted Verify row does not declare `"+
-		rowEnvForgeRead+"` in its Env cell, so the run handed it no forge-read lane")
+	if _, err := fmt.Fprintln(stderr, "statusgen rowread: could-not-check: this admitted Verify row does not declare `"+
+		rowEnvForgeRead+"` in its Env cell, so the run handed it no forge-read lane"); err != nil {
+		// The reason never reached the row; the answer is could-not-check all the same.
+		return rowreadExitCouldNot
+	}
 	return rowreadExitCouldNot
 }

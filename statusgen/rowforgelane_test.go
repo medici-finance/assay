@@ -36,7 +36,9 @@ func newLaneForge(t *testing.T, grant string) *laneForge {
 		f.auth = append(f.auth, r.Header.Get("Authorization"))
 		f.paths = append(f.paths, r.URL.Path)
 		f.mu.Unlock()
-		w.Write([]byte(`[{"user":{"login":"example-bot","id":1},"created_at":"2026-11-03T00:00:00Z","body":"triage done (fixture triage)"}]`))
+		if _, err := w.Write([]byte(`[{"user":{"login":"example-bot","id":1},"created_at":"2026-11-03T00:00:00Z","body":"triage done (fixture triage)"}]`)); err != nil {
+			t.Errorf("fake forge: write reply: %v", err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	prevBase := rowreadForgeBase

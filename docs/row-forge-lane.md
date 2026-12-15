@@ -59,7 +59,9 @@ note:
 forge-read: lane=<declared|acceptance-forge|rule-51> declared=<yes|no> cred=verifier-run-read repo=<owner/name> grant=<sorted permission names> cred-digest=sha256:<12 hex> reads=<n> could-not=<n>
 ```
 
-`reads` and `could-not` appear for a row that had the socket. The line names the
+`reads` and `could-not` appear for a row that had the socket. If the socket's
+directory could not be removed after the row, the line ends with
+`socket-cleanup=failed`. The line names the
 credential by class and a digest prefix. It never carries the value.
 
 **Actions excluded.** The broker's read kinds stay the closed set
