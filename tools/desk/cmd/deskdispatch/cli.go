@@ -279,15 +279,20 @@ func executeSignalGate(o dispatchOpts) error {
 	if out == nil {
 		out = os.Stdout
 	}
+	var err error
 	if o.signal.json {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return deskkit.Unverifiable("signal gate: cannot encode the verdict", err)
+		b, merr := json.Marshal(v)
+		if merr != nil {
+			return deskkit.Unverifiable("signal gate: cannot encode the verdict", merr)
 		}
-		fmt.Fprintln(out, string(b))
+		_, err = fmt.Fprintln(out, string(b))
 	} else {
-		fmt.Fprintf(out, "signal-gate: %s reason=%s pattern=%s version=%d digest=%s class=%s trigger=%s ref=%s node=%s exit=%s\n",
+		_, err = fmt.Fprintf(out, "signal-gate: %s reason=%s pattern=%s version=%d digest=%s class=%s trigger=%s ref=%s node=%s exit=%s\n",
 			v.Verdict, v.Reason, v.Pattern, v.Version, v.Digest, v.Class, v.Origin.Trigger, v.Origin.Ref, v.Node, v.Exit)
+	}
+	if err != nil {
+		// A caller that cannot read the record holds, even on an admit.
+		return deskkit.Unverifiable("signal gate: cannot write the verdict record", err)
 	}
 	return v.Err()
 }

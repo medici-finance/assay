@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,4 +148,18 @@ func TestSignalGateCLI(t *testing.T) {
 	if code, out, _ := sgCLI(set(base(), "--node", "propose")...); code != deskkit.ExitRefused || !strings.Contains(out, "signal-gate: refuse reason=route-off") {
 		t.Errorf("plain refuse: exit %d: %s", code, out)
 	}
+	// An admit whose record cannot be written holds: the caller never saw it.
+	for _, extra := range [][]string{nil, {"--json"}} {
+		env := dispatchCLI{handle: func(mode string, o dispatchOpts, override string) error {
+			return executeMode(mode, o, override)
+		}}
+		var errs bytes.Buffer
+		if code := parseDispatchCLI(base(extra...), env, cli.IO{Out: sgFailWriter{}, Err: &errs}); code != deskkit.ExitUnverifiable {
+			t.Errorf("unwritable record %v: exit %d, want %d: %s", extra, code, deskkit.ExitUnverifiable, errs.String())
+		}
+	}
 }
+
+type sgFailWriter struct{}
+
+func (sgFailWriter) Write([]byte) (int, error) { return 0, errors.New("write refused") }
