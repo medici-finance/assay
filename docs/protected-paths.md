@@ -647,7 +647,7 @@ verify=a7029c3a77d2a677242c3937f54a8f56476b5191f4e2ce38630c7fafab748a4a
 image=sha256:<64 lowercase hex>
 ```
 
-The host reads one literal descriptor through the existing acceptance record input. Use the same line in the new verifier run. Use one space between fields, no quotes and at most one final LF. Use full lowercase merge IDs, positive decimal PR and review IDs and canonical same-repository issue comment URLs. Each review must be APPROVED by a configured independent reviewer on the exact second parent before merge. Check both the live PR and review, including the merged blob. A dismissed review or a changed definition holds the run.
+The host reads one literal descriptor through the existing acceptance record input. Use the same line in the new verifier run. Use one space between fields, no quotes and at most one final LF. Use full lowercase merge IDs, positive decimal PR and review IDs and canonical same-repository issue comment URLs. Each review must be APPROVED by a configured independent reviewer on the exact second parent before merge. Check both the live PR and review, including the merged blob. A dismissed review or a changed definition holds the run. Only a two-parent merge commit qualifies. A squash or rebase merge of the record or control PR has no reviewed head as its second parent, so it never qualifies; merge both PRs with a merge commit. Independence is from the PR author. The record and control PRs may have the same reviewer.
 
 ```text
 Verification-Table: adoption-v1 record=<merge> review=<pr>/<review> control=<merge> control-review=<pr>/<review> image=sha256:<64 lowercase hex> first=<url> second=<url> third=<url>

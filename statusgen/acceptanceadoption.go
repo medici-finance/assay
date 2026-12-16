@@ -22,12 +22,41 @@ import (
 )
 
 const (
-	adoptRepo     = "medici-finance/assay"
-	adoptPath     = "docs/streams/forge-neutral/brief-51-store-injected-mirror-read-through-coordinator-and-shared-refresh-gate-port.md"
+	adoptRepo = "medici-finance/assay"
+	adoptPath = "docs/streams/forge-neutral/brief-51-store-injected-mirror-read-through-coordinator-and-shared-refresh-gate-port.md"
+)
+
+// The delivered coordinates and the row 10 commands derived from them. They
+// are variables only so a test can bind a scripted repository history; no
+// production code assigns them (TestAdoptCoordsFixed). adoptBindCoords is
+// the test's single rebinding point.
+var (
 	adoptDelivery = "8d7308e4f8db3c042f29898113694f7a79264511"
 	adoptParent   = "2f2fa9f4bfc475463212e2d8ca2e754432b508c6"
 	adoptBlob     = "a9fc906c787d12b9f5d8f3c4d0819481a8300702"
+	adoptPin      = "9799b72920467e655bffa481b4b09cead435e604"
+	adoptAudit    = adoptAuditFor(adoptDelivery, adoptParent)
+	adoptControl  = adoptControlFor(adoptAudit)
 )
+
+func adoptAuditFor(delivery, parent string) string {
+	return "statusgen --root . --consumers --brief forge-neutral/51 --delivery " + delivery + " --base " + parent
+}
+
+func adoptControlFor(audit string) string {
+	return "if test ! -e forgeread/refresh/coordinator.go && test ! -e forgeread/refresh/gate.go; then exit 42; fi; grep -q '^type Coordinator struct {' forgeread/refresh/coordinator.go && grep -q '^type Gate interface {' forgeread/refresh/gate.go && " + audit
+}
+
+// adoptIsCoordinator reports whether a brief path names the coordinator,
+// however --root was spelled: absolute, "./"-prefixed or repository-relative.
+// Readers pass paths joined under the root as given, so with --root . the path
+// is exactly adoptPath with no leading separator. Over-matching a same-named
+// path in another tree only adds a refusal; it never grants credit, because
+// adoptionPlan still requires the path relative to the repository top.
+func adoptIsCoordinator(p string) bool {
+	s := path.Clean(filepath.ToSlash(p))
+	return s == adoptPath || strings.HasSuffix(s, "/"+adoptPath)
+}
 
 // coordinatorHistory authenticates the one delivered definition. The returned
 // table is historical input only. It supplies neither an original nor approval.
@@ -171,9 +200,6 @@ func adoptDeclared(path, src, name string) (bool, error) {
 const (
 	adoptMarker     = "Verification-Table: adoption-v1"
 	adoptRecordPath = "docs/acceptance/forge-neutral-51-v1.txt"
-	adoptPin        = "9799b72920467e655bffa481b4b09cead435e604"
-	adoptAudit      = "statusgen --root . --consumers --brief forge-neutral/51 --delivery " + adoptDelivery + " --base " + adoptParent
-	adoptControl    = "if test ! -e forgeread/refresh/coordinator.go && test ! -e forgeread/refresh/gate.go; then exit 42; fi; grep -q '^type Coordinator struct {' forgeread/refresh/coordinator.go && grep -q '^type Gate interface {' forgeread/refresh/gate.go && " + adoptAudit
 )
 
 type adoptRecord struct {
@@ -385,6 +411,10 @@ func adoptChanges(root string, r gitCoreRead, from string, paths ...string) ([]s
 
 // The independent review must cover the exact content merged. A merge
 // resolution that changed it cannot borrow approval of the branch head.
+// Only a true two-parent merge qualifies: a squash or rebase merge of the
+// record or control PR leaves no reviewed head as a parent, so it is refused
+// and that PR must be merged again with a merge commit. Reviewer independence
+// is from the PR author; the record and control PRs may share a reviewer.
 func adoptReview(c *ghClient, root, ref, merge, path string, reviewers []string) (time.Time, error) {
 	var zero time.Time
 	pr, id, _ := strings.Cut(ref, "/")

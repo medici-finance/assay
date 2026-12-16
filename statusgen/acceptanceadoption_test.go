@@ -307,7 +307,14 @@ func TestAdoptControl(t *testing.T) {
 
 func adoptSpan(t *testing.T, a adoptRecord, d adoptDefinition, mutate func([]witness)) string {
 	t.Helper()
-	source, run := strings.Repeat("d", 40), strings.Repeat("e", 64)
+	return adoptSpanFor(t, a, d, strings.Repeat("d", 40), "verify[bot]", "test-model", mutate)
+}
+
+// adoptSpanFor is one closed adoption span at source, run by runner and
+// attested with model on issue 123 of the coordinator's repository.
+func adoptSpanFor(t *testing.T, a adoptRecord, d adoptDefinition, source, runner, model string, mutate func([]witness)) string {
+	t.Helper()
+	run := strings.Repeat("e", 64)
 	key := adoptRunKey(a, source, run)
 	var rows []witness
 	for i, r := range briefVerifyRows(d.final) {
@@ -319,13 +326,13 @@ func adoptSpan(t *testing.T, a adoptRecord, d adoptDefinition, mutate func([]wit
 		if r.ID == "10" {
 			f = strings.Replace(f, fmt.Sprintf("%064x", i+1), verifyTableSHA256(""), 1)
 		}
-		rows = append(rows, witness{ID: r.ID, Command: r.Command, State: statePass, Exit: 0, Date: "2026-01-08", Tree: source, Runner: "verify[bot]", HostOnBehalfOf: true, OutHash: "abcdef123456", Sandbox: sandboxContainerNetns, Base: f})
+		rows = append(rows, witness{ID: r.ID, Command: r.Command, State: statePass, Exit: 0, Date: "2026-01-08", Tree: source, Runner: runner, HostOnBehalfOf: true, OutHash: "abcdef123456", Sandbox: sandboxContainerNetns, Base: f})
 	}
 	if mutate != nil {
 		mutate(rows)
 	}
 	tree := "sha256:" + strings.Repeat("f", 64)
-	span := witnessTable(rows) + "\nTree-Digest: " + tree + "\nContainer-Image: " + a.image + "\nVerification-Attestation: " + adoptRepo + "#123 run=" + run + " source=" + source + " brief=" + adoptPath + " model=test-model tier=strong\n"
+	span := witnessTable(rows) + "\nTree-Digest: " + tree + "\nContainer-Image: " + a.image + "\nVerification-Attestation: " + adoptRepo + "#123 run=" + run + " source=" + source + " brief=" + adoptPath + " model=" + model + " tier=strong\n"
 	hash, err := bracketDigest(span)
 	if err != nil {
 		t.Fatal(err)

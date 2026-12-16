@@ -106,7 +106,7 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 	}
 	text := normalizeProtectedEvidence(evidence)
 	markers := protectedMarkers(text)
-	coordinator := len(paths) == 1 && strings.HasSuffix(filepath.ToSlash(paths[0]), "/"+adoptPath)
+	coordinator := len(paths) == 1 && adoptIsCoordinator(paths[0])
 	if len(markers) == 0 {
 		if coordinator && (strings.Contains(verify, adoptControl) || strings.Contains(evidence, "VERIFY: PASS")) {
 			return protectedPlan{}, "protected table: coordinator requires its reviewed adoption"
