@@ -401,7 +401,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | build-less-brittle | 09 [exec:strong] | verified | 3800 | 1 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-10-07 assay-verifier-app[bot] @ fe2217521989 (claude-opus-5-5) | — |
 | build-less-brittle | 11 [exec:strong] | verified | 3800 | 1 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ ecb8c74a4ae8 (claude-opus-5-5) | — |
 | harness-portability | 06 [exec:strong] | verified | 3800 | 5 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ bed1a31ba875 (claude-opus-5-5) | — |
-| review-profiles | 01 [exec:strong] | implemented | 3500 | 5 | 8h | verify runner | none | — | — |
+| review-profiles | 01 [exec:strong] | implemented | 3500 | 5 | 9h | verify runner | none | — | — |
 | cell-api | 08 [exec:strong] | verified | 3300 | 4 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-11-06 assay-verifier-app[bot] @ 7ded00183785 (forge-identity) | — |
 | statusgen | 19 [exec:strong] | verified | 3300 | 4 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 4b15482af5c6 (claude-opus-5-5) | — |
 | desktools-v2 | 46 [exec:strong] | verified | 3260 | 4 | 26d | CI auto-flip | none; stuck after one main run → file | 2026-11-19 assay-verifier-app[bot] @ 44a02f3dc7ab (claude-opus-5-5) | — |
@@ -412,7 +412,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | measured-status | 04 [exec:strong] | verified | 2300 | 0 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-10-22 assay-verifier-app[bot] @ 05dc9fbc88f2 (claude-opus-5-5) | — |
 | statusgen | 23 [exec:strong] | verified | 2300 | 2 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-10-27 assay-verifier-app[bot] @ 47ef38f961aa (forge-identity) | — |
 | milestone-support | 11 [exec:strong] | verified | 2240 | 2 | 24d | CI auto-flip | none; stuck after one main run → file | 2026-11-21 assay-verifier-app[bot] @ 2aafcfe485c7 (claude-opus-5-5) | — |
-| graph-execution | 08 [exec:strong] | implemented | 2000 | 0 | 10h | verify runner | none | — | — |
+| graph-execution | 08 [exec:strong] | implemented | 2000 | 0 | 11h | verify runner | none | — | — |
 | desk-supervision | 19 [exec:strong] | verified | 1800 | 1 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-10-04 assay-verifier-app[bot] @ 70deba75a577 (claude-opus-5-5) | — |
 | statusgen | 17 | verified | 1800 | 1 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-10-19 assay-verifier-app[bot] @ 54c024fca36e (claude-opus-5-5) | — |
 | statusgen | 24 [exec:strong] | verified | 1800 | 1 | 30d | CI auto-flip | none; stuck after one main run → file | 2026-10-29 assay-verifier-app[bot] @ 4264d1027198 (forge-identity) | — |
@@ -432,7 +432,7 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 
 | Stream | Brief | Status | Score | _Blocked_ | Age | Owner | Next act | Verified | Reviewed |
 |---|---|---|---|---|---|---|---|---|---|
-| graph-execution | 35 [exec:strong] | implemented | 3500 | 3 | 6h | verify-desk | triage, then re-bucket | — | — |
+| graph-execution | 35 [exec:strong] | implemented | 3500 | 3 | 7h | verify-desk | triage, then re-bucket | — | — |
 | composability | 02 | implemented | 2800 | 3 | 30d | verify-desk | triage, then re-bucket | — | — |
 | contributor-trust | 01 [exec:strong] | implemented | 2800 | 1 | 30d | verify-desk | triage, then re-bucket | — | — |
 | contributor-trust | 06 | implemented | 2800 | 1 | 30d | verify-desk | dispatch one judge | — | — |
@@ -454,8 +454,8 @@ _`done‡` / `verified‡` = closed over an **UNRUN risk-bearing Verify row**: a
 | desk-tools | 30 [exec:strong] | implemented | 1210 | 0 | 21d | verify-desk | dispatch one judge | — | — |
 | desk-tools | 55 [exec:strong] | implemented | 1140 | 0 | 15d | verify-desk | triage, then re-bucket | — | — |
 | desk-tools | 53 [exec:strong] | implemented | 1050 | 0 | 5d | verify-desk | dispatch one judge | — | — |
-| desktools-v2 | 83 [exec:strong] | implemented | 1000 | 0 | 26h | verify-desk | triage, then re-bucket | — | — |
-| statusgen | 49 [exec:strong] | implemented | 1000 | 0 | 5h | verify-desk | triage, then re-bucket | — | — |
+| desktools-v2 | 83 [exec:strong] | implemented | 1000 | 0 | 27h | verify-desk | triage, then re-bucket | — | — |
+| statusgen | 49 [exec:strong] | implemented | 1000 | 0 | 6h | verify-desk | triage, then re-bucket | — | — |
 
 ### Could-not-check (3)
 
