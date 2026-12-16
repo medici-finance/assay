@@ -11,7 +11,9 @@ board: generated
 
 # Reusable communications foundation
 
-Design and extraction work; no implementation or activation claimed. The
+Design and extraction work. Brief 01 (the comms contract and Assay policy split) is done, and
+brief 02 (the comms server over the existing file backend) is implemented, pending independent
+verification. No activation, broker selection or broker migration is claimed. The
 [future-state specification](../../proposals/non-ci-architecture/24-communications.md)
 owns the target and separates initial compatibility refactors from broker migration.
 
