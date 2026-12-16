@@ -12,11 +12,13 @@ package main
 // sibling repository's merged main (the commit its refs/remotes/origin/main names, read from
 // git's object store in-process, never its working tree), so `../<repo>` resolves to a git
 // checkout owned by this run alone. The snapshot is a repository of its own: HEAD detached at
-// the pinned commit, refs/remotes/origin/main at the same commit, and the sibling's object
-// store reached read-only through an object alternate. A Verify row that runs git there
-// (`git -C ../<repo> archive HEAD`, the go toolchain's VCS stamp) therefore reads the pinned
-// commit, never exits 128 for want of a repository, and never reaches the sibling's own
-// checkout or the dispatching one. An empty per-run module-cache directory
+// the pinned commit, refs/remotes/origin/main at the same commit (and no other remote ref),
+// and the sibling's object store reached read-only through an object alternate. A Verify row
+// that runs git there (`git -C ../<repo> archive HEAD`, the go toolchain's VCS stamp)
+// therefore reads the pinned commit and never exits 128 for want of a repository. Every
+// entry of the snapshot must resolve inside it, or add refuses as could-not-check, so a
+// path under ../<repo> never leads to the sibling's own checkout or the dispatching one.
+// An empty per-run module-cache directory
 // (`verify-<key>/.modcache`) goes with it.
 //
 // Placement is unchanged: the path is still handed to pathGuard.check, and the existing
@@ -168,40 +170,42 @@ func readVerifyMarker(parent string) (verifyMarker, error) {
 }
 
 // snapshotSibling checks src's merged-main commit out into dest (which must not exist) as a
-// git checkout of its own, proves it is one, and makes the result read-only. The checkout is
-// gitcore.CheckoutLocalCommit, the one local immutable-checkout API: in-process (no git
-// binary is spawned), from git's own object store, so uncommitted or unpushed local work in
-// the sibling's checkout can never reach it, and only the new repository is written.
+// git checkout of its own, proves it is one and that it is contained, and makes the result
+// read-only. The checkout is gitcore.CheckoutPinnedCommit: in-process (no git binary is
+// spawned), from git's own object store, recording no ref but the pinned origin/main. The
+// working tree holds only the pinned commit's content, so uncommitted local work in the
+// sibling's checkout never reaches it; the sibling's objects are reachable through the
+// alternate by hash, as in any clone that borrows an object store.
 func snapshotSibling(src siblingSource, dest string) error {
 	if err := os.Mkdir(dest, 0o755); err != nil {
 		return deskkit.Unverifiable("cannot create the snapshot directory "+dest, err)
 	}
-	if err := gitcore.CheckoutLocalCommit(src.repo, dest, src.sha, snapshotMainRef); err != nil {
+	if err := gitcore.CheckoutPinnedCommit(src.repo, dest, src.sha, snapshotMainRef); err != nil {
 		return deskkit.Unverifiable("cannot check out the snapshot of sibling "+src.name+" at "+src.sha, err)
 	}
 	if err := checkSnapshotCheckout(src, dest); err != nil {
 		return err
 	}
+	if err := checkSnapshotContained(src, dest); err != nil {
+		return err
+	}
 	return makeReadOnly(dest)
 }
 
-// checkSnapshotCheckout is the one postcondition every sibling snapshot passes before a
-// verifier is handed it: git run in dest finds dest's own repository (not the parent's
-// boundary, the sibling's checkout or the dispatching one), and both its HEAD and its
+// checkSnapshotCheckout is one of the two postconditions every sibling snapshot passes
+// before a verifier is handed it: dest holds a repository directory of its own (not a git
+// file into the sibling's or any other repository), and both its HEAD and its
 // refs/remotes/origin/main are the pinned commit the marker records. A snapshot that is not
 // such a checkout refuses the add as could-not-check, here, rather than surfacing as a git
-// exit 128 in the middle of a Verify row.
+// exit 128 in the middle of a Verify row. The origin/main condition is the one that catches
+// a sibling whose origin/main moved between resolving the pin and checking it out.
 func checkSnapshotCheckout(src siblingSource, dest string) error {
 	fail := func(why string, err error) error {
 		return deskkit.Unverifiable("snapshot of sibling "+src.name+" at "+dest+" is not a git checkout of "+
 			src.sha+": "+why, err)
 	}
-	top, err := gitcore.Toplevel(dest)
-	if err != nil {
-		return fail("no repository", err)
-	}
-	if want := resolvePath(dest); resolvePath(top) != want {
-		return fail("git resolves "+top+" instead", nil)
+	if fi, err := os.Lstat(filepath.Join(dest, ".git")); err != nil || !fi.IsDir() {
+		return fail("it has no repository directory of its own", err)
 	}
 	repo, err := gitcore.Open(dest)
 	if err != nil {
@@ -217,6 +221,41 @@ func checkSnapshotCheckout(src siblingSource, dest string) error {
 		}
 	}
 	return nil
+}
+
+// checkSnapshotContained is the other postcondition: every entry of the snapshot's working
+// tree resolves to a path inside the snapshot. An entry that resolves outside it, or whose
+// resolution cannot be confirmed, refuses the add as could-not-check, so a verifier is never
+// handed a snapshot whose ../<repo> paths lead anywhere but the snapshot.
+func checkSnapshotContained(src siblingSource, dest string) error {
+	fail := func(rel, why string, err error) error {
+		return deskkit.Unverifiable("snapshot of sibling "+src.name+" at "+dest+" entry "+rel+" "+why, err)
+	}
+	root, err := filepath.EvalSymlinks(dest)
+	if err != nil {
+		return fail(".", "cannot be resolved", err)
+	}
+	gitDir := filepath.Join(dest, ".git")
+	return filepath.WalkDir(dest, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == gitDir {
+			return filepath.SkipDir
+		}
+		if d.Type()&fs.ModeSymlink == 0 {
+			return nil
+		}
+		rel, _ := filepath.Rel(dest, p)
+		target, rerr := filepath.EvalSymlinks(p)
+		if rerr != nil {
+			return fail(rel, "cannot be confirmed inside the snapshot", rerr)
+		}
+		if target != root && !strings.HasPrefix(target, root+string(filepath.Separator)) {
+			return fail(rel, "resolves outside the snapshot", nil)
+		}
+		return nil
+	})
 }
 
 // writeGitBoundary writes the inert git file (gitBoundaryName) into dir, exclusively.

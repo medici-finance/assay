@@ -407,6 +407,8 @@ func TestSnapshotIsGitCheckout(t *testing.T) {
 	unlockTree(t, filepath.Dir(work))
 	repo, sha := newSibling(t, work, "libsib")
 	siblingHead := mustGit(t, repo, "rev-parse", "HEAD")
+	// A remote ref other than the pin, naming the sibling's unpushed commit.
+	mustGit(t, repo, "update-ref", "refs/remotes/origin/feature", siblingHead)
 
 	if rc, _ := addVerify(t, "verify-gc", "libsib"); rc != deskkit.ExitOK {
 		t.Fatalf("add rc = %d, want 0", rc)
@@ -435,6 +437,10 @@ func TestSnapshotIsGitCheckout(t *testing.T) {
 		t.Fatalf("../libsib is not a clean checkout of its HEAD:\n%s", got)
 	}
 	gitIn(t, rel, "-c", "log.showsignature=false", "log", "-1", "--format=%H:%ct")
+	// The snapshot records the pinned origin/main and no other ref of the sibling's.
+	if got := gitIn(t, rel, "for-each-ref", "--format=%(refname)"); got != snapshotMainRef {
+		t.Fatalf("../libsib refs = %q, want only %s", got, snapshotMainRef)
+	}
 
 	// The sibling's own checkout is never the one git reached, and it is left untouched.
 	if got := mustGit(t, repo, "rev-parse", "HEAD"); got != siblingHead {
@@ -442,20 +448,41 @@ func TestSnapshotIsGitCheckout(t *testing.T) {
 	}
 }
 
-// The postcondition every snapshot passes is a positive control for the class: a sibling
-// that is not a git checkout of the pinned commit (a plain extract behind an inert .git
-// file, or a checkout of another commit) is refused as could-not-check at add time.
+// The postcondition every snapshot passes is a positive control for the class. Each case
+// below is wrong in exactly one way, so each condition of checkSnapshotCheckout is pinned
+// on its own: a plain extract behind an inert .git file, a git file into a repository at
+// the pin, HEAD at the pin with origin/main elsewhere, and origin/main at the pin with HEAD
+// elsewhere. Each is refused as could-not-check.
 // regression: #9101
 func TestSnapshotCheckRefuses(t *testing.T) {
 	root := t.TempDir()
+	withEnv(t, root)
 	repo := filepath.Join(root, "libsib")
 	mustGit(t, "", "init", "-q", "-b", "main", repo)
+	mustGit(t, repo, "config", "user.email", "t@example.com")
+	mustGit(t, repo, "config", "user.name", "Test")
+	mustGit(t, repo, "config", "commit.gpgsign", "false")
 	writeFile(t, filepath.Join(repo, "lib.txt"), "merged\n")
 	mustGit(t, repo, "add", ".")
-	mustGit(t, repo, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
-		"commit", "-q", "-m", "merged")
-	sha := mustGit(t, repo, "rev-parse", "HEAD")
-	mustGit(t, repo, "update-ref", snapshotMainRef, sha)
+	mustGit(t, repo, "commit", "-q", "-m", "merged")
+	pin := mustGit(t, repo, "rev-parse", "HEAD")
+	writeFile(t, filepath.Join(repo, "lib.txt"), "later\n")
+	mustGit(t, repo, "commit", "-q", "-am", "later")
+	later := mustGit(t, repo, "rev-parse", "HEAD")
+	src := siblingSource{name: "libsib", repo: repo, sha: pin}
+
+	refused := func(what, dir string) {
+		t.Helper()
+		err := checkSnapshotCheckout(src, dir)
+		if err == nil || deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable {
+			t.Fatalf("%s: snapshot check = %v, want could-not-check", what, err)
+		}
+	}
+	at := func(head, main string) {
+		t.Helper()
+		mustGit(t, repo, "checkout", "-q", "--detach", head)
+		mustGit(t, repo, "update-ref", snapshotMainRef, main)
+	}
 
 	// A plain extract behind the inert boundary file: the shape that exits 128 in a row.
 	extract := filepath.Join(root, "extract")
@@ -463,17 +490,105 @@ func TestSnapshotCheckRefuses(t *testing.T) {
 	if err := writeGitBoundary(extract); err != nil {
 		t.Fatal(err)
 	}
-	// A real repository, at a commit other than the pinned one.
-	other := strings.Repeat("0", 39) + "1"
-	for _, c := range []struct{ dir, sha string }{{extract, sha}, {repo, other}} {
-		err := checkSnapshotCheckout(siblingSource{name: "libsib", repo: repo, sha: c.sha}, c.dir)
-		if err == nil || deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable {
-			t.Fatalf("snapshot check of %s @ %s = %v, want could-not-check", c.dir, c.sha, err)
+	refused("plain extract", extract)
+
+	// A git file into a repository whose HEAD and origin/main are both the pin: the refs are
+	// right, but the repository is not the snapshot's own.
+	at(pin, pin)
+	linked := filepath.Join(root, "linked")
+	writeFile(t, filepath.Join(linked, ".git"), "gitdir: "+filepath.Join(repo, ".git")+"\n")
+	refused("git file into another repository", linked)
+
+	at(pin, later)
+	refused("HEAD at the pin, origin/main elsewhere", repo)
+	at(later, pin)
+	refused("origin/main at the pin, HEAD elsewhere", repo)
+
+	// A repository of its own at the pin on both refs passes.
+	at(pin, pin)
+	if err := checkSnapshotCheckout(src, repo); err != nil {
+		t.Fatalf("a checkout of the pinned commit was refused: %v", err)
+	}
+}
+
+// Every entry of a snapshot must resolve inside it. An entry that leads outside, or whose
+// resolution cannot be confirmed, is refused as could-not-check; one that stays inside is
+// kept.
+// regression: #9101
+func TestSnapshotEntryContainment(t *testing.T) {
+	root := t.TempDir()
+	src := siblingSource{name: "libsib", sha: strings.Repeat("a", 40)}
+	snap := func(t *testing.T) string {
+		t.Helper()
+		d := filepath.Join(t.TempDir(), "libsib")
+		writeFile(t, filepath.Join(d, "lib.txt"), "merged\n")
+		writeFile(t, filepath.Join(d, "pkg", "tool.sh"), "#!/bin/sh\n")
+		writeFile(t, filepath.Join(d, ".git", "HEAD"), "ref: refs/heads/main\n")
+		return d
+	}
+	link := func(t *testing.T, target, at string) {
+		t.Helper()
+		if err := os.Symlink(target, at); err != nil {
+			t.Fatal(err)
 		}
 	}
-	// The checkout itself passes.
-	if err := checkSnapshotCheckout(siblingSource{name: "libsib", repo: repo, sha: sha}, repo); err != nil {
-		t.Fatalf("a checkout of the pinned commit was refused: %v", err)
+	const outside, unconfirmed = "resolves outside the snapshot", "cannot be confirmed inside the snapshot"
+	for _, c := range []struct {
+		name, why string
+		plant     func(t *testing.T, d string)
+	}{
+		{"relative-out", outside, func(t *testing.T, d string) { link(t, "../..", filepath.Join(d, "pkg", "up")) }},
+		{"absolute-out", outside, func(t *testing.T, d string) { link(t, root, filepath.Join(d, "out")) }},
+		// Lexically inside (self/.. cleans to .), outside once resolved on disk.
+		{"via-inner", outside, func(t *testing.T, d string) {
+			link(t, ".", filepath.Join(d, "self"))
+			link(t, "self/..", filepath.Join(d, "via"))
+		}},
+		{"unresolved", unconfirmed, func(t *testing.T, d string) { link(t, "missing.txt", filepath.Join(d, "gone")) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := snap(t)
+			c.plant(t, d)
+			err := checkSnapshotContained(src, d)
+			if err == nil || deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable || !strings.Contains(err.Error(), c.why) {
+				t.Fatalf("containment check = %v, want could-not-check (%s)", err, c.why)
+			}
+		})
+	}
+	t.Run("inside", func(t *testing.T) {
+		d := snap(t)
+		link(t, "lib.txt", filepath.Join(d, "alias.txt"))
+		link(t, "../lib.txt", filepath.Join(d, "pkg", "lib.txt"))
+		link(t, "pkg", filepath.Join(d, "tools"))
+		if err := checkSnapshotContained(src, d); err != nil {
+			t.Fatalf("a snapshot whose entries stay inside it was refused: %v", err)
+		}
+	})
+}
+
+// add refuses, and leaves no per-run parent behind, when the sibling's merged main carries
+// an entry that resolves outside the snapshot.
+// regression: #9101
+func TestAddRefusesUncontained(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	unlockTree(t, filepath.Dir(work))
+	repo, sha := newSibling(t, work, "libsib")
+	mustGit(t, repo, "reset", "-q", "--hard", sha)
+	mustGit(t, repo, "clean", "-qfd")
+	if err := os.Symlink("../../..", filepath.Join(repo, "pkg", "up")); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, repo, "add", ".")
+	mustGit(t, repo, "commit", "-q", "-m", "entry")
+	mustGit(t, repo, "push", "--quiet", "origin", "HEAD:main")
+	mustGit(t, repo, "update-ref", "refs/remotes/origin/main", mustGit(t, repo, "rev-parse", "HEAD"))
+
+	if rc, _ := addVerify(t, "verify-ct", "libsib"); rc != deskkit.ExitUnverifiable {
+		t.Fatalf("add rc = %d, want %d (could-not-check)", rc, deskkit.ExitUnverifiable)
+	}
+	if _, err := os.Lstat(verifyParentPath(work, "verify-ct")); !os.IsNotExist(err) {
+		t.Fatalf("refused add left its per-run parent behind (err=%v)", err)
 	}
 }
 
