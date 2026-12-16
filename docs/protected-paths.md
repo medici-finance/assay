@@ -608,3 +608,59 @@ could-not-check. Without an `Evidence-Repair:` line, a reshaped history refuses 
 before with "historical Evidence was not preserved". A repair grants no witness,
 admission or acceptance credit, and every original row still needs a fresh witness
 after the final link.
+
+### Prospective acceptance for the read-through coordinator
+
+The only eligible delivery is [forge-neutral/51](streams/forge-neutral/brief-51-store-injected-mirror-read-through-coordinator-and-shared-refresh-gate-port.md) in `medici-finance/assay`. The delivered brief and all twelve checks entered main together. All twelve earlier results remain author-added and earn no acceptance credit. The mechanism defined by [statusgen/51](streams/statusgen/brief-51-prospective-acceptance-for-the-read-through-coordinator.md) confers no approval on its own.
+
+The planner requires the original GitHub origin, full first-parent history, and a readable tree at the unique merge base, also the delivery's first parent. The brief must be absent there. Recompute the ordered table from the delivered blob. Preserve every byte of the Verify section with LF endings, including all whitespace. Use lowercase SHA-256 of the section as returned by the brief section reader. Reject any other baseline or definition. Examine every subsequent first-parent change, including reverts. Keep earlier Evidence intact and append each new run separately.
+
+An independent reviewer must approve the exact definition on the PR that introduces `docs/acceptance/forge-neutral-51-v1.txt`. The complete canonical record is the following UTF-8 text with one final LF. Replace the last placeholder with the immutable image digest of the reviewed verifier release.
+
+```text
+acceptance-adoption v1
+repo=medici-finance/assay
+brief=docs/streams/forge-neutral/brief-51-store-injected-mirror-read-through-coordinator-and-shared-refresh-gate-port.md
+delivery=8d7308e4f8db3c042f29898113694f7a79264511
+base=2f2fa9f4bfc475463212e2d8ca2e754432b508c6
+blob=a9fc906c787d12b9f5d8f3c4d0819481a8300702
+verify=a7029c3a77d2a677242c3937f54a8f56476b5191f4e2ce38630c7fafab748a4a
+image=sha256:<64 lowercase hex>
+```
+
+The host reads one literal descriptor through the existing acceptance record input. Use the same line in the new verifier run. Use one space between fields, no quotes and at most one final LF. Use full lowercase merge IDs, positive decimal PR and review IDs and canonical same-repository issue comment URLs. Each review must be APPROVED by a configured independent reviewer on the exact second parent before merge. Check both the live PR and review, including the merged blob. A dismissed review or a changed definition holds the run.
+
+```text
+Verification-Table: adoption-v1 record=<merge> review=<pr>/<review> control=<merge> control-review=<pr>/<review> image=sha256:<64 lowercase hex> first=<url> second=<url> third=<url>
+```
+
+Require three distinct, unedited comments from mapped humans. Each issue body must contain exactly one literal marker line, `<!-- acceptance-adoption: <brief path> -->`, using the path from the record. Apply the ordinary ruling resolver. Read the comments again on every credit decision. The payloads are cumulative. Replace the placeholders below with actual values and join lines with LF. An optional final newline is allowed.
+
+1. After the record merges, prefix its first line with `Approve ` and retain every subsequent record line. Append the following two lines.
+
+```text
+record=<record merge>
+review=<record pr>/<review>
+```
+
+2. After the first approval, repeat the entire first payload and append the following lines. Compute the digest after replacing only the row 10 Command with the audit pinned at the named amendment. Require exact equality with Git.
+
+```text
+first=<first comment URL>
+amendment=9799b72920467e655bffa481b4b09cead435e604
+rows=10.Command
+pinned=<64 lowercase hex>
+```
+
+3. After the second approval, independently review and merge the row 10 control. Repeat the entire second payload and append the following lines. Use the exact command defined by `adoptControl` in `statusgen/acceptanceadoption.go`, including the pinned audit. Reject all other column or row changes.
+
+```text
+second=<second comment URL>
+control=<control merge>
+control-review=<control pr>/<review>
+final=<64 lowercase hex>
+```
+
+Only a fresh, strong-tier, same-repository verifier admission opened after the third approval is eligible. Use the approved image, full offline Git history, module cache and retained base output. Run all twelve rows with fail-first against the true parent, then at the admitted source in the network-isolated container. Bind each pair to the descriptor, full source and run ID using SHA-256 over those three lines joined by LF without a terminal LF. Keep the step, exit, log name and output digest in each Base cell. Row 10 requires readable Git trees, confirmed absence at the parent with exit 42, both production declarations at head and a successful unchanged audit. Exit 2 proves nothing. Other rows require actual matching test or import violations. A missing package, missing log or generic tool error earns no credit. At this delivery the parent lacks the refresh package. Any obligation that cannot produce its own substantive failure remains held pending a separately approved change.
+
+The planner keeps the later record separate from a historical original. Adjudication keys the prospective definition as `adoption-v1:<record merge>`. Before any live adoption, check the deployed release and pins of the host, runner, audit, adjudication, closure, flip, reconciliation, lint, coverage and board readers against the same complete and forged examples. Require the same decision on each surface. An unsupported reader, missing forge authority, stale evidence or changed record holds credit. Keep the entire historical record. Review-desk owns readiness and verify-desk owns the independent run. Human acceptance remains separate.
