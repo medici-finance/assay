@@ -8,10 +8,16 @@ package main
 //
 //	<repo-root>/.claude/worktrees/verify-<key>/tracker-<name>
 //
-// and each `--sibling <repo>` is extracted read-only into `verify-<key>/<repo>` from that
-// sibling repository's merged main (the tree of its refs/remotes/origin/main, read from
-// git's object store in-process, never its working tree), so `../<repo>` resolves to a snapshot owned by this run alone. An
-// empty per-run module-cache directory (`verify-<key>/.modcache`) goes with it.
+// and each `--sibling <repo>` is checked out read-only into `verify-<key>/<repo>` at that
+// sibling repository's merged main (the commit its refs/remotes/origin/main names, read from
+// git's object store in-process, never its working tree), so `../<repo>` resolves to a git
+// checkout owned by this run alone. The snapshot is a repository of its own: HEAD detached at
+// the pinned commit, refs/remotes/origin/main at the same commit, and the sibling's object
+// store reached read-only through an object alternate. A Verify row that runs git there
+// (`git -C ../<repo> archive HEAD`, the go toolchain's VCS stamp) therefore reads the pinned
+// commit, never exits 128 for want of a repository, and never reaches the sibling's own
+// checkout or the dispatching one. An empty per-run module-cache directory
+// (`verify-<key>/.modcache`) goes with it.
 //
 // Placement is unchanged: the path is still handed to pathGuard.check, and the existing
 // `<repo-root>/.claude/worktrees/` prefix already admits it. No prefix rule is widened.
@@ -20,8 +26,9 @@ package main
 // carries a marker naming its home leaf and its snapshots. Removal (`deskwt remove` of the
 // home, or a prune sweep) deletes the parent only when no registered worktree remains
 // under it and it holds nothing but the marker, the module cache, its inert .git boundary
-// file and the snapshots the marker names. The parent and every snapshot carry that .git
-// file so git run in them fails closed rather than resolving to the shared checkout.
+// file and the snapshots the marker names. The parent carries that .git file so git run in
+// it (or in the module cache) fails closed rather than resolving to the shared checkout; a
+// snapshot's own repository stops git's discovery at the snapshot.
 
 import (
 	"bufio"
@@ -42,11 +49,11 @@ const (
 	verifyParentPrefix = "verify-"
 	verifyParentMarker = ".verify-parent"
 	verifyModCacheDir  = ".modcache"
-	// gitBoundaryName is the inert git file written into the parent and into every snapshot.
-	// Neither is a repository, and both sit inside the dispatching repository's own work tree
+	// gitBoundaryName is the inert git file written into the parent. The parent is not a
+	// repository, and it sits inside the dispatching repository's own work tree
 	// (.claude/worktrees/ is ignored, but git discovery does not stop at ignored
-	// directories), so without it git run in a snapshot would walk up to the SHARED checkout
-	// and read, or write, that instead. The file's gitdir names a path under itself, which
+	// directories), so without it git run in the parent or its module cache would walk up to
+	// the SHARED checkout and read, or write, that instead. The file's gitdir names a path under itself, which
 	// can never exist, so git fails closed with "not a git repository" instead.
 	gitBoundaryName    = ".git"
 	gitBoundaryContent = "gitdir: .git/verify-snapshot-is-not-a-repository\n"
@@ -160,29 +167,56 @@ func readVerifyMarker(parent string) (verifyMarker, error) {
 	return m, nil
 }
 
-// snapshotSibling writes src's merged-main commit into dest (which must not exist) and
-// makes the result read-only. The tree is read in-process from git's own object store
-// (gitcore), so uncommitted or unpushed local work in the sibling's checkout can never
-// reach it, and no git binary is spawned. Materialisation writes regular and executable
-// files only: a symlink or submodule entry is skipped, and a path that is not local to
-// dest, or carries a .git element, refuses the whole snapshot.
+// snapshotSibling checks src's merged-main commit out into dest (which must not exist) as a
+// git checkout of its own, proves it is one, and makes the result read-only. The checkout is
+// gitcore.CheckoutLocalCommit, the one local immutable-checkout API: in-process (no git
+// binary is spawned), from git's own object store, so uncommitted or unpushed local work in
+// the sibling's checkout can never reach it, and only the new repository is written.
 func snapshotSibling(src siblingSource, dest string) error {
 	if err := os.Mkdir(dest, 0o755); err != nil {
 		return deskkit.Unverifiable("cannot create the snapshot directory "+dest, err)
 	}
-	repo, err := gitcore.Open(src.repo)
-	if err != nil {
-		return deskkit.Unverifiable("cannot open sibling "+src.name+" at "+src.repo, err)
+	if err := gitcore.CheckoutLocalCommit(src.repo, dest, src.sha, snapshotMainRef); err != nil {
+		return deskkit.Unverifiable("cannot check out the snapshot of sibling "+src.name+" at "+src.sha, err)
 	}
-	if _, err := repo.MaterialiseTree(src.sha, dest); err != nil {
-		return deskkit.Unverifiable("cannot write the snapshot of sibling "+src.name, err)
-	}
-	// The tree never carries a .git element (materialise refuses one), so this is the
-	// snapshot's only one.
-	if err := writeGitBoundary(dest); err != nil {
+	if err := checkSnapshotCheckout(src, dest); err != nil {
 		return err
 	}
 	return makeReadOnly(dest)
+}
+
+// checkSnapshotCheckout is the one postcondition every sibling snapshot passes before a
+// verifier is handed it: git run in dest finds dest's own repository (not the parent's
+// boundary, the sibling's checkout or the dispatching one), and both its HEAD and its
+// refs/remotes/origin/main are the pinned commit the marker records. A snapshot that is not
+// such a checkout refuses the add as could-not-check, here, rather than surfacing as a git
+// exit 128 in the middle of a Verify row.
+func checkSnapshotCheckout(src siblingSource, dest string) error {
+	fail := func(why string, err error) error {
+		return deskkit.Unverifiable("snapshot of sibling "+src.name+" at "+dest+" is not a git checkout of "+
+			src.sha+": "+why, err)
+	}
+	top, err := gitcore.Toplevel(dest)
+	if err != nil {
+		return fail("no repository", err)
+	}
+	if want := resolvePath(dest); resolvePath(top) != want {
+		return fail("git resolves "+top+" instead", nil)
+	}
+	repo, err := gitcore.Open(dest)
+	if err != nil {
+		return fail("cannot open it", err)
+	}
+	for _, rev := range []string{"HEAD", snapshotMainRef} {
+		h, err := repo.Resolve(rev)
+		if err != nil {
+			return fail(rev+" does not resolve", err)
+		}
+		if h.String() != src.sha {
+			return fail(rev+" is "+h.String(), nil)
+		}
+	}
+	return nil
 }
 
 // writeGitBoundary writes the inert git file (gitBoundaryName) into dir, exclusively.

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -150,7 +151,7 @@ func TestSiblingSnapshotReadOnlyMain(t *testing.T) {
 	work := newRepo(t)
 	withEnv(t, work)
 	unlockTree(t, filepath.Dir(work))
-	_, sha := newSibling(t, work, "libsib")
+	repo, sha := newSibling(t, work, "libsib")
 
 	if rc, _ := addVerify(t, "verify-snap", "libsib"); rc != deskkit.ExitOK {
 		t.Fatalf("add rc = %d, want 0", rc)
@@ -170,12 +171,14 @@ func TestSiblingSnapshotReadOnlyMain(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(snap, "untracked.txt")); !os.IsNotExist(err) {
 		t.Fatalf("snapshot carries untracked.txt from the working tree (err=%v)", err)
 	}
-	// Its only .git is the inert boundary file, never the sibling's repository.
-	if fi, err := os.Lstat(filepath.Join(snap, ".git")); err != nil || !fi.Mode().IsRegular() {
-		t.Fatalf("snapshot .git is not the inert boundary file (err=%v)", err)
+	// Its .git is a repository of its own, never a pointer into the sibling's repository: the
+	// sibling's objects are reached only through a read-only object alternate.
+	if fi, err := os.Lstat(filepath.Join(snap, ".git")); err != nil || !fi.IsDir() {
+		t.Fatalf("snapshot .git is not the snapshot's own repository directory (err=%v)", err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(snap, ".git")); string(b) != "gitdir: .git/verify-snapshot-is-not-a-repository\n" {
-		t.Fatalf("snapshot .git = %q, want the inert boundary", b)
+	alt, err := os.ReadFile(filepath.Join(snap, ".git", "objects", "info", "alternates"))
+	if err != nil || resolvePath(strings.TrimSpace(string(alt))) != resolvePath(filepath.Join(repo, ".git", "objects")) {
+		t.Fatalf("snapshot alternates = %q (err=%v), want the sibling's object store", alt, err)
 	}
 	marker, _ := os.ReadFile(filepath.Join(parent, vpMarker))
 	if !strings.Contains(string(marker), "sibling libsib "+sha) {
@@ -378,9 +381,106 @@ func TestVPLockRollback(t *testing.T) {
 	assertNoVerifyParent(t, work, "verify-lk", errout)
 }
 
-// git run anywhere in the per-run parent outside the home (a snapshot, a directory inside
-// one, the module cache, the parent itself) fails closed instead of walking up to the
-// dispatching repository's shared checkout; the home is still its own worktree.
+// gitIn runs git in dir and returns its trimmed stdout, failing the test with git's exit
+// status and stderr when git does not succeed.
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %s in %s: %v\n%s", strings.Join(args, " "), dir, err, stderr.String())
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// A Verify row that runs git in ../<repo> (`git -C ../<repo> archive HEAD`, `rev-parse`,
+// the go toolchain's VCS stamp) must find a git checkout of that sibling at the pinned
+// merged-main commit there. A plain file extract with no repository exits 128 in every
+// such row instead.
+// regression: #9101
+func TestSnapshotIsGitCheckout(t *testing.T) {
+	work := newRepo(t)
+	withEnv(t, work)
+	unlockTree(t, filepath.Dir(work))
+	repo, sha := newSibling(t, work, "libsib")
+	siblingHead := mustGit(t, repo, "rev-parse", "HEAD")
+
+	if rc, _ := addVerify(t, "verify-gc", "libsib"); rc != deskkit.ExitOK {
+		t.Fatalf("add rc = %d, want 0", rc)
+	}
+	parent := verifyParentPath(work, "verify-gc")
+	snap := filepath.Join(parent, "libsib")
+	// The row's own spelling: ../libsib from the home.
+	rel := filepath.Join(parent, homeLeaf("verify-gc"), "..", "libsib")
+
+	if got := gitIn(t, rel, "rev-parse", "--show-toplevel"); resolvePath(got) != resolvePath(snap) {
+		t.Fatalf("git in ../libsib resolved %s, want the snapshot %s", got, snap)
+	}
+	for _, rev := range []string{"HEAD", "refs/remotes/origin/main"} {
+		if got := gitIn(t, rel, "rev-parse", rev); got != sha {
+			t.Fatalf("../libsib %s = %s, want the pinned merged-main commit %s", rev, got, sha)
+		}
+	}
+	if got := gitIn(t, rel, "show", "HEAD:lib.txt"); got != "merged" {
+		t.Fatalf("../libsib HEAD:lib.txt = %q, want the merged-main content", got)
+	}
+	if got := gitIn(t, rel, "archive", "--format=tar", "HEAD"); !strings.Contains(got, "merged") {
+		t.Fatalf("git archive HEAD in ../libsib carries no merged-main content")
+	}
+	// The go toolchain's VCS stamp reads exactly these two; a clean checkout reports nothing.
+	if got := gitIn(t, rel, "status", "--porcelain"); got != "" {
+		t.Fatalf("../libsib is not a clean checkout of its HEAD:\n%s", got)
+	}
+	gitIn(t, rel, "-c", "log.showsignature=false", "log", "-1", "--format=%H:%ct")
+
+	// The sibling's own checkout is never the one git reached, and it is left untouched.
+	if got := mustGit(t, repo, "rev-parse", "HEAD"); got != siblingHead {
+		t.Fatalf("the sibling's checkout moved: HEAD %s, was %s", got, siblingHead)
+	}
+}
+
+// The postcondition every snapshot passes is a positive control for the class: a sibling
+// that is not a git checkout of the pinned commit (a plain extract behind an inert .git
+// file, or a checkout of another commit) is refused as could-not-check at add time.
+// regression: #9101
+func TestSnapshotCheckRefuses(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "libsib")
+	mustGit(t, "", "init", "-q", "-b", "main", repo)
+	writeFile(t, filepath.Join(repo, "lib.txt"), "merged\n")
+	mustGit(t, repo, "add", ".")
+	mustGit(t, repo, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+		"commit", "-q", "-m", "merged")
+	sha := mustGit(t, repo, "rev-parse", "HEAD")
+	mustGit(t, repo, "update-ref", snapshotMainRef, sha)
+
+	// A plain extract behind the inert boundary file: the shape that exits 128 in a row.
+	extract := filepath.Join(root, "extract")
+	writeFile(t, filepath.Join(extract, "lib.txt"), "merged\n")
+	if err := writeGitBoundary(extract); err != nil {
+		t.Fatal(err)
+	}
+	// A real repository, at a commit other than the pinned one.
+	other := strings.Repeat("0", 39) + "1"
+	for _, c := range []struct{ dir, sha string }{{extract, sha}, {repo, other}} {
+		err := checkSnapshotCheckout(siblingSource{name: "libsib", repo: repo, sha: c.sha}, c.dir)
+		if err == nil || deskkit.ExitCodeOf(err) != deskkit.ExitUnverifiable {
+			t.Fatalf("snapshot check of %s @ %s = %v, want could-not-check", c.dir, c.sha, err)
+		}
+	}
+	// The checkout itself passes.
+	if err := checkSnapshotCheckout(siblingSource{name: "libsib", repo: repo, sha: sha}, repo); err != nil {
+		t.Fatalf("a checkout of the pinned commit was refused: %v", err)
+	}
+}
+
+// git run anywhere in the per-run parent never walks up to the dispatching repository's
+// shared checkout: in a snapshot (or a directory inside one) it stops at the snapshot's own
+// repository, and in the module cache or the parent itself it fails closed. The home is
+// still its own worktree.
 // regression: #7972
 func TestSnapshotGitBoundary(t *testing.T) {
 	work := newRepo(t)
@@ -392,8 +492,14 @@ func TestSnapshotGitBoundary(t *testing.T) {
 		t.Fatalf("add rc = %d, want 0", rc)
 	}
 	parent := verifyParentPath(work, "verify-gb")
-	for _, d := range []string{filepath.Join(parent, "libsib"), filepath.Join(parent, "libsib", "pkg"),
-		filepath.Join(parent, vpModCache), parent} {
+	snap := filepath.Join(parent, "libsib")
+	for _, d := range []string{snap, filepath.Join(snap, "pkg")} {
+		out, err := runGit(d, "rev-parse", "--show-toplevel")
+		if err != nil || resolvePath(strings.TrimSpace(out)) != resolvePath(snap) {
+			t.Fatalf("git in %s resolved %q (err=%v), want the snapshot's own repository %s", d, strings.TrimSpace(out), err, snap)
+		}
+	}
+	for _, d := range []string{filepath.Join(parent, vpModCache), parent} {
 		if out, err := runGit(d, "rev-parse", "--show-toplevel"); err == nil {
 			t.Fatalf("git in %s resolved a repository (%s) instead of failing closed", d, strings.TrimSpace(out))
 		}
