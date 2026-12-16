@@ -409,8 +409,25 @@ func testAdoptReaderWithdrawal(t *testing.T) {
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
+		readme := "---\nstream: forge-neutral\nstatus: active\npriority: P1\ntrack: platform\n---\n\n# Coordinator\n\n## Briefs\n\n| # | Brief | Wave | Effort | Status | Verified | Reviewed |\n|---|---|---|---|---|---|---|\n| 51 | [Coordinator](./" + filepath.Base(path) + ") | 1 | M | implemented | — | — |\n"
+		if err := os.WriteFile(filepath.Join(filepath.Dir(path), "README.md"), []byte(readme), 0600); err != nil {
+			t.Fatal(err)
+		}
 		vfGit(t, root, vfMailHuman, "init", "-q")
 		vfCommit(t, root, vfMailVerifier)
+		resetReadMemo()
+		data, streams, err := loadReconcileFoldData(root)
+		if err != nil || len(data) != 1 || !data[0].parsed {
+			t.Fatalf("reader fixture: %d %v", len(data), err)
+		}
+		if w, ok, _ := foldVerified(data[0], evaluateCoverage(root, streams, coverageOptions{})); ok || w.Passed {
+			t.Fatal("reconciler accepted unapproved evidence")
+		}
+		tree := treeFoldInputs(root, streams, data)
+		cell := overlayWitness(data[0].ident, BriefCell{Cell: "implemented"}, LifecycleInput{Witnesses: tree.witnesses})
+		if cell.Cell != "implemented" {
+			t.Fatal("board advanced without approval")
+		}
 		revision := vfRev(t, root, "HEAD")
 		blob, _, err := readAcceptanceBlob(root, revision, adoptPath)
 		if err != nil {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/medici-finance/assay/gitcore"
+	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
 const (
@@ -440,8 +441,12 @@ func adoptStep(id string) string {
 
 func adoptPair(row string, expected verifyRow, key, source, runner string) error {
 	cells := witnessCells(row)
-	if len(cells) != witnessCellBase+1 || strings.TrimSpace(cells[0]) != expected.ID || witnessCommandOf(row) != expected.Command ||
-		witnessTreeOf(row) != source || !strings.HasPrefix(strings.TrimSpace(cells[witnessCellRunner]), runner+" @ ") ||
+	if len(cells) != witnessCellBase+1 {
+		return fmt.Errorf("row %s has malformed witness cells", expected.ID)
+	}
+	actor := evaluation.ParseRunnerCell(cells[witnessCellRunner])
+	if strings.TrimSpace(cells[0]) != expected.ID || witnessCommandOf(row) != expected.Command ||
+		actor.Schema != evaluation.WitnessSchemaV1 || actor.Tree != source || actor.Identity != runner ||
 		witnessStateOf(row) != statePass || witnessSandboxOf(row) != sandboxContainerNetns || strings.TrimSpace(cells[witnessCellResult]) != "pass exit=0 sandbox=container-netns" {
 		return fmt.Errorf("row %s lacks the bound head pass", expected.ID)
 	}
