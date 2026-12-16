@@ -218,18 +218,20 @@ func hasVerifyPass(evidence string) bool {
 // `**VERIFY: PASS**`, `**Non-implementer verifier run — VERIFY: PASS** · …`,
 // `**VERIFY: PASS — all 6 rows green.**`, `### … — VERIFY: FAIL (…)`,
 // `VERIFY:FAIL` — so the emphasis and surrounding prose are not part of the
-// test; the verdict token is.
-var verifyVerdictRe = regexp.MustCompile(`VERIFY:[ \t]*(PASS|FAIL)`)
+// test; the verdict token is. It is briefdoc's: the one verdict reader the
+// board and the verify planner share (docs/verifyloop-evidence-verdict.md).
+var verifyVerdictRe = briefdoc.PassFailVerdictRe
 
 // verifyVerdict is the outcome of the LAST verdict recorded in an Evidence
 // body: "pass", "fail", or "" when none was recorded.
 const (
-	verdictNone = ""
-	verdictPass = "pass"
-	verdictFail = "fail"
+	verdictNone = string(briefdoc.VerdictNone)
+	verdictPass = string(briefdoc.VerdictPass)
+	verdictFail = string(briefdoc.VerdictFail)
 )
 
-// lastVerifyVerdict returns the LAST verdict recorded in an Evidence body.
+// lastVerifyVerdict returns the LAST verdict recorded in an Evidence body:
+// briefdoc.LastVerdict read as PASS/FAIL only.
 //
 // LAST WRITER WINS, not "any occurrence ever". Evidence sections ACCUMULATE:
 // a brief that failed, was reworked and then passed carries both markers, and
@@ -247,50 +249,28 @@ const (
 // Distinguishing that needs structure the Evidence convention does not carry.
 // This function classifies a BOARD SEGMENT — a wrong answer misfiles a row,
 // it does not let anything through a gate (that is hasVerifyPass, above, which
-// stays strict). `VERIFY: PARTIAL` is deliberately neither: it leaves the
-// verdict unchanged rather than inventing a sixth segment.
+// stays strict). `VERIFY: PARTIAL` and `VERIFY: BLOCKED` are deliberately
+// neither here: they leave the verdict unchanged rather than inventing another
+// segment. The planner reads BLOCKED through the same walker.
 func lastVerifyVerdict(evidence string) string {
-	verdict := verdictNone
-	walkVerdictLines(evidence, func(_ string, v string) {
-		if v != verdictNone {
-			verdict = v
-		}
-	})
-	return verdict
+	return string(briefdoc.LastVerdict(evidence, false))
 }
 
 // walkVerdictLines visits every Evidence line lastVerifyVerdict reads, in
 // order: fenced code blocks and blockquote lines skipped, struck-through spans
-// removed. v is the line's last verdict token, or verdictNone. One walker, so
-// a reader that needs WHERE the live verdict sits (the awaiting board's
-// livePassDate) applies the same quotation rules as the verdict itself.
+// removed. v is the line's last PASS/FAIL token, or verdictNone. It is
+// briefdoc.WalkVerdictLines projected onto PASS/FAIL, so a reader that needs
+// WHERE the live verdict sits (the awaiting board's livePassDate) applies the
+// same quotation rules as the verdict itself.
 func walkVerdictLines(evidence string, visit func(line, v string)) {
-	inFence := false
-	for _, line := range strings.Split(evidence, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			inFence = !inFence
-			continue
-		}
-		if inFence || strings.HasPrefix(trimmed, ">") {
-			continue
-		}
-		line = strikethroughRe.ReplaceAllString(line, "")
-		v := verdictNone
-		for _, m := range verifyVerdictRe.FindAllStringSubmatch(line, -1) {
-			if m[1] == "PASS" {
-				v = verdictPass
-			} else {
-				v = verdictFail
-			}
-		}
-		visit(line, v)
-	}
+	briefdoc.WalkVerdictLines(evidence, func(line string, tokens []briefdoc.Verdict) {
+		visit(line, string(briefdoc.LastPassFail(tokens)))
+	})
 }
 
 // strikethroughRe matches a struck-through span — a retracted or superseded
 // record, never a live verdict.
-var strikethroughRe = regexp.MustCompile(`~~[^~]*~~`)
+var strikethroughRe = briefdoc.StrikethroughRe
 
 // heldOrCouldNotCheckRe matches a per-row "HELD" or "could-not-check"
 // disposition an Evidence row can carry — a verifier saying "this row is not
