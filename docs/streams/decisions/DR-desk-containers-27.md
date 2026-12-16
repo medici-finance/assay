@@ -4,7 +4,7 @@ date: "2026-11-29"
 title: "PostgreSQL on Kubernetes through CloudNativePG as briefed: an opt-in component, standalone per-cell Database and DatabaseRole objects, out-of-band Secrets, plugin backups, and a migration that never loads cell data as the superuser"
 consequence: major
 decided-by: "human:<name>"
-ruling: "https://github.com/medici-finance/assay/issues/7875#issuecomment-7708399098"
+ruling: "https://github.com/medici-finance/assay/issues/7875#issuecomment-7777905106"
 alternatives:
   - "Per-cell roles in the shared Cluster's spec.managed.roles — ruled out by the brief: every cell add or remove edits the one cluster definition, and a role there has no reclaim policy of its own."
   - "An init Job that creates each cell's database and role — ruled out by the brief: it is imperative and nothing reconciles it."
@@ -23,6 +23,10 @@ accepted:
   - "Admission stays closed until the operator acts: the migration script never sets login true, and a restored cluster's cell roles stay at login false until the consumer's reconcile procedure has run and the operator flips them in Git."
   - "Independent verification of the implementation and final acceptance remain open, exactly as the ruling states. This design approval supplies neither."
 ---
+
+**Version 3 (2026-12-16).** The [driver confirmed the December 14 clarification](https://github.com/medici-finance/assay/issues/7875#issuecomment-7777905106)
+for `assay:assay:desk-containers:b-27@3`. This approval covers the design and
+implementation scope. Independent verification and final acceptance remain open.
 
 **Clarification (2026-12-14).** The [driver's later ruling](https://github.com/medici-finance/assay/issues/7875#issuecomment-7708399098)
 keeps the entire automated migration, WAL archiving, backup and second-cluster

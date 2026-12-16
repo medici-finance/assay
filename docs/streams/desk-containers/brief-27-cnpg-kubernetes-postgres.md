@@ -28,7 +28,7 @@ gate-why: >-
 issues: []
 design: DR-desk-containers-27
 decision-issue: 7875
-ruling: "https://github.com/medici-finance/assay/issues/7875#issuecomment-7708399098"
+ruling: "https://github.com/medici-finance/assay/issues/7875#issuecomment-7777905106"
 schema: brief-v2
 version: 3
 authored: 2026-10-14 by the-desk (assay:author-brief, opus-5.5; requested by the driver)
