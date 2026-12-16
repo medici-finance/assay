@@ -1155,6 +1155,15 @@ func scanHeldSignals(evidence string, latestRun bool) (refusals, superseded []he
 				heldQuotedOutput(clean, h, read.key != "", !quoteNear[i]) {
 				continue
 			}
+			// On every other read, a lower-case state word quoted mid-message
+			// on a prose line that names a row is the quoted tool message,
+			// not the row's result (heldScanScope rule 8, #9117). Results
+			// rows, verdict lines, capitalised markers and a marker that
+			// opens or closes its span are still read.
+			if !latestRun && cuts == nil && heldProseLine(line, read) &&
+				heldQuotedMessage(clean, h, !quoteNear[i]) {
+				continue
+			}
 			keywordAfter := false
 			for _, k := range keywordLocs {
 				if k[0] >= h[0] {

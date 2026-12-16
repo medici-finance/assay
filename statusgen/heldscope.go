@@ -294,8 +294,21 @@ import (
 //     quoted words being skipped; the model autoflip reads it so only after
 //     that check passes (verifyPassHeldWitnessed). The verify-gate card,
 //     close-verify and the sign-off act run no witness check and read the
-//     occurrence as before. An occurrence outside every quoted span on the same line is
-//     read as always.
+//     occurrence as before, save the one shape rule 8 skips. An occurrence
+//     outside every quoted span on the same line is read as always.
+//
+//  8. A quoted message on a prose line, every other read (#9117). A
+//     verifier's note on a row may quote a tool's message word for word
+//     ("acceptance transition: could-not-check human authority: ..." from a
+//     lint run over other briefs). On the reads with no witness check (the
+//     verify-gate card, close-verify, the plain autoflip read) a lower-case
+//     state word on a prose line (heldProseLine) with no struck span, on no
+//     verdict line, wholly inside a rule 7 span with message text on both
+//     sides of it inside the span, is that quoted message and not read
+//     (heldQuotedMessage). A capitalised marker, a word that opens or
+//     closes its span, a span in a results-table cell, a line whose
+//     paragraph holds another quote, and any occurrence outside the span
+//     are read as before.
 //
 // The hygiene (fences, blockquotes, struck and inline code), the routing rule
 // and the negation rule in unroutedHeldLine apply unchanged to what is read.
@@ -1836,6 +1849,46 @@ func heldQuotedIn(clean string, h []int, lo, hi int) bool {
 		}
 	}
 	return inside
+}
+
+// heldQuotedMessage reports whether the state-word occurrence h of a prose
+// line clean is a quoted tool message (rule 8, #9117), read fail-closed:
+//   - The word is all lower case: a HELD or Could-Not-Check marker is the
+//     verifier's own token, quoted or not.
+//   - The line is no verdict line (heldVerdictLineRe).
+//   - The occurrence lies inside a double-quoted span by rule 7's pairing
+//     (heldQuotedOutput as for a line that is no results row: the line is
+//     alone in its paragraph and the span holds over the whole line).
+//   - The span carries message text on both sides of the word: a letter or
+//     digit between the opening quote and the word, and another between the
+//     word and the closing quote. A span the word opens or closes ("held:
+//     no runner", "runner held") reads as the row's own status and is read.
+//
+// The caller reads it only on a prose line (heldProseLine) with no struck
+// span.
+func heldQuotedMessage(clean string, h []int, alone bool) bool {
+	if w := clean[h[0]:h[1]]; strings.ToLower(w) != w {
+		return false
+	}
+	if heldVerdictLineRe.MatchString(clean) || !heldQuotedOutput(clean, h, false, alone) {
+		return false
+	}
+	open := strings.LastIndexByte(clean[:h[0]], '"')
+	closeAt := strings.IndexByte(clean[h[1]:], '"')
+	if open < 0 || closeAt < 0 {
+		return false
+	}
+	return heldHasAlnum(clean[open+1:h[0]]) && heldHasAlnum(clean[h[1]:h[1]+closeAt])
+}
+
+// heldHasAlnum reports whether s holds an ASCII letter or digit.
+func heldHasAlnum(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+			return true
+		}
+	}
+	return false
 }
 
 // heldQuoteNeighbours reports, for each line, whether another line of its
