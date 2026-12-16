@@ -806,6 +806,11 @@ containers/postgres/kind-drill.sh                 # every check
 containers/postgres/kind-drill.sh --mutation M2   # one planted defect; it must exit non-zero
 ```
 
+The disposable [kind overlay](../containers/k8s/overlays/postgres-kind/object-store-server.yaml)
+uses digest-pinned RustFS 1.0.6 as its temporary S3-compatible store, per the
+[driver's clarification](https://github.com/medici-finance/assay/issues/7875#issuecomment-7708399098). Its storage is destroyed with the drill.
+Keep the production bucket and credentials separate.
+
 The drill creates the kind cluster `assay-pg-drill-<id>` from a node image pinned by digest, with
 a kubeconfig of its own in a private work directory. It never reads yours: `KUBECONFIG` is set to
 `/dev/null` before the first tool runs. Before any change to the cluster it refuses unless that
