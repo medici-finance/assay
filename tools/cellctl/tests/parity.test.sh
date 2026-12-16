@@ -35,6 +35,28 @@
 # tmux, herdr, orca, curl, pkill and the desk verbs are all stubs), KUBECONFIG=/dev/null, and a
 # throwaway git checkout per fixture. Nothing here reaches a network, a cluster or a real harness.
 # shellcheck disable=SC2016
+
+# POSIX preamble (#7068). Everything below it is bash: pipefail, [[ ]], arrays, process
+# substitution. Run as `sh parity.test.sh`, this file reaches here under dash or under bash in
+# POSIX mode (macOS sh), and both stop on bash syntax before any cell runs. So re-execute the
+# same file under bash, once, with the same arguments and environment. Only the interpreter
+# changes; the matrix, the normalisation and every exit code below are untouched. No bash on
+# PATH, or a re-executed shell that still lands here, exits 2 and never reads as a pass.
+parity_posix=no
+case ":${SHELLOPTS:-}:" in *:posix:*) parity_posix=yes ;; esac
+if [ -z "${BASH_VERSION:-}" ] || [ "$parity_posix" = yes ]; then
+  if [ -n "${PARITY_BASH_REEXEC:-}" ]; then
+    echo "parity: still not under bash (or still in POSIX mode) after re-exec; run it with bash" >&2
+    exit 2
+  fi
+  command -v bash >/dev/null 2>&1 || { echo "parity: this harness needs bash, and none is on PATH" >&2; exit 2; }
+  PARITY_BASH_REEXEC=1
+  export PARITY_BASH_REEXEC
+  unset POSIXLY_CORRECT
+  exec bash "$0" "$@"
+fi
+unset PARITY_BASH_REEXEC parity_posix
+
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
