@@ -2,7 +2,7 @@
 stream: review-profiles
 repo: medici-finance/assay
 serves: assay
-status: parked
+status: active
 priority: P2
 track: platform
 issues: [3080]
@@ -12,16 +12,14 @@ spec: docs/streams/review-profiles/spec.md
 
 # Performance and architecture review profiles
 
-[Draft specification](spec.md). Extend existing review and assessment owners with two
-selectively applied profiles. This plan does not install two unconditional approval lanes,
-start a pilot, enable a cadence or promote advisory findings to blockers.
+The [specification](spec.md) defines two selectively applied reviews. Start with brief 01 to define the assessment record and offline replay kit. Its verification opens brief 02 (performance) and brief 03 (architecture) in parallel. Brief 05 owns the decision to enable advisory PR routing after calibration.
 
 ## Briefs
 
 <!-- statusgen:briefs:begin -->
 | # | Brief | Wave | Effort | Status | Verified | Reviewed |
 |---|-------|------|--------|--------|----------|----------|
-| 01 | [Freeze assessment contracts and the offline replay kit](brief-01-freeze-assessment-contracts-and-the-offline-replay-kit.md) | 0 | M | todo | — | — |
+| 01 | [Freeze assessment contracts and the offline replay kit](brief-01-freeze-assessment-contracts-and-the-offline-replay-kit.md) | 0 | M | implemented | — | — |
 | 02 | [Implement the evidence-led performance profile](brief-02-implement-the-evidence-led-performance-profile.md) | 1 | L | todo | — | — |
 | 03 | [Extend design-fit with the architecture profile](brief-03-extend-design-fit-with-the-architecture-profile.md) | 1 | M | todo | — | — |
 | 04 | [Calibrate incremental findings and full review cost](brief-04-calibrate-incremental-findings-and-full-review-cost.md) | 2 | L | todo | — | — |
@@ -57,6 +55,6 @@ assessment belongs to continuing operations/quality. Optional performance collec
 carries observations, while required CI evidence and runtime budget accounting remain
 independent. See the spec for exact consumers and the future-architecture mapping.
 
-All briefs are proposed and unstarted. Preserve historical implementation and verification
+Preserve historical implementation and verification
 records in build-less-brittle and other streams. Deployment-specific pilot corpora and data
 grants stay with each adopter; public fixtures are synthetic or explicitly public.

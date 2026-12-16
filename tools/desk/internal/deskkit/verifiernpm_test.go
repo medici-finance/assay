@@ -290,7 +290,8 @@ func TestNpmStagingStepRefuses(t *testing.T) {
 
 // regression: #7572
 // The staging step's npm commands run under an allow-list scrub with a fresh,
-// empty HOME and TMPDIR, as an admitted Verify row does: no credential-shaped
+// empty HOME and TMPDIR (an admitted Verify row's HOME also holds a roster
+// copy; this step's holds nothing): no credential-shaped
 // variable, npm config variable, NODE_OPTIONS or proxy login reaches either
 // command, and the step's HOME and TMPDIR are gone once it ends.
 func TestNpmStagingEnvScrubbed(t *testing.T) {

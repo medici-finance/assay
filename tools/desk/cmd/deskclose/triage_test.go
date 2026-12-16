@@ -605,6 +605,80 @@ func TestTriageQueueLetteredLabels(t *testing.T) {
 	}
 }
 
+// regression: #8949 — a reply whose first line is `Ruling: A.` followed by prose, in the
+// ratifying identity's own unedited hand, closes as option A. Nothing near it does.
+func TestTriageQueueRulingLabel(t *testing.T) {
+	const ask = "## Options\nA. Ship\nB. Return\n"
+	for _, tc := range []struct{ reply, picked string }{
+		{"Ruling: A. I reviewed the design and its regression tests.", "A"},
+		{"Ruling: B.\nI reviewed the design.", "B"},
+		{"Ruling: B.", "B"},
+	} {
+		s, rul, url := queuedWorld(t, ask, tc.reply)
+		if code, out := recClose(t, rul, url); code != 0 {
+			t.Fatalf("reply %q: exit %d: %s", tc.reply, code, out)
+		}
+		if rec := recDecode(t, s); rec.Picked != tc.picked || rec.PickedVia != deskkit.DecisionViaDirect {
+			t.Fatalf("reply %q: recorded %+v", tc.reply, rec)
+		}
+	}
+	for _, reply := range []string{
+		"Ruling: C. Ship it.", "Ruling: A. Also B is fine.", "Ruling: A, B.", "Ruling: not A.",
+		"Ruling: A. Not yet.", "Ruling: A. Is that right?", "Ruling: A. Once the tests pass.",
+		"Ruling: A. If the tests pass.", "Ruling: A.\nShip it when CI is green.",
+		"> Ruling: A. Reviewed.", "```\nRuling: A. Reviewed.\n```", "    Ruling: A. Reviewed.",
+		"Ruling: A. Reviewed.\n> B", "Ruling: A. Reviewed. <!-- B -->", "**Ruling:** A. Reviewed.",
+		"Ruling: a. Reviewed.", "Ruling: A", "Ruling: A.B", "ruling: A. Reviewed.",
+		"Ruling: A. Provided the review approves.", "Ruling: A. Only for this release.",
+		"Ruling: A. Ship after CI is green.", "Ruling: A. As long as CI is green.",
+		"Ruling: A. So long as it ships.", "Ruling: A. Contingent on the audit.",
+		"Ruling: A. On condition the audit passes.", "Ruling: A. Given that CI is green.",
+		"Ruling: A. In case the audit passes.", "Ruling: A. Before the release.",
+		"Ruling: Option A. Reviewed.", "Ruling: A — reviewed.", "Ruling:\tA. Reviewed.",
+		"The ruling is below.\nRuling: A. Reviewed.",
+	} {
+		s, rul, url := queuedWorld(t, ask, reply)
+		if code, _ := recClose(t, rul, url); code != deskkit.ExitRefused {
+			t.Fatalf("reply %q: want refusal, got %d", reply, code)
+		}
+		assertNoWrites(t, s)
+	}
+	// A decision-gate ask still needs its board ID first; the label form is not read there.
+	s, rul, url := queuedWorld(t, queuedAsk, "sample/02: Ruling: 1. Reviewed.")
+	if code, _ := recClose(t, rul, url); code != deskkit.ExitRefused {
+		t.Fatalf("gated label form: want refusal, got %d", code)
+	}
+	assertNoWrites(t, s)
+	// Relay letters that disagree with the body's are ambiguous.
+	s, rul, url = queuedWorld(t, "## Options\nA. Ship\nB. Return (recommended)\n", "Ruling: B. Reviewed.")
+	plantAtComment(s, triageIssue, "7006", recAppSlug, recAppID, "Bot", "2026-10-02T08:00:00Z",
+		"## Options\nA. Return (recommended)\nB. Ship\n")
+	if code, _ := recClose(t, rul, url); code != deskkit.ExitRefused {
+		t.Fatalf("ambiguous label form: want refusal, got %d", code)
+	}
+	assertNoWrites(t, s)
+	// Author, edit and later-reply checks hold for the label form.
+	const ok = "Ruling: A. Reviewed."
+	for name, stage := range map[string]func(*stubRemote){
+		"edited": func(s *stubRemote) {
+			plantEditedComment(s, triageIssue, "7007", blessLogin, blessID, "User", recT1, "2026-10-04T00:00:00Z", ok)
+		},
+		"another author": func(s *stubRemote) {
+			plantAtComment(s, triageIssue, "7007", "someone-else", 9191, "User", recT1, ok)
+		},
+		"another human reply": func(s *stubRemote) {
+			plantAtComment(s, triageIssue, "7008", blessLogin, blessID, "User", "2026-10-04T00:00:00Z", "Thanks")
+		},
+	} {
+		s, rul, url := queuedWorld(t, ask, ok)
+		stage(s)
+		if code, _ := recClose(t, rul, url); code != deskkit.ExitRefused {
+			t.Fatalf("%s: want refusal, got %d", name, code)
+		}
+		assertNoWrites(t, s)
+	}
+}
+
 func TestTriageQueueVisibleOffer(t *testing.T) {
 	for _, body := range []string{"~~~\n## Options\nA. example\n~~~", "> ## Options\n> A. example", "    ## Options\n    A. example"} {
 		s, rul, url := queuedWorld(t, body, "A")
