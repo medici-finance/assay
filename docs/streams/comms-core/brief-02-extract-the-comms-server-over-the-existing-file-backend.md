@@ -9,6 +9,9 @@ effort: L
 gate: human
 risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: yes}
 gate-why: "The extraction moves admission, mailbox custody and drain behavior behind one authoritative path. A human confirms that no persisted-state, identity or activation change is hidden in the move."
+design: DR-comms-server-extract
+decision-issue: 6567
+ruling: "https://github.com/medici-finance/assay/issues/6567#issuecomment-7750371945"
 issues: []
 schema: brief-v2
 outcome: none
@@ -81,7 +84,11 @@ Options:
 
 Default if no answer: none — blocks until answered.
 
-Implementation approval remains pending.
+Ruled 2026-12-15: option 1, with C1(a), C2(a) and C3, on decision issue #6567 (the `ruling:`
+frontmatter link), over the report in
+[issuecomment-7721920321](https://github.com/medici-finance/assay/issues/6567#issuecomment-7721920321).
+The ruling authorizes the implementation draft PR only. The design record is
+[DR-comms-server-extract](../decisions/DR-comms-server-extract.md).
 
 ## Ground rules
 
@@ -107,6 +114,7 @@ test names below are deliverables, not claims they already exist.
 | 3 | check | `(cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./cmd/commsgw/... ./cmd/commsloop/... ./internal/commsqueue/... ./internal/commstransport/...)` | exit 0; existing and moved tests pass |
 | 4 | check | `(cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)` | exit 0; Windows compile/vet only, not a native-runtime witness |
 | 5 | check +flow | `cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/commsgw -run '^TestGatewayListenersShareServicePath$' > ${TMPDIR:-/tmp}/comms-core-02-mounted.log 2>&1 && grep -F -- '--- PASS: TestGatewayListenersShareServicePath ' ${TMPDIR:-/tmp}/comms-core-02-mounted.log` | exit 0; the test runs in the module that owns the gateway host: the local socket/pipe and A2A listeners both reach the same service path, and the quarantine-filing port is satisfied by the Assay adapter, not by the public module |
+| 6 | check +mutation | `m=$(mktemp -d)/muhar && cd tools/desk && GOWORK=off go build -o "$m" ./cmd/muhar && GOWORK=off "$m" -j 1 -spec cmd/commsgw/comms-server-mutations.json` | exit 0; "Harness healthy: baseline GREEN, positive control CAUGHT."; `Totals: 12 caught, 0 NOT CAUGHT, 0 could-not-mutate.`: dropping the mailbox cell binding, accepting a missing authorizer, delivering on a failing filter, changing record indentation, building the A2A listener off the shared service, dropping the Assay quarantine filer, dropping the local prose filter, checking peer authentication before building the service, reading the queue past an armed stop, retiring a message whose quarantine failed, redelivering an acknowledged notice and dropping commsloop's quarantine filer each turn a named test red (added with the comms-core/02 implementation) |
 
 ## Pre-mortem
 
