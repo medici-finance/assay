@@ -47,8 +47,10 @@ import (
 // left out, so a hand-written row never lends its run an identity source it
 // did not record, and the stamp never claims more than the weakest row.
 
-// runnerDescQualRe is the closed grammar of a descriptive Runner qualifier.
-var runnerDescQualRe = regexp.MustCompile(`^(?:model verifier(?: [a-z0-9][a-z0-9.-]*)?|[a-z0-9][a-z0-9.-]* verifier)$`)
+// runnerDescQualRe is the closed grammar of a descriptive Runner qualifier,
+// built from the writer table runnerDescForms (flipreader.go, statusgen/49) so
+// the reader admits exactly the forms a writer renders.
+var runnerDescQualRe = regexp.MustCompile(runnerDescPattern())
 
 // runnerCellRead is one Runner cell as runnerCellsAgree reads it.
 type runnerCellRead struct {

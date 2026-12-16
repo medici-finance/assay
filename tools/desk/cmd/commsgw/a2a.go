@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
 	"net"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
+	"github.com/medici-finance/assay/comms/contract"
+	"github.com/medici-finance/assay/comms/server"
 )
 
 // a2a.go — the cross-cell wire transport.
@@ -52,8 +55,36 @@ type GatewayAgent struct {
 	Deps    PreCheckDeps
 	Emitter InboxEmitter
 	Filer   IssueFiler
+	// Service is the gateway's one comms service, shared with the socket
+	// listener (service.go). nil builds one from Deps with no local filter.
+	Service *server.Server
 	// Now is a test seam; nil means time.Now (UTC).
 	Now func() time.Time
+}
+
+func (g GatewayAgent) service() (*server.Server, error) {
+	if g.Service != nil {
+		return g.Service, nil
+	}
+	return newService(g.Root, g.Cell, g.Deps, nil, queueQuarantine{root: g.Root, filer: g.Filer})
+}
+
+// send runs raw through the service as a peer caller. The mTLS listener has
+// authenticated the peer before Execute is reached. A peer send is never held
+// (DeliverAll), so any outcome but accepted is reported as an error.
+func (g GatewayAgent) send(ctx context.Context, raw []byte, now time.Time) (*contract.Envelope, error) {
+	svc, err := g.service()
+	if err != nil {
+		return nil, err
+	}
+	res, err := svc.Send(ctx, server.Caller{Ingress: server.IngressPeer, Authenticated: true}, raw, now)
+	if err != nil {
+		return res.Env, err
+	}
+	if res.Stage != contract.StageAccepted {
+		return res.Env, fmt.Errorf("commsgw: peer ingress did not accept message %s (stage %s)", res.Env.ID, res.Stage)
+	}
+	return res.Env, nil
 }
 
 func (g GatewayAgent) clock() time.Time {
@@ -77,7 +108,7 @@ type wireReply struct {
 // terminal a2a.Message (accept or refuse) — per a2asrv's contract, an
 // a2a.Message with any payload stops event processing, so no task is ever
 // created for this thin per-message exchange.
-func (g GatewayAgent) Execute(_ context.Context, ec *a2asrv.ExecutorContext) iter.Seq2[a2a.Event, error] {
+func (g GatewayAgent) Execute(ctx context.Context, ec *a2asrv.ExecutorContext) iter.Seq2[a2a.Event, error] {
 	return func(yield func(a2a.Event, error) bool) {
 		now := g.clock()
 		raw, err := rawEnvelopeBytes(ec)
@@ -90,18 +121,20 @@ func (g GatewayAgent) Execute(_ context.Context, ec *a2asrv.ExecutorContext) ite
 			return
 		}
 
-		env, err := PreCheck(PreCheckInput{PeerAuthenticated: true, Raw: raw, Now: now}, g.Deps)
+		// The same service path the socket listener calls (service.go). This
+		// ingress's filter is DeliverAll: peer-inbound content is screened at
+		// drain by commsloop's inbound prose router (C1(a) on
+		// medici-finance/assay#6567).
+		env, err := g.send(ctx, raw, now)
+		if errors.Is(err, server.ErrAcceptedWrite) {
+			yield(replyMessage(wireReply{ID: env.ID, Accepted: false, Detail: err.Error()}), nil)
+			return
+		}
 		if err != nil {
 			// ONE journal line per refusal (refusal.go, #1165) — the refusal
 			// stands regardless; a journal write failure rides on the detail.
 			jerr := journalRefusal(g.Root, g.Cell, raw, err, now)
 			yield(replyMessage(wireReply{Accepted: false, Detail: refusalDetail(err, jerr)}), nil)
-			return
-		}
-
-		if err := WriteAccepted(g.Root, *env, now); err != nil {
-			yield(replyMessage(wireReply{ID: env.ID, Accepted: false,
-				Detail: fmt.Sprintf("commsgw: accepted-queue write failed: %v", err)}), nil)
 			return
 		}
 

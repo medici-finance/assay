@@ -1,7 +1,10 @@
 # Performance and architecture assessment profiles
 
-**Status: draft, 15 October 2026.** Proposed assessment design and pilot contract;
-no new lane, blocker, model spend, scheduled job or repair authority is activated.
+**Status:** routed
+
+**Routes-to:** docs/streams/review-profiles/
+
+The profiles cover offline implementation and calibration. Brief 05 defines the decision for live routing.
 Source inspection: public main `7d52be61b66cb81f5ad2ab7e1d250747a6f125de`.
 
 ## Purpose and lead questions
@@ -157,7 +160,7 @@ Tune only on development cases; after holdout tuning a new holdout is required.
 Before runs, record numeric per-case and total tokens/spend/CPU/wall/forge-call caps,
 minimum positive/negative cases per stratum, practical improvement thresholds, acceptable
 false-positive burden and uncertainty method, stop rules and the decision owner. These
-are unresolved pilot-specific choices; neither this draft nor external benchmark scores
+are unresolved pilot-specific choices; neither this spec nor external benchmark scores
 supply universal promotion thresholds. Missing consent, budgets or sample support holds
 the relevant evaluation or yields inconclusive, never a retrospective favourable threshold.
 
