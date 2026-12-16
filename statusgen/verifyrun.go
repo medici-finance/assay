@@ -2683,7 +2683,14 @@ Flags:
                     (cross-repository) receipt also needs --root naming the
                     deliverable home and --brief naming the tracking brief
                     outside it, holding the bytes the receipt's BriefSHA256
-                    names; its attestation line names both repositories.
+                    names; its attestation line names both repositories. The
+                    open step binds both trees on the host (the home clean at
+                    the source, the tracking checkout clean at the tracking
+                    source), records the tracking tree's digest and prints a
+                    read-only mount for each; the container refuses unless
+                    both are mounted read-only and the tracking tree the brief
+                    sits in digests to the receipt's, and the close step binds
+                    both again.
   --container-image-digest sha256:<64 hex>  the image the rows run in, named by
                     the host; recorded as Container-Image on the witness.
   --witness <file>  container-netns: a NEW file outside the home the witness
@@ -2708,7 +2715,9 @@ Flags:
                     bracket=L<n> header=L<n> witness=sha256:<64 hex>
                     recorded=<the bracket's witness=> verdict=<v>
                     span-lines=tree-digest:<n>,container-image:<n>,attestation:<n>
-                    (none with no header). A bracket's
+                    (none with no header), then ,tracking-tree-digest:<n>
+                    when the span holds a version-2 attestation or a
+                    Tracking-Tree-Digest line. A bracket's
                     span runs from the nearest witness table header above it to
                     the line before it; trailing whitespace is stripped, blank
                     lines dropped, lines joined with LF, and each Runner cell
@@ -2722,7 +2731,9 @@ Flags:
                     sha256:<64 hex>), the bracket line is the close step's
                     form, its tree= equals that span's Tree-Digest, its run=
                     and source= equal that span's attestation and its opened=
-                    is strictly before closed= (the reason goes to stderr).
+                    is strictly before closed=; a version-2 span also holds
+                    exactly one Tracking-Tree-Digest line (sha256:<64 hex>)
+                    and a version-1 span none (the reason goes to stderr).
                     verdict is match, mismatch, no-table (no header above) or
                     shared (another bracket has the same
                     header; neither credits the rows). Exit 0 only when every
@@ -3773,7 +3784,15 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stderr, "statusgen verifyrun: the rows changed the mounted home (tree %s before the rows, %s after, %v); no witness written\n", containerTree, after, err)
 			return verifyrunExitCouldNot
 		}
-		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.moduleCache, attestation)
+		if container.trackingRoot != "" {
+			// A cross-repository run's second mount is held to the same rule.
+			after, err := homeTreeDigest(container.trackingRoot)
+			if err != nil || after != container.trackingTree {
+				_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: the rows changed the mounted tracking tree %s (tree %s before the rows, %s after, %v); no witness written\n", container.trackingRoot, container.trackingTree, after, err)
+				return verifyrunExitCouldNot
+			}
+		}
+		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.trackingTree, container.moduleCache, attestation)
 	} else if attestation != "" {
 		if npmStaging != "" {
 			// The staged npm dependency set the rows ran on (#7572); admission

@@ -122,7 +122,12 @@ func addCrossCoverageSpan(t *testing.T, path, source string) {
 		return
 	}
 	tree := "sha256:" + strings.Repeat("b", 64)
-	text = text[:index] + "Tree-Digest: " + tree + "\nContainer-Image: sha256:" + strings.Repeat("c", 64) + "\n" + text[index:]
+	tracking := ""
+	if att, _, _ := strings.Cut(text[index:], "\n"); strings.Contains(att, " source-repo=") {
+		// A version-2 span records its tracking tree under its Tree-Digest.
+		tracking = "Tracking-Tree-Digest: sha256:" + strings.Repeat("d", 64) + "\n"
+	}
+	text = text[:index] + "Tree-Digest: " + tree + "\n" + tracking + "Container-Image: sha256:" + strings.Repeat("c", 64) + "\n" + text[index:]
 	verdict := strings.Index(text, "**VERIFY: PASS**")
 	if verdict < 0 {
 		return

@@ -121,11 +121,16 @@ func creditBaseAtt(n int) string {
 // matches its span. closed is the bracket's closed= time.
 func creditBlock(t *testing.T, att, closed string) string {
 	t.Helper()
-	span := witnessHeader + "\n" + creditRow + "\n" + treeDigestPrefix + creditTree + "\n" + containerImagePrefix + fixtureImage + "\n" + att + "\n"
 	a, ok := parseContainerAttestation(att)
 	if !ok {
 		t.Fatalf("fixture attestation is not a version-1 or version-2 line: %q", att)
 	}
+	tracking := ""
+	if a.version == 2 {
+		// A version-2 span records its tracking tree under its Tree-Digest.
+		tracking = trackingTreeDigestPrefix + "sha256:" + strings.Repeat("d", 64) + "\n"
+	}
+	span := witnessHeader + "\n" + creditRow + "\n" + treeDigestPrefix + creditTree + "\n" + tracking + containerImagePrefix + fixtureImage + "\n" + att + "\n"
 	return span + fmt.Sprintf("%srun=%s source=%s tree=%s witness=%s opened=%s closed=%s before=receipt after=check-verifier\n",
 		admissionBracketPrefix, a.run, a.source, creditTree, digestOf(t, span), fixtureOpened, closed)
 }
