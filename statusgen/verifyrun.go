@@ -3493,17 +3493,17 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	adoptKey := ""
 	if strings.HasPrefix(transitionDescriptor, adoptMarker) {
 		if !netnsContainer || !*failFirstMode || rowsSet || *baseLog == "" || *dryRun || *ci || container.moduleBase != adoptParent || *historyPack == "" {
-			fmt.Fprintln(stderr, "adoption requires the full admitted fail-first container run, history, base cache and logs")
+			_, _ = fmt.Fprintln(stderr, "adoption requires the full admitted fail-first container run, history, base cache and logs")
 			return verifyrunExitCouldNot
 		}
 		var err error
 		adoptKey, err = adoptExecution(transitionDescriptor, attestation, *imageDigest, *baseRev, *deliveringRev)
 		if err != nil {
-			fmt.Fprintln(stderr, err)
+			_, _ = fmt.Fprintln(stderr, err)
 			return verifyrunExitCouldNot
 		}
 	} else if *failFirstMode && transitionDescriptor != "" {
-		fmt.Fprintln(stderr, "ordinary protected records cannot combine with fail-first")
+		_, _ = fmt.Fprintln(stderr, "ordinary protected records cannot combine with fail-first")
 		return verifyrunExitCouldNot
 	}
 	// numbered runs index for index with rows: whether each row carried its own
@@ -3744,7 +3744,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		if adoptKey != "" {
 			if err := adoptBaseEvidence(ff, retained, baseRoot, bindingSource); err != nil {
-				fmt.Fprintln(stderr, err)
+				_, _ = fmt.Fprintln(stderr, err)
 				return verifyrunExitCouldNot
 			}
 		}

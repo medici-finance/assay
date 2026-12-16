@@ -721,7 +721,7 @@ func adoptBaseFailure(id string, f failFirst, output []byte, base adoptFacts) bo
 	// setup failure or the failure of an unrelated test proves nothing.
 	tests := map[string]string{"1": "JoinedFlow", "2": "SharedGate", "3": "FailureBackoff", "4": "ScopeEpochs", "5": "FairBudgets", "6": "WaiterCancel", "7": "GateFence", "8": "Boundary", "11": "ReleaseAuthority"}
 	for _, l := range strings.Split(string(output), "\n") {
-		if id == "12" && strings.Contains(l, ": forbidden import ") && strings.Contains(l, "forgeread/refresh/") {
+		if id == "12" && strings.Contains(l, ": forbidden import ") && strings.Contains(l, adoptRefreshDir+"/") {
 			return true
 		}
 		for row, name := range tests {

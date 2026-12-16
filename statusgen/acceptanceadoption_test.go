@@ -74,6 +74,64 @@ func TestAdoptTreeFacts(t *testing.T) {
 	}
 }
 
+// The typed walk must select exactly what a path-limited first-parent log
+// selects: additions, edits, merges that bring a change, deletions, re-adds.
+// regression: #9116
+func TestAdoptChangesMatchLog(t *testing.T) {
+	root := t.TempDir()
+	vfGit(t, root, vfMailHuman, "init", "-q")
+	vfGit(t, root, vfMailHuman, "commit", "--allow-empty", "-qm", "base")
+	base := vfRev(t, root, "HEAD")
+	brief, record := "docs/b.md", "docs/acceptance/r.txt"
+	write := func(file, content string) {
+		p := filepath.Join(root, file)
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("other.txt", "1")
+	vfCommit(t, root, vfMailHuman)
+	write(brief, "one\n")
+	vfCommit(t, root, vfMailHuman)
+	write(record, "rec\n")
+	vfCommit(t, root, vfMailHuman)
+	vfGit(t, root, vfMailHuman, "checkout", "-q", "-b", "side")
+	write(record, "rec2\n")
+	vfCommit(t, root, vfMailHuman)
+	vfGit(t, root, vfMailHuman, "checkout", "-q", "-")
+	write("other.txt", "2")
+	vfCommit(t, root, vfMailHuman)
+	vfGit(t, root, vfMailHuman, "merge", "--no-ff", "-q", "-m", "bring record", "side")
+	vfGit(t, root, vfMailHuman, "checkout", "-q", "-b", "side2")
+	write("other.txt", "3")
+	vfCommit(t, root, vfMailHuman)
+	vfGit(t, root, vfMailHuman, "checkout", "-q", "-")
+	vfGit(t, root, vfMailHuman, "merge", "--no-ff", "-q", "-m", "unrelated", "side2")
+	vfGit(t, root, vfMailHuman, "rm", "-q", brief)
+	vfGit(t, root, vfMailHuman, "commit", "-qm", "delete")
+	write(brief, "one\n")
+	vfCommit(t, root, vfMailHuman)
+	out, err := vfGitCommand(root, "log", "--first-parent", "--reverse", "--format=%H", base+"..HEAD", "--", brief, record).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Fields(string(out))
+	if len(want) != 5 {
+		t.Fatalf("fixture log selected %d commits, want 5", len(want))
+	}
+	r := ordinaryGitCore(root)
+	if r.err != nil || r.native != "" {
+		t.Fatalf("typed reader unavailable: %v %s", r.err, r.native)
+	}
+	got, err := adoptChanges(root, r, base, brief, record)
+	if err != nil || strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("typed walk %v (%v), log %v", got, err, want)
+	}
+}
+
 func adoptFixture(t *testing.T) (adoptRecord, adoptDefinition) {
 	t.Helper()
 	a := adoptRecord{record: strings.Repeat("a", 40), control: strings.Repeat("b", 40), review: "12/34", controlReview: "21/43", image: "sha256:" + strings.Repeat("c", 64)}

@@ -2,10 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/statusgen/evaluation"
 )
@@ -85,6 +89,11 @@ func coordinatorHistory(root string) (string, error) {
 	return verify, nil
 }
 
+// adoptRefreshDir is the delivered package's directory in the repository
+// tree. It is read through Git as data and is never imported: statusgen links
+// only the forgeread root package.
+var adoptRefreshDir = path.Join("forgeread", "refresh")
+
 // A zero value is unproven. Only a completed inspection can attest absence.
 // These facts are distinct from the network-off routing audit and its exit code.
 type adoptFacts struct{ readable, coordinator, gate bool }
@@ -105,10 +114,13 @@ func adoptTreeFacts(root, rev string) (adoptFacts, error) {
 	for _, entry := range entries {
 		var name string
 		var result *bool
-		switch entry.Path {
-		case "forgeread/refresh/coordinator.go":
+		if path.Dir(entry.Path) != adoptRefreshDir {
+			continue
+		}
+		switch path.Base(entry.Path) {
+		case "coordinator.go":
 			name, result = "Coordinator", &f.coordinator
-		case "forgeread/refresh/gate.go":
+		case "gate.go":
 			name, result = "Gate", &f.gate
 		default:
 			continue
@@ -144,7 +156,8 @@ func adoptDeclared(path, src, name string) (bool, error) {
 			}
 			_, isStruct := t.Type.(*ast.StructType)
 			_, isInterface := t.Type.(*ast.InterfaceType)
-			if found || t.Assign.IsValid() || !(name == "Coordinator" && isStruct || name == "Gate" && isInterface) {
+			expected := name == "Coordinator" && isStruct || name == "Gate" && isInterface
+			if found || t.Assign.IsValid() || !expected {
 				return false, fmt.Errorf("ambiguous or unexpected declaration of %s", name)
 			}
 			found = true
@@ -253,15 +266,15 @@ func adoptHistory(root, verify, full string, a adoptRecord) (adoptDefinition, er
 	if verify != d.final {
 		return d, fmt.Errorf("current Verify differs from the exact control")
 	}
-	// Follow every change to either object, including deletions and reverts.
-	// A deletion makes the blob lookup fail closed.
-	log, err := historyGit(root, "log", "--first-parent", "--reverse", "--format=%H", adoptDelivery+"..HEAD", "--", adoptPath, adoptRecordPath).Output()
-	if err != nil {
-		return d, fmt.Errorf("cannot inspect adoption history")
-	}
 	r := ordinaryGitCore(root)
 	if r.err != nil || r.native != "" {
 		return d, fmt.Errorf("unreadable adoption history")
+	}
+	// Follow every change to either object, including deletions and reverts.
+	// A deletion makes the blob lookup fail closed.
+	log, err := adoptChanges(root, r, adoptDelivery, adoptPath, adoptRecordPath)
+	if err != nil {
+		return d, fmt.Errorf("cannot inspect adoption history")
 	}
 	raw, large, err := r.repo.FileAtBounded(adoptDelivery, adoptPath, 1<<20)
 	if err != nil || large {
@@ -269,7 +282,7 @@ func adoptHistory(root, verify, full string, a adoptRecord) (adoptDefinition, er
 	}
 	_, prior := briefSectionsOf(raw)
 	pinned, recorded, controlled := false, false, false
-	for _, rev := range strings.Fields(string(log)) {
+	for _, rev := range log {
 		raw, large, err := r.repo.FileAtBounded(rev, adoptPath, 1<<20)
 		if err != nil || large {
 			return d, fmt.Errorf("missing brief at %s", rev)
@@ -329,18 +342,59 @@ func adoptHistory(root, verify, full string, a adoptRecord) (adoptDefinition, er
 	return d, nil
 }
 
+// adoptChanges lists, oldest first, the first-parent commits after from that
+// change any of paths against their first parent: the commits a path-limited
+// first-parent log selects. It reuses the recorded first-parent walk and
+// compares object IDs through the typed reader, so it adds no Git launch.
+// Absence is a state; any other read error fails closed.
+func adoptChanges(root string, r gitCoreRead, from string, paths ...string) ([]string, error) {
+	walk, err := transitionFirstParents(root, from)
+	if err != nil {
+		return nil, err
+	}
+	idAt := func(rev, path string) (string, error) {
+		id, err := r.repo.TreeishID(rev, path)
+		if errors.Is(err, object.ErrEntryNotFound) || errors.Is(err, object.ErrDirectoryNotFound) {
+			return "", nil
+		}
+		return id, err
+	}
+	var out []string
+	for _, rev := range strings.Fields(string(walk)) {
+		parents, err := r.repo.ParentHashes(rev)
+		if err != nil || len(parents) == 0 {
+			return nil, fmt.Errorf("no first parent for %s", rev)
+		}
+		for _, path := range paths {
+			now, err := idAt(rev, path)
+			if err != nil {
+				return nil, err
+			}
+			before, err := idAt(parents[0], path)
+			if err != nil {
+				return nil, err
+			}
+			if now != before {
+				out = append(out, rev)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 // The independent review must cover the exact content merged. A merge
 // resolution that changed it cannot borrow approval of the branch head.
 func adoptReview(c *ghClient, root, ref, merge, path string, reviewers []string) (time.Time, error) {
 	var zero time.Time
 	pr, id, _ := strings.Cut(ref, "/")
-	parents, err := provenanceParents(root, merge)
-	if err != nil || len(parents) != 2 {
-		return zero, fmt.Errorf("expected reviewed two-parent merge")
-	}
 	repo := ordinaryGitCore(root)
 	if repo.err != nil || repo.native != "" {
 		return zero, fmt.Errorf("review tree unreadable")
+	}
+	parents, err := repo.repo.ParentHashes(merge)
+	if err != nil || len(parents) != 2 {
+		return zero, fmt.Errorf("expected reviewed two-parent merge")
 	}
 	before, err := repo.repo.TreeishID(parents[1], path)
 	after, e := repo.repo.TreeishID(merge, path)
@@ -373,6 +427,27 @@ func adoptReview(c *ghClient, root, ref, merge, path string, reviewers []string)
 	return pull.MergedAt, nil
 }
 
+// adoptRepoTop selects the repository through the canonical typed discovery
+// only. Where provenanceRepoTop would fall back to a native launch, adoption
+// refuses instead: every later read here already requires the typed reader.
+func adoptRepoTop(dir string) (string, error) {
+	read := gitCoreFor(dir)
+	if read.err != nil {
+		return "", read.err
+	}
+	if read.native != "" {
+		return "", fmt.Errorf("native repository discovery required: %s", read.native)
+	}
+	why, err := read.repo.NativeDiscoveryReason()
+	if err != nil {
+		return "", err
+	}
+	if why != "" || configCountNative() || os.Getenv("GIT_CONFIG_PARAMETERS") != "" {
+		return "", fmt.Errorf("native repository discovery required")
+	}
+	return read.top, nil
+}
+
 func adoptionPlan(path, verify, full, run, line string, audit bool) (protectedPlan, string) {
 	fail := func(why string) (protectedPlan, string) { return protectedPlan{}, "protected table: adoption: " + why }
 	a, err := parseAdoption(line)
@@ -382,7 +457,7 @@ func adoptionPlan(path, verify, full, run, line string, audit bool) (protectedPl
 	if !transitionForge {
 		return fail("could-not-check human authority: --acceptance-forge is required")
 	}
-	root, err := provenanceRepoTop(filepath.Dir(path))
+	root, err := adoptRepoTop(filepath.Dir(path))
 	if err != nil {
 		return fail("repository unavailable")
 	}
