@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // regression: #8389
@@ -152,5 +153,101 @@ func TestExitInProseLint(t *testing.T) {
 				t.Errorf("rowFindings fired %s = %v, want %v", ruleExitInProse, fired, len(tc.want) > 0)
 			}
 		})
+	}
+}
+
+// regression: F-declared-cnc-exit
+//
+// TestDeclaredCNCExitNotFail — an Expect cell may declare, beside its required
+// exit, the exit its command returns when it could not check: a clause that
+// begins `exit N (could-not-check)`. A run that returns that exit is
+// could-not-run, never fail and never pass. Any other exit that is not the
+// required one still fails the row, and the required exit still passes it.
+func TestDeclaredCNCExitNotFail(t *testing.T) {
+	for _, expect := range []string{
+		"exit 0; exit 4 (could-not-check) when no model is logged in",
+		"exit 0. Exit 4 (COULD-NOT-CHECK) when no model is logged in",
+		"**exit 0** — exit 4 (could not check) when no model is logged in",
+		"output contains `ok`; exit 0; exit 4 (could-not-check) offline",
+		"exit 4 (could-not-check) when no model is logged in; exit 0",
+	} {
+		t.Run(expect, func(t *testing.T) {
+			e := parseExpect(expect)
+			if st, note := e.verdict(runResult{exit: 4, output: []byte("ok\n")}); st != stateCouldNotRun || !strings.Contains(note, "exit 4") {
+				t.Errorf("verdict at the declared exit 4 = %s (%s), want could-not-run naming exit 4", st, note)
+			}
+			if st, note := e.verdict(runResult{exit: 1, output: []byte("ok\n")}); st != stateFail {
+				t.Errorf("verdict at exit 1 = %s (%s), want fail: only the declared exit is could-not-check", st, note)
+			}
+			if st, note := e.verdict(runResult{exit: 0, output: []byte("ok\n")}); st != statePass {
+				t.Errorf("verdict at the required exit 0 = %s (%s), want pass", st, note)
+			}
+		})
+	}
+}
+
+// regression: F-declared-cnc-exit
+//
+// TestCNCMarkerOnlyWhereDeclared — the marker is read only where the grammar
+// allows it. An `exit N` with no marker stays prose and a run returning it
+// fails. A marker on exit 0, or on the required exit, declares nothing: such a
+// code cannot both decide the row and mean the check did not look. A marker in
+// a cell that names no required exit declares nothing either, so the row is
+// decided as before this clause existed.
+func TestCNCMarkerOnlyWhereDeclared(t *testing.T) {
+	for _, tc := range []struct {
+		name, expect string
+		exit         int
+		want         string
+	}{
+		{"no marker stays prose", "exit 0; exit 4 when no model is logged in", 4, stateFail},
+		{"marker on exit 0 refused", "exit 1; exit 0 (could-not-check) when offline", 0, stateFail},
+		{"marker on exit 0 alone", "exit 0 (could-not-check)", 4, stateFail},
+		{"marker on the required exit", "exit 3; exit 3 (could-not-check) when offline", 4, stateFail},
+		{"required exit wins over its marker", "exit 3; exit 3 (could-not-check) when offline", 3, statePass},
+		{"marker in a later sentence is prose", "exit 0; it may print exit 4 (could-not-check) on a cold cache", 4, stateFail},
+		{"no required exit", "the gate passes; exit 2 (could-not-check) on a fully merged main", 2, stateCouldNotRun},
+		{"no required exit, decidable output", "output contains `ok`; exit 2 (could-not-check) when offline", 2, stateFail},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if st, note := parseExpect(tc.expect).verdict(runResult{exit: tc.exit}); st != tc.want {
+				t.Errorf("verdict(%q, exit %d) = %s (%s), want %s", tc.expect, tc.exit, st, note, tc.want)
+			}
+		})
+	}
+	if got := parseExpect("exit 0 (could-not-check)"); got.exitCode != 0 || !got.exitFrom {
+		t.Errorf("a marker on a leading exit 0 changed the required exit: %+v", got)
+	}
+	if got := parseExpect("exit 3; exit 3 (could-not-check) when offline"); got.exitCode != 3 {
+		t.Errorf("a marker on the required exit changed it: %+v", got)
+	}
+}
+
+// regression: F-declared-cnc-exit
+//
+// TestCNCExitNeverPasses — end to end, a row whose command returns its
+// declared could-not-check exit is witnessed could-not-run, and `--check`
+// counts it as could-not-check (exit 2), never as a pass. The exit-in-prose
+// lint stays quiet on the declared clause, and still lists an unmarked one.
+func TestCNCExitNeverPasses(t *testing.T) {
+	const verify = "| # | Command | Expect |\n|---|---|---|\n" +
+		"| 1 | `exit 4` | exit 0; exit 4 (could-not-check) when no model is logged in |\n"
+	rows := briefVerifyRows(verify)
+	if len(rows) != 1 {
+		t.Fatalf("fixture has %d rows, want 1", len(rows))
+	}
+	ws := runWitnesses(t.TempDir(), rows, "test-runner", "", "0000", "2026-12-15", 30*time.Second, false)
+	if len(ws) != 1 || ws[0].State != stateCouldNotRun || ws[0].Exit != 4 {
+		t.Fatalf("witness = %+v, want could-not-run at exit 4", ws)
+	}
+	fs := checkWitnesses(verify, witnessTable(ws)+"\n")
+	if len(fs) != 1 || fs[0].State != stateCouldNotRun || checkExitCode(fs) != verifyrunExitCouldNot {
+		t.Fatalf("checkWitnesses = %+v (exit %d), want one could-not-run finding and exit %d", fs, checkExitCode(fs), verifyrunExitCouldNot)
+	}
+	if got := exitMentionsInProse(rows[0].Expect); len(got) != 0 {
+		t.Errorf("exitMentionsInProse(%q) = %q, want none: the clause is a declared could-not-check exit", rows[0].Expect, got)
+	}
+	if got := exitMentionsInProse("exit 0; exit 4 when no model is logged in"); strings.Join(got, "|") != "exit 4" {
+		t.Errorf("exitMentionsInProse on an unmarked exit 4 = %q, want [exit 4]", got)
 	}
 }

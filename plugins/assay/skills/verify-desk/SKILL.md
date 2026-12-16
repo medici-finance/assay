@@ -328,6 +328,10 @@ another column. A v1 or legacy approval cannot carry it. An `Env` link may add t
 `Env` column to a table without one; unnamed rows then take an empty cell,
 which `--lint` refuses on a `check` or `check:cluster` row, so name every such
 row in that link.
+For a row whose execution class changes (for example `check` to `gate:model`),
+draft the v2 `ID:Class` token, or `ID:Class+Expect` when its Expect changes in the
+same link. Command, shell, Env and obligation words stay fixed, a `gate:human` row
+keeps its class, and a v1 or legacy approval cannot carry either token.
 Then bracket the disjoint container-witnessable rows on that same source and land the
 closed witness through the sanctioned Evidence path. The selections together cover the
 whole protected table, and the assembled run carries exactly one `Verification-Table:`

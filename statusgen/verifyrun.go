@@ -47,8 +47,11 @@ package main
 //
 // It is a LOWER BOUND on the class, never the complete set. A shell reports only
 // 126/127 distinctly; a row whose fixture is missing and whose command reports
-// that as exit 1 is recorded `fail`, not `could-not-run`. verifyrun narrows the
-// unproven set — it does not close it.
+// that as exit 1 is recorded `fail`, not `could-not-run`. A row whose Expect
+// declares the command's own could-not-check exit (`exit 0; exit 4
+// (could-not-check) when …`, expectexit.go) is `could-not-run` when the command
+// returns it; an undeclared one is still `fail`. verifyrun narrows the unproven
+// set — it does not close it.
 //
 // RUNNER ATTRIBUTION IS DERIVED, NEVER SUPPLIED.
 //
@@ -497,6 +500,11 @@ type expectSpec struct {
 	// may have meant its command to exit N; the reader can no longer tell, so
 	// it is never a pass on the exit status (exitUndecided).
 	proseExit string
+
+	// cncExits are the exits the cell declares its command returns when it
+	// could not check (`exit 4 (could-not-check) when …`, expectexit.go). A run
+	// that returns one is could-not-run: neither a fail nor a pass.
+	cncExits []int
 }
 
 // exitUndecided reports a row whose required exit the reader cannot settle:
@@ -579,6 +587,15 @@ func parseExpect(expect string) expectSpec {
 			spec.invalid = true
 		}
 	}
+	// Beside a named required exit, a clause `exit N (could-not-check)`
+	// declares the exit the command returns when it did not look. Without a
+	// required exit the declaration is not read: the cell would not say what
+	// passes (expectexit.go).
+	if spec.exitFrom {
+		codes, _, invalid := declaredCNCExits(exitRest)
+		spec.cncExits = codes
+		spec.invalid = spec.invalid || invalid
+	}
 	// With no leading or marked clause, the FIRST unquoted `exit N` is the one
 	// the earlier reader took as the required exit. When it is non-zero, the
 	// row may have meant its command to exit N, so the row is held undecided
@@ -610,6 +627,10 @@ func parseExpect(expect string) expectSpec {
 // only exit in prose (expectSpec.exitUndecided).
 const exitUndecidedNote = "expect: names %s only in prose, not as a leading or marked exit clause, and nothing else in the Expect cell is decidable — the required exit is undecided; lead the cell with the exit the command must return, or quote a code the program under test returns and add an output assertion (#8389)"
 
+// cncExitNote is the could-not-run note of a run that returned an exit its
+// Expect declares as could-not-check (expectSpec.cncExits).
+const cncExitNote = "exit %d, which the Expect cell declares as could-not-check — the command ran and reported that it did not look, so the row has no verdict"
+
 // verdict decides pass/fail/could-not-run for an executed row.
 //
 // The order matters. Anything that means "no verdict was produced" is settled
@@ -632,6 +653,13 @@ func (e expectSpec) verdict(res runResult) (state, note string) {
 		return stateCouldNotRun, fmt.Sprintf(exitUndecidedNote, e.proseExit)
 	}
 	if res.exit != e.exitCode {
+		// The cell declares this exit as its command's could-not-check: the
+		// command ran and reported that it did not look, so the row has no
+		// verdict. Recording it as fail would call a missing check a
+		// regression; it is never a pass either.
+		if slices.Contains(e.cncExits, res.exit) {
+			return stateCouldNotRun, fmt.Sprintf(cncExitNote, res.exit)
+		}
 		// A count-floor row whose last stage counted 0 after an upstream stage
 		// exited 126 or 127 is could-not-run (#5826): the shell reported that it
 		// could not execute or find that command. Any other upstream status,

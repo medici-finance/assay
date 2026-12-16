@@ -497,6 +497,9 @@ func acceptanceChanges(original, effective string, revisions map[string]string) 
 		}
 		before := old[row.ID]
 		var columns []string
+		if row.ClassCell != before.ClassCell {
+			columns = append(columns, "Class")
+		}
 		if row.CommandCell != before.CommandCell {
 			columns = append(columns, "Command")
 		}
