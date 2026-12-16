@@ -82,7 +82,7 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 46 | [Show reconcile-held rows as delivered, record owed](brief-46-show-reconcile-held-rows-as-delivered-record-owed.md) | 1 | M | implemented | — | — |
 | 47 | [Hold the start: refuse to begin a gated brief whose design record or ruling is missing](brief-47-hold-the-start-refuse-to-begin-a-gated-brief-whose-design-record-or-ruling-is-missing.md) | 1 | M | todo | — | — |
 | 48 | [Enforce the incident object and its postmortem gate in the register lint](brief-48-enforce-the-incident-object-and-its-postmortem-gate-in-the-register-lint.md) | 1 | M | todo | — | — |
-| 49 | [Read the latest Verify run as data at the verified flip, with a two-direction regression corpus](brief-49-run-scoped-flip-reader.md) | 1 | L | todo | — | — |
+| 49 | [Read the latest Verify run as data at the verified flip, with a two-direction regression corpus](brief-49-run-scoped-flip-reader.md) | 1 | L | implemented | — | — |
 | 50 | [Declared, path-checked row inputs for admitted verify rows](brief-50-declared-path-checked-row-inputs-for-admitted-verify-rows.md) | 1 | L | todo | — | — |
 | 51 | [Qualify future evidence for the delivered read-through coordinator](brief-51-prospective-acceptance-for-the-read-through-coordinator.md) | 1 | L | todo | — | — |
 <!-- statusgen:briefs:end -->
@@ -173,6 +173,16 @@ statusgen/25 and milestone-support/11 keep their own records and are not changed
 delivers planning only; it does not satisfy these briefs.
 
 ## Conventions
+- Historian rows and brief-flow exports keep one permanent brief identity across spellings
+  and renames, and record delivery-milestone membership and acceptance pointers as
+  `membership` records (`spec/brief-flow-event-v1.md` §4.1, §9.1, §14.3;
+  `statusgen/milestonehistory.go`). An export with no milestone data stays byte-for-byte
+  `brief-flow-export/v1`; an export that has milestone data declares the reader semantics it needs and is
+  refused whole by a reader that lacks them, by a malformed or altered manifest, and by any
+  failing line or subject. `briefflow.go` and `flow.go` read the
+  historian through the same identity join, so a renamed brief keeps one trajectory once a
+  rename source exists; with none, the join changes nothing.
+  Implemented by milestone-support/12.
 - `statusgen --lint-audit` reports 30-day per-rule firing counts; COLD (0-firing,
   un-tested) rules are retirement candidates — retirement stays a human call. Implemented
   by statusgen/01, PR #78.

@@ -22,7 +22,8 @@ package main
 // since a future reader of the evaluator's own docs would hit the same
 // mismatch this brief did.
 //
-// REUSE, never a fork: the historian (history.go: LoadHistory, historyAbsPath),
+// REUSE, never a fork: the historian (history.go: LoadHistory, historyAbsPath,
+// read through milestonehistory.go: flowHistory),
 // the hydrated stream loader (load.go: loadHydratedStreams), the DORA-timing
 // window/JSON machinery (doratiming.go: doraTimingWindow, doraTargetRepo,
 // doraToken), briefflow.go's resolveBFWindow/bfWindowJSON, and
@@ -673,7 +674,7 @@ func runFlow(root string, forgeMode, jsonMode bool, since, until string, ciHours
 		fmt.Fprintln(os.Stderr, "statusgen:", err)
 		return 1
 	}
-	history, herr := LoadHistory(historyAbsPath(root))
+	history, herr := flowHistory(root)
 	if herr != nil {
 		fmt.Fprintln(os.Stderr, "statusgen: flow:", herr)
 		return 1

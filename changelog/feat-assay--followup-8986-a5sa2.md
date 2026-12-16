@@ -1,2 +1,0 @@
-### Fixed
-- The `exit-in-prose` lint rule's registry text now says exactly when a prose-only exit holds a Verify row: a cell with no leading or marked exit clause and no output assertion is `could-not-run` only when its first unquoted `exit N` is non-zero, and passes on exit 0 alone when that first mention is `exit 0`. Regression tests now pin the two guards that refuse to credit a `pass` witness for a row whose exit is named only in prose (human sign-off witness selection and protected-closure acceptance).

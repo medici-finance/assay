@@ -161,6 +161,58 @@ queued, held and acknowledged messages. It never takes over an active lease.
 A clean stop already removes the socket, so `run` can start again without
 recovery. The local-only gateway never removes an existing endpoint itself.
 
+## The comms service
+
+`commsgw` is a listener host over the public `comms/server` service, which
+stores messages through `comms/backend/file`. The local socket or pipe and the
+standalone A2A listener call the same service. When every port is bound, its
+admission order is unchanged: peer authentication, envelope parse,
+signed-assertion check, lane ACL, duplicate claim, sender rate limit, then the
+kill switch. An unbound port (trust store, replay guard or rate limiter) now
+refuses when the service is constructed, before peer authentication and before
+any duplicate claim. The running gateway binds all three at start, so it fails
+to start instead. The queue files,
+their JSON and their modes are unchanged, so an upgraded gateway reads queued,
+held and acknowledged messages written before the upgrade.
+
+The two listeners differ only in the content filter bound to them. The local
+socket uses the outbound prose gate, which holds by default. The A2A listener
+delivers to the accepted queue; the drain screens that peer-inbound content
+with its contained routing consultation and quarantines by default.
+
+`commsloop` is a supervised adapter over the same module's drain service
+(`server.NewDrain`). The drain checks the kill switch before every queue read,
+places a delivered message in its addressee's mailbox (never resurrecting an
+acknowledged notice), journals it and retires it, or hands a held message to
+the quarantine port and retires it only once it is held. The routing decision
+stays with `commsloop`: the lane re-check, the contained routing consultation
+and the assignment table choose the exit; the drain carries it out.
+Supervision, retries and native dispatch stay in `commsloop` and `loopengine`.
+
+**Mailbox refusal outside local-only mode.** A gateway now refuses a poll or
+acknowledgement of another cell's mailbox in every mode, with
+`commsgw: gateway refuses another cell's mailbox`. Before this change only a
+gateway with `ASSAY_COMMS_LOCAL_ONLY=1` refused it, and it still answers
+`commsgw: local-only gateway refuses another cell's mailbox`. The refusal is
+returned to the caller; it is not written to the refusal journal. A client that
+polled another cell's mailbox through a standalone gateway must poll through
+that cell's own gateway instead.
+
+**Limits.** The trust store holds one signing key per cell, so the service
+can bind a caller to its cell but cannot tell one role from another. Role
+isolation inside a cell remains a client-side limit of `deskcomms`. The file
+backend is a local queue, not a broker: it has no replication and no delivery
+guarantee beyond the atomic file writes it already made.
+
+A different host can construct the service with `server.New`, binding every
+port: an authenticator, an authorizer, the vocabulary, trust store, skew,
+replay guard, duplicate claim, rate limit, stop check, one filter per ingress,
+a quarantine port and a backend. A drain host constructs `server.NewDrain`
+with a stop check, a quarantine port and a drain backend. A missing port fails construction; it is never
+treated as allow. Quarantine issue filing stays with the Assay host, which
+files through `deskfile`. The public module launches no process and opens no
+network connection.
+
 ## Cockpit compatibility
 
 Orca must advertise JSON terminal creation and single-terminal close. The adapter

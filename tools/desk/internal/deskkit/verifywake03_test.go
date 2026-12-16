@@ -115,7 +115,9 @@ func TestOutcomeRecordWritesReceipt(t *testing.T) {
 		"file:tools/pkg/": Sha256Hex([]byte("tools/pkg/one.go\x00" + Sha256Hex([]byte("package pkg\n")) +
 			"\x00tools/pkg/sub/two.go\x00" + Sha256Hex([]byte("package sub\n")))),
 		"file:" + wakeTestBriefPath: Sha256Hex(wakeTestInput().LandedBrief),
-		"tool":                      "v9.9.9",
+		// The brief less its own Evidence (docs/verifyloop-evidence-verdict.md).
+		InputKeyBriefPrefix + wakeTestBriefPath: BriefInputDigest(wakeTestInput().LandedBrief),
+		"tool":                                  "v9.9.9",
 	}
 	if len(r.Inputs) != len(want)+3 {
 		t.Errorf("inputs has %d keys, want %d content/tool plus three scope keys: %v", len(r.Inputs), len(want), r.Inputs)
