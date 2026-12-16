@@ -421,7 +421,7 @@ func testAdoptReaderWithdrawal(t *testing.T) {
 			t.Fatalf("reader fixture: %d %v", len(data), err)
 		}
 		if w, ok, _ := foldVerified(data[0], evaluateCoverage(root, streams, coverageOptions{})); ok || w.Passed {
-			t.Fatal("reconciler accepted unapproved evidence")
+			t.Fatal("foldVerified accepted evidence without approval")
 		}
 		tree := treeFoldInputs(root, streams, data)
 		cell := overlayWitness(data[0].ident, BriefCell{Cell: "implemented"}, LifecycleInput{Witnesses: tree.witnesses})
