@@ -292,23 +292,29 @@ import (
 //     execution witness for every Verify row in the run they credit
 //     (closureRunWitnesses), so a row that really held cannot flip on its
 //     quoted words being skipped; the model autoflip reads it so only after
-//     that check passes (verifyPassHeldWitnessed). The verify-gate card,
-//     close-verify and the sign-off act run no witness check and read the
-//     occurrence as before, save the one shape rule 8 skips. An occurrence
-//     outside every quoted span on the same line is read as always.
+//     that check passes (verifyPassHeldWitnessed), and its plain read
+//     before that check skips nothing quoted, rule 8 included. The
+//     verify-gate card, close-verify and the sign-off act run no witness
+//     check and read the occurrence as before, save the one shape rule 8
+//     skips. An occurrence outside every quoted span on the same line is
+//     read as always.
 //
-//  8. A quoted message on a prose line, every other read (#9117). A
-//     verifier's note on a row may quote a tool's message word for word
-//     ("acceptance transition: could-not-check human authority: ..." from a
-//     lint run over other briefs). On the reads with no witness check (the
-//     verify-gate card, close-verify, the plain autoflip read) a lower-case
-//     state word on a prose line (heldProseLine) with no struck span, on no
-//     verdict line, wholly inside a rule 7 span with message text on both
-//     sides of it inside the span, is that quoted message and not read
-//     (heldQuotedMessage). A capitalised marker, a word that opens or
-//     closes its span, a span in a results-table cell, a line whose
-//     paragraph holds another quote, and any occurrence outside the span
-//     are read as before.
+//  8. A quoted message on a prose line, the reads that end at a human act
+//     (#9117). A verifier's note on a row may quote a tool's message word
+//     for word ("acceptance transition: could-not-check human authority:
+//     ..." from a lint run over other briefs). On the verify-gate card and
+//     Path B, the sign-off act and awaiting bucket, close-verify and the
+//     acceptance-route signal list, a lower-case state word on a prose line
+//     (heldProseLine) with no struck span, on no verdict line, wholly inside
+//     a rule 7 span with message text on both sides of it inside the span,
+//     is that quoted message and not read (heldQuotedMessage). A
+//     capitalised marker, a word that opens or closes its span, a span in a
+//     results-table cell, a line whose paragraph holds another quote, and
+//     any occurrence outside the span are read as before. The model
+//     autoflip, which closes with no human, does not read rule 8 on its
+//     plain read (scanHeldSignals with quotedMsg false): the shape keeps it
+//     held until the witness check passes and the flip read (rule 7) admits
+//     it.
 //
 // The hygiene (fences, blockquotes, struck and inline code), the routing rule
 // and the negation rule in unroutedHeldLine apply unchanged to what is read.

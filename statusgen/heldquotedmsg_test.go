@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Tests for the quoted-message rule on the reads that run no witness check
@@ -18,7 +19,9 @@ import (
 // shape and nothing wider: a lower-case state word on a prose line that names
 // a row, wholly inside a double-quoted span (rule 7's fail-closed pairing),
 // with message words on both sides of it inside the span. Every other shape
-// below keeps refusing.
+// below keeps refusing. The model autoflip, which closes with no human, does
+// not skip the shape on its plain read: it drops it only behind the witness
+// check (TestHeldQuotedMsgAutoflip).
 
 // row10Note is the landed Evidence line the issue quotes, verbatim: the
 // verifier's note on row 10, quoting a lint message about six other briefs.
@@ -111,7 +114,7 @@ func TestHeldQuotedMsgStillHeld(t *testing.T) {
 func TestHeldQuotedMsgCard(t *testing.T) {
 	const orig = "| 2 | `go test ./integration/...` | — | HELD — no runner online | 2026-07-10 | opus-verifier |"
 	const clean = "| 2 | `go test ./integration/...` | 0 | ok | 2026-07-10 | opus-verifier |"
-	card := func(t *testing.T, note string) bool {
+	card := func(t *testing.T, note string) (string, bool) {
 		t.Helper()
 		root := loadCHRoot(t)
 		p := filepath.Join(root, "docs/streams/ch/brief-04-implemented-held.md")
@@ -131,17 +134,114 @@ func TestHeldQuotedMsgCard(t *testing.T) {
 		}
 		for _, iss := range verifyIssues(root, streams, map[string]bool{}) {
 			if iss.Brief == "ch/04" {
-				return true
+				return root, true
 			}
 		}
-		return false
+		return root, false
 	}
+	at := time.Date(2026, 7, 12, 0, 0, 0, 0, time.UTC)
 	note := strings.ReplaceAll(row10Note, "row 10", "row 2")
 	note = strings.Replace(note, "Row 10", "Row 2", 1)
-	if !card(t, note) {
+	root, open := card(t, note)
+	if !open {
 		t.Errorf("ch/04 whose only state word is quoted mid-message on a row note must open its card")
 	}
-	if card(t, note+"\n\nRow 2: could-not-check, no runner online.") {
+	// The close the card offers agrees with it: close-verify admits the
+	// same Evidence, so the card never opens on a close that then refuses.
+	if err := closeVerify(root, "ch/04", at); err != nil {
+		t.Errorf("close-verify refused the Evidence whose card opened: %v", err)
+	}
+	root, open = card(t, note+"\n\nRow 2: could-not-check, no runner online.")
+	if open {
 		t.Errorf("ch/04 with a bare hold line beside the quoted note must still suppress its card")
+	}
+	if err := closeVerify(root, "ch/04", at); err == nil || !strings.Contains(err.Error(), "could-not-check") {
+		t.Errorf("close-verify = %v, want the bare hold line's refusal", err)
+	}
+}
+
+// TestHeldQuotedMsgConsumers pins rule 8 per consumer of the plain read
+// (latestRun false) on the row 10 shape. The reads that end at a human act
+// skip it: the sign-off act and awaiting bucket (verifyPassHeldContradiction,
+// signOffAct), close-verify on both of its paths and the acceptance-route
+// signal list (scanHeldRefusals). The model autoflip, which closes with no
+// human, keeps it held on its plain read (verifyPassHeldWitnessed with no
+// brief to check the run against). The card is TestHeldQuotedMsgCard.
+// regression: #9117
+func TestHeldQuotedMsgConsumers(t *testing.T) {
+	ev := withNote(row10Note)
+	if held, why := verifyPassHeldContradiction(ev); held {
+		t.Errorf("verifyPassHeldContradiction (sign-off act, awaiting) held: %q", why)
+	}
+	if got := signOffAct(awaitBrief{Status: "implemented", Gate: "human"}, ev); got != nextActCloseCard {
+		t.Errorf("signOffAct = %q, want %q", got, nextActCloseCard)
+	}
+	for _, st := range []string{"implemented", "verified"} {
+		if err := closeVerifyHeldRefusal("ch/04", st, ev); err != nil {
+			t.Errorf("closeVerifyHeldRefusal(%s) = %v, want nil", st, err)
+		}
+	}
+	if got := scanHeldRefusals(ev, false); len(got) != 0 {
+		t.Errorf("scanHeldRefusals (acceptance-route signals) = %v, want none", got)
+	}
+	if held, _ := verifyPassHeldWitnessed(ev, ""); !held {
+		t.Error("the autoflip's plain read dropped the quoted message without the witness check")
+	}
+}
+
+// TestHeldQuotedMsgAutoflip: the model autoflip drops the row 10 shape only
+// behind verifyflip's witness check. A latest PASS run that carries a passing
+// witness for every Verify row admits it (rule 7 on the flip read); the same
+// note beside a run that re-ran one row only keeps the hold, as does the note
+// read with no brief to check the run against.
+// regression: #9117
+func TestHeldQuotedMsgAutoflip(t *testing.T) {
+	note := "Row 2: the lint printed \"acceptance transition: could-not-check human authority: x is required\" on other briefs."
+	entry := func(rows ...string) string {
+		return "### Verification — 2026-08-13\n\n" + witnessTableFor(rows...) + "\n\n" + note + "\n\n" + vfPass
+	}
+	full := entry(shQual(vfRow1, shToolQuals), shQual(vfRow2, shToolQuals))
+	root, _ := vfFixture(t, shOpts(full))
+	brief := filepath.Join(root, "docs", "streams", "vf", "brief-01-flip.md")
+	if held, why := unroutedHeldLine(full, true); held {
+		t.Fatalf("fixture: the flip read must admit the quoted note (rule 7): %s", why)
+	}
+	if held, why := verifyPassHeldWitnessed(full, brief); held {
+		t.Errorf("a fully witnessed PASS kept the quoted note held: %s", why)
+	}
+	if held, _ := verifyPassHeldWitnessed(full, ""); !held {
+		t.Error("with no brief to check the run against, the autoflip dropped the quoted note")
+	}
+	partial := entry(shQual(vfRow2, shToolQuals))
+	if held, _ := verifyPassHeldWitnessed(partial, brief); !held {
+		t.Error("a PASS that re-ran only row 2 dropped the quoted note without a witness for row 1")
+	}
+}
+
+// TestHeldQuotedMsgAcceptSrc: the acceptance-route source records the same
+// refusals close-verify reads, so the row 10 shape records none and a bare
+// hold beside it records one.
+// regression: #9117
+func TestHeldQuotedMsgAcceptSrc(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ev   string
+		want int
+	}{
+		{"quoted note only", withNote(row10Note), 0},
+		{"bare hold beside the note", withNote(row10Note + "\n\nRow 3: could-not-check, no runner online."), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newCreditRepo(t)
+			putFile(t, filepath.Join(filepath.Dir(fx.brief), "README.md"), "# Stream\n")
+			fx.commit(t, vfMailVerifier, creditPreface+tc.ev)
+			got, err := readAcceptanceSource(fx.root, fx.brief)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Refusals) != tc.want {
+				t.Errorf("acceptance source refusals = %+v, want %d", got.Refusals, tc.want)
+			}
+		})
 	}
 }

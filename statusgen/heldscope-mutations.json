@@ -1924,8 +1924,8 @@
     {
       "name": "#9117 rule 8: a quoted span in a results-table cell is skipped",
       "file": "verifyissues.go",
-      "old": "\t\t\tif !latestRun && cuts == nil && heldProseLine(line, read) &&\n",
-      "new": "\t\t\tif !latestRun && cuts == nil &&\n"
+      "old": "\t\t\tif quotedMsg && !latestRun && cuts == nil && heldProseLine(line, read) &&\n",
+      "new": "\t\t\tif quotedMsg && !latestRun && cuts == nil &&\n"
     },
     {
       "name": "#9117 rule 8: a quote that pairs across a soft-wrapped paragraph is skipped",
@@ -1936,8 +1936,20 @@
     {
       "name": "#9117 rule 8: a struck span on the line does not stop the skip",
       "file": "verifyissues.go",
-      "old": "\t\t\tif !latestRun && cuts == nil && heldProseLine",
-      "new": "\t\t\tif !latestRun && heldProseLine"
+      "old": "\t\t\tif quotedMsg && !latestRun && cuts == nil && heldProseLine",
+      "new": "\t\t\tif quotedMsg && !latestRun && heldProseLine"
+    },
+    {
+      "name": "#9117 rule 8: the model autoflip's plain read skips the quoted message before its witness check",
+      "file": "verifyissues.go",
+      "old": "scanHeldSignals(evidence, false, false)",
+      "new": "scanHeldSignals(evidence, false, true)"
+    },
+    {
+      "name": "#9117 rule 8: the reads that end at a human act read the quoted message as a hold",
+      "file": "verifyissues.go",
+      "old": "scanHeldSignals(evidence, latestRun, !latestRun)",
+      "new": "scanHeldSignals(evidence, latestRun, false)"
     }
   ]
 }
