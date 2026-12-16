@@ -21,7 +21,7 @@ sources:
   - "Direction that ~5 minutes of rows batch into ONE issue and that verifier authorship is the load-bearing fact."
 exec-tier: strong
 exec-tier-why: "cross-component: consumes the verdict payload + row classes and produces what the transcriber verifies — a drift here fails silently at the lane."
-version: 1
+version: 2
 id: a7808e4c-15c9-475a-a2c7-e6e794b9bc2d
 ---
 
@@ -75,13 +75,14 @@ facts:
    CI-testable surface.
 
 ## Verify
-| # | Command | Expect |
-|---|---------|--------|
-| 1 | `cd tools/desk && go test ./cmd/verifyloop/... -run Batch -count=1 && go test ./cmd/verifyloop/... -run Payload -count=1 && go test ./cmd/verifyloop/... -run FailRow -count=1` | exit 0 — batch-window flush logic, payload composition, and FAIL-row inclusion all pass (chained single-pattern runs; `-run` compiles RE2, so a table-cell alternation would match nothing) |
-| 2 | `cd tools/desk && go test ./cmd/verifyloop/... -run 'DryRunSignVerify' -count=1` | exit 0 — a dry-run body over a test key verifies with `deskverdict verify`; one flipped byte then refuses |
-| 3 | `cd tools/desk && go test ./cmd/verifyloop/... -run 'MissingPEM' -count=1` | exit 0 — a missing-PEM env makes the runner exit non-zero naming the envelope and file nothing |
-| 4 | `cd tools/desk && go build -o dist/verifyloop ./cmd/verifyloop && ./dist/verifyloop --dry-run --root ../.. 2>&1 \| grep -q 'signed verdict'` | exit 0; output contains "signed verdict" (against the live local PEM + real queue). `tools/desk` is two levels below the repo root, so the scan root is `../..`; needs the config-home verifier PEM present, else a loud envelope error (could-not-check). |
-| 5 | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
+| # | Class | Command | Expect |
+|---|-------|---------|--------|
+| 1 | check:ci | `cd tools/desk && go test ./cmd/verifyloop/... -run Batch -count=1 && go test ./cmd/verifyloop/... -run Payload -count=1 && go test ./cmd/verifyloop/... -run FailRow -count=1` | Pending-batch preparation, payload composition and FAIL-row inclusion all pass. |
+| 2 | check:ci +flow +mutation | `cd tools/desk && log="$(mktemp "${TMPDIR:-/tmp}/b04-r2.XXXXXX")" && go test ./cmd/verifyloop/ -run '^TestUnsignedComposeSignedByDeskverdictAfterRows$' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e '--- PASS: TestUnsignedComposeSignedByDeskverdictAfterRows (' "$log" && go test ./cmd/verifyloop/ -run '^TestSignedBodyVerifiesAndTamperRefuses$' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e '--- PASS: TestSignedBodyVerifiesAndTamperRefuses (' "$log"` | exit 0, two `--- PASS:` lines. The host signs the exact payload after the rows finish. The signed body verifies. Changing PASS to FAIL invalidates the signature. |
+| 3 | check:ci | `cd tools/desk && log="$(mktemp "${TMPDIR:-/tmp}/b04-r3.XXXXXX")" && go test ./cmd/verifyloop/ -run '^TestRunnerRequiresUnsignedOutput$' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e '--- PASS: TestRunnerRequiresUnsignedOutput (' "$log" && go test ./cmd/verifyloop/ -run '^TestUnsignedOutNeverResolvesVerifierKey$' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e '--- PASS: TestUnsignedOutNeverResolvesVerifierKey (' "$log"` | exit 0, two `--- PASS:` lines. Without an unsigned output path the runner refuses before executing any row. With one it composes the payload without resolving a signing key. |
+| 4 | check:ci | `cd tools/desk && log="$(mktemp "${TMPDIR:-/tmp}/b04-r4.XXXXXX")" && go test ./cmd/verifyloop/ -run '^TestUnsignedOutBinaryActivation$' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e '--- PASS: TestUnsignedOutBinaryActivation (' "$log" && grep -F -e '--- PASS: TestUnsignedOutBinaryActivation/no-roster-refuses (' "$log" && grep -F -e '--- PASS: TestUnsignedOutBinaryActivation/roster-only-composes (' "$log" && awk '/--- SKIP:/ { exit 1 }' "$log"` | Exit 0 with both subtests passing. Without a roster the binary refuses activation (exit 6). On Linux without bubblewrap, a roster alone yields a sandbox refusal (exit 6). Neither refusal leaves a digest or file. With a working sandbox, the roster-only run writes the unsigned payload and prints one digest, then the retired `--dry-run` exits 5. Row 6 separately requires Linux success. |
+| 5 | check:ci | `cd statusgen && go run . --root .. --lint; echo $?` | 0 |
+| 6 | check | `cd tools/desk && test "$(uname -s)" = Linux && test -x /usr/bin/bwrap && log="$(mktemp "${TMPDIR:-/tmp}/b04-r6.XXXXXX")" && ASSAY_REQUIRE_BWRAP=1 go test ./cmd/verifyloop/ -run '^TestUnsignedOutBinaryActivation$' -count=1 -timeout 120s -v > "$log" 2>&1 && grep -F -e '--- PASS: TestUnsignedOutBinaryActivation (' "$log" && grep -F -e '--- PASS: TestUnsignedOutBinaryActivation/no-roster-refuses (' "$log" && grep -F -e '--- PASS: TestUnsignedOutBinaryActivation/roster-only-composes (' "$log" && awk '/--- SKIP:/ { exit 1 }' "$log"` | Mandatory native Linux qualification. Exit 0 with both subtests passing and no skips. Without a roster the binary exits 6 with no digest or file. With only a roster it exits 0, writes the unsigned payload, prints exactly one digest and rejects `--dry-run` with exit 5. Missing or unusable bubblewrap fails qualification. |
 
 ## Evidence
 The runner + batcher (Task steps 1–4) and the verdict-issue rate bucket (Task step 3,

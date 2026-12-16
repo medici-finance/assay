@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -132,6 +133,9 @@ func record(t *testing.T) *recorder {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	r := &recorder{env: map[string]string{}}
+	old := installedOrigin
+	installedOrigin = func() (string, error) { return defaultGitLabURL, nil }
+	t.Cleanup(func() { installedOrigin = old })
 	prevP, prevO, prevL := provisionFn, onResolve, lookupEnv
 	lookupEnv = func(k string) (string, bool) {
 		r.envReads = append(r.envReads, k)
@@ -243,8 +247,8 @@ func TestCLIHelpOffline(t *testing.T) {
 		if len(r.envReads) != 0 || r.calls != 0 {
 			t.Errorf("help and version: environment reads %v, handler %d; want none", r.envReads, r.calls)
 		}
-		if code, _, _ := r.exec(base()...); code != 0 || r.calls != 1 || len(r.envReads) != 1 {
-			t.Errorf("a real run: exit %d, handler %d, environment reads %v; want 0, exactly 1 and exactly [GITLAB_TOKEN]", code, r.calls, r.envReads)
+		if code, _, _ := r.exec(base()...); code != 0 || r.calls != 1 || len(r.envReads) != 0 {
+			t.Errorf("dry run: exit %d, handler %d, environment reads %v; want 0, exactly 1 and no environment reads", code, r.calls, r.envReads)
 		}
 	})
 
@@ -309,8 +313,8 @@ func TestCLIConfigFlow(t *testing.T) {
 			check, checkSr string
 		}{
 			{"nothing-set", nil, base(), 0, "", "unset", defaultGitLabURL, "default", "7", "default", defaultStatusCheckName, "default"},
-			{"env-sets-credential", map[string]string{"GITLAB_TOKEN": fakeOwnerToken}, base(), 0, fakeOwnerToken, "env", defaultGitLabURL, "default", "7", "default", defaultStatusCheckName, "default"},
-			{"empty-env-is-set-but-empty", map[string]string{"GITLAB_TOKEN": ""}, base(), 0, "", "env", defaultGitLabURL, "default", "7", "default", defaultStatusCheckName, "default"},
+			{"env-sets-credential", map[string]string{"GITLAB_TOKEN": fakeOwnerToken}, []string{"create", "--group", "g", "--prefix", "p"}, 0, fakeOwnerToken, "env", defaultGitLabURL, "flag", "7", "default", defaultStatusCheckName, "default"},
+			{"dry-run-skips-token", map[string]string{"GITLAB_TOKEN": fakeOwnerToken}, base(), 0, "", "unset", defaultGitLabURL, "default", "7", "default", defaultStatusCheckName, "default"},
 			{"flag-over-default", nil, base("--gitlab-url", "https://gitlab.example.invalid", "--pat-expiry-days", "30", "--status-check-name", "n"), 0,
 				"", "unset", "https://gitlab.example.invalid", "flag", "30", "flag", "n", "flag"},
 			{"empty-flag-beats-default", nil, base("--status-check-name="), 0, "", "unset", defaultGitLabURL, "default", "7", "default", "", "flag"},
@@ -349,8 +353,8 @@ func TestCLIConfigFlow(t *testing.T) {
 		if code != 0 || r.o.group != "g" || r.o.prefix != "p" || r.o.project != "" || r.o.gitlabURL != defaultGitLabURL || r.o.outDir != "" || r.o.tier != "" {
 			t.Errorf("an environment variable named like a key changed a setting: exit %d %+v\n%s", code, r.o, stderr)
 		}
-		if strings.Join(r.envReads, ",") != "GITLAB_TOKEN" {
-			t.Errorf("environment names read: %v; want exactly [GITLAB_TOKEN]", r.envReads)
+		if len(r.envReads) != 0 {
+			t.Errorf("environment names read: %v; dry-run needs none", r.envReads)
 		}
 	})
 
@@ -385,7 +389,7 @@ func TestCLILegacyForms(t *testing.T) {
 			{[]string{"create", "--group=grp", "--prefix=pre", "--dry-run"}, func(o options) bool { return o.group == "grp" && o.prefix == "pre" }},
 			{base("--project", "grp/proj"), func(o options) bool { return o.project == "grp/proj" }},
 			{base("--gitlab-url", "https://gitlab.example.invalid"), func(o options) bool { return o.gitlabURL == "https://gitlab.example.invalid" }},
-			{base("--gitlab-url", "http://127.0.0.1:8080"), func(o options) bool { return o.gitlabURL == "http://127.0.0.1:8080" }},
+			{base("--gitlab-url", "https://127.0.0.1:8080"), func(o options) bool { return o.gitlabURL == "https://127.0.0.1:8080" }},
 			{base("--pat-expiry-days", "30"), func(o options) bool { return o.patExpiryDays == "30" }},
 			{base("--out-dir", "/tmp/fleet-tokens"), func(o options) bool { return o.outDir == "/tmp/fleet-tokens" }},
 			{base("--avatars-dir", "./icons"), func(o options) bool { return o.avatarsDir == "./icons" && !o.noAvatars }},
@@ -560,5 +564,20 @@ func mergeOptions(o *options, over options) {
 	}
 	if over.noAvatars {
 		o.noAvatars = true
+	}
+}
+
+// regression: #8684
+func TestLiveDestinationBeforeToken(t *testing.T) {
+	for _, raw := range []string{"http://127.0.0.1", "https://other.invalid", "https://gitlab.com:9443", (&url.URL{Scheme: "https", User: url.User("user"), Host: "gitlab.com"}).String(), "https://gitlab.com?", "https://gitlab.com#"} {
+		r := record(t)
+		if code, _, _ := r.exec("create", "--group", "g", "--prefix", "p", "--gitlab-url", raw); code != cli.ExitUsage || len(r.envReads) != 0 || r.calls != 0 {
+			t.Fatalf("read token or provisioned for %q", raw)
+		}
+	}
+	r := record(t)
+	r.env["GITLAB_TOKEN"] = fakeOwnerToken
+	if code, _, e := r.exec("create", "--group", "g", "--prefix", "p", "--gitlab-url", "https://GITLAB.com:443/"); code != 0 || r.o.gitlabURL != defaultGitLabURL || r.o.token != fakeOwnerToken {
+		t.Fatalf("approved origin: %d %s", code, e)
 	}
 }

@@ -208,6 +208,7 @@ func TestGitLabRotateSelfCheckTransportFailure(t *testing.T) {
 	writeTokenCache(t, tokPath, glOldWorker)
 
 	srv, fx := newSelfCheckServer(t, glOldWorker, glNewWorker, false)
+	t.Cleanup(deskkit.SetGitLabOriginForTest("https://gitlab.example.com"))
 	t.Setenv("GITLAB_API_BASE", "https://gitlab.example.com/api/v4")
 	old := httpClient
 	httpClient = &http.Client{Transport: &failSelfCheckTransport{inner: &rewriteTransport{orig: srv.URL}}}

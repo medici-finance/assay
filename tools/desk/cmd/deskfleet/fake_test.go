@@ -129,7 +129,7 @@ func newFakeForge(t *testing.T) *fakeForge {
 	f := &fakeForge{t: t, plan: "premium", accounts: map[string]int64{}, nextUserID: 1000,
 		members: map[int64]int{}, labels: map[string]bool{}, ghLabels: map[string]bool{}, groupLabels: map[string]bool{}, avatars: map[string]string{},
 		variables: map[string]map[string]any{}}
-	f.srv = httptest.NewServer(http.HandlerFunc(f.handle))
+	f.srv = httptest.NewTLSServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.srv.Close)
 	return f
 }
@@ -484,6 +484,7 @@ func (ft *failingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // firstContactTransport records what the run had printed to stdout at the moment of its FIRST
 // request, then forwards every request to the real transport (the loopback fake).
 type firstContactTransport struct {
+	base     http.RoundTripper
 	out      *bytes.Buffer
 	mu       sync.Mutex
 	seen     bool
@@ -498,7 +499,7 @@ func (ft *firstContactTransport) RoundTrip(r *http.Request) (*http.Response, err
 	}
 	ft.requests++
 	ft.mu.Unlock()
-	return http.DefaultTransport.RoundTrip(r)
+	return ft.base.RoundTrip(r)
 }
 
 // harness is one test's env: captured output, fake clock, a temp config home, and the
@@ -541,6 +542,10 @@ func newHarness(t *testing.T, f *fakeForge) *harness {
 	h.e.classifyCustody = func(path string) deskkit.CustodyVerdict {
 		h.classified = append(h.classified, path)
 		return deskkit.ClassifyCustodyOwnerOnly(path)
+	}
+	if f != nil {
+		h.e.http.Transport = f.srv.Client().Transport
+		t.Cleanup(deskkit.SetGitLabOriginForTest(f.srv.URL))
 	}
 	return h
 }

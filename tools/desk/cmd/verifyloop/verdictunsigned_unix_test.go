@@ -116,13 +116,6 @@ func TestUnsignedOutNeverOpensVerifierPEMCanary(t *testing.T) {
 		}
 		return err
 	}
-	signed := func(name string) error {
-		var buf bytes.Buffer
-		return runBounded(t, name, func() error {
-			return runVerdict(verdictRunConfig{root: root, repo: exRepo, head: exHead,
-				dryRun: true, window: time.Hour, exec: fakeExec, out: &buf})
-		})
-	}
 	// settle gives a detector time to notice a reader that opened in the last poll interval.
 	settle := func() { time.Sleep(50 * time.Millisecond) }
 
@@ -154,27 +147,11 @@ func TestUnsignedOutNeverOpensVerifierPEMCanary(t *testing.T) {
 		}
 	})
 
-	// CONTROL arms: the signed path opens each location, so each detector is proven live.
-	for _, k := range []struct {
-		name     string
-		env, cfg func(e *canaryEnv) string
-		want     func(e *canaryEnv) *canary
-	}{
-		{"K1-env", func(e *canaryEnv) string { return e.aPath }, func(e *canaryEnv) string { return e.cfg }, func(e *canaryEnv) *canary { return e.a }},
-		{"K2-config-home", func(*canaryEnv) string { return "" }, func(e *canaryEnv) string { return e.cfg }, func(e *canaryEnv) *canary { return e.b }},
-		{"K3-home", func(*canaryEnv) string { return "" }, func(*canaryEnv) string { return "" }, func(e *canaryEnv) *canary { return e.c }},
-	} {
-		t.Run(k.name, func(t *testing.T) {
-			e := newCanaryEnv(t)
-			t.Setenv("VERIFIER_PEM", k.env(e))
-			t.Setenv("ASSAY_CONFIG_HOME", k.cfg(e))
-			err := signed(k.name)
-			if !k.want(e).fired.Load() {
-				t.Fatalf("%s: control canary never fired (err %v) — the detector is broken, so the unsigned arms prove nothing", k.name, err)
-			}
-			if err == nil {
-				t.Fatalf("%s: signed run read an empty key from the canary and still returned nil", k.name)
-			}
-		})
+	// Positive controls verify all FIFO detectors independently of the composer.
+	e := newCanaryEnv(t)
+	for _, c := range []*canary{e.a, e.b, e.c} {
+		if err := runBounded(t, "control", func() error { _, err := os.ReadFile(c.path); return err }); err != nil || !c.fired.Load() {
+			t.Fatalf("control detector: %v", err)
+		}
 	}
 }

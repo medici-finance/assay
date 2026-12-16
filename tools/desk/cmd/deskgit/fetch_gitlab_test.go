@@ -55,6 +55,11 @@ func gitlabFetchEnvWith(t *testing.T, origin, apiBase string, o gitlabEnvOpts) (
 		t.Fatal(err)
 	}
 	deskkit.ReloadConfig()
+	approved := "https://gitlab.example.invalid:8443"
+	if apiBase == "" {
+		approved = ""
+	}
+	t.Cleanup(deskkit.SetGitLabOriginForTest(approved))
 	t.Setenv("GITLAB_API_BASE", apiBase)
 	custody := t.TempDir()
 	t.Setenv(deskkit.EnvConfigHome, custody)
@@ -142,11 +147,11 @@ func TestFetchGitLabHostBound(t *testing.T) {
 		{"userinfo-origin", "https://someone@gitlab.example.invalid:8443" + path, base,
 			gitlabEnvOpts{}, deskkit.ExitRefused, "without userinfo"},
 		{"base-cleartext", gitlabOrigin, "http://gitlab.example.invalid:8443/api/v4",
-			gitlabEnvOpts{}, deskkit.ExitRefused, "HTTPS custody instance"},
+			gitlabEnvOpts{}, deskkit.ExitUnverifiable, "differs from the approved"},
 		{"base-no-scheme", gitlabOrigin, "gitlab.example.invalid:8443/api/v4",
-			gitlabEnvOpts{}, deskkit.ExitUnverifiable, "must be a bare hostname"},
+			gitlabEnvOpts{}, deskkit.ExitUnverifiable, "differs from the approved"},
 		{"base-userinfo", gitlabOrigin, "https://someone@gitlab.example.invalid:8443/api/v4",
-			gitlabEnvOpts{}, deskkit.ExitRefused, "HTTPS custody instance"},
+			gitlabEnvOpts{}, deskkit.ExitUnverifiable, "differs from the approved"},
 		{"forge-mismatch", gitlabOrigin, base,
 			gitlabEnvOpts{identity: "worker=github:assay-worker-app:300000006"}, deskkit.ExitRefused, "forge-mismatched identity"},
 		{"no-custody", gitlabOrigin, base,

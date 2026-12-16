@@ -11,7 +11,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
+	"github.com/medici-finance/assay/tools/desk/internal/transporttest"
 )
 
 // TestPRSeedReadsGitLabRoster pins an existing property (green at base too): it is the contract
@@ -50,7 +50,7 @@ func TestPRSeedReadsGitLabRoster(t *testing.T) {
 
 	var mu sync.Mutex
 	var seen []string // "path token"
-	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+	srv := transporttest.GitLab(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		path := r.URL.EscapedPath()
 		mu.Lock()
 		seen = append(seen, path+" "+r.Header.Get("PRIVATE-TOKEN"))
