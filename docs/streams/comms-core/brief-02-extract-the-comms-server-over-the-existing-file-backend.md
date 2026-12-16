@@ -19,7 +19,7 @@ authored: 2026-10-13 by statusgen newbrief
 sources:
   - "docs/proposals/non-ci-architecture/24-communications.md"
   - "freshness-checked 2026-10-13 at a435badbd1d245402407acd2a82a6abe5f37f637 after origin/main fetch"
-version: 1
+version: 2
 id: ca4dd298-1734-40bd-88cd-63ba5c34f5cf
 decision-trigger: spec
 exec-tier: strong
@@ -111,8 +111,8 @@ test names below are deliverables, not claims they already exist.
 |---|---|---|---|
 | 1 | check +flow +dereference | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestServerCompatibilityFlow$' > ${TMPDIR:-/tmp}/comms-core-02-flow.log 2>&1 && grep -F -- '--- PASS: TestServerCompatibilityFlow ' ${TMPDIR:-/tmp}/comms-core-02-flow.log` | exit 0; `TestServerCompatibilityFlow` replays legacy accepted/held/acked file-state fixtures through `comms/server` over `comms/backend/file`, then an independently constructed host fixture sends, filters, polls and acknowledges with results equal to the legacy ones |
 | 2 | check +flow | `cd comms && GOWORK=off go test -count=1 -v ./... -run '^TestServerBypassRefused$' > ${TMPDIR:-/tmp}/comms-core-02-boundary.log 2>&1 && grep -F -- '--- PASS: TestServerBypassRefused ' ${TMPDIR:-/tmp}/comms-core-02-boundary.log` | exit 0; `TestServerBypassRefused` calls the service directly (no CLI, no listener): a missing authorizer, forged identity, unauthorized mailbox and a failing filter each refuse or hold |
-| 3 | check | `(cd comms && GOWORK=off go test -count=1 ./... && cd ../tools/desk && GOWORK=off go test -count=1 ./cmd/commsgw/... ./cmd/commsloop/... ./internal/commsqueue/... ./internal/commstransport/...)` | exit 0; existing and moved tests pass |
-| 4 | check | `(cd comms && GOWORK=off GOOS=windows go vet ./... && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)` | exit 0; Windows compile/vet only, not a native-runtime witness |
+| 3 | check | `(cd comms && GOWORK=off go test -count=1 ./... ./server ./backend/file && cd ../tools/desk && GOWORK=off go test -count=1 ./cmd/commsgw/... ./cmd/commsloop/... ./internal/commsqueue/... ./internal/commstransport/...)` | exit 0; existing and moved tests pass |
+| 4 | check | `(cd comms && GOWORK=off GOOS=windows go vet ./... ./server ./backend/file && cd ../tools/desk && GOWORK=off GOOS=windows go vet ./cmd/deskcomms ./cmd/commsgw ./cmd/commsloop)` | exit 0; Windows compile/vet only, not a native-runtime witness |
 | 5 | check +flow | `cd tools/desk && GOWORK=off go test -count=1 -v ./cmd/commsgw -run '^TestGatewayListenersShareServicePath$' > ${TMPDIR:-/tmp}/comms-core-02-mounted.log 2>&1 && grep -F -- '--- PASS: TestGatewayListenersShareServicePath ' ${TMPDIR:-/tmp}/comms-core-02-mounted.log` | exit 0; the test runs in the module that owns the gateway host: the local socket/pipe and A2A listeners both reach the same service path, and the quarantine-filing port is satisfied by the Assay adapter, not by the public module |
 | 6 | check +mutation | `m=$(mktemp -d)/muhar && cd tools/desk && GOWORK=off go build -o "$m" ./cmd/muhar && GOWORK=off "$m" -j 1 -spec cmd/commsgw/comms-server-mutations.json` | exit 0; "Harness healthy: baseline GREEN, positive control CAUGHT."; `Totals: 12 caught, 0 NOT CAUGHT, 0 could-not-mutate.`: dropping the mailbox cell binding, accepting a missing authorizer, delivering on a failing filter, changing record indentation, building the A2A listener off the shared service, dropping the Assay quarantine filer, dropping the local prose filter, checking peer authentication before building the service, reading the queue past an armed stop, retiring a message whose quarantine failed, redelivering an acknowledged notice and dropping commsloop's quarantine filer each turn a named test red (added with the comms-core/02 implementation) |
 
