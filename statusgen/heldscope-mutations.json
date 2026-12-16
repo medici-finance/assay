@@ -1618,8 +1618,8 @@
     {
       "name": "#4721 ruling A: a state word not all in lower case is no longer a marker (edge 1a-i)",
       "file": "heldscope.go",
-      "old": "if w := clean[h[0]:h[1]]; strings.ToLower(w) != w {",
-      "new": "if w := clean[h[0]:h[1]]; false && strings.ToLower(w) != w {"
+      "old": "if w := clean[h[0]:h[1]]; strings.ToLower(w) != w {\n\t\treturn true",
+      "new": "if w := clean[h[0]:h[1]]; false && strings.ToLower(w) != w {\n\t\treturn true"
     },
     {
       "name": "#4721 ruling A: a prose line naming a row is no longer a row result (edge 2a)",

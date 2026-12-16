@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Tests for the quoted-message rule on the reads that run no witness check
+// Tests for the quoted-message rule on the reads that end at a human act
 // (heldscope.go, rule 8, #9117).
 //
 // A verifier's prose note on a row can quote a tool's message word for word,
