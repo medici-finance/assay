@@ -4,9 +4,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"time"
+
+	"github.com/medici-finance/assay/comms/contract"
+	"github.com/medici-finance/assay/comms/server"
 
 	"github.com/medici-finance/assay/tools/desk/internal/comms"
 	"github.com/medici-finance/assay/tools/desk/internal/commstransport"
@@ -76,7 +80,28 @@ type SocketServer struct {
 	// real gateway; RunOutbound fails closed (holds, never delivers) if it is
 	// nil, so a wiring bug can never flow a send ungated.
 	Gate *ProseGate
-	Now  func() time.Time
+	// Service is the gateway's one comms service, shared with the A2A
+	// listener (service.go). nil builds one from Deps and Gate per request,
+	// with the gate's own queue root and filer as the quarantine port; with
+	// no Gate either, every local send is held (holdAll), never delivered.
+	Service *server.Server
+	Now     func() time.Time
+}
+
+// caller is what this listener's transport vouches for: the owner-only socket
+// is this cell's local endpoint.
+func (s SocketServer) caller() server.Caller {
+	return server.Caller{Ingress: server.IngressLocal, Cell: s.Cell, Authenticated: true}
+}
+
+func (s SocketServer) service() (*server.Server, error) {
+	if s.Service != nil {
+		return s.Service, nil
+	}
+	if s.Gate == nil {
+		return newService(s.Root, s.Cell, s.Deps, holdAll, queueQuarantine{root: s.Root, filer: s.Filer})
+	}
+	return newService(s.Root, s.Cell, s.Deps, proseFilter{gate: s.Gate}, queueQuarantine{root: s.Gate.Root, filer: s.Gate.Filer})
 }
 
 func (s SocketServer) clock() time.Time {
@@ -164,40 +189,51 @@ func (s SocketServer) handleSubmit(req gwRequest) gwResponse {
 			return gwResponse{Receipt: &socketReceipt{Accepted: false, Detail: refusalDetail(err, jerr)}}
 		}
 	}
-	// The send flows through the ONE outbound pipeline: deterministic pre-checks
-	// first, then — only on accept — the prose gate. A deterministic refusal is
-	// terminal (the gate is never consulted); a non-clean gate verdict has
-	// already held the message.
-	res := RunOutbound(context.Background(),
-		PreCheckInput{PeerAuthenticated: true, Raw: []byte(req.Message), Now: now}, s.Deps, s.Gate)
-	if res.PrecheckErr != nil {
+	// The send flows through the ONE service path both listeners share
+	// (service.go): the deterministic admission first, then this ingress's
+	// filter, the outbound prose gate. A deterministic refusal is terminal (the
+	// gate is never consulted); a non-clean gate verdict holds the message.
+	svc, err := s.service()
+	if err != nil {
+		jerr := journalRefusal(s.Root, s.Cell, []byte(req.Message), err, now)
+		return gwResponse{Receipt: &socketReceipt{Accepted: false, Detail: refusalDetail(err, jerr)}}
+	}
+	res, err := svc.Send(context.Background(), s.caller(), []byte(req.Message), now)
+	if errors.Is(err, server.ErrAcceptedWrite) {
+		return gwResponse{Receipt: &socketReceipt{ID: res.Env.ID, Accepted: false, Detail: err.Error()}}
+	}
+	if err != nil {
 		// ONE journal line per refusal (refusal.go, #1165) — the refusal
 		// stands regardless; a journal write failure rides on the detail.
-		jerr := journalRefusal(s.Root, s.Cell, []byte(req.Message), res.PrecheckErr, now)
-		return gwResponse{Receipt: &socketReceipt{Accepted: false, Detail: refusalDetail(res.PrecheckErr, jerr)}}
+		jerr := journalRefusal(s.Root, s.Cell, []byte(req.Message), err, now)
+		return gwResponse{Receipt: &socketReceipt{Accepted: false, Detail: refusalDetail(err, jerr)}}
 	}
-	if !res.Deliver {
+	if res.Stage == contract.StageHeld {
 		// Held by the prose gate — held mailbox + a filed issue carrying the
 		// digest. Never a silent drop: the sender is told it is held, not sent.
 		return gwResponse{Receipt: &socketReceipt{ID: res.Env.ID, Accepted: false,
 			Detail: fmt.Sprintf("commsgw: outbound prose gate: %s — held for human review, not sent", res.Verdict)}}
 	}
-	if err := WriteAccepted(s.Root, *res.Env, now); err != nil {
-		return gwResponse{Receipt: &socketReceipt{ID: res.Env.ID, Accepted: false,
-			Detail: fmt.Sprintf("commsgw: accepted-queue write failed: %v", err)}}
-	}
 	_ = EmitCrossCellInboxItem(s.Root, res.Env, now, s.Emitter, s.Filer) // no-op for within-cell (IsCrossCell false)
 	return gwResponse{Receipt: &socketReceipt{ID: res.Env.ID, Accepted: true}}
 }
 
+// handlePoll and handleAck go through the service, which binds the caller to
+// this gateway's own cell in every mode: another cell's mailbox is refused
+// (C2(a) on medici-finance/assay#6567; before it, only local-only mode refused).
+// errLocalOnlyMailbox keeps local-only mode's own refusal text; the service
+// refuses the same request in every mode with ErrMailboxForeignCell.
+const errLocalOnlyMailbox = "commsgw: local-only gateway refuses another cell's mailbox"
+
 func (s SocketServer) handlePoll(req gwRequest) gwResponse {
 	if s.LocalOnly && req.Cell != s.Cell {
-		return gwResponse{Error: "commsgw: local-only gateway refuses another cell's mailbox"}
+		return gwResponse{Error: errLocalOnlyMailbox}
 	}
-	if req.Cell == "" || req.Role == "" {
-		return gwResponse{Error: "commsgw: poll needs cell and role"}
+	svc, err := s.service()
+	if err != nil {
+		return gwResponse{Error: err.Error()}
 	}
-	notices, err := PollMailbox(s.Root, req.Cell, req.Role)
+	notices, err := svc.Poll(s.caller(), req.Cell, req.Role)
 	if err != nil {
 		return gwResponse{Error: err.Error()}
 	}
@@ -210,12 +246,13 @@ func (s SocketServer) handlePoll(req gwRequest) gwResponse {
 
 func (s SocketServer) handleAck(req gwRequest) gwResponse {
 	if s.LocalOnly && req.Cell != s.Cell {
-		return gwResponse{Error: "commsgw: local-only gateway refuses another cell's mailbox"}
+		return gwResponse{Error: errLocalOnlyMailbox}
 	}
-	if req.Cell == "" || req.Role == "" || req.ID == "" {
-		return gwResponse{Error: "commsgw: ack needs cell, role and id"}
+	svc, err := s.service()
+	if err != nil {
+		return gwResponse{Error: err.Error()}
 	}
-	if err := AckMailbox(s.Root, req.Cell, req.Role, req.ID); err != nil {
+	if err := svc.Ack(s.caller(), req.Cell, req.Role, req.ID); err != nil {
 		return gwResponse{Error: err.Error()}
 	}
 	return gwResponse{}

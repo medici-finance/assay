@@ -888,6 +888,14 @@ func (r *AliasRegistry) Resolve(alias string, at time.Time) (string, error) {
 // A row whose alias cannot be resolved to exactly one brief is refused, never
 // guessed.
 func EventsFromHistory(entries []HistoryEntry, reg *AliasRegistry, repo string) ([]*BriefEvent, []error) {
+	return eventsFromHistory(entries, &briefIdentities{spans: reg}, repo)
+}
+
+// eventsFromHistory is EventsFromHistory with an explicit identity adapter
+// (milestone-support/12): a row's spelling is normalized to its compatibility
+// alias before the span lookup and the fact-id derivation, and an alias no
+// span covers falls back to a reviewed UUID binding, never to a minted id.
+func eventsFromHistory(entries []HistoryEntry, ids *briefIdentities, repo string) ([]*BriefEvent, []error) {
 	var out []*BriefEvent
 	var refused []error
 	for i, e := range entries {
@@ -907,7 +915,12 @@ func EventsFromHistory(entries []HistoryEntry, reg *AliasRegistry, repo string) 
 			refused = append(refused, fmt.Errorf("history row %d: unknown row source; refused", i+1))
 			continue
 		}
-		uuid, rerr := reg.Resolve(e.Brief, ts)
+		compat, cerr := ids.compatAlias(e.Brief)
+		if cerr != nil {
+			refused = append(refused, fmt.Errorf("history row %d: %w", i+1, cerr))
+			continue
+		}
+		uuid, rerr := ids.UUID(e.Brief, ts)
 		if rerr != nil {
 			refused = append(refused, fmt.Errorf("history row %d: %w", i+1, rerr))
 			continue
@@ -915,9 +928,9 @@ func EventsFromHistory(entries []HistoryEntry, reg *AliasRegistry, repo string) 
 		stamp := ts.Format(time.RFC3339)
 		m := map[string]any{
 			"schema":           eventSchemaMarker,
-			"fact_id":          LegacyFactID("historian", repo+":"+e.Brief, e.SHA, "status_observed", e.To),
+			"fact_id":          LegacyFactID("historian", repo+":"+compat, e.SHA, "status_observed", e.To), // fact-id-compat
 			"brief_uuid":       uuid,
-			"alias":            e.Brief,
+			"alias":            compat,
 			"milestone":        "status_observed",
 			"occurred_at":      stamp,
 			"received_at":      stamp,

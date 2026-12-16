@@ -1,0 +1,17 @@
+{
+  "brief": "desk-tools/38",
+  "path": "docs/streams/desk-tools/brief-38-correct-desk-performance-attribution-and-counter-coverage.md",
+  "commit": "1d00f4b93e115829f4207f8737874b631092b264",
+  "sha": "5fd7d6574dba5ad9d914ee8cc3dea4cb290e0a6c",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#7591",
+      "group": 2,
+      "want": "flip",
+      "full_refusal": "protected table",
+      "note": "as the 103196f383 case"
+    }
+  ]
+}

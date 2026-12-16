@@ -750,3 +750,8 @@
 {"ts":"2026-12-15T19:01:43Z","brief":"review-profiles/01","from":"todo","to":"implemented","sha":"8aab45ce2471ddf4d8962b01e356151a880a3876"}
 {"ts":"2026-12-15T19:32:07Z","brief":"graph-execution/45","from":"implemented","to":"verified","sha":"1ac0abbf6d0ae96767fe38ff3db01da43a904700"}
 {"ts":"2026-12-15T20:02:49Z","brief":"statusgen/50","from":"","to":"todo","sha":"6ae8b2978fe094368699a1f94344f22739d3fc0a"}
+{"ts":"2026-12-15T20:52:47Z","brief":"graph-execution/35","from":"todo","to":"implemented","sha":"6b3875e47f7e369bb6b27ed5902788dbfa0e36dd"}
+{"ts":"2026-12-15T21:53:19Z","brief":"statusgen/49","from":"todo","to":"implemented","sha":"0ff7235b71923c06f13ec45ca98eebd14cd7675d"}
+{"ts":"2026-12-15T23:29:50Z","brief":"milestone-support/12","from":"todo","to":"implemented","sha":"16389ef100df2b84a02dcf7f716c85ac79eb2c50"}
+{"ts":"2026-12-16T16:35:02Z","brief":"comms-core/02","from":"todo","to":"implemented","sha":"ada19ff382e8cc085bcbf2aebae939dcd4fc7e63"}
+{"ts":"2026-12-16T17:59:47Z","brief":"desk-containers/27","from":"todo","to":"implemented","sha":"5cd822baba9f3eb707c60c23a0b45a98d477f412"}

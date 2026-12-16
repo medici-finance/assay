@@ -380,13 +380,18 @@ const (
 	addLong = `add --detach --verify-parent [--sibling NAME]... places a verifier home in its own
 per-run parent, <repo-root>/.claude/worktrees/verify-<key>/tracker-<name> (key = the name less
 a leading "verify-"), under the prefix the path guard already admits. The parent is created
-with an exclusive mkdir, so two runs never share one. Each --sibling is extracted read-only into
-verify-<key>/<NAME> from the tree of that sibling repository's refs/remotes/origin/main, read
-from its object store (the checkout beside this one; never its working tree, and add does not
-fetch; regular and executable files only, no symlinks or submodules), so ../<NAME>
-from the home resolves to this run's snapshot. An empty per-run module cache,
-verify-<key>/.modcache, goes with it. The parent and each snapshot carry an inert .git file,
-so git run in them fails with "not a git repository" instead of reaching the shared checkout.
+with an exclusive mkdir, so two runs never share one. Each --sibling is checked out read-only
+into verify-<key>/<NAME> as a git checkout of its own, HEAD detached at the commit that sibling
+repository's refs/remotes/origin/main names, read from its object store (the checkout beside
+this one, through an object alternate; never its working tree, and add does not fetch), so
+../<NAME> from the home resolves to this run's snapshot and git run there reads that commit.
+The snapshot records that origin/main and no other ref. Its files are written as the commit
+stores them: no .gitattributes filter (eol conversion, LFS smudge) is applied. A snapshot that
+is not such a checkout, or that holds an entry resolving outside the snapshot (or one whose
+resolution cannot be confirmed), refuses the add as could-not-check. An empty per-run
+module cache, verify-<key>/.modcache, goes with it. The parent carries an inert .git file, so
+git run in it or the cache fails with "not a git repository" instead of reaching the shared
+checkout.
 remove and prune delete the whole parent once its home is gone and it holds only its marker,
 the cache, that .git file and the snapshots the marker names.
 

@@ -482,6 +482,12 @@
       "new": "\tif kerr := plainFileRead(cur, fr, briefPath, branch, \"the receipt's brief revision\", true); false && kerr != nil {"
     },
     {
+      "name": "a receipt's Evidence-free brief: digest is no longer compared with the brief as it lands (a stale digest lands and hides a later edit from the planner)",
+      "file": "cmd/deskevidence/receiptvalidate.go",
+      "old": "\tif want, ok := wr.Inputs[deskkit.InputKeyBriefPrefix+briefPath]; ok {",
+      "new": "\tif want, ok := wr.Inputs[deskkit.InputKeyBriefPrefix+briefPath]; false && ok {"
+    },
+    {
       "name": "every read the forge did not type is taken as a plain file, on the main landing lane too \u2014 S-2266-8",
       "file": "cmd/deskevidence/plainread.go",
       "old": "(untypedOK && fc.Kind == \"\")",
