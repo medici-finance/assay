@@ -246,6 +246,20 @@ func TestShowCanonicalGate(t *testing.T) {
 	if got := runGate(); got.State != "ready" || !strings.Contains(got.Act, f.issue.URL) || got.Verify == "" {
 		t.Fatal(got)
 	}
+	// regression: #7423 — card data printed as evidence is terminal-safe.
+	good, goodBody, goodWant := p, body, want
+	p.SourceURL += "\x1b[31m\u202e"
+	p.Run = "dead\x07beef"
+	hostileRaw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.issue.Body = "<!-- verify-gate: example/01 -->\n\n<!-- assay-card: " + string(hostileRaw) + " -->\n\nPacket."
+	want = f.issue.Body
+	if got := runGate(); got.State != "ready" || !noTerminalHazard(got.Evidence) || !strings.Contains(got.Evidence, "deadbeef") {
+		t.Fatalf("evidence %q (%s)", got.Evidence, got.State)
+	}
+	p, f.issue.Body, want = good, goodBody, goodWant
 	f.headSeries = [][]deskkit.RepoCommit{{{SHA: sha}}, {{SHA: strings.Repeat("a", 40)}}}
 	if got := runGate(); got.State != "unknown" || !strings.Contains(got.Act, "snapshot changed") {
 		t.Fatalf("moved branch: %+v", got)
@@ -261,8 +275,18 @@ func TestShowCanonicalGate(t *testing.T) {
 		}
 	}
 	closeErr = nil
+	// regression: #8158 — the act names the checkout this reader resolved and
+	// both revisions; "sync the verification checkout" cleared nothing.
+	moved := strings.Repeat("c", 40)
+	f.commits = []deskkit.RepoCommit{{SHA: moved}}
+	if got := runGate(); got.State != "unknown" || got.Owner != "reader" ||
+		!strings.Contains(got.Act, "Check out "+moved[:12]) || !strings.Contains(got.Act, "it is at "+sha[:12]) ||
+		!strings.Contains(got.Act, "example-org/tracker checkout this reader resolved") {
+		t.Fatalf("behind checkout: %+v", got)
+	}
+	f.commits = []deskkit.RepoCommit{{SHA: sha}}
 	want = "changed evidence"
-	if got := runGate(); got.State != "stale" {
+	if got := runGate(); got.State != "stale" || !strings.Contains(got.Act, "Re-verify at "+sha[:12]) {
 		t.Fatal(got)
 	}
 	if e := os.WriteFile(filepath.Join(fixture.Dir, "dirty"), []byte("unmerged"), 0600); e != nil {

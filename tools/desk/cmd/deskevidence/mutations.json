@@ -130,8 +130,8 @@
     {
       "name": "drop the closed-default-branch lane's ExpectedSHA precondition (landEvidenceAsChange's side-branch write is cut from a table that already moved, and the backend's own pre-write probe only ever compares the write to itself \u2014 the round-2 race the direct-write fix left open)",
       "file": "cmd/deskevidence/deskevidence.go",
-      "old": "\t\tStartBranch: base,\n\t\tAppendOnly:  appendOnly,\n\t\tAllowShrink: allowShrink,\n\t\tExpectedSHA: rowScopeSHA,\n\t\tCompanions:  companions,\n\t})",
-      "new": "\t\tStartBranch: base,\n\t\tAppendOnly:  appendOnly,\n\t\tAllowShrink: allowShrink,\n\t\tExpectedSHA: \"\",\n\t\tCompanions:  companions,\n\t})"
+      "old": "\t\tStartBranch: base,\n\t\tAppendOnly:  appendOnly,\n\t\tAllowShrink: allowShrink,\n\t\tExpectedSHA: rowScopeSHA,\n\t\tCompanions:  companions,\n\t},",
+      "new": "\t\tStartBranch: base,\n\t\tAppendOnly:  appendOnly,\n\t\tAllowShrink: allowShrink,\n\t\tExpectedSHA: \"\",\n\t\tCompanions:  companions,\n\t},"
     },
     {
       "name": "disarm the statusgen PROBLEM-diff pre-flight (a landing that introduces a PROBLEM is written anyway)",
@@ -482,6 +482,12 @@
       "new": "\tif kerr := plainFileRead(cur, fr, briefPath, branch, \"the receipt's brief revision\", true); false && kerr != nil {"
     },
     {
+      "name": "a receipt's Evidence-free brief: digest is no longer compared with the brief as it lands (a stale digest lands and hides a later edit from the planner)",
+      "file": "cmd/deskevidence/receiptvalidate.go",
+      "old": "\tif want, ok := wr.Inputs[deskkit.InputKeyBriefPrefix+briefPath]; ok {",
+      "new": "\tif want, ok := wr.Inputs[deskkit.InputKeyBriefPrefix+briefPath]; false && ok {"
+    },
+    {
       "name": "every read the forge did not type is taken as a plain file, on the main landing lane too \u2014 S-2266-8",
       "file": "cmd/deskevidence/plainread.go",
       "old": "(untypedOK && fc.Kind == \"\")",
@@ -678,6 +684,72 @@
       "file": "cmd/deskevidence/outcomebinding.go",
       "old": "\tif receipt.Binding.Version != 2 || len(sha) != 40 {",
       "new": "\tif len(sha) != 40 {"
+    },
+    {
+      "name": "the done-branch gate is disarmed (a landing writes to a branch a merged or closed change already used \u2014 the second-landing branch reuse of a merged Evidence change)",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "\tif derr := refuseDoneBranch(fg, fr, branch); derr != nil {",
+      "new": "\tif derr := refuseDoneBranch(fg, fr, branch); false && derr != nil {"
+    },
+    {
+      "name": "the done-branch gate is not re-read in the write window (a change on the branch that merged after preparation still receives the landing)",
+      "file": "cmd/deskevidence/deskevidence.go",
+      "old": "\t\treturn refuseDoneBranch(fresh, fr, branch)\n",
+      "new": "\t\treturn nil\n"
+    },
+    {
+      "name": "the done-branch gate reads the repo-wide recent-changes window instead of asking by head branch (a finished change older than the window is never seen)",
+      "file": "internal/deskkit/ownpr.go",
+      "old": "Open: true, Merged: true, Closed: true, HeadRef: branch})",
+      "new": "Open: true, Merged: true, Closed: true})"
+    },
+    {
+      "name": "an unfinished read of one branch's changes is taken as the whole list (a landing proceeds on a partial answer)",
+      "file": "internal/deskkit/ownpr.go",
+      "old": "\tif cl.Incomplete {",
+      "new": "\tif false && cl.Incomplete {"
+    },
+    {
+      "name": "check skips the record-only gates it shares with the outcome-record landing",
+      "file": "cmd/deskevidence/check.go",
+      "old": "\tshape, err := checkRecordShape(raw, false)\n\tif err != nil {",
+      "new": "\tshape, err := checkRecordShape(raw, false)\n\tif false && err != nil {"
+    },
+    {
+      "name": "check passes a supplied wake receipt the landing refuses",
+      "file": "cmd/deskevidence/check.go",
+      "old": "\t\t\tif err := deskkit.CheckSuppliedReceipt(r); err != nil {",
+      "new": "\t\t\tif err := deskkit.CheckSuppliedReceipt(r); false && err != nil {"
+    },
+    {
+      "name": "check passes a non-pass record whose blocker the landing refuses",
+      "file": "cmd/deskevidence/check.go",
+      "old": "\t\t\tif err := deskkit.CheckNonPassBlocker(r); err != nil {",
+      "new": "\t\t\tif err := deskkit.CheckNonPassBlocker(r); false && err != nil {"
+    },
+    {
+      "name": "check passes a non-pass record missing the run fields the landing requires",
+      "file": "cmd/deskevidence/check.go",
+      "old": "\t\t\tif err := deskkit.CheckWakeV1RunFields(shape.join); err != nil {",
+      "new": "\t\t\tif err := deskkit.CheckWakeV1RunFields(shape.join); false && err != nil {"
+    },
+    {
+      "name": "check passes a short sha the landing refuses",
+      "file": "cmd/deskevidence/check.go",
+      "old": "\t\tif err := checkEvidenceSHA(sha); err != nil {",
+      "new": "\t\tif err := checkEvidenceSHA(sha); false && err != nil {"
+    },
+    {
+      "name": "a refused approval read is not judged (a credential that expired mid-audit reads as newly introduced PROBLEM lines, or cancels out of the delta)",
+      "file": "cmd/deskevidence/statusgen.go",
+      "old": "\t\t\tif refusedReadRe.Match(line) {",
+      "new": "\t\t\tif false && refusedReadRe.Match(line) {"
+    },
+    {
+      "name": "the verifier credential life floor is dropped (an aged cached credential is reused and dies during the audits)",
+      "file": "cmd/deskevidence/github.go",
+      "old": "\tdefer deskkit.RequireRoleTokenLife(verifierCredentialLife)()",
+      "new": "\tdefer deskkit.RequireRoleTokenLife(0)()"
     }
   ]
 }

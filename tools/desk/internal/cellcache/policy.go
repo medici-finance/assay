@@ -310,5 +310,11 @@ func FromEnv(env []string) (*Policy, error) {
 type Deferred struct{ Report Report }
 
 func (d *Deferred) Error() string {
-	return fmt.Sprintf("storage-deferred: %s; inspect cellctl cache <cell> status; free space or wait for consumers, then retry the same item (nothing claimed)", d.Report.Reason)
+	// A reason that carries a headroom remedy already says what can work; the
+	// generic advice after it would contradict it.
+	advice := "; free space or wait for consumers"
+	if s := d.Report.LaunchShortfall; s != nil && strings.Contains(d.Report.Reason, s.Remedy) {
+		advice = ""
+	}
+	return fmt.Sprintf("storage-deferred: %s; inspect cellctl cache <cell> status%s, then retry the same item (nothing claimed)", d.Report.Reason, advice)
 }

@@ -31,6 +31,7 @@ import (
 // the published candidate's; the executable launcher bytes come from its commit.
 type interactionFixture struct {
 	host, image, name, dir, owner, role, source, mutation string
+	demo                                                  bool
 	binding                                               kc.Role
 	root                                                  *os.Root
 }
@@ -111,7 +112,7 @@ func (f *interactionFixture) docker(ctx context.Context, args ...string) (string
 	return strings.TrimSpace(string(out)), nil
 }
 
-func prepareInteraction(t *testing.T, role string, binding kc.Role, mutation string) *interactionFixture {
+func prepareInteraction(t *testing.T, role string, binding kc.Role, mutation string, demo bool) *interactionFixture {
 	t.Helper()
 	host := os.Getenv("ASSAY_TEST_DOCKER_HOST")
 	socket := strings.TrimPrefix(host, "unix://")
@@ -131,20 +132,10 @@ func prepareInteraction(t *testing.T, role string, binding kc.Role, mutation str
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = mount.Close() })
-	f := &interactionFixture{role: role, host: host, image: image, dir: dir, root: mount, mutation: mutation,
+	f := &interactionFixture{role: role, host: host, demo: demo, dir: dir, root: mount, mutation: mutation,
 		name: fmt.Sprintf("assay-offline-%s-%d-%d", role, os.Getpid(), time.Now().UnixNano())}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	f.image, err = f.docker(ctx, "image", "inspect", image, "--format", "{{.Id}}")
-	if err != nil {
-		t.Fatal("could-not-check: cached offline fixture runtime required", err)
-	}
-	if !imageID.MatchString(f.image) {
-		t.Fatal("could-not-check: local fixture runtime requires an immutable image ID")
-	}
-	if err := f.selectMountOwner(ctx); err != nil {
-		t.Fatal("could-not-check: private fixture mount ownership", err)
-	}
 	root := filepath.Join("..", "..", "..", "..")
 	component := filepath.Join(root, "containers/k8s/components/compatibility-cellctl")
 	var candidate struct {
@@ -179,11 +170,32 @@ func prepareInteraction(t *testing.T, role string, binding kc.Role, mutation str
 	if !matched {
 		t.Fatal("candidate image missing from release record", role)
 	}
+	if demo {
+		image = binding.Image
+	}
+	f.image, err = f.docker(ctx, "image", "inspect", image, "--format", "{{.Id}}")
+	if err != nil {
+		t.Fatal("could-not-check: cached offline fixture runtime required", err)
+	}
+	if !imageID.MatchString(f.image) {
+		t.Fatal("could-not-check: local fixture runtime requires an immutable image ID")
+	}
+	if err := f.selectMountOwner(ctx); err != nil {
+		t.Fatal("could-not-check: private fixture mount ownership", err)
+	}
 	launcher, err := exec.Command("git", "show", f.source+":containers/k8s/compatibility/desk-session.py").Output()
 	if err != nil {
 		t.Fatal("could-not-check: candidate launcher source unavailable", err)
 	}
 	writeFixtureFile(t, filepath.Join(dir, "desk-session.py"), launcher, 0644)
+	if demo {
+		got, err := f.docker(ctx, append(f.runBase(true), "--rm", f.image, "-I", "-c",
+			"import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())", f.launcher())...)
+		if err != nil || got != shaString(launcher) {
+			t.Fatal("worker image launcher differs from candidate source", err)
+		}
+		writeFixtureFile(t, filepath.Join(dir, "termination-log"), nil, 0600)
+	}
 	agent := fixtureFile(t, filepath.Join("testdata", "interaction", "claude"))
 	// Use the same pinned executable and package layout as the shipped profile.
 	repo := filepath.Join(dir, "repository")
@@ -214,7 +226,7 @@ func prepareInteraction(t *testing.T, role string, binding kc.Role, mutation str
 		t.Fatal(err)
 	}
 	writeFixtureFile(t, filepath.Join(dir, "profile.json"), descriptor, 0644)
-	if _, err = f.docker(ctx, append(f.runBase(false), "--rm", f.image, "-I", "/work/desk-session.py", "--prepare", "--profile", "/work/profile.json")...); err != nil {
+	if _, err = f.docker(ctx, append(f.runBase(false), "--rm", f.image, "-I", f.launcher(), "--prepare", "--profile", "/work/profile.json")...); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -243,6 +255,9 @@ func (f *interactionFixture) runBase(probe bool) []string {
 		mount += ",readonly"
 	} else {
 		args = append(args, "--user", f.owner)
+	}
+	if f.demo {
+		args = append(args, "--platform=linux/amd64")
 	}
 	return append(args, "--mount", mount)
 }
@@ -298,11 +313,22 @@ func TestKubeCompatPrivateFixtureOptions(t *testing.T) {
 	}
 }
 
+func (f *interactionFixture) launcher() string {
+	if f.demo {
+		return "/usr/local/lib/assay/desk-session.py"
+	}
+	return "/work/desk-session.py"
+}
+
 func (f *interactionFixture) start() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	r := f.binding
-	args := append(f.runBase(false), "-dit", "--name", f.name, "-e", "ASSAY_DESK="+f.role, "-e", "ASSAY_POD_UID=pod-"+f.role+"-1", "-e", "ASSAY_COMPAT_INIT_ID="+r.InitializationID, "-e", "ASSAY_COMPAT_LAUNCH_ID="+r.LaunchID, f.image, "-I", "/work/desk-session.py", "--profile", "/work/profile.json")
+	base := f.runBase(false)
+	if f.demo {
+		base = append(base, "--mount", "type=bind,src="+filepath.Join(f.dir, "termination-log")+",dst=/dev/termination-log")
+	}
+	args := append(base, "-dit", "--name", f.name, "-e", "ASSAY_DESK="+f.role, "-e", "ASSAY_POD_UID=pod-"+f.role+"-1", "-e", "ASSAY_COMPAT_INIT_ID="+r.InitializationID, "-e", "ASSAY_COMPAT_LAUNCH_ID="+r.LaunchID, f.image, "-I", f.launcher(), "--profile", "/work/profile.json")
 	if _, err := f.docker(ctx, args...); err != nil {
 		return err
 	}

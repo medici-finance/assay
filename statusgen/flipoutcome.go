@@ -93,7 +93,16 @@ import (
 // flipOutcomeCheck cross-checks the brief's latest verify-outcome record under
 // root against a flip of key to verified at wantSHA. A *flipRefusal refuses;
 // any other error is could-not-check.
-func flipOutcomeCheck(root, key, wantSHA string) error {
+//
+// It applies the one ordering rule for the flip and its record
+// (docs/witness-readers.md, "Flip and outcome record ordering"; statusgen/49):
+// in the paired landing the candidate is judged, never the newest landed
+// record; a landed record whose source is an ancestor of the credited source
+// is superseded, never a revision mismatch (without a candidate it reads as
+// the credited source's record not yet landed, and the refusal names the
+// paired landing); and any record at the credited source whose outcome is not
+// a pass refuses (#6734).
+func flipOutcomeCheck(root, key, wantSHA string, candidate *flipOutcomeCandidate) error {
 	records, skipped, err := readVerifyOutcomeRecordsSkips(root)
 	if err != nil {
 		return fmt.Errorf("outcome record: verify-outcome records unreadable: %v", err)
@@ -104,6 +113,28 @@ func flipOutcomeCheck(root, key, wantSHA string) error {
 	if err := flipOutcomeCommitted(root, key); err != nil {
 		return err
 	}
+	var next outcomerecord.Record
+	if candidate != nil {
+		var err error
+		next, err = outcomerecord.ParseRecord(candidate.raw)
+		if err != nil {
+			return refuseFlip("invalid candidate outcome record: %v", err)
+		}
+		if next.Brief != key {
+			return refuseFlip("candidate outcome record names %q, expected %q", next.Brief, key)
+		}
+		next.Path, err = outcomerecord.RecordName(next.Raw)
+		if err != nil {
+			return refuseFlip("invalid candidate outcome record: %v", err)
+		}
+		next.Name, next.Source = path.Base(next.Path), "candidate:"+next.Path
+		for _, rec := range records {
+			if rec.Brief == key && rec.Digest == next.Digest {
+				return refuseFlip("candidate outcome record is already recorded: %s", rec.Source)
+			}
+		}
+		records = append(records, next)
+	}
 	latest, future := latestOutcomePerBrief(records)
 	if future[key] {
 		return fmt.Errorf("outcome record: a verify-outcome record for %s is dated beyond the clock-skew tolerance — it never wins, so the latest record is unknown", key)
@@ -112,6 +143,9 @@ func flipOutcomeCheck(root, key, wantSHA string) error {
 	if !ok {
 		return refuseFlip("outcome record absent: no verify-outcome record names %s — the flip needs the record its verify run wrote", key)
 	}
+	if candidate != nil && rec.Source != next.Source {
+		return refuseFlip("candidate outcome record is not the latest for %s; the latest is %s", key, rec.Source)
+	}
 	var o struct {
 		Outcome   string `json:"outcome"`
 		SHA       string `json:"sha"`
@@ -119,6 +153,9 @@ func flipOutcomeCheck(root, key, wantSHA string) error {
 	}
 	if err := json.Unmarshal(rec.Raw, &o); err != nil {
 		return fmt.Errorf("outcome record: %s cannot be read: %v", rec.Source, err)
+	}
+	if candidate != nil && (len(wantSHA) != 40 || !strings.EqualFold(o.SourceSHA, wantSHA)) {
+		return refuseFlip("candidate outcome record source_sha must match the full observation SHA %s", wantSHA)
 	}
 	rev, legacyRev := strings.TrimSpace(o.SourceSHA), false
 	if rev == "" {
@@ -129,6 +166,9 @@ func flipOutcomeCheck(root, key, wantSHA string) error {
 	}
 	r, w := strings.ToLower(rev), strings.ToLower(wantSHA)
 	if !strings.HasPrefix(r, w) && !strings.HasPrefix(w, r) {
+		if !legacyRev && flipRecordPredates(root, rev, wantSHA) {
+			return refuseFlip("outcome record absent at the credited source: the latest verify-outcome record for %s (%s) names %s, an ancestor of the credited run at %s, so it is superseded and the run's own record is not landed — land the record and the flip together in one paired landing (deskevidence --outcome-record <file> --flip-verified; docs/witness-readers.md, \"Flip and outcome record ordering\")", key, rec.Source, rev, wantSHA)
+		}
 		if legacyRev {
 			return refuseFlip("outcome record revision mismatch: the latest verify-outcome record for %s (%s) carries no source_sha, and its sha %s is not the flip's %s — on an older record sha is usually the Evidence landing commit, not the run's revision; re-run the verify so it writes a record with source_sha", key, rec.Source, rev, wantSHA)
 		}
@@ -137,7 +177,17 @@ func flipOutcomeCheck(root, key, wantSHA string) error {
 	if evaluation.ClassifyOutcome(o.Outcome) != evaluation.OutcomePass {
 		return refuseFlip("outcome record result mismatch: the latest verify-outcome record for %s (%s) says outcome %q, the flip requests verified", key, rec.Source, o.Outcome)
 	}
-	return flipOutcomeAuthor(root, rec)
+	// The candidate is permitted only in a read-only plan. Its author comes
+	// from the verifier App's single, parent-pinned commit of the record and
+	// board row. Standalone flips still check the existing adding commit.
+	if candidate == nil {
+		if err := flipOutcomeAuthor(root, rec); err != nil {
+			return err
+		}
+	}
+	// Last, once the deciding record is judged: no record at the credited
+	// source may disagree with the flip, however late a pass follows it.
+	return flipOutcomeAtSource(records, key, wantSHA)
 }
 
 // flipOutcomeInputs refuses to trust the reduction for key when any record
@@ -356,4 +406,53 @@ func flipOutcomeAuthor(root string, rec outcomerecord.Record) error {
 		}
 	}
 	return nil
+}
+
+// flipOutcomeAtSource refuses when any verify-outcome record for key, landed or
+// the candidate, names the credited source wantSHA and records an outcome that
+// is not a pass: a record at the run's own source that disagrees with the
+// flip is never superseded by a later one (#6734, statusgen/49 ordering rule).
+// A record whose revision cannot be read is left to flipOutcomeCheck.
+func flipOutcomeAtSource(records []outcomerecord.Record, key, wantSHA string) error {
+	w := strings.ToLower(strings.TrimSpace(wantSHA))
+	if w == "" {
+		return nil
+	}
+	for _, rec := range records {
+		if rec.Brief != key {
+			continue
+		}
+		var o struct {
+			Outcome   string `json:"outcome"`
+			SourceSHA string `json:"source_sha"`
+		}
+		if json.Unmarshal(rec.Raw, &o) != nil {
+			continue
+		}
+		r := strings.ToLower(strings.TrimSpace(o.SourceSHA))
+		if !flipShaRe.MatchString(r) || (!strings.HasPrefix(r, w) && !strings.HasPrefix(w, r)) {
+			continue
+		}
+		if evaluation.ClassifyOutcome(o.Outcome) != evaluation.OutcomePass {
+			return refuseFlip("outcome record disagrees at the credited source: %s records outcome %q at %s, the source of the run the flip credits — a record at the run's own source that is not a pass is never superseded", rec.Source, o.Outcome, o.SourceSHA)
+		}
+	}
+	return nil
+}
+
+// flipRecordPredates reports whether the record revision rev is a strict
+// ancestor of the credited source wantSHA in root's history. Anything that
+// cannot be read is false, so the caller keeps its revision-mismatch refusal.
+func flipRecordPredates(root, rev, wantSHA string) bool {
+	repo := coverageRepo{root: root}
+	a, ok := repo.ResolveCommit(rev)
+	if !ok || !isObjectID(a) {
+		return false
+	}
+	b, ok := repo.ResolveCommit(wantSHA)
+	if !ok || !isObjectID(b) || a == b {
+		return false
+	}
+	older, err := historyAncestor(repo, a, b)
+	return err == nil && older
 }

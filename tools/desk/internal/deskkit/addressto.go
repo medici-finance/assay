@@ -1,6 +1,10 @@
 package deskkit
 
-import "github.com/medici-finance/assay/deskcore/issueflow"
+import (
+	"strings"
+
+	"github.com/medici-finance/assay/deskcore/issueflow"
+)
 
 // addressto.go — the `to:<role>` desk-inbox addressee stamp.
 //
@@ -47,6 +51,46 @@ func AddressedToLabel(role string) (string, error) {
 // enumerates. The role is returned lowercased and verbatim from the label and is NOT
 // re-validated against the current roster (a stamp is a historical fact, same rule as
 // RaisedByOf). role is "" for every state except RaisedByStamped.
+//
+// READER-SIDE LOOP FOLD. Writers never emit a loop name as an addressee (AddressedToLabel
+// refuses `review-desk`), but a hand-applied `to:review-desk` or `to:pr-review-desk` label
+// names the reviewer desk all the same. Before the stamp is read, a `to:` value that names a
+// known loop is folded through the loop-name registry (CanonicalLoopName, then
+// TokenRoleForLoop) onto that loop's App role, so `to:pr-review-desk` reads as `reviewer`
+// and `to:reviewer` + `to:pr-review-desk` on one issue is ONE addressee. Two genuinely
+// different roles stay Indeterminate.
 func AddressedToOf(labels []string) (role string, state RaisedByState) {
-	return stampOf(labels, AddressedToPrefix)
+	return stampOf(FoldAddressedToLoopNames(labels), AddressedToPrefix)
+}
+
+// FoldAddressedToLoopNames returns labels with every `to:<loop>` label whose value names a
+// known loop rewritten to `to:<app-role>`. Every other label is returned unchanged. It is
+// exported so a reader that hands labels to another addressee resolver (issueflow's
+// candidate selection) applies the same fold.
+func FoldAddressedToLoopNames(labels []string) []string {
+	out := make([]string, len(labels))
+	for i, label := range labels {
+		out[i] = label
+		name := strings.ToLower(strings.TrimSpace(label))
+		if !strings.HasPrefix(name, AddressedToPrefix) {
+			continue
+		}
+		value := strings.TrimSpace(strings.TrimPrefix(name, AddressedToPrefix))
+		if r, ok := TokenRoleForLoop(value); ok {
+			out[i] = AddressedToPrefix + r
+		}
+	}
+	return out
+}
+
+// FoldAddressee maps one addressee value — a role (`reviewer`) or a loop name
+// (`review-desk`, `pr-review-desk`) — onto the role a `to:` label is compared against,
+// lowercased and trimmed. A value that names no known loop is returned as-is, so an inbox
+// filter for a role the registry has never heard of still filters on exactly that role.
+func FoldAddressee(value string) string {
+	v := strings.ToLower(strings.TrimSpace(value))
+	if r, ok := TokenRoleForLoop(v); ok {
+		return r
+	}
+	return v
 }

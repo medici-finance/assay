@@ -268,11 +268,17 @@ func (cc *creditContext) binding(a containerAttestation) creditVerdict {
 // provenance is condition (a): every line from the header through the bracket
 // was committed by the bound verifier, matched on the pinned id.
 func (cc *creditContext) provenance(c bracketCheck) creditVerdict {
+	return cc.provenanceLines(c.header, c.bracket)
+}
+
+// provenanceLines authenticates a contiguous span of landed witness lines
+// against the roster-pinned verifier. Host runs and brackets use the same read.
+func (cc *creditContext) provenanceLines(first, last int) creditVerdict {
 	if cc.prov.verdict != creditCredited {
 		return cc.prov
 	}
-	want := c.bracket - c.header + 1
-	out, err := historyGit(cc.dir, "blame", "--line-porcelain", "-L", fmt.Sprintf("%d,%d", c.header, c.bracket), "--", cc.base).Output()
+	want := last - first + 1
+	out, err := historyGit(cc.dir, "blame", "--line-porcelain", "-L", fmt.Sprintf("%d,%d", first, last), "--", cc.base).Output()
 	if err != nil {
 		return creditCouldNot("provenance: git blame %s: %v", cc.base, err)
 	}
@@ -281,10 +287,10 @@ func (cc *creditContext) provenance(c bracketCheck) creditVerdict {
 		return creditCouldNot("provenance: %s: %v", cc.base, err)
 	}
 	if len(lines) != want {
-		return creditCouldNot("provenance: blame of %s returned %d record(s) for the %d line(s) from L%d to L%d", cc.base, len(lines), want, c.header, c.bracket)
+		return creditCouldNot("provenance: blame of %s returned %d record(s) for the %d line(s) from L%d to L%d", cc.base, len(lines), want, first, last)
 	}
 	for i, bl := range lines {
-		at := c.header + i
+		at := first + i
 		if bl.Author.Name == "" && bl.Author.Email == "" {
 			return creditCouldNot("provenance: blame of %s named no author for L%d", cc.base, at)
 		}

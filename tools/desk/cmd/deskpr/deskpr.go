@@ -467,7 +467,7 @@ func cmdCreate(args []string) (err error) {
 //
 // Why this matters (#770): GitHub skips `pull_request` Actions runs on a PR whose merge
 // state is CONFLICTING, so a conflicted PR sits at zero check-runs indefinitely. That
-// zero reads identically to "checks haven't started yet" on the pr-review-desk and any
+// zero reads identically to "checks haven't started yet" on the review-desk and any
 // board, so a conflicted PR silently stalls — exactly what happened to #749/#750, which
 // were correct code stuck only on a rebase no one was told to do.
 //
@@ -1146,7 +1146,10 @@ func scanWrite(f *gitFacts, title, verb, override string) error {
 	// refusal points changes. The location is added AFTER HandleScanRefusal has classified
 	// the refusal, so an author-chosen path can never steer that classification.
 	stripped, refs := deskkit.DiffLineIndex(diff)
-	if err := locateDiffFinding(scanWith("branch diff vs "+f.defaultRef, deskkit.ScanSurfaceSecrets,
+	scanDiff := func(surface string, content []byte) error {
+		return deskkit.ScanDiffSecrets(surface, content, refs)
+	}
+	if err := locateDiffFinding(scanWith("branch diff vs "+f.defaultRef, scanDiff,
 		[]byte(stripped)), refs); err != nil {
 		return err
 	}

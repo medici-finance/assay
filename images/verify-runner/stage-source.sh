@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -p
 # shellcheck shell=bash
 # stage-source.sh: the stage Job's init container `source`, the ONLY container that mounts the
 # source credential. Baked into the verify-runner image at /usr/local/bin/stage-source.sh,
@@ -17,6 +17,11 @@
 # the token's recorded expiry. The token is read by the helper from the mounted file at the
 # moment git asks. It is never in argv, in the environment, in a URL, in a Git config file, or
 # in the clone.
+#
+# bash -p (privileged mode), here and in the helper: the shell reads no BASH_ENV or ENV startup
+# file and imports no function from the environment, which the unsets below would be too late
+# for. The rest of the environment (PATH, the loader variables, the VR_* hooks) rests on the
+# Job's env allowlist.
 set -u
 
 usage() {
@@ -60,7 +65,7 @@ write_helper() {
   local dir=$1
   mkdir -p "$dir" || return 1
   cat > "$dir/helper" <<'HELPER'
-#!/bin/bash
+#!/bin/bash -p
 set -u
 cred=${1:-}; repo=${2:-}; op=${3:-}
 [ "$op" = get ] || exit 1

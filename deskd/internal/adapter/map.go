@@ -231,7 +231,7 @@ func MapEscalation(
 	// an open iss, so this call is a no-op (nil, false) for the common
 	// open-inbox case and costs nothing beyond the already-fetched comments.
 	// answers is the cell's poll-side verifier (gap-3 item (5)); its zero
-	// value trusts no bot-carried record.
+	// value verifies no answer records.
 	if ans, ok := DeriveAnswer(iss, answers); ok {
 		esc.Answer = ans
 	}

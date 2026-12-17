@@ -2,7 +2,7 @@
 brief: assay:assay:agent-execution:08
 title: Qualify a Kubernetes verification runner through the existing supervisor
 why: "A Kubernetes runner must preserve the existing attempt, evidence and recovery contract so moving execution off a desk does not create another scheduler or publisher."
-wave: 12
+wave: 14
 depends: ["agent-execution/03", "graph-execution/21", "graph-execution/25", "agent-execution/09"]
 unblocks: []
 effort: M

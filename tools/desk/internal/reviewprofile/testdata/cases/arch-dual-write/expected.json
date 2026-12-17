@@ -1,0 +1,8 @@
+{
+  "schema": "review-assessment-expected-v1",
+  "caseId": "arch-dual-write",
+  "class": "transition",
+  "profile": {"id": "architecture", "version": "1"},
+  "conclusion": "preserves",
+  "observationKinds": ["preserves", "transition"]
+}

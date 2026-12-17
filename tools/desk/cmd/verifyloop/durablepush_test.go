@@ -63,8 +63,12 @@ func localEndpoint(bare string) func(string) (deskkit.ForgeGitEndpoint, error) {
 	}
 }
 
+// execRun is the runner the durable-push tests hand to pushHeadToMain: the production
+// landing runner (landingCommand, under deskkit.VerifierGitEnv), so a GIT_DIR, GIT_WORK_TREE
+// or GIT_INDEX_FILE the test process inherited cannot redirect Git away from the fixture
+// checkout (#3834).
 func execRun(args ...string) (string, error) {
-	b, err := exec.Command(args[0], args[1:]...).CombinedOutput()
+	b, err := landingCommand(args[0], args[1:]...).CombinedOutput()
 	return string(b), err
 }
 
@@ -109,12 +113,20 @@ func TestDurablePushRaceRejected(t *testing.T) {
 	}
 }
 
-// TestDurablePushHookRefuses — the checkout's pre-push hook still guards the durable push.
+// regression: #3834
+// TestDurablePushHookRefuses — the checkout's pre-push hook still guards the durable push,
+// even when the caller exported GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE naming another
+// repository (a verifyloop run started from inside a Git hook inherits exactly that).
 func TestDurablePushHookRefuses(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sh hook fixture")
 	}
 	work, bare := durableFixture(t)
+	decoy := filepath.Join(t.TempDir(), "decoy")
+	gitT(t, filepath.Dir(decoy), "init", "-q", "-b", "main", decoy)
+	t.Setenv("GIT_DIR", filepath.Join(decoy, ".git"))
+	t.Setenv("GIT_WORK_TREE", decoy)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(decoy, ".git", "index"))
 	before := gitT(t, bare, "rev-parse", "refs/heads/main")
 	hook := filepath.Join(work, ".git", "hooks", "pre-push")
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {

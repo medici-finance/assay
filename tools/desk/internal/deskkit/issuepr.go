@@ -31,32 +31,30 @@ type DispatchIssue struct {
 	partial map[int]bool
 }
 
-// DispatchPlaceholder resolves the source repo and number declared by the board file.
-// Even a legacy bare filename can describe an issue from a different repository.
+type placeholderMeta struct {
+	Schema, Brief, Repo string
+	Issue               int
+	Delivery            []interface{}
+}
+
+// PlaceholderCarries reads which source issue a placeholder declares, without admitting it for
+// dispatch. Indexing what a board already carries needs only that identity: a placeholder whose
+// source repo is outside the admitted scope still carries its issue, and must not make every
+// other issue unreadable. A file whose identity cannot be read is still an error.
+func PlaceholderCarries(root, id string) (DispatchIssue, error) {
+	meta, n, err := readPlaceholderMeta(root, id)
+	if err != nil || n == 0 {
+		return DispatchIssue{}, err
+	}
+	return DispatchIssue{Repo: meta.Repo, Number: n}, nil
+}
+
+// DispatchPlaceholder resolves the source repo and number declared by the board file and admits
+// it for dispatch. Even a legacy bare filename can describe an issue from a different repository.
 func DispatchPlaceholder(root, localRepo, id string) (DispatchIssue, error) {
-	stream, stem, ok := strings.Cut(id, "/")
-	n := PlaceholderIssueNumber(stem)
-	if !ok || n == 0 {
-		return DispatchIssue{}, nil
-	}
-	if stream == "" || stream == "." || stream == ".." || strings.ContainsAny(stream, `/\`) {
-		return DispatchIssue{}, fmt.Errorf("invalid placeholder stream %q", stream)
-	}
-	path := filepath.Join("docs", "streams", stream, stem+".md")
-	raw, err := readPlaceholder(root, path)
-	if err != nil {
-		return DispatchIssue{}, fmt.Errorf("cannot read issue placeholder %s: %w", id, err)
-	}
-	var meta struct {
-		Schema, Brief, Repo string
-		Issue               int
-		Delivery            []interface{}
-	}
-	if err := yaml.Unmarshal([]byte(briefdoc.Frontmatter(string(raw))), &meta); err != nil {
-		return DispatchIssue{}, fmt.Errorf("invalid placeholder %s: %w", id, err)
-	}
-	if meta.Schema != "placeholder-v1" || meta.Brief != id || meta.Issue != n || !ValidRepoSlug(meta.Repo) {
-		return DispatchIssue{}, fmt.Errorf("placeholder %s has no matching repository and issue identity", id)
+	meta, n, err := readPlaceholderMeta(root, id)
+	if err != nil || n == 0 {
+		return DispatchIssue{}, err
 	}
 	if !strings.EqualFold(meta.Repo, localRepo) && !IsAllowedRepo(meta.Repo) {
 		return DispatchIssue{}, fmt.Errorf("source repo %s is outside the admitted scope", meta.Repo)
@@ -70,6 +68,31 @@ func DispatchPlaceholder(root, localRepo, id string) (DispatchIssue, error) {
 		}
 	}
 	return issue, nil
+}
+
+// readPlaceholderMeta returns n == 0 with no error when id is not an issue placeholder.
+func readPlaceholderMeta(root, id string) (placeholderMeta, int, error) {
+	var meta placeholderMeta
+	stream, stem, ok := strings.Cut(id, "/")
+	n := PlaceholderIssueNumber(stem)
+	if !ok || n == 0 {
+		return meta, 0, nil
+	}
+	if stream == "" || stream == "." || stream == ".." || strings.ContainsAny(stream, `/\`) {
+		return meta, 0, fmt.Errorf("invalid placeholder stream %q", stream)
+	}
+	path := filepath.Join("docs", "streams", stream, stem+".md")
+	raw, err := readPlaceholder(root, path)
+	if err != nil {
+		return meta, 0, fmt.Errorf("cannot read issue placeholder %s: %w", id, err)
+	}
+	if err := yaml.Unmarshal([]byte(briefdoc.Frontmatter(string(raw))), &meta); err != nil {
+		return meta, 0, fmt.Errorf("invalid placeholder %s: %w", id, err)
+	}
+	if meta.Schema != "placeholder-v1" || meta.Brief != id || meta.Issue != n || !ValidRepoSlug(meta.Repo) {
+		return meta, 0, fmt.Errorf("placeholder %s has no matching repository and issue identity", id)
+	}
+	return meta, n, nil
 }
 
 func readPlaceholder(root, path string) (_ []byte, err error) {

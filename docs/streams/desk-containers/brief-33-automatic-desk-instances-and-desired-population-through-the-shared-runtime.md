@@ -2,7 +2,7 @@
 brief: assay:assay:desk-containers:33
 title: Automatic desk instances and desired population through the shared runtime
 why: Operators need multiple independently configured workers and reviewers without duplicate work, deliberately multiplied role targets or up restarting desks intentionally left paused.
-wave: 9
+wave: 11
 depends: ["graph-execution/27", "desk-containers/15", "desk-containers/16", "desk-containers/17", "desk-containers/18"]
 unblocks: ["desk-containers/19", "desk-containers/20", "desk-containers/22", "desk-containers/28"]
 effort: M

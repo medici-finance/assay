@@ -37,6 +37,23 @@ func TryLockExclusive(f *os.File) error {
 	return err
 }
 
+// TryLockShared — see filelock_unix.go for the contract. The same one-byte range
+// without LOCKFILE_EXCLUSIVE_LOCK.
+func TryLockShared(f *os.File) error {
+	err := windows.LockFileEx(
+		windows.Handle(f.Fd()),
+		windows.LOCKFILE_FAIL_IMMEDIATELY,
+		0, 1, 0, new(windows.Overlapped),
+	)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+		return ErrLockBusy
+	}
+	return err
+}
+
 // UnlockFile releases the lock over the SAME one-byte range TryLockExclusive took —
 // a lock and an unlock over different ranges is a leak.
 func UnlockFile(f *os.File) error {

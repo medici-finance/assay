@@ -57,7 +57,7 @@ func (v IdleVerdict) String() string {
 }
 
 // MaxBoardAge is how stale a sweep may be and still support an idle claim. It matches the
-// pr-review-desk skill's fixed-cadence sweep interval (~5 min) with a margin: a board
+// review-desk skill's fixed-cadence sweep interval (~5 min) with a margin: a board
 // older than one cadence tick means the instrument may have stopped, and the skill's own
 // rule is that a board older than the cadence interval is blind, not idle.
 const MaxBoardAge = 7 * time.Minute

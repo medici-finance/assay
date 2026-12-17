@@ -1,6 +1,6 @@
 {
   "direct_ceiling": 83,
-  "dynamic_ceiling": 12,
+  "dynamic_ceiling": 11,
   "seam_ceiling": 108,
   "reasons": {
     "s001": {
@@ -39,9 +39,9 @@
       "owner": "statusgen/backfill.go — readmeAtCommit caller maintainer"
     },
     "s009": {
-      "operation": "exec.Command(\"git\", \"-C\", root, \"log\", \"--reverse\", \"--format=%H %ct\", \"--\", rel)",
+      "operation": "exec.Command(\"git\", append(args, \"--\", rel)...)",
       "why": "Native history selection/rendering remains at this operation: full-history path simplification, first-parent/range walks, blame/-L/-S, date/identity formatting and bounded streams are not the canonical PathHistory/decoded Log contract. TestFlipHistoryParity demonstrates the path-walk difference; TestHeaderReadParity demonstrates decoded timestamp divergence. This does not claim unrelated typed ParentHashes reads are impossible.",
-      "owner": "statusgen/backfill.go — streamReadmeCommits caller maintainer"
+      "owner": "statusgen/backfill.go — gitPathCommits caller maintainer (the README backfill and the milestone first-parent replay)"
     },
     "s010": {
       "operation": "exec.Command(\"git\", \"check-ref-format\", ref)",
@@ -159,9 +159,9 @@
       "owner": "statusgen/containercredit.go — method.placeWitness caller maintainer"
     },
     "s033": {
-      "operation": "historyGit(cc.dir, \"blame\", \"--line-porcelain\", \"-L\", fmt.Sprintf(\"%d,%d\", c.header, c.bracket), \"--\", cc.base)",
+      "operation": "historyGit(cc.dir, \"blame\", \"--line-porcelain\", \"-L\", fmt.Sprintf(\"%d,%d\", first, last), \"--\", cc.base)",
       "why": "Provenance blame retains native execution. TestBlameNativeBoundary reproduces different introducing-commit assignments for a synthetic repeated-line history with the pinned go-git engine. Working-tree callers also require uncommitted-line attribution absent from the upstream committed-blob API. No decoded library author is substituted for the existing raw-header identity authority.",
-      "owner": "statusgen/containercredit.go — method.provenance caller maintainer"
+      "owner": "statusgen/containercredit.go — method.provenanceLines caller maintainer"
     },
     "s034": {
       "operation": "isShallowRepository(cc.dir)",
@@ -354,9 +354,9 @@
       "owner": "statusgen/library_metadata.go — canonical metadata adapter"
     },
     "s073": {
-      "operation": "historyGit(root, \"blame\", \"--line-porcelain\",\n\t\"-L\", fmt.Sprintf(\"%d,%d\", start, end), \"--\", rel)",
-      "why": "Provenance blame retains native execution. TestBlameNativeBoundary reproduces different introducing-commit assignments for a synthetic repeated-line history with the pinned go-git engine. Working-tree callers also require uncommitted-line attribution absent from the upstream committed-blob API. No decoded library author is substituted for the existing raw-header identity authority.",
-      "owner": "statusgen/evidenceactor.go — blameEvidenceAuthors caller maintainer"
+      "operation": "historyGit(root, append(args, \"--\", rel)...)",
+      "why": "Provenance blame retains native execution. TestBlameNativeBoundary reproduces different introducing-commit assignments for a synthetic repeated-line history with the pinned go-git engine. Working-tree callers also require uncommitted-line attribution absent from the upstream committed-blob API. No decoded library author is substituted for the existing raw-header identity authority. The one site serves both the working-tree Evidence-actor read and the consumer receipt's read at a main-head commit (graph-execution/45).",
+      "owner": "statusgen/evidenceactor.go — blameEvidenceOutput maintainer (callers: blameEvidenceAuthors, the consumer receipt)"
     },
     "s074": {
       "operation": "isShallowRepository(root)",
@@ -404,9 +404,9 @@
       "owner": "statusgen/failfirst_ancestry.go — witnessCommit caller maintainer"
     },
     "s083": {
-      "operation": "exec.Command(\"git\", \"-C\", root, \"remote\", \"get-url\", \"origin\")",
+      "operation": "exec.Command(\"git\", append(args, \"origin\")...)",
       "why": "Native configuration query retains include/scope/environment and URL rewrite behavior. The existing canonical parser/local RemoteURL accessor does not by itself establish the effective native query contract; no additional configuration resolver or authority widening is added.",
-      "owner": "statusgen/forge.go — remoteOriginURL caller maintainer"
+      "owner": "statusgen/forge.go — remoteOriginURL and scanRootPublic caller maintainer"
     },
     "s084": {
       "operation": "exec.Command(d.bin, argv...)",
@@ -638,11 +638,6 @@
       "why": "Native worktree/archive lifecycle is retained, including linked administrative registration, attributes/export behavior, cleanup and caller materialization guards. Canonical linked-worktree reading does not implement the same provisioning/archive contract.",
       "owner": "statusgen/lintaudit.go — productionWorktree caller maintainer"
     },
-    "s130": {
-      "operation": "exec.Command(\"sh\", \"-c\", cmdline)",
-      "why": "Opaque command, shell, forge/container or Verify executor. This conservative source bucket can launch Git but is not a repository-read API. Preserve its existing executable, process, cancellation and consent contract; no runtime Git frequency is inferred.",
-      "owner": "statusgen/mergecheck.go — execOverTree caller maintainer"
-    },
     "s131": {
       "operation": "exec.Command(\"git\", \"-C\", root, \"cat-file\", \"-p\", tree+\":\"+path)",
       "why": "Generic native treeish/blob rendering is retained. TestTypedHeaderParity records native blob success where the existing canonical full-commit-decoding accessor rejects malformed unrelated headers; arbitrary selectors, relative/noncanonical paths and tree rendering also exceed the qualified typed contract. No custom raw commit/tree/revision parser or failed-read retry is introduced.",
@@ -851,7 +846,7 @@
     "s173": {
       "operation": "gitShowObject(root, base, filepath.ToSlash(filepath.Join(rel, \"README.md\")))",
       "why": "Generic native treeish/blob rendering is retained. TestTypedHeaderParity records native blob success where the existing canonical full-commit-decoding accessor rejects malformed unrelated headers; arbitrary selectors, relative/noncanonical paths and tree rendering also exceed the qualified typed contract. No custom raw commit/tree/revision parser or failed-read retry is introduced.",
-      "owner": "statusgen/unrun.go — closedAtBase caller maintainer"
+      "owner": "statusgen/unrun.go — closedAtCommit caller maintainer"
     },
     "s174": {
       "operation": "exec.Command(\"git\", \"-C\", root, \"rev-parse\", \"--path-format=absolute\", \"--git-path\", \"assay-verifier-attestation.json\")",
@@ -956,7 +951,7 @@
     "s194": {
       "operation": "exec.CommandContext(ctx, argv[0], argv[1:]...)",
       "why": "Opaque command, shell, forge/container or Verify executor. This conservative source bucket can launch Git but is not a repository-read API. Preserve its existing executable, process, cancellation and consent contract; no runtime Git frequency is inferred.",
-      "owner": "statusgen/verifyrun.go — newRowCmd caller maintainer"
+      "owner": "statusgen/verifyrun.go — argvCmd caller maintainer (newRowCmd, serviceLane.run)"
     },
     "s195": {
       "operation": "exec.Command(\"git\", \"-C\", root, \"status\", \"--porcelain\")",
@@ -1063,8 +1058,8 @@
       "reason": "s008"
     },
     {
-      "key": "backfill.go::streamReadmeCommits::direct#1",
-      "expression": "exec.Command(\"git\", \"-C\", root, \"log\", \"--reverse\", \"--format=%H %ct\", \"--\", rel)",
+      "key": "backfill.go::gitPathCommits::direct#1",
+      "expression": "exec.Command(\"git\", append(args, \"--\", rel)...)",
       "disposition": "retained",
       "reason": "s009"
     },
@@ -1213,8 +1208,8 @@
       "reason": "s032"
     },
     {
-      "key": "containercredit.go::method.provenance::seam#1",
-      "expression": "historyGit(cc.dir, \"blame\", \"--line-porcelain\", \"-L\", fmt.Sprintf(\"%d,%d\", c.header, c.bracket), \"--\", cc.base)",
+      "key": "containercredit.go::method.provenanceLines::seam#1",
+      "expression": "historyGit(cc.dir, \"blame\", \"--line-porcelain\", \"-L\", fmt.Sprintf(\"%d,%d\", first, last), \"--\", cc.base)",
       "disposition": "retained",
       "reason": "s033"
     },
@@ -1471,8 +1466,8 @@
       "reason": "s070"
     },
     {
-      "key": "evidenceactor.go::blameEvidenceAuthors::seam#1",
-      "expression": "historyGit(root, \"blame\", \"--line-porcelain\",\n\t\"-L\", fmt.Sprintf(\"%d,%d\", start, end), \"--\", rel)",
+      "key": "evidenceactor.go::blameEvidenceOutput::seam#1",
+      "expression": "historyGit(root, append(args, \"--\", rel)...)",
       "disposition": "retained",
       "reason": "s073"
     },
@@ -1531,8 +1526,8 @@
       "reason": "s082"
     },
     {
-      "key": "forge.go::remoteOriginURL::direct#1",
-      "expression": "exec.Command(\"git\", \"-C\", root, \"remote\", \"get-url\", \"origin\")",
+      "key": "forge.go::gitRemoteOriginURLs::direct#1",
+      "expression": "exec.Command(\"git\", append(args, \"origin\")...)",
       "disposition": "retained",
       "reason": "s083"
     },
@@ -1831,12 +1826,6 @@
       "reason": "s129"
     },
     {
-      "key": "mergecheck.go::execOverTree::dynamic#1",
-      "expression": "exec.Command(\"sh\", \"-c\", cmdline)",
-      "disposition": "retained",
-      "reason": "s130"
-    },
-    {
       "key": "mergecheck.go::fileInTree::direct#1",
       "expression": "exec.Command(\"git\", \"-C\", root, \"cat-file\", \"-p\", tree+\":\"+path)",
       "disposition": "retained",
@@ -2083,7 +2072,7 @@
       "reason": "s172"
     },
     {
-      "key": "unrun.go::closedAtBase::seam#1",
+      "key": "unrun.go::closedAtCommit::seam#1",
       "expression": "gitShowObject(root, base, filepath.ToSlash(filepath.Join(rel, \"README.md\")))",
       "disposition": "retained",
       "reason": "s173"
@@ -2191,7 +2180,7 @@
       "reason": "s191"
     },
     {
-      "key": "verifyrun.go::newRowCmd::dynamic#1",
+      "key": "verifyrun.go::argvCmd::dynamic#1",
       "expression": "exec.CommandContext(ctx, argv[0], argv[1:]...)",
       "disposition": "retained",
       "reason": "s194"

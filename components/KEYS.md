@@ -47,7 +47,8 @@ gate. Additional `assay.roster.ext.<name>` keys follow the same pattern.
 | `assay.desk.verbs` | `assay/desk-tools` | the pinned desk binaries on PATH |
 | `assay.desk.role.the-desk` | `assay/the-desk` | the coordinator role procedure is installed |
 | `assay.desk.role.intake-desk` | `assay/intake-desk` | the intake role procedure is installed |
-| `assay.desk.role.pr-review-desk` | `assay/pr-review-desk` | the PR-review role procedure is installed |
+| `assay.desk.role.review-desk` | `assay/review-desk` | the review role procedure is installed |
+| `assay.desk.role.pr-review-desk` | `assay/pr-review-desk` | deprecated alias: the redirect stub under the review role's retired name is installed |
 | `assay.desk.role.verify-desk` | `assay/verify-desk` | the verify role procedure is installed |
 | `assay.desk.role.worker-desk` | `assay/worker-desk` | the work-dispatch role procedure is installed |
 | `assay.desk.role.pr-shepherd` | `assay/pr-shepherd` | the worker-side PR-shepherd role procedure is installed |

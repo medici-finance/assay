@@ -1,0 +1,30 @@
+{
+  "brief": "graph-execution/29",
+  "path": "docs/streams/graph-execution/brief-29-verifier-regression-floor.md",
+  "commit": "e33338a2877878ad892a904579f0ed24d45a7f72",
+  "sha": "2c6c21336a60",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#4721",
+      "group": 1,
+      "want": "flip",
+      "note": "a RISK-VALUE line quoting a could-not-check claim literal"
+    },
+    {
+      "name": "asserted-state",
+      "issue": "#7910",
+      "group": 1,
+      "want": "flip",
+      "note": "synthesized: no landed instance of the #7910 wording was found, so the wording is added before the latest PASS verdict",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "Row note: row 6's conformance runner first reported its probe state as held as unknown, and the refresh is pending upstream; the row's own Result cell reads pass.\n"
+        }
+      ]
+    }
+  ]
+}

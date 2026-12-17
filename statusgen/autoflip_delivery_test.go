@@ -364,6 +364,31 @@ func TestAutoFlipTrailerSideBranch(t *testing.T) {
 	}
 }
 
+// TestAutoFlipWalkSideBranch: resolver 2 reaches a PR through a commit on the
+// brief file's history. A PR that merged into a side branch is walked past, not
+// credited, the same as resolver 1 treats it.
+//
+// regression: #8886
+func TestAutoFlipWalkSideBranch(t *testing.T) {
+	side := realDelivery50
+	side.BaseRef, side.DefaultBranch = "stack/side", "main"
+	src := walkSource([]int{151},
+		map[int]prReviewState{151: mergedApproved(afRealDeliveryHeadSHA, 1)},
+		map[int]prShape{151: side})
+	got := decideWalkRev(t, src, verifierRev())
+	if got.Outcome == flipDone || !strings.Contains(got.Reason, "#151") {
+		t.Fatalf("want side-branch #151 walked past and named; got %v PR #%d (%s)", got.Outcome, got.PR, got.Reason)
+	}
+	onMain := realDelivery50
+	onMain.BaseRef, onMain.DefaultBranch = "main", "main"
+	src = walkSource([]int{151},
+		map[int]prReviewState{151: mergedApproved(afRealDeliveryHeadSHA, 1)},
+		map[int]prShape{151: onMain})
+	if got := decideWalkRev(t, src, verifierRev()); got.Outcome != flipDone || got.PR != 151 {
+		t.Fatalf("default-branch #151: want flipDone; got %v PR #%d (%s)", got.Outcome, got.PR, got.Reason)
+	}
+}
+
 // TestAutoFlipGuardLogOrder: the guard judges every change to the brief file
 // that merged after the delivery, wherever git log lists it. Log order is
 // commit order, not merge order, so a change merged later (#195, day 7) can

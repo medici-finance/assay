@@ -77,6 +77,12 @@ nothing is mutated:
                     token path, because a flip written under an operator's own login reads
                     as a human decision and cannot be taken back.
   pr-open-draft     the PR is OPEN and still a draft. Anything else is nothing to flip.
+  hold-until        the description holds the PR in draft with a line "Hold-until: #<number>",
+                    naming a PR of the same repo that must merge first. Held until the forge
+                    reports every named PR merged: one still open, closed unmerged or unreadable
+                    is could-not-check (exit 6). A line that declares a hold but does not parse
+                    refuses (exit 5). Removing the line is the only manual lift. Re-run by
+                    head-stable against the re-read description.
   model-floor       the ready-flip is an authority-bearing write, so it requires a
                     strong-tier dispatch. The tier is read from the PR's DISPATCHER-ATTESTED
                     stamp (not a self-report): an attested below-tier dispatch, or a stamp
@@ -154,11 +160,30 @@ nothing is mutated:
   security-verdict  on a RISK-CLASSED PR (a public repo is always one), an App review at
                     the CURRENT head carries the literal Security-Review: pass line. An
                     explicit fail at head blocks the flip whether risk-classed or not.
+  lifecycle-preflight
+                    binds only where the base branch's required status checks
+                    include lifecycle-preflight (adoption is read from the server; an
+                    unreadable required set refuses). There, a Brief: or
+                    Cross-repo-brief: PR must carry a completed, successful
+                    lifecycle-preflight CHECK RUN created by the github-actions App at
+                    the current head. A commit status, a run from any other App, and a
+                    missing, skipped, pending or failed run never grant a flip; a PR
+                    that changes .github/workflows/ or .github/actions/ is refused
+                    (its own job could produce the run). Authors:/Issue: PRs are
+                    exempt; statusgen owns authoring-only, partial-delivery and
+                    lifecycle policy. A Cross-repo-brief: PR is refused there with
+                    the maintainer lane named: the check never judges it.
   not-reverted      the post-flip check (below) has not already returned the PR to draft at
                     the CURRENT head: its revert comment carries a hidden marker naming the
-                    head, and a trusted comment carrying it for this head is could-not-check
-                    (exit 6), naming the comment. Flipping that head again would only be
-                    reverted again. A new head clears it. Read only for a draft PR.
+                    head and the cause it reverted for (mergeable, review, checks, rules,
+                    coverage, unreadable), and a trusted comment carrying it for this head is
+                    could-not-check (exit 6), naming the comment, while a fresh read of the
+                    merge requirements shows that cause still holds. Once the read shows it
+                    cleared, the revert no longer holds the head. A marker that records no
+                    cause (written by an earlier release) or an unreadable read clears only
+                    when the fresh read shows every requirement met. A failed read, an
+                    unrecognised cause, or 3 reverts at one head keep holding. A new head
+                    clears it. Read only for a draft PR.
   head-stable       the head AND the reviewer verdicts are re-read immediately before the
                     mutation. A moved head means the verified state is stale; an unchanged
                     head is not enough on its own, because a security verdict can be
@@ -173,7 +198,7 @@ to 30s: ready means mergeable per the forge. GitHub reports a draft as BLOCKED, 
 that still shows the PR as a draft is never a revert.
   DIRTY             (and NOT a draft) the forge disagrees: the PR goes back to draft, one
                     comment names the state and the head and carries the not-reverted
-                    marker, the queue label is not swapped, and the exit is 5. If the
+                    marker (cause mergeable), the queue label is not swapped, and the exit is 5. If the
                     return to draft fails, the exit is 6 and nothing is retried.
   BLOCKED           (and NOT a draft) GitHub computes BLOCKED for the reader, so it then
                     reads the requirements every reader sees alike: no merge conflict
@@ -181,8 +206,11 @@ that still shows the PR as a draft is never a revert.
                     head. Any one unmet, a read that fails, or a base-branch rule the
                     read sees but does not evaluate (conversation resolution, signed
                     commits, a merge queue ...) reverts exactly as DIRTY does, the comment
-                    naming each one. All met, with no such rule: the PR stays ready with
-                    a could-not-check comment and notice.
+                    naming each one and the marker recording its cause. A mergeable
+                    verdict of UNKNOWN (the forge recomputing after the base moved) is
+                    re-read within the same 30s bound; still UNKNOWN then, it is
+                    could-not-check and never a recorded cause. All met, with no such
+                    rule: the PR stays ready with a could-not-check comment and notice.
   CLEAN, HAS_HOOKS, UNSTABLE, BEHIND
                     (and NOT a draft) the PR stays ready.
   anything else     still unsettled at 30s (UNKNOWN, or still a draft), or unreadable: the

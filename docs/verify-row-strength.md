@@ -113,7 +113,11 @@ is present but yields no path, the result is **COULD-NOT-CHECK**, never a findin
 
 `statusgen verifyrun --brief <path> --fail-first` runs each risk-bearing row twice. The first run
 is on the base, checked out into a temporary worktree, with the same sandbox and `--ci` mode as the
-head run. The second is the ordinary run at head. The default base is the merge-base of HEAD and
+head run. The second is the ordinary run at head. On an admitted run the base rows also get the
+head rows' roster copy in their fresh `HOME` (see "What an admitted row can reach"), so a base row
+that reads the roster (a desk tool, a `statusgen --lint`) is graded on the base code. Before the
+host lane carried the copy, such a row went red at base only because it found no roster, and that
+environmental red counted as an observed base red. The default base is the merge-base of HEAD and
 `origin/main`. Without `--delivering-commit`, `--base <rev>` may name that merge-base and nothing
 else: a branch commit, an older ancestor and an unknown object are all refused. A base that is
 HEAD itself is refused on every arm, so after a merge, when the merge-base IS HEAD, the default
@@ -307,7 +311,15 @@ Registry entry: `verify-unplaced-rows`.
 ### What an admitted row can reach
 
 An admitted run (one with a verifier admission receipt) does not hand its rows the invoking
-environment. Each row gets a fresh, empty `HOME` and `TMPDIR` of its own, and its environment is
+environment. Each row gets a fresh `HOME` and `TMPDIR` of its own. The `HOME` holds one file,
+a copy of the invoking user's roster cut down to the keys statusgen reads (trusted identities,
+the repository set, product keys) at `.config/assay/roster.env`, so a desk tool or `statusgen`
+in the row loads its trust configuration. No other key, credential or file from the invoking
+home is copied. A container-netns run hands its rows the copy its receipt names instead; a
+container-netns run with no roster receipt leaves the `HOME` empty and prints no note, as before.
+A host run with no usable roster (none at the config path, or one the loader refuses) leaves the
+`HOME` empty and says why on stderr (`admitted rows get no roster in their HOME: <why>`). A
+`--fail-first` run's base rows get the same copy as its head rows (see "Fail-first"). The row's environment is
 built from an allow-list: an inherited variable reaches the row only when it is the search path
 (`PATH`), the account and shell names (`USER`, `LOGNAME`, `SHELL`), the bare `CI` flag, a locale
 or terminal setting (`LANG`, `LC_*`, `TERM`, `TZ` and similar), a Go toolchain
@@ -321,7 +333,14 @@ variable (`GITHUB_ACTIONS`, `RUNNER_TEMP` and the like) alike. A listed proxy or
 URL carries a user name is dropped too; one that carries a secret elsewhere in its URL (a path or
 query) is not checked for it and passes. The run then adds what it hands the
 row itself: the git narrowing settings, its row-read socket, and its read-only credential path for
-a row that passes `--acceptance-forge`. A row that reads a dropped variable by name (`$NAME`,
+a row that passes `--acceptance-forge`.
+
+For a same-repository `--fail-first --delivering-commit <rev>` run, the runner also supplies
+`ASSAY_DELIVERY_SHA` (the resolved commit) and `ASSAY_DELIVERY_BASE_SHA` (its first parent)
+to both passes. If either inherited value conflicts with the resolved pair, the runner stops
+before executing any row. See [consumer delivery checks](consumer-delivery-checks.md).
+
+A row that reads a dropped variable by name (`$NAME`,
 `${NAME}`, `$env:NAME` or `%NAME%`) is recorded could-not-run, never fail, with a note naming it:
 it cannot run as written under admission, and its own guard on the missing value would otherwise
 read as a defect in the delivery. That covers every `ASSAY_*` variable and every other variable the
@@ -330,10 +349,87 @@ tells the verifier to export. It leaves out a name the scrub already dropped bef
 existed (a forge credential, `GIT_*`, `GH_*`), a name the shell or the run sets (`PWD`, `RANDOM`,
 `TMPDIR`), a lower-case or mixed-case `$name` (a shell local; the `$env:` and `%NAME%` forms count
 in any case), and a name the row also assigns or names bare (`NAME=...`, `for NAME in`,
-`printenv NAME`). The rule reads the row's text, not the shell's parse, so a read with a default
-(`${NAME:-}`) counts too. A row that reads a dropped variable some other way, or names it bare,
-runs and sees it unset. The note is not permission to run the row outside admission: which rows to
+`printenv NAME`). It also leaves out, for any dropped name, `ASSAY_*` included, a name the row
+binds itself, because the row then sees its own value and never an inherited one: every read is a
+non-empty default (`${NAME:-x}`, `${NAME:=x}`, `${NAME-x}`, `${NAME=x}`), or comes after the row's
+own `NAME=value` or `export NAME=value` at the start of a top-level command, or after a
+`${NAME:=x}` made in the row's own shell, or sits in a single-quoted script under a leading
+`NAME=value cmd`. With no such binding, a read is not the row's own: a bare read, an empty default
+(`${NAME:-}`), `${NAME:?}`, `${NAME:+x}`, a read before the assignment, or a read in the prefixed
+command's own arguments. An `$env:NAME` or `%NAME%` read never is. An assignment made in a
+subshell (`( )`, `$( )` or a backquote pair), a pipeline, after `||` or in the background binds
+nothing, whether written `NAME=value` or `${NAME:=x}`, and neither does a `${NAME:=x}` behind an
+escaped `$` in a child script. Quotes and `then`/`do`/`else` differ between the two forms.
+`NAME=value` binds nothing inside a quoted string, or after `then`, `do` or `else` on the same
+line. A double-quoted `"${NAME:=x}"` in the row's own shell does bind, one inside a single-quoted
+string binds only for reads in that same string, and `then : "${NAME:=x}"` binds. The rule reads
+the row's text, not the shell's parse or its control flow, so it can take an assignment the shell
+skips or does not keep as binding: for example one after `false &&`; one after a `)` inside `( )`
+or `$( )` that belongs to a `case` pattern or a comment; one inside a `$( )` in a double-quoted
+string that holds double quotes of its own; one in a `{ }` group or loop that is piped or
+backgrounded as a whole, in a pipeline continued on the next line, or in an `&&` list sent to the
+background; or a `${NAME:=x}` written in a comment. Such a row runs and sees the name unset.
+A row that reads a dropped variable some other way, or names it bare, runs and sees it unset. The note is not permission to run the row outside admission: which rows to
 amend, or which inputs to carry in, is the author's call.
+
+**Declared test-service names.** One exception puts a scrubbed value back, and only on the row
+that asks for it. A row whose `Env` cell is `service:<name>:<NAME>[,<NAME>…]` declares the
+`ASSAY_TEST_*` names it reads, for example `service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN`.
+After the scrub, the admitted run adds back the inherited value of each declared name, to that row
+alone. The add-back never covers a name under `ASSAY_TEST_DOCKER_` (a container-engine pointer
+that no row receives; `--lint` reports the declaration as a PROBLEM), any other `ASSAY_*` name, or
+a name the row does not declare. An untagged row that reads `$ASSAY_TEST_*` is still could-not-run
+with the note above. A `service:disposable-postgres` cell must declare `ASSAY_TEST_POSTGRES_DSN`.
+Before a declared value reaches the row, the run builds two things for it:
+
+- **A redaction set.** Every value the row receives is replaced by `[redacted NAME]`, by literal
+  match, in the row's captured output (so the output hash is taken over the redacted bytes), its
+  could-not-run reason, its witness note and the report verifyrun prints.
+- **An origin record.** The witness note names each received value's source, for example
+  `origin: ASSAY_TEST_POSTGRES_DSN=inherited`. It never holds the value.
+
+If either cannot be built, the row is could-not-check: never pass, and never its own fail. That
+happens when a value is shorter than 4 bytes (too short to replace without rewriting ordinary
+text), when a value appears in its own placeholder, when the cell declares a name twice, or when
+the inherited environment carries a name more than once. A declared name with no value, unset or
+empty, makes the row could-not-run with the note "the row's service tag declares NAME, but this
+run has no value for it". Redaction protects against an accidental echo only. A row that
+re-encodes a value (base64, split, reversed) gets it past the literal match, so redaction is never
+containment. The value also stays readable through the same-user routes listed below.
+
+**The disposable-PostgreSQL lane (`--service-lane witness-job`).** In the witness Job, the
+runner's `witness.sh` passes `--service-lane witness-job`. A row whose cell is
+`service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN` then gets a server started for it alone,
+not an inherited DSN. The flag is refused unless `--sandbox=container-netns` and
+`--admission-receipt` are also given. The lane starts a server only after the namespace helper's
+loopback-only check passed for that run; it never infers the namespace from a nested `unshare`
+that happens to work. For each tagged row, in order:
+
+- The server runs from a fresh `0700` directory inside the row's scratch, under a nested user
+  namespace (`unshare --user`, never `--net`) mapped to the image's `postgres` account. It listens
+  on `127.0.0.1` only, on a free port, and its socket directory is the same private directory.
+  `initdb` sets `scram-sha-256` for every connection. The bootstrap superuser's password is read
+  from a private file, which is removed before the server starts.
+- The row's role is created `LOGIN CREATEDB CREATEROLE NOSUPERUSER` with its own password, and
+  the run checks that the role is not a superuser before the row starts.
+- The row receives `ASSAY_TEST_POSTGRES_DSN` as a generated value. The origin record says
+  `ASSAY_TEST_POSTGRES_DSN=generated`, and a generated value takes precedence over an inherited one.
+  Both passwords are in the row's redaction set, under the labels `fixture role password` and
+  `bootstrap password`.
+- After the row finishes (pass, fail or timeout), the server is stopped (`pg_ctl -m immediate`),
+  the directory is removed, and the run confirms that no `postgres` process survives. Any
+  survivor is killed. A teardown the run cannot confirm withdraws the row's verdict: the row is
+  could-not-check. The next row does not start until teardown is complete.
+
+The witness note records the server version, the runner image digest and the teardown outcome
+(`service-lane: <version>; Container-Image <digest>; teardown confirmed`), and the Result cell
+carries `service-lane=witness-job`. Every step fails closed. A missing binary or account, a
+refused nested namespace, a failed `initdb`, a start or readiness failure, a server not on
+loopback, a `pg_hba.conf` line without a password method, or a role that comes back a superuser
+makes the row could-not-check, and no command from the row runs. Outside the Job lane (the host
+lane, or an admitted run without the flag), a `service:disposable-postgres` row that declares
+`ASSAY_TEST_POSTGRES_DSN` is could-not-check and does not run: it never receives an inherited DSN.
+Rows with other service tags keep the inherited add-back above.
 
 What a row can still reach today, because it runs as the invoking user:
 
@@ -384,7 +480,10 @@ actionable finding the base did not carry is reported as
 `PROBLEM: [notice-ratchet] new actionable finding on a changed brief, absent at the merge-base`
 and counts toward the exit code. One carried over from the base stays a NOTICE and is counted in
 the summary line `diff-lint: notice-ratchet: N new actionable notice(s) promoted to PROBLEM across
-M changed brief(s), K already at the base stay NOTICE`.
+M compared changed brief(s), K already at the base stay NOTICE`. A changed brief that was closed
+at the base is not compared finding by finding (see below), so it is left out of `M` and reported on
+its own line: `diff-lint: notice-ratchet: H changed brief(s) closed at the base not counted as
+compared`.
 
 **What is compared.** A single classifier turns each NOTICE into a structured finding: the rule,
 the repository-relative path, the Verify row number (or, for a brief-level finding, the
@@ -406,13 +505,20 @@ comparison is lenient by at most one instance. Second, the row number is the who
 and brackets included (`3 (DEREFERENCING)` is one row id): renumbering
 the rows of an edited brief makes carried debt read as new and reports it as a PROBLEM, which is
 stricter, not a bypass. An author who renumbers will see findings on rows they did not otherwise
-change. Third, a brief already closed (verified or done) at the merge-base is a historical record:
-without `--all` the lint reports its findings only as path-less `[historical-notices]` totals, and
-those totals are left as NOTICE like every other historical summary. An edit to such a record is
-therefore not compared finding by finding unless the run passes `--all`, which lists each finding
-and compares it. A brief closed on the branch itself is never historical and is always compared. The dot-root side fix in `normalizeDiffProblem` also changes one outcome: with the default
-`--root .`, a base-side PROBLEM whose line contains a dot used to miss its match and fire at full
-strength, and is now demoted to NOTICE as the `--diff-base` contract documents; no
+change. In a lint line the cell is written with `[` as `\x5b` and each backslash doubled, so a
+bracketed token in the cell (`1 [trivially-green]`) names its own row and is never read as the
+line's rule tag. Third, a brief already closed (verified or done) at the merge-base is a historical
+record: without `--all` the lint reports its findings only as path-less `[historical-notices]`
+totals, and those totals are left as NOTICE like every other historical summary. An edit to such a
+record is therefore not compared finding by finding unless the run passes `--all`, which lists each
+finding and compares it. A brief closed on the branch itself is never historical and is always
+compared. Under `--diff-base` the closed-at-base lookup reads that run's own merge-base; a plain
+`--lint` reads the merge-base with `origin/main`. If the lookup fails, nothing is treated as
+historical and every finding is listed. A brief file the branch adds is never historical, even when
+it reuses the stream and number of a closed record; a record renamed with only its slug changed is
+the same record. The dot-root side fix in `normalizeDiffProblem` also changes one outcome: with the
+default `--root .`, a base-side PROBLEM whose line contains a dot used to miss its match and fire at
+full strength, and is now demoted to NOTICE as the `--diff-base` contract documents; no
 diff-introduced PROBLEM gets weaker.
 
 **Actionable (family A and B of the public rule-family inventory in the statusgen README).**

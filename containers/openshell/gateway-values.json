@@ -1,0 +1,18 @@
+{
+  "gateway": {"image": {"digest": "sha256:bd9d96fe8c9dd178028e74a99f9212fc00098123bae238a25d340ad9426b646e"}},
+  "sandboxRuntime": {"image": {"digest": "sha256:bb4acf54be4389e49bd51da83d6dbbd2c37e4ef889fc8e5b961f57179b7a77ae"}},
+  "supervisor": {"image": {"digest": "sha256:32be028b0d174e7e2144d3c373ff7b377110f2ed6456c51a2fbd0d66f5365820"}},
+  "replicaCount": 1,
+  "service": {"type": "ClusterIP"},
+  "agentSandbox": {"preflight": {"enabled": true}},
+  "storageClass": {"preflight": {"enabled": true}},
+  "networkPolicy": {"enabled": true},
+  "grpcRoute": {"enabled": false},
+  "server": {
+    "telemetryEnabled": false,
+    "auth": {"allowUnauthenticatedUsers": false},
+    "disableTls": false,
+    "tls": {"enableMtls": true},
+    "drivers": {"kubernetes": {"workspaceMode": "shared", "allowDriverConfig": false}}
+  }
+}

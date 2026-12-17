@@ -115,7 +115,15 @@ func claimPage(refs []*plumbing.Reference, repo string, now time.Time, limit int
 // the host from the forge kind instead. Every failure — no loop identity, no forge, no
 // instance host, no token — is could-not-check (exit 6), never an anonymous attempt whose empty
 // answer could read as "no claims held".
+//
+// An empty repo slug is refused here, before any endpoint is built (#7921). Every read of the
+// claim namespace passes through this function, so a caller that forgets to resolve --repo is
+// told which flag is missing instead of receiving an endpoint error about the slug "".
 func claimListOpts(repo string) (gitcore.ListOpts, error) {
+	if strings.TrimSpace(repo) == "" {
+		return gitcore.ListOpts{}, deskkit.Refused(
+			"refused: no repo to list " + deskkit.DispatchClaimActiveRefsPrefix + "* on — pass --repo OWNER/NAME")
+	}
 	role, _, rerr := deskkit.SessionTokenRole("desksupervise")
 	if rerr != nil {
 		return gitcore.ListOpts{}, deskkit.Unverifiable(

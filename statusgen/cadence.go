@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -131,32 +132,36 @@ func neutralBrand() brandConfig {
 	return brandConfig{Wordmark: "", Bg: "#1a1a2e", Surface: "#16213e", Accent: "#3366FF"}
 }
 
-// loadBrandConfig reads docs/brand/brand.json. Absent or malformed → the neutral
-// fallback, never a panic and never a partial half-styled deck. Present fields
-// override the corresponding neutral default; empty fields keep it.
-func loadBrandConfig(root string) brandConfig {
-	b := neutralBrand()
-	raw, err := os.ReadFile(filepath.Join(root, "docs", "brand", "brand.json"))
-	if err != nil {
-		return b
+// CSS hex colors may use short or full RGB, with optional alpha in either form.
+var brandColorRE = regexp.MustCompile(`(?i)^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$`)
+
+// normalizeBrand keeps the wordmark and replaces only missing or invalid colors.
+// Apply it to both file-backed and directly constructed cadence views.
+func normalizeBrand(b brandConfig) brandConfig {
+	defaults := neutralBrand()
+	if !brandColorRE.MatchString(b.Bg) {
+		b.Bg = defaults.Bg
 	}
-	var got brandConfig
-	if err := json.Unmarshal(raw, &got); err != nil {
-		return b // malformed config → neutral fallback, no panic
+	if !brandColorRE.MatchString(b.Surface) {
+		b.Surface = defaults.Surface
 	}
-	if got.Wordmark != "" {
-		b.Wordmark = got.Wordmark
-	}
-	if got.Bg != "" {
-		b.Bg = got.Bg
-	}
-	if got.Surface != "" {
-		b.Surface = got.Surface
-	}
-	if got.Accent != "" {
-		b.Accent = got.Accent
+	if !brandColorRE.MatchString(b.Accent) {
+		b.Accent = defaults.Accent
 	}
 	return b
+}
+
+// loadBrandConfig uses the neutral brand for a missing or malformed file.
+func loadBrandConfig(root string) brandConfig {
+	raw, err := os.ReadFile(filepath.Join(root, "docs", "brand", "brand.json"))
+	if err != nil {
+		return neutralBrand()
+	}
+	var b brandConfig
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return neutralBrand()
+	}
+	return normalizeBrand(b)
 }
 
 // mappedThemes are the render-style selectors a stream README's optional

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,11 +15,7 @@ import (
 var issueLister func(number string) string
 
 func main() {
-	dryRun := flag.Bool("dry-run", false, "print prune/keep, delete nothing")
-	root := flag.String("root", ".", "repository root")
-	flag.Parse()
-
-	os.Exit(run(*root, *dryRun))
+	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr, cliEnv{lookupEnv: os.LookupEnv, sweep: sweepMain}))
 }
 
 func run(root string, dryRun bool) int {

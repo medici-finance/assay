@@ -69,7 +69,7 @@ func (c *Cell) loadDeskComms() (*deskCommsConfig, error) {
 	if path == "" {
 		return nil, nil
 	}
-	if c.Kind != "house" {
+	if !c.houseMechanics() {
 		return nil, fmt.Errorf("host comms requires a house cell")
 	}
 	if err := privateCommsFile(path); err != nil {
@@ -110,7 +110,7 @@ func (c *Cell) loadDeskComms() (*deskCommsConfig, error) {
 		return nil, err
 	}
 	for role, path := range cfg.SigningKeys {
-		if !valueIn(role, knownRoles) {
+		if !valueIn(normalizeRole(role), knownRoles) {
 			return nil, fmt.Errorf("comms config has unknown signing role %q", role)
 		}
 		if err := privateCommsFile(path); err != nil {

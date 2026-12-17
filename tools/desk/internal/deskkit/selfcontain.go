@@ -153,6 +153,13 @@ var (
 	// scheme's `//`) and a run after a letter or digit (a doubled separator inside a path).
 	reWinUsersPath = regexp.MustCompile(`(?i)\b[a-z]:[\\/]+users[\\/]+[\p{L}\p{N}_$][^\s"'` + "`" + `)\]>,;]*`)
 	reWinUNCPath   = regexp.MustCompile(`[\\/]{2,}[\p{L}\p{N}][\p{L}\p{N}._$-]+[\\/]+[\p{L}\p{N}_$][^\s"'` + "`" + `)\]>,;]*`)
+	// reRegexEscapeBody matches one backslash-delimited segment of a UNC-shaped match that is
+	// really a regex or string escape body (#7838): `x` and two hex digits, `u` and four, or
+	// `U` and eight, optionally trailed by the range or name punctuation a character class
+	// puts next to it (`x00-`). A JSON-escaped or Go-quoted character class holding a
+	// control-character range is a run of backslashes, one such body as "host" and the next
+	// as "share"; it names no machine.
+	reRegexEscapeBody = regexp.MustCompile(`^(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})[._$-]*$`)
 	// reWorktreeName matches a scratch worktree directory name written WITHOUT its leading
 	// path — `tracker-<item>` — which is how it most often reaches a body (a command line, a
 	// "my worktree is …" sentence). deskwt mints exactly this shape (cmd/deskwt).
@@ -443,6 +450,9 @@ func findAbsMachinePath(s string) []int {
 			if re == reWinUNCPath && loc[0] > 0 && notUNCLead(s[loc[0]-1]) {
 				continue
 			}
+			if re == reWinUNCPath && uncIsEscapeRun(s[loc[0]:loc[1]]) {
+				continue
+			}
 			if IsAbsFor("windows", s[loc[0]:loc[1]]) {
 				best = loc
 				break
@@ -490,6 +500,28 @@ func (worktreeNameFinder) FindAllStringIndex(s string, n int) [][]int {
 	return out
 }
 
+// uncIsEscapeRun reports whether a whole UNC-shaped match is a run of regex or string escapes
+// rather than a machine path: EVERY backslash-delimited segment — host, share and the rest of
+// the greedy tail — is an escape body (reRegexEscapeBody). A `/` separator stays inside its
+// segment and fails the anchored body pattern, so a forward-slash spelling never qualifies
+// (an escape is never written with `/`). Deciding on the host alone would exempt a real host
+// that happens to be named like one (`x86`, `x64`) and, because the scan resumes after the
+// whole match, would hide a real path the greedy tail ran on into; requiring every segment
+// leaves no machine name anywhere in a skipped span.
+func uncIsEscapeRun(m string) bool {
+	seen := false
+	for _, seg := range strings.Split(m, `\`) {
+		if seg == "" {
+			continue
+		}
+		if !reRegexEscapeBody.MatchString(seg) {
+			return false
+		}
+		seen = true
+	}
+	return seen
+}
+
 // notUNCLead reports whether the byte before a UNC-shaped separator run means the run is not
 // a UNC prefix: a `:` ends a URL scheme (`https://host/path`), and a letter or digit means
 // the run is a doubled separator inside a path (`dir//sub/file`).
@@ -501,7 +533,12 @@ func notUNCLead(c byte) bool {
 // category order, plus the notice lines. The outbound-write check (outbound.go) reads the
 // whole list, because whether a write may be overridden depends on whether ANY finding is
 // in a non-overridable category, not only on the first.
-func selfContainFindings(surface, s string, o SelfContainOpts) (findings []scFinding, notices []string) {
+func selfContainFindings(surface, s string, o SelfContainOpts) ([]scFinding, []string) {
+	priv, privShort := privateRepoNames(o.Repo)
+	return scanSelfContainment(surface, s, o, priv, privShort, WithheldIdentifiers())
+}
+
+func scanSelfContainment(surface, s string, o SelfContainOpts, priv, privShort map[string]bool, withheld []string) (findings []scFinding, notices []string) {
 	// The workpad marker line (workpad.go) is exempt from every
 	// category below by EXACT LINE match — see StripWorkpadMarkerLine's own comment. It is
 	// a fixed, content-free string with no slash, no `#N`, no path and no session/agent
@@ -509,7 +546,6 @@ func selfContainFindings(surface, s string, o SelfContainOpts) (findings []scFin
 	// rather than incidental, the same way bodycheck.go's scanSurface guarantees it for
 	// the credential scan.
 	s = StripWorkpadMarkerLine(s)
-	priv, privShort := privateRepoNames(o.Repo)
 	refuse := func(category, span, why string, at int, withheld bool) {
 		findings = append(findings, scFinding{
 			category: category, span: span, why: why, withheld: withheld, line: lineOf(s, at),
@@ -560,7 +596,8 @@ func selfContainFindings(surface, s string, o SelfContainOpts) (findings []scFin
 	// house repo, not only about the issue number hanging off it.
 	for _, idx := range reQualifiedRef.FindAllStringSubmatchIndex(s, -1) {
 		slug := strings.ToLower(s[idx[2]:idx[3]])
-		if !priv[slug] {
+		// A sentence-ending period can be absorbed into the repository name.
+		if !priv[slug] && !priv[strings.TrimRight(slug, ".")] {
 			continue
 		}
 		whole := s[idx[0]:idx[1]]
@@ -588,7 +625,6 @@ func selfContainFindings(surface, s string, o SelfContainOpts) (findings []scFin
 	// configured the key — in roster.env, where every other ASSAY_ value lives — looking for
 	// a typo in a file that was correct, rather than at the reader that was not consulting
 	// it. A could-not-check has to say where it looked.
-	withheld := WithheldIdentifiers()
 	if len(withheld) == 0 {
 		notices = append(notices, fmt.Sprintf(
 			"%s: withheld register identifiers NOT CHECKED — %s is not configured in roster.env "+
@@ -700,24 +736,30 @@ func bareRefNotices(surface, s string, hint int) []string {
 // the write-budget starvation #209/#1255 record.
 func privateRepoNames(self string) (slugs map[string]bool, shorts map[string]bool) {
 	slugs, shorts = map[string]bool{}, map[string]bool{}
-	selfLower := strings.ToLower(self)
 	_, selfName := splitRepo(self)
 	for repo, pol := range EffectiveConfig().Repos {
-		if pol.Visibility != VisibilityPrivate {
-			continue
-		}
-		if strings.EqualFold(repo, selfLower) {
-			continue
-		}
-		slugs[strings.ToLower(repo)] = true
-		if _, name := splitRepo(repo); name != "" && !strings.EqualFold(name, selfName) {
-			shorts[strings.ToLower(name)] = true
-			if lbl := RepoShortLabel(repo); lbl != "" && !strings.EqualFold(lbl, selfName) {
-				shorts[strings.ToLower(lbl)] = true
+		if pol.Visibility == VisibilityPrivate && addPrivateRepoNames(slugs, shorts, self, selfName, repo) {
+			if label := RepoShortLabel(repo); label != "" && !strings.EqualFold(label, selfName) {
+				shorts[strings.ToLower(label)] = true
 			}
 		}
 	}
 	return slugs, shorts
+}
+
+// addPrivateRepoNames records names shared by the desk and standalone scans.
+// The return value allows the desk to add an alias for the same repository.
+func addPrivateRepoNames(slugs, shorts map[string]bool, self, selfName, repo string) bool {
+	if strings.EqualFold(repo, self) {
+		return false
+	}
+	slugs[strings.ToLower(repo)] = true
+	_, name := splitRepo(repo)
+	if name == "" || strings.EqualFold(name, selfName) {
+		return false
+	}
+	shorts[strings.ToLower(name)] = true
+	return true
 }
 
 // containsToken reports whether lowered carries tok as a whole token — bounded on both

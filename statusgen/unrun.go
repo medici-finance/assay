@@ -464,8 +464,14 @@ var closedAtBase = func(root string, streams []*Stream) (set map[string]bool, ok
 	if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
 		return nil, false
 	}
-	base := mergeBaseExact(root, remoteMainRef)
-	if base == "" {
+	return closedAtCommit(root, streams, mergeBaseExact(root, remoteMainRef))
+}
+
+// closedAtCommit is closedAtBase's reading of the stream READMEs at one commit.
+// ok is false when root is not the top of a checkout or base is not a full
+// object id.
+func closedAtCommit(root string, streams []*Stream, base string) (set map[string]bool, ok bool) {
+	if _, err := os.Stat(filepath.Join(root, ".git")); err != nil || !isObjectID(base) {
 		return nil, false
 	}
 	set = map[string]bool{}

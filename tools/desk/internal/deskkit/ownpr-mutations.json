@@ -46,8 +46,8 @@
     {
       "name": "deskreply no longer enforces the own-PR guard",
       "file": "cmd/deskreply/deskreply.go",
-      "old": "\t); oerr != nil {\n\t\treturn oerr\n\t}\n\tac.head = view.HeadRefOid\n",
-      "new": "\t); false && oerr != nil {\n\t\treturn oerr\n\t}\n\tac.head = view.HeadRefOid\n"
+      "old": "\t); oerr != nil {\n\t\treturn oerr\n\t}\n\tac.head = view.HeadSHA\n",
+      "new": "\t); false && oerr != nil {\n\t\treturn oerr\n\t}\n\tac.head = view.HeadSHA\n"
     },
     {
       "name": "deskpr edit's detached-HEAD refusal (no --pr) loses its --pr N remedy (the create/update message again)",

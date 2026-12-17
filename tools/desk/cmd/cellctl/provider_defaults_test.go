@@ -68,19 +68,19 @@ func TestProviderDefaultsInitNeverOverwrites(t *testing.T) {
 
 func TestProviderDefaultsInheritanceAndCellExceptions(t *testing.T) {
 	f := catalogFixture(t)
-	r := f.dryRunDesk(t, "pr-review-desk")
+	r := f.dryRunDesk(t, "review-desk")
 	if r.code != 0 || !strings.Contains(r.stdout, "model=claude-opus-5-5[1m]") || !strings.Contains(r.stdout, "effort=high") {
 		t.Fatalf("initial default: %+v", r)
 	}
 	// The cell overrides one desk's effort, and selects a different provider for its worker.
 	writeCatalogJSON(t, filepath.Join(f.cellDir, "providers.json"), map[string]any{
 		"roles":     map[string]string{"worker-desk": "glm"},
-		"providers": map[string]any{"anthropic": map[string]any{"desks": map[string]any{"pr-review-desk": map[string]string{"effort": "xhigh"}}}},
+		"providers": map[string]any{"anthropic": map[string]any{"desks": map[string]any{"review-desk": map[string]string{"effort": "xhigh"}}}},
 	})
 	mutateCatalog(t, filepath.Join(f.cellsRoot, "providers.json"), func(m map[string]any) {
 		m["providers"].(map[string]any)["anthropic"].(map[string]any)["tiers"].(map[string]any)["strong"].(map[string]any)["model"] = "claude-opus-4-8-revised[1m]"
 	})
-	r = f.dryRunDesk(t, "pr-review-desk")
+	r = f.dryRunDesk(t, "review-desk")
 	if r.code != 0 || !strings.Contains(r.stdout, "model=claude-opus-4-8-revised[1m]") || !strings.Contains(r.stdout, "effort=xhigh") || !strings.Contains(r.stdout, " + ") {
 		t.Fatalf("inherited model + local effort: %+v", r)
 	}
@@ -97,7 +97,7 @@ func TestProviderDefaultsInheritanceAndCellExceptions(t *testing.T) {
 		t.Fatalf("explicit provider wins: %+v", r)
 	}
 	r = f.run(t, nil, "show", "example")
-	if r.code != 0 || !strings.Contains(r.stdout, "model pr-review-desk=claude-opus-4-8-revised[1m] provider=anthropic harness=claude effort=xhigh") {
+	if r.code != 0 || !strings.Contains(r.stdout, "model review-desk=claude-opus-4-8-revised[1m] provider=anthropic harness=claude effort=xhigh") {
 		t.Fatalf("show disagrees: %+v", r)
 	}
 }
@@ -111,7 +111,7 @@ func TestProviderDefaultsLegacyPolicyWins(t *testing.T) {
 	if r.code != 0 {
 		t.Fatal(r.stderr)
 	}
-	r = f.dryRunDesk(t, "pr-review-desk")
+	r = f.dryRunDesk(t, "review-desk")
 	if r.code != 0 || !strings.Contains(r.stdout, "model=claude-opus-4-8[1m]") {
 		t.Fatalf("legacy policy: %+v", r)
 	}
@@ -119,7 +119,7 @@ func TestProviderDefaultsLegacyPolicyWins(t *testing.T) {
 
 func TestProviderDefaultsRefuseInvalidOverrides(t *testing.T) {
 	for _, tc := range []struct{ name, patch, want string }{
-		{"unknown field", `{"providers":{"anthropic":{"desks":{"pr-review-desk":{"efort":"high"}}}}}`, "unknown field"},
+		{"unknown field", `{"providers":{"anthropic":{"desks":{"review-desk":{"efort":"high"}}}}}`, "unknown field"},
 		{"unsupported effort", `{"providers":{"kimi":{"desks":{"worker-desk":{"effort":"medium"}}}}}`, "unsupported desk effort"},
 		{"banned model", `{"providers":{"anthropic":{"tiers":{"strong":{"model":"claude-opus-5"}}}}}`, "denied model"},
 		{"unknown role", `{"roles":{"work-desk":"glm"}}`, "unknown role"},
@@ -144,7 +144,7 @@ func TestProviderDefaultsCannotRemoveSharedDeny(t *testing.T) {
 	f := catalogFixture(t)
 	mutateCatalog(t, filepath.Join(f.cellsRoot, "providers.json"), func(m map[string]any) { m["deny"] = []string{"*opus-5*", "forbidden-model"} })
 	writeCatalogJSON(t, filepath.Join(f.cellDir, "providers.json"), map[string]any{"deny": []string{}, "providers": map[string]any{"anthropic": map[string]any{"tiers": map[string]any{"strong": map[string]string{"model": "forbidden-model"}}}}})
-	r := f.dryRunDesk(t, "pr-review-desk")
+	r := f.dryRunDesk(t, "review-desk")
 	if r.code == 0 || !strings.Contains(r.stderr, "denied model") {
 		t.Fatalf("shared deny lost: %+v", r)
 	}
@@ -205,7 +205,7 @@ printf 'BASE_URL=%s\n' "${ANTHROPIC_BASE_URL-}"
 
 func TestProviderDefaultsBuiltBinaryLaunch(t *testing.T) {
 	for _, tc := range []struct{ provider, role, model, fable, opus, sonnet, haiku, effort, base string }{
-		{"anthropic", "pr-review-desk", "claude-opus-5-5[1m]", "claude-fable-5-1", "claude-opus-5-5[1m]", "claude-sonnet-5", "claude-sonnet-5", "high", "https://api.anthropic.com"},
+		{"anthropic", "review-desk", "claude-opus-5-5[1m]", "claude-fable-5-1", "claude-opus-5-5[1m]", "claude-sonnet-5", "claude-sonnet-5", "high", "https://api.anthropic.com"},
 		{"glm", "worker-desk", "glm-5.3-flash[1m]", "glm-5.3[1m]", "glm-5.3[1m]", "glm-5.3-flash[1m]", "glm-5.3-flash[1m]", "high", "https://api.z.ai/api/anthropic"},
 		{"kimi", "verify-desk", "k3-256k", "k3[1m]", "k3-256k", "k3-256k", "k3[1m]", "high", "https://api.kimi.com/coding"},
 	} {
@@ -248,7 +248,7 @@ func TestProviderDefaultsAutoCompactCellEnv(t *testing.T) {
 			if err := os.WriteFile(path, append(raw, []byte(tc.line)...), 0600); err != nil {
 				t.Fatal(err)
 			}
-			r := f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "example", "pr-review-desk", "--provider", "anthropic")
+			r := f.run(t, []string{"CELLCTL_DESKWT=0"}, "desk", "example", "review-desk", "--provider", "anthropic")
 			if r.code != 0 {
 				t.Fatalf("launch: %+v", r)
 			}
@@ -278,14 +278,14 @@ func TestProviderDefaultsSharedAcrossCells(t *testing.T) {
 	})
 	for cell, model := range map[string]string{"example": "claude-opus-4-8-cell[1m]", "other": "claude-opus-4-8-shared[1m]"} {
 		r := f.run(t, nil, "show", cell)
-		if r.code != 0 || !strings.Contains(r.stdout, "model pr-review-desk="+model) {
+		if r.code != 0 || !strings.Contains(r.stdout, "model review-desk="+model) {
 			t.Fatalf("%s: %+v", cell, r)
 		}
 	}
 	if err := os.Remove(filepath.Join(f.cellDir, "providers.json")); err != nil {
 		t.Fatal(err)
 	}
-	r := f.dryRunDesk(t, "pr-review-desk")
+	r := f.dryRunDesk(t, "review-desk")
 	if r.code != 0 || !strings.Contains(r.stdout, "model=claude-opus-4-8-shared[1m]") {
 		t.Fatalf("inheritance not restored: %+v", r)
 	}

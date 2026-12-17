@@ -112,8 +112,8 @@
     {
       "name": "move `mergeable` back behind the paginated model-floor read (the cost-ordering undone; the pinned condition list must catch it)",
       "file": "cmd/deskflip/flip.go",
-      "old": "\tcondPROpenDraft,\n\tcondMergeable,\n\tcondReviewerApproved,",
-      "new": "\tcondPROpenDraft,\n\tcondReviewerApproved,\n\tcondMergeable,"
+      "old": "\tcondPROpenDraft,\n\tcondHoldUntil,\n\tcondMergeable,\n\tcondReviewerApproved,",
+      "new": "\tcondPROpenDraft,\n\tcondHoldUntil,\n\tcondReviewerApproved,\n\tcondMergeable,"
     },
     {
       "name": "make the shared rollup reader re-read the forge on every call (the de-duplication undone)",
@@ -228,6 +228,24 @@
       "file": "cmd/deskflip/flip.go",
       "old": "\t\tif err := checkReviewerApproved(reviewerLogin, grantReviews, head, liveBodyRead{Body: pr.Body, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {",
       "new": "\t\tif err := checkReviewerApproved(reviewerLogin, reviews, head, liveBodyRead{Body: pr.Body, EditedAt: bodyEditedAt}, o.pr, runsAtHead); err != nil {"
+    },
+    {
+      "name": "#7096: deskflip passes no fresh merge-requirement read to the not-reverted condition (a revert whose cause cleared holds the head forever — reddens TestReflipRecordedCauseCleared and TestReflipLegacyMarker)",
+      "file": "cmd/deskflip/flip.go",
+      "old": "reason, held := deskkit.NotRevertedHold(comments, o.pr, head, short(head), reread)",
+      "new": "reason, held := deskkit.NotRevertedHold(comments, o.pr, head, short(head), nil); _ = reread"
+    },
+    {
+      "name": "hold-until: an unmerged named pull lifts the hold (#8391)",
+      "file": "internal/deskkit/holduntil.go",
+      "old": "\t\tif !p.Merged && p.MergedAt == \"\" {",
+      "new": "\t\tif false {"
+    },
+    {
+      "name": "hold-until: skip the head-stable re-read, so a hold added during the checks flips (#8391)",
+      "file": "cmd/deskflip/flip.go",
+      "old": "\tif err := deskkit.HoldUntilGate(body2, fr, fg); err != nil {\n\t\treturn err\n\t}\n",
+      "new": "\t_ = body2\n"
     }
   ]
 }

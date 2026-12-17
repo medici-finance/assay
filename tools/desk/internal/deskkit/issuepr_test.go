@@ -110,3 +110,29 @@ func TestDispatchPlaceholderSource(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// regression: #7922
+// TestPlaceholderCarriesUnadmitted: reading carriage never applies the dispatch scope check.
+func TestPlaceholderCarriesUnadmitted(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "docs", "streams", "issue-loop")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	withRoster(t, map[string]string{"ASSAY_ALLOWED_REPOS": "example-org/target:ci:public"})
+	ph := "---\nschema: placeholder-v1\nbrief: issue-loop/other-issue-9\nissue: 9\nrepo: example-other/unlisted\n---\n"
+	if err := os.WriteFile(filepath.Join(dir, "other-issue-9.md"), []byte(ph), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := "issue-loop/other-issue-9"
+	if _, err := DispatchPlaceholder(root, "example-org/tracking", id); err == nil || !strings.Contains(err.Error(), "admitted scope") {
+		t.Fatalf("dispatch admitted an unlisted source repo: %v", err)
+	}
+	issue, err := PlaceholderCarries(root, id)
+	if err != nil || issue.Repo != "example-other/unlisted" || issue.Number != 9 {
+		t.Fatalf("carriage = %+v %v", issue, err)
+	}
+	if _, err := PlaceholderCarries(root, "issue-loop/missing-issue-9"); err == nil {
+		t.Fatal("unreadable placeholder read as carrying nothing")
+	}
+}

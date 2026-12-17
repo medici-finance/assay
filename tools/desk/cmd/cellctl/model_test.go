@@ -161,7 +161,7 @@ func TestRoleTier(t *testing.T) {
 	if roleTier("the-desk") != "top" {
 		t.Error("the-desk resolves at the TOP tier")
 	}
-	for _, r := range []string{"worker-desk", "verify-desk", "intake-desk", "pr-review-desk"} {
+	for _, r := range []string{"worker-desk", "verify-desk", "intake-desk", "review-desk"} {
 		if roleTier(r) != "mid" {
 			t.Errorf("%s resolves at MID", r)
 		}

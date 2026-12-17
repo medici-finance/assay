@@ -154,9 +154,11 @@ package main
 // TestApprovalOnlyViaCandidateGate pins that approvalAtHead has no other caller.
 
 import (
+	"github.com/medici-finance/assay/statusgen/evaluation"
 	"github.com/medici-finance/assay/statusgen/workref/trailers"
 
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -440,6 +442,11 @@ type prShape struct {
 	// side branch may never have reached it.
 	BaseRef       string
 	DefaultBranch string
+	// MergeCommit and HeadCommit come from the same response as the PR body.
+	// The delivery-binding planner checks both against separate observations.
+	MergeCommit string
+	HeadCommit  string
+	CommitCount int
 	// Patches maps a changed path to its unified-diff patch as the forge
 	// reports it. A path with no entry had no patch reported (GitHub omits one
 	// for a binary or very large diff), and evidenceOnlyReason then judges the
@@ -450,6 +457,12 @@ type prShape struct {
 	// against. A missing entry is unknown, never Evidence-only.
 	Heads map[string]string
 }
+
+// offDefaultBranch reports whether the PR merged into a base other than the
+// repository's default branch. Both done-path resolvers walk past such a PR
+// (F1 on #1868, #8886); the reconcile's pull-list readers apply the same rule
+// through ghPull.defaultBranchMerge.
+func (s prShape) offDefaultBranch() bool { return s.BaseRef != s.DefaultBranch }
 
 // bulkMigrationDocsPrefix is the path prefix a brief-migration/reformat PR's
 // entire diff stays inside. A PR with at least one file OUTSIDE this prefix
@@ -639,7 +652,10 @@ func decideModelFlip(root string, s *Stream, path string, briefID string, eviden
 		return res
 	}
 
-	rel, err := filepath.Rel(root, path)
+	// Compare absolute forms: a root and a path of different relativity (an
+	// absolute repository top with a path under a relative --root) make
+	// filepath.Rel fail, and the raw path is then the wrong pathspec (#8647).
+	rel, err := filepath.Rel(absOrSelf(root), absOrSelf(path))
 	if err != nil {
 		rel = path
 	}
@@ -727,6 +743,14 @@ func walkBriefHistory(res modelFlipResult, commits []string, rel, repo string, s
 			cand.Outcome = flipUnchecked
 			cand.Reason = fmt.Sprintf("could not read the diff shape of PR #%d: %v", n, g.shapeErr)
 			return withWalked(cand, walked)
+		}
+		if g.shape.offDefaultBranch() {
+			// The same side-branch rule resolver 1 applies (#8886): a commit on
+			// the default branch can belong to a stacked PR that merged into
+			// another base; that PR's merge is not the delivery.
+			walked = append(walked, fmt.Sprintf("#%d (merged into %q, not the default branch %q — not a delivery)",
+				n, g.shape.BaseRef, g.shape.DefaultBranch))
+			continue
 		}
 		verdict, why := attributeCandidate(g.shape, res.Brief)
 		if verdict == candidateCredit && !tr.files.overlaps(g.shape) {
@@ -867,7 +891,7 @@ func resolveByTrailer(res modelFlipResult, repo string, bfiles briefFiles, src m
 			t.stop = &stop
 			return t
 		}
-		if g.shape.BaseRef != g.shape.DefaultBranch {
+		if g.shape.offDefaultBranch() {
 			// Merged into a side branch: its code may never have reached the
 			// default branch, so it is not a delivery (F1 on #1868).
 			t.notes = append(t.notes, fmt.Sprintf("#%d (merged into %q, not the default branch %q — not a delivery)",
@@ -1143,6 +1167,18 @@ func autoFlipModel(root string, streams []*Stream, src modelFlipSource, rev revi
 				continue
 			}
 
+			// The landing-identity binding (review S20, prerequisite 1): a row
+			// whose Evidence carries a read-set token may be released by its
+			// recorded read set, so the run must be the bound verifier's or a
+			// roster human's, judged by the same flipProvenance the reconcile
+			// fold and verifyflip run, before any fetch.
+			if evidenceCarriesReadSet(bf.Evidence) {
+				if refused := autoFlipProvenance(path, bf.Brief, bf.Evidence, cvg); refused != nil { // briefid:raw the result's label only, as on every result here
+					results = append(results, *refused)
+					continue
+				}
+			}
+
 			res := decideModelFlip(root, s, path, bf.Brief, bf.Evidence, // briefid:raw label + attributeCandidate, which reduces it via canonicalBriefKey
 				briefFilesOf(bf), src, rev)
 			if res.Outcome != flipDone {
@@ -1183,6 +1219,41 @@ func autoFlipModel(root string, streams []*Stream, src modelFlipSource, rev revi
 		}
 	}
 	return results, nil
+}
+
+// evidenceCarriesReadSet reports whether an Evidence section holds a
+// `(reads sha256:<64 hex>)` read-set token anywhere.
+func evidenceCarriesReadSet(evidence string) bool {
+	const open = "(reads sha256:"
+	for rest := evidence; ; {
+		i := strings.Index(rest, open)
+		if i < 0 {
+			return false
+		}
+		if d, _, ok := evaluation.ReadSetToken(rest[i:]); ok && d != "" {
+			return true
+		}
+		rest = rest[i+len(open):]
+	}
+}
+
+// autoFlipProvenance is the landing-identity binding for one candidate:
+// the latest PASS run coverage credits, and flipProvenance over it. It
+// returns nil when the run is bound, a refusal when flipProvenance refuses
+// it, and a could-not-check when either read could not run.
+func autoFlipProvenance(path, brief, evidence string, cvg Coverage) *modelFlipResult {
+	p, err := latestCoveragePass(evidence, cvg)
+	if err == nil {
+		err = flipProvenance(path, evidence, p.Marks, p.RunStart)
+	}
+	if err == nil {
+		return nil
+	}
+	var r *flipRefusal
+	if errors.As(err, &r) {
+		return &modelFlipResult{Brief: brief, Outcome: flipRefused, Reason: "the read-set row's landing is not bound: " + err.Error()}
+	}
+	return &modelFlipResult{Brief: brief, Outcome: flipUnchecked, Reason: "could-not-check provenance: " + err.Error()}
 }
 
 // ---- the live source ---------------------------------------------------------------
@@ -1335,6 +1406,8 @@ func (g ghModelFlipSource) prBranchCommits(repo string, n int) ([]string, error)
 type ghPRSummaryJSON struct {
 	Body         string `json:"body"`
 	ChangedFiles int    `json:"changed_files"`
+	MergeCommit  string `json:"merge_commit_sha"`
+	CommitCount  int    `json:"commits"`
 	User         struct {
 		Login string `json:"login"`
 	} `json:"user"`
@@ -1393,6 +1466,9 @@ func (g ghModelFlipSource) PRShape(repo string, pr int) (prShape, error) {
 		return prShape{}, err
 	}
 	shape.Author = v.User.Login
+	shape.MergeCommit = v.MergeCommit
+	shape.HeadCommit = v.Head.SHA
+	shape.CommitCount = v.CommitCount
 	shape.RenamedFrom = renamedFrom
 	shape.Patches = patches
 	if shape.BaseRef, shape.DefaultBranch, err = summaryBase(pr, v); err != nil {

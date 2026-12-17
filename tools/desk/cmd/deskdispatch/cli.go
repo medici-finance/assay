@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -34,14 +36,14 @@ func modeArgs(args []string) (string, []string) {
 	}
 	if i < len(args) {
 		switch args[i] {
-		case "--stamp-only", "--check-verifier", "--attest-verifier":
+		case "--stamp-only", "--check-verifier", "--attest-verifier", "--stage-npm", "--signal-gate":
 			mode = args[i]
 			out := append([]string{}, args[:i]...)
 			return mode, append(out, args[i+1:]...)
 		case "help":
 			if i+1 < len(args) {
 				switch args[i+1] {
-				case "--stamp-only", "--check-verifier", "--attest-verifier":
+				case "--stamp-only", "--check-verifier", "--attest-verifier", "--stage-npm", "--signal-gate":
 					mode = args[i+1]
 					out := append([]string{}, args[:i+1]...)
 					return mode, append(out, args[i+2:]...)
@@ -66,6 +68,20 @@ func dispatchBindings(mode string) []cli.Binding {
 	switch mode {
 	case "--check-verifier", "--attest-verifier":
 		return append(common, str("root", "", "existing detached verifier worktree (required)"), str("brief", "", "source brief (required for --check-verifier)"), boolean("dry-run", "validate arguments without mutation"))
+	case "--stage-npm":
+		return append(common, str("root", "", "existing detached verifier worktree (required)"), str("brief", "", "source brief (default: the run's attested brief)"),
+			str("package", "", "home-relative directory holding package.json and package-lock.json (required)"),
+			str("cache", "", "npm cache filled before the run, an existing directory outside the home (required)"),
+			boolean("build", "also run the package's own build script, staging its dist directory"), boolean("dry-run", "validate arguments without mutation"))
+	case "--signal-gate":
+		return append(common, str("root", "", "repository root holding spec/workflow-patterns/ (required)"),
+			str("pattern", "", "pattern NAME, read from <root>/spec/workflow-patterns/<NAME>-v1.yaml (required)"),
+			str("class", "", "signal class id of the run (required)"), str("trigger", "", "trigger that started the run: schedule|push (required)"),
+			str("ref", "", "ref the run was started on; read only for push (required)"), str("node", "", "node about to run (required)"),
+			str("pattern-sha256", "", "expected sha256 of the pattern file, from outside any root the run can write"),
+			str("culprit-class", "", "culprit class from a bound classifier; only exactly mechanical selects mechanical-exit"),
+			str("liveness", "", "liveness state observed for this node: live|dead"), str("liveness-source", "", "source the liveness result was observed for"),
+			boolean("json", "print the verdict record as JSON"))
 	case "--stamp-only":
 		return append(common, str("repo", "", "target owner/repo (required)"), integer("pr", "already-open change number (required)"), str("model", "", "exact model selected by the dispatcher (required)"), str("tier", "", "selected execution tier (required)"), str("kit", "worker", "original dispatch kit"), integer("attestation", "worker pre-work attestation record (also read from the change)"), boolean("dry-run", "read and report without mutation"))
 	default:
@@ -75,14 +91,18 @@ func dispatchBindings(mode string) []cli.Binding {
 			str("claim-root", "", "checkout carrying consumer scripts (default: --root); claims land in --repo, except a cross-repo verifier's, which land in this checkout's origin"),
 			str("model", "", "exact model selected by the dispatcher"), str("branch", "", "fresh branch, or verified resume source branch"),
 			str("observation", "", "advisory review observation file (review kit only)"),
-			str("brief", "", "item specification path"), boolean("gate-human", "ensure the human decision issue exists"),
+			str("brief", "", "item specification path (for a brief key, the file must declare the same brief ID)"), boolean("gate-human", "ensure the human decision issue exists"),
 			integer("pr", "already-open change to resume"), str("prompt-file", "", "caller task path (never written); emit to a new .emitted.md sibling"),
 			boolean("quiet", "suppress per-step OK lines"), boolean("dry-run", "print the plan and prompt; touch nothing"),
 			str("worktree", "", "operator-stated existing home, with --dry-run only"), boolean("rework", "follow up a merged delivery on a new branch"),
 			boolean("attest-worker", "fresh worker: create, stamp, close and read back pre-work attestation"),
 			boolean("cross-repo", "brief homed in tracking repo; deliverable in --repo with Cross-repo-brief trailer"),
+			integer("target-change", "verifier kit only: unmerged change whose head the run is admitted at (with --target-head; opted-in repos only)"),
+			str("target-head", "", "verifier kit only: exact 40-hex head of --target-change the reviewer App approved; a moved head voids the run"),
 			str("context-snapshot", "", "statusgen context snapshot DIR; recheck --context-receipt before the claim"),
 			str("context-receipt", "", "context-handoff receipt the brief was authored against (with --context-snapshot)"),
+			str("openshell-proof", "", "supplemental OpenShell observation file for the enrolled worker brief (with --openshell-bundle-sha256)"),
+			str("openshell-bundle-sha256", "", "operator-supplied bundle digest to compare with --openshell-proof"),
 			str(deskkit.ScanOverrideFlag, "", deskkit.OutboundOverrideHelp), boolean("kits", "list embedded prompt kits and exit"))
 	}
 }
@@ -96,9 +116,12 @@ func newDispatchCLI(mode string, env dispatchCLI) *cobra.Command {
 	}
 	root := cli.NewRoot(use, short)
 	root.Long = short + "\n\nExecution retains domain custody, claims, worktree isolation and rollback.\n" +
-		"Modes: --stamp-only, --check-verifier, --attest-verifier. Request each mode's --help.\n" +
+		"Modes: --stamp-only, --check-verifier, --attest-verifier, --stage-npm, --signal-gate. Request each mode's --help.\n" +
 		"Dispatch steps: " + strings.Join(dispatchSteps, ", ") + ".\n" +
 		"Operational reference: docs/desk-tools/deskdispatch.md"
+	if mode == "" || mode == "--check-verifier" || mode == "--attest-verifier" {
+		root.Long += "\n\n" + verifierTargetHelp
+	}
 	set := cli.Declare(root, dispatchBindings(mode)...)
 	if mode == "" {
 		root.Long += "\nAfter an explicit reclaim of an unlaunched lease, run " +
@@ -147,6 +170,25 @@ func newDispatchCLI(mode string, env dispatchCLI) *cobra.Command {
 				return err
 			}
 		}
+		if mode == "--signal-gate" {
+			// Every required flag must be given, even with an empty value; a missing one is a
+			// usage error with no verdict, so only an admit can exit 0 (parseDispatchCLI makes help
+			// and version exit nonzero in this mode).
+			for _, k := range signalGateRequired {
+				if v.Source(k) != cli.Flag {
+					return &deskkit.DeskError{Code: cli.ExitUsage, Msg: "deskdispatch --signal-gate requires --" + k}
+				}
+			}
+			o := dispatchOpts{root: v.String("root"), signal: signalGateOpts{
+				pattern: v.String("pattern"), expectedSHA256: v.String("pattern-sha256"), json: v.Bool("json"), out: cmd.OutOrStdout(),
+				run: deskkit.SignalRun{
+					Class: v.String("class"), Node: v.String("node"), CulpritClass: v.String("culprit-class"),
+					Origin:   deskkit.SignalOrigin{Trigger: v.String("trigger"), Ref: v.String("ref")},
+					Liveness: deskkit.SignalLiveness{Source: v.String("liveness-source"), State: v.String("liveness")},
+				},
+			}}
+			return env.handle(mode, o, "")
+		}
 		o := dispatchOpts{dryRun: v.Bool("dry-run")}
 		o.performance, _ = cli.PerformanceContext(cmd)
 		o.measurement = env.measurement
@@ -158,6 +200,10 @@ func newDispatchCLI(mode string, env dispatchCLI) *cobra.Command {
 		override := ""
 		switch mode {
 		case "--check-verifier", "--attest-verifier":
+		case "--stage-npm":
+			o.npmPackage = v.String("package")
+			o.npmCache = v.String("cache")
+			o.npmBuild = v.Bool("build")
 		case "--stamp-only":
 			o.stampOnly = true
 			o.repo = v.String("repo")
@@ -183,8 +229,13 @@ func newDispatchCLI(mode string, env dispatchCLI) *cobra.Command {
 			o.rework = v.Bool("rework")
 			o.attestWorker = v.Bool("attest-worker")
 			o.crossRepo = v.Bool("cross-repo")
+			o.targetChange = v.Int("target-change")
+			o.targetHead = v.String("target-head")
 			o.contextSnapshot = v.String("context-snapshot")
 			o.contextReceipt = v.String("context-receipt")
+			o.openShellProof = v.String("openshell-proof")
+			o.openShellBundle = v.String("openshell-bundle-sha256")
+			o.openShellRequested = v.Source("openshell-proof") == cli.Flag || v.Source("openshell-bundle-sha256") == cli.Flag
 			override = v.String(deskkit.ScanOverrideFlag)
 		}
 		return env.handle(mode, o, override)
@@ -198,9 +249,54 @@ func executeMode(mode string, o dispatchOpts, override string) error {
 		return executeStampOnly(o)
 	case "--check-verifier", "--attest-verifier":
 		return executeVerifier(mode, o)
+	case "--stage-npm":
+		return executeStageNpm(o)
+	case "--signal-gate":
+		return executeSignalGate(o)
 	default:
 		return executeDispatch(o, override)
 	}
+}
+
+// signalGateRequired are --signal-gate's required flags. --pattern-sha256 is not among them: its
+// absence is a verdict (refuse, pattern-revision), not a usage error.
+var signalGateRequired = []string{"root", "pattern", "class", "trigger", "ref", "node"}
+
+// signalGateOpts is --signal-gate's input: the pattern it reads and the run it decides.
+type signalGateOpts struct {
+	pattern        string
+	expectedSHA256 string
+	run            deskkit.SignalRun
+	json           bool
+	out            io.Writer
+}
+
+// executeSignalGate decides one node of a signal-pattern run (deskkit.SignalGateNamed) and maps the
+// verdict to the exit contract: ExitOK on admit, ExitRefused on refuse, ExitUnverifiable on hold.
+// Exit 0 is the only proceed, and only an admit exits 0: help, -h, --help and --version evaluate
+// nothing and exit nonzero in this mode (parseDispatchCLI).
+func executeSignalGate(o dispatchOpts) error {
+	v := deskkit.SignalGateNamed(o.root, o.signal.pattern, o.signal.expectedSHA256, o.signal.run)
+	out := o.signal.out
+	if out == nil {
+		out = os.Stdout
+	}
+	var err error
+	if o.signal.json {
+		b, merr := json.Marshal(v)
+		if merr != nil {
+			return deskkit.Unverifiable("signal gate: cannot encode the verdict", merr)
+		}
+		_, err = fmt.Fprintln(out, string(b))
+	} else {
+		_, err = fmt.Fprintf(out, "signal-gate: %s reason=%s pattern=%s version=%d digest=%s class=%s trigger=%s ref=%s node=%s exit=%s\n",
+			v.Verdict, v.Reason, v.Pattern, v.Version, v.Digest, v.Class, v.Origin.Trigger, v.Origin.Ref, v.Node, v.Exit)
+	}
+	if err != nil {
+		// A caller that cannot read the record holds, even on an admit.
+		return deskkit.Unverifiable("signal gate: cannot write the verdict record", err)
+	}
+	return v.Err()
 }
 
 func cliVersion() string {
@@ -210,10 +306,29 @@ func cliVersion() string {
 
 func parseDispatchCLI(args []string, env dispatchCLI, streams cli.IO) int {
 	mode, args := modeArgs(args)
-	return cli.Run(func() *cobra.Command { return newDispatchCLI(mode, env) }, args, cli.Options{
+	evaluated := false
+	if mode == "--signal-gate" && env.handle != nil {
+		handle := env.handle
+		env.handle = func(m string, o dispatchOpts, override string) error {
+			evaluated = true
+			return handle(m, o, override)
+		}
+	}
+	code := cli.Run(func() *cobra.Command { return newDispatchCLI(mode, env) }, args, cli.Options{
 		Performance: env.performance, IO: streams, Version: cliVersion(), VersionTemplate: "{{.Version}}\n", GoFlagCompat: true,
 		ExitCode: func(err error) int { deskkit.ReportError(streams.Err, err); return deskkit.ExitCodeOf(err) },
 	})
+	// In --signal-gate mode exit 0 means admit and nothing else. A run that exits 0 without
+	// evaluating the gate (help, -h, --help, --version, or any other shared-layer path that
+	// returns before the mode runs) is a usage error with no verdict record. Other modes keep
+	// the shared layer's exit 0 for help and version.
+	if mode == "--signal-gate" && code == 0 && !evaluated {
+		if streams.Err != nil {
+			_, _ = fmt.Fprintln(streams.Err, "deskdispatch --signal-gate: no gate evaluation ran, so this exit is not a verdict (help and version exit nonzero in this mode)")
+		}
+		return cli.ExitUsage
+	}
+	return code
 }
 
 // Compatibility entrypoints used by existing direct-domain regression tests. They

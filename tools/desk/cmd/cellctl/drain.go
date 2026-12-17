@@ -46,7 +46,9 @@ func lifecycleTargets(roles []string) []string {
 }
 
 func checkRoles(verb string, roles []string) {
-	for _, r := range roles {
+	for i, r := range roles {
+		r = normalizeRole(r)
+		roles[i] = r
 		if !valueIn(r, knownRoles) {
 			die("%s: unknown role %q (one of: %s)", verb, r, strings.Join(knownRoles, " "))
 		}

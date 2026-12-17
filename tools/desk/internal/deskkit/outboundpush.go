@@ -116,12 +116,10 @@ func OutboundCheckPush(p OutboundPush) error {
 			fields = append(fields, OutboundField{Name: "path", Text: fa.Path})
 		}
 		fields = append(fields, OutboundField{Name: fa.Path, Text: fa.Text})
-		// A brief file's full head-side content is the evidence the session-id arm's one
-		// exemption needs (#2022, briefIDExemptLine): the added lines alone cannot show a line
-		// sits inside the frontmatter. Read for brief paths only. A read that fails leaves
-		// no entry, which means no exemption — the refusal stands, so could-not-read never
-		// narrows the scan.
-		if isBriefPath(fa.Path) {
+		// Brief IDs need their original frontmatter (#2022). A known release
+		// checksum needs its adjacent URL in the head blob (#4284). Missing
+		// original bytes leave either admission closed.
+		if isBriefPath(fa.Path) || mayContainReleasePin(fa.Text) {
 			if src, rerr := repo.FileAt(p.Head, fa.Path); rerr == nil {
 				sources[fa.Path] = src
 			}
@@ -303,6 +301,9 @@ type DiffLineRef struct {
 	Path     string
 	Side     DiffSide
 	FileLine int
+	// Only on the first hunk header of an actual Git addition. The range
+	// alone could also describe an insertion at the top of an existing file.
+	newFile bool
 }
 
 // reHunkHeader matches the deterministic RANGE part of a unified-diff hunk header —
@@ -326,6 +327,7 @@ func DiffLineIndex(diff string) (stripped string, refs []DiffLineRef) {
 	kept := make([]string, 0, len(lines))
 	refs = make([]DiffLineRef, 0, len(lines))
 	inHeader, isGitOutput := false, false
+	var addedFile, nullBase bool
 	oldPath, newPath := "", ""
 	oldLine, newLine := 0, 0 // 0: not known (no well-formed hunk header for this file yet)
 	mk := func(side DiffSide, path string, n int) DiffLineRef {
@@ -338,6 +340,7 @@ func DiffLineIndex(diff string) (stripped string, refs []DiffLineRef) {
 		if strings.HasPrefix(ln, "diff --git ") {
 			inHeader, isGitOutput = true, true
 			oldPath, newPath, oldLine, newLine = "", "", 0, 0
+			addedFile, nullBase = false, false
 			continue
 		}
 		if inHeader && strings.HasPrefix(ln, "@@ ") {
@@ -345,7 +348,10 @@ func DiffLineIndex(diff string) (stripped string, refs []DiffLineRef) {
 		}
 		if inHeader {
 			switch {
+			case strings.HasPrefix(ln, "new file mode "):
+				addedFile = true
 			case strings.HasPrefix(ln, "--- "):
+				nullBase = ln == "--- /dev/null"
 				oldPath = diffSidePath(strings.TrimPrefix(ln, "--- "), "a/")
 			case strings.HasPrefix(ln, "+++ "):
 				newPath = diffSidePath(strings.TrimPrefix(ln, "+++ "), "b/")
@@ -359,8 +365,10 @@ func DiffLineIndex(diff string) (stripped string, refs []DiffLineRef) {
 				// A side that starts at 0 ("-0,0" for a new file, "+0,0" for a deleted one)
 				// has no lines, and a 0 counter never numbers one.
 				oldLine, newLine = hunkOldStart(ln), hunkNewStart(ln)
-				ref = DiffLineRef{Path: newPath}
+				ref = DiffLineRef{Path: newPath, newFile: addedFile && nullBase && newPath != ""}
+				addedFile = false
 			} else if strings.HasPrefix(ln, "@@ ") {
+				addedFile = false
 				// A malformed hunk header: kept whole, and nothing after it is numbered.
 				oldLine, newLine = 0, 0
 				ref = DiffLineRef{Path: newPath}

@@ -32,6 +32,9 @@ type fakeForge struct {
 
 	mu    sync.Mutex
 	files map[string]string // repo-path -> content served by ReadFile / written by WriteFile
+	// refFiles is what ReadFile serves at one named ref, whatever the path: a side branch
+	// that already holds content the base does not.
+	refFiles map[string]string
 
 	// defaultBranch, when set, makes a WriteFile targeting it return the
 	// DefaultBranchNotWritable sentinel (nothing recorded) — the GitLab-shaped closed default.
@@ -128,6 +131,48 @@ type fakeForge struct {
 	// joinReads records every record-driven read, in order: "GetPullRequest owner/name#N",
 	// "CompareRefs owner/name base...head", "RepoDefaultBranch owner/name", "RepoVisibility owner/name".
 	joinReads []string
+
+	// changeList is what ListChanges serves (the branch-reuse gate's read); listChangesErr is its
+	// error; listChangesCalls counts the reads.
+	changeList       *deskkit.ChangeList
+	listChangesErr   error
+	listChangesCalls int
+	// changeListLater, when set, is served from the second read on: the write-window recheck
+	// sees it while admission saw changeList (a change that merged between the two).
+	changeListLater *deskkit.ChangeList
+	// beyondWindow are changes the forge holds outside its recent-changes window: an unscoped
+	// read omits them and reports Incomplete, a read asked by head branch returns them.
+	beyondWindow []deskkit.ChangeRef
+}
+
+// ListChanges answers the branch-reuse gate: no change on any branch unless a test scripts one.
+func (f *fakeForge) ListChanges(_ deskkit.ForgeRepo, states deskkit.ChangeStates) (*deskkit.ChangeList, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listChangesCalls++
+	if f.listChangesErr != nil {
+		return nil, f.listChangesErr
+	}
+	src := f.changeList
+	if f.changeListLater != nil && f.listChangesCalls > 1 {
+		src = f.changeListLater
+	}
+	if src == nil {
+		src = &deskkit.ChangeList{}
+	}
+	out := &deskkit.ChangeList{Incomplete: src.Incomplete}
+	all := append([]deskkit.ChangeRef(nil), src.Changes...)
+	if states.HeadRef != "" {
+		all = append(all, f.beyondWindow...)
+	} else if len(f.beyondWindow) > 0 {
+		out.Incomplete = true
+	}
+	for _, c := range all {
+		if states.Want(c.State) && (states.HeadRef == "" || c.HeadRef == states.HeadRef) {
+			out.Changes = append(out.Changes, c)
+		}
+	}
+	return out, nil
 }
 
 // joinRead records one record-driven read (the caller holds f.mu).
@@ -230,6 +275,9 @@ func (f *fakeForge) ReadFile(_ deskkit.ForgeRepo, in deskkit.ReadFileInput) (*de
 	f.hits = append(f.hits, "GET "+in.File)
 	f.reads = append(f.reads, in)
 	c, sha, ok := f.serveLocked(in.File)
+	if held, set := f.refFiles[in.Ref]; set {
+		c, sha, ok = held, "sha-"+in.Ref, true
+	}
 	if !ok {
 		return nil, deskkit.Unverifiable("not found: "+in.File,
 			&deskkit.ForgeAPIError{Status: 404, Method: "GET", Path: in.File})

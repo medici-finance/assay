@@ -39,11 +39,11 @@ import (
 // IDENTITY — and keeping them separate is why a session names its role once rather than
 // spelling both halves at every call site and eventually spelling them apart.
 var loopTokenRoles = map[string]string{
-	"the-desk":       "desk",
-	"worker-desk":    "worker",
-	"pr-review-desk": "reviewer",
-	"verify-desk":    "verifier",
-	"intake-desk":    "issue-loop",
+	"the-desk":    "desk",
+	"worker-desk": "worker",
+	"review-desk": "reviewer",
+	"verify-desk": "verifier",
+	"intake-desk": "issue-loop",
 }
 
 // LoopTokenRoles returns a COPY of the loop-to-App-role table, so a caller that ranges
@@ -58,8 +58,16 @@ func LoopTokenRoles() map[string]string {
 
 // TokenRoleForLoop returns the App role a loop acts under. ok=false means the loop has no
 // App identity — which is a refusal at every call site, never a default role.
+//
+// The loop is resolved through the loop-name registry (CanonicalLoopName) FIRST, so a
+// window still presenting a retired spelling (`pr-review-desk`, `batch-fanout`) mints the
+// same App role as its canonical name. An unknown name stays ok=false.
 func TokenRoleForLoop(loop string) (role string, ok bool) {
-	r, ok := loopTokenRoles[loop]
+	canonical, known := CanonicalLoopName(loop)
+	if !known {
+		return "", false
+	}
+	r, ok := loopTokenRoles[canonical]
 	return r, ok
 }
 
@@ -145,8 +153,9 @@ func SessionTokenRole(verb string) (role, loop string, err error) {
 // This is a client-side guard against a window borrowing another role by mistake. It is not
 // a boundary: a session controls its own environment. Separation comes from one config home
 // per role window, holding only the role keys the tools run in that window act as (a
-// worker-desk or verify-desk window also holds desk, which deskdispatch claims and stamps
-// as; the per-window table is in the desk-shell reference, §Role separation), and a
+// worker-desk or verify-desk window also holds desk, which deskdispatch stamps as, and
+// claims as except for a verifier dispatch from verify-desk, which claims as verifier; the
+// per-window table is in the desk-shell reference, §Role separation), and a
 // separate OS user per role is what makes that split a boundary.
 func RequireLoopRole(verb, role string) (loop, loopRole string, err error) {
 	if !loopBoundRole(role) || strings.TrimSpace(os.Getenv(loopEnv)) == "" {
@@ -295,6 +304,33 @@ type roleTokenMemoEntry struct {
 // it out, so a verb never starts a forge call with a token about to die mid-request.
 const roleTokenExpirySkew = 5 * time.Minute
 
+// roleTokenMinLife is the life a token must have left to be handed out, set for the span of one
+// lookup by a caller whose work is long (RequireRoleTokenLife). Zero applies no such bound.
+// Guarded by roleTokenMu.
+var roleTokenMinLife time.Duration
+
+// RequireRoleTokenLife makes GitHub App token lookups hand out only a token with at least d
+// left, until the returned function restores the previous bound: a memo entry or cached token
+// with less is replaced by a fresh mint of the SAME role on the SAME account. It only narrows
+// reuse; a mint that fails still refuses, and a GitLab credential is unaffected.
+func RequireRoleTokenLife(d time.Duration) (restore func()) {
+	roleTokenMu.Lock()
+	defer roleTokenMu.Unlock()
+	prev := roleTokenMinLife
+	roleTokenMinLife = d
+	return func() {
+		roleTokenMu.Lock()
+		defer roleTokenMu.Unlock()
+		roleTokenMinLife = prev
+	}
+}
+
+func requiredRoleTokenLife() time.Duration {
+	roleTokenMu.Lock()
+	defer roleTokenMu.Unlock()
+	return roleTokenMinLife
+}
+
 // roleTokenNow is the clock the age guard reads. A package var so a test can age an entry
 // without sleeping for 45 minutes.
 var roleTokenNow = time.Now
@@ -336,6 +372,10 @@ func lookupRoleTokenMemo(k roleOwnerKey) (roleTokenMemoEntry, bool) {
 		return roleTokenMemoEntry{}, false
 	}
 	now := roleTokenNow()
+	if roleTokenMinLife > 0 && (e.expires.IsZero() || e.expires.Sub(now) < roleTokenMinLife) {
+		delete(roleTokenMemo, k)
+		return roleTokenMemoEntry{}, false
+	}
 	if now.Sub(e.at) >= roleTokenMemoMaxAge || (!e.expires.IsZero() && !now.Before(e.expires.Add(-roleTokenExpirySkew))) {
 		delete(roleTokenMemo, k)
 		return roleTokenMemoEntry{}, false

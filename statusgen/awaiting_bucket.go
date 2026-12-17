@@ -191,6 +191,11 @@ type awaitBrief struct {
 	RiskYes      bool   // any risk axis == yes (queueFor's risk fact)
 	Reviewed     string // the README Reviewed cell; "" or "—" = empty
 	BlockedBy    string // "env" or ""
+	// HoldSettled is the shared human-gate hold decision (humanGateHoldDecision)
+	// for an implemented gate:human brief with a PASS: every held row is
+	// settled by separately admitted witnesses. awaitInputs sets it; the card
+	// issuer reads the same decision.
+	HoldSettled bool
 }
 
 // awaitRows is the brief's Verify table: its parsed rows plus the raw section
@@ -382,14 +387,15 @@ func bucketAwaiting(b awaitBrief, rows awaitRows, ev awaitEvidence, oc awaitOutc
 
 // signOffAct is row 1's next act. A sign-off card is raised for a gate:human
 // brief that is verified, or implemented with the strict bold PASS marker and
-// no held row (verifyIssues); for any other brief on this row no card exists,
-// and the act says so instead of naming one.
+// no held row, or with every held row settled by the shared human-gate hold
+// decision (verifyIssues, b.HoldSettled); for any other brief on this row no
+// card exists, and the act says so instead of naming one.
 func signOffAct(b awaitBrief, evidence string) string {
 	if b.Gate == "human" {
 		if b.Status == "verified" {
 			return nextActCloseCard
 		}
-		if held, _ := verifyPassHeldContradiction(evidence); !held && hasVerifyPass(evidence) {
+		if held, _ := verifyPassHeldContradiction(evidence); (!held || b.HoldSettled) && hasVerifyPass(evidence) {
 			return nextActCloseCard
 		}
 	}
@@ -667,6 +673,11 @@ func awaitInputs(s *Stream, br *Brief) (awaitBrief, awaitRows, awaitEvidence, aw
 					}
 					if b.BlockedBy == "" {
 						b.BlockedBy = bf.BlockedBy
+					}
+					// The sign-off act names the card only where the issuer
+					// raises one: the same hold decision, read once here.
+					if b.Gate == "human" && b.Status == "implemented" && hasVerifyPass(bf.Evidence) {
+						_, b.HoldSettled = humanGateHoldDecision(s.Root, bf)
 					}
 				}
 			}

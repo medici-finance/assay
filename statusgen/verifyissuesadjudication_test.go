@@ -37,10 +37,19 @@ func chVerifiedCard(t *testing.T, ev string) (verifyIssue, bool) {
 // adjudicationRoute hint, so the ordinary issuer files nothing for it, for any
 // brief rather than one fixed marker. A clean brief carries no hint and its
 // JSON is unchanged for adopters that never read the field.
+// regression: #4993
 func TestVerifyIssuesMarksHeldBriefForAdjudication(t *testing.T) {
-	held := chSkippedEvidence(false)
+	// The hold sits in the latest run: the skipped-row shape's BLOCKED entry
+	// with no later re-run. A later strict PASS entry would supersede it
+	// (rule 3d), and then the brief needs no adjudication.
+	skipped := chSkippedEvidence(false)
+	cut := strings.Index(skipped, "### Re-run")
+	if cut < 0 {
+		t.Fatal("fixture drifted: the skipped-row shape has no re-run entry")
+	}
+	held := skipped[:cut]
 	if ok, _ := unroutedHeldLine(held, false); !ok {
-		t.Fatal("fixture drifted: the skipped-row shape must be held by the full scan")
+		t.Fatal("fixture drifted: a latest-run hold must be held by the full scan")
 	}
 	iss, ok := chVerifiedCard(t, held)
 	if !ok || !iss.AdjudicationRoute {

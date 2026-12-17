@@ -33,7 +33,12 @@ producer lists only the rows whose observed result remains held, and no held row
 may also claim PASS. Whenever `rows` is non-empty, `row_results` is required for
 ALL original Verify identities and their observed results, including non-contiguous
 numeric, suffixed and label inventories. With an empty or omitted `rows`, exact results
-remain optional. Count-only records are legacy-compatible only when held IDs fit
+remain optional, but only when no row result is non-pass: the writer refuses a failed or
+blocked record whose `row_results` carry a non-pass entry and whose `rows` is empty or
+omitted, naming the non-pass identities to copy in. An omitted held set reads as the whole
+brief, so the next pass would re-run every row. A fully passing inventory with a closure
+blocker, such as a merge hold, still omits `rows`. Records already landed are immutable
+and stay as they are; the refusal applies to new writes only. Count-only records are legacy-compatible only when held IDs fit
 the declared contiguous `1..rows_total` inventory; new held-set producers always
 supply exact results.
 The writer's count, overlap, casing and inventory checks remain refusals.

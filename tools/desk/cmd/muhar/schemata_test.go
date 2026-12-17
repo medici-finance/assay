@@ -14,6 +14,7 @@ import (
 // A schema mutant must report the positions the classic mutated file would:
 // the same file, the same line and the same function name, for code after the
 // edit in the mutated function itself (the edit here adds two lines).
+// regression: #8092
 func TestSchemaPositionsMatchClassic(t *testing.T) {
 	needGo(t)
 	src := "package fx\n\nimport \"runtime\"\n\nfunc Where() string {\n\tx := 1\n\t_ = x\n" +
@@ -27,8 +28,10 @@ func TestSchemaPositionsMatchClassic(t *testing.T) {
 	run := func(env ...string) string {
 		dump := filepath.Join(t.TempDir(), "dump")
 		cmd := exec.Command("go", "test", "-count=1", ".")
-		cmd.Dir = root
 		cmd.Env = append(envWithout(os.Environ(), "GOFLAGS", schemaEnv), append(env, "DUMP="+dump)...)
+		// The go command must name the tree by the path the overlay was built
+		// from; startIn sets PWD so it does under a symlinked TMPDIR (#8092).
+		startIn(cmd, root)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("go test: %v\n%s", err, out)
 		}

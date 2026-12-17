@@ -25,6 +25,7 @@ type dfForge struct {
 	searchErr    error // when set, SearchIssues returns it (models a backend could-not-check)
 	searchCalls  int
 	lastQuery    string
+	queries      []deskkit.SearchIssuesInput // every SearchIssues input, in call order
 	labelCalls   int
 	getNums      []int
 	filed        *deskkit.IssueInput
@@ -50,6 +51,7 @@ type dfForge struct {
 func (f *dfForge) SearchIssues(repo deskkit.ForgeRepo, in deskkit.SearchIssuesInput) ([]deskkit.IssueSearchResult, error) {
 	f.searchCalls++
 	f.lastQuery = in.Query
+	f.queries = append(f.queries, in)
 	if f.searchErr != nil {
 		return nil, f.searchErr
 	}
@@ -191,8 +193,8 @@ func (f *dfForge) synthGH() [][]string {
 		// received) between "issues" and "--repo", the position the retired `gh search issues`
 		// argv carried them — so the "no qualifier / not phrase-quoted" assertions read them.
 		c := []string{"gh", "search", "issues"}
-		if f.lastQuery != "" {
-			c = append(c, strings.Fields(f.lastQuery)...)
+		if i < len(f.queries) {
+			c = append(c, strings.Fields(f.queries[i].Query)...)
 		}
 		c = append(c, "--repo", repo, "--state", "open")
 		out = append(out, c)

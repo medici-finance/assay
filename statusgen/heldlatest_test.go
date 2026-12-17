@@ -105,14 +105,19 @@ func TestVerifyflipVerdictFirstTail(t *testing.T) {
 	vlFlips(t, o)
 }
 
-// TestVerifyflipLatestHoldRefuses: the same text inside the latest run still
-// refuses, in either shape.
+// TestVerifyflipLatestHoldRefuses: a held Result cell inside the latest run
+// still refuses. A verdict bullet in prose beside rows that all pass decides
+// nothing since statusgen/49 (the reader reads holds from Result cells only),
+// so that shape flips.
 // regression: #4294
 func TestVerifyflipLatestHoldRefuses(t *testing.T) {
+	o := vlOpts()
+	o.evidence = "### Non-implementer run — 2026-08-10\n\n" + vlOld(vfRow1, vlRow2) +
+		"\n\n**VERIFY: PASS**\n\n" + vlLatest + witnessTableFor(vfRow1, vlRow2) + "\n\n" + vlBlockedBullet +
+		"\n\n" + vfPass
+	vlFlips(t, o)
 	for name, ev := range map[string]string{
 		"held row": vlLatest + witnessTableFor(vfRow1, vlHeldRow) + "\n\n" + vfPass,
-		"blocked bullet": vlLatest + witnessTableFor(vfRow1, vlRow2) + "\n\n" + vlBlockedBullet +
-			"\n\n" + vfPass,
 	} {
 		t.Run(name, func(t *testing.T) {
 			o := vlOpts()
@@ -151,13 +156,20 @@ func TestVerifyflipLatestUndatedRefuses(t *testing.T) {
 }
 
 // TestVerifyflipLatestFailedRowRefuses: a latest run with a failed row reads
-// no clean outcome, so the older hold stays read and refuses.
+// no clean outcome, so the flip refuses. Rule 3d no longer reads the older
+// hold (the latest strict PASS entry supersedes it), so the refusal is the
+// witness check's on the failed row; with 3d off the older hold refuses first.
 // regression: #4294
 func TestVerifyflipLatestFailedRowRefuses(t *testing.T) {
 	o := vlOpts()
 	o.evidence = vlOldHeld() + vlLatest + witnessTableFor(vfRow1, strings.Replace(vlRow2, "pass exit=0", "fail exit=1", 1)) +
 		"\n\n" + vfPass
-	vfRefuses(t, o, "could-not-check")
+	vfRefuses(t, o, "lack a passing execution witness (row 2: fail)")
+	// Rule 3d is the whole-entry scan's; the flip has not read that scan
+	// since statusgen/49, so turning 3d off leaves the refusal unchanged.
+	defer func(on bool) { heldPassRule = on }(heldPassRule)
+	heldPassRule = false
+	vfRefuses(t, o, "lack a passing execution witness (row 2: fail)")
 }
 
 // TestVerifyflipLatestRunSkippedRow: the latest run re-ran row 1 only. The
@@ -178,7 +190,7 @@ func TestVerifyflipLatestRunSkippedRow(t *testing.T) {
 func TestVerifyflipSameRunBlockedRefuses(t *testing.T) {
 	cases := []struct{ name, ev, want string }{
 		{"verdict-first BLOCKED heading", "### Non-implementer run — VERIFY: BLOCKED — 2026-08-13\n\n" +
-			witnessTableFor(vfRow1, vlRow2) + "\n\n" + vlBlockedBullet + "\n\n" +
+			witnessTableFor(vfRow1, vlHeldRow) + "\n\n" + vlBlockedBullet + "\n\n" +
 			vlLatest + witnessTableFor(vfRow1) + "\n\n" + vfPass, "could-not-check"},
 		{"verdict-last BLOCKED line", "### Non-implementer run — 2026-08-13\n\n" + witnessTableFor(vfRow1, vlRow2) +
 			"\n\n" + vlBlockedBullet + "\n\n**VERIFY: BLOCKED** — env.\n\n" +
@@ -195,8 +207,9 @@ func TestVerifyflipSameRunBlockedRefuses(t *testing.T) {
 
 // TestVerifyflipSplitRunHoldRefuses: one run written under two level-3
 // headings with no verdict between them is one latest-PASS run to verifyflip,
-// so a hold under its first heading is a hold inside the latest PASS run and
-// still refuses.
+// so a held Result cell under its first heading is a hold inside the latest
+// PASS run and still refuses. Prose there decides nothing since statusgen/49:
+// with row 2's Result cell a pass, the same prose holds flip.
 // regression: #4294
 func TestVerifyflipSplitRunHoldRefuses(t *testing.T) {
 	part1 := "### Non-implementer run part 1 — 2026-08-13\n\n" + witnessTableFor(vfRow1, vlRow2) + "\n\n"
@@ -207,23 +220,27 @@ func TestVerifyflipSplitRunHoldRefuses(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			o := vlOpts()
-			o.evidence = part1 + hold + part2
+			o.evidence = strings.Replace(part1, vlRow2, vlHeldRow, 1) + hold + part2
 			vfRefuses(t, o, "could-not-check")
+			o.evidence = part1 + hold + part2
+			vlFlips(t, o)
 		})
 	}
 }
 
 // TestVerifyflipAmbiguousBoundaryRefuses: an element left open before the
 // latest heading (one the page may carry across it) makes the boundary
-// uncertain, so neither the held scan nor the run reader narrows to it and
-// the original refusal stands.
+// uncertain, so the run reader does not narrow to it and the original
+// refusal stands. A hold in an older run closed by its own BLOCKED verdict is
+// outside the credited run whatever follows it, and since statusgen/49 the
+// flip reads nothing outside that run, so that shape flips.
 // regression: #4294
 func TestVerifyflipAmbiguousBoundaryRefuses(t *testing.T) {
 	for _, open := range []string{"<details>", "<s>"} {
 		t.Run("held "+open, func(t *testing.T) {
 			o := vlOpts()
 			o.evidence = vlOldHeld() + open + "\n\n" + vlLatestRun()
-			vfRefuses(t, o, "could-not-check")
+			vlFlips(t, o)
 		})
 		t.Run("tail "+open, func(t *testing.T) {
 			o := vlOpts()

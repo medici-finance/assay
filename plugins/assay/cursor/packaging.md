@@ -57,6 +57,7 @@ pdfingest
 pr-review-desk
 pr-shepherd
 prose-cadence
+review-desk
 session-coach
 system-demo
 the-desk

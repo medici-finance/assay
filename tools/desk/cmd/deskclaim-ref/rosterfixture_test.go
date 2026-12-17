@@ -21,6 +21,9 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic("cannot create an empty test HOME: " + err.Error())
 	}
+	// An ambient cell marker would add a cell= field to every claim the suite writes; a test
+	// that exercises the marker sets it itself.
+	_ = os.Unsetenv("ASSAY_CELL")
 	prev, had := os.LookupEnv("HOME")
 	if err := os.Setenv("HOME", home); err != nil {
 		panic(err)

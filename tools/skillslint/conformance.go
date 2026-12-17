@@ -3,7 +3,7 @@
 // findings, plus the soft body/bundle budgets those same sources call
 // advisory, reported as NOTICEs that never move the exit code.
 //
-// Two shipped skills (`install`, `pr-review-desk`) already exceeded the
+// Two shipped skills (`install`, `pr-review-desk`, since renamed `review-desk`) already exceeded the
 // 1024-character description limit both the agentskills specification and the
 // Codex CLI impose, and skillslint's structural check (lint.go) did not
 // notice: it checks that a description is present and non-empty, never its

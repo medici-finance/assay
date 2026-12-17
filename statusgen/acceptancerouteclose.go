@@ -14,6 +14,11 @@ type verifiedAcceptanceAdjudication struct {
 
 func closeVerifyAdjudicatedHold(root, briefID, status string, bf *BriefFile, adjudication *verifiedAcceptanceAdjudication) error {
 	if adjudication == nil {
+		if status == "implemented" {
+			if _, clear := humanGateHoldDecision(root, bf); clear {
+				return nil
+			}
+		}
 		return closeVerifyHeldRefusal(briefID, status, bf.Evidence)
 	}
 	source, err := readAcceptanceSourceAt(root, bf.Path, adjudication.source.Revision)

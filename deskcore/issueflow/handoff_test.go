@@ -39,7 +39,8 @@ func TestHandoffPolicyParity(t *testing.T) {
 			}
 		}
 	}
-	if roles != 6 {
+	// Seven: the five desk loops, the retired review-loop name pr-review-desk, and driver.
+	if roles != 7 {
 		t.Fatalf("closed role contract changed: got %d; reconcile the companion", roles)
 	}
 

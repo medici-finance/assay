@@ -79,6 +79,12 @@ Operations admission remains a blocker for /25; the verifier runtime does not wa
 | 43 | [Desk read-side consumers call the board library in-process](brief-43-desk-read-side-consumers-call-the-board-library-in-process.md) | 4 | M | todo | — | — |
 | 44 | [Hydration budget: profile a real tree and remove the dominant cost](brief-44-hydration-budget-profile-a-real-tree-and-remove-the-dominant-cost.md) | 1 | M | implemented | — | — |
 | 45 | [Prepare an offline fail-first cache for the selected delivery](brief-45-prepare-an-offline-fail-first-cache-for-the-selected-delivery.md) | 1 | M | todo | — | — |
+| 46 | [Show reconcile-held rows as delivered, record owed](brief-46-show-reconcile-held-rows-as-delivered-record-owed.md) | 1 | M | implemented | — | — |
+| 47 | [Hold the start: refuse to begin a gated brief whose design record or ruling is missing](brief-47-hold-the-start-refuse-to-begin-a-gated-brief-whose-design-record-or-ruling-is-missing.md) | 1 | M | todo | — | — |
+| 48 | [Enforce the incident object and its postmortem gate in the register lint](brief-48-enforce-the-incident-object-and-its-postmortem-gate-in-the-register-lint.md) | 1 | M | todo | — | — |
+| 49 | [Read the latest Verify run as data at the verified flip, with a two-direction regression corpus](brief-49-run-scoped-flip-reader.md) | 1 | L | implemented | — | — |
+| 50 | [Declared, path-checked row inputs for admitted verify rows](brief-50-declared-path-checked-row-inputs-for-admitted-verify-rows.md) | 1 | L | todo | — | — |
+| 51 | [Qualify future evidence for the delivered read-through coordinator](brief-51-prospective-acceptance-for-the-read-through-coordinator.md) | 1 | L | todo | — | — |
 <!-- statusgen:briefs:end -->
 
 ## Critical path
@@ -167,6 +173,16 @@ statusgen/25 and milestone-support/11 keep their own records and are not changed
 delivers planning only; it does not satisfy these briefs.
 
 ## Conventions
+- Historian rows and brief-flow exports keep one permanent brief identity across spellings
+  and renames, and record delivery-milestone membership and acceptance pointers as
+  `membership` records (`spec/brief-flow-event-v1.md` §4.1, §9.1, §14.3;
+  `statusgen/milestonehistory.go`). An export with no milestone data stays byte-for-byte
+  `brief-flow-export/v1`; an export that has milestone data declares the reader semantics it needs and is
+  refused whole by a reader that lacks them, by a malformed or altered manifest, and by any
+  failing line or subject. `briefflow.go` and `flow.go` read the
+  historian through the same identity join, so a renamed brief keeps one trajectory once a
+  rename source exists; with none, the join changes nothing.
+  Implemented by milestone-support/12.
 - `statusgen --lint-audit` reports 30-day per-rule firing counts; COLD (0-firing,
   un-tested) rules are retirement candidates — retirement stays a human call. Implemented
   by statusgen/01, PR #78.
@@ -376,8 +392,10 @@ and fixed-D execution/recording (I-1/I-3); /29 owns prospective review context a
 PR 4139 rather than a second preflight. /31 owns corroborated metadata, /38 bounded
 historical compatibility/backfill, and /35 the real active cohort/report.
 
-The current head is the pending FDV-SUBJECT/D/A and custody decisions plus /37's
-admission and binding work on top of /36's delivered reader; /36 owes its existing
+The current head is /37's admission and binding work on top of /36's delivered reader. The
+delivery-binding decisions (D1 to D3) and the fixed-delivery decisions (FDV-SUBJECT, FDV-HISTORY
+and FDV-REUSE, all approved 2026-12-09) are ruled, and /37 version 5 states the policy changes
+its I-2 slice applies; /36 owes its existing
 independent acceptance, not new implementation. /14's verified design is preserved. /27 (PR 4134), /28 (PR 4140)
 and /32 (PR 4137) have source implementations; their acceptance remains owed, and
 stale `todo` board cells do not justify rebuilding them.

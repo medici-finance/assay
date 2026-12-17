@@ -38,7 +38,8 @@ import (
 //	    a `Worker-Attestation:` record must carry the matching stamp-authority authored-model /
 //	    authored-tier pair; deskkit.AuthoringStampGate, one shared implementation
 //	(h) not-reverted (#6254): the SAME condition deskflip enforces — a head the post-flip
-//	    backstop already returned to draft is not flipped again (deskkit.NotRevertedHold). This
+//	    backstop already returned to draft is not flipped again while the cause its revert
+//	    recorded still holds on a fresh requirement read (deskkit.NotRevertedHold, #7096). This
 //	    is the ONE read of the comment surface `ready` makes, and it is refuse-only: a match can
 //	    only stop the flip, nothing read there can admit one (#513)
 //	TOCTOU: re-read the PR immediately before the flip; if the head moved, refuse; and
@@ -310,14 +311,20 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 			return refused("ready", repo, pr, head, reason)
 		}
 
+		// (i) hold-until (#8391): the description may hold this change until another has merged.
+		// The one shared gate deskflip and deskautolane run (deskkit.HoldUntilGate).
+		fr := deskkit.ForgeRepo{Owner: owner, Name: name}
+		if err := deskkit.HoldUntilGate(info.Body, fr, holdPulls{client}); err != nil {
+			return holdResult(repo, pr, head, err)
+		}
+
 		// (g) authoring-stamp (#6855). `deskdispatch --stamp-only` refuses a merged change, so an
 		// attested worker change that leaves draft unstamped can be merged past the only point its
 		// stamp could land. deskflip holds ready on it; this verb performs the same mutation, so it
 		// holds on the SAME shared condition (deskkit.AuthoringStampGate). The record is read at
 		// most once per invocation, through the reviewer App's forge.
-		fr := deskkit.ForgeRepo{Owner: owner, Name: name}
 		readRecord := onceWorkerRecord()
-		if res, stop := authoringStamp(repo, pr, head, fr, info.Body, tl, readRecord); stop {
+		if res, stop := authoringStamp(repo, pr, head, info.Head.Ref, fr, info.Body, tl, readRecord); stop {
 			return res
 		}
 
@@ -333,8 +340,15 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 				"PR #"+fmt.Sprint(pr)+"'s comments could not be read, so whether the post-flip check already "+
 					"reverted this head is unknown: "+firstLineOf(err.Error()), err)
 		}
-		if reason, held := deskkit.NotRevertedHold(comments, pr, head, short(head)); held {
+		// The revert stops holding only when a fresh requirement read shows its recorded cause
+		// cleared (#7096); that read can only release this refuse-only hold, never admit a gate.
+		reread := func() (*deskkit.MergeRequirements, error) { return client.mergeRequirements(pr) }
+		reason, held := deskkit.NotRevertedHold(comments, pr, head, short(head), reread)
+		if held {
 			return unverifiableNoWrite("ready", repo, pr, head, reason, nil)
+		}
+		if reason != "" {
+			_, _ = fmt.Fprintf(stderr, "deskpost: not-reverted: %s\n", reason)
 		}
 
 		// TOCTOU: re-read the PR immediately before the flip. If the head moved since the
@@ -360,17 +374,21 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		if reason := deskDecidedRefusal(pr, info2, reviews2, head); reason != "" {
 			return refused("ready", repo, pr, head, reason)
 		}
+		// (i) again: a hold written into the description during the checks moves no head.
+		if err := deskkit.HoldUntilGate(info2.Body, fr, holdPulls{client}); err != nil {
+			return holdResult(repo, pr, head, err)
+		}
 		// (g) again on the re-read body and present labels: a line added, or a stamp removed,
 		// between the reads moves no head. The attributed events are the first read's.
 		tl2 := deskkit.StampTimeline{Present: info2.labelNames(), Events: tl.Events}
-		if res, stop := authoringStamp(repo, pr, head, fr, info2.Body, tl2, readRecord); stop {
+		if res, stop := authoringStamp(repo, pr, head, info2.Head.Ref, fr, info2.Body, tl2, readRecord); stop {
 			return res
 		}
 
 		if opts.dryRun {
 			return dryRun("ready", repo, pr, head,
 				"DRY RUN: every ready precondition holds at "+short(head)+" (open+draft, trusted author, "+
-					"App APPROVED at head, CI green, security-review gate satisfied, desk-decided clear, authoring stamp clear, not reverted, head stable) — "+
+					"App APPROVED at head, CI green, security-review gate satisfied, desk-decided clear, hold-until clear, authoring stamp clear, not reverted, head stable) — "+
 					"stopped before markPullRequestReadyForReview")
 		}
 		if err := client.markReadyForReview(info.NodeID); err != nil {
@@ -382,6 +400,26 @@ func runReady(owner, name string, pr int, args []string, opts postOpts) int {
 		}
 		return done("ready", repo, pr, head, "", "flipped PR #"+fmt.Sprint(pr)+" ready-for-human at "+short(head))
 	})
+}
+
+// holdPulls answers the hold-until condition's one read through this verb's own backend.
+type holdPulls struct{ client postBackend }
+
+func (h holdPulls) GetPullRequest(_ deskkit.ForgeRepo, n int) (*deskkit.PullRequest, error) {
+	p, err := h.client.getPR(n)
+	if err != nil {
+		return nil, err
+	}
+	return &deskkit.PullRequest{Number: p.Number, State: p.State, Merged: p.Merged, MergedAt: p.MergedAt}, nil
+}
+
+// holdResult maps the hold-until gate's error: a line that cannot be read is a refusal, and a
+// named change that is unmerged or unread is could-not-check.
+func holdResult(repo string, pr int, head string, err error) writeResult {
+	if deskkit.ExitCodeOf(err) == deskkit.ExitRefused {
+		return refused("ready", repo, pr, head, err.Error())
+	}
+	return unverifiableNoWrite("ready", repo, pr, head, err.Error(), err)
 }
 
 // deskDecidedRefusal lifts this verb's PR and review shapes into the shared desk-decided
@@ -758,7 +796,7 @@ func securityGrantOf(r reviewInfo) secVerdict {
 // WHY COMMENTED IS ADMITTED, since NB2 excluded it deliberately. NB2's rule was derived
 // from the convention of the day — "the convention posted a pass as `--approve`, so a
 // non-APPROVED state is not that artifact" — and the convention is what #513 changed. The
-// pr-review-desk skill required the clean security pass to be posted in a shape that does
+// review-desk skill required the clean security pass to be posted in a shape that does
 // NOT flip the board's review state to APPROVED while correctness findings stand, and the
 // only shape it had was an issue COMMENT, which no review reader can see. gate (e)
 // therefore could not be satisfied by the artifact it exists for, on any risk-classed PR.

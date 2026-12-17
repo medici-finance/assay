@@ -225,18 +225,20 @@ func hasVerifyPass(evidence string) bool {
 // `**VERIFY: PASS**`, `**Non-implementer verifier run — VERIFY: PASS** · …`,
 // `**VERIFY: PASS — all 6 rows green.**`, `### … — VERIFY: FAIL (…)`,
 // `VERIFY:FAIL` — so the emphasis and surrounding prose are not part of the
-// test; the verdict token is.
-var verifyVerdictRe = regexp.MustCompile(`VERIFY:[ \t]*(PASS|FAIL)`)
+// test; the verdict token is. It is briefdoc's: the one verdict reader the
+// board and the verify planner share (docs/verifyloop-evidence-verdict.md).
+var verifyVerdictRe = briefdoc.PassFailVerdictRe
 
 // verifyVerdict is the outcome of the LAST verdict recorded in an Evidence
 // body: "pass", "fail", or "" when none was recorded.
 const (
-	verdictNone = ""
-	verdictPass = "pass"
-	verdictFail = "fail"
+	verdictNone = string(briefdoc.VerdictNone)
+	verdictPass = string(briefdoc.VerdictPass)
+	verdictFail = string(briefdoc.VerdictFail)
 )
 
-// lastVerifyVerdict returns the LAST verdict recorded in an Evidence body.
+// lastVerifyVerdict returns the LAST verdict recorded in an Evidence body:
+// briefdoc.LastVerdict read as PASS/FAIL only.
 //
 // LAST WRITER WINS, not "any occurrence ever". Evidence sections ACCUMULATE:
 // a brief that failed, was reworked and then passed carries both markers, and
@@ -254,50 +256,28 @@ const (
 // Distinguishing that needs structure the Evidence convention does not carry.
 // This function classifies a BOARD SEGMENT — a wrong answer misfiles a row,
 // it does not let anything through a gate (that is hasVerifyPass, above, which
-// stays strict). `VERIFY: PARTIAL` is deliberately neither: it leaves the
-// verdict unchanged rather than inventing a sixth segment.
+// stays strict). `VERIFY: PARTIAL` and `VERIFY: BLOCKED` are deliberately
+// neither here: they leave the verdict unchanged rather than inventing another
+// segment. The planner reads BLOCKED through the same walker.
 func lastVerifyVerdict(evidence string) string {
-	verdict := verdictNone
-	walkVerdictLines(evidence, func(_ string, v string) {
-		if v != verdictNone {
-			verdict = v
-		}
-	})
-	return verdict
+	return string(briefdoc.LastVerdict(evidence, false))
 }
 
 // walkVerdictLines visits every Evidence line lastVerifyVerdict reads, in
 // order: fenced code blocks and blockquote lines skipped, struck-through spans
-// removed. v is the line's last verdict token, or verdictNone. One walker, so
-// a reader that needs WHERE the live verdict sits (the awaiting board's
-// livePassDate) applies the same quotation rules as the verdict itself.
+// removed. v is the line's last PASS/FAIL token, or verdictNone. It is
+// briefdoc.WalkVerdictLines projected onto PASS/FAIL, so a reader that needs
+// WHERE the live verdict sits (the awaiting board's livePassDate) applies the
+// same quotation rules as the verdict itself.
 func walkVerdictLines(evidence string, visit func(line, v string)) {
-	inFence := false
-	for _, line := range strings.Split(evidence, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			inFence = !inFence
-			continue
-		}
-		if inFence || strings.HasPrefix(trimmed, ">") {
-			continue
-		}
-		line = strikethroughRe.ReplaceAllString(line, "")
-		v := verdictNone
-		for _, m := range verifyVerdictRe.FindAllStringSubmatch(line, -1) {
-			if m[1] == "PASS" {
-				v = verdictPass
-			} else {
-				v = verdictFail
-			}
-		}
-		visit(line, v)
-	}
+	briefdoc.WalkVerdictLines(evidence, func(line string, tokens []briefdoc.Verdict) {
+		visit(line, string(briefdoc.LastPassFail(tokens)))
+	})
 }
 
 // strikethroughRe matches a struck-through span — a retracted or superseded
 // record, never a live verdict.
-var strikethroughRe = regexp.MustCompile(`~~[^~]*~~`)
+var strikethroughRe = briefdoc.StrikethroughRe
 
 // heldOrCouldNotCheckRe matches a per-row "HELD" or "could-not-check"
 // disposition an Evidence row can carry — a verifier saying "this row is not
@@ -948,9 +928,29 @@ func verifyPassHeldContradiction(evidence string) (bool, string) {
 // already verified. Anything that cannot be read (no path, the brief
 // unreadable, no selectable run, a witness refusal or a missing or failed
 // row) keeps the plain read's answer.
+//
+// The plain read here is the one with rule 3d's drop put back
+// (scanHeldSignals' superseded list): an entry a later strict PASS entry
+// supersedes is dropped by the autoflip only behind the same witness check,
+// as 3c's are, so the autoflip never closes on a superseding run that does
+// not re-run every Verify row.
+//
+// The plain read here also leaves out heldScanScope rule 8 (#9117): a quoted
+// message on a prose line is still a hold on this read, so the autoflip
+// drops it only behind the same witness check, where rule 7 reads it.
 func verifyPassHeldWitnessed(evidence, path string) (bool, string) {
-	held, why := verifyPassHeldContradiction(evidence)
-	if !held || path == "" {
+	if !hasVerifyPass(evidence) {
+		return false, ""
+	}
+	refusals, superseded := scanHeldSignals(evidence, false, false)
+	if len(refusals) == 0 {
+		refusals = superseded
+	}
+	if len(refusals) == 0 {
+		return false, ""
+	}
+	held, why := true, refusals[0].reason
+	if path == "" {
 		return held, why
 	}
 	p, err := flipLatestPass(evidence)
@@ -993,7 +993,11 @@ func verifyPassHeldWitnessed(evidence, path string) (bool, string) {
 // Those are rules 3a and 3b. Rule 3c (the latest PASS run only, #4294) is read
 // only when latestRun is true: flipHeldRefusal passes it for verifyflip and
 // the reconcile fold, whose witness check reads the same run; every other
-// caller passes false.
+// caller passes false. Rule 3d is read on both: a held line in an entry that a
+// later strict PASS entry supersedes, with no verdict that is not a pass
+// anywhere after that marker, is not read at all, whatever it is (prose, a
+// row, a verdict line); the superseding entry and everything after it are
+// read in full (https://github.com/medici-finance/assay/issues/4993#issuecomment-7115589994).
 //
 // Every read also shares one comment normalisation (heldjoin.go): a marker
 // that only stripping HTML comments forms ("HE<!-- -->LD", the page renders
@@ -1014,11 +1018,28 @@ type heldRefusalSignal struct {
 }
 
 // scanHeldRefusals returns every line-level refusal in source order. The
-// ordinary gates project the first reason from this same result.
+// ordinary gates project the first reason from this same result. A hold in an
+// entry a later strict PASS supersedes (rule 3d) is not among them. Every
+// read but the flip read skips heldScanScope rule 8's quoted message.
 func scanHeldRefusals(evidence string, latestRun bool) []heldRefusalSignal {
+	refusals, _ := scanHeldSignals(evidence, latestRun, !latestRun)
+	return refusals
+}
+
+// scanHeldSignals is the one hold scan. It returns the refusals
+// scanHeldRefusals reports and, apart, the holds only rule 3d drops: those
+// before the entry whose strict PASS supersedes them (heldScope.pass) that
+// rules 3a to 3c would still read. Only the model autoflip reads the second
+// list (verifyPassHeldWitnessed), to take that drop behind the witness check.
+//
+// quotedMsg skips heldScanScope rule 8's quoted message (heldQuotedMessage).
+// scanHeldRefusals passes it on every read but the flip read. Only the model
+// autoflip's plain read passes latestRun and quotedMsg both false, so the
+// shape is dropped there only behind the witness check.
+func scanHeldSignals(evidence string, latestRun, quotedMsg bool) (refusals, superseded []heldRefusalSignal) {
 	joinText, joinSrc, settled := heldCommentJoins(evidence)
 	if !settled {
-		return []heldRefusalSignal{{reason: "HTML comments that still change after repeated stripping"}}
+		return []heldRefusalSignal{{reason: "HTML comments that still change after repeated stripping"}}, nil
 	}
 	joined := heldJoinedLines(evidence, joinSrc, heldOrCouldNotCheckRe.FindAllStringIndex(joinText, -1))
 	inFence := false
@@ -1151,6 +1172,16 @@ func scanHeldRefusals(evidence string, latestRun bool) []heldRefusalSignal {
 				heldQuotedOutput(clean, h, read.key != "", !quoteNear[i]) {
 				continue
 			}
+			// On the reads that end at a human act, a lower-case state word
+			// quoted mid-message on a prose line that names a row is the
+			// quoted tool message, not the row's result (heldScanScope rule
+			// 8, #9117). Results rows, verdict lines, capitalised markers and
+			// a marker that opens or closes its span are still read, and the
+			// model autoflip's plain read reads it (quotedMsg false).
+			if quotedMsg && !latestRun && cuts == nil && heldProseLine(line, read) &&
+				heldQuotedMessage(clean, h, !quoteNear[i]) {
+				continue
+			}
 			keywordAfter := false
 			for _, k := range keywordLocs {
 				if k[0] >= h[0] {
@@ -1172,15 +1203,19 @@ func scanHeldRefusals(evidence string, latestRun bool) []heldRefusalSignal {
 			break
 		}
 	}
-	superseded := scope.supersedes(hits)
-	var refusals []heldRefusalSignal
+	covered := scope.supersedes(hits)
 	for k, i := range hits {
-		if superseded && i < scope.from {
+		if covered && i < scope.from {
 			continue
 		}
-		refusals = append(refusals, heldRefusalSignal{line: i + 1, reason: quotes[k]})
+		signal := heldRefusalSignal{line: i + 1, reason: quotes[k]}
+		if i < scope.pass {
+			superseded = append(superseded, signal) // rule 3d: a later strict PASS entry supersedes it
+			continue
+		}
+		refusals = append(refusals, signal)
 	}
-	return refusals
+	return refusals, superseded
 }
 
 // evidenceVerifierInfo returns the date and the Runner cell, verbatim, of the
@@ -1365,7 +1400,7 @@ func briefLinkAtCommit(root, rel string) func() string {
 // card by the same route (implemented + recorded **VERIFY: PASS**) and close the
 // same way — the Verified cell is stamped from the recorded model run, the Reviewed
 // cell from the human closer — so the body is otherwise identical.
-func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, card gateCard) string {
+func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, card gateCard, settled ...humanGateRow) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\n", verifyMarker(bf.Brief))
 	b.WriteString(renderCardLinks(card))
@@ -1420,7 +1455,11 @@ func renderImplementedGateBody(root string, bf *BriefFile, irreversible bool, ca
 	// Every section below is lifted from the brief and unbounded; each is a
 	// cuttable unit for capIssueBody, which keeps the header above and the
 	// generated prompts and checklist below whole (#4091).
-	sections := append([]string{intro}, verifySections(body, bf.Evidence)...)
+	sections := []string{intro}
+	if len(settled) > 0 {
+		sections = append(sections, humanGateWitnessSummary(settled))
+	}
+	sections = append(sections, verifySections(body, bf.Evidence)...)
 
 	// UNRUN/deferred rows — surfaced prominently.
 	if ur := unrunRowsText(bf.Evidence); ur != "" {
@@ -1543,10 +1582,8 @@ func verifyIssues(root string, streams []*Stream, existing map[string]bool) []ve
 					// a close-time gate, not an emission gate.
 					continue
 				}
-				if held, _ := verifyPassHeldContradiction(bf.Evidence); held {
-					// A PASS line is not a flip signal while a non-deferred
-					// row still reads HELD/could-not-check — no card is
-					// raised on the strength of the marker alone.
+				settled, clear := humanGateHoldDecision(root, bf)
+				if !clear {
 					continue
 				}
 				marker := verifyMarker(bf.Brief)
@@ -1560,7 +1597,7 @@ func verifyIssues(root string, streams []*Stream, existing map[string]bool) []ve
 					Title:  issueTitle("verify-gate: ", bf.Brief, bf.Title),
 					Labels: []string{"verify-gate"},
 					Marker: marker,
-					Body:   renderImplementedGateBody(root, bf, bf.Risk["irreversible"] == "yes", card),
+					Body:   renderImplementedGateBody(root, bf, bf.Risk["irreversible"] == "yes", card, settled...),
 				})
 			}
 		}
@@ -1886,9 +1923,21 @@ func closeVerifyFlipPlanFor(root, briefID string, now time.Time, adjudication *v
 // paths, so the two can never drift into refusing differently; the
 // no-strict-marker variant is reachable from the verified path only.
 //
-// Supersession is inferred at ONE granularity only (#1894, heldScanScope rule
-// 3): a held row in an earlier `### ` entry is not read when the last entry,
-// closing on its own live strict **VERIFY: PASS**, re-ran that row — the same
+// Supersession by entry (heldScanScope rule 3d,
+// https://github.com/medici-finance/assay/issues/4993#issuecomment-7115589994):
+// an entry before the last entry that carries a live strict **VERIFY: PASS**
+// (entries split at live column-0 `### ` headings, text before the first
+// heading the first entry) is not read at all, when that marker's bold is
+// exactly **VERIFY: PASS**, no verify verdict whose value is not PASS (any
+// value, in any form) follows it anywhere, its heading surely renders, and
+// no row of the run the latest PASS credits lies above that heading
+// (heldPassRunBelow). That entry and everything after it
+// are read in full; the rules below decide every Evidence 3d does not admit.
+//
+// Otherwise supersession is inferred at ONE granularity only (#1894,
+// heldScanScope rule 3): a held row in an earlier `### ` entry is not read
+// when the last entry, closing on its own live strict **VERIFY: PASS**,
+// re-ran that row — the same
 // row key under the same key-column name, in a results table of its own, and
 // every row of that key in the entry reads, cell by whole cell, as a
 // recognised clean outcome (heldCovered, heldOutcome) — and every other
@@ -1908,23 +1957,23 @@ func closeVerifyFlipPlanFor(root, briefID string, now time.Time, adjudication *v
 // unstruck, unrouted hold refuses by design.
 //
 // Rule 3c (the latest PASS run only, #4294) is NOT read here: close-verify
-// runs no witness check on the run 3c would stop at, so it keeps rules 3a and
-// 3b. verifyflip and the reconcile fold read 3c through flipHeldRefusal.
+// runs no witness check on the run 3c would stop at, so it keeps rules 3a,
+// 3b and 3d. verifyflip and the reconcile fold read 3c through flipHeldRefusal.
 func closeVerifyHeldRefusal(briefID, status, evidence string) error {
 	return heldRefusal(briefID, status, evidence, false)
 }
 
-// flipHeldRefusal is closeVerifyHeldRefusal with rule 3c read as well: when the
-// last entry is the PASS run verifyflip credits, holds before its heading are
-// not read (#4294, the maintainer's scope ruling). Only verifyflip and the
-// reconcile fold call it; both refuse unless that run carries a passing
-// witness for every Verify row (closureRunWitnesses), which is what makes
-// stopping at its heading safe.
-func flipHeldRefusal(briefID, status, evidence string) error {
-	return heldRefusal(briefID, status, evidence, true)
+// flipHeldRefusal is the verified flip's held read (statusgen/49): the Result
+// cells of the credited run only (flipRunHeld, flipreader.go), never a scan of
+// the whole Evidence entry as text. run is the run flipLatestPass selected.
+// Only verifyflip (flipEvidenceDecision) and the reconcile fold call it; both
+// also refuse unless that run carries a passing witness for every Verify row.
+// close-verify keeps the whole-entry scan (closeVerifyHeldRefusal).
+func flipHeldRefusal(briefID, verify, run string) error {
+	return flipRunHeldRefusal(briefID, verify, run)
 }
 
-// heldRefusal is the refusal both reads share, so their text cannot drift.
+// heldRefusal is close-verify's whole-entry held refusal.
 func heldRefusal(briefID, status, evidence string, latestRun bool) error {
 	held, why := unroutedHeldLine(evidence, latestRun)
 	if !held {

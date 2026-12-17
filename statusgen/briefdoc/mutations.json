@@ -382,8 +382,8 @@
     {
       "name": "SR-1808-1 rr4: an escaped dollar no longer taints the cell (spaced escaped dollars honour the marker)",
       "file": "briefdoc/verification.go",
-      "old": "\t\t\tif cell[i+1] == '$' {\n\t\t\t\tplain = false",
-      "new": "\t\t\tif false {\n\t\t\t\tplain = false"
+      "old": "\t\t\tif cell[i+1] == '$' || cell[i+1] == '`' {\n\t\t\t\tplain = false",
+      "new": "\t\t\tif cell[i+1] == '`' {\n\t\t\t\tplain = false"
     },
     {
       "name": "SR-1808-1 rr4: a character reference no longer taints the cell (spaced reference dollars honour the marker)",

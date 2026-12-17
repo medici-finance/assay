@@ -273,10 +273,11 @@ hard-gate exceptions are the gates that already exist.
   `introduced-by-commit` lands in it. Key 1 alone is `watch`. Key 2 alone is a class matter.
 - **Where it lands.** A row in `docs/contracts.md` §Brittle marks (module, S- row, since, the
   four figures, coupling partners, class issue, investigation, cleared) and a findings entry
-  `F-brittle-<module>` that the board already renders under "Unresolved findings" and already
-  counts in the change-fail proxy. The class issue takes the label `brittle`. A mark clears
-  when the investigation's next act has merged and the next pass no longer nominates the
-  module; the findings entry flips `resolved: true` in that PR.
+  `F-brittle-<module>` that the board already renders under "Unresolved findings" until it is
+  resolved. The change-fail proxy counts the entry, resolved or not, only in a window that
+  holds its `date`. The class issue takes the label `brittle`. A mark clears when the
+  investigation's next act has merged and the next pass no longer nominates the module; the
+  findings entry flips `resolved: true` in that PR.
 - **Effect on the other briefs.** Intake (04): every class instance names its `module:`; a
   class in a marked module is design-owed at its first counted instance. Review (06): a diff
   touching a marked module runs the design-fit stage at any weight delta, and the reviewer

@@ -61,6 +61,15 @@ const labelProposed = "superseded?"
 // two agree — the dispute's whole effect is that every later close is refused.
 const labelNeedsDecision = "needs-decision"
 
+// labelDecisionNeeded is the older spelling of the pending-decision label. Adopters still
+// carry it, so every read of "is this issue waiting on a human decision" goes through
+// pendingDecisionLabels / hasPendingDecision, never a comparison with one spelling.
+const labelDecisionNeeded = "decision-needed"
+
+// pendingDecisionLabels are the labels that mean "a human decision is still owed". A
+// human-decided close removes every one of them; a requeue under any of them opens a round.
+var pendingDecisionLabels = []string{labelNeedsDecision, labelDecisionNeeded}
+
 // The proposal and verdict envelopes. HTML comments so they render invisibly; versioned
 // so a schema change is detectable rather than silently mis-parsed. Field lines are
 // plain `Key: value` inside the envelope, tolerant of prose underneath (the same
@@ -166,18 +175,10 @@ func (p proposal) target() string {
 	return itemRef(p.Target.Repo, p.Target.Number, p.Target.Kind)
 }
 
-// threadComment is the subset of an issue/PR comment the proposal reader consumes.
-type threadComment struct {
-	Body string `json:"body"`
-	User struct {
-		Login string `json:"login"`
-	} `json:"user"`
-}
-
-// readThread fetches every comment on the item through the resolved forge (ListComments, which
+// readThread fetches every comment on the item through the resolved forge (ListCommentsTyped, which
 // paginates to exhaustion internally). A read failure is could-not-check — a proposal that could
 // not be read is not an absent one.
-func readThread(repo string, n int, kind deskkit.TargetKind) ([]threadComment, error) {
+func readThread(repo string, n int, kind deskkit.TargetKind) ([]deskkit.Comment, error) {
 	fg, fr, ferr := forgeForFn(repo)
 	if ferr != nil {
 		return nil, ferr
@@ -192,14 +193,7 @@ func readThread(repo string, n int, kind deskkit.TargetKind) ([]threadComment, e
 			"could-not-check: cannot read the comment thread on %s#%d — whether a proposal stands is "+
 				"unknown, so nothing is confirmed, disputed or re-proposed", repo, n), err)
 	}
-	out := make([]threadComment, 0, len(comments))
-	for _, c := range comments {
-		var tc threadComment
-		tc.Body = c.Body
-		tc.User.Login = c.Author.Login
-		out = append(out, tc)
-	}
-	return out, nil
+	return comments, nil
 }
 
 var proposalFieldRe = regexp.MustCompile(`(?i)^\s*(Superseded-By|Proposed-By|Proposed-At)\s*:\s*(.*)$`)
@@ -253,10 +247,14 @@ func parseProposalMarker(body string) (proposal, bool) {
 	return p, true
 }
 
-// findProposal returns the standing proposal on the item: the LAST proposal marker in
-// the thread, with its forge-attested author. A worker may re-propose against a
-// different target, and comments arrive in submission order, so last wins.
+// findProposal selects the last visible worker proposal. A later eligible
+// marker with an invalid target still supersedes an earlier valid one.
 func findProposal(repo string, n int, kind deskkit.TargetKind) (proposal, bool, error) {
+	worker, bound := deskkit.EffectiveConfig().RoleBotIdentity(roleWorker)
+	if !bound || worker.ID <= 0 {
+		return proposal{}, false, deskkit.Unverifiable(
+			"could-not-check: superseded requires a worker login and numeric account ID in the roster", nil)
+	}
 	thread, err := readThread(repo, n, kind)
 	if err != nil {
 		return proposal{}, false, err
@@ -264,8 +262,11 @@ func findProposal(repo string, n int, kind deskkit.TargetKind) (proposal, bool, 
 	var found proposal
 	ok := false
 	for _, c := range thread {
+		if c.Minimized || c.Author.ID != worker.ID || !deskkit.SameActor(c.Author.Login, worker.PrimaryLogin()) {
+			continue
+		}
 		if p, isP := parseProposalMarker(c.Body); isP {
-			p.Author = strings.TrimSpace(c.User.Login)
+			p.Author = strings.TrimSpace(c.Author.Login)
 			if p.Parsed && p.Target.Repo == "" {
 				p.Target.Repo = repo
 			}
@@ -496,9 +497,11 @@ func disputeProposal(c common, n int, target string, targetKind deskkit.TargetKi
 		a.log(deskkit.ResultRefused, err.Error())
 		return err
 	}
-	if itemHasLabel(it, labelNeedsDecision) {
+	if pending := pendingDecisionOn(it); len(pending) > 0 {
 		a.log(deskkit.ResultNoop, "already on the decision queue")
-		fmt.Fprintf(out, "noop\t%s\talready carries %s — it is the human's\n", itemRef(c.repo, n, labelTargetOf(it)), labelNeedsDecision)
+		if _, err := fmt.Fprintf(out, "noop\t%s\talready carries %s — it is the human's\n", itemRef(c.repo, n, labelTargetOf(it)), pending[0]); err != nil {
+			return fmt.Errorf("write dispute no-op: %w", err)
+		}
 		return nil
 	}
 	if err := refuseDecisionItem(c.repo, it); err != nil {
@@ -559,7 +562,7 @@ func standingProposal(repo string, n int, kind deskkit.TargetKind, target string
 	}
 	if !found {
 		return proposal{}, deskkit.Refused(fmt.Sprintf(
-			"refused: %s#%d carries no standing proposal (no %s comment), so there is nothing to %s. "+
+			"refused: %s#%d carries no standing proposal (no visible %s comment from the pinned worker), so there is nothing to %s. "+
 				"A %s answers a %s's proposal; it does not originate the supersession — the two-role "+
 				"property is the point of the lane. Have the worker run `%s %s -R %s %d --by <ref>` first.",
 			repo, n, proposalMarker, half, roleReviewer, roleWorker, toolName, modeSuperseded, repo, n))

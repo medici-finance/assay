@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
+	"github.com/medici-finance/assay/tools/desk/internal/regression"
 )
 
 // gitEnvOrigin is the origin URL every gitEnvRepo carries in its own config.
@@ -28,13 +29,15 @@ printf '%s;%s;%s;%s;%s;[%s]' "$u" "$GIT_CONFIG_GLOBAL" "$GIT_CONFIG_NOSYSTEM" "$
 var gitEnvWant = gitEnvOrigin + ";" + os.DevNull + ";1;0;0;[]"
 
 // gitEnvRepo makes a repository with one commit and gitEnvOrigin inline in its own config.
-// It runs before inheritBadGitEnv, so its own git calls see a clean environment.
+// Its git calls run under regression.FixtureEnv, so a GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE
+// the test process inherited cannot send them (or their commits) to another repository (#3834).
 func gitEnvRepo(t *testing.T) (dir, head string) {
 	t.Helper()
 	dir = t.TempDir()
 	run := func(args ...string) string {
 		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid",
 			"-c", "commit.gpgsign=false", "-C", dir}, args...)...)
+		cmd.Env = regression.FixtureEnv()
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
@@ -156,11 +159,21 @@ func TestLandingGitEnv(t *testing.T) {
 // send the add to another repository, and leave the remove's registration behind.
 func TestDetachedWtGitEnv(t *testing.T) {
 	work, _ := durableFixture(t)
+	if runtime.GOOS != "windows" {
+		alias := filepath.Join(t.TempDir(), "temp")
+		if err := os.Symlink(t.TempDir(), alias); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("TMPDIR", alias)
+	}
 	head := gitT(t, work, "rev-parse", "HEAD")
 	inheritBadGitEnv(t)
 	dir, cleanup, err := gitDetachedWorktree(loopengine.Item{ID: "example/01", TargetSHA: head, Payload: map[string]string{"root": work}})
 	if err != nil {
 		t.Fatalf("detached worktree add: %v", err)
+	}
+	if physical, err := filepath.EvalSymlinks(dir); err != nil || physical != dir {
+		t.Fatalf("detached worktree is not physical: %s (%v)", dir, err)
 	}
 	if got := gitT(t, dir, "rev-parse", "HEAD"); got != head {
 		t.Fatalf("detached worktree HEAD = %s, want %s", got, head)

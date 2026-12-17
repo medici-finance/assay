@@ -35,6 +35,28 @@
 # tmux, herdr, orca, curl, pkill and the desk verbs are all stubs), KUBECONFIG=/dev/null, and a
 # throwaway git checkout per fixture. Nothing here reaches a network, a cluster or a real harness.
 # shellcheck disable=SC2016
+
+# POSIX preamble (#7068). Everything below it is bash: pipefail, [[ ]], arrays, process
+# substitution. Run as `sh parity.test.sh`, this file reaches here under dash or under bash in
+# POSIX mode (macOS sh), and both stop on bash syntax before any cell runs. So re-execute the
+# same file under bash, once, with the same arguments and environment. Only the interpreter
+# changes; the matrix, the normalisation and every exit code below are untouched. No bash on
+# PATH, or a re-executed shell that still lands here, exits 2 and never reads as a pass.
+parity_posix=no
+case ":${SHELLOPTS:-}:" in *:posix:*) parity_posix=yes ;; esac
+if [ -z "${BASH_VERSION:-}" ] || [ "$parity_posix" = yes ]; then
+  if [ -n "${PARITY_BASH_REEXEC:-}" ]; then
+    echo "parity: still not under bash (or still in POSIX mode) after re-exec; run it with bash" >&2
+    exit 2
+  fi
+  command -v bash >/dev/null 2>&1 || { echo "parity: this harness needs bash, and none is on PATH" >&2; exit 2; }
+  PARITY_BASH_REEXEC=1
+  export PARITY_BASH_REEXEC
+  unset POSIXLY_CORRECT
+  exec bash "$0" "$@"
+fi
+unset PARITY_BASH_REEXEC parity_posix
+
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -57,12 +79,21 @@ T="$(cd "$made" && pwd -P)" || exit 1
 [ -n "$T" ] || exit 1
 trap 'rm -rf "$T"' EXIT
 
+# Linux qualification may never count an absent launcher as a passing run.
+missing_bwrap=0
+if [[ "$OSTYPE" == linux* && ! -e /usr/bin/bwrap ]]; then
+  if [[ "${ASSAY_REQUIRE_BWRAP:-}" == 1 ]]; then
+    echo "parity: qualification requires /usr/bin/bwrap" >&2
+    exit 2
+  fi
+  missing_bwrap=1
+fi
+
 ONLY="${PARITY_ONLY:-}"
 cells=0; divergent=0; divergent_names=()
 
 # -------------------- stubs
-# Written once into $T/stub and symlinked into every fixture's own bin, so the two implementations
-# see the SAME stub behaviour and a stub's own path normalises away with the fixture root.
+# Each fixture has the same stub behaviour. A stub's own path normalises away with its fixture root.
 mk_stubs(){
   local b="$1"
   mkdir -p "$b"
@@ -207,7 +238,7 @@ mk_fixture(){
   git -C "$repo" remote add origin "$repo" >/dev/null 2>&1
   mkdir -p "$d/home/.config/assay" "$d/worktrees" "$d/index" "$d/bin"
   local roots="example-org/example-repo=$repo"
-  local common="ROLES=\"the-desk pr-review-desk verify-desk intake-desk worker-desk\"
+  local common="ROLES=\"the-desk review-desk verify-desk intake-desk worker-desk\"
 CELL_COCKPIT=$cockpit
 DESK_MODEL_DEFAULT=sonnet
 DESK_MODEL_the_desk=fable
@@ -365,6 +396,12 @@ normalise(){
 run_impl(){
   local root="$1" impl="$2" out="$3" kind="$4" harness="$5"; shift 5
   local rc=0
+  # The frozen oracle predates confinement. On an unprovisioned Linux
+  # host, leave its harness discoverable but make every probe fail. The
+  # Go side keeps a working stub so an unconfined fallback would diverge.
+  if [[ $missing_bwrap == 1 && "$kind/$1" == scrubbed/check && "$impl" -ef "$HERE/../testdata/cellctl-shell-oracle.sh" ]]; then
+    printf '#!/bin/sh\nexit 1\n' > "$root/bin/$harness" || exit 2
+  fi
   env -i \
     HOME="$root/home" \
     PATH="$root/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
@@ -435,14 +472,33 @@ verdict(){
 }
 
 # -------------------- one matrix cell
+# All eight verbs for a kind/harness/cockpit start from the same state. Build
+# that state once per side. Give every verb its own copy, including Git files,
+# mode bits and symlinks. Root-relative configuration and the fixture's own
+# absolute symlinks resolve at the same path whenever the copy is restored.
+fresh_verb_fixture(){
+  local root="$1"; shift
+  if [[ -e "$root" ]]; then
+    echo "parity: previous fixture still exists: $root" >&2
+    return 1
+  fi
+  if [[ -d "$root.pristine" ]]; then
+    cp -pRP "$root.pristine" "$root"
+  else
+    mkdir -p "$root" || return 1
+    mk_fixture "$root" "$@" github || return 1
+    cp -pRP "$root" "$root.pristine"
+  fi
+}
+
 # cell_case <id> <kind> <harness> <cockpit> <verb-and-args...>
 cell_case(){
   local id="$1" kind="$2" harness="$3" cockpit="$4"; shift 4
   [[ -z "$ONLY" || "$id" == *"$ONLY"* ]] || return 0
-  local rootA="$T/a/$cells" rootB="$T/b/$cells"
-  mkdir -p "$rootA" "$rootB"
-  mk_fixture "$rootA" "$kind" "$harness" "$cockpit" github
-  mk_fixture "$rootB" "$kind" "$harness" "$cockpit" github
+  local key="$kind-$harness-$cockpit"
+  local rootA="$T/a/$key" rootB="$T/b/$key"
+  fresh_verb_fixture "$rootA" "$kind" "$harness" "$cockpit" || exit 2
+  fresh_verb_fixture "$rootB" "$kind" "$harness" "$cockpit" || exit 2
   fixture_ok "$id" "$rootA" "$rootB" || return 0
   run_impl "$rootA" "$CELLCTL_A" "$T/outA" "$kind" "$harness" "$@"
   run_impl "$rootB" "$CELLCTL_B" "$T/outB" "$kind" "$harness" "$@"

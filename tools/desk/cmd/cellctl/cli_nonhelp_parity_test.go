@@ -122,7 +122,7 @@ func goldenCases() []goldenCase {
 			stEnv(dry, "desk", "scrub", "worker-desk", "--harness", "codex"),
 		}},
 		{name: "desk-policy", policy: true, steps: []goldenStep{
-			stEnv(dry, "desk", "example", "pr-review-desk"),
+			stEnv(dry, "desk", "example", "review-desk"),
 			stEnv(dry, "desk", "example", "worker-desk"),
 			stEnv(dry, "desk", "example", "worker-desk", "--model", "glm-5.3-flash[1m]"),
 			stEnv(dry, "desk", "example", "worker-desk", "--model", "x", "--set"),
@@ -190,7 +190,13 @@ func goldenCases() []goldenCase {
 			st("new", "x", "--container-config", "<ROOT>/none.json"),
 			st("new", "x", "--forge", "bogus"),
 		}},
-		{name: "check", steps: []goldenStep{st("check", "example"), st("check", "example", "<ROOT>/claude-config"), st("check", "scrub")}},
+		{name: "check", setup: func(t *testing.T, w *cliWorld) {
+			// The recorded scrubbed check reports a mode violation. MkdirAll
+			// honors umask, so establish this negative control explicitly.
+			if err := os.Chmod(filepath.Join(w.cellsRoot, "scrub", "home", ".config", "assay"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, steps: []goldenStep{st("check", "example"), st("check", "example", "<ROOT>/claude-config"), st("check", "scrub")}},
 		{name: "cadence", steps: []goldenStep{
 			st("cadence", "example", "status"),
 			st("cadence", "example", "stop", "worker-desk"),
@@ -209,7 +215,8 @@ func goldenCases() []goldenCase {
 			st("cache", "example"),
 			st("cache", "example", "recover", "--confirm-stopped"),
 		}},
-		{name: "cache-enabled", extra: "CELL_GO_CACHE=on\nCELL_GO_CACHE_ROOT=<ROOT>/gocache\n", steps: []goldenStep{
+		// The space pin keeps `cache clean` independent of the runner's free disk (cacheSpacePin).
+		{name: "cache-enabled", extra: "CELL_GO_CACHE=on\nCELL_GO_CACHE_ROOT=<ROOT>/gocache\n" + cacheSpacePin + "\n", steps: []goldenStep{
 			st("cache", "example"),
 			st("cache", "example", "bogus"),
 			st("cache", "example", "recover"),
@@ -527,8 +534,8 @@ var deliberateDiffs = map[string]deliberateDiff{
 	"kind-whole-line/1": noDeskdDiff("example"),
 	"kind-whole-line/9": noDeskdDiff("scrub"),
 	"desk-scrubbed/2": {code: 0, stdoutReplace: func() []string {
-		return []string{bashQuote(`Invoke the "assay:worker-desk" skill now.`), bashQuote(codexStandingPrompt("worker-desk", codexSupervisionPrompt(`Invoke the "assay:worker-desk" skill now.`+codexStampPrompt)))}
-	}, stderrReplace: []string{"", ""}, why: "#2696, #3324, #6706: scrubbed Codex argv carries native admission, the mode-split stamp reminder and shared supervision guidance; all other bytes remain equal"},
+		return []string{"--sandbox danger-full-access", "--sandbox workspace-write", bashQuote(`Invoke the "assay:worker-desk" skill now.`), bashQuote(codexStandingPrompt("worker-desk", codexSupervisionPrompt(`Invoke the "assay:worker-desk" skill now.`+codexStampPrompt)))}
+	}, stderrReplace: []string{"", ""}, why: "#2696, #3324, #6706: scrubbed Codex argv uses workspace-write and carries native admission, the mode-split stamp reminder and shared supervision guidance; all other bytes remain equal"},
 
 	// Maintenance adds wipe to cache diagnostics; all other transcript bytes stay identical.
 	"cache-enabled/0": {code: 3, why: "cache wipe is now supported", stderrReplace: []string{"status|clean|recover", "status|clean|wipe|recover"}},
@@ -537,9 +544,10 @@ var deliberateDiffs = map[string]deliberateDiff{
 	// #2879 records the compiler-cache trim age in the policy and the trimmed
 	// entries and bytes in every report; the policy also carries the consumers'
 	// GOFLAGS (-trimpath by default) and, since #7275, the managed GOTMPDIR
-	// opt-in; all other transcript bytes stay identical.
-	"cache-enabled/3": {code: 6, stdoutReplace: cacheTrimFields, stderrReplace: []string{"", ""}, why: "#2879: reports carry the build trim age and trimmed bytes"},
-	"cache-enabled/4": {code: 0, stdoutReplace: cacheTrimFields, stderrReplace: []string{"", ""}, why: "#2879: reports carry the build trim age and trimmed bytes"},
+	// opt-in; all other transcript bytes stay identical. The policy's budget and floor
+	// read the fixture's pins (cacheSpacePin): test hermeticity, not a product change.
+	"cache-enabled/3": {code: 6, stdoutReplace: cacheEnabledFields, stderrReplace: []string{"", ""}, why: "#2879: reports carry the build trim age and trimmed bytes; " + whySpacePin},
+	"cache-enabled/4": {code: 0, stdoutReplace: cacheEnabledFields, stderrReplace: []string{"", ""}, why: "#2879: reports carry the build trim age and trimmed bytes; " + whySpacePin},
 	"version-flag/0":  {code: 0, stderr: "", why: whyNoEcho},
 	"version-verb/0":  {code: 0, stderr: "", why: whyNoEcho},
 	"unknown-verb/0":  {code: 3, stderr: "cellctl: unknown command \"frobnicate\" for \"cellctl\"\nRun 'cellctl --help' for usage.\n", why: whyParseText},
@@ -590,6 +598,34 @@ var deliberateDiffs = map[string]deliberateDiff{
 	"cells-root-spellings/2": {code: 3, stderr: unknownCmd("--cells-root=<ROOT>/cells"), why: whyParseText},
 	"cells-root-spellings/3": {code: 2, stderr: unknownCmd("--cells-root=<ROOT>/cells"), why: whyParseText + "; " + whyHookBlocks},
 	"cells-root-spellings/4": {code: 2, stderr: unknownCmd("-cells-root"), why: whyParseText + "; " + whyHookBlocks},
+
+	// #5877 adds the peer kind, so every refusal that lists the kinds names it; all other
+	// transcript bytes stay identical.
+	"show-refusals/2":       peerKindDiff(kindListOld, kindListNew),
+	"desk-refusals/4":       peerKindDiff(kindListOld, kindListNew),
+	"set-refusals/6":        peerKindDiff(kindListOld, kindListNew),
+	"kind-whole-line/4":     peerKindDiff(kindListOld, kindListNew),
+	"kind-whole-line/3":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/7":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/8":     peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/10":    peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"kind-whole-line/11":    peerKindDiff(kindNeedsOld, kindNeedsNew),
+	"new-refusals/1":        peerKindDiff(kindProseOld, kindProseNew),
+	"new-trailing-value/10": peerKindDiff(kindProseOld, kindProseNew),
+}
+
+const (
+	kindListOld  = "k8s|house|container|scrubbed, got"
+	kindListNew  = "k8s|house|container|scrubbed|peer, got"
+	kindNeedsOld = "(k8s|house|container|scrubbed)"
+	kindNeedsNew = "(k8s|house|container|scrubbed|peer)"
+	kindProseOld = "k8s, house, container or scrubbed, got"
+	kindProseNew = "k8s, house, container, scrubbed or peer, got"
+)
+
+// peerKindDiff is the #5877 refusal-text change: the kind list gains peer, exit 3 unchanged.
+func peerKindDiff(from, to string) deliberateDiff {
+	return deliberateDiff{code: 3, stderrReplace: []string{from, to}, why: "#5877: the kind list gains peer"}
 }
 
 // cacheTrimFields is the #2879 report change, plus the policy's default GOFLAGS and managed
@@ -598,6 +634,76 @@ func cacheTrimFields() []string {
 	return []string{
 		`"minimum_free_bytes":10737418240}`, `"minimum_free_bytes":10737418240,"build_max_age_seconds":86400,"goflags":"-trimpath","gotmpdir":true}`,
 		`"reclaimed_logical_bytes":0,`, `"reclaimed_logical_bytes":0,"trimmed_build_entries":0,"trimmed_build_bytes":0,`,
+	}
+}
+
+// cacheSpacePin is what every golden case that turns the managed cache on pins in its
+// cell.env, as the cache package's own tests do: the free-space floor and the budget. A
+// `cache clean` defers (exit 6, storage-deferred) on a host with less free disk than the
+// floor (10 GiB by default), and its report adds a launch_shortfall on a host with less than
+// the floor plus a quarter of the budget (2 GiB more by default). Left at the defaults, the
+// transcript would depend on the runner's disk rather than on the binary under test; pinned,
+// the margin is 256 KiB.
+const cacheSpacePin = "CELL_GO_CACHE_MIN_FREE=0\nCELL_GO_CACHE_BYTES=1048576"
+
+// cacheSpaceKeys are the cell.env keys cacheSpacePin must set.
+var cacheSpaceKeys = []string{"CELL_GO_CACHE_MIN_FREE=", "CELL_GO_CACHE_BYTES="}
+
+const whySpacePin = "test hermeticity, not a product difference: the fixture pins the free-space floor (0) and the budget (1048576), so the policy reports those"
+
+// cacheEnabledFields is cacheTrimFields plus the one change the fixture's space pin makes:
+// the policy reports the pinned budget and floor where the recording reported the defaults.
+// That is test hermeticity, not a product difference; every other byte still must match.
+func cacheEnabledFields() []string {
+	return append(cacheTrimFields(),
+		`"budget_bytes":8589934592,"minimum_free_bytes":10737418240,`, `"budget_bytes":1048576,"minimum_free_bytes":0,`)
+}
+
+// cacheSpaceUnpinned returns "case/step" for every golden step whose cell.env or step
+// environment turns the managed cache on without pinning each of cacheSpaceKeys.
+func cacheSpaceUnpinned(cases []goldenCase) []string {
+	var out []string
+	for _, c := range cases {
+		extra := strings.Split(c.extra, "\n")
+		for i, s := range c.steps {
+			on, pinned := false, map[string]bool{}
+			for _, kv := range append(append([]string(nil), extra...), s.env...) {
+				on = on || kv == "CELL_GO_CACHE=on"
+				for _, k := range cacheSpaceKeys {
+					pinned[k] = pinned[k] || strings.HasPrefix(kv, k)
+				}
+			}
+			if on && (!pinned[cacheSpaceKeys[0]] || !pinned[cacheSpaceKeys[1]]) {
+				out = append(out, fmt.Sprintf("%s/%d", c.name, i))
+			}
+		}
+	}
+	return out
+}
+
+// regression: F-parity-floor-hermetic
+func TestGoldenCacheSpacePinned(t *testing.T) {
+	if bad := cacheSpaceUnpinned(goldenCases()); len(bad) > 0 {
+		t.Errorf("golden steps turn CELL_GO_CACHE=on without pinning the free-space margin (%q): %v", cacheSpacePin, bad)
+	}
+}
+
+// TestGoldenCacheSpaceGuardFires is the guard's positive control: planted cases that omit
+// the pin, or half of it, in cell.env or in a step's environment are flagged; a pinned or
+// cache-off case is not.
+func TestGoldenCacheSpaceGuardFires(t *testing.T) {
+	clean := []goldenStep{st("cache", "example", "clean")}
+	planted := []goldenCase{
+		{name: "no-pin", extra: "CELL_GO_CACHE=on\n", steps: clean},
+		{name: "step-env", steps: []goldenStep{stEnv("CELL_GO_CACHE=on", "cache", "example", "clean")}},
+		{name: "floor-only", extra: "CELL_GO_CACHE=on\nCELL_GO_CACHE_MIN_FREE=0\n", steps: clean},
+		{name: "budget-only", extra: "CELL_GO_CACHE=on\nCELL_GO_CACHE_BYTES=1048576\n", steps: clean},
+		{name: "pinned", extra: "CELL_GO_CACHE=on\n" + cacheSpacePin + "\n", steps: clean},
+		{name: "off", steps: clean},
+	}
+	got := strings.Join(cacheSpaceUnpinned(planted), " ")
+	if want := "no-pin/0 step-env/0 floor-only/0 budget-only/0"; got != want {
+		t.Errorf("guard flagged %q, want %q", got, want)
 	}
 }
 
@@ -678,45 +784,47 @@ func TestCLINonHelpParity(t *testing.T) {
 	if g.BaseSHA == "" || len(g.Cases) == 0 {
 		t.Fatal("golden file has no base_sha or no cases")
 	}
+	bin := cellctlBinary(t)
 	for _, c := range cases {
-		want, ok := g.Cases[c.name]
-		if !ok {
-			t.Errorf("case %s has no recorded transcript", c.name)
-			continue
-		}
-		got := runGoldenCase(t, cellctlBinary(t), c)
-		got = append([]cliRun(nil), got...)
-		want = append([]cliRun(nil), want...)
-		for i := range got {
-			got[i].Stdout, got[i].Stderr = hostNorm(got[i].Stdout), hostNorm(got[i].Stderr)
-		}
-		for i := range want {
-			want[i].Stdout, want[i].Stderr = hostNorm(want[i].Stdout), hostNorm(want[i].Stderr)
-		}
-		if len(got) != len(want) {
-			t.Errorf("case %s: %d steps recorded, %d run", c.name, len(want), len(got))
-			continue
-		}
-		for i := range want {
-			key := fmt.Sprintf("%s/%d", c.name, i)
-			if d, ok := deliberateDiffs[key]; ok {
-				same := got[i].Code == want[i].Code && got[i].Stdout == want[i].Stdout && got[i].Stderr == want[i].Stderr
-				if same {
-					t.Errorf("%s is listed as a deliberate difference but matches the pre-migration transcript: drop the entry", key)
-				}
-				if !diffHolds(d, got[i], want[i]) {
-					t.Errorf("%s %v: the deliberate difference (%s) no longer holds\n  exit   want %d got %d\n  stdout want %q got %q\n  stderr want %q\n         got  %q",
-						key, want[i].Args, d.why, d.code, got[i].Code, want[i].Stdout, got[i].Stdout, d.stderr, got[i].Stderr)
-				}
-				continue
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			want, ok := g.Cases[c.name]
+			if !ok {
+				t.Fatalf("case %s has no recorded transcript", c.name)
 			}
-			if got[i].Code != want[i].Code || got[i].Stdout != want[i].Stdout || got[i].Stderr != want[i].Stderr {
-				t.Errorf("case %s step %d %v diverges from the pre-migration transcript (%s)\n"+
-					"  exit   want %d got %d\n  stdout want %q\n         got  %q\n  stderr want %q\n         got  %q",
-					c.name, i, want[i].Args, g.BaseSHA, want[i].Code, got[i].Code,
-					want[i].Stdout, got[i].Stdout, want[i].Stderr, got[i].Stderr)
+			got := runGoldenCase(t, bin, c)
+			got = append([]cliRun(nil), got...)
+			want = append([]cliRun(nil), want...)
+			for i := range got {
+				got[i].Stdout, got[i].Stderr = hostNorm(got[i].Stdout), hostNorm(got[i].Stderr)
 			}
-		}
+			for i := range want {
+				want[i].Stdout, want[i].Stderr = hostNorm(want[i].Stdout), hostNorm(want[i].Stderr)
+			}
+			if len(got) != len(want) {
+				t.Fatalf("case %s: %d steps recorded, %d run", c.name, len(want), len(got))
+			}
+			for i := range want {
+				key := fmt.Sprintf("%s/%d", c.name, i)
+				if d, ok := deliberateDiffs[key]; ok {
+					same := got[i].Code == want[i].Code && got[i].Stdout == want[i].Stdout && got[i].Stderr == want[i].Stderr
+					if same {
+						t.Errorf("%s is listed as a deliberate difference but matches the pre-migration transcript: drop the entry", key)
+					}
+					if !diffHolds(d, got[i], want[i]) {
+						t.Errorf("%s %v: the deliberate difference (%s) no longer holds\n  exit   want %d got %d\n  stdout want %q got %q\n  stderr want %q\n         got  %q",
+							key, want[i].Args, d.why, d.code, got[i].Code, want[i].Stdout, got[i].Stdout, d.stderr, got[i].Stderr)
+					}
+					continue
+				}
+				if got[i].Code != want[i].Code || got[i].Stdout != want[i].Stdout || got[i].Stderr != want[i].Stderr {
+					t.Errorf("case %s step %d %v diverges from the pre-migration transcript (%s)\n"+
+						"  exit   want %d got %d\n  stdout want %q\n         got  %q\n  stderr want %q\n         got  %q",
+						c.name, i, want[i].Args, g.BaseSHA, want[i].Code, got[i].Code,
+						want[i].Stdout, got[i].Stdout, want[i].Stderr, got[i].Stderr)
+				}
+			}
+		})
 	}
 	if len(g.Cases) != len(cases) {
 		t.Errorf("golden file holds %d cases, the table has %d: regenerate or remove the stale ones", len(g.Cases), len(cases))

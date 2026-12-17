@@ -77,12 +77,6 @@ func (m *memForgeClaimStore) UpdateFrom(id, oldVersion, msg string) ClaimWriteOu
 	return ClaimWriteApplied
 }
 
-func (m *memForgeClaimStore) Remove(id string) (ClaimWriteOutcome, bool) {
-	_, existed := m.refs[id]
-	delete(m.refs, id)
-	return ClaimWriteApplied, existed
-}
-
 func (m *memForgeClaimStore) RemoveFrom(id, old string) ClaimWriteOutcome {
 	if r, ok := m.refs[id]; !ok || r.Version != old {
 		return ClaimWriteRejected
@@ -274,6 +268,36 @@ func TestClaimStoreConformance(t *testing.T) {
 				}
 				if got := s.CreateIfAbsent(id, holder(id, "sess-B", "claimed", "", "")); got != ClaimWriteApplied {
 					t.Fatalf("a create after release = %v, want applied", got)
+				}
+			})
+
+			// regression: #9022 — the ClaimStore doc comment says "A changed or missing revision is
+			// rejected": RemoveFrom of a claim that is no longer there is a lost compare-and-swap,
+			// never an applied delete. "A release already absent at the initial read is a no-op" is
+			// the release verb's own Read-free path, which never calls RemoveFrom.
+			t.Run("release: removing an absent claim is rejected", func(t *testing.T) {
+				s, _ := fresh(t)
+				s.CreateIfAbsent(id, holder(id, "sess-A", "dispatched", "", ""))
+				ref := mustRead(t, s, id)
+				if got := s.RemoveFrom(id, ref.Version); got != ClaimWriteApplied {
+					t.Fatalf("remove = %v, want applied", got)
+				}
+				// A late second release from the same observed revision: the claim is gone.
+				if got := s.RemoveFrom(id, ref.Version); got != ClaimWriteRejected {
+					t.Fatalf("RemoveFrom of an already-removed claim = %v, want rejected", got)
+				}
+				// A key that never held a claim, with a version this store really minted.
+				const never = "example--issue-404"
+				if got := s.RemoveFrom(never, ref.Version); got != ClaimWriteRejected {
+					t.Fatalf("RemoveFrom of a never-held key = %v, want rejected", got)
+				}
+				for _, k := range []string{id, never} {
+					if _, st := s.Read(k); st != ClaimReadFree {
+						t.Fatalf("after a rejected RemoveFrom, Read(%s) = %v, want free", k, st)
+					}
+				}
+				if ids, st := s.List(); st != ClaimReadHeld || len(ids) != 0 {
+					t.Fatalf("after rejected removals List = (%v, %v), want (none, verified)", ids, st)
 				}
 			})
 

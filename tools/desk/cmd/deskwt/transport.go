@@ -87,6 +87,16 @@ func roleCredUser(role string) string {
 	return "x-access-token"
 }
 
+// roleCredUsers are the only usernames roleCredUser returns.
+var roleCredUsers = []string{"x-access-token", "oauth2"}
+
+// roleTransportURL is the one https URL wireRoleTransport writes, after an empty reset entry,
+// into both origin URL lists.
+func roleTransportURL(host, repo string) string { return "https://" + host + ":443/" + repo + ".git" }
+
+// roleHelperKey is the host-scoped key wireRoleCredential writes the App helper under.
+func roleHelperKey(host string) string { return "credential.https://" + host + ".helper" }
+
 // originURLs is what git ITSELF resolves for origin in dir — every fetch url (push=false) or
 // every push url (push=true), url.<base>.insteadOf / pushInsteadOf applied.
 func originURLs(dir string, push bool) ([]string, error) {
@@ -237,7 +247,7 @@ func wireRoleTransport(target, role, repo string) (detail string, err error) {
 		}
 	}()
 
-	httpsURL := "https://" + host + ":443/" + repo + ".git"
+	httpsURL := roleTransportURL(host, repo)
 	for _, key := range transportURLKeys {
 		if _, werr := runGit(target, "config", "--worktree", "--replace-all", key, ""); werr != nil {
 			return "", deskkit.Unverifiable("cannot reset the worktree-scoped "+key+" list at "+target, werr)

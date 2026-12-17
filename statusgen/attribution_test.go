@@ -965,3 +965,26 @@ func TestSelfLabelHole(t *testing.T) {
 			"must be flagged as self-verification, not accepted as independent")
 	}
 }
+
+// regression: #7918
+func TestGemini4VerifierFloor(t *testing.T) {
+	for _, c := range []struct {
+		runner string
+		below  bool
+	}{
+		{"gemini-4-hydrogen", true},
+		{"hydrogen-verifier", true},
+		{"gemini-4-argon", true},
+		{"gemini-4-neon", false},
+		{"gemini-4-carbon", false},
+		// Existing cases are unchanged.
+		{"gemini-verifier", false},
+		{"gemini-2.5-flash", true},
+		{"glm-5.2-verifier", false},
+		{"opus-verifier", false},
+	} {
+		if got := belowFloorRunner(c.runner); got != c.below {
+			t.Errorf("belowFloorRunner(%q) = %v, want %v", c.runner, got, c.below)
+		}
+	}
+}

@@ -231,7 +231,7 @@ var widthPolicies = map[string]widthPolicy{
 			"0 because it shares row 5's priority with resume but has not yet needed its own " +
 			"floor in practice — raise it the same way if it does.",
 	},
-	"pr-review-desk": {
+	"review-desk": {
 		Default:       5,
 		DeclaredMax:   10,
 		WriteTool:     "deskpost",

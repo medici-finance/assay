@@ -33,7 +33,10 @@ import (
 // item whose ruling has been given and whose TRACKER condition (R-1 lane A: the close
 // comment must NAME the brief/PR/issue carrying the remaining work) this tool cannot
 // discharge. Lane A closes are not in deskclose's mode set.
-var decisionLabels = []string{"needs-decision", "human-decided"}
+//
+// The legacy pending spelling (labelDecisionNeeded) is refused exactly like needs-decision:
+// an issue still carrying it is still waiting on the human.
+var decisionLabels = []string{labelNeedsDecision, labelDecisionNeeded, "human-decided"}
 
 // item is the subset of an issue/PR deskclose reads, built from a single Forge.GetIssue (which
 // carries the item's kind, state, labels and body since the write-verbs-C migration added
@@ -121,7 +124,8 @@ func refuseDecisionItem(repo string, it item) error {
 // whole check: a PR that was closed WITHOUT merging carries state=closed and merged=false, and
 // treating it as a supersession source closes a live issue in favour of work that never landed.
 // `state == "closed"` is not a merge, and the seam's PullRequest.Merged flag (independent of
-// MergedAt) is read here — one field, no inference.
+// MergedAt) is read here — one field, no inference. The merge must also have gone INTO the
+// default branch (deskkit.RequireDefaultBranchMerge, #8886).
 func requireMergedPR(repo string, n int) error {
 	fg, fr, ferr := forgeForFn(repo)
 	if ferr != nil {
@@ -141,7 +145,8 @@ func requireMergedPR(repo string, n int) error {
 				"closing an issue in its favour retires a live problem in favour of nothing.",
 			repo, n, deskkit.StripControl(pr.State)))
 	}
-	return nil
+	// A merge into a side branch has not landed either (#8886).
+	return deskkit.RequireDefaultBranchMerge(fg, fr, pr)
 }
 
 // prRefRe finds `#<N>`, `<owner>/<repo>#<N>` and PR permalinks in an issue body.

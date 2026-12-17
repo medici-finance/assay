@@ -62,8 +62,13 @@ func (m *manager) launchCheck() (Report, error) {
 	// measurement that is only stale admitted above, reported as stale. The
 	// refusal says whether one clean may clear it (only `cellctl up` acts on
 	// that) and whether it is only a measurement it cannot lean on (every
-	// cellctl launch re-measures once on that).
-	r = Report{Schema: schema, Policy: m.p, Outcome: "could-not-check", Admission: "bounded-refusal", Reason: fmt.Sprintf("%s; run cellctl cache <cell> clean before retrying launch", why), reclaimable: kind != refuseOperator, stale: kind == refuseStale}
+	// cellctl launch re-measures once on that). A fresh margin refusal names
+	// a clean only as far as a clean can help (see Policy.shortfall).
+	short, remedy := r.LaunchShortfall, cleanFirst
+	if short != nil {
+		remedy = short.Remedy
+	}
+	r = Report{Schema: schema, Policy: m.p, Outcome: "could-not-check", Admission: "bounded-refusal", Reason: why + "; " + remedy, LaunchShortfall: short, reclaimable: kind != refuseOperator, stale: kind == refuseStale}
 	return r, &Deferred{r}
 }
 
@@ -105,10 +110,14 @@ func (m *manager) emptyAdmission() (Report, error) {
 	zero := int64(0)
 	v := Measurement{At: time.Now().UTC(), LogicalBytes: &zero, AvailableBytes: &free}
 	r := Report{Schema: schema, Policy: m.p, Filesystem: filesystemName(m.dev), Outcome: "checked-clean", Admission: "bounded-empty", Before: v, After: v}
-	need := m.p.Floor + uint64(m.p.Budget/4)
+	need := m.p.freeNeed()
 	if need < m.p.Floor || free < need {
 		r.Outcome = "storage-deferred"
 		r.Reason = "empty cache has insufficient available space"
+		if short := m.p.shortfall(0, nil, &free); short != nil {
+			r.LaunchShortfall = short
+			r.Reason += "; " + short.Remedy
+		}
 	}
 	return finish(m, r)
 }

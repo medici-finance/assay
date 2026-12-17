@@ -60,8 +60,9 @@ var cellctlSuiteRunners = map[string][]string{
 	"down.test.sh":               {"tools/desk/cmd/cellctl:TestDownShellSuite"},
 	"gen-shims-gh-token.test.sh": {"tools/desk/internal/regression:TestReg1145ShimCredential"},
 	"harness.test.sh":            {"tools/desk/internal/regression:TestReg6175HarnessSuite", "tools/desk/cmd/cellctl:TestHarnessShellSuite"},
-	"parity.test.sh":             {"tools/desk/cmd/cellctl:TestShellOracleParity"},
+	"parity.test.sh":             {"tools/desk/cmd/cellctl:TestShellOracleParity", "tools/desk/cmd/cellctl:TestParityRunsUnderSh"},
 	"provider.test.sh":           {"tools/desk/internal/regression:TestReg6175ProviderSuite", "tools/desk/cmd/cellctl:TestProviderShellSuite"},
+	"review-desk-alias.test.sh":  {"tools/desk/cmd/cellctl:TestReviewDeskAliasShellSuite"},
 	"role-context.test.sh":       {"tools/desk/cmd/cellctl:TestRoleContextShellSuite"},
 	"scrubbed-cell.test.sh":      {"tools/desk/cmd/cellctl:TestScrubbedCellShellSuite"},
 }

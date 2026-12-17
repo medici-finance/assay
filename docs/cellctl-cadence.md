@@ -22,7 +22,7 @@ non-house cell kinds. A host cell's name is operator-selected; `house` is the ki
 For one role:
 
 ```sh
-cellctl desk house pr-review-desk --cadence 30m --tick-budget 20m
+cellctl desk house review-desk --cadence 30m --tick-budget 20m
 cellctl set house CELL_CADENCE=30m CELL_TICK_BUDGET=20m
 cellctl cadence house status
 ```
@@ -118,10 +118,10 @@ The heartbeat proves the supervisor is responding, not that a queue sweep succee
 ## Stop and recovery
 
 ```sh
-cellctl cadence house stop pr-review-desk
-cellctl cadence house status pr-review-desk
-cellctl cadence house resume pr-review-desk
-cellctl desk house pr-review-desk --cadence 30m
+cellctl cadence house stop review-desk
+cellctl cadence house status review-desk
+cellctl cadence house resume review-desk
+cellctl desk house review-desk --cadence 30m
 ```
 
 A stop request cancels an active pass on the next supervisor heartbeat (normally five
@@ -145,7 +145,7 @@ supervisor lock is free. Inspect and stop the prior harness and its descendants 
 Only after confirming that they have stopped, explicitly reset that role:
 
 ```sh
-cellctl cadence house recover pr-review-desk --confirm-stopped
+cellctl cadence house recover review-desk --confirm-stopped
 ```
 
 The confirmation is an operator assertion, not a PID-based proof. Recovery does not
@@ -320,7 +320,9 @@ Final process enrollment never recursively inventories the cache, and neither do
 Managed Go-cache preparation, with the two narrow exceptions below. Clean accounting,
 current free-space headroom and owned root metadata are required; missing, unstamped,
 future-dated, dirty or corrupt accounting refuses with a request to run
-`cellctl cache <cell> clean`. Accounting that is only stale admits and is reported
+`cellctl cache <cell> clean`. A size or free-space margin refusal names a clean
+only when one can help
+([Checked-clean is not the same as admissible](cellctl-go-cache.md#checked-clean-is-not-the-same-as-admissible)). Accounting that is only stale admits and is reported
 stale with its age, unless the policy sets a freshness bound it exceeds
 ([Managed Go caches](cellctl-go-cache.md#consumer-enrollment-and-the-recorded-measurement)).
 Two launch owners run that clean themselves, once, then prepare again: `cellctl up`,

@@ -152,3 +152,54 @@ func TestFetchTreeErrorDoesNotLeakToken(t *testing.T) {
 		t.Fatalf("token leaked in error: %v", err)
 	}
 }
+
+// regression: #7972
+func TestMaterialiseTreeCommittedOnly(t *testing.T) {
+	fx := gittest.NewFixture(t)
+	if err := os.MkdirAll(filepath.Join(fx.Dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fx.CommitFile(t, "sub/a.txt", "main\n", "nested")
+	if err := os.Symlink("/etc/passwd", filepath.Join(fx.Dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.Git("add", "link"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.Git("commit", "-q", "-m", "link"); err != nil {
+		t.Fatal(err)
+	}
+	sha, _ := fx.Git("rev-parse", "HEAD")
+	// Local work the tree must never carry: a dirty edit and an untracked file.
+	if err := os.WriteFile(filepath.Join(fx.Dir, "sub", "a.txt"), []byte("dirty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fx.Dir, "untracked.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := Open(fx.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	res, err := repo.MaterialiseTree(sha, dest)
+	if err != nil {
+		t.Fatalf("MaterialiseTree: %v", err)
+	}
+	if res.Files != 2 || res.Skipped != 1 {
+		t.Fatalf("result = %+v, want 2 files, 1 skipped", res)
+	}
+	if b, err := os.ReadFile(filepath.Join(dest, "sub", "a.txt")); err != nil || string(b) != "main\n" {
+		t.Fatalf("sub/a.txt = %q, %v; want the committed content", b, err)
+	}
+	for _, n := range []string{"link", "untracked.txt", ".git"} {
+		if _, err := os.Lstat(filepath.Join(dest, n)); !os.IsNotExist(err) {
+			t.Fatalf("%s was written: %v", n, err)
+		}
+	}
+	for _, c := range []string{"HEAD", "main", strings.Repeat("0", 40)} {
+		if _, err := repo.MaterialiseTree(c, t.TempDir()); err == nil {
+			t.Fatalf("commit %q was accepted", c)
+		}
+	}
+}

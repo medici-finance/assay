@@ -135,7 +135,7 @@ def recorded_images(raw=None):
          'README.md does not state the pinned release image record sha256')
     sys.path.insert(0, str(ROOT / 'tools/release'))
     try:
-        from images_contract import LEGACY_NAMES, NAMES, validate
+        from images_contract import LEGACY_NAMES, NAMES, PRE_CODEX_NAMES, validate
     finally:
         sys.path.pop(0)
     try:
@@ -144,7 +144,7 @@ def recorded_images(raw=None):
         # The pinned v1.0.52 record predates deskd; accept that set by name.
         return validate(record, record['version'], record['source_revision'],
                         refs['verify-runner'] + '\n', 'medici-finance/assay',
-                        names=(NAMES, LEGACY_NAMES))
+                        names=(NAMES, PRE_CODEX_NAMES, LEGACY_NAMES))
     except (ValueError, KeyError, TypeError) as err:
         raise Invalid('release image record is not a valid release-images-v1 record') from err
 
@@ -397,15 +397,15 @@ def candidate_images():
     need(record.get('source_revision') == candidate.get('source_revision'), 'candidate source differs')
     sys.path.insert(0, str(ROOT / 'tools/release'))
     try:
-        from images_contract import LEGACY_NAMES, NAMES, validate
+        from images_contract import NAMES, PRE_CODEX_NAMES, validate
     finally:
         sys.path.pop(0)
     refs = {item['name']: item['ref'] for item in record['images']}
     try:
-        # The pinned v1.0.65 candidate record predates deskd; accept that set by name.
+        # The candidate is stamped from a published release record: accept the
+        # current set, and the pre-codex-runtime set for an older pin.
         images = validate(record, record['version'], record['source_revision'],
-                          refs['verify-runner'] + '\n', 'medici-finance/assay',
-                          names=(NAMES, LEGACY_NAMES))
+                          refs['verify-runner'] + '\n', 'medici-finance/assay', names=(NAMES, PRE_CODEX_NAMES))
     except (KeyError, ValueError, TypeError) as error:
         raise Invalid('candidate record is not actual release-images-v1') from error
     need(candidate.get('images') == {role: images[role] for role in roles()}, 'candidate image consumers differ')

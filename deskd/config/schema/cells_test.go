@@ -37,6 +37,30 @@ func TestParse_Valid(t *testing.T) {
 	}
 }
 
+// regression: #8733
+func TestParse_SingleDocument(t *testing.T) {
+	for _, tc := range []struct{ name, suffix, wantErr string }{
+		{"comments", "\n# trailing comment\n", ""},
+		{"explicit end", "...\n# trailing comment\n", ""},
+		{"second document", "---\n" + validDoc, "exactly one YAML document"},
+		{"empty second document", "---\n", "exactly one YAML document"},
+		{"malformed second document", "---\ncells: [\n", "invalid trailing YAML"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := Parse([]byte(validDoc + tc.suffix))
+			if tc.wantErr == "" {
+				if err != nil || f == nil || len(f.Cells) != 1 || f.Cells[0].Name != "assay" {
+					t.Fatalf("expected one assay cell, got %v, %v", f, err)
+				}
+				return
+			}
+			if f != nil || err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected no config and %q, got config=%t, err=%v", tc.wantErr, f != nil, err)
+			}
+		})
+	}
+}
+
 func TestParse_UnknownField(t *testing.T) {
 	doc := validDoc + "    unknown_field: nope\n"
 	if _, err := Parse([]byte(doc)); err == nil {

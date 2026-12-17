@@ -88,6 +88,30 @@ func FetchTree(opts TreeOpts, dest string) (TreeResult, error) {
 	return materialise(tree, dest)
 }
 
+// MaterialiseTree writes the tree of commit (a full 40-hex id already in this repository's
+// object store) under dest (which must exist), by FetchTree's materialisation rules. It
+// reads git's own objects, never the working tree, so uncommitted or unpushed local work
+// cannot reach dest; it fetches nothing and spawns no git binary. A tree with a missing
+// subtree is refused rather than written in part.
+func (r *Repo) MaterialiseTree(commit, dest string) (TreeResult, error) {
+	var res TreeResult
+	if !isFullHex(commit) {
+		return res, fmt.Errorf("gitcore: materialise-tree: %q is not a full 40-hex commit id", commit)
+	}
+	c, err := r.repo.CommitObject(plumbing.NewHash(commit))
+	if err != nil {
+		return res, fmt.Errorf("gitcore: materialise-tree: commit %s: %w", commit, err)
+	}
+	tree, err := c.Tree()
+	if err != nil {
+		return res, fmt.Errorf("gitcore: materialise-tree: tree of %s: %w", commit, err)
+	}
+	if err := r.treeComplete(tree); err != nil {
+		return res, err
+	}
+	return materialise(tree, dest)
+}
+
 func isFullHex(s string) bool {
 	if len(s) != 40 {
 		return false

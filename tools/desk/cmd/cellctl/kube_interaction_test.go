@@ -163,10 +163,15 @@ func interactionCounts(events []interactionCall, requests int) error {
 	return nil
 }
 
-func runInteraction(t *testing.T, role, mutation string) {
+func runInteraction(t *testing.T, role, mutation string, demo bool) {
 	t.Helper()
 	w, server := kubeWorld(t)
-	f := prepareInteraction(t, role, server.Profile.Roles[role], mutation)
+	f := prepareInteraction(t, role, server.Profile.Roles[role], mutation, demo)
+	terminal := f.terminal
+	var stop workerDemoStop
+	if demo {
+		terminal = stop.bridge(f, server)
+	}
 	server.BindTerminal(role, f.binding, func(started string) {
 		if started != role {
 			t.Errorf("unexpected start: %s", started)
@@ -175,7 +180,7 @@ func runInteraction(t *testing.T, role, mutation string) {
 		if err := f.start(); err != nil {
 			t.Error(err)
 		}
-	}, f.terminal)
+	}, terminal)
 	server.Save(t)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -188,6 +193,9 @@ func runInteraction(t *testing.T, role, mutation string) {
 		if got.Code != 0 {
 			t.Fatal("up", got)
 		}
+	}
+	if demo {
+		checkWorkerPlan(t, w, server)
 	}
 	up()
 	readRunning := func() kc.Identity {
@@ -214,6 +222,7 @@ func runInteraction(t *testing.T, role, mutation string) {
 	}
 	pid := events[0].PID
 	identity := fmt.Sprintf("IDENTITY %s %d", role, pid)
+	reconnects := 0
 	client := openInteractionClient(t, w, role)
 	client.await(t, "identity", identity)
 	if mutation == "model-on-attach" {
@@ -257,11 +266,13 @@ func runInteraction(t *testing.T, role, mutation string) {
 	client = openInteractionClient(t, w, role)
 	client.await(t, "identity", identity)
 	client.await(t, "read", "RETAINED "+want)
+	reconnects++
 	client.end(t, true)
 	checkpoint()
 	client = openInteractionClient(t, w, role)
 	client.await(t, "identity", identity)
 	client.await(t, "read", "RETAINED "+want)
+	reconnects++
 	client.end(t, false)
 	checkpoint()
 	revision, err := exec.Command("git", "rev-parse", "HEAD").Output()
@@ -288,6 +299,11 @@ func runInteraction(t *testing.T, role, mutation string) {
 		"agent_sha256": f.binding.AgentSHA256, "agent_version": f.binding.AgentVersion, "launch_id": f.binding.LaunchID, "pid": pid,
 		"agent_starts": 1, "model_requests": 1, "result": want,
 		"go": runtime.Version(), "docker": dockerVersion, "fixture_python": events[0].Python}
+	if demo {
+		payload["reconnects"] = reconnects
+		payload["stop"] = stop.finish(t, w, before, runtimeID, f)
+		payload["termination_sha256"] = shaString(f.output(t, "termination-log"))
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
@@ -301,7 +317,7 @@ func TestKubeCompatCellctlInteraction(t *testing.T) {
 		t.Skip("opt-in offline fixture runtime")
 	}
 	for _, role := range kc.Roles {
-		t.Run(role, func(t *testing.T) { runInteraction(t, role, "") })
+		t.Run(role, func(t *testing.T) { runInteraction(t, role, "", false) })
 	}
 }
 
@@ -311,6 +327,6 @@ func TestKubeCompatInteractionCountControls(t *testing.T) {
 		t.Skip("opt-in offline fixture runtime")
 	}
 	for _, mutation := range []string{"duplicate-start", "model-on-attach"} {
-		t.Run(mutation, func(t *testing.T) { runInteraction(t, "worker-desk", mutation) })
+		t.Run(mutation, func(t *testing.T) { runInteraction(t, "worker-desk", mutation, false) })
 	}
 }

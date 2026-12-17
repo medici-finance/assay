@@ -41,5 +41,14 @@ func authoringStampListing(repo string, p prBase) (state, fix string) {
 	if rec.Binding.Run != ref.Run {
 		return "refused: the line names run " + ref.Run + " but the record is run " + rec.Binding.Run, ""
 	}
-	return "missing", deskkit.StampOnlyFixLine(rec, p.Number)
+	// The fix line is offered only when `--stamp-only` would take it (#8380): a change re-cut onto
+	// a branch its record does not bind is listed with that verb's own refusal, no line.
+	line, err := deskkit.StampOnlyFix(rec, p.Number, p.HeadRefName)
+	if err != nil {
+		if deskkit.ExitCodeOf(err) == deskkit.ExitRefused {
+			return "refused: " + oneLine(err.Error()), ""
+		}
+		return "could-not-check: " + oneLine(err.Error()), ""
+	}
+	return "missing", line
 }

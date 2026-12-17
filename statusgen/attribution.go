@@ -51,6 +51,12 @@ var separatorRowRe = regexp.MustCompile(`^[\s:|-]+$`)
 // To CHANGE the floor, add or remove a family here — this is the one place the
 // list lives. Add a family only if you are claiming it is too WEAK to verify a
 // risk-flagged brief; never because it is cheap to run.
+//
+// Gemini 4 (#7918): `hydrogen` and `argon` are listed; `neon` and `carbon` are not.
+// Hydrogen is the family's speed-and-cost model, the successor to Flash, and Argon
+// scores lowest of the four on published capability benchmarks (Artificial Analysis
+// Intelligence Index: Neon 61, Carbon 60, Hydrogen 54, Argon 50). Both are listed on
+// that capability gap, not on price; Neon and Carbon sit above the floor.
 var belowFloorModels = map[string]bool{
 	"deepseek": true,
 	"sonnet":   true,
@@ -58,6 +64,8 @@ var belowFloorModels = map[string]bool{
 	"mini":     true,
 	"flash":    true,
 	"lite":     true,
+	"hydrogen": true,
+	"argon":    true,
 }
 
 // belowFloorRunner reports whether a runner token names a model family from
