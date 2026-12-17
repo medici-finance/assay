@@ -1,0 +1,16 @@
+{
+  "brief": "graph-execution/29",
+  "path": "docs/streams/graph-execution/brief-29-verifier-regression-floor.md",
+  "commit": "3dc09d1b873afa703b601116b569871d7a76a501",
+  "sha": "2c6c21336a60",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#4721",
+      "group": 1,
+      "want": "flip",
+      "note": "the Evidence as landed at this commit"
+    }
+  ]
+}

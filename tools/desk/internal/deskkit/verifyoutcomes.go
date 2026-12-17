@@ -335,6 +335,9 @@ func BuildOutcomeRecord(raw []byte, in OutcomeReceiptInput, tree OutcomeTree) ([
 		inputs[inputKeyFilePrefix+f] = d
 	}
 	inputs[inputKeyFilePrefix+in.BriefPath] = Sha256Hex(in.LandedBrief)
+	// The comparators read the brief through this Evidence-free digest, so the Evidence the
+	// receipt lands beside (and any later Evidence append) never wakes it.
+	inputs[InputKeyBriefPrefix+in.BriefPath] = BriefInputDigest(in.LandedBrief)
 	inputs[inputKeyTool] = in.ToolVersion
 	if in.SourceRepo != "" || in.Source != "" {
 		_, sourceErr := hex.DecodeString(in.Source)

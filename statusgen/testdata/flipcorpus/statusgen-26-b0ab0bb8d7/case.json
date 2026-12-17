@@ -1,0 +1,16 @@
+{
+  "brief": "statusgen/26",
+  "path": "docs/streams/statusgen/brief-26-extend-statusgen-phase-measurements-through-the-shared-performance-recorder.md",
+  "commit": "b0ab0bb8d744d936af6a117ede0c42fd957943e4",
+  "sha": "876ca4bca37c",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#7994",
+      "group": 4,
+      "want": "flip",
+      "note": "the Evidence as landed at this commit"
+    }
+  ]
+}

@@ -32,6 +32,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
 )
 
@@ -320,7 +321,7 @@ func (r WakeReceipt) EvaluateWake(reader WakeInputs, now time.Time) WakeDecision
 				unreadable = append(unreadable, "declared scope: "+err.Error())
 			}
 		}
-		for _, in := range wakeSortedKeys(r.Inputs) {
+		for _, in := range comparedInputKeys(r.Inputs) {
 			cur, ok := reader.Revision(in)
 			if !ok {
 				unreadable = append(unreadable, in)
@@ -473,7 +474,44 @@ const (
 	// never read as unchanged.
 	InputKeyDeclaredPrefix = "declared:"
 	DeclaredUnbound        = "unbound"
+	// InputKeyBriefPrefix keys the brief WITHOUT its own ## Evidence section
+	// (BriefInputDigest). The Evidence is the record a receipt lands beside, never
+	// an input to it: when a receipt carries brief:<p>, the comparators skip its
+	// file:<p> key, which stays for the landed-hash check and scope coverage. A
+	// Verify-table or any other non-Evidence edit still changes this digest and
+	// wakes. Older readers fail closed on this unknown key (could-not-check).
+	InputKeyBriefPrefix = "brief:"
 )
+
+// BriefInputDigest is the brief: input value: the sha256 of the brief with every
+// ## Evidence section removed (docs/verifyloop-evidence-verdict.md).
+func BriefInputDigest(brief []byte) string {
+	return Sha256Hex([]byte(briefdoc.WithoutSection(string(brief), "Evidence")))
+}
+
+// briefInputPathRe is the only path shape a brief: key may name: a stream brief. Any other file
+// keeps its full-content file: hash, so dropping an Evidence-titled section can never hide an
+// edit to a non-brief input.
+var briefInputPathRe = regexp.MustCompile(`^docs/streams/[^/]+/brief-[^/]+\.md$`)
+
+// IsBriefInputPath reports whether rel may be named by a brief: input key.
+func IsBriefInputPath(rel string) bool { return briefInputPathRe.MatchString(rel) }
+
+// comparedInputKeys is the receipt's input keys in sorted order, less every
+// file:<p> key whose brief:<p> sibling is present — the Evidence-free digest
+// decides for that brief. A receipt without brief: keys compares every key.
+func comparedInputKeys(inputs map[string]string) []string {
+	var out []string
+	for _, in := range wakeSortedKeys(inputs) {
+		if p, ok := strings.CutPrefix(in, inputKeyFilePrefix); ok && IsBriefInputPath(p) {
+			if _, has := inputs[InputKeyBriefPrefix+p]; has {
+				continue
+			}
+		}
+		out = append(out, in)
+	}
+	return out
+}
 
 // Revision content-hashes a declared input against the local tree. A "tool" key returns the
 // configured tool version; a "file:<relpath>" key returns the sha256 of that file's bytes (of a
@@ -549,6 +587,18 @@ func (rr *RootRevisionReader) Revision(input string) (string, bool) {
 		return digest, true
 	case strings.HasPrefix(input, inputKeyFilePrefix):
 		return rr.fileRevision(strings.TrimPrefix(input, inputKeyFilePrefix))
+	case strings.HasPrefix(input, InputKeyBriefPrefix):
+		// The brief less its Evidence. A symlinked brief is could-not-check: the
+		// writer digests the brief's bytes, never a link's target text.
+		rel := strings.TrimPrefix(input, InputKeyBriefPrefix)
+		if !IsBriefInputPath(rel) {
+			return "", false
+		}
+		b, ok := rr.readTreeFile(rel, false)
+		if !ok {
+			return "", false
+		}
+		return BriefInputDigest(b), true
 	case strings.HasPrefix(input, InputKeyScopePrefix):
 		// Key on the declaration, not the key string: a legacy directory key and its
 		// slash form name the same declaration and read the same digest. A kind change
@@ -575,14 +625,25 @@ func (rr *RootRevisionReader) Revision(input string) (string, bool) {
 
 // fileRevision is the sha256 of one repo-relative file under the root, or ok=false.
 func (rr *RootRevisionReader) fileRevision(rel string) (string, bool) {
-	if _, err := (rootScopeTree{root: rr.Root}).safePath(rel); err != nil {
+	b, ok := rr.readTreeFile(rel, true)
+	if !ok {
 		return "", false
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), true
+}
+
+// readTreeFile reads one repo-relative file under the root, or ok=false. A symlink yields its
+// target text when symlinks is true, else ok=false.
+func (rr *RootRevisionReader) readTreeFile(rel string, symlinks bool) ([]byte, bool) {
+	if _, err := (rootScopeTree{root: rr.Root}).safePath(rel); err != nil {
+		return nil, false
 	}
 	// Contain the read within the root: a key that climbs out is could-not-check, never a
 	// read of an arbitrary path.
 	clean := filepath.Clean(rel)
 	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || filepath.IsAbs(clean) {
-		return "", false
+		return nil, false
 	}
 	// A symlink is hashed as its target text, never followed — exactly the blob git stores
 	// for it, which is what the receipt writer hashed at the record's sha. Following it would
@@ -590,18 +651,20 @@ func (rr *RootRevisionReader) fileRevision(rel string) (string, bool) {
 	full := filepath.Join(rr.Root, clean)
 	var b []byte
 	if fi, err := os.Lstat(full); err != nil {
-		return "", false
+		return nil, false
 	} else if fi.Mode()&os.ModeSymlink != 0 {
+		if !symlinks {
+			return nil, false
+		}
 		target, lerr := os.Readlink(full)
 		if lerr != nil {
-			return "", false
+			return nil, false
 		}
 		b = []byte(target)
 	} else if b, err = os.ReadFile(full); err != nil {
-		return "", false
+		return nil, false
 	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:]), true
+	return b, true
 }
 
 // ActionCompleted never observes an action offline — this is could-not-check by construction, so
@@ -654,7 +717,7 @@ func Unchanged(r WakeReceipt, tree WakeInputs) (InputsState, string) {
 			unreadable = append(unreadable, "declared scope: "+err.Error())
 		}
 	}
-	for _, in := range wakeSortedKeys(r.Inputs) {
+	for _, in := range comparedInputKeys(r.Inputs) {
 		cur, ok := tree.Revision(in)
 		switch {
 		case !ok:
@@ -681,8 +744,12 @@ func Unchanged(r WakeReceipt, tree WakeInputs) (InputsState, string) {
 	return InputsUnchanged, "unchanged"
 }
 
-// inputLabel is the human-facing name of an input key: the path of a file: key, else the key.
+// inputLabel is the human-facing name of an input key: the path of a file: or brief: key, else
+// the key.
 func inputLabel(in string) string {
+	if p, ok := strings.CutPrefix(in, InputKeyBriefPrefix); ok {
+		return p
+	}
 	return strings.TrimPrefix(in, inputKeyFilePrefix)
 }
 

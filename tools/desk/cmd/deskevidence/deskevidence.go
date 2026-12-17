@@ -309,7 +309,9 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 	// before the write. It still mints the verifier App token, resolves the forge, runs
 	// pre-work admission, fetches the remote content, merges/scans it and runs the statusgen
 	// PROBLEM-diff guard — every gate that can fail BEFORE a write is exercised for real, so a
-	// clean dry-run is real evidence the landing would succeed. It stops short of AllowWrite
+	// clean dry-run is real evidence the landing would succeed. The one exception is the
+	// main-branch gate (gateMain): a dry run it would refuse prints that refusal ahead of the
+	// plan instead, so it previews and is no evidence. It stops short of AllowWrite
 	// (never spends the write-rate-limit budget) and fg.WriteFile (never writes). There is no
 	// local-git branch anywhere in this tool to fall back to: an unmintable token refuses at
 	// the mint step (admitLanding), dry-run or not.
@@ -332,7 +334,8 @@ func cmdEvidence(args []string, ac *auditCtx) (err error) {
 		return deskkit.Refused(fmt.Sprintf("refused: --root given %d times — name the landing root once", rootFlag.count))
 	}
 	// Main-branch write guard (#1282), and the draft route out of it (#8550) — draftroute.go.
-	branch, gateErr := gateMain(branch, *root, *flipVerified || *removeSuperseded != "" || *supersededBy != "", ac)
+	// It reads --dry-run: a dry run is previewed past the gate, never refused by it.
+	branch, gateErr := gateMain(branch, *root, *flipVerified || *removeSuperseded != "" || *supersededBy != "", *dryRun, ac)
 	if gateErr != nil {
 		return gateErr
 	}
@@ -1193,6 +1196,7 @@ type auditCtx struct {
 	detail        string
 	successResult string          // ResultOK unless a noop set it to ResultNoop
 	draftRoute    bool            // main is human-gated and unsanctioned: land on a side branch (gateMain)
+	gatedDryRun   bool            // a --dry-run the main-branch gate would refuse: previewed, never written (gateMain)
 	brief         string          // the attested brief path, for a draft change's link trailer
 	lock          *auditLock      // held from enterWriteWindow through the audit append
 	lockWaited    time.Duration   // lock waiting spent so far; the run's total is bounded by lockWait
