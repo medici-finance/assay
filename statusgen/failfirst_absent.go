@@ -1,8 +1,6 @@
 package main
 
 import (
-	"errors"
-	"os/exec"
 	"regexp"
 	"strings"
 )
@@ -290,18 +288,33 @@ func absentGrep(args []shellTok) (name, reads string, ok bool) {
 
 // goNameHeld reports whether any .go file in rev's tree contains name as a
 // substring (a prefix match on a test name, so TestX is "held" when TestXY
-// exists — the conservative reading). ok is false when git could not answer.
+// exists — the conservative reading). Only files under root's own directory
+// are read, as `git grep` run there would. The read goes through the gitcore
+// adapter and launches no git; ok is false when the adapter could not answer
+// (a read error, or a repository profile it hands to native git), so the row
+// stays unproven.
 func goNameHeld(root, rev, name string) (held, ok bool) {
-	args := append(historyGitPrefix(root), "grep", "-q", "-F", "-e", name, rev, "--", "*.go")
-	err := historyGitEnv(exec.Command("git", args...)).Run()
-	if err == nil {
-		return true, true
+	g := gitCoreFor(root)
+	if g.repo == nil {
+		return false, false
 	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) && ee.ExitCode() == 1 {
-		return false, true
+	files, err := g.repo.Files(rev)
+	if err != nil {
+		return false, false
 	}
-	return false, false
+	for _, f := range files {
+		if !strings.HasPrefix(f, g.prefix) || !strings.HasSuffix(f, ".go") {
+			continue
+		}
+		body, err := g.repo.FileAt(rev, f)
+		if err != nil {
+			return false, false
+		}
+		if strings.Contains(body, name) {
+			return true, true
+		}
+	}
+	return false, true
 }
 
 // absentAtBase reports whether a row that could not run at base is proven red

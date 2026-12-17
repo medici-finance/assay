@@ -708,7 +708,7 @@ func foldFailFirst(ws []witness, ff map[string]failFirst, risky map[string]bool,
 		case f.State == baseRed:
 			fmt.Fprintf(stdout, "row %s: fail-first — red at base %s, %s at head\n", w.ID, f.Base, w.State)
 		case f.State == baseAbsent:
-			fmt.Fprintf(stdout, "row %s: fail-first — absent at base %s: the row could not run there, but it needs the PASS line of a test that base does not name, so it cannot pass there; %s at head\n", w.ID, f.Base, w.State)
+			_, _ = fmt.Fprintf(stdout, "row %s: fail-first — absent at base %s: the row could not run there, but it needs the PASS line of a test that base does not name, so it cannot pass there; %s at head\n", w.ID, f.Base, w.State)
 		}
 	}
 	return worst
