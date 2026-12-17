@@ -9,17 +9,20 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 const stateAuthorAdded = "author-added"
 
 type protectedPlan struct {
-	Verify    string
-	Evidence  string // only the selected current run; earlier records remain on disk
-	Added     []checkFinding
-	Original  string            // authenticated immutable acceptance-definition revision
-	Revisions map[string]string // approved per-row amendments; omitted rows retain Original
-	Changes   string            // derived changed-column receipt; never approval input
+	Prospective string // reviewed adoption merge, never the original table
+	Verify      string
+	Evidence    string // only the selected current run; earlier records remain on disk
+	Added       []checkFinding
+	Original    string            // authenticated immutable acceptance-definition revision
+	Revisions   map[string]string // approved per-row amendments; omitted rows retain Original
+	Changes     string            // derived changed-column receipt; never approval input
 }
 
 func closureSatisfied(f checkFinding) bool {
@@ -104,7 +107,11 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 	}
 	text := normalizeProtectedEvidence(evidence)
 	markers := protectedMarkers(text)
+	coordinator := len(paths) == 1 && adoptIsCoordinator(paths[0])
 	if len(markers) == 0 {
+		if coordinator && (strings.Contains(verify, adoptControl) || strings.Contains(evidence, "VERIFY: PASS")) {
+			return protectedPlan{}, "protected table: coordinator requires its reviewed adoption"
+		}
 		if proposal != "" || len(protectedMarkersNamed(text, "Acceptance-Transition:")) > 0 {
 			return protectedPlan{}, "protected table: acceptance transition requires immutable delivery provenance"
 		}
@@ -138,6 +145,15 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		return protectedPlan{}, "protected table: Verification-Table must be literal live text, without code spans"
 	}
 	marker := markers[0].text
+	if strings.HasPrefix(marker, adoptMarker) {
+		if len(paths) != 1 || strings.Contains(evidence, "Acceptance-Transition:") || proposal == "" && !protectedSelectsRun(fullEvidence) {
+			return protectedPlan{}, "protected table: adoption requires a single applicable run"
+		}
+		return adoptionPlan(paths[0], verify, fullEvidence, evidence, marker, proposal == "")
+	}
+	if coordinator && (strings.Contains(verify, adoptControl) || strings.Contains(fullEvidence, adoptMarker)) {
+		return protectedPlan{}, "protected table: cannot substitute ordinary provenance for coordinator adoption"
+	}
 	fields := strings.Fields(marker)
 	if len(fields) != 4 || !strings.HasPrefix(fields[1], "delivery=") || !strings.HasPrefix(fields[2], "base=") || !strings.HasPrefix(fields[3], "original=") {
 		return protectedPlan{}, "protected table: expected Verification-Table: delivery=<full-sha> base=<full-sha> original=<full-sha>"
@@ -269,8 +285,15 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		// remains owed. Output assertions retain the ordinary witness contract:
 		// the committed verifier record and its output hash need independent review.
 		if len(cells) > 0 && witnessStateOf(latest) == statePass {
+			spec := parseExpect(row.Expect)
+			if spec.invalid {
+				return refuse("original row " + row.ID + " names a number too large to read (an exit code or a count floor), so the row cannot be decided and a pass witness cannot be credited")
+			}
+			if spec.exitUndecided() {
+				return refuse("original row " + row.ID + " names its exit only in prose, so its owed exit is undecided and a pass witness cannot be credited")
+			}
 			exit := witnessResultRe.FindStringSubmatch(cells[witnessCellResult])
-			if len(exit) != 2 || exit[1] != fmt.Sprint(parseExpect(row.Expect).exitCode) {
+			if len(exit) != 2 || exit[1] != fmt.Sprint(spec.exitCode) {
 				return refuse("original row " + row.ID + " witness exit contradicts the original Expect")
 			}
 		}
@@ -344,6 +367,11 @@ func acceptanceRecordKind(descriptor string) (transition bool, why string) {
 		}
 	}
 	switch {
+	case strings.HasPrefix(lines[0], "Verification-Table: adoption-"):
+		if _, err := parseAdoption(descriptor); err != nil {
+			return false, err.Error()
+		}
+		return true, ""
 	case len(lines) == 1 && strings.HasPrefix(lines[0], "Verification-Table:"):
 		return false, ""
 	case len(lines) == 2 && strings.HasPrefix(lines[0], "Verification-Table:") && strings.HasPrefix(lines[1], "Acceptance-Transition:"):
@@ -380,6 +408,19 @@ func originalDefinitionDrift(baseline, delivered string) string {
 // derivation authenticates each distinct triple in the committed Evidence
 // and requires them all to name one delivery. why is empty on success.
 func deliveryCoordinates(dir, delivery, base, original string) (parents []string, why string) {
+	parents, why = deliveryBaseCoordinates(dir, delivery, base)
+	if why != "" {
+		return nil, why
+	}
+	bases, err := flipMergeBases(dir, original, base)
+	if err != nil || len(bases) != 1 || bases[0] != original {
+		return nil, "base is not the exact delivery baseline, or original is not its ancestor"
+	}
+	return parents, ""
+}
+
+// The delivery and its parent can be established without an original definition.
+func deliveryBaseCoordinates(dir, delivery, base string) (parents []string, why string) {
 	head, ok := (coverageRepo{root: dir}).ResolveCommit("HEAD")
 	if !ok || !isObjectID(head) {
 		return nil, "cannot resolve HEAD as an immutable commit"
@@ -426,8 +467,7 @@ func deliveryCoordinates(dir, delivery, base, original string) (parents []string
 	if !onMainline {
 		return nil, "delivery is not on the observed HEAD's first-parent chain; record the actual mainline delivery and re-derive its baseline"
 	}
-	bases, err = flipMergeBases(dir, original, base)
-	if base != expected || err != nil || len(bases) != 1 || bases[0] != original {
+	if base != expected {
 		return nil, "base is not the exact delivery baseline, or original is not its ancestor"
 	}
 	return parents, ""
@@ -481,25 +521,34 @@ func protectedClosureScoped(streams []*Stream, scope *forkProvenanceScope) (prob
 // acceptanceChanges describes the exact approved columns from authenticated
 // snapshots. It is output only: neither descriptors nor witnesses can supply it.
 func acceptanceChanges(original, effective string, revisions map[string]string) string {
-	old := map[string]verifyRow{}
-	for _, row := range briefVerifyRows(original) {
+	// The execution projection drops Env. Compare compiled cells directly
+	// so separate links on the same row yield one net receipt.
+	old := map[string]briefdoc.VerificationRow{}
+	for _, row := range briefdoc.CompileVerification(original) {
 		old[row.ID] = row
 	}
 	var changes []string
-	for _, row := range briefVerifyRows(effective) {
+	for _, row := range briefdoc.CompileVerification(effective) {
 		if revisions[row.ID] == "" {
 			continue
 		}
-		column := "Command"
-		if row.Expect != old[row.ID].Expect {
-			column = "Expect"
-			if row.CommandCell != old[row.ID].CommandCell {
-				column = "Command+Expect"
-			}
-		} else if row.CommandCell == old[row.ID].CommandCell {
-			continue
+		before := old[row.ID]
+		var columns []string
+		if row.ClassCell != before.ClassCell {
+			columns = append(columns, "Class")
 		}
-		changes = append(changes, row.ID+"="+column)
+		if row.CommandCell != before.CommandCell {
+			columns = append(columns, "Command")
+		}
+		if row.Expect != before.Expect {
+			columns = append(columns, "Expect")
+		}
+		if row.EnvCell != before.EnvCell {
+			columns = append(columns, "Env")
+		}
+		if len(columns) > 0 {
+			changes = append(changes, row.ID+"="+strings.Join(columns, "+"))
+		}
 	}
 	return strings.Join(changes, ",")
 }

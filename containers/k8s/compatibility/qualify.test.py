@@ -40,7 +40,11 @@ test "$GOENV" = off
 test "$GOMODCACHE" = "$PWD/modules"
 if [ "${ASSAY_QUALIFY_INTERACTION:-}" = 1 ]; then
     test "$ASSAY_TEST_DOCKER_HOST" = unix:///fixture.sock
-    test "$ASSAY_TEST_FIXTURE_IMAGE" = fixture-id
+    if [ "${ASSAY_WORKER_DEMO:-}" = 1 ]; then
+        test -z "${ASSAY_TEST_FIXTURE_IMAGE+x}"
+    else
+        test "$ASSAY_TEST_FIXTURE_IMAGE" = fixture-id
+    fi
 else
     test -z "${ASSAY_TEST_DOCKER_HOST+x}${ASSAY_TEST_FIXTURE_IMAGE+x}"
 fi
@@ -89,6 +93,24 @@ exit "$(cat status)"
             check([*interact_rows, *logs, *logs[:2]], 0, 1, "duplicate or inconsistent", "--suite", "interaction")
             check(complete, 0, 1, "missing named test passes", "--suite", "interaction")
             check(interact_rows[:-1], 0, 1, f"{interaction}/{roles[-1]}", "--suite", "interaction")
+            # regression: #4772. A single-role demo cannot qualify all roles.
+            demo = "TestKubeCompatWorkerDemo"
+            worker = demo + "/worker-desk"
+            ok = [{"Action": "pass", "Test": key} for key in (demo, worker)]
+            def sample(**fields):
+                rec = dict(role="worker-desk", agent_starts=1, model_requests=1,
+                           stop="clean-stopped", reconnects=2, result="synthetic")
+                rec.update(fields)
+                return dict(Action="output", Test=worker, Output="INTERACTION_RECORD " + json.dumps(rec) + "\n")
+            args = ("--offline", "--worker-demo")
+            check([*ok, sample()], 0, 0, '"demo": "worker-desk"', *args)
+            check(ok, 0, 1, "missing or incomplete", *args)
+            check([*ok, sample(reconnects=1)], 0, 1, "incomplete worker demo", *args)
+            check([*ok, sample(stop="unknown")], 0, 1, "incomplete worker demo", *args)
+            check([*ok, sample(agent_starts=2)], 0, 1, "incomplete worker demo", *args)
+            check([*ok, sample(model_requests=2)], 0, 1, "incomplete worker demo", *args)
+            check([*ok, sample()], 0, 1, "missing named test passes", "--suite", "interaction")
+            check([], 0, 2, "not allowed", *args, "--suite", "lifecycle")
             check(complete, 0, 2, "requires a suite", "--self-test")
             check([], 0, 2, "invalid choice", "--suite", "real-profile")
             check([], 0, 2, "invalid choice", "--suite", "../controlled-restart")

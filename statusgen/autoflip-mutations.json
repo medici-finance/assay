@@ -100,8 +100,14 @@
     {
       "name": "side-branch trailer hit credited (F1 on #1868)",
       "file": "autoflip.go",
-      "old": "if g.shape.BaseRef != g.shape.DefaultBranch {",
-      "new": "if false && g.shape.BaseRef != g.shape.DefaultBranch {"
+      "old": "if g.shape.offDefaultBranch() {\n\t\t\t// Merged into a side branch",
+      "new": "if false && g.shape.offDefaultBranch() {\n\t\t\t// Merged into a side branch"
+    },
+    {
+      "name": "side-branch PR credited by the brief-history walk (#8886)",
+      "file": "autoflip.go",
+      "old": "if g.shape.offDefaultBranch() {\n\t\t\t// The same side-branch rule",
+      "new": "if false && g.shape.offDefaultBranch() {\n\t\t\t// The same side-branch rule"
     },
     {
       "name": "missing base/default branch read as a match",

@@ -37,11 +37,20 @@ func readAcceptanceDefinition(root string, source acceptanceSource) (acceptanceD
 	if refusal != "" {
 		return acceptanceDefinition{}, fmt.Errorf("acceptance definition: %s", refusal)
 	}
-	if !isObjectID(plan.Original) || len(briefVerifyRows(plan.Verify)) == 0 {
+	definition := plan.Original
+	if plan.Prospective != "" {
+		if definition != "" || !isObjectID(plan.Prospective) {
+			return acceptanceDefinition{}, fmt.Errorf("ambiguous acceptance origin")
+		}
+		// The manifest uses a string key. Never serialize a later record
+		// as though it were the ID of a historical original.
+		definition = "adoption-v1:" + plan.Prospective
+	}
+	if (plan.Prospective == "" && !isObjectID(definition)) || len(briefVerifyRows(plan.Verify)) == 0 {
 		return acceptanceDefinition{}, fmt.Errorf("acceptance definition: protected original table coordinates are missing")
 	}
 	return acceptanceDefinition{
-		version: max(bf.Version, 1), original: plan.Original,
+		version: max(bf.Version, 1), original: definition,
 		tableHash: verifyTableSHA256(plan.Verify), verify: plan.Verify,
 	}, nil
 }

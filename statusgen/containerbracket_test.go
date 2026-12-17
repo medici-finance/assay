@@ -31,6 +31,7 @@ type containerFixture struct {
 	receipt             string // the bracket receipt the container reads
 	witness             string // where the container writes its witness
 	log                 string
+	tracking            string // a cross-repository fixture's tracking checkout, "" otherwise
 }
 
 // newContainerFixture builds the home, its brief (one Verify row that touches
@@ -137,6 +138,15 @@ func (fx containerFixture) writeReceiptRunner(t *testing.T, check, runner string
 	}
 	if runner != "" {
 		runner = "," + runner
+	}
+	if fx.tracking != "" {
+		// A cross-repository receipt records the tracking tree the open step
+		// bound, as the open step does.
+		trackingTree, err := homeTreeDigest(fx.tracking)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner += `,"tracking_tree":"` + trackingTree + `"`
 	}
 	putFile(t, fx.receipt, `{"check":`+check+`,"tree":"`+tree+`","opened":"`+fixtureOpened+`"`+runner+"}\n")
 }

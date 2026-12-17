@@ -257,7 +257,12 @@ prevent the forgery, and a verifier roster entry with no numeric id leaves condi
 could-not-check. A version 2 (cross-repository) receipt runs the same bracket with `--root`
 naming the deliverable home and `--brief` naming the tracking repository's brief outside it;
 every step refuses unless both repositories are named and differ and the brief holds the
-bytes the receipt admits. `--credit` credits such a span only when both repositories pass the
+bytes the receipt admits. Open binds both trees on the host (home clean at the source,
+tracking checkout clean at the tracking source) and prints a read-only mount for each, plus
+an empty mount masking the tracking checkout's `.git`; the container refuses unless both are
+mounted read-only, that `.git` is masked, and the tracking tree digests to the receipt's
+`tracking_tree`. The witness carries one `Tracking-Tree-Digest:` line, which close checks
+and `--bracket-digest` counts (`tracking-tree-digest:1`), and close binds both trees again. `--credit` credits such a span only when both repositories pass the
 repository checks: the tracking repository, where the record lives, is the brief's own, and the
 source repository (`source-repo=`) is in the configured repository set; otherwise it answers
 `credit=not-credited`. A linked
@@ -323,6 +328,10 @@ another column. A v1 or legacy approval cannot carry it. An `Env` link may add t
 `Env` column to a table without one; unnamed rows then take an empty cell,
 which `--lint` refuses on a `check` or `check:cluster` row, so name every such
 row in that link.
+For a row whose execution class changes (for example `check` to `gate:model`),
+draft the v2 `ID:Class` token, or `ID:Class+Expect` when its Expect changes in the
+same link. Command, shell, Env and obligation words stay fixed, a `gate:human` row
+keeps its class, and a v1 or legacy approval cannot carry either token.
 Then bracket the disjoint container-witnessable rows on that same source and land the
 closed witness through the sanctioned Evidence path. The selections together cover the
 whole protected table, and the assembled run carries exactly one `Verification-Table:`
@@ -344,8 +353,13 @@ table, preserving every unamended Command and Expect and marking supplemental ro
 source, exact table, changes and witness commands before appending the bracket.
 `deskdispatch --check-verifier` runs only on the dispatch host; checking on another
 runtime still refuses `environment changed since admission: runtime`. Never re-admit
-inside the runner. `--in-container`, `--check` and cross-repository admission with the
-record stay refused. Protected container execution requires explicit `--root` and
+inside the runner. Under cross-repository transition admission (a version-2 binding),
+cross-repository admission may carry the record on the host and in the bracket: the plan comes from the tracking
+checkout, clean at the bound tracking commit and holding the bound brief bytes before and
+after planning; the approval is read from the binding's tracking repository (an `origin`
+naming another repository refuses before any forge read); the rows run in the deliverable
+home. `--in-container` and `--check` with the record still refuse, as does `--fail-first`
+under cross-repository admission. Protected container execution requires explicit `--root` and
 refuses `--fail-first`: baseline history is outside the bound plan; keep baseline
 qualification on the host. Credit is unchanged: `credit=credited` only, never digest match
 alone. Independent whole-table verification and human closure gates remain required.
@@ -586,9 +600,10 @@ hold. The SHA recorded in Evidence is the one the cross-check confirmed, not the
   `statusgen verifyrun --brief <path> --fail-first` before landing the Evidence, not the plain
   run. It checks a base out into a temporary worktree, runs each risk-bearing row there with the
   same sandbox and `--ci` mode as the head run, then runs the table at head, and the witness
-  gains a `Base` column (`base=<sha> red|green|unproven · head=<sha>`) as its LAST column. A row
+  gains a `Base` column (`base=<sha> red|green|absent|unproven · head=<sha>`) as its LAST column. A row
   green at base and at head is **non-discriminating**: it passes with or without the change, so
-  it proves nothing about it.
+  it proves nothing about it. `absent` is a row that could not run at base but needs the PASS
+  line of a Go test the base does not name; the gate reads it as red (docs/verify-row-strength.md).
   **Name the delivering commit.** The default base is the merge-base of HEAD and `origin/main`.
   In this desk's flow the change is already merged, so the default base already CONTAINS the
   change and every row would be green. Pass `--delivering-commit <oid>`, where `<oid>` is the

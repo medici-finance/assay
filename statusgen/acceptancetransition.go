@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/medici-finance/assay/statusgen/briefdoc"
@@ -351,6 +352,12 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 	}
 	envs := map[string]string{}
 	var envMixed []string
+	// verifyRow resolves the Class cell; the rewrite needs the authored cells.
+	sourceClassCells, classCells := map[string]string{}, map[string]string{}
+	for _, r := range briefdoc.CompileVerification(baseline) {
+		sourceClassCells[r.ID] = r.ClassCell
+	}
+	newClassCells := transitionClassCells(amended)
 	for i, old := range oldRows {
 		next := newRows[i]
 		if old.ID != next.ID {
@@ -392,6 +399,17 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		}
 		if !owed {
 			return fail("supplemental rows cannot be amended or promoted")
+		}
+		// A Class change is its own v2 approval column, alone or with Expect.
+		// A row whose Command or Env also changed keeps the refusals below.
+		if chain != nil && source.Class != next.Class && source.CommandCell == next.CommandCell && oldEnvs[i] == newEnvs[i] {
+			column, why := classTransition(source, old, next, sourceClassCells[old.ID], newClassCells[i])
+			if why != "" {
+				return fail(why)
+			}
+			candidates[old.ID], columns[old.ID], required[old.ID] = next, column, true
+			classCells[old.ID] = newClassCells[i]
+			continue
 		}
 		if chain != nil && source.CommandCell != next.CommandCell && source.Expect != next.Expect {
 			comparable := next
@@ -532,6 +550,13 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if why != "" {
 			return fail(why)
 		}
+		// Under a version-2 binding the approval repository is binding.Repo,
+		// and an origin that names another repository refuses here, before
+		// any forge read (DR-crossrepo-transition).
+		var refusal string
+		if repo, refusal = crossRepoApprovalRepo(repo, rel); refusal != "" {
+			return fail(refusal)
+		}
 		payloadPrefix := fmt.Sprintf("Approve acceptance-transition v1\nrepo=%s\nbrief=%s\ndelivery=%s\nbase=%s\noriginal=%s\namendment=%s\nrows=", repo, rel, delivery, base, original, amendment)
 		if !transitionForge {
 			return fail("could-not-check human authority: --acceptance-forge is required")
@@ -567,6 +592,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 					}
 					if column == envApproval {
 						return fail("v1 approval cannot authorize Env")
+					}
+					if column == classApproval || column == classExpectApproval {
+						return fail("v1 approval cannot authorize Class")
 					}
 				}
 			} else {
@@ -616,6 +644,9 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 				if columns[old.ID] == envApproval {
 					return fail("human approval omits a changed Env: row " + old.ID)
 				}
+				if columns[old.ID] == classApproval || columns[old.ID] == classExpectApproval {
+					return fail("human approval omits a changed Class: row " + old.ID)
+				}
 				return fail("human approval omits a changed original command: row " + old.ID)
 			}
 			return fail("human approval omits a changed original command")
@@ -641,7 +672,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 			return fail("cannot add the Env column to the original table")
 		}
 	}
-	commandCol, expectCol, envCol := -1, -1, -1
+	commandCol, expectCol, envCol, classCol := -1, -1, -1, -1
 	rewritten := map[string]bool{}
 	for i, line := range lines {
 		cells := briefdoc.SplitRowEscaped(strings.TrimSpace(line))
@@ -661,6 +692,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 				}
 			}
 			envCol = envColumnIndex(cells)
+			classCol = classColumnIndex(cells)
 			continue
 		}
 		changed, ok := changes[cells[0]]
@@ -670,7 +702,7 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		if commandCol < 0 || commandCol >= len(cells) {
 			return fail("cannot locate the original command cell")
 		}
-		if columns[cells[0]] == "Expect" || columns[cells[0]] == "Command+Expect" {
+		if columns[cells[0]] == "Expect" || columns[cells[0]] == "Command+Expect" || columns[cells[0]] == classExpectApproval {
 			if expectCol < 0 || expectCol >= len(cells) || cells[expectCol] != originals[cells[0]].Expect {
 				return fail("cannot locate the original Expect cell")
 			}
@@ -681,6 +713,12 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 				return fail("cannot locate the original Env cell")
 			}
 			cells[envCol] = envs[cells[0]]
+		}
+		if columns[cells[0]] == classApproval || columns[cells[0]] == classExpectApproval {
+			if classCol < 0 || classCol >= len(cells) || cells[classCol] != sourceClassCells[cells[0]] {
+				return fail("cannot locate the original Class cell")
+			}
+			cells[classCol] = classCells[cells[0]]
 		}
 		if columns[cells[0]] == "Command+Expect" || columns[cells[0]] == plainCommandApproval {
 			cells[commandCol] = changed.CommandCell
@@ -734,6 +772,67 @@ func acceptanceStep(path, verify, full, run, delivery, base, original, baseline,
 		revisions[id] = amendment
 	}
 	return effective, revisions, ""
+}
+
+// classApproval and classExpectApproval name a row whose execution class
+// changed, alone or with its Expect. They are v2 tokens only: a v1 approval or
+// the legacy one-line form never carries them. Command, shell, Env and every
+// obligation word stay fixed, and the change earns no witness credit.
+const (
+	classApproval       = "Class"
+	classExpectApproval = "Class+Expect"
+)
+
+// classTransition classifies a row whose resolved class differs from its prior
+// effective definition. It returns the approval column, or the refusal.
+// sourceCell and nextCell are the authored Class cells, so an obligation word
+// the resolver does not know still has to stay the same.
+func classTransition(source, old, next verifyRow, sourceCell, nextCell string) (string, string) {
+	comparable := next
+	comparable.Class = source.Class
+	column := classApproval
+	if next.Expect != source.Expect {
+		comparable.Expect, comparable.RiskText = source.Expect, source.RiskText
+		column = classExpectApproval
+	}
+	_, before := briefdoc.SplitRowClassCell(sourceCell)
+	_, after := briefdoc.SplitRowClassCell(nextCell)
+	switch {
+	case !reflect.DeepEqual(source, comparable) || !slices.Equal(before, after):
+		return "", "a Class change must retain the row's command, shell and obligations"
+	case !knownRowClasses[next.Class]:
+		return "", "a Class change must name a known row class"
+	case source.Class == classGateHuman:
+		return "", "a gate:human row cannot change class: a human decides it"
+	case !reflect.DeepEqual(source, old):
+		return "", "a changed class must still carry its complete prior definition"
+	}
+	return column, ""
+}
+
+// transitionClassCells returns each compiled row's trimmed Class cell, index
+// for index with briefVerifyRows.
+func transitionClassCells(table string) []string {
+	var cells []string
+	for _, r := range briefdoc.CompileVerification(table) {
+		cells = append(cells, r.ClassCell)
+	}
+	return cells
+}
+
+// classColumnIndex locates the one Class header cell, matched as VerifyTable
+// matches it. A missing or repeated Class column yields -1.
+func classColumnIndex(header []string) int {
+	col := -1
+	for j, c := range header {
+		if strings.EqualFold(strings.TrimSpace(c), "class") {
+			if col >= 0 {
+				return -1
+			}
+			col = j
+		}
+	}
+	return col
 }
 
 // envApproval names a row whose Env cell alone changed (#8271, D7). It is a v2
@@ -963,4 +1062,32 @@ func transitionLayout(table string) string {
 		}
 	}
 	return ""
+}
+
+func adoptRulings(c *ghClient, logins map[string]string, d adoptDefinition, a adoptRecord, recordAt, controlAt time.Time) (time.Time, error) {
+	prev := recordAt
+	for i, want := range d.payloads(a) {
+		var created time.Time
+		out := resolveRulingOn(c, adoptRepo, decisionRecordStamp{ID: "acceptance-adoption", Ruling: a.approvals[i]}, logins, rulingIssueBinding{
+			what: "coordinator adoption", rules: func(iss rulingIssue, _ rulingLink) bool {
+				body := strings.ReplaceAll(iss.Body, "\r\n", "\n")
+				return strings.Count(body, "<!-- acceptance-adoption:") == 1 && slices.Contains(strings.Split(body, "\n"), "<!-- acceptance-adoption: "+adoptPath+" -->")
+			},
+			subject: func(body, at, _ string) (rulingReason, string) {
+				created, _ = time.Parse(time.RFC3339, at)
+				if strings.TrimSuffix(strings.ReplaceAll(body, "\r\n", "\n"), "\n") != want {
+					return rulingRecordNotNamed, "adoption payload mismatch"
+				}
+				return rulingOK, ""
+			},
+		})
+		if !out.Present || out.Reason != rulingOK {
+			return time.Time{}, fmt.Errorf("adoption approval %d: %s", i+1, out.Detail)
+		}
+		if !created.After(prev) || (i == 2 && (!controlAt.After(prev) || !created.After(controlAt))) {
+			return time.Time{}, fmt.Errorf("adoption approval %d out of order", i+1)
+		}
+		prev = created
+	}
+	return prev, nil
 }
