@@ -1,0 +1,17 @@
+{
+  "brief": "desk-tools/38",
+  "path": "docs/streams/desk-tools/brief-38-correct-desk-performance-attribution-and-counter-coverage.md",
+  "commit": "103196f3834725533039188be9f30c9ec26d37f5",
+  "sha": "3cc6967ba3daa2abefce10f94aa99440555a42cb",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#7591",
+      "group": 2,
+      "want": "flip",
+      "full_refusal": "protected table",
+      "note": "the reader admits the run; the protected table's closure reads repository history, which this offline corpus does not hold"
+    }
+  ]
+}

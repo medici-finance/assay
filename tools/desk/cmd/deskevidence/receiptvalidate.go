@@ -210,6 +210,14 @@ func validateReceiptBriefHashAsLanded(fg deskkit.Forge, fr deskkit.ForgeRepo, br
 				"file: revision must be hashed AFTER this landing's own Evidence append; re-issue the record",
 			key, briefPath, branch, wantHash, gotHash))
 	}
+	// The Evidence-free brief: digest, when carried, must describe the same landed brief.
+	if want, ok := wr.Inputs[deskkit.InputKeyBriefPrefix+briefPath]; ok {
+		if got := deskkit.BriefInputDigest(cur.Content); !strings.EqualFold(strings.TrimSpace(want), got) {
+			return deskkit.Refused(fmt.Sprintf(
+				"refused: receipt %s%s does not match %s AS IT LANDS on %s (receipt=%s, landed=%s) — re-issue the record",
+				deskkit.InputKeyBriefPrefix, briefPath, briefPath, branch, want, got))
+		}
+	}
 	return nil
 }
 

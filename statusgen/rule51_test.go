@@ -112,6 +112,11 @@ func rule51Cred(t *testing.T) *runReadCredential {
 	if err := os.WriteFile(p, []byte("fixture-read-value\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// A minted credential always carries its recorded grant (mint checks it);
+	// the forge lane reads it for the witness line (rowforgelane.go).
+	if err := os.WriteFile(p+".perms", []byte(rcRead), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	c.once.Do(func() { c.path, c.secret = p, "fixture-read-value" })
 	return c
 }
