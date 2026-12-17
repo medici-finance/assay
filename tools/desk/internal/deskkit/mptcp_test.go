@@ -353,6 +353,29 @@ func repoSweepInputs(t *testing.T, root string) (manifests, markdown, dockerfile
 	return
 }
 
+// noWorkloadRoots are the kustomize roots allowed to render no pod spec: the
+// CloudNativePG components declare custom resources and NetworkPolicies, and the
+// operator creates the pods (DR-desk-containers-27, item 3). The exemption is
+// per root, not a count: the MPTCP check still runs on every pod spec these roots
+// ever render, and any other root that renders no workload still fails.
+var noWorkloadRoots = map[string]bool{
+	"containers/k8s/components/postgres":               true,
+	"containers/k8s/components/postgres-networkpolicy": true,
+}
+
+// renderedWorkloadProblem judges one rendered kustomize root: it returns "" or
+// the reason the root fails. A root renders at least one document; one with no
+// workload passes only when it is listed in noWorkloadRoots.
+func renderedWorkloadProblem(dir string, rendered []byte, got mptcpSweep) string {
+	if len(bytes.TrimSpace(rendered)) == 0 {
+		return fmt.Sprintf("%s: rendered nothing", dir)
+	}
+	if got.workloads == 0 && !noWorkloadRoots[filepath.ToSlash(dir)] {
+		return fmt.Sprintf("%s: rendered no workload", dir)
+	}
+	return ""
+}
+
 // Every committed and documented pod spec, and every kustomize root once
 // rendered, runs each container with MPTCP off.
 //
@@ -428,8 +451,8 @@ func TestMPTCPOffInEveryWorkload(t *testing.T) {
 				continue
 			}
 			t.Logf("%s: %s", dir, got)
-			if got.workloads == 0 {
-				t.Errorf("%s: rendered no workload", dir)
+			if problem := renderedWorkloadProblem(dir, out, got); problem != "" {
+				t.Error(problem)
 			}
 			total.add(got)
 		}
@@ -524,6 +547,25 @@ func TestMPTCPSweepRejectsPlants(t *testing.T) {
 		}
 		if got.workloads != 1 || len(got.missing) != c.missing {
 			t.Errorf("%s: got %s %v, want 1 workload and %d missing", c.name, got, got.missing, c.missing)
+		}
+	}
+
+	// A root may render no pod spec only when it is listed, and never an empty render.
+	noPods := mptcpSweep{}
+	for _, c := range []struct {
+		name, dir, rendered string
+		got                 mptcpSweep
+		want                string
+	}{
+		{"listed-no-pods", "containers/k8s/components/postgres", "kind: Cluster\n", noPods, ""},
+		{"listed-networkpolicy", "containers/k8s/components/postgres-networkpolicy", "kind: NetworkPolicy\n", noPods, ""},
+		{"listed-but-empty", "containers/k8s/components/postgres", "\n", noPods, "rendered nothing"},
+		{"listed-with-pods", "containers/k8s/components/postgres", "kind: Deployment\n", mptcpSweep{workloads: 1}, ""},
+		{"unlisted-no-pods", "containers/k8s/base", "kind: Service\n", noPods, "rendered no workload"},
+		{"unlisted-empty", "containers/k8s/base", "", noPods, "rendered nothing"},
+	} {
+		if got := renderedWorkloadProblem(c.dir, []byte(c.rendered), c.got); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: problem %q, want %q", c.name, got, c.want)
 		}
 	}
 

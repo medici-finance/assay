@@ -1,0 +1,16 @@
+{
+  "brief": "desk-supervision/13",
+  "path": "docs/streams/desk-supervision/brief-13-worker-operations-vitals.md",
+  "commit": "5a1b89ed3e2c38548a15ea0b60b98a566dafc702",
+  "sha": "9354d68a5d0c",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#6767",
+      "group": 2,
+      "want": "flip",
+      "note": "a superseded held row before the latest PASS"
+    }
+  ]
+}

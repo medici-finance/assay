@@ -1,0 +1,16 @@
+{
+  "brief": "forge-gitlab/13",
+  "path": "docs/streams/forge-gitlab/brief-13-board-reads-degrade-per-row.md",
+  "commit": "3a59ae7d460a9bcfebb09c2acb0a920e8f776e6b",
+  "sha": "77ff0f2222a2",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#4721",
+      "group": 1,
+      "want": "flip",
+      "note": "the Evidence as landed at this commit"
+    }
+  ]
+}

@@ -49,7 +49,7 @@ func sdReads(evidence string) map[string]bool {
 		"close-verify verified":    closeVerifyHeldRefusal("sd/01", "verified", evidence) != nil,
 		"acceptance-route signals": len(scanHeldRefusals(evidence, false)) > 0,
 		"awaiting sign-off act":    signOffAct(awaitBrief{Status: "implemented", Gate: "human"}, evidence) != nextActCloseCard,
-		"verifyflip read":          flipHeldRefusal("sd/01", "implemented", evidence) != nil,
+		"rule-3c scan":             heldRefusal("sd/01", "implemented", evidence, true) != nil,
 	}
 }
 
@@ -108,7 +108,7 @@ func TestHeldSupersedeClears(t *testing.T) {
 func TestHeldSupersedePlainPassAfter(t *testing.T) {
 	ev := sdEarlier["prose hold"] + sdLatest + "\n### Notes\n\nVERIFY: PASS stands; nothing further to record.\n"
 	for read, held := range sdReads(ev) {
-		if read != "verifyflip read" && held {
+		if read != "rule-3c scan" && held {
 			t.Errorf("%s held an Evidence whose later line is a plain PASS", read)
 		}
 	}
@@ -261,12 +261,12 @@ func TestHeldSupersedeUnsettledLater(t *testing.T) {
 			if held != off[read] {
 				t.Errorf("%s: %s held=%v with 3d on, %v with it off", name, read, held, off[read])
 			}
-			if read != "verifyflip read" && !held {
+			if read != "rule-3c scan" && !held {
 				t.Errorf("%s: %s admitted the earlier hold", name, read)
 			}
 		}
-		if name != "later noted PASS" && !on["verifyflip read"] {
-			t.Errorf("%s: verifyflip read admitted the earlier hold", name)
+		if name != "later noted PASS" && !on["rule-3c scan"] {
+			t.Errorf("%s: rule-3c scan admitted the earlier hold", name)
 		}
 	}
 }
@@ -305,12 +305,12 @@ func TestHeldSupersedeNoteInBold(t *testing.T) {
 			if held != off[read] {
 				t.Errorf("%s: %s held=%v with 3d on, %v with it off", name, read, held, off[read])
 			}
-			if read != "verifyflip read" && !held {
+			if read != "rule-3c scan" && !held {
 				t.Errorf("%s: %s admitted the earlier hold", name, read)
 			}
 		}
-		if want := name == "verify in bold"; on["verifyflip read"] != want {
-			t.Errorf("%s: verifyflip read held=%v, want %v", name, on["verifyflip read"], want)
+		if want := name == "verify in bold"; on["rule-3c scan"] != want {
+			t.Errorf("%s: rule-3c scan held=%v, want %v", name, on["rule-3c scan"], want)
 		}
 	}
 	// Rules 3a to 3c read inside the bold too: a later entry that re-runs
@@ -396,7 +396,7 @@ func TestHeldSupersedeRunAbove(t *testing.T) {
 		if held != off[read] {
 			t.Errorf("run above: %s held=%v with 3d on, %v with it off", read, held, off[read])
 		}
-		if read != "verifyflip read" && !held {
+		if read != "rule-3c scan" && !held {
 			t.Errorf("run above: %s admitted the earlier hold", read)
 		}
 	}
@@ -420,9 +420,9 @@ func TestHeldSupersedeUnselectableRun(t *testing.T) {
 	var off map[string]bool
 	sdWithout3d(func() { off = sdReads(ev) })
 	for read, held := range on {
-		if read == "verifyflip read" {
+		if read == "rule-3c scan" {
 			if !held {
-				t.Errorf("unselectable run: the flip read admitted with no selectable run")
+				t.Errorf("unselectable run: the rule-3c scan admitted with no selectable run")
 			}
 			continue
 		}

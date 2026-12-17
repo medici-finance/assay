@@ -205,8 +205,7 @@ func runThroughput(root, since, until string, asJSON bool) int {
 		fmt.Fprintln(os.Stderr, "statusgen: throughput:", err)
 		return 1
 	}
-	historyPath := historyAbsPath(root)
-	history, herr := LoadHistory(historyPath)
+	history, herr := flowHistory(root)
 	if herr != nil {
 		fmt.Fprintln(os.Stderr, "statusgen: throughput:", herr)
 		return 1
@@ -402,7 +401,7 @@ func runLeadTimeBySize(root, since, until string, asJSON bool) int {
 		fmt.Fprintln(os.Stderr, "statusgen: leadtime:", err)
 		return 1
 	}
-	history, herr := LoadHistory(historyAbsPath(root))
+	history, herr := flowHistory(root)
 	if herr != nil {
 		fmt.Fprintln(os.Stderr, "statusgen: leadtime:", herr)
 		return 1
@@ -527,7 +526,7 @@ func runNetFlow(root, since, until string, asJSON bool) int {
 		fmt.Fprintln(os.Stderr, "statusgen: net-flow:", err)
 		return 1
 	}
-	history, herr := LoadHistory(historyAbsPath(root))
+	history, herr := flowHistory(root)
 	if herr != nil {
 		fmt.Fprintln(os.Stderr, "statusgen: net-flow:", herr)
 		return 1

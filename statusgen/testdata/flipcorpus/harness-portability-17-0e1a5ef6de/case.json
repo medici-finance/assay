@@ -1,0 +1,17 @@
+{
+  "brief": "harness-portability/17",
+  "path": "docs/streams/harness-portability/brief-17-skill-frontmatter-conformance-lint.md",
+  "commit": "0e1a5ef6de372f2feb8252aa244e598710e84486",
+  "sha": "",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#5530",
+      "group": 3,
+      "want": "refuse",
+      "refusal": "VERIFY: FAIL, not PASS",
+      "note": "the latest verdict is FAIL"
+    }
+  ]
+}

@@ -122,7 +122,12 @@ func addCrossCoverageSpan(t *testing.T, path, source string) {
 		return
 	}
 	tree := "sha256:" + strings.Repeat("b", 64)
-	text = text[:index] + "Tree-Digest: " + tree + "\nContainer-Image: sha256:" + strings.Repeat("c", 64) + "\n" + text[index:]
+	tracking := ""
+	if att, _, _ := strings.Cut(text[index:], "\n"); strings.Contains(att, " source-repo=") {
+		// A version-2 span records its tracking tree under its Tree-Digest.
+		tracking = "Tracking-Tree-Digest: sha256:" + strings.Repeat("d", 64) + "\n"
+	}
+	text = text[:index] + "Tree-Digest: " + tree + "\n" + tracking + "Container-Image: sha256:" + strings.Repeat("c", 64) + "\n" + text[index:]
 	verdict := strings.Index(text, "**VERIFY: PASS**")
 	if verdict < 0 {
 		return
@@ -246,7 +251,10 @@ func TestCoverageCrossSourceMixedWitnesses(t *testing.T) {
 			case "carried host":
 				text = strings.Replace(text, witnessHeader+"\n"+host+"\n", "", 1)
 			case "malformed summary":
-				text = strings.Replace(text, "**VERIFY: PASS**", "| Note | Date | Runner |\n|---|---|---|\n| summary | 2026-10-01 | fixture-model |\n**VERIFY: PASS**", 1)
+				// A Date/Runner table keyed by row is a run table (statusgen/49): its
+				// sha-less Runner cell refuses the run. An unkeyed supplemental table
+				// is not read as the run's rows (#7591).
+				text = strings.Replace(text, "**VERIFY: PASS**", "| # | Note | Date | Runner |\n|---|---|---|---|\n| 1 | summary | 2026-10-01 | fixture-model |\n**VERIFY: PASS**", 1)
 			}
 			if err := os.WriteFile(d.path, []byte(text), 0600); err != nil {
 				t.Fatal(err)

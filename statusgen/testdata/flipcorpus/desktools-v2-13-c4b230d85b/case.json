@@ -1,0 +1,16 @@
+{
+  "brief": "desktools-v2/13",
+  "path": "docs/streams/desktools-v2/brief-13-platform-gates-and-reconciliation.md",
+  "commit": "c4b230d85bfacf1a6822eae3abbb40d14139d164",
+  "sha": "3cc6967ba3da",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#6767",
+      "group": 2,
+      "want": "flip",
+      "note": "2026-12-03 instance"
+    }
+  ]
+}
