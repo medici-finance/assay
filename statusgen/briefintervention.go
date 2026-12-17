@@ -175,10 +175,11 @@ func (r *InterventionRecord) Qualified() bool {
 
 // FlowRecord is one parsed line of any record kind.
 type FlowRecord struct {
-	Kind string // fact | wait | human_intervention
-	Fact *BriefEvent
-	Wait *WaitRecord
-	Act  *InterventionRecord
+	Kind       string // fact | wait | human_intervention | membership
+	Fact       *BriefEvent
+	Wait       *WaitRecord
+	Act        *InterventionRecord
+	Membership *MembershipRecord
 }
 
 // ParseFlowRecord validates one JSONL line of any record kind. A fact goes
@@ -224,6 +225,12 @@ func ParseFlowRecord(line []byte) (*FlowRecord, error) {
 			return nil, err
 		}
 		return &FlowRecord{Kind: kind, Act: a}, nil
+	case "membership":
+		r, err := membershipFromMap(m)
+		if err != nil {
+			return nil, err
+		}
+		return &FlowRecord{Kind: kind, Membership: r}, nil
 	}
 	return nil, errors.New("record: unknown record kind (value not shown)")
 }

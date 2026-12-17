@@ -1,0 +1,2 @@
+### Added
+- Acceptance transitions can change a Verify row's execution class. A v2 approval names the row as `ID:Class`, or `ID:Class+Expect` when its Expect changes in the same link. The command, shell, Env and obligation words stay fixed, a `gate:human` row keeps its class, v1 and legacy approvals refuse the change, and the row still needs a fresh witness after the amendment. The run receipt names the change as `Class` or `Class+Expect`.

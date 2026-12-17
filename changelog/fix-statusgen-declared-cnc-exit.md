@@ -1,0 +1,3 @@
+### Fixed
+
+- `statusgen verifyrun` no longer records a row `fail` when its command returns an exit the Expect cell declares as the command's own could-not-check exit. A cell that names its required exit may add a clause that begins `exit N (could-not-check)`, for example `exit 0; exit 4 (could-not-check) when no model is logged in`. A run returning 4 is then `could-not-run` (`verifyrun --check` exit 2), never `fail` and never a pass; every other exit that is not the required one still fails. The marker declares nothing on `exit 0`, on the required exit itself, or in a cell with no required exit, and an `exit N` without it stays prose. The `exit-in-prose` lint does not list a declared clause. `deskrebaseline` reads Expect cells the same way.

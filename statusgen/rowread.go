@@ -11,14 +11,14 @@ package main
 // process, so nothing the row can see — env, argv, a file, its output — ever
 // carries it.
 //
-// This file is that verb's row-facing surface, and it is deliberately thin. It
-// adds no minter and no forge client: each read goes through
-// deskreadReader.readItem (forgeread.go), the same seam the trust gate and the
-// un-block lane already use, which runs the desk-tools `deskread` verb. deskread
-// resolves its role from DESK_LOOP and mints under that role's App custody,
-// in-process; it never reads an ambient login. Inside an admitted row, which
-// holds no role, the verb forwards its arguments to the run, which reads in
-// its own process (rowreadbroker.go). What this file adds is:
+// This file is that verb's row-facing surface, and it is deliberately thin. In
+// an operator's own process each read goes through deskreadReader.readItem
+// (forgeread.go), which runs the desk-tools `deskread` verb under DESK_LOOP's
+// App custody. Inside an admitted row, which holds no role, the verb forwards
+// its arguments to the run over the socket the run handed a row that declared
+// `host:forge-read` (rowforgelane.go, rowreadbroker.go), and the run reads with
+// its run-scoped read-only credential alone. An admitted row with no socket
+// gets a could-not-check, never a reader of its own. What this file adds is:
 //
 //   - a CLOSED allowlist of read kinds. Anything else — a write verb, another
 //     read kind, an unknown flag (`--ci-workflow-token` included) — is refused
@@ -93,13 +93,26 @@ func runRowread(args []string, stdout, stderr io.Writer) int {
 	if sock := os.Getenv(rowreadSocketVar); sock != "" {
 		return rowreadForward(sock, args, stdout, stderr)
 	}
+	// Inside an admitted row with no socket, the run decided this row gets
+	// no forge read (admittedRowForgeLane). There is no reader of its own to
+	// fall back to: that would be a second credential source.
+	if admittedRowEnvMarked() {
+		return rowreadUndeclared(stderr)
+	}
 	return runRowreadWith(args, newDeskreadReader(), stdout, stderr)
+}
+
+// issueCommentsReader is what the verb reads through: deskread for an
+// operator's own process, the run credential inside an admitted run.
+type issueCommentsReader interface {
+	IssueComments(repo string, number int) ([]issueComment, error)
 }
 
 // runRowreadWith is the verb itself, reading through reader. runRowread calls
 // it in a process that holds its own read role; the row-read broker calls it
-// inside an admitted verifyrun, for a row that holds none.
-func runRowreadWith(args []string, reader deskreadReader, stdout, stderr io.Writer) int {
+// inside an admitted verifyrun, for a row that holds none, with the run
+// credential's reader (runCredentialComments).
+func runRowreadWith(args []string, reader issueCommentsReader, stdout, stderr io.Writer) int {
 	usage := "usage: statusgen rowread comments --issue owner/name#N [--issue ...] [--body-contains TEXT]"
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)

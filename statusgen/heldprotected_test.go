@@ -125,8 +125,10 @@ func TestVerifyflipProtectedLatestHold(t *testing.T) {
 		want   string
 	}{
 		"hold in the latest run": {
-			latest: func(rows, extra string) string { return rows + extra + "\n" + vlHeldProse + vfPass + "\n" },
-			want:   "still says HELD/could-not-check",
+			latest: func(rows, extra string) string {
+				return strings.Replace(rows, "| pass exit=1 |", "| could-not-check exit=-1 |", 1) + extra + "\n" + vlHeldProse + vfPass + "\n"
+			},
+			want: "could-not-check",
 		},
 		"latest run misses row 1": {
 			latest: func(rows, extra string) string { return dropRow(rows, "| 1 |") + extra + "\n" + vfPass + "\n" },
@@ -190,8 +192,11 @@ func TestHeldLatestTransitionMarker(t *testing.T) {
 			}
 			split := vlPart1 + marker + vlUTCTable(vfRow1, vlRow2) + "\n\n" + vlHeldProse + vlPart2 +
 				witnessTableFor(vfRow1) + "\n\n" + vfPass
-			if heldScanScope(split, true).latest {
-				t.Errorf("rule 3c is on with a credited witness table above the latest heading")
+			// Since statusgen/49 the Date (UTC) table above the heading is
+			// outside the credited run (the run boundary), so no reader the
+			// flip runs credits it.
+			if p, err := flipLatestPass(split); err == nil && strings.Contains(p.Run, "Date (UTC)") {
+				t.Errorf("the credited run reaches the Date (UTC) table above the latest heading")
 			}
 		})
 	}

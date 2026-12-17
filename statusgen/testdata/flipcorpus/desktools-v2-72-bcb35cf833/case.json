@@ -1,0 +1,31 @@
+{
+  "brief": "desktools-v2/72",
+  "path": "docs/streams/desktools-v2/brief-72-land-verifier-outcome-records-from-a-dispatcher-named-path-outside-the-home.md",
+  "commit": "bcb35cf8335462fc709e84c965e7c0d9b7fa12ba",
+  "sha": "3cc6967ba3da",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#4721",
+      "group": 1,
+      "want": "flip",
+      "note": "2026-12-03 instance: a row note naming could-not-check from an earlier lane"
+    },
+    {
+      "name": "plant-hold-prose",
+      "issue": "#4721",
+      "group": 1,
+      "want": "flip",
+      "plant": true,
+      "note": "planted wording: prose naming a past hold and a pending re-run decides nothing",
+      "edits": [
+        {
+          "op": "insert_before",
+          "prefix": "**VERIFY: PASS**",
+          "text": "Desk note: row 7 was held as could-not-check in an earlier attempt and is blocked pending a re-run on the forge lane; that hold is closed by this run.\n"
+        }
+      ]
+    }
+  ]
+}

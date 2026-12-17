@@ -1,0 +1,16 @@
+{
+  "brief": "desk-supervision/34",
+  "path": "docs/streams/desk-supervision/brief-34-worker-usage-counts.md",
+  "commit": "d4bfcd4053176c933ba9cd5a7e599b58baac4cdd",
+  "sha": "2fcfb752bbb8",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#6767",
+      "group": 2,
+      "want": "flip",
+      "note": "the Evidence as landed at this commit"
+    }
+  ]
+}

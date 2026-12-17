@@ -1,0 +1,16 @@
+{
+  "brief": "statusgen/18",
+  "path": "docs/streams/statusgen/brief-18-gate-mismatch-notice.md",
+  "commit": "70e09968b2cb1ee7f802b990f3b1403ea294a621",
+  "sha": "876ca4bca37c",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#7994",
+      "group": 4,
+      "want": "flip",
+      "note": "the Evidence as landed at this commit"
+    }
+  ]
+}

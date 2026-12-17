@@ -84,6 +84,59 @@ func TestShellOracleParity(t *testing.T) {
 	}
 }
 
+// A Verify row runs the harness as `sh parity.test.sh`. Under dash, or bash in POSIX mode
+// (macOS sh), the bash body must still run, and a divergence must still exit 1, not 0 or 2.
+// regression: #7068
+func TestParityRunsUnderSh(t *testing.T) {
+	t.Parallel()
+	suite, err := filepath.Abs("../../../cellctl/tests/parity.test.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oracle, err := filepath.Abs("../../../cellctl/testdata/cellctl-shell-oracle.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutant := filepath.Join(t.TempDir(), "oracle-mutant")
+	body := "#!/bin/bash\nout=$(" + strconv.Quote(oracle) + " \"$@\" 2>&1); rc=$?\nprintf '%s\\nunexpected diagnostic\\n' \"$out\"\nexit \"$rc\"\n"
+	if err := os.WriteFile(mutant, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	shells := [][]string{{"sh"}, {"bash", "--posix"}}
+	if _, err := exec.LookPath("dash"); err == nil {
+		shells = append(shells, []string{"dash"})
+	}
+	const only = "house/claude/tmux/check"
+	for _, sh := range shells {
+		for _, tc := range []struct {
+			impl, want string
+			code       int
+		}{
+			{oracle, "parity: 1 cells, 0 divergent", 0},
+			{mutant, "DIVERGENT  " + only, 1},
+		} {
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+			cmd := exec.CommandContext(ctx, sh[0], append(sh[1:], suite)...)
+			cmd.Dir = t.TempDir()
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "CELLCTL_A=" + oracle, "CELLCTL_B=" + tc.impl, "PARITY_ONLY=" + only, "KUBECONFIG=/dev/null",
+				"ASSAY_REQUIRE_BWRAP=" + os.Getenv("ASSAY_REQUIRE_BWRAP")}
+			out, err := cmd.CombinedOutput()
+			cancel()
+			got := 0
+			if err != nil {
+				e, ok := err.(*exec.ExitError)
+				if !ok {
+					t.Fatal(err)
+				}
+				got = e.ExitCode()
+			}
+			if got != tc.code || !strings.Contains(string(out), tc.want) {
+				t.Fatalf("%v parity exit=%d want=%d (%s)\n%s", sh, got, tc.code, tc.want, out)
+			}
+		}
+	}
+}
+
 // Shared expectations belong to transcript comparisons, not package startup:
 // helper subprocesses re-execute this binary from arbitrary fixture directories.
 // regression: #6455
