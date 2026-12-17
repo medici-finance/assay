@@ -304,7 +304,9 @@ func TestCredTwoClusters(t *testing.T) {
 func TestCredTwoUsers(t *testing.T) {
 	e := newEnv(t)
 	kc := kubeconfigYAML("http://127.0.0.1:1", jwt(time.Now().Add(time.Hour*72)))
-	kc = strings.Replace(kc, "users:\n", "users:\n- name: u2\n  user:\n    token: abc\n", 1)
+	// The second user is valid on its own, so the count check is the only thing that refuses it,
+	// whichever user the map hands back first.
+	kc = strings.Replace(kc, "users:\n", "users:\n- name: u2\n  user:\n    token: "+jwt(time.Now().Add(time.Hour*72))+"\n", 1)
 	e.writeKubeconfig(kc)
 	e.wantCode(6, "--", "get", "pods")
 }

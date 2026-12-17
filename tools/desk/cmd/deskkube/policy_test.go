@@ -294,3 +294,81 @@ func TestTrustRootEnvDropped(t *testing.T) {
 		}
 	}
 }
+
+// regression: F-2 — kubectl reads "-f -" as stdin and an http(s) value as a URL, whatever is on
+// disk, so a local file of the same name must not let the check read a different document.
+func TestManifestLiteralStdinURL(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	cm := "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n"
+	writeFile(t, "-", cm)
+	for _, p := range []string{"https:", "http:", "HTTPS:"} {
+		if err := os.MkdirAll(filepath.Join(dir, p, "example.invalid"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, p, "example.invalid", "m.yaml"), cm)
+	}
+	for _, args := range [][]string{
+		{"-f", "-"}, {"-f-"}, {"--filename=-"}, {"--filename", "-"},
+		{"-f", "https://example.invalid/m.yaml"}, {"-f", "http://example.invalid/m.yaml"},
+		{"-f", "HTTPS://example.invalid/m.yaml"}, {"--filename=https://example.invalid/m.yaml"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			e := newEnv(t)
+			e.writeConfig("DESKKUBE_WRITES=on\n")
+			e.wantCode(5, append([]string{"--", "apply", "-n", "scratch"}, args...)...)
+		})
+	}
+}
+
+// regression: F-2 — kubectl splits a -f value on commas (a CSV list), so each part is a file.
+// The check must read the same parts, not one path that merely contains a comma.
+func TestManifestCommaList(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	cm := "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n"
+	crb := "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata:\n  name: x\n"
+	writeFile(t, "ok.yaml", cm)
+	writeFile(t, "crb.yaml", crb)
+	writeFile(t, "ok.yaml,crb.yaml", cm)
+	writeFile(t, "ok.yaml,-", cm)
+	writeFile(t, "\"ok.yaml\"", cm)
+	for _, v := range []string{"ok.yaml,crb.yaml", "ok.yaml,-", "\"ok.yaml\"", ""} {
+		t.Run(v, func(t *testing.T) {
+			e := newEnv(t)
+			e.writeConfig("DESKKUBE_WRITES=on\n")
+			e.wantCode(5, "--", "apply", "-n", "scratch", "--filename="+v)
+		})
+	}
+	e := newEnv(t)
+	e.writeConfig("DESKKUBE_WRITES=on\n")
+	e.wantCode(0, "--", "apply", "-n", "scratch", "-f", "ok.yaml,ok.yaml")
+	if _, argv := e.ranKubectl(); !strings.Contains(strings.Join(argv, " "), "ok.yaml,ok.yaml") {
+		t.Fatalf("kubectl argv %q", argv)
+	}
+}
+
+// regression: F-3 — kubectl decodes any object carrying "items" as a list and applies the
+// items, so only a v1 List may carry them, and every item must itself be an object.
+func TestManifestItemsOutsideList(t *testing.T) {
+	dir := t.TempDir()
+	crbItem := "items:\n- apiVersion: rbac.authorization.k8s.io/v1\n  kind: ClusterRoleBinding\n  metadata:\n    name: probe-crb\n"
+	for name, body := range map[string]string{
+		"cm-items":    "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n" + crbItem,
+		"cm-nullitem": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\nitems: null\n",
+		"deploy":      "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: a\n" + crbItem,
+		"in-list":     "apiVersion: v1\nkind: List\nitems:\n- apiVersion: v1\n  kind: ConfigMap\n  metadata:\n    name: a\n  " + strings.ReplaceAll(crbItem, "\n", "\n  "),
+		"list-scalar": "apiVersion: v1\nkind: List\nitems:\n- 7\n",
+		"list-map":    "apiVersion: v1\nkind: List\nitems:\n  a: b\n",
+		"json":        `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"a"},"items":[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"x"}}]}`,
+		"json-stream": `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"a"}}` + "\n" + `{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"x"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.writeConfig("DESKKUBE_WRITES=on\n")
+			p := filepath.Join(dir, name+".yaml")
+			writeFile(t, p, body)
+			e.wantCode(5, "--", "apply", "-n", "scratch", "-f", p)
+		})
+	}
+}

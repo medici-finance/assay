@@ -342,6 +342,36 @@
       "file": "cmd/deskkube/main.go",
       "old": "\t\tline.VerbClass = classRefused",
       "new": "\t\t_ = classRefused"
+    },
+    {
+      "name": "F-2: a -f of \"-\" or an http(s) URL passes when a same-named local file exists",
+      "file": "cmd/deskkube/policy.go",
+      "old": "if l := strings.ToLower(p); p == \"-\" || strings.HasPrefix(l, \"http://\") || strings.HasPrefix(l, \"https://\") {",
+      "new": "if l := strings.ToLower(p); false && (p == \"-\" || strings.HasPrefix(l, \"http://\") || strings.HasPrefix(l, \"https://\")) {"
+    },
+    {
+      "name": "F-2: a comma-separated -f value is checked as one path, not as kubectl's file list",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tparts, err := csv.NewReader(strings.NewReader(v)).Read()",
+      "new": "\tparts, err := []string{v}, error(nil)\n\t_ = csv.NewReader"
+    },
+    {
+      "name": "F-2: a quoted or multi-line -f value is split by hand instead of refused",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tif v == \"\" || strings.ContainsAny(v, \"\\\"\\r\\n\") {",
+      "new": "\tif v == \"\" {"
+    },
+    {
+      "name": "F-3: an allowed kind carrying items passes, and kubectl applies the items",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tif hasItems {",
+      "new": "\tif hasItems && false {"
+    },
+    {
+      "name": "F-3: a v1 List item that is not an object is skipped",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\t\tif !ok || m == nil {",
+      "new": "\t\t\tif false && (!ok || m == nil) {"
     }
   ],
   "control": {

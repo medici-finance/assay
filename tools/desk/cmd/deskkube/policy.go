@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
@@ -214,12 +215,38 @@ func classify(args []string, c *config) (*call, error) {
 	if err := checkTargets(verb, fl); err != nil {
 		return cl, err
 	}
-	for _, f := range fl.files {
-		if err := checkManifest(f, c.testNS); err != nil {
+	for _, v := range fl.files {
+		paths, err := filenameList(v)
+		if err != nil {
 			return cl, err
+		}
+		for _, p := range paths {
+			if err := checkManifest(p, c.testNS); err != nil {
+				return cl, err
+			}
 		}
 	}
 	return cl, nil
+}
+
+// filenameList splits one -f value the way kubectl does. kubectl's -f is a string slice, which
+// reads its value as one CSV record, so "a.yaml,b.yaml" names two files. A value whose CSV
+// reading depends on quoting or line breaks is refused rather than split by hand, and so is an
+// empty value or part.
+func filenameList(v string) ([]string, error) {
+	if v == "" || strings.ContainsAny(v, "\"\r\n") {
+		return nil, refuse("a write's -f value %q is not a plain file list", v)
+	}
+	parts, err := csv.NewReader(strings.NewReader(v)).Read()
+	if err != nil {
+		return nil, refuse("a write's -f value %q is not a plain file list", v)
+	}
+	for _, p := range parts {
+		if p == "" {
+			return nil, refuse("a write's -f value %q names an empty file", v)
+		}
+	}
+	return parts, nil
 }
 
 type flags struct {
@@ -436,7 +463,12 @@ func namespacedResource(t string) bool {
 // checkManifest refuses a -f manifest that deskkube cannot read as local YAML, or any of whose
 // objects is not a listed namespaced kind or names a namespace other than the test namespace.
 func checkManifest(p, testNS string) error {
-	// stdin ("-"), a URL and a directory are not local regular files, so they are refused here.
+	// kubectl reads "-" as stdin and an http:// or https:// value as a URL whatever is on disk,
+	// so those are refused by their spelling before the file is looked at.
+	if l := strings.ToLower(p); p == "-" || strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://") {
+		return refuse("a write's -f must name a local manifest file, not stdin or a URL (%q)", p)
+	}
+	// A directory, a device or a FIFO is not a local regular file, so it is refused here.
 	fi, err := os.Stat(p)
 	if err != nil || !fi.Mode().IsRegular() {
 		return refuse("a write's -f must name a local manifest file, not %q", p)
@@ -461,22 +493,34 @@ func checkManifest(p, testNS string) error {
 	}
 }
 
-// docTarget checks one object, and the items of a List.
+// docTarget checks one object, and the items of a List. kubectl decodes any object that carries
+// an "items" key as a list and acts on the items, not the object, so only a v1 List may carry
+// one, and each of its items must be an object of its own.
 func docTarget(doc map[string]any, testNS, p string) error {
 	if doc == nil {
 		return nil
 	}
 	kind := fmt.Sprint(doc["kind"])
 	api := fmt.Sprint(doc["apiVersion"])
+	raw, hasItems := doc["items"]
 	if kind == "List" && api == "v1" {
-		items, _ := doc["items"].([]any)
+		items, ok := raw.([]any)
+		if raw != nil && !ok {
+			return refuse("-f %s holds a List whose items are not a list", p)
+		}
 		for _, it := range items {
-			m, _ := it.(map[string]any)
+			m, ok := it.(map[string]any)
+			if !ok || m == nil {
+				return refuse("-f %s holds a List item that is not an object", p)
+			}
 			if err := docTarget(m, testNS, p); err != nil {
 				return err
 			}
 		}
 		return nil
+	}
+	if hasItems {
+		return refuse("-f %s holds a %s (%s) with items; kubectl would act on the items, and only a v1 List may carry them", p, kind, api)
 	}
 	group, _, versioned := strings.Cut(api, "/")
 	if !versioned {

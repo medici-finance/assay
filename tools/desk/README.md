@@ -3745,8 +3745,11 @@ its expiry time.
 - Write verbs (`apply`, `create`, `delete`, `run`, `patch`, `replace`, `label`, `annotate`,
   `scale`, `rollout restart`) run only with `DESKKUBE_WRITES=on` and an explicit
   `-n <DESKKUBE_TEST_NAMESPACE>`. A write refuses `-A`, `delete --all`, `-k`, a `-f` that is not a
-  local regular file (stdin, a URL, a directory, a device), and a `-f` manifest any of whose
-  objects names another namespace.
+  local regular file (a directory, a device), and a `-f` manifest any of whose objects names
+  another namespace. `-f -` and a `-f` value that starts with `http://` or `https://` are refused
+  by their spelling, because kubectl reads them as stdin or a URL even when a local file of that
+  name exists. kubectl splits a `-f` value on commas, so deskkube checks each part as its own
+  file; a `-f` value with a quote or a line break, or with an empty part, is refused.
 - A write must name a listed built-in namespaced kind, because kubectl ignores `-n` for a
   cluster-scoped one: pods, services, config maps, secrets, service accounts, persistent volume
   claims, endpoints, limit ranges, resource quotas, replication controllers, pod templates,
@@ -3754,7 +3757,9 @@ its expiry time.
   autoscalers, ingresses, network policies, pod disruption budgets, leases and endpoint slices.
   The check reads each `TYPE` and `TYPE/NAME` argument (a `.group` suffix must be the kind's own
   group), the `create` sub-verb, and the `kind` and `apiVersion` of every `-f` object (a `v1`
-  `List` is read item by item). Anything else is refused, including roles, role bindings,
+  `List` is read item by item). kubectl acts on the `items` of any object that carries them, so
+  an object other than a `v1` `List` that has an `items` key is refused, and so is a `List` item
+  that is not an object. Anything else is refused, including roles, role bindings,
   `create token` and custom resources. `apply` and `replace` take `-f` only. A write that names
   no objects is refused, and only `run` may use `--`.
 - Flags are read with each verb's own kubectl shorthand table (kubectl 1.36), so `logs -f` is
