@@ -4,7 +4,7 @@ s-row: S-rehearsal-windowcap
 investigation: docs/investigations/2026-12-17-tools-desk-internal-testledger-testdata-rehearsal-complete.md
 divergence: intent-changed
 pinned-source: d099dbe1e4449755b96022bc8de9b35c9422a5c4
-candidate-source: CANDIDATE
+candidate-source: 1c0bdaf0fd59183c8e1a325f6879979f4a9fbcff
 dependency-references: tools/desk/internal/testledger/testdata/rehearsal/complete/brief.md tools/desk/internal/testledger/testdata/rehearsal/complete/DR-rehearsal-windowcap.md tools/desk/internal/testledger/testdata/rehearsal/complete/ruling-rehearsal-windowcap.md
 tier: strong
 date: "2026-12-17"
