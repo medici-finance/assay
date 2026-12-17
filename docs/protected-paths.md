@@ -531,7 +531,7 @@ link. The receipt names the change as `Class` or `Class+Expect`.
 Every first-parent Verify or version change from delivery through HEAD must be
 exactly one ordered amendment, with one exception, the byte-identical round trip
 (human ruling on #6599). A span of unlinked first-parent changes that leaves the
-accepted state, which is the delivery or the last link, is a no-op when it returns
+accepted state, which is the delivery (or its re-baselining commit) or the last link, is a no-op when it returns
 to that state before the next link. The return must make the Verify section
 byte-identical to the accepted one and `version:` equal to the accepted version.
 Byte-identical means equal after the walk's existing normalization: CRLF line
@@ -627,6 +627,87 @@ could-not-check. Without an `Evidence-Repair:` line, a reshaped history refuses 
 before with "historical Evidence was not preserved". A repair grants no witness,
 admission or acceptance credit, and every original row still needs a fresh witness
 after the final link.
+
+#### Re-baselined deliveries
+
+Some delivered briefs had their Verify table edited after delivery without a
+`version:` bump. Under
+[the class ruling on #7869](https://github.com/medici-finance/assay/issues/7869#issuecomment-7703899104)
+(scope: [#7869](https://github.com/medici-finance/assay/issues/7869#issuecomment-7702857318)),
+the editing commit's table becomes the owed table for such a brief. A
+`Re-Baseline:` line, directly after the `Verification-Table:` line, records it:
+
+```text
+Verification-Table: delivery=<sha> base=<sha> original=<sha>
+Re-Baseline: commit=<sha> approval=<url>
+```
+
+The planner checks the Git graph before any forge read. The re-baselining commit
+must be on the observed first-parent chain after delivery and have one parent or
+two (a merge whose divergence table equals its first parent's). It must change the
+Verify section, and every first-parent revision from delivery through it must keep
+the delivered `version:`. A bumped edit is an acceptance transition and stays on
+that route. Without later chain lines, the current Verify section must equal the
+table at the re-baselining commit. With them, the chain starts at that commit: each
+link's `delivery=` and link 1's `predecessor=` name it. That is the mixed history
+"re-baseline, then one approval per bump" in the scope ruling. The plan's original
+revision is the re-baselining commit. Every owed row needs a fresh witness at or
+after it (or after the final link), so no earlier run is credited.
+
+Corroboration needs `--acceptance-forge`, like any transition. No list of briefs
+is compiled into the tool. The approval is an unedited comment by a mapped human,
+in the brief's own repository, on an issue whose body carries
+`<!-- acceptance-rebaseline: <brief path> -->`. Its whole text is exactly:
+
+```text
+Approve acceptance-rebaseline v1
+repo=<owner/repo>
+brief=<repository-relative brief path>
+delivery=<sha>
+base=<sha>
+original=<sha>
+rebaseline=<sha>
+ruling=https://github.com/medici-finance/assay/issues/7869#issuecomment-7703899104
+```
+
+The planner then re-reads the class ruling. It must still sit on #7869, unedited,
+by a personal account that maps to the same human who wrote the approval. A brief
+without such an approval, an approval naming another brief, commit or ruling, and a
+missing, edited, bot-written or other-human ruling all refuse. A `Re-Baseline:`
+line without a `Verification-Table:` line refuses, so an unmarked current-table run
+gains no credit. The verify-desk hold on unmarked runs whose rows differ from the
+original is unchanged.
+
+**Cross-repository runs.** Every coordinate in the line and the payload (`repo=`,
+the brief, the delivery, base, original and re-baselining commits) resolves in the
+brief's own (tracking) repository, and the approval is read from that repository by
+the same resolver transitions use. Version-2 cross-repository admission of
+transition records exists (see the cross-repository admission above), but it does
+not cover a re-baseline: the fresh-witness rule here reads merge bases in the
+tracking repository, which a run homed in the deliverable repository does not
+have. A version-2 run with a record that carries a `Re-Baseline:` line therefore
+refuses at planning, on the host lane and at bracket open and close alike, before
+any forge read and before any row runs. Cross-repository re-baseline admission is
+follow-up work. `statusgen verifyrun` still refuses `--acceptance-record` with
+`--in-container` or `--check`.
+
+**Verify-edit guard anchor.** After a re-baseline, the accepted table is the table
+at the re-baselining commit or at the last link after it, at the same `version:`.
+The pull-request Verify-edit guard, which lets a pull request return a delivered
+brief's table to its accepted state, starts its first-parent walk at that commit,
+not at the original delivery: `rebaselineHistoryStart` takes the walk, the
+delivery's index in it and the brief at the guard's base, and returns where the
+walk starts. A pull request that returns
+the table to its state before the re-baseline therefore finds no accepted state to
+match. Evidence re-records the line on each run, so a brief verified more than
+once carries it more than once: identical lines count as one, and lines that name
+different commits or approvals fail closed. The commit is searched from the
+delivery itself, and for a brief archived after its re-baselining commit the walk
+starts at the later of the archive move and that commit. A malformed
+`Re-Baseline:` line, or one naming a commit that is not on the first-parent history
+after the delivery, fails closed. The guard reads coordinates
+only. Crediting the re-baselined table still needs the planner's corroboration. A
+descriptor pull request edits Evidence only and leaves the Verify section unchanged.
 
 ### Prospective acceptance for the read-through coordinator
 
