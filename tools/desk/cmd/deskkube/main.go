@@ -21,6 +21,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -53,9 +54,13 @@ whoami, rollout status, rollout history) run in any namespace. Write verbs
 restart) run only with DESKKUBE_WRITES=on (off by default), an explicit
 -n <DESKKUBE_TEST_NAMESPACE> and a listed namespaced kind. Shorthand flags are
 read with each verb's own kubectl table; an unknown shorthand, a flag value
-that begins with -, and a long flag of unknown arity followed by a flag or --
-are refused. Identity, endpoint and TLS flags, --raw, --prune and every other
-verb are refused. Output is never redacted.
+that begins with -, an empty -x= value, and a long flag of unknown arity
+followed by a flag or -- are refused. kubectl is handed the argv as deskkube
+read it, each flag in --name=value or -x=value form. A write's -f manifests
+are decoded with kubectl's own YAML reader, checked, and handed to kubectl as
+the checked objects, staged as JSON; kubectl never reads the caller's file.
+Identity, endpoint and TLS flags, --raw, --prune, --edit, --cache-dir and every
+other verb are refused. Output is never redacted.
 
 doctor asserts the service account's RBAC through SelfSubjectAccessReview and
 SelfSubjectRulesReview. While a failed doctor's drift state stands, every other
@@ -220,6 +225,15 @@ func runKubectl(role string, args []string, stdout, stderr io.Writer) int {
 	if perr != nil {
 		line.VerbClass = classRefused // a refused read or write is recorded as refused, not by its verb
 	}
+	var kargv []string
+	var serr error
+	if perr == nil {
+		var cleanup func()
+		if kargv, cleanup, serr = kubectlArgv(cl); serr == nil {
+			defer cleanup()
+			line.KubectlArgv = kargv
+		}
+	}
 	if err := writeAudit(line); err != nil {
 		_, _ = fmt.Fprintf(stderr, "%s: cannot write %s: %v\n", toolName, logName, err)
 		return deskkit.ExitUnverifiable
@@ -233,8 +247,11 @@ func runKubectl(role string, args []string, stdout, stderr io.Writer) int {
 	case perr != nil:
 		_, _ = fmt.Fprintf(stderr, "%s: %v\n", toolName, perr)
 		exit = deskkit.ExitRefused
+	case serr != nil:
+		_, _ = fmt.Fprintf(stderr, "%s: cannot stage the checked manifests: %v\n", toolName, serr)
+		exit = deskkit.ExitUnverifiable
 	default:
-		exit = passThrough(c, cr, args, stdout, stderr)
+		exit = passThrough(c, cr, kargv, stdout, stderr)
 	}
 	line.Phase, line.Exit = "end", &exit
 	if err := writeAudit(line); err != nil {
@@ -244,6 +261,51 @@ func runKubectl(role string, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return exit
+}
+
+// kubectlArgv builds the argv kubectl runs with, from deskkube's own reading of the caller's
+// argv. A read runs with that reading as it is. A write's checked -f objects are staged, one per
+// file, in a fresh private directory, and named by --filename where the caller's first -f was,
+// in place of every caller -f value; the write also gets a discovery cache of its own in that
+// directory. kubectl so acts on the objects deskkube checked, read once. cleanup removes the
+// directory.
+func kubectlArgv(cl *call) (argv []string, cleanup func(), err error) {
+	if cl.class != classWrite {
+		return cl.argv, func() {}, nil
+	}
+	dir, err := os.MkdirTemp("", "deskkube-")
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup = func() { _ = os.RemoveAll(dir) }
+	// kubectl reads a -f value as a CSV list, so a staging path must hold no comma or quote.
+	if strings.ContainsAny(dir, ",\"\r\n") {
+		cleanup()
+		return nil, nil, fmt.Errorf("staging directory %q holds a comma, quote or line break", dir)
+	}
+	var staged []string
+	for k, obj := range cl.objects {
+		p := filepath.Join(dir, fmt.Sprintf("%03d.json", k))
+		if err := os.WriteFile(p, obj, 0o600); err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		staged = append(staged, "--filename="+p)
+	}
+	skip := map[int]bool{}
+	for _, k := range cl.files {
+		skip[k] = true
+	}
+	argv = append(append([]string{}, cl.argv[:cl.nverb]...), "--cache-dir="+filepath.Join(dir, "cache"))
+	for k := cl.nverb; k < len(cl.argv); k++ {
+		if len(cl.files) > 0 && k == cl.files[0] {
+			argv = append(argv, staged...)
+		}
+		if !skip[k] {
+			argv = append(argv, cl.argv[k])
+		}
+	}
+	return argv, cleanup, nil
 }
 
 // passThrough runs the configured kubectl with the checked kubeconfig and a scrubbed
@@ -278,6 +340,10 @@ func kubectlEnv(env []string, kubeconfig string) []string {
 			continue
 		case u == "SSL_CERT_FILE", u == "SSL_CERT_DIR":
 			continue // trust roots: with no CA in the kubeconfig they would pick the server's anchor
+		case u == "KUBECACHEDIR":
+			continue // a discovery cache the caller chose would decide how kubectl maps kinds
+		case u == "KUBE_EDITOR", u == "EDITOR":
+			continue // no editor may change an object after the check (--edit is refused too)
 		}
 		out = append(out, kv)
 	}

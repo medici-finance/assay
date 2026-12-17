@@ -60,7 +60,11 @@ func newEnv(t *testing.T) *env {
 			t.Fatal(err)
 		}
 	}
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + e.out + "/argv'\nenv > '" + e.out + "/env'\nexit ${FAKE_KUBECTL_EXIT:-0}\n"
+	// The fixture records its argv and env, and copies each --filename=<file> it is given into
+	// staged, one per line, so a test can read the bytes kubectl would have read.
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + e.out + "/argv'\nenv > '" + e.out + "/env'\n" +
+		": > '" + e.out + "/staged'\nfor a in \"$@\"; do case \"$a\" in --filename=*) cat \"${a#--filename=}\" >> '" +
+		e.out + "/staged'; printf '\\n' >> '" + e.out + "/staged';; esac; done\nexit ${FAKE_KUBECTL_EXIT:-0}\n"
 	if err := os.WriteFile(e.kubectl, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +166,7 @@ func TestReadPassesThrough(t *testing.T) {
 	e := newEnv(t)
 	e.wantCode(0, "--", "get", "pods", "-n", "app-one")
 	_, argv := e.ranKubectl()
-	if strings.Join(argv, " ") != "get pods -n app-one" {
+	if strings.Join(argv, " ") != "get pods -n=app-one" {
 		t.Fatalf("kubectl argv = %q", argv)
 	}
 }

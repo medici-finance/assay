@@ -24,6 +24,7 @@ type auditLine struct {
 	DeskSession   string   `json:"desk_session"`
 	Role          string   `json:"role,omitempty"`
 	Argv          []string `json:"argv"`
+	KubectlArgv   []string `json:"kubectl_argv,omitempty"` // the argv kubectl ran with
 	Namespace     string   `json:"namespace"`
 	VerbClass     string   `json:"verb_class"`
 	Exit          *int     `json:"exit,omitempty"`

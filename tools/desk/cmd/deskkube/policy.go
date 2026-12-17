@@ -3,13 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 )
 
 // Verb classes, as the audit line records them.
@@ -32,9 +33,12 @@ var writeVerbs = map[string]bool{
 	"label": true, "annotate": true, "scale": true, "rollout restart": true,
 }
 
-// deniedFlags are the identity, endpoint and TLS flags, by long name. Any of them would point
-// kubectl at another credential or endpoint than the checked kubeconfig.
+// deniedFlags are refused by long name. The identity, endpoint and TLS flags would point
+// kubectl at another credential or endpoint than the checked kubeconfig. --edit would let an
+// editor change an object after deskkube checked it, and --cache-dir would let kubectl map kinds
+// from a discovery cache the caller can write.
 var deniedFlags = map[string]bool{
+	"edit": true, "cache-dir": true,
 	"kubeconfig": true, "context": true, "cluster": true, "user": true, "token": true,
 	"server": true, "username": true, "password": true,
 	"insecure-skip-tls-verify": true, "certificate-authority": true, "client-certificate": true,
@@ -78,8 +82,14 @@ var verbShorthands = map[string]shorthands{
 	"scale":           {"fklo", "R"},
 }
 
+// noOptValues are kubectl's long flags that take a string value but have a default for the bare
+// form (kubectl 1.36). deskkube writes that default out, so kubectl reads the same value.
+var noOptValues = map[string]string{"dry-run": "unchanged", "validate": "strict", "cascade": "background"}
+
 // boolLongFlags never take the next token as their value: they are boolean, or have a default
-// for the bare form. Any other long flag given without "=" might take the next token.
+// for the bare form. Any other long flag given without "=" might take the next token. deskkube
+// hands a bare one to kubectl as --name=true (or its noOptValues default), so if one of them is
+// not boolean for a verb, kubectl rejects the value rather than taking the next token.
 var boolLongFlags = map[string]bool{
 	"all": true, "all-namespaces": true, "recursive": true, "watch": true, "watch-only": true,
 	"rm": true, "stdin": true, "tty": true, "quiet": true, "overwrite": true, "force": true,
@@ -149,6 +159,14 @@ type call struct {
 	verb      string // the verb, with its sub-verb for auth and rollout
 	class     string
 	namespace string // the -n value, "" when none was given
+	// argv is the kubectl argv as deskkube read it: the verb tokens, then each flag
+	// self-contained (--name=value, -x=value), then anything after kubectl's "--" verbatim.
+	argv  []string
+	nverb int   // how many of argv's leading tokens are the verb and sub-verb
+	files []int // the argv indexes of the --filename=<value> tokens
+	// objects are a write's -f objects as deskkube checked them, one JSON document each, in
+	// order. kubectl is handed these, staged, in place of the -f values.
+	objects [][]byte
 }
 
 // refusal is an argv deskkube will not pass through (exit 5).
@@ -192,6 +210,11 @@ func classify(args []string, c *config) (*call, error) {
 		return cl, err
 	}
 	cl.namespace = fl.namespace
+	cl.nverb = len(args) - len(rest)
+	cl.argv = append(append([]string{}, args[:cl.nverb]...), fl.out...)
+	for _, k := range fl.fileAt {
+		cl.files = append(cl.files, cl.nverb+k)
+	}
 	if cl.class == classRead {
 		return cl, nil
 	}
@@ -221,10 +244,15 @@ func classify(args []string, c *config) (*call, error) {
 			return cl, err
 		}
 		for _, p := range paths {
-			if err := checkManifest(p, c.testNS); err != nil {
+			objs, err := checkManifest(p, c.testNS)
+			if err != nil {
 				return cl, err
 			}
+			cl.objects = append(cl.objects, objs...)
 		}
+	}
+	if len(fl.files) > 0 && len(cl.objects) == 0 {
+		return cl, refuse("a write's -f manifests hold no objects")
 	}
 	return cl, nil
 }
@@ -258,6 +286,8 @@ type flags struct {
 	positional []string // tokens before kubectl's "--" that deskkube did not read as a flag value
 	unsure     []string // long flags given without "=" whose arity deskkube does not know
 	dashdash   bool     // the argv holds kubectl's own "--"
+	out        []string // the argv after the verb as deskkube read it, each flag self-contained
+	fileAt     []int    // the out indexes of the --filename=<value> tokens
 }
 
 // scanFlags walks the flags of a kubectl argv up to its own "--", reading shorthands with the
@@ -293,6 +323,12 @@ func scanFlags(verb string, args []string) (*flags, error) {
 		}
 		return v, nil
 	}
+	emit := func(tok string) { f.out = append(f.out, tok) }
+	file := func(v string) {
+		f.files = append(f.files, v)
+		f.fileAt = append(f.fileAt, len(f.out))
+		emit("--filename=" + v)
+	}
 	open := "" // the previous token was a long flag of unknown arity given without "="
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -303,10 +339,12 @@ func scanFlags(verb string, args []string) (*flags, error) {
 				return nil, refuse("--%s may take \"--\" as its value; write --%s=<value>", prev, prev)
 			}
 			f.dashdash = true
+			f.out = append(f.out, args[i:]...) // kubectl's own "--" and what follows, verbatim
 			break
 		}
 		if !strings.HasPrefix(a, "-") || a == "-" {
 			f.positional = append(f.positional, a)
+			emit(a)
 			continue
 		}
 		if prev != "" {
@@ -330,28 +368,46 @@ func scanFlags(verb string, args []string) (*flags, error) {
 				if err := setNS(val); err != nil {
 					return nil, err
 				}
+				emit("--namespace=" + val)
 			case "filename":
 				if !hasVal {
 					if val, err = next(&i, "--filename"); err != nil {
 						return nil, err
 					}
 				}
-				f.files = append(f.files, val)
+				file(val)
 			case "kustomize":
 				if !hasVal {
-					if _, err = next(&i, "--kustomize"); err != nil {
+					if val, err = next(&i, "--kustomize"); err != nil {
 						return nil, err
 					}
 				}
 				f.kustomize = true
-			case "all-namespaces":
-				f.allNS = val != "false"
-			case "all":
-				f.all = val != "false"
+				emit("--kustomize=" + val)
+			case "all-namespaces", "all":
+				if !hasVal {
+					val = "true"
+				}
+				if name == "all" {
+					f.all = val != "false"
+				} else {
+					f.allNS = val != "false"
+				}
+				emit("--" + name + "=" + val)
 			default:
-				if !hasVal && !boolLongFlags[name] {
+				switch {
+				case hasVal:
+					emit("--" + name + "=" + val)
+				case noOptValues[name] != "":
+					emit("--" + name + "=" + noOptValues[name])
+				case boolLongFlags[name]:
+					emit("--" + name + "=true")
+				default:
+					// Unknown arity: a following flag or "--" is refused above; on a write the
+					// flag itself is refused. On a read the next token stays where it was.
 					open = name
 					f.unsure = append(f.unsure, name)
+					emit("--" + name)
 				}
 			}
 			continue
@@ -367,18 +423,25 @@ func scanFlags(verb string, args []string) (*flags, error) {
 			if !isValue && !isBool {
 				return nil, refuse("flag -%c is not one deskkube knows for %s; use its long form", ch, verb)
 			}
+			// kubectl reads "-x=" as the value "=", not as empty, so an empty value is refused.
+			eq := j+1 < len(a) && a[j+1] == '='
+			if eq && j+2 == len(a) {
+				return nil, refuse("flag -%c= has no value; give it one or drop the =", ch)
+			}
 			if isBool {
 				if ch == 'A' {
 					f.allNS = true
 				}
-				if j+1 < len(a) && a[j+1] == '=' {
-					break // -A=true: the rest of the token is this flag's value
+				if eq {
+					emit("-" + string(ch) + a[j+1:]) // -A=true: the rest of the token is its value
+					break
 				}
+				emit("-" + string(ch) + "=true")
 				continue
 			}
 			var val string
 			switch {
-			case j+1 < len(a) && a[j+1] == '=':
+			case eq:
 				val = a[j+2:]
 			case j+1 < len(a):
 				val = a[j+1:]
@@ -394,10 +457,13 @@ func scanFlags(verb string, args []string) (*flags, error) {
 				if err := setNS(val); err != nil {
 					return nil, err
 				}
-			case 'f':
-				f.files = append(f.files, val)
 			case 'k':
 				f.kustomize = true
+			}
+			if ch == 'f' {
+				file(val)
+			} else {
+				emit("-" + string(ch) + "=" + val)
 			}
 			break
 		}
@@ -460,36 +526,56 @@ func namespacedResource(t string) bool {
 	return ok && (group == "" || group == g)
 }
 
-// checkManifest refuses a -f manifest that deskkube cannot read as local YAML, or any of whose
-// objects is not a listed namespaced kind or names a namespace other than the test namespace.
-func checkManifest(p, testNS string) error {
+// checkManifest reads a write's -f manifest and returns its objects as checked, one JSON
+// document each. It refuses a manifest that is not a local file kubectl's reader can decode, or
+// any of whose objects is not a listed namespaced kind or names a namespace other than the test
+// namespace. The file is decoded with kubectl's own reader (apimachinery's YAML-or-JSON
+// decoder), and kubectl is handed the returned objects, not the file, so the object kubectl acts
+// on is the object checked here: no second parser, and no second read of the file.
+func checkManifest(p, testNS string) ([][]byte, error) {
 	// kubectl reads "-" as stdin and an http:// or https:// value as a URL whatever is on disk,
 	// so those are refused by their spelling before the file is looked at.
 	if l := strings.ToLower(p); p == "-" || strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://") {
-		return refuse("a write's -f must name a local manifest file, not stdin or a URL (%q)", p)
+		return nil, refuse("a write's -f must name a local manifest file, not stdin or a URL (%q)", p)
 	}
 	// A directory, a device or a FIFO is not a local regular file, so it is refused here.
 	fi, err := os.Stat(p)
 	if err != nil || !fi.Mode().IsRegular() {
-		return refuse("a write's -f must name a local manifest file, not %q", p)
+		return nil, refuse("a write's -f must name a local manifest file, not %q", p)
 	}
-	b, err := os.ReadFile(p) // #nosec G304 -- a manifest the caller named, read to check its namespace
+	b, err := os.ReadFile(p) // #nosec G304 -- a manifest the caller named, read to check and stage it
 	if err != nil {
-		return refuse("cannot read -f %s", p)
+		return nil, refuse("cannot read -f %s", p)
 	}
-	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(b), 4096)
+	var objs [][]byte
 	for {
-		var doc map[string]any
-		err := dec.Decode(&doc)
+		var raw json.RawMessage
+		err := dec.Decode(&raw)
 		if errors.Is(err, io.EOF) {
-			return nil
+			return objs, nil
 		}
 		if err != nil {
-			return refuse("-f %s does not parse as YAML", p)
+			return nil, refuse("-f %s does not parse as YAML or JSON", p)
+		}
+		// kubectl skips an empty or null document.
+		if raw = bytes.TrimSpace(raw); len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+			continue
+		}
+		jd := json.NewDecoder(bytes.NewReader(raw))
+		jd.UseNumber()
+		var doc map[string]any
+		if err := jd.Decode(&doc); err != nil || doc == nil {
+			return nil, refuse("-f %s holds a document that is not an object", p)
 		}
 		if err := docTarget(doc, testNS, p); err != nil {
-			return err
+			return nil, err
 		}
+		out, err := json.Marshal(doc)
+		if err != nil {
+			return nil, refuse("-f %s: cannot stage a checked object", p)
+		}
+		objs = append(objs, out)
 	}
 }
 
@@ -497,11 +583,9 @@ func checkManifest(p, testNS string) error {
 // an "items" key as a list and acts on the items, not the object, so only a v1 List may carry
 // one, and each of its items must be an object of its own.
 func docTarget(doc map[string]any, testNS, p string) error {
-	if doc == nil {
-		return nil
-	}
-	kind := fmt.Sprint(doc["kind"])
-	api := fmt.Sprint(doc["apiVersion"])
+	// A kind or apiVersion that is not a string reads as "", which no listed kind matches.
+	kind, _ := doc["kind"].(string)
+	api, _ := doc["apiVersion"].(string)
 	raw, hasItems := doc["items"]
 	if kind == "List" && api == "v1" {
 		items, ok := raw.([]any)
@@ -529,8 +613,12 @@ func docTarget(doc map[string]any, testNS, p string) error {
 	if want, ok := namespacedKinds[kind]; !ok || want != group {
 		return refuse("-f %s holds a %s (%s), not a namespaced kind deskkube allows", p, kind, api)
 	}
-	if md, ok := doc["metadata"].(map[string]any); ok {
-		if ns, ok := md["namespace"]; ok && fmt.Sprint(ns) != testNS {
+	md, ok := doc["metadata"].(map[string]any)
+	if !ok && doc["metadata"] != nil {
+		return refuse("-f %s holds a %s whose metadata is not an object", p, kind)
+	}
+	if ns, ok := md["namespace"]; ok {
+		if s, isStr := ns.(string); !isStr || s != testNS {
 			return refuse("-f %s names namespace %q, not the test namespace", p, fmt.Sprint(ns))
 		}
 	}

@@ -107,7 +107,7 @@ changed or discarded.
 | `deskpushguard` | pre-push hook — refuses a push to a MERGED/CLOSED branch, one carrying a foreign/laundered commit, a single-parent merge masquerade, or a branch point sitting on a stray local `origin/main`, or one introducing a register-entry `id:` collision with an in-flight sibling branch (#22, #72). Every base check uses the remote git is actually pushing to — the hook's first argument, `refs/remotes/<remote>/main` — never an assumed `origin` (#1201). Cannot determine the base (including no remote name, or no `main` on the pushed remote) → prints `COULD-NOT-CHECK` and allows (fail-open, brief-10); that line means UNVERIFIED, not clean. A failed PR lookup (gh error, an empty, unparseable or stateless answer, or an open state with no PR number) prints `LOOKUP-FAILED`, writes a could-not-check audit line and allows the push for now (#8022); a MERGED/CLOSED answer is refused even without a PR number | git hook | n/a |
 | `desksourceguard` | CI gate — refuses a materialised desk-tools source tree that is not the pinned commit | CI | n/a |
 | `clusterguard` | exec-boundary shim for cluster CLIs (`kubectl`, `flux`, `helm`, `talosctl`, `k9s`) — installed as a directory of symlinks on the FRONT of a session's PATH. Refuses every shimmed CLI unless an operator shell exported `ASSAY_ALLOW_CLUSTER`, logs both verdicts, and otherwise execs the real CLI further along PATH. See [clusterguard — the cluster-CLI exec boundary](#clusterguard--the-cluster-cli-exec-boundary) | PATH shim | n/a |
-| `deskkube` | `-- <kubectl args>`, `doctor`, `whoami` — the desk kubectl verb: checks one bearer-token kubeconfig, passes listed read verbs and (off by default) test-namespace writes on namespaced kinds to the real kubectl, refuses identity, endpoint and TLS overrides, records each call; `doctor` asserts the service account's RBAC. Not a security control. See [deskkube — the desk kubectl verb](#deskkube--the-desk-kubectl-verb) | cluster read | n/a |
+| `deskkube` | `-- <kubectl args>`, `doctor`, `whoami` — the desk kubectl verb: checks one bearer-token kubeconfig, passes listed read verbs and (off by default) test-namespace writes on namespaced kinds to the real kubectl (as deskkube read them: each flag self-contained, a write's `-f` objects staged as checked), refuses identity, endpoint and TLS overrides, records each call; `doctor` asserts the service account's RBAC. Not a security control. See [deskkube — the desk kubectl verb](#deskkube--the-desk-kubectl-verb) | cluster read | n/a |
 
 Two `deskrun` verbs added by forge-neutral brief 17, spelled out because the table row is long:
 
@@ -3750,6 +3750,15 @@ its expiry time.
   by their spelling, because kubectl reads them as stdin or a URL even when a local file of that
   name exists. kubectl splits a `-f` value on commas, so deskkube checks each part as its own
   file; a `-f` value with a quote or a line break, or with an empty part, is refused.
+- A write's `-f` manifests are decoded with kubectl's own reader (apimachinery's YAML-or-JSON
+  decoder, which resolves YAML merge keys, duplicate keys and empty or `null` documents as
+  kubectl does), and every object is checked. kubectl is then handed those checked objects,
+  each re-encoded as JSON in its own file in a fresh private directory, in place of the
+  caller's `-f` values, so it never reads the caller's file and cannot act on an object other
+  than the one checked. A `-f` that holds no object, a document that is not an object, and an
+  object whose `metadata` is not an object are refused. kubectl's messages name the staged
+  files, not the caller's. A write also runs with a discovery cache of its own in that
+  directory, and the directory is removed when kubectl exits.
 - A write must name a listed built-in namespaced kind, because kubectl ignores `-n` for a
   cluster-scoped one: pods, services, config maps, secrets, service accounts, persistent volume
   claims, endpoints, limit ranges, resource quotas, replication controllers, pod templates,
@@ -3767,15 +3776,25 @@ its expiry time.
   a flag value that begins with `-` is refused (attach it, as `--flag=-x`); and a long flag that
   deskkube does not know to be boolean, given without `=`, is refused when a flag or `--` follows
   it, and refused on any write. Flag names are read with `_` folded into `-`, as kubectl does.
+  An empty shorthand value (`-o=`) is refused, because kubectl reads it as the value `=`.
+- kubectl is handed the argv as deskkube read it, not as typed: every flag is self-contained,
+  so kubectl's own flag tables cannot take a different token as a flag's value. A long flag
+  with a value is `--name=value` (its name `_`-folded), a bare boolean long flag is
+  `--name=true`, a bare `--dry-run`, `--validate` or `--cascade` carries kubectl's default
+  (`unchanged`, `strict`, `background`), a shorthand cluster is split into one `-x=value` or
+  `-x=true` per letter, and what follows kubectl's own `--` is passed verbatim. If deskkube's
+  table is wrong about a flag being boolean, kubectl rejects the value rather than taking the
+  next token. On a read, a long flag of unknown arity is passed as given.
 - Refused on every verb: `--kubeconfig`, `--context`, `--cluster`, `--user`, `--token`,
   `--server`/`-s`, `--username`, `--password`, `--insecure-skip-tls-verify` (and its
-  `-backend` form), the certificate and key flags, `--tls-server-name`, `--raw`, `--prune` and
-  the `--as` family. Every other verb is refused, exit 5. Never fall back to bare kubectl on a
-  refusal.
+  `-backend` form), the certificate and key flags, `--tls-server-name`, `--raw`, `--prune`,
+  the `--as` family, `--edit` (an editor would change an object after the check) and
+  `--cache-dir` (a discovery cache the caller can write decides how kubectl maps kinds). Every
+  other verb is refused, exit 5. Never fall back to bare kubectl on a refusal.
 
 kubectl runs with `KUBECONFIG` set to the checked file and `KUBERC=off`; `KUBECTL_*`, the
-proxy variables and the trust-root variables `SSL_CERT_FILE` and `SSL_CERT_DIR` are dropped
-from its environment. Output is passed through unredacted. The kubectl binary is trusted as
+proxy variables, the trust-root variables `SSL_CERT_FILE` and `SSL_CERT_DIR`, and
+`KUBECACHEDIR`, `KUBE_EDITOR` and `EDITOR` are dropped from its environment. Output is passed through unredacted. The kubectl binary is trusted as
 installed: its path must be absolute, but its owner and mode are not checked.
 
 **Expected refusals.** An adopter's read role may leave Flux `Kustomization` and `HelmRelease`
@@ -3804,7 +3823,8 @@ refused, exit 6. `whoami` still runs. An API error is could-not-check: exit 6, a
 is left as it was.
 
 **Record.** Each call that passes preflight appends a `start` and an `end` JSON line (uid,
-`DESK_LOOP`, `DESK_SESSION`, `--role`, argv, namespace, verb class, exit, token expiry) to
+`DESK_LOOP`, `DESK_SESSION`, `--role`, argv, the argv kubectl ran with as `kubectl_argv`,
+namespace, verb class, exit, token expiry) to
 `deskkube.log` in the config home, mode `0600`. Argv refusals are recorded too, with verb class
 `refused`. A preflight refusal (stop or disabled flag, exit 3; config, credential or drift, exit
 6) writes no line. The argv is recorded whole, so a value given on the command line, such as a

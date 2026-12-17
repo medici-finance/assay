@@ -154,8 +154,8 @@
     {
       "name": "a write -f that is not a local manifest file passes",
       "file": "cmd/deskkube/policy.go",
-      "old": "\tif err != nil || !fi.Mode().IsRegular() {\n\t\treturn refuse(\"a write's -f must name a local manifest file, not %q\", p)\n\t}",
-      "new": "\tif err != nil || false && !fi.Mode().IsRegular() {\n\t\treturn refuse(\"a write's -f must name a local manifest file, not %q\", p)\n\t}"
+      "old": "\tif err != nil || !fi.Mode().IsRegular() {\n\t\treturn nil, refuse(\"a write's -f must name a local manifest file, not %q\", p)\n\t}",
+      "new": "\tif err != nil || false && !fi.Mode().IsRegular() {\n\t\treturn nil, refuse(\"a write's -f must name a local manifest file, not %q\", p)\n\t}"
     },
     {
       "name": "KUBECTL_* variables reach kubectl",
@@ -372,6 +372,72 @@
       "file": "cmd/deskkube/policy.go",
       "old": "\t\t\tif !ok || m == nil {",
       "new": "\t\t\tif false && (!ok || m == nil) {"
+    },
+    {
+      "name": "S2: a write hands kubectl the caller's argv and -f files, not the staged objects",
+      "file": "cmd/deskkube/main.go",
+      "old": "\tif cl.class != classWrite {\n\t\treturn cl.argv, func() {}, nil",
+      "new": "\tif true {\n\t\treturn cl.argv, func() {}, nil"
+    },
+    {
+      "name": "S2: a write runs with the shared discovery cache, not its own",
+      "file": "cmd/deskkube/main.go",
+      "old": "argv = append(append([]string{}, cl.argv[:cl.nverb]...), \"--cache-dir=\"+filepath.Join(dir, \"cache\"))",
+      "new": "argv = append([]string{}, cl.argv[:cl.nverb]...)"
+    },
+    {
+      "name": "class: a bare boolean long flag is passed bare, so kubectl may take the next token",
+      "file": "cmd/deskkube/policy.go",
+      "old": "emit(\"--\" + name + \"=true\")",
+      "new": "emit(\"--\" + name)"
+    },
+    {
+      "name": "class: a bare --dry-run, --validate or --cascade is passed bare",
+      "file": "cmd/deskkube/policy.go",
+      "old": "emit(\"--\" + name + \"=\" + noOptValues[name])",
+      "new": "emit(\"--\" + name)"
+    },
+    {
+      "name": "class: a value shorthand is passed without its =, as typed",
+      "file": "cmd/deskkube/policy.go",
+      "old": "emit(\"-\" + string(ch) + \"=\" + val)",
+      "new": "emit(\"-\" + string(ch) + val)"
+    },
+    {
+      "name": "class: an empty shorthand value is passed, and kubectl reads it as =",
+      "file": "cmd/deskkube/policy.go",
+      "old": "if eq && j+2 == len(a) {",
+      "new": "if false {"
+    },
+    {
+      "name": "class: a write whose -f holds no object runs with no -f",
+      "file": "cmd/deskkube/policy.go",
+      "old": "if len(fl.files) > 0 && len(cl.objects) == 0 {",
+      "new": "if false {"
+    },
+    {
+      "name": "class: an object whose metadata is not an object passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "if !ok && doc[\"metadata\"] != nil {",
+      "new": "if false && !ok && doc[\"metadata\"] != nil {"
+    },
+    {
+      "name": "A5: --edit and --cache-dir are passed through",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\"edit\": true, \"cache-dir\": true,\n",
+      "new": "\n"
+    },
+    {
+      "name": "A5: KUBECACHEDIR reaches kubectl",
+      "file": "cmd/deskkube/main.go",
+      "old": "case u == \"KUBECACHEDIR\":",
+      "new": "case false:"
+    },
+    {
+      "name": "A5: KUBE_EDITOR and EDITOR reach kubectl",
+      "file": "cmd/deskkube/main.go",
+      "old": "\t\tcase u == \"KUBE_EDITOR\", u == \"EDITOR\":\n\t\t\tcontinue",
+      "new": "\t\tcase false && (u == \"KUBE_EDITOR\" || u == \"EDITOR\"):\n\t\t\tcontinue"
     }
   ],
   "control": {

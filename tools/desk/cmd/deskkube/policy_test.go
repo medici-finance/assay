@@ -343,8 +343,8 @@ func TestManifestCommaList(t *testing.T) {
 	e := newEnv(t)
 	e.writeConfig("DESKKUBE_WRITES=on\n")
 	e.wantCode(0, "--", "apply", "-n", "scratch", "-f", "ok.yaml,ok.yaml")
-	if _, argv := e.ranKubectl(); !strings.Contains(strings.Join(argv, " "), "ok.yaml,ok.yaml") {
-		t.Fatalf("kubectl argv %q", argv)
+	if docs := e.staged(); len(docs) != 2 {
+		t.Fatalf("kubectl read %d staged objects, want one per listed file: %q", len(docs), docs)
 	}
 }
 
