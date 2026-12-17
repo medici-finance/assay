@@ -4,7 +4,7 @@ s-row: S-rehearsal-windowcap
 investigation: docs/investigations/2026-12-05-windowcap.md
 divergence: intent-changed
 pinned-source: 8b85df8336499179759cc382bab3e782a4d5e59b
-candidate-source: 9ff618553b1889feb6c99c6b9ea6a764dfbcb591
+candidate-source: 5acee90d64c910abe5e1e6aa237838ef4e1e4352
 dependency-references: tools/desk/internal/testledger/testdata/rehearsal/complete/brief.md tools/desk/internal/testledger/testdata/rehearsal/complete/DR-rehearsal-windowcap.md tools/desk/internal/testledger/testdata/rehearsal/complete/ruling-rehearsal-windowcap.md tools/desk/internal/testledger/testdata/rehearsal/complete/class-issue.md
 tier: strong
 date: "2026-12-05"
@@ -135,8 +135,8 @@ prints `clean`.
 | 1 | `a=$(grep -m1 '^divergence:' docs/investigations/2026-12-05-windowcap.md) && b=$(grep -m1 '^divergence:' docs/investigations/2026-12-05-windowcap-oracle.md) && test "$a" = "$b" && d=$(git diff --name-only 8b85df8336499179759cc382bab3e782a4d5e59b 89333ffb35138b74c6b3ead2ff448a1a7c2d2bec -- tools/desk/internal/testledger/testdata/rehearsal/complete tools/desk/internal/testledger/testdata/rehearsal/complete/brief.md tools/desk/internal/testledger/testdata/rehearsal/complete/DR-rehearsal-windowcap.md tools/desk/internal/testledger/testdata/rehearsal/complete/ruling-rehearsal-windowcap.md tools/desk/internal/testledger/testdata/rehearsal/complete/class-issue.md) && printf '%s\n' "$d" \| while read -r p; do test -z "$p" \|\| grep -qF "revalidated: $p @ 89333ffb35138b74c6b3ead2ff448a1a7c2d2bec" docs/investigations/2026-12-05-windowcap-oracle.md \|\| echo "UNREVALIDATED $p"; done && echo SOURCES-READ` | exactly one line, `SOURCES-READ` |
 | 2 | `sed -n '/^## 2\. Failure modes/,/^## 3\./p' docs/investigations/2026-12-05-windowcap-oracle.md \| grep -E '^[\|] *(#\|F-\|class #)' \| awk -F'\|' '{t=$4; gsub(/[ ]/,"",t); print (t == "" ? "EMPTY-TEST " $2 : t)}'` | no `EMPTY-TEST` line; `TestG1RetriedRefusalsFree`, `TestG2RefusedBurstFree`, `TestG3RaisedCapAdmits`, each tagged `// regression: class #8560` and passing in row 4 |
 | 3 | `sed -n '/^## 3\. Current behaviour/,/^## 4\./p' docs/investigations/2026-12-05-windowcap-oracle.md \| grep -E '^[\|] *Test' \| awk -F'\|' '{gsub(/ /,"",$3); print $3}' \| sort \| uniq -c && o=$(sed -n '/^## 3\. Current behaviour/,/^## 4\./p' docs/investigations/2026-12-05-windowcap-oracle.md \| grep -E '^[\|] *Test') && p=$(gh pr view 8563 -R medici-finance/assay --json body --jq .body \| tr -d '\r' \| sed -n '/^## Oracle$/,/^## /p' \| grep -E '^[\|] *Test') && test "$o" = "$p" && echo ORACLE-VERBATIM` | `1 drop`, `5 keep`, then `ORACLE-VERBATIM` |
-| 4 | `go -C tools/desk/internal/testledger/testdata/rehearsal/complete test ./... -count=1 -v 2>&1 \| awk '/^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL\|^go: /{b++} /^[[:space:]]*--- PASS/{p++} END{print b+0, p+0}'; go -C tools/desk test ./internal/testledger/ -run TestReportTestLedger -count=1 -v -args -base=89333ffb35138b74c6b3ead2ff448a1a7c2d2bec -head=9ff618553b1889feb6c99c6b9ea6a764dfbcb591 -under=tools/desk/internal/testledger/testdata/rehearsal/complete 2>&1 \| grep -E 'untrailed\|characterization-untriaged\|could-not-check\|retired-trailed\|^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL'` | `0 8` (the three §2 tests and the five `keep` tests; the one `drop` test has left), then only `retired-trailed` lines, one naming `TestCharRefusedWriteIsCounted` with `accident per oracle §3` |
-| 5 | `go -C tools/desk test ./internal/arch/ -count=1 && git grep -c '// semantic: S-rehearsal-windowcap' 9ff618553b1889feb6c99c6b9ea6a764dfbcb591 -- tools/desk/internal/testledger/testdata/rehearsal/complete/windowcap.go` | `ok`, then ≥ `1` |
+| 4 | `go -C tools/desk/internal/testledger/testdata/rehearsal/complete test ./... -count=1 -v 2>&1 \| awk '/^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL\|^go: /{b++} /^[[:space:]]*--- PASS/{p++} END{print b+0, p+0}'; go -C tools/desk test ./internal/testledger/ -run TestReportTestLedger -count=1 -v -args -base=89333ffb35138b74c6b3ead2ff448a1a7c2d2bec -head=5acee90d64c910abe5e1e6aa237838ef4e1e4352 -under=tools/desk/internal/testledger/testdata/rehearsal/complete 2>&1 \| grep -E 'untrailed\|characterization-untriaged\|could-not-check\|retired-trailed\|^[[:space:]]*--- (FAIL\|SKIP)\|^FAIL'` | `0 8` (the three §2 tests and the five `keep` tests; the one `drop` test has left), then only `retired-trailed` lines, one naming `TestCharRefusedWriteIsCounted` with `accident per oracle §3` |
+| 5 | `go -C tools/desk test ./internal/arch/ -count=1 && git grep -c '// semantic: S-rehearsal-windowcap' 5acee90d64c910abe5e1e6aa237838ef4e1e4352 -- tools/desk/internal/testledger/testdata/rehearsal/complete/windowcap.go` | `ok`, then ≥ `1` |
 
 Proposed change → expected observable → acceptance row:
 
@@ -147,12 +147,12 @@ Proposed change → expected observable → acceptance row:
 - The five `keep` behaviours are unchanged → their tests pass → row 4.
 - The owner is declared with `// semantic: S-rehearsal-windowcap` → row 5.
 
-Evidence, run 2026-12-05 at candidate `9ff618553b1889feb6c99c6b9ea6a764dfbcb591` (the refactor commit of PR #8563; a later commit on the PR adds only these evidence lines):
+Evidence, run 2026-12-17 at candidate `5acee90d64c910abe5e1e6aa237838ef4e1e4352` against merge-base `89333ffb35138b74c6b3ead2ff448a1a7c2d2bec` (the last commit of PR #8563 to change the fixture module; the refactor itself is `9ff618553b1889feb6c99c6b9ea6a764dfbcb591`, and a later commit on the PR adds only these evidence lines):
 
-- row 1: observed `SOURCES-READ`.
+- row 1: observed `SOURCES-READ`, one line. Without the `revalidated:` line in §1 it prints `UNREVALIDATED tools/desk/internal/testledger/testdata/rehearsal/complete/class-issue.md` first.
 - row 2: observed `TestG1RetriedRefusalsFree`, `TestG2RefusedBurstFree`, `TestG3RaisedCapAdmits`; no `EMPTY-TEST`.
 - row 3: observed `1 drop`, `5 keep`, `ORACLE-VERBATIM`.
-- row 4: observed `0 8`; the ledger grep printed no line (the ledger reported `clean`). read as: the ledger walk skips `testdata/`, so the fixture's retired test yields no `retired-trailed` line; the `Retires-test:` trailer is on the candidate commit.
+- row 4: observed `0 8`, then one line: `retired-trailed: tools/desk/internal/testledger/testdata/rehearsal/complete.TestCharRefusedWriteIsCounted deleted in 9ff618553b; Retires-test in 9ff618553b18: "accident per oracle §3"`. No `untrailed`, `characterization-untriaged` or `could-not-check` line.
 - row 5: observed `ok` for the architecture rules, then `1`.
 
 `outcome: pending`: a rehearsal is closed unmerged, so no row runs on merged code.
