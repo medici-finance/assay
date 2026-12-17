@@ -847,7 +847,11 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 			return refuse("%s", p)
 		}
 	}
-	if ff.on && (moduleCache == "" || record != "") {
+	adopting := adoptionFile(record)
+	if adopting && (!ff.on || ff.base != adoptParent || ff.delivering != adoptDelivery || sourceAcceptance) {
+		return refuse("adoption needs the exact fail-first base and delivery with a file descriptor")
+	}
+	if ff.on && (moduleCache == "" || record != "" && !adopting) {
 		return refuse("--fail-first at the open step downloads the base commit's modules into --module-cache, and a protected (--transition-record) run takes no --fail-first")
 	}
 	if rosterCopy != "" {
@@ -954,6 +958,9 @@ func runOpenAcceptance(home, brief, out, moduleCache, historyOut, record, roster
 		acceptance, descriptor, why = hostAcceptance(home, brief, record, check, hostLine, stderr)
 		if why != "" {
 			return refuse("%s", why)
+		}
+		if adopting != strings.HasPrefix(descriptor, adoptMarker) {
+			return refuse("acceptance descriptor changed during admission")
 		}
 		if sourceAcceptance {
 			current, _, err := briefSections(brief)

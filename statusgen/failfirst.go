@@ -80,6 +80,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -712,4 +713,58 @@ func foldFailFirst(ws []witness, ff map[string]failFirst, risky map[string]bool,
 		}
 	}
 	return worst
+}
+
+// A failed command is insufficient. A missing Go package, an unavailable
+// tool, the audit's exit 2 or an empty log never supplies a red witness.
+func adoptBaseFailure(id string, f failFirst, output []byte, base adoptFacts) bool {
+	if f.State != baseRed || f.OutputDigest == "" || f.LogName == "" || f.OutputDigest != "sha256:"+verifyTableSHA256(string(output)) {
+		return false
+	}
+	if id == "10" {
+		return base.readable && !base.coordinator && !base.gate && f.Exit == 42 && len(output) == 0
+	}
+	if f.Exit != 1 {
+		return false
+	}
+	// This delivery's pinned commands test named refresh behaviours. A
+	// setup failure or the failure of an unrelated test proves nothing.
+	tests := map[string]string{"1": "JoinedFlow", "2": "SharedGate", "3": "FailureBackoff", "4": "ScopeEpochs", "5": "FairBudgets", "6": "WaiterCancel", "7": "GateFence", "8": "Boundary", "11": "ReleaseAuthority"}
+	for _, l := range strings.Split(string(output), "\n") {
+		if id == "12" && strings.Contains(l, ": forbidden import ") && strings.Contains(l, adoptRefreshDir+"/") {
+			return true
+		}
+		for row, name := range tests {
+			if (row == id || id == "9") && strings.HasPrefix(l, "--- FAIL: TestRefresh"+name+" (") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func adoptBaseEvidence(ff map[string]failFirst, logs *baseOutputLog, root, source string) error {
+	if logs == nil || len(ff) != 12 {
+		return fmt.Errorf("all twelve recorded base outputs required")
+	}
+	base, err := adoptTreeFacts(root, adoptParent)
+	if err != nil {
+		return err
+	}
+	head, err := adoptTreeFacts(root, source)
+	if err != nil || !head.readable || !head.coordinator || !head.gate {
+		return fmt.Errorf("production control unavailable at head")
+	}
+	for i := 1; i <= 12; i++ {
+		id := strconv.Itoa(i)
+		f := ff[id]
+		if f.State != baseRed {
+			continue
+		}
+		b, err := logs.dir.ReadFile(f.LogName)
+		if err != nil || !adoptBaseFailure(id, f, b, base) {
+			ff[id] = failFirst{Base: f.Base, Exit: -1, State: baseUnproven}
+		}
+	}
+	return nil
 }

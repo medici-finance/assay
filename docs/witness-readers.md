@@ -12,6 +12,7 @@ The census pattern (kept in sync with `witnessCensusPattern` in `statusgen/witne
 
 | File | Disposition | Note |
 |---|---|---|
+| `statusgen/acceptanceadoption.go` | judges through the library | Uses the shared Runner cell parser to bind a prospective coordinator run to its admitted source and verifier. Other witness schemas remain held. |
 | `statusgen/acceptancetransition.go` | migrates in statusgen/37 | reads the tree token of a Runner cell as a commit and refuses a cell whose token is not an object id, so a v2 cell fails closed until statusgen/37 migrates it |
 | `statusgen/attribution.go` | reads informational fields only | identity token and Result cell for attribution and the verifier floor; takes the whole token, never splits on the marker |
 | `statusgen/autoflip.go` | judges through the library | consumes the library verdict (`--coverage` result) to gate an automatic flip; reads no cell |

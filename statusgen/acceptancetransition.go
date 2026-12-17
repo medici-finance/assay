@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/medici-finance/assay/gitcore"
@@ -1090,4 +1091,32 @@ func transitionLayout(table string) string {
 		}
 	}
 	return ""
+}
+
+func adoptRulings(c *ghClient, logins map[string]string, d adoptDefinition, a adoptRecord, recordAt, controlAt time.Time) (time.Time, error) {
+	prev := recordAt
+	for i, want := range d.payloads(a) {
+		var created time.Time
+		out := resolveRulingOn(c, adoptRepo, decisionRecordStamp{ID: "acceptance-adoption", Ruling: a.approvals[i]}, logins, rulingIssueBinding{
+			what: "coordinator adoption", rules: func(iss rulingIssue, _ rulingLink) bool {
+				body := strings.ReplaceAll(iss.Body, "\r\n", "\n")
+				return strings.Count(body, "<!-- acceptance-adoption:") == 1 && slices.Contains(strings.Split(body, "\n"), "<!-- acceptance-adoption: "+adoptPath+" -->")
+			},
+			subject: func(body, at, _ string) (rulingReason, string) {
+				created, _ = time.Parse(time.RFC3339, at)
+				if strings.TrimSuffix(strings.ReplaceAll(body, "\r\n", "\n"), "\n") != want {
+					return rulingRecordNotNamed, "adoption payload mismatch"
+				}
+				return rulingOK, ""
+			},
+		})
+		if !out.Present || out.Reason != rulingOK {
+			return time.Time{}, fmt.Errorf("adoption approval %d: %s", i+1, out.Detail)
+		}
+		if !created.After(prev) || (i == 2 && (!controlAt.After(prev) || !created.After(controlAt))) {
+			return time.Time{}, fmt.Errorf("adoption approval %d out of order", i+1)
+		}
+		prev = created
+	}
+	return prev, nil
 }
