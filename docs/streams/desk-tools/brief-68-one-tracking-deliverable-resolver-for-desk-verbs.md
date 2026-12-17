@@ -21,7 +21,7 @@ risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
 issues: [6274, 6494]
 outcome: none
 schema: brief-v2
-version: 1
+version: 2
 authored: 2026-11-23 by a worker-desk session (error-class design brief for issue 6274)
 sources:
   - "medici-finance/assay#6274 — the error-class record: mechanism, instance table, the 2026-11-12 and 2026-11-17 outcome-binding instances, the claim-key instance, the stream-less deliverable instance, the #7490 strike-two note, and the trigger comment that sets gate model (it changes which repository a verb reads and weakens no control)"
@@ -202,7 +202,7 @@ design-fit:
 | 2 | check:ci +flow | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestCrossRepoAssociationStreamlessDeliverable TestCrossRepoAssociationRefusals; do go test ./cmd/verifyloop/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestCrossRepoAssociationStreamlessDeliverable ' "$L" && grep -F -e '--- PASS: TestCrossRepoAssociationRefusals ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; a homed-in repository with no `docs/streams` associates when `DESK_CHECKOUTS` names it, stays could-not-check when nothing does, and every existing association refusal still holds |
 | 3 | check:ci +flow +mutation | `cd tools/desk && L=$(mktemp) && trap 'rm -f "$L"' 0 && for t in TestDecisionHoldReadsTrackingRepo TestDecisionGateUsesTrackingRepo TestUnruledDecisionHolds; do go test ./cmd/deskdispatch/ -run "^$t\$" -count=1 -v -timeout 300s >> "$L" 2>&1; done; grep -F -e '--- PASS: TestDecisionHoldReadsTrackingRepo ' "$L" && grep -F -e '--- PASS: TestDecisionGateUsesTrackingRepo ' "$L" && grep -F -e '--- PASS: TestUnruledDecisionHolds ' "$L" && ! grep -F -e '--- FAIL' "$L"` | exit 0; for both `homed-in:` and `deliverable_repo:`, the hold reads the decision issue only in the tracking repository and holds before the claim; the gate's ensure step and the same-repository hold are unchanged. Mutation: pass the dispatch repository to `decisionWaitForgeFn` in place of `ItemRepos.DecisionRepo()` (the base behaviour), and `TestDecisionHoldReadsTrackingRepo` must fail |
 | 4 | check:ci +neighbour | `cd tools/desk && go vet ./internal/deskkit/ ./cmd/verifyloop/ ./cmd/deskdispatch/ && L=$(mktemp) && trap 'rm -f "$L"' 0 && go test ./cmd/verifyloop/ ./cmd/deskdispatch/ -count=1 -timeout 600s > "$L" 2>&1 && ! grep -E -e '^(--- )?FAIL' "$L"` | exit 0; vet is clean and the two command packages pass in full beside the new tests |
-| 5 | check +dereference | `S=$(mktemp) && trap 'rm -f "$S"' 0 && statusgen --root . --consumers --brief assay:assay:desk-tools:68 > "$S" && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved' "$S"` | exit 0 and a `summary:` line with a nonzero corroborated count and `0 disproved`: each `fixed-here` consumer is a path the delivery changed |
+| 5 | check +dereference | `S=$(mktemp) && trap 'rm -f "$S"' 0 && statusgen --root . --consumers --brief assay:assay:desk-tools:68 --delivery d922c9b1bd244b1fe87a2ccd13321a69df56c4f5 --base b86fbd3f790a39ff72ac2eab0d987482cea755df > "$S" && grep -E '^summary: [1-9][0-9]* corroborated, 0 disproved' "$S"` | exit 0 and a `summary:` line with a nonzero corroborated count and `0 disproved`: each `fixed-here` consumer is a path the delivery changed |
 
 ## Threat model and detection
 
