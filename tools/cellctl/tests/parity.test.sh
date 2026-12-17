@@ -78,6 +78,13 @@ made="$(mktemp -d /tmp/cellctl-parity.XXXXXX)" || exit 1
 T="$(cd "$made" && pwd -P)" || exit 1
 [ -n "$T" ] || exit 1
 trap 'rm -rf "$T"' EXIT
+# The fixtures must not take mode bits from the host. Where /tmp carries the setgid bit (a
+# runner whose /tmp is a group-owned volume), every directory made under it inherits that bit.
+# GNU chmod and mkdir keep it on a numeric `700`, Go's os.Chmod clears it, and both sides' trees
+# then differ for a reason neither implementation chose (#9132). Clear it on this root once, as
+# macOS already behaves, and stop if it will not clear. Every mode comparison stays as it is.
+chmod g-s "$T" 2>/dev/null
+[ ! -g "$T" ] || { echo "parity: cannot clear the setgid bit on the fixture root $T" >&2; exit 2; }
 
 # Linux qualification may never count an absent launcher as a passing run.
 missing_bwrap=0
