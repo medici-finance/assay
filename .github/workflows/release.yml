@@ -540,6 +540,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history and tags: the flip-corpus tests (statusgen/49) resolve
+          # each corpus commit from HEAD or a refs/tags/corpus/flipcorpus/* tag,
+          # which a shallow default checkout holds neither of. Matches ci.yml.
+          fetch-depth: 0
 
       # Install Go by hand from go.dev/dl — NOT actions/setup-go. See header.
       - name: Install Go
