@@ -37,6 +37,14 @@ changed.
 
 revalidated: tools/desk/internal/testledger/testdata/rehearsal/gap/class-issue.md @ f2f91e318ab8f62dde6d5f39e374ab3c5e796f0d — g1 and g2 evidence reworded only; both wordings say a refused attempt consumed its key's cap, which is all C2, C3, C4, the §2 rows g1 and g2 and the §3 `drop` row rest on (checked: every §2 and §3 row's reason and maps-to cell); the quotes above are from class #8564 as posted, which keeps the earlier wording; the new wording matches the regression tests, which raise `Cap` after the refusals; semantic relevance is the review's judgement, no command proves it.
 
+The merge-base moved again on 2026-12-17. The harness branch had merged into `main` and been
+deleted, so `main` was merged in: its head is `89333ffb35138b74c6b3ead2ff448a1a7c2d2bec`.
+`git diff --name-only f2f91e318ab8f62dde6d5f39e374ab3c5e796f0d 89333ffb35138b74c6b3ead2ff448a1a7c2d2bec`
+over the module and its dependency references is empty, so the one changed path still holds the
+wording revalidated above.
+
+revalidated: tools/desk/internal/testledger/testdata/rehearsal/gap/class-issue.md @ 89333ffb35138b74c6b3ead2ff448a1a7c2d2bec — byte-identical to the file at f2f91e318ab8f62dde6d5f39e374ab3c5e796f0d (the empty diff above), so the revalidation at that revision carries over unchanged.
+
 Quoted from the investigation's `## Intent` (not re-derived):
 
 - Brief `rehearsal-keycap/01`: *"Every attempt is counted, refused ones included, because the
