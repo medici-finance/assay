@@ -1,0 +1,17 @@
+{
+  "brief": "desktools-go-git/06",
+  "path": "docs/streams/desktools-go-git/brief-06-migrate-push-retire-ambient.md",
+  "commit": "b3f1c624848b4339a932c06a0adb24b550945be6",
+  "sha": "891f6865d441",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#4451",
+      "group": 3,
+      "want": "refuse",
+      "refusal": "does not read <login> @ <sha>",
+      "note": "a Runner cell naming a lane and a model, not a login: the grammar refuses it at selection"
+    }
+  ]
+}

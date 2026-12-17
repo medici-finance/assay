@@ -72,6 +72,11 @@ a decision gate requiring a recorded human ruling remains held because it cannot
 Local flip corroboration requires an existing
 verifier session and a proven, authorized repository origin; it never changes roles.
 
+--outcome-record with --flip-verified is the paired landing: the verified record and the
+flip to verified land together, and a verified record for an implemented brief is accepted
+only there. No other order is sanctioned; the rule is written once, in
+docs/witness-readers.md, "Flip and outcome record ordering".
+
 check runs, offline, the gates --outcome-record applies to the record's own bytes, before any
 landing is attempted (` + "`deskevidence check --help`" + `).
 

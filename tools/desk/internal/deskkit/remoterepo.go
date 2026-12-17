@@ -252,6 +252,20 @@ func SlugRemoteURL(repo *gitcore.Repo, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return checkedSlugRemoteURL(name, local, pinned)
+}
+
+// ClaimOriginURL applies the same host, path and worktree pin checks as
+// SlugRemoteURL to the in-process claim reader's origin.
+func ClaimOriginURL(repo *gitcore.Repo) (string, error) {
+	local, pinned, err := repo.ClaimOriginURLs()
+	if err != nil {
+		return "", err
+	}
+	return checkedSlugRemoteURL("origin", local, pinned)
+}
+
+func checkedSlugRemoteURL(name string, local []string, pinned string) (string, error) {
 	if len(local) == 0 {
 		return "", fmt.Errorf("remote %s: no fetch URL configured", name)
 	}

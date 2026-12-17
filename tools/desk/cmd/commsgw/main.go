@@ -55,11 +55,7 @@ func runContext(ctx context.Context, getenv func(string) string) int {
 		return exitCodeOf(err)
 	}
 
-	repo := cfg.Repo
-	if repo == "" {
-		repo = "medici-finance/assay"
-	} // retain the existing standalone default
-	filer := DeskfileIssueFiler{Repo: repo}
+	filer := gatewayFiler(cfg)
 
 	// The outbound prose gate is consulted on every send (socket.go). Its
 	// contained advisor is wired from the pinned decider runner entry (brief
@@ -72,8 +68,14 @@ func runContext(ctx context.Context, getenv func(string) string) int {
 		return exitCodeOf(err)
 	}
 
-	agent := GatewayAgent{Root: cfg.QueueDir, Cell: cfg.Cell, Deps: deps, Emitter: NoOpInboxEmitter{}, Filer: filer}
-	sock := SocketServer{Root: cfg.QueueDir, Cell: cfg.Cell, Deps: deps, Emitter: agent.Emitter, Filer: filer, Gate: gate, LocalOnly: cfg.LocalOnly}
+	// Both listeners share ONE comms service (service.go); a missing port
+	// fails here, at start, never per message.
+	ls, err := buildListeners(cfg, deps, gate, filer)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return exitCodeOf(err)
+	}
+	agent, sock := ls.Agent, ls.Socket
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -115,4 +117,14 @@ func exitCodeOf(err error) int {
 		return de.ExitCode()
 	}
 	return 1
+}
+
+// gatewayFiler is the Assay quarantine-filing adapter both listeners' service
+// files held messages through (deskfile, on the configured repo).
+func gatewayFiler(cfg Config) DeskfileIssueFiler {
+	repo := cfg.Repo
+	if repo == "" {
+		repo = "medici-finance/assay" // retain the existing standalone default
+	}
+	return DeskfileIssueFiler{Repo: repo}
 }
