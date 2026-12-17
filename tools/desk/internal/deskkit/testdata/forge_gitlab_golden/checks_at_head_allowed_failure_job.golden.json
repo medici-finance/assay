@@ -36,7 +36,8 @@
         "Status": "completed",
         "Conclusion": "success",
         "StartedAt": "",
-        "CompletedAt": ""
+        "CompletedAt": "",
+        "AppSlug": ""
       },
       {
         "JobID": "9202",
@@ -46,7 +47,8 @@
         "Status": "completed",
         "Conclusion": "neutral",
         "StartedAt": "",
-        "CompletedAt": ""
+        "CompletedAt": "",
+        "AppSlug": ""
       }
     ]
   }

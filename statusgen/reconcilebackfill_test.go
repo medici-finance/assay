@@ -258,3 +258,23 @@ func gitLogHashes(t *testing.T, dir, relPath string) []string {
 	}
 	return out
 }
+
+// TestBackfillSideBranchMerge: the --backfill fallback never matches a pull
+// merged into a base other than the default branch.
+//
+// regression: #8886
+func TestBackfillSideBranchMerge(t *testing.T) {
+	side := ghPull{Number: 50, MergedAt: "2026-08-10T00:00:00Z", Body: "work for derived-board/07"}
+	side.Base.Ref, side.Base.Repo.DefaultBranch = "stack/derived-board", "main"
+	if m, ok := matchBackfillPR([]ghPull{side}, "derived-board", "07"); ok {
+		t.Fatalf("side-branch merge matched: #%d", m.Number)
+	}
+	if m, ok, _ := matchBackfillPRChecked([]ghPull{side}, "derived-board", "07", nil); ok {
+		t.Fatalf("side-branch merge matched the checked walk: #%d", m.Number)
+	}
+	onMain := side
+	onMain.Number, onMain.Base.Ref = 51, "main"
+	if m, ok := matchBackfillPR([]ghPull{side, onMain}, "derived-board", "07"); !ok || m.Number != 51 {
+		t.Fatalf("want the default-branch merge #51, got #%d ok=%v", m.Number, ok)
+	}
+}

@@ -25,9 +25,9 @@ var readyFlipPrimitives = map[string]bool{
 	"MarkReadyForReview": true, "markReadyForReview": true, "ReadyFlip": true,
 }
 
-// readyFlipsWithoutBackstop returns "file:func" for every non-test function under root that
-// calls a ready primitive and never calls readyBackstop.
-func readyFlipsWithoutBackstop(root string) ([]string, error) {
+// readyFlipsLacking returns "file:func" for every non-test function under root that calls a
+// ready primitive and never calls required.
+func readyFlipsLacking(root, required string) ([]string, error) {
 	var hits []string
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -51,7 +51,7 @@ func readyFlipsWithoutBackstop(root string) ([]string, error) {
 			if !ok || fn.Body == nil || readyFlipPrimitives[fn.Name.Name] {
 				continue
 			}
-			flips, backstop := false, false
+			flips, satisfied := false, false
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
 				if !ok {
@@ -65,10 +65,10 @@ func readyFlipsWithoutBackstop(root string) ([]string, error) {
 					name = fun.Name
 				}
 				flips = flips || readyFlipPrimitives[name]
-				backstop = backstop || name == "readyBackstop"
+				satisfied = satisfied || name == required
 				return true
 			})
-			if flips && !backstop {
+			if flips && !satisfied {
 				rel, _ := filepath.Rel(root, p)
 				hits = append(hits, filepath.ToSlash(rel)+":"+fn.Name.Name)
 			}
@@ -85,7 +85,7 @@ func TestReadyFlipBackstopGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hits, err := readyFlipsWithoutBackstop(moduleRoot)
+	hits, err := readyFlipsLacking(moduleRoot, "readyBackstop")
 	if err != nil {
 		t.Fatalf("scan: %v", err)
 	}
@@ -98,7 +98,39 @@ func TestReadyFlipBackstopGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	planted, err := readyFlipsWithoutBackstop(fixture)
+	planted, err := readyFlipsLacking(fixture, "readyBackstop")
+	if err != nil {
+		t.Fatalf("fixture scan: %v", err)
+	}
+	if len(planted) != 1 || planted[0] != "planted_flip.go:flipWithoutBackstop" {
+		t.Fatalf("positive control: the planted flip was not flagged (got %q) — the matcher is not live", planted)
+	}
+}
+
+// The #8391 defect class: a ready flip that never reads the hold the change declares on itself.
+// Every function in this module that flips a change ready must also call HoldUntilGate. The
+// same planted flip is the positive control.
+//
+// regression: #8391
+func TestReadyFlipHoldGuard(t *testing.T) {
+	moduleRoot, err := filepath.Abs("../..") // internal/deskkit -> tools/desk
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits, err := readyFlipsLacking(moduleRoot, "HoldUntilGate")
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if len(hits) > 0 {
+		t.Fatalf("ready flip that never reads the declared hold (#8391: call deskkit.HoldUntilGate before "+
+			"the flip): %s", strings.Join(hits, ", "))
+	}
+
+	fixture, err := filepath.Abs("testdata/readyflip_fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	planted, err := readyFlipsLacking(fixture, "HoldUntilGate")
 	if err != nil {
 		t.Fatalf("fixture scan: %v", err)
 	}

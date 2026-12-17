@@ -23,6 +23,12 @@ type baseOutputLog struct {
 // Comparing the opened inode with Lstat also refuses a substitution during open.
 func openBaseLogParent(path string, homes ...os.FileInfo) (*os.Root, error) {
 	anchor := filepath.VolumeName(path) + string(filepath.Separator)
+	return openOutputDir(anchor, strings.TrimPrefix(path, anchor), homes...)
+}
+
+// openOutputDir walks one real directory at a time below the caller's anchor.
+// The optional excluded homes apply to base logs only.
+func openOutputDir(anchor, relative string, homes ...os.FileInfo) (*os.Root, error) {
 	current, err := os.OpenRoot(anchor)
 	if err != nil {
 		return nil, err
@@ -37,36 +43,36 @@ func openBaseLogParent(path string, homes ...os.FileInfo) (*os.Root, error) {
 	}
 	anchorInfo, err := current.Stat(".")
 	if err != nil || insideHome(anchorInfo) {
-		current.Close()
+		_ = current.Close()
 		return nil, fmt.Errorf("base-log must be outside the admitted and baseline history homes")
 	}
-	for _, part := range strings.Split(strings.TrimPrefix(path, anchor), string(filepath.Separator)) {
-		if part == "" {
+	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+		if part == "" || part == "." {
 			continue
 		}
 		before, err := current.Lstat(part)
 		if err != nil {
-			current.Close()
+			_ = current.Close()
 			return nil, err
 		}
 		if before.Mode()&os.ModeSymlink != 0 || !before.IsDir() {
-			current.Close()
-			return nil, fmt.Errorf("base-log parent must contain only real directories")
+			_ = current.Close()
+			return nil, fmt.Errorf("output parent must contain only real directories")
 		}
 		if insideHome(before) {
-			current.Close()
+			_ = current.Close()
 			return nil, fmt.Errorf("base-log must be outside the admitted and baseline history homes")
 		}
 		next, err := current.OpenRoot(part)
 		if err != nil {
-			current.Close()
+			_ = current.Close()
 			return nil, err
 		}
 		after, err := next.Stat(".")
-		current.Close()
+		_ = current.Close()
 		if err != nil || !os.SameFile(before, after) {
-			next.Close()
-			return nil, fmt.Errorf("base-log parent changed while opening")
+			_ = next.Close()
+			return nil, fmt.Errorf("output parent changed while opening")
 		}
 		current = next
 	}

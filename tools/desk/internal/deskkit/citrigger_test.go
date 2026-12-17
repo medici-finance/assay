@@ -467,6 +467,13 @@ func ciCrossModuleRegistry() []ciEntry {
 			why:        "the repository regression floor resolves contract rows and retained sibling-module test bodies; unconditional PR/main statusgen tests cover documentation-only and sibling-only edits",
 		},
 		{
+			test: "statusgen/lifecycleworkflow_test.go", module: "statusgen",
+			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
+			reads:      []string{"ci/staged-workflows/lifecycle-preflight.yml"},
+			runInvokes: []string{statusgenInvoke + " && go vet ./..."},
+			why:        "the unconditional statusgen suite executes the prospective lifecycle job's head binding and refusal propagation when its staged workflow changes",
+		},
+		{
 			test: "statusgen/boardcohort_test.go", module: "statusgen",
 			workflow: ".github/workflows/ci.yml", prJob: statusgenJob, pushJob: statusgenJob,
 			reads:      []string{"docs/streams", "statusgen/testdata/witness-admission"},
@@ -494,6 +501,10 @@ func ciCrossModuleRegistry() []ciEntry {
 			reads:      []string{"schemas/review-observation-v1.json"},
 			runInvokes: deskShardInvokes,
 			why:        "the review observation wire schema must qualify against its actual internal Go decoder and planner; the unconditional desk module test job runs on schema-only changes"},
+		{test: "tools/desk/internal/reviewprofile/contract_test.go", module: "tools/desk", workflow: ".github/workflows/ci.yml", prJob: deskFloorJob, pushJob: deskFloorJob,
+			reads:      []string{"schemas/review-assessment-v1.json", "spec/review-assessment-v1.md"},
+			runInvokes: deskShardInvokes,
+			why:        "the review assessment wire schema must match the reviewprofile reader's closed shape and the spec's manifest digest vector must match its digest; the unconditional desk module test job runs on schema- and spec-only changes"},
 		{
 			test: "loopadmin/runner/request_test.go", module: "loopadmin",
 			workflow: ".github/workflows/ci.yml", prJob: floorJob, pushJob: floorJob,

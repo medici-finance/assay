@@ -1,0 +1,3 @@
+# Let shellcheck follow each script's `source=lib.sh` directive when lib.sh is not named on the
+# command line, so a script checked on its own is checked together with the helpers it sources.
+external-sources=true

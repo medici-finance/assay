@@ -77,7 +77,9 @@ deskrebaseline <brief> --row K [--root DIR] [--repo owner/name] [--open]
     the rewritten row instead, under the same envelope.
   - **The result is judged against the row's Expect cell**, read the way `statusgen`'s
     verify runner reads it: the exit code it names (`exit 1`; default `0`; a backticked
-    `exit=N` is printed output, not the required exit), an `output is` line, and a `≥ N`
+    `exit=N` is printed output, not the required exit; only a leading clause, where the cell
+    begins `exit N`, or a clause that is `exit N` and nothing else, such as `…; exit 1`, names
+    it, so an `exit N` in the prose is a code the program under test returns), an `output is` line, and a `≥ N`
     floor. A row whose Expect is `exit 1` and whose command exits 1 has not changed.
     An Expect that names none of those is **undecided**, not a pass: prose only, a backticked
     token only, or an exit given as "non-zero" with no number. An explicit numeric exit wins over explanatory "non-zero" prose; an overflowed numeric constraint is undecided. `statusgen` would pass such a

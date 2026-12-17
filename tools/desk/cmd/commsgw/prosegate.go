@@ -194,9 +194,15 @@ func (pg *ProseGate) Gate(ctx context.Context, env *comms.Envelope, now time.Tim
 	// held mailbox holds the whole envelope locally for a human to retrieve,
 	// but the FILED ISSUE (which may live in a public tree) carries only the
 	// digest of the content the gate judged.
-	reason := fmt.Sprintf("outbound prose gate: %s — message held for human review (payload digest %s)",
+	return verdict, false, Quarantine(pg.Root, *env, proseHoldReason(verdict, env), now, pg.Filer)
+}
+
+// proseHoldReason is the held reason for a non-clean verdict: the verdict and
+// the payload DIGEST, never the payload. The service's local-ingress filter
+// (service.go) and Gate record the same text.
+func proseHoldReason(verdict ProseVerdict, env *comms.Envelope) string {
+	return fmt.Sprintf("outbound prose gate: %s — message held for human review (payload digest %s)",
 		verdict, PayloadDigest(env))
-	return verdict, false, Quarantine(pg.Root, *env, reason, now, pg.Filer)
 }
 
 // PayloadDigest is the sha256 of the message payload — the value that stands in
@@ -227,8 +233,11 @@ type OutboundResult struct {
 	Deliver bool
 }
 
-// RunOutbound is the one composition point every send flows through: the
-// deterministic pre-check pipeline FIRST and, only on accept, the prose gate.
+// RunOutbound composes the deterministic pre-check pipeline FIRST and, only on
+// accept, the prose gate, without writing the accepted queue. The listeners
+// send through the comms service (service.go), which runs the same admission
+// and binds this gate as the local ingress filter; RunOutbound keeps the
+// composition callable on its own for the gate's ordering tests.
 // A deterministic refusal returns immediately with PrecheckErr set and the gate
 // untouched — that ordering (and the fact the advisor is never consulted for a
 // deterministically-refused message) is the "order is one-directional" property

@@ -47,8 +47,11 @@ package main
 //
 // It is a LOWER BOUND on the class, never the complete set. A shell reports only
 // 126/127 distinctly; a row whose fixture is missing and whose command reports
-// that as exit 1 is recorded `fail`, not `could-not-run`. verifyrun narrows the
-// unproven set — it does not close it.
+// that as exit 1 is recorded `fail`, not `could-not-run`. A row whose Expect
+// declares the command's own could-not-check exit (`exit 0; exit 4
+// (could-not-check) when …`, expectexit.go) is `could-not-run` when the command
+// returns it; an undeclared one is still `fail`. verifyrun narrows the unproven
+// set — it does not close it.
 //
 // RUNNER ATTRIBUTION IS DERIVED, NEVER SUPPLIED.
 //
@@ -88,6 +91,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -95,8 +99,11 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
+	"os/user"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -194,6 +201,11 @@ type witness struct {
 	// as a `sandbox=<mode>` token in the Result cell (witnessSandboxOf reads it
 	// back). A compile-time token, never caller text.
 	Sandbox string
+	// ServiceLane is serviceLaneWitnessJob for a row the disposable-PostgreSQL
+	// lane served (verifyrun-services/03), rendered as a
+	// `service-lane=witness-job` token right after the sandbox token; "" for
+	// every other row, which then renders byte-identical.
+	ServiceLane string
 	// Base is the fail-first cell (verify-integrity/03); "" for an ordinary run.
 	Base string
 	// Reads is the row's read-set token (build-less-brittle/15), rendered as a
@@ -234,6 +246,9 @@ func (w witness) row() string {
 	}
 	if w.Sandbox != "" {
 		result += " sandbox=" + w.Sandbox
+	}
+	if w.ServiceLane != "" {
+		result += " service-lane=" + w.ServiceLane
 	}
 	if w.Rule != "" {
 		result += " " + w.Rule
@@ -473,6 +488,31 @@ type expectSpec struct {
 	// output but its literal cannot be read, which is never decided on the exit.
 	claims           []outputClaim
 	claimsUnreadable bool
+
+	// invalid is set when Expect names a numeric constraint (an exit code or a
+	// count floor) whose number does not fit an int. The constraint cannot be
+	// read, so the row is never decided on what is left of the cell: it is
+	// could-not-run (deskrebaseline's expectSpec.invalid is the mirror).
+	invalid bool
+
+	// proseExit is the cell's first unquoted `exit N`, when it is non-zero and
+	// no leading or marked clause names the required exit (#8389). Such a row
+	// may have meant its command to exit N; the reader can no longer tell, so
+	// it is never a pass on the exit status (exitUndecided).
+	proseExit string
+
+	// cncExits are the exits the cell declares its command returns when it
+	// could not check (`exit 4 (could-not-check) when …`, expectexit.go). A run
+	// that returns one is could-not-run: neither a fail nor a pass.
+	cncExits []int
+}
+
+// exitUndecided reports a row whose required exit the reader cannot settle:
+// the cell names a non-zero exit only in prose and nothing else in it is
+// decidable. Its verdict is could-not-run, never the exit-status-only pass,
+// and no witness of it is credited as a pass (#8389).
+func (e expectSpec) exitUndecided() bool {
+	return e.proseExit != "" && !e.decidable()
 }
 
 // decidable reports whether Expect said anything beyond the default exit code.
@@ -485,8 +525,13 @@ func (e expectSpec) decidable() bool {
 var (
 	// `output is `rc=0`` — the dominant convention in the corpus.
 	expectOutputIsRe = regexp.MustCompile("(?i)output\\s+is\\s+`([^`]*)`")
+	// ` or more` directly after an `output is `N`` span whose literal is a bare
+	// count: the clause is a numeric floor, not an exact line (#1702).
+	expectOrMoreRe = regexp.MustCompile(`(?i)^\s+or\s+more\b`)
+	bareCountRe    = regexp.MustCompile(`^\d+$`)
 	// `exit 0`, `exit=1`, `exit code 2`. Requires the digits to follow
-	// immediately so prose like "its own exit, not pass" does not match.
+	// immediately so prose like "its own exit, not pass" does not match. Only
+	// a leading or marked clause counts as the required exit (expectexit.go).
 	expectExitRe = regexp.MustCompile(`(?i)\bexit(?:\s+code)?\s*=?\s*(\d+)`)
 	// `≥ `1``, `>= 4`, `at least 2`.
 	expectMinRe = regexp.MustCompile("(?i)(?:≥|>=|at least)\\s*`?(\\d+)`?")
@@ -511,8 +556,18 @@ func parseExpect(expect string) expectSpec {
 	// digit inside the expected output (`output is `rc=2``) can never be
 	// mistaken for an expected exit code.
 	rest := expect
-	if m := expectOutputIsRe.FindStringSubmatch(expect); m != nil {
-		spec.wantLine = strings.TrimSpace(m[1])
+	if m := expectOutputIsRe.FindStringSubmatchIndex(expect); m != nil {
+		lit := strings.TrimSpace(expect[m[2]:m[3]])
+		// `output is `1` or more` states a floor, the same constraint as
+		// `≥ `1``. Reading it as the exact line `1` failed every row whose
+		// count was above the floor (#1702).
+		if bareCountRe.MatchString(lit) && expectOrMoreRe.MatchString(expect[m[1]:]) {
+			n, err := strconv.Atoi(lit)
+			spec.minCount, spec.minSet = n, true
+			spec.invalid = err != nil
+		} else {
+			spec.wantLine = lit
+		}
 		rest = expectOutputIsRe.ReplaceAllString(expect, " ")
 	}
 	// The required PROCESS exit is read only from the UNQUOTED text: backticked
@@ -521,14 +576,44 @@ func parseExpect(expect string) expectSpec {
 	// token (`exit=1`) precisely because the compound itself always exits 0. The
 	// min-count convention legitimately quotes its floor (`≥ `1``), so it still
 	// reads the backticks-intact text — only the exit parse sees them stripped.
+	// Of that text, only a leading or a marked exit clause sets the required
+	// exit; an `exit N` in the prose after it names a code the program under
+	// test returns, not the row's own exit (#8389, expectexit.go).
 	exitRest := expectCodeSpanRe.ReplaceAllString(rest, " ")
-	if m := expectExitRe.FindStringSubmatch(exitRest); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
+	if digits, _, ok := requiredExitMatch(exitRest); ok {
+		if n, err := strconv.Atoi(digits); err == nil {
 			spec.exitCode, spec.exitFrom = n, true
+		} else {
+			spec.invalid = true
 		}
 	}
+	// Beside a named required exit, a clause `exit N (could-not-check)`
+	// declares the exit the command returns when it did not look. Without a
+	// required exit the declaration is not read: the cell would not say what
+	// passes (expectexit.go).
+	if spec.exitFrom {
+		codes, _, invalid := declaredCNCExits(exitRest)
+		spec.cncExits = codes
+		spec.invalid = spec.invalid || invalid
+	}
+	// With no leading or marked clause, the FIRST unquoted `exit N` is the one
+	// the earlier reader took as the required exit. When it is non-zero, the
+	// row may have meant its command to exit N, so the row is held undecided
+	// rather than passed on exit 0 (exitUndecided). A first mention of exit 0
+	// is the default either way and holds nothing.
+	if !spec.exitFrom {
+		if m := expectExitRe.FindStringSubmatch(exitRest); m != nil && strings.TrimLeft(m[1], "0") != "" {
+			spec.proseExit = strings.Join(strings.Fields(m[0]), " ")
+		}
+	}
+	// A `≥ N` beside an `output is `M` or more` floor: both are declared, so
+	// the stricter (larger) one binds. Keeping only the first would let the
+	// looser floor pass a count the other forbids.
 	if m := expectMinRe.FindStringSubmatch(rest); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
+		n, err := strconv.Atoi(m[1])
+		if err != nil {
+			spec.invalid = true
+		} else if !spec.minSet || n > spec.minCount {
 			spec.minCount, spec.minSet = n, true
 		}
 	}
@@ -537,6 +622,14 @@ func parseExpect(expect string) expectSpec {
 	spec.claims, spec.claimsUnreadable = parseOutputClaims(expect)
 	return spec
 }
+
+// exitUndecidedNote is the could-not-run note of a row whose Expect names its
+// only exit in prose (expectSpec.exitUndecided).
+const exitUndecidedNote = "expect: names %s only in prose, not as a leading or marked exit clause, and nothing else in the Expect cell is decidable — the required exit is undecided; lead the cell with the exit the command must return, or quote a code the program under test returns and add an output assertion (#8389)"
+
+// cncExitNote is the could-not-run note of a run that returned an exit its
+// Expect declares as could-not-check (expectSpec.cncExits).
+const cncExitNote = "exit %d, which the Expect cell declares as could-not-check — the command ran and reported that it did not look, so the row has no verdict"
 
 // verdict decides pass/fail/could-not-run for an executed row.
 //
@@ -548,7 +641,25 @@ func (e expectSpec) verdict(res runResult) (state, note string) {
 	if res.couldNotRun {
 		return stateCouldNotRun, res.reason
 	}
+	if e.invalid {
+		// A declared number the reader cannot hold is a constraint it cannot
+		// check; deciding the row on the rest of the cell would drop it.
+		return stateCouldNotRun, "Expect names a number too large to read; the row is not decided on the rest of the cell"
+	}
+	// The cell names a non-zero exit only in prose and decides nothing else:
+	// whether the command had to exit with it is unknown, so the row neither
+	// passes on its exit status nor fails against a guessed one (#8389).
+	if e.exitUndecided() {
+		return stateCouldNotRun, fmt.Sprintf(exitUndecidedNote, e.proseExit)
+	}
 	if res.exit != e.exitCode {
+		// The cell declares this exit as its command's could-not-check: the
+		// command ran and reported that it did not look, so the row has no
+		// verdict. Recording it as fail would call a missing check a
+		// regression; it is never a pass either.
+		if slices.Contains(e.cncExits, res.exit) {
+			return stateCouldNotRun, fmt.Sprintf(cncExitNote, res.exit)
+		}
 		// A count-floor row whose last stage counted 0 after an upstream stage
 		// exited 126 or 127 is could-not-run (#5826): the shell reported that it
 		// could not execute or find that command. Any other upstream status,
@@ -656,6 +767,14 @@ type runResult struct {
 	// redact is the row's redaction set, which runWitnessesSandboxed also
 	// applies to the finished witness note; nil when the row received none.
 	redact *strings.Replacer
+	// serviceLane is set when the disposable-PostgreSQL lane served the row
+	// (servicelane.go), and lane is the lane's witness note: the server
+	// version, the image digest and the teardown result.
+	serviceLane bool
+	lane        string
+	// forgeLane is the forge lane's witness line for a row it served
+	// (rowForgeLaneWitness); "" for any other row.
+	forgeLane string
 }
 
 // rowExitError is a traced row's non-zero exit: the recorder reaps the row
@@ -721,12 +840,13 @@ type shellPlan struct {
 	// (verifypipestage.go); "" outside an admitted run.
 	rowDir string
 	// rowRoster is the validated configuration to install in this execution's
-	// fresh HOME (rostercopy.go). Container rows get their receipted copy.
+	// fresh HOME (rostercopy.go, admittedRowRoster). Container rows get their
+	// receipted copy; host rows the host roster's statusgen keys (#7103).
 	rowRoster []byte
 	// rule51 turns on the rule-51 lane (verifyrun --rule51, rule51.go).
 	rule51 bool
-	// rule51HostRoster is captured before any authored row runs. Only the
-	// pinned native companion uses it. Authored host rows keep an empty HOME.
+	// rule51HostRoster is captured before any authored row runs, for the
+	// pinned native companion. It is the same copy the host rows get.
 	rule51HostRoster []byte
 	// inherited is an admitted run's invoking environment, the only source
 	// of the declared-name add-back (verifyrun-services/02). rowDeclared is
@@ -734,6 +854,23 @@ type shellPlan struct {
 	// runWitnessesSandboxed sets for each row.
 	inherited   []string
 	rowDeclared []string
+	// rowService is the running row's own service environment
+	// (verifyRow.service), set beside rowDeclared.
+	rowService string
+	// rowForgeRead is set when the running row's own Env cell declares
+	// `host:forge-read` (verifyRow.forgeRead); rowForgeInternal only on the
+	// rule-51 companion's own plan. admittedRowForgeLane reads both.
+	rowForgeRead     bool
+	rowForgeInternal bool
+	// serviceLane is the run's --service-lane value, set only once the flag
+	// passed serviceLaneFlagRefusal; "" when the run has no lane
+	// (verifyrun-services/03). laneApproved is set per row by
+	// runWitnessesSandboxed, and only in container-netns mode after the
+	// run's loopback-only precheck passed. imageDigest is the run's
+	// --container-image-digest, for the lane's witness note.
+	serviceLane  string
+	laneApproved bool
+	imageDigest  string
 	// rules is the DECISIONS register at the run's register commit, read once
 	// when a selected row cites a rule (ruleverify.go). nil makes every
 	// `holds rule` row could-not-check.
@@ -1012,58 +1149,77 @@ func runVerifyCommandWith(root, command string, timeout time.Duration, wrapper [
 		return runResult{exit: -1, couldNotRun: true,
 			reason: "unsubstituted placeholder(s) " + strings.Join(mv, ", ") + " — the row cannot run as written"}
 	}
-	// A row of an admitted run that reads the forge gets the run's read-only
-	// credential's PATH, and only that row. This copy of plan is the row's own.
-	// A credential that cannot be had makes the row could-not-run. It never
-	// runs without one and is never scored.
-	if plan.readCred != nil && rowReadsForge(command) {
-		credPath, _, err := plan.readCred.ensure()
-		if err != nil {
-			return runResult{exit: -1, couldNotRun: true,
-				reason: "could-not-check: the row reads the forge, and the verifier's run-scoped read-only credential is unavailable: " + err.Error()}
-		}
-		plan.env = append(slices.Clip(plan.rowEnv()), runCredentialEnv+"="+credPath)
+	// A row of an admitted run reads the forge only through the lane
+	// admittedRowForgeLane opens for it (rowforgelane.go), the one decider of
+	// both the row-read socket and the run credential's path. This copy of
+	// plan is the row's own. A credential that cannot be had makes the row
+	// could-not-run. It never runs without one and is never scored.
+	if lane := admittedRowForgeLane(plan.readCred != nil || plan.rowScratch != "", plan.rowForgeRead, plan.rowForgeInternal, command); lane.open() {
+		return runForgeLaneRow(lane, plan, func(p shellPlan) runResult {
+			return runVerifyRowIn(root, command, timeout, wrapper, p, shell)
+		})
 	}
+	return runVerifyRowIn(root, command, timeout, wrapper, plan, shell)
+}
+
+// runVerifyRowIn is the rest of runVerifyCommandWith, once the row's forge
+// lane, if any, is set on plan.
+func runVerifyRowIn(root, command string, timeout time.Duration, wrapper []string, plan shellPlan, shell string) runResult {
 	// A row of an admitted run gets a HOME and a TMPDIR of its own, so it
 	// finds nothing an earlier row of the run left there. plan.rowDir, their
 	// parent, also holds the row's stage-status file (verifypipestage.go).
 	if plan.rowScratch != "" {
-		// The declared-name add-back (verifyrun-services/02): a row whose own
-		// service tag declares ASSAY_TEST_* names receives their inherited
-		// values, and only through the row's redaction set and origin record,
-		// which are built first. Either one failing makes the row
-		// could-not-check; a declared name with no value, could-not-run.
-		in, why := admittedRowDeclaredInputs(plan.rowDeclared, plan.inherited)
-		if why != "" {
-			return runResult{exit: -1, couldNotRun: true, reason: "could-not-check: " + why}
+		// A row tagged for the disposable-PostgreSQL lane runs only through
+		// the lane's one choke point (servicelane.go), which starts its
+		// server, runs the row as below and tears the server down.
+		if serviceLaneRow(plan.rowService, plan.rowDeclared) {
+			return runServiceLaneRow(root, command, timeout, wrapper, plan, shell)
 		}
-		if len(in.unset) > 0 {
-			return runResult{exit: -1, couldNotRun: true, reason: admittedDeclaredUnsetNote(in.unset)}
-		}
-		plan = plan.withDeclared(in)
-		// A row that reads an input the scrub removed (an ASSAY_* variable, or
-		// any other variable the allow-list drops that the row only reads)
-		// cannot run as written under admission. It is could-not-run, never a
-		// fail: its own guard on the missing value would otherwise read as a
-		// defect in the delivery. Nor
-		// is it ever a pass: the row's text chooses this outcome, so it must
-		// not be one that clears anything. The note does not grant a run
-		// outside admission either, where the row sees everything the scrub
-		// removed.
-		if names := admittedRowScrubbedRefs(command, plan.rowEnv()); len(names) > 0 {
-			return runResult{exit: -1, couldNotRun: true, reason: admittedScrubbedNote(names)}
-		}
-		dir, vars, err := admittedRowDirs(plan.rowScratch, plan.rowRoster)
-		if err != nil {
-			return runResult{exit: -1, couldNotRun: true,
-				reason: "could-not-check: cannot make the row's own HOME: " + err.Error()}
-		}
-		defer removeRowScratch(dir)
-		plan.env = withRowVars(plan.rowEnv(), vars...)
-		plan.rowDir = dir
-		return in.seal(runRowCommand(root, command, timeout, wrapper, plan, shell))
+		return runAdmittedRow(root, command, timeout, wrapper, plan, shell, nil, nil)
 	}
 	return runRowCommand(root, command, timeout, wrapper, plan, shell)
+}
+
+// runAdmittedRow is runVerifyCommandWith for a row of an admitted run. A row
+// the disposable-PostgreSQL lane serves also passes the values the lane
+// generated for it (NAME=value, origin `generated`, replacing an inherited
+// value of the same name) and the secrets its redaction set must also cover;
+// every other row passes nil for both.
+func runAdmittedRow(root, command string, timeout time.Duration, wrapper []string, plan shellPlan, shell string, generated []string, secrets []rowSecret) runResult {
+	// The declared-name add-back (verifyrun-services/02): a row whose own
+	// service tag declares ASSAY_TEST_* names receives their inherited
+	// values, and only through the row's redaction set and origin record,
+	// which are built first. Either one failing makes the row
+	// could-not-check; a declared name with no value, could-not-run.
+	in, why := admittedRowDeclaredInputsWith(plan.rowDeclared, plan.inherited, generated, secrets)
+	if why != "" {
+		return runResult{exit: -1, couldNotRun: true, reason: "could-not-check: " + why}
+	}
+	if len(in.unset) > 0 {
+		return runResult{exit: -1, couldNotRun: true, reason: admittedDeclaredUnsetNote(in.unset)}
+	}
+	plan = plan.withDeclared(in)
+	// A row that reads an input the scrub removed (an ASSAY_* variable, or
+	// any other variable the allow-list drops that the row only reads)
+	// cannot run as written under admission. It is could-not-run, never a
+	// fail: its own guard on the missing value would otherwise read as a
+	// defect in the delivery. Nor
+	// is it ever a pass: the row's text chooses this outcome, so it must
+	// not be one that clears anything. The note does not grant a run
+	// outside admission either, where the row sees everything the scrub
+	// removed.
+	if names := admittedRowScrubbedRefs(command, plan.rowEnv()); len(names) > 0 {
+		return runResult{exit: -1, couldNotRun: true, reason: admittedScrubbedNote(names)}
+	}
+	dir, vars, err := admittedRowDirs(plan.rowScratch, plan.rowRoster)
+	if err != nil {
+		return runResult{exit: -1, couldNotRun: true,
+			reason: "could-not-check: cannot make the row's own HOME: " + err.Error()}
+	}
+	defer removeRowScratch(dir)
+	plan.env = withRowVars(plan.rowEnv(), vars...)
+	plan.rowDir = dir
+	return in.seal(runRowCommand(root, command, timeout, wrapper, plan, shell))
 }
 
 // withDeclared is p for an admitted row that receives in: the add-back in
@@ -1151,10 +1307,25 @@ func runRowCommand(root, command string, timeout time.Duration, wrapper []string
 	return res
 }
 
+// argvCmd is the one construction of a process verifyrun launches from an
+// argv it was handed: a row's (newRowCmd) and each step of the
+// disposable-PostgreSQL lane (serviceLane.run). The process gets exactly env
+// and never the caller's environment: a nil env becomes an empty one, since an
+// unset Env would inherit it. Each caller sets its own process group,
+// directory and stdin.
+func argvCmd(ctx context.Context, argv, env []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	if env == nil {
+		env = []string{}
+	}
+	cmd.Env = env
+	return cmd
+}
+
 // newRowCmd builds one row's process: its own process group, the run's row
 // environment, no stdin.
 func newRowCmd(ctx context.Context, root string, argv []string, plan shellPlan, shell string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := argvCmd(ctx, argv, plan.rowEnv())
 	// Keep the unchanged row deadline effective for ordinary descendants too:
 	// killing only the shell leaves children holding the output pipe, so a
 	// timed-out check can keep running while verifyrun waits for their EOF.
@@ -1168,7 +1339,6 @@ func newRowCmd(ctx context.Context, root string, argv []string, plan shellPlan, 
 	// otherwise outrun the deadline.
 	killWholeProcessGroup(cmd)
 	cmd.Dir = root
-	cmd.Env = plan.rowEnv()
 	// On Windows a `cmd` row's command line must be built RAW, not from
 	// os/exec's default per-argument escaping (issue #1424). See winCmdLine and
 	// applyRowCmdLine: os/exec would wrap the row (`syscall.EscapeArg`) in an
@@ -1706,18 +1876,30 @@ type verifyRow struct {
 	// parsed from (withRowDeclared) for the run set only. The table readers
 	// leave it nil, so the row comparisons above are unchanged.
 	declared []string
+	// service is the `service:<name>` environment the row's own Env cell
+	// names (rowEnvServiceOf), set beside declared; "" for any other row.
+	// The disposable-PostgreSQL lane reads it (verifyrun-services/03).
+	service string
+	// forgeRead is set, beside declared, when the row's own Env cell is
+	// `host:forge-read` (rowforgelane.go).
+	forgeRead bool
 }
 
-// withRowDeclared sets each row's declared names from section, the table
-// rows was parsed from, by position (rowDeclaredLists). A list that does not
-// line up with rows sets none, so no row receives a value.
+// withRowDeclared sets each row's declared names and service environment
+// from section, the table rows was parsed from, by position
+// (rowDeclaredLists, rowServiceList). A list that does not line up with rows
+// sets none, so no row receives a value or a service.
 func withRowDeclared(rows []verifyRow, section string) []verifyRow {
 	lists := rowDeclaredLists(section)
-	if len(lists) != len(rows) {
+	services := rowServiceList(section)
+	forge := rowForgeReadList(section)
+	if len(lists) != len(rows) || len(services) != len(rows) || len(forge) != len(rows) {
 		return rows
 	}
 	for i := range rows {
 		rows[i].declared = lists[i]
+		rows[i].service = services[i]
+		rows[i].forgeRead = forge[i]
 	}
 	return rows
 }
@@ -1948,6 +2130,12 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 		rowPlan := plan
 		rowPlan.readSet = plan.readSet.forRow(r.ID, r.Command)
 		rowPlan.rowDeclared = r.declared
+		rowPlan.rowService = r.service
+		rowPlan.rowForgeRead = r.forgeRead
+		// The lane may start a server only in container-netns mode, and only
+		// once this run's loopback-only precheck has passed: the in-process
+		// record that the helper approved the namespace the rows share.
+		rowPlan.laneApproved = sandbox == sandboxContainerNetns && refused == ""
 		// rowSandbox is the sandbox this row's network-off guarantee rests on:
 		// a check:ci row's own wrapper, or — in container-netns mode — the
 		// prechecked container every row runs in.
@@ -1988,6 +2176,25 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 				note = res.origin + "; " + note
 			}
 		}
+		// The lane's record (server version, image digest, teardown result)
+		// leads the note of a row it served.
+		if res.lane != "" {
+			if note == "" {
+				note = res.lane
+			} else {
+				note = res.lane + "; " + note
+			}
+		}
+		// The forge lane's record (credential class, repository, grant,
+		// digest, read counts; never the value) leads the note of a row it
+		// served (rowforgelane.go).
+		if res.forgeLane != "" {
+			if note == "" {
+				note = res.forgeLane
+			} else {
+				note = res.forgeLane + "; " + note
+			}
+		}
 		captureFailed := false
 		if plan.captureOutput != nil && !res.couldNotRun && (state == statePass || state == stateFail) {
 			if err := plan.captureOutput(r.ID, res.output); err != nil {
@@ -2021,6 +2228,9 @@ func runWitnessesSandboxed(plan shellPlan, sandbox, root string, rows []verifyRo
 			Sandbox:      rowSandbox,
 			Note:         note,
 			Reads:        rowReads(tree, res),
+		}
+		if res.serviceLane {
+			w.ServiceLane = serviceLaneWitnessJob
 		}
 		// The rule-51 lane (rule51.go): an in-class row the offline run
 		// recorded red also gets the forge form's stamp. The row itself, its
@@ -2438,8 +2648,8 @@ Flags:
                     could-not-attribute when there is no runner), run
                     deskdispatch --check-verifier, digest the home's tree, and
                     write the receipt (check JSON, tree, opened, runner,
-                    runner_source, runner_tree, on_behalf_of) to --out, outside
-                    the home.
+                    runner_source, runner_tree, on_behalf_of) to --out, which
+                    must name a new file outside the home.
   --history-out <file>  with --open-bracket, export complete admitted HEAD history
                     to a new Git object pack outside the home. Mount it read-only in
                     the container; no host config, hooks or credentials travel.
@@ -2456,7 +2666,14 @@ Flags:
                     mounted read-only at /go/pkg/mod, GOPROXY=off and
                     GOTOOLCHAIN=local. The container run checks the mount,
                     the environment and the digest before any row, and its
-                    witness records Module-Cache: <digest> (#4683).
+                    witness records Module-Cache: <digest> (#4683). With
+                    --fail-first (and optional --base or
+                    --delivering-commit, resolved as the container run
+                    resolves them) the step also downloads the base commit's
+                    module requirements into the same cache, from that
+                    commit's go.mod and go.sum files, and records the base in
+                    the receipt; a container --fail-first run refuses any
+                    other base before a row runs (#8409).
   --roster-copy <file>  with --open-bracket, read the host roster through the
                     owner-checked loader and write only the keys statusgen
                     reads (trusted identities, repository set, product keys;
@@ -2494,7 +2711,14 @@ Flags:
                     (cross-repository) receipt also needs --root naming the
                     deliverable home and --brief naming the tracking brief
                     outside it, holding the bytes the receipt's BriefSHA256
-                    names; its attestation line names both repositories.
+                    names; its attestation line names both repositories. The
+                    open step binds both trees on the host (the home clean at
+                    the source, the tracking checkout clean at the tracking
+                    source), records the tracking tree's digest and prints a
+                    read-only mount for each; the container refuses unless
+                    both are mounted read-only and the tracking tree the brief
+                    sits in digests to the receipt's, and the close step binds
+                    both again.
   --container-image-digest sha256:<64 hex>  the image the rows run in, named by
                     the host; recorded as Container-Image on the witness.
   --witness <file>  container-netns: a NEW file outside the home the witness
@@ -2519,7 +2743,9 @@ Flags:
                     bracket=L<n> header=L<n> witness=sha256:<64 hex>
                     recorded=<the bracket's witness=> verdict=<v>
                     span-lines=tree-digest:<n>,container-image:<n>,attestation:<n>
-                    (none with no header). A bracket's
+                    (none with no header), then ,tracking-tree-digest:<n>
+                    when the span holds a version-2 attestation or a
+                    Tracking-Tree-Digest line. A bracket's
                     span runs from the nearest witness table header above it to
                     the line before it; trailing whitespace is stripped, blank
                     lines dropped, lines joined with LF, and each Runner cell
@@ -2533,7 +2759,9 @@ Flags:
                     sha256:<64 hex>), the bracket line is the close step's
                     form, its tree= equals that span's Tree-Digest, its run=
                     and source= equal that span's attestation and its opened=
-                    is strictly before closed= (the reason goes to stderr).
+                    is strictly before closed=; a version-2 span also holds
+                    exactly one Tracking-Tree-Digest line (sha256:<64 hex>)
+                    and a version-1 span none (the reason goes to stderr).
                     verdict is match, mismatch, no-table (no header above) or
                     shared (another bracket has the same
                     header; neither credits the rows). Exit 0 only when every
@@ -2602,10 +2830,11 @@ Flags:
                     ` + "`stamp=sha256:<64>`" + `. --check and the closure gate credit the row
                     only when that stamp binds to the witness, the forge run exited 0
                     with LINT: PASS, the pin is a release tag and the tree is clean.
-                    The pinned forge lint alone receives the validated statusgen keys from
-                    the host roster in its fresh HOME. Missing or invalid configuration
-                    records could-not-run. A hand citation is never credited. Not with --check,
-                    --in-container, --sandbox container-netns or the bracket steps
+                    The pinned forge lint, like every admitted host row, receives the
+                    validated statusgen keys from the host roster in its fresh HOME.
+                    Missing or invalid configuration records could-not-run. A hand
+                    citation is never credited. Not with --check, --in-container,
+                    --sandbox container-netns or the bracket steps
   --fail-first      fail-first audit (verify-integrity/03): BEFORE the head run, check
                     the base out into a temporary worktree and run each
                     RISK-BEARING row there (brief-wide risk yes, or a
@@ -2631,6 +2860,9 @@ Flags:
                     delivered the change, HEAD or an ancestor of HEAD. Its
                     first parent is the base, and the Base cell records
                     ` + "`· delivering=<sha>`" + `; the lint checks both again (#2721).
+                    Both passes receive ASSAY_DELIVERY_SHA and
+                    ASSAY_DELIVERY_BASE_SHA (its first parent) as full IDs.
+                    Conflicting inherited values refuse the run before execution.
                     Refused on a cross-repository run, which does not bind it
   --register-commit <40 hex>  the trunk commit whose DECISIONS register a
                     ` + "`holds rule <DR-id>/<rule-id>`" + ` row is resolved against
@@ -2720,8 +2952,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	envFile := fs.String("env-file", "", "role env-file passed to the container as --env-file (path only; contents never read/logged); defaults to $"+inContainerEnvFileVar)
 	admissionReceipt := fs.String("admission-receipt", "", "container-netns and --close-bracket: the receipt file --open-bracket wrote, read-only and outside the home")
 	imageDigest := fs.String("container-image-digest", "", "container-netns only (required): sha256:<64 hex> digest of the image the rows run in, supplied by the host")
+	serviceLane := fs.String("service-lane", "", "witness Job only: "+serviceLaneWitnessJob+" starts a disposable PostgreSQL server for each `service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN` row; requires --sandbox="+sandboxContainerNetns+" and --admission-receipt")
 	openBracket := fs.Bool("open-bracket", false, "host open step of a container run: run the admission check, digest the home and write the receipt to --out")
-	openOut := fs.String("out", "", "with --open-bracket: the receipt file to write, outside the home")
+	openOut := fs.String("out", "", "with --open-bracket: a new receipt file outside the home")
 	historyOut := fs.String("history-out", "", "with --open-bracket: export admitted HEAD history to a new Git object pack outside the home")
 	moduleCacheDir := fs.String("module-cache", "", "with --open-bracket: download the home's Go module roots into this new directory outside the home and record its digest in the receipt")
 	rosterCopy := fs.String("roster-copy", "", "with --open-bracket: write the host roster's statusgen keys to this new file outside the home for the container, and record its digest in the receipt")
@@ -2771,8 +3004,15 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// --rows (desktools-v2/74) narrows which Verify rows a run executes and
 	// records; it never narrows an audit. It is checked before any mode runs, so
 	// a refused selector runs no row and writes nothing, --dry-run included.
-	rowsSet, observationSet := false, false
+	rowsSet, observationSet, serviceLaneSet := false, false, false
+	var emptyPin string
 	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "service-lane" {
+			serviceLaneSet = true
+		}
+		if (f.Name == "base" || f.Name == "delivering-commit") && f.Value.String() == "" {
+			emptyPin = f.Name
+		}
 		if f.Name == "rows" {
 			rowsSet = true
 		}
@@ -2780,8 +3020,19 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			observationSet = true
 		}
 	})
+	if emptyPin != "" {
+		_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: explicit --%s is empty; no row ran\n", emptyPin)
+		return verifyrunExitUsageError
+	}
 	if observationSet && (!*closeBracket || *kubeObservation == "") {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --kubernetes-observation requires --close-bracket and a sha256 digest")
+		return verifyrunExitUsageError
+	}
+	// The disposable-PostgreSQL lane (verifyrun-services/03) is selected only
+	// by this flag, refused before any row runs unless the run is the witness
+	// Job's: container-netns with an admission receipt.
+	if why := serviceLaneFlagRefusal(serviceLaneSet, *serviceLane, *sandbox, *admissionReceipt); why != "" {
+		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun:", why)
 		return verifyrunExitUsageError
 	}
 	var selectedIDs []string
@@ -2921,7 +3172,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	named := path
 	path = briefAgainstRoot(*rootDir, path)
 	if *openBracket || *closeBracket || *openOut != "" {
-		hostStep := "statusgen verifyrun: --open-bracket and --close-bracket are host steps around a container run; they run no rows and take no --sandbox, --container-image-digest, --check, --dry-run, --fail-first or --in-container"
+		hostStep := "statusgen verifyrun: --open-bracket and --close-bracket are host steps around a container run; they run no rows and take no --sandbox, --container-image-digest, --check, --dry-run or --in-container (--fail-first applies to --open-bracket only, to download the base's modules)"
 		switch {
 		case *openBracket && *closeBracket:
 			fmt.Fprintln(stderr, "statusgen verifyrun: --open-bracket and --close-bracket are separate steps")
@@ -2929,8 +3180,17 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		case *openOut != "" && !*openBracket:
 			fmt.Fprintln(stderr, "statusgen verifyrun: --out only applies to --open-bracket")
 			return verifyrunExitUsageError
-		case *sandbox != sandboxUnshare || *imageDigest != "" || *checkMode || *dryRun || *failFirstMode || *inContainer:
+		case *sandbox != sandboxUnshare || *imageDigest != "" || *checkMode || *dryRun || (*failFirstMode && !*openBracket) || *inContainer:
 			fmt.Fprintln(stderr, hostStep)
+			return verifyrunExitUsageError
+		case *openBracket && (*baseRev != "" || *deliveringRev != "") && !*failFirstMode:
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --base and --delivering-commit only apply to --fail-first")
+			return verifyrunExitUsageError
+		case *openBracket && *failFirstMode && *moduleCacheDir == "":
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first at --open-bracket downloads the base commit's modules into --module-cache; pass --module-cache <new directory outside the home>")
+			return verifyrunExitUsageError
+		case *openBracket && *failFirstMode && *transitionRecord != "":
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitUsageError
 		case *openBracket && (*rootDir == "" || path == "" || *openOut == "" || *admissionReceipt != "" || *witnessFile != ""):
 			fmt.Fprintln(stderr, "statusgen verifyrun: --open-bracket takes exactly --root <home>, --brief <brief> and --out <file>")
@@ -2940,7 +3200,8 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitUsageError
 		}
 		if *openBracket {
-			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, *gitHistoryDir, *sourceAcceptance, stdout, stderr)
+			ff := openFailFirst{on: *failFirstMode, base: *baseRev, delivering: *deliveringRev}
+			return runOpenAcceptance(*rootDir, path, *openOut, *moduleCacheDir, *historyOut, *transitionRecord, *rosterCopy, *gitHistoryDir, *sourceAcceptance, ff, stdout, stderr)
 		}
 		return runCloseBracket(*rootDir, path, *admissionReceipt, *witnessFile, *transitionRecord, *kubeObservation, stdout, stderr)
 	}
@@ -2950,7 +3211,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			return verifyrunExitCouldNot
 		}
 		if *failFirstMode {
-			fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: protected container execution cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 			return verifyrunExitCouldNot
 		}
 	}
@@ -2994,6 +3255,9 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	prevAdmission := verifyrunAdmission.Swap(verifyrunPending)
 	defer verifyrunAdmission.Store(prevAdmission)
 	attestation, admittedHome, containerTree, npmStaging := "", "", "", ""
+	// admissionCheck is the host admission receipt; a cross-repository
+	// acceptance plan takes its version-2 binding from it.
+	var admissionCheck []byte
 	var container containerAdmit
 	var runCred *runReadCredential
 	sourceReceipt := false
@@ -3058,7 +3322,7 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		}
 		var admissionErr error
 		var admittedBrief string
-		attestation, admittedBrief, admittedHome, npmStaging, admissionErr = verifierAdmission(admissionRoot, named)
+		attestation, admittedBrief, admittedHome, npmStaging, admissionCheck, admissionErr = verifierAdmission(admissionRoot, named)
 		if admissionErr != nil {
 			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun:", admissionErr)
 			return verifyrunExitCouldNot
@@ -3113,8 +3377,16 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	// execution and does not need to parse the brief here — the inner run reads it
 	// against the bind-mounted /work. The pass-through flags (--check/--dry-run/--ci
 	// and a non-default --timeout) travel into the container.
-	if *transitionRecord != "" && (*inContainer || *checkMode || admittedHome != "") {
+	if *transitionRecord != "" && (*inContainer || *checkMode) {
 		fmt.Fprintln(stderr, "statusgen verifyrun: --acceptance-record requires host execution and same-repository admission")
+		return verifyrunExitCouldNot
+	}
+	// Cross-repository transition admission (DR-crossrepo-transition): a
+	// version-2 run may carry an acceptance record on the host, planned from
+	// the tracking checkout and bound to the binding, but never with
+	// --fail-first, as protected container execution already refuses it.
+	if *transitionRecord != "" && admittedHome != "" && *failFirstMode {
+		_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --acceptance-record under cross-repository admission cannot run --fail-first; baseline history is not part of the bound acceptance plan")
 		return verifyrunExitCouldNot
 	}
 	if *inContainer {
@@ -3198,6 +3470,18 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintln(stderr, why)
 			return verifyrunExitCouldNot
 		}
+	} else if *transitionRecord != "" && admittedHome != "" {
+		binding, err := checkBinding(admissionCheck)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: cross-repository transition admission refused; no row ran:", err)
+			return verifyrunExitCouldNot
+		}
+		var why string
+		protectedExecution, transitionDescriptor, transitionRun, why = planCrossRepoAcceptance(binding, admittedHome, path, verify, evidence, *transitionRecord)
+		if why != "" {
+			_, _ = fmt.Fprintln(stderr, why)
+			return verifyrunExitCouldNot
+		}
 	} else if *transitionRecord != "" {
 		var why string
 		protectedExecution, transitionDescriptor, transitionRun, why = planAcceptanceRecord(path, verify, evidence, *transitionRecord)
@@ -3270,11 +3554,15 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 	stop, releaseInterrupt := watchRunInterrupt()
 	defer releaseInterrupt()
 	plan.stop = stop
+	if serviceLaneSet {
+		plan.serviceLane, plan.imageDigest = *serviceLane, *imageDigest
+	}
 	if attestation != "" {
 		// An admitted run's rows get the scrubbed environment and the run's
-		// row-read socket. Each row also gets a fresh, empty HOME and TMPDIR of
-		// its own (runVerifyCommandWith). All of it sits under one 0700
-		// scratch directory, removed when the run returns.
+		// row-read socket. Each row also gets a fresh HOME and TMPDIR of its
+		// own (runVerifyCommandWith), the HOME holding only the roster copy.
+		// All of it sits under one 0700 scratch directory, removed when the
+		// run returns.
 		environ := os.Environ()
 		scratch, err := os.MkdirTemp("", "verifyrun-row-")
 		if err != nil {
@@ -3300,21 +3588,23 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			plan.env = append(plan.env, kv)
 		}
 		plan.rowScratch = scratch
-		plan.rowRoster = container.roster
+		// Every admitted row's fresh HOME holds the roster copy (#7103):
+		// the receipted one in the container lane, the host roster's
+		// statusgen keys on the host. A missing or refused host roster
+		// leaves the rows' HOME empty, and the rule-51 companion unable to
+		// run; other rows still produce their own independent results.
+		roster, why := admittedRowRoster(netnsContainer, container.roster)
+		if why != "" {
+			if _, werr := fmt.Fprintf(stderr, "statusgen verifyrun: admitted rows get no roster in their HOME: %s\n", why); werr != nil {
+				return verifyrunExitCouldNot
+			}
+		}
+		plan.rowRoster = roster
 		if *rule51Mode && !netnsContainer {
-			// A missing or refused roster leaves the companion unable to run.
-			// Other rows still produce their own independent results.
-			plan.rule51HostRoster, _, _ = renderRosterCopy()
+			plan.rule51HostRoster = roster
 		}
-		if sock, sockDir, err := rowreadSocketPath(scratch); err == nil {
-			if sockDir != "" {
-				defer removeRowScratch(sockDir)
-			}
-			if stopBroker, err := serveRowread(sock, rowreadReaderEnv(environ)); err == nil {
-				defer stopBroker()
-				plan.env = append(plan.env, rowreadSocketVar+"="+sock)
-			}
-		}
+		// The row-read socket is no longer the run's: a row that declares
+		// `host:forge-read` gets one of its own (admittedRowForgeLane).
 		plan.readCred = runCred
 	}
 	// A `holds rule` row (ruleverify.go) resolves its rule against the register
@@ -3388,6 +3678,24 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 		if berr != nil {
 			fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", berr)
 			return verifyrunExitCouldNot
+		}
+		if netnsContainer {
+			// The receipt's module cache holds the base's requirements only
+			// for the base the open step resolved (#8409): any other base
+			// would resolve modules the cache never received.
+			if why := containerBaseCacheProblem(container.moduleCache, container.moduleBase, base); why != "" {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", why)
+				return verifyrunExitCouldNot
+			}
+			if container.moduleCache != "" && container.moduleBase == "" {
+				_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: --fail-first: note: the receipt's module cache holds only the head tree's requirements; a base row that needs other modules records unproven. Re-open the bracket with --fail-first to download base %s's modules too (#8409)\n", ffShort(base))
+			}
+		}
+		if delivering != "" {
+			if err := plan.bindRowDelivery(delivering, base); err != nil {
+				_, _ = fmt.Fprintln(stderr, "statusgen verifyrun: --fail-first:", err)
+				return verifyrunExitCouldNot
+			}
 		}
 		var risk map[string]string
 		if bf, ok, perr := parseBriefFile(path); perr == nil && ok {
@@ -3504,7 +3812,15 @@ func runVerifyrun(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stderr, "statusgen verifyrun: the rows changed the mounted home (tree %s before the rows, %s after, %v); no witness written\n", containerTree, after, err)
 			return verifyrunExitCouldNot
 		}
-		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.moduleCache, attestation)
+		if container.trackingRoot != "" {
+			// A cross-repository run's second mount is held to the same rule.
+			after, err := homeTreeDigest(container.trackingRoot)
+			if err != nil || after != container.trackingTree {
+				_, _ = fmt.Fprintf(stderr, "statusgen verifyrun: the rows changed the mounted tracking tree %s (tree %s before the rows, %s after, %v); no witness written\n", container.trackingRoot, container.trackingTree, after, err)
+				return verifyrunExitCouldNot
+			}
+		}
+		table += "\n" + containerWitnessLines(*imageDigest, containerTree, container.trackingTree, container.moduleCache, attestation)
 	} else if attestation != "" {
 		if npmStaging != "" {
 			// The staged npm dependency set the rows ran on (#7572); admission
@@ -3761,4 +4077,636 @@ func planAcceptanceRecord(path, verify, evidence, record string) (protectedPlan,
 		why = originalDefinitionDrift(protectedExecution.Verify, verify)
 	}
 	return protectedExecution, descriptor, transition, why
+}
+
+// ---------------------------------------------------------------------------
+// The disposable-PostgreSQL lane (verifyrun-services/03; design:
+// docs/proposals/verifyrun-disposable-postgres/README.md).
+//
+// A Verify row whose own Env cell is
+// `service:disposable-postgres:ASSAY_TEST_POSTGRES_DSN` gets a server of its
+// own, started for it and torn down before the next row starts. The lane runs
+// only in the witness Job: with --sandbox container-netns AND
+// --service-lane witness-job, and only after the run's loopback-only precheck
+// passed. It is never inferred from the environment, and a successful nested
+// `unshare` does not select it. Everywhere else such a row is could-not-check.
+//
+// runServiceLaneRow is the one choke point: nothing else in statusgen starts,
+// injects into or stops a server. The server shares the run's network
+// namespace (the namespace netnsWrapperArgv's helper approved). Only a nested
+// user namespace is entered here, mapping one non-zero uid so PostgreSQL does
+// not run as uid 0; no argv built here asks for a new network namespace.
+//
+// Every failure is could-not-check, never pass and never the row's own fail.
+// A row whose teardown is not confirmed loses its verdict even when its
+// command passed.
+// ---------------------------------------------------------------------------
+
+const (
+	// serviceLaneWitnessJob is the one value --service-lane accepts, and the
+	// token the Result cell of a row the lane served carries.
+	serviceLaneWitnessJob = "witness-job"
+	// serviceLaneSuper is the bootstrap superuser initdb creates; the lane
+	// uses it only to create the fixture role.
+	serviceLaneSuper = "lane_bootstrap"
+	// serviceLaneRole is the fixture role the row's DSN names. Its grants are
+	// exactly CREATEDB CREATEROLE NOSUPERUSER (D5); LOGIN is what lets it
+	// connect at all.
+	serviceLaneRole   = "fixture_row"
+	serviceLaneGrants = "LOGIN CREATEDB CREATEROLE NOSUPERUSER"
+	// serviceLaneAuth is the only client authentication method the cluster
+	// may carry, on the Unix socket and on loopback alike.
+	serviceLaneAuth = "scram-sha-256"
+	// serviceLaneAccount is the account whose non-zero uid the nested user
+	// namespace maps.
+	serviceLaneAccount = "postgres"
+)
+
+// The lane's knobs. Tests replace them; nothing else does.
+var (
+	// serviceLaneBinDirs are searched, after PATH, for the server binaries:
+	// the image installs PostgreSQL 15 off PATH (verifyrun-services/01).
+	serviceLaneBinDirs = []string{"/usr/lib/postgresql/15/bin"}
+	// serviceLaneAccountFn returns the uid and gid the nested user namespace
+	// maps.
+	serviceLaneAccountFn = serviceLaneAccountIDs
+	// serviceLaneProcsFn lists the live (non-zombie) PostgreSQL server
+	// processes. An error is a teardown that cannot be confirmed.
+	serviceLaneProcsFn = serviceLaneProcs
+	// serviceLaneReadyWait bounds readiness; serviceLaneStepWait bounds each
+	// helper command the lane runs.
+	serviceLaneReadyWait = 60 * time.Second
+	serviceLaneStepWait  = 2 * time.Minute
+)
+
+// serviceLaneFlagRefusal is the --service-lane usage check, made before any
+// row runs: "" when the flag was not given, else a refusal unless the value
+// is witness-job, the run is --sandbox container-netns and it carries an
+// admission receipt.
+func serviceLaneFlagRefusal(set bool, lane, sandbox, receipt string) string {
+	if !set {
+		return ""
+	}
+	switch {
+	case lane != serviceLaneWitnessJob:
+		return fmt.Sprintf("unknown --service-lane %q: the only lane is %s. No row ran", lane, serviceLaneWitnessJob)
+	case sandbox != sandboxContainerNetns:
+		return "--service-lane " + serviceLaneWitnessJob + " requires --sandbox=" + sandboxContainerNetns + ": the lane runs only inside the witness Job's loopback-only namespace. No row ran"
+	case strings.TrimSpace(receipt) == "":
+		return "--service-lane " + serviceLaneWitnessJob + " requires --admission-receipt: the lane serves only an admitted run. No row ran"
+	}
+	return ""
+}
+
+// serviceLaneRow reports whether a row is one the lane serves: its own Env
+// cell names service:disposable-postgres AND declares ASSAY_TEST_POSTGRES_DSN.
+// A bare `service:disposable-postgres` row gets no server.
+func serviceLaneRow(service string, declared []string) bool {
+	return service == rowEnvService+":"+rowEnvPostgresService && slices.Contains(declared, rowEnvPostgresDSN)
+}
+
+// serviceLaneRefusal is "" when this row may have a server: the run carries
+// --service-lane witness-job and its namespace was approved before the row.
+func (p shellPlan) serviceLaneRefusal() string {
+	switch {
+	case p.serviceLane != serviceLaneWitnessJob:
+		return "could-not-check: the row's Env cell is " + rowEnvService + ":" + rowEnvPostgresService + ", and this run was not started with --sandbox=" + sandboxContainerNetns + " --service-lane " + serviceLaneWitnessJob + ": the disposable-PostgreSQL lane runs only in the witness Job, so the row cannot run here"
+	case !p.laneApproved:
+		return "could-not-check: the run's loopback-only namespace was not approved before this row, so no server was started for it"
+	}
+	return ""
+}
+
+// runServiceLaneRow is the lane's choke point for one row: start the row's
+// own server, run the row through runAdmittedRow with the generated DSN, and
+// tear the server down before returning, whatever the row did.
+func runServiceLaneRow(root, command string, timeout time.Duration, wrapper []string, plan shellPlan, shell string) runResult {
+	if why := plan.serviceLaneRefusal(); why != "" {
+		return runResult{exit: -1, couldNotRun: true, reason: why}
+	}
+	l, why := startServiceLane(plan.rowScratch)
+	if why != "" {
+		res := runResult{exit: -1, couldNotRun: true, reason: "could-not-check: " + why, redact: l.redactor()}
+		res.reason = l.redact(res.reason)
+		res.serviceLane = true
+		res.lane = l.note(plan.imageDigest, "")
+		return res
+	}
+	res := runAdmittedRow(root, command, timeout, wrapper, plan, shell, l.generated(), l.secrets())
+	// Teardown completes, and is confirmed, before the next row can start.
+	down := l.teardown()
+	if down != "" {
+		// The row loses its verdict, pass included: a server that may outlive
+		// its row could reach a later one.
+		res.couldNotRun, res.reason = true, "could-not-check: "+l.redact(down)
+	}
+	if res.redact == nil {
+		res.redact = l.redactor()
+	}
+	res.serviceLane = true
+	res.lane = l.note(plan.imageDigest, down)
+	return res
+}
+
+// serviceLane is one row's server.
+type serviceLane struct {
+	dir, data, sock string
+	unshare         string
+	bins            map[string]string
+	uid, gid        string
+	port            int
+	superPW, rolePW string
+	dsn             string
+	version         string
+	started         bool
+	env             []string
+}
+
+// startServiceLane starts one row's server under scratch, the run's 0700 row
+// scratch. On failure it has already torn down what it started, and it
+// returns the reason (and the lane, for its redactor).
+func startServiceLane(scratch string) (*serviceLane, string) {
+	l := &serviceLane{}
+	if scratch == "" {
+		return l, "the lane serves only an admitted run, and this run has no row scratch"
+	}
+	// No server may be up already: the next row starts only once the last
+	// row's teardown is confirmed, and a server this lane did not start
+	// could be reached by the row.
+	live, err := serviceLaneProcsFn()
+	if err != nil {
+		return l, "cannot list the server processes, so the row's server could not be told apart from another: " + err.Error()
+	}
+	if len(live) > 0 {
+		return l, fmt.Sprintf("a PostgreSQL server process (pid %d) is already running before this row's server started", live[0])
+	}
+	if why := l.resolve(); why != "" {
+		return l, why
+	}
+	if why := l.start(scratch); why != "" {
+		if down := l.teardown(); down != "" {
+			why += "; " + down
+		}
+		return l, why
+	}
+	return l, ""
+}
+
+// resolve finds the binaries and the mapped account.
+func (l *serviceLane) resolve() string {
+	unshare, err := exec.LookPath("unshare")
+	if err != nil {
+		return "no `unshare` on PATH, so the server's nested user namespace cannot be entered"
+	}
+	l.unshare = unshare
+	l.bins = map[string]string{}
+	var missing []string
+	for _, name := range []string{"initdb", "pg_ctl", "postgres", "psql"} {
+		p := serviceLaneBin(name)
+		if p == "" {
+			missing = append(missing, name)
+			continue
+		}
+		l.bins[name] = p
+	}
+	if len(missing) > 0 {
+		return "the server binaries are missing (" + strings.Join(missing, ", ") + " not on PATH or in " + strings.Join(serviceLaneBinDirs, ", ") + ")"
+	}
+	uid, gid, err := serviceLaneAccountFn()
+	if err != nil {
+		return "no `" + serviceLaneAccount + "` account to map in the server's user namespace: " + err.Error()
+	}
+	if !serviceLaneID(uid) || !serviceLaneID(gid) {
+		return fmt.Sprintf("the `%s` account's uid %q / gid %q is not a non-zero id, and the server never runs as uid 0", serviceLaneAccount, uid, gid)
+	}
+	l.uid, l.gid = uid, gid
+	return ""
+}
+
+// serviceLaneID reports whether s is a non-zero decimal id.
+func serviceLaneID(s string) bool {
+	n, err := strconv.ParseUint(s, 10, 32)
+	return err == nil && n != 0
+}
+
+// serviceLaneBin finds a server binary on PATH, then in serviceLaneBinDirs.
+func serviceLaneBin(name string) string {
+	if p, err := exec.LookPath(name); err == nil {
+		if abs, err := filepath.Abs(p); err == nil {
+			return abs
+		}
+	}
+	for _, d := range serviceLaneBinDirs {
+		p := filepath.Join(d, name)
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	return ""
+}
+
+// serviceLaneAccountIDs is the default serviceLaneAccountFn.
+func serviceLaneAccountIDs() (string, string, error) {
+	u, err := user.Lookup(serviceLaneAccount)
+	if err != nil {
+		return "", "", err
+	}
+	return u.Uid, u.Gid, nil
+}
+
+// start makes the data directory, the cluster and the fixture role.
+func (l *serviceLane) start(scratch string) string {
+	dir, err := os.MkdirTemp(scratch, "service-")
+	if err != nil {
+		return "cannot make the server's directory: " + err.Error()
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		l.dir = dir
+		return "cannot make the server's directory private: " + err.Error()
+	}
+	l.dir, l.data, l.sock = dir, filepath.Join(dir, "data"), dir
+	// pg_ctl's -o string is split by a shell: a path it would split or
+	// quote is refused, never escaped.
+	if strings.ContainsAny(dir, " \t\n'\"\\$`;&|<>*?") {
+		return "the row scratch path " + strconv.Quote(dir) + " carries a character pg_ctl's option string would split"
+	}
+	l.env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "LC_ALL=C"}
+	if l.superPW, err = serviceLanePassword(); err != nil {
+		return "cannot generate the bootstrap password: " + err.Error()
+	}
+	if l.rolePW, err = serviceLanePassword(); err != nil {
+		return "cannot generate the fixture role's password: " + err.Error()
+	}
+	// The nested user namespace is proved first, with the server binary's
+	// own version: a refusal here is named as one.
+	out, err := l.run(nil, "", l.ns(l.bins["postgres"], "--version")...)
+	if err != nil {
+		return "the nested user namespace for the server was refused (" + serviceLaneTail(out, err) + ")"
+	}
+	l.version = strings.TrimSpace(out)
+	if l.version == "" || strings.ContainsAny(l.version, "\n|") {
+		return "the server binary reported no usable version"
+	}
+	// initdb reads the bootstrap password from a file in the server's own
+	// directory, removed as soon as initdb returns.
+	pwfile := filepath.Join(dir, "bootstrap.pw")
+	if err := writeNewPrivate(pwfile, l.superPW+"\n"); err != nil {
+		return "cannot write the bootstrap password file: " + err.Error()
+	}
+	out, err = l.run(nil, "", l.ns(l.bins["initdb"], "-D", l.data, "-U", serviceLaneSuper, "--pwfile="+pwfile,
+		"-A", serviceLaneAuth, "--no-locale", "-E", "UTF8", "--no-sync")...)
+	rmErr := os.Remove(pwfile)
+	if err != nil {
+		return "initdb failed (" + serviceLaneTail(out, err) + ")"
+	}
+	if rmErr != nil {
+		return "cannot remove the bootstrap password file: " + rmErr.Error()
+	}
+	if why := serviceLaneHBA(filepath.Join(l.data, "pg_hba.conf")); why != "" {
+		return why
+	}
+	port, err := serviceLanePort()
+	if err != nil {
+		return "no loopback port for the server: " + err.Error()
+	}
+	l.port = port
+	l.started = true
+	opts := fmt.Sprintf("-c listen_addresses=127.0.0.1 -c port=%d -c unix_socket_directories=%s", port, l.sock)
+	waitSecs := strconv.Itoa(int(serviceLaneReadyWait / time.Second))
+	if waitSecs == "0" {
+		waitSecs = "1"
+	}
+	out, err = l.run(nil, "", l.ns(l.bins["pg_ctl"], "-D", l.data, "-l", filepath.Join(dir, "server.log"), "-w", "-t", waitSecs, "-o", opts, "start")...)
+	if err != nil {
+		return "the server did not start (" + serviceLaneTail(out, err) + ")"
+	}
+	if why := l.ready(); why != "" {
+		return why
+	}
+	// The fixture role, created by the bootstrap superuser over the row's
+	// socket. Its password travels on stdin, never in argv.
+	sql := "CREATE ROLE " + serviceLaneRole + " " + serviceLaneGrants + " PASSWORD '" + l.rolePW + "';\n"
+	if out, err = l.psql(sql); err != nil {
+		return "cannot create the fixture role (" + serviceLaneTail(out, err) + ")"
+	}
+	out, err = l.psql("", "-tA", "-c", "SELECT rolsuper FROM pg_roles WHERE rolname = '"+serviceLaneRole+"'")
+	if err != nil {
+		return "cannot read the fixture role back (" + serviceLaneTail(out, err) + ")"
+	}
+	if strings.TrimSpace(out) != "f" {
+		return "the fixture role is not NOSUPERUSER"
+	}
+	l.dsn = (&url.URL{Scheme: "postgresql", User: url.UserPassword(serviceLaneRole, l.rolePW),
+		Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), Path: "/postgres", RawQuery: "sslmode=disable"}).String()
+	return ""
+}
+
+// ns is argv run in the server's nested user namespace: one non-zero uid
+// and gid mapped, every other namespace (the network one included) shared.
+func (l *serviceLane) ns(argv ...string) []string {
+	return append([]string{l.unshare, "--user", "--map-user=" + l.uid, "--map-group=" + l.gid}, argv...)
+}
+
+// psql runs psql as the bootstrap superuser over the row's socket.
+func (l *serviceLane) psql(stdin string, args ...string) (string, error) {
+	argv := append([]string{l.bins["psql"], "-X", "-q", "-v", "ON_ERROR_STOP=1",
+		"-h", l.sock, "-p", strconv.Itoa(l.port), "-U", serviceLaneSuper, "-d", "postgres"}, args...)
+	in := &stdin
+	if stdin == "" {
+		in = nil
+	}
+	return l.run(in, "PGPASSWORD="+l.superPW, argv...)
+}
+
+// run runs one of the lane's own commands, bounded by serviceLaneStepWait,
+// in its own process group, with the lane's minimal environment.
+func (l *serviceLane) run(stdin *string, extraEnv string, argv ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), serviceLaneStepWait)
+	defer cancel()
+	env := slices.Clone(l.env)
+	if extraEnv != "" {
+		env = append(env, extraEnv)
+	}
+	cmd := argvCmd(ctx, argv, env)
+	killWholeProcessGroup(cmd)
+	cmd.WaitDelay = 5 * time.Second
+	cmd.Dir = l.dir
+	if stdin != nil {
+		cmd.Stdin = strings.NewReader(*stdin)
+	}
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		err = fmt.Errorf("timed out after %s", serviceLaneStepWait)
+	}
+	return string(out), err
+}
+
+// ready waits, bounded by serviceLaneReadyWait, until the server's
+// postmaster.pid says it is ready on 127.0.0.1 at the row's port.
+func (l *serviceLane) ready() string {
+	deadline := time.Now().Add(serviceLaneReadyWait)
+	last := "no postmaster.pid"
+	for {
+		raw, err := os.ReadFile(filepath.Join(l.data, "postmaster.pid"))
+		if err == nil {
+			lines := strings.Split(string(raw), "\n")
+			for i := range lines {
+				lines[i] = strings.TrimSpace(lines[i])
+			}
+			switch {
+			case len(lines) < 8:
+				last = "postmaster.pid is incomplete"
+			case lines[3] != strconv.Itoa(l.port):
+				return "the server is not on the row's port " + strconv.Itoa(l.port) + " (postmaster.pid says " + strconv.Quote(lines[3]) + ")"
+			case lines[5] != "127.0.0.1":
+				return "the server listens on " + strconv.Quote(lines[5]) + ", not 127.0.0.1 alone"
+			case lines[7] == "ready":
+				return ""
+			default:
+				last = "status " + strconv.Quote(lines[7])
+			}
+		}
+		if time.Now().After(deadline) {
+			return "the server was not ready within " + serviceLaneReadyWait.String() + " (" + last + ")"
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// teardown stops the server (`immediate`), removes its directory and
+// confirms no server process survives. "" only when all three hold; any
+// survivor is then killed, but the row's verdict stays withdrawn.
+func (l *serviceLane) teardown() string {
+	var probs []string
+	if l.started {
+		if _, err := os.Stat(filepath.Join(l.data, "postmaster.pid")); err == nil {
+			waitSecs := strconv.Itoa(max(1, int(serviceLaneReadyWait/time.Second)))
+			if out, err := l.run(nil, "", l.ns(l.bins["pg_ctl"], "-D", l.data, "-m", "immediate", "-w", "-t", waitSecs, "stop")...); err != nil {
+				probs = append(probs, "the immediate stop failed ("+serviceLaneTail(out, err)+")")
+			}
+		}
+	}
+	if l.dir != "" {
+		removeRowScratch(l.dir)
+		if _, err := os.Lstat(l.dir); !errors.Is(err, os.ErrNotExist) {
+			probs = append(probs, "the server's data directory was not removed")
+		}
+	}
+	live, err := serviceLaneProcsFn()
+	switch {
+	case err != nil:
+		probs = append(probs, "cannot list the server processes to confirm none survived: "+err.Error())
+	case len(live) > 0:
+		probs = append(probs, fmt.Sprintf("server process(es) %v survived the row", live))
+		for _, pid := range live {
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
+		}
+	}
+	if len(probs) == 0 {
+		return ""
+	}
+	return "teardown not confirmed: " + strings.Join(probs, "; ")
+}
+
+// generated is what the row receives from the lane: its DSN.
+func (l *serviceLane) generated() []string {
+	return []string{rowEnvPostgresDSN + "=" + l.dsn}
+}
+
+// secrets are the values the row's redaction set covers beyond the DSN.
+func (l *serviceLane) secrets() []rowSecret {
+	return []rowSecret{
+		{label: "fixture role password", value: l.rolePW},
+		{label: "bootstrap password", value: l.superPW},
+	}
+}
+
+// redactor replaces both passwords and the DSN; nil before any exists.
+func (l *serviceLane) redactor() *strings.Replacer {
+	if l == nil {
+		return nil
+	}
+	var pairs []string
+	if l.dsn != "" {
+		pairs = append(pairs, l.dsn, rowRedactPlaceholder(rowEnvPostgresDSN))
+	}
+	for _, s := range l.secrets() {
+		if s.value != "" {
+			pairs = append(pairs, s.value, rowRedactPlaceholder(s.label))
+		}
+	}
+	if len(pairs) == 0 {
+		return nil
+	}
+	return strings.NewReplacer(pairs...)
+}
+
+func (l *serviceLane) redact(s string) string {
+	if r := l.redactor(); r != nil {
+		return r.Replace(s)
+	}
+	return s
+}
+
+// note is the lane's part of the row's witness note: the server version,
+// the run's image digest and the teardown result.
+func (l *serviceLane) note(image, down string) string {
+	version := l.version
+	if version == "" {
+		version = "unknown"
+	}
+	if image == "" {
+		image = "unknown"
+	}
+	td := "confirmed"
+	switch {
+	case down != "":
+		td = "not confirmed"
+	case !l.started:
+		td = "no server started"
+	}
+	return "service-lane: " + version + "; Container-Image " + image + "; teardown " + td
+}
+
+// serviceLanePassword is 24 random bytes, hex: URL-safe, SQL-literal-safe.
+func serviceLanePassword() (string, error) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// serviceLanePort is a free 127.0.0.1 port. Another process may take it
+// before the server binds; the server then fails to start: could-not-check.
+func serviceLanePort() (int, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = ln.Close() }()
+	return ln.Addr().(*net.TCPAddr).Port, nil
+}
+
+// serviceLaneHBA is "" when every pg_hba.conf entry requires the password
+// method, with at least one Unix-socket entry and one 127.0.0.1 entry.
+func serviceLaneHBA(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "cannot read the cluster's pg_hba.conf: " + err.Error()
+	}
+	local, loopback := false, false
+	for _, line := range strings.Split(string(raw), "\n") {
+		if i := strings.IndexByte(line, '#'); i >= 0 {
+			line = line[:i]
+		}
+		f := strings.Fields(line)
+		if len(f) == 0 {
+			continue
+		}
+		method := ""
+		switch {
+		case f[0] == "local" && len(f) >= 4:
+			method, local = f[3], true
+		case strings.HasPrefix(f[0], "host") && len(f) >= 5:
+			method = f[4]
+			if f[3] == "127.0.0.1/32" {
+				loopback = true
+			}
+		default:
+			return "pg_hba.conf carries an entry the lane cannot read: " + strconv.Quote(strings.Join(f, " "))
+		}
+		if method != serviceLaneAuth {
+			return "pg_hba.conf admits a connection with " + strconv.Quote(method) + ", not " + serviceLaneAuth + " alone"
+		}
+	}
+	if !local || !loopback {
+		return "pg_hba.conf has no " + serviceLaneAuth + " entry for the Unix socket and 127.0.0.1"
+	}
+	return ""
+}
+
+// serviceLaneProcs is the default serviceLaneProcsFn: every live process
+// named postgres in /proc. Off Linux there is no /proc, and the error makes
+// teardown unconfirmable, so the lane fails closed.
+func serviceLaneProcs() ([]int, error) {
+	ents, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, err
+	}
+	var out []int
+	for _, e := range ents {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join("/proc", e.Name(), "stat"))
+		if err != nil {
+			continue // the process ended
+		}
+		s := string(raw)
+		open, shut := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
+		if open < 0 || shut < open || shut+2 >= len(s) {
+			continue
+		}
+		if s[open+1:shut] != "postgres" {
+			continue
+		}
+		if st := s[shut+2]; st == 'Z' || st == 'X' {
+			continue
+		}
+		out = append(out, pid)
+	}
+	return out, nil
+}
+
+// serviceLaneTail is the last of a helper's output, for a reason.
+func serviceLaneTail(out string, err error) string {
+	out = strings.TrimSpace(out)
+	if i := strings.LastIndexByte(out, '\n'); i >= 0 {
+		out = out[i+1:]
+	}
+	if len(out) > 200 {
+		out = out[len(out)-200:]
+	}
+	if out == "" {
+		return err.Error()
+	}
+	return err.Error() + ": " + out
+}
+
+// writeNewPrivate writes a new 0600 file, refusing one that exists.
+func writeNewPrivate(path, body string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(body); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// rowEnvServiceOf returns the resolved `service:<name>` environment a
+// well-formed Env cell names, declared names dropped, or "" for any other
+// cell (verifyrun-services/03).
+func rowEnvServiceOf(cell string) string {
+	base, _, _ := splitRowEnvNames(cell)
+	if env, kind, known := resolveRowEnv(base); known && kind == rowEnvService {
+		return env
+	}
+	return ""
+}
+
+// rowServiceList is, index for index with rowDeclaredLists, the service
+// environment each row's own Env cell names (rowEnvServiceOf).
+func rowServiceList(section string) []string {
+	var out []string
+	for _, c := range briefdoc.CompileVerification(section) {
+		out = append(out, rowEnvServiceOf(c.EnvCell))
+	}
+	return out
 }

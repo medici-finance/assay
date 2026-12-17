@@ -124,7 +124,8 @@ func refuseDecisionItem(repo string, it item) error {
 // whole check: a PR that was closed WITHOUT merging carries state=closed and merged=false, and
 // treating it as a supersession source closes a live issue in favour of work that never landed.
 // `state == "closed"` is not a merge, and the seam's PullRequest.Merged flag (independent of
-// MergedAt) is read here — one field, no inference.
+// MergedAt) is read here — one field, no inference. The merge must also have gone INTO the
+// default branch (deskkit.RequireDefaultBranchMerge, #8886).
 func requireMergedPR(repo string, n int) error {
 	fg, fr, ferr := forgeForFn(repo)
 	if ferr != nil {
@@ -144,7 +145,8 @@ func requireMergedPR(repo string, n int) error {
 				"closing an issue in its favour retires a live problem in favour of nothing.",
 			repo, n, deskkit.StripControl(pr.State)))
 	}
-	return nil
+	// A merge into a side branch has not landed either (#8886).
+	return deskkit.RequireDefaultBranchMerge(fg, fr, pr)
 }
 
 // prRefRe finds `#<N>`, `<owner>/<repo>#<N>` and PR permalinks in an issue body.
