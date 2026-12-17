@@ -163,11 +163,16 @@ package evaluation
 //   - A reused pass says so: its reason names the revision it is reused at and
 //     the derivation. Claim.Revision stays the witness's own revision, so the
 //     old receipt is never retargeted to the new subject.
-//   - The result vocabulary is unchanged. graph-execution/09's adapter
-//     supplies manifests later. Production passes none today, so every row
-//     whose read set its command does not establish takes the conservative
-//     scope. That is the "start with conservative invalidation" posture WI-2
-//     asks for.
+//   - The result vocabulary is unchanged. The dependency manifest is owned by
+//     graph-execution/30; production passes none today, so a row whose inputs
+//     neither its command text nor a recorded read set establishes takes the
+//     conservative scope. That is the "start with conservative invalidation"
+//     posture WI-2 asks for.
+//   - A witness's RECORDED read set (build-less-brittle/15, readset.go) is a
+//     separate observation, not a manifest: verifyrun's recorder writes it,
+//     the caller supplies it on the Witness, and a counted one replaces the
+//     scope for that one witness (a manifest's scope is unioned in). The go
+//     compile-input floor (CoverageInput.GoFloors) is its lower layer.
 //
 // The residual the conservative scope still accepts: a change under
 // `docs/streams/**` or to STATUS.md never invalidates a witness unless the
@@ -280,12 +285,27 @@ const (
 
 // Claim is one mandatory claim's resolution.
 type Claim struct {
-	Claim    string `json:"claim"`
-	Kind     string `json:"kind"` // command | review | witness | observe
-	Result   string `json:"result"`
-	Revision string `json:"revision,omitempty"`
-	Released bool   `json:"released"`
-	Reason   string `json:"reason,omitempty"`
+	Claim    string             `json:"claim"`
+	Kind     string             `json:"kind"` // command | review | witness | observe
+	Result   string             `json:"result"`
+	Revision string             `json:"revision,omitempty"`
+	Released bool               `json:"released"`
+	Reason   string             `json:"reason,omitempty"`
+	Witness  *WitnessProvenance `json:"-"`
+}
+
+// WitnessProvenance identifies the record landing already validated by a
+// released v2 judgment. Landing is never informational.commit or an execution
+// revision. Consumers must still check Evidence authorship and their own gates.
+// It is an in-process observation, not part of the coverage JSON wire contract.
+type WitnessProvenance struct {
+	Brief, Row, RecordID, Runner, Date, CR, Landing string
+}
+
+// RunDescription renders a verified landing as a diagnostic. It is not an
+// execution SHA, a write stamp or an additional source of witness authority.
+func (w WitnessProvenance) RunDescription() string {
+	return w.Runner + " @ [w2] landing:" + w.Landing
 }
 
 // Coverage is one brief's full coverage verdict.
@@ -336,7 +356,24 @@ const RuleJoinMissingFlow = "coverage-join-missing-integration-check"
 // for) anchor the offline git-history reads classifyRevision and
 // verifyRowAtRevision use; either may be empty (a bare testdata copy), which
 // those functions treat as "nothing to corroborate", never a match.
-func resolveVerifyClaim(x *evalCtx, scope witnessScope, r VerifyRow, witnesses []Witness, targetRevision, acceptanceRevision string) (result, reason, revision string) {
+func resolveVerifyClaim(x *evalCtx, scope witnessScope, r VerifyRow, witnesses []Witness, targetRevision, acceptanceRevision string) (result, reason, revision string, provenance *WitnessProvenance) {
+	if len(witnesses) == 0 {
+		return ResultMissing, "no execution witness in Evidence — run `statusgen verifyrun --brief <path>`", "", nil
+	}
+	latest := witnesses[len(witnesses)-1]
+	switch cell := witnessSchemaOf(latest); cell.Schema {
+	case WitnessSchemaV2:
+		return x.judgeWitnessV2(scope, r, latest, cell, targetRevision, acceptanceRevision)
+	case WitnessSchemaUnknown:
+		return ResultCouldNotCheck, gapf(GapSchemaUnknown, "the Runner cell's marker %s names no witness schema this reader knows", cell.Marker), "", nil
+	}
+	result, reason, revision = resolveVerifyClaimV1(x, scope, r, witnesses, targetRevision, acceptanceRevision)
+	return result, reason, revision, nil
+}
+
+// resolveVerifyClaimV1 retains the legacy command, revision, read-set and
+// dependency judgments. A v2 or unknown cell never reaches it.
+func resolveVerifyClaimV1(x *evalCtx, scope witnessScope, r VerifyRow, witnesses []Witness, targetRevision, acceptanceRevision string) (result, reason, revision string) {
 	if len(witnesses) == 0 {
 		return ResultMissing, "no execution witness in Evidence — run `statusgen verifyrun --brief <path>`", ""
 	}
@@ -345,8 +382,25 @@ func resolveVerifyClaim(x *evalCtx, scope witnessScope, r VerifyRow, witnesses [
 	// header): the witness must still describe the CURRENT Command text, or it
 	// is not evidence for this claim any more.
 	latest := witnesses[len(witnesses)-1] // last witness for the row wins, same as checkWitnesses
+
 	if NormalizeCommandText(latest.Command) != NormalizeCommandText(r.Command) {
 		return ResultError, "the witness records a different command than the Verify row now carries — its acceptance definition changed after it was run, so the recorded result proves nothing about the row as it stands today", ""
+	}
+
+	// A recorded failure the caller's closure gate credits under rule 51
+	// (Witness.Rule51Credit) is judged exactly as a pass would be, so coverage
+	// agrees with that gate and holds it to every revision, read-set, Expect
+	// and dependency check a pass gets; a held result keeps its own reason.
+	if latest.State == StateFail && latest.Rule51Credit != "" {
+		credited := latest
+		credited.State = StatePass
+		credited.Rule51Credit = ""
+		ws := append(witnesses[:len(witnesses)-1:len(witnesses)-1], credited)
+		result, reason, revision = resolveVerifyClaimV1(x, scope, r, ws, targetRevision, acceptanceRevision)
+		if result == ResultPass {
+			reason = latest.Rule51Credit + "; " + reason
+		}
+		return result, reason, revision
 	}
 
 	wrev := latest.Tree
@@ -359,6 +413,17 @@ func resolveVerifyClaim(x *evalCtx, scope witnessScope, r VerifyRow, witnesses [
 		if r.ProseLed != "" {
 			return ResultCouldNotCheck, r.ProseLedNote, wrev
 		}
+		// The recorded read set (build-less-brittle/15, readset.go): a token
+		// naming a file that is absent or whose digest differs, or one the
+		// caller could not observe within its bounds, is
+		// could-not-check whatever the scope says; a set that counts replaces
+		// the scope, except on a `+dirty` / `+unknown` witness, which keeps the
+		// conservative one.
+		rs, couldNot := x.judgeReadSet(scope, r, latest)
+		if couldNot != "" {
+			return ResultCouldNotCheck, couldNot, wrev
+		}
+		scope.reads = rs
 		rel, exact, detail := classifyRevisionDetail(x, scope, wrev, targetRevision)
 		switch rel {
 		case revisionUnestablished:
@@ -574,11 +639,13 @@ func classifyRevisionDetail(x *evalCtx, scope witnessScope, witnessTree, target 
 	// A `+dirty` / `+unknown` witness ran on uncommitted edits over w: the
 	// landing check below compares w's tree, never the tree the row read, so
 	// it is no layer behind a narrowed scope. Such a witness keeps the
-	// conservative scope (#2026: narrowing only where both layers bind).
+	// conservative scope (#2026: narrowing only where both layers bind), read
+	// set or not (build-less-brittle/15).
 	landedNoun := "the witness's tree"
 	if w != witnessTree {
 		landedNoun = "the witness's base commit (not the uncommitted edits its " + strings.TrimPrefix(witnessTree, w) + " token marks)"
-		if scope.derived() {
+		if scope.derived() || scope.reads != nil {
+			scope.reads = nil
 			scope.inputs = nil
 			scope.conservative = true
 			scope.whyConservative = "no dependency manifest, and the witness ran on a working tree with uncommitted edits (" + strings.TrimPrefix(witnessTree, w) + "), whose tree no commit holds, so the landing check cannot stand behind a scope narrowed to the row's derived inputs"
@@ -613,6 +680,14 @@ type witnessScope struct {
 	// coverage_inputs.go; #2026 cause 2): the witness speaks for exactly
 	// these. Only set when no dependency manifest is supplied.
 	inputs []string
+	// briefID is the brief's "<stream>/<NN>" id; v2inputs and v2inputsFound
+	// are its `inputs:` declaration (witness.go). Only a v2 claim reads them.
+	briefID       string
+	v2inputs      []string
+	v2inputsFound bool
+	// reads, when set, is the witness's counted read set (readset.go): the
+	// witness speaks for exactly its entries. Set only for a clean witness.
+	reads *readSet
 }
 
 // derived reports whether the scope is a row's derived read set.
@@ -975,6 +1050,11 @@ func witnessTreeApplies(x *evalCtx, scope witnessScope, witnessTree, target, lan
 		return revisionMismatch, fmt.Sprintf("the witness's commit %s shares no history with the item's revision %s (no common ancestor), so it is not a witness for this work", witnessTree, target)
 	default:
 		return revisionUnestablished, "the witness's commit and the item's revision could not be related (git merge-base failed)"
+	}
+	if scope.reads != nil {
+		if rel, detail, used := x.readSetApplies(scope, scope.reads, w, t, landedNoun); used {
+			return rel, detail
+		}
 	}
 	eff := scope
 	if scope.derived() {

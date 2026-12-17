@@ -5,7 +5,7 @@
 // iteration.
 //
 // Identity separation is the POINT of this tool: the worker voice and the reviewer
-// App voice never share a tool. deskreply mints the WORKER App token via desktoken worker;
+// App voice never share a tool. deskreply mints the WORKER App token read in process (deskkit.WriteVerbRoleCredential);
 // it NEVER mints the reviewer App token — it never reads REVIEWER_APP_ID /
 // REVIEWER_INSTALL_ID / any reviewer App key, and never imports deskpost's mint code.
 // The unforgeable review gate depends on the reviewer App's voice being mintable ONLY
@@ -28,8 +28,8 @@ const usage = `deskreply — post a plain reply comment, or upsert a workpad com
 open pull request.
 
 USAGE:
-  deskreply <owner/repo> <pr> --body-file F [--dry-run]
-  deskreply <owner/repo> <pr> --workpad --body-file F [--dry-run]
+  deskreply <owner/repo> <pr> --body-file F [--kind mr] [--dry-run]
+  deskreply <owner/repo> <pr> --workpad --body-file F [--kind mr] [--dry-run]
   deskreply --version
 
 deskreply posts as the worker App (the worker App) — never as the reviewer App. It has
@@ -37,8 +37,9 @@ TWO verbs, both scoped to YOUR OWN open PR: a plain reply (always a new comment)
 --workpad (find the newest unresolved comment authored by the worker identity that
 carries the workpad marker and edit it in place, or create the first one — never a
 second). Neither verb reviews, verdicts, readies, or merges. Before writing, it
-re-verifies in-tool that the PR is OPEN and that the branch checked out in this worktree
-matches the PR's head branch. On any state it cannot positively verify it refuses.
+checks that the PR is OPEN and its head is in the same repository. This checkout must
+match the head branch or the exact head commit. A fork is refused (exit 5). An
+unconfirmed head repository is unverifiable (exit 6).
 
 --dry-run runs every check the real call runs — including the forge reads (the PR's
 open/head-branch state, and with --workpad, the candidate comment list) — and stops
@@ -47,6 +48,14 @@ prints "DRY-RUN: would post on PR #<n>"; with --workpad it prints "WORKPAD: woul
 #<id>" or "WORKPAD: would create". It is a REHEARSAL, not an offline check: it still
 opens a connection to the forge, so a network outage a real reply would hit, this hits
 too — rehearse the shape, not the reachability.
+
+--kind mr (pr is accepted as an alias of mr) forces the object kind for <pr>. It matters
+when GitLab's separate issue/MR sequences both have a match at this number: without it
+the post refuses with could-not-check (exit 6); with it the note goes to the merge
+request's thread only, never the issue's. On GitHub it is accepted and changes nothing.
+--kind issue is refused (exit 5): deskreply only replies on your own PR; comment on an
+issue with deskfile attach --kind issue. Any other value is refused as the sibling verbs
+refuse it.
 
 The body is read from --body-file only (no stdin / inline body), is capped at 16 KiB, and
 is secret-scanned; there is no override flag.

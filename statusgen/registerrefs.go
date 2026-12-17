@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 // registerLinkRe matches a markdown link whose text is a typed register ID:
@@ -310,7 +312,7 @@ func backfillRegisterRefsReport(root string) (registerBackfillReport, error) {
 // backfillOneFile rewrites one brief file and writes it back. Returns the
 // number of replacements made.
 func backfillOneFile(path string, fMap, iMap map[string]string) (int, error) {
-	n, _, _, err := backfillOneFileReport(path, "", fMap, iMap, nil, nil)
+	n, _, _, err := backfillOneFileReport(path, filepath.Dir(path), fMap, iMap, nil, nil)
 	return n, err
 }
 
@@ -318,7 +320,12 @@ func backfillOneFile(path string, fMap, iMap map[string]string) (int, error) {
 // nil candidate map (the root-less call above) the repair is skipped. Returns
 // bare ids linked, view links repaired, and the unresolved view links.
 func backfillOneFileReport(path, root string, fMap, iMap map[string]string, fCand, iCand map[string][]string) (int, int, []string, error) {
-	raw, err := os.ReadFile(path)
+	output, err := openStreamOutput(root, path)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	defer output.close()
+	raw, err := output.dir.ReadFile(output.name)
 	if err != nil {
 		return 0, 0, nil, err
 	}
@@ -395,7 +402,7 @@ func backfillOneFileReport(path, root string, fMap, iMap map[string]string, fCan
 
 	if count+repaired > 0 {
 		newContent := strings.Join(out, "\n")
-		if err := os.WriteFile(path, []byte(newContent), 0o644); err != nil {
+		if err := output.replace([]byte(newContent)); err != nil {
 			return count, repaired, unresolved, err
 		}
 	}
@@ -412,7 +419,7 @@ func isVerifyHeaderRow(trimmed string) bool {
 		return false
 	}
 	cmd, exp := false, false
-	for _, c := range splitRowEscaped(trimmed) {
+	for _, c := range briefdoc.SplitRowEscaped(trimmed) {
 		switch strings.ToLower(strings.TrimSpace(c)) {
 		case "command":
 			cmd = true

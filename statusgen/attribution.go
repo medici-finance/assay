@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"github.com/medici-finance/assay/statusgen/evaluation"
 
 	"fmt"
@@ -50,6 +51,12 @@ var separatorRowRe = regexp.MustCompile(`^[\s:|-]+$`)
 // To CHANGE the floor, add or remove a family here — this is the one place the
 // list lives. Add a family only if you are claiming it is too WEAK to verify a
 // risk-flagged brief; never because it is cheap to run.
+//
+// Gemini 4 (#7918): `hydrogen` and `argon` are listed; `neon` and `carbon` are not.
+// Hydrogen is the family's speed-and-cost model, the successor to Flash, and Argon
+// scores lowest of the four on published capability benchmarks (Artificial Analysis
+// Intelligence Index: Neon 61, Carbon 60, Hydrogen 54, Argon 50). Both are listed on
+// that capability gap, not on price; Neon and Carbon sit above the floor.
 var belowFloorModels = map[string]bool{
 	"deepseek": true,
 	"sonnet":   true,
@@ -57,6 +64,8 @@ var belowFloorModels = map[string]bool{
 	"mini":     true,
 	"flash":    true,
 	"lite":     true,
+	"hydrogen": true,
+	"argon":    true,
 }
 
 // belowFloorRunner reports whether a runner token names a model family from
@@ -892,11 +901,12 @@ func evidenceHistoryChecks(count int, check func(int) (bool, bool)) []evidenceHi
 // annotation there is a hard PROBLEM — exactly the enforcement the feature is for,
 // scoped to the window it can actually apply to.
 //
-// This mirrors witnessNotices' (main.go) own transition rule for the identical shape
-// ("a brief closed before the witness existed cannot have one, and hand-writing
-// witnesses into closed briefs to green the gate would manufacture exactly the
-// evidence the witness exists to replace") — NOT a blanket downgrade to NOTICE, which
-// the security lane's review explicitly named as a route that weakens the control.
+// This mirrors the execution-witness split: witnessAbsenceGateChecks (witnessgate.go)
+// makes a missing witness on a closure THIS branch makes a PROBLEM, while
+// witnessNotices (verifyrun.go) reports the inherited corpus as a NOTICE and never
+// asks for witnesses to be hand-written into closed briefs — NOT a blanket downgrade
+// to NOTICE, which the security lane's review explicitly named as a route that
+// weakens the control.
 const principalAttributionCutoverDate = "2026-09-17"
 
 // principalAttributionProblems is multi-principal/01's lint half (Task item 4): an
@@ -1062,7 +1072,7 @@ func implementerAttributed(runnerCell string) bool {
 // "implementer run" table followed by an "independent re-run" table); each
 // table's own header+separator pair is skipped in turn.
 //
-// Cells are split with splitRowEscaped, the local escape-aware variant. A
+// Cells are split with briefdoc.SplitRowEscaped, the escape-aware splitter. A
 // Command cell legitimately contains an escaped pipe (e.g.
 // “ `grep -ciE "arm64\|amd64"` “); a splitter that does not know about the
 // escape cuts the row there too, so a row that names a "Runner" column by index
@@ -1074,7 +1084,7 @@ func implementerAttributed(runnerCell string) bool {
 // uses for the identical by-header-column read.
 //
 // A named Runner column is only trustworthy when the row's cell count
-// matches the header's. splitRowEscaped correctly
+// matches the header's. briefdoc.SplitRowEscaped correctly
 // treats an UNESCAPED pipe as a real delimiter, so a Command cell holding one
 // (e.g. an unescaped shell pipe in a backticked snippet — the common mistake
 // an author makes when they forget to escape) still shifts every cell after
@@ -1101,7 +1111,7 @@ func evidenceHasIndependentRow(evidence string) bool {
 		// skip both rows.
 		if i+1 < len(lines) && separatorRowRe.MatchString(strings.Trim(strings.TrimSpace(lines[i+1]), "|")) {
 			runnerIdx = -1
-			headerRow := splitRowEscaped(line)
+			headerRow := briefdoc.SplitRowEscaped(line)
 			headerCells = len(headerRow)
 			for j, c := range headerRow {
 				if strings.EqualFold(strings.TrimSpace(c), "runner") {
@@ -1111,7 +1121,7 @@ func evidenceHasIndependentRow(evidence string) bool {
 			i++
 			continue
 		}
-		cells := splitRowEscaped(line)
+		cells := briefdoc.SplitRowEscaped(line)
 		if len(cells) == 0 {
 			continue
 		}

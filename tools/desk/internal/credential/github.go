@@ -44,6 +44,14 @@ const (
 	// cache key, and is refused rather than silently widened to the installation.
 	ScopeInstallation = "installation"
 
+	// ScopeReadOnly is the run-scoped READ-ONLY grant: a fresh installation token narrowed,
+	// at the forge, to ReadOnlyPermissions on one named repository. It is never cached and
+	// never touches the role's installation-scope cache: it is written once to a caller-named
+	// path that must not exist yet, and a grant the forge returns wider than read is refused,
+	// revoked, and never written. One caller: an admitted verifier run reading an acceptance
+	// approval (statusgen verifyrun, through desktoken --read-only-out).
+	ScopeReadOnly = "read-only"
+
 	// ReuseWindow is the threshold for reusing a cached installation token. GitHub App
 	// installation tokens live ~60 min; a cache is reused while it is younger than 50. It is
 	// also the CONSERVATIVE expiry reported for a legacy cache — one written before the mint
@@ -82,12 +90,18 @@ type GitHubRequest struct {
 	TokenPath string
 	// Paths is the App-credential search path (install-id caches, probe, default cache dir).
 	Paths Paths
-	// Scope is the grant scope: "" or ScopeInstallation.
+	// Scope is the grant scope: "", ScopeInstallation or ScopeReadOnly.
 	Scope string
+	// Repository is the one repository (name only, under Owner) a ScopeReadOnly credential is
+	// narrowed to. Required with ScopeReadOnly, refused with any other scope.
+	Repository string
 	// Fresh drops the cache and its sidecars and bypasses the install-id caches.
 	Fresh bool
 	// PathOnly resolves the cache path and returns it without reading or minting (--ttl).
 	PathOnly bool
+	// MinRemaining is the least life a CACHED token must have left to be reused; with less, a
+	// new one is minted over it. Zero applies only the reuse window and the recorded expiry.
+	MinRemaining time.Duration
 	// BeforeRename is a test seam run between the synced temp write and the publishing
 	// rename of a newly minted token.
 	BeforeRename func()
@@ -160,9 +174,17 @@ func admitGitHub(req GitHubRequest) *Error {
 	if strings.TrimSpace(req.AppID) == "" {
 		return refused(fmt.Sprintf("credential provider: no App ID for App %q", req.AppName))
 	}
-	if req.Scope != "" && req.Scope != ScopeInstallation {
+	if req.Scope != "" && req.Scope != ScopeInstallation && req.Scope != ScopeReadOnly {
 		return refused(fmt.Sprintf("credential provider: scope %q is not admitted — this arm mints only the App "+
-			"installation's own grant (%q); a narrowed or widened token is a different credential", req.Scope, ScopeInstallation))
+			"installation's own grant (%q) or the run-scoped read-only grant (%q); any other narrowed or widened "+
+			"token is a different credential", req.Scope, ScopeInstallation, ScopeReadOnly))
+	}
+	if req.Scope == ScopeReadOnly {
+		if e := admitReadOnly(req); e != nil {
+			return e
+		}
+	} else if req.Repository != "" {
+		return refused("credential provider: a repository narrowing is admitted only with the " + ScopeReadOnly + " scope")
 	}
 	if req.InstallID != "" && !allDigits(req.InstallID) {
 		return refused(fmt.Sprintf("credential provider: installation id %q is not an installation id (digits only)", req.InstallID))
@@ -215,6 +237,12 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 		writeInstallIDCache(req.Paths, appName, owner, installID)
 	}
 
+	// The read-only arm shares only the installation resolution above (WHICH installation);
+	// it never reads, reuses or writes the role cache below.
+	if req.Scope == ScopeReadOnly {
+		return githubReadOnly(req, ad, installID, prebuiltJWT)
+	}
+
 	// Per-install token cache path, written to the head of the App-credential search path
 	// (#794: key, cache, apps.env and provisioning dir are one directory).
 	tokenPath := req.TokenPath
@@ -252,13 +280,16 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 	// this provider's own regular file, so a symlink here is refused — never handed out as the
 	// role's token, and never written through by the mint below.
 	if _, fi, serr := ad.Custody.Lstat(tokenPath, false); serr == nil {
-		if fi.Mode().Perm() != 0o600 {
-			return Credential{}, "", false, unverifiable(
-				fmt.Sprintf("token cache at %s has permissions %o; must be 0600", tokenPath, fi.Mode().Perm()), nil)
+		if err := ad.Custody.OwnerOnly(tokenPath, fi); err != nil {
+			return Credential{}, "", false, unverifiable("token cache at "+tokenPath, err)
 		}
 		now := ad.Now()
 		age := now.Sub(fi.ModTime())
 		expires, recorded := cachedExpiry(tokenPath, fi.ModTime())
+		// A caller with long work ahead passes over a cache with less life left than it asked for.
+		if req.MinRemaining > 0 && expires.Sub(now) < req.MinRemaining {
+			age = ReuseWindow // treated as past the window: mint over it
+		}
 		if age < ReuseWindow && (!recorded || now.Before(expires)) {
 			raw, rerr := os.ReadFile(tokenPath)
 			if rerr != nil {
@@ -313,12 +344,6 @@ func githubOperation(req GitHubRequest, ad Adapters) (cred Credential, detail st
 		return Credential{}, "", false, unverifiable("exchange JWT for installation token", xerr)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(tokenPath), 0o700); err != nil {
-		return Credential{}, "", false, unverifiable("mkdir token dir", err)
-	}
-	if err := os.Chmod(filepath.Dir(tokenPath), 0o700); err != nil {
-		return Credential{}, "", false, unverifiable("chmod token dir", err)
-	}
 	if err := WriteTokenCache(tokenPath, result.Token, req.BeforeRename); err != nil {
 		return Credential{}, "", false, unverifiable("write token to "+tokenPath, err)
 	}
@@ -439,9 +464,21 @@ func CheckPrivateKeyMode(pemPath string, mode os.FileMode) *Error {
 // --- GitHub API ---------------------------------------------------------------------------
 
 func githubGET(c *http.Client, method, url, jwt string) (int, []byte, error) {
-	req, err := http.NewRequest(method, url, nil)
+	return githubDo(c, method, url, jwt, nil)
+}
+
+// githubDo is githubGET with an optional JSON request body.
+func githubDo(c *http.Client, method, url, jwt string, payload []byte) (int, []byte, error) {
+	var reqBody io.Reader
+	if payload != nil {
+		reqBody = strings.NewReader(string(payload))
+	}
+	req, err := http.NewRequest(method, url, reqBody)
 	if err != nil {
 		return 0, nil, fmt.Errorf("create request: %w", err)
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Authorization", "Bearer "+jwt)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -451,7 +488,7 @@ func githubGET(c *http.Client, method, url, jwt string) (int, []byte, error) {
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
+	body, err := readCappedResponse(resp.Body)
 	if err != nil {
 		return resp.StatusCode, nil, err
 	}
@@ -486,11 +523,37 @@ func resolveInstallID(c *http.Client, jwt, owner string) (string, error) {
 // ExchangeJWT POSTs the signed JWT to the installation access_tokens endpoint. The token
 // value is the response's `token` field; it is cached and never printed.
 func ExchangeJWT(c *http.Client, jwt, installID string) (*TokenResult, error) {
+	return exchangeJWTBody(c, jwt, installID, nil)
+}
+
+// MintStandaloneGitHub uses an explicit App identity for one repository. This
+// operation has no desk role, audit log, or credential cache.
+func MintStandaloneGitHub(c *http.Client, appID, installID, repository string, pem []byte, now time.Time) (*TokenResult, error) {
+	key, err := ParsePrivateKey(pem)
+	if err != nil {
+		return nil, err
+	}
+	jwt, err := BuildJWT(appID, now, key)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := json.Marshal(struct {
+		Repositories []string `json:"repositories"`
+	}{[]string{repository}})
+	if err != nil {
+		return nil, err
+	}
+	return exchangeJWTBody(c, jwt, installID, payload)
+}
+
+// exchangeJWTBody is ExchangeJWT with an access_tokens request body: the forge-side narrowing
+// (repositories, permissions) a ScopeReadOnly mint asks for.
+func exchangeJWTBody(c *http.Client, jwt, installID string, payload []byte) (*TokenResult, error) {
 	if c == nil {
 		return nil, errors.New("no HTTP transport wired")
 	}
 	url := fmt.Sprintf("%s/app/installations/%s/access_tokens", GitHubAPIBase, installID)
-	status, body, err := githubGET(c, "POST", url, jwt)
+	status, body, err := githubDo(c, "POST", url, jwt, payload)
 	if err != nil {
 		if status == 0 {
 			return nil, fmt.Errorf("POST access_tokens: %w", err)
@@ -568,37 +631,81 @@ func mintedExpiry(tokenPath, expiresAt string, now time.Time) time.Time {
 // directory, synced, renamed over the path. A symlink at path is replaced, not written
 // through. beforeRename, when non-nil, runs between the synced temp write and the rename.
 func WriteTokenCache(path, token string, beforeRename func()) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp in %s: %w", dir, err)
+	if err := ensureCacheDirectory(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("prepare token directory: %w", err)
 	}
-	tmpName := tmp.Name()
-	defer func() { _ = os.Remove(tmpName) }()
+	return writeCredential(path, token, beforeRename)
+}
 
-	if _, err := tmp.Write([]byte(token)); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temp: %w", err)
+func writeCredential(path, token string, beforeRename func()) (err error) {
+	dir := filepath.Dir(path)
+	tmpName := filepath.Join(dir, "."+filepath.Base(path)+"."+rand.Text()+".tmp")
+	st, err := writeNewPrivate(tmpName, token)
+	if err != nil {
+		return fmt.Errorf("prepare temporary file: %w", err)
 	}
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temp: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync temp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp: %w", err)
-	}
+	defer func() {
+		if tmpName != "" {
+			err = errors.Join(err, os.Remove(tmpName))
+		}
+	}()
 	if beforeRename != nil {
 		beforeRename()
+	}
+	if err := verifyPrivatePath(tmpName, false, st); err != nil {
+		return err
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("rename temp over %s: %w", path, err)
 	}
+	tmpName = "" // The rename consumed the temporary name.
 	SyncDir(dir)
-	return nil
+	return verifyPrivatePath(path, false, st)
+}
+
+// Verify the new handle before writing the first byte, then retain its
+// identity for both the pre-publication and final path checks.
+func writeNewPrivate(path, content string) (os.FileInfo, error) {
+	f, err := createPrivate(path)
+	if err != nil {
+		return nil, err
+	}
+	err = verifyPrivateHandle(f, false)
+	if err == nil {
+		_, err = f.WriteString(content)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	st, statErr := f.Stat()
+	if err == nil {
+		err = statErr
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return nil, errors.Join(err, os.Remove(path))
+	}
+	return st, nil
+}
+
+func verifyPrivatePath(path string, directory bool, want os.FileInfo) error {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if directory && !st.IsDir() || !directory && !st.Mode().IsRegular() || want != nil && !os.SameFile(st, want) {
+		return fmt.Errorf("unexpected file at %s", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
+		return errors.Join(fmt.Errorf("%s changed while opening", path), err, f.Close())
+	}
+	return errors.Join(verifyPrivateHandle(f, directory), f.Close())
 }
 
 // writePerms records the granted permission map next to the token cache, 0600, through the

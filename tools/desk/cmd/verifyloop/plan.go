@@ -22,9 +22,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/medici-finance/assay/statusgen/verifyqueue"
+	"github.com/medici-finance/assay/tools/desk/internal/verifyflow"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
@@ -98,12 +102,18 @@ type planItem struct {
 	Authority   string `json:"authority"`
 	Wake        string `json:"wake,omitempty"`
 	Prompt      string `json:"prompt,omitempty"`
+	// Invocation is the ONE deskdispatch command line for a cross-repository item (#5999): it
+	// claims and lands in the tracking repo (Repo/Root) and verifies the deliverable. Empty for a
+	// same-repository item, whose dispatch shape is the verify-desk skill's ordinary one.
+	Invocation string `json:"invocation,omitempty"`
 	// Overlay is the disposition the verifyloop overlays gave BEFORE the canonical base was
 	// composed in; it differs from Disposition only when the base demoted the item.
 	Overlay string    `json:"overlay,omitempty"`
 	Base    *planBase `json:"base,omitempty"`
 
 	disp disposition
+	// Only set when interpolated fields need a different spelling in text.
+	textPrompt string
 }
 
 // planCounts is the summary the text's last lines print.
@@ -118,12 +128,13 @@ type planCounts struct {
 
 // planDoc is the plan value. Everything either renderer prints is read off it.
 type planDoc struct {
-	Version   int        `json:"version"`
-	Multi     bool       `json:"multiRoot"`
-	BaseQueue string     `json:"baseQueue"` // "off" | "on"
-	Roots     []planRoot `json:"roots"`
-	Items     []planItem `json:"items"`
-	Counts    planCounts `json:"counts"`
+	CandidateObservation *verifyflow.Observation `json:"candidateObservation,omitempty"`
+	Version              int                     `json:"version"`
+	Multi                bool                    `json:"multiRoot"`
+	BaseQueue            string                  `json:"baseQueue"` // "off" | "on"
+	Roots                []planRoot              `json:"roots"`
+	Items                []planItem              `json:"items"`
+	Counts               planCounts              `json:"counts"`
 	// Skipped counts roots that contributed nothing (skipped + unreadable).
 	Skipped int `json:"skippedRoots"`
 	// Complete is false when the plan is not the whole queue: a root was skipped or unreadable,
@@ -139,17 +150,7 @@ type planDoc struct {
 // --- canonical base ---------------------------------------------------------------------
 
 // baseRow is the subset of a `statusgen --gate-scores` row the plan composes with.
-type baseRow struct {
-	Brief        string `json:"brief"`
-	Status       string `json:"status"`
-	QueueVersion int    `json:"queueVersion"`
-	QueueClass   string `json:"queueClass"`
-	QueueBucket  string `json:"queueBucket"`
-	QueueOwner   string `json:"queueOwner"`
-	QueueNextAct string `json:"queueNextAct"`
-	QueueValid   bool   `json:"queueValid"`
-	QueueWhy     string `json:"queueWhy"`
-}
+type baseRow = verifyqueue.Row
 
 // baseQueueRows reads one root's canonical rows. It is a package var ONLY as the test seam
 // (the fixture tests serve the shared statusgen golden through it); production runs the
@@ -164,6 +165,7 @@ var baseQueueRows = func(root string) ([]baseRow, error) {
 		return nil, fmt.Errorf("statusgen is not available (%v)", err)
 	}
 	cmd := exec.Command(path, "--gate-scores", "--root", root)
+	cmd.Env = deskkit.VerifierGitEnv(os.Environ())
 	out, err := deskkit.OutputProcess(cmd)
 	if err != nil {
 		return nil, fmt.Errorf("statusgen --gate-scores failed for %s: %v", root, err)
@@ -175,8 +177,16 @@ var baseQueueRows = func(root string) ([]baseRow, error) {
 	return rows, nil
 }
 
+// rootRevision reads one root's merged-main snapshot: the exact commit its canonical rows
+// describe, for a same-repository candidate the plan carries no --sha for (multi-root mode
+// refuses --sha). It is a package var ONLY as the test seam; production uses the existing
+// read-only verifier snapshot, which refuses a checkout that is not at fetched origin/main.
+var rootRevision = func(root string) (repo, sha string, err error) {
+	return deskkit.VerifierRepositorySnapshot(root)
+}
+
 // queueContractVersion is the statusgen queue contract this binary composes with.
-const queueContractVersion = 1
+const queueContractVersion = verifyqueue.Version
 
 // baseLookup is one root's canonical reading, keyed <stream>/<NN>.
 type baseLookup struct {
@@ -193,7 +203,7 @@ func readBase(root string) baseLookup {
 	b := baseLookup{state: baseCanonical, rows: map[string]baseRow{}}
 	unsupported := 0
 	for _, r := range rows {
-		if r.QueueVersion != queueContractVersion || r.QueueClass == "" {
+		if !verifyqueue.Supported(r.QueueVersion, r.QueueClass) {
 			unsupported++
 			continue
 		}
@@ -258,19 +268,8 @@ func applyBase(it loopengine.Item, disp disposition, reason string, b *baseLooku
 		return dispCouldNotCheck, "canonical queue: " + why, &planBase{Class: "unclassified", Note: b.reason}
 	}
 	pb := baseOf(row)
-	if !row.QueueValid {
-		return dispCouldNotCheck, "canonical queue: unreadable — " + firstNonEmpty(row.QueueWhy, row.QueueNextAct), pb
-	}
-	switch row.QueueClass {
-	case "judgment-dispatch":
-		return disp, reason, pb
-	case "human-action":
-		if disp == dispDispatchForEvidence {
-			return disp, reason, pb
-		}
-	}
-	return dispBaseHeld, fmt.Sprintf("canonical queue: %s (%s, owner %s): %s",
-		row.QueueClass, firstNonEmpty(row.QueueBucket, "-"), firstNonEmpty(row.QueueOwner, "-"), row.QueueNextAct), pb
+	joined, why := verifyflow.Compose(disp.String(), reason, &row)
+	return dispositionOf(joined), why, pb
 }
 
 func baseOf(r baseRow) *planBase {
@@ -306,6 +305,7 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 		doc.BaseQueue = "on"
 	}
 	bases := map[string]*baseLookup{} // by root path
+	revisions := map[string]string{}  // by root path; absent = no exact revision observed
 
 	if o.multi {
 		if strings.TrimSpace(o.sha) != "" {
@@ -357,6 +357,12 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 			stop()
 			bases[r.Path] = &b
 			r.Queue, r.QueueReason = b.state, b.reason
+			// A root whose snapshot cannot be read, or whose origin is not the configured
+			// repository, carries no revision: its candidates stay could-not-check.
+			if repo, sha, err := rootRevision(r.Path); err == nil && sha != "" &&
+				(r.Repo == "" || strings.EqualFold(repo, r.Repo)) {
+				revisions[r.Path] = sha
+			}
 		}
 	}
 
@@ -420,7 +426,11 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 				return nil, deskkit.Refused(err.Error())
 			}
 			pi.Kind, pi.Prompt, pi.Authority = kindForEvidence, prompt, authEvidenceOnly
+			pi.Invocation = crossRepoInvocation(it)
 			pi.Tier = loopengine.TierLocal.String()
+			if display, changed := it.ForPlanText("verify_table"); changed || loopengine.PlanField(reason) != reason {
+				pi.textPrompt = renderEvidenceOnlyPrompt(display, loopengine.PlanField(reason))
+			}
 			doc.Counts.ForEvidence++
 		case dispDispatch:
 			prompt := renderDispatchPrompt(it, tier)
@@ -428,7 +438,11 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 				return nil, deskkit.Refused(err.Error())
 			}
 			pi.Kind, pi.Prompt, pi.Authority = kindDispatch, prompt, authFlip
+			pi.Invocation = crossRepoInvocation(it)
 			pi.Wake = payloadValue(it, "wake_reason")
+			if display, changed := it.ForPlanText("verify_table"); changed {
+				pi.textPrompt = renderDispatchPrompt(display, tier)
+			}
 			doc.Counts.Dispatchable++
 		default:
 			pi.Kind = kindBucketed
@@ -456,10 +470,24 @@ func buildPlan(v *VerifyLoop, o planOpts) (*planDoc, error) {
 			}
 		}
 	}
+	if o.baseQueue {
+		doc.CandidateObservation = observeCandidates(doc, items, bases, revisions, o.root, v.RootRepo, v.wakeNow())
+	}
 	return doc, nil
 }
 
 // --- render -----------------------------------------------------------------------------
+
+func (it planItem) forText() planItem {
+	it.ID = loopengine.PlanField(it.ID)
+	it.Repo = loopengine.PlanField(it.Repo)
+	it.Root = loopengine.PlanField(it.Root)
+	it.Reason = loopengine.PlanField(it.Reason)
+	it.Wake = loopengine.PlanField(it.Wake)
+	it.Invocation = loopengine.PlanField(it.Invocation)
+	it.Prompt = firstNonEmpty(it.textPrompt, it.Prompt)
+	return it
+}
 
 // renderPlanText prints the plan value as the text `verifyloop plan` has always printed (plus,
 // only under --base-queue, one coverage line per root that was not canonical).
@@ -467,6 +495,8 @@ func renderPlanText(p *planDoc) {
 	if p.Multi {
 		fmt.Printf("verify-desk plan: %d configured root(s) (%s)\n", p.configured, deskkit.RootsEnv)
 		for _, r := range p.Roots {
+			r.Repo, r.Path = loopengine.PlanField(r.Repo), loopengine.PlanField(r.Path)
+			r.Reason = loopengine.PlanField(r.Reason)
 			switch r.State {
 			case rootUnreadable:
 				fmt.Printf("-- root %s: could-not-check — skipped: %s\n", r.Repo, r.Reason)
@@ -481,7 +511,7 @@ func renderPlanText(p *planDoc) {
 		for _, r := range p.Roots {
 			if r.State == rootHealthy && r.Queue != baseCanonical {
 				fmt.Printf("-- canonical queue %s (%s): %s — %s\n",
-					firstNonEmpty(r.Repo, r.Path), r.Path, r.Queue, r.QueueReason)
+					loopengine.PlanField(firstNonEmpty(r.Repo, r.Path)), loopengine.PlanField(r.Path), r.Queue, loopengine.PlanField(r.QueueReason))
 			}
 		}
 	}
@@ -499,13 +529,14 @@ func renderPlanText(p *planDoc) {
 	}
 
 	for _, it := range p.Items {
+		it = it.forText()
 		switch it.Kind {
 		case kindRefused:
 			fmt.Printf("\n-- %s: REFUSED (%s) — needs a different runner\n", it.ID, it.Reason)
 		case kindTierError:
 			fmt.Printf("\n-- %s: tier error: %s\n", it.ID, it.Reason)
 		case kindDispatch:
-			fmt.Printf("\n=== DISPATCH %s (tier=%s)%s ===\n%s\n", it.ID, it.Tier, rootSuffix(it), it.Prompt)
+			fmt.Printf("\n=== DISPATCH %s (tier=%s)%s ===\n%s%s\n", it.ID, it.Tier, rootSuffix(it), invocationLine(it), it.Prompt)
 			if it.Wake != "" {
 				fmt.Printf("wake: %s\n", it.Wake)
 			}
@@ -516,14 +547,51 @@ func renderPlanText(p *planDoc) {
 		if it.Kind != kindForEvidence {
 			continue
 		}
+		it = it.forText()
 		forEvidence++
-		fmt.Printf("\n=== DISPATCH-FOR-EVIDENCE %s (tier=%s)%s — ROUTE-HUMAN: %s — %s ===\n%s\n",
-			it.ID, it.Tier, rootSuffix(it), it.Reason, evidenceOnlyMarker, it.Prompt)
+		fmt.Printf("\n=== DISPATCH-FOR-EVIDENCE %s (tier=%s)%s — ROUTE-HUMAN: %s — %s ===\n%s%s\n",
+			it.ID, it.Tier, rootSuffix(it), it.Reason, evidenceOnlyMarker, invocationLine(it), it.Prompt)
 	}
 	if forEvidence > 0 {
 		fmt.Printf("\nverify-desk plan: %d dispatch-for-evidence (Evidence rows + outcome sidecar only; flip never)\n", forEvidence)
 	}
 	printBuckets(p.Counts.Dispatchable, p.bucketed)
+}
+
+// crossRepoInvocation is the single deskdispatch command a cross-repository item is dispatched
+// with (#5999). The association pass (association.go) set the tracking side (repo, root) and the
+// deliverable side (source_repo, source_root); deskdispatch claims in the tracking repo, cuts the
+// verifier's home from the deliverable checkout, and lands Evidence and the outcome record back in
+// the tracking repo. "" for a same-repository item. The model and tier stay placeholders: the
+// dispatcher selects them, exactly as in the skill's ordinary dispatch shape.
+func crossRepoInvocation(it loopengine.Item) string {
+	source, sourceRoot := payloadValue(it, "source_repo"), payloadValue(it, "source_root")
+	tracking := payloadValue(it, "root")
+	if source == "" || sourceRoot == "" || tracking == "" || strings.TrimSpace(it.BriefPath) == "" {
+		return ""
+	}
+	return fmt.Sprintf("deskdispatch %s --kit verifier --repo %s --root %s --claim-root %s --brief %s "+
+		"--model <actual-model> --tier <selected-tier>",
+		shellWord(itemKey(it)), shellWord(source), shellWord(sourceRoot), shellWord(tracking),
+		shellWord(filepath.Join(tracking, it.BriefPath)))
+}
+
+// shellWord quotes a word for the printed command only when it needs it.
+func shellWord(w string) string {
+	if w != "" && strings.IndexFunc(w, func(r rune) bool {
+		return !(r == '/' || r == '-' || r == '_' || r == '.' || r == ':' || r == '+' || r == '@' ||
+			(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'))
+	}) < 0 {
+		return w
+	}
+	return "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+}
+
+func invocationLine(it planItem) string {
+	if it.Invocation == "" {
+		return ""
+	}
+	return "cross-repository dispatch (claims and lands in " + it.Repo + "; verifies the deliverable): " + it.Invocation + "\n"
 }
 
 func rootSuffix(it planItem) string {
@@ -541,4 +609,51 @@ func renderPlanJSON(p *planDoc) error {
 	}
 	_, err = fmt.Fprintf(os.Stdout, "%s\n", b)
 	return err
+}
+
+// observeCandidates is the collection adapter, not another classifier. It records
+// the existing overlays and canonical rows for the pure shared planner. The repair
+// lane is explicitly unknown until /51 supplies its complete discovery result.
+// A candidate's revision is its item's exact target (--sha, or a cross-repository
+// deliverable's source snapshot), else its own root's merged-main snapshot.
+func observeCandidates(doc *planDoc, items []loopengine.Item, bases map[string]*baseLookup, revisions map[string]string, root, repo string, now time.Time) *verifyflow.Observation {
+	o := &verifyflow.Observation{Schema: verifyflow.Schema, Evaluator: verifyflow.Evaluator,
+		Provenance: "verifyloop canonical queue and overlay observation", Collected: now,
+		WholeScope: doc.Multi, Requested: []string{}, Coverage: []verifyflow.Coverage{}, Candidates: []verifyflow.Candidate{}}
+	rootRepos := map[string]string{}
+	for i, r := range doc.Roots {
+		// An unresolved root is numbered by position so two never share one id.
+		id := firstNonEmpty(r.Repo, r.Path, fmt.Sprintf("unresolved-root-%d", i+1))
+		o.Requested = append(o.Requested, id)
+		rootRepos[r.Path] = id
+		state := "complete"
+		if r.State != rootHealthy || r.Queue != baseCanonical {
+			state = "unknown"
+		}
+		o.Coverage = append(o.Coverage, verifyflow.Coverage{Repository: id, Lane: verifyflow.Awaiting, State: state, Reason: r.Reason + r.QueueReason},
+			verifyflow.Coverage{Repository: id, Lane: verifyflow.Repair, State: "unknown", Reason: "Evidence repair discovery has not been collected"})
+	}
+	for i, it := range items {
+		path := firstNonEmpty(payloadValue(it, "root"), root)
+		id := firstNonEmpty(payloadValue(it, "repo"), repo, rootRepos[path])
+		c := verifyflow.Candidate{Subject: verifyflow.Subject{Repository: id, Brief: itemKey(it), Revision: firstNonEmpty(it.TargetSHA, revisions[path])},
+			Aliases: []string{it.ID}, Sources: []string{verifyflow.Awaiting}, Order: i}
+		if b := bases[path]; b != nil {
+			c.Base = b.rows[itemKey(it)]
+		}
+		// Use the outcome already computed by buildPlan. An explicit refusal or tier
+		// error is a hard hold; no second TierPolicy or mutable input read is performed.
+		for _, pi := range doc.Items {
+			if pi.ID == it.ID {
+				c.Overlay = firstNonEmpty(pi.Overlay, pi.Disposition, pi.Kind)
+				c.Reason = pi.Reason
+				break
+			}
+		}
+		o.Candidates = append(o.Candidates, c)
+	}
+	// Bind the exact collected content, including coverage. The collection time is
+	// excluded, so identical content collected twice has one revision.
+	o.Revision = verifyflow.ContentRevision(*o)
+	return o
 }

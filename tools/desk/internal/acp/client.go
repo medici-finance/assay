@@ -3,10 +3,14 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 )
 
@@ -16,12 +20,20 @@ type SessionID string
 
 // Opts configures Spawn and the negotiated ACP session.
 type Opts struct {
+	// CleanEnv supplies only Env to the child. ReadOnlyFS denies all
+	// fs/write callbacks, including those issued before the first prompt.
+	CleanEnv   bool
+	ReadOnlyFS bool
 	// Dir is the working directory of the spawned agent PROCESS itself --
 	// not the session cwd (that's the cwd argument to NewSession).
 	Dir string
 	// Env is appended to the spawned process's environment; os.Environ() is
 	// inherited first, so entries here can override individual keys.
 	Env []string
+	// Unset names variables removed from the inherited os.Environ() before Env
+	// is appended. An override in Env can only set a value, never remove one,
+	// and an empty value is not the same as an absent one for every reader.
+	Unset []string
 	// Stderr receives the agent process's stderr. Defaults to os.Stderr --
 	// spike-grade: passed straight through unattributed. A real consumer
 	// should capture and attribute it instead.
@@ -149,8 +161,10 @@ func Spawn(cmd []string, opts Opts) (*Client, error) {
 
 	c := exec.Command(cmd[0], cmd[1:]...)
 	c.Dir = opts.Dir
-	if len(opts.Env) > 0 {
-		c.Env = append(os.Environ(), opts.Env...)
+	if opts.CleanEnv {
+		c.Env = append([]string{}, opts.Env...)
+	} else if len(opts.Env) > 0 || len(opts.Unset) > 0 {
+		c.Env = append(withoutEnv(os.Environ(), opts.Unset), opts.Env...)
 	}
 	c.Stderr = opts.Stderr
 
@@ -424,7 +438,22 @@ func (cl *Client) serveFSRead(params json.RawMessage) (any, *wireError) {
 	if !cl.fsAllowed(SessionID(req.SessionID), req.Path, false) {
 		return nil, &wireError{Code: -32000, Message: fmt.Sprintf("acp: fs/read_text_file refused: %s outside policy", req.Path)}
 	}
-	data, err := os.ReadFile(req.Path)
+	var data []byte
+	var err error
+	if cl.opts.FSRoot != "" {
+		var rel string
+		rel, err = filepath.Rel(cl.opts.FSRoot, req.Path)
+		if err == nil {
+			var root *os.Root
+			root, err = os.OpenRoot(cl.opts.FSRoot)
+			if err == nil {
+				data, err = root.ReadFile(rel)
+				err = errors.Join(err, root.Close())
+			}
+		}
+	} else {
+		data, err = os.ReadFile(req.Path)
+	}
 	if err != nil {
 		return nil, &wireError{Code: -32000, Message: fmt.Sprintf("acp: read failed: %v", err)}
 	}
@@ -436,11 +465,36 @@ func (cl *Client) serveFSWrite(params json.RawMessage) (any, *wireError) {
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, &wireError{Code: -32602, Message: "acp: invalid fs/write_text_file params"}
 	}
-	if !cl.fsAllowed(SessionID(req.SessionID), req.Path, true) {
+	if cl.opts.ReadOnlyFS || !cl.fsAllowed(SessionID(req.SessionID), req.Path, true) {
 		return nil, &wireError{Code: -32000, Message: fmt.Sprintf("acp: fs/write_text_file refused: %s outside policy", req.Path)}
 	}
 	if err := os.WriteFile(req.Path, []byte(req.Content), 0o644); err != nil {
 		return nil, &wireError{Code: -32000, Message: fmt.Sprintf("acp: write failed: %v", err)}
 	}
 	return map[string]any{}, nil
+}
+
+// withoutEnv returns env with every KEY=value entry whose key is in keys removed.
+func withoutEnv(env, keys []string) []string {
+	if len(keys) == 0 {
+		return env
+	}
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		key := kv
+		if i := strings.IndexByte(kv, '='); i >= 0 {
+			key = kv[:i]
+		}
+		drop := false
+		for _, k := range keys {
+			if key == k || (runtime.GOOS == "windows" && strings.EqualFold(key, k)) {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			out = append(out, kv)
+		}
+	}
+	return out
 }

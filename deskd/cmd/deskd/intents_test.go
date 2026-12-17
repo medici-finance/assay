@@ -8,9 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/medici-finance/assay/deskd/config/intentkeys"
 	"github.com/medici-finance/assay/deskd/config/schema"
+	"github.com/medici-finance/assay/deskd/internal/adapter"
+	"github.com/medici-finance/assay/deskd/internal/answer"
+	"github.com/medici-finance/assay/deskd/internal/domain"
+	"github.com/medici-finance/assay/deskd/internal/index"
 )
 
 // TestIntentWiringFailsClosed: the signed-intent path is ON only when the
@@ -119,5 +124,73 @@ func TestPollVerifiersPerCell(t *testing.T) {
 	empty, _ := intentkeys.LoadOrEmpty(filepath.Join(t.TempDir(), "absent.yaml"))
 	if k := pollAnswerVerifiers(cfg, empty)("one").Keys("alice"); len(k) != 0 {
 		t.Fatalf("absent key file enrolled %d keys", len(k))
+	}
+}
+
+// regression: #8750
+func TestSignedAnswererForIndexedCell(t *testing.T) {
+	db, err := index.Open(filepath.Join(t.TempDir(), "items.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	cfg := &schema.File{Cells: []schema.Cell{
+		{Name: "first", Repos: []string{"example-org/one"}, AnswerAs: "alice"},
+		{Name: "second", Repos: []string{"example-org/two"}, AnswerAs: "bob"},
+	}}
+	policy := buildCellPolicy(t.Context(), cfg, nil)
+	resolve := policy.signedAnswerer(db)
+	seed := func(id domain.EscalationID, name string, cell domain.CellName) answer.Ref {
+		t.Helper()
+		repo := adapter.Repo{Owner: "example-org", Name: name}
+		raw := adapter.RawIssue{Number: 42, URL: "https://github.com/" + repo.String() + "/issues/42"}
+		item := domain.Escalation{ID: id, Cell: cell, Kind: domain.KindNeedsDecision, Provenance: domain.AgentRaised, Urgency: domain.UrgencyRoutine, Title: "Decision", FiledAt: time.Now()}
+		if err := db.UpsertOne(repo, item, raw); err != nil {
+			t.Fatal(err)
+		}
+		ref, ok := answer.ParseRef(raw.URL)
+		if !ok {
+			t.Fatal("fixture ref")
+		}
+		return ref
+	}
+	one := seed("1", "one", "first")
+	two := seed("2", "two", "second")
+	if resolve("1", one) != "alice" || resolve("2", two) != "bob" {
+		t.Fatal("wrong answerer for mixed cells")
+	}
+	if resolve("missing", one) != "" || resolve("1", two) != "" {
+		t.Fatal("unknown or changed item accepted")
+	}
+	stale := one
+	stale.Number++
+	if resolve("1", stale) != "" {
+		t.Fatal("changed issue number accepted")
+	}
+	stale = one
+	stale.URL += "/"
+	if resolve("1", stale) != "" {
+		t.Fatal("changed URL accepted")
+	}
+	cfg.Cells[0].AnswerAs = "carol"
+	if resolve("1", one) != "carol" {
+		t.Fatal("answerer was cached")
+	}
+	seed("1", "one", "second")
+	if resolve("1", one) != "" {
+		t.Fatal("stale cell accepted")
+	}
+	delete(policy.repoCell, two.Repo)
+	if resolve("2", two) != "" {
+		t.Fatal("unconfigured repository accepted")
+	}
+	cfg.Cells = cfg.Cells[:1]
+	seed("1", "one", "first")
+	if got := buildCellPolicy(t.Context(), cfg, nil).signedAnswerer(db)("1", one); got != "carol" {
+		t.Fatalf("single cell resolved %q", got)
 	}
 }

@@ -87,6 +87,16 @@ func roleCredUser(role string) string {
 	return "x-access-token"
 }
 
+// roleCredUsers are the only usernames roleCredUser returns.
+var roleCredUsers = []string{"x-access-token", "oauth2"}
+
+// roleTransportURL is the one https URL wireRoleTransport writes, after an empty reset entry,
+// into both origin URL lists.
+func roleTransportURL(host, repo string) string { return "https://" + host + ":443/" + repo + ".git" }
+
+// roleHelperKey is the host-scoped key wireRoleCredential writes the App helper under.
+func roleHelperKey(host string) string { return "credential.https://" + host + ".helper" }
+
 // originURLs is what git ITSELF resolves for origin in dir — every fetch url (push=false) or
 // every push url (push=true), url.<base>.insteadOf / pushInsteadOf applied.
 func originURLs(dir string, push bool) ([]string, error) {
@@ -126,7 +136,7 @@ func transportHost(raw string) (host string, networked bool, err error) {
 	if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
 		u, perr := url.Parse(s)
 		if perr != nil {
-			return "", true, fmt.Errorf("cannot parse the HTTP(S) origin %s", redactURL(s))
+			return "", true, fmt.Errorf("cannot parse the HTTP(S) origin %s", deskkit.RedactRemoteURL(s))
 		}
 		if strings.HasSuffix(u.Host, ":") {
 			return "", true, fmt.Errorf("an empty HTTP(S) service port is unsupported; origin left unchanged")
@@ -137,7 +147,7 @@ func transportHost(raw string) (host string, networked bool, err error) {
 	}
 	h, herr := deskkit.HostOfRemote(s)
 	if herr != nil || h == "" {
-		return "", true, fmt.Errorf("the origin URL %s names no host", redactURL(s))
+		return "", true, fmt.Errorf("the origin URL %s names no host", deskkit.RedactRemoteURL(s))
 	}
 	if deskkit.IsSSHTransport(s) && !deskkit.IsWellKnownForgeHost(h) {
 		// An SSH host is often an ALIAS (a ~/.ssh/config Host block carrying the key), which
@@ -156,28 +166,6 @@ func transportHost(raw string) (host string, networked bool, err error) {
 			"URL can reach (an SSH alias with no HostName, or a local name)", h)
 	}
 	return h, true, nil
-}
-
-// redactURL drops any userinfo from an http(s) URL before it is quoted in a message: an https
-// origin can carry a credential in it. An SSH URL's user (`git@`) is a login name, not a
-// secret, and is kept so the message names the URL git actually resolved.
-func redactURL(u string) string {
-	lower := strings.ToLower(u)
-	if !strings.HasPrefix(lower, "https://") && !strings.HasPrefix(lower, "http://") {
-		return u
-	}
-	if i := strings.Index(u, "://"); i >= 0 {
-		rest := u[i+3:]
-		slash := strings.IndexByte(rest, '/')
-		auth := rest
-		if slash >= 0 {
-			auth = rest[:slash]
-		}
-		if at := strings.LastIndexByte(auth, '@'); at >= 0 {
-			return u[:i+3] + "<redacted>@" + rest[at+1:]
-		}
-	}
-	return u
 }
 
 // transportRefusal is the ONE refusal shape for a role worktree whose App transport could not
@@ -220,7 +208,7 @@ func wireRoleTransport(target, role, repo string) (detail string, err error) {
 		for _, u := range push {
 			if deskkit.IsSSHTransport(u) {
 				return "", transportRefusal(target, role, "origin fetches over git's local transport but pushes to "+
-					redactURL(u)+" over SSH, and there is no https host to replace it with")
+					deskkit.RedactRemoteURL(u)+" over SSH, and there is no https host to replace it with")
 			}
 		}
 		if werr := wireRoleCredential(target, role, repo, roleCredUser(role)); werr != nil {
@@ -259,7 +247,7 @@ func wireRoleTransport(target, role, repo string) (detail string, err error) {
 		}
 	}()
 
-	httpsURL := "https://" + host + ":443/" + repo + ".git"
+	httpsURL := roleTransportURL(host, repo)
 	for _, key := range transportURLKeys {
 		if _, werr := runGit(target, "config", "--worktree", "--replace-all", key, ""); werr != nil {
 			return "", deskkit.Unverifiable("cannot reset the worktree-scoped "+key+" list at "+target, werr)
@@ -284,7 +272,7 @@ func wireRoleTransport(target, role, repo string) (detail string, err error) {
 		if len(got) != 1 || got[0] != httpsURL {
 			shown := make([]string, len(got))
 			for i, u := range got {
-				shown[i] = redactURL(u)
+				shown[i] = deskkit.RedactRemoteURL(u)
 			}
 			return "", transportRefusal(target, role, fmt.Sprintf(
 				"after writing a worktree-scoped %s list reset plus %s, git still resolves the %s URL(s) of "+

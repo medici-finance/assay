@@ -240,7 +240,7 @@ func parityLint(t *testing.T, evidence string) []string {
 			t.Fatal(err)
 		}
 	}
-	problems, err := statusgenLintAt(root)
+	problems, err := statusgenLintAt(root, childOptions{})
 	if err != nil {
 		t.Fatalf("statusgen --lint: %v", err)
 	}
@@ -266,7 +266,10 @@ func TestDryRunRestampsPlantedPrincipal(t *testing.T) {
 	root := rootWithFile(t, stampBrief, restampHead+planted)
 	var linted []byte
 	old := lintDiffFn
-	lintDiffFn = func(_, _ string, content []byte) ([]string, error) { linted = content; return nil, nil }
+	lintDiffFn = func(_, _ string, content []byte, options childOptions) ([]string, error) {
+		linted = content
+		return nil, nil
+	}
 	t.Cleanup(func() { lintDiffFn = old })
 	if code := run([]string{stampPublicRepo, "main", "--evidence-file", stampBrief, "--root", root, "--dry-run"}); code != deskkit.ExitOK {
 		t.Fatalf("dry-run exit = %d, want 0", code)
@@ -361,6 +364,8 @@ func TestPrincipalStampRefusesControlInAnyLine(t *testing.T) {
 		{"non-table-line-holds-table", restampHead, "\nnote\r| # | Runner |\r|---|---|\r" + other + "\n", "line 8", "U+000D"},
 		{"c1-next-line", restampHead, "| 2 | `b` | 0 | ok\u0085 | 2026-10-14 | human:operator @ abc1234 |\n", "line 7", "U+0085"},
 		{"line-from-another-section", restampHead + "\n## Notes\n\n" + crRow + "\n", crRow + "\n", "line 7", "U+000D"},
+		// regression: #4075 — the heading line that ends the section is the landing's too.
+		{"section-ending-heading", restampHead, "\n## \r| # | Runner |\r|---|---|\r" + other + "\n", "line 8", "U+000D"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

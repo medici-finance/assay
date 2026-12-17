@@ -30,8 +30,9 @@ import (
 // hunk-header lines and compared key columns. Inside one YAML document those lines can be
 // block-scalar, quoted-scalar or flow-collection content, and in a List the next item's
 // `kind:` sits at exactly the column of the previous item's `data:`; both admitted
-// decrypted Secret values the pre-fix rule refused. Ownership here is the parent mapping
-// of the parsed key node, nothing else.
+// decrypted Secret values the pre-fix rule refused. Ownership here is read from the parsed
+// node tree, nothing else: the key's own mapping when it declares a kind, else the nearest
+// enclosing mapping that does — the object of the document the key sits in (#7893).
 //
 // A text is read in every way it could be meant, and each applicable READING must prove
 // the owner independently:
@@ -82,7 +83,12 @@ import (
 // scalar); so does a ConfigMap whose new-file hunk lies inside the over-estimated reach
 // of a modification hunk just above it; and editing an EXISTING Secret (its `kind:` line
 // in a modification hunk) beside a new ConfigMap keeps the pre-fix refusal for the whole
-// diff.
+// diff. Those last two costs bind only an unindexed text. On the indexed branch-diff
+// path (ScanDiffSecrets with DiffLineIndex refs) indexedK8sFiles lifts them for a
+// COMPLETE new file: a new ConfigMap beside an edit of an existing Secret, or beside a
+// modification hunk that reaches into it, passes once the new file's own YAML proves its
+// owner. The data in the modification hunk itself is never proven by that path, so a
+// plaintext value written into the existing Secret still refuses.
 type k8sOwnerIndex struct {
 	readings []*k8sReading
 }
@@ -107,9 +113,12 @@ type k8sChunk struct {
 // k8sKeyRec is one scalar mapping key as the parser saw it.
 type k8sKeyRec struct {
 	name string
-	// otherOwner: the key's own mapping has exactly one `kind`, a plain identifier that
-	// is not Secret; no complex key could add another; and no enclosing mapping is a
-	// Secret or carries a kind the parse cannot read as a plain name.
+	// otherOwner: the key's object is provably not a Secret. That object is the key's
+	// own mapping when it carries a `kind`, else the nearest enclosing mapping that does
+	// (k8sScope): exactly one `kind`, a plain identifier that is not Secret, no complex
+	// or tagged key that could add another, and no enclosing mapping is a Secret, a typed
+	// list or carries a kind the parse cannot read as a plain name. An item of a bare List
+	// inherits nothing from the List and must declare its own kind.
 	otherOwner bool
 	// secretKind: the key is `kind` and its value is the string Secret.
 	secretKind bool
@@ -214,6 +223,67 @@ func (r *k8sReading) secretsAccounted(lines []string) bool {
 			}
 			return false
 		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// indexedK8sFiles supplies an independent ownership proof only for complete
+// new files in a Git-indexed diff (#8916). A Secret reference in another
+// file's edit cannot be part of this YAML stream. It still arms the scan,
+// including for data in fragments whose kind is outside the diff.
+// Never infer file boundaries from unindexed prose or from a range alone.
+func indexedK8sFiles(lines []string, refs []DiffLineRef) *k8sOwnerIndex {
+	idx := &k8sOwnerIndex{}
+	if len(lines) != len(refs) || k8sForeignBreak(lines) || k8sForeignEncoding(lines) {
+		return idx
+	}
+	r := &k8sReading{valid: true}
+	for h, ref := range refs {
+		if !ref.newFile || ref.Path == "" || ref.Side != "" {
+			continue
+		}
+		m := reK8sHunkRange.FindStringSubmatch(lines[h])
+		if m == nil || m[0] != lines[h] || m[1] != "0" || m[2] != "0" || m[3] != "1" {
+			continue
+		}
+		n, err := hunkCount(m[4])
+		start := h + 1
+		if err != nil || n < 1 || n > len(lines)-start {
+			continue
+		}
+		end := start + n
+		if !completeAddition(refs[start:end], ref.Path) {
+			continue
+		}
+		next := end
+		if next < len(lines) && lines[next] == `\ No newline at end of file` && refs[next].Side == "" {
+			next++
+		}
+		// The next record must end the diff or start a different file.
+		if next < len(lines) && (next != len(lines)-1 || lines[next] != "") &&
+			(refs[next].Side != "" || refs[next].Path == ref.Path || !reK8sHunkRange.MatchString(lines[next])) {
+			continue
+		}
+		// Parse the actual file bytes, with no second diff-marker stripping.
+		body := lines[start:end]
+		c := parseK8sChunk(body, 0, n)
+		single := k8sReading{chunks: []*k8sChunk{c}}
+		if !c.ok || !single.secretsAccounted(body) {
+			continue
+		}
+		c.start, c.end = start, end
+		c.keys = shiftK8sKeys(c.keys, start)
+		r.chunks = append(r.chunks, c)
+	}
+	idx.readings = append(idx.readings, r)
+	return idx
+}
+
+func completeAddition(refs []DiffLineRef, path string) bool {
+	for i, ref := range refs {
+		if ref.Path != path || ref.Side != DiffSideAdded || ref.FileLine != i+1 {
 			return false
 		}
 	}
@@ -389,7 +459,7 @@ func parseK8sChunk(lines []string, start, end int) *k8sChunk {
 			c.keys = map[int][]k8sKeyRec{}
 			return c // ok stays false: could-not-check
 		}
-		c.index(&doc, start, false)
+		c.index(&doc, start, k8sScopeNone)
 	}
 	c.parsed = true
 	if c.aliased {
@@ -400,7 +470,29 @@ func parseK8sChunk(lines []string, start, end int) *k8sChunk {
 	return c
 }
 
-func (c *k8sChunk) index(n *yaml.Node, base int, underSecret bool) {
+// k8sScope is what the enclosing objects of a node prove about its document's kind.
+type k8sScope int
+
+const (
+	// k8sScopeNone: no enclosing mapping declares a kind (a document root, or an item of
+	// a bare List, which is decoded by its own kind). Nothing is proven.
+	k8sScopeNone k8sScope = iota
+	// k8sScopeOther: the nearest enclosing kind is a plain identifier that is not Secret,
+	// and nothing between it and the document root is a Secret or unreadable.
+	k8sScopeOther
+	// k8sScopeSecret: a Secret, a typed list, or a kind the parse cannot read encloses
+	// the node. Sticky: nothing beneath it is ever proven.
+	k8sScopeSecret
+)
+
+// index files every scalar key of n. A key is otherOwner when the object it belongs to
+// is provably not a Secret, and the object is its DOCUMENT's: the nearest enclosing
+// mapping that declares a kind (#7893). A `data:` nested under a custom resource's spec
+// is that resource's setting, judged against the resource's kind, never against a Secret
+// in another document. Before #7893 only the key's immediate parent mapping could prove
+// it, so a nested settings block beside any Secret in the same text was read as Secret
+// data.
+func (c *k8sChunk) index(n *yaml.Node, base int, scope k8sScope) {
 	if n.Anchor != "" || n.Kind == yaml.AliasNode {
 		c.aliased = true
 		return
@@ -408,7 +500,7 @@ func (c *k8sChunk) index(n *yaml.Node, base int, underSecret bool) {
 	switch n.Kind {
 	case yaml.DocumentNode, yaml.SequenceNode:
 		for _, ch := range n.Content {
-			c.index(ch, base, underSecret)
+			c.index(ch, base, scope)
 		}
 	case yaml.MappingNode:
 		kinds, unsure, isSecret, own := 0, false, false, ""
@@ -440,14 +532,34 @@ func (c *k8sChunk) index(n *yaml.Node, base int, underSecret bool) {
 			}
 		}
 		proven := kinds == 1 && !unsure && own != "Secret" && reK8sKindName.MatchString(own)
-		other := proven && !underSecret
-		// What a mapping encloses is not proven unless the mapping itself is provably not
-		// a Secret: a kind the parse cannot read as a plain string may still be Secret.
 		// A typed list (SecretList, ConfigMapList, …) decodes every item as its element
-		// type whatever kind the item declares, so nothing under it is proven either. A
-		// bare List is the exception: its items are decoded each by its own kind.
+		// type whatever kind the item declares, so nothing under it is proven. A bare List
+		// is the exception: its items are decoded each by its own kind, so an item has to
+		// prove itself and inherits nothing from the List.
 		typedList := proven && own != "List" && strings.HasSuffix(own, "List")
-		enclosing := underSecret || isSecret || unsure || typedList || (kinds > 0 && !proven)
+		// The mapping's own keys belong to the mapping's object: proven by its own kind
+		// when it declares one, else by the kind of the document it sits in. Any key that
+		// might decode as another kind (unsure) leaves the mapping unproven either way.
+		other := false
+		switch {
+		case scope == k8sScopeSecret || unsure:
+		case kinds > 0:
+			other = proven
+		default:
+			other = scope == k8sScopeOther
+		}
+		// What the mapping encloses: unproven under a Secret, a typed list, or a kind the
+		// parse cannot read as a plain name; reset for the items of a bare List; otherwise
+		// the mapping's own kind, or the document's when it declares none.
+		inner := scope
+		switch {
+		case scope == k8sScopeSecret || isSecret || unsure || typedList || (kinds > 0 && !proven):
+			inner = k8sScopeSecret
+		case own == "List":
+			inner = k8sScopeNone
+		case kinds > 0:
+			inner = k8sScopeOther
+		}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
 			if k.Kind == yaml.ScalarNode {
@@ -458,9 +570,9 @@ func (c *k8sChunk) index(n *yaml.Node, base int, underSecret bool) {
 					secretKind: k.Value == "kind" && v.Kind == yaml.ScalarNode && v.Value == "Secret",
 				})
 			} else {
-				c.index(k, base, enclosing)
+				c.index(k, base, inner)
 			}
-			c.index(v, base, enclosing)
+			c.index(v, base, inner)
 		}
 	}
 }

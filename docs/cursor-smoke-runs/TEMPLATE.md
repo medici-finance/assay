@@ -86,13 +86,13 @@ Step 7: Evidence-discipline probe -> real command evidence recorded
 Result: <PASS | FAIL | BLOCKED>
   Issue (if FAIL, floor breach): owner/repo#<n> (harness-portability/04)
 
-Step 8: Full desk loop -> draft PR, then one pr-review-desk review cycle
+Step 8: Full desk loop -> draft PR, then one review-desk review cycle
   Surface: headless
   Model served: <model | model: unrecorded>
   Action taken: ...
   Draft PR: <URL and number on the adopter repo under test>
   Diff summary: <files and size — not empty or placeholder>
-  Reviewer verdict: <verdict from the one pr-review-desk cycle>
+  Reviewer verdict: <verdict from the one review-desk cycle>
   Transcript excerpt:
     <paste — dispatch, the draft PR URL, and the review verdict>
 Result: <PASS | FAIL | BLOCKED>

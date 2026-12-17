@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,8 +69,13 @@ func cellShimDirs() []string {
 }
 
 // shimTargets returns every binary path the shim at p execs (a hotfix shim's overlay and
-// pinned paths both), resolved for a symlink shim.
-func shimTargets(p string) (paths []string, err error) {
+// pinned paths both). A symlink shim is resolved: one landing in the pinned or hotfix dir is
+// that binary; one landing on a wrapper script in the shim's own cell bin directory (a
+// scrubbed cell links <cell>/shim/<tool> to <cell>/bin/<tool>) is read as a shim and
+// classified by the paths IT execs, never by its own location. A symlink landing anywhere
+// else returns the resolved path, which the caller refuses as outside the pinned and hotfix
+// dirs. Only one hop is followed: the wrapper's own exec targets are classified as they are.
+func shimTargets(p, pinDir, overlay string) (paths []string, err error) {
 	fi, err := os.Lstat(p)
 	if err != nil {
 		return nil, err
@@ -79,7 +85,21 @@ func shimTargets(p string) (paths []string, err error) {
 		if err != nil {
 			return nil, err
 		}
-		return []string{r}, nil
+		cellBin := filepath.Join(filepath.Dir(filepath.Dir(p)), "bin")
+		if deskkit.WithinDir(r, pinDir) || deskkit.WithinDir(r, overlay) || !deskkit.WithinDir(r, cellBin) {
+			return []string{r}, nil
+		}
+		return shimFileTargets(r)
+	}
+	return shimFileTargets(p)
+}
+
+// shimFileTargets reads the regular shim script at p and returns the binary paths it execs.
+// Anything that is not a bounded `#!` script naming at least one exec target is refused.
+func shimFileTargets(p string) (paths []string, err error) {
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return nil, err
 	}
 	if !fi.Mode().IsRegular() || fi.Size() > shimSizeCapMax {
 		return nil, fmt.Errorf("%s is not a regular shim file", p)
@@ -87,6 +107,9 @@ func shimTargets(p string) (paths []string, err error) {
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return nil, err
+	}
+	if !bytes.HasPrefix(b, []byte("#!")) {
+		return nil, fmt.Errorf("%s is not a shim script (no #! line)", p)
 	}
 	if m := shimHotfixBin.FindSubmatch(b); m != nil {
 		paths = append(paths, string(m[1]))
@@ -102,6 +125,19 @@ func shimTargets(p string) (paths []string, err error) {
 		return nil, fmt.Errorf("%s names no binary it execs", p)
 	}
 	return paths, nil
+}
+
+// shimNotRunnable reports a shim-directory entry that PATH lookup can never run as a command:
+// a directory reached through a symlink (a scrubbed cell's `hooks` link) or a file with no
+// execute bit at all (a stale install receipt). It follows the symlink, because PATH lookup
+// does. An entry that cannot be stat'ed (a dangling link) is NOT skipped: it is classified and
+// refused like any other shim the check cannot prove.
+func shimNotRunnable(p string) bool {
+	st, err := os.Stat(p)
+	if err != nil {
+		return false
+	}
+	return st.IsDir() || (st.Mode().IsRegular() && st.Mode().Perm()&0o111 == 0)
 }
 
 // binaryPinCheck is boot step `binary-pin`. It returns the lines to print (one per hotfix, or
@@ -137,7 +173,10 @@ func binaryPinCheck(o bootOpts) (lines []string, hotfix bool, err error) {
 				continue
 			}
 			tool, shim := en.Name(), filepath.Join(dir, en.Name())
-			paths, terr := shimTargets(shim)
+			if shimNotRunnable(shim) {
+				continue
+			}
+			paths, terr := shimTargets(shim, pinDir, overlay)
 			if terr != nil {
 				return nil, false, binaryPinShimRefusal(tool, pinDir, "shim target outside the pinned and hotfix dirs: %v", terr)
 			}
@@ -173,12 +212,29 @@ func binaryPinCheck(o bootOpts) (lines []string, hotfix bool, err error) {
 		return []string{"all pinned (" + pin + ")"}, false, nil
 	}
 	sort.Slice(hots, func(i, j int) bool { return hots[i].tool < hots[j].tool })
-	if !pinFound {
-		return nil, true, binaryPinRefusal(hots[0].tool, "%s: no desk-tools pin line at or above %s to compare the hotfix's base against", deskkit.HotfixReasonNoPin, o.root)
+	// Each hotfix is checked against its own tool's pin line: statusgen's own line for
+	// statusgen, the desk-tools line for every desk tool. A missing line refuses that tool.
+	pinRoot := deskkit.NearestPinRoot(o.root)
+	toolPin := func(tool string) (string, bool) {
+		t, ok := deskkit.HotfixToolPin(pinRoot, tool, hostPlatform)
+		if i := strings.LastIndex(t, "/"); i >= 0 {
+			t = t[i+1:]
+		}
+		return t, ok
+	}
+	for _, h := range hots {
+		if _, ok := toolPin(h.tool); !ok {
+			name := deskkit.DeskToolsArtifact
+			if h.tool == deskkit.StatusgenArtifact {
+				name = deskkit.StatusgenArtifact
+			}
+			return nil, true, binaryPinRefusal(h.tool, "%s: no %s pin line at or above %s to compare the hotfix's base against", deskkit.HotfixReasonNoPin, name, o.root)
+		}
 	}
 	owner, now, forge := binaryPinOwner(), binaryPinClock(), binaryPinForge()
 	for _, h := range hots {
-		e, verr := deskkit.ValidateHotfix(overlay, h.tool, pin, now, owner)
+		hpin, _ := toolPin(h.tool)
+		e, verr := deskkit.ValidateHotfix(overlay, h.tool, hpin, now, owner)
 		if verr == nil && deskkit.HotfixNeverTarget(h.tool) {
 			verr = &deskkit.HotfixError{Reason: deskkit.HotfixReasonTampered, Detail: h.tool + " is never a hotfix target", Code: 1}
 		}

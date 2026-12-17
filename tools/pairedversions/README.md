@@ -51,6 +51,30 @@ A **pre-release** pin is reported as a note, not a failure: a prerelease is
 published and installable, so the honest treatment is to make it visible rather
 than to fail or to stay silent.
 
+## The compatibility desk candidate
+
+`containers/k8s/components/compatibility-cellctl/candidate.json` pins the five desk
+role images of one umbrella release. The pin went stale for more than thirty releases
+because no release step moved it and nothing failed when it fell behind (#8261).
+Two more assertions cover it. The release home is the `statusgen` section's, so
+the candidate is held to the same guarded repository:
+
+| | Assertion | Why it matters |
+|---|---|---|
+| **e** | `candidate-release-images.json` is byte-for-byte the `release-images.json` its release published (its sha256 is that release's `checksums.txt` entry). `candidate.json`'s `record_sha256`, `source_revision` and five images match it. `workloads.yaml` and the example profile name every role, and only by its pinned reference. | A digest from a local build, a hand edit or a half-applied re-pin deploys an image no release published. |
+| **f** | no newer published release has gone un-pinned for more than seven days, under the same rule as (d) | Without it, a pin that is consistent but stale passes. |
+
+Once a maintainer applies the staged roll step (below), the release's post-cut roll re-pins the candidate with
+`go run . stamp-candidate --root ../.. --record release-images.json --checksums checksums.txt`.
+The stamp checks the record against `checksums.txt` and refuses a record that is
+missing a role image. It leaves a candidate already on a newer release alone and
+never touches `custody.json`. Re-pinning is not qualification.
+`stamp-candidate --paths` lists the files it may write. The roll step is staged
+as `release.yml.patch` beside this file for a maintainer to apply
+(`git apply tools/pairedversions/release.yml.patch`). Until it is applied, re-pin
+by hand with the same command, using the record and `checksums.txt` downloaded
+from the release.
+
 ## Three-state, fail-closed
 
 `checked-clean` is exit 0. A checked disagreement **and** a could-not-check are

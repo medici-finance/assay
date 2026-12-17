@@ -5,8 +5,8 @@ package main
 // explicitly selected perf profile writes one perf-v3 summary instead (statusgen/26, see the
 // section at the end of this file).
 //
-// With ASSAY_TELEMETRY exactly "1", every statusgen process that exits through exitProcess
-// appends one perf-v2 line to the same <state dir>/perf/ day files the desk tools write, so
+// With ASSAY_TELEMETRY exactly "1" and no selected profile, each process exiting through
+// exitProcess appends one perf-v2 line to the same <state dir>/perf/ day files the desk tools write, so
 // `deskperf report --tool statusgen` reads them:
 //
 //   - wall and CPU from perfrec's process-init mark to the exit, one boundary;
@@ -59,13 +59,13 @@ const perfDefaultVerb = "regen"
 // flags against the flag set main() really registers.
 var (
 	perfSubcommands = []string{
-		"version", "init", "verifyrun", "verifyclosure", "verifyflip", "mergecheck",
+		"version", "init", "verifyrun", "verifyclosure", "evidenceverdict", "verifyflip", "mergecheck",
 		"shardcheck", "phantoms", "enforcement-status", "backfill", "reconcile", "outcomes",
 		"regen", "conform", "patterns", "instance", "runtime-resource", "migrate", "brief",
 		"newbrief", "lint", "verify-gate-close", "context",
 	}
 	perfModeFlags = []string{
-		"check", "lint", "lint-audit", "instrument-audit", "record", "verify-issues",
+		"check", "lint", "lint-audit", "instrument-audit", "record", "write-and-record", "verify-issues",
 		"decision-issues", "owed-issues", "drive-issues", "watchdog", "drive-snapshot",
 		"signoff-digest", "scan-issues", "transcribe-scan", "transcribe-verdict",
 		"transcribe-scan-delta", "close-verify", "auto-flip-model", "register-links", "alarms",
@@ -175,17 +175,21 @@ func perfCountHTTP() { perfHTTPCalls.Add(1) }
 // perfSourceStamp is the ONE place the record's build stamp is read: the commit the binary was
 // built from (perfrec.Revision: the toolchain's vcs.revision). statusgen has no link-time commit
 // stamp, hence the empty one. It is never statusgenVersion: that is a release TAG, which
-// perfrec.SourceSHA's hex-only gate records as "unpinned".
+// perfrec.SourceSHA's hex-only gate records as "unpinned"; the tag has its own perf-v5 field
+// (perfBuildRecord).
 func perfSourceStamp() string { return perfrec.Revision("") }
 
 // perfBuildRecord ends the session and builds this process's record; ok is false when the
-// switch is off.
+// switch is off. A release build's record also names its release tag (perf-v5): the tag is
+// statusgenVersion, kept only when it has a release tag's shape (perfrec.WithRelease), so a dev
+// build or a free-text stamp writes the unchanged perf-v2 line.
 func perfBuildRecord(exit int) (perfrec.Record, bool) {
 	if perfSession == nil {
 		return perfrec.Record{}, false
 	}
 	perfSession.Add(perfrec.CounterHTTP, perfHTTPCalls.Load())
-	return perfSession.Finish(perfToolName, perfVerb(os.Args[1:]), perfrec.RoleNone, exit, perfSourceStamp()), true
+	rec := perfSession.Finish(perfToolName, perfVerb(os.Args[1:]), perfrec.RoleNone, exit, perfSourceStamp())
+	return perfrec.WithRelease(rec, statusgenVersion), true
 }
 
 // recordPerf appends this process's perf line when ASSAY_TELEMETRY=1: the perf-v3 summary when

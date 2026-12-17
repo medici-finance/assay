@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 // The container bracket (desktools-v2/71). Every test here runs on fixtures:
@@ -29,6 +31,7 @@ type containerFixture struct {
 	receipt             string // the bracket receipt the container reads
 	witness             string // where the container writes its witness
 	log                 string
+	tracking            string // a cross-repository fixture's tracking checkout, "" otherwise
 }
 
 // newContainerFixture builds the home, its brief (one Verify row that touches
@@ -135,6 +138,15 @@ func (fx containerFixture) writeReceiptRunner(t *testing.T, check, runner string
 	}
 	if runner != "" {
 		runner = "," + runner
+	}
+	if fx.tracking != "" {
+		// A cross-repository receipt records the tracking tree the open step
+		// bound, as the open step does.
+		trackingTree, err := homeTreeDigest(fx.tracking)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner += `,"tracking_tree":"` + trackingTree + `"`
 	}
 	putFile(t, fx.receipt, `{"check":`+check+`,"tree":"`+tree+`","opened":"`+fixtureOpened+`"`+runner+"}\n")
 }
@@ -322,6 +334,42 @@ func TestContainerNetnsReceipt(t *testing.T) {
 	}
 }
 
+// regression: #8847
+func TestOpenBracketNewReceipt(t *testing.T) {
+	fx := newContainerFixture(t)
+	t.Setenv("DESK_LOOP", "")
+	putFile(t, fx.check, validCheck)
+	if res, diag := captureVerifyrun(t, fx.openArgs()); res.code != verifyrunExitPass {
+		t.Fatalf("open: exit %d stderr %q", res.code, diag)
+	}
+	if _, _, _, err := readBracketReceipt(fx.receipt, fx.home, fx.brief); err != nil {
+		t.Fatalf("fresh receipt: %v", err)
+	}
+	link := fx.receipt + ".link"
+	if err := os.Symlink(fx.receipt, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, out string }{
+		{"existing", fx.receipt},
+		{"linked", link},
+		{"missing parent", filepath.Join(filepath.Dir(fx.receipt), "missing", "receipt.json")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Make a repeated write observable even when two opens share a timestamp.
+			const original = "previous receipt\n"
+			putFile(t, fx.receipt, original)
+			var stdout, stderr strings.Builder
+			code := runOpenBracket(fx.home, fx.brief, tc.out, "", &stdout, &stderr)
+			if code != verifyrunExitCouldNot || stdout.Len() != 0 || !strings.Contains(stderr.String(), tc.out) {
+				t.Errorf("want refusal naming %s, got exit %d stdout %q stderr %q", tc.out, code, stdout.String(), stderr.String())
+			}
+			if getFile(t, fx.receipt) != original {
+				t.Error("previous receipt changed")
+			}
+		})
+	}
+}
+
 // regression: #4071
 // TestCloseBracket: the open step writes a receipt only on an admitted home;
 // the close step appends one Admission-Bracket line only when the host check
@@ -441,6 +489,34 @@ func TestCloseBracket(t *testing.T) {
 	putFile(t, fx.check, validCheck)
 	putFile(t, fx.witness, witness)
 	t.Setenv("FAKE_DD_EXIT", "0")
+	t.Run("host Kubernetes observation", func(t *testing.T) {
+		const flag = "--kubernetes-observation"
+		observation := "sha256:" + strings.Repeat("7", 64)
+		if res, stderr := captureVerifyrun(t, []string{"--bracket-digest", "--witness", fx.witness, flag, observation}); res.code == verifyrunExitPass || !strings.Contains(stderr, "requires --close-bracket") {
+			t.Fatalf("accepted or misdiagnosed an observation outside close: %s", stderr)
+		}
+		for _, bad := range []string{"", "sha256:short", observation + "\nextra"} {
+			if res, _ := captureVerifyrun(t, append(closeArgs, flag, bad)); res.code == verifyrunExitPass || getFile(t, fx.witness) != witness {
+				t.Fatalf("invalid observation %q changed or accepted the witness", bad)
+			}
+		}
+		planted := "Kubernetes-Observation: " + observation + "\n" + witness
+		putFile(t, fx.witness, planted)
+		if res, _ := captureVerifyrun(t, closeArgs); res.code == verifyrunExitPass || getFile(t, fx.witness) != planted {
+			t.Fatal("accepted a container-supplied observation")
+		}
+		putFile(t, fx.witness, witness)
+		if res, stderr := captureVerifyrun(t, append(closeArgs, flag, observation)); res.code != verifyrunExitPass {
+			t.Fatalf("close with observation: %s", stderr)
+		}
+		closed := getFile(t, fx.witness)
+		if !strings.Contains(closed, "Kubernetes-Observation: "+observation+"\nAdmission-Bracket: ") {
+			t.Fatalf("observation not sealed before the bracket: %s", closed)
+		}
+		verbLines(t, closed, verifyrunExitPass)
+		verbLines(t, strings.Replace(closed, observation, "sha256:"+strings.Repeat("6", 64), 1), verifyrunExitFail)
+		putFile(t, fx.witness, witness)
+	})
 	preClose := digestOf(t, witness)
 	if err := os.Chmod(fx.witness, 0o640); err != nil {
 		t.Fatal(err)
@@ -492,7 +568,7 @@ func TestCloseBracket(t *testing.T) {
 	// layout, and sees every other byte of the span.
 	lines := strings.Split(witness, "\n")
 	row := lines[2]
-	if witnessRunnerColumn(lines[0]) != 5 || len(splitRowEscaped(row)) < 6 {
+	if witnessRunnerColumn(lines[0]) != 5 || len(briefdoc.SplitRowEscaped(row)) < 6 {
 		t.Fatalf("fixture row is not a witness row: %q", row)
 	}
 	withRow := func(r string) string {
@@ -538,7 +614,7 @@ func TestCloseBracket(t *testing.T) {
 			t.Fatalf("%s is not the exact stamp form but was removed from the digest", ann)
 		}
 	}
-	cells := splitRowEscaped(row)
+	cells := briefdoc.SplitRowEscaped(row)
 	for name, col := range map[string]int{"Command": 1, "Result": 2, "Date": 4} {
 		v := strings.TrimSpace(cells[col])
 		edited := strings.Replace(row, "| "+v+" |", "| "+v+"X |", 1)
@@ -561,7 +637,7 @@ func TestCloseBracket(t *testing.T) {
 	if len(out) != 2 || !strings.HasPrefix(out[0], fmt.Sprintf("bracket=L%d header=L3 ", n+2)) || !strings.HasPrefix(out[1], fmt.Sprintf("bracket=L%d header=L%d ", h2+n-1, h2)) {
 		t.Fatalf("two bracketed tables: %q", out)
 	}
-	cells0 := splitRowEscaped(row)
+	cells0 := briefdoc.SplitRowEscaped(row)
 	res0 := strings.TrimSpace(cells0[2])
 	editedTwo := strings.Replace(two, "| "+res0+" |", "| "+res0+"X |", 1)
 	out = verbLines(t, editedTwo, verifyrunExitFail)
@@ -655,7 +731,7 @@ func TestCloseBracket(t *testing.T) {
 	// in the Runner cell outside the digest.
 	cmd := strings.TrimSpace(cells[1])
 	escRow := strings.Replace(row, "| "+cmd+" |", "| "+cmd+` \| cat |`, 1)
-	if escRow == row || len(splitRowEscaped(escRow)) != len(splitRowEscaped(row)) {
+	if escRow == row || len(briefdoc.SplitRowEscaped(escRow)) != len(briefdoc.SplitRowEscaped(row)) {
 		t.Fatalf("fixture: could not put an escaped pipe in the Command cell: %q", escRow)
 	}
 	if digestOf(t, withRow(escRow)) != digestOf(t, withRow(stamp(escRow, "(on-behalf-of human:someone)"))) {

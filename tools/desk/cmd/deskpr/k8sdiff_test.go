@@ -99,3 +99,51 @@ func TestBranchDiffK8sSecretOwnership(t *testing.T) {
 		})
 	}
 }
+
+// A grep in another file's context cannot change who owns a complete
+// new manifest's settings. A separate placeholder Secret arms the whole diff.
+// regression: #8916
+func TestBranchDiffK8sFileProof(t *testing.T) {
+	template := strings.Join(gitNewFile("template.yaml", "kind: Secret\nstringData:\n  example: ${EXAMPLE}\n"), "\n") + "\n"
+	edit := template + "diff --git a/brief.md b/brief.md\n--- a/brief.md\n+++ b/brief.md\n@@ -6,2 +6,2 @@\n grep 'kind: Secret'\n-old\n+new\n"
+	file := func(body string) string {
+		return strings.Join(gitNewFile("store.yaml", body), "\n") + "\n"
+	}
+	store := file("kind: ObjectStore\nspec:\n  configuration:\n    data:\n      encryption: AES256\n")
+	secret := file("kind: Secret\ndata:\n  example: YWJj\n")
+	partial := "diff --git a/existing.yaml b/existing.yaml\n--- a/existing.yaml\n+++ b/existing.yaml\n@@ -9,2 +9,2 @@\n data:\n-  example: YWJj\n+  example: ZGVm\n"
+	for _, tc := range []struct {
+		name, diff string
+		refuse     bool
+	}{
+		{"edit first", edit + store, false},
+		{"manifest first", store + edit, false},
+		{"ConfigMap beside edit", edit + file("kind: ConfigMap\ndata:\n  mode: daily\n"), false},
+		{"no final newline", store + "\\ No newline at end of file\n" + edit, false},
+		{"Secret first", secret + edit, true},
+		{"Secret last", edit + secret, true},
+		{"partial edit lacking its own kind", edit + store + partial, true},
+		{"ambiguous owner", edit + file("data:\n  example: YWJj\n"), true},
+		{"later Secret document", edit + file("kind: ObjectStore\ndata:\n  mode: daily\n---\nkind: Secret\nstringData:\n  example: sample\n"), true},
+		{"missing new-file provenance", edit + strings.Replace(store, "--- /dev/null", "--- a/store.yaml", 1), true},
+		{"unaccounted extra line", edit + store + "+  tail: extra\n", true},
+		{"modified index", edit + strings.Replace(store, "new file mode 100644", "old mode 100644", 1), true},
+		{"truncated file", edit + strings.Replace(store, "+1,5", "+1,6", 1), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, refs := deskkit.DiffLineIndex(tc.diff)
+			err := deskkit.ScanDiffSecrets("branch", []byte(raw), refs)
+			if (err != nil) != tc.refuse || (err != nil && !strings.Contains(err.Error(), "DECRYPTED Kubernetes Secret")) {
+				t.Fatalf("want refusal=%v, got %v", tc.refuse, err)
+			}
+		})
+	}
+	raw, refs := deskkit.DiffLineIndex(edit + store)
+	if deskkit.ScanSurfaceSecrets("body", []byte(raw)) == nil {
+		t.Fatal("unindexed prose must not acquire file provenance")
+	}
+	refs[len(refs)-2].FileLine = 0
+	if deskkit.ScanDiffSecrets("branch", []byte(raw), refs) == nil {
+		t.Fatal("unplaced file content must not prove an owner")
+	}
+}

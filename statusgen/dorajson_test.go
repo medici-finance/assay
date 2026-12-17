@@ -286,6 +286,74 @@ func TestCFRFindingWindowBoundaries(t *testing.T) {
 	}
 }
 
+// groupedCFR runs the grouped core over one completed item in each named stream
+// plus the given findings, so a group's numerator is exactly the findings counted
+// for it, and returns each group's change_failure_rate metric.
+func groupedCFR(t *testing.T, findings []Finding, names ...string) map[string]DoraMetric {
+	t.Helper()
+	since, until, now := djWindow(t)
+	in := doraInputs{Since: since, Until: until, Now: now}
+	var streams []*Stream
+	for _, name := range names {
+		streams = append(streams, &Stream{Name: name})
+		in.History = append(in.History, doneEntry(name+"/01", "2026-08-05T00:00:00Z"))
+	}
+	out := map[string]DoraMetric{}
+	for _, g := range computeDoraGrouped(in, streams, findings, "stream").Groups {
+		out[g.Key] = g.Metrics[doraChangeFail]
+	}
+	return out
+}
+
+// A group's numerator is windowed like its denominator: a finding still open but
+// recorded before the window does not count against the group.
+//
+// regression: #3864
+func TestCFRGroupOldOpenExcluded(t *testing.T) {
+	cf := groupedCFR(t, []Finding{
+		{ID: "F-01", Date: "2026-07-15", Affects: []string{"a"}, Resolved: false},
+	}, "a")
+	if got := cf["a"].Value; got != "0% (proxy)" {
+		t.Errorf("group a change_failure_rate = %q, want %q (0 in-window findings / 1 completed)", got, "0% (proxy)")
+	}
+}
+
+// A resolved in-window finding still counts, and counts for every group it
+// affects.
+//
+// regression: #3864
+func TestCFRGroupResolvedCounts(t *testing.T) {
+	cf := groupedCFR(t, []Finding{
+		{ID: "F-01", Date: "2026-08-10", Affects: []string{"a", "b/01"}, Resolved: true},
+	}, "a", "b")
+	for _, k := range []string{"a", "b"} {
+		if got := cf[k].Value; got != "100% (proxy)" {
+			t.Errorf("group %s change_failure_rate = %q, want %q (1 resolved in-window finding / 1 completed)", k, got, "100% (proxy)")
+		}
+	}
+}
+
+// The grouped core holds the same [since, until) window as the emitter.
+//
+// regression: #3864
+func TestCFRGroupWindowBounds(t *testing.T) {
+	for _, tc := range []struct {
+		date string
+		want string
+	}{
+		{"2026-07-31", "0% (proxy)"},   // the day before since
+		{"2026-08-01", "100% (proxy)"}, // since itself: inclusive
+		{"2026-08-31", "100% (proxy)"}, // the last day inside the window
+		{"2026-09-01", "0% (proxy)"},   // until itself: exclusive
+		{"", "0% (proxy)"},             // undated: cannot be placed, never counted
+	} {
+		cf := groupedCFR(t, []Finding{{ID: "F-01", Date: tc.date, Affects: []string{"a"}}}, "a")
+		if got := cf["a"].Value; got != tc.want {
+			t.Errorf("finding dated %q: change_failure_rate = %q, want %q", tc.date, got, tc.want)
+		}
+	}
+}
+
 func TestChangeFailureRateCountsReversions(t *testing.T) {
 	since, until, now := djWindow(t)
 	history := []HistoryEntry{

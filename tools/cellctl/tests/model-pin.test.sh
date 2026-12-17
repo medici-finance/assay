@@ -22,7 +22,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The binary under test. $CELLCTL lets the SAME suite run against either implementation
 # (the bash oracle, the default, or the Go port) — desk-containers/10.
 CELLCTL="${CELLCTL:-$HERE/../testdata/cellctl-shell-oracle.sh}"; [[ "$CELLCTL" == /* ]] || CELLCTL="$PWD/$CELLCTL"
-T="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cellctl-model.XXXXXX")" && pwd -P)"
+# Fail closed before the EXIT trap: on bash 3.2 `cd ""` succeeds, so a failed mktemp
+# must never leave T at the caller's directory for the trap to delete (#6161).
+made="$(mktemp -d "${TMPDIR:-/tmp}/cellctl-model.XXXXXX")" || exit 1
+[ -n "$made" ] && [ -d "$made" ] || exit 1
+T="$(cd "$made" && pwd -P)" || exit 1
+[ -n "$T" ] || exit 1
 trap 'rm -rf "$T"' EXIT
 fails=0
 assert(){ if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }
@@ -147,7 +152,7 @@ if grep -q 'models reset' <<<"$probe"; then
   echo "[models reset: cheap-default reset]"
   grep -v '^DESK_MODEL_worker_desk=' "$CELL/cell.env" > "$CELL/cell.env.tmp"; mv "$CELL/cell.env.tmp" "$CELL/cell.env"
   "$CELLCTL" set house-cell worker-desk --model fable --default >/dev/null 2>&1       # recorded DEFAULT
-  "$CELLCTL" set house-cell pr-review-desk --model fable >/dev/null 2>&1               # plain set: EXPLICIT
+  "$CELLCTL" set house-cell review-desk --model fable >/dev/null 2>&1               # plain set: EXPLICIT
   assert "set records the pin record next to cell.env" '[[ -f "$CELL/model-pins.json" ]]'
   sed -i.bak 's/"at": "[^"]*"/"at": "2020-01-01T00:00:00Z"/' "$CELL/model-pins.json"; rm -f "$CELL/model-pins.json.bak"
   out="$(DRY_RUN=1 "$CELLCTL" desk house-cell worker-desk 2>&1)" && rc=0 || rc=$?
@@ -155,7 +160,7 @@ if grep -q 'models reset' <<<"$probe"; then
   assert "a dry run leaves cell.env alone" 'grep -qx "DESK_MODEL_worker_desk=fable" "$CELL/cell.env"'
   out="$(DRY_RUN=0 "$CELLCTL" models reset house-cell 2>&1)" && rc=0 || rc=$?
   assert "reset repins the aged DEFAULT pin" '[[ $rc -eq 0 ]] && grep -q "worker-desk: fable -> sonnet" <<<"$out" && grep -qx "DESK_MODEL_worker_desk=sonnet" "$CELL/cell.env"'
-  assert "reset leaves the EXPLICIT pin verbatim" 'grep -qx "DESK_MODEL_pr_review_desk=fable" "$CELL/cell.env" && ! grep -q "pr-review-desk" <<<"$out"'
+  assert "reset leaves the EXPLICIT pin verbatim" 'grep -qx "DESK_MODEL_review_desk=fable" "$CELL/cell.env" && ! grep -q "review-desk" <<<"$out"'
 fi
 
 echo

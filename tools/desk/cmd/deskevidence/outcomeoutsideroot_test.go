@@ -21,14 +21,18 @@ import (
 // outside-the-home rule BEFORE any mint, forge resolution, admission or forge read; an
 // absolute path outside the home proceeds to admission and lands.
 func TestOutcomeRecordOutsideRoot(t *testing.T) {
-	const rec = `{"brief":"x/01","ts":"2026-10-06T00:00:00Z","verdict":"verify-fail","digest":"0123456789abcdef"}`
+	const rec = `{"brief":"x/01","ts":"2026-10-06T00:00:00Z","outcome":"verified","digest":"0123456789abcdef"}`
 
 	type probe struct{ mints, forges, admissions int }
 	arm := func(t *testing.T) (*fakeForge, *probe, string, *bytes.Buffer) {
 		t.Helper()
 		f, errBuf := setupFake(t)
 		p := &probe{}
-		mintTokenFn = func(string) error { p.mints++; ghToken = fakeVerifierToken; return nil }
+		mintTokenFn = func(string) (deskkit.RoleCredential, error) {
+			p.mints++
+			ghToken = fakeVerifierToken
+			return deskkit.RoleCredential{Token: ghToken, Resolution: deskkit.ForgeResolution{Kind: deskkit.ForgeGitHub}}, nil
+		}
 		oldForge := forgeForFn
 		forgeForFn = func(owner, name string) (deskkit.Forge, deskkit.ForgeRepo, error) {
 			p.forges++
@@ -98,8 +102,8 @@ func TestOutcomeRecordOutsideRoot(t *testing.T) {
 		if code != deskkit.ExitOK {
 			t.Fatalf("exit = %d, want 0: %s", code, errBuf)
 		}
-		if p.admissions != 1 {
-			t.Fatalf("admission ran %d time(s), want exactly 1", p.admissions)
+		if p.admissions != 2 {
+			t.Fatalf("admission ran %d time(s), want exactly 2 (preparation, then the write window's re-check)", p.admissions)
 		}
 		if f.putCalls != 1 {
 			t.Fatalf("landing made %d write(s), want 1", f.putCalls)

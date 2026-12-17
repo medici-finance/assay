@@ -108,7 +108,7 @@ func scrubbedRunCmd() *cobra.Command {
 			}
 			c := loadCell(a[0])
 			role, harness, model, session, wt, provider := a[1], a[2], a[3], a[4], a[5], a[6]
-			if c.Kind != "scrubbed" || harness != "claude" || !valueIn(role, c.Roles) || !valueIn(role, knownRoles) || filepath.Clean(wt) != filepath.Join(c.Dir, "worktrees", role) {
+			if c.Kind != "scrubbed" || harness != "claude" || !valueIn(role, c.Roles) || !valueIn(role, knownRoles) || filepath.Clean(wt) != roleStatePath(filepath.Join(c.Dir, "worktrees"), role) {
 				return fmt.Errorf("invalid scrubbed-run context")
 			}
 			if role == "the-desk" {
@@ -122,7 +122,16 @@ func scrubbedRunCmd() *cobra.Command {
 			// This entrypoint belongs to the same launched agent, not a new tool
 			// invocation. Reuse the validated metadata from the outer env -i.
 			env.Pairs = deskkit.PerfContextEnv(env.Pairs, perfrec.ResolveContext(perfrec.ContextInput{}), false)
-			runForeground(harnessArgv(harness, role, model, session, wt), scrubbedProviderEnv(env.Pairs, p, model), wt)
+			scope, err := c.scrubbedRoleScope(wt)
+			if err != nil {
+				return fmt.Errorf("scrubbed provider launch refused: %w", err)
+			}
+			wt = scope.Worktree
+			argv, err := scope.Command(harnessArgv(harness, role, model, session, wt))
+			if err != nil {
+				return fmt.Errorf("scrubbed provider launch refused: %w", err)
+			}
+			runForeground(argv, scrubbedProviderEnv(env.Pairs, p, model), wt)
 			return nil
 		}}
 }

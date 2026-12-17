@@ -52,8 +52,8 @@
     {
       "name": "the record index is built for --lint only (write/check/record runs print closed rows one by one)",
       "file": "main.go",
-      "old": "\t{\n\t\tgrandfathered, baseOK := closedAtBase(root, streams)\n",
-      "new": "\tif mode == \"lint\" {\n\t\tgrandfathered, baseOK := closedAtBase(root, streams)\n"
+      "old": "\tactiveRecordIndex = recordIndexFor(root, streams, lintRecordBase)\n",
+      "new": "\tif mode == \"lint\" {\n\t\tactiveRecordIndex = recordIndexFor(root, streams, lintRecordBase)\n\t}\n"
     },
     {
       "name": "non-lint modes print notices unchanged again (the pre-fix emitLintNotices)",

@@ -19,10 +19,8 @@
 // the previous "fix" for this class was workers stating close intent and nobody executing,
 // which is how #1439 sat stated-but-unclosed from 2026-08-09.
 //
-// IDENTITY: `set` shells to `gh` under the caller's AMBIENT credential — the worker App
-// token a worker-desk session has already minted, or the human's gh login. This tool gates
-// WHETHER and WHERE (allowed repos, closed vocabulary, evidence required), never WHO on
-// that verb; it mints no token for it.
+// IDENTITY: `set` uses the session-role App for its preflight read, just like
+// `read`. It writes only on GitHub through the caller's existing gh identity.
 //
 // The two READ verbs are both on the forge seam. `sweep` reads the repo's open changes
 // through the RESOLVED forge (ListOpenChanges) rather than `gh pr list` (#1123): the forge
@@ -36,7 +34,7 @@
 // no usable ambient `gh` identity — shelling to `gh` there produced a bare `HTTP 401:
 // Requires authentication` that read as a target disagreement rather than an identity
 // gap. `read` mints its OWN session-role App installation token (DESK_LOOP-selected,
-// worker by default) via desktoken and reaches the forge through the resolved
+// worker by default) read in process (deskkit.WriteVerbRoleCredential, #5457) and reaches the forge through the resolved
 // deskkit.Forge under that App's custody, via REST — never `gh`, and with no ambient
 // fallback (see forge.go).
 //
@@ -69,11 +67,11 @@ VERDICTS (closed vocabulary):
 Advisory comments and unfinished work alone require no disposition write.
 Waiting-on-input is represented by its hold label, not a terminal verdict.
 
-set    — writes the label AND the marker comment, in that order. Idempotent: an identical
-         record already present is a no-op (exit 0), so re-running on every pass is free.
+set    — requires the same session-role App read as read, then uses gh to write the label
+         and marker on GitHub. An identical, complete record is a no-op (exit 0).
          It never closes the PR — that is deskclose's human-authorized act.
 
-read   — the FULL record for one PR (label + marker comment), for deskclose.
+read   — label and latest visible marker from a roster-matched account, for deskclose.
 
 sweep  — the CHEAP read the orphan sweep runs before dispatch: one bounded forge read per
          repo, labels only, through the forge that SERVES the repo (GitHub pull requests,

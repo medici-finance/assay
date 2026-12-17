@@ -5,7 +5,7 @@ description: >-
   reviewer finding addressed. Use when asked to "shepherd PR #N", "shepherd PRs 651, 649",
   "get PR #N unstuck / over the line", "work the findings on PR #N", "resume the stale PR",
   or in discovery mode "shepherd the stale PRs / fanout and shepherd stale PRs". Not for
-  authoring new work (that's a brief + fresh branch) and not for reviewing (pr-review-desk)
+  authoring new work (that's a brief + fresh branch) and not for reviewing (review-desk)
   — this is the worker-side rescue-and-drive role for a PR someone else may have abandoned.
 ---
 
@@ -36,7 +36,7 @@ Before touching the branch, verify no other session or worker owns it:
   `tools/dispatch-claim.sh`; `deskdispatch` prefers `deskclaim-ref` when it is on PATH and falls
   back to that script when the resolved root carries it, and the two speak the same wire
   protocol, so either one's `show` answers this question. Hand either tool your own role's token
-  (`--token-file "$(desktoken worker)"` for the binary, `GH_TOKEN` set on the script's own
+  (`--token-file "$(desktoken --no-rotate worker --repo <owner/name>)"` for the binary, `GH_TOKEN` set on the script's own
   command, never exported — desk-shell.md §Forge CLI as the role) —
   neither reads anything but the credential it is given.
   Run BOTH reads: the tool acquires and lists in the `refs/dispatch/*` namespace, while the
@@ -69,12 +69,15 @@ Work in your **own worktree** (`capability:isolate-workspace`), never the shared
 
 > **Every `gh` call carries this role's `GH_TOKEN`, reads included.** When no desk verb covers a forge call, run it only through the recipe in [§Forge CLI as the role](../../references/desk-shell.md#forge-cli-as-the-role), never a hand-typed shortcut. That recipe takes the role from `$DESK_LOOP`, mints it with `desktoken`, scopes the token to that one command without exporting it, and stops before `gh` unless the mint exited 0 and the token file holds a non-whitespace token. A bare `gh` call runs as the host's stored login, which is usually a human's, so a desk never runs one, not even for a read.
 
+Read the numeric PR number into `pr` from structured output. Use the
+[ref helper](../../references/desk-shell.md#ref-arguments) to validate it and run
+`deskgit fetch --as worker --pr "$pr"`. Stop on any failure.
+
 ```bash
-git fetch origin <branch>:<branch>            # branch may not exist locally yet
-git worktree add ../pr-<N> <branch>           # or check the PR out inside your own worktree
-git -C ../pr-<N> fetch origin
-git -C ../pr-<N> checkout -- STATUS.md 2>/dev/null || true   # discard generated churn first
-git -C ../pr-<N> merge origin/main            # merge, NEVER rebase — force-push is denied
+desk_ref_argument pr "$pr" &&
+deskgit fetch --as worker &&
+git worktree add -b "resume-$pr" "../pr-$pr" "refs/heads/pr$pr" &&
+git -C "../pr-$pr" merge refs/remotes/origin/main
 ```
 
 - **The generated board is single-writer (main's CI)** — never hand-merge `STATUS.md`; discard
@@ -85,31 +88,22 @@ git -C ../pr-<N> merge origin/main            # merge, NEVER rebase — force-pu
   conflict-resolving merge edits the PR's own files, so the review desk will RE-REVIEW it. A
   clean keep-current merge changes none of the PR's files and needs no re-review.
 
-### The head branch is checked out somewhere else — resume by refspec, never by force
+### Resume by PR number
 
-Another worktree may already hold `<head-branch>`, or you may be resuming a PR whose branch is
-not yours. Do not fight the lock, do not delete the other worktree, and do not rebase. Cut a
-detached resume branch **from the remote head** and push back to the PR's own ref:
+Make and test the changes, then commit locally. Set `repo` to the verified
+owner/repository and `body` to the reply file. Publish from the verified worktree.
 
 ```bash
-git fetch origin
-git checkout -B resume-<N> refs/remotes/origin/<head-branch>
-# ... commits ...
-git push origin HEAD:<head-branch>
+deskpr update --pr "$pr" || exit 1
+deskreply "$repo" "$pr" --body-file "$body" || exit 1
 ```
 
-Spell the base `refs/remotes/origin/<head-branch>` in full: git resolves `refs/heads/` ahead of
-`refs/remotes/`, so in a checkout that has ever acquired a local branch of that literal name the
-bare form silently starts you on the stale local copy and every push carries the deficit.
-
-**Know the cost before you take this shape.** With HEAD on `resume-<N>` rather than on
-`<head-branch>`, the branch precondition the desk write verbs check no longer holds, and
-`deskpr` / `deskreply` **refuse** — they re-verify their preconditions in-tool and refuse on any
-state they cannot positively verify. That refusal is a *predictable consequence of a shape this
-skill mandates*, and it is the one place a shepherd is authorized to fall back to the forge CLI
-directly (`gh pr comment <N> --body-file <file>`). Say so in the comment. It is **not** a
-licence to route around a refusal you did not cause: any other guard, hook or permission BLOCK
-is a STOP signal — quote it and escalate (§5).
+Stop on any refusal or unverifiable step. Preserve the diagnostic and escalate
+before attempting another write. The update checks the head repository and lineage and publishes to the PR's own branch.
+Keep the forge branch name out of shell text. If the local resume branch or worktree
+already exists, check that it is yours and contains the fetched PR head before resuming.
+Never reset another checkout or force a push. A guard or permission refusal is a stop
+signal. Quote it and escalate (§5).
 
 ### Do not fabricate an empty merge on a transient DIRTY
 
@@ -134,11 +128,11 @@ purpose is to move the head.
 Say it is red and what you are doing about it — never "waiting for review".
 
 ```bash
-gh pr view <N> --json state,mergeable,reviews,statusCheckRollup   # the watch probe
-gh run view <run-id> --log-failed                                  # read the failure
+deskboard change <owner/repo> <N> [expected-head] --json
+deskrun log <owner/repo> <run-id>
 ```
 
-Reproduce the failing job's command locally in your worktree, fix, push unprompted.
+Use the failed check’s `runId` for the log. External statuses may supply only a URL. An empty or partial check read leaves CI unconfirmed. Reproduce the failing job's command locally in your worktree, fix, push unprompted.
 **"Unrelated flake" needs evidence**: the failure names only files or jobs your diff never
 touched AND it reproduces on main, or it matches a flake the project already tracks — post that
 evidence on the PR, link the tracked flake, and re-run the failed jobs once. Reproduces
@@ -159,9 +153,11 @@ this file whether or not the check has run against it yet.
 **Check what the PR actually owes before you write a fragment for it.** A documentation-only or
 Evidence-only PR owes none — a fragment added on top of one is a code changelog entry describing a
 change that is not in the diff — and some repos' changelog checks classify such a PR themselves and go
-green with no label at all. Where the check does NOT classify it and the branch is genuinely
-documentation-only, the move is to ASK the maintainer for `changelog:skip` and say so on the PR. It is
-never a fragment to invent, and never a label to apply yourself.
+green with no label at all. If that check still needs a waiver for a documentation-only or
+Evidence PR, the maintainer owns it. Check the PR for an existing request or decision.
+When an ask is due, give the maintainer the PR link and the reason once. For other
+non-notable PRs, route the waiver to the role named in project policy. The shepherd
+checks the resulting status and never applies its own waiver.
 
 **Carve-out — when the fix IS the removal of a security control, the red check is NOT yours
 (gate: human).** If the only way to turn a red check green is to delete, disable, or weaken a
@@ -205,8 +201,7 @@ ruling. The same treatment applies to evidence PRs, not only implementation bran
 
 ## 4. Reviewer findings — fix, or dispute with evidence; all of them
 
-Read every review by the reviewer App (`gh pr view <N> --json reviews`, plus the line comments
-via `gh api repos/<owner>/<repo>/pulls/<N>/comments`). For each finding:
+Read the reviewer App’s formal submissions in `deskboard change`. Follow the review permalink for inline findings, including an empty submission body. The change view declares its inline-discussion coverage. On GitHub the role-authenticated `gh api --paginate repos/<owner>/<repo>/pulls/<N>/comments` also reads the inline comments. For each finding:
 
 - **Agree** → fix it in a follow-up commit. Never force-push over reviewed history.
 - **Dispute** → reply with evidence (file:line, command output) via
@@ -227,9 +222,7 @@ cannot post each other's body.
 A shepherd once reported the reviewer App as APPROVED at head, with a plausible timestamp and a
 "supersedes CHANGES_REQUESTED" narrative, for a review that did not exist; the true state was
 CHANGES_REQUESTED with findings still open. When you report to the desk — or in your final report —
-what a review says, quote the review `id` and the verbatim
-`gh api repos/<owner>/<repo>/pulls/<N>/reviews` line it came from, so the reader can re-run that
-read before acting. **You never recommend a ready-flip** (that is the desk's call, §5), and "I
+what a review says, cite its submission ID or provider permalink and quote the verbatim source line. Match its commit to the observed head in `deskboard change`. A missing ID, link or commit stays unknown. The role-scoped `deskread reviews --change owner/repo#N` also carries the submission ID, permalink and original body when supplied. **You never recommend a ready-flip** (that is the desk's call, §5), and "I
 expected an APPROVED but cannot see one" is reported as exactly that — `could-not-check` — never
 converted into "APPROVED, and here is why the tools disagree". An instrument-anomaly claim ("the
 CLI shows the wrong state", "the review is invisible here") needs a reproduction command or it is
@@ -248,15 +241,23 @@ discarded; it must never be the explanation for a verdict you cannot show.
   NEW PR.
 - **Git push policy (ONE policy, role-keyed):** MERGE IS ALWAYS the driver's, and nobody triggers
   workflows or runs mutating cluster commands without their go. **Branch push + draft PR is
-  standing-authorized for every desk/loop** — the worker loop (`git push -u origin <branch>` +
-  `gh pr create --draft`). **The verify desk lands its own work**: its Evidence + status flips commit
-  straight to `main` as the project directs — no push-go is needed there and none should be waited
-  for. Any `main` push not covered by a standing authorization is gated on the driver's explicit go;
-  committing local work is always fine. A guard/hook-BLOCKED push is a STOP signal — never route the
-  same write through another tool. Each desk's own grants and denials (what it may flip, file, close,
-  or land) stay in its skill, directly below this block.
+  standing-authorized for every desk/loop** — the worker loop uses `deskpr create`.
+  **The verify desk lands verdicts through the project's verdict-transcription lane** where the
+  project has armed it — a signed verdict issue that a workflow lands on `main`, never a session
+  push; where the lane is not armed it lands per its own skill's §Landing. Those two routes need
+  no push-go and none should be waited for; a break-glass `main` write in a project where the
+  lane is armed is NOT one of them: it is for when the lane is down, and it waits for the
+  driver's go. Any `main` push not covered by a standing authorization is
+  gated on the driver's explicit go; committing local work is always fine. A guard/hook-BLOCKED
+  push is a STOP signal — never route the same write through another tool. Each desk's own
+  grants and denials (what it may flip, file, close, or land) stay in its skill, directly below
+  this block.
 - No attribution lines anywhere: no `Co-Authored-By`, no "Generated with …" in commits, PRs, issues,
-  or comments.
+  or comments. If a push is refused over an attribution trailer your harness added, not you (on
+  Cursor the host setting `attribution.attributeCommitsToAgent`, and `attribution.attributePRsToAgent`
+  for PR footers; both default to true), STOP: never rewrite history or re-commit to strip it, and
+  never push by another route. Report the setting and the refusal line; the host's operator sets
+  it to false.
 - **Reversibility test — default-forward on anything a human-held gate still catches:** before
   parking an item on the driver, ask ONE question: *is a wrong guess here caught by a gate the
   driver still controls — a draft PR awaiting merge, a filed issue awaiting close, a flip CI or a

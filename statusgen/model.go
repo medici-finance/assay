@@ -4,6 +4,8 @@ import (
 	"github.com/medici-finance/assay/deskcore/issueflow"
 	"time"
 
+	"github.com/medici-finance/assay/statusgen/evaluation"
+	"github.com/medici-finance/assay/statusgen/readercaps"
 	"github.com/medici-finance/assay/statusgen/streamview"
 )
 
@@ -23,7 +25,7 @@ type Stream struct {
 	Status string // active | paused | parked | done
 	// Spec is the optional `spec:` frontmatter key — the repo-relative scoping doc
 	// this stream was scaffolded FROM (attention-budget/04). An active stream must
-	// cite one whose §8.1 header is `**Status:** approved` (the `stream-source`
+	// cite one whose §8.1 header is approved or routed (the `stream-source`
 	// lint); a parked stream may cite a `draft`. "" when absent.
 	Spec     string
 	Priority string // P0 | P1 | P2
@@ -93,6 +95,22 @@ type Stream struct {
 	// into completed work still resolves (loadArchivedStreams). false for every
 	// active stream.
 	Archived bool
+	// MilestoneOptIn is true when the README's top-level reader-requirements
+	// envelope names the milestone-v1 schema (spec/milestone-v1.md, stream
+	// opt-in); MilestoneOptInErr is set when that envelope is unreadable. A
+	// legacy stream has neither, and its milestones/ directory is never read.
+	// MilestoneReqs is that envelope, assessed against this reader's
+	// advertisement before any record is read.
+	MilestoneOptIn    bool
+	MilestoneOptInErr error
+	MilestoneReqs     readercaps.Requirements
+	// Milestones is the milestone-v1 plan for an active stream that opted in or
+	// whose envelope is unreadable (coverage unknown) (milestones.go); nil for
+	// every legacy, non-opted-in or archived stream.
+	Milestones *MilestonePlan
+	// MilestoneReadiness is the canonical post-scan result, including coverage
+	// gaps and required parked work; it grants no dispatch admission.
+	MilestoneReadiness *evaluation.ReadinessResult
 }
 
 type Brief struct {
@@ -140,6 +158,9 @@ type Brief struct {
 	// NEVER a hold: an unsatisfied or could-not-check feathers: edge is
 	// reported as a NOTICE only (verdict eligible-with-notice).
 	Feathers []GraphEdge
+	// Handoffs are the producer's `handoffs:` entries (graph-execution/45),
+	// wired from BriefFile for the eligibility evaluator; nil without the key.
+	Handoffs []BriefHandoff
 	// Value is the optional brief-v1 `value:` field — low | med | high, "" when
 	// absent (treated as med). A Next-up score input:
 	// the explicit worth of a brief, separate from priority and staleness.
@@ -245,6 +266,14 @@ type Brief struct {
 	// Neither is cleared by reconciling, so the board names each apart
 	// (NextUp.PhantomFlip) with its own fix.
 	PhantomFlip phantomFlipState
+	// RecordOwed is set by applyRecordOwed (recordowed.go), NOT from frontmatter,
+	// on a todo|in-progress row a merged PR delivered but the reconcile holds:
+	// writing it to implemented would add a lint PROBLEM (§4.4 design record,
+	// §4.5 decision issue or ruling). It names the delivery PR, what is missing
+	// and the next act with its owner. Read by eligibleBase (nextup.go) as an
+	// eligibility exclusion and rendered as "delivered, record owed"; NEVER a
+	// score input, and nothing writes the row from it (#8008).
+	RecordOwed *recordOwed
 	// WithdrawnDate, WithdrawnReason and SupersededBy are the brief-v3
 	// `withdrawn-date:` / `withdrawn-reason:` / `superseded-by:` frontmatter keys,
 	// wired from BriefFile by checkBriefFiles (withdrawn.go). They describe a

@@ -328,12 +328,13 @@ The spec is one JSON object. Fields not listed here are ignored.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `test` | yes | The suite command, run with `sh -c`. After the mutant builds, a non-zero test exit means `CAUGHT`; a timeout is also `CAUGHT` and is marked on that mutant's line. It may use pipes and `&&`. |
-| `build` | no | Optional build command. When set, it runs before the suite for every mutation, whatever the file. If omitted, a `.go` mutation is checked with `go test -vet=off -c` for its package, carrying the leading `NAME=value` environment assignments and the build flags (`-tags`, `-race`, `-gcflags` and the like) from `test`; test-run flags such as `-run`, `-count` and `-timeout` are dropped. It compiles without executing tests or package initializers. A `test` that is not a plain `go test` command, or that carries a flag `muhar` does not know (or `-C`), uses the mutated package alone, with no flags; set `build` when that needs extra tags or a broader build. A build failure is `COULD_NOT_MUTATE`, and the suite is not run. Non-Go mutations have no automatic build step. |
+| `test` | yes | The suite command, run with `sh -c`. After the mutant builds, an ordinary non-zero test exit means `CAUGHT`; a directly observed Unix termination/resource-signal death (`SIGKILL`, `SIGTERM`, `SIGINT`, `SIGHUP`, `SIGXCPU`, `SIGXFSZ`) is non-definitive (see Verdicts); a timeout is also `CAUGHT` and is marked on that mutant's line. It may use pipes and `&&`. |
+| `build` | no | Optional build command. When set, it runs before the suite for every mutation, whatever the file. If omitted, a `.go` mutation is checked with `go test -vet=off -c` for its package, carrying the leading `NAME=value` environment assignments and the build flags (`-tags`, `-race`, `-gcflags` and the like) from `test`; test-run flags such as `-run`, `-count` and `-timeout` are dropped. It compiles without executing tests or package initializers. A `test` that is not a plain `go test` command, or that carries a flag `muhar` does not know (or `-C`), uses the mutated package alone, with no flags; set `build` when that needs extra tags or a broader build. A `test` of exactly `cd <dir> && go test …` builds in `<dir>`, the directory the suite runs in, when `<dir>` is a plain relative path the shell resolves by joining it to `root`: it does not start with `-` (the shell reads `cd -`, `cd --` and `cd -L` as the previous directory, the home directory or an option), and when the environment sets a non-empty `CDPATH` its first component is `.` or `..` (write `cd ./sub`, not `cd sub`). `<dir>` must also exist and lie, symlinks resolved, inside the git checkout that encloses `root`. **Following it needs a git checkout:** with no `.git` at or above `root`, as in a source archive or export, the bound is `root` itself, so a `cd` out of `root` is not followed and a mutant in another module fails to build (for the control, `HARNESS BROKEN`); run from a clone, or `git init` at the export root. The build runs in `<dir>` with its symlinks resolved, the same path the containment check approved, so a symlink changed during the run cannot move it outside the checkout; the mutant's package is still named relative to `<dir>` as the suite names it, so a package directory that is a symlink keeps its place in the module. Any other `cd` form, or a longer compound, is not followed, and the build runs from `root`. A build failure is `COULD_NOT_MUTATE`, and the suite is not run. Non-Go mutations have no automatic build step. |
 | `timeout` | no | Object with `multiplier` (default `5`), `floor` (default `20s`) and optional `baseline` limit (default `30m`). The pristine suite must finish within `baseline`. The per-mutation limit is `max(floor, measured baseline × multiplier)`, and each phase of a mutation gets all of it: the build, the suite, and with `schemata` the schema run and any classic fallback. No phase runs on what an earlier one left over. A suite killed at the limit is `CAUGHT`, flagged `TIMEOUT` on its line, because it had the whole limit and did not terminate. A build timeout is `COULD_NOT_MUTATE`. A positive control caught only by a timeout makes the run `HARNESS BROKEN`: the control must turn the suite red, and a suite that asserts nothing still times out when it is slow enough. |
 | `control` | yes | A mutation object (below) the suite **must** catch. `control.name` and `control.old` must be non-empty, or `muhar` exits 1 before running anything. |
 | `mutations` | no | An array of mutation objects, run in order. An empty or missing array is allowed: the run checks the baseline and the control, then reports `Totals: 0 caught, …`. |
 | `root` | no | The directory that relative `file` paths resolve against and that the test command runs in. If it is empty, both use the directory `muhar` was started in. A relative `root` is resolved from that directory too, not from the spec file's location. |
+| `select` | no | Object with `always`, a list of top-level test names added to every narrowed run. It is read only under `-select`. List only tests that can catch a mutation without executing the mutated function, such as a test that reads source text or a golden file. Leave it empty when no such test exists. Never use it to put the broad suite back. See [Coverage selection](#coverage-selection--select). |
 
 A mutation object:
 
@@ -344,25 +345,35 @@ A mutation object:
 | `old` | The exact text to replace, byte for byte, including whitespace. In JSON, write a tab as `\t` and a newline as `\n`. Only the **first** occurrence in the file is replaced, so make `old` long enough to be unique. |
 | `new` | The replacement text. It must differ from `old`. |
 
-A mutation becomes `COULD_NOT_MUTATE`, and the suite is not run for it, when:
+A mutation becomes `COULD_NOT_MUTATE` when:
 `old` is empty, `old` equals `new`, `old` is not in the file, the file cannot be
 read, stat'ed or written, or the bytes read back from disk after writing are
 not the intended mutant. It also applies when the mutated Go package cannot be
-built. When the control fails any of these checks, the whole run is
-`HARNESS BROKEN`.
+built, or when the direct command child is killed by a termination or
+resource signal (`SIGKILL`, `SIGTERM`, `SIGINT`, `SIGHUP`, `SIGXCPU`,
+`SIGXFSZ`; Unix only). That rule holds for every run, with or without the host
+budget or `-state`. A fault signal such as `SIGABRT` or `SIGSEGV` is an
+ordinary test failure, so a crashing mutant is `CAUGHT`. The observation does
+not reach through wrappers: if a shell or `go test` turns a signaled
+descendant into an ordinary non-zero exit, it is still `CAUGHT`. When the control fails any of these checks, the
+whole run is `HARNESS BROKEN`.
 
 After each mutation the original bytes are written back, whatever the verdict.
-(One exception: see [Interrupting a run](#interrupting-a-run).)
+(Uncatchable kills cannot run restoration; see [Interrupting a run](#interrupting-a-run).)
 
 ## Flags
 
 ```
   -j int
-    	mutations in flight at once (1 = sequential, in place; 0 = one per CPU, capped at 2 to bound peak memory) (default 1)
+    mutations in flight at once (1 = sequential, in place; 0 = one per CPU, capped at 2 to bound peak memory)
+  -select
+    run each mutation against only the tests that execute the mutated function (plus the spec's select.always list); opt-in
   -shard string
-    	run only this invocation's share of the spec: "i/n" (0-based shard i of n; the n shards partition the spec's mutations). Baseline + control still run in full per shard.
+    run only this invocation's share of the spec: "i/n" (0-based shard i of n; the n shards partition the spec's mutations). Baseline + control still run in full per shard.
   -spec string
-    	path to the mutation spec JSON
+    `path` to the mutation spec JSON (required)
+  -state string
+    caller-owned resumable JSONL state path
 ```
 
 `-spec` is required.
@@ -414,6 +425,71 @@ After each mutation the original bytes are written back, whatever the verdict.
 If a worker's copy cannot be made, the run is `HARNESS BROKEN` (exit 2). It
 never falls back to sharing one tree.
 
+### Sharing a host budget
+
+The budget is opt-in. Set **both** `MUHAR_LEASE_DIR` (an existing absolute
+shared directory) and `MUHAR_TOTAL_SLOTS` (a positive integer) in every
+participating process. For example, after an operator creates a suitable
+private shared directory that other local users cannot modify:
+
+```sh
+MUHAR_LEASE_DIR=/path/to/shared-muhar-leases MUHAR_TOTAL_SLOTS=2 muhar -j 0 -spec mutations.json
+```
+
+The directory and existing slot files are trusted operator inputs. The current
+implementation follows slot symlinks and does not enforce directory ownership,
+permissions, regular-file type or a maximum total. It has no `O_NOFOLLOW`
+hardening; do not use a directory writable by untrusted local users.
+Independent roles on the same host must use the same directory and total.
+Both unset preserves the existing worker scheduling. Partial, empty, non-positive,
+unreadable or invalid configuration refuses before the baseline. There is no
+implicit directory, total or change to existing cells. A requested worker pool
+larger than the total is clamped and echoed on stderr; the harness still caps
+workers at the mutation count and uses one worker without isolated workspaces.
+**A total of one changes a requested `-j 0` or `-j N > 1` into an in-place
+run**, because the clamp precedes workspace selection. Commit or stash first,
+use separate checkouts for independent runs, and check `git diff` after
+interruption. Reads outside a lease are not isolated from another run planting
+a mutant in the same checkout. No mutation is dropped, reordered or sharded
+to fit capacity.
+
+One OS-backed exclusive slot lock admits each independently progressing
+worker before its own schemata setup or mutation build. Workspace preparation,
+first schemata setup, baseline and control acquire and release their own slot.
+Selection runs between the baseline and control leases: its discovery,
+coverage builds, coverage tests and pristine-set proofs each acquire their own
+slot. A worker never holds one slot while waiting for another. Workers poll
+nonblocking locks, and a waiting worker stops when the shared mutation queue
+is drained. Empty slot files are harmless: a file's existence proves no holder.
+
+Stderr distinguishes `waiting for a host slot` from command execution and
+reports `queue-wait=...` when admitted or when the queue drains. Baseline
+measurement and build/test deadlines start after admission; queue time cannot
+become a mutation timeout or a `CAUGHT` result. Admission errors and directly
+observed termination/resource signal deaths (listed under `COULD_NOT_MUTATE`
+above) stay nondefinitive; preflight admission failure
+discards the run. A descendant failure translated by a wrapper into an
+ordinary non-zero exit remains subject to ordinary verdict classification.
+
+Locks release on completion, harness failure and catchable SIGINT/SIGTERM.
+The signal handler kills tracked suite, build and discovery process groups
+before ordinary source, workspace and cache cleanup unwinds. Unix kills the
+whole group; Windows retains its existing top-process-only kill limitation.
+**SIGKILL and OOM kills cannot run cleanup:** OS lock descriptors close, but
+suite process groups may continue leaseless until they exit. During that
+interval the configured total can be exceeded. Lease descriptors are not
+inherited by suite children. Stop or wait for those orphan suites before
+starting replacement work. Do not delete live slot files: replacing an inode
+can admit two owners of the same slot. For recovery, stop the affected run,
+inspect its suites, repair directory permissions/configuration, then retry;
+never switch directories to evade a held lease.
+
+Containers are covered only when they explicitly share this same lock
+filesystem and compatible OS locking semantics with all participating runs.
+Separate container filesystems are **could-not-check** for a host-wide bound.
+The budget limits muhar workers, not the internal process count or CPU usage
+of an arbitrary suite command or unrelated Go work.
+
 ### Splitting one spec across machines (`-shard`)
 
 `-shard i/n` runs only the mutations whose position in the spec (counting from
@@ -435,6 +511,161 @@ Totals: 1 caught, 0 NOT CAUGHT, 0 could-not-mutate.
 
 You are responsible for running all `n` shards. `i` must satisfy `0 <= i < n`
 and `n >= 1`; anything else (`3/3`, `-1/3`, `0/0`, `a/3`, `0 / 3`) exits 1.
+
+### Coverage selection (`-select`)
+
+`-select` runs each mutant against only the tests that executed the mutated
+function on pristine source, plus the spec's `select.always` list. The test
+command must be a plain `go test` that selection can model. It may carry `-run`
+and `-skip`, each once and each a top-level pattern. A test the spec's `-skip`
+matches is never listed, attributed or run alone, and every narrowed command
+keeps that `-skip` unchanged. Any other flag that selection does not model is
+refused. A mutation that cannot be attributed runs the full command, and
+stderr says so with `full suite (`. Examples are a mutation in a non-Go file,
+outside any function body, or one that adds or removes a declaration.
+
+**Parity comes before adoption.** Selection can report `CAUGHT` for a mutant
+the full command lets survive. This happens when a test it drops sets or
+clears shared state that a selected test reads (see the package comment in
+`selection.go`). Before a gate relies on `-select`, run the classic sweep and
+the selected sweep of that gate's spec on one revision. Strip each `CAUGHT`
+and `NOT_CAUGHT` line's trailing timeout or error suffix and diff the two
+lists. Adopt only when the per-mutant verdicts are identical and both lanes
+report the gate's exact totals. Equal totals are not enough. Keep the classic
+sweep standing beside the selected one, because selection never replaces it.
+
+**Re-run parity whenever any of these changes:**
+
+- the suite: a test added, removed, renamed or reordered, or a change to
+  shared fixtures, package variables or caches that tests read;
+- the spec: its `test` command, its mutations, its control or
+  `select.always`;
+- the selector: `selection.go`, or the go toolchain's coverage or
+  `-test.list` behaviour.
+
+A parity run vouches only for the suite and spec as they stood on that
+revision.
+
+**Parity record for `cmd/deskwt/prune-mutations.json` (2026-11-28, revision
+`05b554492543`).** Both `-j 2` lanes, each run with a `muhar` built from that
+revision, report `Totals: 55 caught, 0 NOT CAUGHT, 0 could-not-mutate.` and
+their per-mutant verdict diff is empty. All 9 mutated files are instrumented,
+and no narrowed set is red on pristine source. `select.always` is empty,
+because the selected lane catches every mutant without it. 50 mutants run
+narrowed, between 4 and 154 of the 196 listed tests. 5 mutants sit outside any
+function body and run the full command. Run side by side on one host, the two
+lanes took about the same wall time, 32 and 33 minutes.
+
+The selected lane is not adopted for this manifest. Classic stays its lane: the
+prune brief's mutation Verify row runs it without `-select`. Ruling: https://github.com/medici-finance/assay/issues/7874#issuecomment-7296879463
+
+The record was taken before the manifest gained its empty `select` block. That
+block is inert: an absent `select` and an empty `always` list both leave the
+selector with no always-run names, so the block does not change what the
+record vouches for.
+
+`selection.go` also changed after that revision, in one refusal message only.
+The message is printed when `select.always` names a test the suite does not
+list, and now names the spec's `-skip` as well as its `-run`. With an empty
+`always` list it is never printed. By the re-run rule above, the record still
+vouches only for `05b554492543`.
+
+## Build modes
+
+`muhar` has three ways to execute a mutant's suite:
+
+- **classic.** This is the default and the only mode a shipped build uses.
+  It checks that the mutant compiles (see `build` under [Spec reference](#spec-reference)),
+  then runs the spec's `test` command.
+- **schemata.** This mode is opt-in through the spec's `"schemata": true`.
+  Each worker builds the eligible mutants once, and a run selects one mutant
+  at a time. Only a red schemata run is taken as a verdict; every other
+  mutant runs the classic path.
+- **direct.** This mode is internal, and no flag or spec field selects it. A
+  build sets `main.buildMode=direct` at link time
+  (`go build -ldflags=-X=main.buildMode=direct`); the benchmark below does
+  this. Direct runs one `go test -c` per mutant for every package the suite
+  names. It then runs each test binary in its own package directory, in a
+  fresh process, with `-test.count=1` and the suite's `-run`, `-skip`, `-v`,
+  `-short`, `-failfast` and `-timeout`.
+
+Direct reports the classic verdict, and it never turns a build error or an
+infrastructure error into `CAUGHT`:
+
+- When the one-shot compile fails, the classic build step decides the
+  verdict. If the mutated package does not compile, the mutant is
+  `COULD_NOT_MUTATE`. If it compiles, the failure is one the spec's own
+  `go test` also fails on, such as a vet finding or a dependent package
+  broken by the mutant. Classic reports that as `CAUGHT`, so direct does too.
+- A compile that times out or cannot run is an error, which makes the mutant
+  `COULD_NOT_MUTATE` and a broken baseline `HARNESS BROKEN`.
+- A mutant whose file lies outside the suite's packages, and every non-Go
+  mutant, keeps the classic build step.
+
+Direct keeps the classic path for anything it cannot model. It prints
+`muhar: build mode direct unavailable (<reason>)` to stderr when it falls back.
+The reasons are:
+
+- a `test` that is not a plain `go test` the `-select` parser accepts, such as
+  a pipe, a leading `cd`, environment assignments or another flag;
+- `-count` other than 1;
+- a spec `build` command, `-select`, schemata or a non-empty `GOFLAGS`;
+- a test package with a `TestMain`;
+- a test that reads files or source from disk, or that starts subprocesses;
+- two test packages with the same base name.
+
+`TestDirectParity` and `TestDirectUnsupported` pin these rules.
+
+**Measurements (2026-12-01).** Each line below is one run of
+`go test ./cmd/muhar -run '^$' -bench '^BenchmarkMutationBuildModes$' -benchtime 1x`
+from `tools/desk`. The toolchain was go1.27.4 on darwin/arm64, and the host
+class was a 16-core Apple-silicon laptop with 128 GiB of memory, running
+other work. The workload is the committed fixture in `buildmode_test.go`: a
+two-package module whose mutated package links `net/http`, `crypto/tls`,
+`go/types`, `encoding/json` and `text/template` into its test binary. It has
+1 control and 8 mutations, runs at `-j 1` from a fresh copy and a fresh
+`muhar` process per mode, and its suite is `go test -count=1 ./...`.
+
+Each mode printed `mode-eligibility: <mode>=eligible`. Every mode reported
+`Totals: 5 caught, 2 NOT CAUGHT, 1 could-not-mutate.` with no timeouts, and
+both direct and schemata had per-mutant verdicts identical to classic. Wall
+time is in seconds; CPU is the user and system time of `muhar` and every
+process it waited for.
+
+| Run | classic wall / CPU / peak RSS | direct wall / CPU / peak RSS | schemata wall / CPU / peak RSS | direct wall vs classic |
+|---|---|---|---|---|
+| 1 | 22.7 s / 61.2 s / 272 MB | 20.5 s / 58.4 s / 302 MB | 20.6 s / 61.7 s / 286 MB | 9.8% lower |
+| 2 | 25.7 s / 61.7 s / 264 MB | 19.7 s / 56.9 s / 303 MB | 21.4 s / 61.1 s / 286 MB | 23.3% lower |
+| 3 | 20.2 s / 60.0 s / 273 MB | 19.9 s / 57.0 s / 293 MB | 23.5 s / 62.9 s / 290 MB | 1.6% lower |
+
+Over the three runs, direct's mean wall time was 12.4% lower than classic's
+(20.0 s against 22.9 s), and only one run passed 20%. Direct used about 5%
+less CPU and about 10% more peak memory. Schemata was not faster than classic
+on this fixture. Parity held, but the wall-time gain did not meet the 20% bar
+across repeated runs, so classic stays the default:
+
+build-mode default: classic, decided on 2026-12-01 against the recorded measurements
+
+**Limitations, and what adoption still needs.**
+
+- The parity evidence covers the committed fixtures only. Before any real
+  manifest uses direct or schemata (the prune manifest included), it needs
+  its own classic-versus-mode run on one revision. That run must show
+  identical per-mutant verdicts, the manifest's exact totals and no extra
+  timeout or `COULD_NOT_MUTATE` outcomes, as for `-select` above.
+- The file-reading and subprocess checks are textual screens over test files.
+  They refuse conservatively and do not prove a test is free of file or
+  process use.
+- Direct observes a termination-signal death of the test binary itself. In
+  classic, `go test` stands between `muhar` and the binary, so the same death
+  surfaces as an ordinary failure. In this one case the modes can differ:
+  direct reports `COULD_NOT_MUTATE` where classic reports `CAUGHT`.
+- Direct runs the test binaries one after another under one per-mutation
+  limit, where `go test` runs packages in parallel. A suite with many slow
+  packages can therefore time out under direct when it would not under
+  classic.
+- The one-shot compile counts as test time, not build time, in `-state`
+  records.
 
 ## Output
 
@@ -459,9 +690,9 @@ report is only the two `HARNESS BROKEN` lines.
 
 | Verdict | Means | What to do |
 |---|---|---|
-| `CAUGHT` | The mutation was proven on disk and its test command exited non-zero, or ran for the whole per-mutation limit without finishing. A timeout is marked on the per-mutant line. | Nothing: the behaviour is tested, or the mutant did not terminate within its measured bound. |
+| `CAUGHT` | The mutation was proven on disk and its test command exited ordinarily with non-zero status (including a wrapper translating a descendant failure), or ran for the whole per-mutation limit without finishing. A timeout is marked on the per-mutant line. | Nothing: the behaviour is tested, or the mutant did not terminate within its measured bound. |
 | `NOT_CAUGHT` | The mutation was proven on disk and the test command exited 0. | A real finding. Add a test that fails with this edit in place, then re-run. |
-| `COULD_NOT_MUTATE` | The edit could not be planted or proven, or the mutated Go package could not be built, so the suite did not judge it. The reason is printed on the line. | Fix the spec or source. This is **not** a pass: that behaviour was not checked. |
+| `COULD_NOT_MUTATE` | The edit could not be planted or proven, the mutated Go package could not be built, or the direct command child was killed by a termination or resource signal (`SIGKILL`, `SIGTERM`, `SIGINT`, `SIGHUP`, `SIGXCPU`, `SIGXFSZ`; Unix; every run, with or without budgeting or `-state`). Fault signals such as `SIGSEGV` stay ordinary failures. Descendant signal deaths translated to ordinary exits are not detected here. The reason is printed on the line. | Fix the spec or source. This is **not** a pass: that behaviour was not checked. |
 | `HARNESS BROKEN` | The baseline was red or timed out, the control could not be planted, built or caught, or a `-j` copy could not be made. | Fix the suite, the control or the environment. Ignore everything else about this run. |
 
 ## Exit codes
@@ -481,6 +712,11 @@ a flag error prints nothing to stdout. (Tracked as
 [#2646](https://github.com/medici-finance/assay/issues/2646).)
 
 ## Using muhar as a CI gate
+
+With `-state`, the state file is trusted verdict input. Never restore it from a
+cache or artifact writable by an untrusted branch. Keep it in a private,
+caller-owned directory. Its identity digest detects incompatible inputs; it does
+not authenticate the observations stored in the file.
 
 Exit 0 only says the instrument worked, so a gate has to check the totals line
 too. This is the pattern this repository's own workflows use:
@@ -512,27 +748,110 @@ from `tools/desk` with no `root`, so their `file` paths are relative to
   [Parallel runs](#parallel-runs--j)), the mutations are written into your own
   tree and restored after each one. Commit or stash your work first, so `git status` after a run shows
   anything left behind.
-- `muhar` makes no network calls and writes nothing outside the tree under test
-  and its temporary directories. Whatever your test command does is up to the
-  test command.
+- `muhar` makes no network calls. It writes to the tree under test, its
+  temporary directories and, when opted in, the explicit shared lease
+  directory. Whatever your test command does is up to the test command.
 - **A spec is code.** Its `test` field runs with `sh -c` with `muhar`'s
   environment. Treat a `mutations.json` like a script. In CI, do not run a
   spec from an untrusted fork's pull request in a job that has secrets.
 
 ### Interrupting a run
 
-When `muhar` receives SIGINT or SIGTERM, it kills every suite and build command
-it has running (on Unix each runs in its own process group, so the whole group
-goes, children included; on Windows only the top process is killed), deletes its temporary build cache and exits `130`. With `-j 1`, a mutation that is in place at that
-moment is **not** restored: the mutant stays in your working tree. After
-interrupting a sequential run, check `git status` (or `git diff`) and restore
-the file. The same applies to a run with one mutation or none, whatever `-j`
-says, because that run is in place too (see
-[Parallel runs](#parallel-runs--j)). Otherwise, with `-j` > 1 the mutants live
-in the temporary copies, so your tree is not touched. The copies themselves
-(`muhar-<n>-*` directories under the system temporary directory) are left
-behind; delete them. (Tracked as
-[#2646](https://github.com/medici-finance/assay/issues/2646).)
+When `muhar` receives SIGINT or SIGTERM, it kills every tracked suite, build
+and discovery command (Unix process groups, children included; Windows only
+the top process), then unwinds source restoration, temporary workspaces,
+coverage output, the build cache and host leases before returning `130`.
+Check `git diff` after an interrupted in-place run, especially if the storage
+could not accept restoration. SIGKILL/OOM cannot unwind source restoration or
+temporary-directory cleanup; inspect the source and orphan suites before
+retrying. During this unwind the first signal handler has already returned,
+but signal notification remains registered until the sweep returns: further
+SIGINT/SIGTERM signals are absorbed. A wedged cleanup may require SIGKILL,
+which cuts cleanup short and has the limits described above. The host-budget
+section describes the lock-descriptor limit.
+With `-state`, the state lock is released during the same unwind. A completed
+state record remains available to a later invocation; an interrupted mutation
+has no reusable record.
+
+### Resuming and measuring a sweep (`-state PATH`)
+
+Pass an operator-owned path for this run, outside the tree under test and outside
+any disposable per-run directory:
+
+```sh
+muhar -spec mutations.json -state "$RUN_STATE_DIR/shipping.jsonl"
+# After SIGINT/SIGTERM, repeat the same command and path.
+```
+
+The state file is trusted verdict input: never resume from an untrusted branch's
+cache or artifact. The opened descriptor must be a regular file; on Unix an
+existing group- or world-writable file is refused. Windows access control remains
+the caller's responsibility.
+
+There is no manifest state path or shared default. The caller owns retention,
+permissions and removal; separate specs, shards, modes or changed inputs need
+separate paths. One invocation holds a nonblocking exclusive file lock through
+the existing cross-platform desk lock adapter. A second writer refuses before
+writing or running a command. Do not replace or remove a locked state file.
+
+The version 1 format is UTF-8 JSONL: a `header` record contains `schema` and a
+SHA-256 `identity`; each `phases` record measures this invocation's pristine
+`baseline_ns` and positive `control_ns` wall durations, plus control `build_ns`,
+`test_ns` and `selection`. Every completed mutation appends a `mutation` record
+with its original zero-based spec `index`, literal `verdict`, `complete`,
+`build_ns`, `test_ns`, `selection`, optional `error`, and `timeout` classification
+(`build` or `test`; absent means no timeout). Test timeouts also retain `limit_ns`
+so a resumed report preserves their exact reason. Durations are nanoseconds;
+selection describes the full command, selected Go arguments, uncovered skip,
+schemata path or schemata fallback into the classic command. Test duration counts
+only command execution; coverage-selection decisions are excluded. Shared schemata preparation is outside per-mutation build time.
+Each JSON line is written under the writer lock and synced before the mutation
+is considered complete. A malformed line or partial trailing line refuses the
+whole retry before baseline/control; recover the tail offline or use a new path.
+
+Identity covers the exact spec bytes, canonical root, all source/test/fixture
+files under that root (excluding `.git` metadata and the selected state file),
+mutation/control files, runner schema, the running muhar executable digest, runner Go version, inherited environment
+(excluding disposable cache/temp paths), `-select` and the literal `-shard` mode.
+For a plain `go test`, it also hashes the selected package compilation closure's
+source, tests, embedded and native files, dependency metadata, Go executable,
+the resolved Go environment, compiler/tool binaries and file modes. Generated GCC work-directory flags are excluded; their target/toolchain and inherited CGO inputs remain bound. Build/test commands and their
+flags are bound through the spec. The complete-tree input set is intentionally
+conservative: even an unrelated fixture edit invalidates reuse. Keep generated
+logs/output outside the tree. File symlinks are read through; directory symlinks
+refuse because a complete input inventory cannot be proved. `-j` is scheduling
+and does not change identity. With `-state`, external-input flags (`-overlay`, `-modfile`, `-pgo`,
+`-toolexec`, `-exec`) and unknown Go flags are refused. The same check applies to
+GOFLAGS from the environment, a command-local assignment or the go env file.
+Go shell compositions recognized by the literal command-word screen (including
+subshells, substitutions, braces, bang forms, escapes and quote-split spellings)
+and command-local PATH overrides also refuse. The screen normalizes quoting and
+escapes for refusal; it does not evaluate shell expansion or resolve dynamically
+constructed command names. Set PATH for
+the whole invocation, with the chosen Go executable named `go`; absolute or
+relative paths to a Go executable are unsupported with `-state`.
+Other shell suites use the conservative tree inventory; their external data and
+executables must remain stable under the caller's control.
+
+The environment binding is intentionally conservative: shell variables such as
+`TERM_SESSION_ID`, `OLDPWD` and `SHLVL` remain inputs because a suite can read
+them. A retry from a different shell refuses unless its bound environment is
+identical. Use a stable launcher/environment for resumable work; removing unknown
+variables would weaken the identity contract. Rebuilding or replacing muhar also
+requires a new state path, even when its display version is unchanged.
+
+Every retry reruns baseline, selection preparation and positive control. Only
+complete `CAUGHT` and `NOT_CAUGHT` mutation records with no infrastructure error
+are reused; a complete test timeout is a definitive `CAUGHT`. `COULD_NOT_MUTATE`,
+`HARNESS BROKEN`, interrupted and error observations are rerun. A directly observed Unix suite process killed by a termination or resource
+signal (`SIGKILL`, `SIGTERM`, `SIGINT`, `SIGHUP`, `SIGXCPU`, `SIGXFSZ`) is an
+infrastructure error and is not reusable. Fault signals (`SIGABRT`, `SIGSEGV`
+and the like) keep their ordinary failed-test classification. A wrapper such as `go test` can convert a
+child's OOM or signal death into an ordinary exit 1; that hidden signal is not
+detected or qualified by this rule. This tool does not claim OOM detection
+through arbitrary wrappers. The final report
+combines resumed and new observations in spec order and keeps ordinary stdout
+and stderr reporting. An identity/schema mismatch refuses before any mutation.
 
 ## See also
 

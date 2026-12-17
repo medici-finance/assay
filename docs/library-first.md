@@ -28,10 +28,12 @@ runtime containment. Taxonomy membership describes components and grants no auth
 | Inter-cell message contract (cellmsg-v1) | `comms/contract` (module `github.com/medici-finance/assay/comms`, comms-core/01): `Envelope`, `ParseEnvelope`, `ParseEnvelopeWith`, `Vocabulary`, `Message`, `Address`, `Receipt`, `ErrorCode`, `Mint`, `Verify`, `VerifyEnvelope` | `tools/desk/internal/comms` (the Assay policy adapter: verb and class vocabulary, compiled lane ACL, `Admit`), then `commsgw`, `commsloop`, `deskcomms`, `commsqueue`. Follow-ups comms-core/02 (server) and /03 (client SDK) consume it. Structure only: no role names, no ACL, no credential, no network, no process launch. |
 | Local performance observations | `perfrec` owns the recorder, typed versioned codecs, context validation, selectors and reducers. desktools-v2/67 adds the bounded v4 reader; /68 owns subsequent selected-profile cutover. | Desk wrappers and statusgen link the same module. No network, subprocess, credential, upload or authority moves into the library. v1–v3 remain historical contracts; no parallel recorder or authenticated statusgen adapter. |
 | Forge facts and completeness | Existing forge adapters; narrow `forgeread` API, forge-neutral/36; typed positive issue-state adapter in Go API 1.1 | `deskread`, issueboard and statusgen's offline/frozen reader adapter. No generic query, raw token getter or write API on the consumer interface. Statusgen's online reads stay on `deskread` until desktools-v2/77 moves them onto the shared forge library. |
+| Forge service wire and caller SDK | `forgeread/service` owns forge-service-v1 DTOs/codec and `forgeread/client` owns the explicit HTTP adapter (forge-neutral/39). | Offline fixtures only in this contribution; remote serving and actual caller cutover remain their owners. The client requires an already-admitted transport, trusted endpoint and explicit scope; no credential lookup or provider fallback. Review, projection and effect values retain their existing semantic/authority owners. |
 | Forge operations (reads and writes) and role credential | Planned shared forge library (`DR-forge-library`), desktools-v2/75: proposed root module `forgeclient/`, composing `forgeread`'s adapters and desktools-v2/58's credential provider | `deskread` and every desk write verb as thin wrappers; statusgen through its forge adapter layer only (desktools-v2/77). Enumerated typed operations only; one client per role and repository; token in a private field; no ambient fallback; no raw URL, request or query. `statusgen/evaluation` links none of it. |
 | Local write-isolation policy | Proposed `deskcore/writepolicy`, [write-policy contract](write-policy.md), desktools-v2/66 | `writeguard` is a thin hook adapter; managed adapters supply validated allocation observations. Core has no effects or authority; independent guards keep their owners. |
-| Work-reference interpretation | `statusgen/workref` (`Parse`, `Resolve`, copied supplied registry), milestone-support/01 | Both actual QID and trailer adapters call the package in-process with explicit, distinct legacy profiles. Typed brief adapter remains opt-in; no operational prefixed writes, capability advertisement, credential or authority moves. |
-| Eligibility and evidence coverage | `statusgen/evaluation` (canonical owner since statusgen/15): `EvaluateEligibility`, `EvaluateCoverage` | statusgen commands, workflow bindings, projection producers. Explicit observations in; deterministic verdicts out. No admission, identity, capacity or claim authority. |
+| Work-reference interpretation | `statusgen/workref` (`Parse`, `Resolve`, copied supplied registry), milestone-support/01 | Both actual QID and trailer adapters call the package in-process with explicit, distinct legacy profiles. Typed brief adapters bind an observed UUID/version/repository/commit/path and preserve the existing physical claim key (milestone-support/08). New operation effects require complete operation-specific reader/writer observations; operational advertisements and rollout remain held for /10 and /14. A selected work reference binds into the `statusgen/domain` operation subject (tool-refactoring/01) through deskkit `OperationContext`; the subject reuses this resolution and mints no second work or claim identity. No credential or authority moves. |
+| Eligibility and evidence coverage | `statusgen/evaluation` (canonical owner since statusgen/15): `EvaluateEligibility`, `EvaluateReadiness`, `EvaluateCoverage` | statusgen commands, workflow bindings, projection producers. Explicit observations in; deterministic verdicts out. No admission, identity, capacity or claim authority. |
+| Verification outcome protocol | `statusgen/evaluation/outcome.go`: `ClassifyOutcome`, `ParseOutcomeWord`, `Dispose`, `ReduceRows`, `ReduceRun`, `SplitBriefKey`; its record codec `statusgen/evaluation/outcomerecord/outcomerecord.go`: `ParseRecord`, `RecordName`, `ReadRecords`, `LatestPerBrief` | `deskevidence --outcome-record` and its closure guard, `verifyloop` (`briefscan`, `queueclass`), `deskkit` verify-outcome and wake adapters, statusgen's await/flip readers. Explicit observations in (an `fs.FS`, an explicit `now`); typed decisions out. No file, process, clock, credential or forge access; a decision grants no effect authority. |
 | Stream-view wire schema | Existing `statusgen/streamview` | Producers and authorized readers pin the contract; no policy or serving behavior in this package. |
 | Workflow progression | `workflow` store/controller, graph-execution/19 and /21 | Calls evaluation and loop-admin APIs; process exit is not work acceptance. |
 | Process supervision | `loopadmin`, graph-execution/26 | Standing desks and workflow stages; no dependency on workflow store, no effect credentials. |
@@ -45,11 +47,13 @@ owners (consumer changes are recorded in `docs/shared-policy-consolidation-plan.
 |---|---|---|
 | `deskcore/trust` | Supplied configuration/identity/event facts; login-only, legacy-list, legacy-bot-content and numeric-ID profiles. Any nonzero supplied ID must match its configured pin. | Statusgen scanner/roster and deskkit roster/trust/blessing adapters. Files, environment, permissions, echo and credentials remain in adapters. |
 | `statusgen/briefdoc` | YAML frontmatter and section syntax, with errors for unreadable declarations (a misplaced or decorated risk answer, more than one YAML document in the frontmatter, a key containing a non-printing or blank-rendering character, a decorated `gate` or `exec-tier` key, text the earlier `<risk question>: yes` classifier reads as a yes the parse does not give, or a policy or routing key line the earlier first-match line readers read differently from the parsed mapping). | Frontmatter fields and risk answers (`ParseFields`): verifyloop, fanoutloop, dispatch/admission and the deskkit risk and admission readers. Section splitting and the risk-key list: statusgen readers, packet, path guard and rebaseline projections. Statusgen still decodes brief frontmatter with its own reader. Invalid loop input is explicitly held/human-gated. |
+| `statusgen/briefdoc` (Verify rows and declared inputs, tool-refactoring/03) | The lexical reading of a brief's `## Verify` table (`CompileVerification`: row identity, Class/Shell/Env cells, the `cmd:` marker, the lifted command, prose-led and shell-comment refusal) and of its `## Context` `files:` declaration (`DeclaredFiles`: the strict grammar, refused rather than read as an empty scope). Pure functions of the text; nothing is executed or read from a tree. | statusgen's verify code (`verifyrun`, row class, unrun, failfirst, register refs, lint) and the `tools/desk` executors through `internal/verifycmd` and the deskkit declared-scope projection. Retired: the ported copy of the prose-led rule and its AST-diff drift test. Still separate, by name: the permissive diagnostic `files:` reader in `statusgen/brieffile.go`, and the table readers that call `SplitRowEscaped` directly for their own columns. |
 | `statusgen/workref/trailers` | Shared backtick/tilde fence interpretation; historical `Scan` and new-write `ParseStrict`. | Statusgen link/fetch/autoflip/merge readers and deskkit PR validation. Existing identifier/revision profiles stay in `workref`. |
 | `deskcore/verdict` | Canonical JSON, envelope parsing and supplied public-key verification with explicit role. | Desk signer/verification adapters and statusgen verdict/scan-delta readers. Private-key custody and public-key source resolution remain in adapters. Cryptographic stdlib dependencies are kept separate from the data-only purity packages. |
 | `deskcore/riskpath` | Explicit trigger values, additive union, segment matching. | Lint cross-read and deskkit classifier; visibility and missing-observation rules remain in their caller policy. |
 | `deskcore/attestation` | Binding/current-label/history facts; `ContainerV1` and `GeneralV1V2` capability profiles. | Statusgen container credit and desk admission. Both retain independent current-state/history reads at their existing authority boundaries. |
 | `statusgen/evaluation` selected closure | Frozen stamp, witness, human-row and fail-first observations. | `brief --check-verified`, `verifyclosure` and the lint's shared fail-first row adapter. Git provenance, attribution and landing permission remain outside the evaluator. |
+| `internal/cellcadence` lifecycle model (`lifecycle.go`) | Explicit pid/start-time probes, owner generation (pid, start, checkpoint sequence and start), lease and scan observations, plan-stale role observations. Outputs are typed decisions; absent or unreadable input is could-not-check. | `cellctl` up, reconcile, down and settle adapters (`reconcile.go`, `down_settle.go`, `up_converge.go`, `role_surface.go`) and `Lease.RecordStopped`. Process-table reads, lease probes, signalling, checkpoint persistence and plan re-measurement stay at their adapters; `cellstop`'s pre-signal start-time check and `cellop`'s apply-time re-measure remain independent checks. |
 
 The existing semantic-owner index in `docs/contracts.md` remains the ownership register.
 Implementations update its rows and existing architecture checks; this table is a migration
@@ -227,9 +231,9 @@ codes and JSON envelopes are unchanged. graph-execution/19 consumes this package
 extracting a second evaluator.
 
 **Provenance.** `evaluation.CurrentIdentity()` reports the evaluator version
-(`statusgen-evaluation/2`) and a policy digest over the rule constants the verdicts depend on. Generation 2
-adds explicit original acceptance-definition revisions and held provenance observations for protected
-Verify tables; witness execution revisions and content applicability retain their existing meaning. The same
+(`statusgen-evaluation/6`) and a policy digest over the rule constants the verdicts depend on. Generation 6
+adds optional milestone readiness within this owner, preserving the nil-input eligibility
+projection and existing evidence/coverage semantics. The same
 input yields the same verdicts under the same identity, and a change to a policy constant changes the digest, and a change to rule
 behavior bumps the version, so a recorded verdict can be tied to what produced it.
 
@@ -275,9 +279,11 @@ CLI keeps its flags, exit classes, TTL and `--fresh` behavior.
 The provider cannot import `deskkit`, because `deskkit` imports it. The controls therefore
 arrive as adapters: `deskkit.CredentialAdapters` hands over the same guard, audit, custody and
 lock functions the CLI used, and a missing adapter refuses. The package stays internal and
-outside statusgen's reach; this is not an SDK. The verbs that still run `desktoken` as a
-child are listed in `tools/desk/README.md` and keep the CLI's rules. Moving them in process
-is deferred to their own changes.
+outside statusgen's reach; this is not an SDK. No desk verb runs `desktoken` as a child to
+obtain a credential any more: the write verbs read it in process (#5457). The only sites that
+still start the CLI are the probes that test the installed binary itself (the boot mint check,
+the preflight cold-mint probe and the release path's binary pin). The callsite inventory in
+`tools/desk/README.md` lists every reader and where it stands.
 
 ## Shared work-reference core — milestone-support/01
 
@@ -308,3 +314,48 @@ Consumer routing: the two QID/trailer adapters and domain's isolated mutation sn
 are fixed here. `statusgen/briefv2.go`/new authoring, record loaders, capability negotiation,
 claims, ruling/domain adaptation and history/export remain the respective milestone
 follow-ups /02, /03, /04, /08, /09 and /12. No operational new grammar is advertised here.
+
+## Shared reader capability assessment — milestone-support/02
+
+`statusgen/readercaps` is the pure owner of supplied operation-scoped requirements
+and advertisements, with one three-state assessment. Its JSON decoders preserve
+unknown required features and reject malformed/duplicate declarations.
+`briefdoc` also owns the shared register roster, register marker and existing stream YAML
+fields; both stream discovery and capability scope use those declarations. The tree
+adapter excludes register indices and ignores discovery-level links, while still checking
+brief records beside an ignored index. Explicit Evidence source reads use the same
+record checker through the filesystem adapter, rooted in the admitted receipt, independent
+of discovery paths. Remote and final write bytes are separately admitted. Diagnostics
+are bounded/escaped in the shared result; authority and effects stay with the host.
+Evidence commit capability refusal is adapted under the per-landing-root preparation lock, before
+landing reads or credentials (the refusal row itself is appended under the audit lock); refusal appends one audit row when the sink is writable, and append failures are reported.
+
+`readercaps/record` decides presence only after `briefdoc.ParseMapping` validates one
+document and its keys, then retains `ParseFields` policy validation for opted-in records; `readercaps/tree` is
+the explicitly effectful filesystem adapter. Neither is imported by the pure core.
+Statusgen discovery and the existing desk schema gate call the shared implementation
+in process. No credential, current-subject or authority boundary moves.
+
+The statusgen module edge already exists in tools/desk; no dependency is added or
+upgraded. GOWORK=off consumer tests qualify source integration, not publication.
+Only wired legacy syntax and negotiation preflight are advertised. Milestone runtime,
+new authoring, complete dispatch/pickup and rollout remain subsequent deliveries.
+See [the contract](../spec/reader-capabilities-v1.md) for the allocated envelope,
+conformance cases, host observation responsibilities and old-reader limitation.
+
+
+## Milestone readiness — milestone-support/07
+
+Under [DR-milestone-support-07](streams/decisions/DR-milestone-support-07.md),
+`EvaluateReadiness` extends S-eligibility with explicit graph and receipt assessment
+observations. `EvaluateEligibility` is its per-brief projection. Domain imports
+evaluation, so the reverse import is prohibited; `milestoneacceptance.go` maps the
+assessment and hashes the complete selected subject into a plain exact token.
+The shared graph retains per-contributor observations instead of making readiness
+parse diagnostic strings. No new library or dependency is required.
+
+The post-scan host calls this API for start gates and exposes the typed result on
+`Stream.MilestoneReadiness`. Next-up, the drive frontier, instance checks and the
+eligibility CLI retain their per-brief map and independent exclusions. No acceptance
+selector is installed and no milestone capability is advertised. Missing selection,
+coverage or acceptance remains explicit; the API grants no effect admission.

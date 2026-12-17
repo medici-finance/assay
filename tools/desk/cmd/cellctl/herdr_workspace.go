@@ -89,16 +89,36 @@ func (c *Cell) saveHerdrWorkspace(w *herdrWorkspace) error {
 	}
 	return os.Rename(f.Name(), filepath.Join(dir, "workspace.json"))
 }
+
+// herdrWorkspaceState is what the live Herdr inventory says about a receipt's workspace.
+type herdrWorkspaceState int
+
+const (
+	herdrWorkspaceGone     herdrWorkspaceState = iota // no live workspace carries the receipt's ID
+	herdrWorkspaceOwned                               // live, and its owner tag equals the receipt's
+	herdrWorkspaceUntagged                            // live, but with no owner tag at all
+)
+
+// verifyHerdrWorkspace reports whether the receipt's workspace is live and provably this cell's.
+// An untagged workspace is not this cell's: the caller recreates or drops, never controls it.
 func verifyHerdrWorkspace(w *herdrWorkspace) (bool, error) {
+	state, err := inspectHerdrWorkspace(w)
+	return state == herdrWorkspaceOwned, err
+}
+
+// inspectHerdrWorkspace is the one reader of the cellctl_owner tag. Only an ABSENT tag (a Herdr
+// restart drops workspace metadata) is untagged; a present tag that differs from the receipt's
+// owner, empty included, is a refusal, so a recycled ID can never gain control.
+func inspectHerdrWorkspace(w *herdrWorkspace) (herdrWorkspaceState, error) {
 	// An ID-less receipt is a create that never finished (Herdr refused, or the run died). The
 	// owner token is reported only after the ID is saved, under the cell lease, so no live
 	// workspace can carry it: the receipt holds no authority and the caller recreates or drops it.
 	if w.ID == "" {
-		return false, nil
+		return herdrWorkspaceGone, nil
 	}
 	out, err := exec.Command("herdr", "workspace", "list").Output()
 	if err != nil {
-		return false, fmt.Errorf("inspect cell Herdr workspace: %w", err)
+		return herdrWorkspaceGone, fmt.Errorf("inspect cell Herdr workspace: %w", err)
 	}
 	var d struct {
 		Result struct {
@@ -109,17 +129,28 @@ func verifyHerdrWorkspace(w *herdrWorkspace) (bool, error) {
 		} `json:"result"`
 	}
 	if json.Unmarshal(out, &d) != nil || d.Result.Workspaces == nil {
-		return false, fmt.Errorf("invalid Herdr workspace inventory")
+		return herdrWorkspaceGone, fmt.Errorf("invalid Herdr workspace inventory")
 	}
 	for _, live := range *d.Result.Workspaces {
 		if live.ID == w.ID {
-			if live.Tokens["cellctl_owner"] != w.Owner {
-				return false, fmt.Errorf("cell Herdr workspace ownership changed; refusing control")
+			owner, tagged := live.Tokens["cellctl_owner"]
+			if !tagged {
+				return herdrWorkspaceUntagged, nil
 			}
-			return true, nil
+			if owner != w.Owner {
+				return herdrWorkspaceGone, fmt.Errorf("cell Herdr workspace ownership changed; refusing control")
+			}
+			return herdrWorkspaceOwned, nil
 		}
 	}
-	return false, nil
+	return herdrWorkspaceGone, nil
+}
+
+// warnUntaggedHerdrWorkspace names the workspace a Herdr restart left without its owner tag.
+// cellctl cannot prove it owns that workspace, so it never closes it; the operator is told once,
+// on stderr, which ID and label to close.
+func (c *Cell) warnUntaggedHerdrWorkspace(w *herdrWorkspace, action string) {
+	fmt.Fprintf(os.Stderr, "cellctl: cell %s Herdr workspace %s has no owner tag (Herdr restarted?); %s. Close the untagged workspace %s labelled %q yourself if it is no longer wanted.\n", c.Name, w.ID, action, w.ID, c.Name)
 }
 
 // warnUnfinishedHerdrReceipt names the one residue an unfinished create can leave: Herdr may have
@@ -141,12 +172,15 @@ func (c *Cell) ensureHerdrWorkspace() (*herdrWorkspace, error) {
 		return nil, err
 	}
 	if w != nil {
-		live, err := verifyHerdrWorkspace(w)
+		state, err := inspectHerdrWorkspace(w)
 		if err != nil {
 			return nil, err
 		}
-		if live {
+		if state == herdrWorkspaceOwned {
 			return w, nil
+		}
+		if state == herdrWorkspaceUntagged {
+			c.warnUntaggedHerdrWorkspace(w, "creating a fresh one")
 		}
 		c.warnUnfinishedHerdrReceipt(w, "recreating it")
 	}
@@ -210,14 +244,17 @@ func (c *Cell) closeHerdrWorkspace() error {
 	if err != nil || w == nil {
 		return err
 	}
-	live, err := verifyHerdrWorkspace(w)
+	state, err := inspectHerdrWorkspace(w)
 	if err != nil {
 		return err
 	}
-	if live {
+	if state == herdrWorkspaceOwned {
 		if err = exec.Command("herdr", "workspace", "close", w.ID).Run(); err != nil {
 			return err
 		}
+	}
+	if state == herdrWorkspaceUntagged {
+		c.warnUntaggedHerdrWorkspace(w, "dropping its receipt without closing it")
 	}
 	c.warnUnfinishedHerdrReceipt(w, "dropping its receipt")
 	return os.Remove(filepath.Join(c.herdrDir(), "workspace.json"))

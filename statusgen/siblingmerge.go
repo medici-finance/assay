@@ -204,12 +204,17 @@ func invalidSiblingRegistryNotices(reg *graphRepos) []string {
 // escape, so no value interpolated into a NOTICE (a path, a git error, an
 // alias from a brief's frontmatter) can end the line and start a forged one.
 func noticeSafe(s string) string {
-	if strings.IndexFunc(s, isNoticeBreaking) < 0 {
+	return escapeSingleLine(s, isNoticeBreaking)
+}
+
+// escapeSingleLine makes the selected runes visible without quoting ordinary text.
+func escapeSingleLine(s string, escape func(rune) bool) string {
+	if strings.IndexFunc(s, escape) < 0 {
 		return s
 	}
 	var b strings.Builder
 	for _, r := range s {
-		if isNoticeBreaking(r) {
+		if escape(r) {
 			fmt.Fprintf(&b, "\\u%04x", r)
 			continue
 		}
@@ -502,7 +507,7 @@ func checkSiblingCheckout(path string) (ok bool, reason string) {
 	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
 		return false, fmt.Sprintf("%s is not a git directory (no .git)", path)
 	}
-	out, err := exec.Command("git", "-C", path, "rev-parse", "--is-shallow-repository").Output()
+	out, err := gitShallowOutput(path)
 	if err != nil {
 		return false, fmt.Sprintf("git rev-parse --is-shallow-repository failed at %s: %v", path, err)
 	}
@@ -739,8 +744,8 @@ func runSiblingMergeIfOptedIn(streams []*Stream, root string) (notices []string,
 // disagree about the same tree.
 func holdPhantomRowsFromGit(streams []*Stream, root string) {
 	ownRepo, _ := rootRepo(streams)
-	merged, _, err := deliveryHistory(root, ownRepo) // crossroot.go: own root + every configured root
-	applyPhantomHolds(root, streams, merged, err)
+	merged, _, err := deliveryHistory(root, ownRepo)        // crossroot.go: own root + every configured root
+	applyPhantomHoldsWith(root, streams, merged, err, true) // a dispatch read: --next-up, --roadmap
 }
 
 // siblingMergeOffNotices is what --lint prints INSTEAD of the check when the

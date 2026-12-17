@@ -51,7 +51,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
+	"github.com/medici-finance/assay/gitcore"
 )
 
 // CheckState is one check's three-state answer.
@@ -763,6 +763,9 @@ func parseForgeSlug(repo string) ForgeRepo {
 // the rotate's preconditions without performing it — the read-only analogue of
 // the GitHub cold mint, which writes only its 0600 cache and touches no repo.
 func gitlabColdCustodyProbe(role string) (string, error) {
+	if err := cellIdentityRefusal(); err != nil {
+		return "", err
+	}
 	name := gitlabTokenFileName(role)
 	path, searched, found := FindConfigFile(name)
 	if !found {
@@ -798,8 +801,9 @@ func gitlabColdCustodyProbe(role string) (string, error) {
 	return path, nil
 }
 
-// deriveRepoSlug reads the landing remote's repository-local URL through gitcore.RemoteURL
-// (fetch insteadOf rules applied, push-only rewrites excluded) and
+// deriveRepoSlug reads the landing remote's repository-local URL through SlugRemoteURL
+// (fetch insteadOf rules applied, push-only rewrites excluded; "" when config that read
+// does not merge could change the URL) and
 // extracts owner/name through the single shared parser (ParseRemoteRepo). That parser
 // handles every remote shape a desk checkout uses, including an ssh HOST ALIAS and the
 // rewritten/hybrid forms an `insteadOf` config bakes onto it (issue 1470) — the alias form
@@ -812,7 +816,7 @@ func deriveRepoSlug(dir, remote string) string {
 	if err != nil {
 		return ""
 	}
-	out, err := repo.RemoteURL(remote)
+	out, err := SlugRemoteURL(repo, remote)
 	if err != nil {
 		return ""
 	}
@@ -1165,7 +1169,7 @@ func listReachability(opts gitcore.ListOpts) (ProbeVerdict, string, error) {
 	select {
 	case res = <-done:
 	case <-time.After(listTimeout):
-		return ProbeInconclusive, "List of " + redactURLCredential(opts.URL) + " did not answer within " + listTimeout.String(), nil
+		return ProbeInconclusive, "List of " + RedactRemoteUserinfo(opts.URL) + " did not answer within " + listTimeout.String(), nil
 	}
 	if res.err == nil {
 		return ProbePermitted, listedDetail(res.refs), nil
@@ -2486,11 +2490,29 @@ func DeclaredSiblings(brief string) []string { return declaredSiblings(brief) }
 // capability is carried, never re-minted. A changed input refuses (the run is
 // invalid and must be re-admitted); an unreadable one is could-not-check.
 func (w RunWorld) Recheck(probes PreflightProbes) error {
+	_, err := w.recheck(probes, nil)
+	return err
+}
+
+// RecheckLanding is Recheck for a landing that records what it accepted. The one
+// input it may accept a change in is the desk-tools release, and only an upgrade
+// acceptToolUpgrade admits against mainPin (#7353). The accepted upgrade is
+// returned so the landing records it; nil means the tool did not change.
+func (w RunWorld) RecheckLanding(probes PreflightProbes, mainPin MainToolPin) (*ToolUpgrade, error) {
+	if mainPin == nil {
+		return nil, Refused("a landing recheck needs a reader for the desk-tools pin on main")
+	}
+	return w.recheck(probes, mainPin)
+}
+
+func (w RunWorld) recheck(probes PreflightProbes, mainPin MainToolPin) (*ToolUpgrade, error) {
 	if w.Version != runWorldVersion || len(w.Inputs) == 0 {
-		return Unverifiable("environment could-not-check: the prerequisite record is unreadable", nil)
+		return nil, Unverifiable("environment could-not-check: the prerequisite record is unreadable", nil)
 	}
 	p := probes.withDefaults()
 	var changed, unread []string
+	var upgrade *ToolUpgrade
+	var toolErr error
 	compare := func(key, got string, err error) {
 		switch {
 		case err != nil:
@@ -2510,7 +2532,18 @@ func (w RunWorld) Recheck(probes PreflightProbes) error {
 			rev, err := p.Revision(w.Root)
 			compare(key, rev, err)
 		case key == WorldTool:
-			compare(key, p.RunningTool(), nil)
+			running := p.RunningTool()
+			if running == w.Inputs[key] || mainPin == nil {
+				compare(key, running, nil)
+				break
+			}
+			u, err := acceptToolUpgrade(w.Inputs[key], running, mainPin)
+			if err != nil {
+				toolErr = err
+				changed = append(changed, key)
+				break
+			}
+			upgrade = &u
 		case key == WorldRuntime:
 			compare(key, p.Runtime(), nil)
 		case key == WorldCapability:
@@ -2524,14 +2557,22 @@ func (w RunWorld) Recheck(probes PreflightProbes) error {
 			unread = append(unread, key+": unknown prerequisite key")
 		}
 	}
+	if len(changed) == 1 && toolErr != nil && ExitCodeOf(toolErr) == ExitUnverifiable {
+		// The only change is the tool, and main's pin could not be read to judge it.
+		return nil, Unverifiable("environment could-not-check since admission: tool upgrade: "+oneLine(toolErr.Error()), nil)
+	}
 	if len(changed) > 0 {
-		return Refused("environment changed since admission: " + strings.Join(changed, ", ") +
-			" — the run is invalid; re-admit it before landing")
+		why := ""
+		if toolErr != nil {
+			why = " (tool upgrade not accepted: " + oneLine(toolErr.Error()) + ")"
+		}
+		return nil, Refused("environment changed since admission: " + strings.Join(changed, ", ") +
+			" — the run is invalid; re-admit it before landing" + why)
 	}
 	if len(unread) > 0 {
-		return Unverifiable("environment could-not-check since admission: "+strings.Join(unread, "; "), nil)
+		return nil, Unverifiable("environment could-not-check since admission: "+strings.Join(unread, "; "), nil)
 	}
-	return nil
+	return upgrade, nil
 }
 
 func revisionProbe(dir string) (string, error) {
@@ -2545,6 +2586,13 @@ func revisionProbe(dir string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// instrumentProbe resolves a pinned instrument on PATH and returns the path and
+// digest of the binary that runs. A cellctl shim first on PATH is a wrapper
+// script, so its own bytes never match a pin: the probe hashes the one binary
+// the shim execs instead, and names that binary. Only a shim that is
+// byte-for-byte the generated one is followed (ShimExecTarget); any other marked
+// script, or a target that is missing, not a regular file or itself a shim, is
+// an error (could-not-check), never the shim's own digest and never a pass.
 func instrumentProbe(name string) (string, string, error) {
 	path, err := exec.LookPath(name)
 	if err != nil {
@@ -2554,7 +2602,28 @@ func instrumentProbe(name string) (string, string, error) {
 	if err != nil {
 		return path, "", err
 	}
-	return path, verifierDigest(b), nil
+	target, shim, err := ShimExecTarget(b)
+	if !shim {
+		return path, verifierDigest(b), nil
+	}
+	if err != nil {
+		return path, "", fmt.Errorf("%s is a cellctl shim whose binary cannot be resolved: %w", path, err)
+	}
+	st, err := os.Stat(target)
+	if err != nil {
+		return path, "", fmt.Errorf("%s is a cellctl shim for %s: %w", path, target, err)
+	}
+	if !st.Mode().IsRegular() {
+		return path, "", fmt.Errorf("%s is a cellctl shim for %s, which is not a regular file", path, target)
+	}
+	tb, err := os.ReadFile(target)
+	if err != nil {
+		return path, "", fmt.Errorf("%s is a cellctl shim for %s: %w", path, target, err)
+	}
+	if _, nested, _ := ShimExecTarget(tb); nested {
+		return path, "", fmt.Errorf("%s is a cellctl shim for %s, which is itself a shim", path, target)
+	}
+	return target, verifierDigest(tb), nil
 }
 
 func short(rev string) string {

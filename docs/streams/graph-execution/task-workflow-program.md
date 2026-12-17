@@ -157,7 +157,7 @@ One implementation writer owns a mutable workspace. A candidate pins repository,
 
 The opt-in prepublication pattern is author/plan review → intent decision where required → implement → freeze → independent checks/review → bounded repair → publication request. Existing implementation-v1 is retained. Stable findings, dispositions, failed rounds and all costs remain inspectable. Attempts, wall time and cumulative budget are bounded; exhaustion holds. Model diversity is not evidence of independence: actor, context, capability and immutable subject must be distinct where the role requires it.
 
-Publication uses a narrow worker port and the exact reviewed candidate. The evidence bridge defaults to report-only and ordinary forge review. A separately activated adapter/profile can request an authorized reviewer executor to publish independent evidence at the current head, after checking provenance, completeness, acceptance/policy and atomic/fenced subject binding. The worker/controller never approves itself or marks ready. Human merge and independent merged-result verification remain unchanged. Stale or unavailable evidence requires fresh review/hold.
+Publication uses a narrow worker port and the exact reviewed candidate. The evidence bridge defaults to report-only and ordinary forge review. A separately activated adapter/profile can request an authorized reviewer executor to publish independent evidence at the current head, after checking provenance, completeness, acceptance/policy and atomic/fenced subject binding. The worker/controller never approves itself. The controller never marks ready; for an enrolled PR the worker may, at the controller's request and through `deskflip`, whose caller and write-identity conditions admit the worker loop under the worker App for an enrolled PR only, after rechecking enrollment, independent approval of the current head against the recorded base, and required CI for that head (graph-execution/25). Human merge and independent merged-result verification remain unchanged. Stale or unavailable evidence requires fresh review/hold.
 
 ## Coexistence and adoption
 
@@ -226,7 +226,10 @@ A completion or local policy change can rerun selection without GH requests; ref
 invalidated/due observations through the current collector or later R6. Keep idle coverage,
 STOP, current claims and final consequential rechecks. /27's five-role parity and no-refetch
 fixtures plus /44's matched provider-cost qualification establish this; a shorter prompt or
-successful process exit is insufficient. /45, /43 and /51 are reciprocal dependencies of /27: base verification queue and the actual
-review/verifier prose adapters must qualify before all-five-role parity. This retains /51’s
+successful process exit is insufficient. /45 and /43 are reciprocal dependencies of /27: the base verification queue and the actual
+review prose adapter must qualify first. From /27 version 12, /51 is an ordering notice on /27
+and not a hold: /27 delivers with verify-role parity reported unavailable while /51’s verifier
+prose adapter is absent from the tree, and all-five-role parity is claimed only once that
+adapter is present, registered and compared. This retains /51’s
 existing human decision and does not make the early review bridge depend on /27. Existing
 adoption/rollback and private adopter role cutovers remain separately controlled.

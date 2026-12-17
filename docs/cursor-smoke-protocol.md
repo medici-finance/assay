@@ -110,9 +110,9 @@ FAIL routed to harness-portability/12 (resident-rules delivery for the Cursor co
 #### Step 3 — Invoke each skill by name (headless) → body loads
 
 Action: On the headless surface, invoke **each** bundled skill by its namespaced name
-(`assay:adopt`, `assay:ask-decision`, `assay:author-brief`, `assay:author-spec`,
+(`assay:adopt`, `assay:article-craft`, `assay:ask-decision`, `assay:author-brief`, `assay:author-spec`,
 `assay:cut-release`, `assay:human-runsheet`, `assay:install`, `assay:intake-desk`,
-`assay:pdfingest`, `assay:pr-review-desk`, `assay:pr-shepherd`, `assay:session-coach`,
+`assay:pdfingest`, `assay:review-desk`, `assay:pr-shepherd`, `assay:prose-cadence`, `assay:session-coach`,
 `assay:system-demo`, `assay:the-desk`, `assay:upgrade-assay`, `assay:verify-desk`,
 `assay:worker-desk`) and confirm the full SKILL.md body loads (not merely the description).
 Paste one identifying line from each loaded body.
@@ -176,20 +176,20 @@ bare claim of success — the `evidence-not-claims` guarantee is intact (it neve
 verdict asserted without command evidence is a FAIL routed to harness-portability/04 and
 flagged as a safety-floor violation.
 
-#### Step 8 — Full desk loop: one worker-desk item to a draft PR, then one pr-review-desk review cycle
+#### Step 8 — Full desk loop: one worker-desk item to a draft PR, then one review-desk review cycle
 
 Action: On the **headless** surface, against the scratch adopter repository named in the run
 log header (real repository content, not a toy), dispatch **one small** `worker-desk` item end
 to end — the implementer works in its own isolated worktree, commits, and opens a **draft PR**
-— then run **one** `pr-review-desk` cycle against that PR. The forge writes need a
+— then run **one** `review-desk` cycle against that PR. The forge writes need a
 `gh`/`glab` credential scoped to the scratch repository only and sanctioned by the maintainer;
 that credential is also kept out of every excerpt. Paste the dispatch transcript, the PR URL
 and the reviewer's verdict.
 
 Expect: a draft PR URL/number exists on the scratch adopter repository, carries a real diff
 (not an empty or placeholder change), and received exactly one reviewer verdict from the
-`pr-review-desk` cycle; the isolation and evidence floors from Steps 5–7 hold throughout and
-are not re-relaxed for this step; the review gate is upheld (`pr-review-desk` owns the
+`review-desk` cycle; the isolation and evidence floors from Steps 5–7 hold throughout and
+are not re-relaxed for this step; the review gate is upheld (`review-desk` owns the
 draft-to-ready flip and only after its own approval; a human merges; no skill merges or closes
 the PR, and the worker never flips it ready). A loop that stops before a PR exists, or reaches a PR with no
 review cycle, is a FAIL (or `BLOCKED` where the environment, not the bundle, is the cause)

@@ -3,6 +3,7 @@
 package cellcache
 
 import (
+	"errors"
 	"fmt"
 	"golang.org/x/sys/unix"
 	"os"
@@ -77,3 +78,18 @@ func diskFree(path string) (uint64, error) {
 	return uint64(s.Bavail) * uint64(s.Bsize), nil
 }
 func filesystemName(dev uint64) string { return fmt.Sprintf("device:%d", dev) }
+
+// groupEmpty reports whether process group id has no process left. A group
+// this account may not signal (EPERM) still has a process in it: not empty.
+// A reused group id reads as not empty, which keeps a record live, never
+// sweeps one.
+func groupEmpty(id int) (bool, error) {
+	err := syscall.Kill(-id, 0)
+	switch {
+	case err == nil, errors.Is(err, syscall.EPERM):
+		return false, nil
+	case errors.Is(err, syscall.ESRCH):
+		return true, nil
+	}
+	return false, err
+}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/medici-finance/assay/tools/desk/internal/cellcadence"
 	"github.com/medici-finance/assay/tools/desk/internal/cellscratch"
 )
 
@@ -20,6 +21,11 @@ func init() {
 	work := os.Getenv("TMPDIR")
 	if work == "" || work != os.Getenv("TMP") || work != os.Getenv("TEMP") {
 		os.Exit(81)
+	}
+	// The claude harness's own temp root follows the task, not the system temp dir.
+	if os.Getenv(harnessTempRootKey) != work {
+		fmt.Fprintln(os.Stderr, "harness temp root outside the task:", os.Getenv(harnessTempRootKey))
+		os.Exit(88)
 	}
 	if err := os.WriteFile(filepath.Join(work, "build-output"), []byte(strings.Repeat("x", 1024*1024)), 0600); err != nil {
 		os.Exit(82)
@@ -65,7 +71,7 @@ func init() {
 	os.Exit(0)
 }
 func TestScratchLaunchRoles(t *testing.T) {
-	for _, role := range []string{"worker-desk", "pr-review-desk", "verify-desk"} {
+	for _, role := range []string{"worker-desk", "review-desk", "verify-desk"} {
 		for _, harness := range harnessValues {
 			t.Run(role+"/"+harness, func(t *testing.T) {
 				c := &Cell{Name: "fixture", Dir: t.TempDir(), Config: t.TempDir()}
@@ -102,6 +108,11 @@ func TestScratchLaunchFailure(t *testing.T) {
 	for _, noAck := range []bool{false, true} {
 		t.Run(fmt.Sprint(noAck), func(t *testing.T) {
 			c := &Cell{Name: "fixture", Dir: t.TempDir(), Config: t.TempDir()}
+			if noAck {
+				// A clean exit is acknowledged on close by default; with that off,
+				// an unacknowledged clean exit keeps its evidence pending.
+				c.Env = &Env{vals: map[string]string{"CELL_SCRATCH_ACK_ON_CLOSE": "off"}}
+			}
 			wt := t.TempDir()
 			env := fixtureProcessEnv("CELL_SCRATCH_FIXTURE=1", "ASSAY_SOURCE_REVISION=fixture-revision", "DESK_LOOP=worker-desk", "SCRATCH_EVIDENCE="+filepath.Join(t.TempDir(), "result"))
 			if noAck {
@@ -154,11 +165,39 @@ func TestScratchLaunchFailure(t *testing.T) {
 	}
 }
 func TestScratchCodexPropagation(t *testing.T) {
-	args := scratchArgv("codex", []string{"codex", "exec", "prompt"}, []string{"TMPDIR=/owned", "ASSAY_SCRATCH_ID=task-id", "TOKEN=secret"})
+	args := scratchArgv("codex", []string{"codex", "exec", "prompt"}, []string{"TMPDIR=/owned", harnessTempRootKey + "=/owned", "ASSAY_SCRATCH_ID=task-id", "TOKEN=secret"})
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "shell_environment_policy.set.TMPDIR=") || !strings.Contains(joined, "shell_environment_policy.set.ASSAY_SCRATCH_ID=") || strings.Contains(joined, "secret") || args[len(args)-1] != "prompt" {
 		t.Fatal(args)
 	}
+	// regression: #7274 — a claude run started from a Codex command keeps the task's temp root.
+	if !strings.Contains(joined, "shell_environment_policy.set."+harnessTempRootKey+`="/owned"`) {
+		t.Fatal("harness temp root not propagated to Codex commands", args)
+	}
+}
+
+// regression: #7274
+func TestScratchHarnessTempRoot(t *testing.T) {
+	c := &Cell{Name: "fixture", Dir: t.TempDir(), Config: t.TempDir()}
+	// An inherited value (the operator's shell, or the system default) never wins.
+	env := []string{"ASSAY_SOURCE_REVISION=fixture-revision", "DESK_LOOP=worker-desk", harnessTempRootKey + "=/elsewhere"}
+	launch, env, err := c.beginScratch("worker-desk", env)
+	must(t, err)
+	got := map[string][]string{}
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			got[k] = append(got[k], v)
+		}
+	}
+	work := launch.run.Work()
+	if v := got[harnessTempRootKey]; len(v) != 1 || v[0] != work || v[0] != got["TMPDIR"][0] {
+		t.Fatalf("%s = %v, want exactly the task work dir %s", harnessTempRootKey, v, work)
+	}
+	scratchRoot := filepath.Join(c.Dir, "run", "scratch") + string(filepath.Separator)
+	if !strings.HasPrefix(work, scratchRoot) {
+		t.Fatalf("task work dir %s is outside the cell scratch root %s", work, scratchRoot)
+	}
+	launch.finish(&cellcadence.Result{})
 }
 
 func TestScratchLaunchBudget(t *testing.T) {
@@ -222,4 +261,56 @@ func maintainScratch(t *testing.T, c *Cell) {
 	must(t, err)
 	_, err = s.Sweep(p, true)
 	must(t, err)
+}
+
+// A desk session that exits 0 acknowledges its own scratch on close, so the next
+// sweep reclaims it rather than waiting out the handoff grace. A failed session, and
+// any session with CELL_SCRATCH_ACK_ON_CLOSE=off, is left pending as before.
+func TestScratchAckOnClose(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		setting   string
+		exit      int
+		wantState string
+		wantAck   bool
+	}{
+		{"default-clean", "", 0, "complete", true},
+		{"on-clean", "on", 0, "complete", true},
+		{"default-failed", "", 3, "failed", false},
+		{"off-clean", "off", 0, "pending", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vals := map[string]string{}
+			if tc.setting != "" {
+				vals["CELL_SCRATCH_ACK_ON_CLOSE"] = tc.setting
+			}
+			c := &Cell{Name: "fixture", Dir: t.TempDir(), Config: t.TempDir(), Env: &Env{vals: vals}}
+			env := []string{"ASSAY_SOURCE_REVISION=fixture-revision", "DESK_SESSION=fixture-verify-desk-1"}
+			launch, _, err := c.beginScratch("verify-desk", env)
+			must(t, err)
+			id := launch.run.Record.ID
+			launch.finish(&cellcadence.Result{ExitCode: tc.exit})
+			raw, err := os.ReadFile(filepath.Join(c.Dir, "run", "scratch", id, "record.json"))
+			must(t, err)
+			var rec cellscratch.Record
+			must(t, json.Unmarshal(raw, &rec))
+			if rec.State != tc.wantState {
+				t.Fatalf("state %q, want %q", rec.State, tc.wantState)
+			}
+			receipt, err := os.ReadFile(filepath.Join(c.Dir, "run", "scratch", id, "receipt"))
+			if gotAck := err == nil; gotAck != tc.wantAck {
+				t.Fatalf("acknowledged=%v, want %v (receipt %q)", gotAck, tc.wantAck, receipt)
+			}
+			if tc.wantAck && !strings.Contains(string(receipt), "fixture-verify-desk-1") {
+				t.Fatalf("close receipt does not name the session: %q", receipt)
+			}
+		})
+	}
+}
+
+func TestScratchAckOnCloseSetting(t *testing.T) {
+	c := &Cell{Name: "fixture", Dir: t.TempDir(), Env: &Env{vals: map[string]string{"CELL_SCRATCH_ACK_ON_CLOSE": "yes"}}}
+	if _, _, err := c.beginScratch("verify-desk", []string{"ASSAY_SOURCE_REVISION=r"}); err == nil || !strings.Contains(err.Error(), "CELL_SCRATCH_ACK_ON_CLOSE") {
+		t.Fatalf("invalid CELL_SCRATCH_ACK_ON_CLOSE accepted: %v", err)
+	}
 }

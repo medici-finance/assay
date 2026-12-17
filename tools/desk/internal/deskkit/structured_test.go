@@ -474,10 +474,12 @@ func TestScanOverrideIsLoggedOrRefused(t *testing.T) {
 // reader what the override COSTS them, or it reads as a free pass rather than an audited
 // one. The fix direction was "a flag + logged justification", not "a flag".
 func TestOverrideHintNamesTheAuditedFields(t *testing.T) {
-	h := OverrideHint()
-	for _, want := range []string{ScanOverrideFlag, "audit row", "digest", "identity", "STOP"} {
-		if !strings.Contains(h, want) {
-			t.Errorf("OverrideHint does not mention %q: %s", want, h)
+	for form, name := range map[OverrideForm]string{OverrideByFlag: ScanOverrideFlag, OverrideByEnv: EnvPushGuardScanOverride} {
+		h := OverrideHint(form)
+		for _, want := range []string{name, "audit row", "digest", "identity", "STOP"} {
+			if !strings.Contains(h, want) {
+				t.Errorf("OverrideHint(%d) does not mention %q: %s", form, want, h)
+			}
 		}
 	}
 	if err := ValidateScanOverride(""); ExitCodeOf(err) != ExitRefused {
@@ -488,5 +490,35 @@ func TestOverrideHintNamesTheAuditedFields(t *testing.T) {
 	}
 	if err := ValidateScanOverride(fmt.Sprintf("bad\x07reason with a bell in it")); ExitCodeOf(err) != ExitRefused {
 		t.Errorf("a control-character reason was accepted: %v", err)
+	}
+}
+
+// regression: #8682
+func TestStructuredSopsFields(t *testing.T) {
+	body := "value: " + sopsEnvelope() + "\nsops" + ":\n  mac: " + sopsEnvelope() + "\n"
+	for name, raw := range map[string]string{
+		"opaque AWS data key":     body + "  kms:\n    - enc: " + sri512Digest,
+		"opaque GCP data key":     body + "  gcp_kms:\n    - enc: " + sri512Digest,
+		"modified encrypted file": strings.Replace(newFileHunk(encryptedSecretFixture), "@@ -0,0 ", "@@ -1,3 ", 1),
+		"unknown":                 body + "  note: " + scanSecret40,
+		"nested":                  body + "  other:\n    recipient: " + scanSecret40,
+		"comment":                 body + "  # " + scanSecret40,
+		"wrong recipient":         body + "  age:\n    - recipient: " + scanSecret40,
+		"duplicate":               body + "  mac: " + sopsEnvelope(),
+		"trailing document":       body + "---\nother: ok",
+		"malformed":               body + "  note: [",
+		"json field":              strings.Replace(sanctionedJSONSecretFixture, "\"version\":", "\"note\":\""+scanSecret40+"\", \"version\":", 1),
+		"malformed JSON":          strings.Replace(sanctionedJSONSecretFixture, "\"3.7.3\"", "\"3.7.3\",", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if BodyCheck([]byte(raw)) == nil {
+				t.Fatal("expected refusal")
+			}
+		})
+	}
+	for _, raw := range []string{newFileHunk(encryptedSecretFixture) + newFileHunk(configMapFixture), body + "  note: ordinary\n", strings.Join(strings.Fields(sanctionedJSONSecretFixture), "")} {
+		if err := BodyCheck([]byte(raw)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

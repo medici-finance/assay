@@ -132,3 +132,32 @@ func ParseTrailers(body []byte) ([]Trailer, error) { return trailers.ParseStrict
 func ResolveWorkTrailer(v string, declaring *workref.Context, registry workref.Registry) (workref.Result, error) {
 	return workref.Resolve(v, declaring, registry, workref.TypedBrief)
 }
+
+// BriefHandoffReceipt is the extra stdout line deskwt emits only after proving
+// an existing brief checkout belongs to the session resuming its PR.
+const BriefHandoffReceipt = "brief-checkout-handoff-v1"
+
+// HolderRemovableMarker and HolderKeptMarker close deskwt's safety report on a worktree that
+// holds the branch it was asked for (#4827). deskdispatch picks its hint from them. The kept
+// marker wins when both appear, since the report quotes a lock reason somebody else wrote.
+const (
+	HolderRemovableMarker = "All four holder checks passed"
+	HolderKeptMarker      = "Holder kept:"
+	// HolderStrandedMarker follows the kept marker when the holder sits outside the
+	// sanctioned prefixes but `deskwt stranded` would offer it for clearing by hand (#8074).
+	HolderStrandedMarker = "Stranded holder:"
+)
+
+// DeliveredLocalBrief identifies a single local delivery. An authoring, issue,
+// cross-repo or ambiguous declaration cannot authorize transferring a checkout.
+func DeliveredLocalBrief(body, repo string) string {
+	ts, err := ParseTrailers([]byte(body))
+	if err != nil || len(ts) != 1 || ts[0].Kind != TrailerBrief {
+		return ""
+	}
+	r, err := workref.Parse(ts[0].Value, workref.LegacyTrailer)
+	if err != nil || (r.Repo != "" && r.Repo != RepoShortLabel(repo)) {
+		return ""
+	}
+	return r.Stream + "/" + r.Number
+}

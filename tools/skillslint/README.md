@@ -57,7 +57,7 @@ colon changes behaviour that the lint was never asking to change.
 
 The structural check above asks whether `name:` and `description:` are present
 and readable; it says nothing about their LENGTH or SHAPE. Two shipped skills
-(`install`, `pr-review-desk`) exceeded the 1024-character description limit
+(`install`, `pr-review-desk`, since renamed `review-desk`) exceeded the 1024-character description limit
 both the [agentskills specification](https://agentskills.io/specification) and
 the Codex CLI enforce, and this lint reported PASS on both — the gap
 `harness-portability/17` closes.

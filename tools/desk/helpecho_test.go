@@ -4,8 +4,10 @@ package desk_test
 // roster value, but only on a verb that OPTS IN, by calling deskkit.EchoConfigHelpNotice under the
 // same predicate its own dispatch answers with its usage screen before doing any work. Every other
 // verb keeps the full echo whatever its argv looks like, because some verbs do real work under a
-// help-shaped argv: writeguard never reads argv, deskversion runs its marker read, untrustcorpus
-// loads its corpus. Hiding the echo there would hide it from a run that acts.
+// help-shaped argv: writeguard never reads argv, untrustcorpus loads its corpus. Hiding the echo
+// there would hide it from a run that acts. (deskversion left this set when its command tree took
+// over parsing, desktools-v2/47: its help now answers before the echo or any read, which its own
+// TestCLIHelpOffline proves.)
 
 import (
 	"bytes"
@@ -17,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	trustcore "github.com/medici-finance/assay/deskcore/trust"
 	"github.com/medici-finance/assay/gitquiet/goquiet"
 )
 
@@ -25,7 +28,7 @@ import (
 var helpOptIn = []string{"deskpost", "deskpr", "deskreply"}
 
 // helpWorkers are verbs that do work under a help-shaped argv; they must keep the full echo.
-var helpWorkers = []string{"deskversion", "untrustcorpus", "writeguard"}
+var helpWorkers = []string{"untrustcorpus", "writeguard"}
 
 // helpEchoRoster is synthetic; every value is distinctive, so one substring hit is a leak.
 const helpEchoRoster = `ASSAY_BLESS_LOGIN=qzverbbless:9301
@@ -89,12 +92,18 @@ func TestHelpEchoAcrossVerbs(t *testing.T) {
 		t.Fatal(err)
 	}
 	cwd := t.TempDir()
-	run := func(verb string, args ...string) (string, string, int) {
+	// runCI runs a verb with the CI predicate set as given. The child env pins CI and
+	// GITHUB_ACTIONS either way, so the outside-CI assertions hold on a CI runner too.
+	runCI := func(ci bool, verb string, args ...string) (string, string, int) {
 		cmd := exec.Command(filepath.Join(bin, verb), args...)
 		cmd.Dir = cwd
 		cmd.Stdin = strings.NewReader("")
+		ciVal := ""
+		if ci {
+			ciVal = "true"
+		}
 		cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME=", "ASSAY_CONFIG_ECHO=full",
-			"DESK_LOOP=pr-review-desk")
+			"DESK_LOOP=pr-review-desk", "CI="+ciVal, "GITHUB_ACTIONS="+ciVal)
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		code := 0
@@ -107,6 +116,7 @@ func TestHelpEchoAcrossVerbs(t *testing.T) {
 		}
 		return out.String(), errb.String(), code
 	}
+	run := func(verb string, args ...string) (string, string, int) { return runCI(false, verb, args...) }
 
 	// An opted-in verb answers each shape with its usage, exit 0, and no value on either stream.
 	for _, verb := range helpOptIn {
@@ -133,6 +143,27 @@ func TestHelpEchoAcrossVerbs(t *testing.T) {
 			_, stderr, _ := run(verb, args...)
 			if !strings.Contains(stderr, "qzverbtrust:9302") {
 				t.Errorf("%s %q: the effective-config echo is missing, but this verb does work here:\n%s", verb, args, stderr)
+			}
+		}
+	}
+
+	// regression: #8360. Under CI the same verbs keep the echo but print no roster value: every
+	// verb on every argv above shows the masked form and none of the synthetic values.
+	for _, verb := range append(append([]string{}, helpOptIn...), helpWorkers...) {
+		for _, args := range [][]string{nil, {"--help"}, {"-h"}, {"help"}, {"x", "--help"}, {"x", "-h"}} {
+			stdout, stderr, _ := runCI(true, verb, args...)
+			for _, v := range helpEchoValues {
+				if strings.Contains(stdout+stderr, v) {
+					t.Errorf("CI %s %q: printed the roster value %q:\nstdout:\n%s\nstderr:\n%s", verb, args, v, stdout, stderr)
+				}
+			}
+		}
+	}
+	for _, verb := range helpWorkers {
+		for _, args := range [][]string{nil, {"--help"}, {"x", "-h"}} {
+			_, stderr, _ := runCI(true, verb, args...)
+			if !strings.Contains(stderr, "ASSAY_TRUSTED_LOGINS=(2 entr(ies), "+trustcore.EchoMask+")") {
+				t.Errorf("CI %s %q: the masked echo is missing:\n%s", verb, args, stderr)
 			}
 		}
 	}

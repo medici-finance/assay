@@ -453,6 +453,9 @@ func pendingRun(f deskkit.Forge, repo deskkit.ForgeRepo, root string, it loopeng
 		in := deskkit.OutcomeReceiptInput{BriefPath: b.Brief, LandedBrief: content, ToolVersion: rec.ToolVersion, Repo: b.Repo}
 		if b.Version == 2 {
 			in.SourceRepo, in.Source = b.SourceRepo, b.Source
+			if in.SiblingSources, e = deskkit.VerifierSiblingSources(b); e != nil {
+				return false, e
+			}
 		}
 		derived, e := deskkit.BuildOutcomeRecord(raw, in, source)
 		if e != nil {
@@ -485,7 +488,9 @@ func pendingRun(f deskkit.Forge, repo deskkit.ForgeRepo, root string, it loopeng
 	// A pending brief necessarily differs in Evidence from main. Both plans were
 	// checked against the attestation above; substitute ONLY that landed brief's
 	// exact writer hash, leaving every other existing wake input untouched.
-	reader := pendingInputs{WakeInputs: inputs, brief: "file:" + b.Brief, digest: deskkit.Sha256Hex(content)}
+	// Its Evidence-free brief: digest (when the receipt carries one) is the writer's too.
+	reader := pendingInputs{WakeInputs: inputs, brief: "file:" + b.Brief, digest: deskkit.Sha256Hex(content),
+		briefKey: deskkit.InputKeyBriefPrefix + b.Brief, briefDigest: deskkit.BriefInputDigest(content)}
 	parsedRows := parseVerifyRowsIn(extractVerify(string(current)))
 	var signals briefFrontmatter
 	deriveContentSignalsRows(&signals, parsedRows)
@@ -506,12 +511,16 @@ func pendingRun(f deskkit.Forge, repo deskkit.ForgeRepo, root string, it loopeng
 
 type pendingInputs struct {
 	deskkit.WakeInputs
-	brief, digest string
+	brief, digest         string
+	briefKey, briefDigest string
 }
 
 func (p pendingInputs) Revision(key string) (string, bool) {
 	if key == p.brief {
 		return p.digest, true
+	}
+	if key == p.briefKey {
+		return p.briefDigest, true
 	}
 	return p.WakeInputs.Revision(key)
 }

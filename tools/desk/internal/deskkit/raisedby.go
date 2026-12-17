@@ -21,7 +21,7 @@ package deskkit
 //
 // The consequence is worth stating plainly, because it changes the strings: the roles are
 // the ROSTER's role names (`reviewer`, `verifier`, `worker`, `issue-loop`, `intake-loop`,
-// `desk`), not the SKILL file names (`pr-review-desk`, `verify-desk`, `worker-desk`,
+// `desk`), not the SKILL file names (`review-desk`, `verify-desk`, `worker-desk`,
 // `intake-desk`). The skill names are a second naming of the same six things, and they
 // are hand-maintained prose. Deriving from the roster is what makes the vocabulary
 // checkable at all.
@@ -114,7 +114,15 @@ func (s RaisedByState) Answered() bool { return s == RaisedByStamped }
 // second copy the derive-or-diff rule exists to prevent, and it would let a tool stamp a
 // role the deployment does not have.
 func RaisedByRoles() []string {
-	c := EffectiveConfig()
+	return EffectiveConfig().BoundRoles()
+}
+
+// BoundRoles is RaisedByRoles over an explicit Config rather than the process's effective
+// one: the roles c binds, lowercased and sorted, or nil when c is unconfigured. It is the
+// ONE projection of the role vocabulary — RaisedByRoles is this over EffectiveConfig — so a
+// caller that loads a roster other than its own (cellctl reading a cell's roster) derives
+// exactly the vocabulary `deskfile --raised-by` / `--to` resolve against inside that cell.
+func (c Config) BoundRoles() []string {
 	if !c.Configured() {
 		return nil
 	}

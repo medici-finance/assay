@@ -26,7 +26,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -112,14 +111,14 @@ func canonicalBriefKey(id string) string {
 	return strings.ToLower(strings.TrimSpace(id))
 }
 
-// matchBackfillPR returns the highest-numbered MERGED pull among pulls whose
-// branch name or body names stream/num in a declared backfill form. Only merged
-// pulls count — the fallback exists to recover history that already happened,
+// matchBackfillPR returns the highest-numbered pull MERGED INTO THE DEFAULT
+// BRANCH among pulls whose branch name or body names stream/num in a declared
+// backfill form. Only such merges count — the fallback exists to recover history that already happened,
 // never to promise an in-flight PR. ok is false when nothing matches.
 func matchBackfillPR(pulls []ghPull, stream, num string) (match ghPull, ok bool) {
 	for _, p := range pulls {
-		if p.MergedAt == "" {
-			continue
+		if !p.defaultBranchMerge() {
+			continue // unmerged, or merged into a side branch (#8886)
 		}
 		if containsBackfillForm(p.Head.Ref, stream, num) || containsBackfillForm(p.Body, stream, num) {
 			if !ok || p.Number > match.Number {
@@ -436,7 +435,7 @@ func driftReportPath(root string, generated time.Time) string {
 // path written.
 func writeDriftReport(root, repo string, rows []driftRow, generated time.Time) (path string, err error) {
 	path = driftReportPath(root, generated)
-	if err := os.WriteFile(path, []byte(renderDriftReport(repo, generated, rows)), 0o644); err != nil {
+	if err := writeStreamOutput(root, path, []byte(renderDriftReport(repo, generated, rows))); err != nil {
 		return "", err
 	}
 	return path, nil

@@ -87,11 +87,15 @@ type fakeForge struct {
 
 	pr         deskkit.PullRequest
 	head2      string // what the SECOND PR read reports as head; "" = unchanged
+	body2      string // what the SECOND PR read reports as body; "" = unchanged
+	unreadable int    // the OTHER pull whose read answers an error; 0 = none
 	prReads    int
 	files      []deskkit.ChangedFile
 	reviews    []deskkit.Review
 	checks     *deskkit.ChecksAtHead
 	checks2    *deskkit.ChecksAtHead // what every checks read AFTER the first serves; nil = unchanged
+	suites     []deskkit.CheckSuite  // the check suites at head (#6234); nil serves none
+	suitesTot  int                   // when > len(suites), the total_count asserted: a short read
 	checkReads int
 	required   []string
 	events     []deskkit.LabelEvent
@@ -194,6 +198,9 @@ func (f *fakeForge) GetPullRequest(r deskkit.ForgeRepo, n int) (*deskkit.PullReq
 	if err := f.rec("GetPullRequest", fmt.Sprint(n), ""); err != nil {
 		return nil, err
 	}
+	if n == f.unreadable {
+		return nil, errors.New("HTTP 500 from the fake forge")
+	}
 	if mp, ok := f.merged[n]; ok && n != f.pr.Number {
 		return &mp, nil
 	}
@@ -202,6 +209,9 @@ func (f *fakeForge) GetPullRequest(r deskkit.ForgeRepo, n int) (*deskkit.PullReq
 	pr.Labels = append([]string{}, f.pr.Labels...)
 	if f.prReads > 1 && f.head2 != "" {
 		pr.HeadSHA = f.head2
+	}
+	if f.prReads > 1 && f.body2 != "" {
+		pr.Body = f.body2
 	}
 	return &pr, nil
 }
@@ -243,6 +253,17 @@ func (f *fakeForge) ChecksAtHead(r deskkit.ForgeRepo, sha string) (*deskkit.Chec
 		return f.checks2, nil
 	}
 	return f.checks, nil
+}
+
+func (f *fakeForge) CheckSuitesAtHead(r deskkit.ForgeRepo, sha string) (*deskkit.CheckSuitesAtHead, error) {
+	if err := f.rec("CheckSuitesAtHead", sha, ""); err != nil {
+		return nil, err
+	}
+	total := len(f.suites)
+	if f.suitesTot > total {
+		total = f.suitesTot
+	}
+	return &deskkit.CheckSuitesAtHead{TotalCount: total, Suites: f.suites}, nil
 }
 
 func (f *fakeForge) RequiredStatusChecks(r deskkit.ForgeRepo, branch string) ([]string, error) {
@@ -351,7 +372,10 @@ func (f *fakeForge) ApplyLabels(r deskkit.ForgeRepo, n int, ch deskkit.LabelChan
 	return &deskkit.LabelOutcome{Added: add, Removed: ch.Remove}, nil
 }
 
-func (f *fakeForge) PostComment(r deskkit.ForgeRepo, n int, body string) (*deskkit.CommentRef, error) {
+func (f *fakeForge) PostCommentTyped(r deskkit.ForgeRepo, n int, kind deskkit.TargetKind, body string) (*deskkit.CommentRef, error) {
+	if kind != deskkit.TargetChange {
+		return nil, deskkit.Refused("fixture: the ejection comment targets a PR, never another kind") // #6264
+	}
 	if err := f.rec("PostComment", fmt.Sprint(n), body); err != nil {
 		return nil, err
 	}

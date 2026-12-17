@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/loopengine"
 )
 
@@ -336,6 +336,6 @@ func liveShowClaimReader(root, repo string) func(key string) (loopengine.ClaimRe
 		if serr != nil {
 			return loopengine.ClaimRecord{}, fmt.Errorf("%s show %s: %s: %w", dispatchClaimScriptRel, key, strings.TrimSpace(out), serr)
 		}
-		return loopengine.ClaimRecord{Key: key, Holder: claimShowField(claimOwnerFieldRe, withoutAliasLines(out))}, nil
+		return loopengine.ClaimRecord{Key: key, Holder: claimShowOwner(withoutAliasLines(out))}, nil
 	}
 }

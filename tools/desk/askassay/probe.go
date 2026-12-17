@@ -2,6 +2,7 @@ package askassay
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -82,7 +83,7 @@ var statusgenReadModes = map[string]bool{
 // "read" leaves behind is unclassified for publication. A probe whose side
 // effect is an unclassified file is not a read at any strength.
 var statusgenWriteModes = map[string]bool{
-	"--record": true, "--scan-issues": true, "--close-verify": true,
+	"--record": true, "--write-and-record": true, "--scan-issues": true, "--close-verify": true,
 	"--register-links": true, "--roadmap": true, "--export-evidence": true,
 	"--init": true, "--bottleneck": true,
 }
@@ -91,7 +92,7 @@ var statusgenWriteModes = map[string]bool{
 var deskboardReadVerbs = map[string]bool{
 	"prs": true, "actions": true, "queue": true, "health": true,
 	"awaiting": true, "nextup": true, "scope": true, "policydrift": true,
-	"stalled": true, "reviews": true, "diff": true, "files": true,
+	"stalled": true, "milestones": true, "reviews": true, "diff": true, "files": true,
 	"dispatch": true, "todo": true, "next": true, "next-up": true,
 }
 
@@ -270,9 +271,10 @@ func splitFlag(a string, argv []string, i int, names map[string]bool) (string, s
 
 func guardStatusgen(argv []string) error {
 	for _, a := range argv[1:] {
-		name := a
-		if i := strings.IndexByte(a, '='); i >= 0 {
-			name = a[:i]
+		name, _, _ := strings.Cut(a, "=")
+		// Go accepts either one or two leading dashes for a write flag.
+		if strings.HasPrefix(name, "-") && !strings.HasPrefix(name, "--") {
+			name = "-" + name
 		}
 		if statusgenWriteModes[name] {
 			return fmt.Errorf("%w: statusgen %s writes", ErrRefused, name)
@@ -413,6 +415,40 @@ func Classify(q Question, out []byte, runErr error) (State, string) {
 			return Checked, "empty payload accepted as a real zero: " + q.EmptyRationale
 		}
 		return CouldNotCheck, fmt.Sprintf("the probe returned an empty payload and %s does not declare an empty result to be a real zero. An empty result is blind, not idle", q.ID)
+	}
+	switch q.Source.Cmd {
+	case actionReportCmd, inventoryReportCmd:
+		return classifyPRCount(q.Source.Cmd, out)
+	}
+	return Checked, ""
+}
+
+// deskboard caps each repository before filtering actions. Neither the
+// length of a filtered list nor the combined row count shows completeness.
+func classifyPRCount(cmd string, out []byte) (State, string) {
+	var report struct {
+		Population struct {
+			Complete       bool     `json:"complete"`
+			TruncatedRepos []string `json:"truncatedRepos"`
+		} `json:"prPopulation"`
+		Coverage struct {
+			Unreadable []struct{} `json:"unreadable"`
+		} `json:"repoCoverage"`
+		PRs  []struct{} `json:"prs"`
+		Rows []struct{} `json:"rows"`
+	}
+	if err := json.Unmarshal(out, &report); err != nil {
+		return CouldNotCheck, "invalid deskboard report: " + err.Error()
+	}
+	if !report.Population.Complete || len(report.Population.TruncatedRepos) != 0 {
+		return CouldNotCheck, "deskboard did not establish a complete PR population"
+	}
+	if len(report.Coverage.Unreadable) != 0 {
+		return CouldNotCheck, "deskboard could not read every watched repository"
+	}
+	// Both verbs emit [] for a measured zero, never null or a missing key.
+	if (cmd == inventoryReportCmd && report.PRs == nil) || (cmd == actionReportCmd && report.Rows == nil) {
+		return CouldNotCheck, "deskboard omitted the requested list"
 	}
 	return Checked, ""
 }

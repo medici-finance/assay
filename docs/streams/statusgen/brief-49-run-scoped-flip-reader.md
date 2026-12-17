@@ -1,0 +1,185 @@
+---
+brief: assay:assay:statusgen:49
+title: Read the latest Verify run as data at the verified flip, with a two-direction regression corpus
+why: >-
+  The step that moves a brief from implemented to verified decides by scanning the whole Evidence
+  entry as free text. Each wording it misreads has been patched one at a time, and new wordings keep
+  arriving: on 2026-12-03 eleven briefs with a credited non-implementer PASS could not reach
+  verified, and one past defect credited a row from an earlier run. A reader that takes only the
+  latest run's rows as data ends the class, and a corpus built from every known instance, in both
+  directions, keeps the gate from loosening or tightening silently.
+wave: 1
+depends: []
+unblocks: []
+effort: L
+gate: human
+decision-issue: 8983
+ruling: "https://github.com/medici-finance/assay/issues/8983#issuecomment-7748156468"
+design: DR-statusgen-49
+risk: {regulatory: no, customer: no, irreversible: no, sensitive-data: no}
+gate-why: >-
+  This is the anti-self-certification gate. A reader that admits one form too many lets a brief
+  reach verified on a run that does not support it, and a reader that admits too few holds credited
+  work. The human confirms, at sign-off, the exact Runner forms the new grammar admits, the run
+  boundary rule, and the flip/outcome ordering rule, against the corpus.
+decision-trigger: spec
+issues: [4200, 4721, 7910, 7578, 6767, 7591, 5429, 5530, 4451, 7994, 7048, 6734]
+regression-of: "#6638 (held-scan rule 7, merged 2026-11-16), the latest of the per-pattern fixes this brief replaces"
+schema: brief-v2
+outcome: none
+version: 1
+authored: 2026-12-14 by the intake desk (class brief answering #8244)
+sources:
+  - "#8244 (class decision; the driver ruled proceed on 2026-12-14, with today's reader in force until this brief's replacement is reviewed and merged)"
+  - "#4200, #4721, #7910, #7578 (group 1: prose read as a live hold)"
+  - "#6767, #7591, #5429 (group 2: reads beyond the latest run, both directions)"
+  - "#5530, #4451 (group 3: Runner-cell grammar)"
+  - "#7994 and its merged fix #8000 (group 4: mixed-lane attestation)"
+  - "#7048, #6734 (group 5: flip and outcome record ordering)"
+  - "freshness-checked 2026-12-14 @ 29427b769b (origin/main): all twelve issues open; #8000 and #6638 merged; runnerDescQualRe still lacks the `(<model>, strong tier)` form; the paired verifier landing (8b03d63366, 2026-11-25) exists, and the mutual wait was still reported after it (#4721, 2026-12-03)"
+exec-tier: strong
+exec-tier-why: "(a) the reader's run boundary and Runner grammar are design decisions; (b) verifyflip, check-verified, the reconcile fold and the outcome writer must agree; (c) a subtle loosening survives ordinary tests and lets an unverified brief flip."
+domain: complicated
+consumers:
+  - "statusgen/verifyflip.go: follow-up statusgen/49 (this brief; the latest-PASS selection, Date/Runner row read and held check route through the new reader)"
+  - "statusgen/verifyissues.go: follow-up statusgen/49 (this brief; flipHeldRefusal reads Result cells of the latest run only)"
+  - "statusgen/heldscope.go: follow-up statusgen/49 (this brief; the whole-entry rules stop deciding the flip and stay only for the readers listed out-of-scope below)"
+  - "statusgen/runnercell.go: follow-up statusgen/49 (this brief; one Runner grammar derived from the forms the writers emit)"
+  - "statusgen/reconcilefold.go: follow-up statusgen/49 (this brief; the fold reaches the reader through flipHeldRefusal)"
+  - "statusgen/briefinfo.go: follow-up statusgen/49 (this brief; brief --check-verified agrees with verifyflip on every corpus case)"
+  - "tools/desk/cmd/deskevidence/outcomeflip.go: follow-up statusgen/49 (this brief; the paired landing is the one sanctioned order for the flip and the verified outcome record)"
+  - "close-verify and the autoflip contradiction check (closeVerifyHeldRefusal, verifyPassHeldContradiction): out-of-scope (the ruling scopes this brief to the verified flip; moving them onto the reader is deferred to an unauthored follow-up once this reader merges)"
+  - "desk-tools/65 (typed row disposition written by the verifier tooling): out-of-scope (it changes what the writer records and has its own open decision; this reader takes the Result cell as data, so a typed token added there is read by it unchanged)"
+id: 4ab809b9-d177-4545-b32c-6a50ff6ef699
+---
+
+# Brief 49 — Read the latest Verify run as data at the verified flip, with a two-direction regression corpus
+
+## Context
+files: statusgen/verifyflip.go, statusgen/verifyissues.go, statusgen/heldscope.go, statusgen/runnercell.go, statusgen/reconcilefold.go, statusgen/briefinfo.go, statusgen/flipreader.go (new), statusgen/flipreader_test.go (new), statusgen/flipcorpus_test.go (new), statusgen/flipreader-mutations.json (new), statusgen/testdata/flipcorpus/** (new), tools/desk/cmd/deskevidence/outcomeflip.go, tools/desk/cmd/deskevidence/main.go, docs/witness-readers.md, changelog/statusgen-49-run-scoped-flip-reader.md
+facts:
+- Class (2026-12-14, #8244): `statusgen verifyflip` decides by reading the whole Evidence entry as text. Every instance below is that scan reading too much or too little. Each per-pattern fix added another rule to the scan.
+- Group 1, prose read as a live hold (must FLIP): #4200 (desktools-go-git/06, a risk-value cell reading "maps to could-not-check"), #4721 (graph-execution/29, prose naming a mutation or a past hold; on 2026-12-03 the same shape held desktools-v2/23, desktools-v2/72, desktools-v2/44 and forge-gitlab/13), #7910 (asserted system states such as "held as unknown" or "pending" in a PASS row note), #7578 (composability/01, a `<a verb …>` witness placeholder read as an open HTML tag).
+- Group 2, reads beyond the latest run: #6767 (desk-supervision/13 and /34, a superseded HELD line refuses a later PASS; on 2026-12-03 also desktools-v2/13) and #7591 (build-less-brittle/12, an older supplemental Runner cell with no sha; on 2026-12-03 also desk-tools/38) must FLIP. #5429 (a Date (UTC) row from an earlier run at another sha is credited) must REFUSE: an earlier run's row is never credited.
+- Group 3, Runner grammar: #5530's residual (2026-12-03T12:13Z) is harness-portability/17, whose 13/13 PASS is refused because `runnerDescQualRe` in statusgen/runnercell.go (`^(?:model verifier(?: [a-z0-9][a-z0-9.-]*)?|[a-z0-9][a-z0-9.-]* verifier)$`) does not admit the desk-verb-stamped `(<model>, strong tier)` qualifier; it must FLIP. #4451 (a Runner cell without `@ <sha>` that lint and deskevidence accept) is decided by the same grammar. Every near-miss pinned on #5530 must still REFUSE: a different login, a different sha, a different on-behalf-of principal, a tree suffix that differs (`+dirty` against bare or `+unknown`), a contradicting identity source, or the implementer's identity.
+- Group 4: #7994 (a mixed host/container PASS carries the attestation line twice; held desktools-v2/21, graph-execution/34, statusgen/26 and statusgen/18 on 2026-12-03). Its fix #8000 merged 2026-12-03. The corpus still carries it, so the new reader cannot reopen it.
+- Group 5, ordering: #7048 — verifyflip refuses with "outcome record revision mismatch" when the newest landed outcome record (a `blocked` or `verify-fail` record) names an earlier source, and `deskevidence` refuses a verified record while the brief is `implemented`, so each waits on the other. A paired landing exists (commit 8b03d63366, `deskevidence` outcomeflip.go; `verifyflip --plan-outcome`), and the wait was still reported after it (#4721, 2026-12-03T10:02Z). #6734: verifyflip does not cross-check the outcome record against the flip.
+- Runner agreement on main today (statusgen/runnercell.go header): login and sha (exact prefix of at least the tree-sha length) must match; the tree suffix must match; a descriptive qualifier may differ by row; an identity source (the constants verifyrun writes) may be omitted by a row but never contradicted; any other qualifier (such as the on-behalf-of principal) must be the same list in the same order. The stamp carries only what every row carries.
+- Writers of Runner cells: `runnerCellText` and `runnerCellWithReads` in statusgen/verifyrun.go, and the `deskevidence` landing verbs. These define "every form the desk verbs stamp".
+- Today's reader stays in force until this brief's replacement is reviewed and merged. Per-issue fixes already in flight continue and are not blocked by this brief; where one lands first, its instance stays in the corpus.
+- Single point of failure today: one text scan over the whole Evidence entry decides the flip. After this brief, three independent layers decide it (see Task 3).
+design-fit:
+  owner: statusgen/flipreader.go (new) — the one reader of a Verify run for the verified flip
+  contract: none — the flip reads a brief's own Evidence; no semantic-owner index row covers the run boundary yet, and this brief records the boundary in docs/witness-readers.md
+  retires: [whole-entry held scan as a flip input (heldscope.go rules 1-7 stop deciding verifyflip), the separate latest-PASS selectors in verifyflip.go, the "outcome record revision mismatch" refusal for a record older than the credited run]
+  weight: "verbs 0; flags 0; refusals -1 (revision mismatch on an older record) +0; rule-text lines: net negative (seven prose-exclusion rules stop applying to the flip; one run-boundary rule and one grammar replace them)"
+  why-add: n/a
+layering: one new in-package reader (statusgen/flipreader.go) that parses the latest run into typed rows; verifyflip, check-verified and the reconcile fold call it. No new process or trust boundary. The outcome writer keeps its own check and calls the same reader through statusgen (Task 4), so the two tools cannot disagree.
+
+## Human decision
+<!-- decision-trigger: spec. Written by the executor at pickup from the design step (Tasks 1-2).
+     The class decision itself (proceed) is recorded on #8244. -->
+The human confirms three choices at sign-off. Each one lists the options, and the first option is
+the default this brief implements.
+
+**D1. Runner forms the grammar admits.** A Runner cell reads
+`<login> @ <sha>[<tree suffix>][ <reads>][ (<qualifier>)]…`. Login, sha (an exact prefix of at
+least the tree-sha length), tree suffix, the on-behalf-of principal and any identity qualifier must
+agree across the run's rows. An identity source may be left out by a row but never contradicted.
+A descriptive qualifier may differ from row to row.
+- **A (default).** The descriptive qualifiers are the closed table in `statusgen/flipreader.go`,
+  which both the writers and the reader use. It holds `model verifier`, `model verifier <model>`,
+  `<model> verifier` and `<model>, <tier> tier`, where `<tier>` is an `exec-tier:` value (`any` or
+  `strong`). Any other parenthesised text is an identity qualifier and must agree exactly. A sha-less
+  cell inside the credited run refuses, as it does today (#4451). A sha-less cell outside the
+  credited run is never read (#7591).
+  Note for the gate: no code writer emits the `<model>, <tier> tier` form today. Verifiers stamp it
+  by hand, and the deskevidence verbs stamp only the principal. The table is therefore the single
+  source, and `runnerVerifierQual` renders the form from it.
+- **B.** No grammar extension. harness-portability/17 (#5530) stays refused until it is re-run with
+  one form throughout.
+- **C.** Treat any parenthesised qualifier as descriptive. Rejected: it lets a contradicting
+  identity through. This is mutant 3 of Task 5.
+
+Default if no answer: none — blocks until answered
+
+**D2. Run boundary.**
+- **A (default).** The credited run is the one latestPassSpan and latestPassRunFrom select today: it
+  runs from the verdict before the latest strict PASS, or from the latest entry heading when that
+  reads as one run. The reader reads only that run's tables. Within it, Date/Runner rows come only
+  from tables keyed by a row column (`#`, `item` or `row`). An execution-witness row that the reader
+  does not read as a Date/Runner row refuses, so the run reader and the witness reader agree on
+  which tables are witness tables (#5429). Hold state comes only from Result cells, read as a
+  leading token: `pass`, `fail`, `could-not-run`, `deferred`, `skip` and the protected writer's
+  `author-added` (credited only by the protected closure) are not holds; `held`,
+  `could-not-check` and `blocked` refuse; any other token refuses as could-not-check. Notes,
+  Observed, Output and prose decide nothing. A `fail` row is left to the witness check, which owns
+  coverage. Only rows keyed to a Verify row are read for hold state: a supplemental row (such as
+  an `S1` reading) earns no credit, so it decides nothing either.
+- **B.** Keep today's whole-entry hold scan alongside the Result-cell layer. Rejected by the class
+  decision on #8244, because it keeps every group 1 and group 2 instance refused.
+
+Default if no answer: none — blocks until answered
+
+**D3. Ordering rule for the flip and the verified outcome record (#7048, #6734).**
+- **A (default).** The flip and its verified record land together as one paired landing (`deskevidence`
+  with `--outcome-record` and `--flip-verified`, through `verifyflip --plan-outcome`).
+  - verifyflip judges the candidate record from the landing.
+  - A landed record whose source is an ancestor of the credited source is superseded. It is never a
+    revision mismatch. Without a candidate it reads as "no record at the credited source", and that
+    refusal names the paired landing.
+  - Any landed record at the credited source whose outcome is not a pass refuses, as does a
+    candidate whose outcome is not a pass.
+  - `deskevidence` accepts a verified record for an `implemented` brief only inside the paired
+    landing.
+- **B.** Only the newest record at the credited source counts. A later pass record at the same
+  source then supersedes an earlier blocked record there. This is looser than the brief's rule; the
+  gate may choose it if same-source re-runs after an environment block are common.
+
+Default if no answer: none — blocks until answered
+
+## Ground rules
+- NEVER git push / trigger workflows / run mutating infra commands. Commit only per the task instructions.
+- Stop at `implemented` — you do not set verified/done (a different, non-implementing identity does).
+- Never reword an existing Evidence entry in the tree to make a corpus case pass. Fixtures copy Evidence as it was landed.
+- If a corpus case can only pass by admitting something looser than the facts above allow (same login, same sha, same tree suffix, same principal, no contradicting identity source), STOP and report NEEDS_CONTEXT. That is a decision for the human gate, not the implementer.
+- If anything is unclear or contradicts repo state: report NEEDS_CONTEXT, don't guess.
+
+## Task
+1. **Re-check each instance on fresh main.** For every issue in `issues:`, take the named brief's Evidence as landed and run today's `statusgen verifyflip --dry-run` against it. Record, per instance, today's result and the result the facts require (FLIP or REFUSE). An instance already fixed on main stays in the corpus.
+2. **Build the corpus.** Under `statusgen/testdata/flipcorpus/` (planned), one directory per case: `evidence.md` (the Evidence section copied verbatim from the brief file at a named commit), `case.json` (`issue`, `brief`, `commit`, `sha`, `runner`, `want`: `flip` or `refuse`, and for `refuse` the refusal class). Cover every instance in Context `facts:`, including each #5530 near-miss as its own `refuse` case and #5429 as a `refuse` case. Add one positive-control case per group that plants a second instance of the defect in a new wording not seen in any issue (rule 14 fail-first plant).
+3. **Write the reader** in `statusgen/flipreader.go` (planned), with three independent layers:
+   - **Run boundary.** Select the latest run by its own header (the run's verdict line and its Date/Runner table). Read nothing outside it: no earlier run, no prose between runs, no superseded HELD line.
+   - **Row result from the Result cell.** Each row's result is the Result cell's leading token, read as data. Notes, Observed and any other prose never decide a row. A Result cell that does not read as a known token refuses as could-not-check, never as PASS.
+   - **One Runner grammar.** Generate the admitted forms from the writers in Context `facts:` (one table both writers and the reader share), so the reader admits exactly the forms a writer emits, including `(<model>, strong tier)`, and nothing more. Keep main's agreement rule unchanged.
+   Route `verifyflip`, `flipHeldRefusal`, the reconcile fold and `brief --check-verified` through it. Delete the flip's use of the whole-entry scan; leave the scan in place for the readers listed out-of-scope in `consumers:`.
+4. **One ordering rule for the flip and the outcome record (#7048, #6734).** The flip and its verified outcome record are one paired landing (the existing `deskevidence` outcome-flip path with `verifyflip --plan-outcome`). In it:
+   - verifyflip judges the candidate record from the landing, not the newest landed record;
+   - a landed record whose source predates the credited run is superseded by the candidate and is never a mismatch;
+   - a landed or candidate record at the credited source that disagrees with the flip refuses (#6734);
+   - `deskevidence` accepts a verified record for an `implemented` brief only inside that paired landing, after the same reader admits the run.
+   No other order is sanctioned. Write this rule once, in `docs/witness-readers.md`, and cite it from both tools' usage text.
+5. **Pin the gate.** Write `statusgen/flipreader-mutations.json` (planned): the harness's positive control plus exactly these five mutants: read past the run boundary; read a hold from Notes prose; admit any parenthesised qualifier; let the identity source differ; accept an older outcome record at the credited source. Each must be caught by the corpus. `muhar` reports the positive control on its own line and leaves it out of `Totals`, so a conforming spec prints `Totals: 5 caught`; Verify row 8 enforces that floor of 5 in its command and prints the caught count as its last line, so the grader's floor reads that count.
+6. Update `docs/witness-readers.md` (the census) with the new reader and the run-boundary rule. Write the changelog fragment.
+7. Write `## Human decision` (decision-trigger: spec) before implementing Tasks 3-4. Name the exact admitted Runner forms and the ordering rule as options, with this brief's choice as the default.
+
+## Verify (executable — no prose-only DoD items)
+| # | Class | Command | Expect |
+|---|-------|---------|--------|
+| 1 | check:ci | `cd statusgen && go test . -run '^TestFlipCorpusAdmit$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r1.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusAdmit \(' "${TMPDIR:-/tmp}/sg49-r1.out"` | exit 0; output contains "--- PASS: TestFlipCorpusAdmit" — every `want: flip` case flips, including desktools-v2/23, /72, /44, forge-gitlab/13, desktools-v2/13, desk-tools/38 and harness-portability/17 |
+| 2 | check:ci +mutation | `cd statusgen && go test . -run '^TestFlipCorpusRefuse$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r2.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusRefuse \(' "${TMPDIR:-/tmp}/sg49-r2.out"` | exit 0; output contains "--- PASS: TestFlipCorpusRefuse" — every `want: refuse` case refuses with its named class, including #5429's earlier-run row and each #5530 near-miss |
+| 3 | check:ci +mutation | `cd statusgen && go test . -run '^TestFlipCorpusPlants$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r3.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusPlants \(' "${TMPDIR:-/tmp}/sg49-r3.out"` | exit 0; output contains "--- PASS: TestFlipCorpusPlants" — each per-group planted wording is decided as its case says (positive control) |
+| 4 | check:ci +neighbour | `cd statusgen && go test . -run '^TestCheckVerifiedAgrees$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r4.out" 2>&1 && grep -E '^--- PASS: TestCheckVerifiedAgrees \(' "${TMPDIR:-/tmp}/sg49-r4.out"` | exit 0; output contains "--- PASS: TestCheckVerifiedAgrees" — `brief --check-verified` and verifyflip give the same answer on every corpus case (#6767) |
+| 5 | check:ci +flow | `cd statusgen && go test . -run '^TestFlipOutcomeOrder$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r5.out" 2>&1 && grep -E '^--- PASS: TestFlipOutcomeOrder \(' "${TMPDIR:-/tmp}/sg49-r5.out"` | exit 0; output contains "--- PASS: TestFlipOutcomeOrder" — a brief with an older blocked record and a credited PASS reaches verified in one paired landing; a disagreeing record at the credited source refuses |
+| 6 | check:ci +flow | `cd tools/desk && GOWORK=off go test ./cmd/deskevidence/ -run '^TestPairedFlipOrder$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r6.out" 2>&1 && grep -E '^--- PASS: TestPairedFlipOrder \(' "${TMPDIR:-/tmp}/sg49-r6.out"` | exit 0; output contains "--- PASS: TestPairedFlipOrder" — the writer accepts the verified record inside the paired landing and refuses it outside |
+| 7 | check:ci +mutation | `cd statusgen && go test . -run '^TestRunnerGrammarWriters$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r7.out" 2>&1 && grep -E '^--- PASS: TestRunnerGrammarWriters \(' "${TMPDIR:-/tmp}/sg49-r7.out"` | exit 0; output contains "--- PASS: TestRunnerGrammarWriters" — every form the writers emit parses, and a qualifier no writer emits refuses |
+| 8 | check +mutation | `d=$(mktemp -d "${TMPDIR:-/tmp}/sg49-muhar.XXXXXX") && (cd tools/desk && GOWORK=off go build -o "$d/muhar" ./cmd/muhar) && (cd statusgen && "$d/muhar" -spec flipreader-mutations.json -j 4 > "$d/out" 2>&1); rc=$?; tail -1 "$d/out"; test "$rc" -eq 0 && grep -qE '^Totals: [1-9][0-9]* caught, 0 NOT CAUGHT, 0 could-not-mutate' "$d/out" && ! grep -qE '^Totals: [0-4] caught' "$d/out" && sed -nE 's/^Totals: ([0-9]+) caught, .*/caught \1/p' "$d/out"` | exit 0; output contains `0 NOT CAUGHT, 0 could-not-mutate`; the last line reads `caught <n>` with n at least 5, the count taken from muhar's `Totals: <n> caught, 0 NOT CAUGHT, 0 could-not-mutate.` line (the five Task 5 mutants; the positive control is reported on its own line, not in `Totals`); the command itself exits non-zero on a `Totals` count below 5 |
+| 9 | check +dereference | `cd statusgen && go test . -run '^TestFlipCorpusSources$' -count=1 -v > "${TMPDIR:-/tmp}/sg49-r9.out" 2>&1 && grep -E '^--- PASS: TestFlipCorpusSources \(' "${TMPDIR:-/tmp}/sg49-r9.out"` | exit 0; output contains "--- PASS: TestFlipCorpusSources" — each fixture's `evidence.md` equals the Evidence section of `case.json`'s brief at `case.json`'s commit, read with git (needs full history, so not check:ci) |
+| 10 | check +flow | `test -n "$ASSAY_DELIVERY_SHA" && test -n "$ASSAY_DELIVERY_BASE_SHA" && d=$(mktemp -d "${TMPDIR:-/tmp}/sg49-sg.XXXXXX") && (cd statusgen && go build -o "$d/statusgen" .) && "$d/statusgen" --root . --consumers --brief statusgen/49 --delivery "$ASSAY_DELIVERY_SHA" --base "$ASSAY_DELIVERY_BASE_SHA"` | exit 0, post-merge: `ASSAY_DELIVERY_SHA` is the merged delivery commit and `ASSAY_DELIVERY_BASE_SHA` its first parent. Each `consumers:` path routed to this brief is corroborated by the delivery diff; the two out-of-scope entries stay review judgments |
+
+## Evidence
+<!-- appended at implementation time by a NON-implementer: one row per Verify item
+     (command, exit code, output line(s) or hash, date, runner). -->
+
+## Review
+Gate: human (set by hand; all four risk answers are no, and the gate is raised because this is the anti-self-certification control). The reviewer checks the corpus against the issues in `issues:` and the admitted Runner forms against the writers. The human signs off the grammar, the run boundary and the ordering rule.

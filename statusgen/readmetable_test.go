@@ -345,3 +345,48 @@ func TestPreservedLifecycleKeysOnHeaderNames(t *testing.T) {
 		t.Errorf("canonical seven-column region regressed: %+v", c["01"])
 	}
 }
+
+// regression: #8335
+func TestCheckGeneratedBoards(t *testing.T) {
+	t.Run("unexpected-argument-before-root", func(t *testing.T) {
+		stream, _ := writeReadmeTableFixture(t, readmeTableFixtureBefore)
+		root := filepath.Dir(filepath.Dir(filepath.Dir(stream.Dir)))
+		args := []string{"--check-generated", "--root", root, "stray", "--root", filepath.Join(root, "missing")}
+		if got := runRegen(args, os.Stdout, os.Stderr); got != reconcileUsageErr {
+			t.Fatalf("unexpected argument before the requested root: got exit %d, want %d", got, reconcileUsageErr)
+		}
+	})
+	for _, tc := range []struct {
+		name   string
+		readme string
+		want   int
+	}{
+		{"generated", readmeTableFixtureBefore, 0},
+		{"hand-maintained", strings.Replace(readmeTableFixtureBefore, "board: generated\n", "", 1), 1},
+		{"missing-markers", strings.Replace(readmeTableFixtureBefore, briefsMarkerEnd, "", 1), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream, path := writeReadmeTableFixture(t, tc.readme)
+			root := filepath.Dir(filepath.Dir(filepath.Dir(stream.Dir)))
+			got := runRegen([]string{"--check-generated", "--root", root}, os.Stdout, os.Stderr)
+			if got != tc.want || mustRead(t, path) != tc.readme {
+				t.Fatalf("got exit %d, wanted %d and unchanged README", got, tc.want)
+			}
+		})
+	}
+	root := t.TempDir()
+	for _, state := range []string{"missing", "empty", "unreadable-stream"} {
+		if state != "missing" {
+			path := filepath.Join(root, "docs", "streams")
+			if state == "unreadable-stream" {
+				path = filepath.Join(path, "no-readme")
+			}
+			if err := os.MkdirAll(path, 0755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if code := runRegen([]string{"--check-generated", "--root", root}, os.Stdout, os.Stderr); code == 0 {
+			t.Fatalf("%s board inventory passed", state)
+		}
+	}
+}

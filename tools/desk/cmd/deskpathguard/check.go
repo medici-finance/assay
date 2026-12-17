@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,12 +37,15 @@ type checkRequest struct {
 	repo   string
 	number int
 	dryRun bool
+	// kind is "" (untyped GetIssue, unchanged) or deskkit.TargetChange (--kind mr, #5032).
+	kind deskkit.TargetKind
 }
 
 func parseCheckArgs(args []string) (checkRequest, error) {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	dryRun := fs.Bool("dry-run", false, "resolve the verdict and print it, but never write the label")
+	kindFlag := fs.String("kind", "", "force the object kind for <number>: mr (pr is accepted as an alias of mr) — matters when GitLab's separate issue/MR sequences both have a match at this number; default resolves automatically. issue is refused: an issue has no diff to check")
 	var pos []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -69,6 +73,17 @@ func parseCheckArgs(args []string) (checkRequest, error) {
 		return checkRequest{}, deskkit.Refused(fmt.Sprintf("check: number %q is not a positive integer", deskkit.StripControl(pos[1])))
 	}
 	req.number = n
+	if *kindFlag != "" {
+		kind, kerr := deskkit.ParseTargetKind(*kindFlag)
+		if kerr != nil {
+			return checkRequest{}, kerr
+		}
+		if kind == deskkit.TargetIssue {
+			return checkRequest{}, deskkit.Refused("refused: --kind issue: an issue has no diff — " +
+				"check evaluates a pull/merge request's protected-path touch (use --kind mr)")
+		}
+		req.kind = kind
+	}
 	return req, nil
 }
 
@@ -79,6 +94,18 @@ func requireRepo(repo string) error {
 		return deskkit.Refused(fmt.Sprintf("repo %q is outside the desk-tools repo set", deskkit.StripControl(repo)))
 	}
 	return nil
+}
+
+// readCheckTarget is check's one author/labels read. Untyped it is GetIssue — which on a
+// GitLab number carrying both an issue and a merge request refuses could-not-check — and
+// with --kind mr it is GetIssueTyped(TargetChange), which reads the merge request only and
+// never the issue at that number. Every other read and the label write already address the
+// change.
+func readCheckTarget(fg deskkit.Forge, fr deskkit.ForgeRepo, req checkRequest) (*deskkit.Issue, error) {
+	if req.kind == "" {
+		return fg.GetIssue(fr, req.number)
+	}
+	return fg.GetIssueTyped(fr, req.number, req.kind)
 }
 
 func cmdCheck(args []string, out io.Writer) error {
@@ -101,33 +128,45 @@ func cmdCheck(args []string, out io.Writer) error {
 		return ferr
 	}
 
-	iss, ierr := fg.GetIssue(fr, req.number)
+	iss, ierr := readCheckTarget(fg, fr, req)
 	if ierr != nil {
 		return deskkit.Unverifiable(fmt.Sprintf(
 			"could-not-check: cannot read %s#%d before evaluating its protected-path touch", req.repo, req.number), ierr)
 	}
 
+	// The file list and diff are read by change number. Spend one metadata
+	// read before either call so an ambiguous comparison can check that
+	// both revisions stayed stable. Clear and exempt cases need no recheck.
+	before := readRevisions(fg, fr, req.number)
 	changed, cerr := fg.ListChangedFiles(fr, req.number)
-	diffReadable := cerr == nil
+	var diffText string
+	if cerr == nil && slices.ContainsFunc(changed, func(f deskkit.ChangedFile) bool {
+		return isBriefPath(f.Filename) || isBriefPath(f.PreviousFilename)
+	}) {
+		diffText, cerr = fg.ChangeDiff(fr, req.number)
+	}
 	var entries []FileEntry
-	hasBrief := false
-	if diffReadable {
+	var pending []pendingBrief
+	if cerr == nil {
 		for _, f := range changed {
-			entries = append(entries, FileEntry{Path: f.Filename})
+			// A brief moved out of the tree loses its entire table, even
+			// when the rename has no edited lines. Match either name once.
+			touched := isBriefPath(f.PreviousFilename) && !isBriefPath(f.Filename)
 			if isBriefPath(f.Filename) {
-				hasBrief = true
-			}
-		}
-		if hasBrief {
-			diffText, derr := fg.ChangeDiff(fr, req.number)
-			if derr != nil {
-				diffReadable = false
-			} else {
-				for i := range entries {
-					if isBriefPath(entries[i].Path) {
-						entries[i].VerifySectionTouched = verifySectionTouched(diffText, entries[i].Path)
-					}
+				impact := verifyDiff(diffText, f.Filename, f.PreviousFilename)
+				if impact == verifyUnclear {
+					pending = append(pending, pendingBrief{len(entries), f.Filename, f.PreviousFilename})
 				}
+				touched = impact != verifyUntouched
+			}
+			for i, path := range []string{f.Filename, f.PreviousFilename} {
+				if path == "" || (i == 1 && path == f.Filename) {
+					continue
+				}
+				entries = append(entries, FileEntry{
+					Path:                 path,
+					VerifySectionTouched: isBriefPath(path) && touched,
+				})
 			}
 		}
 	}
@@ -136,16 +175,26 @@ func cmdCheck(args []string, out io.Writer) error {
 	desk, _ := cfg.RoleBotIdentity("desk")
 	verifier, _ := cfg.RoleBotIdentity("verifier")
 
-	res := Evaluate(EvalInput{
+	input := EvalInput{
 		AuthorLogin:    iss.Author.Login,
 		DeskLogins:     desk.AcceptedLogins(),
 		VerifierLogins: verifier.AcceptedLogins(),
 		ExistingLabels: iss.Labels,
 		Files:          entries,
-		DiffReadable:   diffReadable,
-	})
+		DiffReadable:   cerr == nil,
+	}
+	// Assume uncertain files require review first. Exempt changes need no table reads.
+	res := Evaluate(input)
+	var outcomes []string
+	if res.Label && len(pending) > 0 {
+		outcomes = resolveBriefs(fg, fr, req.number, before, entries, pending)
+		res = Evaluate(input)
+	}
 
 	fmt.Fprintf(out, "deskpathguard: %s#%d state=%s reason=%q\n", req.repo, req.number, res.State, res.Reason)
+	for _, o := range outcomes {
+		_, _ = fmt.Fprintln(out, o) // A diagnostic write must never prevent applying the label.
+	}
 
 	if res.State == stateCouldNotCheck {
 		return deskkit.Unverifiable(fmt.Sprintf(

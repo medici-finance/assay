@@ -1,0 +1,12 @@
+{
+  "schema": "assay-openshell-enrollment-v1",
+  "namespace": "assay:assay",
+  "producer": "forge-neutral/53",
+  "producer_path": "docs/streams/forge-neutral/brief-53-qualified-native-mirror-attempt-accounting-and-retry-metadata.md",
+  "consumer": "forge-neutral/54",
+  "consumer_path": "docs/streams/forge-neutral/brief-54-canonical-postgresql-refresh-gate-and-admitted-read-through-integration.md",
+  "row": 4,
+  "class": "check +flow +mutation",
+  "command_sha256": "cdd2670370df43100d6da4f208cbd16a61c65b3f8c9e2180e005d158eb92172f",
+  "output": "11 coordinator receipt cases passed: complete, partial, failure, cancelled, admission, caller-budget, unknown-budget, unknown-count, aged-empty, missing-native-bound, future-native-bound"
+}

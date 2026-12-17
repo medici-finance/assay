@@ -67,6 +67,9 @@ const (
 	HotfixReasonUnstamped    = "unstamped binary in hotfix overlay"
 	HotfixReasonIneligible   = "hotfix-ineligible"
 	HotfixReasonNoPin        = "hotfix could-not-check: no pin resolves"
+	// HotfixReasonOwnerUnverified: the owner check could not run (outside the initial user
+	// namespace, or its mapping unreadable), so no file was found not root-owned.
+	HotfixReasonOwnerUnverified = "hotfix could-not-check: file owners unverifiable"
 )
 
 // HotfixOverlayDir is the overlay directory the environment names, else the default.
@@ -260,7 +263,7 @@ func ValidateHotfix(overlay, tool, pin string, now time.Time, owner HotfixOwnerC
 		return HotfixEntry{}, hotfixErr(6, HotfixReasonNotRootOwned, "overlay %s unreadable: %v", overlay, err)
 	}
 	if err := owner(overlay); err != nil {
-		return HotfixEntry{}, hotfixErr(6, HotfixReasonNotRootOwned, "%v", err)
+		return HotfixEntry{}, hotfixErr(6, HotfixOwnerReason(err), "%v", err)
 	}
 	mpath := HotfixManifestPath(overlay)
 	if _, err := os.Lstat(mpath); err != nil {
@@ -273,7 +276,7 @@ func ValidateHotfix(overlay, tool, pin string, now time.Time, owner HotfixOwnerC
 		return HotfixEntry{}, hotfixErr(6, HotfixReasonTampered, "manifest %s unreadable: %v", mpath, err)
 	}
 	if err := owner(mpath); err != nil {
-		return HotfixEntry{}, hotfixErr(6, HotfixReasonNotRootOwned, "%v", err)
+		return HotfixEntry{}, hotfixErr(6, HotfixOwnerReason(err), "%v", err)
 	}
 	m, err := ReadHotfixManifest(overlay)
 	if err != nil {
@@ -290,7 +293,7 @@ func ValidateHotfix(overlay, tool, pin string, now time.Time, owner HotfixOwnerC
 		return e, hotfixErr(1, HotfixReasonTampered, "manifest entry for %s but no binary at %s", tool, bin)
 	}
 	if err := owner(bin); err != nil {
-		return e, hotfixErr(6, HotfixReasonNotRootOwned, "%v", err)
+		return e, hotfixErr(6, HotfixOwnerReason(err), "%v", err)
 	}
 	sum, err := FileSHA256(bin)
 	if err != nil {
@@ -303,7 +306,7 @@ func ValidateHotfix(overlay, tool, pin string, now time.Time, owner HotfixOwnerC
 		return e, hotfixErr(1, HotfixReasonTampered, "manifest source_sha %q is not a 40-hex commit", e.SourceSHA)
 	}
 	if strings.TrimSpace(pin) == "" {
-		return e, hotfixErr(6, HotfixReasonNoPin, "no desk-tools pin to compare base %s against", e.BasePin)
+		return e, hotfixErr(6, HotfixReasonNoPin, "no %s pin to compare base %s against", hotfixPinName(tool), e.BasePin)
 	}
 	if !SameReleaseTag(e.BasePin, pin) {
 		return e, hotfixErr(1, HotfixReasonOutlived, "%s is built over %s, the pin is now %s", tool, e.BasePin, pin)
@@ -323,6 +326,15 @@ func ValidateHotfix(overlay, tool, pin string, now time.Time, owner HotfixOwnerC
 		return e, hotfixErr(1, HotfixReasonSourceRule, "manifest source_rule %q, the ruled rule is %q", e.SourceRule, HotfixSourceRule)
 	}
 	return e, nil
+}
+
+// hotfixPinName is the pin line a tool's hotfix is judged against: statusgen's own line for
+// statusgen (HotfixToolPin), the desk-tools line for every other tool.
+func hotfixPinName(tool string) string {
+	if tool == StatusgenArtifact {
+		return StatusgenArtifact
+	}
+	return "desk-tools"
 }
 
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -375,12 +387,14 @@ func DefaultHotfixForge() HotfixForge {
 	return HotfixForge{BaseURL: HotfixForgeAPI, Repo: HotfixRepoSlug, HTTP: &http.Client{Timeout: 30 * time.Second}}
 }
 
+// hotfixCompare is the part of the forge's compare answer the hotfix rules read. It carries no
+// file list on purpose: the forge stops listing files at 300, so a list read from it can never
+// prove a source eligible. The changed files come from HotfixChangedFiles instead.
 type hotfixCompare struct {
-	Status string `json:"status"`
-	Files  []struct {
-		Filename         string `json:"filename"`
-		PreviousFilename string `json:"previous_filename"`
-	} `json:"files"`
+	Status     string `json:"status"`
+	BaseCommit struct {
+		SHA string `json:"sha"`
+	} `json:"base_commit"`
 }
 
 // compare reads `base...head`. A 404/422 (the forge does not know a side) is refused (1);
@@ -403,7 +417,7 @@ func (f HotfixForge) compare(base, head string) (*hotfixCompare, error) {
 		return nil, hotfixErr(6, HotfixReasonNotOnMain, "could-not-check: forge unreachable: %v", err)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	body, err := ReadCappedForgeBody(resp.Body, "GET hotfix check")
 	if err != nil {
 		return nil, hotfixErr(6, HotfixReasonNotOnMain, "could-not-check: forge read: %v", err)
 	}
@@ -442,14 +456,19 @@ func (f HotfixForge) CheckSourceOnMain(sha string) error {
 	return hotfixErr(6, HotfixReasonNotOnMain, "could-not-check: forge status %q for main...%s", c.Status, sha)
 }
 
-// hotfixCompareFileCap is the forge's compare file-list cap; a diff that reaches it cannot be
-// proven eligible, so it is could-not-check.
-const hotfixCompareFileCap = 300
+// HotfixChangedFiles lists every repo-relative path that differs between the pin's commit
+// pinSHA (the forge's base_commit for `<pin>...<sha>`) and the source, with a rename listed
+// under both its old and its new path. It must list them all or fail: CheckEligible treats a
+// failure as could-not-check and a short list as proof. The install verb's lister diffs the
+// two commits in its own clone; it never reads the forge's capped compare listing.
+type HotfixChangedFiles func(pinSHA string) ([]string, error)
 
 // CheckEligible refuses a source whose diff against pin touches a HotfixIneligiblePaths
 // entry: exit 1 naming `hotfix-ineligible`, the entry and the first matching path. A source
-// not ahead of its pin is refused too (a hotfix never rolls a tool back).
-func (f HotfixForge) CheckEligible(pin, sha string) error {
+// not ahead of its pin is refused too (a hotfix never rolls a tool back). The forge decides
+// ahead-of-pin and names the pin's commit; changed lists the files. A forge answer with no
+// base commit, or a lister that fails, is could-not-check (6), never a pass.
+func (f HotfixForge) CheckEligible(pin, sha string, changed HotfixChangedFiles) error {
 	c, err := f.compare(pin, sha)
 	if err != nil {
 		var he *HotfixError
@@ -465,17 +484,28 @@ func (f HotfixForge) CheckEligible(pin, sha string) error {
 	default:
 		return hotfixErr(6, HotfixReasonIneligible, "could-not-check: forge status %q for %s...%s", c.Status, pin, sha)
 	}
-	if len(c.Files) >= hotfixCompareFileCap {
-		return hotfixErr(6, HotfixReasonIneligible, "could-not-check: %s...%s lists %d files, the forge cap; eligibility unprovable", pin, sha, len(c.Files))
+	pinSHA := c.BaseCommit.SHA
+	if !IsFullSHA(pinSHA) {
+		return hotfixErr(6, HotfixReasonIneligible, "could-not-check: the forge names no commit for the pin %s (base_commit %q)", pin, pinSHA)
 	}
-	for _, fl := range c.Files {
-		for _, p := range []string{fl.Filename, fl.PreviousFilename} {
-			if p == "" {
-				continue
-			}
-			if rule := HotfixIneligibleMatch(p); rule != "" {
-				return hotfixErr(1, HotfixReasonIneligible, "%s touches %s (HotfixIneligiblePaths entry %s)", sha, p, rule)
-			}
+	if changed == nil {
+		return hotfixErr(6, HotfixReasonIneligible, "could-not-check: no changed-file lister for %s..%s", pin, sha)
+	}
+	files, err := changed(pinSHA)
+	if err != nil {
+		var he *HotfixError
+		if errors.As(err, &he) {
+			he.Reason = HotfixReasonIneligible
+			return he
+		}
+		return hotfixErr(6, HotfixReasonIneligible, "could-not-check: changed files %s (%s)..%s: %v", pin, pinSHA[:12], sha, err)
+	}
+	for _, p := range files {
+		if p == "" {
+			continue
+		}
+		if rule := HotfixIneligibleMatch(p); rule != "" {
+			return hotfixErr(1, HotfixReasonIneligible, "%s touches %s (HotfixIneligiblePaths entry %s)", sha, p, rule)
 		}
 	}
 	return nil
@@ -534,4 +564,48 @@ func ChooseHotfixShim(overlay, pinnedDir, tool, pin string, now time.Time, owner
 	}
 	c.Hotfix, c.Entry, c.Bin = true, e, HotfixBinaryPath(overlay, tool)
 	return c
+}
+
+// StatusgenArtifact is statusgen's pin-line artifact name. statusgen ships as its own release
+// asset with its own pin lines, so a statusgen hotfix is built over, and checked against, that
+// line and never the desk-tools line.
+const StatusgenArtifact = "statusgen"
+
+// HotfixToolPin is the release tag a hotfix of tool is built over and checked against, read
+// from dir's `.assay-versions`: for statusgen its own line (the bare `statusgen` line, else
+// this platform's `statusgen-<platform>` line, `.exe` first on Windows); for every other tool
+// the desk-tools line (DeskToolsReleasePin). found=false when no such line resolves, or when
+// the line that would win is malformed: a broken record is never skipped in favour of another
+// line, and every layer treats not-found as could-not-check.
+func HotfixToolPin(dir, tool, platform string) (tag string, found bool) {
+	if tool != StatusgenArtifact {
+		tag, _, found = DeskToolsReleasePin(dir, platform)
+		return tag, found
+	}
+	if dir == "" {
+		return "", false
+	}
+	path := filepath.Join(dir, AssayVersionsFile)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	names := []string{StatusgenArtifact}
+	if p := strings.TrimSpace(platform); p != "" {
+		base := StatusgenArtifact + "-" + p
+		if strings.HasPrefix(p, "windows-") {
+			names = append(names, base+".exe")
+		}
+		names = append(names, base)
+	}
+	for _, n := range names {
+		t, _, ok, err := lookupPin(raw, path, n)
+		if err != nil {
+			return "", false
+		}
+		if ok {
+			return t, t != ""
+		}
+	}
+	return "", false
 }

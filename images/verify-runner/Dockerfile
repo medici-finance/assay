@@ -23,7 +23,7 @@
 #
 # One reference for both stages: git is built against the libraries of the very
 # image it ships in, so the two stages cannot be bumped apart.
-ARG RUNNER_BASE=golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5
+ARG RUNNER_BASE=golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
 
 # ---- git, built from the fleet's pinned upstream release -----------------
 # Its own stage, so the -dev packages never reach the final image. The tarball
@@ -31,8 +31,8 @@ ARG RUNNER_BASE=golang:1.27.3-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e
 # copied from containers/base/Dockerfile; to bump it, follow the "To bump" note
 # above that file's gitbuild stage and change both Dockerfiles in one change.
 FROM ${RUNNER_BASE} AS gitbuild
-ARG GIT_VERSION=2.56.0
-ARG GIT_TARBALL_SHA256=26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3
+ARG GIT_VERSION=2.56.1
+ARG GIT_TARBALL_SHA256=f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
 ENV DEBIAN_FRONTEND=noninteractive
 RUN set -eux; \
     apt-get update; \
@@ -77,14 +77,101 @@ FROM ${RUNNER_BASE}
 # Row tools (#4684, #4318): rows run with no network, so a tool a row or the code
 # under test shells out to must already be here. jq, shellcheck and tmux are
 # Debian packages with exact pins; their risk summary is issue #4771 (not #3469).
-# check.py proves each one runs.
+# ripgrep (#4811) is one more exact Debian pin, for the `rg -q` named-PASS guard
+# that ends many Verify rows; its risk summary is issue #8867, and it pulls in no
+# package the base does not already ship. check.py proves each one runs.
+#
+# node and pdftotext, for rows that run a page's script or read a rendered PDF's
+# text: Debian nodejs and poppler-utils, exact pins, plus exactly the 35 bookworm
+# packages they pull in on amd64 and arm64 (8 for nodejs, 27 for poppler-utils),
+# each pinned below the two direct pins. Their risk summary is issue #9054.
+#
+# PostgreSQL 15 server binaries (initdb, postgres, pg_ctl under
+# /usr/lib/postgresql/15/bin, not on PATH) for the witness probe and the in-namespace
+# row lane. Their risk summary is issue #8392, which admits postgresql-15 and exactly
+# the 13 bookworm packages it pulls in, each pinned below, on amd64 and arm64. The
+# image holds binaries only: before configure, createcluster.d turns off the default
+# cluster and policy-rc.d (removed again here) denies every service start; after it,
+# the enable links and the generated snakeoil key, certificate and hash link are deleted
+# in this same layer, so none of them reaches any layer. The tests after the install fail
+# the build if the policy file, a cluster, a data directory, an enable link, a private key
+# or a dangling certificate link is left.
 RUN apt-get update \
+ && mkdir -p /etc/postgresql-common/createcluster.d \
+ && echo 'create_main_cluster = false' \
+      > /etc/postgresql-common/createcluster.d/no-main-cluster.conf \
+ && printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d \
+ && chmod 0755 /usr/sbin/policy-rc.d \
  && apt-get install -y --no-install-recommends \
       python3-yaml=6.0-3+b2 \
       python3-jsonschema=4.10.3-1 \
       jq=1.6-2.1+deb12u3 \
       shellcheck=0.9.0-1 \
       tmux=3.3a-3 \
+      ripgrep=13.0.0-4+b2 \
+      nodejs=18.20.4+dfsg-1~deb12u3 \
+      poppler-utils=22.12.0-2+deb12u3 \
+      libnode108=18.20.4+dfsg-1~deb12u3 \
+      libuv1=1.44.2-1+deb12u1 \
+      libc-ares2=1.18.1-3 \
+      node-acorn=8.8.1+ds+~cs25.17.7-2 \
+      node-busboy=1.6.0+~cs2.6.0-2 \
+      node-cjs-module-lexer=1.2.2+dfsg-5 \
+      node-undici=5.15.0+dfsg1+~cs20.10.9.3-1+deb12u4 \
+      node-xtend=4.0.2-3 \
+      libpoppler126=22.12.0-2+deb12u3 \
+      libcairo2=1.16.0-7 \
+      libpixman-1-0=0.42.2-1 \
+      libfontconfig1=2.14.1-4 \
+      fontconfig-config=2.14.1-4 \
+      fonts-dejavu-core=2.37-6 \
+      libfreetype6=2.12.1+dfsg-5+deb12u4 \
+      libpng16-16=1.6.39-2+deb12u6 \
+      libjpeg62-turbo=1:2.1.5-2 \
+      libopenjp2-7=2.5.0-2+deb12u3 \
+      libtiff6=4.5.0-6+deb12u5 \
+      libwebp7=1.2.4-0.2+deb12u1 \
+      libjbig0=2.1-6.1 \
+      libdeflate0=1.14-1 \
+      liblerc4=4.0.0+ds-2 \
+      liblcms2-2=2.14-2+deb12u1 \
+      libnss3=2:3.87.1-1+deb12u4 \
+      libnspr4=2:4.35-1 \
+      libx11-6=2:1.8.4-2+deb12u2 \
+      libx11-data=2:1.8.4-2+deb12u2 \
+      libxcb1=1.15-1 \
+      libxcb-render0=1.15-1 \
+      libxcb-shm0=1.15-1 \
+      libxau6=1:1.0.9-1 \
+      libxdmcp6=1:1.1.2-3 \
+      libxext6=2:1.3.4-1+b1 \
+      libxrender1=1:0.9.10-1.1 \
+      postgresql-15=15.20-0+deb12u1 \
+      postgresql-client-15=15.20-0+deb12u1 \
+      libpq5=15.20-0+deb12u1 \
+      postgresql-common=248+deb12u2 \
+      postgresql-client-common=248+deb12u2 \
+      ssl-cert=1.1.2 \
+      libjson-perl=4.10000-1 \
+      libc-l10n=2.36-9+deb12u14 \
+      locales=2.36-9+deb12u14 \
+      libicu72=72.1-3+deb12u1 \
+      libxml2=2.9.14+dfsg-1.3~deb12u6 \
+      libz3-4=4.8.12-3.1 \
+      libllvm14=1:14.0.6-12 \
+      libxslt1.1=1.1.35-1+deb12u4 \
+ && rm -f /usr/sbin/policy-rc.d \
+      /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem \
+      /etc/systemd/system/multi-user.target.wants/postgresql.service \
+      /etc/rc?.d/[KS][0-9][0-9]postgresql \
+ && find /etc/ssl/certs -maxdepth 1 -lname ssl-cert-snakeoil.pem -delete \
+ && test ! -e /usr/sbin/policy-rc.d \
+ && test ! -e /etc/postgresql/15 \
+ && test ! -e /var/lib/postgresql/15 \
+ && test -z "$(find /etc/postgresql /var/lib/postgresql -mindepth 1)" \
+ && test -z "$(find /etc/ssl/private -type f)" \
+ && test -z "$(find /etc/ssl -xtype l)" \
+ && test -z "$(find /etc/systemd/system /etc/rc?.d -name '*postgresql*')" \
  && apt-get purge -y git git-man \
  && mkdir -p /usr/local/share/verify-runner \
  && dpkg-query -W -f='${binary:Package}=${Version}\n' \
@@ -128,45 +215,89 @@ RUN set -eu; \
     test "$(kubeconform -v)" = v0.8.0; \
     test "$(gitleaks version)" = 8.30.1
 
-# Go module cache for tools/desk (which also holds the gopkg.in/yaml.v3 module
-# the containers/k8s YAML adapter runs on) and for statusgen, which tools/desk
-# tests build from source. Only module files are copied; the downloads are
-# checked against each module's go.sum. Rows need no proxy, and the cache stays
-# read-only and world-readable for a non-root row user.
+# mikefarah yq (#5531), the Go YAML processor rows call as `yq` to convert Job
+# templates and fixtures; check.py proves it runs and is the mikefarah build.
+# It is a single static binary, not an archive: the download is compared with
+# the sha256 pinned below for this platform before it is installed, and a
+# mismatch, an unpinned platform or a version other than v4.54.1 fails the
+# build. Each sha256 is the SHA-256 column of the upstream release's checksums
+# file, matched against the downloaded asset when it was pinned. Risk summary:
+# issue #5531. tools/desk/internal/deskkit/verifyrunner_yq_test.go holds the pin
+# and the check in place.
+RUN set -eu; \
+    case "${TARGETARCH:-}" in \
+      amd64) yq_sha=8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f ;; \
+      arm64) yq_sha=189088da0c6429ec5178dfaab1a114805f6cab0b61b165ab236efedf1d57a71b ;; \
+      *) echo "verify-runner: no pinned yq checksum for '${TARGETARCH:-}'" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /tmp/yq \
+      "https://github.com/mikefarah/yq/releases/download/v4.54.1/yq_linux_${TARGETARCH}"; \
+    echo "${yq_sha}  /tmp/yq" | sha256sum -c -; \
+    install -o 0 -g 0 -m 0755 /tmp/yq /usr/local/bin/yq; \
+    rm -f /tmp/yq; \
+    test "$(yq --version)" = 'yq (https://github.com/mikefarah/yq/) version v4.54.1'
+
+# Go module cache for every module root the manifest below lists: tools/desk
+# (which also requires the gopkg.in/yaml.v3 module the containers/k8s YAML
+# adapter runs on), statusgen, which tools/desk tests build from source, and
+# each other tracked module with requirements of its own, so a row that builds
+# qualgen or workflow offline resolves too. Only module files are copied; the
+# downloads are checked against each module's go.sum. Rows need no proxy, and
+# the cache stays read-only and world-readable for a non-root row user.
+#
+# The roots come from the source's own images/verify-runner/go-module-roots.txt,
+# copied in and read by the loop below: it is the one list, also read by
+# `statusgen verifyrun --open-bracket --module-cache`, so no root is named here.
 #
 # The cache matches the go.mod files of THIS build's source. A tree verified
 # later may require versions this cache does not hold, and offline rows cannot
-# fetch them (#4683). go-module-roots.txt records the roots baked here, one per
-# line; a container-netns `statusgen verifyrun` reads it, compares each root's
-# go.mod in the verified tree with this cache, and records a row that stops on
-# a missing module as could-not-run, naming the module and both versions.
-# Every root downloaded below is listed in it, and only those.
+# fetch them (#4683). The open step therefore downloads the verified tree's own
+# module set into a fresh cache that the run mounts read-only over /go/pkg/mod.
+# A run without that mount still reads go-module-roots.txt, compares each
+# root's go.mod in the verified tree with this cache, and records a row that
+# stops on a missing module as could-not-run, naming the module and both
+# versions.
 ENV GOMODCACHE=/go/pkg/mod
+COPY --chmod=0644 images/verify-runner/go-module-roots.txt /usr/local/share/verify-runner/go-module-roots.txt
 COPY tools/desk/go.mod tools/desk/go.sum /tmp/modsrc/tools/desk/
 COPY statusgen/go.mod statusgen/go.sum /tmp/modsrc/statusgen/
+COPY qualgen/go.mod qualgen/go.sum /tmp/modsrc/qualgen/
+COPY workflow/go.mod workflow/go.sum /tmp/modsrc/workflow/
+COPY gitcore/go.mod gitcore/go.sum /tmp/modsrc/gitcore/
+COPY loopadmin/go.mod loopadmin/go.sum /tmp/modsrc/loopadmin/
+COPY cellconfig/go.mod cellconfig/go.sum /tmp/modsrc/cellconfig/
+COPY tools/bugs-gc/go.mod tools/bugs-gc/go.sum /tmp/modsrc/tools/bugs-gc/
+COPY tools/freshness/go.mod tools/freshness/go.sum /tmp/modsrc/tools/freshness/
+COPY tools/intake-eval/go.mod tools/intake-eval/go.sum /tmp/modsrc/tools/intake-eval/
+COPY tools/loopresolve/go.mod tools/loopresolve/go.sum /tmp/modsrc/tools/loopresolve/
+COPY tools/metrics-harvest/go.mod tools/metrics-harvest/go.sum /tmp/modsrc/tools/metrics-harvest/
+COPY tools/pairedversions/go.mod tools/pairedversions/go.sum /tmp/modsrc/tools/pairedversions/
+COPY tools/plugindrift/go.mod tools/plugindrift/go.sum /tmp/modsrc/tools/plugindrift/
+COPY tools/skillslint/go.mod tools/skillslint/go.sum /tmp/modsrc/tools/skillslint/
+COPY tools/winparity/go.mod tools/winparity/go.sum /tmp/modsrc/tools/winparity/
 COPY comms/go.mod /tmp/modsrc/comms/
 COPY deskcore/go.mod /tmp/modsrc/deskcore/
 COPY forgeread/go.mod /tmp/modsrc/forgeread/
 COPY gitquiet/go.mod /tmp/modsrc/gitquiet/
 COPY perfrec/go.mod /tmp/modsrc/perfrec/
+COPY workspace/go.mod /tmp/modsrc/workspace/
 RUN set -eu; \
     export GOWORK=off GOFLAGS=-mod=readonly GOTOOLCHAIN=local; \
-    cd /tmp/modsrc/tools/desk; \
-    go mod download; \
-    go mod download gopkg.in/yaml.v3; \
-    cd /tmp/modsrc/statusgen; \
-    go mod download; \
-    cd /; \
-    mkdir -p /usr/local/share/verify-runner; \
-    printf '%s\n' tools/desk statusgen > /usr/local/share/verify-runner/go-module-roots.txt; \
+    while read -r root; do \
+        case "$root" in ''|'#'*) continue ;; esac; \
+        (cd "/tmp/modsrc/$root" && go mod download); \
+    done < /usr/local/share/verify-runner/go-module-roots.txt; \
     rm -rf /tmp/modsrc /root/.cache
 
-COPY .release-images/verify-runner/statusgen-linux-${TARGETARCH} /usr/local/bin/statusgen
+COPY --chmod=0755 .release-images/verify-runner/statusgen-linux-${TARGETARCH} /usr/local/bin/statusgen
 
 # git from the gitbuild stage, over /usr. The check script stays in the image so a
-# running home can re-check itself.
+# running home can re-check itself. Every COPY from the build context into an
+# installed path names its mode with --chmod, so the image never inherits the
+# checkout's mode bits; the install-mode gate in the last RUN fails the build
+# on any one that does not.
 COPY --from=gitbuild /out/usr/ /usr/
-COPY containers/scripts/git-floor-check.sh /usr/local/bin/git-floor-check
+COPY --chmod=0755 containers/scripts/git-floor-check.sh /usr/local/bin/git-floor-check
 
 # The cluster backend's fixed entrypoints. An admission policy that pins each
 # container's command (or the absence of one) to a single script path can only
@@ -180,8 +311,13 @@ RUN set -eu; \
     for f in stage-source.sh stage-cache.sh witness.sh; do \
       chown 0:0 "/usr/local/bin/$f"; \
       chmod 0755 "/usr/local/bin/$f"; \
-      test "$(head -n 1 "/usr/local/bin/$f")" = '#!/bin/bash'; \
+      test "$(head -n 1 "/usr/local/bin/$f")" = '#!/bin/bash -p'; \
     done
+
+# Exact-source library shared with the host adapter; rows cannot replace it.
+COPY images/verify-runner/source_proof.py images/verify-runner/source_proof_check.py /usr/local/lib/verify-runner/
+RUN chown -R 0:0 /usr/local/lib/verify-runner && chmod 0755 /usr/local/lib/verify-runner \
+ && chmod 0644 /usr/local/lib/verify-runner/*.py
 
 # GIT FLOOR CHECK: the last RUN of the final stage, so no later layer can bring in
 # a git unchecked. The test -x lines make a missing binary fail (ldd alone would
@@ -193,16 +329,44 @@ RUN set -eu; \
 # committed tree. It runs with the admitted runner's own fixed PATH, so it is the
 # git the runner reaches that is checked, not whichever one this image's PATH
 # finds first.
+#
+# The install-mode gate: every file and directory the runner installs under
+# /usr/local/bin, /usr/local/lib/verify-runner and /usr/local/share/verify-runner
+# is root:root, carries no set-id bit, and is writable by nobody but root (no
+# bit of mode 6022). A consumer that checks an installed image before trusting
+# it refuses a group-writable file, and a COPY with no --chmod keeps the build
+# context's mode, which on a checkout made under umask 002 is group-writable.
+# A symlink under those roots fails the build too: its own mode says nothing
+# about the file it points at. It sits in this last RUN so no later layer can
+# install a file it has not seen.
+#
+# Each root of both find gates is tested to exist first: find on a missing
+# root only writes to stderr, the pipeline's status is grep's, and the gate
+# would pass on a root it never read.
 RUN set -eux; \
     test -x /usr/bin/git; \
+    test "$(/usr/bin/git version)" = "git version 2.56.1"; \
     test -x /usr/libexec/git-core/git-remote-http; \
     if ldd /usr/bin/git /usr/libexec/git-core/git-remote-http | grep 'not found'; then \
         echo "source-built git is missing a shared library" >&2; \
         exit 1; \
     fi; \
+    test -d /usr/libexec/git-core; \
+    test -d /usr/share/git-core; \
     if find /usr/bin/git /usr/libexec/git-core /usr/share/git-core -xdev \( ! -user 0 -o ! -group 0 \) -print | grep .; then \
         echo "the source-built git install tree holds files not owned by root:root" >&2; \
         exit 1; \
     fi; \
     test ! -e /usr/lib/git-core; \
+    test -d /usr/local/bin; \
+    test -d /usr/local/lib/verify-runner; \
+    test -d /usr/local/share/verify-runner; \
+    if find /usr/local/bin /usr/local/lib/verify-runner /usr/local/share/verify-runner -xdev \( -type l -o -perm /6022 -o ! -user 0 -o ! -group 0 \) -print | grep .; then \
+        echo "an installed runner path is a symlink, is set-id, is not root:root, or is writable by its group or others" >&2; \
+        exit 1; \
+    fi; \
     PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/local/bin/git-floor-check
+
+# CVE-2026-98432 stopgap: Go >= 1.24 opens MPTCP listeners by default; turn
+# them off. A fragile stopgap only; patched node kernels are the real fix.
+ENV GODEBUG=multipathtcp=0

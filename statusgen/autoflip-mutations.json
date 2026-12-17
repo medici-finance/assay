@@ -100,8 +100,14 @@
     {
       "name": "side-branch trailer hit credited (F1 on #1868)",
       "file": "autoflip.go",
-      "old": "if g.shape.BaseRef != g.shape.DefaultBranch {",
-      "new": "if false && g.shape.BaseRef != g.shape.DefaultBranch {"
+      "old": "if g.shape.offDefaultBranch() {\n\t\t\t// Merged into a side branch",
+      "new": "if false && g.shape.offDefaultBranch() {\n\t\t\t// Merged into a side branch"
+    },
+    {
+      "name": "side-branch PR credited by the brief-history walk (#8886)",
+      "file": "autoflip.go",
+      "old": "if g.shape.offDefaultBranch() {\n\t\t\t// The same side-branch rule",
+      "new": "if false && g.shape.offDefaultBranch() {\n\t\t\t// The same side-branch rule"
     },
     {
       "name": "missing base/default branch read as a match",
@@ -348,6 +354,18 @@
       "file": "evidenceshape.go",
       "old": "return !strings.Contains(p, \"\\\\\") && pathpkg.Clean(p) == p",
       "new": "return pathpkg.Clean(p) == p"
+    },
+    {
+      "name": "#6767 autoflip: a witness refusal or a failed row no longer keeps the hold (falls through to the rule 3c read)",
+      "file": "verifyissues.go",
+      "old": "\tif refusal != \"\" || len(findings) == 0 || checkExitCode(findings) != verifyrunExitPass {\n\t\treturn held, why\n\t}",
+      "new": "\tif false && (refusal != \"\" || len(findings) == 0 || checkExitCode(findings) != verifyrunExitPass) {\n\t\treturn held, why\n\t}"
+    },
+    {
+      "name": "#6767 autoflip: the held read is the bare rule 3c read, with no witness check",
+      "file": "autoflip.go",
+      "old": "\tif held, why := verifyPassHeldWitnessed(evidence, path); held {",
+      "new": "\tif held, why := unroutedHeldLine(evidence, true); held {"
     }
   ]
 }

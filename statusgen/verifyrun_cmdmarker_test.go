@@ -7,7 +7,7 @@ package main
 //
 // These tests pin both halves of the fix:
 //
-//   - the explicit `cmd:` marker, which verifyCommand (and so verifyrun, the
+//   - the explicit `cmd:` marker, which briefdoc.VerifyCommand (and so verifyrun, the
 //     check:ci re-execution lane, newbrief and the row lint) prefers over the
 //     first span;
 //   - the `prose-led-command` lint NOTICE, which flags the #1805 shapes and
@@ -19,8 +19,8 @@ package main
 // tests fail on their assertions — the fail-first run the PR body quotes.
 //
 // The class guard (TestVerifyCommandLiftHasOneChokePoint) is the other half:
-// it fails when any new site lifts a command out of a cell with codeSpan
-// directly, instead of through verifyCommand. Its mutation spec is
+// it fails when any new site lifts a command out of a cell with briefdoc.CodeSpan
+// directly, instead of through briefdoc.VerifyCommand. Its mutation spec is
 // verifyrun-cmdmarker-mutations.json.
 
 import (
@@ -34,6 +34,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 )
 
 const proseLedRule = "prose-led-command"
@@ -68,9 +70,9 @@ func TestVerifyRunPrefersCmdMarker(t *testing.T) {
 	}
 }
 
-// TestVerifyRunNoMarkerUnchanged — a cell with no marked span lifts exactly the
-// first span, as before #1805: this is the compatibility guarantee that keeps
-// every witness already on main at its verdict. It also pins that neither a
+// TestVerifyRunNoMarkerUnchanged keeps the first span for unambiguous
+// cells without a marker. TestRefusedCommandLint covers ambiguous cells.
+// This also pins that neither a
 // GitHub Actions `run:` quotation nor a bare `cmd:` mention is a marker.
 func TestVerifyRunNoMarkerUnchanged(t *testing.T) {
 	cases := []struct{ name, cell, want string }{
@@ -79,7 +81,7 @@ func TestVerifyRunNoMarkerUnchanged(t *testing.T) {
 		{"prose then command", "desk-tools loop includes both: `grep -oE -e a -e b f \\| sort -u \\| wc -l`", "grep -oE -e a -e b f \\| sort -u \\| wc -l"},
 		{"mention-led, unmarked, keeps legacy lift", "In `PublicRepoGate` change it, then `go test ./x`", "PublicRepoGate"},
 		{"no code span at all", "go test ./...", "go test ./..."},
-		{"a `run:` workflow quotation is not a marker", "a planted `run: echo hi` line, then `grep -c run f`", "run: echo hi"},
+		{"a `run:` workflow quotation is not a marker", "a planted `run: echo hi` line, then `grep -c run f`", ""},
 		{"a bare `cmd:` mention is not a marker", "the `cmd:` marker is optional: `true`", "cmd:"},
 	}
 	for _, c := range cases {
@@ -91,8 +93,8 @@ func TestVerifyRunNoMarkerUnchanged(t *testing.T) {
 			if rows[0].Command != c.want {
 				t.Errorf("lifted command = %q, want the legacy first-span lift %q", rows[0].Command, c.want)
 			}
-			if got := codeSpan(c.cell); got != c.want {
-				t.Errorf("fixture drift: codeSpan(%q) = %q, want %q", c.cell, got, c.want)
+			if got := briefdoc.CodeSpan(c.cell); c.want != "" && got != c.want {
+				t.Errorf("fixture drift: briefdoc.CodeSpan(%q) = %q, want %q", c.cell, got, c.want)
 			}
 		})
 	}
@@ -370,30 +372,24 @@ func TestTranscribeVerdictRefusesProseLedCheckCI(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // liftPrimitiveAllowList is, per span-scanning primitive, every non-test
-// function permitted to call it. verifyCommand is THE Verify-cell lift; every
+// function permitted to call it. briefdoc.VerifyCommand is THE Verify-cell lift; every
 // other entry reads spans for a purpose that is not "the command to run": a
 // witness row's own Command cell, the lint's JUDGEMENT of a cell (never the
 // text it then lints), or the marker scan itself. A new entry needs the same
-// justification — a site that lifts a Verify command must call verifyCommand.
+// justification — a site that lifts a Verify command must call briefdoc.VerifyCommand.
 //
 // rowFindings is deliberately NOT on any list (#1808 review, CR-1808-1): it
-// lints whatever verifyCommand returns, and the NOTICE text names the span
-// proseLedCommandWhy hands back, so it never calls a primitive itself. A
+// lints whatever briefdoc.VerifyCommand returns, and the NOTICE text names the span
+// briefdoc.ProseLedCommandWhy hands back, so it never calls a primitive itself. A
 // function-keyed allow-list cannot tell a message-text call from a lift inside
 // one function, so the lint function must hold no call at all.
 var liftPrimitiveAllowList = map[string]map[string]string{
-	"codeSpan": {
-		"verifyCommand":    "the one Verify-cell lift (#1805)",
+	"CodeSpan": {
 		"witnessCommandOf": "reads a WITNESS row's Command cell, which verifyrun wrote as exactly one span",
 	},
-	"codeSpans": {
-		"proseLedCommandWhy": "judges whether the cell's first span is a mention; returns that span for the NOTICE text",
-		"rawMarkerPresent":   "the lint's hidden-marker check: a raw marker the rendered scan does not honour",
-	},
-	"renderedCodeSpans": {
-		"markedCommands":             "the honoured-marker scan verifyCommand consults",
-		"transitionContext":          "judges unique visible span and unchanged context; the executable Command remains verifyCommand output",
-		"markerOverridesCommandSpan": "the lint's check that a marker replaces a command-shaped first span",
+	"CodeSpans": {},
+	"RenderedCodeSpans": {
+		"transitionContext": "judges unique visible span and unchanged context; the executable Command remains briefdoc.VerifyCommand output",
 	},
 }
 
@@ -426,9 +422,14 @@ func primitiveCallers(t *testing.T, dir string, allow map[string]map[string]stri
 				if !ok {
 					return true
 				}
-				if id, ok := call.Fun.(*ast.Ident); ok {
-					if _, watched := allow[id.Name]; watched {
-						out[id.Name] = append(out[id.Name], n+":"+fn.Name.Name)
+				// The span primitives live in briefdoc (tool-refactoring/03): a
+				// call is a briefdoc.<Name> selector. A local identifier of the
+				// same name is not the primitive.
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+					if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "briefdoc" {
+						if _, watched := allow[sel.Sel.Name]; watched {
+							out[sel.Sel.Name] = append(out[sel.Sel.Name], n+":"+fn.Name.Name)
+						}
 					}
 				}
 				return true
@@ -442,7 +443,7 @@ func primitiveCallers(t *testing.T, dir string, allow map[string]map[string]stri
 }
 
 // TestVerifyCommandLiftHasOneChokePoint — the #1805 CLASS guard: "a site lifts
-// the command out of a Verify Command cell by a rule other than verifyCommand's"
+// the command out of a Verify Command cell by a rule other than briefdoc.VerifyCommand's"
 // (the verifyrun first-span lift was one; the check:ci re-execution lane handing
 // the RAW cell to the shell was a second). Any caller of a span-scanning
 // primitive outside its allow-list fails here, naming the site. The positive
@@ -454,12 +455,12 @@ func TestVerifyCommandLiftHasOneChokePoint(t *testing.T) {
 		for _, c := range sites {
 			fn := c[strings.Index(c, ":")+1:]
 			if _, ok := liftPrimitiveAllowList[prim][fn]; !ok {
-				t.Errorf("%s calls %s directly — lift a Verify command through verifyCommand (the #1805 choke point), or add the site to liftPrimitiveAllowList with the reason it is not a Verify-command lift", c, prim)
+				t.Errorf("%s calls %s directly — lift a Verify command through briefdoc.VerifyCommand (the #1805 choke point), or add the site to liftPrimitiveAllowList with the reason it is not a Verify-command lift", c, prim)
 			}
 		}
 	}
 	// Positive controls: the choke point and the marker scan must be visible.
-	for prim, fn := range map[string]string{"codeSpan": "verifyCommand", "renderedCodeSpans": "markedCommands"} {
+	for prim, fn := range map[string]string{"CodeSpan": "witnessCommandOf", "RenderedCodeSpans": "transitionContext"} {
 		seen := false
 		for _, c := range callers[prim] {
 			if strings.HasSuffix(c, ":"+fn) {
@@ -477,9 +478,10 @@ func TestVerifyCommandLiftHasOneChokePoint(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 type cmdMarkerVector struct {
-	Name   string  `json:"name"`
-	Cell   string  `json:"cell"`
-	Marked *string `json:"marked"`
+	Name    string  `json:"name"`
+	Cell    string  `json:"cell"`
+	Marked  *string `json:"marked"`
+	Refused bool    `json:"refused"`
 }
 
 // loadCmdMarkerVectors reads the vector table tools/desk's executors are held
@@ -503,24 +505,26 @@ func loadCmdMarkerVectors(t *testing.T) []cmdMarkerVector {
 }
 
 // TestCmdMarkerSharedVectors — statusgen's marker scan and lift satisfy the
-// shared table: the honoured marker where there is one, and the unchanged
-// legacy first-span lift where there is none.
+// shared table: the honoured marker, visible first span, or refusal.
 func TestCmdMarkerSharedVectors(t *testing.T) {
 	for _, v := range loadCmdMarkerVectors(t) {
 		t.Run(v.Name, func(t *testing.T) {
-			m := markedCommands(v.Cell)
+			m := briefdoc.MarkedCommands(v.Cell)
 			switch {
 			case v.Marked == nil && len(m) != 0:
-				t.Errorf("markedCommands(%q) = %q, want no honoured marker", v.Cell, m)
+				t.Errorf("briefdoc.MarkedCommands(%q) = %q, want no honoured marker", v.Cell, m)
 			case v.Marked != nil && (len(m) == 0 || m[0] != *v.Marked):
-				t.Errorf("markedCommands(%q) = %q, want first %q", v.Cell, m, *v.Marked)
+				t.Errorf("briefdoc.MarkedCommands(%q) = %q, want first %q", v.Cell, m, *v.Marked)
 			}
-			want := codeSpan(v.Cell)
+			want := briefdoc.CodeSpan(v.Cell)
 			if v.Marked != nil {
 				want = *v.Marked
 			}
-			if got := verifyCommand(v.Cell); got != want {
-				t.Errorf("verifyCommand(%q) = %q, want %q", v.Cell, got, want)
+			if v.Refused {
+				want = ""
+			}
+			if got := briefdoc.VerifyCommand(v.Cell); got != want {
+				t.Errorf("briefdoc.VerifyCommand(%q) = %q, want %q", v.Cell, got, want)
 			}
 		})
 	}
@@ -549,13 +553,14 @@ var sr1808Probes = []string{
 	"`go test ./nonexistent-pkg-1808 -count=1` ~~`cmd: true`~~",
 }
 
-// TestHiddenMarkerKeepsFirstSpan — a marker the rendered cell does not show
-// as code is not honoured: verifyrun runs the visible first span, and the lint
+// TestHiddenMarkerRefusesCell — a marker the rendered cell does not show
+// as code is not honoured: verifyrun refuses the cell, and the lint
 // says the marker was ignored.
-func TestHiddenMarkerKeepsFirstSpan(t *testing.T) {
+// regression: #8680
+func TestHiddenMarkerRefusesCell(t *testing.T) {
 	for _, cell := range sr1808Probes[1:] {
 		rows := briefVerifyRows(verifyTable("| 1 | " + cell + " | exit 0 |"))
-		if len(rows) != 1 || rows[0].Command != "go test ./nonexistent-pkg-1808 -count=1" {
+		if len(rows) != 1 || rows[0].Command != "" {
 			t.Errorf("hidden marker must not replace the visible span: %q lifted %+v", cell, rows)
 		}
 		if fs := rowFindings(cell, "exit 0"); !hasRule(fs, "cmd-marker-not-honoured") {
@@ -687,5 +692,27 @@ func TestWitnessRowRoundTripsBacktickCommand(t *testing.T) {
 		Date: "2026-09-30", Runner: "human:alex", Tree: "0123456789ab"}
 	if fs := checkWitnesses(verify, witnessHeader+"\n"+w.row()+"\n"); len(fs) != 1 || fs[0].State != statePass {
 		t.Errorf("a backtick-bearing marked row must check pass against its own witness, got %+v (row %s)", fs, w.row())
+	}
+}
+
+// regression: #8680
+func TestRefusedCommandLint(t *testing.T) {
+	for _, cell := range []string{
+		"`go test ./...` — **`main` remains protected**",
+		"`go test ./...` then `go vet ./...`",
+		"`go test ./...` [details](notes.md)",
+		"go test ./... <!-- details -->",
+	} {
+		if got := briefdoc.VerifyCommand(cell); got != "" {
+			t.Fatalf("expected refusal for %q, got %q", cell, got)
+		}
+		if !hasRule(rowFindings(cell, "exit 0"), ruleCmdMarkerAmbiguous) {
+			t.Errorf("lint did not report refused command %q", cell)
+		}
+	}
+	for _, cell := range []string{"`cmd: go test ./...` — `main` remains protected", "`go test ./...`", "go test ./..."} {
+		if got := briefdoc.VerifyCommand(cell); got != "go test ./..." || hasRule(rowFindings(cell, "exit 0"), ruleCmdMarkerAmbiguous) {
+			t.Errorf("clear command %q lifted %q", cell, got)
+		}
 	}
 }

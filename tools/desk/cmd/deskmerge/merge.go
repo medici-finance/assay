@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/medici-finance/assay/gitcore"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
-	"github.com/medici-finance/assay/tools/desk/internal/gitcore"
 )
 
 // merge.go — the write path. Everything in this file exists to keep ONE sentence true:
@@ -344,14 +344,14 @@ func gatePushDestinations(dir, repo string) error {
 			"refused: `git push origin` would push to %d destinations (%s) — git pushes to every "+
 				"remote.origin.pushurl value, and deskmerge pushes to exactly one. Set exactly one push URL "+
 				"naming %s. Nothing was committed or pushed",
-			len(dests), deskkit.StripControl(strings.Join(dests, ", ")), deskkit.StripControl(repo)))
+			len(dests), deskkit.RedactRemoteUserinfo(deskkit.StripControl(strings.Join(dests, ", "))), deskkit.StripControl(repo)))
 	}
 	if !originNames(dests[0], repo) {
 		return deskkit.Refused(fmt.Sprintf(
 			"refused: `git push origin` would push to %s, which does not name %s (pushurl, insteadOf or "+
 				"pushInsteadOf resolve it elsewhere) — deskmerge will not push one project's merge to "+
 				"another's. Nothing was committed or pushed",
-			deskkit.StripControl(dests[0]), deskkit.StripControl(repo)))
+			deskkit.RedactRemoteUserinfo(deskkit.StripControl(dests[0])), deskkit.StripControl(repo)))
 	}
 	return nil
 }

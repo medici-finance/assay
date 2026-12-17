@@ -22,6 +22,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -315,7 +316,7 @@ func (g *gen) responses(r contract.Route) map[string]any {
 		// answers since the service contract increment 4 mounted it.
 		if strings.HasSuffix(r.Path, "/cells/{id}/overrides") {
 			resp := jsonBody("OverridesResponse")
-			resp["description"] = "the cell's override table AFTER the merge, with record_pr naming the record PR's status (could-not-check when the write-issues App is unconfigured)"
+			resp["description"] = "the cell's override table AFTER the merge, with record_pr naming the record PR's status (could-not-check when the record-PR App is unconfigured)"
 			return map[string]any{"200": resp}
 		}
 		return map[string]any{"204": map[string]any{"description": "service-local state recorded; no platform write and no body"}}
@@ -438,6 +439,10 @@ func (g *gen) schemaRef(t reflect.Type) map[string]any {
 	return g.schemaFor(t)
 }
 
+// rawMessageType is json.RawMessage as reflect sees it on the running
+// toolchain: json.RawMessage itself before Go 1.27, jsontext.Value after.
+var rawMessageType = reflect.TypeOf(json.RawMessage(nil))
+
 func (g *gen) schemaFor(t reflect.Type) map[string]any {
 	if t.Kind() == reflect.Ptr {
 		s := g.schemaFor(t.Elem())
@@ -447,7 +452,11 @@ func (g *gen) schemaFor(t reflect.Type) map[string]any {
 	if t == reflect.TypeOf(time.Time{}) {
 		return map[string]any{"type": "string", "format": "date-time"}
 	}
-	if t.PkgPath() == "encoding/json" && t.Name() == "RawMessage" {
+	// Match json.RawMessage by type IDENTITY, never by its package path and
+	// name: from Go 1.27 json.RawMessage is an alias of jsontext.Value, so
+	// reflect reports PkgPath "encoding/json/jsontext" and Name "Value" and a
+	// name match silently stops firing.
+	if t == rawMessageType {
 		return map[string]any{"description": "arbitrary JSON payload, shaped by the event type"}
 	}
 	switch t.Kind() {

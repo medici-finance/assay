@@ -248,6 +248,40 @@ func (d deliverable) crossRepo(root string) bool {
 	return resolvePath(d.trackingRoot) != resolvePath(root)
 }
 
+// decisionTarget is the repo the human-decision gate ensures its issue in. It is a distinct type
+// so the deliverable repo — a plain string carried everywhere else in a dispatch — cannot be handed
+// to stepDecision by mistake (medici-finance/assay#5525): the only constructor in production code
+// is deliverable.decisionTarget, which picks the TRACKING repo.
+type decisionTarget struct{ repo string }
+
+// decisionTarget resolves where the decision issue for this item lives: the repo that TRACKS the
+// brief (its file, its board row, and so its decision issue), never the repo its deliverable lands
+// in. repo is the dispatch's resolved deliverable repo and root its --root.
+//
+// The dispatch repo has already passed the roster check. A published tracking alias
+// names a separate decision destination, so check it before reading or filing there.
+func (d deliverable) decisionTarget(root, repo string) (decisionTarget, error) {
+	switch {
+	case !d.active:
+		return decisionTarget{repo: repo}, nil
+	case d.trackingRepo != "":
+		if !deskkit.IsAllowedRepo(d.trackingRepo) {
+			return decisionTarget{}, deskkit.Refused(fmt.Sprintf(
+				"step %s: the tracking repo %s is not in the desk repo set. Nothing was claimed.",
+				stepDecisionGate, d.trackingRepo))
+		}
+		return decisionTarget{repo: d.trackingRepo}, nil
+	case !d.crossRepo(root):
+		return decisionTarget{repo: repo}, nil
+	}
+	return decisionTarget{}, deskkit.Unverifiable(fmt.Sprintf(
+		"step %s: this human-gated item is tracked under alias %q, which the registry at %s reserves but "+
+			"does not publish, so the repo its decision issue lives in cannot be resolved (could-not-check). "+
+			"The gate never falls back to the deliverable repo %s. Point --claim-root at a tracking "+
+			"checkout whose registry publishes %q. Nothing was claimed.",
+		stepDecisionGate, d.homeAlias, d.registryPath, repo, d.homeAlias), nil)
+}
+
 // briefV2Alias returns the repo-alias segment of a brief-v2 typed id (`<cell>:<alias>:<stream>:<NN>`),
 // or "" when the value is not of that shape (a v1 brief, or no `brief:` field). The alias names the
 // repo the brief is TRACKED in.
@@ -296,8 +330,8 @@ func resolveBriefPath(o dispatchOpts) string {
 }
 
 // resolveBrief resolves --brief ONCE, before anything else reads it, and returns the options with
-// o.brief replaced by the resolved ABSOLUTE path — so every reader (the deliverable resolution, the
-// human-gate detection, the decision script, the write-scope echo) reads the SAME file. briefShown
+// o.brief replaced by the resolved ABSOLUTE path — so the deliverable, pickup and prompt use the
+// same input. A brief-shaped key also selects the canonical record for admission. briefShown
 // keeps the caller's spelling for the prompt when the file sits under --root (the agent's worktree
 // carries it at that relative path); a brief found only under --claim-root is shown by its absolute
 // path in the tracking checkout. A --brief that resolves nowhere is REFUSED here: a dispatch that
@@ -527,7 +561,7 @@ func (d *deliverable) checkRootOrigin(o dispatchOpts) error {
 	if actual == "" {
 		return deskkit.Unverifiable(fmt.Sprintf(
 			"step %s: alias %q resolves to %s, but --root's origin %q does not parse to an owner/name. "+
-				"Nothing was claimed.", stepClaimAcquire, d.alias, repo, origin.stdout), nil)
+				"Nothing was claimed.", stepClaimAcquire, d.alias, repo, deskkit.RedactRemoteUserinfo(origin.stdout)), nil)
 	}
 	if !strings.EqualFold(actual, repo) {
 		// With no --repo the change's repo IS --root's origin, so the authoring-PR acceptance reads
@@ -669,7 +703,8 @@ func mismatch(d deliverable, what, actual, hint string) error {
 	return deskkit.Refused(fmt.Sprintf(
 		"step %s: HARD FAIL — alias %q (from %s) resolves to %s via %s, but %s is %s. The deliverable "+
 			"lands in %s, so dispatching from this checkout would cut the worker's worktree in the wrong "+
-			"repo. Nothing was claimed and no worktree was cut. Re-run with --root at a checkout of %s "+
-			"(and --claim-root at the tracking checkout that carries the registry).%s",
-		stepClaimAcquire, d.alias, d.source, d.repo, d.registryPath, what, actual, d.repo, d.repo, hint))
+			"repo. Nothing was claimed and no worktree was cut. Re-run with --repo %s, --root at a checkout "+
+			"of %s, and --claim-root at the tracking checkout that carries the registry and the brief "+
+			"(a verifier's claim, Evidence and outcome record still land in the tracking repo).%s",
+		stepClaimAcquire, d.alias, d.source, d.repo, d.registryPath, what, actual, d.repo, d.repo, d.repo, hint))
 }

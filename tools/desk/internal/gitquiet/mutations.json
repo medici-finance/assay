@@ -1,5 +1,6 @@
 {
-  "test": "go test ./internal/gitquiet/ ./internal/regression/ ./cmd/deskclaim-ref/ -count=1 -timeout 300s -run '^Test(NewReposForkNoMaintenance|TemplateConfigParses|TemplateDirExplicit|GitPackagesInstallQuiet|GuardControl|ShellFixtureReposQuiet|Reg727WorktreeOrigin|GitDirFixtureIsolation|GoPackagesQuietHome|GoGuardControl|GoQuietOffPin|GoQuietHostUntouched)$'",
+  "build": "GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null ./internal/gitquiet && GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null ./internal/regression && GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null ./cmd/deskclaim-ref && (cd ../../gitquiet && GOWORK=off GOPROXY=off GOSUMDB=off go test -mod=readonly -vet=off -c -o /dev/null ./goquiet)",
+  "test": "go test ./internal/gitquiet/ ./internal/regression/ ./cmd/deskclaim-ref/ -count=1 -timeout 300s -run '^Test(NewReposForkNoMaintenance|TemplateConfigParses|TemplateDirExplicit|GitPackagesInstallQuiet|GuardControl|ShellFixtureReposQuiet|Reg727WorktreeOrigin|GitDirFixtureIsolation|GoPackagesQuietHome|GoGuardControl|GoQuietOffPin|GoQuietHostUntouched|AdapterRefusesTempInRepo)$'",
   "control": {
     "name": "CONTROL — the desk adapter never installs the shared template",
     "file": "internal/gitquiet/gitquiet.go",
@@ -28,8 +29,8 @@
     {
       "name": "guard: a package whose only git use is the shared gittest harness is not treated as a git-test package",
       "file": "internal/gitquiet/gitquiet_test.go",
-      "old": "strings.HasSuffix(p, \"/internal/gittest\")",
-      "new": "strings.HasSuffix(p, \"/internal/gittest-never\")"
+      "old": "strings.HasSuffix(p, \"/gitcore/gittest\")",
+      "new": "strings.HasSuffix(p, \"/gitcore/gittest-never\")"
     },
     {
       "name": "guard: the launcher arm is dropped — a package whose tests reach git only through its own non-test launcher (internal/gitexec's shape) is never examined",
@@ -108,6 +109,18 @@
       "file": "../../gitquiet/goquiet/goquiet.go",
       "old": "rel != \"mode\" {",
       "new": "rel == \"never\" {"
+    },
+    {
+      "name": "temp-root refusal: the shared Run never checks the temporary roots — the adapter's binary runs with TMPDIR inside a repository",
+      "file": "../../gitquiet/gitquiet.go",
+      "old": "\tif err := checkTempRoots(); err != nil {",
+      "new": "\tif err := error(nil); err != nil {"
+    },
+    {
+      "name": "temp-root refusal: the adapter installs the template but skips the shared Run's check — the planted set-url rewrites the enclosing repository's origin",
+      "file": "internal/gitquiet/gitquiet.go",
+      "old": "return shared.Run(m)",
+      "new": "return func() int { restore, err := shared.Install(); if err != nil { return 1 }; defer restore(); return m.Run() }()"
     }
   ]
 }

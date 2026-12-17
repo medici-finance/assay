@@ -405,7 +405,7 @@ func (g *GatewayCredential) Login() string {
 
 // requireAct is the Service's own gate for the signed path — the analogue of
 // requireLive, independent of the handler and the middleware.
-func (s *Service) requireAct(act *SignedAct, action contract.Action, ref Ref) error {
+func (s *Service) requireAct(act *SignedAct, action contract.Action, id domain.EscalationID, ref Ref) error {
 	if !humanid.Enabled() {
 		return humanid.ErrDisabled
 	}
@@ -415,9 +415,6 @@ func (s *Service) requireAct(act *SignedAct, action contract.Action, ref Ref) er
 	if s.now().After(act.expires) {
 		return fmt.Errorf("%w: %w", ErrIntentRefused, contract.ErrIntentExpired)
 	}
-	if act.login == "" || s.AnswerAs() == "" || !strings.EqualFold(act.login, s.AnswerAs()) {
-		return fmt.Errorf("%w: signer %q, answerer %q", ErrIntentNotAnswerer, act.login, s.AnswerAs())
-	}
 	if act.action != action {
 		return fmt.Errorf("%w: signed action %q, invoked %q", ErrIntentMismatch, act.action, action)
 	}
@@ -426,6 +423,12 @@ func (s *Service) requireAct(act *SignedAct, action contract.Action, ref Ref) er
 	}
 	if act.issue != ref.URL {
 		return fmt.Errorf("%w: signed issue %q, acting on %q", ErrIntentMismatch, act.issue, ref.URL)
+	}
+	if id == "" || act.login == "" || s.signedAnswerer == nil {
+		return ErrIntentNotAnswerer
+	}
+	if login := s.signedAnswerer(id, ref); login == "" || !strings.EqualFold(act.login, login) {
+		return ErrIntentNotAnswerer
 	}
 	return nil
 }
@@ -437,7 +440,7 @@ func (s *Service) requireAct(act *SignedAct, action contract.Action, ref Ref) er
 // request's option and options-rev must equal what was signed, and free text
 // (not covered by the signature) is refused.
 func (s *Service) AnswerSigned(ctx context.Context, act *SignedAct, req AnswerRequest) (AnswerResult, error) {
-	if err := s.requireAct(act, contract.ActionAnswer, req.Ref); err != nil {
+	if err := s.requireAct(act, contract.ActionAnswer, req.ID, req.Ref); err != nil {
 		return AnswerResult{}, err
 	}
 	if req.Text != "" {
@@ -459,7 +462,7 @@ func (s *Service) AnswerSigned(ctx context.Context, act *SignedAct, req AnswerRe
 // as [Service.Ack], under the gateway credential, with the SIGNER recorded as
 // the acker.
 func (s *Service) AckSigned(ctx context.Context, act *SignedAct, id domain.EscalationID, ref Ref) error {
-	if err := s.requireAct(act, contract.ActionAck, ref); err != nil {
+	if err := s.requireAct(act, contract.ActionAck, id, ref); err != nil {
 		return err
 	}
 	return s.ack(withSignedAct(ctx, act), id, ref, act.login)

@@ -40,6 +40,7 @@ type ReasonCode string
 const (
 	NoObjection        ReasonCode = "no-objection"
 	Exempt             ReasonCode = "shared-home-exemption"
+	HookPolicyDenied   ReasonCode = "human-only-hook-policy"
 	SentinelDenied     ReasonCode = "human-only-sentinel"
 	SharedDenied       ReasonCode = "shared-write"
 	CalloutDenied      ReasonCode = "callout-refusal"
@@ -86,6 +87,25 @@ func (c Classification) ID() string           { return c.id }
 func (c Classification) PathTokens() []string { return append([]string(nil), c.tokens...) }
 func (c Classification) Masked() string       { return c.masked }
 
+// ReadsAmbientForgeToken reports whether the classified command's text holds
+// a gh token-read trigger word anywhere (forgetoken.go: whole words `auth`,
+// `token`, `oauth_token`, `git-credential`, or `status` with `gh` outside a
+// listed read such as `git -C <dir> status` or `unset NAME`, seen through quotes, backslashes and escapes). Outside that listed read it does not parse the shell, so
+// prose naming a trigger word reports true. Whether that is refused is the
+// adapter's gate.
+func (c Classification) ReadsAmbientForgeToken() bool {
+	return forgeTokenRead(c.request.Target)
+}
+
+// ReadsOutsideGhOutput reports whether the classified command's text holds gh
+// and a --jq / -q filter, written out in the call, that reads beyond the JSON
+// output (ghfilter.go; docs/write-policy.md states the limits).
+// Ordinary selection and formatting filters report false. Whether that is
+// refused is the adapter's gate.
+func (c Classification) ReadsOutsideGhOutput() bool {
+	return ghFilterReads(c.request.Target)
+}
+
 type PathRequest struct{ Input string }
 type PathState string
 
@@ -104,8 +124,8 @@ type PathObservation struct {
 }
 
 type Policy struct {
-	Profile                                      Profile
-	SharedRoot, ProjectDir, CwdTop, SentinelPath string
+	Profile                                                Profile
+	SharedRoot, ProjectDir, CwdTop, SentinelPath, HookPath string
 }
 type ClaimSource string
 
@@ -180,15 +200,15 @@ type verdict struct {
 	Detail Detail
 }
 type config struct {
-	classified                                        Classification
-	SharedRoot, ProjectDir, Cwd, CwdTop, SentinelPath string
-	SharedOK, managed                                 bool
-	lex                                               LexicalContext
-	paths                                             pathSyntax
-	observed                                          map[string]PathObservation
-	pending                                           map[string]PathRequest
-	needCallout, needClaimBody, unresolved            *bool
-	callout                                           CalloutObservation
+	classified                                                  Classification
+	SharedRoot, ProjectDir, Cwd, CwdTop, SentinelPath, HookPath string
+	SharedOK, managed                                           bool
+	lex                                                         LexicalContext
+	paths                                                       pathSyntax
+	observed                                                    map[string]PathObservation
+	pending                                                     map[string]PathRequest
+	needCallout, needClaimBody, unresolved                      *bool
+	callout                                                     CalloutObservation
 }
 
 func outcome(d Decision, r ReasonCode) Outcome {
@@ -251,7 +271,7 @@ func Evaluate(in Evaluation) Outcome {
 	pending := map[string]PathRequest{}
 	needCallout, needClaimBody, unresolved := false, false, false
 	c := config{SharedRoot: in.Policy.SharedRoot, ProjectDir: in.Policy.ProjectDir, Cwd: cl.lex.Cwd,
-		CwdTop: in.Policy.CwdTop, SentinelPath: in.Policy.SentinelPath, managed: managed,
+		CwdTop: in.Policy.CwdTop, SentinelPath: in.Policy.SentinelPath, HookPath: in.Policy.HookPath, managed: managed,
 		classified: cl, lex: cl.lex, paths: paths, observed: observed, pending: pending, needCallout: &needCallout,
 		needClaimBody: &needClaimBody, unresolved: &unresolved, callout: in.Callout}
 	r := cl.request
@@ -298,6 +318,9 @@ func Evaluate(in Evaluation) Outcome {
 	}
 	if managed && unresolved {
 		return outcome(Unknown, ManagedHold)
+	}
+	if paths.platform == Windows && unresolved {
+		return outcome(Unknown, InvalidObservation)
 	}
 	if needClaimBody {
 		result = outcome(Unknown, MissingObservation)

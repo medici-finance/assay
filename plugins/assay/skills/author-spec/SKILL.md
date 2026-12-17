@@ -22,12 +22,50 @@ Specs and briefs identify the selected target/transition, semantic contracts and
 applicable project engineering guidelines by canonical pointer. Include their
 pickup/resume assessment in the implementation handoff; record revisions, coverage
 and continue/adapt/hold rather than assume the authoring snapshot is still current.
-Use the explicit manual bootstrap until the shared operation is shipped and supported.
+Use the shipped context operation where the installed version supports it (see the
+supported version below); otherwise use the explicit manual bootstrap.
 Do not rewrite completed Evidence or let a draft proposal veto approved work.
+
+## Hand changed planned work over as a context receipt
+
+When a spec changes planned work (a contract, owner, transition or approved target that
+existing briefs consume), hand it to `author-brief` as a record, not prose alone:
+
+1. Write the target record (declaring brief, target state and revision, approval and
+   contract changes) into the context snapshot the project assembles, then run
+   `statusgen context discover --snapshot DIR --json > receipt.json`.
+2. The receipt is a `context-handoff-v1` record (`context-handoff-v2` when an impact is
+   withdrawn, `context-handoff-v3` when the snapshot carries product targets). Record each
+   actionable impact's disposition and each amendment obligation in it. An impact left
+   `unresolved` is an open question for the brief author, never a silent pass.
+3. Keep product and architecture bindings separate. A brief's `outcome` and
+   `outcome-revision` bind it to a product target revision, and the receipt keeps the
+   revision the work was first selected against when a brief rebinds. Never drop or rewrite
+   that revision to make an assessment read aligned. A receipt without a product section
+   covers architecture only and says product alignment is unchecked.
+4. Exit 3 is a hold: coverage is partial. Name the could-not-check sources in the handoff;
+   never report the receipt complete.
+
+**Supported version.** `statusgen context discover`, `statusgen context recheck` and
+`statusgen context check`, with the `context-handoff-v1` and `context-handoff-v2` receipts and
+the `amendment-manifest-v1` file, ship in Assay v1.0.55 and later. The product-binding
+extension, `context-handoff-v3`, ships in v1.0.63 and later. `statusgen context --help`
+lists the verbs an install has.
+
+**Manual bootstrap.** When the installed statusgen lacks the verb, or lacks the
+product-binding extension while briefs bind `outcome-revision`, follow the
+[implementation pickup procedure](../../references/implementation-pickup.md) by hand: record
+the impacted briefs, their revisions, coverage and each amendment obligation in the handoff,
+and say that it is a manual bootstrap. Never invent a receipt or a schema version the
+install does not ship.
 
 ## Start from the controlling source
 
 Find the existing spec, relevant decisions, affected consumers and current implementation.
+Resolve existing owners from the project's ownership records, roster and accepted
+decisions. Cite the evidence for implementation and approval separately. If a new
+assignment is needed, propose a specific owner with reasons and ask the authorized
+person only for the appointment or grant that remains open.
 Choose **create** only when no sufficient source exists, **adopt** when an existing artifact
 already settles the needed questions, or **revise** for a bounded change to that source.
 Keep adequate formats and content. Adoption may need only citations and a short gap note;
@@ -57,17 +95,23 @@ Judge safer delivery and reduced recurring complexity, not a lower score in isol
 
 ## Capture delivery milestones
 
-For stream scoping, staged delivery or a requested milestone revision, read the
-[shared milestone authoring procedure](../../references/milestone-authoring.md),
-including its support check and **Author-spec** section. Capture useful outcomes as
-`<cell>:<repo>:<stream>:m-<NN>`; identify proposed briefs as
-`<cell>:<repo>:<stream>:b-<NN>` per brief
-§3.8, allowing `:b-<NN>@<version>` references and preserving legacy aliases
-and reader compatibility. Full record IDs include cell/repo; colon elisions use context. Capture supported scope, acceptance criteria/evidence and authority,
-versioned prerequisite capabilities and open decisions. Preserve existing promises;
-do not infer milestone order from wave numbers or decompose the execution work here.
-Carry these records into the brief-authoring handoff. While readers lack support,
-capture proposals in the scoping document rather than operational milestone YAML.
+When first use could change a design decision, scope the run and the decision it
+informs using [Plan through first use](../../references/milestone-authoring.md#plan-through-first-use-when-it-can-change-the-design).
+
+For stream scoping, staged delivery or a requested milestone revision, read the [shared milestone
+authoring procedure](../../references/milestone-authoring.md), including its support check and
+**Author-spec** section. Capture useful outcomes as `<cell>:<repo>:<stream>:m-<NN>`; identify
+proposed briefs as `<cell>:<repo>:<stream>:b-<NN>` per brief §3.8, allowing `:b-<NN>@<version>`
+references and preserving legacy aliases and reader compatibility. Full record IDs include
+cell/repo; colon elisions use context. Capture supported scope, acceptance criteria/evidence and
+authority, versioned prerequisite capabilities and open decisions. Preserve existing promises; do
+not infer milestone order from wave numbers or decompose the execution work here. Carry these
+records into the brief-authoring handoff. While readers lack support, capture proposals in the
+scoping document rather than operational milestone YAML. When a useful outcome includes simulated
+or temporarily absent dependencies, apply the shared procedure's **Outcomes delivered with
+simulated dependencies** section. Capture real/substitute boundaries, evidence limits and
+real-service replacement requirements before decomposition; use existing scope and acceptance
+sections rather than a new universal spec template.
 
 ## Resolve the consequential questions
 
@@ -105,12 +149,17 @@ where relevant, not required headings or a section-count gate.
 - **Change and compatibility.** Explain migration, version compatibility, affected callers,
   rollback or recovery, and retirement of the previous path where applicable. Distinguish
   the desired end state from a transition that intentionally carries two implementations.
-- **Proof and decisions.** Map conditions to independently verifiable acceptance examples, including a relevant
-  failure or boundary case, and the evidence that could falsify the design. State what can
-  be checked now versus after implementation. Separate facts from hypotheses; do not claim
-  a metric or retrospective comparison proves causation. Name remaining decisions and
-  their authorized owner, with options and a recommendation. Continue independent work
-  while a decision is pending; do not silently choose on that owner's behalf.
+- **Proof and decisions.** Map conditions to independently verifiable acceptance examples,
+  including a relevant failure or boundary case, and the evidence that could falsify the design;
+  say what is checkable now versus after implementation. Separate facts from hypotheses; a metric
+  or retrospective comparison does not prove causation. For a change that can alter agent
+  decisions or actions, answer this and its boundary questions with [agent-change
+  evaluation](../../references/agent-change-evaluation.md); other specs carry none of it. A check
+  needing a database or another service names its NON-PRODUCTION instance and what reaching it
+  requires (network, a credential); briefs carry it into the Verify table's `Env` column as
+  `service:<name>`, never as hermetic CI. Name remaining decisions and their authorized owner,
+  with options and a recommendation. Continue independent work while a decision is pending; do not
+  silently choose on that owner's behalf.
 
 Keep the minimum durable rationale needed to prevent independent implementers choosing
 incompatible meanings. Reuse existing decision records, contracts and evidence references.

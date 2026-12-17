@@ -3,9 +3,26 @@ import importlib.metadata
 import json
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
+
+# PostgreSQL server binaries (#8392). Debian keeps them in a versioned directory
+# outside PATH. Each must run on this platform and print the pinned major; the
+# release fence denies the user namespace a server start needs, so the witness
+# probe (witness.sh probe) is what starts one. This runs before the third-party
+# imports so tools/release/images_test.py can execute it without them.
+POSTGRES_MAJOR = 15
+tools = {}
+for name in ('initdb', 'postgres'):
+    path = f'/usr/lib/postgresql/{POSTGRES_MAJOR}/bin/{name}'
+    output = subprocess.check_output([path, '--version'], stdin=subprocess.DEVNULL,
+                                     text=True, timeout=60).strip()
+    match = re.fullmatch(rf'{name} \(PostgreSQL\) ([0-9]+)\.[0-9]+(?: \([^\r\n]*\))?', output)
+    if not match or int(match[1]) != POSTGRES_MAJOR:
+        raise RuntimeError(f'{path} --version did not report PostgreSQL {POSTGRES_MAJOR}: {output!r}')
+    tools[name] = output
 
 import jsonschema
 import yaml
@@ -70,15 +87,34 @@ for name in ENTRYPOINTS:
 # to has to be in the image. Each is resolved on PATH and run, so a missing or
 # broken one fails this probe before anything is pushed. jq evaluates an
 # expression and shellcheck lints a clean script from stdin; tmux only reports
-# its version, since starting a server needs more than this fence allows.
+# its version, since starting a server needs more than this fence allows. yq
+# (#5531) converts YAML from stdin to compact JSON, and its version line must
+# name mikefarah: rows reject any other program called yq. rg (#4811) runs the
+# `rg -q -- '^--- PASS: '` guard Verify rows end with, on a go test PASS line.
+# unshare is not installed here: it comes with the base image's util-linux, and
+# is probed so a base that drops it stops the release. Creating a namespace
+# needs privileges this fence drops, so only its version line is checked, and
+# that line must name util-linux. node and pdftotext (Debian nodejs and
+# poppler-utils) only report their version: some rows run a page's script with
+# node or read a rendered PDF's text with pdftotext. pdftotext prints its
+# version on stderr, so the recorded line falls back to stderr when stdout is
+# empty.
 # name: (probe args, probe stdin, expected stdout or None, version args).
 ROW_TOOLS = {
     'jq': (['-n', '-c', '{"sum": (1 + 1)}'], b'', b'{"sum":2}\n', ['--version']),
     'shellcheck': (['--shell=sh', '-'], b'#!/bin/sh\nprintf \'%s\\n\' "$1"\n', b'',
                    ['--version']),
     'tmux': (['-V'], b'', None, ['-V']),
+    'yq': (['-o=json', '-I=0', '.'], b'nodes: [example]\n', b'{"nodes":["example"]}\n',
+           ['--version']),
+    'rg': (['-q', '--', '^--- PASS: TestProbe '], b'--- PASS: TestProbe (0.00s)\n', b'',
+           ['--version']),
+    'unshare': (['--version'], b'', None, ['--version']),
+    'node': (['--version'], b'', None, ['--version']),
+    'pdftotext': (['-v'], b'', None, ['-v']),
 }
-tools = {}
+# A version line each tool must carry, where another program can take its name.
+ROW_TOOL_VERSION_MARK = {'yq': b'mikefarah', 'unshare': b'util-linux'}
 for name, (args, stdin, want, version_args) in ROW_TOOLS.items():
     path = shutil.which(name)
     if path is None:
@@ -92,7 +128,11 @@ for name, (args, stdin, want, version_args) in ROW_TOOLS.items():
                              capture_output=True, timeout=60)
     if version.returncode != 0:
         raise RuntimeError(f'{name} {" ".join(version_args)} exited {version.returncode}')
-    lines = version.stdout.decode(errors='replace').splitlines()
+    mark = ROW_TOOL_VERSION_MARK.get(name)
+    if mark is not None and mark not in version.stdout:
+        raise RuntimeError(f'{name} {" ".join(version_args)} printed {version.stdout!r}, '
+                           f'which does not name {mark.decode()}')
+    lines = (version.stdout or version.stderr).decode(errors='replace').splitlines()
     tools[name] = next((line.strip() for line in lines if any(c.isdigit() for c in line)), '')
 
 print(json.dumps({'python': platform.python_version(),
@@ -100,3 +140,16 @@ print(json.dumps({'python': platform.python_version(),
                   'jsonschema': importlib.metadata.version('jsonschema'),
                   'entrypoints': list(ENTRYPOINTS),
                   'tools': tools}, sort_keys=True))
+
+# Exercise the installed exact-source owner and witness call site with local fixtures.
+import importlib.util
+from pathlib import Path
+proof_dir = Path('/usr/local/lib/verify-runner')
+for path in (proof_dir, proof_dir / 'source_proof.py', proof_dir / 'source_proof_check.py'):
+    st = path.lstat()
+    if st.st_uid or st.st_gid or st.st_mode & 0o022 or path.is_symlink():
+        raise RuntimeError('source proof installation is not root-owned and immutable to rows')
+spec = importlib.util.spec_from_file_location('proof_check', proof_dir / 'source_proof_check.py')
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
+print(probe.probe(proof_dir / 'source_proof.py', Path('/usr/local/bin/witness.sh')))

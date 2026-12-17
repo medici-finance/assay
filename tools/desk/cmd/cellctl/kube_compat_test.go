@@ -29,35 +29,56 @@ func kubeWorld(t *testing.T) (*cliWorld, *testfixture.Server) {
 func TestKubeCompatCellctlLifecycle(t *testing.T) {
 	w, s := kubeWorld(t)
 	check := w.run(t, nil, "check", "example")
-	if check.Code != 0 || s.Calls != 0 {
+	if check.Code != 0 || s.ContactCount() != 0 {
 		t.Fatal("offline check contacted API", check)
 	}
 	plan := w.run(t, nil, "up", "example", "--plan", "--json")
-	if plan.Code != 0 || s.Calls != 0 {
+	if plan.Code != 0 || s.ContactCount() != 0 {
 		t.Fatal("offline plan contacted API", plan)
 	}
 	var stored cellop.Plan
 	if e := json.Unmarshal([]byte(plan.Stdout), &stored); e != nil || stored.Verify() != nil {
 		t.Fatal("invalid cell-op plan", e, plan.Stdout)
 	}
+	readRunning := func(t *testing.T, role string) kc.Identity {
+		t.Helper()
+		r, err := kc.ReadReceipt(filepath.Join(w.cellDir, "run", "kubecompat", role+".json"))
+		if err != nil || r.State != "running" || r.Identity.Role != role {
+			t.Fatalf("running receipt for %s: %+v, %v", role, r, err)
+		}
+		return r.Identity
+	}
+	attach := func(role, input, expected string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, cellctlBinary(t), "attach", "example", role)
+		cmd.Env = w.baseEnv()
+		cmd.Stdin = strings.NewReader(input)
+		output, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(output), "retained terminal") {
+			t.Fatalf("native attach to %s: %s (%v)", role, output, err)
+		}
+		if got := s.Input(role); got != expected {
+			t.Fatalf("terminal input for %s: got %q, want %q", role, got, expected)
+		}
+	}
+	first := make(map[string]kc.Identity)
 	for _, role := range kc.Roles {
 		got := w.run(t, nil, "desk", "example", role)
 		if got.Code != 0 {
 			t.Fatal(role, got)
 		}
+		first[role] = readRunning(t, role)
 		again := w.run(t, nil, "desk", "example", role)
 		if again.Code != 0 {
 			t.Fatal("repeat start", again)
 		}
-		cmd := exec.Command(cellctlBinary(t), "attach", "example", role)
-		cmd.Env = w.baseEnv()
-		cmd.Stdin = strings.NewReader("retained " + role + "\x1dunknown\n\x1dASSAY_STOP not-confirmed\n")
-		out, e := cmd.CombinedOutput()
-		if e != nil || !strings.Contains(string(out), "retained terminal") {
-			t.Fatal("native attach", e, string(out))
-		}
-		if got := s.Input(role); got != "retained "+role+"unknown\nASSAY_STOP not-confirmed\n" {
-			t.Fatal("compiled attach lost escape text or forwarded stop control", got)
+		attach(role, "retained "+role+"\x1dunknown\n\x1dASSAY_STOP not-confirmed\n", "retained "+role+"unknown\nASSAY_STOP not-confirmed\n")
+		// A second, separately invoked terminal client must reach the same execution.
+		attach(role, "reconnected "+role, "reconnected "+role)
+		if err := first[role].Same(readRunning(t, role)); err != nil {
+			t.Fatalf("%s changed across repeated start and attach: %v", role, err)
 		}
 	}
 	starts, _, _ := s.Counts()
@@ -74,7 +95,7 @@ func TestKubeCompatCellctlLifecycle(t *testing.T) {
 	}
 	for _, role := range kc.Roles {
 		receipt, e := kc.ReadReceipt(filepath.Join(w.cellDir, "run", "kubecompat", role+".json"))
-		if e != nil || receipt.State != "clean-stopped" {
+		if e != nil || receipt.State != "clean-stopped" || first[role].Same(receipt.Identity) != nil {
 			t.Fatal("missing exact clean receipt", receipt, e)
 		}
 	}
@@ -90,6 +111,17 @@ func TestKubeCompatCellctlLifecycle(t *testing.T) {
 	if starts != 10 {
 		t.Fatal("clean new execution count", starts)
 	}
+	for _, role := range kc.Roles {
+		t.Run(role, func(t *testing.T) {
+			old, next := first[role], readRunning(t, role)
+			if old.PodUID == next.PodUID || old.ContainerID == next.ContainerID {
+				t.Fatal("explicit restart reused a prior execution identity")
+			}
+			if old.ConfigDigest != next.ConfigDigest || old.StatefulSetUID != next.StatefulSetUID || old.Image != next.Image {
+				t.Fatal("explicit restart changed the admitted profile, workload or image")
+			}
+		})
+	}
 }
 
 // regression: #4759
@@ -100,7 +132,7 @@ func TestKubeCompatStopUncertainty(t *testing.T) {
 			if run := w.run(t, nil, "desk", "example", "worker-desk"); run.Code != 0 {
 				t.Fatal(run)
 			}
-			s.Fault = fault
+			s.Change("worker-desk", func(_ *testfixture.RoleState) { s.Fault = fault })
 			code, _ := kubeTTY(t, w, 700*time.Millisecond, "down", "example", "worker-desk")
 			if code == 0 {
 				t.Fatal("uncertain stop passed")
@@ -126,7 +158,7 @@ func TestKubeCompatParity(t *testing.T) {
 			t.Fatal(e)
 		}
 		got := w.run(t, nil, "desk", "example", "worker-desk")
-		if got.Code == 0 || s.Calls != 0 {
+		if got.Code == 0 || s.ContactCount() != 0 {
 			t.Fatal("existing STOP bypassed", flag, got)
 		}
 	}
@@ -136,7 +168,7 @@ func TestKubeCompatParity(t *testing.T) {
 			path := filepath.Join(w.cellDir, "home", ".config", "assay", deskkit.CellStopFlagName("example", alias))
 			_ = os.WriteFile(path, []byte("held"), 0600)
 			got := w.run(t, nil, "desk", "example", "worker-desk")
-			if got.Code == 0 || s.Calls != 0 {
+			if got.Code == 0 || s.ContactCount() != 0 {
 				t.Fatal("role STOP alias bypassed", alias, got)
 			}
 		}
@@ -144,14 +176,27 @@ func TestKubeCompatParity(t *testing.T) {
 	w, s := kubeWorld(t)
 	for _, args := range [][]string{{"desk", "example", "worker-desk", "--model", "foreign"}, {"desk", "example", "worker-desk", "--cockpit", "tmux"}, {"up", "example", "--harness", "codex"}} {
 		got := w.run(t, nil, args...)
-		if got.Code == 0 || s.Calls != 0 {
+		if got.Code == 0 || s.ContactCount() != 0 {
 			t.Fatal("unsupported override reached API", args, got)
 		}
 	}
 	w.writeHouseEnv(t, "CELL_KIND=k8s\nCELL_KUBERNETES_CONFIG="+s.ProfilePath+"\nCELL_ROLE_CONTEXT=missing.json\n")
 	got := w.run(t, nil, "desk", "example", "worker-desk")
-	if got.Code == 0 || s.Calls != 0 {
+	if got.Code == 0 || s.ContactCount() != 0 {
 		t.Fatal("unsupported declared role context ignored", got)
+	}
+	for _, db := range []struct{ key, val string }{
+		{"CELL_DB_DSN", "postgres://cell_example@127.0.0.1:5432/cell_example?sslmode=verify-full"},
+		{"CELL_DB_DSN", "postgres://cell_example:" + "hunter2" + "@127.0.0.1:5432/cell_example"},
+		{"CELL_DB_PASSFILE", "/run/example/pgpass"},
+	} {
+		w.writeHouseEnv(t, "CELL_KIND=k8s\nCELL_KUBERNETES_CONFIG="+s.ProfilePath+"\n"+db.key+"="+db.val+"\n")
+		for _, args := range [][]string{{"desk", "example", "worker-desk"}, {"check", "example"}} {
+			got := w.run(t, nil, args...)
+			if got.Code == 0 || s.ContactCount() != 0 || !strings.Contains(got.Stderr+got.Stdout, db.key) || strings.Contains(got.Stderr+got.Stdout, "hunter2") {
+				t.Fatal("host-only database key silently ignored or leaked on the compatibility path", db.key, args, got)
+			}
+		}
 	}
 	w.writeHouseEnv(t, "CELL_KIND=k8s\nCELL_KUBERNETES_CONFIG="+s.ProfilePath+"\n")
 	lease, e := cellcadence.AcquireRole(filepath.Join(w.cellDir, "run", "cadence", "worker-desk"), cellcadence.RoleLock{Cell: "example", Role: "worker-desk"})
@@ -160,12 +205,12 @@ func TestKubeCompatParity(t *testing.T) {
 	}
 	got = w.run(t, nil, "desk", "example", "worker-desk")
 	_ = lease.Close()
-	if got.Code == 0 || s.Calls != 0 {
+	if got.Code == 0 || s.ContactCount() != 0 {
 		t.Fatal("legacy local role lease bypassed", got)
 	}
 	w.writeHouseEnv(t, "")
 	got = w.run(t, []string{"DRY_RUN=1"}, "desk", "example", "worker-desk")
-	if got.Code != 0 || s.Calls != 0 || !strings.Contains(got.Stdout, "[dry-run]") {
+	if got.Code != 0 || s.ContactCount() != 0 || !strings.Contains(got.Stdout, "[dry-run]") {
 		t.Fatal("legacy house routing changed", got)
 	}
 	// The actual retained pre-migration corpus covers non-selected k8s/container/scrubbed
@@ -217,21 +262,22 @@ func TestKubeCompatPlanInputGone(t *testing.T) {
 	if e := json.Unmarshal([]byte(normalized[i:]), &result); e != nil || result.Outcome != cellop.CouldNotCheck {
 		t.Fatal("invalid could-not-check result", e, out)
 	}
-	if consumed, e := cellop.StoreFor(w.cellDir).Consumed(plan.ID); e != nil || consumed || s.Calls != 0 {
-		t.Fatal("unmeasured plan consumed/effected", consumed, e, s.Calls)
+	if consumed, e := cellop.StoreFor(w.cellDir).Consumed(plan.ID); e != nil || consumed || s.ContactCount() != 0 {
+		t.Fatal("unmeasured plan consumed/effected", consumed, e, s.ContactCount())
 	}
 }
 
 // regression: #4759
 func TestKubeCompatPartialUp(t *testing.T) {
 	w, s := kubeWorld(t)
-	s.AfterStart = func(role string) {
+	afterStart := func(role string) {
 		if role == "intake-desk" {
 			if e := os.WriteFile(filepath.Join(w.cellDir, "home", ".config", "assay", "STOP.worker-desk"), []byte("held"), 0600); e != nil {
 				t.Error(e)
 			}
 		}
 	}
+	s.Change("intake-desk", func(_ *testfixture.RoleState) { s.AfterStart = afterStart })
 	got := w.run(t, nil, "up", "example", "--no-the-desk", "--role", "intake-desk", "--role", "worker-desk", "--json")
 	var result cellop.Result
 	if e := json.Unmarshal([]byte(got.Stdout), &result); e != nil {

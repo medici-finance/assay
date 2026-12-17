@@ -121,6 +121,7 @@ type gateBrief struct {
 	Status        string   // the README row's status ("" = no row)
 	DecisionIssue int      // frontmatter decision-issue: (0 = absent)
 	Ruling        string   // frontmatter ruling: ("" = absent)
+	Version       uint64   // explicit frontmatter version: (0 = absent; never defaulted)
 	Path          string   // repo-relative brief file ("" = a row with no file)
 	Readme        string   // repo-relative stream README ("" = none)
 
@@ -147,6 +148,13 @@ type gateBrief struct {
 	// rowsArchived / rowsActive: the README rows read for this board id came from
 	// docs/archive / docs/streams.
 	rowsArchived, rowsActive bool
+
+	// DeliveredBy: the pull request under judgment names this brief in a
+	// `Brief:` trailer, so reconcile moves its row to implemented when it merges
+	// (decisiongatedelivery.go). Status then reads implemented and DeliveredFrom
+	// holds the row's status as written. 0 = not delivered by the change.
+	DeliveredBy   int
+	DeliveredFrom string
 }
 
 // archivedOpen reports a brief that stands on the board only as a row in an
@@ -685,6 +693,18 @@ func readGateFrontmatter(gb *gateBrief, raw []byte) {
 	gb.PermID = str("id")
 	gb.BriefID = str("brief")
 	gb.Ruling = str("ruling")
+	switch v := data["version"].(type) {
+	case int:
+		if v > 0 {
+			gb.Version = uint64(v)
+		}
+	case int64:
+		if v > 0 {
+			gb.Version = uint64(v)
+		}
+	case uint64:
+		gb.Version = v
+	}
 	switch n := data["decision-issue"].(type) {
 	case int:
 		gb.DecisionIssue = n
@@ -954,7 +974,11 @@ func (f gateFault) what() string {
 		if f.From != "" {
 			from = fmt.Sprintf("it was %s at the base", f.From)
 		}
-		parts = append(parts, fmt.Sprintf("moves it to %s (%s)", f.Head.Status, from))
+		if f.Head.DeliveredBy != 0 {
+			parts = append(parts, fmt.Sprintf("delivers it — PR #%d's body names it in a Brief: trailer, so reconcile moves its row from %s to %s when the PR merges (%s)", f.Head.DeliveredBy, f.Head.DeliveredFrom, f.Head.Status, from))
+		} else {
+			parts = append(parts, fmt.Sprintf("moves it to %s (%s)", f.Head.Status, from))
+		}
 	}
 	if f.Relabel {
 		switch {
@@ -1272,6 +1296,9 @@ func offlineRuling(f gateFault) (r gateRecordedRuling, ok bool, missing string) 
 // the brief file whose frontmatter changed or vanished.
 func (f gateFault) where() string {
 	p := f.primary()
+	if f.Move && p.DeliveredBy != 0 && p.Path != "" {
+		return p.Path // nothing in the change wrote the row; the keys go in the brief
+	}
 	if f.Move && p.Readme != "" {
 		return p.Readme
 	}
@@ -1307,31 +1334,44 @@ func layerOneRefusal(f gateFault, missing string) string {
 // a relabel or drop leaves no gate: human brief behind to count, so with the
 // base unreadable only layer two, which fails closed on its own base, sees it.
 func decisionGateHoldProblems(root string) (problems, notices []string) {
-	if hasNoGitDir(root) {
-		return nil, []string{"decision-gate hold (" + decisionGateSpecRef + ") did not run: .git is absent, so there is no base to judge a status move against"}
+	// A pull request that names a brief in a Brief: trailer moves it on merge
+	// (decisiongatedelivery.go): the head is judged with that move applied.
+	// The payload is read before the .git check on purpose: the design gate
+	// judges the same delivery without a base, and it leaves an unreadable
+	// payload's refusal to this hold, so the hold must report it either way.
+	delivery, why := prDeliveryFn(root)
+	if why != "" {
+		return []string{fmt.Sprintf("decision-gate hold (%s) refused (fail-closed): this lint runs on a pull_request event, but what the pull request delivers could not be read: %s. A brief its Brief: trailer names would move to implemented on merge unjudged", decisionGateSpecRef, why)}, nil
 	}
+	if delivery.Undecided != "" {
+		notices = append(notices, fmt.Sprintf("decision-gate hold (%s) and design-approval gate (spec/lifecycle-v1.md §4.4) judge no delivery for PR #%d: %s; reconcile moves no row for it either", decisionGateSpecRef, delivery.PR, delivery.Undecided))
+	}
+	if hasNoGitDir(root) {
+		return nil, append(notices, "decision-gate hold ("+decisionGateSpecRef+") did not run: .git is absent, so there is no base to judge a status move against")
+	}
+	head := delivery.withDelivery(gateSnapshotOnDisk(root))
 	base, resolved := registerLandedBase(root)
 	if !resolved {
-		if guarded := gateGuardedBriefs(gateSnapshotOnDisk(root)); len(guarded) > 0 {
+		if guarded := gateGuardedBriefs(head); len(guarded) > 0 {
 			return []string{fmt.Sprintf("decision-gate hold (%s) refused (fail-closed): the exact ref %s could not be resolved to a merge-base with HEAD, so %s — gate: human at implemented or later — cannot be judged against the board it merges onto, and a committed move would compare with itself and pass. Fetch the base branch into %s (actions/checkout fetch-depth: 0, or `git fetch origin main`) and re-run; a clone with no origin remote cannot pass this check",
-				decisionGateSpecRef, remoteMainRef, gateBriefList(guarded), remoteMainRef)}, nil
+				decisionGateSpecRef, remoteMainRef, gateBriefList(guarded), remoteMainRef)}, notices
 		}
-		return nil, []string{"decision-gate hold (" + decisionGateSpecRef + ") did not run: origin/main could not be resolved, so a gate: human brief's status move cannot be judged against its base; no gate: human brief is at implemented or later, so there is nothing to refuse. If this is CI, fetch origin/main before the lint step"}
+		return nil, append(notices, "decision-gate hold ("+decisionGateSpecRef+") did not run: origin/main could not be resolved, so a gate: human brief's status move cannot be judged against its base; no gate: human brief is at implemented or later, so there is nothing to refuse. If this is CI, fetch origin/main before the lint step")
 	}
 	baseSnap, err := gateSnapshotAtRev(root, base)
 	if err != nil {
-		if guarded := gateGuardedBriefs(gateSnapshotOnDisk(root)); len(guarded) > 0 {
+		if guarded := gateGuardedBriefs(head); len(guarded) > 0 {
 			return []string{fmt.Sprintf("decision-gate hold (%s) refused (fail-closed): the board at the base %s could not be read (%v), so %s — gate: human at implemented or later — cannot be judged against it",
-				decisionGateSpecRef, base, err, gateBriefList(guarded))}, nil
+				decisionGateSpecRef, base, err, gateBriefList(guarded))}, notices
 		}
-		return nil, []string{fmt.Sprintf("decision-gate hold (%s) could not check: the board at the base %s could not be read (%v); no gate: human brief is at implemented or later, so there is nothing to refuse", decisionGateSpecRef, base, err)}
+		return nil, append(notices, fmt.Sprintf("decision-gate hold (%s) could not check: the board at the base %s could not be read (%v); no gate: human brief is at implemented or later, so there is nothing to refuse", decisionGateSpecRef, base, err))
 	}
-	for _, f := range judgeDecisionGate(baseSnap, gateSnapshotOnDisk(root)) {
+	for _, f := range judgeDecisionGate(baseSnap, head) {
 		if _, ok, missing := offlineRuling(f); !ok {
 			problems = append(problems, layerOneRefusal(f, missing))
 		}
 	}
-	return problems, nil
+	return problems, notices
 }
 
 // gateGuardedBriefs is what layer one guards when it cannot read the base: every
@@ -1407,6 +1447,21 @@ var (
 // also be one of repoAliases, the aliases the registry at the judged base
 // declares for repo (decisionGateAliases); none widens nothing.
 func briefIssueRulesOn(body, repo string, boardIDs, fmBriefs, repoAliases []string) bool {
+	card, err := readGateCard(body)
+	if err != nil {
+		return false
+	}
+	if card != nil {
+		if card.Purpose != cardDecision || card.Repository != repo {
+			return false
+		}
+		// Typed links constrain the subject of an existing decision marker; they
+		// never introduce a new ruling marker or borrow verification authority.
+		if !briefIssueRulesOn("<!-- decision-gate: "+card.Brief+" -->", repo, boardIDs, fmBriefs, repoAliases) {
+			return false
+		}
+	}
+
 	repoName := repo
 	if i := strings.LastIndex(repo, "/"); i >= 0 {
 		repoName = repo[i+1:]
@@ -1443,7 +1498,7 @@ func briefIssueRulesOn(body, repo string, boardIDs, fmBriefs, repoAliases []stri
 // resolveDecisionGateFaults is layer two over judged faults. The forge is
 // contacted only for a fault layer one accepts; a fault it refuses is refused
 // here with the same reason.
-func resolveDecisionGateFaults(c *ghClient, repo string, faults []gateFault, logins map[string]string, repoAliases []string) []decisionGateResult {
+func resolveDecisionGateFaults(c *ghClient, repo string, faults []gateFault, logins map[string]string, repoAliases []string, registry func() (*graphRepos, error)) []decisionGateResult {
 	var out []decisionGateResult
 	for _, f := range faults {
 		board := f.primary().Board
@@ -1458,21 +1513,7 @@ func resolveDecisionGateFaults(c *ghClient, repo string, faults []gateFault, log
 				Detail: fmt.Sprintf("this change %s; the repository could not be determined from the origin remote, so the ruling link %s cannot be checked against it (%s)", f.what(), r.Rec.Ruling, decisionGateSpecRef)})
 			continue
 		}
-		names := f.boardNames()
-		binding := rulingIssueBinding{
-			what: "brief " + strings.Join(names, " / "),
-			rules: func(iss rulingIssue, _ rulingLink) bool {
-				return briefIssueRulesOn(iss.Body, repo, names, f.briefIDs(), repoAliases)
-			},
-		}
-		var o rulingOutcome
-		for _, id := range names {
-			fmt.Fprintf(os.Stderr, "statusgen: decision-gate: resolving ruling link %s for %s\n", r.Rec.Ruling, id)
-			o = resolveRulingOn(c, repo, decisionRecordStamp{File: r.Rec.Path, ID: id, Ruling: r.Rec.Ruling}, logins, binding)
-			if o.Reason != rulingRecordNotNamed {
-				break // only a comment that names another spelling is worth a second read
-			}
-		}
+		o := resolveBriefRuling(c, repo, r.Rec.Path, r.Rec.Ruling, f.boardNames(), f.briefIDs(), logins, repoAliases, subjectOf(r.Rec, registry))
 		if o.Present && o.Reason == rulingOK {
 			out = append(out, decisionGateResult{Board: board, Detail: fmt.Sprintf("ruled by %s (%s)", o.Author, o.Detail)})
 			continue
@@ -1484,21 +1525,52 @@ func resolveDecisionGateFaults(c *ghClient, repo string, faults []gateFault, log
 	return out
 }
 
+// resolveBriefRuling is layer two for one brief's recorded ruling: the ruling
+// link resolved through resolveRulingOn (the one network resolver), with
+// condition 6 the brief's own decision-gate marker (briefIssueRulesOn). names
+// are the board-id spellings the ruling comment may name, tried in order; only
+// a comment that names none of the earlier spellings is worth a second read.
+func resolveBriefRuling(c *ghClient, repo, path, ruling string, names, briefIDs []string, logins map[string]string, repoAliases []string, subject gateSubject) rulingOutcome {
+	binding := rulingIssueBinding{
+		what: "brief " + strings.Join(names, " / "),
+		rules: func(iss rulingIssue, _ rulingLink) bool {
+			return briefIssueRulesOn(iss.Body, repo, names, briefIDs, repoAliases)
+		},
+		subject: subject.bind,
+	}
+	var o rulingOutcome
+	for _, id := range names {
+		fmt.Fprintf(os.Stderr, "statusgen: decision-gate: resolving ruling link %s for %s\n", ruling, id)
+		o = resolveRulingOn(c, repo, decisionRecordStamp{File: path, ID: id, Ruling: ruling}, logins, binding)
+		if o.Reason != rulingRecordNotNamed {
+			break
+		}
+	}
+	return o
+}
+
 // decisionGateAgainst runs both layers for the working tree at root against the
-// board committed at baseRev.
-func decisionGateAgainst(root, repo, baseRev string) []decisionGateResult {
+// board committed at baseRev. rulings adds the brief ruling-link lane
+// (briefruling.go) over the same two snapshots: on a pull request, a ruling link
+// the change adds or changes is resolved too, move or no move.
+func decisionGateAgainst(root, repo, baseRev string, rulings bool) []decisionGateResult {
 	baseSnap, err := gateSnapshotAtRev(root, baseRev)
 	if err != nil {
 		return []decisionGateResult{{Board: "(board)", Refused: true,
-			Detail: fmt.Sprintf("the board at the base %s could not be read (%v), so no gate: human brief's move can be judged — fail-closed (%s)", baseRev, err, decisionGateSpecRef)}}
+			Detail: fmt.Sprintf("the board at the base %s could not be read (%v), so no gate: human brief's move or ruling link can be judged — fail-closed (%s)", baseRev, err, decisionGateSpecRef)}}
 	}
-	return decisionGateJudged(repo, judgeDecisionGate(baseSnap, gateSnapshotOnDisk(root)),
-		func() []string { return decisionGateAliases(root, baseRev, repo) })
+	headSnap := gateSnapshotOnDisk(root)
+	var lane []decisionGateResult
+	if rulings {
+		lane = briefRulingLane(root, repo, baseRev, baseSnap, headSnap)
+	}
+	return append(decisionGateJudged(repo, judgeDecisionGate(baseSnap, headSnap),
+		func() []string { return decisionGateAliases(root, baseRev, repo) }, decisionGateRegistry(root, baseRev)), lane...)
 }
 
 // decisionGateJudged resolves judged faults, building the forge client and
 // reading the login map and the repository's aliases only when a fault needs them.
-func decisionGateJudged(repo string, faults []gateFault, aliasesFn func() []string) []decisionGateResult {
+func decisionGateJudged(repo string, faults []gateFault, aliasesFn func() []string, registry func() (*graphRepos, error)) []decisionGateResult {
 	if len(faults) == 0 {
 		return nil
 	}
@@ -1513,7 +1585,21 @@ func decisionGateJudged(repo string, faults []gateFault, aliasesFn func() []stri
 			break
 		}
 	}
-	return resolveDecisionGateFaults(c, repo, faults, logins, aliases)
+	return resolveDecisionGateFaults(c, repo, faults, logins, aliases, registry)
+}
+
+// decisionGateRegistry reads the alias registry as committed at rev — the
+// judged base, like decisionGateAliases — for the ruling-subject binding. rev
+// "" reads the tree at root as it stands. It is read only when a ruling comment
+// carries a subject line; an absent or unreadable registry holds that ruling.
+func decisionGateRegistry(root, rev string) func() (*graphRepos, error) {
+	return func() (*graphRepos, error) {
+		if rev == "" {
+			reg, _, err := loadGraphRepos(root)
+			return reg, err
+		}
+		return graphReposAtRev(root, rev, "docs/streams/graph-repos.yaml")
+	}
 }
 
 // decisionGateAliases is the aliases the alias registry declares for repo
@@ -1612,7 +1698,9 @@ func decisionGatePRLane(root, repo string, files []ghPRFile, mergeBase string, c
 			return refuse(fmt.Sprintf("the working tree is identical to the resolved merge-base %s while the forge lists %d changed file(s), so that base cannot be the PR's base", mergeBase, len(files)))
 		}
 	}
-	return decisionGateAgainst(top, repo, mergeBase)
+	// The hold judges status moves; a ruling link the PR adds or changes is
+	// resolved too, move or no move (briefruling.go).
+	return decisionGateAgainst(top, repo, mergeBase, true)
 }
 
 // repoFromOriginAtFn resolves "owner/repo" from root's origin remote — a seam.
@@ -1627,6 +1715,8 @@ func printDecisionGateReport(rs []decisionGateResult) {
 	fmt.Println("# comment, on its decision issue, by a login mapped to a human (never a bot),")
 	fmt.Println("# whose own text names the brief by its board id. It confirms THAT a human")
 	fmt.Println("# decided, not what they decided. It is never applied at a PR's ready-flip.")
+	fmt.Println("# On a pull request, any brief whose ruling: link the PR adds or changes has")
+	fmt.Println("# that link resolved the same way, move or no move; an unresolvable link is refused.")
 	fmt.Println()
 	if len(rs) == 0 {
 		fmt.Println("no gate: human brief moved, relabelled or dropped — clean")
@@ -1649,13 +1739,17 @@ func runDecisionGate(root, prsArg, baseRef string) int {
 	repo := repoFromOriginAtFn(root)
 	var rs []decisionGateResult
 	if baseRef != "" {
-		out, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", strings.TrimSpace(baseRef)+"^{commit}").Output()
+		token := strings.TrimSpace(baseRef)
+		out, err, supported := commitReadOutput(ordinaryCommitRead(root, token), token)
+		if !supported {
+			out, err = exec.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", strings.TrimSpace(baseRef)+"^{commit}").Output()
+		}
 		base := strings.TrimSpace(string(out))
 		if err != nil || base == "" {
 			rs = []decisionGateResult{{Board: "(board)", Refused: true,
 				Detail: fmt.Sprintf("the base %q does not resolve to a commit, so no status move can be judged — fail-closed (%s)", baseRef, decisionGateSpecRef)}}
 		} else {
-			rs = decisionGateAgainst(root, repo, base)
+			rs = decisionGateAgainst(root, repo, base, false)
 		}
 	} else {
 		if repo == "" {
@@ -1707,7 +1801,7 @@ func closeVerifyDecisionGate(root, readme string, updated []byte) error {
 	}
 	faults := judgeDecisionGate(gateSnapshotOnDisk(root), gateSnapshotOnDiskWith(root, rel, updated))
 	repo := repoFromOriginAtFn(root)
-	rs := decisionGateJudged(repo, faults, func() []string { return decisionGateAliases(root, "", repo) })
+	rs := decisionGateJudged(repo, faults, func() []string { return decisionGateAliases(root, "", repo) }, decisionGateRegistry(root, ""))
 	var lines []string
 	for _, r := range rs {
 		if r.Refused {

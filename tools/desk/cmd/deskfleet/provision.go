@@ -73,7 +73,13 @@ func validateProvision(o *provisionOpts) error {
 		return fmt.Errorf("--pat-expiry-days must be 1-365 (got %d)", o.patExpiryDays)
 	}
 	if o.outDir == "" {
-		o.outDir = deskkit.ConfigHomeDirs()[0]
+		// The default is the head of the credential search path, behind the cell identity
+		// marker check: a refusal writes nothing and names no fallback (#5877).
+		head, err := deskkit.ConfigHomeHeadChecked()
+		if err != nil {
+			return err
+		}
+		o.outDir = head
 	}
 	return nil
 }
@@ -247,6 +253,10 @@ func (p *provisioner) dryRun() {
 	for _, l := range fleetLabels {
 		p.outf("[dry-run] would create project label '%s' (#%s, idempotent)", l.Name, l.Color)
 	}
+	p.outf("[dry-run] would mint project access token %s (scopes=%s, access_level=%d Maintainer, expires in %dd) "+
+		"into the masked, protected CI/CD variable %s unless it already exists — never a role-fleet PAT; "+
+		"where the forge cannot mint one, a recorded failure naming the manual step",
+		pushTokenName, pushTokenScope, pushTokenAccessLevel, p.o.patExpiryDays, pushTokenVariable)
 }
 
 func (p *provisioner) resolveGroup() *stopError {

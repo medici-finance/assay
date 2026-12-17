@@ -71,9 +71,9 @@ type authorResolver func(repo string, issue int) (authorIdentity, error)
 
 // ghAuthorResolver is the default authorResolver: `gh api` for one issue's user.
 func ghAuthorResolver(repo string, issue int) (authorIdentity, error) {
-	out, err := exec.Command("gh", "api",
+	out, err := ghGuard(exec.Command("gh", "api",
 		fmt.Sprintf("repos/%s/issues/%d", repo, issue),
-		"--jq", "{login: .user.login, id: .user.id, type: .user.type}").Output()
+		"--jq", "{login: .user.login, id: .user.id, type: .user.type}")).Output()
 	if err != nil {
 		detail := ""
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -103,9 +103,9 @@ func ghCommentResolver(url string) (authorIdentity, string, error) {
 	if !ok {
 		return authorIdentity{}, "", fmt.Errorf("cannot parse comment URL %q", url)
 	}
-	out, err := exec.Command("gh", "api",
+	out, err := ghGuard(exec.Command("gh", "api",
 		fmt.Sprintf("repos/%s/issues/comments/%s", repo, id),
-		"--jq", "{login: .user.login, id: .user.id, type: .user.type, body: .body}").Output()
+		"--jq", "{login: .user.login, id: .user.id, type: .user.type, body: .body}")).Output()
 	if err != nil {
 		detail := ""
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -615,9 +615,13 @@ func runTranscribeScan(root string, dryRun bool,
 		fmt.Printf("transcribe-scan: %s %s\n", closeOutPastTense(c.Action), c.Rel)
 	}
 	if len(delta.Creates) > 0 {
-		if merr := os.MkdirAll(filepath.Join(root, "docs", "streams", scanStreamName), 0o755); merr != nil {
+		readmeCreated, merr := openScanStream(root)
+		if merr != nil {
 			fmt.Fprintln(os.Stderr, "statusgen --transcribe-scan:", merr)
 			return 1
+		}
+		if readmeCreated {
+			fmt.Printf("transcribe-scan: created %s\n", scanStreamREADMERel)
 		}
 		for _, p := range delta.Creates {
 			if werr := os.WriteFile(p.Path, []byte(p.Content), 0o644); werr != nil {
@@ -1079,9 +1083,13 @@ func runTranscribeScanDelta(root string, dryRun bool, pubkeyPath string,
 	}
 
 	if len(allCreates) > 0 {
-		if merr := os.MkdirAll(filepath.Join(root, "docs", "streams", scanStreamName), 0o755); merr != nil {
+		readmeCreated, merr := openScanStream(root)
+		if merr != nil {
 			fmt.Fprintln(os.Stderr, "statusgen --transcribe-scan-delta:", merr)
 			return 1
+		}
+		if readmeCreated {
+			fmt.Printf("transcribe-scan-delta: created %s\n", scanStreamREADMERel)
 		}
 		for _, p := range allCreates {
 			if werr := os.WriteFile(p.Path, []byte(p.Content), 0o644); werr != nil {

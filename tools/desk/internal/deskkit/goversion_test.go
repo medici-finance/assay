@@ -19,7 +19,7 @@ import (
 // fleetUploadArtifact. A bump changes these constants and every site in the
 // same change, so a site left behind goes red here rather than drifting.
 const (
-	fleetGoToolchain    = "1.27.3"
+	fleetGoToolchain    = "1.27.4"
 	fleetGoDirective    = "1.27.0"
 	fleetUploadArtifact = "cf430e030ddbb5b0abf93d22962f4752f3646cd9" // v7.0.2
 )
@@ -28,13 +28,13 @@ const (
 // list can only shrink: an exception whose site now agrees (or is gone) is
 // itself a failure, so it is removed in the change that fixes the site.
 var goPinExceptions = map[string]string{
-	// The go-analysis toolchains are policy inputs to the reviewed baseline
-	// contract digest; moving them is a separately reviewed migration with
-	// before/after evidence (docs/go-analysis.md "Maintain the ratchet"),
+	// The go-analysis toolchains are policy inputs to the analysis contract
+	// digest; moving them is a separately reviewed migration with
+	// before/after evidence (docs/go-analysis.md "Maintain the comparison"),
 	// deferred out of #2918.
-	"tools/go-analysis/pins.env|BUILD_GO":    "baseline migration pending",
-	"tools/go-analysis/pins.env|ANALYSIS_GO": "baseline migration pending",
-	".golangci.yml|golangci go":              "baseline migration pending",
+	"tools/go-analysis/pins.env|BUILD_GO":    "policy migration pending",
+	"tools/go-analysis/pins.env|ANALYSIS_GO": "policy migration pending",
+	".golangci.yml|golangci go":              "policy migration pending",
 }
 
 // goPinSkipFiles are whole files outside the guard, with the reason.

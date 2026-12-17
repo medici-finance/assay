@@ -111,7 +111,11 @@ ASSAY_REPO_FORGES=example-org/tracker=github
 	http.DefaultTransport = transport
 	t.Cleanup(func() { http.DefaultTransport = old })
 	boardGuard = func() error { return nil }
-	out := filepath.Join(q.Root, "observation.json")
+	scratch, err := boardScratch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(scratch, "observation.json")
 	var stdout, stderr bytes.Buffer
 	if legacyCost {
 		hdr := Header{AsOf: time.Now().UTC().Format(time.RFC3339)}
@@ -130,10 +134,20 @@ ASSAY_REPO_FORGES=example-org/tracker=github
 		reviewtest.Write(t, reviewtest.Response{Exit: 0, Attempts: transport.Snapshot(), HTTPComplete: true})
 		return
 	}
-	exit := run([]string{"review-queue", "--out", out, "--rate-floor", "0"}, &stdout, &stderr)
+	args := []string{"review-queue", "--out", out, "--rate-floor", "0"}
+	feedbackPath := filepath.Join(scratch, "feedback.json")
+	if throughput {
+		args = append(args, "--feedback-out", feedbackPath)
+	}
+	exit := run(args, &stdout, &stderr)
 	b, _ := os.ReadFile(out)
 	facts := map[string]string{}
 	if throughput && exit == 0 {
+		feedback, err := os.ReadFile(feedbackPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts["feedback"] = string(feedback)
 		before := len(transport.Snapshot())
 		depth, _, err := frozenReviewDepth(out, time.Now().UTC())
 		facts["depth"] = fmt.Sprint(depth)

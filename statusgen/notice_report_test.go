@@ -345,9 +345,9 @@ func TestHistoricalNoticeReport(t *testing.T) {
 	})
 }
 
-// TestHistoricalNoticeBaseUnresolved: with no resolvable merge-base every closed
-// record is grandfathered. The report must SAY so (a could-not-check state),
-// never present the demotion as a verified fact.
+// TestHistoricalNoticeBaseUnresolved: with no resolvable merge-base nothing is
+// historical (TestFailedLookupNotHistorical). The report must also SAY the
+// lookup failed (a could-not-check state).
 func TestHistoricalNoticeBaseUnresolved(t *testing.T) {
 	root := noticeFixtureRoot(t)
 	withBase(t, false)

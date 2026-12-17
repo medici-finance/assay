@@ -14,6 +14,7 @@ import (
 )
 
 func TestClaimToolUnsetKeyUsesTheForgeStoreAndPrintsTheNoticeLast(t *testing.T) {
+	t.Setenv("DESK_SESSION", "store-test")
 	f := newStore()
 	f.writeFails = true // the verb's own refusal must stay the FIRST stderr line
 	run, _, se := harness(t, f)
@@ -43,7 +44,7 @@ func TestClaimToolConfiguredStoreThatDoesNotResolveNeverBuildsTheForgeStore(t *t
 			f := newStore()
 			run, so, se := harness(t, f)
 			built := 0
-			buildStore = func(_, _ string) (deskkit.ClaimStore, error) { built++; return f, nil }
+			buildStore = func(_, _ string, _ func() (string, error)) (deskkit.ClaimStore, error) { built++; return f, nil }
 
 			if rc := run("acquire", "at--stream--07", "--repo", "medici-finance/assay"); rc != exitUnverifiable {
 				t.Fatalf("rc = %d, want 6; out=%s err=%s", rc, so.String(), se.String())
@@ -66,6 +67,7 @@ func TestClaimToolConfiguredStoreThatDoesNotResolveNeverBuildsTheForgeStore(t *t
 // and the last stderr line is the NOTICE naming the configured store.
 // regression: #2753
 func TestClaimToolUnshippedFallback(t *testing.T) {
+	t.Setenv("DESK_SESSION", "store-test")
 	for v, ships := range map[string]string{
 		deskkit.ClaimStoreFile:    "ships the file store",
 		deskkit.ClaimStoreService: "ships the served store",
@@ -75,7 +77,7 @@ func TestClaimToolUnshippedFallback(t *testing.T) {
 			f := newStore()
 			run, so, se := harness(t, f)
 			built := 0
-			buildStore = func(_, _ string) (deskkit.ClaimStore, error) { built++; return f, nil }
+			buildStore = func(_, _ string, _ func() (string, error)) (deskkit.ClaimStore, error) { built++; return f, nil }
 
 			if rc := run("acquire", "at--stream--07", "--repo", "medici-finance/assay"); rc != exitOK {
 				t.Fatalf("rc = %d, want 0 (an unshipped store is ignored); out=%s err=%s", rc, so.String(), se.String())

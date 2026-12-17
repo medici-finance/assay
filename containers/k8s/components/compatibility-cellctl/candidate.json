@@ -1,7 +1,13 @@
 {
   "schema": "cell-kube-compat-candidate-v1",
-  "state": "unbuilt",
-  "source_revision": null,
-  "record_sha256": null,
-  "images": {}
+  "state": "published",
+  "source_revision": "d051c67747b8620c6b3583c81cc5655e89a820dd",
+  "record_sha256": "335c4dea3b5fd95b1a242fd11e7d7ba41a3d7f2a76f0857cf52a0afe44cdf7ed",
+  "images": {
+    "the-desk": "ghcr.io/medici-finance/assay/the-desk:v1.0.101@sha256:9d84d498a06d07c72433c5d8dfbb92d16d0673fe5b6865bd63253505c5d8fd26",
+    "intake-desk": "ghcr.io/medici-finance/assay/intake-desk:v1.0.101@sha256:4c093d3ee0673e772fb223c952587173c5cded81c35c63cce4d4fe676fe482e5",
+    "worker-desk": "ghcr.io/medici-finance/assay/worker-desk:v1.0.101@sha256:5b74833f7a2e2b8fc24c3d2ebca6f22689ba2434e0e9a703b4242df50cb05419",
+    "pr-review-desk": "ghcr.io/medici-finance/assay/pr-review-desk:v1.0.101@sha256:c27aa166701ccc7a7081f0de7f7e0a7660f9a4580f5bbd8be45265a28272a352",
+    "verify-desk": "ghcr.io/medici-finance/assay/verify-desk:v1.0.101@sha256:7d33a10459d0ab3e8796664e795f744950b3464e3bcda2405892bb2767385fc3"
+  }
 }

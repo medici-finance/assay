@@ -29,6 +29,8 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/medici-finance/assay/statusgen/contexthandoff"
 	"github.com/spf13/cobra"
@@ -42,8 +44,9 @@ const (
 	ctxExitHold   = 3
 
 	// ctxMaxInputBytes bounds every receipt, manifest or patch file the
-	// adapter reads; the snapshot has its own limits.
-	ctxMaxInputBytes = 16 << 20
+	// adapter reads; the snapshot has its own limits. It is the shared
+	// contexthandoff.MaxInputBytes, the same bound deskdispatch applies.
+	ctxMaxInputBytes = contexthandoff.MaxInputBytes
 )
 
 // ctxExit carries a verb's exit code out of Cobra.
@@ -76,7 +79,8 @@ func runContext(args []string, stdout, stderr io.Writer) int {
 	if errors.As(err, &ce) {
 		return ce.code
 	}
-	fmt.Fprintf(stderr, "statusgen context: %v\nRun 'statusgen context --help' for usage.\n", err)
+	ctxLine(stderr, "statusgen context: %v", err)
+	_, _ = fmt.Fprintln(stderr, "Run 'statusgen context --help' for usage.")
 	return ctxExitUsage
 }
 
@@ -156,7 +160,7 @@ func ctxResolve(cmd *cobra.Command) (ctxSettings, error) {
 	}
 	s := ctxSettings{snapshot: v.GetString("snapshot"), json: v.GetBool("json")}
 	if s.snapshot == "" {
-		fmt.Fprintf(cmd.ErrOrStderr(), "statusgen context %s: --snapshot DIR is required\n", cmd.Name())
+		ctxLine(cmd.ErrOrStderr(), "statusgen context %s: --snapshot DIR is required", cmd.Name())
 		return s, ctxExit{ctxExitUsage}
 	}
 	return s, nil
@@ -196,7 +200,7 @@ func ctxReadFile(cmd *cobra.Command, path string) ([]byte, error) {
 
 // ctxFail reports an invalid input and exits 1.
 func ctxFail(cmd *cobra.Command, format string, a ...any) error {
-	fmt.Fprintf(cmd.ErrOrStderr(), "statusgen context %s: %s\n", cmd.Name(), fmt.Sprintf(format, a...))
+	ctxLine(cmd.ErrOrStderr(), "statusgen context %s: %s", cmd.Name(), fmt.Sprintf(format, a...))
 	return ctxExit{ctxExitRefuse}
 }
 
@@ -221,31 +225,60 @@ func ctxWriteJSON(w io.Writer, v any) error {
 	return err
 }
 
+// ctxLine owns the newline for a text summary or diagnostic. Render after
+// formatting so fields and errors cannot add lines or change text direction.
+// JSON and canonical receipts use their own writers and keep the original data.
+func ctxLine(w io.Writer, format string, args ...any) {
+	line := escapeSingleLine(ctxTextBytes(fmt.Sprintf(format, args...)), func(r rune) bool {
+		return isNoticeBreaking(r) || unicode.Is(unicode.Bidi_Control, r)
+	})
+	_, _ = fmt.Fprintln(w, line)
+}
+
+// Flags and OS errors can contain invalid UTF-8. Make each such byte
+// visible before rune processing, preserving genuine replacement characters.
+func ctxTextBytes(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	var b []byte
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && n == 1 {
+			b = fmt.Appendf(b, "\\x%02x", s[0])
+		} else {
+			b = append(b, s[:n]...)
+		}
+		s = s[n:]
+	}
+	return string(b)
+}
+
 // ctxCoverageLines prints the coverage a receipt states: architecture only,
 // or architecture plus the product-binding assessment of a v3 receipt.
 func ctxCoverageLines(w io.Writer, h *contexthandoff.Handoff) {
 	cov := h.Discovery.Coverage
-	fmt.Fprintf(w, "coverage: %s\n", cov.State)
+	ctxLine(w, "coverage: %s", cov.State)
 	for _, u := range cov.Unavailable {
-		fmt.Fprintf(w, "  could-not-check: %s: %s\n", u.Source, u.Reason)
+		ctxLine(w, "  could-not-check: %s: %s", u.Source, u.Reason)
 	}
 	pr := h.Product
 	if pr == nil {
-		fmt.Fprintf(w, "scope: %s\n", contexthandoff.ArchitectureOnly)
+		ctxLine(w, "scope: %s", contexthandoff.ArchitectureOnly)
 		return
 	}
-	fmt.Fprintf(w, "scope: %s\n", contexthandoff.ProductAssessed)
+	ctxLine(w, "scope: %s", contexthandoff.ProductAssessed)
 	for _, t := range pr.Targets {
-		fmt.Fprintf(w, "product target %s@%s: %s (%s)\n", t.Outcome, t.Revision, t.Approval, t.Reference)
+		ctxLine(w, "product target %s@%s: %s (%s)", t.Outcome, t.Revision, t.Approval, t.Reference)
 	}
 	for _, b := range pr.Bindings {
-		fmt.Fprintf(w, "product binding %s: %s outcome %s declared %s selected %s: %s\n", b.Subject, b.State, ctxOpt(b.Outcome), ctxOpt(b.Declared), ctxOpt(b.Selected), b.Reason)
+		ctxLine(w, "product binding %s: %s outcome %s declared %s selected %s: %s", b.Subject, b.State, ctxOpt(b.Outcome), ctxOpt(b.Declared), ctxOpt(b.Selected), b.Reason)
 	}
 	for _, a := range pr.Assessments {
-		fmt.Fprintf(w, "product %s %s %s: %s (%s) bound %s current %s: %s\n", a.Relation, a.Subject, ctxOpt(a.Outcome), a.Result, a.Coverage, ctxOpt(a.Bound), ctxOpt(a.Current), a.Reason)
+		ctxLine(w, "product %s %s %s: %s (%s) bound %s current %s: %s", a.Relation, a.Subject, ctxOpt(a.Outcome), a.Result, a.Coverage, ctxOpt(a.Bound), ctxOpt(a.Current), a.Reason)
 	}
 	for _, d := range pr.Dispositions {
-		fmt.Fprintf(w, "product disposition %s %s: %s against %s by %s on %s: %s\n", d.Subject, d.Outcome, d.Decision, d.ExpectedRevision, d.DecidedBy, d.Basis, d.Rationale)
+		ctxLine(w, "product disposition %s %s: %s against %s by %s on %s: %s", d.Subject, d.Outcome, d.Decision, d.ExpectedRevision, d.DecidedBy, d.Basis, d.Rationale)
 	}
 }
 
@@ -280,17 +313,17 @@ func newContextDiscoverCmd() *cobra.Command {
 		if set.json {
 			fmt.Fprintf(out, "%s\n", h.Canonical())
 		} else {
-			fmt.Fprintf(out, "receipt %s declared by %s\n", h.Digest(), h.DeclaredBy)
+			ctxLine(out, "receipt %s declared by %s", h.Digest(), h.DeclaredBy)
 			ctxCoverageLines(out, h)
 			for _, im := range h.Impacts {
-				fmt.Fprintf(out, "impact %s: %s (%s %s at %s): %s\n", im.Subject, im.Disposition, im.Relationship.Basis, im.Relationship.Edge, im.Relationship.Locator, im.Reason)
+				ctxLine(out, "impact %s: %s (%s %s at %s): %s", im.Subject, im.Disposition, im.Relationship.Basis, im.Relationship.Edge, im.Relationship.Locator, im.Reason)
 			}
 			for _, w := range h.ActiveWork {
-				fmt.Fprintf(out, "active work %s: %s: %s\n", w.Subject, w.Claim, w.Treatment)
+				ctxLine(out, "active work %s: %s: %s", w.Subject, w.Claim, w.Treatment)
 			}
-			fmt.Fprintf(out, "next act: %s\n", h.Readiness.NextAct)
+			ctxLine(out, "next act: %s", h.Readiness.NextAct)
 			for _, p := range h.Readiness.Prerequisites {
-				fmt.Fprintf(out, "  prerequisite: %s\n", p)
+				ctxLine(out, "  prerequisite: %s", p)
 			}
 		}
 		if h.Discovery.Coverage.State != "complete" {
@@ -346,11 +379,11 @@ func newContextRecheckCmd() *cobra.Command {
 				return ctxFail(cmd, "%v", err)
 			}
 		} else {
-			fmt.Fprintf(out, "recheck %s: %s\n", prior.Digest(), outcome)
+			ctxLine(out, "recheck %s: %s", prior.Digest(), outcome)
 			for _, f := range rc.Findings {
-				fmt.Fprintf(out, "%s: %s: %s\n", f.Class, f.Scope, f.Reason)
+				ctxLine(out, "%s: %s: %s", f.Class, f.Scope, f.Reason)
 			}
-			fmt.Fprintf(out, "receipt %s\n", rc.Receipt.Digest())
+			ctxLine(out, "receipt %s", rc.Receipt.Digest())
 			ctxCoverageLines(out, rc.Receipt)
 		}
 		return ctxExitWith(code)
@@ -415,16 +448,16 @@ cancellation, patches a delivered brief, or contradicts an approved rival.`,
 				return ctxFail(cmd, "%v", err)
 			}
 		} else {
-			fmt.Fprintf(out, "check %s: %s (current: %t)\n", rep.Receipt, rep.Outcome, rep.Current)
+			ctxLine(out, "check %s: %s (current: %t)", rep.Receipt, rep.Outcome, rep.Current)
 			for _, f := range rep.Findings {
-				fmt.Fprintf(out, "%s: %s: %s\n", f.Class, f.Scope, f.Reason)
+				ctxLine(out, "%s: %s: %s", f.Class, f.Scope, f.Reason)
 			}
 			for _, v := range rep.Verdicts {
 				rule := ""
 				if v.Rule != "" {
 					rule = " [" + v.Rule + "]"
 				}
-				fmt.Fprintf(out, "obligation %s on %s: %s%s: %s\n", v.Obligation, v.Subject, v.Outcome, rule, v.Reason)
+				ctxLine(out, "obligation %s on %s: %s%s: %s", v.Obligation, v.Subject, v.Outcome, rule, v.Reason)
 			}
 			ctxCoverageLines(out, h)
 		}
@@ -467,7 +500,7 @@ Exit: 0 recorded, 1 refused or invalid input, 2 usage.`,
 				v.Set(name, fl.Value.String())
 			}
 			if vals[name] = v.GetString(name); vals[name] == "" {
-				fmt.Fprintf(cmd.ErrOrStderr(), "statusgen context dispose: --%s is required\n", name)
+				ctxLine(cmd.ErrOrStderr(), "statusgen context dispose: --%s is required", name)
 				return ctxExit{ctxExitUsage}
 			}
 		}
@@ -492,7 +525,7 @@ Exit: 0 recorded, 1 refused or invalid input, 2 usage.`,
 			fmt.Fprintf(w, "%s\n", out.Canonical())
 			return nil
 		}
-		fmt.Fprintf(w, "receipt %s (was %s)\n", out.Digest(), h.Digest())
+		ctxLine(w, "receipt %s (was %s)", out.Digest(), h.Digest())
 		ctxCoverageLines(w, out)
 		return nil
 	}

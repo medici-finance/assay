@@ -62,12 +62,6 @@
       "new": "func Run(ctx context.Context, repo string, opts Options) (report Report, err error) {\n ctx = context.Background()"
     },
     {
-      "name": "deadline kills parent but leaves descendant writing",
-      "file": "internal/cellprocess/tree_unix.go",
-      "old": "syscall.Kill(-p.Pid, syscall.SIGKILL)",
-      "new": "syscall.Kill(p.Pid, syscall.SIGKILL)"
-    },
-    {
       "name": "effective reference hooks bypass refusal",
       "file": "internal/gitmaintenance/hooks.go",
       "old": "func checkHooks(ctx context.Context, dir, common string, start func(context.Context, string, ...string) *exec.Cmd) error {",
@@ -90,6 +84,30 @@
       "file": "internal/gitmaintenance/maintenance.go",
       "old": "if _, err := os.Lstat(filepath.Join(common, activeName)); err == nil {",
       "new": "if _, err := os.Lstat(filepath.Join(common, activeName)); false && err == nil {"
+    },
+    {
+      "name": "live owner's custody mistaken for a prior run's",
+      "file": "internal/gitmaintenance/maintenance.go",
+      "old": "return lock.held, nil",
+      "new": "return \"\", refusal"
+    },
+    {
+      "name": "ownerless custody reported held",
+      "file": "internal/gitmaintenance/maintenance.go",
+      "old": "return \"\", read()",
+      "new": "return heldCoordinator, nil"
+    },
+    {
+      "name": "custody not read again after the lock probe",
+      "file": "internal/gitmaintenance/maintenance.go",
+      "old": "return \"\", read()",
+      "new": "return \"\", refusal"
+    },
+    {
+      "name": "refusing callers take each other for an owner",
+      "file": "internal/gitmaintenance/maintenance.go",
+      "old": "deskkit.TryLockShared(f)",
+      "new": "deskkit.TryLockExclusive(f)"
     },
     {
       "name": "corrupt loose-ref stderr silently accepted",

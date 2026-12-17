@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -59,7 +57,7 @@ func (f *fakeStore) nextSHA() string { f.n++; return fmt.Sprintf("tagsha%d", f.n
 func (f *fakeStore) seedClaim(id, owner, state, branch string, age time.Duration) {
 	f.claims[id] = fakeClaim{
 		sha:  f.nextSHA(),
-		msg:  claimMessage(id, owner, state, branch, ""),
+		msg:  claimTestMessage(id, owner, state, branch, ""),
 		date: f.now.Add(-age).Format(time.RFC3339),
 	}
 }
@@ -100,10 +98,12 @@ func (f *fakeStore) UpdateFrom(id, oldSHA, msg string) deskkit.ClaimWriteOutcome
 	return deskkit.ClaimWriteApplied
 }
 
-func (f *fakeStore) Remove(id string) (deskkit.ClaimWriteOutcome, bool) {
-	_, existed := f.claims[id]
+func (f *fakeStore) RemoveFrom(id, old string) deskkit.ClaimWriteOutcome {
+	if c, ok := f.claims[id]; !ok || c.sha != old {
+		return deskkit.ClaimWriteRejected
+	}
 	delete(f.claims, id)
-	return deskkit.ClaimWriteApplied, existed
+	return deskkit.ClaimWriteApplied
 }
 
 func (f *fakeStore) List() ([]string, deskkit.ClaimReadStatus) {
@@ -134,7 +134,7 @@ func harness(t *testing.T, f *fakeStore) (rc func(args ...string) int, stdout, s
 	t.Helper()
 	var so, se bytes.Buffer
 	oldBuild, oldOut, oldErr := buildStore, out, errOut
-	buildStore = func(_, _ string) (deskkit.ClaimStore, error) { return f, nil }
+	buildStore = func(_, _ string, _ func() (string, error)) (deskkit.ClaimStore, error) { return f, nil }
 	out = &so
 	errOut = &se
 	t.Cleanup(func() { buildStore, out, errOut = oldBuild, oldOut, oldErr })
@@ -243,6 +243,7 @@ func TestAcquireBranchAsClaimRefuses(t *testing.T) {
 // A transport failure on the create is the fail-closed path: exit 6, never a claim assumed
 // placed or free.
 func TestAcquireTransportFailureIsUnverifiable(t *testing.T) {
+	t.Setenv("DESK_SESSION", "store-test")
 	f := newStore()
 	f.writeFails = true
 	run, _, se := harness(t, f)
@@ -337,6 +338,7 @@ func TestListShowsEachClaim(t *testing.T) {
 // --- release / steal / progress ---------------------------------------------
 
 func TestReleaseDeletesTheRefAndIsNoopWhenMissing(t *testing.T) {
+	t.Setenv("DESK_SESSION", "s1")
 	f := newStore()
 	f.seedClaim("at--stream--07", "s1", "dispatched", "", time.Minute)
 	run, so, _ := harness(t, f)
@@ -433,7 +435,7 @@ func TestProgressRefusedWhenClaimMovedUnderHolder(t *testing.T) {
 	// Wrap read so that after the tool reads the current sha, the store's sha is rotated,
 	// forcing UpdateFrom's CAS to reject.
 	moving := &movingStore{fakeStore: f}
-	buildStore = func(_, _ string) (deskkit.ClaimStore, error) { return moving, nil }
+	buildStore = func(_, _ string, _ func() (string, error)) (deskkit.ClaimStore, error) { return moving, nil }
 	if rc := run("progress", "at--stream--07", "--repo", "medici-finance/assay", "--owner", "owner-1", "--branch", "feat/x"); rc != exitRefused {
 		t.Fatalf("raced progress rc = %d, want 5 (refused); err=%s", rc, se.String())
 	}
@@ -464,7 +466,7 @@ func (m *movingStore) Read(id string) (deskkit.ClaimStoreRecord, deskkit.ClaimRe
 // tag-OBJECT round-trip — Go reads a commit-target REST tag; a git reader reads a Go blob-target
 // tag — is proven over a real git server in internal/gitcore/claimref_test.go.)
 func TestClaimMessageGrammarRoundTrips(t *testing.T) {
-	msg := claimMessage("at--stream--07", "sess-A", "dispatched", "feat/x", "TTL dead reason")
+	msg := claimTestMessage("at--stream--07", "sess-A", "dispatched", "feat/x", "TTL dead reason")
 	// The Go builder's exact grammar.
 	want := "dispatch-claim at--stream--07 owner=sess-A state=dispatched branch=feat/x note=TTL_dead_reason"
 	if msg != want {
@@ -483,6 +485,35 @@ func TestClaimMessageGrammarRoundTrips(t *testing.T) {
 	bashShaped := "dispatch-claim at--issue-5 owner=bash-sess state=claimed branch=-"
 	if fieldOf(bashShaped, "owner") != "bash-sess" || fieldOf(bashShaped, "state") != "claimed" || fieldOf(bashShaped, "branch") != "-" {
 		t.Errorf("this tool did not parse a bash-shaped message: %q", bashShaped)
+	}
+}
+
+// regression: #7305
+// TestNoteIsOneWireWord: whatever whitespace a steal reason carries, the note is ONE word of
+// the message, so no reader of the message or of the HELD line can find a standalone `age=`,
+// `state=`, `owner=` or `branch=` inside it ahead of the claim's own fields.
+func TestNoteIsOneWireWord(t *testing.T) {
+	for _, reason := range []string{"handover\nage=99m\nby operator", "handover\tage=99m", "a\r\nstate=dispatched\vowner=x\fbranch=y z"} {
+		msg := claimTestMessage("at--stream--07", "sess-A", "claimed", "", reason)
+		if words := strings.Fields(msg); len(words) != 6 {
+			t.Errorf("reason %q split the note into %d message words: %q", reason, len(words)-5, msg)
+		}
+		if got := fieldOf(msg, "owner"); got != "sess-A" {
+			t.Errorf("fieldOf(owner) = %q for reason %q", got, reason)
+		}
+	}
+}
+
+// regression: #7305
+// TestFieldOfStopsAtNote: a field present only inside a note (a tag minted by another writer
+// whose note kept its whitespace) is not the claim's field: it reads as absent.
+func TestFieldOfStopsAtNote(t *testing.T) {
+	msg := "dispatch-claim at--stream--07 state=claimed branch=- note=handover owner=intruder"
+	if got := fieldOf(msg, "owner"); got != "" {
+		t.Errorf("fieldOf(owner) = %q, want empty: the owner came from the note", got)
+	}
+	if got := fieldOf(msg, "note"); got != "handover" {
+		t.Errorf("fieldOf(note) = %q, want %q", got, "handover")
 	}
 }
 
@@ -592,75 +623,19 @@ func TestGogitStoreRejectedCreateRecordsServerRefusal(t *testing.T) {
 	g := &gogitStore{url: server, host: "local-test-server"}
 	id := "at--issue-1631"
 
-	if res := g.CreateIfAbsent(id, claimMessage(id, "sess-A", "claimed", "-", "")); res != deskkit.ClaimWriteApplied {
+	if res := g.CreateIfAbsent(id, claimTestMessage(id, "sess-A", "claimed", "-", "")); res != deskkit.ClaimWriteApplied {
 		t.Fatalf("first create = %v, want Applied; cause=%q", res, g.TransportCause())
 	}
 	if c := g.TransportCause(); c != "" {
 		t.Fatalf("an applied create recorded cause %q, want none", c)
 	}
-	if res := g.CreateIfAbsent(id, claimMessage(id, "sess-B", "claimed", "-", "")); res != deskkit.ClaimWriteRejected {
+	if res := g.CreateIfAbsent(id, claimTestMessage(id, "sess-B", "claimed", "-", "")); res != deskkit.ClaimWriteRejected {
 		t.Fatalf("second create = %v, want Rejected", res)
 	}
 	prefix := "local-test-server: server refused " + refPrefix + "/" + id + ": "
 	got := g.TransportCause()
 	if !strings.HasPrefix(got, prefix) || strings.TrimSpace(strings.TrimPrefix(got, prefix)) == "" {
 		t.Fatalf("TransportCause after a rejected create = %q, want %q followed by the server's refusal text", got, prefix)
-	}
-}
-
-// The origin read must fall back to a direct parse of the common .git/config when go-git cannot
-// read the checkout — the worktreeConfig case that made every claim verb exit 6 on a
-// self-hosted GitLab (#727). This drives the config-file parser directly (the no-git
-// fallback), which needs neither go-git's extension support nor a git binary.
-func TestConfigFileOriginURLReadsCommonConfig(t *testing.T) {
-	dir := t.TempDir()
-	gitDir := filepath.Join(dir, ".git")
-	if err := os.MkdirAll(gitDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// A worktreeConfig-enabled config — exactly the shape go-git refuses to read.
-	cfg := "[core]\n\trepositoryformatversion = 1\n" +
-		"[extensions]\n\tworktreeConfig = true\n" +
-		"[remote \"origin\"]\n\turl = https://gitlab.example.com/group/repo.git\n" +
-		"\tfetch = +refs/heads/*:refs/remotes/origin/*\n"
-	if err := os.WriteFile(filepath.Join(gitDir, "config"), []byte(cfg), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	want := "https://gitlab.example.com/group/repo.git"
-	if got := configFileOriginURL(dir); got != want {
-		t.Fatalf("configFileOriginURL = %q, want %q", got, want)
-	}
-}
-
-// The linked-worktree case: the checkout's `.git` is a FILE pointing at
-// `<main>/.git/worktrees/<name>`, and the remotes live in the COMMON config one level up (where
-// the `commondir` file points) — not in the per-worktree config go-git reads (which is why
-// go-git returns "remote not found" with zero remotes here). The parser must follow the pointer.
-func TestConfigFileOriginURLResolvesLinkedWorktreeCommondir(t *testing.T) {
-	root := t.TempDir()
-	mainGit := filepath.Join(root, "main", ".git")
-	wtGitDir := filepath.Join(mainGit, "worktrees", "wt1")
-	if err := os.MkdirAll(wtGitDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cfg := "[remote \"origin\"]\n\turl = git@gitlab.example.com:group/repo.git\n"
-	if err := os.WriteFile(filepath.Join(mainGit, "config"), []byte(cfg), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	wtCheckout := filepath.Join(root, "wt1")
-	if err := os.MkdirAll(wtCheckout, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(wtCheckout, ".git"), []byte("gitdir: "+wtGitDir+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// git writes a `commondir` in the worktree gitdir pointing back to the main .git.
-	if err := os.WriteFile(filepath.Join(wtGitDir, "commondir"), []byte("../..\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	want := "git@gitlab.example.com:group/repo.git"
-	if got := configFileOriginURL(wtCheckout); got != want {
-		t.Fatalf("linked-worktree origin = %q, want %q", got, want)
 	}
 }
 
@@ -677,13 +652,13 @@ func TestExitCodesAreTheDeskkitContract(t *testing.T) {
 
 // An scp-like origin with an SSH config Host alias (`git@work-github:acme/widgets.git`, where
 // work-github is a Host block mapping to a real forge host) must resolve the alias to a real
-// host before ForgeKindFromSlugAndHost ever sees it — parseRemote takes the literal host
+// host before ForgeKindFromSlugAndHost ever sees it — HostOfRemote takes the literal host
 // segment, and resolveHostAlias is the step that turns that alias into a dialable host. The
 // resolver is stubbed so this never shells a real `ssh` or depends on a real ~/.ssh/config.
 func TestParseRemoteScpLikeAliasThenResolveHostAlias(t *testing.T) {
-	host, slug := parseRemote("git@work-github:acme/widgets.git")
-	if host != "work-github" || slug != "acme/widgets" {
-		t.Fatalf("parseRemote = (%q, %q), want (work-github, acme/widgets)", host, slug)
+	host, err := deskkit.HostOfRemote("git@work-github:acme/widgets.git")
+	if err != nil || host != "work-github" {
+		t.Fatalf("HostOfRemote = %q, %v; want work-github", host, err)
 	}
 
 	old := sshConfigHostname
@@ -803,5 +778,43 @@ func TestResolveHostAliasPassesThroughEmptyHost(t *testing.T) {
 	got, err := resolveHostAlias("")
 	if err != nil || got != "" {
 		t.Fatalf("resolveHostAlias(\"\") = (%q, %v), want (\"\", nil)", got, err)
+	}
+}
+
+func claimTestMessage(id, owner, state, branch, note string) string {
+	msg, err := claimMessage(id, owner, state, branch, note)
+	if err != nil {
+		panic("invalid claim fixture: " + err.Error())
+	}
+	return msg
+}
+
+// Replace the expired revision exactly once, after acquire reads it. A second
+// read in the takeover path would see the live successor and authorize its removal.
+type renewedClaimStore struct {
+	*fakeStore
+	renewed bool
+}
+
+func (s *renewedClaimStore) Read(id string) (deskkit.ClaimStoreRecord, deskkit.ClaimReadStatus) {
+	ref, status := s.fakeStore.Read(id)
+	if !s.renewed && status == deskkit.ClaimReadHeld {
+		s.renewed = true
+		s.seedClaim(id, "successor", "dispatched", "feat/active", 0)
+	}
+	return ref, status
+}
+
+// regression: #3724
+func TestExpiredClaimReclaimPreservesConcurrentRenewal(t *testing.T) {
+	const id = "example--stream--01"
+	f := &renewedClaimStore{fakeStore: newStore()}
+	f.seedClaim(id, "expired", "claimed", "", time.Hour)
+	run := listFailHarness(t, f)
+	if rc := run("acquire", id, "--repo", "example/project", "--owner", "returning"); rc != exitRefused {
+		t.Fatalf("raced reclaim returned %d, want refusal", rc)
+	}
+	if holder := fieldOf(f.claims[id].msg, "owner"); holder != "successor" {
+		t.Fatalf("live successor replaced by %q", holder)
 	}
 }

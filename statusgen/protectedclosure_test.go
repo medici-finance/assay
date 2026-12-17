@@ -498,6 +498,8 @@ func TestProtectedRerunConsumers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// #6734: the flip needs an agreeing outcome record at the flipped revision.
+			vfOutcomeCommitted(t, root, "verified", delivery, "2026-08-14T12:00:00Z")
 			code, out, diag := runVF(t, root, "--sha", delivery)
 			if (code == verifyflipExitOK) != c.pass {
 				t.Errorf("actual flip pass=%v: code=%d out=%s diag=%s", c.pass, code, out, diag)
@@ -628,5 +630,89 @@ func TestProtectedMarkerSelectedBoundary(t *testing.T) {
 				t.Fatalf("selected boundary did not refuse ambiguity: %s", refusal)
 			}
 		})
+	}
+}
+
+// regression: C5 (exit overflow read as exit 0)
+// TestProtectedExitOverflow — an original row whose Expect names an exit too
+// large to read owes an exit the reader cannot know, so a `pass exit=0`
+// witness is not credited for it, whatever the rest of the cell decides.
+func TestProtectedExitOverflow(t *testing.T) {
+	verify := strings.Replace(vfVerify, "| 1 | `true` | exit 0 |", "| 1 | `true` | exit 99999999999999999999; output contains `x` |", 1)
+	o := vfDefaults()
+	o.status, o.verified, o.evidence, o.verify = "verified", "2026-08-13 human:alex", "", verify
+	root, _ := vfFixture(t, o)
+	path := vfBrief(root)
+	base := vfRev(t, root, "HEAD")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := verify + "| 3 | `printf supplemental` | exit 0 |\n"
+	delivered := strings.Replace(string(raw), verify, current, 1)
+	if err := os.WriteFile(path, []byte(delivered), 0644); err != nil {
+		t.Fatal(err)
+	}
+	vfCommit(t, root, vfMailWorker)
+	delivery := vfRev(t, root, "HEAD")
+	evidence := "Verification-Table: delivery=" + delivery + " base=" + base + " original=" + base + "\n\n" +
+		strings.ReplaceAll(witnessTableFor(vfRow1, vfRow2), vfSHA, delivery) +
+		"\n| 3 | `printf supplemental` | author-added; execution exit=0 sandbox=unshare; no acceptance credit | sha256:bbbbbbbbbbbb | 2026-08-13 | human:alex @ " + delivery + " |\n"
+	resetReadMemo()
+	_, why := protectedAcceptance(current, evidence, path)
+	if !strings.Contains(why, "original row 1 names a number too large to read (an exit code or a count floor), so the row cannot be decided") {
+		t.Fatalf("protectedAcceptance refusal = %q, want the overflowing exit refused", why)
+	}
+}
+
+// regression: #8389
+func TestProtectedProseExitRefused(t *testing.T) {
+	// The original row names its exit only in prose ("exit 5" is a code the
+	// program under test returns), so the exit it owes is undecided. A
+	// `pass exit=0` witness matches the default exit 0 and must still not be
+	// credited: the refusal names the prose exit, not a contradicting witness.
+	const proseRow = "| 1 | `true` | the gate returns exit 5 to its caller |"
+	if spec := parseExpect("the gate returns exit 5 to its caller"); !spec.exitUndecided() {
+		t.Fatalf("fixture Expect is not prose-only: %+v", spec)
+	}
+	o := vfDefaults()
+	o.status, o.verified, o.evidence = "verified", "2026-08-13 human:alex", ""
+	root, _ := vfFixture(t, o)
+	path := vfBrief(root)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baselineVerify := strings.Replace(vfVerify, "| 1 | `true` | exit 0 |", proseRow, 1)
+	raw = []byte(strings.Replace(string(raw), vfVerify, baselineVerify, 1))
+	if err := os.WriteFile(path, raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	vfCommit(t, root, vfMailHuman)
+	base := vfRev(t, root, "HEAD")
+	added := "| 3 | `printf supplemental` | exit 0 |\n"
+	currentVerify := baselineVerify + added
+	delivered := strings.Replace(string(raw), baselineVerify, currentVerify, 1)
+	if err := os.WriteFile(path, []byte(delivered), 0644); err != nil {
+		t.Fatal(err)
+	}
+	vfCommit(t, root, vfMailWorker)
+	delivery := vfRev(t, root, "HEAD")
+	marker := "Verification-Table: delivery=" + delivery + " base=" + base + " original=" + base + "\n\n"
+	supplemental := "| 3 | `printf supplemental` | author-added; execution exit=0 sandbox=unshare; no acceptance credit | sha256:bbbbbbbbbbbb | 2026-08-13 | human:alex @ " + delivery + " |\n"
+	evidence := marker + witnessTableFor(vfRow1, vfRow2) + "\n" + supplemental
+	evidence = strings.ReplaceAll(evidence, " @ "+vfSHA, " @ "+delivery)
+	body := strings.Replace(delivered, "## Evidence\n", "## Evidence\n"+evidence, 1)
+	if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	resetReadMemo()
+	_, why := protectedAcceptance(currentVerify, evidence, path)
+	if !strings.Contains(why, "original row 1 names its exit only in prose") {
+		t.Fatalf("protected acceptance refusal = %q; want the prose-exit refusal for row 1", why)
+	}
+	info := &briefInfo{File: filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator))), Row: &briefInfoRow{Status: "verified", Verified: "2026-08-13 human:alex"}}
+	if err := checkBriefInfoVerified(root, info); err == nil {
+		t.Fatal("closure accepted a pass witness of a row whose exit is named only in prose")
 	}
 }

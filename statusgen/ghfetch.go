@@ -43,6 +43,9 @@ type ghClient struct {
 	doer  httpDoer
 	base  string // API base, e.g. https://api.github.com
 	token string
+	// gl, when set, reads a GitLab-hosted repository's merge requests, their
+	// files and its open issues' labels through deskread instead (#7252).
+	gl *deskreadReader
 }
 
 // githubAPIBase is the default REST base.
@@ -51,9 +54,21 @@ const githubAPIBase = "https://api.github.com"
 // newGHClient builds a client with a bounded-timeout http.Client. token may be
 // empty (an unauthenticated call still reaches the API; a private repo then 404s,
 // which surfaces as a could-not-check, not a clean board).
+//
+// Inside an admitted verifyrun or an admitted Verify row, token is ignored:
+// the client carries only the verifier's run-scoped read-only credential, or
+// refuses every request when there is none (admittedReadCredential, #6746).
+// Every REST reader is built here, so no caller can pass an inherited
+// credential into an admitted context.
 func newGHClient(token string) *ghClient {
+	if secret, why, admitted := admittedReadCredential(); admitted {
+		if why != "" {
+			return &ghClient{doer: runCredentialDoer{why}, base: githubAPIBase}
+		}
+		token = secret
+	}
 	return &ghClient{
-		doer:  &http.Client{Timeout: 30 * time.Second},
+		doer:  ciForgeReadDoer(&http.Client{Timeout: 30 * time.Second}),
 		base:  githubAPIBase,
 		token: token,
 	}
@@ -85,6 +100,51 @@ type ghPull struct {
 		SHA string `json:"sha"`
 		Ref string `json:"ref"` // branch name — read ONLY by the declared reconcile --backfill fallback (reconcilebackfill.go); the normal derivation never branch-name-guesses
 	} `json:"head"`
+	// Base is the branch the pull targets and the repository's default branch
+	// as the forge reports them. A merge counts as a delivery only when the
+	// two match (defaultBranchMerge, #8886).
+	Base struct {
+		Ref  string `json:"ref"`
+		Repo struct {
+			DefaultBranch string `json:"default_branch"`
+		} `json:"repo"`
+	} `json:"base"`
+}
+
+// defaultBranchMerge reports whether p merged INTO the repository's default
+// branch. It is the one test every reconcile reader of a pull list applies
+// before it treats the pull as merged: a pull merged into any other base (a
+// stacking branch) never reached the default branch through that merge, so it
+// is not a delivery (#8886). Base fields left empty in a hand-built pull
+// compare equal; a forge-read list never reaches a reader that way, because
+// admitPulls refuses a merged pull with either field missing.
+func (p ghPull) defaultBranchMerge() bool {
+	return p.MergedAt != "" && p.Base.Ref == p.Base.Repo.DefaultBranch
+}
+
+// admitPulls is the one door every forge-read pull list passes before any
+// reader sees it (fetchAllPulls on GitHub, gitlabAllPulls on GitLab). It drops
+// each pull merged into a base other than the default branch, so no reader of
+// the list, present or future, can count that merge as a delivery (#8886). A
+// merged pull that does not say which branch it merged into, or what the
+// default branch is, cannot be placed: the whole list is then a could-not-check
+// (why is set) rather than a list with that pull's credit guessed either way.
+func admitPulls(pulls []ghPull) (kept []ghPull, why string) {
+	kept = make([]ghPull, 0, len(pulls))
+	for _, p := range pulls {
+		if p.MergedAt == "" {
+			kept = append(kept, p)
+			continue
+		}
+		if p.Base.Ref == "" || p.Base.Repo.DefaultBranch == "" {
+			return nil, fmt.Sprintf("PR #%d is reported merged with no base branch (%q) or default branch (%q), so whether its merge reached the default branch is unknown",
+				p.Number, p.Base.Ref, p.Base.Repo.DefaultBranch)
+		}
+		if p.defaultBranchMerge() {
+			kept = append(kept, p)
+		}
+	}
+	return kept, ""
 }
 
 // ghRestReview is the subset of a REST review object this tool reads. It is a
@@ -110,14 +170,18 @@ var fetchAllPullsMaxPages = 1000
 // raw pulls, untouched by the trailer filter — the shared paging loop behind
 // both ListPRs (trailer-only, the normal derivation) and the declared
 // reconcile --backfill fallback (reconcilebackfill.go), which is the ONLY
-// caller allowed to look at a pull with no trailer. lookedAt is false with an
-// HTTP/transport reason on any failure.
+// caller allowed to look at a pull with no trailer. Every page passes
+// admitPulls, so a pull merged into a side branch never leaves this function
+// (#8886). lookedAt is false with an HTTP/transport reason on any failure.
 //
 // The walk ends only on a short page. It used to stop after 20 full pages and
 // return the 2,000 newest pulls as if they were all of them, so a repository
 // past 2,000 pull requests silently lost its oldest witnesses (#1969). Reaching
 // the safety bound is now a could-not-check with the count read so far.
 func (c *ghClient) fetchAllPulls(repo string) (pulls []ghPull, lookedAt bool, reason string) {
+	if c.gl != nil {
+		return gitlabAllPulls(*c.gl, repo)
+	}
 	const perPage = 100
 	for page := 1; page <= fetchAllPullsMaxPages; page++ {
 		url := fmt.Sprintf("%s/repos/%s/pulls?state=all&per_page=%d&page=%d", c.base, repo, perPage, page)
@@ -134,7 +198,11 @@ func (c *ghClient) fetchAllPulls(repo string) (pulls []ghPull, lookedAt bool, re
 		}
 		pulls = append(pulls, batch...)
 		if len(batch) < perPage {
-			return pulls, true, "" // a short page: the list is complete
+			kept, why := admitPulls(pulls)
+			if why != "" {
+				return nil, false, why
+			}
+			return kept, true, "" // a short page: the list is complete
 		}
 	}
 	return nil, false, fmt.Sprintf("the pull list was still returning full pages after %d pages (%d pulls), so it is not provably complete", fetchAllPullsMaxPages, len(pulls))
@@ -142,9 +210,10 @@ func (c *ghClient) fetchAllPulls(repo string) (pulls []ghPull, lookedAt bool, re
 
 // ListPRs fetches every open-or-closed PR for repo and returns one PRRecord per
 // PR that carries EXACTLY ONE `Brief:` trailer (the only PR→brief edge for the
-// normal derivation — no title or branch-name guessing). A merged PR
-// (state=closed + merged_at set) becomes prMerged; an open PR becomes prOpen; a
-// closed-unmerged PR becomes prClosed. lookedAt is false with an HTTP/transport
+// normal derivation — no title or branch-name guessing). A PR merged into the
+// default branch becomes prMerged; an open PR becomes prOpen; a closed-unmerged
+// PR becomes prClosed. A PR merged into any other base yields no record at all
+// (#8886): it is not a delivery, and it is no longer open work either. lookedAt is false with an HTTP/transport
 // reason on any failure.
 func (c *ghClient) ListPRs(repo string) (prs []PRRecord, lookedAt bool, reason string) {
 	pulls, lookedAt, reason := c.fetchAllPulls(repo)
@@ -169,6 +238,8 @@ func prRecordsFromPulls(pulls []ghPull) (prs []PRRecord) {
 			HeadSHA:  p.Head.SHA,
 		}
 		switch {
+		case p.MergedAt != "" && !p.defaultBranchMerge():
+			continue // merged into a side branch: never reached the default branch (#8886)
 		case p.MergedAt != "":
 			rec.State = prMerged
 			rec.MergeSHA = p.MergeCommitSHA

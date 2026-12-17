@@ -19,6 +19,9 @@ domain: complicated
 outcome: none
 gate-why: "Changes durable history and import identity interpretation; migration must not rewrite accepted history, duplicate claims or manufacture evidence."
 decision-trigger: spec
+design: DR-milestone-support-12
+decision-issue: 8346
+ruling: "https://github.com/medici-finance/assay/issues/8346#issuecomment-7751068468"
 sources:
   - docs/streams/milestone-support/README.md
   - spec/milestone-v1.md
@@ -27,13 +30,13 @@ sources:
   - docs/library-first.md
   - "freshness-checked 2026-10-22 @ a631d47ea71b3270ab33ba08af47d3dde8c9e7d5"
 consumers:
-  - "statusgen/history.go: follow-up milestone-support/12 (this delivery; replace with fixed-here in implementation)"
-  - "statusgen/backfill.go: follow-up milestone-support/12 (this delivery; replace with fixed-here in implementation)"
-  - "statusgen/briefflow.go: follow-up milestone-support/12 (this delivery; replace with fixed-here in implementation)"
-  - "statusgen/flow.go: follow-up milestone-support/12 (this delivery; replace with fixed-here in implementation)"
-  - "statusgen/testdata/milestone-support/12/: follow-up milestone-support/12 (this delivery; replace with fixed-here in implementation)"
-  - "spec/brief-flow-event-v1.md: follow-up milestone-support/12 (this delivery; replace with fixed-here in implementation)"
-  - "docs/streams/statusgen/README.md: follow-up milestone-support/12 (this delivery; replace with fixed-here in implementation)"
+  - "statusgen/history.go: fixed-here (writer unchanged; its rows resolve through the compatibility-alias projection, and the real log is pinned as a fixed point by TestMilestoneHistoryRealLog)"
+  - "statusgen/backfill.go: fixed-here (milestone records are walked on first parents at commit precision)"
+  - "statusgen/briefflow.go: fixed-here (its history read goes through flowHistory, which joins each row to its brief identity; output is unchanged on the current tree, pinned by TestMilestoneHistoryRealLog)"
+  - "statusgen/flow.go: fixed-here (same history read as briefflow.go)"
+  - "statusgen/testdata/milestone-support/12/: fixed-here"
+  - "spec/brief-flow-event-v1.md: fixed-here (sections 4.1, 9.1 and 14.3)"
+  - "docs/streams/statusgen/README.md: fixed-here"
   - "docs/streams/milestone-support/brief-13-trace-and-report-a-selected-milestone-through-canonical-readers.md: follow-up milestone-support/13 (consumes this delivery; exact runtime readers enumerated at pickup)"
 ---
 
@@ -41,7 +44,7 @@ consumers:
 
 ## Context
 
-files: `statusgen/history.go`, `statusgen/backfill.go`, `statusgen/briefflow.go`, `statusgen/flow.go`, `statusgen/testdata/milestone-support/12/` (planned), `spec/brief-flow-event-v1.md`, `docs/streams/statusgen/README.md`, `changelog/milestone-support-12.md` (planned), `statusgen/testdata/milestone-support/12-mutations.json` (planned). New paths and tests are planned implementation deliverables, not current artifacts.
+files: `statusgen/history.go`, `statusgen/backfill.go`, `statusgen/briefflow.go`, `statusgen/flow.go`, `statusgen/testdata/milestone-support/12/` (planned), `spec/brief-flow-event-v1.md`, `docs/streams/statusgen/README.md`, `changelog/milestone-support-12.md` (planned), `statusgen/testdata/milestone-support/12-mutations.json` (planned) — New paths and tests are planned implementation deliverables, not current artifacts.
 
 facts:
 - Source baseline: merged main `a631d47ea71b3270ab33ba08af47d3dde8c9e7d5`, inspected 22 October 2026.

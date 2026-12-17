@@ -1,0 +1,16 @@
+{
+  "brief": "composability/01",
+  "path": "docs/streams/composability/brief-01-reactive-activation.md",
+  "commit": "87460fdfafcd3e44024ea1e9dcc5c1622c353e18",
+  "sha": "034614a8c462",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#7578",
+      "group": 1,
+      "want": "flip",
+      "note": "a witness placeholder in angle brackets"
+    }
+  ]
+}

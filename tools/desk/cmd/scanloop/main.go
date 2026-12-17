@@ -90,7 +90,8 @@ USAGE:
                 [--dry-run] [everything 'plan' takes]
   scanloop land --item <owner/repo#N> --exit <exit> --artifact <ref> --tier any|strong
                 [--opened <RFC3339>] [--detail rejected|watching] [--kind <reason>]
-                [--dispatch-ref <ref>]
+                [--dispatch-ref <ref>] [--handoff <intake-handoff-v1 JSON> --handoff-reader <version>]
+                (--exit bug|placeholder is refused without --handoff and --handoff-reader)
   scanloop --version
 
 'plan' is READ-ONLY. It prints the inbound queue — surface, item, lane, age, claim state — the
@@ -161,6 +162,10 @@ there is no poll at all, so there is nothing to copy.
                            missing verb is unverifiable, never an empty queue. --monitor <path.sh>
                            or ASSAY_INBOUND_MONITOR arms the bash oracle inbound-monitor.sh instead
                            (parity mode), through a bash resolved from PATH.
+  the replay bound         INTAKE_REPLAY_CAP, when a positive integer, sets how many RETAINED events per
+                           repo one pass presents; otherwise INBOUND_MONITOR_BURST_CAP, then 25. A
+                           value above the burst bound enlarges the judged batch per pass without
+                           changing what the poller admits for a fresh delta.
 
 Stop flags are honoured on every cycle boundary, precedence DISABLED > STOP > STOP.` + LoopName + `.
 

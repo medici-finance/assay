@@ -3,7 +3,8 @@
 #
 #   install overlay -> shim generation -> `running hotfix` (deskboot step) -> `HOTFIX:`
 #   (deskboard header) -> pin moved -> `hotfix outlived its pin` (deskboot, exit 6) ->
-#   regenerate shims -> `all pinned (v1.0.42)`
+#   regenerate shims -> `all pinned (v1.0.42)` -> a statusgen hotfix over statusgen's own pin
+#   line (install, its own --version, its self-check refusing once that line moves)
 #
 # Nothing here touches the real install dir, overlay dir, cells root or network: HOME, the
 # cell, the pinned dir and the overlay dir are temp dirs, the source is a local bare clone, the
@@ -23,7 +24,12 @@ gomodcache="$(go env GOMODCACHE)"
 me="$(id -un)"
 mykuid="$(id -u)"
 
-tmp="$(cd "$(mktemp -d)" && pwd -P)"
+# Fail closed before the EXIT trap: on bash 3.2 `cd ""` succeeds, so a failed mktemp
+# must never leave tmp at the caller's directory for the trap to delete (#6161).
+made="$(mktemp -d)" || exit 1
+[ -n "$made" ] && [ -d "$made" ] || exit 1
+tmp="$(cd "$made" && pwd -P)" || exit 1
+[ -n "$tmp" ] || exit 1
 forge_pid=""
 cleanup() {
   [ -n "$forge_pid" ] && kill "$forge_pid" 2>/dev/null || true
@@ -57,7 +63,7 @@ echo "built cellctl and pinned deskboard (v1.0.41)"
 
 step "offline source: a bare clone of this tree, plus the release workflow's GO_VERSION"
 mkdir -p "$tmp/work/src"
-( cd "$repo" && git ls-files -co --exclude-standard -z -- tools/desk comms forgeread perfrec gitquiet deskcore statusgen |
+( cd "$repo" && git ls-files -co --exclude-standard -z -- tools/desk comms forgeread perfrec gitquiet deskcore gitcore statusgen |
   python3 -I -c '
 import os, shutil, sys
 dst = sys.argv[1]
@@ -77,20 +83,24 @@ printf 'env:\n  GO_VERSION: "%s"\n' "${goversion#go}" > "$tmp/work/src/.github/w
   cd "$tmp/work/src"
   git init -q -b main
   git add -A
+  git -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m "e2e pin"
+  printf 'e2e source\n' > e2e-source.txt
+  git add e2e-source.txt
   git -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m "e2e source"
 )
+pinsha="$(git -C "$tmp/work/src" rev-parse HEAD~1)"
 sha="$(git -C "$tmp/work/src" rev-parse HEAD)"
 git clone -q --bare "$tmp/work/src" "$tmp/work/src.git"
 echo "source $sha"
 
-step "fake forge: main...<source> is behind (on main); the pin base is an ancestor"
+step "fake forge: main...<source> is behind (on main); the pin base is its parent commit"
 cat > "$tmp/work/forge.py" <<'PY'
 import http.server, json, sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         spec = self.path.rsplit("/", 1)[-1].split("?")[0]
         base = spec.split("...")[0]
-        body = json.dumps({"status": "behind" if base == "main" else "ahead", "files": []}).encode()
+        body = json.dumps({"status": "behind" if base == "main" else "ahead", "base_commit": {"sha": sys.argv[2]}}).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
@@ -98,14 +108,19 @@ s = http.server.HTTPServer(("127.0.0.1", 0), H)
 open(sys.argv[1], "w").write(str(s.server_address[1]))
 s.serve_forever()
 PY
-python3 -I "$tmp/work/forge.py" "$tmp/work/forge.port" &
+python3 -I "$tmp/work/forge.py" "$tmp/work/forge.port" "$pinsha" &
 forge_pid=$!
 for _ in $(seq 1 50); do [ -s "$tmp/work/forge.port" ] && break; sleep 0.1; done
 [ -s "$tmp/work/forge.port" ] || { echo "FAIL: fake forge did not start" >&2; exit 1; }
 
 # The cell's worktree: pins desk-tools v1.0.41.
 mkdir -p "$tmp/repo"
-pins() { printf 'desk-tools %s 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n' "$1" > "$tmp/repo/.assay-versions"; }
+pins() { # pins <desk-tools tag> [<statusgen tag>]
+  printf 'desk-tools %s 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n' "$1" > "$tmp/repo/.assay-versions"
+  if [ -n "${2:-}" ]; then
+    printf 'statusgen %s 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n' "$2" >> "$tmp/repo/.assay-versions"
+  fi
+}
 pins v1.0.41
 
 export ASSAY_HOTFIXSEAM_ROOT_UID="$mykuid"
@@ -161,5 +176,30 @@ step "8. deskboot is clean again"
 boot_step | tee "$tmp/work/boot3.out"
 expect boot-pinned "$tmp/work/boot3.out" "all pinned (v1.0.42)"
 expect boot-exit0 "$tmp/work/boot3.out" "exit=0"
+
+step "9. statusgen is hotfixed over its OWN pin line (statusgen v1.0.40, desk-tools v1.0.42)"
+pins v1.0.42 v1.0.40
+( cd "$tmp/repo" && "$tmp/pinned/cellctl" hotfix install statusgen --source "$sha" ) 2>&1 | tee "$tmp/work/sg-install.out"
+expect sg-install "$tmp/work/sg-install.out" "statusgen v1.0.40+hotfix-${sha:0:12} over pin v1.0.40"
+( cd "$tmp/repo" && "$tmp/overlay/bin/statusgen" --version ) 2>&1 | tee "$tmp/work/sg-version.out"
+expect sg-version "$tmp/work/sg-version.out" "v1.0.40+hotfix-${sha:0:12}"
+# status exits 1 here: step 1's deskboard entry outlived the desk-tools pin back in step 5.
+( cd "$tmp/repo" && "$tmp/pinned/cellctl" hotfix status ) > "$tmp/work/sg-status.out" 2>&1 || true
+cat "$tmp/work/sg-status.out"
+expect sg-status "$tmp/work/sg-status.out" "hotfix statusgen v1.0.40+hotfix-${sha:0:12} over pin v1.0.40"
+
+step "10. statusgen's pin line moves; its own self-check refuses (exit 6), or runs the pinned fallback"
+pins v1.0.42 v1.0.41
+printf '#!/bin/sh\necho v1.0.41\n' > "$tmp/pinned/statusgen"; chmod 0755 "$tmp/pinned/statusgen"
+set +e
+( cd "$tmp/repo" && "$tmp/overlay/bin/statusgen" --version ) > "$tmp/work/sg-outlived.out" 2>&1
+echo "exit=$?" >> "$tmp/work/sg-outlived.out"
+set -e
+cat "$tmp/work/sg-outlived.out"
+expect sg-outlived "$tmp/work/sg-outlived.out" "hotfix outlived its pin"
+expect sg-exit6 "$tmp/work/sg-outlived.out" "exit=6"
+( cd "$tmp/repo" && DESK_HOTFIX_FALLBACK="$tmp/pinned/statusgen" "$tmp/overlay/bin/statusgen" --version ) 2>&1 | tee "$tmp/work/sg-fallback.out"
+expect sg-notice "$tmp/work/sg-fallback.out" "statusgen NOTICE: hotfix v1.0.40+hotfix-${sha:0:12} refused"
+expect sg-pinned "$tmp/work/sg-fallback.out" "v1.0.41"
 
 printf '\nhotfix-e2e: OK\n'

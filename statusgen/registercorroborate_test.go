@@ -51,6 +51,8 @@ type corroborateStub struct {
 	// the forge's base-branch name is stubbed, as "main"), so a test exercises
 	// how the base is really resolved instead of handing the lane a SHA.
 	realMergeBase bool
+	// repo is the pull request's repository ("" = example/repo).
+	repo string
 }
 
 // runCorroborateOn chdirs into root (or st.cwd under it), stubs the forge/git
@@ -70,7 +72,12 @@ func runCorroborateOn(t *testing.T, root string, st *corroborateStub) int {
 		}
 		return len(st.files) + st.listedShort, nil
 	}
-	corroborateRepoFn = func() string { return "example/repo" }
+	corroborateRepoFn = func() string {
+		if st.repo != "" {
+			return st.repo
+		}
+		return "example/repo"
+	}
 	corroborateFilesFn = func(string, int) ([]ghPRFile, error) { return st.files, nil }
 	corroborateDataFn = func(string, int) (*ghPRData, error) {
 		st.dataCalls++
@@ -768,7 +775,7 @@ var mergeBaseAllow = map[string]string{
 	"productionResolveBase":  "operator-supplied base revision",
 	"runMergecheck":          "both sides already resolved to commits by resolveCommit",
 	"ancestorNoOtherChanges": "--is-ancestor on two commits verified with cat-file first",
-	"commitIsAncestor":       "--is-ancestor on a hex-validated witness base resolved to an object id by rev-parse first, against the merge-base object id (verify-integrity/03 fail-first provenance)",
+	"gitIsAncestor":          "--is-ancestor on two object ids: a hex-validated witness base or delivering commit resolved by witnessCommit first, against the merge-base or HEAD object id (verify-integrity/03 fail-first provenance, #2721)",
 	"flipMergeBases":         "both sides are the %P parent object ids of a commit rev-list yielded; it refuses any operand isObjectID rejects and passes --end-of-options before them",
 }
 

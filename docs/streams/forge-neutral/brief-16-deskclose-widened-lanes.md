@@ -102,7 +102,7 @@ consumers:
   - "docs/streams/forge-neutral/brief-13-write-verbs-c-deskpr-deskfile-deskclose.md: fixed-here
     (the `unblocks:` edge `newbrief` wrote there is graph housekeeping for this brief's `depends:`,
     and IS part of this authoring PR's diff; no other content in brief 13 changes)"
-version: 2
+version: 3
 id: 9abfee7a-f0af-48d7-89aa-e36cf5d67ddb
 ---
 
@@ -124,27 +124,15 @@ down which is which is most of this brief's content.
 ## Context
 
 files:
-- `tools/desk/cmd/deskclose/verbs.go` — the closed mode set (`modes()`, `rowModes()`), the
-  `splitPositionals`/`common`/`closeReq` shapes, `applyClose`.
-- `tools/desk/cmd/deskclose/authority.go` — `gateFor`/`authorize` (the R-1 ruling gate),
-  `IsBlessAuthorityIDStrict`'s login+id pin pattern this brief mirrors for App identity.
-- `tools/desk/cmd/deskclose/superseded.go` — `resolveCaller`'s three-answer shape
-  (could-not-check / refused / a role), which lane (a) and (b) each reuse in their own narrower
-  form; `roleWorker`/`roleReviewer` constants sit beside the new `roleVerifier` this brief adds.
-- `tools/desk/cmd/deskclose/forge.go` — `mintedRole`, `forgeForFn`, `githubCustodyMint`: the
-  already-minted session-role App token both new lanes act under. Neither lane changes custody.
-- `tools/desk/cmd/deskclose/github.go` — `fetchItem`/`postComment`/`closeItem`, and the package
-  doc's *"no merge verb, no reopen verb and no edit verb"* line this brief is the first to revise
-  (a `reopenItem` helper is added beside `closeItem`, never a general one — it has exactly one
-  caller, the verify-gate-refire mode).
-- `tools/desk/cmd/deskclose/disposition.go` — `requireTerminalDisposition`, which lane (a)
-  deliberately does NOT call (see facts below).
-- `tools/desk/cmd/deskclose/manifest.go` — `authorizeManifest`, `manifestApprovalPhrase`,
-  `Digest()`: unchanged code, the subject of lane (c)'s documentation.
-- `tools/desk/cmd/deskclose/main.go` — the `usage` const; each new mode is added to it, and the
-  manifest line gains the "documented human-ruled BATCH lane" phrasing lane (c) asks for.
-- `tools/desk/internal/deskkit/forge.go`, `forge_github.go`, `forge_gitlab.go` — `ReopenIssue`
-  added to the frozen seam (both backends).
+- `tools/desk/cmd/deskclose/verbs.go` — the closed mode set (`modes()`, `rowModes()`), the `splitPositionals`/`common`/`closeReq` shapes, `applyClose`.
+- `tools/desk/cmd/deskclose/authority.go` — `gateFor`/`authorize` (the R-1 ruling gate), `IsBlessAuthorityIDStrict`'s login+id pin pattern this brief mirrors for App identity.
+- `tools/desk/cmd/deskclose/superseded.go` — `resolveCaller`'s three-answer shape (could-not-check / refused / a role), which lane (a) and (b) each reuse in their own narrower form; `roleWorker`/`roleReviewer` constants sit beside the new `roleVerifier` this brief adds.
+- `tools/desk/cmd/deskclose/forge.go` — `mintedRole`, `forgeForFn`, `githubCustodyMint`: the already-minted session-role App token both new lanes act under. Neither lane changes custody.
+- `tools/desk/cmd/deskclose/github.go` — `fetchItem`/`postComment`/`closeItem`, and the package doc's *"no merge verb, no reopen verb and no edit verb"* line this brief is the first to revise (a `reopenItem` helper is added beside `closeItem`, never a general one — it has exactly one caller, the verify-gate-refire mode).
+- `tools/desk/cmd/deskclose/disposition.go` — `requireTerminalDisposition`, which lane (a) deliberately does NOT call (see facts below).
+- `tools/desk/cmd/deskclose/manifest.go` — `authorizeManifest`, `manifestApprovalPhrase`, `Digest()`: unchanged code, the subject of lane (c)'s documentation.
+- `tools/desk/cmd/deskclose/main.go` — the `usage` const; each new mode is added to it, and the manifest line gains the "documented human-ruled BATCH lane" phrasing lane (c) asks for.
+- `tools/desk/internal/deskkit/forge.go`, `tools/desk/internal/deskkit/forge_github.go`, `tools/desk/internal/deskkit/forge_gitlab.go` — `ReopenIssue` added to the frozen seam (both backends).
 - `docs/streams/forge-gitlab/inventory.md` — row 38 appended.
 
 single-point-of-failure: for lane (a) the single control is the AUTHORSHIP PIN — get it wrong
@@ -363,7 +351,7 @@ below are this brief's planned test deliverables, created by the implementer:
 
 | # | Class | Command | Expect |
 |---|-------|---------|--------|
-| 1 | check:ci | `cd tools/desk && go build ./... && go test ./...` | exit 0 |
+| 1 | check:ci | `cd tools/desk && go build ./cmd/deskclose ./internal/deskkit && go test -count=1 -timeout 5m ./cmd/deskclose ./internal/deskkit` | Exit 0; the command and its forge/read support package build and pass their suites. |
 | 2 | check:ci | `cd tools/desk && go test ./cmd/deskclose/... -count=1` | exit 0 — `duplicate`/`superseded`/`review-request`/`manifest` unmodified AND green alongside the two new modes |
 | 3 | check:ci +flow | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawSucceedsOnOwnDraft -count=1 -v` | exit 0 — the authoring App closes its own draft PR (`--because abandoned`, and separately `--because superseded --by <ref>`); asserts exactly one `PostComment` then one `CloseIssue`, zero calls against any OTHER item |
 | 4 | check:ci | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonAuthor -count=1 -v` | **negative path**: the same PR, a DIFFERENT minted role attempting self-withdraw → refused, ZERO forge writes (recording fake shows no `PostComment`/`CloseIssue`/`ReopenIssue` calls) |
@@ -378,7 +366,7 @@ below are this brief's planned test deliverables, created by the implementer:
 | 13 | check | `grep -cE -e 'sender\.type' -e 'gh issue reopen' .github/workflows/verify-gate-close.yml` | ≥ 2 — the independent server-side guard this brief's gate-why depends on is present and UNCHANGED (this row also serves as the "did not touch `.github/workflows/*`" spot-check; the full check is `git diff origin/main -- .github/workflows` being empty) |
 | 14 | check:ci +dereference | `cd tools/desk && go test ./internal/deskkit/ -run TestReopenIssueOpBothBackends -count=1 -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | exit 0 on every chained command — `ReopenIssue` pinned on both backends' wire and reconciled against inventory row 38; no generic/passthrough method added (`TestForgeNoPassthrough` implicitly covered by the golden/coverage run) |
 | 15 | check | `grep -c 'self-withdraw' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go; grep -c 'verify-gate-refire' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go` | each grep's total across both files ≥ 1 — both new modes are named in the usage text and (for the op they introduce) the inventory |
-| 16 | check +mutation | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdraw -count=1` | exit 0 on the unmutated tree. **Mutation for the self-withdraw authorship pin:** in the id-comparison this brief adds (the line comparing `pr.Author.ID` against the roster's pinned bot id), disable the id half — change it to always pass (e.g. `id == id \|\| true`-shaped) — and re-run the command: exit **1** on the mutant, `TestSelfWithdrawIDPinRejectsLoginOnlyMatch` fails (a login-only match now closes a draft it did not author). Restore and re-run: exit 0. Proves the id half of the pin is a LIVE control, not a comment |
+| 16 | check +mutation | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run '^TestSelfWithdrawIDPinRejectsLoginOnlyMatch$' ./cmd/deskclose > "$o" && grep -F -- '--- PASS: TestSelfWithdrawIDPinRejectsLoginOnlyMatch ' "$o")` | exit 0 on the unmutated tree. **Mutation for the self-withdraw authorship pin:** in the id-comparison this brief adds (the line comparing `pr.Author.ID` against the roster's pinned bot id), disable the id half — change it to always pass (e.g. `id == id \|\| true`-shaped) — and re-run the command: exit **1** on the mutant, `TestSelfWithdrawIDPinRejectsLoginOnlyMatch` fails (a login-only match now closes a draft it did not author). Restore and re-run: exit 0. Proves the id half of the pin is a LIVE control, not a comment |
 | 17 | check:ci +dereference | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 5f906464a && statusgen --consumers --root "$d" --brief forge-neutral/16 --base d97abb672~1; s=$?; rm -rf "$d"; exit $s` | exit 0; summary `4 corroborated, 0 disproved, 1 unchecked` — every `consumers:` routing claim is judged against this brief's own implementation diff (the authoring merge's parent to the implementation merge), pinned in a throwaway clone so later changes on main cannot be read as this brief's. The one UNCHECKED entry is `.github/workflows/verify-gate-close.yml` (`out-of-scope`, a reviewer judgement; row 13 is its spot-check). Needs full history (not a shallow clone) |
 
 ## Pre-mortem → detection map
@@ -1067,6 +1055,657 @@ RISK-VALUE: DERIVED — VerifyGateLabel = "verify-gate" @ trust.go:300 — equal
 Outcome record: a `verify-fail` record for this run (blocker_kind check-definition, blocker_ref #3388, held rows 1 and 16, row_results for all 17 rows) was written, and `deskevidence --outcome-record` (v1.0.64) refused it with exit 5: `` deskevidence: refused: unsupported Context files: declaration tail /`common`/`closeReq` shapes, `applyClose`. `` The writer cannot derive the receipt's input scope from that Context declaration, so no outcome record lands for this run. The refusal is reported as-is; the record was not retried.
 
 **VERIFY: FAIL** — Row 16, the one risk-bearing row, is non-discriminating under fail-first: it is green at the honest base 2024206eb because its tests do not exist there. This is a check-definition defect (#3388 class). No implementation defect was found in the deliverable under verification (the deskclose widened lanes), and the supplemental mutation shows the id pin is live. Row 1 also fails in the container lane: four packages on tests that are not hermetic (#4322), cmd/deskperf on a module download with the network off, internal/reviewtest on the runner image's missing jq, and internal/deskkit on a nil-pointer panic in its own test code. Rows 2-15 and 17 pass in the witness.
+### Non-implementer verifier re-run (Linux container witness) — 2026-10-30 claude-opus-5-5-verifier
+
+Context: gate: model; risk: regulatory no, customer no, irreversible no, sensitive-data no. Verified against merged main 40925e8233c8a63d70682e77ca333e665f1f955e in the dispatched detached home. The runner is not the implementer. The Verify table is unchanged since the 2026-10-28 run; the brief's only non-Evidence change since then is the Context `files:` reshape (1a52124ab). The delivering change, resolved from the forge, is 5f906464a (#1172, merged 2026-09-16), whose parent is 2024206ebb5e3d51393b3057faa5856d16d4a027; that is the fail-first base.
+
+Two lanes ran, and their `--rows` selections are disjoint and cover the whole table:
+- Rows 13, 15 and 16 (class check) ran first on the darwin-arm64 host with the installed statusgen v1.0.66, `--fail-first --base 2024206ebb5e3d51393b3057faa5856d16d4a027`, offline (GOPROXY=off), KUBECONFIG=/dev/null and no forge token in the environment.
+- The check:ci rows (1-12, 14, 17) ran afterwards in the released verify-runner v1.0.66 image (linux/arm64, native, statusgen v1.0.66, go1.27.3, git 2.56.0, jq present) inside a host-opened and host-closed admission bracket. The container settings were:
+  - `--network none`, a read-only root, all capabilities dropped, no-new-privileges and a non-root uid;
+  - the home and its repository's git directory mounted read-only at their own paths, so rows needing git history can read it;
+  - a read-only copy of the roster as the only configuration, and no token;
+  - GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly (the default 10m per-package test timeout is left unchanged).
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 13 | `grep -cE -e 'sender\.type' -e 'gh issue reopen' .github/workflows/verify-gate-close.yml` | pass exit=0 | sha256:7de1555df0c2 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=40925e8233c8 |
+| 15 | `grep -c 'self-withdraw' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go; grep -c 'verify-gate-refire' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go` | pass exit=0 | sha256:edaa14e07dff | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=40925e8233c8 |
+| 16 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdraw -count=1` | pass exit=0 | sha256:948c657ef3a0 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) | base=2024206ebb5e green rc=0 · head=40925e8233c8 |
+Verification-Attestation: medici-finance/assay#4971 run=d566652ef20be049e7fa92c18e222368bd400b8474685ccafab6f34217d9df2a source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./... && go test ./...` | fail exit=1 sandbox=container-netns | sha256:29b7c85b74b0 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/deskclose/... -count=1` | pass exit=0 sandbox=container-netns | sha256:e3bba52a5ea5 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawSucceedsOnOwnDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:85b330de75c9 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonAuthor -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:b0bcafe7fb30 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:72c2c64a74a6 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesDecisionLabelled -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:7ce30c071d5b | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIDPinRejectsLoginOnlyMatch -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:fff936fa5204 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:32c1c73eb39e | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireSucceedsAsVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:ffa420a85d69 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesNonVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:6b4f9f471fff | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesUnlabelledItem -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:f3bbdf003065 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:8e731d6497ad | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd tools/desk && go test ./internal/deskkit/ -run TestReopenIssueOpBothBackends -count=1 -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | pass exit=0 sandbox=container-netns | sha256:d7c78482caa4 | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+| 17 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 5f906464a && statusgen --consumers --root "$d" --brief forge-neutral/16 --base d97abb672~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 sandbox=container-netns | sha256:f9dfa9e41f0b | 2026-10-30 | assay-verifier-app[bot] @ 40925e8233c8 (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:bf43191871ed5b8d336cf22a4f0f9b2d55cb5f31885efd39246ee31e23b11acc
+Container-Image: sha256:097db7d3e20415bc7a2c524250e2ad89158ed93a31a7d8cd861e6cd38fc3b3b4
+Verification-Attestation: medici-finance/assay#4971 run=d566652ef20be049e7fa92c18e222368bd400b8474685ccafab6f34217d9df2a source=40925e8233c8a63d70682e77ca333e665f1f955e brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=d566652ef20be049e7fa92c18e222368bd400b8474685ccafab6f34217d9df2a source=40925e8233c8a63d70682e77ca333e665f1f955e tree=sha256:bf43191871ed5b8d336cf22a4f0f9b2d55cb5f31885efd39246ee31e23b11acc witness=sha256:72db17cd39306ce71816f8af5bef9684455ee8f769775300f589e28dcee64399 opened=2026-10-30T03:07:58Z closed=2026-10-30T03:25:26Z before=receipt after=check-verifier
+
+Row results, observed against each row's Expect:
+
+- Rows 2-12, 14 and 17 pass in the bracketed container witness. `--bracket-digest` reports verdict=match, and the bracket was opened at 03:07:58Z and closed at 03:25:26Z.
+- Row 1 fails in the container witness (exit 1). The witness keeps no per-row output (#4335), so a supplemental diagnostic re-ran the row's own command with the same image, mounts and environment, outside the witness. It earns no acceptance credit. That run also exits 1, and the deskclose package is ok in it. Six packages fail, and each attribution below is read from that run's output:
+  - cmd/deskinbox: TestParityWalk and TestParityHTMLLoginShapes fail with "jq: error: scan/2 is not defined". The v1.0.66 runner image now ships jq, but at jq-1.6, and scan/2 needs jq 1.7 or later. This is a runner-image gap.
+  - cmd/deskperf: TestV4ReadReportFlow builds deskperf, and the build tries to download modules, which GOPROXY=off refuses ("module lookup disabled by GOPROXY=off"). The test needs the network, which this lane withholds.
+  - cmd/deskpreflight: TestRealFixtures and TestRealRepo_GitStorageIsOutOfScope see "statusgen --lint exited 5 … LINT: REFUSED configuration" against the ambient configuration. These tests are not hermetic (#4322).
+  - cmd/desksourceguard: TestDefaultPlatform reports `derived platform "linux-arm64" is not one desk-tools publishes`. The runner image is published for linux/arm64 only and ran natively, while the test assumes a platform desk-tools publishes.
+  - internal/deskkit: TestOverrideIdentityResolvesRosterLogin panics with a nil-pointer dereference at scanoverride_identity_test.go:105 (#4329, open). The container's uid 501 has no passwd entry, and the panic stops the package's remaining tests. Row 14's `-run`-filtered invocations never reach it, which is why row 14 passes.
+  - internal/regression: TestReleaseGoCache reports "release cache fixtures: signal: killed" at its 60s fixture bound while the full suite ran in parallel. The output supports a timeout under load and nothing more specific.
+  - Compared with the 2026-10-28 run, cmd/deskboard, cmd/deskdispatch, cmd/scanloop and internal/reviewtest are ok in this lane.
+- Rows 13 and 15 pass on the host (table above). Supplemental reads of the same files:
+  - Row 13 counts 4 matching lines in the verify-gate-close workflow: the comment naming `github.event.sender.type` at line 29, the sender.type read at line 98, and the reopen calls at lines 133 and 299.
+  - Row 15 counts self-withdraw 0 + 2 and verify-gate-refire 3 + 2 (inventory + deskclose main), so both totals are at least 1.
+- Row 16 passes at head but is **non-discriminating** under fail-first. Its Expect contains "LIVE", so verifyrun selects it as risk-bearing (#3388). At base 2024206eb no TestSelfWithdraw test exists yet (no TestSelfWithdraw test functions there, 7 at head), so the command exits 0 at the base. The Base cell reads `base=2024206ebb5e green rc=0`, and verifyrun reports "row 16: non-discriminating — green at base 2024206ebb5e and pass at head", folding the host run to exit 1.
+- A supplemental hand mutation for row 16 earns no acceptance credit. It ran in a throwaway export of this source, outside the home. Unmutated, the row's command exits 0. Changing lanes.go:239 to `if false && pr.Author.ID != self.id {` gives exit 1, with only `--- FAIL: TestSelfWithdrawIDPinRejectsLoginOnlyMatch`. Restoring the line gives exit 0 again. The control is live; the row as written cannot show it.
+- `statusgen verifyrun --check` on this brief scores 16 pass and 1 fail (row 1) of 17. It scores row 16 as pass. Row 16's non-discrimination comes from the `--fail-first` run's own exit 1, quoted above, not from `--check`.
+
+#### Risk-bearing values (enumerate, rank, derive)
+
+Enumerated at 40925e8 over:
+- the deskclose lanes and verbs sources;
+- the deskkit trust, roletoken and forgeidentity sources;
+- the verify-gate-close workflow.
+
+The values found:
+- ident.ID == 0 refusal @ lanes.go:160
+- pr.Author.ID != self.id @ lanes.go:239
+- roleVerifier = "verifier" @ lanes.go:48
+- VerifyGateLabel = "verify-gate" @ trust.go:300
+- the "verify-desk": "verifier" binding @ roletoken.go:45
+- the workflow label condition 'verify-gate' @ verify-gate-close.yml:58
+- modeSelfWithdraw = "self-withdraw" and modeVerifyGateRefire = "verify-gate-refire" @ lanes.go:41-42
+- becauseSuperseded = "superseded" and becauseAbandoned = "abandoned" @ lanes.go:52-53
+- reasonNotPlanned = "not_planned" @ verbs.go:41
+
+Ranked by blast radius:
+1. The authorship id pin (lanes.go:160 and 239). If it is wrong, an App can close a draft it did not open.
+2. The verifier role literal.
+3. The verify-gate label.
+4. The mode names, the --because values and the close reason. These are reversible names and dispositions, and need no derivation.
+
+RISK-VALUE: DERIVED — ident.ID == 0 refusal @ lanes.go:160 (+ pr.Author.ID != self.id @ lanes.go:239) — 0 is the roster's "unpinned" sentinel (forgeidentity.go:53, "0 when unpinned"). Refusing 0 means a login-only match can never pass. Row 7 covers the mismatch, and the supplemental row 16 mutation shows the comparison is load-bearing.
+RISK-VALUE: DERIVED — roleVerifier = "verifier" @ lanes.go:48 — equals the verify-desk loop's role binding at roletoken.go:45 ("verify-desk": "verifier"). Row 10 refuses every other role.
+RISK-VALUE: DERIVED — VerifyGateLabel = "verify-gate" @ trust.go:300 — equals the label the independent server-side guard keys on (verify-gate-close.yml:58). That guard reopens any close not made by an allowlisted `User` sender (verify-gate-close.yml:126-133), and row 13 reads it. Row 11 refuses unlabelled items.
+
+Outcome record: a `verify-fail` record draft for this run was written for the landing writer. It sets blocker_kind check-definition and blocker_ref #3388, holds rows 1 and 16, and gives row_results for all 17 rows.
+
+**VERIFY: FAIL** — Row 16, the one risk-bearing row, is non-discriminating under fail-first: it is green at the honest base 2024206eb because its tests do not exist there. This is a check-definition defect (#3388 class). No implementation defect was found in the deliverable under verification (the deskclose widened lanes), and the supplemental mutation shows the id pin is live. Row 1 also fails in the container lane, on six packages outside deskclose:
+- deskinbox, because the runner image's jq-1.6 lacks scan/2;
+- deskperf, which needs a module download with the network off;
+- deskpreflight, whose tests are not hermetic (#4322);
+- desksourceguard, which assumes a published platform the native linux-arm64 lane does not match;
+- deskkit, on a nil-pointer panic in its own test code (#4329);
+- regression, on a fixture killed under load.
+
+Rows 2-15 and 17 pass.
+### Non-implementer verifier re-run (Linux container witness) — VERIFY: FAIL — 2026-11-10 claude-opus-5-5-verifier
+
+Context: gate: model; risk: regulatory no, customer no, irreversible no, sensitive-data no. Verified against merged main 612750a12406f19a96a83e6ea7687d794f772f9f in the dispatched detached home. The runner is not the implementer. The Verify table is unchanged since the 2026-10-30 run: the only commit touching this brief since then is 015a1d069, which appended that run's Evidence. No commit since then touches tools/desk/cmd/deskclose or the verify-gate-close workflow. The delivering change, resolved from the forge, is 5f906464a (#1172, merged 2026-09-16), whose parent is 2024206ebb5e3d51393b3057faa5856d16d4a027; that is the fail-first base.
+
+Three runs under one admission (run eb89cec3), with disjoint `--rows` selections that together cover the whole table:
+- Rows 13, 15 and 16 (class check) ran on the darwin-arm64 host with the installed statusgen v1.0.81, `--fail-first --base 2024206ebb5e3d51393b3057faa5856d16d4a027`, offline (GOPROXY=off), KUBECONFIG pointed at the null device and no forge token in the environment.
+- Bracket 1 ran the check:ci rows (1-12, 14, 17) in the released verify-runner v1.0.81 image (linux/arm64, native, statusgen v1.0.81, git 2.56.0, jq-1.6), pinned by digest, inside a host-opened and host-closed admission bracket. Row 1 hit verifyrun's default 10m runner limit and produced no verdict (could-not-run). Rows 2-12, 14 and 17 from bracket 1 stand.
+- Bracket 2 re-ran row 1 alone with `--timeout 45m` and the row's command unchanged, in a fresh bracket with a fresh module cache (same digest).
+- Container settings for both brackets:
+  - `--network none`, a read-only root, all capabilities dropped, no-new-privileges and a non-root uid;
+  - the home and its repository's git directory mounted read-only at their own paths;
+  - a read-only roster holding only the verifier's bot slug as the only configuration, and no token;
+  - GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, with go's default 10m per-package test timeout unchanged;
+  - HOME was a path on the read-only root in bracket 1. In bracket 2 it was a directory on the tmpfs, but the nested read-only roster mount made the runtime create that directory owned by root, so HOME was still unwritable to uid 501. The row 1 diagnostic below shows that.
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 13 | `grep -cE -e 'sender\.type' -e 'gh issue reopen' .github/workflows/verify-gate-close.yml` | pass exit=0 | sha256:7de1555df0c2 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=612750a12406 |
+| 15 | `grep -c 'self-withdraw' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go; grep -c 'verify-gate-refire' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go` | pass exit=0 | sha256:edaa14e07dff | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=612750a12406 |
+| 16 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdraw -count=1` | pass exit=0 | sha256:93b48a89acf0 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=2024206ebb5e green rc=0 · head=612750a12406 |
+Verification-Attestation: medici-finance/assay#5979 run=eb89cec34608bcde633f6dcd949b90fc59c43e0ff2f01dcefed991db8f0ddb00 source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+
+Bracket 1 (rows 1-12, 14, 17):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./... && go test ./...` | could-not-run exit=- sandbox=container-netns — timed out after 10m0s — no verdict was produced | sha256:3651a0d632ef | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/deskclose/... -count=1` | pass exit=0 sandbox=container-netns | sha256:ad8fac74b1be | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawSucceedsOnOwnDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:8ccf75509089 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonAuthor -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:9f6477f6d00f | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:c832cb5034f1 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesDecisionLabelled -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:104cd5a3dcac | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIDPinRejectsLoginOnlyMatch -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:c0c662a291e0 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:01ef8f78b65d | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireSucceedsAsVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:395db41f8b6f | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesNonVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:d208cb912348 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesUnlabelledItem -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:c2c7be133a31 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:60c58cf854b9 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd tools/desk && go test ./internal/deskkit/ -run TestReopenIssueOpBothBackends -count=1 -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | pass exit=0 sandbox=container-netns | sha256:eb5f3e4e5e37 | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 17 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 5f906464a && statusgen --consumers --root "$d" --brief forge-neutral/16 --base d97abb672~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 sandbox=container-netns | sha256:d4b8b453467a | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6
+Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#5979 run=eb89cec34608bcde633f6dcd949b90fc59c43e0ff2f01dcefed991db8f0ddb00 source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=eb89cec34608bcde633f6dcd949b90fc59c43e0ff2f01dcefed991db8f0ddb00 source=612750a12406f19a96a83e6ea7687d794f772f9f tree=sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6 witness=sha256:55086815850d333b244e3defbd989c724e5b52fba06f157c5a5c53c8f902f185 opened=2026-11-10T06:32:39Z closed=2026-11-10T06:44:15Z before=receipt after=check-verifier
+
+Bracket 2 (row 1, `--timeout 45m`):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./... && go test ./...` | fail exit=1 sandbox=container-netns | sha256:7c4b0b190e5b | 2026-11-10 | assay-verifier-app[bot] @ 612750a12406 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6
+Container-Image: sha256:03a2949dfe483f2645e14b85369c1923f1fb4710c7e5ea37a9b915d0073dde59
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#5979 run=eb89cec34608bcde633f6dcd949b90fc59c43e0ff2f01dcefed991db8f0ddb00 source=612750a12406f19a96a83e6ea7687d794f772f9f brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=eb89cec34608bcde633f6dcd949b90fc59c43e0ff2f01dcefed991db8f0ddb00 source=612750a12406f19a96a83e6ea7687d794f772f9f tree=sha256:bbf58e1999a2879bff899fd22c5d41834fbc884451654c5085000f4eedc075b6 witness=sha256:e4a8846b55a369144f989b8427f88937e2475a82d27946e14ff15168f69cc522 opened=2026-11-10T06:44:41Z closed=2026-11-10T07:00:56Z before=receipt after=check-verifier
+
+Row results, observed against each row's Expect:
+
+- Rows 2-12, 14 and 17 pass in bracket 1. That bracket was opened at 06:32:39Z and closed at 06:44:15Z, and `--bracket-digest` reports verdict=match.
+- Row 1 is could-not-run in bracket 1: it hit verifyrun's 10m runner limit and produced no verdict. Bracket 1's row 1 cell is superseded by bracket 2.
+- Row 1 fails in bracket 2 (exit 1). Bracket 2 was opened at 06:44:41Z and closed at 07:00:56Z, and `--bracket-digest` reports verdict=match. The witness keeps no per-row output (#4335).
+- A supplemental diagnostic re-ran row 1's own command (`go build ./... && go test ./...`, go's default per-package timeout) outside the witness, with the same image, mounts and environment as bracket 2. It earns no acceptance credit. It also exits 1. The build succeeds. 121 packages are ok, including cmd/deskclose, and four packages fail. Each attribution below is read from that run's output:
+  - cmd/deskinbox: TestParityWalk and TestParityHTMLLoginShapes fail with "jq: error: scan/2 is not defined". The runner image ships jq-1.6, and scan/2 needs jq 1.7 or later. This is a runner-image gap.
+  - cmd/deskperf: TestV4ReadReportFlow cannot build deskperf: it failed to initialize the go build cache under the container's tmpfs HOME, with permission denied. The cause is the container's unwritable HOME (see the settings above), not the code.
+  - cmd/desksourceguard: TestDefaultPlatform reports `derived platform "linux-arm64" is not one desk-tools publishes`. The runner image ran natively on linux/arm64, and the test assumes a platform that desk-tools publishes.
+  - internal/deskkit: TestOverrideIdentityResolvesRosterLogin panics with a nil-pointer dereference at scanoverride_identity_test.go:105 (#4329, open). The container's uid 501 has no passwd entry. The panic stops the package's remaining tests. Row 14's `-run`-filtered invocations never reach it, which is why row 14 passes.
+  - None of the four is in deskclose or in the files this brief delivered. Compared with the 2026-10-30 run, cmd/deskpreflight and internal/regression are ok in this lane.
+- Rows 13 and 15 pass on the host (table above). Supplemental reads of the same files at 612750a:
+  - Row 13 counts 4 matching lines in the verify-gate-close workflow: a comment naming `github.event.sender.type` (line 29), the sender.type read (line 98), and the reopen calls (lines 133 and 299).
+  - Row 15 counts self-withdraw at 0 in the inventory and 2 in deskclose main, and verify-gate-refire at 3 and 2. Both totals are at least 1.
+- Row 16 passes at head but is **non-discriminating** under fail-first. Its Expect contains "LIVE", so verifyrun selects it as risk-bearing (#3388, open). At base 2024206eb no TestSelfWithdraw test exists: there are 0 TestSelfWithdraw test functions at the base and 7 at head. So the command exits 0 at the base. The Base cell reads `base=2024206ebb5e green rc=0`, and verifyrun reports "row 16: non-discriminating — green at base 2024206ebb5e and pass at head", folding the host run to exit 1.
+- A supplemental hand mutation for row 16 earns no acceptance credit. It ran in a throwaway export of this source, outside the home:
+  - Unmutated, `go test ./cmd/deskclose/... -run TestSelfWithdraw -count=1` exits 0.
+  - With lanes.go:239 changed to `if false && pr.Author.ID != self.id {`, it exits 1, with only `--- FAIL: TestSelfWithdrawIDPinRejectsLoginOnlyMatch`.
+  - With the line restored, it exits 0 again, and the file is byte-identical to the source.
+  - The control is live; the row as written cannot show it.
+
+#### Risk-bearing values (enumerate, rank, derive)
+
+Enumerated at 612750a over the same sources as before:
+- the deskclose lanes and verbs sources;
+- the deskkit trust, roletoken and forgeidentity sources;
+- the verify-gate-close workflow.
+
+None of these files changed in deskclose or the workflow since the 2026-10-30 run. The values found, unchanged in line position:
+- ident.ID == 0 refusal @ lanes.go:160
+- pr.Author.ID != self.id @ lanes.go:239
+- roleVerifier = "verifier" @ lanes.go:48
+- VerifyGateLabel = "verify-gate" @ trust.go:300
+- the "verify-desk": "verifier" binding @ roletoken.go:45
+- the workflow label condition 'verify-gate' @ verify-gate-close.yml:58
+- modeSelfWithdraw = "self-withdraw" and modeVerifyGateRefire = "verify-gate-refire" @ lanes.go:41-42
+- becauseSuperseded and becauseAbandoned @ lanes.go:52-53
+- reasonNotPlanned = "not_planned" @ verbs.go:41
+
+Ranked by blast radius:
+1. The authorship id pin (lanes.go:160 and 239). If it is wrong, an App can close a draft it did not open.
+2. The verifier role literal.
+3. The verify-gate label.
+4. The mode names, the --because values and the close reason. These are reversible names and dispositions, and need no derivation.
+
+RISK-VALUE: DERIVED — ident.ID == 0 refusal @ lanes.go:160 (+ pr.Author.ID != self.id @ lanes.go:239) — 0 is the roster's "unpinned" sentinel (forgeidentity.go:53, "0 when unpinned"). Refusing 0 means a login-only match can never pass. Row 7 covers the mismatch, and the supplemental row 16 mutation shows the comparison is load-bearing.
+RISK-VALUE: DERIVED — roleVerifier = "verifier" @ lanes.go:48 — equals the verify-desk loop's role binding at roletoken.go:45 ("verify-desk": "verifier"). Row 10 refuses every other role.
+RISK-VALUE: DERIVED — VerifyGateLabel = "verify-gate" @ trust.go:300 — equals the label the independent server-side guard keys on (verify-gate-close.yml:58). That guard reopens any close not made by an allowlisted `User` sender (verify-gate-close.yml:125-133), and row 13 reads it. Row 11 refuses unlabelled items.
+
+Outcome record: a `verify-fail` record for this run was written for the landing writer. It sets blocker_kind check-definition and blocker_ref medici-finance/assay#3388, holds rows 1 and 16, and gives row_results for all 17 rows.
+
+**VERIFY: FAIL** — Row 16, the one risk-bearing row, is non-discriminating under fail-first: it is green at the honest base 2024206eb because its tests do not exist there. This is a check-definition defect (#3388 class). No implementation defect was found in the deliverable under verification (the deskclose widened lanes), and the supplemental mutation shows the id pin is live. Row 1 also fails in the container lane, on four packages outside deskclose:
+- deskinbox, because the runner image's jq-1.6 lacks scan/2;
+- deskperf, because the container's HOME is unwritable for the build cache;
+- desksourceguard, which assumes a published platform the native linux-arm64 lane does not match;
+- deskkit, on a nil-pointer panic in its own test code (#4329).
+
+Rows 2-15 and 17 pass (15 of 17).
+### Non-implementer verifier re-run (Linux container witness), 2026-11-13, source f9c836b11e
+
+Context: gate: model; risk: regulatory no, customer no, irreversible no, sensitive-data no. Verified against merged main f9c836b11e51bd5f9661b0da40f7a63ed1c18f0e in the dispatched detached home (attestation medici-finance/assay#6369, claude-opus-5-5, tier strong). The runner is not the implementer. `deskdispatch --check-verifier` exited 0 before the first row ran. `deskpathguard rederive` reported 17 rows, 0 author-added. The Verify table is unchanged since the 2026-11-10 run: the only commit touching this brief since then is b5781ea19, which appended that run's Evidence. Since then deskclose changed only through 31e0a4d76 (accept a GitLab note link as the human-decided ruling: authority.go, triage.go, main.go, their tests and three mutations.json entries); lanes.go, verbs.go and the verify-gate-close workflow are unchanged. The delivering change, resolved from the forge, is 5f906464a (#1172, merged 2026-09-16), whose parent is 2024206ebb5e3d51393b3057faa5856d16d4a027; that is the fail-first base.
+
+One attempt under one admission (run 8d2792476f67), in two lanes with disjoint `--rows` selections that together cover the whole table:
+- Rows 13, 15 and 16 (class check) ran on the darwin-arm64 host from 03:49:24Z to 03:49:31Z with the installed statusgen v1.0.83, `--rows 13,15,16 --fail-first --base 2024206ebb5e3d51393b3057faa5856d16d4a027 --dry-run`, under a minimal PATH, offline (GOPROXY=off), with KUBECONFIG pointed at the null device and no forge credential in the environment. It printed the table and attestation line below, reproduced unchanged; nothing was written to the home.
+- The check:ci rows (1-12, 14, 17) ran in the released verify-runner v1.0.83 image (linux/arm64, native, statusgen v1.0.83, go1.27.3, git 2.56.0, jq-1.6), pinned by digest, inside a host-opened and host-closed admission bracket, with `--timeout 45m` and every row's command unchanged. The open step filled a new empty module cache outside the home.
+- Container settings:
+  - `--network none`, a read-only root, all capabilities dropped, no-new-privileges and a non-root uid (501, with a passwd entry);
+  - the home and its repository's git directory mounted read-only at their own paths;
+  - a read-only roster holding only the verifier's bot slug, copied into HOME at start, and no credential;
+  - HOME, TMPDIR and the build cache on a writable tmpfs;
+  - GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, with go's default 10m per-package test timeout unchanged.
+
+Host lane (rows 13, 15, 16):
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 13 | `grep -cE -e 'sender\.type' -e 'gh issue reopen' .github/workflows/verify-gate-close.yml` | pass exit=0 | sha256:7de1555df0c2 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=f9c836b11e51 |
+| 15 | `grep -c 'self-withdraw' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go; grep -c 'verify-gate-refire' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go` | pass exit=0 | sha256:edaa14e07dff | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=f9c836b11e51 |
+| 16 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdraw -count=1` | pass exit=0 | sha256:94c67605214c | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=2024206ebb5e green rc=0 · head=f9c836b11e51 output=sha256:7c8216680fba6919441e7a2420fd6fb448105f140640d9a019909d8f3a8a2e3a log=row-000001.log |
+Verification-Attestation: medici-finance/assay#6369 run=8d2792476f6711abb20617d8afac6946eec9cd2e3feaf5516e4b275d40f2a0e6 source=f9c836b11e51bd5f9661b0da40f7a63ed1c18f0e brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+
+Container bracket (rows 1-12, 14, 17):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./... && go test ./...` | fail exit=1 sandbox=container-netns | sha256:36b448d0f936 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/deskclose/... -count=1` | pass exit=0 sandbox=container-netns | sha256:f1010cea3d8e | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawSucceedsOnOwnDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:d4b406720cf1 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonAuthor -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:967b7faa9ab9 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:cf3efd9d52a6 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesDecisionLabelled -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:2361ea1fbec3 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIDPinRejectsLoginOnlyMatch -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:373e15c57d4b | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:43e53f843a8e | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireSucceedsAsVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:344e4f43d495 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesNonVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:a79db6f6ff78 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesUnlabelledItem -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:9db2c5c6f63c | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:6534fcbf40a7 | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd tools/desk && go test ./internal/deskkit/ -run TestReopenIssueOpBothBackends -count=1 -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | pass exit=0 sandbox=container-netns | sha256:384880941a4e | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 17 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 5f906464a && statusgen --consumers --root "$d" --brief forge-neutral/16 --base d97abb672~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 sandbox=container-netns | sha256:ea4bb55fffcb | 2026-11-13 | assay-verifier-app[bot] @ f9c836b11e51 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:ddf3f991f55d0a522bcbc08983a0f8ff908262ab3891e6b58cb7c43f76d46bfa
+Container-Image: sha256:472a3fce50e18c742c36ac54d6898331ea7edad409c2499dc2d8855e8dac71b4
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#6369 run=8d2792476f6711abb20617d8afac6946eec9cd2e3feaf5516e4b275d40f2a0e6 source=f9c836b11e51bd5f9661b0da40f7a63ed1c18f0e brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=8d2792476f6711abb20617d8afac6946eec9cd2e3feaf5516e4b275d40f2a0e6 source=f9c836b11e51bd5f9661b0da40f7a63ed1c18f0e tree=sha256:ddf3f991f55d0a522bcbc08983a0f8ff908262ab3891e6b58cb7c43f76d46bfa witness=sha256:be2a59455f6d49cb49c09ec697f9c837c1c7ee45160970415b9a9a5d60eea77e opened=2026-11-13T03:50:20Z closed=2026-11-13T03:58:56Z before=receipt after=check-verifier
+
+Row results, observed against each row's Expect:
+
+- Rows 2-12, 14 and 17 pass in the bracket. It was opened at 03:50:20Z and closed at 03:58:56Z, and `--bracket-digest` reports verdict=match.
+- Row 1 fails in the bracket (exit 1). The witness keeps no per-row output (#4335).
+- A supplemental diagnostic re-ran row 1's own command (`go build ./... && go test ./...`) outside the witness, with the same image, mounts and environment as the bracket. It earns no acceptance credit. It also exits 1. The build succeeds. 123 packages are ok, including cmd/deskclose, internal/deskkit, cmd/deskpreflight and internal/regression, and four packages fail. Each attribution below is read from that run's output:
+  - cmd/deskinbox: TestParityWalk and TestParityHTMLLoginShapes fail with "jq: error: scan/2 is not defined". The runner image ships jq-1.6. This is tracked by #4683 (open).
+  - cmd/desksourceguard: TestDefaultPlatform reports `derived platform "linux-arm64" is not one desk-tools publishes`. The native linux/arm64 lane is not a platform the test accepts. This is tracked by #4683.
+  - cmd/deskperf: TestV4ReadReportFlow cannot build deskperf ("module lookup disabled by GOPROXY=off"). Its build helper resolves the module cache through `go env GOMODCACHE` with an environment that drops GOMODCACHE, so it reads HOME's empty default cache instead of the admitted one. This is tracked by #4683.
+  - cmd/deskwt: six tests fail with "could not lock config file …: Read-only file system" or a missing refusal that follows from it. This run's lane pointed GIT_CONFIG_GLOBAL at a read-only file, and those tests write global git config. A second supplemental run of `go test -count=1 ./cmd/deskwt/` in the same image, with that variable unset and the same settings in HOME's git config, is ok. This failure belongs to this run's lane setting, not to the code.
+  - None of the four is in deskclose or in the files this brief delivered. Compared with the 2026-11-10 run, internal/deskkit is now ok: the container's uid has a passwd entry in this lane.
+- Rows 13 and 15 pass on the host (table above). Supplemental reads of the same files at f9c836b:
+  - Row 13 counts 4 matching lines in the verify-gate-close workflow: a comment naming `github.event.sender.type` (line 29), the sender.type read (line 98), and the reopen calls (lines 133 and 299).
+  - Row 15 counts self-withdraw at 0 in the inventory and 2 in deskclose main, and verify-gate-refire at 3 and 2. Both totals are at least 1.
+- Row 16 passes at head but is **non-discriminating** under fail-first. Its Expect contains "LIVE", so verifyrun selects it as risk-bearing (#3388, open). At base 2024206eb no TestSelfWithdraw test exists: there are 0 TestSelfWithdraw test functions at the base and 7 at head, and the base log reads `ok … deskclose [no tests to run]`. So the command exits 0 at the base. The Base cell reads `base=2024206ebb5e green rc=0`, and verifyrun reports "row 16: non-discriminating — green at base 2024206ebb5e and pass at head", folding the host run to exit 1.
+- A supplemental hand mutation for row 16 earns no acceptance credit. It ran in a throwaway export of this source, outside the home:
+  - Unmutated, `go test -count=1 -run TestSelfWithdraw ./cmd/deskclose/` exits 0.
+  - With lanes.go:239 changed to `if false && pr.Author.ID != self.id {`, it exits 1, with only `--- FAIL: TestSelfWithdrawIDPinRejectsLoginOnlyMatch`.
+  - With the line restored, it exits 0 again, and the file is byte-identical to the source.
+  - The control is live; the row as written cannot show it.
+
+#### Risk-bearing values (enumerate, rank, derive)
+
+Enumerated at f9c836b over the same sources as before:
+- the deskclose lanes and verbs sources;
+- the deskkit trust, roletoken and forgeidentity sources;
+- the verify-gate-close workflow.
+
+Since the 2026-11-10 run, lanes.go, verbs.go, trust.go, forgeidentity.go and the workflow are unchanged; roletoken.go gained lines below its loop-role table, which keeps its position. The values found, unchanged in line position:
+- ident.ID == 0 refusal @ lanes.go:160
+- pr.Author.ID != self.id @ lanes.go:239
+- roleVerifier = "verifier" @ lanes.go:48
+- VerifyGateLabel = "verify-gate" @ trust.go:300
+- the "verify-desk": "verifier" binding @ roletoken.go:45
+- the workflow label condition 'verify-gate' @ verify-gate-close.yml:58
+- modeSelfWithdraw = "self-withdraw" and modeVerifyGateRefire = "verify-gate-refire" @ lanes.go:41-42
+- becauseSuperseded and becauseAbandoned @ lanes.go:52-53
+- reasonNotPlanned = "not_planned" @ verbs.go:41
+
+Ranked by blast radius:
+1. The authorship id pin (lanes.go:160 and 239). If it is wrong, an App can close a draft it did not open.
+2. The verifier role literal.
+3. The verify-gate label.
+4. The mode names, the --because values and the close reason. These are reversible names and dispositions, and need no derivation.
+
+RISK-VALUE: DERIVED — ident.ID == 0 refusal @ lanes.go:160 (+ pr.Author.ID != self.id @ lanes.go:239) — 0 is the roster's "unpinned" sentinel (forgeidentity.go:53, "0 when unpinned"). Refusing 0 means a login-only match can never pass. Row 7 covers the mismatch, and the supplemental row 16 mutation shows the comparison is load-bearing.
+RISK-VALUE: DERIVED — roleVerifier = "verifier" @ lanes.go:48 — equals the verify-desk loop's role binding at roletoken.go:45 ("verify-desk": "verifier"). Row 10 refuses every other role.
+RISK-VALUE: DERIVED — VerifyGateLabel = "verify-gate" @ trust.go:300 — equals the label the independent server-side guard keys on (verify-gate-close.yml:58). That guard reopens any close not made by an allowlisted `User` sender (verify-gate-close.yml:125-133), and row 13 reads it. Row 11 refuses unlabelled items.
+
+Outcome record: a `verify-fail` record for this run lands with this Evidence. It sets blocker_kind check-definition and blocker_ref medici-finance/assay#3388, holds rows 1 and 16, gives row_results for all 17 rows, and lists one credited attempt (03:49:24Z to 03:58:56Z, 17 rows).
+
+**VERIFY: FAIL** — Row 16, the one risk-bearing row, is non-discriminating under fail-first: it is green at the honest base 2024206eb because its tests do not exist there. This is a check-definition defect (#3388 class). No implementation defect was found in the deliverable under verification (the deskclose widened lanes), and the supplemental mutation shows the id pin is live. Row 1 also fails in the container lane, on four packages outside deskclose: three runner-lane gaps tracked by #4683 (deskinbox, desksourceguard, deskperf) and deskwt, whose failure this run's read-only global git config caused. Rows 2-15 and 17 pass (15 of 17).
+
+### Non-implementer verifier re-run (Linux container witness), 2026-11-25, source 77ff0f2222
+
+Context: gate: model; risk: regulatory no, customer no, irreversible no, sensitive-data no. Verified against merged main 77ff0f2222a28df926c38ad30fea4a368173712e in the dispatched detached home (attestation medici-finance/assay#7713, claude-opus-5-5, tier strong). The runner is not the implementer. `deskdispatch --check-verifier` exited 0 before the first row ran. `deskpathguard rederive` reported 17 rows, 0 author-added. The Verify table is unchanged since the 2026-11-13 run: the only commit touching this brief since then is 19892cd3f4, which appended that run's Evidence. Since then tools/desk/cmd/deskclose changed through 10 non-merge commits from five merged PRs, 18 files in all: read-only role credentials (5a407115ee, medici-finance/assay#5480), receipt rendering (79329e86cf and 49de79bed0, medici-finance/assay#6628), item-reference parsing (323b496869 and 2db09afe96, medici-finance/assay#6653), remote-userinfo redaction (7253745481, medici-finance/assay#6705) and queue-label reconciliation and closure verification (a3b826a4c9, 44b509a752, 4ec3ff1442 and 3d526b2c50, medici-finance/assay#7514). In lanes.go the only change is 49de79bed0, which renders the receipt's item reference through itemRef; no comparison and no risk literal moved. trust.go, roletoken.go and forgeidentity.go are unchanged. The verify-gate-close workflow changed through 8f0f0b9d34 and b20a5b4531, neither part of this brief; the delivering diff 2024206eb..5f906464a touches no workflow file. The delivering change, resolved from the forge, is 5f906464a (#1172, merged 2026-09-16), whose parent is 2024206ebb5e3d51393b3057faa5856d16d4a027; that is the fail-first base.
+
+One attempt under one admission (run 366c0caf094d), in two lanes with disjoint `--rows` selections that together cover the whole table:
+- The check:ci rows (1-12, 14, 17) ran first, in the released verify-runner v1.0.94 image (linux/arm64, native, statusgen v1.0.94, go1.27.4, git 2.56.1, jq-1.6), referenced by digest only. That digest equals the one the v1.0.94 release's published image asset names. The run sat inside a host-opened and host-closed admission bracket, with `--timeout 45m` and every row's command unchanged. The open step filled a new empty module cache outside the home.
+- Rows 13, 15 and 16 (class check) ran on the darwin-arm64 host after the bracket closed, from 06:00:48Z to 06:01:01Z, with the installed statusgen v1.0.94, `--rows 13,15,16 --fail-first --base 2024206ebb5e3d51393b3057faa5856d16d4a027 --delivering-commit 5f906464ad7e37de2e7e861367fb374cb5214dc6`, offline (GOPROXY=off), with KUBECONFIG pointed at the null device, global git config pointed at the null device, and no forge credential in the environment. verifyrun wrote the host table below itself.
+- Container settings:
+  - `--network none`, a read-only root, all capabilities dropped, no-new-privileges and a non-root uid (501, with a passwd entry);
+  - the home and its repository's git directory mounted read-only at their own paths;
+  - a read-only roster copy as the only configuration, and no credential;
+  - HOME, TMPDIR and the build cache on a writable tmpfs;
+  - GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly, global git config pointed at the null device, with go's default 10m per-package test timeout unchanged.
+
+Host lane (rows 13, 15, 16):
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 13 | `grep -cE -e 'sender\.type' -e 'gh issue reopen' .github/workflows/verify-gate-close.yml` | pass exit=0 | sha256:f0b5c2c2211c | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=77ff0f2222a2 |
+| 15 | `grep -c 'self-withdraw' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go; grep -c 'verify-gate-refire' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go` | pass exit=0 | sha256:edaa14e07dff | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=77ff0f2222a2 |
+| 16 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdraw -count=1` | pass exit=0 | sha256:e685dde9c9bc | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=2024206ebb5e green rc=0 · head=77ff0f2222a2 · delivering=5f906464ad7e output=sha256:9b36321f2f5368d2cfc23d713a278be0eeb5566ee551e5e22f1f102da99f42f1 log=row-000001.log |
+Verification-Attestation: medici-finance/assay#7713 run=366c0caf094d3bb09f4b9a8c254503e54144e58c278fd5069735c4ec24e80077 source=77ff0f2222a28df926c38ad30fea4a368173712e brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+
+Container lane (rows 1-12, 14, 17), the closed witness:
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./... && go test ./...` | fail exit=1 sandbox=container-netns | sha256:d5a002e49f0c | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/deskclose/... -count=1` | pass exit=0 sandbox=container-netns | sha256:998536d72a6f | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawSucceedsOnOwnDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:a9da5d8b7e62 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonAuthor -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:ffa51884bf63 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:187d15c9ca24 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesDecisionLabelled -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:7770da89d1a0 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIDPinRejectsLoginOnlyMatch -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:fc65081a8923 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:32c1c73eb39e | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireSucceedsAsVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:df21b9881ec2 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesNonVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:f7273a8ce14b | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesUnlabelledItem -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:f3bbdf003065 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:31a31c79fe71 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd tools/desk && go test ./internal/deskkit/ -run TestReopenIssueOpBothBackends -count=1 -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | pass exit=0 sandbox=container-netns | sha256:95f82cc2cf6b | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 17 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 5f906464a && statusgen --consumers --root "$d" --brief forge-neutral/16 --base d97abb672~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 sandbox=container-netns | sha256:3d7786f11975 | 2026-11-25 | assay-verifier-app[bot] @ 77ff0f2222a2 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:9f9dc8e41b551f84bcb466458b62ba7a4d70436974ad0e17cc8ba433bcd1ccc6
+Container-Image: sha256:79e23ec185b1d5afe40cd92a25d9f7b18fd824f5678bf6c945443753ee6f509a
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#7713 run=366c0caf094d3bb09f4b9a8c254503e54144e58c278fd5069735c4ec24e80077 source=77ff0f2222a28df926c38ad30fea4a368173712e brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=366c0caf094d3bb09f4b9a8c254503e54144e58c278fd5069735c4ec24e80077 source=77ff0f2222a28df926c38ad30fea4a368173712e tree=sha256:9f9dc8e41b551f84bcb466458b62ba7a4d70436974ad0e17cc8ba433bcd1ccc6 witness=sha256:70b765b19bdfa9d7ff991bdbb65e4ba58e61c48cc2f5fc28ee7ecc8560e71ea7 opened=2026-11-25T05:37:54Z closed=2026-11-25T06:00:14Z before=receipt after=check-verifier
+
+Row results, observed against each row's Expect:
+
+- Rows 2-12, 14 and 17 pass in the bracket. It was opened at 05:37:54Z and closed at 06:00:14Z, and `--bracket-digest` reports verdict=match.
+- Row 1 fails in the bracket (exit 1). The witness keeps no per-row output (#4335).
+- A supplemental diagnostic re-ran row 1's own command (`go build ./... && go test ./...`) outside the witness, with the same image and mounts as the bracket. Unlike an admitted row, it did not install the roster copy into HOME (see the last item below). It earns no acceptance credit. It also exits 1. The build succeeds, 122 packages are ok (cmd/deskclose and internal/deskkit among them), and seven packages fail. Each attribution below is read from that run's output:
+  - cmd/deskinbox: TestParityWalk, TestParityHTMLLoginShapes and TestShowScreenOracle fail with "jq: error: scan/2 is not defined". The runner image ships jq-1.6. This is tracked by #4683, and #6547 records it for this lane.
+  - cmd/desksourceguard: TestDefaultPlatform reports `derived platform "linux-arm64" is not one desk-tools publishes`. This is tracked by #4683, and #6547 records it for this lane.
+  - cmd/deskperf: TestV4ReadReportFlow cannot build deskperf ("module lookup disabled by GOPROXY=off"). This is tracked by #4683, and #6547 records it for this lane.
+  - cmd/deskwt: six tests fail with "could not lock config file /dev/null: Permission denied" when they run `git config --global`. The dispatch-declared lane points global git config at the null device, and those tests write global git config. medici-finance/assay#6389 tracks the cause: a deskwt test writes global git config while GIT_CONFIG_GLOBAL is set, so the test is not hermetic. The lane's null-device setting exposes that write; the same failure was recorded on 2026-11-13.
+  - internal/forgeservice/auth: TestMutationsShowNestedOutput fails because its Python helper calls `tarfile.extractall(..., filter="data")`, and the runner image's Python 3.11.2 has no such keyword ("TypeError: TarFile.extractall() got an unexpected keyword argument 'filter'"). This is a runner-image gap. medici-finance/assay#7192 tracks the red packages of this offline verify-runner lane, internal/forgeservice/auth among them; the tarfile `filter` keyword is new detail for it.
+  - cmd/deskpreflight (TestRealFixtures, TestRealRepo_GitStorageIsOutOfScope, on "statusgen --lint exited 5 … LINT: REFUSED configuration") and cmd/cellctl (TestResetRetentionUsesFilesystemIdentity, on a filesystem free-space floor of the tmpfs) also fail in that diagnostic. The diagnostic did not install the roster copy into HOME as an admitted row does. A second diagnostic, with the roster copied into HOME and more free tmpfs space, runs the three tests: both packages are ok. These two failures belong to the diagnostic, not to the witness.
+  - None of these packages is deskclose, and none is in the files this brief delivered.
+- Rows 13 and 15 pass on the host (table above). Supplemental reads of the same files at 77ff0f2:
+  - Row 13 counts 5 matching lines in the verify-gate-close workflow: a comment naming `github.event.sender.type` (line 38), the sender.type read (line 107), and the reopen calls (lines 142, 316 and 345). That is at least 2.
+  - Row 15 counts self-withdraw at 0 in the inventory and 2 in deskclose main, and verify-gate-refire at 3 and 2. Both totals are at least 1.
+- Row 16 passes at head but is **non-discriminating** under fail-first. Its Expect contains "LIVE", so verifyrun selects it as risk-bearing (#3388, open). At base 2024206eb no TestSelfWithdraw test exists: there are 0 TestSelfWithdraw test functions at the base and 8 at head, and the retained base log reads `ok … deskclose … [no tests to run]`. So the command exits 0 at the base. The Base cell reads `base=2024206ebb5e green rc=0 · head=77ff0f2222a2 · delivering=5f906464ad7e`, and verifyrun reports "row 16: non-discriminating — green at base 2024206ebb5e and pass at head", folding the host run to exit 1.
+- A supplemental hand mutation for row 16 earns no acceptance credit. It ran in a throwaway export of this source, outside the home:
+  - With lanes.go:239 changed to `if false && pr.Author.ID != self.id {`, `go test ./cmd/deskclose/... -run TestSelfWithdraw -count=1` exits 1, with only `--- FAIL: TestSelfWithdrawIDPinRejectsLoginOnlyMatch`.
+  - With the line restored, it exits 0.
+  - The control is live; the row as written cannot show it.
+- `statusgen verifyrun --check` on the edited brief scores row 1 as its one fail and row 16 as pass (16 pass, 1 fail of 17). Row 16's non-discrimination comes from the `--fail-first` run's own exit 1, quoted above, not from `--check`.
+
+#### Risk-bearing values (enumerate, rank, derive)
+
+Enumerated at 77ff0f2 over the same sources as before:
+- the deskclose lanes and verbs sources;
+- the deskkit trust, roletoken and forgeidentity sources;
+- the verify-gate-close workflow.
+
+The values found, unchanged in line position in the Go sources; the workflow's lines moved with its two later commits:
+- ident.ID == 0 refusal @ lanes.go:160
+- pr.Author.ID != self.id @ lanes.go:239
+- roleVerifier = "verifier" @ lanes.go:48
+- VerifyGateLabel = "verify-gate" @ trust.go:300
+- the "verify-desk": "verifier" binding @ roletoken.go:45
+- the workflow label condition 'verify-gate' @ verify-gate-close.yml:67
+- modeSelfWithdraw = "self-withdraw" and modeVerifyGateRefire = "verify-gate-refire" @ lanes.go:41-42
+- becauseSuperseded and becauseAbandoned @ lanes.go:52-53
+- reasonNotPlanned = "not_planned" @ verbs.go:41
+
+Ranked by blast radius:
+1. The authorship id pin (lanes.go:160 and 239). If it is wrong, an App can close a draft it did not open.
+2. The verifier role literal.
+3. The verify-gate label.
+4. The mode names, the --because values and the close reason. These are reversible names and dispositions, and need no derivation.
+
+RISK-VALUE: DERIVED — ident.ID == 0 refusal @ lanes.go:160 (+ pr.Author.ID != self.id @ lanes.go:239) — 0 is the roster's "unpinned" sentinel (forgeidentity.go:53, "0 when unpinned"). Refusing 0 means a login-only match can never pass. Row 7 covers the mismatch, and the supplemental row 16 mutation shows the comparison is load-bearing.
+RISK-VALUE: DERIVED — roleVerifier = "verifier" @ lanes.go:48 — equals the verify-desk loop's role binding at roletoken.go:45 ("verify-desk": "verifier"). Row 10 refuses every other role.
+RISK-VALUE: DERIVED — VerifyGateLabel = "verify-gate" @ trust.go:300 — equals the label the independent server-side guard keys on (verify-gate-close.yml:67). That guard reopens any close not made by an allowlisted `User` sender (verify-gate-close.yml:134-142), and row 13 reads it. Row 11 refuses unlabelled items.
+
+Outcome record: a `verify-fail` record for this run lands with this Evidence. It sets blocker_kind check-definition and blocker_ref medici-finance/assay#3388, holds rows 1 and 16, gives row_results for all 17 rows, and lists one credited attempt (05:37:54Z to 06:01:01Z, 17 rows).
+
+**VERIFY: FAIL** — Row 16, the one risk-bearing row, is non-discriminating under fail-first: it is green at the honest base 2024206eb because its tests do not exist there. This is a check-definition defect (#3388 class). No implementation defect was found in the deliverable under verification (the deskclose widened lanes), and the supplemental mutation shows the id pin is live. Row 1 also fails in the container lane, on packages outside deskclose: three runner-lane gaps tracked by #4683 (deskinbox, desksourceguard, deskperf), a runner-image Python gap in forgeservice/auth (medici-finance/assay#7192), and deskwt, whose non-hermetic global git config write fails under the lane's null-device global config (medici-finance/assay#6389). This FAIL is the same state medici-finance/assay#6382 records from the 2026-11-13 run. Rows 2-15 and 17 pass (15 of 17).
+### Non-implementer verifier re-run (Linux container witness), 2026-12-01, source afc01d2f9a
+
+Context: gate: model; risk: regulatory no, customer no, irreversible no, sensitive-data no. Verified against merged main afc01d2f9a2450a9ae6bbafa67fe36e7640178ff in the dispatched detached home (attestation medici-finance/assay#7954, claude-opus-5-5, tier strong). The runner is not the implementer. `deskdispatch --check-verifier` exited 0 before the first row ran. `deskpathguard rederive` reported 17 rows, 0 author-added, every row from the base. Since the 2026-11-25 run the Verify table was repaired after merge, in dd00cdc5b2 and 38267e4575 (version 2 to 3): row 1 now builds and tests only cmd/deskclose and internal/deskkit, with `-timeout 5m`, and row 16 now runs only TestSelfWithdrawIDPinRejectsLoginOnlyMatch and requires its PASS line. The other commits to this brief since then are the Evidence landings 4ada61543a and 157eadcc30. tools/desk/cmd/deskclose is unchanged since 77ff0f2222. Of trust.go, roletoken.go, forgeidentity.go and the verify-gate-close workflow, only roletoken.go changed (135d167399, a doc-comment edit with no code change). The delivering change is 5f906464a (medici-finance/assay#1172), whose parent 2024206ebb5e3d51393b3057faa5856d16d4a027 is the fail-first base.
+
+One attempt under one admission (run 380e83722e35), in two lanes with disjoint `--rows` selections that together cover the whole table:
+- The check:ci rows (1-12, 14, 17) ran first, in the verify-runner v1.0.96 image (linux/arm64, statusgen v1.0.96, go1.27.4, git 2.56.1, jq-1.6), referenced by digest only, under docker on OrbStack (Docker Engine 29.8.2) on the darwin-arm64 host. The bracket opened on the host at 02:36:10Z, the container ran from 02:36:39Z to 02:42:54Z with `--timeout 45m` and every row's command unchanged, and the bracket closed on the host at 02:43:15Z. The open step filled a new empty module cache outside the home.
+- Container settings: `--network none`, a read-only root, all capabilities dropped, no-new-privileges and a non-root uid (501, with a passwd entry); the home and its repository's git directory mounted read-only at their own paths; the receipt, the module cache and a roster copy mounted read-only, and no credential; HOME, TMPDIR and the build cache on a writable tmpfs; GOPROXY=off, GOTOOLCHAIN=local, GOFLAGS=-mod=readonly; global git config and KUBECONFIG pointed at the null device.
+- Rows 13, 15 and 16 (class check) ran on the darwin-arm64 host after the bracket closed, from 02:46:33Z to 02:46:44Z, with the installed statusgen v1.0.96, `--rows 13,15,16 --fail-first --base 2024206ebb5e3d51393b3057faa5856d16d4a027 --delivering-commit 5f906464ad7e37de2e7e861367fb374cb5214dc6`, offline (GOPROXY=off), with KUBECONFIG and global git config pointed at the null device and no forge credential in the environment. verifyrun wrote the host table below itself.
+
+Closed container witness (bytes as closed, `--bracket-digest` verdict=match):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./cmd/deskclose ./internal/deskkit && go test -count=1 -timeout 5m ./cmd/deskclose ./internal/deskkit` | fail exit=1 sandbox=container-netns | sha256:e7488a7bbb9d | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/deskclose/... -count=1` | pass exit=0 sandbox=container-netns | sha256:f575d5b29057 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawSucceedsOnOwnDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:6538cb8b277c | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonAuthor -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:d809af972261 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:9490b2035ac5 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesDecisionLabelled -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:104cd5a3dcac | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIDPinRejectsLoginOnlyMatch -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:351d5a217a1b | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:36d0e4fe8170 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireSucceedsAsVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:2570b7355dd8 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesNonVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:0e71956347ff | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesUnlabelledItem -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:3c40c35f4305 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:31a31c79fe71 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd tools/desk && go test ./internal/deskkit/ -run TestReopenIssueOpBothBackends -count=1 -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | pass exit=0 sandbox=container-netns | sha256:d3ce28cc1be2 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 17 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 5f906464a && statusgen --consumers --root "$d" --brief forge-neutral/16 --base d97abb672~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 sandbox=container-netns | sha256:7ff5a62a170c | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:1fc3789db683ef830a08b305c7d0f0d2c8f594b89bc29c40177e387cde2e231e
+Container-Image: sha256:5cc2c4576396265dd709999e3d87a8293a6b2192816ba53d5efc15b1d1092228
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#7954 run=380e83722e358ba45dea332d53c8adad15f8de5bcee0b9a12c0977a429ca1783 source=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=380e83722e358ba45dea332d53c8adad15f8de5bcee0b9a12c0977a429ca1783 source=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff tree=sha256:1fc3789db683ef830a08b305c7d0f0d2c8f594b89bc29c40177e387cde2e231e witness=sha256:ebcb2168940160f8a9bedaeb4be50dfc374fd3c17bba1c37732e2dcaba12d82b opened=2026-12-01T02:36:10Z closed=2026-12-01T02:43:15Z before=receipt after=check-verifier
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 13 | `grep -cE -e 'sender\.type' -e 'gh issue reopen' .github/workflows/verify-gate-close.yml` | pass exit=0 | sha256:f0b5c2c2211c | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=afc01d2f9a24 |
+| 15 | `grep -c 'self-withdraw' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go; grep -c 'verify-gate-refire' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go` | pass exit=0 | sha256:edaa14e07dff | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=afc01d2f9a24 |
+| 16 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run '^TestSelfWithdrawIDPinRejectsLoginOnlyMatch$' ./cmd/deskclose > "$o" && grep -F -- '--- PASS: TestSelfWithdrawIDPinRejectsLoginOnlyMatch ' "$o")` | pass exit=0 | sha256:fa8649658432 | 2026-12-01 | assay-verifier-app[bot] @ afc01d2f9a24 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=2024206ebb5e red rc=1 · head=afc01d2f9a24 · delivering=5f906464ad7e output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
+Verification-Attestation: medici-finance/assay#7954 run=380e83722e358ba45dea332d53c8adad15f8de5bcee0b9a12c0977a429ca1783 source=afc01d2f9a2450a9ae6bbafa67fe36e7640178ff brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+
+Row results, observed against each row's Expect:
+
+- Rows 2-12, 14 and 17 pass in the bracket. `--bracket-digest` reports verdict=match for the closed witness (sha256:ebcb21689401).
+- Row 1 fails in the bracket (exit 1, Expect exit 0). The witness keeps no per-row output (#4335), so it does not record which package or test failed, or whether the 5m test timeout fired.
+- A supplemental diagnostic earns no acceptance credit. It re-ran row 1's exact command outside the witness, in the same image with the same mounts and the roster copy installed in HOME, from about 02:43Z to 02:48Z. It exits 0: cmd/deskclose is ok in 0.283s and internal/deskkit is ok in 269.067s, about 90% of the row's 5m package timeout. During the admitted row 1, this verifier's own supplemental go test runs for row 16 (below) were running on the same host. A deskkit timeout under that load is the likely cause of the admitted exit 1, but it is not proven, because no test name or timeout panic was captured. The same budget class is recorded for another brief in medici-finance/assay#7027 (desk-tools/21 row 12: deskkit at 265.671s of a 300s budget). No open issue tracks this row's timeout budget.
+- Rows 13 and 15 pass on the host (table above). Supplemental reads of the same files at afc01d2:
+  - Row 13 counts 5 matching lines in the verify-gate-close workflow: a comment naming `github.event.sender.type` (line 38), the sender.type read (line 107), and the reopen calls (lines 142, 316 and 345). That is at least 2.
+  - Row 15 counts self-withdraw at 0 in the inventory and 2 in deskclose main, and verify-gate-refire at 3 and 2. Both totals are at least 1.
+- Row 16 passes at head and is discriminating under fail-first. verifyrun reports "row 16: fail-first — red at base 2024206ebb5e, pass at head". At the base there are 0 TestSelfWithdraw test functions (8 at head), so the command finds no PASS line and exits 1. The retained base log is empty, and the Base cell's output digest is that of empty output. The repaired row no longer shows the non-discrimination the earlier runs recorded (medici-finance/assay#3388 class).
+- A supplemental hand mutation for row 16 earns no acceptance credit. It ran in a throwaway export of this source, outside the home:
+  - With lanes.go:239 changed to `if false && pr.Author.ID != self.id {`, row 16's exact command exits 1. TestSelfWithdrawIDPinRejectsLoginOnlyMatch fails on its "login matches, id does not" subtest, and its "roster pins no id for the role" subtest passes.
+  - With the line restored, byte-identical to the source, it exits 0 and prints the PASS line.
+- Credit: `statusgen verifyrun --bracket-digest --credit --source afc01d2f9a2450a9ae6bbafa67fe36e7640178ff` on the closed witness file printed `credit=could-not-check` ("--credit needs a --witness file inside a git work tree"). Run on the edited brief before landing, it printed `credit=not-credited` for this bracket ("provenance: L1481 differs from HEAD; an uncommitted line has no author").
+- `statusgen verifyrun --check` on the edited brief scores 16 pass, 1 fail, 0 could-not-run/missing (of 17 Verify rows); the one fail is row 1.
+
+#### Risk-bearing values (enumerate, rank, derive)
+
+Enumerated at afc01d2 over the same sources as before:
+- the deskclose lanes and verbs sources;
+- the deskkit trust, roletoken and forgeidentity sources;
+- the verify-gate-close workflow.
+
+The values found, all at the same lines as at 77ff0f2:
+- ident.ID == 0 refusal @ lanes.go:160
+- pr.Author.ID != self.id @ lanes.go:239
+- roleVerifier = "verifier" @ lanes.go:48
+- VerifyGateLabel = "verify-gate" @ trust.go:300
+- the "verify-desk": "verifier" binding @ roletoken.go:45
+- the workflow label condition 'verify-gate' @ verify-gate-close.yml:67
+- modeSelfWithdraw = "self-withdraw" and modeVerifyGateRefire = "verify-gate-refire" @ lanes.go:41-42
+- becauseSuperseded and becauseAbandoned @ lanes.go:52-53
+- reasonNotPlanned = "not_planned" @ verbs.go:41
+
+Ranked by blast radius:
+1. The authorship id pin (lanes.go:160 and 239). If it is wrong, an App can close a draft it did not open.
+2. The verifier role literal.
+3. The verify-gate label.
+4. The mode names, the --because values and the close reason. These are reversible names and dispositions, and need no derivation.
+
+RISK-VALUE: DERIVED — ident.ID == 0 refusal @ lanes.go:160 (+ pr.Author.ID != self.id @ lanes.go:239) — 0 is the roster's "unpinned" sentinel (forgeidentity.go:53, "0 when unpinned"). Refusing 0 means a login-only match can never pass. Rows 7 and 16 cover the mismatch; row 16 is red at the base and green at head, and the supplemental mutation of line 239 reddens it.
+RISK-VALUE: DERIVED — roleVerifier = "verifier" @ lanes.go:48 — equals the verify-desk loop's role binding at roletoken.go:45 ("verify-desk": "verifier"). Row 10 refuses every other role.
+RISK-VALUE: DERIVED — VerifyGateLabel = "verify-gate" @ trust.go:300 — equals the label the independent server-side guard keys on (verify-gate-close.yml:67). That guard reopens any close not made by an allowlisted `User` sender (verify-gate-close.yml:134-142), and row 13 reads it. Row 11 refuses unlabelled items.
+
+Outcome record: a `verify-fail` record for this run is written for the landing writer. It sets blocker_kind unknown (the witness does not record row 1's cause), holds row 1, gives row_results for all 17 rows, and lists one uncredited attempt (02:35:50Z to 02:46:44Z, 17 rows, not-credited).
+
+**VERIFY: FAIL** — Row 1 exits 1 in the closed container bracket, and the witness does not record why. A supplemental re-run of the same command in the same image passes, with internal/deskkit at 269s of its 5m timeout; a timeout under host load is the likely cause, but it is not proven. Rows 2-17 pass (16 of 17), including risk-bearing row 16, which the repaired table makes discriminating under fail-first. No implementation defect was found in the deskclose widened lanes, and the supplemental mutation shows the id pin is live.
+#### Credit, read after landing (2026-12-01)
+
+On a clean checkout of this Evidence branch at commit 885bcc746f, where the verifier App's landing commit carries the bracket lines, `statusgen verifyrun --bracket-digest --credit --source afc01d2f9a2450a9ae6bbafa67fe36e7640178ff` printed `credit=credited` for this run's bracket (the bracket line at L1500, witness sha256:ebcb21689401, verdict=match). The not-credited reading quoted above was taken before landing, on the uncommitted edit, whose lines had no author yet. That reading is superseded: this run's one attempt is credited, and its outcome record lists the attempt as credited. The credit covers the bracket rows (1-12, 14 and 17) and does not change row 1's fail result or the fail verdict above.
+
+### Verification 2026-12-03 (claude-opus-5-5, non-implementer, attestation medici-finance/assay#8249, tier strong) at merged main 8d4c6d5088dd
+
+Admitted run 5aca78815e4d at Source 8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb, statusgen and desk tools v1.0.97, darwin-arm64 host. deskdispatch --check-verifier exited 0 before the first row and again before this hand-back. deskpathguard rederive found 17 rows, 0 author-added, all from-base. The Verify table (version 3) is unchanged since the previous run at afc01d2f9a. The only deskclose change since then is the legacy decision-needed label counted as a pending decision (medici-finance/assay#8241), which moves none of this brief's risk literals.
+
+One attempt, run as a disjoint mixed assembly:
+- Rows 1-12, 14 and 17 ran in one closed container-netns admission bracket: verify-runner v1.0.97 image sha256:06f160b2470a, docker --network none --read-only --cap-drop ALL on OrbStack, opened 14:22:50Z, closed 14:29:36Z. bracket-digest verdict=match, witness sha256:340c67a51320.
+- Rows 13, 15 and 16 ran on the host with verifyrun --rows 13,15,16 --fail-first --base 2024206ebb5e --delivering-commit 5f906464ad7e, from 14:29:48Z to 14:30:01Z.
+
+Closed container witness (verbatim):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./cmd/deskclose ./internal/deskkit && go test -count=1 -timeout 5m ./cmd/deskclose ./internal/deskkit` | fail exit=1 sandbox=container-netns | sha256:5e2073d3e41e | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/deskclose/... -count=1` | pass exit=0 sandbox=container-netns | sha256:ad8fac74b1be | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawSucceedsOnOwnDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:ffc55a8d7c16 | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonAuthor -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:56d4706d94fc | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:4da15817671b | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesDecisionLabelled -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:9207d3c84e0f | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIDPinRejectsLoginOnlyMatch -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:373e15c57d4b | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:58bee5b7c192 | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireSucceedsAsVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:344e4f43d495 | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesNonVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:a79db6f6ff78 | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesUnlabelledItem -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:de549919b4aa | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:fa59422f7269 | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd tools/desk && go test ./internal/deskkit/ -run TestReopenIssueOpBothBackends -count=1 -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | pass exit=0 sandbox=container-netns | sha256:abf0aa0fa74b | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 17 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 5f906464a && statusgen --consumers --root "$d" --brief forge-neutral/16 --base d97abb672~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 sandbox=container-netns | sha256:8696a0fee211 | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:0bdb76c1fe1b07dea6094cc1c7c8ff609aee3c3c6330fba9a62bfe3dba622ca6
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8249 run=5aca78815e4d12d59d55f4b64f6170aeb1ecc920e3fd608762ee9c31cc4c7158 source=8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=5aca78815e4d12d59d55f4b64f6170aeb1ecc920e3fd608762ee9c31cc4c7158 source=8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb tree=sha256:0bdb76c1fe1b07dea6094cc1c7c8ff609aee3c3c6330fba9a62bfe3dba622ca6 witness=sha256:340c67a513208472165c2327211db220005d1a12548ab647330276961d8636a9 opened=2026-12-03T14:22:50Z closed=2026-12-03T14:29:36Z before=receipt after=check-verifier
+
+Host rows (verbatim verifyrun table). verifyrun printed "row 16: fail-first — red at base 2024206ebb5e, pass at head".
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 13 | `grep -cE -e 'sender\.type' -e 'gh issue reopen' .github/workflows/verify-gate-close.yml` | pass exit=0 | sha256:f0b5c2c2211c | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=8d4c6d5088dd |
+| 15 | `grep -c 'self-withdraw' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go; grep -c 'verify-gate-refire' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go` | pass exit=0 | sha256:edaa14e07dff | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=8d4c6d5088dd |
+| 16 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run '^TestSelfWithdrawIDPinRejectsLoginOnlyMatch$' ./cmd/deskclose > "$o" && grep -F -- '--- PASS: TestSelfWithdrawIDPinRejectsLoginOnlyMatch ' "$o")` | pass exit=0 | sha256:fa8649658432 | 2026-12-03 | assay-verifier-app[bot] @ 8d4c6d5088dd (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=2024206ebb5e red rc=1 · head=8d4c6d5088dd · delivering=5f906464ad7e output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
+Verification-Attestation: medici-finance/assay#8249 run=5aca78815e4d12d59d55f4b64f6170aeb1ecc920e3fd608762ee9c31cc4c7158 source=8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+
+Row results against Expect:
+- Row 1 (check:ci): FAIL, exit 1 in the bracket (expected exit 0). The witness keeps no per-row output. A supplemental re-run with no acceptance credit used the exact row 1 command in the same image and mounts, from 14:30:12Z to 14:35:08Z. It exited 0: cmd/deskclose ok in 0.412s and internal/deskkit ok in 254.303s, against the row's 5m -timeout. Host load average from other sessions was about 12-14. No other verifier work overlapped the admitted row. A load-induced timeout is likely but unproven, so blocker_kind is unknown. The budget class is tracked on medici-finance/assay#8186, where this instance is recorded. The earlier container-lane red on this row is medici-finance/assay#6382.
+- Rows 2-12 (the deskclose suite, plus the positive and negative tests for self-withdraw and verify-gate-refire): pass, exit 0.
+- Row 13 (server-side guard grep): pass, exit 0.
+- Row 14 (ReopenIssue pinned on both backends; GitHub and GitLab golden and coverage tests): pass, exit 0 on every chained command.
+- Row 15 (both new modes named in the usage text and inventory): pass, exit 0.
+- Row 16 (risk-bearing, check +mutation): pass at head, exit 0. Under fail-first it is red at base 2024206ebb5e (rc=1, empty output) and passes at head with delivering commit 5f906464ad7e, so the row discriminates.
+- Row 17 (consumers routing claims): pass, exit 0.
+16 of 17 rows pass.
+
+Risk-bearing values:
+- ENUMERATE (at observed Source 8d4c6d5088dd):
+  1. self-withdraw id-pin comparison pr.Author.ID != self.id, tools/desk/cmd/deskclose/lanes.go:239;
+  2. unpinned-identity refusal ident.ID == 0, lanes.go:160 (forgeidentity.go:53 documents that 0 means unpinned);
+  3. roleVerifier = "verifier", lanes.go:48, against the role map entry "verify-desk": "verifier" at tools/desk/internal/deskkit/roletoken.go:45;
+  4. VerifyGateLabel = "verify-gate", tools/desk/internal/deskkit/trust.go:300, against the workflow label condition at .github/workflows/verify-gate-close.yml:67;
+  5. the server-side guard's sender.type check (verify-gate-close.yml:38 and :107) and its issue reopen steps (:142, :316, :345);
+  6. mode names self-withdraw and verify-gate-refire, lanes.go:41-42;
+  7. becauseSuperseded and becauseAbandoned, lanes.go:52-53;
+  8. reasonNotPlanned = "not_planned", tools/desk/cmd/deskclose/verbs.go:41.
+- RANK: 1 > 2 > 3 > 4 > 5 > 6 > 7 > 8. The authorship pin and the unpinned refusal decide who may close. The role and label literals decide the re-fire lane. The rest are names.
+- DERIVE (top three):
+RISK-VALUE: self-withdraw authorship pin = pr.Author.ID != self.id (lanes.go:239), with ident.ID == 0 refused (lanes.go:160) — DERIVED (row 16 red at base 2024206ebb5e, pass at head; row 7 pass)
+RISK-VALUE: verifier role = "verifier" (lanes.go:48) = roletoken.go:45 "verify-desk": "verifier" — DERIVED (rows 9 and 10 pass)
+RISK-VALUE: verify-gate label = "verify-gate" (trust.go:300) = verify-gate-close.yml:67 condition, guard reopens at :142 — DERIVED (rows 11 and 13 pass)
+
+Attempts: attempt 1 started 2026-12-03T14:22:37Z, finished 2026-12-03T14:30:01Z, rows_run 17. Disposition: uncredited, reason credit-unchecked. bracket-digest --credit on the closed witness file printed credit=could-not-check because the witness is not inside a git work tree. The final container bracket does NOT yet read credit=credited. After this block lands, re-run --credit on the landed Evidence. If it prints credit=credited, the disposition becomes credited.
+
+Credit, read after landing (2026-12-03): `statusgen verifyrun --bracket-digest --witness docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md --credit --source 8d4c6d5088ddf2c1b3763a4e7b7671fcb48c40bb` on the landed brief at 6591626cf9bb prints bracket=L1589 verdict=match credit=credited, so the attempt's disposition is credited.
+
+Supplemental, with no acceptance credit: one diagnostic re-run of row 1 (above). A supplemental grep-count command for rows 13 and 15 was refused by a client-side guard and was not retried. verifyrun's row results for 13 and 15 stand.
+
+**VERIFY: FAIL** row 1 exit 1 in the admitted container bracket (cause unproven; a supplemental re-run was green, with internal/deskkit at 254s of its 5m budget); rows 2-17 pass
+
+### Verification 2026-12-04 (claude-opus-5-5, non-implementer, attestation medici-finance/assay#8386, tier strong) at merged main 58593eebcda9
+
+Admitted run 77c28c8d0c7e at Source 58593eebcda97aa13a104b9479a41e03b538007c, statusgen and desk tools v1.0.97, darwin-arm64 host. deskdispatch --check-verifier exited 0 before the first row and again before this hand-back. deskpathguard rederive found 17 rows, 0 author-added, all from-base. The Verify table (version 3) is unchanged since the previous run at 8d4c6d5088dd, and no commit since then touches tools/desk/cmd/deskclose, the verify-gate-close workflow, the forge-gitlab inventory, or the deskkit trust, roletoken and forgeidentity sources.
+
+One attempt for credit, run as a disjoint mixed assembly (host rows first, container bracket last):
+- Rows 13, 15 and 16 ran on the host with verifyrun --rows 13,15,16 --fail-first --base 2024206ebb5e --delivering-commit 5f906464ad7e, from 11:27:33Z to 11:27:47Z.
+- Rows 1-12, 14 and 17 ran in one closed container-netns admission bracket: verify-runner v1.0.97 image sha256:06f160b2470a run natively on arm64, docker --network none --read-only --cap-drop ALL on OrbStack, opened 11:28:20Z, closed 11:43:30Z. bracket-digest verdict=match, witness sha256:4bb3b2a7995c.
+
+Closed container witness (verbatim):
+
+| # | Command | Result | Output | Date | Runner |
+|---|---------|--------|--------|------|--------|
+| 1 | `cd tools/desk && go build ./cmd/deskclose ./internal/deskkit && go test -count=1 -timeout 5m ./cmd/deskclose ./internal/deskkit` | pass exit=0 sandbox=container-netns | sha256:1933c22d6629 | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 2 | `cd tools/desk && go test ./cmd/deskclose/... -count=1` | pass exit=0 sandbox=container-netns | sha256:99c901dbca94 | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 3 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawSucceedsOnOwnDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:6083840bd1b2 | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 4 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonAuthor -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:ffa51884bf63 | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 5 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesNonDraft -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:a8b010bbc05d | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 6 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawRefusesDecisionLabelled -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:0e5616d8a4ae | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 7 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIDPinRejectsLoginOnlyMatch -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:89ae07da2aa3 | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 8 | `cd tools/desk && go test ./cmd/deskclose/... -run TestSelfWithdrawIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:43e53f843a8e | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 9 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireSucceedsAsVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:2570b7355dd8 | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 10 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesNonVerifier -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:128395210b2a | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 11 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireRefusesUnlabelledItem -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:3c40c35f4305 | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 12 | `cd tools/desk && go test ./cmd/deskclose/... -run TestVerifyGateRefireIgnoresUnsignedRuling -count=1 -v` | pass exit=0 sandbox=container-netns | sha256:95fae5ae2783 | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 14 | `cd tools/desk && go test ./internal/deskkit/ -run TestReopenIssueOpBothBackends -count=1 -v && go test ./internal/deskkit/ -run TestForgeGithubGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabGolden -count=1 && go test ./internal/deskkit/ -run TestForgeGitlabCoverage -count=1` | pass exit=0 sandbox=container-netns | sha256:6f571788f0c8 | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+| 17 | `d=$(mktemp -d) && git clone -q --shared --no-checkout . "$d" && git -C "$d" checkout -q --detach 5f906464a && statusgen --consumers --root "$d" --brief forge-neutral/16 --base d97abb672~1; s=$?; rm -rf "$d"; exit $s` | pass exit=0 sandbox=container-netns | sha256:a99797f73db2 | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: no read-set recorder in this build) (on-behalf-of human:ian) (forge-identity) |
+Tree-Digest: sha256:a2dec7d7c19bf52b190afe185903683c87218d292750ef91bc71f359ee0c6a6b
+Container-Image: sha256:06f160b2470ab383e8844c3ab6e4a3851e4970ed0d13319b74d1f351f1f2cc7e
+Module-Cache: sha256:7f8fa9800956b328a3851321def73d53e5ec63663bf2209818288608b6dc2ed6
+Verification-Attestation: medici-finance/assay#8386 run=77c28c8d0c7e63f73ca2dca77d82fbb0734510e7cf37fc2fe471c5ad6f00ba4f source=58593eebcda97aa13a104b9479a41e03b538007c brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+Admission-Bracket: run=77c28c8d0c7e63f73ca2dca77d82fbb0734510e7cf37fc2fe471c5ad6f00ba4f source=58593eebcda97aa13a104b9479a41e03b538007c tree=sha256:a2dec7d7c19bf52b190afe185903683c87218d292750ef91bc71f359ee0c6a6b witness=sha256:4bb3b2a7995c30c847bd4271855fb88495a0d167b7e90e598eb1da4a3caa8998 opened=2026-12-04T11:28:20Z closed=2026-12-04T11:43:30Z before=receipt after=check-verifier
+
+Host rows (verbatim verifyrun table). verifyrun printed "row 16: fail-first — red at base 2024206ebb5e, pass at head".
+
+| # | Command | Result | Output | Date | Runner | Base |
+|---|---------|--------|--------|------|--------|------|
+| 13 | `grep -cE -e 'sender\.type' -e 'gh issue reopen' .github/workflows/verify-gate-close.yml` | pass exit=0 | sha256:f0b5c2c2211c | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=58593eebcda9 |
+| 15 | `grep -c 'self-withdraw' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go; grep -c 'verify-gate-refire' docs/streams/forge-gitlab/inventory.md tools/desk/cmd/deskclose/main.go` | pass exit=0 | sha256:edaa14e07dff | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=- not-selected · head=58593eebcda9 |
+| 16 | `(o=$(mktemp) && trap 'rm -f "$o"' 0 && GOWORK=off go test -C tools/desk -v -count=1 -timeout 5m -run '^TestSelfWithdrawIDPinRejectsLoginOnlyMatch$' ./cmd/deskclose > "$o" && grep -F -- '--- PASS: TestSelfWithdrawIDPinRejectsLoginOnlyMatch ' "$o")` | pass exit=0 | sha256:fa8649658432 | 2026-12-04 | assay-verifier-app[bot] @ 58593eebcda9 (reads could-not-check: recorder is Linux-only (darwin)) (on-behalf-of human:ian) (forge-identity) | base=2024206ebb5e red rc=1 · head=58593eebcda9 · delivering=5f906464ad7e output=sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 log=row-000001.log |
+Verification-Attestation: medici-finance/assay#8386 run=77c28c8d0c7e63f73ca2dca77d82fbb0734510e7cf37fc2fe471c5ad6f00ba4f source=58593eebcda97aa13a104b9479a41e03b538007c brief=docs/streams/forge-neutral/brief-16-deskclose-widened-lanes.md model=claude-opus-5-5 tier=strong
+
+Row results against Expect:
+- Row 1 (check:ci): pass, exit 0 in the bracket. This run waited for host load to fall (1-minute load about 18 at bracket start, down from 37) before starting the container. The row's earlier container reds stay tracked on medici-finance/assay#8186 and medici-finance/assay#6382.
+- Rows 2-12 (the deskclose suite, plus the positive and negative tests for self-withdraw and verify-gate-refire): pass, exit 0.
+- Row 13 (server-side guard grep): pass, exit 0.
+- Row 14 (ReopenIssue pinned on both backends; GitHub and GitLab golden and coverage tests): pass, exit 0 on every chained command.
+- Row 15 (both new modes named in the usage text and inventory): pass, exit 0.
+- Row 16 (risk-bearing, check +mutation): pass at head, exit 0. Under fail-first it is red at base 2024206ebb5e (rc=1, empty output) and passes at head with delivering commit 5f906464ad7e, so the row discriminates.
+- Row 17 (consumers routing claims): pass, exit 0.
+17 of 17 rows pass.
+
+Risk-bearing values:
+- ENUMERATE (at observed Source 58593eebcda9, line numbers re-read this run):
+  1. self-withdraw id-pin comparison pr.Author.ID != self.id, tools/desk/cmd/deskclose/lanes.go:239;
+  2. unpinned-identity refusal ident.ID == 0, lanes.go:160 (forgeidentity.go:53 documents that 0 means unpinned);
+  3. roleVerifier = "verifier", lanes.go:48, against the role map entry "verify-desk": "verifier" at tools/desk/internal/deskkit/roletoken.go:45;
+  4. VerifyGateLabel = "verify-gate", tools/desk/internal/deskkit/trust.go:300, against the workflow label condition at .github/workflows/verify-gate-close.yml:67;
+  5. the server-side guard's sender.type check (verify-gate-close.yml:38 and :107) and its issue reopen steps (:142, :316, :345);
+  6. mode names self-withdraw and verify-gate-refire, lanes.go:41-42;
+  7. becauseSuperseded and becauseAbandoned, lanes.go:52-53;
+  8. reasonNotPlanned = "not_planned", tools/desk/cmd/deskclose/verbs.go:41.
+- RANK: 1 > 2 > 3 > 4 > 5 > 6 > 7 > 8. The authorship pin and the unpinned refusal decide who may close. The role and label literals decide the re-fire lane. The rest are names.
+- DERIVE (top three):
+RISK-VALUE: self-withdraw authorship pin = pr.Author.ID != self.id (lanes.go:239), with ident.ID == 0 refused (lanes.go:160) — DERIVED (row 16 red at base 2024206ebb5e, pass at head; row 7 pass)
+RISK-VALUE: verifier role = "verifier" (lanes.go:48) = roletoken.go:45 "verify-desk": "verifier" — DERIVED (rows 9 and 10 pass)
+RISK-VALUE: verify-gate label = "verify-gate" (trust.go:300) = verify-gate-close.yml:67 condition, guard reopens at :142 — DERIVED (rows 11 and 13 pass)
+
+Attempts:
+- Attempt 1 started 2026-12-04T11:26:30Z, finished 2026-12-04T11:27:10Z, rows_run 3. A verifyrun --dry-run of host rows 13, 15 and 16 executed those rows without writing the brief. Disposition: discarded, superseded by attempt 2.
+- Attempt 2 started 2026-12-04T11:27:33Z, finished 2026-12-04T11:43:30Z, rows_run 17 (host rows, then the container bracket). Disposition: uncredited, reason credit-unchecked. bracket-digest --credit on the closed witness file printed verdict=match credit=could-not-check because the witness is not inside a git work tree. After this block lands, re-run --credit on the landed Evidence. If it prints credit=credited, the disposition becomes credited.
+
+No supplemental runs.
+
+**VERIFY: PASS** 17 of 17 rows pass at merged main 58593eebcda9 (container bracket rows 1-12, 14, 17; host rows 13, 15, 16 with row 16 red at base and green at head); credit to be read after landing
+
 
 ## Review
 Gate: **model** (from frontmatter — all four risk answers `no`; see gate-why for the reasoning that

@@ -40,9 +40,11 @@
 # Exit codes (a queue tool that cannot distinguish "nothing waiting" from "the query
 # died" is worse than no tool at all — a review found this early on):
 #   0  every query succeeded (the printed table is complete)
-#   1  precondition failure — gh/jq missing, or no repos resolvable
+#   1  manual modes: gh/jq missing, bad arguments, or no repos resolvable
 #   2  at least one gh query FAILED; the table, if any, is PARTIAL
-#   6  auto discovery has no loop identity; no queue read was attempted
+#   5  --changes/--show refused an argument or a producer precondition
+#   6  delivery capability unavailable, invalid batch, or unavailable discovery identity
+# A producer failure under --changes/--show retains its code and diagnostic.
 #
 # PORTABILITY: bash 3.2 (stock /bin/bash on macOS) is a supported target — the brief's
 # premise is "plain git + gh + any terminal". No bash-4-only builtins (mapfile/readarray,
@@ -71,10 +73,23 @@ usage() {
   cat <<'EOF'
 Usage: assay-inbox.sh [--walk [--item K] [--screened] | --html OUT.html] [--no-screen] [owner/repo ...]
        assay-inbox.sh --flow [--html OUT.html] [--root PATH ...] [--since YYYY-MM-DD]
+       assay-inbox.sh --show owner/repo#issue
+       assay-inbox.sh --changes [--consumer NAME] [--remind-after DURATION | --ack RECEIPT] [owner/repo ...]
 
 Prints open issues across the given repos (or ./.assay/repos.txt, or the current repo's
 origin remote) carrying any of the escalation-contract labels: urgent, needs-decision,
 question, help wanted. Sorted urgency-then-age (most urgent, then oldest, first).
+
+Delivery modes require a deskinbox build with the named verb:
+  --show ID         look up the live owner, act, and evidence by stable issue ID.
+  --changes         emit one JSON batch, or nothing when the poll found no events and
+                    nothing it could not check. Surface each could_not_check entry (ID,
+                    owner, act; also on stderr) to the reader: those items were not
+                    verified and are held, never offered as ready. The local cursor
+                    belongs to --consumer (default: assay-inbox) and the repository set.
+                    Use --ack only after the destination confirmed the entire batch; a
+                    batch with no events needs no --ack. A failed delivery replays on
+                    the next poll.
 
 Modes (the first three share one ordering and one format builder):
   (none)            the terminal table — one row per item. Carries a `class` column
@@ -135,22 +150,107 @@ Environment:
   ASSAY_INBOX_READER  auto (default), typed or legacy for issue discovery. Auto requires
                      a nonempty DESK_LOOP before probing. For an ambient terminal read,
                      explicitly set ASSAY_INBOX_READER=legacy. Flow modes do no discovery.
-  ASSAY_DESKINBOX     typed discovery producer (default: deskinbox on PATH).
+  ASSAY_DESKINBOX     typed inbox binary (default: deskinbox on PATH).
   ASSAY_INBOX_LIMIT   per-repo-per-label fetch cap passed to `gh issue list` (default 500).
   ASSAY_STATUSGEN     statusgen binary for --flow (default: `statusgen` on PATH).
   ASSAY_DESKBOARD     deskboard binary for --flow (default: `deskboard` on PATH).
 
 Exit codes:
-  0  all queries succeeded          1  gh/jq missing, no repos resolvable, or bad arguments
+  0  successful                     1  manual mode: gh/jq missing, no repos, or bad arguments
   2  one or more queries FAILED — the output is partial; see stderr. In --flow and
      --flow --html this includes any flow reader that could not be read. On the OTHER modes
      the exit code stays a statement about the DECISION queue: a blind flow section on the
      --html page is reported in the summary line and on the page, and does not redden the
      run, because a caller checking this code is asking whether it saw all the decisions.
-  6  auto discovery lacks a loop identity — no queue read was attempted. Explicitly set
+  5  --changes or --show refused an argument or producer precondition.
+  6  delivery capability unavailable or invalid batch. Producer read failures retain
+     the producer's exit code and diagnostic: --changes exits 6 only when no repository
+     could be read; one unreadable issue or repository is a could_not_check entry. In manual modes, 6 means
+     auto discovery lacks a loop identity — no queue read was attempted. Explicitly set
      ASSAY_INBOX_READER=legacy for ambient discovery. Flow modes do not require it.
 EOF
 }
+
+# The delivery verbs run before the legacy renderer resolves a roster or reads any
+# issue. An older binary can exit successfully with root help for an unknown verb.
+typed_inbox() {
+  local verb="$1" producer="${ASSAY_DESKINBOX:-deskinbox}" help
+  shift
+  if ! help=$("$producer" "$verb" --help) ||
+      ! grep -Eq "^  deskinbox ${verb} .*\[flags\]$" <<< "$help"; then
+    echo "assay-inbox: delivery requires deskinbox $verb; the manual inbox modes remain available" >&2
+    return 6
+  fi
+  "$producer" "$verb" "$@"
+}
+
+case "${1:-}" in
+  --show)
+    shift
+    if [[ $# -ne 1 || ! "$1" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]*$ ]]; then
+      echo 'assay-inbox: --show needs one owner/repo#issue' >&2; exit 5
+    fi
+    typed_inbox show -- "$1"; exit ;;
+  --changes)
+    shift
+    consumer=assay-inbox
+    ack=""
+    remind_after=""
+    repos=()
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --consumer|--ack|--remind-after)
+          if [[ $# -lt 2 || -z "$2" || "$2" == --* ]]; then
+            echo "assay-inbox: $1 needs a value" >&2; exit 5
+          fi
+          if [[ "$1" != --remind-after && ! "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "assay-inbox: $1 needs a token starting with a letter or digit, followed by letters, digits, period, underscore or hyphen" >&2
+            exit 5
+          fi
+          case "$1" in
+            --consumer) consumer="$2" ;;
+            --ack) ack="$2" ;;
+            --remind-after) remind_after="$2" ;;
+          esac
+          shift 2 ;;
+        *)
+          if [[ ! "$1" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "assay-inbox: expected a repository in owner/repo form" >&2; exit 5
+          fi
+          repos+=("$1"); shift ;;
+      esac
+    done
+    opts=("--consumer=$consumer")
+    if [[ -n "$ack" ]]; then
+      if [[ -n "$remind_after" ]]; then
+        echo "assay-inbox: --remind-after applies only to polling" >&2; exit 5
+      fi
+      typed_inbox changes "${opts[@]}" "--ack=$ack" -- ${repos[@]+"${repos[@]}"}; exit
+    fi
+    [[ -z "$remind_after" ]] || opts+=("--remind-after=$remind_after")
+    # Validate the complete producer response before emitting anything. A read
+    # failure, broken pipe, or failed downstream delivery never calls --ack.
+    batch=$(typed_inbox changes "${opts[@]}" -- ${repos[@]+"${repos[@]}"}) || exit $?
+    jq -cs '
+      def valid_event:
+        (.id | type == "string" and test("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[1-9][0-9]*\\z")) and
+        (if .kind == "withdrawn" then .action == null
+         else (.kind == "ready" or .kind == "changed" or .kind == "reminder") and
+              .action.owner == "human" and (.action.act | type == "string" and length > 0) end);
+      def valid_unchecked:
+        (.id | type == "string" and length > 0) and (.owner | type == "string") and
+        (.act | type == "string" and length > 0);
+      if length != 1 or (.[0].events | type) != "array" then error("invalid inbox batch")
+      elif (.[0].events | all(.[]; valid_event) | not) then error("invalid inbox event")
+      elif ((.[0].could_not_check // []) | type != "array" or (all(.[]; valid_unchecked) | not))
+        then error("invalid could_not_check entry")
+      elif (.[0].events | length) == 0 and ((.[0].could_not_check // []) | length) == 0 then empty
+      elif (.[0].events | length) > 0 and ((.[0].receipt | type) != "string" or .[0].receipt == "")
+        then error("missing inbox receipt")
+      else .[0] end
+    ' <<< "$batch" || exit 6
+    exit ;;
+esac
 
 # ------------------------------------------------------------------ arguments --
 # Everything that is not a flag is a repo token. Parsed before anything else runs so a
@@ -651,7 +751,7 @@ jq --argjson rankorder '["urgent","needs-decision","question","help wanted"]' '
 ' "$TMP_JSON" > "$TMP_SORTED"
 
 jq -r '
-  def clean: gsub("\\p{Cc}";"");
+  def clean: gsub("\\p{Cc}|\\p{Cf}";"");
   .[]
   | [.rank, ([ .labels[].name | clean ] | join(",")), .repo, ("#" + (.number|tostring)),
      (.title | clean | if length > 57 then .[:57] + "..." else . end), .createdAt, .url]
@@ -708,7 +808,56 @@ write_format_program() {
   cat > "$TMP_FMT" <<'JQFMT'
 # in:  [ <sorted queue item>, <issue detail: {body, comments} or {detailUnavailable:true}> ]
 # out: one rendered item object — header/context/options/reply/verification.
-def clean: gsub("\\p{Cc}"; "");
+def clean: gsub("\\p{Cc}|\\p{Cf}"; "");
+# Control characters only. The ruling-command derivation reads its phrase through this one, so
+# a format character in the phrase still reaches the Cf refusal below instead of being
+# quietly removed from a command the desk would post. The screen also reads field keys
+# (option:, default:, caught-by:, class:) and ruling lines through this one, as the Go
+# reader does: a format character before a key keeps it from reading as that key in both.
+def cleanctl: gsub("\\p{Cc}"; "");
+# The risk-declaration veto (class: field, class table row, one-way / irreversible), read
+# after the text is normalised: entities decoded, zero-width and bidi format characters
+# dropped (spaced in the spaced views), fullwidth forms and lookalike colons, dashes and
+# spaces folded to ASCII, emphasis, code and escape marks removed, and the text read both
+# as written and with HTML comments and tags cut out. Mirror of tools/desk/cmd/deskinbox/show_risk.go — one
+# case table (TestShowRiskVetoParity) runs through both; change them together. The veto is
+# $baseVeto OR riskdeclared (see the screen below), so it is never narrower than $baseVeto.
+def riskchr: if . > 0 and . <= 1114111 and (. < 55296 or . > 57343) then ([.] | implode) else "" end;
+def riskents:
+  {"colon":":","lowbar":"_","ast":"*","nbsp":" ","amp":"&","lt":"<","gt":">","quot":"\"","apos":"'","ndash":"\u2013","mdash":"\u2014","hyphen":"\u2010","dash":"\u2010","shy":"","num":"#","bsol":"\\","grave":"`","vert":"|","verbar":"|"} as $names
+  | def pass:
+      gsub("&#(?<d>[0-9]{1,7});"; (.d | tonumber | riskchr))
+      | gsub("&#[xX](?<h>[0-9A-Fa-f]{1,6});"; (.h | ascii_downcase | explode | reduce .[] as $c (0; . * 16 + (if $c >= 97 then $c - 87 else $c - 48 end)) | riskchr))
+      | gsub("&(?<n>[A-Za-z]{2,8});"; ($names[.n] // ("&" + .n + ";")));
+    pass | pass;
+def riskfold($space):
+  gsub("\\p{Cf}"; if $space then " " else "" end) | gsub("\\r"; "") | gsub("[*~`\\\\]"; if $space then " " else "" end)
+  | explode
+  | map(if . >= 65281 and . <= 65374 then . - 65248
+        elif . == 720 or . == 8758 or . == 42889 or . == 65043 or . == 65109 then 58
+        elif (. >= 8208 and . <= 8213) or . == 8722 or . == 65112 or . == 65123 then 45
+        elif . == 133 or . == 160 or . == 5760 or (. >= 8192 and . <= 8202) or . == 8232 or . == 8233 or . == 8239 or . == 8287 or . == 12288 then 32
+        else . end)
+  | implode;
+def riskcut: gsub("<!--[\\s\\S]*?-->"; "") | sub("<!--[\\s\\S]*$"; "") | gsub("<[^<>\\n]*>"; "");
+def riskline:
+  test("(?:^|[^A-Za-z0-9])_*class_*[ \\t]*:"; "i")
+  or test("(?:^|\\|)[ \\t]*_*class_*[ \\t]*\\|"; "i")
+  or test("(?:^|[^A-Za-z0-9])(?:one(?:[ \\t]+|[ \\t]*-[ \\t]*)way|irreversible)(?:$|[^A-Za-z0-9])"; "i");
+# The raw text, as written and with bold markers and backticks removed (demd), is also read
+# with the Go reader's two earlier patterns. That adds vetoes; it is $baseVeto below, the
+# earlier screen run unchanged, that keeps the veto from ever being narrower. Every view
+# is read with marks dropped, with marks and format characters spaced, and with both
+# spaced and entities left as written: a decoded entity, a dropped mark or a dropped format
+# character can glue a letter to the keyword and erase the boundary the patterns need.
+def riskbase:
+  test("(?:^|[^A-Za-z0-9])_*class_*[ \\t]*:"; "i")
+  or test("(?:^|[^A-Za-z0-9_])(?:one[-\u2010\u2011]way|irreversible)(?:$|[^A-Za-z0-9_])"; "i");
+def riskdeclared:
+  (. // "") as $raw
+  | any(($raw, ($raw | gsub("\\*\\*"; "") | gsub("`"; "")) | split("\n") | .[]); riskbase)
+    or any(([($raw | riskents | riskfold(false)), ($raw | riskents | riskfold(true)), ($raw | riskfold(true))]
+            | .[] | (., riskcut) | split("\n") | .[]); riskline);
 def lines: (. // "") | gsub("\r"; "") | split("\n");
 def strip: sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "");
 def nonblank: map(select(test("[^[:space:]]")));
@@ -863,6 +1012,20 @@ def loginlist: (try fromjson catch [])
     | ($apps | any(. as $s | $l == $s or $l == ($s + "[bot]") or $l == ("app/" + $s)));
   (($cs | to_entries | map(select(.value.author.login | isapp)) | last | .key) // null) as $appAnchor
 | (if $appAnchor != null then $appAnchor elif $stated then -1 else null end) as $anchor
+# The risk veto is $baseVeto OR riskdeclared. $baseVeto is the screen's veto as it stood
+# before riskdeclared existed, lifted unchanged: the class line of the body's lines, cleaned
+# of control characters only, and the one-way / irreversible term of the body. It still runs
+# on the input it read then, so the veto is never narrower than that screen by
+# construction. riskdeclared only adds vetoes: it reads the body AND every comment a roster
+# App or trusted author wrote, since a revised proposal can declare the risk the original
+# body did not. A veto only ever sends an item to the driver, so it errs the safe way.
+| ((($bl | nonblank | map(strip | demd | cleanctl) | map(select(test("^class:"; "i"))) | length) > 0)
+   or ($bl | join(" ") | test("\\b(one-way|irreversible)\\b"; "i"))) as $baseVeto
+| ($baseVeto or
+   (([($d.body // "")] + ($cs | map(select(((.author.login // "") | ascii_downcase) as $l
+                                           | ($l | isapp) or ($trusted | any(. == $l)))
+                                   | .body)))
+    | join("\n") | riskdeclared)) as $riskVeto
 # The letters a ruling may name: the body's own option letters AND the walk's re-lettering
 # (the recommended option is promoted to A), so either reading of "B" is recognised.
 | ((($oraw | map(.let | ascii_upcase)) + ($options | map(.letter))) | unique) as $offered
@@ -872,7 +1035,7 @@ def loginlist: (try fromjson catch [])
 # a ruling, whatever else it says.
 | def isruling:
     ((.body // "") | lines | map(select(test("^[[:space:]]*<!--") | not))
-      | nonblank | map(strip | demd | clean)) as $ls
+      | nonblank | map(strip | demd | cleanctl)) as $ls
     | ($ls | join(" ")) as $all
     | ($ls[0] // "") as $first
     | ([$first | capture("^(?:[Oo]ption[[:space:]]+)?(?<l>[A-D1-4])(?:$|[.)!:,]|[[:space:]]*[—–-])")]
@@ -901,12 +1064,12 @@ def loginlist: (try fromjson catch [])
 | ($osec | nonblank | map(strip)
    | map(select(test("^(?:[-*+][[:space:]]|(?:\\*\\*)?[A-Za-z0-9][.)])"))) | length) as $osecListLines
 | ($hasOptionsHeading and (($opts | length) == 1) and ($osecListLines <= 1)) as $optionsSingle
-| ($optionLines | nonblank | map(strip | demd | clean) | map(select(test("^option:"; "i"))) | length) as $forkOptionCount
+| ($optionLines | nonblank | map(strip | demd | cleanctl) | map(select(test("^option:"; "i"))) | length) as $forkOptionCount
 | (($hasOptionsHeading | not) and ($forkOptionCount == 1)) as $forkSingle
-| ($bodyTrusted and ($optionsSingle or $forkSingle)) as $isNoFork
+| ($bodyTrusted and ($optionsSingle or $forkSingle) and ($riskVeto | not)) as $isNoFork
 
 # --- 3. reversible-default -----------------------------------------------------------------
-| ($bl | nonblank | map(strip | demd | clean)) as $blc
+| ($bl | nonblank | map(strip | demd | cleanctl)) as $blc
 | ($blc | map(select(test("^caught-by:"; "i"))) | .[0:1]) as $caughtByLines
 | ((($caughtByLines[0] // "") | sub("^caught-by:[[:space:]]*"; ""; "i") | .[0:60])) as $caughtByValue
 | ((($caughtByLines | length) > 0) and ($caughtByValue != "")
@@ -916,7 +1079,7 @@ def loginlist: (try fromjson catch [])
 | ((($defaultLines | length) > 0) and ($defaultValue != "")) as $hasDefaultLine
 | (($blc | map(select(test("^class:"; "i"))) | length) == 0) as $noClassLine
 | (($bl | join(" ") | test("\\b(one-way|irreversible)\\b"; "i")) | not) as $noOneWayTerm
-| ($bodyTrusted and $hasCaughtByNonNothing and $hasDefaultLine and $noClassLine and $noOneWayTerm) as $isReversibleDefault
+| ($bodyTrusted and $hasCaughtByNonNothing and $hasDefaultLine and $noClassLine and $noOneWayTerm and ($riskVeto | not)) as $isReversibleDefault
 
 | (if $blind then "genuine"
    elif $isRuled then "already-ruled"
@@ -933,7 +1096,7 @@ def loginlist: (try fromjson catch [])
    elif $class == "no-fork" then
      "no fork — desk proceeds or re-routes"
    elif $class == "reversible-default" then
-     "proceeding on default " + $defaultValue + "; veto by declining the gate (caught-by: " + $caughtByValue + ")"
+     "proceeding on default " + ($defaultValue | clean) + "; veto by declining the gate (caught-by: " + ($caughtByValue | clean) + ")"
    else ""
    end) as $classEvidence
 
@@ -972,7 +1135,7 @@ def loginlist: (try fromjson catch [])
   # Visible lines only: HTML comments and Markdown link-reference definitions
   # (`[//]: # "…"`) are not rendered by GitHub.
   ($optionLines | map(select(test("^ {0,3}\\[[^\\]]+\\]:") | not))) as $vis
-| ($vis | nonblank | map(strip | demd | clean)) as $visc
+| ($vis | nonblank | map(strip | demd | cleanctl)) as $visc
 | ($visc | map(select(test("^option:"; "i")) | sub("^option:[[:space:]]*"; ""; "i") | optletter | select(. != null))) as $forkLetters
 | ((($visc | map(select(test("^default:"; "i"))) | .[0]) // "") | sub("^default:[[:space:]]*"; ""; "i") | strip) as $defaultFull
 | ($defaultFull | optletter) as $defaultLetter
@@ -989,7 +1152,7 @@ def loginlist: (try fromjson catch [])
    end) as $recLetter
 | (if $recLetter == null then null
    else [sectionin($vis; "^[[:space:]]*#{1,6}[[:space:]]*How[[:space:]]+to[[:space:]]+(answer|reply|respond)\\b") | .[]
-         | demd | clean
+         | demd | cleanctl
          | scan("[\"“]([^\"“”]+)[\"”]") | .[0] | strip
          | select(. != "")
          | select(phraseletter == $recLetter)] | first

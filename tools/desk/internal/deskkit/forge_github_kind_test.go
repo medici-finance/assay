@@ -253,3 +253,103 @@ func TestGitHubWriteFileRefusesUnprovenPrior(t *testing.T) {
 		}
 	})
 }
+
+// regression: #7933 — the Contents API serves a file over its size limit (1 MB) with
+// encoding "none" and an empty body. ReadFile read that as unproven and stopped, so a
+// landing that must read the file as a plain record refused for every ordinary file past
+// the limit. ReadFile now reads the served blob through the git blobs API and accepts the
+// bytes only when they hash to the served sha; the tree entry's mode still decides the kind.
+// Every read the blob API cannot prove stays unproven, never an empty regular file.
+func TestGitHubReadFileLargeBlob(t *testing.T) {
+	const file = "docs/streams/.history.jsonl"
+	const body = "{\"row\":1}\n{\"row\":2}\n"
+	oid := blobID(body, false)
+	omitted := map[string]any{"type": "file", "path": file, "encoding": "none", "sha": oid, "content": "", "size": len(body)}
+	blob := func(sha, enc, content string) map[string]any {
+		return map[string]any{"sha": sha, "encoding": enc, "content": content, "size": len(body)}
+	}
+	cases := []struct {
+		name    string
+		served  map[string]any
+		blobs   map[string]map[string]any
+		entry   map[string]any
+		want    string
+		content string
+		reads   int // GETs of the blobs API
+	}{
+		{"blob served in full", omitted, map[string]map[string]any{oid: blob(oid, "base64", ghB64Wrapped(body))}, nil, FileKindRegular, body, 1},
+		{"blob is a link's own text", omitted, map[string]map[string]any{oid: blob(oid, "base64", ghB64(body))}, ghEntry(0o120000, oid, false), FileKindSymlink, body, 1},
+		{"blob read refused", omitted, nil, nil, FileKindUnproven, "", 1},
+		{"blob bytes are not the blob", omitted, map[string]map[string]any{oid: blob(oid, "base64", ghB64("other\n"))}, nil, FileKindUnproven, "", 1},
+		{"blob not base64-encoded", omitted, map[string]map[string]any{oid: blob(oid, "utf-8", body)}, nil, FileKindUnproven, "", 1},
+		{"blob answer names another id", omitted, map[string]map[string]any{oid: blob(blobID("x", false), "base64", ghB64(body))}, nil, FileKindUnproven, "", 1},
+		{"tree entry is another blob", omitted, map[string]map[string]any{oid: blob(oid, "base64", ghB64(body))}, ghEntry(0o100644, blobID("moved", false), false), FileKindUnproven, body, 1},
+		{"served under another path", map[string]any{"type": "file", "path": "docs/streams/other.jsonl", "encoding": "none", "sha": oid, "content": ""}, map[string]map[string]any{oid: blob(oid, "base64", ghB64(body))}, nil, FileKindSymlink, "", 0},
+		{"control: content served in full", map[string]any{"type": "file", "path": file, "encoding": "base64", "sha": oid, "content": ghB64(body)}, nil, nil, FileKindRegular, body, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := newGoldenServer(t)
+			s.contentsGet, s.gitBlobs, s.fileEntry = c.served, c.blobs, c.entry
+			fc, err := s.forge().ReadFile(forgeTestRepo, ReadFileInput{File: file, Ref: "main"})
+			if err != nil {
+				t.Fatalf("ReadFile: %v", err)
+			}
+			if fc.Kind != c.want {
+				t.Fatalf("Kind = %q, want %q", fc.Kind, c.want)
+			}
+			if c.content != "" && string(fc.Content) != c.content {
+				t.Fatalf("Content = %q, want %q", fc.Content, c.content)
+			}
+			if fc.SHA != oid {
+				t.Fatalf("SHA = %q, want the served sha %q", fc.SHA, oid)
+			}
+			n := 0
+			for _, r := range s.requests {
+				if r.Method == http.MethodGet && r.Path == "/repos/medici-finance/assay/git/blobs/"+oid {
+					n++
+				}
+			}
+			if n != c.reads {
+				t.Fatalf("blob reads = %d, want %d", n, c.reads)
+			}
+		})
+	}
+}
+
+// regression: #7933 — WriteFile's pre-write read of a file past the Contents API's size
+// limit is the base its append-only shrink guard compares against. Read through the blob,
+// a growing write lands and a shrinking one is still refused, with no PUT.
+func TestGitHubWriteFileLargePrior(t *testing.T) {
+	const file = "docs/streams/.history.jsonl"
+	const prior = "{\"row\":1}\n{\"row\":2}\n"
+	oid := blobID(prior, false)
+	put := map[string]any{"content": map[string]any{"sha": "new"}, "commit": map[string]any{"sha": "c1", "author": map[string]any{"name": "bot"}}}
+	serve := func() *goldenServer {
+		s := newGoldenServer(t)
+		s.contentsGet = map[string]any{"type": "file", "path": file, "encoding": "none", "sha": oid, "content": ""}
+		s.gitBlobs = map[string]map[string]any{oid: {"sha": oid, "encoding": "base64", "content": ghB64(prior)}}
+		s.contentsPut = put
+		return s
+	}
+	puts := func(s *goldenServer) int {
+		n := 0
+		for _, r := range s.requests {
+			if r.Method == http.MethodPut {
+				n++
+			}
+		}
+		return n
+	}
+	in := WriteFileInput{File: file, Branch: "main", Content: []byte(prior + "{\"row\":3}\n"), Message: "m", AppendOnly: true}
+	s := serve()
+	if _, err := s.forge().WriteFile(forgeTestRepo, in); err != nil || puts(s) != 1 {
+		t.Fatalf("growing write = %v with %d PUT(s); want one write", err, puts(s))
+	}
+	shrink := in
+	shrink.Content = []byte("{\"row\":3}\n")
+	s2 := serve()
+	if _, err := s2.forge().WriteFile(forgeTestRepo, shrink); err == nil || !IsRefused(err) || puts(s2) != 0 {
+		t.Fatalf("shrinking write = %v with %d PUT(s); want refused, no write", err, puts(s2))
+	}
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/medici-finance/assay/statusgen/briefdoc"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,7 +10,14 @@ import (
 	"strings"
 )
 
-var findingHeadRe = regexp.MustCompile(`^## (F-\d+) — (\d{4}-\d{2}-\d{2}) — (.+)$`)
+// findingHeadRe matches an entry heading in the monolithic
+// docs/streams/FINDINGS.md register. Like intakeHeadRe, the id is any
+// letter-prefixed form: the frozen numeric legacy form (`F-03`), its
+// collision suffix (`F-22-a`), or the slug form (`F-<slug>`, which
+// generateFindingsView itself writes, over-length legacy slugs included).
+// Id-format rules are enforced by the id validator, not by this pattern, so a
+// heading is never silently dropped for the shape of its id (#8396).
+var findingHeadRe = regexp.MustCompile(`^## (F-[A-Za-z0-9-]+) — (\d{4}-\d{2}-\d{2}) — (.+)$`)
 
 // intakeHeadRe matches an entry heading in the monolithic docs/streams/INTAKE.md
 // view. Both `##` (the ordinary entries) and `###` (the decision-queue section)
@@ -61,19 +69,7 @@ func emptyRootMessage(root string) string {
 // and content a register directory holds that its parser does not recognise is
 // reported there (requirements.go's requirementRegisterStrays) rather than left
 // invisible by this skip.
-var reservedRegisterNames = map[string]bool{
-	"intake":            true,
-	"findings":          true,
-	requirementsDirName: true,
-	decisionsDirName:    true,
-	deploysDirName:      true,
-	// verify-outcomes (#882): one file per verify outcome, per-stream subdirectory — a
-	// register of per-brief records, not a stream board (no README brief-status table, no
-	// waves). Its own README additionally self-declares "register, not a stream" per
-	// spec/registers-v1.md §7, so an adopter tree that has not yet re-pinned this literal
-	// name still skips it via that declaration.
-	"verify-outcomes": true,
-}
+var reservedRegisterNames = briefdoc.ReservedRegisterNames()
 
 // selfDeclaredRegisterRe matches the canonical self-declaration a register's
 // README carries per spec/registers-v1.md §7 — the DECISIONS register README
@@ -89,7 +85,7 @@ var reservedRegisterNames = map[string]bool{
 // --consumers run on the register's frontmatter-free README (issue #616). The
 // anchor "register, not a stream" is specific enough not to match an ordinary
 // stream README that merely uses the words "not a stream" in prose.
-var selfDeclaredRegisterRe = regexp.MustCompile(`(?i)register,\s+not\s+a\s+stream`)
+var selfDeclaredRegisterRe = briefdoc.RegisterDeclarationPattern()
 
 // isSelfDeclaredRegisterREADME reports whether the README at path declares its
 // directory a register per spec/registers-v1.md §7. A register README
@@ -166,6 +162,13 @@ func parseFindingsLegacy(path string) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseFindingsLegacyText(raw), nil
+}
+
+// parseFindingsLegacyText scans the single-file FINDINGS.md register text. It
+// is the one parser of that format: parseFindingsLegacy reads it from the
+// working tree, grandfatheredIDs from the git tree at the merge-base.
+func parseFindingsLegacyText(raw []byte) []Finding {
 	var findings []Finding
 	var cur *Finding
 	flush := func() {
@@ -200,7 +203,7 @@ func parseFindingsLegacy(path string) ([]Finding, error) {
 		}
 	}
 	flush()
-	return findings, nil
+	return findings
 }
 
 func loadStreams(root string) ([]*Stream, []Finding, error) {
@@ -243,6 +246,8 @@ func loadStreams(root string) ([]*Stream, []Finding, error) {
 		streams = append(streams, s)
 	}
 	sort.Slice(streams, func(i, j int) bool { return streams[i].Name < streams[j].Name })
+	// Opted-in streams only (milestones.go); legacy streams stay untouched.
+	attachMilestonePlans(root, streams)
 
 	// Load findings from the per-entry directory (new format).
 	findings, err := parseFindings(root)
@@ -361,7 +366,9 @@ func edgeResolutionUniverse(streams, archived []*Stream) []*Stream {
 // next one.
 //
 // checkBriefFiles' problems/notices are intentionally discarded here: a
-// diagnostic/consumer view HYDRATES, it does not re-run the validation gate.
+// diagnostic/consumer view HYDRATES, it does not re-run the validation gate. For
+// the same reason it asks for the no-history mode (checkBriefFilesMode): a notice
+// nobody reads is not worth a git history query per waiting brief.
 // The STATUS.md build path in run() still calls checkBriefFiles directly and
 // surfaces those problems as the --lint verdict; this helper is for the paths
 // that need the hydrated rows but not the validation report.
@@ -378,7 +385,10 @@ func loadHydratedStreams(root string) ([]*Stream, []Finding, error) {
 		return nil, nil, err
 	}
 	attachPlaceholders(streams)
-	checkBriefFiles(streams, streams) // for its hydration side effect only
+	// Hydration side effect only: the notices are discarded, so the history-backed
+	// ones (one git query per waiting brief, ~95% of this call on a real tree) are
+	// not computed. See checkBriefFilesMode and statusgen/44.
+	checkBriefFilesMode(streams, streams, briefHistoryNoticesInHydration)
 	return streams, findings, nil
 }
 
@@ -453,6 +463,13 @@ func parseIntakeLegacy(path string) ([]intakeEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseIntakeLegacyText(raw), nil
+}
+
+// parseIntakeLegacyText scans the single-file INTAKE.md register text. It is
+// the one parser of that format: parseIntakeLegacy reads it from the working
+// tree, grandfatheredIDs from the git tree at the merge-base.
+func parseIntakeLegacyText(raw []byte) []intakeEntry {
 	var entries []intakeEntry
 	var cur *intakeEntry
 	flush := func() {
@@ -479,5 +496,5 @@ func parseIntakeLegacy(path string) ([]intakeEntry, error) {
 		}
 	}
 	flush()
-	return entries, nil
+	return entries
 }

@@ -99,11 +99,15 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 )
 
 const (
-	scanEnvBlessLogin      = "ASSAY_BLESS_LOGIN"
-	scanEnvTrustedLogins   = "ASSAY_TRUSTED_LOGINS"
+	scanEnvBlessLogin    = "ASSAY_BLESS_LOGIN"
+	scanEnvTrustedLogins = "ASSAY_TRUSTED_LOGINS"
+	// scanEnvAssertedHumans mirrors deskkit.EnvAssertedHumans: pinned login:id assertions
+	// that a -bot / -app login is a human, consumed by the two keys above only.
+	scanEnvAssertedHumans  = trustcore.HumanAssertionsKey
 	scanEnvTrustedBotSlugs = "ASSAY_TRUSTED_BOT_SLUGS"
 	scanEnvAllowedRepos    = "ASSAY_ALLOWED_REPOS"
 	scanEnvHumanLoginMap   = "ASSAY_HUMAN_LOGIN_MAP"
@@ -327,6 +331,15 @@ const (
 	// EnvGitLabSessionEmails.
 	scanEnvGitLabSessionEmails = "ASSAY_GITLAB_SESSION_EMAILS"
 
+	// scanEnvGitLabRoleEmails (ASSAY_GITLAB_ROLE_EMAILS) binds each GitLab desk role to its
+	// own commit address (`role=email`, #4978), CONSUMED only by the desk's worktree
+	// commit-identity stamper (deskkit's RoleGitLabCommitIdentity). statusgen stamps no
+	// worktree and consumes it in no form — but it lives in the SAME shared roster.env, so
+	// it is recognised here or binding per-role addresses would collapse statusgen's whole
+	// configuration. Recognised, not applied. KEEP IN SYNC with deskkit/rosterconfig.go's
+	// EnvGitLabRoleEmails.
+	scanEnvGitLabRoleEmails = "ASSAY_GITLAB_ROLE_EMAILS"
+
 	// scanEnvGitLabDisplayNames (ASSAY_GITLAB_DISPLAY_NAMES) is the OFFLINE fallback that
 	// lets the Evidence-actor gate accept a GitLab service-account Evidence commit on the
 	// `--lint` (offline, network-free) path (#1477). A GitLab account has a username AND a
@@ -344,7 +357,7 @@ const (
 	// everything after it (spaces included) is the display name, kept verbatim (trimmed). The
 	// username key is lowercased to match the roster slug. It is CONSUMED here (statusgen's
 	// Evidence-actor gate). deskkit RECOGNISES the key — the two readers share one roster.env,
-	// so an unknown ASSAY_ key would collapse deskkit's whole configuration — but does not
+	// so an unknown ASSAY_ key would draw a NOTICE from deskkit on every run — but does not
 	// consume it (its GitLab commit-identity paths resolve the username ONLINE via the typed
 	// forge, deskevidence's attribution check). KEEP IN SYNC with deskkit's
 	// EnvGitLabDisplayNames. An UNSET value is neither an error nor a refusal (the offline
@@ -457,13 +470,15 @@ const (
 // can be bound to the desk tools' twin (deskkit.KnownRosterKeys) over the shared
 // vector file statusgen/testdata/roster_coupling.json.
 //
-// WHY THE BINDING EXISTS. Both binaries read the SAME ~/.config/assay/roster.env,
-// and both REFUSE the whole configuration on an ASSAY_ key they do not recognise
+// WHY THE BINDING EXISTS. Both binaries read the SAME ~/.config/assay/roster.env.
+// This reader REFUSES the whole configuration on an ASSAY_ key it does not recognise
 // (an unapplied key leaves a control surface empty while the configuration reports
-// itself correct — see parseConfig). So a key one binary knows and the other does
-// not is not a cosmetic difference: it makes a roster that is valid and REQUIRED
+// itself correct — see parseConfig); the desk tools' reader records a NOTICE instead
+// and does not apply the key (#1261). So a key the desk tools know and this binary
+// does not is not a cosmetic difference: it makes a roster that is valid and REQUIRED
 // for one tool a total refusal for the other, with no roster edit able to satisfy
-// both. That is exactly what happened when the desk tools grew ASSAY_REPO_FORGES
+// both; the reverse (a key this binary knows and the desk tools do not) costs a
+// NOTICE on every desk-tool run. That is exactly what happened when the desk tools grew ASSAY_REPO_FORGES
 // and this set did not follow.
 //
 // RECOGNISED IS NOT APPLIED. Most of these are consumed by only one of the two
@@ -542,8 +557,8 @@ type scanConfig struct {
 
 	// HomeRepo and ScanRepos are statusgen-only roster values (the compiled-in
 	// owned-repo roster this externalises). deskkit RECOGNISES their keys — the
-	// two readers share one roster.env, so an unknown ASSAY_ key would collapse
-	// the OTHER reader's whole configuration — but does not consume them.
+	// two readers share one roster.env, so an unknown ASSAY_ key would draw a NOTICE
+	// from the OTHER reader on every run — but does not consume them.
 	HomeRepo  string
 	ScanRepos []string
 
@@ -589,6 +604,17 @@ type scanConfig struct {
 
 	// UnknownKeys are echoed, never applied. KEEP IN SYNC with deskkit.Config.
 	UnknownKeys []string
+
+	// AssertedHumans / AssertionUses: the parsed ASSAY_ASSERTED_HUMANS set and which keys
+	// each waiver applied to. Dropped: on a REFUSED configuration only, the ASSAY_ keys
+	// the refusal discarded. KEEP IN SYNC with deskkit.Config.
+	AssertedHumans trustcore.HumanAssertions
+	AssertionUses  map[string][]string
+	Dropped        []string
+
+	// Notices names single entries not applied without refusing the configuration (a
+	// name:login entry whose name contains a space). KEEP IN SYNC with deskkit.Config.
+	Notices []string
 
 	Problems []string
 }
@@ -714,21 +740,30 @@ func scanLoadConfig(class scanToolClass) scanConfig {
 	vals, source, problems := scanReadRawConfig(class)
 	cfg := scanParseConfig(class, source, vals)
 	if len(problems) > 0 {
-		return scanConfig{Class: class, Source: source, Problems: append(problems, cfg.Problems...)}
+		all := append(problems, cfg.Problems...)
+		return scanConfig{Class: class, Source: source, Problems: all, Dropped: trustcore.DroppedKeys(vals, all)}
 	}
 	return cfg
 }
 
-func scanReadRawConfig(class scanToolClass) (map[string]string, string, []string) {
+// scanRosterReadKeys is every key statusgen's own configuration reads: the
+// trust roster, the repository set and the product keys. The CI class takes
+// exactly these from the environment, and the container lane's roster copy
+// (rostercopy.go) carries exactly these from the file.
+func scanRosterReadKeys() []string {
 	keys := []string{
 		scanEnvBlessLogin, scanEnvTrustedLogins, scanEnvTrustedBotSlugs,
 		scanEnvAllowedRepos, scanEnvHumanLoginMap, scanEnvFormerHumanLoginMap,
 		scanEnvRiskPathTriggersExtra,
 		scanEnvRepoAliases, scanEnvRosterSchema, scanEnvHomeRepo, scanEnvScanRepos,
 		scanEnvAuthorizedAuthors, scanEnvStreamCap, scanEnvGitLabDisplayNames,
-		scanEnvCriticalStampAuthorities,
+		scanEnvCriticalStampAuthorities, scanEnvAssertedHumans,
 	}
-	keys = append(keys, scanProductConfigKeys()...)
+	return append(keys, scanProductConfigKeys()...)
+}
+
+func scanReadRawConfig(class scanToolClass) (map[string]string, string, []string) {
+	keys := scanRosterReadKeys()
 	fromEnv := func() map[string]string {
 		m := map[string]string{}
 		for _, k := range keys {
@@ -868,6 +903,7 @@ func scanParseConfig(class scanToolClass, source string, vals map[string]string)
 		FormerHumanLogins:  map[string]string{},
 		AuthorizedAuthors:  map[string]int64{},
 		GitLabDisplayNames: map[string]string{},
+		AssertionUses:      map[string][]string{},
 	}
 	var problems []string
 	bad := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
@@ -933,6 +969,17 @@ func scanParseConfig(class scanToolClass, source string, vals map[string]string)
 		}
 	}
 
+	// Pinned human-name assertions: after the bot slugs (an assertion may not name a login
+	// the roster registers for a bot account), before the humans (they consume it).
+	// KEEP IN SYNC with deskkit.parseConfig.
+	botLogins := map[string]bool{}
+	for l := range cfg.Logins {
+		botLogins[l] = true
+	}
+	assertions, aProblems := trustcore.ParseHumanAssertions(vals[scanEnvAssertedHumans], botLogins)
+	problems = append(problems, aProblems...)
+	cfg.AssertedHumans = assertions
+
 	for _, entry := range scanSplitList(vals[scanEnvTrustedLogins]) {
 		login, id, ok := scanSplitIdentity(entry)
 		if !ok {
@@ -941,9 +988,12 @@ func scanParseConfig(class scanToolClass, source string, vals map[string]string)
 			continue
 		}
 		if scanLooksLikeBot(login) {
-			bad("%s lists %q, which renders as a bot/App account. App identities belong in %s",
-				scanEnvTrustedLogins, login, scanEnvTrustedBotSlugs)
-			continue
+			if !cfg.AssertedHumans.Waives(login, id) {
+				bad("%s lists %q, which renders as a bot/App account. App identities belong in %s%s",
+					scanEnvTrustedLogins, login, scanEnvTrustedBotSlugs, trustcore.RefusalHint(login))
+				continue
+			}
+			cfg.AssertionUses[login] = append(cfg.AssertionUses[login], scanEnvTrustedLogins)
 		}
 		cfg.Humans[login] = id
 		cfg.Logins[login] = true
@@ -967,20 +1017,25 @@ func scanParseConfig(class scanToolClass, source string, vals map[string]string)
 					"(unlike its siblings): a deleted login can be re-registered by an attacker, and "+
 					"the blessing authority is the highest-value target for that. Refusing, exactly "+
 					"as if it were unset", scanEnvBlessLogin, raw)
-			case scanLooksLikeBot(login):
+			case scanLooksLikeBot(login) && !cfg.AssertedHumans.Waives(login, id):
 				bad("%s=%q names a bot/App/shared-agent account. The blessing is the authorisation "+
 					"half of the trust gate and has to be a HUMAN act — an App that could bless would "+
-					"admit external text into its own queue. Refusing", scanEnvBlessLogin, raw)
+					"admit external text into its own queue. Refusing%s", scanEnvBlessLogin, raw, trustcore.RefusalHint(login))
 			case inBotSet:
 				bad("%s=%q is also listed in %s. A trusted App is a trusted AUTHOR; it must never be "+
 					"the blessing authority", scanEnvBlessLogin, raw, scanEnvTrustedBotSlugs)
 			default:
+				if scanLooksLikeBot(login) {
+					cfg.AssertionUses[login] = append(cfg.AssertionUses[login], scanEnvBlessLogin)
+				}
 				cfg.Bless = scanIdentity{Login: login, ID: id}
 				cfg.Humans[login] = id
 				cfg.Logins[login] = true
 			}
 		}
 	}
+	problems = append(problems, trustcore.UnusedProblems(cfg.AssertedHumans, cfg.AssertionUses,
+		scanEnvTrustedLogins, scanEnvBlessLogin)...)
 
 	// The policy tokens are VALIDATED here, exactly as deskkit validates them.
 	//
@@ -1034,9 +1089,13 @@ func scanParseConfig(class scanToolClass, source string, vals map[string]string)
 				vis = "public"
 			case "private":
 				vis = "private"
+			case "internal":
+				// Instance-visible, NOT private (principal.go reads only ":private" as
+				// private), matching deskkit's VisibilityInternal token for token.
+				vis = "internal"
 			case "":
 			default:
-				bad("%s: %q carries unknown policy token %q — expected ci|no-ci and public|private",
+				bad("%s: %q carries unknown policy token %q — expected ci|no-ci and public|private|internal",
 					scanEnvAllowedRepos, slug, tok)
 				malformed = true
 			}
@@ -1047,9 +1106,18 @@ func scanParseConfig(class scanToolClass, source string, vals map[string]string)
 		cfg.Repos[slug] = ci + ":" + vis
 	}
 
-	for _, entry := range scanSplitList(vals[scanEnvHumanLoginMap]) {
-		name, login, found := strings.Cut(entry, ":")
-		name = strings.ToLower(strings.TrimSpace(name))
+	// Split by trustcore.SplitNameLoginList, not scanSplitList: a name with a space BETWEEN its
+	// words (`Ada Lovelace:ada`) stays ONE entry, refused on its own with a NOTICE (no mapping)
+	// instead of shredding into a colon-less word that refused the whole roster plus a fragment
+	// mapping nobody wrote. A malformed or bot-shaped entry still refuses the whole roster, and so
+	// does a space before the colon (`ada :ada`), which the splitter leaves as two malformed
+	// entries. The whitespace check reads the UNTRIMMED name half, so a space the trim would drop
+	// can never turn a refused entry into a mapping. Applies to BOTH name:login maps below. KEEP
+	// IN SYNC with deskkit.parseConfig.
+	var notices []string
+	for _, entry := range trustcore.SplitNameLoginList(vals[scanEnvHumanLoginMap]) {
+		rawName, login, found := strings.Cut(entry, ":")
+		name := strings.ToLower(strings.TrimSpace(rawName))
 		login = strings.ToLower(strings.TrimSpace(login))
 		if !found || name == "" || login == "" {
 			bad("%s: cannot parse entry %q — expected name:login", scanEnvHumanLoginMap, entry)
@@ -1063,6 +1131,10 @@ func scanParseConfig(class scanToolClass, source string, vals map[string]string)
 				"exclude. Refusing", scanEnvHumanLoginMap, entry, login)
 			continue
 		}
+		if trustcore.NameHasWhitespace(rawName) {
+			notices = append(notices, trustcore.SpacedNameNotice(scanEnvHumanLoginMap, entry))
+			continue
+		}
 		cfg.HumanLogins[name] = login
 	}
 
@@ -1073,9 +1145,9 @@ func scanParseConfig(class scanToolClass, source string, vals map[string]string)
 	// same reason it does on the current map: a `human:<name>` must never resolve to a
 	// shared-agent identity, even for a departed human. An unset value is neither an
 	// error nor a refusal.
-	for _, entry := range scanSplitList(vals[scanEnvFormerHumanLoginMap]) {
-		name, login, found := strings.Cut(entry, ":")
-		name = strings.ToLower(strings.TrimSpace(name))
+	for _, entry := range trustcore.SplitNameLoginList(vals[scanEnvFormerHumanLoginMap]) {
+		rawName, login, found := strings.Cut(entry, ":")
+		name := strings.ToLower(strings.TrimSpace(rawName))
 		login = strings.ToLower(strings.TrimSpace(login))
 		if !found || name == "" || login == "" {
 			bad("%s: cannot parse entry %q — expected name:login", scanEnvFormerHumanLoginMap, entry)
@@ -1088,8 +1160,13 @@ func scanParseConfig(class scanToolClass, source string, vals map[string]string)
 				"Refusing", scanEnvFormerHumanLoginMap, entry, login)
 			continue
 		}
+		if trustcore.NameHasWhitespace(rawName) {
+			notices = append(notices, trustcore.SpacedNameNotice(scanEnvFormerHumanLoginMap, entry))
+			continue
+		}
 		cfg.FormerHumanLogins[name] = login
 	}
+	cfg.Notices = notices
 
 	// ADDITIVE-ONLY, and an unset value is neither an error nor a refusal.
 	cfg.RiskExtra = scanSplitList(vals[scanEnvRiskPathTriggersExtra])
@@ -1214,7 +1291,9 @@ func scanParseConfig(class scanToolClass, source string, vals map[string]string)
 	scanApplyProductConfig(&cfg, vals)
 
 	if len(problems) > 0 {
-		return scanConfig{Class: class, Source: source, Problems: problems}
+		// Fail closed: a refused roster loads nothing. Dropped only names what was discarded.
+		return scanConfig{Class: class, Source: source, Problems: problems, Dropped: trustcore.DroppedKeys(vals, problems),
+			Notices: notices}
 	}
 	return cfg
 }
@@ -1295,6 +1374,12 @@ func (c scanConfig) EffectiveConfigLines() []string {
 		fmt.Sprintf("assay-config: %s=%s", scanEnvCriticalStampAuthorities, criticalStampAuthoritiesEcho(c.CriticalStampAuthorities, c.CriticalStampAuthoritiesSet)),
 		fmt.Sprintf("assay-config: %s=%s", scanEnvGitLabDisplayNames, strings.Join(gitlabDisplayNames, ",")),
 	}
+	if len(c.AssertedHumans) > 0 {
+		// Present only when an assertion loaded, as in deskkit: a roster without the key
+		// echoes (and digests) exactly as before.
+		lines = append(lines, fmt.Sprintf("assay-config: %s=%s", scanEnvAssertedHumans,
+			trustcore.EchoAssertions(c.AssertedHumans, c.AssertionUses)))
+	}
 	// Product config (non-ASSAY_) echoes under its own prefix via the build-tagged
 	// hook; empty in the default (open-core) build.
 	lines = append(lines, scanProductConfigLines(c)...)
@@ -1305,11 +1390,62 @@ func (c scanConfig) EffectiveConfigLines() []string {
 	for _, p := range c.Problems {
 		lines = append(lines, "assay-config: REFUSED — "+p)
 	}
+	for _, d := range c.Dropped {
+		lines = append(lines, "assay-config: DROPPED "+d)
+	}
+	for _, n := range c.Notices {
+		lines = append(lines, "assay-config: NOTICE — "+n)
+	}
 	return lines
 }
 
+// scanMaskCI reports whether a CI run masks configured values. It is false inside a test binary,
+// so a test running on a CI runner sees the values it planted; the masking tests set it. A built
+// statusgen always masks in CI (the lint-log test runs the binary).
+var scanMaskCI = !testing.Testing()
+
+// scanMaskValues reports whether this run masks configured values in what it prints (#8360).
+func scanMaskValues() bool { return scanMaskCI && trustcore.EchoRunsInCI(os.Getenv) }
+
+// scanShownMapped is one side of a human-login map pairing (a mapped login, or the name a login
+// maps to) as a CI-reachable message shows it: masked in CI, so a log never pairs a name with
+// its login and a crafted record cannot read the map back out (#8360).
+func scanShownMapped(v string) string {
+	if scanMaskValues() && v != "" {
+		return "(" + trustcore.EchoMask + ")"
+	}
+	return v
+}
+
+// scanProblemText joins roster problems for an error or refusal text. It is the ONE place a
+// problem list becomes text (a source guard pins that): a problem quotes the offending
+// configured entry, so in CI each quoted span is masked like the echo's REFUSED line (#8360).
+func scanProblemText(problems []string, sep string) string {
+	s := strings.Join(problems, sep)
+	if scanMaskValues() {
+		s = trustcore.MaskQuotedSpans(s)
+	}
+	return s
+}
+
+// scanShownPath is a local path as a CI-reachable message may show it: in CI the path is
+// masked, because a runner's home path is host detail a public log need not carry (#8360).
+func scanShownPath(p string) string {
+	if scanMaskValues() {
+		return "path " + trustcore.EchoMask
+	}
+	return p
+}
+
+// scanEchoEffectiveConfig prints the block once per run. In CI it prints the masked form
+// (trustcore.MaskEchoLines): every key and line, no configured value, because a CI log is often
+// public and the values are adopter identity data (#8360).
 func scanEchoEffectiveConfig(w io.Writer) {
-	for _, l := range scanEffectiveConfig().EffectiveConfigLines() {
+	lines := scanEffectiveConfig().EffectiveConfigLines()
+	if scanMaskValues() {
+		lines = trustcore.MaskEchoLines(lines)
+	}
+	for _, l := range lines {
 		fmt.Fprintln(w, l)
 	}
 }
@@ -1323,7 +1459,7 @@ func scanRosterUnconfiguredError() error {
 	if c.Configured() {
 		return nil
 	}
-	detail := strings.Join(c.Problems, "\n  - ")
+	detail := scanProblemText(c.Problems, "\n  - ")
 	if detail == "" {
 		detail = fmt.Sprintf("%s and %s are unset", scanEnvBlessLogin, scanEnvTrustedLogins)
 	}

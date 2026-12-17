@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -104,7 +105,7 @@ func validID(id string) bool {
 	if !strings.Contains(id, "--") {
 		return false
 	}
-	if strings.ContainsAny(id, " ~^:?*[\\") {
+	if strings.ContainsAny(id, " ~^:?*[\\") || strings.IndexFunc(id, unicode.IsSpace) >= 0 {
 		return false
 	}
 	if strings.Contains(id, "..") || strings.Contains(id, "@{") {
@@ -120,22 +121,57 @@ func validID(id string) bool {
 // script (tools/dispatch-claim.sh) and its REST-minted tags. The grammar is exact: a bash
 // `dispatch-claim.sh show` parses this out of a Go-minted tag, and this tool's reader parses it
 // out of a bash/REST-minted one. Do not reorder or re-space the fields.
-func claimMessage(id, owner, state, branch, note string) string {
+func claimMessage(id, owner, state, branch, note string) (string, error) {
+	// Each field occupies one wire token. Reject structural whitespace at this
+	// sole builder, including direct callers below argument-level validation.
+	for _, field := range []string{id, owner, state, branch} {
+		if strings.IndexFunc(field, unicode.IsSpace) >= 0 {
+			return "", deskkit.Refused("refused: claim fields must contain no whitespace")
+		}
+	}
+
 	msg := "dispatch-claim " + id + " owner=" + owner + " state=" + state + " branch=" + dashIfEmpty(branch)
+	// The writing session's cell marker, so a later advance can tell two cells whose
+	// session names spell the same string apart (sameClaimSession). Absent when unset.
+	if cell := cellMarker(); cell != "" {
+		msg += " cell=" + cell
+	}
 	if note != "" {
 		msg += " note=" + sanitizeNote(note)
 	}
-	return msg
+	if _, present, err := deskkit.DecodeClaimSubject(msg); err != nil || present {
+		return "", deskkit.Refused("refused: legacy claim fields cannot supply subject metadata")
+	}
+	return msg, nil
 }
 
-// fieldOf pulls `key=value` out of a space-separated claim message (bash `field_of`).
+// fieldOf pulls `key=value` out of a space-separated claim message (bash `field_of`). The
+// builder writes every structural field before `note=`, so the scan stops at the note: a field
+// present only inside a holder-written note (a tag from another writer whose note kept its
+// whitespace) is not the claim's and reads as absent (medici-finance/assay#7305).
 func fieldOf(msg, key string) string {
 	for _, tok := range strings.Fields(msg) {
 		if v, ok := strings.CutPrefix(tok, key+"="); ok {
 			return v
 		}
+		if strings.HasPrefix(tok, "note=") {
+			return ""
+		}
 	}
 	return ""
+}
+
+// The note is free text. Keep all structural fields ahead of it.
+func withReviewRun(msg, run string) string {
+	if run == "" {
+		return msg
+	}
+	before, note, found := strings.Cut(msg, " note=")
+	before += " review-run=" + run
+	if found {
+		return before + " note=" + note
+	}
+	return before
 }
 
 // ageMinutes parses the claim's stamped ISO date and returns whole minutes since, mirroring the
@@ -149,20 +185,17 @@ func ageMinutes(iso string) (int, bool) {
 	return int(time.Since(t).Minutes()), true
 }
 
-// sanitizeNote mirrors the bash `tr ' \n' '_ ' | tr -d '\n'`: space -> '_', newline -> ' '.
+// sanitizeNote makes the note ONE word of the claim message: every whitespace rune becomes '_'.
+// The bash `tr ' \n' '_ '` it once mirrored turned a newline into a space and kept a tab, which
+// let a steal reason plant standalone `age=`/`state=` words ahead of the HELD line's own fields
+// (medici-finance/assay#7305). Readers still guard against tags from writers that do not do this.
 func sanitizeNote(note string) string {
-	var b strings.Builder
-	for _, r := range note {
-		switch r {
-		case ' ':
-			b.WriteByte('_')
-		case '\n':
-			b.WriteByte(' ')
-		default:
-			b.WriteRune(r)
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return '_'
 		}
-	}
-	return b.String()
+		return r
+	}, note)
 }
 
 // reportHolder is the DEDUP LOG: a second dispatch attempt must say what it deduplicated
@@ -190,13 +223,20 @@ func dashOrValue(s string) string {
 // --- verbs ------------------------------------------------------------------
 
 // semantic: S-claim
-func cmdAcquire(id, owner, branch string) int {
-	if rc, stop := checkAliases(id, "pre"); stop {
+func cmdAcquire(id, owner, branch, reviewRun string) int {
+	msg, err := claimMessage(id, owner, "claimed", branch, "")
+	if err != nil {
+		errf("%v", err)
+		return exitRefused
+	}
+
+	if rc, stop := checkAliases(id, ""); stop {
 		return rc
 	}
-	switch store.CreateIfAbsent(id, claimMessage(id, owner, "claimed", branch, "")) {
+	msg = withReviewRun(msg, reviewRun)
+	switch store.CreateIfAbsent(id, msg) {
 	case deskkit.ClaimWriteApplied:
-		if rc, stop := checkAliases(id, "post"); stop {
+		if rc, stop := checkAliases(id, msg); stop {
 			return rc
 		}
 		logf("acquired %s (owner=%s state=claimed) — %s/%s", id, owner, refPrefix, id)
@@ -214,6 +254,10 @@ func cmdAcquire(id, owner, branch string) int {
 		return exitUnverifiable
 	case deskkit.ClaimReadUnverifiable:
 		errf("unverifiable: creating %s/%s was rejected and the claim could not be read%s", refPrefix, id, causeSuffix())
+		return exitUnverifiable
+	}
+	if legacySubjectHold(ref.Msg) {
+		errf("unverifiable: selected subject required to reclaim a negotiated claim")
 		return exitUnverifiable
 	}
 	state := fieldOf(ref.Msg, "state")
@@ -234,7 +278,8 @@ func cmdAcquire(id, owner, branch string) int {
 	}
 	if hage >= ttl {
 		logf("stale claim on %s: state=%s age=%dm >= %dm TTL — reclaiming", id, dashOrValue(state), hage, ttl)
-		return cmdSteal(id, owner, fmt.Sprintf("TTL: state=%s age=%dm >= %dm", dashOrValue(state), hage, ttl))
+		reason := fmt.Sprintf("TTL: state=%s age=%dm >= %dm", dashOrValue(state), hage, ttl)
+		return cmdSteal(id, owner, reason, reviewRun, &ref)
 	}
 	reportHolder(id, ref.Msg, ref.Date)
 	logf("  live (age %dm < %dm TTL for state=%s)", hage, ttl, dashOrValue(state))
@@ -242,6 +287,12 @@ func cmdAcquire(id, owner, branch string) int {
 }
 
 func cmdProgress(id, owner, branch string) int {
+	msg, err := claimMessage(id, owner, "dispatched", branch, "")
+	if err != nil {
+		errf("%v", err)
+		return exitRefused
+	}
+
 	ref, status := store.Read(id)
 	switch status {
 	case deskkit.ClaimReadFree:
@@ -251,15 +302,20 @@ func cmdProgress(id, owner, branch string) int {
 		errf("unverifiable: could not read the claim on %s%s", id, causeSuffix())
 		return exitUnverifiable
 	}
-	if holder := fieldOf(ref.Msg, "owner"); holder != "" && holder != owner {
-		errf("refused: %s is held by %s, not %s — only the holder advances its own claim", id, holder, owner)
+	if legacySubjectHold(ref.Msg) {
+		errf("unverifiable: selected subject required to advance a negotiated claim")
+		return exitUnverifiable
+	}
+	if holder := fieldOf(ref.Msg, "owner"); holder != "" && !sameClaimSession(ref.Msg, owner) {
+		errf("refused: %s is held by %s, not %s — only the holder advances its own claim", id, claimHolderText(ref.Msg), owner)
 		return exitRefused
 	}
 	// Advancing a claim is still a claim on the PR: refuse while another spelling is live.
-	if rc, stop := checkAliases(id, "pre"); stop {
+	if rc, stop := checkAliases(id, ""); stop {
 		return rc
 	}
-	switch store.UpdateFrom(id, ref.Version, claimMessage(id, owner, "dispatched", branch, "")) {
+	msg = withReviewRun(msg, fieldOf(ref.Msg, "review-run"))
+	switch store.UpdateFrom(id, ref.Version, msg) {
 	case deskkit.ClaimWriteApplied:
 		logf("progressed %s (state=dispatched branch=%s owner=%s) — TTL now %dm", id, dashIfEmpty(branch), owner, dispatchedTTL())
 		return exitOK
@@ -276,17 +332,29 @@ func cmdProgress(id, owner, branch string) int {
 	}
 }
 
-func cmdRelease(id, repo string) int {
-	outcome, existed := store.Remove(id)
-	switch outcome {
-	case deskkit.ClaimWriteApplied:
-		if existed {
-			logf("released %s", id)
-			writeReleasedRecord(id, repo)
-		} else {
-			logf("released %s (no claim — no-op)", id)
-		}
+func cmdRelease(id, repo, owner string) int {
+	ref, status := store.Read(id)
+	switch status {
+	case deskkit.ClaimReadFree:
+		logf("released %s (no claim — no-op)", id)
 		return exitOK
+	case deskkit.ClaimReadUnverifiable:
+		errf("unverifiable: could not read the claim on %s%s", id, causeSuffix())
+		return exitUnverifiable
+	}
+	holder := fieldOf(ref.Msg, "owner")
+	if owner == "" || owner == "unknown" || !sameClaimSession(ref.Msg, owner) {
+		errf("refused: %s is held by %s; only the identified holder may release it", id, dashOrValue(holder))
+		return exitRefused
+	}
+	switch store.RemoveFrom(id, ref.Version) {
+	case deskkit.ClaimWriteApplied:
+		logf("released %s", id)
+		writeReleasedRecord(id, repo)
+		return exitOK
+	case deskkit.ClaimWriteRejected:
+		errf("refused: %s changed since its owner was read; the current claim was preserved", id)
+		return exitRefused
 	default:
 		errf("unverifiable: could not delete %s/%s%s", refPrefix, id, causeSuffix())
 		return exitUnverifiable
@@ -314,17 +382,29 @@ func writeReleasedRecord(id, repo string) {
 	}
 }
 
-func cmdSteal(id, owner, reason string) int {
+func cmdSteal(id, owner, reason, reviewRun string, expired *deskkit.ClaimStoreRecord) int {
 	if reason == "" {
 		errf("refused: steal requires --reason (a takeover with no recorded reason is a hand-delete)")
 		return exitRefused
 	}
 	// Before anything is read or replaced: a refused steal leaves the existing claim untouched.
-	if rc, stop := checkAliases(id, "pre"); stop {
+	if rc, stop := checkAliases(id, ""); stop {
 		return rc
 	}
-	msg := claimMessage(id, owner, "claimed", "", reason)
-	ref, status := store.Read(id)
+	msg, err := claimMessage(id, owner, "claimed", "", reason)
+	if err != nil {
+		errf("%v", err)
+		return exitRefused
+	}
+	msg = withReviewRun(msg, reviewRun)
+	var ref deskkit.ClaimStoreRecord
+	status := deskkit.ClaimReadHeld
+	if expired != nil {
+		// Only the observed revision passed the TTL check. A later renewal must win.
+		ref = *expired
+	} else {
+		ref, status = store.Read(id)
+	}
 	switch status {
 	case deskkit.ClaimReadUnverifiable:
 		errf("unverifiable: could not read %s before stealing it%s", id, causeSuffix())
@@ -334,7 +414,7 @@ func cmdSteal(id, owner, reason string) int {
 		// CAS losing, reported as "re-claimed during the steal".
 		switch store.CreateIfAbsent(id, msg) {
 		case deskkit.ClaimWriteApplied:
-			if rc, stop := checkAliases(id, "post"); stop {
+			if rc, stop := checkAliases(id, msg); stop {
 				return rc
 			}
 			logf("stole %s (owner=%s reason=%s)", id, owner, reason)
@@ -347,12 +427,16 @@ func cmdSteal(id, owner, reason string) int {
 			return exitUnverifiable
 		}
 	}
+	if legacySubjectHold(ref.Msg) {
+		errf("unverifiable: selected subject required to replace a negotiated claim")
+		return exitUnverifiable
+	}
 	// Held: replace the current tag with an explicit-old CAS update. A stale old means another
 	// desk moved it first — the steal loses cleanly rather than clobbering (closing the
 	// old DELETE-then-POST race window).
 	switch store.UpdateFrom(id, ref.Version, msg) {
 	case deskkit.ClaimWriteApplied:
-		if rc, stop := checkAliases(id, "post"); stop {
+		if rc, stop := checkAliases(id, msg); stop {
 			return rc
 		}
 		logf("stole %s (owner=%s reason=%s)", id, owner, reason)
@@ -456,4 +540,53 @@ func cmdList() int {
 			listed, blind, exitPartial)
 		return exitPartial
 	}
+}
+
+// cellMarker is the advancing (or acquiring) session's own cell marker (ASSAY_CELL), or "" when
+// unset or not a single wire token.
+func cellMarker() string { return deskkit.CellMarker() }
+
+// sameClaimSession reports whether owner may act as the holder of the claim msg.
+//
+//   - A claim that recorded a cell marker is not the holder's when the acting session carries
+//     a DIFFERENT marker, even when the owner strings match exactly. That separates cell `acme`
+//     from cell `acme-pr`, whose review sessions can spell the same string across the
+//     review-desk rename. An acting shell with no marker (an operator shell outside any cell)
+//     is not a colliding cell: it may act on an exact owner match, never through the fold.
+//   - An unmarked claim under the retired review name (`*-pr-review`) is not the holder's when
+//     the acting session's marker C does not spell that holder as `C-pr-review`: cell `acme-pr`
+//     never advances cell `acme`'s unmarked `acme-pr-review` claim.
+//   - The owner strings match exactly, or
+//   - the review-desk rename: with ASSAY_CELL=C, a holder `C-pr-review` is the same session as
+//     owner `C-review`. The equivalence is bound to the acting session's own marker, never to
+//     the shape of the strings, and nothing else folds (no stamped form, no other role).
+func sameClaimSession(msg, owner string) bool {
+	holder := fieldOf(msg, "owner")
+	cell := cellMarker()
+	recorded := fieldOf(msg, "cell")
+	if recorded != "" && cell != "" && recorded != cell {
+		return false
+	}
+	// An unmarked claim held under the retired review name was written before cell markers
+	// existed; it is cell C's only when the holder is C's own retired name. Without this, the
+	// renamed session of a cell whose name extends another's (`acme-pr` + `-review`) would match
+	// that other cell's legacy holder (`acme` + `-pr-review`) string for string. The same holds
+	// for every session shape the retired name took (`-codex`, the stamped house form), so the
+	// check reads the `-pr-review` mark anywhere in the holder, not only as its suffix.
+	if recorded == "" && cell != "" && deskkit.ForeignRetiredReviewSession(holder, cell) {
+		return false
+	}
+	if holder == owner {
+		return true
+	}
+	return cell != "" && holder == cell+"-pr-review" && owner == cell+"-review"
+}
+
+// claimHolderText names the holder in a refusal, with its recorded cell marker when it has one.
+func claimHolderText(msg string) string {
+	h := dashOrValue(fieldOf(msg, "owner"))
+	if c := fieldOf(msg, "cell"); c != "" {
+		return h + " (cell " + c + ")"
+	}
+	return h
 }

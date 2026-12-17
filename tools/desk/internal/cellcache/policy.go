@@ -50,6 +50,26 @@ type Policy struct {
 	// exports no GOFLAGS, so a consumer launched by an older cellctl still
 	// matches its own policy.
 	GoFlags string `json:"goflags,omitempty"`
+	// MeasurementMaxAge, in seconds, is a freshness bound a launch owner may
+	// ask for: bounded launch preparation and enrollment refuse a recorded
+	// measurement older than it (reclaimable, one clean clears it). Zero, the
+	// default, asks for none: a measurement whose only defect is age admits
+	// and is reported stale with its age. omitempty keeps a policy that never
+	// set it serialized byte-identically to one written before it existed.
+	MeasurementMaxAge int64 `json:"measurement_max_age_seconds,omitempty"`
+	// GoTmp exports GOTMPDIR=<root>/tmp, so the work directories cmd/go
+	// creates for every build ("go-build*") land under the managed root, where
+	// maintenance removes the ones a killed build left behind (sweepTmp).
+	// Resolve sets it. False is a policy serialized before the field existed:
+	// omitempty keeps it byte-identical and Env then exports no GOTMPDIR, so a
+	// consumer launched by an older cellctl still matches its own policy.
+	GoTmp bool `json:"gotmpdir,omitempty"`
+}
+
+// MeasurementBound is the freshness bound the policy asks bounded launch
+// admission for, or zero for none.
+func (p Policy) MeasurementBound() time.Duration {
+	return time.Duration(p.MeasurementMaxAge) * time.Second
 }
 
 // TrimpathFlag is the flag a managed cache's consumers build with by default.
@@ -181,6 +201,7 @@ func Resolve(cell string, get func(string) string) (*Policy, error) {
 		}
 		p.TrimMinAge = int64(d / time.Second)
 	}
+	p.GoTmp = true
 	switch get("CELL_GO_TRIMPATH") {
 	case "", "on":
 		p.GoFlags = TrimpathFlag
@@ -217,11 +238,17 @@ func (p Policy) Validate() error {
 	if p.TrimMinAge != 0 && (p.TrimMinAge < int64(MinTrimMinAge/time.Second) || p.TrimMinAge > int64(math.MaxInt64/int64(time.Second))) {
 		return fmt.Errorf("cache trim safety floor must be at least %s", MinTrimMinAge)
 	}
+	if p.MeasurementMaxAge < 0 || p.MeasurementMaxAge > int64(math.MaxInt64/int64(time.Second)) {
+		return fmt.Errorf("cache measurement freshness bound must be a nonnegative number of seconds")
+	}
 	return validatePath(p.Root)
 }
 func (p Policy) Env() []string {
 	b, _ := json.Marshal(p)
 	env := []string{EnvPolicy + "=" + string(b), "GOCACHE=" + filepath.Join(p.Root, "build"), "GOMODCACHE=" + filepath.Join(p.Root, "mod"), "GOPATH=" + filepath.Join(p.Root, "gopath")}
+	if p.GoTmp {
+		env = append(env, "GOTMPDIR="+filepath.Join(p.Root, tmpDir))
+	}
 	if p.GoFlags != "" {
 		env = append(env, "GOFLAGS="+p.GoFlags)
 	}
@@ -283,5 +310,11 @@ func FromEnv(env []string) (*Policy, error) {
 type Deferred struct{ Report Report }
 
 func (d *Deferred) Error() string {
-	return fmt.Sprintf("storage-deferred: %s; inspect cellctl cache <cell> status; free space or wait for consumers, then retry the same item (nothing claimed)", d.Report.Reason)
+	// A reason that carries a headroom remedy already says what can work; the
+	// generic advice after it would contradict it.
+	advice := "; free space or wait for consumers"
+	if s := d.Report.LaunchShortfall; s != nil && strings.Contains(d.Report.Reason, s.Remedy) {
+		advice = ""
+	}
+	return fmt.Sprintf("storage-deferred: %s; inspect cellctl cache <cell> status%s, then retry the same item (nothing claimed)", d.Report.Reason, advice)
 }

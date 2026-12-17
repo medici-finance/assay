@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,11 +21,15 @@ type scratchLaunch struct {
 	store *cellscratch.Store
 	run   *cellscratch.Run
 	tail  *cellscratch.Tail
+	// ackOnClose acknowledges the task when its session exits 0, so the next sweep
+	// reclaims its workspace instead of waiting out the handoff grace. Off with
+	// CELL_SCRATCH_ACK_ON_CLOSE=off.
+	ackOnClose bool
 }
 
 func (c *Cell) beginScratch(role string, env []string) (*scratchLaunch, []string, error) {
 	began := time.Now()
-	if _, err := c.prepareLaunch(); err != nil {
+	if _, err := c.launchPrepareLaunch(); err != nil {
 		return nil, env, err
 	}
 	value := func(key string) string {
@@ -47,6 +52,10 @@ func (c *Cell) beginScratch(role string, env []string) (*scratchLaunch, []string
 	if err != nil {
 		return nil, env, err
 	}
+	ackOnClose, err := c.scratchAckOnClose()
+	if err != nil {
+		return nil, env, err
+	}
 	s, err := cellscratch.Open(filepath.Join(c.Dir, "run", "scratch"))
 	if err != nil {
 		return nil, env, err
@@ -60,17 +69,24 @@ func (c *Cell) beginScratch(role string, env []string) (*scratchLaunch, []string
 		return nil, env, err
 	}
 	cellsRoot, cellName := c.reenter()
-	for k, v := range map[string]string{"TMPDIR": r.Work(), "TMP": r.Work(), "TEMP": r.Work(), "ASSAY_SCRATCH_ID": r.Record.ID, "ASSAY_SCRATCH_ROOT": s.Path, "ASSAY_SCRATCH_CELL": cellName, "CELLS_ROOT": cellsRoot} {
+	env = taskTempEnv(env, r.Work())
+	for k, v := range map[string]string{"ASSAY_SCRATCH_ID": r.Record.ID, "ASSAY_SCRATCH_ROOT": s.Path, "ASSAY_SCRATCH_CELL": cellName, "CELLS_ROOT": cellsRoot} {
 		env = envSet(env, k, v)
 	}
-	return &scratchLaunch{s, r, r.Tail()}, env, nil
+	return &scratchLaunch{store: s, run: r, tail: r.Tail(), ackOnClose: ackOnClose}, env, nil
 }
 func (s *scratchLaunch) finish(result *cellcadence.Result) {
 	code := result.ExitCode
 	if code == 0 && result.Err != nil {
 		code = 1
 	} // malformed completion remains a diagnostic failure
-	err := s.run.Finish(code, !result.Uncertain && s.tail.Err() == nil)
+	var err error
+	if code == 0 && s.ackOnClose {
+		// Acknowledged before Finish, so the record finishes complete. A failed
+		// session is not acknowledged; its workspace waits out the handoff grace.
+		err = s.store.Acknowledge(s.run.Record.ID, scratchCloseReceipt(s.run.Record), false)
+	}
+	err = errors.Join(err, s.run.Finish(code, !result.Uncertain && s.tail.Err() == nil))
 	err = errors.Join(err, s.run.Close())
 	err = errors.Join(err, s.store.Close())
 	if err != nil {
@@ -79,8 +95,30 @@ func (s *scratchLaunch) finish(result *cellcadence.Result) {
 	}
 }
 
+// taskTempKeys are every temp-root variable a managed task points at its work
+// dir. taskTempEnv is the one place a task environment gets them, so a launch
+// site cannot set TMPDIR and leave a harness's own root under the system temp dir.
+var taskTempKeys = []string{"TMPDIR", "TMP", "TEMP", harnessTempRootKey}
+
+func taskTempEnv(env []string, work string) []string {
+	for _, k := range taskTempKeys {
+		env = envSet(env, k, work)
+	}
+	return env
+}
+
+// harnessTempRootKey is the claude harness's documented temp-root override
+// (code.claude.com/docs/en/env-vars, CLAUDE_CODE_TMPDIR). Codex's configuration
+// reference documents no temp-root override; it names $TMPDIR as the temp
+// location, which the launch already sets. Its state stays under CODEX_HOME.
+// On macOS the claude root defaults to /tmp and ignores TMPDIR, so without the
+// key the harness's per-session scratch lands outside every task record (#7274).
+const harnessTempRootKey = "CLAUDE_CODE_TMPDIR"
+
 // Append overrides after the original command environment and before the prompt:
 // Codex commands must inherit the SAME scratch owner as the harness process.
+// The claude temp root crosses too, so a claude run started from a Codex command
+// keeps its session scratch inside the same task.
 func scratchArgv(harness string, args, env []string) []string {
 	if harness != "codex" || len(args) == 0 {
 		return args
@@ -88,12 +126,34 @@ func scratchArgv(harness string, args, env []string) []string {
 	out := append([]string{}, args[:len(args)-1]...)
 	for _, kv := range env {
 		k, v, ok := strings.Cut(kv, "=")
-		if ok && (strings.HasPrefix(k, "ASSAY_SCRATCH_") || k == "TMPDIR" || k == "TMP" || k == "TEMP" || k == "CELLS_ROOT" || k == "ASSAY_SOURCE_REVISION") {
+		if ok && (strings.HasPrefix(k, "ASSAY_SCRATCH_") || slices.Contains(taskTempKeys, k) || k == "CELLS_ROOT" || k == "ASSAY_SOURCE_REVISION") {
 			b, _ := json.Marshal(v)
 			out = append(out, "-c", "shell_environment_policy.set."+k+"="+string(b))
 		}
 	}
 	return append(out, args[len(args)-1])
+}
+
+// scratchCloseReceipt is the receipt a clean session exit records when the cell
+// acknowledges on close. It names the session, not an evidence destination: the
+// cell's policy is that a verify or worker pass can be re-run.
+func scratchCloseReceipt(r cellscratch.Record) string {
+	return fmt.Sprintf("acknowledged on close: session %s (%s) exited 0; CELL_SCRATCH_ACK_ON_CLOSE", r.Session, r.Task)
+}
+
+// scratchAckOnClose reads CELL_SCRATCH_ACK_ON_CLOSE: on (the default) or off.
+func (c *Cell) scratchAckOnClose() (bool, error) {
+	if c.Env == nil {
+		return true, nil
+	}
+	switch raw := c.Env.Get("CELL_SCRATCH_ACK_ON_CLOSE"); raw {
+	case "", "on":
+		return true, nil
+	case "off":
+		return false, nil
+	default:
+		return false, fmt.Errorf("CELL_SCRATCH_ACK_ON_CLOSE must be on or off, not %q", raw)
+	}
 }
 
 // scratchPolicy reads existing cell.env settings; there is no second config file.
