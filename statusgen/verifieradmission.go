@@ -18,10 +18,12 @@ import (
 // reader, never duplicates forge custody or accepts a caller-supplied receipt.
 // It returns the attestation line, the brief to read and, for a version-2
 // (cross-repository) receipt, the admitted deliverable home the rows must run
-// in; a version-1 or unadmitted run returns no home.
-func verifierAdmission(root, brief string) (string, string, string, string, error) {
+// in; a version-1 or unadmitted run returns no home. The last value is the
+// admission receipt itself, from which a cross-repository acceptance plan
+// takes its binding (transitioncrossrepo.go); nil for an unadmitted run.
+func verifierAdmission(root, brief string) (string, string, string, string, []byte, error) {
 	if !verifierAdmissionMarked(root) {
-		return "", brief, "", "", nil
+		return "", brief, "", "", nil, nil
 	}
 	out, err := exec.Command("deskdispatch", "--check-verifier", "--root", root, "--brief", brief).Output()
 	if err != nil {
@@ -29,17 +31,17 @@ func verifierAdmission(root, brief string) (string, string, string, string, erro
 		if exit, ok := err.(*exec.ExitError); ok {
 			detail = strings.TrimSpace(string(exit.Stderr))
 		}
-		return "", "", "", "", fmt.Errorf("pre-work verifier admission failed; no Verify rows executed: %w: %s", err, detail)
+		return "", "", "", "", nil, fmt.Errorf("pre-work verifier admission failed; no Verify rows executed: %w: %s", err, detail)
 	}
 	line, path, home, err := verifierAdmissionReceipt(out, brief)
 	if err != nil {
-		return "", "", "", "", err
+		return "", "", "", "", nil, err
 	}
 	npm, err := verifierNpmStagingLine(out)
 	if err != nil {
-		return "", "", "", "", err
+		return "", "", "", "", nil, err
 	}
-	return line, path, home, npm, nil
+	return line, path, home, npm, out, nil
 }
 
 // npmStagingPrefix opens the witness line an admitted run with an npm staging
@@ -184,7 +186,8 @@ func sameDirectory(a, b string) bool {
 // of the stored login) and the GITHUB_* token variables (admittedRowForgeToken).
 // An inherited row-read socket variable is removed as well: the run names its
 // own socket after this function, and no other. The caller gives each row a
-// fresh, empty HOME and TMPDIR of its own (admittedRowDirs, withRowVars). This
+// fresh HOME and TMPDIR of its own, the HOME holding only the run's keys-only
+// roster copy when it has one (admittedRowDirs, admittedRowRoster). This
 // function only builds the rows' copy. A row reads
 // forge state through the run's own read-only lanes: statusgen rowread, which
 // the run answers from its own process (rowreadbroker.go), or the run's
@@ -545,9 +548,9 @@ func admittedRowScrubbedRefs(command string, env []string) []string {
 // earlier row of the same run left behind. It returns that directory, which
 // the caller removes when the row ends, and the two variables to set.
 //
-// With roster (a container run whose receipt carries the open step's roster
-// copy, rostercopy.go) the fresh HOME also holds that copy as its config-home
-// roster, and nothing else.
+// With roster (admittedRowRoster: a container run's receipted copy, or a host
+// run's keys-only copy of the host roster, rostercopy.go) the fresh HOME also
+// holds that copy as its config-home roster, and nothing else.
 func admittedRowDirs(scratch string, roster []byte) (string, []string, error) {
 	dir, err := os.MkdirTemp(scratch, "row-")
 	if err != nil {
@@ -604,9 +607,18 @@ type rowDeclaredInputs struct {
 	unset []string
 }
 
-// The origins a declared value can have. This brief adds back inherited
-// values only; verifyrun-services/03 adds the generated one.
-const rowOriginInherited = "inherited"
+// The origins a declared value can have: inherited from the run's invoking
+// environment (verifyrun-services/02), or generated for the row by the
+// disposable-PostgreSQL lane (verifyrun-services/03).
+const (
+	rowOriginInherited = "inherited"
+	rowOriginGenerated = "generated"
+)
+
+// rowSecret is a value the row never receives under a name of its own but
+// that its redaction set must still cover (the lane's passwords), with the
+// label its placeholder names.
+type rowSecret struct{ label, value string }
 
 // rowRedactMinLen is the shortest value the redaction set takes. A shorter
 // literal matches ordinary text (a digit, a word), so replacing it would
@@ -639,8 +651,18 @@ func admittedRowDeclaredAddBack(name string) bool {
 // it is not containment (docs/verify-row-strength.md, "What an admitted row
 // can reach").
 func admittedRowDeclaredInputs(declared, inherited []string) (rowDeclaredInputs, string) {
+	return admittedRowDeclaredInputsWith(declared, inherited, nil, nil)
+}
+
+// admittedRowDeclaredInputsWith is admittedRowDeclaredInputs for a row the
+// disposable-PostgreSQL lane serves (verifyrun-services/03). A declared name
+// generated holds (NAME=value) receives the generated value with origin
+// `generated`, and its inherited value, if any, is never read. Each of
+// secrets joins the redaction set under its own label, with the same checks
+// as a received value.
+func admittedRowDeclaredInputsWith(declared, inherited, generated []string, secrets []rowSecret) (rowDeclaredInputs, string) {
 	var in rowDeclaredInputs
-	var names, values []string
+	var names, values, origins []string
 	for _, name := range declared {
 		if !admittedRowDeclaredAddBack(name) {
 			continue
@@ -648,20 +670,29 @@ func admittedRowDeclaredInputs(declared, inherited []string) (rowDeclaredInputs,
 		if slices.Contains(names, name) || slices.Contains(in.unset, name) {
 			return rowDeclaredInputs{}, "the row's service tag declares " + name + " twice, so its origin record cannot be built"
 		}
+		origin, source := rowOriginGenerated, generated
+		if !slices.ContainsFunc(generated, func(kv string) bool { return strings.HasPrefix(kv, name+"=") }) {
+			origin, source = rowOriginInherited, inherited
+		}
 		var found []string
-		for _, kv := range inherited {
+		for _, kv := range source {
 			if k, v, _ := strings.Cut(kv, "="); k == name {
 				found = append(found, v)
 			}
 		}
 		if len(found) > 1 {
-			return rowDeclaredInputs{}, "the inherited environment carries " + name + " more than once, so the origin record cannot say which value the row received"
+			return rowDeclaredInputs{}, "the " + origin + " environment carries " + name + " more than once, so the origin record cannot say which value the row received"
 		}
 		if len(found) == 0 || found[0] == "" {
 			in.unset = append(in.unset, name)
 			continue
 		}
-		names, values = append(names, name), append(values, found[0])
+		names, values, origins = append(names, name), append(values, found[0]), append(origins, origin)
+	}
+	// Each secret is redacted like a received value, under its label.
+	placeholders := slices.Clone(names)
+	for _, sec := range secrets {
+		placeholders, values = append(placeholders, sec.label), append(values, sec.value)
 	}
 	// (1) The redaction set, longest value first, so a value that contains
 	// another is replaced whole.
@@ -674,19 +705,19 @@ func admittedRowDeclaredInputs(declared, inherited []string) (rowDeclaredInputs,
 	for _, i := range order {
 		v := values[i]
 		if len(v) < rowRedactMinLen {
-			return rowDeclaredInputs{}, "the value of " + names[i] + " is shorter than " + strconv.Itoa(rowRedactMinLen) + " bytes, so the row's redaction set cannot be built"
+			return rowDeclaredInputs{}, "the value of " + placeholders[i] + " is shorter than " + strconv.Itoa(rowRedactMinLen) + " bytes, so the row's redaction set cannot be built"
 		}
-		if strings.Contains(rowRedactPlaceholder(names[i]), v) {
-			return rowDeclaredInputs{}, "the value of " + names[i] + " appears in its own redaction placeholder, so the row's redaction set cannot be built"
+		if strings.Contains(rowRedactPlaceholder(placeholders[i]), v) {
+			return rowDeclaredInputs{}, "the value of " + placeholders[i] + " appears in its own redaction placeholder, so the row's redaction set cannot be built"
 		}
-		pairs = append(pairs, v, rowRedactPlaceholder(names[i]))
+		pairs = append(pairs, v, rowRedactPlaceholder(placeholders[i]))
 	}
 	if len(pairs) > 0 {
 		in.redact = strings.NewReplacer(pairs...)
 	}
 	// (2) The origin record: one entry per received name.
-	for _, name := range names {
-		in.origins = append(in.origins, name+"="+rowOriginInherited)
+	for i, name := range names {
+		in.origins = append(in.origins, name+"="+origins[i])
 	}
 	// (3) The add-back, only for what (1) and (2) cover.
 	for i, name := range names {

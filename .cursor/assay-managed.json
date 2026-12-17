@@ -1,7 +1,8 @@
 {
   "schema": 1,
-  "version": "1.0.102",
+  "version": "1.0.104",
   "files": {
+    ".cursor/references/agent-change-evaluation.md": "817a32a4808268b95ca0d51e47093f769bc629a8eaa1e980d4fca67d48474dfe",
     ".cursor/references/claude-code.md": "63cd8043647d68f47d8c51ce214e63ee1f5168fe96db5b177312e15470ee4232",
     ".cursor/references/codex.md": "15c0587edc4855bbc31a936914118204f510c4b34cdc681b0079e1c3f3838bc2",
     ".cursor/references/consumer-handoff.md": "70e89b18423c74b15ea775a8e3e1b23584578ef3bc5239376950b089f83772a7",
@@ -16,14 +17,14 @@
     ".cursor/references/milestone-authoring.md": "a115b13658f2ecb4ee995378c5349b8b3f98f61ae788ec2b39e20d4c79dc1cf1",
     ".cursor/references/standing-note.md": "f08c7aa81ecb6b4a73b89e587a273c984dacaa5aa965d4447e21963e90197654",
     ".cursor/references/tick-contract.md": "8b7fcdae2657afa49eb996ba7ab0e7e68c33bf51fbe35df2bb17fa20669736a2",
-    ".cursor/rules/assay.mdc": "035a22886db3027aa230b906ac0e769511c1c72ccccbff90e7c8fe747940b92f",
+    ".cursor/rules/assay.mdc": "fe75dbc8fb46caa4099a503b0a447c887a51989743b3725cef812dfb98fb6348",
     ".cursor/skills/adopt/SKILL.md": "e741da3638da505916ba67c91d4b9c40c935daf846696439cec2d0a3c4f634bf",
     ".cursor/skills/article-craft/SKILL.md": "bdf878bc649f477478a6d6def8e2d24b9665c907e85cc91daaf96f67541f6346",
     ".cursor/skills/article-craft/references/editorial-calibration.md": "427332c31e29a73f2b10ad50b5f87dab868787eeeac8f625179396c5d7cd193f",
     ".cursor/skills/article-craft/references/genres.md": "ee92e267fed72fdc2d6a1721db4e3be2d803d5bdd3c8d155093751b6dd67fe0c",
     ".cursor/skills/ask-decision/SKILL.md": "d4c001713b3572c310f49a2eb7e5151a7bd148c914a58f15a9c8b6035e305b48",
-    ".cursor/skills/author-brief/SKILL.md": "f51f4a49236ad113738fdbfbdb8bbdb9f3ae1b823799618211c4ca58d4f90c93",
-    ".cursor/skills/author-spec/SKILL.md": "73fdbe7695e9eb83fe0b2aaeffb5dc4a66389a594909ebf9ecc13bbfcbe38f90",
+    ".cursor/skills/author-brief/SKILL.md": "2a10788ce3c8c65f8b1b7c2fbfbc1342bb6bb0bd0cb46602823774fd96387aec",
+    ".cursor/skills/author-spec/SKILL.md": "cc659dd09459aec976b89bca2516686cf2a2b6690b5bd66e33787a37e61a7662",
     ".cursor/skills/author-spec/references/quality-requirements.md": "b89b1d814fa8737f73273c964cf94a772321e4006161a8e0422f54c1acb2901b",
     ".cursor/skills/author-spec/references/review-prompts.md": "3b75799a47769ad8d469880aaf97b5b69c9e3bfc0ce400e36052b598873a06a6",
     ".cursor/skills/cut-release/SKILL.md": "2df521c7f987b39290e0ac005dcc80137b644aed8e03b42ff3c681b99bfe46fb",
@@ -50,9 +51,9 @@
     ".cursor/skills/trace-path-to-live/references/progress.md": "3802a1f2750f6c2141c818c640078ff921c04c0b441adb2ed364836739cf16a4",
     ".cursor/skills/trace-path-to-live/references/report.md": "b7df61b93c53d83c067f6b9efe8f4a0b3e94db7f143dad749ae54ea4eee8c69c",
     ".cursor/skills/upgrade-assay/SKILL.md": "8db8b91be4168d78ef7418d54a8465baa71233b5d56b42193208b00850172d6c",
-    ".cursor/skills/verify-desk/SKILL.md": "eeb9f29505804217a388b8e458afceb4b784e96ba97651d8cce41c78ba12e40a",
+    ".cursor/skills/verify-desk/SKILL.md": "8f6af9a44297cf659cf8aa911e05c18cbf56e348f7799211654f93657d5f78f4",
     ".cursor/skills/worker-desk/SKILL.md": "afa2772f3e1fe471f2ebfdb3aefd8f8fa6f8830329b73a06d69b3efe50fe0c66",
     ".cursor/skills/worker-desk/references/dispatch-runbook.md": "d963d6d60b67b4f0c73b0ded4fd4cddb27e16b98979372dafa925ff30d76978e"
   },
-  "bindingsSha256": "420964996f3b76309a5721d691d02d232ac9c48e70081ec6259b3664efaeefae"
+  "bindingsSha256": "241589ca2f21b18f4c396adc0c9989f61ebb89dade94e8affc964fec2727771c"
 }

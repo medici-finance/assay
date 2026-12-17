@@ -255,7 +255,7 @@ nothing measured.
     |---|---|
     | `pass` | the row ran and satisfied every constraint readable from its Expect cell |
     | `fail` | the row ran and contradicted one |
-    | `could-not-run` | **no verdict was produced** — command not found or not executable, an unsubstituted `<placeholder>`, a timeout, a row whose Expect declares a numeric floor the output carries no number to compare against, or a piped row with a count floor whose last stage counted 0 after an upstream stage exited 126 or 127 (an upstream exit of 1 stays `fail`) |
+    | `could-not-run` | **no verdict was produced** — command not found or not executable, an unsubstituted `<placeholder>`, a timeout, a row whose Expect declares a numeric floor the output carries no number to compare against, a piped row with a count floor whose last stage counted 0 after an upstream stage exited 126 or 127 (an upstream exit of 1 stays `fail`), or a command that returned an exit its Expect declares as could-not-check (below) |
 
     `verifyrun --check <path>` re-reads the section and exits **0** (every row witnessed,
     matching and passing), **1** (a witness records a failure), or **2** (a row has no witness,
@@ -280,6 +280,32 @@ nothing measured.
     reports that as exit 1 is recorded `fail`. And a row whose Expect is pure prose is decided
     on its exit status alone — the run says so on that row, and the output hash is what a
     reviewer weighs for the rest. `verifyrun` narrows the unproven set; it does not close it.
+
+    **Declaring a command's own could-not-check exit.** When the command under test has an
+    exit that means "I did not look" (no model logged in, no credential, an offline cache),
+    the Expect cell may name it beside the required exit, in a clause of its own that begins
+    `exit N (could-not-check)`:
+
+    ```text
+    exit 0; exit 4 (could-not-check) when no model is logged in
+    ```
+
+    A run that returns 4 is then `could-not-run` with a note naming the declared exit; a run
+    that returns 0 is judged as before; any other exit is `fail`. The clause is never the
+    required exit, even at the head of the cell, so a declared exit can never pass-count a
+    row. `could not check` and any letter case read the same; prose may follow the marker,
+    but the marker must sit directly after the code, at the head of its clause. The
+    declaration is read only where it is unambiguous:
+
+    - the cell must also name its required exit (a leading or marked `exit N` clause). In a
+      cell with no required exit, the clause declares nothing and the row is decided exactly
+      as before;
+    - a marker on `exit 0`, or on the required exit itself, declares nothing: that code
+      decides the row and cannot also mean the check did not look;
+    - an `exit N` without the marker stays prose, so a run returning it is `fail` — only a
+      declared exit leaves the fail set.
+
+    A declared exit is not prose, so the `exit-in-prose` lint does not list it.
 
 51. **A Verify row whose Expect is a clean repo-wide statusgen lint is credited when `statusgen --lint --acceptance-forge` is clean at the pinned revision, witnessed in the host lane.** Ruling: https://github.com/medici-finance/assay/issues/4823#issuecomment-6725046323
 
@@ -947,8 +973,18 @@ passing run — which is why they are lint rules and not review vigilance.
       Close compares the exact table, descriptor, source, changes and witness
       commands. `deskdispatch --check-verifier` runs only on the dispatch host:
       a different runtime still refuses `environment changed since admission:
-      runtime`; never re-admit inside the runner. `--in-container`, `--check`
-      and cross-repository admission with the record stay refused. Protected
+      runtime`; never re-admit inside the runner. Under
+      cross-repository transition admission (a version-2 binding),
+      cross-repository admission may carry the record on the host and in the
+      bracket: the plan is computed from the tracking
+      checkout, which must be clean at the bound tracking commit and hold the
+      bound brief bytes before and after planning; the approval is read from
+      the binding's tracking repository, and an `origin` naming another
+      repository refuses before any forge read; the rows run in the deliverable
+      home at the bound source. The receipt's acceptance member also carries the
+      tracking commit and brief digest, each equal to the binding's.
+      `--in-container` and `--check` with the record still refuse, and so does
+      `--fail-first` under cross-repository admission. Protected
       container execution needs explicit `--root` and refuses `--fail-first`,
       whose baseline history is outside this plan. Credit is unchanged (`credit=credited` only); a digest match alone grants none.
     - `check` — deterministic but ENV-BOUND (a live PEM, a real queue, a tool on

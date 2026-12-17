@@ -24,6 +24,9 @@ func crossFFFixture(t *testing.T) (containerFixture, string, string, string, str
 	t.Helper()
 	fx, tracking := newCrossRepoFixture(t)
 	putFile(t, fx.brief, crossFFBody)
+	// The tracking checkout stays clean at its tracking source, as the open
+	// step requires of a cross-repository run.
+	runGit(t, tracking, "commit", "-q", "-am", "fail-first brief")
 	older := gitOutT(t, fx.home, "rev-parse", "HEAD")
 	putFile(t, filepath.Join(fx.home, "pre.txt"), "pre\n")
 	runGit(t, fx.home, "add", "pre.txt")

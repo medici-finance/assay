@@ -4082,7 +4082,7 @@ A pinned install is the only supported way to run desk tools. When a fix has mer
 tool locally, for a few days, without touching the pinned install or the release path:
 
 ```bash
-cellctl hotfix install deskboard --source <40-hex sha> --dry-run   # no sudo: only decides the source rule
+cellctl hotfix install deskboard --source <40-hex sha> --dry-run   # no sudo (refused as root): source rule + full eligibility diff vs the pin; no build
 sudo cellctl hotfix install deskboard --source <40-hex sha> [--ttl 72h] [--ack "<why>"]
 cellctl hotfix status                                              # each entry and whether it is valid
 sudo cellctl hotfix clear [<tool>...]
@@ -4183,7 +4183,7 @@ one urgent fix, in this order:
 2. **Optional: bridge one machine with the overlay** while the release is cut:
 
    ```bash
-   cellctl hotfix install <tool> --source <40-hex merged sha> --dry-run   # decides the source rule only
+   cellctl hotfix install <tool> --source <40-hex merged sha> --dry-run   # no sudo: source rule + eligibility vs the pin; builds nothing
    sudo cellctl hotfix install <tool> --source <40-hex merged sha>
    ```
 
@@ -5521,6 +5521,12 @@ cut from it, and a draft change (with its merge-hold) is opened under the verifi
 further landings of the same run. A re-run of the same landing does not rewrite the branch; it
 opens the draft if none is open. `--flip-verified`, `--remove-superseded` and a verified outcome
 record need the branch that already holds their Evidence and stay refused on `main`.
+
+A `--dry-run` is never refused by this gate. Where a real run would be refused (no `--root`, or
+`--flip-verified` / `--remove-superseded` on `main`), the dry run prints
+`dry-run: a real run would be refused: …` ahead of its plan and previews the landing on the named
+branch. It writes nothing, and the draft route's backstop still refuses any write naming the
+gated branch. Such a dry run is a preview only, not evidence the real landing would pass.
 
 Two more gates, added after three same-day main-red episodes traced to a `deskevidence`
 landing with no pre-commit check that the landed content was clean:
@@ -7398,6 +7404,8 @@ the worktree all land in `--repo`. The prompt tells the worker to carry the exac
 The flag is refused (exit 5, before anything durable) in each of these cases:
 - `--repo` is missing;
 - no tracking alias is named;
+- a brief key is supplied without an explicit file and `--claim-root` is missing or names
+  the same checkout as `--root`.
 - the brief declares `deliverable_repo`/`homed-in`, since an explicit deliverable is never
   overridden;
 - `--repo` is unregistered;

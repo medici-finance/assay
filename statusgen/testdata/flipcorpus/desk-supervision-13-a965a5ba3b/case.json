@@ -1,0 +1,16 @@
+{
+  "brief": "desk-supervision/13",
+  "path": "docs/streams/desk-supervision/brief-13-worker-operations-vitals.md",
+  "commit": "a965a5ba3b188fb61c4399b7210473491bd9cf81",
+  "sha": "096b1313e3cb",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#6767",
+      "group": 2,
+      "want": "flip",
+      "note": "the Evidence as landed at this commit"
+    }
+  ]
+}

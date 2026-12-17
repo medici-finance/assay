@@ -30,7 +30,12 @@ import (
 // Unsanctioned, a landing that names the dispatched verifier home (--root) takes the draft
 // route and the bare base name is returned. Without --root, or for a shape that needs the
 // branch already holding its Evidence, it is refused here, before any network call.
-func gateMain(branch, root string, needsBranch bool, ac *auditCtx) (string, error) {
+//
+// A --dry-run is previewed, never refused here: it writes nothing, so the gate has nothing to
+// stop, and refusing it hid the plan the operator asked to see. The refusal a real run would
+// meet is printed ahead of the plan, and the run's forge is wrapped by guardBase all the same,
+// so no write naming the gated branch can leave a gated dry run either.
+func gateMain(branch, root string, needsBranch, dryRun bool, ac *auditCtx) (string, error) {
 	bare := strings.TrimPrefix(branch, "refs/heads/")
 	if !humanGated(branch) || os.Getenv("VERIFIER_MAIN_OK") == "1" {
 		return branch, nil
@@ -40,12 +45,19 @@ func gateMain(branch, root string, needsBranch bool, ac *auditCtx) (string, erro
 		"set VERIFIER_MAIN_OK=1 to sanction a main-branch Evidence commit"
 	switch {
 	case needsBranch:
-		return "", deskkit.Refused(refusal + "; this landing shape has no draft route, so run it on the branch that holds its Evidence")
+		refusal += "; this landing shape has no draft route, so run it on the branch that holds its Evidence"
 	case root == "":
-		return "", deskkit.Refused(refusal + ", or pass --root <dispatched verifier home> to land it as a draft change")
+		refusal += ", or pass --root <dispatched verifier home> to land it as a draft change"
+	default:
+		ac.draftRoute = true
+		return bare, nil
 	}
-	ac.draftRoute = true
-	return bare, nil
+	if !dryRun {
+		return "", deskkit.Refused(refusal)
+	}
+	ac.gatedDryRun = true
+	_, _ = fmt.Fprintln(stdout, "dry-run: a real run would be refused: "+refusal)
+	return branch, nil
 }
 
 func humanGated(branch string) bool {
@@ -55,9 +67,9 @@ func humanGated(branch string) bool {
 
 // guardBase is the draft route's backstop, applied where every landing shape obtains its
 // forge: whatever a shape does with the branch it was handed, no write naming a human-gated
-// branch leaves a routed run.
+// branch leaves a routed run, nor a dry run the gate would have refused.
 func (a *auditCtx) guardBase(fg deskkit.Forge) deskkit.Forge {
-	if !a.draftRoute {
+	if !a.draftRoute && !a.gatedDryRun {
 		return fg
 	}
 	return gatedForge{fg}
@@ -67,7 +79,7 @@ type gatedForge struct{ deskkit.Forge }
 
 func (g gatedForge) WriteFile(repo deskkit.ForgeRepo, in deskkit.WriteFileInput) (*deskkit.WriteFileResult, error) {
 	if humanGated(in.Branch) {
-		return nil, deskkit.Refused("refused: this landing is on the draft route, so nothing is written to " +
+		return nil, deskkit.Refused("refused: this landing is on the draft route or a gated dry run, so nothing is written to " +
 			"the human-gated branch " + in.Branch)
 	}
 	return g.Forge.WriteFile(repo, in)
@@ -148,11 +160,18 @@ func landAsDraft(fg deskkit.Forge, fr deskkit.ForgeRepo, repoSlug string, in des
 		resumed = !res.Changed
 	}
 	if resumed {
-		cl, err := fg.ListChanges(fr, deskkit.ChangeStates{Open: true})
-		if err != nil || cl == nil {
+		// Asked by head branch, so an open change older than the recent-changes window is seen.
+		onSide, err := deskkit.ChangesOnBranch(fg, fr, side)
+		if err != nil {
 			return deskkit.Unverifiable("could-not-check: cannot read whether a change is open on "+side, err)
 		}
-		if open := deskkit.SameRepoChangesOnBranch(cl.Changes, side); len(open) > 0 {
+		var open []deskkit.ChangeRef
+		for _, c := range onSide {
+			if strings.EqualFold(c.State, "OPEN") {
+				open = append(open, c)
+			}
+		}
+		if len(open) > 0 {
 			ac.successResult = deskkit.ResultNoop
 			ac.detail = fmt.Sprintf("noop: %s already carries %s and change #%d is open on it", side, target, open[0].Number)
 			_, _ = fmt.Fprintln(stdout, ac.detail)
