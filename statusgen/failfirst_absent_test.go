@@ -128,6 +128,14 @@ func TestFFOrdinaryStaysUnproven(t *testing.T) {
 	}
 	// A row that ran and passed at base stays green: absent never rewrites a
 	// result the base run produced.
+	// A row cmd or pwsh runs is not read by a bash model, so it stays unproven.
+	for _, sh := range []string{"cmd", "pwsh"} {
+		r := []verifyRow{{ID: "1", Command: absentPassRow("TestNew"), Shell: sh, Expect: "exit 0"}}
+		g, err := runFailFirstBase(resolveShellPlan(), sandboxUnshare, root, base, r, map[string]bool{"1": true}, time.Minute, false)
+		if err != nil || g["1"].State == baseAbsent {
+			t.Errorf("a %s row must never be absent; got %+v err=%v", sh, g["1"], err)
+		}
+	}
 	green := []verifyRow{{ID: "1", Command: "true", Expect: "exit 0"}}
 	g, err := runFailFirstBase(resolveShellPlan(), sandboxUnshare, root, base, green, map[string]bool{"1": true}, time.Minute, false)
 	if err != nil || g["1"].State != baseGreen {
@@ -136,13 +144,12 @@ func TestFFOrdinaryStaysUnproven(t *testing.T) {
 }
 
 // TestFFAbsentShape checks the command-shape proof in isolation.
+// regression: #7516
 func TestFFAbsentShape(t *testing.T) {
-	good := []string{
-		absentPassRow("TestNew"),
-		`grep -qF -- 'func TestNew(' a_test.go && (cd sub && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestNew$' ./... > "$out" && grep -F -- '--- PASS: TestNew ' "$out")`,
-		`out=$(mktemp) && go test -run '^TestNew$' . > "$out" && grep -qF -e '--- PASS: TestNew' "$out"`,
-		`out=$(mktemp) && GOTOOLCHAIN=local CGO_ENABLED=0 go test -count 1 -run '^TestNew$' ./sub/... > "$out" && grep -q "$out" -e '--- PASS: TestNew'`,
-	}
+	good := append(absentGoodRows(),
+		strings.Replace(absentPassRow("TestNew"), `-count=1 -v`, `--count=1 -v=true -short -race -failfast -json -timeout 5m -tags x,y -p 1 -parallel=2 -cpu 1,2 -shuffle off -skip '^TestOld$'`, 1),
+		strings.Replace(absentPassRow("TestNew"), `> "$out" 2>&1`, `2>&1 1>"${out}"`, 1),
+	)
 	for _, c := range good {
 		if got := absentPassNames(c); len(got) != 1 || got[0] != "TestNew" {
 			t.Errorf("the PASS-line shape must name TestNew; got %v for %s", got, c)
@@ -189,9 +196,102 @@ func TestFFAbsentShape(t *testing.T) {
 		strings.Replace(absentPassRow("TestNew"), `-count=1`, `-count $n`, 1),
 		strings.Replace(absentPassRow("TestNew"), `grep -F`, `grep -q x "$HOME/f" && grep -F`, 1),
 	)
+	// Review round 2: bash syntax the proof once read as plain text, so bash
+	// ran a command other than the one checked. A `#` comment skips the PASS
+	// grep; a backslash, a brace expansion or $'…' hands go a refused flag;
+	// a flag off the allow-list (-ldflags with -extld, -gcflags) picks a tool.
+	pr := absentPassRow("TestNew")
+	bad = append(bad,
+		strings.Replace(pr, `2>&1 && grep -F`, `2>&1 && grep -q ok "$out" # && grep -F`, 1),
+		strings.Replace(pr, `-count=1`, `-\C=.. -count=1`, 1),
+		strings.Replace(pr, `-count=1`, `-\exec=/bin/echo -count=1`, 1),
+		strings.Replace(pr, `-count=1`, `-\modfile=x.mod -count=1`, 1),
+		strings.Replace(pr, `-count=1`, `-{C=..,v} -count=1`, 1),
+		strings.Replace(pr, `-count=1`, `-$'\x43'=.. -count=1`, 1),
+		strings.Replace(pr, `-count=1`, `'-ldflags=-linkmode=external -extld=/bin/true' -count=1`, 1),
+		strings.Replace(pr, `-count=1`, `-gcflags=all=-N -count=1`, 1),
+		strings.Replace(pr, `-count=1`, `'-C=..' -count=1`, 1),
+		strings.Replace(pr, `-count=1`, `-coverprofile=c.out -count=1`, 1),
+		strings.Replace(pr, `./...`, `./... -args -x`, 1),
+		strings.Replace(pr, `-count=1`, `-count=1 -run`, 1)+` > "$out"`,
+		// Words bash would build differently from the text the proof reads.
+		strings.Replace(pr, `> "$out"`, `> "$out"x`, 1),
+		strings.Replace(pr, `> "$out"`, `> x"$out"`, 1),
+		strings.Replace(pr, `> "$out"`, `> "${out:-x}"`, 1),
+		strings.Replace(pr, `> "$out"`, `> "$(id)"`, 1),
+		strings.Replace(pr, `out=$(mktemp)`, `out=$(mktemp)x`, 1),
+		strings.Replace(pr, `out=$(mktemp)`, `out=$(mktemp -d)`, 1),
+		strings.Replace(pr, `out=$(mktemp)`, `out=$(id)`, 1),
+		strings.Replace(pr, `> "$out"`, `>| "$out"`, 1),
+		strings.Replace(pr, `> "$out" 2>&1`, `&> "$out"`, 1),
+		strings.Replace(pr, `2>&1`, `>&2`, 1),
+		strings.Replace(pr, `2>&1`, `2>&1x`, 1),
+		strings.Replace(pr, `2>&1`, `3>&1`, 1),
+		strings.Replace(pr, `trap 'rm -f "$out"' 0`, `trap "rm -f $out" 0`, 1),
+		strings.Replace(pr, `trap 'rm -f "$out"' 0`, `trap 'rm -f "$out"; id' 0`, 1),
+		strings.Replace(pr, `-run '^TestNew$'`, `-run "^TestNew\$"`, 1),
+		strings.Replace(pr, `-run '^TestNew$'`, `-run ^TestNew$`, 1),
+		strings.Replace(pr, `'--- PASS: TestNew '`, `$'--- PASS: TestNew '`, 1),
+		strings.Replace(pr, `grep -F`, `grep -q x $(mktemp) && grep -F`, 1),
+		strings.Replace(pr, `GOWORK=off`, `GOWORK='off'`, 1),
+		"((cd sub)) && "+pr,
+		"(cd sub) > x && "+pr,
+		pr+"\n",
+		pr+"\ngrep -q x y",
+		"cd ~ && "+pr,
+		"cd sub* && "+pr,
+	)
 	for _, c := range bad {
 		if got := absentPassNames(c); len(got) != 0 {
 			t.Errorf("no PASS-line proof may be read from %s; got %v", c, got)
 		}
+	}
+}
+
+// absentNeverBare is every byte the strict lexer refuses outside quotes: each
+// is shell syntax in some position (an escape, a comment, an expansion, a
+// glob, history, an operator or a redirect) or is reserved to it.
+const absentNeverBare = "\\{}#$~*?[]!|;<%^@`"
+
+// regression: #7516
+//
+// TestFFAbsentPlantedSyntax plants each byte of absentNeverBare at every
+// unquoted position of every accepted row. No single planted byte may leave
+// the row proven: the refusal is a property of the grammar, not a list of
+// shapes already reported.
+func TestFFAbsentPlantedSyntax(t *testing.T) {
+	for _, row := range absentGoodRows() {
+		if len(absentPassNames(row)) != 1 {
+			t.Fatalf("good row not accepted: %s", row)
+		}
+		var q byte
+		for i := 0; i <= len(row); i++ {
+			if q == 0 {
+				for _, c := range []byte(absentNeverBare) {
+					planted := row[:i] + string(c) + row[i:]
+					if got := absentPassNames(planted); len(got) != 0 {
+						t.Errorf("planted %q at %d proved %v: %s", c, i, got, planted)
+					}
+				}
+			}
+			if i < len(row) {
+				switch {
+				case q == 0 && (row[i] == '\'' || row[i] == '"'):
+					q = row[i]
+				case q != 0 && row[i] == q:
+					q = 0
+				}
+			}
+		}
+	}
+}
+
+// absentGoodRows are the rows TestFFAbsentShape accepts.
+func absentGoodRows() []string {
+	return []string{
+		absentPassRow("TestNew"),
+		`grep -qF -- 'func TestNew(' a_test.go && (cd sub && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestNew$' ./... > "$out" && grep -F -- '--- PASS: TestNew ' "$out")`,
+		`out=$(mktemp) && go test -run '^TestNew$' . > "$out" && grep -qF -e '--- PASS: TestNew' "$out"`,
+		`out=$(mktemp) && GOTOOLCHAIN=local CGO_ENABLED=0 go test -count 1 -run '^TestNew$' ./sub/... > "$out" && grep -q "$out" -e '--- PASS: TestNew'`,
 	}
 }

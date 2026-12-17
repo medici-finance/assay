@@ -613,9 +613,9 @@ func runFailFirstBase(plan shellPlan, sandbox, root, base string, rows []verifyR
 	}
 	out := map[string]failFirst{}
 	var sel []verifyRow
-	cmdOf := map[string]string{}
+	cmdOf, shellOf := map[string]string{}, map[string]string{}
 	for _, r := range rows {
-		cmdOf[r.ID] = r.Command
+		cmdOf[r.ID], shellOf[r.ID] = r.Command, r.Shell
 		out[r.ID] = failFirst{State: baseNotSelected, Exit: -1}
 		if risky[r.ID] {
 			sel = append(sel, r)
@@ -659,7 +659,7 @@ func runFailFirstBase(plan shellPlan, sandbox, root, base string, rows []verifyR
 			f.State = baseUnproven
 			// #7516: a row whose pass needs the PASS line of a test the base
 			// tree does not name cannot pass there, whatever stopped it running.
-			if absentAtBase(root, base, cmdOf[w.ID]) {
+			if absentAtBase(root, base, shellOf[w.ID], cmdOf[w.ID]) {
 				f.State = baseAbsent
 			}
 		}
