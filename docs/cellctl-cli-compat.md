@@ -230,6 +230,14 @@ outcome. The low-water mark and trim safety floor are serialized only when set
 away from their defaults. See [managed Go caches](cellctl-go-cache.md). The parity
 test requires every other byte of those reports to stay identical.
 
+The `cache-enabled` fixture also pins `CELL_GO_CACHE_MIN_FREE=0` and
+`CELL_GO_CACHE_BYTES=1048576` in its cell.env, so the reports' `minimum_free_bytes` and
+`budget_bytes` read 0 and 1048576 where the recording read the defaults. That is test
+hermeticity, not a product difference. With the default floor, `cache example clean` reports
+`storage-deferred` (exit 6) on any host with less than 10 GiB free. With the default budget,
+the reports add a `launch_shortfall` on any host with less than the floor plus 2 GiB free.
+Either way the transcript would depend on the runner's disk. The deferral itself is unchanged.
+
 `reset` and `comms init` are additional commands. The contained `comms-reader`
 entrypoint consumes an opaque argv. See [cell maintenance](cellctl-maintenance.md).
 

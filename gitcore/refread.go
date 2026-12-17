@@ -149,7 +149,7 @@ var ErrRemoteScopeUnmerged = errors.New("remote URL could be changed by config t
 // GIT_DIR, GIT_COMMON_DIR or GIT_WORK_TREE is set in the environment. Only the kind of declaration is reported, never a configured value.
 // Worktree-scope pushurl, identity and credential keys do not touch that list.
 func (r *Repo) ScopedRemoteURLs(name string) ([]string, error) {
-	why, err := r.remoteScopeReason(name)
+	why, err := r.remoteScopeReason(name, ordinaryRemote)
 	if err != nil {
 		return nil, fmt.Errorf("gitcore: remote-urls %s: config scope unreadable: %w", name, err)
 	}
@@ -159,10 +159,10 @@ func (r *Repo) ScopedRemoteURLs(name string) ([]string, error) {
 	return r.RemoteURLs(name)
 }
 
-func (r *Repo) remoteScopeReason(name string) (string, error) {
+func (r *Repo) remoteScopeReason(name string, reader remoteReader) (string, error) {
 	// Command-priority config and repository-location variables are read by native git
-	// and by no file this reader opens; the origin snapshot owner refuses the same set.
-	if OriginConfigInjected() {
+	// and by no file this reader opens. Only the claim transport can qualify its exact HTTPS settings.
+	if OriginConfigInjected() && (reader != claimOrigin || !pairedClaimTransport()) {
 		return "command-priority config (GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS or GIT_CONFIG) is set", nil
 	}
 	for _, v := range []string{"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"} {
@@ -208,13 +208,17 @@ func worktreeURLReason(name string) string {
 // applied as for any fetch URL; pinned is "" when worktree scope sets no URL. Whether
 // the pinned URL may stand for the repository-local one is the caller's decision.
 func (r *Repo) PinnedRemoteURLs(name string) (local []string, pinned string, err error) {
+	return r.pinnedRemoteURLs(name, ordinaryRemote)
+}
+
+func (r *Repo) pinnedRemoteURLs(name string, reader remoteReader) (local []string, pinned string, err error) {
 	unreadable := func(err error) error {
 		return fmt.Errorf("gitcore: remote-urls %s: config scope unreadable: %w", name, err)
 	}
 	refuse := func(why string) error {
 		return fmt.Errorf("gitcore: remote-urls %s: %w: %s", name, ErrRemoteScopeUnmerged, why)
 	}
-	why, err := r.remoteScopeReason(name)
+	why, err := r.remoteScopeReason(name, reader)
 	if err != nil {
 		return nil, "", unreadable(err)
 	}

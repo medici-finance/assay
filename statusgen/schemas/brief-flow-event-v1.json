@@ -8,7 +8,7 @@
   "required": ["schema"],
   "if": {
     "required": ["record"],
-    "properties": { "record": { "enum": ["wait", "human_intervention"] } }
+    "properties": { "record": { "enum": ["wait", "human_intervention", "membership"] } }
   },
   "then": {
     "not": { "required": ["milestone"] },
@@ -17,7 +17,13 @@
       "required": ["schema", "record", "fact_id", "brief_uuid", "wait", "received_at", "coverage"]
     },
     "else": {
-      "required": ["schema", "record", "act_id", "category", "taxonomy", "initiator_role", "executor_role", "outcome", "occurred_at"]
+      "if": { "properties": { "record": { "const": "membership" } } },
+      "then": {
+        "required": ["schema", "record", "fact_id", "delivery_ref", "membership", "occurred_at", "received_at", "coverage"]
+      },
+      "else": {
+        "required": ["schema", "record", "act_id", "category", "taxonomy", "initiator_role", "executor_role", "outcome", "occurred_at"]
+      }
     }
   },
   "else": {
@@ -36,9 +42,42 @@
   },
   "properties": {
     "record": {
-      "description": "The record kind (spec §14). Absent or `fact` is a milestone fact, exactly as before this member existed. `wait` is a qualified wait receipt (§15) and `human_intervention` is one evidenced human act (§16). Neither of the two later kinds carries `milestone`, so a reader that predates them refuses them instead of reading them as milestone facts, and a milestone-fact reader refuses them too.",
+      "description": "The record kind (spec §14). Absent or `fact` is a milestone fact, exactly as before this member existed. `wait` is a qualified wait receipt (§15), `human_intervention` is one evidenced human act (§16) and `membership` is one delivery-milestone membership or acceptance-pointer observation (§14.3). None of the later kinds carries `milestone`, so a reader that predates them refuses them instead of reading them as milestone facts, and a milestone-fact reader refuses them too.",
       "type": "string",
-      "enum": ["fact", "wait", "human_intervention"]
+      "enum": ["fact", "wait", "human_intervention", "membership"]
+    },
+    "delivery_ref": {
+      "description": "On a `membership` record: the exact versioned delivery milestone the observation is about, `<cell>:<repo>:<stream>:m-<NN>@<contract-version>` (spec/milestone-v1.md §2). It is never written into `milestone`, which keeps the stage vocabulary.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*:m-[0-9]{2,}@[1-9][0-9]*$"
+    },
+    "membership": {
+      "description": "On a `membership` record (spec §14.3). `members`: the milestone record's contributor set at one commit of the protected default branch, each a permanent brief uuid with its exact revision selector when the record pins one; absent when coverage is `unknown`. `acceptance`: a pointer to an existing milestone receipt and its decision comment; it never evaluates, re-derives or extends acceptance.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["observation"],
+      "properties": {
+        "observation": { "type": "string", "enum": ["members", "acceptance"] },
+        "record_path": { "type": "string" },
+        "record_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "members": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(@[1-9][0-9]*)?$" }
+        },
+        "unbound": { "description": "Contributors the record names that no reviewed identity binding maps to a uuid: refused and counted, never minted. A positive count makes the observation `partial`.", "type": "integer", "minimum": 0 },
+        "receipt": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "decision": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "repository": { "type": "string" },
+            "issue": { "type": "integer", "minimum": 1 },
+            "comment": { "type": "integer", "minimum": 1 },
+            "digest": { "type": "string" }
+          }
+        },
+        "state": { "type": "string", "enum": ["accepted", "revoked", "superseded"] }
+      }
     },
     "context": {
       "description": "Optional measurement-context links (spec §14.2). An observation member: it describes how a fact or wait was measured, never what happened, so it is excluded from the fact digest. Every absent part is unknown and stays unknown; nothing here is inferred, and nothing here is an adoption, economics or acceptance verdict.",

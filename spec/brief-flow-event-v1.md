@@ -6,10 +6,14 @@ made without a major-version bump; no stability commitment.
 **Describes reference implementation:** `statusgen/briefevent.go` (validation, fact store,
 alias registry, historian adapter, export), `statusgen/briefstage.go` (stage reducer) and
 `statusgen/briefintervention.go` (wait, context and human-intervention records; projection
-profiles).
+profiles) and `statusgen/milestonehistory.go` (identity projection, membership records,
+historical counts and the v2 export).
 **Schema:** [`schemas/brief-flow-event-v1.json`](../schemas/brief-flow-event-v1.json)
 **Acceptance runners:** `bash tests/brief-flow/07.sh <mode>` (§1–§13) and
-`bash tests/brief-flow/17.sh <mode>` (§14–§18)
+`bash tests/brief-flow/17.sh <mode>` (§14–§18); §4.1, §9.1 and §14.3 are checked by
+`TestMilestoneHistory`, `TestMilestoneImportExport` and `TestMilestoneImportGate` and the
+mutation manifest
+`statusgen/testdata/milestone-support/12-mutations.json`
 
 ## 1. Scope
 
@@ -169,6 +173,27 @@ An ambiguous legacy mapping needs a reviewed, permanent identity record; until t
 observation that names it is refused and counted in the export's `refused` coverage. A reader
 MUST NOT deduplicate by alias or title, and MUST NOT mint a new identity per import.
 
+### 4.1 Spellings and reviewed bindings
+
+One brief can be spelled several ways: `example/01`, `example:01`, `example/b-01`, and the
+root-qualified `repo:example:01` or `cell:repo:example:b-01`. Before an alias is resolved, its
+spelling is projected onto the **compatibility alias** `<stream>/<number>` that the board
+historian already writes. A qualified spelling is projected only when it names the reader's
+own root; a spelling of another root is refused. A spelling the shared reference grammar does
+not parse is kept byte-for-byte, so every existing historian row is its own compatibility
+alias. Number spellings are not normalized: `example/011` and `example/11` are different
+aliases unless a reviewed binding says they are one brief.
+
+When no alias span covers the instant, a reader MAY use a **reviewed binding**: the brief's
+own front-matter uuid bound to its path identity. Anything else is refused and counted, as
+above; a reader never derives a uuid from a spelling. An ambiguous span stays refused even
+when a binding exists.
+
+A trajectory is keyed by uuid, so the rows of one brief under an old and a new alias are one
+trajectory. A reader that keys by alias rewrites each resolvable row to the latest alias its
+uuid carries, and leaves a row it cannot resolve as it is. With no rename source the rewrite
+changes nothing.
+
 ## 5. Facts, digests and corrections
 
 ### 5.1 Fact ids
@@ -283,8 +308,9 @@ adapter only reads, and nothing in this contract writes the historian log.
 | `source: backfill` | `backfill` | `commit` | — |
 | any other `source` | refused | | |
 
-The row's alias is resolved at `ts` (§4); an unknown or ambiguous alias refuses that row. The
-fact id is the §5.1 legacy derivation over the row's `{brief, to, sha}` — the same key the
+The row's alias is projected (§4.1) and resolved at `ts` (§4); an unknown or ambiguous alias
+refuses that row. The fact id is the §5.1 legacy derivation over the row's compatibility alias,
+`to` and `sha` — the same key the
 backfill replayer deduplicates on — so a live row and a replayed row of one transition are one
 fact (`status_from` is an observation member, so the seed row and the replayed row
 corroborate). Roles are `unknown`. A row whose `from` is empty is a **seed**: it records that
@@ -313,6 +339,34 @@ tree whose git directory lives elsewhere (a separate `--git-dir` with `--work-tr
 `core.worktree`) and holds no `.git` entry is not detected; an operator using such a layout
 chooses the destination accordingly. A reader MUST refuse an unknown manifest schema, a digest or
 count mismatch, and any line that fails §3.
+
+### 9.1 Exports that carry milestone data
+
+An export that selects no milestone data is written exactly as above, byte for byte. One that
+carries `membership` records (§14.3) has manifest schema `brief-flow-export/v2`. Its
+`events.jsonl` holds the facts sorted as §7, then the membership records sorted by
+`delivery_ref`, occurrence and `fact_id`. Its `events` counts both. The manifest adds:
+
+- `required` — a `reader-requirements-v1` object naming the operation `brief-flow-export-read`,
+  the schemas `brief-flow-export/v2` and `brief-flow-event/v1`, and the semantics
+  `milestone-membership/v1`;
+- `membership` — the number of membership records; how many are `observed`, `partial` and
+  `unknown`; how many are acceptance pointers; and the delivery refs they name.
+
+An import is whole or nothing. The importer decodes the manifest strictly: one JSON object,
+no unknown, duplicate or case-folded field, and `required` through the strict
+`reader-requirements-v1` decoder. The declared `required` must equal, exactly, the requirement
+above; any other value, an empty list or an empty semantics list included, refuses the whole
+import. The importer never assesses the manifest's claim about itself: it assesses its **own**
+requirement for a v2 export against its **own** advertised capabilities before it reads a
+line. Anything other than supported (unsupported, stale or missing advertisement) refuses the
+whole import. An importer then checks the digest, the count and every line (§3, §14). For a
+fact that carries an `alias`, it also checks the subject: the alias resolved at
+`occurred_at` (§4.1) must give the line's `brief_uuid`. An importer with no way to resolve
+aliases refuses the import; it never skips the check. A line whose alias resolves to another
+brief, or to none, refuses the whole import. Nothing is added to any store until every check
+has passed, so any failing line, a subject failure included, leaves the stores as they were.
+Re-importing an export adds nothing: every record is a duplicate (§5.3).
 
 ## 10. Report grouping and quantiles
 
@@ -350,7 +404,7 @@ definition; a report built on this contract uses nearest rank and labels it.
 |---|---|
 | Board historian (`statusgen/history.go`) | Format, encoder and single writer unchanged; read through §8 only. Refuses, on read and on write, a line carrying a human-act or actor member (§17.3). |
 | Historian replayer (`statusgen/backfill.go`) | Its `{brief, to, sha}` key is the §8 fact-id input, so replayed and live rows meet as one fact. Refuses to write a human-act line (§17.3). |
-| Brief-flow metrics (`statusgen/briefflow.go`) | Unchanged; they keep reading the historian directly (see the §10 note). |
+| Brief-flow metrics (`statusgen/briefflow.go`) | They keep reading the historian directly (see the §10 note), through the §4.1 identity join, so a renamed brief is one trajectory. Output for a brief never renamed is unchanged. |
 | Run records (graph-execution/06) | Not landed. The role vocabulary agrees with its role list today; binding facts to run records waits for that owner. |
 | Workflow instances (graph-execution/09) | Not landed. Instance references are a later optional member, added through §3.3. |
 
@@ -399,25 +453,28 @@ prerequisite never passes. Fixture success is not deployment evidence.
 The optional member `record` names the record kind. Absent, or `fact`, the line is a milestone
 fact exactly as §3 specifies; every earlier fact is unchanged and keeps its digest. The two
 spellings are one fact: `record: fact` is left out of the §5.2 digest input, so a fact written
-either way has the same digest and two such observations corroborate. Two further kinds share
+either way has the same digest and two such observations corroborate. Three further kinds share
 the envelope:
 
 | `record` | Meaning | Also REQUIRED |
 |---|---|---|
 | `wait` | One inter-stage wait receipt (§15). | `fact_id`, `brief_uuid`, `wait` (with `edge`, `started_at`), `received_at`, `coverage` |
 | `human_intervention` | One evidenced human act (§16). | `act_id`, `category`, `taxonomy`, `initiator_role`, `executor_role`, `outcome`, `occurred_at` |
+| `membership` | One observation of a delivery milestone's membership, or a pointer to its acceptance (§14.3). | `fact_id`, `delivery_ref`, `membership` (with `observation`), `occurred_at`, `received_at`, `coverage` |
 
-Neither later kind carries `milestone`; a record that does is refused. The milestone kinds stay
+No later kind carries `milestone`; a record that does is refused. A delivery milestone
+(`spec/milestone-v1.md`) is not one of the fourteen lifecycle milestones, and the
+`membership` kind does not add to that vocabulary. The milestone kinds stay
 the fourteen of §3.1 and the first milestones stay those of §7.1: a wait or an intervention
-never sets, moves or adds a milestone. A milestone-fact reader MUST refuse a `wait` or
-`human_intervention` record rather than read it as a fact, and a reader that predates `record`
+never sets, moves or adds a milestone. A milestone-fact reader MUST refuse a `wait`,
+`human_intervention` or `membership` record rather than read it as a fact, and a reader that predates `record`
 refuses one too, because the record lacks the `milestone` member it requires. The refusal may
 name the kind (a schema enum value) and nothing else.
 
 Every record kind runs the same checks in the same order: the person-identifier scan (§3.4,
 extended in §16.3), schema validation with redacted messages, then `must_understand` (§3.3).
-Each kind is deduplicated under the §5.3 rule, by `fact_id` for a wait and by `act_id` for an
-act (§17.1), with the digest computed by §5.2 over the record.
+Each kind is deduplicated under the §5.3 rule, by `fact_id` for a wait or a membership record
+and by `act_id` for an act (§17.1), with the digest computed by §5.2 over the record.
 
 ### 14.2 Measurement context
 
@@ -445,6 +502,55 @@ Rules:
   verdict, and nothing in this contract computes economics, human effort or acceptance from it.
 - Unknown members inside `context` follow §3.3: kept, round-tripped, and refused only when
   listed in `must_understand`.
+
+### 14.3 Milestone membership
+
+A delivery milestone's membership is read from its milestone record, never stored apart from
+it. Each change to a record file on the protected default branch is one `membership` record
+with `observation: members`:
+
+| Member | Meaning |
+|---|---|
+| `delivery_ref` | The milestone and its contract version, `<cell>:<repo>:<stream>:m-<NN>@<version>`. |
+| `membership.record_path`, `membership.record_digest` | The record file and the digest of its bytes at that commit. |
+| `membership.members` | The contributing briefs as uuids, with `@<revision>` where the record pins one; sorted and distinct. |
+| `membership.unbound` | How many contributors have no reviewed uuid binding. They are counted, never given an identity. |
+| `occurred_at`, `precision: commit`, `source_authority: git`, `source_ref.revision` | The commit and its committer time. |
+| `coverage` | `observed`; `partial` when any contributor is unbound; `unknown` when the record is absent or cannot be read at that commit. |
+
+The commit walk follows **first parents only**, so a change merged from a side branch is
+observed at the merge commit's time, never at the side commit's own date. `members` is present
+exactly when coverage is known, and `unbound` is non-zero exactly when coverage is `partial`.
+The fact id is the §5.1 legacy derivation with namespace `milestone-record`, object
+`<repo>:<delivery_ref>`, the commit, kind `membership_observed`, and the digest of the member
+list (or `unknown`). Observations are append-only. A new contract version starts its own line
+of records, and the earlier version's records stay as they are. When two observations of one
+`delivery_ref` share an instant (a record renamed inside one commit gives the new path's
+observation and the old path's absence), the one with known coverage is in force, then the
+greater `fact_id`, so the reading never depends on the order the records were read in.
+
+An acceptance enters history only as a pointer, `observation: acceptance`. It carries the
+receipt digest (`membership.receipt`), the decision pointer (`membership.decision`:
+repository, issue, comment, digest), the receipt's own contributor list as `members`, and
+`membership.state` (`accepted`, `revoked` or `superseded`). It is derived from an existing
+acceptance assessment (`spec/milestone-v1.md`). It never evaluates, extends or grants
+acceptance. Accepted scope is always the receipt's members. Members that join the milestone
+afterwards are reported as **added after acceptance**, and the receipt is unchanged.
+Every acceptance pointer derived from one assessment carries that assessment's single decision
+time as `occurred_at`, a revocation or supersession included: the acceptance history records
+no time of its own per entry. A revoked or superseded state therefore reads as in force from
+the original decision time. This is a known limit, not a claim about when the revocation
+happened.
+
+Historical counts use these records. A reader that reports milestone history gives seven daily
+points (end of day, in an explicitly named IANA timezone, the last capped at the as-of instant)
+and the three preceding seven-day period ends. At each point it counts the membership in force
+at that point, never today's membership projected backwards. A point that no observation
+covers, or whose latest observation is `unknown`, is reported as unknown with a reason, never
+as zero. Each member's lifecycle is its latest historian status at or before the point,
+grouped by uuid. Withdrawn work is disclosed separately, blocked work counts as remaining, and
+a member with no readable status marks the point incomplete. The count lines are those of
+`spec/milestone-v1.md` §8.
 
 ## 15. Wait receipts
 
