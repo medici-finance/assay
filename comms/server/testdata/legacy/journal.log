@@ -1,0 +1,1 @@
+{"time":"2026-10-13T09:00:03Z","kind":"refused","id":"legacy-refused","cell":"cell-a","refusal":"lane-denied","from":{"cell":"cell-a","role":"worker-desk"},"to":{"cell":"cell-a","role":"janitor"},"verb":"status"}

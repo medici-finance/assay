@@ -172,7 +172,7 @@ func foldVerified(d reconcileFoldData, coverage map[string]Coverage) (w WitnessI
 		}
 		return WitnessInfo{}, false, "could-not-check the Evidence read: " + err.Error()
 	}
-	if flipHeldRefusal(d.ident.ID, "implemented", d.evidence) != nil ||
+	if flipHeldRefusal(d.ident.ID, d.verify, p.Run) != nil ||
 		closeVerifyFailRefusal(d.ident.ID, "implemented", d.evidence) != nil {
 		return WitnessInfo{}, false, ""
 	}

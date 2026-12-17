@@ -143,12 +143,25 @@ func TestLocalOnlyRefusesForeignAck(t *testing.T) {
 		}
 		return out
 	}
+	// Control: the planted entry is ackable by its own cell's gateway.
 	control := newBypassGateway(t)
 	n := plant(control)
 	cs := control.server()
-	cs.Cell = "cell-a"
+	cs.Cell = "cell-b"
 	if got := ack(startSocketServer(t, cs), n.ID); got.Error != "" {
-		t.Fatalf("control: the existing entry should be ackable without local-only mode: %s", got.Error)
+		t.Fatalf("control: the entry should be ackable by its own cell's gateway: %s", got.Error)
+	}
+	// Since C2(a) on medici-finance/assay#6567 another cell's mailbox is
+	// refused in every mode, not only local-only.
+	og := newBypassGateway(t)
+	n = plant(og)
+	ogs := og.server()
+	ogs.Cell = "cell-a"
+	if got := ack(startSocketServer(t, ogs), n.ID); !strings.Contains(got.Error, "another cell's mailbox") {
+		t.Fatalf("gateway did not refuse another cell's ack outside local-only mode: %+v", got)
+	}
+	if ok, err := commsqueue.IsAcked(og.root, "cell-b", "the-desk", n.ID); err != nil || ok {
+		t.Fatalf("another cell's entry was acknowledged outside local-only mode: %v %v", ok, err)
 	}
 	g := newBypassGateway(t)
 	n = plant(g)

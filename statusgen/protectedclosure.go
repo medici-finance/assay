@@ -253,8 +253,15 @@ func protectedAcceptanceFor(verify, evidence, proposal string, paths ...string) 
 		// remains owed. Output assertions retain the ordinary witness contract:
 		// the committed verifier record and its output hash need independent review.
 		if len(cells) > 0 && witnessStateOf(latest) == statePass {
+			spec := parseExpect(row.Expect)
+			if spec.invalid {
+				return refuse("original row " + row.ID + " names a number too large to read (an exit code or a count floor), so the row cannot be decided and a pass witness cannot be credited")
+			}
+			if spec.exitUndecided() {
+				return refuse("original row " + row.ID + " names its exit only in prose, so its owed exit is undecided and a pass witness cannot be credited")
+			}
 			exit := witnessResultRe.FindStringSubmatch(cells[witnessCellResult])
-			if len(exit) != 2 || exit[1] != fmt.Sprint(parseExpect(row.Expect).exitCode) {
+			if len(exit) != 2 || exit[1] != fmt.Sprint(spec.exitCode) {
 				return refuse("original row " + row.ID + " witness exit contradicts the original Expect")
 			}
 		}
@@ -459,6 +466,9 @@ func acceptanceChanges(original, effective string, revisions map[string]string) 
 		}
 		before := old[row.ID]
 		var columns []string
+		if row.ClassCell != before.ClassCell {
+			columns = append(columns, "Class")
+		}
 		if row.CommandCell != before.CommandCell {
 			columns = append(columns, "Command")
 		}

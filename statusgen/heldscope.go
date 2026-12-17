@@ -1904,6 +1904,7 @@ var (
 	// a line is never a row GFM splits into cells nor markup.
 	heldWitnessTrailerRes = []*regexp.Regexp{
 		regexp.MustCompile(`^Tree-Digest: sha256:[0-9a-f]{64}$`),
+		regexp.MustCompile(`^Tracking-Tree-Digest: sha256:[0-9a-f]{64}$`),
 		regexp.MustCompile(`^Container-Image: sha256:[0-9a-f]{64}$`),
 		regexp.MustCompile(`^Kubernetes-Observation: sha256:[0-9a-f]{64}$`),
 		regexp.MustCompile(`^Module-Cache: sha256:[0-9a-f]{64}$`),

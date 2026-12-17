@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/medici-finance/assay/comms/backend/file"
 	"github.com/medici-finance/assay/tools/desk/internal/comms"
 	"github.com/medici-finance/assay/tools/desk/internal/deskkit"
 )
@@ -149,6 +150,4 @@ func oneLine(s string) string {
 // AppendJournal appends one line to the queue's append-only journal
 // (<root>/journal.log) — Land's durable record that a message reached a
 // terminal disposition. It never truncates or rewrites prior lines.
-func AppendJournal(root, line string) error {
-	return appendLine(root, "journal.log", line)
-}
+var AppendJournal = file.AppendJournal
