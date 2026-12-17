@@ -479,6 +479,7 @@ func (v verifyEditRepo) history(base, stream, num, rel string) ([]verifyEditStat
 	if delivery == len(fps) {
 		return nil, fmt.Errorf("no first-parent commit up to %s shows %s/%s delivered", shortSHA(base), stream, num)
 	}
+	delivered0 := delivery
 	if place, _ := verifyEditWhere(rel); place.level > 0 {
 		for delivery < len(fps)-1 && at[delivery].brief == "" {
 			delivery++ // an archived brief anchors on its archive move
@@ -488,6 +489,8 @@ func (v verifyEditRepo) history(base, stream, num, rel string) ([]verifyEditStat
 	// commit, so the table before the re-baseline is no longer accepted. The
 	// descriptor is read from the brief at base; a malformed line, or a
 	// commit off the first-parent history after the delivery, fails closed.
+	// The commit is searched from the delivery itself, not the archive move:
+	// a brief re-baselined and then archived starts at the later of the two.
 	var atBase []byte
 	if b := at[len(fps)-1].brief; b != "" {
 		got, ok := v.r.CatObjects([]string{b})
@@ -497,11 +500,11 @@ func (v verifyEditRepo) history(base, stream, num, rel string) ([]verifyEditStat
 		}
 		atBase = o.Content
 	}
-	start, why := rebaselineHistoryStart(fps, delivery, atBase)
+	start, why := rebaselineHistoryStart(fps, delivered0, atBase)
 	if why != "" {
 		return nil, errors.New(why)
 	}
-	delivery = start
+	delivery = max(delivery, start)
 	if at[delivery].brief == "" {
 		return nil, fmt.Errorf("%s is absent at the delivery %s", rel, shortSHA(fps[delivery]))
 	}

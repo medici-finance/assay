@@ -9,9 +9,10 @@ import (
 )
 
 // regression: #8881
-// TestRebaselineCrossRepoRefused: this change defines no cross-repository
-// admission of its own. A re-baseline record on a cross-repository (version 2)
-// run, or with --in-container or --check, refuses before any row runs, and the
+// TestRebaselineCrossRepoRefused: a re-baseline record with --in-container or
+// --check, or on a cross-repository run without its bracket record, refuses
+// before any row runs (TestRebaselineCrossRepoPlan covers the version-2 refusal
+// at planning), and the
 // Re-Baseline line carries no coordinate beyond commit= and approval=, so no
 // home can be named outside the tracking repository.
 func TestRebaselineCrossRepoRefused(t *testing.T) {
@@ -57,5 +58,34 @@ func TestRebaselineCrossRepoRefused(t *testing.T) {
 		if _, err := os.Stat(fx.marker); err == nil {
 			t.Fatalf("%s: a row ran under a refused record", name)
 		}
+	}
+}
+
+// regression: #8881
+// TestRebaselineCrossRepoPlan: a Re-Baseline record under a version-2
+// binding refuses at planning on the host lane and at bracket open, before
+// any forge read and before any row runs.
+func TestRebaselineCrossRepoPlan(t *testing.T) {
+	for _, lane := range []string{"open", "host"} {
+		t.Run(lane, func(t *testing.T) {
+			x := newCrossTrans(t, false, lane == "open", nil)
+			vt := strings.SplitN(x.descriptor, "\n", 2)[0]
+			putFile(t, x.record, vt+"\nRe-Baseline: commit="+x.amendment+" approval="+rlURL(rlRepo, rlIssue, rlComment)+"\n")
+			before := getFile(t, x.brief)
+			var code int
+			var diag string
+			if lane == "open" {
+				code, diag = x.open(t)
+			} else {
+				code, diag = x.host(t)
+			}
+			if code == 0 || !strings.Contains(diag, "a Re-Baseline record is admitted only on a same-repository run") {
+				t.Fatalf("a cross-repository re-baseline record was not refused at planning: %d %s", code, diag)
+			}
+			if *x.reads != 0 {
+				t.Fatalf("refused only after %d forge read(s)", *x.reads)
+			}
+			x.assertNoRow(t, before)
+		})
 	}
 }

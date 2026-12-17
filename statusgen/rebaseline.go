@@ -40,39 +40,71 @@ func rebaselineLine(run string) (mark rebaselineMark, present bool, why string) 
 	if len(markers) == 0 {
 		return mark, false, ""
 	}
-	fail := func(s string) (rebaselineMark, bool, string) { return rebaselineMark{}, true, "re-baseline: " + s }
-	if len(markers) != 1 || !markers[0].literal {
+	if len(markers) != 1 {
+		return rebaselineMark{}, true, "re-baseline: one literal live Re-Baseline line is required"
+	}
+	mark, why = rebaselineParse(markers[0])
+	return mark, true, why
+}
+
+// rebaselineParse validates one Re-Baseline marker.
+func rebaselineParse(m protectedMarker) (rebaselineMark, string) {
+	fail := func(s string) (rebaselineMark, string) { return rebaselineMark{}, "re-baseline: " + s }
+	if !m.literal {
 		return fail("one literal live Re-Baseline line is required")
 	}
-	f := strings.Fields(markers[0].text)
+	f := strings.Fields(m.text)
 	if len(f) != 3 || !strings.HasPrefix(f[1], "commit=") || !strings.HasPrefix(f[2], "approval=") {
 		return fail("expected Re-Baseline: commit=<full-sha> approval=<url>")
 	}
-	mark = rebaselineMark{commit: strings.TrimPrefix(f[1], "commit="), approval: strings.TrimPrefix(f[2], "approval=")}
+	mark := rebaselineMark{commit: strings.TrimPrefix(f[1], "commit="), approval: strings.TrimPrefix(f[2], "approval=")}
 	if !isObjectID(mark.commit) {
 		return fail("the re-baselining commit must be a full object id")
 	}
 	if link, ok := parseRulingURL(mark.approval); !ok || link.GitLab {
 		return fail("a valid approval URL is required")
 	}
-	return mark, true, ""
+	return mark, ""
+}
+
+// rebaselineEvidenceMark reads the Re-Baseline coordinates of a whole Evidence
+// section, as the guard sees it at base. verifyrun writes the line into every
+// run it records, so a brief verified more than once carries it once per run:
+// repeated lines that all name the same commit and approval are one mark. Lines
+// that disagree, or any malformed line, fail closed. The scan strips row
+// comments first, as the planner's marker scan does.
+func rebaselineEvidenceMark(evidence string) (mark rebaselineMark, present bool, why string) {
+	for _, m := range protectedMarkersNamed(normalizeProtectedEvidence(evidence), rebaselinePrefix) {
+		got, why := rebaselineParse(m)
+		if why != "" {
+			return rebaselineMark{}, true, why
+		}
+		if present && got != mark {
+			return rebaselineMark{}, true, "re-baseline: the Evidence carries Re-Baseline lines that name different commits or approvals"
+		}
+		mark, present = got, true
+	}
+	return mark, present, ""
 }
 
 // rebaselineHistoryStart is the one call a Verify-edit guard makes to start
 // its accepted-state walk (#8876). fps is the first-parent history oldest
-// first, delivery the index of the delivering commit in it, and brief the
-// brief file's bytes at the guard's base. Without a Re-Baseline line the walk
-// starts at the delivery. With one, it starts at the re-baselining commit, so
-// the pre-re-baseline table is no longer an accepted state; the commit must
-// sit on fps after the delivery. A malformed line, or a commit not found
-// there, fails closed. The guard reads coordinates only: crediting the
-// re-baseline still needs the planner's corroboration.
+// first, delivery the index of the delivering commit in it (before any
+// archive-move adjustment), and brief the brief file's bytes at the guard's
+// base. Without a Re-Baseline line it returns the delivery. With one, it
+// returns the re-baselining commit's index, so the pre-re-baseline table is no
+// longer an accepted state; the commit must sit on fps after the delivery.
+// The caller starts its walk at the later of this index and any anchor it
+// moved forward on its own (an archive move). A malformed line, lines that
+// disagree, or a commit not found there, fail closed. The guard reads
+// coordinates only: crediting the re-baseline still needs the planner's
+// corroboration.
 func rebaselineHistoryStart(fps []string, delivery int, brief []byte) (int, string) {
 	if delivery < 0 || delivery >= len(fps) {
 		return -1, "re-baseline: the delivery is not on the first-parent history"
 	}
 	_, evidence := briefSectionsOf(string(brief))
-	mark, present, why := rebaselineLine(evidence)
+	mark, present, why := rebaselineEvidenceMark(evidence)
 	switch {
 	case why != "":
 		return -1, why

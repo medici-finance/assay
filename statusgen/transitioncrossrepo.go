@@ -173,6 +173,13 @@ func planCrossRepoAcceptance(b attestation.Binding, home, path, verify, evidence
 	refuse := func(why string) (protectedPlan, string, bool, string) {
 		return protectedPlan{}, "", false, "cross-repository transition admission refused; no row ran: " + why
 	}
+	// A re-baselined delivery (#8881) has no cross-repository admission: its
+	// fresh-witness and payload rules are defined for a run in the tracking
+	// repository only, so a Re-Baseline record refuses here, before any forge
+	// read, on the host lane and at bracket open and close alike.
+	if _, descriptor, _, _ := readAcceptanceRecord(record); len(protectedMarkersNamed(normalizeProtectedEvidence(descriptor), rebaselinePrefix)) > 0 {
+		return refuse("a Re-Baseline record is admitted only on a same-repository run")
+	}
 	if err := crossRepoTransitionAdmission(b, home, path); err != nil {
 		return refuse(err.Error())
 	}

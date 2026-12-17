@@ -374,9 +374,17 @@ func TestRebaselineNoReturn(t *testing.T) {
 			if start, why := rebaselineHistoryStart(fps, delivery, []byte(stray)); start != -1 || !strings.Contains(why, "not on the first-parent history after the delivery") {
 				t.Fatalf("a re-baseline before the delivery was followed: %d %q", start, why)
 			}
-			twice := strings.Replace(withLine, f.descriptor, f.descriptor+"\n"+strings.SplitN(f.descriptor, "\n", 2)[1], 1)
-			if start, why := rebaselineHistoryStart(fps, delivery, []byte(twice)); start != -1 || why == "" {
-				t.Fatalf("a duplicated line was followed: %d %q", start, why)
+			// A brief verified twice carries the line once per run (F1): the
+			// same coordinates repeated are one mark; lines that disagree fail
+			// closed.
+			line := strings.SplitN(f.descriptor, "\n", 2)[1]
+			twice := strings.Replace(withLine, f.descriptor, f.descriptor+"\n\n"+line, 1)
+			if start, why := rebaselineHistoryStart(fps, delivery, []byte(twice)); why != "" || start != rebase {
+				t.Fatalf("a repeated identical line was not followed: %d %q", start, why)
+			}
+			disagree := strings.Replace(withLine, f.descriptor, f.descriptor+"\n\n"+strings.Replace(line, "commit="+f.rebase, "commit="+f.delivery, 1), 1)
+			if start, why := rebaselineHistoryStart(fps, delivery, []byte(disagree)); start != -1 || !strings.Contains(why, "different commits") {
+				t.Fatalf("disagreeing lines were followed: %d %q", start, why)
 			}
 
 			// The planner: the table returned to the delivered one refuses.
@@ -440,5 +448,49 @@ func TestRebaselineGuardWalk(t *testing.T) {
 				t.Fatalf("a Re-Baseline line off the first-parent history must fail closed (%s), got %q", table, got)
 			}
 		}
+	})
+}
+
+// rbGuardReturns judges two pull requests against the guard base already set:
+// a return to the pre-re-baseline (delivered) table must be refused and a
+// return to the re-baselined table must pass.
+func rbGuardReturns(t *testing.T, f *rbFixture, body string) {
+	t.Helper()
+	const rebased, delivered = "| 2 | `true && true` |", "| 2 | `true` |"
+	rbGuardHead(t, f, strings.Replace(body, rebased, delivered, 1))
+	if got := verifyEditGuardProblems(f.root); len(got) != 1 || !strings.Contains(got[0], "without an acceptance transition") {
+		t.Fatalf("a return to the pre-re-baseline table must be refused, got %q", got)
+	}
+	rbGuardHead(t, f, body)
+	if got := verifyEditGuardProblems(f.root); len(got) != 0 {
+		t.Fatalf("a return to the re-baselined table must pass, got %q", got)
+	}
+}
+
+// regression: #8881
+// TestRebaselineGuardRepeat: the guard keeps the re-baselined anchor for a
+// brief whose Evidence re-records the line on every run (verified twice) and
+// for a brief archived to done/ after its re-baselining commit.
+func TestRebaselineGuardRepeat(t *testing.T) {
+	t.Run("verified-twice", func(t *testing.T) {
+		f := rbFixtureAt(t, false)
+		rbGuardReturns(t, f, rbGuardBase(t, f, f.descriptor+"\n\n"+f.descriptor))
+	})
+	t.Run("archived", func(t *testing.T) {
+		f := rbFixtureAt(t, false)
+		raw, err := os.ReadFile(f.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := strings.Replace(string(raw), "Historical result retained.\n", "Historical result retained.\n\n"+f.descriptor+"\n", 1)
+		f.write(t, body)
+		vfCommit(t, f.root, vfMailVerifier)
+		const dst = "docs/streams/vf/done/brief-01-flip.md"
+		veArchive(t, f.root, dst, nil)
+		f.path = filepath.Join(f.root, filepath.FromSlash(dst))
+		f.write(t, strings.Replace(body, "| 2 | `true && true` |", "| 2 | `true || true` |", 1))
+		vfCommit(t, f.root, vfMailHuman)
+		vePR(t, vfRev(t, f.root, "HEAD"), "")
+		rbGuardReturns(t, f, body)
 	})
 }

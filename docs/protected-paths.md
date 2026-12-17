@@ -681,11 +681,15 @@ original is unchanged.
 **Cross-repository runs.** Every coordinate in the line and the payload (`repo=`,
 the brief, the delivery, base, original and re-baselining commits) resolves in the
 brief's own (tracking) repository, and the approval is read from that repository by
-the same resolver transitions use. This section defines no cross-repository
-admission. `statusgen verifyrun` still refuses `--acceptance-record` on a
-cross-repository run and with `--in-container` or `--check`. When
-cross-repository acceptance records are admitted, a re-baseline record follows the
-same admission as a transition record and needs no field of its own.
+the same resolver transitions use. Version-2 cross-repository admission of
+transition records exists (see the cross-repository admission above), but it does
+not cover a re-baseline: the fresh-witness rule here reads merge bases in the
+tracking repository, which a run homed in the deliverable repository does not
+have. A version-2 run with a record that carries a `Re-Baseline:` line therefore
+refuses at planning, on the host lane and at bracket open and close alike, before
+any forge read and before any row runs. Cross-repository re-baseline admission is
+follow-up work. `statusgen verifyrun` still refuses `--acceptance-record` with
+`--in-container` or `--check`.
 
 **Verify-edit guard anchor.** After a re-baseline, the accepted table is the table
 at the re-baselining commit or at the last link after it, at the same `version:`.
@@ -695,8 +699,13 @@ not at the original delivery: `rebaselineHistoryStart` takes the walk, the
 delivery's index in it and the brief at the guard's base, and returns where the
 walk starts. A pull request that returns
 the table to its state before the re-baseline therefore finds no accepted state to
-match. A malformed `Re-Baseline:` line, or one naming a commit that is not on the
-first-parent history after the delivery, fails closed. The guard reads coordinates
+match. Evidence re-records the line on each run, so a brief verified more than
+once carries it more than once: identical lines count as one, and lines that name
+different commits or approvals fail closed. The commit is searched from the
+delivery itself, and for a brief archived after its re-baselining commit the walk
+starts at the later of the archive move and that commit. A malformed
+`Re-Baseline:` line, or one naming a commit that is not on the first-parent history
+after the delivery, fails closed. The guard reads coordinates
 only. Crediting the re-baselined table still needs the planner's corroboration. A
 descriptor pull request edits Evidence only and leaves the Verify section unchanged.
 
