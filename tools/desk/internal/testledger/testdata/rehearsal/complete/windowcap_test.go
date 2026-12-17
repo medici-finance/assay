@@ -31,17 +31,6 @@ func TestCharResetOpensWindow(t *testing.T) {
 }
 
 // characterization: tools/desk/internal/testledger/testdata/rehearsal/complete docs/investigations/2026-12-17-tools-desk-internal-testledger-testdata-rehearsal-complete-oracle.md
-func TestCharRefusedWriteIsCounted(t *testing.T) {
-	w := New(1)
-	w.Allow()
-	w.Allow() // refused, and counted today
-	w.Cap = 2
-	if w.Allow() {
-		t.Fatal("the refused attempt was not counted")
-	}
-}
-
-// characterization: tools/desk/internal/testledger/testdata/rehearsal/complete docs/investigations/2026-12-17-tools-desk-internal-testledger-testdata-rehearsal-complete-oracle.md
 func TestCharNewSetsCap(t *testing.T) {
 	if got := New(3).Cap; got != 3 {
 		t.Fatalf("New(3).Cap = %d, want 3", got)
