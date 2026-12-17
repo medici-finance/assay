@@ -19,9 +19,23 @@ const baseAbsent = "absent"
 // test: `--- PASS: <name>` with at most the trailing space that keeps subtests out.
 var absentPassLineRe = regexp.MustCompile(`^--- PASS: (Test[A-Za-z0-9_]*) ?$`)
 
-// absentEnvOK is the environment a `go test` in the shape may set. Anything
-// else (GOFLAGS can carry -exec) keeps the row unproven.
-var absentEnvOK = map[string]bool{"GOWORK": true, "CGO_ENABLED": true, "GOTOOLCHAIN": true}
+// absentEnvOK is the environment a `go test` in the shape may set, and the
+// values each may take. Any other key (GOFLAGS can carry -exec) or value (a
+// GOWORK file of the row's choosing, an expansion) keeps the row unproven.
+var absentEnvOK = map[string]*regexp.Regexp{
+	"GOWORK":      regexp.MustCompile(`^off$`),
+	"CGO_ENABLED": regexp.MustCompile(`^[01]$`),
+	"GOTOOLCHAIN": regexp.MustCompile(`^(?:local|auto|go1\.[0-9]+(?:\.[0-9]+)?)$`),
+}
+
+// absentPathRe is the character set of a `cd` or package operand: no
+// redirect, quote, glob, expansion or other shell syntax.
+var absentPathRe = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
+
+// absentExpandRe finds a shell parameter expansion (`$NAME`, `${…}`, `$1`,
+// `$@`, …). A `$` at the end of a word or before `)`, `/` or `|` is literal, as
+// in the `-run '^TestNew$'` selector.
+var absentExpandRe = regexp.MustCompile(`\$[A-Za-z_{0-9@*#?!$-]`)
 
 // absentGoTestFlagBad are the `go test` flags that let something other than
 // the base tree's own tests write the output, or move the build elsewhere.
@@ -42,13 +56,17 @@ var absentMktempRe = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=\$\(mktemp\)$
 //
 // The proof is deliberately narrow. Every operator is `&&` (so every simple
 // command must succeed), and every simple command is one of: a `NAME=$(mktemp)`
-// assignment, a relative `cd` that stays inside the tree, `trap 'rm -f "$NAME"'
-// 0|EXIT`, a `go test` whose only redirect writes a mktemp file, or a grep. A
-// grep proves the need when it is not negated, takes only -F/-q/-s/-e/--, has
-// the single pattern `--- PASS: <name>` and reads only a file that exactly one
-// earlier `go test` wrote. Any other command, operator, redirect, expansion or
-// flag returns nil: an unknown command could write the test into the tree, an
-// `||` or `;` lets the row pass without the line, `-exec` lets a wrapper print it.
+// assignment, a `cd` to a relative path (absentInTreePath), `trap 'rm -f
+// "$NAME"' 0|EXIT`, a `go test` whose only redirect writes a mktemp file and
+// whose package operands are `.` or `./`-rooted, or a grep. A grep proves the
+// need when it is not negated, takes only -F/-q/-s/-e/--, has the single
+// pattern `--- PASS: <name>` and reads only a file that exactly one earlier
+// `go test` wrote. Any other command, operator, redirect, flag or env value,
+// and any `$` expansion other than a reference to a mktemp variable, returns
+// nil: an unknown command could write the test into the tree, an `||` or `;`
+// lets the row pass without the line, `-exec` lets a wrapper print it, and an
+// import-path operand (`strings`, `example.com/x`) runs tests from outside the
+// tree the scan reads.
 func absentPassNames(cmd string) []string {
 	if strings.ContainsAny(cmd, "`\n\r") || strings.Contains(cmd, "<(") || strings.Contains(cmd, ">(") ||
 		strings.Count(cmd, "$(") != strings.Count(cmd, "=$(mktemp)") {
@@ -140,6 +158,11 @@ func absentPassNames(cmd string) []string {
 				}
 				names = append(names, name)
 			}
+			for _, a := range args[1:] {
+				if absentExpandRe.MatchString(a.text) && !mktemp[absentVarRef(a.text)] {
+					return nil
+				}
+			}
 		default:
 			return nil
 		}
@@ -162,10 +185,11 @@ func absentVarRef(s string) string {
 	return ""
 }
 
-// absentInTreePath reports whether p is a relative path with no `..`
-// component and no expansion, so it names a place inside the checked-out tree.
+// absentInTreePath reports whether p is a relative path of plain path
+// characters (absentPathRe: no redirect, glob or expansion) with no `..`
+// component. A symlink in the tree that leads out of it is not modelled.
 func absentInTreePath(p string) bool {
-	if p == "" || strings.ContainsAny(p, "$~*?[") || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "-") {
+	if !absentPathRe.MatchString(p) || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "-") {
 		return false
 	}
 	for _, c := range strings.Split(p, "/") {
@@ -176,12 +200,21 @@ func absentInTreePath(p string) bool {
 	return true
 }
 
+// absentPkgOperand reports whether a `go test` package operand is a directory
+// in the tree: `.` or `./`-rooted. Go reads any other operand (`strings`,
+// `net/url`, `all`, `std`, `example.com/x/...`, a bare `sub`) as an import
+// path, whose tests come from GOROOT or the module cache, not from the tree
+// goNameHeld scans.
+func absentPkgOperand(a string) bool {
+	return (a == "." || strings.HasPrefix(a, "./")) && absentInTreePath(a)
+}
+
 // absentGoTest checks one `go test` simple command and returns the mktemp
 // variable its single stdout redirect writes.
 func absentGoTest(env []string, args []shellTok) (string, bool) {
 	for _, e := range env {
-		k, _, _ := strings.Cut(e, "=")
-		if !absentEnvOK[k] {
+		k, v, _ := strings.Cut(e, "=")
+		if re := absentEnvOK[k]; re == nil || !re.MatchString(v) {
 			return "", false
 		}
 	}
@@ -204,7 +237,7 @@ func absentGoTest(env []string, args []shellTok) (string, bool) {
 				return "", false
 			}
 			continue
-		case strings.ContainsAny(a, "<>"):
+		case strings.ContainsAny(a, "<>") || absentExpandRe.MatchString(a) || strings.HasPrefix(a, "~"):
 			return "", false
 		}
 		for _, bad := range absentGoTestFlagBad {
@@ -214,10 +247,12 @@ func absentGoTest(env []string, args []shellTok) (string, bool) {
 		}
 		if absentGoTestValue[a] {
 			j++ // the flag's value: a selector, count or duration, never a package
+			if j < len(args) && (strings.ContainsAny(args[j].text, "<>") || absentExpandRe.MatchString(args[j].text)) {
+				return "", false
+			}
 			continue
 		}
-		if !strings.HasPrefix(a, "-") && !absentInTreePath(a) {
-			// A package operand (`.`, `./...`, `./x`) must stay in the tree.
+		if !strings.HasPrefix(a, "-") && !absentPkgOperand(a) {
 			return "", false
 		}
 	}

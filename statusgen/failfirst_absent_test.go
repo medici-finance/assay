@@ -90,7 +90,10 @@ func TestFFOrdinaryStaysUnproven(t *testing.T) {
 		"present-at-base": absentPassRow("TestOld"),
 		// Absent at head too: the positive control fails.
 		"absent-at-head": absentPassRow("TestGone"),
-		// An `||` lets the row pass without the PASS line.
+		// An `||` lets the row pass without the PASS line. The fallback must
+		// itself fail to run at base, so both the command allowlist and the
+		// operator check refuse it here; TestFFAbsentShape pins the operator
+		// check alone with fallbacks the allowlist accepts.
 		"or-fallback": absentPassRow("TestNew") + ` || go version`,
 		// A second writer can put the PASS line in the file itself.
 		"second-writer": strings.Replace(absentPassRow("TestNew"), `2>&1 &&`, `2>&1 && echo '--- PASS: TestNew ' >> "$out" &&`, 1),
@@ -138,6 +141,7 @@ func TestFFAbsentShape(t *testing.T) {
 		absentPassRow("TestNew"),
 		`grep -qF -- 'func TestNew(' a_test.go && (cd sub && out=$(mktemp) && trap 'rm -f "$out"' 0 && GOWORK=off go test -count=1 -v -run '^TestNew$' ./... > "$out" && grep -F -- '--- PASS: TestNew ' "$out")`,
 		`out=$(mktemp) && go test -run '^TestNew$' . > "$out" && grep -qF -e '--- PASS: TestNew' "$out"`,
+		`out=$(mktemp) && GOTOOLCHAIN=local CGO_ENABLED=0 go test -count 1 -run '^TestNew$' ./sub/... > "$out" && grep -q "$out" -e '--- PASS: TestNew'`,
 	}
 	for _, c := range good {
 		if got := absentPassNames(c); len(got) != 1 || got[0] != "TestNew" {
@@ -145,8 +149,12 @@ func TestFFAbsentShape(t *testing.T) {
 		}
 	}
 	bad := []string{
-		absentPassRow("TestNew") + `; true`,
-		absentPassRow("TestNew") + ` | cat`,
+		// Operators other than `&&`, each followed by an allowed command so
+		// that only the operator check refuses them.
+		absentPassRow("TestNew") + ` || cd .`,
+		absentPassRow("TestNew") + `; cd .`,
+		absentPassRow("TestNew") + ` | grep -q x`,
+		absentPassRow("TestNew") + ` || grep -q x "$out"`,
 		strings.Replace(absentPassRow("TestNew"), `grep -F`, `grep -v -F`, 1),
 		strings.Replace(absentPassRow("TestNew"), `grep -F`, `grep -i -F`, 1),
 		strings.Replace(absentPassRow("TestNew"), `trap 'rm -f "$out"' 0`, `trap 'exit 0' 0`, 1),
@@ -162,6 +170,25 @@ func TestFFAbsentShape(t *testing.T) {
 		absentPassRow("TestNew") + ` &`,
 		"echo `x` && " + absentPassRow("TestNew"),
 	}
+	// Package operands Go reads as import paths: their tests come from GOROOT
+	// or the module cache, not from the tree the scan reads.
+	for _, pkg := range []string{"strings", "net/url", "all", "std", "cmd", "sub",
+		"example.com/dep/pkg", "example.com/dep/...", "./x>y", "./$d"} {
+		bad = append(bad, strings.Replace(absentPassRow("TestNew"), `./...`, pkg, 1))
+	}
+	// A `cd` operand that is a redirect runs `cd` with no operand ($HOME).
+	for _, op := range []string{">/dev/null", "<x", "2>x", "$d", "~"} {
+		bad = append(bad, `cd `+op+` && `+absentPassRow("TestNew"))
+	}
+	// Env values and other go test words with an expansion or a chosen file.
+	bad = append(bad,
+		strings.Replace(absentPassRow("TestNew"), `GOWORK=off`, `GOWORK=$PWD/x.work`, 1),
+		strings.Replace(absentPassRow("TestNew"), `GOWORK=off`, `GOWORK=x.work`, 1),
+		strings.Replace(absentPassRow("TestNew"), `GOWORK=off`, `GOTOOLCHAIN=path`, 1),
+		strings.Replace(absentPassRow("TestNew"), `-count=1`, `-count=1 -coverprofile=$HOME/c`, 1),
+		strings.Replace(absentPassRow("TestNew"), `-count=1`, `-count $n`, 1),
+		strings.Replace(absentPassRow("TestNew"), `grep -F`, `grep -q x "$HOME/f" && grep -F`, 1),
+	)
 	for _, c := range bad {
 		if got := absentPassNames(c); len(got) != 0 {
 			t.Errorf("no PASS-line proof may be read from %s; got %v", c, got)

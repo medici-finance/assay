@@ -159,13 +159,24 @@ The base states are:
   the `--- PASS: <name>` line of a Go test that no `.go` file at base names and some `.go` file at
   HEAD does. The gate treats it as red, and the base-binding checks below still apply. The runner
   records it only for a row that would otherwise be `unproven`, and only when the command has this
-  shape: every operator is `&&`, and every simple command is a `NAME=$(mktemp)` assignment, a
-  relative `cd` inside the tree, `trap 'rm -f "$NAME"' 0`, a `go test` whose single redirect
-  writes that file (no `-exec`, `-toolexec`, `-C`, `-modfile` or `-overlay`, no package outside
-  the tree), or a grep. One grep has no options but `-F`, `-q`, `-s`, `-e` and `--`, the single
-  pattern `--- PASS: <name>` (an optional trailing space) and that file as its only operand. Any
-  other command, operator, redirect or expansion leaves the row `unproven`. The cell carries no
-  `rc=`: no exit code proved it.
+  shape: every operator is `&&`, and every simple command is one of these:
+  - a `NAME=$(mktemp)` assignment;
+  - a `cd` whose operand is a relative path of letters, digits, `_`, `.`, `/` and `-`, with no
+    `..` component (so no redirect, glob or expansion);
+  - `trap 'rm -f "$NAME"' 0`;
+  - a `go test` whose single redirect writes that file. Its package operands are `.` or start
+    with `./`; Go reads any other operand (`strings`, `all`, `example.com/x`, a bare `sub`) as an
+    import path whose tests are not in the tree. It takes no `-exec`, `-toolexec`, `-C`,
+    `-modfile`, `-overlay`, `-vettool` or `-o`. The only environment it may set is `GOWORK=off`,
+    `CGO_ENABLED=0|1` and `GOTOOLCHAIN=local|auto|go1.N[.M]`;
+  - a grep. One grep has no options but `-F`, `-q`, `-s`, `-e` and `--`, the single pattern
+    `--- PASS: <name>` (an optional trailing space) and that file as its only operand.
+
+  Any other command, operator, redirect, flag or environment value, and any `$` expansion other
+  than a reference to the mktemp variable, leaves the row `unproven`. The proof trusts the base
+  tree: it scans only `.go` files, so a symlink in the tree that leads out of it, or a
+  `testdata`, assembly, cgo or embedded file that prints the line, is not modelled. The cell
+  carries no `rc=`: no exit code proved it.
 - **`unproven`**: the row could not run at base.
 - **`not-selected`**: the row is not risk-bearing, or `--ci` skips it, and it was not run at base.
 
