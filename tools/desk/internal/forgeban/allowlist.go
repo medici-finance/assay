@@ -360,8 +360,9 @@ var UnresolvedArgv = []Allowance{
 	{
 		Key: "cmd/deskkube/main.go::passThrough::<unresolved>",
 		Reason: "the desk kubectl verb's ONE pass-through site. argv[0] is the absolute kubectl path from " +
-			"the operator's private deskkube.env, the argv has passed the compiled-in verb and flag policy, " +
-			"and the child gets the checked kubeconfig only. No forge CLI is reachable, and never through a shell.",
+			"the operator's private deskkube.env, the argv has passed the compiled-in verb policy and the " +
+			"per-verb flag policy that refuses the kubeconfig, context, endpoint and TLS flags, and the " +
+			"child's environment pins KUBECONFIG to the checked file. No forge CLI is reachable, and never through a shell.",
 	},
 	{
 		Key:    "cmd/deskadvisory/advisory.go::runChecks::<unresolved>",

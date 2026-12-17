@@ -64,8 +64,16 @@ func checkCred(path string) (*cred, error) {
 	for name, a := range kc.AuthInfos {
 		c.user, ai = name, a
 	}
+	for name := range kc.Contexts {
+		if kc.CurrentContext != name {
+			return nil, deskkit.Unverifiable(fmt.Sprintf("kubeconfig current-context is %q, want its one context %q", kc.CurrentContext, name), nil)
+		}
+	}
 	for _, cl := range kc.Clusters {
 		c.server = cl.Server
+		if why := clusterOverride(cl); why != "" {
+			return nil, deskkit.Unverifiable("kubeconfig cluster sets "+why, nil)
+		}
 	}
 	if why := notBearerOnly(ai); why != "" {
 		return nil, deskkit.Unverifiable("kubeconfig user is not a bearer token alone: "+why, nil)
@@ -79,6 +87,20 @@ func checkCred(path string) (*cred, error) {
 	}
 	c.expiry = exp
 	return c, nil
+}
+
+// clusterOverride names the first cluster-entry field that would switch off TLS checks or send
+// kubectl's traffic elsewhere: the kubeconfig forms of flags the argv policy refuses.
+func clusterOverride(cl *clientcmdapi.Cluster) string {
+	switch {
+	case cl.InsecureSkipTLSVerify:
+		return "insecure-skip-tls-verify"
+	case cl.ProxyURL != "":
+		return "proxy-url"
+	case cl.TLSServerName != "":
+		return "tls-server-name"
+	}
+	return ""
 }
 
 // notBearerOnly names the first credential kind on the user other than an inline bearer token,

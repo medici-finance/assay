@@ -146,10 +146,10 @@
       "new": "\tcase false:"
     },
     {
-      "name": "a -f List item naming another namespace passes",
+      "name": "a -f List's items are not checked",
       "file": "cmd/deskkube/policy.go",
-      "old": "\tif items, ok := doc[\"items\"].([]any); ok {",
-      "new": "\tif items, ok := doc[\"items\"].([]any); ok && false {"
+      "old": "\t\tfor _, it := range items {",
+      "new": "\t\tfor _, it := range items[:0] {"
     },
     {
       "name": "a write -f that is not a local manifest file passes",
@@ -196,8 +196,8 @@
     {
       "name": "doctor asks pods/exec as a resource name, the false-yes form",
       "file": "cmd/deskkube/doctor.go",
-      "old": "\t\tex, err := a.canI(ctx, \"create\", \"pods\", \"exec\", ns)",
-      "new": "\t\tex, err := a.canI(ctx, \"create\", \"pods/exec\", \"\", ns)"
+      "old": "\t\tex, err := a.canI(ctx, \"create\", \"\", \"pods\", \"exec\", ns)",
+      "new": "\t\tex, err := a.canI(ctx, \"create\", \"\", \"pods/exec\", \"\", ns)"
     },
     {
       "name": "doctor stops asserting list namespaces is yes",
@@ -216,6 +216,132 @@
       "file": "cmd/deskkube/doctor.go",
       "old": "\tif r.OK {",
       "new": "\tif true {"
+    },
+    {
+      "name": "S1/F-1: a shorthand not in the verb's table is read as taking a value",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\t\tif !isValue && !isBool {",
+      "new": "\t\t\tif !isValue && !isBool && false {"
+    },
+    {
+      "name": "S1/F-1: a flag value that begins with - is taken as a value",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\tif strings.HasPrefix(v, \"-\") && v != \"-\" {",
+      "new": "\t\tif false {"
+    },
+    {
+      "name": "S1: flag names are not folded from _ to -",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\t\tname = strings.ReplaceAll(name, \"_\", \"-\")",
+      "new": "\t\t\tname = strings.ReplaceAll(name, \"_\", \"_\")"
+    },
+    {
+      "name": "S1: a long flag of unknown arity may take -- as its value",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\t\tif prev != \"\" {\n\t\t\t\treturn nil, refuse(\"--%s may take \\\"--\\\"",
+      "new": "\t\t\tif false {\n\t\t\t\treturn nil, refuse(\"--%s may take \\\"--\\\""
+    },
+    {
+      "name": "S1: a long flag of unknown arity may take a flag as its value",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\tif prev != \"\" {\n\t\t\treturn nil, refuse(\"--%s may take %q",
+      "new": "\t\tif false {\n\t\t\treturn nil, refuse(\"--%s may take %q"
+    },
+    {
+      "name": "S2: a write may give a long flag of unknown arity without =",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tcase len(fl.unsure) > 0:",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "S2: a write other than run may use --",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tcase fl.dashdash && verb != \"run\":",
+      "new": "\tcase false:"
+    },
+    {
+      "name": "S2: a cluster-scoped TYPE argument passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\t\t\tif !namespacedResource(t) {",
+      "new": "\t\t\t\tif false {"
+    },
+    {
+      "name": "S2: a TYPE's .group suffix is not checked",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\treturn ok && (group == \"\" || group == g)",
+      "new": "\treturn ok && (group == \"\" || group == g || true)"
+    },
+    {
+      "name": "S2: any create sub-verb passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\t\tif !createSubverbs[strings.ToLower(pos[0])] {",
+      "new": "\t\t\tif false {"
+    },
+    {
+      "name": "S2: apply and replace take positional arguments",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\tif len(pos) > 0 {\n\t\t\treturn refuse(\"%s takes its objects",
+      "new": "\t\tif false {\n\t\t\treturn refuse(\"%s takes its objects"
+    },
+    {
+      "name": "S2: label and annotate read every argument as a label",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\t\t\t\tif !strings.Contains(p, \"=\") && !strings.HasSuffix(p, \"-\") {",
+      "new": "\t\t\t\tif false {"
+    },
+    {
+      "name": "S2: a write that names no objects passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tif len(pos) == 0 && len(f.files) == 0 {",
+      "new": "\tif false {"
+    },
+    {
+      "name": "S2: a -f object of any kind passes",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tif want, ok := namespacedKinds[kind]; !ok || want != group {",
+      "new": "\tif want, ok := namespacedKinds[kind]; (!ok || want != group) && false {"
+    },
+    {
+      "name": "S2: a -f object's API group is not checked",
+      "file": "cmd/deskkube/policy.go",
+      "old": "\tif want, ok := namespacedKinds[kind]; !ok || want != group {",
+      "new": "\tif want, ok := namespacedKinds[kind]; !ok || (want != group && false) {"
+    },
+    {
+      "name": "S2: doctor stops asserting the cluster-scope grants are no",
+      "file": "cmd/deskkube/doctor.go",
+      "old": "\t\tadd(q.verb+\" \"+q.resource, \"\", false, got)",
+      "new": "\t\tadd(q.verb+\" \"+q.resource, \"\", false, got && false)"
+    },
+    {
+      "name": "S2: doctor asks without the API group",
+      "file": "cmd/deskkube/doctor.go",
+      "old": "Namespace: ns, Verb: verb, Group: group, Resource: resource,",
+      "new": "Namespace: ns, Verb: verb, Resource: resource,"
+    },
+    {
+      "name": "A-1: a kubeconfig whose current-context is not its context passes",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\t\tif kc.CurrentContext != name {",
+      "new": "\t\tif false {"
+    },
+    {
+      "name": "A1: a cluster entry that skips TLS checks or sets a proxy passes",
+      "file": "cmd/deskkube/cred.go",
+      "old": "\t\tif why := clusterOverride(cl); why != \"\" {",
+      "new": "\t\tif why := clusterOverride(cl); why != \"\" && false {"
+    },
+    {
+      "name": "A2: trust-root variables reach kubectl",
+      "file": "cmd/deskkube/main.go",
+      "old": "\t\tcase u == \"SSL_CERT_FILE\", u == \"SSL_CERT_DIR\":",
+      "new": "\t\tcase false:"
+    },
+    {
+      "name": "A-2: a refused read is recorded with its verb class",
+      "file": "cmd/deskkube/main.go",
+      "old": "\t\tline.VerbClass = classRefused",
+      "new": "\t\t_ = classRefused"
     }
   ],
   "control": {

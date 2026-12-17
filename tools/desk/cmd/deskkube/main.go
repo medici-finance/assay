@@ -42,16 +42,20 @@ const rootLong = `deskkube — the desk kubectl verb.
 Runs the real kubectl (DESKKUBE_KUBECTL, an absolute path) against one checked
 kubeconfig (DESKKUBE_KUBECONFIG), both named in deskkube.env in the config home.
 The kubeconfig must be mode 0600, owned by the invoking user, hold exactly one
-cluster, user and context, and authenticate with an inline bearer token whose
-expiry has not passed.
+cluster, user and context, name that context as current-context, set no TLS
+skip, proxy or TLS server name on the cluster, and authenticate with an inline
+bearer token whose expiry has not passed.
 
 The kubectl verb comes first after --. Read verbs (get, describe, logs, events,
 top, explain, api-resources, api-versions, version, wait, auth can-i, auth
 whoami, rollout status, rollout history) run in any namespace. Write verbs
 (apply, create, delete, run, patch, replace, label, annotate, scale, rollout
-restart) run only with DESKKUBE_WRITES=on (off by default) and an explicit
--n <DESKKUBE_TEST_NAMESPACE>. Identity, endpoint and TLS flags, --raw, --prune
-and every other verb are refused. Output is never redacted.
+restart) run only with DESKKUBE_WRITES=on (off by default), an explicit
+-n <DESKKUBE_TEST_NAMESPACE> and a listed namespaced kind. Shorthand flags are
+read with each verb's own kubectl table; an unknown shorthand, a flag value
+that begins with -, and a long flag of unknown arity followed by a flag or --
+are refused. Identity, endpoint and TLS flags, --raw, --prune and every other
+verb are refused. Output is never redacted.
 
 doctor asserts the service account's RBAC through SelfSubjectAccessReview and
 SelfSubjectRulesReview. While a failed doctor's drift state stands, every other
@@ -213,6 +217,9 @@ func runKubectl(role string, args []string, stdout, stderr io.Writer) int {
 	if cl != nil {
 		line.Namespace, line.VerbClass = cl.namespace, cl.class
 	}
+	if perr != nil {
+		line.VerbClass = classRefused // a refused read or write is recorded as refused, not by its verb
+	}
 	if err := writeAudit(line); err != nil {
 		_, _ = fmt.Fprintf(stderr, "%s: cannot write %s: %v\n", toolName, logName, err)
 		return deskkit.ExitUnverifiable
@@ -269,6 +276,8 @@ func kubectlEnv(env []string, kubeconfig string) []string {
 		case strings.HasPrefix(u, "KUBECTL_"), u == "KUBECONFIG", u == "KUBERC",
 			u == "HTTP_PROXY", u == "HTTPS_PROXY", u == "NO_PROXY", u == "ALL_PROXY":
 			continue
+		case u == "SSL_CERT_FILE", u == "SSL_CERT_DIR":
+			continue // trust roots: with no CA in the kubeconfig they would pick the server's anchor
 		}
 		out = append(out, kv)
 	}

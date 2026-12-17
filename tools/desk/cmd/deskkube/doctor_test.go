@@ -65,14 +65,18 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Spec struct {
 				ResourceAttributes struct {
-					Namespace, Verb, Resource, Subresource string
+					Namespace, Verb, Group, Resource, Subresource string
 				} `json:"resourceAttributes"`
 			} `json:"spec"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		ra := req.Spec.ResourceAttributes
-		key := ra.Verb + " " + ra.Resource + "/" + ra.Subresource + " " + ra.Namespace
-		allowed := f.grants[key] || f.grants[ra.Verb+" "+ra.Resource+"/"+ra.Subresource+" "]
+		res := ra.Resource
+		if ra.Group != "" {
+			res += "." + ra.Group
+		}
+		key := ra.Verb + " " + res + "/" + ra.Subresource + " " + ra.Namespace
+		allowed := f.grants[key] || f.grants[ra.Verb+" "+res+"/"+ra.Subresource+" "]
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview",
 			"status": map[string]any{"allowed": allowed},
@@ -163,6 +167,16 @@ func TestDoctorWideningExitsSix(t *testing.T) {
 		"wildcard verb in rules":  func(f *fakeAPI) { f.rules["app-one"] = []string{"*"} },
 		"no list namespaces":      func(f *fakeAPI) { delete(f.grants, "list namespaces/ ") },
 		"no secrets in test ns":   func(f *fakeAPI) { delete(f.grants, "get secrets/ scratch") },
+		// regression: S2 — cluster-scoped writes, bind, escalate and impersonation.
+		"create namespaces": func(f *fakeAPI) { f.grant("create namespaces/ ") },
+		"delete namespaces": func(f *fakeAPI) { f.grant("delete namespaces/ ") },
+		"create crb":        func(f *fakeAPI) { f.grant("create clusterrolebindings.rbac.authorization.k8s.io/ ") },
+		"create crole":      func(f *fakeAPI) { f.grant("create clusterroles.rbac.authorization.k8s.io/ ") },
+		"bind clusterroles": func(f *fakeAPI) { f.grant("bind clusterroles.rbac.authorization.k8s.io/ ") },
+		"escalate croles":   func(f *fakeAPI) { f.grant("escalate clusterroles.rbac.authorization.k8s.io/ ") },
+		"impersonate users": func(f *fakeAPI) { f.grant("impersonate users/ ") },
+		"impersonate group": func(f *fakeAPI) { f.grant("impersonate groups/ ") },
+		"impersonate sa":    func(f *fakeAPI) { f.grant("impersonate serviceaccounts/ ") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)

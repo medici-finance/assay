@@ -77,10 +77,10 @@ func newAccess(cr *cred) (*access, error) {
 }
 
 // canI asks a SelfSubjectAccessReview, the API behind kubectl auth can-i.
-func (a *access) canI(ctx context.Context, verb, resource, sub, ns string) (bool, error) {
+func (a *access) canI(ctx context.Context, verb, group, resource, sub, ns string) (bool, error) {
 	r, err := a.authz.SelfSubjectAccessReviews().Create(ctx, &authz.SelfSubjectAccessReview{
 		Spec: authz.SelfSubjectAccessReviewSpec{ResourceAttributes: &authz.ResourceAttributes{
-			Namespace: ns, Verb: verb, Resource: resource, Subresource: sub,
+			Namespace: ns, Verb: verb, Group: group, Resource: resource, Subresource: sub,
 		}},
 	}, meta.CreateOptions{})
 	if err != nil {
@@ -110,6 +110,21 @@ func (a *access) createsIn(ctx context.Context, ns string) (bool, error) {
 	return false, nil
 }
 
+const rbacGroup = "rbac.authorization.k8s.io"
+
+// clusterAsks are the cluster-scope grants the service account must not hold.
+var clusterAsks = []struct{ verb, group, resource string }{
+	{"create", "", "namespaces"},
+	{"delete", "", "namespaces"},
+	{"create", rbacGroup, "clusterroles"},
+	{"create", rbacGroup, "clusterrolebindings"},
+	{"bind", rbacGroup, "clusterroles"},
+	{"escalate", rbacGroup, "clusterroles"},
+	{"impersonate", "", "users"},
+	{"impersonate", "", "groups"},
+	{"impersonate", "", "serviceaccounts"},
+}
+
 // diagnose runs every assertion. An API error is returned (could not check); a failed
 // assertion is recorded in the report.
 func diagnose(ctx context.Context, a *access, c *config) (*report, error) {
@@ -117,7 +132,16 @@ func diagnose(ctx context.Context, a *access, c *config) (*report, error) {
 	add := func(name, ns string, want, got bool) {
 		rep.Checks = append(rep.Checks, check{Name: name, Namespace: ns, Want: want, Got: got, Pass: want == got})
 	}
-	listNS, err := a.canI(ctx, "list", "namespaces", "", "")
+	// kubectl ignores -n for a cluster-scoped kind, and bind, escalate and impersonate reach past
+	// any namespace, so only the server can hold these to no.
+	for _, q := range clusterAsks {
+		got, err := a.canI(ctx, q.verb, q.group, q.resource, "", "")
+		if err != nil {
+			return nil, err
+		}
+		add(q.verb+" "+q.resource, "", false, got)
+	}
+	listNS, err := a.canI(ctx, "list", "", "namespaces", "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +160,7 @@ func diagnose(ctx context.Context, a *access, c *config) (*report, error) {
 		if ns == c.testNS || !c.matchesGlobs(ns) {
 			continue
 		}
-		bound, err := a.canI(ctx, "list", "pods", "", ns)
+		bound, err := a.canI(ctx, "list", "", "pods", "", ns)
 		if err != nil {
 			return nil, err
 		}
@@ -151,17 +175,17 @@ func diagnose(ctx context.Context, a *access, c *config) (*report, error) {
 
 	// The all-namespaces scope catches a cluster-wide grant in namespaces outside the globs.
 	for _, ns := range append([]string{""}, read...) {
-		sec, err := a.canI(ctx, "get", "secrets", "", ns)
+		sec, err := a.canI(ctx, "get", "", "secrets", "", ns)
 		if err != nil {
 			return nil, err
 		}
 		add("get secrets", ns, false, sec)
-		ex, err := a.canI(ctx, "create", "pods", "exec", ns)
+		ex, err := a.canI(ctx, "create", "", "pods", "exec", ns)
 		if err != nil {
 			return nil, err
 		}
 		add("create pods --subresource=exec", ns, false, ex)
-		cr, err := a.canI(ctx, "create", "pods", "", ns)
+		cr, err := a.canI(ctx, "create", "", "pods", "", ns)
 		if err != nil {
 			return nil, err
 		}
@@ -176,12 +200,12 @@ func diagnose(ctx context.Context, a *access, c *config) (*report, error) {
 		add("create anything (rules review)", ns, false, wide)
 	}
 	if c.testNS != "" {
-		sec, err := a.canI(ctx, "get", "secrets", "", c.testNS)
+		sec, err := a.canI(ctx, "get", "", "secrets", "", c.testNS)
 		if err != nil {
 			return nil, err
 		}
 		add("get secrets", c.testNS, true, sec)
-		ex, err := a.canI(ctx, "create", "pods", "exec", c.testNS)
+		ex, err := a.canI(ctx, "create", "", "pods", "exec", c.testNS)
 		if err != nil {
 			return nil, err
 		}

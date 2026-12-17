@@ -38,11 +38,110 @@ var deniedFlags = map[string]bool{
 	"server": true, "username": true, "password": true,
 	"insecure-skip-tls-verify": true, "certificate-authority": true, "client-certificate": true,
 	"client-key": true, "tls-server-name": true, "raw": true, "prune": true,
+	"insecure-skip-tls-verify-backend": true,
 }
 
-// valueShorthands are kubectl's one-letter flags that take a value: in a single-dash token the
-// rest of the token after one of these is that value, not more flags.
-const valueShorthands = "nlofckLv"
+// shorthands is kubectl's one-letter flag table for one verb: the letters that take a value
+// and the letters that are boolean. deskkube reads a verb's argv with the same table kubectl
+// uses, so the two never disagree on which token is a flag; a letter not in the table is
+// refused rather than guessed (kubectl 1.36).
+type shorthands struct{ value, boolean string }
+
+// globalShorthands hold on every verb: -n namespace and -v log level take values, -h is help.
+var globalShorthands = shorthands{value: "nv", boolean: "h"}
+
+var verbShorthands = map[string]shorthands{
+	"get":             {"fkLlo", "ARw"},
+	"describe":        {"fkl", "AR"},
+	"logs":            {"cl", "fp"},
+	"events":          {"o", "Aw"},
+	"top":             {"l", "A"},
+	"explain":         {"o", "R"},
+	"api-resources":   {"o", ""},
+	"api-versions":    {"", ""},
+	"version":         {"o", ""},
+	"wait":            {"flo", "AR"},
+	"auth can-i":      {"", "Aq"},
+	"auth whoami":     {"o", ""},
+	"rollout status":  {"fkl", "Rw"},
+	"rollout history": {"fklo", "R"},
+	"rollout restart": {"fklo", "R"},
+	"apply":           {"fklo", "R"},
+	"replace":         {"fko", "R"},
+	"create":          {"fklor", "R"},
+	"delete":          {"fklo", "ARi"},
+	"run":             {"fklo", "Rqit"},
+	"patch":           {"fkop", "R"},
+	"label":           {"fklo", "AR"},
+	"annotate":        {"fklo", "AR"},
+	"scale":           {"fklo", "R"},
+}
+
+// boolLongFlags never take the next token as their value: they are boolean, or have a default
+// for the bare form. Any other long flag given without "=" might take the next token.
+var boolLongFlags = map[string]bool{
+	"all": true, "all-namespaces": true, "recursive": true, "watch": true, "watch-only": true,
+	"rm": true, "stdin": true, "tty": true, "quiet": true, "overwrite": true, "force": true,
+	"wait": true, "now": true, "follow": true, "previous": true, "timestamps": true,
+	"ignore-not-found": true, "no-headers": true, "show-labels": true, "show-kind": true,
+	"dry-run": true, "local": true, "validate": true, "server-side": true, "force-conflicts": true,
+	"all-containers": true, "prefix": true, "containers": true, "use-protocol-buffers": true,
+	"cascade": true, "ignore-errors": true, "show-managed-fields": true, "help": true,
+}
+
+// namespacedTable lists the built-in namespaced kinds a write may target, with their API group,
+// resource names and short names. kubectl ignores -n for a cluster-scoped kind, so a write to
+// any kind not listed here is refused.
+var namespacedTable = []struct {
+	group, kind string
+	names       []string
+}{
+	{"", "Pod", []string{"pods", "pod", "po"}},
+	{"", "Service", []string{"services", "service", "svc"}},
+	{"", "ConfigMap", []string{"configmaps", "configmap", "cm"}},
+	{"", "Secret", []string{"secrets", "secret"}},
+	{"", "ServiceAccount", []string{"serviceaccounts", "serviceaccount", "sa"}},
+	{"", "PersistentVolumeClaim", []string{"persistentvolumeclaims", "persistentvolumeclaim", "pvc"}},
+	{"", "Endpoints", []string{"endpoints", "ep"}},
+	{"", "LimitRange", []string{"limitranges", "limitrange", "limits"}},
+	{"", "ResourceQuota", []string{"resourcequotas", "resourcequota", "quota"}},
+	{"", "ReplicationController", []string{"replicationcontrollers", "replicationcontroller", "rc"}},
+	{"", "PodTemplate", []string{"podtemplates", "podtemplate"}},
+	{"apps", "Deployment", []string{"deployments", "deployment", "deploy"}},
+	{"apps", "ReplicaSet", []string{"replicasets", "replicaset", "rs"}},
+	{"apps", "StatefulSet", []string{"statefulsets", "statefulset", "sts"}},
+	{"apps", "DaemonSet", []string{"daemonsets", "daemonset", "ds"}},
+	{"batch", "Job", []string{"jobs", "job"}},
+	{"batch", "CronJob", []string{"cronjobs", "cronjob", "cj"}},
+	{"autoscaling", "HorizontalPodAutoscaler", []string{"horizontalpodautoscalers", "horizontalpodautoscaler", "hpa"}},
+	{"networking.k8s.io", "Ingress", []string{"ingresses", "ingress", "ing"}},
+	{"networking.k8s.io", "NetworkPolicy", []string{"networkpolicies", "networkpolicy", "netpol"}},
+	{"policy", "PodDisruptionBudget", []string{"poddisruptionbudgets", "poddisruptionbudget", "pdb"}},
+	{"coordination.k8s.io", "Lease", []string{"leases", "lease"}},
+	{"discovery.k8s.io", "EndpointSlice", []string{"endpointslices", "endpointslice"}},
+}
+
+// createSubverbs are the create sub-verbs that make one of the namespaced kinds above.
+var createSubverbs = map[string]bool{
+	"configmap": true, "cm": true, "cronjob": true, "cj": true, "deployment": true, "deploy": true,
+	"ingress": true, "ing": true, "job": true, "poddisruptionbudget": true, "pdb": true,
+	"quota": true, "resourcequota": true, "secret": true, "service": true, "svc": true,
+	"serviceaccount": true, "sa": true,
+}
+
+var (
+	namespacedResources = map[string]string{} // resource or short name -> API group
+	namespacedKinds     = map[string]string{} // kind -> API group
+)
+
+func init() {
+	for _, r := range namespacedTable {
+		namespacedKinds[r.kind] = r.group
+		for _, n := range r.names {
+			namespacedResources[n] = r.group
+		}
+	}
+}
 
 // call is a kubectl command line deskkube accepted.
 type call struct {
@@ -59,7 +158,8 @@ func (r *refusal) Error() string { return r.msg }
 func refuse(format string, a ...any) error { return &refusal{fmt.Sprintf(format, a...)} }
 
 // classify checks a kubectl argv against the verb lists and flag refusals. The verb must come
-// first; flags follow it. A write additionally needs the switch on and the test namespace.
+// first; flags follow it. A write additionally needs the switch on, the test namespace and a
+// namespaced kind.
 func classify(args []string, c *config) (*call, error) {
 	if len(args) == 0 {
 		return nil, refuse("no kubectl command after --")
@@ -86,7 +186,7 @@ func classify(args []string, c *config) (*call, error) {
 		cl.class = classRefused
 		return cl, refuse("verb %q is not allowed", verb)
 	}
-	fl, err := scanFlags(rest)
+	fl, err := scanFlags(verb, rest)
 	if err != nil {
 		return cl, err
 	}
@@ -106,6 +206,13 @@ func classify(args []string, c *config) (*call, error) {
 		return cl, refuse("delete --all is not allowed")
 	case fl.kustomize:
 		return cl, refuse("a write may not use -k; name each manifest with -f")
+	case len(fl.unsure) > 0:
+		return cl, refuse("on a write, give --%s its value with = (--%s=<value>)", fl.unsure[0], fl.unsure[0])
+	case fl.dashdash && verb != "run":
+		return cl, refuse("%s may not use \"--\"", verb)
+	}
+	if err := checkTargets(verb, fl); err != nil {
+		return cl, err
 	}
 	for _, f := range fl.files {
 		if err := checkManifest(f, c.testNS); err != nil {
@@ -116,16 +223,25 @@ func classify(args []string, c *config) (*call, error) {
 }
 
 type flags struct {
-	namespace string
-	allNS     bool
-	all       bool
-	kustomize bool
-	files     []string
+	namespace  string
+	allNS      bool
+	all        bool
+	kustomize  bool
+	files      []string
+	positional []string // tokens before kubectl's "--" that deskkube did not read as a flag value
+	unsure     []string // long flags given without "=" whose arity deskkube does not know
+	dashdash   bool     // the argv holds kubectl's own "--"
 }
 
-// scanFlags walks the flags of a kubectl argv up to its own "--". It refuses the denied
-// flags, the --as family and -s, and records the namespace, -A, --all, -k and -f values.
-func scanFlags(args []string) (*flags, error) {
+// scanFlags walks the flags of a kubectl argv up to its own "--", reading shorthands with the
+// verb's own table. It refuses the denied flags, the --as family, -s, any shorthand not in the
+// table, a flag value that begins with "-", and a "--" or flag that an unknown long flag given
+// without "=" may have taken as its value. It records the namespace, -A, --all, -k and -f.
+func scanFlags(verb string, args []string) (*flags, error) {
+	sh, ok := verbShorthands[verb]
+	if !ok {
+		return nil, refuse("verb %q has no flag table", verb)
+	}
 	f := &flags{}
 	setNS := func(v string) error {
 		if v == "" {
@@ -137,53 +253,79 @@ func scanFlags(args []string) (*flags, error) {
 		f.namespace = v
 		return nil
 	}
-	next := func(i *int) (string, error) {
+	// next takes the token after a value-taking flag as its value. kubectl would take a token
+	// that begins with "-" as the value too, so it is refused rather than read either way.
+	next := func(i *int, flag string) (string, error) {
 		if *i+1 >= len(args) {
-			return "", refuse("flag %q needs a value", args[*i])
+			return "", refuse("flag %s needs a value", flag)
 		}
 		*i++
-		return args[*i], nil
+		v := args[*i]
+		if strings.HasPrefix(v, "-") && v != "-" {
+			return "", refuse("the value after %s begins with \"-\" (%q); attach it as %s=<value>", flag, v, flag)
+		}
+		return v, nil
 	}
+	open := "" // the previous token was a long flag of unknown arity given without "="
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		prev := open
+		open = ""
 		if a == "--" {
+			if prev != "" {
+				return nil, refuse("--%s may take \"--\" as its value; write --%s=<value>", prev, prev)
+			}
+			f.dashdash = true
 			break
 		}
 		if !strings.HasPrefix(a, "-") || a == "-" {
+			f.positional = append(f.positional, a)
 			continue
+		}
+		if prev != "" {
+			return nil, refuse("--%s may take %q as its value; write --%s=<value>", prev, a, prev)
 		}
 		if strings.HasPrefix(a, "--") {
 			name, val, hasVal := strings.Cut(a[2:], "=")
+			// kubectl folds "_" into "-" in flag names, so --client_key is --client-key.
+			name = strings.ReplaceAll(name, "_", "-")
 			if deniedFlags[name] || strings.HasPrefix(name, "as") {
 				return nil, refuse("flag --%s is not allowed", name)
 			}
+			var err error
 			switch name {
 			case "namespace":
 				if !hasVal {
-					v, err := next(&i)
-					if err != nil {
+					if val, err = next(&i, "--namespace"); err != nil {
 						return nil, err
 					}
-					val = v
 				}
 				if err := setNS(val); err != nil {
 					return nil, err
 				}
+			case "filename":
+				if !hasVal {
+					if val, err = next(&i, "--filename"); err != nil {
+						return nil, err
+					}
+				}
+				f.files = append(f.files, val)
+			case "kustomize":
+				if !hasVal {
+					if _, err = next(&i, "--kustomize"); err != nil {
+						return nil, err
+					}
+				}
+				f.kustomize = true
 			case "all-namespaces":
 				f.allNS = val != "false"
 			case "all":
 				f.all = val != "false"
-			case "kustomize":
-				f.kustomize = true
-			case "filename":
-				if !hasVal {
-					v, err := next(&i)
-					if err != nil {
-						return nil, err
-					}
-					val = v
+			default:
+				if !hasVal && !boolLongFlags[name] {
+					open = name
+					f.unsure = append(f.unsure, name)
 				}
-				f.files = append(f.files, val)
 			}
 			continue
 		}
@@ -193,16 +335,28 @@ func scanFlags(args []string) (*flags, error) {
 			if ch == 's' {
 				return nil, refuse("flag -s (--server) is not allowed")
 			}
-			if ch == 'A' {
-				f.allNS = true
+			isValue := strings.IndexByte(sh.value, ch) >= 0 || strings.IndexByte(globalShorthands.value, ch) >= 0
+			isBool := strings.IndexByte(sh.boolean, ch) >= 0 || strings.IndexByte(globalShorthands.boolean, ch) >= 0
+			if !isValue && !isBool {
+				return nil, refuse("flag -%c is not one deskkube knows for %s; use its long form", ch, verb)
+			}
+			if isBool {
+				if ch == 'A' {
+					f.allNS = true
+				}
+				if j+1 < len(a) && a[j+1] == '=' {
+					break // -A=true: the rest of the token is this flag's value
+				}
 				continue
 			}
-			if !strings.ContainsRune(valueShorthands, rune(ch)) {
-				continue
-			}
-			val := strings.TrimPrefix(a[j+1:], "=")
-			if val == "" {
-				v, err := next(&i)
+			var val string
+			switch {
+			case j+1 < len(a) && a[j+1] == '=':
+				val = a[j+2:]
+			case j+1 < len(a):
+				val = a[j+1:]
+			default:
+				v, err := next(&i, "-"+string(ch))
 				if err != nil {
 					return nil, err
 				}
@@ -224,8 +378,63 @@ func scanFlags(args []string) (*flags, error) {
 	return f, nil
 }
 
+// checkTargets refuses a write whose positional arguments name a kind that is not namespaced,
+// or that names no objects at all. run makes one pod; apply and replace take -f only.
+func checkTargets(verb string, f *flags) error {
+	pos := f.positional
+	switch verb {
+	case "run":
+		return nil
+	case "apply", "replace":
+		if len(pos) > 0 {
+			return refuse("%s takes its objects from -f only, not %q", verb, pos[0])
+		}
+	case "create":
+		if len(pos) > 0 {
+			if !createSubverbs[strings.ToLower(pos[0])] {
+				return refuse("create %s does not make a namespaced kind deskkube allows", pos[0])
+			}
+			return nil
+		}
+	default:
+		if verb == "label" || verb == "annotate" {
+			// kubectl reads a token with "=" or a trailing "-" as a label or annotation.
+			var res []string
+			for _, p := range pos {
+				if !strings.Contains(p, "=") && !strings.HasSuffix(p, "-") {
+					res = append(res, p)
+				}
+			}
+			pos = res
+		}
+		for k, p := range pos {
+			typ, _, slash := strings.Cut(p, "/")
+			if !slash && k > 0 {
+				continue // a NAME after the TYPE
+			}
+			for _, t := range strings.Split(typ, ",") {
+				if !namespacedResource(t) {
+					return refuse("%s on %q: not a namespaced kind deskkube allows", verb, t)
+				}
+			}
+		}
+	}
+	if len(pos) == 0 && len(f.files) == 0 {
+		return refuse("a write names its objects as TYPE NAME, TYPE/NAME or -f <manifest>")
+	}
+	return nil
+}
+
+// namespacedResource reports whether a TYPE argument, with an optional ".group" suffix, is a
+// listed namespaced resource in its own API group.
+func namespacedResource(t string) bool {
+	name, group, _ := strings.Cut(strings.ToLower(t), ".")
+	g, ok := namespacedResources[name]
+	return ok && (group == "" || group == g)
+}
+
 // checkManifest refuses a -f manifest that deskkube cannot read as local YAML, or any of whose
-// objects names a namespace other than the test namespace.
+// objects is not a listed namespaced kind or names a namespace other than the test namespace.
 func checkManifest(p, testNS string) error {
 	// stdin ("-"), a URL and a directory are not local regular files, so they are refused here.
 	fi, err := os.Stat(p)
@@ -246,28 +455,39 @@ func checkManifest(p, testNS string) error {
 		if err != nil {
 			return refuse("-f %s does not parse as YAML", p)
 		}
-		if err := docNamespace(doc, testNS, p); err != nil {
+		if err := docTarget(doc, testNS, p); err != nil {
 			return err
 		}
 	}
 }
 
-// docNamespace checks one object, and the items of a List.
-func docNamespace(doc map[string]any, testNS, p string) error {
+// docTarget checks one object, and the items of a List.
+func docTarget(doc map[string]any, testNS, p string) error {
 	if doc == nil {
 		return nil
+	}
+	kind := fmt.Sprint(doc["kind"])
+	api := fmt.Sprint(doc["apiVersion"])
+	if kind == "List" && api == "v1" {
+		items, _ := doc["items"].([]any)
+		for _, it := range items {
+			m, _ := it.(map[string]any)
+			if err := docTarget(m, testNS, p); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	group, _, versioned := strings.Cut(api, "/")
+	if !versioned {
+		group = ""
+	}
+	if want, ok := namespacedKinds[kind]; !ok || want != group {
+		return refuse("-f %s holds a %s (%s), not a namespaced kind deskkube allows", p, kind, api)
 	}
 	if md, ok := doc["metadata"].(map[string]any); ok {
 		if ns, ok := md["namespace"]; ok && fmt.Sprint(ns) != testNS {
 			return refuse("-f %s names namespace %q, not the test namespace", p, fmt.Sprint(ns))
-		}
-	}
-	if items, ok := doc["items"].([]any); ok {
-		for _, it := range items {
-			m, _ := it.(map[string]any)
-			if err := docNamespace(m, testNS, p); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
