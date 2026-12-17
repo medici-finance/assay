@@ -1,5 +1,5 @@
 {
-  "test": "go test ./internal/deskkit/ ./cmd/deskclose/ -count=1 -timeout 300s -run 'TestParseRulingPick|TestComposeDecision|TestValidateDecisionRecord|TestAppendDecisionRecord|TestDecisionRecordWireKeys|TestTriageRecord|TestTriageHumanDecided'",
+  "test": "go test ./internal/deskkit/ ./cmd/deskclose/ -count=1 -timeout 300s -run 'TestParseRulingPick|TestComposeDecision|TestValidateDecisionRecord|TestAppendDecisionRecord|TestDecisionRecordWireKeys|TestTriageRecord|TestTriageHumanDecided|TestRulingLabelForm|TestTriageQueueRulingLabel'",
   "control": {
     "name": "CONTROL — an outbound refusal of the record block fails the close (no prose-only fallback)",
     "file": "cmd/deskclose/triage.go",
@@ -40,14 +40,26 @@
     {
       "name": "C-3 — a ruling carrying a question mark still records a definite pick",
       "file": "internal/deskkit/decisionrecord.go",
-      "old": "\tif strings.Contains(all, \"?\") || rulingNegatesRe.MatchString(all) {",
-      "new": "\tif rulingNegatesRe.MatchString(all) {"
+      "old": "\tif strings.Contains(all, \"?\") || rulingNegatesRe.MatchString(all) ||",
+      "new": "\tif rulingNegatesRe.MatchString(all) ||"
+    },
+    {
+      "name": "C-3 — a conditional labelled ruling (`Ruling: A. Once …`) still records a definite pick",
+      "file": "internal/deskkit/decisionrecord.go",
+      "old": "\t\t(labelled && rulingConditionalRe.MatchString(all)) {",
+      "new": "\t\t(labelled && rulingConditionalRe.MatchString(\"\")) {"
+    },
+    {
+      "name": "C-3 — the queued-reply check never reads a `Ruling: <id>.` label (a labelled driver ruling is refused)",
+      "file": "cmd/deskclose/queueddecision.go",
+      "old": "\t\tif (strings.EqualFold(answer, opt.ID) || (labelled && labelID == opt.ID)) && rec.Picked == opt.ID {",
+      "new": "\t\tif (strings.EqualFold(answer, opt.ID) || (labelled && false && labelID == opt.ID)) && rec.Picked == opt.ID {"
     },
     {
       "name": "C-3 — a refusal, hold or qualifier word still records a definite pick",
       "file": "internal/deskkit/decisionrecord.go",
-      "old": "\tif strings.Contains(all, \"?\") || rulingNegatesRe.MatchString(all) {",
-      "new": "\tif strings.Contains(all, \"?\") {"
+      "old": "\tif strings.Contains(all, \"?\") || rulingNegatesRe.MatchString(all) ||",
+      "new": "\tif strings.Contains(all, \"?\") ||"
     },
     {
       "name": "C-3 — the validator accepts a malformed option id",

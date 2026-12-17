@@ -345,3 +345,53 @@ func TestCadenceBrandReadFromConfig(t *testing.T) {
 		t.Errorf("bg = %q, want neutral default %q", got.Bg, neutralBrand().Bg)
 	}
 }
+
+// regression: #8702
+func TestCadenceBrandPalette(t *testing.T) {
+	defaults := neutralBrand()
+	for _, tc := range []struct {
+		name string
+		body string
+		want brandConfig
+	}{
+		{
+			"mixed case",
+			`{"wordmark":"Example Deck","bg":"#abC012","surface":"#FFFFFF","accent":"#123def"}`,
+			brandConfig{Wordmark: "Example Deck", Bg: "#abC012", Surface: "#FFFFFF", Accent: "#123def"},
+		},
+		{
+			"short and alpha",
+			`{"bg":"#aB3","surface":"#00Fa","accent":"#Aa00bBcC"}`,
+			brandConfig{Bg: "#aB3", Surface: "#00Fa", Accent: "#Aa00bBcC"},
+		},
+		{
+			"invalid colors",
+			`{"bg":"112233","surface":"#12345","accent":"#12345G"}`,
+			defaults,
+		},
+		{
+			"valid siblings",
+			`{"wordmark":"Example Deck","bg":"#123456","surface":"#1234567","accent":"#AAbbee"}`,
+			brandConfig{Wordmark: "Example Deck", Bg: "#123456", Surface: defaults.Surface, Accent: "#AAbbee"},
+		},
+		{
+			"empty and missing",
+			`{"bg":"","accent":"#abcdef"}`,
+			brandConfig{Bg: defaults.Bg, Surface: defaults.Surface, Accent: "#abcdef"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "docs", "brand")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "brand.json"), []byte(tc.body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got := loadBrandConfig(root); got != tc.want {
+				t.Errorf("brand = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}

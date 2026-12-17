@@ -206,6 +206,38 @@ func TestDeriveHumanLoginMismatch(t *testing.T) {
 	}
 }
 
+// regression: #8748
+func TestHumanAnswerFollowsCellAnswerer(t *testing.T) {
+	// Both polling and targeted refresh map the issue with a per-cell verifier.
+	for _, tc := range []struct {
+		name, author, recorded, configured string
+		verified                           bool
+	}{
+		{"matched across case", "Operator", answerAs, "OPERATOR", true},
+		{"changed answerer", "Operator", answerAs, "new-operator", false},
+		{"missing answerer", "Operator", answerAs, "", false},
+		{"different record", "Operator", "other", answerAs, false},
+		{"missing author", "", answerAs, answerAs, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := contract.AnswerRecord{Login: tc.recorded, OptionID: "opt-a", OptionsRev: "rev1"}.Marshal("Decision")
+			iss := closedWith(adapter.RawComment{Body: body, Login: tc.author, CreatedAt: posted})
+			v := adapter.AnswerVerifier{AnswerAs: tc.configured}
+			e := adapter.MapEscalation("one", repo(), iss, testDir, stubMint, v)
+			if tc.verified {
+				if e.Answer == nil || e.Answer.Unverified || e.Answer.Option == nil || *e.Answer.Option != "opt-a" {
+					t.Fatalf("mapped answer = %+v, want verified option opt-a", e.Answer)
+				}
+			} else {
+				wantUnverified(t, e.Answer, e.Answer != nil, tc.author, false)
+			}
+			if !e.Answer.At.Equal(posted) {
+				t.Fatalf("answer time = %v, want %v", e.Answer.At, posted)
+			}
+		})
+	}
+}
+
 // TestDeriveSubSecondIatSameSecond pins finding C1 through the poll: an intent
 // signed at a fractional second and posted 200ms later has a created_at that
 // GitHub reports truncated to the second, before iat. The genuine record must

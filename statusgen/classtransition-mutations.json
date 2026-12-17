@@ -1,0 +1,89 @@
+{
+  "test": "go test . -run '^Test(ClassOnlyTransition|ClassExpectTransition|ClassTransitionGuards|EnvTransitionRefusals|TransitionCombinedColumns)$' -count=1 -timeout 240s",
+  "control": {
+    "name": "admit a Class change named by a v1 approval",
+    "file": "acceptancetransition.go",
+    "old": "\t\t\t\t\tif column == classApproval || column == classExpectApproval {\n\t\t\t\t\t\treturn fail(\"v1 approval cannot authorize Class\")\n\t\t\t\t\t}\n",
+    "new": ""
+  },
+  "mutations": [
+    {
+      "name": "let a gate:human row change class",
+      "file": "acceptancetransition.go",
+      "old": "\tcase source.Class == classGateHuman:\n",
+      "new": "\tcase false:\n"
+    },
+    {
+      "name": "admit an unknown class",
+      "file": "acceptancetransition.go",
+      "old": "\tcase !knownRowClasses[next.Class]:\n",
+      "new": "\tcase false:\n"
+    },
+    {
+      "name": "ignore obligation words the resolver does not know",
+      "file": "acceptancetransition.go",
+      "old": "!reflect.DeepEqual(source, comparable) || !slices.Equal(before, after)",
+      "new": "!reflect.DeepEqual(source, comparable) || len(before)+len(after) < 0"
+    },
+    {
+      "name": "ignore shell and obligation drift on a Class row",
+      "file": "acceptancetransition.go",
+      "old": "!reflect.DeepEqual(source, comparable) || !slices.Equal(before, after)",
+      "new": "!slices.Equal(before, after)"
+    },
+    {
+      "name": "admit a Class row whose delivered definition drifted",
+      "file": "acceptancetransition.go",
+      "old": "\tcase !reflect.DeepEqual(source, old):\n\t\treturn \"\", \"a changed class must still carry its complete prior definition\"\n",
+      "new": ""
+    },
+    {
+      "name": "let a Class change ride with an Env change",
+      "file": "acceptancetransition.go",
+      "old": "source.CommandCell == next.CommandCell && oldEnvs[i] == newEnvs[i] {",
+      "new": "source.CommandCell == next.CommandCell {"
+    },
+    {
+      "name": "let a Class change ride with a Command change",
+      "file": "acceptancetransition.go",
+      "old": "source.CommandCell == next.CommandCell && oldEnvs[i] == newEnvs[i] {",
+      "new": "oldEnvs[i] == newEnvs[i] {"
+    },
+    {
+      "name": "admit a Class change in the legacy one-line form",
+      "file": "acceptancetransition.go",
+      "old": "if chain != nil && source.Class != next.Class && source.CommandCell",
+      "new": "if source.Class != next.Class && source.CommandCell"
+    },
+    {
+      "name": "let an unnamed Class change through",
+      "file": "acceptancetransition.go",
+      "old": "\t\t\tcandidates[old.ID], columns[old.ID], required[old.ID] = next, column, true\n\t\t\tclassCells[old.ID] = newClassCells[i]\n",
+      "new": "\t\t\tcandidates[old.ID], columns[old.ID] = next, column\n\t\t\tclassCells[old.ID] = newClassCells[i]\n"
+    },
+    {
+      "name": "fold Class+Expect into Class",
+      "file": "acceptancetransition.go",
+      "old": "\t\tcomparable.Expect, comparable.RiskText = source.Expect, source.RiskText\n\t\tcolumn = classExpectApproval\n",
+      "new": "\t\tcomparable.Expect, comparable.RiskText = source.Expect, source.RiskText\n"
+    },
+    {
+      "name": "skip the Class cell rewrite",
+      "file": "acceptancetransition.go",
+      "old": "\t\t\tcells[classCol] = classCells[cells[0]]\n",
+      "new": ""
+    },
+    {
+      "name": "skip the Expect rewrite on a Class+Expect row",
+      "file": "acceptancetransition.go",
+      "old": "columns[cells[0]] == \"Command+Expect\" || columns[cells[0]] == classExpectApproval {",
+      "new": "columns[cells[0]] == \"Command+Expect\" {"
+    },
+    {
+      "name": "drop Class from the receipt",
+      "file": "protectedclosure.go",
+      "old": "\t\tif row.ClassCell != before.ClassCell {\n\t\t\tcolumns = append(columns, \"Class\")\n\t\t}\n",
+      "new": ""
+    }
+  ]
+}

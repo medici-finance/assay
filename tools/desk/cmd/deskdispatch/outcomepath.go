@@ -209,7 +209,9 @@ func writeOutcomeRecordLine(b *strings.Builder, plan dispatchPlan, home string) 
 		"Outcome directory (dispatcher-named, absolute, outside the home): `%s`. Write the outcome record there "+
 		"and nowhere else: never write the record inside the home `%s` (an untracked file there refuses the "+
 		"admission check). The directory is per claim, so a re-dispatch of the same claim reuses it and an "+
-		"earlier run's record may already be there: write a new file and land only your own. Land it on the host with exactly:\n\n```\ndeskevidence %s main --outcome-record %s --root %s%s\n```\n\n"+
+		"earlier run's record may already be there: write a new file and land only your own. Before landing, run "+
+		"`deskevidence check <record-file>` and fix what it names: it applies the landing's record-only gates to "+
+		"that file alone and writes nothing, and a pass is not a landing verdict. Land it on the host with exactly:\n\n```\ndeskevidence %s main --outcome-record %s --root %s%s\n```\n\n"+
 		"%sFor GitHub, explicit --acceptance-forge permits fresh read-only approval corroboration for the landed closure tree. "+
 		"A lint PROBLEM naming another brief prints as a notice and does not block this record; one naming this brief, or no brief, still refuses. "+
 		"It supplies no approval and does not repair unknown repository authority. "+

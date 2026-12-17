@@ -171,6 +171,51 @@ func TestContractDependencyBoundary(t *testing.T) {
 	}
 }
 
+// TestServerDependencyBoundary holds the service and its file backend to the
+// same closure rule as the contract: both are walked by the module-wide list
+// above, and a forbidden import planted in either is seen.
+//
+// regression: #6567
+func TestServerDependencyBoundary(t *testing.T) {
+	deps, err := closure(t, "..")
+	if err != nil {
+		t.Fatalf("go list -deps ./... failed: %v", err)
+	}
+	for _, want := range []string{modulePath + "/server", modulePath + "/backend/file"} {
+		found := false
+		for _, d := range deps {
+			found = found || d == want
+		}
+		if !found {
+			t.Errorf("%s is not in the walked closure, so the boundary check does not cover it", want)
+		}
+	}
+	for _, c := range []struct{ dir, pkg string }{{"server", "server"}, {filepath.Join("backend", "file"), "file"}} {
+		for name, imp := range map[string]string{
+			"net/http":   "net/http",
+			"os/exec":    "os/exec",
+			"deskkit":    "github.com/medici-finance/assay/tools/desk/internal/deskkit",
+			"commsqueue": "github.com/medici-finance/assay/tools/desk/internal/commsqueue",
+		} {
+			t.Run("planted "+name+" in "+c.pkg, func(t *testing.T) {
+				tmp := t.TempDir()
+				copyModule(t, tmp)
+				src := "package " + c.pkg + "\n\nimport _ \"" + imp + "\"\n"
+				if err := os.WriteFile(filepath.Join(tmp, c.dir, "zz_planted.go"), []byte(src), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				deps, err := closure(t, tmp)
+				if err != nil {
+					t.Fatalf("go list on the planted copy: %v", err)
+				}
+				if len(offenders(deps)) == 0 {
+					t.Fatalf("planted %s import in %s was not seen — the check is blind", name, c.dir)
+				}
+			})
+		}
+	}
+}
+
 // copyModule copies the module's go.mod and every non-test Go file under it.
 func copyModule(t *testing.T, dst string) {
 	t.Helper()

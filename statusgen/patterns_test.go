@@ -11,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// patterns_test.go — graph-execution/02. Covers the schema-parity gate, the two
+// patterns_test.go — graph-execution/02. Covers the schema-parity gate, the
 // shipped patterns validating clean, and the five MUST-rule fixtures each
 // failing for the reason they are named for (never a different rule, and never
 // silently clean).
@@ -435,4 +435,110 @@ func TestPatternsDecisionOptions(t *testing.T) {
 // regression: #4506
 func TestPatternsContainmentSet(t *testing.T) {
 	assertSignalRule(t, rulePatternContainmentSet, "bad-containment-open", "bad-containment-default")
+}
+
+// graph-execution/08. The shipped
+// signal-triggered pattern lints clean, and each mutation of it under
+// testdata/patterns/signal-triggered/ fails for the rule it is named for.
+// valid.yaml is a byte-identical copy of the shipped file, so a fixture can
+// never drift away from the pattern it guards.
+
+const signalTriggeredShipped = "../spec/workflow-patterns/signal-triggered-v1.yaml"
+
+func signalTriggeredFixture(name string) string {
+	return filepath.Join("testdata", "patterns", "signal-triggered", name+".yaml")
+}
+
+// assertSignalTriggeredValid checks that valid.yaml is the shipped file byte
+// for byte and that it lints clean, so a red mutation is red because of the
+// mutation and not because the base was already red.
+func assertSignalTriggeredValid(t *testing.T) {
+	t.Helper()
+	shipped, err := os.ReadFile(signalTriggeredShipped)
+	if err != nil {
+		t.Fatalf("read shipped pattern: %v", err)
+	}
+	valid, err := os.ReadFile(signalTriggeredFixture("valid"))
+	if err != nil {
+		t.Fatalf("read valid fixture: %v", err)
+	}
+	if !bytes.Equal(shipped, valid) {
+		t.Fatalf("testdata/patterns/signal-triggered/valid.yaml differs from spec/workflow-patterns/signal-triggered-v1.yaml; copy the shipped file over it")
+	}
+	if state, v := lintPatternFile(signalTriggeredShipped, mustParseEmbeddedPatternSchema(t)); state != patternStateClean || len(v) != 0 {
+		t.Fatalf("shipped signal-triggered pattern is not clean: state=%d\n%s", state, strings.Join(v, "\n"))
+	}
+}
+
+// assertSignalTriggeredMutation lints one mutation and requires checked-failed
+// with the named rule tag on a line that also names every string in mention.
+func assertSignalTriggeredMutation(t *testing.T, name, rule string, mention ...string) {
+	t.Helper()
+	state, v := lintPatternFile(signalTriggeredFixture(name), mustParseEmbeddedPatternSchema(t))
+	if state != patternStateFailed {
+		t.Errorf("%s: want checked-failed, got state=%d violations=%v", name, state, v)
+		return
+	}
+	tag := "[" + rule + "]"
+	for _, line := range v {
+		if !strings.Contains(line, tag) {
+			continue
+		}
+		ok := true
+		for _, m := range mention {
+			if !strings.Contains(line, m) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return
+		}
+	}
+	t.Errorf("%s: no violation names %s together with %q:\n%s", name, tag, mention, strings.Join(v, "\n"))
+}
+
+// regression: #4506
+func TestSignalTriggeredGuardEditIsRefused(t *testing.T) {
+	assertSignalTriggeredValid(t)
+	assertSignalTriggeredMutation(t, "a-contain-guard-edit", rulePatternHumanRole, `"contain"`)
+	assertSignalTriggeredMutation(t, "a2-containment-guard-edit", rulePatternContainmentSet)
+}
+
+// regression: #4506
+func TestSignalTriggeredFixtureMandatory(t *testing.T) {
+	assertSignalTriggeredValid(t)
+	assertSignalTriggeredMutation(t, "b-replay-not-mandatory", rulePatternReplayMandatory)
+}
+
+// regression: #4506
+func TestSignalTriggeredNoMergeEffect(t *testing.T) {
+	assertSignalTriggeredValid(t)
+	assertSignalTriggeredMutation(t, "c-propose-merge", rulePatternEffectExceedsRole, `"propose"`, "merge")
+}
+
+// regression: #4506
+func TestSignalTriggeredGateRedAdmission(t *testing.T) {
+	assertSignalTriggeredValid(t)
+	assertSignalTriggeredMutation(t, "d-gate-red-pull-request", rulePatternAdmissionOpen, "gate-red")
+	assertSignalTriggeredMutation(t, "d2-gate-red-develop", rulePatternAdmissionOpen, "gate-red")
+}
+
+// regression: #4506
+func TestSignalTriggeredRemedySetClosed(t *testing.T) {
+	assertSignalTriggeredValid(t)
+	assertSignalTriggeredMutation(t, "e-remedy-open", rulePatternRemedySetOpen, "dependency-bump")
+	assertSignalTriggeredMutation(t, "e2-refused-paths-dropped", rulePatternRemedySetOpen, "gate-red")
+}
+
+// regression: #4506
+func TestSignalTriggeredJudgementCarriesDefault(t *testing.T) {
+	assertSignalTriggeredValid(t)
+	assertSignalTriggeredMutation(t, "f-judge-no-default", rulePatternJudgementDefault, `"judge"`)
+}
+
+// regression: #4506
+func TestSignalTriggeredWithheldNeverMechanical(t *testing.T) {
+	assertSignalTriggeredValid(t)
+	assertSignalTriggeredMutation(t, "g-withheld-mechanical", rulePatternCulpritRecord)
 }

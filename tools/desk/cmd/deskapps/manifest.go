@@ -32,6 +32,14 @@ var ciReadDuties = []string{"checks:read", "statuses:read", "actions:read"}
 // granted here because it could rewrite protection itself.
 const branchProtectionRead = "administration:read"
 
+// actionsVariablesRead is added to the verifier ONLY (family tier), and to the team-tier
+// `<prefix>-act` App the verifier is bound to (#8893): the verifier reads a repository
+// Actions variable that names the repositories its sweep covers, and GitHub answers that
+// read with a 403 unless the App holds actions_variables:read. It is READ-ONLY:
+// actions_variables:write is never granted here, because it could rewrite the variable the
+// verifier trusts.
+const actionsVariablesRead = "actions_variables:read"
+
 // teamReadPerms is the team-tier `<prefix>-read` App's permission set.
 var teamReadPerms = []string{
 	"metadata", "contents:read", "issues:read", "pull_requests:read",
@@ -42,6 +50,7 @@ var teamReadPerms = []string{
 var teamActPerms = []string{
 	"contents:write", "issues:write", "pull_requests:write",
 	"checks:read", "statuses:read", "actions:read", "administration:read",
+	actionsVariablesRead,
 }
 
 // AppSpec is one App this run will create: its manifest name, its GitHub Manifest
@@ -114,6 +123,9 @@ func permsForFamilyRole(role string) []string {
 	}
 	if role == "reviewer" || role == "desk" {
 		perms = append(perms, branchProtectionRead)
+	}
+	if role == "verifier" {
+		perms = append(perms, actionsVariablesRead)
 	}
 	return perms
 }

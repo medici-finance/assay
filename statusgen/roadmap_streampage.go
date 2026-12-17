@@ -456,7 +456,7 @@ func renderStreamPage(
 	w("<div class=\"backlink\"><a href=\"index.html\">&larr; Portfolio Overview</a></div>")
 
 	// --- 1. Header band ---
-	readmeURL := fmt.Sprintf("../../streams/%s/README.md", s.Name)
+	readmeURL := roadmapStreamsRoot() + roadmapSegment(s.Name) + "/README.md"
 	owner := s.Owner
 	if owner == "" {
 		owner = "—"
@@ -475,7 +475,7 @@ func renderStreamPage(
 		servesDisplay = "untagged"
 	}
 	w("<span class=\"meta-sep\">·</span> <span class=\"serves-tag\" style=\"background:%s20;color:%s;border:1px solid %s40\">%s</span>",
-		servesColor(s.Serves), servesColor(s.Serves), servesColor(s.Serves), servesDisplay)
+		servesColor(s.Serves), servesColor(s.Serves), servesColor(s.Serves), htmlEscape(servesDisplay))
 	w("</div>")
 	if outcome := streamOutcome(s.Dir); outcome != "" {
 		w("<div class=\"outcome\">%s</div>", htmlEscape(outcome))
@@ -550,7 +550,7 @@ func renderStreamPage(
 			for _, r := range computed {
 				issueCell := htmlEscape(r.Issue)
 				if r.Finding != "" {
-					issueCell = fmt.Sprintf("<a href=\"../../streams/findings/%s\">%s</a>", htmlEscape(r.Finding), htmlEscape(r.Issue))
+					issueCell = fmt.Sprintf("<a href=\"%sfindings/%s\">%s</a>", roadmapStreamsRoot(), roadmapSegment(r.Finding), issueCell)
 				}
 				w("<tr><td>%s</td><td>%s</td><td>%s</td></tr>", issueCell, htmlEscape(r.Effect), htmlEscape(r.Action))
 			}
@@ -613,6 +613,7 @@ func renderStreamPage(
 // any other wave renders its full row set.
 func renderBriefWaves(w func(string, ...any), s *Stream, allStatus map[string]string, history []HistoryEntry, now time.Time) {
 	files := briefFileByNum(s.Dir)
+	streamURL := roadmapStreamsRoot() + roadmapSegment(s.Name) + "/"
 	touched := briefsTouchedIn24h(s.Name, history, now)
 	done := func(st string) bool { return st == "done" || st == "verified" }
 
@@ -651,8 +652,9 @@ func renderBriefWaves(w func(string, ...any), s *Stream, allStatus map[string]st
 		for _, br := range briefs {
 			idCell := htmlEscape(br.Num)
 			if fn, ok := files[br.Num]; ok {
-				idCell = fmt.Sprintf("<a href=\"../../streams/%s/%s\">%s</a>", htmlEscape(s.Name), htmlEscape(fn), htmlEscape(br.Num))
+				idCell = fmt.Sprintf("<a href=\"%s%s\">%s</a>", streamURL, roadmapSegment(fn), idCell)
 			}
+			status := htmlEscape(br.Status)
 			effort := br.Effort
 			if effort == "" {
 				effort = "—"
@@ -678,7 +680,7 @@ func renderBriefWaves(w func(string, ...any), s *Stream, allStatus map[string]st
 				bbCell = htmlEscape(strings.Join(blockedBy, ", "))
 			}
 			w("<tr><td>%s</td><td>%s</td><td>%s</td><td><span class=\"status-token %s\">%s</span></td><td>%d</td><td>%s</td><td>%s</td></tr>",
-				idCell, htmlEscape(br.Title), htmlEscape(effort), br.Status, br.Status, days, deltaBadge, bbCell)
+				idCell, htmlEscape(br.Title), htmlEscape(effort), status, status, days, deltaBadge, bbCell)
 		}
 		w("</tbody></table>")
 	}

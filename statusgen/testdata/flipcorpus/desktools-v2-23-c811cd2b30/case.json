@@ -1,0 +1,16 @@
+{
+  "brief": "desktools-v2/23",
+  "path": "docs/streams/desktools-v2/brief-23-migrate-deskfleet-to-cobra-and-viper.md",
+  "commit": "c811cd2b30ab8d654685b857afb66893301d2cb8",
+  "sha": "f2e232039c99",
+  "runner": "assay-verifier-app[bot]",
+  "cases": [
+    {
+      "name": "landed",
+      "issue": "#4721",
+      "group": 1,
+      "want": "flip",
+      "note": "the Evidence as landed at this commit"
+    }
+  ]
+}
